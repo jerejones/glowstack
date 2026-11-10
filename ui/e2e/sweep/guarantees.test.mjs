@@ -1,0 +1,49 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The docs claim exactly what the table proves (docs/architecture.md,
+// F4c.2): every numbered guarantee names the rows of ui/e2e/sweep/plants.mjs
+// that prove it, every row it names exists, and every row is named by
+// some guarantee. Runs without a browser, from scripts/check.sh.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { EVERYWHERE, LOADS, PLANTS, SCREENS } from './plants.mjs';
+import { CHECKS } from './sweep.mjs';
+
+const doc = readFileSync(new URL('../../../docs/architecture.md', import.meta.url), 'utf8');
+const section = doc.slice(doc.indexOf('- **F4c.2.'), doc.indexOf('- **F4c.3.'));
+// "  12. A control … Rows: `target`, `targetPhone`." → [[12, [target, targetPhone]], …]
+const guarantees = [...section.matchAll(/^ {2}(\d+)\. ([\s\S]*?)(?=^ {2}\d+\. |^\s*$)/gm)].map(([, n, body]) => {
+  const rows = /Rows:([\s\S]*)$/.exec(body);
+  return { n: Number(n), rows: rows ? [...rows[1].matchAll(/`(\w+)`/g)].map((m) => m[1]) : [] };
+});
+
+test('F4c.2 is a numbered list, in order, each sentence naming its rows', () => {
+  assert.ok(guarantees.length >= 10, `found ${guarantees.length} guarantees`);
+  assert.deepEqual(guarantees.map((g) => g.n), guarantees.map((_, i) => i + 1));
+  for (const g of guarantees) assert.ok(g.rows.length, `guarantee ${g.n} names no row`);
+});
+
+test('every row a guarantee names is in the table', () => {
+  for (const g of guarantees) for (const r of g.rows) assert.ok(Object.hasOwn(PLANTS, r), `guarantee ${g.n} names ${r}, which is not a row`);
+});
+
+test('every row of the table is named by some guarantee', () => {
+  const named = new Set(guarantees.flatMap((g) => g.rows));
+  assert.deepEqual(Object.keys(PLANTS).filter((r) => !named.has(r)), []);
+});
+
+test('every row expects real checks at real screens', () => {
+  const checks = new Set(CHECKS.map(([c]) => c));
+  for (const [name, plant] of Object.entries(PLANTS)) {
+    for (const [check, at] of Object.entries(plant.expect)) {
+      assert.ok(checks.has(check), `${name}: no check ${check}`);
+      assert.ok(at.length, `${name}: ${check} at no screen`);
+      const universe = check === 'errors' || check === 'restFonts' ? LOADS : SCREENS;
+      for (const l of at) assert.ok(universe.includes(l), `${name}: ${check} at ${l}, which the sweep does not measure`);
+    }
+  }
+  assert.equal(EVERYWHERE.length, 30, 'four widths in four settings, six edges in two, two loads from the start');
+});

@@ -1989,16 +1989,14 @@ page is shown again or the network comes back.
   first loads: at 390, 768, 1024 and 1440 px wide, at 100% and 130%
   text, with and without reduced motion; on both sides of each width
   where the layout changes (899 and 900, 1279 and 1280), at 320 and at
-  1920; and loaded under 130% and reduced motion from the start. Nothing
-  scrolls sideways; no text is clipped, overlaps its neighbor, is drawn
-  under 12 px, faded (by opacity or a color's alpha) or filtered; text
-  keeps 4.5 to 1 against what is behind it, read from the pixels where a
-  gradient, an image or a canvas is behind it (3 to 1 when large);
-  controls are at least 44 px on a phone and 24 px at a desk, each with a
-  name and a focus ring in every setting; under reduced motion nothing
-  moves but the light; and no screen needs a font file beyond the Latin
-  set (`docs/architecture.md`, F4c.1 to F4c.3, and F4c.6 for what this
-  does not cover).
+  1920; and loaded under 130% and reduced motion from the start. What
+  that measuring guarantees (no sideways scroll, no clipped, covered,
+  faded, filtered, shrunk or tiny text, 4.5 to 1 against what is painted
+  under the words, controls of 44 and 24 px with names and rings, nothing
+  moving under reduced motion but the light) is listed sentence by
+  sentence, each with the test that proves it, in `docs/architecture.md`,
+  F4c.2; what it does not see, which a reviewer looks at by hand, is
+  F4c.6.
 
 ## Controller health API
 

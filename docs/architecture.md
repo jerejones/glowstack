@@ -681,15 +681,12 @@ Numbered by slice, so slices built side by side never collide.
   says what it dims, that inline style is custom properties only, and
   that nothing is imported or loaded from outside the four packages and
   this host. What they do not see falls in two groups:
-  - **The rendered sweep catches** (`ui/e2e/sweep`, slice F4c, which
-    reads the page as drawn on every route at four widths, at 100% and
-    130% text, with and without reduced motion; F4c.1 to F4c.3): a size
-    or color set on an element at run time, a bare element the reset
-    missed, text under 12 px, contrast against what is behind a text
-    (from styles, and from the pixels where styles cannot tell), text
-    faded by its own or an ancestor's `opacity`, text under a `filter`,
-    text drawn smaller than its size (`transform`, `scale`, `zoom`), and
-    a font file outside the Latin set fetched by any route.
+  - **The rendered sweep catches** (`ui/e2e/sweep`, slice F4c) exactly
+    what F4c.2 lists, each with the planted rows that prove it: among
+    them a size or color set at run time, text under 12 px, contrast
+    against the pixels painted under the words, faded, filtered and
+    scaled text, and a font file outside the Latin set. What it does not
+    see is F4c.6.
   - **Neither sees**, so the slice review looks by name: text or color
     drawn on a canvas or in WebGL (`ctx.font = '600 14px Inter'`,
     `new Color('white')`), `mix-blend-mode`, and a mask over words. F4b's
@@ -787,69 +784,94 @@ Numbered by slice, so slices built side by side never collide.
   sweep's counts equal `measure.js`'s, column by column (62 screens, 744
   counts, at F4c). When `measure.js` changes, port the change and update
   the test's copy in the same commit.
-- **F4c.2. What the sweep adds.** More widths and settings: 390 and 768
-  (touch, 44 px controls) and 1024 and 1440 (24 px), each at 100% and
-  130% root size, with and without reduced motion; the edges F4a's
-  reviewers measured by hand, at 100% and 130%: 320, both sides of the
-  switch between the shells (899 and 900) and of the full studio (1279
-  and 1280), and 1920; and a load under 130% and reduced motion from the
-  start, at 390 and 1440. And checks `measure.js` lacks, each the
-  backstop for something the static style rules cannot see (F1b.8):
-  - **Faded text**: text whose own opacity, every ancestor's opacity and
-    its color's alpha multiply to under 0.995. It is reported whatever
-    contrast it keeps, since the design never fades text that is read (a
-    disabled control is a quieter surface and a reason), with the
-    contrast it ends up at, worked out by compositing each ancestor's
-    background and opacity as a group.
-  - **Text under a filter**, its own or an ancestor's.
-  - **Text drawn smaller than its size**: the product of every
-    ancestor's `zoom`, transform scale and `scale` under 0.99.
-  - **Overlapping siblings**: two visible siblings whose text (or, for a
-    control, whose box) overlaps by more than 2 px each way and a quarter
-    of the smaller. Fixed and sticky elements are left out, since content
-    scrolling under a bar is the design.
-  - **Contrast read from pixels.** `measure.js` reads only `rgb()` and
-    `rgba()`, so a `color-mix()` or newer color is "unknown" to it, and it
-    takes the first solid ancestor's background as what is behind the
-    words, so a canvas or another element painted between passes as that
-    background. The sweep resolves every color the browser computes, and
-    reads from pixels every text that is unknown to `measure.js`, has a
-    background on the way it cannot read, or has a canvas, image, video,
-    SVG or a non-ancestor with a background overlapping it. The marked
-    texts are made transparent together, the visible window is
-    screenshotted once, and each text's color is checked against every
-    pixel its words cover, before any rounding. A text something else is
-    drawn over (the screen under a modal sheet) is not read, since the
-    pixels are the cover's. A screenshot that is not the window's shape,
-    or a read that fails, is a finding, never a pass.
-  - **A color nothing can read**: text whose computed color neither
-    `measure.js`'s reader, `color(srgb …)` nor a one-pixel canvas
-    resolves is a finding.
-  - **Moving under reduced motion**: with reduced motion asked for, any
-    running animation outside `[data-light]` (the picture of the house
-    and what shows light, which keeps moving) is a finding.
-  - **Font files outside the Latin set**: no route fetches one. No route
-    shows user-typed text yet; one that does is listed in the test with
-    the reason.
+- **F4c.2. What the sweep guarantees, and the rows that prove it.** The
+  sweep measures every route at 390 and 768 (touch, 44 px controls) and
+  1024 and 1440 (24 px), each at 100% and 130% root size, with and
+  without reduced motion; at the edges 320, 899, 900, 1279, 1280 and
+  1920, at 100% and 130%; and loaded under 130% and reduced motion from
+  the start, at 390 and 1440. Its test table is
+  `ui/e2e/sweep/plants.mjs`: each row is a page with one thing planted
+  (or nothing), and the exact screens, by width and setting, where each
+  check must report it. `ui/e2e/sweep-planted.test.mjs` fails if a check
+  is reported anywhere else, or missing from any listed screen, and
+  `ui/e2e/sweep/guarantees.test.mjs` fails if a sentence below names a
+  row that does not exist or a row is named by no sentence. Each
+  sentence below holds wherever its rows say, and nowhere is more
+  claimed: a miss on one of them is a defect in the sweep. Everything
+  else is F4c.6's, and the reviewer's to look at.
+  1. A page with nothing wrong reports nothing at any screen: text and
+     controls on the thresholds (12 px, 4.56 to 1, a 44 px link), black
+     words over a white canvas, picture or layer inside a black box,
+     light words on a dark gradient, over a dark canvas and in a
+     `color-mix()` color, turned and upside-down words, hidden words,
+     words running under a bar at the bottom of a page that scrolls, and
+     motion that stops under reduced motion beside light that does not.
+     Rows: `clean`, `cleanCanvas`, `cleanImage`, `cleanLayer`,
+     `cleanPixels`, `cleanRotated`, `cleanHidden`, `cleanBottomBar`,
+     `calm`.
+  2. A page wider than the window it was given is reported at every
+     screen where it is wider, including where a touch browser widens its
+     layout viewport to the page or shrinks the page to fit, which
+     `measure.js` misses. Rows: `sideways`, `narrow`, `shrunk`,
+     `shrunkContrast`.
+  3. Text cut off by its own box is reported, whether by overflow, an
+     ellipsis or a line clamp, and only at 130% when only 130% cuts it.
+     Rows: `clipped`, `ellipsis`, `clamp`, `clipped130`.
+  4. Text under a `clip-path`, its own or an ancestor's, is reported (how
+     much it hides is not judged). Rows: `clipPath`.
+  5. Text something is drawn over as the page loads is reported: a bar
+     at the top of the window, a panel, another text. Rows: `stickyTop`,
+     `covered`, `overlap`.
+  6. Sibling texts that overlap are reported. Rows: `overlap`.
+  7. Text under 4.5 to 1, or 3 to 1 when large, is reported, judged
+     against the pixels painted under its words with every text hidden,
+     whatever painted them: a solid color, a color set by a script, a
+     `color-mix()` color, a gradient (at 4.496 to 1, and large text at
+     2.9998 to 1), a canvas, a picture, a layer that takes no pointer
+     events, a pseudo-element. The comparison is before any rounding.
+     Where a touch browser has shrunk the page, the pixels are not read
+     and the other screens still report it. Rows: `contrast`, `light`,
+     `runtime`, `mixOpaque`, `gradient`, `gradientEdge`,
+     `gradientLarge`, `canvas`, `image`, `layer`, `pseudo`,
+     `shrunkContrast`, `alpha`, `alpha20`, `mixAlpha`.
+  8. Faded text is reported whatever contrast it keeps: an opacity of its
+     own or an ancestor's, or a color with alpha. Rows: `faded`,
+     `fadedOwn`, `fadedAncestor`, `alpha`, `alpha20`, `alpha80`,
+     `mixAlpha`.
+  9. Text under a `filter`, its own or an ancestor's, is reported. Rows:
+     `filtered`, `filteredOwn`.
+  10. Text drawn smaller than its size in either axis is reported: a
+      transform's scale, `scaleX`, `scaleY`, the `scale` property, `zoom`;
+      a rotation is not a shrink. Rows: `scaled`, `scaledX`, `scaledY`,
+      `scaleProperty`, `zoomed`, `cleanRotated`.
+  11. Text under 12 px is reported, including text a page makes small only
+      when it starts under reduced motion, on the two loads made that way.
+      Rows: `small`, `small11`, `smallAtBoot`.
+  12. A control under 44 px at the phone widths, or 24 px at the desk
+      widths, is reported where it is that small. Rows: `target`,
+      `targetPhone`.
+  13. A control with no name, a button or a link, is reported. Rows:
+      `unnamed`, `unnamedLink`.
+  14. A Tab stop with no visible ring is reported in every setting at
+      every width, and only at 130% when only 130% loses it. Rows:
+      `ring`, `ring130`.
+  15. Under reduced motion, a running animation outside `[data-light]` is
+      reported, at every screen measured under reduced motion. Rows:
+      `moving`, `calm`.
+  16. A font file outside the Latin set, and a console error, are
+      reported for every load. Rows: `rest`, `error`.
 
-  One of `measure.js`'s checks is also made stricter. On a touch browser
-  a page wider than the window widens the layout viewport with it, or
-  the browser shrinks the page to fit, and `innerWidth` and the visual
-  viewport both grow to match, so a page up to five times as wide passes
-  `measure.js` at 390. The sweep compares the page's width with the
-  window it asked for.
+  Not in the table, so not guaranteed: a text color the browser gives in
+  a form nothing here reads is reported as such (no color has been found
+  to plant), and every route's errors from failed and 4xx requests, as
+  `measure.js` collects them.
 
-  `ui/e2e/sweep-planted.test.mjs` is the sweep's own test table: a clean
-  page with text and controls on the thresholds, pages of sound cases
-  that look risky (contrast read from pixels, covered words, motion that
-  stops and the light that does not), and one page per planted defect,
-  each of which must be reported under its own checks and no other, and
-  where a row says so only at the widths or settings it names. It holds
-  F4c's own plants and every probe of F4c review 1, among them the
-  `color-mix()` colors, the canvas inside a black box, 4.496 to 1 and
-  just under 3 to 1 over a gradient, a page shrunk to fit at 320, a ring
-  lost only at 130%, words that keep moving and text made small only
-  when the page starts under reduced motion.
+  `measure.js`'s own contrast check (from styles) is kept as it is and
+  its facts are the ones compared with `measure.js` (F4c.1); the sweep's
+  verdict is the pixel reading. Where pixels cannot be read (under an
+  open modal sheet, under something drawn over the words, on a page shrunk
+  to fit, or when a screenshot fails, which is itself a finding) the style
+  estimate stands.
 - **F4c.3. How the sweep runs, and what it costs.** Each route is loaded
   once per width in a fresh context, left 2.5 s as `measure.js` does,
   then measured in each of the four settings in place (the root font
@@ -866,8 +888,9 @@ Numbered by slice, so slices built side by side never collide.
   open modal sheet, and every scroll is put back after it. Eight pages
   are measured at once (half the machine's threads, 2 to 8;
   `SWEEP_JOBS`), each in its own context, closed before the next starts.
-  On the 31 paths of F4c's tip (930 screens) it takes about 75 s on
-  Chromium, about 2.4 s a route, and grows linearly with routes. It runs
+  Every screen is screenshotted once for its contrast. On the 31 paths
+  of F4c's tip (930 screens) it takes about 97 s on Chromium alone, about
+  3.1 s a route, and grows linearly with routes. It runs
   inside `scripts/check.sh`'s end-to-end step, on the large site with its
   twelve standard looks on. For the inner loop, `SWEEP_ROUTES=looks,look/*`
   runs the test on some routes, and `ui/e2e/sweep/cli.mjs URL --routes …`
@@ -878,11 +901,16 @@ Numbered by slice, so slices built side by side never collide.
   has none); `check.sh`'s last line says so.
 
   **Sessions.** Every page the sweep and `shots.sh` open is a screen to
-  the server, and once the client holds a socket each is a session. At
-  most eight are open at once, so the sweep stays under any cap on
-  sessions of more than eight (F3b's is 16). A cap at or under that, or
-  a `SWEEP_JOBS` above it, would measure the "too many screens" bar
-  instead of the screen.
+  the server, and once the client holds a socket each is a session.
+  Each tool holds at most **eight** at once: `parallel()` is half the
+  machine's threads, at least 2 and never more than 8, whatever
+  `SWEEP_JOBS` asks for, and each page's context is closed before the
+  next opens. In `check.sh` every end-to-end file starts its own server,
+  so no server sees more than eight from it. Against one shared server
+  (F3b's cap is 16 open sessions), one tool at a time leaves eight for
+  a developer's and a reviewer's browsers; the sweep and `shots.sh` run
+  against the same server at once would take all sixteen, so run them
+  one after the other there.
 - **F4c.4. `scripts/routes.sh` is the route table, filled.** It prints
   every concrete path for a running instance, from `ui/tools/routes.ts`,
   which reads `app/routes.ts` itself: one path per row with real ids
@@ -920,27 +948,34 @@ Numbered by slice, so slices built side by side never collide.
   width or account for the change. With those, two captures of one build
   are identical, pixel for pixel. A screen that draws the live house will
   differ in its canvas; the picture of the change shows where.
-- **F4c.6. What the sweep does not see.** Read a clean sweep as this and
-  no more:
-  - **First loads only.** Each route as it draws after loading and
-    settling, with no click, no hover and no typing; which is why sheets
-    are routes and `/kit` shows every state.
-  - **Settings changed after loading,** apart from the two loads under
-    130% and reduced motion from the start, at 390 and 1440. A screen
-    that reads a setting only as it starts is seen at those two widths
-    only.
-  - **The visible window.** It does not scroll: what is below the fold
-    of a long page, or of `/kit`, is not measured.
-  - **Motion is checked as CSS and Web Animations.** A script that moves
-    something frame by frame is not an animation and is not seen.
-  - **`measure.js`'s own limits stay**: clipping is judged against an
-    element's own box, an accessible name is guessed from attributes and
-    text rather than read from the accessibility tree, any outline or
-    box shadow counts as a focus ring, and only text in elements with
-    their own text is checked.
-  - **Text on a canvas or in WebGL, `mix-blend-mode` and masks** (F1b.8).
-  - **Content under a modal sheet** is measured like any other, though
-    the backdrop dims it; its contrast is not read from pixels.
+- **F4c.6. What the sweep does not see.** A clean sweep says what F4c.2
+  lists and nothing more. These are the reviewer's to look at by hand,
+  and `measure.js` remains the measure the council uses:
+  - **Anything after an action:** a hover, a press, a tap, typing, a
+    sheet or menu opened by a tap, an error after a command, a state that
+    comes later over the socket. Each route is measured as it first draws
+    after loading and settling; that is why sheets are routes and `/kit`
+    shows every state.
+  - **Below the fold.** Only the visible window is measured; the sweep
+    does not scroll a long page or `/kit`.
+  - **A setting read once at start-up,** except on the two loads made
+    under 130% and reduced motion, at 390 and 1440.
+  - **Motion a script drives frame by frame,** which is not an animation.
+  - **How much a `clip-path` or a mask hides:** a clip path is reported
+    whatever it hides; a mask is not seen at all.
+  - **A layer drawn over the words that takes no pointer events:** the
+    test for something drawn over text hit-tests, so such a layer is not
+    seen as a cover, and its pixels are read as if they were behind the
+    words.
+  - **Text clipped by an ancestor's overflow** rather than its own box,
+    and **text under a modal sheet**, whose contrast is its style
+    estimate only.
+  - **Text in a pseudo-element, a placeholder, an image or a canvas, or
+    drawn in WebGL**, and `mix-blend-mode` (F1b.8).
+  - **`measure.js`'s guesses:** an accessible name is guessed from
+    attributes and text, not read from the accessibility tree; any
+    outline or box shadow counts as a focus ring.
+  - **WebKit and real devices.** Chromium only.
 
 ### Output-relative indices
 
@@ -1385,7 +1420,7 @@ map and `/api/v1/` unchanged.
   binaries itself, so Go's test cache can't see a change), the live
   map's Node tests and the end-to-end tests
   (`ui/e2e/*.test.mjs`, Playwright from `$PLAYWRIGHT`), which include the
-  sweep (F4c.1 to F4c.3). Its last line says
+  sweep (F4c.1 to F4c.3; what it guarantees is F4c.2). Its last line says
   what it skipped and what is not installed. `scripts/check-each.sh BASE`
   runs it on every commit after BASE, each in a clean checkout.
 - **Review tools.** `scripts/routes.sh URL` prints every screen's path
