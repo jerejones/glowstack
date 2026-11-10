@@ -26,11 +26,13 @@
 // --skip names fakes to leave unstarted, as controllers that are powered
 // off. --stoppable names fakes that stop answering on request: SIGUSR1
 // stops them (DDP and HTTP both close) and SIGUSR2 starts them again on
-// the same address:
+// the same address. examples/fictional-large/fake/fakewled.flags has both
+// for that site:
 //
-//	fakewled --from-config examples/fictional/config --stoppable yard
-//	kill -USR1 <pid>   # the yard fake stops answering
-//	kill -USR2 <pid>   # and comes back
+//	fakewled --from-config examples/fictional-large/config --base-port 40481 \
+//	    $(cat examples/fictional-large/fake/fakewled.flags)
+//	kill -USR1 <pid>   # the stoppable fakes stop answering
+//	kill -USR2 <pid>   # and come back
 //
 // Addresses must be loopback.
 package main

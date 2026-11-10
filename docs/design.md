@@ -91,7 +91,8 @@ hand-edited ones:
 | `history.json` | Who changed what: the last seven days, at most 5,000 changes | Every change (debounced) |
 
 All of these are site data. They're mounted into the container and are never
-committed to this repo. `examples/` will hold a fictional installation.
+committed to this repo. `examples/` holds fictional installations only (see
+`docs/architecture.md`, "Example sites").
 
 #### Storage
 

@@ -63,6 +63,7 @@ health checks); the HTTP server carries the control API and the live map.
 | `cmd/glowstack` | The program: `--config`, `--data`, `--fps`, `--check`, `--http` (default `:8080`), `--output` (`all`, `none` or ids; default `none`, or `all` with `--loopback`), `--loopback=PORT`, `--wled-bind` (move the WLED devices, e.g. `127.0.0.1:0`; `off` for none), `--mdns`; `glowstack ctl …` runs the client. SIGHUP reloads the config. |
 | `cmd/glowctl` | The client on its own. |
 | `cmd/fakewled` | Fake controllers on loopback, from flags, a YAML list or a Glowstack config folder. `--skip` leaves named fakes unstarted; `--stoppable` names fakes that SIGUSR1 stops and SIGUSR2 starts again. |
+| `examples/fictional-large/gen` | Writes `examples/fictional-large`, the development site (see "Example sites" under Decisions). Its test fails when the committed copy is stale. |
 
 ## Seams
 
@@ -567,6 +568,54 @@ Numbered by slice, so slices built side by side never collide.
   current drawn, `pwr`), and compares WLED state after a fresh start of
   each binary, since a segment's look while off is kept only in memory.
 
+### Example sites
+
+`examples/fictional` is the small flat site the tests use, and
+`examples/fictional-3d` is the same with a scene model. Neither changes.
+`examples/fictional-large` is the development site for the new interface.
+Decisions here are numbered by the slice that made them.
+
+- **F2.1 Generated, not hand-written.** `examples/fictional-large/gen` writes
+  the whole site: config (with `site.glb`), a data folder, `busy.sh` and
+  `fake/fakewled.flags`. Run `go generate ./examples/fictional-large/...`
+  after changing it; `TestCommittedSiteIsCurrent` compares the committed
+  files with a fresh run, byte for byte. The output is deterministic.
+- **F2.2 The same installation, grown into a worst case.** The shed (now
+  with a loft eave, a ridge, gables, a door and windows), the tower (rings,
+  legs, spire, beacon), the fence (sixteen sections round a U, four gates,
+  three of them with arches) and the porch (rail, steps, posts, hoops under
+  its roof and a fan-shaped awning over it): 10 controllers, 6 zones, 36
+  places, 74 strips and about 28,000 lights, sized as a worst case for the
+  interface. It has a
+  nested place, overlapping places and places that cross zones, a
+  40-character look name, a 42-character place name, 200 saved looks, a
+  three-act and a thirty-act show, every kind of travel, and calibration
+  points still estimated. `TestWorstCase` holds those facts.
+- **F2.3 Controllers in every state.** Five light strips, one answers with
+  nothing wired, three have nothing wired and their fakes are not started,
+  and one (`awning`) stops answering on request. Most strips are not wired
+  (`status: inop` in the scene), one needs repair and one is to be
+  replaced. `fake/fakewled.flags` carries the `--skip` and `--stoppable`
+  that match.
+- **F2.4 Only fields the loader accepts.** The loader rejects unknown fields,
+  so the site holds no field a later change adds. A change that adds an
+  optional config field writes it from the generator unless `-bare` is
+  given, and regenerates the site in the same commit; `TestLoadsCleanly`
+  loads both forms and fails on any warning.
+- **F2.5 Acts.** The config has no acts yet. The three-act show plays three
+  shows as cues (a show inside a show); the thirty-act show is one show
+  whose cues are named by act (`act-07-wave`). Shows and composites share
+  sixteen custom WLED effect ids (240–255); the seventeenth loads with no
+  id, and every one after it fails to load (an engine limit, not yet
+  fixed). One of the long show's cues, 1.5 s long, has a 36-character name.
+- **F2.6 Busy.** `busy.sh` first checks that the server lists this site's
+  longest place, and stops with nothing changed if it doesn't. Then it
+  takes everything off and puts twelve looks on through `glowctl`: the
+  40-character one at the bottom, one fully covered, one on strips not
+  wired yet, one owned by a WLED device, one timed, one on a place across
+  zones and one see-through. `TestBusy` runs it against this site and
+  `TestBusyRefusesOtherSites` against `examples/fictional`.
+
 ## Live map
 
 `internal/mapview`, at `/map/`. The routes are listed in its package doc.
@@ -691,6 +740,21 @@ scripts/dev.sh
 go run ./cmd/glowstack --config examples/fictional/config --data /tmp/gs \
   --http 127.0.0.1:8080 --wled-bind 127.0.0.1:0
 go test ./internal/wled -run PythonWLED -v
+```
+
+The large development site (`examples/fictional-large`), with its fakes
+and its standard looks; run it on a copy of its data folder:
+
+```sh
+cp -r examples/fictional-large/data /tmp/gs-large
+go run ./cmd/fakewled --from-config examples/fictional-large/config \
+  --base-port 40481 $(cat examples/fictional-large/fake/fakewled.flags)
+go run ./cmd/glowstack --config examples/fictional-large/config \
+  --data /tmp/gs-large --http 127.0.0.1:8080 --loopback=40481 \
+  --wled-bind 127.0.0.1:0
+GLOWCTL="go run ./cmd/glowctl" examples/fictional-large/busy.sh
+kill -USR1 <fakewled pid>   # the awning stops answering; -USR2 brings it back
+go generate ./examples/fictional-large/...   # after changing the generator
 ```
 
 See README.md, "Try it", for a longer walk-through.
