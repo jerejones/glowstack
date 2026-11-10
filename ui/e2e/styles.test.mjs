@@ -194,3 +194,88 @@ test('the manifest and its icons load from wherever the page is mounted', { skip
     });
   }
 });
+
+// Review 2 of F1b, M1: an element no component has styled yet still draws on
+// the type scale and in the tokens. Each is put on the page bare, and what
+// Chrome computes is checked: one of the six sizes, a shipped family and
+// weight, upright, a text or meaning token's color, and fully opaque.
+test('bare elements draw on the type scale, in the tokens', { skip }, async (t) => {
+  for (const vp of VIEWPORTS) {
+    await t.test(vp.name, async () => {
+      const { ctx, page, seen } = await open(vp, gs.url + '/v2/kit');
+      try {
+        await page.getByText('d1, display: 30 px').waitFor();
+        const report = await page.evaluate(() => {
+          const markup = `
+            <small>small</small> <big>big</big> <sub>sub</sub> <sup>sup</sup>
+            <h1>h1</h1><h2>h2</h2><h3>h3</h3><h4>h4</h4><h5>h5</h5><h6>h6</h6>
+            <kbd>kbd</kbd> <code>code</code> <samp>samp</samp> <pre>pre</pre>
+            <table><caption>caption</caption><tr><th>th</th><td>td</td></tr></table>
+            <em>em</em> <i>i</i> <cite>cite</cite> <address>address</address> <dfn>dfn</dfn> <var>var</var> <q>q</q>
+            <b>b</b> <strong>strong</strong> <a href="#x">a</a> <mark>mark</mark> <abbr>abbr</abbr> <s>s</s> <u>u</u>
+            <ul><li>li</li></ul> <label>label</label> <fieldset><legend>legend</legend></fieldset>
+            <button>button</button> <button disabled>disabled button</button>
+            <input value="input"> <input disabled value="disabled input"> <textarea>textarea</textarea>
+            <input placeholder="Search looks"> <textarea placeholder="A line about it"></textarea>
+            <select><optgroup label="optgroup"><option>option</option></optgroup></select>
+            <select disabled><option>disabled select</option></select>
+            <dialog open>dialog</dialog>`;
+          const box = document.createElement('section');
+          box.id = 'bare';
+          box.innerHTML = markup;
+          document.body.append(box);
+          // the colors a text may take: every text and meaning token, as computed
+          const probe = document.createElement('span');
+          document.body.append(probe);
+          const allowed = new Map();
+          for (const tk of ['--t1', '--t2', '--t3', '--dis-text', '--dis-chosen-text', '--step-t1', '--step-t2', '--real', '--screen', '--warn', '--bad', '--ok', '--on-real', '--on-chosen', '--on-warn']) {
+            probe.style.setProperty('color', `var(${tk})`);
+            const c = getComputedStyle(probe).color;
+            allowed.set(c, [...(allowed.get(c) ?? []), tk]); // several tokens share a value
+          }
+          probe.remove();
+          const out = [];
+          const check = (label, st) => {
+            const family = st.fontFamily.split(',')[0].replace(/["']/g, '').trim();
+            out.push({
+              label,
+              size: parseFloat(st.fontSize),
+              family,
+              weight: st.fontWeight,
+              style: st.fontStyle,
+              color: allowed.get(st.color)?.join(' ') ?? st.color,
+              opacity: st.opacity,
+            });
+          };
+          for (const el of box.querySelectorAll('*')) {
+            if (el.tagName === 'TABLE' || el.tagName === 'TBODY' || el.tagName === 'TR' || el.tagName === 'UL' || el.tagName === 'FIELDSET') continue;
+            const label = el.tagName.toLowerCase() + (el.disabled ? ' disabled' : '');
+            check(label, getComputedStyle(el));
+            if (el.placeholder) check(label + '::placeholder', getComputedStyle(el, '::placeholder'));
+          }
+          return out;
+        });
+        const problems = [];
+        for (const r of report) {
+          if (![30, 22, 17, 15, 13, 12].includes(r.size)) problems.push(`${r.label}: ${r.size} px is not one of the six sizes`);
+          if (r.family !== 'Inter' && r.family !== 'Red Hat Display') problems.push(`${r.label}: family ${r.family}`);
+          const weights = r.family === 'Red Hat Display' ? ['700'] : ['400', '600'];
+          if (!weights.includes(r.weight)) problems.push(`${r.label}: weight ${r.weight} in ${r.family}`);
+          if (r.style !== 'normal') problems.push(`${r.label}: ${r.style}`);
+          if (!r.color.startsWith('--')) problems.push(`${r.label}: color ${r.color} is not a text or meaning token`);
+          if (r.opacity !== '1') problems.push(`${r.label}: opacity ${r.opacity}`);
+        }
+        assert.deepEqual(problems, []);
+        assert.ok(report.length >= 45, `checked ${report.length} elements`);
+        const by = Object.fromEntries(report.map((r) => [r.label, r]));
+        assert.match(by['button disabled'].color, /--dis-text/);
+        assert.match(by['select disabled'].color, /--dis-text/);
+        assert.match(by['input::placeholder'].color, /--t3/);
+        assert.deepEqual(restFonts(seen.requests), [], 'the bare elements draw from the Latin files');
+        assert.deepEqual(seen.errors, []);
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+});
