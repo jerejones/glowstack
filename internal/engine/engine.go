@@ -7,9 +7,11 @@
 // areas less some), picks its mapping (layer → segment → zone → global
 // default), resolves params at the place's pitch and precomputes
 // geometry over the whole place, so a look on several places is one
-// pattern across them. Resolved layers are cached by id and rebuilt only when the
-// layer is edited. The effect instance survives edits, so stateful
-// effects keep their state.
+// pattern across them. Resolved layers are cached by id and rebuilt only
+// when the layer is edited. The effect instance survives edits, so
+// stateful effects keep their state, and so does the geometry when the
+// edit leaves everything it is built from alone (a change of speed,
+// brightness or color), so a drag costs no more than its parameters.
 package engine
 
 import (
@@ -61,6 +63,43 @@ type cached struct {
 	revision uint64
 	updated  time.Time
 	layer    *render.Layer
+	shape    shape // what layer.Geometry was built from
+}
+
+// shape is everything a layer's geometry is built from on one engine
+// (render.BuildGeometry, Geometry.BuildExtra and BuildMask): the mapping,
+// the place's pixels, the coordinates the effect reads, the common
+// reverse and offset, and the effect's extra mappings. Its extra areas
+// come from the Def and the layout, which an engine and a Def fix. Two
+// builds of one Def with equal shapes have equal geometry, so the second
+// reuses the first's.
+type shape struct {
+	mapping *layout.Mapping
+	pixels  []int32
+	coords  render.Coords
+	reverse bool
+	offset  float64
+	extra   map[string]*layout.Mapping
+}
+
+// same reports whether s and o build the same geometry. Mappings are
+// compared by identity: an engine solves each once (an inline one is
+// solved again only after its cache starts over, and then rebuilds).
+func (s shape) same(o shape) bool {
+	return s.mapping == o.mapping && s.coords == o.coords && s.reverse == o.reverse &&
+		s.offset == o.offset && samePixels(s.pixels, o.pixels) && maps.Equal(s.extra, o.extra)
+}
+
+// samePixels compares two places' pixels: the same slice (a lone area,
+// or a set from the cache) at once, else by content.
+func samePixels(a, b []int32) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	if len(a) == 0 || &a[0] == &b[0] {
+		return true
+	}
+	return slices.Equal(a, b)
 }
 
 // New returns an engine.
@@ -77,7 +116,7 @@ func New(cfg *config.Config, l *layout.Layout, ms *layout.Mappings, effects *ren
 // Check validates a stack layer: its area, effect or preset, params and
 // mapping. Install it as stack.Stack.Validate.
 func (e *Engine) Check(l *stack.Layer) error {
-	resolved, err := e.build(l, nil, false)
+	resolved, _, err := e.build(l, nil, false)
 	if err != nil {
 		return err
 	}
@@ -100,11 +139,7 @@ func (e *Engine) Resolve(active []stack.Active, dst []*render.Layer) []*render.L
 		e.seen[a.ID] = true
 		c := e.cache[a.ID]
 		if c == nil || c.revision != a.Revision || !c.updated.Equal(a.Updated) {
-			var prev *render.Layer
-			if c != nil {
-				prev = c.layer
-			}
-			L, err := e.build(&a.Layer, prev, true)
+			L, sh, err := e.build(&a.Layer, c, true)
 			if err != nil {
 				if e.OnError != nil && (c == nil || c.layer != nil) {
 					e.OnError(a.ID, err)
@@ -112,7 +147,7 @@ func (e *Engine) Resolve(active []stack.Active, dst []*render.Layer) []*render.L
 				e.cache[a.ID] = &cached{revision: a.Revision, updated: a.Updated}
 				continue
 			}
-			c = &cached{revision: a.Revision, updated: a.Updated, layer: L}
+			c = &cached{revision: a.Revision, updated: a.Updated, layer: L, shape: sh}
 			e.cache[a.ID] = c
 		}
 		if c.layer == nil {
@@ -154,11 +189,11 @@ func (e *Engine) ReanchorFrom(old *Engine, l *stack.Layer, now time.Time) bool {
 // reanchor resolves was with old and l with e and moves l's anchors from
 // was's.
 func (e *Engine) reanchor(old *Engine, was stack.Layer, l *stack.Layer, now time.Time) {
-	a, err := old.build(&was, nil, false)
+	a, _, err := old.build(&was, nil, false)
 	if err != nil {
 		return
 	}
-	b, err := e.build(l, nil, false)
+	b, _, err := e.build(l, nil, false)
 	if err != nil {
 		return
 	}
@@ -174,7 +209,10 @@ func (e *Engine) reanchor(old *Engine, was stack.Layer, l *stack.Layer, now time
 // geometry or an effect instance, for reporting them (the WLED devices
 // read slider positions back from it). It may be called from any
 // goroutine.
-func (e *Engine) Inspect(l *stack.Layer) (*render.Layer, error) { return e.build(l, nil, false) }
+func (e *Engine) Inspect(l *stack.Layer) (*render.Layer, error) {
+	L, _, err := e.build(l, nil, false)
+	return L, err
+}
 
 // Expand returns a layer's effect id and full raw params, expanding a
 // preset and applying the layer's overrides.
@@ -250,35 +288,36 @@ func (e *Engine) zoneFor(area string) (*config.Zone, *config.Segment) {
 	return nil, nil
 }
 
-// build resolves l. With prev set and the same effect, the effect
-// instance is kept. Without full, it only validates: no geometry and no
-// effect instance.
-func (e *Engine) build(l *stack.Layer, prev *render.Layer, full bool) (*render.Layer, error) {
+// build resolves l and reports what its geometry is built from. With prev
+// (the layer as last resolved) and the same effect, the effect instance
+// is kept, and so is the geometry when the shape is the same. Without
+// full, it only validates: no geometry and no effect instance.
+func (e *Engine) build(l *stack.Layer, prev *cached, full bool) (*render.Layer, shape, error) {
 	where, err := e.place(l)
 	if err != nil {
-		return nil, err
+		return nil, shape{}, err
 	}
 	effectID, raw, err := e.Expand(l)
 	if err != nil {
-		return nil, err
+		return nil, shape{}, err
 	}
 	def, ok := e.effects.Get(effectID)
 	if !ok {
-		return nil, fmt.Errorf("no effect %q", effectID)
+		return nil, shape{}, fmt.Errorf("no effect %q", effectID)
 	}
 	env := render.Env{Pitch: where.pitch, Palettes: e.palettes}
 	commonRaw, effectRaw := render.SplitParams(raw)
 	common, err := render.ResolveCommon(commonRaw, env)
 	if err != nil {
-		return nil, err
+		return nil, shape{}, err
 	}
 	m, err := e.mapping(l, &common)
 	if err != nil {
-		return nil, err
+		return nil, shape{}, err
 	}
 	values, err := render.Resolve(def.Params, effectRaw, env)
 	if err != nil {
-		return nil, fmt.Errorf("effect %s: %w", def.ID, err)
+		return nil, shape{}, fmt.Errorf("effect %s: %w", def.ID, err)
 	}
 	values.SetAnchors(l.Phase)
 	L := &render.Layer{
@@ -294,22 +333,35 @@ func (e *Engine) build(l *stack.Layer, prev *render.Layer, full bool) (*render.L
 		for _, em := range def.Extra.Mappings {
 			xm, err := e.extraMapping(em.Raw, env)
 			if err != nil {
-				return nil, fmt.Errorf("effect %s: mapping %s: %w", def.ID, em.Key, err)
+				return nil, shape{}, fmt.Errorf("effect %s: mapping %s: %w", def.ID, em.Key, err)
 			}
 			extraMaps[em.Key] = xm
 		}
 		for _, id := range def.Extra.Areas {
 			a, ok := e.layout.Area(id)
 			if !ok {
-				return nil, fmt.Errorf("effect %s: no area %q", def.ID, id)
+				return nil, shape{}, fmt.Errorf("effect %s: no area %q", def.ID, id)
 			}
 			extraAreas[id] = a.Pixels
 		}
 	}
 	if !full {
-		return L, nil
+		return L, shape{}, nil
 	}
-	L.Geometry = render.BuildGeometry(e.layout, m, where.pixels, def.CoordsOf(values), common)
+	sh := shape{mapping: m, pixels: where.pixels, coords: def.CoordsOf(values),
+		reverse: common.Reverse, offset: common.Offset, extra: extraMaps}
+	var was *render.Layer
+	if prev != nil && prev.layer != nil && prev.layer.Def == def {
+		was = prev.layer
+		L.Effect = was.Effect
+	} else {
+		L.Effect = def.New()
+	}
+	if was != nil && prev.shape.same(sh) {
+		L.Geometry = was.Geometry
+		return L, sh, nil
+	}
+	L.Geometry = render.BuildGeometry(e.layout, m, where.pixels, sh.coords, common)
 	if def.Extra != nil {
 		L.Geometry.Extra, L.Geometry.Masks = map[string]*render.ExtraCoords{}, map[string][]bool{}
 		for k, xm := range extraMaps {
@@ -319,12 +371,7 @@ func (e *Engine) build(l *stack.Layer, prev *render.Layer, full bool) (*render.L
 			L.Geometry.Masks[id] = L.Geometry.BuildMask(pix)
 		}
 	}
-	if prev != nil && prev.Def == def {
-		L.Effect = prev.Effect
-	} else {
-		L.Effect = def.New()
-	}
-	return L, nil
+	return L, sh, nil
 }
 
 // place is a layer's place resolved: its pixels (global ids, sorted,

@@ -58,6 +58,13 @@ func setupWith(t *testing.T, change func(*layout.Layout)) (*Engine, *stack.Stack
 	if err := effects.Register(reg); err != nil {
 		t.Fatal(err)
 	}
+	// The config's composites and shows, as the program registers them.
+	if err := effects.RegisterComposites(reg, cfg.Composites); err != nil {
+		t.Fatal(err)
+	}
+	if err := effects.RegisterShows(reg, cfg.Shows); err != nil {
+		t.Fatal(err)
+	}
 	reg.MustRegister(&render.Def{ID: "count", Stateful: true, Coords: render.CoordU, New: func() render.Effect { return &counter{} }})
 	e := New(cfg, l, ms, reg, palette.NewRegistry(cfg.Palettes))
 	c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))
