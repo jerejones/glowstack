@@ -743,7 +743,8 @@ Numbered by slice, so slices built side by side never collide.
   (`api/store.ts`, its status), as plan 3.4 says ("the store says so"):
   the socket (`api/socket.ts`, slice F3b) is the only thing that sets it,
   and it keeps the moment the link was lost across its tries. Until F3b
-  landed, a stand-in asked `GET /server`; F3b replaced it.
+  landed, a stand-in asked `GET /server` with a 5 s limit; F3b replaced
+  it and kept the limit, on the request for a session (F3b.11).
 - **F4a.7. Nothing a route draws is outside the gate.** `LightsGate` is
   the provider, and `App.tsx` puts it around both shells and the routes
   with none, so a sheet (a `<dialog>`, in the top layer) is inside it like
@@ -1070,9 +1071,13 @@ Numbered by slice, so slices built side by side never collide.
   history records a change after it is made but before the other
   listeners hear of it, the hub's own included, so taking an entry marks
   the topic it is in (`hub.record`, in the same step): the update that
-  publishes a change always rebuilds its topic, and a message always
-  holds the effect of every change it lists (`TestChangeIsPublishedWithItsEffect`
-  runs an update in that gap). Topics are read whole, so two changes at
+  publishes a change always rebuilds its topic: when a change is listed,
+  the state already holds its effect, from this message or an earlier one
+  (`TestChangeIsPublishedWithItsEffect` runs an update in that gap). A
+  change's `v` is the version it was listed at; its effect may have
+  arrived a version earlier, and by the time it is listed its look may
+  already have changed again or gone, so a screen never assumes the look
+  a change names is still there. Topics are read whole, so two changes at
   the same moment leave the state right whichever order they reached the
   listeners in (E1); only their two sentences may be listed in either
   order. An event with nothing in it (an undo that only reorders) still
@@ -1117,25 +1122,36 @@ Numbered by slice, so slices built side by side never collide.
   requests with the same id that overlap would both run; a command must
   hold its id while it runs. And a command must call `hub.update()`
   before it replies, so the `v` in its reply is one the hub has
-  published (the pending rule waits for it).
+  published (the pending rule waits for it). And every command carries
+  its freshness, which `admit` checks (F3b.10).
 - **F3b.7. One house-frame capture per feed.** `frames.CaptureHouse` is
   the live map's old capture, moved; the new UI's socket has its own,
   wanted while a socket asks for frames, so a screen gets frames with no
   old page open. Until try-ons (F5b), `show: "mine"` gets the house's
   frames, not marked as the screen's own.
-- **F3b.8. The server is never silent for more than 5 seconds.** A link
+- **F3b.8. A dead link shows as lost within 4.25 seconds.** A link
   that dies without a close (a phone that walks out of Wi-Fi range,
   sleeps, or sits behind a proxy that hangs) gives the browser no event,
   and the server's WebSocket pings are invisible to page code. So the
-  server sends `{"type":"beat"}` whenever it has sent nothing else for 5
-  seconds, and the client takes the link for dead when it has heard
-  nothing for 15: it says "Reconnecting…", closes the socket and starts
-  again. 15 seconds is three beats, so one late beat on a busy link is
-  not a loss; a link that can't carry one whole-house frame (83 kB on the
-  large site) in 15 seconds is treated as lost, and is too slow to use.
-  Timers stop while a phone sleeps; the client's first check after it
-  wakes sees the silence. The Chrome test freezes a proxy without closing
-  either side: the page says "Reconnecting…" 15 seconds later.
+  server sends a text message at least every second (`{"type":"beat",
+  "at"}` when it has nothing else, frames or not), and the client, which
+  checks every 0.25 s, takes the link for dead once it has heard nothing
+  for 4 s: it says "Reconnecting…", every control that changes the
+  lights is disabled, and it closes the socket and starts again. The
+  worst case from the last message heard is 4.25 s. Measured in Chrome
+  through the prefix proxy frozen at a random moment, 20 times: noticed
+  3.32 to 4.33 s after the freeze, median 4.32 s (the upper end includes
+  the measurement's own polling). Four seconds is four missed beats, so a
+  late beat on a busy link is not a loss; a link that can't carry one
+  whole-house frame in 4 s (21 kB/s on the large site's 83 kB, 17 kB/s
+  for a 67 kB frame) is treated as lost, and is too slow to use anyway.
+  When the page's timers were held up (a phone asleep, a hidden tab the
+  browser throttles to a timer a minute), the messages that came
+  meanwhile may not have been read yet, so the first late check gives
+  the link 2 s to be heard: a woken phone on a live link hears a beat
+  first, one on a dead link says so within 2.25 s, and a healthy hidden
+  tab is never called lost. The server pings every 5 s with 5 s to
+  answer, so it drops a socket whose client is gone within 10 s.
 - **F3b.9. A live tab is not taken for a dead one.** A takeover's ping
   would wait behind frames already sent, in the kernel's buffers and any
   proxy's, so before it pings the server holds the old socket's frames
@@ -1146,6 +1162,36 @@ Numbered by slice, so slices built side by side never collide.
   and starts a new one. A second tab is refused before it is made a
   session when 16 sockets are open, so a tab retrying over the limit
   evicts nobody's session.
+- **F3b.10. A change is never applied late: commands carry their
+  freshness.** The epoch alone can't promise it: TCP holds a request made
+  just before a link died and delivers it when the link returns, and the
+  socket with its epoch may have outlived the outage. So every text
+  message from the server carries its clock (`at`), and the client keeps
+  the newest it heard and when (`Connection.stamp()`: `{heard, ago}`,
+  null while the link is not open). The rule for F5a's commands:
+
+  > Every command carries `fresh: {heard, ago}`, read from
+  > `Connection.stamp()` at the moment of the press; a control whose
+  > stamp is null is disabled. `sessions.admit` refuses as `stale`, before
+  > the command runs and without remembering its id, a command whose
+  > press (`heard + ago`, on the server's clock) is more than 3 s before
+  > it arrives, or that was pressed after 4 s of hearing nothing. The
+  > client never sends a command again by itself: a command with no
+  > reply within 5 s shows "We couldn't confirm it went on. Checking…",
+  > then the screen shows what the state says; only the person's "Try
+  > again" sends it again, with the same id and a new stamp, and a
+  > command that did take effect answers that with its first reply.
+
+  The press is placed at the earliest it can have been (the message
+  carrying `heard` took some time to arrive), so lateness is never
+  underestimated, and no clock has to agree with the server's.
+- **F3b.11. Asking for a session has a time limit.** A `POST sessions`
+  sent while the link was down can ride TCP's retransmission backoff for
+  a minute or more after the link is back. The client gives it 5 s (the
+  limit F4a's stand-in had), counts it a failed try, and asks again on
+  the usual schedule; `nudge()` (the page shown again, the device back
+  online) abandons a request or a socket that has not answered yet and
+  starts at once.
 
 ### Output-relative indices
 
@@ -1648,7 +1694,7 @@ map and `/api/v1/` unchanged.
   `X-Strip-FPS` and `X-Strip-Rest`. A show answers 404 `no_thumbnail`
   until shows get a picture of their own.
 - **Sessions and the socket.** A screen's session and its one socket
-  (decisions F3b.1 to F3b.9; the contract is "The socket" below). The
+  (decisions F3b.1 to F3b.11; the contract is "The socket" below). The
   client's side is `ui/src/api/`: `socket.ts` (the session, the socket,
   reconnecting), `store.ts` (the topics and the connection's status;
   nothing else holds server state), `useTopic.ts` (React's view of it),
@@ -1714,18 +1760,22 @@ the page's `Origin`, and refuses the socket (403) when they differ.
 
 | Message | When | Holds |
 |---|---|---|
-| `state`, `first: true` | first on every socket | `session` and `screen` (the client stores this session: a duplicated tab's is new), `epoch`, `v`, `gen`, every watched topic, no changes |
-| `state` | when a watched topic changes or a change is recorded | `v`, `gen`, `epoch`, the topics that changed (each whole), `changes` since the socket's last message |
-| `watching` | answering each `watch`, and after a reload | `gen`, `topics`, `fps`, `show`, `count`, `ranges`, `unknown` |
+| `state`, `first: true` | first on every socket | `session` and `screen` (the client stores this session: a duplicated tab's is new), `epoch`, `v`, `gen`, `at`, every watched topic, no changes |
+| `state` | when a watched topic changes or a change is recorded | `v`, `gen`, `epoch`, `at`, the topics that changed (each whole), `changes` since the socket's last message |
+| `watching` | answering each `watch`, and after a reload | `at`, `gen`, `topics`, `fps`, `show`, `count`, `ranges`, `unknown` |
 | binary | a new frame, at most `fps` a second, after the last was acknowledged | the live map's frame message (`internal/frames`) for `ranges` |
-| `beat` | when the server has sent nothing else for 5 seconds | nothing: `{"type":"beat"}` (F3b.8) |
+| `beat` | when the server has sent no text for a second, frames or not | `at` only: `{"type":"beat","at":…}` (F3b.8) |
 
 Topics are `server`, `house`, `strips`, `dimmers`, `looks`, `presence`; a
 socket watches all of them until it says otherwise. `v` is one counter for
 the whole server: two screens holding the same `v` hold the same topics.
 On one socket `v` never goes down. A state message is never held behind
-more than one frame (F3b.3). Each change carries the `v` that first held
-its effect and its source (`{kind, label, screen?}`); a socket that was
+more than one frame (F3b.3). Every text message carries `at`, the
+server's clock in ms since the Unix epoch, which commands are stamped
+from (F3b.10). Each change carries the `v` it was listed at and its
+source (`{kind, label, screen?}`); when it is listed the state already
+holds its effect, from this message or an earlier one, but the look it
+names may since have changed again or gone (F3b.2). A socket that was
 busy gets several versions in one message, each change with its own `v`.
 
 **4. Messages from the client**: `{"type":"watch","topics":[…]|null,
@@ -1744,20 +1794,23 @@ open (the client shows the reason and tries every 10 s), and 4409 when
 another socket took the session over because this one did not answer in
 time (F3b.9): the client says its session was lost and asks for a new
 one, without `resume`. The server drops a socket that stops answering
-its pings (every 20 s, 10 s to answer) or a write (10 s). The client
-drops one it has heard nothing on for 15 s (F3b.8). None of this is
+its pings (every 5 s, 5 s to answer) or a write (10 s). The client
+drops one it has heard nothing on for 4 s (F3b.8). None of this is
 logged above debug.
 
-**6. When the socket is lost**, closed by either side or silent for 15
-seconds, the store's status is `lost` at once and every control that
-changes the lights is disabled; nothing is queued. The client tries again
-after 1, 2, 4, 8, then every 10 seconds (step 1, then step 2), and at
-once when the page is shown again or the device comes back online
-(`nudge`). The new socket's first message replaces everything the store
-held; there is no replay. A command made under the old epoch is refused
-`stale` and not remembered, so trying the same command id again under the
-new epoch can succeed, and a command that did take effect answers a
-repeat with its first reply (F3b.6).
+**6. When the socket is lost**, closed by either side or silent for 4
+seconds, the store's status is `lost` at once (the shells read it
+through `useLink()`, F4a.6) and every control that changes the lights is
+disabled; nothing is queued, and nothing is sent when the link is back
+but the request for a session and the screen's `watch`. The client tries
+again after 1, 2, 4, 8, then every 10 seconds (step 1, with its 5 s
+limit, then step 2), and at once when the page is shown again or the
+device comes back online (`nudge`, F3b.11). The new socket's first
+message replaces everything the store held; there is no replay. A
+command made under the old epoch, or one that took more than 3 s to
+arrive, is refused `stale` and not remembered, so trying the same
+command id again with a new stamp can succeed, and a command that did
+take effect answers a repeat with its first reply (F3b.6, F3b.10).
 
 **7. A look's place in `house`.** Each id of the set is a `PlaceRef`
 with its name and whether the site document lists it. An id it does not
