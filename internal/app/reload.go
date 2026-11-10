@@ -136,6 +136,12 @@ func (a *App) reloadPreserving(by journal.By, preserve []string) (*ReloadResult,
 	a.gen++
 	a.mu.Unlock()
 
+	// A look whose speed the reload changed (a library edit) carries on
+	// from where it was, as an edit of the layer would.
+	rebase := func(l *stack.Layer, now time.Time) bool { return eng.ReanchorFrom(old.Engine, l, now) }
+	a.Stack.Rebase(rebase)
+	a.Preview.Rebase(rebase)
+
 	// Prune after the swap: Validate goes through Current, so layers
 	// pushed from now on are checked by the new engine.
 	res.Dropped = append(a.Stack.Prune(by, eng.Check), a.Preview.Prune(by, eng.Check)...)

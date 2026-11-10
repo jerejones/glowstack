@@ -186,6 +186,9 @@ func New(opts Options) (*App, error) {
 	// Validate through Current so a reload's new engine takes over.
 	validate := func(l *stack.Layer) error { return a.Current().Engine.Check(l) }
 	a.Stack.Validate, a.Preview.Validate = validate, validate
+	// A change of speed keeps the pattern where it is.
+	reanchor := func(was stack.Layer, l *stack.Layer, now time.Time) { a.Current().Engine.Reanchor(was, l, now) }
+	a.Stack.Reanchor, a.Preview.Reanchor = reanchor, reanchor
 	if opts.DataDir != "" {
 		a.Store = storage.Dir(opts.DataDir)
 	} else {

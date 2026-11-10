@@ -89,6 +89,13 @@ type Layer struct {
 	// layer replies are unchanged.
 	ChangedBy journal.By `json:"-"`
 	ChangedAt time.Time  `json:"-"`
+	// Anchors keep the layer's patterns where they were when one of its
+	// speeds (or other rates) changed while it was on (clock.Anchor), by
+	// parameter path. The stack sets them through Reanchor on every Edit
+	// and Reinstate; a pushed layer starts without. Like ChangedBy they
+	// are saved beside the layer in state.json (as anchors), not in its
+	// own JSON. Treat the map as immutable.
+	Anchors clock.Anchors `json:"-"`
 }
 
 // Lifetime says when a layer removes itself. The zero value means "until
@@ -178,6 +185,13 @@ type Stack struct {
 	// Validate, if set, checks a layer before it's pushed, edited or
 	// restored. The engine sets it.
 	Validate func(*Layer) error
+
+	// Reanchor, if set, sets l.Anchors so that a live layer changing from
+	// was to l at now keeps its patterns where they are (clock.Anchor).
+	// Edit and Reinstate call it once the change has passed Validate. The
+	// engine provides it; without it a change of speed moves the pattern
+	// as it always did.
+	Reanchor func(was Layer, l *Layer, now time.Time)
 }
 
 // New returns an empty stack.
@@ -279,6 +293,9 @@ func (s *Stack) Push(by journal.By, l Layer) (Layer, error) {
 	}
 	l.Params = cloneParams(l.Params)
 	l.Targets, l.Except = slices.Clone(l.Targets), slices.Clone(l.Except)
+	// A new layer's age starts now, so anchors made for another can't
+	// apply.
+	l.Anchors = nil
 	l.Created, l.Updated = now, now
 	l.ChangedBy, l.ChangedAt = by, now
 	l.Revision = s.version + 1
@@ -401,6 +418,10 @@ func (s *Stack) Edit(by journal.By, id string, fn func(*Layer)) (Layer, error) {
 	if err != nil {
 		return Layer{}, err
 	}
+	l.Anchors = e.Anchors
+	if s.Reanchor != nil {
+		s.Reanchor(e.Layer, &l, now)
+	}
 	next := *e
 	next.Layer = l
 	if err := s.setFades(&next); err != nil {
@@ -480,6 +501,32 @@ func (s *Stack) Prune(by journal.By, check func(*Layer) error) (warnings []strin
 		s.changed(ev)
 	}
 	return warnings
+}
+
+// Rebase lets fn re-anchor each live layer (Layer.Anchors) after
+// something other than a change to the layer made it resolve differently:
+// a config reload that changed a look's speed in the library. fn reports
+// whether it changed the layer's anchors. Nobody made the change, so no
+// event is sent and who changed the layer last stays; it is saved.
+func (s *Stack) Rebase(fn func(l *Layer, now time.Time) bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.clock.Now()
+	changed := false
+	for _, e := range s.entries {
+		if !e.removedAt.IsZero() {
+			continue
+		}
+		l := e.Layer
+		if fn(&l, now) {
+			e.Anchors = l.Anchors
+			e.Revision = s.version + 1
+			changed = true
+		}
+	}
+	if changed {
+		s.changed(nil)
+	}
 }
 
 // SetFades changes the default fade durations for layers that don't set
@@ -727,12 +774,13 @@ type state struct {
 // schema number stays 1.
 type savedLayer struct {
 	Layer
-	ChangedBy *journal.By `json:"changed_by,omitempty"`
-	ChangedAt *time.Time  `json:"changed_at,omitempty"`
+	ChangedBy *journal.By   `json:"changed_by,omitempty"`
+	ChangedAt *time.Time    `json:"changed_at,omitempty"`
+	Anchors   clock.Anchors `json:"anchors,omitempty"`
 }
 
 func toSaved(l Layer) savedLayer {
-	out := savedLayer{Layer: l}
+	out := savedLayer{Layer: l, Anchors: l.Anchors}
 	if !l.ChangedBy.IsZero() {
 		by := l.ChangedBy
 		out.ChangedBy = &by
@@ -747,6 +795,7 @@ func toSaved(l Layer) savedLayer {
 func (sl savedLayer) layer() Layer {
 	l := sl.Layer
 	l.ChangedBy, l.ChangedAt = journal.By{}, time.Time{}
+	l.Anchors = sl.Anchors
 	if sl.ChangedBy != nil {
 		l.ChangedBy = *sl.ChangedBy
 	}
@@ -906,8 +955,14 @@ func (s *Stack) Reinstate(by journal.By, layers []Layer) (warnings []string) {
 		l.ChangedBy, l.ChangedAt = by, now
 		e := &entry{Layer: l, shown: now}
 		if old, ok := live[l.ID]; ok {
+			// Still on: the change keeps its patterns where they are,
+			// as an Edit does.
+			e.Layer.Anchors = old.Anchors
+			if s.Reanchor != nil {
+				s.Reanchor(old.Layer, &e.Layer, now)
+			}
 			next := *old
-			next.Layer = l
+			next.Layer = e.Layer
 			e = &next
 		}
 		if err := s.setFades(e); err != nil {

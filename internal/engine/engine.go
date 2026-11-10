@@ -129,6 +129,46 @@ func (e *Engine) Resolve(active []stack.Active, dst []*render.Layer) []*render.L
 	return dst
 }
 
+// Reanchor sets l.Anchors so that a live layer changing from was to l at
+// now keeps its patterns where they are: install it as
+// stack.Stack.Reanchor. The rates that changed (speeds, and the
+// parameters marked render.Param.Moves) get their anchors moved
+// (render.Reanchor); the others keep theirs. A layer whose effect changes
+// starts again without anchors. If either can't be resolved, l keeps the
+// anchors it has. It may be called from any goroutine.
+func (e *Engine) Reanchor(was stack.Layer, l *stack.Layer, now time.Time) {
+	e.reanchor(e, was, l, now)
+}
+
+// ReanchorFrom is Reanchor for a layer that is unchanged but now resolves
+// differently, after a reload replaced old with e (a look's speed changed
+// in the library). It reports whether l's anchors changed.
+func (e *Engine) ReanchorFrom(old *Engine, l *stack.Layer, now time.Time) bool {
+	before := l.Anchors
+	e.reanchor(old, *l, l, now)
+	return !maps.EqualFunc(before, l.Anchors, func(a, b clock.Anchor) bool {
+		return a.Offset == b.Offset && a.Change == b.Change && len(a.Steps) == len(b.Steps)
+	})
+}
+
+// reanchor resolves was with old and l with e and moves l's anchors from
+// was's.
+func (e *Engine) reanchor(old *Engine, was stack.Layer, l *stack.Layer, now time.Time) {
+	a, err := old.build(&was, nil, false)
+	if err != nil {
+		return
+	}
+	b, err := e.build(l, nil, false)
+	if err != nil {
+		return
+	}
+	if a.Def != b.Def {
+		l.Anchors = nil
+		return
+	}
+	l.Anchors = render.Reanchor(a.Def, a.Params, b.Params, now.Sub(l.Created).Seconds())
+}
+
 // Inspect resolves a layer's effect, params and common params, without
 // geometry or an effect instance, for reporting them (the WLED devices
 // read slider positions back from it). It may be called from any
@@ -239,6 +279,7 @@ func (e *Engine) build(l *stack.Layer, prev *render.Layer, full bool) (*render.L
 	if err != nil {
 		return nil, fmt.Errorf("effect %s: %w", def.ID, err)
 	}
+	values.SetAnchors(l.Anchors)
 	L := &render.Layer{
 		ID: l.ID, Def: def, Params: values, Common: common, Seed: l.Seed,
 		Created: clock.Seconds(l.Created), Pitch: env.Pitch,
