@@ -26,6 +26,9 @@ import (
 // OldTag is the last release before the new interface's engine work.
 const OldTag = "v1-ui-final"
 
+// RequireEnv set to 1 makes a missing OldTag a failure instead of a skip.
+const RequireEnv = "GLOWSTACK_REQUIRE_COMPAT"
+
 // TestOldBinary builds glowstack from this tree and from OldTag, runs the
 // same requests against both on the fictional example, and checks that
 //
@@ -37,9 +40,12 @@ const OldTag = "v1-ui-final"
 //     with nothing dropped and no warning;
 //   - the new binary reads the folder back after the old one wrote it.
 //
-// It needs git and the tag; without them (a shallow clone) it's skipped.
+// It needs git and the tag. Without them (a shallow clone, a tarball) it's
+// skipped (as it is with -short), unless $GLOWSTACK_REQUIRE_COMPAT is 1,
+// when it runs and a missing tag is a failure: scripts/check.sh should set
+// it.
 func TestOldBinary(t *testing.T) {
-	if testing.Short() {
+	if testing.Short() && os.Getenv(RequireEnv) != "1" {
 		t.Skip("-short")
 	}
 	root, err := filepath.Abs("../..")
@@ -55,7 +61,11 @@ func TestOldBinary(t *testing.T) {
 	archive := exec.Command("sh", "-c", fmt.Sprintf("git archive %s | tar -x -C %q", OldTag, oldSrc))
 	archive.Dir = root
 	if out, err := archive.CombinedOutput(); err != nil {
-		t.Skipf("no %s to build the old binary from: %v\n%s", OldTag, err, out)
+		msg := fmt.Sprintf("no %s to build the old binary from: %v\n%s", OldTag, err, out)
+		if os.Getenv(RequireEnv) == "1" {
+			t.Fatal(msg + "(" + RequireEnv + "=1 requires this test)")
+		}
+		t.Skip(msg)
 	}
 	oldBin := build(t, oldSrc, filepath.Join(tmp, "old"))
 
@@ -67,7 +77,6 @@ func TestOldBinary(t *testing.T) {
 	newReplies := script(t, n, newBin)
 	newLayers := n.get(t, "/api/v1/layers")
 	newBri := n.get(t, "/api/v1/brightness")
-	newWLED := n.device(t, "front", "GET", "/json/state", "")
 	// glowctl from the old tree against the new server, too.
 	oldCtl := ctlOutput(t, oldBin, n.api)
 	newCtl := ctlOutput(t, newBin, n.api)
@@ -99,6 +108,16 @@ func TestOldBinary(t *testing.T) {
 		}
 	}
 
+	// What a fresh start of the new binary reads from its folder: WLED
+	// devices keep a segment's look while it's off only in memory, so this,
+	// not the running server, is what the old binary should match.
+	nf := start(t, newBin, config, newData)
+	newWLED := map[string]string{}
+	for _, z := range []string{"front", "porch"} {
+		newWLED[z] = nf.device(t, z, "GET", "/json/state", "")
+	}
+	nf.stop(t)
+
 	// The old binary reads what the new one wrote.
 	check := exec.Command(oldBin, "--config", config, "--data", newData, "--check")
 	out, err := check.CombinedOutput()
@@ -115,8 +134,10 @@ func TestOldBinary(t *testing.T) {
 	if got := o2.get(t, "/api/v1/presets/test-red"); !strings.Contains(normalize(strings.TrimPrefix(got, "200 ")), `"source":"saved"`) {
 		t.Errorf("old binary lost the saved preset: %s", got)
 	}
-	if got := o2.device(t, "front", "GET", "/json/state", ""); got != newWLED {
-		t.Errorf("old binary's WLED state\nold: %s\nnew: %s", got, newWLED)
+	for z, want := range newWLED {
+		if got := o2.device(t, z, "GET", "/json/state", ""); got != want {
+			t.Errorf("old binary's WLED state for %s\nold: %s\nnew: %s", z, got, want)
+		}
 	}
 	o2.stop(t)
 	if log := o2.logText(); strings.Contains(log, "level=WARN") || strings.Contains(log, "level=ERROR") {
@@ -281,6 +302,11 @@ func script(t *testing.T, s *server, bin string) []string {
 		code, reply := s.do(t, s.devices[zone], method, path, body)
 		out = append(out, fmt.Sprintf("%s %s %s → %d %s", zone, method, path, code, normalize(reply)))
 	}
+	for _, path := range []string{"/api/v1/", "/api/v1/status", "/api/v1/presets", "/api/v1/effects",
+		"/api/v1/effects/solid", "/api/v1/palettes", "/api/v1/areas", "/api/v1/zones", "/api/v1/mappings",
+		"/api/v1/controllers", "/api/v1/undo", "/api/v1/nothing"} {
+		api("GET", path, "")
+	}
 	api("GET", "/api/v1/layers", "")
 	api("POST", "/api/v1/layers", `{"target": "porch", "effect": "solid", "params": {"color": "#ff5a00"}, "for": "1 h"}`)
 	api("PATCH", "/api/v1/layers/1", `{"params": {"color": "#00ff00"}}`)
@@ -291,12 +317,29 @@ func script(t *testing.T, s *server, bin string) []string {
 	api("POST", "/api/v1/undo", fmt.Sprintf(`{"id": %q}`, mark["id"]))
 	api("PUT", "/api/v1/presets/test-red", `{"name": "Test red", "effect": "solid", "params": {"color": "#ff0000"}}`)
 	api("GET", "/api/v1/presets/test-red", "")
+	api("PATCH", "/api/v1/presets/test-red/pin", `{"pinned": true}`)
+	api("GET", "/api/v1/presets", "")
+	api("PATCH", "/api/v1/presets/test-red/pin", `{"pinned": false}`)
+	api("PUT", "/api/v1/presets/test-blue", `{"name": "Test blue", "effect": "solid", "params": {"color": "#0000ff"}}`)
+	api("POST", "/api/v1/layers", `{"target": "yard", "preset": "test-blue"}`)
+	api("DELETE", "/api/v1/presets/test-blue", "")
+	api("PUT", "/api/v1/presets/warm", `{"effect": "solid"}`)
+	api("POST", "/api/v1/layers", `{"target": "nowhere", "effect": "solid"}`)
+	api("PATCH", "/api/v1/layers/99", `{"params": {}}`)
 	api("POST", "/api/v1/layers", `{"target": "shed", "preset": "test-red"}`)
 	api("POST", "/api/v1/preview/layers", `{"target": "yard", "effect": "solid"}`)
 	api("GET", "/api/v1/preview/layers", "")
 	dev("front", "POST", "/json/state", `{"on": true, "bri": 200, "seg": [{"id": 2, "on": true, "fx": 0, "col": [[0, 0, 255]]}]}`)
 	dev("front", "GET", "/json/state", "")
 	dev("front", "GET", "/json", "")
+	for _, path := range []string{"/json/si", "/json/eff", "/json/pal", "/json/fxdata", "/json/cfg", "/json/nodes", "/presets.json"} {
+		dev("front", "GET", path, "")
+	}
+	dev("front", "POST", "/json/state", `{"psave": 7, "n": "Saved here"}`)
+	dev("front", "GET", "/presets.json", "")
+	dev("front", "POST", "/json/state", `{"ps": 7}`)
+	dev("front", "GET", "/json/state", "")
+	dev("front", "POST", "/json/state", `{"pdel": 7}`)
 	dev("porch", "POST", "/json/state", `{"bri": 64}`)
 	dev("porch", "GET", "/json/info", "")
 	api("GET", "/api/v1/layers", "")
@@ -305,6 +348,8 @@ func script(t *testing.T, s *server, bin string) []string {
 	api("DELETE", "/api/v1/layers/2", "")
 	api("DELETE", "/api/v1/layers?owner=cli", "")
 	api("GET", "/api/v1/layers", "")
+	api("POST", "/api/v1/reload", "")
+	api("GET", "/api/v1/status", "")
 	// glowctl, from the binary under test.
 	for _, args := range [][]string{{"push", "yard", "solid", "color=#123456"}, {"bri", "porch", "0.75"}, {"rm", "5"}} {
 		cmd := exec.Command(bin, append([]string{"ctl", "--server", s.api}, args...)...)
@@ -330,10 +375,14 @@ func ctlOutput(t *testing.T, bin, api string) map[string]string {
 }
 
 // volatile are reply fields that differ from run to run: times, seeds,
-// the undo point's id, and the WLED devices' clocks, addresses and ports.
+// the undo point's id; the frame loop's own measures (rates, timings,
+// frame counts, and the current drawn by the frame last rendered, pwr);
+// and the WLED devices' clocks and addresses.
 var volatile = map[string]bool{
 	"created": true, "updated": true, "expires": true, "seed": true, "taken": true, "until": true,
-	"uptime": true, "time": true, "ip": true, "pmt": true, "fps": true,
+	"uptime": true, "time": true, "ip": true, "pmt": true, "fps": true, "pwr": true,
+	"started": true, "frames": true, "measured_fps": true, "frame_ms": true, "max_frame_ms": true,
+	"late_frames": true,
 }
 
 // normalize sets aside volatile fields in a JSON reply (any other text is
