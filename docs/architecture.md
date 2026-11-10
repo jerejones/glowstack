@@ -34,7 +34,7 @@ health checks); the HTTP server carries the control API and the live map.
 | `internal/plan` | SVG plans: paths, polylines, polygons and lines flattened to polylines in plan units, with transforms and `data-nodes` vertex labels. |
 | `internal/scene` | The scene model: reads a `.glb`'s JSON chunk, checks its stated frame, and returns each run's shape (`glowstack_run` extras, converted to meters with Z up) and the drawing layers. Mesh data is left to the live map. |
 | `internal/layout` | The solver. `Layout` is the immutable pixel table (global id, controller, index, run, edge, distances, dl, position x/y/z), runs with solved anchors, nodes, edges and areas. `Mapping` is per-pixel `u` and stretch. `SolveFlow` and `SolveSpatial` make them. |
-| `internal/clock` | `Source` (injectable time), `Manual` for tests, `Preview` (pause, seek, speed) for the live map, `Ticker` for pacing, `Frame`. |
+| `internal/clock` | `Source` (injectable time), `Manual` for tests, `Preview` (pause, seek, speed) for the live map, `Ticker` for pacing, `Frame`; `Anchor`, which keeps a pattern in place across a change of the rate it moves at (E2b). |
 | `internal/color` | Linear-light RGBW with straight alpha; gamma decode of authored colors. |
 | `internal/palette` | Palettes, the palette registry and `Builtins`: WLED's 73 fixed palettes (`wled.go`, ported) and the special palettes 0–5 with `Resolve` and `Cache` (`special.go`). |
 | `internal/render` | The `Effect` interface, `Def` and registry, the typed parameter schema with WLED bindings and their curves (`SetWLED`, `GetWLED`), common layer params, `Layer` and `Geometry`, `Buffer`, `Blend` and the `Compositor` (with `Top`, the layer showing per pixel). |
@@ -176,7 +176,8 @@ change them in one place when they need to grow.
   (WLED's default), and compositing and brightness happen in linear light.
   The output stage must not apply gamma again.
 - **Time.** `Frame.T` is Unix seconds (float64), shared by every layer, so
-  restarts continue patterns. Effects do phase maths in float64.
+  restarts continue patterns. Effects do phase maths in float64. A rate's
+  motion is `render.Values.Travel` (E2b.1), never `speed × T` by hand.
 - **Black is a color.** A pixel inside a layer's target but outside its
   mapping's domain (for example `unreached: dark`) is painted opaque black.
 
@@ -245,10 +246,9 @@ list, numbered in the order they were made.
     these palettes for its own 2.2 default, so they look a little deeper
     here than on a current WLED.
 24. **`white: none`** drops W; `explicit` keeps authored W only.
-25. **Phase maths** reduces `speed × T` modulo the pattern period in
+25. **Phase maths** reduces the travel (`speed × T`, plus the layer's
+    anchor if its speed changed: E2b.1) modulo the pattern period in
     float64 before adding u, so patterns stay precise at Unix-epoch times.
-    Patterns move with absolute time, so an edit to `speed` makes them
-    jump.
 
 ### Shows
 
@@ -257,7 +257,8 @@ list, numbered in the order they were made.
     from parts: parameters flattened under the cue's name (plus `at`,
     `for`, `fade_in`, `fade_out`, `blend`, `opacity`, `reverse`), seeds
     per cue, cues blended bottom first with `render.Blend`. Its clock is
-    `Context.LayerT × rate`, so a show starts when pushed, scrubs in the
+    `Context.LayerT × rate` (as travel, so a change of rate is anchored:
+    E2b.1), so a show starts when pushed, scrubs in the
     preview and holds its last frame (or loops). Each cue's effect gets
     `T` and `LayerT` counted from the cue's start, so motion starts at
     phase zero when a cue comes in.
@@ -995,6 +996,67 @@ Decisions here are numbered by the slice that made them.
   `glowctl edit … target=` and the old page replaces a whole set without
   warning. Strips (`run:` ids) need their own names in sentences;
   `names.Humanize` gives "Run:shed eave".
+
+### Speed changes keep their place (slice E2b)
+
+- **E2b.1. A phase anchor per rate, on the layer.** Patterns move at
+  `rate × t` (a speed in m/s, noise's `evolve`, a show's `rate`, a
+  breath's period inverted), which keeps layers in step but makes a
+  change of rate jump by the change times `t`. `clock.Anchor` adds back
+  what each change would have moved: `travel(t) = r·t + Offset + (t −
+  age)·Change`, with `Offset = Σ Δᵢ·aᵢ` and `Change = Σ Δᵢ` over the
+  changes (Δ the rate before less after, a the layer's age then). Effects
+  read motion through `render.Values.Travel(name, t, age)` with the time
+  they use and the layer's age at it, so the one anchor serves an effect
+  that reads `Context.T` and one that reads its age. Without an anchor
+  `Travel` is `r × t`, the same floating-point operations as before: a
+  look whose speed never changes draws bit for bit what it drew
+  (`app.TestUnchangedLooksDrawAsBefore` holds hashes made on the commit
+  before).
+- **E2b.2. Which parameters.** Every `TSpeed`, and `render.Param.Moves`
+  on a rate, number or duration (noise's `evolve`, a show's `rate`,
+  breathe's `period`). `Param.Unsigned` marks burst's speed, whose sign
+  doesn't matter. Not anchored, because they are not motion: sparkle's
+  `decay` (WLED's speed slider for Sparkle) and burst's `rate` decide
+  when random events happen, and changing them redraws the events;
+  widths and spans change the pattern's size.
+- **E2b.3. Ages, not wall time, so cues work.** A change is recorded at
+  the age the part reading the parameter sees: the layer's age, or for a
+  show's cue the show's time less the cue's `at` (`render.Def.PartAge`,
+  which shows and composites set; `render.Reanchor` walks it). So a cue's
+  speed is anchored on the show's clock, and a later change of the show's
+  `rate` doesn't move it. In a loop each lap picks the cue up with the
+  same offset.
+- **E2b.4. The stack moves anchors; the engine computes them.**
+  `Stack.Reanchor` (set to `Engine.Reanchor` by the app, like
+  `Validate`) runs on every `Edit` and on `Reinstate` of a live layer
+  (undo), after validation, with the layer as it was. The engine resolves
+  both and moves the anchor of each rate that differs; an effect change
+  clears them, and `Push` starts without (its age starts again). A reload
+  that changes a look's speed in the library re-anchors through
+  `Stack.Rebase` and `Engine.ReanchorFrom` (old engine to new); that is
+  no one's change, so no event. A drag is many edits, and each is an
+  ordinary change with its source, as before; grouping them into one undo
+  step is F5a's.
+- **E2b.5. `state.json` keeps schema 1.** Anchors are saved beside the
+  layer (`anchors`, by parameter path), like `changed_by`, and are not in
+  the layer's own JSON, so `/api/v1` replies don't change.
+  `v1-ui-final` reads the folder with no warning and draws such a look as
+  if its speed had always been the new one; once it saves, the anchors
+  are gone (`compat.TestSpeedAnchorsAcrossVersions`).
+- **E2b.6. History for what reaches back.** A firework's shell launched
+  before a change, and a chase's tail after it turns round, need the
+  motion before the change, not just its sum. `Anchor.Steps` keeps the
+  latest changes (at most 128, within 60 s of the newest): `Since` gives
+  the travel between two times, so a shell keeps its size, and `Legs` the
+  motion cut where it turned, so the tail is the trail the pulses left.
+  Older changes are only in the sums, which is all travel after them
+  needs.
+- **E2b.7. In step, and not.** Looks never re-anchored stay in step on
+  absolute time, as before. A look on several places is one layer and
+  stays one pattern. Two layers whose speeds changed separately (two WLED
+  devices moved one after the other) are each kept in place, so they are
+  no longer in step with each other.
 
 ## Live map
 

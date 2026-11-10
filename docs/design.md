@@ -996,7 +996,10 @@ shows:
 - **Clock.** The show's time is the layer's age (seconds since it was
   pushed) times `rate`, not the wall clock, so a show starts from the top
   when it's applied, follows the preview clock API when a tool seeks it, and after
-  a restart with `boot: restore` carries on where it was. Each cue's
+  a restart with `boot: restore` carries on where it was. A change of
+  `rate` while it plays carries on from the same moment of the show, and
+  a change of a cue's speed keeps the cue's pattern where it is on the
+  show's clock (and so in every later lap of a loop). Each cue's
   effect sees time counted from the cue's start, so a chase comes in with
   its pulse at u = 0 and a ring effect starts at its center.
 - **End.** With `length` unset the show ends when its last timed cue
@@ -1245,6 +1248,25 @@ layer:
   recency.
 - **Editing.** Changing an active layer edits it in place and keeps its
   position. WLED-API changes to a segment that's already on are edits.
+- **A change of speed keeps the pattern where it is.** Patterns move with
+  absolute time (`speed × t`), which keeps every look in step across
+  strips and controllers. A change of speed while a look is on (an edit
+  from any source, a WLED device's speed slider, undo, or the look's
+  speed changed in the library) doesn't make it jump: it carries on from
+  where it was at the new speed, through zero (standing still) and to a
+  negative speed (backwards). The same holds for every rate a pattern
+  moves at: a show's `rate`, a cue's speed inside a show (on the show's
+  clock), a part's speed inside a composite, noise's `evolve`, and a
+  breath's `period`. A chase's tail is the trail its pulses leave, so
+  after a reversal the new tail grows from nothing and the old one fades
+  as the pulse travels back over it; a firework's shell keeps the size it
+  had. The layer keeps a phase anchor per rate for this, saved beside it
+  in `state.json` and kept across a restart. A look whose speed never
+  changed has none and moves exactly as it always did, in step with every
+  other; two layers whose speeds were changed separately are no longer in
+  step with each other. Sparkle's `decay` and burst's `rate` are not
+  motion (they decide when random events happen), and a change of either
+  redraws the random events.
 - **Removing ("off").** The layer fades out and is dropped. Pixels it
   covered show the next layer down, or nothing if no layer is left.
 - **Black is a color, not "off".** A layer showing black covers the pixels
