@@ -68,6 +68,14 @@ git config core.hooksPath .githooks
 
 Don't bypass it with `--no-verify`. Add the header instead.
 
+## Checks
+
+`scripts/check.sh` runs every check (license headers, the front end's type
+check, tests and build, `go vet`, `go test -race`, the end-to-end tests)
+and must pass on every commit; `scripts/check-each.sh BASE` runs it on each
+commit after BASE. Its last line lists what it skipped: set `PLAYWRIGHT`
+and install python-wled (see the script's header) so nothing is.
+
 ## No site data in this repo
 
 This repo is public. It must never contain anything from a real

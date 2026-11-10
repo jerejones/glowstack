@@ -133,6 +133,23 @@ PLAYWRIGHT=/path/to/node_modules/playwright \
 #   --axe axe.min.js   also scan each tab with axe-core (not vendored here)
 ```
 
+### The new UI
+
+A new web UI is being built beside the live map, at `/v2/`. Its front end
+is in `ui/` (Node 22). To work on it, run an example site with fake
+controllers and Vite's hot reload; the script prints the URLs:
+
+```sh
+scripts/dev.sh                 # examples/fictional; --built, --practice, --dark
+```
+
+Before committing, run every check. It installs the front end's
+dependencies when needed, and its last line says what it skipped:
+
+```sh
+PLAYWRIGHT=/path/to/node_modules/playwright scripts/check.sh
+```
+
 ## Home Assistant
 
 Each zone with a `device:` block in `areas.yaml` is a WLED device of its
