@@ -1,0 +1,169 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Screenshots of every route, and which of them changed (plan section 1,
+// rule 6: "Nothing else moved"). scripts/shots.sh drives this through
+// cli.mjs; see it for use.
+//
+// A set is a folder: one full-page PNG per route and width, at the sweep's
+// four widths, 100% text, reduced motion, CSS animations stopped, after
+// measure.js's settling time; and shots.json, which lists them. Comparing
+// two sets decodes both PNGs in the browser and counts the pixels that
+// differ, so a reviewer reads one table of what changed, with a picture of
+// each change, instead of 248 screenshots.
+
+import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { THRESHOLDS as T } from '../sweep/inspect.mjs';
+import { WIDTHS, parallel } from '../sweep/sweep.mjs';
+
+/** A channel must differ by more than this (of 255) for a pixel to count as changed: antialiasing noise stays under it. */
+export const CHANNEL = 8;
+
+/** slug names a route's file: "/v2/look/a/more" → "look_a_more"; the mount itself is "index". */
+export function slug(route, mount = '/v2/') {
+  const rel = route.startsWith(mount) ? route.slice(mount.length) : route.replace(/^\//, '');
+  return (rel || 'index').replace(/[^\w.-]+/g, '_');
+}
+
+async function pool(jobs, n) {
+  const out = new Array(jobs.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < jobs.length) {
+      const i = next++;
+      out[i] = await jobs[i]();
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(n, jobs.length) }, worker));
+  return out;
+}
+
+/**
+ * takeShots writes a set: every route at every width into out, and
+ * out/shots.json. label says what was shot (a commit). Resolves to the
+ * list of shots.
+ */
+export async function takeShots(browser, base, routes, out, { mount = '/v2/', label = '', widths = WIDTHS, settleMs = T.settleMs } = {}) {
+  const jobs = routes.flatMap((route) => widths.map((w) => async () => {
+    const ctx = await browser.newContext({ viewport: { width: w.width, height: w.height }, hasTouch: w.touch, isMobile: w.touch, reducedMotion: 'reduce' });
+    const page = await ctx.newPage();
+    const file = join(String(w.width), slug(route, mount) + '.png');
+    const shot = { route, width: w.width, file };
+    try {
+      await page.goto(base + route, { waitUntil: 'load', timeout: 20_000 });
+      await page.waitForTimeout(settleMs);
+      await page.evaluate(() => document.fonts.ready);
+      mkdirSync(dirname(join(out, file)), { recursive: true });
+      await page.screenshot({ path: join(out, file), fullPage: true, animations: 'disabled', caret: 'hide' });
+    } catch (e) {
+      shot.failed = String(e.message).split('\n')[0].slice(0, 200);
+      delete shot.file;
+    }
+    await ctx.close();
+    return shot;
+  }));
+  const shots = await pool(jobs, parallel());
+  mkdirSync(out, { recursive: true });
+  writeFileSync(join(out, 'shots.json'), JSON.stringify({ label, browser: 'Chromium ' + browser.version(), taken: new Date().toISOString(), shots }, null, 2));
+  return shots;
+}
+
+/** Runs in the page: compares two PNGs (data URLs) and draws the difference. */
+async function diffInPage({ a, b, channel }) {
+  const load = (src) => new Promise((ok, fail) => { const i = new Image(); i.onload = () => ok(i); i.onerror = fail; i.src = src; });
+  const [ia, ib] = await Promise.all([load(a), load(b)]);
+  const w = Math.max(ia.width, ib.width), h = Math.max(ia.height, ib.height);
+  const read = (img) => {
+    const c = new OffscreenCanvas(w, h);
+    const g = c.getContext('2d');
+    g.drawImage(img, 0, 0);
+    return g.getImageData(0, 0, w, h).data;
+  };
+  const da = read(ia), db = read(ib);
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  g.globalAlpha = 0.25; // not text: the after picture, dimmed under the changed pixels
+  g.drawImage(ib, 0, 0);
+  g.globalAlpha = 1;
+  const marks = g.getImageData(0, 0, w, h);
+  let changed = 0;
+  for (let i = 0; i < da.length; i += 4) {
+    if (Math.abs(da[i] - db[i]) > channel || Math.abs(da[i + 1] - db[i + 1]) > channel || Math.abs(da[i + 2] - db[i + 2]) > channel || Math.abs(da[i + 3] - db[i + 3]) > channel) {
+      changed++;
+      marks.data[i] = 255; marks.data[i + 1] = 0; marks.data[i + 2] = 64; marks.data[i + 3] = 255;
+    }
+  }
+  g.putImageData(marks, 0, 0);
+  return { changed, total: w * h, before: `${ia.width} x ${ia.height}`, after: `${ib.width} x ${ib.height}`, diff: changed ? c.toDataURL('image/png') : null };
+}
+
+/**
+ * compare reads two sets and writes a picture of each change into
+ * diffDir. Resolves to one row per route and width:
+ * { route, width, state: 'same' | 'changed' | 'new' | 'gone' | 'failed', changed, share, before, after, diff }.
+ */
+export async function compare(browser, beforeDir, afterDir, diffDir) {
+  const read = (d) => JSON.parse(readFileSync(join(d, 'shots.json'), 'utf8'));
+  const before = read(beforeDir), after = read(afterDir);
+  const key = (s) => s.width + ' ' + s.route;
+  const was = new Map(before.shots.map((s) => [key(s), s]));
+  const is = new Map(after.shots.map((s) => [key(s), s]));
+  const page = await browser.newPage();
+  const rows = [];
+  const url = (dir, f) => 'data:image/png;base64,' + readFileSync(join(dir, f)).toString('base64');
+  for (const k of new Set([...is.keys(), ...was.keys()])) {
+    const a = was.get(k), b = is.get(k);
+    const row = { route: (b ?? a).route, width: (b ?? a).width };
+    if (!a || (!a.file && b?.file)) row.state = a ? 'failed before' : 'new';
+    else if (!b) row.state = 'gone';
+    else if (!b.file) row.state = 'failed';
+    else {
+      const d = await page.evaluate(diffInPage, { a: url(beforeDir, a.file), b: url(afterDir, b.file), channel: CHANNEL });
+      Object.assign(row, { state: d.changed ? 'changed' : 'same', changed: d.changed, share: d.changed / d.total, before: d.before, after: d.after });
+      if (d.diff) {
+        row.diff = b.file;
+        mkdirSync(dirname(join(diffDir, b.file)), { recursive: true });
+        writeFileSync(join(diffDir, b.file), Buffer.from(d.diff.split(',')[1], 'base64'));
+      }
+    }
+    rows.push(row);
+  }
+  await page.close();
+  return { before: before.label, after: after.label, rows };
+}
+
+const pct = (x) => (x >= 0.001 ? (x * 100).toFixed(1) + '%' : '< 0.1%');
+
+/** changesMarkdown is the comparison as a page a reviewer reads in a minute. Paths are relative to where it is written. */
+export function changesMarkdown(result, { beforeRel = 'before', afterRel = 'after', diffRel = 'diff' } = {}) {
+  const by = (state) => result.rows.filter((r) => r.state === state);
+  const changed = by('changed'), added = by('new'), gone = by('gone');
+  const failed = result.rows.filter((r) => r.state.startsWith('failed'));
+  const md = ['# Screens before and after', ''];
+  md.push(`Before: ${result.before || beforeRel}. After: ${result.after || afterRel}.`, '');
+  md.push(`${result.rows.length} screens: **${changed.length} changed**, ${added.length} new, ${gone.length} gone, ${failed.length} failed, ${by('same').length} the same.`, '');
+  md.push(`A pixel counts as changed when a channel moved by more than ${CHANNEL} of 255. In each picture of a change the changed pixels are red over the after screen, dimmed.`, '');
+  if (changed.length) {
+    md.push('## Changed', '', '| Route | Width | Pixels changed | Size before → after | Change | Before | After |', '|---|---|---|---|---|---|---|');
+    for (const r of changed.sort((a, b) => a.route.localeCompare(b.route) || a.width - b.width)) {
+      md.push(`| \`${r.route}\` | ${r.width} | ${r.changed} (${pct(r.share)}) | ${r.before === r.after ? r.after : r.before + ' → ' + r.after} | [diff](${diffRel}/${r.diff}) | [before](${beforeRel}/${r.diff}) | [after](${afterRel}/${r.diff}) |`);
+    }
+    md.push('');
+  }
+  for (const [title, rows] of [['New', added], ['Gone', gone], ['Failed to load', failed]]) {
+    if (!rows.length) continue;
+    md.push(`## ${title}`, '', ...rows.map((r) => `- \`${r.route}\` at ${r.width}${r.state.startsWith('failed') ? ` (${r.state})` : ''}`), '');
+  }
+  const same = new Map();
+  for (const r of by('same')) same.set(r.route, [...(same.get(r.route) ?? []), r.width]);
+  if (same.size) {
+    md.push('## The same', '', ...[...same].map(([route, ws]) => `- \`${route}\` at ${ws.join(', ')}`), '');
+  }
+  return md.join('\n');
+}
+
+/** readSet says whether a folder holds a set. */
+export const isSet = (dir) => existsSync(join(dir, 'shots.json'));

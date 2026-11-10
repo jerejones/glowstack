@@ -20,7 +20,8 @@
 #   (always uncached),
 #   the old page's Node tests, and the end-to-end tests, which include the
 #   sweep (ui/e2e/sweep.test.mjs: every route scripts/routes.sh lists, at
-#   four widths, two text sizes, with and without reduced motion).
+#   four widths, two text sizes, with and without reduced motion) and the
+#   tests of scripts/routes.sh and scripts/shots.sh.
 #
 # For the inner loop, the sweep runs on some routes alone:
 #
