@@ -1257,10 +1257,12 @@ layer:
   negative speed (backwards). The same holds for every rate a pattern
   moves at: a show's `rate`, a cue's speed inside a show (on the show's
   clock), a part's speed inside a composite, noise's `evolve`, and a
-  breath's `period`. A chase's tail is the trail its pulses leave, so
-  after a reversal the new tail grows from nothing and the old one fades
-  as the pulse travels back over it; a firework's shell keeps the size it
-  had. The layer keeps a phase anchor per rate for this, saved beside it
+  breath's `period`. When a chase turns round, its tail changes sides
+  over half a second (the tail the new way fading in as the old one
+  fades out), and turning back half way swaps them again from where they
+  are; a firework's shell keeps the size it had. A change made while a
+  looping show plays is a change to the look: the next lap draws it as it
+  now is, from the start. The layer keeps a phase anchor per rate for this, saved beside it
   in `state.json` and kept across a restart. A look whose speed never
   changed has none and moves exactly as it always did, in step with every
   other; two layers whose speeds were changed separately are no longer in

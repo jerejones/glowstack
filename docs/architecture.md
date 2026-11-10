@@ -1052,38 +1052,55 @@ Decisions here are numbered by the slice that made them.
   `v1-ui-final` reads the folder with no warning and draws such a look as
   if its speed had always been the new one; once it saves, the anchors
   are gone (`compat.TestSpeedAnchorsAcrossVersions`).
-- **E2b.6. History for what reaches back, bounded by what it covers.** A
-  firework's shell launched before a change, and a chase's tail after
-  the pulses turn round, need the motion before the change, not just its
-  sum. A drag is hundreds of changes (one per reply on "Eyes up"), so
-  neither may be kept per change: the first version did, kept 128, and a
-  tail jumped once a turn round fell out of them (review 1, M1).
-  - `Anchor.Trail` is where the pattern was last at each position, as the
-    odometer reading then: pieces of slope ±1 that tile the stretch it has
-    covered. A sweep overwrites the stretch it crosses and pieces on one
-    line join, so it grows only when the motion goes past where it has
-    been (a hovering finger: about the square root of the changes), and
-    it keeps what is within 1 km of travel, at most 256 pieces, oldest
-    first. `Trail.Behind` gives how far the pattern has gone since a
-    point; a chase's tail is that.
-  - `Anchor.Track` is the position at the changes of the last 10 s, at
-    most the first and last of each 10 ms: changes within one 10 ms are
-    taken as even, off by at most a quarter of 10 ms times how much the
-    rate changed in it. `Since` gives a shell's growth from it. It is
-    kept in memory only: after a restart, which fades the look in, a
-    shell already in flight is sized at the current speed.
+- **E2b.6. The anchor is the state now, never a list of changes.** A
+  drag is thousands of changes (one per reply on "Eyes up"), held for
+  minutes. The first two versions rebuilt a chase's tail from a bounded
+  list of past changes, and each time a long enough drag outran the list
+  and the tail jumped (reviews 1 and 2, M1). Now what a frame draws
+  depends only on the anchor and the rate now, and the anchor is carried
+  forward from change to change, so there is no drag, however long or
+  however many changes, whose start it has to remember.
+  - Travel: `Offset` and `Change` (E2b.1).
+  - A chase's tail: `Dir`, the way the pattern goes, and when it last
+    turned round (`Turned`) the weight `From` its tail the new way had
+    then. Each way's tail is drawn at its weight; the new way's grows to
+    all of it over `clock.TurnTime` (0.5 s of age) and the old way's
+    fades as it does. A turn round swaps the weights, so the frame is
+    the same just after; at a rate of 0 the way is the way it last went.
+    Three numbers, whatever came before.
+  - A firework's shells: their size is the travel since each went off,
+    so the burst's speed names its `life` as its reach
+    (`render.Param.Reach`) and its anchor keeps a `Track` of the
+    position over that much time: the first and last change of each
+    step of life/1000 (at least 10 ms), so at most 2,000 points however
+    many changes, off by at most a quarter step times the change of rate
+    within one. It is the only rate that keeps one; it is in memory only
+    (after a restart, which fades the look in, a shell in flight is
+    sized at the current speed).
 
-  Both are checked against the true motion over thousands of changes
-  (`clock.TestAnchorTrailAndTrackAcrossThousandsOfChanges`), and
-  `app.TestDragAboutZero` drags a chase with a 4 m tail, a burst with an
-  8 s life and both as show cues at 20, 60 and 120 changes a second for
-  12 s, and hovers about zero for 3,000 changes, comparing the frame just
-  before and just after every change (worst 1e-5).
+  Tested over 43,200 changes in `clock`
+  (`TestAnchorHoldsUpOverTensOfThousandsOfChanges`: travel, tails and a
+  shell continuous at every change, the tails no faster than a turn
+  between, and no growth) and end to end over three minutes of a thumb
+  on the speed at frame rate on a chase, a firework and both as cues of
+  a looping show (`app.TestFingerForMinutes`: each change, and every
+  frame against the one before), and review 2's slow swings
+  (`app.TestSlowSwings`).
 - **E2b.7. In step, and not.** Looks never re-anchored stay in step on
   absolute time, as before. A look on several places is one layer and
   stays one pattern. Two layers whose speeds changed separately (two WLED
   devices moved one after the other) are each kept in place, so they are
   no longer in step with each other.
+- **E2b.8. Laps.** A looping show starts its cues again each lap, so a
+  cue's age goes back to 0. A show gives each lap of each cue its own
+  `Context.Lap` (`render.ChildLap`, through nested shows too), and the
+  anchor records the lap a change was made in: the tail's turn and the
+  shells' track apply in that lap only, from the change on. Every later
+  lap draws the look as it now is (`app.TestLaterLapsDrawTheLookAsItIs`
+  scans three laps frame by frame against the show with the new speed
+  from the start). Travel itself needs no lap: its offset is the same in
+  every lap, so laps after a change are alike. A lap's start is a jump
+  for a looping cue, as it always was.
 
 ## Live map
 
