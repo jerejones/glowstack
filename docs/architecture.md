@@ -510,18 +510,19 @@ Numbered by slice, so slices built side by side never collide.
   strip's own place) is one a look's place set takes in `Targets` or
   `Except` (E0), and the engine's lights for it are its `spans`. The
   document says nothing about where looks are; the client reads a look's
-  set and these places. Each place carries its lights as id ranges (`spans`), the only
-  exact account of a place that is part of a strip; such a place lists
-  that strip under `partial`, and is a place to put a look but never a
-  column or a rung.
+  set and these places. Each place carries its lights as id ranges
+  (`spans`), the only exact account of a place that is part of a strip;
+  such a place lists that strip under `partial`, and is a place to put a
+  look but never a column or a rung.
   - *Ladder.* A strip's ladder is the strip, the named places made of
     whole strips that hold all of it and lie inside its zone (the
     smallest zone it is wholly in), the zone, any zone holding that zone,
     then everything, smallest first, places with the same lights merged
-    into one rung, and each rung holding every light of the rung before. So a tap only widens:
-    a place with part of any strip is never a rung (a rung's lights are
-    whole strips), nor a place that spans zones, nor one that overlaps a
-    smaller rung without holding it. The strip's column is always on its
+    into one rung, and each rung holding every light of the rung before.
+    So a tap only widens: a place with part of any strip is never a rung
+    (a rung's lights are whole strips), nor a place that spans zones, nor
+    one that overlaps a smaller rung without holding it. The strip's
+    column is always on its
     ladder unless the column reaches outside the strip's zone (such a
     place can't lie between the strip and its zone): a place that neither
     lies inside the column nor holds it is left out of that strip's
@@ -1069,13 +1070,19 @@ Numbered by slice, so slices built side by side never collide.
   topics and wake the hub, since some run on the frame loop. The hub reads
   each marked topic whole from the app, sends it only if its encoding
   changed, and raises one version `v` for all of them. The changes it
-  lists come from the history (`journal.Entry`, with its sentence), read
-  after the change was made, so a message always holds the effect of
-  every change it lists, whichever order two changes reached the
-  listeners in (E1), and an event with nothing in it (an undo that only
-  reorders) still raises `v` because the house's order changed. Changes
-  made before the hub listened (looks a start drops) are already in the
-  stack and the history the first state is read from.
+  lists come from the history (`journal.Entry`, with its sentence). The
+  history records a change after it is made but before the other
+  listeners hear of it, the hub's own included, so taking an entry marks
+  the topic it is in (`hub.record`, in the same step): the update that
+  publishes a change always rebuilds its topic, and a message always
+  holds the effect of every change it lists (`TestChangeIsPublishedWithItsEffect`
+  runs an update in that gap). Topics are read whole, so two changes at
+  the same moment leave the state right whichever order they reached the
+  listeners in (E1); only their two sentences may be listed in either
+  order. An event with nothing in it (an undo that only reorders) still
+  raises `v`, because the house's order changed. Changes made before the
+  hub listened (looks a start drops) are already in the stack and the
+  history the first state is read from.
 - **F3b.3. At most one frame is on its way.** The client acknowledges each
   frame as it arrives (`{"type":"ack"}`), and the server sends the next
   only then; every frame it could not send is dropped and the next is the
@@ -1090,7 +1097,10 @@ Numbered by slice, so slices built side by side never collide.
   Whoever holds a session id acts as that screen, so it is never sent to
   another screen: a change's source carries the session's public name
   (`screen`, "s3") and its label. A screen with no name is named by its
-  kind and number ("Phone 3").
+  kind and the lowest number free among the known screens of that kind
+  ("Phone 3"), so names stay short however long the server runs. The id
+  does travel in the socket's URL, so a reverse proxy's access log holds
+  it: acceptable on a home network, where the proxy is the owner's.
 - **F3b.5. At most 16 sockets.** Measured with
   `TestLoadPerScreen` on the large site (27,711 lights, chase on every
   light, 20 frames a second, 64-core workstation): each screen that takes
@@ -1107,12 +1117,39 @@ Numbered by slice, so slices built side by side never collide.
   `inOrder`, built and tested here for F5a's commands. A session
   remembers its last 1,024 command ids rather than every id for its
   whole life: a screen has a few in flight, and a session can live for
-  days of drags.
+  days of drags. For F5a: `admit` and `remember` are two steps, so two
+  requests with the same id that overlap would both run; a command must
+  hold its id while it runs. And a command must call `hub.update()`
+  before it replies, so the `v` in its reply is one the hub has
+  published (the pending rule waits for it).
 - **F3b.7. One house-frame capture per feed.** `frames.CaptureHouse` is
   the live map's old capture, moved; the new UI's socket has its own,
   wanted while a socket asks for frames, so a screen gets frames with no
   old page open. Until try-ons (F5b), `show: "mine"` gets the house's
   frames, not marked as the screen's own.
+- **F3b.8. The server is never silent for more than 5 seconds.** A link
+  that dies without a close (a phone that walks out of Wi-Fi range,
+  sleeps, or sits behind a proxy that hangs) gives the browser no event,
+  and the server's WebSocket pings are invisible to page code. So the
+  server sends `{"type":"beat"}` whenever it has sent nothing else for 5
+  seconds, and the client takes the link for dead when it has heard
+  nothing for 15: it says "Reconnecting…", closes the socket and starts
+  again. 15 seconds is three beats, so one late beat on a busy link is
+  not a loss; a link that can't carry one whole-house frame (83 kB on the
+  large site) in 15 seconds is treated as lost, and is too slow to use.
+  Timers stop while a phone sleeps; the client's first check after it
+  wakes sees the silence. The Chrome test freezes a proxy without closing
+  either side: the page says "Reconnecting…" 15 seconds later.
+- **F3b.9. A live tab is not taken for a dead one.** A takeover's ping
+  would wait behind frames already sent, in the kernel's buffers and any
+  proxy's, so before it pings the server holds the old socket's frames
+  back and waits up to 3 seconds for the one on its way to be
+  acknowledged. A link that can't deliver it in that time is taken over
+  as dead. The socket taken over is closed with 4409, and its client says
+  its session was lost (its try-on and undo are the other socket's now)
+  and starts a new one. A second tab is refused before it is made a
+  session when 16 sockets are open, so a tab retrying over the limit
+  evicts nobody's session.
 
 ### Output-relative indices
 
@@ -1666,9 +1703,13 @@ socket it opens, so a restart is always noticed there.
 
 **2. The socket.** `GET /api/ui/v1/ws?session=S`, relative to the API, with
 `wss:` when the page is `https:`. If S already has a socket, the server
-pings it and waits up to a second: if it answers, this is a second tab
-and gets a new session; if not, it is closed (4409) and this socket takes
-S over. Every socket gets a new `epoch` for its session.
+pings it (after its frame on the way is acknowledged, up to 3 seconds,
+F3b.9) and waits up to a second: if it answers, this is a second tab and
+gets a new session; if not, it is closed (4409) and this socket takes S
+over. Every socket gets a new `epoch` for its session. Behind a reverse
+proxy, the proxy must pass the browser's `Host` (Caddy does by default;
+nginx needs `proxy_set_header Host $host`): the server compares it with
+the page's `Origin`, and refuses the socket (403) when they differ.
 
 **3. Messages from the server**, text unless said:
 
@@ -1678,6 +1719,7 @@ S over. Every socket gets a new `epoch` for its session.
 | `state` | when a watched topic changes or a change is recorded | `v`, `gen`, `epoch`, the topics that changed (each whole), `changes` since the socket's last message |
 | `watching` | answering each `watch`, and after a reload | `gen`, `topics`, `fps`, `show`, `count`, `ranges`, `unknown` |
 | binary | a new frame, at most `fps` a second, after the last was acknowledged | the live map's frame message (`internal/frames`) for `ranges` |
+| `beat` | when the server has sent nothing else for 5 seconds | nothing: `{"type":"beat"}` (F3b.8) |
 
 Topics are `server`, `house`, `strips`, `dimmers`, `looks`, `presence`; a
 socket watches all of them until it says otherwise. `v` is one counter for
@@ -1689,22 +1731,30 @@ busy gets several versions in one message, each change with its own `v`.
 
 **4. Messages from the client**: `{"type":"watch","topics":[…]|null,
 "frames":{"fps","show","areas"}|null}` replaces what it is sent (`topics`
-null keeps them; `frames` null, or `fps` 0 when the page is hidden,
-sends none; `fps` is capped at 20), and is sent again on every new socket.
+null keeps the socket's set, which is every topic on a new socket;
+`frames` null, or `fps` 0 when the page is hidden, sends none; `fps` is
+capped at 20), and is sent again on every new socket. The page's client
+always sends a list: its `watch({topics: null})` means every topic, by
+name, so it means the same on every socket.
 `{"type":"ack","frame":N}` is sent for every frame as it arrives; without
 it no further frame comes.
 
 **5. Closing.** The server closes with 4404 for a session it does not know
 (the client asks for a session again at once), 4429 when 16 screens are
-open (the client shows the reason and tries every 10 s), 4409 when another
-socket took the session over. A socket that stops answering pings (every
-20 s, 10 s to answer) or a write (10 s) is dropped. None of this is logged
-above debug.
+open (the client shows the reason and tries every 10 s), and 4409 when
+another socket took the session over because this one did not answer in
+time (F3b.9): the client says its session was lost and asks for a new
+one, without `resume`. The server drops a socket that stops answering
+its pings (every 20 s, 10 s to answer) or a write (10 s). The client
+drops one it has heard nothing on for 15 s (F3b.8). None of this is
+logged above debug.
 
-**6. When the socket is lost**, the store's status is `lost` at once and
-every control that changes the lights is disabled; nothing is queued. The
-client tries again after 1, 2, 4, 8, then every 10 seconds (step 1, then
-step 2). The new socket's first message replaces everything the store
+**6. When the socket is lost**, closed by either side or silent for 15
+seconds, the store's status is `lost` at once and every control that
+changes the lights is disabled; nothing is queued. The client tries again
+after 1, 2, 4, 8, then every 10 seconds (step 1, then step 2), and at
+once when the page is shown again or the device comes back online
+(`nudge`). The new socket's first message replaces everything the store
 held; there is no replay. A command made under the old epoch is refused
 `stale` and not remembered, so trying the same command id again under the
 new epoch can succeed, and a command that did take effect answers a
@@ -1715,6 +1765,8 @@ with its name and whether the site document lists it. An id it does not
 list (a strip's own `run:…`, a bookkeeping area) is named from the strip
 or the id, and the look's `spans` are always the exact lights of the
 whole set, from the engine, so the client draws any look the same way.
+The place's `name` is said with those same names ("Shed, except Tower",
+"Everything"), never an id.
 
 ## Work not done yet, and where it goes
 

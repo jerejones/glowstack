@@ -1234,8 +1234,9 @@ layer:
   that carries the state and the house's frames. Its changes carry its
   name ("Kitchen tablet", or "Phone 3" for one with none), and the others
   see them arrive, with who made them, as they happen. When the socket
-  drops the screen freezes and changes nothing until it is back; a change
-  is never sent late. A screen keeps its session across a dropped
+  drops, or nothing has come over it for 15 seconds (the server sends
+  something at least every 5), the screen freezes and changes nothing
+  until it is back; a change is never sent late. A screen keeps its session across a dropped
   connection; a duplicated tab gets its own; a restart of Glowstack ends
   them all. At most 16 screens are connected at once.
 
