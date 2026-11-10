@@ -11,14 +11,19 @@
 # then runs, stopping at the first failure:
 #
 #   license headers, the front end's type check, unit tests, build and
-#   first-load budget, go vet, go test -race (python-wled included) and
-#   the old page's Node tests.
+#   first-load budget, go vet, go test -race (python-wled included), the
+#   old page's Node tests, and the end-to-end tests.
 #
 # Its last line says what it skipped and, separately, what is not
 # installed. Nothing should be skipped in a review run:
 #
+#   PLAYWRIGHT   path to the Playwright package, for the end-to-end tests
+#                (e.g. /usr/local/lib/node_modules/@playwright/cli/node_modules/playwright)
 #   python-wled  python3 -m venv /tmp/pywled-venv && /tmp/pywled-venv/bin/pip install wled
 #                (or GLOWSTACK_PYWLED_PYTHON, as internal/wled/pywled_test.go finds it)
+#
+# WebKit is optional: where Playwright has it installed, the end-to-end
+# tests run a smoke test in it too.
 
 set -Eeuo pipefail
 cd "$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
@@ -67,6 +72,18 @@ have_pywled || skipped+=('python-wled (no python with python-wled; see the top o
 run 'go test -race' go test -race ./...
 if compgen -G 'internal/mapview/*_test.js' >/dev/null; then
   run 'old page: Node tests' node --test internal/mapview/*_test.js
+fi
+
+if [[ -z ${PLAYWRIGHT:-} ]]; then
+  skipped+=('end-to-end tests (PLAYWRIGHT is not set)')
+else
+  if ! node -e 'process.exit(require("fs").existsSync(require(process.env.PLAYWRIGHT).webkit.executablePath()) ? 0 : 1)'; then
+    missing+=('WebKit (Playwright has none, so the WebKit smoke test did not run)')
+  fi
+  bin=$(mktemp -d)
+  trap 'rm -rf "$bin"' EXIT
+  run 'end-to-end: build' go build -o "$bin/glowstack" ./cmd/glowstack
+  run 'end-to-end tests' env GLOWSTACK_BIN="$bin/glowstack" node --test ui/e2e/*.test.mjs
 fi
 
 # join lists its arguments with "; ", or says "none".
