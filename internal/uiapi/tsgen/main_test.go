@@ -8,6 +8,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"reflect"
+	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -49,6 +52,8 @@ type Outer struct {
 	Raw      json.RawMessage  `json:"raw"`
 	Any      any              `json:"any"`
 	Ptr      *Inner           `json:"ptr"`
+	OptPtr   *Inner           `json:"opt_ptr,omitempty"`
+	Nested   Inner            `json:"nested"`
 	List     []Inner          `json:"list"`
 	Nullable []*Inner         `json:"nullable"`
 	ByName   map[string]Inner `json:"by_name"`
@@ -60,6 +65,8 @@ type Outer struct {
 	Untagged bool
 	hidden   int
 	Tags     map[string]string `json:"tags,omitzero"`
+	Grid     [][]int           `json:"grid"`
+	Count    *int              `json:"count,string"`
 }
 
 func TestGenerate(t *testing.T) {
@@ -75,16 +82,20 @@ func TestGenerate(t *testing.T) {
   at: string;
   raw: unknown;
   any: unknown;
-  ptr?: Inner;
-  list: Inner[];
-  nullable: (Inner | null)[];
-  by_name: Record<string, Inner>;
-  counts: Record<string, number[]>;
-  bytes: string;
+  ptr: Inner | null;
+  opt_ptr?: Inner;
+  nested: Inner;
+  list: Inner[] | null;
+  nullable: (Inner | null)[] | null;
+  by_name: Record<string, Inner> | null;
+  counts: Record<string, number[] | null> | null;
+  bytes: string | null;
   big: string;
   "data-x": string;
   Untagged: boolean;
   tags?: Record<string, string>;
+  grid: (number[] | null)[] | null;
+  count: string | null;
 }
 
 export interface Inner {
@@ -101,15 +112,91 @@ func TestGenerateRefuses(t *testing.T) {
 	type anon struct {
 		X struct{ A int } `json:"x"`
 	}
+	type stamped struct {
+		At marshaled `json:"at"`
+	}
 	type Location struct {
 		X int `json:"x"`
 	}
 	type keyed struct {
 		M map[int]string `json:"m"`
 	}
-	for _, root := range []any{anon{}, keyed{}, Location{}, 3, Kind("")} {
+	for _, root := range []any{anon{}, keyed{}, Location{}, stamped{}, 3, Kind("")} {
 		if _, err := Generate([]any{root}); err == nil {
 			t.Errorf("%T: no error", root)
+		}
+	}
+}
+
+// marshaled sends itself as a string, not as its fields.
+type marshaled struct{ X int }
+
+func (marshaled) MarshalText() ([]byte, error) { return []byte("x"), nil }
+
+// fieldRE reads one property line of a generated interface.
+var fieldRE = regexp.MustCompile(`^  ("?[^"?:]+"?)(\??): (.*);$`)
+
+// parseTS reads the generated interfaces: interface → property → (type, optional).
+func parseTS(src string) map[string]map[string][2]string {
+	out := map[string]map[string][2]string{}
+	var cur map[string][2]string
+	for _, line := range strings.Split(src, "\n") {
+		if name, ok := strings.CutPrefix(line, "export interface "); ok {
+			cur = map[string][2]string{}
+			out[strings.TrimSuffix(name, " {")] = cur
+		} else if m := fieldRE.FindStringSubmatch(line); m != nil && cur != nil {
+			cur[strings.Trim(m[1], `"`)] = [2]string{m[3], m[2]}
+		}
+	}
+	return out
+}
+
+// checkNulls walks what encoding/json sends for v and fails wherever it
+// sends null for a property the TypeScript says cannot be null, or leaves
+// out one it says is always there.
+func checkNulls(t *testing.T, ts map[string]map[string][2]string, typ reflect.Type, sent map[string]any) {
+	t.Helper()
+	props, ok := ts[typ.Name()]
+	if !ok {
+		t.Fatalf("no interface %s", typ.Name())
+	}
+	for name, p := range props {
+		v, present := sent[name]
+		switch {
+		case !present && p[1] != "?":
+			t.Errorf("%s.%s: left out, but typed as always there (%s)", typ.Name(), name, p[0])
+		case present && v == nil && !strings.Contains(p[0], "null") && p[0] != "unknown":
+			t.Errorf("%s.%s: sent as null, but typed %s", typ.Name(), name, p[0])
+		}
+	}
+	for f := range typ.Fields() {
+		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		if obj, ok := sent[name].(map[string]any); ok && f.Type.Kind() == reflect.Struct && f.Type != reflect.TypeFor[time.Time]() {
+			checkNulls(t, ts, f.Type, obj)
+		}
+	}
+}
+
+// TestNullsMatchTheEncoder marshals the zero value of every wire type (and
+// of the test's own Outer) and checks each null and each missing property
+// against the generated types.
+func TestNullsMatchTheEncoder(t *testing.T) {
+	for _, roots := range [][]any{uiapi.Wire, {Outer{}}} {
+		src, err := Generate(roots)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ts := parseTS(string(src))
+		for _, r := range roots {
+			b, err := json.Marshal(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var sent map[string]any
+			if err := json.Unmarshal(b, &sent); err != nil {
+				t.Fatal(err)
+			}
+			checkNulls(t, ts, reflect.TypeOf(r), sent)
 		}
 	}
 }

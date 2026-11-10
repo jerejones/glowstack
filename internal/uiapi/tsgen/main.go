@@ -13,18 +13,24 @@
 // The JSON encoding decides the shape:
 //
 //   - a field's name is its json tag; "-" and unexported fields are left out;
-//   - omitempty, or a pointer, makes a field optional (`name?: T`);
+//   - omitempty or omitzero makes a field optional (`name?: T`): a nil
+//     value is left out;
+//   - otherwise a pointer, slice or map field is `T | null`, because the
+//     encoder sends null for a nil one; so is such an element or map value;
 //   - strings, bools and numbers map directly, time.Time is a string
 //     (RFC 3339), []byte is a string (base64), json.RawMessage and
 //     interfaces are unknown;
 //   - a slice is `T[]`, a map `Record<string, T>`;
-//   - a named type that is not a struct is written as its underlying type.
+//   - a named type that is not a struct is written as its underlying type;
+//   - a type with its own MarshalJSON or MarshalText (other than
+//     time.Time) is refused, since its fields are not what is sent.
 //
 // TestTypesGenerated fails when the committed file is stale.
 package main
 
 import (
 	"bytes"
+	"encoding"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -150,9 +156,8 @@ func (g *gen) fields(b *bytes.Buffer, t reflect.Type) error {
 		}
 		optional := strings.Contains(","+opts+",", ",omitempty,") || strings.Contains(","+opts+",", ",omitzero,")
 		ft := f.Type
-		if ft.Kind() == reflect.Pointer {
-			optional = true
-			ft = ft.Elem()
+		if ft.Kind() == reflect.Pointer && optional {
+			ft = ft.Elem() // a nil pointer is left out, never sent as null
 		}
 		ts, err := g.typ(ft)
 		if err != nil {
@@ -160,6 +165,12 @@ func (g *gen) fields(b *bytes.Buffer, t reflect.Type) error {
 		}
 		if strings.Contains(","+opts+",", ",string,") {
 			ts = "string"
+			if ft.Kind() == reflect.Pointer {
+				ts += " | null"
+			}
+		}
+		if !optional && nilable(ft) && ft.Kind() != reflect.Pointer {
+			ts += " | null"
 		}
 		q := ""
 		if optional {
@@ -170,13 +181,40 @@ func (g *gen) fields(b *bytes.Buffer, t reflect.Type) error {
 	return nil
 }
 
-// typ is the TypeScript for a Go type, queueing named structs.
+// nilable reports whether the encoder can send null for a value of t
+// (json.RawMessage and interfaces are unknown, which includes null).
+func nilable(t reflect.Type) bool {
+	return t != rawType && (t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Map)
+}
+
+var (
+	jsonMarshaler = reflect.TypeFor[json.Marshaler]()
+	textMarshaler = reflect.TypeFor[encoding.TextMarshaler]()
+)
+
+// elem is the TypeScript for a slice element or map value: null included
+// when the encoder can send it.
+func (g *gen) elem(t reflect.Type) (string, error) {
+	ts, err := g.typ(t)
+	if err == nil && nilable(t) && t.Kind() != reflect.Pointer {
+		ts += " | null"
+	}
+	return ts, err
+}
+
+// typ is the TypeScript for a Go type, queueing named structs. A pointer
+// carries its own "| null"; a slice or map does not, and its caller adds
+// it where a nil one can be sent.
 func (g *gen) typ(t reflect.Type) (string, error) {
 	switch t {
 	case timeType:
 		return "string", nil
 	case rawType:
 		return "unknown", nil
+	}
+	if t.Name() != "" && (t.Implements(jsonMarshaler) || t.Implements(textMarshaler) ||
+		reflect.PointerTo(t).Implements(jsonMarshaler) || reflect.PointerTo(t).Implements(textMarshaler)) {
+		return "", fmt.Errorf("%s has its own MarshalJSON or MarshalText, so its fields are not what is sent; tsgen cannot write it", t)
 	}
 	switch t.Kind() {
 	case reflect.String:
@@ -196,7 +234,7 @@ func (g *gen) typ(t reflect.Type) (string, error) {
 		if t.Elem().Kind() == reflect.Uint8 && t.Kind() == reflect.Slice {
 			return "string", nil
 		}
-		inner, err := g.typ(t.Elem())
+		inner, err := g.elem(t.Elem())
 		if strings.ContainsAny(inner, " |") {
 			inner = "(" + inner + ")"
 		}
@@ -205,7 +243,7 @@ func (g *gen) typ(t reflect.Type) (string, error) {
 		if t.Key().Kind() != reflect.String {
 			return "", fmt.Errorf("map key %s: only string keys", t.Key())
 		}
-		inner, err := g.typ(t.Elem())
+		inner, err := g.elem(t.Elem())
 		return "Record<string, " + inner + ">", err
 	case reflect.Struct:
 		if t.Name() == "" {
