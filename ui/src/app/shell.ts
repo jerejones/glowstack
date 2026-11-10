@@ -1,0 +1,40 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Which shell a window gets (plan 3.4, "Widths"). Pure, so node --test
+// runs it. One codebase, two shells: the phone is a remote, the desktop a
+// studio.
+//
+//   under 900 px      the phone shell: a column at most 480 px wide,
+//                     centered on the page background
+//   900 to 1279 px    the desktop shell, narrow (the brand is its mark alone)
+//   1280 px and up    the desktop shell, full
+//
+// ?shell=phone or ?shell=desktop overrides the width for the rest of the
+// tab's session; ?shell=auto goes back to the width. The narrow and full
+// arrangements are the same components under a media query, so only the
+// 900 px line is decided here.
+
+import type { Shell } from './routes.ts';
+
+/** DESKTOP_MIN is the narrowest window that gets the desktop shell, in CSS px. */
+export const DESKTOP_MIN = 900;
+
+/** The media query for the desktop shell, kept beside the number it is made from. */
+export const DESKTOP_QUERY = `(min-width: ${DESKTOP_MIN}px)`;
+
+export type Override = Shell | null;
+
+/** readOverride reads ?shell= from a query string: a shell, "auto" (clear), or undefined (no word on it). */
+export function readOverride(search: string): Override | undefined {
+  const v = new URLSearchParams(search).get('shell');
+  if (v === 'phone' || v === 'desktop') return v;
+  if (v === 'auto') return null;
+  return undefined;
+}
+
+/** chooseShell picks the shell for a window width and an override. */
+export function chooseShell(width: number, override: Override): Shell {
+  return override ?? (width >= DESKTOP_MIN ? 'desktop' : 'phone');
+}

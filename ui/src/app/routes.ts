@@ -1,0 +1,177 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The route table: every screen and sheet has a path (plan 3.4, "Routes").
+// One table for both shells; each row says how the phone and the desktop
+// show it. Pure, so node --test runs it (routes.test.ts).
+//
+// A screen no slice has built yet answers with a placeholder in its own
+// gray shape, and nothing links to it. A tab, button or link to an area
+// appears with the slice that builds the area's first screen.
+
+import { join } from './paths.ts';
+
+/** How the phone shows a route. */
+export type PhoneForm =
+  | 'tab' //      a screen with the tab bar under it (Tonight, Looks)
+  | 'screen' //   another screen with the tab bar (the Workshop's)
+  | 'sheet' //    a sheet over its parent screen; Back closes it
+  | 'task' //     a full screen of its own, no tab bar, closed with the down arrow
+  | 'deskJob'; // "a desk job": the page's name, one line and a way back
+
+/** How the desktop shows a route. */
+export type DeskForm =
+  | 'studio' //   the studio, in some state (a place chosen, a panel or popover open)
+  | 'editor' //   the show editor (lazy)
+  | 'workshop'; // a Workshop page (lazy)
+
+/** The gray shape a screen loads as (the design's "Loading and empty"). */
+export type Shape = 'tonight' | 'looks' | 'list' | 'task' | 'picture' | 'card' | 'studio' | 'editor' | 'workshop';
+
+/** What a path parameter names, so an id that does not exist gets the not-found screen. */
+export type Param = 'place' | 'strip' | 'view' | 'id';
+
+export interface Route {
+  name: string;
+  /** The pattern, relative to the mount: "" is the mount, ":x" a parameter. */
+  path: string;
+  /** The page's name: its heading and its document title. */
+  title: string;
+  /** The page's name on the desktop, where it differs. */
+  deskTitle?: string;
+  phone: PhoneForm;
+  desk: DeskForm;
+  /** The tab that is current on the phone. */
+  tab?: 'tonight' | 'looks';
+  /** Where a sheet or a task screen closes to: a pattern, filled from this route's parameters. */
+  parent?: string;
+  params?: Record<string, Param>;
+  /** The query parameters the route reads; others are ignored. */
+  query?: readonly string[];
+  /** No shell around it: the dashboard card and the specimen at /kit. */
+  bare?: boolean;
+  phoneShape: Shape;
+  deskShape: Shape;
+}
+
+/** The Workshop's views, by the name in their path. */
+export const VIEWS: Readonly<Record<string, string>> = {
+  wiring: 'Wiring',
+  travel: 'Travel',
+  stretch: 'Stretch',
+  measured: 'Measured',
+  places: 'Places',
+  power: 'Power',
+};
+
+export const ROUTES: readonly Route[] = [
+  { name: 'tonight', path: '', title: 'Tonight', deskTitle: 'Studio', phone: 'tab', desk: 'studio', tab: 'tonight', phoneShape: 'tonight', deskShape: 'studio' },
+  { name: 'place', path: 'place/:place', title: 'A place', phone: 'sheet', parent: '', desk: 'studio', tab: 'tonight', params: { place: 'place' }, phoneShape: 'list', deskShape: 'studio' },
+  { name: 'looks', path: 'looks', title: 'Looks', phone: 'tab', desk: 'studio', tab: 'looks', query: ['for'], phoneShape: 'looks', deskShape: 'studio' },
+  { name: 'try', path: 'try', title: 'Trying on', phone: 'task', parent: 'looks', desk: 'studio', query: ['look', 'on'], phoneShape: 'task', deskShape: 'studio' },
+  { name: 'look', path: 'look/:look', title: 'Adjust', phone: 'task', parent: '', desk: 'studio', params: { look: 'id' }, phoneShape: 'task', deskShape: 'studio' },
+  { name: 'look-more', path: 'look/:look/more', title: 'More settings', phone: 'task', parent: 'look/:look', desk: 'studio', params: { look: 'id' }, phoneShape: 'list', deskShape: 'studio' },
+  { name: 'eyes-up', path: 'look/:look/eyes-up', title: 'Eyes up', phone: 'task', parent: 'look/:look', desk: 'studio', params: { look: 'id' }, phoneShape: 'task', deskShape: 'studio' },
+  { name: 'dimmers', path: 'dimmers', title: 'Dimmers', phone: 'sheet', parent: '', desk: 'studio', tab: 'tonight', phoneShape: 'list', deskShape: 'studio' },
+  { name: 'why-look', path: 'why/look/:look', title: 'Why is it dark?', phone: 'task', parent: '', desk: 'studio', params: { look: 'id' }, phoneShape: 'picture', deskShape: 'studio' },
+  { name: 'why-strip', path: 'why/strip/:strip', title: 'Why is it dark?', phone: 'task', parent: '', desk: 'studio', params: { strip: 'strip' }, phoneShape: 'picture', deskShape: 'studio' },
+  { name: 'show', path: 'shows/:show', title: 'Show editor', phone: 'deskJob', desk: 'editor', params: { show: 'id' }, phoneShape: 'list', deskShape: 'editor' },
+  { name: 'workshop', path: 'workshop', title: 'Workshop', phone: 'screen', desk: 'workshop', phoneShape: 'list', deskShape: 'workshop' },
+  { name: 'health', path: 'workshop/health/:tile', title: 'Health', phone: 'task', parent: 'workshop', desk: 'workshop', params: { tile: 'id' }, phoneShape: 'list', deskShape: 'workshop' },
+  { name: 'calibrate', path: 'workshop/calibrate', title: 'Calibrate', phone: 'task', parent: 'workshop', desk: 'workshop', phoneShape: 'picture', deskShape: 'workshop' },
+  { name: 'view', path: 'workshop/views/:view', title: 'Views', phone: 'task', parent: 'workshop', desk: 'workshop', params: { view: 'view' }, phoneShape: 'picture', deskShape: 'workshop' },
+  { name: 'places', path: 'workshop/places', title: 'Places', phone: 'deskJob', desk: 'workshop', phoneShape: 'list', deskShape: 'workshop' },
+  { name: 'travel', path: 'workshop/travel', title: 'Travel paths', phone: 'deskJob', desk: 'workshop', phoneShape: 'list', deskShape: 'workshop' },
+  { name: 'schedule', path: 'workshop/schedule', title: 'Schedule', phone: 'deskJob', desk: 'workshop', phoneShape: 'list', deskShape: 'workshop' },
+  { name: 'device', path: 'device', title: 'This phone', deskTitle: 'This device', phone: 'screen', desk: 'studio', query: ['tools'], phoneShape: 'list', deskShape: 'studio' },
+  { name: 'card', path: 'card', title: 'Glowstack', phone: 'screen', desk: 'studio', bare: true, phoneShape: 'card', deskShape: 'card' },
+  { name: 'kit', path: 'kit', title: 'Every control', phone: 'screen', desk: 'studio', bare: true, phoneShape: 'list', deskShape: 'list' },
+];
+
+export interface Match {
+  route: Route;
+  /** Decoded path parameters. */
+  params: Record<string, string>;
+  /** The query parameters the route reads, when present. */
+  query: Record<string, string>;
+}
+
+/** match finds the route for a path's segments, or null: no such page. */
+export function match(parts: readonly string[], search = ''): Match | null {
+  const q = new URLSearchParams(search);
+  for (const route of ROUTES) {
+    const pattern = route.path === '' ? [] : route.path.split('/');
+    if (pattern.length !== parts.length) continue;
+    const params: Record<string, string> = {};
+    const ok = pattern.every((p, i) => {
+      const part = parts[i] ?? '';
+      if (p.startsWith(':')) {
+        params[p.slice(1)] = part;
+        return part !== '';
+      }
+      return p === part;
+    });
+    if (!ok) continue;
+    const query: Record<string, string> = {};
+    for (const k of route.query ?? []) {
+      const v = q.get(k);
+      if (v !== null) query[k] = v;
+    }
+    return { route, params, query };
+  }
+  return null;
+}
+
+/** fill writes a pattern with parameters: fill("look/:look/more", {look: "a/b"}) is "look/a%2Fb/more". */
+export function fill(pattern: string, params: Readonly<Record<string, string>> = {}): string {
+  if (pattern === '') return '';
+  return join(
+    pattern.split('/').map((p) => {
+      if (!p.startsWith(':')) return p;
+      const v = params[p.slice(1)];
+      if (v === undefined || v === '') throw new Error(`no value for ${p} in ${pattern}`);
+      return v;
+    }),
+  );
+}
+
+/** pathTo is the path of the named route, relative to the mount, with an optional query. */
+export function pathTo(name: string, params: Readonly<Record<string, string>> = {}, query: Readonly<Record<string, string>> = {}): string {
+  const route = ROUTES.find((r) => r.name === name);
+  if (!route) throw new Error(`no route named ${name}`);
+  const q = new URLSearchParams(query).toString();
+  return fill(route.path, params) + (q ? '?' + q : '');
+}
+
+/** parentPath is where a sheet or task screen closes to, or null for a route with no parent. */
+export function parentPath(m: Match): string | null {
+  return m.route.parent === undefined ? null : fill(m.route.parent, m.params);
+}
+
+/**
+ * screenKey names the screen a route shows on the phone: a sheet's is its
+ * parent's, since the screen under the sheet stays. Focus moves to the new
+ * screen's heading only when this changes.
+ */
+export function screenKey(m: Match | null, path: string): string {
+  if (m === null) return 'not-found:' + path;
+  if (m.route.phone === 'sheet') return parentPath(m) ?? '';
+  return fill(m.route.path, m.params);
+}
+
+export type Shell = 'phone' | 'desktop';
+
+/** heading is the page's name in a shell. */
+export function heading(m: Match, shell: Shell): string {
+  if (m.route.name === 'view') {
+    const view = VIEWS[m.params['view'] ?? ''];
+    if (view) return `The ${view} view`;
+  }
+  return (shell === 'desktop' && m.route.deskTitle) || m.route.title;
+}
+
+/** documentTitle is the browser's title for a page: its name, then the product's. */
+export function documentTitle(name: string): string {
+  return name === 'Glowstack' ? name : `${name} · Glowstack`;
+}

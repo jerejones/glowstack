@@ -1,0 +1,138 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { segments } from './paths.ts';
+import { documentTitle, fill, heading, match, parentPath, pathTo, ROUTES, screenKey, type Match } from './routes.ts';
+
+const parts = (path: string) => segments('http://h/v2/' + path, 'http://h/v2/') ?? [];
+const at = (path: string, search = ''): Match | null => match(parts(path), search);
+const named = (path: string) => at(path)?.route.name;
+
+// Every path in plan 3.4's route table, with the route that answers it.
+const TABLE: [string, string][] = [
+  ['', 'tonight'],
+  ['place/porch', 'place'],
+  ['looks', 'looks'],
+  ['try', 'try'],
+  ['look/12', 'look'],
+  ['look/12/more', 'look-more'],
+  ['look/12/eyes-up', 'eyes-up'],
+  ['dimmers', 'dimmers'],
+  ['why/look/12', 'why-look'],
+  ['why/strip/porch-rail', 'why-strip'],
+  ['shows/7', 'show'],
+  ['workshop', 'workshop'],
+  ['workshop/health/power', 'health'],
+  ['workshop/calibrate', 'calibrate'],
+  ['workshop/views/wiring', 'view'],
+  ['workshop/places', 'places'],
+  ['workshop/travel', 'travel'],
+  ['workshop/schedule', 'schedule'],
+  ['device', 'device'],
+  ['card', 'card'],
+  ['kit', 'kit'],
+];
+
+test('every path in the route table answers', () => {
+  for (const [path, name] of TABLE) assert.equal(named(path), name, path);
+  assert.deepEqual(new Set(ROUTES.map((r) => r.name)), new Set(TABLE.map(([, n]) => n)), 'one row per route');
+});
+
+test('a trailing slash and a doubled one change nothing', () => {
+  assert.equal(named('looks/'), 'looks');
+  assert.equal(named('look//12'), 'look');
+});
+
+test('an unknown path, or a known one with a part too many or too few, is no page', () => {
+  for (const path of ['nope', 'look', 'look/12/more/extra', 'place', 'why', 'why/look', 'workshop/health', 'workshop/views', 'shows', 'v2']) {
+    assert.equal(at(path), null, path);
+  }
+});
+
+test('parameters are decoded, one segment each', () => {
+  assert.deepEqual(at('place/a%2Fb')?.params, { place: 'a/b' });
+  assert.deepEqual(at('look/12/more')?.params, { look: '12' });
+  assert.deepEqual(at('why/strip/porch%20rail')?.params, { strip: 'porch rail' });
+  assert.deepEqual(at('place/%E0%A4%A')?.params, { place: '%E0%A4%A' }, 'a malformed escape never throws');
+});
+
+test('a route reads only its own query parameters', () => {
+  assert.deepEqual(at('looks', '?for=porch&x=1')?.query, { for: 'porch' });
+  assert.deepEqual(at('try', '?look=12&on=porch')?.query, { look: '12', on: 'porch' });
+  assert.deepEqual(at('device', '?tools=off')?.query, { tools: 'off' });
+  assert.deepEqual(at('', '?for=porch')?.query, {});
+});
+
+test('fill and pathTo write paths that match back', () => {
+  assert.equal(fill(''), '');
+  assert.equal(fill('look/:look/more', { look: 'a/b' }), 'look/a%2Fb/more');
+  assert.throws(() => fill('look/:look', {}), /no value for :look/);
+  assert.equal(pathTo('looks', {}, { for: 'Porch rail' }), 'looks?for=Porch+rail');
+  assert.throws(() => pathTo('nope'), /no route named nope/);
+  for (const route of ROUTES) {
+    const params = Object.fromEntries(Object.keys(route.params ?? {}).map((k) => [k, `x/${k} y`]));
+    const path = pathTo(route.name, params);
+    const [p, q = ''] = path.split('?');
+    const m = at(p ?? '', q);
+    assert.equal(m?.route.name, route.name, path);
+    assert.deepEqual(m?.params, params, path);
+  }
+});
+
+test('a sheet or task screen closes to its parent, with its own parameters', () => {
+  const close = (path: string) => {
+    const m = at(path);
+    return m ? parentPath(m) : 'no page';
+  };
+  assert.equal(close('place/porch'), '');
+  assert.equal(close('dimmers'), '');
+  assert.equal(close('try'), 'looks');
+  assert.equal(close('look/a%2Fb/more'), 'look/a%2Fb');
+  assert.equal(close('look/12/eyes-up'), 'look/12');
+  assert.equal(close('workshop/views/wiring'), 'workshop');
+  assert.equal(close('looks'), null);
+  for (const route of ROUTES) {
+    if (route.phone === 'sheet' || route.phone === 'task') assert.notEqual(route.parent, undefined, route.name);
+    if (route.parent !== undefined) assert.ok(ROUTES.some((r) => r.path === route.parent), `${route.name}'s parent is a route`);
+  }
+});
+
+test('a sheet keeps the screen under it, so focus stays put as it opens and closes', () => {
+  assert.equal(screenKey(at('place/porch'), 'place/porch'), screenKey(at(''), ''));
+  assert.equal(screenKey(at('dimmers'), 'dimmers'), '');
+  assert.notEqual(screenKey(at('looks'), 'looks'), screenKey(at(''), ''));
+  assert.notEqual(screenKey(at('look/1'), 'look/1'), screenKey(at('look/2'), 'look/2'));
+  assert.equal(screenKey(null, 'nope'), 'not-found:nope');
+});
+
+test('each page has a name in each shell, and the document title says it', () => {
+  const name = (path: string, shell: 'phone' | 'desktop') => {
+    const m = at(path);
+    return m ? heading(m, shell) : 'no page';
+  };
+  assert.equal(name('', 'phone'), 'Tonight');
+  assert.equal(name('', 'desktop'), 'Studio');
+  assert.equal(name('device', 'phone'), 'This phone');
+  assert.equal(name('device', 'desktop'), 'This device');
+  assert.equal(name('workshop/views/wiring', 'phone'), 'The Wiring view');
+  assert.equal(name('workshop/views/nope', 'phone'), 'Views');
+  assert.equal(documentTitle('Tonight'), 'Tonight · Glowstack');
+  assert.equal(documentTitle('Glowstack'), 'Glowstack');
+  for (const route of ROUTES) assert.ok(route.title.length > 0, route.name);
+});
+
+test('the phone shows only the two tabs it has; nothing is a Workshop tab yet', () => {
+  assert.deepEqual([...new Set(ROUTES.map((r) => r.tab).filter(Boolean))].sort(), ['looks', 'tonight']);
+  assert.equal(at('')?.route.phone, 'tab');
+  assert.equal(at('looks')?.route.phone, 'tab');
+  for (const path of ['shows/1', 'workshop/places', 'workshop/travel', 'workshop/schedule']) {
+    assert.equal(at(path)?.route.phone, 'deskJob', path);
+  }
+});
+
+test('the card and the specimen have no shell', () => {
+  assert.deepEqual(ROUTES.filter((r) => r.bare).map((r) => r.name), ['card', 'kit']);
+});
