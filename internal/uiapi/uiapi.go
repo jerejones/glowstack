@@ -28,6 +28,8 @@
 //	                           binary (see geometry.go)
 //	GET /api/ui/v1/scene?gen=N     the scene model (.glb), or the plan drawing
 //	                           (SVG) on a site with none; &plan=I for another plan
+//	GET /api/ui/v1/looks/{id}/thumb.png     a look's moving thumbnail (see thumbs.go)
+//	GET /api/ui/v1/patterns/{id}/thumb.png  a raw pattern's, at its defaults
 //
 // The site's endpoints describe one config generation. With ?gen=N they
 // answer 409 (code "gen_changed") once the config has been reloaded past
@@ -122,6 +124,8 @@ func (u *ui) register(s *httpserver.Server) {
 	get("site", u.siteDoc)
 	get("geometry", u.geometry)
 	get("scene", u.scene)
+	get("looks/{id}/thumb.png", u.lookThumb)
+	get("patterns/{id}/thumb.png", u.patternThumb)
 	s.HandleFunc(APIPath, func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, ErrorDetail{Code: "not_found", Text: "There is no " + r.Method + " " + r.URL.Path + " in the UI API."})
 	})

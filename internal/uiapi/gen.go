@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"sync"
 
+	"github.com/jerejones/glowstack/internal/api"
 	"github.com/jerejones/glowstack/internal/app"
 )
 
@@ -22,6 +23,8 @@ type genData struct {
 	site     *Site
 	siteJSON []byte
 	geometry []byte
+	// strips are the thumbnails drawn with this generation's palettes.
+	strips api.Strips
 }
 
 // genCache holds the current generation's data.

@@ -51,7 +51,7 @@ health checks); the HTTP server carries the control API and the live map.
 | `internal/fakewled` | A fake WLED controller: DDP receiver with WLED's semantics, `/json/info`, `/json/cfg`, a pixel page. |
 | `internal/app` | Wiring, the frame loop, `Summary`, master and zone brightness (`brightness.json`, who set them in `dimmers.json`), the journal's sentences, config reload, frame stats, the preview stack, and the seams below. |
 | `internal/httpserver` | The one HTTP server. Features register routes through a `Mount` (and background work with `Go`); it runs as an `app.Service` on `--http` and shuts down gracefully. `Authorize` is the auth hook (none for now: LAN only). |
-| `internal/api` | The native control API under `/api/v1/` (routes in the package doc). |
+| `internal/api` | The native control API under `/api/v1/` (routes in the package doc), and `Strips`, the strip sprites its `strip.png` endpoints and the new UI's thumbnails draw. |
 | `internal/ctl` | The command-line client for the API: `glowstack ctl …` or `glowctl …`. |
 | `internal/calibrate` | Calibration mode: the session `Manager` (targets, cursors, the calibration layers), the internal `calibration` effect, `anchors.yaml` reads and writes, and its API under `/api/v1/calibration/` (routes in `http.go`). |
 | `internal/wled` | The zones' WLED devices for Home Assistant: one HTTP server per `device:` (WLED's JSON API and `/ws`, routes in the package doc), mapping segments to layers owned by `stack.WLEDOwner`, device `on`/`bri` to zone brightness, presets to stable WLED ids (`wled.json`), and the optional mDNS responder. |
@@ -819,7 +819,12 @@ map and `/api/v1/` unchanged.
   `GET /api/ui/v1/scene?gen=N` is the scene model, or on a site without
   one its plan drawing (`&plan=I` for another), so the renderer draws a
   flat site flat; a site with neither answers 404 `no_scene` and its
-  site document says `"kind": "none"`.
+  site document says `"kind": "none"`. `GET
+  /api/ui/v1/looks/{id}/thumb.png` and `patterns/{id}/thumb.png` are a
+  look's and a raw pattern's moving thumbnails: the control API's strip
+  sprite (`api.Strips`, shared, not copied), with `X-Strip-Frames`,
+  `X-Strip-FPS` and `X-Strip-Rest`. A show answers 404 `no_thumbnail`
+  until shows get a picture of their own.
 - **Types.** Wire structs are Go, in `internal/uiapi/types.go`; `tsgen`
   writes them to `ui/src/api/types.gen.ts`, which is committed. Change the
   Go and run `go run ./internal/uiapi/tsgen`; never edit or hand-merge the

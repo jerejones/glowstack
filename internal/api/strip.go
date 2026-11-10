@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
@@ -64,10 +65,53 @@ const (
 // the same picture every time it is drawn, and can be cached.
 const stripEpoch = 1_700_000_000.0
 
-// stripCache holds rendered sprites by what they show.
-type stripCache struct {
+// Strips draws strip sprites and keeps each by what it shows. The zero
+// value is ready to use. The control API's strip.png endpoints and the new
+// UI's thumbnails both draw with it.
+type Strips struct {
 	mu   sync.Mutex
 	pngs map[string][]byte
+}
+
+// ErrNoStrip is what Sprite's error is (errors.Is) for an effect that has
+// no strip sprite: one that reads the site's own mappings and areas, a
+// show.
+var ErrNoStrip = errors.New("no strip")
+
+// noStrip says which effect has no strip.
+type noStrip struct{ effect string }
+
+func (e noStrip) Error() string {
+	return fmt.Sprintf("effect %s draws on the site's areas; it has no strip", e.effect)
+}
+
+func (e noStrip) Is(target error) bool { return target == ErrNoStrip }
+
+// Sprite returns the PNG sprite of def with raw parameters (StripFrames
+// rows of StripPixels, StripRest the row to show still), and a key that
+// changes when the sprite does. env's palettes are used; the key does not
+// cover them, so use one Strips per set of palettes.
+func (s *Strips) Sprite(def *render.Def, raw map[string]any, env render.Env) ([]byte, string, error) {
+	keyBytes, _ := json.Marshal(raw)
+	sum := sha256.Sum256(append([]byte(def.ID+"\x00"), keyBytes...))
+	key := hex.EncodeToString(sum[:8])
+	s.mu.Lock()
+	b, ok := s.pngs[key]
+	s.mu.Unlock()
+	if ok {
+		return b, key, nil
+	}
+	b, err := renderStrip(def, raw, env)
+	if err != nil {
+		return nil, "", err
+	}
+	s.mu.Lock()
+	if s.pngs == nil {
+		s.pngs = map[string][]byte{}
+	}
+	s.pngs[key] = b
+	s.mu.Unlock()
+	return b, key, nil
 }
 
 // renderStrip draws def with raw effect parameters as a sprite, or says why
@@ -75,7 +119,7 @@ type stripCache struct {
 // has no meaning on a strip.
 func renderStrip(def *render.Def, raw map[string]any, env render.Env) ([]byte, error) {
 	if def.Extra != nil {
-		return nil, fmt.Errorf("effect %s draws on the site's areas; it has no strip", def.ID)
+		return nil, noStrip{def.ID}
 	}
 	_, effectRaw := render.SplitParams(raw)
 	length, effectRaw, err := planStrip(def, effectRaw, env)
@@ -349,24 +393,9 @@ func isPx(x any) bool {
 
 // strip serves a cached sprite for def with raw parameters.
 func (api *API) strip(w http.ResponseWriter, r *http.Request, def *render.Def, raw map[string]any) error {
-	keyBytes, _ := json.Marshal(raw)
-	sum := sha256.Sum256(append([]byte(def.ID+"\x00"), keyBytes...))
-	key := hex.EncodeToString(sum[:8])
-	api.strips.mu.Lock()
-	if api.strips.pngs == nil {
-		api.strips.pngs = map[string][]byte{}
-	}
-	b, ok := api.strips.pngs[key]
-	api.strips.mu.Unlock()
-	if !ok {
-		var err error
-		b, err = renderStrip(def, raw, render.Env{Palettes: api.app.Current().Palettes})
-		if err != nil {
-			return errorf(http.StatusNotFound, "%v", err)
-		}
-		api.strips.mu.Lock()
-		api.strips.pngs[key] = b
-		api.strips.mu.Unlock()
+	b, key, err := api.strips.Sprite(def, raw, render.Env{Palettes: api.app.Current().Palettes})
+	if err != nil {
+		return errorf(http.StatusNotFound, "%v", err)
 	}
 	w.Header().Set("Content-Type", "image/png")
 	w.Header().Set("Cache-Control", "public, max-age=86400")
@@ -376,7 +405,7 @@ func (api *API) strip(w http.ResponseWriter, r *http.Request, def *render.Def, r
 		return nil
 	}
 	w.Header().Set("X-Strip-Frames", fmt.Sprint(StripFrames))
-	_, err := w.Write(b)
+	_, err = w.Write(b)
 	return err
 }
 

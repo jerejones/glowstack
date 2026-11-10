@@ -72,8 +72,8 @@ type HealthReporter = output.HealthReporter
 type API struct {
 	app     *app.App
 	started time.Time
-	strips  stripCache // effect sprites, drawn once each
-	undo    undoPoint  // the live stack before the last marked change
+	strips  Strips    // effect sprites, drawn once each
+	undo    undoPoint // the live stack before the last marked change
 }
 
 // Mount is an httpserver.Mount that registers the API's routes.
