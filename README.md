@@ -141,7 +141,7 @@ To work on it, run an example site with fake controllers and Vite's hot
 reload; the script prints the URLs:
 
 ```sh
-scripts/dev.sh                 # examples/fictional; --built, --practice, --dark
+scripts/dev.sh                 # examples/fictional-large; --built, --practice, --dark, --busy
 ```
 
 Before committing, run every check. It installs the front end's

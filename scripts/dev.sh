@@ -9,14 +9,19 @@
 # Started in the background from a script, it cannot catch SIGINT (bash
 # ignores it there), so stop it with SIGTERM (`kill PID`) instead.
 #
-#   scripts/dev.sh [--built] [--practice] [--dark] [SITE]
+#   scripts/dev.sh [--built] [--practice] [--dark] [--busy] [SITE]
 #
 #   SITE        a folder under examples/ with config/ (and usually data/);
-#               default examples/fictional
+#               default examples/fictional-large
 #   --built     no Vite: build the page, embed it and serve it from the
 #               binary at /v2/, as reviewers and measure.js see it
 #   --practice  no fake controllers and no output (--output none)
 #   --dark      start with every zone at 0%
+#   --busy      put the site's standard looks on with its busy.sh
+#
+# A site's fake/fakewled.flags, when it has one, is passed to fakewled
+# (the large site leaves three controllers unstarted and lets one stop on
+# request: kill -USR1 the fakewled PID printed below, -USR2 to restart it).
 #
 # Glowstack runs on a copy of the site's data folder in a temporary
 # directory, never on the committed one, so a run leaves the tree clean.
@@ -26,25 +31,27 @@
 
 set -euo pipefail
 
-usage() { sed -n '/^#   scripts\/dev.sh/,/^#   --dark/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '/^#   scripts\/dev.sh/,/^#   --busy/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 root=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
-built='' practice='' dark='' site=''
+built='' practice='' dark='' busy='' site=''
 for arg in "$@"; do
   case $arg in
     --built) built=1 ;;
     --practice) practice=1 ;;
     --dark) dark=1 ;;
+    --busy) busy=1 ;;
     -h | --help | -*) usage ;;
     *) [[ -z $site ]] || usage; site=$arg ;;
   esac
 done
-site=$(realpath -e -- "${site:-$root/examples/fictional}")
+site=$(realpath -e -- "${site:-$root/examples/fictional-large}")
 case $site/ in
   "$root"/examples/?*/) ;;
   *) echo "dev.sh: $site is not under $root/examples/; only example sites are run here" >&2; exit 2 ;;
 esac
 [[ -d $site/config ]] || { echo "dev.sh: $site has no config/ folder" >&2; exit 2; }
+[[ -z $busy || -x $site/busy.sh ]] || { echo "dev.sh: --busy: $site has no busy.sh" >&2; exit 2; }
 
 tmp=$(mktemp -d -t glowstack-dev.XXXXXX)
 pids=()
@@ -88,10 +95,12 @@ output='none (practice)'
 if [[ -z $practice ]]; then
   # One port per controller; 64 is more than any example has.
   fakes=$(free_block 64)
-  "$tmp/bin/fakewled" --from-config "$site/config" --base-port "$fakes" --stats 0 >"$tmp/fakewled.log" 2>&1 &
+  flags=()
+  [[ -f $site/fake/fakewled.flags ]] && read -r -a flags <"$site/fake/fakewled.flags"
+  "$tmp/bin/fakewled" --from-config "$site/config" --base-port "$fakes" --stats 0 "${flags[@]}" >"$tmp/fakewled.log" 2>&1 &
   pids+=($!)
   out=(--loopback "$fakes")
-  output="fake controllers on 127.0.0.1 from port $fakes"
+  output="fake controllers on 127.0.0.1 from port $fakes (fakewled PID $!${flags[*]:+; ${flags[*]}})"
 fi
 
 "$tmp/bin/glowstack" --config "$site/config" --data "$tmp/data" --http 127.0.0.1:0 \
@@ -112,6 +121,10 @@ if [[ -n $dark ]]; then
     node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).zones.map(z=>z.id).join("\n")))'); do
     "$tmp/bin/glowctl" --server "$server" bri "$zone" 0 >/dev/null
   done
+fi
+
+if [[ -n $busy ]]; then
+  GLOWCTL=$tmp/bin/glowctl GLOWSTACK_URL=$server "$site/busy.sh"
 fi
 
 page=$server/v2/

@@ -687,11 +687,14 @@ map and `/api/v1/` unchanged.
   (`ui/e2e/*.test.mjs`, Playwright from `$PLAYWRIGHT`). Its last line says
   what it skipped and what is not installed. `scripts/check-each.sh BASE`
   runs it on every commit after BASE, each in a clean checkout.
-- **Development.** `scripts/dev.sh [SITE]` runs an example site against
-  fake controllers, with Vite serving the page with hot reload; `--built`
-  serves the embedded build instead, `--practice` sends nothing, `--dark`
-  starts with every zone at 0%. It runs on a copy of the site's data
-  folder in a temporary directory, so the tree stays clean.
+- **Development.** `scripts/dev.sh [SITE]` runs an example site
+  (`examples/fictional-large` by default) against fake controllers, with
+  Vite serving the page with hot reload; `--built` serves the embedded
+  build instead, `--practice` sends nothing, `--dark` starts with every
+  zone at 0%, and `--busy` puts the site's standard looks on with its
+  `busy.sh`. A site's `fake/fakewled.flags` is passed to the fakes. It runs
+  on a copy of the site's data folder in a temporary directory, so the
+  tree stays clean. The end-to-end tests run on the large site too.
 
 ## Work not done yet, and where it goes
 
@@ -733,7 +736,7 @@ go test ./...
 PLAYWRIGHT=/path/to/node_modules/playwright scripts/check.sh
 
 # The new UI with hot reload, against fake controllers; prints the URLs:
-scripts/dev.sh
+scripts/dev.sh --busy   # the large site with its twelve standard looks on
 
 # Zones' WLED devices on free loopback ports (addresses in the log), and
 # the python-wled test (python3 -m venv /tmp/pywled-venv &&
@@ -743,8 +746,9 @@ go run ./cmd/glowstack --config examples/fictional/config --data /tmp/gs \
 go test ./internal/wled -run PythonWLED -v
 ```
 
-The large development site (`examples/fictional-large`), with its fakes
-and its standard looks; run it on a copy of its data folder:
+The large development site (`examples/fictional-large`) by hand, with its
+fakes and its standard looks (`scripts/dev.sh --busy` does all of this);
+run it on a copy of its data folder:
 
 ```sh
 cp -r examples/fictional-large/data /tmp/gs-large

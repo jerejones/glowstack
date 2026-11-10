@@ -19,8 +19,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 export const ROOT = resolve(import.meta.dirname, '../..');
-// The site the tests run on. The large fictional site replaces it when it lands.
-export const SITE = join(ROOT, 'examples/fictional');
+// The site the tests run on: the large fictional site, the worst case.
+export const SITE = join(ROOT, 'examples/fictional-large');
 
 export const VIEWPORTS = [
   { name: 'phone', viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true },
