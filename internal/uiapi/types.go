@@ -22,6 +22,7 @@ var Wire = []any{
 	StateMessage{},
 	WatchingMessage{},
 	BeatMessage{},
+	Freshness{},
 	WatchMessage{},
 	AckMessage{},
 }
@@ -396,6 +397,9 @@ type SessionReply struct {
 type StateMessage struct {
 	Type string `json:"type" ts:"'state'"`
 	V    uint64 `json:"v"`
+	// At is the server's clock when it was sent, ms since the Unix epoch
+	// (see Freshness).
+	At int64 `json:"at"`
 	// Gen is the config generation the topics describe (Site.Gen). When it
 	// is not the site document's, the client fetches the site again.
 	Gen uint64 `json:"gen"`
@@ -410,9 +414,10 @@ type StateMessage struct {
 	Session string `json:"session,omitempty"`
 	Screen  string `json:"screen,omitempty"`
 	Topics  Topics `json:"topics"`
-	// Changes are what raised V since the socket's last message, oldest
-	// first, each with the V it was published at. The first message has
-	// none: there is no replay.
+	// Changes are the changes listed since the socket's last message,
+	// oldest first, each with the V it was listed at; the topics in this
+	// message or an earlier one already hold their effect. The first
+	// message has none: there is no replay.
 	Changes []Change `json:"changes"`
 }
 
@@ -430,7 +435,10 @@ type Topics struct {
 // Change is one change someone made: to the house, a dimmer or the
 // library. Its sentence is for the screen as it is.
 type Change struct {
-	// V is the state version that first carried the change's effect.
+	// V is the state version the change was listed at. The state already
+	// holds its effect then, from this message or an earlier one; the look
+	// it names may since have changed again or gone, so a screen never
+	// assumes it is still there.
 	V  uint64    `json:"v"`
 	At time.Time `json:"at"`
 	By Source    `json:"by"`
@@ -610,6 +618,8 @@ type Active struct {
 // reload: what the socket's binary frames now carry.
 type WatchingMessage struct {
 	Type string `json:"type" ts:"'watching'"`
+	// At is the server's clock, as in StateMessage.
+	At int64 `json:"at"`
 	// Gen is the generation the ranges are in.
 	Gen uint64 `json:"gen"`
 	// Topics are the topics watched.
@@ -625,11 +635,25 @@ type WatchingMessage struct {
 	Unknown []string `json:"unknown"`
 }
 
-// BeatMessage is the server's heartbeat: sent when it has sent nothing
-// else for 5 seconds. A client that hears nothing at all for 15 seconds
-// takes the link for dead, says so and connects again.
+// BeatMessage is the server's heartbeat: sent when it has sent no text
+// for a second. A client that hears nothing at all for 4 seconds takes
+// the link for dead, says so and connects again.
 type BeatMessage struct {
 	Type string `json:"type" ts:"'beat'"`
+	// At is the server's clock (ms since the Unix epoch), as in every text
+	// message: what a command's Freshness is stamped from.
+	At int64 `json:"at"`
+}
+
+// Freshness is how fresh a screen's view was when a command was pressed:
+// every command carries it (as "fresh"), and the server refuses as stale
+// one that took too long to arrive (slice F5a builds the commands; the rule
+// is decision F3b.10). Heard is the At of the newest text message the
+// screen had heard; Ago is how many ms before the press it heard it, by
+// the screen's own clock. No clock needs to agree with the server's.
+type Freshness struct {
+	Heard int64 `json:"heard"`
+	Ago   int64 `json:"ago"`
 }
 
 // WatchMessage is what the client sends to choose its topics and frames.

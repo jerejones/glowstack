@@ -237,6 +237,8 @@ func (h *hub) message(s *sent, watched []string, epoch uint64, first *firstInfo)
 	var b bytes.Buffer
 	b.WriteString(`{"type":"state","v":`)
 	b.WriteString(strconv.FormatUint(h.v, 10))
+	b.WriteString(`,"at":`)
+	b.WriteString(strconv.FormatInt(h.now().UnixMilli(), 10))
 	b.WriteString(`,"gen":`)
 	gen := uint64(0)
 	if d, ok := h.topics[topicServer]; ok {

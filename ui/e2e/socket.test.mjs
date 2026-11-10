@@ -96,12 +96,13 @@ test('a link that goes silent, with nothing closed, is noticed and comes back', 
     const a = await connected(page, firsts, 1);
     px.freeze();
     const start = Date.now();
-    await lost(page).waitFor({ timeout: 25_000 });
+    await lost(page).waitFor({ timeout: 15_000 });
     const noticed = (Date.now() - start) / 1000;
-    // The contract's limit (F3b.8); the lower bound is the client's silence
-    // limit less one heartbeat, since the last message may have come just
-    // before the freeze.
-    assert.ok(noticed >= 9 && noticed <= 18, `noticed after ${noticed} s`);
+    // The contract (F3b.8): lost after 4 s of silence, checked every
+    // 0.25 s. The last message may have come up to a heartbeat (1 s)
+    // before the freeze, so the lower bound is 3 s; the upper allows the
+    // test's own polling and a busy machine.
+    assert.ok(noticed >= 2.9 && noticed <= 6, `noticed after ${noticed} s`);
     assert.equal(await page.locator('[data-gate]').first().getAttribute('data-live'), 'false');
     px.thaw();
     await page.evaluate(() => dispatchEvent(new Event('online')));

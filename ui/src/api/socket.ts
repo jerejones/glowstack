@@ -14,10 +14,12 @@
 //     that one is kept from then on.
 //  3. Send the screen's watch again on every new socket, and acknowledge
 //     each frame as it arrives: the server sends the next only then.
-//  4. The server sends something at least every 5 seconds (a heartbeat
-//     when there is nothing else). When the client has heard nothing for
-//     15 seconds (a phone that walked out of Wi-Fi range, one that slept,
-//     a proxy that hung) it takes the link for dead and closes it.
+//  4. The server sends a text message at least every second (a heartbeat
+//     when there is nothing else), each with its clock. When the client
+//     has heard nothing for 4 seconds (a phone that walked out of Wi-Fi
+//     range, one that slept, a proxy that hung) it takes the link for dead
+//     and closes it. A command carries stamp(), so the server refuses one
+//     that took too long to arrive.
 //  5. When the socket closes, the store says so at once and the client
 //     tries again 1, 2, 4, 8, then every 10 seconds, or at once when the
 //     page is shown again or the device comes back online (nudge). Nothing
@@ -27,7 +29,7 @@
 import { apiURL } from './base.ts';
 import { frameSeq, parseFrame, type Frame } from './frames.ts';
 import type { Store } from './store.ts';
-import type { FrameWatch, SessionReply, StateMessage, Topics, WatchingMessage } from './types.gen.ts';
+import type { FrameWatch, Freshness, SessionReply, StateMessage, Topics, WatchingMessage } from './types.gen.ts';
 
 /** Close codes the server ends a socket with (uiapi socket.go). */
 export const CLOSE_NO_SESSION = 4404;
@@ -37,10 +39,22 @@ export const CLOSE_TOO_MANY = 4429;
 /** The waits between tries, in ms; the last repeats. */
 export const RETRY_MS = [1000, 2000, 4000, 8000, 10000];
 
-/** How long the client waits without hearing anything before it takes the link for dead. */
-export const SILENT_MS = 15000;
+/**
+ * How long the client waits without hearing anything before it takes the
+ * link for dead. The server says something at least every second (a
+ * heartbeat when there is nothing else), so this is four missed beats.
+ */
+export const SILENT_MS = 4000;
 /** How often it checks. */
-export const WATCHDOG_MS = 500;
+export const WATCHDOG_MS = 250;
+/**
+ * After a page's timers were held up (a phone asleep, a hidden tab the
+ * browser throttles), the messages that came meanwhile may not have been
+ * read yet: the link gets this long to be heard before it counts as lost.
+ */
+export const RESUME_GRACE_MS = 2000;
+/** How long the request for a session may take before it counts as a failed try. */
+export const SESSION_LIMIT_MS = 5000;
 
 /** Every topic, in the order the server lists them; what a watch of null asks for. */
 export const ALL_TOPICS: (keyof Topics)[] = ['server', 'house', 'strips', 'dimmers', 'looks', 'presence'];
@@ -71,7 +85,7 @@ export interface ConnectOptions {
   onFrame?: (frame: Frame) => void;
   onWatching?: (w: WatchingMessage) => void;
   // Stand-ins for tests.
-  fetch?: (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
+  fetch?: (url: string, init: { method: string; headers: Record<string, string>; body: string; signal: AbortSignal }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
   socket?: (url: string) => SocketLike;
   now?: () => number;
   setTimeout?: (fn: () => void, ms: number) => unknown;
@@ -92,6 +106,14 @@ export interface Connection {
   watch(w: Watch): void;
   /** nudge tries again at once, if the connection is lost (the page was shown, the device is online). */
   nudge(): void;
+  /**
+   * stamp is how fresh this screen's view is, for a command pressed now:
+   * the server's clock in the newest text message heard, and how long ago
+   * it was heard. Every command carries it, read at the press (decision
+   * F3b.10), and the server refuses one that arrives too late. It is null
+   * while the link is not open: no command may be made then.
+   */
+  stamp(): Freshness | null;
   /** close ends the connection for good. */
   close(): void;
 }
@@ -142,6 +164,11 @@ export function connect(o: ConnectOptions): Connection {
   let tries = 0;
   let timer: unknown = null;
   let closed = false;
+  let asking: AbortController | null = null; // the request for a session under way
+  // The server's clock in the newest text message, and when it was heard
+  // (by this page's clock).
+  let serverAt = 0;
+  let serverHeard = 0;
 
   const retry = (ms?: number, tooMany?: string) => {
     if (closed) return;
@@ -168,20 +195,33 @@ export function connect(o: ConnectOptions): Connection {
   async function start() {
     timer = null;
     if (closed) return;
+    // The request for a session has SESSION_LIMIT_MS: on a link that came
+    // back after an outage, a request sent while it was down can wait out
+    // TCP's backoff for a minute or more. Past the limit it is a failed
+    // try, and the next try is a new request.
+    const mine = new AbortController();
+    asking = mine;
+    const limit = later(() => mine.abort(), SESSION_LIMIT_MS);
     let reply: SessionReply;
     try {
       const res = await doFetch(apiURL(o.base, 'sessions'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ device: o.device, name: o.name, ...(saved ? { resume: saved.session } : {}) }),
+        signal: mine.signal,
       });
       if (!res.ok) throw new Error(`sessions answered ${res.status}`);
       reply = (await res.json()) as SessionReply;
     } catch {
+      cancel(limit);
+      if (asking !== mine) return; // nudge started another
+      asking = null;
       retry();
       return;
     }
-    if (closed) return;
+    cancel(limit);
+    if (asking !== mine || closed) return;
+    asking = null;
     if (saved && !reply.resumed) o.store.setSessionLost(true);
     saved = { session: reply.session, boot: reply.boot };
     save(o.storage, saved);
@@ -190,13 +230,20 @@ export function connect(o: ConnectOptions): Connection {
     ws = sock;
     ready = false;
     let heard = now();
+    let checked = now();
     // The watchdog: a socket nothing has come from for SILENT_MS is dead,
     // whatever the browser says. It runs from the time the socket is made,
-    // so a handshake that hangs is caught too. Timers stop while a phone
-    // sleeps; the first check after it wakes finds the silence.
+    // so a handshake that hangs is caught too. When its timer comes late
+    // (a phone that slept, a hidden tab the browser throttles), what came
+    // meanwhile may not have been read yet, so the link gets
+    // RESUME_GRACE_MS to be heard: a woken phone on a dead link says so
+    // within that, and one on a live link hears a beat first.
     const check = () => {
       if (ws !== sock || closed) return;
-      if (now() - heard > SILENT_MS) {
+      const t = now();
+      if (t - checked > 4 * WATCHDOG_MS) heard = Math.max(heard, t - SILENT_MS + RESUME_GRACE_MS);
+      checked = t;
+      if (t - heard > SILENT_MS) {
         lost(sock);
         sock.close();
         retry();
@@ -221,11 +268,15 @@ export function connect(o: ConnectOptions): Connection {
         return;
       }
       if (typeof ev.data !== 'string') return;
-      let msg: { type?: string };
+      let msg: { type?: string; at?: number };
       try {
-        msg = JSON.parse(ev.data) as { type?: string };
+        msg = JSON.parse(ev.data) as { type?: string; at?: number };
       } catch {
         return;
+      }
+      if (typeof msg.at === 'number' && msg.at > 0) {
+        serverAt = msg.at;
+        serverHeard = now();
       }
       if (msg.type === 'state') {
         const st = msg as StateMessage;
@@ -271,14 +322,28 @@ export function connect(o: ConnectOptions): Connection {
       watch = w;
       sendWatch();
     },
+    stamp() {
+      if (closed || !ws || !ready || o.store.getSnapshot().status.kind !== 'open' || serverAt === 0) return null;
+      return { heard: serverAt, ago: Math.max(0, Math.round(now() - serverHeard)) };
+    },
     nudge() {
-      if (closed || ws || timer === null) return;
-      cancel(timer);
+      // Open, or never lost: nothing to do. Otherwise start again now,
+      // abandoning a request or a socket that has not answered yet.
+      if (closed || (ws && ready) || o.store.getSnapshot().status.kind !== 'lost') return;
+      if (timer !== null) cancel(timer);
       timer = null;
+      asking?.abort();
+      asking = null;
+      if (ws) {
+        const s = ws;
+        lost(s);
+        s.close();
+      }
       void start();
     },
     close() {
       closed = true;
+      asking?.abort();
       if (timer !== null) cancel(timer);
       const s = ws;
       ws = null;

@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ALL_TOPICS, CLOSE_NO_SESSION, CLOSE_REPLACED, CLOSE_TOO_MANY, RETRY_MS, SESSION_KEY, SILENT_MS, WATCHDOG_MS, connect, socketURL, type SocketLike } from './socket.ts';
+import { ALL_TOPICS, CLOSE_NO_SESSION, CLOSE_REPLACED, CLOSE_TOO_MANY, RESUME_GRACE_MS, RETRY_MS, SESSION_KEY, SESSION_LIMIT_MS, SILENT_MS, WATCHDOG_MS, connect, socketURL, type SocketLike } from './socket.ts';
 import { readFileSync } from 'node:fs';
 import { parseFrame } from './frames.ts';
 import { createStore } from './store.ts';
@@ -32,7 +32,7 @@ test('a frame message', () => {
 });
 
 /** A stand-in for the server: sessions it knows, sockets it opened, timers. */
-function rig(opts: { boot?: string; known?: string[] } = {}) {
+function rig(opts: { boot?: string; known?: string[]; hang?: () => boolean } = {}) {
   const boot = opts.boot ?? 'B1';
   const known = new Set(opts.known ?? []);
   const posts: Record<string, unknown>[] = [];
@@ -53,6 +53,10 @@ function rig(opts: { boot?: string; known?: string[] } = {}) {
       assert.equal(url, 'https://h/p/api/ui/v1/sessions');
       const body = JSON.parse(init.body) as { resume?: string };
       posts.push(body);
+      if (opts.hang?.()) {
+        // A request on a link that is down: it never answers, unless given up.
+        await new Promise((_ok, fail) => init.signal.addEventListener('abort', () => fail(new Error('aborted'))));
+      }
       const resumed = body.resume !== undefined && known.has(body.resume);
       const session = resumed ? body.resume! : `S${++next}`;
       known.add(session);
@@ -69,10 +73,22 @@ function rig(opts: { boot?: string; known?: string[] } = {}) {
     clearTimeout: () => {},
   });
   const settle = () => new Promise((ok) => setTimeout(ok, 0));
-  // The last wait before a try; the watchdog's checks are timers too.
-  const retry = () => timers.filter((x) => x.ms !== WATCHDOG_MS).at(-1)!;
+  // The last wait before a try; the watchdog's checks and the session
+  // request's limit are timers too.
+  const retry = () => timers.filter((x) => x.ms !== WATCHDOG_MS && x.ms !== SESSION_LIMIT_MS).at(-1)!;
   const watchdog = () => timers.filter((x) => x.ms === WATCHDOG_MS).at(-1)!;
-  return { store, conn, posts, sockets, timers, stored, settle, retry, watchdog, tick: (ms: number) => { t += ms; } };
+  const limit = () => timers.filter((x) => x.ms === SESSION_LIMIT_MS).at(-1)!;
+  // run lets ms pass as a running page sees it: the watchdog checks every
+  // WATCHDOG_MS. It returns how long passed when stop() first held.
+  const run = (ms: number, stop: () => boolean = () => false) => {
+    for (let at = WATCHDOG_MS; at <= ms; at += WATCHDOG_MS) {
+      t += WATCHDOG_MS;
+      watchdog().fn();
+      if (stop()) return at;
+    }
+    return ms;
+  };
+  return { store, conn, posts, sockets, timers, stored, settle, retry, watchdog, limit, run, tick: (ms: number) => { t += ms; } };
 }
 
 const first = (session: string, epoch: number) => JSON.stringify({ type: 'state', first: true, v: 3, gen: 0, epoch, session, screen: 's1', topics: {}, changes: [] });
@@ -187,7 +203,7 @@ test('closed for good: no more tries', async () => {
   assert.equal(r.timers.filter((x) => x.ms !== WATCHDOG_MS).length, n);
 });
 
-test('a silent link is lost: after SILENT_MS with nothing heard, the socket is closed and tried again', async () => {
+test('a silent link is lost within SILENT_MS and one check; a heard link never is', async () => {
   const r = rig();
   await r.settle();
   const s = r.sockets[0]!;
@@ -195,18 +211,16 @@ test('a silent link is lost: after SILENT_MS with nothing heard, the socket is c
   s.close = () => { closedIt = true; };
   s.onopen!({});
   s.onmessage!({ data: first('S1', 1) });
-  // Messages, a heartbeat among them, keep it alive.
-  for (let i = 0; i < 6; i++) {
-    r.tick(5000);
-    s.onmessage!({ data: JSON.stringify({ type: 'beat' }) });
-    r.watchdog().fn();
+  // A heartbeat a second keeps it alive, for a long while.
+  for (let i = 0; i < 120; i++) {
+    r.run(1000);
+    s.onmessage!({ data: JSON.stringify({ type: 'beat', at: 0 }) });
   }
   assert.equal(r.store.getSnapshot().status.kind, 'open');
   assert.equal(closedIt, false);
-  // Then nothing: a phone asleep or out of range.
-  r.tick(SILENT_MS + 1);
-  r.watchdog().fn();
-  assert.equal(r.store.getSnapshot().status.kind, 'lost');
+  // Then nothing: a phone out of range.
+  const took = r.run(30_000, () => r.store.getSnapshot().status.kind === 'lost');
+  assert.ok(took > SILENT_MS && took <= SILENT_MS + WATCHDOG_MS, `lost after ${took} ms`);
   assert.equal(closedIt, true);
   assert.equal(r.retry().ms, RETRY_MS[0]);
   // The browser's close comes later, or never: it changes nothing.
@@ -219,12 +233,71 @@ test('a silent link is lost: after SILENT_MS with nothing heard, the socket is c
   assert.equal(r.posts.at(-1)!.resume, 'S1');
 });
 
+test('a page whose timers were held up gets a grace to hear the link, then is lost', async () => {
+  const r = rig();
+  await r.settle();
+  const s = r.sockets[0]!;
+  s.onopen!({});
+  s.onmessage!({ data: first('S1', 1) });
+  // Asleep for a minute: no timer ran, and no message was read.
+  r.tick(60_000);
+  r.watchdog().fn();
+  assert.equal(r.store.getSnapshot().status.kind, 'open', 'not lost on waking');
+  // A live link: the beats that came meanwhile are read now.
+  s.onmessage!({ data: JSON.stringify({ type: 'beat', at: 0 }) });
+  r.run(1000);
+  assert.equal(r.store.getSnapshot().status.kind, 'open');
+  // Asleep again, and the link died meanwhile: lost within the grace.
+  r.tick(60_000);
+  r.watchdog().fn();
+  const took = r.run(10_000, () => r.store.getSnapshot().status.kind === 'lost');
+  assert.ok(took <= RESUME_GRACE_MS + WATCHDOG_MS, `lost ${took} ms after waking`);
+});
+
 test('a handshake that never completes is lost too', async () => {
   const r = rig();
   await r.settle();
-  r.tick(SILENT_MS + 1);
-  r.watchdog().fn();
+  r.run(SILENT_MS + WATCHDOG_MS);
   assert.equal(r.store.getSnapshot().status.kind, 'lost');
+});
+
+test('a request for a session that never answers is given up after SESSION_LIMIT_MS, and tried again', async () => {
+  let down = true;
+  const r = rig({ hang: () => down });
+  await r.settle();
+  assert.equal(r.posts.length, 1);
+  assert.equal(r.sockets.length, 0);
+  r.limit().fn(); // the limit passes
+  await r.settle();
+  assert.equal(r.store.getSnapshot().status.kind, 'lost');
+  assert.equal(r.retry().ms, RETRY_MS[0]);
+  // The link is back: the next try connects.
+  down = false;
+  r.retry().fn();
+  await r.settle();
+  assert.equal(r.sockets.length, 1);
+});
+
+test('nudge gives up a request still waiting and asks again at once', async () => {
+  let down = true;
+  const r = rig({ hang: () => down });
+  await r.settle();
+  r.limit().fn();
+  await r.settle(); // lost; a try is set for later
+  r.retry().fn(); // that try's request hangs too
+  await r.settle();
+  assert.equal(r.posts.length, 2);
+  down = false;
+  r.conn.nudge(); // the page is shown again
+  await r.settle();
+  assert.equal(r.posts.length, 3);
+  assert.equal(r.sockets.length, 1, 'the new request answered and the socket is made');
+  r.sockets[0]!.onmessage!({ data: first('S1', 1) });
+  assert.equal(r.store.getSnapshot().status.kind, 'open');
+  const n = r.posts.length;
+  r.conn.nudge();
+  await r.settle();
+  assert.equal(r.posts.length, n, 'nudge does nothing while open');
 });
 
 test('replaced: another tab took the session, so this screen says so and starts a new one', async () => {
@@ -266,4 +339,24 @@ test('nudge tries again at once while lost, and does nothing while open', async 
   await r.settle();
   assert.equal(r.sockets.length, 2);
   assert.equal(r.posts.at(-1)!.resume, 'S1');
+});
+
+test('stamp: the server clock heard last and how long ago, only while open', async () => {
+  const r = rig();
+  await r.settle();
+  const s = r.sockets[0]!;
+  assert.equal(r.conn.stamp(), null, 'not before the socket is open');
+  s.onopen!({});
+  s.onmessage!({ data: JSON.stringify({ ...JSON.parse(first('S1', 1)), at: 1_700_000_000_000 }) });
+  r.tick(300);
+  assert.deepEqual(r.conn.stamp(), { heard: 1_700_000_000_000, ago: 300 });
+  // A heartbeat brings a newer clock; frames carry none.
+  s.onmessage!({ data: JSON.stringify({ type: 'beat', at: 1_700_000_001_000 }) });
+  r.tick(50);
+  s.onmessage!({ data: new ArrayBuffer(19) });
+  r.tick(50);
+  assert.deepEqual(r.conn.stamp(), { heard: 1_700_000_001_000, ago: 100 });
+  // Lost: no stamp, so no command.
+  s.onclose!({ code: 1006, reason: '' });
+  assert.equal(r.conn.stamp(), null);
 });

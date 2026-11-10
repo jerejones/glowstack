@@ -269,20 +269,39 @@ var (
 	errStale = ErrorDetail{Code: "stale", Text: "That was sent before the connection to Glowstack dropped, so it wasn't done.",
 		Fix: "Check what the lights show now, and try again."}
 	errNoSession = ErrorDetail{Code: "no_session", Text: "This screen's session has ended.", Fix: "Reload the page."}
+	errLate      = ErrorDetail{Code: "stale", Text: "That was pressed while the connection to Glowstack was failing, and got here too late, so it wasn't done.",
+		Fix: "Check what the lights show now, and try again."}
+)
+
+// How fresh a command must be (Freshness). commandLate bounds how long a
+// command may spend between the press and the server, whatever held it
+// up (a link that dropped and came back, TCP's retries); clientSilent is
+// how long a screen may have heard nothing and still count as connected
+// (SILENT_MS in socket.ts), so a press made after that is not one the
+// screen should have allowed.
+const (
+	commandLate  = 3 * time.Second
+	clientSilent = 4 * beatEvery
 )
 
 // admit is the command gate (plan 3.2, "Commands"), for the command id
-// sent under epoch by session s. It is checked in this order:
+// sent under epoch by session s, pressed when the screen was as fresh as
+// f, arriving at now. It is checked in this order:
 //
 //  1. An id already remembered gets its first reply again, whatever the
-//     epoch: "Try again" can never do a thing twice.
+//     epoch or the time: "Try again" can never do a thing twice.
 //  2. A session with no socket, or a command from an older socket, is
-//     refused as stale and not remembered, so trying again with the same
-//     id under the new epoch can still succeed.
+//     refused as stale.
+//  3. A command that took more than commandLate to get here, or was
+//     pressed when the screen had heard nothing for clientSilent, is
+//     refused as stale: a change is never applied late, even when the
+//     socket and its epoch outlived the outage that delayed it.
 //
-// The command runs only when admit returns neither a reply nor an error,
-// and remember keeps its reply if it took effect.
-func (t *sessions) admit(s *session, epoch uint64, id string) (reply []byte, refused *ErrorDetail) {
+// A refusal is never remembered, so trying again with the same id (under
+// the new epoch, with a new stamp) can still succeed. The command runs only
+// when admit returns neither a reply nor an error, and remember keeps its
+// reply if it took effect.
+func (t *sessions) admit(s *session, epoch uint64, id string, f Freshness, now time.Time) (reply []byte, refused *ErrorDetail) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if r, ok := s.replies[id]; ok && id != "" {
@@ -294,7 +313,21 @@ func (t *sessions) admit(s *session, epoch uint64, id string) (reply []byte, ref
 	if s.conn == nil || epoch != s.epoch {
 		return nil, &errStale
 	}
+	if late(f, now) {
+		return nil, &errLate
+	}
 	return nil, nil
+}
+
+// late reports whether a command stamped f is too old at now. The press
+// was at the server's time f.Heard + f.Ago at the earliest (the message
+// carrying Heard took some time to arrive, which only makes the command
+// look older), so the age is never underestimated.
+func late(f Freshness, now time.Time) bool {
+	if f.Heard <= 0 || f.Ago < 0 || time.Duration(f.Ago)*time.Millisecond > clientSilent {
+		return true
+	}
+	return now.Sub(time.UnixMilli(f.Heard+f.Ago)) > commandLate
 }
 
 // remember keeps the reply to a command that took effect, under its id.

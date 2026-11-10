@@ -66,12 +66,12 @@ func TestSessionsAreKeptADayAndAtMost64(t *testing.T) {
 func TestCommandGate(t *testing.T) {
 	tb := newSessions(time.Now)
 	s := tb.create("phone", "")
-	if _, refused := tb.admit(s, 0, "a"); refused == nil || refused.Code != "stale" {
+	if _, refused := tb.admit(s, 0, "a", freshNow(), time.Now()); refused == nil || refused.Code != "stale" {
 		t.Errorf("no socket: %+v", refused)
 	}
 	c1 := &conn{}
 	e1, _ := tb.attach(s, c1)
-	if reply, refused := tb.admit(s, e1, "a"); reply != nil || refused != nil {
+	if reply, refused := tb.admit(s, e1, "a", freshNow(), time.Now()); reply != nil || refused != nil {
 		t.Fatalf("admit: %s %+v", reply, refused)
 	}
 	tb.remember(s, "a", []byte(`{"v":7}`))
@@ -82,22 +82,22 @@ func TestCommandGate(t *testing.T) {
 		t.Errorf("epoch %d after %d", e2, e1)
 	}
 	// "a" took effect: a repeat gets its reply, even from the old epoch.
-	if reply, _ := tb.admit(s, e1, "a"); string(reply) != `{"v":7}` {
+	if reply, _ := tb.admit(s, e1, "a", freshNow(), time.Now()); string(reply) != `{"v":7}` {
 		t.Errorf("repeat: %s", reply)
 	}
 	// "b" was sent under the old socket and refused; it is not remembered,
 	// so the same id under the new epoch goes through.
-	if _, refused := tb.admit(s, e1, "b"); refused == nil || refused.Code != "stale" {
+	if _, refused := tb.admit(s, e1, "b", freshNow(), time.Now()); refused == nil || refused.Code != "stale" {
 		t.Errorf("old epoch: %+v", refused)
 	}
-	if reply, refused := tb.admit(s, e2, "b"); reply != nil || refused != nil {
+	if reply, refused := tb.admit(s, e2, "b", freshNow(), time.Now()); reply != nil || refused != nil {
 		t.Errorf("retry: %s %+v", reply, refused)
 	}
 	// A session that was dropped says so.
 	tb.mu.Lock()
 	tb.dropLocked(s)
 	tb.mu.Unlock()
-	if _, refused := tb.admit(s, e2, "c"); refused == nil || refused.Code != "no_session" {
+	if _, refused := tb.admit(s, e2, "c", freshNow(), time.Now()); refused == nil || refused.Code != "no_session" {
 		t.Errorf("dropped: %+v", refused)
 	}
 	// Remembered ids are bounded.
@@ -166,4 +166,54 @@ func TestStateMessageIsTheType(t *testing.T) {
 func mustJSON(v any) []byte {
 	b, _ := json.Marshal(v)
 	return b
+}
+
+// freshNow is the stamp of a press made now, on a screen that heard the
+// server a moment before.
+func freshNow() Freshness {
+	return Freshness{Heard: time.Now().Add(-150 * time.Millisecond).UnixMilli(), Ago: 100}
+}
+
+// A command that took too long to arrive is refused, whatever its epoch:
+// a change is never applied late (review 2, S1). The refusal is not
+// remembered, so the same id pressed again, fresh, goes through; a
+// command that did take effect answers its repeat however late.
+func TestLateCommandIsRefused(t *testing.T) {
+	tb := newSessions(time.Now)
+	s := tb.create("phone", "")
+	epoch, _ := tb.attach(s, &conn{})
+	now := time.Now()
+	ms := func(d time.Duration) int64 { return now.Add(d).UnixMilli() }
+	for _, c := range []struct {
+		name  string
+		f     Freshness
+		stale bool
+	}{
+		{"pressed now", Freshness{Heard: ms(-300 * time.Millisecond), Ago: 200}, false},
+		{"pressed 2.9 s ago", Freshness{Heard: ms(-3 * time.Second), Ago: 100}, false},
+		{"pressed 3.5 s ago, held up on the way", Freshness{Heard: ms(-4 * time.Second), Ago: 500}, true},
+		{"pressed 6.6 s ago in an outage", Freshness{Heard: ms(-7 * time.Second), Ago: 400}, true},
+		{"pressed after 5 s of hearing nothing", Freshness{Heard: ms(-5100 * time.Millisecond), Ago: 5000}, true},
+		{"no stamp", Freshness{}, true},
+		{"a stamp from the future, ago negative", Freshness{Heard: ms(0), Ago: -10}, true},
+	} {
+		_, refused := tb.admit(s, epoch, "x-"+c.name, c.f, now)
+		if got := refused != nil; got != c.stale {
+			t.Errorf("%s: refused %v, want %v", c.name, got, c.stale)
+		}
+		if refused != nil && (refused.Code != "stale" || !strings.Contains(refused.Text, "too late")) {
+			t.Errorf("%s: %+v", c.name, refused)
+		}
+	}
+	old := Freshness{Heard: ms(-10 * time.Second), Ago: 100}
+	if _, refused := tb.admit(s, epoch, "late", old, now); refused == nil {
+		t.Fatal("a late command was admitted")
+	}
+	if reply, refused := tb.admit(s, epoch, "late", freshNow(), time.Now()); reply != nil || refused != nil {
+		t.Errorf("pressed again fresh: %s %+v", reply, refused)
+	}
+	tb.remember(s, "late", []byte(`{"v":9}`))
+	if reply, _ := tb.admit(s, epoch, "late", old, now); string(reply) != `{"v":9}` {
+		t.Errorf("a repeat of one that took effect: %s", reply)
+	}
 }

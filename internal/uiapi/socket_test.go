@@ -313,10 +313,10 @@ func TestCutSocketKeepsItsSession(t *testing.T) {
 	// The gate: a command from the cut socket's epoch is stale, and the
 	// same id under the new epoch goes through.
 	sess := r.uiOf().sessions.get(s.Session)
-	if _, refused := r.uiOf().sessions.admit(sess, 1, "c1"); refused == nil || refused.Code != "stale" {
+	if _, refused := r.uiOf().sessions.admit(sess, 1, "c1", freshNow(), time.Now()); refused == nil || refused.Code != "stale" {
 		t.Errorf("old epoch: %+v", refused)
 	}
-	if reply, refused := r.uiOf().sessions.admit(sess, 2, "c1"); reply != nil || refused != nil {
+	if reply, refused := r.uiOf().sessions.admit(sess, 2, "c1", freshNow(), time.Now()); reply != nil || refused != nil {
 		t.Errorf("new epoch: %s %+v", reply, refused)
 	}
 }
@@ -782,7 +782,11 @@ func TestHeartbeat(t *testing.T) {
 		if err != nil {
 			t.Fatalf("after %v and %d beats: %v", time.Since(start), len(beats), err)
 		}
-		if string(b) == `{"type":"beat"}` {
+		var beat BeatMessage
+		if json.Unmarshal(b, &beat) == nil && beat.Type == "beat" {
+			if d := time.Since(time.UnixMilli(beat.At)); d < 0 || d > time.Second {
+				t.Errorf("a beat at %d, %v ago", beat.At, d)
+			}
 			beats = append(beats, time.Now())
 		}
 	}
@@ -862,5 +866,28 @@ func TestScreenNumbersAreReused(t *testing.T) {
 	}
 	if p4 := tb.create("phone", ""); p4.label != "Phone 3" {
 		t.Errorf("next: %q", p4.label)
+	}
+}
+
+// Every text message carries the server's clock, and a heartbeat comes
+// every second even while frames flow: what a command is stamped from.
+func TestTextCarriesTheServersClock(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	r.do("POST", r.url+"/api/v1/layers", map[string]any{"target": "everything", "effect": "chase"}, nil)
+	c := r.dial(r.session(SessionRequest{}).Session)
+	m := c.first()
+	if d := time.Since(time.UnixMilli(m.At)); d < 0 || d > 2*time.Second {
+		t.Errorf("first message at %d, %v ago", m.At, d)
+	}
+	w := watchAll(c, 20)
+	if d := time.Since(time.UnixMilli(w.At)); d < 0 || d > 2*time.Second {
+		t.Errorf("watching at %d, %v ago", w.At, d)
+	}
+	time.Sleep(3500 * time.Millisecond)
+	c.mu.Lock()
+	beats, frames := c.beats, len(c.frames)
+	c.mu.Unlock()
+	if beats < 2 || frames < 20 {
+		t.Errorf("in 3.5 s of frames: %d beats, %d frames", beats, frames)
 	}
 }

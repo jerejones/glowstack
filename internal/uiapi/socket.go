@@ -29,13 +29,13 @@ const (
 	writeWait = 10 * time.Second
 	// pingEvery is how often an idle socket is checked, and pingWait how
 	// long it has to answer.
-	pingEvery = 20 * time.Second
-	pingWait  = 10 * time.Second
+	pingEvery = 5 * time.Second
+	pingWait  = 5 * time.Second
 	// beatEvery is the longest the server stays silent on a socket: it
 	// sends a heartbeat when it has sent nothing for this long. A client
-	// that hears nothing for beatLost (in the client, socket.ts) takes the
-	// link for dead.
-	beatEvery = 5 * time.Second
+	// that hears nothing for four of them (SILENT_MS in socket.ts) takes
+	// the link for dead.
+	beatEvery = time.Second
 	// frameClearWait is how long a takeover waits for the frame on its
 	// way to the old socket to be acknowledged before it pings.
 	frameClearWait = 3 * time.Second
@@ -73,8 +73,10 @@ type conn struct {
 	quiet    atomic.Bool
 }
 
-// beatMessage is the heartbeat (BeatMessage).
-var beatMessage = []byte(`{"type":"beat"}`)
+// beatMessage is a heartbeat (BeatMessage), with the server's clock.
+func beatMessage() []byte {
+	return []byte(`{"type":"beat","at":` + strconv.FormatInt(time.Now().UnixMilli(), 10) + `}`)
+}
 
 // sessionsHandler is POST /sessions.
 func (u *ui) sessionsHandler(w http.ResponseWriter, r *http.Request) {
@@ -284,12 +286,17 @@ func (c *conn) write(ctx context.Context) error {
 	u := c.ui
 	topics := slices.Clone(allTopics)
 	st := sent{topics: map[string]uint64{}}
-	var lastSent time.Time
+	// lastText is when the last text message went: a heartbeat follows a
+	// second of none, frames or not, so the screen always holds a recent
+	// server clock to stamp its commands with (Freshness).
+	var lastText time.Time
 	send := func(typ websocket.MessageType, b []byte) error {
 		wctx, done := context.WithTimeout(ctx, writeWait)
 		defer done()
 		err := c.ws.Write(wctx, typ, b)
-		lastSent = time.Now()
+		if typ == websocket.MessageText {
+			lastText = time.Now()
+		}
 		return err
 	}
 	if err := send(websocket.MessageText, u.hub.message(&st, topics, c.epoch, &firstInfo{c.sess.id, c.sess.screen})); err != nil {
@@ -391,9 +398,9 @@ func (c *conn) write(ctx context.Context) error {
 		}
 		// The heartbeat: something at least every beatEvery, so a client
 		// can tell a quiet house from a dead link.
-		beat := time.Until(lastSent.Add(beatEvery))
+		beat := time.Until(lastText.Add(beatEvery))
 		if beat <= 0 {
-			if err := send(websocket.MessageText, beatMessage); err != nil {
+			if err := send(websocket.MessageText, beatMessage()); err != nil {
 				return err
 			}
 			continue
@@ -452,7 +459,7 @@ func (c *conn) resubscribe(sub *subscription) {
 
 // watching is the answer to a watch.
 func (c *conn) watching(topics []string, sub *subscription) WatchingMessage {
-	w := WatchingMessage{Type: "watching", Gen: sub.gen, Topics: topics, FPS: sub.fps, Show: sub.show,
+	w := WatchingMessage{Type: "watching", At: time.Now().UnixMilli(), Gen: sub.gen, Topics: topics, FPS: sub.fps, Show: sub.show,
 		Count: frames.Count(sub.ranges), Ranges: make([][2]int32, 0, len(sub.ranges)), Unknown: sub.unknown}
 	if w.Show == "" {
 		w.Show = "house"
