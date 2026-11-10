@@ -42,6 +42,11 @@
   --screen-wash: rgba(128, 156, 255, 0.05); /* the try-on frame's fill, at its top */
   --screen-wash-end: rgba(128, 156, 255, 0.012); /* and at its bottom */
 
+  /* A wash (--screen-bg, --warn-bg, --bad-bg) is a tint laid over a surface. Primary and
+     secondary text and the meaning colors read at 4.5 to 1 on any wash over any surface.
+     The quietest text (--t3, --step-t2, --dis-text) does not: on a wash it sits only over
+     --bg or --s1 (4.79 at worst), never over --s2 or --s3 (3.87 at worst). */
+
   /* meaning */
   --warn: #ffb224; /* needs you; the bolt of a look held back by the power limit */
   --warn-bg: rgba(255, 178, 36, 0.1);
@@ -57,6 +62,7 @@
   --on-picture: rgba(10, 9, 8, 0.78); /* the fill of a chip that sits on a picture of the house, with an --edge outline */
 
   /* pictures of light: every picture of a look is made of dots */
+  --lit-warm: #ffd9a8; /* the warm white a ribbon or a brightness strip is drawn in when no look gives it a color: a dimmer's strip */
   --trough: #0d0c0a; /* the dark behind a ribbon of lights or a brightness strip */
   --unlit: #3a352f; /* an unlit light in a brightness strip */
   --lit: #ffb62e; /* a lit strip in a key; the brand's dots */
@@ -148,12 +154,14 @@
 
   /* radii. A control as tall as its radius times two is a pill. */
   --radius-4: 4px; /* a slider's track, a cell */
-  --radius-6: 6px; /* a tag, a key cap */
+  --radius-6: 6px; /* a tag; a key cap (the mockups' 5 px, rounded to the scale) */
   --radius-8: 8px; /* the brand mark */
   --radius-10: 10px; /* a ribbon of lights, a token */
   --radius-12: 12px; /* a travel tile */
   --radius-14: 14px; /* a row, a look shown as one line, the red line, a large ribbon */
+  --radius-16: 16px; /* a tab in the tab bar: its pressed state and focus ring */
   --radius-20: 20px; /* a card, a panel */
+  --radius-24: 24px; /* the dashed frame around a try-on */
   --radius-28: 28px; /* a sheet's top corners */
   --radius-pill: 999px; /* a button, a chip, a text field, a thumb */
 

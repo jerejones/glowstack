@@ -51,7 +51,7 @@ test('the values M1a left in ui.css and desk.css', () => {
     '--bad': '#ff6f61', '--ok': '#7ad69a',
     // literals inside rules in ui.css and desk.css, now named
     '--on-real': '#17120b', '--on-chosen': '#15110b', '--on-warn': '#1c1200', '--trough': '#0d0c0a',
-    '--unlit': '#3a352f', '--lit': '#ffb62e', '--blueprint': '#7684a6', '--panel': 'rgba(20, 18, 16, 0.94)',
+    '--unlit': '#3a352f', '--lit': '#ffb62e', '--lit-warm': '#ffd9a8', '--blueprint': '#7684a6', '--panel': 'rgba(20, 18, 16, 0.94)',
     '--bad-bg': 'rgba(255, 111, 97, 0.1)', '--bad-line': 'rgba(255, 111, 97, 0.4)',
     '--hatch': 'rgba(140, 154, 190, 0.55)', '--hatch-line': 'rgba(140, 154, 190, 0.8)',
     '--on-picture': 'rgba(10, 9, 8, 0.78)', '--real-glow': 'rgba(255, 220, 170, 0.22)',
@@ -92,6 +92,14 @@ test('text reads at 4.5 to 1 on every surface it is drawn on', () => {
   atLeast(4.5, '--warn', '--bg', '--warn-bg');
   atLeast(4.5, '--warn', '--s1', '--warn-bg');
   atLeast(4.5, '--t1', '--bg', '--bad-bg');
+  // washes: primary, secondary and meaning colors on any wash over any surface; the quietest
+  // text only on a wash over --bg or --s1 (review 1 of F1b, S8)
+  for (const wash of ['--screen-bg', '--warn-bg', '--bad-bg']) {
+    for (const s of SURFACES) {
+      for (const t of ['--t1', '--t2', '--step-t1', '--real', '--screen', '--warn', '--bad', '--ok']) atLeast(4.5, t, s, wash);
+    }
+    for (const s of ['--bg', '--s1']) for (const t of ['--t3', '--step-t2', '--dis-text']) atLeast(4.5, t, s, wash);
+  }
   // a floating panel
   for (const t of ['--t1', '--t2', '--t3']) atLeast(4.5, t, '--bg', '--panel');
 });
@@ -114,6 +122,11 @@ test('disabled is quieter than resting', () => {
   const page = on('--bg');
   assert.ok(contrast(on('--bg', '--dis-edge'), page) < contrast(color('--edge'), page) / 2);
   assert.ok(contrast(color('--dis-text'), page) < contrast(color('--t1'), page) / 2);
+});
+
+test('the radii are the scale the mockups use', () => {
+  const radii = [...tokens].filter(([k]) => k.startsWith('--radius-')).map(([k, v]) => `${k}=${v}`);
+  assert.deepEqual(radii, ['4', '6', '8', '10', '12', '14', '16', '20', '24', '28'].map((n) => `--radius-${n}=${n}px`).concat('--radius-pill=999px'));
 });
 
 test('six type styles, in rem, none under 12 px, three weights', () => {

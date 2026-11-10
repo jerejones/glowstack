@@ -57,7 +57,7 @@ const TYPES: [cls: keyof typeof text, name: string, sample: string][] = [
 ];
 
 const SPACES = [2, 4, 6, 8, 10, 12, 14, 16, 20, 24, 32, 40, 48];
-const RADII = ['4', '6', '8', '10', '12', '14', '20', '28', 'pill'];
+const RADII = ['4', '6', '8', '10', '12', '14', '16', '20', '24', '28', 'pill'];
 const MOTION = ['--dur-sheet', '--dur-pulse', '--dur-collapse', '--dur-step', '--dur-path', '--ease-out', '--press-scale'];
 
 /** background is the opaque color behind an element: its own and its ancestors' backgrounds, composited. */
