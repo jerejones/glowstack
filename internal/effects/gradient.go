@@ -40,14 +40,14 @@ type gradient struct{ pal palette.Cache }
 func (g *gradient) Render(ctx *render.Context, out []color.Color) {
 	p := g.pal.Resolve(ctx.Params.Palette("palette"), ctx.Params.Colors("colors"), ctx.T, rainbow)
 	span := ctx.Params.Length("span")
-	speed := ctx.Params.Speed("speed")
+	moved := ctx.Params.Travel("speed", ctx.T, ctx.LayerT)
 	physical := span.Measure == render.MeasurePhysical
 	s := span.Meters
-	shift := travel(speed, ctx.T, s)
+	shift := travel(moved, s)
 	for i := range out {
 		if physical {
 			s = span.InU(stretchAt(ctx, i))
-			shift = travel(speed, ctx.T, s)
+			shift = travel(moved, s)
 		}
 		if s <= 0 {
 			out[i] = p.At(0)

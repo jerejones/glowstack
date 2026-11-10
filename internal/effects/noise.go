@@ -36,7 +36,7 @@ func Noise() *render.Def {
 			colorsParam("the colors for the palettes marked *"),
 			{Name: "scale", Type: render.TLength, Default: "1 m", Measure: render.MeasurePhysical, Doc: "feature size"},
 			{Name: "speed", Type: render.TSpeed, Default: "0 m/s", Doc: "drift along the lights"},
-			{Name: "evolve", Type: render.TRate, Default: "0.2 /s", Doc: "how fast the pattern changes in place"},
+			{Name: "evolve", Type: render.TRate, Default: "0.2 /s", Doc: "how fast the pattern changes in place", Moves: true},
 			{Name: "space", Type: render.TEnum, Default: "u", Enum: []string{"u", "xy"}},
 			{Name: "seed", Type: render.TSeed, Default: 0, Doc: "mixed with the layer's seed"},
 		},
@@ -56,13 +56,13 @@ func (n *noise) Render(ctx *render.Context, out []color.Color) {
 	v := ctx.Params
 	p := n.pal.Resolve(v.Palette("palette"), v.Colors("colors"), ctx.T, nil)
 	scale := v.Length("scale")
-	speed, evolve := v.Speed("speed"), v.Rate("evolve")
+	moved := v.Travel("speed", ctx.T, ctx.LayerT)
 	seed := hash(ctx.Seed, v.Seed("seed"))
 	xy := v.Enum("space") == "xy" && ctx.X != nil
 	// Keep the time coordinate small: evolve·t at epoch times is ~10⁸,
 	// beyond which float64 noise loses its fine detail. Wrapping it every
 	// 2²⁰ features is invisible.
-	z := math.Mod(evolve*ctx.T, 1<<20)
+	z := math.Mod(v.Travel("evolve", ctx.T, ctx.LayerT), 1<<20)
 	for i := range out {
 		s := scale.InU(stretchAt(ctx, i))
 		if xy {
@@ -72,7 +72,7 @@ func (n *noise) Render(ctx *render.Context, out []color.Color) {
 			out[i] = p.At(0)
 			continue
 		}
-		drift := travel(speed, ctx.T, s*(1<<20))
+		drift := travel(moved, s*(1<<20))
 		var x, y float64
 		if xy {
 			x, y = (float64(ctx.X[i])-drift)/s, float64(ctx.Y[i])/s

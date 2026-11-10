@@ -49,8 +49,10 @@ type ShowSpec struct {
 //
 // The show's clock is the layer's age (Context.LayerT), times `rate`, so a
 // show starts when it's pushed, scrubs with the preview clock, and
-// continues across a restart. Each cue's effect sees time counted from the
-// cue's start, so its motion begins at phase zero when the cue comes in.
+// continues across a restart; a change of rate carries on from the same
+// moment (render.Values.Travel). Each cue's effect sees time counted from
+// the cue's start, so its motion begins at phase zero when the cue comes
+// in, and a change of a cue's speed is anchored on that clock (PartAge).
 // At the end the last frame holds, or with `loop` the show starts over.
 //
 // Its parameters are every cue's parameters under the cue's name
@@ -68,7 +70,7 @@ func Show(id, name string, spec ShowSpec) (*render.Def, error) {
 	d.Params = []render.Param{
 		{Name: "length", Type: render.TDuration, Default: dur(spec.Length), Doc: "the show's length; 0 means the end of the last cue"},
 		{Name: "loop", Type: render.TBool, Default: spec.Loop, Doc: "start over at the end instead of holding the last frame"},
-		{Name: "rate", Type: render.TNumber, Default: 1.0, Min: ptr(0.0), Doc: "playback speed; 1 is real time"},
+		{Name: "rate", Type: render.TNumber, Default: 1.0, Min: ptr(0.0), Doc: "playback speed; 1 is real time", Moves: true},
 		{Name: "background", Type: render.TColor, Default: "#000000", Doc: "under the cues"},
 		{Name: "overlay", Type: render.TBool, Default: false, Doc: "leave uncovered pixels transparent instead of painting background"},
 	}
@@ -158,6 +160,22 @@ func Show(id, name string, spec ShowSpec) (*render.Def, error) {
 			keys[i], _ = render.MappingKey(cues[i].Mapping)
 		}
 	}
+	// A cue's parameters are read on the show's clock, from the cue's
+	// start, so a change of a cue's speed is anchored there.
+	d.PartAge = render.PartAge(func(name string) (*render.Def, bool) {
+		i := slices.IndexFunc(cues, func(c Cue) bool { return c.Name == name })
+		if i < 0 {
+			return nil, false
+		}
+		return cues[i].Effect, true
+	}, func(v *render.Values, age float64, name string) float64 {
+		var timing []cueTiming
+		for _, c := range cues {
+			timing = append(timing, timingOf(v, c.Name))
+		}
+		t, _ := showClock(v, timing, age)
+		return t - v.Duration(name+".at")
+	})
 	d.New = func() render.Effect {
 		s := &show{cues: cues, keys: keys}
 		for _, c := range cues {
@@ -206,33 +224,13 @@ func (s *show) Render(ctx *render.Context, out []color.Color) {
 		s.sub, s.timing, s.blend, s.op, s.rev = s.sub[:0], s.timing[:0], s.blend[:0], s.op[:0], s.rev[:0]
 		for _, c := range s.cues {
 			s.sub = append(s.sub, v.Sub(c.Name))
-			s.timing = append(s.timing, cueTiming{v.Duration(c.Name + ".at"), v.Duration(c.Name + ".for"),
-				v.Duration(c.Name + ".fade_in"), v.Duration(c.Name + ".fade_out")})
+			s.timing = append(s.timing, timingOf(v, c.Name))
 			s.blend = append(s.blend, v.Enum(c.Name+".blend"))
 			s.op = append(s.op, float32(v.Fraction(c.Name+".opacity")))
 			s.rev = append(s.rev, v.Bool(c.Name+".reverse"))
 		}
 	}
-	length := v.Duration("length")
-	if length <= 0 {
-		for _, tm := range s.timing {
-			end := tm.at + tm.dur
-			if tm.dur <= 0 {
-				end = tm.at
-			}
-			length = math.Max(length, end)
-		}
-	}
-	if length <= 0 {
-		// Only open-ended cues: the show never ends.
-		length = math.Inf(1)
-	}
-	t := math.Max(0, ctx.LayerT) * v.Number("rate")
-	if v.Bool("loop") && !math.IsInf(length, 1) {
-		t = wrap(t, length)
-	} else {
-		t = math.Min(t, length) // hold the last frame
-	}
+	t, length := showClock(v, s.timing, ctx.LayerT)
 
 	n := len(out)
 	s.acc, s.pc = grow(s.acc, n), grow(s.pc, n)
@@ -285,6 +283,41 @@ func (s *show) Render(ctx *render.Context, out []color.Color) {
 		}
 		out[i] = a.Scale(1 / a.A)
 	}
+}
+
+// timingOf reads cue name's timing from the show's values.
+func timingOf(v *render.Values, name string) cueTiming {
+	return cueTiming{v.Duration(name + ".at"), v.Duration(name + ".for"),
+		v.Duration(name + ".fade_in"), v.Duration(name + ".fade_out")}
+}
+
+// showClock is the show's time when the layer is age seconds old, and the
+// show's length (+Inf for one that never ends). The time runs at `rate`
+// (Travel, so a change of rate carries on from where the show was), and
+// at the end wraps with `loop` or holds the last frame.
+func showClock(v *render.Values, timing []cueTiming, age float64) (t, length float64) {
+	length = v.Duration("length")
+	if length <= 0 {
+		for _, tm := range timing {
+			end := tm.at + tm.dur
+			if tm.dur <= 0 {
+				end = tm.at
+			}
+			length = math.Max(length, end)
+		}
+	}
+	if length <= 0 {
+		// Only open-ended cues: the show never ends.
+		length = math.Inf(1)
+	}
+	age = math.Max(0, age)
+	t = v.Travel("rate", age, age)
+	if v.Bool("loop") && !math.IsInf(length, 1) {
+		t = wrap(t, length)
+	} else {
+		t = math.Min(t, length) // hold the last frame
+	}
+	return t, length
 }
 
 // gatherCue collects the pixels cue k covers (its target's, inside its

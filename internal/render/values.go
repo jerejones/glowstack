@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/color"
 )
 
@@ -32,6 +33,14 @@ func (v *Values) Sub(prefix string) *Values {
 	for k, x := range v.vals {
 		if name, ok := strings.CutPrefix(k, pre); ok {
 			s.vals[name] = x
+		}
+	}
+	for k, a := range v.anchors {
+		if name, ok := strings.CutPrefix(k, pre); ok {
+			if s.anchors == nil {
+				s.anchors = clock.Anchors{}
+			}
+			s.anchors[name] = a
 		}
 	}
 	return s

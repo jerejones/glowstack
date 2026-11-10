@@ -25,6 +25,15 @@
 //
 // Randomness must be hashed from (seed, global pixel id, time slot), never
 // drawn from a stateful generator, so the house and the preview agree.
+//
+// # Motion
+//
+// A pattern that moves at a rate (a speed, or a parameter marked
+// Param.Moves) reads how far it has gone from Values.Travel, never as
+// rate × time by hand: a change of the rate while the layer is on then
+// keeps the pattern where it is (clock.Anchor). Without a change, Travel
+// is exactly rate × time. An effect that runs parts on clocks of its own
+// (a show) says so with Def.PartAge.
 package render
 
 import (
@@ -80,6 +89,12 @@ type Def struct {
 	// layer's own (shows give each cue its own). The engine solves them
 	// and puts them in Geometry.Extra and Geometry.Masks, keyed as here.
 	Extra *Extra
+	// PartAge is for an effect that runs its parts on a clock of its own
+	// (a show runs its cues on the show's time). It returns the age
+	// (Context.LayerT) that the part reading parameter path sees when the
+	// layer is age seconds old, with the layer's values v. nil means every
+	// parameter is read at the layer's own age. See AgeOf and Reanchor.
+	PartAge func(v *Values, age float64, path string) float64
 }
 
 // Extra is what a Def asks the engine for beyond the layer's own mapping

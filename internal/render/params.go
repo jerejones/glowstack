@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/color"
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/palette"
@@ -62,6 +63,15 @@ type Param struct {
 	Max     *float64
 	Measure Measure // TLength: default measure (flow if empty)
 	Fields  []Param // TList: fields of each element
+	// Moves marks a TRate, TNumber or TDuration parameter as a rate the
+	// pattern moves at (noise's evolve, a show's rate, a breath's period,
+	// which is the inverse of one), like every TSpeed. Changing one keeps
+	// the pattern where it is: see Reanchor.
+	Moves bool
+	// Unsigned marks a TSpeed whose sign doesn't matter (a firework's
+	// shell grows at the speed's size either way), so the travel Values
+	// reports for it follows the speed's size.
+	Unsigned bool
 }
 
 // Length is a resolved length parameter.
@@ -90,9 +100,10 @@ type Env struct {
 // the typed getters; asking for the wrong type is a programming error and
 // panics.
 type Values struct {
-	params []Param
-	raw    map[string]any
-	vals   map[string]any
+	params  []Param
+	raw     map[string]any
+	vals    map[string]any
+	anchors clock.Anchors // by parameter name; see Travel
 }
 
 // Raw returns the explicitly set raw values (for persistence and the API).
@@ -211,6 +222,12 @@ func checkSchema(params []Param, requireDefaults bool) error {
 			}
 		default:
 			return fmt.Errorf("parameter %q: unknown type %q", p.Name, p.Type)
+		}
+		if p.Unsigned && p.Type != TSpeed {
+			return fmt.Errorf("parameter %q: only a speed can be marked Unsigned", p.Name)
+		}
+		if p.Moves && p.Type != TRate && p.Type != TNumber && p.Type != TDuration {
+			return fmt.Errorf("parameter %q: only a rate, number or duration can be marked Moves", p.Name)
 		}
 		if p.Default == nil {
 			if requireDefaults {

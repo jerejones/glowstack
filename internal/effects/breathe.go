@@ -25,7 +25,7 @@ func Breathe() *render.Def {
 		Params: []render.Param{
 			{Name: "color", Type: render.TColor, Default: "#ffa000"},
 			{Name: "background", Type: render.TColor, Default: "#000000"},
-			{Name: "period", Type: render.TDuration, Default: "4 s", Doc: "one full breath"},
+			{Name: "period", Type: render.TDuration, Default: "4 s", Doc: "one full breath", Moves: true},
 			{Name: "min", Type: render.TFraction, Default: 0.0, Doc: "lowest level"},
 			{Name: "max", Type: render.TFraction, Default: 1.0, Doc: "highest level"},
 		},
@@ -40,7 +40,14 @@ func Breathe() *render.Def {
 
 func renderBreathe(ctx *render.Context, out []color.Color) {
 	v := ctx.Params
-	c := color.Lerp(v.Color("background"), v.Color("color"), breathLevel(ctx.T, v.Duration("period"), v.Fraction("min"), v.Fraction("max")))
+	period, lo, hi := v.Duration("period"), v.Fraction("min"), v.Fraction("max")
+	level := breathLevel(ctx.T, period, lo, hi)
+	if v.Anchored("period") && period > 0 {
+		// The period has changed while on: carry on from the same point
+		// of the breath (Travel counts breaths).
+		level = breathAt(wrap(v.Travel("period", ctx.T, ctx.LayerT), 1), lo, hi)
+	}
+	c := color.Lerp(v.Color("background"), v.Color("color"), level)
 	for i := range out {
 		out[i] = c
 	}
@@ -52,6 +59,10 @@ func breathLevel(t, period, lo, hi float64) float32 {
 	if period <= 0 {
 		return perceived(hi)
 	}
-	ph := math.Mod(t, period) / period
+	return breathAt(math.Mod(t, period)/period, lo, hi)
+}
+
+// breathAt is the mix at phase ph (0–1) of a breath.
+func breathAt(ph, lo, hi float64) float32 {
 	return perceived(lo + (hi-lo)*(1-math.Cos(2*math.Pi*ph))/2)
 }

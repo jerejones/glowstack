@@ -6,6 +6,7 @@ package app
 
 import (
 	"errors"
+	"log/slog"
 	"slices"
 	"testing"
 	"time"
@@ -25,7 +26,13 @@ type framer struct {
 
 func newFramer(t *testing.T, c clock.Source) *framer {
 	t.Helper()
-	a, err := New(Options{ConfigDir: exampleConfig, DataDir: dataDir(t), Clock: c, Sink: &recorder{}})
+	return newFramerOn(t, c, dataDir(t))
+}
+
+// newFramerOn is newFramer on the data folder data.
+func newFramerOn(t *testing.T, c clock.Source, data string) *framer {
+	t.Helper()
+	a, err := New(Options{ConfigDir: exampleConfig, DataDir: data, Clock: c, Sink: &recorder{}, Log: slog.New(slog.DiscardHandler)})
 	if err != nil {
 		t.Fatal(err)
 	}

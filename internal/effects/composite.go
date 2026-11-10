@@ -94,6 +94,15 @@ func Composite(id, name string, parts []Part) (*render.Def, error) {
 			return c
 		}
 	}
+	// Parts share the layer's clock; a part that is a show runs its cues
+	// on its own.
+	d.PartAge = render.PartAge(func(name string) (*render.Def, bool) {
+		i := slices.IndexFunc(parts, func(p Part) bool { return p.Name == name })
+		if i < 0 {
+			return nil, false
+		}
+		return parts[i].Effect, true
+	}, nil)
 	d.New = func() render.Effect {
 		c := &composite{parts: parts}
 		for _, p := range parts {

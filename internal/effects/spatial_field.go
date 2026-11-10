@@ -46,7 +46,9 @@ func renderSpatialField(ctx *render.Context, out []color.Color) {
 	ox, oy, oz := v.Number("origin_x"), v.Number("origin_y"), v.Number("origin_z")
 	level := v.Fraction("level")
 	base, accent := v.Color("color"), v.Color("accent")
-	speed, scale := v.Speed("speed"), math.Max(.05, v.Length("scale").Meters)
+	// moved is how far speed has carried the motif (age × speed until the
+	// speed changes while on).
+	moved, scale := v.Travel("speed", age, age), math.Max(.05, v.Length("scale").Meters)
 	width := math.Max(.025, v.Length("width").Meters)
 	phase, mode := v.Number("phase"), v.Enum("mode")
 	for i := range out {
@@ -58,22 +60,22 @@ func renderSpatialField(ctx *render.Context, out []color.Color) {
 		case "trace":
 			// A single expanding sphere leaves a quiet architectural silhouette.
 			d := math.Sqrt(x*x + y*y + z*z)
-			head := age * speed
+			head := moved
 			light = .055*scoreSmooth((head-d)/width) + scoreBell(d-head, width)
 			mix = scoreBell(d-head, width*.35)
 		case "tide":
-			q := 2*math.Pi*(radius-speed*age)/scale + phase - .35*z
+			q := 2*math.Pi*(radius-moved)/scale + phase - .35*z
 			light = .025 + .72*math.Pow(.5+.5*math.Cos(q), 10)
 			mix = .5 + .5*math.Sin(q+.6)
 		case "aurora":
 			// Slowly folding curtains: x/y drift and height share one field.
-			q := x/scale + math.Sin(y/scale+age*.13)*1.4 + z*.24 - age*speed/scale + phase
+			q := x/scale + math.Sin(y/scale+age*.13)*1.4 + z*.24 - moved/scale + phase
 			ribbon := .5 + .5*math.Sin(q*2.2)
 			light = .035 + .8*math.Pow(ribbon, 5)
 			mix = .5 + .5*math.Sin(y*.19+z*.6-age*.16+phase)
 		case "orbit":
 			// Two opposing curved spokes, spatially continuous through gaps.
-			q := theta - age*speed/scale + radius*.055 + phase
+			q := theta - moved/scale + radius*.055 + phase
 			a := math.Atan2(math.Sin(q), math.Cos(q)) * math.Max(radius, 1)
 			b := math.Atan2(math.Sin(q+math.Pi), math.Cos(q+math.Pi)) * math.Max(radius, 1)
 			ca, cb := scoreBell(a, width), scoreBell(b, width)
@@ -81,15 +83,15 @@ func renderSpatialField(ctx *render.Context, out []color.Color) {
 			mix = cb / (ca + cb + 1e-9)
 		case "weave":
 			// Orthogonal packets intersect on a grid without strip-order seams.
-			a := scoreBell(wrap(x-speed*age+phase, scale)-scale/2, width)
-			b := scoreBell(wrap(y+speed*age, scale)-scale/2, width)
+			a := scoreBell(wrap(x-moved+phase, scale)-scale/2, width)
+			b := scoreBell(wrap(y+moved, scale)-scale/2, width)
 			light = .015 + .65*(a+b) + .3*a*b
 			mix = b / (a + b + 1e-9)
 		case "nova":
 			// An expanding 3-D shell; the center goes dark after it passes.
 			d := math.Sqrt(x*x + y*y + z*z)
-			light = scoreBell(d-age*speed, width) + .12*scoreBell(d-age*speed+width*2, width*3)
-			mix = scoreBell(d-age*speed, width*.4)
+			light = scoreBell(d-moved, width) + .12*scoreBell(d-moved+width*2, width*3)
+			mix = scoreBell(d-moved, width*.4)
 		case "ember":
 			// World-cell hashes, independent of pixel IDs and rendering subsets.
 			h := hash(uint64(int64(math.Floor(x*6))), uint64(int64(math.Floor(y*6))), uint64(int64(math.Floor(z*6))))

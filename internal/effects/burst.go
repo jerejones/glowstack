@@ -42,7 +42,7 @@ func Burst() *render.Def {
 				}},
 			{Name: "scatter", Type: render.TLength, Default: "0 m", Measure: render.MeasurePhysical, Doc: "random offset of each burst from its center"},
 			{Name: "rate", Type: render.TRate, Default: "0.5 /s", Doc: "bursts per second"},
-			{Name: "speed", Type: render.TSpeed, Default: "5 m/s", Doc: "how fast the shell expands"},
+			{Name: "speed", Type: render.TSpeed, Default: "5 m/s", Doc: "how fast the shell expands", Unsigned: true},
 			{Name: "width", Type: render.TLength, Default: "0.6 m", Measure: render.MeasurePhysical, Doc: "shell thickness"},
 			{Name: "life", Type: render.TDuration, Default: "2.5 s", Doc: "how long a burst lasts"},
 			{Name: "glow", Type: render.TFraction, Default: 0.15, Doc: "fill inside the shell, as a fraction of the shell's brightness"},
@@ -64,6 +64,7 @@ type burst struct {
 type shell struct {
 	cx, cy, cz float64
 	age        float64 // seconds since it went off
+	r          float64 // radius: how far the shell has grown since then
 	col        color.Color
 }
 
@@ -71,7 +72,7 @@ func (b *burst) Render(ctx *render.Context, out []color.Color) {
 	v := ctx.Params
 	p := b.pal.Resolve(v.Palette("palette"), v.Colors("colors"), ctx.T, party)
 	rate := v.Rate("rate")
-	speed, width, life := math.Abs(v.Speed("speed")), v.Length("width").Meters, v.Duration("life")
+	width, life := v.Length("width").Meters, v.Duration("life")
 	glow := v.Fraction("glow")
 	scatter := v.Length("scatter").Meters
 	centers := v.List("centers")
@@ -96,6 +97,9 @@ func (b *burst) Render(ctx *render.Context, out []color.Color) {
 		}
 		c := centers[int(hash(h, 1)%uint64(len(centers)))]
 		s := shell{cx: c.Length("x").Meters, cy: c.Length("y").Meters, cz: c.Length("z").Meters, age: age}
+		// The speed's size times the age, at the speeds in force since
+		// it went off, so a change of speed doesn't resize a shell.
+		s.r = v.TravelSince("speed", t0, ctx.T, ctx.LayerT)
 		if scatter > 0 {
 			// A random point in a sphere of radius scatter.
 			dx, dy, dz := 2*unit(hash(h, 2))-1, 2*unit(hash(h, 3))-1, 2*unit(hash(h, 4))-1
@@ -112,7 +116,7 @@ func (b *burst) Render(ctx *render.Context, out []color.Color) {
 		var acc color.Color // premultiplied sum
 		x, y, z := float64(ctx.X[i]), float64(ctx.Y[i]), float64(ctx.Z[i])
 		for _, s := range live {
-			r := speed * s.age
+			r := s.r
 			d := math.Sqrt((x-s.cx)*(x-s.cx) + (y-s.cy)*(y-s.cy) + (z-s.cz)*(z-s.cz))
 			// Gaussian shell wall, plus a dim fill inside it.
 			e := (d - r) / w

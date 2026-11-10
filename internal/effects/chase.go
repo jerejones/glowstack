@@ -7,6 +7,7 @@ package effects
 import (
 	"math"
 
+	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/color"
 	"github.com/jerejones/glowstack/internal/render"
 )
@@ -53,6 +54,10 @@ func renderChase(ctx *render.Context, out []color.Color) {
 	v := ctx.Params
 	width, spacing, tail := v.Length("width"), v.Length("spacing"), v.Length("tail")
 	speed := v.Speed("speed")
+	moved := v.Travel("speed", ctx.T, ctx.LayerT)
+	// After a change of speed, the tail is the trail the pulses left on
+	// their way here, which may have turned round.
+	legs, turning := v.Legs("speed", ctx.LayerT)
 	cols := v.Colors("colors")
 	bg := v.Color("background")
 	overlay := v.Bool("overlay")
@@ -73,7 +78,7 @@ func renderChase(ctx *render.Context, out []color.Color) {
 		w = min(w, p)
 		// Reduce by the full color cycle, so wrapping the phase does
 		// not change which color belongs to a moving pulse.
-		pos := float64(ctx.U[i]) - travel(speed, ctx.T, p*float64(len(cols)))
+		pos := float64(ctx.U[i]) - travel(moved, p*float64(len(cols)))
 		x := wrap(pos, p)
 		pulse := math.Floor(pos / p) // which pulse's period this is
 
@@ -108,7 +113,18 @@ func renderChase(ctx *render.Context, out []color.Color) {
 		}
 		// The tail trails the head: below the pulse when moving up u,
 		// above it when moving down.
-		if tl > 0 {
+		if tl > 0 && turning {
+			// This pulse's trail, and the next one's along, each as far
+			// behind as the pulse has come since it left the point.
+			for k, y := range [2]float64{x, x - p} {
+				if behind := trail(legs, y, w, tl); behind < tl {
+					if t := float64(perceived(1 - behind/tl)); t > level {
+						level = t
+						c = cols[int(mod(int64(pulse)+int64(k), int64(len(cols))))]
+					}
+				}
+			}
+		} else if tl > 0 {
 			var behind float64 // distance behind the pulse's trailing edge
 			owner := pulse
 			if speed >= 0 {
@@ -131,6 +147,28 @@ func renderChase(ctx *render.Context, out []color.Color) {
 			out[i] = color.Lerp(bg, c.WithAlpha(1), float32(level))
 		}
 	}
+}
+
+// trail is how far a pulse w wide, now starting at 0, has moved since its
+// trailing edge last left the point y (relative to its start), going
+// back over the legs of its motion (newest first): +Inf if not within
+// tl. Moving up u its trailing edge is its start; moving down, its end.
+func trail(legs []clock.Leg, y, w, tl float64) float64 {
+	s, gone := 0.0, 0.0 // the start at the end of the leg; the motion since
+	for _, g := range legs {
+		from := s - g.Dir*g.Len
+		switch {
+		case g.Dir > 0 && y >= from && y < s:
+			return gone + (s - y)
+		case g.Dir < 0 && y > s+w && y <= from+w:
+			return gone + (y - w - s)
+		}
+		if gone += g.Len; gone >= tl {
+			break
+		}
+		s = from
+	}
+	return math.Inf(1)
 }
 
 func mod(a, n int64) int64 {

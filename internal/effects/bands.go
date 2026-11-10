@@ -70,7 +70,7 @@ func (b *bands) Render(ctx *render.Context, out []color.Color) {
 		b.cols[i], b.widths[i] = e.Color("color"), e.Length("width")
 		physical = physical || b.widths[i].Measure == render.MeasurePhysical
 	}
-	speed := ctx.Params.Speed("speed")
+	moved := ctx.Params.Travel("speed", ctx.T, ctx.LayerT)
 	soft := ctx.Params.Enum("edge") == "soft"
 
 	period, shift := 0.0, 0.0
@@ -80,7 +80,7 @@ func (b *bands) Render(ctx *render.Context, out []color.Color) {
 			b.start[i], b.w[i] = period, b.widths[i].InU(st)
 			period += b.w[i]
 		}
-		shift = travel(speed, ctx.T, period)
+		shift = travel(moved, period)
 	}
 	layout(1)
 	for i := range out {

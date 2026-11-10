@@ -39,14 +39,14 @@ func stretchAt(ctx *render.Context, i int) float32 {
 	return 1
 }
 
-// travel is how far a pattern moving at speed has gone at time t, reduced
-// modulo period so that phase arithmetic stays precise at Unix-epoch
+// travel reduces d, how far a pattern has moved (render.Values.Travel),
+// modulo period, so that phase arithmetic stays precise at Unix-epoch
 // times. Positive speed moves the pattern towards larger u.
-func travel(speed, t, period float64) float64 {
-	if period <= 0 || speed == 0 {
+func travel(d, period float64) float64 {
+	if period <= 0 || d == 0 {
 		return 0
 	}
-	return math.Mod(speed*t, period)
+	return math.Mod(d, period)
 }
 
 // wrap reduces x into [0, period).
