@@ -11,6 +11,7 @@ import (
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
+	"github.com/jerejones/glowstack/internal/frames"
 	"github.com/jerejones/glowstack/internal/layout"
 	"github.com/jerejones/glowstack/internal/names"
 	"github.com/jerejones/glowstack/internal/render"
@@ -297,7 +298,7 @@ func (g *placeGraph) places() []Place {
 	out := make([]Place, 0, len(list))
 	for _, a := range list {
 		p := Place{ID: a.id, Name: g.name(a), Everything: a == g.everything, Lights: len(a.pixels),
-			Strips: a.stripList(), Partial: []int{}, Zones: []string{}}
+			Spans: spans(a.pixels), Strips: a.stripList(), Partial: []int{}, Zones: []string{}}
 		if z := g.zoneFor(a); z != nil {
 			p.Zone = z.cfg.ID
 		}
@@ -522,6 +523,15 @@ func (g *placeGraph) ladder(k int, z *zoneInfo) []Rung {
 			}
 		}
 		out = append(out, rj)
+	}
+	return out
+}
+
+// spans are sorted, unique ids as inclusive ranges.
+func spans(ids []int32) [][2]int32 {
+	out := [][2]int32{}
+	for _, r := range frames.Ranges(ids) {
+		out = append(out, [2]int32(r))
 	}
 	return out
 }

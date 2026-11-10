@@ -499,7 +499,10 @@ Numbered by slice, so slices built side by side never collide.
   look takes (an area id, `run:<strip>` for a strip that is no named
   place, `all`), and "everything" is the named place with every strip's
   lights if there is one. Bookkeeping areas (`status-…`, `_…`) are left
-  out.
+  out. Each place carries its lights as id ranges (`spans`), the only
+  exact account of a place that is part of a strip; such a place lists
+  that strip under `partial`, and is a place to put a look but never a
+  column or a rung.
   - *Ladder.* A strip's ladder is the strip, the named places holding all
     of it that lie inside its zone (the smallest zone it is wholly in),
     the zone, then everything, smallest first, places with the same

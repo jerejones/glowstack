@@ -364,3 +364,78 @@ func TestSiteIsJSONOfTheTypes(t *testing.T) {
 		}
 	}
 }
+
+// TestPlacePartOfAStrip is "west side", the first part of the long fence
+// stretch (up to a post along it): a place, with exactly its lights, but
+// never a column or a rung, and the geometry still puts its lights on the
+// whole strip.
+func TestPlacePartOfAStrip(t *testing.T) {
+	a := newSiteApp(t, "fictional-large")
+	s := siteOf(t, a)
+	stretch := s.strip(t, "west-fence-stretch")
+	k := slices.IndexFunc(s.Strips, func(st Strip) bool { return st.ID == "west-fence-stretch" })
+	var side Place
+	for _, p := range s.Places {
+		if p.ID == "west-side" {
+			side = p
+		}
+	}
+	area, _ := a.Current().Layout.Area("west-side")
+	if side.ID == "" || !slices.Equal(side.Strips, []int{k}) || !slices.Equal(side.Partial, []int{k}) ||
+		side.Lights != len(area.Pixels) || side.Lights == 0 || side.Lights >= stretch.Lights ||
+		!slices.Equal(side.Zones, []string{"west-fence"}) || side.Zone != "" {
+		t.Fatalf("west-side %+v (the strip has %d lights)", side, stretch.Lights)
+	}
+	// Its spans are its lights exactly, inside the strip's.
+	var ids []int32
+	for _, sp := range side.Spans {
+		for p := sp[0]; p <= sp[1]; p++ {
+			ids = append(ids, p)
+		}
+	}
+	if !slices.Equal(ids, area.Pixels) {
+		t.Errorf("spans %v are not the place's %d lights", side.Spans, len(area.Pixels))
+	}
+	if ids[0] < stretch.First || ids[len(ids)-1] > stretch.Last {
+		t.Errorf("spans %v outside the strip %d..%d", side.Spans, stretch.First, stretch.Last)
+	}
+	// Not a column, not a rung: the strip is its own column, and its
+	// ladder goes from the whole strip to its zone.
+	for _, z := range s.Zones {
+		if slices.Contains(columnPlaces(z), "west-side") {
+			t.Errorf("west-side is a column of %s", z.ID)
+		}
+	}
+	if !slices.Contains(columnPlaces(s.zone(t, "west-fence")), "run:west-fence-stretch") {
+		t.Errorf("the stretch is not its own column")
+	}
+	for _, st := range s.Strips {
+		for _, r := range st.Ladder {
+			if r.Place == "west-side" || slices.Contains(r.Also, "west-side") {
+				t.Errorf("west-side is on %s's ladder", st.ID)
+			}
+		}
+	}
+	// The geometry puts every one of its lights on the strip.
+	_, _, _, lights := readGeometry(t, (&genCache{}).get(a).geometry)
+	for _, p := range area.Pixels {
+		if lights[p].strip != uint16(k) {
+			t.Fatalf("light %d of west-side is on strip %d, want %d", p, lights[p].strip, k)
+		}
+	}
+	// Every place's spans add up to its lights, on both sites.
+	for _, site := range []*Site{s, siteOf(t, newSiteApp(t, "fictional"))} {
+		for _, p := range site.Places {
+			n := 0
+			for i, sp := range p.Spans {
+				if sp[1] < sp[0] || i > 0 && sp[0] <= p.Spans[i-1][1]+1 {
+					t.Errorf("%s: spans %v not sorted and apart", p.ID, p.Spans)
+				}
+				n += int(sp[1]-sp[0]) + 1
+			}
+			if n != p.Lights {
+				t.Errorf("%s: spans hold %d lights, the place %d", p.ID, n, p.Lights)
+			}
+		}
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"os"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -165,16 +166,52 @@ func checkNulls(t *testing.T, ts map[string]map[string][2]string, typ reflect.Ty
 		switch {
 		case !present && p[1] != "?":
 			t.Errorf("%s.%s: left out, but typed as always there (%s)", typ.Name(), name, p[0])
-		case present && v == nil && !strings.Contains(p[0], "null") && p[0] != "unknown":
+		case present && v == nil && !strings.HasSuffix(p[0], " | null") && p[0] != "unknown":
+			// The property itself must be nullable: "(Inner | null)[]" is
+			// an array that may hold nulls, not one that may be null.
 			t.Errorf("%s.%s: sent as null, but typed %s", typ.Name(), name, p[0])
 		}
 	}
 	for f := range typ.Fields() {
 		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
-		if obj, ok := sent[name].(map[string]any); ok && f.Type.Kind() == reflect.Struct && f.Type != reflect.TypeFor[time.Time]() {
-			checkNulls(t, ts, f.Type, obj)
+		ft := f.Type
+		if ft.Kind() == reflect.Pointer {
+			ft = ft.Elem()
+		}
+		if obj, ok := sent[name].(map[string]any); ok && isObject(ft) {
+			checkNulls(t, ts, ft, obj)
+		}
+		// Into the elements of an array of objects.
+		if list, ok := sent[name].([]any); ok && ft.Kind() == reflect.Slice {
+			et := ft.Elem()
+			if et.Kind() == reflect.Pointer {
+				et = et.Elem()
+			}
+			for _, e := range list {
+				if obj, ok := e.(map[string]any); ok && isObject(et) {
+					checkNulls(t, ts, et, obj)
+				}
+			}
 		}
 	}
+}
+
+// isObject reports whether t is a struct tsgen writes as an interface.
+func isObject(t reflect.Type) bool {
+	return t.Kind() == reflect.Struct && t != reflect.TypeFor[time.Time]()
+}
+
+// halfFilled are wire values with one zero element in each list and a
+// zero value behind each pointer.
+var halfFilled = []any{
+	Outer{Ptr: &Inner{}, List: []Inner{{}}, Nullable: []*Inner{nil, {}}, ByName: map[string]Inner{"a": {}}},
+	uiapi.Site{
+		Places: []uiapi.Place{{}}, Zones: []uiapi.Zone{{Columns: []uiapi.Column{{}}}},
+		Strips: []uiapi.Strip{{Ladder: []uiapi.Rung{{}}}}, Controllers: []uiapi.Controller{{At: &uiapi.Point{}}, {}},
+		Travels: []uiapi.Travel{{}}, Patterns: []uiapi.Pattern{{Settings: []uiapi.Setting{{Fields: []uiapi.Setting{{}}}}, WLED: &uiapi.WLEDEffect{}}},
+		CommonSettings: []uiapi.Setting{{}}, Palettes: []uiapi.Palette{{Stops: []uiapi.Stop{{}}}}, Cameras: []uiapi.Camera{{}},
+		Scene: uiapi.Scene{Layers: []uiapi.SceneLayer{{}}, Plans: []uiapi.Plan{{}}},
+	},
 }
 
 // TestNullsMatchTheEncoder marshals the zero value of every wire type (and
@@ -187,7 +224,13 @@ func TestNullsMatchTheEncoder(t *testing.T) {
 			t.Fatal(err)
 		}
 		ts := parseTS(string(src))
-		for _, r := range roots {
+		// Each zero value, and some half-filled ones, so the walk goes into
+		// arrays and pointers too.
+		values := append(slices.Clone(roots), halfFilled...)
+		for _, r := range values {
+			if _, ok := ts[reflect.TypeOf(r).Name()]; !ok {
+				continue // a half-filled value of the other set's types
+			}
 			b, err := json.Marshal(r)
 			if err != nil {
 				t.Fatal(err)

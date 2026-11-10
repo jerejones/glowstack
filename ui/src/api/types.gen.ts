@@ -42,6 +42,7 @@ export interface Place {
   zone?: string;
   everything?: boolean;
   lights: number;
+  spans: number[][] | null;
   strips: number[] | null;
   partial: number[] | null;
   zones: string[] | null;

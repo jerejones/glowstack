@@ -96,8 +96,14 @@ type Place struct {
 	// Everything is set on the place that is every strip.
 	Everything bool `json:"everything,omitempty"`
 	Lights     int  `json:"lights"`
+	// Spans are its lights as inclusive ranges of global ids, in order.
+	// For a place that is part of a strip they are the only exact
+	// account of which lights it has.
+	Spans [][2]int32 `json:"spans"`
 	// Strips are the strips it has lights on; Partial the ones among
-	// them it has only some of the lights of.
+	// them it has only some of the lights of. A place with a partial
+	// strip is never a column or a rung of a ladder (see Zone.Columns,
+	// Strip.Ladder).
 	Strips  []int `json:"strips"`
 	Partial []int `json:"partial"`
 	// Zones are the zones it has lights in: more than one for a place
