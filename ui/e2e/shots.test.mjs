@@ -10,7 +10,7 @@
 // is too slow for every commit; this tests every part of it but the build.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import http from 'node:http';
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -69,6 +69,31 @@ test('a set compared with itself is all the same; one changed screen is reported
   assert.match(md, /\| `\/v2\/looks` \| 390 \| \d+ \([\d.]+%\) \|/);
   assert.ok(existsSync(join(out, 'diff/390/looks.png')), 'a picture of the change');
   assert.match(md, /`\/v2\/dimmers` at 390, 1440/);
+});
+
+// C2: each set records the GL mode and renderer it was taken in, and two
+// sets taken in different modes are not compared.
+test('a set records its GL mode and renderer, and sets from two modes are refused', { skip }, async () => {
+  const a = join(tmp, 'a');
+  const set = JSON.parse(readFileSync(join(a, 'shots.json'), 'utf8'));
+  assert.equal(set.gl.mode, browser.gl.mode);
+  assert.equal(set.gl.renderer, browser.gl.renderer);
+  assert.match(set.gl.line, /^GL: /);
+  const other = join(tmp, 'other-mode'), old = join(tmp, 'no-mode'), out = join(tmp, 'out-modes');
+  cpSync(a, other, { recursive: true });
+  cpSync(a, old, { recursive: true });
+  const mode = set.gl.mode === 'software' ? 'gpu' : 'software';
+  writeFileSync(join(other, 'shots.json'), JSON.stringify({ ...set, gl: { ...set.gl, mode, renderer: 'another renderer' } }));
+  writeFileSync(join(old, 'shots.json'), JSON.stringify({ ...set, gl: undefined }));
+  const run = (x, y) => spawnSync(join(ROOT, 'scripts/shots.sh'), ['--compare', x, y, out], { encoding: 'utf8' });
+  const r = run(a, other);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /will not compare sets taken in different GL modes/);
+  assert.ok(!existsSync(join(out, 'changes.md')), 'nothing is written');
+  assert.match(run(old, a).stderr, /does not record the GL mode/);
+  const same = run(a, a);
+  assert.equal(same.status, 0, same.stderr);
+  assert.match(readFileSync(join(out, 'changes.md'), 'utf8'), /Both taken in GL mode /);
 });
 
 // F4c review 1, S4: two captures taken apart, of a page that writes the

@@ -321,7 +321,8 @@ export async function sweep(browser, base, routes, { widths = WIDTHS, settings =
     ...boots.map((b) => () => measureLoad(browser, base, route, WIDTHS.find((w) => w.width === b.width), { settleMs, boot: b.setting })),
   ]);
   const loads = await pool(tasks, jobs);
-  return { loads, ms: Date.now() - start, browser: 'Chromium ' + browser.version(), routes, widths: widths.map((w) => w.width), settings };
+  // gl is the launch helper's line: the mode and the WebGL renderer (ui/e2e/launch.mjs).
+  return { loads, ms: Date.now() - start, browser: 'Chromium ' + browser.version(), gl: browser.gl ?? null, routes, widths: widths.map((w) => w.width), settings };
 }
 
 /**
@@ -456,11 +457,11 @@ export function summary(result) {
 
 /**
  * report is the sweep as text a reviewer reads in a minute: the summary
- * line, then each finding once, with where it was seen; or "no findings".
+ * line and the GL line (mode and renderer), then each finding once, with where it was seen; or "no findings".
  */
 export function report(result) {
   const rows = findings(result);
-  const out = [summary(result)];
+  const out = [summary(result), ...(result.gl ? [result.gl.line] : [])];
   if (!rows.length) {
     out.push('No findings.');
     return out.join('\n');

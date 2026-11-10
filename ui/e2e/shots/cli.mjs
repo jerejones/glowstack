@@ -15,10 +15,10 @@
 // PLAYWRIGHT must be the Playwright package, as for the end-to-end tests.
 
 import { join, relative } from 'node:path';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { listRoutes } from '../../tools/routes.ts';
 import { busy, chrome, playwright, startGlowstack } from '../harness.mjs';
-import { changesMarkdown, compare, takeShots } from './shots.mjs';
+import { changesMarkdown, compare, modeProblem, takeShots } from './shots.mjs';
 
 const [cmd, ...rest] = process.argv.slice(2);
 const opt = (name) => {
@@ -35,6 +35,15 @@ const pw = playwright();
 if (!pw) {
   console.error('shots: set PLAYWRIGHT to the Playwright package (see scripts/check.sh)');
   process.exit(2);
+}
+// Two sets taken in different GL modes are not compared (docs/architecture.md, C2.4).
+if (cmd === 'compare' && positional.length === 3) {
+  const set = (d) => JSON.parse(readFileSync(join(d, 'shots.json'), 'utf8'));
+  const problem = modeProblem(set(positional[0]), set(positional[1]), positional[0], positional[1]);
+  if (problem) {
+    console.error(problem);
+    process.exit(1);
+  }
 }
 const browser = await chrome(pw);
 try {
@@ -53,6 +62,7 @@ try {
       const routes = await listRoutes(url, mount);
       const shots = await takeShots(browser, url, routes, out, { mount, label: opt('label') ?? url });
       const failed = shots.filter((s) => s.failed);
+      console.log(browser.gl.line);
       console.log(`shots: ${shots.length} screens (${routes.length} routes × ${shots.length / routes.length} widths) in ${out}${failed.length ? `; ${failed.length} failed to load` : ''}`);
     } finally {
       await gs?.stop();
@@ -60,6 +70,7 @@ try {
   } else if (cmd === 'compare' && positional.length === 3) {
     const [before, after, out] = positional;
     const result = await compare(browser, before, after, join(out, 'diff'));
+    console.log(result.gl);
     writeFileSync(join(out, 'changes.md'), changesMarkdown(result, {
       beforeRel: relative(out, before) || '.', afterRel: relative(out, after) || '.', diffRel: 'diff',
     }));

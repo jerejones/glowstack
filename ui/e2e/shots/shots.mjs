@@ -87,7 +87,8 @@ export async function takeShots(browser, base, routes, out, { mount = '/v2/', la
   }));
   const shots = await pool(jobs, parallel());
   mkdirSync(out, { recursive: true });
-  writeFileSync(join(out, 'shots.json'), JSON.stringify({ label, browser: 'Chromium ' + browser.version(), taken: new Date().toISOString(), shots }, null, 2));
+  const gl = browser.gl ? { mode: browser.gl.mode, backend: browser.gl.backend, renderer: browser.gl.renderer, line: browser.gl.line } : null;
+  writeFileSync(join(out, 'shots.json'), JSON.stringify({ label, browser: 'Chromium ' + browser.version(), gl, taken: new Date().toISOString(), shots }, null, 2));
   return shots;
 }
 
@@ -129,6 +130,8 @@ async function diffInPage({ a, b, channel }) {
 export async function compare(browser, beforeDir, afterDir, diffDir) {
   const read = (d) => JSON.parse(readFileSync(join(d, 'shots.json'), 'utf8'));
   const before = read(beforeDir), after = read(afterDir);
+  const problem = modeProblem(before, after, beforeDir, afterDir);
+  if (problem) throw new Error(problem);
   const key = (s) => s.width + ' ' + s.route;
   const was = new Map(before.shots.map((s) => [key(s), s]));
   const is = new Map(after.shots.map((s) => [key(s), s]));
@@ -153,7 +156,25 @@ export async function compare(browser, beforeDir, afterDir, diffDir) {
     rows.push(row);
   }
   await page.close();
-  return { before: before.label, after: after.label, rows };
+  const renderers = before.gl.renderer === after.gl.renderer ? null : [before.gl.renderer, after.gl.renderer];
+  return { before: before.label, after: after.label, gl: after.gl.line, renderers, rows };
+}
+
+/**
+ * modeProblem says why two sets cannot be compared, or returns null. Sets
+ * taken in different GL modes (gpu, software) differ in antialiasing and
+ * rounding all over, so comparing them would bury a real change; so do
+ * sets that do not record their mode (taken before the launch helper).
+ * Two renderers in one mode are compared, with a warning in changes.md.
+ */
+export function modeProblem(before, after, beforeDir = 'before', afterDir = 'after') {
+  for (const [set, dir] of [[before, beforeDir], [after, afterDir]]) {
+    if (!set.gl?.mode) return `shots: ${dir} does not record the GL mode it was taken in; take it again with this checkout's scripts/shots.sh`;
+  }
+  if (before.gl.mode !== after.gl.mode) {
+    return `shots: will not compare sets taken in different GL modes: ${beforeDir} in ${before.gl.mode} (${before.gl.renderer}), ${afterDir} in ${after.gl.mode} (${after.gl.renderer}). Take both in one mode (GLOWSTACK_GL).`;
+  }
+  return null;
 }
 
 const pct = (x) => (x >= 0.001 ? (x * 100).toFixed(1) + '%' : '< 0.1%');
@@ -165,6 +186,8 @@ export function changesMarkdown(result, { beforeRel = 'before', afterRel = 'afte
   const failed = result.rows.filter((r) => r.state.startsWith('failed'));
   const md = ['# Screens before and after', ''];
   md.push(`Before: ${result.before || beforeRel}. After: ${result.after || afterRel}.`, '');
+  if (result.gl) md.push(`Both taken in ${result.gl.replace(/^GL: /, 'GL mode ')}.`, '');
+  if (result.renderers) md.push(`**Warning:** the two sets were taken in the same mode on different renderers (before: ${result.renderers[0]}; after: ${result.renderers[1]}), so antialiasing may differ across every screen.`, '');
   md.push(`${result.rows.length} screens: **${changed.length} changed**, ${added.length} new, ${gone.length} gone, ${failed.length} failed, ${by('same').length} the same.`, '');
   md.push(`A pixel counts as changed when a channel moved by more than ${CHANNEL} of 255. In each picture of a change the changed pixels are red over the after screen, dimmed.`, '');
   if (changed.length) {
