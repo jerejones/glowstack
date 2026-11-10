@@ -73,17 +73,38 @@ func (h *hub) listen(a *app.App) {
 	a.Stack.OnEvent(func(stack.Event) { h.mark(topicHouse) })
 	a.OnBrightness(func(app.BrightnessEvent) { h.mark(topicDimmers) })
 	a.OnReload(func() { h.mark(allTopics...) })
-	a.Journal.OnRecord(func(e journal.Entry) {
-		h.mu.Lock()
-		h.entries = append(h.entries, e)
-		h.mu.Unlock()
-		switch e.What {
-		case journal.SaveLook, journal.DeleteLook, journal.PinLook, journal.UnpinLook:
-			h.mark(topicLooks, topicPresence)
-		default:
-			h.mark(topicPresence)
-		}
-	})
+	a.Journal.OnRecord(h.record)
+}
+
+// record takes a change the history recorded. The topic it changed is
+// marked in the same step as the change is queued, so the update that
+// publishes the change always rebuilds that topic: the history records a
+// change after it is made, and before every other listener has been told
+// (the hub's own stack listener included), so waiting for those would let
+// an update publish the change one version ahead of its effect.
+func (h *hub) record(e journal.Entry) {
+	h.mu.Lock()
+	h.entries = append(h.entries, e)
+	h.dirty[topicPresence] = true
+	if t := entryTopic(e.What); t != "" {
+		h.dirty[t] = true
+	}
+	h.mu.Unlock()
+	h.poke()
+}
+
+// entryTopic is the topic a change of this kind is in.
+func entryTopic(what journal.What) string {
+	switch what {
+	case journal.Dimmer:
+		return topicDimmers
+	case journal.SaveLook, journal.DeleteLook, journal.PinLook, journal.UnpinLook:
+		return topicLooks
+	case journal.PutOn, journal.Change, journal.TakeOff, journal.TakeOffAll, journal.PutBack,
+		journal.Reinstate, journal.Expire, journal.Drop, journal.Restore:
+		return topicHouse
+	}
+	return topicHouse // a kind added later: the house is the likeliest, and rebuilding it is cheap
 }
 
 // mark notes that topics may have changed and wakes the hub.
@@ -93,6 +114,11 @@ func (h *hub) mark(topics ...string) {
 		h.dirty[t] = true
 	}
 	h.mu.Unlock()
+	h.poke()
+}
+
+// poke wakes the hub's goroutine.
+func (h *hub) poke() {
 	select {
 	case h.wake <- struct{}{}:
 	default:
