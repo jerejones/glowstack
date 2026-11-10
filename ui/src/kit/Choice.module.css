@@ -1,0 +1,116 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* The pill around the segments: 52 px on the phone (ui.css's .seg.lg), 36 at a desk (d-states). */
+.group {
+  display: flex;
+  min-width: 0;
+  padding: var(--space-4);
+  gap: var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--s2);
+}
+
+:global(html[data-shell='desktop']) .group {
+  padding: 3px;
+}
+
+/* A segment: 44 px on the phone, 30 at a desk. Its width comes from its words. */
+.seg {
+  flex: 1 1 auto;
+  min-width: var(--hit-phone);
+  min-height: var(--hit-phone);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-10) var(--space-4) var(--space-8);
+  border-radius: var(--radius-pill);
+  font-family: var(--text);
+  font-weight: var(--weight-semibold);
+  font-size: var(--type-m-size);
+  line-height: var(--type-m-line);
+  color: var(--t2);
+  text-align: center;
+  cursor: pointer;
+  transition: background-color var(--dur-step);
+}
+
+:global(html[data-shell='desktop']) .seg {
+  min-height: 30px;
+  min-width: var(--hit-desk);
+}
+
+.equal .seg {
+  flex: 1 1 0;
+}
+
+.words {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Every segment keeps room for the check, so the words do not jump. */
+.slot {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+
+.check {
+  width: 14px;
+  height: 14px;
+  stroke-width: 3;
+}
+
+.seg[data-hovered],
+.seg[data-demo='hover'] {
+  background: var(--s3);
+  color: var(--t1);
+}
+
+.seg[data-pressed],
+.seg[data-demo='pressed'] {
+  background: var(--s1);
+}
+
+/* Chosen: the fill and the check. */
+.seg[data-selected] {
+  background: var(--t1);
+  color: var(--on-chosen);
+}
+
+.seg[data-selected][data-hovered],
+.seg[data-selected][data-demo='hover'] {
+  background: var(--chosen-hover);
+}
+
+.seg[data-selected][data-pressed],
+.seg[data-selected][data-demo='pressed'] {
+  background: var(--chosen-press);
+}
+
+/* Focus: the warm ring, 3 px out, over the fill. */
+.seg[data-focus-visible],
+.seg[data-demo='focus'] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+/* Disabled: a flat fill; the chosen one keeps a quiet fill and its check. */
+.group[data-disabled] {
+  background: var(--dis-fill);
+}
+
+.seg[data-disabled] {
+  color: var(--dis-text);
+  cursor: default;
+}
+
+.seg[data-disabled][data-selected] {
+  background: var(--dis-chosen-fill);
+  color: var(--dis-chosen-text);
+}

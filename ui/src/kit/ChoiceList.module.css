@@ -1,0 +1,120 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+/* A row: 48 px or more (ui.css's .opt), no surface of its own until chosen. */
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  min-height: 48px;
+  padding: var(--space-6) var(--space-12) var(--space-6) var(--space-10);
+  border-radius: var(--radius-14);
+  color: var(--t1);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-step);
+}
+
+.slot {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+
+.words {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.name {
+  font-family: var(--text);
+  font-weight: var(--weight-semibold);
+  font-size: var(--type-h-size);
+  line-height: var(--type-h-line);
+}
+
+:global(html[data-shell='desktop']) .name {
+  font-size: var(--type-b-size);
+  line-height: var(--type-b-line);
+}
+
+.says {
+  font-family: var(--text);
+  font-weight: var(--weight-regular);
+  font-size: var(--type-b-size);
+  line-height: var(--type-b-line);
+  color: var(--t2);
+}
+
+:global(html[data-shell='desktop']) .says {
+  font-size: var(--type-m-size);
+  line-height: var(--type-m-line);
+}
+
+.row[data-hovered],
+.row[data-demo='hover'] {
+  background: var(--s2);
+}
+
+.row[data-pressed],
+.row[data-demo='pressed'] {
+  background: var(--s1);
+}
+
+/* Chosen: the fill and the check, the words dark on it. */
+.row[data-selected] {
+  background: var(--t1);
+  color: var(--on-chosen);
+}
+
+.row[data-selected] .says {
+  color: var(--on-chosen);
+}
+
+.row[data-selected][data-hovered],
+.row[data-selected][data-demo='hover'] {
+  background: var(--chosen-hover);
+}
+
+.row[data-selected][data-pressed],
+.row[data-selected][data-demo='pressed'] {
+  background: var(--chosen-press);
+}
+
+.row[data-focus-visible],
+.row[data-demo='focus'] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+/* Disabled: a row has no surface, so it gains none; the chosen one keeps a quiet fill. */
+.row[data-disabled] {
+  color: var(--dis-text);
+  background: transparent;
+  cursor: default;
+}
+
+.row[data-disabled] .says {
+  color: var(--dis-text);
+}
+
+.row[data-disabled][data-selected] {
+  background: var(--dis-chosen-fill);
+  color: var(--dis-chosen-text);
+}
+
+.row[data-disabled][data-selected] .says {
+  color: var(--dis-chosen-text);
+}

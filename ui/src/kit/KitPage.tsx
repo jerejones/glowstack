@@ -22,6 +22,11 @@ import { Sheet, SheetFrame } from './Sheet.tsx';
 import { Slider } from './Slider.tsx';
 import { BrightnessStrip, type RGB } from './BrightnessStrip.tsx';
 import { Card } from './Card.tsx';
+import { Switch } from './Switch.tsx';
+import { Choice } from './Choice.tsx';
+import { Chip, ChipRow } from './Chip.tsx';
+import { Ladder } from './Ladder.tsx';
+import { ChoiceList } from './ChoiceList.tsx';
 import type { Demo } from './control.tsx';
 import { Specimen } from '../styles/Specimen.tsx';
 import { Heading } from '../app/Screens.tsx';
@@ -260,6 +265,126 @@ function Sliders() {
   );
 }
 
+
+const FOR = [
+  { id: '10m', label: '10 min' },
+  { id: '1h', label: '1 hour' },
+] as const;
+const QUICK = [
+  { id: '10m', label: '10 minutes' },
+  { id: '1h', label: '1 hour' },
+  { id: 'off', label: 'Until I take it off' },
+] as const;
+const RUNGS = [
+  { id: 'gate', label: 'Cart gate' },
+  { id: 'west-fence', label: 'West fence' },
+  { id: 'yard', label: 'Yard' },
+  { id: 'everything', label: 'Everything' },
+];
+const SEE = [
+  { id: 'off', name: 'Off', says: 'Covers what is underneath' },
+  { id: 'mix', name: 'Mixes with it', says: 'Both show, by the amount you set' },
+  { id: 'add', name: 'Adds its light', says: 'The two add up: brightest where both are lit' },
+  { id: 'max', name: 'Keeps the brighter', says: 'Each light shows whichever is brighter' },
+  { id: 'tint', name: 'Tints it', says: 'Colors what is underneath' },
+];
+const FILTERS = ['Favorites', 'Calm', 'Warm', 'Moving', 'Sparkle', 'Holiday', 'Shows', 'Cool', 'Bright'];
+
+function Choices() {
+  const [bounce, setBounce] = useState(false);
+  const [white, setWhite] = useState(true);
+  const [span, setSpan] = useState<'10m' | '1h'>('10m');
+  const [quick, setQuick] = useState<'10m' | '1h' | 'off'>('10m');
+  const [rung, setRung] = useState('west-fence');
+  const [see, setSee] = useState('mix');
+  const [chips, setChips] = useState<Set<string>>(new Set(['Favorites']));
+  const flip = (c: string) => setChips((cur) => {
+    const next = new Set(cur);
+    if (next.has(c)) next.delete(c);
+    else next.add(c);
+    return next;
+  });
+  const sw = (on: boolean, extra: { demo?: Demo; disabled?: string }) => <Switch label="Bounces at the ends" on={on} {...extra} />;
+  return (
+    <Section id="kit-choices" title="Switches and choices" intro="Chosen is a fill with a check. Focus is the warm ring around it, and both can show at once. Where I am (the current tab, a selected row) is neither.">
+      <States
+        name="Switch"
+        sub="On or off"
+        cells={[
+          { state: 'rest', children: <Switch label="Bounces at the ends" on={bounce} changesLights onChange={setBounce} /> },
+          { state: 'rest', children: <Switch label="White LED" on={white} changesLights onChange={setWhite} /> },
+          { state: 'hover', children: sw(false, { demo: 'hover' }) },
+          { state: 'pressed', children: sw(true, { demo: 'pressed' }) },
+          { state: 'focus', children: sw(true, { demo: 'focus' }) },
+          { state: 'disabled', children: sw(false, { disabled: 'This pattern does not bounce' }) },
+          { state: 'disabled', children: sw(true, { disabled: 'Lost touch with Glowstack' }) },
+        ]}
+      />
+      <States
+        name="Choice of a few"
+        sub="Chosen has a check"
+        cells={[
+          { state: 'rest', children: <Choice label="Stays on for" options={FOR} value={span} changesLights onChange={setSpan} /> },
+          { state: 'hover', children: <Choice label="Stays on for" options={FOR} value="10m" demo="hover" /> },
+          { state: 'pressed', children: <Choice label="Stays on for" options={FOR} value="10m" demo="pressed" /> },
+          { state: 'focus', note: 'Chosen and focused at once', children: <Choice label="Stays on for" options={FOR} value="10m" demo="focus" /> },
+          { state: 'disabled', children: <Choice label="Stays on for" options={FOR} value="10m" disabled="Not for a show" /> },
+        ]}
+      />
+      <div className={s.example}>
+        <h3 className={s.name}>Unequal segments</h3>
+        <p className={text.m}>Each segment takes its width from its words and keeps a slot for the check, so nothing moves when the choice does.</p>
+        <Choice label="Quick light, for" options={QUICK} value={quick} changesLights onChange={setQuick} />
+      </div>
+      <States
+        name="Filter chip"
+        sub="Chosen has a check"
+        cells={[
+          { state: 'rest', children: <span className={s.line}><Chip chosen={chips.has('Favorites')} onChange={() => flip('Favorites')}>Favorites</Chip><Chip chosen={chips.has('Calm')} onChange={() => flip('Calm')}>Calm</Chip></span> },
+          { state: 'hover', children: <span className={s.line}><Chip chosen demo="hover">Favorites</Chip><Chip chosen={false} demo="hover">Calm</Chip></span> },
+          { state: 'pressed', children: <span className={s.line}><Chip chosen demo="pressed">Favorites</Chip><Chip chosen={false} demo="pressed">Calm</Chip></span> },
+          { state: 'focus', note: 'Chosen, beside focused', children: <span className={s.line}><Chip chosen>Favorites</Chip><Chip chosen={false} demo="focus">Calm</Chip></span> },
+          { state: 'disabled', children: <ChipRow label="Filters, none to choose" reason="No looks in that group"><Chip chosen disabled="No looks in that group">Favorites</Chip><Chip chosen={false} disabled="No looks in that group">Calm</Chip></ChipRow> },
+        ]}
+      />
+      <div className={s.example}>
+        <h3 className={s.name}>A row of chips that scrolls</h3>
+        <p className={text.m}>Where there is more, the row fades and the last chip is cut; at a desk an arrow scrolls it.</p>
+        <ChipRow label="Filters">
+          {FILTERS.map((c) => (
+            <Chip key={c} chosen={chips.has(c)} onChange={() => flip(c)}>
+              {c}
+            </Chip>
+          ))}
+        </ChipRow>
+        <ChipRow label="Filters, while reconnecting" reason="Lost touch with Glowstack">
+          {FILTERS.slice(0, 4).map((c) => (
+            <Chip key={c} chosen={c === 'Favorites'} disabled="Lost touch with Glowstack">
+              {c}
+            </Chip>
+          ))}
+        </ChipRow>
+      </div>
+      <div className={s.example}>
+        <h3 className={s.name}>The place ladder</h3>
+        <p className={text.m}>A strip’s places, smallest first; tapping again widens the choice.</p>
+        <Ladder label="Where" rungs={RUNGS} value={rung} onChange={setRung} />
+        <Ladder label="Where, focused" rungs={RUNGS} value="yard" demo="focus" />
+      </div>
+      <States
+        name="A row you choose"
+        sub="One of several, as a list"
+        cells={[
+          { state: 'rest', children: <ChoiceList label="See-through" rows={SEE} value={see} changesLights onChange={setSee} /> },
+          { state: 'focus', note: 'Focus beside chosen, and both at once', children: <ChoiceList label="See-through, focused" rows={SEE.slice(0, 3)} value="mix" demo={{ id: 'off', state: 'focus' }} /> },
+          { state: 'focus', children: <ChoiceList label="See-through, chosen and focused" rows={SEE.slice(0, 2)} value="mix" demo={{ id: 'mix', state: 'focus' }} /> },
+          { state: 'disabled', children: <ChoiceList label="See-through, disabled" rows={SEE.slice(0, 2)} value="mix" disabled="Lost touch with Glowstack" /> },
+        ]}
+      />
+    </Section>
+  );
+}
+
 function Icons() {
   return (
     <Section id="kit-icons" title="Icons and travel pictograms" intro="One family: a 24 px grid, a 1.75 px stroke, round ends. Each of the six ways a pattern travels has its own pictogram.">
@@ -316,6 +441,7 @@ export default function KitPage() {
       <Buttons />
       <IconButtons />
       <Sliders />
+      <Choices />
       <Sheets />
       <Icons />
       <Specimen />

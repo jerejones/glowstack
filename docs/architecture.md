@@ -1109,6 +1109,22 @@ Numbered by slice, so slices built side by side never collide.
   reply comes back (plan 3.2, "Order"), and sends the last value on
   `onChangeEnd`.
 
+- **F6.6. Choices are buttons in a ToggleButtonGroup; the switch is a
+  Button.** The choice of a few, the place ladder and a row you choose are
+  React Aria `ToggleButton`s in a `ToggleButtonGroup` with one selection
+  (a radio group to assistive technology; arrows move, Space chooses); a
+  filter chip is a lone `ToggleButton`. Chosen is a fill with a check;
+  focus is the ring and both show at once. The switch is React Aria's
+  `Button` through its `render` prop, which adds `role="switch"` and
+  `aria-checked`; its box is 64 × 44 and the switch is drawn 6 px in from
+  every side, so its ring at −3 px follows what is drawn. `ChipRow` is the
+  one row that scrolls sideways (standing difference 6): where there is
+  more, a mask fades that edge and cuts the last chip; at a desk an arrow
+  scrolls it. The sweep does not see masks (F4c.6), so the cut chip at
+  the edge is the reviewer's to look at; it is reachable by scrolling and
+  by Tab, which scrolls it into view. A chip draws no reason of its own:
+  its row's one line says why.
+
 ### Output-relative indices
 
 62. **Nothing on disk is a controller index.** Outputs are numbered as in
@@ -1567,7 +1583,7 @@ map and `/api/v1/` unchanged.
   `phone/` the phone shell and its tab bar; `studio/` the
   desktop shell, loaded only on a desktop; `show/` and `workshop/` their
   lazy pages; `kit/` the shared controls, one component per kind, and
-  `/v2/kit`, which draws each in every state (F6.1 to F6.5); `words.ts` the shared
+  `/v2/kit`, which draws each in every state (F6.1 to F6.6); `words.ts` the shared
   sentences; `api/` talks to the server, and `connection.ts` there is
   where the socket's state will arrive; `styles/` holds the tokens, the
   base styles, the six type styles and a specimen of them, drawn at the

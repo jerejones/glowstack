@@ -238,3 +238,48 @@ test('a slider is a native range: the keys step it, it reports, and its ring is 
     });
   }
 });
+
+test('a switch is a button with role="switch" that says whether it is on, and Space flips it', { skip }, async () => {
+  const { ctx, page } = await open(DESK);
+  try {
+    const sw = page.getByRole('switch', { name: 'Bounces at the ends' }).first();
+    assert.equal(await sw.evaluate((e) => e.tagName), 'BUTTON');
+    assert.equal(await sw.getAttribute('aria-checked'), 'false');
+    await sw.focus();
+    await page.keyboard.press('Space');
+    assert.equal(await sw.getAttribute('aria-checked'), 'true');
+    // the ring is 3 px outside the drawn switch, which is 6 px in from the box
+    const ring = await sw.evaluate((e) => [getComputedStyle(e).outlineStyle, parseFloat(getComputedStyle(e).outlineOffset)]);
+    assert.deepEqual(ring, ['solid', -3]);
+    const off = page.getByRole('switch', { name: 'Bounces at the ends' }).nth(4);
+    assert.equal(await off.isDisabled(), true);
+    assert.match(await page.locator(`[id="${await off.getAttribute('aria-describedby')}"]`).innerText(), /This pattern does not bounce/);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('chosen and focused look different side by side, and both show at once', { skip }, async () => {
+  const { ctx, page } = await open(DESK);
+  try {
+    // the chip cell "Chosen, beside focused": a chosen chip and a focused one
+    const look = (loc) => loc.evaluate((e) => {
+      const st = getComputedStyle(e);
+      return { fill: st.backgroundColor, ring: st.outlineStyle !== 'none' && parseFloat(st.outlineWidth) > 0, check: !!e.querySelector('svg') };
+    });
+    const calm = page.locator('[data-demo="focus"]', { hasText: 'Calm' }).first();
+    const chosen = await look(calm.locator('xpath=preceding-sibling::*[1]'));
+    const focused = await look(calm);
+    assert.equal(chosen.check, true, 'chosen has a check');
+    assert.equal(chosen.ring, false, 'chosen has no ring');
+    assert.equal(focused.check, false, 'focused has no check');
+    assert.equal(focused.ring, true, 'focused has the ring');
+    assert.notEqual(chosen.fill, focused.fill, 'chosen is a fill; focus is not');
+    // both at once: the chosen segment that is focused keeps its fill and check, and has the ring
+    const both = await look(page.locator('[data-demo="focus"][data-selected]').first());
+    assert.deepEqual([both.check, both.ring], [true, true]);
+    assert.equal(both.fill, chosen.fill);
+  } finally {
+    await ctx.close();
+  }
+});
