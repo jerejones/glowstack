@@ -45,11 +45,13 @@ for c in "${commits[@]}"; do
     echo "check-each.sh: $subject has no scripts/check.sh" >&2
     exit 1
   fi
-  if ! out=$("$tmp/repo/scripts/check.sh" 2>&1 | tee /dev/stderr | tail -n 1); then
+  # Through a file, not tee /dev/stderr: that reopens the path and, when
+  # stderr is redirected to a file, truncates it.
+  if ! "$tmp/repo/scripts/check.sh" 2>&1 | tee "$tmp/check.log"; then
     echo "check-each.sh: FAILED at $subject" >&2
     exit 1
   fi
-  results+=("$subject: $out")
+  results+=("$subject: $(tail -n 1 "$tmp/check.log")")
 done
 
 echo "=== check-each.sh: ${#commits[@]} commits passed"
