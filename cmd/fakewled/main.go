@@ -23,6 +23,15 @@
 //
 // Or one fake from flags: fakewled --listen 127.0.0.1:40481 --pixels 300.
 //
+// --skip names fakes to leave unstarted, as controllers that are powered
+// off. --stoppable names fakes that stop answering on request: SIGUSR1
+// stops them (DDP and HTTP both close) and SIGUSR2 starts them again on
+// the same address:
+//
+//	fakewled --from-config examples/fictional/config --stoppable yard
+//	kill -USR1 <pid>   # the yard fake stops answering
+//	kill -USR2 <pid>   # and comes back
+//
 // Addresses must be loopback.
 package main
 
@@ -35,7 +44,9 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -55,10 +66,18 @@ func main() {
 	channels := flag.String("channels", "rgb", "single fake: rgb or rgbw")
 	name := flag.String("name", "fake", "single fake: name")
 	every := flag.Duration("stats", 5*time.Second, "log frame stats this often (0 = never)")
+	skip := flag.String("skip", "", "comma-separated fakes to leave unstarted")
+	stoppable := flag.String("stoppable", "", "comma-separated fakes that SIGUSR1 stops and SIGUSR2 starts again")
 	flag.Parse()
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	cfgs, err := devices(*file, *fromConfig, *basePort, fakewled.Config{Name: *name, Listen: *listen, Pixels: *pixels, Channels: *channels})
+	if err == nil {
+		cfgs, err = without(cfgs, names(*skip))
+	}
+	if err == nil {
+		err = known(cfgs, names(*stoppable))
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -79,23 +98,128 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	ctx, cancel := context.WithCancel(ctx)
-	var wg sync.WaitGroup
+	f := newFleet(ctx, log)
 	for _, d := range devs {
 		c := d.Config()
 		log.Info("fake WLED", "name", c.Name, "listen", c.Listen, "pixels", c.Pixels, "channels", c.Channels,
 			"page", "http://"+c.Listen+"/")
-		wg.Go(func() {
-			if err := d.Serve(ctx); err != nil {
-				log.Error("fake stopped", "name", c.Name, "err", err)
-				cancel()
-			}
-		})
+		f.start(d)
+	}
+	if s := names(*skip); len(s) > 0 {
+		log.Info("not started", "fakes", strings.Join(s, ","))
+	}
+	if s := names(*stoppable); len(s) > 0 {
+		f.wg.Go(func() { onRequest(f, devs, s) })
 	}
 	if *every > 0 {
-		wg.Go(func() { logStats(ctx, log, devs, *every) })
+		f.wg.Go(func() { logStats(f.ctx, log, devs, *every) })
 	}
-	wg.Wait()
+	f.wg.Wait()
+}
+
+// fleet runs the fakes until its context is done or one fails. A fake
+// can be stopped and started again on its own.
+type fleet struct {
+	ctx  context.Context
+	fail context.CancelFunc
+	log  *slog.Logger
+	wg   sync.WaitGroup
+
+	mu      sync.Mutex
+	running map[string]func() // stops a running fake and waits for it
+}
+
+func newFleet(ctx context.Context, log *slog.Logger) *fleet {
+	ctx, cancel := context.WithCancel(ctx)
+	return &fleet{ctx: ctx, fail: cancel, log: log, running: map[string]func(){}}
+}
+
+// start serves d unless it is already running.
+func (f *fleet) start(d *fakewled.Device) {
+	name := d.Config().Name
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.running[name]; ok {
+		return
+	}
+	ctx, cancel := context.WithCancel(f.ctx)
+	done := make(chan struct{})
+	f.running[name] = func() { cancel(); <-done }
+	f.wg.Go(func() {
+		defer close(done)
+		if err := d.Serve(ctx); err != nil {
+			f.log.Error("fake stopped", "name", name, "err", err)
+			f.fail()
+		}
+	})
+}
+
+// stop closes a running fake's ports and returns once they are closed.
+func (f *fleet) stop(name string) {
+	f.mu.Lock()
+	stop, ok := f.running[name]
+	delete(f.running, name)
+	f.mu.Unlock()
+	if ok {
+		stop()
+	}
+}
+
+// onRequest stops the named fakes on SIGUSR1 and starts them again on
+// SIGUSR2, until the fleet ends.
+func onRequest(f *fleet, devs []*fakewled.Device, which []string) {
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, syscall.SIGUSR1, syscall.SIGUSR2)
+	defer signal.Stop(sig)
+	for {
+		select {
+		case <-f.ctx.Done():
+			return
+		case s := <-sig:
+			for _, d := range devs {
+				name := d.Config().Name
+				if !slices.Contains(which, name) {
+					continue
+				}
+				if s == syscall.SIGUSR1 {
+					f.stop(name)
+					f.log.Info("fake stopped on request", "name", name)
+				} else {
+					f.start(d)
+					f.log.Info("fake started again", "name", name)
+				}
+			}
+		}
+	}
+}
+
+// names splits a comma-separated list, dropping empty entries.
+func names(list string) []string {
+	var out []string
+	for _, n := range strings.Split(list, ",") {
+		if n = strings.TrimSpace(n); n != "" {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// known checks that every name is one of the fakes.
+func known(cfgs []fakewled.Config, names []string) error {
+	for _, n := range names {
+		if !slices.ContainsFunc(cfgs, func(c fakewled.Config) bool { return c.Name == n }) {
+			return fmt.Errorf("no fake named %q", n)
+		}
+	}
+	return nil
+}
+
+// without drops the named fakes; every name must be one of them.
+func without(cfgs []fakewled.Config, skip []string) ([]fakewled.Config, error) {
+	if err := known(cfgs, skip); err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(cfgs, func(c fakewled.Config) bool { return slices.Contains(skip, c.Name) }), nil
 }
 
 func devices(file, fromConfig string, base int, single fakewled.Config) ([]fakewled.Config, error) {

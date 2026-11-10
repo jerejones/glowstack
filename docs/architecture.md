@@ -62,7 +62,7 @@ health checks); the HTTP server carries the control API and the live map.
 | `internal/compat` | Tests only: this build against one built from tag `v1-ui-final` (API, WLED and glowctl replies; each reads the other's data folder). |
 | `cmd/glowstack` | The program: `--config`, `--data`, `--fps`, `--check`, `--http` (default `:8080`), `--output` (`all`, `none` or ids; default `none`, or `all` with `--loopback`), `--loopback=PORT`, `--wled-bind` (move the WLED devices, e.g. `127.0.0.1:0`; `off` for none), `--mdns`; `glowstack ctl …` runs the client. SIGHUP reloads the config. |
 | `cmd/glowctl` | The client on its own. |
-| `cmd/fakewled` | Fake controllers on loopback, from flags, a YAML list or a Glowstack config folder. |
+| `cmd/fakewled` | Fake controllers on loopback, from flags, a YAML list or a Glowstack config folder. `--skip` leaves named fakes unstarted; `--stoppable` names fakes that SIGUSR1 stops and SIGUSR2 starts again. |
 
 ## Seams
 
