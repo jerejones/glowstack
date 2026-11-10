@@ -122,6 +122,19 @@ export async function proxy(target, prefix) {
   };
 }
 
+/**
+ * restFonts lists the font requests that fetched a "rest" file: the part
+ * of Inter holding characters outside the Latin set
+ * (ui/third_party/fonts/README.md). Each costs a first load about 82 kB the
+ * budget check does not count, so an end-to-end test of a first screen
+ * asserts this is empty: assert.deepEqual(restFonts(seen.requests), []).
+ * A screen that needs another symbol adds it to the Latin set in
+ * ui/tools/fonts.py.
+ */
+export function restFonts(requests) {
+  return requests.filter((u) => /-rest-[\w-]+\.woff2$/.test(u));
+}
+
 /** watch records a page's requests and every error it reports. */
 export function watch(page) {
   const requests = [];

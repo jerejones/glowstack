@@ -51,13 +51,26 @@ RED_HAT = {
 # What an English page uses: Basic Latin and Latin-1, the punctuation
 # block (dashes, quotes, the ellipsis, bullets), arrows, the euro, the
 # minus and a few spacing marks. The same set the common web "latin"
-# subset uses, plus the arrows.
+# subset uses, plus the arrows and the symbols the design's screens show:
+# the check and cross, the warning sign, the stars, the keys a desktop
+# shortcut names (command, shift, option, control, return, delete,
+# escape), and the triangles and circles of a list or a status.
 LATIN = (
     [(0x0000, 0x00FF), (0x0131, 0x0131), (0x0152, 0x0153), (0x02BB, 0x02BC),
      (0x02C6, 0x02C6), (0x02DA, 0x02DA), (0x02DC, 0x02DC), (0x0304, 0x0304),
      (0x0308, 0x0308), (0x0329, 0x0329), (0x2000, 0x206F), (0x20AC, 0x20AC),
      (0x2122, 0x2122), (0x2190, 0x2199), (0x2212, 0x2212), (0x2215, 0x2215),
      (0xFEFF, 0xFEFF), (0xFFFD, 0xFFFD)]
+    + [(c, c) for c in (
+        0x2713, 0x2717,          # check, cross
+        0x26A0,                  # warning sign
+        0x2605, 0x2606,          # stars
+        0x2318, 0x21E7, 0x2325,  # command, shift, option
+        0x2303, 0x23CE, 0x21B5,  # control, return
+        0x232B, 0x238B,          # delete, escape
+        0x25B2, 0x25BC, 0x25B6, 0x25C0,  # triangles
+        0x25CF, 0x25CB,          # circles
+    )]
 )
 
 # OpenType features kept besides fontTools' defaults (kerning, ligatures,

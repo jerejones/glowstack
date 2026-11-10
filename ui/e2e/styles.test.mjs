@@ -9,7 +9,7 @@
 // the manifest and its icons load from wherever the page is mounted.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { VIEWPORTS, chrome, playwright, proxy, startGlowstack, watch } from './harness.mjs';
+import { VIEWPORTS, chrome, playwright, proxy, restFonts, startGlowstack, watch } from './harness.mjs';
 
 const pw = playwright();
 const skip = pw ? false : 'PLAYWRIGHT is not set';
@@ -67,6 +67,7 @@ test('text is drawn in the shipped fonts, fetched from this host only', { skip }
             // An English page fetches the Latin files only; the rest files hold other scripts.
             assert.match(u, /\/(Inter-(Regular|SemiBold)-latin|RedHatDisplay-Bold)-[\w-]+\.woff2$/);
           }
+          assert.deepEqual(restFonts(seen.requests), [], 'a first load fetches no rest file');
           assert.deepEqual(seen.requests.filter((u) => !u.startsWith(gs.url + '/')), [], 'no request leaves the host');
           assert.deepEqual(seen.errors, []);
           const features = await page.evaluate(() => getComputedStyle(document.querySelector('p')).fontFeatureSettings);
@@ -79,9 +80,18 @@ test('text is drawn in the shipped fonts, fetched from this host only', { skip }
   }
 });
 
-test('a character outside Latin fetches the rest file, still from this host', { skip }, async () => {
+test('the design\'s symbols are in the Latin file; a character outside it fetches the rest file, from this host', { skip }, async () => {
   const { ctx, page, seen } = await open(VIEWPORTS[1], gs.url + '/v2/kit');
   try {
+    await page.evaluate(async () => {
+      const p = document.createElement('p');
+      p.id = 'symbols';
+      p.innerHTML = '✓ ✗ ⚠ ★ ☆ ⌘K ⇧ ⌥ ⌃ ⏎ ↵ ⌫ ⎋ ▲ ▼ ▶ ◀ ● ○ <b>✓ ⚠ ⌘K</b>';
+      document.body.append(p);
+      await document.fonts.ready;
+    });
+    assert.deepEqual((await rendered(page, '#symbols')).sort(), ['Inter', 'Inter SemiBold']);
+    assert.deepEqual(restFonts(seen.requests), [], 'the symbols come from the Latin files');
     const fetched = page.waitForRequest(/\/Inter-Regular-rest-[\w-]+\.woff2$/);
     await page.evaluate(() => {
       const p = document.createElement('p');
