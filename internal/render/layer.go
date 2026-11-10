@@ -5,8 +5,9 @@
 package render
 
 import (
+	"cmp"
 	"math"
-	"sort"
+	"slices"
 
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/layout"
@@ -165,11 +166,14 @@ func BuildGeometry(l *layout.Layout, m *layout.Mapping, target []int32, coords C
 		}
 		entries = append(entries, entry{p, sign * u})
 	}
-	sort.SliceStable(entries, func(i, j int) bool {
-		if entries[i].key != entries[j].key {
-			return entries[i].key < entries[j].key
+	// Along u, ties by pixel id: a total order, so any sort gives this
+	// one result. slices.SortFunc does it without sort.Slice's
+	// reflection, which was most of the cost of a geometry.
+	slices.SortFunc(entries, func(a, b entry) int {
+		if c := cmp.Compare(a.key, b.key); c != 0 {
+			return c
 		}
-		return entries[i].p < entries[j].p
+		return cmp.Compare(a.p, b.p)
 	})
 	n := len(entries)
 	g.Pixels, g.U, g.Dl, g.Stretch, g.Index = make([]int32, n), make([]float32, n), make([]float32, n), make([]float32, n), make([]int32, n)
