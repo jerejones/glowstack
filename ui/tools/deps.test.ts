@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEV, RUNTIME, htmlProblems, importProblems, manifestProblems, packageOf, specifiers } from './deps.ts';
+import { DEV, RUNTIME, htmlProblems, importProblems, manifestProblems, offHost, packageOf, specifiers } from './deps.ts';
 
 const list = (names: string[]) => Object.fromEntries(names.map((n) => [n, '1.0.0']));
 const pkg = { dependencies: list(RUNTIME), devDependencies: list(DEV) };
@@ -130,4 +130,29 @@ test('any path into node_modules fails, import or not', () => {
 
 test('overrides fail: they can alias one of the four to another package', () => {
   assert.match(manifestProblems({ ...pkg, overrides: { react: 'npm:preact@10' } }, lock)[0] ?? '', /overrides/);
+});
+
+// F1b review 2, S6: nothing from another host.
+test('a stylesheet or a module from another host fails', () => {
+  for (const src of [
+    `@import url(https://fonts.googleapis.com/css2?family=Inter);`,
+    `@import "https://cdn.example/x.css";`,
+    `@font-face { font-family: X; src: url(https://cdn.example/x.woff2); }`,
+    `.a { background: url(//cdn.example/x.png); }`,
+    `import x from 'https://cdn.example/x.js';`,
+    `const m = import('/abs/x.js');`,
+  ]) assert.match(importProblems('a.css', src).join('\n'), /from this host/, src);
+  assert.deepEqual(importProblems('a.css', `.a { mask-image: url("data:image/svg+xml,%3Csvg/%3E"); background: url(./x.png); }`), []);
+  assert.deepEqual(importProblems('a.test.ts', `import test from 'node:test';`), []);
+  assert.equal(offHost('node:fs'), false);
+});
+
+test('the page: a <link> or an unquoted src from another host fails', () => {
+  for (const tag of [
+    `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter">`,
+    `<link rel="modulepreload" href="//cdn.example/x.js">`,
+    `<link rel="icon" href=/favicon.ico>`,
+    `<script type="module" src=https://cdn.example/x.js></script>`,
+  ]) assert.equal(htmlProblems('index.html', tag).length, 1, tag);
+  assert.deepEqual(htmlProblems('index.html', `<link rel="icon" href="./favicon.svg"><link rel="manifest" href="./manifest.webmanifest">`), []);
 });

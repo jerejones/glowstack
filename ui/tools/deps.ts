@@ -56,17 +56,35 @@ export function specifiers(source: string): string[] {
 }
 
 /**
+ * offHost says whether a URL or specifier leaves the host: a scheme other
+ * than node: (tests) and data:, or a protocol-relative or absolute path.
+ */
+export function offHost(url: string): boolean {
+  if (/^\/\//.test(url)) return true;
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(url)?.[1]?.toLowerCase();
+  if (scheme !== undefined) return scheme !== 'node' && scheme !== 'data';
+  return url.startsWith('/');
+}
+
+/**
  * htmlProblems checks the page: each inline script is read as a module, and
  * a script's src must be a relative path into the app, not node_modules or
  * another host.
  */
 export function htmlProblems(file: string, html: string): string[] {
   const problems: string[] = [];
+  const attr = (tag: string, name: string) => new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(tag)?.slice(1).find((v) => v !== undefined);
   for (const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
     problems.push(...importProblems(file, m[2] ?? ''));
-    const src = /\bsrc\s*=\s*["']([^"']+)["']/i.exec(m[1] ?? '')?.[1];
+    const src = attr(m[1] ?? '', 'src');
     if (src !== undefined && (!/^\.{1,2}\//.test(src) || /node_modules/.test(src))) {
       problems.push(`${file}: <script src="${src}">; a script is a relative path into the app, never node_modules or another host`);
+    }
+  }
+  for (const m of html.matchAll(/<link\b[^>]*>/gi)) {
+    const href = attr(m[0], 'href');
+    if (href !== undefined && (!/^\.{1,2}\//.test(href) || /node_modules/.test(href))) {
+      problems.push(`${file}: <link href="${href}">; a stylesheet, icon or preload is a relative path into the app, never node_modules or another host`);
     }
   }
   return problems;
@@ -115,6 +133,7 @@ export function manifestProblems(pkg: Manifest, lock: Manifest): string[] {
 export function importProblems(file: string, source: string): string[] {
   const problems = specifiers(source).flatMap((s) => {
     if (/(^|[\\/])node_modules([\\/]|$)/.test(s)) return [`${file}: imports ${s}; name a package, never a path into node_modules`];
+    if (offHost(s)) return [`${file}: imports ${s}; everything the page loads comes from this host`];
     const p = packageOf(s);
     if (p === null || RUNTIME.includes(p)) return [];
     return [`${file}: imports ${s}; only ${RUNTIME.join(', ')} (and their subpaths) may be imported`];
@@ -123,7 +142,13 @@ export function importProblems(file: string, source: string): string[] {
   if (!problems.length && /node_modules[\\/]/.test(source)) {
     problems.push(`${file}: names a path into node_modules; name a package from the four instead`);
   }
-  return problems;
+  // a stylesheet's url() on another host: a font, an image, an @import
+  if (file.endsWith('.css')) {
+    for (const m of source.matchAll(/\burl\(\s*['"]?([^'")\s]+)/g)) {
+      if (m[1] && offHost(m[1])) problems.push(`${file}: url(${m[1]}); everything the page loads comes from this host`);
+    }
+  }
+  return [...new Set(problems)];
 }
 
 function main(ui: string): number {
