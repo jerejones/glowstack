@@ -198,7 +198,8 @@ test('the manifest and its icons load from wherever the page is mounted', { skip
 // Review 2 of F1b, M1: an element no component has styled yet still draws on
 // the type scale and in the tokens. Each is put on the page bare, and what
 // Chrome computes is checked: one of the six sizes, a shipped family and
-// weight, upright, a text or meaning token's color, and fully opaque.
+// weight, upright, a text or meaning token's color, fully opaque, and
+// (review 3, S4) a background, border and accent color from the tokens.
 test('bare elements draw on the type scale, in the tokens', { skip }, async (t) => {
   for (const vp of VIEWPORTS) {
     await t.test(vp.name, async () => {
@@ -219,7 +220,9 @@ test('bare elements draw on the type scale, in the tokens', { skip }, async (t) 
             <input placeholder="Search looks"> <textarea placeholder="A line about it"></textarea>
             <select><optgroup label="optgroup"><option>option</option></optgroup></select>
             <select disabled><option>disabled select</option></select>
-            <dialog open>dialog</dialog>`;
+            <dialog open>dialog</dialog>
+            <input type="range"> <input type="checkbox" checked> <input type="radio" checked> <input type="file">
+            <ruby>light<rt>rt</rt></ruby>`;
           const box = document.createElement('section');
           box.id = 'bare';
           box.innerHTML = markup;
@@ -233,6 +236,16 @@ test('bare elements draw on the type scale, in the tokens', { skip }, async (t) 
             const c = getComputedStyle(probe).color;
             allowed.set(c, [...(allowed.get(c) ?? []), tk]); // several tokens share a value
           }
+          // the surfaces a background or border may take: every token that is a color, or none
+          const surfaces = new Map([['rgba(0, 0, 0, 0)', 'transparent']]);
+          for (const name of getComputedStyle(document.documentElement)) {
+            if (!name.startsWith('--')) continue;
+            probe.style.setProperty('background-color', 'transparent');
+            probe.style.setProperty('background-color', `var(${name})`);
+            const c = getComputedStyle(probe).backgroundColor;
+            if (c !== 'rgba(0, 0, 0, 0)' && !surfaces.has(c)) surfaces.set(c, name);
+          }
+          const real = (() => { probe.style.setProperty('color', 'var(--real)'); return getComputedStyle(probe).color; })();
           probe.remove();
           const out = [];
           const check = (label, st) => {
@@ -245,13 +258,19 @@ test('bare elements draw on the type scale, in the tokens', { skip }, async (t) 
               style: st.fontStyle,
               color: allowed.get(st.color)?.join(' ') ?? st.color,
               opacity: st.opacity,
+              background: surfaces.get(st.backgroundColor) ?? st.backgroundColor,
+              border: ['Top', 'Right', 'Bottom', 'Left']
+                .filter((side) => st[`border${side}Style`] !== 'none' && parseFloat(st[`border${side}Width`]) > 0)
+                .map((side) => surfaces.get(st[`border${side}Color`]) ?? st[`border${side}Color`]),
+              accent: st.accentColor === real || st.accentColor === 'auto' ? (st.accentColor === real ? '--real' : 'auto') : st.accentColor,
             });
           };
           for (const el of box.querySelectorAll('*')) {
-            if (el.tagName === 'TABLE' || el.tagName === 'TBODY' || el.tagName === 'TR' || el.tagName === 'UL' || el.tagName === 'FIELDSET') continue;
-            const label = el.tagName.toLowerCase() + (el.disabled ? ' disabled' : '');
+            if (el.tagName === 'TABLE' || el.tagName === 'TBODY' || el.tagName === 'TR' || el.tagName === 'UL') continue;
+            const label = el.tagName.toLowerCase() + (el.type && el.tagName === 'INPUT' ? `[${el.type}]` : '') + (el.disabled ? ' disabled' : '');
             check(label, getComputedStyle(el));
             if (el.placeholder) check(label + '::placeholder', getComputedStyle(el, '::placeholder'));
+            if (el.type === 'file') check(label + '::file-selector-button', getComputedStyle(el, '::file-selector-button'));
           }
           return out;
         });
@@ -264,13 +283,19 @@ test('bare elements draw on the type scale, in the tokens', { skip }, async (t) 
           if (r.style !== 'normal') problems.push(`${r.label}: ${r.style}`);
           if (!r.color.startsWith('--')) problems.push(`${r.label}: color ${r.color} is not a text or meaning token`);
           if (r.opacity !== '1') problems.push(`${r.label}: opacity ${r.opacity}`);
+          if (!r.background.startsWith('--') && r.background !== 'transparent') problems.push(`${r.label}: background ${r.background} is not a token`);
+          for (const b of r.border) if (!b.startsWith('--')) problems.push(`${r.label}: border ${b} is not a token`);
+          if (r.accent !== '--real') problems.push(`${r.label}: accent-color ${r.accent}`);
         }
         assert.deepEqual(problems, []);
         assert.ok(report.length >= 45, `checked ${report.length} elements`);
         const by = Object.fromEntries(report.map((r) => [r.label, r]));
         assert.match(by['button disabled'].color, /--dis-text/);
+        assert.equal(by['rt'].size, 12);
         assert.match(by['select disabled'].color, /--dis-text/);
-        assert.match(by['input::placeholder'].color, /--t3/);
+        assert.match(by['input[text]::placeholder'].color, /--t3/);
+        assert.equal(by['button'].background, 'transparent');
+        assert.equal(by['input[range]'].accent, '--real');
         assert.deepEqual(restFonts(seen.requests), [], 'the bare elements draw from the Latin files');
         assert.deepEqual(seen.errors, []);
       } finally {

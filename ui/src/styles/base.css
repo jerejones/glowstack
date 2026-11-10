@@ -16,6 +16,7 @@
 html {
   font-size: 100%;
   color-scheme: dark;
+  accent-color: var(--real); /* a native range, checkbox or radio, never the browser's blue */
   background: var(--bg);
   color: var(--t1);
   -webkit-text-size-adjust: 100%;
@@ -54,9 +55,12 @@ dd {
 
 /* Every element is on the type scale and the tokens before a component
  * styles it: the browser's own sizes (small, h6, big), faces (monospace for
- * kbd and code), weights (700 for h5, th) and colors (a link's blue, mark's
- * yellow, a placeholder's gray) are each outside them. ui/e2e/styles.test.mjs
- * puts every element below on a page and checks what it computes. */
+ * kbd and code), weights (700 for h5, th), colors (a link's blue, mark's
+ * yellow, a placeholder's gray) and control surfaces (a gray button with a
+ * white bevel, a field's gray box) are each outside them. A bare control
+ * has no surface of its own until the controls kit gives it one.
+ * ui/e2e/styles.test.mjs puts every element below on a page and checks what
+ * it computes: type, text color, background and border. */
 
 /* Headings and the size-changing elements take the size around them; a
  * heading takes a type style from type.module.css. */
@@ -87,6 +91,23 @@ optgroup {
 sub,
 sup {
   vertical-align: baseline;
+}
+
+/* Ruby text is the smallest style, not the browser's half size. */
+rt {
+  font-size: var(--type-cap-size);
+  line-height: var(--type-cap-line);
+}
+
+pre {
+  margin: 0;
+}
+
+fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
 }
 
 /* No italic is shipped, so the browser would slant the upright face. */
@@ -145,6 +166,21 @@ textarea {
   font-feature-settings: inherit;
   color: inherit;
   letter-spacing: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  margin: 0;
+}
+
+::file-selector-button {
+  font-family: inherit;
+  font-weight: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  color: inherit;
+  background: var(--s3);
+  border: 0;
 }
 
 :disabled {
