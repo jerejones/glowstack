@@ -127,6 +127,23 @@ func waitFor(t *testing.T, d *fakewled.Device, want []byte) fakewled.Stats {
 	}
 }
 
+// eventually polls get until it reports true, and returns what it got
+// then. It fails the test if that takes 10 s.
+func eventually[T any](t *testing.T, get func() (T, bool)) T {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		v, ok := get()
+		if ok {
+			return v
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("still %+v after 10 s", v)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
 func TestRoundTrip(t *testing.T) {
 	ctx := t.Context()
 	shed, shedAddr := fake(t, ctx, fakewled.Config{Name: "shed", Pixels: 1000, Channels: "rgbw"})
@@ -155,6 +172,10 @@ func TestRoundTrip(t *testing.T) {
 			}
 		}
 	}
+	// The device shows a frame once its last packet has arrived, which
+	// can be before the sender has counted it. Close waits for the senders
+	// to finish what they're sending, so the counts are final.
+	s.Close()
 	st := s.Stats()
 	if st[0].Frames != 5 || st[0].Packets != 15 || st[0].Bytes != 5*4000 || st[0].Errors != 0 {
 		t.Errorf("shed stats %+v", st[0])
@@ -204,6 +225,7 @@ func TestMaxFPSAndCoalescing(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
+	s.Close() // the last frame is counted once its sender has finished
 	st := s.Stats()[0]
 	if st.Frames > 3 || st.Coalesced < 45 {
 		t.Errorf("max_fps 20 should send few frames: %+v", st)
@@ -235,9 +257,15 @@ func TestUnreachableDoesNotBlock(t *testing.T) {
 	if el := time.Since(start); el > time.Second {
 		t.Errorf("sending took %v", el)
 	}
-	st := s.Stats()
-	if st[1].Errors == 0 || !strings.Contains(st[1].LastError, "address") {
-		t.Errorf("bad address not counted: %+v", st[1])
+	// Wait for the sender to have tried: on a loaded machine it may not
+	// have run yet.
+	st := eventually(t, func() (ddp.Stats, bool) { st := s.Stats()[1]; return st, st.Errors > 0 })
+	if !strings.Contains(st.LastError, "address") {
+		t.Errorf("bad address not counted: %+v", st)
+	}
+	if !sawErr { // the error is reported by the next Send, once
+		f := output.Frame{ID: "bad", Channels: 3, Data: make([]byte, 3000)}
+		sawErr = s.Send(&f) != nil
 	}
 	if !sawErr {
 		t.Error("Send never reported an error")

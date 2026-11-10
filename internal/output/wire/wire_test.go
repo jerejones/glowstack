@@ -102,6 +102,12 @@ func TestOutputsRebuildAndHealth(t *testing.T) {
 	send(t, o, l, 7)
 	waitFor(t, fs["shed"].dev, bytes.Repeat([]byte{7}, 12))
 	o.monitor.Check(t.Context())
+	// The fake shows the frame once its last packet arrives, which can be
+	// before the sender has counted it: wait for the count.
+	deadline := time.Now().Add(10 * time.Second)
+	for o.Report()["shed"].Frames == 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
 	r := o.Report()
 	if len(r) != 1 || (r["shed"].Reachable == nil || !*r["shed"].Reachable) || r["shed"].Count != 4 || r["shed"].Frames == 0 {
 		t.Fatalf("report %+v", r)

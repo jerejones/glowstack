@@ -83,6 +83,12 @@ func TestServeWhileRendering(t *testing.T) {
 	if res, err := http.DefaultClient.Do(req); err != nil || res.StatusCode != http.StatusUnauthorized {
 		t.Errorf("Authorize hook: %v %v", res, err)
 	}
+	// The frame loop runs beside the requests; on a loaded machine it may
+	// not have drawn yet.
+	deadline := time.Now().Add(10 * time.Second)
+	for a.Stats().Frames == 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
 	if a.Stats().Frames == 0 {
 		t.Error("no frames rendered")
 	}
