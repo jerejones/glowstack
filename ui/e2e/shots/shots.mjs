@@ -7,8 +7,9 @@
 // cli.mjs; see it for use.
 //
 // A set is a folder: one full-page PNG per route and width, at the sweep's
-// four widths, 100% text, reduced motion, CSS animations stopped, after
-// measure.js's settling time; and shots.json, which lists them. Comparing
+// four widths, 100% text, reduced motion, CSS animations stopped, the
+// page's clock fixed at SHOT_TIME and whatever is marked VOLATILE masked,
+// after measure.js's settling time; and shots.json, which lists them. Comparing
 // two sets decodes both PNGs in the browser and counts the pixels that
 // differ, so a reviewer reads one table of what changed, with a picture of
 // each change, instead of 248 screenshots.
@@ -17,6 +18,25 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { THRESHOLDS as T } from '../sweep/inspect.mjs';
 import { WIDTHS, parallel } from '../sweep/sweep.mjs';
+
+/**
+ * The page's clock in every shot: Date and its kin always say this time,
+ * while timers run as usual, so a sentence the page builds from "now"
+ * ("Updated 9:38 pm", "2 minutes ago") is the same in every capture.
+ */
+export const SHOT_TIME = '2026-01-15T21:38:00';
+
+/**
+ * What the page marks as different on every run although nothing changed:
+ * a time or a count the server sends (when a change happened, a frame
+ * counter). Such an element carries data-volatile, and every shot paints a
+ * gray box over it. Mark only what comes from the server's clock or
+ * counters: a mask hides a real change too. A mask covers the element, not
+ * the room it takes, so a value whose width changes still moves what is
+ * after it: give such a value a fixed width (tabular numbers) or accept
+ * the change and say why in the review.
+ */
+export const VOLATILE = '[data-volatile]';
 
 /** A channel must differ by more than this (of 255) for a pixel to count as changed: antialiasing noise stays under it. */
 export const CHANNEL = 8;
@@ -48,6 +68,7 @@ async function pool(jobs, n) {
 export async function takeShots(browser, base, routes, out, { mount = '/v2/', label = '', widths = WIDTHS, settleMs = T.settleMs } = {}) {
   const jobs = routes.flatMap((route) => widths.map((w) => async () => {
     const ctx = await browser.newContext({ viewport: { width: w.width, height: w.height }, hasTouch: w.touch, isMobile: w.touch, reducedMotion: 'reduce' });
+    await ctx.clock.setFixedTime(new Date(SHOT_TIME));
     const page = await ctx.newPage();
     const file = join(String(w.width), slug(route, mount) + '.png');
     const shot = { route, width: w.width, file };
@@ -56,7 +77,7 @@ export async function takeShots(browser, base, routes, out, { mount = '/v2/', la
       await page.waitForTimeout(settleMs);
       await page.evaluate(() => document.fonts.ready);
       mkdirSync(dirname(join(out, file)), { recursive: true });
-      await page.screenshot({ path: join(out, file), fullPage: true, animations: 'disabled', caret: 'hide' });
+      await page.screenshot({ path: join(out, file), fullPage: true, animations: 'disabled', caret: 'hide', mask: [page.locator(VOLATILE)], maskColor: '#808080' });
     } catch (e) {
       shot.failed = String(e.message).split('\n')[0].slice(0, 200);
       delete shot.file;

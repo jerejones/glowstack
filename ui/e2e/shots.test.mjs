@@ -11,12 +11,13 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import http from 'node:http';
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { listRoutes } from '../tools/routes.ts';
 import { busy, chrome, playwright, ROOT, startGlowstack } from './harness.mjs';
-import { takeShots } from './shots/shots.mjs';
+import { compare, takeShots } from './shots/shots.mjs';
 import { WIDTHS } from './sweep/sweep.mjs';
 
 const pw = playwright();
@@ -68,4 +69,34 @@ test('a set compared with itself is all the same; one changed screen is reported
   assert.match(md, /\| `\/v2\/looks` \| 390 \| \d+ \([\d.]+%\) \|/);
   assert.ok(existsSync(join(out, 'diff/390/looks.png')), 'a picture of the change');
   assert.match(md, /`\/v2\/dimmers` at 390, 1440/);
+});
+
+// F4c review 1, S4: two captures taken apart, of a page that writes the
+// time it was drawn and a value the server changes on every request.
+test('two independent captures agree: the page\'s clock is fixed and data-volatile is masked', { skip }, async () => {
+  let n = 0;
+  const server = http.createServer((req, res) => {
+    if (req.url === '/favicon.ico') { res.writeHead(204).end(); return; }
+    n++;
+    const page = (marked) => `<!doctype html><meta name="viewport" content="width=device-width">
+      <body style="background:#101010;color:#f0f0f0;font:16px sans-serif">
+      <p id="t"></p><script>document.getElementById('t').textContent = 'Updated ' + new Date().toLocaleTimeString() + ' (' + Date.now() + ')';</script>
+      <p>Changed <span ${marked ? 'data-volatile' : ''}>${1000 + n} seconds</span> ago</p>`;
+    res.writeHead(200, { 'content-type': 'text/html' }).end(page(req.url === '/marked'));
+  });
+  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const widths = [WIDTHS[0]];
+    const one = join(tmp, 'clock-1'), two = join(tmp, 'clock-2');
+    await takeShots(browser, base, ['/marked', '/unmarked'], one, { widths, settleMs: 300, mount: '/' });
+    await new Promise((ok) => setTimeout(ok, 1100)); // the real clock moves on
+    await takeShots(browser, base, ['/marked', '/unmarked'], two, { widths, settleMs: 300, mount: '/' });
+    const { rows } = await compare(browser, one, two, join(tmp, 'clock-diff'));
+    const state = Object.fromEntries(rows.map((r) => [r.route, r.state]));
+    assert.equal(state['/marked'], 'same', 'the time the page draws, and the masked server value, are the same in both');
+    assert.equal(state['/unmarked'], 'changed', 'an unmarked server value is a change the comparison sees');
+  } finally {
+    await new Promise((ok) => server.close(ok));
+  }
 });
