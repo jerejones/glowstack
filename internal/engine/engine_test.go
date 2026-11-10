@@ -32,6 +32,13 @@ func (c *counter) Render(_ *render.Context, out []color.Color) {
 
 func setup(t *testing.T) (*Engine, *stack.Stack, *clock.Manual) {
 	t.Helper()
+	return setupWith(t, nil)
+}
+
+// setupWith is setup, with change (if set) applied to the layout before the
+// engine is made.
+func setupWith(t *testing.T, change func(*layout.Layout)) (*Engine, *stack.Stack, *clock.Manual) {
+	t.Helper()
 	cfg, err := config.Load("../../examples/fictional/config", "../../examples/fictional/data")
 	if err != nil {
 		t.Fatal(err)
@@ -39,6 +46,9 @@ func setup(t *testing.T) (*Engine, *stack.Stack, *clock.Manual) {
 	l, err := layout.Build(cfg)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if change != nil {
+		change(l)
 	}
 	ms, err := layout.SolveMappings(l, cfg)
 	if err != nil {

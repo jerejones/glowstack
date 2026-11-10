@@ -3,9 +3,11 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // Package engine turns stack layers into render layers. It expands
-// presets, picks each layer's mapping (layer → segment → zone → global
-// default), resolves params at the target's pitch and precomputes
-// geometry. Resolved layers are cached by id and rebuilt only when the
+// presets, resolves each layer's place to pixels (an area, or a set of
+// areas less some), picks its mapping (layer → segment → zone → global
+// default), resolves params at the place's pitch and precomputes
+// geometry over the whole place, so a look on several places is one
+// pattern across them. Resolved layers are cached by id and rebuilt only when the
 // layer is edited. The effect instance survives edits, so stateful
 // effects keep their state.
 package engine
@@ -44,6 +46,11 @@ type Engine struct {
 	inlineMu sync.Mutex
 	inline   map[string]*layout.Mapping
 
+	// Places that are sets, resolved, by content (placeKey). Check (any
+	// goroutine) and Resolve share them.
+	placeMu sync.Mutex
+	places  map[string]*place
+
 	// OnError is told about layers that fail to resolve at render time
 	// (which validation should have prevented). They're skipped.
 	OnError func(id string, err error)
@@ -59,7 +66,7 @@ type cached struct {
 func New(cfg *config.Config, l *layout.Layout, ms *layout.Mappings, effects *render.Registry, palettes *palette.Registry) *Engine {
 	e := &Engine{cfg: cfg, layout: l, mappings: ms, effects: effects, palettes: palettes,
 		pitch: map[string]float64{}, cache: map[string]*cached{}, seen: map[string]bool{},
-		inline: map[string]*layout.Mapping{}}
+		inline: map[string]*layout.Mapping{}, places: map[string]*place{}}
 	for _, a := range l.Areas {
 		e.pitch[a.ID] = e.areaPitch(a.Pixels)
 	}
@@ -205,9 +212,9 @@ func (e *Engine) zoneFor(area string) (*config.Zone, *config.Segment) {
 // instance is kept. Without full, it only validates: no geometry and no
 // effect instance.
 func (e *Engine) build(l *stack.Layer, prev *render.Layer, full bool) (*render.Layer, error) {
-	area, ok := e.layout.Area(l.Target)
-	if !ok {
-		return nil, fmt.Errorf("no area %q", l.Target)
+	where, err := e.place(l)
+	if err != nil {
+		return nil, err
 	}
 	effectID, raw, err := e.Expand(l)
 	if err != nil {
@@ -217,11 +224,7 @@ func (e *Engine) build(l *stack.Layer, prev *render.Layer, full bool) (*render.L
 	if !ok {
 		return nil, fmt.Errorf("no effect %q", effectID)
 	}
-	pitch, ok := e.pitch[area.ID]
-	if !ok { // an implicit run:<id>, controller:<id> or all area
-		pitch = e.areaPitch(area.Pixels)
-	}
-	env := render.Env{Pitch: pitch, Palettes: e.palettes}
+	env := render.Env{Pitch: where.pitch, Palettes: e.palettes}
 	commonRaw, effectRaw := render.SplitParams(raw)
 	common, err := render.ResolveCommon(commonRaw, env)
 	if err != nil {
@@ -263,7 +266,7 @@ func (e *Engine) build(l *stack.Layer, prev *render.Layer, full bool) (*render.L
 	if !full {
 		return L, nil
 	}
-	L.Geometry = render.BuildGeometry(e.layout, m, area.Pixels, def.CoordsOf(values), common)
+	L.Geometry = render.BuildGeometry(e.layout, m, where.pixels, def.CoordsOf(values), common)
 	if def.Extra != nil {
 		L.Geometry.Extra, L.Geometry.Masks = map[string]*render.ExtraCoords{}, map[string][]bool{}
 		for k, xm := range extraMaps {
@@ -279,6 +282,91 @@ func (e *Engine) build(l *stack.Layer, prev *render.Layer, full bool) (*render.L
 		L.Effect = def.New()
 	}
 	return L, nil
+}
+
+// place is a layer's place resolved: its pixels (global ids, sorted,
+// unique) and the pitch its px parameters use.
+type place struct {
+	pixels []int32
+	pitch  float64
+}
+
+// MaxPlaces is how many resolved sets of areas an engine keeps. Past it
+// the cache starts again; layers already resolved keep their geometry.
+const MaxPlaces = 64
+
+// Pixels returns the pixels of a layer's place: the union of its areas
+// less the union of the areas taken off, sorted. It may be called from
+// any goroutine; the slice is shared and must not be changed.
+func (e *Engine) Pixels(l *stack.Layer) ([]int32, error) {
+	p, err := e.place(l)
+	return p.pixels, err
+}
+
+// place resolves l's place. A lone area is the area itself, at its own
+// pitch, as before places were sets. A set is resolved once per content
+// and kept: its pixels are the union of its areas less the areas taken
+// off, and its pitch is the most common among those pixels (areaPitch),
+// so the pattern's coordinates and px parameters are the whole set's. A
+// set that leaves no pixels is stack.ErrEmptyPlace.
+func (e *Engine) place(l *stack.Layer) (place, error) {
+	if !l.IsSet() {
+		area, ok := e.layout.Area(l.Target)
+		if !ok {
+			return place{}, fmt.Errorf("no area %q", l.Target)
+		}
+		pitch, ok := e.pitch[area.ID]
+		if !ok { // an implicit run:<id>, controller:<id> or all area
+			pitch = e.areaPitch(area.Pixels)
+		}
+		return place{area.Pixels, pitch}, nil
+	}
+	key := placeKey(l.Targets, l.Except)
+	e.placeMu.Lock()
+	defer e.placeMu.Unlock()
+	if p, ok := e.places[key]; ok {
+		return *p, nil
+	}
+	in := make([]bool, len(e.layout.Pixels))
+	for _, id := range l.Targets {
+		a, ok := e.layout.Area(id)
+		if !ok {
+			return place{}, fmt.Errorf("no area %q", id)
+		}
+		for _, p := range a.Pixels {
+			in[p] = true
+		}
+	}
+	for _, id := range l.Except {
+		a, ok := e.layout.Area(id)
+		if !ok {
+			return place{}, fmt.Errorf("no area %q to take off", id)
+		}
+		for _, p := range a.Pixels {
+			in[p] = false
+		}
+	}
+	var pixels []int32
+	for p, ok := range in {
+		if ok {
+			pixels = append(pixels, int32(p))
+		}
+	}
+	if len(pixels) == 0 && len(l.Except) > 0 {
+		return place{}, fmt.Errorf("%q less %q: %w", l.Targets, l.Except, stack.ErrEmptyPlace)
+	}
+	p := &place{pixels: pixels, pitch: e.areaPitch(pixels)}
+	if len(e.places) >= MaxPlaces {
+		clear(e.places)
+	}
+	e.places[key] = p
+	return *p, nil
+}
+
+// placeKey is a set's content as a cache key. Area ids are config ids
+// (no control characters), so the separators can't clash.
+func placeKey(targets, except []string) string {
+	return strings.Join(targets, "\x1f") + "\x1e" + strings.Join(except, "\x1f")
 }
 
 // extraMapping resolves a Def.Extra mapping value: a mapping id or an

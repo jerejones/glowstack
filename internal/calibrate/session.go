@@ -633,7 +633,8 @@ func (m *Manager) sync() error {
 		}
 		if _, err := st.Edit(journal.Calibration, m.layers[i], func(l *stack.Layer) {
 			l.Effect, l.Preset = want.Effect, want.Preset
-			l.Target, l.Params = want.Target, want.Params
+			l.SetTarget(want.Target)
+			l.Params = want.Params
 		}); err != nil {
 			return fmt.Errorf("updating the calibration layer: %w", err)
 		}

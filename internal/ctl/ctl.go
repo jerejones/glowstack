@@ -248,11 +248,26 @@ type layer struct {
 	ID       string         `json:"id"`
 	Owner    string         `json:"owner"`
 	Target   string         `json:"target"`
+	Targets  []string       `json:"targets"`
+	Except   []string       `json:"except"`
 	Effect   string         `json:"effect"`
 	Preset   string         `json:"preset"`
 	Params   map[string]any `json:"params"`
 	Position int            `json:"position"`
 	Expires  *time.Time     `json:"expires"`
+}
+
+// where is the layer's place: its target, or for a set of areas
+// "porch+yard", with " except shed-north" for areas taken off it.
+func (l *layer) where() string {
+	if len(l.Targets) == 0 {
+		return l.Target
+	}
+	s := strings.Join(l.Targets, "+")
+	if len(l.Except) > 0 {
+		s += " except " + strings.Join(l.Except, "+")
+	}
+	return s
 }
 
 func (l *layer) look() string {
@@ -285,7 +300,7 @@ func (c *client) layers(args []string) error {
 			if l.Expires != nil {
 				exp = l.Expires.Local().Format("15:04:05")
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", l.ID, l.Target, l.look(), l.Owner, exp, formatParams(l.Params))
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", l.ID, l.where(), l.look(), l.Owner, exp, formatParams(l.Params))
 		}
 		tw.Flush()
 	})
@@ -420,7 +435,7 @@ func (c *client) push(args []string) error {
 		if *preview {
 			where = " (preview only)"
 		}
-		fmt.Fprintf(c.out, "pushed layer %s: %s on %s%s\n", l.ID, l.look(), l.Target, where)
+		fmt.Fprintf(c.out, "pushed layer %s: %s on %s%s\n", l.ID, l.look(), l.where(), where)
 	})
 	return nil
 }
@@ -448,7 +463,7 @@ func (c *client) edit(args []string) error {
 		return err
 	}
 	c.show(raw, func() {
-		fmt.Fprintf(c.out, "edited layer %s: %s on %s %s\n", l.ID, l.look(), l.Target, formatParams(l.Params))
+		fmt.Fprintf(c.out, "edited layer %s: %s on %s %s\n", l.ID, l.look(), l.where(), formatParams(l.Params))
 	})
 	return nil
 }

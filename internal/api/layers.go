@@ -39,7 +39,10 @@ type Layer struct {
 //
 //	id        push only: choose the layer id (default: the next number)
 //	owner     push only: api (default) | cli | wled-device:<zone>/<n>
-//	target    area id
+//	target    area id. In an edit it replaces the whole place, even a
+//	          set of areas (replies show a set as targets and except,
+//	          beside target, which is the first of targets; neither is
+//	          accepted here)
 //	effect    effect id, with params as its parameters; or
 //	preset    preset id, with params as overrides; or
 //	use       an effect or preset id (effects win a clash)
@@ -186,7 +189,7 @@ func (ls layerRoutes) edit(w http.ResponseWriter, r *http.Request) error {
 		next.Params = map[string]any{}
 	}
 	if req.target != "" {
-		next.Target = req.target
+		next.SetTarget(req.target)
 	}
 	if req.effect != "" || req.preset != "" || req.use != "" {
 		if err := ls.api.setLook(&next, req); err != nil {
@@ -227,7 +230,7 @@ func (ls layerRoutes) edit(w http.ResponseWriter, r *http.Request) error {
 			l.Params = map[string]any{}
 		}
 		if req.target != "" {
-			l.Target = req.target
+			l.SetTarget(req.target)
 		}
 		if req.effect != "" || req.preset != "" || req.use != "" {
 			changed := l.Effect != next.Effect || l.Preset != next.Preset
@@ -323,6 +326,8 @@ func parseRequest(body map[string]json.RawMessage, edit bool) (*request, error) 
 	for k := range body {
 		switch {
 		case render.IsCommon(k):
+		case k == "targets" || k == "except":
+			return nil, errorf(http.StatusBadRequest, "%s can't be set here: give target, which makes the place that one area", k)
 		case !slices.Contains(requestFields, k):
 			unknown = append(unknown, k)
 		case edit && pushOnly[k]:
@@ -472,12 +477,14 @@ func (api *API) layerEffect(l *stack.Layer) *render.Def {
 // engine itself.
 func (api *API) check(l *stack.Layer) error {
 	v := api.app.Current()
-	if _, ok := v.Layout.Area(l.Target); !ok {
-		var ids []string
-		for _, a := range v.Layout.Areas {
-			ids = append(ids, a.ID)
+	for _, id := range append(l.Areas(), l.Except...) {
+		if _, ok := v.Layout.Area(id); !ok {
+			var ids []string
+			for _, a := range v.Layout.Areas {
+				ids = append(ids, a.ID)
+			}
+			return errorf(http.StatusBadRequest, "no area %q (areas: %s)", id, quoteList(ids))
 		}
-		return errorf(http.StatusBadRequest, "no area %q (areas: %s)", l.Target, quoteList(ids))
 	}
 	if def := api.layerEffect(l); def != nil {
 		var unknown []string

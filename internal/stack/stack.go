@@ -9,8 +9,8 @@
 // layer, who changed it last and when, and tells OnEvent listeners what
 // each change did and who did it. A lifetime ending is journal.Timer's.
 //
-// The stack stores layers as the API describes them (target area, effect or
-// preset, raw params). It knows nothing about pixels or effects; the engine
+// The stack stores layers as the API describes them (the place: a target
+// area, or a set of areas less some; effect or preset; raw params). It knows nothing about pixels or effects; the engine
 // resolves layers into render layers and checks them through Validate.
 package stack
 
@@ -48,12 +48,23 @@ func WLEDOwner(zone string, segment int) string {
 
 // Layer is one stack entry as stored and as the API sees it.
 type Layer struct {
-	Name   string `json:"name,omitempty"` // display name retained when a library edit detaches a preset
-	ID     string `json:"id"`
-	Owner  string `json:"owner,omitempty"`
-	Target string `json:"target"`           // area id
-	Effect string `json:"effect,omitempty"` // effect id; or
-	Preset string `json:"preset,omitempty"` // preset id, with Params as overrides
+	Name  string `json:"name,omitempty"` // display name retained when a library edit detaches a preset
+	ID    string `json:"id"`
+	Owner string `json:"owner,omitempty"`
+	// Target, Targets and Except are where the layer is: its place. A
+	// place that is one area with nothing taken off is Target alone, as
+	// before places were sets. Any other place is Targets (area ids, in
+	// order) less Except (area ids), and Target is the first of Targets, so
+	// a reader that knows only Target still sees a real area. Its pixels
+	// are the union of Targets less the union of Except. Change a place
+	// with SetPlace, SetTarget, AddArea or TakeOffArea, which keep that
+	// form. Like Params, treat the slices as immutable: the stack copies
+	// them on the way in, and readers share them.
+	Target  string   `json:"target"`
+	Targets []string `json:"targets,omitempty"`
+	Except  []string `json:"except,omitempty"`
+	Effect  string   `json:"effect,omitempty"` // effect id; or
+	Preset  string   `json:"preset,omitempty"` // preset id, with Params as overrides
 	// Params holds effect params and the common params (mapping, blend,
 	// opacity, brightness, fade_in, …) as raw values. Treat it as
 	// immutable: Edit replaces it rather than changing it in place.
@@ -263,6 +274,7 @@ func (s *Stack) Push(by journal.By, l Layer) (Layer, error) {
 		l.Seed = rand.Uint64() | 1
 	}
 	l.Params = cloneParams(l.Params)
+	l.Targets, l.Except = slices.Clone(l.Targets), slices.Clone(l.Except)
 	l.Created, l.Updated = now, now
 	l.ChangedBy, l.ChangedAt = by, now
 	l.Revision = s.version + 1
@@ -295,6 +307,7 @@ func (s *Stack) PutBack(by journal.By, l Layer, p Place) (Layer, error) {
 	}
 	now := s.clock.Now()
 	l.Params = cloneParams(l.Params)
+	l.Targets, l.Except = slices.Clone(l.Targets), slices.Clone(l.Except)
 	l.Updated = now
 	l.ChangedBy, l.ChangedAt = by, now
 	l.Revision = s.version + 1
@@ -342,8 +355,14 @@ func (s *Stack) insertAt(p Place) int {
 }
 
 // Edit changes a live layer in place, keeping its position, id, owner,
-// seed and creation time. fn gets a copy to change (with its own Params
-// map).
+// seed and creation time (so a pattern keeps its phase). fn gets a copy to
+// change (with its own Params map). Its place may change too: SetPlace,
+// AddArea and TakeOffArea keep the stored form.
+//
+// If fn leaves the place empty (no area, or areas taken off that leave
+// none of its pixels), the layer is taken off instead, as Remove does: the
+// event is a take-off, and Edit returns the layer as it was with
+// ErrTakenOff.
 func (s *Stack) Edit(by journal.By, id string, fn func(*Layer)) (Layer, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -354,6 +373,7 @@ func (s *Stack) Edit(by journal.By, id string, fn func(*Layer)) (Layer, error) {
 	e := s.entries[i]
 	l := e.Layer
 	l.Params = cloneParams(l.Params)
+	l.Targets, l.Except = slices.Clone(l.Targets), slices.Clone(l.Except)
 	if l.Params == nil {
 		l.Params = map[string]any{}
 	}
@@ -363,7 +383,18 @@ func (s *Stack) Edit(by journal.By, id string, fn func(*Layer)) (Layer, error) {
 	l.Updated = now
 	l.ChangedBy, l.ChangedAt = by, now
 	l.Revision = s.version + 1
-	if err := s.check(&l, now); err != nil {
+	err := ErrEmptyPlace
+	if len(l.Areas()) > 0 {
+		err = s.check(&l, now)
+	}
+	if errors.Is(err, ErrEmptyPlace) {
+		ev := s.event(by, journal.TakeOff, now)
+		ev.Off, ev.Places = []Layer{e.Layer}, []Place{s.placeOf(i)}
+		s.remove(e, now)
+		s.changed(ev)
+		return ev.Off[0], ErrTakenOff
+	}
+	if err != nil {
 		return Layer{}, err
 	}
 	next := *e
@@ -579,8 +610,8 @@ func (s *Stack) find(id string) int {
 
 func (s *Stack) check(l *Layer, now time.Time) error {
 	l.ResolvedFades = nil
-	if l.Target == "" {
-		return errors.New("layer needs a target area")
+	if err := checkPlace(l); err != nil {
+		return err
 	}
 	if (l.Effect == "") == (l.Preset == "") {
 		return errors.New("layer needs exactly one of effect or preset")
@@ -814,6 +845,7 @@ func (s *Stack) Snapshot() []Layer {
 		if e.removedAt.IsZero() && !e.Ephemeral {
 			l := e.Layer
 			l.Params = cloneParams(l.Params)
+			l.Targets, l.Except = slices.Clone(l.Targets), slices.Clone(l.Except)
 			out = append(out, l)
 		}
 	}
@@ -859,6 +891,7 @@ func (s *Stack) Reinstate(by journal.By, layers []Layer) (warnings []string) {
 			continue
 		}
 		l.Params = cloneParams(l.Params)
+		l.Targets, l.Except = slices.Clone(l.Targets), slices.Clone(l.Except)
 		if err := s.check(&l, now); err != nil {
 			warnings = append(warnings, fmt.Sprintf("layer %q: %v; dropped", l.ID, err))
 			continue
@@ -899,9 +932,9 @@ func (s *Stack) Reinstate(by journal.By, layers []Layer) (warnings []string) {
 }
 
 // sameLayer reports whether a live layer is already as a snapshot has it:
-// the same look, place, parameters, lifetime, owner, seed and times.
+// the same look, place (the whole set), parameters, lifetime, owner, seed and times.
 func sameLayer(a, b Layer) bool {
-	return a.ID == b.ID && a.Name == b.Name && a.Owner == b.Owner && a.Target == b.Target &&
+	return a.ID == b.ID && a.Name == b.Name && a.Owner == b.Owner && samePlace(a, b) &&
 		a.Effect == b.Effect && a.Preset == b.Preset && a.Seed == b.Seed &&
 		a.Lifetime.For == b.Lifetime.For && a.Lifetime.Until.Equal(b.Lifetime.Until) &&
 		a.Created.Equal(b.Created) && a.Updated.Equal(b.Updated) && reflect.DeepEqual(a.Params, b.Params)

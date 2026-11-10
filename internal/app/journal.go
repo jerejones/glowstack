@@ -7,6 +7,7 @@ package app
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/jerejones/glowstack/internal/journal"
@@ -102,17 +103,46 @@ func cmpName(name, id string) string {
 	return names.Humanize(id)
 }
 
+// PlaceName is where a layer is, in words: "Porch", "Porch and Yard",
+// "Shed, Porch and Yard", "Shed, except Shed north". A place taken off
+// that is one of its places is left out of both lists ("Shed" for shed,
+// yard and porch less yard and porch), unless that leaves none.
+func PlaceName(l stack.Layer) string {
+	on := slices.DeleteFunc(l.Areas(), func(a string) bool { return slices.Contains(l.Except, a) })
+	off := slices.DeleteFunc(slices.Clone(l.Except), func(a string) bool { return slices.Contains(l.Targets, a) })
+	if len(on) == 0 {
+		on, off = l.Areas(), nil
+	}
+	text := sayList(on)
+	if len(off) > 0 {
+		text += ", except " + sayList(off)
+	}
+	return text
+}
+
+// sayList is ids as names: "A", "A and B", "A, B and C".
+func sayList(ids []string) string {
+	out := make([]string, len(ids))
+	for i, id := range ids {
+		out[i] = names.Humanize(id)
+	}
+	if len(out) < 2 {
+		return strings.Join(out, "")
+	}
+	return strings.Join(out[:len(out)-1], ", ") + " and " + out[len(out)-1]
+}
+
 // stackText is a change to the stack as a sentence.
 func (a *App) stackText(by journal.By, what journal.What, ls []stack.Layer) string {
 	who := by.Name()
 	looks := make([]string, len(ls))
 	for i, l := range ls {
-		looks[i] = a.LookName(l) + " on " + names.Humanize(l.Target)
+		looks[i] = a.LookName(l) + " on " + PlaceName(l)
 	}
 	list := strings.Join(looks, ", ")
 	one := func(verb, prep string) string {
 		if len(ls) == 1 {
-			return fmt.Sprintf("%s %s %s %s %s", who, verb, a.LookName(ls[0]), prep, names.Humanize(ls[0].Target))
+			return fmt.Sprintf("%s %s %s %s %s", who, verb, a.LookName(ls[0]), prep, PlaceName(ls[0]))
 		}
 		return fmt.Sprintf("%s %s %s", who, verb, list)
 	}
