@@ -48,27 +48,7 @@ func TestOldBinary(t *testing.T) {
 	if testing.Short() && os.Getenv(RequireEnv) != "1" {
 		t.Skip("-short")
 	}
-	root, err := filepath.Abs("../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	tmp := t.TempDir()
-	newBin := build(t, root, filepath.Join(tmp, "new"))
-	oldSrc := filepath.Join(tmp, "old-src")
-	if err := os.MkdirAll(oldSrc, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	archive := exec.Command("sh", "-c", fmt.Sprintf("git archive %s | tar -x -C %q", OldTag, oldSrc))
-	archive.Dir = root
-	if out, err := archive.CombinedOutput(); err != nil {
-		msg := fmt.Sprintf("no %s to build the old binary from: %v\n%s", OldTag, err, out)
-		if os.Getenv(RequireEnv) == "1" {
-			t.Fatal(msg + "(" + RequireEnv + "=1 requires this test)")
-		}
-		t.Skip(msg)
-	}
-	oldBin := build(t, oldSrc, filepath.Join(tmp, "old"))
-
+	root, newBin, oldBin := binaries(t)
 	config := filepath.Join(root, "examples/fictional/config")
 	newData, oldData := copyData(t, root), copyData(t, root)
 
@@ -155,14 +135,79 @@ func TestOldBinary(t *testing.T) {
 	}
 }
 
-func build(t *testing.T, dir, out string) string {
+// built is the two binaries, built once for every test in the package.
+var built struct {
+	sync.Mutex
+	dir, root, newBin, oldBin string
+	skip, fail                string
+}
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if built.dir != "" {
+		_ = os.RemoveAll(built.dir)
+	}
+	os.Exit(code)
+}
+
+// binaries returns the repository root, glowstack built from this tree and
+// glowstack built from OldTag. Without the tag the test is skipped (or
+// fails, with RequireEnv set).
+func binaries(t *testing.T) (root, newBin, oldBin string) {
 	t.Helper()
+	built.Lock()
+	defer built.Unlock()
+	if built.newBin == "" && built.skip == "" && built.fail == "" {
+		buildBoth()
+	}
+	if built.fail != "" {
+		t.Fatal(built.fail)
+	}
+	if built.skip != "" {
+		if os.Getenv(RequireEnv) == "1" {
+			t.Fatal(built.skip + "(" + RequireEnv + "=1 requires this test)")
+		}
+		t.Skip(built.skip)
+	}
+	return built.root, built.newBin, built.oldBin
+}
+
+func buildBoth() {
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		built.fail = err.Error()
+		return
+	}
+	tmp, err := os.MkdirTemp("", "glowstack-compat-")
+	if err != nil {
+		built.fail = err.Error()
+		return
+	}
+	built.dir, built.root = tmp, root
+	if built.newBin, built.fail = build(root, filepath.Join(tmp, "new")); built.fail != "" {
+		return
+	}
+	oldSrc := filepath.Join(tmp, "old-src")
+	if err := os.MkdirAll(oldSrc, 0o755); err != nil {
+		built.fail = err.Error()
+		return
+	}
+	archive := exec.Command("sh", "-c", fmt.Sprintf("git archive %s | tar -x -C %q", OldTag, oldSrc))
+	archive.Dir = root
+	if out, err := archive.CombinedOutput(); err != nil {
+		built.skip = fmt.Sprintf("no %s to build the old binary from: %v\n%s", OldTag, err, out)
+		return
+	}
+	built.oldBin, built.fail = build(oldSrc, filepath.Join(tmp, "old"))
+}
+
+func build(dir, out string) (bin, fail string) {
 	cmd := exec.Command("go", "build", "-o", out, "./cmd/glowstack")
 	cmd.Dir = dir
 	if b, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("go build in %s: %v\n%s", dir, err, b)
+		return "", fmt.Sprintf("go build in %s: %v\n%s", dir, err, b)
 	}
-	return out
+	return out, ""
 }
 
 func copyData(t *testing.T, root string) string {
