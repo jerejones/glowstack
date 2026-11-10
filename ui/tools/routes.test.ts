@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { segments } from '../src/app/paths.ts';
 import { match, ROUTES, VIEWS } from '../src/app/routes.ts';
-import { concretePaths, NO_LOOK, UNKNOWN, type Sources } from './routes.ts';
+import { concretePaths, normalize, NO_LOOK, NO_SHOW, UNKNOWN, type Raw, type Sources } from './routes.ts';
 
 const SRC: Sources = {
   places: [{ id: 'porch', name: 'Porch' }, { id: 'far-fence', name: 'The fence past the far gate' }],
@@ -50,7 +50,61 @@ test('with no look on, the look routes use an id that is not on', () => {
   assert.ok(paths.includes(`why/look/${NO_LOOK}`));
 });
 
-test('a site with no place or no show is an error, not a short list', () => {
+test('a site with no place is an error, not a short list', () => {
   assert.throws(() => concretePaths({ ...SRC, places: [] }), /no place/);
-  assert.throws(() => concretePaths({ ...SRC, shows: [] }), /no show/);
+});
+
+test('a site with no show, no saved look and no look on still lists every row', () => {
+  const paths = concretePaths({ ...SRC, looks: [], saved: [], shows: [] });
+  assert.ok(paths.includes(`shows/${NO_SHOW}`));
+  assert.ok(paths.includes('try'));
+  assert.ok(!paths.some((p) => p.startsWith('try?')), 'no try-on query with nothing to try on');
+  const named = new Set(paths.map(routeOf));
+  for (const r of ROUTES) assert.ok(named.has(r.name), `no path for route ${r.name}`);
+});
+
+// The shapes a real installation sends (F4c review 1, M1), with fictional
+// names: presets with no name or an empty one, two with the same name,
+// names and ids with spaces, a slash, a comma and letters outside ASCII,
+// and lists the server leaves out.
+const RAW: Raw = {
+  site: {
+    places: [{ id: 'porch', name: 'Porch' }, { id: 'shed/loft', name: 'Shed loft, upper' }, { id: 'gate', name: '' }],
+    strips: [{ id: 'porch-rail', name: 'Porch rail' }, { id: 'fence-ä', name: 'Fence ä, west side' }],
+  },
+  layers: { layers: [{ id: 'l1', preset: 'unnamed' }, { id: 'l2', preset: 'café glow' }, { id: 'l3' }] },
+  presets: {
+    presets: [
+      { id: 'unnamed' }, { id: 'blank', name: '   ' }, { id: 'twin-a', name: 'Twin' }, { id: 'twin-b', name: 'Twin' },
+      { id: 'café glow', name: 'Café glow / warm' }, { id: 'nulled', name: null },
+    ],
+  },
+  effects: { effects: [{ id: 'solid', name: 'Solid' }, { id: 'market show', show: true }] },
+};
+
+test('a preset, place or show with no name is called by its id, and nothing fails', () => {
+  const src = normalize(RAW);
+  assert.deepEqual(src.saved.map((p) => p.name), ['unnamed', 'blank', 'Twin', 'Twin', 'Café glow / warm', 'nulled']);
+  assert.deepEqual(src.looks.map((l) => l.name), ['unnamed', 'Café glow / warm', 'l3']);
+  assert.equal(src.places[2]?.name, 'gate');
+  assert.deepEqual(src.shows, [{ id: 'market show', name: 'market show' }]);
+  const paths = concretePaths(src);
+  assert.ok(paths.includes('place/shed%2Floft'), 'an id with a slash stays one segment');
+  assert.ok(paths.includes('look/l2'), 'the look on with the longest name');
+  assert.ok(paths.includes('why/strip/fence-%C3%A4'));
+  assert.ok(paths.includes('shows/market%20show'));
+  assert.ok(paths.includes('try?look=caf%C3%A9+glow&on=shed%2Floft'));
+  assert.ok(paths.every((p) => !p.includes(',')), 'no comma, so --csv stays one path per item');
+  for (const p of paths.slice(0, -1)) assert.notEqual(routeOf(p), null, p);
+});
+
+test('a server that leaves every list out gives the empty site, which fails on its missing place', () => {
+  const src = normalize({ site: {}, layers: {}, presets: {}, effects: {} });
+  assert.deepEqual(src, { places: [], strips: [], looks: [], saved: [], shows: [] });
+  assert.throws(() => concretePaths(src), /no place/);
+});
+
+test('ties go to the first, and length counts letters, not bytes', () => {
+  const src = normalize({ ...RAW, site: { ...RAW.site, places: [{ id: 'a', name: 'ää' }, { id: 'b', name: 'abc' }, { id: 'c', name: 'xyz' }] } });
+  assert.ok(concretePaths(src).includes('place/b'));
 });

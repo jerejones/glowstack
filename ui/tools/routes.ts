@@ -23,8 +23,12 @@
 //   :look                 the look on the house with the longest name
 //                         (/api/v1/layers); with none on, an id that is not
 //                         on, which is the "that look has ended" screen
-//   ?look=                the saved look with the longest name (/api/v1/presets)
-//   :show                 the first show (/api/v1/effects)
+//   ?look=                the saved look with the longest name (/api/v1/presets);
+//                         with none, the query path is left out
+//   :show                 the first show (/api/v1/effects); with none, an id
+//                         that is not a show
+//   (names)               an entry with no name, or an empty one, is called
+//                         by its id, as the app calls it
 //   :view                 every view, one path each
 //   :tile                 power, until the health topic lists the tiles (W slices)
 //   ?tools=               off
@@ -34,7 +38,7 @@
 
 import { ROUTES, VIEWS, fill, type Route } from '../src/app/routes.ts';
 
-/** What the lister reads from a running instance. */
+/** What the lister reads from a running instance, every name already filled in (normalize). */
 export interface Sources {
   places: readonly { id: string; name: string }[];
   strips: readonly { id: string; name: string }[];
@@ -47,11 +51,15 @@ export interface Sources {
 /** The id the look routes use when nothing is on: not on, so the screen is "that look has ended". */
 export const NO_LOOK = 'not-on';
 
+/** The id the show route uses when the site has no show: the show editor's "no such show". */
+export const NO_SHOW = 'no-such-show';
+
 /** The unknown path listed for the not-found screen. */
 export const UNKNOWN = 'no-such-page';
 
+/** longest is the entry with the longest name; on a tie, the first. */
 const longest = <T extends { name: string }>(xs: readonly T[]): T | undefined =>
-  xs.reduce<T | undefined>((a, x) => (a === undefined || x.name.length > a.name.length ? x : a), undefined);
+  xs.reduce<T | undefined>((a, x) => (a === undefined || [...x.name].length > [...a.name].length ? x : a), undefined);
 
 function need<T>(x: T | undefined, what: string): T {
   if (x === undefined) throw new Error(`routes: the instance has no ${what}`);
@@ -66,15 +74,16 @@ function paramValues(route: Route, name: string, src: Sources): string[] {
   if (kind === 'view') return [...VIEWS];
   if (kind === 'id') {
     if (name === 'look') return [longest(src.looks)?.id ?? NO_LOOK];
-    if (name === 'show') return [need(src.shows[0], 'show').id];
+    if (name === 'show') return [src.shows[0]?.id ?? NO_SHOW];
     if (name === 'tile') return ['power'];
   }
   throw new Error(`routes: no source for :${name} (${kind ?? 'no kind'}) in route "${route.name}"; add one to ui/tools/routes.ts`);
 }
 
-function queryValue(route: Route, key: string, src: Sources): string {
+/** queryValue fills one query parameter, or gives undefined when the site has nothing for it (no saved look). */
+function queryValue(route: Route, key: string, src: Sources): string | undefined {
   if (key === 'for' || key === 'on') return need(longest(src.places), 'place').id;
-  if (key === 'look') return need(longest(src.saved), 'saved look').id;
+  if (key === 'look') return longest(src.saved)?.id;
   if (key === 'tools') return 'off';
   throw new Error(`routes: no value for ?${key}= in route "${route.name}"; add one to ui/tools/routes.ts`);
 }
@@ -101,8 +110,12 @@ export function concretePaths(src: Sources): string[] {
       const path = fill(route.path, params);
       out.push(path);
       if (route.query?.length) {
-        const q = new URLSearchParams(route.query.map((k) => [k, queryValue(route, k, src)]));
-        out.push(path + '?' + q.toString());
+        const pairs = route.query.flatMap((k) => {
+          const v = queryValue(route, k, src);
+          return v === undefined ? [] : [[k, v]];
+        });
+        // Only with every key filled: a try-on names both a look and a place.
+        if (pairs.length === route.query.length) out.push(path + '?' + new URLSearchParams(pairs).toString());
       }
     }
   }
@@ -111,11 +124,34 @@ export function concretePaths(src: Sources): string[] {
   return [...new Set(out)];
 }
 
-/** The parts of the server's documents the lister reads. */
-interface Site { places: { id: string; name: string }[]; strips: { id: string; name: string }[] }
-interface Layers { layers: { id: string; preset?: string }[] }
-interface Presets { presets: { id: string; name: string }[] }
-interface Effects { effects: { id: string; name: string; show?: boolean }[] }
+/**
+ * The parts of the server's documents the lister reads, as loosely as the
+ * server may send them: a preset, a show or even a place may have no name
+ * (the API leaves it out) or an empty one, and a list may be missing.
+ */
+interface Named { id: string; name?: string | null }
+export interface Raw {
+  site: { places?: Named[] | null; strips?: Named[] | null };
+  layers: { layers?: { id: string; preset?: string | null }[] | null };
+  presets: { presets?: Named[] | null };
+  effects: { effects?: (Named & { show?: boolean })[] | null };
+}
+
+/** shown is what the app would call an entry: its name, or its id when it has none. */
+const shown = (x: Named): { id: string; name: string } => ({ id: x.id, name: x.name?.trim() || x.id });
+
+/** normalize turns the server's documents into Sources, never failing on a missing name or list. */
+export function normalize(raw: Raw): Sources {
+  const presets = (raw.presets.presets ?? []).map(shown);
+  const names = new Map(presets.map((p) => [p.id, p.name]));
+  return {
+    places: (raw.site.places ?? []).map(shown),
+    strips: (raw.site.strips ?? []).map(shown),
+    looks: (raw.layers.layers ?? []).map((l) => ({ id: l.id, name: (l.preset && names.get(l.preset)) || l.id })),
+    saved: presets,
+    shows: (raw.effects.effects ?? []).filter((e) => e.show).map(shown),
+  };
+}
 
 async function get<T>(base: string, path: string): Promise<T> {
   const r = await fetch(base + path, { signal: AbortSignal.timeout(10_000) });
@@ -126,19 +162,12 @@ async function get<T>(base: string, path: string): Promise<T> {
 /** sources reads what concretePaths needs from a running instance. */
 export async function sources(base: string): Promise<Sources> {
   const [site, layers, presets, effects] = await Promise.all([
-    get<Site>(base, '/api/ui/v1/site'),
-    get<Layers>(base, '/api/v1/layers'),
-    get<Presets>(base, '/api/v1/presets'),
-    get<Effects>(base, '/api/v1/effects'),
+    get<Raw['site']>(base, '/api/ui/v1/site'),
+    get<Raw['layers']>(base, '/api/v1/layers'),
+    get<Raw['presets']>(base, '/api/v1/presets'),
+    get<Raw['effects']>(base, '/api/v1/effects'),
   ]);
-  const names = new Map(presets.presets.map((p) => [p.id, p.name]));
-  return {
-    places: site.places,
-    strips: site.strips,
-    looks: layers.layers.map((l) => ({ id: l.id, name: (l.preset && names.get(l.preset)) || l.id })),
-    saved: presets.presets,
-    shows: effects.effects.filter((e) => e.show),
-  };
+  return normalize({ site, layers, presets, effects });
 }
 
 /** listRoutes is every path for a running instance, with the mount in front ("/v2/looks"). */
