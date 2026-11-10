@@ -279,7 +279,7 @@ func checkReach(params []Param, p Param) error {
 // Resolve checks raw values against params and fills defaults. Unknown
 // names are errors.
 func Resolve(params []Param, raw map[string]any, env Env) (*Values, error) {
-	v := &Values{params: params, raw: maps.Clone(raw), vals: map[string]any{}}
+	v := &Values{params: params, raw: maps.Clone(raw), vals: make(map[string]any, len(params))}
 	if v.raw == nil {
 		v.raw = map[string]any{}
 	}
