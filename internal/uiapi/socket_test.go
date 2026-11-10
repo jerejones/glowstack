@@ -139,10 +139,21 @@ func TestTwoScreensSeeTheSameHouse(t *testing.T) {
 		wg.Go(func() { r.push([]string{"shed", "yard", "porch"}[i%3], fmt.Sprintf("#%02x0000", 20*i)) })
 	}
 	wg.Wait()
+	// Wait for every look and every change: a topic is read whole, so the
+	// house can hold all the looks a message before the last of their
+	// changes is listed (decision F3b.2).
 	for _, c := range []*client{a, b} {
-		c.until(5*time.Second, "every look on", func() bool {
+		c.until(5*time.Second, "every look on, and every change listed", func() bool {
 			h, _ := last(c, house)
-			return h != nil && len(h.Looks) == n
+			puts := 0
+			for _, s := range c.states {
+				for _, ch := range s.msg.Changes {
+					if ch.What == "put_on" {
+						puts++
+					}
+				}
+			}
+			return h != nil && len(h.Looks) == n && puts >= n
 		})
 	}
 	byV := func(c *client) map[uint64]string {
