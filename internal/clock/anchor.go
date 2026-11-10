@@ -80,10 +80,17 @@ type Point struct{ Age, At float64 }
 // it takes to change sides when it turns round.
 const TurnTime = 0.5
 
-// lapSlack is how much later than now the latest change may be and still
-// be now's: the age a change is recorded at and the age a frame at the
-// same moment computes differ by rounding at Unix-epoch times.
-const lapSlack = 1e-3
+// Slack is how much later than a frame's age the latest change may be and
+// the state still apply to that frame. The frame loop stamps a frame's
+// time and then reads the stack, so a change can land in a frame stamped
+// a little before it, and a frame's age differs from a change's by
+// rounding at Unix-epoch times. Within Slack before a change, the way and
+// the track are already continuous (Way holds the turn at its start), so
+// such a frame differs from the one drawn before the change only by the
+// change of rate over its lead. Clocks seeking back further than that
+// past a change draw the look with no turn and no track until they pass
+// it again.
+const Slack = 0.25
 
 // Anchors are a layer's anchors by parameter path ("speed",
 // "gradient.speed", "comets.speed"). Treat them as immutable: Move returns
@@ -99,7 +106,7 @@ func (a Anchor) pos(r, age float64) float64 { return r*age + a.Offset }
 // current reports whether the state describes the time at age in lap: the
 // lap the latest change was made in, from that change on.
 func (a Anchor) current(age float64, lap uint64) bool {
-	return a.Dir != 0 && lap == a.Lap && age >= a.Last-lapSlack
+	return a.Dir != 0 && lap == a.Lap && age >= a.Last-Slack
 }
 
 func sign(x float64) float64 {
@@ -117,7 +124,7 @@ func (a Anchor) Way(r, age float64, lap uint64) (dir, w float64) {
 	if !a.current(age, lap) {
 		return a.fresh(r), 1
 	}
-	return a.Dir, min(1, max(0, a.From+(age-a.Turned)/TurnTime))
+	return a.Dir, min(1, max(0, a.From+max(0, age-a.Turned)/TurnTime))
 }
 
 // fresh is the way of a pattern moving at r with no turn round to go by.

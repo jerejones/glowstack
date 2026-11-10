@@ -234,6 +234,11 @@ func checkSchema(params []Param, requireDefaults bool) error {
 		if p.Moves && p.Type != TRate && p.Type != TNumber && p.Type != TDuration {
 			return fmt.Errorf("parameter %q: only a rate, number or duration can be marked Moves", p.Name)
 		}
+		if p.Reach != "" {
+			if err := checkReach(params, p); err != nil {
+				return err
+			}
+		}
 		if p.Default == nil {
 			if requireDefaults {
 				return fmt.Errorf("parameter %q has no default (every effect parameter needs one)", p.Name)
@@ -248,6 +253,27 @@ func checkSchema(params []Param, requireDefaults bool) error {
 		}
 	}
 	return nil
+}
+
+// checkReach checks that p's Reach names a duration beside it: for
+// "fireworks.speed" with Reach "life", a TDuration "fireworks.life".
+func checkReach(params []Param, p Param) error {
+	if !p.moves() {
+		return fmt.Errorf("parameter %q: only a moving rate can have a Reach", p.Name)
+	}
+	sib := p.Reach
+	if i := strings.LastIndex(p.Name, "."); i >= 0 {
+		sib = p.Name[:i+1] + p.Reach
+	}
+	for _, q := range params {
+		if q.Name == sib {
+			if q.Type != TDuration {
+				return fmt.Errorf("parameter %q: its Reach %q is not a duration", p.Name, sib)
+			}
+			return nil
+		}
+	}
+	return fmt.Errorf("parameter %q: its Reach %q is not a parameter beside it", p.Name, sib)
 }
 
 // Resolve checks raw values against params and fills defaults. Unknown

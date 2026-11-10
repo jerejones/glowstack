@@ -752,3 +752,73 @@ func long(t *testing.T) {
 		t.Skip("a long drag: run without -race (scripts/check.sh's step \"speed drags\")")
 	}
 }
+
+// TestFrameStampedBeforeAChange: the frame loop stamps a frame's time and
+// then reads the stack, so a change can land in a frame stamped a little
+// before it (E2b review 3, S1). Such a frame, stamped 5 ms or 30 ms before
+// a change it draws, differs from the same frame drawn before the change
+// only by the change of speed times that time: for a chase half way
+// through a turn and for a firework after a slowing.
+func TestFrameStampedBeforeAChange(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		layer    stack.Layer
+		turn, to string  // the change that sets the scene, and the one drawn early
+		change   float64 // m/s, the second change
+	}{
+		{"chase mid-turn", stack.Layer{Target: "everything", Effect: "chase", Seed: 2,
+			Params: map[string]any{"fade_in": "0s", "speed": "0.5 m/s", "tail": "2 m", "smooth": true}}, "-0.5 m/s", "-0.45 m/s", 0.05},
+		{"chase turned round early, mid-turn", stack.Layer{Target: "everything", Effect: "chase", Seed: 2,
+			Params: map[string]any{"fade_in": "0s", "speed": "0.5 m/s", "tail": "2 m", "smooth": true}}, "-0.5 m/s", "0.5 m/s", 1},
+		{"firework", stack.Layer{Target: "everything", Effect: "burst", Seed: 2,
+			Params: map[string]any{"fade_in": "0s", "speed": "5 m/s", "rate": "3 /s", "life": "8 s", "width": "1 m",
+				"centers": []any{map[string]any{"x": "11 m", "y": "10 m", "z": "0 m"}}}}, "1 m/s", "0.9 m/s", 0.1},
+	} {
+		for _, early := range []time.Duration{5 * time.Millisecond, 30 * time.Millisecond} {
+			t.Run(fmt.Sprintf("%s, %s early", tc.name, early), func(t *testing.T) {
+				c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))
+				a := newFramer(t, c)
+				l, err := a.Stack.Push(journal.API, tc.layer)
+				if err != nil {
+					t.Fatal(err)
+				}
+				c.Advance(9 * time.Second)
+				if _, err := a.Stack.Edit(journal.API, l.ID, func(x *stack.Layer) { setParam(x, "speed", tc.turn) }); err != nil {
+					t.Fatal(err)
+				}
+				c.Advance(200 * time.Millisecond) // into the turn
+				stamped := c.Now().Add(-early)
+				before := slices.Clone(a.frame(t, stamped))
+				if _, err := a.Stack.Edit(journal.API, l.ID, func(x *stack.Layer) { setParam(x, "speed", tc.to) }); err != nil {
+					t.Fatal(err)
+				}
+				after := a.frame(t, stamped)
+				// The change of speed over the lead moves the pattern that
+				// far, which moves a light at most that over its size, and a
+				// turn's blend by the lead's share of its 0.5 s: not a tail
+				// or a shell flipping (over 0.5 on most lights).
+				pitch := math.Inf(1)
+				for _, px := range a.Layout.Pixels {
+					if px.Dl > 0 {
+						pitch = min(pitch, float64(px.Dl))
+					}
+				}
+				bound := tc.change*early.Seconds()/pitch + early.Seconds()/clock.TurnTime + 1e-3
+				d, px := farthest(before, after)
+				if d > bound {
+					t.Fatalf("light %d moved by %g, more than %g: %+v, then %+v", px, d, bound, before[px], after[px])
+				}
+				// The lights that move that much are at the edges (two per
+				// meter of the pulses' 1 m spacing, or a shell's wall), as
+				// many as the shift crosses: not the whole of a tail or a
+				// shell (hundreds).
+				edges := 2 * float64(len(after)) * pitch / 1.0
+				limit := int(math.Ceil(edges*(tc.change*early.Seconds()/pitch+1))) + 4
+				if n := suddenBy(before, after, 0.2); n > limit {
+					t.Fatalf("%d lights moved by over 0.2, more than %d", n, limit)
+				}
+				t.Logf("farthest %g, at most %g", d, bound)
+			})
+		}
+	}
+}

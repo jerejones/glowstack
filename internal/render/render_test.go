@@ -366,3 +366,22 @@ func TestUnreachedDarkAppliesToEffectsWithoutCoordinates(t *testing.T) {
 		}
 	}
 }
+
+// TestReachIsChecked: a moving rate's Reach must name a duration beside it.
+func TestReachIsChecked(t *testing.T) {
+	speed := Param{Name: "fireworks.speed", Type: TSpeed, Default: "1 m/s", Reach: "life"}
+	for _, tc := range []struct {
+		name   string
+		params []Param
+		ok     bool
+	}{
+		{"beside it", []Param{speed, {Name: "fireworks.life", Type: TDuration, Default: "2 s"}}, true},
+		{"missing", []Param{speed, {Name: "life", Type: TDuration, Default: "2 s"}}, false},
+		{"not a duration", []Param{speed, {Name: "fireworks.life", Type: TNumber, Default: 2.0}}, false},
+		{"not a rate", []Param{{Name: "width", Type: TLength, Default: "1 m", Reach: "life"}, {Name: "life", Type: TDuration, Default: "2 s"}}, false},
+	} {
+		if err := checkSchema(tc.params, true); (err == nil) != tc.ok {
+			t.Errorf("%s: %v", tc.name, err)
+		}
+	}
+}

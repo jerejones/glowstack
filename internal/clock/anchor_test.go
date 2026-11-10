@@ -233,3 +233,21 @@ func TestAnchorLapsAreTheirOwn(t *testing.T) {
 		t.Errorf("the earlier lap's track was kept: %+v", b)
 	}
 }
+
+// TestAnchorAppliesToAFrameStampedEarly: a frame stamped up to Slack
+// before the latest change, drawn after it, gets the state the change left
+// (holding a turn at its start), not the state of no change at all.
+func TestAnchorAppliesToAFrameStampedEarly(t *testing.T) {
+	var a Anchor
+	a = a.Move(1, -1, 10, 0, 8)   // turned round
+	a = a.Move(-1, 1, 10.2, 0, 8) // and back, 0.2 s in
+	for _, early := range []float64{0.005, 0.03, Slack * 0.99} {
+		dir, w := a.Way(1, 10.2-early, 0)
+		if dir != 1 || math.Abs(w-0.6) > 1e-12 {
+			t.Errorf("%g s early: Way = %g, %g; want the turn back at its start (1, 0.6)", early, dir, w)
+		}
+	}
+	if dir, w := a.Way(1, 10.2-Slack*1.01, 0); dir != 1 || w != 1 {
+		t.Errorf("further back than Slack: Way = %g, %g; want no turn (1, 1)", dir, w)
+	}
+}
