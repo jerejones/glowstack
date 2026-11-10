@@ -24,6 +24,8 @@
 //	GET /api/ui/v1/site?gen=N  Site: places, zones, strips with their ladders,
 //	                           columns, controllers, travels, patterns, palettes,
 //	                           cameras and what /scene serves
+//	GET /api/ui/v1/geometry?gen=N  every light's position, strip and flags,
+//	                           binary (see geometry.go)
 //
 // The site's endpoints describe one config generation. With ?gen=N they
 // answer 409 (code "gen_changed") once the config has been reloaded past
@@ -116,6 +118,7 @@ func (u *ui) register(s *httpserver.Server) {
 	}
 	get("server", u.server)
 	get("site", u.siteDoc)
+	get("geometry", u.geometry)
 	s.HandleFunc(APIPath, func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, ErrorDetail{Code: "not_found", Text: "There is no " + r.Method + " " + r.URL.Path + " in the UI API."})
 	})

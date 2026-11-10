@@ -21,6 +21,7 @@ type genData struct {
 	view     app.View
 	site     *Site
 	siteJSON []byte
+	geometry []byte
 }
 
 // genCache holds the current generation's data.
@@ -40,6 +41,7 @@ func (c *genCache) get(a *app.App) *genData {
 	}
 	d := &genData{view: v, site: buildSite(v, a.Effects)}
 	d.siteJSON, _ = json.Marshal(d.site) // plain structs; it cannot fail
+	d.geometry = encodeGeometry(v, d.site)
 	c.cur = d
 	return d
 }
