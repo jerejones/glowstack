@@ -1129,29 +1129,26 @@ Numbered by slice, so slices built side by side never collide.
   wanted while a socket asks for frames, so a screen gets frames with no
   old page open. Until try-ons (F5b), `show: "mine"` gets the house's
   frames, not marked as the screen's own.
-- **F3b.8. A dead link shows as lost within 4.25 seconds, measured on
-  monotonic clocks.** A link that dies without a close (a phone that walks
-  out of Wi-Fi range, sleeps, or sits behind a proxy that hangs) gives the
-  browser no event, and the server's WebSocket pings are invisible to page
-  code. So the server sends a text message at least every second
-  (`{"type":"beat","at"}` when it has nothing else, frames or not), and
-  the client, checking every 0.25 s, takes the link for dead once its
-  receipt age passes 4 s: it says "Reconnecting…", every control that
-  changes the lights is disabled, and it closes the socket and starts
-  again. Every duration is on a monotonic clock (`performance.now()` in
-  the page), so no clock adjustment shortens or lengthens it; the timing
-  model is the table in "The socket", section 8. The receipt time is
-  never rewritten. A page that resumes (shown again, woken, or found with
-  its wall clock run ahead) gets one grace of 2 s for messages queued
-  while it was stopped, and nothing is sent until one is read; the grace
-  is spent until a real message or a new socket. A page whose timers are
-  merely late gets no grace. The bound: 4.25 s from the last message
-  heard; 4 s plus the delay when timers run late; 2.25 s after a
-  suspended page runs again. Four seconds is four missed beats, so one
-  late beat is not a loss; a link that can't carry one whole-house frame
-  in 4 s (21 kB/s for the large site's 83 kB) is treated as lost, and is
-  too slow to use anyway. The server pings every 5 s with 5 s to answer,
-  so it drops a socket whose client is gone within 10 s.
+- **F3b.8. The link is live only on an answer to a question the screen
+  asked.** Decided in `decisions.md`, section 8, after reviews 3 and 4
+  found the client's judgment of a live link failing three ways (a clock
+  jump, a grace that renewed itself, and messages buffered before an
+  outage read as proof after a resume). The only evidence is a `pong` to
+  a numbered `ping` this client sent after its last uncertainty, counted
+  from when the ping was sent on the client's monotonic clock; the gate
+  is open only while that ping was sent less than 3 s ago, and is checked
+  again at every press. Any uncertainty (a new socket, a resume, the page
+  shown, a late check, a clock jump) shuts the gate and raises a floor
+  below which no pong counts. A person sees Checking (controls off, at
+  most 1.5 s) or Lost (the house grays, the bar says it is
+  reconnecting). The timing model and its bounds are "The socket",
+  section 8: a link that dies on a running page shows live for at most
+  3.25 s and the bar is up by 4.75 s; a page resumed onto a dead link
+  opens no control. The client pings every 0.5 s, not every second as
+  the decision first said: with 1 s pings a link delaying 1 s each way
+  holds evidence between 2 and 3.0 s old, exactly the limit, and the
+  decision requires that link to stay live. The receipt-age watchdog,
+  the resume grace and the server's `beat` are gone.
 - **F3b.9. A live tab is not taken for a dead one.** A takeover's ping
   would wait behind frames already sent, in the kernel's buffers and any
   proxy's, so before it pings the server holds the old socket's frames
@@ -1162,38 +1159,37 @@ Numbered by slice, so slices built side by side never collide.
   and starts a new one. A second tab is refused before it is made a
   session when 16 sockets are open, so a tab retrying over the limit
   evicts nobody's session.
-- **F3b.10. A change is never applied late: commands carry their
-  freshness, judged on the server's clock.** The epoch alone can't promise
-  it: TCP holds a request made just before a link died and delivers it
-  when the link returns, and the socket with its epoch may have outlived
-  the outage. So every text message from the server carries `at`, its
-  monotonic clock (ms since it started, not a time of day), and the
-  client keeps the newest it read and when, on its own monotonic clock
-  (`Connection.stamp()`: `{heard, ago}`). The rule for F5a's commands:
+- **F3b.10. A change is never applied late: safety rests on the hub
+  alone.** The client's gate is a courtesy; the hub decides, on its own
+  monotonic clock. The rule for F5a's commands:
 
-  > Every command carries `fresh: {heard, ago}`, read from
-  > `Connection.stamp()` at the moment of the press. `stamp()` is null
-  > when the client cannot prove it heard the server within 4 s (not
-  > open, a silent link, or a resume with no message read since); a
-  > control is then disabled and nothing is sent. `sessions.admit`
-  > refuses as `stale`, before the command runs and without remembering
-  > its id, a command whose `heard` is more than 4 s old on the server's
-  > own clock when it arrives (whatever the client's clocks did), or
-  > whose `heard + ago` is more than 3 s old, or whose `ago` is negative
-  > or over 4 s, or whose `heard` is a time the server has not reached.
-  > The client never sends a command again by itself: a command with no
-  > reply within 5 s shows "We couldn't confirm it went on. Checking…",
-  > then the screen shows what the state says; only the person's "Try
-  > again" sends it again, with the same id and a new stamp, and a
-  > command that did take effect answers that with its first reply.
+  > Every command carries `fresh: {n, at, ago}`, read from
+  > `Connection.stamp()` at the moment of the press: the newest pong this
+  > screen counted (its ping's number `n` and the hub's time `at`) and
+  > `ago`, the client's monotonic ms from sending that ping to the press.
+  > `stamp()` is null while the screen is Checking or Lost; a control is
+  > then disabled and nothing is sent. `sessions.admit` refuses as
+  > `stale`, before the command runs and without remembering its id, a
+  > command whose `(n, at)` is not a pong the hub sent on the session's
+  > current socket, or whose `ago` is negative or 3 s or more, or for
+  > which more than 4 s have passed on the hub's clock since `at`. It
+  > returns the command's deadline, `at + 4 s`; F5a checks it again at
+  > the moment the change is made, and if it has passed nothing changes
+  > and the reply says so. Nothing is queued after admission. The client
+  > never sends a command again by itself: a command with no reply within
+  > 5 s shows "We couldn't confirm it went on. Checking…", never "nothing
+  > changed", and then the screen shows what the state says; only the
+  > person's "Try again" sends it again, with the same id and a new
+  > stamp, and a command that did take effect answers that with its
+  > first reply.
 
-  The 4 s cap is measured on the server's clock alone, from the moment
-  it sent the message the screen last heard, so no client clock (wrong,
-  jumped, or stopped in sleep) can get a command applied more than 4 s
-  after its press. With an honest monotonic `ago`, the bound is 3 s from
-  press to arrival. `POST /api/ui/v1/do/check` runs this gate and
-  nothing else, so the browser tests can put a real page's stamp to the
-  real gate; F5a's commands run it before anything.
+  A press comes after its pong arrived, so the time from the press to the
+  change is never more than the time since `at`, whatever the client's
+  clocks did: no change is applied more than 4 s after its press. An
+  unchanged stamp can be sent again within its 4 s; doing a thing twice
+  is prevented by the command's id, not the stamp. `POST
+  /api/ui/v1/do/check` runs this gate and nothing else, and remembers
+  nothing; F5a's commands run the same gate first.
 - **F3b.11. Asking for a session has a time limit.** A `POST sessions`
   sent while the link was down can ride TCP's retransmission backoff for
   a minute or more after the link is back. The client gives it 5 s (the
@@ -1769,19 +1765,19 @@ the page's `Origin`, and refuses the socket (403) when they differ.
 
 | Message | When | Holds |
 |---|---|---|
-| `state`, `first: true` | first on every socket | `session` and `screen` (the client stores this session: a duplicated tab's is new), `epoch`, `v`, `gen`, `at`, every watched topic, no changes |
-| `state` | when a watched topic changes or a change is recorded | `v`, `gen`, `epoch`, `at`, the topics that changed (each whole), `changes` since the socket's last message |
-| `watching` | answering each `watch`, and after a reload | `at`, `gen`, `topics`, `fps`, `show`, `count`, `ranges`, `unknown` |
+| `state`, `first: true` | first on every socket | `session` and `screen` (the client stores this session: a duplicated tab's is new), `epoch`, `v`, `gen`, every watched topic, no changes |
+| `state` | when a watched topic changes or a change is recorded | `v`, `gen`, `epoch`, the topics that changed (each whole), `changes` since the socket's last message |
+| `watching` | answering each `watch`, and after a reload | `gen`, `topics`, `fps`, `show`, `count`, `ranges`, `unknown` |
 | binary | a new frame, at most `fps` a second, after the last was acknowledged | the live map's frame message (`internal/frames`) for `ranges` |
-| `beat` | when the server has sent no text for a second, frames or not | `at` only: `{"type":"beat","at":…}` (F3b.8) |
+| `pong` | answering a `ping`, after any pending state and ahead of frames | `n`, the ping's number, and `at`, the hub's monotonic clock in ms (section 8) |
 
 Topics are `server`, `house`, `strips`, `dimmers`, `looks`, `presence`; a
 socket watches all of them until it says otherwise. `v` is one counter for
 the whole server: two screens holding the same `v` hold the same topics.
 On one socket `v` never goes down. A state message is never held behind
-more than one frame (F3b.3). Every text message carries `at`, the
-server's monotonic clock in ms since it started (not a time of day),
-which commands are stamped from (F3b.10, section 8). Each change carries the `v` it was listed at and its
+more than one frame (F3b.3). A `pong` is the only message that says the
+link is live, and only for a ping sent after the client's last
+uncertainty (section 8). Each change carries the `v` it was listed at and its
 source (`{kind, label, screen?}`); when it is listed the state already
 holds its effect, from this message or an earlier one, but the look it
 names may since have changed again or gone (F3b.2). A socket that was
@@ -1795,7 +1791,8 @@ capped at 20), and is sent again on every new socket. The page's client
 always sends a list: its `watch({topics: null})` means every topic, by
 name, so it means the same on every socket.
 `{"type":"ack","frame":N}` is sent for every frame as it arrives; without
-it no further frame comes.
+it no further frame comes. `{"type":"ping","n":N}` asks for a `pong`
+(section 8): every 0.5 s, and at once on every uncertainty.
 
 **5. Closing.** The server closes with 4404 for a session it does not know
 (the client asks for a session again at once), 4429 when 16 screens are
@@ -1804,11 +1801,11 @@ another socket took the session over because this one did not answer in
 time (F3b.9): the client says its session was lost and asks for a new
 one, without `resume`. The server drops a socket that stops answering
 its pings (every 5 s, 5 s to answer) or a write (10 s). The client
-drops one it has heard nothing on for 4 s (F3b.8). None of this is
-logged above debug.
+drops one whose pings go unanswered: Checking for 1.5 s, then Lost
+(F3b.8). None of this is logged above debug.
 
-**6. When the socket is lost**, closed by either side or silent for 4
-seconds, the store's status is `lost` at once (the shells read it
+**6. When the socket is lost**, closed by either side or Checking for
+1.5 s with no counted pong, the store's status is `lost` at once (the shells read it
 through `useLink()`, F4a.6) and every control that changes the lights is
 disabled; nothing is queued, and nothing is sent when the link is back
 but the request for a session and the screen's `watch`. The client tries
@@ -1816,8 +1813,8 @@ again after 1, 2, 4, 8, then every 10 seconds (step 1, with its 5 s
 limit, then step 2), and at once when the page is shown again or the
 device comes back online (`nudge`, F3b.11). The new socket's first
 message replaces everything the store held; there is no replay. A
-command made under the old epoch, or one that took more than 3 s to
-arrive, is refused `stale` and not remembered, so trying the same
+command made under the old epoch, or one outside the hub's deadline
+(F3b.10), is refused `stale` and not remembered, so trying the same
 command id again with a new stamp can succeed, and a command that did
 take effect answers a repeat with its first reply (F3b.6, F3b.10).
 
@@ -1829,31 +1826,62 @@ whole set, from the engine, so the client draws any look the same way.
 The place's `name` is said with those same names ("Shed, except Tower",
 "Everything"), never an id.
 
-**8. Time.** Every duration is measured on a monotonic clock, each on one
-side only: the client's `performance.now()` in the page, the server's
-monotonic clock in Go. Neither is a time of day, so no clock adjustment
-in either direction can shorten or lengthen one. The wall clock
-(`Date.now()`) is read in one place, the time of day the reconnecting bar
-shows ("This is how the house looked at 9:38 pm"), and once more as a
-tripwire that can only close the gate (below). Anything the client cannot
-prove fails closed: when it cannot show it heard the server within the
-limit, the gate is shut and `stamp()` is null, so nothing is sent.
+**8. Time, and what proves the link is live** (`decisions.md`, section
+8, in the records). The only evidence that the link is live is the
+hub's answer to a numbered ping this client sent, counted from when the
+ping was **sent**, on the client's monotonic clock. Reading a message of
+any kind, a buffered pong included, proves nothing. Every duration is
+measured on a monotonic clock, each on one side only: the client's
+`performance.now()`, the hub's monotonic clock in Go. The wall clock
+(`Date.now()`) is read for the time of day the reconnecting bar shows,
+and as a tripwire that can only close the gate.
 
-| Quantity | Measured with | Suspended page (no JavaScript runs) | Throttled timers (each check late by D) | Clock jump, either way | New socket | Bound a person sees |
+*The protocol.* The client sends `{"type":"ping","n"}`, `n` counting up
+from 1 on each socket, every 0.5 s and at once on: a new socket, a
+resume (`pageshow`, `resume`), the page shown again, a late timer check
+(more than 1 s since the last), or the tripwire (the wall clock running
+2 s further than the monotonic clock between two checks). The hub answers
+`{"type":"pong","n","at"}`, `at` being its monotonic clock in ms since it
+started, after any state that was pending and ahead of frames, and keeps
+the pongs it sent on that socket. Each of those events except the timed
+ping is an **uncertainty**: it closes the gate and raises a **floor** to
+the number of the ping it sends, so only a pong to a ping sent after it
+counts. The newest **counted** pong is the client's evidence: its `n`,
+its `at`, and when its ping was sent.
+
+*The gate* is open only while the newest counted ping was sent less than
+3 s ago. It is evaluated on a 0.25 s check and again at every press
+(`stamp()`), so a late timer delays only what is drawn.
+
+*Two states a person sees.* **Checking**: the gate is shut ("Connecting
+to Glowstack…" under a control) and nothing else changes; a new socket
+and every uncertainty start here. **Lost**: after 1.5 s of Checking
+without a counted pong, the house grays, the bar says it is
+reconnecting, and the client closes the socket and starts again.
+Further uncertainty while Checking does not restart the 1.5 s.
+
+| Quantity | Measured with | Suspended page (no JavaScript runs) | Late timers (each check late by D) | Clock jump, either way | New socket | Bound a person sees |
 |---|---|---|---|---|---|---|
-| `at`: the server's clock in every text message | Server monotonic, ms since it started; opaque to the client, which only echoes it | Unaffected | Unaffected | Unaffected | Continues; a restart starts it again, and a stamp from before it belongs to a session that no longer exists (`no_session`) | – |
-| Receipt age: since the last message heard on this socket (any message, frames included) | Client monotonic, from the moment the message was read (or the socket made) | Not measured while suspended; on a device whose monotonic clock stops in sleep it reads small after waking, so waking counts as a resume (below) | Exact; only the checking is late | Unaffected | Starts at 0 when the socket is made | – |
-| Watchdog: lost when the receipt age passes 4 s and no grace is running | Client monotonic, checked every 0.25 s | Nothing is shown while suspended; once the page runs, lost within the grace plus one check (2.25 s). Messages the browser queued while the page was stopped count as heard when they are read, so if the link died during the stop after some came, up to 4.25 s; a command stamped from them is refused by the server's 4 s cap | Lost at the first check after 4 s, at most 4 s + D | Unaffected | A handshake has 4 s to bring its first message | **4.25 s** after the last message heard; 4 s + D with late timers; 2.25 s after the page runs again |
-| Resume grace: 2 s for queued messages to be read after the page resumes | Client monotonic | Granted once, when the page resumes | Not granted: a check that is late by less than 4 s is not a resume | Not granted by a backward jump; a forward jump trips the tripwire (a resume) | Re-armed by a new socket | Never renewed: once granted it is spent until a message is read. It never moves the receipt time and never lets anything be sent |
-| What counts as a resume | The page shown again, `pageshow` or `resume`, a gap between checks longer than 4 s, or the wall clock running more than 2 s ahead of the monotonic clock between two checks (a device asleep whose monotonic clock stopped, or a forward clock jump); looked for at every check and every `stamp()` | Yes, on waking | No | Forward: yes (the tripwire). Backward: no | – | After a resume the status is `checking`: the gate is shut ("Connecting to Glowstack…" under a control, no bar) and `stamp()` is null until a message is read after it, at most a second on a live link. Resumes and messages are ordered by a counter, not a time, which could tie |
-| Press age `ago`: from the last message heard to the press | Client monotonic, read at the press (`stamp()`) | – | – | Unaffected | – | `stamp()` is null when the receipt age is over 4 s, after an unproven resume, or while not open |
-| A command's lateness at the server | Server monotonic: `now - heard` is the age of the screen's view, transit included; `now - heard - ago` is the press-to-arrival time | – | – | Unaffected on the server; on the client only `ago`, from its monotonic clock | Epoch and session checked first | Refused when `now - heard` is over **4 s** (on the server's clock alone, whatever the client says), or `now - heard - ago` is over **3 s**, or `ago` is over 4 s or negative, or `heard` is not a time the server has reached |
+| Evidence age: since the newest counted ping was sent | Client monotonic, from the moment the ping was sent | Not measured; resuming is an uncertainty, so the old evidence no longer counts | Exact at every press; the drawn gate closes up to D late | Unaffected; a forward jump trips the tripwire (an uncertainty) | Starts with no evidence (Checking) | Live at most **3 s** after the last ping that was answered was sent, **3.25 s** with the 0.25 s check: so a link that dies while the page runs shows live for at most 3.25 s |
+| Checking, until a counted pong | Client monotonic | – | Lost at the first check 1.5 s after Checking began | Unaffected | Checking from the start | At most 1.5 s, then Lost: the bar is up at most 4.75 s after a link dies on a running page |
+| Floor | A ping number, not a time | A resume raises it: pongs to pings sent before the stop, still buffered, never count, so a page resumed onto a dead link opens no control at all | A late check raises it | The tripwire raises it | Set at the first ping | – |
+| `at` in a pong | Hub monotonic, ms since it started; the client only echoes it | Unaffected | Unaffected | Unaffected | The hub's record of pongs is per socket | – |
+| A command's stamp `{n, at, ago}` | The newest counted pong (`n`, `at`), and `ago`, client ms from sending that ping to the press | `stamp()` is null while Checking or Lost | Evaluated at the press | Unaffected | A pong from an older socket is not on the current socket's record | The hub refuses, on its own clock, unless `(n, at)` is a pong it sent on the session's current socket, `0 ≤ ago < 3000`, and `now − at ≤ 4000`. The deadline `at + 4000` is checked again at the moment a change is made (F5a). A press comes after its pong was answered, so `now − at` is never less than the time from the press, whatever the client's clocks did |
 | Asking for a session | A 5 s timer (`setTimeout`) | – | A late timer gives up later; nothing is sent meanwhile | Unaffected | – | A try fails within 5 s plus D |
 | The time the house looked like this | Wall clock, at the moment the link was lost | – | – | Shown as the clock reads; nothing depends on it | – | Display only |
 
-The server's own checks: it pings every 5 s with 5 s to answer, on Go
-timers (monotonic), so it drops a socket whose client is gone within
-10 s; it sends a beat after a second of no text, on its monotonic clock.
+*The bound, and its limits* (decision 8, item 7): a link that dies while
+the page runs shows as live for at most 3.25 s; a page resumed onto a
+dead link opens no control at all; while JavaScript or painting is
+suspended there is no bound on what is drawn, and a phone whose monotonic
+clock stops in sleep with no resume signal can show 3.25 s of enabled
+controls, during which the hub still refuses. A link whose round trip
+takes 2.5 s or more cannot keep the gate open (pings every 0.5 s and a
+3 s limit): it goes Lost and says so. That is by design.
+
+The hub's own check: it sends WebSocket pings every 5 s with 5 s to
+answer, on Go timers, so it drops a socket whose client is gone within
+10 s.
 
 ## Work not done yet, and where it goes
 
