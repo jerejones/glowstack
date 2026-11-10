@@ -20,7 +20,7 @@ import { store as appStore, type Snapshot, type Store } from './store.ts';
 export interface Link {
   /**
    * open: controls may change the lights. connecting: not yet, or the page
-   * resumed and has not heard the server since (nothing may be sent).
+   * has no answer to a ping sent since its last uncertainty (nothing may be sent).
    * lost: the reconnecting bar is up.
    */
   kind: 'connecting' | 'open' | 'lost';

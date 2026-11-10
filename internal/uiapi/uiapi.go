@@ -107,7 +107,7 @@ func Mount(opts Options) httpserver.Mount {
 		}
 		u.feed = newFeed(a)
 		u.clock = serverClock{start: time.Now()}
-		u.hub = newHub(u.buildTopic, func() uint64 { return a.Current().Gen }, u.clock.ms, u.sessions.source)
+		u.hub = newHub(u.buildTopic, func() uint64 { return a.Current().Gen }, u.sessions.source)
 		u.hub.listen(a)
 		u.register(s)
 		s.Go(u.hub.run)

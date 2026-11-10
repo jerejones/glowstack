@@ -6,7 +6,6 @@ package uiapi
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -340,10 +339,10 @@ func TestCutSocketKeepsItsSession(t *testing.T) {
 	// same id under the new epoch goes through.
 	sess := r.uiOf().sessions.get(s.Session)
 	now := r.uiOf().clock.ms()
-	if _, refused := r.uiOf().sessions.admit(sess, 1, "c1", freshAt(now), now); refused == nil || refused.Code != "stale" {
+	if _, _, refused := r.uiOf().sessions.admit(sess, 1, "c1", stampOn(sess.conn, now), now); refused == nil || refused.Code != "stale" {
 		t.Errorf("old epoch: %+v", refused)
 	}
-	if reply, refused := r.uiOf().sessions.admit(sess, 2, "c1", freshAt(now), now); reply != nil || refused != nil {
+	if reply, _, refused := r.uiOf().sessions.admit(sess, 2, "c1", stampOn(sess.conn, now), now); reply != nil || refused != nil {
 		t.Errorf("new epoch: %s %+v", reply, refused)
 	}
 }
@@ -484,6 +483,13 @@ func TestStateAheadOfFramesOnASlowLink(t *testing.T) {
 		// queue of frames would put seconds between them.
 		if lag := at.Sub(start); lag > 900*time.Millisecond {
 			t.Errorf("change %d took %v on a link that carries a frame in %v", i, lag, time.Second/2)
+		}
+		// A pong too goes ahead of frames: behind at most the one on its way.
+		start = time.Now()
+		_ = c.send(PingMessage{Type: "ping", N: uint64(10 + i)})
+		c.pongFor(uint64(10 + i))
+		if lag := time.Since(start); lag > 900*time.Millisecond {
+			t.Errorf("pong %d took %v on a link that carries a frame in %v", i, lag, time.Second/2)
 		}
 	}
 	c.mu.Lock()
@@ -791,34 +797,39 @@ func (p *proxy) close() {
 	}
 }
 
-// The server is never silent for longer than the heartbeat's interval.
-func TestHeartbeat(t *testing.T) {
+// The hub answers a ping with a pong: the newest ping only, with its own
+// clock, after the first state.
+func TestPingPong(t *testing.T) {
 	r := newRig(t, rigOptions{})
-	ws, _, err := websocket.Dial(context.Background(), strings.Replace(r.url, "http", "ws", 1)+APIPath+"ws?session="+r.session(SessionRequest{}).Session, nil)
-	if err != nil {
+	c := r.dial(r.session(SessionRequest{}).Session)
+	c.first()
+	before := r.uiOf().clock.ms()
+	if err := c.send(PingMessage{Type: "ping", N: 1}); err != nil {
 		t.Fatal(err)
 	}
-	defer ws.CloseNow()
-	ws.SetReadLimit(1 << 20)
-	start := time.Now()
-	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
-	defer cancel()
-	var beats []time.Time
-	for len(beats) < 2 {
-		_, b, err := ws.Read(ctx)
-		if err != nil {
-			t.Fatalf("after %v and %d beats: %v", time.Since(start), len(beats), err)
-		}
-		var beat BeatMessage
-		if json.Unmarshal(b, &beat) == nil && beat.Type == "beat" {
-			if d := r.uiOf().clock.ms() - beat.At; d < 0 || d > 1000 {
-				t.Errorf("a beat at %d, %v ago", beat.At, d)
-			}
-			beats = append(beats, time.Now())
-		}
+	p := c.pongFor(1)
+	if p.At < before || p.At > r.uiOf().clock.ms() {
+		t.Errorf("pong at %d, the hub's clock between %d and %d", p.At, before, r.uiOf().clock.ms())
 	}
-	if gap := beats[1].Sub(beats[0]); gap < beatEvery-200*time.Millisecond || gap > beatEvery+time.Second {
-		t.Errorf("beats %v apart", gap)
+	c.mu.Lock()
+	gotState := len(c.states) > 0
+	c.mu.Unlock()
+	if !gotState {
+		t.Error("a pong before the first state")
+	}
+	// Several pings at once: the newest is answered.
+	for _, n := range []uint64{5, 3, 4} {
+		_ = c.send(PingMessage{Type: "ping", N: n})
+	}
+	if p := c.pongFor(5); p.N != 5 {
+		t.Errorf("pong %+v", p)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, p := range c.pongs {
+		if p.N == 3 || p.N == 4 {
+			t.Errorf("an older ping answered after a newer: %+v", p)
+		}
 	}
 }
 
@@ -897,29 +908,6 @@ func TestScreenNumbersAreReused(t *testing.T) {
 }
 
 // Every text message carries the server's clock, and a heartbeat comes
-// every second even while frames flow: what a command is stamped from.
-func TestTextCarriesTheServersClock(t *testing.T) {
-	r := newRig(t, rigOptions{})
-	r.do("POST", r.url+"/api/v1/layers", map[string]any{"target": "everything", "effect": "chase"}, nil)
-	c := r.dial(r.session(SessionRequest{}).Session)
-	m := c.first()
-	// at is the server's monotonic clock, not a time of day.
-	if d := r.uiOf().clock.ms() - m.At; m.At <= 0 || d < 0 || d > 2000 {
-		t.Errorf("first message at %d, %v ago", m.At, d)
-	}
-	w := watchAll(c, 20)
-	if d := r.uiOf().clock.ms() - w.At; w.At < m.At || d < 0 || d > 2000 {
-		t.Errorf("watching at %d, %v ago", w.At, d)
-	}
-	time.Sleep(3500 * time.Millisecond)
-	c.mu.Lock()
-	beats, frames := c.beats, len(c.frames)
-	c.mu.Unlock()
-	if beats < 2 || frames < 20 {
-		t.Errorf("in 3.5 s of frames: %d beats, %d frames", beats, frames)
-	}
-}
-
 // POST /do/check is the gate and nothing else: a fresh stamp under the
 // socket's epoch passes; an old epoch, a stale view, a time the server has
 // not reached, or an unknown session is refused; nothing is changed.
@@ -928,13 +916,15 @@ func TestCheckEndpoint(t *testing.T) {
 	s := r.session(SessionRequest{})
 	c := r.dial(s.Session)
 	m := c.first()
+	_ = c.send(PingMessage{Type: "ping", N: 1})
+	p := c.pongFor(1)
 	version := r.a.Stack.Version()
 	post := func(req CheckRequest) (int, ErrorReply) {
 		var rep ErrorReply
 		code := r.do("POST", r.url+APIPath+"do/check", req, &rep)
 		return code, rep
 	}
-	if code, rep := post(CheckRequest{Session: s.Session, Epoch: m.Epoch, Fresh: Freshness{Heard: m.At, Ago: 50}}); code != 200 {
+	if code, rep := post(CheckRequest{Session: s.Session, Epoch: m.Epoch, Fresh: Freshness{N: 1, At: p.At, Ago: 50}}); code != 200 {
 		t.Errorf("fresh: %d %+v", code, rep)
 	}
 	for _, bad := range []struct {
@@ -943,11 +933,11 @@ func TestCheckEndpoint(t *testing.T) {
 		code int
 		err  string
 	}{
-		{"old epoch", CheckRequest{Session: s.Session, Epoch: m.Epoch + 1, Fresh: Freshness{Heard: m.At, Ago: 50}}, 409, "stale"},
-		{"pressed after 5 s of silence", CheckRequest{Session: s.Session, Epoch: m.Epoch, Fresh: Freshness{Heard: m.At, Ago: 5000}}, 409, "stale"},
-		{"a time not reached", CheckRequest{Session: s.Session, Epoch: m.Epoch, Fresh: Freshness{Heard: m.At + 60_000, Ago: 0}}, 409, "stale"},
+		{"old epoch", CheckRequest{Session: s.Session, Epoch: m.Epoch + 1, Fresh: Freshness{N: 1, At: p.At, Ago: 50}}, 409, "stale"},
+		{"its ping sent 3 s before the press", CheckRequest{Session: s.Session, Epoch: m.Epoch, Fresh: Freshness{N: 1, At: p.At, Ago: 3000}}, 409, "stale"},
+		{"a time not reached", CheckRequest{Session: s.Session, Epoch: m.Epoch, Fresh: Freshness{N: 1, At: p.At + 60_000, Ago: 0}}, 409, "stale"},
 		{"no stamp", CheckRequest{Session: s.Session, Epoch: m.Epoch}, 409, "stale"},
-		{"unknown session", CheckRequest{Session: "nobody", Epoch: 1, Fresh: Freshness{Heard: m.At, Ago: 1}}, 404, "no_session"},
+		{"unknown session", CheckRequest{Session: "nobody", Epoch: 1, Fresh: Freshness{N: 1, At: p.At, Ago: 1}}, 404, "no_session"},
 	} {
 		if code, rep := post(bad.req); code != bad.code || rep.Error.Code != bad.err {
 			t.Errorf("%s: %d %+v", bad.name, code, rep)

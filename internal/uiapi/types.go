@@ -21,7 +21,8 @@ var Wire = []any{
 	SessionReply{},
 	StateMessage{},
 	WatchingMessage{},
-	BeatMessage{},
+	PingMessage{},
+	PongMessage{},
 	Freshness{},
 	CheckRequest{},
 	CheckReply{},
@@ -399,9 +400,6 @@ type SessionReply struct {
 type StateMessage struct {
 	Type string `json:"type" ts:"'state'"`
 	V    uint64 `json:"v"`
-	// At is the server's monotonic clock when it was sent, in ms since the
-	// server started: not a time of day (see Freshness).
-	At int64 `json:"at"`
 	// Gen is the config generation the topics describe (Site.Gen). When it
 	// is not the site document's, the client fetches the site again.
 	Gen uint64 `json:"gen"`
@@ -620,8 +618,6 @@ type Active struct {
 // reload: what the socket's binary frames now carry.
 type WatchingMessage struct {
 	Type string `json:"type" ts:"'watching'"`
-	// At is the server's clock, as in StateMessage.
-	At int64 `json:"at"`
 	// Gen is the generation the ranges are in.
 	Gen uint64 `json:"gen"`
 	// Topics are the topics watched.
@@ -637,27 +633,38 @@ type WatchingMessage struct {
 	Unknown []string `json:"unknown"`
 }
 
-// BeatMessage is the server's heartbeat: sent when it has sent no text
-// for a second. A client that hears nothing at all for 4 seconds takes
-// the link for dead, says so and connects again.
-type BeatMessage struct {
-	Type string `json:"type" ts:"'beat'"`
-	// At is the server's monotonic clock, as in every text message: what a
-	// command's Freshness is stamped from.
-	At int64 `json:"at"`
+// PingMessage is what the client sends to ask whether the link is live:
+// every 0.5 s, and at once on every uncertainty (docs/architecture.md, "The
+// socket", section 8). N counts up from 1 on each socket.
+type PingMessage struct {
+	Type string `json:"type" ts:"'ping'"`
+	N    uint64 `json:"n"`
 }
 
-// Freshness is how fresh a screen's view was when a command was pressed:
-// every command carries it (as "fresh"), and the server refuses as stale
-// one that took too long to arrive (slice F5a builds the commands; the rule
-// is decision F3b.10). Heard is the At of the newest text message the
-// screen had read, echoed as it came; Ago is how many ms before the press
-// it read it, on the screen's monotonic clock. The server judges Heard on
-// its own monotonic clock, so no client clock can make a command count as
-// younger than it is.
+// PongMessage answers a ping, after any state that was pending and ahead
+// of frames. It is the only evidence that the link is live, and only for
+// a ping the client sent after its last uncertainty, counted from when
+// that ping was sent. At is the hub's monotonic clock in ms since it
+// started: not a time of day. The hub keeps the pongs it sent on each
+// socket, so a command can name only a real one.
+type PongMessage struct {
+	Type string `json:"type" ts:"'pong'"`
+	N    uint64 `json:"n"`
+	At   int64  `json:"at"`
+}
+
+// Freshness is a command's stamp (as "fresh"): the newest pong the screen
+// counted, its ping's number N and the hub's time At, and Ago, the
+// client's monotonic ms from sending that ping to the press. The hub
+// admits the command only if (N, At) is a pong it sent on the session's
+// current socket, 0 <= Ago < 3000, and no more than 4 s have passed on
+// its own clock since At; the command must then be done by At + 4 s
+// (decision F3b.10). No client clock can make a command younger: a press
+// comes after its pong arrived.
 type Freshness struct {
-	Heard int64 `json:"heard"`
-	Ago   int64 `json:"ago"`
+	N   uint64 `json:"n"`
+	At  int64  `json:"at"`
+	Ago int64  `json:"ago"`
 }
 
 // CheckRequest is the body of POST /api/ui/v1/do/check: what every command
@@ -669,9 +676,11 @@ type CheckRequest struct {
 	Fresh   Freshness `json:"fresh"`
 }
 
-// CheckReply says the gate would let a command through now.
+// CheckReply says the gate would let a command through now, and by when
+// (the hub's clock, ms) a command with this stamp must be done.
 type CheckReply struct {
-	OK bool `json:"ok"`
+	OK       bool  `json:"ok"`
+	Deadline int64 `json:"deadline"`
 }
 
 // WatchMessage is what the client sends to choose its topics and frames.

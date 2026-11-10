@@ -25,7 +25,8 @@ func (u *ui) checkHandler(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, errNoSession)
 		return
 	}
-	if _, refused := u.sessions.admit(s, req.Epoch, "", req.Fresh, u.clock.ms()); refused != nil {
+	_, deadline, refused := u.sessions.admit(s, req.Epoch, "", req.Fresh, u.clock.ms())
+	if refused != nil {
 		status := http.StatusConflict
 		if refused.Code == errNoSession.Code {
 			status = http.StatusNotFound
@@ -33,5 +34,5 @@ func (u *ui) checkHandler(w http.ResponseWriter, r *http.Request) {
 		writeError(w, status, *refused)
 		return
 	}
-	writeJSON(w, http.StatusOK, CheckReply{OK: true})
+	writeJSON(w, http.StatusOK, CheckReply{OK: true, Deadline: deadline})
 }

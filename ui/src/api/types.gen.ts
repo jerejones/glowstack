@@ -48,7 +48,6 @@ export interface SessionReply {
 export interface StateMessage {
   type: 'state';
   v: number;
-  at: number;
   gen: number;
   epoch: number;
   first?: boolean;
@@ -60,7 +59,6 @@ export interface StateMessage {
 
 export interface WatchingMessage {
   type: 'watching';
-  at: number;
   gen: number;
   topics: string[] | null;
   fps: number;
@@ -70,13 +68,20 @@ export interface WatchingMessage {
   unknown: string[] | null;
 }
 
-export interface BeatMessage {
-  type: 'beat';
+export interface PingMessage {
+  type: 'ping';
+  n: number;
+}
+
+export interface PongMessage {
+  type: 'pong';
+  n: number;
   at: number;
 }
 
 export interface Freshness {
-  heard: number;
+  n: number;
+  at: number;
   ago: number;
 }
 
@@ -88,6 +93,7 @@ export interface CheckRequest {
 
 export interface CheckReply {
   ok: boolean;
+  deadline: number;
 }
 
 export interface WatchMessage {

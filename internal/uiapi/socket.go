@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -31,11 +32,10 @@ const (
 	// long it has to answer.
 	pingEvery = 5 * time.Second
 	pingWait  = 5 * time.Second
-	// beatEvery is the longest the server stays silent on a socket: it
-	// sends a heartbeat when it has sent nothing for this long. A client
-	// that hears nothing for four of them (SILENT_MS in socket.ts) takes
-	// the link for dead.
-	beatEvery = time.Second
+	// keepPongs is how many pongs a socket remembers, for a command's
+	// stamp to name (Freshness): at two a second, many more than a stamp
+	// lives (4 s).
+	keepPongs = 64
 	// frameClearWait is how long a takeover waits for the frame on its
 	// way to the old socket to be acknowledged before it pings.
 	frameClearWait = 3 * time.Second
@@ -71,11 +71,30 @@ type conn struct {
 	// socket (claim), so the ping isn't stuck behind frames on a slow link.
 	inFlight atomic.Uint32
 	quiet    atomic.Bool
+
+	// The client's pings: the newest number asked, and the pongs sent.
+	pinged   atomic.Uint64
+	answered uint64 // write goroutine only
+	pongMu   sync.Mutex
+	pongs    []PongMessage // the last keepPongs, oldest first
 }
 
-// beatMessage is a heartbeat (BeatMessage), with the server's clock.
-func beatMessage(at int64) []byte {
-	return []byte(`{"type":"beat","at":` + strconv.FormatInt(at, 10) + `}`)
+// pong answers the newest ping and keeps it on the socket's record.
+func (c *conn) pong(n uint64, at int64) []byte {
+	c.pongMu.Lock()
+	c.pongs = append(c.pongs, PongMessage{Type: "pong", N: n, At: at})
+	if len(c.pongs) > keepPongs {
+		c.pongs = slices.Clone(c.pongs[len(c.pongs)-keepPongs:])
+	}
+	c.pongMu.Unlock()
+	return []byte(`{"type":"pong","n":` + strconv.FormatUint(n, 10) + `,"at":` + strconv.FormatInt(at, 10) + `}`)
+}
+
+// sentPong reports whether this socket answered ping n with a pong at at.
+func (c *conn) sentPong(n uint64, at int64) bool {
+	c.pongMu.Lock()
+	defer c.pongMu.Unlock()
+	return slices.ContainsFunc(c.pongs, func(p PongMessage) bool { return p.N == n && p.At == at })
 }
 
 // serverClock is the server's clock for durations: ms on Go's monotonic
@@ -239,6 +258,22 @@ func (c *conn) read(ctx context.Context, cancel context.CancelFunc) {
 			default:
 			}
 			c.watch <- w
+		case "ping":
+			var p PingMessage
+			if json.Unmarshal(data, &p) != nil {
+				continue
+			}
+			// Only the newest matters: the client counts its newest pong.
+			for {
+				old := c.pinged.Load()
+				if p.N <= old || c.pinged.CompareAndSwap(old, p.N) {
+					break
+				}
+			}
+			select {
+			case c.ackCh <- struct{}{}: // wake the writer
+			default:
+			}
 		case "ack":
 			var a AckMessage
 			if json.Unmarshal(data, &a) != nil {
@@ -294,18 +329,10 @@ func (c *conn) write(ctx context.Context) error {
 	u := c.ui
 	topics := slices.Clone(allTopics)
 	st := sent{topics: map[string]uint64{}}
-	// lastText is when the last text message went: a heartbeat follows a
-	// second of none, frames or not, so the screen always holds a recent
-	// server clock to stamp its commands with (Freshness).
-	var lastText time.Time
 	send := func(typ websocket.MessageType, b []byte) error {
 		wctx, done := context.WithTimeout(ctx, writeWait)
 		defer done()
-		err := c.ws.Write(wctx, typ, b)
-		if typ == websocket.MessageText {
-			lastText = time.Now()
-		}
-		return err
+		return c.ws.Write(wctx, typ, b)
 	}
 	if err := send(websocket.MessageText, u.hub.message(&st, topics, c.epoch, &firstInfo{c.sess.id, c.sess.screen})); err != nil {
 		return err
@@ -357,6 +384,15 @@ func (c *conn) write(ctx context.Context) error {
 			}
 			continue // its new topics go first
 		}
+		// A pong answers the newest ping: after any state that was pending
+		// (sent above) and ahead of frames (decision F3b.8).
+		if n := c.pinged.Load(); n > c.answered {
+			c.answered = n
+			if err := send(websocket.MessageText, c.pong(n, u.clock.ms())); err != nil {
+				return err
+			}
+			continue
+		}
 
 		var fr *frames.Frame
 		var feedReady <-chan struct{}
@@ -404,20 +440,11 @@ func (c *conn) write(ctx context.Context) error {
 				continue
 			}
 		}
-		// The heartbeat: something at least every beatEvery, so a client
-		// can tell a quiet house from a dead link.
-		beat := time.Until(lastText.Add(beatEvery))
-		if beat <= 0 {
-			if err := send(websocket.MessageText, beatMessage(u.clock.ms())); err != nil {
-				return err
-			}
-			continue
+		var wake <-chan time.Time
+		if wait > 0 {
+			timer.Reset(wait)
+			wake = timer.C
 		}
-		if wait <= 0 || beat < wait {
-			wait = beat
-		}
-		timer.Reset(wait)
-		wake := timer.C
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -428,7 +455,7 @@ func (c *conn) write(ctx context.Context) error {
 		case w := <-c.watch:
 			pending = &w // acted on at the top, after any state
 		}
-		if !timer.Stop() {
+		if wake != nil && !timer.Stop() {
 			select {
 			case <-timer.C:
 			default:
@@ -467,7 +494,7 @@ func (c *conn) resubscribe(sub *subscription) {
 
 // watching is the answer to a watch.
 func (c *conn) watching(topics []string, sub *subscription) WatchingMessage {
-	w := WatchingMessage{Type: "watching", At: c.ui.clock.ms(), Gen: sub.gen, Topics: topics, FPS: sub.fps, Show: sub.show,
+	w := WatchingMessage{Type: "watching", Gen: sub.gen, Topics: topics, FPS: sub.fps, Show: sub.show,
 		Count: frames.Count(sub.ranges), Ranges: make([][2]int32, 0, len(sub.ranges)), Unknown: sub.unknown}
 	if w.Show == "" {
 		w.Show = "house"

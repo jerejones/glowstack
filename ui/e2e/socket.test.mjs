@@ -45,7 +45,10 @@ function sockets(page) {
 /** connected waits for the gate to be live and the page's nth socket's first message. */
 async function connected(page, firsts, n) {
   await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true', null, { timeout: 20_000 });
-  while (firsts.length < n) await page.waitForTimeout(20);
+  for (const until = Date.now() + 20_000; firsts.length < n; ) {
+    if (Date.now() > until) throw new Error(`no socket number ${n} (${firsts.length} so far)`);
+    await page.waitForTimeout(20);
+  }
   return firsts[n - 1];
 }
 
@@ -106,9 +109,12 @@ test('a link that goes silent, with nothing closed, is noticed and comes back', 
     assert.equal(await page.locator('[data-gate]').first().getAttribute('data-live'), 'false');
     px.thaw();
     await page.evaluate(() => dispatchEvent(new Event('online')));
-    const b = await connected(page, firsts, 2);
+    // Back: either on the same socket, whose pings are answered again, or
+    // on a new one with the same session.
+    await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true', null, { timeout: 20_000 });
+    const b = firsts.at(-1);
     assert.equal(b.session, a.session, 'the same session');
-    assert.ok(b.epoch > a.epoch, 'a new epoch');
+    assert.ok(firsts.length === 1 || b.epoch > a.epoch, 'a new socket has a new epoch');
   } finally {
     await ctx.close();
   }

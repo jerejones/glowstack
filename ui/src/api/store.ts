@@ -19,9 +19,10 @@ export type Status =
   | { kind: 'connecting' }
   | { kind: 'open' }
   /**
-   * Checking: the socket is open but the page resumed (shown again, woken,
-   * its clocks disagreeing) and has read nothing since, so it can't prove
-   * the link is alive. Nothing may be sent until a message is read.
+   * Checking: the socket is open but has no answer to a ping sent since
+   * its last uncertainty (a new socket, a resume, the page shown, a late
+   * check, a clock jump), or the newest is 3 s old. Controls are off and
+   * nothing may be sent; nothing else changes. At most 1.5 s, then Lost.
    */
   | { kind: 'checking' }
   /**
@@ -89,9 +90,10 @@ export function createStore(): Store {
     apply(msg) {
       if (msg.first) {
         // A new socket: every watched topic, whole. What the old socket
-        // left is dropped, so nothing stale survives a reconnect.
+        // left is dropped, so nothing stale survives a reconnect. It is
+        // Checking until the socket counts a pong (api/socket.ts).
         set({
-          ...snap, status: { kind: 'open' }, v: msg.v, gen: msg.gen, epoch: msg.epoch,
+          ...snap, status: { kind: 'checking' }, v: msg.v, gen: msg.gen, epoch: msg.epoch,
           session: msg.session ?? snap.session, screen: msg.screen ?? snap.screen, topics: { ...msg.topics },
         });
         return;

@@ -273,72 +273,62 @@ var (
 		Fix: "Check what the lights show now, and try again."}
 )
 
-// How fresh a command must be (Freshness, decision F3b.10). All three are
-// durations on monotonic clocks. commandMaxAge caps the age of the
-// screen's view when the command arrives, on the server's clock alone, so
-// no client clock can stretch it. commandLate bounds the press to the
-// arrival, using the client's monotonic Ago. clientSilent is how long a
-// screen may have heard nothing and still count as connected (SILENT_MS
-// in socket.ts).
+// How fresh a command must be (Freshness, decision F3b.10), on monotonic
+// clocks. commandMaxAge is how long after the pong it names a command may
+// still change anything, on the hub's clock alone: a press comes after its
+// pong arrived, so no client clock can stretch it. clientGate is the
+// screen's own limit (GATE_MS in socket.ts): a stamp whose ping was sent
+// that long before the press is one the screen should not have sent.
 const (
 	commandMaxAge = 4 * time.Second
-	commandLate   = 3 * time.Second
-	clientSilent  = 4 * beatEvery
+	clientGate    = 3 * time.Second
 )
 
 // admit is the command gate (plan 3.2, "Commands"), for the command id
-// sent under epoch by session s, pressed when the screen was as fresh as
-// f, arriving at now on the server's clock (serverClock.ms). It is checked
-// in this order:
+// sent under epoch by session s with stamp f, arriving at now on the hub's
+// clock (serverClock.ms). It is checked in this order:
 //
 //  1. An id already remembered gets its first reply again, whatever the
 //     epoch or the time: "Try again" can never do a thing twice.
 //  2. A session with no socket, or a command from an older socket, is
 //     refused as stale.
-//  3. A command whose view of the server is more than commandMaxAge old
-//     on the server's clock, or that took more than commandLate from the
-//     press, or was pressed after clientSilent of hearing nothing, is
-//     refused as stale: a change is never applied late, even when the
-//     socket and its epoch outlived the outage that delayed it.
+//  3. A stamp that does not name a pong this socket sent, whose Ago is
+//     negative or clientGate or more, or for which commandMaxAge has
+//     passed since its pong, is refused as stale: a change is never applied
+//     late, even when the socket and its epoch outlived the outage that
+//     delayed it.
 //
 // A refusal is never remembered, so trying again with the same id (under
 // the new epoch, with a new stamp) can still succeed. The command runs only
-// when admit returns neither a reply nor an error, and remember keeps its
-// reply if it took effect.
-func (t *sessions) admit(s *session, epoch uint64, id string, f Freshness, now int64) (reply []byte, refused *ErrorDetail) {
+// when admit returns neither a reply nor an error, and must be done by
+// deadline (the hub's clock): F5a checks it again at the moment it makes
+// the change. remember keeps its reply if it took effect.
+func (t *sessions) admit(s *session, epoch uint64, id string, f Freshness, now int64) (reply []byte, deadline int64, refused *ErrorDetail) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if r, ok := s.replies[id]; ok && id != "" {
-		return r, nil
+		return r, 0, nil
 	}
 	if t.byID[s.id] != s {
-		return nil, &errNoSession
+		return nil, 0, &errNoSession
 	}
-	if s.conn == nil || epoch != s.epoch {
-		return nil, &errStale
+	c := s.conn
+	if c == nil || epoch != s.epoch {
+		return nil, 0, &errStale
 	}
-	if late(f, now) {
-		return nil, &errLate
+	if late(f, now) || !c.sentPong(f.N, f.At) {
+		return nil, 0, &errLate
 	}
-	return nil, nil
+	return nil, f.At + commandMaxAge.Milliseconds(), nil
 }
 
-// late reports whether a command stamped f is too old at now, both on the
-// server's monotonic clock. now - Heard is how old the screen's view is,
-// counting the message's own transit, the time to the press and the
-// command's transit: it is measured by the server alone, so whatever the
-// client's clocks did, nothing older than commandMaxAge is applied. Ago is
-// the client's monotonic reading from the message to the press, so
-// now - Heard - Ago is the press to the arrival, plus the message's
-// transit: never an underestimate. A stamp that makes no sense fails
-// closed.
+// late reports whether a command stamped f is outside the gate's limits at
+// now, on the hub's clock. A stamp that makes no sense fails closed.
 func late(f Freshness, now int64) bool {
 	switch {
-	case f.Heard <= 0, f.Heard > now, f.Ago < 0, f.Ago > clientSilent.Milliseconds():
+	case f.N == 0, f.At <= 0, f.At > now, f.Ago < 0, f.Ago >= clientGate.Milliseconds():
 		return true
-	case now-f.Heard > commandMaxAge.Milliseconds():
-		return true
-	case now-f.Heard-f.Ago > commandLate.Milliseconds():
+	case now-f.At > commandMaxAge.Milliseconds():
 		return true
 	}
 	return false

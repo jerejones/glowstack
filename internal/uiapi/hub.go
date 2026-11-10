@@ -39,7 +39,6 @@ const keepChanges = 256
 type hub struct {
 	build func(string) any
 	gen   func() uint64
-	at    func() int64 // the server's monotonic clock (serverClock.ms)
 	src   func(journal.By) Source
 
 	updating sync.Mutex // one update at a time
@@ -62,8 +61,8 @@ type topicData struct {
 	raw json.RawMessage
 }
 
-func newHub(build func(string) any, gen func() uint64, at func() int64, src func(journal.By) Source) *hub {
-	h := &hub{build: build, gen: gen, at: at, src: src, topics: map[string]topicData{},
+func newHub(build func(string) any, gen func() uint64, src func(journal.By) Source) *hub {
+	h := &hub{build: build, gen: gen, src: src, topics: map[string]topicData{},
 		ready: make(chan struct{}), dirty: map[string]bool{}, wake: make(chan struct{}, 1)}
 	h.mark(allTopics...)
 	h.update()
@@ -239,8 +238,6 @@ func (h *hub) message(s *sent, watched []string, epoch uint64, first *firstInfo)
 	var b bytes.Buffer
 	b.WriteString(`{"type":"state","v":`)
 	b.WriteString(strconv.FormatUint(h.v, 10))
-	b.WriteString(`,"at":`)
-	b.WriteString(strconv.FormatInt(h.at(), 10))
 	b.WriteString(`,"gen":`)
 	gen := uint64(0)
 	if d, ok := h.topics[topicServer]; ok {

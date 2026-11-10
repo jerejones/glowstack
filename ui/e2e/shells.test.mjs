@@ -365,10 +365,11 @@ test('losing the link: "Reconnecting…", the screen goes stale, the tabs stay l
     await page.evaluate(() => dispatchEvent(new Event('online'))); // try now rather than at the end of the wait
     await page.waitForFunction(() => document.querySelector('[role=status]')?.textContent === '');
     assert.equal(await page.locator('[data-stale]').count(), 0, 'back to live');
-    // On the way back the page asks for its session and says what it
-    // watches; nothing that changes the lights.
+    // On the way back the page asks for its session, says what it
+    // watches and pings to see the link is live; nothing that changes the
+    // lights.
     assert.deepEqual(posts.filter((u) => !u.endsWith('/api/ui/v1/sessions')), []);
-    assert.deepEqual([...new Set(link.sent.slice(before).map((m) => m.type))].filter((t) => t !== 'watch' && t !== 'ack'), []);
+    assert.deepEqual([...new Set(link.sent.slice(before).map((m) => m.type))].filter((t) => !['watch', 'ack', 'ping'].includes(t)), []);
   } finally {
     await ctx.close();
   }

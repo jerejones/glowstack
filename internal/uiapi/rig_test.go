@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -179,7 +180,7 @@ type client struct {
 	watch  []WatchingMessage
 	frames []received[[]byte]
 	closed error
-	beats  int
+	pongs  []PongMessage
 	ack    bool // acknowledge each frame
 	wake   chan struct{}
 }
@@ -243,8 +244,10 @@ func dialClient(t *testing.T, url string) (*client, error) {
 					t.Errorf("state message: %v\n%s", err, b)
 				}
 				c.states = append(c.states, received[StateMessage]{now, m})
-			case "beat":
-				c.beats++
+			case "pong":
+				var p PongMessage
+				_ = json.Unmarshal(b, &p)
+				c.pongs = append(c.pongs, p)
 			case "watching":
 				var m WatchingMessage
 				_ = json.Unmarshal(b, &m)
@@ -362,4 +365,20 @@ func newSiteAppAt(t *testing.T, dir string) *app.App {
 	}
 	t.Cleanup(func() { _ = a.Close() })
 	return a
+}
+
+// pongFor waits for the pong to ping n.
+func (c *client) pongFor(n uint64) PongMessage {
+	c.t.Helper()
+	var p PongMessage
+	c.until(5*time.Second, fmt.Sprintf("the pong to ping %d", n), func() bool {
+		for _, q := range c.pongs {
+			if q.N == n {
+				p = q
+				return true
+			}
+		}
+		return false
+	})
+	return p
 }

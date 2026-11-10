@@ -14,22 +14,25 @@
 //     that one is kept from then on.
 //  3. Send the screen's watch again on every new socket, and acknowledge
 //     each frame as it arrives: the server sends the next only then.
-//  4. The server sends a text message at least every second (a heartbeat
-//     when there is nothing else), each with its clock. When the client
-//     has heard nothing for 4 seconds (a phone that walked out of Wi-Fi
-//     range, one that slept, a proxy that hung) it takes the link for dead
-//     and closes it. A command carries stamp(), so the server refuses one
-//     that took too long to arrive.
+//  4. The link is live only on an answer to a question this screen asked
+//     (section 8, decision F3b.8): it pings, numbered, every 0.5 s and at
+//     once on every uncertainty, and only the hub's pong to a ping sent
+//     after the last uncertainty counts, dated from when that ping was
+//     sent. Reading any other message, or a pong to an older ping, proves
+//     nothing. The gate is open while the newest counted ping was sent less
+//     than 3 s ago; otherwise the screen is Checking, and after 1.5 s of
+//     that, Lost. It keeps asking on the same socket, and after 5 s more
+//     of Lost with no answer it closes the socket and starts again.
 //  5. When the socket closes, the store says so at once and the client
 //     tries again 1, 2, 4, 8, then every 10 seconds, or at once when the
-//     page is shown again or the device comes back online (nudge). Nothing
-//     is queued while it is closed: commands made under the old epoch are
-//     refused by the server and the screen asks the person again.
+//     page is shown again or the device comes back online. Nothing is
+//     queued while it is closed, and a command carries stamp(), so the hub
+//     refuses one outside its deadline (F3b.10).
 
 import { apiURL } from './base.ts';
 import { frameSeq, parseFrame, type Frame } from './frames.ts';
 import type { Store } from './store.ts';
-import type { FrameWatch, Freshness, SessionReply, StateMessage, Topics, WatchingMessage } from './types.gen.ts';
+import type { FrameWatch, Freshness, PongMessage, SessionReply, StateMessage, Topics, WatchingMessage } from './types.gen.ts';
 
 /** Close codes the server ends a socket with (uiapi socket.go). */
 export const CLOSE_NO_SESSION = 4404;
@@ -39,28 +42,29 @@ export const CLOSE_TOO_MANY = 4429;
 /** The waits between tries, in ms; the last repeats. */
 export const RETRY_MS = [1000, 2000, 4000, 8000, 10000];
 
+/** How often the client pings while nothing else asks it to. */
+export const PING_MS = 500;
+/** The gate is open while the newest counted ping was sent less than this ago. */
+export const GATE_MS = 3000;
+/** How long the screen may be Checking before it is Lost. */
+export const CHECKING_MS = 1500;
 /**
- * How long the client waits without hearing anything before it takes the
- * link for dead. The server says something at least every second (a
- * heartbeat when there is nothing else), so this is four missed beats.
+ * How long it may be Lost on this socket, still asking, before it closes
+ * the socket and starts again. Lost is what the screen says; a counted
+ * pong on the same socket opens it again (a slow link's first answers).
  */
-export const SILENT_MS = 4000;
-/** How often it checks. */
+export const RESTART_MS = 5000;
+/** How often the client checks; a check more than LATE_CHECK_MS after the last is an uncertainty. */
 export const WATCHDOG_MS = 250;
-/**
- * After the page resumes (shown again, woken, or a pause longer than
- * SILENT_MS between checks), messages that came while it was stopped may
- * not have been read yet: the link gets this long to be heard before it
- * counts as lost. It is granted once, then spent until a message is read.
- */
-export const RESUME_GRACE_MS = 2000;
+export const LATE_CHECK_MS = 1000;
 /**
  * The wall clock running this much further than the monotonic clock
  * between two checks means the device slept with its monotonic clock
- * stopped, or the clock was set forward: either way, what the page knows
- * is unproven until a message is read (a resume).
+ * stopped, or the clock was set forward: an uncertainty.
  */
 export const TRIPWIRE_MS = 2000;
+/** How long a new socket has to open before it counts as a failed try. */
+export const HANDSHAKE_MS = 5000;
 /** How long the request for a session may take before it counts as a failed try. */
 export const SESSION_LIMIT_MS = 5000;
 
@@ -118,19 +122,16 @@ export interface Connection {
   /** nudge tries again at once, if the connection is lost (the device is online). */
   nudge(): void;
   /**
-   * wake says the page has resumed (shown again, pageshow, resume): what
-   * it knows is unproven until a message is read, the link gets its one
-   * grace, and a lost connection tries again at once.
+   * wake says the page has resumed (shown again, pageshow, resume): an
+   * uncertainty, so the gate shuts until a ping sent now is answered, and
+   * a lost connection tries again at once.
    */
   wake(): void;
   /**
-   * stamp is how fresh this screen's view is, for a command pressed now:
-   * the server's clock in the newest text message read, and how long ago
-   * it was read on the page's monotonic clock. Every command carries it,
-   * read at the press (decision F3b.10), and the server refuses one that
-   * arrives too late. It is null whenever the page can't prove it heard
-   * the server within SILENT_MS: not open, a silent link, or a resume with
-   * no message read since. Then nothing may be sent.
+   * stamp is a command's stamp, read at the press (decision F3b.10): the
+   * newest counted pong (its ping's number and the hub's time) and how
+   * long ago, on the page's monotonic clock, that ping was sent. It is
+   * null unless the gate is open, checked now: then nothing may be sent.
    */
   stamp(): Freshness | null;
   /** close ends the connection for good. */
@@ -168,28 +169,24 @@ function save(storage: ConnectOptions['storage'], s: Saved) {
   }
 }
 
-/** Timing is one socket's record, on the monotonic clock (docs/architecture.md, "The socket", section 8). */
-interface Timing {
+/** Liveness is one socket's evidence, on the monotonic clock (docs/architecture.md, "The socket", section 8). */
+interface Liveness {
   sock: SocketLike;
-  /** When the last message was read, or the socket made or opened. Only a real message moves it. */
-  rxAt: number;
-  /**
-   * The order of the last resume and the last message read, by a counter
-   * (not a time, which can tie): nothing is proven while the resume is the
-   * later of the two.
-   */
-  resumeSeq: number;
-  rxSeq: number;
-  /** The end of the one resume grace, while it runs. */
-  graceUntil: number | null;
-  /** Whether the grace was used since the last message read. */
-  graceSpent: boolean;
-  /** The last check, on both clocks, to see a pause and the tripwire. */
+  /** The number the next ping gets, and when each recent one was sent. */
+  next: number;
+  sent: Map<number, number>;
+  lastPing: number;
+  /** Only a pong to a ping numbered at least this counts. */
+  floor: number;
+  /** The newest counted pong, and when its ping was sent. */
+  counted: { n: number; at: number; sent: number } | null;
+  /** When the screen began Checking (and so, 1.5 s later, Lost), or null while open. */
+  checkingSince: number | null;
+  /** The last check, on both clocks, to see a late check and the tripwire. */
   checkMono: number;
   checkWall: number;
-  /** The server's clock in the newest text message, and when that was read. */
-  serverAt: number;
-  serverHeard: number;
+  /** Whether this socket's first state has come; the gate opens only after it. */
+  first: boolean;
 }
 
 /** connect starts the connection and keeps it up until close. */
@@ -209,8 +206,7 @@ export function connect(o: ConnectOptions): Connection {
   let timer: unknown = null;
   let closed = false;
   let asking: AbortController | null = null; // the request for a session under way
-  let cur: Timing | null = null; // the current socket's timing
-  let events = 0; // orders resumes against messages read
+  let cur: Liveness | null = null; // the current socket's evidence
 
   const retry = (ms?: number, tooMany?: string) => {
     if (closed) return;
@@ -221,39 +217,6 @@ export function connect(o: ConnectOptions): Connection {
     const since = was.kind === 'lost' ? was.since : wall();
     o.store.setStatus(tooMany ? { kind: 'lost', since, tooMany } : { kind: 'lost', since });
     timer = later(start, wait);
-  };
-
-  // resumed: the page was stopped, or its clocks disagree. Nothing is
-  // proven until a message is read after now, and the link gets its one
-  // grace (spent until a message is read).
-  const resumed = (tm: Timing, t: number) => {
-    tm.resumeSeq = ++events;
-    if (!tm.graceSpent) {
-      tm.graceUntil = t + RESUME_GRACE_MS;
-      tm.graceSpent = true;
-    }
-    if (o.store.getSnapshot().status.kind === 'open') o.store.setStatus({ kind: 'checking' });
-  };
-
-  // look notes a check at t: a gap longer than SILENT_MS since the last
-  // one, or the wall clock running TRIPWIRE_MS ahead of the monotonic
-  // clock, is a resume. A late check alone is not: timers run late in a
-  // throttled page while messages are still read on time.
-  const look = (tm: Timing, t: number) => {
-    const w = wall();
-    const gap = t - tm.checkMono;
-    if (gap > SILENT_MS || w - tm.checkWall - gap > TRIPWIRE_MS) resumed(tm, t);
-    tm.checkMono = t;
-    tm.checkWall = w;
-  };
-
-  // received: a real message was read. Only this moves rxAt.
-  const received = (tm: Timing) => {
-    tm.rxAt = mono();
-    tm.rxSeq = ++events;
-    tm.graceUntil = null;
-    tm.graceSpent = false;
-    if (o.store.getSnapshot().status.kind === 'checking') o.store.setStatus({ kind: 'open' });
   };
 
   // lost forgets the socket, if it is still the current one.
@@ -267,6 +230,62 @@ export function connect(o: ConnectOptions): Connection {
 
   const sendWatch = () => {
     if (ws && ready && watch) ws.send(JSON.stringify({ type: 'watch', topics: watch.topics ?? ALL_TOPICS, frames: watch.frames }));
+  };
+
+  // ping asks the hub, numbered, and remembers when.
+  const ping = (lv: Liveness, t: number) => {
+    if (ws !== lv.sock || !ready) return;
+    const n = lv.next++;
+    lv.sent.set(n, t);
+    if (lv.sent.size > 64) lv.sent.delete(lv.sent.keys().next().value!);
+    lv.lastPing = t;
+    lv.sock.send(JSON.stringify({ type: 'ping', n }));
+  };
+
+  const live = (lv: Liveness, t: number) => lv.first && lv.counted !== null && t - lv.counted.sent < GATE_MS;
+
+  // checking shuts the gate; the 1.5 s start when it first shuts, and
+  // further uncertainty does not restart them.
+  const checking = (lv: Liveness, t: number) => {
+    if (lv.checkingSince === null) lv.checkingSince = t;
+    if (o.store.getSnapshot().status.kind === 'open') o.store.setStatus({ kind: 'checking' });
+  };
+
+  // uncertain: a new socket, a resume, the page shown, a late check, the
+  // tripwire. The evidence no longer counts: the floor rises to the ping
+  // sent now, and only its answer, or a later one's, opens the gate.
+  const uncertain = (lv: Liveness, t: number) => {
+    lv.floor = lv.next;
+    lv.counted = null;
+    checking(lv, t);
+    ping(lv, t);
+  };
+
+  // observe notes a check at t: late, or with the wall clock run ahead, it
+  // is an uncertainty.
+  const observe = (lv: Liveness, t: number) => {
+    const w = wall();
+    const gap = t - lv.checkMono;
+    const late = gap > LATE_CHECK_MS || w - lv.checkWall - gap > TRIPWIRE_MS;
+    lv.checkMono = t;
+    lv.checkWall = w;
+    if (late) uncertain(lv, t);
+  };
+
+  // pong: the hub answered. It counts only for a ping this socket sent at
+  // or above the floor.
+  const pong = (lv: Liveness, p: PongMessage) => {
+    const sentAt = lv.sent.get(p.n);
+    if (sentAt === undefined || p.n < lv.floor) return;
+    if (lv.counted === null || p.n > lv.counted.n) lv.counted = { n: p.n, at: p.at, sent: sentAt };
+    if (live(lv, mono())) {
+      lv.checkingSince = null;
+      const k = o.store.getSnapshot().status.kind;
+      if (k === 'checking' || k === 'lost') {
+        tries = 0;
+        o.store.setStatus({ kind: 'open' });
+      }
+    }
   };
 
   async function start() {
@@ -307,23 +326,41 @@ export function connect(o: ConnectOptions): Connection {
     ws = sock;
     ready = false;
     const made = mono();
-    const tm: Timing = { sock, rxAt: made, resumeSeq: 0, rxSeq: 0, graceUntil: null, graceSpent: false, checkMono: made, checkWall: wall(), serverAt: 0, serverHeard: 0 };
-    cur = tm;
-    // The watchdog: a socket nothing has been read from for SILENT_MS is
-    // dead, whatever the browser says. It runs from the time the socket is
-    // made, so a handshake that hangs is caught too. Every duration is on
-    // the monotonic clock, so no clock adjustment moves it; only a real
-    // message moves rxAt, and the resume grace runs once.
+    const lv: Liveness = { sock, next: 1, sent: new Map(), lastPing: made, floor: 1, counted: null, checkingSince: null,
+      checkMono: made, checkWall: wall(), first: false };
+    cur = lv;
+    // The check: pings on time, shuts the gate when the evidence is 3 s
+    // old, and calls the link lost after 1.5 s of Checking (or a socket
+    // that has not opened in HANDSHAKE_MS). Every duration is on the
+    // monotonic clock; only a counted pong is evidence.
     const check = () => {
       if (ws !== sock || closed) return;
       const t = mono();
-      look(tm, t);
-      const grace = tm.graceUntil !== null && t <= tm.graceUntil;
-      if (t - tm.rxAt > SILENT_MS && !grace) {
+      if (!ready) {
+        if (t - made > HANDSHAKE_MS) {
+          lost(sock);
+          sock.close();
+          retry();
+          return;
+        }
+        later(check, WATCHDOG_MS);
+        return;
+      }
+      observe(lv, t);
+      if (t - lv.lastPing >= PING_MS) ping(lv, t);
+      if (!live(lv, t)) checking(lv, t);
+      const unanswered = lv.checkingSince === null ? 0 : t - lv.checkingSince;
+      if (unanswered >= CHECKING_MS + RESTART_MS) {
+        // Lost, and still no answer on this socket: start again.
         lost(sock);
         sock.close();
         retry();
         return;
+      }
+      if (unanswered >= CHECKING_MS && o.store.getSnapshot().status.kind !== 'lost') {
+        // Lost: the house grays and the bar says so. The socket keeps
+        // asking; a counted pong opens it again.
+        o.store.setStatus({ kind: 'lost', since: wall() });
       }
       later(check, WATCHDOG_MS);
     };
@@ -332,12 +369,14 @@ export function connect(o: ConnectOptions): Connection {
     sock.onopen = () => {
       if (ws !== sock) return;
       ready = true;
-      received(tm);
+      const t = mono();
+      lv.checkMono = t;
+      lv.checkWall = wall();
       sendWatch();
+      uncertain(lv, t); // a new socket: Checking until a pong
     };
     sock.onmessage = (ev) => {
       if (ws !== sock) return;
-      received(tm);
       if (ev.data instanceof ArrayBuffer) {
         // Acknowledge at once: the server sends no next frame until then.
         sock.send(JSON.stringify({ type: 'ack', frame: frameSeq(ev.data) }));
@@ -346,15 +385,11 @@ export function connect(o: ConnectOptions): Connection {
         return;
       }
       if (typeof ev.data !== 'string') return;
-      let msg: { type?: string; at?: number };
+      let msg: { type?: string };
       try {
-        msg = JSON.parse(ev.data) as { type?: string; at?: number };
+        msg = JSON.parse(ev.data) as { type?: string };
       } catch {
         return;
-      }
-      if (typeof msg.at === 'number' && msg.at > 0) {
-        tm.serverAt = msg.at;
-        tm.serverHeard = tm.rxAt;
       }
       if (msg.type === 'state') {
         const st = msg as StateMessage;
@@ -367,6 +402,12 @@ export function connect(o: ConnectOptions): Connection {
           }
         }
         o.store.apply(st);
+        if (st.first) {
+          lv.first = true;
+          checking(lv, mono()); // the first state is not evidence: a pong is
+        }
+      } else if (msg.type === 'pong') {
+        pong(lv, msg as PongMessage);
       } else if (msg.type === 'watching') {
         o.onWatching?.(msg as WatchingMessage);
       }
@@ -417,19 +458,16 @@ export function connect(o: ConnectOptions): Connection {
       sendWatch();
     },
     stamp() {
-      const tm = cur;
-      if (closed || !tm || ws !== tm.sock || !ready) return null;
+      const lv = cur;
+      if (closed || !lv || ws !== lv.sock || !ready) return null;
       const t = mono();
-      look(tm, t); // a press after a sleep or a clock jump proves nothing
-      if (o.store.getSnapshot().status.kind !== 'open') return null;
-      if (tm.resumeSeq > tm.rxSeq) return null;
-      const ago = t - tm.serverHeard;
-      if (tm.serverAt <= 0 || t - tm.rxAt > SILENT_MS || ago > SILENT_MS || ago < 0) return null;
-      return { heard: tm.serverAt, ago: Math.round(ago) };
+      observe(lv, t); // a press after a sleep or a clock jump proves nothing
+      if (!live(lv, t) || o.store.getSnapshot().status.kind !== 'open' || lv.counted === null) return null;
+      return { n: lv.counted.n, at: lv.counted.at, ago: Math.round(t - lv.counted.sent) };
     },
     wake() {
-      const tm = cur;
-      if (tm && ws === tm.sock && !closed) resumed(tm, mono());
+      const lv = cur;
+      if (lv && ws === lv.sock && ready && !closed) uncertain(lv, mono());
       nudge();
     },
     nudge,

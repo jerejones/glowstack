@@ -8,14 +8,14 @@ import { createStore } from './store.ts';
 import type { Change, StateMessage } from './types.gen.ts';
 
 const house = (ids: string[]) => ({ looks: ids.map((id) => ({ id })) }) as unknown as NonNullable<StateMessage['topics']['house']>;
-const msg = (m: Partial<StateMessage>): StateMessage => ({ type: 'state', at: 1, v: 1, gen: 0, epoch: 1, topics: {}, changes: [], ...m });
+const msg = (m: Partial<StateMessage>): StateMessage => ({ type: 'state', v: 1, gen: 0, epoch: 1, topics: {}, changes: [], ...m });
 
-test('the first message replaces everything and opens the store', () => {
+test('the first message replaces everything; the store is Checking until the socket counts a pong', () => {
   const s = createStore();
   assert.equal(s.getSnapshot().status.kind, 'connecting');
   s.apply(msg({ first: true, v: 5, epoch: 1, session: 'S', screen: 's1', topics: { house: house(['1']), looks: { looks: [] } } }));
   let snap = s.getSnapshot();
-  assert.deepEqual([snap.status.kind, snap.v, snap.epoch, snap.session, snap.screen], ['open', 5, 1, 'S', 's1']);
+  assert.deepEqual([snap.status.kind, snap.v, snap.epoch, snap.session, snap.screen], ['checking', 5, 1, 'S', 's1']);
   assert.ok(snap.topics.looks);
   // A reconnect: what the old socket left goes.
   s.apply(msg({ first: true, v: 9, epoch: 2, session: 'S', screen: 's1', topics: { house: house([]) } }));
@@ -56,7 +56,7 @@ test('lost, and back', () => {
   s.setStatus({ kind: 'lost', since: 900 });
   assert.deepEqual(s.getSnapshot().status, { kind: 'lost', since: 900 });
   s.apply(msg({ first: true, epoch: 2 }));
-  assert.equal(s.getSnapshot().status.kind, 'open');
+  assert.equal(s.getSnapshot().status.kind, 'checking');
   s.setSessionLost(true);
   assert.equal(s.getSnapshot().sessionLost, true);
 });

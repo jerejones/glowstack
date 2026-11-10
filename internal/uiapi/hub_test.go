@@ -19,8 +19,7 @@ func TestChangeIsPublishedWithItsEffect(t *testing.T) {
 	for _, tp := range allTopics {
 		content[tp] = "0"
 	}
-	h := newHub(func(tp string) any { return content[tp] }, func() uint64 { return 0 },
-		func() int64 { return 1 }, func(b journal.By) Source { return Source{Kind: string(b.Kind), Label: b.Name()} })
+	h := newHub(func(tp string) any { return content[tp] }, func() uint64 { return 0 }, func(b journal.By) Source { return Source{Kind: string(b.Kind), Label: b.Name()} })
 	for _, c := range []struct {
 		what  journal.What
 		topic string
