@@ -56,7 +56,7 @@ test('text is drawn in the shipped fonts, fetched from this host only', { skip }
       await t.test(`${vp.name}: ${path}`, async () => {
         const { ctx, page, seen } = await open(vp, gs.url + path);
         try {
-          if (path === '/v2/') await page.getByRole('status').filter({ hasText: 'Connected' }).waitFor();
+          if (path === '/v2/') await page.locator('main h1').waitFor();
           else await page.getByText('Loaded fonts, all from this server: Inter').waitFor();
           assert.deepEqual(await rendered(page, 'h1'), ['Red Hat Display']);
           assert.deepEqual(await rendered(page, 'p'), ['Inter']);

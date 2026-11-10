@@ -1,0 +1,65 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* The tab bar stays at the bottom of the column, over whatever scrolls
+ * under it. Its fill is a gradient that is solid page from 40% down, where
+ * the labels are: the quietest text keeps 4.5 to 1 there whatever is lit
+ * behind the top edge (F1b review 1, N6). Below it, the home indicator's
+ * safe area. */
+.bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  justify-content: space-around;
+  gap: var(--space-8);
+  padding: var(--space-6) var(--space-24) max(var(--space-12), env(safe-area-inset-bottom));
+  background: linear-gradient(to bottom, var(--bar), var(--bg) 40%);
+  border-top: 1px solid var(--line); /* not text: the bar's top hairline */
+  backdrop-filter: blur(16px); /* not text: blurs what scrolls under the bar's clear top, never the labels */
+}
+
+.tab {
+  flex: 0 1 96px;
+  min-width: 64px;
+  min-height: 50px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-4);
+  border-radius: var(--radius-16);
+  color: var(--t3);
+  text-decoration: none;
+  transition:
+    background-color var(--dur-step),
+    transform var(--dur-step);
+}
+
+.label {
+  font-family: var(--text);
+  font-weight: var(--weight-semibold);
+  font-size: var(--type-cap-size);
+  line-height: var(--type-cap-line);
+  text-align: center;
+}
+
+/* Where I am: brighter words, a heavier icon. No check. */
+.tab[aria-current='page'] {
+  color: var(--t1);
+}
+
+.tab[aria-current='page'] svg {
+  stroke-width: 2;
+}
+
+.tab[data-hovered] {
+  background: var(--s1);
+}
+
+.tab[data-pressed] {
+  background: var(--s2);
+  transform: scale(var(--press-scale));
+}

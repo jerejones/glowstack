@@ -1,0 +1,226 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* Loading shapes: the screen's own parts in gray, at their real sizes. */
+
+.shape {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  padding: var(--space-8) var(--space-16) var(--space-24);
+  min-width: 0;
+}
+
+.stage {
+  height: 240px;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+}
+
+.house {
+  width: min(100%, 320px);
+  height: auto;
+  stroke: var(--line2); /* not text: the gray outline of the house while it loads */
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.line {
+  display: block;
+  height: 12px;
+  border-radius: var(--radius-6);
+  background: var(--s2);
+}
+
+.s {
+  width: 30%;
+}
+
+.m {
+  width: 55%;
+}
+
+.l {
+  width: 80%;
+}
+
+.between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-16);
+}
+
+.between .line {
+  width: 112px;
+}
+
+.cards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-24);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--space-16);
+  height: 104px;
+  padding: 0 var(--space-24);
+  border-radius: var(--radius-20);
+  background: var(--s1);
+  border: 1px solid var(--line); /* not text: a card's hairline */
+}
+
+.strip {
+  display: block;
+  height: 20px;
+  border-radius: var(--radius-10);
+  background: var(--s2);
+}
+
+.pills {
+  display: flex;
+  gap: var(--space-8);
+  overflow: hidden;
+}
+
+.pill {
+  flex: none;
+  width: 92px;
+  height: 32px;
+  border-radius: var(--radius-pill);
+  background: var(--s2);
+}
+
+.pillTall {
+  flex: none;
+  width: 112px;
+  height: 44px;
+  border-radius: var(--radius-pill);
+  background: var(--s2);
+}
+
+.search {
+  display: block;
+  height: 44px;
+  border-radius: var(--radius-pill);
+  background: var(--s1);
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: var(--space-16);
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  padding: var(--space-8) var(--space-8) var(--space-16);
+  border-radius: var(--radius-20);
+  background: var(--s1);
+}
+
+.thumb {
+  display: block;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-14);
+  background: var(--s2);
+}
+
+.block {
+  display: block;
+  height: 120px;
+  border-radius: var(--radius-20);
+  background: var(--s1);
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-14);
+  height: 56px;
+  border-bottom: 1px solid var(--line); /* not text: the hairline between rows */
+}
+
+.dot {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-pill);
+  background: var(--s2);
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-14);
+  padding: var(--space-16) var(--space-20);
+  border-radius: var(--radius-20);
+  background: var(--s1);
+  border: 1px solid var(--line); /* not text: a panel's hairline */
+}
+
+/* The studio: Looks on the left, the house, the stack along the bottom. */
+.studio,
+.editor {
+  display: grid;
+  grid-template-columns: minmax(240px, 300px) minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  gap: var(--space-16);
+}
+
+.editor {
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 320px);
+}
+
+.stack {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  padding-top: var(--space-16);
+  border-top: 1px solid var(--line2); /* not text: the stack's top edge */
+}
+
+.stackRow {
+  display: grid;
+  grid-template-columns: minmax(120px, 220px) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-16);
+  height: 34px;
+}
+
+.stackRow .line {
+  width: 70%;
+}
+
+.cells {
+  display: block;
+  height: 24px;
+  border-radius: var(--radius-6);
+  background: var(--s1);
+}
+
+/* A Workshop page: the side list, and its cards. */
+.workshop {
+  display: grid;
+  grid-template-columns: minmax(160px, 200px) minmax(0, 1fr);
+  gap: var(--space-24);
+}
+
+.workshop .cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--space-16);
+}

@@ -1,0 +1,78 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+.screen {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.head {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-6);
+  padding: var(--space-16) var(--space-20) var(--space-12);
+}
+
+.screen[data-shell='desktop'] .head {
+  padding: var(--space-16) var(--space-20) var(--space-8);
+}
+
+/* A heading takes focus when its screen arrives, so a screen reader reads
+ * where you are; it is not a control, so it draws no ring. Its words wrap,
+ * never clip. */
+.heading {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.heading:focus {
+  outline: none;
+}
+
+/* "A desk job" and "not found": a name, a line, one way on. */
+.message {
+  align-items: flex-start;
+  gap: var(--space-12);
+  padding: var(--space-48) var(--space-20) var(--space-32);
+  max-width: 560px;
+}
+
+.screen[data-shell='desktop'].message {
+  padding: var(--space-48) var(--space-32);
+}
+
+.line {
+  color: var(--t2);
+  overflow-wrap: anywhere;
+}
+
+/* The gray button (the kit's 52 px button), as a link: it goes somewhere, it changes nothing. */
+.action {
+  margin-top: var(--space-12);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  padding: var(--space-6) var(--space-24);
+  border-radius: var(--radius-pill);
+  background: var(--s3);
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+  text-decoration: none;
+  text-align: center;
+  transition:
+    filter var(--dur-step),
+    transform var(--dur-step);
+}
+
+.action[data-hovered] {
+  filter: var(--hover);
+}
+
+.action[data-pressed] {
+  filter: var(--press);
+  transform: scale(var(--press-scale));
+}

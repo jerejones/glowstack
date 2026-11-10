@@ -1,0 +1,43 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The vocabulary and the shared sentences (the design's "The words"). A
+// sentence more than one screen says lives here, so every screen says it
+// the same way. "Zone", "area" and "run" appear only in the Workshop.
+
+import type { Shell } from './app/routes.ts';
+
+export const WORDS = {
+  product: 'Glowstack',
+
+  /** The main landmarks and the skip link. */
+  tabs: 'Tabs',
+  skip: 'Skip to the screen',
+  close: 'Close',
+  home: 'Glowstack: the studio',
+  theHouse: 'The house',
+
+  /** A screen a later slice builds. */
+  notBuilt: 'This screen is still being built.',
+
+  /** The bar while the screen cannot reach Glowstack, and why controls that change the lights are off. */
+  reconnecting: 'Reconnecting to Glowstack…',
+  reconnectingWhy: (shell: Shell) => `Nothing can be changed from this ${shell === 'phone' ? 'phone' : 'screen'} until it is back.`,
+  connecting: 'Connecting to Glowstack…',
+
+  /** "A desk job": a page the phone does not do. */
+  deskJob: 'This is done at a desk.',
+  backToTonight: 'Back to Tonight',
+
+  /** Not found: an unknown path, or an id that no longer exists. */
+  goTo: (shell: Shell) => (shell === 'phone' ? 'Go to Tonight' : 'Go to the studio'),
+  noPage: 'There’s no page here',
+  noPageWhy: (path: string) => `Glowstack has no page at “/${path}”. The link may be from an older version.`,
+  noPlace: 'There’s no such place',
+  noPlaceWhy: (id: string) => `“${id}” isn’t a place on this house. It may have been renamed or removed since the link was made.`,
+  noStrip: 'There’s no such strip',
+  noStripWhy: (id: string) => `“${id}” isn’t a strip on this house. It may have been renamed or removed since the link was made.`,
+  noView: 'There’s no such view',
+  noViewWhy: (id: string) => `The Workshop has no view called “${id}”.`,
+} as const;

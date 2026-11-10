@@ -1,0 +1,27 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+.deskLoading {
+  min-height: 100dvh;
+}
+
+.topLoading {
+  height: 60px;
+  display: flex;
+  align-items: center;
+  padding: 0 var(--space-20);
+}
+
+.markLoading {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-8);
+  background: var(--s2);
+}
+
+/* The dashboard card is drawn on its own, at most the phone's column wide. */
+.card {
+  max-width: var(--phone-column);
+  margin: 0 auto;
+}

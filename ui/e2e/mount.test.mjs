@@ -4,7 +4,9 @@
 
 // The page loads at /v2/, at a deep path and behind a proxy under
 // /prefix/, at both viewports, and every request it makes stays under the
-// path it was served from (slice F1a). Where Playwright has WebKit, the
+// path it was served from (slice F1a). Since the router (slice F4a)
+// pins <base> at boot, this also proves moving around keeps to the mount
+// (ui/e2e/shells.test.mjs). Where Playwright has WebKit, the
 // same runs there once.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -41,9 +43,10 @@ async function check(browser, ctxOptions, c) {
     const page = await ctx.newPage();
     const seen = watch(page);
     await page.goto(c.page, { waitUntil: 'load' });
-    const status = page.getByRole('status');
-    await status.filter({ hasText: 'Connected to Glowstack' }).waitFor({ timeout: 10_000 });
-    assert.match(await status.innerText(), /in practice: nothing is sent to the lights/);
+    // A screen's heading is drawn, and the app has heard from the server
+    // (the connection's stand-in asks it; api/connection.ts).
+    await page.locator('main h1').first().waitFor({ timeout: 10_000 });
+    await page.waitForLoadState('networkidle');
     assert.deepEqual(seen.errors, [], 'errors');
     const strays = seen.requests.filter((u) => !c.under.some((p) => u.startsWith(p)));
     assert.deepEqual(strays, [], 'requests outside ' + c.under.join(' or '));

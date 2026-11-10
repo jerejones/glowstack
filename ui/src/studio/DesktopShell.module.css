@@ -1,0 +1,149 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+.desk {
+  position: relative;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The skip link: the first Tab stop on every desktop page. It is off the
+ * top edge until it has the keyboard, then sits over the brand. */
+.skip {
+  position: absolute;
+  z-index: 10;
+  top: var(--space-8);
+  left: var(--space-12);
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--space-16);
+  border-radius: var(--radius-pill);
+  background: var(--real);
+  color: var(--on-real);
+  font-weight: var(--weight-semibold);
+  text-decoration: none;
+  transform: translateY(-200%);
+}
+
+.skip:focus {
+  transform: none;
+}
+
+/* The top bar: the same on every desktop screen. */
+.top {
+  flex: none;
+  min-height: 60px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-8) var(--space-20);
+}
+
+.brand {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-10);
+  min-height: 44px;
+  padding-right: var(--space-8);
+  border-radius: var(--radius-8);
+  color: var(--t1);
+  text-decoration: none;
+}
+
+/* The brand mark: three by three lit dots on a dark tile. */
+.mark {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-8);
+  background:
+    radial-gradient(circle, var(--lit) 2.1px, var(--bg-clear) 2.8px) 1px 1px / 9px 9px,
+    var(--s2);
+}
+
+.word {
+  font-family: var(--display);
+  font-weight: var(--weight-bold);
+  font-size: var(--type-h-size);
+  line-height: var(--type-h-line);
+}
+
+/* The slot: where you are, or (in the studio) the command bar. */
+.slot {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.where {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-16);
+}
+
+/* Undo, who else is here, and the last button, from the right. */
+.end {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+}
+
+/* The last button: the kit's small gray button (36 px, its label in m, semibold). */
+.last {
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-8);
+  padding: 0 var(--space-16);
+  border-radius: var(--radius-pill);
+  background: var(--s3);
+  color: var(--t1);
+  text-decoration: none;
+  font-family: var(--text);
+  font-weight: var(--weight-semibold);
+  font-size: var(--type-m-size);
+  line-height: var(--type-m-line);
+  transition: filter var(--dur-step);
+}
+
+.last[data-hovered],
+.brand[data-hovered] {
+  filter: var(--hover);
+}
+
+.last[data-pressed],
+.brand[data-pressed] {
+  filter: var(--press);
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+}
+
+.main:focus {
+  outline: none; /* the skip link's fallback target; the heading inside shows focus */
+}
+
+/* The full arrangement has room for the brand's name. The narrow one,
+ * 900 to 1279 px, keeps the mark alone (d-studio-1024). The brand area is
+ * as wide as the Looks panel beneath it. */
+@media (min-width: 1280px) {
+  .brand {
+    width: 284px;
+  }
+}
+
+@media (max-width: 1279.98px) {
+  .word {
+    display: none;
+  }
+}

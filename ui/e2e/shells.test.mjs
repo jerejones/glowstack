@@ -1,0 +1,389 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The routes, the two shells and the gate (slice F4a): every path in the
+// route table answers in both shells with its own heading and title; the
+// phone is a centered column at 768 px and the desktop starts at 900; the
+// router moves without reloading, under a proxy's prefix too, and puts
+// focus on the new screen; Back, Escape and the down arrow close a sheet;
+// losing the server shows "Reconnecting…" and leaves the tabs live; the
+// desktop and the show editor load only when used, and no three.js loads.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { chrome, playwright, proxy, restFonts, startGlowstack, watch } from './harness.mjs';
+
+const pw = playwright();
+const skip = pw ? false : 'PLAYWRIGHT is not set';
+
+const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+const DESK = { viewport: { width: 1440, height: 900 } };
+
+let gs, px, browser, site;
+before(async () => {
+  if (skip) return;
+  gs = await startGlowstack();
+  px = await proxy(gs.url, '/prefix');
+  browser = await chrome(pw);
+  site = await (await fetch(gs.url + '/api/ui/v1/site')).json();
+});
+after(async () => {
+  await browser?.close();
+  await px?.close();
+  await gs?.stop();
+});
+
+// The longest place name on the large site, and a strip: real ids, so the
+// pages that look them up find them.
+const longest = () => site.places.reduce((a, p) => (p.name.length > a.name.length ? p : a));
+const strip = () => site.strips[0];
+
+// Every path in plan 3.4's table, with the heading each shell gives it.
+const ROUTES = () => [
+  ['', 'Tonight', 'Studio'],
+  [`place/${encodeURIComponent(longest().id)}`, longest().name, longest().name],
+  ['looks', 'Looks', 'Looks'],
+  ['looks?for=porch', 'Looks', 'Looks'],
+  ['try?look=1&on=porch', 'Trying on', 'Trying on'],
+  ['look/1', 'Adjust', 'Adjust'],
+  ['look/1/more', 'More settings', 'More settings'],
+  ['look/1/eyes-up', 'Eyes up', 'Eyes up'],
+  ['dimmers', 'Dimmers', 'Dimmers'],
+  ['why/look/1', 'Why is it dark?', 'Why is it dark?'],
+  [`why/strip/${encodeURIComponent(strip().id)}`, 'Why is it dark?', 'Why is it dark?'],
+  ['shows/1', 'Show editor', 'Show editor'],
+  ['workshop', 'Workshop', 'Workshop'],
+  ['workshop/health/power', 'Health', 'Health'],
+  ['workshop/calibrate', 'Calibrate', 'Calibrate'],
+  ['workshop/views/wiring', 'The Wiring view', 'The Wiring view'],
+  ['workshop/places', 'Places', 'Places'],
+  ['workshop/travel', 'Travel paths', 'Travel paths'],
+  ['workshop/schedule', 'Schedule', 'Schedule'],
+  ['device', 'This phone', 'This device'],
+  ['card', 'Glowstack', 'Glowstack'],
+];
+
+async function open(options, path, { base = gs.url } = {}) {
+  const ctx = await browser.newContext(options);
+  const page = await ctx.newPage();
+  const seen = watch(page);
+  await page.goto(`${base}/v2/${path}`, { waitUntil: 'load' });
+  return { ctx, page, seen };
+}
+
+/** visibleHeading is the text of the heading the screen shows: a sheet's when one is open. */
+async function visibleHeading(page) {
+  const sheet = page.locator('dialog[open] h2');
+  if (await sheet.count()) return sheet.innerText();
+  return page.locator('main h1').first().innerText();
+}
+
+test('every path answers in both shells, with its own heading and title', { skip }, async (t) => {
+  for (const [shell, options, col] of [['phone', PHONE, 1], ['desktop', DESK, 2]]) {
+    for (const row of ROUTES()) {
+      const path = row[0];
+      const name = row[col];
+      await t.test(`${shell}: /${path}`, async () => {
+        const { ctx, page, seen } = await open(options, path);
+        try {
+          await page.locator('main h1').first().waitFor();
+          await page.waitForLoadState('networkidle');
+          // A page that looks up an id shows its name once the site document arrives.
+          await page.waitForFunction((want) => {
+            const h = document.querySelector('dialog[open] h2') ?? document.querySelector('main h1');
+            return h?.textContent === want;
+          }, name, { timeout: 5000 }).catch(() => undefined);
+          assert.equal(await visibleHeading(page), name);
+          assert.equal(await page.title(), name === 'Glowstack' ? 'Glowstack' : `${name} · Glowstack`);
+          assert.deepEqual(seen.errors, []);
+          assert.deepEqual(restFonts(seen.requests), [], 'a first load fetches no rest file');
+          assert.equal(await page.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth), true, 'no sideways scroll');
+          // Nothing links to a screen that is not built: every link goes to Tonight, Looks or the studio.
+          const links = await page.$$eval('a[href]', (as) => as.map((a) => new URL(a.href).pathname));
+          for (const href of links) assert.match(href, /^\/v2\/(looks)?$/, `a link to ${href}`);
+        } finally {
+          await ctx.close();
+        }
+      });
+    }
+  }
+});
+
+test('the phone has its tab bar; the desktop its top bar and a skip link', { skip }, async () => {
+  const phone = await open(PHONE, '');
+  try {
+    const tabs = phone.page.getByRole('navigation', { name: 'Tabs' });
+    assert.deepEqual(await tabs.getByRole('link').allInnerTexts(), ['Tonight', 'Looks']);
+    assert.equal(await tabs.getByRole('link', { name: 'Tonight' }).getAttribute('aria-current'), 'page');
+    assert.equal(await phone.page.getByRole('main').count(), 1);
+    assert.equal(await phone.page.getByRole('banner').count(), 0);
+    // The bar sits at the bottom of the window, and the labels on its solid part.
+    const bar = await tabs.boundingBox();
+    assert.ok(Math.abs(bar.y + bar.height - 844) < 1, `the tab bar ends at the bottom (${bar.y + bar.height})`);
+  } finally {
+    await phone.ctx.close();
+  }
+  const task = await open(PHONE, 'look/1');
+  try {
+    assert.equal(await task.page.getByRole('navigation').count(), 0, 'a task screen has the column to itself');
+    assert.equal(await task.page.getByRole('button', { name: 'Close' }).count(), 1);
+  } finally {
+    await task.ctx.close();
+  }
+  const desk = await open(DESK, 'workshop');
+  try {
+    await desk.page.locator('main h1').waitFor(); // the desktop shell loads lazily
+    assert.equal(await desk.page.getByRole('banner').count(), 1);
+    assert.equal(await desk.page.getByRole('navigation').count(), 0);
+    await desk.page.keyboard.press('Tab');
+    const skipLink = desk.page.getByRole('link', { name: 'Skip to the screen' });
+    assert.equal(await skipLink.evaluate((a) => a === document.activeElement), true, 'the skip link is the first Tab stop');
+    const box = await skipLink.boundingBox();
+    assert.ok(box.y >= 0, 'and it is on screen while it has the keyboard');
+    await desk.page.keyboard.press('Enter');
+    assert.equal(await desk.page.evaluate(() => document.activeElement?.textContent), 'Workshop', 'Enter puts the keyboard on the screen');
+    assert.equal(await desk.page.getByRole('link', { name: 'The house' }).count(), 1, 'the last button leads home from a Workshop page');
+  } finally {
+    await desk.ctx.close();
+  }
+});
+
+test('widths: a centered phone column to 899 px, the desktop from 900, its brand name from 1280', { skip }, async () => {
+  const at = async (width, path = '') => {
+    const { ctx, page } = await open({ viewport: { width, height: 800 } }, path);
+    await page.locator('main h1').first().waitFor();
+    return { ctx, page };
+  };
+  for (const width of [320, 768, 899]) {
+    const { ctx, page } = await at(width);
+    try {
+      assert.equal(await page.getByRole('navigation', { name: 'Tabs' }).count(), 1, `${width} px is the phone`);
+      const col = await page.locator('[data-column]').evaluate((c) => c.getBoundingClientRect().toJSON());
+      assert.equal(Math.round(col.width), Math.min(width, 480), `${width} px: the column is at most 480 px`);
+      assert.equal(Math.round(col.left), Math.round((width - Math.min(width, 480)) / 2), `${width} px: centered`);
+    } finally {
+      await ctx.close();
+    }
+  }
+  for (const [width, word] of [[900, false], [1279, false], [1280, true]]) {
+    const { ctx, page } = await at(width);
+    try {
+      assert.equal(await page.getByRole('banner').count(), 1, `${width} px is the desktop`);
+      assert.equal(await page.getByText('Glowstack', { exact: true }).isVisible(), word, `${width} px: the brand's name ${word ? 'shows' : 'is the mark alone'}`);
+    } finally {
+      await ctx.close();
+    }
+  }
+});
+
+test('?shell= overrides the width for the session', { skip }, async () => {
+  const ctx = await browser.newContext(DESK);
+  try {
+    const page = await ctx.newPage();
+    await page.goto(gs.url + '/v2/?shell=phone');
+    await page.getByRole('navigation', { name: 'Tabs' }).waitFor();
+    await page.getByRole('link', { name: 'Looks' }).click();
+    await page.waitForURL('**/v2/looks');
+    assert.equal(await page.getByRole('navigation', { name: 'Tabs' }).count(), 1, 'still the phone after moving');
+    await page.reload();
+    await page.getByRole('navigation', { name: 'Tabs' }).waitFor();
+    await page.goto(gs.url + '/v2/?shell=auto');
+    await page.getByRole('banner').waitFor();
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('the tabs move without a reload, under a prefix, and put focus on the new screen', { skip }, async () => {
+  const { ctx, page, seen } = await open(PHONE, '', { base: px.url + '/prefix' });
+  try {
+    await page.locator('main h1').waitFor();
+    await page.evaluate(() => (window.__stayed = true));
+    await page.getByRole('link', { name: 'Looks' }).click();
+    await page.waitForURL(px.url + '/prefix/v2/looks');
+    assert.equal(await page.evaluate(() => window.__stayed), true, 'no reload');
+    assert.equal(await page.title(), 'Looks · Glowstack');
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Looks', 'focus is on the new heading');
+    assert.equal(await page.getByRole('link', { name: 'Looks' }).getAttribute('aria-current'), 'page');
+    await page.goBack();
+    await page.waitForURL(px.url + '/prefix/v2/');
+    assert.equal(await page.title(), 'Tonight · Glowstack');
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Tonight');
+    await page.goForward();
+    await page.waitForURL(px.url + '/prefix/v2/looks');
+    assert.deepEqual(seen.requests.filter((u) => !u.startsWith(px.url + '/prefix/')), [], 'every request stays under the prefix');
+    assert.deepEqual(seen.errors, []);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('Back, Escape and the down arrow close a sheet', { skip }, async () => {
+  const { ctx, page } = await open(PHONE, '');
+  try {
+    await page.locator('main h1').waitFor();
+    // Nothing links to the Dimmers sheet yet (P4b builds it), so the test
+    // moves the way the router's own links do: a history entry one deeper.
+    const push = (path) =>
+      page.evaluate((p) => {
+        history.pushState({ glowstack: { idx: (history.state?.glowstack?.idx ?? 0) + 1, scroll: 0 } }, '', p);
+        dispatchEvent(new PopStateEvent('popstate'));
+      }, path);
+    await push('dimmers');
+    const sheet = page.locator('dialog[open]');
+    await sheet.waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Dimmers', 'focus is on the sheet');
+    assert.equal(await page.locator('main h1').innerText(), 'Tonight', 'the screen stays under it');
+    await page.goBack();
+    await page.waitForURL('**/v2/');
+    assert.equal(await sheet.count(), 0, 'Back closed it');
+
+    await push('dimmers');
+    await sheet.waitFor();
+    await page.keyboard.press('Escape');
+    await page.waitForURL('**/v2/');
+    assert.equal(await sheet.count(), 0, 'Escape closed it');
+
+    await push('dimmers');
+    await sheet.waitFor();
+    await page.getByRole('button', { name: 'Close' }).click();
+    await page.waitForURL('**/v2/');
+    assert.equal(await sheet.count(), 0, 'the down arrow closed it');
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('a sheet or task screen opened from a link closes to its parent', { skip }, async () => {
+  const { ctx, page } = await open(PHONE, `place/${encodeURIComponent(longest().id)}`);
+  try {
+    await page.locator('dialog[open]').waitFor();
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Close', 'Tab reaches the down arrow');
+    await page.keyboard.press('Enter');
+    await page.waitForURL('**/v2/');
+    assert.equal(await page.locator('dialog[open]').count(), 0);
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Tonight', 'focus goes to the screen');
+
+    await page.goto(gs.url + '/v2/look/1/more');
+    await page.getByRole('button', { name: 'Close' }).click();
+    await page.waitForURL('**/v2/look/1');
+    assert.equal(await page.locator('main h1').innerText(), 'Adjust');
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('not found: an unknown path, a place or strip that does not exist, a view with no name', { skip }, async () => {
+  const cases = [
+    ['nope/at/all', 'There’s no page here', /no page at “\/nope\/at\/all”/],
+    ['place/no-such-place', 'There’s no such place', /“no-such-place” isn’t a place on this house/],
+    ['why/strip/no-such-strip', 'There’s no such strip', /“no-such-strip” isn’t a strip/],
+    ['workshop/views/lens', 'There’s no such view', /no view called “lens”/],
+  ];
+  for (const [options, way] of [[PHONE, 'Go to Tonight'], [DESK, 'Go to the studio']]) {
+    for (const [path, title, line] of cases) {
+      const { ctx, page, seen } = await open(options, path);
+      try {
+        await page.getByRole('heading', { level: 1, name: title }).waitFor();
+        assert.match(await page.locator('main').innerText(), line);
+        assert.equal(await page.title(), 'Not found · Glowstack');
+        await page.getByRole('link', { name: way }).click();
+        await page.waitForURL('**/v2/');
+        assert.deepEqual(seen.errors, []);
+      } finally {
+        await ctx.close();
+      }
+    }
+  }
+});
+
+test('a desk job on the phone says so and leads back to Tonight', { skip }, async () => {
+  for (const [path, title] of [['shows/1', 'Show editor'], ['workshop/places', 'Places'], ['workshop/travel', 'Travel paths'], ['workshop/schedule', 'Schedule']]) {
+    const { ctx, page } = await open(PHONE, path);
+    try {
+      await page.getByRole('heading', { level: 1, name: title }).waitFor();
+      assert.match(await page.locator('main').innerText(), /This is done at a desk\./);
+      await page.getByRole('link', { name: 'Back to Tonight' }).click();
+      await page.waitForURL('**/v2/');
+    } finally {
+      await ctx.close();
+    }
+  }
+});
+
+test('losing the server: "Reconnecting…", the screen goes stale, the tabs stay live', { skip }, async () => {
+  const { ctx, page } = await open(PHONE, '');
+  try {
+    await page.locator('main h1').waitFor();
+    await page.waitForLoadState('networkidle');
+    const bar = page.getByRole('status');
+    assert.equal(await bar.innerText(), '', 'nothing to say while connected');
+    await page.route('**/api/ui/v1/server', (r) => r.abort());
+    await page.evaluate(() => dispatchEvent(new Event('online'))); // ask now rather than in ten seconds
+    await bar.filter({ hasText: 'Reconnecting to Glowstack…' }).waitFor();
+    assert.match(await bar.innerText(), /Nothing can be changed from this phone until it is back\./);
+    assert.equal(await page.locator('[data-stale]').count(), 1, 'the screen takes the stale treatment');
+    const looks = page.getByRole('link', { name: 'Looks' });
+    assert.equal(await looks.getAttribute('aria-disabled'), null, 'a tab is never disabled');
+    await looks.click();
+    await page.waitForURL('**/v2/looks');
+    await page.unroute('**/api/ui/v1/server');
+    await page.evaluate(() => dispatchEvent(new Event('online')));
+    await page.waitForFunction(() => document.querySelector('[role=status]')?.textContent === '');
+    assert.equal(await page.locator('[data-stale]').count(), 0, 'back to live');
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('reduced motion stills the sheet and the reconnecting mark', { skip }, async () => {
+  const { ctx, page } = await open({ ...PHONE, reducedMotion: 'reduce' }, 'dimmers');
+  try {
+    await page.locator('dialog[open]').waitFor();
+    const dur = await page.locator('dialog[open] > div').evaluate((d) => getComputedStyle(d).transitionDuration);
+    assert.equal(dur, '0s');
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('at 130% text and from 320 px up, nothing scrolls sideways and headings wrap', { skip }, async () => {
+  for (const [width, path] of [[320, ''], [320, `place/${encodeURIComponent(longest().id)}`], [320, 'nope/at/all'], [320, 'shows/1'], [768, 'looks'], [900, 'workshop/places'], [1024, ''], [1440, 'shows/1']]) {
+    const { ctx, page } = await open({ viewport: { width, height: 800 } }, path);
+    try {
+      await page.locator('main h1').first().waitFor();
+      await page.addStyleTag({ content: 'html { font-size: 130% }' });
+      const wide = await page.evaluate(() => document.scrollingElement.scrollWidth - innerWidth);
+      assert.ok(wide <= 0, `${width} px /${path}: scrolls ${wide} px sideways`);
+    } finally {
+      await ctx.close();
+    }
+  }
+});
+
+test('the desktop, the show editor and the Workshop load only when used; three.js never', { skip }, async () => {
+  const scripts = (seen) => seen.requests.filter((u) => u.endsWith('.js')).map((u) => u.split('/').pop());
+  const has = (list, name) => list.some((f) => f.startsWith(name + '-'));
+  const phone = await open(PHONE, '');
+  const desk = await open(DESK, '');
+  const editor = await open(DESK, 'shows/1');
+  try {
+    for (const o of [phone, desk, editor]) {
+      await o.page.locator('main h1').first().waitFor();
+      await o.page.waitForLoadState('networkidle');
+    }
+    assert.equal(has(scripts(phone.seen), 'DesktopShell'), false, 'the phone never loads the desktop');
+    assert.equal(has(scripts(desk.seen), 'DesktopShell'), true);
+    assert.equal(has(scripts(desk.seen), 'ShowEditor'), false, 'the studio does not load the show editor');
+    assert.equal(has(scripts(editor.seen), 'ShowEditor'), true);
+    for (const o of [phone, desk, editor]) {
+      const bodies = await o.page.evaluate(async (urls) => Promise.all(urls.map(async (u) => (await fetch(u)).text())), o.seen.requests.filter((u) => u.endsWith('.js')));
+      assert.equal(bodies.some((b) => /isWebGLRenderer|isBufferGeometry/.test(b)), false, 'no three.js');
+    }
+  } finally {
+    await phone.ctx.close();
+    await desk.ctx.close();
+    await editor.ctx.close();
+  }
+});

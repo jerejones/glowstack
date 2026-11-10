@@ -1,0 +1,65 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* The column: the whole window on a phone; from 481 px on (a tablet, a
+ * narrow window) a centered column 480 px wide on the page background,
+ * with a hairline at each side so its edge reads. It is as tall as the
+ * window at least, so the tab bar sits at the bottom of a short screen
+ * and stays in reach over a long one. The top keeps clear of a notch. */
+.column {
+  width: 100%;
+  max-width: var(--phone-column);
+  min-height: 100dvh;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  padding-top: env(safe-area-inset-top);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+@media (min-width: 481px) {
+  .column {
+    border-left: 1px solid var(--line); /* not text: the column's edge */
+    border-right: 1px solid var(--line); /* not text: the column's edge */
+  }
+}
+
+/* A screen with no tab bar ends above the home indicator itself. */
+.column:not([data-tabs]) {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+}
+
+/* A task screen's down arrow, at its top left: an icon button, 44 px, a gray disc. */
+.close {
+  width: 44px;
+  height: 44px;
+  margin: 0 0 var(--space-8) calc(var(--space-4) * -1);
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-pill);
+  background: var(--s2);
+  color: var(--t1);
+  transition:
+    filter var(--dur-step),
+    transform var(--dur-step);
+}
+
+.close[data-hovered] {
+  filter: var(--hover);
+}
+
+.close[data-pressed] {
+  filter: var(--press);
+  transform: scale(var(--press-scale));
+}
+
+.sheetLine {
+  padding: var(--space-4) var(--space-20) var(--space-8);
+}

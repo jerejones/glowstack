@@ -1,0 +1,105 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The app: which shell a window gets, and the routes that have none.
+// The phone shell is in the first load; the desktop shell (and with it the
+// studio, the show editor and the Workshop's pages) loads only when a
+// window is wide enough or ?shell=desktop asks for it, while the screen
+// shows the desktop's own shape in gray.
+
+import { lazy, Suspense, useSyncExternalStore } from 'react';
+import { RouterProvider } from 'react-aria-components';
+import { PhoneShell } from '../phone/PhoneShell.tsx';
+import { hrefFor, navigate, useLocation, type Location } from './router.ts';
+import { match } from './routes.ts';
+import { pageKey, pageTitle, Placeholder, usePage, useScreenChange } from './Screens.tsx';
+import { Shape } from './Shape.tsx';
+import { chooseShell, DESKTOP_MIN, DESKTOP_QUERY, readOverride, type Override } from './shell.ts';
+import styles from './App.module.css';
+
+const DesktopShell = lazy(() => import('../studio/DesktopShell.tsx'));
+const Specimen = lazy(() => import('../styles/Specimen.tsx'));
+
+const OVERRIDE_KEY = 'glowstack.shell';
+
+/**
+ * readShellOverride takes ?shell= from the address the app was opened at
+ * and keeps it for the tab's session, so it survives moving around and a
+ * reload. Storage that refuses is not an error: the override then lasts
+ * until the page is reloaded.
+ */
+function readShellOverride(): Override {
+  const asked = readOverride(location.search);
+  try {
+    if (asked === null) sessionStorage.removeItem(OVERRIDE_KEY);
+    else if (asked) sessionStorage.setItem(OVERRIDE_KEY, asked);
+    const kept = sessionStorage.getItem(OVERRIDE_KEY);
+    return kept === 'phone' || kept === 'desktop' ? kept : null;
+  } catch {
+    return asked ?? null;
+  }
+}
+
+const override = readShellOverride();
+const wide = matchMedia(DESKTOP_QUERY);
+
+function useShell() {
+  const isWide = useSyncExternalStore(
+    (fn) => {
+      wide.addEventListener('change', fn);
+      return () => wide.removeEventListener('change', fn);
+    },
+    () => wide.matches,
+  );
+  return chooseShell(isWide ? DESKTOP_MIN : 0, override);
+}
+
+/** The desktop's shape in gray while its shell loads: the top bar's height, then the studio. */
+function DesktopLoading() {
+  return (
+    <div className={styles.deskLoading}>
+      <div className={styles.topLoading}>
+        <i className={styles.markLoading} />
+      </div>
+      <Shape kind="studio" />
+    </div>
+  );
+}
+
+/** A route with no shell: the dashboard card, and the specimen at /kit. */
+function Bare({ loc }: { loc: Location }) {
+  const page = usePage(loc, 'phone');
+  useScreenChange(pageKey(page, loc), pageTitle(page), loc);
+  if (page.kind === 'page' && page.match.route.name === 'kit') {
+    return (
+      <Suspense>
+        <Specimen />
+      </Suspense>
+    );
+  }
+  return (
+    <main className={styles.card}>
+      <Placeholder title={pageTitle(page)} shape="card" shell="phone" />
+    </main>
+  );
+}
+
+export function App() {
+  const loc = useLocation();
+  const shell = useShell();
+  let body;
+  if (match(loc.parts)?.route.bare) body = <Bare loc={loc} />;
+  else if (shell === 'phone') body = <PhoneShell loc={loc} />;
+  else
+    body = (
+      <Suspense fallback={<DesktopLoading />}>
+        <DesktopShell loc={loc} />
+      </Suspense>
+    );
+  return (
+    <RouterProvider navigate={(to) => navigate(to)} useHref={hrefFor}>
+      {body}
+    </RouterProvider>
+  );
+}

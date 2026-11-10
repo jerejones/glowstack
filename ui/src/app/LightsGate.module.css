@@ -1,0 +1,61 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+.gate {
+  display: contents;
+}
+
+/* Stale: the last known state. Text steps down one level; meaning colors
+ * stay. The color is set again here so text that inherits it (not only
+ * text that names --t1 itself) steps down too. */
+.gate[data-stale] {
+  --t1: var(--step-t1);
+  --t2: var(--step-t2);
+  color: var(--t1);
+}
+
+/* The live region is always on the page, so a screen reader hears the bar
+ * arrive. Empty, it is a block with no height. */
+.slot {
+  padding: 0 var(--space-16);
+}
+
+.slot[data-shell='desktop'] {
+  padding: 0 var(--space-20);
+}
+
+/* The red line: what failed and what happens now. */
+.bar {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-12);
+  margin-top: var(--space-8);
+  padding: var(--space-12) var(--space-16);
+  border-radius: var(--radius-14);
+  border: 1px solid var(--bad-line); /* not text: the red line's edge, under words in --t1 */
+  background: var(--bad-bg); /* not text: the red line's wash, under words in --t1 */
+  color: var(--t1);
+}
+
+.bar strong {
+  font-weight: var(--weight-semibold);
+}
+
+.spin {
+  color: var(--bad);
+  margin-top: -1px;
+  animation: spin 1.2s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
+  }
+}
