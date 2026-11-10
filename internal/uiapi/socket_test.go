@@ -47,7 +47,22 @@ func (r *rig) clear() {
 	r.do("DELETE", r.url+"/api/v1/layers", nil, nil)
 }
 
-// last is the newest copy of a topic the client holds, and the v it came at.
+// latest is last, under the client's lock, for reading outside until.
+func latest[T any](c *client, pick func(Topics) *T) (*T, uint64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return last(c, pick)
+}
+
+// isClosed reads why the client's socket closed, under its lock.
+func (c *client) isClosed() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.closed
+}
+
+// last is the newest copy of a topic the client holds, and the v it came
+// at. The caller holds c.mu (until's condition does); use latest otherwise.
 func last[T any](c *client, pick func(Topics) *T) (*T, uint64) {
 	for _, s := range slices.Backward(c.states) {
 		if t := pick(s.msg.Topics); t != nil {
@@ -246,7 +261,7 @@ func TestOtherHandsArriveQuickly(t *testing.T) {
 		}
 	}
 	// The dimmers say who set them.
-	d, _ := last(c, func(t Topics) *Dimmers { return t.Dimmers })
+	d, _ := latest(c, func(t Topics) *Dimmers { return t.Dimmers })
 	if d.House.By == nil || d.House.By.Kind != "cli" || d.House.Level != 0.5 {
 		t.Errorf("house dimmer %+v", d.House)
 	}
@@ -256,7 +271,7 @@ func TestOtherHandsArriveQuickly(t *testing.T) {
 		}
 	}
 	// Presence lists the other hands, the latest first.
-	p, _ := last(c, func(t Topics) *Presence { return t.Presence })
+	p, _ := latest(c, func(t Topics) *Presence { return t.Presence })
 	var labels []string
 	for _, o := range p.Others {
 		labels = append(labels, o.By.Label)
@@ -281,10 +296,10 @@ func TestDuplicatedTabGetsItsOwnSession(t *testing.T) {
 	// The first tab is still open and still its session's.
 	r.push("porch", "#ffffff")
 	a.until(5*time.Second, "the first tab to hear of the change", func() bool { return len(a.states) > 1 })
-	if a.closed != nil {
-		t.Errorf("the first tab was closed: %v", a.closed)
+	if err := a.isClosed(); err != nil {
+		t.Errorf("the first tab was closed: %v", err)
 	}
-	p, _ := last(b, func(t Topics) *Presence { return t.Presence })
+	p, _ := latest(b, func(t Topics) *Presence { return t.Presence })
 	if p == nil || len(p.Screens) != 2 || p.Screens[1].Label != "Kitchen tablet" {
 		t.Errorf("presence %+v", p)
 	}
