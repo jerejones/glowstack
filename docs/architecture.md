@@ -499,7 +499,11 @@ Numbered by slice, so slices built side by side never collide.
   look takes (an area id, `run:<strip>` for a strip that is no named
   place, `all`), and "everything" is the named place with every strip's
   lights if there is one. Bookkeeping areas (`status-…`, `_…`) are left
-  out. Each place carries its lights as id ranges (`spans`), the only
+  out. Every place id the document gives (a place, a column, a rung, a
+  strip's own place) is one a look's place set takes in `Targets` or
+  `Except` (E0), and the engine's lights for it are its `spans`. The
+  document says nothing about where looks are; the client reads a look's
+  set and these places. Each place carries its lights as id ranges (`spans`), the only
   exact account of a place that is part of a strip; such a place lists
   that strip under `partial`, and is a place to put a look but never a
   column or a rung.
