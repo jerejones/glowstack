@@ -397,8 +397,8 @@ type SessionReply struct {
 type StateMessage struct {
 	Type string `json:"type" ts:"'state'"`
 	V    uint64 `json:"v"`
-	// At is the server's clock when it was sent, ms since the Unix epoch
-	// (see Freshness).
+	// At is the server's monotonic clock when it was sent, in ms since the
+	// server started: not a time of day (see Freshness).
 	At int64 `json:"at"`
 	// Gen is the config generation the topics describe (Site.Gen). When it
 	// is not the site document's, the client fetches the site again.
@@ -640,8 +640,8 @@ type WatchingMessage struct {
 // the link for dead, says so and connects again.
 type BeatMessage struct {
 	Type string `json:"type" ts:"'beat'"`
-	// At is the server's clock (ms since the Unix epoch), as in every text
-	// message: what a command's Freshness is stamped from.
+	// At is the server's monotonic clock, as in every text message: what a
+	// command's Freshness is stamped from.
 	At int64 `json:"at"`
 }
 
@@ -649,8 +649,10 @@ type BeatMessage struct {
 // every command carries it (as "fresh"), and the server refuses as stale
 // one that took too long to arrive (slice F5a builds the commands; the rule
 // is decision F3b.10). Heard is the At of the newest text message the
-// screen had heard; Ago is how many ms before the press it heard it, by
-// the screen's own clock. No clock needs to agree with the server's.
+// screen had read, echoed as it came; Ago is how many ms before the press
+// it read it, on the screen's monotonic clock. The server judges Heard on
+// its own monotonic clock, so no client clock can make a command count as
+// younger than it is.
 type Freshness struct {
 	Heard int64 `json:"heard"`
 	Ago   int64 `json:"ago"`
