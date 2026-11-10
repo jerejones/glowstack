@@ -1932,12 +1932,15 @@ shape while they do.
 ### Lost connection
 
 When the screen cannot reach Glowstack, a bar in the red line style says
-**"Reconnecting to Glowstack…** Nothing can be changed from this phone
-until it is back." ("this screen" at a desk). The screen takes the stale
+**"Reconnecting to Glowstack…** This is how the house looked at 9:38 pm.
+Nothing can be changed from this phone until it is back." ("this
+screen" at a desk). It stays at the top of the window as the screen
+scrolls, and an open sheet says it at its own top. The screen takes the stale
 treatment: its text steps down one level, since it shows the last known
 state. Every control that would change the lights is disabled, never
 queued, so a change is never sent late; tabs, links and Back stay live.
-It tries again 1, 2, 4, 8 and then every 10 seconds, and at once when the
+A server that stops answering counts as gone after 5 seconds. It tries
+again 1, 2, 4, 8 and then every 10 seconds, and at once when the
 page is shown again or the network comes back.
 
 ### Keyboard, screen readers, small screens

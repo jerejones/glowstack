@@ -719,7 +719,9 @@ Numbered by slice, so slices built side by side never collide.
   `idx` (0 is where the app was opened) and the scroll it was left at. A
   sheet or task screen closes with `history.back()` when the app opened
   it and replaces itself with its parent when it was opened from a link,
-  so closing never leaves the app; Back restores the scroll.
+  so closing never leaves the app; Back restores the scroll. Going where
+  the app already is (a tap on the current tab) replaces the entry, as a
+  browser does for a link to the current page.
 - **F4a.4. Focus follows the screen, not the data.** Moving to another
   screen (a new path whose screen differs; a sheet keeps the screen under
   it) asks for focus on the new screen's `Heading`, which takes it when it
@@ -732,20 +734,33 @@ Numbered by slice, so slices built side by side never collide.
   is `lazy()`, and inside it `show/` and `workshop/` are lazy again. The
   narrow and full desktop arrangements are one component under a 1280 px
   media query. `/card` and `/kit` have no shell.
-- **F4a.6. The connection is one seam.** `api/connection.ts` holds
-  whether this screen is connected (`connecting`, `open`, `lost`) and
-  `useConnection()`. Until the socket (F3b), `watchServer()` stands in:
-  it asks `GET /server`, rechecks every 10 s while connected and retries
-  1 to 10 s apart while not, pausing while the page is hidden. The socket
-  replaces `watchServer()` with `setConnection()` calls from its open and
-  close handlers; nothing that reads the connection changes, and no
-  socket protocol is assumed here.
-- **F4a.7. LightsGate decides once.** `LightsGate` gives `useLights()`:
-  `live` and a `reason`. A control that changes the lights renders
+- **F4a.6. The connection is one seam.** The shells read the connection
+  through one function, `useLink()` in `ui/src/api/connection.ts`:
+  `connecting`, `open` or `lost`, and since when. `LightsGate` and the
+  reconnecting bar call nothing else. Where the connection comes from is
+  the socket's store (slice F3b, `api/store.ts`, its status), as plan 3.4
+  says ("the store says so"). Until it lands, `watchServer()` stands in:
+  it asks `GET /server` with a 5 s limit, rechecks every 10 s while
+  connected and retries 1 to 10 s apart while not, pausing while the
+  page is hidden. Whichever of F3b and F4a lands second rewrites
+  `useLink()` over the store's status (keeping the moment it turned
+  lost) and deletes `watchServer()` and the small store beside it; no
+  reader changes, and no socket protocol is assumed here.
+- **F4a.7. Nothing a route draws is outside the gate.** `LightsGate` is
+  the provider, and `App.tsx` puts it around both shells and the routes
+  with none, so a sheet (a `<dialog>`, in the top layer) is inside it like
+  everything else. `useLights()` gives `live`, `stale` and a `reason`, and
+  throws outside the provider. A control that changes the lights renders
   disabled with the reason when `live` is false, so a change is never
-  queued or sent late. The region inside takes the stale treatment
-  (`--t1` to `--step-t1`, and `color` set again so inherited text steps
-  down too). `ConnectionBar` is a live region that is always on the page.
+  queued or sent late. A route's content (a screen's `<main>`, a sheet's
+  panel, the card) is wrapped in `GateRegion`, which reads the gate, takes
+  the stale treatment (`--t1` to `--step-t1`, and `color` set again so
+  inherited text steps down too) and marks itself `data-gate`. The
+  end-to-end test checks on every route, in both shells, that the screen
+  and any open sheet are inside a live gate. `ConnectionBar` is a live
+  region that is always on the page and sticks to the top of the window;
+  an open sheet has its own at its top, since the modal backdrop covers
+  the column's.
 - **F4a.8. Ids are checked where they can be.** `app/check.ts` looks up
   a place or strip in the site document (fetched only by a route that
   names one) and a view in the fixed list; a miss is the not-found screen
