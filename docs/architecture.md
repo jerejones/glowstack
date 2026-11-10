@@ -1101,6 +1101,17 @@ Decisions here are numbered by the slice that made them.
   from the start). Travel itself needs no lap: its offset is the same in
   every lap, so laps after a change are alike. A lap's start is a jump
   for a looping cue, as it always was.
+- **E2b.9. A frame stamped before a change it draws.** The frame loop
+  stamps a frame's time and then reads the stack, so a change can land in
+  a frame stamped a little before it. The state applies to a frame up to
+  `clock.Slack` (0.25 s) before the latest change, holding a turn at its
+  start, so such a frame differs from the one drawn before the change
+  only by the change of rate over its lead
+  (`app.TestFrameStampedBeforeAChange`, at 5 and 30 ms, which fails with
+  a slack of 1 ms). A clock moved back further than that past a change
+  (a preview seeking) draws the look with no turn and no track until it
+  passes the change again. `render.Param.Reach` must name a duration
+  beside its rate; the registry checks it.
 
 ## Live map
 
