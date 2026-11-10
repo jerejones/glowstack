@@ -23,10 +23,12 @@
 # Each commit is built in a throwaway clone (the working tree, its
 # branches and worktrees are never touched) and run on its own
 # examples/fictional-large with the standard looks on (busy.sh), with no
-# output and on a free loopback port. The routes come from this checkout's
-# route lister, so both sets have the same paths: a route the older commit
-# lacks shows its not-found screen there. Needs PLAYWRIGHT, as
-# scripts/check.sh does, and Go and Node.
+# output and on a free loopback port. The route table is this checkout's,
+# so a route the older commit lacks shows its not-found screen there; the
+# ids in each path come from each commit's own instance, so a row whose
+# chosen id differs shows as one path gone and one new (docs/architecture.md,
+# F4c.5). Each set holds at most eight pages open at once (F4c.3). Needs
+# PLAYWRIGHT, as scripts/check.sh does, and Go and Node.
 
 set -euo pipefail
 root=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
