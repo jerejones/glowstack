@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEV, RUNTIME, importProblems, manifestProblems, packageOf, specifiers } from './deps.ts';
+import { DEV, RUNTIME, htmlProblems, importProblems, manifestProblems, packageOf, specifiers } from './deps.ts';
 
 const list = (names: string[]) => Object.fromEntries(names.map((n) => [n, '1.0.0']));
 const pkg = { dependencies: list(RUNTIME), devDependencies: list(DEV) };
@@ -100,4 +100,34 @@ test('a path into node_modules fails, relative or not', () => {
 test('quoted words after "from" or "import" in text are not imports', () => {
   assert.deepEqual(importProblems('a.tsx', `export function Help() { return <p>Pick a look from "Tonight" or make one.</p>; }`), []);
   assert.deepEqual(importProblems('a.tsx', `export const hint = <p>You can import 'looks' later.</p>;`), []);
+});
+
+// F1b review 1, S6: what the stricter pattern opened, and what was still ajar.
+test('a comment inside an import clause or an import() hides nothing', () => {
+  const src = `import {\n  useId, // the id hook\n} from 'react-aria';\nconst x = import(/* lazy */ 'react-stately');\nimport { a /* b */ } from "clsx";`;
+  assert.deepEqual(specifiers(src).sort(), ['clsx', 'react-aria', 'react-stately']);
+});
+
+test('a commented-out import still counts', () => {
+  assert.deepEqual(specifiers(`// import x from 'clsx';\n/* import 'left-pad'; */`).sort(), ['clsx', 'left-pad']);
+});
+
+test('an import after other code on its line counts', () => {
+  assert.deepEqual(specifiers(`export const y = 1; import 'react-aria';`), ['react-aria']);
+});
+
+test('the page: an inline script on the tag line, and a script src', () => {
+  assert.equal(htmlProblems('index.html', `<script type="module">import { clsx } from "clsx"; clsx();</script>`).length, 1);
+  assert.equal(htmlProblems('index.html', `<script type="module" src="./node_modules/clsx/dist/clsx.mjs"></script>`).length, 1);
+  assert.equal(htmlProblems('index.html', `<script type="module" src="https://cdn.example/x.js"></script>`).length, 1);
+  assert.deepEqual(htmlProblems('index.html', `<script type="module" src="./src/main.tsx"></script>`), []);
+});
+
+test('any path into node_modules fails, import or not', () => {
+  assert.equal(importProblems('a.ts', `const u = new URL('../../node_modules/clsx/x.js', import.meta.url);`).length, 1);
+  assert.equal(importProblems('a.css', `.a { background: url(../node_modules/pkg/x.png); }`).length, 1);
+});
+
+test('overrides fail: they can alias one of the four to another package', () => {
+  assert.match(manifestProblems({ ...pkg, overrides: { react: 'npm:preact@10' } }, lock)[0] ?? '', /overrides/);
 });

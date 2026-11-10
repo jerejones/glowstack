@@ -31,26 +31,49 @@ export function packageOf(specifier: string): string | null {
  * re-exports, side-effect imports, import() with a string, and CSS @import
  * (quoted, or url() with or without quotes). Each is listed once.
  *
- * A static import or re-export must start its line, and only names, braces,
- * commas, "*" and "type" may stand between it and "from", so words on the
- * page ("Pick a look from "Tonight"") are not taken for one. Spaces are
- * optional ("import{x}from'y'" counts). Comments are not skipped, so a
- * commented-out import still counts.
+ * A static import or re-export starts its line or follows a ";", and only
+ * names, braces, commas, "*" and "type" may stand between it and "from",
+ * so words on the page ("Pick a look from "Tonight"") are not taken for
+ * one. Spaces are optional ("import{x}from'y'" counts). The source is read
+ * twice: as written, where a commented-out import ("// import x from 'y'")
+ * still counts, and with its comments blanked, so a comment inside an
+ * import clause or an import() hides nothing.
  */
 export function specifiers(source: string): string[] {
   const found: string[] = [];
+  const lead = String.raw`(?:^|;)[ \t]*(?:\/\/+[ \t]*|\/?\*+[ \t]*)?`;
   const patterns = [
-    /^[ \t]*(?:import|export)\b[\s\w{},*$]*?\bfrom\s*['"]([^'"]+)['"]/gm,
-    /^[ \t]*import\s*['"]([^'"]+)['"]/gm,
+    new RegExp(lead + String.raw`(?:import|export)\b[\s\w{},*$]*?\bfrom\s*['"]([^'"]+)['"]`, 'gm'),
+    new RegExp(lead + String.raw`import\s*['"]([^'"]+)['"]`, 'gm'),
     /\bimport\s*\(\s*['"`]([^'"`]+)['"`]\s*\)/g,
     /@import\s*(?:url\(\s*)?['"]?([^'")\s;]+)/g,
   ];
-  for (const re of patterns) for (const m of source.matchAll(re)) if (m[1]) found.push(m[1]);
+  const blanked = source.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^:\\])\/\/[^\n]*/g, '$1');
+  for (const text of [source, blanked]) {
+    for (const re of patterns) for (const m of text.matchAll(re)) if (m[1]) found.push(m[1]);
+  }
   return [...new Set(found)];
 }
 
-/** OTHER_SECTIONS are the dependency lists npm knows besides the two. None may exist. */
-export const OTHER_SECTIONS = ['optionalDependencies', 'peerDependencies', 'bundleDependencies', 'bundledDependencies'];
+/**
+ * htmlProblems checks the page: each inline script is read as a module, and
+ * a script's src must be a relative path into the app, not node_modules or
+ * another host.
+ */
+export function htmlProblems(file: string, html: string): string[] {
+  const problems: string[] = [];
+  for (const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+    problems.push(...importProblems(file, m[2] ?? ''));
+    const src = /\bsrc\s*=\s*["']([^"']+)["']/i.exec(m[1] ?? '')?.[1];
+    if (src !== undefined && (!/^\.{1,2}\//.test(src) || /node_modules/.test(src))) {
+      problems.push(`${file}: <script src="${src}">; a script is a relative path into the app, never node_modules or another host`);
+    }
+  }
+  return problems;
+}
+
+/** OTHER_SECTIONS are the dependency lists npm knows besides the two, and overrides, which can alias one package to another. None may exist. */
+export const OTHER_SECTIONS = ['optionalDependencies', 'peerDependencies', 'bundleDependencies', 'bundledDependencies', 'overrides'];
 
 /** listProblems checks a list against what it must be exactly. */
 function listProblems(what: string, got: Record<string, string> | undefined, want: string[]): string[] {
@@ -88,14 +111,19 @@ export function manifestProblems(pkg: Manifest, lock: Manifest): string[] {
   ];
 }
 
-/** importProblems checks one source file's imports. */
+/** importProblems checks one source file's imports, and that it names no path into node_modules at all. */
 export function importProblems(file: string, source: string): string[] {
-  return specifiers(source).flatMap((s) => {
+  const problems = specifiers(source).flatMap((s) => {
     if (/(^|[\\/])node_modules([\\/]|$)/.test(s)) return [`${file}: imports ${s}; name a package, never a path into node_modules`];
     const p = packageOf(s);
     if (p === null || RUNTIME.includes(p)) return [];
     return [`${file}: imports ${s}; only ${RUNTIME.join(', ')} (and their subpaths) may be imported`];
   });
+  // new URL('../../node_modules/…', import.meta.url), a CSS url() into it, …
+  if (!problems.length && /node_modules[\\/]/.test(source)) {
+    problems.push(`${file}: names a path into node_modules; name a package from the four instead`);
+  }
+  return problems;
 }
 
 function main(ui: string): number {
@@ -104,7 +132,7 @@ function main(ui: string): number {
   const sources = readdirSync(join(ui, 'src'), { recursive: true }).filter((f) => /\.(ts|tsx|js|jsx|mjs|css)$/.test(f));
   for (const f of sources) problems.push(...importProblems('src/' + f, readFileSync(join(ui, 'src', f), 'utf8')));
   // The page itself: an inline module script would be bundled like any other.
-  problems.push(...importProblems('index.html', readFileSync(join(ui, 'index.html'), 'utf8')));
+  problems.push(...htmlProblems('index.html', readFileSync(join(ui, 'index.html'), 'utf8')));
   if (problems.length) {
     console.error('dependencies:\n  ' + problems.join('\n  '));
     return 1;
