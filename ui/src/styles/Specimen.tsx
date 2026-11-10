@@ -167,14 +167,14 @@ export default function Specimen() {
         <div className={s.legend}>
           {SURFACES.map((bg) => (
             <span key={bg} className={text.m}>
-              --{bg}
+              <span className={s.token}>--{bg}</span>
             </span>
           ))}
         </div>
         {TEXTS.map(([fg, role]) => (
           <div key={fg} className={s.textRow}>
             <p className={text.m}>
-              --{fg}: {role}
+              <span className={s.token}>--{fg}</span>: {role}
             </p>
             <div className={s.cells}>
               {SURFACES.map((bg) => (
@@ -202,7 +202,7 @@ export default function Specimen() {
                 </span>
               </span>
               <p className={text.m}>
-                {role}: --{fg} on --{bg}
+                {role}: <span className={s.token}>--{fg}</span> on <span className={s.token}>--{bg}</span>
               </p>
             </div>
           ))}
@@ -216,7 +216,7 @@ export default function Specimen() {
         {EDGES.map(([token, role]) => (
           <div key={token} className={s.textRow}>
             <p className={text.m}>
-              --{token}: {role}
+              <span className={s.token}>--{token}</span>: {role}
             </p>
             <div className={s.cells}>
               {SURFACES.map((bg) => (
@@ -242,7 +242,7 @@ export default function Specimen() {
           {SPACES.map((n) => (
             <div key={n} className={s.space}>
               <span className={s.spaceBar} style={custom({ '--w': `var(--space-${n})` })} />
-              <span className={text.m}>--space-{n}</span>
+              <span className={`${text.m} ${s.token}`}>--space-{n}</span>
             </div>
           ))}
         </div>
@@ -250,7 +250,7 @@ export default function Specimen() {
           {RADII.map((r) => (
             <div key={r} className={s.radius}>
               <span className={s.radiusBox} style={custom({ '--r': `var(--radius-${r})` })} />
-              <span className={text.m}>--radius-{r}</span>
+              <span className={`${text.m} ${s.token}`}>--radius-{r}</span>
             </div>
           ))}
         </div>
@@ -263,7 +263,7 @@ export default function Specimen() {
         <dl className={s.list}>
           {read.motion.map(([k, v]) => (
             <div key={k} className={s.listRow}>
-              <dt className={text.m}>{k}</dt>
+              <dt className={`${text.m} ${s.token}`}>{k}</dt>
               <dd className={text.b}>{v}</dd>
             </div>
           ))}

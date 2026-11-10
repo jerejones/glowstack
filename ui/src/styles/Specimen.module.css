@@ -278,3 +278,8 @@
 .edge_focus {
   border-color: var(--focus);
 }
+
+/* A token's name never breaks at its hyphens. */
+.token {
+  white-space: nowrap;
+}
