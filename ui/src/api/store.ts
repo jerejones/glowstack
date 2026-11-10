@@ -19,11 +19,12 @@ export type Status =
   | { kind: 'connecting' }
   | { kind: 'open' }
   /**
-   * Lost: the screen freezes and says "Reconnecting…". retryAt is when
-   * the next try starts (ms since the epoch). tooMany is set when the
-   * server is serving as many screens as it can, with its words.
+   * Lost: the screen freezes and says "Reconnecting…". since is when it
+   * was lost, kept across the tries; retryAt is when the next try starts
+   * (ms since the epoch). tooMany is set when the server is serving as
+   * many screens as it can, with its words.
    */
-  | { kind: 'lost'; retryAt: number; tooMany?: string };
+  | { kind: 'lost'; since: number; retryAt: number; tooMany?: string };
 
 /** Everything the store holds. It is replaced, never changed, on each update. */
 export interface Snapshot {

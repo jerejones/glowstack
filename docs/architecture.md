@@ -739,15 +739,11 @@ Numbered by slice, so slices built side by side never collide.
 - **F4a.6. The connection is one seam.** The shells read the connection
   through one function, `useLink()` in `ui/src/api/connection.ts`:
   `connecting`, `open` or `lost`, and since when. `LightsGate` and the
-  reconnecting bar call nothing else. Where the connection comes from is
-  the socket's store (slice F3b, `api/store.ts`, its status), as plan 3.4
-  says ("the store says so"). Until it lands, `watchServer()` stands in:
-  it asks `GET /server` with a 5 s limit, rechecks every 10 s while
-  connected and retries 1 to 10 s apart while not, pausing while the
-  page is hidden. Whichever of F3b and F4a lands second rewrites
-  `useLink()` over the store's status (keeping the moment it turned
-  lost) and deletes `watchServer()` and the small store beside it; no
-  reader changes, and no socket protocol is assumed here.
+  reconnecting bar call nothing else. It reads the socket's store
+  (`api/store.ts`, its status), as plan 3.4 says ("the store says so"):
+  the socket (`api/socket.ts`, slice F3b) is the only thing that sets it,
+  and it keeps the moment the link was lost across its tries. Until F3b
+  landed, a stand-in asked `GET /server`; F3b replaced it.
 - **F4a.7. Nothing a route draws is outside the gate.** `LightsGate` is
   the provider, and `App.tsx` puts it around both shells and the routes
   with none, so a sheet (a `<dialog>`, in the top layer) is inside it like
@@ -1652,10 +1648,13 @@ map and `/api/v1/` unchanged.
   `X-Strip-FPS` and `X-Strip-Rest`. A show answers 404 `no_thumbnail`
   until shows get a picture of their own.
 - **Sessions and the socket.** A screen's session and its one socket
-  (decisions F3b.1 to F3b.7; the contract is "The socket" below). The
+  (decisions F3b.1 to F3b.9; the contract is "The socket" below). The
   client's side is `ui/src/api/`: `socket.ts` (the session, the socket,
-  reconnecting), `store.ts` (the topics; nothing else holds server state),
-  `useTopic.ts` (React's view of it) and `frames.ts` (the frame message).
+  reconnecting), `store.ts` (the topics and the connection's status;
+  nothing else holds server state), `useTopic.ts` (React's view of it),
+  `connection.ts` (the link as the shells and the gate read it, F4a.6)
+  and `frames.ts` (the frame message). `main.tsx` starts the connection
+  at boot and nudges it when the page is shown or the device is online.
 - **Types.** Wire structs are Go, in `internal/uiapi/types.go`; `tsgen`
   writes them to `ui/src/api/types.gen.ts`, which is committed. Change the
   Go and run `go run ./internal/uiapi/tsgen`; never edit or hand-merge the

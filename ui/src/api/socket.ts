@@ -147,7 +147,9 @@ export function connect(o: ConnectOptions): Connection {
     if (closed) return;
     const wait = ms ?? RETRY_MS[Math.min(tries, RETRY_MS.length - 1)]!;
     tries++;
-    o.store.setStatus(tooMany ? { kind: 'lost', retryAt: now() + wait, tooMany } : { kind: 'lost', retryAt: now() + wait });
+    const was = o.store.getSnapshot().status;
+    const since = was.kind === 'lost' ? was.since : now();
+    o.store.setStatus(tooMany ? { kind: 'lost', since, retryAt: now() + wait, tooMany } : { kind: 'lost', since, retryAt: now() + wait });
     timer = later(start, wait);
   };
 

@@ -53,8 +53,8 @@ test('a message from an older socket, or an older v, is ignored', () => {
 test('lost, and back', () => {
   const s = createStore();
   s.apply(msg({ first: true }));
-  s.setStatus({ kind: 'lost', retryAt: 1000 });
-  assert.deepEqual(s.getSnapshot().status, { kind: 'lost', retryAt: 1000 });
+  s.setStatus({ kind: 'lost', since: 900, retryAt: 1000 });
+  assert.deepEqual(s.getSnapshot().status, { kind: 'lost', since: 900, retryAt: 1000 });
   s.apply(msg({ first: true, epoch: 2 }));
   assert.equal(s.getSnapshot().status.kind, 'open');
   s.setSessionLost(true);

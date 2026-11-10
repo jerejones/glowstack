@@ -198,3 +198,47 @@ export function watch(page) {
   page.on('response', (r) => { if (r.status() >= 400) errors.push(`http ${r.status()}: ${r.url()}`); });
   return { requests, errors };
 }
+
+/**
+ * socketSwitch puts the page's socket under the test's hand, for a context
+ * (call it before the page loads): while up, the socket goes through to
+ * Glowstack unchanged; down() closes every open one and refuses new ones,
+ * as a lost link does; up() lets them through again. It also records what
+ * the server's first state message said on each socket (session, screen,
+ * epoch) and every text message the page sent.
+ */
+export async function socketSwitch(ctx) {
+  let isUp = true;
+  const open = new Set();
+  const firsts = [];
+  const sent = [];
+  await ctx.routeWebSocket(/\/api\/ui\/v1\/ws\?/, (ws) => {
+    if (!isUp) {
+      ws.close({ code: 1001, reason: 'down' });
+      return;
+    }
+    const server = ws.connectToServer();
+    open.add(ws);
+    ws.onClose(() => open.delete(ws));
+    ws.onMessage((m) => {
+      if (typeof m === 'string') sent.push(JSON.parse(m));
+      server.send(m);
+    });
+    server.onMessage((m) => {
+      if (typeof m === 'string') {
+        const msg = JSON.parse(m);
+        if (msg.type === 'state' && msg.first) firsts.push({ session: msg.session, screen: msg.screen, epoch: msg.epoch });
+      }
+      ws.send(m);
+    });
+  });
+  return {
+    firsts,
+    sent,
+    down: async () => {
+      isUp = false;
+      await Promise.all([...open].map((ws) => ws.close({ code: 1001, reason: 'down' })));
+    },
+    up: () => { isUp = true; },
+  };
+}
