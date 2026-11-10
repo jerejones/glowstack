@@ -25,32 +25,42 @@ import (
 const largeConfig = "../../examples/fictional-large/config"
 
 // dragLook is a look on the large site and a parameter a finger drags.
+// values is the finger's sweep, which changes what is drawn (a firework's
+// shells grow with its speed, so it lights more lights). hold changes the
+// parameter on every call as a drag does, but only between the look's own
+// value and one a hair away, so the frame drawn is the frame left alone
+// and what it costs beyond that is the edit's.
 type dragLook struct {
 	name   string
 	layer  stack.Layer
 	path   string
 	after  time.Duration // how long the look is on before the drag
 	values func(i int) any
+	hold   func(i int) any
 }
 
 func dragLooks() []dragLook {
 	speed := func(lo, hi float64) func(int) any {
 		return func(i int) any { return fmt.Sprintf("%.4f m/s", lo+(hi-lo)*float64(i%240)/240) }
 	}
+	hold := func(base float64) func(int) any {
+		return func(i int) any { return fmt.Sprintf("%.4f m/s", base+0.0001*float64(i%2)) }
+	}
 	return []dragLook{
 		{name: "chase", layer: stack.Layer{Target: "everything", Preset: "lighthouse-sweep", Seed: 3,
-			Params: map[string]any{"fade_in": "0s"}}, path: "speed", values: speed(0.5, 3)},
+			Params: map[string]any{"fade_in": "0s"}}, path: "speed", values: speed(0.5, 3), hold: hold(1.5)},
 		{name: "firework", layer: stack.Layer{Target: "everything", Preset: "harbor-fireworks", Seed: 3,
-			Params: map[string]any{"fade_in": "0s"}}, path: "speed", values: speed(2, 9)},
+			Params: map[string]any{"fade_in": "0s"}}, path: "speed", values: speed(2, 9), hold: hold(5)},
 		{name: "gradient", layer: stack.Layer{Target: "everything", Effect: "gradient", Seed: 3,
-			Params: map[string]any{"fade_in": "0s", "span": "3 m", "speed": "0.3 m/s"}}, path: "speed", values: speed(0.1, 1)},
+			Params: map[string]any{"fade_in": "0s", "span": "3 m", "speed": "0.3 m/s"}}, path: "speed", values: speed(0.1, 1), hold: hold(0.3)},
 		{name: "show cue", layer: stack.Layer{Target: "everything", Effect: "night-market", Seed: 3,
-			Params: map[string]any{"fade_in": "0s"}}, path: "act-2.sweep.speed", after: 50 * time.Second, values: speed(1, 5)},
+			Params: map[string]any{"fade_in": "0s"}}, path: "act-2.sweep.speed", after: 50 * time.Second, values: speed(1, 5), hold: hold(3)},
 		// A change that does rebuild: the direction, which reorders every light.
 		{name: "chase reverse", layer: stack.Layer{Target: "everything", Preset: "lighthouse-sweep", Seed: 3,
-			Params: map[string]any{"fade_in": "0s"}}, path: "reverse", values: func(i int) any { return i%2 == 1 }},
+			Params: map[string]any{"fade_in": "0s"}}, path: "reverse", values: func(i int) any { return i%2 == 1 }, hold: func(i int) any { return i%2 == 1 }},
 		{name: "chase opacity", layer: stack.Layer{Target: "everything", Preset: "lighthouse-sweep", Seed: 3,
-			Params: map[string]any{"fade_in": "0s"}}, path: "opacity", values: func(i int) any { return 0.5 + 0.5*float64(i%100)/100 }},
+			Params: map[string]any{"fade_in": "0s"}}, path: "opacity", values: func(i int) any { return 0.5 + 0.5*float64(i%100)/100 },
+			hold: func(i int) any { return 1 - 0.0001*float64(i%2) }},
 	}
 }
 
@@ -79,9 +89,9 @@ func largeApp(tb testing.TB, c clock.Source) *App {
 //
 //	go test ./internal/app -run XXX -bench '^Benchmark(DragFrame|ParameterEdit)$' -count 5
 //
-// a frame drawn while a look's parameter is being dragged costs no more
-// than 1 ms and no more than 10% more than the same frame with the look
-// left alone, for each of the four looks (chase, firework, gradient, a cue
+// a frame drawn while a look's parameter is being dragged ("drag") costs
+// no more than 1 ms and no more than 10% more than the same frame with the
+// look left alone ("still"), for each of the four looks (chase, firework, gradient, a cue
 // inside a show); the cost of one parameter edit is reported beside it.
 // The numbers are CPU cost per operation, so they hardly depend on what
 // else the machine is doing. The recorder the benchmark sends frames to
@@ -111,18 +121,19 @@ func benchLook(b *testing.B, dl dragLook) (*App, *clock.Manual, string) {
 }
 
 // BenchmarkDragFrame is the CPU cost of one frame on the large site at 40
-// frames a second, with each look left alone ("still") and with its
-// parameter changed three times before every frame, 120 times a second
-// ("drag"). Only the frame is timed; the changes are BenchmarkParameterEdit.
-// See the criterion above.
+// frames a second, with each look left alone ("still"), with its parameter
+// changed three times before every frame, 120 times a second, between its
+// own value and one a hair away, so the frame is the same ("drag"), and
+// with the finger's sweep, which also changes what is drawn ("sweep",
+// for information: a faster firework lights more lights). Only the frame
+// is timed; the changes are BenchmarkParameterEdit. The criterion above
+// compares drag with still.
 func BenchmarkDragFrame(b *testing.B) {
 	for _, dl := range dragLooks() {
-		for _, drag := range []bool{false, true} {
-			name := dl.name + "/still"
-			if drag {
-				name = dl.name + "/drag"
-			}
-			b.Run(name, func(b *testing.B) {
+		for _, cond := range []string{"still", "drag", "sweep"} {
+			values := map[string]func(int) any{"drag": dl.hold, "sweep": dl.values}[cond]
+			drag := values != nil
+			b.Run(dl.name+"/"+cond, func(b *testing.B) {
 				b.ReportAllocs()
 				b.StopTimer()
 				var a *App
@@ -138,7 +149,7 @@ func BenchmarkDragFrame(b *testing.B) {
 					}
 					if drag {
 						for range 3 {
-							v := dl.values(n)
+							v := values(n)
 							n++
 							if _, err := a.Stack.Edit(journal.API, id, func(x *stack.Layer) { setParam(x, dl.path, v) }); err != nil {
 								b.Fatal(err)
@@ -181,7 +192,7 @@ func BenchmarkParameterEdit(b *testing.B) {
 					a, c, id = benchLook(b, dl)
 				}
 				v := dl.values(i)
-				b.StartTimer()
+				b.StartTimer() // the sweep: an edit costs the same whatever the value
 				_, err := a.Stack.Edit(journal.API, id, func(x *stack.Layer) { setParam(x, dl.path, v) })
 				b.StopTimer()
 				if err != nil {
