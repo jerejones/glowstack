@@ -57,7 +57,7 @@ character of the release is lost: the two halves hold all 2,852 of them
 only through the other features: the stylistic sets `ss01` to `ss08`, the
 character variants `cv01` to `cv14` other than `cv11`, the slashed `zero`,
 proportional numbers (`pnum`), superiors and inferiors (`sups`, `subs`,
-`sinf`), ordinals (`ordn`), and `dlig`, `salt`, `aalt`. Turning one of those on draws nothing
+`sinf`), ordinals (`ordn`), capital spacing (`cpsp`), and `dlig`, `salt`, `aalt`. Turning one of those on draws nothing
 different until the script keeps it (`FEATURES` in `ui/tools/fonts.py`).
 
 The UI uses three weights: Inter at 400 and 600 for text, and Red Hat

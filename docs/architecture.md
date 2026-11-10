@@ -567,18 +567,33 @@ Numbered by slice, so slices built side by side never collide.
   `tokens.css`, no font size outside the six styles, no faded text.
   - A font size or line height names a `--type-…` token that exists in
     `tokens.css`, and only `tokens.css` declares one (or a `--weight-…`,
-    `--text` or `--display`). A family is `var(--text)` or
-    `var(--display)`; a weight is one of the three `--weight-…` tokens.
-  - Text colors must be opaque tokens. A text token (`--t1`, `--step-t1`,
-    `--dis-text`, …) is redefined in a scope only as another text token.
-    `opacity` under 1 or a dimming filter needs a `/* not text: … */`
-    comment saying what it dims, because the review's `measure.js` reads a
-    text's own color and cannot see either. The escape is on trust: a
-    slice review runs `grep -rn 'not text' ui/src` and reads each one.
-  - A color from data is built with `cssColor()` (`ui/src/styles/color.ts`,
-    the one file allowed a color function) and reaches CSS through a
-    custom property. A gradient of fixed colors, such as a hue wheel,
-    is a token in `tokens.css`.
+    `--text` or `--display`); `tokens.test.ts` pins what that file may
+    hold. A family is `var(--text)` or `var(--display)`; a weight is one
+    of the three `--weight-…` tokens.
+  - Text is drawn in an opaque text or meaning token (`--t1`…`--t3`,
+    `--step-…`, `--dis-text`, `--on-…`, `--real`, `--screen`, `--warn`,
+    `--bad`, `--ok`), `inherit` or `currentColor`, and one of those is
+    redefined in a scope only as another of them. `opacity` (and
+    `fill-`, `stroke-`, `stop-opacity`) under 1, any `filter` but `none`,
+    `var(--hover)` and `var(--press)`, and a `color` in any other token
+    (an icon in `--idle`) need a `/* not text: … */` comment saying what
+    they dim or draw, because the review's `measure.js` reads a text's own
+    color and cannot see a fade. The escape is on trust: a slice review
+    runs `grep -rn 'not text' ui/src` and reads each one.
+  - In TypeScript the one inline style is `style={vars({ '--name': v })}`
+    (`ui/src/styles/vars.ts`): custom properties only, used by the
+    stylesheet with tokens. `el.style` is written only with
+    `setProperty('--…')`. An SVG paint, opacity or type attribute is
+    `none`, `currentColor` or `url(#…)`; anything else is styled from the
+    element's stylesheet. A color from data is built with `cssColor()`
+    (`ui/src/styles/color.ts`, the one file allowed a color function).
+    The renderer reads a token with
+    `parseColor(getComputedStyle(el).getPropertyValue('--lit'))`, never a
+    `0xffb62e`. A gradient of fixed colors, such as a hue wheel, is a
+    token in `tokens.css`.
+  - `base.css` puts every bare element on the scale and in the tokens
+    (`small`, `h6`, `kbd`, a link, a placeholder, a disabled `select`, …);
+    an end-to-end test checks fifty of them as Chrome computes them.
   - Disabled is a quieter surface and a reason, never faded words.
 - **F1b.3. No `font` shorthand.** It resets `font-feature-settings`, and
   with them the tabular numbers the page turns on. The six styles in
@@ -596,41 +611,73 @@ Numbered by slice, so slices built side by side never collide.
   every duration token is `0s` and pressed does not scale, so code must
   not wait for a `transitionend` that will not come.
 - **F1b.6. Mockup sizes outside the six.** The mockups' components use
-  14, 16 and 18 px, and some pages larger display sizes; the build uses
-  the six styles only. Map each to the style with the **same line
-  height**, so no row, button or card changes height and only text widths
-  move. The controls kit (F6) builds these; its review compares widths
-  with `d-states.png` and accepts a few pixels, never a height:
+  14, 16 and 18 px and lines of 15, 16 and 17 px, and some pages larger
+  display sizes; the build uses the six styles only. The controls kit (F6)
+  builds from this table; its review compares widths with `d-states.png`
+  and accepts a few pixels.
+
+  **Heights.** A line of text inside a control of fixed height (a 32 px
+  chip, a 44 px token, a 52 px row, a 124 px tile) takes its style's own
+  line height, and the control keeps its height: the box sets the height,
+  not the line. So `m`'s 18 px line in a 32 px chip, `d2`'s 28 px line in
+  a 44 px token and `d1`'s 34 px line in a 110 px button change no
+  height. Text that flows or wraps outside such a box (a legend, a
+  paragraph) takes the style's line, and may sit a pixel or two looser
+  than drawn.
 
   | Mockup | Where | Build as |
   |---|---|---|
   | 600 16/20 | the 52 px button (`.btn`) | `b` size and line (15/20), semibold |
   | 600 14 | the 36 px button (`.btn.sm`) | `m` (13/18), semibold, like a chip |
-  | 600 14/18 | a favorite (`.fv`); a list row's name (`.lrow .nm`) | `m`, semibold |
-  | 400 13/16 | a list row's second line (`.lrow .sub`) | `m` |
+  | 600 14/18 | a favorite (`.fv`); a list row's name (`.lrow .nm`); the Health page's side list (`.nav a`) | `m`, semibold |
+  | 600 13/16 | a chip, a pill button, a segment, the where-it-goes line (`.ctx`), a travel tile (`.tvg .tv`): one line in a fixed-height control | `m`, semibold, in the control's height |
+  | 400 13/16 | a list row's second line (`.lrow .sub`), the studio's legends (`.dock .lgd`, `.stagekey`), which wrap | `m` (13/18) |
+  | 13/17, 13/15 | the stack's names (`.sgrid .nm`) | `m`; two lines fit the 34 px row with `line-height: 1` |
+  | 500 12/14, 12/18 | the stack's column names (`.sgrid .al`), small captions | `cap` size and line (12/16), without its case and tracking |
   | 400 14/18 | a look on one line, the red line, the command bar, a look card's second line | `m`, in `--t1` where the mockup has it |
+  | 700 14/18 display | the percentage on a look on one line (`.lk1 .pct`) | `m` size and line, with `.num` |
   | 600 16/22 | a look card's name (`.lk .nm`) | `h` (17/22) |
   | 400 14/22 | "on Porch" beside it (`.lk .on`) | `m`, on the card's 24 px row |
   | 700 16/22 display | a card's percentage (`.lk .br .pct`) | `h` size and line, with `.num` |
   | 700 18/22 display | the brand | `h` size and line in the display face, bold |
+  | 700 in the text face | `.wm` | 600 |
   | 500, any size | `.over`, `.sgrid .al`, seven pages | 400, or 600 where it is a label |
-  | 20/24, 24/28, 26/30 display | try-on, Health and state-sheet titles | `d2` (22/28) |
-  | 34/36 display | Calibrate | `d1` (30/34) |
+  | 20/24, 24/28, 26/30 display | try-on's sentence tokens, Health's tiles, the state sheet's titles | `d2` (22/28), inside their fixed boxes |
+  | 34/36 display | Calibrate | `d1` (30/34), inside its fixed box |
 
   Any style may be set in any of the three weights and either family;
   12 px text that is not a capital label uses the `cap` size and line
-  without its case and tracking. Two lines of the stack's names (D1b)
-  fit their 34 px row with `line-height: 1`, which the rule allows.
-  Eyes up's 96 px and 44 px numbers (P6b) need a named exception: a new
-  size in `tokens.css`, with `tokens.test.ts` changed and the reason
-  written there, decided in that slice and never in a component.
+  without its case and tracking. Try-on's tokens grow about 10% wider at
+  22 px: P3a shows that sentence with the 40-character look name. Eyes
+  up's 96 px and 44 px numbers (P6b) need a named exception: a new size in
+  `tokens.css`, with `tokens.test.ts` changed and the reason written
+  there, decided in that slice and never in a component.
 - **F1b.7. Tokens F6 still has to place.** The mockups' control heights
   (52, 44 and 36 px buttons, a 32 px chip, 40 and 52 px rows), icon sizes
   (18, 22 and 26 px at a 1.75 stroke), and the state treatments of a
   picture of light (grayscale at half opacity when disabled or stale, a
   covered cell at half, a not-wired cell's dots at 0.32, a ribbon's glow
-  at 0.38) are not tokens yet. F6 makes them tokens or writes them with a
-  `not text:` comment.
+  at 0.38) are not tokens yet. F6 makes them tokens, and each use still
+  carries its `not text:` comment: a filter or an opacity dims whatever is
+  inside, so the comment says it is a picture and not words.
+- **F1b.8. Where the static rules stop.** The style rules and the
+  dependency check read the source as written. They guarantee that no
+  color, size, weight or family is written as a value outside
+  `tokens.css`, that text colors are opaque text or meaning tokens, that
+  every fade or filter says what it dims, that inline style is custom
+  properties only, and that nothing is imported or loaded from outside the
+  four packages and this host. They do not see what is computed at run
+  time (a value built in code, a style object passed through several
+  hands, a canvas or a shader), what CSS can do without naming a color or
+  a size (`zoom`, `transform: scale()`, `mix-blend-mode`, a mask over
+  words), nor what a deliberate workaround hides; each such case found is
+  a review finding, not a reason to grow the checker without end. The
+  backstop is the rendered sweep (`ui/e2e/sweep.test.mjs`, from slice
+  F4c): it visits every route at four widths, at 100% and 130% text, and
+  measures what is drawn, text size, contrast against what is actually
+  behind it, and faded text included. It should also assert
+  `restFonts()` is empty on every route that shows no user-typed text, so
+  no symbol in the copy costs a first load the 82 kB rest file.
 
 ### Output-relative indices
 
