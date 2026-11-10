@@ -89,6 +89,10 @@ var (
 	Start = By{Kind: KindSystem, Label: "Glowstack"}
 )
 
+// CLIUserAgent starts the User-Agent glowctl sends, so the API records its
+// changes as the command line's (CLI) rather than the API's.
+const CLIUserAgent = "glowctl"
+
 // Screen is a screen of the interface: its session and its name.
 func Screen(session, label string) By {
 	return By{Kind: KindScreen, Label: label, Session: session}

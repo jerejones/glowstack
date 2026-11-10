@@ -28,6 +28,8 @@ import (
 	"strings"
 	"text/tabwriter"
 	"time"
+
+	"github.com/jerejones/glowstack/internal/journal"
 )
 
 // DefaultServer is used when neither --server nor $GLOWSTACK_URL is set.
@@ -156,6 +158,9 @@ func (c *client) call(method, path string, body, out any) ([]byte, error) {
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	// Say who we are, so the server records our changes as the command
+	// line's.
+	req.Header.Set("User-Agent", journal.CLIUserAgent)
 	res, err := c.http.Do(req)
 	if err != nil {
 		return nil, err

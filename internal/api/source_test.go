@@ -7,6 +7,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -65,6 +66,23 @@ func TestNativeAPIChangesAreTheAPIs(t *testing.T) {
 	}
 	if !d.Zones["front"].By.IsZero() {
 		t.Errorf("front was never set but says %+v", d.Zones["front"].By)
+	}
+}
+
+func TestGlowctlUserAgentIsTheCommandLine(t *testing.T) {
+	f := newFixture(t, nil)
+	req := httptest.NewRequest("POST", "/api/v1/layers",
+		strings.NewReader(`{"target": "porch", "effect": "solid"}`))
+	req.Header.Set("User-Agent", journal.CLIUserAgent)
+	rec := httptest.NewRecorder()
+	f.h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body)
+	}
+	var l Layer
+	_ = json.Unmarshal(rec.Body.Bytes(), &l)
+	if by := f.layer(l.ID).ChangedBy; by != journal.CLI {
+		t.Errorf("changed by %+v", by)
 	}
 }
 
