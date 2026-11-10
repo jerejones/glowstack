@@ -1,0 +1,133 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package journal
+
+import (
+	"encoding/json"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/jerejones/glowstack/internal/storage"
+)
+
+type fakeNow struct{ t time.Time }
+
+func (f *fakeNow) now() time.Time { return f.t }
+
+func newTest(store storage.Store) (*Journal, *fakeNow) {
+	clk := &fakeNow{t: time.Date(2026, 3, 1, 20, 0, 0, 0, time.UTC)}
+	return New(store, clk.now, time.Hour, func(err error) { panic(err) }), clk
+}
+
+func TestRecordFillsSeqAndTime(t *testing.T) {
+	j, clk := newTest(nil)
+	a := j.Record(Entry{By: CLI, What: PutOn, IDs: []string{"1"}, Text: "x"})
+	b := j.Record(Entry{By: API, What: TakeOff})
+	if a.Seq != 1 || b.Seq != 2 {
+		t.Fatalf("seqs %d %d, want 1 2", a.Seq, b.Seq)
+	}
+	if !a.At.Equal(clk.t) {
+		t.Errorf("at %v, want %v", a.At, clk.t)
+	}
+	if got := j.Since(1); len(got) != 1 || got[0].Seq != 2 {
+		t.Errorf("Since(1) = %+v", got)
+	}
+	if last, ok := j.Last(); !ok || last.Seq != 2 {
+		t.Errorf("Last = %+v", last)
+	}
+}
+
+func TestBounds(t *testing.T) {
+	j, clk := newTest(nil)
+	for i := range MaxEntries + 10 {
+		j.Record(Entry{By: API, What: Change, Text: strconv.Itoa(i)})
+	}
+	es := j.Entries()
+	if len(es) != MaxEntries {
+		t.Fatalf("%d entries, want %d", len(es), MaxEntries)
+	}
+	if es[0].Seq != 11 {
+		t.Errorf("oldest seq %d, want 11", es[0].Seq)
+	}
+	// A week later only what's newer than seven days stays.
+	clk.t = clk.t.Add(MaxAge + time.Minute)
+	j.Record(Entry{By: Timer, What: Expire})
+	if es := j.Entries(); len(es) != 1 || es[0].What != Expire {
+		t.Errorf("after a week: %+v", es)
+	}
+}
+
+func TestSaveAndLoad(t *testing.T) {
+	store := &storage.Memory{}
+	j, clk := newTest(store)
+	j.Record(Entry{By: Screen("s1", "Kitchen tablet"), What: PutOn, IDs: []string{"4"}, Text: "Kitchen tablet put Solid on Porch"})
+	j.Record(Entry{By: Automation("Porch"), What: Dimmer, IDs: []string{"porch"}, Text: "Porch set Porch to 40%"})
+	if err := j.Close(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := store.Read(File)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f file
+	if err := json.Unmarshal(data, &f); err != nil || f.Schema != 1 || len(f.Entries) != 2 {
+		t.Fatalf("file %s: %v", data, err)
+	}
+
+	k := New(store, clk.now, time.Hour, nil)
+	if err := k.Load(); err != nil {
+		t.Fatal(err)
+	}
+	es := k.Entries()
+	if len(es) != 2 || es[0].By != Screen("s1", "Kitchen tablet") || es[1].By.Kind != KindAutomation {
+		t.Fatalf("loaded %+v", es)
+	}
+	if e := k.Record(Entry{By: API, What: Change}); e.Seq != 3 {
+		t.Errorf("seq after load %d, want 3", e.Seq)
+	}
+}
+
+func TestLoadRejectsOtherSchema(t *testing.T) {
+	store := &storage.Memory{}
+	_ = store.Write(File, []byte(`{"schema": 2, "entries": []}`))
+	j, _ := newTest(store)
+	if err := j.Load(); err == nil {
+		t.Fatal("schema 2 loaded")
+	}
+}
+
+func TestOnRecord(t *testing.T) {
+	j, _ := newTest(nil)
+	var got []Entry
+	j.OnRecord(func(e Entry) { got = append(got, e) })
+	j.Record(Entry{By: Calibration, What: PutOn})
+	if len(got) != 1 || got[0].Seq != 1 {
+		t.Fatalf("told %+v", got)
+	}
+}
+
+func TestByIs(t *testing.T) {
+	if !Screen("a", "Phone").Is(Screen("a", "Renamed")) {
+		t.Error("same session, other name: not the same screen")
+	}
+	if Screen("a", "Phone").Is(Screen("b", "Phone")) {
+		t.Error("two sessions are the same screen")
+	}
+	if CLI.Is(API) || !CLI.Is(CLI) {
+		t.Error("CLI vs API")
+	}
+	for _, k := range Kinds {
+		if !(By{Kind: k}).Valid() {
+			t.Errorf("%s not valid", k)
+		}
+	}
+	if (By{Kind: "nobody"}).Valid() || !(By{}).IsZero() {
+		t.Error("Valid/IsZero")
+	}
+	if API.Name() != "API" || (By{Kind: KindTimer}).Name() != "timer" {
+		t.Error("Name")
+	}
+}

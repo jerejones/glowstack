@@ -1,0 +1,311 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Package journal says who changed what. By names the source of a change
+// (a screen, the home-automation system, the command line, a timer, …);
+// every change to the layer stack, a dimmer or the library carries one.
+// Journal keeps the recent changes as a bounded history in history.json in
+// the data folder: at most MaxEntries changes, none older than MaxAge.
+//
+// The journal only records. It knows nothing about layers or dimmers; the
+// app turns stack and brightness events into Changes (with their sentence)
+// and records them.
+package journal
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/jerejones/glowstack/internal/storage"
+)
+
+// Kind is the kind of source that made a change.
+type Kind string
+
+// The kinds of source.
+const (
+	KindScreen      Kind = "screen"      // a screen of the interface, with its session
+	KindAutomation  Kind = "automation"  // a WLED device: the home-automation system
+	KindCLI         Kind = "cli"         // glowctl / glowstack ctl
+	KindAPI         Kind = "api"         // the native API, from anything else
+	KindSchedule    Kind = "schedule"    // a look that starts itself
+	KindTimer       Kind = "timer"       // a lifetime ending
+	KindCalibration Kind = "calibration" // calibration mode's own layers
+	KindSystem      Kind = "system"      // Glowstack itself: a start, a reload
+)
+
+// Kinds lists every kind, in the order above.
+var Kinds = []Kind{KindScreen, KindAutomation, KindCLI, KindAPI, KindSchedule, KindTimer, KindCalibration, KindSystem}
+
+// By is who made a change. Label is what a person reads ("Command line",
+// the WLED device's name, a screen's name). Session is set for screens
+// only: it is how a screen tells its own changes from another's.
+type By struct {
+	Kind    Kind   `json:"kind"`
+	Label   string `json:"label,omitempty"`
+	Session string `json:"session,omitempty"`
+}
+
+// IsZero reports whether b names no source.
+func (b By) IsZero() bool { return b == By{} }
+
+// Name is the label, or the kind when there is none.
+func (b By) Name() string {
+	if b.Label != "" {
+		return b.Label
+	}
+	return string(b.Kind)
+}
+
+// Is reports whether b and o are the same source: the same kind, and for
+// screens the same session, otherwise the same label.
+func (b By) Is(o By) bool {
+	if b.Kind != o.Kind {
+		return false
+	}
+	if b.Kind == KindScreen {
+		return b.Session == o.Session
+	}
+	return b.Label == o.Label
+}
+
+// Valid reports whether b's kind is one of Kinds.
+func (b By) Valid() bool { return slices.Contains(Kinds, b.Kind) }
+
+// Sources with fixed labels.
+var (
+	API         = By{Kind: KindAPI, Label: "API"}
+	CLI         = By{Kind: KindCLI, Label: "Command line"}
+	Timer       = By{Kind: KindTimer, Label: "Timer"}
+	Calibration = By{Kind: KindCalibration, Label: "Calibration"}
+	// Reload drops what a new config can no longer show, and keeps looks
+	// whose saved preset was edited.
+	Reload = By{Kind: KindSystem, Label: "Config reload"}
+	// Start restores the stack from state.json.
+	Start = By{Kind: KindSystem, Label: "Glowstack"}
+)
+
+// Screen is a screen of the interface: its session and its name.
+func Screen(session, label string) By {
+	return By{Kind: KindScreen, Label: label, Session: session}
+}
+
+// Automation is a WLED device, named as Home Assistant shows it.
+func Automation(label string) By { return By{Kind: KindAutomation, Label: label} }
+
+// What says what kind of change it was.
+type What string
+
+// What a change did.
+const (
+	PutOn      What = "put_on"       // a look went on top
+	Change     What = "change"       // a look's settings, place or lifetime changed
+	TakeOff    What = "take_off"     // a look came off
+	TakeOffAll What = "take_off_all" // every look came off
+	PutBack    What = "put_back"     // a look came back where it was, with its id and seed
+	Reinstate  What = "reinstate"    // the whole stack went back to an earlier one
+	Expire     What = "expire"       // a look's lifetime ended
+	Drop       What = "drop"         // a reload dropped a look it can no longer show
+	Restore    What = "restore"      // the stack was read from state.json
+	Dimmer     What = "dimmer"       // the whole-house or a zone's brightness changed
+	SaveLook   What = "save_look"    // a saved look was added or changed
+	DeleteLook What = "delete_look"  // a saved look was deleted
+	PinLook    What = "pin_look"     // a look was pinned or unpinned
+)
+
+// Entry is one change in the history.
+type Entry struct {
+	// Seq increases by one per recorded change and survives restarts.
+	Seq  uint64    `json:"seq"`
+	At   time.Time `json:"at"`
+	By   By        `json:"by"`
+	What What      `json:"what"`
+	// IDs are what it changed: layer ids, a zone id ("" for the whole
+	// house is left out), a preset id.
+	IDs []string `json:"ids,omitempty"`
+	// Text is the change as a sentence: "Command line put Solid on Porch".
+	Text string `json:"text"`
+}
+
+// Bounds of the history.
+const (
+	MaxAge     = 7 * 24 * time.Hour
+	MaxEntries = 5000
+)
+
+// File is the history's file in the data folder.
+const File = "history.json"
+
+// SchemaVersion is history.json's schema.
+const SchemaVersion = 1
+
+type file struct {
+	Schema  int     `json:"schema"`
+	Next    uint64  `json:"next"`
+	Entries []Entry `json:"entries"`
+}
+
+// Journal is the bounded history. It's safe for concurrent use.
+type Journal struct {
+	mu       sync.Mutex
+	now      func() time.Time
+	entries  []Entry // oldest first
+	next     uint64
+	store    storage.Store
+	saver    *storage.Saver
+	onRecord []func(Entry)
+}
+
+// New returns an empty journal that saves to store (nil: memory only) at
+// most once per interval. onErr is told when a save fails.
+func New(store storage.Store, now func() time.Time, interval time.Duration, onErr func(error)) *Journal {
+	j := &Journal{now: now, next: 1, store: store}
+	if store != nil {
+		j.saver = storage.NewSaver(interval, j.save, onErr)
+	}
+	return j
+}
+
+// Load reads history.json. A missing file is an empty history; one with an
+// unknown schema is an error.
+func (j *Journal) Load() error {
+	if j.store == nil {
+		return nil
+	}
+	data, err := j.store.Read(File)
+	if storage.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var f file
+	if err := json.Unmarshal(data, &f); err != nil {
+		return fmt.Errorf("%s: %w", File, err)
+	}
+	if f.Schema != SchemaVersion {
+		return fmt.Errorf("%s: schema %d, want %d", File, f.Schema, SchemaVersion)
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.entries = f.Entries
+	j.next = f.Next
+	for _, e := range j.entries {
+		j.next = max(j.next, e.Seq+1)
+	}
+	j.next = max(j.next, 1)
+	j.trim()
+	return nil
+}
+
+// OnRecord registers fn to be told of every entry recorded, after it's in
+// the history. fn runs on the recording goroutine (which may be the frame
+// loop) and must be quick.
+func (j *Journal) OnRecord(fn func(Entry)) {
+	j.mu.Lock()
+	j.onRecord = append(j.onRecord, fn)
+	j.mu.Unlock()
+}
+
+// Record adds e to the history, filling in Seq (and At, if zero), and
+// returns it as recorded.
+func (j *Journal) Record(e Entry) Entry {
+	j.mu.Lock()
+	if e.At.IsZero() {
+		e.At = j.now()
+	}
+	e.IDs = slices.Clone(e.IDs)
+	e.Seq = j.next
+	j.next++
+	j.entries = append(j.entries, e)
+	j.trim()
+	fns := slices.Clone(j.onRecord)
+	j.mu.Unlock()
+	if j.saver != nil {
+		j.saver.Trigger()
+	}
+	for _, fn := range fns {
+		fn(e)
+	}
+	return e
+}
+
+// trim drops entries past the bounds. Called with mu held.
+func (j *Journal) trim() {
+	cut := max(0, len(j.entries)-MaxEntries)
+	oldest := j.now().Add(-MaxAge)
+	for cut < len(j.entries) && j.entries[cut].At.Before(oldest) {
+		cut++
+	}
+	if cut > 0 {
+		j.entries = slices.Delete(j.entries, 0, cut)
+	}
+}
+
+// Entries returns the history, oldest first, without entries that have
+// aged out.
+func (j *Journal) Entries() []Entry {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.trim()
+	return slices.Clone(j.entries)
+}
+
+// Since returns the entries after seq, oldest first.
+func (j *Journal) Since(seq uint64) []Entry {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.trim()
+	i, _ := slices.BinarySearchFunc(j.entries, seq+1, func(e Entry, s uint64) int {
+		switch {
+		case e.Seq < s:
+			return -1
+		case e.Seq > s:
+			return 1
+		}
+		return 0
+	})
+	return slices.Clone(j.entries[i:])
+}
+
+// Last returns the newest entry, and false if there is none.
+func (j *Journal) Last() (Entry, bool) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if len(j.entries) == 0 {
+		return Entry{}, false
+	}
+	return j.entries[len(j.entries)-1], true
+}
+
+func (j *Journal) marshal() ([]byte, error) {
+	j.mu.Lock()
+	j.trim()
+	f := file{Schema: SchemaVersion, Next: j.next, Entries: j.entries}
+	if f.Entries == nil {
+		f.Entries = []Entry{}
+	}
+	data, err := json.MarshalIndent(f, "", "  ")
+	j.mu.Unlock()
+	return data, err
+}
+
+func (j *Journal) save() error {
+	data, err := j.marshal()
+	if err != nil {
+		return err
+	}
+	return j.store.Write(File, data)
+}
+
+// Close writes pending changes.
+func (j *Journal) Close() error {
+	if j.saver == nil {
+		return nil
+	}
+	return j.saver.Close()
+}
