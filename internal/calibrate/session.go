@@ -18,6 +18,7 @@ import (
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
+	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/layout"
 	"github.com/jerejones/glowstack/internal/stack"
 	"github.com/jerejones/glowstack/internal/units"
@@ -615,7 +616,7 @@ func (m *Manager) sync() error {
 		for i := len(specs) - 1; i >= 0; i-- {
 			l := m.layer(specs[i])
 			l.ID = m.newID()
-			l, err := st.Push(l)
+			l, err := st.Push(journal.Calibration, l)
 			if err != nil {
 				m.removeLayers()
 				return fmt.Errorf("pushing the calibration layer: %w", err)
@@ -630,7 +631,7 @@ func (m *Manager) sync() error {
 		if cur.Effect == want.Effect && cur.Preset == want.Preset && cur.Target == want.Target && reflect.DeepEqual(normalize(cur.Params), normalize(want.Params)) {
 			continue
 		}
-		if _, err := st.Edit(m.layers[i], func(l *stack.Layer) {
+		if _, err := st.Edit(journal.Calibration, m.layers[i], func(l *stack.Layer) {
 			l.Effect, l.Preset = want.Effect, want.Preset
 			l.Target, l.Params = want.Target, want.Params
 		}); err != nil {
@@ -673,13 +674,13 @@ func normalize(p map[string]any) map[string]any {
 
 func (m *Manager) removeLayers() {
 	for _, id := range m.layers {
-		_ = m.app.Stack.Remove(id) // already gone is fine
+		_ = m.app.Stack.Remove(journal.Calibration, id) // already gone is fine
 	}
 	m.layers = nil
 	// Layers someone else pushed as calibration's (say, a session before
 	// a crash can't leave any, but a client might) go too.
 	for _, l := range m.app.Stack.ByOwner(stack.OwnerCalibration) {
-		_ = m.app.Stack.Remove(l.ID)
+		_ = m.app.Stack.Remove(journal.Calibration, l.ID)
 	}
 }
 

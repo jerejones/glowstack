@@ -5,6 +5,10 @@
 // Package stack is the ordered list of active layers: push, edit in place,
 // remove with a fade-out, lifetimes, and persistence to state.json.
 //
+// Every change names who made it (a journal.By). The stack keeps, per
+// layer, who changed it last and when, and tells OnEvent listeners what
+// each change did and who did it. A lifetime ending is journal.Timer's.
+//
 // The stack stores layers as the API describes them (target area, effect or
 // preset, raw params). It knows nothing about pixels or effects; the engine
 // resolves layers into render layers and checks them through Validate.
@@ -22,6 +26,7 @@ import (
 
 	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/config"
+	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/storage"
 	"github.com/jerejones/glowstack/internal/units"
 )
@@ -65,6 +70,13 @@ type Layer struct {
 	// duration uses the stack default. It is recalculated on every change
 	// and restore, so persisted Params remain the caller's overrides.
 	ResolvedFades *Fades `json:"-"`
+	// ChangedBy and ChangedAt are who last pushed, edited or put back the
+	// layer, and when. The stack sets them; whatever a caller passes is
+	// replaced. They're kept in state.json beside the layer (as
+	// changed_by and changed_at), not in the layer's own JSON, so the API's
+	// layer replies are unchanged.
+	ChangedBy journal.By `json:"-"`
+	ChangedAt time.Time  `json:"-"`
 }
 
 // Lifetime says when a layer removes itself. The zero value means "until
@@ -99,6 +111,29 @@ type Active struct {
 // Fades holds the default fade durations (glowstack.yaml `fade`).
 type Fades struct{ In, Out time.Duration }
 
+// Event is one change to the stack, told to OnEvent listeners.
+type Event struct {
+	// Version is the stack's version after the change.
+	Version uint64
+	At      time.Time
+	By      journal.By
+	What    journal.What
+	// Layers are the layers the change touched, as they are after it
+	// (bottom first). For TakeOff, TakeOffAll, Expire and Drop they're as
+	// they were, and Places says where each one was, so it can be put back.
+	Layers []Layer
+	Places []Place
+}
+
+// Place is where a live layer is in the stack, for putting it back there
+// (PutBack). Over is the id of the live layer directly beneath it, ""
+// if it was at the bottom. Index is how many live layers were beneath it,
+// used when Over is no longer on the stack.
+type Place struct {
+	Over  string
+	Index int
+}
+
 // ErrNotFound is returned for an unknown layer id.
 var ErrNotFound = errors.New("no such layer")
 
@@ -120,6 +155,7 @@ type Stack struct {
 	nextID   int
 	version  uint64
 	onChange []func()
+	onEvent  []func(Event)
 
 	// Validate, if set, checks a layer before it's pushed, edited or
 	// restored. The engine sets it.
@@ -146,19 +182,68 @@ func (s *Stack) Version() uint64 {
 	return s.version
 }
 
-func (s *Stack) changed() {
+// OnEvent registers fn to run (without the lock held) after every change
+// someone made, with what it did and who did it. Fades finishing bump the
+// version but are not events. fn may run on the frame loop (a lifetime
+// ending), so it must be quick.
+func (s *Stack) OnEvent(fn func(Event)) {
+	s.mu.Lock()
+	s.onEvent = append(s.onEvent, fn)
+	s.mu.Unlock()
+}
+
+// changed bumps the version and tells the listeners, with the lock
+// released for the calls. ev is nil for changes nobody made (a fade-out
+// finishing).
+func (s *Stack) changed(ev *Event) {
 	s.version++
 	fns := slices.Clone(s.onChange)
+	var evs []func(Event)
+	if ev != nil {
+		ev.Version = s.version
+		evs = slices.Clone(s.onEvent)
+	}
 	s.mu.Unlock()
 	for _, fn := range fns {
 		fn()
 	}
+	for _, fn := range evs {
+		fn(*ev)
+	}
 	s.mu.Lock()
+}
+
+func (s *Stack) event(by journal.By, what journal.What, now time.Time, layers ...Layer) *Event {
+	return &Event{At: now, By: by, What: what, Layers: layers}
+}
+
+// placeOf returns where entry i is among the live layers.
+func (s *Stack) placeOf(i int) Place {
+	var p Place
+	for _, e := range s.entries[:i] {
+		if e.removedAt.IsZero() {
+			p.Over = e.ID
+			p.Index++
+		}
+	}
+	return p
+}
+
+// PlaceOf returns where the live layer id is, and false if it isn't on
+// the stack.
+func (s *Stack) PlaceOf(id string) (Place, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := s.find(id)
+	if i < 0 {
+		return Place{}, false
+	}
+	return s.placeOf(i), true
 }
 
 // Push puts a new layer on top and returns it with its id, seed and times
 // filled in. A caller-chosen id must be unused.
-func (s *Stack) Push(l Layer) (Layer, error) {
+func (s *Stack) Push(by journal.By, l Layer) (Layer, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.clock.Now()
@@ -176,6 +261,7 @@ func (s *Stack) Push(l Layer) (Layer, error) {
 	}
 	l.Params = cloneParams(l.Params)
 	l.Created, l.Updated = now, now
+	l.ChangedBy, l.ChangedAt = by, now
 	l.Revision = s.version + 1
 	if err := s.check(&l, now); err != nil {
 		return Layer{}, err
@@ -185,14 +271,77 @@ func (s *Stack) Push(l Layer) (Layer, error) {
 		return Layer{}, err
 	}
 	s.entries = append(s.entries, e)
-	s.changed()
+	s.changed(s.event(by, journal.PutOn, now, l))
 	return l, nil
+}
+
+// PutBack puts a layer that was taken off back on the stack at place p,
+// exactly as it was: its id, owner, seed, creation time, lifetime and
+// parameters. It goes directly above p.Over if that layer is still on the
+// stack, otherwise above p.Index live layers (or on top, if there are
+// fewer). If the layer is still fading out it is replaced, and fades in
+// again. Its id must not be live. Undo uses it to take back a take-off.
+func (s *Stack) PutBack(by journal.By, l Layer, p Place) (Layer, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if l.ID == "" {
+		return Layer{}, errors.New("put back: the layer has no id")
+	}
+	if s.find(l.ID) >= 0 {
+		return Layer{}, fmt.Errorf("layer %q is already on the stack", l.ID)
+	}
+	now := s.clock.Now()
+	l.Params = cloneParams(l.Params)
+	l.Updated = now
+	l.ChangedBy, l.ChangedAt = by, now
+	l.Revision = s.version + 1
+	if l.Seed == 0 {
+		l.Seed = rand.Uint64() | 1
+	}
+	if err := s.check(&l, now); err != nil {
+		return Layer{}, err
+	}
+	e := &entry{Layer: l, shown: now}
+	if err := s.setFades(e); err != nil {
+		return Layer{}, err
+	}
+	// The same layer still fading out gives way to it.
+	s.entries = slices.DeleteFunc(s.entries, func(x *entry) bool { return x.ID == l.ID })
+	at := s.insertAt(p)
+	s.entries = slices.Insert(s.entries, at, e)
+	if n, err := strconv.Atoi(l.ID); err == nil {
+		s.nextID = max(s.nextID, n+1)
+	}
+	s.changed(s.event(by, journal.PutBack, now, l))
+	return l, nil
+}
+
+// insertAt returns the index in entries for a layer going back to p.
+func (s *Stack) insertAt(p Place) int {
+	if p.Over != "" {
+		if i := s.find(p.Over); i >= 0 {
+			return i + 1
+		}
+	} else if p.Index == 0 {
+		return 0
+	}
+	live := 0
+	for i, e := range s.entries {
+		if !e.removedAt.IsZero() {
+			continue
+		}
+		if live == p.Index || e.Ephemeral {
+			return i
+		}
+		live++
+	}
+	return len(s.entries)
 }
 
 // Edit changes a live layer in place, keeping its position, id, owner,
 // seed and creation time. fn gets a copy to change (with its own Params
 // map).
-func (s *Stack) Edit(id string, fn func(*Layer)) (Layer, error) {
+func (s *Stack) Edit(by journal.By, id string, fn func(*Layer)) (Layer, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	i := s.find(id)
@@ -209,6 +358,7 @@ func (s *Stack) Edit(id string, fn func(*Layer)) (Layer, error) {
 	l.ID, l.Owner, l.Seed, l.Created = e.ID, e.Owner, e.Seed, e.Created
 	now := s.clock.Now()
 	l.Updated = now
+	l.ChangedBy, l.ChangedAt = by, now
 	l.Revision = s.version + 1
 	if err := s.check(&l, now); err != nil {
 		return Layer{}, err
@@ -219,49 +369,66 @@ func (s *Stack) Edit(id string, fn func(*Layer)) (Layer, error) {
 		return Layer{}, err
 	}
 	*e = next
-	s.changed()
+	s.changed(s.event(by, journal.Change, now, l))
 	return l, nil
 }
 
 // Remove starts a layer's fade-out. It disappears from Get and List at
 // once and from frames when the fade ends.
-func (s *Stack) Remove(id string) error {
+func (s *Stack) Remove(by journal.By, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	i := s.find(id)
 	if i < 0 {
 		return fmt.Errorf("%w: %q", ErrNotFound, id)
 	}
-	s.remove(s.entries[i], s.clock.Now())
-	s.changed()
+	now := s.clock.Now()
+	ev := s.event(by, journal.TakeOff, now, s.entries[i].Layer)
+	ev.Places = []Place{s.placeOf(i)}
+	s.remove(s.entries[i], now)
+	s.changed(ev)
 	return nil
 }
 
 // Clear removes every layer (each fading out).
-func (s *Stack) Clear() {
+func (s *Stack) Clear(by journal.By) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.clock.Now()
+	ev := s.event(by, journal.TakeOffAll, now)
+	for i, e := range s.entries {
+		if e.removedAt.IsZero() {
+			ev.Layers = append(ev.Layers, e.Layer)
+			ev.Places = append(ev.Places, s.placeOf(i))
+		}
+	}
 	for _, e := range s.entries {
 		if e.removedAt.IsZero() {
 			s.remove(e, now)
 		}
 	}
-	s.changed()
+	s.changed(ev)
 }
 
 // Prune drops live layers that check rejects, at once and without a
 // fade (they can no longer be rendered), and returns a warning for each.
 // A config reload uses it to drop layers whose area, effect, preset or
 // mapping no longer exists.
-func (s *Stack) Prune(check func(*Layer) error) (warnings []string) {
+func (s *Stack) Prune(by journal.By, check func(*Layer) error) (warnings []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	ev := s.event(by, journal.Drop, s.clock.Now())
+	places := make([]Place, len(s.entries))
+	for i := range s.entries {
+		places[i] = s.placeOf(i)
+	}
 	kept := s.entries[:0]
-	for _, e := range s.entries {
+	for i, e := range s.entries {
 		if e.removedAt.IsZero() {
 			if err := check(&e.Layer); err != nil {
 				warnings = append(warnings, fmt.Sprintf("layer %q: %v; dropped", e.ID, err))
+				ev.Layers = append(ev.Layers, e.Layer)
+				ev.Places = append(ev.Places, places[i])
 				continue
 			}
 		}
@@ -270,7 +437,7 @@ func (s *Stack) Prune(check func(*Layer) error) (warnings []string) {
 	clear(s.entries[len(kept):])
 	s.entries = kept
 	if len(warnings) > 0 {
-		s.changed()
+		s.changed(ev)
 	}
 	return warnings
 }
@@ -341,6 +508,18 @@ func (s *Stack) Frame(now time.Time, dst []Active) []Active {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	changed := false
+	var expired *Event
+	for i, e := range s.entries {
+		if e.removedAt.IsZero() {
+			if t, ok := e.Lifetime.Expires(e.Created); ok && !now.Before(t) {
+				if expired == nil {
+					expired = s.event(journal.Timer, journal.Expire, now)
+				}
+				expired.Layers = append(expired.Layers, e.Layer)
+				expired.Places = append(expired.Places, s.placeOf(i))
+			}
+		}
+	}
 	kept := s.entries[:0]
 	for _, e := range s.entries {
 		if e.removedAt.IsZero() {
@@ -361,7 +540,7 @@ func (s *Stack) Frame(now time.Time, dst []Active) []Active {
 		dst = append(dst, Active{Layer: e.Layer, Fade: e.fade(now), Removing: !e.removedAt.IsZero()})
 	}
 	if changed {
-		s.changed()
+		s.changed(expired)
 	}
 	return dst
 }
@@ -499,18 +678,52 @@ const StateFile = config.StateFileName
 
 // state is state.json: the live layers, bottom first.
 type state struct {
-	Schema int     `json:"schema"`
-	Layers []Layer `json:"layers"`
+	Schema int          `json:"schema"`
+	Layers []savedLayer `json:"layers"`
+}
+
+// savedLayer is a layer in state.json: the layer's own fields, and beside
+// them who changed it last. Older binaries ignore the extra fields, so the
+// schema number stays 1.
+type savedLayer struct {
+	Layer
+	ChangedBy *journal.By `json:"changed_by,omitempty"`
+	ChangedAt *time.Time  `json:"changed_at,omitempty"`
+}
+
+func toSaved(l Layer) savedLayer {
+	out := savedLayer{Layer: l}
+	if !l.ChangedBy.IsZero() {
+		by := l.ChangedBy
+		out.ChangedBy = &by
+	}
+	if !l.ChangedAt.IsZero() {
+		at := l.ChangedAt
+		out.ChangedAt = &at
+	}
+	return out
+}
+
+func (sl savedLayer) layer() Layer {
+	l := sl.Layer
+	l.ChangedBy, l.ChangedAt = journal.By{}, time.Time{}
+	if sl.ChangedBy != nil {
+		l.ChangedBy = *sl.ChangedBy
+	}
+	if sl.ChangedAt != nil {
+		l.ChangedAt = *sl.ChangedAt
+	}
+	return l
 }
 
 // Marshal returns the live stack as state.json. Layers fading out are left
 // out: they're already gone as far as anyone is concerned.
 func (s *Stack) Marshal() ([]byte, error) {
 	s.mu.Lock()
-	st := state{Schema: SchemaVersion, Layers: []Layer{}}
+	st := state{Schema: SchemaVersion, Layers: []savedLayer{}}
 	for _, e := range s.entries {
 		if e.removedAt.IsZero() && !e.Ephemeral {
-			st.Layers = append(st.Layers, e.Layer)
+			st.Layers = append(st.Layers, toSaved(e.Layer))
 		}
 	}
 	s.mu.Unlock()
@@ -533,7 +746,9 @@ func (s *Stack) Restore(data []byte) (warnings []string, err error) {
 	now := s.clock.Now()
 	s.entries = s.entries[:0]
 	seen := map[string]bool{}
-	for _, l := range st.Layers {
+	var restored []Layer
+	for _, sl := range st.Layers {
+		l := sl.layer()
 		if l.Ephemeral {
 			continue // never saved; a hand-edited state.json may still have one
 		}
@@ -553,11 +768,12 @@ func (s *Stack) Restore(data []byte) (warnings []string, err error) {
 		}
 		seen[l.ID] = true
 		s.entries = append(s.entries, e)
+		restored = append(restored, l)
 		if n, err := strconv.Atoi(l.ID); err == nil {
 			s.nextID = max(s.nextID, n+1)
 		}
 	}
-	s.changed()
+	s.changed(s.event(journal.Start, journal.Restore, now, restored...))
 	return warnings, nil
 }
 
@@ -587,7 +803,7 @@ func (s *Stack) Snapshot() []Layer {
 // stay on top. A snapshot layer that no longer validates, or whose
 // lifetime has ended, is dropped with a warning. It only changes the
 // stack: like any other change, the frames that follow carry it.
-func (s *Stack) Reinstate(layers []Layer) (warnings []string) {
+func (s *Stack) Reinstate(by journal.By, layers []Layer) (warnings []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.clock.Now()
@@ -609,6 +825,7 @@ func (s *Stack) Reinstate(layers []Layer) (warnings []string) {
 			continue
 		}
 		l.Revision = s.version + 1
+		l.ChangedBy, l.ChangedAt = by, now
 		e := &entry{Layer: l, shown: now}
 		if old, ok := live[l.ID]; ok {
 			next := *old
@@ -635,7 +852,11 @@ func (s *Stack) Reinstate(layers []Layer) (warnings []string) {
 	}
 	// Layers on their way out draw beneath what is live, as they fade.
 	s.entries = append(append(fading, kept...), ephemeral...)
-	s.changed()
+	ev := s.event(by, journal.Reinstate, now)
+	for _, e := range kept {
+		ev.Layers = append(ev.Layers, e.Layer)
+	}
+	s.changed(ev)
 	return warnings
 }
 
@@ -662,9 +883,10 @@ func (s *Stack) Load(st storage.Store) (warnings []string, err error) {
 
 // FreezePreset keeps the rendered specification of existing looks when their
 // saved preset is edited/deleted. IDs, timing, fades and seeds stay intact.
-func (s *Stack) FreezePreset(id, name string, expand func(*Layer) (string, map[string]any, error)) {
+func (s *Stack) FreezePreset(by journal.By, id, name string, expand func(*Layer) (string, map[string]any, error)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	ev := s.event(by, journal.Change, s.clock.Now())
 	changed := false
 	for _, e := range s.entries {
 		if e.Preset != id {
@@ -676,9 +898,10 @@ func (s *Stack) FreezePreset(id, name string, expand func(*Layer) (string, map[s
 		}
 		e.Effect, e.Params, e.Preset, e.Name = effect, cloneParams(params), "", name
 		e.Revision = s.version + 1
+		ev.Layers = append(ev.Layers, e.Layer)
 		changed = true
 	}
 	if changed {
-		s.changed()
+		s.changed(ev)
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jerejones/glowstack/internal/app"
+	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/stack"
 	"github.com/jerejones/glowstack/internal/units"
@@ -149,7 +150,7 @@ func (ls layerRoutes) push(w http.ResponseWriter, r *http.Request) error {
 	if err := ls.api.check(&l); err != nil {
 		return err
 	}
-	pushed, err := ls.api.pushTo(routes.stack(), l, preview)
+	pushed, err := ls.api.pushTo(source(r), routes.stack(), l, preview)
 	if err != nil {
 		return invalid(err)
 	}
@@ -158,11 +159,11 @@ func (ls layerRoutes) push(w http.ResponseWriter, r *http.Request) error {
 }
 
 // pushTo pushes l (see App.PushPreview for preview ids).
-func (api *API) pushTo(s *stack.Stack, l stack.Layer, preview bool) (stack.Layer, error) {
+func (api *API) pushTo(by journal.By, s *stack.Stack, l stack.Layer, preview bool) (stack.Layer, error) {
 	if preview {
-		return api.app.PushPreview(l)
+		return api.app.PushPreview(by, l)
 	}
-	return s.Push(l)
+	return s.Push(by, l)
 }
 
 func (ls layerRoutes) edit(w http.ResponseWriter, r *http.Request) error {
@@ -219,7 +220,7 @@ func (ls layerRoutes) edit(w http.ResponseWriter, r *http.Request) error {
 	if err := ls.api.check(&next); err != nil {
 		return err
 	}
-	edited, err := ls.stack().Edit(id, func(l *stack.Layer) {
+	edited, err := ls.stack().Edit(source(r), id, func(l *stack.Layer) {
 		// Merge into the current layer while the stack lock is held. The
 		// preflight snapshot may predate another successful PATCH.
 		if req.replace {
@@ -257,7 +258,7 @@ func (ls layerRoutes) edit(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (ls layerRoutes) remove(w http.ResponseWriter, r *http.Request) error {
-	if err := ls.stack().Remove(r.PathValue("id")); err != nil {
+	if err := ls.stack().Remove(source(r), r.PathValue("id")); err != nil {
 		return invalid(err)
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -273,10 +274,10 @@ func (ls layerRoutes) clear(w http.ResponseWriter, r *http.Request) error {
 		for _, l := range s.List() {
 			removed = append(removed, l.ID)
 		}
-		s.Clear()
+		s.Clear(source(r))
 	} else {
 		for _, l := range s.ByOwner(owner[0]) {
-			if s.Remove(l.ID) == nil {
+			if s.Remove(source(r), l.ID) == nil {
 				removed = append(removed, l.ID)
 			}
 		}

@@ -9,11 +9,12 @@ import (
 	"testing"
 
 	"github.com/jerejones/glowstack/internal/config"
+	"github.com/jerejones/glowstack/internal/journal"
 )
 
 func TestPresetCommonControls(t *testing.T) {
 	f := newFixture(t)
-	if _, _, err := f.a.SavePreset(config.Preset{ID: "dim-reversed", Effect: "solid",
+	if _, _, err := f.a.SavePreset(journal.API, config.Preset{ID: "dim-reversed", Effect: "solid",
 		Params: map[string]any{"brightness": 0.25, "reverse": true}}); err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +91,7 @@ func TestReusedPresetNumber(t *testing.T) {
 	// explicitly assigned to Second look, including after a restart.
 	f.a.Close()
 	f.start()
-	if _, _, err := f.a.SavePreset(config.Preset{ID: "first-look", Name: "First look", Effect: "solid"}); err != nil {
+	if _, _, err := f.a.SavePreset(journal.API, config.Preset{ID: "first-look", Name: "First look", Effect: "solid"}); err != nil {
 		t.Fatal(err)
 	}
 	first, _ := f.d.presetNumber(f.a.Current().Config, "first-look")
@@ -113,13 +114,13 @@ func TestPresetVersionAcrossEmptyCatalog(t *testing.T) {
 
 func TestObservedNativeBrightnessIsRemembered(t *testing.T) {
 	f := newFixture(t)
-	if err := f.a.SetZoneBrightness("front", 64.0/255); err != nil {
+	if err := f.a.SetZoneBrightness(journal.API, "front", 64.0/255); err != nil {
 		t.Fatal(err)
 	}
 	if num(f.post(`{}`)["bri"]) != 64 {
 		t.Fatal("native brightness was not reported")
 	}
-	if err := f.a.SetZoneBrightness("front", 0); err != nil {
+	if err := f.a.SetZoneBrightness(journal.API, "front", 0); err != nil {
 		t.Fatal(err)
 	}
 	if st := f.post(`{}`); st["on"] != false || num(st["bri"]) != 64 {

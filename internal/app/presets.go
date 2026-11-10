@@ -12,6 +12,7 @@ import (
 	"slices"
 
 	"github.com/jerejones/glowstack/internal/config"
+	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/preset"
 )
 
@@ -47,7 +48,7 @@ var presetID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 //
 // The file is written atomically through the Store. If the reload fails,
 // the old file is put back and nothing changes.
-func (a *App) SavePreset(p config.Preset, options ...PresetOptions) (created bool, res *ReloadResult, err error) {
+func (a *App) SavePreset(by journal.By, p config.Preset, options ...PresetOptions) (created bool, res *ReloadResult, err error) {
 	var opt PresetOptions
 	if len(options) > 0 {
 		opt = options[0]
@@ -87,6 +88,9 @@ func (a *App) SavePreset(p config.Preset, options ...PresetOptions) (created boo
 		preserve = []string{p.ID}
 	}
 	res, err = a.writeSaved(f, old, preserve...)
+	if err == nil {
+		a.recordLibrary(by, journal.SaveLook, p.ID, p.Name)
+	}
 	return i < 0, res, err
 }
 
@@ -95,7 +99,7 @@ func (a *App) SavePreset(p config.Preset, options ...PresetOptions) (created boo
 // that named the preset and no longer validate are dropped (see
 // ReloadResult.Dropped). With Library set, the ID is hidden even if configured,
 // and running looks keep their expanded specification.
-func (a *App) DeletePreset(id string, options ...PresetOptions) (*ReloadResult, error) {
+func (a *App) DeletePreset(by journal.By, id string, options ...PresetOptions) (*ReloadResult, error) {
 	a.presetMu.Lock()
 	defer a.presetMu.Unlock()
 	f, old, err := a.readSaved()
@@ -114,7 +118,7 @@ func (a *App) DeletePreset(id string, options ...PresetOptions) (*ReloadResult, 
 			f.Hidden = append(f.Hidden, id)
 		}
 		delete(f.Pins, id)
-		return a.writeSaved(f, old, id)
+		return a.recordDelete(by, id, f, old, id)
 	}
 	if i < 0 {
 		if _, ok := a.Current().Config.Preset(id); ok {
@@ -123,7 +127,21 @@ func (a *App) DeletePreset(id string, options ...PresetOptions) (*ReloadResult, 
 		return nil, fmt.Errorf("%w %q", ErrNoSavedPreset, id)
 	}
 	f.Presets = slices.Delete(f.Presets, i, i+1)
-	return a.writeSaved(f, old)
+	return a.recordDelete(by, id, f, old)
+}
+
+// recordDelete writes f and records the deletion of preset id if the
+// write and reload worked.
+func (a *App) recordDelete(by journal.By, id string, f *config.PresetsFile, old []byte, preserve ...string) (*ReloadResult, error) {
+	name := ""
+	if p, ok := a.Current().Config.Preset(id); ok {
+		name = p.Name
+	}
+	res, err := a.writeSaved(f, old, preserve...)
+	if err == nil {
+		a.recordLibrary(by, journal.DeleteLook, id, name)
+	}
+	return res, err
 }
 
 // readSaved reads presets.saved.yaml. old is its content, nil if there's
@@ -155,7 +173,7 @@ func (a *App) writeSaved(f *config.PresetsFile, old []byte, preserve ...string) 
 }
 
 // PinPreset stores a shared library preference without changing a preset.
-func (a *App) PinPreset(id string, pinned bool) (*ReloadResult, error) {
+func (a *App) PinPreset(by journal.By, id string, pinned bool) (*ReloadResult, error) {
 	a.presetMu.Lock()
 	defer a.presetMu.Unlock()
 	if _, ok := a.Current().Config.Preset(id); !ok {
@@ -169,5 +187,13 @@ func (a *App) PinPreset(id string, pinned bool) (*ReloadResult, error) {
 		f.Pins = map[string]bool{}
 	}
 	f.Pins[id] = pinned
-	return a.writeSaved(f, old)
+	res, err := a.writeSaved(f, old)
+	if err == nil {
+		name := ""
+		if p, ok := res.Config.Preset(id); ok {
+			name = p.Name
+		}
+		a.recordLibrary(by, journal.PinLook, id, name)
+	}
+	return res, err
 }

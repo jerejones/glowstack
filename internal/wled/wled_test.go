@@ -23,6 +23,7 @@ import (
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/clock"
+	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/stack"
 	"github.com/jerejones/glowstack/internal/units"
@@ -304,7 +305,7 @@ func TestSegmentOnOff(t *testing.T) {
 	}
 
 	// A layer pushed by someone else for the same owner is what's reported.
-	if _, err := f.a.Stack.Push(stack.Layer{Owner: stack.WLEDOwner("porch", 0), Target: "porch", Effect: "solid",
+	if _, err := f.a.Stack.Push(journal.API, stack.Layer{Owner: stack.WLEDOwner("porch", 0), Target: "porch", Effect: "solid",
 		Params: map[string]any{"color": "#0000ff"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -345,7 +346,7 @@ func TestMaster(t *testing.T) {
 		t.Error(`bri "~10" from 64 isn't 74`)
 	}
 	// The native API's zone brightness is what's reported.
-	if err := f.a.SetZoneBrightness("front", 0.5); err != nil {
+	if err := f.a.SetZoneBrightness(journal.API, "front", 0.5); err != nil {
 		t.Fatal(err)
 	}
 	if st := f.post(`{}`); num(st["bri"]) != 128 {
@@ -355,7 +356,7 @@ func TestMaster(t *testing.T) {
 	f.post(`{"on":false}`)
 	f.a.Close()
 	f.start()
-	if err := f.a.SetZoneBrightness("front", 0); err != nil {
+	if err := f.a.SetZoneBrightness(journal.API, "front", 0); err != nil {
 		t.Fatal(err)
 	}
 	if st := f.post(`{"on":true}`); num(st["bri"]) != 128 {
@@ -406,7 +407,7 @@ func TestEffectControls(t *testing.T) {
 		t.Errorf("fx 3 changed the effect to %q", l.Effect)
 	}
 	// A layer showing a composite (not a WLED effect) reports its 240+ id.
-	if _, err := f.a.Stack.Push(stack.Layer{Owner: stack.WLEDOwner("front", 2), Target: "yard", Effect: "ember-glitter"}); err != nil {
+	if _, err := f.a.Stack.Push(journal.API, stack.Layer{Owner: stack.WLEDOwner("front", 2), Target: "yard", Effect: "ember-glitter"}); err != nil {
 		t.Fatal(err)
 	}
 	if s := seg(f.post(`{}`), 2); num(s["fx"]) != 240 {
@@ -564,7 +565,7 @@ func TestService(t *testing.T) {
 	}
 	// Someone else removes the device's layer.
 	l := a.Stack.ByOwner(stack.WLEDOwner("porch", 0))[0]
-	if err := a.Stack.Remove(l.ID); err != nil {
+	if err := a.Stack.Remove(journal.API, l.ID); err != nil {
 		t.Fatal(err)
 	}
 	for {
@@ -573,7 +574,7 @@ func TestService(t *testing.T) {
 		}
 	}
 	// A zone brightness set through the native API.
-	if err := a.SetZoneBrightness("porch", 0); err != nil {
+	if err := a.SetZoneBrightness(journal.API, "porch", 0); err != nil {
 		t.Fatal(err)
 	}
 	for {

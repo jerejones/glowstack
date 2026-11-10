@@ -9,9 +9,12 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"slices"
 	"sync"
+	"time"
 
 	"github.com/jerejones/glowstack/internal/config"
+	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/layout"
 	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/storage"
@@ -36,6 +39,50 @@ type levels struct {
 	zones   map[string]float64 // only zones not at 1
 	version uint64
 	saver   *storage.Saver
+	// who set each dimmer and when, by zone id ("" is the whole house);
+	// saved in DimmersFile.
+	setters     map[string]Setter
+	setterSaver *storage.Saver
+	onChange    []func(BrightnessEvent)
+}
+
+// DimmersFile records who set each dimmer and when, beside LevelsFile
+// (whose schema doesn't change, so an older Glowstack still reads it).
+const DimmersFile = "dimmers.json"
+
+// Setter is who last set a dimmer, and when.
+type Setter struct {
+	By journal.By `json:"by"`
+	At time.Time  `json:"at"`
+}
+
+type dimmersFile struct {
+	Schema int               `json:"schema"`
+	Master *Setter           `json:"master,omitempty"`
+	Zones  map[string]Setter `json:"zones,omitempty"`
+}
+
+// BrightnessEvent is a change of the whole-house or a zone's brightness.
+type BrightnessEvent struct {
+	By   journal.By
+	At   time.Time
+	Zone string // "" for the whole house (master)
+	From float64
+	To   float64
+}
+
+// Dimmer is one dimmer's level and who set it last (zero if nobody has
+// since the data folder was made).
+type Dimmer struct {
+	Level float64    `json:"level"`
+	By    journal.By `json:"by,omitzero"`
+	At    time.Time  `json:"at,omitzero"`
+}
+
+// Dimmers is the whole-house dimmer and every configured zone's.
+type Dimmers struct {
+	Master Dimmer            `json:"master"`
+	Zones  map[string]Dimmer `json:"zones"`
 }
 
 type levelsFile struct {
@@ -50,6 +97,10 @@ func (a *App) loadLevels() error {
 	lv.master, lv.zones, lv.version = 1, map[string]float64{}, 1
 	lv.saver = storage.NewSaver(SaveInterval, a.saveLevels,
 		func(err error) { a.Log.Error("saving brightness", "err", err) })
+	lv.setters = map[string]Setter{}
+	lv.setterSaver = storage.NewSaver(SaveInterval, a.saveDimmers,
+		func(err error) { a.Log.Error("saving who set the dimmers", "err", err) })
+	a.loadDimmers()
 	data, err := a.Store.Read(LevelsFile)
 	if storage.IsNotExist(err) {
 		return nil
@@ -86,6 +137,100 @@ func (a *App) saveLevels() error {
 	return a.Store.Write(LevelsFile, data)
 }
 
+// loadDimmers reads dimmers.json. It's a record, not state: a file that
+// doesn't read is a warning and the record starts empty.
+func (a *App) loadDimmers() {
+	data, err := a.Store.Read(DimmersFile)
+	if storage.IsNotExist(err) {
+		return
+	}
+	var f dimmersFile
+	if err == nil {
+		err = json.Unmarshal(data, &f)
+	}
+	if err == nil && f.Schema != 1 {
+		err = fmt.Errorf("schema %d, want 1", f.Schema)
+	}
+	if err != nil {
+		a.Log.Warn("who set the dimmers is not known", "file", DimmersFile, "err", err)
+		return
+	}
+	if f.Master != nil {
+		a.levels.setters[""] = *f.Master
+	}
+	for z, s := range f.Zones {
+		if hasZone(a.Config, z) {
+			a.levels.setters[z] = s
+		}
+	}
+}
+
+func (a *App) saveDimmers() error {
+	a.levels.mu.Lock()
+	f := dimmersFile{Schema: 1, Zones: map[string]Setter{}}
+	for z, s := range a.levels.setters {
+		if z == "" {
+			f.Master = &s
+		} else {
+			f.Zones[z] = s
+		}
+	}
+	a.levels.mu.Unlock()
+	data, err := json.MarshalIndent(f, "", "  ")
+	if err != nil {
+		return err
+	}
+	return a.Store.Write(DimmersFile, data)
+}
+
+// OnBrightness registers fn to run after the whole-house or a zone's
+// brightness changes, on the goroutine that changed it. Setting a dimmer
+// to the level it already has is not a change.
+func (a *App) OnBrightness(fn func(BrightnessEvent)) {
+	a.levels.mu.Lock()
+	a.levels.onChange = append(a.levels.onChange, fn)
+	a.levels.mu.Unlock()
+}
+
+// setLevel records a change made with lv.mu held, then unlocks and tells
+// the listeners.
+func (a *App) setLevel(by journal.By, zone string, from, to float64) {
+	lv := &a.levels
+	lv.version++
+	if from == to {
+		lv.mu.Unlock()
+		lv.saver.Trigger()
+		return
+	}
+	ev := BrightnessEvent{By: by, At: a.Clock.Now(), Zone: zone, From: from, To: to}
+	lv.setters[zone] = Setter{By: by, At: ev.At}
+	fns := slices.Clone(lv.onChange)
+	lv.mu.Unlock()
+	lv.saver.Trigger()
+	lv.setterSaver.Trigger()
+	for _, fn := range fns {
+		fn(ev)
+	}
+}
+
+// Dimmers returns each dimmer's level and who set it last.
+func (a *App) Dimmers() Dimmers {
+	cfg := a.Current().Config
+	a.levels.mu.Lock()
+	defer a.levels.mu.Unlock()
+	m := a.levels.setters[""]
+	d := Dimmers{Master: Dimmer{Level: a.levels.master, By: m.By, At: m.At}, Zones: map[string]Dimmer{}}
+	for _, z := range cfg.Zones {
+		v, ok := a.levels.zones[z.ID]
+		if !ok {
+			v = 1
+		}
+		s := a.levels.setters[z.ID]
+		d.Zones[z.ID] = Dimmer{Level: v, By: s.By, At: s.At}
+	}
+	return d
+}
+
 func validLevel(v float64) error {
 	if math.IsNaN(v) || v < 0 || v > 1 {
 		return fmt.Errorf("brightness %v is outside 0–1", v)
@@ -118,22 +263,22 @@ func (a *App) Brightness() Brightness {
 	return b
 }
 
-// SetMaster sets the global master brightness, 0–1.
-func (a *App) SetMaster(v float64) error {
+// SetMaster sets the global master brightness (the whole-house dimmer),
+// 0–1, as by.
+func (a *App) SetMaster(by journal.By, v float64) error {
 	if err := validLevel(v); err != nil {
 		return err
 	}
 	a.levels.mu.Lock()
+	from := a.levels.master
 	a.levels.master = v
-	a.levels.version++
-	a.levels.mu.Unlock()
-	a.levels.saver.Trigger()
+	a.setLevel(by, "", from, v)
 	return nil
 }
 
 // SetZoneBrightness sets a zone's brightness (its WLED device's `bri`),
-// 0–1.
-func (a *App) SetZoneBrightness(zone string, v float64) error {
+// 0–1, as by.
+func (a *App) SetZoneBrightness(by journal.By, zone string, v float64) error {
 	if err := validLevel(v); err != nil {
 		return err
 	}
@@ -141,14 +286,16 @@ func (a *App) SetZoneBrightness(zone string, v float64) error {
 		return fmt.Errorf("no zone %q", zone)
 	}
 	a.levels.mu.Lock()
+	from, ok := a.levels.zones[zone]
+	if !ok {
+		from = 1
+	}
 	if v == 1 {
 		delete(a.levels.zones, zone)
 	} else {
 		a.levels.zones[zone] = v
 	}
-	a.levels.version++
-	a.levels.mu.Unlock()
-	a.levels.saver.Trigger()
+	a.setLevel(by, zone, from, v)
 	return nil
 }
 

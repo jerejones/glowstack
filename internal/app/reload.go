@@ -11,6 +11,7 @@ import (
 
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/engine"
+	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/layout"
 	"github.com/jerejones/glowstack/internal/output"
 	"github.com/jerejones/glowstack/internal/palette"
@@ -120,8 +121,8 @@ func (a *App) reloadPreserving(preserve []string) (*ReloadResult, error) {
 		if p, ok := old.Config.Preset(id); ok && p.Name != "" {
 			name = p.Name
 		}
-		a.Stack.FreezePreset(id, name, old.Engine.Expand)
-		a.Preview.FreezePreset(id, name, old.Engine.Expand)
+		a.Stack.FreezePreset(journal.Reload, id, name, old.Engine.Expand)
+		a.Preview.FreezePreset(journal.Reload, id, name, old.Engine.Expand)
 	}
 	a.mu.Lock()
 	res := &ReloadResult{Config: cfg, Pixels: n, PixelsWere: len(a.Layout.Pixels)}
@@ -135,7 +136,7 @@ func (a *App) reloadPreserving(preserve []string) (*ReloadResult, error) {
 
 	// Prune after the swap: Validate goes through Current, so layers
 	// pushed from now on are checked by the new engine.
-	res.Dropped = append(a.Stack.Prune(eng.Check), a.Preview.Prune(eng.Check)...)
+	res.Dropped = append(a.Stack.Prune(journal.Reload, eng.Check), a.Preview.Prune(journal.Reload, eng.Check)...)
 	s := cfg.Settings
 	fades := stack.Fades{In: time.Duration(*s.Fade.In), Out: time.Duration(*s.Fade.Out)}
 	a.Stack.SetFades(fades)

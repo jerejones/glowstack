@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/stack"
 )
 
@@ -113,7 +114,7 @@ func TestReloadRebuildsTheMap(t *testing.T) {
 
 	// The preview engine follows too, and a preview layer pushed through
 	// the app (as the control API does) shows on the map.
-	pl, err := f.app.PushPreview(stack.Layer{Target: "yard", Effect: "solid", Params: map[string]any{"color": "#ff0000"}})
+	pl, err := f.app.PushPreview(journal.API, stack.Layer{Target: "yard", Effect: "solid", Params: map[string]any{"color": "#ff0000"}})
 	if err != nil {
 		t.Fatal(err)
 	}

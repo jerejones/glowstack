@@ -20,6 +20,7 @@ import (
 	"github.com/jerejones/glowstack/internal/color"
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/effects"
+	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/layout"
 	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/stack"
@@ -222,7 +223,7 @@ func TestConfirmWritesAnchorsAndReestimatesNeighbors(t *testing.T) {
 
 func TestSessionLightsTheGuessAndEndRestoresTheStack(t *testing.T) {
 	f := newFixture(t, exampleDir+"/data", nil)
-	if _, err := f.app.Stack.Push(stack.Layer{Owner: stack.OwnerAPI, Target: "everything", Effect: "solid",
+	if _, err := f.app.Stack.Push(journal.API, stack.Layer{Owner: stack.OwnerAPI, Target: "everything", Effect: "solid",
 		Params: map[string]any{"color": "#123456", "fade_in": "0s"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -321,7 +322,7 @@ func TestCalibrationLayerStaysOnTop(t *testing.T) {
 	if st.Target == nil || st.Target.Node != "shed-eave-mid" {
 		t.Fatalf("start picks %v, want the first unmeasured anchor", st.Target)
 	}
-	if _, err := f.app.Stack.Push(stack.Layer{Owner: stack.OwnerAPI, Target: "shed", Effect: "solid"}); err != nil {
+	if _, err := f.app.Stack.Push(journal.API, stack.Layer{Owner: stack.OwnerAPI, Target: "shed", Effect: "solid"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.m.Keep(); err != nil {
@@ -332,7 +333,7 @@ func TestCalibrationLayerStaysOnTop(t *testing.T) {
 		t.Errorf("stack = %s, %s", top[0].Owner, top[1].Owner)
 	}
 	// Removed from outside: put back.
-	f.app.Stack.Clear()
+	f.app.Stack.Clear(journal.API)
 	if err := f.m.Keep(); err != nil {
 		t.Fatal(err)
 	}
@@ -582,7 +583,7 @@ func TestKeepRestoresEditedCalibrationEffect(t *testing.T) {
 	st := f.ok(f.m.Start(nil))
 	// A normal layer edit can switch effects. The stay-on-top tick must
 	// restore the calibration pattern as well as its target and params.
-	if _, err := f.app.Stack.Edit(st.Layers[0], func(l *stack.Layer) {
+	if _, err := f.app.Stack.Edit(journal.API, st.Layers[0], func(l *stack.Layer) {
 		l.Effect = "solid"
 		l.Params = map[string]any{"color": "#ff0000"}
 	}); err != nil {

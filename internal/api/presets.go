@@ -154,7 +154,7 @@ func (api *API) savePreset(w http.ResponseWriter, r *http.Request) error {
 	if len(p.Params) == 0 {
 		p.Params = nil
 	}
-	created, res, err := api.app.SavePreset(p, app.PresetOptions{Library: r.URL.Query().Get("library") == "true", Pinned: req.Pinned})
+	created, res, err := api.app.SavePreset(source(r), p, app.PresetOptions{Library: r.URL.Query().Get("library") == "true", Pinned: req.Pinned})
 	if err != nil {
 		return presetError(err)
 	}
@@ -169,7 +169,7 @@ func (api *API) savePreset(w http.ResponseWriter, r *http.Request) error {
 
 func (api *API) deletePreset(w http.ResponseWriter, r *http.Request) error {
 	id := r.PathValue("id")
-	res, err := api.app.DeletePreset(id, app.PresetOptions{Library: r.URL.Query().Get("library") == "true"})
+	res, err := api.app.DeletePreset(source(r), id, app.PresetOptions{Library: r.URL.Query().Get("library") == "true"})
 	if err != nil {
 		return presetError(err)
 	}
@@ -210,7 +210,7 @@ func (api *API) pinPreset(w http.ResponseWriter, r *http.Request) error {
 	if !ok || len(body) != 1 || json.Unmarshal(raw, &pinned) != nil || pinned == nil {
 		return errorf(http.StatusBadRequest, "expected pinned: true or false")
 	}
-	res, err := api.app.PinPreset(r.PathValue("id"), *pinned)
+	res, err := api.app.PinPreset(source(r), r.PathValue("id"), *pinned)
 	if err != nil {
 		return presetError(err)
 	}

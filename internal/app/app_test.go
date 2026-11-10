@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jerejones/glowstack/internal/clock"
+	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/output"
 	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/stack"
@@ -67,7 +68,7 @@ func TestEndToEnd(t *testing.T) {
 	a.OnFrame(func(f clock.Frame, buf *render.Buffer) { observed++ })
 
 	// Light the porch (yard controller indices 390–479) red, no fade.
-	if _, err := a.Stack.Push(stack.Layer{Owner: stack.OwnerCLI, Target: "porch", Effect: "solid",
+	if _, err := a.Stack.Push(journal.API, stack.Layer{Owner: stack.OwnerCLI, Target: "porch", Effect: "solid",
 		Params: map[string]any{"color": "#ff0000", "fade_in": "0s"}}); err != nil {
 		t.Fatal(err)
 	}

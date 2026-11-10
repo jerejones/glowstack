@@ -27,6 +27,7 @@ import (
 	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/color"
 	"github.com/jerejones/glowstack/internal/httpserver"
+	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/stack"
 	"github.com/jerejones/glowstack/internal/units"
@@ -76,7 +77,7 @@ func newFixtureIn(t *testing.T, configDir string) *fixture {
 // push puts a solid layer on the house stack with no fade.
 func (f *fixture) push(t *testing.T, target, hex string) stack.Layer {
 	t.Helper()
-	l, err := f.app.Stack.Push(stack.Layer{Owner: stack.OwnerCLI, Target: target, Effect: "solid",
+	l, err := f.app.Stack.Push(journal.API, stack.Layer{Owner: stack.OwnerCLI, Target: target, Effect: "solid",
 		Params: map[string]any{"color": hex, "fade_in": "0s"}})
 	if err != nil {
 		t.Fatal(err)
@@ -512,7 +513,7 @@ func TestPreviewRendersWithoutTouchingTheHouse(t *testing.T) {
 	m.clients.Add(1)
 	house := f.push(t, "everything", "#0000ff")
 	// A house layer that ends in a minute.
-	brief, err := f.app.Stack.Push(stack.Layer{Owner: stack.OwnerCLI, Target: "porch", Effect: "solid",
+	brief, err := f.app.Stack.Push(journal.API, stack.Layer{Owner: stack.OwnerCLI, Target: "porch", Effect: "solid",
 		Params: map[string]any{"color": "#00ff00", "fade_in": "0s"}, Lifetime: stack.Lifetime{For: units.Duration(time.Minute)}})
 	if err != nil {
 		t.Fatal(err)
@@ -684,7 +685,7 @@ func TestService(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.Stack.Push(stack.Layer{Target: "shed", Effect: "solid", Params: map[string]any{"color": "#ff0000"}}); err != nil {
+	if _, err := a.Stack.Push(journal.API, stack.Layer{Target: "shed", Effect: "solid", Params: map[string]any{"color": "#ff0000"}}); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -750,11 +751,11 @@ func TestService(t *testing.T) {
 
 func TestPreviewNamespaceCannotCollideWithChosenHouseID(t *testing.T) {
 	f := newFixture(t)
-	house, err := f.app.Stack.Push(stack.Layer{ID: "preview:p1", Target: "porch", Effect: "solid", Params: map[string]any{"color": "#ff0000"}})
+	house, err := f.app.Stack.Push(journal.API, stack.Layer{ID: "preview:p1", Target: "porch", Effect: "solid", Params: map[string]any{"color": "#ff0000"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	pl, err := f.app.PushPreview(stack.Layer{Target: "yard", Effect: "solid", Params: map[string]any{"color": "#0000ff"}})
+	pl, err := f.app.PushPreview(journal.API, stack.Layer{Target: "yard", Effect: "solid", Params: map[string]any{"color": "#0000ff"}})
 	if err != nil {
 		t.Fatal(err)
 	}

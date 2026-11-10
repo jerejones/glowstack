@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/jerejones/glowstack/internal/config"
+	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/stack"
 )
@@ -25,11 +26,11 @@ func TestInlineMappingMatchesNamed(t *testing.T) {
 		{"from-gate", map[string]any{"kind": "flow", "id": "copied", "origin": "gate-w", "unreached": "dark"}},
 		{"east-west", map[string]any{"kind": "axis", "angle": "0 deg"}},
 	} {
-		named, err := s.Push(stack.Layer{Target: "yard", Effect: "solid", Params: map[string]any{"mapping": tt.named}})
+		named, err := s.Push(journal.API, stack.Layer{Target: "yard", Effect: "solid", Params: map[string]any{"mapping": tt.named}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		inline, err := s.Push(stack.Layer{Target: "yard", Effect: "solid", Params: map[string]any{"mapping": tt.inline}})
+		inline, err := s.Push(journal.API, stack.Layer{Target: "yard", Effect: "solid", Params: map[string]any{"mapping": tt.inline}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -53,15 +54,15 @@ func TestInlineMappingMatchesNamed(t *testing.T) {
 				t.Fatalf("%v: pixel %d u %v, want %v", tt.inline, got.Geometry.Pixels[i], got.Geometry.U[i], want.Geometry.U[i])
 			}
 		}
-		s.Remove(named.ID)
-		s.Remove(inline.ID)
+		s.Remove(journal.API, named.ID)
+		s.Remove(journal.API, inline.ID)
 	}
 	// The two flows differ only in kind and id, so they share one solve.
 	if len(e.inline) != 2 {
 		t.Errorf("%d inline mappings cached, want 2", len(e.inline))
 	}
 
-	l, err := s.Push(stack.Layer{Target: "porch", Effect: "solid", Params: map[string]any{"mapping": map[string]any{"origin": "porch-w"}}})
+	l, err := s.Push(journal.API, stack.Layer{Target: "porch", Effect: "solid", Params: map[string]any{"mapping": map[string]any{"origin": "porch-w"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +93,7 @@ func TestInlineMappingErrors(t *testing.T) {
 		{map[string]any{"kind": "axis", "angle": "sideways"}, "inline mapping: bad angle"},
 		{42, "want a mapping id or an inline mapping object"},
 	} {
-		_, err := s.Push(stack.Layer{Target: "yard", Effect: "solid", Params: map[string]any{"mapping": tt.mapping}})
+		_, err := s.Push(journal.API, stack.Layer{Target: "yard", Effect: "solid", Params: map[string]any{"mapping": tt.mapping}})
 		if err == nil || !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("mapping %v: %v, want %q", tt.mapping, err, tt.want)
 		}

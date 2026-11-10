@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jerejones/glowstack/internal/config"
+	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/storage"
 )
 
@@ -114,7 +115,7 @@ func TestConcurrentReloadCannotPublishARolledBackPreset(t *testing.T) {
 	a.Store = s
 	saved := make(chan error, 1)
 	go func() {
-		_, _, err := a.SavePreset(config.Preset{ID: "transactional", Effect: "solid"})
+		_, _, err := a.SavePreset(journal.API, config.Preset{ID: "transactional", Effect: "solid"})
 		saved <- err
 	}()
 	<-s.written

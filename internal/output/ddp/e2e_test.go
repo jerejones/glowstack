@@ -11,6 +11,7 @@ import (
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/fakewled"
+	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/output"
 	"github.com/jerejones/glowstack/internal/output/ddp"
 	"github.com/jerejones/glowstack/internal/stack"
@@ -33,7 +34,7 @@ func TestAppToFakes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer a.Close()
-	if _, err := a.Stack.Push(stack.Layer{Owner: stack.OwnerCLI, Target: "porch", Effect: "solid",
+	if _, err := a.Stack.Push(journal.API, stack.Layer{Owner: stack.OwnerCLI, Target: "porch", Effect: "solid",
 		Params: map[string]any{"color": "#ff0000", "fade_in": "0s"}}); err != nil {
 		t.Fatal(err)
 	}

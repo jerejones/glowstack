@@ -11,6 +11,7 @@ import (
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/clock"
+	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/stack"
 )
@@ -39,8 +40,8 @@ func TestExamplePresetsRender(t *testing.T) {
 	})
 	for _, p := range a.Config.Presets {
 		for _, area := range a.Layout.Areas {
-			a.Stack.Clear()
-			if _, err := a.Stack.Push(stack.Layer{Target: area.ID, Preset: p.ID}); err != nil {
+			a.Stack.Clear(journal.API)
+			if _, err := a.Stack.Push(journal.API, stack.Layer{Target: area.ID, Preset: p.ID}); err != nil {
 				t.Fatalf("%s on %s: %v", p.ID, area.ID, err)
 			}
 			for f := range 3 {

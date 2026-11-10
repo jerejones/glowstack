@@ -44,6 +44,7 @@ import (
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/effects"
 	"github.com/jerejones/glowstack/internal/engine"
+	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/layout"
 	"github.com/jerejones/glowstack/internal/output"
 	"github.com/jerejones/glowstack/internal/palette"
@@ -104,6 +105,9 @@ type App struct {
 	// Preview holds preview-only layers: validated like Stack's, never
 	// saved, and rendered only by the live map, not to the outputs.
 	Preview *stack.Stack
+	// Journal is who changed what: the house stack, the dimmers and the
+	// library, kept in history.json. The preview stack isn't recorded.
+	Journal *journal.Journal
 
 	opts   Options
 	saver  *storage.Saver
@@ -198,6 +202,7 @@ func New(opts Options) (*App, error) {
 	if err := a.loadLevels(); err != nil {
 		return nil, err
 	}
+	a.openJournal()
 
 	a.stage = opts.Stage
 	if a.stage == nil {
@@ -243,16 +248,17 @@ type Observed struct {
 // newer than the buffer the observer was given.
 func (a *App) Observed() Observed { return a.observed }
 
-// PushPreview pushes l onto the preview stack. Layers without an id get
-// "p1", "p2", … so they can't be mistaken for layers on the house stack.
-func (a *App) PushPreview(l stack.Layer) (stack.Layer, error) {
+// PushPreview pushes l onto the preview stack, as by. Layers without an
+// id get "p1", "p2", … so they can't be mistaken for layers on the house
+// stack.
+func (a *App) PushPreview(by journal.By, l stack.Layer) (stack.Layer, error) {
 	if l.ID != "" {
-		return a.Preview.Push(l)
+		return a.Preview.Push(by, l)
 	}
 	for {
 		l.ID = "p" + strconv.FormatUint(a.previewID.Add(1), 10)
 		if _, taken := a.Preview.Get(l.ID); !taken {
-			return a.Preview.Push(l)
+			return a.Preview.Push(by, l)
 		}
 	}
 }
@@ -328,7 +334,8 @@ func (a *App) Run(ctx context.Context) error {
 
 // Close saves pending stack changes and closes the sink.
 func (a *App) Close() error {
-	return errors.Join(a.saver.Close(), a.levels.saver.Close(), a.sink.Close())
+	return errors.Join(a.saver.Close(), a.levels.saver.Close(), a.levels.setterSaver.Close(),
+		a.Journal.Close(), a.sink.Close())
 }
 
 // Summary writes a human-readable description of the installation.

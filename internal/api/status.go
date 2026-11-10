@@ -175,12 +175,12 @@ func (api *API) setBrightness(w http.ResponseWriter, r *http.Request) error {
 	}
 	// Everything is checked; now apply.
 	if master != nil {
-		if err := api.app.SetMaster(*master); err != nil {
+		if err := api.app.SetMaster(source(r), *master); err != nil {
 			return invalid(err)
 		}
 	}
 	for z, v := range zones {
-		if err := api.app.SetZoneBrightness(z, v); err != nil {
+		if err := api.app.SetZoneBrightness(source(r), z, v); err != nil {
 			return invalid(err)
 		}
 	}

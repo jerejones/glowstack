@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jerejones/glowstack/internal/clock"
+	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/storage"
 	"github.com/jerejones/glowstack/internal/units"
 )
@@ -34,11 +35,11 @@ func TestPushEditRemove(t *testing.T) {
 	s, c := newStack()
 	changes := 0
 	s.OnChange(func() { changes++ })
-	a, err := s.Push(Layer{Owner: OwnerAPI, Target: "fence", Effect: "solid", Params: map[string]any{"color": "#ff0000"}})
+	a, err := s.Push(journal.API, Layer{Owner: OwnerAPI, Target: "fence", Effect: "solid", Params: map[string]any{"color": "#ff0000"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, _ := s.Push(Layer{Target: "porch", Effect: "solid", Params: map[string]any{"fade_in": "0s"}})
+	b, _ := s.Push(journal.API, Layer{Target: "porch", Effect: "solid", Params: map[string]any{"fade_in": "0s"}})
 	if a.ID != "1" || b.ID != "2" || a.Seed == 0 || !a.Created.Equal(t0) {
 		t.Fatalf("pushed %+v %+v", a, b)
 	}
@@ -49,7 +50,7 @@ func TestPushEditRemove(t *testing.T) {
 
 	// Edits keep position, id and creation time.
 	c.Advance(time.Second)
-	e, err := s.Edit("1", func(l *Layer) { l.Params["color"] = "#00ff00"; l.ID = "x"; l.Seed = 9 })
+	e, err := s.Edit(journal.API, "1", func(l *Layer) { l.Params["color"] = "#00ff00"; l.ID = "x"; l.Seed = 9 })
 	if err != nil || e.ID != "1" || e.Seed != a.Seed || !e.Created.Equal(t0) || !e.Updated.Equal(t0.Add(time.Second)) {
 		t.Fatalf("edit: %+v %v", e, err)
 	}
@@ -61,7 +62,7 @@ func TestPushEditRemove(t *testing.T) {
 	}
 
 	// Removing fades out over 2 s, then drops the layer.
-	if err := s.Remove("2"); err != nil {
+	if err := s.Remove(journal.API, "2"); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := s.Get("2"); ok || len(s.List()) != 1 {
@@ -74,7 +75,7 @@ func TestPushEditRemove(t *testing.T) {
 	if f = s.Frame(c.Now().Add(2*time.Second), nil); ids(f) != "1" {
 		t.Errorf("after fade: %s", ids(f))
 	}
-	if err := s.Remove("2"); !errors.Is(err, ErrNotFound) {
+	if err := s.Remove(journal.API, "2"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("remove twice: %v", err)
 	}
 	if changes != 5 {
@@ -84,9 +85,9 @@ func TestPushEditRemove(t *testing.T) {
 
 func TestLifetime(t *testing.T) {
 	s, c := newStack()
-	s.Push(Layer{Target: "fence", Effect: "solid", Lifetime: Lifetime{For: units.Duration(10 * time.Second)}})
-	s.Push(Layer{Target: "fence", Effect: "solid", Lifetime: Lifetime{Until: t0.Add(5 * time.Second)}})
-	if _, err := s.Push(Layer{Target: "fence", Effect: "solid", Lifetime: Lifetime{Until: t0}}); err == nil {
+	s.Push(journal.API, Layer{Target: "fence", Effect: "solid", Lifetime: Lifetime{For: units.Duration(10 * time.Second)}})
+	s.Push(journal.API, Layer{Target: "fence", Effect: "solid", Lifetime: Lifetime{Until: t0.Add(5 * time.Second)}})
+	if _, err := s.Push(journal.API, Layer{Target: "fence", Effect: "solid", Lifetime: Lifetime{Until: t0}}); err == nil {
 		t.Error("pushed a layer that has already expired")
 	}
 	c.Advance(6 * time.Second)
@@ -115,15 +116,15 @@ func TestValidation(t *testing.T) {
 		{Target: "fence", Effect: "solid", Preset: "warm"},
 		{Target: "fence", Effect: "solid", Params: map[string]any{"fade_in": "soon"}},
 	} {
-		if _, err := s.Push(l); err == nil {
+		if _, err := s.Push(journal.API, l); err == nil {
 			t.Errorf("pushed %+v", l)
 		}
 	}
-	s.Push(Layer{ID: "front", Target: "fence", Preset: "warm"})
-	if _, err := s.Push(Layer{ID: "front", Target: "fence", Preset: "warm"}); err == nil {
+	s.Push(journal.API, Layer{ID: "front", Target: "fence", Preset: "warm"})
+	if _, err := s.Push(journal.API, Layer{ID: "front", Target: "fence", Preset: "warm"}); err == nil {
 		t.Error("duplicate id")
 	}
-	if _, err := s.Edit("front", func(l *Layer) { l.Target = "barn" }); err == nil {
+	if _, err := s.Edit(journal.API, "front", func(l *Layer) { l.Target = "barn" }); err == nil {
 		t.Error("edit skipped validation")
 	}
 	if l, _ := s.Get("front"); l.Target != "fence" {
@@ -133,10 +134,10 @@ func TestValidation(t *testing.T) {
 
 func TestPersistence(t *testing.T) {
 	s, c := newStack()
-	s.Push(Layer{Owner: WLEDOwner("front", 1), Target: "porch", Effect: "solid", Params: map[string]any{"color": "#ffa000", "opacity": 0.5}})
-	s.Push(Layer{Target: "fence", Preset: "slow-crawl", Lifetime: Lifetime{For: units.Duration(time.Hour)}})
-	s.Push(Layer{Target: "gone", Effect: "solid"})
-	s.Remove("1")
+	s.Push(journal.API, Layer{Owner: WLEDOwner("front", 1), Target: "porch", Effect: "solid", Params: map[string]any{"color": "#ffa000", "opacity": 0.5}})
+	s.Push(journal.API, Layer{Target: "fence", Preset: "slow-crawl", Lifetime: Lifetime{For: units.Duration(time.Hour)}})
+	s.Push(journal.API, Layer{Target: "gone", Effect: "solid"})
+	s.Remove(journal.API, "1")
 	st := &storage.Memory{}
 	if err := s.Save(st); err != nil {
 		t.Fatal(err)
@@ -162,7 +163,7 @@ func TestPersistence(t *testing.T) {
 		t.Fatalf("restored %+v", got)
 	}
 	// New ids continue after restored ones.
-	if l, _ := r.Push(Layer{Target: "fence", Effect: "solid"}); l.ID != "3" {
+	if l, _ := r.Push(journal.API, Layer{Target: "fence", Effect: "solid"}); l.ID != "3" {
 		t.Errorf("next id %q", l.ID)
 	}
 	// A missing file is an empty stack.
@@ -176,8 +177,8 @@ func TestPersistence(t *testing.T) {
 
 func TestWLEDOwner(t *testing.T) {
 	s, _ := newStack()
-	s.Push(Layer{Owner: WLEDOwner("front", 0), Target: "fence", Effect: "solid"})
-	s.Push(Layer{Owner: OwnerAPI, Target: "fence", Effect: "solid"})
+	s.Push(journal.API, Layer{Owner: WLEDOwner("front", 0), Target: "fence", Effect: "solid"})
+	s.Push(journal.API, Layer{Owner: OwnerAPI, Target: "fence", Effect: "solid"})
 	if got := s.ByOwner("wled-device:front/0"); len(got) != 1 || got[0].ID != "1" {
 		t.Errorf("by owner: %+v", got)
 	}
@@ -186,19 +187,19 @@ func TestWLEDOwner(t *testing.T) {
 func TestPushReservesIDDuringFadeOut(t *testing.T) {
 	s, c := newStack()
 	l := Layer{ID: "chosen", Target: "porch", Effect: "solid"}
-	if _, err := s.Push(l); err != nil {
+	if _, err := s.Push(journal.API, l); err != nil {
 		t.Fatal(err)
 	}
 	c.Advance(time.Second)
-	if err := s.Remove(l.ID); err != nil {
+	if err := s.Remove(journal.API, l.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Push(l); err == nil {
+	if _, err := s.Push(journal.API, l); err == nil {
 		t.Fatal("accepted an ID still used by a fading layer")
 	}
 	c.Advance(2 * time.Second)
 	s.Frame(c.Now(), nil)
-	if _, err := s.Push(l); err != nil {
+	if _, err := s.Push(journal.API, l); err != nil {
 		t.Fatalf("ID should be available after the fade finishes: %v", err)
 	}
 }
@@ -212,13 +213,13 @@ func TestRejectedEditCannotMutateNestedParams(t *testing.T) {
 		}
 		return nil
 	}
-	l, err := s.Push(Layer{Target: "porch", Effect: "bands", Params: map[string]any{
+	l, err := s.Push(journal.API, Layer{Target: "porch", Effect: "bands", Params: map[string]any{
 		"bands": []any{map[string]any{"width": "1 m"}},
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Edit(l.ID, func(l *Layer) {
+	if _, err := s.Edit(journal.API, l.ID, func(l *Layer) {
 		l.Params["bands"].([]any)[0].(map[string]any)["width"] = "invalid"
 	}); err == nil {
 		t.Fatal("expected edit to fail validation")
@@ -231,12 +232,12 @@ func TestRejectedEditCannotMutateNestedParams(t *testing.T) {
 
 func TestPrune(t *testing.T) {
 	s, _ := newStack()
-	s.Push(Layer{Target: "fence", Effect: "solid"})
-	s.Push(Layer{Target: "gone", Effect: "solid"})
-	s.Push(Layer{Target: "porch", Effect: "solid"})
+	s.Push(journal.API, Layer{Target: "fence", Effect: "solid"})
+	s.Push(journal.API, Layer{Target: "gone", Effect: "solid"})
+	s.Push(journal.API, Layer{Target: "porch", Effect: "solid"})
 	changes := 0
 	s.OnChange(func() { changes++ })
-	w := s.Prune(func(l *Layer) error {
+	w := s.Prune(journal.API, func(l *Layer) error {
 		if l.Target == "gone" {
 			return errors.New(`no area "gone"`)
 		}
@@ -248,7 +249,7 @@ func TestPrune(t *testing.T) {
 	if f := s.Frame(t0, nil); ids(f) != "3,1" {
 		t.Errorf("frame after prune: %s", ids(f))
 	}
-	if w := s.Prune(func(*Layer) error { return nil }); len(w) != 0 || changes != 1 {
+	if w := s.Prune(journal.API, func(*Layer) error { return nil }); len(w) != 0 || changes != 1 {
 		t.Errorf("no-op prune: %v, changes %d", w, changes)
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jerejones/glowstack/internal/clock"
+	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/stack"
 )
 
@@ -26,6 +27,10 @@ const (
 
 // OwnerPreview owns preview-only layers.
 const OwnerPreview = "live-map"
+
+// By is who the live map's changes are recorded as: a screen, without a
+// session (the map has none).
+var By = journal.Screen("", "Live map")
 
 // previewIDPrefix renames preview layers in the preview pass, keeping
 // them apart from house layer ids in the preview engine's cache and in
@@ -128,14 +133,14 @@ func (m *Map) State() PreviewState {
 func (m *Map) Push(l stack.Layer) (stack.Layer, error) {
 	l.ID = ""
 	l.Owner = OwnerPreview
-	return m.app.PushPreview(l)
+	return m.app.PushPreview(By, l)
 }
 
 // RemovePreview removes one preview layer.
-func (m *Map) RemovePreview(id string) error { return m.app.Preview.Remove(id) }
+func (m *Map) RemovePreview(id string) error { return m.app.Preview.Remove(By, id) }
 
 // ClearPreview removes every preview layer, whoever pushed it.
-func (m *Map) ClearPreview() { m.app.Preview.Clear() }
+func (m *Map) ClearPreview() { m.app.Preview.Clear(By) }
 
 // Promote moves preview layers onto the house stack, so the lights show
 // them: the layers with ids (top first, as listed), or every preview
@@ -166,7 +171,7 @@ func (m *Map) Promote(ids []string) ([]stack.Layer, error) {
 	// Bottom first, so the top preview layer ends up on top.
 	for i := len(pick) - 1; i >= 0; i-- {
 		p := pick[i]
-		l, err := m.app.Stack.Push(stack.Layer{
+		l, err := m.app.Stack.Push(By, stack.Layer{
 			Owner: OwnerPreview, Target: p.Target, Effect: p.Effect, Preset: p.Preset,
 			Params: p.Params, Lifetime: p.Lifetime, Seed: p.Seed,
 		})
@@ -174,7 +179,7 @@ func (m *Map) Promote(ids []string) ([]stack.Layer, error) {
 			return moved, fmt.Errorf("preview layer %q: %w", p.ID, err)
 		}
 		moved = append(moved, l)
-		m.app.Preview.Remove(p.ID)
+		m.app.Preview.Remove(By, p.ID)
 	}
 	slices.Reverse(moved) // top first, like List
 	return moved, nil

@@ -17,6 +17,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/stack"
 )
 
@@ -167,13 +168,13 @@ func TestConcurrentDeviceChanges(t *testing.T) {
 		},
 		func() error { _, _, err := f.d.message("front"); return err },
 		func() error { _, err := f.a.Reload(); return err },
-		func() error { return f.a.SetZoneBrightness("front", 0.5) },
+		func() error { return f.a.SetZoneBrightness(journal.API, "front", 0.5) },
 		func() error {
-			l, err := f.a.Stack.Push(stack.Layer{Owner: stack.OwnerAPI, Target: "porch", Effect: "solid"})
+			l, err := f.a.Stack.Push(journal.API, stack.Layer{Owner: stack.OwnerAPI, Target: "porch", Effect: "solid"})
 			if err != nil {
 				return err
 			}
-			return f.a.Stack.Remove(l.ID)
+			return f.a.Stack.Remove(journal.API, l.ID)
 		},
 	}
 	var wg sync.WaitGroup

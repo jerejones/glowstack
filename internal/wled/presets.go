@@ -249,7 +249,7 @@ func (d *Devices) psave(v *view, n int, name string) error {
 	if name == "" {
 		name = "Preset " + strconv.Itoa(n)
 	}
-	if _, _, err := d.a.SavePreset(config.Preset{ID: id, Name: name, Effect: effect, Params: params}); err != nil {
+	if _, _, err := d.a.SavePreset(v.by(), config.Preset{ID: id, Name: name, Effect: effect, Params: params}); err != nil {
 		return fmt.Errorf("psave %d: %w", n, err)
 	}
 	if !existing {
@@ -309,7 +309,7 @@ func (d *Devices) pdel(v *view, n int) error {
 	if !ok {
 		return nil
 	}
-	if _, err := d.a.DeletePreset(id); err != nil {
+	if _, err := d.a.DeletePreset(v.by(), id); err != nil {
 		return fmt.Errorf("pdel %d: %w", n, err)
 	}
 	return nil

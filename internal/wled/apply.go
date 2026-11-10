@@ -162,7 +162,7 @@ func (d *Devices) applyMaster(v *view, zm *zoneMem, onRaw, briRaw json.RawMessag
 		level = float64(bri) / 255
 	}
 	d.setLastBri(zone, zm, bri)
-	if err := d.a.SetZoneBrightness(zone, level); err != nil {
+	if err := d.a.SetZoneBrightness(v.by(), zone, level); err != nil {
 		d.log.Warn("setting zone brightness", "zone", zone, "err", err)
 	}
 }
@@ -382,7 +382,7 @@ func (d *Devices) commit(v *view, sv segView, l *stack.Layer, e *edit, on bool, 
 	switch {
 	case on && l != nil:
 		if e.changed {
-			_, err = d.a.Stack.Edit(l.ID, func(x *stack.Layer) {
+			_, err = d.a.Stack.Edit(v.by(), l.ID, func(x *stack.Layer) {
 				x.Effect, x.Preset, x.Params = e.lk.Effect, e.lk.Preset, withFades(e.lk.Params, x.Params)
 			})
 		}
@@ -391,16 +391,16 @@ func (d *Devices) commit(v *view, sv segView, l *stack.Layer, e *edit, on bool, 
 		if fade >= 0 {
 			params[render.ParamFadeIn] = fadeValue(fade)
 		}
-		_, err = d.a.Stack.Push(stack.Layer{Owner: sv.owner, Target: sv.area, Effect: e.lk.Effect, Preset: e.lk.Preset, Params: params})
+		_, err = d.a.Stack.Push(v.by(), stack.Layer{Owner: sv.owner, Target: sv.area, Effect: e.lk.Effect, Preset: e.lk.Preset, Params: params})
 	case l != nil:
 		for _, x := range d.a.Stack.ByOwner(sv.owner) {
 			if fade >= 0 {
-				_, _ = d.a.Stack.Edit(x.ID, func(x *stack.Layer) {
+				_, _ = d.a.Stack.Edit(v.by(), x.ID, func(x *stack.Layer) {
 					x.Params = cloneRaw(x.Params)
 					x.Params[render.ParamFadeOut] = fadeValue(fade)
 				})
 			}
-			err = errors.Join(err, d.a.Stack.Remove(x.ID))
+			err = errors.Join(err, d.a.Stack.Remove(v.by(), x.ID))
 		}
 	}
 	if err != nil {
@@ -421,7 +421,7 @@ func (d *Devices) applyPreset(v *view, zm *zoneMem, n, fade int) {
 	sm.look = e.lk
 	d.commit(v, sv, d.layer(sv.owner), e, true, fade)
 	if d.a.Brightness().Zones[v.zone.ID] == 0 {
-		if err := d.a.SetZoneBrightness(v.zone.ID, float64(zm.bri)/255); err != nil {
+		if err := d.a.SetZoneBrightness(v.by(), v.zone.ID, float64(zm.bri)/255); err != nil {
 			d.log.Warn("setting zone brightness", "zone", v.zone.ID, "err", err)
 		}
 	}

@@ -16,6 +16,7 @@ import (
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/effects"
+	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/output"
 	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/stack"
@@ -199,6 +200,10 @@ type view struct {
 	lc    int // OR of the segments'
 	rgbw  bool
 }
+
+// by is who a change through this zone's device is recorded as: the
+// home-automation system, under the device's name.
+func (v *view) by() journal.By { return journal.Automation(v.zone.Device.Name) }
 
 type segView struct {
 	area        string

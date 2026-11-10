@@ -7,18 +7,20 @@ package stack
 import (
 	"strings"
 	"testing"
+
+	"github.com/jerejones/glowstack/internal/journal"
 )
 
 func TestEphemeralLayersAreNeverSaved(t *testing.T) {
 	s, _ := newStack()
-	if _, err := s.Push(Layer{Owner: OwnerAPI, Target: "fence", Effect: "solid"}); err != nil {
+	if _, err := s.Push(journal.API, Layer{Owner: OwnerAPI, Target: "fence", Effect: "solid"}); err != nil {
 		t.Fatal(err)
 	}
-	cal, err := s.Push(Layer{ID: "cal1", Owner: OwnerCalibration, Target: "run:fence", Effect: "calibration", Ephemeral: true})
+	cal, err := s.Push(journal.API, Layer{ID: "cal1", Owner: OwnerCalibration, Target: "run:fence", Effect: "calibration", Ephemeral: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := s.Edit(cal.ID, func(l *Layer) { l.Params = map[string]any{"focus": 3} }); !got.Ephemeral {
+	if got, _ := s.Edit(journal.API, cal.ID, func(l *Layer) { l.Params = map[string]any{"focus": 3} }); !got.Ephemeral {
 		t.Error("edit lost Ephemeral")
 	}
 	data, err := s.Marshal()
@@ -42,28 +44,28 @@ func TestEphemeralLayersAreNeverSaved(t *testing.T) {
 // Reinstate puts a snapshot back exactly and leaves ephemeral layers alone.
 func TestSnapshotAndReinstate(t *testing.T) {
 	s, _ := newStack()
-	a, _ := s.Push(Layer{Owner: OwnerAPI, Target: "fence", Effect: "solid", Params: map[string]any{"brightness": 0.5}})
-	b, _ := s.Push(Layer{Owner: OwnerAPI, Target: "fence", Effect: "solid"})
+	a, _ := s.Push(journal.API, Layer{Owner: OwnerAPI, Target: "fence", Effect: "solid", Params: map[string]any{"brightness": 0.5}})
+	b, _ := s.Push(journal.API, Layer{Owner: OwnerAPI, Target: "fence", Effect: "solid"})
 	snap := s.Snapshot()
 	if len(snap) != 2 || snap[0].ID != a.ID || snap[1].ID != b.ID {
 		t.Fatalf("snapshot = %+v, want %s then %s (bottom first)", snap, a.ID, b.ID)
 	}
 	// Change everything: a new layer, an edit, a removal, and a calibration layer on top.
-	c, _ := s.Push(Layer{Owner: OwnerAPI, Target: "fence", Effect: "solid"})
-	if _, err := s.Edit(a.ID, func(l *Layer) { l.Params["brightness"] = 0.9 }); err != nil {
+	c, _ := s.Push(journal.API, Layer{Owner: OwnerAPI, Target: "fence", Effect: "solid"})
+	if _, err := s.Edit(journal.API, a.ID, func(l *Layer) { l.Params["brightness"] = 0.9 }); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Remove(b.ID); err != nil {
+	if err := s.Remove(journal.API, b.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Push(Layer{ID: "cal1", Owner: OwnerCalibration, Target: "run:fence", Effect: "calibration", Ephemeral: true}); err != nil {
+	if _, err := s.Push(journal.API, Layer{ID: "cal1", Owner: OwnerCalibration, Target: "run:fence", Effect: "calibration", Ephemeral: true}); err != nil {
 		t.Fatal(err)
 	}
 	// The snapshot is its own copy: the edit did not reach into it.
 	if got := snap[0].Params["brightness"]; got != 0.5 {
 		t.Errorf("the snapshot's brightness is %v after an edit, want 0.5", got)
 	}
-	if w := s.Reinstate(snap); len(w) != 0 {
+	if w := s.Reinstate(journal.API, snap); len(w) != 0 {
 		t.Errorf("warnings: %v", w)
 	}
 	list := s.List() // top first
@@ -83,7 +85,7 @@ func TestSnapshotAndReinstate(t *testing.T) {
 		t.Errorf("layer %s, pushed after the snapshot, is still live", c.ID)
 	}
 	// Ids are not reused after a reinstate.
-	d, _ := s.Push(Layer{Owner: OwnerAPI, Target: "fence", Effect: "solid"})
+	d, _ := s.Push(journal.API, Layer{Owner: OwnerAPI, Target: "fence", Effect: "solid"})
 	if d.ID == a.ID || d.ID == b.ID || d.ID == c.ID {
 		t.Errorf("a new layer reused id %s", d.ID)
 	}
