@@ -4,9 +4,10 @@
 
 // The dependency limit (plan section 1, and decision 5): the front end's
 // runtime dependencies are exactly react, react-dom, react-aria-components
-// and three, its dev dependencies exactly the six below, and nothing under
-// src/ imports any other package. That includes packages npm installs
-// beside them (react-aria, react-stately, @internationalized/date, …),
+// and three, its dev dependencies exactly the six below, there is no other
+// dependency list, and nothing under src/ or in index.html imports any other
+// package or reaches into node_modules by path. That includes packages npm
+// installs beside them (react-aria, react-stately, @internationalized/date, …),
 // which would otherwise type-check, build and run.
 //
 //   node tools/deps.ts [path/to/ui]
@@ -27,21 +28,29 @@ export function packageOf(specifier: string): string | null {
 
 /**
  * specifiers lists every module a source file names: static imports and
- * re-exports, side-effect imports, import() with a string, and CSS @import.
- * Each is listed once. Comments are not skipped, so a commented-out import
- * still counts.
+ * re-exports, side-effect imports, import() with a string, and CSS @import
+ * (quoted, or url() with or without quotes). Each is listed once.
+ *
+ * A static import or re-export must start its line, and only names, braces,
+ * commas, "*" and "type" may stand between it and "from", so words on the
+ * page ("Pick a look from "Tonight"") are not taken for one. Spaces are
+ * optional ("import{x}from'y'" counts). Comments are not skipped, so a
+ * commented-out import still counts.
  */
 export function specifiers(source: string): string[] {
   const found: string[] = [];
   const patterns = [
-    /\b(?:import|export)\s[^'"`;]*?\bfrom\s*['"]([^'"]+)['"]/g,
-    /\bimport\s*['"]([^'"]+)['"]/g,
+    /^[ \t]*(?:import|export)\b[\s\w{},*$]*?\bfrom\s*['"]([^'"]+)['"]/gm,
+    /^[ \t]*import\s*['"]([^'"]+)['"]/gm,
     /\bimport\s*\(\s*['"`]([^'"`]+)['"`]\s*\)/g,
-    /@import\s+(?:url\(\s*)?['"]([^'"]+)['"]/g,
+    /@import\s*(?:url\(\s*)?['"]?([^'")\s;]+)/g,
   ];
   for (const re of patterns) for (const m of source.matchAll(re)) if (m[1]) found.push(m[1]);
   return [...new Set(found)];
 }
+
+/** OTHER_SECTIONS are the dependency lists npm knows besides the two. None may exist. */
+export const OTHER_SECTIONS = ['optionalDependencies', 'peerDependencies', 'bundleDependencies', 'bundledDependencies'];
 
 /** listProblems checks a list against what it must be exactly. */
 function listProblems(what: string, got: Record<string, string> | undefined, want: string[]): string[] {
@@ -58,6 +67,12 @@ interface Manifest {
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
   packages?: Record<string, Manifest>;
+  [section: string]: unknown;
+}
+
+/** sectionProblems names any dependency list other than the two. */
+function sectionProblems(what: string, m: Manifest): string[] {
+  return OTHER_SECTIONS.filter((k) => k in m).map((k) => `${what}: has ${k}; only dependencies and devDependencies may list packages`);
 }
 
 /** manifestProblems checks package.json and the lockfile's copy of it. */
@@ -68,17 +83,19 @@ export function manifestProblems(pkg: Manifest, lock: Manifest): string[] {
     ...listProblems('package.json devDependencies', pkg.devDependencies, DEV),
     ...listProblems('package-lock.json dependencies', root.dependencies, RUNTIME),
     ...listProblems('package-lock.json devDependencies', root.devDependencies, DEV),
+    ...sectionProblems('package.json', pkg),
+    ...sectionProblems('package-lock.json', root),
   ];
 }
 
 /** importProblems checks one source file's imports. */
 export function importProblems(file: string, source: string): string[] {
-  return specifiers(source)
-    .filter((s) => {
-      const p = packageOf(s);
-      return p !== null && !RUNTIME.includes(p);
-    })
-    .map((s) => `${file}: imports ${s}; only ${RUNTIME.join(', ')} (and their subpaths) may be imported`);
+  return specifiers(source).flatMap((s) => {
+    if (/(^|[\\/])node_modules([\\/]|$)/.test(s)) return [`${file}: imports ${s}; name a package, never a path into node_modules`];
+    const p = packageOf(s);
+    if (p === null || RUNTIME.includes(p)) return [];
+    return [`${file}: imports ${s}; only ${RUNTIME.join(', ')} (and their subpaths) may be imported`];
+  });
 }
 
 function main(ui: string): number {
@@ -86,11 +103,13 @@ function main(ui: string): number {
   const problems = manifestProblems(read('package.json'), read('package-lock.json'));
   const sources = readdirSync(join(ui, 'src'), { recursive: true }).filter((f) => /\.(ts|tsx|js|jsx|mjs|css)$/.test(f));
   for (const f of sources) problems.push(...importProblems('src/' + f, readFileSync(join(ui, 'src', f), 'utf8')));
+  // The page itself: an inline module script would be bundled like any other.
+  problems.push(...importProblems('index.html', readFileSync(join(ui, 'index.html'), 'utf8')));
   if (problems.length) {
     console.error('dependencies:\n  ' + problems.join('\n  '));
     return 1;
   }
-  console.log(`dependencies: the four runtime and six dev dependencies; ${sources.length} files under src/ import nothing else`);
+  console.log(`dependencies: the four runtime and six dev dependencies; index.html and ${sources.length} files under src/ import nothing else`);
   return 0;
 }
 

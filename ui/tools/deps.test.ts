@@ -68,3 +68,36 @@ test('only the four and their subpaths may be imported', () => {
     assert.equal(importProblems('a.tsx', `import { x } from '${bad}';`).length, 1, bad);
   }
 });
+
+// F1a review 2, N1: the ways past the check it found.
+test('imports without spaces count', () => {
+  assert.deepEqual(specifiers(`import{useId}from'react-aria'\nimport*as X from'react-stately'`).sort(), ['react-aria', 'react-stately']);
+});
+
+test('CSS url() without quotes counts', () => {
+  assert.deepEqual(specifiers(`@import url(pkg/x.css);\n@import url( other/y.css );`), ['pkg/x.css', 'other/y.css']);
+});
+
+test('an inline module script in the page counts', () => {
+  const html = `<script type="module">\n  import clsx from 'clsx';\n</script>`;
+  assert.equal(importProblems('index.html', html).length, 1);
+});
+
+test('no dependency list other than the two', () => {
+  for (const k of ['optionalDependencies', 'peerDependencies', 'bundleDependencies', 'bundledDependencies']) {
+    assert.match(manifestProblems({ ...pkg, [k]: { clsx: '1.0.0' } }, lock)[0] ?? '', new RegExp(k), k);
+    assert.match(manifestProblems(pkg, { packages: { '': { ...pkg, [k]: {} } } })[0] ?? '', new RegExp(k), k);
+  }
+});
+
+test('a path into node_modules fails, relative or not', () => {
+  for (const s of ['../node_modules/clsx/dist/clsx.mjs', '../../node_modules/react-aria/dist/x.js', 'node_modules/x']) {
+    assert.match(importProblems('a.ts', `import x from '${s}';`)[0] ?? '', /node_modules/, s);
+  }
+});
+
+// N2: words on the page are not imports.
+test('quoted words after "from" or "import" in text are not imports', () => {
+  assert.deepEqual(importProblems('a.tsx', `export function Help() { return <p>Pick a look from "Tonight" or make one.</p>; }`), []);
+  assert.deepEqual(importProblems('a.tsx', `export const hint = <p>You can import 'looks' later.</p>;`), []);
+});
