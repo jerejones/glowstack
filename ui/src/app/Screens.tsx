@@ -73,15 +73,20 @@ let focusWanted = false;
  */
 export function useScreenChange(key: string, title: string, loc: Location): void {
   const last = useRef<{ key: string; path: string } | null>(null);
-  const moved = last.current !== null && last.current.path !== loc.path && last.current.key !== key;
-  if (moved) focusWanted = true;
   useEffect(() => {
     document.title = documentTitle(title);
   }, [title]);
   useLayoutEffect(() => {
     const was = last.current;
-    if (was !== null && was.path !== loc.path && was.key !== key) window.scrollTo(0, loc.how === 'pop' ? loc.scroll : 0);
     last.current = { key, path: loc.path };
+    if (was === null || was.path === loc.path || was.key === key) return;
+    window.scrollTo(0, loc.how === 'pop' ? loc.scroll : 0);
+    // The new screen has drawn by now (a shell's effects run after its
+    // screen's), so its heading is there, unless the screen is a lazy
+    // chunk still loading: then its Heading takes focus when it mounts.
+    const h = document.querySelector<HTMLElement>('[data-heading]');
+    if (h) h.focus({ preventScroll: true });
+    else focusWanted = true;
   }, [key, loc]);
 }
 

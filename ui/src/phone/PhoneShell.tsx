@@ -13,7 +13,7 @@
 // thing the keyboard and a screen reader reach.
 
 import { Button } from 'react-aria-components';
-import { ConnectionBar, LightsGate } from '../app/LightsGate.tsx';
+import { ConnectionBar, GateRegion } from '../app/LightsGate.tsx';
 import { closeTo, type Location } from '../app/router.ts';
 import { heading, parentPath, ROUTES, type Match } from '../app/routes.ts';
 import { DeskJob, NotFound, pageKey, pageTitle, Placeholder, usePage, useScreenChange } from '../app/Screens.tsx';
@@ -87,11 +87,11 @@ export function PhoneShell({ loc }: { loc: Location }) {
   return (
     <div className={styles.column} data-column data-tabs={tabs || undefined}>
       <ConnectionBar shell="phone" />
-      <LightsGate shell="phone">
+      <GateRegion>
         <main id="main" className={styles.main}>
           {screen}
         </main>
-      </LightsGate>
+      </GateRegion>
       {tabs && <TabBar current={tab} />}
       {sheet}
     </div>

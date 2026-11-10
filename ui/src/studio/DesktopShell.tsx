@@ -18,7 +18,7 @@
 // <main>.
 
 import { lazy, Suspense, type MouseEvent } from 'react';
-import { ConnectionBar, LightsGate } from '../app/LightsGate.tsx';
+import { ConnectionBar, GateRegion } from '../app/LightsGate.tsx';
 import { Link } from '../app/Link.tsx';
 import type { Location } from '../app/router.ts';
 import { NotFound, pageKey, pageTitle, Placeholder, usePage, useScreenChange, type Page } from '../app/Screens.tsx';
@@ -93,7 +93,7 @@ export default function DesktopShell({ loc }: { loc: Location }) {
 
   return (
     <div className={styles.desk}>
-      <a href="#main" className={styles.skip} onClick={skipToScreen}>
+      <a href={`${loc.path.split('#')[0]}#main`} className={styles.skip} onClick={skipToScreen}>
         {WORDS.skip}
       </a>
       <header className={styles.top}>
@@ -116,11 +116,11 @@ export default function DesktopShell({ loc }: { loc: Location }) {
         </div>
       </header>
       <ConnectionBar shell="desktop" />
-      <LightsGate shell="desktop">
+      <GateRegion>
         <main id="main" className={styles.main} tabIndex={-1}>
           <Screen page={page} />
         </main>
-      </LightsGate>
+      </GateRegion>
     </div>
   );
 }

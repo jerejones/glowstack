@@ -99,8 +99,18 @@ test('every path answers in both shells, with its own heading and title', { skip
           assert.deepEqual(restFonts(seen.requests), [], 'a first load fetches no rest file');
           assert.equal(await page.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth), true, 'no sideways scroll');
           // Nothing links to a screen that is not built: every link goes to Tonight, Looks or the studio.
-          const links = await page.$$eval('a[href]', (as) => as.map((a) => new URL(a.href).pathname));
+          // The skip link goes to this page's own #main, so it is left out.
+          const links = await page.$$eval('a[href]', (as) => as.filter((a) => !a.hash).map((a) => new URL(a.href).pathname));
           for (const href of links) assert.match(href, /^\/v2\/(looks)?$/, `a link to ${href}`);
+          // Everything the route draws is inside the gate, and the gate is live: the screen and any open sheet.
+          const gated = await page.evaluate(() =>
+            [...document.querySelectorAll('main, dialog[open] h2')].map((e) => {
+              const g = e.closest('[data-gate]');
+              return `${e.tagName}: ${g ? 'live=' + g.getAttribute('data-live') : 'outside the gate'}`;
+            }),
+          );
+          assert.ok(gated.length > 0);
+          for (const g of gated) assert.match(g, /: live=true$/);
         } finally {
           await ctx.close();
         }
@@ -260,6 +270,13 @@ test('Back, Escape and the down arrow close a sheet', { skip }, async () => {
     await page.getByRole('button', { name: 'Close' }).click();
     await page.waitForURL('**/v2/');
     assert.equal(await sheet.count(), 0, 'the down arrow closed it');
+
+    // The browser may close a dialog itself, with no cancel event; the route follows.
+    await push('dimmers');
+    await sheet.waitFor();
+    await page.evaluate(() => document.querySelector('dialog[open]').close());
+    await page.waitForURL('**/v2/');
+    assert.equal(await page.locator('dialog').count(), 0, 'a dialog the browser closed closes the route');
   } finally {
     await ctx.close();
   }
@@ -346,6 +363,47 @@ test('losing the server: "Reconnecting…", the screen goes stale, the tabs stay
     assert.equal(await page.locator('[data-stale]').count(), 0, 'back to live');
   } finally {
     await ctx.close();
+  }
+});
+
+test('a sheet is inside the gate: with the server gone it says so and goes stale', { skip }, async () => {
+  const { ctx, page } = await open(PHONE, 'dimmers');
+  try {
+    const sheet = page.locator('dialog[open]');
+    await sheet.waitFor();
+    await page.waitForLoadState('networkidle');
+    assert.equal(await sheet.locator('[data-gate]').getAttribute('data-live'), 'true', 'useLights() under a sheet is live when connected');
+    const title = sheet.locator('h2');
+    const color = () => title.evaluate((h) => getComputedStyle(h).color);
+    assert.equal(await color(), 'rgb(244, 238, 230)', '--t1 while connected');
+    await page.route('**/api/ui/v1/server', (r) => r.abort());
+    await page.evaluate(() => dispatchEvent(new Event('online')));
+    const line = sheet.getByRole('status').filter({ hasText: 'Reconnecting to Glowstack…' });
+    await line.waitFor();
+    assert.ok(await line.isVisible(), 'the line is in the sheet, above the backdrop');
+    assert.match(await line.innerText(), /This is how the house looked at \d{1,2}:\d\d [ap]m\. Nothing can be changed from this phone until it is back\./);
+    assert.equal(await sheet.locator('[data-gate]').getAttribute('data-live'), 'false');
+    assert.equal(await color(), 'rgb(181, 171, 158)', 'the sheet steps down to --step-t1');
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('the reconnecting bar stays in view on a scrolled screen', { skip }, async () => {
+  for (const [options, path] of [[{ viewport: { width: 390, height: 500 }, hasTouch: true, isMobile: true }, ''], [{ viewport: { width: 1440, height: 500 } }, '']]) {
+    const { ctx, page } = await open(options, path);
+    try {
+      await page.locator('main h1').waitFor();
+      await page.route('**/api/ui/v1/server', (r) => r.abort());
+      await page.evaluate(() => dispatchEvent(new Event('online')));
+      const bar = page.getByRole('status').filter({ hasText: 'Reconnecting' });
+      await bar.waitFor();
+      await page.evaluate(() => window.scrollTo(0, 400));
+      const box = await bar.boundingBox();
+      assert.ok(box.y >= 0 && box.y < 20, `the bar is at the top of the window after scrolling (${box.y})`);
+    } finally {
+      await ctx.close();
+    }
   }
 });
 

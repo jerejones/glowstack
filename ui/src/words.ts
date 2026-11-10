@@ -8,6 +8,13 @@
 
 import type { Shell } from './app/routes.ts';
 
+/** clock writes a time of day the way the design does: "9:38 pm", in this screen's time zone. */
+export function clock(ms: number): string {
+  const d = new Date(ms);
+  const h = d.getHours();
+  return `${h % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`;
+}
+
 export const WORDS = {
   product: 'Glowstack',
 
@@ -25,6 +32,8 @@ export const WORDS = {
   reconnecting: 'Reconnecting to Glowstack…',
   reconnectingWhy: (shell: Shell) => `Nothing can be changed from this ${shell === 'phone' ? 'phone' : 'screen'} until it is back.`,
   connecting: 'Connecting to Glowstack…',
+  /** "This is how the house looked at 9:38 pm.": what a stale screen shows. */
+  lookedAt: (ms: number) => `This is how the house looked at ${clock(ms)}.`,
 
   /** "A desk job": a page the phone does not do. */
   deskJob: 'This is done at a desk.',

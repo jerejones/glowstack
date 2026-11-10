@@ -17,7 +17,7 @@
 // screen reader hears it arrive.
 
 import { createContext, useContext, type ReactNode } from 'react';
-import { useConnection } from '../api/connection.ts';
+import { useLink } from '../api/connection.ts';
 import type { Shell } from './routes.ts';
 import { Icon } from '../kit/Icon.tsx';
 import { WORDS } from '../words.ts';
@@ -28,41 +28,67 @@ import { cx } from '../styles/cx.ts';
 export interface Lights {
   /** Whether a control may change the lights now. */
   live: boolean;
+  /** Whether what the screen shows is the last known state (the connection is lost). */
+  stale: boolean;
   /** Why not, for the line under a disabled control. */
   reason: string | null;
 }
 
-const Gate = createContext<Lights>({ live: false, reason: WORDS.connecting });
+// No default: a control that asks outside the gate is a mistake, and says so.
+const Gate = createContext<Lights | null>(null);
 
-/** useLights says whether a control that changes the lights may be used now. */
+/** useLights says whether a control that changes the lights may be used now. It throws outside LightsGate. */
 export function useLights(): Lights {
-  return useContext(Gate);
+  const lights = useContext(Gate);
+  if (!lights) throw new Error('useLights() outside LightsGate: route content must be drawn inside a GateRegion');
+  return lights;
 }
 
+/**
+ * LightsGate holds the answer for the whole app: App.tsx puts it around
+ * both shells and the routes with none, so nothing a route draws, a sheet
+ * included, can be outside it.
+ */
 export function LightsGate({ shell, children }: { shell: Shell; children: ReactNode }) {
-  const c = useConnection();
+  const link = useLink();
   const value: Lights =
-    c.state === 'open'
-      ? { live: true, reason: null }
-      : { live: false, reason: c.state === 'lost' ? `${WORDS.reconnecting} ${WORDS.reconnectingWhy(shell)}` : WORDS.connecting };
+    link.kind === 'open'
+      ? { live: true, stale: false, reason: null }
+      : { live: false, stale: link.kind === 'lost', reason: link.kind === 'lost' ? `${WORDS.reconnecting} ${WORDS.reconnectingWhy(shell)}` : WORDS.connecting };
+  return <Gate.Provider value={value}>{children}</Gate.Provider>;
+}
+
+/**
+ * GateRegion wraps a route's content (a screen's <main>, a sheet's panel)
+ * and gives it the stale treatment while the connection is lost. It reads
+ * the gate, so it cannot be drawn outside one, and it marks itself
+ * (data-gate, data-live) so the end-to-end test can find every route's
+ * content inside a gate.
+ */
+export function GateRegion({ children }: { children: ReactNode }) {
+  const lights = useLights();
   return (
-    <Gate.Provider value={value}>
-      <div className={styles.gate} data-stale={c.state === 'lost' || undefined}>
-        {children}
-      </div>
-    </Gate.Provider>
+    <div className={styles.gate} data-gate data-live={lights.live} data-stale={lights.stale || undefined}>
+      {children}
+    </div>
   );
 }
 
+/**
+ * ConnectionBar says "Reconnecting…" while the connection is lost: in the
+ * phone's column and at the top of an open sheet, under the desktop's top
+ * bar. It stays in view as the screen scrolls.
+ */
 export function ConnectionBar({ shell }: { shell: Shell }) {
-  const c = useConnection();
+  const link = useLink();
   return (
     <div className={styles.slot} data-shell={shell} role="status">
-      {c.state === 'lost' && (
+      {link.kind === 'lost' && (
         <p className={cx(text.b, styles.bar)}>
           <Icon name="retry" className={cx(styles.spin)} />
           <span>
-            <strong>{WORDS.reconnecting}</strong> {WORDS.reconnectingWhy(shell)}
+            <strong>{WORDS.reconnecting}</strong> {link.since !== null && `${WORDS.lookedAt(link.since)} `}
+            {WORDS.reconnectingWhy(shell)}
           </span>
         </p>
       )}

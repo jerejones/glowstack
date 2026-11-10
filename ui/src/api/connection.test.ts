@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getConnection, retryDelay, setConnection, subscribeConnection } from './connection.ts';
+import { getConnection, getLink, retryDelay, setConnection, subscribeConnection } from './connection.ts';
 
 test('retries come 1 to 10 seconds apart, backing off', () => {
   assert.deepEqual([0, 1, 2, 3, 4, 5, 20].map(retryDelay), [1000, 2000, 4000, 8000, 10000, 10000, 10000]);
@@ -12,13 +12,27 @@ test('retries come 1 to 10 seconds apart, backing off', () => {
 });
 
 test('the connection starts connecting and tells every reader when it changes', () => {
-  assert.deepEqual(getConnection(), { state: 'connecting' });
+  assert.deepEqual(getConnection(), { kind: 'connecting' });
   let told = 0;
   const stop = subscribeConnection(() => told++);
-  setConnection({ state: 'lost', server: null, since: 1 });
-  assert.equal(getConnection().state, 'lost');
+  setConnection({ kind: 'lost', server: null, since: 1 });
+  assert.equal(getConnection().kind, 'lost');
   assert.equal(told, 1);
   stop();
-  setConnection({ state: 'connecting' });
+  setConnection({ kind: 'connecting' });
   assert.equal(told, 1, 'a reader that stopped listening hears nothing');
+});
+
+test('the shells read one small shape: what the connection is, and since when it was lost', () => {
+  setConnection({ kind: 'connecting' });
+  assert.deepEqual(getLink(), { kind: 'connecting', since: null });
+  const server = { version: 'x', boot: 'b', gen: 1, practice: true, started: '' };
+  setConnection({ kind: 'open', server });
+  const open = getLink();
+  assert.deepEqual(open, { kind: 'open', since: null });
+  setConnection({ kind: 'open', server: { ...server, gen: 2 } });
+  assert.equal(getLink(), open, 'the same answer is the same object, so nothing redraws');
+  setConnection({ kind: 'lost', server, since: 42 });
+  assert.deepEqual(getLink(), { kind: 'lost', since: 42 });
+  setConnection({ kind: 'connecting' });
 });

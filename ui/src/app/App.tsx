@@ -13,6 +13,7 @@ import { RouterProvider } from 'react-aria-components';
 import { PhoneShell } from '../phone/PhoneShell.tsx';
 import { hrefFor, navigate, useLocation, type Location } from './router.ts';
 import { match } from './routes.ts';
+import { GateRegion, LightsGate } from './LightsGate.tsx';
 import { pageKey, pageTitle, Placeholder, usePage, useScreenChange } from './Screens.tsx';
 import { Shape } from './Shape.tsx';
 import { chooseShell, DESKTOP_MIN, DESKTOP_QUERY, readOverride, type Override } from './shell.ts';
@@ -73,15 +74,19 @@ function Bare({ loc }: { loc: Location }) {
   useScreenChange(pageKey(page, loc), pageTitle(page), loc);
   if (page.kind === 'page' && page.match.route.name === 'kit') {
     return (
-      <Suspense>
-        <Specimen />
-      </Suspense>
+      <GateRegion>
+        <Suspense>
+          <Specimen />
+        </Suspense>
+      </GateRegion>
     );
   }
   return (
-    <main className={styles.card}>
-      <Placeholder title={pageTitle(page)} shape="card" shell="phone" />
-    </main>
+    <GateRegion>
+      <main className={styles.card}>
+        <Placeholder title={pageTitle(page)} shape="card" shell="phone" />
+      </main>
+    </GateRegion>
   );
 }
 
@@ -99,7 +104,8 @@ export function App() {
     );
   return (
     <RouterProvider navigate={(to) => navigate(to)} useHref={hrefFor}>
-      {body}
+      {/* Around everything a route draws, so nothing that can change the lights is outside it. */}
+      <LightsGate shell={shell}>{body}</LightsGate>
     </RouterProvider>
   );
 }

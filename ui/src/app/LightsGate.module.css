@@ -16,8 +16,13 @@
 }
 
 /* The live region is always on the page, so a screen reader hears the bar
- * arrive. Empty, it is a block with no height. */
+ * arrive. Empty, it is a block with no height. It sticks to the top of
+ * the window (below a notch), so the bar stays in view on a scrolled
+ * screen; in a sheet it sticks to the top of the sheet. */
 .slot {
+  position: sticky;
+  top: env(safe-area-inset-top);
+  z-index: 3;
   padding: 0 var(--space-16);
 }
 
@@ -34,7 +39,9 @@
   padding: var(--space-12) var(--space-16);
   border-radius: var(--radius-14);
   border: 1px solid var(--bad-line); /* not text: the red line's edge, under words in --t1 */
-  background: var(--bad-bg); /* not text: the red line's wash, under words in --t1 */
+  /* The red line's wash over the page color, so the screen scrolling under
+   * the sticky bar never shows through it. */
+  background: linear-gradient(var(--bad-bg), var(--bad-bg)), var(--bg); /* not text: the red line's wash, under words in --t1 */
   color: var(--t1);
 }
 

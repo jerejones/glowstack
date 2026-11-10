@@ -17,6 +17,7 @@
 
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { Button } from 'react-aria-components';
+import { ConnectionBar, GateRegion } from '../app/LightsGate.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { WORDS } from '../words.ts';
 import styles from './Sheet.module.css';
@@ -40,9 +41,15 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
       e.preventDefault(); // the route closes it, so Back and Escape are the same thing
       close.current();
     };
+    // The browser may close the dialog itself, without a cancel event (a
+    // close request with no user activation since the last one; Android's
+    // Back). The route is then still the sheet's, so close it the same way.
+    const closed = () => close.current();
     d.addEventListener('cancel', cancel);
+    d.addEventListener('close', closed);
     return () => {
       d.removeEventListener('cancel', cancel);
+      d.removeEventListener('close', closed);
       d.close();
       const back = opener?.isConnected && opener !== document.body ? opener : document.querySelector<HTMLElement>('[data-heading]');
       back?.focus({ preventScroll: true });
@@ -60,16 +67,20 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
       }}
     >
       <div className={styles.panel}>
-        <div className={styles.top}>
-          {/* The title comes first, so Tab from it (where focus starts) reaches the down arrow drawn before it. */}
-          <h2 ref={heading} id={titleId} className={cx(text.d2, styles.title)} tabIndex={-1}>
-            {title}
-          </h2>
-          <Button className={cx(styles.close)} aria-label={WORDS.close} onPress={() => close.current()}>
-            <Icon name="down" />
-          </Button>
-        </div>
-        {children}
+        {/* The modal backdrop covers the column's bar, so an open sheet says it too. */}
+        <ConnectionBar shell="phone" />
+        <GateRegion>
+          <div className={styles.top}>
+            {/* The title comes first, so Tab from it (where focus starts) reaches the down arrow drawn before it. */}
+            <h2 ref={heading} id={titleId} className={cx(text.d2, styles.title)} tabIndex={-1}>
+              {title}
+            </h2>
+            <Button className={cx(styles.close)} aria-label={WORDS.close} onPress={() => close.current()}>
+              <Icon name="down" />
+            </Button>
+          </div>
+          {children}
+        </GateRegion>
       </div>
     </dialog>
   );
