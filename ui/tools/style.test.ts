@@ -237,6 +237,11 @@ test('review 2, S4: SVG opacity in a stylesheet', () => {
   fails('stroke-opacity: 0.3;', /fades/);
   fails('stop-opacity: 0.5;', /fades/);
   passes('fill-opacity: 0.4; /* not text: a strip behind the house */');
+  fails('fill: var(--line2);', /SVG text takes its color from fill/);
+  fails('stroke: var(--warn-bg);', /has alpha/);
+  passes('fill: var(--line2); /* not text: the stripes of a strip not wired yet */');
+  passes('fill: var(--edge);');
+  passes('fill: currentColor;');
 });
 
 test('review 2, S5: a data: URL only in a mask', () => {

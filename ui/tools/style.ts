@@ -25,7 +25,8 @@
 //         inherit or currentColor. An icon drawn in another token (--edge,
 //         --idle) says so with a comment on the line:
 //         `/* not text: the idle mark */`;
-//       - `opacity`, `fill-opacity`, `stroke-opacity` or `stop-opacity`
+//       - an SVG `fill` or `stroke` in a token with alpha, and
+//         `opacity`, `fill-opacity`, `stroke-opacity` or `stop-opacity`
 //         below 1, and any `filter` but none, var(--hover) and
 //         var(--press), carry the same comment, whether the value is
 //         written out or comes through a token;
@@ -189,6 +190,11 @@ export function cssProblems(file: string, css: string, tokens: Map<string, strin
       } else if (!plain && !marked(d.source)) {
         at(d, `${d.prop}: ${d.value}: text is drawn in a text or meaning token (${WORDS.join(', ')}), inherit or currentColor; an icon in another color says so with /* not text: … */`);
       }
+    }
+    if ((d.prop === 'fill' || d.prop === 'stroke') && !marked(d.source)) {
+      const ref = /^var\((--[\w-]+)\)$/.exec(d.value)?.[1];
+      const c = ref && tokens.has(ref) ? parseColor(resolve(tokens, `var(${ref})`) ?? '') : null;
+      if (c && c.a < 1) at(d, `${d.prop}: ${d.value}: ${ref} has alpha, and SVG text takes its color from ${d.prop}; if it draws no text, say what it draws in a /* not text: … */ comment`);
     }
     if (/^(?:opacity|fill-opacity|stroke-opacity|stop-opacity)$/.test(d.prop) && !/^(1|1\.0*|100%)$/.test(d.value) && !marked(d.source)) {
       at(d, `${d.prop}: ${d.value}: fades whatever text is inside; if it dims no text read for information, say what it dims in a /* not text: … */ comment on the line`);

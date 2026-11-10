@@ -575,8 +575,9 @@ Numbered by slice, so slices built side by side never collide.
     `--bad`, `--ok`), `inherit` or `currentColor`, and one of those is
     redefined in a scope only as another of them. `opacity` (and
     `fill-`, `stroke-`, `stop-opacity`) under 1, any `filter` but `none`,
-    `var(--hover)` and `var(--press)`, and a `color` in any other token
-    (an icon in `--idle`) need a `/* not text: … */` comment saying what
+    `var(--hover)` and `var(--press)`, an SVG `fill` or `stroke` in a token
+    with alpha (SVG text takes its color from `fill`), and a `color` in any
+    other token (an icon in `--idle`) need a `/* not text: … */` comment saying what
     they dim or draw, because the review's `measure.js` reads a text's own
     color and cannot see a fade. The escape is on trust: a slice review
     runs `grep -rn 'not text' ui/src` and reads each one.
