@@ -124,9 +124,13 @@ change them in one place when they need to grow.
 - **Who changed what.** Every stack mutation (`Push`, `Edit`, `Remove`,
   `Clear`, `Prune`, `Reinstate`, `PutBack`, `FreezePreset`) and every
   brightness or library change takes a `journal.By`. `Stack.OnEvent`
-  tells listeners what each change did (`journal.What`), to which layers
-  and who did it; take-offs carry each layer's `stack.Place` so it can be
-  put back. The app turns house-stack, brightness and library changes into
+  tells listeners what each change did (`journal.What`) and who did it:
+  `Event.Layers` are the layers it put on, changed or put back, `Event.Off`
+  the ones it took off, each with its `stack.Place` so it can be put
+  back. Listeners are called after the lock is released, so two changes
+  made at the same moment can arrive in either order: order by
+  `Event.Version`, not by arrival (the journal's `Seq` is arrival order).
+  The app turns house-stack, brightness and library changes into
   `journal.Entry`s with a sentence and records them in `App.Journal`
   (`OnRecord` for listeners).
 - **`app.App.Preview`.** The one preview stack, for "try before
@@ -516,22 +520,30 @@ Numbered by slice, so slices built side by side never collide.
   and library mutation takes one as its first argument, so a new path
   can't forget to say who it is. The native API records `api`, or `cli`
   when the User-Agent starts with `glowctl` (`journal.CLIUserAgent`,
-  which glowctl sends); a WLED device records `automation` labeled with
-  the device's name (python-wled sends no User-Agent, so Home Assistant
-  can't be told from another WLED client); calibration's layers are
-  `calibration`; a lifetime ending is `timer` (from the frame loop); a
-  reload dropping or freezing looks is `system` "Config reload"; the
-  live map is a `screen` without a session.
+  which glowctl sends); every WLED device records the one source
+  `journal.HomeAutomation` (`automation`, "Home Assistant"): python-wled
+  sends no User-Agent, so Home Assistant can't be told from another WLED
+  client, and the zone is in the change's sentence; calibration's layers
+  are `calibration`; a lifetime ending is `timer` (from the frame loop); a
+  reload dropping or freezing looks is whoever caused it (the one who
+  saved or deleted a preset), or `system` "Config reload" for a reload on
+  its own; looks a start can't restore are `system` "Glowstack". The live
+  map's preview and promote (`/api/map`) are a `screen` without a session;
+  the old page's other changes go through `/api/v1` and are `api`.
 - E1.2. **Nothing the old program reads changes schema.** Who last changed a
   layer is kept in `state.json` beside the layer's own fields
   (`changed_by`, `changed_at`), which older binaries ignore; the layer's
   own JSON, which `/api/v1` embeds, is unchanged. Who set each dimmer is
-  a new file, `dimmers.json`, beside `brightness.json`. A missing or
+  a new file, `dimmers.json`, beside `brightness.json`, with the level
+  each setter set: if `brightness.json` no longer has that level (an older
+  Glowstack changed it), the setter is dropped on load. A missing or
   unreadable `dimmers.json` or `history.json` is a warning and starts
   empty: they're records, and must never stop the lights.
 - E1.3. **The history is bounded** to seven days and 5,000 entries, trimmed
   on every record and load. Its `seq` survives restarts. Restoring
-  `state.json` at start is not recorded, nor are changes to ephemeral
+  `state.json` at start is not recorded, but what it drops is (`expire`
+  for a lifetime that ended while the program was off, `drop` for a look
+  the config can no longer show). Nor are changes to ephemeral
   (calibration) layers, whose pattern moves with every nudge; their
   stack events still carry `calibration`. Setting a dimmer to the level
   it has is not a change.
@@ -542,6 +554,16 @@ Numbered by slice, so slices built side by side never collide.
   fading out gives way to it.
 - E1.5. **The WLED devices' one-second tick is gone**, replaced by
   `App.OnBrightness`.
+- E1.6. **`Reinstate` (the API's undo) stamps only what it changes.** A
+  live layer already as the snapshot has it keeps who changed it last,
+  even if it moves in the order; layers it puts back or changes are by
+  the undoer. Its event lists those, and the layers it takes off.
+- E1.7. **`internal/compat` can be required.** It skips without git or the
+  `v1-ui-final` tag, and with `-short`; `GLOWSTACK_REQUIRE_COMPAT=1` makes
+  both a failure, for the full checks. It sets aside values that differ
+  from run to run (times, seeds, ids, the frame loop's measures and the
+  current drawn, `pwr`), and compares WLED state after a fresh start of
+  each binary, since a segment's look while off is kept only in memory.
 
 ## Live map
 

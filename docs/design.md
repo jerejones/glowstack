@@ -1206,13 +1206,14 @@ layer:
 ```
 
 - **Who changed what.** Every change to the stack, a dimmer or the saved
-  looks names its source: `screen` (with its session), `automation` (a
-  WLED device, under its name), `cli` (glowctl, which says so in its
+  looks names its source: `screen` (with its session), `automation` (any
+  WLED device, recorded as "Home Assistant", which can't be told from
+  other WLED clients), `cli` (glowctl, which says so in its
   User-Agent), `api` (any other API client), `schedule`, `timer` (a
   lifetime ending), `calibration` or `system` (a start, a config reload).
   Each change is recorded with a sentence ("Command line put Solid on
-  Porch") in `history.json`. Calibration's own moving pattern isn't
-  recorded. A layer taken off can be put back where it was, with its id,
+  Porch") in `history.json`, including looks a restart can no longer
+  show. Calibration's own moving pattern isn't recorded. A layer taken off can be put back where it was, with its id,
   owner and seed, which is what undo needs.
 
 - **Pushing.** A new layer goes on top. The stack is one global list, not one
