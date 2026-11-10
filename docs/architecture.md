@@ -1037,21 +1037,48 @@ Decisions here are numbered by the slice that made them.
   `Stack.Rebase` and `Engine.ReanchorFrom` (old engine to new); that is
   no one's change, so no event. A drag is many edits, and each is an
   ordinary change with its source, as before; grouping them into one undo
-  step is F5a's.
+  step is F5a's. Anchors are made at the age the layer is drawn at: a
+  stack drawn on another clock says so with `Stack.SetDrawnClock` (the
+  live map's preview stack, on its preview clock, which can be paused
+  and moved). A screen that draws a stack on a clock of its own (F5b's
+  try-ons, P6a's "try on screen first") must do the same, or a change of
+  speed there jumps by the change times the clocks' difference.
+  `Engine.Reanchor` compares effects by id, so an effect registered again
+  keeps its anchors (`app.TestReloadKeepsAnchors`).
 - **E2b.5. `state.json` keeps schema 1.** Anchors are saved beside the
-  layer (`anchors`, by parameter path), like `changed_by`, and are not in
+  layer as `phase` (by parameter path; not `anchors`, which in the data
+  folder means calibration points), like `changed_by`, and are not in
   the layer's own JSON, so `/api/v1` replies don't change.
   `v1-ui-final` reads the folder with no warning and draws such a look as
   if its speed had always been the new one; once it saves, the anchors
   are gone (`compat.TestSpeedAnchorsAcrossVersions`).
-- **E2b.6. History for what reaches back.** A firework's shell launched
-  before a change, and a chase's tail after it turns round, need the
-  motion before the change, not just its sum. `Anchor.Steps` keeps the
-  latest changes (at most 128, within 60 s of the newest): `Since` gives
-  the travel between two times, so a shell keeps its size, and `Legs` the
-  motion cut where it turned, so the tail is the trail the pulses left.
-  Older changes are only in the sums, which is all travel after them
-  needs.
+- **E2b.6. History for what reaches back, bounded by what it covers.** A
+  firework's shell launched before a change, and a chase's tail after
+  the pulses turn round, need the motion before the change, not just its
+  sum. A drag is hundreds of changes (one per reply on "Eyes up"), so
+  neither may be kept per change: the first version did, kept 128, and a
+  tail jumped once a turn round fell out of them (review 1, M1).
+  - `Anchor.Trail` is where the pattern was last at each position, as the
+    odometer reading then: pieces of slope ±1 that tile the stretch it has
+    covered. A sweep overwrites the stretch it crosses and pieces on one
+    line join, so it grows only when the motion goes past where it has
+    been (a hovering finger: about the square root of the changes), and
+    it keeps what is within 1 km of travel, at most 256 pieces, oldest
+    first. `Trail.Behind` gives how far the pattern has gone since a
+    point; a chase's tail is that.
+  - `Anchor.Track` is the position at the changes of the last 10 s, at
+    most the first and last of each 10 ms: changes within one 10 ms are
+    taken as even, off by at most a quarter of 10 ms times how much the
+    rate changed in it. `Since` gives a shell's growth from it. It is
+    kept in memory only: after a restart, which fades the look in, a
+    shell already in flight is sized at the current speed.
+
+  Both are checked against the true motion over thousands of changes
+  (`clock.TestAnchorTrailAndTrackAcrossThousandsOfChanges`), and
+  `app.TestDragAboutZero` drags a chase with a 4 m tail, a burst with an
+  8 s life and both as show cues at 20, 60 and 120 changes a second for
+  12 s, and hovers about zero for 3,000 changes, comparing the frame just
+  before and just after every change (worst 1e-5).
 - **E2b.7. In step, and not.** Looks never re-anchored stay in step on
   absolute time, as before. A look on several places is one layer and
   stays one pattern. Two layers whose speeds changed separately (two WLED
