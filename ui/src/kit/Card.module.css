@@ -1,0 +1,33 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+.card {
+  min-width: 0;
+  padding: var(--space-10) var(--space-12) var(--space-12) var(--space-14);
+  background: var(--s1);
+  border: 1px solid var(--line); /* not text: the card's hairline */
+  border-radius: var(--radius-20);
+}
+
+.compact {
+  padding: var(--space-8) var(--space-10);
+  border-radius: var(--radius-14);
+}
+
+/* Where I am: a firmer hairline and no check. Never the warm focus ring. */
+.chosen {
+  border-color: var(--line2);
+  background: var(--s2);
+}
+
+/* Someone else changed it: one pulse of the surface. */
+.pulse {
+  animation: pulse var(--dur-pulse) var(--ease-out) 1;
+}
+
+@keyframes pulse {
+  40% {
+    background: var(--s3);
+  }
+}

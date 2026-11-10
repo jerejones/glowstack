@@ -106,14 +106,20 @@ test('outlines and tracks reach 3 to 1 against what they sit on', { skip }, asyn
             out.push({ what: `${e.tagName.toLowerCase()} "${(e.getAttribute('aria-label') || e.textContent || '').trim().slice(0, 24)}"`, ratio: ratio(over(edge, bg), bg) });
           }
           // a slider's track, which a control marks with data-track: its color against the surface outside it
+          const probe = document.createElement('span');
+          document.body.append(probe);
           for (const e of document.querySelectorAll('main [data-track]')) {
-            const c = parse(getComputedStyle(e).getPropertyValue('--track-color').trim() ? getComputedStyle(e).getPropertyValue('--track-color') : getComputedStyle(e).backgroundColor);
+            if (e.disabled) continue; // a disabled strip keeps only a hairline, as a disabled outline does
+            probe.style.setProperty('color', getComputedStyle(e).getPropertyValue('--track-color').trim());
+            const c = parse(getComputedStyle(probe).color);
             if (!c) continue;
             const bg = behind(e.parentElement);
             out.push({ what: `track ${e.dataset.track}`, ratio: ratio(over(c, bg), bg) });
           }
+          probe.remove();
           return out;
         });
+        assert.ok(report.some((r) => r.what.startsWith('track slider')) && report.some((r) => r.what.startsWith('track strip')), 'sliders and strips measured');
         assert.ok(report.length >= 6, `measured ${report.length} outlines and tracks`);
         const low = report.filter((r) => r.ratio < 3).map((r) => `${r.what}: ${r.ratio.toFixed(2)} to 1`);
         assert.deepEqual(low, []);
@@ -190,5 +196,45 @@ test('the sheet takes focus on its title and gives it back to its opener', { ski
     assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Open a sheet');
   } finally {
     await ctx.close();
+  }
+});
+
+test('a slider is a native range: the keys step it, it reports, and its ring is the painted part\'s, not the row\'s', { skip }, async (t) => {
+  for (const vp of [PHONE, DESK]) {
+    await t.test(`${vp.viewport.width} px`, async () => {
+      const { ctx, page } = await open(vp);
+      try {
+        const strip = page.getByRole('slider', { name: 'Brightness of Plum dusk' });
+        await strip.focus();
+        await page.keyboard.press('ArrowLeft');
+        assert.equal(await strip.inputValue(), '79');
+        assert.equal(await strip.getAttribute('aria-valuetext'), '79%, held back by the power supply');
+        await page.getByText('Let go at 79%.').waitFor(); // the change event: a key's step is a whole change
+        await page.keyboard.press('End');
+        assert.equal(await strip.inputValue(), '100');
+        const speed = page.getByRole('slider', { name: 'Speed' });
+        await speed.focus();
+        await page.keyboard.press('Home');
+        assert.equal(await speed.getAttribute('aria-valuetext'), '2.0 m/s, toward the gate');
+        // the ring: an outline on the input itself (what the review's measure.js reads), drawn 3 px
+        // outside the painted part, which is inset from the row by the same amount on every side
+        for (const name of ['Speed', 'Brightness of Plum dusk', 'Brightness of Hearth glow']) {
+          const el = page.getByRole('slider', { name }).first();
+          await el.focus();
+          await page.keyboard.press('Shift+Tab');
+          await page.keyboard.press('Tab');
+          const ring = await el.evaluate((e) => {
+            const st = getComputedStyle(e);
+            return { style: st.outlineStyle, offset: parseFloat(st.outlineOffset), pad: parseFloat(st.paddingLeft), h: e.getBoundingClientRect().height, focused: document.activeElement === e };
+          });
+          assert.ok(ring.focused, `${name} has focus`);
+          assert.equal(ring.style, 'solid', `${name} shows its ring`);
+          assert.equal(ring.offset, 3 - ring.pad, `${name}: 3 px outside the painted part`);
+          assert.ok(ring.h >= (vp === PHONE ? 44 : 24), `${name}: the row is ${ring.h} px`);
+        }
+      } finally {
+        await ctx.close();
+      }
+    });
   }
 });

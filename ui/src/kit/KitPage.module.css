@@ -82,6 +82,7 @@
 }
 
 .sample {
+  width: 100%;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -141,4 +142,30 @@
 
 .sheetBody {
   padding: var(--space-8) var(--space-20) var(--space-16);
+}
+
+.lookCard {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.cardTop {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--text);
+  font-weight: var(--weight-regular);
+  font-size: var(--type-m-size);
+  line-height: var(--type-m-line);
+  color: var(--t2);
+}
+
+.cardName {
+  font-weight: var(--weight-semibold);
+  color: var(--t1);
+}
+
+.cardOn {
+  color: var(--t2);
 }

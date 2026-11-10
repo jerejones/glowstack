@@ -1,0 +1,177 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* The strip is a native range input drawn as LEDs (ui.css's .strip). Its
+ * geometry is the slider's (Slider.module.css): --h the row, --k the thumb,
+ * --t the strip, --p the inset at the ends, the same as above and below
+ * the painted part, so the ring sits 3 px outside it.
+ *
+ * The picture, top layer first, on the strip: the dots (a grid of holes in
+ * --trough, so what is under each hole is a lit or an unlit light), the
+ * unlit part from the thumb to the end (--unlit), then the look's colors
+ * across the whole strip (--look, set from data; --lit-warm for a dimmer).
+ * Disabled, the colors become the gray of a working light with nothing on
+ * it: the level still shows, the color does not. */
+.strip {
+  --h: var(--hit-phone);
+  --k: 26px;
+  --t: 20px;
+  --pitch: 6px;
+  --p: calc((var(--h) - max(var(--k), var(--t))) / 2);
+  --paint: var(--look, linear-gradient(var(--lit-warm), var(--lit-warm)));
+  --track-color: var(--track);
+  --lit-to: calc(var(--k) / 2 + var(--at) * (100% - var(--k)));
+  appearance: none;
+  -webkit-appearance: none;
+  display: block;
+  flex: 1;
+  min-width: 0;
+  height: var(--h);
+  margin: 0;
+  padding: 0 var(--p);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+.big .strip {
+  --k: 36px;
+  --t: 44px;
+  --pitch: 7px;
+}
+
+:global(html[data-shell='desktop']) .card .strip {
+  --h: 24px;
+  --k: 18px;
+  --t: 14px;
+  --pitch: 5px;
+}
+
+.strip::-webkit-slider-runnable-track {
+  height: var(--t);
+  border-radius: calc(var(--t) / 2);
+  background:
+    radial-gradient(circle at center, transparent calc(var(--pitch) * 0.27), var(--trough) calc(var(--pitch) * 0.36)) 0 0 / var(--pitch) var(--pitch),
+    linear-gradient(90deg, transparent var(--lit-to), var(--unlit) var(--lit-to)),
+    var(--paint),
+    var(--trough);
+  box-shadow: 0 0 0 1px var(--track-color); /* not text: the strip's edge, 3 to 1 */
+}
+
+.strip::-moz-range-track {
+  height: var(--t);
+  border-radius: calc(var(--t) / 2);
+  background:
+    radial-gradient(circle at center, transparent calc(var(--pitch) * 0.27), var(--trough) calc(var(--pitch) * 0.36)) 0 0 / var(--pitch) var(--pitch),
+    linear-gradient(90deg, transparent var(--lit-to), var(--unlit) var(--lit-to)),
+    var(--paint),
+    var(--trough);
+  box-shadow: 0 0 0 1px var(--track-color); /* not text: the strip's edge, 3 to 1 */
+}
+
+/* The thumb: warm ivory with a dimple, lifted off the lights by a dark ring. */
+.strip::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: var(--k);
+  height: var(--k);
+  margin-top: calc((var(--t) - var(--k)) / 2);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: radial-gradient(circle at center, var(--knob-dot) 22%, transparent 24%), var(--real);
+  box-shadow:
+    0 0 0 3px var(--knob-ring),
+    0 2px 6px var(--shadow); /* not text: the thumb's ring and shadow */
+}
+
+.strip::-moz-range-thumb {
+  width: var(--k);
+  height: var(--k);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: radial-gradient(circle at center, var(--knob-dot) 22%, transparent 24%), var(--real);
+  box-shadow:
+    0 0 0 3px var(--knob-ring),
+    0 2px 6px var(--shadow); /* not text: the thumb's ring and shadow */
+}
+
+.strip:hover::-webkit-slider-thumb,
+.strip[data-demo='hover']::-webkit-slider-thumb {
+  background: radial-gradient(circle at center, var(--knob-dot) 22%, transparent 24%), var(--real-hover);
+}
+
+.strip:active::-webkit-slider-thumb,
+.strip[data-demo='pressed']::-webkit-slider-thumb {
+  background: radial-gradient(circle at center, var(--knob-dot) 22%, transparent 24%), var(--real-press);
+}
+
+.strip:focus-visible,
+.strip[data-demo='focus'] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: calc(var(--focus-offset) - var(--p));
+}
+
+/* Disabled or last known: no color, the level still shown in gray; a flat thumb. */
+.strip:disabled {
+  --paint: linear-gradient(var(--off-dot), var(--off-dot));
+  --track-color: var(--dis-edge);
+  cursor: default;
+}
+
+.strip:disabled::-webkit-slider-thumb {
+  background: var(--dis-chosen-fill);
+  box-shadow: inset 0 0 0 1.5px var(--edge);
+}
+
+.strip:disabled::-moz-range-thumb {
+  background: var(--dis-chosen-fill);
+  box-shadow: inset 0 0 0 1.5px var(--edge);
+}
+
+/* The row: the sun, the strip, the number. */
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  min-width: 0;
+}
+
+.sun {
+  color: var(--t2);
+}
+
+/* The number: the card's is 17 px display (h), Adjust's 30 px (d1). */
+.pct {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  min-width: 3.4em;
+  font-family: var(--display);
+  font-weight: var(--weight-bold);
+  font-size: var(--type-h-size);
+  line-height: var(--type-h-line);
+  font-feature-settings: var(--numbers);
+  color: var(--t1);
+}
+
+.big .pct {
+  font-size: var(--type-d1-size);
+  line-height: var(--type-d1-line);
+}
+
+:global(html[data-shell='desktop']) .card .pct {
+  font-size: var(--type-m-size);
+  line-height: var(--type-m-line);
+}
+
+.bolt {
+  color: var(--warn);
+}
+
+.off .pct,
+.off .sun {
+  color: var(--dis-text);
+}

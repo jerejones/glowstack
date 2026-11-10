@@ -1089,6 +1089,26 @@ Numbered by slice, so slices built side by side never collide.
   the ring inside its edge. `SheetFrame` draws the panel in place for
   `/kit`. Nothing builds a second sheet.
 
+- **F6.5. Sliders are native ranges, ringed outside what is painted.**
+  The slider, the speed slider and the brightness strip are each an
+  `<input type="range">` the height of their row (44 px on the phone), so
+  the element with focus is the control and the keys are the browser's.
+  Their track and thumb are drawn on the range's pseudo-elements. The
+  painted part is inset from the row by the same `--p` on every side
+  (the input's padding at its ends equals the room above and below the
+  thumb), so an outline at `3px - --p` sits 3 px outside the track and
+  the thumb at either end, never around the hit box; the review's
+  `measure.js` reads that outline on the focused input. The fill and the
+  lit LEDs are painted to the thumb's center from a fraction the
+  component sets (`--hi`, `--at`), and the dots are a grid of holes over
+  the look's own colors (`--look`, built with `cssColor()`). A slider
+  reports every movement (`onChange`, the input event) and once more when
+  it is let go or a key is released (`onChangeEnd`, the change event); it
+  holds no value of its own. A screen whose slider moves real lights keeps
+  one command in flight per setting and sends the newest value when the
+  reply comes back (plan 3.2, "Order"), and sends the last value on
+  `onChangeEnd`.
+
 ### Output-relative indices
 
 62. **Nothing on disk is a controller index.** Outputs are numbered as in
@@ -1547,7 +1567,7 @@ map and `/api/v1/` unchanged.
   `phone/` the phone shell and its tab bar; `studio/` the
   desktop shell, loaded only on a desktop; `show/` and `workshop/` their
   lazy pages; `kit/` the shared controls, one component per kind, and
-  `/v2/kit`, which draws each in every state (F6.1 to F6.4); `words.ts` the shared
+  `/v2/kit`, which draws each in every state (F6.1 to F6.5); `words.ts` the shared
   sentences; `api/` talks to the server, and `connection.ts` there is
   where the socket's state will arrive; `styles/` holds the tokens, the
   base styles, the six type styles and a specimen of them, drawn at the

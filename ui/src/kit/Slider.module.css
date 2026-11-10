@@ -1,0 +1,221 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* A native range input drawn as the design's slider (ui.css's .sld).
+ *
+ * The input is the whole row: --h tall (44 px on the phone). Inside it the
+ * painted part (the track and the thumb at either end) is inset by --p on
+ * every side, so the focus ring, an outline at an offset of 3 px minus
+ * --p, sits 3 px outside the painted part and never around the row:
+ *
+ *   --k  the thumb's drawn size      --t  the track's height
+ *   --p  (--h − --k) / 2: the input's padding at its ends, the same as the
+ *        room above and below the thumb
+ *
+ * The thumb's center runs from --k/2 to the track's end minus --k/2, and
+ * the fill is painted to the same point: --lo and --hi are fractions of
+ * that run (set by the component), --zero is where a signed slider's zero
+ * mark is. */
+.range {
+  --h: var(--hit-phone);
+  --k: 28px;
+  --t: 8px;
+  --p: calc((var(--h) - var(--k)) / 2);
+  --fill: var(--t1);
+  --track-color: var(--track);
+  --run: calc(100% - var(--k));
+  --from: calc(var(--k) / 2 + var(--lo) * var(--run));
+  --to: calc(var(--k) / 2 + var(--hi) * var(--run));
+  --mark: calc(var(--k) / 2 + var(--zero) * var(--run));
+  appearance: none;
+  -webkit-appearance: none;
+  display: block;
+  width: 100%;
+  height: var(--h);
+  margin: 0;
+  padding: 0 var(--p);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  cursor: pointer;
+  touch-action: pan-y; /* a sideways drag moves the thumb; up and down still scroll the page */
+}
+
+:global(html[data-shell='desktop']) .range {
+  --h: 28px;
+  --k: 24px;
+}
+
+/* The track: --track-color, filled with --fill from --lo to --hi. */
+.range::-webkit-slider-runnable-track {
+  height: var(--t);
+  border-radius: var(--radius-4);
+  background:
+    linear-gradient(90deg, transparent var(--from), var(--fill) var(--from), var(--fill) var(--to), transparent var(--to)),
+    var(--track-color);
+}
+
+.range::-moz-range-track {
+  height: var(--t);
+  border-radius: var(--radius-4);
+  background:
+    linear-gradient(90deg, transparent var(--from), var(--fill) var(--from), var(--fill) var(--to), transparent var(--to)),
+    var(--track-color);
+}
+
+/* The thumb: warm ivory, lifted off the track by a dark ring. */
+.range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: var(--k);
+  height: var(--k);
+  margin-top: calc((var(--t) - var(--k)) / 2);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--real);
+  box-shadow:
+    0 0 0 3px var(--knob-ring),
+    0 2px 6px var(--shadow); /* not text: the thumb's ring and shadow */
+  transition: background-color var(--dur-step);
+}
+
+.range::-moz-range-thumb {
+  width: var(--k);
+  height: var(--k);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--real);
+  box-shadow:
+    0 0 0 3px var(--knob-ring),
+    0 2px 6px var(--shadow); /* not text: the thumb's ring and shadow */
+}
+
+/* A plain slider is filled from the very start of its track. */
+.range:not(.signed) {
+  --from: 0px;
+}
+
+/* The speed slider's zero mark: a line taller than the track, in the middle of the run. */
+.signed {
+  background: linear-gradient(90deg, transparent calc(var(--mark) - 1px), var(--t1) calc(var(--mark) - 1px), var(--t1) calc(var(--mark) + 1px), transparent calc(var(--mark) + 1px)) content-box no-repeat center / 100% calc(var(--t) + 10px);
+}
+
+.range:hover::-webkit-slider-thumb,
+.range[data-demo='hover']::-webkit-slider-thumb {
+  background: var(--real-hover);
+}
+
+.range:hover::-moz-range-thumb {
+  background: var(--real-hover);
+}
+
+.range:active::-webkit-slider-thumb,
+.range[data-demo='pressed']::-webkit-slider-thumb {
+  background: var(--real-press);
+}
+
+.range:active::-moz-range-thumb {
+  background: var(--real-press);
+}
+
+/* Keyboard focus: the warm ring, 3 px outside the painted slider. */
+.range:focus-visible,
+.range[data-demo='focus'] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: calc(var(--focus-offset) - var(--p));
+}
+
+/* Disabled or last known: the thumb goes flat, the fill steps down. */
+.range:disabled {
+  --fill: var(--dis-chosen-text);
+  cursor: default;
+}
+
+.range:disabled::-webkit-slider-thumb {
+  background: var(--dis-chosen-fill);
+  box-shadow: inset 0 0 0 1.5px var(--edge);
+}
+
+.range:disabled::-moz-range-thumb {
+  background: var(--dis-chosen-fill);
+  box-shadow: inset 0 0 0 1.5px var(--edge);
+}
+
+/* The field: the name and the value in words, the slider, the ends. */
+.field {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.labelLine {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-12);
+}
+
+/* The setting's name: 17 px semibold on the phone's settings (p-more), 13 at a desk's panel. */
+.name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  font-family: var(--text);
+  font-weight: var(--weight-semibold);
+  font-size: var(--type-h-size);
+  line-height: var(--type-h-line);
+  color: var(--t1);
+}
+
+.value {
+  font-family: var(--display);
+  font-weight: var(--weight-bold);
+  font-size: var(--type-b-size);
+  line-height: var(--type-b-line);
+  font-feature-settings: var(--numbers);
+  color: var(--t1);
+  text-align: right;
+}
+
+:global(html[data-shell='desktop']) .name {
+  font-size: var(--type-m-size);
+  line-height: var(--type-m-line);
+}
+
+:global(html[data-shell='desktop']) .value {
+  font-family: var(--text);
+  font-weight: var(--weight-semibold);
+  font-size: var(--type-m-size);
+  line-height: var(--type-m-line);
+}
+
+.off .name,
+.off .value {
+  color: var(--dis-text);
+}
+
+/* The ends in words, under the track: 12 px on the phone, 13 at a desk. */
+.ends {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-8);
+  font-family: var(--text);
+  font-weight: var(--weight-regular);
+  font-size: var(--type-cap-size);
+  line-height: var(--type-cap-line);
+  color: var(--t3);
+}
+
+:global(html[data-shell='desktop']) .ends {
+  font-size: var(--type-m-size);
+  line-height: var(--type-m-line);
+}
+
+.ends.three > :nth-child(2) {
+  text-align: center;
+}
+
+.ends > :last-child {
+  text-align: right;
+}

@@ -19,6 +19,10 @@ import { Button, ButtonRow } from './Button.tsx';
 import { IconButton } from './IconButton.tsx';
 import { Icon, ICON_NAMES, TRAVELS } from './Icon.tsx';
 import { Sheet, SheetFrame } from './Sheet.tsx';
+import { Slider } from './Slider.tsx';
+import { BrightnessStrip, type RGB } from './BrightnessStrip.tsx';
+import { Card } from './Card.tsx';
+import type { Demo } from './control.tsx';
 import { Specimen } from '../styles/Specimen.tsx';
 import { Heading } from '../app/Screens.tsx';
 import s from './KitPage.module.css';
@@ -179,6 +183,83 @@ function IconButtons() {
   );
 }
 
+
+// Sample colors: the fictional site's "ember" palette, and a cool one.
+const EMBER: readonly RGB[] = [
+  [255, 32, 0],
+  [255, 128, 0],
+  [255, 208, 96],
+];
+const LAGOON: readonly RGB[] = [
+  [0, 96, 128],
+  [0, 192, 160],
+  [160, 255, 224],
+];
+
+/** A look's card as Tonight draws it, around the brightness strip. */
+function LookCard({ value, onChange, demo, disabled }: { value: number; onChange?: (v: number) => void; demo?: Demo; disabled?: string }) {
+  return (
+    <Card compact className={s.lookCard}>
+      <p className={s.cardTop}>
+        <span className={s.cardName}>Hearth glow</span> <span className={s.cardOn}>on Porch</span>
+      </p>
+      <BrightnessStrip label="Brightness of Hearth glow" value={value} colors={EMBER} noSun demo={demo} disabled={disabled} changesLights {...(onChange ? { onChange } : {})} />
+    </Card>
+  );
+}
+
+function Sliders() {
+  const [card, setCard] = useState(80);
+  const [big, setBig] = useState(80);
+  const [dimmer, setDimmer] = useState(70);
+  const [fade, setFade] = useState(2);
+  const [speed, setSpeed] = useState(0.6);
+  const [sparkles, setSparkles] = useState(6);
+  const [ended, setEnded] = useState<string | null>(null);
+  const toward = (v: number) => (v === 0 ? 'Stopped' : `${Math.abs(v).toFixed(1)} m/s, toward the ${v < 0 ? 'gate' : 'shed'}`);
+  return (
+    <Section id="kit-sliders" title="Sliders and the brightness strip" intro="Native range inputs: the arrows step, Page Up and Down take bigger steps, Home and End go to the ends, and a drag anywhere on the row moves the thumb. The ring is drawn 3 px outside what is painted.">
+      <States
+        name="Brightness strip"
+        sub="A look card"
+        cells={[
+          { state: 'rest', children: <LookCard value={card} onChange={setCard} /> },
+          { state: 'hover', children: <LookCard value={80} demo="hover" /> },
+          { state: 'pressed', note: 'Dragging: the number follows', children: <LookCard value={64} demo="pressed" /> },
+          { state: 'focus', children: <LookCard value={80} demo="focus" /> },
+          { state: 'disabled', children: <LookCard value={80} disabled="Lost touch with Glowstack" /> },
+        ]}
+      />
+      <div className={s.example}>
+        <h3 className={s.name}>The large strip, and a dimmer’s</h3>
+        <p className={text.m}>Adjust’s strip is 44 px tall with the number large. A dimmer has no look behind it, so its strip is warm white. The bolt says the power supply is holding the lights back.</p>
+        <BrightnessStrip label="Brightness of Plum dusk" size="big" value={big} colors={LAGOON} limited={big > 66} changesLights onChange={setBig} onChangeEnd={(v) => setEnded(`Let go at ${v}%.`)} />
+        <BrightnessStrip label="The whole house dimmer" value={dimmer} changesLights onChange={setDimmer} />
+        <p className={text.m} aria-live="polite">
+          {ended ?? 'Each strip reports every movement as it is dragged, and once more when it is let go.'}
+        </p>
+      </div>
+      <States
+        name="Slider"
+        sub="Fraction, number, duration"
+        cells={[
+          { state: 'rest', children: <Slider label="Fades in over" valueText={`${fade} ${fade === 1 ? 'second' : 'seconds'}`} value={fade} min={0} max={10} step={0.5} changesLights onChange={setFade} /> },
+          { state: 'hover', children: <Slider label="Fades in over" valueText="2 seconds" value={2} max={10} demo="hover" /> },
+          { state: 'pressed', children: <Slider label="Fades in over" valueText="2 seconds" value={2} max={10} demo="pressed" /> },
+          { state: 'focus', children: <Slider label="Fades in over" valueText="2 seconds" value={2} max={10} demo="focus" /> },
+          { state: 'disabled', children: <Slider label="Fades in over" valueText="2 seconds" value={2} max={10} disabled="Last known · 3 min old" /> },
+        ]}
+      />
+      <div className={s.example}>
+        <h3 className={s.name}>Speed, and rate</h3>
+        <p className={text.m}>Speed has a zero mark in the middle and is filled from zero to the thumb; its ends are real directions. A rate puts its unit in the value.</p>
+        <Slider label="Speed" valueText={toward(speed)} value={speed} min={-2} max={2} step={0.1} signed ends={['Toward the gate', 'Stopped', 'Toward the shed']} changesLights onChange={setSpeed} />
+        <Slider label="Sparkles" valueText={`${sparkles} per meter, each second`} value={sparkles} min={1} max={20} changesLights onChange={setSparkles} />
+      </div>
+    </Section>
+  );
+}
+
 function Icons() {
   return (
     <Section id="kit-icons" title="Icons and travel pictograms" intro="One family: a 24 px grid, a 1.75 px stroke, round ends. Each of the six ways a pattern travels has its own pictogram.">
@@ -234,6 +315,7 @@ export default function KitPage() {
       </header>
       <Buttons />
       <IconButtons />
+      <Sliders />
       <Sheets />
       <Icons />
       <Specimen />
