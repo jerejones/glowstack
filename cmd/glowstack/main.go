@@ -6,7 +6,8 @@
 // solves the layout, prints a summary and runs the frame loop, sending
 // frames to the controllers over DDP and serving the control API
 // (/api/v1/, with calibration mode under /api/v1/calibration) and the
-// live map (/map/) on --http.
+// live map (/map/) on --http, and the new UI at /v2/ with its API under
+// /api/ui/v1/ (internal/uiapi).
 //
 // Each zone with a `device:` block is also a WLED device for Home
 // Assistant (internal/wled), listening on its configured ip and port.
@@ -48,6 +49,7 @@ import (
 	"github.com/jerejones/glowstack/internal/output"
 	"github.com/jerejones/glowstack/internal/output/wire"
 	"github.com/jerejones/glowstack/internal/render"
+	"github.com/jerejones/glowstack/internal/uiapi"
 	"github.com/jerejones/glowstack/internal/wled"
 )
 
@@ -62,7 +64,7 @@ func main() {
 	dataDir := flag.String("data", "/data", "data folder (writable): state.json, anchors.yaml, presets.saved.yaml")
 	fps := flag.Float64("fps", 0, "frame rate (default: glowstack.yaml's fps, else 40)")
 	check := flag.Bool("check", false, "load, solve and print the summary, then exit")
-	httpAddr := flag.String("http", ":8080", `HTTP listen address for the control API (/api/v1/) and live map (/map/); "" for none`)
+	httpAddr := flag.String("http", ":8080", `HTTP listen address for the control API (/api/v1/), the live map (/map/) and the new UI (/v2/); "" for none`)
 	outputs := flag.String("output", "none", "controllers to send to: all, none, or comma-separated ids (default none; with --loopback, default all)")
 	wledBind := flag.String("wled-bind", "", `listen address for the zones' WLED devices instead of their configured ones: HOST:PORT puts the first on PORT, the next on PORT+1 (PORT 0: free ports); "off" for none`)
 	mdnsOn := flag.Bool("mdns", false, "advertise the zones' WLED devices over mDNS (_wled._tcp), for Home Assistant's discovery")
@@ -97,7 +99,8 @@ func main() {
 		return out.Run(ctx)
 	})
 	if *httpAddr != "" {
-		opts.Services = append(opts.Services, httpserver.New(*httpAddr, api.Mount, mapview.Mount(mapview.Options{}), calibrate.Mount).Service())
+		page := uiapi.Mount(uiapi.Options{Practice: *outputs == "none"})
+		opts.Services = append(opts.Services, httpserver.New(*httpAddr, api.Mount, mapview.Mount(mapview.Options{}), calibrate.Mount, page).Service())
 	}
 	if *wledBind != "off" {
 		opts.Services = append(opts.Services, wled.New(wled.Options{Bind: *wledBind, MDNS: *mdnsOn}).Service())

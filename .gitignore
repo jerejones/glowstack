@@ -19,3 +19,6 @@ test-results/
 playwright-report/
 
 .DS_Store
+
+# The front end's build, embedded by internal/uiapi (static/README.md).
+/internal/uiapi/static/app/

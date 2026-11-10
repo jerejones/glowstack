@@ -1,0 +1,240 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Package uiapi serves the new web UI and its API.
+//
+// The page is the front end in ui/, built into static/app and embedded in
+// the binary. It is mounted at /v2/ until cutover. Every path under the
+// mount that is not a file gets index.html, with two tags rewritten for
+// that path:
+//
+//   - <base href> becomes the relative path back to the mount ("./" at
+//     /v2/, "../../" at /v2/look/12/more);
+//   - <meta name="glowstack-api"> becomes the relative path from the mount
+//     to the API ("../api/ui/v1/").
+//
+// The client resolves every URL against those, so the page works at /v2/,
+// at a deep path and behind a proxy under any prefix. When the front end
+// has not been built, the mount answers with how to build it.
+//
+// The API is under /api/ui/v1/:
+//
+//	GET /api/ui/v1/server   ServerInfo: version, boot, generation, practice, start time
+//
+// Every type on the wire is in types.go; tsgen writes them out for the
+// front end as ui/src/api/types.gen.ts.
+package uiapi
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"net/http"
+	"regexp"
+	"runtime/debug"
+	"strings"
+	"time"
+
+	"github.com/jerejones/glowstack/internal/app"
+	"github.com/jerejones/glowstack/internal/httpserver"
+)
+
+const (
+	// PagePath is where the page is mounted.
+	PagePath = "/v2/"
+	// APIPath is the root of the UI API.
+	APIPath = "/api/ui/v1/"
+	// apiFromPage is APIPath relative to PagePath, for the meta tag.
+	apiFromPage = "../api/ui/v1/"
+)
+
+// Options configure the mount.
+type Options struct {
+	// Practice reports that nothing is sent to any controller
+	// (--output=none).
+	Practice bool
+	// Files, if set, replaces the embedded build (tests). It holds
+	// index.html and assets/ at its root.
+	Files fs.FS
+}
+
+// Mount returns the httpserver.Mount for the page and the API.
+func Mount(opts Options) httpserver.Mount {
+	return func(a *app.App, s *httpserver.Server) error {
+		files := opts.Files
+		if files == nil {
+			files = builtFiles()
+		}
+		u := &ui{
+			app:      a,
+			files:    files,
+			practice: opts.Practice,
+			boot:     newBoot(),
+			started:  time.Now().UTC(),
+			version:  buildVersion(),
+		}
+		u.register(s)
+		return nil
+	}
+}
+
+type ui struct {
+	app      *app.App
+	files    fs.FS
+	practice bool
+	boot     string
+	started  time.Time
+	version  string
+}
+
+func (u *ui) register(s *httpserver.Server) {
+	mount := strings.TrimSuffix(PagePath, "/")
+	s.HandleFunc("GET "+mount, func(w http.ResponseWriter, r *http.Request) {
+		// Relative, so a proxy's prefix is kept: /prefix/v2 → /prefix/v2/.
+		w.Header().Set("Location", mount[strings.LastIndex(mount, "/")+1:]+"/")
+		w.WriteHeader(http.StatusMovedPermanently)
+	})
+	s.HandleFunc("GET "+PagePath, u.page)
+	s.HandleFunc("GET "+APIPath+"server", u.server)
+	s.HandleFunc(APIPath, func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, http.StatusNotFound, ErrorDetail{Code: "not_found", Text: "There is no " + r.Method + " " + r.URL.Path + " in the UI API."})
+	})
+}
+
+func (u *ui) server(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, ServerInfo{
+		Version:  u.version,
+		Boot:     u.boot,
+		Gen:      u.app.Current().Gen,
+		Practice: u.practice,
+		Started:  u.started,
+	})
+}
+
+// page serves a file of the build, or index.html for any other path.
+func (u *ui) page(w http.ResponseWriter, r *http.Request) {
+	rel := strings.TrimPrefix(r.URL.Path, PagePath)
+	if rel != "" && rel != "index.html" && !strings.HasSuffix(rel, "/") {
+		if st, err := fs.Stat(u.files, rel); err == nil && st.Mode().IsRegular() {
+			if strings.HasPrefix(rel, "assets/") {
+				// Vite puts a content hash in every asset's name.
+				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			}
+			http.ServeFileFS(w, r, u.files, rel)
+			return
+		}
+		// A missing script or stylesheet must not come back as a page.
+		if strings.HasPrefix(rel, "assets/") {
+			http.NotFound(w, r)
+			return
+		}
+	}
+	index, err := fs.ReadFile(u.files, "index.html")
+	if errors.Is(err, fs.ErrNotExist) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(notBuilt))
+		return
+	}
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	out, err := rewrite(index, baseFor(rel), apiFromPage)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = w.Write(out)
+}
+
+// baseFor is the relative path from the page at PagePath+rel back to the
+// mount: one "../" per directory below it.
+func baseFor(rel string) string {
+	depth := strings.Count(rel, "/")
+	if depth == 0 {
+		return "./"
+	}
+	return strings.Repeat("../", depth)
+}
+
+var (
+	baseTag = regexp.MustCompile(`<base href="[^"]*">`)
+	apiTag  = regexp.MustCompile(`<meta name="glowstack-api" content="[^"]*">`)
+)
+
+// rewrite sets the page's <base href> and API meta tag. Both must be in
+// index.html exactly once, as ui/index.html writes them.
+func rewrite(index []byte, base, api string) ([]byte, error) {
+	if len(baseTag.FindAllIndex(index, 2)) != 1 || len(apiTag.FindAllIndex(index, 2)) != 1 {
+		return nil, errors.New(`uiapi: index.html needs exactly one <base href="…"> and one <meta name="glowstack-api" content="…">`)
+	}
+	out := baseTag.ReplaceAllLiteral(index, []byte(`<base href="`+base+`">`))
+	return apiTag.ReplaceAllLiteral(out, []byte(`<meta name="glowstack-api" content="`+api+`">`)), nil
+}
+
+const notBuilt = `<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Glowstack: page not built</title>
+<h1>The new page has not been built</h1>
+<p>This binary was built before the front end. From the repository, run:</p>
+<pre>npm --prefix ui ci
+npm --prefix ui run build
+go build ./cmd/glowstack</pre>
+<p>Or run <code>scripts/dev.sh</code>, which does it for you.</p>
+</html>
+`
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, status int, e ErrorDetail) {
+	writeJSON(w, status, ErrorReply{Error: e})
+}
+
+// newBoot is a random id for this start of the server.
+func newBoot() string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// buildVersion names the build from the module and VCS information Go
+// records in the binary.
+func buildVersion() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return "dev"
+	}
+	if v := info.Main.Version; v != "" && v != "(devel)" {
+		return v
+	}
+	var rev string
+	var dirty bool
+	for _, s := range info.Settings {
+		switch s.Key {
+		case "vcs.revision":
+			rev = s.Value
+		case "vcs.modified":
+			dirty = s.Value == "true"
+		}
+	}
+	if rev == "" {
+		return "dev"
+	}
+	if len(rev) > 12 {
+		rev = rev[:12]
+	}
+	if dirty {
+		rev += "-dirty"
+	}
+	return rev
+}
