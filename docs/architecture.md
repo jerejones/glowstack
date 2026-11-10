@@ -1425,21 +1425,47 @@ large site (about 28,000 lights) that cost 16 ms a frame during a drag.
   fading in; a firework; a gradient; a show's cue and opacity), with
   place, direction, offset and travel changes, a save and restart, a
   take-off and a new look on the way, and compares the hashes with those
-  drawn when every edit rebuilt. `engine.TestParameterEditKeepsTheGeometry`
-  lists which edits keep and which rebuild, and checks each against a
-  fresh engine.
+  drawn when every edit rebuilt. `app.TestLargeReplayDrawsAsBefore` does
+  the same on the large site with six looks and 1,200 changes from a
+  seeded generator, one in five of them to a place, a travel, the
+  direction or the offset, with a save and restart and a take-off.
+  `engine.TestParameterEditKeepsTheGeometry` lists which edits keep and
+  which rebuild, and checks each against a fresh engine.
+  `app.TestDragWhileRendering` changes values and places from another
+  goroutine while frames render, briefly enough to run under `-race`.
 - **E2c.3. A rebuild sorts without reflection.** `BuildGeometry` orders
   pixels along u, ties by pixel id, a total order, so `slices.SortFunc`
   gives the same order `sort.SliceStable` did, about four times faster.
   A change that does rebuild (a place dragged, the direction flipped)
   costs about 4 ms on the large site instead of 16.
-- **E2c.4. Measured.** `app.BenchmarkDrag` (one frame per three changes)
-  and `app.BenchmarkDragLive` (the real frame loop at 40 frames a second,
-  changes from another goroutine, counting late frames) run a chase, a
-  firework, a gradient, a show's cue and a chase's opacity on the large
-  site, each left alone and dragged 120 times a second.
-  `app.TestLongDragHoldsItsMemory` checks the heap does not grow over
-  36,000 changes.
+- **E2c.4. Measured as CPU cost, against a stated criterion.** On the
+  large site, by the medians of `go test ./internal/app -run XXX -bench
+  '^Benchmark(DragFrame|ParameterEdit)$' -count 5`, a frame drawn while a
+  look's parameter is dragged (three changes before every frame, 120 a
+  second, between its value and one a hair away, so the frame is the
+  same) costs no more than 1 ms and no more than 10% more than the same
+  frame with the look left alone, for each of a chase, a firework, a
+  gradient and a cue inside a show; `BenchmarkParameterEdit` gives the
+  cost of one change by itself (the build's decision 7, restating E2c's
+  criterion). Each benchmark draws the same ten seconds of its look
+  however many frames it is asked for, so a show is in the same act in
+  both conditions. A third condition, the finger's sweep, also changes
+  what is drawn (a faster firework's shells light more lights) and is for
+  information. At E2c's tip, at load 22 to 44, the medians were: chase
+  13.89 ms left alone, 13.87 dragged; firework 11.14 and 11.29; gradient
+  5.04 and 5.26; the show's cue 9.04 and 9.22, so every look meets it,
+  the largest addition being the gradient's 0.21 ms (4.2%). At `559f82dc`
+  the same frames cost 24 to 32 ms dragged. One change costs 0.03 to
+  0.06 ms (0.17 ms for a show's cue), on the goroutine that makes it.
+  These are CPU costs, but on a shared machine the medians still move by
+  up to about 1 ms between one `-count 5` and the next. `app.TestDragSmoke`
+  (`GLOWSTACK_DRAG_SMOKE=1`) runs the real frame loop for 5 s per
+  condition and logs late frames with the load average; it is
+  informational, since wall-clock time on a shared machine follows the
+  load. `app.TestLongDragHoldsItsMemory` (fictional site) and
+  `app.TestLargeDragHoldsItsMemory` (large site, after every act of its
+  120-second show has played) check that the heap does not grow over
+  minutes of changes.
 
 ## Live map
 

@@ -782,8 +782,8 @@ A layer's geometry (its lights in mapping order, with their coordinates) is
 built when the layer is put on, and again only when an edit changes its
 place, its travel, `reverse`, `offset`, or which coordinates its effect
 reads. An edit of any other value (speed, brightness, opacity, colors, an
-effect's settings) keeps it, so dragging a setting costs no more than the
-frames themselves.
+effect's settings) keeps it, so dragging a setting adds little to a frame
+(measured in `docs/architecture.md`, E2c.4).
 
 ### Palettes
 
