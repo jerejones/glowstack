@@ -117,7 +117,6 @@ type Map struct {
 	houseClients   atomic.Int32 // of which ShowHouse
 	wantUntil      atomic.Int64 // UnixNano
 	wantHouseUntil atomic.Int64 // UnixNano, for ShowHouse requests
-	lastHouse      time.Time    // frame goroutine only
 
 	// feed holds the latest house frame (streamHouse) and the latest
 	// preview frame (streamPreview; none once the preview ends). The two
@@ -172,7 +171,7 @@ func New(a *app.App, opts Options) (*Map, error) {
 			m.log.Error("live map: rebuilding geometry after reload", "err", err)
 		}
 	})
-	a.OnFrame(m.onFrame)
+	frames.CaptureHouse(a, opts.FPS, m.wantedHouse, m.publishHouse)
 	return m, nil
 }
 
@@ -246,23 +245,13 @@ func (m *Map) touch(show string) {
 	}
 }
 
-// onFrame captures house frames at up to the stream rate. It runs on the
-// frame goroutine.
-func (m *Map) onFrame(f clock.Frame, buf *render.Buffer) {
-	if !m.wantedHouse() {
+// publishHouse publishes a captured house frame, unless it was rendered on
+// a layout the map hasn't caught up with yet (it does in OnReload).
+func (m *Map) publishHouse(s *Snapshot) {
+	if s.Gen != m.state().Gen {
 		return
 	}
-	period := time.Duration(float64(time.Second) / m.opts.FPS)
-	if d := f.Time.Sub(m.lastHouse); d >= 0 && d < period-period/8 {
-		return
-	}
-	o := m.app.Observed()
-	st := m.state()
-	if o.Gen != st.Gen {
-		return // reloaded; the map catches up in OnReload
-	}
-	m.lastHouse = f.Time
-	m.publish(frames.Capture(f, st.View, buf, o.Compositor, false))
+	m.publish(s)
 }
 
 // previewKey identifies what a paused preview frame shows, so an

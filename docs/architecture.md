@@ -494,9 +494,11 @@ Numbered by slice, so slices built side by side never collide.
   and the per-viewer pacing moved out of `internal/mapview` unchanged, so
   the new UI's socket sends exactly the bytes `/api/map/ws` sends. The
   live map keeps `Snapshot`, `Range` and `OutputPower` as aliases, and its
-  own house-frame capture (in `App.OnFrame`, while it has viewers) and its
-  preview render. The compatibility test compares the live map's replies
-  and frames with the last release's.
+  preview render. The house-frame capture is `frames.CaptureHouse` (slice
+  F3b moved it out of the live map): each feed has one, on `App.OnFrame`,
+  with its own rule for who wants frames, so the new UI gets house frames
+  with no old page open. The compatibility test compares the live map's
+  replies and frames with the last release's.
 - **F3a.2. The site document is worked out from lights.** `GET
   /api/ui/v1/site` (`uiapi.Site`) is built once per config generation.
   Places, strips and zones are compared by the lights they hold, so two
