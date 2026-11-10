@@ -1,0 +1,21 @@
+# Go build output. The README builds into bin/.
+bin/
+*.test
+*.out
+
+# Front-end dependencies and build output.
+node_modules/
+dist/
+
+# Site config and runtime data. They are mounted at run time and belong to a
+# real installation, so they never go into this repo (see AGENTS.md).
+/config/
+/data/
+
+# Test and review output. Screenshots can show a real installation.
+.playwright-cli/
+.review-data/
+test-results/
+playwright-report/
+
+.DS_Store
