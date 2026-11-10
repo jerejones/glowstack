@@ -13,17 +13,34 @@ const first = (epoch: number): StateMessage => ({ type: 'state', at: 1, first: t
 test('the shells read the socket store: connecting, open, lost since when, open again', () => {
   const store = createStore();
   const getLink = linkReader(store);
-  assert.deepEqual(getLink(), { kind: 'connecting', since: null });
+  assert.deepEqual(getLink(), { kind: 'connecting', since: null, tooMany: null, seen: false });
   store.apply(first(1));
   const open = getLink();
-  assert.deepEqual(open, { kind: 'open', since: null });
+  assert.deepEqual(open, { kind: 'open', since: null, tooMany: null, seen: true });
   store.apply({ type: 'state', at: 2, v: 2, gen: 0, epoch: 1, topics: {}, changes: [] });
   assert.equal(getLink(), open, 'a state message is not a new link: nothing redraws');
-  store.setStatus({ kind: 'lost', since: 42, retryAt: 1042 });
+  store.setStatus({ kind: 'lost', since: 42 });
   const lost = getLink();
-  assert.deepEqual(lost, { kind: 'lost', since: 42 });
-  store.setStatus({ kind: 'lost', since: 42, retryAt: 3042 });
+  assert.deepEqual(lost, { kind: 'lost', since: 42, tooMany: null, seen: true });
+  store.setStatus({ kind: 'lost', since: 42 });
   assert.equal(getLink(), lost, 'another try is the same loss');
   store.apply(first(2));
-  assert.deepEqual(getLink(), { kind: 'open', since: null });
+  assert.equal(getLink().kind, 'open');
+});
+
+test('a resumed page that has heard nothing since is not open: nothing may be sent', () => {
+  const store = createStore();
+  const getLink = linkReader(store);
+  store.apply(first(1));
+  store.setStatus({ kind: 'checking' });
+  assert.equal(getLink().kind, 'connecting');
+  store.setStatus({ kind: 'open' });
+  assert.equal(getLink().kind, 'open');
+});
+
+test('too many screens: the server\'s words, and a screen that never had the house says so', () => {
+  const store = createStore();
+  const getLink = linkReader(store);
+  store.setStatus({ kind: 'lost', since: 7, tooMany: 'Glowstack is already open on 16 screens.' });
+  assert.deepEqual(getLink(), { kind: 'lost', since: 7, tooMany: 'Glowstack is already open on 16 screens.', seen: false });
 });

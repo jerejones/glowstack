@@ -48,11 +48,19 @@ export const SILENT_MS = 4000;
 /** How often it checks. */
 export const WATCHDOG_MS = 250;
 /**
- * After a page's timers were held up (a phone asleep, a hidden tab the
- * browser throttles), the messages that came meanwhile may not have been
- * read yet: the link gets this long to be heard before it counts as lost.
+ * After the page resumes (shown again, woken, or a pause longer than
+ * SILENT_MS between checks), messages that came while it was stopped may
+ * not have been read yet: the link gets this long to be heard before it
+ * counts as lost. It is granted once, then spent until a message is read.
  */
 export const RESUME_GRACE_MS = 2000;
+/**
+ * The wall clock running this much further than the monotonic clock
+ * between two checks means the device slept with its monotonic clock
+ * stopped, or the clock was set forward: either way, what the page knows
+ * is unproven until a message is read (a resume).
+ */
+export const TRIPWIRE_MS = 2000;
 /** How long the request for a session may take before it counts as a failed try. */
 export const SESSION_LIMIT_MS = 5000;
 
@@ -87,7 +95,10 @@ export interface ConnectOptions {
   // Stand-ins for tests.
   fetch?: (url: string, init: { method: string; headers: Record<string, string>; body: string; signal: AbortSignal }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
   socket?: (url: string) => SocketLike;
-  now?: () => number;
+  /** The clock every duration is measured with: monotonic (performance.now()). */
+  mono?: () => number;
+  /** The time of day (Date.now()): shown, and the tripwire, never a duration. */
+  wall?: () => number;
   setTimeout?: (fn: () => void, ms: number) => unknown;
   clearTimeout?: (handle: unknown) => void;
 }
@@ -104,14 +115,22 @@ export interface Connection {
    * The server is always sent a list: null here is every topic.
    */
   watch(w: Watch): void;
-  /** nudge tries again at once, if the connection is lost (the page was shown, the device is online). */
+  /** nudge tries again at once, if the connection is lost (the device is online). */
   nudge(): void;
   /**
+   * wake says the page has resumed (shown again, pageshow, resume): what
+   * it knows is unproven until a message is read, the link gets its one
+   * grace, and a lost connection tries again at once.
+   */
+  wake(): void;
+  /**
    * stamp is how fresh this screen's view is, for a command pressed now:
-   * the server's clock in the newest text message heard, and how long ago
-   * it was heard. Every command carries it, read at the press (decision
-   * F3b.10), and the server refuses one that arrives too late. It is null
-   * while the link is not open: no command may be made then.
+   * the server's clock in the newest text message read, and how long ago
+   * it was read on the page's monotonic clock. Every command carries it,
+   * read at the press (decision F3b.10), and the server refuses one that
+   * arrives too late. It is null whenever the page can't prove it heard
+   * the server within SILENT_MS: not open, a silent link, or a resume with
+   * no message read since. Then nothing may be sent.
    */
   stamp(): Freshness | null;
   /** close ends the connection for good. */
@@ -149,11 +168,36 @@ function save(storage: ConnectOptions['storage'], s: Saved) {
   }
 }
 
+/** Timing is one socket's record, on the monotonic clock (docs/architecture.md, "The socket", section 8). */
+interface Timing {
+  sock: SocketLike;
+  /** When the last message was read, or the socket made or opened. Only a real message moves it. */
+  rxAt: number;
+  /**
+   * The order of the last resume and the last message read, by a counter
+   * (not a time, which can tie): nothing is proven while the resume is the
+   * later of the two.
+   */
+  resumeSeq: number;
+  rxSeq: number;
+  /** The end of the one resume grace, while it runs. */
+  graceUntil: number | null;
+  /** Whether the grace was used since the last message read. */
+  graceSpent: boolean;
+  /** The last check, on both clocks, to see a pause and the tripwire. */
+  checkMono: number;
+  checkWall: number;
+  /** The server's clock in the newest text message, and when that was read. */
+  serverAt: number;
+  serverHeard: number;
+}
+
 /** connect starts the connection and keeps it up until close. */
 export function connect(o: ConnectOptions): Connection {
   const doFetch = o.fetch ?? ((url, init) => fetch(url, init));
   const open = o.socket ?? ((url: string) => new WebSocket(url) as unknown as SocketLike);
-  const now = o.now ?? (() => Date.now());
+  const mono = o.mono ?? (() => performance.now());
+  const wall = o.wall ?? (() => Date.now());
   const later = o.setTimeout ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
   const cancel = o.clearTimeout ?? ((h: unknown) => clearTimeout(h as number));
 
@@ -165,19 +209,51 @@ export function connect(o: ConnectOptions): Connection {
   let timer: unknown = null;
   let closed = false;
   let asking: AbortController | null = null; // the request for a session under way
-  // The server's clock in the newest text message, and when it was heard
-  // (by this page's clock).
-  let serverAt = 0;
-  let serverHeard = 0;
+  let cur: Timing | null = null; // the current socket's timing
+  let events = 0; // orders resumes against messages read
 
   const retry = (ms?: number, tooMany?: string) => {
     if (closed) return;
     const wait = ms ?? RETRY_MS[Math.min(tries, RETRY_MS.length - 1)]!;
     tries++;
     const was = o.store.getSnapshot().status;
-    const since = was.kind === 'lost' ? was.since : now();
-    o.store.setStatus(tooMany ? { kind: 'lost', since, retryAt: now() + wait, tooMany } : { kind: 'lost', since, retryAt: now() + wait });
+    // The time of day the bar shows: the one wall-clock reading.
+    const since = was.kind === 'lost' ? was.since : wall();
+    o.store.setStatus(tooMany ? { kind: 'lost', since, tooMany } : { kind: 'lost', since });
     timer = later(start, wait);
+  };
+
+  // resumed: the page was stopped, or its clocks disagree. Nothing is
+  // proven until a message is read after now, and the link gets its one
+  // grace (spent until a message is read).
+  const resumed = (tm: Timing, t: number) => {
+    tm.resumeSeq = ++events;
+    if (!tm.graceSpent) {
+      tm.graceUntil = t + RESUME_GRACE_MS;
+      tm.graceSpent = true;
+    }
+    if (o.store.getSnapshot().status.kind === 'open') o.store.setStatus({ kind: 'checking' });
+  };
+
+  // look notes a check at t: a gap longer than SILENT_MS since the last
+  // one, or the wall clock running TRIPWIRE_MS ahead of the monotonic
+  // clock, is a resume. A late check alone is not: timers run late in a
+  // throttled page while messages are still read on time.
+  const look = (tm: Timing, t: number) => {
+    const w = wall();
+    const gap = t - tm.checkMono;
+    if (gap > SILENT_MS || w - tm.checkWall - gap > TRIPWIRE_MS) resumed(tm, t);
+    tm.checkMono = t;
+    tm.checkWall = w;
+  };
+
+  // received: a real message was read. Only this moves rxAt.
+  const received = (tm: Timing) => {
+    tm.rxAt = mono();
+    tm.rxSeq = ++events;
+    tm.graceUntil = null;
+    tm.graceSpent = false;
+    if (o.store.getSnapshot().status.kind === 'checking') o.store.setStatus({ kind: 'open' });
   };
 
   // lost forgets the socket, if it is still the current one.
@@ -185,6 +261,7 @@ export function connect(o: ConnectOptions): Connection {
     if (ws === sock) {
       ws = null;
       ready = false;
+      cur = null;
     }
   };
 
@@ -229,21 +306,20 @@ export function connect(o: ConnectOptions): Connection {
     const sock = open(socketURL(o.base, reply.session));
     ws = sock;
     ready = false;
-    let heard = now();
-    let checked = now();
-    // The watchdog: a socket nothing has come from for SILENT_MS is dead,
-    // whatever the browser says. It runs from the time the socket is made,
-    // so a handshake that hangs is caught too. When its timer comes late
-    // (a phone that slept, a hidden tab the browser throttles), what came
-    // meanwhile may not have been read yet, so the link gets
-    // RESUME_GRACE_MS to be heard: a woken phone on a dead link says so
-    // within that, and one on a live link hears a beat first.
+    const made = mono();
+    const tm: Timing = { sock, rxAt: made, resumeSeq: 0, rxSeq: 0, graceUntil: null, graceSpent: false, checkMono: made, checkWall: wall(), serverAt: 0, serverHeard: 0 };
+    cur = tm;
+    // The watchdog: a socket nothing has been read from for SILENT_MS is
+    // dead, whatever the browser says. It runs from the time the socket is
+    // made, so a handshake that hangs is caught too. Every duration is on
+    // the monotonic clock, so no clock adjustment moves it; only a real
+    // message moves rxAt, and the resume grace runs once.
     const check = () => {
       if (ws !== sock || closed) return;
-      const t = now();
-      if (t - checked > 4 * WATCHDOG_MS) heard = Math.max(heard, t - SILENT_MS + RESUME_GRACE_MS);
-      checked = t;
-      if (t - heard > SILENT_MS) {
+      const t = mono();
+      look(tm, t);
+      const grace = tm.graceUntil !== null && t <= tm.graceUntil;
+      if (t - tm.rxAt > SILENT_MS && !grace) {
         lost(sock);
         sock.close();
         retry();
@@ -254,12 +330,14 @@ export function connect(o: ConnectOptions): Connection {
     later(check, WATCHDOG_MS);
     sock.binaryType = 'arraybuffer';
     sock.onopen = () => {
-      heard = now();
+      if (ws !== sock) return;
       ready = true;
+      received(tm);
       sendWatch();
     };
     sock.onmessage = (ev) => {
-      heard = now();
+      if (ws !== sock) return;
+      received(tm);
       if (ev.data instanceof ArrayBuffer) {
         // Acknowledge at once: the server sends no next frame until then.
         sock.send(JSON.stringify({ type: 'ack', frame: frameSeq(ev.data) }));
@@ -275,8 +353,8 @@ export function connect(o: ConnectOptions): Connection {
         return;
       }
       if (typeof msg.at === 'number' && msg.at > 0) {
-        serverAt = msg.at;
-        serverHeard = now();
+        tm.serverAt = msg.at;
+        tm.serverHeard = tm.rxAt;
       }
       if (msg.type === 'state') {
         const st = msg as StateMessage;
@@ -316,6 +394,22 @@ export function connect(o: ConnectOptions): Connection {
     };
   }
 
+  const nudge = () => {
+    // Open, or never lost: nothing to do. Otherwise start again now,
+    // abandoning a request or a socket that has not answered yet.
+    if (closed || (ws && ready) || o.store.getSnapshot().status.kind !== 'lost') return;
+    if (timer !== null) cancel(timer);
+    timer = null;
+    asking?.abort();
+    asking = null;
+    if (ws) {
+      const s = ws;
+      lost(s);
+      s.close();
+    }
+    void start();
+  };
+
   void start();
   return {
     watch(w) {
@@ -323,24 +417,22 @@ export function connect(o: ConnectOptions): Connection {
       sendWatch();
     },
     stamp() {
-      if (closed || !ws || !ready || o.store.getSnapshot().status.kind !== 'open' || serverAt === 0) return null;
-      return { heard: serverAt, ago: Math.max(0, Math.round(now() - serverHeard)) };
+      const tm = cur;
+      if (closed || !tm || ws !== tm.sock || !ready) return null;
+      const t = mono();
+      look(tm, t); // a press after a sleep or a clock jump proves nothing
+      if (o.store.getSnapshot().status.kind !== 'open') return null;
+      if (tm.resumeSeq > tm.rxSeq) return null;
+      const ago = t - tm.serverHeard;
+      if (tm.serverAt <= 0 || t - tm.rxAt > SILENT_MS || ago > SILENT_MS || ago < 0) return null;
+      return { heard: tm.serverAt, ago: Math.round(ago) };
     },
-    nudge() {
-      // Open, or never lost: nothing to do. Otherwise start again now,
-      // abandoning a request or a socket that has not answered yet.
-      if (closed || (ws && ready) || o.store.getSnapshot().status.kind !== 'lost') return;
-      if (timer !== null) cancel(timer);
-      timer = null;
-      asking?.abort();
-      asking = null;
-      if (ws) {
-        const s = ws;
-        lost(s);
-        s.close();
-      }
-      void start();
+    wake() {
+      const tm = cur;
+      if (tm && ws === tm.sock && !closed) resumed(tm, mono());
+      nudge();
     },
+    nudge,
     close() {
       closed = true;
       asking?.abort();

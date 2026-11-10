@@ -14,7 +14,7 @@ import { createRoot } from 'react-dom/client';
 import { pageAPIBase } from './api/base.ts';
 import { connect } from './api/socket.ts';
 import { store } from './api/store.ts';
-import { App } from './app/App.tsx';
+import { App, bootShell } from './app/App.tsx';
 import { startRouter } from './app/router.ts';
 
 startRouter(document);
@@ -30,15 +30,29 @@ function storage(): Storage | null {
 const connection = connect({
   base: pageAPIBase(document),
   store,
-  device: window.matchMedia('(max-width: 899px)').matches ? 'phone' : 'desktop',
+  device: bootShell(),
   name: '',
   storage: storage(),
 });
-// A phone that wakes, or Wi-Fi that comes back: try again now, not at the
-// end of the current wait.
-window.addEventListener('online', () => connection.nudge());
+// The page was stopped or hidden, and is running again: what it knows is
+// unproven until it hears the server (docs/architecture.md, "The socket",
+// section 8). Wi-Fi that comes back: try again now, not at the end of the
+// current wait.
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') connection.nudge();
+  if (document.visibilityState === 'visible') connection.wake();
+});
+window.addEventListener('pageshow', () => connection.wake());
+document.addEventListener('resume', () => connection.wake());
+window.addEventListener('online', () => connection.nudge());
+
+// For diagnostics and the end-to-end tests: what a command would be
+// stamped with now, and the socket it would go under. Read only.
+Object.defineProperty(window, 'glowstack', {
+  value: Object.freeze({
+    stamp: () => connection.stamp(),
+    session: () => store.getSnapshot().session,
+    epoch: () => store.getSnapshot().epoch,
+  }),
 });
 
 const root = document.getElementById('root');

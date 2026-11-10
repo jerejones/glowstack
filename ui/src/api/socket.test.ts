@@ -41,14 +41,18 @@ function rig(opts: { boot?: string; known?: string[]; hang?: () => boolean } = {
   const stored = new Map<string, string>();
   let next = 0;
   const store = createStore();
+  // t is the monotonic clock; the wall clock is t plus an offset a test can
+  // jump either way.
   let t = 0;
+  let wallOffset = 1_700_000_000_000;
   const conn = connect({
     base: 'https://h/p/api/ui/v1/',
     store,
     device: 'phone',
     name: '',
     storage: { getItem: (k) => stored.get(k) ?? null, setItem: (k, v) => void stored.set(k, v) },
-    now: () => t,
+    mono: () => t,
+    wall: () => t + wallOffset,
     fetch: async (url, init) => {
       assert.equal(url, 'https://h/p/api/ui/v1/sessions');
       const body = JSON.parse(init.body) as { resume?: string };
@@ -88,7 +92,11 @@ function rig(opts: { boot?: string; known?: string[]; hang?: () => boolean } = {
     }
     return ms;
   };
-  return { store, conn, posts, sockets, timers, stored, settle, retry, watchdog, limit, run, tick: (ms: number) => { t += ms; } };
+  return {
+    store, conn, posts, sockets, timers, stored, settle, retry, watchdog, limit, run,
+    tick: (ms: number) => { t += ms; },
+    jump: (ms: number) => { wallOffset += ms; },
+  };
 }
 
 const first = (session: string, epoch: number) => JSON.stringify({ type: 'state', first: true, v: 3, gen: 0, epoch, session, screen: 's1', topics: {}, changes: [] });
@@ -233,25 +241,133 @@ test('a silent link is lost within SILENT_MS and one check; a heard link never i
   assert.equal(r.posts.at(-1)!.resume, 'S1');
 });
 
-test('a page whose timers were held up gets a grace to hear the link, then is lost', async () => {
+test('a page that slept: not lost on waking, but nothing may be sent until it hears the server', async () => {
   const r = rig();
   await r.settle();
   const s = r.sockets[0]!;
   s.onopen!({});
-  s.onmessage!({ data: first('S1', 1) });
+  s.onmessage!({ data: JSON.stringify({ ...JSON.parse(first('S1', 1)), at: 5000 }) });
+  assert.ok(r.conn.stamp());
   // Asleep for a minute: no timer ran, and no message was read.
   r.tick(60_000);
   r.watchdog().fn();
-  assert.equal(r.store.getSnapshot().status.kind, 'open', 'not lost on waking');
-  // A live link: the beats that came meanwhile are read now.
-  s.onmessage!({ data: JSON.stringify({ type: 'beat', at: 0 }) });
-  r.run(1000);
+  assert.equal(r.store.getSnapshot().status.kind, 'checking', 'not lost on waking, not open either');
+  assert.equal(r.conn.stamp(), null, 'nothing may be sent');
+  // A live link: the beat that came meanwhile is read now.
+  s.onmessage!({ data: JSON.stringify({ type: 'beat', at: 65_000 }) });
   assert.equal(r.store.getSnapshot().status.kind, 'open');
+  assert.deepEqual(r.conn.stamp(), { heard: 65_000, ago: 0 });
+  r.run(1000);
   // Asleep again, and the link died meanwhile: lost within the grace.
   r.tick(60_000);
   r.watchdog().fn();
   const took = r.run(10_000, () => r.store.getSnapshot().status.kind === 'lost');
   assert.ok(took <= RESUME_GRACE_MS + WATCHDOG_MS, `lost ${took} ms after waking`);
+});
+
+test('the grace is granted once: pause after pause with nothing read does not renew it', async () => {
+  const r = rig();
+  await r.settle();
+  const s = r.sockets[0]!;
+  s.onopen!({});
+  s.onmessage!({ data: first('S1', 1) });
+  // The link dies. The page is paused 5 s, runs 1 s, paused 5 s again: the
+  // first pause grants the grace; the second, with nothing read, does not.
+  r.tick(5000);
+  r.watchdog().fn();
+  assert.equal(r.store.getSnapshot().status.kind, 'checking');
+  r.run(1000);
+  assert.notEqual(r.store.getSnapshot().status.kind, 'lost', 'within the grace');
+  r.tick(5000);
+  r.watchdog().fn();
+  assert.equal(r.store.getSnapshot().status.kind, 'lost', 'no second grace');
+});
+
+test('timers late on every tick, no messages: lost at the first late check past SILENT_MS, never a grace', async () => {
+  const r = rig();
+  await r.settle();
+  const s = r.sockets[0]!;
+  s.onopen!({});
+  s.onmessage!({ data: first('S1', 1) });
+  // Review 3, M2: each check clamped to 1.5 s, the link dead.
+  let took = 0;
+  for (let i = 1; i <= 20 && r.store.getSnapshot().status.kind !== 'lost'; i++) {
+    r.tick(1500);
+    r.watchdog().fn();
+    took = i * 1500;
+    assert.notEqual(r.store.getSnapshot().status.kind, 'checking', 'a late timer is not a resume');
+  }
+  assert.equal(r.store.getSnapshot().status.kind, 'lost');
+  assert.ok(took > SILENT_MS && took <= SILENT_MS + 1500, `lost after ${took} ms`);
+});
+
+test('timers late on every tick on a healthy link: never lost', async () => {
+  const r = rig();
+  await r.settle();
+  const s = r.sockets[0]!;
+  s.onopen!({});
+  s.onmessage!({ data: first('S1', 1) });
+  for (let i = 0; i < 60; i++) {
+    for (let k = 0; k < 3; k++) {
+      r.tick(500);
+      s.onmessage!({ data: JSON.stringify({ type: 'beat', at: 1 + i }) });
+    }
+    r.watchdog().fn(); // a check every 1.5 s
+  }
+  assert.equal(r.store.getSnapshot().status.kind, 'open');
+  assert.ok(r.conn.stamp());
+});
+
+test('the wall clock set back a minute: a dead link is still lost in SILENT_MS and one check', async () => {
+  const r = rig();
+  await r.settle();
+  const s = r.sockets[0]!;
+  s.onopen!({});
+  s.onmessage!({ data: first('S1', 1) });
+  r.jump(-60_000);
+  const took = r.run(30_000, () => r.store.getSnapshot().status.kind === 'lost');
+  assert.ok(took > SILENT_MS && took <= SILENT_MS + WATCHDOG_MS, `lost after ${took} ms`);
+});
+
+test('the wall clock set forward: the stamp is unproven until a message is read, and its ago never shrinks', async () => {
+  const r = rig();
+  await r.settle();
+  const s = r.sockets[0]!;
+  s.onopen!({});
+  s.onmessage!({ data: JSON.stringify({ ...JSON.parse(first('S1', 1)), at: 9000 }) });
+  r.tick(265);
+  r.jump(2800); // review 3, M1's +2.8 s
+  assert.equal(r.conn.stamp(), null, 'a forward jump proves nothing about the link');
+  s.onmessage!({ data: JSON.stringify({ type: 'beat', at: 9500 }) });
+  r.tick(100);
+  assert.deepEqual(r.conn.stamp(), { heard: 9500, ago: 100 }, 'ago is monotonic: the jump is not in it');
+});
+
+test('a wall clock constantly wrong changes nothing', async () => {
+  const r = rig();
+  r.jump(86_400_000);
+  await r.settle();
+  const s = r.sockets[0]!;
+  s.onopen!({});
+  s.onmessage!({ data: JSON.stringify({ ...JSON.parse(first('S1', 1)), at: 300 }) });
+  r.run(500);
+  assert.deepEqual(r.conn.stamp(), { heard: 300, ago: 500 });
+  const took = r.run(30_000, () => r.store.getSnapshot().status.kind === 'lost');
+  assert.ok(took > SILENT_MS - 500 && took <= SILENT_MS + WATCHDOG_MS - 500, `lost after ${took} ms`);
+});
+
+test('wake: the page shown again proves nothing until a message is read', async () => {
+  const r = rig();
+  await r.settle();
+  const s = r.sockets[0]!;
+  s.onopen!({});
+  s.onmessage!({ data: JSON.stringify({ ...JSON.parse(first('S1', 1)), at: 7 }) });
+  r.conn.wake();
+  assert.equal(r.store.getSnapshot().status.kind, 'checking');
+  assert.equal(r.conn.stamp(), null);
+  s.onmessage!({ data: JSON.stringify({ type: 'beat', at: 8 }) });
+  assert.equal(r.store.getSnapshot().status.kind, 'open');
+  assert.ok(r.conn.stamp());
 });
 
 test('a handshake that never completes is lost too', async () => {
