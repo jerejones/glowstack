@@ -438,6 +438,20 @@ func liveMap(t *testing.T, s *server) []string {
 		}
 	}()
 	time.Sleep(time.Second) // the fades
+	// The map captures frames only once a request asks for them, so the
+	// first replies that read a frame depend on whether one has come yet:
+	// on a busy machine the two binaries can differ there. Ask until its
+	// power estimate has a frame behind it, then read.
+	for deadline := time.Now().Add(10 * time.Second); ; {
+		_, reply := s.do(t, s.api, "GET", "/api/map/power", "")
+		if !strings.Contains(reply, `"estimate":[]`) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the live map captured no frame in 10 s: %s", reply)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 	for _, path := range []string{"/api/map/geometry", "/api/map/plans/0", "/api/map/plans/9",
 		"/api/map/mappings/front-sweep", "/api/map/pixels/5", "/api/map/pixels/700?show=house",
 		"/api/map/pixels/99999", "/api/map/power", "/api/map/preview", "/api/map/preview/layers"} {
