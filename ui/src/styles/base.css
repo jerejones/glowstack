@@ -1,0 +1,115 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* The page's defaults, from the tokens. Loaded once, after tokens.css and
+ * fonts.css. Components style themselves with CSS modules. */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/* The root size is the user's: 100% of what the browser is set to. Type is
+ * in rem, so a larger setting (130%, say) scales every style. */
+html {
+  font-size: 100%;
+  color-scheme: dark;
+  background: var(--bg);
+  color: var(--t1);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--t1);
+  font-family: var(--text);
+  font-weight: var(--weight-regular);
+  font-size: var(--type-b-size);
+  line-height: var(--type-b-line);
+  font-feature-settings: var(--numbers);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+h1,
+h2,
+h3,
+h4,
+p,
+ul,
+ol,
+figure,
+blockquote,
+dl,
+dd {
+  margin: 0;
+}
+
+/* Headings take a type style from type.module.css; until then they read as body. */
+h1,
+h2,
+h3,
+h4 {
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+}
+
+b,
+strong {
+  font-weight: var(--weight-semibold);
+}
+
+/* Form controls draw in the page's type and colors, never the browser's. A
+ * disabled control's words are --dis-text, not the browser's faded gray. */
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  font-weight: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  font-feature-settings: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+}
+
+:disabled {
+  color: var(--dis-text);
+}
+
+img,
+svg,
+canvas,
+video {
+  display: block;
+  max-width: 100%;
+}
+
+::selection {
+  background: var(--real);
+  color: var(--on-real);
+}
+
+/* Keyboard focus: the warm ring, 3 px out, an outline on the element that
+ * has focus. Pointer focus shows nothing; the keyboard always does. */
+:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+:focus:not(:focus-visible) {
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}

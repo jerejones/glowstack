@@ -12,6 +12,7 @@
 #
 #   license headers, the front end's dependency limit (exactly the four
 #   runtime and six dev dependencies, nothing else imported), type check,
+#   style rules (colors and font sizes only from tokens.css, no faded text),
 #   unit tests, build and first-load budget, go vet, go test -race
 #   (python-wled included), the compatibility test against v1-ui-final
 #   (always uncached),
@@ -71,6 +72,7 @@ run 'license headers' scripts/check-license-headers.sh --all
 run 'front end: dependencies' ui_deps
 run 'front end: dependency limit' node ui/tools/deps.ts
 run 'front end: type check' npm --prefix ui run --silent typecheck
+run 'front end: style rules' node ui/tools/style.ts
 run 'front end: unit tests' npm --prefix ui run --silent test
 run 'front end: build' npm --prefix ui run --silent build -- --logLevel warn
 run 'front end: first-load budget' node ui/tools/first-load.ts

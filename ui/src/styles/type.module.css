@@ -1,0 +1,78 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* The six type styles, from the tokens. A component uses one of these
+ * classes, or `composes: b from '…/styles/type.module.css'` in its own
+ * module; no other font size exists (ui/tools/style.ts). Each is written in
+ * longhands: the `font` shorthand would reset the tabular numbers the body
+ * turns on. */
+
+/* 30 px display: the one number or title per screen */
+.d1 {
+  font-family: var(--display);
+  font-weight: var(--weight-bold);
+  font-size: var(--type-d1-size);
+  line-height: var(--type-d1-line);
+  letter-spacing: var(--type-d1-tracking);
+}
+
+/* 22 px display: a screen's title */
+.d2 {
+  font-family: var(--display);
+  font-weight: var(--weight-bold);
+  font-size: var(--type-d2-size);
+  line-height: var(--type-d2-line);
+  letter-spacing: var(--type-d2-tracking);
+}
+
+/* 17 px semibold: a heading */
+.h {
+  font-family: var(--text);
+  font-weight: var(--weight-semibold);
+  font-size: var(--type-h-size);
+  line-height: var(--type-h-line);
+}
+
+/* 15 px: body */
+.b {
+  font-family: var(--text);
+  font-weight: var(--weight-regular);
+  font-size: var(--type-b-size);
+  line-height: var(--type-b-line);
+}
+
+/* 13 px secondary */
+.m {
+  font-family: var(--text);
+  font-weight: var(--weight-regular);
+  font-size: var(--type-m-size);
+  line-height: var(--type-m-line);
+  color: var(--t2);
+}
+
+/* 12 px capital label */
+.cap {
+  font-family: var(--text);
+  font-weight: var(--weight-semibold);
+  font-size: var(--type-cap-size);
+  line-height: var(--type-cap-line);
+  letter-spacing: var(--type-cap-tracking);
+  text-transform: uppercase;
+  color: var(--t3);
+}
+
+/* A number set in the display face at the size it is given, with tabular figures. */
+.num {
+  font-family: var(--display);
+  font-weight: var(--weight-bold);
+  font-feature-settings: var(--numbers);
+}
+
+.t2 {
+  color: var(--t2);
+}
+
+.t3 {
+  color: var(--t3);
+}

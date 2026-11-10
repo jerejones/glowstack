@@ -1,0 +1,151 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The tokens hold the design's promises: text at 4.5 to 1 or better on
+// every surface it is drawn on, disabled and out-of-date text included;
+// edges, tracks and the focus ring at 3 to 1; six type styles, none under
+// 12 px; motion off under reduced motion. And they are the values slice
+// M1a left in the mockup system's ui.css and desk.css.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { contrast, over, parseColor, resolve, rootTokens, stripComments, tokenColor, type RGBA } from './tokens.ts';
+
+const css = readFileSync(join(import.meta.dirname, '../src/styles/tokens.css'), 'utf8');
+const tokens = rootTokens(css);
+
+function color(name: string): RGBA {
+  const c = tokenColor(tokens, name);
+  assert.ok(c, `${name} is a color`);
+  return c;
+}
+
+/** on gives the opaque color of a token drawn over a stack of surfaces, bottom first. */
+function on(...names: string[]): RGBA {
+  const [first, ...rest] = names;
+  let c = color(first ?? '--bg');
+  assert.equal(c.a, 1, `${first} is opaque, to be drawn on`);
+  for (const n of rest) c = over(color(n), c);
+  return c;
+}
+
+function atLeast(min: number, fg: string, ...surface: string[]) {
+  const ratio = contrast(on(...surface, fg), on(...surface));
+  assert.ok(ratio >= min, `${fg} on ${surface.join(' + ')}: ${ratio.toFixed(2)} to 1, under ${min}`);
+}
+
+const SURFACES = ['--bg', '--s1', '--s2', '--s3'];
+
+test('the values M1a left in ui.css and desk.css', () => {
+  const want: Record<string, string> = {
+    '--bg': '#0a0908', '--s1': '#141210', '--s2': '#1c1916', '--s3': '#27231f',
+    '--line': 'rgba(255, 236, 214, 0.09)', '--line2': 'rgba(255, 236, 214, 0.16)',
+    '--t1': '#f4eee6', '--t2': '#b5ab9e', '--t3': '#968d82',
+    '--edge': '#787168', '--track': '#787168', '--real-busy': '#cdc1ae', '--idle': '#968d82',
+    '--dis-fill': '#141210', '--dis-text': '#968d82', '--dis-edge': 'rgba(255, 236, 214, 0.16)',
+    '--dis-chosen-fill': '#27231f', '--dis-chosen-text': '#b5ab9e',
+    '--real': '#fff1dc', '--screen': '#a3bcff', '--screen-bg': 'rgba(128, 156, 255, 0.11)',
+    '--screen-line': 'rgba(163, 188, 255, 0.42)', '--warn': '#ffb224', '--warn-bg': 'rgba(255, 178, 36, 0.1)',
+    '--bad': '#ff6f61', '--ok': '#7ad69a',
+    // literals inside rules in ui.css and desk.css, now named
+    '--on-real': '#17120b', '--on-chosen': '#15110b', '--on-warn': '#1c1200', '--trough': '#0d0c0a',
+    '--unlit': '#3a352f', '--lit': '#ffb62e', '--blueprint': '#7684a6', '--panel': 'rgba(20, 18, 16, 0.94)',
+    '--bad-bg': 'rgba(255, 111, 97, 0.1)', '--bad-line': 'rgba(255, 111, 97, 0.4)',
+    '--hatch': 'rgba(140, 154, 190, 0.55)', '--hatch-line': 'rgba(140, 154, 190, 0.8)',
+    '--on-picture': 'rgba(10, 9, 8, 0.78)', '--real-glow': 'rgba(255, 220, 170, 0.22)',
+    '--knob-ring': 'rgba(10, 9, 8, 0.55)', '--knob-dot': 'rgba(23, 18, 11, 0.28)', '--shadow': 'rgba(0, 0, 0, 0.6)',
+    '--grab': 'rgba(255, 255, 255, 0.22)', '--bar': 'rgba(10, 9, 8, 0.86)', '--wash': 'rgba(255, 241, 220, 0.05)',
+    '--screen-wash': 'rgba(128, 156, 255, 0.05)', '--screen-wash-end': 'rgba(128, 156, 255, 0.012)',
+    // .stale and .held step their text down: the literals of that rule
+    '--step-t1': '#b5ab9e', '--step-t2': '#968d82',
+  };
+  for (const [name, value] of Object.entries(want)) assert.equal(tokens.get(name), value, name);
+  assert.equal(resolve(tokens, 'var(--focus)'), '#fff1dc', 'focus is the warm --real');
+  assert.equal(tokens.get('--focus-width'), '2px');
+  assert.equal(tokens.get('--focus-offset'), '3px');
+});
+
+test('text tokens are opaque', () => {
+  for (const t of ['--t1', '--t2', '--t3', '--dis-text', '--dis-chosen-text', '--step-t1', '--step-t2', '--on-real', '--on-chosen', '--on-warn', '--real', '--screen', '--warn', '--bad', '--ok']) {
+    assert.equal(color(t).a, 1, t);
+  }
+});
+
+test('text reads at 4.5 to 1 on every surface it is drawn on', () => {
+  for (const s of SURFACES) for (const t of ['--t1', '--t2', '--t3']) atLeast(4.5, t, s);
+  // a stale or held region: one step down, on any surface
+  for (const s of SURFACES) for (const t of ['--step-t1', '--step-t2']) atLeast(4.5, t, s);
+  // disabled words, on the page, on a card, on the flat fill; the chosen one in a disabled group
+  for (const s of ['--bg', '--s1', '--dis-fill']) atLeast(4.5, '--dis-text', s);
+  atLeast(4.5, '--dis-chosen-text', '--dis-chosen-fill');
+  // words on fills
+  atLeast(4.5, '--on-real', '--real');
+  atLeast(4.5, '--on-real', '--real-busy');
+  atLeast(4.5, '--on-chosen', '--t1');
+  atLeast(4.5, '--on-warn', '--warn');
+  // meaning colors on the page and on their own washes
+  for (const s of ['--bg', '--s1', '--s2']) for (const t of ['--real', '--screen', '--warn', '--bad', '--ok']) atLeast(4.5, t, s);
+  atLeast(4.5, '--screen', '--bg', '--screen-bg');
+  atLeast(4.5, '--screen', '--s1', '--screen-bg');
+  atLeast(4.5, '--warn', '--bg', '--warn-bg');
+  atLeast(4.5, '--warn', '--s1', '--warn-bg');
+  atLeast(4.5, '--t1', '--bg', '--bad-bg');
+  // a floating panel
+  for (const t of ['--t1', '--t2', '--t3']) atLeast(4.5, t, '--bg', '--panel');
+});
+
+test('edges, tracks and the focus ring reach 3 to 1', () => {
+  for (const s of SURFACES) {
+    atLeast(3, '--edge', s);
+    atLeast(3, '--track', s);
+    atLeast(3, '--focus', s);
+  }
+  // the filled part of a slider against its track
+  assert.ok(contrast(color('--t1'), color('--track')) >= 3, 'slider fill on its track');
+  // a chip on a picture: its edge against its own fill, over the dark house
+  atLeast(3, '--edge', '--bg', '--on-picture');
+});
+
+test('disabled is quieter than resting', () => {
+  // The hairline of a disabled outline is well under the resting edge, and the
+  // disabled words well under the resting words: the two are not confused.
+  const page = on('--bg');
+  assert.ok(contrast(on('--bg', '--dis-edge'), page) < contrast(color('--edge'), page) / 2);
+  assert.ok(contrast(color('--dis-text'), page) < contrast(color('--t1'), page) / 2);
+});
+
+test('six type styles, in rem, none under 12 px, three weights', () => {
+  const sizes = [...tokens].filter(([k]) => /^--type-[\w]+-size$/.test(k));
+  assert.deepEqual(sizes.map(([k]) => k), ['--type-d1-size', '--type-d2-size', '--type-h-size', '--type-b-size', '--type-m-size', '--type-cap-size']);
+  const px = sizes.map(([, v]) => {
+    const m = /^([\d.]+)rem$/.exec(v);
+    assert.ok(m?.[1], `${v} is in rem`);
+    return Number(m[1]) * 16;
+  });
+  assert.deepEqual(px, [30, 22, 17, 15, 13, 12]); // the design's six
+  for (const [k, v] of tokens) if (/^--type-\w+-line$/.test(k)) assert.match(v, /^[\d.]+rem$/, k);
+  assert.deepEqual(['--weight-regular', '--weight-semibold', '--weight-bold'].map((w) => tokens.get(w)), ['400', '600', '700']);
+});
+
+test('every motion token is 0s under reduced motion', () => {
+  const durations = [...tokens].filter(([k]) => k.startsWith('--dur-')).map(([k]) => k);
+  assert.ok(durations.length >= 5);
+  const reduced = /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{\s*:root\s*\{([^}]*)\}/.exec(stripComments(css))?.[1] ?? '';
+  for (const d of durations) assert.match(reduced, new RegExp(`${d}:\\s*0s;`), d);
+  assert.match(reduced, /--press-scale:\s*1;/);
+});
+
+test('parseColor and contrast', () => {
+  assert.deepEqual(parseColor('#fff'), { r: 255, g: 255, b: 255, a: 1 });
+  assert.deepEqual(parseColor('#0000'), { r: 0, g: 0, b: 0, a: 0 });
+  assert.deepEqual(parseColor('rgba(10, 9, 8, 0.5)'), { r: 10, g: 9, b: 8, a: 0.5 });
+  assert.deepEqual(parseColor('rgb(10 9 8 / 50%)'), { r: 10, g: 9, b: 8, a: 0.5 });
+  assert.equal(parseColor('red'), null);
+  assert.equal(contrast(parseColor('#000') as RGBA, parseColor('#fff') as RGBA), 21);
+  // M1a's figures
+  assert.equal(contrast(color('--t1'), color('--bg')).toFixed(2), '17.26');
+  assert.equal(contrast(color('--t3'), color('--s3')).toFixed(2), '4.77');
+  assert.equal(contrast(color('--edge'), color('--s3')).toFixed(2), '3.24');
+});

@@ -1,0 +1,182 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* Every color, the six type styles, the spacing scale, the radii and the
+ * durations of the new UI. The only file where a color or a font size is
+ * written as a value; everything else names a token (ui/tools/style.ts).
+ *
+ * Ported from the mockup system as slice M1a left it, glowstack-ui-design's
+ * ui.css and desk.css, keeping their names where they had one. Colors the
+ * mockups wrote as literals inside a rule have a name here. Ratios are WCAG
+ * contrast, computed from the values (ui/src/styles/tokens.test.ts checks
+ * them). One theme, dark, by decision. */
+
+:root {
+  /* surfaces, darkest first */
+  --bg: #0a0908; /* the page */
+  --s1: #141210; /* a card, a sheet */
+  --s2: #1c1916; /* a chip, a text field, a choice of a few */
+  --s3: #27231f; /* a gray button, a chosen row; the lightest surface anything sits on */
+  --line: rgba(255, 236, 214, 0.09); /* a hairline between things; not a control's edge */
+  --line2: rgba(255, 236, 214, 0.16); /* a firmer hairline: a sheet's top, a chosen row's ring */
+  --panel: rgba(20, 18, 16, 0.94); /* a panel floating over the house (desktop) */
+  --bar: rgba(10, 9, 8, 0.86); /* the tab bar, where it meets what scrolls under it */
+  --bg-clear: rgba(10, 9, 8, 0); /* the page color at nothing: where a fade starts */
+
+  /* text. All opaque: text is never dimmed with alpha or opacity. */
+  --t1: #f4eee6; /* primary: 17.26 to 1 on --bg */
+  --t2: #b5ab9e; /* secondary: 8.80 on --bg, 6.89 on --s3 */
+  --t3: #968d82; /* quietest: 4.77 on --s3, more on the darker surfaces */
+  --on-real: #17120b; /* words on the warm primary button (and on --real-busy) */
+  --on-chosen: #15110b; /* words on a chosen fill, which is --t1 */
+  --on-warn: #1c1200; /* words on an amber button */
+
+  /* the two kinds of light */
+  --real: #fff1dc; /* warm: real light, and the one primary action */
+  --real-glow: rgba(255, 220, 170, 0.22); /* the glow around the primary button */
+  --real-busy: #cdc1ae; /* the primary button while it waits: no glow, same words, 10.5 to 1 */
+  --screen: #a3bcff; /* cool: on this screen only */
+  --screen-bg: rgba(128, 156, 255, 0.11);
+  --screen-line: rgba(163, 188, 255, 0.42); /* the dashed frame around a try-on */
+  --screen-wash: rgba(128, 156, 255, 0.05); /* the try-on frame's fill, at its top */
+  --screen-wash-end: rgba(128, 156, 255, 0.012); /* and at its bottom */
+
+  /* meaning */
+  --warn: #ffb224; /* needs you; the bolt of a look held back by the power limit */
+  --warn-bg: rgba(255, 178, 36, 0.1);
+  --bad: #ff6f61; /* something failed */
+  --bad-bg: rgba(255, 111, 97, 0.1); /* the red line's fill */
+  --bad-line: rgba(255, 111, 97, 0.4); /* and its edge */
+  --ok: #7ad69a;
+  --idle: #968d82; /* the mark of a controller that answers and is idle, or is powered off. A mark, not text */
+
+  /* edges and tracks: 3 to 1 or better on every surface */
+  --edge: #787168; /* the outline of a control known by its outline: 3.24 to 1 on --s3, 4.13 on --bg. 3.24 is the floor: no outlined control sits on anything lighter than --s3 */
+  --track: #787168; /* the unfilled part of a slider: same figures. Its filled part is --t1, 4.18 to 1 against it */
+  --on-picture: rgba(10, 9, 8, 0.78); /* the fill of a chip that sits on a picture of the house, with an --edge outline */
+
+  /* pictures of light: every picture of a look is made of dots */
+  --trough: #0d0c0a; /* the dark behind a ribbon of lights or a brightness strip */
+  --unlit: #3a352f; /* an unlit light in a brightness strip */
+  --lit: #ffb62e; /* a lit strip in a key; the brand's dots */
+  --blueprint: #7684a6; /* a strip drawn as a plan line in a key */
+  --hatch: rgba(140, 154, 190, 0.55); /* the stripes of a strip that is not wired yet */
+  --hatch-line: rgba(140, 154, 190, 0.8); /* and its dashed outline */
+  --knob-ring: rgba(10, 9, 8, 0.55); /* the dark ring that lifts a slider's thumb off the lights */
+  --knob-dot: rgba(23, 18, 11, 0.28); /* the dimple in a brightness strip's thumb */
+  --shadow: rgba(0, 0, 0, 0.6);
+  --grab: rgba(255, 255, 255, 0.22); /* a sheet's grab handle */
+  --wash: rgba(255, 241, 220, 0.05); /* the result row under the stack's columns (desktop) */
+
+  /* disabled: a quieter surface and a reason underneath, never faded words.
+     A control keeps the shape family of its resting form and never gains an outline:
+     - filled when enabled (main button, gray button, chip, favorite, token, tile, a choice of a few): a flat --dis-fill, no ring
+     - an outline when enabled (quiet button, pill button, text field): no fill, a --dis-edge hairline
+     - neither (a row in a list): neither. A tab is never disabled: moving between pages changes no lights
+     The chosen one inside keeps --dis-chosen-fill and its check. The reason line under it is --t2. */
+  --dis-fill: #141210; /* 1.07 to 1 against the page */
+  --dis-text: #968d82; /* 6.09 to 1 on --bg, 5.72 on --dis-fill. One step under the reason line */
+  --dis-edge: rgba(255, 236, 214, 0.16); /* the hairline of a control that is an outline when enabled. Only those */
+  --dis-chosen-fill: #27231f;
+  --dis-chosen-text: #b5ab9e; /* its words and its check: 6.89 to 1 on --dis-chosen-fill */
+
+  /* stale (the last known state, which may no longer be true) and held (cannot change while
+     something is pending). Text in either steps down one level: a region sets
+     --t1: var(--step-t1) and --t2: var(--step-t2), and --t3 stays. Meaning colors stay. */
+  --step-t1: #b5ab9e; /* 8.26 to 1 on --s1 */
+  --step-t2: #968d82; /* 5.72 to 1 on --s1, 4.77 on --s3 */
+
+  /* keyboard focus: the warm ring, 3 px out, drawn as an outline on the control itself.
+     It never replaces a fill, so chosen and focused can show at once. */
+  --focus: #fff1dc;
+  --focus-width: 2px;
+  --focus-offset: 3px;
+  /* pointer-over and pressed: the control steps one tone, over --dur-step. Transient, so
+     they are the one filter allowed on a control with words (ui/tools/style.ts) */
+  --hover: brightness(1.22);
+  --press: brightness(0.8);
+  --press-scale: 0.98; /* pressed, on the phone (the state sheet draws 0.97; the plan says 0.98) */
+
+  /* type. Two families, three weights, six styles, sizes in rem so the user's text size
+     scales them (16 px to the rem). Nothing is set smaller than 12 px. A style is applied
+     with its class in type.module.css (or `composes:` from it), which sets family, weight,
+     size, line and tracking as longhands: the `font` shorthand would reset the tabular
+     numbers, so no rule uses it (ui/tools/style.ts). */
+  --display: 'Red Hat Display', 'Inter', system-ui, sans-serif;
+  --text: 'Inter', system-ui, sans-serif;
+  --weight-regular: 400;
+  --weight-semibold: 600;
+  --weight-bold: 700; /* the display face's weight */
+  --numbers: 'tnum' 1, 'cv11' 1; /* tabular numbers everywhere, and Inter's single-storey a */
+
+  --type-d1-size: 1.875rem; /* 30 px: the one number or title per screen */
+  --type-d1-line: 2.125rem; /* 34 px */
+  --type-d1-tracking: -0.01em;
+  --type-d2-size: 1.375rem; /* 22 px: a screen's title */
+  --type-d2-line: 1.75rem; /* 28 px */
+  --type-d2-tracking: -0.005em;
+  --type-h-size: 1.0625rem; /* 17 px: a heading */
+  --type-h-line: 1.375rem; /* 22 px */
+  --type-b-size: 0.9375rem; /* 15 px: body */
+  --type-b-line: 1.25rem; /* 20 px */
+  --type-m-size: 0.8125rem; /* 13 px: a secondary line */
+  --type-m-line: 1.125rem; /* 18 px */
+  --type-cap-size: 0.75rem; /* 12 px: a capital label */
+  --type-cap-line: 1rem; /* 16 px */
+  --type-cap-tracking: 0.07em;
+
+  /* spacing, in px: the scale, with nothing in between. Named by size. */
+  --space-2: 2px;
+  --space-4: 4px;
+  --space-6: 6px;
+  --space-8: 8px;
+  --space-10: 10px;
+  --space-12: 12px;
+  --space-14: 14px;
+  --space-16: 16px;
+  --space-20: 20px;
+  --space-24: 24px;
+  --space-32: 32px;
+  --space-40: 40px;
+  --space-48: 48px;
+
+  /* control sizes */
+  --hit-phone: 44px; /* the least a thumb must hit */
+  --hit-desk: 24px; /* the least a pointer must hit */
+  --phone-column: 480px; /* the phone shell's widest column */
+
+  /* radii. A control as tall as its radius times two is a pill. */
+  --radius-4: 4px; /* a slider's track, a cell */
+  --radius-6: 6px; /* a tag, a key cap */
+  --radius-8: 8px; /* the brand mark */
+  --radius-10: 10px; /* a ribbon of lights, a token */
+  --radius-12: 12px; /* a travel tile */
+  --radius-14: 14px; /* a row, a look shown as one line, the red line, a large ribbon */
+  --radius-20: 20px; /* a card, a panel */
+  --radius-28: 28px; /* a sheet's top corners */
+  --radius-pill: 999px; /* a button, a chip, a text field, a thumb */
+
+  /* motion. Light moves; chrome mostly does not. Each is off under reduced motion, below. */
+  --dur-sheet: 240ms; /* a sheet or task screen slides */
+  --dur-pulse: 600ms; /* one pulse on a card someone else changed */
+  --dur-collapse: 200ms; /* a card taken off collapses */
+  --dur-step: 80ms; /* pointer-over and pressed: the surface steps one tone */
+  --dur-path: 500ms; /* the light path's line flows to the break, once */
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* Reduced motion: every chrome transition is instant, and pressed does not scale.
+ * A look going onto the house still fades over its real fade time: that is light,
+ * drawn by the renderer, and has no token. Code that waits for a transition to end
+ * must not wait when its duration is 0s; no transitionend event comes. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-sheet: 0s;
+    --dur-pulse: 0s;
+    --dur-collapse: 0s;
+    --dur-step: 0s;
+    --dur-path: 0s;
+    --press-scale: 1;
+  }
+}
