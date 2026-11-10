@@ -162,3 +162,39 @@ test('parseColor and contrast', () => {
   assert.equal(contrast(color('--t3'), color('--s3')).toFixed(2), '4.77');
   assert.equal(contrast(color('--edge'), color('--s3')).toFixed(2), '3.24');
 });
+
+// Review 2 of F1b, S1: the file holds the one :root block and the reduced-motion
+// block and nothing else, and the type is exactly what the design names.
+test('tokens.css holds the tokens and nothing else', () => {
+  const text = stripComments(css);
+  // the top-level blocks, by their selector or at-rule
+  const blocks: string[] = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '{') {
+      if (depth === 0) blocks.push(text.slice(from, i).trim());
+      depth++;
+    } else if (text[i] === '}') {
+      depth--;
+      if (depth === 0) from = i + 1;
+    }
+  }
+  assert.deepEqual(blocks, [':root', '@media (prefers-reduced-motion: reduce)']);
+  // every declaration in the file is a custom property
+  for (const m of text.matchAll(/(?:^|[{;])\s*([-\w]+)\s*:/g)) assert.match(m[1] ?? '', /^--/, `${m[1]} in tokens.css`);
+  // the reduced-motion block sets only durations and the pressed scale
+  const reduced = /@media[^{]*\{\s*:root\s*\{([^}]*)\}/.exec(text)?.[1] ?? '';
+  for (const m of reduced.matchAll(/(--[\w-]+)\s*:/g)) assert.match(m[1] ?? '', /^--(?:dur-[\w-]+|press-scale)$/, `${m[1]} under reduced motion`);
+  // exactly six sizes, six lines, three weights, two families, and nothing else of the type
+  const type = [...tokens.keys()].filter((k) => /^--(?:type-|weight-|text$|display$)/.test(k));
+  assert.deepEqual(type.sort(), [
+    '--display', '--text',
+    '--type-b-line', '--type-b-size', '--type-cap-line', '--type-cap-size', '--type-cap-tracking',
+    '--type-d1-line', '--type-d1-size', '--type-d1-tracking', '--type-d2-line', '--type-d2-size', '--type-d2-tracking',
+    '--type-h-line', '--type-h-size', '--type-m-line', '--type-m-size',
+    '--weight-bold', '--weight-regular', '--weight-semibold',
+  ]);
+  const lines = [...tokens].filter(([k]) => /-line$/.test(k) && k.startsWith('--type-')).map(([, v]) => Number(/^([\d.]+)rem$/.exec(v)?.[1]) * 16);
+  assert.deepEqual(lines, [34, 28, 22, 20, 18, 16]);
+});
