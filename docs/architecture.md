@@ -681,21 +681,20 @@ Numbered by slice, so slices built side by side never collide.
   says what it dims, that inline style is custom properties only, and
   that nothing is imported or loaded from outside the four packages and
   this host. What they do not see falls in two groups:
-  - **The rendered sweep catches** (`ui/e2e/sweep.test.mjs`, slice F4c,
-    which reads the page's DOM at four widths, at 100% and 130% text): a
-    size or color set on an element at run time, a bare element the reset
-    missed, text under 12 px, contrast against what is actually behind a
-    text, and text faded by an ancestor's `opacity`. It should also assert
-    `restFonts()` is empty on every route that shows no user-typed text,
-    and, cheaply, flag text under an ancestor's `filter` and text whose
-    drawn height is smaller than its computed size (`transform: scale()`,
-    `zoom`).
+  - **The rendered sweep catches** (`ui/e2e/sweep`, slice F4c, which
+    reads the page as drawn on every route at four widths, at 100% and
+    130% text, with and without reduced motion; F4c.1 to F4c.3): a size
+    or color set on an element at run time, a bare element the reset
+    missed, text under 12 px, contrast against what is behind a text
+    (from styles, and from the pixels where styles cannot tell), text
+    faded by its own or an ancestor's `opacity`, text under a `filter`,
+    text drawn smaller than its size (`transform`, `scale`, `zoom`), and
+    a font file outside the Latin set fetched by any route.
   - **Neither sees**, so the slice review looks by name: text or color
     drawn on a canvas or in WebGL (`ctx.font = '600 14px Inter'`,
-    `new Color('white')`), a fade by `filter` until the sweep checks it,
-    `mix-blend-mode`, and a mask over words. F4b's and any canvas slice's
-    reviewer greps `new Color(`, `.font =`, `globalAlpha` and
-    `mix-blend-mode`.
+    `new Color('white')`), `mix-blend-mode`, and a mask over words. F4b's
+    and any canvas slice's reviewer greps `new Color(`, `.font =`,
+    `globalAlpha` and `mix-blend-mode`.
 
   Each case found by deliberate effort is a review finding, not a reason
   to grow the checker without end.
@@ -772,6 +771,109 @@ Numbered by slice, so slices built side by side never collide.
   nothing links to it (the end-to-end test checks every link on every
   route). Later slices replace a placeholder with the screen and keep the
   shape as its loading state.
+- **F4c.1. The sweep is `measure.js`, never weaker.** The review
+  skill's `measure.js` is where the council's measured facts come from,
+  and it is private, so the sweep is a port of it, not an import:
+  `ui/e2e/sweep/inspect.mjs` carries its in-page checks (sideways scroll,
+  clipped text, contrast, text under 12 px, small controls, unnamed
+  controls, Tab stops with no ring) with its logic, and every number in
+  `THRESHOLDS`. The version ported is the one of 2026-11-10 that came
+  with the review's second rubric: it measures each route as it first
+  loads, after 2.5 s, at 390 × 844 with touch and 1440 × 900.
+  `ui/e2e/sweep/thresholds.test.mjs` holds that version's numbers and
+  fails if the sweep's are looser (a smaller minimum, a larger slack, a
+  shorter wait), and fails if a check writes a number of its own; it runs
+  on every commit without a browser. On F4a's routes at 390 and 1440 the
+  sweep's counts equal `measure.js`'s, column by column (62 screens, 744
+  counts, at F4c). When `measure.js` changes, port the change and update
+  the test's copy in the same commit.
+- **F4c.2. What the sweep adds.** More widths and settings: 390 and 768
+  (touch, 44 px controls) and 1024 and 1440 (24 px), each at 100% and
+  130% root size, with and without reduced motion; and the edges F4a's
+  reviewers measured by hand, at 100% and 130%: 320, both sides of the
+  switch between the shells (899 and 900) and of the full studio (1279
+  and 1280), and 1920. And six checks
+  `measure.js` lacks, each the backstop for something the static style
+  rules cannot see (F1b.8):
+  - **Faded text**: text under an opacity below 0.995, its own or an
+    ancestor's. It is reported whatever contrast it keeps, since the
+    design never fades text that is read (a disabled control is a quieter
+    surface and a reason), with the contrast it ends up at, worked out by
+    compositing each ancestor's background and opacity as a group.
+  - **Text under a filter**, its own or an ancestor's.
+  - **Text drawn smaller than its size**: the product of every
+    ancestor's `zoom`, transform scale and `scale` under 0.99.
+  - **Overlapping siblings**: two visible siblings whose text (or, for a
+    control, whose box) overlaps by more than 2 px each way and a quarter
+    of the smaller. Fixed and sticky elements are left out, since content
+    scrolling under a bar is the design.
+  - **Contrast read from pixels**: where `measure.js` says "contrast
+    unknown" (a gradient, an image or a canvas behind the text), the
+    sweep makes the text transparent, screenshots the rectangle its words
+    cover, and checks the text's color against every pixel there.
+  - **Font files outside the Latin set**: no route fetches one. No route
+    shows user-typed text yet; one that does is listed in the test with
+    the reason.
+
+  One of `measure.js`'s checks is also made stricter. On a touch browser
+  a page wider than the window widens the layout viewport with it (up to
+  five times the width), so `innerWidth`, which `measure.js` compares
+  with, grows to match, and a page up to that wide passes at 390. The
+  sweep compares with the visible window.
+
+  `ui/e2e/sweep-planted.test.mjs` plants each defect alone on a clean
+  page (the thresholds' edges included: 11.9 px, 4.496 to 1, a 20 px
+  control, an alpha color, a color set by a script, a scale and a zoom)
+  and checks that each is reported under its own check and no other, and
+  that the clean page reports nothing.
+- **F4c.3. How the sweep runs, and what it costs.** Each route is loaded
+  once per width in a fresh context, left 2.5 s as `measure.js` does,
+  then measured in each of the four settings in place (the root font
+  size, and reduced motion through the browser's emulation, which media
+  queries and `matchMedia` listeners both see). The same load is then
+  resized to the edges near its width (320 from 390, 899 from 768, 900
+  and 1279 from 1024, 1280 and 1920 from 1440), which needs no new wait;
+  the shell does not change across any of those resizes. The focus walk
+  runs once per load, at 100% with motion. Eight pages are measured at
+  once (half the machine's threads, 2 to 8; `SWEEP_JOBS`). On the 31
+  paths of F4c's tip (868 screens) it takes about 60 s on Chromium, about
+  2 s a route, and grows linearly with routes. It runs inside `scripts/check.sh`'s end-to-end
+  step, on the large site with its twelve standard looks on. For the
+  inner loop, `SWEEP_ROUTES=looks,look/*` runs the test on some routes,
+  and `ui/e2e/sweep/cli.mjs URL --routes …` runs them against
+  `scripts/dev.sh --built --busy`. A failure is the report: each finding
+  once, with every width and setting it was seen at. WebKit is not run
+  (Playwright here has none); `check.sh`'s last line says so.
+- **F4c.4. `scripts/routes.sh` is the route table, filled.** It prints
+  every concrete path for a running instance, from `ui/tools/routes.ts`,
+  which reads `app/routes.ts` itself: one path per row with real ids
+  (the longest-named place and strip, the longest-named look that is on,
+  the first show), a row's query filled in as a second path, every view,
+  `/?tools=off` and `/device?tools=off`, and one unknown path for the
+  not-found screen. A new row is listed the day it lands; a row with a
+  parameter or query the lister cannot fill fails it, so no screen
+  escapes the sweep. With no look on, the look routes use an id that is
+  not on (the "that look has ended" screen). Health tiles are `power`
+  until the health topic lists them. `--csv` is `measure.js`'s
+  `--routes`.
+- **F4c.5. `scripts/shots.sh` shows what moved.** `shots.sh BASE..TIP
+  OUT` builds each commit in a throwaway clone, runs it on its own large
+  site with the standard looks on, and takes every path `routes.sh`
+  lists at the sweep's four widths (100% text, reduced motion, CSS
+  animations stopped, full page) into `OUT/before` and `OUT/after`. It
+  then compares the two in the browser, pixel by pixel (a channel must
+  move by more than 8 of 255), and writes `OUT/changes.md`: the changed
+  screens first, each with the share of pixels that moved and a picture
+  of the change, then the new, gone and unchanged ones. The paths come
+  from the checkout `shots.sh` runs from, so both sets have the same
+  ones. Two runs of one build are identical, pixel for pixel. A screen
+  that draws the live house will differ in its canvas; the picture of the
+  change shows where.
+- **F4c.6. What the sweep does not see.** Only what a route draws as it
+  first loads, which is why sheets are routes and `/kit` shows every
+  state; nothing it would take a click to open. Text on a canvas or in
+  WebGL, `mix-blend-mode` and masks (F1b.8). Content under a modal sheet
+  is measured like any other, though the backdrop dims it.
 
 ### Output-relative indices
 
@@ -1215,9 +1317,14 @@ map and `/api/v1/` unchanged.
   `go test -race`, the compatibility test (always uncached: it builds both
   binaries itself, so Go's test cache can't see a change), the live
   map's Node tests and the end-to-end tests
-  (`ui/e2e/*.test.mjs`, Playwright from `$PLAYWRIGHT`). Its last line says
+  (`ui/e2e/*.test.mjs`, Playwright from `$PLAYWRIGHT`), which include the
+  sweep (F4c.1 to F4c.3). Its last line says
   what it skipped and what is not installed. `scripts/check-each.sh BASE`
   runs it on every commit after BASE, each in a clean checkout.
+- **Review tools.** `scripts/routes.sh URL` prints every screen's path
+  for a running instance (F4c.4); `scripts/shots.sh BASE..TIP OUT`
+  screenshots every screen of two commits and lists the ones that changed
+  (F4c.5).
 - **Development.** `scripts/dev.sh [SITE]` runs an example site
   (`examples/fictional-large` by default) against fake controllers, with
   Vite serving the page with hot reload; `--built` serves the embedded
@@ -1268,6 +1375,12 @@ PLAYWRIGHT=/path/to/node_modules/playwright scripts/check.sh
 
 # The new UI with hot reload, against fake controllers; prints the URLs:
 scripts/dev.sh --busy   # the large site with its twelve standard looks on
+
+# The review tools, on a running instance (scripts/dev.sh --built --busy)
+# and on two commits; and the sweep on some routes, for the inner loop:
+scripts/routes.sh http://127.0.0.1:PORT          # every screen's path
+PLAYWRIGHT=… scripts/shots.sh main..HEAD /tmp/shots   # then /tmp/shots/changes.md
+PLAYWRIGHT=… node ui/e2e/sweep/cli.mjs http://127.0.0.1:PORT --routes looks,look/*
 
 # Zones' WLED devices on free loopback ports (addresses in the log), and
 # the python-wled test (python3 -m venv /tmp/pywled-venv &&

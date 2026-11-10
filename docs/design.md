@@ -1985,6 +1985,15 @@ page is shown again or the network comes back.
   and task screens end above the home indicator.
 - Under reduced motion sheets appear without sliding and the reconnecting
   mark is still.
+- Every screen is measured as drawn, on every change to the code, at
+  390, 768, 1024 and 1440 px wide, at 100% and 130% text, with and
+  without reduced motion, and on both sides of each width where the
+  layout changes (899 and 900, 1279 and 1280), at 320 and at 1920: nothing scrolls sideways; no text is clipped,
+  overlaps its neighbor, is drawn under 12 px, faded or filtered; text
+  keeps 4.5 to 1 against what is behind it (3 to 1 when large); controls
+  are at least 44 px on a phone and 24 px at a desk, each with a name and
+  a visible focus ring; and no screen needs a font file beyond the Latin
+  set (`docs/architecture.md`, F4c.1 to F4c.3).
 
 ## Controller health API
 
