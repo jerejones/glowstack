@@ -65,13 +65,14 @@ export const CHECKS = Object.freeze([
   ['sideways', 'Scrolls sideways'],
   ['clipped', 'Clipped text'],
   ['overlap', 'Overlapping siblings'],
-  ['contrast', 'Low contrast'],
-  ['behind', 'Low contrast over a gradient, image or canvas (read from the pixels behind it)'],
+  ['contrast', 'Low contrast (from the pixels under the words; from styles where those cannot be read)'],
   ['unreadColor', 'Text in a color the sweep cannot read'],
   ['faded', 'Faded text'],
   ['filtered', 'Text under a filter'],
   ['smallText', 'Text under 12 px'],
   ['scaled', 'Text drawn smaller than its size'],
+  ['clipPath', 'Text under a clip-path'],
+  ['occluded', 'Text something is drawn over'],
   ['targets', 'Small controls'],
   ['unnamed', 'Controls with no accessible name'],
   ['noFocusRing', 'Tab stops with no visible focus'],
@@ -106,21 +107,30 @@ async function settle(page) {
 }
 
 /**
- * readBehind judges the texts inspect() marked (measure.js's "contrast
- * unknown", and text whose backdrop styles cannot be trusted): each is made
- * transparent, the rectangle its words cover is screenshotted, and the
- * text's color is checked against every pixel there, unrounded. Returns
- * the ones under the threshold, and any it could not read, so a failed
- * screenshot is a finding and never a pass or a lost page.
+ * judgeContrast decides every text's contrast from what is painted under
+ * its words. All the texts inspect() marked are made transparent together,
+ * the visible window is screenshotted once, and each text's color is
+ * checked against every pixel its words cover, unrounded. A text that is
+ * not read (under an open modal sheet, covered, off the window, or on a
+ * page a touch browser shrank to fit) keeps measure.js's style estimate,
+ * when it has one. A screenshot of the wrong shape or a failed read is a
+ * finding, and the style estimates stand for that screen.
  */
-async function readBehind(page, marked) {
-  if (!marked.length) return [];
+async function judgeContrast(page, texts) {
   const low = [];
+  const byStyle = (t, why) => {
+    if (t.style && t.style.ratio < t.need) low.push({ el: t.el, text: t.text, need: t.need, px: t.px, from: why, ...t.style, ratio: Math.floor(t.style.ratio * 100) / 100 });
+  };
+  if (!texts.some((t) => t.read)) {
+    for (const t of texts) byStyle(t, 'styles');
+    return low;
+  }
   try {
     const hidden = await page.evaluate(hideTexts);
     if (hidden.shrunk || !hidden.any) {
       await page.evaluate(showTexts);
-      return [];
+      for (const t of texts) byStyle(t, 'styles');
+      return low;
     }
     let png;
     try {
@@ -129,17 +139,21 @@ async function readBehind(page, marked) {
     } finally {
       await page.evaluate(showTexts);
     }
-    const items = marked.map((m, id) => ({ m, rect: hidden.rects[id] })).filter((x) => x.rect);
-    const read = await page.evaluate(worstBehind, { png: png.toString('base64'), width: hidden.width, height: hidden.height, items: items.map((x) => ({ rect: x.rect, fg: x.m.fg })) });
+    const items = texts.map((t, id) => ({ t, rect: t.read ? hidden.rects[id] : null })).filter((x) => x.rect);
+    const read = await page.evaluate(worstBehind, { png: png.toString('base64'), width: hidden.width, height: hidden.height, items: items.map((x) => ({ rect: x.rect, fg: x.t.fg })) });
     if (read.wrong) throw new Error('the screenshot was ' + read.wrong);
-    items.forEach(({ m }, i) => {
+    const seen = new Set();
+    items.forEach(({ t }, i) => {
       const r = read.seen[i];
-      if (r && r.ratio < m.need) low.push({ el: m.el, text: m.text, need: m.need, px: m.px, ...r, ratio: Math.floor(r.ratio * 100) / 100 });
+      if (!r) return;
+      seen.add(t);
+      if (r.ratio < t.need) low.push({ el: t.el, text: t.text, need: t.need, px: t.px, from: 'pixels', ...r, ratio: Math.floor(r.ratio * 100) / 100 });
     });
+    for (const t of texts) if (!seen.has(t)) byStyle(t, 'styles');
   } catch (e) {
-    const why = String(e.message).split('\n')[0].slice(0, 120);
-    for (const m of marked) low.push({ el: m.el, text: m.text, need: m.need, px: m.px, ratio: null, unread: why });
     await page.evaluate(showTexts).catch(() => {});
+    low.push({ el: 'the page', text: '', need: null, px: null, ratio: null, unread: String(e.message).split('\n')[0].slice(0, 120) });
+    for (const t of texts) byStyle(t, 'styles');
   }
   return low;
 }
@@ -232,8 +246,11 @@ export async function measureLoad(browser, base, route, w, { settings = SETTINGS
       await page.evaluate((s) => { document.documentElement.style.fontSize = s === 1 ? '' : `${s * 100}%`; }, setting.text);
       await settle(page);
       const screen = { width, setting, ...(await page.evaluate(inspect, { minTarget, viewport: width, T })) };
-      screen.behindRead = screen.behind.length;
-      screen.behind = await readBehind(page, screen.behind);
+      // measure.js's own contrast list stays as its facts; the verdict replaces it.
+      screen.styleContrast = screen.contrast;
+      screen.textsRead = screen.texts.filter((t) => t.read).length;
+      screen.contrast = await judgeContrast(page, screen.texts);
+      delete screen.texts;
       const stops = await walk();
       if (walks === 1) entry.tabStops = stops.length;
       screen.noFocusRing = stops.filter((x) => !x.shown).map(({ el, text }) => ({ el, text }));
@@ -271,10 +288,18 @@ async function pool(jobs, n) {
   return out;
 }
 
-/** The pages measured at once: half the machine's threads, from 2 to 8, or $SWEEP_JOBS. */
+/**
+ * The most pages the sweep, or a set of shots, holds open at once. A page
+ * is a session to the server once the client holds a socket; F3b allows
+ * sixteen, and eight leaves room for a developer's and a reviewer's own
+ * browsers (docs/architecture.md, F4c.3).
+ */
+export const MAX_PAGES = 8;
+
+/** The pages measured at once: half the machine's threads, at least 2, never more than MAX_PAGES, or $SWEEP_JOBS within the same bounds. */
 export function parallel() {
   const n = Number(process.env.SWEEP_JOBS) || Math.floor(availableParallelism() / 2);
-  return Math.max(2, Math.min(8, n));
+  return Math.max(2, Math.min(MAX_PAGES, n));
 }
 
 /**
@@ -316,16 +341,17 @@ const DETAIL = {
   sideways: (i) => `the page is ${i.pageWidth} px wide`,
   clipped: (i) => `${who(i)} needs ${i.needs} px, has ${i.has}${i.ellipsis ? ' (ends in an ellipsis)' : ''}`,
   overlap: (i) => `${who(i)} and ${i.with} overlap by ${i.by} px`,
-  contrast: (i) => `${who(i)} ${i.ratio} to 1, needs ${i.need} (${i.color} on ${i.on}, ${i.px} px)`,
-  behind: (i) => (i.ratio === null
-    ? `${who(i)} could not be read from pixels (${i.unread}); judge it by eye`
-    : `${who(i)} ${i.ratio} to 1 at its worst pixel, needs ${i.need} (${i.color} on ${i.on}, ${i.px} px)`),
+  contrast: (i) => (i.ratio === null
+    ? `the pixels could not be read (${i.unread}); contrast judged from styles only, so check it by eye`
+    : `${who(i)} ${i.ratio} to 1${i.from === 'pixels' ? ' at its worst pixel' : ' by its styles'}, needs ${i.need} (${i.color} on ${i.on}, ${i.px} px)`),
+  clipPath: (i) => `${who(i)} under clip-path: ${i.clip}`,
+  occluded: (i) => `${who(i)} has ${i.by} drawn over it`,
   unreadColor: (i) => `${who(i)} in ${i.color}`,
   motion: (i) => `${who(i)} keeps moving (${i.name})`,
   faded: (i) => `${who(i)} at opacity ${i.opacity}` + (i.ratio === null ? ', contrast unknown' : `, ends at ${i.ratio} to 1 (${i.color} on ${i.on})${i.ratio < i.need ? ', needs ' + i.need : ''}`),
   filtered: (i) => `${who(i)} under filter: ${i.filter}`,
   smallText: (i) => `${who(i)} ${i.px} px`,
-  scaled: (i) => `${who(i)} ${i.px} px drawn at ${i.drawn} px`,
+  scaled: (i) => `${who(i)} ${i.px} px drawn at ${i.drawn} px${i.axis}`,
   targets: (i) => `${who(i)} ${i.w} x ${i.h} px`,
   unnamed: (i) => who(i),
   noFocusRing: (i) => who(i),
@@ -454,7 +480,7 @@ export function counts(result) {
     if (!s) return { route: l.route, width: l.width, failed: l.failed ?? 'not measured' };
     return {
       route: l.route, width: l.width, errors: n(l.errors), sideways: s.sideways, clipped: n(s.clipped),
-      contrast: n(s.contrast), textChecked: s.textChecked, contrastUnknown: s.contrastUnknown, behindRead: s.behindRead, behind: n(s.behind), smallText: n(s.smallText),
+      contrast: n(s.styleContrast), textChecked: s.textChecked, contrastUnknown: s.contrastUnknown, textsRead: s.textsRead, lowRead: n(s.contrast), smallText: n(s.smallText),
       targets: n(s.targets), controls: s.controls, unnamed: n(s.unnamed), tabStops: l.tabStops, noFocusRing: n(s.noFocusRing),
     };
   });
@@ -463,13 +489,13 @@ export function counts(result) {
 /** markdown is the report as a file: the findings, then measure.js's columns per route and width. */
 export function markdown(result) {
   const md = ['# The sweep', '', '```', report(result), '```', '', '## Counts at 100% text, with motion (measure.js\'s columns)', ''];
-  md.push('"Unknown" is measure.js\'s "contrast unknown"; the sweep reads those from the pixels behind them, and "low" counts the ones under the threshold.', '');
-  md.push('| Width | Route | Errors | Sideways | Clipped | Low contrast | Unknown (low) | Under 12 px | Small controls | Unnamed | Tab stops | No ring |');
-  md.push('|---|---|---|---|---|---|---|---|---|---|---|---|');
+  md.push('"Low contrast" and "Unknown" are measure.js\'s, from styles. "Read from pixels" is the sweep\'s verdict: texts under the threshold, of those whose pixels it read.', '');
+  md.push('| Width | Route | Errors | Sideways | Clipped | Low contrast | Unknown | Read from pixels: low of read | Under 12 px | Small controls | Unnamed | Tab stops | No ring |');
+  md.push('|---|---|---|---|---|---|---|---|---|---|---|---|---|');
   for (const c of counts(result)) {
     md.push(c.failed
-      ? `| ${c.width} | \`${c.route}\` | did not load: ${c.failed} | | | | | | | | | |`
-      : `| ${c.width} | \`${c.route}\` | ${c.errors} | ${c.sideways ? 'yes' : 'no'} | ${c.clipped} | ${c.contrast} of ${c.textChecked} | ${c.contrastUnknown} (${c.behind} of ${c.behindRead} read) | ${c.smallText} | ${c.targets} of ${c.controls} | ${c.unnamed} | ${c.tabStops} | ${c.noFocusRing} |`);
+      ? `| ${c.width} | \`${c.route}\` | did not load: ${c.failed} | | | | | | | | | | |`
+      : `| ${c.width} | \`${c.route}\` | ${c.errors} | ${c.sideways ? 'yes' : 'no'} | ${c.clipped} | ${c.contrast} of ${c.textChecked} | ${c.contrastUnknown} | ${c.lowRead} of ${c.textsRead} | ${c.smallText} | ${c.targets} of ${c.controls} | ${c.unnamed} | ${c.tabStops} | ${c.noFocusRing} |`);
   }
   return md.join('\n') + '\n';
 }

@@ -11,33 +11,40 @@
 //   sideways    the page scrolls sideways (against the visible window,
 //               where measure.js reads innerWidth; see the end of inspect)
 //   clipped     text cut off by its own box
-//   contrast    text under WCAG AA (4.5 to 1, or 3 to 1 for large text)
+//   contrast    text under WCAG AA (4.5 to 1, or 3 to 1 for large text),
+//               kept as measure.js has it (its facts); the sweep's verdict
+//               reads the pixels instead (see texts below)
 //   smallText   text under 12 px
 //   targets     controls smaller than 44 px (phone widths) or 24 px (desktop)
 //   unnamed     controls with no accessible name
 //   noFocusRing Tab stops with no visible focus indicator
 //   errors      (collected outside the page, in sweep.mjs)
 //
-// and five of the sweep's own, for what measure.js cannot see and what the
+// and the sweep's own, for what measure.js cannot see and what the
 // static style rules leave to the rendered page (F1b.8):
 //
 //   faded       text under an opacity below 1, its own or an ancestor's;
 //               reported with the contrast it ends up with
 //   filtered    text under a CSS filter, its own or an ancestor's
-//   scaled      text drawn smaller than its computed size (a transform's
-//               scale, zoom)
+//   scaled      text drawn smaller than its computed size, in either axis
+//               (a transform's scale, the scale property, zoom)
+//   clipPath    text under a clip-path, its own or an ancestor's
+//   occluded    text something else is drawn over as the page loads (not
+//               a modal sheet over the screen it opened from, nor a bar the
+//               page can still scroll the words out from under)
 //   overlap     sibling elements whose text (or, for a control, whose box)
 //               overlaps
-//   behind      text whose contrast measure.js calls unknown (over a
-//               gradient, an image or a canvas), or whose backdrop styles
-//               cannot be trusted (a color parse() cannot read, something
-//               painted between), judged against the pixels actually behind
-//               it (read in sweep.mjs); not text something else covers
-//               (behindCovered counts those)
+//   texts       every visible text, marked for sweep.mjs to read its
+//               contrast from the pixels under its words with the text
+//               hidden; the low ones are the sweep's contrast findings
 //   restFonts   (collected outside the page) a font file outside the Latin set
 //   unreadColor text in a color the browser gives in a form nothing here reads
 //   motion      under reduced motion, an animation still running outside
 //               [data-light]
+//
+// These say what each check looks at. What the sweep guarantees is
+// docs/architecture.md, F4c.2, each sentence with the rows of plants.mjs
+// that prove it; what it does not see is F4c.6.
 //
 // Every number is in THRESHOLDS; the functions below take it as an
 // argument and contain none of their own. thresholds.test.mjs fails if
@@ -76,8 +83,9 @@ export const THRESHOLDS = Object.freeze({
  * inspect runs in the page. It returns plain data: measure.js's fields
  * (clipped, contrast, contrastUnknown, textChecked, smallText, targets,
  * unnamed, controls, sideways, pageWidth) and the sweep's (faded,
- * filtered, scaled, overlap, and behind: the texts marked with
- * data-sweep-behind for readBehind).
+ * filtered, scaled, clipPath, occluded, overlap, unreadColor, motion, and
+ * texts: every visible text, those to be read marked with
+ * data-sweep-behind for sweep.mjs's judgeContrast).
  */
 export function inspect({ minTarget, viewport, T }) {
   const visible = (e) => {
@@ -166,41 +174,6 @@ export function inspect({ minTarget, viewport, T }) {
   };
   const hex = (c) => '#' + [c.r, c.g, c.b].map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
 
-  // The sweep's own: whether backdrop()'s answer can be trusted. It cannot
-  // when a background on the way is a color parse() could not read (it
-  // skips it as if transparent), or when something is painted between the
-  // text and the ancestor whose background backdrop() took: a canvas, an
-  // image, a video or an SVG that overlaps the words, or an element that
-  // is not an ancestor and has a background of its own (seen with
-  // elementsFromPoint, so not when it takes no pointer events). Then the
-  // text is read from pixels.
-  const untrusted = (e) => {
-    let stop = null;
-    for (let n = e; n && n.nodeType === 1; n = n.parentElement) {
-      const bg = getComputedStyle(n).backgroundColor;
-      const c = parse(bg), full = resolve(bg);
-      if (!c && full && full.a > 0) return true;
-      if (c && c.a === 1) { stop = n; break; }
-    }
-    const r = e.getBoundingClientRect();
-    for (const m of document.querySelectorAll('canvas, img, video, svg')) {
-      if (m.contains(e) || e.contains(m) || !visible(m)) continue;
-      const q = m.getBoundingClientRect();
-      const w = Math.min(q.right, r.right) - Math.max(q.left, r.left), h = Math.min(q.bottom, r.bottom) - Math.max(q.top, r.top);
-      if (w > 0 && h > 0 && w * h >= r.width * r.height * T.overlapShare) return true;
-    }
-    for (const [x, y] of T.behindPoints) {
-      for (const u of document.elementsFromPoint(r.left + r.width * x, r.top + r.height * y)) {
-        if (u === stop) break;
-        if (u.contains(e) || e.contains(u)) continue;
-        const us = getComputedStyle(u);
-        const c = resolve(us.backgroundColor);
-        if (us.backgroundImage !== 'none' || (c && c.a > 0)) return true;
-      }
-    }
-    return false;
-  };
-
   // The sweep's own: what a text pixel and the pixel beside it end up as
   // once every ancestor's opacity is applied. Each element is a group: its
   // background, then its content, faded by its opacity as one, over what
@@ -240,20 +213,49 @@ export function inspect({ minTarget, viewport, T }) {
     return rects;
   };
 
-  // The sweep's own: whether something else is drawn over the words, such
-  // as a modal sheet over the screen it opened from. Pixels there are the
-  // cover's, not what is behind the words, so they are not read.
-  const covered = (e) => {
+  // The sweep's own: what is drawn over the words, if anything. Text under
+  // an open modal sheet is inert, and the sheet over it is the design: it
+  // is not covered, it is left out of the pixel read. Otherwise the first
+  // element at any of the sample points that is neither the text's
+  // ancestor nor inside it is the cover.
+  const modal = [...document.querySelectorAll('dialog')].find((d) => d.matches(':modal'));
+  const underModal = (e) => !!modal && !modal.contains(e);
+  const coverOf = (e) => {
     const r = e.getBoundingClientRect();
-    return T.behindPoints.some(([x, y]) => {
+    for (const [x, y] of T.behindPoints) {
       const top = document.elementFromPoint(r.left + r.width * x, r.top + r.height * y);
-      return top && !e.contains(top) && !top.contains(e);
-    });
+      if (top && !e.contains(top) && !top.contains(e)) return top;
+    }
+    return null;
+  };
+  // A cover that is a fixed or sticky bar (or inside one) is content
+  // scrolling under a bar, which is the design, when scrolling can still
+  // uncover the words: the bar is in the lower half of the window and the
+  // page can scroll further down, or in the upper half and the page is
+  // scrolled down already. As a page first loads, a bar over the top of the
+  // words, or any other element drawn over them, is a finding.
+  const pinnedOf = (u) => {
+    for (let n = u; n && n.nodeType === 1; n = n.parentElement) if (/fixed|sticky/.test(getComputedStyle(n).position)) return n;
+    return null;
+  };
+  const occludedBy = (e) => {
+    if (underModal(e)) return null;
+    const cover = coverOf(e);
+    if (!cover) return null;
+    const bar = pinnedOf(cover);
+    if (bar && !bar.contains(e)) {
+      const q = bar.getBoundingClientRect();
+      const lower = q.top + q.height / 2 > innerHeight / 2;
+      const se = document.scrollingElement;
+      if (lower && se.scrollTop + innerHeight < se.scrollHeight - 1) return null;
+      if (!lower && se.scrollTop > 0) return null;
+    }
+    return cover;
   };
 
   const out = {
     clipped: [], contrast: [], contrastUnknown: 0, textChecked: 0, smallText: [], targets: [], unnamed: [], controls: 0,
-    faded: [], filtered: [], scaled: [], overlap: [], behind: [], behindCovered: 0, unreadColor: [], motion: [],
+    faded: [], filtered: [], scaled: [], overlap: [], texts: [], unreadColor: [], motion: [], occluded: [], clipPath: [],
   };
   for (const e of document.querySelectorAll('body *')) {
     if (!ownText(e) || !visible(e)) continue;
@@ -271,26 +273,32 @@ export function inspect({ minTarget, viewport, T }) {
     // The sweep's own checks come before the contrast check's early exit.
     const large = size >= T.largeText || (size >= T.largeBoldText && parseInt(cs.fontWeight, 10) >= T.boldWeight);
     const need = large ? T.contrastLarge : T.contrast;
-    // Opacity, filters and scale, multiplied down from every ancestor. The
-    // drawn scale is the product of each element's zoom, its transform's
-    // vertical scale and its `scale` property; layout sizes are whole
-    // pixels, so it is read from the styles, not from the boxes.
-    let fade = 1, drawn = 1;
-    const filters = [];
+    // Opacity, filters, clip paths and scale, multiplied down from every
+    // ancestor. The drawn scale is kept per axis of the words: each
+    // element's zoom, the length its transform gives each axis (so a pure
+    // rotation is no shrink) and its `scale` property; layout sizes are
+    // whole pixels, so it is read from the styles, not from the boxes.
+    let fade = 1, drawnX = 1, drawnY = 1;
+    const filters = [], clips = [];
     for (let n = e; n && n.nodeType === 1; n = n.parentElement) {
       const ns = getComputedStyle(n);
       fade *= parseFloat(ns.opacity);
       if (ns.filter && ns.filter !== 'none') filters.push(ns.filter);
-      drawn *= parseFloat(ns.zoom) || 1;
+      if (ns.clipPath && ns.clipPath !== 'none') clips.push(ns.clipPath);
+      const z = parseFloat(ns.zoom) || 1;
+      drawnX *= z; drawnY *= z;
       if (ns.transform && ns.transform !== 'none') {
         const m = new DOMMatrixReadOnly(ns.transform);
-        drawn *= Math.hypot(m.m21, m.m22);
+        drawnX *= Math.hypot(m.m11, m.m12);
+        drawnY *= Math.hypot(m.m21, m.m22);
       }
       if (ns.scale && ns.scale !== 'none') {
         const p = ns.scale.split(/\s+/).map(parseFloat);
-        drawn *= Math.abs(p[1] ?? p[0]);
+        drawnX *= Math.abs(p[0]);
+        drawnY *= Math.abs(p[1] ?? p[0]);
       }
     }
+    const drawn = Math.min(drawnX, drawnY);
     const fg = parse(cs.color);
     const fgAll = resolve(cs.color);
     // A text color with alpha fades the words as an opacity does.
@@ -304,28 +312,41 @@ export function inspect({ minTarget, viewport, T }) {
       });
     }
     if (filters.length) out.filtered.push({ ...describe(e), filter: filters.join(' / ').slice(0, 80) });
-    if (drawn < T.scale) out.scaled.push({ ...describe(e), px: size, drawn: Math.round(size * drawn * 100) / 100 });
+    if (drawn < T.scale) {
+      const axis = drawnX < T.scale && drawnY < T.scale ? '' : drawnX < drawnY ? ' across' : ' in height';
+      out.scaled.push({ ...describe(e), px: size, drawn: Math.round(size * drawn * 100) / 100, axis });
+    }
+    // A clip path can hide part of the words; a box of a pixel or two is the
+    // visually-hidden label pattern, as for clipped text.
+    if (clips.length && e.clientWidth > T.clipMinBox && e.clientHeight > T.clipMinBox) out.clipPath.push({ ...describe(e), clip: clips.join(' / ').slice(0, 80) });
+    const cover = occludedBy(e);
+    if (cover) { const c = describe(cover); out.occluded.push({ ...describe(e), by: c.el + (c.text ? ' "' + c.text + '"' : '') }); }
 
+    // measure.js's contrast check, kept as it is: its facts (styleContrast,
+    // textChecked, contrastUnknown) are compared with measure.js's own. They
+    // are not the sweep's verdict; that is read from pixels (below).
     const bg = backdrop(e);
-    // The sweep's own: text measure.js cannot judge, or judges against the
-    // wrong background, is marked so sweep.mjs reads what is behind it from
-    // pixels. A color nobody can read is a finding, never a pass.
-    if (!fg || !bg || untrusted(e)) {
-      if (!fgAll) out.unreadColor.push({ ...describe(e), color: cs.color.slice(0, 80) });
-      else if (covered(e)) out.behindCovered++;
-      else {
-        e.setAttribute('data-sweep-behind', String(out.behind.length));
-        out.behind.push({ ...describe(e), fg: fgAll, need, px: size });
-      }
+    let style = null;
+    if (!fg || !bg) out.contrastUnknown++;
+    else {
+      out.textChecked++;
+      const c = over(fg, bg);
+      const ratio = ratioOf(c, bg);
+      style = { ratio, color: hex(c), on: hex(bg) };
+      if (ratio < need) out.contrast.push({ ...describe(e), ratio: Math.round(ratio * 100) / 100, need, color: hex(c), on: hex(bg), px: size });
     }
-    if (!fg || !bg) {
-      out.contrastUnknown++;
-      continue;
-    }
-    out.textChecked++;
-    const c = over(fg, bg);
-    const ratio = ratioOf(c, bg);
-    if (ratio < need) out.contrast.push({ ...describe(e), ratio: Math.round(ratio * 100) / 100, need, color: hex(c), on: hex(bg), px: size });
+    // The sweep's own: every text's contrast is decided from what is painted
+    // under its words (sweep.mjs reads the pixels, with the text hidden), so
+    // a canvas, an image, a gradient, a pseudo-element or a layer that takes
+    // no pointer events are all the same case. A color nobody can read is a
+    // finding, never a pass. Text under an open modal sheet, or with
+    // something drawn over it, keeps its style estimate instead.
+    if (!fgAll) { out.unreadColor.push({ ...describe(e), color: cs.color.slice(0, 80) }); continue; }
+    // Every text is hidden for the screenshot, so one text's words are never
+    // taken for what is behind another's; only the uncovered ones are read.
+    const read = !underModal(e) && !coverOf(e);
+    e.setAttribute('data-sweep-behind', String(out.texts.length));
+    out.texts.push({ ...describe(e), fg: fgAll, need, px: size, read, style });
   }
 
   const controls = 'a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=tab], [role=switch], [role=slider], [role=checkbox], [role=radio], [role=menuitem], [role=option], [role=link], [tabindex]:not([tabindex="-1"])';
@@ -420,7 +441,7 @@ export function hideTexts() {
   if (window.visualViewport && visualViewport.scale < 1) return { shrunk: true };
   const style = document.createElement('style');
   style.id = 'sweep-hide';
-  style.textContent = '[data-sweep-behind], [data-sweep-behind] * { color: transparent !important; text-shadow: none !important; -webkit-text-stroke: 0 !important; transition: none !important; }';
+  style.textContent = '[data-sweep-behind], [data-sweep-behind] * { color: transparent !important; -webkit-text-fill-color: transparent !important; text-shadow: none !important; -webkit-text-stroke: 0 !important; transition: none !important; }';
   document.head.append(style);
   const rects = {};
   for (const e of document.querySelectorAll('[data-sweep-behind]')) {

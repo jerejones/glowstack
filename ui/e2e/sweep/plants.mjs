@@ -1,0 +1,169 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The sweep's own test table (docs/architecture.md, F4c.2): one page per
+// row, the row's HTML alone on a clean page, and every check the row must
+// trip with the exact widths and settings it must be found at. A row
+// with no checks must report nothing anywhere. sweep-planted.test.mjs
+// runs it; guarantees.test.mjs checks that every guarantee in the docs
+// names rows that exist here, and that every row is named.
+//
+// Rows marked r1 or r2 are the probes of F4c's reviews 1 and 2.
+
+import { BOOT, EDGE_SETTINGS, label, SETTINGS, WIDTHS } from './sweep.mjs';
+
+/** Every screen the sweep measures, by its label: the four widths in four settings, the edges in two, the two loads under settings from the start. */
+export const SCREENS = Object.freeze([
+  ...WIDTHS.flatMap((w) => SETTINGS.map((s) => label(w.width, s))),
+  ...WIDTHS.flatMap((w) => w.edges.flatMap((e) => EDGE_SETTINGS.map((s) => label(e.width, s)))),
+  ...BOOT.map((b) => label(b.width, b.setting)),
+]);
+/** Every load, by its label: errors and font files are collected per load. */
+export const LOADS = Object.freeze(WIDTHS.map((w) => label(w.width)));
+
+const where = (pred) => SCREENS.filter(pred);
+const widthOf = (l) => Number(l.split(' ')[0]);
+export const EVERYWHERE = SCREENS;
+const AT_130 = where((l) => l.includes('130%'));
+const REDUCED = where((l) => l.includes('reduced motion'));
+const FROM_LOAD = where((l) => l.includes('from load'));
+const atWidths = (...ws) => where((l) => ws.includes(widthOf(l)));
+const notAtWidths = (...ws) => where((l) => !ws.includes(widthOf(l)));
+
+/** The clean page every row is added to. Its text and controls sit on the thresholds: 12 px, gray at 4.56 to 1, a 44 px link. */
+export const CLEAN = `
+  <h1>A clean page</h1>
+  <p>Words that are easy to read.</p>
+  <p style="font-size: 12px">Twelve pixels is allowed.</p>
+  <p style="color: #7c7c7c">Gray at 4.56 to 1 is allowed.</p>
+  <a class="c" href="#top">Top</a>
+  <button class="c">Go</button>`;
+
+export const STYLE = `
+  body { margin: 0; padding: 16px; background: #101010; color: #f0f0f0; font: 16px/1.4 sans-serif; }
+  .c { display: inline-block; min-width: 44px; min-height: 44px; background: #333; color: #fff; border: 0; }
+  .c:focus-visible { outline: 3px solid #fc6; }
+  .w { background: #fff; padding: 4px; }
+  .stage { position: relative; background: #000; height: 40px; }
+  .stage canvas, .stage img, .stage .layer { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .stage .on { position: relative; margin: 0; padding: 8px; }
+  @keyframes slide { from { transform: translateX(0); } to { transform: translateX(8px); } }
+  @media (prefers-reduced-motion: no-preference) { .calm { animation: slide 1s infinite alternate; } }
+  .spin { width: 8px; height: 8px; background: #333; animation: slide 1s infinite alternate; }
+  @font-face { font-family: Rest; src: url(/fonts/Inter-Regular-rest.woff2); }`;
+
+const paint = (cls, color) => `<script>for (const c of document.querySelectorAll("canvas.${cls}")) { const g = c.getContext("2d"); g.fillStyle = "${color}"; g.fillRect(0, 0, c.width, c.height); }</script>`;
+const whiteSvg = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="#fff"/></svg>');
+const SHRINK_AT_320 = '<style>@media (max-width: 320px) { body { min-width: 1000px; } }</style>';
+
+/**
+ * The rows. expect maps each check to the screen labels it must be found
+ * at, exactly; errors and restFonts are found per load (LOADS).
+ */
+export const PLANTS = {
+  // Sound pages: nothing to report anywhere.
+  clean: { expect: {} },
+  cleanCanvas: { // r2, M1: black words over a white canvas, in a black box; styles alone say 1 to 1
+    expect: {}, html: `<div class="stage"><canvas class="white" width="300" height="40"></canvas><p class="on" style="color: #000">Black words over a white canvas</p></div>${paint('white', '#fff')}`,
+  },
+  cleanImage: { // r2, M1: the same over an image
+    expect: {}, html: `<div class="stage"><img src="${whiteSvg}" alt=""><p class="on" style="color: #000">Black words over a white picture</p></div>`,
+  },
+  cleanLayer: { // r2, M2: black words over a white layer that takes no pointer events
+    expect: {}, html: '<div class="stage"><div class="layer" style="background: #fff; pointer-events: none"></div><p class="on" style="color: #000">Black words over a white layer</p></div>',
+  },
+  cleanPixels: { // light words on a dark gradient, over a dark canvas, in a color-mix() color
+    expect: {}, html: `<p style="background: linear-gradient(#000, #222)">Light words on a dark gradient</p><p style="color: color-mix(in srgb, white 90%, black)">A modern color with good contrast</p><div class="stage"><canvas class="dark" width="300" height="40"></canvas><p class="on">Light words over a dark canvas</p></div>${paint('dark', '#000')}`,
+  },
+  cleanRotated: { // r2, M3: turning is not shrinking
+    expect: {}, html: '<div style="margin: 40px 0"><span style="display: inline-block; transform: rotate(10deg)">Words turned a little</span></div><div style="margin: 40px 0"><span style="display: inline-block; rotate: 180deg">Words upside down</span></div>',
+  },
+  cleanHidden: { // r2, S2: hidden words, and a hidden sibling over them
+    expect: {}, html: '<div><p style="visibility: hidden">Hidden words</p><p>Shown words</p><p style="visibility: hidden; margin-top: -1.4em">Hidden words over them</p></div>',
+  },
+  cleanBottomBar: { // r2, S2: words running under a bar at the bottom, which scrolling uncovers
+    expect: {}, html: `<div>${'<p>A line of words in a long page</p>'.repeat(60)}</div><div style="position: fixed; left: 0; right: 0; bottom: 0; height: 60px; background: #222"></div>`,
+  },
+  calm: { // motion that stops under reduced motion, and light that does not
+    expect: {}, html: '<p class="calm">Moving words that stop under reduced motion.</p><div data-light><div class="spin" aria-hidden="true"></div></div>',
+  },
+
+  // The page wider than the window.
+  sideways: { expect: { sideways: EVERYWHERE }, html: '<div style="width: 2100px">A row wider than any window.</div>' },
+  narrow: { // on a touch browser measure.js misses this: the layout viewport widens to it
+    expect: { sideways: atWidths(320, 390, 768, 899, 900) }, html: '<div style="width: 1000px">A row wider than a phone or a tablet.</div>',
+  },
+  shrunk: { expect: { sideways: atWidths(320) }, html: SHRINK_AT_320 }, // r1, M5
+  shrunkContrast: { // r1, M5: on the shrunk page the pixels are not read; the other widths still are
+    expect: { sideways: atWidths(320), contrast: notAtWidths(320) },
+    html: SHRINK_AT_320 + '<p style="width: 280px; background: linear-gradient(90deg, #101010, #b0b0b0)">Light words over a gradient that turns light</p>',
+  },
+
+  // Clipped and hidden words.
+  clipped: { expect: { clipped: EVERYWHERE }, html: '<p style="width: 60px; overflow: hidden; white-space: nowrap">A sentence that does not fit</p>' },
+  ellipsis: { expect: { clipped: EVERYWHERE }, html: '<p style="width: 60px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis">A sentence that does not fit</p>' }, // r1
+  clamp: { expect: { clipped: EVERYWHERE }, html: '<p style="width: 120px; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden">A sentence of several words that wraps to more lines</p>' }, // r1
+  clipped130: { expect: { clipped: AT_130 }, html: '<p style="width: 230px; overflow: hidden; white-space: nowrap; font-size: 1rem">Fits at one hundred percent</p>' }, // r1
+  clipPath: { expect: { clipPath: EVERYWHERE }, html: '<p style="clip-path: inset(0 75% 0 0)">Only the first quarter of these words shows</p>' }, // r2, S2
+  stickyTop: { // r2, S2: a bar over the top of the first words as the page loads
+    expect: { occluded: EVERYWHERE },
+    html: '<div style="position: sticky; top: 0; height: 40px; background: #333"></div><p style="margin-top: -30px">Words a bar at the top covers</p>',
+  },
+  covered: { // a panel drawn over words; their contrast is not read from the panel's pixels
+    expect: { occluded: EVERYWHERE },
+    html: '<div style="position: relative"><p style="color: #fff; background: linear-gradient(#fff, #fff)">Words under a cover</p><div style="position: absolute; inset: 0; background: #101010"></div></div>',
+  },
+  overlap: { expect: { overlap: EVERYWHERE, occluded: EVERYWHERE }, html: '<div><p style="margin: 0">First words here</p><p style="margin: -1.2em 0 0">Second words here</p></div>' }, // r1
+
+  // Contrast, judged from the pixels under the words.
+  contrast: { expect: { contrast: EVERYWHERE }, html: '<p style="color: #7b7b7b">Gray at 4.496 to 1, just under</p>' },
+  light: { expect: { contrast: EVERYWHERE }, html: '<div class="w"><p style="color: #aaa">Light gray on white</p></div>' }, // r1
+  runtime: { expect: { contrast: EVERYWHERE }, html: '<p id="late">Words dimmed by a script</p><script>setTimeout(() => { document.getElementById("late").style.color = "#444"; }, 50)</script>' },
+  mixOpaque: { expect: { contrast: EVERYWHERE }, html: '<div class="w"><p style="color: color-mix(in srgb, white 80%, black)">An opaque mix too light</p></div>' }, // r1, M2
+  gradient: { expect: { contrast: EVERYWHERE }, html: '<p style="width: 280px; background: linear-gradient(90deg, #101010, #b0b0b0)">Light words over a gradient that turns light</p>' }, // r1
+  gradientEdge: { expect: { contrast: EVERYWHERE }, html: '<p style="color: #7b7b7b; background: linear-gradient(#101010, #101010)">Gray at 4.496 to 1 over a gradient</p>' }, // r1, M4
+  gradientLarge: { expect: { contrast: EVERYWHERE }, html: '<p style="font-size: 24px; color: #666; background: linear-gradient(#1b1b1b, #1b1b1b)">Large gray at 2.9998 to 1</p>' }, // r2: just under 3
+  canvas: { expect: { contrast: EVERYWHERE }, html: `<div class="stage"><canvas class="white" width="300" height="40"></canvas><p class="on">White words over a white canvas</p></div>${paint('white', '#fff')}` }, // r1, M3
+  image: { expect: { contrast: EVERYWHERE }, html: `<div class="stage"><img src="${whiteSvg}" alt=""><p class="on">White words over a white picture</p></div>` }, // r2
+  layer: { expect: { contrast: EVERYWHERE }, html: '<div class="stage"><div class="layer" style="background: #fff; pointer-events: none"></div><p class="on">White words over a white layer that takes no pointer events</p></div>' }, // r2, M2
+  pseudo: { expect: { contrast: EVERYWHERE }, html: '<style>.ps { position: relative; } .ps::before { content: ""; position: absolute; inset: 0; background: #fff; z-index: -1; }</style><div class="stage" style="isolation: isolate"><p class="on ps">White words over a white pseudo-element</p></div>' },
+
+  // Faded, filtered, scaled, small.
+  alpha: { expect: { contrast: EVERYWHERE, faded: EVERYWHERE }, html: '<p style="color: rgb(240 240 240 / 0.3)">Words in a color with alpha</p>' },
+  alpha20: { expect: { contrast: EVERYWHERE, faded: EVERYWHERE }, html: '<div class="w"><p style="color: rgba(0, 0, 0, 0.2)">Black at a fifth</p></div>' }, // r1
+  alpha80: { expect: { faded: EVERYWHERE }, html: '<div class="w"><p style="color: rgba(0, 0, 0, 0.8)">Black at four fifths keeps its contrast</p></div>' }, // r1, S1
+  mixAlpha: { expect: { contrast: EVERYWHERE, faded: EVERYWHERE }, html: '<div class="w"><p style="color: color-mix(in srgb, black 20%, transparent)">A translucent mix</p></div>' }, // r1, M2
+  faded: { expect: { faded: EVERYWHERE }, html: '<div style="opacity: 0.4"><p>Words under an opacity</p></div>' },
+  fadedOwn: { expect: { faded: EVERYWHERE }, html: '<p style="opacity: 0.5">Words at half opacity</p>' }, // r1
+  fadedAncestor: { expect: { faded: EVERYWHERE }, html: '<div style="opacity: 0.5"><div><p>Words under a faded ancestor</p></div></div>' }, // r1
+  filtered: { expect: { filtered: EVERYWHERE }, html: '<div style="filter: brightness(0.6)"><p>Words under a filter</p></div>' }, // r1
+  filteredOwn: { expect: { filtered: EVERYWHERE }, html: '<p style="filter: opacity(0.3)">Words with their own filter</p>' }, // r1
+  scaled: { expect: { scaled: EVERYWHERE }, html: '<div style="transform: scale(0.8); transform-origin: 0 0"><p>Words drawn smaller</p></div>' },
+  scaledX: { expect: { scaled: EVERYWHERE }, html: '<div style="transform: scaleX(0.5); transform-origin: 0 0"><p>Words squeezed across</p></div>' }, // r2, M3
+  scaledY: { expect: { scaled: EVERYWHERE }, html: '<div style="transform: scaleY(0.5); transform-origin: 0 0"><p>Words squeezed in height</p></div>' }, // r2
+  scaleProperty: { expect: { scaled: EVERYWHERE }, html: '<p style="scale: 0.5 1; transform-origin: 0 0">Words squeezed by the scale property</p>' }, // r2, M3
+  zoomed: { expect: { scaled: EVERYWHERE }, html: '<div style="zoom: 0.8"><p>Words zoomed out</p></div>' },
+  small: { expect: { smallText: EVERYWHERE }, html: '<p style="font-size: 11.9px">Just under twelve pixels</p>' },
+  small11: { expect: { smallText: EVERYWHERE }, html: '<p style="font-size: 11px">Eleven pixels</p>' }, // r1
+  smallAtBoot: { // r1, S2: small only when the page starts under reduced motion
+    expect: { smallText: FROM_LOAD },
+    html: '<p id="boot">Small only when the page starts under reduced motion</p><script>if (matchMedia("(prefers-reduced-motion: reduce)").matches) document.getElementById("boot").style.fontSize = "10px";</script>',
+  },
+
+  // Controls.
+  target: { expect: { targets: EVERYWHERE }, html: '<button class="c" style="min-width: 0; min-height: 0; width: 20px; height: 20px">x</button>' },
+  targetPhone: { // r1: 30 px only below 900
+    expect: { targets: atWidths(320, 390, 768, 899) },
+    html: '<style>@media (max-width: 899px) { .t30 { min-width: 0; min-height: 0; width: 30px; height: 30px; } }</style><button class="c t30">x</button>',
+  },
+  unnamed: { expect: { unnamed: EVERYWHERE }, html: '<button class="c"><svg width="20" height="20"><circle cx="10" cy="10" r="8" fill="currentColor"/></svg></button>' }, // r1
+  unnamedLink: { expect: { unnamed: EVERYWHERE }, html: '<a class="c" href="#x"><svg width="20" height="20"><circle cx="10" cy="10" r="8" fill="currentColor"/></svg></a>' }, // r1
+  ring: { expect: { noFocusRing: EVERYWHERE }, html: '<a class="c" href="#x" style="outline: none">No ring</a>' }, // r1
+  ring130: { expect: { noFocusRing: AT_130 }, html: '<style>html[style*="130%"] .r130:focus-visible { outline: none; }</style><a class="c r130" href="#x">A ring at 100% only</a>' }, // r1, S2
+
+  // Motion, colors, fonts, errors.
+  moving: { expect: { motion: REDUCED }, html: '<p class="spin" style="width: auto; height: auto; background: none">Words that keep moving</p>' }, // r1, S2
+  rest: { expect: { restFonts: LOADS }, html: '<p style="font-family: Rest">Ж</p>' },
+  error: { expect: { errors: LOADS }, html: '<script>console.error("planted")</script>' },
+};

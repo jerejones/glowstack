@@ -14,7 +14,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { THRESHOLDS as T } from './inspect.mjs';
-import { SETTINGS, WIDTHS } from './sweep.mjs';
+import { MAX_PAGES, parallel, SETTINGS, WIDTHS } from './sweep.mjs';
 
 const MEASURE = {
   minText: 12,
@@ -82,4 +82,15 @@ test('the in-page checks take every number from THRESHOLDS', () => {
   const found = [...body.replace(/\/\/.*$/gm, '').matchAll(/(?<![\w.#])\d+(?:\.\d+)?(?![\w])/g)].map((m) => m[0]);
   const stray = [...new Set(found.filter((n) => !allowed.has(n)))];
   assert.deepEqual(stray, [], 'a number written into inspect() instead of THRESHOLDS');
+});
+
+test('the sweep and the shots hold at most eight pages open, whatever SWEEP_JOBS asks', () => {
+  assert.equal(MAX_PAGES, 8);
+  const was = process.env.SWEEP_JOBS;
+  try {
+    process.env.SWEEP_JOBS = '64';
+    assert.equal(parallel(), 8);
+  } finally {
+    if (was === undefined) delete process.env.SWEEP_JOBS; else process.env.SWEEP_JOBS = was;
+  }
 });
