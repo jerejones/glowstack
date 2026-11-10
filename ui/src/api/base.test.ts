@@ -44,4 +44,6 @@ test('pagePath is the path inside the mount', () => {
   assert.equal(pagePath('http://h/prefix/v2/kit', 'http://h/prefix/v2/'), 'kit');
   assert.equal(pagePath('http://h/v2/look/12/more', 'http://h/v2/'), 'look/12/more');
   assert.equal(pagePath('http://h/elsewhere', 'http://h/v2/'), '');
+  assert.equal(pagePath('http://h/v2/%6Bit', 'http://h/v2/'), 'kit');
+  assert.equal(pagePath('http://h/v2/%E0%A4%A', 'http://h/v2/'), '%E0%A4%A'); // malformed: no throw
 });

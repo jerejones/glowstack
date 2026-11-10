@@ -6,7 +6,11 @@
  * classes, or `composes: b from '…/styles/type.module.css'` in its own
  * module; no other font size exists (ui/tools/style.ts). Each is written in
  * longhands: the `font` shorthand would reset the tabular numbers the body
- * turns on. */
+ * turns on.
+ *
+ * A mockup's component at 14, 16 or 18 px takes the style with the same
+ * line height: the table is in docs/architecture.md, decision F1b.6. A
+ * component may set any of the three weights on any style. */
 
 /* 30 px display: the one number or title per screen */
 .d1 {

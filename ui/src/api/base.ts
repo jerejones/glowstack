@@ -42,5 +42,11 @@ export function pageAPIBase(doc: Document): string {
 export function pagePath(href: string, baseURI: string): string {
   const page = new URL(href).pathname;
   const mount = new URL(baseURI).pathname;
-  return page.startsWith(mount) ? decodeURIComponent(page.slice(mount.length)).replace(/\/+$/, '') : '';
+  if (!page.startsWith(mount)) return '';
+  const rest = page.slice(mount.length);
+  try {
+    return decodeURIComponent(rest).replace(/\/+$/, '');
+  } catch {
+    return rest.replace(/\/+$/, ''); // a malformed escape: no page has that name
+  }
 }

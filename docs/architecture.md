@@ -564,11 +564,22 @@ Numbered by slice, so slices built side by side never collide.
   `background`.
 - **F1b.2. The style rules are a check, not a convention.**
   `ui/tools/style.ts` runs in `check.sh`: no color literal outside
-  `tokens.css`, no font size outside the six styles, no faded text. Text
-  colors must be opaque tokens; `opacity` under 1 or a dimming filter
-  needs a `/* not text: … */` comment saying what it dims, because the
-  review's `measure.js` reads a text's own color and cannot see either.
-  Disabled is a quieter surface and a reason, never faded words.
+  `tokens.css`, no font size outside the six styles, no faded text.
+  - A font size or line height names a `--type-…` token that exists in
+    `tokens.css`, and only `tokens.css` declares one (or a `--weight-…`,
+    `--text` or `--display`). A family is `var(--text)` or
+    `var(--display)`; a weight is one of the three `--weight-…` tokens.
+  - Text colors must be opaque tokens. A text token (`--t1`, `--step-t1`,
+    `--dis-text`, …) is redefined in a scope only as another text token.
+    `opacity` under 1 or a dimming filter needs a `/* not text: … */`
+    comment saying what it dims, because the review's `measure.js` reads a
+    text's own color and cannot see either. The escape is on trust: a
+    slice review runs `grep -rn 'not text' ui/src` and reads each one.
+  - A color from data is built with `cssColor()` (`ui/src/styles/color.ts`,
+    the one file allowed a color function) and reaches CSS through a
+    custom property. A gradient of fixed colors, such as a hue wheel,
+    is a token in `tokens.css`.
+  - Disabled is a quieter surface and a reason, never faded words.
 - **F1b.3. No `font` shorthand.** It resets `font-feature-settings`, and
   with them the tabular numbers the page turns on. The six styles in
   `type.module.css` are longhands; a component uses a class or
@@ -577,13 +588,49 @@ Numbered by slice, so slices built side by side never collide.
   their own releases (`ui/third_party/fonts/README.md`), loaded with
   `url()` only, never `local()`, so every device draws the same letters
   and no request leaves the host. Inter is split by `unicode-range` into a
-  Latin file and a rest file, so a first load fetches about 21 kB per
+  Latin file and a rest file, so a first load fetches about 22 kB per
   weight; Red Hat Display, whose license reserves its name, is shipped
   unmodified. Three weights: Inter 400 and 600, Red Hat Display 700.
 - **F1b.5. Type in rem, spacing in px.** The six styles scale with the
   user's text size; the layout's spacing does not. Under reduced motion
   every duration token is `0s` and pressed does not scale, so code must
   not wait for a `transitionend` that will not come.
+- **F1b.6. Mockup sizes outside the six.** The mockups' components use
+  14, 16 and 18 px, and some pages larger display sizes; the build uses
+  the six styles only. Map each to the style with the **same line
+  height**, so no row, button or card changes height and only text widths
+  move. The controls kit (F6) builds these; its review compares widths
+  with `d-states.png` and accepts a few pixels, never a height:
+
+  | Mockup | Where | Build as |
+  |---|---|---|
+  | 600 16/20 | the 52 px button (`.btn`) | `b` size and line (15/20), semibold |
+  | 600 14 | the 36 px button (`.btn.sm`) | `m` (13/18), semibold, like a chip |
+  | 600 14/18 | a favorite (`.fv`); a list row's name (`.lrow .nm`) | `m`, semibold |
+  | 400 13/16 | a list row's second line (`.lrow .sub`) | `m` |
+  | 400 14/18 | a look on one line, the red line, the command bar, a look card's second line | `m`, in `--t1` where the mockup has it |
+  | 600 16/22 | a look card's name (`.lk .nm`) | `h` (17/22) |
+  | 400 14/22 | "on Porch" beside it (`.lk .on`) | `m`, on the card's 24 px row |
+  | 700 16/22 display | a card's percentage (`.lk .br .pct`) | `h` size and line, with `.num` |
+  | 700 18/22 display | the brand | `h` size and line in the display face, bold |
+  | 500, any size | `.over`, `.sgrid .al`, seven pages | 400, or 600 where it is a label |
+  | 20/24, 24/28, 26/30 display | try-on, Health and state-sheet titles | `d2` (22/28) |
+  | 34/36 display | Calibrate | `d1` (30/34) |
+
+  Any style may be set in any of the three weights and either family;
+  12 px text that is not a capital label uses the `cap` size and line
+  without its case and tracking. Two lines of the stack's names (D1b)
+  fit their 34 px row with `line-height: 1`, which the rule allows.
+  Eyes up's 96 px and 44 px numbers (P6b) need a named exception: a new
+  size in `tokens.css`, with `tokens.test.ts` changed and the reason
+  written there, decided in that slice and never in a component.
+- **F1b.7. Tokens F6 still has to place.** The mockups' control heights
+  (52, 44 and 36 px buttons, a 32 px chip, 40 and 52 px rows), icon sizes
+  (18, 22 and 26 px at a 1.75 stroke), and the state treatments of a
+  picture of light (grayscale at half opacity when disabled or stale, a
+  covered cell at half, a not-wired cell's dots at 0.32, a ribbon's glow
+  at 0.38) are not tokens yet. F6 makes them tokens or writes them with a
+  `not text:` comment.
 
 ### Output-relative indices
 
