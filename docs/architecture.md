@@ -1087,7 +1087,12 @@ Numbered by slice, so slices built side by side never collide.
   moved into the kit unchanged in behavior; its down arrow is the kit's
   icon button, and its panel, a scroller Chrome makes a Tab stop, shows
   the ring inside its edge. `SheetFrame` draws the panel in place for
-  `/kit`. Nothing builds a second sheet.
+  `/kit`. Nothing builds a second sheet. The other things that open over
+  a screen are `kit/Overlays.tsx`: a menu (React Aria's `MenuTrigger`;
+  an action that cannot be done is disabled with its reason as its
+  second line), a tip on pointer-over and focus, the confirmation that
+  asks first (a modal; Escape is the way out) and a task screen's top.
+  Each draws inside a `GateRegion`, so it goes stale with the screen.
 
 - **F6.5. Sliders are native ranges, ringed outside what is painted.**
   The slider, the speed slider and the brightness strip are each an

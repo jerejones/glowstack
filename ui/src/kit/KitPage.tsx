@@ -33,6 +33,7 @@ import { TextField } from './TextField.tsx';
 import { ContextLine, Notice, Tag } from './Notes.tsx';
 import { AddRow, ProgressRing, Skeleton, Tile } from './Parts.tsx';
 import { Tab } from '../phone/TabBar.tsx';
+import { ConfirmDialog, Menu, TaskTop, Tip } from './Overlays.tsx';
 import type { Demo } from './control.tsx';
 import { Specimen } from '../styles/Specimen.tsx';
 import { Heading } from '../app/Screens.tsx';
@@ -516,6 +517,54 @@ function Notes() {
   );
 }
 
+
+function Overlays() {
+  const [did, setDid] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
+  return (
+    <Section id="kit-overlays" title="Menus, tips, asking first, a task screen’s top" intro="A menu says what it is on, then its actions; an action that cannot be done says why on its second line. A tip is shown on pointer-over and on keyboard focus, and is never the only place a thing is said.">
+      <div className={s.line}>
+        <Menu
+          label="More for Hearth glow"
+          title="Hearth glow, on Porch"
+          actions={[
+            { id: 'save', label: 'Save as a look', icon: 'save' },
+            { id: 'top', label: 'Move to the top', icon: 'layers', says: 'It goes on top of everything' },
+            { id: 'off', label: 'Take off', icon: 'x', disabled: 'Nothing is on here' },
+          ]}
+          onAction={(id) => setDid(id === 'save' ? 'Chose “Save as a look”.' : 'Chose “Move to the top”.')}
+        />
+        <Tip tip="Lanterns drifting past the far cart gate">
+          <Button tone="quiet" size="sm">
+            Lanterns drifting…
+          </Button>
+        </Tip>
+        <Button tone="quiet" size="md" onPress={() => setAsking(true)}>
+          Restore original
+        </Button>
+      </div>
+      <p className={text.m} aria-live="polite">
+        {did ?? 'Open the menu with the button, or Enter on it; the arrows move and Escape closes it.'}
+      </p>
+      <ConfirmDialog
+        open={asking}
+        title="Restore the original?"
+        confirm="Restore original"
+        onCancel={() => setAsking(false)}
+        onConfirm={() => {
+          setAsking(false);
+          setDid('Restored. Undo takes it back.');
+        }}
+      >
+        Hearth glow goes back to how the config file has it. The version changed here is kept, so Undo takes it back.
+      </ConfirmDialog>
+      <div className={s.taskDemo}>
+        <TaskTop title="Plum dusk" sub="on Porch, Tower" onClose={() => setDid('Left the task.')} end={<Button tone="quiet" size="sm" icon="undo">Undo</Button>} />
+      </div>
+    </Section>
+  );
+}
+
 function Icons() {
   return (
     <Section id="kit-icons" title="Icons and travel pictograms" intro="One family: a 24 px grid, a 1.75 px stroke, round ends. Each of the six ways a pattern travels has its own pictogram.">
@@ -575,6 +624,7 @@ export default function KitPage() {
       <Choices />
       <Rows />
       <Notes />
+      <Overlays />
       <Sheets />
       <Icons />
       <Specimen />

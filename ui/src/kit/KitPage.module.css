@@ -188,3 +188,7 @@
   display: flex;
   width: 100%;
 }
+
+.taskDemo {
+  max-width: 480px;
+}

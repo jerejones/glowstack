@@ -286,3 +286,36 @@ test('chosen and focused look different side by side, and both show at once', { 
     await ctx.close();
   }
 });
+
+test('a menu, a tip and a question each open from the keyboard and give focus back', { skip }, async () => {
+  const { ctx, page } = await open(DESK);
+  try {
+    const more = page.getByRole('button', { name: 'More for Hearth glow' });
+    await more.focus();
+    await page.keyboard.press('Enter');
+    const menu = page.getByRole('menu', { name: 'More for Hearth glow' });
+    await menu.waitFor();
+    const off = page.getByRole('menuitem', { name: /Take off/ });
+    assert.equal(await off.getAttribute('aria-disabled'), 'true', 'an action that cannot be done now is disabled');
+    assert.match(await off.innerText(), /Nothing is on here/, 'and says why');
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'detached' });
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'More for Hearth glow', null, { timeout: 2000 });
+
+    await page.keyboard.press('Tab'); // to the button with a tip
+    const tip = page.getByRole('tooltip');
+    await tip.waitFor();
+    assert.equal(await tip.innerText(), 'Lanterns drifting past the far cart gate');
+
+    const restore = page.getByRole('button', { name: 'Restore original' });
+    await restore.focus();
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Restore the original?' });
+    await dialog.waitFor();
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+    await page.waitForFunction(() => document.activeElement?.textContent === 'Restore original', null, { timeout: 2000 });
+  } finally {
+    await ctx.close();
+  }
+});
