@@ -19,8 +19,8 @@ export const SCREENS = Object.freeze([
   ...WIDTHS.flatMap((w) => w.edges.flatMap((e) => EDGE_SETTINGS.map((s) => label(e.width, s)))),
   ...BOOT.map((b) => label(b.width, b.setting)),
 ]);
-/** Every load, by its label: errors and font files are collected per load. */
-export const LOADS = Object.freeze(WIDTHS.map((w) => label(w.width)));
+/** Every load, by its label: errors and font files are collected per load, the two loads under settings from the start marked as such. */
+export const LOADS = Object.freeze([...WIDTHS.map((w) => label(w.width)), ...BOOT.map((b) => label(b.width) + ' · from load')]);
 
 const where = (pred) => SCREENS.filter(pred);
 const widthOf = (l) => Number(l.split(' ')[0]);
@@ -59,7 +59,8 @@ const SHRINK_AT_320 = '<style>@media (max-width: 320px) { body { min-width: 1000
 
 /**
  * The rows. expect maps each check to the screen labels it must be found
- * at, exactly; errors and restFonts are found per load (LOADS).
+ * at, exactly; errors and restFonts are found per load (LOADS). A row with
+ * bare: true is its HTML alone, without the clean page around it.
  */
 export const PLANTS = {
   // Sound pages: nothing to report anywhere.
@@ -80,10 +81,13 @@ export const PLANTS = {
     expect: {}, html: '<div style="margin: 40px 0"><span style="display: inline-block; transform: rotate(10deg)">Words turned a little</span></div><div style="margin: 40px 0"><span style="display: inline-block; rotate: 180deg">Words upside down</span></div>',
   },
   cleanHidden: { // r2, S2: hidden words, and a hidden sibling over them
-    expect: {}, html: '<div><p style="visibility: hidden">Hidden words</p><p>Shown words</p><p style="visibility: hidden; margin-top: -1.4em">Hidden words over them</p></div>',
+    expect: {}, html: '<p style="visibility: hidden; color: #111; font-size: 10px">Hidden words, small and dark</p><div style="position: relative"><p>Shown words</p><p style="visibility: hidden; position: absolute; top: 0; left: 0; margin: 0; color: #111">Hidden words over them</p></div>',
   },
   cleanBottomBar: { // r2, S2: words running under a bar at the bottom, which scrolling uncovers
     expect: {}, html: `<div>${'<p>A line of words in a long page</p>'.repeat(60)}</div><div style="position: fixed; left: 0; right: 0; bottom: 0; height: 60px; background: #222"></div>`,
+  },
+  cleanInline: { // r3, M1: a word with its own background inside a paragraph; every word reads well
+    expect: {}, html: '<p style="background: white; color: black">Read <span style="background: black; color: white">this</span> now</p>',
   },
   calm: { // motion that stops under reduced motion, and light that does not
     expect: {}, html: '<p class="calm">Moving words that stop under reduced motion.</p><div data-light><div class="spin" aria-hidden="true"></div></div>',
@@ -100,12 +104,20 @@ export const PLANTS = {
     html: SHRINK_AT_320 + '<p style="width: 280px; background: linear-gradient(90deg, #101010, #b0b0b0)">Light words over a gradient that turns light</p>',
   },
 
+  shrunkStyle: { // r3: where the pixels are not read, measure.js's style estimate still decides
+    expect: { sideways: atWidths(320), contrast: EVERYWHERE },
+    html: SHRINK_AT_320 + '<p style="color: #555">Dim words on a page shrunk at 320</p>',
+  },
+
   // Clipped and hidden words.
   clipped: { expect: { clipped: EVERYWHERE }, html: '<p style="width: 60px; overflow: hidden; white-space: nowrap">A sentence that does not fit</p>' },
   ellipsis: { expect: { clipped: EVERYWHERE }, html: '<p style="width: 60px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis">A sentence that does not fit</p>' }, // r1
   clamp: { expect: { clipped: EVERYWHERE }, html: '<p style="width: 120px; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden">A sentence of several words that wraps to more lines</p>' }, // r1
   clipped130: { expect: { clipped: AT_130 }, html: '<p style="width: 230px; overflow: hidden; white-space: nowrap; font-size: 1rem">Fits at one hundred percent</p>' }, // r1
   clipPath: { expect: { clipPath: EVERYWHERE }, html: '<p style="clip-path: inset(0 75% 0 0)">Only the first quarter of these words shows</p>' }, // r2, S2
+  clipPathAncestor: { // r3, M2: inline words inside a block whose clip path cuts them
+    expect: { clipPath: EVERYWHERE }, html: '<div style="clip-path: inset(0 75% 0 0)"><span>Only the first quarter of these words shows</span></div>',
+  },
   stickyTop: { // r2, S2: a bar over the top of the first words as the page loads
     expect: { occluded: EVERYWHERE },
     html: '<div style="position: sticky; top: 0; height: 40px; background: #333"></div><p style="margin-top: -30px">Words a bar at the top covers</p>',
@@ -127,6 +139,9 @@ export const PLANTS = {
   canvas: { expect: { contrast: EVERYWHERE }, html: `<div class="stage"><canvas class="white" width="300" height="40"></canvas><p class="on">White words over a white canvas</p></div>${paint('white', '#fff')}` }, // r1, M3
   image: { expect: { contrast: EVERYWHERE }, html: `<div class="stage"><img src="${whiteSvg}" alt=""><p class="on">White words over a white picture</p></div>` }, // r2
   layer: { expect: { contrast: EVERYWHERE }, html: '<div class="stage"><div class="layer" style="background: #fff; pointer-events: none"></div><p class="on">White words over a white layer that takes no pointer events</p></div>' }, // r2, M2
+  inline: { // r3, M1: the paragraph's own words are too light; the word with its own background reads well
+    expect: { contrast: EVERYWHERE }, html: '<p style="background: white; color: #aaa">Read <span style="background: black; color: white">this</span> now</p>',
+  },
   pseudo: { expect: { contrast: EVERYWHERE }, html: '<style>.ps { position: relative; } .ps::before { content: ""; position: absolute; inset: 0; background: #fff; z-index: -1; }</style><div class="stage" style="isolation: isolate"><p class="on ps">White words over a white pseudo-element</p></div>' },
 
   // Faded, filtered, scaled, small.
@@ -153,6 +168,10 @@ export const PLANTS = {
 
   // Controls.
   target: { expect: { targets: EVERYWHERE }, html: '<button class="c" style="min-width: 0; min-height: 0; width: 20px; height: 20px">x</button>' },
+  targetMid: { // r3: a 30 px control everywhere is small for a phone and enough at a desk
+    expect: { targets: atWidths(320, 390, 768, 899) },
+    html: '<button class="c" style="min-width: 0; min-height: 0; width: 30px; height: 30px">x</button>',
+  },
   targetPhone: { // r1: 30 px only below 900
     expect: { targets: atWidths(320, 390, 768, 899) },
     html: '<style>@media (max-width: 899px) { .t30 { min-width: 0; min-height: 0; width: 30px; height: 30px; } }</style><button class="c t30">x</button>',
@@ -164,6 +183,18 @@ export const PLANTS = {
 
   // Motion, colors, fonts, errors.
   moving: { expect: { motion: REDUCED }, html: '<p class="spin" style="width: auto; height: auto; background: none">Words that keep moving</p>' }, // r1, S2
+  movingCanvas: { // r3, M2: a canvas a style moves, outside [data-light]
+    expect: { motion: REDUCED }, html: '<canvas class="spin" width="8" height="8"></canvas>',
+  },
+
+  // Screens that are not ready when measured (r3, N2).
+  delayed: { // everything arrives 1.5 s after the load; the defect in it must still be found
+    bare: true, expect: { smallText: EVERYWHERE },
+    html: '<main id="late"></main><script>setTimeout(() => { document.getElementById("late").innerHTML = "<h1>Late</h1><p style=\\"font-size: 11px\\">Small words that came late</p>"; }, 1500)</script>',
+  },
+  empty: { // nothing ever arrives: the screen is incomplete, not clean
+    bare: true, expect: { incomplete: EVERYWHERE }, html: '<main></main>',
+  },
   rest: { expect: { restFonts: LOADS }, html: '<p style="font-family: Rest">Ж</p>' },
   error: { expect: { errors: LOADS }, html: '<script>console.error("planted")</script>' },
 };

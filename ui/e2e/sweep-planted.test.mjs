@@ -22,9 +22,14 @@ import { findings, sweep } from './sweep/sweep.mjs';
 const pw = playwright();
 const skip = pw ? false : 'PLAYWRIGHT is not set';
 
-const page = (body) => `<!doctype html><html lang="en"><meta charset="utf-8">
+const page = (plant) => `<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Planted</title>
-<style>${STYLE}</style><main id="top">${CLEAN}${body}</main>`;
+<style>${STYLE}</style>${plant.bare ? plant.html : `<main id="top">${CLEAN}${plant.html ?? ''}</main>`}`;
+
+// PLANTS_ONLY=a,b runs those rows alone: for proving that a change to the
+// sweep turns a row red, in seconds. scripts/check.sh runs them all.
+const ONLY = process.env.PLANTS_ONLY ? process.env.PLANTS_ONLY.split(',') : null;
+const RUN = Object.entries(PLANTS).filter(([n]) => !ONLY || ONLY.includes(n));
 
 let server, base, browser;
 before(async () => {
@@ -39,7 +44,7 @@ before(async () => {
     const plant = PLANTS[req.url.slice(1)];
     if (!plant) { res.writeHead(404).end(); return; }
     res.writeHead(200, { 'content-type': 'text/html' });
-    res.end(page(plant.html ?? ''));
+    res.end(page(plant));
   });
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -52,7 +57,7 @@ after(async () => {
 
 let rows;
 async function swept() {
-  rows ??= findings(await sweep(browser, base, Object.keys(PLANTS).map((n) => '/' + n), { settleMs: 100 }));
+  rows ??= findings(await sweep(browser, base, RUN.map(([n]) => '/' + n), { settleMs: 100 }));
   return rows;
 }
 
@@ -63,7 +68,7 @@ function found(route, all) {
   return out;
 }
 
-for (const [name, plant] of Object.entries(PLANTS)) {
+for (const [name, plant] of RUN) {
   const checks = Object.keys(plant.expect);
   test(checks.length ? `${name}: ${checks.join(' and ')}, at exactly the listed screens, and nothing else` : `${name}: nothing, anywhere`, { skip }, async () => {
     const want = Object.fromEntries(Object.entries(plant.expect).map(([c, at]) => [c, [...at].sort()]));
@@ -71,12 +76,18 @@ for (const [name, plant] of Object.entries(PLANTS)) {
   });
 }
 
-test('the faded text is judged at the contrast it ends up with', { skip }, async () => {
+test('the faded text is judged at the contrast it ends up with', { skip: skip || (ONLY && !ONLY.includes('faded')) }, async () => {
   const row = (await swept()).find((r) => r.route === '/faded');
   assert.match(row.detail, /at opacity 0\.4, ends at [\d.]+ to 1 \(#\w+ on #101010\), needs 4\.5/);
 });
 
-test('contrast over a canvas is read from its pixels, not from the box around it', { skip }, async () => {
+test('contrast over a canvas is read from its pixels, not from the box around it', { skip: skip || (ONLY && !ONLY.includes('canvas')) }, async () => {
   const row = (await swept()).find((r) => r.route === '/canvas');
   assert.match(row.detail, /1\.13 to 1 at its worst pixel, needs 4\.5 \(#f0f0f0 on #ffffff/);
+});
+
+test('in a paragraph with a word on its own background, only the paragraph\'s own words are judged against the paragraph', { skip: skip || (ONLY && !ONLY.includes('inline')) }, async () => {
+  const found = (await swept()).filter((r) => r.route === '/inline');
+  assert.deepEqual(found.map((r) => r.detail.split(' ')[0]), ['`p`'], JSON.stringify(found));
+  assert.match(found[0].detail, /2\.3\d to 1 at its worst pixel, needs 4\.5 \(#aaaaaa on #ffffff/);
 });

@@ -17,7 +17,7 @@
 // cli.mjs (a running instance, some routes, for the inner loop).
 
 import { availableParallelism } from 'node:os';
-import { focusState, hideTexts, inspect, showTexts, THRESHOLDS as T, worstBehind } from './inspect.mjs';
+import { focusState, hideTexts, inspect, ready, showTexts, THRESHOLDS as T, worstBehind } from './inspect.mjs';
 
 /**
  * The widths, as plan 3.5 names them, each a fresh load. The phone widths
@@ -61,6 +61,7 @@ export const BOOT = Object.freeze([
 /** The checks that fail the sweep, in the order the report lists them. contrastUnknown is information. */
 export const CHECKS = Object.freeze([
   ['failed', 'Did not load'],
+  ['incomplete', 'Not measured: the screen had nothing on it, or had not settled'],
   ['errors', 'Errors'],
   ['sideways', 'Scrolls sideways'],
   ['clipped', 'Clipped text'],
@@ -241,11 +242,17 @@ export async function measureLoad(browser, base, route, w, { settings = SETTINGS
   try {
     await page.goto(base + route, { waitUntil: 'load', timeout: 20_000 });
     await page.waitForTimeout(settleMs); // let the first state and frames arrive, as measure.js does
+    // Then until the page shows something and holds still, within a bound:
+    // a screen measured before it has rendered is incomplete, never clean.
+    const shown = await page.evaluate(ready, T);
     const measure = async (width, minTarget, setting) => {
       await page.emulateMedia({ reducedMotion: setting.motion });
       await page.evaluate((s) => { document.documentElement.style.fontSize = s === 1 ? '' : `${s * 100}%`; }, setting.text);
       await settle(page);
       const screen = { width, setting, ...(await page.evaluate(inspect, { minTarget, viewport: width, T })) };
+      screen.incomplete = [];
+      if (!entry.screens.length && !shown.ready) screen.incomplete.push({ why: shown.why });
+      else if (screen.textChecked + screen.contrastUnknown === 0 && screen.controls === 0) screen.incomplete.push({ why: 'no text and no control to measure' });
       // measure.js's own contrast list stays as its facts; the verdict replaces it.
       screen.styleContrast = screen.contrast;
       screen.textsRead = screen.texts.filter((t) => t.read).length;
@@ -337,6 +344,7 @@ const who = (i) => `\`${i.el}\`${i.text ? ' "' + i.text + '"' : ''}`;
 /** detail says what is wrong with one finding, as measure.js's report does, with the sweep's checks in the same voice. */
 const DETAIL = {
   failed: (i) => i.text,
+  incomplete: (i) => i.why,
   errors: (i) => `${i.kind}: ${i.text}`,
   sideways: (i) => `the page is ${i.pageWidth} px wide`,
   clipped: (i) => `${who(i)} needs ${i.needs} px, has ${i.has}${i.ellipsis ? ' (ends in an ellipsis)' : ''}`,
@@ -375,11 +383,11 @@ export function findings(result) {
     const key = check + '\0' + route + '\0' + (KEY[check] ? KEY[check](item) : item.el + '\0' + item.text + '\0' + (item.with ?? ''));
     let row = rows.get(key);
     if (!row) rows.set(key, (row = { check, route, detail: DETAIL[check](item), at: [], seen: [] }));
-    const l = label(at.width, at.setting);
+    const l = label(at.width, at.setting) + (at.boot ? ' · from load' : '');
     if (!row.at.includes(l)) { row.at.push(l); row.seen.push(at); }
   };
   for (const load of result.loads) {
-    const loadAt = { width: load.width, setting: null };
+    const loadAt = { width: load.width, setting: null, boot: !!load.boot };
     if (load.failed) add('failed', load.route, { text: load.failed }, loadAt);
     for (const e of load.errors) add('errors', load.route, e, loadAt);
     for (const f of load.restFonts) add('restFonts', load.route, f, loadAt);
@@ -405,7 +413,7 @@ export function findings(result) {
 function where(row, result) {
   const loads = result.loads.filter((l) => l.route === row.route);
   const byLoad = row.seen.every((x) => x.setting === null);
-  const widths = byLoad ? loads.map((l) => l.width) : [...new Set(loads.flatMap((l) => l.screens.map((x) => x.width)))];
+  const widths = [...new Set(byLoad ? loads.map((l) => l.width) : loads.flatMap((l) => l.screens.map((x) => x.width)))];
   const measured = (w) => loads.flatMap((l) => l.screens).filter((x) => x.width === w).map((x) => label(w, x.setting));
   const settingsText = (w, seen) => {
     const all = measured(w);

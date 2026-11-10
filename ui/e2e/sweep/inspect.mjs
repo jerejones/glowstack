@@ -75,6 +75,8 @@ export const THRESHOLDS = Object.freeze({
   scale: 0.99, //            a drawn-to-computed size ratio under this is scaled text
   overlapPx: 2, //           px both ways an overlap must exceed to count
   overlapShare: 0.25, //     and the share of the smaller box it must cover
+  readyStableMs: 300, //     ms a page's structure must hold still before it is first measured
+  readyCapMs: 8000, //       ms the sweep waits for that before reporting the screen incomplete
   // where across a text's box to look for something painted behind it
   behindPoints: Object.freeze([Object.freeze([0.5, 0.5]), Object.freeze([0.1, 0.5]), Object.freeze([0.9, 0.5])]),
 });
@@ -316,9 +318,12 @@ export function inspect({ minTarget, viewport, T }) {
       const axis = drawnX < T.scale && drawnY < T.scale ? '' : drawnX < drawnY ? ' across' : ' in height';
       out.scaled.push({ ...describe(e), px: size, drawn: Math.round(size * drawn * 100) / 100, axis });
     }
-    // A clip path can hide part of the words; a box of a pixel or two is the
-    // visually-hidden label pattern, as for clipped text.
-    if (clips.length && e.clientWidth > T.clipMinBox && e.clientHeight > T.clipMinBox) out.clipPath.push({ ...describe(e), clip: clips.join(' / ').slice(0, 80) });
+    // A clip path, the text's own or an ancestor's, can hide part of the
+    // words; a box of a pixel or two is the visually-hidden label pattern,
+    // as for clipped text. The drawn box is used, since an inline element
+    // has no client size.
+    const box = e.getBoundingClientRect();
+    if (clips.length && box.width > T.clipMinBox && box.height > T.clipMinBox) out.clipPath.push({ ...describe(e), clip: clips.join(' / ').slice(0, 80) });
     const cover = occludedBy(e);
     if (cover) { const c = describe(cover); out.occluded.push({ ...describe(e), by: c.el + (c.text ? ' "' + c.text + '"' : '') }); }
 
@@ -397,14 +402,15 @@ export function inspect({ minTarget, viewport, T }) {
   }
   // The sweep's own: under reduced motion nothing moves but the light. A
   // running animation of an element outside [data-light] (the picture of
-  // the house and what shows light) is a finding. Motion a script drives
+  // the house and what shows light) is a finding, a canvas included: the
+  // light is marked, not guessed. Motion a script drives
   // frame by frame is not an animation and is not seen.
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
     for (const a of document.getAnimations()) {
       if (a.playState !== 'running') continue;
       const t = a.effect && a.effect.target;
       const el = t instanceof Element ? t : t && t.element;
-      if (!el || el.closest('[data-light]') || el.tagName === 'CANVAS' || !visible(el)) continue;
+      if (!el || el.closest('[data-light]') || !visible(el)) continue;
       out.motion.push({ ...describe(el), name: a.animationName || a.transitionProperty || 'a script animation' });
     }
   }
@@ -416,6 +422,40 @@ export function inspect({ minTarget, viewport, T }) {
   // sweep compares with the window it asked for, which is stricter.
   const view = Math.min(innerWidth, window.visualViewport ? visualViewport.width : innerWidth, viewport || innerWidth);
   return { ...out, sideways: document.scrollingElement.scrollWidth > view + T.sidewaysSlack, pageWidth: document.scrollingElement.scrollWidth };
+}
+
+/**
+ * ready runs in the page before a load is first measured: it resolves when
+ * the page shows something (a visible text or control) and its structure
+ * (how many elements, texts and controls) has not changed for
+ * T.readyStableMs, or after T.readyCapMs with { ready: false } and why. A
+ * page that never settles is measured anyway and the screen is reported
+ * incomplete, never passed as clean.
+ */
+export async function ready(T) {
+  const controls = 'a[href], button, input, select, textarea, [role=button], [tabindex]';
+  const shape = () => {
+    let texts = 0;
+    for (const e of document.querySelectorAll('body *')) {
+      if (![...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
+      const r = e.getBoundingClientRect();
+      if (r.width >= T.minBox && r.height >= T.minBox) texts++;
+    }
+    return { all: document.querySelectorAll('body *').length, texts, controls: document.querySelectorAll(controls).length };
+  };
+  const start = performance.now();
+  let last = null, since = start;
+  for (;;) {
+    await new Promise((ok) => requestAnimationFrame(() => ok()));
+    const now = performance.now();
+    const s = shape();
+    const key = s.all + '/' + s.texts + '/' + s.controls;
+    if (key !== last) { last = key; since = now; }
+    if ((s.texts || s.controls) && now - since >= T.readyStableMs) return { ready: true, ms: Math.round(now - start) };
+    if (now - start >= T.readyCapMs) {
+      return { ready: false, why: s.texts || s.controls ? `still changing after ${T.readyCapMs} ms` : `nothing shown after ${T.readyCapMs} ms` };
+    }
+  }
 }
 
 /** focusState runs in the page after each Tab: what has focus, and whether it shows (measure.js's rule). */
@@ -431,7 +471,7 @@ export function focusState() {
 
 /**
  * hideTexts runs in the page: it makes every marked text, and everything
- * in them, transparent, and returns the rectangle each one's own words
+ * in them, transparent, and returns the fragments each one's own words
  * cover (null for one off the window), so one screenshot of the window is
  * what is behind all of them. With the page shrunk by a touch browser to
  * fit (a sideways finding already) the screenshot's pixels no longer line
@@ -443,27 +483,38 @@ export function hideTexts() {
   style.id = 'sweep-hide';
   style.textContent = '[data-sweep-behind], [data-sweep-behind] * { color: transparent !important; -webkit-text-fill-color: transparent !important; text-shadow: none !important; -webkit-text-stroke: 0 !important; transition: none !important; }';
   document.head.append(style);
+  // Each text's own fragments: one rectangle per line of each of its own
+  // text nodes, never one box around them all, so a child element between
+  // two of its runs (an inline span with its own background) and the gaps
+  // between lines are not taken for what is behind its words. Each is
+  // rounded inward to the pixels it covers whole, so the edge of a
+  // neighbor's background is not read either; a fragment under a pixel
+  // across keeps its center pixel.
+  const vv = window.visualViewport || { offsetLeft: 0, offsetTop: 0, width: innerWidth, height: innerHeight };
+  const inward = (q) => {
+    const x0 = q.left - vv.offsetLeft, y0 = q.top - vv.offsetTop, x1 = q.right - vv.offsetLeft, y1 = q.bottom - vv.offsetTop;
+    let l = Math.ceil(x0), t = Math.ceil(y0), r = Math.floor(x1), b = Math.floor(y1);
+    if (r <= l) { l = Math.floor((x0 + x1) / 2); r = l + 1; }
+    if (b <= t) { t = Math.floor((y0 + y1) / 2); b = t + 1; }
+    l = Math.max(0, l); t = Math.max(0, t); r = Math.min(vv.width, r); b = Math.min(vv.height, b);
+    return r > l && b > t ? { x: l, y: t, width: r - l, height: b - t } : null;
+  };
   const rects = {};
   for (const e of document.querySelectorAll('[data-sweep-behind]')) {
-    let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
+    const frags = [];
     for (const n of e.childNodes) {
       if (n.nodeType !== 3 || !n.textContent.trim()) continue;
       const range = document.createRange();
       range.selectNodeContents(n);
       for (const q of range.getClientRects()) {
-        l = Math.min(l, q.left); t = Math.min(t, q.top); r = Math.max(r, q.right); b = Math.max(b, q.bottom);
+        const f = inward(q);
+        if (f) frags.push(f);
       }
     }
-    // Client rectangles are in the layout viewport; the screenshot is of the
-    // visual one, which a touch browser can leave narrower and scrolled.
-    const vv = window.visualViewport || { offsetLeft: 0, offsetTop: 0, width: innerWidth, height: innerHeight };
-    l = Math.max(0, Math.floor(l - vv.offsetLeft)); t = Math.max(0, Math.floor(t - vv.offsetTop));
-    r = Math.min(vv.width, Math.ceil(r - vv.offsetLeft)); b = Math.min(vv.height, Math.ceil(b - vv.offsetTop));
-    rects[e.getAttribute('data-sweep-behind')] = r - l >= 1 && b - t >= 1 ? { x: l, y: t, width: r - l, height: b - t } : null;
+    rects[e.getAttribute('data-sweep-behind')] = frags.length ? frags : null;
   }
   // The screenshot is of the whole visible window: a clipped one came back
   // the wrong size after a touch browser's window was resized.
-  const vv = window.visualViewport || { width: innerWidth, height: innerHeight };
   return { rects, any: Object.values(rects).some(Boolean), width: vv.width, height: vv.height };
 }
 
@@ -476,7 +527,7 @@ export function showTexts() {
 /**
  * worstBehind runs in the page: given a PNG of the visible window with the
  * marked texts hidden (base64), the window's size in CSS pixels, and each
- * text's rectangle in it and its color, it returns for each the lowest contrast the text
+ * text's fragments in it and its color, it returns for each the lowest contrast the text
  * has over any pixel in its rectangle, and that pixel.
  */
 export async function worstBehind({ png, width, height, items }) {
@@ -492,16 +543,18 @@ export async function worstBehind({ png, width, height, items }) {
   const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
   const lum = (r, gg, b) => 0.2126 * f(r) + 0.7152 * f(gg) + 0.0722 * f(b);
   const hex = (v) => Math.round(v).toString(16).padStart(2, '0');
-  return { seen: items.map(({ rect, fg }) => {
-    const x = Math.floor(rect.x * k), y = Math.floor(rect.y * k);
-    const w = Math.max(1, Math.min(img.width - x, Math.ceil(rect.width * k))), h = Math.max(1, Math.min(img.height - y, Math.ceil(rect.height * k)));
-    const d = g.getImageData(x, y, w, h).data;
+  return { seen: items.map(({ rect: frags, fg }) => {
     let worst = Infinity, at = null;
-    for (let i = 0; i < d.length; i += 4) {
-      const r = fg.r * fg.a + d[i] * (1 - fg.a), gg = fg.g * fg.a + d[i + 1] * (1 - fg.a), b = fg.b * fg.a + d[i + 2] * (1 - fg.a);
-      const l1 = lum(r, gg, b), l2 = lum(d[i], d[i + 1], d[i + 2]);
-      const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
-      if (ratio < worst) { worst = ratio; at = [d[i], d[i + 1], d[i + 2]]; }
+    for (const rect of frags) {
+      const x = Math.floor(rect.x * k), y = Math.floor(rect.y * k);
+      const w = Math.max(1, Math.min(img.width - x, Math.round(rect.width * k))), h = Math.max(1, Math.min(img.height - y, Math.round(rect.height * k)));
+      const d = g.getImageData(x, y, w, h).data;
+      for (let i = 0; i < d.length; i += 4) {
+        const r = fg.r * fg.a + d[i] * (1 - fg.a), gg = fg.g * fg.a + d[i + 1] * (1 - fg.a), b = fg.b * fg.a + d[i + 2] * (1 - fg.a);
+        const l1 = lum(r, gg, b), l2 = lum(d[i], d[i + 1], d[i + 2]);
+        const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+        if (ratio < worst) { worst = ratio; at = [d[i], d[i + 1], d[i + 2]]; }
+      }
     }
     // The ratio is returned whole: the caller compares, then rounds to show it.
     return at ? { ratio: worst, on: '#' + at.map(hex).join(''), color: '#' + [fg.r, fg.g, fg.b].map(hex).join('') } : null;

@@ -803,12 +803,13 @@ Numbered by slice, so slices built side by side never collide.
      controls on the thresholds (12 px, 4.56 to 1, a 44 px link), black
      words over a white canvas, picture or layer inside a black box,
      light words on a dark gradient, over a dark canvas and in a
-     `color-mix()` color, turned and upside-down words, hidden words,
-     words running under a bar at the bottom of a page that scrolls, and
-     motion that stops under reduced motion beside light that does not.
-     Rows: `clean`, `cleanCanvas`, `cleanImage`, `cleanLayer`,
-     `cleanPixels`, `cleanRotated`, `cleanHidden`, `cleanBottomBar`,
-     `calm`.
+     `color-mix()` color, a word with its own background inside a
+     paragraph, turned and upside-down words, hidden words (small and dark,
+     and over shown ones), words running under a bar at the bottom of a
+     page that scrolls, and motion that stops under reduced motion beside
+     light that does not. Rows: `clean`, `cleanCanvas`, `cleanImage`,
+     `cleanLayer`, `cleanPixels`, `cleanInline`, `cleanRotated`,
+     `cleanHidden`, `cleanBottomBar`, `calm`.
   2. A page wider than the window it was given is reported at every
      screen where it is wider, including where a touch browser widens its
      layout viewport to the page or shrinks the page to fit, which
@@ -817,8 +818,9 @@ Numbered by slice, so slices built side by side never collide.
   3. Text cut off by its own box is reported, whether by overflow, an
      ellipsis or a line clamp, and only at 130% when only 130% cuts it.
      Rows: `clipped`, `ellipsis`, `clamp`, `clipped130`.
-  4. Text under a `clip-path`, its own or an ancestor's, is reported (how
-     much it hides is not judged). Rows: `clipPath`.
+  4. Text under a `clip-path` is reported, whether the clip path is the
+     text's own or a block's around inline words (how much it hides is not
+     judged). Rows: `clipPath`, `clipPathAncestor`.
   5. Text something is drawn over as the page loads is reported: a bar
      at the top of the window, a panel, another text. Rows: `stickyTop`,
      `covered`, `overlap`.
@@ -828,12 +830,15 @@ Numbered by slice, so slices built side by side never collide.
      whatever painted them: a solid color, a color set by a script, a
      `color-mix()` color, a gradient (at 4.496 to 1, and large text at
      2.9998 to 1), a canvas, a picture, a layer that takes no pointer
-     events, a pseudo-element. The comparison is before any rounding.
-     Where a touch browser has shrunk the page, the pixels are not read
-     and the other screens still report it. Rows: `contrast`, `light`,
-     `runtime`, `mixOpaque`, `gradient`, `gradientEdge`,
-     `gradientLarge`, `canvas`, `image`, `layer`, `pseudo`,
-     `shrunkContrast`, `alpha`, `alpha20`, `mixAlpha`.
+     events, a pseudo-element. Only the pixels each line of the text's own
+     words covers are read, rounded inward, so a child's background
+     between its runs is not taken for its own. The comparison is before
+     any rounding. Where a touch browser has shrunk the page, the pixels
+     are not read: the other screens still report it, and on the shrunk
+     screen `measure.js`'s estimate from styles decides. Rows: `contrast`,
+     `light`, `runtime`, `mixOpaque`, `gradient`, `gradientEdge`,
+     `gradientLarge`, `canvas`, `image`, `layer`, `pseudo`, `inline`,
+     `shrunkContrast`, `shrunkStyle`, `alpha`, `alpha20`, `mixAlpha`.
   8. Faded text is reported whatever contrast it keeps: an opacity of its
      own or an ancestor's, or a color with alpha. Rows: `faded`,
      `fadedOwn`, `fadedAncestor`, `alpha`, `alpha20`, `alpha80`,
@@ -848,30 +853,40 @@ Numbered by slice, so slices built side by side never collide.
       when it starts under reduced motion, on the two loads made that way.
       Rows: `small`, `small11`, `smallAtBoot`.
   12. A control under 44 px at the phone widths, or 24 px at the desk
-      widths, is reported where it is that small. Rows: `target`,
-      `targetPhone`.
+      widths, is reported where it is that small, and a 30 px one only at
+      the phone widths. Rows: `target`, `targetPhone`, `targetMid`.
   13. A control with no name, a button or a link, is reported. Rows:
       `unnamed`, `unnamedLink`.
   14. A Tab stop with no visible ring is reported in every setting at
       every width, and only at 130% when only 130% loses it. Rows:
       `ring`, `ring130`.
-  15. Under reduced motion, a running animation outside `[data-light]` is
-      reported, at every screen measured under reduced motion. Rows:
-      `moving`, `calm`.
+  15. Under reduced motion, a running animation of anything outside
+      `[data-light]`, a canvas included, is reported, at every screen
+      measured under reduced motion. Rows: `moving`, `movingCanvas`,
+      `calm`.
   16. A font file outside the Latin set, and a console error, are
-      reported for every load. Rows: `rest`, `error`.
+      reported for every load, the two loads made under settings from the
+      start included. Rows: `rest`, `error`.
+  17. A screen is measured only once it has rendered: before a load is
+      first measured, the sweep waits, at most 8 s, until the page shows a
+      text or a control and its structure has held still for 300 ms. A
+      page whose content arrives late is measured with it; a screen with
+      no text and no control, or that has not settled in time, is
+      reported incomplete, which fails the run. Rows: `delayed`, `empty`.
 
   Not in the table, so not guaranteed: a text color the browser gives in
   a form nothing here reads is reported as such (no color has been found
   to plant), and every route's errors from failed and 4xx requests, as
   `measure.js` collects them.
 
-  `measure.js`'s own contrast check (from styles) is kept as it is and
+  `measure.js`'s own contrast check (from styles) is kept as it is, and
   its facts are the ones compared with `measure.js` (F4c.1); the sweep's
-  verdict is the pixel reading. Where pixels cannot be read (under an
-  open modal sheet, under something drawn over the words, on a page shrunk
-  to fit, or when a screenshot fails, which is itself a finding) the style
-  estimate stands.
+  verdict is the pixel reading, and the style estimate only where the
+  pixels are not read (guarantee 7, and F4c.6).
+
+  Each sentence was checked by removing what it claims, one change at a
+  time, and running its rows: each change turned a row red (F4c review
+  3's audit, listed in the slice's report).
 - **F4c.3. How the sweep runs, and what it costs.** Each route is loaded
   once per width in a fresh context, left 2.5 s as `measure.js` does,
   then measured in each of the four settings in place (the root font
@@ -906,8 +921,10 @@ Numbered by slice, so slices built side by side never collide.
   machine's threads, at least 2 and never more than 8, whatever
   `SWEEP_JOBS` asks for, and each page's context is closed before the
   next opens. In `check.sh` every end-to-end file starts its own server,
-  so no server sees more than eight from it. Against one shared server
-  (F3b's cap is 16 open sessions), one tool at a time leaves eight for
+  so no server sees more than eight from it; `check.sh` as a whole may
+  hold about 25 pages across its separate servers (the sweep's 8, the
+  planted table's 8 and the other end-to-end files'). Against one shared
+  server (F3b's cap is 16 open sessions), one tool at a time leaves eight for
   a developer's and a reviewer's browsers; the sweep and `shots.sh` run
   against the same server at once would take all sixteen, so run them
   one after the other there.
@@ -967,9 +984,13 @@ Numbered by slice, so slices built side by side never collide.
     test for something drawn over text hit-tests, so such a layer is not
     seen as a cover, and its pixels are read as if they were behind the
     words.
-  - **Text clipped by an ancestor's overflow** rather than its own box,
-    and **text under a modal sheet**, whose contrast is its style
-    estimate only.
+  - **Text clipped by an ancestor's overflow** rather than its own box.
+  - **The contrast of text under an open modal sheet or under something
+    drawn over it:** its pixels are not read, and its style estimate is
+    not proven by any row.
+  - **A page whose structure is still changing after 8 s** is reported
+    incomplete; one that shows a placeholder and keeps it still for
+    300 ms before its content arrives is measured as the placeholder.
   - **Text in a pseudo-element, a placeholder, an image or a canvas, or
     drawn in WebGL**, and `mix-blend-mode` (F1b.8).
   - **`measure.js`'s guesses:** an accessible name is guessed from
