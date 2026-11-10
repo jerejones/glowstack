@@ -50,8 +50,9 @@
 // (src/styles/color.ts, the one file allowed to write a color function).
 //
 // What these rules guarantee, and what they do not, is in
-// docs/architecture.md, decision F1b.8: they read what is written, and the
-// rendered sweep (ui/e2e/sweep, slice F4c) measures what is drawn.
+// docs/architecture.md, decision F1b.8: they read what is written; the
+// rendered sweep (slice F4c) reads the page's DOM and catches part of the
+// rest; canvas and WebGL are read by the slice's reviewer.
 //
 //   node tools/style.ts [path/to/ui]
 //

@@ -593,8 +593,19 @@ Numbered by slice, so slices built side by side never collide.
     `0xffb62e`. A gradient of fixed colors, such as a hue wheel, is a
     token in `tokens.css`.
   - `base.css` puts every bare element on the scale and in the tokens
-    (`small`, `h6`, `kbd`, a link, a placeholder, a disabled `select`, …);
-    an end-to-end test checks fifty of them as Chrome computes them.
+    (`small`, `h6`, `kbd`, a link, a placeholder, a disabled `select`, …)
+    and leaves a bare control with no surface of its own and `--real` as
+    its accent; an end-to-end test checks some sixty elements as Chrome
+    computes them. No italic is shipped, so `em`, `i`, `sub` and `sup`
+    draw as the text around them; emphasis is semibold.
+  - Living with the rules: a component may have props named `color`,
+    `fill` or `opacity` (`<Chip color="warn">`), since the attribute rule
+    reads elements (lowercase tags) only. A property named `style` on an object
+    (`look.style`) is fine; writing `el.style.x` or `el.style[…]` is not.
+    A number like `0x100000` that is not a color still reads as one;
+    write it in decimal. A transition's start state that fades words for
+    a moment (a sheet fading in) takes the comment and names the
+    transition: `/* not text: the sheet's entrance, --dur-sheet */`.
   - Disabled is a quieter surface and a reason, never faded words.
 - **F1b.3. No `font` shorthand.** It resets `font-feature-settings`, and
   with them the tabular numbers the page turns on. The six styles in
@@ -664,21 +675,29 @@ Numbered by slice, so slices built side by side never collide.
 - **F1b.8. Where the static rules stop.** The style rules and the
   dependency check read the source as written. They guarantee that no
   color, size, weight or family is written as a value outside
-  `tokens.css`, that text colors are opaque text or meaning tokens, that
-  every fade or filter says what it dims, that inline style is custom
-  properties only, and that nothing is imported or loaded from outside the
-  four packages and this host. They do not see what is computed at run
-  time (a value built in code, a style object passed through several
-  hands, a canvas or a shader), what CSS can do without naming a color or
-  a size (`zoom`, `transform: scale()`, `mix-blend-mode`, a mask over
-  words), nor what a deliberate workaround hides; each such case found is
-  a review finding, not a reason to grow the checker without end. The
-  backstop is the rendered sweep (`ui/e2e/sweep.test.mjs`, from slice
-  F4c): it visits every route at four widths, at 100% and 130% text, and
-  measures what is drawn, text size, contrast against what is actually
-  behind it, and faded text included. It should also assert
-  `restFonts()` is empty on every route that shows no user-typed text, so
-  no symbol in the copy costs a first load the 82 kB rest file.
+  `tokens.css`, that every `var()` names something that exists, that text
+  colors are opaque text or meaning tokens, that every fade or filter
+  says what it dims, that inline style is custom properties only, and
+  that nothing is imported or loaded from outside the four packages and
+  this host. What they do not see falls in two groups:
+  - **The rendered sweep catches** (`ui/e2e/sweep.test.mjs`, slice F4c,
+    which reads the page's DOM at four widths, at 100% and 130% text): a
+    size or color set on an element at run time, a bare element the reset
+    missed, text under 12 px, contrast against what is actually behind a
+    text, and text faded by an ancestor's `opacity`. It should also assert
+    `restFonts()` is empty on every route that shows no user-typed text,
+    and, cheaply, flag text under an ancestor's `filter` and text whose
+    drawn height is smaller than its computed size (`transform: scale()`,
+    `zoom`).
+  - **Neither sees**, so the slice review looks by name: text or color
+    drawn on a canvas or in WebGL (`ctx.font = '600 14px Inter'`,
+    `new Color('white')`), a fade by `filter` until the sweep checks it,
+    `mix-blend-mode`, and a mask over words. F4b's and any canvas slice's
+    reviewer greps `new Color(`, `.font =`, `globalAlpha` and
+    `mix-blend-mode`.
+
+  Each case found by deliberate effort is a review finding, not a reason
+  to grow the checker without end.
 
 ### Output-relative indices
 
