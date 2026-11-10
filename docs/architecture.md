@@ -479,7 +479,9 @@ Numbered by slice, so slices built side by side never collide.
 - **F1a.4. The first-load budget** is everything the built `index.html` makes
   the browser fetch before the page runs (the page, its module script,
   the modules Vite preloads with it and its stylesheets), gzipped: at
-  most 200 kB. Code behind `import()` does not count.
+  most 200 kB. Code behind `import()` does not count. Since F1b it also
+  counts every font file those stylesheets give for Latin text, at its
+  size on disk.
 - **F1a.5. End-to-end tests and `dev.sh` never write to `examples/`.** Each
   copies the site's data folder into a temporary directory and deletes
   it afterwards. They pick free ports at start, so several runs can
@@ -553,6 +555,35 @@ Numbered by slice, so slices built side by side never collide.
   built from. A site document that can't be encoded (a NaN in the
   config, say) answers 500 `site_unencodable` and is logged once per
   generation.
+- **F1b.1. One file of tokens.** Every color, type size, spacing step,
+  radius and duration is a custom property in `ui/src/styles/tokens.css`,
+  ported from the mockup system (`ui.css`, `desk.css`) with its names.
+  Nothing else writes a color or a font size; a component names a token.
+  A color that comes from data (a look's own colors) reaches CSS through
+  a custom property set inline, never as an inline `color` or
+  `background`.
+- **F1b.2. The style rules are a check, not a convention.**
+  `ui/tools/style.ts` runs in `check.sh`: no color literal outside
+  `tokens.css`, no font size outside the six styles, no faded text. Text
+  colors must be opaque tokens; `opacity` under 1 or a dimming filter
+  needs a `/* not text: … */` comment saying what it dims, because the
+  review's `measure.js` reads a text's own color and cannot see either.
+  Disabled is a quieter surface and a reason, never faded words.
+- **F1b.3. No `font` shorthand.** It resets `font-feature-settings`, and
+  with them the tabular numbers the page turns on. The six styles in
+  `type.module.css` are longhands; a component uses a class or
+  `composes:` one.
+- **F1b.4. The fonts ship with the app.** Inter and Red Hat Display, from
+  their own releases (`ui/third_party/fonts/README.md`), loaded with
+  `url()` only, never `local()`, so every device draws the same letters
+  and no request leaves the host. Inter is split by `unicode-range` into a
+  Latin file and a rest file, so a first load fetches about 21 kB per
+  weight; Red Hat Display, whose license reserves its name, is shipped
+  unmodified. Three weights: Inter 400 and 600, Red Hat Display 700.
+- **F1b.5. Type in rem, spacing in px.** The six styles scale with the
+  user's text size; the layout's spacing does not. Under reduced motion
+  every duration token is `0s` and pressed does not scale, so code must
+  not wait for a `transitionend` that will not come.
 
 ### Output-relative indices
 
@@ -822,9 +853,12 @@ beside it: the page at `/v2/`, its API under `/api/ui/v1/`, and the live
 map and `/api/v1/` unchanged.
 
 - **The front end** is `ui/`: `src/` is the app (`main.tsx` boots it,
-  `api/` talks to the server), `tools/` holds build checks, `e2e/` the
+  `api/` talks to the server, `styles/` holds the tokens, the base
+  styles, the six type styles and, at `/v2/kit` until the controls kit
+  arrives, a specimen of them), `tools/` holds build checks, `e2e/` the
   browser tests, `types/` the few Node declarations the tests and tools
-  use. Runtime dependencies are exactly `react`, `react-dom`,
+  use, `third_party/fonts/` the shipped fonts, `icons/` the app icon's
+  sources (`tools/icons.mjs` draws the PNGs in `public/`). Runtime dependencies are exactly `react`, `react-dom`,
   `react-aria-components` and `three`; dev dependencies are `typescript`,
   `vite`, `@vitejs/plugin-react` and the three `@types` packages.
 - **Build.** `npm --prefix ui run build` writes `internal/uiapi/static/app`,
@@ -860,7 +894,7 @@ map and `/api/v1/` unchanged.
   generated file. A `ts:"…"` tag on a field names a narrower TypeScript
   type for the same JSON (a union of strings, a tuple).
 - **Checks.** `scripts/check.sh` runs everything: license headers, the
-  front end's type check, unit tests (`node --test` on
+  front end's dependency limit, type check, style rules, unit tests (`node --test` on
   `ui/{src,tools}/**/*.test.ts`), build and first-load budget, `go vet`,
   `go test -race`, the compatibility test (always uncached: it builds both
   binaries itself, so Go's test cache can't see a change), the live
