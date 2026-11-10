@@ -7,10 +7,12 @@
 #
 #   scripts/check.sh
 #
-# It runs, stopping at the first failure:
+# It installs the front end's dependencies when they are missing or stale,
+# then runs, stopping at the first failure:
 #
-#   license headers, go vet, go test -race (python-wled included) and the
-#   old page's Node tests.
+#   license headers, the front end's type check, unit tests, build and
+#   first-load budget, go vet, go test -race (python-wled included) and
+#   the old page's Node tests.
 #
 # Its last line says what it skipped and, separately, what is not
 # installed. Nothing should be skipped in a review run:
@@ -32,6 +34,18 @@ run() {
   "$@"
 }
 
+# The front end's dependencies, installed exactly from the lockfile when
+# node_modules is missing or was installed from another lockfile.
+ui_deps() {
+  local want have=''
+  want=$(sha256sum ui/package-lock.json | cut -d' ' -f1)
+  [[ -f ui/node_modules/.lock-sha256 ]] && have=$(<ui/node_modules/.lock-sha256)
+  if [[ $want != "$have" ]]; then
+    npm --prefix ui ci --no-audit --no-fund
+    echo "$want" >ui/node_modules/.lock-sha256
+  fi
+}
+
 # Whether a python with python-wled is there, found the way the Go test
 # finds it.
 have_pywled() {
@@ -43,6 +57,11 @@ have_pywled() {
 }
 
 run 'license headers' scripts/check-license-headers.sh --all
+run 'front end: dependencies' ui_deps
+run 'front end: type check' npm --prefix ui run --silent typecheck
+run 'front end: unit tests' npm --prefix ui run --silent test
+run 'front end: build' npm --prefix ui run --silent build -- --logLevel warn
+run 'front end: first-load budget' node ui/tools/first-load.ts
 run 'go vet' go vet ./...
 have_pywled || skipped+=('python-wled (no python with python-wled; see the top of this script)')
 run 'go test -race' go test -race ./...

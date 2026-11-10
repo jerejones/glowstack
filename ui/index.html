@@ -1,0 +1,22 @@
+<!doctype html>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this
+   - file, You can obtain one at https://mozilla.org/MPL/2.0/. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <!-- uiapi rewrites these two tags for each request: <base> to the
+       - relative path back to the mount, the meta to the relative path from
+       - the mount to the API. Every URL in the page resolves against them. -->
+    <base href="./">
+    <meta name="glowstack-api" content="../api/ui/v1/">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="color-scheme" content="light dark">
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+    <title>Glowstack</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./src/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,53 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Boot. For now (slice F1a) this only proves the page and the API reach
+// each other through relative URLs: it asks the server who it is and says
+// so. The session, the socket and the shells come in later slices.
+import { StrictMode, useEffect, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { apiURL, pageAPIBase } from './api/base.ts';
+import type { ServerInfo } from './api/types.gen.ts';
+
+type Load = { kind: 'loading' } | { kind: 'ready'; info: ServerInfo } | { kind: 'failed'; text: string };
+
+function Scaffold() {
+  const [load, setLoad] = useState<Load>({ kind: 'loading' });
+  useEffect(() => {
+    const stop = new AbortController();
+    fetch(apiURL(pageAPIBase(document), 'server'), { signal: stop.signal })
+      .then((res) => {
+        if (!res.ok) throw new Error(`The server answered ${res.status}.`);
+        return res.json() as Promise<ServerInfo>;
+      })
+      .then((info) => setLoad({ kind: 'ready', info }))
+      .catch((err: unknown) => {
+        if (!stop.signal.aborted) setLoad({ kind: 'failed', text: err instanceof Error ? err.message : String(err) });
+      });
+    return () => stop.abort();
+  }, []);
+
+  return (
+    <main>
+      <h1>Glowstack</h1>
+      <p>The new interface is being built. The lights are controlled from the current page for now.</p>
+      {load.kind === 'loading' && <p role="status">Asking the server…</p>}
+      {load.kind === 'failed' && <p role="alert">Couldn't reach the server. {load.text}</p>}
+      {load.kind === 'ready' && (
+        <p role="status" data-boot={load.info.boot}>
+          Connected to Glowstack {load.info.version}
+          {load.info.practice ? ', in practice: nothing is sent to the lights.' : '.'}
+        </p>
+      )}
+    </main>
+  );
+}
+
+const root = document.getElementById('root');
+if (!root) throw new Error('index.html has no #root');
+createRoot(root).render(
+  <StrictMode>
+    <Scaffold />
+  </StrictMode>,
+);
