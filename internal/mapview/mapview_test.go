@@ -631,6 +631,13 @@ func TestWebsocketStream(t *testing.T) {
 	if len(b) != frames.HeaderSize+3*90 || b[frames.HeaderSize+1] != 255 {
 		t.Errorf("porch frame len %d", len(b))
 	}
+	// It is internal/frames' message for the same subscription, byte for
+	// byte: what the new UI's socket sends.
+	snap, _ := f.m.latest(ShowAuto)
+	rs, _ := frames.AreaRanges(f.app.Current().Layout, []string{"porch", "attic"})
+	if want := frames.Encode(nil, snap, rs); !bytes.Equal(b, want) {
+		t.Errorf("the stream's frame is not frames.Encode's\n got % x\nwant % x", b[:24], want[:24])
+	}
 	// Asking for more than the cap gets the cap.
 	msg, _ = json.Marshal(Subscription{FPS: 100})
 	c.Write(ctx, websocket.MessageText, msg)

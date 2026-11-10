@@ -343,6 +343,7 @@ in scene-level extras, and Glowstack refuses a scene that doesn't:
 | `nodes` | yes | Comma-separated node id per vertex; empty entries leave a vertex unlabeled |
 | `controller` | no | Checked against `layout.yaml` when present; a mismatch is a load error |
 | `basis` | no | Per-vertex provenance (`measured`, `model`, `estimated`, with a note), shown by inspect |
+| `status` | no | The strip's condition: `working` (the default), `inop` (installed, not wired yet), `repair` (needs repair) or `replace` (to be replaced). The new UI draws the last three as its "Not wired yet", "Needs repair" and "To be replaced"; any other value reads as not wired yet |
 
 `layout.yaml` stays the source of truth for controllers and LEDs; the model
 only supplies shape. It carries no pixel indices, so changing an output's
