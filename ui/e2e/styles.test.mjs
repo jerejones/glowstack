@@ -5,10 +5,11 @@
 // The tokens, the type and the fonts as Chrome draws them (slice F1b): text
 // is drawn in the shipped fonts and no request leaves the host; a first load
 // fetches only the Latin font files; at 130% root size every type style
-// scales and nothing scrolls sideways; reduced motion zeroes the durations.
+// scales and nothing scrolls sideways; reduced motion zeroes the durations;
+// the manifest and its icons load from wherever the page is mounted.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { VIEWPORTS, chrome, playwright, startGlowstack, watch } from './harness.mjs';
+import { VIEWPORTS, chrome, playwright, proxy, startGlowstack, watch } from './harness.mjs';
 
 const pw = playwright();
 const skip = pw ? false : 'PLAYWRIGHT is not set';
@@ -16,14 +17,16 @@ const skip = pw ? false : 'PLAYWRIGHT is not set';
 // The six styles, in px at the browser's default 16 px root.
 const SIZES = { d1: [30, 34], d2: [22, 28], h: [17, 22], b: [15, 20], m: [13, 18], cap: [12, 16] };
 
-let gs, browser;
+let gs, px, browser;
 before(async () => {
   if (skip) return;
   gs = await startGlowstack();
+  px = await proxy(gs.url, '/prefix');
   browser = await chrome(pw);
 });
 after(async () => {
   await browser?.close();
+  await px?.close();
   await gs?.stop();
 });
 
@@ -143,4 +146,41 @@ test('reduced motion makes every chrome transition instant', { skip }, async () 
   };
   assert.deepEqual(await read('no-preference'), [240, 600, 200, 80, 500, 0.98]);
   assert.deepEqual(await read('reduce'), [0, 0, 0, 0, 0, 1]);
+});
+
+test('the manifest and its icons load from wherever the page is mounted', { skip }, async (t) => {
+  for (const base of [gs.url + '/v2/look/12', px.url + '/prefix/v2/look/12/more']) {
+    await t.test(base, async () => {
+      const { ctx, page } = await open(VIEWPORTS[0], base);
+      try {
+        const found = await page.evaluate(async () => {
+          const link = document.querySelector('link[rel="manifest"]');
+          const res = await fetch(link.href);
+          const manifest = await res.json();
+          const icons = await Promise.all(manifest.icons.map(async (i) => {
+            const url = new URL(i.src, res.url).href;
+            const r = await fetch(url);
+            if (i.type !== 'image/png') return [url, r.status, i.sizes];
+            const img = await createImageBitmap(await r.blob());
+            return [url, r.status, `${img.width}x${img.height}`];
+          }));
+          const touch = await fetch(document.querySelector('link[rel="apple-touch-icon"]').href);
+          return { url: res.url, type: res.headers.get('content-type'), manifest, icons, touch: touch.status };
+        });
+        const mount = base.replace(/\/look\/.*$/, '/');
+        assert.equal(found.url, mount + 'manifest.webmanifest');
+        assert.equal(found.type, 'application/manifest+json');
+        assert.equal(new URL(found.manifest.start_url, found.url).href, mount);
+        for (const [url, status, size] of found.icons) {
+          assert.ok(url.startsWith(mount), url);
+          assert.equal(status, 200, url);
+          assert.match(size, /^(any|192x192|512x512)$/);
+        }
+        assert.equal(found.icons.find(([u]) => u.endsWith('icon-512.png'))?.[2], '512x512');
+        assert.equal(found.touch, 200);
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
 });

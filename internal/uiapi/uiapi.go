@@ -51,6 +51,7 @@ import (
 	"errors"
 	"io/fs"
 	"net/http"
+	"path"
 	"regexp"
 	"runtime/debug"
 	"strings"
@@ -145,6 +146,14 @@ func (u *ui) server(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// contentTypes names the types of the build's files that the mime package
+// may not know: a container image has no /etc/mime.types, and sniffing
+// would call the manifest text/plain.
+var contentTypes = map[string]string{
+	".webmanifest": "application/manifest+json",
+	".woff2":       "font/woff2",
+}
+
 // page serves a file of the build, or index.html for any other path.
 func (u *ui) page(w http.ResponseWriter, r *http.Request) {
 	rel := strings.TrimPrefix(r.URL.Path, PagePath)
@@ -153,6 +162,9 @@ func (u *ui) page(w http.ResponseWriter, r *http.Request) {
 			if strings.HasPrefix(rel, "assets/") {
 				// Vite puts a content hash in every asset's name.
 				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			}
+			if ct, ok := contentTypes[path.Ext(rel)]; ok {
+				w.Header().Set("Content-Type", ct)
 			}
 			http.ServeFileFS(w, r, u.files, rel)
 			return

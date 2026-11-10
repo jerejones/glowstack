@@ -28,8 +28,10 @@ var built = fstest.MapFS{
 	"index.html": {Data: []byte(`<!doctype html><html><head><base href="./">` +
 		`<meta name="glowstack-api" content="../api/ui/v1/">` +
 		`<script type="module" src="./assets/index-abc.js"></script></head><body></body></html>`)},
-	"assets/index-abc.js": {Data: []byte(`console.log("hi")`)},
-	"favicon.svg":         {Data: []byte(`<svg xmlns="http://www.w3.org/2000/svg"/>`)},
+	"assets/index-abc.js":   {Data: []byte(`console.log("hi")`)},
+	"favicon.svg":           {Data: []byte(`<svg xmlns="http://www.w3.org/2000/svg"/>`)},
+	"manifest.webmanifest":  {Data: []byte(`{"name":"Glowstack"}`)},
+	"assets/font-abc.woff2": {Data: []byte("wOF2")},
 }
 
 func newApp(t *testing.T) *app.App {
@@ -151,6 +153,12 @@ func TestPageFiles(t *testing.T) {
 
 	if res, _ := get(t, srv.URL+"/v2/favicon.svg"); res.StatusCode != 200 || res.Header.Get("Cache-Control") != "" {
 		t.Errorf("favicon: %d, Cache-Control %q", res.StatusCode, res.Header.Get("Cache-Control"))
+	}
+
+	for p, want := range map[string]string{"/v2/manifest.webmanifest": "application/manifest+json", "/v2/assets/font-abc.woff2": "font/woff2"} {
+		if res, _ := get(t, srv.URL+p); res.StatusCode != 200 || res.Header.Get("Content-Type") != want {
+			t.Errorf("%s: %d, Content-Type %q, want %q", p, res.StatusCode, res.Header.Get("Content-Type"), want)
+		}
 	}
 
 	// A missing script must not come back as the page.
