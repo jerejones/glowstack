@@ -74,9 +74,17 @@ type conn struct {
 }
 
 // beatMessage is a heartbeat (BeatMessage), with the server's clock.
-func beatMessage() []byte {
-	return []byte(`{"type":"beat","at":` + strconv.FormatInt(time.Now().UnixMilli(), 10) + `}`)
+func beatMessage(at int64) []byte {
+	return []byte(`{"type":"beat","at":` + strconv.FormatInt(at, 10) + `}`)
 }
+
+// serverClock is the server's clock for durations: ms on Go's monotonic
+// clock since the server started. It is never a time of day, so no
+// adjustment of the wall clock moves it (docs/architecture.md, "The
+// socket", section 8). It starts at 1, so a zero stamp is never valid.
+type serverClock struct{ start time.Time }
+
+func (c serverClock) ms() int64 { return time.Since(c.start).Milliseconds() + 1 }
 
 // sessionsHandler is POST /sessions.
 func (u *ui) sessionsHandler(w http.ResponseWriter, r *http.Request) {
@@ -400,7 +408,7 @@ func (c *conn) write(ctx context.Context) error {
 		// can tell a quiet house from a dead link.
 		beat := time.Until(lastText.Add(beatEvery))
 		if beat <= 0 {
-			if err := send(websocket.MessageText, beatMessage()); err != nil {
+			if err := send(websocket.MessageText, beatMessage(u.clock.ms())); err != nil {
 				return err
 			}
 			continue
@@ -459,7 +467,7 @@ func (c *conn) resubscribe(sub *subscription) {
 
 // watching is the answer to a watch.
 func (c *conn) watching(topics []string, sub *subscription) WatchingMessage {
-	w := WatchingMessage{Type: "watching", At: time.Now().UnixMilli(), Gen: sub.gen, Topics: topics, FPS: sub.fps, Show: sub.show,
+	w := WatchingMessage{Type: "watching", At: c.ui.clock.ms(), Gen: sub.gen, Topics: topics, FPS: sub.fps, Show: sub.show,
 		Count: frames.Count(sub.ranges), Ranges: make([][2]int32, 0, len(sub.ranges)), Unknown: sub.unknown}
 	if w.Show == "" {
 		w.Show = "house"

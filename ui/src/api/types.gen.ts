@@ -80,6 +80,16 @@ export interface Freshness {
   ago: number;
 }
 
+export interface CheckRequest {
+  session: string;
+  epoch: number;
+  fresh: Freshness;
+}
+
+export interface CheckReply {
+  ok: boolean;
+}
+
 export interface WatchMessage {
   type: 'watch';
   topics: string[] | null;

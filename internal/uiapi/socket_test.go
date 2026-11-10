@@ -328,10 +328,11 @@ func TestCutSocketKeepsItsSession(t *testing.T) {
 	// The gate: a command from the cut socket's epoch is stale, and the
 	// same id under the new epoch goes through.
 	sess := r.uiOf().sessions.get(s.Session)
-	if _, refused := r.uiOf().sessions.admit(sess, 1, "c1", freshNow(), time.Now()); refused == nil || refused.Code != "stale" {
+	now := r.uiOf().clock.ms()
+	if _, refused := r.uiOf().sessions.admit(sess, 1, "c1", freshAt(now), now); refused == nil || refused.Code != "stale" {
 		t.Errorf("old epoch: %+v", refused)
 	}
-	if reply, refused := r.uiOf().sessions.admit(sess, 2, "c1", freshNow(), time.Now()); reply != nil || refused != nil {
+	if reply, refused := r.uiOf().sessions.admit(sess, 2, "c1", freshAt(now), now); reply != nil || refused != nil {
 		t.Errorf("new epoch: %s %+v", reply, refused)
 	}
 }
@@ -799,7 +800,7 @@ func TestHeartbeat(t *testing.T) {
 		}
 		var beat BeatMessage
 		if json.Unmarshal(b, &beat) == nil && beat.Type == "beat" {
-			if d := time.Since(time.UnixMilli(beat.At)); d < 0 || d > time.Second {
+			if d := r.uiOf().clock.ms() - beat.At; d < 0 || d > 1000 {
 				t.Errorf("a beat at %d, %v ago", beat.At, d)
 			}
 			beats = append(beats, time.Now())
@@ -891,11 +892,12 @@ func TestTextCarriesTheServersClock(t *testing.T) {
 	r.do("POST", r.url+"/api/v1/layers", map[string]any{"target": "everything", "effect": "chase"}, nil)
 	c := r.dial(r.session(SessionRequest{}).Session)
 	m := c.first()
-	if d := time.Since(time.UnixMilli(m.At)); d < 0 || d > 2*time.Second {
+	// at is the server's monotonic clock, not a time of day.
+	if d := r.uiOf().clock.ms() - m.At; m.At <= 0 || d < 0 || d > 2000 {
 		t.Errorf("first message at %d, %v ago", m.At, d)
 	}
 	w := watchAll(c, 20)
-	if d := time.Since(time.UnixMilli(w.At)); d < 0 || d > 2*time.Second {
+	if d := r.uiOf().clock.ms() - w.At; w.At < m.At || d < 0 || d > 2000 {
 		t.Errorf("watching at %d, %v ago", w.At, d)
 	}
 	time.Sleep(3500 * time.Millisecond)
@@ -904,5 +906,43 @@ func TestTextCarriesTheServersClock(t *testing.T) {
 	c.mu.Unlock()
 	if beats < 2 || frames < 20 {
 		t.Errorf("in 3.5 s of frames: %d beats, %d frames", beats, frames)
+	}
+}
+
+// POST /do/check is the gate and nothing else: a fresh stamp under the
+// socket's epoch passes; an old epoch, a stale view, a time the server has
+// not reached, or an unknown session is refused; nothing is changed.
+func TestCheckEndpoint(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	s := r.session(SessionRequest{})
+	c := r.dial(s.Session)
+	m := c.first()
+	version := r.a.Stack.Version()
+	post := func(req CheckRequest) (int, ErrorReply) {
+		var rep ErrorReply
+		code := r.do("POST", r.url+APIPath+"do/check", req, &rep)
+		return code, rep
+	}
+	if code, rep := post(CheckRequest{Session: s.Session, Epoch: m.Epoch, Fresh: Freshness{Heard: m.At, Ago: 50}}); code != 200 {
+		t.Errorf("fresh: %d %+v", code, rep)
+	}
+	for _, bad := range []struct {
+		name string
+		req  CheckRequest
+		code int
+		err  string
+	}{
+		{"old epoch", CheckRequest{Session: s.Session, Epoch: m.Epoch + 1, Fresh: Freshness{Heard: m.At, Ago: 50}}, 409, "stale"},
+		{"pressed after 5 s of silence", CheckRequest{Session: s.Session, Epoch: m.Epoch, Fresh: Freshness{Heard: m.At, Ago: 5000}}, 409, "stale"},
+		{"a time not reached", CheckRequest{Session: s.Session, Epoch: m.Epoch, Fresh: Freshness{Heard: m.At + 60_000, Ago: 0}}, 409, "stale"},
+		{"no stamp", CheckRequest{Session: s.Session, Epoch: m.Epoch}, 409, "stale"},
+		{"unknown session", CheckRequest{Session: "nobody", Epoch: 1, Fresh: Freshness{Heard: m.At, Ago: 1}}, 404, "no_session"},
+	} {
+		if code, rep := post(bad.req); code != bad.code || rep.Error.Code != bad.err {
+			t.Errorf("%s: %d %+v", bad.name, code, rep)
+		}
+	}
+	if r.a.Stack.Version() != version {
+		t.Error("the check changed the stack")
 	}
 }

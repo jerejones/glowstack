@@ -7,7 +7,6 @@ package uiapi
 import (
 	"encoding/json"
 	"testing"
-	"time"
 
 	"github.com/jerejones/glowstack/internal/journal"
 )
@@ -21,7 +20,7 @@ func TestChangeIsPublishedWithItsEffect(t *testing.T) {
 		content[tp] = "0"
 	}
 	h := newHub(func(tp string) any { return content[tp] }, func() uint64 { return 0 },
-		time.Now, func(b journal.By) Source { return Source{Kind: string(b.Kind), Label: b.Name()} })
+		func() int64 { return 1 }, func(b journal.By) Source { return Source{Kind: string(b.Kind), Label: b.Name()} })
 	for _, c := range []struct {
 		what  journal.What
 		topic string

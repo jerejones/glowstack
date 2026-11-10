@@ -273,27 +273,31 @@ var (
 		Fix: "Check what the lights show now, and try again."}
 )
 
-// How fresh a command must be (Freshness). commandLate bounds how long a
-// command may spend between the press and the server, whatever held it
-// up (a link that dropped and came back, TCP's retries); clientSilent is
-// how long a screen may have heard nothing and still count as connected
-// (SILENT_MS in socket.ts), so a press made after that is not one the
-// screen should have allowed.
+// How fresh a command must be (Freshness, decision F3b.10). All three are
+// durations on monotonic clocks. commandMaxAge caps the age of the
+// screen's view when the command arrives, on the server's clock alone, so
+// no client clock can stretch it. commandLate bounds the press to the
+// arrival, using the client's monotonic Ago. clientSilent is how long a
+// screen may have heard nothing and still count as connected (SILENT_MS
+// in socket.ts).
 const (
-	commandLate  = 3 * time.Second
-	clientSilent = 4 * beatEvery
+	commandMaxAge = 4 * time.Second
+	commandLate   = 3 * time.Second
+	clientSilent  = 4 * beatEvery
 )
 
 // admit is the command gate (plan 3.2, "Commands"), for the command id
 // sent under epoch by session s, pressed when the screen was as fresh as
-// f, arriving at now. It is checked in this order:
+// f, arriving at now on the server's clock (serverClock.ms). It is checked
+// in this order:
 //
 //  1. An id already remembered gets its first reply again, whatever the
 //     epoch or the time: "Try again" can never do a thing twice.
 //  2. A session with no socket, or a command from an older socket, is
 //     refused as stale.
-//  3. A command that took more than commandLate to get here, or was
-//     pressed when the screen had heard nothing for clientSilent, is
+//  3. A command whose view of the server is more than commandMaxAge old
+//     on the server's clock, or that took more than commandLate from the
+//     press, or was pressed after clientSilent of hearing nothing, is
 //     refused as stale: a change is never applied late, even when the
 //     socket and its epoch outlived the outage that delayed it.
 //
@@ -301,7 +305,7 @@ const (
 // the new epoch, with a new stamp) can still succeed. The command runs only
 // when admit returns neither a reply nor an error, and remember keeps its
 // reply if it took effect.
-func (t *sessions) admit(s *session, epoch uint64, id string, f Freshness, now time.Time) (reply []byte, refused *ErrorDetail) {
+func (t *sessions) admit(s *session, epoch uint64, id string, f Freshness, now int64) (reply []byte, refused *ErrorDetail) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if r, ok := s.replies[id]; ok && id != "" {
@@ -319,15 +323,25 @@ func (t *sessions) admit(s *session, epoch uint64, id string, f Freshness, now t
 	return nil, nil
 }
 
-// late reports whether a command stamped f is too old at now. The press
-// was at the server's time f.Heard + f.Ago at the earliest (the message
-// carrying Heard took some time to arrive, which only makes the command
-// look older), so the age is never underestimated.
-func late(f Freshness, now time.Time) bool {
-	if f.Heard <= 0 || f.Ago < 0 || time.Duration(f.Ago)*time.Millisecond > clientSilent {
+// late reports whether a command stamped f is too old at now, both on the
+// server's monotonic clock. now - Heard is how old the screen's view is,
+// counting the message's own transit, the time to the press and the
+// command's transit: it is measured by the server alone, so whatever the
+// client's clocks did, nothing older than commandMaxAge is applied. Ago is
+// the client's monotonic reading from the message to the press, so
+// now - Heard - Ago is the press to the arrival, plus the message's
+// transit: never an underestimate. A stamp that makes no sense fails
+// closed.
+func late(f Freshness, now int64) bool {
+	switch {
+	case f.Heard <= 0, f.Heard > now, f.Ago < 0, f.Ago > clientSilent.Milliseconds():
+		return true
+	case now-f.Heard > commandMaxAge.Milliseconds():
+		return true
+	case now-f.Heard-f.Ago > commandLate.Milliseconds():
 		return true
 	}
-	return now.Sub(time.UnixMilli(f.Heard+f.Ago)) > commandLate
+	return false
 }
 
 // remember keeps the reply to a command that took effect, under its id.

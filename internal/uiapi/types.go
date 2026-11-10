@@ -23,6 +23,8 @@ var Wire = []any{
 	WatchingMessage{},
 	BeatMessage{},
 	Freshness{},
+	CheckRequest{},
+	CheckReply{},
 	WatchMessage{},
 	AckMessage{},
 }
@@ -656,6 +658,20 @@ type BeatMessage struct {
 type Freshness struct {
 	Heard int64 `json:"heard"`
 	Ago   int64 `json:"ago"`
+}
+
+// CheckRequest is the body of POST /api/ui/v1/do/check: what every command
+// carries for the gate (decision F3b.10). The reply is CheckReply, or
+// ErrorReply with code "stale" (409) or "no_session" (404).
+type CheckRequest struct {
+	Session string    `json:"session"`
+	Epoch   uint64    `json:"epoch"`
+	Fresh   Freshness `json:"fresh"`
+}
+
+// CheckReply says the gate would let a command through now.
+type CheckReply struct {
+	OK bool `json:"ok"`
 }
 
 // WatchMessage is what the client sends to choose its topics and frames.

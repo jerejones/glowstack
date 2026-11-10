@@ -24,6 +24,8 @@
 //	GET /api/ui/v1/ws?session=S  the screen's socket: state as text, frames
 //	                           as binary (see socket.go and docs/architecture.md,
 //	                           "The socket")
+//	POST /api/ui/v1/do/check   CheckRequest → CheckReply: the command gate
+//	                           alone, changing nothing (check.go)
 //	GET /api/ui/v1/server      ServerInfo: version, boot, generation, practice, start time
 //	GET /api/ui/v1/site?gen=N  Site: places, zones, strips with their ladders,
 //	                           columns, controllers, travels, patterns, palettes,
@@ -104,7 +106,8 @@ func Mount(opts Options) httpserver.Mount {
 			sessions: newSessions(time.Now),
 		}
 		u.feed = newFeed(a)
-		u.hub = newHub(u.buildTopic, func() uint64 { return a.Current().Gen }, time.Now, u.sessions.source)
+		u.clock = serverClock{start: time.Now()}
+		u.hub = newHub(u.buildTopic, func() uint64 { return a.Current().Gen }, u.clock.ms, u.sessions.source)
 		u.hub.listen(a)
 		u.register(s)
 		s.Go(u.hub.run)
@@ -129,6 +132,7 @@ type ui struct {
 	log      *slog.Logger
 	sessions *sessions
 	hub      *hub
+	clock    serverClock
 	feed     *feed
 }
 
@@ -150,6 +154,7 @@ func (u *ui) register(s *httpserver.Server) {
 	get("server", u.server)
 	get("ws", u.socket)
 	s.HandleFunc("POST "+APIPath+"sessions", u.sessionsHandler)
+	s.HandleFunc("POST "+APIPath+"do/check", u.checkHandler)
 	get("site", u.siteDoc)
 	get("geometry", u.geometry)
 	get("scene", u.scene)
