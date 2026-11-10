@@ -54,6 +54,10 @@ const DimmersFile = "dimmers.json"
 type Setter struct {
 	By journal.By `json:"by"`
 	At time.Time  `json:"at"`
+	// Level is the level they set. If brightness.json no longer has it (an
+	// older Glowstack changed it, and doesn't write this file), who set it
+	// is no longer known and the setter is dropped on load.
+	Level float64 `json:"level"`
 }
 
 type dimmersFile struct {
@@ -100,9 +104,9 @@ func (a *App) loadLevels() error {
 	lv.setters = map[string]Setter{}
 	lv.setterSaver = storage.NewSaver(SaveInterval, a.saveDimmers,
 		func(err error) { a.Log.Error("saving who set the dimmers", "err", err) })
-	a.loadDimmers()
 	data, err := a.Store.Read(LevelsFile)
 	if storage.IsNotExist(err) {
+		a.loadDimmers()
 		return nil
 	}
 	if err != nil {
@@ -123,6 +127,7 @@ func (a *App) loadLevels() error {
 			lv.zones[z] = v
 		}
 	}
+	a.loadDimmers()
 	return nil
 }
 
@@ -155,12 +160,17 @@ func (a *App) loadDimmers() {
 		a.Log.Warn("who set the dimmers is not known", "file", DimmersFile, "err", err)
 		return
 	}
-	if f.Master != nil {
-		a.levels.setters[""] = *f.Master
+	lv := &a.levels
+	if f.Master != nil && f.Master.Level == lv.master {
+		lv.setters[""] = *f.Master
 	}
 	for z, s := range f.Zones {
-		if hasZone(a.Config, z) {
-			a.levels.setters[z] = s
+		level, ok := lv.zones[z]
+		if !ok {
+			level = 1
+		}
+		if hasZone(a.Config, z) && s.Level == level {
+			lv.setters[z] = s
 		}
 	}
 }
@@ -203,7 +213,7 @@ func (a *App) setLevel(by journal.By, zone string, from, to float64) {
 		return
 	}
 	ev := BrightnessEvent{By: by, At: a.Clock.Now(), Zone: zone, From: from, To: to}
-	lv.setters[zone] = Setter{By: by, At: ev.At}
+	lv.setters[zone] = Setter{By: by, At: ev.At, Level: to}
 	fns := slices.Clone(lv.onChange)
 	lv.mu.Unlock()
 	lv.saver.Trigger()

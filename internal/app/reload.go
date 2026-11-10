@@ -89,9 +89,11 @@ func (a *App) Reload() (*ReloadResult, error) {
 }
 
 // reload is called with presetMu held, including by writeConfig.
-func (a *App) reload() (*ReloadResult, error) { return a.reloadPreserving(nil) }
+func (a *App) reload() (*ReloadResult, error) { return a.reloadPreserving(journal.Reload, nil) }
 
-func (a *App) reloadPreserving(preserve []string) (*ReloadResult, error) {
+// reloadPreserving reloads; by is who its changes to the stacks are
+// recorded as: the reload's own, or whoever saved or deleted a preset.
+func (a *App) reloadPreserving(by journal.By, preserve []string) (*ReloadResult, error) {
 	a.reloadMu.Lock()
 	defer a.reloadMu.Unlock()
 	cfg, err := config.Load(a.opts.ConfigDir, a.opts.DataDir)
@@ -121,8 +123,8 @@ func (a *App) reloadPreserving(preserve []string) (*ReloadResult, error) {
 		if p, ok := old.Config.Preset(id); ok && p.Name != "" {
 			name = p.Name
 		}
-		a.Stack.FreezePreset(journal.Reload, id, name, old.Engine.Expand)
-		a.Preview.FreezePreset(journal.Reload, id, name, old.Engine.Expand)
+		a.Stack.FreezePreset(by, id, name, old.Engine.Expand)
+		a.Preview.FreezePreset(by, id, name, old.Engine.Expand)
 	}
 	a.mu.Lock()
 	res := &ReloadResult{Config: cfg, Pixels: n, PixelsWere: len(a.Layout.Pixels)}
@@ -136,7 +138,7 @@ func (a *App) reloadPreserving(preserve []string) (*ReloadResult, error) {
 
 	// Prune after the swap: Validate goes through Current, so layers
 	// pushed from now on are checked by the new engine.
-	res.Dropped = append(a.Stack.Prune(journal.Reload, eng.Check), a.Preview.Prune(journal.Reload, eng.Check)...)
+	res.Dropped = append(a.Stack.Prune(by, eng.Check), a.Preview.Prune(by, eng.Check)...)
 	s := cfg.Settings
 	fades := stack.Fades{In: time.Duration(*s.Fade.In), Out: time.Duration(*s.Fade.Out)}
 	a.Stack.SetFades(fades)

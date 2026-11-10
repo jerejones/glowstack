@@ -87,7 +87,7 @@ func (a *App) SavePreset(by journal.By, p config.Preset, options ...PresetOption
 	if opt.Library {
 		preserve = []string{p.ID}
 	}
-	res, err = a.writeSaved(f, old, preserve...)
+	res, err = a.writeSaved(by, f, old, preserve...)
 	if err == nil {
 		a.recordLibrary(by, journal.SaveLook, p.ID, p.Name)
 	}
@@ -137,7 +137,7 @@ func (a *App) recordDelete(by journal.By, id string, f *config.PresetsFile, old 
 	if p, ok := a.Current().Config.Preset(id); ok {
 		name = p.Name
 	}
-	res, err := a.writeSaved(f, old, preserve...)
+	res, err := a.writeSaved(by, f, old, preserve...)
 	if err == nil {
 		a.recordLibrary(by, journal.DeleteLook, id, name)
 	}
@@ -164,12 +164,12 @@ func (a *App) readSaved() (f *config.PresetsFile, old []byte, err error) {
 }
 
 // writeSaved writes f and reloads, putting old back if the reload fails.
-func (a *App) writeSaved(f *config.PresetsFile, old []byte, preserve ...string) (*ReloadResult, error) {
+func (a *App) writeSaved(by journal.By, f *config.PresetsFile, old []byte, preserve ...string) (*ReloadResult, error) {
 	data, err := config.EncodePresetsFile(f)
 	if err != nil {
 		return nil, err
 	}
-	return a.writeConfig(config.SavedPresetsFileName, data, old, preserve...)
+	return a.writeConfig(by, config.SavedPresetsFileName, data, old, preserve...)
 }
 
 // PinPreset stores a shared library preference without changing a preset.
@@ -187,13 +187,17 @@ func (a *App) PinPreset(by journal.By, id string, pinned bool) (*ReloadResult, e
 		f.Pins = map[string]bool{}
 	}
 	f.Pins[id] = pinned
-	res, err := a.writeSaved(f, old)
+	res, err := a.writeSaved(by, f, old)
 	if err == nil {
 		name := ""
 		if p, ok := res.Config.Preset(id); ok {
 			name = p.Name
 		}
-		a.recordLibrary(by, journal.PinLook, id, name)
+		what := journal.PinLook
+		if !pinned {
+			what = journal.UnpinLook
+		}
+		a.recordLibrary(by, what, id, name)
 	}
 	return res, err
 }

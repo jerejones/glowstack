@@ -15,9 +15,10 @@ import (
 )
 
 // openJournal loads history.json and starts recording the house stack's
-// changes, the dimmers and the library into it. A history that doesn't
-// read is a warning (in Restored) and starts empty: it's a record, and
-// must never stop the lights.
+// changes and the library into it. It runs before state.json is restored,
+// so looks the restore drops are recorded. A history that doesn't read is
+// a warning (in Restored) and starts empty: it's a record, and must never
+// stop the lights. recordDimmers starts on the dimmers once they're loaded.
 func (a *App) openJournal() {
 	a.Journal = journal.New(a.Store, a.Clock.Now, SaveInterval,
 		func(err error) { a.Log.Error("saving the history", "err", err) })
@@ -27,28 +28,38 @@ func (a *App) openJournal() {
 			func(err error) { a.Log.Error("saving the history", "err", err) })
 	}
 	a.Stack.OnEvent(a.recordStack)
-	a.OnBrightness(a.recordBrightness)
 }
+
+func (a *App) recordDimmers() { a.OnBrightness(a.recordBrightness) }
 
 // recordStack records a change to the house stack. Changes to
 // calibration's ephemeral layers are left out (the pattern moves with
-// every nudge); restoring state.json at start is not a change.
+// every nudge); restoring state.json at start is not a change, though what
+// it drops is.
 func (a *App) recordStack(ev stack.Event) {
 	if ev.What == journal.Restore {
 		return
 	}
-	var ls []stack.Layer
-	for _, l := range ev.Layers {
-		if !l.Ephemeral {
-			ls = append(ls, l)
+	saved := func(in []stack.Layer) []stack.Layer {
+		var out []stack.Layer
+		for _, l := range in {
+			if !l.Ephemeral {
+				out = append(out, l)
+			}
 		}
+		return out
 	}
-	if len(ls) == 0 && ev.What != journal.Reinstate {
+	on, off := saved(ev.Layers), saved(ev.Off)
+	if len(on) == 0 && len(off) == 0 {
 		return
 	}
 	e := journal.Entry{At: ev.At, By: ev.By, What: ev.What}
-	for _, l := range ls {
+	for _, l := range append(on, off...) {
 		e.IDs = append(e.IDs, l.ID)
+	}
+	ls := on
+	if len(on) == 0 {
+		ls = off
 	}
 	e.Text = a.stackText(ev.By, ev.What, ls)
 	a.Journal.Record(e)
@@ -74,6 +85,10 @@ func (a *App) recordLibrary(by journal.By, what journal.What, id, name string) {
 		text = fmt.Sprintf("%s saved %s", by.Name(), look)
 	case journal.DeleteLook:
 		text = fmt.Sprintf("%s deleted %s", by.Name(), look)
+	case journal.PinLook:
+		text = fmt.Sprintf("%s pinned %s", by.Name(), look)
+	case journal.UnpinLook:
+		text = fmt.Sprintf("%s unpinned %s", by.Name(), look)
 	default:
 		text = fmt.Sprintf("%s changed %s", by.Name(), look)
 	}

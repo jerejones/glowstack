@@ -41,7 +41,7 @@ func TestEventsSayWhoAndWhat(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, _ := s.Push(journal.API, Layer{Target: "porch", Effect: "solid"})
-	if err := s.Remove(journal.Automation("Porch"), b.ID); err != nil {
+	if err := s.Remove(journal.HomeAutomation, b.ID); err != nil {
 		t.Fatal(err)
 	}
 	s.Clear(journal.API)
@@ -54,7 +54,7 @@ func TestEventsSayWhoAndWhat(t *testing.T) {
 		{journal.CLI, journal.PutOn, "1"},
 		{phone, journal.Change, "1"},
 		{journal.API, journal.PutOn, "2"},
-		{journal.Automation("Porch"), journal.TakeOff, "2"},
+		{journal.HomeAutomation, journal.TakeOff, "2"},
 		{journal.API, journal.TakeOffAll, "1"},
 	}
 	if len(*evs) != len(want) {
@@ -64,7 +64,7 @@ func TestEventsSayWhoAndWhat(t *testing.T) {
 	for i, w := range want {
 		e := (*evs)[i]
 		var ids []string
-		for _, l := range e.Layers {
+		for _, l := range append(e.Layers, e.Off...) {
 			ids = append(ids, l.ID)
 		}
 		if e.By != w.by || e.What != w.what || strings.Join(ids, ",") != w.ids {
@@ -92,7 +92,7 @@ func TestLifetimeEndingIsTheTimers(t *testing.T) {
 	c.Advance(11 * time.Second)
 	s.Frame(c.Now(), nil)
 	e := (*evs)[len(*evs)-1]
-	if e.By != journal.Timer || e.What != journal.Expire || len(e.Layers) != 1 || e.Layers[0].ID != l.ID {
+	if e.By != journal.Timer || e.What != journal.Expire || len(e.Off) != 1 || e.Off[0].ID != l.ID || len(e.Layers) != 0 {
 		t.Fatalf("expiry event %+v", e)
 	}
 	if e.Places[0] != (Place{Over: "1", Index: 1}) {
@@ -118,7 +118,7 @@ func TestPruneIsTheReloads(t *testing.T) {
 		return nil
 	})
 	e := (*evs)[len(*evs)-1]
-	if e.By != journal.Reload || e.What != journal.Drop || len(e.Layers) != 1 || e.Layers[0].Target != "gone" {
+	if e.By != journal.Reload || e.What != journal.Drop || len(e.Off) != 1 || e.Off[0].Target != "gone" {
 		t.Fatalf("prune event %+v", e)
 	}
 }
@@ -126,7 +126,7 @@ func TestPruneIsTheReloads(t *testing.T) {
 func TestPutBack(t *testing.T) {
 	s, c := newStack()
 	a, _ := s.Push(journal.API, Layer{Target: "fence", Effect: "solid"})
-	b, _ := s.Push(journal.Automation("Porch"), Layer{Owner: WLEDOwner("porch", 0), Target: "porch", Effect: "solid",
+	b, _ := s.Push(journal.HomeAutomation, Layer{Owner: WLEDOwner("porch", 0), Target: "porch", Effect: "solid",
 		Lifetime: Lifetime{For: units.Duration(time.Hour)}})
 	_, _ = s.Push(journal.API, Layer{Target: "shed", Effect: "solid"})
 	place, ok := s.PlaceOf(b.ID)
@@ -252,16 +252,84 @@ func TestStateKeepsWhoChangedBesideTheLayer(t *testing.T) {
 	}
 }
 
-func TestReinstateAndFreezeSayWho(t *testing.T) {
+func TestReinstateStampsOnlyWhatItChanges(t *testing.T) {
+	s, c := newStack()
+	evs := record(s)
+	phone := journal.Screen("s1", "Phone")
+	untouched, _ := s.Push(phone, Layer{Target: "fence", Effect: "solid"})
+	edited, _ := s.Push(phone, Layer{Target: "shed", Effect: "solid", Params: map[string]any{"color": "#ff0000"}})
+	gone, _ := s.Push(phone, Layer{Target: "yard", Effect: "solid"})
+	snap := s.Snapshot()
+	c.Advance(time.Second)
+	_, _ = s.Edit(journal.HomeAutomation, edited.ID, func(l *Layer) { l.Params["color"] = "#00ff00" })
+	_ = s.Remove(journal.API, gone.ID)
+	added, _ := s.Push(journal.API, Layer{Target: "porch", Preset: "warm"})
+	c.Advance(time.Second)
+	s.Reinstate(journal.CLI, snap)
+
+	byID := map[string]Layer{}
+	for _, l := range s.List() {
+		byID[l.ID] = l
+	}
+	if l := byID[untouched.ID]; l.ChangedBy != phone || !l.ChangedAt.Equal(t0) {
+		t.Errorf("untouched layer stamped %+v at %v", l.ChangedBy, l.ChangedAt)
+	}
+	for _, id := range []string{edited.ID, gone.ID} {
+		if l := byID[id]; l.ChangedBy != journal.CLI || !l.ChangedAt.Equal(t0.Add(2*time.Second)) {
+			t.Errorf("layer %s stamped %+v at %v, want the command line now", id, l.ChangedBy, l.ChangedAt)
+		}
+	}
+	if byID[edited.ID].Params["color"] != "#ff0000" {
+		t.Errorf("edit not undone: %v", byID[edited.ID].Params)
+	}
+	e := (*evs)[len(*evs)-1]
+	var on []string
+	for _, l := range e.Layers {
+		on = append(on, l.ID)
+	}
+	if e.By != journal.CLI || e.What != journal.Reinstate || strings.Join(on, ",") != edited.ID+","+gone.ID {
+		t.Errorf("reinstate event put back/changed %v: %+v", on, e)
+	}
+	if len(e.Off) != 1 || e.Off[0].ID != added.ID || e.Places[0] != (Place{Over: edited.ID, Index: 2}) {
+		t.Errorf("reinstate event took off %+v at %+v", e.Off, e.Places)
+	}
+}
+
+func TestRestoreDropsAreStarts(t *testing.T) {
+	s, _ := newStack()
+	s.Validate = func(l *Layer) error {
+		if l.Target == "gone" {
+			return errors.New("no area")
+		}
+		return nil
+	}
+	evs := record(s)
+	_, err := s.Restore([]byte(`{"schema":1,"layers":[
+		{"id":"1","target":"fence","effect":"solid","seed":3,"created":"2026-01-01T17:00:00Z","updated":"2026-01-01T17:00:00Z"},
+		{"id":"2","target":"gone","effect":"solid","seed":3,"created":"2026-01-01T17:00:00Z","updated":"2026-01-01T17:00:00Z"},
+		{"id":"3","target":"porch","effect":"solid","seed":3,"lifetime":{"for":"60 s"},"created":"2026-01-01T17:00:00Z","updated":"2026-01-01T17:00:00Z"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(*evs) != 3 {
+		t.Fatalf("%d events: %+v", len(*evs), *evs)
+	}
+	restore, expire, drop := (*evs)[0], (*evs)[1], (*evs)[2]
+	if restore.What != journal.Restore || len(restore.Layers) != 1 {
+		t.Errorf("restore %+v", restore)
+	}
+	if expire.By != journal.Start || expire.What != journal.Expire || len(expire.Off) != 1 || expire.Off[0].ID != "3" ||
+		expire.Places[0] != (Place{Over: "1", Index: 1}) {
+		t.Errorf("expire %+v", expire)
+	}
+	if drop.By != journal.Start || drop.What != journal.Drop || len(drop.Off) != 1 || drop.Off[0].ID != "2" {
+		t.Errorf("drop %+v", drop)
+	}
+}
+
+func TestFreezeSaysWho(t *testing.T) {
 	s, _ := newStack()
 	evs := record(s)
-	_, _ = s.Push(journal.API, Layer{Target: "fence", Effect: "solid"})
-	snap := s.Snapshot()
-	_, _ = s.Push(journal.API, Layer{Target: "porch", Preset: "warm"})
-	s.Reinstate(journal.CLI, snap)
-	if e := (*evs)[len(*evs)-1]; e.By != journal.CLI || e.What != journal.Reinstate || len(e.Layers) != 1 {
-		t.Errorf("reinstate %+v", e)
-	}
 	_, _ = s.Push(journal.API, Layer{Target: "porch", Preset: "warm"})
 	s.FreezePreset(journal.Reload, "warm", "Warm", func(*Layer) (string, map[string]any, error) {
 		return "solid", map[string]any{}, nil

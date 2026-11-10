@@ -191,10 +191,13 @@ func New(opts Options) (*App, error) {
 	} else {
 		a.Store = &storage.Memory{}
 	}
+	a.openJournal()
 	if s.Boot != BootDark {
-		if a.Restored, err = a.Stack.Load(a.Store); err != nil {
+		var restored []string
+		if restored, err = a.Stack.Load(a.Store); err != nil {
 			return nil, err
 		}
+		a.Restored = append(a.Restored, restored...)
 	}
 	a.saver = storage.NewSaver(SaveInterval, func() error { return a.Stack.Save(a.Store) },
 		func(err error) { a.Log.Error("saving the stack", "err", err) })
@@ -202,7 +205,7 @@ func New(opts Options) (*App, error) {
 	if err := a.loadLevels(); err != nil {
 		return nil, err
 	}
-	a.openJournal()
+	a.recordDimmers()
 
 	a.stage = opts.Stage
 	if a.stage == nil {

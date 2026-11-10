@@ -202,8 +202,8 @@ type view struct {
 }
 
 // by is who a change through this zone's device is recorded as: the
-// home-automation system, under the device's name.
-func (v *view) by() journal.By { return journal.Automation(v.zone.Device.Name) }
+// home-automation system (one source for every device).
+func (v *view) by() journal.By { return journal.HomeAutomation }
 
 type segView struct {
 	area        string

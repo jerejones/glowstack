@@ -10,11 +10,11 @@ import (
 	"github.com/jerejones/glowstack/internal/journal"
 )
 
-// What a WLED device does is the home-automation system's, under the
-// device's name.
+// What a WLED device does is the home-automation system's: one source
+// for every device.
 func TestDeviceChangesAreAutomations(t *testing.T) {
 	f := newFixture(t)
-	front := journal.Automation("Glowstack Front")
+	front := journal.HomeAutomation
 	f.post(`{"on": true, "bri": 128, "seg": [{"id": 1, "on": true, "fx": 0, "col": [[255, 0, 0]]}]}`)
 	l := f.layer("front", 1)
 	if l == nil {
@@ -36,12 +36,12 @@ func TestDeviceChangesAreAutomations(t *testing.T) {
 			t.Errorf("%s by %+v", e.What, e.By)
 		}
 	}
-	if last := es[len(es)-1]; last.What != journal.TakeOff {
+	if last := es[len(es)-1]; last.What != journal.TakeOff || last.Text != "Home Assistant took Solid off Shed" {
 		t.Errorf("last %+v", last)
 	}
-	// Porch's device is another source.
+	// Porch's device is the same source.
 	f.do(f.porch, "POST", "/json/state", `{"bri": 64}`)
-	if d := f.a.Dimmers().Zones["porch"]; d.By != journal.Automation("Glowstack Porch") {
+	if d := f.a.Dimmers().Zones["porch"]; d.By != journal.HomeAutomation {
 		t.Errorf("porch dimmer set by %+v", d.By)
 	}
 }

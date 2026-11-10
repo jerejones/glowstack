@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+
+	"github.com/jerejones/glowstack/internal/journal"
 )
 
 // WriteDataConfig writes a machine-maintained config file in the data
@@ -21,16 +23,17 @@ func (a *App) WriteDataConfig(name string, data []byte) (*ReloadResult, error) {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
-	return a.writeConfig(name, data, old)
+	return a.writeConfig(journal.Reload, name, data, old)
 }
 
-// writeConfig runs with presetMu held. An empty schema document restores
+// writeConfig runs with presetMu held. by is who the reload's changes to
+// the stack (looks dropped or kept) are recorded as. An empty schema document restores
 // the absence of measurements/presets when no previous file existed.
-func (a *App) writeConfig(name string, data, old []byte, preserve ...string) (*ReloadResult, error) {
+func (a *App) writeConfig(by journal.By, name string, data, old []byte, preserve ...string) (*ReloadResult, error) {
 	if err := a.Store.Write(name, data); err != nil {
 		return nil, err
 	}
-	res, err := a.reloadPreserving(preserve)
+	res, err := a.reloadPreserving(by, preserve)
 	if err == nil {
 		return res, nil
 	}

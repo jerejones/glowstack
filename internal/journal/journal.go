@@ -85,8 +85,14 @@ var (
 	// Reload drops what a new config can no longer show, and keeps looks
 	// whose saved preset was edited.
 	Reload = By{Kind: KindSystem, Label: "Config reload"}
-	// Start restores the stack from state.json.
+	// Start restores the stack from state.json, and drops what it can no
+	// longer show.
 	Start = By{Kind: KindSystem, Label: "Glowstack"}
+	// HomeAutomation is every change made through a WLED device. Glowstack
+	// can't tell Home Assistant from any other WLED client (python-wled
+	// sends no User-Agent), so they are all one source, under the name
+	// people know it by. The zone is in the change's sentence.
+	HomeAutomation = By{Kind: KindAutomation, Label: "Home Assistant"}
 )
 
 // CLIUserAgent starts the User-Agent glowctl sends, so the API records its
@@ -97,9 +103,6 @@ const CLIUserAgent = "glowctl"
 func Screen(session, label string) By {
 	return By{Kind: KindScreen, Label: label, Session: session}
 }
-
-// Automation is a WLED device, named as Home Assistant shows it.
-func Automation(label string) By { return By{Kind: KindAutomation, Label: label} }
 
 // What says what kind of change it was.
 type What string
@@ -118,7 +121,8 @@ const (
 	Dimmer     What = "dimmer"       // the whole-house or a zone's brightness changed
 	SaveLook   What = "save_look"    // a saved look was added or changed
 	DeleteLook What = "delete_look"  // a saved look was deleted
-	PinLook    What = "pin_look"     // a look was pinned or unpinned
+	PinLook    What = "pin_look"     // a look was pinned
+	UnpinLook  What = "unpin_look"   // a look was unpinned
 )
 
 // Entry is one change in the history.
@@ -286,16 +290,17 @@ func (j *Journal) Last() (Entry, bool) {
 	return j.entries[len(j.entries)-1], true
 }
 
+// marshal copies the history under the lock and encodes it outside, so a
+// Record (perhaps on the frame loop) never waits for the encoding.
 func (j *Journal) marshal() ([]byte, error) {
 	j.mu.Lock()
 	j.trim()
-	f := file{Schema: SchemaVersion, Next: j.next, Entries: j.entries}
+	f := file{Schema: SchemaVersion, Next: j.next, Entries: slices.Clone(j.entries)}
+	j.mu.Unlock()
 	if f.Entries == nil {
 		f.Entries = []Entry{}
 	}
-	data, err := json.MarshalIndent(f, "", "  ")
-	j.mu.Unlock()
-	return data, err
+	return json.MarshalIndent(f, "", "  ")
 }
 
 func (j *Journal) save() error {

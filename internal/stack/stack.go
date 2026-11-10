@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"reflect"
 	"slices"
 	"strconv"
 	"sync"
@@ -118,10 +119,12 @@ type Event struct {
 	At      time.Time
 	By      journal.By
 	What    journal.What
-	// Layers are the layers the change touched, as they are after it
-	// (bottom first). For TakeOff, TakeOffAll, Expire and Drop they're as
-	// they were, and Places says where each one was, so it can be put back.
+	// Layers are the layers the change put on, changed or put back, as
+	// they are after it (bottom first).
 	Layers []Layer
+	// Off are the layers the change took off, as they were (bottom
+	// first), and Places says where each one was, so it can be put back.
+	Off    []Layer
 	Places []Place
 }
 
@@ -383,8 +386,8 @@ func (s *Stack) Remove(by journal.By, id string) error {
 		return fmt.Errorf("%w: %q", ErrNotFound, id)
 	}
 	now := s.clock.Now()
-	ev := s.event(by, journal.TakeOff, now, s.entries[i].Layer)
-	ev.Places = []Place{s.placeOf(i)}
+	ev := s.event(by, journal.TakeOff, now)
+	ev.Off, ev.Places = []Layer{s.entries[i].Layer}, []Place{s.placeOf(i)}
 	s.remove(s.entries[i], now)
 	s.changed(ev)
 	return nil
@@ -398,7 +401,7 @@ func (s *Stack) Clear(by journal.By) {
 	ev := s.event(by, journal.TakeOffAll, now)
 	for i, e := range s.entries {
 		if e.removedAt.IsZero() {
-			ev.Layers = append(ev.Layers, e.Layer)
+			ev.Off = append(ev.Off, e.Layer)
 			ev.Places = append(ev.Places, s.placeOf(i))
 		}
 	}
@@ -427,7 +430,7 @@ func (s *Stack) Prune(by journal.By, check func(*Layer) error) (warnings []strin
 		if e.removedAt.IsZero() {
 			if err := check(&e.Layer); err != nil {
 				warnings = append(warnings, fmt.Sprintf("layer %q: %v; dropped", e.ID, err))
-				ev.Layers = append(ev.Layers, e.Layer)
+				ev.Off = append(ev.Off, e.Layer)
 				ev.Places = append(ev.Places, places[i])
 				continue
 			}
@@ -515,7 +518,7 @@ func (s *Stack) Frame(now time.Time, dst []Active) []Active {
 				if expired == nil {
 					expired = s.event(journal.Timer, journal.Expire, now)
 				}
-				expired.Layers = append(expired.Layers, e.Layer)
+				expired.Off = append(expired.Off, e.Layer)
 				expired.Places = append(expired.Places, s.placeOf(i))
 			}
 		}
@@ -733,6 +736,11 @@ func (s *Stack) Marshal() ([]byte, error) {
 // Restore replaces the stack with state.json's layers. Layers that no
 // longer validate (say, their area was deleted from the config) or whose
 // lifetime has ended are dropped with a warning. Restored layers fade in.
+//
+// Listeners are told of the restore (Restore, by journal.Start), then of
+// what it dropped: Expire for lifetimes that ended while the program was
+// off, Drop for the rest, each by journal.Start, with the place the layer
+// would have had.
 func (s *Stack) Restore(data []byte) (warnings []string, err error) {
 	var st state
 	if err := json.Unmarshal(data, &st); err != nil {
@@ -747,6 +755,12 @@ func (s *Stack) Restore(data []byte) (warnings []string, err error) {
 	s.entries = s.entries[:0]
 	seen := map[string]bool{}
 	var restored []Layer
+	dropped := s.event(journal.Start, journal.Drop, now)
+	expired := s.event(journal.Start, journal.Expire, now)
+	drop := func(ev *Event, l Layer) {
+		ev.Off = append(ev.Off, l)
+		ev.Places = append(ev.Places, s.placeOf(len(s.entries)))
+	}
 	for _, sl := range st.Layers {
 		l := sl.layer()
 		if l.Ephemeral {
@@ -756,14 +770,21 @@ func (s *Stack) Restore(data []byte) (warnings []string, err error) {
 			warnings = append(warnings, fmt.Sprintf("layer %q: duplicate or missing id; dropped", l.ID))
 			continue
 		}
+		if t, ok := l.Lifetime.Expires(l.Created); ok && !t.After(now) {
+			warnings = append(warnings, fmt.Sprintf("layer %q: lifetime already ended at %s; dropped", l.ID, t.Format(time.RFC3339)))
+			drop(expired, l)
+			continue
+		}
 		if err := s.check(&l, now); err != nil {
 			warnings = append(warnings, fmt.Sprintf("layer %q: %v; dropped", l.ID, err))
+			drop(dropped, l)
 			continue
 		}
 		l.Revision = s.version + 1
 		e := &entry{Layer: l, shown: now}
 		if err := s.setFades(e); err != nil {
 			warnings = append(warnings, fmt.Sprintf("layer %q: %v; dropped", l.ID, err))
+			drop(dropped, l)
 			continue
 		}
 		seen[l.ID] = true
@@ -774,6 +795,11 @@ func (s *Stack) Restore(data []byte) (warnings []string, err error) {
 		}
 	}
 	s.changed(s.event(journal.Start, journal.Restore, now, restored...))
+	for _, ev := range []*Event{expired, dropped} {
+		if len(ev.Off) > 0 {
+			s.changed(ev)
+		}
+	}
 	return warnings, nil
 }
 
@@ -803,20 +829,33 @@ func (s *Stack) Snapshot() []Layer {
 // stay on top. A snapshot layer that no longer validates, or whose
 // lifetime has ended, is dropped with a warning. It only changes the
 // stack: like any other change, the frames that follow carry it.
+//
+// Only the layers it puts back or changes are by, now; a live layer that
+// is already as the snapshot has it (it may move in the order) keeps who
+// changed it last. The event lists those layers, and the ones it takes off
+// with their places.
 func (s *Stack) Reinstate(by journal.By, layers []Layer) (warnings []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.clock.Now()
 	live := map[string]*entry{}
-	for _, e := range s.entries {
+	places := map[string]Place{}
+	for i, e := range s.entries {
 		if e.removedAt.IsZero() && !e.Ephemeral {
 			live[e.ID] = e
+			places[e.ID] = s.placeOf(i)
 		}
 	}
+	ev := s.event(by, journal.Reinstate, now)
 	var kept, fading, ephemeral []*entry
 	seen := map[string]bool{}
 	for _, l := range layers {
 		if l.Ephemeral || l.ID == "" || seen[l.ID] {
+			continue
+		}
+		if old, ok := live[l.ID]; ok && sameLayer(old.Layer, l) {
+			seen[l.ID] = true
+			kept = append(kept, old)
 			continue
 		}
 		l.Params = cloneParams(l.Params)
@@ -838,6 +877,7 @@ func (s *Stack) Reinstate(by journal.By, layers []Layer) (warnings []string) {
 		}
 		seen[l.ID] = true
 		kept = append(kept, e)
+		ev.Layers = append(ev.Layers, e.Layer)
 	}
 	for _, e := range s.entries {
 		switch {
@@ -846,18 +886,25 @@ func (s *Stack) Reinstate(by journal.By, layers []Layer) (warnings []string) {
 		case e.Ephemeral:
 			ephemeral = append(ephemeral, e)
 		case !seen[e.ID]:
+			ev.Off = append(ev.Off, e.Layer)
+			ev.Places = append(ev.Places, places[e.ID])
 			s.remove(e, now)
 			fading = append(fading, e)
 		}
 	}
 	// Layers on their way out draw beneath what is live, as they fade.
 	s.entries = append(append(fading, kept...), ephemeral...)
-	ev := s.event(by, journal.Reinstate, now)
-	for _, e := range kept {
-		ev.Layers = append(ev.Layers, e.Layer)
-	}
 	s.changed(ev)
 	return warnings
+}
+
+// sameLayer reports whether a live layer is already as a snapshot has it:
+// the same look, place, parameters, lifetime, owner, seed and times.
+func sameLayer(a, b Layer) bool {
+	return a.ID == b.ID && a.Name == b.Name && a.Owner == b.Owner && a.Target == b.Target &&
+		a.Effect == b.Effect && a.Preset == b.Preset && a.Seed == b.Seed &&
+		a.Lifetime.For == b.Lifetime.For && a.Lifetime.Until.Equal(b.Lifetime.Until) &&
+		a.Created.Equal(b.Created) && a.Updated.Equal(b.Updated) && reflect.DeepEqual(a.Params, b.Params)
 }
 
 // Save writes state.json to st.

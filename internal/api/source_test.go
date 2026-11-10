@@ -115,15 +115,16 @@ func TestLifetimeEndingIsTheTimers(t *testing.T) {
 	}
 }
 
-// A reload that can no longer show a look drops it as the reload's
-// change; deleting the saved look that caused it is the API's.
+// A reload that can no longer show a look drops it. When a preset delete
+// caused the reload, the drop is the deleter's; a reload on its own is
+// the reload's.
 func TestReloadDroppingALook(t *testing.T) {
 	f := newFixture(t, nil)
 	f.must(http.StatusCreated, "PUT", "/api/v1/presets/test-red", map[string]any{"effect": "solid"})
 	id := f.must(http.StatusCreated, "POST", "/api/v1/layers", map[string]any{"target": "porch", "preset": "test-red"})["id"].(string)
 	f.must(http.StatusOK, "DELETE", "/api/v1/presets/test-red", nil)
 	es := f.lastEntries(2)
-	if es[0].By != journal.Reload || es[0].What != journal.Drop || !slices.Equal(es[0].IDs, []string{id}) {
+	if es[0].By != journal.API || es[0].What != journal.Drop || !slices.Equal(es[0].IDs, []string{id}) {
 		t.Errorf("drop recorded as %+v", es[0])
 	}
 	if es[1].By != journal.API || es[1].What != journal.DeleteLook {
@@ -190,5 +191,86 @@ func TestLayerReplyFieldsUnchanged(t *testing.T) {
 	want := []string{"created", "effect", "expires", "id", "lifetime", "owner", "params", "position", "seed", "target", "updated"}
 	if !slices.Equal(keys, want) {
 		t.Errorf("layer reply keys %v, want %v", keys, want)
+	}
+}
+
+// /api/v1/undo stamps only the looks it changes; the others keep who
+// changed them.
+func TestUndoKeepsWhoChangedUntouchedLooks(t *testing.T) {
+	f := newFixture(t, nil)
+	req := httptest.NewRequest("POST", "/api/v1/layers", strings.NewReader(`{"target": "shed", "effect": "solid"}`))
+	req.Header.Set("User-Agent", journal.CLIUserAgent)
+	f.h.ServeHTTP(httptest.NewRecorder(), req)
+	kept := f.app.Stack.List()[0].ID
+	mark := f.must(http.StatusOK, "PUT", "/api/v1/undo", nil)
+	added := f.push("porch", "#ff0000", nil)
+	f.must(http.StatusOK, "POST", "/api/v1/undo", map[string]any{"id": mark["id"]})
+	if by := f.layer(kept).ChangedBy; by != journal.CLI {
+		t.Errorf("untouched look now changed by %+v", by)
+	}
+	e := f.lastEntries(1)[0]
+	if e.What != journal.Reinstate || !slices.Equal(e.IDs, []string{added}) {
+		t.Errorf("undo recorded as %+v", e)
+	}
+}
+
+// A look a restart can no longer show is recorded as dropped at start; one
+// whose time ran out while the program was off, as expired.
+func TestRestartDropsAreRecorded(t *testing.T) {
+	f := newFixture(t, nil)
+	soon := f.push("porch", "#ff0000", map[string]any{"for": "10 s"})
+	gone := f.push("shed-west", "#00ff00", nil)
+	if err := f.app.Close(); err != nil {
+		t.Fatal(err)
+	}
+	areas := filepath.Join(f.config, "areas.yaml")
+	b, _ := os.ReadFile(areas)
+	if err := os.WriteFile(areas, []byte(strings.Replace(string(b), "  - id: shed-west\n", "  - id: shed-side\n", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f.clock.Advance(time.Minute)
+	f.start()
+	es := f.lastEntries(2)
+	if es[0].By != journal.Start || es[0].What != journal.Expire || !slices.Equal(es[0].IDs, []string{soon}) {
+		t.Errorf("expired at start recorded as %+v", es[0])
+	}
+	if es[1].By != journal.Start || es[1].What != journal.Drop || !slices.Equal(es[1].IDs, []string{gone}) ||
+		es[1].Text != "Glowstack dropped Solid on Shed west, which it can no longer show" {
+		t.Errorf("dropped at start recorded as %+v", es[1])
+	}
+}
+
+func TestPinAndUnpinSaySo(t *testing.T) {
+	f := newFixture(t, nil)
+	f.must(http.StatusCreated, "PUT", "/api/v1/presets/test-red", map[string]any{"name": "Test red", "effect": "solid"})
+	f.must(http.StatusOK, "PATCH", "/api/v1/presets/test-red/pin", map[string]any{"pinned": true})
+	f.must(http.StatusOK, "PATCH", "/api/v1/presets/test-red/pin", map[string]any{"pinned": false})
+	es := f.lastEntries(2)
+	if es[0].What != journal.PinLook || es[0].Text != "API pinned Test red" ||
+		es[1].What != journal.UnpinLook || es[1].Text != "API unpinned Test red" {
+		t.Errorf("pins recorded as %+v", es)
+	}
+}
+
+// If an older Glowstack changed a level (it doesn't write dimmers.json),
+// who set that dimmer is no longer known.
+func TestDimmerSetterDroppedWhenTheLevelMoved(t *testing.T) {
+	f := newFixture(t, nil)
+	f.must(http.StatusOK, "PUT", "/api/v1/brightness", map[string]any{"master": 0.5, "zones": map[string]any{"porch": 0.25, "front": 0.75}})
+	if err := f.app.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// What the old binary would write after someone set porch to 40%.
+	if err := os.WriteFile(filepath.Join(f.data, "brightness.json"),
+		[]byte(`{"schema": 1, "master": 0.5, "zones": {"porch": 0.4, "front": 0.75}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f.start()
+	d := f.app.Dimmers()
+	if d.Master.By != journal.API || d.Zones["front"].By != journal.API {
+		t.Errorf("unchanged dimmers lost their setter: %+v", d)
+	}
+	if !d.Zones["porch"].By.IsZero() || d.Zones["porch"].Level != 0.4 {
+		t.Errorf("porch, changed by the old binary, still names %+v", d.Zones["porch"])
 	}
 }

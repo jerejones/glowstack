@@ -64,7 +64,7 @@ func TestSaveAndLoad(t *testing.T) {
 	store := &storage.Memory{}
 	j, clk := newTest(store)
 	j.Record(Entry{By: Screen("s1", "Kitchen tablet"), What: PutOn, IDs: []string{"4"}, Text: "Kitchen tablet put Solid on Porch"})
-	j.Record(Entry{By: Automation("Porch"), What: Dimmer, IDs: []string{"porch"}, Text: "Porch set Porch to 40%"})
+	j.Record(Entry{By: HomeAutomation, What: Dimmer, IDs: []string{"porch"}, Text: "Home Assistant set Porch to 40%"})
 	if err := j.Close(); err != nil {
 		t.Fatal(err)
 	}
