@@ -1847,6 +1847,118 @@ it is. No chrome is added for it: the focus ring is the only thing drawn.
 `scripts/keyboard-check.js` proves the walkthroughs against a running
 instance (README, "Checking the keyboard").
 
+## The interface
+
+The new web UI (`ui/`, served at `/v2/` until it replaces the live map).
+This section is what the interface is and says, screen by screen; each
+slice that builds a screen adds to it. `architecture.md` ("The new UI")
+says how it is built.
+
+### Two shells, one app
+
+- **The phone is a remote** for a house you are looking at: one column,
+  the screen, and a tab bar in thumb reach. The tabs are **Tonight** and
+  **Looks**; **Workshop** joins them with its first screen. A tab is never
+  disabled: moving between pages changes no lights.
+- **The desktop is a studio** for a house you cannot see. Every desktop
+  screen has the same top bar: the brand, the screen's own slot (the
+  command bar in the studio; where you are elsewhere, such as "Workshop ·
+  The owner's tools"), then Undo, who else is here and one last button,
+  each always in the same place. The last button leads to the Workshop
+  from the studio and back to **The house** from everywhere else.
+- **Widths.** Below 900 px a window gets the phone shell: a column at
+  most 480 px wide, centered on the page background, with a hairline at
+  each side once there is room around it (a tablet held upright gets
+  this). From 900 px the desktop shell, narrow: the brand is its mark
+  alone. From 1280 px the full studio, the brand with its name.
+  `?shell=phone` or `?shell=desktop` keeps one shell for the tab's
+  session; `?shell=auto` goes back to the width.
+
+### Every screen has an address
+
+Every screen and sheet has a path under the page, so it can be linked,
+reloaded and measured, and the phone's Back closes a sheet. Paths are
+relative, so the app works behind a proxy under any prefix.
+
+| Screen | Path | Phone | Desktop |
+|---|---|---|---|
+| Tonight / the studio | `/` | Tonight | the studio |
+| A place | `/place/{place}` | a sheet over Tonight | the studio, that place chosen |
+| Looks | `/looks`, `/looks?for={place}` | Looks | the studio, its panel filtered |
+| Trying on | `/try` (`?look=…&on=…`) | a task screen | the studio with the panel |
+| A look that is on | `/look/{id}`, `/look/{id}/more`, `/look/{id}/eyes-up` | Adjust, More settings, Eyes up | the studio, that row chosen |
+| Dimmers | `/dimmers` | a sheet over Tonight | a popover |
+| Why is it dark? | `/why/look/{id}`, `/why/strip/{id}` | a task screen | a panel |
+| Show editor | `/shows/{id}` | a desk job | the editor |
+| Workshop | `/workshop`, `/workshop/health/{tile}`, `/workshop/calibrate`, `/workshop/views/{view}` | the screens | the pages |
+| Workshop, desk pages | `/workshop/places`, `/workshop/travel`, `/workshop/schedule` | a desk job | the pages |
+| This phone / This device | `/device` | a screen | a popover from the top bar |
+| The dashboard card | `/card` | the card, with no shell | the same |
+| Every control in every state | `/kit` | a sheet, with no shell | the same |
+
+A view's path names it: `wiring`, `travel`, `stretch`, `measured`,
+`places`, `power` ("the Wiring view").
+
+- **A sheet** sits over the screen it came from, which stays where it
+  was. Back, its down arrow, Escape and a tap above it all close it. One
+  opened from a shared link closes to the screen under it.
+- **A task screen** (Adjust, Trying on, Why is it dark?, a Workshop
+  task) has the column to itself, with no tab bar, and closes with the
+  down arrow at its top left.
+- **A desk job.** A page the phone does not do (the show editor, Places,
+  Travel paths, Schedule) is one screen: the page's name, "This is done
+  at a desk." and **Back to Tonight**.
+- **Not found.** An unknown path, or an id that no longer exists, is one
+  screen: what happened and a way on (**Go to Tonight** on the phone, **Go
+  to the studio** at a desk). "There's no page here: Glowstack has no
+  page at "/…". The link may be from an older version." A place or strip
+  that was renamed or removed: "There's no such place: "…" isn't a place
+  on this house. It may have been renamed or removed since the link was
+  made." A view: "The Workshop has no view called "…"." A look that has
+  ended gets its own words with Adjust (slice P6a).
+- **A screen not built yet** shows its name, "This screen is still being
+  built." and its own shape in gray. Nothing links to it.
+- **The page's title** is the screen's name, then the product's: "Looks ·
+  Glowstack". A place's sheet is titled with the place's name.
+
+### Loading
+
+A screen loads as its own shapes in gray: cards, tiles, rows and the
+outline of a house, at their real sizes. Never a blank page, never a
+spinner. The desktop's shell and its heavier pages (the show editor, the
+Workshop's pages) load only when they are used, and show their own
+shape while they do.
+
+### Lost connection
+
+When the screen cannot reach Glowstack, a bar in the red line style says
+**"Reconnecting to Glowstack…** Nothing can be changed from this phone
+until it is back." ("this screen" at a desk). The screen takes the stale
+treatment: its text steps down one level, since it shows the last known
+state. Every control that would change the lights is disabled, never
+queued, so a change is never sent late; tabs, links and Back stay live.
+It tries again 1, 2, 4, 8 and then every 10 seconds, and at once when the
+page is shown again or the network comes back.
+
+### Keyboard, screen readers, small screens
+
+- The screen is the page's `main`; the phone's tab bar is a `nav` named
+  "Tabs" and comes after the screen, so the screen is reached first. At a
+  desk the first Tab stop is **Skip to the screen**, then the top bar (the
+  page's banner), then the screen.
+- Each screen has one level-one heading, its name. Moving to another
+  screen puts the keyboard on that heading, so a screen reader says where
+  you are, and the page's title changes with it. Opening a sheet puts the
+  keyboard on the sheet's title, and closing it puts it back where it
+  was. Going back returns to where that screen was scrolled.
+- Keyboard focus is the warm ring, 3 px out, on every control; a heading
+  that takes focus draws none, since it is not a control.
+- Nothing scrolls sideways from 320 px up, at 100% or 130% text; headings
+  wrap. On an iPhone the screen keeps clear of the notch, and the tab bar
+  and task screens end above the home indicator.
+- Under reduced motion sheets appear without sliding and the reconnecting
+  mark is still.
+
 ## Controller health API
 
 `GET /api/v1/status` includes a stable `health.controllers` map keyed by

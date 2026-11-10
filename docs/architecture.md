@@ -699,6 +699,64 @@ Numbered by slice, so slices built side by side never collide.
   Each case found by deliberate effort is a review finding, not a reason
   to grow the checker without end.
 
+- **F4a.1. One route table, one small router.** `ui/src/app/routes.ts`
+  is every path in plan 3.4 with how each shell shows it (the phone: a
+  tab, a screen, a sheet, a task screen or "a desk job"; the desktop: the
+  studio, the show editor or a Workshop page), its parent for closing,
+  the ids it names and the query it reads. `paths.ts` splits a URL into
+  segments and decodes each on its own, so an id with a slash survives
+  and a malformed escape never throws. `router.ts` is `pushState`,
+  `popstate` and `useSyncExternalStore`; links are React Aria's `Link`
+  through its `RouterProvider`, so a modified click is the browser's. No
+  router library.
+- **F4a.2. `<base>` is pinned at boot.** The server writes `<base href>`
+  relative to the URL it served ("../../" at `/v2/look/12/more`).
+  Read against the next `pushState` URL it would point somewhere else,
+  so `startRouter()` rewrites it once to the absolute mount. Every link,
+  API call and lazy chunk then resolves the same at any depth and under
+  any proxy prefix, and `navigate("/looks")` cannot leave the mount.
+- **F4a.3. History knows its depth.** Each entry the router makes carries
+  `idx` (0 is where the app was opened) and the scroll it was left at. A
+  sheet or task screen closes with `history.back()` when the app opened
+  it and replaces itself with its parent when it was opened from a link,
+  so closing never leaves the app; Back restores the scroll.
+- **F4a.4. Focus follows the screen, not the data.** Moving to another
+  screen (a new path whose screen differs; a sheet keeps the screen under
+  it) asks for focus on the new screen's `Heading`, which takes it when it
+  mounts, so a lazy screen that arrives late still gets it. A page that
+  learns after loading that its id does not exist does not move focus.
+  The document title is the page's name, then "Glowstack".
+- **F4a.5. Two shells, the desktop lazy.** `app/App.tsx` picks the shell
+  from `(min-width: 900px)` and `?shell=` (kept in `sessionStorage` for
+  the tab). The phone shell is in the first load; `studio/DesktopShell`
+  is `lazy()`, and inside it `show/` and `workshop/` are lazy again. The
+  narrow and full desktop arrangements are one component under a 1280 px
+  media query. `/card` and `/kit` have no shell.
+- **F4a.6. The connection is one seam.** `api/connection.ts` holds
+  whether this screen is connected (`connecting`, `open`, `lost`) and
+  `useConnection()`. Until the socket (F3b), `watchServer()` stands in:
+  it asks `GET /server`, rechecks every 10 s while connected and retries
+  1 to 10 s apart while not, pausing while the page is hidden. The socket
+  replaces `watchServer()` with `setConnection()` calls from its open and
+  close handlers; nothing that reads the connection changes, and no
+  socket protocol is assumed here.
+- **F4a.7. LightsGate decides once.** `LightsGate` gives `useLights()`:
+  `live` and a `reason`. A control that changes the lights renders
+  disabled with the reason when `live` is false, so a change is never
+  queued or sent late. The region inside takes the stale treatment
+  (`--t1` to `--step-t1`, and `color` set again so inherited text steps
+  down too). `ConnectionBar` is a live region that is always on the page.
+- **F4a.8. Ids are checked where they can be.** `app/check.ts` looks up
+  a place or strip in the site document (fetched only by a route that
+  names one) and a view in the fixed list; a miss is the not-found screen
+  for that kind. Looks, shows and health tiles come with the socket's
+  topics, and their screens check them when built.
+- **F4a.9. Placeholders have shapes.** A route whose screen is not built
+  draws its name, one line and its loading shape (`app/Shape.tsx`), and
+  nothing links to it (the end-to-end test checks every link on every
+  route). Later slices replace a placeholder with the screen and keep the
+  shape as its loading state.
+
 ### Output-relative indices
 
 62. **Nothing on disk is a controller index.** Outputs are numbered as in
@@ -966,10 +1024,16 @@ The web UI being built to replace the live map. Until cutover it lives
 beside it: the page at `/v2/`, its API under `/api/ui/v1/`, and the live
 map and `/api/v1/` unchanged.
 
-- **The front end** is `ui/`: `src/` is the app (`main.tsx` boots it,
-  `api/` talks to the server, `styles/` holds the tokens, the base
-  styles, the six type styles and, at `/v2/kit` until the controls kit
-  arrives, a specimen of them), `tools/` holds build checks, `e2e/` the
+- **The front end** is `ui/`: `src/` is the app (`main.tsx` boots it;
+  `app/` holds the route table, the router, the shell choice, LightsGate,
+  the placeholder, desk-job and not-found screens and the loading shapes;
+  `phone/` the phone shell, its tab bar and its sheet; `studio/` the
+  desktop shell, loaded only on a desktop; `show/` and `workshop/` their
+  lazy pages; `kit/` the shared controls; `words.ts` the shared
+  sentences; `api/` talks to the server, and `connection.ts` there is
+  where the socket's state will arrive; `styles/` holds the tokens, the
+  base styles, the six type styles and, at `/v2/kit` until the controls
+  kit arrives, a specimen of them), `tools/` holds build checks, `e2e/` the
   browser tests, `types/` the few Node declarations the tests and tools
   use, `third_party/fonts/` the shipped fonts, `icons/` the app icon's
   sources (`tools/icons.mjs` draws the PNGs in `public/`). Runtime dependencies are exactly `react`, `react-dom`,
@@ -984,7 +1048,13 @@ map and `/api/v1/` unchanged.
   mount (`../../` at `/v2/look/12/more`) and `<meta name="glowstack-api">`
   to the API relative to the mount. The client resolves every URL against
   those (`ui/src/api/base.ts`), so the page works at a deep path and
-  behind a proxy under any prefix.
+  behind a proxy under any prefix. The router pins `<base>` to the
+  absolute mount at boot (F4a.2).
+- **Routes and shells.** Every screen and sheet has a path
+  (`ui/src/app/routes.ts`; the table is in `design.md`, "The
+  interface"). Below 900 px the phone shell, from 900 px the desktop
+  shell, narrow to 1279 px; `?shell=` overrides (decisions F4a.1 to
+  F4a.9).
 - **The site.** `GET /api/ui/v1/site?gen=N` is what changes only on a
   reload: places, zones with their columns, strips with their ladders and
   conditions, controllers and where the scene puts them, travels,
