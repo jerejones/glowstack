@@ -1,0 +1,70 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { DEV, RUNTIME, importProblems, manifestProblems, packageOf, specifiers } from './deps.ts';
+
+const list = (names: string[]) => Object.fromEntries(names.map((n) => [n, '1.0.0']));
+const pkg = { dependencies: list(RUNTIME), devDependencies: list(DEV) };
+const lock = { packages: { '': pkg } };
+
+test('the four and the six pass', () => {
+  assert.deepEqual(manifestProblems(pkg, lock), []);
+});
+
+test('a fifth runtime dependency fails, in package.json or the lockfile', () => {
+  const more = { ...pkg, dependencies: list([...RUNTIME, 'clsx']) };
+  assert.equal(manifestProblems(more, lock).length, 1);
+  assert.equal(manifestProblems(pkg, { packages: { '': more } }).length, 1);
+  assert.match(manifestProblems(more, lock)[0] ?? '', /clsx is not allowed/);
+});
+
+test('a missing or extra dev dependency fails', () => {
+  assert.match(manifestProblems({ ...pkg, devDependencies: list([...DEV, 'vitest']) }, lock)[0] ?? '', /vitest/);
+  assert.match(manifestProblems({ ...pkg, devDependencies: list(DEV.slice(1)) }, lock)[0] ?? '', /missing/);
+});
+
+test('packageOf names the package, or null for a path', () => {
+  assert.equal(packageOf('react-dom/client'), 'react-dom');
+  assert.equal(packageOf('three/addons/loaders/GLTFLoader.js'), 'three');
+  assert.equal(packageOf('@internationalized/date'), '@internationalized/date');
+  assert.equal(packageOf('@react-aria/utils/dist/x.js'), '@react-aria/utils');
+  for (const p of ['./base.ts', '../api/x.ts', '/abs.js', 'node:test', 'https://x.example/y.js', '.', '..']) {
+    assert.equal(packageOf(p), null, p);
+  }
+});
+
+test('every form of import is found', () => {
+  const source = `
+    import React from 'react';
+    import { createRoot } from "react-dom/client";
+    import type { X } from 'react-stately';
+    import * as T from 'three';
+    export { useId } from 'react-aria';
+    export * from '@internationalized/date';
+    import 'clsx';
+    const lazy = () => import('three/addons/controls/OrbitControls.js');
+    const other = import(\`left-pad\`);
+    import {
+      a,
+      b,
+    } from './local.ts';
+  `;
+  assert.deepEqual(specifiers(source).sort(), [
+    './local.ts', '@internationalized/date', 'clsx', 'left-pad', 'react', 'react-aria',
+    'react-dom/client', 'react-stately', 'three', 'three/addons/controls/OrbitControls.js',
+  ]);
+});
+
+test('CSS @import counts', () => {
+  assert.deepEqual(specifiers(`@import "./tokens.css"; @import url('some-pkg/x.css');`), ['./tokens.css', 'some-pkg/x.css']);
+});
+
+test('only the four and their subpaths may be imported', () => {
+  assert.deepEqual(importProblems('a.tsx', `import { x } from 'react-aria-components'; import 'three/addons/x.js';`), []);
+  for (const bad of ['react-aria', 'react-stately', '@internationalized/date', 'react-aria-components-extra']) {
+    assert.equal(importProblems('a.tsx', `import { x } from '${bad}';`).length, 1, bad);
+  }
+});

@@ -10,9 +10,11 @@
 # It installs the front end's dependencies when they are missing or stale,
 # then runs, stopping at the first failure:
 #
-#   license headers, the front end's type check, unit tests, build and
-#   first-load budget, go vet, go test -race (python-wled included), the
-#   old page's Node tests, and the end-to-end tests.
+#   license headers, the front end's dependency limit (exactly the four
+#   runtime and six dev dependencies, nothing else imported), type check,
+#   unit tests, build and first-load budget, go vet, go test -race
+#   (python-wled included), the old page's Node tests, and the end-to-end
+#   tests.
 #
 # Its last line says what it skipped and, separately, what is not
 # installed. Nothing should be skipped in a review run:
@@ -63,6 +65,7 @@ have_pywled() {
 
 run 'license headers' scripts/check-license-headers.sh --all
 run 'front end: dependencies' ui_deps
+run 'front end: dependency limit' node ui/tools/deps.ts
 run 'front end: type check' npm --prefix ui run --silent typecheck
 run 'front end: unit tests' npm --prefix ui run --silent test
 run 'front end: build' npm --prefix ui run --silent build -- --logLevel warn

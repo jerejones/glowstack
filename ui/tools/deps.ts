@@ -1,0 +1,99 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The dependency limit (plan section 1, and decision 5): the front end's
+// runtime dependencies are exactly react, react-dom, react-aria-components
+// and three, its dev dependencies exactly the six below, and nothing under
+// src/ imports any other package. That includes packages npm installs
+// beside them (react-aria, react-stately, @internationalized/date, …),
+// which would otherwise type-check, build and run.
+//
+//   node tools/deps.ts [path/to/ui]
+//
+// Run by scripts/check.sh. Changing either list is a plan change: say why.
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+
+export const RUNTIME = ['react', 'react-aria-components', 'react-dom', 'three'];
+export const DEV = ['@types/react', '@types/react-dom', '@types/three', '@vitejs/plugin-react', 'typescript', 'vite'];
+
+/** packageOf is the package a bare specifier names, or null for a relative or absolute one. */
+export function packageOf(specifier: string): string | null {
+  if (/^(\.{1,2}\/|\/|[a-z][a-z0-9+.-]*:)/i.test(specifier) || specifier === '.' || specifier === '..') return null;
+  const parts = specifier.split('/');
+  return specifier.startsWith('@') ? parts.slice(0, 2).join('/') : (parts[0] ?? specifier);
+}
+
+/**
+ * specifiers lists every module a source file names: static imports and
+ * re-exports, side-effect imports, import() with a string, and CSS @import.
+ * Each is listed once. Comments are not skipped, so a commented-out import
+ * still counts.
+ */
+export function specifiers(source: string): string[] {
+  const found: string[] = [];
+  const patterns = [
+    /\b(?:import|export)\s[^'"`;]*?\bfrom\s*['"]([^'"]+)['"]/g,
+    /\bimport\s*['"]([^'"]+)['"]/g,
+    /\bimport\s*\(\s*['"`]([^'"`]+)['"`]\s*\)/g,
+    /@import\s+(?:url\(\s*)?['"]([^'"]+)['"]/g,
+  ];
+  for (const re of patterns) for (const m of source.matchAll(re)) if (m[1]) found.push(m[1]);
+  return [...new Set(found)];
+}
+
+/** listProblems checks a list against what it must be exactly. */
+function listProblems(what: string, got: Record<string, string> | undefined, want: string[]): string[] {
+  const names = Object.keys(got ?? {});
+  const extra = names.filter((n) => !want.includes(n));
+  const absent = want.filter((n) => !names.includes(n));
+  return [
+    ...extra.map((n) => `${what}: ${n} is not allowed (the list is exactly ${want.join(', ')})`),
+    ...absent.map((n) => `${what}: ${n} is missing`),
+  ];
+}
+
+interface Manifest {
+  dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
+  packages?: Record<string, Manifest>;
+}
+
+/** manifestProblems checks package.json and the lockfile's copy of it. */
+export function manifestProblems(pkg: Manifest, lock: Manifest): string[] {
+  const root = lock.packages?.[''] ?? {};
+  return [
+    ...listProblems('package.json dependencies', pkg.dependencies, RUNTIME),
+    ...listProblems('package.json devDependencies', pkg.devDependencies, DEV),
+    ...listProblems('package-lock.json dependencies', root.dependencies, RUNTIME),
+    ...listProblems('package-lock.json devDependencies', root.devDependencies, DEV),
+  ];
+}
+
+/** importProblems checks one source file's imports. */
+export function importProblems(file: string, source: string): string[] {
+  return specifiers(source)
+    .filter((s) => {
+      const p = packageOf(s);
+      return p !== null && !RUNTIME.includes(p);
+    })
+    .map((s) => `${file}: imports ${s}; only ${RUNTIME.join(', ')} (and their subpaths) may be imported`);
+}
+
+function main(ui: string): number {
+  const read = (f: string) => JSON.parse(readFileSync(join(ui, f), 'utf8')) as Manifest;
+  const problems = manifestProblems(read('package.json'), read('package-lock.json'));
+  const sources = readdirSync(join(ui, 'src'), { recursive: true }).filter((f) => /\.(ts|tsx|js|jsx|mjs|css)$/.test(f));
+  for (const f of sources) problems.push(...importProblems('src/' + f, readFileSync(join(ui, 'src', f), 'utf8')));
+  if (problems.length) {
+    console.error('dependencies:\n  ' + problems.join('\n  '));
+    return 1;
+  }
+  console.log(`dependencies: the four runtime and six dev dependencies; ${sources.length} files under src/ import nothing else`);
+  return 0;
+}
+
+if (import.meta.main) {
+  process.exitCode = main(process.argv[2] ?? join(import.meta.dirname, '..'));
+}
