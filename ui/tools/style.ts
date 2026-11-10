@@ -21,25 +21,33 @@
 //     opacity, a filter, color-mix() or an alpha color, because the
 //     review's measure.js reads a text's own color and cannot see them
 //     (the mockups once had 51 such texts). So:
-//       - `color` names a token whose value is opaque;
-//       - `opacity` below 1, or a filter with opacity(), brightness() or
-//         contrast(), carries a comment on the same line saying what it
-//         dims instead: `/* not text: the house picture */`. The pointer-
-//         over and pressed steps, `filter: var(--hover)` and
-//         `var(--press)`, are transient and need none;
+//       - `color` names an opaque text or meaning token (TEXT, MEANING),
+//         inherit or currentColor. An icon drawn in another token (--edge,
+//         --idle) says so with a comment on the line:
+//         `/* not text: the idle mark */`;
+//       - `opacity`, `fill-opacity`, `stroke-opacity` or `stop-opacity`
+//         below 1, and any `filter` but none, var(--hover) and
+//         var(--press), carry the same comment, whether the value is
+//         written out or comes through a token;
 //       - a token redefined in a component's scope (`--t1: var(--step-t1)`)
-//         points at another token, never a value; a text token (TEXT) is
-//         redefined only as another text token, which is opaque;
-//       - TypeScript sets no color, opacity or font size inline, and no
-//         text or type token through a custom property.
+//         points at another token, never a value; a text or meaning token
+//         is redefined only as another of them, which is opaque;
+//       - a data: URL is allowed only in a mask, whose colors never show.
 //
-// A color that comes from data (a look's own colors) is built with
-// cssColor() in src/styles/color.ts, the one file allowed to write a color
-// function, and reaches CSS through a custom property set inline.
+// TypeScript has one way to set an inline style, `style={vars({ '--x': v })}`
+// (src/styles/vars.ts), which sets custom properties only; a stylesheet
+// uses them with tokens. No other `style=` value, and nothing written to
+// `el.style` but setProperty('--…'). SVG paint and type attributes
+// (fill, stroke, opacity, fontSize, …) are `none`, `currentColor` or a
+// `url(#…)`, never an expression: style the element from its stylesheet.
+// A number like 0xffb62e is a color written as a value: the renderer reads
+// tokens with getComputedStyle(…).getPropertyValue('--lit') and parseColor.
+// A color that comes from data is built with cssColor()
+// (src/styles/color.ts, the one file allowed to write a color function).
 //
-// What the rules cannot see: a style object kept in a variable
-// (`const st = { opacity: 0.5 }; <p style={st}>`), and colors or sizes
-// computed at run time. Reviews read those by eye.
+// What these rules guarantee, and what they do not, is in
+// docs/architecture.md, decision F1b.2: they read what is written, and the
+// rendered sweep (ui/e2e/sweep, slice F4c) measures what is drawn.
 //
 //   node tools/style.ts [path/to/ui]
 //
@@ -79,8 +87,14 @@ const COLOR_LITERAL = /(?<![\w&%-])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})\b|
 /** Properties whose value is or holds a color, where a named color would be one. */
 const COLOR_PROPERTY = /^(?:--.*|color|background(?:-color|-image)?|border(?:-[\w-]+)?|outline(?:-color)?|(?:box|text)-shadow|fill|stroke|stop-color|flood-color|lighting-color|caret-color|accent-color|text-decoration(?:-color)?|column-rule(?:-color)?|scrollbar-color|-webkit-text-fill-color|-webkit-text-stroke(?:-color)?|filter)$/i;
 
-/** The text tokens. One of these may be redefined in a scope only as another of them. */
+/** The text tokens. One of these may be redefined in a scope only as another text or meaning token. */
 export const TEXT = ['--t1', '--t2', '--t3', '--step-t1', '--step-t2', '--dis-text', '--dis-chosen-text', '--on-real', '--on-chosen', '--on-warn'];
+
+/** The meaning colors, which are also drawn as text. */
+export const MEANING = ['--real', '--screen', '--warn', '--bad', '--ok'];
+
+/** Tokens a text color may name, and the only targets a text or meaning token may be redefined as. */
+const WORDS = [...TEXT, ...MEANING];
 
 /** Custom properties only tokens.css may declare: the type and its families and weights. */
 const TYPE_TOKEN = /^--(?:type-[\w-]+|weight-[\w-]+|text|display)$/;
@@ -123,7 +137,7 @@ export function declarations(css: string): Decl[] {
   return out;
 }
 
-const marked = (source: string) => /\/\*\s*not text:\s*\S[^*]*\*\//i.test(source);
+const marked = (source: string) => /(?:\/\*|\/\/|\{\/\*)\s*not text:\s*\S/i.test(source);
 // The words of a value that could be colors: not inside quotes or url(), and not a function's name (tan() is not tan).
 const words = (value: string) =>
   value.replace(/(['"])[\s\S]*?\1/g, ' ').replace(/url\([^)]*\)/gi, ' ').replace(/[a-z-]+\(/gi, '(').toLowerCase().match(/[a-z-]+/g) ?? [];
@@ -133,10 +147,12 @@ export function cssProblems(file: string, css: string, tokens: Map<string, strin
   const problems: string[] = [];
   const at = (d: Decl, text: string) => problems.push(`${file}:${d.line}: ${text}`);
   for (const d of declarations(css)) {
-    const v = d.value.replace(/url\((['"]?)[\s\S]*?\1\)/gi, 'url()'); // data: URLs may hold %23… for masks
+    const v = d.value.replace(/url\((['"]?)[\s\S]*?\1\)/gi, 'url()');
     // 1. colors
     if (MASK.test(d.prop)) {
-      // nothing: see MASK
+      // nothing: see MASK. A mask's data: URL may hold %23000 and the like.
+    } else if (/url\(\s*['"]?data:/i.test(d.value)) {
+      at(d, `${d.prop}: a data: URL can hold any color; draw the shape as a mask (mask-image) and color it with a token`);
     } else if (COLOR_LITERAL.test(v)) at(d, `${d.prop}: ${d.value}: a color written as a value; name a token from ${TOKENS_FILE}`);
     else if (COLOR_PROPERTY.test(d.prop)) {
       const named = words(v).find((w) => NAMED.has(w));
@@ -166,28 +182,27 @@ export function cssProblems(file: string, css: string, tokens: Map<string, strin
     // 3. faded text
     if (d.prop === 'color' || d.prop === '-webkit-text-fill-color') {
       const ref = /^var\((--[\w-]+)\)$/.exec(d.value)?.[1];
-      if (ref) {
-        const value = tokens.has(ref) ? resolve(tokens, `var(${ref})`) : null;
-        const c = value === null ? null : parseColor(value);
-        if (!c) at(d, `${d.prop}: ${d.value}: text color must name a color token from ${TOKENS_FILE}`);
-        else if (c.a < 1 && !marked(d.source)) at(d, `${d.prop}: ${d.value}: ${ref} has alpha, which fades text; use an opaque token`);
-      } else if (!['inherit', 'currentcolor'].includes(d.value.toLowerCase())) {
-        if (!marked(d.source)) at(d, `${d.prop}: ${d.value}: text color must name a token (or inherit)`);
+      const plain = ['inherit', 'currentcolor'].includes(d.value.toLowerCase());
+      if (ref && WORDS.includes(ref) && tokens.has(ref)) {
+        const c = parseColor(resolve(tokens, `var(${ref})`) ?? '');
+        if (!c || c.a < 1) at(d, `${d.prop}: ${d.value}: ${ref} is not an opaque color, which fades text`);
+      } else if (!plain && !marked(d.source)) {
+        at(d, `${d.prop}: ${d.value}: text is drawn in a text or meaning token (${WORDS.join(', ')}), inherit or currentColor; an icon in another color says so with /* not text: … */`);
       }
     }
-    if (d.prop === 'opacity' && !/^(1|1\.0*|100%)$/.test(d.value) && !marked(d.source)) {
-      at(d, `opacity: ${d.value}: fades whatever text is inside; if it dims no text read for information, say what it dims in a /* not text: … */ comment on the line`);
+    if (/^(?:opacity|fill-opacity|stroke-opacity|stop-opacity)$/.test(d.prop) && !/^(1|1\.0*|100%)$/.test(d.value) && !marked(d.source)) {
+      at(d, `${d.prop}: ${d.value}: fades whatever text is inside; if it dims no text read for information, say what it dims in a /* not text: … */ comment on the line`);
     }
-    if (d.prop === 'filter' && /\b(?:opacity|brightness|contrast)\(/i.test(d.value) && !marked(d.source)) {
-      at(d, `filter: ${d.value}: dims text inside; use var(--hover) or var(--press), or say what it dims in a /* not text: … */ comment on the line`);
+    if (d.prop === 'filter' && !/^(?:none|var\(--hover\)|var\(--press\))$/.test(d.value) && !marked(d.source)) {
+      at(d, `filter: ${d.value}: a filter can dim the text inside; use var(--hover) or var(--press), or say what it dims in a /* not text: … */ comment on the line, also when the filter is a token`);
     }
     if (d.prop.startsWith('--') && tokens.has(d.prop) && !TYPE_TOKEN.test(d.prop)) {
       const target = /^var\((--[\w-]+)\)$/.exec(d.value)?.[1];
       if (!target) {
         at(d, `${d.prop}: ${d.value}: a token is redefined only as another token (var(--…)), so its value stays in ${TOKENS_FILE}`);
-      } else if (TEXT.includes(d.prop)) {
+      } else if (WORDS.includes(d.prop)) {
         const c = tokens.has(target) ? parseColor(resolve(tokens, `var(${target})`) ?? '') : null;
-        if (!TEXT.includes(target)) at(d, `${d.prop}: ${d.value}: a text token is redefined only as another text token (${TEXT.join(', ')})`);
+        if (!WORDS.includes(target)) at(d, `${d.prop}: ${d.value}: a text or meaning token is redefined only as another of them (${WORDS.join(', ')})`);
         else if (!c || c.a < 1) at(d, `${d.prop}: ${d.value}: ${target} is not an opaque color, which would fade text`);
       }
     }
@@ -195,12 +210,17 @@ export function cssProblems(file: string, css: string, tokens: Map<string, strin
   return problems;
 }
 
-/** Style properties TypeScript may not set inline: they belong in a stylesheet, with a token. */
-const INLINE = /^(?:color|background(?:Color)?|border(?:Color)?|outline(?:Color)?|fill|stroke|stopColor|opacity|filter|fontSize|lineHeight|fontFamily|fontWeight|font)$/;
-const INLINE_CSS = /^(?:color|background(?:-color)?|border(?:-color)?|outline(?:-color)?|fill|stroke|stop-color|opacity|filter|font-size|line-height|font-family|font-weight|font)$/;
+/** Tokens TypeScript may not set through a custom property: the type, and the text and meaning colors. */
+const TS_TOKEN = /^--(?:type-[\w-]+|weight-[\w-]+|text|display|t[123]|step-t[12]|dis-text|dis-chosen-text|on-(?:real|chosen|warn)|real|screen|warn|bad|ok)$/;
 
-/** Tokens TypeScript may not set through a custom property: the type, and the text colors. */
-const TS_TOKEN = /^--(?:type-[\w-]+|weight-[\w-]+|text|display|t[123]|step-t[12]|dis-text|dis-chosen-text|on-[\w-]+)$/;
+/** SVG paint, opacity and type attributes: in JSX each is a fixed value or absent, never an expression. */
+const SVG_ATTRS = 'fill|stroke|stopColor|floodColor|lightingColor|color|opacity|fillOpacity|strokeOpacity|stopOpacity|fontSize|fontFamily|fontWeight';
+
+/** The values an SVG paint attribute may take. Anything else is set from the element's stylesheet. */
+const SVG_FIXED = /^(?:none|currentColor|url\(#[^)]*\))$/;
+
+/** Words that make a string a CSS value, in which a named color would be one. */
+const CSS_VALUE = /\d(?:px|r?em|%)|\b(?:solid|dashed|dotted|inset)\b|gradient\(/i;
 
 /**
  * hexColor says whether a string holds a hex color: the whole string, one
@@ -211,47 +231,56 @@ export function hexColor(str: string): boolean {
   const s = str.replace(/url\(#[^)]*\)/gi, '').trim();
   const hex = '#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\\w-])';
   if (new RegExp(`^${hex}$`, 'i').test(s) || new RegExp(`[(,:]\\s*${hex}`, 'i').test(s)) return true;
-  const css = /\d(?:px|r?em|%)|\b(?:solid|dashed|dotted|inset)\b|gradient\(/i.test(s);
-  return css && new RegExp(`(?:^|\\s)${hex}`, 'i').test(s);
+  return CSS_VALUE.test(s) && new RegExp(`(?:^|\\s)${hex}`, 'i').test(s);
 }
 
-/** tsProblems checks a TypeScript file: no color literal, and no inline color, opacity, filter, type or text token. */
+/** tsProblems checks a TypeScript file: no color written as a value, and no inline style but custom properties through vars(). */
 export function tsProblems(file: string, source: string): string[] {
   const problems: string[] = [];
   const code = source.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' ')).replace(/(^|[^:])\/\/.*$/gm, '$1');
+  const lines = source.split('\n');
   const lineOf = (index: number) => code.slice(0, index).split('\n').length;
   const at = (index: number, text: string) => problems.push(`${file}:${lineOf(index)}: ${text}`);
+  const isColorFile = file === COLOR_FILE;
+
+  // colors written as values: in strings, and as 0xrrggbb numbers
   for (const m of code.matchAll(/(['"`])((?:\\.|(?!\1)[^\n])*)\1/g)) {
     const str = m[2];
-    if (str === undefined) continue;
-    const isColor = hexColor(str) || /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix)\(/i.test(str);
-    if (isColor && file !== COLOR_FILE) {
+    if (str === undefined || isColorFile) continue;
+    const named = CSS_VALUE.test(str) ? words(str).find((w) => NAMED.has(w)) : undefined;
+    if (hexColor(str) || /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix)\(/i.test(str) || named) {
       at(m.index, `"${str}": a color written as a value; name a token from ${TOKENS_FILE} in a stylesheet, or build a color from data with cssColor() (${COLOR_FILE})`);
     }
-    if (TS_TOKEN.test(str)) at(m.index, `"${str}": TypeScript does not set a type or text token; those live in ${TOKENS_FILE}`);
   }
-  // style={{ … }} in JSX, with "key: value" or the shorthand "{ opacity }"
-  for (const m of code.matchAll(/\bstyle=\{\{([\s\S]*?)\}\}/g)) {
-    const body = m[1] ?? '';
-    const keys = [
-      ...[...body.matchAll(/(?:^|[,{\s])['"]?([\w-]+)['"]?\s*:/g)].map((k) => k[1]),
-      ...[...body.matchAll(/(?:^|,)\s*([A-Za-z_$][\w$]*)\s*(?=,|$)/g)].map((k) => k[1]),
-    ];
-    for (const k of keys) {
-      if (k && (INLINE.test(k) || INLINE_CSS.test(k))) at(m.index, `style={{ ${k} }}: set it in a stylesheet with a token, not inline`);
+  if (!isColorFile) {
+    for (const m of code.matchAll(/\b0x[0-9a-f]{6}\b/gi)) {
+      at(m.index, `${m[0]}: a color written as a number; read the token instead: parseColor(getComputedStyle(el).getPropertyValue('--lit'))`);
     }
   }
-  // el.style.color = …, el.style.cssText = …, el.style.setProperty('opacity', …)
-  for (const m of code.matchAll(/\.style\.(\w+)\s*=(?!=)/g)) {
-    if (m[1] && (INLINE.test(m[1]) || m[1] === 'cssText')) at(m.index, `style.${m[1]}: set it in a stylesheet with a token, not inline`);
+  // a canvas paints with a token too
+  for (const m of code.matchAll(/\.(fillStyle|strokeStyle|shadowColor)\s*=\s*['"`]/g)) {
+    at(m.index, `${m[1]} = '…': a color written as a value; read a token with getComputedStyle(…).getPropertyValue('--…')`);
   }
-  for (const m of code.matchAll(/\.setProperty\(\s*['"]([\w-]+)['"]/g)) {
-    if (m[1] && INLINE_CSS.test(m[1])) at(m.index, `setProperty('${m[1]}'): set it in a stylesheet with a token, not inline`);
+  // a type, text or meaning token set from TypeScript (reading one is fine)
+  for (const m of code.matchAll(/(['"`])(--[\w-]+)\1\s*\]?\s*(?:as\s+\w+\s*\]?\s*)?:|setProperty\(\s*(['"`])(--[\w-]+)\3/g)) {
+    const name = m[2] ?? m[4] ?? '';
+    if (TS_TOKEN.test(name)) at(m.index, `"${name}": TypeScript does not set a type, text or meaning token; those live in ${TOKENS_FILE}`);
   }
-  // SVG and HTML attributes in JSX
-  for (const m of code.matchAll(/\b(fill|stroke|stopColor|color|opacity|fillOpacity|strokeOpacity|fontSize|fontFamily|fontWeight)=\{?["']([^"']+)["']/g)) {
-    if (m[1] && m[2] !== undefined && !/^(none|currentColor|url\(#[^)]*\))$/.test(m[2])) {
-      at(m.index, `${m[1]}="${m[2]}": set colors, opacity and type in a stylesheet with a token`);
+  // inline style: only style={vars({ … })}
+  for (const m of code.matchAll(/\bstyle=(?!\{vars\()/g)) {
+    at(m.index, `style=: set inline style only as style={vars({ '--name': value })} (src/styles/vars.ts), and use the custom property in a stylesheet`);
+  }
+  // el.style: only setProperty('--…') and removeProperty, and reading a custom property back
+  for (const m of code.matchAll(/\.style\b(?!\.(?:setProperty\(\s*['"`]--|removeProperty\(|getPropertyValue\())/g)) {
+    at(m.index, `.style: set only custom properties, with el.style.setProperty('--name', value), and use them in a stylesheet`);
+  }
+  for (const m of code.matchAll(/setAttribute\(\s*['"`]style['"`]/g)) at(m.index, `setAttribute('style'): use el.style.setProperty('--name', value)`);
+  // SVG paint, opacity and type attributes
+  for (const m of code.matchAll(new RegExp(`(?<![\\w-])(${SVG_ATTRS})=(\\{|["'])`, 'g'))) {
+    const value = m[2] === '{' ? null : /^["']([^"']*)["']/.exec(code.slice((m.index ?? 0) + m[0].length - 1))?.[1];
+    if (value === null || value === undefined || !SVG_FIXED.test(value)) {
+      const line = lines[lineOf(m.index) - 1] ?? '';
+      if (!marked(line)) at(m.index, `${m[1]}=: an SVG paint, opacity or type attribute is none, currentColor or url(#…); style the element from its stylesheet with a token`);
     }
   }
   return problems;
@@ -277,7 +306,7 @@ function main(ui: string): number {
   const tokens = rootTokens(readFileSync(join(ui, TOKENS_FILE), 'utf8'));
   const files = readdirSync(join(ui, 'src'), { recursive: true })
     .map((f) => 'src/' + f.replaceAll('\\', '/'))
-    .filter((f) => /\.(css|ts|tsx)$/.test(f) && !/\.test\.ts$/.test(f) && f !== TOKENS_FILE)
+    .filter((f) => /\.(css|ts|tsx|js|jsx|mjs)$/.test(f) && !/\.test\.ts$/.test(f) && f !== TOKENS_FILE)
     .sort();
   const problems: string[] = [];
   for (const f of files) {

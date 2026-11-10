@@ -8,10 +8,11 @@
 // the radii, the durations and the fonts, and prints what the browser
 // computed for each: the contrast ratio from the rendered colors, and the
 // size of each type style, so 130% text shows its own numbers.
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { contrast, over, parseColor, type RGBA } from './color.ts';
 import s from './Specimen.module.css';
 import text from './type.module.css';
+import { vars } from './vars.ts';
 
 const SURFACES = ['bg', 's1', 's2', 's3'] as const;
 
@@ -129,7 +130,6 @@ export default function Specimen() {
   }, []);
 
   const ratio = (id: string) => read.ratios[id] ?? '…';
-  const custom = (props: Record<string, string>) => props as CSSProperties;
 
   return (
     <main ref={ref} className={s.page}>
@@ -241,7 +241,7 @@ export default function Specimen() {
         <div className={s.spaces}>
           {SPACES.map((n) => (
             <div key={n} className={s.space}>
-              <span className={s.spaceBar} style={custom({ '--w': `var(--space-${n})` })} />
+              <span className={s.spaceBar} style={vars({ '--w': `var(--space-${n})` })} />
               <span className={`${text.m} ${s.token}`}>--space-{n}</span>
             </div>
           ))}
@@ -249,7 +249,7 @@ export default function Specimen() {
         <div className={s.radii}>
           {RADII.map((r) => (
             <div key={r} className={s.radius}>
-              <span className={s.radiusBox} style={custom({ '--r': `var(--radius-${r})` })} />
+              <span className={s.radiusBox} style={vars({ '--r': `var(--radius-${r})` })} />
               <span className={`${text.m} ${s.token}`}>--radius-{r}</span>
             </div>
           ))}

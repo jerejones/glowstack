@@ -3,23 +3,29 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // The style rules, each tried with a planted fault and with what passes.
+// The faults planted by F1b's reviews have their own tests, by finding.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FONTS_FILE, cssProblems, declarations, pageProblems, tsProblems } from './style.ts';
 
 const tokens = new Map([
   ['--bg', '#0a0908'],
+  ['--s3', '#27231f'],
   ['--t1', '#f4eee6'],
   ['--t2', '#b5ab9e'],
   ['--t3', '#968d82'],
   ['--step-t1', '#b5ab9e'],
   ['--dis-text', '#968d82'],
-  ['--line2', 'rgba(255, 236, 214, 0.16)'],
-  ['--s3', '#27231f'],
-  ['--type-b-line', '1.25rem'],
+  ['--dis-fill', '#141210'],
+  ['--real', '#fff1dc'],
+  ['--warn', '#ffb224'],
+  ['--warn-bg', 'rgba(255, 178, 36, 0.1)'],
   ['--line', 'rgba(255, 236, 214, 0.09)'],
+  ['--line2', 'rgba(255, 236, 214, 0.16)'],
   ['--edge', '#787168'],
+  ['--off-dot', '#6a635a'],
   ['--type-b-size', '0.9375rem'],
+  ['--type-b-line', '1.25rem'],
 ]);
 
 const css = (body: string) => cssProblems('a.module.css', `.a {\n  ${body}\n}\n`, tokens);
@@ -29,6 +35,12 @@ const fails = (body: string, why: RegExp) => {
   assert.match(p[0] ?? '', why, body);
 };
 const passes = (body: string) => assert.deepEqual(css(body), [], body);
+const tsFails = (src: string, why: RegExp) => {
+  const p = tsProblems('a.tsx', src);
+  assert.ok(p.length >= 1, `${src}: passed`);
+  assert.match(p.join('\n'), why, src);
+};
+const tsPasses = (src: string) => assert.deepEqual(tsProblems('a.tsx', src), [], src);
 
 test('declarations finds each, with its line, and not selectors', () => {
   const d = declarations(`.a:hover,\n.b { color: var(--t1); /* x: y */\n  border: 1px solid\n    var(--edge) }\n@media (min-width: 900px) { .c { gap: 4px } }`);
@@ -50,8 +62,8 @@ test('rule 1: no color literal outside tokens.css', () => {
   passes('border: 1px solid var(--edge);');
   passes('background: transparent;');
   passes('grid-template-areas: "tan red";'); // not a color property, and quoted
-  passes('font-family: var(--text);');
   passes('mask-image: linear-gradient(to right, #000 80%, transparent);'); // a mask shows no color
+  passes('--h: calc(tan(30deg) * 10px);'); // tan() is a function, not the color
 });
 
 test('rule 2: no font size outside the six styles', () => {
@@ -68,56 +80,45 @@ test('rule 2: no font size outside the six styles', () => {
 });
 
 test('rule 3: no faded text', () => {
-  // the 51 faded texts of the old mockups were all this: a wrapper at partial opacity
   fails('opacity: 0.38;', /opacity: 0.38: fades/);
   fails('opacity: .5;', /fades/);
-  fails('filter: opacity(0.5);', /dims text/);
-  fails('filter: brightness(0.6);', /dims text/);
-  fails('color: var(--line);', /has alpha/); // an alpha token as text
-  fails('color: transparent;', /must name a token/);
-  fails('color: var(--nope);', /must name a color token/);
+  fails('filter: opacity(0.5);', /a filter can dim/);
+  fails('filter: brightness(0.6);', /a filter can dim/);
+  fails('color: var(--line);', /text is drawn in a text or meaning token/); // an alpha token as text
+  fails('color: transparent;', /text is drawn in a text or meaning token/);
+  fails('color: var(--nope);', /text is drawn in a text or meaning token/);
+  assert.ok(css('color: color-mix(in srgb, var(--t1) 50%, transparent);').some((p) => /color written as a value/.test(p)));
   fails('--t1: inherit;', /redefined only as another token/);
-  // what passes
   passes('opacity: 1;');
   passes('opacity: 0.5; /* not text: the gray picture of the house */');
   passes('filter: var(--press);');
-  passes('filter: grayscale(1);');
+  passes('filter: none;');
   passes('color: var(--t2);');
   passes('color: inherit;');
+  passes('color: currentColor;');
+  passes('color: var(--warn);');
   passes('--t1: var(--step-t1);');
 });
 
-test('color-mix and alpha colors are refused as text colors too', () => {
-  const p = css('color: color-mix(in srgb, var(--t1) 50%, transparent);');
-  assert.ok(p.some((x) => /color written as a value/.test(x)));
-  assert.ok(p.some((x) => /text color must name a token/.test(x)));
-});
-
-test('TypeScript: no color literal and no inline color, opacity or font size', () => {
-  const bad = [
-    `const c = '#ff0000';`,
-    'const s = `0 0 4px rgba(0, 0, 0, 0.5)`;',
-    `<p style={{ opacity: 0.5 }}>x</p>`,
-    `<p style={{ color: 'var(--t1)' }}>x</p>`,
-    `<p style={{ fontSize: 14 }}>x</p>`,
-    `<p style={{ 'font-size': '14px' }}>x</p>`,
-    `el.style.opacity = '0.4';`,
-    `el.style.setProperty('color', v);`,
-    `<path fill="#fff" />`,
-    `<circle stroke="red" />`,
-    `<g opacity="0.5" />`,
-  ];
-  for (const src of bad) assert.ok(tsProblems('a.tsx', src).length >= 1, src);
-  const good = [
-    `<p style={{ '--pct': '40%' }}>x</p>`, // data passes through a custom property
-    `<path fill="none" stroke="currentColor" />`,
-    `<rect fill="url(#g)" />`,
-    `const look = { color: data.color };`, // data, not a style
-    `document.getElementById('root');`,
-    `// '#fff' in a comment`,
-    `const u = 'https://example.com/#top';`,
-  ];
-  for (const src of good) assert.deepEqual(tsProblems('a.tsx', src), [], src);
+test('TypeScript: colors as values, and inline style only through vars()', () => {
+  tsFails(`const c = '#ff0000';`, /color written as a value/);
+  tsFails('const s = `0 0 4px rgba(0, 0, 0, 0.5)`;', /color written as a value/);
+  tsFails(`<p style={{ opacity: 0.5 }}>x</p>`, /style=: set inline style only as/);
+  tsFails(`el.style.opacity = '0.4';`, /\.style: set only custom properties/);
+  tsFails(`el.style.setProperty('color', v);`, /\.style: set only custom properties/);
+  tsFails(`<path fill="#fff" />`, /SVG paint/);
+  tsFails(`<circle stroke="red" />`, /SVG paint/);
+  tsFails(`<g opacity="0.5" />`, /SVG paint/);
+  tsPasses(`<p style={vars({ '--pct': '40%' })}>x</p>`); // data passes through a custom property
+  tsPasses(`el.style.setProperty('--pct', '40%');`);
+  tsPasses(`<path fill="none" stroke="currentColor" />`);
+  tsPasses(`<rect fill="url(#g)" />`);
+  tsPasses(`const look = { color: data.color };`); // data, not a style
+  tsPasses(`document.getElementById('root');`);
+  tsPasses(`// '#fff' in a comment`);
+  tsPasses(`const u = 'https://example.com/#top';`);
+  tsPasses(`const s = 'Look #123 is on'; const t = 'Use #add to add one';`);
+  tsPasses(`const tag = 'red';`); // a word, not a CSS value: a look's tag may be "red"
 });
 
 test('the page and the manifest use --bg', () => {
@@ -128,38 +129,32 @@ test('the page and the manifest use --bg', () => {
   assert.equal(pageProblems(`<body style="color: red">`, null, tokens).length, 1);
 });
 
-// Review 1, M1: each way the first version let a seventh size or a faded text through.
-test('M1: a type token is declared only in tokens.css, and must exist there', () => {
-  fails('font-size: var(--type-btn-size);', /six styles/); // a token that does not exist
+// Review 1 of F1b, M1: a seventh size, and a text token pointed at a hairline.
+test('review 1, M1: a type token is declared only in tokens.css, and must exist there', () => {
+  fails('font-size: var(--type-btn-size);', /six styles/);
   fails('line-height: var(--type-btn-line);', /six styles/);
-  const seventh = css('--type-btn-size: 1rem;\n  font-size: var(--type-btn-size);');
-  assert.equal(seventh.length, 2, seventh.join('; '));
-  assert.match(seventh[0] ?? '', /only src\/styles\/tokens.css declares type tokens/);
+  assert.equal(css('--type-btn-size: 1rem;\n  font-size: var(--type-btn-size);').length, 2);
   assert.equal(css('--type-btn-line: 21px;\n  line-height: var(--type-btn-line);').length, 2);
   for (const decl of ['--type-b-size: 14px;', '--weight-bold: 800;', '--text: Arial;', '--display: serif;']) {
     fails(decl, /only src\/styles\/tokens.css declares type tokens/);
   }
-  // TypeScript cannot set them through a custom property either
-  assert.equal(tsProblems('a.tsx', `<p style={{ ['--type-b-size' as string]: '14px' }}>x</p>`).length, 1);
-  assert.equal(tsProblems('a.tsx', `el.style.setProperty('--weight-bold', '800');`).length, 1);
+  tsFails(`<p style={vars({ ['--type-b-size' as string]: '14px' })}>x</p>`, /does not set a type, text or meaning token/);
+  tsFails(`el.style.setProperty('--weight-bold', '800');`, /does not set a type, text or meaning token/);
 });
 
-test('M1: a text token is redefined only as an opaque text token', () => {
-  fails('--t1: var(--line2);', /only as another text token/); // a hairline at 16% alpha
-  fails('--t1: var(--s3);', /only as another text token/); // a surface color
-  fails('--t2: var(--nope);', /only as another text token/);
-  passes('--t1: var(--step-t1);'); // a stale or held region
-  passes('--t1: var(--dis-text);'); // inside a disabled control
+test('review 1, M1: a text token is redefined only as an opaque text or meaning token', () => {
+  fails('--t1: var(--line2);', /only as another of them/);
+  fails('--t1: var(--s3);', /only as another of them/);
+  fails('--t2: var(--nope);', /only as another of them/);
+  passes('--t1: var(--step-t1);');
+  passes('--t1: var(--dis-text);');
   passes('--t3: var(--dis-text);');
-  // the reviewer's case: the hairline then used as text
   const p = cssProblems('a.module.css', `.a { --t1: var(--line2); }\n.a p { color: var(--t1); }\n`, tokens);
   assert.equal(p.length, 1, p.join('; '));
-  // TypeScript cannot redefine one inline
-  assert.equal(tsProblems('a.tsx', `<p style={{ '--t1': 'var(--line2)' } as never}>x</p>`).length, 1);
+  tsFails(`<p style={vars({ '--t1': 'var(--line2)' })}>x</p>`, /does not set a type, text or meaning token/);
 });
 
-// Review 1, S3
-test('S3: only the shipped families and weights', () => {
+test('review 1, S3: only the shipped families and weights', () => {
   fails('font-family: Arial;', /shipped fonts/);
   fails("font-family: 'Inter', sans-serif;", /shipped fonts/);
   fails('font-weight: 500;', /three weights/);
@@ -167,34 +162,86 @@ test('S3: only the shipped families and weights', () => {
   passes('font-family: var(--display);');
   passes('font-weight: var(--weight-bold);');
   passes('font-family: inherit;');
-  // the @font-face rules are where a family is named
   assert.deepEqual(cssProblems(FONTS_FILE, `@font-face { font-family: 'Inter'; font-weight: 400; }`, tokens), []);
-  assert.equal(tsProblems('a.tsx', `<p style={{ fontFamily: 'Arial' }}>x</p>`).length, 1);
 });
 
-// Review 1, S4
-test('S4: shorthand style properties and cssText', () => {
-  assert.equal(tsProblems('a.tsx', `<p style={{ opacity }}>x</p>`).length, 1);
-  assert.equal(tsProblems('a.tsx', `<p style={{ color, width: 3 }}>x</p>`).length, 1);
-  assert.equal(tsProblems('a.tsx', `<p style={{ width, opacity }}>x</p>`).length, 1);
-  assert.equal(tsProblems('a.tsx', `el.style.cssText = 'opacity:.5';`).length >= 1, true);
-  assert.deepEqual(tsProblems('a.tsx', `<p style={{ width }}>x</p>`), []);
-});
-
-// Review 1, S5
-test('S5: a color from data is built in color.ts only', () => {
+test('review 1, S5: a color from data is built in color.ts only', () => {
   const build = 'export const cssColor = (r: number, g: number, b: number) => `rgb(${r} ${g} ${b})`;';
   assert.deepEqual(tsProblems('src/styles/color.ts', build), []);
   assert.match(tsProblems('src/x.ts', build)[0] ?? '', /cssColor\(\) \(src\/styles\/color.ts\)/);
 });
 
-// Review 1, N2
-test('N2: no false alarm on SVG ids, a hash in a sentence, or tan()', () => {
-  assert.deepEqual(tsProblems('a.tsx', `<rect fill="url(#fade)" /><rect mask={'url(#add)'} />`), []);
-  assert.deepEqual(tsProblems('a.tsx', `const s = 'Look #123 is on'; const t = 'Use #add to add one';`), []);
-  passes('--h: calc(tan(30deg) * 10px);');
-  // a real hex color in a string still fails
-  for (const c of [`'0 0 4px #ff0000'`, `'#fff'`, `'linear-gradient(#000, #fff)'`, `'1px solid #abc'`]) {
-    assert.equal(tsProblems('a.tsx', `const c = ${c};`).length, 1, c);
+// Review 2 of F1b, M2: four everyday TypeScript forms.
+test('review 2, M2: a conditional or kept style object', () => {
+  tsFails(`<p style={on ? { opacity: 0.5 } : undefined}>x</p>`, /style=/);
+  tsFails(`<p style={on ? { fontSize: 14 } : undefined}>x</p>`, /style=/);
+  tsFails(`const st = { fontSize: 14, opacity: 0.5 };\n<p style={st}>x</p>`, /style=/);
+  tsFails(`<p style={{ opacity }}>x</p>`, /style=/);
+  tsFails(`el.style.cssText = 'opacity:.5;font-size:14px';`, /\.style/);
+  tsFails(`Object.assign(el.style, { opacity: '0.5' });`, /\.style/);
+  tsFails(`el.setAttribute('style', 'opacity:.5');`, /setAttribute\('style'\)/);
+  tsPasses(`const material = new MeshBasicMaterial({ opacity: 0.5, transparent: true });`); // three.js, not a style
+});
+
+test('review 2, M2: numeric and expression SVG attributes', () => {
+  for (const a of ['fontSize={14}', 'opacity={0.5}', 'fillOpacity={0.5}', 'strokeOpacity={0.3}', 'stopOpacity={0.2}', "fill={on ? 'white' : 'none'}", 'stroke={c}']) {
+    tsFails(`<text ${a}>x</text>`, /SVG paint/);
   }
+  tsPasses(`<text fill="currentColor">x</text>`);
+  tsPasses(`<circle opacity={0.4} /> // not text: the glow behind a dot`);
+});
+
+test('review 2, M2: a named color in a CSS value string, and on a canvas', () => {
+  tsFails(`const b = '1px solid red';`, /color written as a value/);
+  tsFails(`const s = '0 0 4px black';`, /color written as a value/);
+  tsFails(`const g = 'linear-gradient(red, blue)';`, /color written as a value/);
+  tsFails(`ctx.fillStyle = 'white';`, /fillStyle/);
+  tsFails(`ctx.strokeStyle = '#fff';`, /strokeStyle|color written/);
+});
+
+test('review 2, M2: a color written as a number', () => {
+  tsFails(`const c = 0xffb62e;`, /a color written as a number; read the token/);
+  tsFails(`new Color(0x3a352f);`, /written as a number/);
+  tsPasses(`const mask = 0xff; const big = 0x7fffffff;`); // not six digits
+});
+
+// Review 2 of F1b, M3: a dimming filter through a custom property.
+test('review 2, M3: any filter but none, --hover and --press carries the comment', () => {
+  fails('filter: var(--dim);', /a filter can dim/);
+  fails('filter: var(--dim-picture);', /a filter can dim/);
+  fails('filter: grayscale(1);', /a filter can dim/);
+  const p = cssProblems('a.module.css', `.a { --dim: brightness(0.5); filter: var(--dim); }\n`, tokens);
+  assert.equal(p.length, 1, p.join('; '));
+  passes('filter: var(--dim-picture); /* not text: a stale picture of light */');
+});
+
+// Review 2 of F1b, S2 to S5.
+test('review 2, S2: text is drawn in a text or meaning token, or says why not', () => {
+  for (const t of ['--s3', '--dis-fill', '--off-dot', '--edge']) fails(`color: var(${t});`, /text or meaning token/);
+  passes('color: var(--edge); /* not text: the outline icon of a key cap */');
+  passes('color: var(--real);');
+});
+
+test('review 2, S3: a meaning color is redefined only as an opaque text or meaning token', () => {
+  fails('--warn: var(--warn-bg);', /only as another of them/);
+  fails('--real: var(--line2);', /only as another of them/);
+  passes('--warn: var(--t2);');
+  tsFails(`<p style={vars({ '--real': 'var(--line2)' })} />`, /meaning token/);
+  tsFails(`el.style.setProperty('--warn', v);`, /meaning token/);
+  tsPasses(`const lit = getComputedStyle(el).getPropertyValue('--t1');`); // reading a token is fine (N4)
+  tsPasses(`<p style={vars({ '--on-picture-x': '1' })} />`);
+});
+
+test('review 2, S4: SVG opacity in a stylesheet', () => {
+  fails('fill-opacity: 0.4;', /fades/);
+  fails('stroke-opacity: 0.3;', /fades/);
+  fails('stop-opacity: 0.5;', /fades/);
+  passes('fill-opacity: 0.4; /* not text: a strip behind the house */');
+});
+
+test('review 2, S5: a data: URL only in a mask', () => {
+  fails(`background-image: url("data:image/svg+xml,%3Csvg fill=%27red%27/%3E");`, /data: URL/);
+  fails(`background: url(data:image/svg+xml,%23f00) no-repeat;`, /data: URL/);
+  passes(`mask-image: url("data:image/svg+xml,%3Csvg fill=%27%23000%27/%3E");`);
+  passes(`background-image: url(./chevron.svg);`);
 });
