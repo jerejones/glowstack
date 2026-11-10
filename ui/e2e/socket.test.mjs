@@ -114,3 +114,45 @@ test('a link that goes silent, with nothing closed, is noticed and comes back', 
   }
   assert.doesNotMatch(gs.log(), /level=ERROR/);
 });
+
+test('at the server\'s limit of screens, the bar says so in its words, and controls stay off', { skip }, async () => {
+  // Sixteen other screens, each a socket with its own session.
+  const others = [];
+  for (let i = 0; i < 16; i++) {
+    const s = await (await fetch(gs.url + '/api/ui/v1/sessions', { method: 'POST', body: JSON.stringify({ device: 'desktop', name: '' }) })).json();
+    const ws = new WebSocket(gs.url.replace('http', 'ws') + '/api/ui/v1/ws?session=' + s.session);
+    await new Promise((ok, fail) => { ws.onmessage = ok; ws.onerror = fail; });
+    others.push(ws);
+  }
+  const ctx = await browser.newContext(VIEWPORTS[0]);
+  try {
+    const page = await ctx.newPage();
+    await page.goto(gs.url + '/v2/', { waitUntil: 'load' });
+    const line = page.getByRole('status').filter({ hasText: 'already open on 16 screens' }).first();
+    await line.waitFor({ timeout: 10_000 });
+    const text = await line.innerText();
+    assert.match(text, /Close it on another screen; this one keeps trying\./);
+    assert.doesNotMatch(text, /looked at/, 'this screen never had the house');
+    assert.equal(await page.locator('[data-gate]').first().getAttribute('data-live'), 'false');
+    // A screen leaves: this one gets in on its next try.
+    others.pop().close();
+    await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true', null, { timeout: 15_000 });
+  } finally {
+    await ctx.close();
+    for (const ws of others) ws.close();
+  }
+});
+
+test('the session says the shell the page shows: ?shell= and the socket agree', { skip }, async () => {
+  for (const [vp, query, want] of [[VIEWPORTS[0], '', 'phone'], [VIEWPORTS[0], '?shell=desktop', 'desktop'], [VIEWPORTS[1], '?shell=phone', 'phone']]) {
+    const ctx = await browser.newContext(vp);
+    try {
+      const page = await ctx.newPage();
+      const asked = page.waitForRequest((r) => r.url().endsWith('/api/ui/v1/sessions'));
+      await page.goto(gs.url + '/v2/' + query, { waitUntil: 'load' });
+      assert.equal(JSON.parse((await asked).postData()).device, want, `${vp.viewport.width} px ${query}`);
+    } finally {
+      await ctx.close();
+    }
+  }
+});
