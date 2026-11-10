@@ -30,10 +30,12 @@ const keepChanges = 256
 // mark what changed and wake the hub; they may run on the frame loop, so
 // they never build anything. update then reads each marked topic whole
 // from the app and publishes the ones whose content changed, with the
-// changes the history recorded since. Because the topics are read after
-// the history has recorded a change, a message always holds the effect of
-// every change it lists, whatever order the listeners ran in (E1: two
-// changes at once may reach listeners in either order).
+// changes the history recorded since. Taking a change marks its topic
+// (record), and topics are read after the history recorded the change, so
+// when a change is listed the state already holds its effect, from this
+// message or an earlier one, whatever order the listeners ran in (E1: two
+// changes at once may reach listeners in either order). The look a change
+// names may since have changed again or gone (decision F3b.2).
 type hub struct {
 	build func(string) any
 	gen   func() uint64
