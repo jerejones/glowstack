@@ -5,14 +5,18 @@
 // The first-load budget (plan 3.4, "Lazy loading"): the phone's first load,
 // everything the built index.html makes the browser fetch before the page
 // runs, must stay under 200 kB gzipped. That is the entry script, the
-// modules Vite lists to preload with it (its static imports) and the
-// stylesheets. Chunks loaded with import() (the studio, the show editor,
-// three.js) are not in index.html and do not count.
+// modules Vite lists to preload with it (its static imports), the
+// stylesheets, and the fonts those stylesheets give for Latin text: every
+// @font-face whose unicode-range takes "A", counted at its size on disk
+// (WOFF2 is compressed already). That is every face an English page can
+// fetch; a face for other scripts is fetched only for a character in it.
+// Chunks loaded with import() (the studio, the show editor, three.js) are
+// not in index.html and do not count.
 //
 //   node tools/first-load.ts [path/to/index.html]
 //
 // Run by scripts/check.sh after the build.
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 
@@ -33,6 +37,31 @@ export function firstLoadFiles(html: string): string[] {
   return files;
 }
 
+/** inRange says whether a CSS unicode-range (absent: everything) takes a code point. */
+export function inRange(range: string | undefined, point: number): boolean {
+  if (range === undefined) return true;
+  return range.split(',').some((part) => {
+    const m = /^\s*U\+([0-9a-f?]+)(?:-([0-9a-f]+))?\s*$/i.exec(part);
+    if (!m?.[1]) return false;
+    const lo = parseInt(m[1].replaceAll('?', '0'), 16);
+    const hi = parseInt(m[2] ?? m[1].replaceAll('?', 'f'), 16);
+    return point >= lo && point <= hi;
+  });
+}
+
+/** latinFonts lists the font files a stylesheet's @font-face rules give for the letter A, once each. */
+export function latinFonts(css: string): string[] {
+  const files: string[] = [];
+  for (const [, body] of css.matchAll(/@font-face\s*\{([^}]*)\}/gi)) {
+    const range = /unicode-range\s*:\s*([^;]+)/i.exec(body ?? '')?.[1];
+    if (!inRange(range, 0x41)) continue;
+    for (const [, , url] of (body ?? '').matchAll(/url\(\s*(['"]?)([^'")]+)\1\s*\)/gi)) {
+      if (url && !/^[a-z]+:|^\/\//i.test(url) && !files.includes(url)) files.push(url);
+    }
+  }
+  return files;
+}
+
 /** gzipSize is the size of data at gzip's highest level. */
 export function gzipSize(data: Uint8Array | string): number {
   return gzipSync(data, { level: 9 }).length;
@@ -46,9 +75,18 @@ function main(index: string): number {
     return 1;
   }
   let total = gzipSize(html);
-  for (const f of files) total += gzipSize(readFileSync(join(dirname(index), f)));
+  let fonts = 0;
+  for (const f of files) {
+    const path = join(dirname(index), f);
+    total += gzipSize(readFileSync(path));
+    if (!f.endsWith('.css')) continue;
+    for (const font of latinFonts(readFileSync(path, 'utf8'))) {
+      total += statSync(join(dirname(path), font)).size;
+      fonts++;
+    }
+  }
   const kb = (n: number) => (n / 1000).toFixed(1) + ' kB';
-  const line = `first load: ${kb(total)} gzipped of ${kb(BUDGET)} (index.html and ${files.length} file${files.length === 1 ? '' : 's'})`;
+  const line = `first load: ${kb(total)} gzipped of ${kb(BUDGET)} (index.html, ${files.length} file${files.length === 1 ? '' : 's'} and ${fonts} font${fonts === 1 ? '' : 's'})`;
   if (total > BUDGET) {
     console.error(line + ': over budget. Load more of it with lazy() or import().');
     return 1;

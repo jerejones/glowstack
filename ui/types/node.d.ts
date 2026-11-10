@@ -32,6 +32,7 @@ declare module 'node:fs' {
   export function readFileSync(path: string): Uint8Array;
   export function existsSync(path: string): boolean;
   export function readdirSync(path: string, options: { recursive: true }): string[];
+  export function statSync(path: string): { size: number };
 }
 
 declare module 'node:path' {

@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { firstLoadFiles, gzipSize } from './first-load.ts';
+import { firstLoadFiles, gzipSize, inRange, latinFonts } from './first-load.ts';
 
 test('counts the entry, its preloads and stylesheets, once each', () => {
   const html = `<!doctype html><head>
@@ -29,4 +29,24 @@ test('leaves out classic scripts and other origins', () => {
 test('measures gzipped size', () => {
   const size = gzipSize('a'.repeat(10_000));
   assert.ok(size > 0 && size < 200, `got ${size}`);
+});
+
+test('counts the fonts a stylesheet gives for Latin text, once each', () => {
+  const css = `
+    @font-face { font-family: 'Inter'; font-weight: 400; src: url('./inter-rest-1.woff2') format('woff2'); unicode-range: U+0100-024F, U+0400-04FF; }
+    @font-face { font-family: 'Inter'; font-weight: 400; src: url(./inter-latin-2.woff2) format('woff2'); unicode-range: U+0000-00FF, U+2000-206F; }
+    @font-face { font-family: 'Inter'; font-weight: 600; src: url("./inter-latin-3.woff2"); unicode-range: U+00??; }
+    @font-face { font-family: 'Display'; src: url(./display-4.woff2) format('woff2'), url(data:font/woff2;base64,AAAA); }
+    @font-face { font-family: 'Again'; src: url(./display-4.woff2); }
+    .a { background: url(./not-a-font.png); }`;
+  assert.deepEqual(latinFonts(css), ['./inter-latin-2.woff2', './inter-latin-3.woff2', './display-4.woff2']);
+});
+
+test('inRange reads unicode-range', () => {
+  assert.equal(inRange(undefined, 0x41), true);
+  assert.equal(inRange('U+0041', 0x41), true);
+  assert.equal(inRange('U+0100-024F', 0x41), false);
+  assert.equal(inRange('U+0100-024F, u+0020-007e', 0x41), true);
+  assert.equal(inRange('U+00??', 0x41), true);
+  assert.equal(inRange('U+01??', 0x41), false);
 });
