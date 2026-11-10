@@ -816,6 +816,10 @@ map and `/api/v1/` unchanged.
   the light table in binary: `GSG1`, the generation, the light and strip
   counts, then 16 bytes a light (x, y, z as f32 meters, its strip's index
   in the site document, flags with bit 0 for dead), little-endian.
+  `GET /api/ui/v1/scene?gen=N` is the scene model, or on a site without
+  one its plan drawing (`&plan=I` for another), so the renderer draws a
+  flat site flat; a site with neither answers 404 `no_scene` and its
+  site document says `"kind": "none"`.
 - **Types.** Wire structs are Go, in `internal/uiapi/types.go`; `tsgen`
   writes them to `ui/src/api/types.gen.ts`, which is committed. Change the
   Go and run `go run ./internal/uiapi/tsgen`; never edit or hand-merge the
