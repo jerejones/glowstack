@@ -41,8 +41,8 @@ health checks); the HTTP server carries the control API and the live map.
 | `internal/effects` | Effect implementations, one file each: `solid`, `bands`, `gradient`, `sparkle`, `chase`, `noise`, `breathe`, `burst`, composites (`Composite`, built-in `glitter`, `RegisterComposites` for config) and shows (`Show`, `RegisterShows` for config `shows:`). `WLEDEffects`/`WLEDEffectNames` give the `/json/eff` order. |
 | `internal/preset` | Presets as layer specs: the effective `Library` (saved presets shadow configured ones), `Expand`/`Apply` with overrides, `Check` against the effects, palettes and mappings (`App.PresetWarnings`). |
 | `internal/journal` | Who changed what: `By` (kind, label, session) for every change, and `Journal`, the bounded history in `history.json`. |
-| `internal/stack` | The layer stack: push, edit, remove with fades, lifetimes, owners, `Prune` and `SetFades` for reloads, `PutBack`, who changed each layer last, `OnEvent`, `state.json`. |
-| `internal/engine` | Stack layers to render layers: presets, mapping precedence, params at the target's pitch, geometry, caching. |
+| `internal/stack` | The layer stack: push, edit (a layer's place included) in place, remove with fades, lifetimes, owners, `Prune` and `SetFades` for reloads, `PutBack`, who changed each layer last, `OnEvent`, `state.json`. A layer's place (`place.go`): one area, or a set of areas less some. |
+| `internal/engine` | Stack layers to render layers: presets, places resolved to pixels (sets cached by content), mapping precedence, params at the place's pitch, geometry, caching. |
 | `internal/storage` | `Store` (atomic file writes in the data folder, or memory) and the debounced `Saver`. |
 | `internal/output` | `Stage` and `Sink`, the controller `Frame`, `Pipeline` (the production stage: white handling, power limiting, dithering, quantising; `Power()` reports current estimates; `Rebuild` after a reload), `Quantize` (a minimal stage), `Discard`, `Multi`, `Check` (wire-time and power-config warnings), `Select` (`--output`). |
 | `internal/output/ddp` | DDP packets (`Packets`, `Parse`) and `Sink`: one sender goroutine per controller over UDP, newest frame wins, `max_fps` pacing, `Stats`. |
@@ -206,8 +206,8 @@ list, numbered in the order they were made.
 8. **`unreached: dark`** gives those pixels NaN `u`. Layers using the flow
    paint them black (they're in the target but have no coordinate).
 9. **The `index` mapping** is a global ordering. The renderer turns it into
-   0–1 across the layer's own target, which matches WLED's per-segment
-   index.
+   0–1 across the layer's own place (its target, or all of a set), which
+   matches WLED's per-segment index.
 10. **`int` and `number`** parameter types were added for unitless counts.
 11. **Zone brightness** is a per-pixel `Compositor.Gain` array, and master
     brightness is `Compositor.Master`. The frame loop sets them from
@@ -616,6 +616,59 @@ Decisions here are numbered by the slice that made them.
   wired yet, one owned by a WLED device, one timed, one on a place across
   zones and one see-through. `TestBusy` runs it against this site and
   `TestBusyRefusesOtherSites` against `examples/fictional`.
+
+### Where a look is (slice E0)
+
+- **E0.1. A layer's place is a set, stored so old readers still see an
+  area.** `Target` alone when the place is one area with nothing taken
+  off, exactly as before. Otherwise `Targets` (in order) and `Except`,
+  with `Target` kept as the first of `Targets`. `Layer.SetPlace`,
+  `SetTarget`, `AddArea` and `TakeOffArea` keep that form; the stack's
+  check refuses a `Target` that differs from the first of `Targets` (a
+  caller changed one and not the other), so a place is replaced with
+  `SetTarget`, never by assigning `Target`. Both lists are omitted from
+  JSON when empty, so a one-area layer's `state.json` entry and `/api/v1`
+  reply are byte-for-byte what they were, and `state.json` keeps schema 1.
+- **E0.2. The engine resolves a set once per content.** Pixels are the
+  union of `Targets` less the union of `Except`; the pitch is the most
+  common among those pixels (`areaPitch`), and geometry (so the pattern's
+  coordinates, and an `index` mapping's 0–1) is built over the whole set,
+  so a look on two places is one pattern across both. A look that names
+  no mapping uses the default of its first place, as before. Resolved
+  sets are cached by their content (`placeKey`), at most `MaxPlaces`
+  (64), and shared by every layer on the same set; a one-area place uses
+  the area itself, as before.
+- **E0.3. Taking off part of a place adds to `Except`**, so what is
+  underneath shows there; nothing is pushed. The areas stay in `Targets`,
+  and the part is off wherever it overlaps the other places too.
+  `AddArea` of an area taken off takes it out of `Except`.
+- **E0.4. An empty place takes the look off.** When `Stack.Edit` leaves a
+  place with no area, or the engine finds nothing left of it
+  (`stack.ErrEmptyPlace`), the layer is taken off as `Remove` does (a
+  `take_off` event with its old place in the stack, so it can be put back
+  set and all) and `Edit` returns it as it was with `stack.ErrTakenOff`.
+  Pushing or restoring an empty place is refused.
+- **E0.5. `/api/v1` reports a set and doesn't accept one.** Replies carry
+  `targets` and `except` beside `target`; a request naming either is a
+  400 that says to give `target`, which in an edit replaces the whole
+  place. `glowctl layers` shows a set as `porch+yard` and `shed except
+  shed-north`. The journal says it in words ("Solid on Porch and Yard",
+  "on Shed, except Shed north").
+- **E0.6. An area of a set that a reload loses drops the look**, as it
+  does a look on that area alone: the set no longer says where the look
+  is.
+- **E0.7. What `v1-ui-final` makes of it** (`internal/compat`,
+  `TestPlacesAcrossVersions`). Started on a data folder this build wrote,
+  it drops nothing and warns of nothing, and shows each look on its first
+  place (`target`) alone: a look on the porch and the yard is on the porch
+  only, and a look on the shed less its north face is on the whole shed.
+  Its `/api/v1` replies are this build's less `targets` and `except`;
+  WLED device state is the same. Once it saves `state.json` it writes the
+  layers without the sets, and this build then shows them as it did.
+- **E0.8. The old page is unchanged.** It reads `target` (the first
+  place) and still covers a part with a black look for "Remove from …";
+  it goes at cutover. A WLED-owned look's owner is not changed by E0: the
+  owner rule for a change of place is F5a's.
 
 ## Live map
 

@@ -57,7 +57,7 @@ made-up installations only.
 | **Segment** | A WLED-API term. It is one area within a zone's virtual device. |
 | **Effect** | Code that turns coordinates, time and parameters into colors. It declares a parameter schema. |
 | **Palette** | A named color gradient: stops, an interpolation mode and wrapping. |
-| **Layer** | An effect, its parameter values, a target area, a mapping, a blend mode, an opacity and a lifetime. |
+| **Layer** | An effect, its parameter values, a place (a target area, or a set of areas less some), a mapping, a blend mode, an opacity and a lifetime. |
 | **Stack** | The ordered list of active layers. For each pixel, the top layer that covers it wins, subject to blending. Removing a layer reveals whatever is below. |
 | **Preset** | A saved, named layer specification (effect plus parameters), reusable on any area. |
 | **Frame** | One rendered instant of every pixel, stamped with the shared clock time. |
@@ -1197,7 +1197,9 @@ device: { name: "Glowstack Front", ip: 192.0.2.50, mac: "02:00:00:00:00:01", por
 layer:
   id            stable id (returned to the caller)
   owner         who created it: api | wled-device:<zone>/<segment> | cli | calibration
-  target        area id
+  target        area id: the place, or the first of targets
+  targets       when the place is a set: area ids, in order
+  except        areas taken off the place
   effect        effect id + params (or preset id + overrides)
   mapping       mapping id or inline (defaults to the zone's)
   blend, opacity, brightness
@@ -1217,6 +1219,18 @@ layer:
   show. Calibration's own moving pattern isn't recorded. A layer taken off can be put back where it was, with its id,
   owner and seed, which is what undo needs.
 
+- **Where a look is.** A layer's place is one area, or a set: the union
+  of `targets` less the union of `except`. One area with nothing taken
+  off is `target` alone; a set keeps `target` as its first area, so
+  anything that reads only `target` still sees a real area. A look on a
+  set is one pattern across all of it, at the set's own pitch, with the
+  default travel of its first area. Taking a look off part of its place
+  adds that part to `except`, so what is underneath shows there; taking
+  off the last of it takes the look off. Changing the place is an edit:
+  the look keeps its position, seed and phase. `/api/v1` reports
+  `targets` and `except` and doesn't accept them; `target` there
+  replaces the whole place. An older Glowstack shows the look on its
+  first area only, and drops the set when it next saves.
 - **Pushing.** A new layer goes on top. The stack is one global list, not one
   per zone, so a layer on a small area sits above a layer on a large one by
   recency.
