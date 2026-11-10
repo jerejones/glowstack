@@ -1059,6 +1059,60 @@ Numbered by slice, so slices built side by side never collide.
   end-to-end files each start their own. Nothing serializes sweeps
   across checkouts: on the GPU two at once finish together in about the
   time of one, for about a quarter more CPU than two alone (C2.2).
+- **F3b.1. One socket per screen, state and frames on it.** A screen's
+  connection is its session (`POST /api/ui/v1/sessions`) and one
+  WebSocket (`/api/ui/v1/ws?session=S`): state as text, frames as binary,
+  so "lost the connection" has one meaning. The contract is in "The
+  socket" below.
+- **F3b.2. Topics are read, never counted.** The app's listeners (stack
+  events, the dimmers' hook, the history's records, a reload) only mark
+  topics and wake the hub, since some run on the frame loop. The hub reads
+  each marked topic whole from the app, sends it only if its encoding
+  changed, and raises one version `v` for all of them. The changes it
+  lists come from the history (`journal.Entry`, with its sentence), read
+  after the change was made, so a message always holds the effect of
+  every change it lists, whichever order two changes reached the
+  listeners in (E1), and an event with nothing in it (an undo that only
+  reorders) still raises `v` because the house's order changed. Changes
+  made before the hub listened (looks a start drops) are already in the
+  stack and the history the first state is read from.
+- **F3b.3. At most one frame is on its way.** The client acknowledges each
+  frame as it arrives (`{"type":"ack"}`), and the server sends the next
+  only then; every frame it could not send is dropped and the next is the
+  newest. A state message therefore waits behind at most one frame,
+  however slow the link or deep the buffers between (a proxy's included),
+  which pacing by write completion can't promise: the kernel and any
+  proxy take a frame long before the phone has it. A frame whose lights
+  and flags equal the last one sent is not sent. `TestStateAheadOfFramesOnASlowLink`
+  holds a change to under 0.9 s on a link that carries two frames a
+  second; without the window it never arrives within 10 s.
+- **F3b.4. The session id is a secret; screens are named in public.**
+  Whoever holds a session id acts as that screen, so it is never sent to
+  another screen: a change's source carries the session's public name
+  (`screen`, "s3") and its label. A screen with no name is named by its
+  kind and number ("Phone 3").
+- **F3b.5. At most 16 sockets.** Measured with
+  `TestLoadPerScreen` on the large site (27,711 lights, chase on every
+  light, 20 frames a second, 64-core workstation): each screen that takes
+  every light costs the server about 0.6% of a core and 1.66 MB/s; 16
+  screens add 10% of a core to the frame loop's 47% and send 27 MB/s. The
+  network, not the server, is the limit, so the cap is set where a home's
+  Wi-Fi gives out. A 17th socket is closed with code 4429 and the
+  sentence "Glowstack is already open on 16 screens, the most it serves
+  at once. Close it on another screen; this one keeps trying."; its
+  session is kept and its client tries again every 10 seconds.
+- **F3b.6. The command gate lives with the session.** The plan's rules
+  (the id before the epoch; only replies to commands that took effect
+  are remembered; `seq` per object) are `sessions.admit`, `remember` and
+  `inOrder`, built and tested here for F5a's commands. A session
+  remembers its last 1,024 command ids rather than every id for its
+  whole life: a screen has a few in flight, and a session can live for
+  days of drags.
+- **F3b.7. One house-frame capture per feed.** `frames.CaptureHouse` is
+  the live map's old capture, moved; the new UI's socket has its own,
+  wanted while a socket asks for frames, so a screen gets frames with no
+  old page open. Until try-ons (F5b), `show: "mine"` gets the house's
+  frames, not marked as the screen's own.
 
 ### Output-relative indices
 
@@ -1560,6 +1614,11 @@ map and `/api/v1/` unchanged.
   sprite (`api.Strips`, shared, not copied), with `X-Strip-Frames`,
   `X-Strip-FPS` and `X-Strip-Rest`. A show answers 404 `no_thumbnail`
   until shows get a picture of their own.
+- **Sessions and the socket.** A screen's session and its one socket
+  (decisions F3b.1 to F3b.7; the contract is "The socket" below). The
+  client's side is `ui/src/api/`: `socket.ts` (the session, the socket,
+  reconnecting), `store.ts` (the topics; nothing else holds server state),
+  `useTopic.ts` (React's view of it) and `frames.ts` (the frame message).
 - **Types.** Wire structs are Go, in `internal/uiapi/types.go`; `tsgen`
   writes them to `ui/src/api/types.gen.ts`, which is committed. Change the
   Go and run `go run ./internal/uiapi/tsgen`; never edit or hand-merge the
@@ -1588,6 +1647,74 @@ map and `/api/v1/` unchanged.
   `busy.sh`. A site's `fake/fakewled.flags` is passed to the fakes. It runs
   on a copy of the site's data folder in a temporary directory, so the
   tree stays clean. The end-to-end tests run on the large site too.
+
+### The socket
+
+The contract between the server (`internal/uiapi`: `sessions.go`,
+`hub.go`, `topics.go`, `socket.go`) and the client (`ui/src/api/`). The
+wire types are `uiapi.SessionRequest` to `uiapi.AckMessage` in
+`types.go`, generated into `types.gen.ts`.
+
+**1. A session.** `POST /api/ui/v1/sessions` with
+`{"device", "name", "resume"?}`. `resume` is the session this tab had
+(kept in `sessionStorage` under `glowstack.session`, with the boot it
+came from). The reply is `{"session", "screen", "boot", "resumed"}`.
+`resumed` false for a tab that had a session means the server restarted
+or forgot it (kept 24 hours without a socket, at most 64): its try-on and
+undo are gone, and the screen says so. The client asks again before every
+socket it opens, so a restart is always noticed there.
+
+**2. The socket.** `GET /api/ui/v1/ws?session=S`, relative to the API, with
+`wss:` when the page is `https:`. If S already has a socket, the server
+pings it and waits up to a second: if it answers, this is a second tab
+and gets a new session; if not, it is closed (4409) and this socket takes
+S over. Every socket gets a new `epoch` for its session.
+
+**3. Messages from the server**, text unless said:
+
+| Message | When | Holds |
+|---|---|---|
+| `state`, `first: true` | first on every socket | `session` and `screen` (the client stores this session: a duplicated tab's is new), `epoch`, `v`, `gen`, every watched topic, no changes |
+| `state` | when a watched topic changes or a change is recorded | `v`, `gen`, `epoch`, the topics that changed (each whole), `changes` since the socket's last message |
+| `watching` | answering each `watch`, and after a reload | `gen`, `topics`, `fps`, `show`, `count`, `ranges`, `unknown` |
+| binary | a new frame, at most `fps` a second, after the last was acknowledged | the live map's frame message (`internal/frames`) for `ranges` |
+
+Topics are `server`, `house`, `strips`, `dimmers`, `looks`, `presence`; a
+socket watches all of them until it says otherwise. `v` is one counter for
+the whole server: two screens holding the same `v` hold the same topics.
+On one socket `v` never goes down. A state message is never held behind
+more than one frame (F3b.3). Each change carries the `v` that first held
+its effect and its source (`{kind, label, screen?}`); a socket that was
+busy gets several versions in one message, each change with its own `v`.
+
+**4. Messages from the client**: `{"type":"watch","topics":[…]|null,
+"frames":{"fps","show","areas"}|null}` replaces what it is sent (`topics`
+null keeps them; `frames` null, or `fps` 0 when the page is hidden,
+sends none; `fps` is capped at 20), and is sent again on every new socket.
+`{"type":"ack","frame":N}` is sent for every frame as it arrives; without
+it no further frame comes.
+
+**5. Closing.** The server closes with 4404 for a session it does not know
+(the client asks for a session again at once), 4429 when 16 screens are
+open (the client shows the reason and tries every 10 s), 4409 when another
+socket took the session over. A socket that stops answering pings (every
+20 s, 10 s to answer) or a write (10 s) is dropped. None of this is logged
+above debug.
+
+**6. When the socket is lost**, the store's status is `lost` at once and
+every control that changes the lights is disabled; nothing is queued. The
+client tries again after 1, 2, 4, 8, then every 10 seconds (step 1, then
+step 2). The new socket's first message replaces everything the store
+held; there is no replay. A command made under the old epoch is refused
+`stale` and not remembered, so trying the same command id again under the
+new epoch can succeed, and a command that did take effect answers a
+repeat with its first reply (F3b.6).
+
+**7. A look's place in `house`.** Each id of the set is a `PlaceRef`
+with its name and whether the site document lists it. An id it does not
+list (a strip's own `run:…`, a bookkeeping area) is named from the strip
+or the id, and the look's `spans` are always the exact lights of the
+whole set, from the engine, so the client draws any look the same way.
 
 ## Work not done yet, and where it goes
 
