@@ -310,7 +310,9 @@ func (c *client) first() StateMessage {
 // closeStatus waits for the socket to close and returns its status.
 func (c *client) closeStatus() (websocket.StatusCode, string) {
 	c.t.Helper()
-	c.until(5*time.Second, "the socket to close", func() bool { return c.closed != nil })
+	// A ceiling, not a wait: a busy machine can take seconds to refuse 74
+	// sockets in a row (TestDuplicateOverTheLimitEvictsNobody).
+	c.until(15*time.Second, "the socket to close", func() bool { return c.closed != nil })
 	var ce websocket.CloseError
 	c.mu.Lock()
 	defer c.mu.Unlock()

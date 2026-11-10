@@ -88,7 +88,7 @@ export async function startGlowstack(site = SITE, { bin } = {}) {
     process.off('exit', orphan);
     rmSync(tmp, { recursive: true, force: true });
   };
-  return { url, stop, log: () => log };
+  return { url, stop, log: () => log, pid: child.pid };
 }
 
 let builtCtl;
@@ -134,6 +134,9 @@ export async function proxy(target, prefix) {
   // against it).
   const tunnels = new Set();
   let frozen = false;
+  let holding = false;
+  let held = []; // server-to-page chunks kept while holding: [to, bytes]
+  let delayMs = 0;
   server.on('upgrade', (req, socket, head) => {
     if (!req.url.startsWith(prefix + '/')) {
       socket.end('HTTP/1.1 404 Not Found\r\n\r\n');
@@ -145,10 +148,17 @@ export async function proxy(target, prefix) {
       up.write(head0 + '\r\n');
       if (head.length) up.write(head);
       // Bytes pass unless the proxy is frozen: then they are dropped, and
-      // neither side is closed or told (a link that went silent).
-      const pass = (from, to) => from.on('data', (b) => { if (!frozen) to.write(b); });
-      pass(socket, up);
-      pass(up, socket);
+      // neither side is closed or told (a link that went silent). While
+      // holding, what the server sends is kept, in order, for release.
+      // With a delay, each chunk goes that much later, in order.
+      const pass = (from, to, down) => from.on('data', (b) => {
+        if (frozen) return;
+        if (down && holding) { held.push([to, b]); return; }
+        if (delayMs) { setTimeout(() => { if (!to.destroyed) to.write(b); }, delayMs); return; }
+        to.write(b);
+      });
+      pass(socket, up, false);
+      pass(up, socket, true);
     });
     const pair = { socket, up };
     tunnels.add(pair);
@@ -162,6 +172,25 @@ export async function proxy(target, prefix) {
     /** freeze passes nothing more through its sockets, and closes nothing; thaw undoes it. */
     freeze: () => { frozen = true; },
     thaw: () => { frozen = false; },
+    /** hold keeps what the server sends, in order, without passing it on. */
+    hold: () => { holding = true; },
+    /** held is what hold has kept, as text (a server's WebSocket frames are not masked). */
+    held: () => Buffer.concat(held.map(([, b]) => b)).toString('latin1'),
+    /**
+     * release passes nothing new either way from now on (the link is
+     * dead) and delivers what was held, in order, one chunk every
+     * intervalMs: a backlog draining after the outage began.
+     */
+    release: (intervalMs) => {
+      frozen = true;
+      holding = false;
+      const queue = held;
+      held = [];
+      queue.forEach(([to, b], i) => setTimeout(() => { if (!to.destroyed) to.write(b); }, (i + 1) * intervalMs));
+      return queue.length;
+    },
+    /** delay passes every chunk ms later, each way. */
+    delay: (ms) => { delayMs = ms; },
     /** cut drops every socket through the proxy at once, with no close frame. */
     cut: () => { for (const t of tunnels) { t.socket.destroy(); t.up.destroy(); } },
     close: () => new Promise((ok) => {

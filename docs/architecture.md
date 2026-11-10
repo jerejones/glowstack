@@ -1143,8 +1143,8 @@ Numbered by slice, so slices built side by side never collide.
   most 1.5 s) or Lost (the house grays, the bar says it is
   reconnecting). The timing model and its bounds are "The socket",
   section 8: a link that dies on a running page shows live for at most
-  3.25 s and the bar is up by 4.75 s; a page resumed onto a dead link
-  opens no control. The client pings every 0.5 s, not every second as
+  3.25 s and the bar is up 1.5 s later, plus any lateness of the page's
+  timers; a page resumed onto a dead link opens no control. The client pings every 0.5 s, not every second as
   the decision first said: with 1 s pings a link delaying 1 s each way
   holds evidence between 2 and 3.0 s old, exactly the limit, and the
   decision requires that link to stay live. The receipt-age watchdog,
@@ -1863,7 +1863,7 @@ Further uncertainty while Checking does not restart the 1.5 s.
 | Quantity | Measured with | Suspended page (no JavaScript runs) | Late timers (each check late by D) | Clock jump, either way | New socket | Bound a person sees |
 |---|---|---|---|---|---|---|
 | Evidence age: since the newest counted ping was sent | Client monotonic, from the moment the ping was sent | Not measured; resuming is an uncertainty, so the old evidence no longer counts | Exact at every press; the drawn gate closes up to D late | Unaffected; a forward jump trips the tripwire (an uncertainty) | Starts with no evidence (Checking) | Live at most **3 s** after the last ping that was answered was sent, **3.25 s** with the 0.25 s check: so a link that dies while the page runs shows live for at most 3.25 s |
-| Checking, until a counted pong | Client monotonic | – | Lost at the first check 1.5 s after Checking began | Unaffected | Checking from the start | At most 1.5 s, then Lost: the bar is up at most 4.75 s after a link dies on a running page |
+| Checking, until a counted pong | Client monotonic | – | Lost at the first check 1.5 s after Checking began | Unaffected | Checking from the start | At most 1.5 s, then Lost: the bar is up 4.75 s after a link dies on a running page, plus however late the page's timers run (measured 5.03 to 5.09 s with the machine's load average at 53) |
 | Floor | A ping number, not a time | A resume raises it: pongs to pings sent before the stop, still buffered, never count, so a page resumed onto a dead link opens no control at all | A late check raises it | The tripwire raises it | Set at the first ping | – |
 | `at` in a pong | Hub monotonic, ms since it started; the client only echoes it | Unaffected | Unaffected | Unaffected | The hub's record of pongs is per socket | – |
 | A command's stamp `{n, at, ago}` | The newest counted pong (`n`, `at`), and `ago`, client ms from sending that ping to the press | `stamp()` is null while Checking or Lost | Evaluated at the press | Unaffected | A pong from an older socket is not on the current socket's record | The hub refuses, on its own clock, unless `(n, at)` is a pong it sent on the session's current socket, `0 ≤ ago < 3000`, and `now − at ≤ 4000`. The deadline `at + 4000` is checked again at the moment a change is made (F5a). A press comes after its pong was answered, so `now − at` is never less than the time from the press, whatever the client's clocks did |

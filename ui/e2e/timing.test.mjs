@@ -2,18 +2,19 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The socket's timing model in a real browser (docs/architecture.md, "The
-// socket", section 8; slice F3b, review 3): clock jumps either way, a
-// clock constantly wrong, timers that run late on every tick, one long
-// pause, a healthy idle link and a healthy hidden tab, and a command's
-// stamp from the page put to the server's real gate.
+// What lets the screen say the link is live, in a real browser
+// (docs/architecture.md, "The socket", section 8; decision 8 in the
+// records, item 8): a backlog of pongs to pings from before a pause, a
+// server stopped without a close, a healthy pause, a tab hidden for
+// minutes, a link delaying 1 s and 2 s each way, and clock jumps either
+// way. In every Checking or Lost case a press sends nothing (stamp() is
+// null and no command goes out) and a command forced with the last stamp
+// the page had is refused by the hub's own gate.
 //
-// The page's wall clock is moved by replacing Date.now (the one thing the
-// client reads it through); its monotonic clock, performance.now, is left
-// alone, as a phone's is. Late timers are made by stretching the
-// watchdog's 250 ms timeout; a pause by stopping the page's JavaScript in
-// the debugger. A dead link is the prefix proxy frozen: nothing passes,
-// nothing is closed.
+// The page's wall clock is moved by replacing Date.now; its monotonic
+// clock is left alone, as a phone's is. A hidden tab is emulated by
+// visibilityState and a watchdog timer stretched as a browser throttles
+// one. A pause is the page's JavaScript stopped in the debugger.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { VIEWPORTS, chrome, playwright, proxy, startGlowstack } from './harness.mjs';
@@ -51,28 +52,56 @@ function controls() {
 }
 
 /** open loads the shell behind its own prefix proxy, with the controls, and waits for it to be live. */
-async function open(opts = {}) {
+async function open() {
   const px = await proxy(gs.url, '/prefix');
-  const ctx = await browser.newContext(VIEWPORTS[1]);
+  const ctx = await browser.newContext(VIEWPORTS[0]);
   await ctx.addInitScript(controls);
-  if (opts.offset) await ctx.addInitScript((ms) => window.__test.jump(ms), opts.offset);
   const page = await ctx.newPage();
+  const commands = [];
+  page.on('request', (r) => { if (/\/api\/ui\/v1\/do\//.test(r.url())) commands.push(r.url()); });
   await page.goto(px.url + '/prefix/v2/', { waitUntil: 'load' });
   await live(page, 20_000);
-  return { px, ctx, page, close: async () => { await ctx.close(); await px.close(); } };
+  return { px, ctx, page, commands, close: async () => { await ctx.close(); await px.close(); } };
 }
 
 const gate = (page) => page.evaluate(() => document.querySelector('[data-gate]')?.getAttribute('data-live'));
 const live = (page, timeout = 10_000) =>
   page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true', null, { timeout });
 const bar = (page) => page.getByRole('status').filter({ hasText: 'Reconnecting to Glowstack…' }).first();
+const stamp = (page) => page.evaluate(() => window.glowstack.stamp());
+const since = (t0) => (Date.now() - t0) / 1000;
+
+/** closedWithin waits for the gate to shut and returns how long it took, in seconds. */
+async function closedWithin(page, t0, seconds) {
+  await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') !== 'true', null, { timeout: seconds * 1000 });
+  return since(t0);
+}
 
 /** lostWithin waits for the reconnecting bar and returns how long it took, in seconds. */
-async function lostWithin(page, seconds) {
-  const t0 = Date.now();
+async function lostWithin(page, t0, seconds) {
   await bar(page).waitFor({ timeout: seconds * 1000 });
   assert.equal(await gate(page), 'false', 'every control that changes the lights is off');
-  return (Date.now() - t0) / 1000;
+  return since(t0);
+}
+
+/** nothingSent checks a press now would send nothing: stamp() is null and no command went out. */
+async function nothingSent(o) {
+  assert.equal(await stamp(o.page), null, 'a press finds no stamp');
+  assert.deepEqual(o.commands, [], 'no command went out');
+}
+
+/** forced puts a stamp to the hub's gate, as a command forced past the screen would be. */
+async function forced(page, fresh) {
+  const { session, epoch } = await page.evaluate(() => ({ session: window.glowstack.session(), epoch: window.glowstack.epoch() }));
+  const res = await fetch(gs.url + '/api/ui/v1/do/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session, epoch, fresh }) });
+  return { status: res.status, body: await res.json() };
+}
+
+/** refused checks the hub refuses a command forced with that stamp now. */
+async function refused(page, fresh) {
+  const r = await forced(page, fresh);
+  assert.equal(r.status, 409, `the hub admitted a forced command: ${JSON.stringify(r.body)}`);
+  assert.equal(r.body.error.code, 'stale');
 }
 
 /** stays checks the gate stays live for ms, sampling it. */
@@ -80,141 +109,180 @@ async function stays(page, ms) {
   const until = Date.now() + ms;
   while (Date.now() < until) {
     assert.equal(await bar(page).count(), 0, 'no reconnecting bar on a healthy link');
+    assert.equal(await gate(page), 'true', 'the gate stays open');
     await page.waitForTimeout(250);
   }
 }
 
-/** check puts the page's own stamp to the server's gate, after waiting holdMs, as a held-up request would. */
-async function check(page, stamp, holdMs = 0) {
-  const { session, epoch } = await page.evaluate(() => ({ session: window.glowstack.session(), epoch: window.glowstack.epoch() }));
-  if (holdMs) await new Promise((ok) => setTimeout(ok, holdMs));
-  const res = await fetch(gs.url + '/api/ui/v1/do/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session, epoch, fresh: stamp }) });
-  return { status: res.status, body: await res.json() };
-}
-
-test('the wall clock set back a minute: a dead link still shows lost in about 4 s', { skip }, async () => {
+test('review 4: a resume onto a dead link, pongs from before the pause in the backlog, never opens the gate', { skip }, async (t) => {
   const o = await open();
   try {
-    await o.page.evaluate(() => window.__test.jump(-60_000));
-    o.px.freeze();
-    const s = await lostWithin(o.page, 8);
-    assert.ok(s <= 5.5, `lost after ${s} s`);
-  } finally {
-    await o.close();
-  }
-});
-
-test('the wall clock set forward 2.8 s: nothing may be sent until the server is heard, and a held-up press is refused', { skip }, async () => {
-  const o = await open();
-  try {
-    const stamp = await o.page.evaluate(() => {
-      window.__test.jump(2800);
-      return window.glowstack.stamp();
-    });
-    assert.equal(stamp, null, 'a forward jump proves nothing about the link');
-    await o.page.waitForFunction(() => window.glowstack.stamp() !== null, null, { timeout: 3000 });
-    // The review's case: the page's own stamp, delivered 5.2 s after the
-    // press, is refused by the real gate; the same stamp at once is not.
-    const fresh = await o.page.evaluate(() => window.glowstack.stamp());
-    const now = await check(o.page, fresh);
-    assert.equal(now.status, 200, JSON.stringify(now.body));
-    const held = await o.page.evaluate(() => window.glowstack.stamp());
-    const late = await check(o.page, held, 5200);
-    assert.equal(late.status, 409);
-    assert.equal(late.body.error.code, 'stale');
-  } finally {
-    await o.close();
-  }
-});
-
-test('a wall clock a day wrong from the start changes nothing', { skip }, async () => {
-  const o = await open({ offset: 86_400_000 });
-  try {
-    const stamp = await o.page.evaluate(() => window.glowstack.stamp());
-    assert.ok(stamp && stamp.ago >= 0 && stamp.ago <= 1500, JSON.stringify(stamp));
-    const r = await check(o.page, stamp);
-    assert.equal(r.status, 200, JSON.stringify(r.body));
-    o.px.freeze();
-    const s = await lostWithin(o.page, 8);
-    assert.ok(s <= 5.5, `lost after ${s} s`);
-  } finally {
-    await o.close();
-  }
-});
-
-test('timers late on every tick (1.5 s), no traffic: lost within 4 s and one late tick', { skip }, async () => {
-  const o = await open();
-  try {
-    await o.page.evaluate(() => window.__test.watchdogEvery(1500));
-    await o.page.waitForTimeout(1600); // the next check runs on the late timer
-    o.px.freeze();
-    const s = await lostWithin(o.page, 12);
-    assert.ok(s <= 6.5, `lost after ${s} s`);
-  } finally {
-    await o.close();
-  }
-});
-
-test('timers late on every tick (1.5 s), a healthy link: never lost', { skip }, async () => {
-  const o = await open();
-  try {
-    await o.page.evaluate(() => window.__test.watchdogEvery(1500));
-    await stays(o.page, 15_000);
-    assert.equal(await gate(o.page), 'true');
-  } finally {
-    await o.close();
-  }
-});
-
-test('one long pause: the page stopped 8 s, then runs; a dead link shows lost within the grace, a healthy one never', { skip }, async () => {
-  for (const dead of [true, false]) {
-    const o = await open();
-    try {
-      const cdp = await o.ctx.newCDPSession(o.page);
-      await cdp.send('Debugger.enable');
-      if (dead) o.px.freeze();
-      await cdp.send('Debugger.pause');
-      await new Promise((ok) => setTimeout(ok, 8000));
-      await cdp.send('Debugger.resume');
-      const t0 = Date.now();
-      if (dead) {
-        const s = await lostWithin(o.page, 8);
-        assert.ok(s <= 3.5, `lost ${s} s after the page ran again`);
-      } else {
-        await live(o.page, 3000);
-        await stays(o.page, 6000);
-        assert.ok(Date.now() - t0 >= 6000);
-      }
-      await cdp.detach();
-    } finally {
-      await o.close();
+    const before = await stamp(o.page);
+    assert.ok(before, 'live before the pause');
+    const cdp = await o.ctx.newCDPSession(o.page);
+    await cdp.send('Debugger.enable');
+    o.px.hold(); // what the hub sends from now waits in the proxy
+    // Pings go out, and their pongs are held: wait until one is.
+    for (const until = Date.now() + 5000; !/"type":"pong"/.test(o.px.held()); ) {
+      assert.ok(Date.now() < until, 'no pong was held in 5 s');
+      await o.page.waitForTimeout(50);
     }
-  }
-});
-
-test('a healthy idle link is never lost', { skip }, async () => {
-  const o = await open();
-  try {
-    await stays(o.page, 15_000);
+    await cdp.send('Debugger.pause');
+    await new Promise((ok) => setTimeout(ok, 8000));
+    assert.match(o.px.held(), /"type":"pong"/, 'pongs to pings from before the pause are held');
+    // The link dies; what was held drains, a chunk every 1.75 s.
+    const chunks = o.px.release(1750);
+    assert.ok(chunks >= 2, `${chunks} held chunks`);
+    await cdp.send('Debugger.resume');
+    const t0 = Date.now();
+    await o.page.evaluate(() => document.dispatchEvent(new Event('resume')));
+    // Sample through the drain: never live, never a stamp.
+    while (since(t0) < Math.min(15, (chunks + 1) * 1.75)) {
+      assert.notEqual(await gate(o.page), 'true', `the gate opened ${since(t0)} s after the resume`);
+      assert.equal(await stamp(o.page), null);
+      if (await bar(o.page).count()) break;
+      await o.page.waitForTimeout(200);
+    }
+    const lost = await lostWithin(o.page, t0, 4);
+    t.diagnostic(`never live; Lost ${lost} s after the resume, ${chunks} held chunks draining`);
+    assert.ok(lost <= 2.5, `Lost ${lost} s after the resume`);
+    await nothingSent(o);
+    await refused(o.page, before);
+    await cdp.detach();
   } finally {
     await o.close();
   }
 });
 
-test('a healthy hidden tab, its timers throttled, is never lost, and is live when shown', { skip }, async () => {
+test('the server stopped without a close: the gate shuts within 3.25 s, then Lost; nothing is sent', { skip }, async (t) => {
+  const o = await open();
+  try {
+    const before = await stamp(o.page);
+    process.kill(gs.pid, 'SIGSTOP');
+    const t0 = Date.now();
+    let shut, lost;
+    try {
+      shut = await closedWithin(o.page, t0, 6);
+      lost = await lostWithin(o.page, t0, 8);
+      await nothingSent(o);
+    } finally {
+      process.kill(gs.pid, 'SIGCONT');
+    }
+    t.diagnostic(`live ${shut} s after the server stopped; Lost after ${lost} s`);
+    assert.ok(shut <= 3.5, `live ${shut} s after the server stopped`);
+    // 3.25 s and 1.5 s of Checking, counted on 0.25 s timers that a busy
+    // machine runs late: the bar is drawn by them, the gate is not.
+    assert.ok(lost <= 5.5, `Lost ${lost} s after the server stopped`);
+    await refused(o.page, before);
+    await live(o.page, 20_000); // and back
+  } finally {
+    await o.close();
+  }
+});
+
+test('a healthy 8 s pause: Checking on resume, live after one round trip, no bar', { skip }, async () => {
+  const o = await open();
+  try {
+    const before = await stamp(o.page);
+    const cdp = await o.ctx.newCDPSession(o.page);
+    await cdp.send('Debugger.enable');
+    await cdp.send('Debugger.pause');
+    await new Promise((ok) => setTimeout(ok, 8000));
+    await cdp.send('Debugger.resume');
+    const t0 = Date.now();
+    await live(o.page, 1500);
+    assert.ok(since(t0) <= 1.5, `live ${since(t0)} s after the resume`);
+    assert.equal(await bar(o.page).count(), 0, 'never Lost');
+    await refused(o.page, before); // the stamp from before the pause is 8 s old
+    await stays(o.page, 3000);
+    await cdp.detach();
+  } finally {
+    await o.close();
+  }
+});
+
+test('a tab hidden for minutes, its timers a minute apart, then shown: never a false loss', { skip }, async () => {
   const o = await open();
   try {
     await o.page.evaluate(() => {
       window.__test.hide(true);
-      window.__test.watchdogEvery(5000);
+      window.__test.watchdogEvery(50_000);
     });
-    await stays(o.page, 16_000);
+    const t0 = Date.now();
+    while (since(t0) < 150) {
+      assert.equal(await bar(o.page).count(), 0, `a false loss ${since(t0)} s into hiding`);
+      await o.page.waitForTimeout(2000);
+    }
     await o.page.evaluate(() => {
       window.__test.watchdogEvery(250);
       window.__test.hide(false);
     });
-    await live(o.page, 3000);
+    await live(o.page, 1500);
     await stays(o.page, 2000);
+  } finally {
+    await o.close();
+  }
+});
+
+test('a link delaying 1 s each way stays live', { skip }, async () => {
+  const o = await open();
+  try {
+    o.px.delay(1000);
+    await stays(o.page, 15_000);
+  } finally {
+    await o.close();
+  }
+});
+
+test('a link delaying 2 s each way goes Lost and says so; nothing is sent', { skip }, async () => {
+  const o = await open();
+  try {
+    const before = await stamp(o.page);
+    o.px.delay(2000);
+    const t0 = Date.now();
+    const lost = await lostWithin(o.page, t0, 10);
+    assert.ok(lost <= 5.5, `Lost ${lost} s after the delay began`);
+    await nothingSent(o);
+    await refused(o.page, before);
+  } finally {
+    await o.close();
+  }
+});
+
+test('the wall clock set back a minute: a dead link still shuts within 3.25 s; nothing is sent', { skip }, async () => {
+  const o = await open();
+  try {
+    const before = await stamp(o.page);
+    await o.page.evaluate(() => window.__test.jump(-60_000));
+    o.px.release(0); // dead from now
+    const t0 = Date.now();
+    const shut = await closedWithin(o.page, t0, 6);
+    assert.ok(shut <= 3.5, `live ${shut} s after the link died`);
+    await lostWithin(o.page, t0, 8);
+    await nothingSent(o);
+    await new Promise((ok) => setTimeout(ok, 1000));
+    await refused(o.page, before);
+  } finally {
+    await o.close();
+  }
+});
+
+test('the wall clock set forward 2.8 s: Checking until a new ping is answered; a held-up press is refused', { skip }, async () => {
+  const o = await open();
+  try {
+    const s = await o.page.evaluate(() => {
+      window.__test.jump(2800);
+      return window.glowstack.stamp();
+    });
+    assert.equal(s, null, 'a forward jump is an uncertainty');
+    await live(o.page, 1500);
+    const fresh = await stamp(o.page);
+    const now = await forced(o.page, fresh);
+    assert.equal(now.status, 200, JSON.stringify(now.body));
+    // The same press held up 5.2 s on its way: refused.
+    const held = await stamp(o.page);
+    await new Promise((ok) => setTimeout(ok, 5200));
+    await refused(o.page, held);
   } finally {
     await o.close();
   }
