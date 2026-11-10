@@ -5,13 +5,18 @@
 // The style rules, each tried with a planted fault and with what passes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cssProblems, declarations, pageProblems, tsProblems } from './style.ts';
+import { FONTS_FILE, cssProblems, declarations, pageProblems, tsProblems } from './style.ts';
 
 const tokens = new Map([
   ['--bg', '#0a0908'],
   ['--t1', '#f4eee6'],
   ['--t2', '#b5ab9e'],
+  ['--t3', '#968d82'],
   ['--step-t1', '#b5ab9e'],
+  ['--dis-text', '#968d82'],
+  ['--line2', 'rgba(255, 236, 214, 0.16)'],
+  ['--s3', '#27231f'],
+  ['--type-b-line', '1.25rem'],
   ['--line', 'rgba(255, 236, 214, 0.09)'],
   ['--edge', '#787168'],
   ['--type-b-size', '0.9375rem'],
@@ -121,4 +126,75 @@ test('the page and the manifest use --bg', () => {
   assert.equal(pageProblems(`<meta name="theme-color" content="#000000">`, null, tokens).length, 1);
   assert.equal(pageProblems(html, JSON.stringify({ background_color: '#fff', theme_color: '#0a0908' }), tokens).length, 1);
   assert.equal(pageProblems(`<body style="color: red">`, null, tokens).length, 1);
+});
+
+// Review 1, M1: each way the first version let a seventh size or a faded text through.
+test('M1: a type token is declared only in tokens.css, and must exist there', () => {
+  fails('font-size: var(--type-btn-size);', /six styles/); // a token that does not exist
+  fails('line-height: var(--type-btn-line);', /six styles/);
+  const seventh = css('--type-btn-size: 1rem;\n  font-size: var(--type-btn-size);');
+  assert.equal(seventh.length, 2, seventh.join('; '));
+  assert.match(seventh[0] ?? '', /only src\/styles\/tokens.css declares type tokens/);
+  assert.equal(css('--type-btn-line: 21px;\n  line-height: var(--type-btn-line);').length, 2);
+  for (const decl of ['--type-b-size: 14px;', '--weight-bold: 800;', '--text: Arial;', '--display: serif;']) {
+    fails(decl, /only src\/styles\/tokens.css declares type tokens/);
+  }
+  // TypeScript cannot set them through a custom property either
+  assert.equal(tsProblems('a.tsx', `<p style={{ ['--type-b-size' as string]: '14px' }}>x</p>`).length, 1);
+  assert.equal(tsProblems('a.tsx', `el.style.setProperty('--weight-bold', '800');`).length, 1);
+});
+
+test('M1: a text token is redefined only as an opaque text token', () => {
+  fails('--t1: var(--line2);', /only as another text token/); // a hairline at 16% alpha
+  fails('--t1: var(--s3);', /only as another text token/); // a surface color
+  fails('--t2: var(--nope);', /only as another text token/);
+  passes('--t1: var(--step-t1);'); // a stale or held region
+  passes('--t1: var(--dis-text);'); // inside a disabled control
+  passes('--t3: var(--dis-text);');
+  // the reviewer's case: the hairline then used as text
+  const p = cssProblems('a.module.css', `.a { --t1: var(--line2); }\n.a p { color: var(--t1); }\n`, tokens);
+  assert.equal(p.length, 1, p.join('; '));
+  // TypeScript cannot redefine one inline
+  assert.equal(tsProblems('a.tsx', `<p style={{ '--t1': 'var(--line2)' } as never}>x</p>`).length, 1);
+});
+
+// Review 1, S3
+test('S3: only the shipped families and weights', () => {
+  fails('font-family: Arial;', /shipped fonts/);
+  fails("font-family: 'Inter', sans-serif;", /shipped fonts/);
+  fails('font-weight: 500;', /three weights/);
+  fails('font-weight: bold;', /three weights/);
+  passes('font-family: var(--display);');
+  passes('font-weight: var(--weight-bold);');
+  passes('font-family: inherit;');
+  // the @font-face rules are where a family is named
+  assert.deepEqual(cssProblems(FONTS_FILE, `@font-face { font-family: 'Inter'; font-weight: 400; }`, tokens), []);
+  assert.equal(tsProblems('a.tsx', `<p style={{ fontFamily: 'Arial' }}>x</p>`).length, 1);
+});
+
+// Review 1, S4
+test('S4: shorthand style properties and cssText', () => {
+  assert.equal(tsProblems('a.tsx', `<p style={{ opacity }}>x</p>`).length, 1);
+  assert.equal(tsProblems('a.tsx', `<p style={{ color, width: 3 }}>x</p>`).length, 1);
+  assert.equal(tsProblems('a.tsx', `<p style={{ width, opacity }}>x</p>`).length, 1);
+  assert.equal(tsProblems('a.tsx', `el.style.cssText = 'opacity:.5';`).length >= 1, true);
+  assert.deepEqual(tsProblems('a.tsx', `<p style={{ width }}>x</p>`), []);
+});
+
+// Review 1, S5
+test('S5: a color from data is built in color.ts only', () => {
+  const build = 'export const cssColor = (r: number, g: number, b: number) => `rgb(${r} ${g} ${b})`;';
+  assert.deepEqual(tsProblems('src/styles/color.ts', build), []);
+  assert.match(tsProblems('src/x.ts', build)[0] ?? '', /cssColor\(\) \(src\/styles\/color.ts\)/);
+});
+
+// Review 1, N2
+test('N2: no false alarm on SVG ids, a hash in a sentence, or tan()', () => {
+  assert.deepEqual(tsProblems('a.tsx', `<rect fill="url(#fade)" /><rect mask={'url(#add)'} />`), []);
+  assert.deepEqual(tsProblems('a.tsx', `const s = 'Look #123 is on'; const t = 'Use #add to add one';`), []);
+  passes('--h: calc(tan(30deg) * 10px);');
+  // a real hex color in a string still fails
+  for (const c of [`'0 0 4px #ff0000'`, `'#fff'`, `'linear-gradient(#000, #fff)'`, `'1px solid #abc'`]) {
+    assert.equal(tsProblems('a.tsx', `const c = ${c};`).length, 1, c);
+  }
 });

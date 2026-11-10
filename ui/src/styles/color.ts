@@ -52,3 +52,20 @@ export function contrast(a: RGBA, b: RGBA): number {
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
   return (hi + 0.05) / (lo + 0.05);
 }
+
+/**
+ * cssColor writes a color that comes from data (a look's own colors, a
+ * swatch, a thumbnail's dots) as CSS. It is the one place outside
+ * tokens.css that writes a color function (ui/tools/style.ts). Pass the
+ * result to a stylesheet through a custom property:
+ *
+ *   <span className={s.swatch} style={{ '--swatch': cssColor(r, g, b) }} />
+ *   .swatch { background: var(--swatch); }
+ *
+ * Channels are 0 to 255 and are rounded and clamped; alpha is 0 to 1.
+ */
+export function cssColor(r: number, g: number, b: number, a = 1): string {
+  const ch = (x: number) => Math.min(255, Math.max(0, Math.round(x)));
+  const alpha = Math.min(1, Math.max(0, a));
+  return alpha === 1 ? `rgb(${ch(r)} ${ch(g)} ${ch(b)})` : `rgb(${ch(r)} ${ch(g)} ${ch(b)} / ${alpha})`;
+}
