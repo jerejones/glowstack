@@ -637,11 +637,26 @@ Decisions here are numbered by the slice that made them.
   no mapping uses the default of its first place, as before. Resolved
   sets are cached by their content (`placeKey`), at most `MaxPlaces`
   (64), and shared by every layer on the same set; a one-area place uses
-  the area itself, as before.
+  the area itself, as before. Because the coordinates are the whole
+  set's, a change of place leaves the rest of a look as it was for every
+  travel but an `index` one, which renumbers what is left 0–1.
 - **E0.3. Taking off part of a place adds to `Except`**, so what is
   underneath shows there; nothing is pushed. The areas stay in `Targets`,
   and the part is off wherever it overlaps the other places too.
-  `AddArea` of an area taken off takes it out of `Except`.
+  `SetPlace` puts targets that are also in `Except` behind the others, so
+  `Target` names a place the look is still on: a look on the porch and
+  the yard taken off the porch has `target: yard`, and its default travel
+  is the yard's, as if it had been put on the yard. (The stack can't see
+  overlaps, so a target covered only by another excepted area keeps its
+  place in the order.) `AddArea` of an area taken off takes it out of
+  `Except`. **`Except` always wins:** adding an area that lies inside one
+  still taken off lights nothing (everything less the shed, plus the
+  shed's north face, is still everything less the shed), and `AddArea`
+  can't tell. `Engine.Showing(layer, area)` says how many of an area's
+  pixels the place includes; a caller (F5a) checks it after adding an
+  area and either takes the covering area out of `Except` or refuses with
+  the reason, and checks it before a take-off, since taking off an area
+  the look isn't on is stored all the same.
 - **E0.4. An empty place takes the look off.** When `Stack.Edit` leaves a
   place with no area, or the engine finds nothing left of it
   (`stack.ErrEmptyPlace`), the layer is taken off as `Remove` does (a
@@ -653,7 +668,10 @@ Decisions here are numbered by the slice that made them.
   400 that says to give `target`, which in an edit replaces the whole
   place. `glowctl layers` shows a set as `porch+yard` and `shed except
   shed-north`. The journal says it in words ("Solid on Porch and Yard",
-  "on Shed, except Shed north").
+  "on Shed, except Shed north"). An edit's `stack.Event` carries the
+  layer as it was (`Was`), so an edit that changes only the place is said
+  as what it did ("took Solid off Porch", "put Solid on Porch as well",
+  or both) and an undo has the old place set to restore.
 - **E0.6. An area of a set that a reload loses drops the look**, as it
   does a look on that area alone: the set no longer says where the look
   is.
@@ -661,7 +679,11 @@ Decisions here are numbered by the slice that made them.
   `TestPlacesAcrossVersions`). Started on a data folder this build wrote,
   it drops nothing and warns of nothing, and shows each look on its first
   place (`target`) alone: a look on the porch and the yard is on the porch
-  only, and a look on the shed less its north face is on the whole shed.
+  only, a look taken off what was its first place is on its new first
+  place (the north face and the porch, less the north face, is on the
+  porch), and it ignores `except`, so it **lights parts the person took a
+  look off**: a look on the shed less its north face is on the whole
+  shed.
   Its `/api/v1` replies are this build's less `targets` and `except`;
   WLED device state is the same. Once it saves `state.json` it writes the
   layers without the sets, and this build then shows them as it did.

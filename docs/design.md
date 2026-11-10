@@ -1230,7 +1230,12 @@ layer:
   the look keeps its position, seed and phase. `/api/v1` reports
   `targets` and `except` and doesn't accept them; `target` there
   replaces the whole place. An older Glowstack shows the look on its
-  first area only, and drops the set when it next saves.
+  first area only (a place it is still on: taking a look off its first
+  area makes the next one first) and ignores what was taken off, so it
+  lights a part a look was taken off, such as the shed's north face of a
+  look on the shed less that face; it drops the set when it next saves.
+  What is taken off always wins: putting a look on an area inside a part
+  still taken off lights nothing until that part is put back.
 - **Pushing.** A new layer goes on top. The stack is one global list, not one
   per zone, so a layer on a small area sits above a layer on a large one by
   recency.
