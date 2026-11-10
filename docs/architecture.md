@@ -40,7 +40,8 @@ health checks); the HTTP server carries the control API and the live map.
 | `internal/render` | The `Effect` interface, `Def` and registry, the typed parameter schema with WLED bindings and their curves (`SetWLED`, `GetWLED`), common layer params, `Layer` and `Geometry`, `Buffer`, `Blend` and the `Compositor` (with `Top`, the layer showing per pixel). |
 | `internal/effects` | Effect implementations, one file each: `solid`, `bands`, `gradient`, `sparkle`, `chase`, `noise`, `breathe`, `burst`, composites (`Composite`, built-in `glitter`, `RegisterComposites` for config) and shows (`Show`, `RegisterShows` for config `shows:`). `WLEDEffects`/`WLEDEffectNames` give the `/json/eff` order. |
 | `internal/preset` | Presets as layer specs: the effective `Library` (saved presets shadow configured ones), `Expand`/`Apply` with overrides, `Check` against the effects, palettes and mappings (`App.PresetWarnings`). |
-| `internal/stack` | The layer stack: push, edit, remove with fades, lifetimes, owners, `Prune` and `SetFades` for reloads, `state.json`. |
+| `internal/journal` | Who changed what: `By` (kind, label, session) for every change, and `Journal`, the bounded history in `history.json`. |
+| `internal/stack` | The layer stack: push, edit, remove with fades, lifetimes, owners, `Prune` and `SetFades` for reloads, `PutBack`, who changed each layer last, `OnEvent`, `state.json`. |
 | `internal/engine` | Stack layers to render layers: presets, mapping precedence, params at the target's pitch, geometry, caching. |
 | `internal/storage` | `Store` (atomic file writes in the data folder, or memory) and the debounced `Saver`. |
 | `internal/output` | `Stage` and `Sink`, the controller `Frame`, `Pipeline` (the production stage: white handling, power limiting, dithering, quantising; `Power()` reports current estimates; `Rebuild` after a reload), `Quantize` (a minimal stage), `Discard`, `Multi`, `Check` (wire-time and power-config warnings), `Select` (`--output`). |
@@ -48,7 +49,7 @@ health checks); the HTTP server carries the control API and the live map.
 | `internal/output/health` | Read-only controller checks: polls `/json/info`, reads `/json/cfg`, reports reboots, firmware changes and realtime-setting mismatches. `SetTargets` after a reload. |
 | `internal/output/wire` | The program's link to its controllers: `Outputs` is the DDP sink plus the health monitor for the `--output` selection (and `--loopback`), rebuilt on reload, reporting health and DDP counters to the API. |
 | `internal/fakewled` | A fake WLED controller: DDP receiver with WLED's semantics, `/json/info`, `/json/cfg`, a pixel page. |
-| `internal/app` | Wiring, the frame loop, `Summary`, master and zone brightness (`brightness.json`), config reload, frame stats, the preview stack, and the seams below. |
+| `internal/app` | Wiring, the frame loop, `Summary`, master and zone brightness (`brightness.json`, who set them in `dimmers.json`), the journal's sentences, config reload, frame stats, the preview stack, and the seams below. |
 | `internal/httpserver` | The one HTTP server. Features register routes through a `Mount` (and background work with `Go`); it runs as an `app.Service` on `--http` and shuts down gracefully. `Authorize` is the auth hook (none for now: LAN only). |
 | `internal/api` | The native control API under `/api/v1/` (routes in the package doc). |
 | `internal/ctl` | The command-line client for the API: `glowstack ctl …` or `glowctl …`. |
@@ -58,6 +59,7 @@ health checks); the HTTP server carries the control API and the live map.
 | `internal/uiapi` | The new web UI (see "The new UI" below): the page at `/v2/`, embedded from `static/app` (the build of `ui/`), with `<base href>` and the API meta tag rewritten per path; the UI API under `/api/ui/v1/`. `types.go` holds every wire type. |
 | `internal/uiapi/tsgen` | Writes `types.go` as TypeScript to `ui/src/api/types.gen.ts` (`go run ./internal/uiapi/tsgen`); its test fails when the file is stale. |
 | `ui/` | The new UI's front end: Vite, React 19, strict TypeScript. Not Go: `ui/go.mod` is an empty module so the Go tools never walk `node_modules`. |
+| `internal/compat` | Tests only: this build against one built from tag `v1-ui-final` (API, WLED and glowctl replies; each reads the other's data folder). |
 | `cmd/glowstack` | The program: `--config`, `--data`, `--fps`, `--check`, `--http` (default `:8080`), `--output` (`all`, `none` or ids; default `none`, or `all` with `--loopback`), `--loopback=PORT`, `--wled-bind` (move the WLED devices, e.g. `127.0.0.1:0`; `off` for none), `--mdns`; `glowstack ctl …` runs the client. SIGHUP reloads the config. |
 | `cmd/glowctl` | The client on its own. |
 | `cmd/fakewled` | Fake controllers on loopback, from flags, a YAML list or a Glowstack config folder. |
@@ -116,7 +118,17 @@ change them in one place when they need to grow.
 - **Brightness.** `App.SetMaster`, `App.SetZoneBrightness` and
   `App.Brightness` are safe from any goroutine; the frame loop turns them
   into `Compositor.Master` and `Compositor.Gain`. Don't set those
-  directly. The WLED devices should use these for `bri`.
+  directly. The WLED devices should use these for `bri`. Setting takes a
+  `journal.By`; `App.OnBrightness` is told of each change, and
+  `App.Dimmers` says who set each dimmer last.
+- **Who changed what.** Every stack mutation (`Push`, `Edit`, `Remove`,
+  `Clear`, `Prune`, `Reinstate`, `PutBack`, `FreezePreset`) and every
+  brightness or library change takes a `journal.By`. `Stack.OnEvent`
+  tells listeners what each change did (`journal.What`), to which layers
+  and who did it; take-offs carry each layer's `stack.Place` so it can be
+  put back. The app turns house-stack, brightness and library changes into
+  `journal.Entry`s with a sentence and records them in `App.Journal`
+  (`OnRecord` for listeners).
 - **`app.App.Preview`.** The one preview stack, for "try before
   applying". It's validated like the real one and never saved or sent to
   the lights; the live map renders it on its preview clock. Push with
@@ -136,8 +148,8 @@ change them in one place when they need to grow.
   map. `mapview.Options.Power` supplies it; by default it's
   `FromStage(App.Stage().(output.PowerReporter).Power())`.
 - **`storage.Store`.** Everything Glowstack writes goes through it:
-  `state.json`, `brightness.json` and `presets.saved.yaml` now, and
-  `anchors.yaml` later.
+  `state.json`, `brightness.json`, `dimmers.json`, `history.json` and
+  `presets.saved.yaml` now, and `anchors.yaml` later.
 - **`App.SavePreset` / `App.DeletePreset`.** Write `presets.saved.yaml`
   (atomically, through the Store) and reload. The API uses them; the WLED
   devices should too, for HA's preset saves. `App.PresetWarnings` lists
@@ -408,8 +420,9 @@ list, numbered in the order they were made.
     `wled.json`.
 57. **Pushes.** `Stack.OnChange` and reloads signal the service, which
     sends each websocket client the state when it differs from what it
-    last sent (debounced 20 ms). A one-second tick catches zone brightness
-    set through the native API, which has no change hook.
+    last sent (debounced 20 ms). `App.OnBrightness` signals it too, so
+    zone brightness set through the native API is pushed at once (it was
+    a one-second tick before the hook existed; see E1.5).
 58. **The python-wled test** (`internal/wled/pywled_test.go`) builds
     glowstack, runs it on the fictional example with `--wled-bind
     127.0.0.1:0` and runs `test/pywled/test_pywled.py`, which patches
@@ -496,6 +509,39 @@ Numbered by slice, so slices built side by side never collide.
     `Layout.Density` entry and a warning; calibration's confirm reports the
     new ones in `State.Checks`. In the map, `buildTree` adds an `all` node
     over every top node, so tapping climbs run → … → zone → All → run.
+
+### Who changed what (slice E1)
+
+- E1.1. **`journal.By` is passed, never defaulted.** Every stack, brightness
+  and library mutation takes one as its first argument, so a new path
+  can't forget to say who it is. The native API records `api`, or `cli`
+  when the User-Agent starts with `glowctl` (`journal.CLIUserAgent`,
+  which glowctl sends); a WLED device records `automation` labeled with
+  the device's name (python-wled sends no User-Agent, so Home Assistant
+  can't be told from another WLED client); calibration's layers are
+  `calibration`; a lifetime ending is `timer` (from the frame loop); a
+  reload dropping or freezing looks is `system` "Config reload"; the
+  live map is a `screen` without a session.
+- E1.2. **Nothing the old program reads changes schema.** Who last changed a
+  layer is kept in `state.json` beside the layer's own fields
+  (`changed_by`, `changed_at`), which older binaries ignore; the layer's
+  own JSON, which `/api/v1` embeds, is unchanged. Who set each dimmer is
+  a new file, `dimmers.json`, beside `brightness.json`. A missing or
+  unreadable `dimmers.json` or `history.json` is a warning and starts
+  empty: they're records, and must never stop the lights.
+- E1.3. **The history is bounded** to seven days and 5,000 entries, trimmed
+  on every record and load. Its `seq` survives restarts. Restoring
+  `state.json` at start is not recorded, nor are changes to ephemeral
+  (calibration) layers, whose pattern moves with every nudge; their
+  stack events still carry `calibration`. Setting a dimmer to the level
+  it has is not a change.
+- E1.4. **`Stack.PutBack`** puts a taken-off layer back exactly (id, owner,
+  seed, creation time, lifetime) directly above the layer that was
+  beneath it, or above as many live layers as were beneath it if that
+  one is gone, and always below calibration's layers. A copy still
+  fading out gives way to it.
+- E1.5. **The WLED devices' one-second tick is gone**, replaced by
+  `App.OnBrightness`.
 
 ## Live map
 

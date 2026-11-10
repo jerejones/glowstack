@@ -87,6 +87,8 @@ hand-edited ones:
 | `presets.saved.yaml` | Presets saved through the API or HA; adds to `presets.yaml` | Saved from HA |
 | `state.json` | The current stack | Every change (debounced) |
 | `brightness.json` | Master and zone brightness, so a restart doesn't jump to full | Every change (debounced) |
+| `dimmers.json` | Who last set the whole-house and each zone's brightness, and when | Every change (debounced) |
+| `history.json` | Who changed what: the last seven days, at most 5,000 changes | Every change (debounced) |
 
 All of these are site data. They're mounted into the container and are never
 committed to this repo. `examples/` will hold a fictional installation.
@@ -1200,7 +1202,18 @@ layer:
   blend, opacity, brightness
   lifetime      until removed | duration | until time
   created, updated
+  changed by    who last pushed, edited or put it back, and when (state.json only)
 ```
+
+- **Who changed what.** Every change to the stack, a dimmer or the saved
+  looks names its source: `screen` (with its session), `automation` (a
+  WLED device, under its name), `cli` (glowctl, which says so in its
+  User-Agent), `api` (any other API client), `schedule`, `timer` (a
+  lifetime ending), `calibration` or `system` (a start, a config reload).
+  Each change is recorded with a sentence ("Command line put Solid on
+  Porch") in `history.json`. Calibration's own moving pattern isn't
+  recorded. A layer taken off can be put back where it was, with its id,
+  owner and seed, which is what undo needs.
 
 - **Pushing.** A new layer goes on top. The stack is one global list, not one
   per zone, so a layer on a small area sits above a layer on a large one by
