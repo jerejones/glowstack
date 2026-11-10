@@ -646,9 +646,12 @@ Decisions here are numbered by the slice that made them.
   `SetPlace` puts targets that are also in `Except` behind the others, so
   `Target` names a place the look is still on: a look on the porch and
   the yard taken off the porch has `target: yard`, and its default travel
-  is the yard's, as if it had been put on the yard. (The stack can't see
-  overlaps, so a target covered only by another excepted area keeps its
-  place in the order.) `AddArea` of an area taken off takes it out of
+  is the yard's, as if it had been put on the yard. The stack can't see
+  overlaps, so a first place covered by a *different* area taken off (a
+  bigger place around it, or its strips one by one) stays first, dark,
+  and its travel stays the default (`TestAFirstPlaceCoveredByAnotherAreaStaysFirst`
+  records it); `Engine.LitFirst` gives the targets lit first, and the
+  commands pass that order to `SetPlace` after every take-off. `AddArea` of an area taken off takes it out of
   `Except`. **`Except` always wins:** adding an area that lies inside one
   still taken off lights nothing (everything less the shed, plus the
   shed's north face, is still everything less the shed), and `AddArea`
@@ -683,7 +686,10 @@ Decisions here are numbered by the slice that made them.
   place (the north face and the porch, less the north face, is on the
   porch), and it ignores `except`, so it **lights parts the person took a
   look off**: a look on the shed less its north face is on the whole
-  shed.
+  shed. The exception is a first place covered by a different area taken
+  off (E0.3) and left first by its caller: the old binary then shows the
+  look there, where this build shows it dark, and not on the places it is
+  still on.
   Its `/api/v1` replies are this build's less `targets` and `except`;
   WLED device state is the same. Once it saves `state.json` it writes the
   layers without the sets, and this build then shows them as it did.
@@ -691,6 +697,16 @@ Decisions here are numbered by the slice that made them.
   place) and still covers a part with a black look for "Remove from …";
   it goes at cutover. A WLED-owned look's owner is not changed by E0: the
   owner rule for a change of place is F5a's.
+- **E0.9. For the commands slice (F5a).** After `look.take_off` with a
+  place, reorder with `Engine.LitFirst` and `SetPlace` so `target` is a
+  place the look still lights; before a take-off, refuse an area where
+  `Engine.Showing` is 0; after adding a place, check `Engine.Showing` and
+  either take the covering area out of `except` or refuse with the reason;
+  expect `stack.ErrTakenOff` from `Edit` and undo it with `PutBack`, set
+  and all, using `Event.Was` for an edit. `target` through `/api/v1`,
+  `glowctl edit … target=` and the old page replaces a whole set without
+  warning. Strips (`run:` ids) need their own names in sentences;
+  `names.Humanize` gives "Run:shed eave".
 
 ## Live map
 

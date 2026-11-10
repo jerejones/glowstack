@@ -266,3 +266,50 @@ func TestShowingTellsWhatAddingAnAreaDid(t *testing.T) {
 		t.Errorf("porch, on a look on the yard: %d", on)
 	}
 }
+
+// The stack moves a target behind the others only when that same area is
+// taken off. A first place covered by a different area taken off stays
+// first, dark (the limit E0.3 gives the commands to close); LitFirst gives
+// the order that closes it.
+func TestAFirstPlaceCoveredByAnotherAreaStaysFirst(t *testing.T) {
+	e, s, _ := setup(t)
+	for _, route := range []struct {
+		name            string
+		targets, except []string
+		travel          string
+	}{
+		{"a bigger place around it", []string{"shed-north", "porch"}, []string{"shed"}, "east-west"},
+		{"its strips one by one", []string{"shed", "porch"}, []string{"run:shed-eave", "run:tower"}, "front-sweep"},
+	} {
+		l := stack.Layer{Effect: "solid"}
+		l.SetPlace(route.targets, nil)
+		l, err := s.Push(journal.API, l)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, area := range route.except {
+			if l, err = s.Edit(journal.API, l.ID, func(l *stack.Layer) { l.TakeOffArea(area) }); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// The limit, recorded: target is the dark first place, and so is
+		// the default travel.
+		on, _, _ := e.Showing(&l, l.Target)
+		if l.Target != route.targets[0] || on != 0 || e.Mapping(&l) != route.travel {
+			t.Errorf("%s: target %s (%d showing), travel %s", route.name, l.Target, on, e.Mapping(&l))
+		}
+		// What the commands do about it.
+		order, err := e.LitFirst(&l)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if l, err = s.Edit(journal.API, l.ID, func(l *stack.Layer) { l.SetPlace(order, l.Except) }); err != nil {
+			t.Fatal(err)
+		}
+		porch := stack.Layer{Target: "porch"}
+		if l.Target != "porch" || e.Mapping(&l) != e.Mapping(&porch) {
+			t.Errorf("%s, lit first: target %s, travel %s", route.name, l.Target, e.Mapping(&l))
+		}
+		s.Remove(journal.API, l.ID)
+	}
+}

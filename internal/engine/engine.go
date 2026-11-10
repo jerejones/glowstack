@@ -326,6 +326,29 @@ func (e *Engine) Showing(l *stack.Layer, area string) (on, of int, err error) {
 	return on, len(a.Pixels), nil
 }
 
+// LitFirst returns a layer's targets with those its place still lights
+// first (each group in its order). SetPlace moves a target behind the
+// others only when that same area is taken off; a target covered by a
+// different area taken off (a bigger place around it, or its strips one by
+// one) stays first. After a take-off, a caller passes LitFirst's order to
+// SetPlace, so Target, the default travel and old readers name a place the
+// look is on.
+func (e *Engine) LitFirst(l *stack.Layer) ([]string, error) {
+	var lit, dark []string
+	for _, a := range l.Areas() {
+		on, _, err := e.Showing(l, a)
+		if err != nil {
+			return nil, err
+		}
+		if on > 0 {
+			lit = append(lit, a)
+		} else {
+			dark = append(dark, a)
+		}
+	}
+	return append(lit, dark...), nil
+}
+
 // place resolves l's place. A lone area is the area itself, at its own
 // pitch, as before places were sets. A set is resolved once per content
 // and kept: its pixels are the union of its areas less the areas taken

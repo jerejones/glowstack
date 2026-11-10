@@ -1234,6 +1234,9 @@ layer:
   area makes the next one first) and ignores what was taken off, so it
   lights a part a look was taken off, such as the shed's north face of a
   look on the shed less that face; it drops the set when it next saves.
+  If a look's first area is dark because a different area was taken off
+  (a bigger place around it, or its strips one by one) and nothing put a
+  lit one first, the older Glowstack shows it on that dark area instead.
   What is taken off always wins: putting a look on an area inside a part
   still taken off lights nothing until that part is put back.
 - **Pushing.** A new layer goes on top. The stack is one global list, not one
