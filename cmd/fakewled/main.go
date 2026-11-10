@@ -100,6 +100,11 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// Listen for the stop and start signals before any fake starts, so a
+	// signal sent just after launch is never the default (which exits).
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, syscall.SIGUSR1, syscall.SIGUSR2)
+	defer signal.Stop(sig)
 	f := newFleet(ctx, log)
 	for _, d := range devs {
 		c := d.Config()
@@ -110,9 +115,7 @@ func main() {
 	if s := names(*skip); len(s) > 0 {
 		log.Info("not started", "fakes", strings.Join(s, ","))
 	}
-	if s := names(*stoppable); len(s) > 0 {
-		f.wg.Go(func() { onRequest(f, devs, s) })
-	}
+	f.wg.Go(func() { onRequest(f, devs, names(*stoppable), sig) })
 	if *every > 0 {
 		f.wg.Go(func() { logStats(f.ctx, log, devs, *every) })
 	}
@@ -168,11 +171,8 @@ func (f *fleet) stop(name string) {
 }
 
 // onRequest stops the named fakes on SIGUSR1 and starts them again on
-// SIGUSR2, until the fleet ends.
-func onRequest(f *fleet, devs []*fakewled.Device, which []string) {
-	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, syscall.SIGUSR1, syscall.SIGUSR2)
-	defer signal.Stop(sig)
+// SIGUSR2, until the fleet ends. With none named, the signals do nothing.
+func onRequest(f *fleet, devs []*fakewled.Device, which []string, sig <-chan os.Signal) {
 	for {
 		select {
 		case <-f.ctx.Done():
