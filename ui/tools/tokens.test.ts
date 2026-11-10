@@ -123,6 +123,8 @@ test('pointer-over and pressed keep their words at 4.5 to 1', () => {
   for (const s of ['--real-hover', '--real-press']) atLeast(4.5, '--on-real', s);
   for (const s of ['--chosen-hover', '--chosen-press']) atLeast(4.5, '--on-chosen', s);
   for (const s of SURFACES) for (const w of ['--screen-hover', '--screen-press']) atLeast(4.5, '--screen', s, w);
+  // the warm line: real light's color on its own wash
+  for (const s of ['--bg', '--s1', '--s2']) atLeast(4.5, '--real', s, '--real-bg');
   // the outline of a pill that needs you, on the surfaces a pill sits on
   for (const s of ['--bg', '--s1', '--s2']) atLeast(3, '--warn-line', s);
 });

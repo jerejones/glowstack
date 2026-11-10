@@ -113,6 +113,7 @@
   --real-press: #e6d8c3; /* the primary button pressed */
   --chosen-hover: #fffaf4; /* a chosen fill (--t1) under the pointer */
   --chosen-press: #d9d0c4; /* a chosen fill pressed */
+  --real-bg: rgba(255, 241, 220, 0.08); /* the warm line's fill: changes show on the house */
   --screen-hover: rgba(128, 156, 255, 0.18); /* a cool button under the pointer */
   --screen-press: rgba(128, 156, 255, 0.06); /* a cool button pressed */
   --warn-line: #a8771c; /* the outline of a pill that needs you (Dimmers at 0%): 3 to 1 on --s2 */

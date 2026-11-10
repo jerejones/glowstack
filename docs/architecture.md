@@ -1125,6 +1125,20 @@ Numbered by slice, so slices built side by side never collide.
   by Tab, which scrolls it into view. A chip draws no reason of its own:
   its row's one line says why.
 
+- **F6.7. What is not a control, and what is drawn in gray.** A tag,
+  the two context lines (warm: changes show on the house as you make
+  them; cool: trying on, this screen only) and a notice (the red line,
+  the amber power note, the practice bar) are words, never controls, and
+  `kit/Notes.tsx` draws each. Loading keeps the shape: `Skeleton` draws a
+  control's shape in a still gray gradient (nothing moves while
+  loading, so reduced motion has nothing to stop). A ribbon is a look's
+  still picture in dots; disabled or stale it takes `--pic-off-filter`
+  and `--pic-off-opacity` with its `not text:` comment. The tab's states
+  are drawn by the phone's own `Tab` (`phone/TabBar.tsx`); a tab is never
+  disabled. The kit test measures 3 to 1 for opaque outlines and tracks;
+  a translucent border is a filled control's hairline (a card, a tile),
+  which is known by its fill and words.
+
 ### Output-relative indices
 
 62. **Nothing on disk is a controller index.** Outputs are numbered as in
@@ -1583,7 +1597,7 @@ map and `/api/v1/` unchanged.
   `phone/` the phone shell and its tab bar; `studio/` the
   desktop shell, loaded only on a desktop; `show/` and `workshop/` their
   lazy pages; `kit/` the shared controls, one component per kind, and
-  `/v2/kit`, which draws each in every state (F6.1 to F6.6); `words.ts` the shared
+  `/v2/kit`, which draws each in every state (F6.1 to F6.7); `words.ts` the shared
   sentences; `api/` talks to the server, and `connection.ts` there is
   where the socket's state will arrive; `styles/` holds the tokens, the
   base styles, the six type styles and a specimen of them, drawn at the

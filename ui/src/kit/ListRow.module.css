@@ -1,0 +1,105 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* A row: 52 px (desk.css's .lrow), its height growing with wrapped words. */
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  width: 100%;
+  min-height: var(--h-row);
+  padding: var(--space-6) var(--space-12);
+  border-radius: var(--radius-14);
+  color: var(--t1);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color var(--dur-step);
+}
+
+.picture {
+  flex: none;
+  display: flex;
+}
+
+.words {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}
+
+/* The name: 15 px semibold on the phone (ui.css's .rw .nm); at a desk the
+ * mockup's 14 px, which is m semibold (F1b.6). The second line is m. */
+.name {
+  font-family: var(--text);
+  font-weight: var(--weight-semibold);
+  font-size: var(--type-b-size);
+  line-height: var(--type-b-line);
+}
+
+:global(html[data-shell='desktop']) .name {
+  font-size: var(--type-m-size);
+  line-height: var(--type-m-line);
+}
+
+.sub,
+.value {
+  font-family: var(--text);
+  font-weight: var(--weight-regular);
+  font-size: var(--type-m-size);
+  line-height: var(--type-m-line);
+  color: var(--t2);
+}
+
+.value {
+  flex: none;
+  max-width: 50%;
+  text-align: right;
+}
+
+.arrow {
+  color: var(--t3); /* not text: the arrow that says the row opens something */
+}
+
+.row[data-hovered],
+.row[data-demo='hover'] {
+  background: var(--s2);
+}
+
+.row[data-pressed],
+.row[data-demo='pressed'] {
+  background: var(--s1);
+}
+
+/* Where I am: a firmer surface and a hairline. No check, no warm ring. */
+.current {
+  background: var(--s3);
+  box-shadow: inset 0 0 0 1px var(--line2); /* not text: the selected row's hairline, not a focus ring */
+}
+
+.row[data-focus-visible],
+.row[data-demo='focus'] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+/* Disabled: no surface to lose; the words step down and the picture loses its color. */
+.row[data-disabled] {
+  background: transparent;
+  color: var(--dis-text);
+  cursor: default;
+}
+
+.row[data-disabled] .sub,
+.row[data-disabled] .value,
+.row[data-disabled] .arrow {
+  color: var(--dis-text);
+}
+
+.row[data-disabled] .picture {
+  filter: var(--pic-off-filter); /* not text: the row's picture of light, losing its color */
+  opacity: var(--pic-off-opacity); /* not text: the row's picture of light, at half */
+}

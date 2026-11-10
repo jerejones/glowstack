@@ -27,6 +27,12 @@ import { Choice } from './Choice.tsx';
 import { Chip, ChipRow } from './Chip.tsx';
 import { Ladder } from './Ladder.tsx';
 import { ChoiceList } from './ChoiceList.tsx';
+import { Ribbon } from './Ribbon.tsx';
+import { ListRow } from './ListRow.tsx';
+import { TextField } from './TextField.tsx';
+import { ContextLine, Notice, Tag } from './Notes.tsx';
+import { AddRow, ProgressRing, Skeleton, Tile } from './Parts.tsx';
+import { Tab } from '../phone/TabBar.tsx';
 import type { Demo } from './control.tsx';
 import { Specimen } from '../styles/Specimen.tsx';
 import { Heading } from '../app/Screens.tsx';
@@ -233,6 +239,7 @@ function Sliders() {
           { state: 'pressed', note: 'Dragging: the number follows', children: <LookCard value={64} demo="pressed" /> },
           { state: 'focus', children: <LookCard value={80} demo="focus" /> },
           { state: 'disabled', children: <LookCard value={80} disabled="Lost touch with Glowstack" /> },
+          { state: 'loading', note: 'Loading', children: <Card compact className={s.lookCard}><Skeleton shape="line" width={130} /><Skeleton shape="strip" width={170} /></Card> },
         ]}
       />
       <div className={s.example}>
@@ -329,6 +336,7 @@ function Choices() {
           { state: 'pressed', children: <Choice label="Stays on for" options={FOR} value="10m" demo="pressed" /> },
           { state: 'focus', note: 'Chosen and focused at once', children: <Choice label="Stays on for" options={FOR} value="10m" demo="focus" /> },
           { state: 'disabled', children: <Choice label="Stays on for" options={FOR} value="10m" disabled="Not for a show" /> },
+          { state: 'loading', note: 'Loading', children: <Skeleton shape="choice" /> },
         ]}
       />
       <div className={s.example}>
@@ -345,6 +353,7 @@ function Choices() {
           { state: 'pressed', children: <span className={s.line}><Chip chosen demo="pressed">Favorites</Chip><Chip chosen={false} demo="pressed">Calm</Chip></span> },
           { state: 'focus', note: 'Chosen, beside focused', children: <span className={s.line}><Chip chosen>Favorites</Chip><Chip chosen={false} demo="focus">Calm</Chip></span> },
           { state: 'disabled', children: <ChipRow label="Filters, none to choose" reason="No looks in that group"><Chip chosen disabled="No looks in that group">Favorites</Chip><Chip chosen={false} disabled="No looks in that group">Calm</Chip></ChipRow> },
+          { state: 'loading', note: 'Loading', children: <span className={s.line}><Skeleton shape="chip" width={84} /><Skeleton shape="chip" width={60} /></span> },
         ]}
       />
       <div className={s.example}>
@@ -381,6 +390,128 @@ function Choices() {
           { state: 'disabled', children: <ChoiceList label="See-through, disabled" rows={SEE.slice(0, 2)} value="mix" disabled="Lost touch with Glowstack" /> },
         ]}
       />
+    </Section>
+  );
+}
+
+
+const HEARTH: readonly RGB[] = [
+  [255, 182, 46],
+  [255, 122, 24],
+  [255, 182, 46],
+];
+
+function Rows() {
+  const [search, setSearch] = useState('');
+  const [seed, setSeed] = useState('4271');
+  const [bands, setBands] = useState(5);
+  const harvest = (off = false) => <Ribbon colors={HEARTH} off={off} />;
+  const seedError = /^\d{1,5}$/.test(seed) && Number(seed) <= 65535 ? null : 'Use a number up to 65535';
+  return (
+    <Section id="kit-rows" title="Rows, fields, tabs and tiles">
+      <States
+        name="Row in a list"
+        sub="Looks, tools"
+        cells={[
+          { state: 'rest', children: <ListRow name="Hearth glow" sub="Drifts along the eaves" picture={harvest()} arrow={false} onPress={() => {}} /> },
+          { state: 'hover', children: <ListRow name="Hearth glow" sub="Drifts along the eaves" picture={harvest()} arrow={false} demo="hover" /> },
+          { state: 'pressed', children: <ListRow name="Hearth glow" sub="Drifts along the eaves" picture={harvest()} arrow={false} demo="pressed" /> },
+          { state: 'focus', children: <ListRow name="Hearth glow" sub="Drifts along the eaves" picture={harvest()} arrow={false} demo="focus" /> },
+          { state: 'disabled', children: <ListRow name="Hearth glow" sub="Drifts along the eaves" picture={harvest(true)} arrow={false} disabled="Needs a strip that is wired" /> },
+          { state: 'loading', note: 'Loading', children: <span className={s.line}><Skeleton shape="row" /><span className={s.stack}><Skeleton shape="line" width={80} /><Skeleton shape="line" width={110} /></span></span> },
+        ]}
+      />
+      <div className={s.example}>
+        <h3 className={s.name}>Where I am, and a row that opens a setting</h3>
+        <p className={text.m}>The selected row is a firmer surface with a hairline: no check, and never the warm ring.</p>
+        <ListRow name="Lighthouse sweep" sub="Selected" picture={<Ribbon colors={LAGOON} />} current arrow={false} onPress={() => {}} />
+        <ListRow name="Stays on" value="Until I take it off" picture={<Icon name="clock" />} onPress={() => {}} />
+        <ListRow name="See-through" sub="Plum dusk shows through it" value="On" picture={<Icon name="layers" />} onPress={() => {}} />
+      </div>
+      <States
+        name="Text field"
+        sub="Search, a number"
+        cells={[
+          { state: 'rest', children: <TextField label="Search looks" placeholder="Search looks" icon="search" value={search} onChange={setSearch} /> },
+          { state: 'hover', children: <TextField label="Search looks" placeholder="Search looks" icon="search" value="" demo="hover" /> },
+          { state: 'pressed', note: 'Typing', children: <TextField label="Search looks, typing" icon="search" value="porch whi" /> },
+          { state: 'focus', children: <TextField label="Search looks, focused" placeholder="Search looks" icon="search" value="" demo="focus" /> },
+          { state: 'disabled', children: <TextField label="Search looks, disabled" placeholder="Search looks" icon="search" value="" disabled="Lost touch with Glowstack" /> },
+          { state: 'loading', children: <TextField label="Search looks, no match" icon="search" value="porch purple" error="No look called “purple”" /> },
+        ]}
+      />
+      <div className={s.example}>
+        <h3 className={s.name}>A setting’s field</h3>
+        <TextField label="Seed" showLabel numeric value={seed} onChange={setSeed} error={seedError} />
+        <TextField label="Seed, for a pattern with none" value="4271" numeric disabled="This pattern has no seed" />
+      </div>
+      <States
+        name="Tab"
+        sub="Phone, bottom bar"
+        cells={[
+          { state: 'rest', note: 'Here, and elsewhere', children: <span className={s.tabs}><Tab to="" label="Tonight" icon="home" current /><Tab to="looks" label="Looks" icon="looks" current={false} /></span> },
+          { state: 'hover', children: <Tab to="looks" label="Looks" icon="looks" current={false} demo="hover" /> },
+          { state: 'pressed', children: <Tab to="looks" label="Looks" icon="looks" current={false} demo="pressed" /> },
+          { state: 'focus', children: <Tab to="" label="Tonight" icon="home" current demo="focus" /> },
+          { state: 'disabled', children: <p className={text.m}>Tabs are never disabled: moving between pages changes no lights.</p> },
+          { state: 'loading', note: 'Something needs you', children: <Tab to="workshop" label="Workshop" icon="wrench" current={false} dot /> },
+        ]}
+      />
+      <States
+        name="Tile"
+        sub="Health numbers"
+        cells={[
+          { state: 'rest', children: <Tile name="Controllers" value="2" of="of 6 lighting" onPress={() => {}} /> },
+          { state: 'hover', children: <Tile name="Controllers" value="2" of="of 6 lighting" demo="hover" /> },
+          { state: 'pressed', children: <Tile name="Controllers" value="2" of="of 6 lighting" demo="pressed" /> },
+          { state: 'focus', children: <Tile name="Controllers" value="2" of="of 6 lighting" demo="focus" /> },
+          { state: 'disabled', children: <Tile name="Controllers" value="2" of="of 6 lighting" stale="Last known · 3 min old" /> },
+          { state: 'loading', children: <Tile name="Controllers" value={null} of="" error="Can’t reach Glowstack" /> },
+        ]}
+      />
+      <States
+        name="Add one more"
+        sub="A dashed row"
+        cells={[
+          { state: 'rest', children: <AddRow disabled={bands >= 12 ? '12 bands is the most' : null} onPress={() => setBands(bands + 1)}>Add a band ({bands} now)</AddRow> },
+          { state: 'hover', children: <AddRow demo="hover">Add a band</AddRow> },
+          { state: 'focus', children: <AddRow demo="focus">Add a band</AddRow> },
+          { state: 'disabled', children: <AddRow disabled="12 bands is the most">Add a band</AddRow> },
+        ]}
+      />
+    </Section>
+  );
+}
+
+function Notes() {
+  return (
+    <Section id="kit-notes" title="Tags, context lines and notices" intro="None of these is a control. A tag sits on its own line under a name; a context line says once, at the top, where a screen’s changes go.">
+      <div className={s.line}>
+        <Tag>Changed here</Tag>
+        <Tag tone="real">On the house</Tag>
+        <Tag tone="cool">Trying on</Tag>
+        <Tag tone="warn">Needs you</Tag>
+      </div>
+      <div className={s.stackWide}>
+        <ContextLine />
+        <ContextLine cool />
+      </div>
+      <div className={s.stackWide}>
+        <Notice tone="warn">
+          You asked for <b>80%</b>. The house shows <b>66%</b>: the power supply is at its limit.
+        </Notice>
+        <Notice tone="bad" action={<Button tone="quiet" size="sm">Try again</Button>}>
+          <b>We couldn’t confirm it went on.</b> Checking…
+        </Notice>
+        <Notice tone="bad" icon="retry">
+          <b>Reconnecting to Glowstack…</b> This is how the house looked at 9:41 pm. Nothing can be changed from this phone until it is back.
+        </Notice>
+        <Notice tone="cool">Practice mode: the real lights are not connected</Notice>
+      </div>
+      <div className={s.line}>
+        <ProgressRing share={36 / 103} />
+        <span className={text.b}>36 of 103 measured</span>
+      </div>
     </Section>
   );
 }
@@ -442,6 +573,8 @@ export default function KitPage() {
       <IconButtons />
       <Sliders />
       <Choices />
+      <Rows />
+      <Notes />
       <Sheets />
       <Icons />
       <Specimen />

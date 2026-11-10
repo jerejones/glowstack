@@ -96,11 +96,14 @@ test('outlines and tracks reach 3 to 1 against what they sit on', { skip }, asyn
             return out;
           };
           const out = [];
-          // every enabled control drawn with an outline of its own: the outline against the surface outside it
+          // every enabled control known by its outline: the outline against the surface outside it. Such an
+          // outline is an opaque token (--edge, --warn-line, --bad); a translucent border is a card's or a
+          // tile's hairline on a filled control, which is known by its fill and words, not its edge
+          // (Night Glass, "Edges and tracks").
           for (const e of document.querySelectorAll('main button:not([disabled]), main input:not([disabled]), main [role=switch]')) {
             const st = getComputedStyle(e);
             const edge = parse(st.borderTopColor);
-            if (st.borderTopStyle === 'none' || parseFloat(st.borderTopWidth) === 0 || !edge || edge.a === 0) continue;
+            if (st.borderTopStyle === 'none' || parseFloat(st.borderTopWidth) === 0 || !edge || edge.a < 1) continue;
             if (e.dataset.demo === 'focus') continue; // the ring is the focus ring, measured as --focus
             const bg = behind(e.parentElement);
             out.push({ what: `${e.tagName.toLowerCase()} "${(e.getAttribute('aria-label') || e.textContent || '').trim().slice(0, 24)}"`, ratio: ratio(over(edge, bg), bg) });
