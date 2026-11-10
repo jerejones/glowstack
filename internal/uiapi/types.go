@@ -178,13 +178,14 @@ type Strip struct {
 	Zone string `json:"zone"`
 	// Ladder is the places a tap on the strip widens through, smallest
 	// first: the strip, the named places that hold all of it inside its
-	// zone, the zone, then everything. Each rung holds every light of the
+	// zone, the zone, any zone holding that zone, then everything. Each rung holds every light of the
 	// one before, so a place that overlaps a smaller rung without holding
 	// it is left out. A rung is never a place with part of a strip, so a
 	// rung's lights are whole strips. Places with the same lights are one
-	// rung. The strip's column is a rung unless the column spans zones:
-	// a place that reaches into another zone can't lie between the strip
-	// and its own zone.
+	// rung. The strip's column is always a rung unless the column reaches
+	// outside the strip's zone (such a place can't lie between the strip
+	// and its zone): a place that neither lies inside the column nor holds
+	// it is left out, so the chain goes through the column.
 	Ladder []Rung `json:"ladder"`
 }
 

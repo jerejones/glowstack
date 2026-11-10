@@ -509,14 +509,16 @@ Numbered by slice, so slices built side by side never collide.
   column or a rung.
   - *Ladder.* A strip's ladder is the strip, the named places made of
     whole strips that hold all of it and lie inside its zone (the
-    smallest zone it is wholly in), the zone, then everything, smallest
-    first, places with the same lights merged into one rung, and each
-    rung holding every light of the rung before. So a tap only widens:
+    smallest zone it is wholly in), the zone, any zone holding that zone,
+    then everything, smallest first, places with the same lights merged
+    into one rung, and each rung holding every light of the rung before. So a tap only widens:
     a place with part of any strip is never a rung (a rung's lights are
     whole strips), nor a place that spans zones, nor one that overlaps a
-    smaller rung without holding it. The strip's column is on its ladder
-    unless the column spans zones, since such a place can't lie between
-    the strip and its own zone.
+    smaller rung without holding it. The strip's column is always on its
+    ladder unless the column reaches outside the strip's zone (such a
+    place can't lie between the strip and its zone): a place that neither
+    lies inside the column nor holds it is left out of that strip's
+    ladder, so the chain goes through the column.
   - *Columns.* One division of the whole house's strips, so a place that
     spans zones is a column under every zone it touches or under none:
     the candidates are named places made of whole strips that hold no

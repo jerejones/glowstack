@@ -163,12 +163,14 @@ func checkShape(t *testing.T, s *Site) {
 				t.Errorf("strip %s: rung %s says %d lights, has %d", st.ID, r.Place, r.Lights, n)
 			}
 		}
-		// Its column is on its ladder, unless the column spans zones.
+		// Its column is on its ladder, unless the column reaches outside
+		// the strip's zone.
 		for _, c := range s.Columns {
 			if !slices.Contains(c.Strips, k) {
 				continue
 			}
-			if p := placeByID(s, c.Place); (p == nil || len(p.Zones) < 2) && !slices.ContainsFunc(lad, func(r Rung) bool {
+			inside := st.Zone == "" || subset(lightsOf(s, c.Place), lightsOf(s, s.zone(t, st.Zone).Place))
+			if inside && !slices.ContainsFunc(lad, func(r Rung) bool {
 				return r.Place == c.Place || slices.Contains(r.Also, c.Place)
 			}) {
 				t.Errorf("strip %s: its column %s is not on its ladder %v", st.ID, c.Place, ladderPlaces(st))
@@ -555,21 +557,25 @@ func TestPlaceWithWholeStripsAndPartOfAnother(t *testing.T) {
 
 // fictionalWithZones runs the flat site with its zones replaced by zones
 // (YAML for areas.yaml's zones: list, "[]" for none).
-func fictionalWithZones(t *testing.T, zones string) *Site {
+func fictionalWithZones(t *testing.T, zones string) *Site { return fictionalWith(t, "", zones) }
+
+// fictionalWith runs the flat site with more areas (YAML list items) and
+// its zones replaced by zones.
+func fictionalWith(t *testing.T, areas, zones string) *Site {
 	t.Helper()
 	cfg := t.TempDir()
 	if err := os.CopyFS(cfg, os.DirFS("../../examples/fictional/config")); err != nil {
 		t.Fatal(err)
 	}
-	areas, err := os.ReadFile(filepath.Join(cfg, "areas.yaml"))
+	file, err := os.ReadFile(filepath.Join(cfg, "areas.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	head, _, ok := strings.Cut(string(areas), "\nzones:")
+	head, _, ok := strings.Cut(string(file), "\nzones:")
 	if !ok {
 		t.Fatal("areas.yaml has no zones")
 	}
-	if err := os.WriteFile(filepath.Join(cfg, "areas.yaml"), []byte(head+"\nzones: "+zones+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(cfg, "areas.yaml"), []byte(head+"\n"+areas+"\nzones: "+zones+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	data := t.TempDir()
@@ -646,5 +652,44 @@ func TestUnassignedController(t *testing.T) {
 		if st.Unassigned {
 			t.Errorf("strip %s marked unassigned; only its controller is", st.ID)
 		}
+	}
+}
+
+// TestLadderGoesThroughItsColumn is a place that overlaps a strip's
+// column without lying inside it or holding it: "tower and east" holds
+// the east fence and is smaller than the fences' column, but the ladder
+// goes through the column and leaves it out.
+func TestLadderGoesThroughItsColumn(t *testing.T) {
+	s := fictionalWith(t, `  - id: tower-only
+    include: [tower]
+  - id: tower-and-east
+    include: [tower, fence-east]
+  - id: fences
+    include: [fence-west, fence-east]`, `[{ id: front, area: everything }]`)
+	// "tower only" is now the smallest place for the tower, so the eave
+	// is a column of its own.
+	if got := columnPlaces(s.zone(t, "front")); !slices.Equal(got, []string{"run:shed-eave", "tower-only", "yard", "porch"}) {
+		t.Errorf("columns %v", got)
+	}
+	east := s.strip(t, "fence-east")
+	if got := ladderPlaces(east); !slices.Equal(got, []string{"run:fence-east", "yard", "everything"}) || !slices.Equal(east.Ladder[1].Also, []string{"fences"}) {
+		t.Errorf("east fence's ladder %v, also %v", got, east.Ladder[1].Also)
+	}
+	// The tower's column is the tower itself, so nothing constrains its
+	// ladder: "tower and east" holds it, and the shed doesn't hold that.
+	if got := ladderPlaces(s.strip(t, "tower")); !slices.Equal(got, []string{"tower-only", "tower-and-east", "everything"}) {
+		t.Errorf("tower's ladder %v", got)
+	}
+}
+
+// TestZoneInsideAZone: a zone that holds the strip's zone is a rung of its
+// ladder, between the zone and everything.
+func TestZoneInsideAZone(t *testing.T) {
+	s := fictionalWith(t, `  - id: grounds
+    include: [{ area: yard }, { area: porch }]`, `[{ id: front, area: everything }, { id: porch, area: porch }, { id: grounds, area: grounds }]`)
+	porch := s.strip(t, "porch")
+	if got := ladderPlaces(porch); !slices.Equal(got, []string{"porch", "grounds", "everything"}) ||
+		porch.Ladder[0].Zone != "porch" || porch.Ladder[1].Zone != "grounds" || porch.Ladder[2].Zone != "front" {
+		t.Errorf("porch's ladder %v (%+v)", got, porch.Ladder)
 	}
 }

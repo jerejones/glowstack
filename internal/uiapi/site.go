@@ -56,7 +56,7 @@ func buildSite(v app.View, effects *render.Registry) *Site {
 	s.Everything = g.everything.id
 	s.Columns = g.columns()
 	s.Zones = g.zones(s.Columns)
-	s.Strips = g.strips()
+	s.Strips = g.strips(s.Columns)
 	for i, c := range l.Controllers {
 		cj := Controller{ID: c.ID, Name: names.Run(c.ID), Unassigned: names.Unassigned(c.ID), First: c.Base, Lights: c.Pixels, Strips: []int{}}
 		for k := range l.Runs {
@@ -438,7 +438,9 @@ func (g *placeGraph) stripPlace(k int) (string, string) {
 	return layout.AreaRunPrefix + r.ID, names.Run(r.ID)
 }
 
-func (g *placeGraph) strips() []Strip {
+// strips are the strips, each with its ladder; cols are the house's
+// columns.
+func (g *placeGraph) strips(cols []Column) []Strip {
 	l := g.l
 	out := make([]Strip, 0, len(g.runs))
 	for k, si := range g.runs {
@@ -465,7 +467,15 @@ func (g *placeGraph) strips() []Strip {
 		if z != nil {
 			st.Zone = z.cfg.ID
 		}
-		st.Ladder = g.ladder(k, z)
+		// The strip's column, when it is a named place inside its zone,
+		// must be a rung.
+		var col *areaInfo
+		for _, c := range cols {
+			if a := g.byID[c.Place]; a != nil && slices.Contains(c.Strips, k) && (z == nil || subset(a.pixels, z.area.pixels)) {
+				col = a
+			}
+		}
+		st.Ladder = g.ladder(k, z, col)
 		out = append(out, st)
 	}
 	return out
@@ -478,7 +488,11 @@ func (g *placeGraph) strips() []Strip {
 // without holding it is left out, so each tap only widens. Places with
 // the same lights are one rung, named for the zone, else the first named
 // place, else the strip.
-func (g *placeGraph) ladder(k int, z *zoneInfo) []Rung {
+// A zone that holds the strip's zone is a rung after it.
+// col, when not nil, is the strip's column, a named place inside its
+// zone: only places inside it or holding it are rungs, so the chain goes
+// through it and a tap on a strip reaches the place it is drawn under.
+func (g *placeGraph) ladder(k int, z *zoneInfo, col *areaInfo) []Rung {
 	type rung struct {
 		pixels []int32
 		places []*areaInfo // named places with these lights, config order
@@ -503,12 +517,19 @@ func (g *placeGraph) ladder(k int, z *zoneInfo) []Rung {
 	}
 	add(g.runs[k].pixels, nil, true)
 	for _, a := range g.areas {
-		if a.whole && g.holds(a, k) && (z == nil || subset(a.pixels, z.area.pixels)) {
+		if a.whole && g.holds(a, k) && (z == nil || subset(a.pixels, z.area.pixels)) &&
+			(col == nil || subset(a.pixels, col.pixels) || subset(col.pixels, a.pixels)) {
 			add(a.pixels, a, false)
 		}
 	}
 	if z != nil && z.area.whole {
 		add(z.area.pixels, z.area, false)
+		// Zones that hold its zone: a zone inside a zone widens to it.
+		for _, outer := range g.zs {
+			if outer.area.whole && outer.area != z.area && subset(z.area.pixels, outer.area.pixels) {
+				add(outer.area.pixels, outer.area, false)
+			}
+		}
 	}
 	add(g.everything.pixels, g.everything, false)
 	slices.SortStableFunc(rungs, func(x, y *rung) int { return cmp.Compare(len(x.pixels), len(y.pixels)) })
