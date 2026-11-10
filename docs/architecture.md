@@ -503,20 +503,31 @@ Numbered by slice, so slices built side by side never collide.
   exact account of a place that is part of a strip; such a place lists
   that strip under `partial`, and is a place to put a look but never a
   column or a rung.
-  - *Ladder.* A strip's ladder is the strip, the named places holding all
-    of it that lie inside its zone (the smallest zone it is wholly in),
-    the zone, then everything, smallest first, places with the same
-    lights merged into one rung. A place that spans zones, or holds only
-    part of the strip, is not a rung; a place that overlaps another
-    without nesting is, by size.
+  - *Ladder.* A strip's ladder is the strip, the named places made of
+    whole strips that hold all of it and lie inside its zone (the
+    smallest zone it is wholly in), the zone, then everything, smallest
+    first, places with the same lights merged into one rung, and each
+    rung holding every light of the rung before. So a tap only widens:
+    a place with part of any strip is never a rung (a rung's lights are
+    whole strips), nor a place that spans zones, nor one that overlaps a
+    smaller rung without holding it. The strip's column is on its ladder
+    unless the column spans zones, since such a place can't lie between
+    the strip and its own zone.
   - *Columns.* One division of the whole house's strips, so a place that
     spans zones is a column under every zone it touches or under none:
     the candidates are named places made of whole strips that hold no
     zone whole, taken smallest first (places inside one zone before ones
     that span zones, then fewer strips, fewer lights, config order) unless
     they share a strip with one already taken. A strip left over is a
-    column of its own. Each zone lists the columns with strips in it, in
-    strip order. The places overlay (E7) will be able to override this.
+    column of its own. `Site.columns` is the whole division, in strip
+    order, so a strip in no zone has a column too; each zone lists the
+    columns with strips in it, in strip order. The places overlay (E7)
+    will be able to override this.
+  - *Zone of a strip.* The smallest zone it is wholly in, else the
+    smallest with some of its lights.
+  - *Stand-ins.* A controller or strip whose id starts `unassigned-` is a
+    config's stand-in for strips no controller feeds yet; it is named
+    without the prefix and marked `unassigned`.
   - *Condition.* A strip's condition is the scene model's status:
     `inop` is `not_wired`, `repair` and `replace` are themselves, none (or
     no scene model) is `working`, and anything else recorded is read as
@@ -526,7 +537,16 @@ Numbered by slice, so slices built side by side never collide.
   reloaded past N, so a client never pairs one generation's geometry with
   another's site. Each reply has an ETag from its content and
   `Cache-Control: no-cache`; generations restart at 0 with the server,
-  so a generation number alone is no cache key.
+  so a generation number alone is no cache key. `If-None-Match` is
+  compared weakly and may list tags. A reload changes the scene's URL
+  and the geometry's generation field, so the site document names their
+  content too (`scene.version`, each plan's `version`,
+  `geometry_version`, the last without the generation field): a client
+  that already holds that content skips fetching it again. Drawings are
+  read once per generation, so `/scene` serves what that generation was
+  built from. A site document that can't be encoded (a NaN in the
+  config, say) answers 500 `site_unencodable` and is logged once per
+  generation.
 
 ### Output-relative indices
 
@@ -831,11 +851,14 @@ map and `/api/v1/` unchanged.
 - **Types.** Wire structs are Go, in `internal/uiapi/types.go`; `tsgen`
   writes them to `ui/src/api/types.gen.ts`, which is committed. Change the
   Go and run `go run ./internal/uiapi/tsgen`; never edit or hand-merge the
-  generated file.
+  generated file. A `ts:"…"` tag on a field names a narrower TypeScript
+  type for the same JSON (a union of strings, a tuple).
 - **Checks.** `scripts/check.sh` runs everything: license headers, the
   front end's type check, unit tests (`node --test` on
   `ui/{src,tools}/**/*.test.ts`), build and first-load budget, `go vet`,
-  `go test -race`, the live map's Node tests and the end-to-end tests
+  `go test -race`, the compatibility test (always uncached: it builds both
+  binaries itself, so Go's test cache can't see a change), the live
+  map's Node tests and the end-to-end tests
   (`ui/e2e/*.test.mjs`, Playwright from `$PLAYWRIGHT`). Its last line says
   what it skipped and what is not installed. `scripts/check-each.sh BASE`
   runs it on every commit after BASE, each in a clean checkout.

@@ -54,10 +54,11 @@ func buildSite(v app.View, effects *render.Registry) *Site {
 	g := newPlaceGraph(v.Config, l)
 	s.Places = g.places()
 	s.Everything = g.everything.id
-	s.Zones = g.zones()
+	s.Columns = g.columns()
+	s.Zones = g.zones(s.Columns)
 	s.Strips = g.strips()
 	for i, c := range l.Controllers {
-		cj := Controller{ID: c.ID, Name: names.Run(c.ID), First: c.Base, Lights: c.Pixels, Strips: []int{}}
+		cj := Controller{ID: c.ID, Name: names.Run(c.ID), Unassigned: names.Unassigned(c.ID), First: c.Base, Lights: c.Pixels, Strips: []int{}}
 		for k := range l.Runs {
 			if l.Runs[k].Controller == i {
 				cj.Strips = append(cj.Strips, k)
@@ -254,16 +255,26 @@ func (a *areaInfo) stripList() []int {
 func (g *placeGraph) holds(a *areaInfo, k int) bool { return a.per[k] == g.runs[k].run.Count }
 
 // zoneOf is strip k's zone: the smallest zone it is wholly in (ties in
-// config order), or nil.
+// config order), else the smallest zone with some of its lights (a zone
+// that is part of a strip), or nil.
 func (g *placeGraph) zoneOf(k int) *zoneInfo {
 	var best *zoneInfo
-	for i := range g.zs {
-		z := &g.zs[i]
-		if g.holds(z.area, k) && (best == nil || len(z.area.pixels) < len(best.area.pixels)) {
-			best = z
+	for _, whole := range []bool{true, false} {
+		for i := range g.zs {
+			z := &g.zs[i]
+			in := z.area.per[k] > 0
+			if whole {
+				in = g.holds(z.area, k)
+			}
+			if in && (best == nil || len(z.area.pixels) < len(best.area.pixels)) {
+				best = z
+			}
+		}
+		if best != nil {
+			return best
 		}
 	}
-	return best
+	return nil
 }
 
 // zoneFor is the zone whose place is a, or nil.
@@ -317,8 +328,9 @@ func (g *placeGraph) places() []Place {
 	return out
 }
 
-func (g *placeGraph) zones() []Zone {
-	cols := g.columns()
+// zones are the config's zones, each with the columns of cols that have
+// strips in it.
+func (g *placeGraph) zones(cols []Column) []Zone {
 	out := make([]Zone, 0, len(g.zs))
 	for _, z := range g.zs {
 		zj := Zone{ID: z.cfg.ID, Name: names.Zone(z.cfg.ID, z.cfg.Device.Name), Place: z.area.id, Travel: z.cfg.Mapping,
@@ -344,7 +356,8 @@ func (g *placeGraph) zones() []Zone {
 // one zone before places that span zones, then fewer strips, fewer
 // lights, config order. Each strip left over is a column of its own.
 // One division for the whole house means a place that spans zones is a
-// column under every zone it touches, or under none.
+// column under every zone it touches, or under none. They are in order of
+// their first strip.
 func (g *placeGraph) columns() []Column {
 	type cand struct {
 		a     *areaInfo
@@ -382,7 +395,7 @@ func (g *placeGraph) columns() []Column {
 			cmp.Compare(x.a.order, y.a.order))
 	})
 	taken := map[int]bool{}
-	var cols []Column
+	cols := []Column{}
 	for _, c := range cands {
 		strips := c.a.stripList()
 		if slices.ContainsFunc(strips, func(k int) bool { return taken[k] }) {
@@ -399,6 +412,7 @@ func (g *placeGraph) columns() []Column {
 			cols = append(cols, Column{Place: id, Name: name, Strips: []int{k}})
 		}
 	}
+	slices.SortStableFunc(cols, func(x, y Column) int { return cmp.Compare(x.Strips[0], y.Strips[0]) })
 	return cols
 }
 
@@ -432,7 +446,7 @@ func (g *placeGraph) strips() []Strip {
 		c := l.Controllers[r.Controller]
 		place, _ := g.stripPlace(k)
 		st := Strip{
-			ID: r.ID, Name: names.Run(r.ID), Place: place, Controller: r.Controller,
+			ID: r.ID, Name: names.Run(r.ID), Unassigned: names.Unassigned(r.ID), Place: place, Controller: r.Controller,
 			First: c.Base + int32(min(r.First, r.Last)), Last: c.Base + int32(max(r.First, r.Last)),
 			Reversed: r.Step < 0, Lights: r.Count, Length: r.Length, Condition: ConditionWorking,
 		}
@@ -458,9 +472,12 @@ func (g *placeGraph) strips() []Strip {
 }
 
 // ladder is strip k's ladder in zone z (nil for none): the strip, the
-// named places holding all of it (inside z, when it has one), the zone,
-// then everything, smallest first. Places with the same lights are one
-// rung, named for the zone, else the first named place, else the strip.
+// named places made of whole strips that hold all of it (inside z, when
+// it has one), the zone, then everything, smallest first, each holding
+// every light of the rung before: a place that overlaps a smaller rung
+// without holding it is left out, so each tap only widens. Places with
+// the same lights are one rung, named for the zone, else the first named
+// place, else the strip.
 func (g *placeGraph) ladder(k int, z *zoneInfo) []Rung {
 	type rung struct {
 		pixels []int32
@@ -486,15 +503,23 @@ func (g *placeGraph) ladder(k int, z *zoneInfo) []Rung {
 	}
 	add(g.runs[k].pixels, nil, true)
 	for _, a := range g.areas {
-		if g.holds(a, k) && (z == nil || subset(a.pixels, z.area.pixels)) {
+		if a.whole && g.holds(a, k) && (z == nil || subset(a.pixels, z.area.pixels)) {
 			add(a.pixels, a, false)
 		}
 	}
-	if z != nil {
+	if z != nil && z.area.whole {
 		add(z.area.pixels, z.area, false)
 	}
 	add(g.everything.pixels, g.everything, false)
 	slices.SortStableFunc(rungs, func(x, y *rung) int { return cmp.Compare(len(x.pixels), len(y.pixels)) })
+	// Keep a chain: each rung holds the one before.
+	chain := rungs[:1]
+	for _, r := range rungs[1:] {
+		if subset(chain[len(chain)-1].pixels, r.pixels) {
+			chain = append(chain, r)
+		}
+	}
+	rungs = chain
 
 	out := make([]Rung, 0, len(rungs))
 	for _, r := range rungs {

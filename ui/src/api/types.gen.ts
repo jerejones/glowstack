@@ -18,6 +18,7 @@ export interface Site {
   lights: number;
   everything: string;
   places: Place[] | null;
+  columns: Column[] | null;
   zones: Zone[] | null;
   strips: Strip[] | null;
   controllers: Controller[] | null;
@@ -28,6 +29,7 @@ export interface Site {
   palettes: Palette[] | null;
   cameras: Camera[] | null;
   scene: Scene;
+  geometry_version: string;
 }
 
 export interface ErrorDetail {
@@ -42,10 +44,16 @@ export interface Place {
   zone?: string;
   everything?: boolean;
   lights: number;
-  spans: number[][] | null;
+  spans: [number, number][] | null;
   strips: number[] | null;
   partial: number[] | null;
   zones: string[] | null;
+}
+
+export interface Column {
+  place: string;
+  name: string;
+  strips: number[] | null;
 }
 
 export interface Zone {
@@ -61,6 +69,7 @@ export interface Strip {
   id: string;
   name: string;
   place: string;
+  unassigned?: boolean;
   controller: number;
   first: number;
   last: number;
@@ -68,7 +77,7 @@ export interface Strip {
   lights: number;
   dead: number;
   length: number;
-  condition: string;
+  condition: 'working' | 'not_wired' | 'repair' | 'replace';
   drawn: boolean;
   zone: string;
   ladder: Rung[] | null;
@@ -77,6 +86,7 @@ export interface Strip {
 export interface Controller {
   id: string;
   name: string;
+  unassigned?: boolean;
   first: number;
   lights: number;
   strips: number[] | null;
@@ -86,7 +96,7 @@ export interface Controller {
 export interface Travel {
   id: string;
   name: string;
-  kind: string;
+  kind: 'flow' | 'local' | 'index' | 'axis' | 'radial' | 'route' | 'plan' | 'angular';
 }
 
 export interface Pattern {
@@ -105,7 +115,7 @@ export interface Setting {
   enum?: string[];
   min?: number;
   max?: number;
-  measure?: string;
+  measure?: 'flow' | 'physical';
   fields?: Setting[];
 }
 
@@ -128,17 +138,12 @@ export interface Camera {
 }
 
 export interface Scene {
-  kind: string;
+  kind: 'model' | 'plan' | 'none';
   url: string;
+  version: string;
   layers: SceneLayer[] | null;
   plans: Plan[] | null;
   auto_rotate?: boolean;
-}
-
-export interface Column {
-  place: string;
-  name: string;
-  strips: number[] | null;
 }
 
 export interface Rung {
@@ -169,7 +174,7 @@ export interface Stop {
 
 export interface SceneLayer {
   name: string;
-  kind: string;
+  kind: 'lines' | 'surfaces';
   color?: string;
   opacity?: number;
   visible?: boolean;
@@ -177,7 +182,8 @@ export interface SceneLayer {
 
 export interface Plan {
   url: string;
-  view_box: number[];
+  version: string;
+  view_box: [number, number, number, number];
   scale: number;
   z: number;
 }

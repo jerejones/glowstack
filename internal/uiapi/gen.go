@@ -5,11 +5,16 @@
 package uiapi
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"log/slog"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/jerejones/glowstack/internal/api"
@@ -21,10 +26,36 @@ import (
 type genData struct {
 	view     app.View
 	site     *Site
-	siteJSON []byte
-	geometry []byte
+	siteJSON blob
+	// siteErr is why the site document could not be encoded, if it
+	// couldn't; the site endpoint then answers 500 with it.
+	siteErr  error
+	geometry blob
+	// files are the scene model and plan drawings by config file name,
+	// read once for this generation.
+	files map[string]sceneData
 	// strips are the thumbnails drawn with this generation's palettes.
 	strips api.Strips
+}
+
+// blob is a reply body and its ETag.
+type blob struct {
+	body []byte
+	tag  string
+}
+
+func newBlob(b []byte) blob { return blob{body: b, tag: `"` + version(b) + `"`} }
+
+// version names content: it changes when the content does.
+func version(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:12])
+}
+
+// sceneData is one drawing, or why it can't be read.
+type sceneData struct {
+	blob
+	err error
 }
 
 // genCache holds the current generation's data.
@@ -36,16 +67,52 @@ type genCache struct {
 // get returns the data for a's current generation, building it if the
 // config was reloaded since.
 func (c *genCache) get(a *app.App) *genData {
-	v := a.Current()
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	v := a.Current()
 	if c.cur != nil && c.cur.view.Gen == v.Gen {
 		return c.cur
 	}
-	d := &genData{view: v, site: buildSite(v, a.Effects)}
-	d.siteJSON, _ = json.Marshal(d.site) // plain structs; it cannot fail
-	d.geometry = encodeGeometry(v, d.site)
-	c.cur = d
+	c.cur = newGenData(v, buildSite(v, a.Effects), cmp.Or(a.Log, slog.Default()))
+	return c.cur
+}
+
+// newGenData encodes site for v: the geometry, the drawings and the site
+// document, with the geometry's and the drawings' versions in it.
+func newGenData(v app.View, site *Site, log *slog.Logger) *genData {
+	d := &genData{view: v, site: site, files: map[string]sceneData{}}
+	geom := encodeGeometry(v, site)
+	d.geometry = newBlob(geom)
+	// The geometry's version leaves out its generation field, so a client
+	// can tell the lights did not move across a reload.
+	unpinned := append([]byte(nil), geom...)
+	clear(unpinned[4:8])
+	site.GeometryVersion = version(unpinned)
+	read := func(name string) string {
+		if _, ok := d.files[name]; !ok {
+			b, err := os.ReadFile(filepath.Join(v.Config.Dir, name))
+			d.files[name] = sceneData{blob: newBlob(b), err: err}
+		}
+		if f := d.files[name]; f.err == nil {
+			return strings.Trim(f.tag, `"`)
+		}
+		return ""
+	}
+	if i := sceneIndex(v.Layout); i >= 0 {
+		site.Scene.Version = read(v.Layout.Plans[i].GLB)
+	}
+	for i := range site.Scene.Plans {
+		site.Scene.Plans[i].Version = read(v.Layout.Plans[i].SVG)
+		if i == 0 && site.Scene.Kind == "plan" {
+			site.Scene.Version = site.Scene.Plans[0].Version
+		}
+	}
+	b, err := json.Marshal(site)
+	if err != nil {
+		log.Error("UI API: the site document can't be encoded", "gen", v.Gen, "err", err)
+		d.siteErr = err
+	}
+	d.siteJSON = newBlob(b)
 	return d
 }
 
@@ -73,27 +140,46 @@ func (u *ui) forGen(w http.ResponseWriter, r *http.Request) *genData {
 	return d
 }
 
-// writeVersioned writes body with an ETag from its content, answering 304
-// when the client already has it. Clients revalidate every time: a
-// generation number starts again at 0 when the server restarts.
-func writeVersioned(w http.ResponseWriter, r *http.Request, contentType string, body []byte) {
-	sum := sha256.Sum256(body)
-	tag := `"` + hex.EncodeToString(sum[:12]) + `"`
-	w.Header().Set("ETag", tag)
+// writeVersioned writes b with its ETag, answering 304 when the client
+// already has it. Clients revalidate every time: a generation number
+// starts again at 0 when the server restarts.
+func writeVersioned(w http.ResponseWriter, r *http.Request, contentType string, b blob) {
+	w.Header().Set("ETag", b.tag)
 	w.Header().Set("Cache-Control", "no-cache")
-	if r.Header.Get("If-None-Match") == tag {
+	if noneMatch(r.Header.Get("If-None-Match"), b.tag) {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
 	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+	w.Header().Set("Content-Length", strconv.Itoa(len(b.body)))
 	if r.Method != http.MethodHead {
-		_, _ = w.Write(body)
+		_, _ = w.Write(b.body)
 	}
 }
 
-func (u *ui) siteDoc(w http.ResponseWriter, r *http.Request) {
-	if d := u.forGen(w, r); d != nil {
-		writeVersioned(w, r, "application/json", d.siteJSON)
+// noneMatch reports whether an If-None-Match header names tag: "*", or a
+// list of tags compared weakly (W/"x" matches "x"), as RFC 9110 has it
+// for GET.
+func noneMatch(header, tag string) bool {
+	for _, t := range strings.Split(header, ",") {
+		t = strings.TrimPrefix(strings.TrimSpace(t), "W/")
+		if t == "*" || t == tag {
+			return true
+		}
 	}
+	return false
+}
+
+func (u *ui) siteDoc(w http.ResponseWriter, r *http.Request) {
+	d := u.forGen(w, r)
+	if d == nil {
+		return
+	}
+	if d.siteErr != nil {
+		writeError(w, http.StatusInternalServerError, ErrorDetail{Code: "site_unencodable",
+			Text: "The site document can't be encoded: " + d.siteErr.Error() + ".",
+			Fix:  "Check the config for a value that is not a number, then reload."})
+		return
+	}
+	writeVersioned(w, r, "application/json", d.siteJSON)
 }

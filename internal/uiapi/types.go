@@ -67,7 +67,11 @@ type Site struct {
 	Everything string `json:"everything"`
 	// Places are the named places, Everything first, then the config's
 	// order. Bookkeeping areas ("status-…", "_…") are left out.
-	Places      []Place      `json:"places"`
+	Places []Place `json:"places"`
+	// Columns are the stack's columns for the whole house: every strip is
+	// in exactly one. Each zone lists the ones with strips in it
+	// (Zone.Columns); a strip in no zone is only here.
+	Columns     []Column     `json:"columns"`
 	Zones       []Zone       `json:"zones"`
 	Strips      []Strip      `json:"strips"`
 	Controllers []Controller `json:"controllers"`
@@ -85,6 +89,10 @@ type Site struct {
 	// names none, and the house frames its lights itself.
 	Cameras []Camera `json:"cameras"`
 	Scene   Scene    `json:"scene"`
+	// GeometryVersion names the geometry's content apart from its
+	// generation field: when it is the same after a reload, the lights
+	// did not move and a client may keep the geometry it has.
+	GeometryVersion string `json:"geometry_version"`
 }
 
 // Place is somewhere a look can go.
@@ -99,7 +107,7 @@ type Place struct {
 	// Spans are its lights as inclusive ranges of global ids, in order.
 	// For a place that is part of a strip they are the only exact
 	// account of which lights it has.
-	Spans [][2]int32 `json:"spans"`
+	Spans [][2]int32 `json:"spans" ts:"[number, number][]"`
 	// Strips are the strips it has lights on; Partial the ones among
 	// them it has only some of the lights of. A place with a partial
 	// strip is never a column or a rung of a ladder (see Zone.Columns,
@@ -143,6 +151,9 @@ type Strip struct {
 	// Place is the target that is exactly this strip: a named place
 	// with the same lights, or "run:<id>".
 	Place string `json:"place"`
+	// Unassigned marks a strip whose id says no controller feeds it yet
+	// ("unassigned-…"); its controller may be Unassigned too.
+	Unassigned bool `json:"unassigned,omitempty"`
 	// Controller is the index in Site.Controllers of the one it is on.
 	Controller int `json:"controller"`
 	// Lights are its global ids, First to Last inclusive. Reversed is set
@@ -158,16 +169,22 @@ type Strip struct {
 	// Condition is what the scene model records about the strip:
 	// "working", "not_wired", "repair" or "replace". Without a scene
 	// model, or a status on the strip, it is "working".
-	Condition string `json:"condition"`
+	Condition string `json:"condition" ts:"'working' | 'not_wired' | 'repair' | 'replace'"`
 	// Drawn is set when its lights have positions (in the scene model or
 	// on a plan).
 	Drawn bool `json:"drawn"`
-	// Zone is its zone, the smallest one it is wholly in ("" for none).
+	// Zone is its zone: the smallest one it is wholly in, else the
+	// smallest with some of its lights ("" for none).
 	Zone string `json:"zone"`
 	// Ladder is the places a tap on the strip widens through, smallest
 	// first: the strip, the named places that hold all of it inside its
-	// zone, the zone, then everything. Places with the same lights are
-	// one rung.
+	// zone, the zone, then everything. Each rung holds every light of the
+	// one before, so a place that overlaps a smaller rung without holding
+	// it is left out. A rung is never a place with part of a strip, so a
+	// rung's lights are whole strips. Places with the same lights are one
+	// rung. The strip's column is a rung unless the column spans zones:
+	// a place that reaches into another zone can't lie between the strip
+	// and its own zone.
 	Ladder []Rung `json:"ladder"`
 }
 
@@ -188,6 +205,9 @@ type Rung struct {
 type Controller struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	// Unassigned marks a stand-in, not a board: the config gives strips
+	// that no controller feeds yet an "unassigned-…" controller.
+	Unassigned bool `json:"unassigned,omitempty"`
 	// First is the global id its lights start at.
 	First  int32 `json:"first"`
 	Lights int   `json:"lights"`
@@ -208,9 +228,9 @@ type Point struct {
 type Travel struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
-	// Kind is how it is made: flow, local, index, axis, radial, route
-	// or plan.
-	Kind string `json:"kind"`
+	// Kind is how it is made: flow, local, index, axis, radial, route,
+	// plan or angular (config.Kind…).
+	Kind string `json:"kind" ts:"'flow' | 'local' | 'index' | 'axis' | 'radial' | 'route' | 'plan' | 'angular'"`
 }
 
 // Pattern is a raw pattern and the settings it takes.
@@ -243,7 +263,7 @@ type Setting struct {
 	Min     *float64 `json:"min,omitempty"`
 	Max     *float64 `json:"max,omitempty"`
 	// Measure is a length's: "flow" (along the travel) or "physical".
-	Measure string `json:"measure,omitempty"`
+	Measure string `json:"measure,omitempty" ts:"'flow' | 'physical'"`
 	// Fields are the settings of each element of a list.
 	Fields []Setting `json:"fields,omitempty"`
 }
@@ -285,9 +305,13 @@ type Scene struct {
 	// Kind is "model" (a .glb in meters, Y up, as glTF is), "plan" (an SVG
 	// drawing, whose units times Plans[i].Scale are the lights' x and y)
 	// or "none" (the lights have no positions to draw).
-	Kind string `json:"kind"`
+	Kind string `json:"kind" ts:"'model' | 'plan' | 'none'"`
 	// URL is the scene relative to the API ("scene?gen=7"); "" for none.
 	URL string `json:"url"`
+	// Version names the file at URL: when it is the same after a reload,
+	// a client may keep the copy it has ("" for none, or a file that
+	// can't be read).
+	Version string `json:"version"`
 	// Layers are the model's drawing layers, with how the config styles
 	// them. Empty for a plan.
 	Layers []SceneLayer `json:"layers"`
@@ -302,7 +326,7 @@ type Scene struct {
 type SceneLayer struct {
 	Name string `json:"name"`
 	// Kind is "lines" or "surfaces".
-	Kind string `json:"kind"`
+	Kind string `json:"kind" ts:"'lines' | 'surfaces'"`
 	// Color, Opacity and Visible are the config's style, when it sets
 	// one.
 	Color   string   `json:"color,omitempty"`
@@ -313,9 +337,11 @@ type SceneLayer struct {
 // Plan is one plan drawing.
 type Plan struct {
 	URL string `json:"url"`
+	// Version names the drawing's content, as Scene.Version does.
+	Version string `json:"version"`
 	// ViewBox is the SVG's viewBox (min x, min y, width, height) in its
 	// own units; zero when it has none.
-	ViewBox [4]float64 `json:"view_box"`
+	ViewBox [4]float64 `json:"view_box" ts:"[number, number, number, number]"`
 	// Scale is meters per drawing unit.
 	Scale float64 `json:"scale"`
 	// Z is the drawing's height in meters.

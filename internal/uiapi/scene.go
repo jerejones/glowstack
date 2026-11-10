@@ -6,8 +6,6 @@ package uiapi
 
 import (
 	"net/http"
-	"os"
-	"path/filepath"
 	"strconv"
 
 	"github.com/jerejones/glowstack/internal/app"
@@ -15,7 +13,8 @@ import (
 
 // scene is GET /api/ui/v1/scene?gen=N[&plan=I]: the scene model (.glb)
 // when the site has one, else its first plan drawing (SVG), or plan I.
-// Site.Scene says which. Only the files the config names are served.
+// Site.Scene says which. Only the files the config names are served, as
+// they were when the generation was built.
 func (u *ui) scene(w http.ResponseWriter, r *http.Request) {
 	d := u.forGen(w, r)
 	if d == nil {
@@ -26,16 +25,20 @@ func (u *ui) scene(w http.ResponseWriter, r *http.Request) {
 		writeError(w, status, e)
 		return
 	}
-	b, err := os.ReadFile(filepath.Join(d.view.Config.Dir, name))
-	if err != nil {
-		writeError(w, http.StatusNotFound, ErrorDetail{Code: "no_scene", Text: "The drawing the config names can't be read: " + err.Error() + ".",
+	f := d.files[name] // read when the generation was built
+	if f.err != nil || f.body == nil {
+		why := "it was not read"
+		if f.err != nil {
+			why = f.err.Error()
+		}
+		writeError(w, http.StatusNotFound, ErrorDetail{Code: "no_scene", Text: "The drawing the config names can't be read: " + why + ".",
 			Fix: "Check the file is in the config folder, then reload."})
 		return
 	}
 	// An SVG may carry script; a page shows it as an image, but say so to
 	// anything that opens it directly.
 	w.Header().Set("Content-Security-Policy", "script-src 'none'")
-	writeVersioned(w, r, ctype, b)
+	writeVersioned(w, r, ctype, f.blob)
 }
 
 // sceneFile is the config file GET /scene serves for v and the plan

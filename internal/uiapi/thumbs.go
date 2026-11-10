@@ -74,5 +74,5 @@ func (u *ui) thumb(w http.ResponseWriter, r *http.Request, d *genData, def *rend
 	h.Set("X-Strip-Frames", strconv.Itoa(api.StripFrames))
 	h.Set("X-Strip-FPS", strconv.Itoa(api.StripFPS))
 	h.Set("X-Strip-Rest", strconv.Itoa(api.StripRest))
-	writeVersioned(w, r, "image/png", b)
+	writeVersioned(w, r, "image/png", newBlob(b))
 }

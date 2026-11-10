@@ -76,6 +76,37 @@ func ladderPlaces(st Strip) []string {
 	return out
 }
 
+func placeByID(s *Site, id string) *Place {
+	for i := range s.Places {
+		if s.Places[i].ID == id {
+			return &s.Places[i]
+		}
+	}
+	return nil
+}
+
+// lightsOf is a place's lights, sorted: a named place's spans, or a
+// strip's own lights for "run:<id>".
+func lightsOf(s *Site, id string) []int32 {
+	var out []int32
+	if p := placeByID(s, id); p != nil {
+		for _, sp := range p.Spans {
+			for q := sp[0]; q <= sp[1]; q++ {
+				out = append(out, q)
+			}
+		}
+		return out
+	}
+	for _, st := range s.Strips {
+		if "run:"+st.ID == id {
+			for q := st.First; q <= st.Last; q++ {
+				out = append(out, q)
+			}
+		}
+	}
+	return out
+}
+
 // checkShape holds for every site: each zone's columns cover its strips
 // once each, and each ladder starts at the strip, ends at everything and
 // grows.
@@ -117,8 +148,60 @@ func checkShape(t *testing.T, s *Site) {
 		if st.Zone != "" && !slices.ContainsFunc(lad, func(r Rung) bool { return r.Zone == st.Zone }) {
 			t.Errorf("strip %s: no rung for its zone %s in %v", st.ID, st.Zone, ladderPlaces(st))
 		}
+		// Each rung holds every light of the one before, and no rung is a
+		// place with part of a strip.
+		for i, r := range lad {
+			for _, id := range append([]string{r.Place}, r.Also...) {
+				if p := placeByID(s, id); p != nil && len(p.Partial) > 0 {
+					t.Errorf("strip %s: rung %s holds part of strips %v", st.ID, id, p.Partial)
+				}
+			}
+			if i > 0 && !subset(lightsOf(s, lad[i-1].Place), lightsOf(s, r.Place)) {
+				t.Errorf("strip %s: rung %s does not hold rung %s", st.ID, r.Place, lad[i-1].Place)
+			}
+			if n := len(lightsOf(s, r.Place)); n != r.Lights {
+				t.Errorf("strip %s: rung %s says %d lights, has %d", st.ID, r.Place, r.Lights, n)
+			}
+		}
+		// Its column is on its ladder, unless the column spans zones.
+		for _, c := range s.Columns {
+			if !slices.Contains(c.Strips, k) {
+				continue
+			}
+			if p := placeByID(s, c.Place); (p == nil || len(p.Zones) < 2) && !slices.ContainsFunc(lad, func(r Rung) bool {
+				return r.Place == c.Place || slices.Contains(r.Also, c.Place)
+			}) {
+				t.Errorf("strip %s: its column %s is not on its ladder %v", st.ID, c.Place, ladderPlaces(st))
+			}
+		}
 		if st.Controller < 0 || !slices.Contains(s.Controllers[st.Controller].Strips, k) {
 			t.Errorf("strip %s: controller %d does not list it", st.ID, st.Controller)
+		}
+	}
+	// Values are within the unions types.gen.ts gives them.
+	for _, tr := range s.Travels {
+		if !slices.Contains([]string{"flow", "local", "index", "axis", "radial", "route", "plan", "angular"}, tr.Kind) {
+			t.Errorf("travel %s has kind %q", tr.ID, tr.Kind)
+		}
+	}
+	if !slices.Contains([]string{"model", "plan", "none"}, s.Scene.Kind) {
+		t.Errorf("scene kind %q", s.Scene.Kind)
+	}
+	for _, ly := range s.Scene.Layers {
+		if ly.Kind != "lines" && ly.Kind != "surfaces" {
+			t.Errorf("scene layer %s has kind %q", ly.Name, ly.Kind)
+		}
+	}
+	// The house's columns hold every strip exactly once.
+	once := map[int]int{}
+	for _, c := range s.Columns {
+		for _, k := range c.Strips {
+			once[k]++
+		}
+	}
+	for k, st := range s.Strips {
+		if once[k] != 1 {
+			t.Errorf("strip %s is in %d of the house's columns", st.ID, once[k])
 		}
 	}
 	if s.Places[0].ID != s.Everything || !s.Places[0].Everything {
@@ -230,11 +313,17 @@ func TestSiteLargeLadders(t *testing.T) {
 	for strip, want := range map[string][]string{
 		// Nested three deep, then a place that overlaps them.
 		"gable-east-south": {"run:gable-east-south", "east-gable", "shed-gables", "loft-and-ridge", "shed", "everything"},
-		// The strip is a place of its own; the south face holds it and part
-		// of the eave; the porch roof spans zones and is left out.
-		"shed-door": {"shed-door", "shed-south-face", "shed", "everything"},
-		// Two overlapping places, smallest first.
-		"tower-ring-7": {"run:tower-ring-7", "tower-crown", "upper-rings", "tower-rings", "tower", "everything"},
+		// The strip is a place of its own. The south face holds it but only
+		// part of the eave, so it is no rung; the porch roof spans zones and
+		// is left out.
+		"shed-door":        {"shed-door", "shed", "everything"},
+		"shed-window-east": {"run:shed-window-east", "shed-windows", "shed", "everything"},
+		// tower-crown (two rings, the spire, the beacon) overlaps the upper
+		// rings and the tower's rings without being in them: they would not
+		// widen it, so they are left out.
+		"tower-ring-7": {"run:tower-ring-7", "tower-crown", "tower", "everything"},
+		// A ring outside tower-crown widens through the rings.
+		"tower-ring-5": {"run:tower-ring-5", "upper-rings", "tower-rings", "tower", "everything"},
 		// Gates and the north fence span zones: from the arch straight to
 		// its zone.
 		"north-gate-arch": {"run:north-gate-arch", "west-fence", "everything"},
@@ -249,7 +338,7 @@ func TestSiteLargeLadders(t *testing.T) {
 	if r := door.Ladder[0]; !r.Strip || r.Name != "Shed door" || r.Zone != "" {
 		t.Errorf("door's first rung %+v", r)
 	}
-	if r := door.Ladder[2]; r.Zone != "shed" || r.Name != "Shed" {
+	if r := door.Ladder[1]; r.Zone != "shed" || r.Name != "Shed" {
 		t.Errorf("door's zone rung %+v", r)
 	}
 }
@@ -417,7 +506,7 @@ func TestPlacePartOfAStrip(t *testing.T) {
 		}
 	}
 	// The geometry puts every one of its lights on the strip.
-	_, _, _, lights := readGeometry(t, (&genCache{}).get(a).geometry)
+	_, _, _, lights := readGeometry(t, (&genCache{}).get(a).geometry.body)
 	for _, p := range area.Pixels {
 		if lights[p].strip != uint16(k) {
 			t.Fatalf("light %d of west-side is on strip %d, want %d", p, lights[p].strip, k)
@@ -436,6 +525,126 @@ func TestPlacePartOfAStrip(t *testing.T) {
 			if n != p.Lights {
 				t.Errorf("%s: spans hold %d lights, the place %d", p.ID, n, p.Lights)
 			}
+		}
+	}
+}
+
+// TestPlaceWithWholeStripsAndPartOfAnother is "shed south face": the
+// door and a window whole, and part of the eave. It is a place, but no
+// rung (a rung's lights are whole strips) and no column.
+func TestPlaceWithWholeStripsAndPartOfAnother(t *testing.T) {
+	s := siteOf(t, newSiteApp(t, "fictional-large"))
+	face := placeByID(s, "shed-south-face")
+	eave := slices.IndexFunc(s.Strips, func(st Strip) bool { return st.ID == "shed-eave-south" })
+	if face == nil || len(face.Strips) != 3 || !slices.Equal(face.Partial, []int{eave}) {
+		t.Fatalf("shed-south-face %+v", face)
+	}
+	for _, st := range s.Strips {
+		for _, r := range st.Ladder {
+			if r.Place == face.ID || slices.Contains(r.Also, face.ID) {
+				t.Errorf("shed-south-face is a rung of %s: %v", st.ID, ladderPlaces(st))
+			}
+		}
+	}
+	for _, c := range s.Columns {
+		if c.Place == face.ID {
+			t.Errorf("shed-south-face is a column")
+		}
+	}
+}
+
+// fictionalWithZones runs the flat site with its zones replaced by zones
+// (YAML for areas.yaml's zones: list, "[]" for none).
+func fictionalWithZones(t *testing.T, zones string) *Site {
+	t.Helper()
+	cfg := t.TempDir()
+	if err := os.CopyFS(cfg, os.DirFS("../../examples/fictional/config")); err != nil {
+		t.Fatal(err)
+	}
+	areas, err := os.ReadFile(filepath.Join(cfg, "areas.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, _, ok := strings.Cut(string(areas), "\nzones:")
+	if !ok {
+		t.Fatal("areas.yaml has no zones")
+	}
+	if err := os.WriteFile(filepath.Join(cfg, "areas.yaml"), []byte(head+"\nzones: "+zones+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	data := t.TempDir()
+	if err := os.CopyFS(data, os.DirFS("../../examples/fictional/data")); err != nil {
+		t.Fatal(err)
+	}
+	a, err := app.New(app.Options{ConfigDir: cfg, DataDir: data, Log: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = a.Close() })
+	s := siteOf(t, a)
+	checkShape(t, s)
+	return s
+}
+
+// TestStripsInNoZone: strips outside every zone still have columns, in
+// the house's list, and ladders.
+func TestStripsInNoZone(t *testing.T) {
+	houseColumns := func(s *Site) []string {
+		var out []string
+		for _, c := range s.Columns {
+			out = append(out, c.Place)
+		}
+		return out
+	}
+	none := fictionalWithZones(t, "[]")
+	if len(none.Zones) != 0 || !slices.Equal(houseColumns(none), []string{"shed", "yard", "porch"}) {
+		t.Errorf("no zones: zones %v, columns %v", none.Zones, houseColumns(none))
+	}
+	if eave := none.strip(t, "shed-eave"); eave.Zone != "" || !slices.Equal(ladderPlaces(eave), []string{"run:shed-eave", "shed", "everything"}) {
+		t.Errorf("no zones: eave in zone %q, ladder %v", eave.Zone, ladderPlaces(eave))
+	}
+	porchOnly := fictionalWithZones(t, `[{ id: porch, area: porch }]`)
+	if !slices.Equal(houseColumns(porchOnly), []string{"shed", "yard", "porch"}) ||
+		!slices.Equal(columnPlaces(porchOnly.zone(t, "porch")), []string{"porch"}) {
+		t.Errorf("porch zone only: columns %v, porch's %v", houseColumns(porchOnly), columnPlaces(porchOnly.zone(t, "porch")))
+	}
+}
+
+// TestUnassignedController: a config's stand-in for strips no controller
+// feeds is marked, and named without its prefix.
+func TestUnassignedController(t *testing.T) {
+	cfg := t.TempDir()
+	if err := os.CopyFS(cfg, os.DirFS("../../examples/fictional/config")); err != nil {
+		t.Fatal(err)
+	}
+	for name, edits := range map[string][2]string{
+		"controllers.yaml": {"  - id: yard", "  - id: unassigned-coop"},
+		"layout.yaml":      {"controller: yard", "controller: unassigned-coop"},
+	} {
+		b, err := os.ReadFile(filepath.Join(cfg, name))
+		if err != nil || !strings.Contains(string(b), edits[0]) {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if err := os.WriteFile(filepath.Join(cfg, name), []byte(strings.ReplaceAll(string(b), edits[0], edits[1])), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, err := app.New(app.Options{ConfigDir: cfg, DataDir: t.TempDir(), Log: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = a.Close() })
+	s := siteOf(t, a)
+	got := map[string]bool{}
+	for _, c := range s.Controllers {
+		got[c.Name] = c.Unassigned
+	}
+	if len(got) != 2 || got["Shed"] || !got["Coop"] {
+		t.Errorf("controllers %+v", s.Controllers)
+	}
+	for _, st := range s.Strips {
+		if st.Unassigned {
+			t.Errorf("strip %s marked unassigned; only its controller is", st.ID)
 		}
 	}
 }

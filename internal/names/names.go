@@ -60,12 +60,20 @@ func Humanize(id string) string {
 const unassigned = "unassigned"
 
 // Run is a run's or controller's name. An id's "unassigned" prefix marks
-// a state, not part of what the strip is called.
+// a state, not part of what the strip is called (see Unassigned).
 func Run(id string) string {
-	if rest, ok := strings.CutPrefix(id, unassigned); ok && rest != "" && strings.ContainsAny(rest[:1], "-_.") {
-		return Humanize(rest[1:])
+	if Unassigned(id) {
+		return Humanize(id[len(unassigned)+1:])
 	}
 	return Humanize(id)
+}
+
+// Unassigned reports whether a run's or controller's id carries the
+// "unassigned" prefix ("unassigned-side-yard"): a stand-in in the config
+// for strips that no real controller feeds yet.
+func Unassigned(id string) bool {
+	rest, ok := strings.CutPrefix(id, unassigned)
+	return ok && rest != "" && strings.ContainsAny(rest[:1], "-_.")
 }
 
 // Node is a node's name from its id and configured label. A label can

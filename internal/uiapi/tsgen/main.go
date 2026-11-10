@@ -25,6 +25,10 @@
 //   - a type with its own MarshalJSON or MarshalText (other than
 //     time.Time) is refused, since its fields are not what is sent.
 //
+// A field's `ts:"…"` tag names a narrower TypeScript type for the same
+// JSON: a union of the strings it can hold, or a tuple for a fixed-size
+// array. The rules above still decide whether it is optional or `| null`.
+//
 // TestTypesGenerated fails when the committed file is stale.
 package main
 
@@ -162,6 +166,9 @@ func (g *gen) fields(b *bytes.Buffer, t reflect.Type) error {
 		ts, err := g.typ(ft)
 		if err != nil {
 			return fmt.Errorf("%s.%s: %w", t.Name(), f.Name, err)
+		}
+		if narrow := f.Tag.Get("ts"); narrow != "" {
+			ts = narrow // a narrower type for the same JSON; null is still added below
 		}
 		if strings.Contains(","+opts+",", ",string,") {
 			ts = "string"

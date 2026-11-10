@@ -103,7 +103,7 @@ func TestGeometry(t *testing.T) {
 func TestGeometryFlatSiteHasHeights(t *testing.T) {
 	a := newSiteApp(t, "fictional")
 	d := (&genCache{}).get(a)
-	_, _, _, lights := readGeometry(t, d.geometry)
+	_, _, _, lights := readGeometry(t, d.geometry.body)
 	onStrips := 0
 	for _, lt := range lights {
 		if lt.strip == NoStrip {

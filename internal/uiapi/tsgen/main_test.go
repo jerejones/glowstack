@@ -243,3 +243,22 @@ func TestNullsMatchTheEncoder(t *testing.T) {
 		}
 	}
 }
+
+func TestNarrowerType(t *testing.T) {
+	type narrowed struct {
+		Kind  string     `json:"kind" ts:"'a' | 'b'"`
+		Pairs [][2]int   `json:"pairs" ts:"[number, number][]"`
+		Box   [4]float64 `json:"box" ts:"[number, number, number, number]"`
+		Opt   string     `json:"opt,omitempty" ts:"'x'"`
+	}
+	type Narrow struct{ narrowed }
+	got, err := Generate([]any{Narrow{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{"  kind: 'a' | 'b';", "  pairs: [number, number][] | null;", "  box: [number, number, number, number];", "  opt?: 'x';"} {
+		if !strings.Contains(string(got), line+"\n") {
+			t.Errorf("no %q in\n%s", line, got)
+		}
+	}
+}

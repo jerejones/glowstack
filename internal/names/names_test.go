@@ -36,6 +36,12 @@ func TestRun(t *testing.T) {
 	if got := Run("shed-eave"); got != "Shed eave" {
 		t.Error(got)
 	}
+	for id, want := range map[string]bool{"unassigned-side-yard": true, "unassigned_x": true, "unassigned": false,
+		"unassignedx": false, "shed-eave": false, "side-unassigned": false} {
+		if Unassigned(id) != want {
+			t.Errorf("Unassigned(%q) = %v", id, !want)
+		}
+	}
 }
 
 func TestNode(t *testing.T) {

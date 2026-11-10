@@ -34,7 +34,11 @@
 // The site's endpoints describe one config generation. With ?gen=N they
 // answer 409 (code "gen_changed") once the config has been reloaded past
 // N, so a client never mixes two generations; without it they describe
-// the current one. Each reply has an ETag from its content.
+// the current one. Each reply has an ETag from its content, and
+// If-None-Match is compared weakly. A reload changes the scene's URL and
+// the geometry's generation field even when neither changed: the client
+// keeps the site document's scene.version and geometry_version, which
+// name their content, and skips fetching what it already holds.
 //
 // Every type on the wire is in types.go; tsgen writes them out for the
 // front end as ui/src/api/types.gen.ts.
