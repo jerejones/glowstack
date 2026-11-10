@@ -62,13 +62,14 @@ function binary(dir) {
 /**
  * startGlowstack runs Glowstack on a site, with a copy of its data folder in
  * a temporary directory (never the committed one), on a free loopback port.
+ * bin is the binary to run (default: $GLOWSTACK_BIN, or one built here).
  * It resolves to { url, stop }.
  */
-export async function startGlowstack(site = SITE) {
+export async function startGlowstack(site = SITE, { bin } = {}) {
   const tmp = mkdtempSync(join(tmpdir(), 'glowstack-e2e-'));
   const data = join(tmp, 'data');
   cpSync(join(site, 'data'), data, { recursive: true });
-  const child = spawn(binary(tmp), [
+  const child = spawn(bin ?? binary(tmp), [
     '--config', join(site, 'config'), '--data', data,
     '--http', '127.0.0.1:0', '--output', 'none', '--wled-bind', 'off',
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
@@ -95,6 +96,26 @@ export async function startGlowstack(site = SITE) {
     rmSync(tmp, { recursive: true, force: true });
   };
   return { url, stop, log: () => log };
+}
+
+let builtCtl;
+/**
+ * busy puts a site's standard looks on with its busy.sh (twelve looks,
+ * among them the 40-character name), through glowctl: ctl, else
+ * $GLOWCTL_BIN, else one built into the system's temporary directory and
+ * removed on exit.
+ */
+export function busy(url, site = SITE, ctl = process.env.GLOWCTL_BIN) {
+  if (!ctl) {
+    if (!builtCtl) {
+      const dir = mkdtempSync(join(tmpdir(), 'glowstack-e2e-ctl-'));
+      process.once('exit', () => rmSync(dir, { recursive: true, force: true }));
+      builtCtl = join(dir, 'glowctl');
+      execFileSync('go', ['build', '-o', builtCtl, './cmd/glowctl'], { cwd: ROOT, stdio: 'inherit' });
+    }
+    ctl = builtCtl;
+  }
+  execFileSync(join(site, 'busy.sh'), { env: { ...process.env, GLOWCTL: ctl, GLOWSTACK_URL: url }, stdio: ['ignore', 'ignore', 'inherit'] });
 }
 
 /**

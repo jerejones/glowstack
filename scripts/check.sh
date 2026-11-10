@@ -13,11 +13,19 @@
 #   license headers, the front end's dependency limit (exactly the four
 #   runtime and six dev dependencies, nothing else imported), type check,
 #   style rules (colors and font sizes only from tokens.css, no faded text),
-#   unit tests, build and first-load budget, go vet, go test -race
+#   unit tests, the sweep's own tests (its thresholds against measure.js's),
+#   build and first-load budget, go vet, go test -race
 #   (python-wled included), the long speed drags without -race, the
 #   compatibility test against v1-ui-final
 #   (always uncached),
-#   the old page's Node tests, and the end-to-end tests.
+#   the old page's Node tests, and the end-to-end tests, which include the
+#   sweep (ui/e2e/sweep.test.mjs: every route scripts/routes.sh lists, at
+#   four widths, two text sizes, with and without reduced motion).
+#
+# For the inner loop, the sweep runs on some routes alone:
+#
+#   SWEEP_ROUTES=looks,look/* PLAYWRIGHT=… GLOWSTACK_BIN=… node --test ui/e2e/sweep.test.mjs
+#   PLAYWRIGHT=… node ui/e2e/sweep/cli.mjs http://127.0.0.1:PORT --routes looks,look/*
 #
 # Its last line says what it skipped and, separately, what is not
 # installed. Nothing should be skipped in a review run:
@@ -75,6 +83,7 @@ run 'front end: dependency limit' node ui/tools/deps.ts
 run 'front end: type check' npm --prefix ui run --silent typecheck
 run 'front end: style rules' node ui/tools/style.ts
 run 'front end: unit tests' npm --prefix ui run --silent test
+run "the sweep's own tests" node --test ui/e2e/sweep/*.test.mjs
 run 'front end: build' npm --prefix ui run --silent build -- --logLevel warn
 run 'front end: first-load budget' node ui/tools/first-load.ts
 run 'go vet' go vet ./...
@@ -105,7 +114,8 @@ else
   bin=$(mktemp -d)
   trap 'rm -rf "$bin"' EXIT
   run 'end-to-end: build' go build -o "$bin/glowstack" ./cmd/glowstack
-  run 'end-to-end tests' env GLOWSTACK_BIN="$bin/glowstack" node --test ui/e2e/*.test.mjs
+  run 'end-to-end: build glowctl' go build -o "$bin/glowctl" ./cmd/glowctl
+  run 'end-to-end tests and the sweep' env GLOWSTACK_BIN="$bin/glowstack" GLOWCTL_BIN="$bin/glowctl" node --test ui/e2e/*.test.mjs
 fi
 
 # join lists its arguments with "; ", or says "none".
