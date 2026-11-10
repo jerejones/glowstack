@@ -57,7 +57,7 @@ func renderChase(ctx *render.Context, out []color.Color) {
 	moved := v.Travel("speed", ctx.T, ctx.LayerT)
 	// After a change of speed, the tail is the trail the pulses left on
 	// their way here, which may have turned round.
-	legs, turning := v.Legs("speed", ctx.LayerT)
+	seen, turning := v.Trail("speed", ctx.LayerT)
 	cols := v.Colors("colors")
 	bg := v.Color("background")
 	overlay := v.Bool("overlay")
@@ -117,7 +117,7 @@ func renderChase(ctx *render.Context, out []color.Color) {
 			// This pulse's trail, and the next one's along, each as far
 			// behind as the pulse has come since it left the point.
 			for k, y := range [2]float64{x, x - p} {
-				if behind := trail(legs, y, w, tl); behind < tl {
+				if behind := trail(seen, y, w); behind < tl {
 					if t := float64(perceived(1 - behind/tl)); t > level {
 						level = t
 						c = cols[int(mod(int64(pulse)+int64(k), int64(len(cols))))]
@@ -149,26 +149,20 @@ func renderChase(ctx *render.Context, out []color.Color) {
 	}
 }
 
-// trail is how far a pulse w wide, now starting at 0, has moved since its
-// trailing edge last left the point y (relative to its start), going
-// back over the legs of its motion (newest first): +Inf if not within
-// tl. Moving up u its trailing edge is its start; moving down, its end.
-func trail(legs []clock.Leg, y, w, tl float64) float64 {
-	s, gone := 0.0, 0.0 // the start at the end of the leg; the motion since
-	for _, g := range legs {
-		from := s - g.Dir*g.Len
-		switch {
-		case g.Dir > 0 && y >= from && y < s:
-			return gone + (s - y)
-		case g.Dir < 0 && y > s+w && y <= from+w:
-			return gone + (y - w - s)
-		}
-		if gone += g.Len; gone >= tl {
-			break
-		}
-		s = from
+// trail is how far a pulse w wide, now starting at 0, has moved since it
+// last covered the point y (relative to its start), from where its start
+// has been (+Inf if not lately). Its start covered y when it was within w
+// below y, and the nearer that is to where the start is now, the more
+// recently it was there: so it is y itself below the pulse, and y − w
+// above it. Under the pulse, the pulse is drawn.
+func trail(seen clock.Trail, y, w float64) float64 {
+	switch {
+	case y < 0:
+		return seen.Behind(y)
+	case y < w: // under the pulse: drawn as the pulse
+		return math.Inf(1)
 	}
-	return math.Inf(1)
+	return seen.Behind(y - w)
 }
 
 func mod(a, n int64) int64 {

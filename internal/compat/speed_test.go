@@ -16,9 +16,9 @@ import (
 
 // TestSpeedAnchorsAcrossVersions checks the data folder of a look whose
 // speed changed while it was on, which only this build keeps where it was
-// (state.json has its anchors beside the layer):
+// (state.json has its phase anchors beside the layer, as phase):
 //
-//   - this build's /api/v1 replies don't show the anchors;
+//   - this build's /api/v1 replies don't show them;
 //   - OldTag's binary, started on that folder, drops nothing and warns of
 //     nothing, and lists the same layers (it draws the look as if its
 //     speed had always been the new one);
@@ -59,13 +59,13 @@ func TestSpeedAnchorsAcrossVersions(t *testing.T) {
 		t.Fatalf("PATCH the show: %d %s", code, reply)
 	}
 	newLayers := n.get(t, "/api/v1/layers")
-	if strings.Contains(newLayers, "anchor") {
+	if strings.Contains(newLayers, `"phase"`) || strings.Contains(newLayers, "offset") {
 		t.Errorf("this build's layers show the anchors:\n%s", newLayers)
 	}
 	n.stop(t)
 	quiet("this build", n)
 	state, _ := os.ReadFile(filepath.Join(data, stack.StateFile))
-	for _, want := range []string{`"anchors"`, `"speed"`, `"comets.speed"`, `"rate"`, `"schema": 1`} {
+	for _, want := range []string{`"phase"`, `"trail"`, `"speed"`, `"comets.speed"`, `"rate"`, `"schema": 1`} {
 		if !strings.Contains(string(state), want) {
 			t.Fatalf("this build's state.json lacks %s:\n%s", want, state)
 		}
@@ -83,7 +83,7 @@ func TestSpeedAnchorsAcrossVersions(t *testing.T) {
 	}
 	o.stop(t)
 	quiet("the old binary", o)
-	if b, _ := os.ReadFile(filepath.Join(data, stack.StateFile)); strings.Contains(string(b), "anchors") {
+	if b, _ := os.ReadFile(filepath.Join(data, stack.StateFile)); strings.Contains(string(b), `"phase"`) {
 		t.Errorf("the old binary kept the anchors:\n%s", b)
 	}
 

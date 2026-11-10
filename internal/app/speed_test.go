@@ -5,8 +5,10 @@
 package app
 
 import (
+	"fmt"
 	"maps"
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -76,8 +78,8 @@ func TestSpeedChangeKeepsThePatternInPlace(t *testing.T) {
 			if !moved {
 				t.Errorf("the look never moved: the test shows nothing")
 			}
-			if got, _ := a.Stack.Get(l.ID); got.Anchors[tc.path].Change == 0 && got.Anchors[tc.path].Offset == 0 {
-				t.Errorf("no anchor for %s: %+v", tc.path, got.Anchors)
+			if got, _ := a.Stack.Get(l.ID); got.Phase[tc.path].Change == 0 && got.Phase[tc.path].Offset == 0 {
+				t.Errorf("no anchor for %s: %+v", tc.path, got.Phase)
 			}
 		})
 	}
@@ -106,8 +108,8 @@ func TestUnchangedSpeedHasNoAnchor(t *testing.T) {
 	if _, err := a.Stack.Edit(journal.API, "1", func(x *stack.Layer) { setParam(x, "speed", "80 cm/s") }); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := a.Stack.Get("1"); got.Anchors != nil {
-		t.Fatalf("anchors without a change of speed: %+v", got.Anchors)
+	if got, _ := a.Stack.Get("1"); got.Phase != nil {
+		t.Fatalf("anchors without a change of speed: %+v", got.Phase)
 	}
 	for _, d := range []time.Duration{0, 333 * time.Millisecond, time.Hour} {
 		at := c.Now().Add(d)
@@ -121,7 +123,7 @@ func TestUnchangedSpeedHasNoAnchor(t *testing.T) {
 }
 
 // TestAnchorSurvivesARestart: a look whose speed changed is where it was
-// after a restart, and carries on alike.
+// after a restart, some time later, as if it had stayed on.
 func TestAnchorSurvivesARestart(t *testing.T) {
 	c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))
 	data := dataDir(t)
@@ -138,17 +140,20 @@ func TestAnchorSurvivesARestart(t *testing.T) {
 		}
 	}
 	c.Advance(time.Second)
+	// What it draws had it stayed on, the program down for 37 s.
+	const down = 37 * time.Second
 	want := map[time.Duration][]color.Color{}
 	for _, d := range []time.Duration{0, 1500 * time.Millisecond} {
-		want[d] = a.frame(t, c.Now().Add(d))
+		want[d] = a.frame(t, c.Now().Add(down+d))
 	}
 	if err := a.Close(); err != nil { // saves state.json
 		t.Fatal(err)
 	}
+	c.Advance(down)
 
 	b := newFramerOn(t, c, data)
 	got, ok := b.Stack.Get(l.ID)
-	if !ok || got.Anchors["speed"].Change == 0 {
+	if !ok || got.Phase["speed"].Change == 0 {
 		t.Fatalf("the anchor wasn't restored: %+v", got)
 	}
 	for d, w := range want {
@@ -219,8 +224,8 @@ func TestLibraryChangeOfSpeedKeepsThePlace(t *testing.T) {
 	if d, i := farthest(before, after); d > tolerance {
 		t.Fatalf("saving the new speed moved pixel %d by %g", i, d)
 	}
-	if got, _ := a.Stack.Get(l.ID); got.Anchors["speed"].Change == 0 {
-		t.Errorf("no anchor after the library change: %+v", got.Anchors)
+	if got, _ := a.Stack.Get(l.ID); got.Phase["speed"].Change == 0 {
+		t.Errorf("no anchor after the library change: %+v", got.Phase)
 	}
 	if d, _ := farthest(after, a.frame(t, c.Now().Add(time.Second))); d < 0.01 {
 		t.Errorf("the look stopped moving")
@@ -275,5 +280,134 @@ func TestSpeedChangeAcrossFades(t *testing.T) {
 	}
 	if d, i := farthest(a.frame(t, c.Now()), twin.frame(t, c.Now())); d > tolerance {
 		t.Fatalf("put back, pixel %d is %g from where it would have been", i, d)
+	}
+}
+
+// TestDragAboutZero: a finger on the speed, one change at a time, at 20,
+// 60 and 120 changes a second for twelve seconds, slowly through zero
+// both ways and back, on a chase with a long tail, a burst with a long
+// life, and the same as cues of a show: the frame just after every change
+// is the frame just before it. Then a few thousand changes hovering about
+// zero. However many changes a drag makes, nothing jumps.
+func TestDragAboutZero(t *testing.T) {
+	if testing.Short() {
+		t.Skip("-short")
+	}
+	look := func(effect string, params map[string]any) stack.Layer {
+		p := map[string]any{"fade_in": "0s"}
+		maps.Copy(p, params)
+		return stack.Layer{Target: "everything", Effect: effect, Seed: 8, Params: p}
+	}
+	cases := []struct {
+		name  string
+		layer stack.Layer
+		path  string
+		speed func(age float64) float64 // m/s at the drag's age
+		after time.Duration
+	}{
+		{"chase, long tail", look("chase", map[string]any{"tail": "4 m", "spacing": "3 m", "smooth": true}), "speed",
+			func(a float64) float64 { return 0.3 * math.Sin(a*math.Pi/3) }, time.Second},
+		{"burst, long life", look("burst", map[string]any{"centers": []any{map[string]any{"x": "11 m", "y": "10 m", "z": "0 m"}},
+			"rate": "2 /s", "life": "8 s", "width": "1 m"}), "speed",
+			func(a float64) float64 { return 2 + 1.5*math.Sin(a*math.Pi/3) }, time.Second},
+		{"show cue chase", look("evening", nil), "comets.speed",
+			func(a float64) float64 { return 0.3 * math.Sin(a*math.Pi/3) }, 5 * time.Second},
+		{"show cue burst", look("evening", map[string]any{"fireworks.life": "8 s", "fireworks.for": "20 s"}), "fireworks.speed",
+			func(a float64) float64 { return 2 + 1.5*math.Sin(a*math.Pi/3) }, 40 * time.Second},
+	}
+	type drag struct {
+		rate  int
+		total time.Duration
+		speed func(base func(float64) float64) func(float64) float64
+	}
+	drags := []drag{
+		{20, 12 * time.Second, nil},
+		{60, 12 * time.Second, nil},
+		{120, 12 * time.Second, nil},
+	}
+	for _, tc := range cases {
+		for _, dr := range append(drags, drag{120, 25 * time.Second, func(func(float64) float64) func(float64) float64 {
+			// Hovering about zero: a finger that can't quite keep still.
+			return func(a float64) float64 { return 0.02*math.Sin(a*7.3) + 0.015*math.Sin(a*19.1) }
+		}}) {
+			name := fmt.Sprintf("%s, %d a second for %s", tc.name, dr.rate, dr.total)
+			if dr.speed != nil {
+				if tc.path == "fireworks.speed" || tc.name == "burst, long life" {
+					continue // a burst's speed has no zero to hover about
+				}
+				name = fmt.Sprintf("%s, hovering, %d a second for %s", tc.name, dr.rate, dr.total)
+			}
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				speed := tc.speed
+				if dr.speed != nil {
+					speed = dr.speed(tc.speed)
+				}
+				c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))
+				a := newFramer(t, c)
+				l, err := a.Stack.Push(journal.API, tc.layer)
+				if err != nil {
+					t.Fatal(err)
+				}
+				c.Advance(tc.after)
+				step := time.Second / time.Duration(dr.rate)
+				n := int(dr.total / step)
+				worst, lit := 0.0, false
+				for i := range n {
+					c.Advance(step)
+					now := c.Now()
+					before := a.frame(t, now)
+					v := fmt.Sprintf("%.6f m/s", speed(float64(i)*step.Seconds()))
+					if _, err := a.Stack.Edit(journal.API, l.ID, func(x *stack.Layer) { setParam(x, tc.path, v) }); err != nil {
+						t.Fatal(err)
+					}
+					after := a.frame(t, now)
+					d, px := farthest(before, after)
+					if d > tolerance {
+						t.Fatalf("change %d of %d (to %s) moved pixel %d by %g:\nbefore %+v\nafter  %+v", i+1, n, v, px, d, before[px], after[px])
+					}
+					worst = max(worst, d)
+					lit = lit || slices.ContainsFunc(after, func(c color.Color) bool { return c.R > 0.1 || c.G > 0.1 || c.B > 0.1 })
+				}
+				if !lit {
+					t.Fatal("nothing lit, so the test shows nothing")
+				}
+				t.Logf("%d changes, worst %g", n, worst)
+			})
+		}
+	}
+}
+
+// TestReloadKeepsAnchors: a reload that changes nothing leaves every look
+// whose speed changed where it is, with its anchors.
+func TestReloadKeepsAnchors(t *testing.T) {
+	c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))
+	for _, tc := range speedCases() {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newFramer(t, c)
+			l, err := a.Stack.Push(journal.API, tc.layer)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.Advance(tc.after + time.Second)
+			for _, v := range tc.to[:2] {
+				if _, err := a.Stack.Edit(journal.API, l.ID, func(x *stack.Layer) { setParam(x, tc.path, v) }); err != nil {
+					t.Fatal(err)
+				}
+				c.Advance(300 * time.Millisecond)
+			}
+			was, _ := a.Stack.Get(l.ID)
+			before := a.frame(t, c.Now())
+			if _, err := a.Reload(); err != nil {
+				t.Fatal(err)
+			}
+			got, _ := a.Stack.Get(l.ID)
+			if len(got.Phase) == 0 || got.Phase[tc.path].Offset != was.Phase[tc.path].Offset {
+				t.Fatalf("the reload changed the anchors: %+v, were %+v", got.Phase, was.Phase)
+			}
+			if d, i := farthest(before, a.frame(t, c.Now())); d > tolerance {
+				t.Errorf("the reload moved pixel %d by %g", i, d)
+			}
+		})
 	}
 }

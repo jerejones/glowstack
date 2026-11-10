@@ -55,9 +55,6 @@ func TestAnchorKeepsTravelContinuous(t *testing.T) {
 			t.Fatalf("age %g: travel %g, want %g", later, got, want)
 		}
 	}
-	if len(a.Steps) > MaxSteps {
-		t.Errorf("%d steps kept, at most %d", len(a.Steps), MaxSteps)
-	}
 }
 
 func TestAnchorWithoutChangesIsPlainTravel(t *testing.T) {
@@ -70,7 +67,7 @@ func TestAnchorWithoutChangesIsPlainTravel(t *testing.T) {
 			t.Errorf("Since = %g, want exactly %g", got, x.r*2)
 		}
 	}
-	if b := a.Move(2, 2, 10); b.Change != 0 || b.Offset != 0 || b.Steps != nil {
+	if b := a.Move(2, 2, 10); b.Change != 0 || b.Offset != 0 || b.Track != nil {
 		t.Errorf("an unchanged rate moved the anchor: %+v", b)
 	}
 }
@@ -95,57 +92,140 @@ func TestAnchorSinceSpansChanges(t *testing.T) {
 	}
 }
 
-func TestAnchorStepsAreBounded(t *testing.T) {
-	var a Anchor
-	for i := range 3 * MaxSteps {
-		a = a.Move(float64(i), float64(i+1), float64(i)*0.01)
-	}
-	if len(a.Steps) != MaxSteps {
-		t.Errorf("%d steps, want %d", len(a.Steps), MaxSteps)
-	}
-	a = a.Move(0, 1, 1000)
-	if len(a.Steps) != 1 {
-		t.Errorf("steps older than %g s kept: %d", StepHorizon, len(a.Steps))
-	}
+// drag is a pattern dragged by many changes, with the true motion kept
+// for comparing: pos[i] is the position (in the age's frame) at ages[i],
+// the latest change, and the rate after it is rates[i].
+type drag struct {
+	a     Anchor
+	ages  []float64
+	pos   []float64
+	rates []float64
+	r0    float64
 }
 
-func TestAnchorLegs(t *testing.T) {
-	inf := math.Inf(1)
-	type change struct{ age, to float64 }
+func newDrag(r0 float64) *drag { return &drag{r0: r0} }
+
+func (d *drag) rate() float64 {
+	if len(d.rates) == 0 {
+		return d.r0
+	}
+	return d.rates[len(d.rates)-1]
+}
+
+func (d *drag) change(to, age float64) {
+	was := d.rate()
+	d.a = d.a.Move(was, to, age)
+	d.ages = append(d.ages, age)
+	d.pos = append(d.pos, d.a.pos(to, age))
+	d.rates = append(d.rates, to)
+}
+
+// at is the true position at age x (not before the first change).
+func (d *drag) at(x float64) float64 {
+	i := len(d.ages) - 1
+	for i > 0 && d.ages[i] > x {
+		i--
+	}
+	if x < d.ages[0] {
+		return d.pos[0] + d.r0*(x-d.ages[0])
+	}
+	return d.pos[i] + d.rates[i]*(x-d.ages[i])
+}
+
+// behind is the true distance gone since the pattern was last at y
+// (relative to where it is at age): walking the motion back.
+func (d *drag) behind(y, age float64) float64 {
+	now := d.at(age)
+	x := now + y
+	gone := 0.0
+	end := now
+	for i := len(d.ages) - 1; i >= 0; i-- {
+		start := d.pos[i]
+		if x >= min(start, end) && x <= max(start, end) {
+			return gone + math.Abs(end-x)
+		}
+		gone += math.Abs(end - start)
+		end = start
+	}
+	// Before the first change it went one way at r0 forever.
+	if dir := math.Copysign(1, d.r0); d.r0 == 0 || (x-end)*dir <= 0 {
+		if d.r0 == 0 && x > end {
+			return math.Inf(1)
+		}
+		return gone + math.Abs(end-x)
+	}
+	return math.Inf(1)
+}
+
+// TestAnchorTrailAndTrackAcrossThousandsOfChanges: a slow drag about zero
+// at 120 changes a second, a wandering drag, and a fast swing, each of
+// thousands of changes: Trail is where the pattern has truly been, and
+// Since the travel truly made, however many changes there were.
+func TestAnchorTrailAndTrackAcrossThousandsOfChanges(t *testing.T) {
+	rng := rand.New(rand.NewPCG(3, 4))
 	for _, tc := range []struct {
-		name    string
-		from    float64
-		changes []change
-		age     float64
-		legs    []Leg
+		name  string
+		rate  func(i int, age float64) float64
+		n     int
+		every float64
 	}{
-		{"never changed", 2, nil, 10, []Leg{{1, inf}}},
-		{"never changed backwards", -2, nil, 10, []Leg{{-1, inf}}},
-		{"faster", 1, []change{{5, 3}}, 10, []Leg{{1, inf}}},
-		{"stopped", 1, []change{{5, 0}}, 10, []Leg{{1, inf}}},
-		{"stopped backwards", -1, []change{{5, 0}}, 10, []Leg{{-1, inf}}},
-		{"reversed", 1, []change{{5, -1}}, 7, []Leg{{-1, 2}, {1, inf}}},
-		{"through zero", 1, []change{{5, 0.5}, {6, 0}, {7, -0.5}, {8, -2}}, 9, []Leg{{-1, 2.5}, {1, inf}}},
-		{"there and back", 1, []change{{5, -1}, {6, 0}, {9, 2}}, 10, []Leg{{1, 2}, {-1, 1}, {1, inf}}},
-		{"stopped after turning", 1, []change{{5, -1}, {6, 0}}, 10, []Leg{{-1, 1}, {1, inf}}},
+		{"slow sine about zero", func(_ int, age float64) float64 { return 0.3 * math.Sin(age*math.Pi/2) }, 4000, 1.0 / 120},
+		{"hovering at zero", func(_ int, _ float64) float64 { return (rng.Float64() - 0.5) * 0.02 }, 5000, 1.0 / 60},
+		{"wandering", func(_ int, age float64) float64 { return math.Sin(age) + (rng.Float64()-0.5)*0.5 }, 4000, 1.0 / 60},
+		{"fast swing", func(_ int, age float64) float64 { return 4 * math.Sin(age*3) }, 3000, 1.0 / 120},
 	} {
-		var a Anchor
-		r := tc.from
-		for _, c := range tc.changes {
-			a, r = a.Move(r, c.to, c.age), c.to
+		d := newDrag(0.5)
+		age := 5.0
+		worstJump := 0.0
+		for i := range tc.n {
+			age += tc.every
+			// A shell launched up to 6 s ago is the same size just after
+			// the change as just before it.
+			was := d.rate()
+			before := []float64{}
+			for _, back := range []float64{0.5, 2.5, 6} {
+				before = append(before, d.a.Since(was, 1e9+age-back, 1e9+age, age))
+			}
+			d.change(tc.rate(i, age), age)
+			for k, back := range []float64{0.5, 2.5, 6} {
+				if len(d.ages) > 1 {
+					worstJump = max(worstJump, math.Abs(d.a.Since(d.rate(), 1e9+age-back, 1e9+age, age)-before[k]))
+				}
+			}
+			if i%97 != 0 && i != tc.n-1 {
+				continue
+			}
+			look := age + tc.every/2 // between changes
+			tr := d.a.TrailAt(d.rate(), look)
+			for y := -4.0; y <= 4; y += 0.0625 {
+				want := d.behind(y, look)
+				got := tr.Behind(y)
+				if math.IsInf(want, 1) != math.IsInf(got, 1) || !math.IsInf(want, 1) && math.Abs(got-want) > 1e-9 {
+					t.Fatalf("%s, change %d: behind %g is %g, want %g", tc.name, i, y, got, want)
+				}
+			}
+			for _, back := range []float64{0, 0.3, 1, 2.5, 6, 20} {
+				want := d.at(look) - d.at(look-back)
+				if back > TrackHorizon {
+					continue
+				}
+				if got := d.a.Since(d.rate(), 1e9+look-back, 1e9+look, look); math.Abs(got-want) > 1e-3 {
+					t.Fatalf("%s, change %d: travel over the last %g s is %g, want %g", tc.name, i, back, got, want)
+				}
+			}
 		}
-		got := a.Legs(r, tc.age)
-		ok := len(got) == len(tc.legs)
-		for i := 0; ok && i < len(got); i++ {
-			ok = got[i].Dir == tc.legs[i].Dir && (got[i].Len == tc.legs[i].Len || math.Abs(got[i].Len-tc.legs[i].Len) < 1e-12)
+		t.Logf("%s: worst jump of a shell's size %g", tc.name, worstJump)
+		if worstJump > 1e-5 {
+			t.Errorf("%s: a change moved a shell's size by %g", tc.name, worstJump)
 		}
-		if !ok {
-			t.Errorf("%s: Legs = %v, want %v", tc.name, got, tc.legs)
+		if len(d.a.Track) > 2*int(TrackHorizon/TrackStep)+2 || len(d.a.Trail) > MaxPieces {
+			t.Errorf("%s: %d track points and %d trail pieces kept", tc.name, len(d.a.Track), len(d.a.Trail))
 		}
+		t.Logf("%s: %d changes, %d track points, %d trail pieces", tc.name, tc.n, len(d.a.Track), len(d.a.Trail))
 	}
 }
 
-func TestAnchorStepsOfAnEarlierLapAreIgnored(t *testing.T) {
+func TestAnchorHistoryOfAnEarlierLapIsIgnored(t *testing.T) {
 	// A cue of a looping show: changed at cue age 8, then the show
 	// looped, and now the cue is 3 s into its next lap.
 	var a Anchor
@@ -153,10 +233,11 @@ func TestAnchorStepsOfAnEarlierLapAreIgnored(t *testing.T) {
 	if got := a.Since(-1, 100, 102, 3); got != -2 {
 		t.Errorf("Since across the lap = %g, want -2", got)
 	}
-	if legs := a.Legs(-1, 3); len(legs) != 1 || legs[0].Dir != -1 {
-		t.Errorf("Legs across the lap = %v, want one leg backwards", legs)
+	tr := a.TrailAt(-1, 3)
+	if tr.Behind(1) != 1 || !math.IsInf(tr.Behind(-1), 1) {
+		t.Errorf("the trail across the lap isn't one way, backwards: %g, %g", tr.Behind(1), tr.Behind(-1))
 	}
-	if b := a.Move(-1, 2, 3); len(b.Steps) != 1 || b.Steps[0].Age != 3 {
-		t.Errorf("the earlier lap's step was kept: %+v", b.Steps)
+	if b := a.Move(-1, 2, 3); len(b.Track) != 1 || b.Track[0].Age != 3 || b.Odo != 0 {
+		t.Errorf("the earlier lap's history was kept: %+v", b)
 	}
 }

@@ -96,18 +96,17 @@ func (v *Values) TravelSince(name string, t0, t, age float64) float64 {
 	return a.Since(r, t0, t, age)
 }
 
-// Legs is for an effect that draws behind its motion (a chase's tail):
-// the legs of the motion that the speed name has given the pattern, newest
-// first, cut where it turned round (clock.Anchor.Legs). ok is false for a
-// layer whose speed never changed: it has always gone one way, the
-// speed's sign (+1 at 0).
-func (v *Values) Legs(name string, age float64) (legs []clock.Leg, ok bool) {
+// Trail is for an effect that draws behind its motion (a chase's tail):
+// where the speed name has taken the pattern (clock.Anchor.TrailAt). ok is
+// false for a layer whose speed never changed: it has always gone one way,
+// the speed's sign (+1 at 0).
+func (v *Values) Trail(name string, age float64) (trail clock.Trail, ok bool) {
 	a, ok := v.anchors[name]
 	if !ok {
-		return nil, false
+		return clock.Trail{}, false
 	}
 	r, _ := v.rate(name)
-	return a.Legs(r, age), true
+	return a.TrailAt(r, age), true
 }
 
 // AgeOf returns the age at which the part of the effect that reads

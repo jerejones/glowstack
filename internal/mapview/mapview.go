@@ -161,6 +161,9 @@ func New(a *app.App, opts Options) (*Map, error) {
 		feed:    frames.NewFeed(),
 	}
 	m.following.Store(true)
+	// The preview stack is drawn here, on the preview clock: a change of
+	// speed there is anchored at the age it is drawn at.
+	a.Preview.SetDrawnClock(m.preview)
 	if err := m.load(a.Current()); err != nil {
 		return nil, err
 	}

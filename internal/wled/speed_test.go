@@ -52,7 +52,7 @@ func TestSpeedFromADeviceKeepsThePlace(t *testing.T) {
 		if !lit {
 			t.Errorf("fx %d: nothing lit, so the test shows nothing", fx)
 		}
-		if l := f.layer("front", 0); len(l.Anchors) == 0 {
+		if l := f.layer("front", 0); len(l.Phase) == 0 {
 			t.Errorf("fx %d: the device's change of speed left no anchor: %+v", fx, l)
 		}
 	}
