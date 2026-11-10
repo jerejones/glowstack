@@ -468,6 +468,51 @@ type Source struct {
 // House is the house topic: the looks on the house, top first.
 type House struct {
 	Looks []HouseLook `json:"looks"`
+	// Power is what the power limit lets through, per controller, in the
+	// site document's controller order (stand-ins left out); null when
+	// the output stage does not say. Like each look's Delivered, it is
+	// read at most twice a second (decision E3b.2).
+	Power []ControllerPower `json:"power"`
+}
+
+// ControllerPower is what the power limit is letting through on one
+// controller.
+type ControllerPower struct {
+	Controller string `json:"controller"`
+	// Delivered is the lowest scale the power limit gave any of its
+	// lights in the latest frame, 0 to 1 in whole percent: 1 when nothing
+	// holds them back.
+	Delivered float64 `json:"delivered"`
+	// AtLimit are its own limits that are at their limit now: 0 for its
+	// power supply (the controller's total), any other number for that
+	// output. It can be empty while Delivered is below 1, when the power
+	// group shares another controller's limit with it.
+	AtLimit []int `json:"at_limit"`
+}
+
+// Held says why the power limit holds a look back.
+type Held struct {
+	// Lights is how many of its lights are held back; fewer than the
+	// look's own Place.Lights when only part of it is.
+	Lights int `json:"lights"`
+	// By are the limits at their limit that hold them back, in the
+	// config's order.
+	By []PowerLimit `json:"by"`
+	// Reason is "supply" when a controller's power supply is among them,
+	// otherwise "output".
+	Reason string `json:"reason" ts:"'supply' | 'output'"`
+	// Text is the line a look's own screen shows under its brightness:
+	// "You asked for 80%. The house shows 66%: the power supply is at its
+	// limit." With only part held back it begins "Part of it shows".
+	Text string `json:"text"`
+}
+
+// PowerLimit is one current limit.
+type PowerLimit struct {
+	Controller string `json:"controller"`
+	// Output is the WLED output number, or 0 for the controller's power
+	// supply.
+	Output int `json:"output"`
 }
 
 // HouseLook is one look on the house.
@@ -483,6 +528,15 @@ type HouseLook struct {
 	Travel string `json:"travel"`
 	// Brightness is the brightness it asks for, 0 to 1.
 	Brightness float64 `json:"brightness"`
+	// Delivered is how much of that the house shows through the power
+	// limit, 0 to 1 in whole percent: Brightness times the lowest scale
+	// the limit gave any of its lights. It is Brightness, rounded, when
+	// nothing holds it back. The dimmers are not in it (they are the
+	// dimmers topic's). Null when the output stage does not say.
+	Delivered *float64 `json:"delivered"`
+	// Held is set when Delivered is below what it asks for: which limits
+	// hold it back and the line that says so. Null otherwise.
+	Held *Held `json:"held"`
 	// Settings are the settings it sets itself, over its look's.
 	Settings map[string]any `json:"settings"`
 	// Until is when it takes itself off; null if it stays on.

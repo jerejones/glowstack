@@ -1608,6 +1608,57 @@ large site (about 28,000 lights) that cost 16 ms a frame during a drag.
   `app.TestLargeDragHoldsItsMemory` (large site, after every act of its
   120-second show has played) check that the heap does not grow over
   minutes of changes.
+### Delivered brightness (slice E3b)
+
+What the power limit lets through, for the screens that say so: the bolt
+before a look's number, the line under its brightness ("You asked for
+80%. The house shows 66%: the power supply is at its limit.") and the
+power step of the light path. It is in the `house` topic, built in
+`internal/uiapi/power.go` from `output.LightScales`.
+
+- **E3b.1. The figures are the output stage's.** The stage already
+  scales each light by the lowest scale among the limits it is under
+  (design.md, "Brightness and color pipeline"); lights under the same
+  limits share a class. `Pipeline.LightScales()` hands over, from the
+  latest frame, each light's class, each class's scale, each class's
+  limits, and each limit's need, smoothed as the stage smooths it. It is
+  read, never recomputed: a look's `delivered` is its own brightness
+  times the lowest scale any of its lights got, and a controller's is the
+  lowest scale its lights got (the same as the stage's
+  `MeterReport.Applied`, `TestDeliveredIsTheOutputStages`). Both are
+  whole percent, as 0 to 1. The dimmers are not in it: the dimmers topic
+  says what they do, and the light path counts them as their own step.
+  A look is `held` when its delivered figure is below what it asks for
+  in whole percent; `held.by` is the limits at their limit that set its
+  lights' scale (a limit of another controller, when the power group
+  shares one scale), `held.reason` is `supply` when a power supply is one
+  of them, and `held.text` is the line, beginning "Part of it shows" when
+  only some of its lights are held back (the figure is then theirs). A
+  controller's `at_limit` lists its own limits at their limit, 0 for its
+  supply. A stage that does not report (a test's) leaves every figure
+  `null`, never a guess. With `--output=none` the stage still runs, so the
+  figures are what the house would show.
+- **E3b.2. Twice a second, and only when the whole percent moves.** The
+  scales change every frame while a pattern moves under a limit, with no
+  event. The hub reads the house again every `rereadEvery` (0.5 s), and,
+  like every topic, publishes it only when its encoding changed; the
+  strips and presence keep their once a second. So the power limit alone
+  sends `house` at most twice a second, whatever the frame rate, and not
+  at all while the figures hold still in whole percent
+  (`TestDeliveredIsPublishedOnlyByTheReread`). A house built for an
+  event in between (a look put on, a drag) carries the figures of that
+  moment. The rounding keeps the topic small and quiet: a figure that
+  wavers by less than a percent sends nothing. There is no hysteresis: a
+  figure sitting on a half percent can alternate at the reread's rate,
+  which is the bound.
+- **E3b.3. Cheap enough to build every time.** Counting a look's lights
+  per class intersects its spans with the runs of lights that share a
+  class (an output's lights are one run or a few; built once per layout),
+  so the figures add no measurable cost to building `house` on the busy
+  large site (`BenchmarkHouse`, 12 looks, the limits forced low: medians
+  of five, about 200 µs a build with or without them, CPU per operation).
+  Handing the scales over costs the stage one copy of a few dozen numbers
+  a frame, and no allocation (`BenchmarkPipeline`).
 
 ## Live map
 
@@ -1827,6 +1878,14 @@ or the id, and the look's `spans` are always the exact lights of the
 whole set, from the engine, so the client draws any look the same way.
 The place's `name` is said with those same names ("Shed, except Tower",
 "Everything"), never an id.
+
+**7a. Delivered brightness in `house`** (E3b.1, E3b.2). Each look has
+`delivered`, what the power limit lets through of its `brightness`, and
+`held`, null unless that is less: the limits holding it back and the line
+that says so. `house.power` is each controller's lowest scale and its own
+limits at their limit. All are whole percent, as 0 to 1, and null when
+the output stage does not say. The hub rereads the house every 0.5 s for
+them, so the power limit alone sends `house` at most twice a second.
 
 **8. Time, and what proves the link is live** (`decisions.md`, section
 8, in the records). The only evidence that the link is live is the

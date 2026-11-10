@@ -289,6 +289,7 @@ export interface Plan {
 
 export interface House {
   looks: HouseLook[] | null;
+  power: ControllerPower[] | null;
 }
 
 export interface Strips {
@@ -324,6 +325,8 @@ export interface HouseLook {
   place: Where;
   travel: string;
   brightness: number;
+  delivered: number | null;
+  held: Held | null;
   settings: Record<string, unknown> | null;
   until: string | null;
   owner: string;
@@ -331,6 +334,12 @@ export interface HouseLook {
   started: string;
   changed_by: Source | null;
   changed_at: string | null;
+}
+
+export interface ControllerPower {
+  controller: string;
+  delivered: number;
+  at_limit: number[] | null;
 }
 
 export interface StripState {
@@ -385,8 +394,20 @@ export interface Where {
   lights: number;
 }
 
+export interface Held {
+  lights: number;
+  by: PowerLimit[] | null;
+  reason: 'supply' | 'output';
+  text: string;
+}
+
 export interface PlaceRef {
   id: string;
   name: string;
   listed: boolean;
+}
+
+export interface PowerLimit {
+  controller: string;
+  output: number;
 }

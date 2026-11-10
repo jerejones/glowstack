@@ -126,23 +126,34 @@ func (h *hub) poke() {
 	}
 }
 
-// run updates whenever something is marked, and once a second reads the
-// topics nothing tells it about: the controllers' health, and presence
-// as sources age out of it.
+// run updates whenever something is marked, and reads again the topics
+// nothing tells it about: every rereadEvery the house, for what the power
+// limit lets through (decision E3b.2), and every second the controllers'
+// health and presence, as sources age out of it.
 func (h *hub) run(ctx context.Context) error {
-	tick := time.NewTicker(time.Second)
+	tick := time.NewTicker(rereadEvery)
 	defer tick.Stop()
-	for {
+	for n := 0; ; {
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-h.wake:
 		case <-tick.C:
-			h.mark(topicStrips, topicPresence)
+			n++
+			h.mark(rereadTopics(n)...)
 			<-h.wake // mark's own wake
 		}
 		h.update()
 	}
+}
+
+// rereadTopics are the topics the n-th reread marks: the house each time,
+// the strips and presence once a second.
+func rereadTopics(n int) []string {
+	if n%int(time.Second/rereadEvery) == 0 {
+		return []string{topicHouse, topicStrips, topicPresence}
+	}
+	return []string{topicHouse}
 }
 
 // update builds the marked topics, and publishes a new v when any of them

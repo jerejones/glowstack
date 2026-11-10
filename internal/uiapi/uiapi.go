@@ -134,6 +134,7 @@ type ui struct {
 	hub      *hub
 	clock    serverClock
 	feed     *feed
+	runs     runCache // the power limit's classes as runs of lights (E3b)
 }
 
 func (u *ui) register(s *httpserver.Server) {
