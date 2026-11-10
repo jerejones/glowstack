@@ -6,6 +6,8 @@
 # Runs an example site for working on the UI: fake controllers on loopback,
 # Glowstack sending to them, and Vite serving the new page with hot reload.
 # Prints the URLs and runs until Ctrl-C, then stops everything it started.
+# Started in the background from a script, it cannot catch SIGINT (bash
+# ignores it there), so stop it with SIGTERM (`kill PID`) instead.
 #
 #   scripts/dev.sh [--built] [--practice] [--dark] [SITE]
 #

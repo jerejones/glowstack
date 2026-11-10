@@ -136,8 +136,9 @@ PLAYWRIGHT=/path/to/node_modules/playwright \
 ### The new UI
 
 A new web UI is being built beside the live map, at `/v2/`. Its front end
-is in `ui/` (Node 22). To work on it, run an example site with fake
-controllers and Vite's hot reload; the script prints the URLs:
+is in `ui/` and needs Node 22.18 or later, which runs TypeScript directly.
+To work on it, run an example site with fake controllers and Vite's hot
+reload; the script prints the URLs:
 
 ```sh
 scripts/dev.sh                 # examples/fictional; --built, --practice, --dark

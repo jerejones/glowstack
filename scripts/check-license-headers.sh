@@ -6,7 +6,8 @@
 # Checks that every source file carries the MPL-2.0 notice near the top.
 #
 #   scripts/check-license-headers.sh          check files staged for commit
-#   scripts/check-license-headers.sh --all    check every tracked file (CI)
+#   scripts/check-license-headers.sh --all    check every tracked file and every
+#                                             untracked one git doesn't ignore (CI)
 #
 # Run by .githooks/pre-commit. See AGENTS.md for the exact header text.
 
@@ -32,7 +33,8 @@ is_source() {
 
 if [[ "${1:-}" == "--all" ]]; then
   mode=all
-  mapfile -t files < <(git ls-files)
+  # Untracked files too, so a new file fails before it is staged.
+  mapfile -t files < <(git ls-files --cached --others --exclude-standard)
 else
   mode=staged
   mapfile -t files < <(git diff --cached --name-only --diff-filter=ACMR)
@@ -41,6 +43,7 @@ fi
 missing=()
 for f in "${files[@]}"; do
   is_source "$f" || continue
+  [[ $mode == staged || -f $f ]] || continue # tracked, but deleted here
   if [[ $mode == staged ]]; then
     # sed reads all its input; head would exit early and, with pipefail,
     # fail the check when git show gets SIGPIPE on a larger file.
