@@ -14,6 +14,7 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { cpSync, mkdtempSync, rmSync } from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -128,10 +129,38 @@ export async function proxy(target, prefix) {
     upstream.on('error', (e) => res.writeHead(502).end(String(e)));
     req.pipe(upstream);
   });
+  // WebSockets: the upgrade is passed through as bytes, with the Host the
+  // browser sent, as a reverse proxy does (the server checks Origin
+  // against it).
+  const tunnels = new Set();
+  server.on('upgrade', (req, socket, head) => {
+    if (!req.url.startsWith(prefix + '/')) {
+      socket.end('HTTP/1.1 404 Not Found\r\n\r\n');
+      return;
+    }
+    const up = net.connect(Number(to.port), to.hostname, () => {
+      let head0 = `${req.method} ${req.url.slice(prefix.length)} HTTP/1.1\r\n`;
+      for (let i = 0; i < req.rawHeaders.length; i += 2) head0 += `${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}\r\n`;
+      up.write(head0 + '\r\n');
+      if (head.length) up.write(head);
+      socket.pipe(up).pipe(socket);
+    });
+    const pair = { socket, up };
+    tunnels.add(pair);
+    const end = () => { tunnels.delete(pair); socket.destroy(); up.destroy(); };
+    socket.on('error', end).on('close', end);
+    up.on('error', end).on('close', end);
+  });
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
   return {
     url: `http://127.0.0.1:${server.address().port}`,
-    close: () => new Promise((ok) => { server.closeAllConnections(); server.close(ok); }),
+    /** cut drops every socket through the proxy at once, with no close frame. */
+    cut: () => { for (const t of tunnels) { t.socket.destroy(); t.up.destroy(); } },
+    close: () => new Promise((ok) => {
+      for (const t of tunnels) { t.socket.destroy(); t.up.destroy(); }
+      server.closeAllConnections();
+      server.close(ok);
+    }),
   };
 }
 
@@ -153,6 +182,8 @@ export function watch(page) {
   const requests = [];
   const errors = [];
   page.on('request', (r) => requests.push(r.url()));
+  // A socket's URL is ws: or wss:; it is checked as the page's http: or https:.
+  page.on('websocket', (ws) => requests.push(ws.url().replace(/^ws/, 'http')));
   page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
   page.on('pageerror', (e) => errors.push('uncaught: ' + e.message));
   page.on('requestfailed', (r) => errors.push('failed: ' + r.url() + ' ' + (r.failure()?.errorText ?? '')));
