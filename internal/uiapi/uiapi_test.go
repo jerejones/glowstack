@@ -103,6 +103,10 @@ func TestPagePaths(t *testing.T) {
 		{"/v2/look/12/more", "../../"},
 		{"/v2/look/12/", "../../"},
 		{"/v2/workshop/views/wiring", "../../"},
+		// An encoded slash is part of one segment, as the browser sees it.
+		{"/v2/a%2Fb", "./"},
+		{"/v2/place/a%2Fb", "../"},
+		{"/v2/place/a%2Fb/more", "../../"},
 	} {
 		res, body := get(t, srv.URL+c.path)
 		if res.StatusCode != 200 {
@@ -277,6 +281,22 @@ func TestBehindProxy(t *testing.T) {
 	loc, _ := url.Parse(res.Header.Get("Location"))
 	if got := res.Request.URL.ResolveReference(loc).Path; got != "/prefix/v2/" {
 		t.Errorf("/prefix/v2 redirects to %s", got)
+	}
+}
+
+func TestServerMethod(t *testing.T) {
+	srv := serve(t, newApp(t), Options{Files: built})
+	res, err := http.Post(srv.URL+"/api/ui/v1/server", "application/json", strings.NewReader("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var e ErrorReply
+	if err := json.NewDecoder(res.Body).Decode(&e); err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusCode != http.StatusMethodNotAllowed || res.Header.Get("Allow") != "GET, HEAD" || e.Error.Code != "method_not_allowed" {
+		t.Errorf("POST: %d, Allow %q, %+v", res.StatusCode, res.Header.Get("Allow"), e)
 	}
 }
 

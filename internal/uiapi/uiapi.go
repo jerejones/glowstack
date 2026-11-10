@@ -99,6 +99,10 @@ func (u *ui) register(s *httpserver.Server) {
 	})
 	s.HandleFunc("GET "+PagePath, u.page)
 	s.HandleFunc("GET "+APIPath+"server", u.server)
+	s.HandleFunc(APIPath+"server", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Allow", "GET, HEAD")
+		writeError(w, http.StatusMethodNotAllowed, ErrorDetail{Code: "method_not_allowed", Text: r.Method + " is not allowed on " + r.URL.Path + "; use GET."})
+	})
 	s.HandleFunc(APIPath, func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, ErrorDetail{Code: "not_found", Text: "There is no " + r.Method + " " + r.URL.Path + " in the UI API."})
 	})
@@ -143,7 +147,9 @@ func (u *ui) page(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	out, err := rewrite(index, baseFor(rel), apiFromPage)
+	// The browser resolves <base> against the URL as written, so count the
+	// directories in the escaped path: /v2/a%2Fb is one level, not two.
+	out, err := rewrite(index, baseFor(strings.TrimPrefix(r.URL.EscapedPath(), PagePath)), apiFromPage)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -154,7 +160,7 @@ func (u *ui) page(w http.ResponseWriter, r *http.Request) {
 }
 
 // baseFor is the relative path from the page at PagePath+rel back to the
-// mount: one "../" per directory below it.
+// mount: one "../" per directory below it. rel is the escaped path.
 func baseFor(rel string) string {
 	depth := strings.Count(rel, "/")
 	if depth == 0 {
