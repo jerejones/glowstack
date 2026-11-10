@@ -14,7 +14,7 @@
 //	GET  /api/map/mappings/{id}       per-pixel u and stretch, plus flow diagnostics
 //	GET  /api/map/pixels/{id}         inspect one pixel
 //	GET  /api/map/power               estimated current per output, limit scale
-//	GET  /api/map/ws                  websocket frame stream (see frame.go)
+//	GET  /api/map/ws                  websocket frame stream (the message is package frames')
 //	GET  /api/map/preview             preview clock and preview layers
 //	POST /api/map/preview             pause, resume, step, speed, seek, live
 //	GET  /api/map/preview/layers      preview-only layers
@@ -61,13 +61,13 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
-	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/engine"
+	"github.com/jerejones/glowstack/internal/frames"
 	"github.com/jerejones/glowstack/internal/httpserver"
 	"github.com/jerejones/glowstack/internal/output"
 	"github.com/jerejones/glowstack/internal/render"
@@ -119,11 +119,10 @@ type Map struct {
 	wantHouseUntil atomic.Int64 // UnixNano, for ShowHouse requests
 	lastHouse      time.Time    // frame goroutine only
 
-	mu    sync.Mutex
-	house *Snapshot     // latest house frame
-	prev  *Snapshot     // latest preview frame; nil once the preview ends
-	seq   uint32        // shared by both feeds, so a client switching sees a new number
-	ready chan struct{} // closed and replaced when a snapshot is published
+	// feed holds the latest house frame (streamHouse) and the latest
+	// preview frame (streamPreview; none once the preview ends). The two
+	// share frame numbers, so a client switching sees a new number.
+	feed *frames.Feed
 }
 
 // What a viewer is shown.
@@ -159,7 +158,7 @@ func New(a *app.App, opts Options) (*Map, error) {
 	m := &Map{
 		app: a, opts: opts, log: cmp.Or(a.Log, slog.Default()),
 		preview: clock.NewPreview(a.Clock),
-		ready:   make(chan struct{}),
+		feed:    frames.NewFeed(),
 	}
 	m.following.Store(true)
 	if err := m.load(a.Current()); err != nil {
@@ -260,7 +259,7 @@ func (m *Map) onFrame(f clock.Frame, buf *render.Buffer) {
 		return // reloaded; the map catches up in OnReload
 	}
 	m.lastHouse = f.Time
-	m.publish(m.capture(f, st.View, buf, o.Compositor, false))
+	m.publish(frames.Capture(f, st.View, buf, o.Compositor, false))
 }
 
 // previewKey identifies what a paused preview frame shows, so an
@@ -286,10 +285,7 @@ func (m *Map) renderPreview() {
 	paused := m.preview.Paused()
 	key := previewKey{now, m.app.Stack.Version(), m.app.Preview.Version(), st.Gen}
 	if paused && key == m.pkey {
-		m.mu.Lock()
-		have := m.prev != nil
-		m.mu.Unlock()
-		if have {
+		if prev, _ := m.feed.Latest(streamPreview); prev != nil {
 			return
 		}
 	}
@@ -303,7 +299,7 @@ func (m *Map) renderPreview() {
 	m.pactive = m.previewActive(now, m.pactive[:0])
 	m.players = m.pengine.Resolve(m.pactive, m.players[:0])
 	m.pcomp.Render(f, m.players, m.pbuf)
-	s := m.capture(f, st.View, m.pbuf, m.pcomp, true)
+	s := frames.Capture(f, st.View, m.pbuf, m.pcomp, true)
 	s.Paused = paused
 	m.publish(s)
 }
@@ -335,23 +331,16 @@ func (m *Map) previewActive(now time.Time, dst []stack.Active) []stack.Active {
 // publish makes s the latest snapshot of its feed and wakes the stream
 // writers.
 func (m *Map) publish(s *Snapshot) {
-	previewing := m.previewing()
-	m.mu.Lock()
-	m.seq++
-	s.Seq = m.seq
-	if s.Preview {
-		m.prev = s
-	} else {
-		m.house = s
-		if !previewing {
-			// The preview is over; don't show its last frame when the
-			// next one starts.
-			m.prev = nil
-		}
+	switch {
+	case s.Preview:
+		m.feed.Publish(streamPreview, s)
+	case m.previewing():
+		m.feed.Publish(streamHouse, s)
+	default:
+		// The preview is over; don't show its last frame when the next
+		// one starts.
+		m.feed.Publish(streamHouse, s, streamPreview)
 	}
-	close(m.ready)
-	m.ready = make(chan struct{})
-	m.mu.Unlock()
 }
 
 // latest returns the latest snapshot for show (nil before the first) and
@@ -359,11 +348,8 @@ func (m *Map) publish(s *Snapshot) {
 // ShowAuto gets preview frames while previewing, falling back to the last
 // house frame until the first preview frame is rendered.
 func (m *Map) latest(show string) (*Snapshot, <-chan struct{}) {
-	previewing := show == ShowAuto && m.previewing()
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if previewing && m.prev != nil {
-		return m.prev, m.ready
+	if show == ShowAuto && m.previewing() {
+		return m.feed.Latest(streamPreview, streamHouse)
 	}
-	return m.house, m.ready
+	return m.feed.Latest(streamHouse)
 }

@@ -13,6 +13,7 @@ import (
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
+	"github.com/jerejones/glowstack/internal/frames"
 	"github.com/jerejones/glowstack/internal/layout"
 	"github.com/jerejones/glowstack/internal/names"
 )
@@ -354,7 +355,7 @@ func (m *Map) geometry(v app.View) *Geometry {
 		areaConfigs[ar.ID] = ar
 	}
 	for _, ar := range l.Areas {
-		aj := AreaJSON{ID: ar.ID, Name: names.Humanize(ar.ID), Internal: names.InternalArea(ar.ID), Count: len(ar.Pixels), Ranges: ranges(ar.Pixels), Includes: []string{}, Runs: []string{}}
+		aj := AreaJSON{ID: ar.ID, Name: names.Humanize(ar.ID), Internal: names.InternalArea(ar.ID), Count: len(ar.Pixels), Ranges: frames.Ranges(ar.Pixels), Includes: []string{}, Runs: []string{}}
 		seenRuns := map[string]bool{}
 		for _, part := range areaConfigs[ar.ID].Include {
 			if part.Area != "" {

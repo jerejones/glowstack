@@ -55,7 +55,8 @@ health checks); the HTTP server carries the control API and the live map.
 | `internal/ctl` | The command-line client for the API: `glowstack ctl …` or `glowctl …`. |
 | `internal/calibrate` | Calibration mode: the session `Manager` (targets, cursors, the calibration layers), the internal `calibration` effect, `anchors.yaml` reads and writes, and its API under `/api/v1/calibration/` (routes in `http.go`). |
 | `internal/wled` | The zones' WLED devices for Home Assistant: one HTTP server per `device:` (WLED's JSON API and `/ws`, routes in the package doc), mapping segments to layers owned by `stack.WLEDOwner`, device `on`/`bri` to zone brightness, presets to stable WLED ids (`wled.json`), and the optional mDNS responder. |
-| `internal/mapview` | The live map at `/map/`: the embedded page (`static/`, plain JS modules, no build step: `app.js` boots it, `scene.js` is the 3-D view of a scene model on three.js, vendored in `static/third_party/three/`, `plan.js` the 2-D plan, `sheet.js` the panel's frame and `panel/` its tabs), geometry and inspect JSON under `/api/map/`, the websocket frame stream, the preview clock, power figures. |
+| `internal/mapview` | The live map at `/map/`: the embedded page (`static/`, plain JS modules, no build step: `app.js` boots it, `scene.js` is the 3-D view of a scene model on three.js, vendored in `static/third_party/three/`, `plan.js` the 2-D plan, `sheet.js` the panel's frame and `panel/` its tabs), geometry and inspect JSON under `/api/map/`, the websocket frame stream (its frames and message are `internal/frames`'), the preview clock, power figures. |
+| `internal/frames` | The frame feed for screens: `Frame` (a rendered frame as display RGB, the layer showing per pixel, the power estimate) and `Capture`; the binary frame message (`Encode`); `Range`s of a subscription; `Feed`, the newest frame of each stream with shared frame numbers; `Pacer`, when one viewer gets its next frame. The live map uses it, and the new UI's socket sends the same message. |
 | `internal/uiapi` | The new web UI (see "The new UI" below): the page at `/v2/`, embedded from `static/app` (the build of `ui/`), with `<base href>` and the API meta tag rewritten per path; the UI API under `/api/ui/v1/`. `types.go` holds every wire type. |
 | `internal/uiapi/tsgen` | Writes `types.go` as TypeScript to `ui/src/api/types.gen.ts` (`go run ./internal/uiapi/tsgen`); its test fails when the file is stale. |
 | `ui/` | The new UI's front end: Vite, React 19, strict TypeScript. Not Go: `ui/go.mod` is an empty module so the Go tools never walk `node_modules`. |
@@ -483,6 +484,14 @@ Numbered by slice, so slices built side by side never collide.
   copies the site's data folder into a temporary directory and deletes
   it afterwards. They pick free ports at start, so several runs can
   share a machine, and they reach only fakes on loopback or nothing.
+- **F3a.1. The frame feed is `internal/frames`.** The frame message, the
+  capture into display RGB, subscription ranges, the newest-frame feed
+  and the per-viewer pacing moved out of `internal/mapview` unchanged, so
+  the new UI's socket sends exactly the bytes `/api/map/ws` sends. The
+  live map keeps `Snapshot`, `Range` and `OutputPower` as aliases, and its
+  own house-frame capture (in `App.OnFrame`, while it has viewers) and its
+  preview render. The compatibility test compares the live map's replies
+  and frames with the last release's.
 
 ### Output-relative indices
 

@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/jerejones/glowstack/internal/frames"
 )
 
 // Subscription is what a client asks for, as a text message on the
@@ -46,7 +48,7 @@ func (m *Map) subscribe(s Subscription) (Subscribed, []Range) {
 		fps = min(max(s.FPS, minFPS), m.opts.FPS)
 	}
 	st := m.state()
-	rs, unknown := areaRanges(st.Layout, s.Areas)
+	rs, unknown := frames.AreaRanges(st.Layout, s.Areas)
 	if rs == nil {
 		rs = []Range{}
 	}
@@ -54,7 +56,7 @@ func (m *Map) subscribe(s Subscription) (Subscribed, []Range) {
 	if areas == nil {
 		areas = []string{}
 	}
-	return Subscribed{Type: "subscribed", Gen: st.Gen, FPS: fps, Areas: areas, Show: s.Show, Unknown: unknown, Count: rangeLen(rs), Ranges: rs}, rs
+	return Subscribed{Type: "subscribed", Gen: st.Gen, FPS: fps, Areas: areas, Show: s.Show, Unknown: unknown, Count: frames.Count(rs), Ranges: rs}, rs
 }
 
 // handleWS streams frames to one client: the latest snapshot whenever
@@ -120,8 +122,7 @@ func (m *Map) handleWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var (
-		last  uint32
-		next  time.Time
+		pace  frames.Pacer
 		buf   []byte
 		timer = time.NewTimer(time.Hour)
 	)
@@ -138,19 +139,18 @@ func (m *Map) handleWS(w http.ResponseWriter, r *http.Request) {
 		if snap != nil && snap.Gen != reply.Gen {
 			snap = nil // wait for a frame on the subscribed layout
 		}
-		fresh := snap != nil && snap.Seq != last
-		if fresh && !time.Now().Before(next) {
-			buf = encodeFrame(buf[:0], snap, rs)
+		send, wait := pace.Due(snap, time.Now())
+		if send {
+			buf = frames.Encode(buf[:0], snap, rs)
 			if !write(websocket.MessageBinary, buf) {
 				return
 			}
-			last = snap.Seq
-			next = time.Now().Add(time.Duration(float64(time.Second)/reply.FPS) - time.Millisecond)
+			pace.Sent(snap, time.Now(), reply.FPS)
 			continue
 		}
 		var wake <-chan time.Time
-		if fresh {
-			timer.Reset(time.Until(next))
+		if wait > 0 {
+			timer.Reset(wait)
 			wake = timer.C
 		}
 		select {
@@ -162,7 +162,7 @@ func (m *Map) handleWS(w http.ResponseWriter, r *http.Request) {
 			sub = s
 			setHouse(s.Show == ShowHouse)
 			reply, rs = m.subscribe(s)
-			last = 0 // resend the current frame in the new shape
+			pace.Resend() // the current frame, in the new shape
 			if !sendReply() {
 				return
 			}

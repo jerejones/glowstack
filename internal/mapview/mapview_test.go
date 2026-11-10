@@ -25,7 +25,7 @@ import (
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/clock"
-	"github.com/jerejones/glowstack/internal/color"
+	"github.com/jerejones/glowstack/internal/frames"
 	"github.com/jerejones/glowstack/internal/httpserver"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/render"
@@ -330,44 +330,6 @@ func TestMappingJSON(t *testing.T) {
 	}
 }
 
-func TestDisplayEncoding(t *testing.T) {
-	// Authored colors show as authored.
-	for _, v := range []uint8{0, 32, 64, 128, 200, 255} {
-		if got := display(color.Linear(units.Color{R: v}).R); got != v {
-			t.Errorf("display(%d) = %d", v, got)
-		}
-	}
-	if display(float32(math.NaN())) != 0 || display(-1) != 0 || display(7) != 255 {
-		t.Error("out of range values")
-	}
-}
-
-func TestEncodeFrame(t *testing.T) {
-	s := &Snapshot{Seq: 7, T: 1767290400.25, Preview: true, Paused: true, RGB: make([]byte, 3*10)}
-	for i := range s.RGB {
-		s.RGB[i] = byte(i)
-	}
-	all := encodeFrame(nil, s, []Range{{0, 9}})
-	if len(all) != frameHeader+30 || all[0] != 1 || all[1] != flagPreview|flagPaused || all[2] != 0 || all[3] != 0 {
-		t.Fatalf("header % x", all[:4])
-	}
-	if binary.LittleEndian.Uint32(all[4:]) != 7 || math.Float64frombits(binary.LittleEndian.Uint64(all[8:])) != s.T {
-		t.Errorf("seq/time % x", all[4:16])
-	}
-	if !bytes.Equal(all[frameHeader:], s.RGB) {
-		t.Errorf("payload %v", all[frameHeader:])
-	}
-	sub := encodeFrame(nil, &Snapshot{Seq: 1, RGB: s.RGB}, []Range{{1, 2}, {8, 8}})
-	want := []byte{3, 4, 5, 6, 7, 8, 24, 25, 26}
-	if sub[1] != 0 || !bytes.Equal(sub[frameHeader:], want) {
-		t.Errorf("subset flags %d payload %v", sub[1], sub[frameHeader:])
-	}
-
-	if rs := ranges([]int32{1, 2, 3, 7, 9, 10}); len(rs) != 3 || rs[0] != (Range{1, 3}) || rs[1] != (Range{7, 7}) || rs[2] != (Range{9, 10}) {
-		t.Errorf("ranges %v", rs)
-	}
-}
-
 func TestCaptureFoldsWhiteAndTracksLayers(t *testing.T) {
 	f := newFixture(t)
 	f.m.clients.Add(1) // someone's watching
@@ -643,7 +605,7 @@ func TestWebsocketStream(t *testing.T) {
 	}
 	f.frame(t)
 	b := readFrame()
-	if len(b) != frameHeader+3*1084 || b[0] != frameVersion || b[1] != 0 {
+	if len(b) != frames.HeaderSize+3*1084 || b[0] != frames.Version || b[1] != 0 {
 		t.Fatalf("frame len %d header % x", len(b), b[:4])
 	}
 	if got := math.Float64frombits(binary.LittleEndian.Uint64(b[8:])); math.Abs(got-clock.Seconds(f.clock.Now())) > 1e-6 {
@@ -651,7 +613,7 @@ func TestWebsocketStream(t *testing.T) {
 	}
 	porch, _ := f.app.Layout.Area("porch")
 	p := int(porch.Pixels[0])
-	if px := b[frameHeader+3*p : frameHeader+3*p+3]; px[0] != 0 || px[1] != 255 || px[2] != 0 {
+	if px := b[frames.HeaderSize+3*p : frames.HeaderSize+3*p+3]; px[0] != 0 || px[1] != 255 || px[2] != 0 {
 		t.Errorf("porch pixel %v", px)
 	}
 
@@ -666,7 +628,7 @@ func TestWebsocketStream(t *testing.T) {
 	}
 	// The current frame is resent in the new shape.
 	b = readFrame()
-	if len(b) != frameHeader+3*90 || b[frameHeader+1] != 255 {
+	if len(b) != frames.HeaderSize+3*90 || b[frames.HeaderSize+1] != 255 {
 		t.Errorf("porch frame len %d", len(b))
 	}
 	// Asking for more than the cap gets the cap.
@@ -717,7 +679,7 @@ func TestService(t *testing.T) {
 			}
 			if typ == websocket.MessageBinary {
 				got++
-				if b[1]&flagPreview != 0 {
+				if b[1]&frames.FlagOwn != 0 {
 					preview++
 				}
 			}
@@ -896,7 +858,7 @@ func TestShowHouseWhilePreviewing(t *testing.T) {
 	if b[1]&1 != 0 {
 		t.Errorf("flags %x: got a preview frame", b[1])
 	}
-	if px := b[frameHeader+3*y : frameHeader+3*y+3]; px[0] != 0 || px[2] != 255 {
+	if px := b[frames.HeaderSize+3*y : frames.HeaderSize+3*y+3]; px[0] != 0 || px[2] != 255 {
 		t.Errorf("house yard pixel %v", px)
 	}
 	f.m.renderPreview()
@@ -969,26 +931,6 @@ func TestAreaIncludeGraph(t *testing.T) {
 		if !reflect.DeepEqual(a.Includes, tt.includes) || !reflect.DeepEqual(a.Runs, tt.runs) {
 			t.Errorf("area %s: %+v", tt.id, a)
 		}
-	}
-}
-
-func TestMapDistinguishesWarmWhiteFromRGBWhite(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		in   units.Color
-		want [3]byte
-	}{
-		{"RGB white", units.Color{R: 255, G: 255, B: 255}, [3]byte{255, 255, 255}},
-		{"warm white", units.Color{W: 255}, [3]byte{255, 196, 128}},
-		{"dim warm white", units.Color{W: 128}, [3]byte{128, 98, 64}},
-		{"RGB plus warm white", units.Color{R: 100, G: 40, W: 128}, [3]byte{228, 138, 64}},
-		{"RGB unchanged", units.Color{R: 18, G: 52, B: 86}, [3]byte{18, 52, 86}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := displayRGBW(color.Linear(tc.in)); got != tc.want {
-				t.Fatalf("display RGBW = %v, want %v", got, tc.want)
-			}
-		})
 	}
 }
 

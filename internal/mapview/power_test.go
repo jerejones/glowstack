@@ -7,8 +7,8 @@ package mapview
 import (
 	"testing"
 
-	"github.com/jerejones/glowstack/internal/color"
 	"github.com/jerejones/glowstack/internal/config"
+	"github.com/jerejones/glowstack/internal/frames"
 	"github.com/jerejones/glowstack/internal/layout"
 	"github.com/jerejones/glowstack/internal/output"
 	"github.com/jerejones/glowstack/internal/render"
@@ -22,7 +22,7 @@ func TestPowerWithoutLEDCurrentIsUnknown(t *testing.T) {
 		{ID: "limit-only", Pixels: 1, Base: 1, Config: limitOnly},
 		{ID: "set", Pixels: 1, Base: 2, Config: set},
 	}}
-	est := estimatePower(l, render.NewBuffer(3))
+	est := frames.EstimatePower(l, render.NewBuffer(3))
 	for i, want := range []bool{false, false, true} {
 		if est[i].Known != want {
 			t.Errorf("%s: known = %v, want %v", est[i].Controller, est[i].Known, want)
@@ -34,21 +34,5 @@ func TestPowerWithoutLEDCurrentIsUnknown(t *testing.T) {
 	}
 	if st := FromStage(output.PowerReport{Outputs: []output.MeterReport{{Controller: "bare", Output: 1}}}); st.Outputs[0].Known {
 		t.Errorf("the stage's report must carry unknown through: %+v", st.Outputs[0])
-	}
-}
-
-func TestPowerEstimateUsesAutoWhiteWireChannels(t *testing.T) {
-	cfg := &config.Controller{Channels: "rgbw", White: "auto", Power: &config.Power{LedMA: config.LedMA{R: 10, G: 10, B: 10, W: 20, Idle: 1}}}
-	l := &layout.Layout{Controllers: []layout.Controller{{ID: "shed", Pixels: 1, Config: cfg}}}
-	b := render.NewBuffer(1)
-	b.Pix[0] = color.Color{W: 1, A: 1}
-	// Auto mode folds authored W into RGB before output: 30 mA + idle,
-	// rather than the 20 mA W channel used by explicit mode.
-	if got := estimatePower(l, b)[0].MA; got != 31 {
-		t.Errorf("auto-white estimate = %v mA, want 31", got)
-	}
-	cfg.White = "explicit"
-	if got := estimatePower(l, b)[0].MA; got != 21 {
-		t.Errorf("explicit-white estimate = %v mA, want 21", got)
 	}
 }
