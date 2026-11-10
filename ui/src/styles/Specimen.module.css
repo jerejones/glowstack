@@ -1,0 +1,280 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* The token specimen (Specimen.tsx). */
+
+.page {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: var(--space-32) var(--space-16) var(--space-48);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-40);
+}
+
+.head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  max-width: 640px;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.typeRow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-bottom: var(--space-12);
+  border-bottom: 1px solid var(--line);
+}
+
+.legend,
+.cells {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.textRow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.cell {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  flex-wrap: wrap;
+  min-height: var(--hit-phone);
+  padding: var(--space-8) var(--space-10);
+  border-radius: var(--radius-10);
+}
+
+.pairs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+  gap: var(--space-12) var(--space-16);
+}
+
+.pair {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+}
+
+.fill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 72px;
+  min-height: var(--hit-phone);
+  padding: 0 var(--space-14);
+  border-radius: var(--radius-pill);
+}
+
+.semibold {
+  font-weight: var(--weight-semibold);
+}
+
+.badLine {
+  border: 1px solid var(--bad-line);
+}
+
+.edge {
+  flex: none;
+  width: 28px;
+  height: 20px;
+  border: 2px solid transparent;
+  border-radius: var(--radius-6);
+}
+
+.slider {
+  position: relative;
+  width: min(100%, 320px);
+  height: 8px;
+  border-radius: var(--radius-4);
+  background: var(--track);
+}
+
+.sliderFill {
+  position: absolute;
+  inset: 0 40% 0 0;
+  border-radius: var(--radius-4);
+  background: var(--t1);
+}
+
+.spaces,
+.radii {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-16) var(--space-24);
+}
+
+.space,
+.radius {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.spaceBar {
+  width: var(--w);
+  height: 24px;
+  background: var(--t3);
+}
+
+.radiusBox {
+  width: 56px;
+  height: 40px;
+  border: 2px solid var(--edge);
+  border-radius: var(--r);
+}
+
+.list {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
+  gap: var(--space-8) var(--space-16);
+}
+
+.listRow {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-8);
+  padding-bottom: var(--space-6);
+  border-bottom: 1px solid var(--line);
+}
+
+/* Each color token as a text color, a surface and an edge. Written out, since a color only ever comes from a token. */
+
+.fg_t1 {
+  color: var(--t1);
+}
+
+.fg_t2 {
+  color: var(--t2);
+}
+
+.fg_t3 {
+  color: var(--t3);
+}
+
+.fg_step-t1 {
+  color: var(--step-t1);
+}
+
+.fg_step-t2 {
+  color: var(--step-t2);
+}
+
+.fg_dis-text {
+  color: var(--dis-text);
+}
+
+.fg_dis-chosen-text {
+  color: var(--dis-chosen-text);
+}
+
+.fg_real {
+  color: var(--real);
+}
+
+.fg_screen {
+  color: var(--screen);
+}
+
+.fg_warn {
+  color: var(--warn);
+}
+
+.fg_bad {
+  color: var(--bad);
+}
+
+.fg_ok {
+  color: var(--ok);
+}
+
+.fg_on-real {
+  color: var(--on-real);
+}
+
+.fg_on-chosen {
+  color: var(--on-chosen);
+}
+
+.fg_on-warn {
+  color: var(--on-warn);
+}
+
+.bg_bg {
+  background: var(--bg);
+}
+
+.bg_s1 {
+  background: var(--s1);
+}
+
+.bg_s2 {
+  background: var(--s2);
+}
+
+.bg_s3 {
+  background: var(--s3);
+}
+
+.bg_dis-fill {
+  background: var(--dis-fill);
+}
+
+.bg_dis-chosen-fill {
+  background: var(--dis-chosen-fill);
+}
+
+.bg_real {
+  background: var(--real);
+}
+
+.bg_real-busy {
+  background: var(--real-busy);
+}
+
+.bg_t1 {
+  background: var(--t1);
+}
+
+.bg_warn {
+  background: var(--warn);
+}
+
+.bg_screen-bg {
+  background: var(--screen-bg);
+}
+
+.bg_warn-bg {
+  background: var(--warn-bg);
+}
+
+.bg_bad-bg {
+  background: var(--bad-bg);
+}
+
+.edge_edge {
+  border-color: var(--edge);
+}
+
+.edge_track {
+  border-color: var(--track);
+}
+
+.edge_focus {
+  border-color: var(--focus);
+}

@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { apiBase, apiURL, DEFAULT_API } from './base.ts';
+import { apiBase, apiURL, DEFAULT_API, pagePath } from './base.ts';
 
 test('the API sits beside the mount', () => {
   assert.equal(apiBase(DEFAULT_API, 'http://h/v2/'), 'http://h/api/ui/v1/');
@@ -35,4 +35,13 @@ test('paths join under the root, never at the host', () => {
   assert.equal(apiURL(root, 'server'), 'http://h/prefix/api/ui/v1/server');
   assert.equal(apiURL(root, '/server'), 'http://h/prefix/api/ui/v1/server');
   assert.equal(apiURL(root, 'looks/3/thumb.png'), 'http://h/prefix/api/ui/v1/looks/3/thumb.png');
+});
+
+test('pagePath is the path inside the mount', () => {
+  assert.equal(pagePath('http://h/v2/', 'http://h/v2/'), '');
+  assert.equal(pagePath('http://h/v2/kit', 'http://h/v2/'), 'kit');
+  assert.equal(pagePath('http://h/v2/kit/?x=1', 'http://h/v2/'), 'kit');
+  assert.equal(pagePath('http://h/prefix/v2/kit', 'http://h/prefix/v2/'), 'kit');
+  assert.equal(pagePath('http://h/v2/look/12/more', 'http://h/v2/'), 'look/12/more');
+  assert.equal(pagePath('http://h/elsewhere', 'http://h/v2/'), '');
 });

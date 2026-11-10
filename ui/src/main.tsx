@@ -3,18 +3,21 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // Boot. For now this only proves the page and the API reach each other
-// through relative URLs: it asks the server who it is and says so, in the
-// tokens' type and colors. The session, the socket, the router and the
-// shells come in later slices.
+// through relative URLs: it asks the server who it is and says so. At
+// /kit it shows the token and type specimen (slice F1b), which the controls
+// kit replaces (F6). The session, the socket, the router and the shells come
+// in later slices.
 import './styles/tokens.css';
 import './styles/fonts.css';
 import './styles/base.css';
-import { StrictMode, useEffect, useState } from 'react';
+import { lazy, StrictMode, Suspense, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { apiURL, pageAPIBase } from './api/base.ts';
+import { apiURL, pageAPIBase, pagePath } from './api/base.ts';
 import type { ServerInfo } from './api/types.gen.ts';
 import styles from './main.module.css';
 import text from './styles/type.module.css';
+
+const Specimen = lazy(() => import('./styles/Specimen.tsx'));
 
 type Load = { kind: 'loading' } | { kind: 'ready'; info: ServerInfo } | { kind: 'failed'; text: string };
 
@@ -54,6 +57,12 @@ const root = document.getElementById('root');
 if (!root) throw new Error('index.html has no #root');
 createRoot(root).render(
   <StrictMode>
-    <Scaffold />
+    {pagePath(location.href, document.baseURI) === 'kit' ? (
+      <Suspense>
+        <Specimen />
+      </Suspense>
+    ) : (
+      <Scaffold />
+    )}
   </StrictMode>,
 );
