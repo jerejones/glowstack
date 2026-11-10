@@ -159,16 +159,18 @@ export function Shape({ kind }: { kind: Kind }) {
         </div>
       )}
       {kind === 'workshop' && (
+        // The side list, at its width (d-health), and the page as one quiet
+        // block: each Workshop page (W1 to W8) brings its own shape.
         <div className={styles.workshop}>
-          <Rows n={6} />
-          <div className={styles.cards}>
-            {range(4).map((i) => (
-              <div key={i} className={styles.card}>
+          <div className={styles.sideList}>
+            {range(6).map((i) => (
+              <div key={i} className={styles.sideItem}>
+                <i className={styles.icon} />
                 <Line w={i % 2 ? 'l' : 'm'} />
-                <Line w="s" />
               </div>
             ))}
           </div>
+          <i className={styles.page} />
         </div>
       )}
     </div>

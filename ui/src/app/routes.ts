@@ -56,7 +56,7 @@ export interface Route {
 }
 
 /** The Workshop's views, by the name in their path. */
-export const VIEWS: Readonly<Record<string, string>> = {
+const VIEW_NAMES: Readonly<Record<string, string>> = {
   wiring: 'Wiring',
   travel: 'Travel',
   stretch: 'Stretch',
@@ -96,6 +96,14 @@ export interface Match {
   /** The query parameters the route reads, when present. */
   query: Record<string, string>;
 }
+
+/** viewName is a view's name for its path segment, or undefined: only the view's own names, never what every object has (constructor, __proto__). */
+export function viewName(id: string): string | undefined {
+  return Object.hasOwn(VIEW_NAMES, id) ? VIEW_NAMES[id] : undefined;
+}
+
+/** VIEWS lists the views' path segments, in their order. */
+export const VIEWS: readonly string[] = Object.keys(VIEW_NAMES);
 
 /** match finds the route for a path's segments, or null: no such page. */
 export function match(parts: readonly string[], search = ''): Match | null {
@@ -165,7 +173,7 @@ export type Shell = 'phone' | 'desktop';
 /** heading is the page's name in a shell. */
 export function heading(m: Match, shell: Shell): string {
   if (m.route.name === 'view') {
-    const view = VIEWS[m.params['view'] ?? ''];
+    const view = viewName(m.params['view'] ?? '');
     if (view) return `The ${view} view`;
   }
   return (shell === 'desktop' && m.route.deskTitle) || m.route.title;

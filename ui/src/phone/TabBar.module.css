@@ -12,9 +12,11 @@
   bottom: 0;
   z-index: 2;
   display: flex;
+  align-items: flex-start;
   justify-content: space-around;
   gap: var(--space-8);
-  padding: var(--space-6) var(--space-24) max(var(--space-12), env(safe-area-inset-bottom));
+  min-height: 80px; /* ui.css's .tab: 6 px above the tabs, 22 px below, the home indicator's room */
+  padding: var(--space-6) var(--space-24) max(22px, env(safe-area-inset-bottom));
   background: linear-gradient(to bottom, var(--bar), var(--bg) 40%);
   border-top: 1px solid var(--line); /* not text: the bar's top hairline */
   backdrop-filter: blur(16px); /* not text: blurs what scrolls under the bar's clear top, never the labels */
@@ -28,7 +30,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: var(--space-2);
+  gap: 3px; /* between the icon and the label, as ui.css draws it */
   padding: var(--space-4) var(--space-4);
   border-radius: var(--radius-16);
   color: var(--t3);

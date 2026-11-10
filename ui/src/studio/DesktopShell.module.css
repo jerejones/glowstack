@@ -95,8 +95,11 @@
   gap: var(--space-12);
 }
 
-/* The last button: the kit's small gray button (36 px, its label in m, semibold). */
+/* The last button: the kit's small gray button (36 px, its label in m,
+ * semibold), always 156 px wide (desk.css .tb-last), so Undo and who else
+ * is here sit in the same place on every page whatever it says. */
 .last {
+  width: 156px;
   min-height: 36px;
   display: inline-flex;
   align-items: center;

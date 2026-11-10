@@ -212,15 +212,38 @@
   background: var(--s1);
 }
 
-/* A Workshop page: the side list, and its cards. */
+/* A Workshop page: the side list (196 px, its rows 44 px), and the page as
+ * one quiet block until its own slice gives it a shape. */
 .workshop {
   display: grid;
-  grid-template-columns: minmax(160px, 200px) minmax(0, 1fr);
-  gap: var(--space-24);
+  grid-template-columns: 196px minmax(0, 1fr);
+  gap: var(--space-20);
 }
 
-.workshop .cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: var(--space-16);
+.sideList {
+  display: flex;
+  flex-direction: column;
+}
+
+.sideItem {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  height: 44px;
+  padding: 0 var(--space-16);
+}
+
+.icon {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-6);
+  background: var(--s2);
+}
+
+.page {
+  display: block;
+  min-height: 480px;
+  border-radius: var(--radius-20);
+  background: var(--s1);
 }

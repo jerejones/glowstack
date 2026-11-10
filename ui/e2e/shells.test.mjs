@@ -120,6 +120,14 @@ test('the phone has its tab bar; the desktop its top bar and a skip link', { ski
     // The bar sits at the bottom of the window, and the labels on its solid part.
     const bar = await tabs.boundingBox();
     assert.ok(Math.abs(bar.y + bar.height - 844) < 1, `the tab bar ends at the bottom (${bar.y + bar.height})`);
+    assert.ok(Math.abs(bar.height - 80) < 1, `the tab bar is 80 px tall, as ui.css draws it (${bar.height})`);
+    const tab = await tabs.getByRole('link', { name: 'Tonight' }).boundingBox();
+    assert.deepEqual([Math.round(tab.width), Math.round(tab.height), Math.round(tab.y)], [96, 50, 771], 'tabs as the mockup places them');
+    // A tap on the tab you are on goes nowhere new: Back is never pressed for nothing.
+    const before = await phone.page.evaluate(() => history.length);
+    await tabs.getByRole('link', { name: 'Tonight' }).click();
+    await tabs.getByRole('link', { name: 'Tonight' }).click();
+    assert.equal(await phone.page.evaluate(() => history.length), before, 'no history entry for the current tab');
   } finally {
     await phone.ctx.close();
   }
@@ -142,7 +150,10 @@ test('the phone has its tab bar; the desktop its top bar and a skip link', { ski
     assert.ok(box.y >= 0, 'and it is on screen while it has the keyboard');
     await desk.page.keyboard.press('Enter');
     assert.equal(await desk.page.evaluate(() => document.activeElement?.textContent), 'Workshop', 'Enter puts the keyboard on the screen');
-    assert.equal(await desk.page.getByRole('link', { name: 'The house' }).count(), 1, 'the last button leads home from a Workshop page');
+    const last = desk.page.getByRole('link', { name: 'The house' });
+    assert.equal(await last.count(), 1, 'the last button leads home from a Workshop page');
+    const box2 = await last.boundingBox();
+    assert.deepEqual([Math.round(box2.width), Math.round(box2.height), Math.round(box2.x + box2.width)], [156, 36, 1420], 'the last button is 156 px, at the right edge');
   } finally {
     await desk.ctx.close();
   }
@@ -280,6 +291,7 @@ test('not found: an unknown path, a place or strip that does not exist, a view w
     ['place/no-such-place', 'There’s no such place', /“no-such-place” isn’t a place on this house/],
     ['why/strip/no-such-strip', 'There’s no such strip', /“no-such-strip” isn’t a strip/],
     ['workshop/views/lens', 'There’s no such view', /no view called “lens”/],
+    ['workshop/views/constructor', 'There’s no such view', /no view called “constructor”/],
   ];
   for (const [options, way] of [[PHONE, 'Go to Tonight'], [DESK, 'Go to the studio']]) {
     for (const [path, title, line] of cases) {

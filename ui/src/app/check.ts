@@ -6,11 +6,11 @@
 // that was removed gets the not-found screen instead of an empty sheet.
 // Pure, so node --test runs it.
 //
-// Places and strips are in the site document; a view's name is one of
-// VIEWS. Looks, shows and health tiles live in topics the socket brings
-// (slice F3b), so their screens check them when they are built.
+// Places and strips are in the site document; a view is one of the views
+// routes.ts names. Looks, shows and health tiles live in topics the socket
+// brings (slice F3b), so their screens check them when they are built.
 
-import { VIEWS, type Match, type Param } from './routes.ts';
+import { viewName, type Match, type Param } from './routes.ts';
 
 /** The part of the site document a check reads. */
 export interface Named {
@@ -33,7 +33,7 @@ export function check(m: Match, site: Named | null): Check {
   for (const [key, kind] of Object.entries(m.route.params ?? {})) {
     const id = m.params[key] ?? '';
     if (kind === 'view') {
-      const view = VIEWS[id];
+      const view = viewName(id);
       if (!view) return { ok: false, param: kind, id };
       names[key] = view;
     } else if (kind === 'place' && site) {

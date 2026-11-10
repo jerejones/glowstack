@@ -69,16 +69,24 @@ export function hrefFor(to: string): string {
   return resolve(to, mount);
 }
 
-/** navigate goes to a path relative to the mount ("looks", "place/a%2Fb"). */
+/**
+ * navigate goes to a path relative to the mount ("looks", "place/a%2Fb").
+ * Going where the app already is (a tap on the current tab) replaces the
+ * entry, as a browser does for a link to the current page, so Back never
+ * has to be pressed for nothing.
+ */
 export function navigate(to: string, opts: { replace?: boolean } = {}): void {
   const url = hrefFor(to);
-  if (opts.replace) {
+  const here = new URL(location.href);
+  here.hash = '';
+  const replace = opts.replace || url === here.href;
+  if (replace) {
     history.replaceState({ glowstack: { idx: loc.idx, scroll: 0 } }, '', url);
   } else {
     history.replaceState({ glowstack: { idx: loc.idx, scroll: scrollY } }, '');
     history.pushState({ glowstack: { idx: loc.idx + 1, scroll: 0 } }, '', url);
   }
-  update(opts.replace ? 'replace' : 'push');
+  update(replace ? 'replace' : 'push');
 }
 
 /** closeTo closes a sheet or task screen: Back when this app opened it, else straight to its parent. */

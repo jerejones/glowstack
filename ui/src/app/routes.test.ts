@@ -119,6 +119,8 @@ test('each page has a name in each shell, and the document title says it', () =>
   assert.equal(name('device', 'desktop'), 'This device');
   assert.equal(name('workshop/views/wiring', 'phone'), 'The Wiring view');
   assert.equal(name('workshop/views/nope', 'phone'), 'Views');
+  assert.equal(name('workshop/views/constructor', 'phone'), 'Views');
+  assert.equal(name('workshop/views/__proto__', 'desktop'), 'Views');
   assert.equal(documentTitle('Tonight'), 'Tonight · Glowstack');
   assert.equal(documentTitle('Glowstack'), 'Glowstack');
   for (const route of ROUTES) assert.ok(route.title.length > 0, route.name);
