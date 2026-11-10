@@ -20,7 +20,15 @@
 //
 // The API is under /api/ui/v1/:
 //
-//	GET /api/ui/v1/server   ServerInfo: version, boot, generation, practice, start time
+//	GET /api/ui/v1/server      ServerInfo: version, boot, generation, practice, start time
+//	GET /api/ui/v1/site?gen=N  Site: places, zones, strips with their ladders,
+//	                           columns, controllers, travels, patterns, palettes,
+//	                           cameras and what /scene serves
+//
+// The site's endpoints describe one config generation. With ?gen=N they
+// answer 409 (code "gen_changed") once the config has been reloaded past
+// N, so a client never mixes two generations; without it they describe
+// the current one. Each reply has an ETag from its content.
 //
 // Every type on the wire is in types.go; tsgen writes them out for the
 // front end as ui/src/api/types.gen.ts.
@@ -88,6 +96,7 @@ type ui struct {
 	boot     string
 	started  time.Time
 	version  string
+	gens     genCache
 }
 
 func (u *ui) register(s *httpserver.Server) {
@@ -98,11 +107,15 @@ func (u *ui) register(s *httpserver.Server) {
 		w.WriteHeader(http.StatusMovedPermanently)
 	})
 	s.HandleFunc("GET "+PagePath, u.page)
-	s.HandleFunc("GET "+APIPath+"server", u.server)
-	s.HandleFunc(APIPath+"server", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Allow", "GET, HEAD")
-		writeError(w, http.StatusMethodNotAllowed, ErrorDetail{Code: "method_not_allowed", Text: r.Method + " is not allowed on " + r.URL.Path + "; use GET."})
-	})
+	get := func(path string, h http.HandlerFunc) {
+		s.HandleFunc("GET "+APIPath+path, h)
+		s.HandleFunc(APIPath+path, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Allow", "GET, HEAD")
+			writeError(w, http.StatusMethodNotAllowed, ErrorDetail{Code: "method_not_allowed", Text: r.Method + " is not allowed on " + r.URL.Path + "; use GET."})
+		})
+	}
+	get("server", u.server)
+	get("site", u.siteDoc)
 	s.HandleFunc(APIPath, func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, ErrorDetail{Code: "not_found", Text: "There is no " + r.Method + " " + r.URL.Path + " in the UI API."})
 	})

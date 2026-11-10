@@ -492,6 +492,38 @@ Numbered by slice, so slices built side by side never collide.
   own house-frame capture (in `App.OnFrame`, while it has viewers) and its
   preview render. The compatibility test compares the live map's replies
   and frames with the last release's.
+- **F3a.2. The site document is worked out from lights.** `GET
+  /api/ui/v1/site` (`uiapi.Site`) is built once per config generation.
+  Places, strips and zones are compared by the lights they hold, so two
+  places with the same lights are one. A place is named by the target a
+  look takes (an area id, `run:<strip>` for a strip that is no named
+  place, `all`), and "everything" is the named place with every strip's
+  lights if there is one. Bookkeeping areas (`status-…`, `_…`) are left
+  out.
+  - *Ladder.* A strip's ladder is the strip, the named places holding all
+    of it that lie inside its zone (the smallest zone it is wholly in),
+    the zone, then everything, smallest first, places with the same
+    lights merged into one rung. A place that spans zones, or holds only
+    part of the strip, is not a rung; a place that overlaps another
+    without nesting is, by size.
+  - *Columns.* One division of the whole house's strips, so a place that
+    spans zones is a column under every zone it touches or under none:
+    the candidates are named places made of whole strips that hold no
+    zone whole, taken smallest first (places inside one zone before ones
+    that span zones, then fewer strips, fewer lights, config order) unless
+    they share a strip with one already taken. A strip left over is a
+    column of its own. Each zone lists the columns with strips in it, in
+    strip order. The places overlay (E7) will be able to override this.
+  - *Condition.* A strip's condition is the scene model's status:
+    `inop` is `not_wired`, `repair` and `replace` are themselves, none (or
+    no scene model) is `working`, and anything else recorded is read as
+    `not_wired`, as the live map hides it too.
+- **F3a.3. Generation-pinned reads.** The site, geometry and scene take
+  `?gen=N` and answer 409 `gen_changed` once the config has been
+  reloaded past N, so a client never pairs one generation's geometry with
+  another's site. Each reply has an ETag from its content and
+  `Cache-Control: no-cache`; generations restart at 0 with the server,
+  so a generation number alone is no cache key.
 
 ### Output-relative indices
 
@@ -776,6 +808,11 @@ map and `/api/v1/` unchanged.
   to the API relative to the mount. The client resolves every URL against
   those (`ui/src/api/base.ts`), so the page works at a deep path and
   behind a proxy under any prefix.
+- **The site.** `GET /api/ui/v1/site?gen=N` is what changes only on a
+  reload: places, zones with their columns, strips with their ladders and
+  conditions, controllers and where the scene puts them, travels,
+  patterns and their settings, palettes, cameras, and what `/scene`
+  serves (decisions F3a.2 and F3a.3).
 - **Types.** Wire structs are Go, in `internal/uiapi/types.go`; `tsgen`
   writes them to `ui/src/api/types.gen.ts`, which is committed. Change the
   Go and run `go run ./internal/uiapi/tsgen`; never edit or hand-merge the

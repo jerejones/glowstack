@@ -1,0 +1,366 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package uiapi
+
+import (
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/jerejones/glowstack/internal/app"
+)
+
+// newSiteApp runs one of the example sites on a copy of its data folder.
+func newSiteApp(t *testing.T, site string) *app.App {
+	t.Helper()
+	root := filepath.Join("../../examples", site)
+	data := t.TempDir()
+	if err := os.CopyFS(data, os.DirFS(filepath.Join(root, "data"))); err != nil {
+		t.Fatal(err)
+	}
+	a, err := app.New(app.Options{ConfigDir: filepath.Join(root, "config"), DataDir: data, Log: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = a.Close() })
+	return a
+}
+
+func siteOf(t *testing.T, a *app.App) *Site {
+	t.Helper()
+	return buildSite(a.Current(), a.Effects)
+}
+
+func (s *Site) strip(t *testing.T, id string) Strip {
+	t.Helper()
+	for _, st := range s.Strips {
+		if st.ID == id {
+			return st
+		}
+	}
+	t.Fatalf("no strip %s", id)
+	return Strip{}
+}
+
+func (s *Site) zone(t *testing.T, id string) Zone {
+	t.Helper()
+	for _, z := range s.Zones {
+		if z.ID == id {
+			return z
+		}
+	}
+	t.Fatalf("no zone %s", id)
+	return Zone{}
+}
+
+func columnPlaces(z Zone) []string {
+	var out []string
+	for _, c := range z.Columns {
+		out = append(out, c.Place)
+	}
+	return out
+}
+
+func ladderPlaces(st Strip) []string {
+	var out []string
+	for _, r := range st.Ladder {
+		out = append(out, r.Place)
+	}
+	return out
+}
+
+// checkShape holds for every site: each zone's columns cover its strips
+// once each, and each ladder starts at the strip, ends at everything and
+// grows.
+func checkShape(t *testing.T, s *Site) {
+	t.Helper()
+	for _, z := range s.Zones {
+		seen := map[int]string{}
+		for _, c := range z.Columns {
+			for _, k := range c.Strips {
+				if !slices.Contains(z.Strips, k) {
+					continue // a column that spans zones
+				}
+				if other, ok := seen[k]; ok {
+					t.Errorf("zone %s: strip %s is in columns %s and %s", z.ID, s.Strips[k].ID, other, c.Place)
+				}
+				seen[k] = c.Place
+			}
+		}
+		for _, k := range z.Strips {
+			if _, ok := seen[k]; !ok {
+				t.Errorf("zone %s: strip %s is in no column", z.ID, s.Strips[k].ID)
+			}
+		}
+	}
+	for k, st := range s.Strips {
+		lad := st.Ladder
+		if len(lad) < 2 || !lad[0].Strip || lad[0].Place != st.Place || !lad[len(lad)-1].Everything || lad[len(lad)-1].Place != s.Everything {
+			t.Errorf("strip %s: ladder %v", st.ID, ladderPlaces(st))
+			continue
+		}
+		if lad[0].Lights != st.Lights {
+			t.Errorf("strip %s: first rung has %d lights, the strip %d", st.ID, lad[0].Lights, st.Lights)
+		}
+		for i := 1; i < len(lad); i++ {
+			if lad[i].Lights <= lad[i-1].Lights {
+				t.Errorf("strip %s: rung %s (%d lights) after %s (%d)", st.ID, lad[i].Place, lad[i].Lights, lad[i-1].Place, lad[i-1].Lights)
+			}
+		}
+		if st.Zone != "" && !slices.ContainsFunc(lad, func(r Rung) bool { return r.Zone == st.Zone }) {
+			t.Errorf("strip %s: no rung for its zone %s in %v", st.ID, st.Zone, ladderPlaces(st))
+		}
+		if st.Controller < 0 || !slices.Contains(s.Controllers[st.Controller].Strips, k) {
+			t.Errorf("strip %s: controller %d does not list it", st.ID, st.Controller)
+		}
+	}
+	if s.Places[0].ID != s.Everything || !s.Places[0].Everything {
+		t.Errorf("first place %+v, want everything %s", s.Places[0], s.Everything)
+	}
+}
+
+// TestSiteFictional is the site with none of the new fields: a flat plan,
+// no cameras, no controller positions, no strip conditions.
+func TestSiteFictional(t *testing.T) {
+	s := siteOf(t, newSiteApp(t, "fictional"))
+	checkShape(t, s)
+	if s.Gen != 0 || s.Lights != 1084 || len(s.Strips) != 5 || len(s.Controllers) != 2 || s.Everything != "everything" {
+		t.Errorf("gen %d, %d lights, %d strips, %d controllers, everything %q", s.Gen, s.Lights, len(s.Strips), len(s.Controllers), s.Everything)
+	}
+	// The flat plan is the scene.
+	sc := s.Scene
+	if sc.Kind != "plan" || sc.URL != "scene?gen=0" || len(sc.Plans) != 1 || sc.Plans[0].URL != sc.URL || sc.Plans[0].Scale != 0.05 ||
+		sc.Plans[0].ViewBox[2] == 0 || len(sc.Layers) != 0 {
+		t.Errorf("scene %+v", sc)
+	}
+	if len(s.Cameras) != 0 {
+		t.Errorf("cameras %+v; the config names none", s.Cameras)
+	}
+	for _, c := range s.Controllers {
+		if c.At != nil {
+			t.Errorf("controller %s at %+v; nothing records where it is", c.ID, c.At)
+		}
+	}
+	for _, st := range s.Strips {
+		if st.Condition != ConditionWorking || !st.Drawn {
+			t.Errorf("strip %s: condition %s, drawn %v", st.ID, st.Condition, st.Drawn)
+		}
+	}
+	if got := columnPlaces(s.zone(t, "front")); !slices.Equal(got, []string{"shed", "yard", "porch"}) {
+		t.Errorf("front's columns %v", got)
+	}
+	if got := columnPlaces(s.zone(t, "porch")); !slices.Equal(got, []string{"porch"}) {
+		t.Errorf("porch's columns %v", got)
+	}
+	// The porch strip is the porch place and the porch zone; everything is
+	// the front zone.
+	porch := s.strip(t, "porch")
+	if porch.Place != "porch" || porch.Zone != "porch" || !slices.Equal(ladderPlaces(porch), []string{"porch", "everything"}) ||
+		porch.Ladder[0].Zone != "porch" || porch.Ladder[1].Zone != "front" || porch.Ladder[1].Name != "Everything" {
+		t.Errorf("porch %+v", porch)
+	}
+	eave := s.strip(t, "shed-eave")
+	if eave.Place != "run:shed-eave" || eave.Name != "Shed eave" || !slices.Equal(ladderPlaces(eave), []string{"run:shed-eave", "shed", "everything"}) {
+		t.Errorf("shed eave %s: ladder %v", eave.Place, ladderPlaces(eave))
+	}
+	// Places that are part of a strip are places, never columns or rungs.
+	for _, p := range s.Places {
+		if p.ID == "shed-north" && (!slices.Equal(p.Partial, []int{0}) || !slices.Equal(p.Zones, []string{"front"})) {
+			t.Errorf("shed-north %+v", p)
+		}
+	}
+	if s.DefaultTravel == "" || !slices.ContainsFunc(s.Travels, func(tr Travel) bool { return tr.ID == "front-sweep" && tr.Kind != "" }) {
+		t.Errorf("travels %+v, default %q", s.Travels, s.DefaultTravel)
+	}
+	if !slices.ContainsFunc(s.Patterns, func(p Pattern) bool { return p.ID == "solid" && len(p.Settings) > 0 && p.WLED != nil }) ||
+		len(s.CommonSettings) == 0 || len(s.Palettes) < 70 {
+		t.Errorf("%d patterns, %d common settings, %d palettes", len(s.Patterns), len(s.CommonSettings), len(s.Palettes))
+	}
+}
+
+// TestSiteLargeColumns checks the columns where places nest, overlap and
+// span zones.
+func TestSiteLargeColumns(t *testing.T) {
+	s := siteOf(t, newSiteApp(t, "fictional-large"))
+	checkShape(t, s)
+	for zone, want := range map[string][]string{
+		// Nested: the eave inside the shed, each gable inside the gables.
+		// Overlapping: "loft and ridge" overlaps the loft eave and the
+		// gables, so it is not a column.
+		"shed": {"shed-eave", "loft-eave", "shed-ridge", "east-gable", "west-gable", "shed-door", "shed-windows"},
+		// tower-crown (two rings, the spire and the beacon) overlaps the
+		// upper rings: the smaller wins, and the two rings left are a
+		// column each.
+		"tower": {"lower-rings", "tower-legs", "run:tower-ring-5", "run:tower-ring-6", "tower-crown"},
+		// The gates span both fence zones and are a column under each; the
+		// north fence spans them too but shares the north gate.
+		"west-fence": {"far-west-fence-sections-past-the-cart-gate", "all-gates", "run:west-fence-stretch", "run:fence-w7", "run:fence-w8"},
+		"east-fence": {"run:fence-e1", "run:fence-e2", "run:fence-e3", "run:fence-e4", "east-side", "all-gates"},
+		// "Under the porch roof" spans the shed (its door) and the porch,
+		// and overlaps the posts and hoops: not a column.
+		"porch":  {"porch-rail", "porch-steps", "porch-posts", "porch-hoops"},
+		"awning": {"awning-west", "run:awning-slat-5", "awning-east"},
+	} {
+		if got := columnPlaces(s.zone(t, zone)); !slices.Equal(got, want) {
+			t.Errorf("%s's columns\n got %v\nwant %v", zone, got, want)
+		}
+	}
+	gates := s.zone(t, "west-fence").Columns[1]
+	if gates.Name != "All gates" || len(gates.Strips) != 3 {
+		t.Errorf("gates column %+v", gates)
+	}
+	for _, p := range s.Places {
+		if p.ID == "all-gates" && !slices.Equal(p.Zones, []string{"west-fence", "east-fence"}) {
+			t.Errorf("all-gates is in zones %v", p.Zones)
+		}
+	}
+}
+
+// TestSiteLargeLadders checks ladders where places nest, overlap and span
+// zones.
+func TestSiteLargeLadders(t *testing.T) {
+	s := siteOf(t, newSiteApp(t, "fictional-large"))
+	for strip, want := range map[string][]string{
+		// Nested three deep, then a place that overlaps them.
+		"gable-east-south": {"run:gable-east-south", "east-gable", "shed-gables", "loft-and-ridge", "shed", "everything"},
+		// The strip is a place of its own; the south face holds it and part
+		// of the eave; the porch roof spans zones and is left out.
+		"shed-door": {"shed-door", "shed-south-face", "shed", "everything"},
+		// Two overlapping places, smallest first.
+		"tower-ring-7": {"run:tower-ring-7", "tower-crown", "upper-rings", "tower-rings", "tower", "everything"},
+		// Gates and the north fence span zones: from the arch straight to
+		// its zone.
+		"north-gate-arch": {"run:north-gate-arch", "west-fence", "everything"},
+		// The place "west side" is only part of this strip.
+		"west-fence-stretch": {"run:west-fence-stretch", "west-fence", "everything"},
+	} {
+		if got := ladderPlaces(s.strip(t, strip)); !slices.Equal(got, want) {
+			t.Errorf("%s's ladder\n got %v\nwant %v", strip, got, want)
+		}
+	}
+	door := s.strip(t, "shed-door")
+	if r := door.Ladder[0]; !r.Strip || r.Name != "Shed door" || r.Zone != "" {
+		t.Errorf("door's first rung %+v", r)
+	}
+	if r := door.Ladder[2]; r.Zone != "shed" || r.Name != "Shed" {
+		t.Errorf("door's zone rung %+v", r)
+	}
+}
+
+func TestSiteLargeConditionsAndScene(t *testing.T) {
+	s := siteOf(t, newSiteApp(t, "fictional-large"))
+	counts := map[string]int{}
+	for _, st := range s.Strips {
+		counts[st.Condition]++
+	}
+	if s.strip(t, "shed-eave-west").Condition != ConditionRepair || s.strip(t, "fence-w2").Condition != ConditionReplace ||
+		s.strip(t, "shed-door").Condition != ConditionNotWired || s.strip(t, "fence-w1").Condition != ConditionWorking {
+		t.Errorf("conditions %v", counts)
+	}
+	if counts[ConditionRepair] != 1 || counts[ConditionReplace] != 1 || counts[ConditionNotWired] <= counts[ConditionWorking] {
+		t.Errorf("conditions %v: most strips are not wired, one needs repair, one is to be replaced", counts)
+	}
+	sc := s.Scene
+	if sc.Kind != "model" || sc.URL != "scene?gen=0" || len(sc.Plans) != 0 || len(sc.Layers) == 0 {
+		t.Errorf("scene %+v", sc)
+	}
+	styled := 0
+	for _, ly := range sc.Layers {
+		if ly.Color != "" {
+			styled++
+		}
+	}
+	if styled == 0 {
+		t.Errorf("no scene layer carries the config's style: %+v", sc.Layers)
+	}
+	if len(s.Cameras) != 1 || s.Cameras[0].ID != "home" || len(s.Cameras[0].Direction) != 3 || s.Cameras[0].FOV != 35 {
+		t.Errorf("cameras %+v", s.Cameras)
+	}
+	placed := 0
+	for _, c := range s.Controllers {
+		if c.At != nil {
+			placed++
+		}
+	}
+	if len(s.Controllers) != 10 || placed == 0 {
+		t.Errorf("%d controllers, %d placed", len(s.Controllers), placed)
+	}
+}
+
+func TestCondition(t *testing.T) {
+	for in, want := range map[string]string{"": "working", "working": "working", "inop": "not_wired",
+		"repair": "repair", "replace": "replace", "planned": "not_wired"} {
+		if got := condition(in); got != want {
+			t.Errorf("condition(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestSiteEndpoint(t *testing.T) {
+	a := newSiteApp(t, "fictional")
+	srv := serve(t, a, Options{Files: built})
+	res, body := get(t, srv.URL+"/api/ui/v1/site")
+	var s Site
+	if res.StatusCode != http.StatusOK || res.Header.Get("Content-Type") != "application/json" || json.Unmarshal([]byte(body), &s) != nil || s.Gen != 0 || len(s.Strips) != 5 {
+		t.Fatalf("site: %d %s %.200s", res.StatusCode, res.Header.Get("Content-Type"), body)
+	}
+	tag := res.Header.Get("ETag")
+	if tag == "" || res.Header.Get("Cache-Control") != "no-cache" {
+		t.Errorf("caching headers %v", res.Header)
+	}
+	req, _ := http.NewRequest("GET", srv.URL+"/api/ui/v1/site?gen=0", nil)
+	req.Header.Set("If-None-Match", tag)
+	if res, err := http.DefaultClient.Do(req); err != nil || res.StatusCode != http.StatusNotModified {
+		t.Errorf("revalidating: %v %v", res, err)
+	}
+	if res, body := get(t, srv.URL+"/api/ui/v1/site?gen=3"); res.StatusCode != http.StatusConflict || !strings.Contains(body, `"gen_changed"`) {
+		t.Errorf("another generation: %d %s", res.StatusCode, body)
+	}
+	if res, body := get(t, srv.URL+"/api/ui/v1/site?gen=x"); res.StatusCode != http.StatusBadRequest || !strings.Contains(body, `"bad_request"`) {
+		t.Errorf("a bad generation: %d %s", res.StatusCode, body)
+	}
+	if res, err := http.Post(srv.URL+"/api/ui/v1/site", "application/json", nil); err != nil || res.StatusCode != http.StatusMethodNotAllowed {
+		t.Errorf("POST: %v %v", res, err)
+	}
+	// A reload makes a new generation; the old one is gone.
+	if _, err := a.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	if res, body := get(t, srv.URL+"/api/ui/v1/site?gen=1"); res.StatusCode != http.StatusOK || !strings.Contains(body, `"gen":1,`) ||
+		!strings.Contains(body, `"url":"scene?gen=1"`) {
+		t.Errorf("after a reload: %d %.200s", res.StatusCode, body)
+	}
+	if res, _ := get(t, srv.URL+"/api/ui/v1/site?gen=0"); res.StatusCode != http.StatusConflict {
+		t.Errorf("the old generation after a reload: %d", res.StatusCode)
+	}
+}
+
+// TestSiteIsJSONOfTheTypes checks that what is sent decodes into the
+// types, field for field: nothing is sent that the types do not name.
+func TestSiteIsJSONOfTheTypes(t *testing.T) {
+	for _, site := range []string{"fictional", "fictional-large"} {
+		s := siteOf(t, newSiteApp(t, site))
+		b, err := json.Marshal(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dec := json.NewDecoder(strings.NewReader(string(b)))
+		dec.DisallowUnknownFields()
+		var back Site
+		if err := dec.Decode(&back); err != nil {
+			t.Errorf("%s: %v", site, err)
+		}
+		// The only null is a controller's unrecorded position.
+		rest := strings.ReplaceAll(string(b), `"at":null`, "")
+		if i := strings.Index(rest, ":null"); i >= 0 {
+			t.Errorf("%s: a null: …%s…", site, rest[max(0, i-60):i+5])
+		}
+	}
+}

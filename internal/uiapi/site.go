@@ -1,0 +1,557 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package uiapi
+
+import (
+	"cmp"
+	"slices"
+	"strconv"
+
+	"github.com/jerejones/glowstack/internal/app"
+	"github.com/jerejones/glowstack/internal/config"
+	"github.com/jerejones/glowstack/internal/layout"
+	"github.com/jerejones/glowstack/internal/names"
+	"github.com/jerejones/glowstack/internal/render"
+)
+
+// Strip conditions (Strip.Condition). The scene model records a strip's
+// condition in its free-text status: "inop" is not wired yet, "repair"
+// needs repair and "replace" is to be replaced. A status Glowstack does
+// not know is read as not wired yet, as the live map hides it too.
+const (
+	ConditionWorking  = "working"
+	ConditionNotWired = "not_wired"
+	ConditionRepair   = "repair"
+	ConditionReplace  = "replace"
+)
+
+// condition reads a scene status.
+func condition(status string) string {
+	switch status {
+	case "", "working":
+		return ConditionWorking
+	case "repair":
+		return ConditionRepair
+	case "replace":
+		return ConditionReplace
+	default: // "inop", or anything else recorded
+		return ConditionNotWired
+	}
+}
+
+// buildSite makes the site document for v.
+func buildSite(v app.View, effects *render.Registry) *Site {
+	l := v.Layout
+	s := &Site{
+		Gen: v.Gen, Lights: len(l.Pixels), DefaultTravel: v.Mappings.Default,
+		Places: []Place{}, Zones: []Zone{}, Strips: []Strip{}, Controllers: []Controller{},
+		Travels: []Travel{}, Patterns: []Pattern{}, Palettes: []Palette{}, Cameras: []Camera{},
+		CommonSettings: settings(render.CommonParams),
+	}
+	g := newPlaceGraph(v.Config, l)
+	s.Places = g.places()
+	s.Everything = g.everything.id
+	s.Zones = g.zones()
+	s.Strips = g.strips()
+	for i, c := range l.Controllers {
+		cj := Controller{ID: c.ID, Name: names.Run(c.ID), First: c.Base, Lights: c.Pixels, Strips: []int{}}
+		for k := range l.Runs {
+			if l.Runs[k].Controller == i {
+				cj.Strips = append(cj.Strips, k)
+			}
+		}
+		for _, p := range l.Plans {
+			if p.IsScene() {
+				if sc := p.Scene.Controllers[c.ID]; sc != nil {
+					cj.At = &Point{X: sc.Point.X, Y: sc.Point.Y, Z: sc.Point.Z}
+				}
+			}
+		}
+		s.Controllers = append(s.Controllers, cj)
+	}
+	for _, id := range v.Mappings.IDs() {
+		mp, _ := v.Mappings.Get(id)
+		s.Travels = append(s.Travels, Travel{ID: id, Name: names.Humanize(id), Kind: mp.Kind})
+	}
+	for _, d := range effects.All() {
+		p := Pattern{ID: d.ID, Name: d.Name, Show: d.Extra != nil, Settings: settings(d.Params)}
+		if w := d.WLED; w != nil {
+			p.WLED = &WLEDEffect{FX: w.FX, Name: w.Name}
+		}
+		s.Patterns = append(s.Patterns, p)
+	}
+	for _, p := range v.Palettes.All() {
+		pj := Palette{ID: p.ID, Name: p.Name, Step: p.Step, Wrap: p.Wrap, Stops: []Stop{}}
+		if p.WLED >= 0 {
+			id := p.WLED
+			pj.WLED = &id
+		}
+		for _, st := range p.Stops {
+			pj.Stops = append(pj.Stops, Stop{At: st.At, Color: st.Color.String()})
+		}
+		s.Palettes = append(s.Palettes, pj)
+	}
+	if mv := v.Config.Settings.Map.View; mv != nil {
+		s.Cameras = append(s.Cameras, Camera{ID: "home", Name: "Home", From: mv.From, To: mv.To, Direction: mv.Direction, FOV: mv.FOV})
+	}
+	s.Scene = sceneInfo(v)
+	return s
+}
+
+// settings converts a parameter schema.
+func settings(ps []render.Param) []Setting {
+	out := make([]Setting, len(ps))
+	for i, p := range ps {
+		out[i] = Setting{Name: p.Name, Type: string(p.Type), Default: p.Default, Doc: p.Doc, Enum: p.Enum,
+			Min: p.Min, Max: p.Max}
+		if p.Type == render.TLength {
+			out[i].Measure = string(cmp.Or(p.Measure, render.MeasureFlow))
+		}
+		if len(p.Fields) > 0 {
+			out[i].Fields = settings(p.Fields)
+		}
+	}
+	return out
+}
+
+// sceneInfo says what GET /scene serves for v.
+func sceneInfo(v app.View) Scene {
+	l := v.Layout
+	sc := Scene{Kind: "none", Layers: []SceneLayer{}, Plans: []Plan{}, AutoRotate: v.Config.Settings.Map.AutoRotate}
+	url := "scene?gen=" + strconv.FormatUint(v.Gen, 10)
+	if i := sceneIndex(l); i >= 0 {
+		sc.Kind, sc.URL = "model", url
+		styles := v.Config.Settings.Map.Layers
+		for _, ly := range l.Plans[i].Scene.Layers {
+			st := styles[ly.Name]
+			sc.Layers = append(sc.Layers, SceneLayer{Name: ly.Name, Kind: ly.Kind, Color: st.Color, Opacity: st.Opacity, Visible: st.Visible})
+		}
+		return sc
+	}
+	for i, p := range l.Plans {
+		pj := Plan{URL: url + "&plan=" + strconv.Itoa(i), Scale: p.Scale, Z: p.Z}
+		if i == 0 {
+			pj.URL = url
+		}
+		if p.Drawing != nil {
+			pj.ViewBox = p.Drawing.ViewBox
+		}
+		sc.Plans = append(sc.Plans, pj)
+	}
+	if len(sc.Plans) > 0 {
+		sc.Kind, sc.URL = "plan", url
+	}
+	return sc
+}
+
+// sceneIndex is the index of the scene model in l.Plans, or -1.
+func sceneIndex(l *layout.Layout) int {
+	return slices.IndexFunc(l.Plans, func(p layout.Plan) bool { return p.IsScene() })
+}
+
+// placeGraph works out how the places, strips and zones relate, from
+// their lights.
+type placeGraph struct {
+	cfg   *config.Config
+	l     *layout.Layout
+	runs  []stripInfo
+	areas []*areaInfo // the named places, in config order
+	byID  map[string]*areaInfo
+	// zs are the config's zones, in order, with their areas' lights.
+	zs []zoneInfo
+	// everything is the place that is every strip: a named area with
+	// exactly those lights, or "all".
+	everything *areaInfo
+}
+
+type stripInfo struct {
+	run    *layout.Run
+	pixels []int32 // sorted
+}
+
+type areaInfo struct {
+	id     string
+	order  int     // config order; -1 for one made here
+	pixels []int32 // sorted
+	// per[k] is how many of strip k's lights it has.
+	per map[int]int
+	// whole is set when it is a union of whole strips.
+	whole bool
+}
+
+type zoneInfo struct {
+	cfg  *config.Zone
+	area *areaInfo
+}
+
+func newPlaceGraph(cfg *config.Config, l *layout.Layout) *placeGraph {
+	g := &placeGraph{cfg: cfg, l: l, byID: map[string]*areaInfo{}}
+	for i := range l.Runs {
+		a, _ := l.Area(layout.AreaRunPrefix + l.Runs[i].ID)
+		g.runs = append(g.runs, stripInfo{run: &l.Runs[i], pixels: a.Pixels})
+	}
+	for i, a := range l.Areas {
+		if names.InternalArea(a.ID) {
+			continue
+		}
+		ai := g.info(a.ID, i, a.Pixels)
+		g.areas = append(g.areas, ai)
+		g.byID[a.ID] = ai
+	}
+	all, _ := l.Area(layout.AreaAll)
+	for _, a := range g.areas {
+		if slices.Equal(a.pixels, all.Pixels) {
+			g.everything = a
+			break
+		}
+	}
+	if g.everything == nil {
+		g.everything = g.info(layout.AreaAll, -1, all.Pixels)
+	}
+	for i := range cfg.Zones {
+		z := &cfg.Zones[i]
+		a := g.byID[z.Area]
+		if a == nil { // a zone on a bookkeeping area
+			ar, _ := l.Area(z.Area)
+			a = g.info(z.Area, -1, ar.Pixels)
+		}
+		g.zs = append(g.zs, zoneInfo{cfg: z, area: a})
+	}
+	return g
+}
+
+func (g *placeGraph) info(id string, order int, pixels []int32) *areaInfo {
+	ai := &areaInfo{id: id, order: order, pixels: pixels, per: map[int]int{}, whole: true}
+	for _, p := range pixels {
+		if r := g.l.Pixels[p].Run; r >= 0 {
+			ai.per[int(r)]++
+		} else {
+			ai.whole = false // lights on no strip
+		}
+	}
+	for k, n := range ai.per {
+		if n != g.runs[k].run.Count {
+			ai.whole = false
+		}
+	}
+	return ai
+}
+
+// stripList is the strips a place has lights on, in strip order.
+func (a *areaInfo) stripList() []int {
+	out := make([]int, 0, len(a.per))
+	for k := range a.per {
+		out = append(out, k)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// holds reports whether a has every light of strip k.
+func (g *placeGraph) holds(a *areaInfo, k int) bool { return a.per[k] == g.runs[k].run.Count }
+
+// zoneOf is strip k's zone: the smallest zone it is wholly in (ties in
+// config order), or nil.
+func (g *placeGraph) zoneOf(k int) *zoneInfo {
+	var best *zoneInfo
+	for i := range g.zs {
+		z := &g.zs[i]
+		if g.holds(z.area, k) && (best == nil || len(z.area.pixels) < len(best.area.pixels)) {
+			best = z
+		}
+	}
+	return best
+}
+
+// zoneFor is the zone whose place is a, or nil.
+func (g *placeGraph) zoneFor(a *areaInfo) *zoneInfo {
+	for i := range g.zs {
+		if g.zs[i].area == a {
+			return &g.zs[i]
+		}
+	}
+	return nil
+}
+
+// name is what a place is called: "Everything", a zone's name, or its
+// id made into words.
+func (g *placeGraph) name(a *areaInfo) string {
+	if a == g.everything {
+		return "Everything"
+	}
+	if z := g.zoneFor(a); z != nil {
+		return names.Zone(z.cfg.ID, z.cfg.Device.Name)
+	}
+	return names.Humanize(a.id)
+}
+
+func (g *placeGraph) places() []Place {
+	list := []*areaInfo{g.everything}
+	for _, a := range g.areas {
+		if a != g.everything {
+			list = append(list, a)
+		}
+	}
+	out := make([]Place, 0, len(list))
+	for _, a := range list {
+		p := Place{ID: a.id, Name: g.name(a), Everything: a == g.everything, Lights: len(a.pixels),
+			Strips: a.stripList(), Partial: []int{}, Zones: []string{}}
+		if z := g.zoneFor(a); z != nil {
+			p.Zone = z.cfg.ID
+		}
+		for _, k := range p.Strips {
+			if !g.holds(a, k) {
+				p.Partial = append(p.Partial, k)
+			}
+		}
+		for _, z := range g.zs {
+			if overlaps(a.pixels, z.area.pixels) {
+				p.Zones = append(p.Zones, z.cfg.ID)
+			}
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+func (g *placeGraph) zones() []Zone {
+	cols := g.columns()
+	out := make([]Zone, 0, len(g.zs))
+	for _, z := range g.zs {
+		zj := Zone{ID: z.cfg.ID, Name: names.Zone(z.cfg.ID, z.cfg.Device.Name), Place: z.area.id, Travel: z.cfg.Mapping,
+			Strips: z.area.stripList(), Columns: []Column{}}
+		for _, c := range cols {
+			if firstIn(c.Strips, z.area.per) >= 0 {
+				zj.Columns = append(zj.Columns, c)
+			}
+		}
+		slices.SortStableFunc(zj.Columns, func(x, y Column) int {
+			return cmp.Compare(firstIn(x.Strips, z.area.per), firstIn(y.Strips, z.area.per))
+		})
+		out = append(out, zj)
+	}
+	return out
+}
+
+// columns divide the house's strips among the smallest named places, for
+// the stack's columns; each zone shows the ones with strips in it. The
+// candidates are the named places made of whole strips that hold none of
+// the zones they touch whole. Taken smallest first, a candidate is a
+// column unless it shares a strip with one already taken: places inside
+// one zone before places that span zones, then fewer strips, fewer
+// lights, config order. Each strip left over is a column of its own.
+// One division for the whole house means a place that spans zones is a
+// column under every zone it touches, or under none.
+func (g *placeGraph) columns() []Column {
+	type cand struct {
+		a     *areaInfo
+		spans bool
+	}
+	var cands []cand
+	for _, a := range g.areas {
+		if !a.whole || len(a.per) == 0 {
+			continue
+		}
+		c, keep := cand{a: a}, true
+		touched := 0
+		for _, z := range g.zs {
+			if !overlaps(a.pixels, z.area.pixels) {
+				continue
+			}
+			touched++
+			if subset(z.area.stripList(), a.stripList()) {
+				keep = false // it holds a whole zone: a zone or more, not a column
+			}
+		}
+		c.spans = touched > 1
+		if keep {
+			cands = append(cands, c)
+		}
+	}
+	slices.SortStableFunc(cands, func(x, y cand) int {
+		if x.spans != y.spans {
+			if x.spans {
+				return 1
+			}
+			return -1
+		}
+		return cmp.Or(cmp.Compare(len(x.a.per), len(y.a.per)), cmp.Compare(len(x.a.pixels), len(y.a.pixels)),
+			cmp.Compare(x.a.order, y.a.order))
+	})
+	taken := map[int]bool{}
+	var cols []Column
+	for _, c := range cands {
+		strips := c.a.stripList()
+		if slices.ContainsFunc(strips, func(k int) bool { return taken[k] }) {
+			continue
+		}
+		for _, k := range strips {
+			taken[k] = true
+		}
+		cols = append(cols, Column{Place: c.a.id, Name: g.name(c.a), Strips: strips})
+	}
+	for k := range g.runs {
+		if !taken[k] {
+			id, name := g.stripPlace(k)
+			cols = append(cols, Column{Place: id, Name: name, Strips: []int{k}})
+		}
+	}
+	return cols
+}
+
+// firstIn is the first of strips that is in the zone.
+func firstIn(strips []int, in map[int]int) int {
+	for _, k := range strips {
+		if in[k] > 0 {
+			return k
+		}
+	}
+	return -1
+}
+
+// stripPlace is the target that is exactly strip k, and its name: the
+// first named place with the same lights, or "run:<id>".
+func (g *placeGraph) stripPlace(k int) (string, string) {
+	for _, a := range g.areas {
+		if slices.Equal(a.pixels, g.runs[k].pixels) {
+			return a.id, g.name(a)
+		}
+	}
+	r := g.runs[k].run
+	return layout.AreaRunPrefix + r.ID, names.Run(r.ID)
+}
+
+func (g *placeGraph) strips() []Strip {
+	l := g.l
+	out := make([]Strip, 0, len(g.runs))
+	for k, si := range g.runs {
+		r := si.run
+		c := l.Controllers[r.Controller]
+		place, _ := g.stripPlace(k)
+		st := Strip{
+			ID: r.ID, Name: names.Run(r.ID), Place: place, Controller: r.Controller,
+			First: c.Base + int32(min(r.First, r.Last)), Last: c.Base + int32(max(r.First, r.Last)),
+			Reversed: r.Step < 0, Lights: r.Count, Length: r.Length, Condition: ConditionWorking,
+		}
+		for _, p := range si.pixels {
+			if l.Pixels[p].Dead {
+				st.Dead++
+			}
+		}
+		st.Drawn = len(si.pixels) > 0 && l.Pixels[si.pixels[0]].HasPlan()
+		if r.Plan >= 0 && r.PlanPath != nil && l.Plans[r.Plan].Scene != nil {
+			if sr := l.Plans[r.Plan].Scene.Runs[r.PlanPath.ID]; sr != nil {
+				st.Condition = condition(sr.Status)
+			}
+		}
+		z := g.zoneOf(k)
+		if z != nil {
+			st.Zone = z.cfg.ID
+		}
+		st.Ladder = g.ladder(k, z)
+		out = append(out, st)
+	}
+	return out
+}
+
+// ladder is strip k's ladder in zone z (nil for none): the strip, the
+// named places holding all of it (inside z, when it has one), the zone,
+// then everything, smallest first. Places with the same lights are one
+// rung, named for the zone, else the first named place, else the strip.
+func (g *placeGraph) ladder(k int, z *zoneInfo) []Rung {
+	type rung struct {
+		pixels []int32
+		places []*areaInfo // named places with these lights, config order
+		strip  bool
+	}
+	var rungs []*rung
+	add := func(pixels []int32, a *areaInfo, strip bool) {
+		for _, r := range rungs {
+			if slices.Equal(r.pixels, pixels) {
+				r.strip = r.strip || strip
+				if a != nil && !slices.Contains(r.places, a) {
+					r.places = append(r.places, a)
+				}
+				return
+			}
+		}
+		r := &rung{pixels: pixels, strip: strip}
+		if a != nil {
+			r.places = []*areaInfo{a}
+		}
+		rungs = append(rungs, r)
+	}
+	add(g.runs[k].pixels, nil, true)
+	for _, a := range g.areas {
+		if g.holds(a, k) && (z == nil || subset(a.pixels, z.area.pixels)) {
+			add(a.pixels, a, false)
+		}
+	}
+	if z != nil {
+		add(z.area.pixels, z.area, false)
+	}
+	add(g.everything.pixels, g.everything, false)
+	slices.SortStableFunc(rungs, func(x, y *rung) int { return cmp.Compare(len(x.pixels), len(y.pixels)) })
+
+	out := make([]Rung, 0, len(rungs))
+	for _, r := range rungs {
+		slices.SortStableFunc(r.places, func(x, y *areaInfo) int { return cmp.Compare(x.order, y.order) })
+		rj := Rung{Strip: r.strip, Lights: len(r.pixels), Also: []string{}}
+		var lead *areaInfo
+		for _, a := range r.places {
+			if zf := g.zoneFor(a); zf != nil && rj.Zone == "" {
+				rj.Zone, lead = zf.cfg.ID, a
+			}
+			if a == g.everything {
+				rj.Everything = true
+			}
+		}
+		if lead == nil && len(r.places) > 0 {
+			lead = r.places[0]
+		}
+		if lead != nil {
+			rj.Place, rj.Name = lead.id, g.name(lead)
+		} else {
+			rj.Place, rj.Name = g.stripPlace(k)
+		}
+		for _, a := range r.places {
+			if a != lead && a.order >= 0 {
+				rj.Also = append(rj.Also, a.id)
+			}
+		}
+		out = append(out, rj)
+	}
+	return out
+}
+
+// subset reports whether sorted a is a subset of sorted b.
+func subset[T cmp.Ordered](a, b []T) bool {
+	j := 0
+	for _, p := range a {
+		for j < len(b) && b[j] < p {
+			j++
+		}
+		if j == len(b) || b[j] != p {
+			return false
+		}
+	}
+	return true
+}
+
+// overlaps reports whether sorted a and b share an element.
+func overlaps[T cmp.Ordered](a, b []T) bool {
+	i, j := 0, 0
+	for i < len(a) && j < len(b) {
+		switch {
+		case a[i] == b[j]:
+			return true
+		case a[i] < b[j]:
+			i++
+		default:
+			j++
+		}
+	}
+	return false
+}

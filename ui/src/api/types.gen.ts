@@ -13,8 +13,170 @@ export interface ErrorReply {
   error: ErrorDetail;
 }
 
+export interface Site {
+  gen: number;
+  lights: number;
+  everything: string;
+  places: Place[] | null;
+  zones: Zone[] | null;
+  strips: Strip[] | null;
+  controllers: Controller[] | null;
+  travels: Travel[] | null;
+  default_travel: string;
+  patterns: Pattern[] | null;
+  common_settings: Setting[] | null;
+  palettes: Palette[] | null;
+  cameras: Camera[] | null;
+  scene: Scene;
+}
+
 export interface ErrorDetail {
   code: string;
   text: string;
   fix?: string;
+}
+
+export interface Place {
+  id: string;
+  name: string;
+  zone?: string;
+  everything?: boolean;
+  lights: number;
+  strips: number[] | null;
+  partial: number[] | null;
+  zones: string[] | null;
+}
+
+export interface Zone {
+  id: string;
+  name: string;
+  place: string;
+  travel?: string;
+  strips: number[] | null;
+  columns: Column[] | null;
+}
+
+export interface Strip {
+  id: string;
+  name: string;
+  place: string;
+  controller: number;
+  first: number;
+  last: number;
+  reversed?: boolean;
+  lights: number;
+  dead: number;
+  length: number;
+  condition: string;
+  drawn: boolean;
+  zone: string;
+  ladder: Rung[] | null;
+}
+
+export interface Controller {
+  id: string;
+  name: string;
+  first: number;
+  lights: number;
+  strips: number[] | null;
+  at: Point | null;
+}
+
+export interface Travel {
+  id: string;
+  name: string;
+  kind: string;
+}
+
+export interface Pattern {
+  id: string;
+  name: string;
+  show?: boolean;
+  settings: Setting[] | null;
+  wled?: WLEDEffect;
+}
+
+export interface Setting {
+  name: string;
+  type: string;
+  default?: unknown;
+  doc?: string;
+  enum?: string[];
+  min?: number;
+  max?: number;
+  measure?: string;
+  fields?: Setting[];
+}
+
+export interface Palette {
+  id: string;
+  name: string;
+  wled?: number;
+  stops: Stop[] | null;
+  step?: boolean;
+  wrap?: boolean;
+}
+
+export interface Camera {
+  id: string;
+  name: string;
+  from?: number[];
+  to?: number[];
+  direction?: number[];
+  fov: number;
+}
+
+export interface Scene {
+  kind: string;
+  url: string;
+  layers: SceneLayer[] | null;
+  plans: Plan[] | null;
+  auto_rotate?: boolean;
+}
+
+export interface Column {
+  place: string;
+  name: string;
+  strips: number[] | null;
+}
+
+export interface Rung {
+  place: string;
+  name: string;
+  also: string[] | null;
+  strip?: boolean;
+  zone?: string;
+  everything?: boolean;
+  lights: number;
+}
+
+export interface Point {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface WLEDEffect {
+  fx: number;
+  name: string;
+}
+
+export interface Stop {
+  at: number;
+  color: string;
+}
+
+export interface SceneLayer {
+  name: string;
+  kind: string;
+  color?: string;
+  opacity?: number;
+  visible?: boolean;
+}
+
+export interface Plan {
+  url: string;
+  view_box: number[];
+  scale: number;
+  z: number;
 }
