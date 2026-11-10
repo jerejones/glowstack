@@ -17,7 +17,7 @@
 // cli.mjs (a running instance, some routes, for the inner loop).
 
 import { availableParallelism } from 'node:os';
-import { focusState, hideText, inspect, showText, THRESHOLDS as T, worstBehind } from './inspect.mjs';
+import { focusState, hideTexts, inspect, showTexts, THRESHOLDS as T, worstBehind } from './inspect.mjs';
 
 /**
  * The widths, as plan 3.5 names them, each a fresh load. The phone widths
@@ -48,6 +48,16 @@ export const EDGE_SETTINGS = Object.freeze([
   { text: 1.3, motion: 'no-preference' },
 ]);
 
+/**
+ * The settings a route is also loaded under from the start, at measure.js's
+ * two widths: a screen that reads reduced motion or the text size once,
+ * as it starts, is seen this way and not by a setting changed in place.
+ */
+export const BOOT = Object.freeze([
+  { width: 390, setting: { text: 1.3, motion: 'reduce', fromLoad: true } },
+  { width: 1440, setting: { text: 1.3, motion: 'reduce', fromLoad: true } },
+]);
+
 /** The checks that fail the sweep, in the order the report lists them. contrastUnknown is information. */
 export const CHECKS = Object.freeze([
   ['failed', 'Did not load'],
@@ -57,6 +67,7 @@ export const CHECKS = Object.freeze([
   ['overlap', 'Overlapping siblings'],
   ['contrast', 'Low contrast'],
   ['behind', 'Low contrast over a gradient, image or canvas (read from the pixels behind it)'],
+  ['unreadColor', 'Text in a color the sweep cannot read'],
   ['faded', 'Faded text'],
   ['filtered', 'Text under a filter'],
   ['smallText', 'Text under 12 px'],
@@ -64,6 +75,7 @@ export const CHECKS = Object.freeze([
   ['targets', 'Small controls'],
   ['unnamed', 'Controls with no accessible name'],
   ['noFocusRing', 'Tab stops with no visible focus'],
+  ['motion', 'Moving under reduced motion'],
   ['restFonts', 'Font files outside the Latin set'],
 ]);
 
@@ -76,6 +88,7 @@ export function label(width, setting) {
   if (setting) {
     parts.push(Math.round(setting.text * 100) + '%');
     if (setting.motion === 'reduce') parts.push('reduced motion');
+    if (setting.fromLoad) parts.push('from load');
   }
   return parts.join(' · ');
 }
@@ -93,37 +106,91 @@ async function settle(page) {
 }
 
 /**
- * readBehind judges the texts inspect() could not (measure.js's "contrast
- * unknown"): each is made transparent, the rectangle its words cover is
- * screenshotted, and the text's color is checked against every pixel
- * there. Returns the ones under the threshold.
+ * readBehind judges the texts inspect() marked (measure.js's "contrast
+ * unknown", and text whose backdrop styles cannot be trusted): each is made
+ * transparent, the rectangle its words cover is screenshotted, and the
+ * text's color is checked against every pixel there, unrounded. Returns
+ * the ones under the threshold, and any it could not read, so a failed
+ * screenshot is a finding and never a pass or a lost page.
  */
 async function readBehind(page, marked) {
+  if (!marked.length) return [];
   const low = [];
-  for (const [id, item] of marked.entries()) {
-    const clip = await page.evaluate(hideText, id);
-    if (!clip) continue;
+  try {
+    const hidden = await page.evaluate(hideTexts);
+    if (hidden.shrunk || !hidden.any) {
+      await page.evaluate(showTexts);
+      return [];
+    }
     let png;
     try {
-      png = await page.screenshot({ clip });
+      // Hiding the caret costs a frame, and no text is drawn here anyway.
+      png = await page.screenshot({ caret: 'initial', scale: 'css' });
     } finally {
-      await page.evaluate(showText, { id });
+      await page.evaluate(showTexts);
     }
-    const seen = await page.evaluate(worstBehind, { png: png.toString('base64'), fg: item.fg });
-    if (seen && seen.ratio < item.need) low.push({ el: item.el, text: item.text, need: item.need, px: item.px, ...seen });
+    const items = marked.map((m, id) => ({ m, rect: hidden.rects[id] })).filter((x) => x.rect);
+    const read = await page.evaluate(worstBehind, { png: png.toString('base64'), width: hidden.width, height: hidden.height, items: items.map((x) => ({ rect: x.rect, fg: x.m.fg })) });
+    if (read.wrong) throw new Error('the screenshot was ' + read.wrong);
+    items.forEach(({ m }, i) => {
+      const r = read.seen[i];
+      if (r && r.ratio < m.need) low.push({ el: m.el, text: m.text, need: m.need, px: m.px, ...r, ratio: Math.floor(r.ratio * 100) / 100 });
+    });
+  } catch (e) {
+    const why = String(e.message).split('\n')[0].slice(0, 120);
+    for (const m of marked) low.push({ el: m.el, text: m.text, need: m.need, px: m.px, ratio: null, unread: why });
+    await page.evaluate(showTexts).catch(() => {});
   }
-  await page.evaluate(showText, { id: -1, all: true });
   return low;
+}
+
+/** Runs in the page: puts focus nowhere, before the start of the page or of an open modal sheet, so the next Tab is the first stop. */
+function focusStart() {
+  const modal = [...document.querySelectorAll('dialog')].reverse().find((d) => d.matches(':modal'));
+  const a = document.createElement('span');
+  a.tabIndex = -1;
+  a.setAttribute('data-sweep-anchor', '');
+  (modal ?? document.body).prepend(a);
+  a.focus({ preventScroll: true });
+}
+
+/** Runs in the page: removes focusStart's anchor; with blur, focus goes back to the page itself. */
+function focusDrop(blur) {
+  if (blur && document.activeElement) document.activeElement.blur();
+  for (const a of document.querySelectorAll('[data-sweep-anchor]')) a.remove();
+}
+
+/** Runs in the page: every scroll position, so the focus walk leaves the page as it found it. */
+function scrolls() {
+  const out = [];
+  for (const e of [document.scrollingElement, ...document.querySelectorAll('body *')]) {
+    if (e && (e.scrollTop || e.scrollLeft)) out.push([e, e.scrollTop, e.scrollLeft]);
+  }
+  return out;
 }
 
 /**
  * measureLoad loads one route at one width and measures it in every
- * setting. settleMs is measure.js's wait unless a test of a static page
- * shortens it. It returns { route, width, screens: [{ setting, …inspect }],
- * errors, restFonts, tabStops, noFocusRing, failed? }.
+ * setting, each with its own focus walk. settleMs is measure.js's wait
+ * unless a test of a static page shortens it. With boot, the page is
+ * loaded under that one setting from the start and measured in it alone.
+ * It returns { route, width, boot?, screens: [{ width, setting, …inspect,
+ * noFocusRing }], errors, restFonts, tabStops, failed? }; tabStops is the
+ * first walk's, at 100% with motion, as measure.js counts them.
  */
-export async function measureLoad(browser, base, route, w, { settings = SETTINGS, settleMs = T.settleMs, edges = true } = {}) {
-  const ctx = await browser.newContext({ viewport: { width: w.width, height: w.height }, hasTouch: w.touch, isMobile: w.touch });
+export async function measureLoad(browser, base, route, w, { settings = SETTINGS, settleMs = T.settleMs, edges = true, boot = null } = {}) {
+  const ctx = await browser.newContext({
+    viewport: { width: w.width, height: w.height }, hasTouch: w.touch, isMobile: w.touch,
+    ...(boot ? { reducedMotion: boot.motion } : {}),
+  });
+  if (boot) {
+    // The root size before the page's own scripts run; the root element may
+    // not exist yet when this does.
+    await ctx.addInitScript((s) => {
+      const set = () => document.documentElement && (document.documentElement.style.fontSize = `${s * 100}%`);
+      if (!set()) new MutationObserver((_, o) => { if (set()) o.disconnect(); }).observe(document, { childList: true });
+    }, boot.text);
+  }
   const page = await ctx.newPage();
   const errors = [];
   const fonts = [];
@@ -132,30 +199,15 @@ export async function measureLoad(browser, base, route, w, { settings = SETTINGS
   page.on('requestfailed', (r) => { if (!/ERR_ABORTED/.test(r.failure()?.errorText || '')) errors.push({ kind: 'request failed', text: r.url().replace(base, '') }); });
   page.on('response', (r) => { if (r.status() >= 400) errors.push({ kind: 'http ' + r.status(), text: r.url().replace(base, '') }); });
   page.on('request', (r) => { if (REST_FONT.test(r.url())) fonts.push({ text: r.url().replace(base, '') }); });
-  const entry = { route, width: w.width, screens: [], errors, restFonts: fonts, tabStops: 0, noFocusRing: [] };
-  try {
-    await page.goto(base + route, { waitUntil: 'load', timeout: 20_000 });
-    await page.waitForTimeout(settleMs); // let the first state and frames arrive, as measure.js does
-    const measure = async (width, minTarget, setting) => {
-      await page.emulateMedia({ reducedMotion: setting.motion });
-      await page.evaluate((s) => { document.documentElement.style.fontSize = s === 1 ? '' : `${s * 100}%`; }, setting.text);
-      await settle(page);
-      const screen = { width, setting, ...(await page.evaluate(inspect, { minTarget, T })) };
-      screen.behindRead = screen.behind.length;
-      screen.behind = await readBehind(page, screen.behind);
-      entry.screens.push(screen);
-    };
-    for (const setting of settings) await measure(w.width, w.minTarget, setting);
-    if (edges) {
-      for (const edge of w.edges ?? []) {
-        await page.setViewportSize({ width: edge.width, height: edge.height });
-        for (const setting of EDGE_SETTINGS) await measure(edge.width, edge.minTarget, setting);
-      }
-      await page.setViewportSize({ width: w.width, height: w.height });
-    }
-    await page.emulateMedia({ reducedMotion: 'no-preference' });
-    await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
-    await settle(page);
+  const entry = { route, width: w.width, screens: [], errors, restFonts: fonts, tabStops: 0, ...(boot ? { boot: true } : {}) };
+  let walks = 0;
+  const started = Date.now();
+  // The focus walk, as measure.js does it, from the start of the page. Its
+  // first run is measure.js's own; later ones start from focusStart() and
+  // put every scroll back, so the next setting is measured unscrolled.
+  const walk = async () => {
+    const before = await page.evaluateHandle(scrolls);
+    if (walks++ > 0) await page.evaluate(focusStart);
     const stops = [];
     for (let i = 0; i < T.tabStops; i++) {
       await page.keyboard.press('Tab');
@@ -164,12 +216,44 @@ export async function measureLoad(browser, base, route, w, { settings = SETTINGS
       if (stops.length && f.el === stops[0].el && f.text === stops[0].text) break; // wrapped around
       stops.push(f);
     }
-    entry.tabStops = stops.length;
-    entry.noFocusRing = stops.filter((s) => !s.shown).map(({ el, text }) => ({ el, text }));
+    await page.evaluate(focusDrop, true);
+    await page.evaluate((list) => {
+      for (const e of [document.scrollingElement, ...document.querySelectorAll('body *')]) if (e) { e.scrollTop = 0; e.scrollLeft = 0; }
+      for (const [e, top, left] of list) { e.scrollTop = top; e.scrollLeft = left; }
+    }, before);
+    await before.dispose();
+    return stops;
+  };
+  try {
+    await page.goto(base + route, { waitUntil: 'load', timeout: 20_000 });
+    await page.waitForTimeout(settleMs); // let the first state and frames arrive, as measure.js does
+    const measure = async (width, minTarget, setting) => {
+      await page.emulateMedia({ reducedMotion: setting.motion });
+      await page.evaluate((s) => { document.documentElement.style.fontSize = s === 1 ? '' : `${s * 100}%`; }, setting.text);
+      await settle(page);
+      const screen = { width, setting, ...(await page.evaluate(inspect, { minTarget, viewport: width, T })) };
+      screen.behindRead = screen.behind.length;
+      screen.behind = await readBehind(page, screen.behind);
+      const stops = await walk();
+      if (walks === 1) entry.tabStops = stops.length;
+      screen.noFocusRing = stops.filter((x) => !x.shown).map(({ el, text }) => ({ el, text }));
+      entry.screens.push(screen);
+    };
+    if (boot) await measure(w.width, w.minTarget, boot);
+    else {
+      for (const setting of settings) await measure(w.width, w.minTarget, setting);
+      if (edges) {
+        for (const edge of w.edges ?? []) {
+          await page.setViewportSize({ width: edge.width, height: edge.height });
+          for (const setting of EDGE_SETTINGS) await measure(edge.width, edge.minTarget, setting);
+        }
+      }
+    }
   } catch (e) {
     entry.failed = String(e.message).split('\n')[0].slice(0, 200);
   }
   await ctx.close();
+  entry.ms = Date.now() - started;
   return entry;
 }
 
@@ -197,21 +281,31 @@ export function parallel() {
  * sweep measures every route at every width. Routes are paths with the
  * mount ("/v2/looks"); base is the server. Resolves to { loads, ms, browser }.
  */
-export async function sweep(browser, base, routes, { widths = WIDTHS, settings = SETTINGS, jobs = parallel(), settleMs = T.settleMs, edges = true } = {}) {
+export async function sweep(browser, base, routes, { widths = WIDTHS, settings = SETTINGS, jobs = parallel(), settleMs = T.settleMs, edges = true, boots = BOOT } = {}) {
+  if (!routes.length) throw new Error('sweep: no routes to measure');
   const start = Date.now();
-  const tasks = routes.flatMap((route) => widths.map((w) => () => measureLoad(browser, base, route, w, { settings, settleMs, edges })));
+  const tasks = routes.flatMap((route) => [
+    ...widths.map((w) => () => measureLoad(browser, base, route, w, { settings, settleMs, edges })),
+    ...boots.map((b) => () => measureLoad(browser, base, route, WIDTHS.find((w) => w.width === b.width), { settleMs, boot: b.setting })),
+  ]);
   const loads = await pool(tasks, jobs);
   return { loads, ms: Date.now() - start, browser: 'Chromium ' + browser.version(), routes, widths: widths.map((w) => w.width), settings };
 }
 
-/** filterRoutes keeps the routes $SWEEP_ROUTES names: a comma list of paths, each exact or ending in * for a prefix, with or without the mount. */
+/**
+ * filterRoutes keeps the routes $SWEEP_ROUTES names: a comma list of
+ * paths, each exact or ending in * for a prefix, with or without the
+ * mount. Every item must match a route, so a typo fails instead of
+ * measuring nothing.
+ */
 export function filterRoutes(routes, spec, mount = '/v2/') {
-  if (!spec) return routes;
-  const want = spec.split(',').map((s) => s.trim()).filter(Boolean).map((s) => (s.startsWith(mount) ? s : mount + s.replace(/^\//, '')));
-  const keep = routes.filter((r) => want.some((w) => (w.endsWith('*') ? r.startsWith(w.slice(0, -1)) : r === w)));
-  const unknown = want.filter((w) => !w.endsWith('*') && !routes.includes(w));
-  if (unknown.length) throw new Error(`sweep: no such route: ${unknown.join(', ')} (scripts/routes.sh lists them)`);
-  return keep;
+  if (spec === undefined || spec === null) return routes;
+  const want = spec.split(',').map((x) => x.trim()).filter(Boolean).map((x) => (x.startsWith(mount) ? x : mount + x.replace(/^\//, '')));
+  if (!want.length) throw new Error(`sweep: the route list "${spec}" names no route`);
+  const hits = (w, r) => (w.endsWith('*') ? r.startsWith(w.slice(0, -1)) : r === w);
+  const unmatched = want.filter((w) => !routes.some((r) => hits(w, r)));
+  if (unmatched.length) throw new Error(`sweep: no route matches ${unmatched.join(', ')} (scripts/routes.sh lists them)`);
+  return routes.filter((r) => want.some((w) => hits(w, r)));
 }
 
 const who = (i) => `\`${i.el}\`${i.text ? ' "' + i.text + '"' : ''}`;
@@ -223,7 +317,11 @@ const DETAIL = {
   clipped: (i) => `${who(i)} needs ${i.needs} px, has ${i.has}${i.ellipsis ? ' (ends in an ellipsis)' : ''}`,
   overlap: (i) => `${who(i)} and ${i.with} overlap by ${i.by} px`,
   contrast: (i) => `${who(i)} ${i.ratio} to 1, needs ${i.need} (${i.color} on ${i.on}, ${i.px} px)`,
-  behind: (i) => `${who(i)} ${i.ratio} to 1 at its worst pixel, needs ${i.need} (${i.color} on ${i.on}, ${i.px} px)`,
+  behind: (i) => (i.ratio === null
+    ? `${who(i)} could not be read from pixels (${i.unread}); judge it by eye`
+    : `${who(i)} ${i.ratio} to 1 at its worst pixel, needs ${i.need} (${i.color} on ${i.on}, ${i.px} px)`),
+  unreadColor: (i) => `${who(i)} in ${i.color}`,
+  motion: (i) => `${who(i)} keeps moving (${i.name})`,
   faded: (i) => `${who(i)} at opacity ${i.opacity}` + (i.ratio === null ? ', contrast unknown' : `, ends at ${i.ratio} to 1 (${i.color} on ${i.on})${i.ratio < i.need ? ', needs ' + i.need : ''}`),
   filtered: (i) => `${who(i)} under filter: ${i.filter}`,
   smallText: (i) => `${who(i)} ${i.px} px`,
@@ -259,7 +357,6 @@ export function findings(result) {
     if (load.failed) add('failed', load.route, { text: load.failed }, loadAt);
     for (const e of load.errors) add('errors', load.route, e, loadAt);
     for (const f of load.restFonts) add('restFonts', load.route, f, loadAt);
-    for (const f of load.noFocusRing) add('noFocusRing', load.route, f, loadAt);
     for (const s of load.screens) {
       const at = { width: s.width, setting: s.setting };
       if (s.sideways) add('sideways', load.route, { pageWidth: s.pageWidth }, at);
@@ -315,9 +412,12 @@ function where(row, result) {
 export function summary(result) {
   const screens = result.loads.reduce((n, l) => n + l.screens.length, 0);
   const sec = Math.round(result.ms / 100) / 10;
-  const edges = [...new Set(result.loads.flatMap((l) => l.screens.map((x) => x.width)))].filter((w) => !result.widths.includes(w)).sort((a, b) => a - b);
+  const edges = [...new Set(result.loads.filter((l) => !l.boot).flatMap((l) => l.screens.map((x) => x.width)))].filter((w) => !result.widths.includes(w)).sort((a, b) => a - b);
+  const boots = [...new Set(result.loads.filter((l) => l.boot).map((l) => l.width))];
   return `sweep: ${result.routes.length} routes at ${result.widths.join(', ')} px (× ${result.settings.length} settings)` +
-    (edges.length ? ` and ${edges.join(', ')} px (100% and 130%)` : '') + `: ${screens} screens in ${sec} s, on ${result.browser}`;
+    (edges.length ? ` and ${edges.join(', ')} px (100% and 130%)` : '') +
+    (boots.length ? `, loaded at ${boots.join(' and ')} px under 130% and reduced motion` : '') +
+    `: ${screens} screens in ${sec} s, on ${result.browser}`;
 }
 
 /**
@@ -349,13 +449,13 @@ export function report(result) {
  */
 export function counts(result) {
   const n = (a) => (a ? a.length : 0);
-  return result.loads.map((l) => {
+  return result.loads.filter((l) => !l.boot).map((l) => {
     const s = l.screens.find((x) => x.width === l.width && x.setting.text === 1 && x.setting.motion === 'no-preference');
     if (!s) return { route: l.route, width: l.width, failed: l.failed ?? 'not measured' };
     return {
       route: l.route, width: l.width, errors: n(l.errors), sideways: s.sideways, clipped: n(s.clipped),
       contrast: n(s.contrast), textChecked: s.textChecked, contrastUnknown: s.contrastUnknown, behindRead: s.behindRead, behind: n(s.behind), smallText: n(s.smallText),
-      targets: n(s.targets), controls: s.controls, unnamed: n(s.unnamed), tabStops: l.tabStops, noFocusRing: n(l.noFocusRing),
+      targets: n(s.targets), controls: s.controls, unnamed: n(s.unnamed), tabStops: l.tabStops, noFocusRing: n(s.noFocusRing),
     };
   });
 }

@@ -37,7 +37,13 @@ if (!pw) {
   process.exit(2);
 }
 const mount = opt('mount', '/v2/');
-const routes = filterRoutes(await listRoutes(url, mount), opt('routes', process.env.SWEEP_ROUTES), mount);
+let routes;
+try {
+  routes = filterRoutes(await listRoutes(url, mount), opt('routes', process.env.SWEEP_ROUTES), mount);
+} catch (e) {
+  console.error(e instanceof Error ? e.message : e);
+  process.exit(2);
+}
 const browser = await chrome(pw);
 try {
   const result = await sweep(browser, url, routes);

@@ -46,6 +46,7 @@ test('every route passes the sweep at every width and setting', { skip, timeout:
     writeFileSync(process.env.SWEEP_OUT + '.md', markdown(result));
     writeFileSync(process.env.SWEEP_OUT + '.json', JSON.stringify(result, null, 2));
   }
+  assert.ok(result.loads.some((l) => l.screens.length), 'the sweep measured no screen');
   const text = report(result);
   console.log(text);
   assert.equal(findings(result).length, 0, '\n' + text);

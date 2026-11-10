@@ -29,9 +29,15 @@
 //   overlap     sibling elements whose text (or, for a control, whose box)
 //               overlaps
 //   behind      text whose contrast measure.js calls unknown (over a
-//               gradient, an image or a canvas), judged against the pixels
-//               actually behind it (read in sweep.mjs, with readBehind)
+//               gradient, an image or a canvas), or whose backdrop styles
+//               cannot be trusted (a color parse() cannot read, something
+//               painted between), judged against the pixels actually behind
+//               it (read in sweep.mjs); not text something else covers
+//               (behindCovered counts those)
 //   restFonts   (collected outside the page) a font file outside the Latin set
+//   unreadColor text in a color the browser gives in a form nothing here reads
+//   motion      under reduced motion, an animation still running outside
+//               [data-light]
 //
 // Every number is in THRESHOLDS; the functions below take it as an
 // argument and contain none of their own. thresholds.test.mjs fails if
@@ -62,6 +68,8 @@ export const THRESHOLDS = Object.freeze({
   scale: 0.99, //            a drawn-to-computed size ratio under this is scaled text
   overlapPx: 2, //           px both ways an overlap must exceed to count
   overlapShare: 0.25, //     and the share of the smaller box it must cover
+  // where across a text's box to look for something painted behind it
+  behindPoints: Object.freeze([Object.freeze([0.5, 0.5]), Object.freeze([0.1, 0.5]), Object.freeze([0.9, 0.5])]),
 });
 
 /**
@@ -71,7 +79,7 @@ export const THRESHOLDS = Object.freeze({
  * filtered, scaled, overlap, and behind: the texts marked with
  * data-sweep-behind for readBehind).
  */
-export function inspect({ minTarget, T }) {
+export function inspect({ minTarget, viewport, T }) {
   const visible = (e) => {
     const r = e.getBoundingClientRect();
     if (r.width < T.minBox || r.height < T.minBox) return false;
@@ -95,6 +103,32 @@ export function inspect({ minTarget, T }) {
     if (!m) return null;
     const p = m[1].split(/[,/ ]+/).filter(Boolean).map(parseFloat);
     return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 };
+  };
+  // The sweep's own: any color the browser computes, as channels. parse() is
+  // measure.js's and reads only rgb() and rgba(); Chrome gives color-mix()
+  // and the newer color spaces as color(srgb …) or keeps the function, and
+  // measure.js counts such text as "unknown" and checks nothing. Anything
+  // else is painted on a one-pixel canvas and read back. Null only when the
+  // browser itself cannot parse it.
+  const resolved = new Map();
+  const resolve = (str) => {
+    const known = parse(str);
+    if (known) return known;
+    if (resolved.has(str)) return resolved.get(str);
+    let c = null;
+    const m = /^color\(srgb\s+([-\d.e]+)\s+([-\d.e]+)\s+([-\d.e]+)(?:\s*\/\s*([-\d.e]+)(%?))?\)$/.exec(str);
+    if (m) {
+      const a = m[4] === undefined ? 1 : parseFloat(m[4]) / (m[5] ? 100 : 1);
+      c = { r: parseFloat(m[1]) * 255, g: parseFloat(m[2]) * 255, b: parseFloat(m[3]) * 255, a };
+    } else if (CSS.supports('color', str)) {
+      const g = new OffscreenCanvas(1, 1).getContext('2d');
+      g.fillStyle = str;
+      g.fillRect(0, 0, 1, 1);
+      const d = g.getImageData(0, 0, 1, 1).data;
+      c = { r: d[0], g: d[1], b: d[2], a: d[3] / 255 };
+    }
+    resolved.set(str, c);
+    return c;
   };
   const over = (top, under) => ({
     r: top.r * top.a + under.r * (1 - top.a), g: top.g * top.a + under.g * (1 - top.a),
@@ -132,6 +166,41 @@ export function inspect({ minTarget, T }) {
   };
   const hex = (c) => '#' + [c.r, c.g, c.b].map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
 
+  // The sweep's own: whether backdrop()'s answer can be trusted. It cannot
+  // when a background on the way is a color parse() could not read (it
+  // skips it as if transparent), or when something is painted between the
+  // text and the ancestor whose background backdrop() took: a canvas, an
+  // image, a video or an SVG that overlaps the words, or an element that
+  // is not an ancestor and has a background of its own (seen with
+  // elementsFromPoint, so not when it takes no pointer events). Then the
+  // text is read from pixels.
+  const untrusted = (e) => {
+    let stop = null;
+    for (let n = e; n && n.nodeType === 1; n = n.parentElement) {
+      const bg = getComputedStyle(n).backgroundColor;
+      const c = parse(bg), full = resolve(bg);
+      if (!c && full && full.a > 0) return true;
+      if (c && c.a === 1) { stop = n; break; }
+    }
+    const r = e.getBoundingClientRect();
+    for (const m of document.querySelectorAll('canvas, img, video, svg')) {
+      if (m.contains(e) || e.contains(m) || !visible(m)) continue;
+      const q = m.getBoundingClientRect();
+      const w = Math.min(q.right, r.right) - Math.max(q.left, r.left), h = Math.min(q.bottom, r.bottom) - Math.max(q.top, r.top);
+      if (w > 0 && h > 0 && w * h >= r.width * r.height * T.overlapShare) return true;
+    }
+    for (const [x, y] of T.behindPoints) {
+      for (const u of document.elementsFromPoint(r.left + r.width * x, r.top + r.height * y)) {
+        if (u === stop) break;
+        if (u.contains(e) || e.contains(u)) continue;
+        const us = getComputedStyle(u);
+        const c = resolve(us.backgroundColor);
+        if (us.backgroundImage !== 'none' || (c && c.a > 0)) return true;
+      }
+    }
+    return false;
+  };
+
   // The sweep's own: what a text pixel and the pixel beside it end up as
   // once every ancestor's opacity is applied. Each element is a group: its
   // background, then its content, faded by its opacity as one, over what
@@ -149,7 +218,7 @@ export function inspect({ minTarget, T }) {
     let bare = { r: 0, g: 0, b: 0, a: 0 };
     for (let n = e; n && n.nodeType === 1; n = n.parentElement) {
       const cs = getComputedStyle(n);
-      const bg = parse(cs.backgroundColor);
+      const bg = resolve(cs.backgroundColor);
       if (bg && bg.a > 0) { text = pmOver(text, pm(bg)); bare = pmOver(bare, pm(bg)); }
       const o = parseFloat(cs.opacity);
       if (o < 1) { text = scale(text, o); bare = scale(bare, o); }
@@ -171,9 +240,20 @@ export function inspect({ minTarget, T }) {
     return rects;
   };
 
+  // The sweep's own: whether something else is drawn over the words, such
+  // as a modal sheet over the screen it opened from. Pixels there are the
+  // cover's, not what is behind the words, so they are not read.
+  const covered = (e) => {
+    const r = e.getBoundingClientRect();
+    return T.behindPoints.some(([x, y]) => {
+      const top = document.elementFromPoint(r.left + r.width * x, r.top + r.height * y);
+      return top && !e.contains(top) && !top.contains(e);
+    });
+  };
+
   const out = {
     clipped: [], contrast: [], contrastUnknown: 0, textChecked: 0, smallText: [], targets: [], unnamed: [], controls: 0,
-    faded: [], filtered: [], scaled: [], overlap: [], behind: [],
+    faded: [], filtered: [], scaled: [], overlap: [], behind: [], behindCovered: 0, unreadColor: [], motion: [],
   };
   for (const e of document.querySelectorAll('body *')) {
     if (!ownText(e) || !visible(e)) continue;
@@ -212,8 +292,11 @@ export function inspect({ minTarget, T }) {
       }
     }
     const fg = parse(cs.color);
+    const fgAll = resolve(cs.color);
+    // A text color with alpha fades the words as an opacity does.
+    if (fgAll) fade *= fgAll.a;
     if (fade < T.fade) {
-      const end = fg && faded(e, fg);
+      const end = fgAll && faded(e, fgAll);
       out.faded.push({
         ...describe(e), opacity: Math.round(fade * 1000) / 1000, need,
         ratio: end ? Math.round(ratioOf(end.text, end.on) * 100) / 100 : null,
@@ -224,13 +307,19 @@ export function inspect({ minTarget, T }) {
     if (drawn < T.scale) out.scaled.push({ ...describe(e), px: size, drawn: Math.round(size * drawn * 100) / 100 });
 
     const bg = backdrop(e);
+    // The sweep's own: text measure.js cannot judge, or judges against the
+    // wrong background, is marked so sweep.mjs reads what is behind it from
+    // pixels. A color nobody can read is a finding, never a pass.
+    if (!fg || !bg || untrusted(e)) {
+      if (!fgAll) out.unreadColor.push({ ...describe(e), color: cs.color.slice(0, 80) });
+      else if (covered(e)) out.behindCovered++;
+      else {
+        e.setAttribute('data-sweep-behind', String(out.behind.length));
+        out.behind.push({ ...describe(e), fg: fgAll, need, px: size });
+      }
+    }
     if (!fg || !bg) {
       out.contrastUnknown++;
-      // The sweep's own: marked, so sweep.mjs can read what is behind it from pixels.
-      if (fg) {
-        e.setAttribute('data-sweep-behind', String(out.behind.length));
-        out.behind.push({ ...describe(e), fg, need, px: size });
-      }
       continue;
     }
     out.textChecked++;
@@ -285,11 +374,26 @@ export function inspect({ minTarget, T }) {
       }
     }
   }
+  // The sweep's own: under reduced motion nothing moves but the light. A
+  // running animation of an element outside [data-light] (the picture of
+  // the house and what shows light) is a finding. Motion a script drives
+  // frame by frame is not an animation and is not seen.
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    for (const a of document.getAnimations()) {
+      if (a.playState !== 'running') continue;
+      const t = a.effect && a.effect.target;
+      const el = t instanceof Element ? t : t && t.element;
+      if (!el || el.closest('[data-light]') || el.tagName === 'CANVAS' || !visible(el)) continue;
+      out.motion.push({ ...describe(el), name: a.animationName || a.transitionProperty || 'a script animation' });
+    }
+  }
+
   // measure.js compares with innerWidth. On a touch browser a page wider
   // than the window widens the layout viewport with it (up to five times),
-  // so innerWidth grows to match and a page up to that wide passes. The
-  // sweep compares with the window the user sees, which is stricter.
-  const view = Math.min(innerWidth, window.visualViewport ? visualViewport.width : innerWidth);
+  // or the browser shrinks the page to fit, and innerWidth and the visual
+  // viewport both grow to match, so a page up to that wide passes. The
+  // sweep compares with the window it asked for, which is stricter.
+  const view = Math.min(innerWidth, window.visualViewport ? visualViewport.width : innerWidth, viewport || innerWidth);
   return { ...out, sideways: document.scrollingElement.scrollWidth > view + T.sidewaysSlack, pageWidth: document.scrollingElement.scrollWidth };
 }
 
@@ -305,67 +409,80 @@ export function focusState() {
 }
 
 /**
- * hideText runs in the page: it makes one marked text, and everything in
- * it, transparent, and returns the rectangle its own text covers, so a
- * screenshot of that rectangle is what is behind the words. Null when the
- * text is off the window.
+ * hideTexts runs in the page: it makes every marked text, and everything
+ * in them, transparent, and returns the rectangle each one's own words
+ * cover (null for one off the window), so one screenshot of the window is
+ * what is behind all of them. With the page shrunk by a touch browser to
+ * fit (a sideways finding already) the screenshot's pixels no longer line
+ * up with the page's, and it returns { shrunk: true } instead.
  */
-export function hideText(id) {
-  const e = document.querySelector(`[data-sweep-behind="${id}"]`);
-  if (!e) return null;
-  let style = document.getElementById('sweep-hide');
-  if (!style) {
-    style = document.createElement('style');
-    style.id = 'sweep-hide';
-    style.textContent = '[data-sweep-hidden], [data-sweep-hidden] * { color: transparent !important; text-shadow: none !important; -webkit-text-stroke: 0 !important; transition: none !important; }';
-    document.head.append(style);
-  }
-  e.setAttribute('data-sweep-hidden', '');
-  let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
-  for (const n of e.childNodes) {
-    if (n.nodeType !== 3 || !n.textContent.trim()) continue;
-    const range = document.createRange();
-    range.selectNodeContents(n);
-    for (const q of range.getClientRects()) {
-      l = Math.min(l, q.left); t = Math.min(t, q.top); r = Math.max(r, q.right); b = Math.max(b, q.bottom);
+export function hideTexts() {
+  if (window.visualViewport && visualViewport.scale < 1) return { shrunk: true };
+  const style = document.createElement('style');
+  style.id = 'sweep-hide';
+  style.textContent = '[data-sweep-behind], [data-sweep-behind] * { color: transparent !important; text-shadow: none !important; -webkit-text-stroke: 0 !important; transition: none !important; }';
+  document.head.append(style);
+  const rects = {};
+  for (const e of document.querySelectorAll('[data-sweep-behind]')) {
+    let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
+    for (const n of e.childNodes) {
+      if (n.nodeType !== 3 || !n.textContent.trim()) continue;
+      const range = document.createRange();
+      range.selectNodeContents(n);
+      for (const q of range.getClientRects()) {
+        l = Math.min(l, q.left); t = Math.min(t, q.top); r = Math.max(r, q.right); b = Math.max(b, q.bottom);
+      }
     }
+    // Client rectangles are in the layout viewport; the screenshot is of the
+    // visual one, which a touch browser can leave narrower and scrolled.
+    const vv = window.visualViewport || { offsetLeft: 0, offsetTop: 0, width: innerWidth, height: innerHeight };
+    l = Math.max(0, Math.floor(l - vv.offsetLeft)); t = Math.max(0, Math.floor(t - vv.offsetTop));
+    r = Math.min(vv.width, Math.ceil(r - vv.offsetLeft)); b = Math.min(vv.height, Math.ceil(b - vv.offsetTop));
+    rects[e.getAttribute('data-sweep-behind')] = r - l >= 1 && b - t >= 1 ? { x: l, y: t, width: r - l, height: b - t } : null;
   }
-  l = Math.max(0, Math.floor(l)); t = Math.max(0, Math.floor(t));
-  r = Math.min(innerWidth, Math.ceil(r)); b = Math.min(innerHeight, Math.ceil(b));
-  return r - l >= 1 && b - t >= 1 ? { x: l, y: t, width: r - l, height: b - t } : null;
+  // The screenshot is of the whole visible window: a clipped one came back
+  // the wrong size after a touch browser's window was resized.
+  const vv = window.visualViewport || { width: innerWidth, height: innerHeight };
+  return { rects, any: Object.values(rects).some(Boolean), width: vv.width, height: vv.height };
 }
 
-/** showText runs in the page: it undoes hideText, and with all set, removes every mark. */
-export function showText({ id, all }) {
-  document.querySelector(`[data-sweep-behind="${id}"]`)?.removeAttribute('data-sweep-hidden');
-  if (all) {
-    for (const e of document.querySelectorAll('[data-sweep-behind]')) e.removeAttribute('data-sweep-behind');
-    document.getElementById('sweep-hide')?.remove();
-  }
+/** showTexts runs in the page: it undoes hideTexts and removes every mark. */
+export function showTexts() {
+  document.getElementById('sweep-hide')?.remove();
+  for (const e of document.querySelectorAll('[data-sweep-behind]')) e.removeAttribute('data-sweep-behind');
 }
 
 /**
- * worstBehind runs in the page: given a PNG of what is behind a text
- * (base64) and the text's color, it returns the lowest contrast the text
- * has over any pixel there, and that pixel.
+ * worstBehind runs in the page: given a PNG of the visible window with the
+ * marked texts hidden (base64), the window's size in CSS pixels, and each
+ * text's rectangle in it and its color, it returns for each the lowest contrast the text
+ * has over any pixel in its rectangle, and that pixel.
  */
-export async function worstBehind({ png, fg }) {
+export async function worstBehind({ png, width, height, items }) {
   const img = new Image();
   img.src = 'data:image/png;base64,' + png;
   await img.decode();
+  // A picture that is not the window's shape is not the window: say so, never guess.
+  if (Math.abs(img.width / width - img.height / height) > 0.02) return { wrong: `${img.width} x ${img.height} for a ${Math.round(width)} x ${Math.round(height)} window` };
   const c = new OffscreenCanvas(img.width, img.height);
   const g = c.getContext('2d');
   g.drawImage(img, 0, 0);
-  const d = g.getImageData(0, 0, img.width, img.height).data;
+  const k = img.width / width; // device pixels per CSS pixel
   const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
   const lum = (r, gg, b) => 0.2126 * f(r) + 0.7152 * f(gg) + 0.0722 * f(b);
-  let worst = Infinity, at = null;
-  for (let i = 0; i < d.length; i += 4) {
-    const r = fg.r * fg.a + d[i] * (1 - fg.a), gg = fg.g * fg.a + d[i + 1] * (1 - fg.a), b = fg.b * fg.a + d[i + 2] * (1 - fg.a);
-    const l1 = lum(r, gg, b), l2 = lum(d[i], d[i + 1], d[i + 2]);
-    const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
-    if (ratio < worst) { worst = ratio; at = [d[i], d[i + 1], d[i + 2]]; }
-  }
   const hex = (v) => Math.round(v).toString(16).padStart(2, '0');
-  return at ? { ratio: Math.round(worst * 100) / 100, on: '#' + at.map(hex).join(''), color: '#' + [fg.r, fg.g, fg.b].map(hex).join('') } : null;
+  return { seen: items.map(({ rect, fg }) => {
+    const x = Math.floor(rect.x * k), y = Math.floor(rect.y * k);
+    const w = Math.max(1, Math.min(img.width - x, Math.ceil(rect.width * k))), h = Math.max(1, Math.min(img.height - y, Math.ceil(rect.height * k)));
+    const d = g.getImageData(x, y, w, h).data;
+    let worst = Infinity, at = null;
+    for (let i = 0; i < d.length; i += 4) {
+      const r = fg.r * fg.a + d[i] * (1 - fg.a), gg = fg.g * fg.a + d[i + 1] * (1 - fg.a), b = fg.b * fg.a + d[i + 2] * (1 - fg.a);
+      const l1 = lum(r, gg, b), l2 = lum(d[i], d[i + 1], d[i + 2]);
+      const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+      if (ratio < worst) { worst = ratio; at = [d[i], d[i + 1], d[i + 2]]; }
+    }
+    // The ratio is returned whole: the caller compares, then rounds to show it.
+    return at ? { ratio: worst, on: '#' + at.map(hex).join(''), color: '#' + [fg.r, fg.g, fg.b].map(hex).join('') } : null;
+  }) };
 }

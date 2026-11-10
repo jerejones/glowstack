@@ -76,9 +76,9 @@ test('the in-page checks take every number from THRESHOLDS', () => {
   const src = readFileSync(new URL('./inspect.mjs', import.meta.url), 'utf8');
   const body = src.slice(src.indexOf('export function inspect'), src.indexOf('export function focusState'));
   // The numbers a check may write itself: 0, 1, 2 (counting, halves of a
-  // box), a radix, rounding, the WCAG luminance formula's constants and
+  // box, a regular expression's groups), a radix, rounding, the WCAG luminance formula's constants and
   // the color channels.
-  const allowed = new Set(['0', '1', '2', '3', '10', '16', '50', '80', '100', '160', '200', '255', '1000', '0.03928', '12.92', '0.055', '1.055', '2.4', '0.2126', '0.7152', '0.0722', '0.05', '1.2']);
+  const allowed = new Set(['0', '1', '2', '3', '4', '5', '10', '16', '50', '80', '100', '160', '200', '255', '1000', '0.03928', '12.92', '0.055', '1.055', '2.4', '0.2126', '0.7152', '0.0722', '0.05', '1.2']);
   const found = [...body.replace(/\/\/.*$/gm, '').matchAll(/(?<![\w.#])\d+(?:\.\d+)?(?![\w])/g)].map((m) => m[0]);
   const stray = [...new Set(found.filter((n) => !allowed.has(n)))];
   assert.deepEqual(stray, [], 'a number written into inspect() instead of THRESHOLDS');
