@@ -5,6 +5,7 @@
 package app
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -12,6 +13,7 @@ import (
 	"hash"
 	"math"
 	"runtime"
+	"sync"
 	"testing"
 	"time"
 
@@ -173,25 +175,62 @@ func TestParameterDragDrawsAsBefore(t *testing.T) {
 	}
 }
 
-// TestLongDragHoldsItsMemory: a chase, a firework, a gradient and a show
-// on the fictional site, their parameters changed 120 times a second for
-// five minutes of frames (36,000 changes), hold no more memory at the end
-// than after the first minute, once the history (5,000 changes) is full.
+// heldDrag is a look on the stack and a parameter dragged on it.
+type heldDrag struct {
+	layer stack.Layer
+	path  string
+	v     func(x float64) any
+}
+
+// heapOverDrag puts drags on a, changes their parameters in turn 120 times
+// a second and draws fps frames a second. It warms up for warm (so every
+// act of a show has played and the history is full), takes the heap with
+// nothing in flight (settledHeap), goes on for span and takes it again.
+func heapOverDrag(t *testing.T, a *App, c *clock.Manual, drags []heldDrag, fps int, warm, span time.Duration) (first, last uint64, changes int) {
+	t.Helper()
+	ids := make([]string, len(drags))
+	for i, d := range drags {
+		got, err := a.Stack.Push(journal.API, d.layer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[i] = got.ID
+	}
+	heap := func() uint64 { return settledHeap(t, a) }
+	k := 0
+	run := func(d time.Duration) {
+		per := 120 / fps // changes between frames
+		for range int(d.Seconds()) * fps {
+			for range per {
+				dr := drags[k%len(drags)]
+				v := dr.v(float64(k))
+				if _, err := a.Stack.Edit(journal.API, ids[k%len(drags)], func(l *stack.Layer) { setParam(l, dr.path, v) }); err != nil {
+					t.Fatal(err)
+				}
+				k++
+				c.Advance(time.Second / 120)
+			}
+			if err := a.RenderFrame(clock.Frame{Seq: uint64(k), Time: c.Now(), T: clock.Seconds(c.Now()), Dt: 1 / float64(fps)}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	run(warm)
+	first = heap()
+	run(span)
+	return first, heap(), k
+}
+
+// TestLongDragHoldsItsMemory: a gradient, a chase, a firework and a show
+// on the fictional site, their parameters changed 120 times a second with
+// a frame every three changes, hold no more memory after four more minutes
+// than once warm: the 60-second show has played once and half again, and
+// the history (5,000 changes) is full.
 func TestLongDragHoldsItsMemory(t *testing.T) {
 	long(t)
 	c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))
 	a := newFramer(t, c)
-	type drag struct {
-		id   string
-		path string
-		v    func(x float64) any
-	}
-	var drags []drag
-	for _, l := range []struct {
-		layer stack.Layer
-		path  string
-		v     func(x float64) any
-	}{
+	first, last, k := heapOverDrag(t, a.App, c, []heldDrag{
 		{stack.Layer{Target: "everything", Effect: "gradient", Params: map[string]any{"speed": "0.3 m/s"}},
 			"brightness", func(x float64) any { return 0.3 + 0.7*math.Abs(math.Sin(x/120)) }},
 		{stack.Layer{Target: "shed", Effect: "chase", Params: map[string]any{"tail": "1 m", "overlay": true}},
@@ -201,38 +240,84 @@ func TestLongDragHoldsItsMemory(t *testing.T) {
 			"speed", func(x float64) any { return fmt.Sprintf("%.4f m/s", 5+4*math.Sin(x/90)) }},
 		{stack.Layer{Target: "everything", Effect: "evening", Params: map[string]any{"opacity": 0.7}},
 			"comets.speed", func(x float64) any { return fmt.Sprintf("%.4f m/s", 2*math.Sin(x/150)) }},
-	} {
-		got, err := a.Stack.Push(journal.API, l.layer)
-		if err != nil {
-			t.Fatal(err)
-		}
-		drags = append(drags, drag{got.ID, l.path, l.v})
-	}
-	heap := func() uint64 { return settledHeap(t, a.App) }
-	k := 0
-	run := func(frames int) {
-		for range frames {
-			for range 3 {
-				d := drags[k%len(drags)]
-				v := d.v(float64(k))
-				if _, err := a.Stack.Edit(journal.API, d.id, func(l *stack.Layer) { setParam(l, d.path, v) }); err != nil {
-					t.Fatal(err)
-				}
-				k++
-				c.Advance(time.Second / 120)
-			}
-			if err := a.RenderFrame(clock.Frame{Seq: uint64(k), Time: c.Now(), T: clock.Seconds(c.Now()), Dt: 1.0 / 40}); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	run(60 * 40)
-	first := heap()
-	run(4 * 60 * 40)
-	last := heap()
-	t.Logf("heap after %d changes: %d kB; after %d: %d kB", 60*120, first/1024, k, last/1024)
+	}, 40, 90*time.Second, 4*time.Minute)
+	t.Logf("heap once warm: %d kB; after %d changes: %d kB", first/1024, k, last/1024)
 	if last > first+512*1024 {
 		t.Errorf("the heap grew from %d kB to %d kB over the drag", first/1024, last/1024)
+	}
+}
+
+// TestLargeDragHoldsItsMemory is TestLongDragHoldsItsMemory on the large
+// site, with its 120-second show of three acts: the warm-up is the whole
+// show and half a minute more, so every act's cues have been gathered
+// before the first reading (E2c review 1, N3). Frames are drawn four
+// times a second to keep the test short; changes still come 120 a second.
+// The bound is 2 MB of a heap of about 29 MB: the history's saves and the
+// effects' buffers move it by about 1 MB from one reading to the next.
+func TestLargeDragHoldsItsMemory(t *testing.T) {
+	long(t)
+	c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))
+	a := largeApp(t, c)
+	first, last, k := heapOverDrag(t, a, c, []heldDrag{
+		{stack.Layer{Target: "everything", Effect: "gradient", Params: map[string]any{"fade_in": "0s", "speed": "0.3 m/s", "span": "3 m"}},
+			"brightness", func(x float64) any { return 0.3 + 0.7*math.Abs(math.Sin(x/120)) }},
+		{stack.Layer{Target: "everything", Preset: "lighthouse-sweep", Params: map[string]any{"fade_in": "0s"}},
+			"speed", func(x float64) any { return fmt.Sprintf("%.4f m/s", 1.2*math.Cos(x/60)) }},
+		{stack.Layer{Target: "everything", Preset: "harbor-fireworks", Params: map[string]any{"fade_in": "0s"}},
+			"speed", func(x float64) any { return fmt.Sprintf("%.4f m/s", 5+4*math.Sin(x/90)) }},
+		{stack.Layer{Target: "everything", Effect: "night-market", Params: map[string]any{"fade_in": "0s", "opacity": 0.7}},
+			"act-2.sweep.speed", func(x float64) any { return fmt.Sprintf("%.4f m/s", 3*math.Sin(x/150)) }},
+	}, 4, 150*time.Second, 4*time.Minute)
+	t.Logf("heap once warm: %d kB; after %d changes: %d kB", first/1024, k, last/1024)
+	if last > first+2<<20 {
+		t.Errorf("the heap grew from %d kB to %d kB over the drag", first/1024, last/1024)
+	}
+}
+
+// TestDragWhileRendering: changes arrive from another goroutine while the
+// frame loop renders, as a phone's drag does, for a second, with a value
+// changed on one look and the place of another. It is short so that it
+// runs under -race, which the long drags skip (E2c review 1, N2).
+func TestDragWhileRendering(t *testing.T) {
+	a := newFramer(t, nil)
+	chase, err := a.Stack.Push(journal.API, stack.Layer{Target: "everything", Effect: "chase", Params: map[string]any{"tail": "1 m"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	show, err := a.Stack.Push(journal.API, stack.Layer{Target: "everything", Effect: "evening", Params: map[string]any{"opacity": 0.6}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	var wg sync.WaitGroup
+	var edits int
+	wg.Go(func() {
+		for k := 0; ctx.Err() == nil; k++ {
+			v := fmt.Sprintf("%.3f m/s", math.Cos(float64(k)/30))
+			if _, err := a.Stack.Edit(journal.API, chase.ID, func(l *stack.Layer) { setParam(l, "speed", v) }); err != nil {
+				t.Error(err)
+				return
+			}
+			place := []string{"shed", "yard", "porch"}[k%3]
+			if _, err := a.Stack.Edit(journal.API, show.ID, func(l *stack.Layer) { l.SetTarget(place) }); err != nil {
+				t.Error(err)
+				return
+			}
+			edits++
+			time.Sleep(time.Second / 240)
+		}
+	})
+	frames := 0
+	for ctx.Err() == nil {
+		if err := a.RenderFrame(a.Ticker.Next()); err != nil {
+			t.Fatal(err)
+		}
+		frames++
+	}
+	wg.Wait()
+	if edits < 10 || frames < 10 {
+		t.Errorf("%d changes and %d frames: the test shows nothing", edits, frames)
 	}
 }
 

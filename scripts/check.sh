@@ -100,7 +100,7 @@ mapfile -t pkgs < <(go list ./... | grep -v '/internal/compat$')
 run 'go test -race' go test -race "${pkgs[@]}"
 # Speed and parameter drags held for minutes skip under -race (internal/app
 # long).
-run 'speed drags' go test -run 'TestDragAboutZero|TestFingerForMinutes|TestLaterLapsDrawTheLookAsItIs|TestSlowSwings|TestLongLivedFireworks|TestParameterDragDrawsAsBefore|TestLongDragHoldsItsMemory' ./internal/app
+run 'speed drags' go test -run 'TestDragAboutZero|TestFingerForMinutes|TestLaterLapsDrawTheLookAsItIs|TestSlowSwings|TestLongLivedFireworks|TestParameterDragDrawsAsBefore|TestLongDragHoldsItsMemory|TestLargeDragHoldsItsMemory' ./internal/app
 run 'compatibility test' go test -race -count=1 ./internal/compat
 if compgen -G 'internal/mapview/*_test.js' >/dev/null; then
   run 'old page: Node tests' node --test internal/mapview/*_test.js
