@@ -136,8 +136,6 @@ func (d *Devices) Service() app.Service {
 			adv.set(d.adverts())
 			defer adv.close()
 		}
-		tick := time.NewTicker(time.Second)
-		defer tick.Stop()
 		for {
 			select {
 			case <-ctx.Done():
@@ -151,8 +149,6 @@ func (d *Devices) Service() app.Service {
 			case <-d.changed:
 				// Let a burst of changes (a slider drag) settle.
 				time.Sleep(20 * time.Millisecond)
-			case <-tick.C:
-				// Picks up brightness set through the native API.
 			}
 			d.push()
 		}
@@ -167,6 +163,9 @@ func (d *Devices) init(a *app.App) {
 	d.pmt = d.started.Unix()
 	d.loadSaved()
 	a.Stack.OnChange(d.signal)
+	// Brightness set anywhere (the native API, another device) reaches
+	// the websocket clients at once.
+	a.OnBrightness(func(app.BrightnessEvent) { d.signal() })
 	a.OnReload(func() {
 		select {
 		case d.reload <- struct{}{}:
