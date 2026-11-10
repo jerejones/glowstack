@@ -13,7 +13,8 @@
 #   license headers, the front end's dependency limit (exactly the four
 #   runtime and six dev dependencies, nothing else imported), type check,
 #   unit tests, build and first-load budget, go vet, go test -race
-#   (python-wled and the compatibility test against v1-ui-final included),
+#   (python-wled included), the compatibility test against v1-ui-final
+#   (always uncached),
 #   the old page's Node tests, and the end-to-end tests.
 #
 # Its last line says what it skipped and, separately, what is not
@@ -81,7 +82,11 @@ if git rev-parse --quiet --verify refs/tags/v1-ui-final >/dev/null; then
 else
   skipped+=('compatibility test (no v1-ui-final tag; git fetch --tags)')
 fi
-run 'go test -race' go test -race ./...
+# internal/compat builds both binaries in a subprocess, so Go's test cache
+# can't see a change to the code it tests: it always runs uncached.
+mapfile -t pkgs < <(go list ./... | grep -v '/internal/compat$')
+run 'go test -race' go test -race "${pkgs[@]}"
+run 'compatibility test' go test -race -count=1 ./internal/compat
 if compgen -G 'internal/mapview/*_test.js' >/dev/null; then
   run 'old page: Node tests' node --test internal/mapview/*_test.js
 fi
