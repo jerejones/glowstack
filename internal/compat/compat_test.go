@@ -8,6 +8,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -21,6 +22,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 )
 
 // OldTag is the last release before the new interface's engine work.
@@ -34,7 +37,8 @@ const RequireEnv = "GLOWSTACK_REQUIRE_COMPAT"
 //
 //   - every /api/v1 reply, every WLED device reply and glowctl's output
 //     are the same (once times, seeds and other values that differ from
-//     run to run are set aside);
+//     run to run are set aside), and so are the live map's /api/map/
+//     replies and the frames its websocket sends (see liveMap);
 //   - the old binary, started on the data folder the new one wrote, reads
 //     it all: the same layers, brightness, saved presets and WLED state,
 //     with nothing dropped and no warning;
@@ -55,6 +59,7 @@ func TestOldBinary(t *testing.T) {
 	// The same requests against each, from an equal start.
 	n := start(t, newBin, config, newData)
 	newReplies := script(t, n, newBin)
+	newReplies = append(newReplies, liveMap(t, n)...)
 	newLayers := n.get(t, "/api/v1/layers")
 	newBri := n.get(t, "/api/v1/brightness")
 	// glowctl from the old tree against the new server, too.
@@ -64,6 +69,7 @@ func TestOldBinary(t *testing.T) {
 
 	o := start(t, oldBin, config, oldData)
 	oldReplies := script(t, o, oldBin)
+	oldReplies = append(oldReplies, liveMap(t, o)...)
 	o.stop(t)
 
 	t.Logf("%d replies compared; for example:\n%s\n%s", len(newReplies), newReplies[1], newReplies[len(newReplies)-2])
@@ -403,6 +409,102 @@ func script(t *testing.T, s *server, bin string) []string {
 	}
 	api("GET", "/api/v1/layers", "")
 	return out
+}
+
+// liveMap reads what the old page reads from /api/map/ once script has
+// run: its JSON replies, the plan, and frames from its websocket for three
+// subscriptions. The looks on by then are solid, so once their fades end
+// the frames hold still; a frame is recorded when three in a row carry the
+// same pixels. The frame number and time in its header differ from run to
+// run and are left out.
+func liveMap(t *testing.T, s *server) []string {
+	t.Helper()
+	var out []string
+	// The WLED device's chase is on top of the shed and the porch: cover
+	// it with still looks while the map is read, and take them off after.
+	for _, body := range []string{
+		`{"id": "compat-shed", "target": "shed", "effect": "solid", "params": {"color": "#40a0ff"}}`,
+		`{"id": "compat-porch", "target": "porch", "effect": "solid", "params": {"color": "#a040ff/40"}}`,
+	} {
+		if code, reply := s.do(t, s.api, "POST", "/api/v1/layers", body); code != http.StatusCreated && code != http.StatusOK {
+			t.Fatalf("POST /api/v1/layers %s → %d %s", body, code, reply)
+		}
+	}
+	defer func() {
+		for _, id := range []string{"compat-shed", "compat-porch"} {
+			if code, reply := s.do(t, s.api, "DELETE", "/api/v1/layers/"+id, ""); code != http.StatusNoContent {
+				t.Fatalf("DELETE /api/v1/layers/%s → %d %s", id, code, reply)
+			}
+		}
+	}()
+	time.Sleep(time.Second) // the fades
+	for _, path := range []string{"/api/map/geometry", "/api/map/plans/0", "/api/map/plans/9",
+		"/api/map/mappings/front-sweep", "/api/map/pixels/5", "/api/map/pixels/700?show=house",
+		"/api/map/pixels/99999", "/api/map/power", "/api/map/preview", "/api/map/preview/layers"} {
+		code, reply := s.do(t, s.api, "GET", path, "")
+		out = append(out, fmt.Sprintf("GET %s → %d %s", path, code, normalizeMap(reply)))
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	c, _, err := websocket.Dial(ctx, "ws://"+s.api+"/api/map/ws", nil)
+	if err != nil {
+		t.Fatalf("live map websocket: %v", err)
+	}
+	defer c.CloseNow()
+	c.SetReadLimit(1 << 24)
+	for _, sub := range []string{"", `{"areas": ["porch", "shed"], "fps": 5}`, `{"show": "house"}`} {
+		if sub != "" {
+			if err := c.Write(ctx, websocket.MessageText, []byte(sub)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var subscribed string
+		for subscribed == "" {
+			typ, b, err := c.Read(ctx)
+			if err != nil {
+				t.Fatalf("live map websocket, subscription %q: %v", sub, err)
+			}
+			if typ == websocket.MessageText {
+				subscribed = normalizeMap(string(b))
+			}
+		}
+		var last []byte
+		same := 0
+		for same < 3 {
+			typ, b, err := c.Read(ctx)
+			if err != nil {
+				t.Fatalf("live map websocket, subscription %q: no steady frame: %v", sub, err)
+			}
+			if typ != websocket.MessageBinary || len(b) < 16 {
+				t.Fatalf("live map websocket, subscription %q: unexpected %v message %q", sub, typ, b)
+			}
+			if last != nil && bytes.Equal(b[16:], last[16:]) && bytes.Equal(b[:4], last[:4]) {
+				same++
+			} else {
+				same = 1
+			}
+			last = b
+		}
+		out = append(out, fmt.Sprintf("ws %s → %s; frame header %x, %d bytes of pixels, sha256 %x",
+			sub, subscribed, last[:4], len(last)-16, sha256.Sum256(last[16:])))
+	}
+	return out
+}
+
+// normalizeMap is normalize, with the live map's frame number and its
+// preview clock's times set aside too.
+func normalizeMap(s string) string {
+	var v map[string]any
+	if json.Unmarshal([]byte(s), &v) == nil {
+		for _, k := range []string{"frame", "t", "house_t", "offset"} {
+			if _, ok := v[k]; ok {
+				v[k] = "…"
+			}
+		}
+		b, _ := json.Marshal(v)
+		s = string(b)
+	}
+	return normalize(s)
 }
 
 // ctlOutput runs read-only glowctl commands from bin against api.

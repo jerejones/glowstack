@@ -59,7 +59,7 @@ health checks); the HTTP server carries the control API and the live map.
 | `internal/uiapi` | The new web UI (see "The new UI" below): the page at `/v2/`, embedded from `static/app` (the build of `ui/`), with `<base href>` and the API meta tag rewritten per path; the UI API under `/api/ui/v1/`. `types.go` holds every wire type. |
 | `internal/uiapi/tsgen` | Writes `types.go` as TypeScript to `ui/src/api/types.gen.ts` (`go run ./internal/uiapi/tsgen`); its test fails when the file is stale. |
 | `ui/` | The new UI's front end: Vite, React 19, strict TypeScript. Not Go: `ui/go.mod` is an empty module so the Go tools never walk `node_modules`. |
-| `internal/compat` | Tests only: this build against one built from tag `v1-ui-final` (API, WLED and glowctl replies; each reads the other's data folder). |
+| `internal/compat` | Tests only: this build against one built from tag `v1-ui-final` (API, WLED and glowctl replies, the live map's replies and frames; each reads the other's data folder). |
 | `cmd/glowstack` | The program: `--config`, `--data`, `--fps`, `--check`, `--http` (default `:8080`), `--output` (`all`, `none` or ids; default `none`, or `all` with `--loopback`), `--loopback=PORT`, `--wled-bind` (move the WLED devices, e.g. `127.0.0.1:0`; `off` for none), `--mdns`; `glowstack ctl …` runs the client. SIGHUP reloads the config. |
 | `cmd/glowctl` | The client on its own. |
 | `cmd/fakewled` | Fake controllers on loopback, from flags, a YAML list or a Glowstack config folder. `--skip` leaves named fakes unstarted; `--stoppable` names fakes that SIGUSR1 stops and SIGUSR2 starts again. |
