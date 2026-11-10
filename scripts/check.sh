@@ -13,8 +13,8 @@
 #   license headers, the front end's dependency limit (exactly the four
 #   runtime and six dev dependencies, nothing else imported), type check,
 #   unit tests, build and first-load budget, go vet, go test -race
-#   (python-wled included), the old page's Node tests, and the end-to-end
-#   tests.
+#   (python-wled and the compatibility test against v1-ui-final included),
+#   the old page's Node tests, and the end-to-end tests.
 #
 # Its last line says what it skipped and, separately, what is not
 # installed. Nothing should be skipped in a review run:
@@ -23,6 +23,9 @@
 #                (e.g. /usr/local/lib/node_modules/@playwright/cli/node_modules/playwright)
 #   python-wled  python3 -m venv /tmp/pywled-venv && /tmp/pywled-venv/bin/pip install wled
 #                (or GLOWSTACK_PYWLED_PYTHON, as internal/wled/pywled_test.go finds it)
+#   v1-ui-final  the git tag internal/compat builds the last release from
+#                (git fetch --tags); with it, the test is required
+#                (GLOWSTACK_REQUIRE_COMPAT=1), so it can't skip quietly
 #
 # WebKit is optional: where Playwright has it installed, the end-to-end
 # tests run a smoke test in it too.
@@ -72,6 +75,12 @@ run 'front end: build' npm --prefix ui run --silent build -- --logLevel warn
 run 'front end: first-load budget' node ui/tools/first-load.ts
 run 'go vet' go vet ./...
 have_pywled || skipped+=('python-wled (no python with python-wled; see the top of this script)')
+# internal/compat's OldTag.
+if git rev-parse --quiet --verify refs/tags/v1-ui-final >/dev/null; then
+  export GLOWSTACK_REQUIRE_COMPAT=1
+else
+  skipped+=('compatibility test (no v1-ui-final tag; git fetch --tags)')
+fi
 run 'go test -race' go test -race ./...
 if compgen -G 'internal/mapview/*_test.js' >/dev/null; then
   run 'old page: Node tests' node --test internal/mapview/*_test.js

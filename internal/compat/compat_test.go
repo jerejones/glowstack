@@ -42,8 +42,8 @@ const RequireEnv = "GLOWSTACK_REQUIRE_COMPAT"
 //
 // It needs git and the tag. Without them (a shallow clone, a tarball) it's
 // skipped (as it is with -short), unless $GLOWSTACK_REQUIRE_COMPAT is 1,
-// when it runs and a missing tag is a failure: scripts/check.sh should set
-// it.
+// when it runs and a missing tag is a failure: scripts/check.sh sets it
+// when the tag is there.
 func TestOldBinary(t *testing.T) {
 	if testing.Short() && os.Getenv(RequireEnv) != "1" {
 		t.Skip("-short")

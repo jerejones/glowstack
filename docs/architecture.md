@@ -516,7 +516,7 @@ Numbered by slice, so slices built side by side never collide.
 
 ### Who changed what (slice E1)
 
-- E1.1. **`journal.By` is passed, never defaulted.** Every stack, brightness
+- **E1.1. `journal.By` is passed, never defaulted.** Every stack, brightness
   and library mutation takes one as its first argument, so a new path
   can't forget to say who it is. The native API records `api`, or `cli`
   when the User-Agent starts with `glowctl` (`journal.CLIUserAgent`,
@@ -530,7 +530,7 @@ Numbered by slice, so slices built side by side never collide.
   its own; looks a start can't restore are `system` "Glowstack". The live
   map's preview and promote (`/api/map`) are a `screen` without a session;
   the old page's other changes go through `/api/v1` and are `api`.
-- E1.2. **Nothing the old program reads changes schema.** Who last changed a
+- **E1.2. Nothing the old program reads changes schema.** Who last changed a
   layer is kept in `state.json` beside the layer's own fields
   (`changed_by`, `changed_at`), which older binaries ignore; the layer's
   own JSON, which `/api/v1` embeds, is unchanged. Who set each dimmer is
@@ -539,7 +539,7 @@ Numbered by slice, so slices built side by side never collide.
   Glowstack changed it), the setter is dropped on load. A missing or
   unreadable `dimmers.json` or `history.json` is a warning and starts
   empty: they're records, and must never stop the lights.
-- E1.3. **The history is bounded** to seven days and 5,000 entries, trimmed
+- **E1.3. The history is bounded** to seven days and 5,000 entries, trimmed
   on every record and load. Its `seq` survives restarts. Restoring
   `state.json` at start is not recorded, but what it drops is (`expire`
   for a lifetime that ended while the program was off, `drop` for a look
@@ -547,20 +547,22 @@ Numbered by slice, so slices built side by side never collide.
   (calibration) layers, whose pattern moves with every nudge; their
   stack events still carry `calibration`. Setting a dimmer to the level
   it has is not a change.
-- E1.4. **`Stack.PutBack`** puts a taken-off layer back exactly (id, owner,
+- **E1.4. `Stack.PutBack`** puts a taken-off layer back exactly (id, owner,
   seed, creation time, lifetime) directly above the layer that was
   beneath it, or above as many live layers as were beneath it if that
   one is gone, and always below calibration's layers. A copy still
   fading out gives way to it.
-- E1.5. **The WLED devices' one-second tick is gone**, replaced by
+- **E1.5. The WLED devices' one-second tick is gone**, replaced by
   `App.OnBrightness`.
-- E1.6. **`Reinstate` (the API's undo) stamps only what it changes.** A
+- **E1.6. `Reinstate` (the API's undo) stamps only what it changes.** A
   live layer already as the snapshot has it keeps who changed it last,
   even if it moves in the order; layers it puts back or changes are by
   the undoer. Its event lists those, and the layers it takes off.
-- E1.7. **`internal/compat` can be required.** It skips without git or the
-  `v1-ui-final` tag, and with `-short`; `GLOWSTACK_REQUIRE_COMPAT=1` makes
-  both a failure, for the full checks. It sets aside values that differ
+- **E1.7. `internal/compat` can be required.** It skips without git or the
+  `v1-ui-final` tag, and with `-short`. With `GLOWSTACK_REQUIRE_COMPAT=1`
+  it runs even with `-short`, and a missing tag is a failure;
+  `scripts/check.sh` sets it when the tag is there, and lists the test as
+  skipped when it isn't. It sets aside values that differ
   from run to run (times, seeds, ids, the frame loop's measures and the
   current drawn, `pwr`), and compares WLED state after a fresh start of
   each binary, since a segment's look while off is kept only in memory.
