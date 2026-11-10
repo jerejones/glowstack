@@ -192,3 +192,17 @@
 .taskDemo {
   max-width: 480px;
 }
+
+.colorName,
+.wLine {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.colorName {
+  font-family: var(--display);
+  font-weight: var(--weight-bold);
+  font-size: var(--type-d2-size);
+  line-height: var(--type-d2-line);
+}

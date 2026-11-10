@@ -1,0 +1,308 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* Travels: three to a line, each a pictogram and its word (desk.css's .tvg). */
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-8);
+}
+
+.tile {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-6);
+  min-height: var(--hit-phone);
+  padding: var(--space-4) var(--space-8);
+  border-radius: var(--radius-12);
+  background: var(--s2);
+  font-family: var(--text);
+  font-weight: var(--weight-semibold);
+  font-size: var(--type-m-size);
+  line-height: var(--type-m-line);
+  color: var(--t2);
+  text-align: center;
+  cursor: pointer;
+  transition: background-color var(--dur-step);
+}
+
+.tile[data-hovered],
+.tile[data-demo='hover'] {
+  background: var(--s3);
+  color: var(--t1);
+}
+
+.tile[data-pressed],
+.tile[data-demo='pressed'] {
+  background: var(--s1);
+}
+
+.tile[data-selected] {
+  background: var(--t1);
+  color: var(--on-chosen);
+}
+
+.tile[data-selected][data-hovered] {
+  background: var(--chosen-hover);
+}
+
+/* The check sits in the tile's corner, out of the row of words. */
+.cornerCheck {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 13px;
+  height: 13px;
+  stroke-width: 3;
+}
+
+.tile[data-focus-visible],
+.tile[data-demo='focus'] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.tile[data-disabled] {
+  background: var(--dis-fill);
+  color: var(--dis-text);
+  cursor: default;
+}
+
+.tile[data-disabled][data-selected] {
+  background: var(--dis-chosen-fill);
+  color: var(--dis-chosen-text);
+}
+
+/* The W (ui.css's .wm): a capital label in a ring. */
+.w {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-pill);
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--edge); /* not text: the W's ring */
+  font-family: var(--text);
+  font-weight: var(--weight-semibold);
+  font-size: var(--type-cap-size);
+  line-height: var(--type-cap-line);
+  color: var(--t1);
+}
+
+/* Swatches: 44 px circles in the color (--c, from data). */
+.swatchRow,
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+
+.swatch {
+  position: relative;
+  flex: none;
+  width: var(--hit-phone);
+  height: var(--hit-phone);
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-pill);
+  background: var(--c);
+  cursor: pointer;
+}
+
+.swatch .w {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+}
+
+/* Chosen: a ring inside the edge, and a check on a dark disc, so it reads on any color. */
+.swatch[data-selected] {
+  box-shadow:
+    inset 0 0 0 2.5px var(--t1),
+    inset 0 0 0 4.5px var(--bg); /* not text: the chosen swatch's ring */
+}
+
+.disc {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-pill);
+  background: var(--on-picture);
+  color: var(--t1);
+}
+
+.disc svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 3;
+}
+
+.swatch[data-hovered],
+.swatch[data-demo='hover'] {
+  box-shadow: inset 0 0 0 2px var(--bg); /* not text: a swatch under the pointer, ringed in the page color */
+}
+
+.swatch[data-selected][data-hovered] {
+  box-shadow:
+    inset 0 0 0 2.5px var(--t1),
+    inset 0 0 0 4.5px var(--bg); /* not text: the chosen swatch's ring */
+}
+
+.swatch[data-focus-visible],
+.swatch[data-demo='focus'] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+/* Any color: the wheel, behind the last swatch. */
+.more {
+  background: var(--hue-wheel);
+}
+
+/* Disabled: a picture of light loses its color. */
+.swatch[data-disabled] {
+  filter: var(--pic-off-filter); /* not text: a swatch, a picture of a color, losing it */
+  cursor: default;
+}
+
+/* The stepper (ui.css's .stp): one less, the number, one more. */
+.stepper {
+  display: flex;
+  align-items: center;
+  min-height: 52px;
+  padding: var(--space-4);
+  border-radius: var(--radius-pill);
+  background: var(--s2);
+}
+
+.step {
+  flex: none;
+  width: var(--hit-phone);
+  height: var(--hit-phone);
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-pill);
+  background: var(--s3);
+  color: var(--t1);
+  cursor: pointer;
+  transition: background-color var(--dur-step);
+}
+
+.step[data-hovered] {
+  background: var(--s4);
+}
+
+.step[data-pressed] {
+  background: var(--s1);
+}
+
+.step[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.step[data-disabled] {
+  background: var(--dis-fill);
+  color: var(--dis-text);
+  cursor: default;
+}
+
+/* The number: 17 px display (the mockup's 18). */
+.stepValue {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  font-family: var(--display);
+  font-weight: var(--weight-bold);
+  font-size: var(--type-h-size);
+  line-height: var(--type-h-line);
+  font-feature-settings: var(--numbers);
+  color: var(--t1);
+}
+
+.off .stepValue {
+  color: var(--dis-text);
+}
+
+.seed,
+.length,
+.typing {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-8);
+}
+
+.length > :last-child {
+  align-self: flex-start;
+}
+
+/* A word of the try-on sentence: outlined, in display type (desk.css's .tok, ui.css's 44 px form). */
+.token {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  max-width: 100%;
+  min-height: var(--hit-phone);
+  padding: var(--space-4) var(--space-12);
+  border-radius: var(--radius-14);
+  background: var(--s3);
+  border: 1px solid var(--edge); /* not text: the token's outline, 3 to 1 */
+  font-family: var(--display);
+  font-weight: var(--weight-bold);
+  font-size: var(--type-d2-size);
+  line-height: var(--type-d2-line);
+  color: var(--t1);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-step);
+}
+
+:global(html[data-shell='desktop']) .token {
+  min-height: 30px;
+  padding: 0 var(--space-10);
+  border-radius: var(--radius-10);
+  font-size: var(--type-b-size);
+  line-height: var(--type-b-line);
+}
+
+.tokenWords {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tokenArrow {
+  color: var(--t2);
+}
+
+.token[data-hovered],
+.token[data-demo='hover'] {
+  background: var(--s2); /* a tone down, not up: its outline needs 3 to 1, which --s4 would not give */
+}
+
+.token[data-pressed],
+.token[data-demo='pressed'] {
+  background: var(--s1);
+}
+
+.token[data-focus-visible],
+.token[data-demo='focus'] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.token[data-disabled] {
+  background: transparent;
+  border-color: var(--dis-edge);
+  color: var(--dis-text);
+  cursor: default;
+}
+
+.token[data-disabled] .tokenArrow {
+  color: var(--dis-text);
+}

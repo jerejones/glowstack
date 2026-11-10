@@ -32,13 +32,15 @@ export interface Gated {
   disabled?: string | null | undefined;
   /** It changes the lights: disabled with the gate's reason while the connection is not live. */
   changesLights?: boolean | undefined;
+  /** Part of a group whose one line says why (a field and its button): disabled, with no line of its own. */
+  reasonElsewhere?: boolean | undefined;
 }
 
 /** useGated says whether a control is disabled now, and the reason to show. */
-export function useGated({ disabled, changesLights }: Gated): { isDisabled: boolean; reason: string | null } {
+export function useGated({ disabled, changesLights, reasonElsewhere }: Gated): { isDisabled: boolean; reason: string | null } {
   const lights = useLights();
   const reason = disabled || (changesLights && !lights.live ? lights.reason : null) || null;
-  return { isDisabled: reason !== null, reason };
+  return { isDisabled: reason !== null, reason: reasonElsewhere ? null : reason };
 }
 
 /**

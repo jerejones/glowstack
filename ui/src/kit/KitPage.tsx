@@ -34,6 +34,9 @@ import { ContextLine, Notice, Tag } from './Notes.tsx';
 import { AddRow, ProgressRing, Skeleton, Tile } from './Parts.tsx';
 import { Tab } from '../phone/TabBar.tsx';
 import { ConfirmDialog, Menu, TaskTop, Tip } from './Overlays.tsx';
+import { Length, Seed, Stepper, Swatches, Token, TravelTiles, WMark, type Swatch } from './Settings.tsx';
+import type { IconName } from './Icon.tsx';
+import { lights as lightsWords, type Unit } from './units.ts';
 import type { Demo } from './control.tsx';
 import { Specimen } from '../styles/Specimen.tsx';
 import { Heading } from '../app/Screens.tsx';
@@ -565,6 +568,71 @@ function Overlays() {
   );
 }
 
+
+const SWATCHES: readonly Swatch[] = [
+  { id: 'red', name: 'Red', rgb: [255, 59, 48] },
+  { id: 'orange', name: 'Orange', rgb: [255, 128, 26] },
+  { id: 'yellow', name: 'Yellow', rgb: [255, 214, 79] },
+  { id: 'green', name: 'Green', rgb: [61, 220, 132] },
+  { id: 'blue', name: 'Blue', rgb: [25, 168, 255] },
+  { id: 'warm', name: 'Warm white', rgb: [255, 217, 168], white: true },
+];
+
+function Kinds() {
+  const [travel, setTravel] = useState<IconName>('travel-roofline');
+  const [color, setColor] = useState<string | null>('red');
+  const [band, setBand] = useState(18);
+  const [seed, setSeed] = useState(4271);
+  const [span, setSpan] = useState(3);
+  const [unit, setUnit] = useState<Unit>('m');
+  const [note, setNote] = useState<string | null>(null);
+  const name = SWATCHES.find((x) => x.id === color);
+  return (
+    <Section id="kit-kinds" title="The kinds of setting" intro="Each kind of setting has one control, used wherever that kind appears. The color wheel, the angle dial, the bands strip and the palette list are built with the screens that first use them (slices P7a to P7c).">
+      <div className={s.example}>
+        <h3 className={s.name}>Travels</h3>
+        <TravelTiles value={travel} changesLights onChange={setTravel} />
+        <TravelTiles value="travel-sweep" demo="focus" />
+        <TravelTiles value="travel-sweep" disabled="This pattern does not travel" />
+      </div>
+      <div className={s.example}>
+        <h3 className={s.name}>Color</h3>
+        <p className={cx(text.b, s.colorName)}>
+          {name ? name.name : 'A color of your own'} {name?.white && <WMark />}
+        </p>
+        <Swatches swatches={SWATCHES} value={color} changesLights onChange={setColor} onMore={() => setNote('The wheel opens here (P7a).')} />
+        <Swatches swatches={SWATCHES.slice(0, 4)} value="yellow" demo="focus" />
+        <Swatches swatches={SWATCHES.slice(0, 4)} value="red" disabled="Lost touch with Glowstack" />
+        <p className={cx(text.m, s.wLine)}>
+          <WMark /> This color uses the white LED. On the house it is warmer and softer than a screen can show.
+        </p>
+        {note && <p className={text.m}>{note}</p>}
+      </div>
+      <div className={s.example}>
+        <h3 className={s.name}>Stepper and seed</h3>
+        <Stepper label="Band width" value={band} words={lightsWords} minReason="A band is at least 1 light" changesLights onChange={setBand} />
+        <Stepper label="Band width, at its least" value={1} words={lightsWords} minReason="A band is at least 1 light" />
+        <Seed value={seed} changesLights onChange={setSeed} />
+      </div>
+      <div className={s.example}>
+        <h3 className={s.name}>Length, in three units</h3>
+        <Length label="Palette repeats every" meters={span} min={0.5} max={20} perMeter={60} unit={unit} onUnit={setUnit} changesLights onChange={setSpan} />
+      </div>
+      <States
+        name="A word of the sentence"
+        sub="Try on: Put … on …"
+        cells={[
+          { state: 'rest', children: <Token picture={<Ribbon colors={LAGOON} width={30} height={30} round />}>Plum dusk</Token> },
+          { state: 'hover', children: <Token demo="hover">Porch</Token> },
+          { state: 'pressed', children: <Token demo="pressed">Porch</Token> },
+          { state: 'focus', children: <Token demo="focus">Porch</Token> },
+          { state: 'disabled', children: <Token disabled="Putting on…">Porch</Token> },
+        ]}
+      />
+    </Section>
+  );
+}
+
 function Icons() {
   return (
     <Section id="kit-icons" title="Icons and travel pictograms" intro="One family: a 24 px grid, a 1.75 px stroke, round ends. Each of the six ways a pattern travels has its own pictogram.">
@@ -625,6 +693,7 @@ export default function KitPage() {
       <Rows />
       <Notes />
       <Overlays />
+      <Kinds />
       <Sheets />
       <Icons />
       <Specimen />

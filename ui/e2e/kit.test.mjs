@@ -143,7 +143,7 @@ test('the first control that changes the lights: disabled with the gate\'s reaso
     });
     const warm = page.getByRole('button', { name: 'Put on the house' }).first();
     assert.equal(await warm.isEnabled(), true, 'live while connected');
-    assert.equal(await page.getByRole('status').count(), 0, '/kit has no reconnecting bar');
+    assert.equal(await page.getByRole('status').filter({ hasText: 'Reconnecting' }).count(), 0, '/kit has no reconnecting bar');
 
     await page.route('**/api/ui/v1/server', (r) => r.abort());
     await page.evaluate(() => dispatchEvent(new Event('online')));
@@ -315,6 +315,38 @@ test('a menu, a tip and a question each open from the keyboard and give focus ba
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'detached' });
     await page.waitForFunction(() => document.activeElement?.textContent === 'Restore original', null, { timeout: 2000 });
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('the kinds of setting: travels and swatches are one choice each, the stepper stops at its least and says why', { skip }, async () => {
+  const { ctx, page } = await open(PHONE);
+  try {
+    const travels = page.getByRole('radiogroup', { name: 'Travels' }).first();
+    assert.equal(await travels.getByRole('radio').count(), 6, 'six ways to travel');
+    await travels.getByRole('radio', { name: 'Ripple' }).click();
+    assert.equal(await travels.getByRole('radio', { name: 'Ripple' }).getAttribute('aria-checked'), 'true');
+    const colors = page.getByRole('radiogroup', { name: 'Color' }).first();
+    await colors.getByRole('radio', { name: 'Warm white, with the white LED' }).click();
+    await page.locator('p', { hasText: /^Warm white\s*W$/ }).waitFor(); // the name, and the W beside it
+    // the swatches and the wheel fit one line at 390 px
+    const tops = await colors.locator('xpath=..').locator('button').evaluateAll((bs) => new Set(bs.map((b) => Math.round(b.getBoundingClientRect().top))).size);
+    assert.equal(tops, 1, 'one line of swatches');
+    const less = page.getByRole('button', { name: /^One less: 17 lights/ });
+    await less.click();
+    assert.equal(await page.getByRole('group', { name: 'Band width', exact: true }).locator('output').innerText(), '17 lights');
+    const atLeast = page.getByRole('group', { name: 'Band width, at its least' });
+    assert.equal(await atLeast.getByRole('button', { name: /One less/ }).isDisabled(), true);
+    assert.match(await page.locator(`[id="${await atLeast.getAttribute('aria-describedby')}"]`).innerText(), /A band is at least 1 light/);
+    // length: the three units at once, and typing one in
+    await page.getByRole('radio', { name: '10 ft' }).click();
+    await page.getByRole('button', { name: 'Type it in feet' }).click();
+    const typed = page.getByRole('textbox', { name: 'Palette repeats every, in feet' });
+    await typed.fill('20');
+    await typed.press('Enter');
+    await page.getByRole('radio', { name: '20 ft' }).waitFor();
+    await page.getByRole('radio', { name: '6.1 m' }).waitFor();
   } finally {
     await ctx.close();
   }

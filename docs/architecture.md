@@ -1144,6 +1144,22 @@ Numbered by slice, so slices built side by side never collide.
   a translucent border is a filled control's hairline (a card, a tile),
   which is known by its fill and words.
 
+- **F6.8. The kinds of setting, and what is left for their screens.**
+  `kit/Settings.tsx` holds the travel tiles (the six pictograms with their
+  words, three to a line, the check in the chosen tile's corner), the
+  swatches (a 44 px circle in a color from data; chosen is a ring inside
+  the edge and a check on a dark disc; the W on a color that uses the
+  white LED; the last swatch, `--hue-wheel`, opens the wheel), the
+  stepper (holding a button repeats; at its least the minus is disabled
+  with the reason), seed (the number and Shuffle), length (a slider and
+  all three units at once, `kit/units.ts`; the chosen unit is filled, and
+  "Type it in …" types the number in that unit) and the try-on
+  sentence's token. A control in a group whose one line says why takes
+  `reasonElsewhere`. The color wheel, the angle dial, the bands strip and
+  the palette list are not built here: they are slices P7a to P7c's
+  (plan, F6's entry), built with the screens that first use them, and go
+  on `/kit` then.
+
 ### Output-relative indices
 
 62. **Nothing on disk is a controller index.** Outputs are numbered as in
@@ -1602,7 +1618,7 @@ map and `/api/v1/` unchanged.
   `phone/` the phone shell and its tab bar; `studio/` the
   desktop shell, loaded only on a desktop; `show/` and `workshop/` their
   lazy pages; `kit/` the shared controls, one component per kind, and
-  `/v2/kit`, which draws each in every state (F6.1 to F6.7); `words.ts` the shared
+  `/v2/kit`, which draws each in every state (F6.1 to F6.8); `words.ts` the shared
   sentences; `api/` talks to the server, and `connection.ts` there is
   where the socket's state will arrive; `styles/` holds the tokens, the
   base styles, the six type styles and a specimen of them, drawn at the

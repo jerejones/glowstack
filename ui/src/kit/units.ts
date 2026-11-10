@@ -1,0 +1,57 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// A length in the three units the design always shows together: meters,
+// feet and lights ("3 m · 10 ft · 180 lights"). The unit a thing is set in
+// comes first in a line of words, so a band, set in lights, reads
+// "66 lights · 1.1 m · 3 ft 7 in". Pure, so node --test runs it.
+
+export type Unit = 'm' | 'ft' | 'lights';
+
+export const UNITS: readonly Unit[] = ['m', 'ft', 'lights'];
+
+const FT = 0.3048;
+
+/** meters says a length in meters: centimeters under one meter, one decimal under ten, whole meters after. */
+export function meters(m: number): string {
+  if (m < 1) return `${Math.round(m * 100)} cm`;
+  const v = m < 10 ? Math.round(m * 10) / 10 : Math.round(m);
+  return `${v} m`;
+}
+
+/** feet says a length in feet: inches under a foot, feet and inches under six feet, whole feet after (3 m is "10 ft"). */
+export function feet(m: number): string {
+  const inches = Math.round(m / FT * 12);
+  if (inches < 12) return `${inches} in`;
+  const ft = Math.floor(inches / 12);
+  const rest = inches % 12;
+  if (ft >= 6) return `${Math.round(m / FT)} ft`;
+  return rest ? `${ft} ft ${rest} in` : `${ft} ft`;
+}
+
+/** lights says a count of lights: "1 light", "180 lights". */
+export function lights(n: number): string {
+  const v = Math.round(n);
+  return `${v.toLocaleString('en-US')} ${v === 1 ? 'light' : 'lights'}`;
+}
+
+/** inUnits gives a length in meters in all three units, at a strip's lights per meter. */
+export function inUnits(m: number, perMeter: number): Record<Unit, string> {
+  return { m: meters(m), ft: feet(m), lights: lights(m * perMeter) };
+}
+
+/** line says a length in all three, the unit it is set in first, joined with middle dots. */
+export function line(m: number, perMeter: number, first: Unit): string {
+  const all = inUnits(m, perMeter);
+  return [first, ...UNITS.filter((u) => u !== first)].map((u) => all[u]).join(' · ');
+}
+
+/** parse reads a number typed in a unit and gives meters, or null when it is not a number above zero. */
+export function parse(typed: string, unit: Unit, perMeter: number): number | null {
+  const n = Number(typed.trim().replace(',', '.'));
+  if (!Number.isFinite(n) || n <= 0) return null;
+  if (unit === 'm') return n;
+  if (unit === 'ft') return n * FT;
+  return n / perMeter;
+}
