@@ -1,0 +1,255 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package uiapi
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"slices"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/jerejones/glowstack/internal/app"
+	"github.com/jerejones/glowstack/internal/journal"
+	"github.com/jerejones/glowstack/internal/stack"
+)
+
+// keepChanges is how many recent changes the hub holds for sockets that
+// are a few messages behind.
+const keepChanges = 256
+
+// hub holds the state every screen shares: each topic's content and the
+// version it last changed at, and the recent changes. It is the only
+// thing that raises v.
+//
+// The app's listeners (the stack, the dimmers, the history, a reload) only
+// mark what changed and wake the hub; they may run on the frame loop, so
+// they never build anything. update then reads each marked topic whole
+// from the app and publishes the ones whose content changed, with the
+// changes the history recorded since. Because the topics are read after
+// the history has recorded a change, a message always holds the effect of
+// every change it lists, whatever order the listeners ran in (E1: two
+// changes at once may reach listeners in either order).
+type hub struct {
+	build func(string) any
+	gen   func() uint64
+	now   func() time.Time
+	src   func(journal.By) Source
+
+	updating sync.Mutex // one update at a time
+
+	mu      sync.Mutex
+	v       uint64
+	topics  map[string]topicData
+	changes []Change // the last keepChanges, oldest first
+	ready   chan struct{}
+	// What the listeners marked since the last update.
+	dirty   map[string]bool
+	entries []journal.Entry
+	wake    chan struct{}
+}
+
+// topicData is a topic's content, encoded, and the v it changed at.
+type topicData struct {
+	v   uint64
+	gen uint64
+	raw json.RawMessage
+}
+
+func newHub(build func(string) any, gen func() uint64, now func() time.Time, src func(journal.By) Source) *hub {
+	h := &hub{build: build, gen: gen, now: now, src: src, topics: map[string]topicData{},
+		ready: make(chan struct{}), dirty: map[string]bool{}, wake: make(chan struct{}, 1)}
+	h.mark(allTopics...)
+	h.update()
+	return h
+}
+
+// listen marks the topics each of the app's changes touches.
+func (h *hub) listen(a *app.App) {
+	a.Stack.OnEvent(func(stack.Event) { h.mark(topicHouse) })
+	a.OnBrightness(func(app.BrightnessEvent) { h.mark(topicDimmers) })
+	a.OnReload(func() { h.mark(allTopics...) })
+	a.Journal.OnRecord(func(e journal.Entry) {
+		h.mu.Lock()
+		h.entries = append(h.entries, e)
+		h.mu.Unlock()
+		switch e.What {
+		case journal.SaveLook, journal.DeleteLook, journal.PinLook, journal.UnpinLook:
+			h.mark(topicLooks, topicPresence)
+		default:
+			h.mark(topicPresence)
+		}
+	})
+}
+
+// mark notes that topics may have changed and wakes the hub.
+func (h *hub) mark(topics ...string) {
+	h.mu.Lock()
+	for _, t := range topics {
+		h.dirty[t] = true
+	}
+	h.mu.Unlock()
+	select {
+	case h.wake <- struct{}{}:
+	default:
+	}
+}
+
+// run updates whenever something is marked, and once a second reads the
+// topics nothing tells it about: the controllers' health, and presence
+// as sources age out of it.
+func (h *hub) run(ctx context.Context) error {
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-h.wake:
+		case <-tick.C:
+			h.mark(topicStrips, topicPresence)
+			<-h.wake // mark's own wake
+		}
+		h.update()
+	}
+}
+
+// update builds the marked topics, and publishes a new v when any of them
+// changed or a change was recorded.
+func (h *hub) update() {
+	h.updating.Lock()
+	defer h.updating.Unlock()
+	h.mu.Lock()
+	dirty, entries := h.dirty, h.entries
+	h.dirty, h.entries = map[string]bool{}, nil
+	h.mu.Unlock()
+
+	gen := h.gen()
+	built := map[string]json.RawMessage{}
+	for _, t := range allTopics {
+		if !dirty[t] {
+			continue
+		}
+		raw, err := json.Marshal(h.build(t))
+		if err != nil {
+			continue // every topic is plain data; see TestTopicsEncode
+		}
+		built[t] = raw
+	}
+	slices.SortFunc(entries, func(a, b journal.Entry) int { return int(a.Seq) - int(b.Seq) })
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var changed []string
+	for t, raw := range built {
+		if old, ok := h.topics[t]; !ok || !bytes.Equal(old.raw, raw) {
+			changed = append(changed, t)
+		}
+	}
+	if len(changed) == 0 && len(entries) == 0 {
+		return
+	}
+	h.v++
+	for _, t := range changed {
+		h.topics[t] = topicData{v: h.v, gen: gen, raw: built[t]}
+	}
+	for _, e := range entries {
+		ids := e.IDs
+		if ids == nil {
+			ids = []string{}
+		}
+		h.changes = append(h.changes, Change{V: h.v, At: e.At, By: h.src(e.By), What: string(e.What), IDs: ids, Text: e.Text})
+	}
+	if n := len(h.changes); n > keepChanges {
+		h.changes = slices.Clone(h.changes[n-keepChanges:])
+	}
+	close(h.ready)
+	h.ready = make(chan struct{})
+}
+
+// waitReady returns a channel closed at the next publish.
+func (h *hub) waitReady() <-chan struct{} {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.ready
+}
+
+// sent is what one socket has been sent: the v of its last state message
+// and of each topic in it.
+type sent struct {
+	v      uint64
+	topics map[string]uint64
+}
+
+// message returns the state message that brings a socket from s up to
+// date on the topics it watches, and records it in s; nil when it is up
+// to date. first makes the socket's first message: every watched topic,
+// no changes.
+func (h *hub) message(s *sent, watched []string, epoch uint64, first *firstInfo) []byte {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var names []string
+	for _, t := range allTopics {
+		d, ok := h.topics[t]
+		if ok && slices.Contains(watched, t) && (first != nil || d.v > s.topics[t]) {
+			names = append(names, t)
+		}
+	}
+	var changes []Change
+	if first == nil {
+		i, _ := slices.BinarySearchFunc(h.changes, s.v+1, func(c Change, v uint64) int { return int(c.V) - int(v) })
+		changes = h.changes[i:]
+	}
+	if first == nil && len(names) == 0 && len(changes) == 0 {
+		s.v = h.v
+		return nil
+	}
+	var b bytes.Buffer
+	b.WriteString(`{"type":"state","v":`)
+	b.WriteString(strconv.FormatUint(h.v, 10))
+	b.WriteString(`,"gen":`)
+	gen := uint64(0)
+	if d, ok := h.topics[topicServer]; ok {
+		gen = d.gen
+	}
+	b.WriteString(strconv.FormatUint(gen, 10))
+	b.WriteString(`,"epoch":`)
+	b.WriteString(strconv.FormatUint(epoch, 10))
+	if first != nil {
+		b.WriteString(`,"first":true,"session":`)
+		writeString(&b, first.session)
+		b.WriteString(`,"screen":`)
+		writeString(&b, first.screen)
+	}
+	b.WriteString(`,"topics":{`)
+	for i, t := range names {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		writeString(&b, t)
+		b.WriteByte(':')
+		b.Write(h.topics[t].raw)
+		s.topics[t] = h.topics[t].v
+	}
+	b.WriteString(`},"changes":`)
+	if changes == nil {
+		changes = []Change{}
+	}
+	raw, _ := json.Marshal(changes)
+	b.Write(raw)
+	b.WriteByte('}')
+	s.v = h.v
+	return b.Bytes()
+}
+
+// firstInfo is what only a socket's first message carries.
+type firstInfo struct{ session, screen string }
+
+func writeString(b *bytes.Buffer, s string) {
+	raw, _ := json.Marshal(s)
+	b.Write(raw)
+}

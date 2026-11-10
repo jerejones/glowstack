@@ -20,6 +20,10 @@
 //
 // The API is under /api/ui/v1/:
 //
+//	POST /api/ui/v1/sessions   SessionRequest → SessionReply: a screen's session
+//	GET /api/ui/v1/ws?session=S  the screen's socket: state as text, frames
+//	                           as binary (see socket.go and docs/architecture.md,
+//	                           "The socket")
 //	GET /api/ui/v1/server      ServerInfo: version, boot, generation, practice, start time
 //	GET /api/ui/v1/site?gen=N  Site: places, zones, strips with their ladders,
 //	                           columns, controllers, travels, patterns, palettes,
@@ -45,11 +49,13 @@
 package uiapi
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"path"
 	"regexp"
@@ -94,11 +100,23 @@ func Mount(opts Options) httpserver.Mount {
 			boot:     newBoot(),
 			started:  time.Now().UTC(),
 			version:  buildVersion(),
+			log:      cmp.Or(a.Log, slog.Default()),
+			sessions: newSessions(time.Now),
 		}
+		u.feed = newFeed(a)
+		u.hub = newHub(u.buildTopic, func() uint64 { return a.Current().Gen }, time.Now, u.sessions.source)
+		u.hub.listen(a)
 		u.register(s)
+		s.Go(u.hub.run)
+		if mountHook != nil {
+			mountHook(a, u)
+		}
 		return nil
 	}
 }
+
+// mountHook, when set (tests), is told of every mount.
+var mountHook func(*app.App, *ui)
 
 type ui struct {
 	app      *app.App
@@ -108,6 +126,10 @@ type ui struct {
 	started  time.Time
 	version  string
 	gens     genCache
+	log      *slog.Logger
+	sessions *sessions
+	hub      *hub
+	feed     *feed
 }
 
 func (u *ui) register(s *httpserver.Server) {
@@ -126,6 +148,8 @@ func (u *ui) register(s *httpserver.Server) {
 		})
 	}
 	get("server", u.server)
+	get("ws", u.socket)
+	s.HandleFunc("POST "+APIPath+"sessions", u.sessionsHandler)
 	get("site", u.siteDoc)
 	get("geometry", u.geometry)
 	get("scene", u.scene)
