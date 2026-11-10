@@ -68,6 +68,10 @@ export interface WatchingMessage {
   unknown: string[] | null;
 }
 
+export interface BeatMessage {
+  type: 'beat';
+}
+
 export interface WatchMessage {
   type: 'watch';
   topics: string[] | null;

@@ -14,15 +14,20 @@
 //     that one is kept from then on.
 //  3. Send the screen's watch again on every new socket, and acknowledge
 //     each frame as it arrives: the server sends the next only then.
-//  4. When the socket closes, the store says so at once and the client
-//     tries again 1, 2, 4, 8, then every 10 seconds. Nothing is queued
-//     while it is closed: commands made under the old epoch are refused by
-//     the server and the screen asks the person again.
+//  4. The server sends something at least every 5 seconds (a heartbeat
+//     when there is nothing else). When the client has heard nothing for
+//     15 seconds (a phone that walked out of Wi-Fi range, one that slept,
+//     a proxy that hung) it takes the link for dead and closes it.
+//  5. When the socket closes, the store says so at once and the client
+//     tries again 1, 2, 4, 8, then every 10 seconds, or at once when the
+//     page is shown again or the device comes back online (nudge). Nothing
+//     is queued while it is closed: commands made under the old epoch are
+//     refused by the server and the screen asks the person again.
 
 import { apiURL } from './base.ts';
 import { frameSeq, parseFrame, type Frame } from './frames.ts';
 import type { Store } from './store.ts';
-import type { FrameWatch, SessionReply, StateMessage, WatchingMessage } from './types.gen.ts';
+import type { FrameWatch, SessionReply, StateMessage, Topics, WatchingMessage } from './types.gen.ts';
 
 /** Close codes the server ends a socket with (uiapi socket.go). */
 export const CLOSE_NO_SESSION = 4404;
@@ -31,6 +36,14 @@ export const CLOSE_TOO_MANY = 4429;
 
 /** The waits between tries, in ms; the last repeats. */
 export const RETRY_MS = [1000, 2000, 4000, 8000, 10000];
+
+/** How long the client waits without hearing anything before it takes the link for dead. */
+export const SILENT_MS = 15000;
+/** How often it checks. */
+export const WATCHDOG_MS = 500;
+
+/** Every topic, in the order the server lists them; what a watch of null asks for. */
+export const ALL_TOPICS: (keyof Topics)[] = ['server', 'house', 'strips', 'dimmers', 'looks', 'presence'];
 
 /** Where this tab keeps its session. */
 export const SESSION_KEY = 'glowstack.session';
@@ -65,15 +78,20 @@ export interface ConnectOptions {
   clearTimeout?: (handle: unknown) => void;
 }
 
-/** What the screen wants sent: topics (null for all) and frames (null for none). */
+/** What the screen wants sent: topics (null for every topic) and frames (null for none). */
 export interface Watch {
-  topics: string[] | null;
+  topics: (keyof Topics)[] | null;
   frames: FrameWatch | null;
 }
 
 export interface Connection {
-  /** watch replaces what the socket sends, now and on every later socket. */
+  /**
+   * watch replaces what the socket sends, now and on every later socket.
+   * The server is always sent a list: null here is every topic.
+   */
   watch(w: Watch): void;
+  /** nudge tries again at once, if the connection is lost (the page was shown, the device is online). */
+  nudge(): void;
   /** close ends the connection for good. */
   close(): void;
 }
@@ -133,8 +151,16 @@ export function connect(o: ConnectOptions): Connection {
     timer = later(start, wait);
   };
 
+  // lost forgets the socket, if it is still the current one.
+  const lost = (sock: SocketLike) => {
+    if (ws === sock) {
+      ws = null;
+      ready = false;
+    }
+  };
+
   const sendWatch = () => {
-    if (ws && ready && watch) ws.send(JSON.stringify({ type: 'watch', topics: watch.topics, frames: watch.frames }));
+    if (ws && ready && watch) ws.send(JSON.stringify({ type: 'watch', topics: watch.topics ?? ALL_TOPICS, frames: watch.frames }));
   };
 
   async function start() {
@@ -161,12 +187,30 @@ export function connect(o: ConnectOptions): Connection {
     const sock = open(socketURL(o.base, reply.session));
     ws = sock;
     ready = false;
+    let heard = now();
+    // The watchdog: a socket nothing has come from for SILENT_MS is dead,
+    // whatever the browser says. It runs from the time the socket is made,
+    // so a handshake that hangs is caught too. Timers stop while a phone
+    // sleeps; the first check after it wakes finds the silence.
+    const check = () => {
+      if (ws !== sock || closed) return;
+      if (now() - heard > SILENT_MS) {
+        lost(sock);
+        sock.close();
+        retry();
+        return;
+      }
+      later(check, WATCHDOG_MS);
+    };
+    later(check, WATCHDOG_MS);
     sock.binaryType = 'arraybuffer';
     sock.onopen = () => {
+      heard = now();
       ready = true;
       sendWatch();
     };
     sock.onmessage = (ev) => {
+      heard = now();
       if (ev.data instanceof ArrayBuffer) {
         // Acknowledge at once: the server sends no next frame until then.
         sock.send(JSON.stringify({ type: 'ack', frame: frameSeq(ev.data) }));
@@ -199,9 +243,15 @@ export function connect(o: ConnectOptions): Connection {
     sock.onerror = () => {};
     sock.onclose = (ev) => {
       if (ws !== sock) return;
-      ws = null;
+      lost(sock);
       if (closed) return;
-      if (ev.code === CLOSE_NO_SESSION) {
+      if (ev.code === CLOSE_REPLACED) {
+        // Another socket took this screen's session: it is that screen's
+        // now, try-on and undo with it. Start a new one, and say so.
+        saved = null;
+        o.store.setSessionLost(true);
+        retry(0);
+      } else if (ev.code === CLOSE_NO_SESSION) {
         // The server forgot the session between the two steps: ask again,
         // at once the first time.
         retry(tries === 0 ? 0 : undefined);
@@ -218,6 +268,12 @@ export function connect(o: ConnectOptions): Connection {
     watch(w) {
       watch = w;
       sendWatch();
+    },
+    nudge() {
+      if (closed || ws || timer === null) return;
+      cancel(timer);
+      timer = null;
+      void start();
     },
     close() {
       closed = true;

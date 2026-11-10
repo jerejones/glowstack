@@ -48,7 +48,10 @@ export interface Snapshot {
 export interface Store {
   getSnapshot(): Snapshot;
   subscribe(listener: () => void): () => void;
-  /** onChanges is told of other hands' changes as they arrive, oldest first. */
+  /**
+   * onChanges is told of every change as it arrives, oldest first: this
+   * screen's own too, which carry its public name in by.screen.
+   */
   onChanges(listener: (changes: Change[]) => void): () => void;
   /** apply takes one state message from the socket. */
   apply(msg: StateMessage): void;

@@ -179,6 +179,7 @@ type client struct {
 	watch  []WatchingMessage
 	frames []received[[]byte]
 	closed error
+	beats  int
 	ack    bool // acknowledge each frame
 	wake   chan struct{}
 }
@@ -242,6 +243,8 @@ func dialClient(t *testing.T, url string) (*client, error) {
 					t.Errorf("state message: %v\n%s", err, b)
 				}
 				c.states = append(c.states, received[StateMessage]{now, m})
+			case "beat":
+				c.beats++
 			case "watching":
 				var m WatchingMessage
 				_ = json.Unmarshal(b, &m)

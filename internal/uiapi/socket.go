@@ -31,12 +31,22 @@ const (
 	// long it has to answer.
 	pingEvery = 20 * time.Second
 	pingWait  = 10 * time.Second
+	// beatEvery is the longest the server stays silent on a socket: it
+	// sends a heartbeat when it has sent nothing for this long. A client
+	// that hears nothing for beatLost (in the client, socket.ts) takes the
+	// link for dead.
+	beatEvery = 5 * time.Second
+	// frameClearWait is how long a takeover waits for the frame on its
+	// way to the old socket to be acknowledged before it pings.
+	frameClearWait = 3 * time.Second
 )
 
 // Close codes the server ends a socket with. The client acts on each:
 // CloseNoSession asks for a session again (POST /sessions), CloseTooMany
-// waits and tries again, CloseReplaced does nothing (a newer socket has
-// the session).
+// says so, waits and tries again, and CloseReplaced means another socket
+// took this one's session (it did not answer a ping in time): the screen's
+// session, with its try-on and undo, is no longer its own, so it says so
+// and starts a new one.
 const (
 	CloseNoSession websocket.StatusCode = 4404
 	CloseReplaced  websocket.StatusCode = 4409
@@ -56,7 +66,15 @@ type conn struct {
 	watch chan WatchMessage // the newest watch not yet acted on
 	acked atomic.Uint32     // the last frame the client acknowledged
 	ackCh chan struct{}
+	// inFlight is the frame on its way (0 for none) until the client
+	// acknowledges it. quiet holds frames back while a newcomer pings this
+	// socket (claim), so the ping isn't stuck behind frames on a slow link.
+	inFlight atomic.Uint32
+	quiet    atomic.Bool
 }
+
+// beatMessage is the heartbeat (BeatMessage).
+var beatMessage = []byte(`{"type":"beat"}`)
 
 // sessionsHandler is POST /sessions.
 func (u *ui) sessionsHandler(w http.ResponseWriter, r *http.Request) {
@@ -121,24 +139,65 @@ func (u *ui) claim(ctx context.Context, s *session, c *conn) (*session, bool) {
 	s.bind.Lock()
 	defer s.bind.Unlock()
 	if old := u.sessions.current(s); old != nil {
-		pctx, done := context.WithTimeout(ctx, takeoverWait)
-		err := old.ws.Ping(pctx)
-		done()
-		if err == nil {
+		if old.answers(ctx) {
+			// A second tab. Refuse it before making it a session when no
+			// socket is free, so retrying over the cap evicts nobody.
+			if u.sessions.full() {
+				return s, false
+			}
 			ns := u.sessions.create(s.device, s.name)
 			ns.bind.Lock()
 			defer ns.bind.Unlock()
-			s = ns
-		} else {
-			u.log.Debug("ui socket taken over", "screen", s.screen)
-			// It did not answer, so don't wait for its close either.
-			go old.ws.Close(CloseReplaced, "this session was opened again")
-			u.sessions.detach(s, old)
+			epoch, ok := u.sessions.attach(ns, c)
+			if !ok {
+				u.sessions.forget(ns) // never had a socket: nothing to keep
+			}
+			c.epoch = epoch
+			return ns, ok
 		}
+		u.log.Debug("ui socket taken over", "screen", s.screen)
+		// It did not answer, so don't wait for its close either.
+		go old.ws.Close(CloseReplaced, "This screen's session was opened again elsewhere.")
+		u.sessions.detach(s, old)
 	}
 	epoch, ok := u.sessions.attach(s, c)
 	c.epoch = epoch
 	return s, ok
+}
+
+// answers reports whether the socket answers a ping within takeoverWait.
+// Frames are held back while it waits, and the frame on its way gets
+// frameClearWait to be acknowledged first: a ping written after it waits
+// behind it in every buffer to the client, so on a slow link a live screen
+// would look dead. A screen whose link can't deliver a frame in that time
+// is taken over, and told so (CloseReplaced).
+func (c *conn) answers(ctx context.Context) bool {
+	c.quiet.Store(true)
+	defer func() {
+		c.quiet.Store(false)
+		select {
+		case c.ackCh <- struct{}{}: // wake its writer for the frames held back
+		default:
+		}
+	}()
+	deadline := time.Now().Add(frameClearWait)
+	for {
+		f := c.inFlight.Load()
+		if f == 0 || c.acked.Load() >= f {
+			break
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	pctx, done := context.WithTimeout(ctx, takeoverWait)
+	defer done()
+	return c.ws.Ping(pctx) == nil
 }
 
 // read takes the client's messages: watch and ack. Anything else is
@@ -225,23 +284,25 @@ func (c *conn) write(ctx context.Context) error {
 	u := c.ui
 	topics := slices.Clone(allTopics)
 	st := sent{topics: map[string]uint64{}}
+	var lastSent time.Time
 	send := func(typ websocket.MessageType, b []byte) error {
 		wctx, done := context.WithTimeout(ctx, writeWait)
 		defer done()
-		return c.ws.Write(wctx, typ, b)
+		err := c.ws.Write(wctx, typ, b)
+		lastSent = time.Now()
+		return err
 	}
 	if err := send(websocket.MessageText, u.hub.message(&st, topics, c.epoch, &firstInfo{c.sess.id, c.sess.screen})); err != nil {
 		return err
 	}
 
 	var (
-		sub      subscription
-		pace     frames.Pacer
-		inFlight uint32 // the frame on its way, 0 for none
-		buf      []byte
-		last     []byte // the last frame sent, without its number and time
-		pending  *WatchMessage
-		timer    = time.NewTimer(time.Hour)
+		sub     subscription
+		pace    frames.Pacer
+		buf     []byte
+		last    []byte // the last frame sent, without its number and time
+		pending *WatchMessage
+		timer   = time.NewTimer(time.Hour)
 	)
 	defer timer.Stop()
 	defer func() { u.feed.wantChange(sub.fps, 0) }()
@@ -284,7 +345,7 @@ func (c *conn) write(ctx context.Context) error {
 
 		var fr *frames.Frame
 		var feedReady <-chan struct{}
-		if sub.fps > 0 {
+		if sub.fps > 0 && !c.quiet.Load() {
 			fr, feedReady = u.feed.latest()
 			if fr != nil && fr.Gen != sub.gen {
 				if fr.Gen > sub.gen {
@@ -300,11 +361,11 @@ func (c *conn) write(ctx context.Context) error {
 				}
 			}
 		}
-		if inFlight != 0 && c.acked.Load() >= inFlight {
-			inFlight = 0
+		if f := c.inFlight.Load(); f != 0 && c.acked.Load() >= f {
+			c.inFlight.Store(0)
 		}
 		var wait time.Duration
-		if fr != nil && inFlight == 0 {
+		if fr != nil && c.inFlight.Load() == 0 {
 			var due bool
 			due, wait = pace.Due(fr, time.Now())
 			if due {
@@ -315,19 +376,33 @@ func (c *conn) write(ctx context.Context) error {
 				if last != nil && buf[1] == last[0] && bytes.Equal(buf[frames.HeaderSize:], last[1:]) {
 					continue
 				}
+				c.inFlight.Store(fr.Seq)
+				if c.quiet.Load() { // a ping got in first: this frame waits
+					c.inFlight.Store(0)
+					pace.Resend()
+					continue
+				}
 				if err := send(websocket.MessageBinary, buf); err != nil {
 					return err
 				}
-				inFlight = fr.Seq
 				last = append(append(last[:0], buf[1]), buf[frames.HeaderSize:]...)
 				continue
 			}
 		}
-		var wake <-chan time.Time
-		if wait > 0 {
-			timer.Reset(wait)
-			wake = timer.C
+		// The heartbeat: something at least every beatEvery, so a client
+		// can tell a quiet house from a dead link.
+		beat := time.Until(lastSent.Add(beatEvery))
+		if beat <= 0 {
+			if err := send(websocket.MessageText, beatMessage); err != nil {
+				return err
+			}
+			continue
 		}
+		if wait <= 0 || beat < wait {
+			wait = beat
+		}
+		timer.Reset(wait)
+		wake := timer.C
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -338,7 +413,7 @@ func (c *conn) write(ctx context.Context) error {
 		case w := <-c.watch:
 			pending = &w // acted on at the top, after any state
 		}
-		if wake != nil && !timer.Stop() {
+		if !timer.Stop() {
 			select {
 			case <-timer.C:
 			default:

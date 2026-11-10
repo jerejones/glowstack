@@ -21,6 +21,7 @@ var Wire = []any{
 	SessionReply{},
 	StateMessage{},
 	WatchingMessage{},
+	BeatMessage{},
 	WatchMessage{},
 	AckMessage{},
 }
@@ -184,9 +185,9 @@ type Strip struct {
 	Zone string `json:"zone"`
 	// Ladder is the places a tap on the strip widens through, smallest
 	// first: the strip, the named places that hold all of it inside its
-	// zone, the zone, any zone holding that zone, then everything. Each rung holds every light of the
-	// one before, so a place that overlaps a smaller rung without holding
-	// it is left out. A rung is never a place with part of a strip, so a
+	// zone, the zone, any zone holding that zone, then everything. Each
+	// rung holds every light of the one before, so a place that overlaps a
+	// smaller rung without holding it is left out. A rung is never a place with part of a strip, so a
 	// rung's lights are whole strips. Places with the same lights are one
 	// rung. The strip's column is always a rung unless the column reaches
 	// outside the strip's zone (such a place can't lie between the strip
@@ -620,10 +621,18 @@ type WatchingMessage struct {
 	Unknown []string `json:"unknown"`
 }
 
+// BeatMessage is the server's heartbeat: sent when it has sent nothing
+// else for 5 seconds. A client that hears nothing at all for 15 seconds
+// takes the link for dead, says so and connects again.
+type BeatMessage struct {
+	Type string `json:"type" ts:"'beat'"`
+}
+
 // WatchMessage is what the client sends to choose its topics and frames.
 type WatchMessage struct {
 	Type string `json:"type" ts:"'watch'"`
-	// Topics replace the watched topics; null keeps them.
+	// Topics replace the watched topics; null keeps them (every topic, on
+	// a new socket). The page's client always sends a list.
 	Topics []string `json:"topics"`
 	// Frames replace the frame subscription; null sends no frames.
 	Frames *FrameWatch `json:"frames"`

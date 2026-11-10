@@ -4,7 +4,8 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CLOSE_NO_SESSION, CLOSE_TOO_MANY, RETRY_MS, SESSION_KEY, connect, socketURL, type SocketLike } from './socket.ts';
+import { ALL_TOPICS, CLOSE_NO_SESSION, CLOSE_REPLACED, CLOSE_TOO_MANY, RETRY_MS, SESSION_KEY, SILENT_MS, WATCHDOG_MS, connect, socketURL, type SocketLike } from './socket.ts';
+import { readFileSync } from 'node:fs';
 import { parseFrame } from './frames.ts';
 import { createStore } from './store.ts';
 import type { SessionReply } from './types.gen.ts';
@@ -68,7 +69,10 @@ function rig(opts: { boot?: string; known?: string[] } = {}) {
     clearTimeout: () => {},
   });
   const settle = () => new Promise((ok) => setTimeout(ok, 0));
-  return { store, conn, posts, sockets, timers, stored, settle, tick: (ms: number) => { t += ms; } };
+  // The last wait before a try; the watchdog's checks are timers too.
+  const retry = () => timers.filter((x) => x.ms !== WATCHDOG_MS).at(-1)!;
+  const watchdog = () => timers.filter((x) => x.ms === WATCHDOG_MS).at(-1)!;
+  return { store, conn, posts, sockets, timers, stored, settle, retry, watchdog, tick: (ms: number) => { t += ms; } };
 }
 
 const first = (session: string, epoch: number) => JSON.stringify({ type: 'state', first: true, v: 3, gen: 0, epoch, session, screen: 's1', topics: {}, changes: [] });
@@ -110,8 +114,8 @@ test('a lost socket: the store says so at once, and the tries are 1 to 10 s apar
     r.sockets.at(-1)!.onclose!({ code: 1006, reason: '' });
     const st = r.store.getSnapshot().status;
     assert.equal(st.kind, 'lost');
-    assert.equal(r.timers.at(-1)!.ms, RETRY_MS[Math.min(i, RETRY_MS.length - 1)]);
-    r.timers.at(-1)!.fn();
+    assert.equal(r.retry().ms, RETRY_MS[Math.min(i, RETRY_MS.length - 1)]);
+    r.retry().fn();
     await r.settle();
   }
   // Each try resumed the same session.
@@ -121,7 +125,7 @@ test('a lost socket: the store says so at once, and the tries are 1 to 10 s apar
   r.sockets.at(-1)!.onmessage!({ data: first('S1', 9) });
   assert.equal(r.store.getSnapshot().status.kind, 'open');
   r.sockets.at(-1)!.onclose!({ code: 1006, reason: '' });
-  assert.equal(r.timers.at(-1)!.ms, RETRY_MS[0]);
+  assert.equal(r.retry().ms, RETRY_MS[0]);
 });
 
 test('a duplicated tab keeps the session the server gave it', async () => {
@@ -164,20 +168,102 @@ test('an unknown session asks again at once; too many screens waits and says why
   const r = rig();
   await r.settle();
   r.sockets[0]!.onclose!({ code: CLOSE_NO_SESSION, reason: 'unknown session' });
-  assert.equal(r.timers.at(-1)!.ms, 0);
-  r.timers.at(-1)!.fn();
+  assert.equal(r.retry().ms, 0);
+  r.retry().fn();
   await r.settle();
   r.sockets.at(-1)!.onclose!({ code: CLOSE_TOO_MANY, reason: 'Open on 16 screens.' });
   const st = r.store.getSnapshot().status;
   assert.equal(st.kind === 'lost' && st.tooMany, 'Open on 16 screens.');
-  assert.equal(r.timers.at(-1)!.ms, RETRY_MS.at(-1));
+  assert.equal(r.retry().ms, RETRY_MS.at(-1));
 });
 
 test('closed for good: no more tries', async () => {
   const r = rig();
   await r.settle();
-  const n = r.timers.length;
+  const n = r.timers.filter((x) => x.ms !== WATCHDOG_MS).length;
   r.conn.close();
   r.sockets[0]!.onclose!({ code: 1006, reason: '' });
+  r.watchdog().fn();
+  assert.equal(r.timers.filter((x) => x.ms !== WATCHDOG_MS).length, n);
+});
+
+test('a silent link is lost: after SILENT_MS with nothing heard, the socket is closed and tried again', async () => {
+  const r = rig();
+  await r.settle();
+  const s = r.sockets[0]!;
+  let closedIt = false;
+  s.close = () => { closedIt = true; };
+  s.onopen!({});
+  s.onmessage!({ data: first('S1', 1) });
+  // Messages, a heartbeat among them, keep it alive.
+  for (let i = 0; i < 6; i++) {
+    r.tick(5000);
+    s.onmessage!({ data: JSON.stringify({ type: 'beat' }) });
+    r.watchdog().fn();
+  }
+  assert.equal(r.store.getSnapshot().status.kind, 'open');
+  assert.equal(closedIt, false);
+  // Then nothing: a phone asleep or out of range.
+  r.tick(SILENT_MS + 1);
+  r.watchdog().fn();
+  assert.equal(r.store.getSnapshot().status.kind, 'lost');
+  assert.equal(closedIt, true);
+  assert.equal(r.retry().ms, RETRY_MS[0]);
+  // The browser's close comes later, or never: it changes nothing.
+  const n = r.timers.length;
+  s.onclose!({ code: 1006, reason: '' });
   assert.equal(r.timers.length, n);
+  // The next try resumes the session.
+  r.retry().fn();
+  await r.settle();
+  assert.equal(r.posts.at(-1)!.resume, 'S1');
+});
+
+test('a handshake that never completes is lost too', async () => {
+  const r = rig();
+  await r.settle();
+  r.tick(SILENT_MS + 1);
+  r.watchdog().fn();
+  assert.equal(r.store.getSnapshot().status.kind, 'lost');
+});
+
+test('replaced: another tab took the session, so this screen says so and starts a new one', async () => {
+  const r = rig();
+  await r.settle();
+  r.sockets[0]!.onmessage!({ data: first('S1', 1) });
+  r.sockets[0]!.onclose!({ code: CLOSE_REPLACED, reason: '' });
+  assert.equal(r.store.getSnapshot().sessionLost, true);
+  assert.equal(r.retry().ms, 0);
+  r.retry().fn();
+  await r.settle();
+  assert.equal(r.posts.at(-1)!.resume, undefined);
+});
+
+test('a watch of null asks for every topic by name', async () => {
+  const r = rig();
+  await r.settle();
+  r.sockets[0]!.onopen!({});
+  r.conn.watch({ topics: ['house'], frames: null });
+  r.conn.watch({ topics: null, frames: null });
+  assert.deepEqual(JSON.parse(r.sockets[0]!.sent.at(-1)!).topics, ALL_TOPICS);
+});
+
+test('ALL_TOPICS is every field of Topics', () => {
+  const src = readFileSync(new URL('./types.gen.ts', import.meta.url).pathname, 'utf8');
+  const body = /export interface Topics \{([^}]*)\}/.exec(src)?.[1] ?? '';
+  const fields = [...body.matchAll(/^\s+(\w+)\?:/gm)].map((m) => m[1]);
+  assert.deepEqual(fields, ALL_TOPICS);
+});
+
+test('nudge tries again at once while lost, and does nothing while open', async () => {
+  const r = rig();
+  await r.settle();
+  r.sockets[0]!.onmessage!({ data: first('S1', 1) });
+  r.conn.nudge();
+  assert.equal(r.sockets.length, 1);
+  r.sockets[0]!.onclose!({ code: 1006, reason: '' });
+  r.conn.nudge();
+  await r.settle();
+  assert.equal(r.sockets.length, 2);
+  assert.equal(r.posts.at(-1)!.resume, 'S1');
 });

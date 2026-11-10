@@ -6,6 +6,7 @@ package uiapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -567,11 +568,12 @@ func TestLookOnAnUnlistedPlace(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	put([]string{site.Everything}, nil)
 	put([]string{"run:tower"}, nil)
 	put([]string{"status-inop", "porch"}, nil)
 	put([]string{"shed"}, []string{"run:tower"})
 	h := u.house()
-	if len(h.Looks) != 3 {
+	if len(h.Looks) != 4 {
 		t.Fatalf("%d looks", len(h.Looks))
 	}
 	want := []struct {
@@ -579,9 +581,11 @@ func TestLookOnAnUnlistedPlace(t *testing.T) {
 		spans           [][2]int32
 		name            string
 	}{
-		{[]PlaceRef{{"shed", "Shed", true}}, []PlaceRef{{"run:tower", "Tower", false}}, nil, ""},
-		{[]PlaceRef{{"status-inop", "Status inop", false}, {"porch", "Porch", true}}, []PlaceRef{}, nil, ""},
-		{[]PlaceRef{{"run:tower", "Tower", false}}, []PlaceRef{}, [][2]int32{{tower.First, tower.Last}}, ""},
+		{[]PlaceRef{{"shed", "Shed", true}}, []PlaceRef{{"run:tower", "Tower", false}}, nil, "Shed, except Tower"},
+		{[]PlaceRef{{"status-inop", "Status inop", false}, {"porch", "Porch", true}}, []PlaceRef{}, nil, "Status inop and Porch"},
+		{[]PlaceRef{{"run:tower", "Tower", false}}, []PlaceRef{}, [][2]int32{{tower.First, tower.Last}}, "Tower"},
+		// The whole house reads as the site document names it.
+		{[]PlaceRef{{site.Everything, "Everything", true}}, []PlaceRef{}, nil, "Everything"},
 	}
 	for i, w := range want {
 		p := h.Looks[i].Place
@@ -595,8 +599,8 @@ func TestLookOnAnUnlistedPlace(t *testing.T) {
 		for _, sp := range p.Spans {
 			lights += int(sp[1]-sp[0]) + 1
 		}
-		if lights != p.Lights || lights == 0 || p.Name == "" {
-			t.Errorf("look %d: %d lights in spans, %d said, name %q", i, lights, p.Lights, p.Name)
+		if lights != p.Lights || lights == 0 || p.Name != w.name {
+			t.Errorf("look %d: %d lights in spans, %d said, name %q (want %q)", i, lights, p.Lights, p.Name, w.name)
 		}
 	}
 	// The bookkeeping area's lights are fence-east's, with the porch's.
@@ -757,5 +761,106 @@ func (p *proxy) close() {
 	defer p.mu.Unlock()
 	for _, c := range p.conns {
 		c.Close()
+	}
+}
+
+// The server is never silent for longer than the heartbeat's interval.
+func TestHeartbeat(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	ws, _, err := websocket.Dial(context.Background(), strings.Replace(r.url, "http", "ws", 1)+APIPath+"ws?session="+r.session(SessionRequest{}).Session, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	ws.SetReadLimit(1 << 20)
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	var beats []time.Time
+	for len(beats) < 2 {
+		_, b, err := ws.Read(ctx)
+		if err != nil {
+			t.Fatalf("after %v and %d beats: %v", time.Since(start), len(beats), err)
+		}
+		if string(b) == `{"type":"beat"}` {
+			beats = append(beats, time.Now())
+		}
+	}
+	if gap := beats[1].Sub(beats[0]); gap < beatEvery-200*time.Millisecond || gap > beatEvery+time.Second {
+		t.Errorf("beats %v apart", gap)
+	}
+}
+
+// A duplicated tab retrying over the limit is refused before it is made a
+// session, so it evicts nobody's session (a sleeping phone's).
+func TestDuplicateOverTheLimitEvictsNobody(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	idle := r.session(SessionRequest{Device: "phone"})
+	var open []*client
+	for range maxScreens {
+		c := r.dial(r.session(SessionRequest{}).Session)
+		c.first()
+		open = append(open, c)
+	}
+	live := open[0].first().Session
+	before := len(r.uiOf().sessions.byID)
+	for range maxSessions + 10 {
+		if code, _ := r.dial(live).closeStatus(); code != CloseTooMany {
+			t.Fatalf("closed with %d", code)
+		}
+	}
+	if n := len(r.uiOf().sessions.byID); n != before {
+		t.Errorf("%d sessions, was %d", n, before)
+	}
+	if s := r.session(SessionRequest{Device: "phone", Resume: idle.Session}); !s.Resumed {
+		t.Error("the idle session was evicted")
+	}
+}
+
+// A live tab on a slow link answers the ping once its frame is through:
+// the duplicate gets its own session, and the live tab keeps its own.
+func TestLiveTabOnASlowLinkKeepsItsSession(t *testing.T) {
+	r := newRig(t, rigOptions{site: "fictional-large"})
+	r.do("POST", r.url+"/api/v1/layers", map[string]any{"target": "all", "effect": "chase"}, nil)
+	s := r.session(SessionRequest{})
+	px := newProxy(t, strings.TrimPrefix(r.url, "http://"))
+	px.throttle(60_000) // a whole-house frame (83 kB) takes 1.4 s, longer than the ping's second
+	a := r.dial(s.Session, "http://"+px.addr)
+	a.first()
+	if err := a.send(WatchMessage{Type: "watch", Frames: &FrameWatch{FPS: 20, Show: "house"}}); err != nil {
+		t.Fatal(err)
+	}
+	a.until(10*time.Second, "frames", func() bool { return len(a.frames) >= 2 })
+	for i := range 3 {
+		b := r.dial(s.Session)
+		m := b.first()
+		if m.Session == s.Session {
+			t.Fatalf("try %d: the duplicate took the live tab's session", i)
+		}
+		b.ws.Close(websocket.StatusNormalClosure, "")
+	}
+	a.mu.Lock()
+	closed := a.closed
+	a.mu.Unlock()
+	if closed != nil {
+		t.Errorf("the live tab was closed: %v", closed)
+	}
+}
+
+// An unnamed screen takes the lowest number free among its kind.
+func TestScreenNumbersAreReused(t *testing.T) {
+	tb := newSessions(time.Now)
+	p1, p2 := tb.create("phone", ""), tb.create("phone", "")
+	d1 := tb.create("desktop", "")
+	named := tb.create("phone", "Hall phone")
+	if p1.label != "Phone 1" || p2.label != "Phone 2" || d1.label != "Desktop 1" || named.label != "Hall phone" {
+		t.Fatalf("%q %q %q %q", p1.label, p2.label, d1.label, named.label)
+	}
+	tb.forget(p1)
+	if p3 := tb.create("phone", ""); p3.label != "Phone 1" || p3.screen == p1.screen {
+		t.Errorf("after one went: %q, screen %s (the gone one's was %s)", p3.label, p3.screen, p1.screen)
+	}
+	if p4 := tb.create("phone", ""); p4.label != "Phone 3" {
+		t.Errorf("next: %q", p4.label)
 	}
 }

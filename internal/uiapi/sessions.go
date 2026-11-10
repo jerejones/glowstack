@@ -44,6 +44,7 @@ type session struct {
 	device string
 	name   string
 	label  string // Source.Label for its changes
+	number int    // the number in its label, for a screen with no name
 
 	conn     *conn     // its socket, nil when it has none
 	epoch    uint64    // the current socket's epoch
@@ -98,11 +99,29 @@ func (t *sessions) createLocked(device, name string) *session {
 	}
 	s.label = s.name
 	if s.label == "" {
-		s.label = deviceLabel(s.device) + " " + strconv.Itoa(t.next)
+		s.number = t.freeNumberLocked(s.device)
+		s.label = deviceLabel(s.device) + " " + strconv.Itoa(s.number)
 	}
 	t.byID[s.id] = s
 	t.screens[s.screen] = s
 	return s
+}
+
+// freeNumberLocked is the lowest number no known unnamed screen of this
+// kind has, so names stay short however long the server runs: "Phone 2"
+// is free again once the session that had it is forgotten.
+func (t *sessions) freeNumberLocked(device string) int {
+	used := map[int]bool{}
+	for _, s := range t.byID {
+		if s.name == "" && deviceLabel(s.device) == deviceLabel(device) {
+			used[s.number] = true
+		}
+	}
+	n := 1
+	for used[n] {
+		n++
+	}
+	return n
 }
 
 // resume returns the session id names, with its name brought up to date,
@@ -177,6 +196,22 @@ func (t *sessions) attach(s *session, c *conn) (epoch uint64, ok bool) {
 	s.conn = c
 	s.epoch++
 	return s.epoch, true
+}
+
+// full reports whether maxScreens sockets are open.
+func (t *sessions) full() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.open >= maxScreens
+}
+
+// forget drops a session that never had a socket.
+func (t *sessions) forget(s *session) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if s.conn == nil {
+		t.dropLocked(s)
+	}
 }
 
 // detach unbinds c from its session, if it is still the session's socket.

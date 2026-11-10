@@ -133,6 +133,7 @@ export async function proxy(target, prefix) {
   // browser sent, as a reverse proxy does (the server checks Origin
   // against it).
   const tunnels = new Set();
+  let frozen = false;
   server.on('upgrade', (req, socket, head) => {
     if (!req.url.startsWith(prefix + '/')) {
       socket.end('HTTP/1.1 404 Not Found\r\n\r\n');
@@ -143,7 +144,11 @@ export async function proxy(target, prefix) {
       for (let i = 0; i < req.rawHeaders.length; i += 2) head0 += `${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}\r\n`;
       up.write(head0 + '\r\n');
       if (head.length) up.write(head);
-      socket.pipe(up).pipe(socket);
+      // Bytes pass unless the proxy is frozen: then they are dropped, and
+      // neither side is closed or told (a link that went silent).
+      const pass = (from, to) => from.on('data', (b) => { if (!frozen) to.write(b); });
+      pass(socket, up);
+      pass(up, socket);
     });
     const pair = { socket, up };
     tunnels.add(pair);
@@ -154,6 +159,9 @@ export async function proxy(target, prefix) {
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
   return {
     url: `http://127.0.0.1:${server.address().port}`,
+    /** freeze passes nothing more through its sockets, and closes nothing; thaw undoes it. */
+    freeze: () => { frozen = true; },
+    thaw: () => { frozen = false; },
     /** cut drops every socket through the proxy at once, with no close frame. */
     cut: () => { for (const t of tunnels) { t.socket.destroy(); t.up.destroy(); } },
     close: () => new Promise((ok) => {

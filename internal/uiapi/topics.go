@@ -100,8 +100,9 @@ func (u *ui) house() House {
 		hl := HouseLook{
 			ID: l.ID, Name: u.app.LookName(l), Look: l.Preset, Pattern: l.Effect,
 			Owner: l.Owner, Started: l.Created, Settings: l.Params, Brightness: 1,
-			Place: Where{Targets: ref(on), Except: ref(off), Name: app.PlaceName(l), Spans: [][2]int32{}},
+			Place: Where{Targets: ref(on), Except: ref(off), Spans: [][2]int32{}},
 		}
+		hl.Place.Name = whereName(hl.Place.Targets, hl.Place.Except)
 		if hl.Settings == nil {
 			hl.Settings = map[string]any{}
 		}
@@ -139,6 +140,46 @@ func (u *ui) house() House {
 		h.Looks = append(h.Looks, hl)
 	}
 	return h
+}
+
+// whereName says a place in words with the names its PlaceRefs carry, by
+// the rules of app.PlaceName: "Porch", "Porch and Yard", "Shed, except
+// Tower". A place taken off that is one of its places is left out of both
+// lists, unless that leaves none.
+func whereName(targets, except []PlaceRef) string {
+	has := func(rs []PlaceRef, id string) bool {
+		return slices.ContainsFunc(rs, func(r PlaceRef) bool { return r.ID == id })
+	}
+	var on, off []string
+	for _, r := range targets {
+		if !has(except, r.ID) {
+			on = append(on, r.Name)
+		}
+	}
+	for _, r := range except {
+		if !has(targets, r.ID) {
+			off = append(off, r.Name)
+		}
+	}
+	if len(on) == 0 {
+		on, off = nil, nil
+		for _, r := range targets {
+			on = append(on, r.Name)
+		}
+	}
+	text := sayNames(on)
+	if len(off) > 0 {
+		text += ", except " + sayNames(off)
+	}
+	return text
+}
+
+// sayNames is "A", "A and B", "A, B and C".
+func sayNames(ns []string) string {
+	if len(ns) < 2 {
+		return strings.Join(ns, "")
+	}
+	return strings.Join(ns[:len(ns)-1], ", ") + " and " + ns[len(ns)-1]
 }
 
 // placeName is a listed place's name in the site document.
