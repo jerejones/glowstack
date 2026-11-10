@@ -73,23 +73,12 @@ func (u *ui) house() House {
 	for _, p := range site.Places {
 		listed[p.ID] = true
 	}
-	stripNames := map[string]string{}
-	for _, st := range site.Strips {
-		stripNames["run:"+st.ID] = st.Name
-	}
+	// Names come from the app's one rule, which the history's sentences
+	// use too and which names places as the site document does.
 	ref := func(ids []string) []PlaceRef {
 		out := make([]PlaceRef, 0, len(ids))
 		for _, id := range ids {
-			r := PlaceRef{ID: id, Listed: listed[id]}
-			switch {
-			case r.Listed:
-				r.Name = placeName(site, id)
-			case stripNames[id] != "":
-				r.Name = stripNames[id]
-			default:
-				r.Name = names.Humanize(strings.TrimPrefix(id, "run:"))
-			}
-			out = append(out, r)
+			out = append(out, PlaceRef{ID: id, Name: u.app.PlaceWord(id), Listed: listed[id]})
 		}
 		return out
 	}
@@ -102,7 +91,7 @@ func (u *ui) house() House {
 			Owner: l.Owner, Started: l.Created, Settings: l.Params, Brightness: 1,
 			Place: Where{Targets: ref(on), Except: ref(off), Spans: [][2]int32{}},
 		}
-		hl.Place.Name = whereName(hl.Place.Targets, hl.Place.Except)
+		hl.Place.Name = u.app.PlaceName(l)
 		if hl.Settings == nil {
 			hl.Settings = map[string]any{}
 		}
@@ -140,56 +129,6 @@ func (u *ui) house() House {
 		h.Looks = append(h.Looks, hl)
 	}
 	return h
-}
-
-// whereName says a place in words with the names its PlaceRefs carry, by
-// the rules of app.PlaceName: "Porch", "Porch and Yard", "Shed, except
-// Tower". A place taken off that is one of its places is left out of both
-// lists, unless that leaves none.
-func whereName(targets, except []PlaceRef) string {
-	has := func(rs []PlaceRef, id string) bool {
-		return slices.ContainsFunc(rs, func(r PlaceRef) bool { return r.ID == id })
-	}
-	var on, off []string
-	for _, r := range targets {
-		if !has(except, r.ID) {
-			on = append(on, r.Name)
-		}
-	}
-	for _, r := range except {
-		if !has(targets, r.ID) {
-			off = append(off, r.Name)
-		}
-	}
-	if len(on) == 0 {
-		on, off = nil, nil
-		for _, r := range targets {
-			on = append(on, r.Name)
-		}
-	}
-	text := sayNames(on)
-	if len(off) > 0 {
-		text += ", except " + sayNames(off)
-	}
-	return text
-}
-
-// sayNames is "A", "A and B", "A, B and C".
-func sayNames(ns []string) string {
-	if len(ns) < 2 {
-		return strings.Join(ns, "")
-	}
-	return strings.Join(ns[:len(ns)-1], ", ") + " and " + ns[len(ns)-1]
-}
-
-// placeName is a listed place's name in the site document.
-func placeName(site *Site, id string) string {
-	for _, p := range site.Places {
-		if p.ID == id {
-			return p.Name
-		}
-	}
-	return names.Humanize(id)
 }
 
 // strips is each strip's condition and output now.

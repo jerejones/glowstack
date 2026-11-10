@@ -439,8 +439,11 @@ type Change struct {
 	// pin_look, unpin_look.
 	What string `json:"what"`
 	// IDs are what it changed: look ids, a zone, a saved look.
-	IDs  []string `json:"ids"`
-	Text string   `json:"text"`
+	IDs []string `json:"ids"`
+	// Text is the change as a person reads it ("Home Assistant put Warm
+	// white on Everything"), with places named as the site document names
+	// them (app.PlaceWord): never an id.
+	Text string `json:"text"`
 }
 
 // Source is who made a change.
@@ -493,7 +496,8 @@ type HouseLook struct {
 type Where struct {
 	Targets []PlaceRef `json:"targets"`
 	Except  []PlaceRef `json:"except"`
-	// Name says it in words: "Porch", "Shed, except Shed door".
+	// Name says it in words, as a change's sentence does (app.PlaceName):
+	// "Porch", "Shed, except Shed door", "Everything".
 	Name string `json:"name"`
 	// Spans are the lights it is on, as inclusive ranges of global ids:
 	// the targets' lights less the exceptions'. It is the exact account,
