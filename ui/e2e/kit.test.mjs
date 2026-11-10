@@ -351,3 +351,36 @@ test('the kinds of setting: travels and swatches are one choice each, the steppe
     await ctx.close();
   }
 });
+
+// measure.js and the sweep stop after 60 Tab stops; /kit has more, so this
+// walks every one of them and checks each shows its ring (an outline on the
+// focused element, as measure.js reads it).
+test('every Tab stop on the whole page shows the warm ring', { skip }, async (t) => {
+  for (const vp of [PHONE, DESK]) {
+    await t.test(`${vp.viewport.width} px`, async () => {
+      const { ctx, page } = await open(vp);
+      try {
+        const seen = new Set();
+        const bare = [];
+        for (let i = 0; i < 400; i++) {
+          await page.keyboard.press('Tab');
+          const f = await page.evaluate(() => {
+            const e = document.activeElement;
+            if (!e || e === document.body) return null;
+            const st = getComputedStyle(e);
+            const r = e.getBoundingClientRect();
+            const key = e.tagName + '|' + (e.getAttribute('aria-label') || e.textContent || '').trim().slice(0, 40) + '|' + Math.round(r.left + scrollX) + ',' + Math.round(r.top + scrollY);
+            return { key, ring: st.outlineStyle !== 'none' && parseFloat(st.outlineWidth) >= 2 && st.outlineColor !== 'rgba(0, 0, 0, 0)', what: e.tagName.toLowerCase() + ' ' + key.split('|')[1] };
+          });
+          if (!f || seen.has(f.key)) break; // back at the top
+          seen.add(f.key);
+          if (!f.ring) bare.push(f.what);
+        }
+        assert.ok(seen.size > 60, `walked ${seen.size} Tab stops`);
+        assert.deepEqual(bare, []);
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+});
