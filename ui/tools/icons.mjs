@@ -9,14 +9,13 @@
 //
 // The PNGs are committed; run this after changing either SVG. public/favicon.svg
 // is a copy of icons/icon.svg, made here too.
-import { copyFileSync, existsSync, readFileSync } from 'node:fs';
+import { copyFileSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { launch } from '../e2e/launch.mjs';
 
 const ui = join(import.meta.dirname, '..');
-const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT);
-const exe = existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : undefined;
-const browser = await chromium.launch({ headless: true, executablePath: exe });
+const browser = await launch(createRequire(import.meta.url)(process.env.PLAYWRIGHT));
 const page = await browser.newPage();
 for (const [svg, png, size] of [
   ['icon.svg', 'icon-192.png', 192],

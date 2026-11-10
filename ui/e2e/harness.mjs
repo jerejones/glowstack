@@ -8,15 +8,18 @@
 //
 // Playwright is not a dependency of this repo. It is loaded from
 // $PLAYWRIGHT, a path to the package (scripts/check.sh skips these tests
-// without it). The browser is $CHROME, else /usr/bin/google-chrome if it
-// exists, else Playwright's own, with the software WebGL flags measure.js
-// uses. $GLOWSTACK_BIN is the binary to test; without it one is built.
+// without it). Browsers start through launch.mjs: the GPU by default,
+// software WebGL when $GLOWSTACK_GL=software or no GPU answers.
+// $GLOWSTACK_BIN is the binary to test; without it one is built.
 import { spawn, execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, rmSync } from 'node:fs';
 import http from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { launch, webkit } from './launch.mjs';
+
+export { webkit };
 
 export const ROOT = resolve(import.meta.dirname, '../..');
 // The site the tests run on: the large fictional site, the worst case.
@@ -33,20 +36,9 @@ export function playwright() {
   return createRequire(import.meta.url)(process.env.PLAYWRIGHT);
 }
 
-/** chrome launches Chromium the way measure.js does. */
-export function chrome(pw) {
-  const exe = process.env.CHROME || (existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : undefined);
-  return pw.chromium.launch({
-    headless: true,
-    executablePath: exe,
-    args: ['--enable-unsafe-swiftshader', '--use-gl=angle', '--use-angle=swiftshader', '--ignore-gpu-blocklist'],
-  });
-}
-
-/** webkit launches WebKit, or returns null when Playwright has none installed. */
-export async function webkit(pw) {
-  if (!existsSync(pw.webkit.executablePath())) return null;
-  return pw.webkit.launch({ headless: true });
+/** chrome launches Chromium through launch.mjs, in $GLOWSTACK_GL's mode (default gpu). */
+export function chrome(pw, options) {
+  return launch(pw, options);
 }
 
 let builtBin;

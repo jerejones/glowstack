@@ -40,6 +40,10 @@ declare module 'node:path' {
   export function dirname(path: string): string;
 }
 
+declare module 'node:child_process' {
+  export function execFileSync(file: string, args: string[], options: { cwd?: string; encoding: 'utf8' }): string;
+}
+
 declare module 'node:zlib' {
   export function gzipSync(data: Uint8Array | string, options?: { level?: number }): Uint8Array;
 }

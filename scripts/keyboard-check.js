@@ -23,6 +23,7 @@
 //
 // Playwright is not a dependency of this repo: the script loads it from
 // PLAYWRIGHT (a path to the package) or from wherever `playwright` resolves.
+// The browser starts through ui/e2e/launch.mjs (GLOWSTACK_GL=gpu|software).
 'use strict';
 const fs = require('node:fs');
 
@@ -52,7 +53,10 @@ const focused = () => {
 };
 
 async function main() {
-  const browser = await chromium.launch({ headless: true, executablePath: arg('chrome', undefined) === true ? undefined : arg('chrome', undefined) || undefined, args: ['--enable-unsafe-swiftshader', '--use-gl=angle', '--use-angle=swiftshader', '--ignore-gpu-blocklist'] });
+  // The repo's launch helper: the GPU by default, GLOWSTACK_GL=software for SwiftShader; it prints the renderer.
+  const { launch, executable } = await import('../ui/e2e/launch.mjs');
+  const chrome = arg('chrome', undefined);
+  const browser = await launch({ chromium }, { executablePath: typeof chrome === 'string' ? chrome : executable() });
   const ctx = await browser.newContext({ viewport: PHONE ? { width: 390, height: 844 } : { width: 1440, height: 900 }, hasTouch: PHONE });
   const page = await ctx.newPage();
   const errors = [];
