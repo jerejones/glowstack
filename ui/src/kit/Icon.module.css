@@ -3,22 +3,27 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 .icon {
-  width: 22px;
-  height: 22px;
+  width: var(--icon);
+  height: var(--icon);
   flex: none;
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.75;
+  stroke-width: var(--icon-stroke);
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
 .s {
-  width: 18px;
-  height: 18px;
+  width: var(--icon-s);
+  height: var(--icon-s);
 }
 
 .l {
-  width: 26px;
-  height: 26px;
+  width: var(--icon-l);
+  height: var(--icon-l);
+}
+
+/* A solid shape: a favorite's star when it is one. */
+.filled {
+  fill: currentColor;
 }

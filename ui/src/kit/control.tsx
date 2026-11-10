@@ -1,0 +1,89 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// What every control in the kit shares.
+//
+// Disabled is a reason, never a bare flag: a control is disabled by giving
+// it `disabled="Nothing is on here"`, and the reason is drawn under it in
+// the secondary color and linked to it for assistive technology
+// (aria-describedby). A control that changes the lights says so with
+// `changesLights`; while this screen has no live connection it is disabled
+// with the gate's reason (LightsGate's useLights()), so a change is never
+// queued or sent late. A reason given by the screen wins over the gate's.
+//
+// `demo` draws a state that is otherwise transient (pointer over it,
+// pressed, keyboard focus) so /kit can show every state side by side. It
+// sets data-demo, which each control's stylesheet reads beside React Aria's
+// own data-hovered, data-pressed and data-focus-visible. Screens never pass
+// it.
+
+import { useId, type ReactNode } from 'react';
+import { useLights } from '../app/LightsGate.tsx';
+import styles from './control.module.css';
+import { cx } from '../styles/cx.ts';
+
+/** A state /kit draws on purpose. */
+export type Demo = 'hover' | 'pressed' | 'focus';
+
+/** What a control takes beside its own props. */
+export interface Gated {
+  /** Disabled, and why: the line drawn under the control. */
+  disabled?: string | null | undefined;
+  /** It changes the lights: disabled with the gate's reason while the connection is not live. */
+  changesLights?: boolean | undefined;
+}
+
+/** useGated says whether a control is disabled now, and the reason to show. */
+export function useGated({ disabled, changesLights }: Gated): { isDisabled: boolean; reason: string | null } {
+  const lights = useLights();
+  const reason = disabled || (changesLights && !lights.live ? lights.reason : null) || null;
+  return { isDisabled: reason !== null, reason };
+}
+
+/**
+ * Reasoned draws a control with the line under it: the reason it is
+ * disabled, or an error that says what to do (in the red line's color).
+ * Without either it draws the control alone, in a wrapper that takes no
+ * room of its own (display: contents), so a control keeps its place and
+ * its focus when a reason comes and goes.
+ */
+export function Reasoned({
+  reason,
+  error,
+  block,
+  className,
+  children,
+}: {
+  reason: string | null;
+  error?: string | null | undefined;
+  /** The control fills its line (a full-width button, a slider). */
+  block?: boolean | undefined;
+  className?: string | undefined;
+  children: (describedBy: string | undefined) => ReactNode;
+}) {
+  const id = useId();
+  const line = error || reason;
+  return (
+    <span className={cx(styles.reasoned, line && styles.withLine, block && styles.block, className)}>
+      {children(line ? id : undefined)}
+      {line && (
+        <span id={id} className={cx(styles.line, error && styles.error)} role={error ? 'alert' : undefined}>
+          {line}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** demoAttrs gives the data attribute that draws a demo state. */
+export function demoAttrs(demo: Demo | undefined): { 'data-demo'?: Demo } {
+  return demo ? { 'data-demo': demo } : {};
+}
+
+/** defined drops the props whose value is undefined, for components typed with exact optional props. */
+export function defined<T extends Record<string, unknown>>(props: T): { [K in keyof T]?: Exclude<T[K], undefined> } {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(props)) if (v !== undefined) out[k] = v;
+  return out as { [K in keyof T]?: Exclude<T[K], undefined> };
+}

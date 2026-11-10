@@ -116,6 +116,28 @@ test('edges, tracks and the focus ring reach 3 to 1', () => {
   atLeast(3, '--edge', '--bg', '--on-picture');
 });
 
+// Slice F6: pointer-over and pressed are surfaces one tone up or down, so the
+// words on each are drawn at the same contrast rules as at rest.
+test('pointer-over and pressed keep their words at 4.5 to 1', () => {
+  for (const t of ['--t1', '--t2']) atLeast(4.5, t, '--s4');
+  for (const s of ['--real-hover', '--real-press']) atLeast(4.5, '--on-real', s);
+  for (const s of ['--chosen-hover', '--chosen-press']) atLeast(4.5, '--on-chosen', s);
+  for (const s of SURFACES) for (const w of ['--screen-hover', '--screen-press']) atLeast(4.5, '--screen', s, w);
+  // the outline of a pill that needs you, on the surfaces a pill sits on
+  for (const s of ['--bg', '--s1', '--s2']) atLeast(3, '--warn-line', s);
+});
+
+test('the control heights and icon sizes F1b.7 left to the kit', () => {
+  const want: Record<string, string> = {
+    '--h-btn': '52px', '--h-btn-md': '44px', '--h-btn-sm': '36px', '--h-chip': '32px', '--h-row': '52px', '--h-row-sm': '40px',
+    '--icon-s': '18px', '--icon': '22px', '--icon-l': '26px', '--icon-stroke': '1.75',
+    '--pic-off-filter': 'grayscale(1)', '--pic-off-opacity': '0.5', '--pic-covered-opacity': '0.5',
+    '--pic-unwired-opacity': '0.32', '--pic-glow-opacity': '0.38',
+  };
+  for (const [name, value] of Object.entries(want)) assert.equal(tokens.get(name), value, name);
+  assert.equal(tokens.get('--hit-phone'), '44px');
+});
+
 test('disabled is quieter than resting', () => {
   // The hairline of a disabled outline is well under the resting edge, and the
   // disabled words well under the resting words: the two are not confused.

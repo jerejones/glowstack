@@ -1,0 +1,194 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The controls kit at /kit (slice F6): every control a thumb can reach is
+// 44 px or more at 390 px; outlines and slider tracks reach 3 to 1 against
+// what they sit on; the first control that changes the lights is disabled
+// with the gate's reason while the connection is lost and sends nothing
+// when it comes back; buttons that share a line take widths from their
+// words; the sheet takes focus and gives it back.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { chrome, playwright, startGlowstack, watch } from './harness.mjs';
+
+const pw = playwright();
+const skip = pw ? false : 'PLAYWRIGHT is not set';
+
+const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+const DESK = { viewport: { width: 1440, height: 900 } };
+
+let gs, browser;
+before(async () => {
+  if (skip) return;
+  gs = await startGlowstack();
+  browser = await chrome(pw);
+});
+after(async () => {
+  await browser?.close();
+  await gs?.stop();
+});
+
+async function open(options) {
+  const ctx = await browser.newContext(options);
+  const page = await ctx.newPage();
+  const seen = watch(page);
+  await page.goto(gs.url + '/v2/kit', { waitUntil: 'load' });
+  await page.locator('main h1').waitFor();
+  await page.getByText('Loaded fonts, all from this server: Inter').waitFor();
+  return { ctx, page, seen };
+}
+
+// What a thumb or a pointer can reach: the sweep's own list of controls.
+const CONTROLS = 'a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=tab], [role=switch], [role=slider], [role=checkbox], [role=radio], [role=menuitem], [role=option], [role=link], [tabindex]:not([tabindex="-1"])';
+
+test('at 390 px every control on the page is 44 px or more, the whole page down', { skip }, async () => {
+  const { ctx, page, seen } = await open(PHONE);
+  try {
+    const small = await page.evaluate((sel) => {
+      const out = [];
+      let n = 0;
+      for (const e of document.querySelectorAll(sel)) {
+        if (e.closest('dialog:not([open])')) continue;
+        const r = e.getBoundingClientRect();
+        if (r.width === 0 && r.height === 0) continue;
+        n++;
+        if (r.width < 43.5 || r.height < 43.5) out.push(`${e.tagName.toLowerCase()} "${(e.getAttribute('aria-label') || e.textContent || '').trim().slice(0, 30)}" ${Math.round(r.width)}×${Math.round(r.height)}`);
+      }
+      return { out, n };
+    }, CONTROLS);
+    assert.ok(small.n >= 30, `measured ${small.n} controls`);
+    assert.deepEqual(small.out, []);
+    assert.deepEqual(seen.errors, []);
+  } finally {
+    await ctx.close();
+  }
+});
+
+// An outline a control is known by, and a slider's track, against the
+// surface under it: 3 to 1, computed from what the browser draws.
+test('outlines and tracks reach 3 to 1 against what they sit on', { skip }, async (t) => {
+  for (const vp of [PHONE, DESK]) {
+    await t.test(`${vp.viewport.width} px`, async () => {
+      const { ctx, page } = await open(vp);
+      try {
+        const report = await page.evaluate(() => {
+          const parse = (c) => {
+            const m = /rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)/.exec(c);
+            return m ? { r: +m[1], g: +m[2], b: +m[3], a: m[4] === undefined ? 1 : +m[4] } : null;
+          };
+          const over = (top, under) => ({ r: top.r * top.a + under.r * (1 - top.a), g: top.g * top.a + under.g * (1 - top.a), b: top.b * top.a + under.b * (1 - top.a), a: 1 });
+          const lum = (c) => {
+            const f = (v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+            return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+          };
+          const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+          // the opaque color behind an element, from its ancestors' backgrounds
+          const behind = (el) => {
+            const layers = [];
+            for (let e = el; e; e = e.parentElement) {
+              const c = parse(getComputedStyle(e).backgroundColor);
+              if (c && c.a > 0) layers.push(c);
+              if (c?.a === 1) break;
+            }
+            let out = parse(getComputedStyle(document.body).backgroundColor);
+            for (const c of layers.reverse()) out = over(c, out);
+            return out;
+          };
+          const out = [];
+          // every enabled control drawn with an outline of its own: the outline against the surface outside it
+          for (const e of document.querySelectorAll('main button:not([disabled]), main input:not([disabled]), main [role=switch]')) {
+            const st = getComputedStyle(e);
+            const edge = parse(st.borderTopColor);
+            if (st.borderTopStyle === 'none' || parseFloat(st.borderTopWidth) === 0 || !edge || edge.a === 0) continue;
+            if (e.dataset.demo === 'focus') continue; // the ring is the focus ring, measured as --focus
+            const bg = behind(e.parentElement);
+            out.push({ what: `${e.tagName.toLowerCase()} "${(e.getAttribute('aria-label') || e.textContent || '').trim().slice(0, 24)}"`, ratio: ratio(over(edge, bg), bg) });
+          }
+          // a slider's track, which a control marks with data-track: its color against the surface outside it
+          for (const e of document.querySelectorAll('main [data-track]')) {
+            const c = parse(getComputedStyle(e).getPropertyValue('--track-color').trim() ? getComputedStyle(e).getPropertyValue('--track-color') : getComputedStyle(e).backgroundColor);
+            if (!c) continue;
+            const bg = behind(e.parentElement);
+            out.push({ what: `track ${e.dataset.track}`, ratio: ratio(over(c, bg), bg) });
+          }
+          return out;
+        });
+        assert.ok(report.length >= 6, `measured ${report.length} outlines and tracks`);
+        const low = report.filter((r) => r.ratio < 3).map((r) => `${r.what}: ${r.ratio.toFixed(2)} to 1`);
+        assert.deepEqual(low, []);
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+});
+
+test('the first control that changes the lights: disabled with the gate\'s reason while lost, and nothing sent when it is back', { skip }, async () => {
+  const { ctx, page } = await open(PHONE);
+  try {
+    await page.waitForLoadState('networkidle');
+    const sent = [];
+    page.on('request', (r) => {
+      if (r.method() !== 'GET') sent.push(r.url());
+    });
+    const warm = page.getByRole('button', { name: 'Put on the house' }).first();
+    assert.equal(await warm.isEnabled(), true, 'live while connected');
+    assert.equal(await page.getByRole('status').count(), 0, '/kit has no reconnecting bar');
+
+    await page.route('**/api/ui/v1/server', (r) => r.abort());
+    await page.evaluate(() => dispatchEvent(new Event('online')));
+    await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'false');
+    assert.equal(await warm.isDisabled(), true, 'disabled while lost');
+    const why = await warm.getAttribute('aria-describedby');
+    assert.ok(why, 'the reason is linked to the button');
+    assert.match(await page.locator(`[id="${why}"]`).innerText(), /Reconnecting to Glowstack…/);
+    await warm.click({ force: true }).catch(() => {});
+    await warm.press('Enter').catch(() => {});
+
+    await page.unroute('**/api/ui/v1/server');
+    await page.evaluate(() => dispatchEvent(new Event('online')));
+    await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true');
+    await page.waitForTimeout(300);
+    assert.equal(await warm.isEnabled(), true, 'live again');
+    assert.equal(await warm.getAttribute('aria-describedby'), null, 'no reason left under it');
+    await page.getByText('The warm buttons on this page change nothing').waitFor();
+    assert.deepEqual(sent, [], 'nothing was sent');
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('three buttons on one line at 390 px take unequal widths from their words, none touching its edge', { skip }, async () => {
+  const { ctx, page } = await open(PHONE);
+  try {
+    const boxes = await Promise.all(['Skip', 'Strip ends early', 'Can’t see it'].map(async (name) => {
+      const b = page.getByRole('button', { name, exact: true });
+      const box = await b.boundingBox();
+      const words = await b.locator('span').last().boundingBox();
+      return { name, box, inset: Math.min(words.x - box.x, box.x + box.width - (words.x + words.width)) };
+    }));
+    assert.equal(new Set(boxes.map((b) => Math.round(b.box.y))).size, 1, 'one line');
+    assert.equal(new Set(boxes.map((b) => Math.round(b.box.width))).size, 3, 'three widths');
+    for (const b of boxes) assert.ok(b.inset >= 12, `${b.name}: ${b.inset} px from its edge`);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('the sheet takes focus on its title and gives it back to its opener', { skip }, async () => {
+  const { ctx, page } = await open({ ...DESK });
+  try {
+    const opener = page.getByRole('button', { name: 'Open a sheet' });
+    await opener.focus();
+    await page.keyboard.press('Enter');
+    const sheet = page.locator('dialog[open]');
+    await sheet.waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'A sheet');
+    await page.keyboard.press('Escape');
+    await sheet.waitFor({ state: 'detached' });
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Open a sheet');
+  } finally {
+    await ctx.close();
+  }
+});

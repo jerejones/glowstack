@@ -22,7 +22,7 @@ import { Icon } from '../kit/Icon.tsx';
 import { WORDS } from '../words.ts';
 import styles from './PhoneShell.module.css';
 import text from '../styles/type.module.css';
-import { Sheet } from './Sheet.tsx';
+import { Sheet } from '../kit/Sheet.tsx';
 import { TabBar } from './TabBar.tsx';
 import { cx } from '../styles/cx.ts';
 

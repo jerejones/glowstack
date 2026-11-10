@@ -105,6 +105,40 @@
   --press: brightness(0.8);
   --press-scale: 0.98; /* pressed, on the phone (the state sheet draws 0.97; the plan says 0.98) */
 
+  /* pointer-over and pressed, drawn as a surface one tone up or down (slice F6). A fill, not a
+     filter, so a control's words keep their color and /kit can draw each state as it is. The
+     words on each stay at 4.5 to 1 or better (tokens.test.ts). */
+  --s4: #312c27; /* a gray button under the pointer: one tone over --s3. Only --t1 and --t2 words on it (6.11 to 1); nothing outlined sits on it */
+  --real-hover: #fff8ee; /* the primary button under the pointer */
+  --real-press: #e6d8c3; /* the primary button pressed */
+  --chosen-hover: #fffaf4; /* a chosen fill (--t1) under the pointer */
+  --chosen-press: #d9d0c4; /* a chosen fill pressed */
+  --screen-hover: rgba(128, 156, 255, 0.18); /* a cool button under the pointer */
+  --screen-press: rgba(128, 156, 255, 0.06); /* a cool button pressed */
+  --warn-line: #a8771c; /* the outline of a pill that needs you (Dimmers at 0%): 3 to 1 on --s2 */
+
+  /* the heights the mockups draw controls at (F1b.7). The box sets the height, not the line.
+     On the phone nothing a thumb hits is under --hit-phone, so a control drawn smaller there
+     takes the phone's form (a 44 px chip, a 52 px choice of a few). */
+  --h-btn: 52px; /* the main button, a gray or quiet button on the phone */
+  --h-btn-md: 44px; /* a button in a panel; the state sheet's buttons */
+  --h-btn-sm: 36px; /* a small button, a pill (desktop) */
+  --h-chip: 32px; /* a chip (desktop) */
+  --h-row: 52px; /* a row in a list */
+  --h-row-sm: 40px; /* a look shown as one line */
+  --icon-s: 18px; /* an icon in a small button or a line of text */
+  --icon: 22px; /* the family's own size */
+  --icon-l: 26px;
+  --icon-stroke: 1.75;
+
+  /* the state treatments of a picture of light (F1b.7). Each use says what it dims with a
+     `not text:` comment: a filter or an opacity dims whatever is inside it. */
+  --pic-off-filter: grayscale(1); /* disabled or stale: no color */
+  --pic-off-opacity: 0.5; /* and at half */
+  --pic-covered-opacity: 0.5; /* a cell a newer look covers */
+  --pic-unwired-opacity: 0.32; /* a not-wired cell's dots */
+  --pic-glow-opacity: 0.38; /* a ribbon's glow */
+
   /* type. Two families, three weights, six styles, sizes in rem so the user's text size
      scales them (16 px to the rem). Nothing is set smaller than 12 px. A style is applied
      with its class in type.module.css (or `composes:` from it), which sets family, weight,

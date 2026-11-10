@@ -1058,6 +1058,37 @@ Numbered by slice, so slices built side by side never collide.
   across checkouts: on the GPU two at once finish together in about the
   time of one, for about a quarter more CPU than two alone (C2.2).
 
+- **F6.1. Disabled is a reason.** A kit control is disabled by giving
+  it the words that say why (`disabled="Nothing is on here"`), never a
+  bare flag; the reason is drawn under it in `--t2` and linked with
+  `aria-describedby` (`kit/control.tsx`, `Reasoned`). A control that
+  changes the lights takes `changesLights` and is disabled with
+  `useLights()`'s reason while the connection is not live; a screen's own
+  reason wins. Without a reason the wrapper is `display: contents`, so a
+  control keeps its place, and its focus, when a reason comes and goes.
+- **F6.2. Sizes follow the shell.** `App.tsx` writes the shell to
+  `<html data-shell>`, and a kit control drawn smaller than 44 px in a
+  desktop mockup (a 36 px pill or small button, a 32 px chip) takes its
+  phone form under `data-shell="phone"`: the newer phone mockups' 44 px
+  forms (ui.css's `.lg`), so on the phone what is drawn is what is hit.
+  The rule is the shell's, not a media query, so `?shell=phone` in a wide
+  window still gets thumb sizes.
+- **F6.3. Pointer-over and pressed are fills, and /kit draws them.**
+  Each steps the control's surface one tone (`--s4`, `--real-hover`,
+  `--real-press`, `--chosen-hover`, …, each with its words at 4.5 to 1 in
+  `tokens.test.ts`), not a `filter`, so the words keep their color. A
+  control's `demo` prop sets `data-demo` to draw a transient state
+  (pointer over it, pressed, keyboard focus) beside React Aria's own data
+  attributes; only `/kit` passes it. Pressed also shrinks to
+  `--press-scale` on the phone while a finger is down; `/kit`'s pressed
+  cells are drawn without the shrink, which the sweep would read as text
+  drawn small.
+- **F6.4. One sheet.** The sheet is `kit/Sheet.tsx`, the shell's frame
+  moved into the kit unchanged in behavior; its down arrow is the kit's
+  icon button, and its panel, a scroller Chrome makes a Tab stop, shows
+  the ring inside its edge. `SheetFrame` draws the panel in place for
+  `/kit`. Nothing builds a second sheet.
+
 ### Output-relative indices
 
 62. **Nothing on disk is a controller index.** Outputs are numbered as in
@@ -1513,13 +1544,14 @@ map and `/api/v1/` unchanged.
 - **The front end** is `ui/`: `src/` is the app (`main.tsx` boots it;
   `app/` holds the route table, the router, the shell choice, LightsGate,
   the placeholder, desk-job and not-found screens and the loading shapes;
-  `phone/` the phone shell, its tab bar and its sheet; `studio/` the
+  `phone/` the phone shell and its tab bar; `studio/` the
   desktop shell, loaded only on a desktop; `show/` and `workshop/` their
-  lazy pages; `kit/` the shared controls; `words.ts` the shared
+  lazy pages; `kit/` the shared controls, one component per kind, and
+  `/v2/kit`, which draws each in every state (F6.1 to F6.4); `words.ts` the shared
   sentences; `api/` talks to the server, and `connection.ts` there is
   where the socket's state will arrive; `styles/` holds the tokens, the
-  base styles, the six type styles and, at `/v2/kit` until the controls
-  kit arrives, a specimen of them), `tools/` holds build checks, `e2e/` the
+  base styles, the six type styles and a specimen of them, drawn at the
+  foot of `/v2/kit`), `tools/` holds build checks, `e2e/` the
   browser tests, `types/` the few Node declarations the tests and tools
   use, `third_party/fonts/` the shipped fonts, `icons/` the app icon's
   sources (`tools/icons.mjs` draws the PNGs in `public/`). Runtime dependencies are exactly `react`, `react-dom`,

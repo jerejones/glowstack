@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// How the phone shows a route that is a sheet: over its parent screen,
+// The sheet: how the phone shows a route that is a sheet: over its parent screen,
 // which stays where it was. A sheet is a route, so it has a URL and the
 // phone's Back closes it; so do its down arrow, Escape and a tap on the
 // page above it, each by going back (router.closeTo).
@@ -12,13 +12,16 @@
 // to whatever opened it when it closes (or the screen's heading, when it
 // was opened from a link).
 //
-// The controls kit (F6) owns the sheet's look in every state; this is the
-// shell's frame for it.
+// It is the one sheet: the shell's frame, moved into the kit (F6), and
+// every sheet the app opens is this component. Its panel scrolls, which
+// makes it a Tab stop in Chrome, so it shows the warm ring like any other.
+// SheetFrame draws the same panel without the dialog, for /kit to show the
+// sheet's look in place.
 
 import { useEffect, useId, useRef, type ReactNode } from 'react';
-import { Button } from 'react-aria-components';
 import { ConnectionBar, GateRegion } from '../app/LightsGate.tsx';
-import { Icon } from '../kit/Icon.tsx';
+import { Icon } from './Icon.tsx';
+import { IconButton } from './IconButton.tsx';
 import { WORDS } from '../words.ts';
 import styles from './Sheet.module.css';
 import text from '../styles/type.module.css';
@@ -75,13 +78,26 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
             <h2 ref={heading} id={titleId} className={cx(text.d2, styles.title)} tabIndex={-1}>
               {title}
             </h2>
-            <Button className={cx(styles.close)} aria-label={WORDS.close} onPress={() => close.current()}>
-              <Icon name="down" />
-            </Button>
+            <IconButton icon="down" filled label={WORDS.close} className={styles.close} onPress={() => close.current()} />
           </div>
           {children}
         </GateRegion>
       </div>
     </dialog>
+  );
+}
+
+/** SheetFrame is the sheet's panel drawn in place, not as a dialog: /kit shows it this way. */
+export function SheetFrame({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className={cx(styles.panel, styles.inPlace)} aria-label={title}>
+      <div className={styles.top}>
+        <h3 className={cx(text.d2, styles.title)}>{title}</h3>
+        <span className={styles.closeMark} aria-hidden="true">
+          <Icon name="down" />
+        </span>
+      </div>
+      {children}
+    </section>
   );
 }

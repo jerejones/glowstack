@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The token and type specimen, at /kit until the controls kit (slice F6)
-// takes that path. It draws every text color on every surface it is used
+// The token and type specimen: the last part of /kit, under the controls
+// (slice F6 put the kit in its place and kept it). It draws every text color on every surface it is used
 // on, the edges and the focus ring, the six type styles, the spacing scale,
 // the radii, the durations and the fonts, and prints what the browser
 // computed for each: the contrast ratio from the rendered colors, and the
@@ -103,7 +103,7 @@ function measure(root: HTMLElement): Readouts {
   return { ratios, sizes, motion, fonts: [...new Set(fonts)].sort() };
 }
 
-export default function Specimen() {
+export function Specimen() {
   const ref = useRef<HTMLElement>(null);
   const [read, setRead] = useState<Readouts>({ ratios: {}, sizes: {}, motion: [], fonts: [] });
 
@@ -132,19 +132,21 @@ export default function Specimen() {
   const ratio = (id: string) => read.ratios[id] ?? '…';
 
   return (
-    <main ref={ref} className={s.page}>
+    <section ref={ref} className={s.page} aria-labelledby="sp-tokens">
       <header className={s.head}>
-        <h1 className={text.d2}>Tokens and type</h1>
+        <h2 id="sp-tokens" className={text.d2}>
+          Tokens and type
+        </h2>
         <p className={text.m}>
           The colors, type, spacing, radii and durations in src/styles/tokens.css, as this browser draws them. Each number
-          is measured from the rendered page. The controls kit takes this page’s place.
+          is measured from the rendered page.
         </p>
       </header>
 
       <section className={s.section} aria-labelledby="sp-type">
-        <h2 id="sp-type" className={text.cap}>
+        <h3 id="sp-type" className={text.cap}>
           The six type styles
-        </h2>
+        </h3>
         {TYPES.map(([cls, name, sample]) => (
           <div key={cls} className={s.typeRow}>
             <p className={text[cls]} data-type={cls}>
@@ -161,9 +163,9 @@ export default function Specimen() {
       </section>
 
       <section className={s.section} aria-labelledby="sp-text">
-        <h2 id="sp-text" className={text.cap}>
+        <h3 id="sp-text" className={text.cap}>
           Text on each surface
-        </h2>
+        </h3>
         <div className={s.legend}>
           {SURFACES.map((bg) => (
             <span key={bg} className={text.m}>
@@ -190,9 +192,9 @@ export default function Specimen() {
       </section>
 
       <section className={s.section} aria-labelledby="sp-pairs">
-        <h2 id="sp-pairs" className={text.cap}>
+        <h3 id="sp-pairs" className={text.cap}>
           Words on fills
-        </h2>
+        </h3>
         <div className={s.pairs}>
           {PAIRS.map(([fg, bg, role]) => (
             <div key={`${fg}-${bg}`} className={s.pair}>
@@ -210,9 +212,9 @@ export default function Specimen() {
       </section>
 
       <section className={s.section} aria-labelledby="sp-edges">
-        <h2 id="sp-edges" className={text.cap}>
+        <h3 id="sp-edges" className={text.cap}>
           Edges, tracks and focus: 3 to 1
-        </h2>
+        </h3>
         {EDGES.map(([token, role]) => (
           <div key={token} className={s.textRow}>
             <p className={text.m}>
@@ -235,9 +237,9 @@ export default function Specimen() {
       </section>
 
       <section className={s.section} aria-labelledby="sp-space">
-        <h2 id="sp-space" className={text.cap}>
+        <h3 id="sp-space" className={text.cap}>
           Spacing and radii
-        </h2>
+        </h3>
         <div className={s.spaces}>
           {SPACES.map((n) => (
             <div key={n} className={s.space}>
@@ -257,9 +259,9 @@ export default function Specimen() {
       </section>
 
       <section className={s.section} aria-labelledby="sp-motion">
-        <h2 id="sp-motion" className={text.cap}>
+        <h3 id="sp-motion" className={text.cap}>
           Motion and fonts
-        </h2>
+        </h3>
         <dl className={s.list}>
           {read.motion.map(([k, v]) => (
             <div key={k} className={s.listRow}>
@@ -270,6 +272,6 @@ export default function Specimen() {
         </dl>
         <p className={text.m}>Loaded fonts, all from this server: {read.fonts.join(', ') || '…'}</p>
       </section>
-    </main>
+    </section>
   );
 }

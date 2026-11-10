@@ -1,0 +1,263 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* A pill. The box sets the height (min-height, so a label that wraps at a
+ * large text size grows the button rather than being cut). */
+.btn {
+  font-family: var(--text);
+  font-size: var(--type-b-size);
+  line-height: var(--type-b-line);
+  font-weight: var(--weight-semibold);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-8);
+  min-height: var(--h-btn);
+  min-width: var(--hit-phone);
+  padding: var(--space-4) 22px; /* ui.css's .btn */
+  border: 1px solid transparent; /* not text: a quiet button's outline goes here, so all tones are one size */
+  border-radius: var(--radius-pill);
+  background: var(--s3);
+  color: var(--t1);
+  text-align: center;
+  cursor: default;
+  transition:
+    background-color var(--dur-step),
+    border-color var(--dur-step),
+    box-shadow var(--dur-step),
+    transform var(--dur-step);
+}
+
+.words {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.md {
+  min-height: var(--h-btn-md);
+  padding-inline: 18px; /* ui.css's .btn.md */
+}
+
+/* The small button: 36 px at a desk, 44 on the phone. Its words are m, semibold (F1b.6). */
+.sm {
+  font-family: var(--text);
+  font-size: var(--type-m-size);
+  line-height: var(--type-m-line);
+  font-weight: var(--weight-semibold);
+  color: var(--t1);
+  min-height: var(--hit-phone);
+  padding-inline: var(--space-14);
+  gap: var(--space-6);
+}
+
+:global(html[data-shell='desktop']) .sm {
+  min-height: var(--h-btn-sm);
+}
+
+.block {
+  display: flex;
+  width: 100%;
+}
+
+/* Pointer over it and pressed: the surface steps one tone. Pressed also
+ * shrinks a little on the phone while it is held. */
+.gray[data-hovered],
+.gray[data-demo='hover'] {
+  background: var(--s4);
+}
+
+.gray[data-pressed],
+.gray[data-demo='pressed'] {
+  background: var(--s2);
+}
+
+:global(html[data-shell='phone']) .btn[data-pressed] {
+  transform: scale(var(--press-scale));
+}
+
+/* Keyboard focus: the warm ring, 3 px out. It never replaces the fill. */
+.btn[data-focus-visible],
+.btn[data-demo='focus'] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+/* primary: warm ivory, the glow of real light */
+.primary {
+  background: var(--real);
+  color: var(--on-real);
+  box-shadow: 0 0 28px var(--real-glow);
+}
+
+.primary[data-hovered],
+.primary[data-demo='hover'] {
+  background: var(--real-hover);
+}
+
+.primary[data-pressed],
+.primary[data-demo='pressed'] {
+  background: var(--real-press);
+}
+
+/* Waiting: the same words, no glow, and a ring that turns. */
+.primary.busy {
+  background: var(--real-busy);
+  box-shadow: none;
+}
+
+.spin {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border-radius: var(--radius-pill);
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: turn 900ms linear infinite;
+}
+
+@keyframes turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+/* Under reduced motion the ring holds still: an open ring still says "waiting". */
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
+  }
+}
+
+/* quiet: an outline at 3 to 1 on every surface */
+.quiet {
+  background: transparent;
+  border-color: var(--edge);
+}
+
+.quiet[data-hovered],
+.quiet[data-demo='hover'] {
+  background: var(--s2);
+}
+
+.quiet[data-pressed],
+.quiet[data-demo='pressed'] {
+  background: var(--s1);
+}
+
+/* cool: on this screen only */
+.cool {
+  background: var(--screen-bg);
+  color: var(--screen);
+}
+
+.cool[data-hovered],
+.cool[data-demo='hover'] {
+  background: var(--screen-hover);
+}
+
+.cool[data-pressed],
+.cool[data-demo='pressed'] {
+  background: var(--screen-press);
+}
+
+/* warn: amber, it needs you */
+.warn {
+  background: var(--warn);
+  color: var(--on-warn);
+}
+
+/* pill: a small outlined button with an icon and an arrow (Dimmers · 100%) */
+.pill {
+  font-family: var(--text);
+  font-size: var(--type-m-size);
+  line-height: var(--type-m-line);
+  font-weight: var(--weight-semibold);
+  color: var(--t1);
+  min-height: var(--hit-phone);
+  gap: var(--space-6);
+  padding: var(--space-4) var(--space-10) var(--space-4) var(--space-12);
+  background: var(--s2);
+  border-color: var(--edge);
+}
+
+:global(html[data-shell='desktop']) .pill {
+  min-height: var(--h-btn-sm);
+}
+
+.pill > svg:first-child {
+  color: var(--t2);
+}
+
+.pill[data-hovered],
+.pill[data-demo='hover'] {
+  background: var(--s3);
+}
+
+.pill[data-pressed],
+.pill[data-demo='pressed'] {
+  background: var(--s1);
+}
+
+.pill.warn {
+  background: var(--s2);
+  border-color: var(--warn-line);
+  color: var(--warn);
+}
+
+.pill.warn > svg:first-child {
+  color: var(--warn);
+}
+
+.trail {
+  color: var(--t2);
+}
+
+/* An error: the outline and the words turn red; the line under says what to do. */
+.btn.error {
+  background: transparent;
+  border-color: var(--bad);
+  color: var(--bad);
+}
+
+/* Disabled: a quieter surface and the reason under it, never faded words.
+ * Filled when enabled: a flat fill, no ring, no glow. An outline when
+ * enabled: no fill, a hairline. */
+.btn[data-disabled] {
+  background: var(--dis-fill);
+  border-color: transparent;
+  color: var(--dis-text);
+  box-shadow: none;
+}
+
+.quiet[data-disabled],
+.pill[data-disabled] {
+  background: transparent;
+  border-color: var(--dis-edge);
+}
+
+.btn[data-disabled] svg {
+  color: var(--dis-text);
+}
+
+/* A row of buttons: widths from their words, the room left shared. */
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+
+.row > *,
+.row > * > .btn {
+  flex: 1 1 auto;
+}
+
+/* Sharing a line, a button keeps a little less room inside its ends. */
+.row .btn {
+  padding-inline: var(--space-12);
+}
+
+/* A button with a line under it stretches over its line too. */
+.row > * > .btn {
+  align-self: stretch;
+}

@@ -8,7 +8,7 @@
 // window is wide enough or ?shell=desktop asks for it, while the screen
 // shows the desktop's own shape in gray.
 
-import { lazy, Suspense, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useLayoutEffect, useSyncExternalStore } from 'react';
 import { RouterProvider } from 'react-aria-components';
 import { PhoneShell } from '../phone/PhoneShell.tsx';
 import { hrefFor, navigate, useLocation, type Location } from './router.ts';
@@ -20,7 +20,7 @@ import { chooseShell, DESKTOP_MIN, DESKTOP_QUERY, readOverride, type Override } 
 import styles from './App.module.css';
 
 const DesktopShell = lazy(() => import('../studio/DesktopShell.tsx'));
-const Specimen = lazy(() => import('../styles/Specimen.tsx'));
+const KitPage = lazy(() => import('../kit/KitPage.tsx'));
 
 const OVERRIDE_KEY = 'glowstack.shell';
 
@@ -68,15 +68,15 @@ function DesktopLoading() {
   );
 }
 
-/** A route with no shell: the dashboard card, and the specimen at /kit. */
+/** A route with no shell: the dashboard card, and every control at /kit. */
 function Bare({ loc }: { loc: Location }) {
   const page = usePage(loc, 'phone');
   useScreenChange(pageKey(page, loc), pageTitle(page), loc);
   if (page.kind === 'page' && page.match.route.name === 'kit') {
     return (
       <GateRegion>
-        <Suspense>
-          <Specimen />
+        <Suspense fallback={<Shape kind="list" />}>
+          <KitPage />
         </Suspense>
       </GateRegion>
     );
@@ -93,6 +93,11 @@ function Bare({ loc }: { loc: Location }) {
 export function App() {
   const loc = useLocation();
   const shell = useShell();
+  // The controls take their sizes from the shell: on the phone nothing a
+  // thumb hits is under 44 px; at a desk the mockups' sizes (kit/*.css).
+  useLayoutEffect(() => {
+    document.documentElement.dataset.shell = shell;
+  }, [shell]);
   let body;
   if (match(loc.parts)?.route.bare) body = <Bare loc={loc} />;
   else if (shell === 'phone') body = <PhoneShell loc={loc} />;
