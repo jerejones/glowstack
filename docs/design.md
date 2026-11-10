@@ -778,6 +778,12 @@ mapping as `inline:<hash>`. A reload solves them again on the new layout.
 
 The solver turns each mapping into a precomputed `[]float32` per coordinate,
 indexed by global pixel id. Mappings are solved at load time, not per frame.
+A layer's geometry (its lights in mapping order, with their coordinates) is
+built when the layer is put on, and again only when an edit changes its
+place, its travel, `reverse`, `offset`, or which coordinates its effect
+reads. An edit of any other value (speed, brightness, opacity, colors, an
+effect's settings) keeps it, so dragging a setting costs no more than the
+frames themselves.
 
 ### Palettes
 

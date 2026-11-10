@@ -42,7 +42,7 @@ health checks); the HTTP server carries the control API and the live map.
 | `internal/preset` | Presets as layer specs: the effective `Library` (saved presets shadow configured ones), `Expand`/`Apply` with overrides, `Check` against the effects, palettes and mappings (`App.PresetWarnings`). |
 | `internal/journal` | Who changed what: `By` (kind, label, session) for every change, and `Journal`, the bounded history in `history.json`. |
 | `internal/stack` | The layer stack: push, edit (a layer's place included) in place, remove with fades, lifetimes, owners, `Prune` and `SetFades` for reloads, `PutBack`, who changed each layer last, `OnEvent`, `state.json`. A layer's place (`place.go`): one area, or a set of areas less some. |
-| `internal/engine` | Stack layers to render layers: presets, places resolved to pixels (sets cached by content), mapping precedence, params at the place's pitch, geometry, caching. |
+| `internal/engine` | Stack layers to render layers: presets, places resolved to pixels (sets cached by content), mapping precedence, params at the place's pitch, geometry, caching (an edit of a parameter's value keeps the geometry: E2c.1). |
 | `internal/storage` | `Store` (atomic file writes in the data folder, or memory) and the debounced `Saver`. |
 | `internal/output` | `Stage` and `Sink`, the controller `Frame`, `Pipeline` (the production stage: white handling, power limiting, dithering, quantising; `Power()` reports current estimates; `Rebuild` after a reload), `Quantize` (a minimal stage), `Discard`, `Multi`, `Check` (wire-time and power-config warnings), `Select` (`--output`). |
 | `internal/output/ddp` | DDP packets (`Packets`, `Parse`) and `Sink`: one sender goroutine per controller over UDP, newest frame wins, `max_fps` pacing, `Stats`. |
@@ -325,7 +325,9 @@ list, numbered in the order they were made.
 
 40. **Edits bump a `Revision`**, not `Updated`. The engine rebuilds a
     layer when either changes, so two edits within one clock reading
-    still take effect, and `Updated` stays the true clock time.
+    still take effect, and `Updated` stays the true clock time. A
+    rebuild keeps the geometry when the edit left what it is built from
+    alone (E2c.1).
 41. **One HTTP server**, with `Mount`s. The live map registers through
     `mapview.Mount` and runs its preview renderer with `Server.Go`, so it
     starts and stops with the server.
@@ -1395,6 +1397,49 @@ Decisions here are numbered by the slice that made them.
   (a preview seeking) draws the look with no turn and no track until it
   passes the change again. `render.Param.Reach` must name a duration
   beside its rate; the registry checks it.
+
+### A parameter edit does not rebuild the layer (slice E2c)
+
+A phone drags a look's brightness, speed or color at up to 120 changes a
+second. Every edit used to build the layer's geometry again, and on the
+large site (about 28,000 lights) that cost 16 ms a frame during a drag.
+
+- **E2c.1. The geometry is kept when what it is built from is.** The
+  engine's cache keeps, beside each resolved layer, its `shape`: the
+  mapping (by identity), the place's pixels, the coordinates the effect
+  reads (`Def.CoordsOf`), `reverse`, `offset` and the effect's extra
+  mappings. Those, the layout and the `Def` are everything
+  `render.BuildGeometry`, `BuildExtra` and `BuildMask` read. An edit of
+  the same effect with an equal shape gets the same `*render.Geometry`;
+  anything else (a place, a part taken off, a travel, the direction, the
+  offset, a parameter that changes the coordinates, another effect)
+  builds it again. Geometry is never written after it is built, so
+  sharing it is safe. Params, common params and anchors are still
+  resolved on every edit (microseconds). An inline travel solved again
+  after its cache started over is a new mapping and rebuilds; so does a
+  place set resolved again after its cache started over, unless its
+  pixels are equal.
+- **E2c.2. Frames are the same, bit for bit.** Only what a frame costs
+  changes. `app.TestParameterDragDrawsAsBefore` drags four looks for
+  1,000 frames (a chase through zero on a place with a part taken off,
+  fading in; a firework; a gradient; a show's cue and opacity), with
+  place, direction, offset and travel changes, a save and restart, a
+  take-off and a new look on the way, and compares the hashes with those
+  drawn when every edit rebuilt. `engine.TestParameterEditKeepsTheGeometry`
+  lists which edits keep and which rebuild, and checks each against a
+  fresh engine.
+- **E2c.3. A rebuild sorts without reflection.** `BuildGeometry` orders
+  pixels along u, ties by pixel id, a total order, so `slices.SortFunc`
+  gives the same order `sort.SliceStable` did, about four times faster.
+  A change that does rebuild (a place dragged, the direction flipped)
+  costs about 4 ms on the large site instead of 16.
+- **E2c.4. Measured.** `app.BenchmarkDrag` (one frame per three changes)
+  and `app.BenchmarkDragLive` (the real frame loop at 40 frames a second,
+  changes from another goroutine, counting late frames) run a chase, a
+  firework, a gradient, a show's cue and a chase's opacity on the large
+  site, each left alone and dragged 120 times a second.
+  `app.TestLongDragHoldsItsMemory` checks the heap does not grow over
+  36,000 changes.
 
 ## Live map
 
