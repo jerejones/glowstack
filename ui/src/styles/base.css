@@ -21,6 +21,10 @@ html {
   color: var(--t1);
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  /* A touch browser's own box over whatever is tapped (gray in Safari, blue
+   * in Chrome on Android) is a browser surface too: each control draws its
+   * own pressed state instead. */
+  -webkit-tap-highlight-color: transparent;
 }
 
 body {

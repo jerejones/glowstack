@@ -263,6 +263,7 @@ test('bare elements draw on the type scale, in the tokens', { skip }, async (t) 
                 .filter((side) => st[`border${side}Style`] !== 'none' && parseFloat(st[`border${side}Width`]) > 0)
                 .map((side) => surfaces.get(st[`border${side}Color`]) ?? st[`border${side}Color`]),
               accent: st.accentColor === real || st.accentColor === 'auto' ? (st.accentColor === real ? '--real' : 'auto') : st.accentColor,
+              tap: st.webkitTapHighlightColor,
             });
           };
           for (const el of box.querySelectorAll('*')) {
@@ -286,6 +287,7 @@ test('bare elements draw on the type scale, in the tokens', { skip }, async (t) 
           if (!r.background.startsWith('--') && r.background !== 'transparent') problems.push(`${r.label}: background ${r.background} is not a token`);
           for (const b of r.border) if (!b.startsWith('--')) problems.push(`${r.label}: border ${b} is not a token`);
           if (r.accent !== '--real') problems.push(`${r.label}: accent-color ${r.accent}`);
+          if (r.tap !== undefined && r.tap !== 'rgba(0, 0, 0, 0)') problems.push(`${r.label}: the browser's tap highlight ${r.tap}`);
         }
         assert.deepEqual(problems, []);
         assert.ok(report.length >= 45, `checked ${report.length} elements`);
@@ -296,6 +298,7 @@ test('bare elements draw on the type scale, in the tokens', { skip }, async (t) 
         assert.match(by['input[text]::placeholder'].color, /--t3/);
         assert.equal(by['button'].background, 'transparent');
         assert.equal(by['input[range]'].accent, '--real');
+        assert.equal(by['button'].tap, 'rgba(0, 0, 0, 0)', 'no tap highlight: each control draws its own pressed state');
         assert.deepEqual(restFonts(seen.requests), [], 'the bare elements draw from the Latin files');
         assert.deepEqual(seen.errors, []);
       } finally {
