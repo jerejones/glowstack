@@ -43,6 +43,7 @@ type run struct {
 	density float64  // LEDs per meter
 	status  string
 	count   int // LEDs, from the shape's length and the density
+	feeds   int // outputs it takes, when more than one
 }
 
 func (r *run) length() float64 {
@@ -346,7 +347,19 @@ func build() *site {
 		posts++
 		s.posts = append(s.posts, at(d))
 	}
-	for _, id := range []string{"fence-w5", "fence-w6", "fence-w7", "fence-w8", "north-gate"} {
+	// Four sections are one long strip, fed from both ends of its
+	// controller's outputs 3 and 4.
+	var pts []pt
+	var labels []string
+	for i, id := range []string{"fence-w3", "fence-w4", "fence-w5", "fence-w6"} {
+		k := min(i, 1) // the sections share their posts
+		pts = append(pts, fence[id].pts[k:]...)
+		labels = append(labels, fence[id].labels[k:]...)
+	}
+	stretch := newRun("west-fence-stretch", 60, working, pts, labels...)
+	stretch.feeds = 2
+	fence[stretch.id] = stretch
+	for _, id := range []string{"fence-w7", "fence-w8", "north-gate"} {
 		fence[id].status = inop
 	}
 	fence["fence-w2"].status = replace
@@ -357,9 +370,9 @@ func build() *site {
 		}
 		return rs
 	}
-	ctl("fence-west", 106, "rgb", 40, lights, pt{fenceX0 + 0.3, 0, 0.9}, "On a post halfway up the west fence",
-		f("fence-w1"), f("fence-w2", "cart-gate"), f("fence-w3"), f("fence-w4"),
-		f("fence-w5"), f("fence-w6"), f("fence-w7"), f("fence-w8", "north-gate"))
+	ctl("fence-west", 106, "rgb", 30, lights, pt{fenceX0 + 0.3, 0, 0.9}, "On a post halfway up the west fence",
+		f("fence-w1"), f("fence-w2", "cart-gate"), f("west-fence-stretch"),
+		f("fence-w7"), f("fence-w8", "north-gate"))
 	for _, id := range []string{"fence-e1", "fence-e2", "fence-e3", "fence-e4", "fence-e5", "fence-e6", "east-gate", "fence-e7", "fence-e8"} {
 		fence[id].status = inop
 	}
@@ -417,7 +430,7 @@ func build() *site {
 		{"west-fence", "Glowstack West Fence", "fence-walk", []string{"west-fence", "far-west-fence-sections-past-the-cart-gate"}},
 		{"east-fence", "Glowstack East Fence", "fence-walk", []string{"east-fence"}},
 		{"porch", "Glowstack Porch", "each-strip", []string{"porch", "porch-rail", "porch-steps", "porch-hoops"}},
-		{"canopy", "Glowstack Canopy", "west-to-east", []string{"canopy", "awning-west", "awning-east"}},
+		{"awning", "Glowstack Awning", "west-to-east", []string{"awning", "awning-west", "awning-east"}},
 	}
 	return s
 }
@@ -464,7 +477,7 @@ func areas() []area {
 		return ps
 	}
 	return []area{
-		{"everything", []string{"@shed", "@tower", "@west-fence", "@east-fence", "@porch", "@canopy"}},
+		{"everything", []string{"@shed", "@tower", "@west-fence", "@east-fence", "@porch", "@awning"}},
 
 		{"shed", []string{"@shed-eave", "@loft-eave", "shed-ridge", "@shed-gables", "shed-door", "@shed-windows"}},
 		{"shed-eave", []string{"shed-eave-south", "shed-eave-east", "shed-eave-north", "shed-eave-west"}},
@@ -490,9 +503,9 @@ func areas() []area {
 		// Overlaps upper-rings.
 		{"tower-crown", []string{"tower-ring-7", "tower-ring-8", "tower-spire", "tower-beacon"}},
 
-		{"west-fence", append(seq("fence-w", 1, 8), "cart-gate-arch", "north-gate-arch")},
+		{"west-fence", []string{"fence-w1", "fence-w2", "west-fence-stretch", "fence-w7", "fence-w8", "cart-gate-arch", "north-gate-arch"}},
 		{"far-west-fence-sections-past-the-cart-gate", []string{"fence-w1", "fence-w2"}},
-		{"west-side", seq("fence-w", 3, 4)},
+		{"west-side", []string{"west-fence-stretch::fence-post-05"}},
 		{"east-fence", append(seq("fence-e", 1, 8), "east-gate-arch")},
 		{"east-side", seq("fence-e", 5, 8)},
 
@@ -501,7 +514,6 @@ func areas() []area {
 		{"porch-steps", seq("porch-step-", 1, 3)},
 		{"porch-posts", seq("porch-post-", 1, 4)},
 
-		{"canopy", []string{"@awning"}},
 		{"awning", []string{"@awning-west", "awning-slat-5", "@awning-east"}},
 		{"awning-west", seq("awning-slat-", 1, 4)},
 		{"awning-east", seq("awning-slat-", 6, 9)},

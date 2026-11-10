@@ -115,7 +115,7 @@ func shows() []show {
 			}
 		})
 
-	targets := []string{"shed", "tower", "west-fence", "east-fence", "porch", "canopy", "north-fence", "all-gates", "loft-and-ridge", "tower-rings"}
+	targets := []string{"shed", "tower", "west-fence", "east-fence", "porch", "awning", "north-fence", "all-gates", "loft-and-ridge", "tower-rings"}
 	colors := []string{"#ff3000", "#ffb000", "#40ff40", "#00c0ff", "#4040ff", "#c040ff", "#ff40a0", "#ffffff"}
 	grounds := []string{"#200800", "#201400", "#082008", "#001820", "#080820", "#180820", "#200814", "#141414"}
 	const acts, actLen = 30, 12
@@ -233,5 +233,5 @@ var busy = []busyLook{
 	{"busy-09", "loft-and-ridge", "tide-breath", "for=2h", "timed"},
 	{"busy-10", "all-gates", "lane-markers", "", "on a place that crosses zones"},
 	{"busy-11", "north-fence", "cinder-walk", "", ""},
-	{"busy-12", "canopy", "hoarfrost-twinkle", "", "see-through"},
+	{"busy-12", "awning", "hoarfrost-twinkle", "", "see-through"},
 }

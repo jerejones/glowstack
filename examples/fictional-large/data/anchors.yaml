@@ -5,3 +5,4 @@ anchors:
   - { run: shed-eave-south, node: shed-eave-south-mid, offset: 363, pixels: 720, source: measured }
   - { run: tower-leg-ne, node: tower-leg-ne-mid, offset: 289, pixels: 582, source: measured }
   - { run: shed-ridge, node: ridge-mid, offset: 274, pixels: 540, source: measured }
+  - { run: west-fence-stretch, node: fence-nw, offset: 869, pixels: 1803, source: measured }

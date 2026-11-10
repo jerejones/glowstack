@@ -37,5 +37,5 @@ $ctl push --id busy-09 loft-and-ridge tide-breath for=2h >/dev/null
 $ctl push --id busy-10 all-gates lane-markers >/dev/null
 $ctl push --id busy-11 north-fence cinder-walk >/dev/null
 # see-through
-$ctl push --id busy-12 canopy hoarfrost-twinkle >/dev/null
+$ctl push --id busy-12 awning hoarfrost-twinkle >/dev/null
 echo "busy: 12 looks on"

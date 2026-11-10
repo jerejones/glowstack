@@ -111,7 +111,7 @@ shows:
     cues:
       - { name: act-01-ground, effect: solid, at: 0 s, for: 12 s, params: { color: "#201400" } }
       - { name: act-01-wave, effect: gradient, at: 1 s, for: 10 s, target: tower, params: { palette: dusk, span: 3 m, speed: 0.2 m/s } }
-      - { name: act-01-run, effect: chase, at: 3 s, for: 8 s, target: canopy, params: { colors: ["#4040ff"], width: 0.5 m, spacing: 5 m, tail: 1.5 m, speed: 2 m/s, overlay: true } }
+      - { name: act-01-run, effect: chase, at: 3 s, for: 8 s, target: awning, params: { colors: ["#4040ff"], width: 0.5 m, spacing: 5 m, tail: 1.5 m, speed: 2 m/s, overlay: true } }
       - { name: act-01-spark, effect: sparkle, at: 6 s, for: 6 s, params: { density: 2 /m/s, color: "#4040ff" } }
       - { name: act-02-ground, effect: solid, at: 12 s, for: 12 s, params: { color: "#082008" } }
       - { name: act-02-wave, effect: gradient, at: 13 s, for: 10 s, target: west-fence, params: { palette: dusk, span: 3 m, speed: 0.2 m/s } }
@@ -126,7 +126,7 @@ shows:
       - { name: act-04-run, effect: chase, at: 39 s, for: 8 s, target: loft-and-ridge, params: { colors: ["#ffffff"], width: 0.5 m, spacing: 5 m, tail: 1.5 m, speed: 2 m/s, overlay: true } }
       - { name: act-04-spark, effect: sparkle, at: 42 s, for: 6 s, params: { density: 2 /m/s, color: "#ffffff" } }
       - { name: act-05-ground, effect: solid, at: 48 s, for: 12 s, params: { color: "#180820" } }
-      - { name: act-05-wave, effect: gradient, at: 49 s, for: 10 s, target: canopy, params: { palette: dusk, span: 3 m, speed: 0.2 m/s } }
+      - { name: act-05-wave, effect: gradient, at: 49 s, for: 10 s, target: awning, params: { palette: dusk, span: 3 m, speed: 0.2 m/s } }
       - { name: act-05-run, effect: chase, at: 51 s, for: 8 s, target: tower-rings, params: { colors: ["#ff3000"], width: 0.5 m, spacing: 5 m, tail: 1.5 m, speed: 2 m/s, overlay: true } }
       - { name: act-05-spark, effect: sparkle, at: 54 s, for: 6 s, params: { density: 2 /m/s, color: "#ff3000" } }
       - { name: act-06-ground, effect: solid, at: 60 s, for: 12 s, params: { color: "#200814" } }
@@ -151,7 +151,7 @@ shows:
       - { name: act-10-spark, effect: sparkle, at: 114 s, for: 6 s, params: { density: 2 /m/s, color: "#c040ff" } }
       - { name: act-11-ground, effect: solid, at: 120 s, for: 12 s, params: { color: "#001820" } }
       - { name: act-11-wave, effect: gradient, at: 121 s, for: 10 s, target: tower, params: { palette: dusk, span: 3 m, speed: 0.2 m/s } }
-      - { name: act-11-run, effect: chase, at: 123 s, for: 8 s, target: canopy, params: { colors: ["#ff40a0"], width: 0.5 m, spacing: 5 m, tail: 1.5 m, speed: 2 m/s, overlay: true } }
+      - { name: act-11-run, effect: chase, at: 123 s, for: 8 s, target: awning, params: { colors: ["#ff40a0"], width: 0.5 m, spacing: 5 m, tail: 1.5 m, speed: 2 m/s, overlay: true } }
       - { name: act-11-spark, effect: sparkle, at: 126 s, for: 6 s, params: { density: 2 /m/s, color: "#ff40a0" } }
       - { name: act-12-ground, effect: solid, at: 132 s, for: 12 s, params: { color: "#080820" } }
       - { name: act-12-wave, effect: gradient, at: 133 s, for: 10 s, target: west-fence, params: { palette: dusk, span: 3 m, speed: 0.2 m/s } }
@@ -166,7 +166,7 @@ shows:
       - { name: act-14-run, effect: chase, at: 159 s, for: 8 s, target: loft-and-ridge, params: { colors: ["#ffb000"], width: 0.5 m, spacing: 5 m, tail: 1.5 m, speed: 2 m/s, overlay: true } }
       - { name: act-14-spark, effect: sparkle, at: 162 s, for: 6 s, params: { density: 2 /m/s, color: "#ffb000" } }
       - { name: act-15-ground, effect: solid, at: 168 s, for: 12 s, params: { color: "#141414" } }
-      - { name: act-15-wave, effect: gradient, at: 169 s, for: 10 s, target: canopy, params: { palette: dusk, span: 3 m, speed: 0.2 m/s } }
+      - { name: act-15-wave, effect: gradient, at: 169 s, for: 10 s, target: awning, params: { palette: dusk, span: 3 m, speed: 0.2 m/s } }
       - { name: act-15-run, effect: chase, at: 171 s, for: 8 s, target: tower-rings, params: { colors: ["#40ff40"], width: 0.5 m, spacing: 5 m, tail: 1.5 m, speed: 2 m/s, overlay: true } }
       - { name: act-15-spark, effect: sparkle, at: 174 s, for: 6 s, params: { density: 2 /m/s, color: "#40ff40" } }
       - { name: act-15-every-lantern-flashes-at-once, effect: solid, at: 177 s, for: 1.5 s, params: { color: "#fff4d6" } }
@@ -192,7 +192,7 @@ shows:
       - { name: act-20-spark, effect: sparkle, at: 234 s, for: 6 s, params: { density: 2 /m/s, color: "#ffffff" } }
       - { name: act-21-ground, effect: solid, at: 240 s, for: 12 s, params: { color: "#180820" } }
       - { name: act-21-wave, effect: gradient, at: 241 s, for: 10 s, target: tower, params: { palette: dusk, span: 3 m, speed: 0.2 m/s } }
-      - { name: act-21-run, effect: chase, at: 243 s, for: 8 s, target: canopy, params: { colors: ["#ff3000"], width: 0.5 m, spacing: 5 m, tail: 1.5 m, speed: 2 m/s, overlay: true } }
+      - { name: act-21-run, effect: chase, at: 243 s, for: 8 s, target: awning, params: { colors: ["#ff3000"], width: 0.5 m, spacing: 5 m, tail: 1.5 m, speed: 2 m/s, overlay: true } }
       - { name: act-21-spark, effect: sparkle, at: 246 s, for: 6 s, params: { density: 2 /m/s, color: "#ff3000" } }
       - { name: act-22-ground, effect: solid, at: 252 s, for: 12 s, params: { color: "#200814" } }
       - { name: act-22-wave, effect: gradient, at: 253 s, for: 10 s, target: west-fence, params: { palette: dusk, span: 3 m, speed: 0.2 m/s } }
@@ -207,7 +207,7 @@ shows:
       - { name: act-24-run, effect: chase, at: 279 s, for: 8 s, target: loft-and-ridge, params: { colors: ["#00c0ff"], width: 0.5 m, spacing: 5 m, tail: 1.5 m, speed: 2 m/s, overlay: true } }
       - { name: act-24-spark, effect: sparkle, at: 282 s, for: 6 s, params: { density: 2 /m/s, color: "#00c0ff" } }
       - { name: act-25-ground, effect: solid, at: 288 s, for: 12 s, params: { color: "#201400" } }
-      - { name: act-25-wave, effect: gradient, at: 289 s, for: 10 s, target: canopy, params: { palette: dusk, span: 3 m, speed: 0.2 m/s } }
+      - { name: act-25-wave, effect: gradient, at: 289 s, for: 10 s, target: awning, params: { palette: dusk, span: 3 m, speed: 0.2 m/s } }
       - { name: act-25-run, effect: chase, at: 291 s, for: 8 s, target: tower-rings, params: { colors: ["#4040ff"], width: 0.5 m, spacing: 5 m, tail: 1.5 m, speed: 2 m/s, overlay: true } }
       - { name: act-25-spark, effect: sparkle, at: 294 s, for: 6 s, params: { density: 2 /m/s, color: "#4040ff" } }
       - { name: act-26-ground, effect: solid, at: 300 s, for: 12 s, params: { color: "#082008" } }

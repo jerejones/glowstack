@@ -16,8 +16,8 @@
 // loader rejects unknown fields. A later change that adds an optional
 // config field adds it here too, written only when the options say so
 // (`if !o.bare { … }`), and regenerates the site in the same commit. -bare
-// leaves every such field out, so the bare form is the site as a config
-// with none of them looks. Nothing is random: the same options always
+// leaves every such field out, so the bare form shows the site as a
+// config with none of those fields would. Nothing is random: the same options always
 // give the same bytes, and gen_test.go checks the committed copy against
 // a fresh one.
 package main

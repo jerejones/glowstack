@@ -170,6 +170,24 @@ func TestWorstCase(t *testing.T) {
 		t.Errorf("conditions %v: want most inop, one repair, one replace", conditions)
 	}
 
+	// A long strip: four digits of lights, fed by two outputs, with five
+	// or more named points along it.
+	longStrip := false
+	for _, r := range cfg.Layout.Runs {
+		named := 0
+		for _, l := range sc.Runs[r.ID].Path.Labels {
+			if l != "" {
+				named++
+			}
+		}
+		if r.Count() >= 1000 && len(r.Outputs) == 2 && named >= 5 {
+			longStrip = true
+		}
+	}
+	if !longStrip {
+		t.Error("no strip of 1,000 lights or more on two outputs with five named points")
+	}
+
 	// Controllers: five light strips, one answers and is idle, three are
 	// not started, one stops on request; the fake's flags say the same.
 	roles := map[string]int{}

@@ -79,16 +79,14 @@ controllers:
   - id: fence-west
     host: 192.0.2.106
     channels: rgb
-    max_fps: 40
+    max_fps: 30
     outputs:
       - { output: 1, gpio: 16, count: 451, max_ma: 4000 }   # fence-w1
       - { output: 2, gpio: 3, count: 736, max_ma: 5500 }   # fence-w2, cart-gate-arch
-      - { output: 3, gpio: 4, count: 451, max_ma: 4000 }   # fence-w3
-      - { output: 4, gpio: 5, count: 451, max_ma: 4000 }   # fence-w4
-      - { output: 5, gpio: 12, count: 451, max_ma: 4000 }   # fence-w5
-      - { output: 6, gpio: 13, count: 451, max_ma: 4000 }   # fence-w6
-      - { output: 7, gpio: 14, count: 451, max_ma: 4000 }   # fence-w7
-      - { output: 8, gpio: 15, count: 661, max_ma: 5000 }   # fence-w8, north-gate-arch
+      - { output: 3, gpio: 4, count: 901, max_ma: 6500 }   # west-fence-stretch, part 1 of 2
+      - { output: 4, gpio: 5, count: 902, max_ma: 6500 }   # west-fence-stretch, part 2 of 2
+      - { output: 5, gpio: 12, count: 451, max_ma: 4000 }   # fence-w7
+      - { output: 6, gpio: 13, count: 661, max_ma: 5000 }   # fence-w8, north-gate-arch
     power:
       max_ma: 20000
       led_ma: { r: 12, g: 12, b: 12, idle: 1 }

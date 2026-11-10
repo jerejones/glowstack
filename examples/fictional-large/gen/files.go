@@ -74,14 +74,9 @@ func controllersYAML(s *site, o options) []byte {
 		t.f("    channels: %s", c.channels)
 		t.f("    max_fps: %s", m(c.maxFPS))
 		t.f("    outputs:")
-		for k, out := range c.outputs {
-			n := 0
-			var ids []string
-			for _, r := range out {
-				n += r.count
-				ids = append(ids, r.id)
-			}
-			t.f("      - { output: %d, gpio: %d, count: %d, max_ma: %d }   # %s", k+1, gpios[k], n, 2000+(n/100)*500, strings.Join(ids, ", "))
+		outs, _ := wiring(c)
+		for k, o := range outs {
+			t.f("      - { output: %d, gpio: %d, count: %d, max_ma: %d }   # %s", k+1, gpios[k], o.count, 2000+(o.count/100)*500, o.what)
 		}
 		t.f("    power:")
 		t.f("      max_ma: %d", 4000+c.pixels()/1000*4000)
@@ -93,6 +88,45 @@ func controllersYAML(s *site, o options) []byte {
 		}
 	}
 	return t.Bytes()
+}
+
+// wire is one output as controllers.yaml lists it.
+type wire struct {
+	count int
+	what  string // the strips on it
+}
+
+// wiring numbers a controller's outputs from 1. A strip that takes more
+// than one output splits its LEDs between them. first is each strip's
+// first output.
+func wiring(c *controller) (outs []wire, first map[string]int) {
+	first = map[string]int{}
+	for _, out := range c.outputs {
+		if len(out) == 1 && out[0].feeds > 1 {
+			r := out[0]
+			first[r.id] = len(outs) + 1
+			for i := range r.feeds {
+				n := r.count / r.feeds
+				if i == r.feeds-1 {
+					n = r.count - n*(r.feeds-1)
+				}
+				outs = append(outs, wire{n, fmt.Sprintf("%s, part %d of %d", r.id, i+1, r.feeds)})
+			}
+			continue
+		}
+		n := 0
+		var ids []string
+		for _, r := range out {
+			if r.feeds > 1 {
+				panic("strip " + r.id + " takes several outputs and shares one")
+			}
+			first[r.id] = len(outs) + 1
+			n += r.count
+			ids = append(ids, r.id)
+		}
+		outs = append(outs, wire{n, strings.Join(ids, ", ")})
+	}
+	return outs, first
 }
 
 func roleText(role string) string {
@@ -123,12 +157,18 @@ func layoutYAML(s *site, o options) []byte {
 	t.f("# Each run's shape and its nodes come from site.glb.")
 	t.f("runs:")
 	for _, c := range s.controllers {
-		for k, out := range c.outputs {
+		_, first := wiring(c)
+		for _, out := range c.outputs {
 			at := 0
 			for _, r := range out {
+				k := first[r.id]
 				t.f("  - id: %s", r.id)
 				t.f("    controller: %s", c.id)
-				t.f("    output: %d", k+1)
+				if r.feeds > 1 {
+					t.f("    outputs: [%d, %d]", k, k+r.feeds-1)
+				} else {
+					t.f("    output: %d", k)
+				}
 				if len(out) > 1 {
 					t.f("    leds: [%d, %d]", at, at+r.count-1)
 				}
@@ -304,6 +344,7 @@ func anchorsYAML(s *site) []byte {
 		{"shed-eave-south", "shed-eave-south-mid", 3},
 		{"tower-leg-ne", "tower-leg-ne-mid", -2},
 		{"shed-ridge", "ridge-mid", 4},
+		{"west-fence-stretch", "fence-nw", -5},
 	} {
 		r := s.run(a.run)
 		i := -1

@@ -162,34 +162,22 @@ runs:
     output: 2
     leds: [451, 735]
     model: { glb: "site.glb#cart-gate-arch" }
-  - id: fence-w3
+  - id: west-fence-stretch
     controller: fence-west
-    output: 3
-    model: { glb: "site.glb#fence-w3" }
-  - id: fence-w4
-    controller: fence-west
-    output: 4
-    model: { glb: "site.glb#fence-w4" }
-  - id: fence-w5
-    controller: fence-west
-    output: 5
-    model: { glb: "site.glb#fence-w5" }
-  - id: fence-w6
-    controller: fence-west
-    output: 6
-    model: { glb: "site.glb#fence-w6" }
+    outputs: [3, 4]
+    model: { glb: "site.glb#west-fence-stretch" }
   - id: fence-w7
     controller: fence-west
-    output: 7
+    output: 5
     model: { glb: "site.glb#fence-w7" }
   - id: fence-w8
     controller: fence-west
-    output: 8
+    output: 6
     leds: [0, 450]
     model: { glb: "site.glb#fence-w8" }
   - id: north-gate-arch
     controller: fence-west
-    output: 8
+    output: 6
     leds: [451, 660]
     model: { glb: "site.glb#north-gate-arch" }
   - id: fence-e1

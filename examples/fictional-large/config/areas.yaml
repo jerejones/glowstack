@@ -2,7 +2,7 @@
 schema: 1
 areas:
   - id: everything
-    include: [{ area: shed }, { area: tower }, { area: west-fence }, { area: east-fence }, { area: porch }, { area: canopy }]
+    include: [{ area: shed }, { area: tower }, { area: west-fence }, { area: east-fence }, { area: porch }, { area: awning }]
   - id: shed
     include: [{ area: shed-eave }, { area: loft-eave }, shed-ridge, { area: shed-gables }, shed-door, { area: shed-windows }]
   - id: shed-eave
@@ -40,11 +40,11 @@ areas:
   - id: tower-crown
     include: [tower-ring-7, tower-ring-8, tower-spire, tower-beacon]
   - id: west-fence
-    include: [fence-w1, fence-w2, fence-w3, fence-w4, fence-w5, fence-w6, fence-w7, fence-w8, cart-gate-arch, north-gate-arch]
+    include: [fence-w1, fence-w2, west-fence-stretch, fence-w7, fence-w8, cart-gate-arch, north-gate-arch]
   - id: far-west-fence-sections-past-the-cart-gate
     include: [fence-w1, fence-w2]
   - id: west-side
-    include: [fence-w3, fence-w4]
+    include: [{ run: west-fence-stretch, to: fence-post-05 }]
   - id: east-fence
     include: [fence-e1, fence-e2, fence-e3, fence-e4, fence-e5, fence-e6, fence-e7, fence-e8, east-gate-arch]
   - id: east-side
@@ -57,8 +57,6 @@ areas:
     include: [porch-step-1, porch-step-2, porch-step-3]
   - id: porch-posts
     include: [porch-post-1, porch-post-2, porch-post-3, porch-post-4]
-  - id: canopy
-    include: [{ area: awning }]
   - id: awning
     include: [{ area: awning-west }, awning-slat-5, { area: awning-east }]
   - id: awning-west
@@ -123,11 +121,11 @@ zones:
       - { area: porch-rail }
       - { area: porch-steps }
       - { area: porch-hoops }
-  - id: canopy
-    area: canopy
-    device: { name: "Glowstack Canopy", ip: 192.0.2.206, mac: "02:00:00:00:10:06" }
+  - id: awning
+    area: awning
+    device: { name: "Glowstack Awning", ip: 192.0.2.206, mac: "02:00:00:00:10:06" }
     mapping: west-to-east
     segments:
-      - { area: canopy }
+      - { area: awning }
       - { area: awning-west }
       - { area: awning-east }

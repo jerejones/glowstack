@@ -584,11 +584,12 @@ Decisions here are numbered by the slice that made them.
   with a loft eave, a ridge, gables, a door and windows), the tower (rings,
   legs, spire, beacon), the fence (sixteen sections round a U, four gates,
   three of them with arches) and the porch (rail, steps, posts, hoops under
-  its roof and a fan-shaped awning over it): 10 controllers, 6 zones, 36
-  places, 74 strips and about 28,000 lights, sized as a worst case for the
-  interface. It has a
-  nested place, overlapping places and places that cross zones, a
-  40-character look name, a 42-character place name, 200 saved looks, a
+  its roof and a fan-shaped awning over it): 10 controllers, 6 zones, 35
+  places, 71 strips and about 28,000 lights, sized as a worst case for the
+  interface. It has a nested place, overlapping places and places that
+  cross zones, a strip of four fence sections fed by two outputs with six
+  named points along it, a 40-character look name, a 42-character place
+  name, 200 saved looks, a
   three-act and a thirty-act show, every kind of travel, and calibration
   points still estimated. `TestWorstCase` holds those facts.
 - **F2.3 Controllers in every state.** Five light strips, one answers with
