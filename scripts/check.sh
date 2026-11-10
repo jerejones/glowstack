@@ -14,7 +14,8 @@
 #   runtime and six dev dependencies, nothing else imported), type check,
 #   style rules (colors and font sizes only from tokens.css, no faded text),
 #   unit tests, build and first-load budget, go vet, go test -race
-#   (python-wled included), the compatibility test against v1-ui-final
+#   (python-wled included), the long speed drags without -race, the
+#   compatibility test against v1-ui-final
 #   (always uncached),
 #   the old page's Node tests, and the end-to-end tests.
 #
@@ -88,6 +89,8 @@ fi
 # can't see a change to the code it tests: it always runs uncached.
 mapfile -t pkgs < <(go list ./... | grep -v '/internal/compat$')
 run 'go test -race' go test -race "${pkgs[@]}"
+# Speed drags held for minutes skip under -race (internal/app LongDrags).
+run 'speed drags' go test -run 'TestDragAboutZero|TestFingerForMinutes|TestLaterLapsDrawTheLookAsItIs|TestSlowSwings|TestLongLivedFireworks' ./internal/app
 run 'compatibility test' go test -race -count=1 ./internal/compat
 if compgen -G 'internal/mapview/*_test.js' >/dev/null; then
   run 'old page: Node tests' node --test internal/mapview/*_test.js

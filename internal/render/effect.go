@@ -90,11 +90,12 @@ type Def struct {
 	// and puts them in Geometry.Extra and Geometry.Masks, keyed as here.
 	Extra *Extra
 	// PartAge is for an effect that runs its parts on a clock of its own
-	// (a show runs its cues on the show's time). It returns the age
-	// (Context.LayerT) that the part reading parameter path sees when the
-	// layer is age seconds old, with the layer's values v. nil means every
-	// parameter is read at the layer's own age. See AgeOf and Reanchor.
-	PartAge func(v *Values, age float64, path string) float64
+	// (a show runs its cues on the show's time). It returns the age and
+	// lap (Context.LayerT, Context.Lap) that the part reading parameter
+	// path sees when the layer is age seconds old in lap, with the layer's
+	// values v. nil means every parameter is read at the layer's own age
+	// and lap. See AgeOf and Reanchor.
+	PartAge func(v *Values, age float64, lap uint64, path string) (float64, uint64)
 }
 
 // Extra is what a Def asks the engine for beyond the layer's own mapping
@@ -146,6 +147,9 @@ func (d *Def) CoordsOf(v *Values) Coords {
 type Context struct {
 	T      float64 // frame time: seconds since the Unix epoch, shared by all layers
 	LayerT float64 // seconds since the layer was created
+	// Lap tells apart the laps of a looping show: a show gives each lap of
+	// a cue its own (ChildLap). 0 outside a show.
+	Lap    uint64
 	Dt     float64 // seconds since the previous frame
 	Frame  uint64  // frame sequence number
 	Seed   uint64  // the layer's seed

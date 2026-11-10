@@ -168,13 +168,13 @@ func Show(id, name string, spec ShowSpec) (*render.Def, error) {
 			return nil, false
 		}
 		return cues[i].Effect, true
-	}, func(v *render.Values, age float64, name string) float64 {
+	}, func(v *render.Values, age float64, lap uint64, name string) (float64, uint64) {
 		var timing []cueTiming
 		for _, c := range cues {
 			timing = append(timing, timingOf(v, c.Name))
 		}
-		t, _ := showClock(v, timing, age)
-		return t - v.Duration(name+".at")
+		t, _, k := showClock(v, timing, age)
+		return t - v.Duration(name+".at"), render.ChildLap(lap, k)
 	})
 	d.New = func() render.Effect {
 		s := &show{cues: cues, keys: keys}
@@ -230,7 +230,7 @@ func (s *show) Render(ctx *render.Context, out []color.Color) {
 			s.rev = append(s.rev, v.Bool(c.Name+".reverse"))
 		}
 	}
-	t, length := showClock(v, s.timing, ctx.LayerT)
+	t, length, lap := showClock(v, s.timing, ctx.LayerT)
 
 	n := len(out)
 	s.acc, s.pc = grow(s.acc, n), grow(s.pc, n)
@@ -265,6 +265,9 @@ func (s *show) Render(ctx *render.Context, out []color.Color) {
 		// starts at phase zero when the cue comes in. A looped show
 		// restarts its cues each lap.
 		child.T, child.LayerT = t-tm.at, t-tm.at
+		// Each lap is a lap of its own: a change made in one is not
+		// drawn again in the next.
+		child.Lap = render.ChildLap(ctx.Lap, lap)
 		pc := s.pc[:len(g.pix)]
 		clear(pc)
 		s.fx[k].Render(&child, pc)
@@ -291,11 +294,12 @@ func timingOf(v *render.Values, name string) cueTiming {
 		v.Duration(name + ".fade_in"), v.Duration(name + ".fade_out")}
 }
 
-// showClock is the show's time when the layer is age seconds old, and the
-// show's length (+Inf for one that never ends). The time runs at `rate`
-// (Travel, so a change of rate carries on from where the show was), and
-// at the end wraps with `loop` or holds the last frame.
-func showClock(v *render.Values, timing []cueTiming, age float64) (t, length float64) {
+// showClock is the show's time when the layer is age seconds old, the
+// show's length (+Inf for one that never ends), and which lap of a loop it
+// is in (0 for the first, and for a show that doesn't loop). The time runs
+// at `rate` (Travel, so a change of rate carries on from where the show
+// was), and at the end wraps with `loop` or holds the last frame.
+func showClock(v *render.Values, timing []cueTiming, age float64) (t, length float64, lap int64) {
 	length = v.Duration("length")
 	if length <= 0 {
 		for _, tm := range timing {
@@ -313,11 +317,12 @@ func showClock(v *render.Values, timing []cueTiming, age float64) (t, length flo
 	age = math.Max(0, age)
 	t = v.Travel("rate", age, age)
 	if v.Bool("loop") && !math.IsInf(length, 1) {
+		lap = int64(math.Floor(t / length))
 		t = wrap(t, length)
 	} else {
 		t = math.Min(t, length) // hold the last frame
 	}
-	return t, length
+	return t, length, lap
 }
 
 // gatherCue collects the pixels cue k covers (its target's, inside its

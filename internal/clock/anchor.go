@@ -35,73 +35,54 @@ import (
 // same look. Two layers whose rates were changed separately are each kept
 // where they were, so they are no longer in step.
 //
-// Two effects reach back past a change: a firework's shell grows by the
-// travel since it went off (Since), and a chase's tail is where its pulses
-// have been (TrailAt). For them an anchor keeps a Track of the travel in time
-// and a Trail of where the pattern last was, both bounded by what they
-// cover (time and distance), not by how many changes made them: a drag of
-// thousands of changes costs no more than a few.
-//
-// Positions are travel in the age's frame: r·age + Offset.
+// An anchor is the state the pattern is in now, carried forward from
+// change to change, never a list of the changes: what a frame draws
+// depends on that state and the rate, so no drag, however long or however
+// many changes it makes, can outrun it. The one exception is Track, which
+// covers a window of time (a firework's life), not a number of changes.
 type Anchor struct {
 	Offset float64 `json:"offset"`
 	Change float64 `json:"change"`
 
-	// Last is the age of the latest change, and Odo how far the pattern
-	// had gone, either way, from the first change to it.
+	// Last is the age of the latest change, and Lap the lap of a looping
+	// show it was made in (0 outside a show; see render.ChildLap). The way
+	// and the track below describe that lap only: a later lap of the show
+	// draws the look as it now is, from the start.
 	Last float64 `json:"last"`
-	Odo  float64 `json:"odo"`
-	// Track is the position at the changes of the last TrackHorizon
-	// seconds, ending at Last, at most the first and last of each
-	// TrackStep: between them the motion is taken as even, so it is off by
-	// no more than how much the rate changed within one step, however many
-	// changes there were. Before is
-	// the rate before its first point. It is kept in memory only: after a
-	// restart, which fades the look in again, a shell already in flight is
-	// sized at the current speed.
+	Lap  uint64  `json:"lap,omitempty"`
+
+	// Dir is the way the pattern goes (+1 or −1; at a rate of 0, the way
+	// it last went). For an effect that draws behind its motion (a
+	// chase's tail): when the pattern turned round, at age Turned, what it
+	// draws behind it the new way had weight From, and it grows over
+	// TurnTime to all of it, the old way's fading as it does. See Way.
+	Dir    float64 `json:"dir"`
+	Turned float64 `json:"turned"`
+	From   float64 `json:"from"`
+
+	// Track is for an effect that reads how far the pattern went since a
+	// time in the past (a firework's shell, over its life): the position
+	// (r·age + Offset) at the changes within Reach seconds of the latest,
+	// at most the first and last change of each Reach/1000 seconds (or
+	// 10 ms), and Before the rate before the first point. Only a rate
+	// whose parameter names a reach keeps one (render.Param.Reach). It is
+	// in memory only: after a restart, which fades the look in, a shell
+	// already in flight is sized at the current speed.
 	Track  []Point `json:"-"`
 	Before float64 `json:"-"`
-	// Trail is where the pattern last was, as of Last: for each position,
-	// the Odo at which it was last there (see Piece). The pieces tile the
-	// stretch it has covered, in order; Open says the first (−1) or last
-	// (+1) one runs on without end, the way it came from before the first
-	// change. Only positions within TrailHorizon of travel, and at most
-	// MaxPieces pieces, are kept: the oldest go first.
-	Trail []Piece `json:"trail,omitempty"`
-	Open  int     `json:"open,omitempty"`
+	Reach  float64 `json:"-"`
 }
 
 // Point is the position At at an Age.
-type Point struct {
-	Age float64 `json:"age"`
-	At  float64 `json:"at"`
-}
+type Point struct{ Age, At float64 }
 
-// Piece is part of a trail: from Lo to Hi the pattern was last at x when
-// it had gone C + S·x (S is +1 or −1).
-type Piece struct {
-	Lo float64 `json:"lo"`
-	Hi float64 `json:"hi"`
-	C  float64 `json:"c"`
-	S  float64 `json:"s"`
-}
-
-func (p Piece) at(x float64) float64 { return p.C + p.S*x }
-
-// The bounds of Track and Trail.
-const (
-	TrackStep    = 0.01   // seconds
-	TrackHorizon = 10.0   // seconds
-	TrailHorizon = 1000.0 // of travel
-	MaxPieces    = 256
-)
+// TurnTime is how long, in seconds of the age, what a pattern draws behind
+// it takes to change sides when it turns round.
+const TurnTime = 0.5
 
 // lapSlack is how much later than now the latest change may be and still
-// be this lap's: the age a change is recorded at and the age a frame at the
-// same moment computes differ by rounding at Unix-epoch times. A change
-// later than that is from an earlier lap of a looping show, whose cues'
-// ages start again each lap: its Track and Trail are not used, and the
-// next change starts them again.
+// be now's: the age a change is recorded at and the age a frame at the
+// same moment computes differ by rounding at Unix-epoch times.
 const lapSlack = 1e-3
 
 // Anchors are a layer's anchors by parameter path ("speed",
@@ -115,60 +96,83 @@ func (a Anchors) Clone() Anchors { return maps.Clone(a) }
 // pos is the position at age, moving at r since the latest change.
 func (a Anchor) pos(r, age float64) float64 { return r*age + a.Offset }
 
-// history reports whether the Trail describes the time before age, and
-// track whether the Track does.
-func (a Anchor) history(age float64) bool {
-	return len(a.Trail) > 0 && age >= a.Last-lapSlack
+// current reports whether the state describes the time at age in lap: the
+// lap the latest change was made in, from that change on.
+func (a Anchor) current(age float64, lap uint64) bool {
+	return a.Dir != 0 && lap == a.Lap && age >= a.Last-lapSlack
 }
 
-func (a Anchor) track(age float64) bool {
-	return len(a.Track) > 0 && age >= a.Last-lapSlack
+func sign(x float64) float64 {
+	if x < 0 {
+		return -1
+	}
+	return 1
 }
 
-// Move returns the anchor after the rate changes from was to now at age.
-func (a Anchor) Move(was, now, age float64) Anchor {
+// Way is which way a pattern moving at r goes at age in lap, and w, the
+// weight (0 to 1) of what it draws behind it that way; the other way's has
+// 1 − w. Without a turn round in this lap, w is 1 and the way is r's (at a
+// rate of 0, the way it last went, or +1).
+func (a Anchor) Way(r, age float64, lap uint64) (dir, w float64) {
+	if !a.current(age, lap) {
+		return a.fresh(r), 1
+	}
+	return a.Dir, min(1, max(0, a.From+(age-a.Turned)/TurnTime))
+}
+
+// fresh is the way of a pattern moving at r with no turn round to go by.
+func (a Anchor) fresh(r float64) float64 {
+	if r == 0 && a.Dir != 0 {
+		return a.Dir
+	}
+	return sign(r)
+}
+
+// Move returns the anchor after the rate changes from was to now at age,
+// in lap. reach is how far back an effect reads the travel (0 for none):
+// see Track.
+func (a Anchor) Move(was, now, age float64, lap uint64, reach float64) Anchor {
 	d := was - now
 	if d == 0 {
 		return a
 	}
-	p := a.pos(was, age)
-	out := Anchor{Offset: a.Offset + d*age, Change: a.Change + d, Last: age}
-	if a.track(age) {
-		out.Track, out.Before = extendTrack(a.Track, a.Before, age, p)
-	} else {
-		out.Track, out.Before = []Point{{age, p}}, was
+	out := Anchor{Offset: a.Offset + d*age, Change: a.Change + d, Last: age, Lap: lap, Reach: reach}
+	dir, w := a.Way(was, age, lap)
+	out.Dir, out.Turned, out.From = dir, age, w
+	if a.current(age, lap) && w < 1 {
+		out.Turned, out.From = a.Turned, a.From // still turning
 	}
-	if !a.history(age) {
-		// The first change (or the first of this lap): before it the
-		// pattern went one way at was, for as long as anyone knows.
-		if was < 0 {
-			out.Trail, out.Open = []Piece{{Lo: p, Hi: p, C: p, S: -1}}, 1
+	if now != 0 && sign(now) != dir {
+		// Turned round: the two ways swap weights, so nothing moves now,
+		// and the new way's grows from there.
+		out.Dir, out.Turned, out.From = sign(now), age, 1-w
+	}
+	if reach > 0 {
+		p := a.pos(was, age)
+		if a.current(age, lap) && len(a.Track) > 0 {
+			out.Track, out.Before = extendTrack(a.Track, a.Before, age, p, reach)
 		} else {
-			out.Trail, out.Open = []Piece{{Lo: p, Hi: p, C: -p, S: 1}}, -1
+			out.Track, out.Before = []Point{{age, p}}, was
 		}
-		return out
 	}
-	prev := a.pos(was, a.Last)
-	out.Odo = a.Odo + math.Abs(p-prev)
-	out.Trail, out.Open = sweep(a.Trail, a.Open, prev, p, a.Odo)
-	out.Trail, out.Open = trimTrail(out.Trail, out.Open, out.Odo)
 	return out
 }
 
 // extendTrack adds the change at age, where the pattern now is at p. A
-// step of TrackStep keeps its first and last change only: the changes
-// between them are taken as even, which is off by no more than a quarter
-// of the step times how much the rate changed within it. Points older
-// than TrackHorizon are dropped, the last of them kept so the track still
-// reaches that far.
-func extendTrack(t []Point, before, age, p float64) ([]Point, float64) {
+// step (reach/1000, at least 10 ms) keeps its first and last change only:
+// the changes between are taken as even, which is off by no more than a
+// quarter of the step times how much the rate changed within it. Points
+// older than the reach (and a second) are dropped, the last of them kept
+// so the track still reaches that far.
+func extendTrack(t []Point, before, age, p, reach float64) ([]Point, float64) {
+	stepLen := max(0.01, reach/1000)
+	step := func(x float64) float64 { return math.Floor(x / stepLen) }
 	out := slices.Clone(t)
-	step := func(x float64) float64 { return math.Floor(x / TrackStep) }
 	if n := len(out); n >= 2 && step(out[n-2].Age) == step(age) && step(out[n-1].Age) == step(age) {
 		out = out[:n-1]
 	}
 	out = append(out, Point{age, p})
-	i := sort.Search(len(out), func(i int) bool { return out[i].Age >= age-TrackHorizon })
+	i := sort.Search(len(out), func(i int) bool { return out[i].Age >= age-reach-1 })
 	if i > 1 {
 		before = (out[i-1].At - out[i-2].At) / max(out[i-1].Age-out[i-2].Age, 1e-9)
 		out = out[i-1:]
@@ -183,94 +187,6 @@ func lerpAt(p, q Point, age float64) float64 {
 	return p.At + (q.At-p.At)*(age-p.Age)/(q.Age-p.Age)
 }
 
-// sweep returns the trail after the pattern went from a0 (at odometer
-// odo) to b: the stretch between them was last visited on the way.
-func sweep(trail []Piece, open int, a0, b, odo float64) ([]Piece, int) {
-	if a0 == b {
-		return slices.Clone(trail), open
-	}
-	lo, hi := min(a0, b), max(a0, b)
-	np := Piece{Lo: lo, Hi: hi, C: odo - a0, S: 1}
-	if b < a0 {
-		np.C, np.S = odo+a0, -1
-	}
-	var out []Piece
-	placed := false
-	for i, p := range trail {
-		pLo, pHi := p.Lo, p.Hi
-		if i == 0 && open == -1 {
-			pLo = math.Inf(-1)
-		}
-		if i == len(trail)-1 && open == 1 {
-			pHi = math.Inf(1)
-		}
-		if pLo < lo {
-			q := p
-			q.Lo, q.Hi = min(p.Lo, lo), min(pHi, lo)
-			out = append(out, q)
-		}
-		if pHi > hi {
-			if !placed {
-				out, placed = append(out, np), true
-			}
-			q := p
-			q.Lo, q.Hi = max(pLo, hi), max(p.Hi, hi)
-			out = append(out, q)
-		}
-	}
-	if !placed {
-		out = append(out, np)
-	}
-	return join(out, open), open
-}
-
-// join merges neighboring pieces that are one line (the pattern carried
-// on the same way across a change) and drops empty inner ones, so a
-// trail has a piece per turn round that still matters, not per change.
-func join(t []Piece, open int) []Piece {
-	out := t[:0]
-	for i, p := range t {
-		edge := i == 0 && open == -1 || i == len(t)-1 && open == 1
-		if p.Hi <= p.Lo && !edge {
-			continue
-		}
-		if n := len(out); n > 0 {
-			q := &out[n-1]
-			if q.S == p.S && math.Abs(q.C-p.C) <= 1e-9*max(1, math.Abs(p.C)) {
-				q.Hi = max(q.Hi, p.Hi)
-				continue
-			}
-		}
-		out = append(out, p)
-	}
-	return out
-}
-
-// trimTrail drops the outer pieces last visited more than TrailHorizon
-// ago, then the older outer one while there are more than MaxPieces. The
-// newest visit of an outer piece is at its inner end.
-func trimTrail(t []Piece, open int, odo float64) ([]Piece, int) {
-	first := func() float64 { return odo - t[0].at(t[0].Hi) }
-	last := func() float64 { return odo - t[len(t)-1].at(t[len(t)-1].Lo) }
-	for len(t) > 1 {
-		switch {
-		case first() > TrailHorizon || len(t) > MaxPieces && first() >= last():
-			t = t[1:]
-			if open == -1 {
-				open = 0
-			}
-		case last() > TrailHorizon || len(t) > MaxPieces:
-			t = t[:len(t)-1]
-			if open == 1 {
-				open = 0
-			}
-		default:
-			return t, open
-		}
-	}
-	return t, open
-}
-
 // Travel is how far a pattern moving at rate r has gone by time t, when
 // the layer's age at t is age.
 func (a Anchor) Travel(r, t, age float64) float64 {
@@ -278,15 +194,16 @@ func (a Anchor) Travel(r, t, age float64) float64 {
 }
 
 // Since is how far a pattern moving at rate r went between t0 and t, when
-// the layer's age at t is age.
-func (a Anchor) Since(r, t0, t, age float64) float64 {
-	return a.posAt(r, age, age) - a.posAt(r, age, age-(t-t0))
+// the layer's age at t is age in lap: from the Track, so a change within
+// the reach is counted at the time it was made.
+func (a Anchor) Since(r, t0, t, age float64, lap uint64) float64 {
+	return a.posAt(r, age, lap, age) - a.posAt(r, age, lap, age-(t-t0))
 }
 
 // posAt is the position at age x, now that the layer is age seconds old
-// and moving at r: from the Track before the latest change.
-func (a Anchor) posAt(r, age, x float64) float64 {
-	if !a.track(age) || x >= a.Last {
+// in lap and moving at r.
+func (a Anchor) posAt(r, age float64, lap uint64, x float64) float64 {
+	if !a.current(age, lap) || len(a.Track) == 0 || x >= a.Last {
 		return a.pos(r, x)
 	}
 	t := a.Track
@@ -298,54 +215,4 @@ func (a Anchor) posAt(r, age, x float64) float64 {
 		return a.pos(r, x)
 	}
 	return lerpAt(t[i-1], t[i], x)
-}
-
-// Trail is where a pattern has been, as seen at one moment: Behind says
-// how far it has gone since it was at a position.
-type Trail struct {
-	a           *Anchor
-	now, prev   float64 // the position now, and at the latest change
-	odo         float64 // the odometer now
-	oneWay, dir float64 // no history: it has always gone dir
-}
-
-// TrailAt is where the pattern moving at r has been, now that the layer
-// is age seconds old. Without history (no change yet, or a new lap) it has
-// always gone one way: r's (forward at 0).
-func (a *Anchor) TrailAt(r, age float64) Trail {
-	if !a.history(age) {
-		dir := 1.0
-		if r < 0 {
-			dir = -1
-		}
-		return Trail{oneWay: 1, dir: dir}
-	}
-	now, prev := a.pos(r, age), a.pos(r, a.Last)
-	return Trail{a: a, now: now, prev: prev, odo: a.Odo + math.Abs(now-prev)}
-}
-
-// Behind is how far the pattern has gone since it was last at y, relative
-// to where it is now (y < 0 is behind a pattern moving up): +Inf if it
-// hasn't been there, or not within TrailHorizon.
-func (t Trail) Behind(y float64) float64 {
-	if t.oneWay != 0 {
-		if y*t.dir <= 0 {
-			return math.Abs(y)
-		}
-		return math.Inf(1)
-	}
-	x := t.now + y
-	if x >= min(t.prev, t.now) && x <= max(t.prev, t.now) {
-		return math.Abs(t.now - x) // on the way since the latest change
-	}
-	tr, a := t.a.Trail, t.a
-	i := sort.Search(len(tr), func(i int) bool { return tr[i].Hi >= x })
-	switch {
-	case i < len(tr) && (x >= tr[i].Lo || i == 0 && a.Open == -1):
-	case i == len(tr) && a.Open == 1 && len(tr) > 0:
-		i--
-	default:
-		return math.Inf(1)
-	}
-	return t.odo - tr[i].at(x)
 }

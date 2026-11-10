@@ -27,7 +27,7 @@ func speedAnchors(calls *int) func(was Layer, l *Layer, now time.Time) {
 		if a == nil {
 			a = clock.Anchors{}
 		}
-		a["speed"] = a["speed"].Move(1, 2, now.Sub(l.Created).Seconds())
+		a["speed"] = a["speed"].Move(1, 2, now.Sub(l.Created).Seconds(), 0, 0)
 		l.Phase = a
 	}
 }
@@ -78,7 +78,7 @@ func TestAnchorsFollowEditsAndReinstate(t *testing.T) {
 	if w := s.Reinstate(journal.API, snap); len(w) > 0 {
 		t.Fatal(w)
 	}
-	if got, _ := s.Get(l.ID); got.Phase["speed"].Change != -2 || len(got.Phase["speed"].Trail) == 0 {
+	if got, _ := s.Get(l.ID); got.Phase["speed"].Change != -2 {
 		t.Errorf("anchors after undo: %+v", got.Phase)
 	}
 }
@@ -120,7 +120,7 @@ func TestAnchorsAreSavedBesideTheLayer(t *testing.T) {
 		t.Fatal(err)
 	}
 	back, _ := r.Get(l.ID)
-	if a, want := back.Phase["speed"], got.Phase["speed"]; a.Offset != want.Offset || a.Change != want.Change || len(a.Trail) != 1 {
+	if a, want := back.Phase["speed"], got.Phase["speed"]; a.Offset != want.Offset || a.Change != want.Change || a.Dir != want.Dir || a.Last != want.Last {
 		t.Errorf("restored anchor %+v, want %+v", a, want)
 	}
 }

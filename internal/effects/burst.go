@@ -42,7 +42,7 @@ func Burst() *render.Def {
 				}},
 			{Name: "scatter", Type: render.TLength, Default: "0 m", Measure: render.MeasurePhysical, Doc: "random offset of each burst from its center"},
 			{Name: "rate", Type: render.TRate, Default: "0.5 /s", Doc: "bursts per second"},
-			{Name: "speed", Type: render.TSpeed, Default: "5 m/s", Doc: "how fast the shell expands", Unsigned: true},
+			{Name: "speed", Type: render.TSpeed, Default: "5 m/s", Doc: "how fast the shell expands", Unsigned: true, Reach: "life"},
 			{Name: "width", Type: render.TLength, Default: "0.6 m", Measure: render.MeasurePhysical, Doc: "shell thickness"},
 			{Name: "life", Type: render.TDuration, Default: "2.5 s", Doc: "how long a burst lasts"},
 			{Name: "glow", Type: render.TFraction, Default: 0.15, Doc: "fill inside the shell, as a fraction of the shell's brightness"},
@@ -99,7 +99,7 @@ func (b *burst) Render(ctx *render.Context, out []color.Color) {
 		s := shell{cx: c.Length("x").Meters, cy: c.Length("y").Meters, cz: c.Length("z").Meters, age: age}
 		// The speed's size times the age, at the speeds in force since
 		// it went off, so a change of speed doesn't resize a shell.
-		s.r = v.TravelSince("speed", t0, ctx.T, ctx.LayerT)
+		s.r = v.TravelSince("speed", t0, ctx.T, ctx.LayerT, ctx.Lap)
 		if scatter > 0 {
 			// A random point in a sphere of radius scatter.
 			dx, dy, dz := 2*unit(hash(h, 2))-1, 2*unit(hash(h, 3))-1, 2*unit(hash(h, 4))-1

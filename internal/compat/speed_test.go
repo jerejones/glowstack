@@ -65,7 +65,7 @@ func TestSpeedAnchorsAcrossVersions(t *testing.T) {
 	n.stop(t)
 	quiet("this build", n)
 	state, _ := os.ReadFile(filepath.Join(data, stack.StateFile))
-	for _, want := range []string{`"phase"`, `"trail"`, `"speed"`, `"comets.speed"`, `"rate"`, `"schema": 1`} {
+	for _, want := range []string{`"phase"`, `"dir"`, `"speed"`, `"comets.speed"`, `"rate"`, `"schema": 1`} {
 		if !strings.Contains(string(state), want) {
 			t.Fatalf("this build's state.json lacks %s:\n%s", want, state)
 		}

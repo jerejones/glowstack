@@ -72,6 +72,11 @@ type Param struct {
 	// shell grows at the speed's size either way), so the travel Values
 	// reports for it follows the speed's size.
 	Unsigned bool
+	// Reach names a TDuration parameter beside a moving one (burst's
+	// life beside its speed): how far back in time the effect reads that
+	// rate's travel (Values.TravelSince), so the anchor keeps a track of
+	// that long.
+	Reach string
 }
 
 // Length is a resolved length parameter.

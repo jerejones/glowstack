@@ -7,7 +7,6 @@ package effects
 import (
 	"math"
 
-	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/color"
 	"github.com/jerejones/glowstack/internal/render"
 )
@@ -55,9 +54,9 @@ func renderChase(ctx *render.Context, out []color.Color) {
 	width, spacing, tail := v.Length("width"), v.Length("spacing"), v.Length("tail")
 	speed := v.Speed("speed")
 	moved := v.Travel("speed", ctx.T, ctx.LayerT)
-	// After a change of speed, the tail is the trail the pulses left on
-	// their way here, which may have turned round.
-	seen, turning := v.Trail("speed", ctx.LayerT)
+	// After a change of speed the pulses may have turned round: the tail
+	// the way they go now grows as the other way's fades (Values.Way).
+	dir, weight, turning := v.Way("speed", ctx.LayerT, ctx.Lap)
 	cols := v.Colors("colors")
 	bg := v.Color("background")
 	overlay := v.Bool("overlay")
@@ -114,13 +113,19 @@ func renderChase(ctx *render.Context, out []color.Color) {
 		// The tail trails the head: below the pulse when moving up u,
 		// above it when moving down.
 		if tl > 0 && turning {
-			// This pulse's trail, and the next one's along, each as far
-			// behind as the pulse has come since it left the point.
-			for k, y := range [2]float64{x, x - p} {
-				if behind := trail(seen, y, w); behind < tl {
-					if t := float64(perceived(1 - behind/tl)); t > level {
+			// A tail each way, by its weight; the stronger shows.
+			for _, way := range [2][2]float64{{dir, weight}, {-dir, 1 - weight}} {
+				if way[1] <= 0 {
+					continue
+				}
+				behind, owner := x-w, pulse
+				if way[0] > 0 {
+					behind, owner = p-x, pulse+1
+				}
+				if behind > 0 && behind < tl {
+					if t := way[1] * float64(perceived(1-behind/tl)); t > level {
 						level = t
-						c = cols[int(mod(int64(pulse)+int64(k), int64(len(cols))))]
+						c = cols[int(mod(int64(owner), int64(len(cols))))]
 					}
 				}
 			}
@@ -147,22 +152,6 @@ func renderChase(ctx *render.Context, out []color.Color) {
 			out[i] = color.Lerp(bg, c.WithAlpha(1), float32(level))
 		}
 	}
-}
-
-// trail is how far a pulse w wide, now starting at 0, has moved since it
-// last covered the point y (relative to its start), from where its start
-// has been (+Inf if not lately). Its start covered y when it was within w
-// below y, and the nearer that is to where the start is now, the more
-// recently it was there: so it is y itself below the pulse, and y − w
-// above it. Under the pulse, the pulse is drawn.
-func trail(seen clock.Trail, y, w float64) float64 {
-	switch {
-	case y < 0:
-		return seen.Behind(y)
-	case y < w: // under the pulse: drawn as the pulse
-		return math.Inf(1)
-	}
-	return seen.Behind(y - w)
 }
 
 func mod(a, n int64) int64 {

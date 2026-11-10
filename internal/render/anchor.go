@@ -83,49 +83,54 @@ func (v *Values) Travel(name string, t, age float64) float64 {
 }
 
 // TravelSince is how far the rate parameter name carried the pattern
-// between t0 and t, on Context.T's scale or the age's, as for Travel: rate
-// × (t − t0) for a layer whose rate never changed, and otherwise the
-// travel at the rates in force over that time (a firework launched before
-// a change of speed keeps the size it had).
-func (v *Values) TravelSince(name string, t0, t, age float64) float64 {
+// between t0 and t, on Context.T's scale or the age's, as for Travel, in
+// lap (Context.Lap): rate × (t − t0) for a layer whose rate never changed,
+// and otherwise the travel at the rates in force over that time, so a
+// firework launched before a change of speed keeps the size it had. It
+// looks back as far as the parameter's Reach.
+func (v *Values) TravelSince(name string, t0, t, age float64, lap uint64) float64 {
 	r, _ := v.rate(name)
 	a, ok := v.anchors[name]
 	if !ok {
 		return r * (t - t0)
 	}
-	return a.Since(r, t0, t, age)
+	return a.Since(r, t0, t, age, lap)
 }
 
-// Trail is for an effect that draws behind its motion (a chase's tail):
-// where the speed name has taken the pattern (clock.Anchor.TrailAt). ok is
-// false for a layer whose speed never changed: it has always gone one way,
-// the speed's sign (+1 at 0).
-func (v *Values) Trail(name string, age float64) (trail clock.Trail, ok bool) {
+// Way is for an effect that draws behind its motion (a chase's tail):
+// which way the speed name moves the pattern at age in lap, and the weight
+// w (0 to 1) of what it draws behind it that way, the other way's being
+// 1 − w (clock.Anchor.Way). ok is false for a layer whose speed never
+// changed: it goes the speed's way (+1 at 0), all of it.
+func (v *Values) Way(name string, age float64, lap uint64) (dir, w float64, ok bool) {
 	a, ok := v.anchors[name]
 	if !ok {
-		return clock.Trail{}, false
+		return 0, 1, false
 	}
 	r, _ := v.rate(name)
-	return a.TrailAt(r, age), true
+	dir, w = a.Way(r, age, lap)
+	return dir, w, true
 }
 
-// AgeOf returns the age at which the part of the effect that reads
-// parameter path sees time, when the layer is age seconds old: age itself,
-// unless the effect runs that part on a clock of its own (Def.PartAge).
-func (d *Def) AgeOf(v *Values, age float64, path string) float64 {
+// AgeOf returns the age, and the lap, at which the part of the effect
+// that reads parameter path sees time when the layer is age seconds old in
+// lap: age and lap themselves, unless the effect runs that part on a clock
+// of its own (Def.PartAge).
+func (d *Def) AgeOf(v *Values, age float64, lap uint64, path string) (float64, uint64) {
 	if d.PartAge == nil {
-		return age
+		return age, lap
 	}
-	return d.PartAge(v, age, path)
+	return d.PartAge(v, age, lap, path)
 }
 
 // Reanchor returns the anchors that keep a layer of effect d where its
 // patterns are when its values change from was to now with the layer age
 // seconds old. was carries the anchors before the change (SetAnchors).
 // Each moving parameter (a speed, or one marked Moves) whose rate differs
-// gets its anchor moved, at the age its part of the effect reads
+// gets its anchor moved, at the age and lap its part of the effect reads
 // (Def.AgeOf), so a cue inside a show keeps its place on the show's
-// clock. The others are kept. It returns nil when there are none.
+// clock, in the lap it is in. The others are kept. It returns nil when
+// there are none.
 func Reanchor(d *Def, was, now *Values, age float64) clock.Anchors {
 	out := was.anchors.Clone()
 	for _, p := range d.Params {
@@ -140,7 +145,17 @@ func Reanchor(d *Def, was, now *Values, age float64) clock.Anchors {
 		if out == nil {
 			out = clock.Anchors{}
 		}
-		out[p.Name] = out[p.Name].Move(r0, r1, d.AgeOf(was, age, p.Name))
+		reach := 0.0
+		if p.Reach != "" {
+			// A sibling: "fireworks.speed" reaches by "fireworks.life".
+			sib := p.Reach
+			if i := strings.LastIndex(p.Name, "."); i >= 0 {
+				sib = p.Name[:i+1] + p.Reach
+			}
+			reach = max(was.Duration(sib), now.Duration(sib))
+		}
+		partAge, lap := d.AgeOf(was, age, 0, p.Name)
+		out[p.Name] = out[p.Name].Move(r0, r1, partAge, lap, reach)
 	}
 	if len(out) == 0 {
 		return nil
@@ -148,24 +163,35 @@ func Reanchor(d *Def, was, now *Values, age float64) clock.Anchors {
 	return out
 }
 
+// ChildLap is the lap of a part that a looping effect (a show) starts
+// again for the k-th time, inside lap: every lap of every nesting has its
+// own, so a change made in one lap is not drawn in another.
+func ChildLap(lap uint64, k int64) uint64 {
+	h := lap ^ (uint64(k) + 0x9e3779b97f4a7c15)
+	h = (h ^ h>>30) * 0xbf58476d1ce4e5b9
+	h = (h ^ h>>27) * 0x94d049bb133111eb
+	return h ^ h>>31
+}
+
 // PartAge is Def.PartAge for an effect made of named parts that may run
 // on clocks of their own: path's first element names a part, whose
-// effect's AgeOf is asked with the rest of the path and the part's
-// values, at the age partClock gives for that part (nil: the layer's). Parameters with no part
-// name, and unknown parts, are read at the layer's age.
-func PartAge(parts func(name string) (*Def, bool), partClock func(v *Values, age float64, part string) float64) func(*Values, float64, string) float64 {
-	return func(v *Values, age float64, path string) float64 {
+// effect's AgeOf is asked with the rest of the path and the part's values,
+// at the age and lap partClock gives for that part (nil: the layer's).
+// Parameters with no part name, and unknown parts, are read at the
+// layer's age and lap.
+func PartAge(parts func(name string) (*Def, bool), partClock func(v *Values, age float64, lap uint64, part string) (float64, uint64)) func(*Values, float64, uint64, string) (float64, uint64) {
+	return func(v *Values, age float64, lap uint64, path string) (float64, uint64) {
 		name, rest, ok := strings.Cut(path, ".")
 		if !ok {
-			return age
+			return age, lap
 		}
 		d, ok := parts(name)
 		if !ok {
-			return age
+			return age, lap
 		}
 		if partClock != nil {
-			age = partClock(v, age, name)
+			age, lap = partClock(v, age, lap, name)
 		}
-		return d.AgeOf(v.Sub(name), age, rest)
+		return d.AgeOf(v.Sub(name), age, lap, rest)
 	}
 }
