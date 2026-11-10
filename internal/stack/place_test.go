@@ -252,3 +252,51 @@ func TestSetsArePersistedAndReinstated(t *testing.T) {
 		t.Errorf("an untouched set was stamped: %v %v", p.ChangedBy, p.ChangedAt)
 	}
 }
+
+// Taking a look off its first place moves Target to a place it is still
+// on, so old readers and the default travel go by a place it lights.
+func TestTakingOffTheFirstPlaceMovesTarget(t *testing.T) {
+	var l Layer
+	l.SetPlace([]string{"porch", "yard", "shed"}, nil)
+	l.TakeOffArea("porch")
+	if !samePlace(l, Layer{Target: "yard", Targets: []string{"yard", "shed", "porch"}, Except: []string{"porch"}}) {
+		t.Errorf("off the porch: %q %q %q", l.Target, l.Targets, l.Except)
+	}
+	l.TakeOffArea("yard")
+	if l.Target != "shed" || !slices.Equal(l.Targets, []string{"shed", "yard", "porch"}) {
+		t.Errorf("off the yard too: %q %q", l.Target, l.Targets)
+	}
+	// Putting one back brings it out of except; it doesn't jump the queue.
+	l.AddArea("porch")
+	if !samePlace(l, Layer{Target: "shed", Targets: []string{"shed", "porch", "yard"}, Except: []string{"yard"}}) {
+		t.Errorf("porch back: %q %q %q", l.Target, l.Targets, l.Except)
+	}
+	// A part that isn't one of the targets moves nothing.
+	l.SetPlace([]string{"shed", "porch"}, []string{"shed-north"})
+	if l.Target != "shed" {
+		t.Errorf("part of the first place taken off: %q", l.Target)
+	}
+	// Through Edit, with the stack's check, it's the same.
+	s, _ := newStack()
+	s.Validate = emptyWhenAllTakenOff
+	p, _ := s.Push(journal.API, Layer{Targets: []string{"porch", "yard"}, Effect: "solid"})
+	got, err := s.Edit(journal.API, p.ID, func(l *Layer) { l.TakeOffArea("porch") })
+	if err != nil || got.Target != "yard" {
+		t.Errorf("edit: %q %v", got.Target, err)
+	}
+}
+
+// An edit's event carries the layer as it was.
+func TestEditEventCarriesWhatItWas(t *testing.T) {
+	s, _ := newStack()
+	evs := record(s)
+	l, _ := s.Push(journal.API, Layer{Targets: []string{"porch", "yard"}, Effect: "solid"})
+	s.Edit(journal.API, l.ID, func(l *Layer) { l.TakeOffArea("yard") })
+	ev := (*evs)[len(*evs)-1]
+	if len(ev.Was) != 1 || len(ev.Was[0].Except) != 0 || !slices.Equal(ev.Layers[0].Except, []string{"yard"}) {
+		t.Errorf("event %+v", ev)
+	}
+	if (*evs)[0].Was != nil {
+		t.Errorf("a push has a Was: %+v", (*evs)[0])
+	}
+}

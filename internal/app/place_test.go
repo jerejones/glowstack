@@ -121,3 +121,35 @@ func TestTakingALookOffOnePlaceShowsWhatIsUnderneath(t *testing.T) {
 		t.Errorf("history: %+v", e)
 	}
 }
+
+// A change of place alone is journaled as what it did.
+func TestChangeOfPlaceIsSaidAsSuch(t *testing.T) {
+	c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))
+	a := newFramer(t, c)
+	l := stack.Layer{Effect: "solid"}
+	l.SetPlace([]string{"shed", "yard", "porch"}, nil)
+	l, err := a.Stack.Push(journal.API, l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		edit func(*stack.Layer)
+		want string
+	}{
+		{func(l *stack.Layer) { l.TakeOffArea("porch") }, "API took Solid off Porch"},
+		{func(l *stack.Layer) { l.TakeOffArea("shed-north") }, "API took Solid off Shed north"},
+		{func(l *stack.Layer) { l.AddArea("porch") }, "API put Solid on Porch as well"},
+		{func(l *stack.Layer) { l.AddArea("shed-north") }, "API put Solid on Shed north as well"},
+		{func(l *stack.Layer) { l.SetTarget("yard") }, "API took Solid off Shed and Porch"},
+		{func(l *stack.Layer) { l.SetTarget("shed") }, "API put Solid on Shed and took it off Yard"},
+		{func(l *stack.Layer) { l.Params["color"] = "#00ff00" }, "API changed Solid on Shed"},
+		{func(l *stack.Layer) { l.Params["color"] = "#0000ff"; l.AddArea("porch") }, "API changed Solid on Shed and Porch"},
+	} {
+		if _, err := a.Stack.Edit(journal.API, l.ID, step.edit); err != nil {
+			t.Fatal(err)
+		}
+		if e, _ := a.Journal.Last(); e.Text != step.want {
+			t.Errorf("got %q, want %q", e.Text, step.want)
+		}
+	}
+}

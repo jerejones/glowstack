@@ -7,6 +7,7 @@ package app
 import (
 	"fmt"
 	"math"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -63,6 +64,11 @@ func (a *App) recordStack(ev stack.Event) {
 		ls = off
 	}
 	e.Text = a.stackText(ev.By, ev.What, ls)
+	if ev.What == journal.Change && len(ev.Was) == 1 && len(on) == 1 {
+		if text, ok := a.placeChangeText(ev.By, ev.Was[0], on[0]); ok {
+			e.Text = text
+		}
+	}
 	a.Journal.Record(e)
 }
 
@@ -108,8 +114,7 @@ func cmpName(name, id string) string {
 // that is one of its places is left out of both lists ("Shed" for shed,
 // yard and porch less yard and porch), unless that leaves none.
 func PlaceName(l stack.Layer) string {
-	on := slices.DeleteFunc(l.Areas(), func(a string) bool { return slices.Contains(l.Except, a) })
-	off := slices.DeleteFunc(slices.Clone(l.Except), func(a string) bool { return slices.Contains(l.Targets, a) })
+	on, off := placeLists(l)
 	if len(on) == 0 {
 		on, off = l.Areas(), nil
 	}
@@ -118,6 +123,48 @@ func PlaceName(l stack.Layer) string {
 		text += ", except " + sayList(off)
 	}
 	return text
+}
+
+// placeChangeText says an edit that changed only a look's place as what it
+// did: "API took Solid off Porch", "API put Solid on Porch as well", or
+// both. ok is false when anything else changed too, or nothing a person
+// would see (the order of the areas).
+func (a *App) placeChangeText(by journal.By, was, now stack.Layer) (string, bool) {
+	if was.Name != now.Name || was.Effect != now.Effect || was.Preset != now.Preset || was.Owner != now.Owner ||
+		was.Lifetime.For != now.Lifetime.For || !was.Lifetime.Until.Equal(now.Lifetime.Until) ||
+		(len(was.Params) > 0 || len(now.Params) > 0) && !reflect.DeepEqual(was.Params, now.Params) {
+		return "", false
+	}
+	wasOn, wasOff := placeLists(was)
+	nowOn, nowOff := placeLists(now)
+	minus := func(a, b []string) []string {
+		return slices.DeleteFunc(slices.Clone(a), func(x string) bool { return slices.Contains(b, x) })
+	}
+	added := minus(nowOn, wasOn)
+	// A part no longer taken off is back only if the look is still on
+	// what it was part of.
+	if wasAll, nowAll := was.Areas(), now.Areas(); len(minus(wasAll, nowAll)) == 0 && len(minus(nowAll, wasAll)) == 0 {
+		added = append(added, minus(wasOff, nowOff)...)
+	}
+	removed := append(minus(wasOn, nowOn), minus(nowOff, wasOff)...)
+	look := a.LookName(now)
+	switch {
+	case len(added) > 0 && len(removed) > 0:
+		return fmt.Sprintf("%s put %s on %s and took it off %s", by.Name(), look, sayList(added), sayList(removed)), true
+	case len(added) > 0:
+		return fmt.Sprintf("%s put %s on %s as well", by.Name(), look, sayList(added)), true
+	case len(removed) > 0:
+		return fmt.Sprintf("%s took %s off %s", by.Name(), look, sayList(removed)), true
+	}
+	return "", false
+}
+
+// placeLists is a place as PlaceName says it: the areas it is on, and the
+// parts taken off them.
+func placeLists(l stack.Layer) (on, off []string) {
+	on = slices.DeleteFunc(l.Areas(), func(a string) bool { return slices.Contains(l.Except, a) })
+	off = slices.DeleteFunc(slices.Clone(l.Except), func(a string) bool { return slices.Contains(l.Targets, a) })
+	return on, off
 }
 
 // sayList is ids as names: "A", "A and B", "A, B and C".

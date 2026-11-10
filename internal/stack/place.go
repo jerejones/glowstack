@@ -39,8 +39,20 @@ func (l *Layer) IsSet() bool { return len(l.Targets) > 0 }
 // Targets and Except with Target the first of Targets. Repeated ids are
 // dropped. With no targets, the place is empty (Edit then takes the layer
 // off).
+//
+// Targets that are also taken off go behind the others (each group keeps
+// its order), so Target, which old readers and the default travel go by,
+// names a place the look is still on whenever there is one. The stack
+// can't see overlaps: a target covered only by another area in except
+// keeps its place in the order.
 func (l *Layer) SetPlace(targets, except []string) {
 	targets, except = unique(targets), unique(except)
+	off := func(a string) bool { return slices.Contains(except, a) }
+	targets = append(slices.DeleteFunc(slices.Clone(targets), off),
+		slices.DeleteFunc(slices.Clone(targets), func(a string) bool { return !off(a) })...)
+	if len(targets) == 0 {
+		targets = nil
+	}
 	l.Targets, l.Except = nil, nil
 	switch {
 	case len(targets) == 0:
@@ -56,16 +68,23 @@ func (l *Layer) SetPlace(targets, except []string) {
 func (l *Layer) SetTarget(area string) { l.SetPlace([]string{area}, nil) }
 
 // TakeOffArea takes areas off the place by adding them to Except, so
-// what is underneath shows there. The areas stay in Targets: taking a
-// look off one of its places means "not here", which also covers where
-// that place overlaps the others. If nothing is left, Edit takes the
-// layer off.
+// what is underneath shows there. The areas stay in Targets (behind the
+// places the look is still on): taking a look off one of its places means
+// "not here", which also covers where that place overlaps the others. If
+// nothing is left, Edit takes the layer off. An area the look isn't on is
+// stored all the same; a caller that cares checks Engine.Showing first.
 func (l *Layer) TakeOffArea(areas ...string) {
 	l.SetPlace(l.Areas(), append(slices.Clone(l.Except), areas...))
 }
 
 // AddArea puts the layer on area as well. An area that was taken off
-// comes back (it leaves Except); any other area joins the end of Targets.
+// comes back (it leaves Except); any other area joins Targets.
+//
+// Except always wins: an area inside one still taken off stays dark
+// (everything less the shed, plus the shed's north face, is still
+// everything less the shed). AddArea can't see that, so a caller that
+// adds an area checks Engine.Showing afterwards, and takes the covering
+// area out of Except or says why it can't.
 func (l *Layer) AddArea(area string) {
 	targets, except := l.Areas(), slices.Clone(l.Except)
 	if i := slices.Index(except, area); i >= 0 {

@@ -31,7 +31,8 @@ import (
 //   - OldTag's binary, started on the data folder this build wrote, drops
 //     nothing and warns of nothing, and shows each look on its first place
 //     (target) alone, ignoring except: the look with part taken off is on
-//     the whole of its first place again. Its /api/v1 replies are this
+//     the whole of its first place again, and a look taken off what was
+//     its first place is on the place it is still on (target moved there). Its /api/v1 replies are this
 //     build's without targets and except;
 //   - once the old binary has saved over the folder, the sets are gone (it
 //     doesn't know them): this build then shows the looks as the old one
@@ -58,6 +59,12 @@ func TestPlacesAcrossVersions(t *testing.T) {
 	push("#0000ff", []string{"everything"}, nil)
 	push("#ff0000", []string{"porch", "yard"}, nil)
 	push("#00ff00", []string{"shed"}, []string{"shed-north"})
+	// On the north face and the porch, then taken off its first place,
+	// the north face: target moves to the porch, where it still is.
+	push("#ffff00", []string{"shed-north", "porch"}, nil)
+	if _, err := s.Edit(journal.API, "4", func(l *stack.Layer) { l.TakeOffArea("shed-north") }); err != nil {
+		t.Fatal(err)
+	}
 	state, err := s.Marshal()
 	if err != nil {
 		t.Fatal(err)
@@ -137,18 +144,20 @@ func TestPlacesAcrossVersions(t *testing.T) {
 	for _, want := range []string{
 		`"target":"porch","targets":["porch","yard"]`,
 		`"target":"shed","targets":["shed"],"except":["shed-north"]`,
+		`"target":"porch","targets":["porch","shed-north"],"except":["shed-north"]`,
 	} {
 		if !strings.Contains(compact(newLayers), want) {
 			t.Errorf("this build's layers lack %s:\n%s", want, newLayers)
 		}
 	}
-	expect("this build", showing(n), map[string]string{"porch": "2", "yard": "2", "shed-north": "1", "shed-south": "3"})
+	expect("this build", showing(n), map[string]string{"porch": "4", "yard": "2", "shed-north": "1", "shed-south": "3"})
 	// glowctl, old and new, lists every look.
 	for who, bin := range map[string]string{"old": oldBin, "new": newBin} {
 		out, err := exec.Command(bin, "ctl", "--server", n.api, "layers").CombinedOutput()
 		place := map[string]string{"old": "porch", "new": "porch+yard"}[who]
 		third := map[string]string{"old": "shed", "new": "shed except shed-north"}[who]
-		if err != nil || !hasRow(string(out), "1", "everything") || !hasRow(string(out), "2", place) || !hasRow(string(out), "3", third) {
+		fourth := map[string]string{"old": "porch", "new": "porch+shed-north except shed-north"}[who]
+		if err != nil || !hasRow(string(out), "1", "everything") || !hasRow(string(out), "2", place) || !hasRow(string(out), "3", third) || !hasRow(string(out), "4", fourth) {
 			t.Errorf("%s glowctl layers: %v\n%s", who, err, out)
 		}
 	}
@@ -177,7 +186,7 @@ func TestPlacesAcrossVersions(t *testing.T) {
 	if got, want := normalize(strings.TrimPrefix(oldLayers, "200 ")), normalize(withoutSets(t, strings.TrimPrefix(newLayers, "200 "))); got != want {
 		t.Errorf("the old binary's layers aren't this build's less the sets\nold: %s\nnew: %s", got, want)
 	}
-	expect("the old binary", showing(o), map[string]string{"porch": "2", "yard": "1", "shed-north": "3", "shed-south": "3"})
+	expect("the old binary", showing(o), map[string]string{"porch": "4", "yard": "1", "shed-north": "3", "shed-south": "3"})
 	for z, want := range devices {
 		if got := o.device(t, z, "GET", "/json/state", ""); got != want {
 			t.Errorf("the old binary's WLED state for %s\nold: %s\nnew: %s", z, got, want)
@@ -194,7 +203,7 @@ func TestPlacesAcrossVersions(t *testing.T) {
 	if got := n2.get(t, "/api/v1/layers"); normalize(strings.TrimPrefix(got, "200 ")) != normalize(strings.TrimPrefix(oldLayers, "200 ")) {
 		t.Errorf("this build after the old one\ngot:  %s\nwant: %s", got, oldLayers)
 	}
-	expect("this build after the old one", showing(n2), map[string]string{"porch": "2", "yard": "1", "shed-north": "3", "shed-south": "3"})
+	expect("this build after the old one", showing(n2), map[string]string{"porch": "4", "yard": "1", "shed-north": "3", "shed-south": "3"})
 	n2.stop(t)
 	quiet("this build after the old one", n2)
 }

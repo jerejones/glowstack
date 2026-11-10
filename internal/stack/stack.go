@@ -133,6 +133,10 @@ type Event struct {
 	// Layers are the layers the change put on, changed or put back, as
 	// they are after it (bottom first).
 	Layers []Layer
+	// Was is, for an Edit, the layer as it was before (aligned with
+	// Layers), so a listener can tell what changed (a place, say) and undo
+	// it. Other changes leave it nil.
+	Was []Layer
 	// Off are the layers the change took off, as they were (bottom
 	// first), and Places says where each one was, so it can be put back.
 	Off    []Layer
@@ -402,8 +406,10 @@ func (s *Stack) Edit(by journal.By, id string, fn func(*Layer)) (Layer, error) {
 	if err := s.setFades(&next); err != nil {
 		return Layer{}, err
 	}
+	ev := s.event(by, journal.Change, now, l)
+	ev.Was = []Layer{e.Layer}
 	*e = next
-	s.changed(s.event(by, journal.Change, now, l))
+	s.changed(ev)
 	return l, nil
 }
 

@@ -218,3 +218,51 @@ func TestASetsPitchAndTravel(t *testing.T) {
 		t.Errorf("the set was resolved again: %d cached", len(e.places))
 	}
 }
+
+// A look taken off its first place travels as one put on the place it is
+// still on would.
+func TestDefaultTravelFollowsThePlaceItIsOn(t *testing.T) {
+	e, _, _ := setup(t)
+	var l stack.Layer
+	l.SetPlace([]string{"porch", "yard"}, nil)
+	if got := e.Mapping(&l); got != "porch-local" {
+		t.Fatalf("on porch and yard: %s", got)
+	}
+	l.TakeOffArea("porch")
+	yard := stack.Layer{Target: "yard"}
+	if got, want := e.Mapping(&l), e.Mapping(&yard); got != want || got != "front-sweep" {
+		t.Errorf("taken off the porch: %s, want the yard's %s", got, want)
+	}
+}
+
+// Except wins: an area inside one still taken off stays dark when added,
+// and Showing says so.
+func TestShowingTellsWhatAddingAnAreaDid(t *testing.T) {
+	e, _, _ := setup(t)
+	var l stack.Layer
+	l.SetPlace([]string{"everything"}, []string{"shed"})
+	l.Effect = "solid"
+	before, _ := e.Pixels(&l)
+	l.AddArea("shed-north")
+	after, _ := e.Pixels(&l)
+	on, of, err := e.Showing(&l, "shed-north")
+	if err != nil || on != 0 || of == 0 || len(before) != len(after) {
+		t.Errorf("shed-north added inside the shed taken off: %d of %d showing, %d → %d pixels, %v", on, of, len(before), len(after), err)
+	}
+	// Taking the shed out of except shows it; part of it, partly.
+	l.SetPlace([]string{"everything"}, []string{"shed-north"})
+	if on, of, _ := e.Showing(&l, "shed"); on == 0 || on >= of {
+		t.Errorf("shed less its north face: %d of %d", on, of)
+	}
+	if on, _, _ := e.Showing(&l, "porch"); on != 90 {
+		t.Errorf("porch: %d", on)
+	}
+	if _, _, err := e.Showing(&l, "barn"); err == nil {
+		t.Error("no error for an unknown area")
+	}
+	// An area the look isn't on shows nothing, before a take-off.
+	l.SetTarget("yard")
+	if on, _, _ := e.Showing(&l, "porch"); on != 0 {
+		t.Errorf("porch, on a look on the yard: %d", on)
+	}
+}

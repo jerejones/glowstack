@@ -15,6 +15,7 @@ package engine
 import (
 	"fmt"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -301,6 +302,28 @@ const MaxPlaces = 64
 func (e *Engine) Pixels(l *stack.Layer) ([]int32, error) {
 	p, err := e.place(l)
 	return p.pixels, err
+}
+
+// Showing reports how many of area's pixels are in a layer's place (on)
+// out of the area's own (of). on < of after AddArea means part of the area
+// is still covered by something in Except; on == 0 before TakeOffArea
+// means the look isn't there to take off. It may be called from any
+// goroutine.
+func (e *Engine) Showing(l *stack.Layer, area string) (on, of int, err error) {
+	a, ok := e.layout.Area(area)
+	if !ok {
+		return 0, 0, fmt.Errorf("no area %q", area)
+	}
+	p, err := e.place(l)
+	if err != nil {
+		return 0, 0, err
+	}
+	for _, px := range a.Pixels {
+		if _, found := slices.BinarySearch(p.pixels, px); found {
+			on++
+		}
+	}
+	return on, len(a.Pixels), nil
 }
 
 // place resolves l's place. A lone area is the area itself, at its own
