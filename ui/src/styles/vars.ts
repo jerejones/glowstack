@@ -8,6 +8,10 @@
 //   <span className={s.bar} style={vars({ '--w': `${pct}%`, '--swatch': cssColor(r, g, b) })} />
 //   .bar { width: var(--w); background: var(--swatch); }
 //
+// A style that depends on a condition keeps vars() outside it:
+//
+//   style={vars(on ? { '--w': w } : {})}      not  style={on ? vars(…) : undefined}
+//
 // Its type takes only names that start with "--", so a color, an opacity or
 // a font size cannot be set inline (ui/tools/style.ts refuses any other
 // `style=`). Never set a type, text or meaning token this way; those live in

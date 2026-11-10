@@ -26,11 +26,21 @@ const tokens = new Map([
   ['--off-dot', '#6a635a'],
   ['--type-b-size', '0.9375rem'],
   ['--type-b-line', '1.25rem'],
+  ['--text', "'Inter', sans-serif"],
+  ['--display', "'Red Hat Display', sans-serif"],
+  ['--weight-regular', '400'],
+  ['--weight-semibold', '600'],
+  ['--weight-bold', '700'],
+  ['--hover', 'brightness(1.22)'],
+  ['--press', 'brightness(0.8)'],
+  ['--dim-picture', 'grayscale(1)'],
 ]);
 
 const css = (body: string) => cssProblems('a.module.css', `.a {\n  ${body}\n}\n`, tokens);
+// A name that does not exist is also reported as such (rule 0); a case about another rule leaves that out.
+const UNKNOWN = /no such token/;
 const fails = (body: string, why: RegExp) => {
-  const p = css(body);
+  const p = css(body).filter((x) => why.test(x) || !UNKNOWN.test(x));
   assert.equal(p.length, 1, `${body}: ${p.join('; ') || 'passed'}`);
   assert.match(p[0] ?? '', why, body);
 };
@@ -191,10 +201,10 @@ test('review 2, M2: numeric and expression SVG attributes', () => {
   tsPasses(`<circle opacity={0.4} /> // not text: the glow behind a dot`);
 });
 
-test('review 2, M2: a named color in a CSS value string, and on a canvas', () => {
-  tsFails(`const b = '1px solid red';`, /color written as a value/);
-  tsFails(`const s = '0 0 4px black';`, /color written as a value/);
-  tsFails(`const g = 'linear-gradient(red, blue)';`, /color written as a value/);
+test('review 2, M2: a named color where a string becomes paint, and on a canvas', () => {
+  tsFails(`<p style={vars({ '--edge-x': '1px solid red' })} />`, /color written as a value/);
+  tsFails(`<p style={vars({ '--g': 'linear-gradient(red, blue)' })} />`, /color written as a value/);
+  tsFails(`el.style.setProperty('--glow', '0 0 4px black');`, /color written as a value/);
   tsFails(`ctx.fillStyle = 'white';`, /fillStyle/);
   tsFails(`ctx.strokeStyle = '#fff';`, /strokeStyle|color written/);
 });
@@ -249,4 +259,52 @@ test('review 2, S5: a data: URL only in a mask', () => {
   fails(`background: url(data:image/svg+xml,%23f00) no-repeat;`, /data: URL/);
   passes(`mask-image: url("data:image/svg+xml,%3Csvg fill=%27%23000%27/%3E");`);
   passes(`background-image: url(./chevron.svg);`);
+});
+
+// Review 3 of F1b, S1: copy about colors is copy; a named color is refused where a string becomes paint.
+test('review 3, S1: ordinary copy passes', () => {
+  tsPasses(`<p>Don't dim white below 10% or it won't show</p>`);
+  tsPasses(`<button aria-label="White 100%">x</button>`);
+  tsPasses(`const looks = [{ id: 'solid', label: 'Solid white' }];`);
+  tsPasses(`const note = 'canvas is 0px wide';`);
+});
+
+test('review 3, S1: a named color where a string becomes paint fails', () => {
+  tsFails(`<p style={vars({ '--dot': on ? 'white' : 'transparent' })} />`, /vars\(\): "white"/);
+  tsFails(`el.setAttribute('fill', 'white');`, /setAttribute\('fill'\)/);
+  tsFails(`el.setAttribute('opacity', '0.5');`, /setAttribute\('opacity'\)/);
+  tsFails(`el.setAttribute('font-size', '14');`, /setAttribute\('font-size'\)/);
+  tsFails(`ctx.fillStyle = on ? 'white' : 'black';`, /fillStyle/);
+  tsPasses(`ctx.fillStyle = lit;`);
+  tsPasses(`el.setAttribute('fill', 'currentColor');`);
+  tsPasses(`el.setAttribute('aria-label', 'White 100%');`);
+});
+
+// Review 3 of F1b, S2: a component's own prop is not an SVG attribute.
+test('review 3, S2: the SVG attribute rule is for elements, not components', () => {
+  tsPasses(`<Chip color="warn" />`);
+  tsPasses(`<Swatch color={tone} opacity={level} />`);
+  tsPasses(`<kit.Ring fill={tone} />`);
+  tsFails(`<text color={tone}>x</text>`, /SVG paint/);
+  tsFails(`<svg><g>\n  <circle\n    fill={on ? 'white' : 'none'}\n  />\n</g></svg>`, /SVG paint/);
+});
+
+// Review 3 of F1b, N2: fewer false alarms.
+test('review 3, N2: style as a name, and a token read in a conditional', () => {
+  tsPasses(`<p className={s.style}>x</p>`);
+  tsPasses(`const st = look.style;`);
+  tsPasses(`const v = getComputedStyle(el).getPropertyValue(dim ? '--t3' : '--t1');`);
+  tsFails(`el.style['opacity'] = '0.5';`, /\.style/);
+  tsFails(`el.style = 'x';`, /\.style/);
+});
+
+// Review 3 of F1b, S5: a misspelled token passes nothing.
+test('review 3, S5: every var() names a token, a local property, or one TypeScript sets', () => {
+  fails('gap: var(--space-3);', /var\(--space-3\): no such token/);
+  fails('background: var(--scrim);', /var\(--scrim\): no such token/);
+  fails('padding: var(--space-3, 4px);', /no such token/);
+  passes('background: var(--edge);');
+  assert.deepEqual(cssProblems('a.module.css', `.a { --w: 40%; width: var(--w); }`, tokens), []);
+  assert.deepEqual(cssProblems('a.module.css', `.a { width: var(--pct); }`, tokens, new Set(['--pct'])), []);
+  assert.equal(cssProblems('a.module.css', `.a { width: var(--pct); }`, tokens).length, 1);
 });

@@ -5,6 +5,9 @@
 // The style rules (plan 3.4, "CSS"), checked over every stylesheet and
 // TypeScript file under src/:
 //
+//  0. Every var(--x) names something: a token in tokens.css, a property
+//     the same stylesheet declares, or one TypeScript sets ('--x' in a
+//     .ts or .tsx file). A misspelled token is otherwise silently nothing.
 //  1. No color literal outside src/styles/tokens.css. Not a hex, not
 //     rgb()/hsl()/oklch()/…, not color-mix(), not a named color such as
 //     "white". Name a token instead.
@@ -47,7 +50,7 @@
 // (src/styles/color.ts, the one file allowed to write a color function).
 //
 // What these rules guarantee, and what they do not, is in
-// docs/architecture.md, decision F1b.2: they read what is written, and the
+// docs/architecture.md, decision F1b.8: they read what is written, and the
 // rendered sweep (ui/e2e/sweep, slice F4c) measures what is drawn.
 //
 //   node tools/style.ts [path/to/ui]
@@ -144,10 +147,18 @@ const words = (value: string) =>
   value.replace(/(['"])[\s\S]*?\1/g, ' ').replace(/url\([^)]*\)/gi, ' ').replace(/[a-z-]+\(/gi, '(').toLowerCase().match(/[a-z-]+/g) ?? [];
 
 /** cssProblems checks a stylesheet other than tokens.css against the three rules. */
-export function cssProblems(file: string, css: string, tokens: Map<string, string>): string[] {
+export function cssProblems(file: string, css: string, tokens: Map<string, string>, fromTS: Set<string> = new Set()): string[] {
   const problems: string[] = [];
   const at = (d: Decl, text: string) => problems.push(`${file}:${d.line}: ${text}`);
-  for (const d of declarations(css)) {
+  const decls = declarations(css);
+  const local = new Set(decls.filter((d) => d.prop.startsWith('--')).map((d) => d.prop));
+  for (const d of decls) {
+    // 0. every var() names something: a token, a property this stylesheet declares, or one TypeScript sets
+    for (const [, name] of d.value.matchAll(/var\(\s*(--[\w-]+)/g)) {
+      if (name && !tokens.has(name) && !local.has(name) && !fromTS.has(name)) {
+        at(d, `var(${name}): no such token in ${TOKENS_FILE}, and nothing here or in TypeScript sets it; check the name (the spacing scale is --space-2, -4, -6, …)`);
+      }
+    }
     const v = d.value.replace(/url\((['"]?)[\s\S]*?\1\)/gi, 'url()');
     // 1. colors
     if (MASK.test(d.prop)) {
@@ -225,8 +236,24 @@ const SVG_ATTRS = 'fill|stroke|stopColor|floodColor|lightingColor|color|opacity|
 /** The values an SVG paint attribute may take. Anything else is set from the element's stylesheet. */
 const SVG_FIXED = /^(?:none|currentColor|url\(#[^)]*\))$/;
 
-/** Words that make a string a CSS value, in which a named color would be one. */
+/** The same attributes as written to an element with setAttribute. */
+const SVG_ATTR_NAMES = /^(?:fill|stroke|stop-color|flood-color|lighting-color|color|opacity|fill-opacity|stroke-opacity|stop-opacity|font-size|font-family|font-weight)$/;
+
+/** Words that make a string a CSS value, in which a hex color would be one. */
 const CSS_VALUE = /\d(?:px|r?em|%)|\b(?:solid|dashed|dotted|inset)\b|gradient\(/i;
+
+/** argsAt returns what is between the parenthesis at open and its match. */
+function argsAt(code: string, open: number): string {
+  let depth = 0;
+  for (let i = open; i < code.length; i++) {
+    if (code[i] === '(') depth++;
+    else if (code[i] === ')' && --depth === 0) return code.slice(open + 1, i);
+  }
+  return code.slice(open + 1);
+}
+
+/** stringsIn lists the string literals in a piece of code. */
+const stringsIn = (text: string) => [...text.matchAll(/(['"`])((?:\\.|(?!\1)[^\n])*)\1/g)].map((m) => m[2] ?? '');
 
 /**
  * hexColor says whether a string holds a hex color: the whole string, one
@@ -253,8 +280,7 @@ export function tsProblems(file: string, source: string): string[] {
   for (const m of code.matchAll(/(['"`])((?:\\.|(?!\1)[^\n])*)\1/g)) {
     const str = m[2];
     if (str === undefined || isColorFile) continue;
-    const named = CSS_VALUE.test(str) ? words(str).find((w) => NAMED.has(w)) : undefined;
-    if (hexColor(str) || /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix)\(/i.test(str) || named) {
+    if (hexColor(str) || /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix)\(/i.test(str)) {
       at(m.index, `"${str}": a color written as a value; name a token from ${TOKENS_FILE} in a stylesheet, or build a color from data with cssColor() (${COLOR_FILE})`);
     }
   }
@@ -263,12 +289,37 @@ export function tsProblems(file: string, source: string): string[] {
       at(m.index, `${m[0]}: a color written as a number; read the token instead: parseColor(getComputedStyle(el).getPropertyValue('--lit'))`);
     }
   }
-  // a canvas paints with a token too
-  for (const m of code.matchAll(/\.(fillStyle|strokeStyle|shadowColor)\s*=\s*['"`]/g)) {
-    at(m.index, `${m[1]} = '…': a color written as a value; read a token with getComputedStyle(…).getPropertyValue('--…')`);
+  // Where a string becomes paint, a named color is a color written as a value
+  // too: a value given to vars(), setProperty('--…', …), setAttribute for a
+  // paint, opacity or type attribute, and a canvas's fillStyle. Elsewhere a
+  // word like "white" is copy ("Solid white"), not a color.
+  const paint = (index: number, where: string, text: string) => {
+    for (const str of stringsIn(text)) {
+      const named = words(str).find((w) => NAMED.has(w));
+      if (named) at(index, `${where}: "${str}" is a color written as a value; name a token in a stylesheet`);
+    }
+  };
+  for (const m of code.matchAll(/\bvars\(/g)) paint(m.index, 'vars()', argsAt(code, m.index + m[0].length - 1));
+  for (const m of code.matchAll(/\.setProperty\(/g)) {
+    const args = argsAt(code, m.index + m[0].length - 1);
+    paint(m.index, 'setProperty()', args.slice(args.indexOf(',') + 1));
+  }
+  for (const m of code.matchAll(/\bsetAttribute\(\s*(['"`])([\w-]+)\1/g)) {
+    if (!SVG_ATTR_NAMES.test(m[2] ?? '')) continue;
+    const args = argsAt(code, code.indexOf('(', m.index));
+    const value = /,\s*(['"`])([^'"`]*)\1\s*$/.exec(args)?.[2];
+    if (value === undefined || !SVG_FIXED.test(value)) {
+      at(m.index, `setAttribute('${m[2]}'): an SVG paint, opacity or type attribute is none, currentColor or url(#…); style the element from its stylesheet with a token`);
+    }
+  }
+  // a canvas paints with a token read into a variable
+  for (const m of code.matchAll(/\.(fillStyle|strokeStyle|shadowColor)\s*=(?!=)\s*([^;\n]*)/g)) {
+    if (!/^[A-Za-z_$][\w$.]*$/.test((m[2] ?? '').trim())) {
+      at(m.index, `${m[1]} = ${m[2]}: paint a canvas with a token read into a variable: getComputedStyle(…).getPropertyValue('--…')`);
+    }
   }
   // a type, text or meaning token set from TypeScript (reading one is fine)
-  for (const m of code.matchAll(/(['"`])(--[\w-]+)\1\s*\]?\s*(?:as\s+\w+\s*\]?\s*)?:|setProperty\(\s*(['"`])(--[\w-]+)\3/g)) {
+  for (const m of code.matchAll(/(?:[{,]\s*\[?\s*)(['"`])(--[\w-]+)\1\s*\]?\s*(?:as\s+\w+\s*\]?\s*)?:|setProperty\(\s*(['"`])(--[\w-]+)\3/g)) {
     const name = m[2] ?? m[4] ?? '';
     if (TS_TOKEN.test(name)) at(m.index, `"${name}": TypeScript does not set a type, text or meaning token; those live in ${TOKENS_FILE}`);
   }
@@ -276,13 +327,17 @@ export function tsProblems(file: string, source: string): string[] {
   for (const m of code.matchAll(/\bstyle=(?!\{vars\()/g)) {
     at(m.index, `style=: set inline style only as style={vars({ '--name': value })} (src/styles/vars.ts), and use the custom property in a stylesheet`);
   }
-  // el.style: only setProperty('--…') and removeProperty, and reading a custom property back
-  for (const m of code.matchAll(/\.style\b(?!\.(?:setProperty\(\s*['"`]--|removeProperty\(|getPropertyValue\())/g)) {
+  // el.style: only setProperty('--…') and removeProperty, and reading a custom property back.
+  // A property named style on something else (s.style, look.style) is not a write.
+  for (const m of code.matchAll(/\.style(?:\.(?!(?:setProperty\(\s*['"`]--|removeProperty\(|getPropertyValue\())\w+|\[|\s*=(?!=))|\bObject\.assign\(\s*[\w$.]+\.style\b/g)) {
     at(m.index, `.style: set only custom properties, with el.style.setProperty('--name', value), and use them in a stylesheet`);
   }
   for (const m of code.matchAll(/setAttribute\(\s*['"`]style['"`]/g)) at(m.index, `setAttribute('style'): use el.style.setProperty('--name', value)`);
   // SVG paint, opacity and type attributes
   for (const m of code.matchAll(new RegExp(`(?<![\\w-])(${SVG_ATTRS})=(\\{|["'])`, 'g'))) {
+    // only on an element (<text>, <circle>); a component's own prop (<Chip color="warn">) is its business
+    const tag = /<([A-Za-z][\w.]*)[^<]*$/.exec(code.slice(0, m.index))?.[1] ?? '';
+    if (!/^[a-z][\w-]*$/.test(tag)) continue; // <Chip>, <kit.Ring>: components
     const value = m[2] === '{' ? null : /^["']([^"']*)["']/.exec(code.slice((m.index ?? 0) + m[0].length - 1))?.[1];
     if (value === null || value === undefined || !SVG_FIXED.test(value)) {
       const line = lines[lineOf(m.index) - 1] ?? '';
@@ -315,10 +370,14 @@ function main(ui: string): number {
     .filter((f) => /\.(css|ts|tsx|js|jsx|mjs)$/.test(f) && !/\.test\.ts$/.test(f) && f !== TOKENS_FILE)
     .sort();
   const problems: string[] = [];
-  for (const f of files) {
-    const text = readFileSync(join(ui, f), 'utf8');
-    problems.push(...(f.endsWith('.css') ? cssProblems(f, text, tokens) : tsProblems(f, text)));
+  const texts = new Map(files.map((f) => [f, readFileSync(join(ui, f), 'utf8')]));
+  // the custom properties TypeScript sets, through vars() or setProperty: any '--name' string
+  const fromTS = new Set<string>();
+  for (const [f, text] of texts) {
+    if (f.endsWith('.css')) continue;
+    for (const m of text.matchAll(/(['"`])(--[\w-]+)\1/g)) if (m[2]) fromTS.add(m[2]);
   }
+  for (const [f, text] of texts) problems.push(...(f.endsWith('.css') ? cssProblems(f, text, tokens, fromTS) : tsProblems(f, text)));
   let manifest: string | null = null;
   try {
     manifest = readFileSync(join(ui, 'public/manifest.webmanifest'), 'utf8');

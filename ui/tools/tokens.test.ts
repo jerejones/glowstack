@@ -198,3 +198,8 @@ test('tokens.css holds the tokens and nothing else', () => {
   const lines = [...tokens].filter(([k]) => /-line$/.test(k) && k.startsWith('--type-')).map(([, v]) => Number(/^([\d.]+)rem$/.exec(v)?.[1]) * 16);
   assert.deepEqual(lines, [34, 28, 22, 20, 18, 16]);
 });
+
+// Review 3 of F1b, S5: inside tokens.css too, every var() names a token.
+test('every var() in tokens.css names a token', () => {
+  for (const [k, v] of tokens) for (const [, ref] of v.matchAll(/var\(\s*(--[\w-]+)/g)) assert.ok(ref && tokens.has(ref), `${k}: var(${ref})`);
+});
