@@ -65,6 +65,7 @@
   --lit-warm: #ffd9a8; /* the warm white a ribbon or a brightness strip is drawn in when no look gives it a color: a dimmer's strip */
   --trough: #0d0c0a; /* the dark behind a ribbon of lights or a brightness strip */
   --unlit: #3a352f; /* an unlit light in a brightness strip */
+  --off-dot: #6a635a; /* a light that works and has nothing on it, where a picture must show it: a dark band, a dark strip */
   --lit: #ffb62e; /* a lit strip in a key; the brand's dots */
   --blueprint: #7684a6; /* a strip drawn as a plan line in a key */
   --hatch: rgba(140, 154, 190, 0.55); /* the stripes of a strip that is not wired yet */

@@ -38,7 +38,7 @@ function atLeast(min: number, fg: string, ...surface: string[]) {
 
 const SURFACES = ['--bg', '--s1', '--s2', '--s3'];
 
-test('the values M1a left in ui.css and desk.css', () => {
+test('the values M1a left in ui.css and desk.css, and --off-dot from M1b', () => {
   const want: Record<string, string> = {
     '--bg': '#0a0908', '--s1': '#141210', '--s2': '#1c1916', '--s3': '#27231f',
     '--line': 'rgba(255, 236, 214, 0.09)', '--line2': 'rgba(255, 236, 214, 0.16)',
@@ -51,7 +51,7 @@ test('the values M1a left in ui.css and desk.css', () => {
     '--bad': '#ff6f61', '--ok': '#7ad69a',
     // literals inside rules in ui.css and desk.css, now named
     '--on-real': '#17120b', '--on-chosen': '#15110b', '--on-warn': '#1c1200', '--trough': '#0d0c0a',
-    '--unlit': '#3a352f', '--lit': '#ffb62e', '--lit-warm': '#ffd9a8', '--blueprint': '#7684a6', '--panel': 'rgba(20, 18, 16, 0.94)',
+    '--unlit': '#3a352f', '--lit': '#ffb62e', '--lit-warm': '#ffd9a8', '--off-dot': '#6a635a', '--blueprint': '#7684a6', '--panel': 'rgba(20, 18, 16, 0.94)',
     '--bad-bg': 'rgba(255, 111, 97, 0.1)', '--bad-line': 'rgba(255, 111, 97, 0.4)',
     '--hatch': 'rgba(140, 154, 190, 0.55)', '--hatch-line': 'rgba(140, 154, 190, 0.8)',
     '--on-picture': 'rgba(10, 9, 8, 0.78)', '--real-glow': 'rgba(255, 220, 170, 0.22)',
