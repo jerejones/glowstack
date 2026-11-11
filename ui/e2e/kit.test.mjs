@@ -10,7 +10,7 @@
 // words; the sheet takes focus and gives it back.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chrome, playwright, startGlowstack, watch } from './harness.mjs';
+import { chrome, playwright, socketSwitch, startGlowstack, watch } from './harness.mjs';
 
 const pw = playwright();
 const skip = pw ? false : 'PLAYWRIGHT is not set';
@@ -29,9 +29,14 @@ after(async () => {
   await gs?.stop();
 });
 
+// Each page's socket switch (harness socketSwitch): lose() and back() cut and restore its link.
+const links = new WeakMap();
+
 async function open(options) {
   const ctx = await browser.newContext(options);
+  const link = await socketSwitch(ctx);
   const page = await ctx.newPage();
+  links.set(page, link);
   const seen = watch(page);
   await page.goto(gs.url + '/v2/kit', { waitUntil: 'load' });
   await page.locator('main h1').waitFor();
@@ -145,9 +150,7 @@ test('the first control that changes the lights: disabled with the gate\'s reaso
     assert.equal(await warm.isEnabled(), true, 'live while connected');
     assert.equal(await page.getByRole('status').filter({ hasText: 'Reconnecting' }).count(), 0, '/kit has no reconnecting bar');
 
-    await page.route('**/api/ui/v1/server', (r) => r.abort());
-    await page.evaluate(() => dispatchEvent(new Event('online')));
-    await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'false');
+    await lose(page);
     assert.equal(await warm.isDisabled(), true, 'disabled while lost');
     const why = await warm.getAttribute('aria-describedby');
     assert.ok(why, 'the reason is linked to the button');
@@ -155,14 +158,16 @@ test('the first control that changes the lights: disabled with the gate\'s reaso
     await warm.click({ force: true }).catch(() => {});
     await warm.press('Enter').catch(() => {});
 
-    await page.unroute('**/api/ui/v1/server');
-    await page.evaluate(() => dispatchEvent(new Event('online')));
-    await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true');
+    const link = links.get(page);
+    const said = link.sent.length;
+    await back(page);
     await page.waitForTimeout(300);
     assert.equal(await warm.isEnabled(), true, 'live again');
     assert.equal(await warm.getAttribute('aria-describedby'), null, 'no reason left under it');
     await page.getByText('The warm buttons on this page change nothing').waitFor();
-    assert.deepEqual(sent, [], 'nothing was sent');
+    // On the way back the page asks for its session and says what it watches (shells.test.mjs); nothing else.
+    assert.deepEqual(sent.filter((u) => !u.endsWith('/api/ui/v1/sessions')), [], 'nothing was sent');
+    assert.deepEqual([...new Set(link.sent.slice(said).map((m) => m.type))].filter((t) => !['watch', 'ack', 'ping'].includes(t)), [], 'nothing on the socket either');
   } finally {
     await ctx.close();
   }
@@ -721,13 +726,12 @@ test('S3, S8: a disabled token is a flat fill with no ring; a menu line\'s ring 
 
 /** lose cuts the link the way the kit's gate test does, and waits for the gate to close; back reopens it. */
 async function lose(page) {
-  await page.route('**/api/ui/v1/server', (r) => r.abort());
-  await page.evaluate(() => dispatchEvent(new Event('online')));
+  await links.get(page).down();
   await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'false');
 }
 async function back(page) {
-  await page.unroute('**/api/ui/v1/server');
-  await page.evaluate(() => dispatchEvent(new Event('online')));
+  links.get(page).up();
+  await page.evaluate(() => dispatchEvent(new Event('online'))); // try now rather than at the end of the wait
   await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true');
 }
 
