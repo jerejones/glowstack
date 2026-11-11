@@ -142,7 +142,6 @@ func (a *App) prepareReload(over map[string][]byte) (*preparedReload, error) {
 	return &preparedReload{a: a, cfg: cfg, lay: lay, ms: ms, pal: pal, eng: eng, pw: pw}, nil
 }
 
-
 // publish puts a prepared reload in use. It reads no file and cannot fail.
 func (p *preparedReload) publish(by journal.By, preserve []string) *ReloadResult {
 	a := p.a
