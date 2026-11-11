@@ -588,7 +588,7 @@ func undoRun(x *run, _ any) (CommandReply, *ErrorDetail) {
 			Fix:  text + " anyway?"}
 	}
 	var ids, couldNot []string
-	var failed []undoItem // what could not be done stays in the step
+	var failed []undoItem      // what could not be done stays in the step
 	own := map[string]uint64{} // looks whose presence this undo changed: their new revisions
 	for _, a := range acts {
 		if err := a.do(); err != nil {

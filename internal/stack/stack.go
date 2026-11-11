@@ -385,7 +385,6 @@ func (s *Stack) PresenceSeq() uint64 {
 	return s.presenceSeq
 }
 
-
 // placeOf returns where entry i is among the live layers.
 func (s *Stack) placeOf(i int) Place { return placeIn(s.entries, i) }
 
