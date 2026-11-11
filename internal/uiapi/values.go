@@ -6,9 +6,9 @@ package uiapi
 
 import (
 	"reflect"
-	"sync/atomic"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/jerejones/glowstack/internal/config"
 )
@@ -45,8 +45,8 @@ type valueItem struct {
 	before, after any
 	// at is when it was last set (valueClock): undo puts positions back
 	// newest first.
-	at uint64
-	contested     bool
+	at        uint64
+	contested bool
 	// text says what undoing it does ("Rename Rail back to Porch rail");
 	// "" for a value another item of the step speaks for.
 	text string

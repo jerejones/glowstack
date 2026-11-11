@@ -27,9 +27,12 @@ func onReplace(t *testing.T, fn func(path string)) {
 	t.Cleanup(func() { storage.Replacing.Store(nil) })
 }
 
-// M1: an owner's edit saved while the app is writing places.yaml (after
-// it read the file, before it replaces it) is kept, and the command is
-// refused. The same for a file there was none of.
+// M1, as decision 16 states the promise: a hand edit that is on disk at
+// the app's final comparison (here, saved after the new file was written
+// and synced) is never overwritten; the command is refused and the file
+// left alone. The same for a file there was none of. (An edit landing in
+// the instant between the comparison and the rename can be lost; no test
+// claims otherwise.)
 func TestAnEditDuringTheWriteIsKept(t *testing.T) {
 	for _, existing := range []bool{true, false} {
 		r := newRig(t, rigOptions{})

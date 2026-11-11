@@ -180,7 +180,6 @@ func same(path string, want []byte, present bool) error {
 	return nil
 }
 
-
 // WriteFileAtomic writes data to a temp file next to path, syncs it and
 // renames it over path, then syncs the folder so the rename is durable.
 func WriteFileAtomic(path string, data []byte, perm fs.FileMode) (err error) {

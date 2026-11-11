@@ -21,8 +21,12 @@ import (
 // places.yaml names, orders and groups places over areas.yaml. It never
 // changes which lights a place is, so the stack, the outputs and the WLED
 // devices' segments are as they were; only the words and the order a
-// screen shows change. The file is the owner's too: it is never written
-// over when it changed on disk since it was read, or does not load.
+// screen shows change. The file is the owner's too (decision 16 in the
+// records): one that does not load is never written; a hand edit that is
+// on disk at the app's final comparison is never overwritten (the command
+// is refused, the file left alone). An edit landing in the instant between
+// that comparison and the rename can be lost; each write keeps the file it
+// replaced as places.yaml.prev.
 
 // Errors a places write refuses with. Neither writes anything.
 var (
@@ -77,10 +81,13 @@ func (h *House) PlacesNote() string {
 
 // SetPlaces makes p the overlay this change leaves (slice E7: names,
 // order, groups, and E5's marks). It is written at the commit, as its
-// last step: one replace of places.yaml, made only while the file is
-// still what Glowstack read and only if last (the command's deadline)
-// passes just before it; otherwise the whole change is refused and
-// nothing, the file included, changes. Once it is written the overlay is
+// last step: one replace of places.yaml (storage.Replacer). Everything
+// that can fail comes before its rename: the new file and the previous
+// generation written, the folder opened, last (the command's deadline),
+// and, last of all, the comparison with what Glowstack read. If any of
+// them refuses, the whole change is refused and nothing, the file
+// included, changes. The rename is the commit; nothing after it fails the
+// change (what could not be done then is PlacesNote). Once it is written the overlay is
 // the config's at once, with a new generation so every screen reads the
 // site again; nothing in it changes a light, so the layout is not solved
 // again. by, text and ids are its change for the history. Call it with

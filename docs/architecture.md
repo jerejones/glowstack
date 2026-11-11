@@ -2175,8 +2175,9 @@ it (`internal/uiapi/place_commands.go`; the document's side is
   ids against the areas; a reader skips one that no longer names a place.
   The file is the owner's, which the app also writes (WP12 reviews 1
   and 2). It loads strictly or not at all: exactly one YAML document of
-  the expected shape (schema 1, no unknown field), every group with an id
-  and places, no two groups with one id, and no group with an id the
+  the expected shape (schema 1, no unknown field), no key given twice in
+  any mapping and no empty value anywhere (both lines named), every group
+  with an id and places, no two groups with one id, and no group with an id the
   layout knows (an area, a strip's or a controller's own id, however the
   owner came to add it). Anything else is refused at load and at every
   reload with the line it is on (`config.Config.PlacesErr`, logged as a
@@ -2185,28 +2186,36 @@ it (`internal/uiapi/place_commands.go`; the document's side is
   new group's id is chosen against every id the layout knows, and what a
   place is comes from the records (a group is one in the overlay's
   groups), never from the `group:` prefix.
-- **E7.2. One file, one replace, at the commit, or nothing.** A place
-  command (and undo, and `controller.mark_off`) holds off reloads and
-  every other data-folder write for its whole transaction
-  (`App.LockData`, taken in a reload's lock order). It stages the
-  overlay it leaves (`House.SetPlaces`); `App.Change` writes it as the
-  commit's last step, after the house's own guard, in one
-  `storage.Replacer.Replace`: a temporary file written and synced, then
-  the file on disk compared with the bytes Glowstack read, then the
-  command's deadline, then the rename. A mismatch (`places_changed`, an
-  owner's edit saved at any moment up to the comparison) or a late
-  deadline (`stale`) refuses the whole command, lights included, and
-  leaves the owner's file as it is; after the rename nothing can refuse.
-  There is no second write, so a restart can never fall between two, and
-  no rollback write, so none can overwrite anyone. Once written the
-  overlay is swapped into the current config with no reload (nothing in
-  it changes a light) and the generation goes up, so every screen fetches
-  the site document again (the geometry's version does not change). Its
-  history entry and the reload listeners are among the listeners
-  `Change` returns, run once the outcome is recorded. The stack's own
-  `state.json` is saved as it always is, after the change (a debounced
-  save); a restart in that second can lose a look's change as before,
-  which is the stack's durability and not this file's.
+- **E7.2. One file, one replace, at the commit, or nothing** (and
+  decision 16 in the records). A place command (and undo, and
+  `controller.mark_off`) holds off reloads and every other data-folder
+  write for its whole transaction (`App.LockData`, taken in a reload's
+  lock order). It stages the overlay it leaves (`House.SetPlaces`);
+  `App.Change` writes it as the commit's last step, after the house's own
+  guard, in one `storage.Replacer.Replace`. Everything that can fail comes
+  first: the new file written and synced, the file it replaces written as
+  the previous generation, the folder opened, the command's deadline; then
+  the final comparison of the file on disk with the bytes Glowstack read,
+  and at once the rename, with nothing between them that can block. The
+  rename is the commit. A hand edit that is on disk at the final
+  comparison is never overwritten: the command is refused
+  (`places_changed`), lights included, and the file left alone. An edit
+  that lands in the instant between the comparison and the rename can be
+  lost, so edit the file with Glowstack stopped, or expect a refusal on
+  its next write; each successful write keeps the file it replaced as
+  `places.yaml.prev`, one generation. After the rename nothing fails the
+  command: keeping `.prev` or syncing the folder, if either fails, is said
+  in the reply ("it may not survive a power cut") and logged, and the
+  change stands, so the file, the app and the house always agree. There
+  is no second write and no write back. No lock or platform-specific call
+  is used. Once written the overlay is swapped into the current config
+  with no reload (nothing in it changes a light) and the generation goes
+  up, so every screen fetches the site document again. Its history entry
+  and the reload listeners are among the listeners `Change` returns, run
+  once the outcome is recorded. The stack's own `state.json` is saved as
+  it always is, after the change; a restart in that second can lose a
+  look's change as before, which is the stack's durability, not this
+  file's.
 - **E7.3. Columns, overridden by hand only.** `columns` lists places
   taken as columns before the rule, each only if it keeps what the
   document promises: whole strips, holding no zone it touches whole,
@@ -2249,13 +2258,18 @@ it (`internal/uiapi/place_commands.go`; the document's side is
   and undo asks first (`needs_confirm`) unless the place is where the
   step left it and nothing else in its kind moved, came or went since,
   so another screen's order is never disturbed silently (review 2, M3).
-  A step's moves are put back newest first. A group's next command marks
-  a value another hand set in between as contested.
+  Making a group sets its position too, so undoing the making deletes the
+  group only where it is as this screen left it (its places, name and
+  position, and the groups around it), and asks first otherwise (review
+  3, M3). Positions are put back last, once groups and names are back,
+  newest first by when each was last set. A group's next command marks a
+  value another hand set in between as contested.
   `TestUndoOfPlacesNeverDiscardsAnotherScreensChange` holds it on F5a's
   enumeration helpers: every sequence of up to three commands from three
   screens over names, the zones' and the groups' orders, and groups made
-  and deleted between a change and its undo, A's grouped and not (693
-  sequences, about twenty seconds).
+  and deleted, by A and by the others, moved, renamed and changed between
+  a change and its undo, A's grouped and not (1,293 sequences, about
+  twenty seconds).
 
 ## Live map
 

@@ -631,11 +631,15 @@ that no longer names a place is skipped.
 
 The file is yours too, and holds the "expected to be off" marks
 (`expected_off: [controller ids]`). It must be one YAML document of this
-shape, each group's id once and none an id the config files use;
+shape, no key twice and no empty value, each group's id once and none an
+id the config files use;
 otherwise Glowstack logs the line, runs without it and doesn't write it
-until you fix it. A command writes it in one replace, and only while it
-is still what Glowstack read: an edit you save at any moment before that
-refuses the command and is kept, and a reload reads it.
+until you fix it. A command writes it in one replace: an edit of yours
+that is on disk when Glowstack makes its final comparison is never
+overwritten (the command is refused), and a reload reads it. An edit
+saved in the instant between that comparison and the replace can be
+lost, so edit the file with Glowstack stopped, or expect a refusal on its
+next write; the file each write replaced is kept as `places.yaml.prev`.
 
 ### Mappings
 
