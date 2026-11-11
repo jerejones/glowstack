@@ -6,6 +6,7 @@ package uiapi
 
 import (
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -24,7 +25,7 @@ func TestR5NamingACueIsBounded(t *testing.T) {
 	if bad != nil || len(name) > maxLookName || cueName(config.Show{}, name, -1) != nil {
 		t.Fatalf("an overlong base: %q %+v", name, bad)
 	}
-	// Every name of the bound taken: refused, with a reason.
+	// A collision at the limit: the second name still fits.
 	var spec config.Show
 	at60 := strings.Repeat("x", maxLookName)
 	first, bad := newCueName(spec, at60)
@@ -36,17 +37,14 @@ func TestR5NamingACueIsBounded(t *testing.T) {
 	if bad != nil || second == first || len(second) > maxLookName {
 		t.Fatalf("a second cue of a 60-character base: %q %+v", second, bad)
 	}
-	for n := 0; n < maxCueNameTries+1; n++ {
-		name, bad := newCueName(spec, "glow")
-		if bad != nil {
-			if bad.Code != "name_taken" || bad.Text == "" {
-				t.Fatalf("refused as %+v", bad)
-			}
-			return
-		}
-		spec.Cues = append(spec.Cues, config.ShowCue{Name: name, Effect: "solid"})
+	// Every name of the bound taken: refused, with a reason.
+	full := config.Show{Cues: []config.ShowCue{{Name: "glow", Effect: "solid"}}}
+	for n := 2; n <= maxCueNameTries; n++ {
+		full.Cues = append(full.Cues, config.ShowCue{Name: "glow-" + strconv.Itoa(n), Effect: "solid"})
 	}
-	t.Fatal("never refused: the search isn't bounded")
+	if name, bad := newCueName(full, "glow"); bad == nil || bad.Code != "name_taken" || bad.Text == "" {
+		t.Fatalf("every name taken: %q %+v, want a refusal with a reason", name, bad)
+	}
 }
 
 // R5, through the command: a look whose id is longer than a cue's name
