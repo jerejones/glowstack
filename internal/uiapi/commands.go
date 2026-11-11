@@ -144,6 +144,11 @@ var commonFields = []string{"boot", "session", "epoch", "fresh", "seq", "id", "g
 
 // doHandler is POST /do/{command}.
 func (u *ui) doHandler(w http.ResponseWriter, r *http.Request) {
+	// Arrival is read first, before anything that can wait (reading the
+	// body, the sessions' lock, the command lock, the house's locks), and
+	// that one value is what a command with no session is judged from, to
+	// the final guard at the write (F5a.3).
+	arrived := u.clock.ms()
 	name := r.PathValue("command")
 	cmd, ok := commandTable[name]
 	if !ok {
@@ -177,9 +182,7 @@ func (u *ui) doHandler(w http.ResponseWriter, r *http.Request) {
 	// What the command asks, to tell a repeat of an id from a reuse.
 	canonical, _ := json.Marshal(args)
 	sum := sha256.Sum256(append([]byte(name+"\x00"), canonical...))
-	// Arrival is now, before any wait for the command lock: a command with
-	// no session is judged from it (F5a.3).
-	reply, refused := u.do(name, cmd, req, args, hex.EncodeToString(sum[:]), sourceOf(r), u.clock.ms())
+	reply, refused := u.do(name, cmd, req, args, hex.EncodeToString(sum[:]), sourceOf(r), arrived)
 	if refused != nil {
 		writeRefusal(w, *refused)
 		return
