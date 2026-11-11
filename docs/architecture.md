@@ -1906,10 +1906,16 @@ Numbered by slice, so slices built side by side never collide.
   value it set; for each dimmer, its level), each judged on its own
   against the house as it is: already as it was, applicable, or a
   conflict (asked first). A look's presence is judged by its presence
-  revision, which changes at every put-on and take-off and is kept while
-  the look is off: a presence inverse applies only while the revision is
-  the one this screen's own change left, so a later put-on or take-off by
-  someone else is theirs (asked about; confirmed, left as they made it).
+  revision, which changes at every put-on and take-off, with who made the
+  change. While a look is off its revision is kept exactly as long as some
+  screen's undo step refers to the look (the UI's pin set, recomputed as
+  undo lists change; nothing else bounds it), so no amount of other
+  activity can change an undo's answer. A presence inverse applies only
+  while the revision is the one this screen's own change left, so a later
+  put-on or take-off by someone else is theirs (asked about, naming who;
+  confirmed, left as they made it). A screen's undo of its own change
+  gives its older steps on that look the new revision: the look is back
+  as they left it, by this screen.
   A look this screen took off that someone else put back has its
   presence inverse done, and its values are still taken back. The step is consumed only when every inverse is applied or
   already done. A step records,
@@ -2044,67 +2050,34 @@ Numbered by slice, so slices built side by side never collide.
   entry as it was, which undo puts back, asking first (`needs_confirm`)
   when someone else changed the look since. They write a file and
   reload, so they run outside `App.Change`, in the same command
-  transaction (`ui.do`, its lock, admission and record).
-  `app.SetSavedLook` makes the change one decision (reviews 2 and 3, R2,
-  R6, R7):
-
-  1. **Everything slow, with no lock on the house:** the saved file read
-     and the new version checked under the library's lock, the whole
-     reload built from the new file without using it (`config.LoadOver`),
-     both files (`presets.saved.yaml`, `library.json`) staged beside the
-     old ones, written and synced (`storage.Stage`; a store that can't
-     stage is refused, so no write is ever made whole after the
-     decision), and, when looks on the house show the look, a durable
-     record of them and of the look as it is (`library.pending.json`).
-  2. **The decision, under the locks every writer of the house and the
-     previews takes** (the old API's, the WLED devices' and the screens'
-     included), with nothing else between: the deadline, checked by the
-     staged commit just before its rename; the rename, the moment the
-     change is made; the looks that show the look written into each, so
-     they no longer name it; the new library put in use. A writer of the
-     house comes wholly before (and is kept) or after (and sees the new
-     library). If a look that shows it went on after the record was
-     written, nothing is changed and the record is written again. A
-     refusal before the rename leaves only the staged files, which are
-     deleted, and the record, which is cleared.
-  3. **After the command is recorded:** the listeners told, the kept
-     looks saved to `state.json`, the record cleared.
-
-  Nothing on the house depends on the change having happened: a start
-  that finds a record whose saved file is in place keeps those looks in
-  `state.json` before the stack is restored or anything plays; one whose
-  file isn't clears it. So a stop at any moment (before the rename,
-  after it, in the decision, before the looks are on disk as kept)
-  starts again playing what was played before
-  (`TestARestartAtAnyPointOfASaveKeepsTheLights`, by copying the data
-  folder at each step, for a save and its undo). The rename is the last
-  check an application can make: the system's rename itself is not
-  promised never to stall. A write that reports an error once it is in
-  place is a change made (`storage.Landed`; review 2, R5).
+  transaction (`ui.do`, its lock, admission and record), and they change
+  the library and nothing else (F5c.3). `app.SetSavedLook`: first
+  everything slow, with no lock on the house (the saved file read and
+  the new version checked under the library's lock, the new library made
+  with `config.WithSaved`, both files, `presets.saved.yaml` and
+  `library.json`, staged beside the old ones, written and synced by
+  `storage.Stage`; a store that can't stage is refused); then the
+  deadline, checked by the staged commit just before its rename; the
+  rename, the moment the change is made; `library.json`'s rename; and the
+  new library put in use in memory (`App.Config`). A refusal before the
+  rename deletes the staged files and leaves nothing. A write that
+  reports an error once it is in place is a change made
+  (`storage.Landed`). The rename is the last check an application can
+  make: the system's rename is not promised never to stall.
 
   Tests, and what they cover. `TestEveryNewCommandIsRefusedWhenLate`
   holds each of the 14 new commands, in one world and with one successful
   set of fields, past its deadline at each point it can block: after
   admission, waiting for the house's locks or the library's (reached by
   a pause, not observed at the lock), just before the house commit, at
-  the saved file's last read, inside the staging of each file, while the
-  reload is built, and at the commit of the saved file just before its
-  rename: 70 cases, each refused and leaving the world as it was.
-  `TestEveryRefusalChangesNothing` runs 57 refusals (every refusal this
-  package's code has but `no_data`, a server with no data folder) and
-  compares a snapshot of the session (try-on, a summary of each undo
-  item, applied seqs, the count of remembered ids), the house and its
-  version, the dimmers, both library files, the history and the
-  library; not the frames, which are R3's test.
-  `TestARefusalLeavesNothingBehind` runs each refusal in one world and
-  not in its twin, then both through another screen's library change, a
-  reconnect of the same session (its socket closed first), a Put on and
-  a restart, and expects the same: the looks as the engine expands them
-  (not every pixel), the library and the favorites; its restart is a
-  graceful one (the stops in the middle of a save are the test above).
-  `TestAnOldAPIPutDuringASaveSeesOneLibrary` puts a look on through
-  `/api/v1` during a save's decision and checks it shows the same before
-  and after, with the porch on a fake controller kept warm.
+  the saved file's last read, inside the staging of each file, and at
+  the commit of the saved file just before its rename: 63 cases, each
+  refused and leaving the world as it was.
+  `TestEveryRefusalChangesNothing` and `TestARefusalLeavesNothingBehind`
+  run 57 refusals; the second runs each in one world and not in its twin
+  and then both through another screen's library change, a reconnect of
+  the same session, a Put on and a restart.
+  `TestNoLibraryCommandChangesWhatPlays` is F5c.3's property.
 - **F5c.2. A look from the config files** (decision O4). The config
   files are never written. Changing such a look (save over it, rename)
   saves the app's version in its place, which the `looks` topic marks
@@ -2114,15 +2087,62 @@ Numbered by slice, so slices built side by side never collide.
   longer matches it. It has no delete (`config_look`, with why);
   `looks.restore` takes the app's version away so the original shows
   again, and is undone like the rest.
-- **F5c.3. The library never changes the lights.** A look on the house
-  that shows a look saved over, deleted or restored keeps showing it as
-  it was (`App.FreezePreset`: its pattern and settings are written into
-  the layer), and the reply lists those looks (`kept`). That is a change
-  of the house stack's layers (a `change` in the history) though not of
-  what they show; every other library command, and every save of a look
-  no look on the house shows, leaves the house stack's version as it
-  was. A rename is not frozen: a look on the house that shows it is named
-  anew, and shows the same.
+- **F5c.3. A look on the house owns its settings; the library never
+  changes the lights** (the build's decision 17, after the council; it
+  replaces the freeze at a save, its record and its recovery, which four
+  reviews found wanting). A layer that names a saved look carries a
+  hidden copy of it, its base (`stack.Layer.Base`: the look's id, name,
+  pattern and settings as they were when the layer took it), which the
+  layer's own `params` override. The stack fills it (`Stack.Fill`, from
+  the library as it is then) when a layer is put on or given another
+  look, never in validation; it is saved beside the layer in `state.json`
+  as `base` (no schema change; an older binary ignores it); and it is
+  carried through edits, undo (a change of look puts back its base),
+  transactions, previews, try-ons and the WLED devices' memory.
+  `Engine.Expand`, through which rendering, validation and re-anchoring
+  reach a look's settings, reads only the base. So a library command
+  takes no lock on the house, writes nothing to `state.json` and swaps no
+  engine, compositor or pattern state, and still nothing that plays, on
+  the house, fading out, in a preview or a try-on, changes; a look put on
+  afterwards is given the new version.
+  - **A start.** A layer plays its base. A `state.json` from before bases
+    is given them from the library loaded at that start, as every start
+    did, and is written so before any library command is accepted
+    (`App.migrateBases`; if it can't be, the library's commands are
+    refused). One change for the owner: a look edited in the config files
+    while Glowstack is stopped no longer changes what was playing at the
+    next start; it applies to looks put on afterwards, or at once through
+    a reload while running.
+  - **What the old interfaces show** (`App.Shown`). A layer shows
+    `preset: X` only while the library's X is the version it owns;
+    otherwise it is shown as the old program showed a look it kept as it
+    was: its pattern and settings written in, named as the look was.
+    `/api/v1`, `glowctl`, the WLED devices' `ps` and the live map show it
+    so, and an `/api/v1` edit of such a layer edits it as it is shown.
+  - **The old entry points keep today's behavior, explicitly.** A reload
+    (a hand edit, `/api/v1/reload`, and `/api/v1` saving or deleting a
+    look without the library flag, which reload) gives the layers that
+    showed a look it changed the new version, and drops those that showed
+    a look it removed, as its own work in `settle` (`followed`); a layer
+    the library had already moved away from is left as it is. Saving with
+    the library flag still writes the look into the layers that show it
+    (`FreezePreset`). `internal/compat` passes unchanged.
+
+  Tested by `TestNoLibraryCommandChangesWhatPlays`: a house with a config
+  look on the porch, a saved look with its own override on the shed and
+  in another screen's try-on, and a saved look fading out, through
+  twelve seeded runs of six library commands (each starting with a save
+  over one of the looks that are on), with a stop copied at a step of
+  one of them. After every command the fakes' frames, the try-on's own
+  frames and every look as the engine expands it are as before; started
+  again from the stop, the house plays what the same house plays started
+  from before any command. With the library's version planted back into
+  the live looks after each command, eight of the twelve runs fail (the
+  other four start on the look fading out, which that plant leaves).
+  `TestLooksPutOnDuringSavesKeepTheirVersion` puts looks on through
+  `/api/v1` during saves. A frame costs the same: `BenchmarkHouseFrame`
+  on the large site, the two trees run in turn, medians of ten, 7.80 ms
+  before and 7.68 ms after.
 - **P1.1. One function writes where a look is** (`ui/src/app/placeLine.ts`).
   It arranges the names the server sends and makes none: a set whose
   lights are exactly one listed place's is that place; a group the owner

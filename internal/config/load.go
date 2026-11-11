@@ -64,10 +64,10 @@ type Config struct {
 	// ones hide or shadow them (WithSaved).
 	ownPresets    []Preset
 	ownComposites []Composite
-	Presets        []Preset         // presets.yaml then presets.saved.yaml (Saved set)
-	Composites     []Composite      // presets.yaml then presets.saved.yaml
-	Shows          []Show           // presets.yaml
-	Anchors        []AnchorOverride // anchors.yaml from the data dir
+	Presets       []Preset         // presets.yaml then presets.saved.yaml (Saved set)
+	Composites    []Composite      // presets.yaml then presets.saved.yaml
+	Shows         []Show           // presets.yaml
+	Anchors       []AnchorOverride // anchors.yaml from the data dir
 	// The rest of anchors.yaml. Load has already applied them to Layout
 	// (see measured.go); they're kept so calibration can rewrite the file.
 	Ends         []EndOverride

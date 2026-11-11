@@ -127,6 +127,9 @@ func Mount(opts Options) httpserver.Mount {
 		a.Journal.OnRecord(u.others.note)
 		u.tries = newTryFeeds(u)
 		u.hub.setPrivate(func(s *session) any { return u.mine(s) }, u.sessions.withSockets)
+		// An off look's presence revision lives as long as an undo step
+		// refers to it (pins).
+		a.Stack.KeepPresence = u.pinned
 		u.hub.listen(a)
 		a.OnReload(u.pruneTryOns)
 		u.register(s)
@@ -168,7 +171,8 @@ type ui struct {
 	// tries draws the try-ons that are watched (tryfeed.go).
 	tries *tryFeeds
 	// lib is what the app keeps about its library (library.go).
-	lib *library
+	lib  *library
+	pins atomic.Pointer[pinSet]
 	// described are the looks' descriptions saved here (looks.describe).
 	described descriptions
 }
