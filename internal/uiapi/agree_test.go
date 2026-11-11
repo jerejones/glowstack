@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -207,13 +208,30 @@ func agreeCases() []agreeCase {
 type stoppable struct {
 	*ddp.Sink
 	stopped atomic.Pointer[string]
+	// sent counts the frames sent to each controller: a fake has shown a
+	// frame when it has shown that many (agreeRig.frame).
+	mu   sync.Mutex
+	sent map[string]uint64
 }
 
 func (s *stoppable) Send(f *output.Frame) error {
 	if st := s.stopped.Load(); st != nil && *st == f.ID {
 		return nil
 	}
+	s.mu.Lock()
+	if s.sent == nil {
+		s.sent = map[string]uint64{}
+	}
+	s.sent[f.ID]++
+	s.mu.Unlock()
 	return s.Sink.Send(f)
+}
+
+// sentTo is how many frames were sent to controller id.
+func (s *stoppable) sentTo(id string) uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.sent[id]
 }
 
 func (s *stoppable) Health() map[string]output.ControllerHealth {
@@ -278,6 +296,15 @@ func newAgreeRigWith(t *testing.T, edits ...configEdit) *agreeRig {
 	var targets []ddp.Target
 	for _, c := range []fakewled.Config{{Name: "shed", Pixels: 604, Channels: "rgbw"}, {Name: "yard", Pixels: 480, Channels: "rgb"}} {
 		d, addr := serveFake(t, c)
+		// A fake shows every packet until it has seen a push; then only on
+		// a push, the frame's last packet. Push one black light first, so
+		// a frame is shown only when all of it has arrived, from the first
+		// frame on (a frame read early under load, WP3's check).
+		typ := byte(ddp.TypeRGB)
+		if c.Channels == "rgbw" {
+			typ = ddp.TypeRGBW
+		}
+		d.HandlePacket(ddp.AppendPacket(nil, ddp.FlagVer1|ddp.FlagPush, 0, typ, 0, make([]byte, len(c.Channels))), "rig")
 		r.fakes[c.Name] = d
 		targets = append(targets, ddp.Target{ID: c.Name, Addr: addr})
 	}
@@ -302,23 +329,18 @@ func (r *agreeRig) frame(t *testing.T, seq uint64, at time.Time, sample bool) []
 	if s := r.sink.stopped.Load(); s != nil {
 		stopped = *s
 	}
-	var waits []<-chan struct{}
-	for id, d := range r.fakes {
-		if id != stopped {
-			waits = append(waits, d.Shown())
-		}
-	}
 	if sample {
 		r.u.power.request()
 	}
 	if err := r.a.RenderFrame(clock.Frame{Seq: seq, Time: at, T: clock.Seconds(at), Dt: 0.025}); err != nil {
 		t.Fatal(err)
 	}
-	for _, w := range waits {
-		select {
-		case <-w:
-		case <-time.After(5 * time.Second):
-			t.Fatal("a fake did not show the frame")
+	// Wait until each fake has shown this very frame: as many frames as
+	// were sent to it, besides the push it was first given. A fake shows
+	// a frame on its push packet, its last, so a frame shown is whole.
+	for id, d := range r.fakes {
+		if id != stopped {
+			r.shown(t, d, 1+r.sink.sentTo(id))
 		}
 	}
 	l := r.a.Current().Layout
@@ -336,6 +358,25 @@ func (r *agreeRig) frame(t *testing.T, seq uint64, at time.Time, sample bool) []
 		}
 	}
 	return out
+}
+
+// shown waits until fake d has shown n frames: woken by each frame it
+// shows, never by the clock. Only a fake that never shows them fails it.
+func (r *agreeRig) shown(t testing.TB, d *fakewled.Device, n uint64) {
+	t.Helper()
+	timeout := time.After(time.Minute)
+	for {
+		next := d.Shown()
+		if _, st := d.Frame(); st.Frames >= n {
+			return
+		}
+		select {
+		case <-next:
+		case <-timeout:
+			_, st := d.Frame()
+			t.Fatalf("fake %s showed %d frames of %d sent", d.Config().Name, st.Frames, n)
+		}
+	}
 }
 
 func lit8(b []byte) bool { return slices.ContainsFunc(b, func(x byte) bool { return x > 0 }) }

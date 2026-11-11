@@ -1877,12 +1877,15 @@ Numbered by slice, so slices built side by side never collide.
   {step}` names the step the screen showed (decision 19): if the newest
   step is not that one it is refused as `changed`, inside the
   transaction, and nothing changes. It takes back the newest: the
-  dimmers set back, each look changed back in place, put back where it
-  was with its id, seed and owner (`PutBack`), or taken off. Nothing the
-  step did not touch is changed. If anyone else touched what the step
-  covers, `undo` answers `needs_confirm` with who and what and is sent
-  again with `confirm` (F5a.12). Order is not compared: E1 doesn't
-  stamp a look that only moved (E1.6). `conflict.settle` answers "Changed
+  dimmers set back, each look changed back in place, taken off, or put
+  back with its id, seed and owner (`PutBack`), newest take-off first,
+  each just above the highest look still on of those beneath it before
+  the step, so the stack ends in the order it had (review 9, R14).
+  Nothing the step did not touch is changed. If anyone else touched
+  what the step covers, `undo` answers `needs_confirm` with who and what
+  and is sent again with `confirm` (F5a.12). Another source's mere
+  reorder is not a touch: E1 doesn't stamp a look that only moved
+  (E1.6). `conflict.settle` answers "Changed
   on another screen": `theirs` takes the look out of this screen's undo,
   `mine` puts this screen's version back, as a step of its own.
 
@@ -2009,9 +2012,11 @@ Numbered by slice, so slices built side by side never collide.
   footprint (a value and its look's presence; a whole look; a zone) and
   a sticky mark. Every change by any source passes one point with the
   lock held (`Stack.Watch`, `App.WatchDimmers`) and marks, with who and
-  what, each other screen's item it overlaps; a command's own items are
-  registered before its commit lets go of the locks, and a group keeps
-  its marks. Undo asks (`needs_confirm`) if any item of the step is
+  what, each other screen's item it overlaps; a command's marks are
+  registered at its commit, inside its guard with the locks held (none
+  for a command not committed), and let go with their items (a step
+  undone, dropped or past 20, a session evicted); a group keeps its
+  marks. Undo asks (`needs_confirm`) if any item of the step is
   marked; otherwise, or confirmed, it applies the inverses to whatever is
   there, says what could not apply, and the step goes. Nothing is kept
   outside the steps. The price: it asks even when the other change was
