@@ -69,6 +69,7 @@ export const WORDS = {
   notWiredYet: 'not wired yet',
   why: 'Why?',
   whyDark: (name: string) => `Why is ${name} dark?`,
+  whyTitle: 'Why is it dark?',
   takeOff: 'Take off',
   takeOffUnconfirmed: "We couldn't confirm it came off. The house shows what is on now.",
   /** Looks (phone/Looks.tsx). */
@@ -124,6 +125,7 @@ export const WORDS = {
 
   /** The list of places (phone/PlacePicker.tsx). */
   places: 'Places',
+  showingHere: 'What is on here, top first',
   putLookOn: (name: string) => `Put ${name} on`,
   choosePlace: 'Choose a place',
   choosePlaceSub: 'Choose a place, or tap the house',

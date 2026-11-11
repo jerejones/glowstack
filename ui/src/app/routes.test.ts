@@ -15,6 +15,9 @@ const named = (path: string) => at(path)?.route.name;
 const TABLE: [string, string][] = [
   ['', 'tonight'],
   ['place/porch', 'place'],
+  ['light/120', 'light'],
+  ['places', 'house-places'],
+  ['look/12/place', 'look-place'],
   ['looks', 'looks'],
   ['try', 'try'],
   ['try/place', 'try-place'],
@@ -103,7 +106,10 @@ test('a sheet or task screen closes to its parent, with its own parameters', () 
 });
 
 test('a sheet keeps the screen under it, so focus stays put as it opens and closes', () => {
-  assert.equal(screenKey(at('place/porch'), 'place/porch'), screenKey(at(''), ''));
+  // A place and a light are one screen as it widens, so focus stays on the ladder.
+  assert.equal(screenKey(at('place/porch'), 'place/porch'), screenKey(at('place/porch-rail'), 'place/porch-rail'));
+  assert.equal(screenKey(at('light/12'), 'light/12'), screenKey(at('place/porch'), 'place/porch'));
+  assert.notEqual(screenKey(at('place/porch'), 'place/porch'), screenKey(at(''), ''));
   assert.equal(screenKey(at('dimmers'), 'dimmers'), '');
   assert.notEqual(screenKey(at('looks'), 'looks'), screenKey(at(''), ''));
   assert.notEqual(screenKey(at('look/1'), 'look/1'), screenKey(at('look/2'), 'look/2'));

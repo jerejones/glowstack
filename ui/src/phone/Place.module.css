@@ -1,0 +1,187 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* A place (p-place): the down arrow and Undo, the house, the ladder, then
+ * the place in the order people ask about it. */
+.screen {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  padding-bottom: var(--space-24);
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+  padding: var(--space-12) var(--space-16) var(--space-4);
+}
+
+.ladder {
+  padding: var(--space-4) var(--space-16) 0;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  padding: var(--space-16) var(--space-20) 0;
+}
+
+.title {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.about {
+  margin: calc(var(--space-8) * -1) 0 0;
+  color: var(--t2);
+  overflow-wrap: anywhere;
+}
+
+/* The core sample: the look showing here, and hanging from it what is underneath. */
+.sample {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  margin: var(--space-4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sampleRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+}
+
+.under {
+  position: relative;
+  padding-left: var(--space-32);
+}
+
+.under::before {
+  content: '';
+  position: absolute;
+  left: var(--space-12);
+  top: calc(var(--space-10) * -1);
+  width: var(--space-14);
+  height: 50%;
+  border-left: 1px solid var(--line2); /* not text: the line a look underneath hangs from */
+  border-bottom: 1px solid var(--line2); /* not text: as above */
+  border-bottom-left-radius: var(--radius-8);
+}
+
+.sampleWords {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}
+
+.sampleName {
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+}
+
+.sampleHere {
+  color: var(--t2);
+}
+
+.why {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--hit-phone);
+  color: var(--warn);
+  text-decoration: none;
+}
+
+.why[data-hovered] {
+  text-decoration: underline;
+}
+
+.why[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+  border-radius: var(--radius-8);
+}
+
+.lightField {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-8);
+}
+
+.lightField > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.cap {
+  margin: var(--space-12) 0 0;
+  color: var(--t3);
+}
+
+/* White and Dark, side by side, each with its swatch. */
+.quick {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-10);
+}
+
+.swatch {
+  display: inline-block;
+  vertical-align: middle;
+  margin-right: var(--space-10);
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+}
+
+.white {
+  background: var(--lit-warm);
+}
+
+.black {
+  background: var(--bg);
+  border: 2px solid var(--t1); /* not text: the edge of the Dark swatch */
+}
+
+.error {
+  margin: 0;
+  color: var(--bad);
+}
+
+/* One light's details: a two-column list. */
+.details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.dl {
+  margin: 0;
+}
+
+.dlRow {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: var(--space-12);
+  padding: var(--space-6) 0;
+  border-bottom: 1px solid var(--line); /* not text: the hairline between details */
+}
+
+.dt {
+  color: var(--t2);
+}
+
+.dd {
+  margin: 0;
+  color: var(--t1);
+  overflow-wrap: anywhere;
+}

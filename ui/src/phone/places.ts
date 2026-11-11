@@ -13,8 +13,10 @@ import type { HouseLook, Site } from '../api/types.gen.ts';
 export interface PlaceRow {
   id: string;
   name: string;
-  /** 0 for Everything and a zone, 1 for a place under its zone. */
-  depth: 0 | 1;
+  /** 0 for Everything and a zone, 1 for a place under its zone, 2 for a strip opened under its place. */
+  depth: 0 | 1 | 2;
+  /** How many whole strips it is made of: one with more opens to show them. */
+  strips: number;
   lights: number;
   /** How many places it holds (a zone), or 0. */
   places: number;
@@ -48,6 +50,7 @@ export function placeRows(site: Pick<Site, 'places' | 'zones' | 'strips'>, looks
       depth,
       lights: p.lights,
       places: zone ? places.filter((q) => q.zone === zone.id && q.id !== id && !q.everything).length : 0,
+      strips: own.length,
       zone: p.zone ? (zoneName.get(p.zone) ?? null) : null,
       unwired: own.length > 0 && own.every((s) => s.condition !== 'working'),
       showing: top ? { id: top.id, name: top.name, look: top.look } : null,
@@ -82,4 +85,27 @@ export function placeSub(r: PlaceRow, flat: boolean): string {
   parts.push(lights);
   if (r.showing && !r.unwired) parts.push(r.showing.name);
   return parts.join(' · ');
+}
+
+/** stripRows are the strips a place is made of, as rows under it (depth 2), each by its own id. */
+export function stripRows(site: Pick<Site, 'places' | 'strips'>, place: string, looks: readonly Pick<HouseLook, 'id' | 'name' | 'look' | 'place'>[] | null | undefined): PlaceRow[] {
+  const p = (site.places ?? []).find((x) => x.id === place);
+  const strips = site.strips ?? [];
+  return (p?.strips ?? []).flatMap((i) => {
+    const st = strips[i];
+    if (!st) return [];
+    const spans: [number, number][] = [[st.first, st.last]];
+    const top = (looks ?? []).find((l) => overlaps(l.place.spans, spans));
+    return [{
+      id: st.place,
+      name: st.name,
+      depth: 2 as const,
+      strips: 1,
+      lights: st.lights,
+      places: 0,
+      zone: null,
+      unwired: st.condition !== 'working',
+      showing: top ? { id: top.id, name: top.name, look: top.look } : null,
+    }];
+  });
 }

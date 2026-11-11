@@ -24,7 +24,7 @@
 // place without pointing is the list of places, a named control (later
 // screens); the canvas's label says what it is.
 
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Button } from 'react-aria-components';
 import { useLink } from '../api/connection.ts';
 import { feed } from '../api/feed.ts';
@@ -32,7 +32,7 @@ import { GenChanged, loadGeometry, loadScene, loadSite } from '../api/site.ts';
 import { store } from '../api/store.ts';
 import type { Site } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
-import type { House, LinkState, SceneInput, SiteInfo } from '../house/house.ts';
+import type { House, LinkState, PickEvent, SceneInput, SiteInfo } from '../house/house.ts';
 import type { KeyEntry } from '../house/states.ts';
 import { TOLERANCE_DESK, TOLERANCE_PHONE } from '../house/pick.ts';
 import { WORDS } from '../words.ts';
@@ -147,7 +147,19 @@ function Fallback({ why, site }: { why: string; site: Site | null }) {
  * own feed (its try-on) in the renderer's tried-on form; "house" (the
  * default) draws what is on the house.
  */
-export function HouseStage({ shell, show = 'house', className }: { shell: Shell; show?: 'mine' | 'house'; className?: string | undefined }) {
+export interface HouseStageProps {
+  shell: Shell;
+  show?: 'mine' | 'house';
+  className?: string | undefined;
+  /** A tap (or a press and hold) on a light of the house. */
+  onPick?: ((e: PickEvent) => void) | undefined;
+  /** What is chosen: a place's id, or exact lights (inclusive ranges of global ids). */
+  chosen?: string | readonly (readonly [number, number])[] | null | undefined;
+  /** At the right end of the key line: Tonight's "Places". */
+  end?: ReactNode;
+}
+
+export function HouseStage({ shell, show = 'house', className, onPick, chosen = null, end }: HouseStageProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const houseRef = useRef<House | null>(null);
   const siteGen = useRef<number | null>(null);
@@ -167,6 +179,8 @@ export function HouseStage({ shell, show = 'house', className }: { shell: Shell;
   const feedOff = useRef<(() => void) | null>(null);
   const shownRef = useRef(shown);
   shownRef.current = shown;
+  const pickRef = useRef(onPick);
+  pickRef.current = onPick;
 
   // Make the renderer once the page has drawn, and give it frames.
   useEffect(() => {
@@ -225,6 +239,7 @@ export function HouseStage({ shell, show = 'house', className }: { shell: Shell;
         h.on('pick', (e) => {
           picks.push({ strip: e.strip, pixel: e.pixel, hold: e.hold });
           if (picks.length > 32) picks.shift();
+          pickRef.current?.(e);
         }),
       );
       const off = feed.want(
@@ -306,6 +321,20 @@ export function HouseStage({ shell, show = 'house', className }: { shell: Shell;
     houseRef.current?.setStrips(strips?.strips ?? null);
   }, [strips, made]);
 
+  // What is chosen: a place, or exact lights. Kept by value, so a new array with the same ranges draws nothing new.
+  const chosenKey = chosen === null ? '' : typeof chosen === 'string' ? chosen : JSON.stringify(chosen);
+  useEffect(() => {
+    const h = houseRef.current;
+    if (!h || shown.kind !== 'drawn') return;
+    if (chosen === null || typeof chosen === 'string') {
+      h.setChosenSpans(null);
+      h.setChosen(chosen);
+    } else {
+      h.setChosen(null);
+      h.setChosenSpans(chosen);
+    }
+  }, [chosenKey, made, shown.kind]);
+
   // The try-on's own frames, or (held) the house's.
   useEffect(() => {
     if (feedOff.current) feed.show(feedOff.current, show);
@@ -339,7 +368,7 @@ export function HouseStage({ shell, show = 'house', className }: { shell: Shell;
           )}
         </div>
       )}
-      {drawn && (
+      {(drawn || (end && shown.kind === 'fallback')) && (
         <div className={styles.keyline}>
           <div className={styles.start}>
             {moved && (
@@ -356,7 +385,7 @@ export function HouseStage({ shell, show = 'house', className }: { shell: Shell;
               </li>
             ))}
           </ul>
-          <div className={styles.end} />
+          <div className={styles.end}>{end}</div>
         </div>
       )}
     </section>

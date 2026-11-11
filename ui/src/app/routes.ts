@@ -67,7 +67,9 @@ const VIEW_NAMES: Readonly<Record<string, string>> = {
 
 export const ROUTES: readonly Route[] = [
   { name: 'tonight', path: '', title: 'Tonight', deskTitle: 'Studio', phone: 'tab', desk: 'studio', tab: 'tonight', phoneShape: 'tonight', deskShape: 'studio' },
-  { name: 'place', path: 'place/:place', title: 'A place', phone: 'sheet', parent: '', desk: 'studio', tab: 'tonight', params: { place: 'place' }, phoneShape: 'list', deskShape: 'studio' },
+  { name: 'place', path: 'place/:place', title: 'A place', phone: 'screen', parent: '', desk: 'studio', tab: 'tonight', params: { place: 'place' }, query: ['strip'], phoneShape: 'list', deskShape: 'studio' },
+  { name: 'light', path: 'light/:pixel', title: 'A light', phone: 'screen', parent: '', desk: 'studio', tab: 'tonight', params: { pixel: 'id' }, phoneShape: 'list', deskShape: 'studio' },
+  { name: 'house-places', path: 'places', title: 'Places', phone: 'task', parent: '', desk: 'studio', phoneShape: 'list', deskShape: 'studio' },
   { name: 'looks', path: 'looks', title: 'Looks', phone: 'tab', desk: 'studio', tab: 'looks', query: ['for'], phoneShape: 'looks', deskShape: 'studio' },
   { name: 'try', path: 'try', title: 'Trying on', phone: 'task', parent: 'looks', desk: 'studio', query: ['look', 'pattern', 'on', 'swap'], phoneShape: 'task', deskShape: 'studio' },
   { name: 'try-place', path: 'try/place', title: 'Choose a place', phone: 'task', parent: 'try', desk: 'studio', phoneShape: 'list', deskShape: 'studio' },
@@ -167,6 +169,9 @@ export function parentPath(m: Match): string | null {
 export function screenKey(m: Match | null, path: string): string {
   if (m === null) return 'not-found:' + path;
   if (m.route.phone === 'sheet') return parentPath(m) ?? '';
+  // A place and a light are one screen while it widens or moves to
+  // another strip or light: the keyboard stays where it is (on the ladder).
+  if (m.route.name === 'place' || m.route.name === 'light') return 'place';
   return fill(m.route.path, m.params);
 }
 

@@ -36,6 +36,8 @@ import { cx } from '../styles/cx.ts';
 // own shapes in gray meanwhile.
 const Looks = lazy(() => import('./Looks.tsx').then((m) => ({ default: m.Looks })));
 const TryOnScreen = lazy(() => import('./TryOn.tsx').then((m) => ({ default: m.TryOnScreen })));
+const PlaceScreen = lazy(() => import('./Place.tsx').then((m) => ({ default: m.PlaceScreen })));
+const WhyScreen = lazy(() => import('./Why.tsx').then((m) => ({ default: m.WhyScreen })));
 const Dimmers = lazy(() => import('./Dimmers.tsx').then((m) => ({ default: m.Dimmers })));
 const PlacePicker = lazy(() => import('./PlacePicker.tsx').then((m) => ({ default: m.PlacePicker })));
 
@@ -78,6 +80,15 @@ export function PhoneShell({ loc }: { loc: Location }) {
           );
           break;
         }
+        if (m.route.name === 'place' || m.route.name === 'light') {
+          const pixel = m.route.name === 'light' ? Number(m.params['pixel']) : null;
+          screen = (
+            <Suspense fallback={<Shape kind="list" />}>
+              {pixel !== null ? <PlaceScreen key="light" pixel={Number.isInteger(pixel) && pixel >= 0 ? pixel : -1} /> : <PlaceScreen place={m.params['place'] ?? ''} strip={m.query['strip']} />}
+            </Suspense>
+          );
+          break;
+        }
         screen = <Placeholder title={page.heading} shape={m.route.phoneShape} shell="phone" picture={pictureFor(m.route.phoneShape)} />;
         break;
       case 'sheet': {
@@ -111,10 +122,19 @@ export function PhoneShell({ loc }: { loc: Location }) {
           );
           break;
         }
-        if (m.route.name === 'try-place') {
+        if (m.route.name === 'why-look' || m.route.name === 'why-strip') {
+          screen = (
+            <Suspense fallback={<Shape kind="picture" />}>
+              <WhyScreen key={loc.path} look={m.params['look']} strip={m.params['strip']} />
+            </Suspense>
+          );
+          break;
+        }
+        if (m.route.name === 'try-place' || m.route.name === 'house-places' || m.route.name === 'look-place') {
+          const form = m.route.name === 'try-place' ? 'try' : m.route.name === 'house-places' ? 'tonight' : 'look';
           screen = (
             <Suspense fallback={<Shape kind="list" />}>
-              <PlacePicker />
+              <PlacePicker form={form} look={m.params['look']} />
             </Suspense>
           );
           break;

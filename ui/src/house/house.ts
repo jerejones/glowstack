@@ -144,6 +144,8 @@ export interface House {
   setMode(mode: Mode): void;
   setChosen(place: string | null): void;
   setHighlight(place: string | null): void;
+  /** Choose exact lights rather than a place (the light path outlines the strips in question); null clears. */
+  setChosenSpans(spans: readonly Range[] | null): void;
   setCamera(camera: string | Pose): void;
   resetView(): void;
   resize(): void;
@@ -238,6 +240,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   let link: LinkState = 'live';
   let reduced = options.reducedMotion ?? false;
   let chosen: string | null = null;
+  let chosenSpans: readonly Range[] | null = null;
   let highlight: string | null = null;
   let looks: StripLook[] = [];
   let key: KeyEntry[] = [];
@@ -576,11 +579,12 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     if (!attr) return;
     const m = attr.array as Uint8Array;
     m.fill(0);
-    for (const [a, b] of placeLights(chosen)) for (let i = Math.max(0, a); i <= b && i < m.length; i++) m[i]! |= CHOSEN;
+    for (const [a, b] of chosenSpans ?? placeLights(chosen)) for (let i = Math.max(0, a); i <= b && i < m.length; i++) m[i]! |= CHOSEN;
     for (const [a, b] of placeLights(highlight)) for (let i = Math.max(0, a); i <= b && i < m.length; i++) m[i]! |= HIGHLIGHT;
     attr.needsUpdate = true;
-    uAnyChosen.value = chosen ? 1 : 0;
-    chosenHalo.visible = chosen !== null;
+    const any = chosen !== null || (chosenSpans !== null && chosenSpans.length > 0);
+    uAnyChosen.value = any ? 1 : 0;
+    chosenHalo.visible = any;
     hoverHalo.visible = highlight !== null;
     invalidate();
   }
@@ -994,6 +998,10 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     setChosen(place) {
       if (place === chosen) return;
       chosen = place;
+      remark();
+    },
+    setChosenSpans(spans) {
+      chosenSpans = spans;
       remark();
     },
     setHighlight(place) {

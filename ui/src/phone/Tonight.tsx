@@ -41,6 +41,7 @@ import { clock, WORDS } from '../words.ts';
 import { useSite } from './useSite.ts';
 import { cardForm, favoritesRow, fold, onTheHouse, percent, timeLeft } from './tonight.ts';
 import { tagText } from './others.ts';
+import { tapped } from './place.ts';
 import { useMark } from './useOthers.ts';
 import { vars } from '../styles/vars.ts';
 import styles from './Tonight.module.css';
@@ -287,7 +288,7 @@ function DimmersButton() {
 }
 
 /** UndoButton takes back this screen's newest change; it asks first when someone else changed it since. */
-function UndoButton() {
+export function UndoButton() {
   const undo = useUndo();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -504,7 +505,22 @@ export function Tonight() {
         <Heading className={text.d1}>{WORDS.tonight}</Heading>
         <UndoButton />
       </header>
-      <HouseStage shell="phone" />
+      <HouseStage
+        shell="phone"
+        onPick={(e) => {
+          if (e.hold) {
+            navigate(pathTo('light', { pixel: String(e.pixel) }));
+            return;
+          }
+          const t = site ? tapped(site.strips ?? [], e.strip, { strip: null, place: null }) : null;
+          if (t) navigate(pathTo('place', { place: t.place }, { strip: t.strip }));
+        }}
+        end={
+          <Button tone="quiet" size="sm" icon="places" onPress={() => navigate(pathTo('house-places'))}>
+            {WORDS.places}
+          </Button>
+        }
+      />
       {body}
       {house && <Favorites looks={library?.looks} onHouse={(looks?.length ?? 0) > 0} />}
     </div>

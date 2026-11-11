@@ -31,6 +31,7 @@
 //                         by its id, as the app calls it
 //   :view                 every view, one path each
 //   :tile                 power, until the health topic lists the tiles (W slices)
+//   :pixel                the lowest-numbered light on the strip with the longest name
 //   ?tools=               off
 //
 // Beside the table's rows: /?tools=off and /device?tools=off (the hidden
@@ -46,6 +47,8 @@ export interface Sources {
   looks: readonly { id: string; name: string }[];
   saved: readonly { id: string; name: string }[];
   shows: readonly { id: string; name: string }[];
+  /** A light for the one-light screen: the lowest-numbered on the strip with the longest name. */
+  light?: number;
 }
 
 /** The id the look routes use when nothing is on: not on, so the screen is "that look has ended". */
@@ -76,12 +79,13 @@ function paramValues(route: Route, name: string, src: Sources): string[] {
     if (name === 'look') return [longest(src.looks)?.id ?? NO_LOOK];
     if (name === 'show') return [src.shows[0]?.id ?? NO_SHOW];
     if (name === 'tile') return ['power'];
+    if (name === 'pixel') return [String(src.light ?? 0)];
   }
   throw new Error(`routes: no source for :${name} (${kind ?? 'no kind'}) in route "${route.name}"; add one to ui/tools/routes.ts`);
 }
 
 /** Query keys that stand instead of another (a try-on of a raw pattern instead of a look): not filled, and not needed. */
-const INSTEAD = new Set(['pattern', 'swap']);
+const INSTEAD = new Set(['pattern', 'swap', 'strip']); // strip: which ladder a place is shown on, which the place itself decides without it
 
 /** queryValue fills one query parameter, or gives undefined when the site has nothing for it (no saved look). */
 function queryValue(route: Route, key: string, src: Sources): string | undefined {
@@ -135,10 +139,16 @@ export function concretePaths(src: Sources): string[] {
  */
 interface Named { id: string; name?: string | null }
 export interface Raw {
-  site: { places?: Named[] | null; strips?: Named[] | null };
+  site: { places?: Named[] | null; strips?: (Named & { first?: number })[] | null };
   layers: { layers?: { id: string; preset?: string | null }[] | null };
   presets: { presets?: Named[] | null };
   effects: { effects?: (Named & { show?: boolean })[] | null };
+}
+
+/** lightOfLongest is the lowest-numbered light on the strip with the longest name, when the site says it. */
+function lightOfLongest(strips: readonly (Named & { first?: number })[]): { light?: number } {
+  const s = longest(strips.map((x) => ({ ...x, name: shown(x).name })));
+  return typeof s?.first === 'number' ? { light: s.first } : {};
 }
 
 /** shown is what the app would call an entry: its name, or its id when it has none. */
@@ -154,6 +164,7 @@ export function normalize(raw: Raw): Sources {
     looks: (raw.layers.layers ?? []).map((l) => ({ id: l.id, name: (l.preset && names.get(l.preset)) || l.id })),
     saved: presets,
     shows: (raw.effects.effects ?? []).filter((e) => e.show).map(shown),
+    ...lightOfLongest(raw.site.strips ?? []),
   };
 }
 
