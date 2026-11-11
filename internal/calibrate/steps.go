@@ -212,7 +212,7 @@ type UndoOptions struct {
 // confirmation inside a pass is taken back by Back, not here.
 func (o Op) Undo(opts UndoOptions) (State, error) {
 	m := o.m
-	return o.do(func() error {
+	return o.doFree(func() error {
 		s := m.lastStep()
 		if s == nil {
 			return refused("nothing_to_undo", "there is nothing of calibration's to undo")
@@ -253,7 +253,7 @@ func (o Op) Undo(opts UndoOptions) (State, error) {
 			m.pass = s.pass.clone()
 		}
 		m.target, m.plan = nil, nil
-		if s.target != nil {
+		if s.target != nil && (o.c.legacy || !forbidden(s.target)) {
 			if p, err := m.resolveTarget(*s.target); err == nil {
 				m.setTarget(*s.target, p, s.origin)
 				if s.back != nil {

@@ -120,6 +120,10 @@ type Manager struct {
 	doneN  uint64
 	cache  cache
 
+	// checked, wrote and noop are the call in progress's: its deadline
+	// was checked, it wrote anchors.yaml, it did nothing (Op.run).
+	checked, wrote, noop bool
+
 	lmu       sync.Mutex // guards listeners; never held with mu wanted
 	listeners []func()
 	reloaded  atomic.Bool
@@ -198,28 +202,79 @@ var api = Call{By: journal.API, legacy: true}
 
 // do runs fn with the session locked, then keeps the lights in step and
 // tells the listeners. A call that succeeds is a touch.
-func (o Op) do(fn func() error) (State, error) {
+func (o Op) do(fn func() error) (State, error) { return o.run(true, fn) }
+
+// doFree is do for a call that may leave a target a screen can't have:
+// it replaces the target (Aim, Start, Pass, Undo) or turns it off (Stop),
+// so it is not refused for the target it finds, only for the one it
+// leaves.
+func (o Op) doFree(fn func() error) (State, error) { return o.run(false, fn) }
+
+// run is every call (decisions E6.9, E6.12, E6.13):
+//
+//  1. A screen's call on a target a screen can't have (the old API's
+//     whole-controller targets) is refused before anything, unless it
+//     replaces or stops it.
+//  2. fn checks the deadline just before its first change (o.check), and
+//     the write checks it again just before it writes.
+//  3. If fn wrote nothing, the deadline is checked once more at the end,
+//     so a call that returned early is refused when late, like any other.
+//  4. A refusal at any point puts the whole session back as it was.
+//  5. A call that did nothing (noop) changes nothing either, and does not
+//     renew the lease.
+//  6. Only then is the lease renewed, in this one place, and the lights
+//     and the screens told.
+func (o Op) run(guarded bool, fn func() error) (st State, err error) {
 	m := o.m
 	m.mu.Lock()
 	was := m.save()
+	m.checked, m.wrote, m.noop = false, false, false
+	defer func() {
+		if p := recover(); p != nil {
+			m.restore(was)
+			m.mu.Unlock()
+			panic(p)
+		}
+	}()
 	m.refresh()
 	m.wide = o.c.legacy
-	m.rebound()
-	err := fn()
-	if err != nil {
-		// A refused or late call changes nothing (decision E6.9): the
-		// session goes back to what it was, so the lights stay as they were.
+	if guarded && !o.c.legacy && forbidden(m.target) {
+		err = o.screenAllows(*m.target)
+	}
+	if err == nil {
+		m.rebound()
+		err = fn()
+	}
+	if err == nil && !m.wrote {
+		err = o.check()
+	}
+	if err == nil && !o.c.legacy && forbidden(m.target) {
+		err = o.screenAllows(*m.target)
+	}
+	if err != nil || m.noop {
+		// A refused or late call changes nothing (decision E6.9), and a
+		// call that did nothing changes nothing: the session goes back to
+		// what it was, so the lights and the lease stay as they were.
 		m.restore(was)
 		m.refresh()
+		if err == nil {
+			st = m.state()
+		}
 		m.mu.Unlock()
-		return State{}, err
+		return st, err
 	}
 	m.touched = m.now()
 	serr := m.sync()
-	st := m.state()
+	st = m.state()
 	m.mu.Unlock()
 	m.changed()
 	return st, serr
+}
+
+// forbidden reports whether t lights a whole controller: the old API's
+// own targets, which a screen never holds.
+func forbidden(t *Target) bool {
+	return t != nil && (t.Kind == KindDead || t.Kind == KindBands)
 }
 
 // session is what a call can change, to put back when it is refused.
@@ -307,8 +362,11 @@ func (o Op) origin(from string) string {
 // check is the caller's deadline, asked just before the first change.
 func (o Op) check() error {
 	if o.c.Check != nil {
-		return o.c.Check()
+		if err := o.c.Check(); err != nil {
+			return err
+		}
 	}
+	o.m.checked = true
 	return nil
 }
 
@@ -493,7 +551,7 @@ func (m *Manager) state() State {
 // that turns anything on.
 func (o Op) Start(t *Target) (State, error) {
 	m := o.m
-	return o.do(func() error {
+	return o.doFree(func() error {
 		if t == nil && m.target == nil {
 			if next, ok := m.firstWalk(); ok {
 				t = &next
@@ -542,9 +600,9 @@ type AimOptions struct {
 // session is lighting, the ruler moves to it.
 func (o Op) Aim(t Target, opts AimOptions) (State, error) {
 	m := o.m
-	return o.do(func() error {
+	return o.doFree(func() error {
 		if opts.IfIdle && m.lighting {
-			m.message = "already calibrating " + m.targetLabel() + "; kept it"
+			m.noop = true // a screen joining a session that is lighting
 			return nil
 		}
 		if err := o.screenAllows(t); err != nil {
@@ -599,12 +657,17 @@ func (m *Manager) setTarget(t Target, p *plan, origin string) {
 // every old measurement.
 func (o Op) Stop() (State, error) {
 	m := o.m
-	return o.do(func() error {
+	return o.doFree(func() error {
 		if err := o.check(); err != nil {
 			return err
 		}
 		m.idle()
 		m.endPass()
+		if !o.c.legacy && forbidden(m.target) {
+			// The old API's whole-controller target is ended, never kept
+			// for a screen to resume.
+			m.target, m.plan, m.origin, m.back = nil, nil, "", nil
+		}
 		m.message = "stopped; nothing is lit"
 		return nil
 	})
@@ -633,7 +696,7 @@ func (m *Manager) targetLabel() string {
 // Select calibrates target t (starting a session if needed).
 func (o Op) Select(t Target) (State, error) {
 	m := o.m
-	return o.do(func() error {
+	return o.doFree(func() error {
 		if err := m.passAllows(t); err != nil {
 			return err
 		}
@@ -668,7 +731,7 @@ func (m *Manager) resolveTarget(t Target) (*plan, error) {
 // previous one), wrapping around.
 func (o Op) Next(dir int) (State, error) {
 	m := o.m
-	return o.do(func() error {
+	return o.doFree(func() error {
 		t, ok := m.nextAnchor(dir)
 		if !ok {
 			return conflictf("every anchor is measured")
@@ -1312,6 +1375,7 @@ func (m *Manager) change(fn func(*measurements) error, guard func() error) error
 	if _, err := m.app.WriteDataConfig(config.AnchorsFileName, data); err != nil {
 		return configErr(err)
 	}
+	m.wrote = true
 	// The next refresh resolves the target again on the new layout,
 	// keeping a cursor that was moved where it is.
 	m.reloaded.Store(true)

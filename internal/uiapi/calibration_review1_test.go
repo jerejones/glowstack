@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -60,14 +61,162 @@ func settle(d *fakewled.Device) {
 // the flash of the point just saved) shows exactly what the house's looks
 // alone give; the old API's mark may also stand on the light it was put on
 // past its strip's end.
+//
+// It begins from each state the old API can leave a session in: an end
+// with its mark past the strip, the band view and a dead range (which
+// light a whole controller, the old API's own targets) stopped by a
+// screen, timed out, or still lighting when a screen arrives, and a corner
+// a screen takes over. A screen never resumes or keeps going the old
+// API's whole-controller targets (decision E6.13). After a stop or the
+// lease, no light at all may differ from the looks alone.
 func TestACalibrationLightsOnlyItsTarget(t *testing.T) {
+	bands := map[string]any{"kind": "bands", "controller": "shed"}
+	dead := map[string]any{"kind": "dead", "controller": "shed", "indices": []int{10, 30}}
+	end := map[string]any{"kind": "end", "run": "shed-eave", "end": "last"}
+	type step struct {
+		what string
+		do   func(w *walker)
+		// exempt is which lights may differ from the looks alone: ""
+		// the strips the session is on or was just on, "none" none at
+		// all, or "old API" every light, while the old API's own
+		// whole-controller target is lit (it lights a controller at full,
+		// and the power limit may hold the other lights back for it).
+		exempt string
+	}
+	legacyStart := func(target map[string]any) func(w *walker) {
+		return func(w *walker) { w.legacy("/start", map[string]any{"target": target}) }
+	}
+	preludes := map[string][]step{
+		"an end past the strip": {
+			{"the old API starts an end", legacyStart(end), ""},
+			{"the old API puts it past the strip", func(w *walker) {
+				st := w.legacy("/set", map[string]any{"index": 483})
+				w.beyond = map[string]int{"shed": st.Cursors[0].Index}
+			}, ""},
+			{"a screen takes it over", func(w *walker) { w.beyond = nil; w.ui("cal.start", map[string]any{"target": end}) }, ""},
+			{"its nudge past the end", func(w *walker) { w.ui("cal.nudge", map[string]any{"by": 10}) }, ""},
+			{"its nudge back", func(w *walker) { w.ui("cal.nudge", map[string]any{"by": -30}) }, ""},
+		},
+		"the band view, stopped by a screen": {
+			{"the old API's band view", legacyStart(bands), "old API"},
+			{"a screen's stop", func(w *walker) { w.ui("cal.stop", nil) }, "none"},
+			{"a screen can't start it by name", func(w *walker) { w.refused("cal.start", map[string]any{"target": bands}, "not_here") }, "none"},
+			{"a screen's start is the walk", func(w *walker) { w.ui("cal.start", nil) }, ""},
+		},
+		"a dead range, timed out": {
+			{"the old API's dead range", legacyStart(dead), "old API"},
+			{"the lease ends", func(w *walker) { w.expire() }, "none"},
+			{"a screen's start is refused", func(w *walker) { w.refused("cal.start", nil, "not_here") }, "none"},
+			{"nor kept going", func(w *walker) { w.refused("cal.keep", nil, "not_here") }, "none"},
+			{"a screen aims elsewhere", func(w *walker) { w.ui("cal.aim", map[string]any{"target": eaveMid}) }, "none"},
+		},
+		"the band view, still lighting": {
+			{"the old API's band view", legacyStart(bands), "old API"},
+			{"a screen can't keep it going", func(w *walker) { w.refused("cal.keep", nil, "not_here") }, "old API"},
+			{"nor start it", func(w *walker) { w.refused("cal.start", nil, "not_here") }, "old API"},
+			{"a screen's stop", func(w *walker) { w.ui("cal.stop", nil) }, "none"},
+		},
+		"a corner a screen takes over": {
+			{"the old API's corner", legacyStart(eaveMid), ""},
+			{"a screen takes it over", func(w *walker) { w.ui("cal.start", nil) }, ""},
+		},
+	}
+	ui := func(name string, fields map[string]any) func(w *walker) {
+		return func(w *walker) { w.ui(name, fields) }
+	}
+	main := []step{
+		{"aim at a corner", ui("cal.aim", map[string]any{"target": eaveMid}), ""},
+		{"start", ui("cal.start", nil), ""},
+		{"nudge it", ui("cal.nudge", map[string]any{"by": 2}), ""},
+		{"the old API beside it", func(w *walker) { w.legacy("/nudge", map[string]any{"by": 1}) }, ""},
+		{"confirm it", ui("cal.confirm", nil), ""},
+		{"a light out", ui("cal.out", nil), ""},
+		{"it works after all", ui("cal.out", map[string]any{"works": true}), ""},
+		{"skip", ui("cal.skip", nil), ""},
+		{"a gap", ui("cal.aim", map[string]any{"target": map[string]any{"kind": "gap", "from": "gate-w", "to": "gate-e"}}), ""},
+		{"confirm the gap", ui("cal.confirm", map[string]any{"length": "1.3 m"}), ""},
+		{"measure all again", ui("cal.pass", map[string]any{"run": "shed-eave"}), ""},
+		{"pass corner 1", ui("cal.confirm", nil), ""},
+		{"pass corner 2", ui("cal.confirm", nil), ""},
+		{"pass corner 3", ui("cal.confirm", nil), ""},
+		{"undo the pass", ui("cal.undo", nil), ""},
+		{"the end from a corner", ui("cal.aim", map[string]any{"target": end, "from": "corner"}), ""},
+		{"the strip ends early", ui("cal.set", map[string]any{"light": 470}), ""},
+		{"save the end", ui("cal.confirm", nil), ""},
+		// Undone, so the lights past it are the strip's again and the looks
+		// alone are what they were.
+		{"undo the end", ui("cal.undo", nil), ""},
+		{"wall photo mode", ui("cal.photo", map[string]any{"scope": "strip", "run": "shed-eave"}), ""},
+		{"its brightness", ui("cal.photo", map[string]any{"bright": 0.8}), ""},
+		{"blocks off", ui("cal.photo", map[string]any{"off": true}), ""},
+		{"stop", ui("cal.stop", nil), "none"},
+		{"start again", ui("cal.start", nil), ""},
+		{"abandoned: the lease ends", func(w *walker) { w.expire() }, "none"},
+		{"the old API ends it", func(w *walker) { w.legacy("/end", nil) }, "none"},
+	}
+	for name, prelude := range preludes {
+		t.Run(name, func(t *testing.T) {
+			w := newWalker(t)
+			for _, s := range append(slices.Clone(prelude), main...) {
+				w.step(s.what, s.do, s.exempt)
+			}
+			w.final()
+		})
+	}
+}
+
+// walker is TestACalibrationLightsOnlyItsTarget's rig: the fakes, the
+// looks alone, a screen, and the session's clock.
+type walker struct {
+	t      *testing.T
+	r      *rig
+	sc     *screen
+	base   map[string][]byte
+	mu     sync.Mutex
+	now    time.Time
+	was    calibrate.State
+	beyond map[string]int // the old API's mark past a strip, by controller
+}
+
+func (w *walker) legacy(path string, body any) calibrate.State {
+	w.t.Helper()
+	var st calibrate.State
+	if code := w.r.do("POST", w.r.url+calibrate.Prefix+path, body, &st); code != 200 {
+		w.t.Fatalf("old API %s: %d", path, code)
+	}
+	return st
+}
+
+func (w *walker) ui(name string, fields map[string]any) {
+	w.t.Helper()
+	w.sc.do(name, "", fields).must(w.t)
+}
+
+func (w *walker) refused(name string, fields map[string]any, code string) {
+	w.t.Helper()
+	w.sc.do(name, "", fields).refused(w.t, code)
+}
+
+func (w *walker) advance(d time.Duration) {
+	w.mu.Lock()
+	w.now = w.now.Add(d)
+	w.mu.Unlock()
+	if err := w.r.cal().Keep(); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+func (w *walker) expire() { w.advance(calibrate.Lease + time.Second) }
+
+func newWalker(t *testing.T) *walker {
 	r := newRig(t, rigOptions{fakes: true, live: true})
+	w := &walker{t: t, r: r, now: time.Now()}
 	// The house's look, at once (no fade), dim enough that the power
 	// limit holds nothing back.
 	if code := r.do("POST", r.url+"/api/v1/layers", map[string]any{"target": "everything", "effect": "solid",
 		"params": map[string]any{"color": "#800000", "fade_in": "0s"}}, nil); code/100 != 2 {
 		t.Fatalf("push: %d", code)
-	} // dim, so the power limit holds nothing back
+	}
 	shed, yard := r.fakes["shed"], r.fakes["yard"]
 	shown(t, shed, "the look", func(f []byte) bool { return len(f) >= 604*4 && f[0] > 0 })
 	shown(t, yard, "the look", func(f []byte) bool { return len(f) >= 480*3 && f[0] > 0 })
@@ -85,140 +234,83 @@ func TestACalibrationLightsOnlyItsTarget(t *testing.T) {
 		t.Fatal("the look never settled")
 		return nil
 	}
-	base := map[string][]byte{"shed": steady(shed, 4), "yard": steady(yard, 3)}
-	width := map[string]int{"shed": 4, "yard": 3}
+	w.base = map[string][]byte{"shed": steady(shed, 4), "yard": steady(yard, 3)}
+	r.cal().SetClock(func() time.Time { w.mu.Lock(); defer w.mu.Unlock(); return w.now })
+	w.sc = r.screen("Phone")
+	w.was = r.cal().State()
+	return w
+}
 
-	var mu sync.Mutex
-	now := time.Now()
-	r.cal().SetClock(func() time.Time { mu.Lock(); defer mu.Unlock(); return now })
-	l := r.a.Current().Layout
-	span := func(run string) (ctl string, lo, hi int) {
-		for i := range l.Runs {
-			if l.Runs[i].ID == run {
-				lo, hi = l.Runs[i].Config.Span()
-				return l.Controllers[l.Runs[i].Controller].ID, lo, hi
-			}
-		}
-		t.Fatalf("no run %s", run)
-		return
+// on is the runs a session is on.
+func on(st calibrate.State) []string {
+	var runs []string
+	if st.Strip != nil {
+		runs = append(runs, st.Strip.Run)
 	}
-	// on is the runs the session is on now.
-	on := func(st calibrate.State) []string {
-		var runs []string
-		if st.Strip != nil {
-			runs = append(runs, st.Strip.Run)
-		}
-		if st.Gap != nil {
-			runs = append(runs, st.Gap.From.Run, st.Gap.To.Run)
-		}
-		if st.Photo != nil {
-			for _, s := range st.Photo.Strips {
-				runs = append(runs, s.Run)
-			}
-		}
-		return runs
+	if st.Gap != nil {
+		runs = append(runs, st.Gap.From.Run, st.Gap.To.Run)
 	}
-	sc := r.screen("Phone")
-	legacy := func(path string, body any) calibrate.State {
-		t.Helper()
-		var st calibrate.State
-		if code := r.do("POST", r.url+calibrate.Prefix+path, body, &st); code != 200 {
-			t.Fatalf("old API %s: %d", path, code)
+	if st.Photo != nil {
+		for _, s := range st.Photo.Strips {
+			runs = append(runs, s.Run)
 		}
-		return st
 	}
-	ui := func(name string, fields map[string]any) func() {
-		return func() { sc.do(name, "", fields).must(t) }
-	}
-	var beyond map[string]int // the old API's mark past a strip, by controller
-	end := map[string]any{"kind": "end", "run": "shed-eave", "end": "last"}
-	steps := []struct {
-		what string
-		do   func()
-	}{
-		{"the old API starts an end", func() { legacy("/start", map[string]any{"target": end}) }},
-		{"the old API puts it past the strip", func() {
-			st := legacy("/set", map[string]any{"index": 483})
-			beyond = map[string]int{"shed": st.Cursors[0].Index}
-		}},
-		{"a screen takes it over", func() { beyond = nil; sc.do("cal.start", "", map[string]any{"target": end}).must(t) }},
-		{"its nudge past the end", ui("cal.nudge", map[string]any{"by": 10})},
-		{"its nudge back", ui("cal.nudge", map[string]any{"by": -30})},
-		{"aim at a corner", ui("cal.aim", map[string]any{"target": eaveMid})},
-		{"nudge it", ui("cal.nudge", map[string]any{"by": 2})},
-		{"the old API beside it", func() { legacy("/nudge", map[string]any{"by": 1}) }},
-		{"confirm it", ui("cal.confirm", nil)},
-		{"a light out", ui("cal.out", nil)},
-		{"it works after all", ui("cal.out", map[string]any{"works": true})},
-		{"skip", ui("cal.skip", nil)},
-		{"a gap", ui("cal.aim", map[string]any{"target": map[string]any{"kind": "gap", "from": "gate-w", "to": "gate-e"}})},
-		{"confirm the gap", ui("cal.confirm", map[string]any{"length": "1.3 m"})},
-		{"measure all again", ui("cal.pass", map[string]any{"run": "shed-eave"})},
-		{"pass corner 1", ui("cal.confirm", nil)},
-		{"pass corner 2", ui("cal.confirm", nil)},
-		{"pass corner 3", ui("cal.confirm", nil)},
-		{"undo the pass", ui("cal.undo", nil)},
-		{"the end from a corner", ui("cal.aim", map[string]any{"target": end, "from": "corner"})},
-		{"the strip ends early", ui("cal.set", map[string]any{"light": 470})},
-		{"save the end", ui("cal.confirm", nil)},
-		// Undone, so the lights past it are the strip's again and the looks
-		// alone are what they were.
-		{"undo the end", ui("cal.undo", nil)},
-		{"wall photo mode", ui("cal.photo", map[string]any{"scope": "strip", "run": "shed-eave"})},
-		{"its brightness", ui("cal.photo", map[string]any{"bright": 0.8})},
-		{"blocks off", ui("cal.photo", map[string]any{"off": true})},
-		{"stop", ui("cal.stop", nil)},
-		{"start again", ui("cal.start", nil)},
-		{"abandoned: the lease ends", func() {
-			mu.Lock()
-			now = now.Add(calibrate.Lease + time.Second)
-			mu.Unlock()
-			if err := r.cal().Keep(); err != nil {
-				t.Fatal(err)
-			}
-		}},
-		{"the old API ends it", func() { legacy("/end", nil) }},
-	}
-	was := r.cal().State()
-	for _, s := range steps {
-		s.do()
-		st := r.cal().State()
-		// A second on: a flash is over by the next step.
-		mu.Lock()
-		now = now.Add(time.Second)
-		mu.Unlock()
-		if err := r.cal().Keep(); err != nil {
-			t.Fatal(err)
-		}
-		settle(shed)
-		settle(yard)
-		allowed := map[string]map[int]bool{"shed": {}, "yard": {}}
-		for _, run := range append(on(was), on(st)...) {
-			ctl, lo, hi := span(run)
-			for i := lo; i <= hi; i++ {
-				allowed[ctl][i] = true
-			}
-		}
-		for ctl, i := range beyond {
-			allowed[ctl][i] = true
-		}
-		for _, d := range []struct {
-			name string
-			dev  *fakewled.Device
-		}{{"shed", shed}, {"yard", yard}} {
-			f, _ := d.dev.Frame()
-			w := width[d.name]
-			for i := 0; i*w+w <= len(f) && i*w+w <= len(base[d.name]); i++ {
-				if !allowed[d.name][i] && !dithered(f[i*w:i*w+w], base[d.name][i*w:i*w+w], w) {
-					t.Errorf("%s: %s:%d shows %v, the looks alone give %v", s.what, d.name, i, f[i*w:i*w+w], base[d.name][i*w:i*w+w])
-					break
+	return runs
+}
+
+// step does one step, lets a second pass (a flash is over by then), and
+// checks every light of the fakes against the looks alone.
+func (w *walker) step(what string, do func(*walker), exempt string) {
+	t := w.t
+	t.Helper()
+	do(w)
+	st := w.r.cal().State()
+	w.advance(time.Second)
+	shed, yard := w.r.fakes["shed"], w.r.fakes["yard"]
+	settle(shed)
+	settle(yard)
+	l := w.r.a.Current().Layout
+	allowed := map[string]map[int]bool{"shed": {}, "yard": {}}
+	switch exempt {
+	case "":
+		for _, run := range append(on(w.was), on(st)...) {
+			for i := range l.Runs {
+				if l.Runs[i].ID == run {
+					lo, hi := l.Runs[i].Config.Span()
+					for k := lo; k <= hi; k++ {
+						allowed[l.Controllers[l.Runs[i].Controller].ID][k] = true
+					}
 				}
 			}
 		}
-		was = st
+		for ctl, i := range w.beyond {
+			allowed[ctl][i] = true
+		}
+	case "none":
+	default: // the old API lights a controller whole
+		w.was = st
+		return
 	}
-	if f, _ := shed.Frame(); !dithered(f, base["shed"], 4) {
-		t.Errorf("after the end the shed doesn't show its looks alone")
+	width := map[string]int{"shed": 4, "yard": 3}
+	for name, dev := range map[string]*fakewled.Device{"shed": shed, "yard": yard} {
+		f, _ := dev.Frame()
+		wd := width[name]
+		for i := 0; i*wd+wd <= len(f) && i*wd+wd <= len(w.base[name]); i++ {
+			if !allowed[name][i] && !dithered(f[i*wd:i*wd+wd], w.base[name][i*wd:i*wd+wd], wd) {
+				t.Errorf("%s: %s:%d shows %v, the looks alone give %v", what, name, i, f[i*wd:i*wd+wd], w.base[name][i*wd:i*wd+wd])
+				break
+			}
+		}
+	}
+	w.was = st
+}
+
+// final checks that at the end both fakes show the looks alone.
+func (w *walker) final() {
+	for name, wd := range map[string]int{"shed": 4, "yard": 3} {
+		if f, _ := w.r.fakes[name].Frame(); !dithered(f, w.base[name], wd) {
+			w.t.Errorf("after the end %s doesn't show its looks alone", name)
+		}
 	}
 }
 
@@ -338,4 +430,54 @@ func TestALateCalibrationCommandChangesNothing(t *testing.T) {
 		}
 	}
 	_ = fmt.Sprint()
+}
+
+// A late command that would return early (a screen joining a session that
+// is lighting, blocks off with none on, the pass that is open) is refused
+// like any other: from a second screen, nine minutes into the lease, it
+// leaves the session's expiry as it was, and at its original time the
+// session goes idle and the fakes show the looks alone (decision E6.12).
+func TestALateEarlyReturnKeepsNothingLit(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		fields map[string]any
+	}{
+		{"cal.aim", map[string]any{"target": map[string]any{"kind": "anchor", "run": "shed-eave", "node": "shed-sw"}, "if_idle": true}},
+		{"cal.photo", map[string]any{"off": true}},
+		{"cal.pass", map[string]any{"run": "shed-eave"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRig(t, rigOptions{fakes: true, live: true})
+			u := r.uiOf()
+			var mu sync.Mutex
+			now := time.Now()
+			r.cal().SetClock(func() time.Time { mu.Lock(); defer mu.Unlock(); return now })
+			a, b := r.screen("Phone"), r.screen("Laptop")
+			a.do("cal.start", "", map[string]any{"target": eaveMid}).must(t)
+			a.do("cal.pass", "", map[string]any{"run": "shed-eave"}).must(t)
+			deadline := *r.cal().State().StopsAt
+			mu.Lock()
+			now = now.Add(9 * time.Minute)
+			mu.Unlock()
+			late := func(string) { u.clock.skew.Add(commandMaxAge.Milliseconds() + 100) }
+			admitted.Store(&late)
+			ans := b.do(c.name, "", c.fields)
+			admitted.Store(nil)
+			u.clock.skew.Add(-commandMaxAge.Milliseconds() - 100)
+			ans.refused(t, "stale")
+			if got := *r.cal().State().StopsAt; !got.Equal(deadline) {
+				t.Errorf("stops at %v, was %v", got, deadline)
+			}
+			mu.Lock()
+			now = deadline
+			mu.Unlock()
+			if err := r.cal().Keep(); err != nil {
+				t.Fatal(err)
+			}
+			if st := r.cal().State(); st.Lighting {
+				t.Fatal("still lighting at its original time")
+			}
+			shown(t, r.fakes["shed"], "the shed dark again", func(f []byte) bool { return len(f) >= 4 && bytes.Equal(f, make([]byte, len(f))) })
+		})
+	}
 }

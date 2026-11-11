@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/layout"
@@ -39,12 +40,18 @@ func TestARefusedOrLateCallChangesNothing(t *testing.T) {
 		do   func(op Op) (State, error)
 	}
 	every := []call{
-		{"aim", func(op Op) (State, error) { return op.Aim(Target{Kind: KindAnchor, Run: "shed-eave", Node: "shed-sw"}, AimOptions{}) }},
-		{"start", func(op Op) (State, error) { return op.Start(&Target{Kind: KindAnchor, Run: "shed-eave", Node: "shed-sw"}) }},
+		{"aim", func(op Op) (State, error) {
+			return op.Aim(Target{Kind: KindAnchor, Run: "shed-eave", Node: "shed-sw"}, AimOptions{})
+		}},
+		{"start", func(op Op) (State, error) {
+			return op.Start(&Target{Kind: KindAnchor, Run: "shed-eave", Node: "shed-sw"})
+		}},
 		{"start here", func(op Op) (State, error) { return op.Start(nil) }},
 		{"stop", func(op Op) (State, error) { return op.Stop() }},
 		{"keep", func(op Op) (State, error) { return op.Touch() }},
-		{"select", func(op Op) (State, error) { return op.Select(Target{Kind: KindAnchor, Run: "shed-eave", Node: "shed-sw"}) }},
+		{"select", func(op Op) (State, error) {
+			return op.Select(Target{Kind: KindAnchor, Run: "shed-eave", Node: "shed-sw"})
+		}},
 		{"next", func(op Op) (State, error) { return op.Next(1) }},
 		{"nudge", func(op Op) (State, error) { return op.Nudge(-1, 3) }},
 		{"nudge side 1", func(op Op) (State, error) { return op.Nudge(1, 3) }},
@@ -124,6 +131,54 @@ func TestARefusedOrLateCallChangesNothing(t *testing.T) {
 				late = f.m.As(Call{By: screenB.By, Check: func() error { return errLate }})
 			}
 		})
+	}
+
+	// The lease. Only a call that was admitted and did something renews
+	// it: after every refused, late or no-op call, stops_at is exactly
+	// what it was, and the session still goes idle at its original time.
+	noops := []call{
+		{"aim if idle, while lighting", func(op Op) (State, error) {
+			return op.Aim(Target{Kind: KindAnchor, Run: "shed-eave", Node: "shed-sw"}, AimOptions{IfIdle: true})
+		}},
+		{"photo off with none on", func(op Op) (State, error) { return op.Photo(PhotoOptions{Off: true}) }},
+		{"the pass that is open", func(op Op) (State, error) { return op.Pass("shed-eave") }},
+	}
+	lease := func(name string, setup func(f *fixture, op Op), c call, late bool) {
+		f := newFixture(t, exampleDir+"/data", nil)
+		f.m.SetClock(f.clock.Now)
+		setup(f, f.m.As(screenA))
+		deadline := *f.m.State().StopsAt
+		f.clock.Advance(9 * time.Minute)
+		op := f.m.As(screenB)
+		if late {
+			op = f.m.As(Call{By: screenB.By, Check: func() error { return errLate }})
+		}
+		_, err := c.do(op)
+		if late && err == nil {
+			t.Errorf("%s, %s late: answered", name, c.name)
+		}
+		if st := f.m.State(); st.Lighting && !st.StopsAt.Equal(deadline) {
+			t.Errorf("%s, %s (late %v): stops at %v, was %v", name, c.name, late, st.StopsAt, deadline)
+		}
+		f.clock.Advance(deadline.Sub(f.clock.Now()))
+		if err := f.m.Keep(); err != nil {
+			t.Fatal(err)
+		}
+		if st := f.m.State(); st.Lighting {
+			t.Errorf("%s, %s (late %v): still lighting at its original time", name, c.name, late)
+		}
+	}
+	lighting := func(f *fixture, op Op) { f.ok(op.Start(&eaveMid)) }
+	inPass := func(f *fixture, op Op) {
+		f.ok(op.Start(nil))
+		f.ok(op.Pass("shed-eave"))
+	}
+	for _, c := range every {
+		lease("lighting", lighting, c, true)
+	}
+	for _, c := range noops {
+		lease("in a pass", inPass, c, true)
+		lease("in a pass", inPass, c, false)
 	}
 }
 
@@ -304,5 +359,86 @@ func TestPracticeSavesNothing(t *testing.T) {
 		if err == nil && st.Done != nil && st.Done.Saved {
 			t.Errorf("practice step %d says it saved: %+v", i, st.Done)
 		}
+	}
+}
+
+// A screen's session only ever holds a target a screen may have: the old
+// API's whole-controller targets (a dead range, the band view) are never
+// resumed, kept going or worked on from a screen, whether stopped, timed
+// out or still lighting; a screen's Stop still turns them off, and a
+// screen may aim elsewhere. Undo from a screen never brings one back.
+func TestAScreenNeverResumesTheOldAPIsControllerTargets(t *testing.T) {
+	for _, legacy := range []Target{
+		{Kind: KindBands, Controller: "shed"},
+		{Kind: KindDead, Controller: "shed", Indices: []int{10, 30}},
+	} {
+		for _, how := range []string{"stopped", "timed out", "lighting"} {
+			name := legacy.Kind + ", " + how
+			f := newFixture(t, exampleDir+"/data", nil)
+			f.m.SetClock(f.clock.Now)
+			f.ok(f.m.Start(&legacy))
+			op := f.m.As(screenA)
+			switch how {
+			case "stopped":
+				// A screen's stop turns it off and ends it: what a screen
+				// starts next is the walk, never the old target again.
+				st := f.ok(op.Stop())
+				if st.Lighting || st.Target != nil {
+					t.Fatalf("%s: a screen's stop kept %v", name, st.Target)
+				}
+				before := f.snapshot()
+				if _, err := op.Start(&legacy); !isCode(err, "not_here") || f.snapshot() != before {
+					t.Errorf("%s: a screen started it by name: %v", name, err)
+				}
+				if st := f.ok(op.Start(nil)); forbidden(st.Target) {
+					t.Errorf("%s: a screen's start resumed %v", name, st.Target)
+				}
+				continue
+			case "timed out":
+				f.clock.Advance(Lease)
+				if err := f.m.Keep(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, c := range []struct {
+				what string
+				do   func() (State, error)
+			}{
+				{"start", func() (State, error) { return op.Start(nil) }},
+				{"start it by name", func() (State, error) { return op.Start(&legacy) }},
+				{"keep going", func() (State, error) { return op.Touch() }},
+				{"nudge", func() (State, error) { return op.Nudge(-1, 1) }},
+				{"confirm", func() (State, error) { return op.Confirm(ConfirmOptions{}) }},
+				{"skip", func() (State, error) { return op.Skip() }},
+				{"out", func() (State, error) { return op.Out(false) }},
+			} {
+				before := f.snapshot()
+				if _, err := c.do(); !isCode(err, "not_here") {
+					t.Errorf("%s: a screen's %s answered %v", name, c.what, err)
+				}
+				if got := f.snapshot(); got != before {
+					t.Errorf("%s: a screen's refused %s changed the session", name, c.what)
+				}
+			}
+			st := f.ok(op.Stop())
+			if st.Lighting || len(f.app.Stack.ByOwner("calibration")) != 0 {
+				t.Errorf("%s: a screen's stop left it lighting", name)
+			}
+			f.ok(op.Aim(eaveMid, AimOptions{}))
+			if st := f.ok(op.Start(nil)); st.Target == nil || st.Target.Kind != KindAnchor {
+				t.Errorf("%s: a screen couldn't aim elsewhere: %v", name, st.Target)
+			}
+		}
+	}
+	// A dead range the old API saved, undone from a screen: the record goes,
+	// and the session does not take the range back as its target.
+	f := newFixture(t, exampleDir+"/data", nil)
+	dead := Target{Kind: KindDead, Controller: "shed", Indices: []int{10, 12}}
+	f.ok(f.m.Start(&dead))
+	f.ok(f.m.Confirm(ConfirmOptions{}))
+	f.ok(f.m.As(screenA).Aim(eaveMid, AimOptions{}))
+	st := f.ok(f.m.As(screenA).Undo(UndoOptions{}))
+	if st.Target != nil && (st.Target.Kind == KindDead || st.Target.Kind == KindBands) {
+		t.Errorf("undo from a screen brought back %v", st.Target)
 	}
 }

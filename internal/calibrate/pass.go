@@ -107,9 +107,10 @@ type PassCorner struct {
 // corner. It lights nothing that was not lit.
 func (o Op) Pass(run string) (State, error) {
 	m := o.m
-	return o.do(func() error {
+	return o.doFree(func() error {
 		if m.pass != nil {
 			if m.pass.run == run {
+				m.noop = true // the pass is open already
 				return nil
 			}
 			return refused("pass_pending", "%s is being measured again; finish or stop that first", m.stripName(m.pass.run))
