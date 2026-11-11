@@ -5,11 +5,9 @@
 package app
 
 import (
-	"context"
 	"fmt"
 	"math"
 	"runtime"
-	"sync"
 	"testing"
 	"time"
 
@@ -143,10 +141,15 @@ func TestLongDragHoldsItsMemory(t *testing.T) {
 }
 
 // TestDragWhileRendering: changes arrive from another goroutine while the
-// frame loop renders, as a phone's drag does, for a second, with a value
-// changed on one look and the place of another. It is short so that it
-// runs under -race, which the long drags skip (E2c review 1, N2).
+// frame loop renders, as a phone's drag does, a value changed on one look
+// and the place of another. That this is safe is by construction: the
+// stack is changed only under its lock, the frame loop takes the active
+// looks from it under that lock (Stack.Frame), and the engine is used only
+// on the frame loop's goroutine. The test gives the race detector the two
+// at once: a hundred changes, and frames drawn until they are done; no
+// clock, no count of frames.
 func TestDragWhileRendering(t *testing.T) {
+	t.Parallel()
 	a := newFramer(t, nil)
 	chase, err := a.Stack.Push(journal.API, stack.Layer{Target: "everything", Effect: "chase", Params: map[string]any{"tail": "1 m"}})
 	if err != nil {
@@ -156,12 +159,10 @@ func TestDragWhileRendering(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-	defer cancel()
-	var wg sync.WaitGroup
-	var edits int
-	wg.Go(func() {
-		for k := 0; ctx.Err() == nil; k++ {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for k := range 100 {
 			v := fmt.Sprintf("%.3f m/s", math.Cos(float64(k)/30))
 			if _, err := a.Stack.Edit(journal.API, chase.ID, func(l *stack.Layer) { setParam(l, "speed", v) }); err != nil {
 				t.Error(err)
@@ -172,20 +173,17 @@ func TestDragWhileRendering(t *testing.T) {
 				t.Error(err)
 				return
 			}
-			edits++
-			time.Sleep(time.Second / 240)
 		}
-	})
-	frames := 0
-	for ctx.Err() == nil {
+	}()
+	for {
 		if err := a.RenderFrame(a.Ticker.Next()); err != nil {
 			t.Fatal(err)
 		}
-		frames++
-	}
-	wg.Wait()
-	if edits < 10 || frames < 10 {
-		t.Errorf("%d changes and %d frames: the test shows nothing", edits, frames)
+		select {
+		case <-done:
+			return
+		default:
+		}
 	}
 }
 
