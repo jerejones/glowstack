@@ -163,3 +163,12 @@ func (c *Config) ShowsInEffect() []Show {
 	}
 	return out
 }
+
+// WithSavedShows is c with f as the data folder's shows.saved.yaml, read
+// as read, and nothing else changed: the shows a show command publishes,
+// without a reload.
+func (c *Config) WithSavedShows(f ShowsFile, read []byte) *Config {
+	out := *c
+	out.SavedShows, out.SavedShowsRead, out.SavedShowsErr = f, read, nil
+	return &out
+}

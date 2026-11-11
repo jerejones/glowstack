@@ -164,6 +164,9 @@ func (p *preparedReload) publish(by journal.By, preserve []string) *ReloadResult
 		a.Stack.FreezePreset(by, id, name, old.Engine.Expand)
 		a.Preview.FreezePreset(by, id, name, old.Engine.Expand)
 	}
+	// The shows in effect, registered again (E9b): a show on the house
+	// plays its own copy, so this changes nothing that is on.
+	a.syncShows(by, p.cfg)
 	res := p.swap(by)
 	p.settle(by, old, res, p.follow(old.Config))
 	return res

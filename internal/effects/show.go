@@ -467,6 +467,12 @@ func BindWLED(r *render.Registry, def *render.Def) {
 	}
 }
 
+// BindWLEDAt binds def to WLED fx id fx, with the automatic slider
+// bindings: a show replaced in place keeps its id.
+func BindWLEDAt(def *render.Def, fx int) {
+	def.WLED = &render.WLED{FX: fx, Name: def.Name, Bindings: autoBindings(def)}
+}
+
 func showByID(shows []config.Show, id string) *config.Show {
 	for i := range shows {
 		if shows[i].ID == id {
