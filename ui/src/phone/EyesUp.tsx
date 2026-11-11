@@ -92,6 +92,8 @@ function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
   // A rate that goes only on release is shown as it is dragged and sent when the finger lifts.
   const [held, setHeld] = useState<number | null>(null);
   const grip = useRef<Grip | null>(null);
+  // A press that became a drag is a drag: the button it began on does not also step.
+  const dragged = useRef(false);
   const shownRate = held ?? rateNow;
 
   const setBright = (pct: number, end: boolean) => d.set({ brightness: pct / 100 }, end);
@@ -118,18 +120,25 @@ function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
     if (!g || e.pointerId !== g.pointer) return;
     const dx = e.clientX - g.x;
     const dy = e.clientY - g.y;
-    g.axis ??= axisOf(dx, dy);
+    if (!g.axis) {
+      g.axis = axisOf(dx, dy);
+      // Decided: the drag keeps the finger wherever it goes, and is no button's press.
+      if (g.axis) {
+        dragged.current = true;
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }
+    }
     if (g.axis === 'y') setBright(brightnessAt(g.bright, -dy / g.h), end);
     else if (g.axis === 'x' && rate && g.rate !== null) setRate(rate, rateAt(rate, g.rate, dx / g.w), end);
     if (end) grip.current = null;
   };
 
   const surface = {
-    onPointerDown: (e: PointerEvent<HTMLDivElement>) => {
+    // In the capture phase: an arrow button (React Aria) stops its pointerdown from bubbling.
+    onPointerDownCapture: (e: PointerEvent<HTMLDivElement>) => {
       if (!live || grip.current || e.button > 0) return;
-      // The buttons are their own: a press on one is not a drag.
-      if ((e.target as Element).closest('button')) return;
-      e.currentTarget.setPointerCapture(e.pointerId);
+      // Anywhere, the arrows included: nothing needs aiming. A press on an arrow that moves is a drag.
+      dragged.current = false;
       const r = e.currentTarget.getBoundingClientRect();
       grip.current = { pointer: e.pointerId, x: e.clientX, y: e.clientY, w: Math.max(1, r.width), h: Math.max(1, r.height), bright, rate: rateNow, axis: null };
     },
@@ -149,11 +158,16 @@ function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
 
   const step = (what: 'up' | 'down' | 'left' | 'right') => {
     if (!live) return;
+    if (dragged.current) {
+      dragged.current = false;
+      return;
+    }
     if (what === 'up' || what === 'down') setBright(Math.min(100, Math.max(0, bright + (what === 'up' ? 5 : -5))), true);
     else if (rate && shownRate !== null) setRate(rate, stepRate(rate, shownRate, what === 'right' ? 1 : -1), true);
   };
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const k = ({ ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' } as const)[e.key as 'ArrowUp'];
+    dragged.current = false;
     if (!k || (e.target as Element).closest('button')) return;
     e.preventDefault();
     step(k);
