@@ -1693,10 +1693,16 @@ Numbered by slice, so slices built side by side never collide.
   value it set; for each dimmer, its level), each judged on its own
   against the house as it is: already as it was, applicable, or a
   conflict (asked first). A look's presence is judged by its presence
-  revision, which changes at every put-on and take-off and is kept while
-  the look is off: a presence inverse applies only while the revision is
-  the one this screen's own change left, so a later put-on or take-off by
-  someone else is theirs (asked about; confirmed, left as they made it).
+  revision, which changes at every put-on and take-off, with who made the
+  change. While a look is off its revision is kept exactly as long as some
+  screen's undo step refers to the look (the UI's pin set, recomputed as
+  undo lists change; nothing else bounds it), so no amount of other
+  activity can change an undo's answer. A presence inverse applies only
+  while the revision is the one this screen's own change left, so a later
+  put-on or take-off by someone else is theirs (asked about, naming who;
+  confirmed, left as they made it). A screen's undo of its own change
+  gives its older steps on that look the new revision: the look is back
+  as they left it, by this screen.
   A look this screen took off that someone else put back has its
   presence inverse done, and its values are still taken back. The step is consumed only when every inverse is applied or
   already done. A step records,
@@ -2555,14 +2561,14 @@ map and `/api/v1/` unchanged.
   straight to the picture, and the frames the screen asks for, F4b.3).
   `main.tsx` starts the connection at boot and nudges it when the page
   is shown or the device is online.
+- **The house** is `ui/src/house/` (three.js, no React; F4b.1 to F4b.10)
+  and `app/HouseStage.tsx`, which puts it on a screen.
 - **Commands.** `POST /api/ui/v1/do/{command}` changes the house
   (decisions F5a.1 to F5a.10): `look.change`, `look.take_off`,
   `quick_light`, `dimmer.set`, `dimmer.raise`, `undo` and
   `conflict.settle` (`internal/uiapi`: `commands.go`, `house.go`,
   `raise.go`, `undo.go`). The client's side is `ui/src/api/commands.ts`,
   made in `main.tsx`; the screens that use it come in later slices.
-- **The house** is `ui/src/house/` (three.js, no React; F4b.1 to F4b.10)
-  and `app/HouseStage.tsx`, which puts it on a screen.
 - **Types.** Wire structs are Go, in `internal/uiapi/types.go`; `tsgen`
   writes them to `ui/src/api/types.gen.ts`, which is committed. Change the
   Go and run `go run ./internal/uiapi/tsgen`; never edit or hand-merge the

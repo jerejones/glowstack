@@ -126,6 +126,9 @@ func Mount(opts Options) httpserver.Mount {
 			u.others.note(e)
 		}
 		a.Journal.OnRecord(u.others.note)
+		// An off look's presence revision lives as long as an undo step
+		// refers to it (pins).
+		a.Stack.KeepPresence = u.pinned
 		u.hub.listen(a)
 		u.register(s)
 		s.Go(u.hub.run)
@@ -160,6 +163,7 @@ type ui struct {
 	health   *healthModel  // the health topic's readings and the marks (E5)
 	groups   *groupLife    // each group's presence revision (E7.7)
 	others   others        // who else changed something lately (presence)
+	pins     atomic.Pointer[pinSet]
 }
 
 func (u *ui) register(s *httpserver.Server) {
