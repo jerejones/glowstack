@@ -47,7 +47,9 @@ type PlaceOrder struct {
 }
 
 // IsZero reports whether no order is given.
-func (o PlaceOrder) IsZero() bool { return len(o.Zones) == 0 && len(o.Places) == 0 && len(o.Groups) == 0 }
+func (o PlaceOrder) IsZero() bool {
+	return len(o.Zones) == 0 && len(o.Places) == 0 && len(o.Groups) == 0
+}
 
 // Rank is where id comes in list: its index, or past the end.
 func Rank(list []string, id string) int {
