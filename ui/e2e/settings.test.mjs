@@ -13,7 +13,7 @@
 
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chrome, playwright, startGlowstack, watch } from './harness.mjs';
+import { chrome, playwright, socketSwitch, startGlowstack, watch } from './harness.mjs';
 import { covered, read, sections } from '../src/kit/settings.ts';
 
 const pw = playwright();
@@ -593,5 +593,44 @@ test("warm white's strip takes the width of its row, its percentage at the end (
     } finally {
       await page.close();
     }
+  }
+});
+
+test('a release and at once away: the last value is on the house; a drag cut by a lost link sends nothing, then or after (review 1, M7)', { skip }, async () => {
+  await clear();
+  const { id } = await put({ effect: 'bands', target: 'porch', params: { bands: FIVE, speed: '0.1 m/s' } });
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const link = await socketSwitch(ctx);
+  const page = await ctx.newPage();
+  try {
+    const sent = changes(page);
+    await page.goto(`${gs.url}/v2/look/${id}/more`);
+    const speed = page.getByRole('slider', { name: 'Speed' });
+    await speed.waitFor();
+    let release = await dragTo(page, speed, 0.5, 0.9, 0);
+    await release();
+    await page.goto(`${gs.url}/v2/`); // away at once
+    const last = sent.filter((s) => 'speed' in s).at(-1);
+    await until(async () => (await layer(id)).params.speed === last.speed, `the last value, ${last.speed}, is on the house`);
+
+    // A drag under way when the link goes: nothing more is sent, not when it is back, not on the release.
+    await page.goto(`${gs.url}/v2/look/${id}/more`);
+    await speed.waitFor();
+    release = await dragTo(page, speed, 0.5, 0.6, 0);
+    await page.waitForTimeout(200);
+    const before = sent.length;
+    await link.down();
+    await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'false');
+    const b = await speed.boundingBox();
+    await page.mouse.move(b.x + b.width * 0.3, b.y + b.height / 2, { steps: 4 });
+    link.up();
+    await page.evaluate(() => dispatchEvent(new Event('online')));
+    await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true');
+    await page.mouse.move(b.x + b.width * 0.2, b.y + b.height / 2, { steps: 4 });
+    await release();
+    await page.waitForTimeout(500);
+    assert.equal(sent.length, before, 'nothing sent from the moment the link went');
+  } finally {
+    await ctx.close();
   }
 });

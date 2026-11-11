@@ -2102,7 +2102,10 @@ look's own", which removes the look's own value.
   an amount of the white LED, as its own strip. The wheel is made of dots:
   around is the hue, from red at the top going clockwise; toward the
   middle is paler; it has no brightness. It is one stop for the keyboard:
-  left and right go around, up goes out and down goes in. Choosing a
+  left and right go around, up goes out and down goes in. On a phone a tap
+  picks the color under it and a finger that starts sideways drags it; a
+  finger that starts up or down scrolls the screen and changes nothing.
+  The dial and the band handles take a touch the same way. Choosing a
   swatch keeps the warm white; Warm white is the white LED alone. 0% warm
   white leaves the white LED to the look's White LED setting.
 - **Naming a color.** A color matching a swatch's red, green and blue is
@@ -2132,7 +2135,12 @@ look's own", which removes the look's own value.
   from Off sets 50%; the other three keep 100%; changing among the four
   keeps the amount. The row chosen is the person's while the list is open.
 - **More settings** edits a look that is on: changes go to the house as
-  they are made, and the whole visit is one step for Undo.
+  they are made, and the whole visit, the screens it opens included, is
+  one step for Undo. A slider's range stays put while it is dragged. A
+  setting that decides when random things happen (a sparkle's fade, how
+  often a firework bursts) goes to the house when the finger lifts. A
+  length in lights is in the look's own lights, as the renderer counts
+  them.
 
 ### Lost connection
 

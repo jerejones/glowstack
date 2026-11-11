@@ -1555,15 +1555,20 @@ Numbered by slice, so slices built side by side never collide.
   (`band`, an optional query key) is not listed. Both screens are lazy.
 - **WP5.3. A setting changed on a look that is on.**
   `phone/settings/useLookEdit.ts` sends `look.change` with the settings
-  changed (See-through's two together), all in one undo group per visit;
-  one command in flight per setting with only the newest waiting
-  (`commands.ts`'s `newest`), and at most one every 34 ms while a
-  control is dragged, the last always sent (`api/paced.ts`). The value
-  being changed is shown until the house topic's `v` reaches the reply's;
-  a refusal or no answer drops it and says why under the row. The
-  screens reach the commands through `api/live.ts`, which `main.tsx`
-  fills. Lengths changed by their slider are sent as they move (the
-  length control has no separate end).
+  changed (See-through's two together). One visit to a look's settings is
+  one undo group (`phone/settings/visit.ts`): from its first screen
+  (Adjust, More settings, a setting's own screen, a band's color) until
+  the screen is on none of that look's screens; coming back is a new step
+  (review 1, M3). One command in flight per setting with only the newest
+  waiting (`commands.ts`'s `newest`), at most one every 34 ms while a
+  control is dragged (`api/paced.ts`); the end of a gesture is sent at
+  once in place of anything held, and a value held when the screen goes
+  is sent as it goes, never later (M7). A setting that decides when random
+  events happen goes only on release (`settings.ts`, `releaseOnly`:
+  Sparkle's decay, Burst's rate, E2b). The value being changed is shown
+  until the house topic's `v` reaches the reply's; a refusal or no answer
+  drops it and says why under the row. The screens reach the commands
+  through `api/live.ts`, which `main.tsx` fills.
 - **WP5.4. A look on the house says the settings it plays with.**
   `house`'s `HouseLook.values` is its saved look's settings with its own
   (`settings`) over them (`Engine.Expand`); a setting not there plays at
@@ -1576,8 +1581,11 @@ Numbered by slice, so slices built side by side never collide.
   amount; `replace` below 1 is never written and reads as Mixes with it
   (E2.1, `internal/describe/seethrough.go`). A look reads by the house
   topic's own answer (`see_through.gaps`); a part of a pattern has none,
-  and reads as painting every light. The list keeps the row chosen while
-  it is open, so dragging Mixes with it to 100% leaves it chosen.
+  and reads as painting every light. The row chosen is kept while the
+  house holds the blend it writes, so dragging Mixes with it to 100%
+  leaves it chosen; a blend changed elsewhere, or a choice refused, moves
+  the row to what the house has, and the amount writes that blend
+  (`reconcile`; review 1, M5).
 - **WP5.6. Thumbs a finger can hit, rings round what is drawn.** The
   wheel's and the dial's thumbs are a 44 px box (32 px at a desk for the
   dial) that takes the keyboard, with the drawn circle inside it, and the
@@ -1589,7 +1597,34 @@ Numbered by slice, so slices built side by side never collide.
 - **WP5.7. Palette favorites are this device's.** No command keeps a
   palette favorite yet, so the star is kept in `localStorage`
   (`glowstack.palettes.favorites`); it changes no light and stays live
-  while the link is lost.
+  while the link is lost. A settings screen whose site document cannot be
+  read says so with Try again, and reads it again when the config's
+  generation moves past it (review 1, S2).
+- **WP5.8. Lights are the renderer's.** `house`'s `HouseLook.pitch` is
+  the meters a light of the look takes as the renderer resolves a length
+  in lights (`render.Layer.Pitch`: the pitch of the run holding most of
+  its lights, the engine's `areaPitch`). The settings screens read lights,
+  meters and feet with it and nothing else; while it is unknown they wait.
+  `TestHouseLookPitchIsTheRenderers` checks it on every strip of the large
+  site, a place of mixed pitches, part of a strip and a look on two places
+  (review 1, M6).
+- **WP5.9. A drag that is not a native range: `usePointerDrag`.** The
+  color wheel, the dial, the band handles and the bands use one hook,
+  which applies F6.5's rule (`kit/arbiter.ts`): the element has
+  `touch-action: pan-y`, the browser decides a touch on its first
+  touchmove, nothing is reported until it has declined it, a lift with no
+  move is a tap, a mouse drags at once. A finger that starts up or down
+  scrolls and changes nothing (review 1, M2); F6.11's walks find these
+  controls on `/kit`, whose live demos are gated by the link. A slider's
+  scale is held for the length of its gesture (`settings.ts`, `steady`)
+  and each kind has its own ceiling (25 m/s for a speed, 250 for one
+  already past it), so a finger held still near an end never runs away
+  (M1). Length's control has `onChangeEnd`.
+- **WP5.10. A band edit changes only the field edited.** Each band
+  carries the engine's entry it was read from (`bands.ts`): writing back
+  changes its color, or its width in its own unit, precision and mark,
+  and nothing else; order, removal and a copy keep entries whole
+  (review 1, M4).
 
 - **F5a.1. A command is gated, guarded, then published.** `POST
   /api/ui/v1/do/{command}` takes the command's fields and
