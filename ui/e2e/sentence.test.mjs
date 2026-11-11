@@ -24,13 +24,13 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { VIEWPORTS, chrome, glowctlBin, ownServers, playwright, startGlowstack } from './harness.mjs';
 
-// Its tests share the browser, each with a server (and fake controllers) of its own: they run side by side, six at once (each server streams to its fakes).
+// Its tests share the browser, each with a server of its own: they run side by side, six at once.
 describe('the try-on sentence', { concurrency: 6 }, () => {
   const pw = playwright();
   const skip = pw ? false : 'PLAYWRIGHT is not set';
 
   // Each test has a server (and fake controllers) of its own: they run side by side.
-  const { gs, test } = ownServers(() => startGlowstack(undefined, { fakes: true }));
+  const { gs, test } = ownServers(() => startGlowstack());
   let browser;
   const ctl = (...args) => execFileSync(glowctlBin(), ['--server', gs.url, ...args], { stdio: ['ignore', 'ignore', 'inherit'] });
   const layers = async () => (await (await fetch(gs.url + '/api/v1/layers')).json()).layers;
