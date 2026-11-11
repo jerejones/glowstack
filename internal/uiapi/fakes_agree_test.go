@@ -5,10 +5,18 @@
 package uiapi
 
 import (
+	"bytes"
+	"log/slog"
 	"maps"
 	"slices"
 
 	"github.com/jerejones/glowstack/internal/app"
+	"github.com/jerejones/glowstack/internal/clock"
+	"github.com/jerejones/glowstack/internal/color"
+	"github.com/jerejones/glowstack/internal/journal"
+	"github.com/jerejones/glowstack/internal/output"
+	"github.com/jerejones/glowstack/internal/render"
+	"github.com/jerejones/glowstack/internal/stack"
 	"testing"
 	"time"
 )
@@ -73,7 +81,7 @@ func TestWhyAgreesWithTheFakes(t *testing.T) {
 			t.Errorf("%s: why says %d lit, dark %v; the fake shows %d", c.name, w.Lit, w.DarkStrips, c.lit)
 		}
 		if c.lit == 0 {
-			if step, cause := w.first(); step != "look" || cause != "no_light" || w.Steps[0].Title != "The look: Solid sends no light here" {
+			if step, cause := w.first(); step != "look" || cause != "no_light" || w.Steps[0].Title != "The look: Solid darkens these lights" {
 				t.Errorf("%s: %s %s %q", c.name, step, cause, w.Steps[0].Title)
 			}
 			if wt := r.whyOf("look=" + top); wt.Lit != 0 || r.houseLook(top).NotShowing == nil {
@@ -175,4 +183,80 @@ func measureNow(t testing.TB, a *app.App, u *ui) {
 	u.power.request()
 	frameAt(t, a, 1, at)
 	frameAt(t, a, 2, at.Add(25*time.Millisecond))
+}
+
+// A sample asked for in the middle of a frame (here by an observer that
+// runs before the sampler's) is taken whole from the next frame, never
+// from the one already drawn without its covered lights (review 3 of
+// WP2, M2): with two identical white looks on the porch, the top changes
+// nothing sent, so it lights nothing.
+func TestASampleIsAWholeFrame(t *testing.T) {
+	a, err := app.New(app.Options{ConfigDir: "../../examples/fictional/config", Log: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = a.Close() })
+	var u *ui
+	asked := false
+	a.OnFrame(func(clock.Frame, *render.Buffer) {
+		if u != nil && !asked {
+			asked = true
+			u.power.request()
+		}
+	})
+	u = mountedUI(t, a)
+	for _, id := range []string{"base", "top"} {
+		if _, err := a.Stack.Push(journal.API, stack.Layer{ID: id, Effect: "solid", Target: "porch",
+			Params: map[string]any{"color": "#ffffff", "fade_in": "0 s", "fade_out": "0 s"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := time.Now().Add(time.Second)
+	for k := range 4 {
+		frameAt(t, a, uint64(k+1), at.Add(time.Duration(k)*25*time.Millisecond))
+	}
+	if !asked {
+		t.Fatal("the observer did not ask")
+	}
+	w, ok := u.whyLook(u.gens.get(a), "top")
+	if !ok || w.Lit != 0 || w.Unknown != 0 {
+		t.Errorf("the top look: %d lit, %d unknown (%v)", w.Lit, w.Unknown, ok)
+	}
+	if w, _ := u.whyLook(u.gens.get(a), "base"); w.Lit != 0 {
+		t.Errorf("the base: %d lit", w.Lit)
+	}
+}
+
+// The stage's capture of a sampled frame converts each light's color as
+// Process did: with the site's dithering and power limit on, the bytes it
+// works out for the colors the stage was handed are the bytes it sent.
+func TestTheCaptureSendsWhatTheStageSent(t *testing.T) {
+	a, u, _ := powerApp(t, 4) // the large site, its limits at a quarter
+	busy(t, a)
+	var handed []color.Color
+	a.OnFrame(func(_ clock.Frame, buf *render.Buffer) {
+		if a.Observed().Sampled {
+			handed = slices.Clone(buf.Pix)
+		}
+	})
+	at := later()
+	u.power.request()
+	frameAt(t, a, 1, at)
+	frameAt(t, a, 2, at.Add(25*time.Millisecond))
+	c := a.Stage().(output.Capturer).Captured()
+	if c == nil || c.Seq != 1 || handed == nil {
+		t.Fatalf("no capture of frame 1: %+v", c)
+	}
+	var dst [4]byte
+	held := 0
+	for p := range handed {
+		got, want := c.Bytes(int32(p), handed[p], dst[:]), c.Sent(int32(p))
+		if !bytes.Equal(got, want) {
+			t.Fatalf("light %d: the capture works out %v, the stage sent %v", p, got, want)
+		}
+		if len(want) > 0 && want[0] > 0 {
+			held++
+		}
+	}
+	t.Logf("%d lights checked, %d lit", len(handed), held)
 }

@@ -274,6 +274,16 @@ func TestWhyAnOfflineController(t *testing.T) {
 	if res.lit != 0 || res.unknown != len(lp.lights) || len(h.darkStrips(res)) != 0 || steps[5].Cause != "unknown" || strings.Contains(steps[5].Text, "Dark") {
 		t.Errorf("both offline: %d lit, %d unknown, dark %v, house %q %q", res.lit, res.unknown, h.darkStrips(res), steps[5].Cause, steps[5].Text)
 	}
+	// A black look on both: the composition is dark, but what the yard
+	// shows is not known, and nothing says it stays dark (review 3, M4).
+	sc.do("look.change", "c1", map[string]any{"look": id, "settings": map[string]any{"color": "#000000"}}).must(t)
+	r.measured(1)
+	_, paths = u.houseDetail()
+	lp = paths[0]
+	_, steps, _ = read(west, east)
+	if fix := steps[1].Fix; fix == nil || strings.Contains(fix.Also, "stays dark") || !strings.Contains(fix.Also, "is not known") {
+		t.Errorf("a black look, both offline: fix %+v", fix)
+	}
 }
 
 // A look on strips that are not wired yet, on the large site: its amber

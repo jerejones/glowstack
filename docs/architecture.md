@@ -2097,9 +2097,9 @@ power step of the light path. It is the `power` topic, built in
   program: two screens, a drag through `/api/v1`, a WLED device's
   slider and a reload.
 - **E3b.3. Cost.** A sample costs the frame loop about 140 µs twice a
-  second and one atomic load on every other frame
-  (`BenchmarkSampleOnTheFrameLoop`, 230 kB in 10 allocations for the two
-  per-light slices). Computing the figures from it costs about 270 µs,
+  second and one atomic load on every other frame (230 kB in 10
+  allocations for the two per-light slices; since E3c.3 a sample's frames
+  carry more, measured by `BenchmarkFrames`). Computing the figures from it costs about 270 µs,
   once per sample (`BenchmarkPowerFigures`). A `house` built between
   samples costs what it did without them (`BenchmarkHouse`). Handing the
   scales over costs the stage one copy of a few dozen numbers a frame and
@@ -2251,71 +2251,103 @@ and on the house: `About` in `house` and `looks`, built by
   For everything else the fix is words saying what a person has to do. A
   fix is never a power command.
 - **E3c.2. What the house says is what the lights are sent.**
-  `TestWhatTheHouseSaysIsWhatTheLightsAreSent` checks the measurement
-  against an oracle that shares none of its code: whole frames rendered
-  again by the engine and the compositor at the sampled instants, with
-  each look removed in turn, and with each look replaced by opaque white
-  (white LED included) and by opaque black. 1,941 enumerated stacks on
-  `examples/fictional`: solids in every blend (over at full and half
-  strength, replace at half, add, max, multiply), black, at brightness 0
-  and at strength 0; a still chase with gaps (over nothing, and over its
-  black background), a chase with long gaps that is dark at times, a
-  breath whose top is 0, Sparkle, a gradient, a composite and a show;
-  on four places (the whole house, a zone, part of a strip, the whole
-  house but one place), two to a stack in every order and a fixed
-  sample of three, in two color schemes (disjoint and shared channels,
-  equal colors), with the dimmers at 100%, one zone at 0% and the whole
-  house at 0%. Two samples 0.7 s apart through the app's own frame
-  loop. It asserts, for every look and light, what the measurement says
-  (lit, covered or neither), `showing`, `hidden_by`, the covered cells,
-  the amber line, `/why?look`'s `lit` and `dark_strips`; for every strip
-  `/why?strip`'s `lit`, `dark_strips` and whether a step blocks; and that
-  the dimmer fix names exactly the looks a raise lights more.
-  `TestWhyAgreesWithTheFakes` checks review 1's and review 2's cases
-  (no strength, adding no light, black, multiply over red and alone, a
-  breath at 0, a still chase, black over part of a strip) against the
-  bytes the fake controllers receive; `TestWhyAnOfflineController`
-  checks that an offline controller's lights are not known and that the
-  dimmer fix promises nothing it alone feeds.
+  `TestWhatTheHouseSaysIsWhatTheLightsAreSent` holds the measurement to
+  the bytes the fake controllers receive: the app's own frame loop sends
+  through its output stage and a DDP sink to fakes on loopback, and the
+  test reads their frames. What would have been sent otherwise comes
+  from an oracle that shares none of the measurement's code: frames
+  rendered again by the engine and the compositor at the sampled
+  instants, with each look removed in turn and with each look replaced
+  by opaque white (white LED included) and by opaque black, put through
+  a fresh production output stage (`output.Pipeline`), which is first
+  checked to send what the fakes received. Dithering and the power
+  limit are off in this test, so a frame rendered again is sent exactly
+  as the app sent it. 1,517 enumerated stacks on `examples/fictional`
+  (an RGBW controller with explicit white and an RGB one that folds it):
+  solids in every blend (over at full and half strength, replace at
+  half, add, max, multiply), black, at brightness 0, at strength 0, near
+  the last step of 8 bits, the white LED alone adding; a still chase
+  with gaps (over nothing and over its black background), a chase dark
+  at times, a breath whose top is 0, Sparkle, a gradient, a composite and
+  a show; on three pairs of places, every pair of kinds in every order
+  and a fixed sample of three; dimmers at 100%, at 50%, a zone at 0% and
+  the whole house at 0%; some cases taking the top look off with a slow
+  fade and measured while it fades out, some with a fake controller
+  stopped (its frames dropped, its health not answering). It asserts for
+  every look and light what the measurement says (lit, covered or
+  neither), `showing`, `hidden_by`, the covered cells, the amber line,
+  `/why?look`'s `lit`, `unknown` and `dark_strips`; for every strip its
+  `lit` and `unknown` lights against the fakes, `dark_strips` and
+  whether a step blocks; and that the dimmer fix names exactly the looks
+  a raise lights more and calls none dark that a stopped controller
+  alone shows. `TestLitIsWhatTheFakesShow` keeps the site's dithering and
+  power limit and holds lit claims to the fakes' bytes (a light near the
+  last step, a house dimmer of 1%, a white base under the white LED on
+  an RGB controller, Sparkle). `TestTheCaptureSendsWhatTheStageSent`
+  checks that the stage's capture works out exactly the bytes it sent,
+  on the busy large site with dithering and its limits at a quarter.
+  `TestASampleIsAWholeFrame` asks for a sample in the middle of a frame.
+  `TestWhyAgreesWithTheFakes` and `TestWhyAnOfflineController` keep the
+  reviews' reproductions.
   A look on the house whose lights all stop somewhere has `not_showing`
   in `house`: the first step, its cause and the amber line ("Porch is at
-  0%", "hidden under Northern veil", "Gable east south isn't wired yet").
-
-- **E3c.3. Measured from the composition.** What `house` and `/why` say
-  about light is read from what the compositor drew, sampled by E3b's
-  sampler, twice a second (`internal/uiapi/measure.go`); nothing is
-  inferred from a look's settings or blend.
-  - **The frame loop's part.** A sample's frame is rendered with
-    `Compositor.DrawCovered`: each look is also drawn on the lights a
-    look above covers, and those colors are kept apart and never
-    blended, so the frame sent is exactly what it would be without it
-    (`TestDrawCoveredLeavesTheFrame`). An observer copies what was
-    drawn (each look's colors on its lights, as blended) and the stack's
-    ids and revisions (`app.Observed.Active`); the stage's power-limit
-    scales for that frame come at the next, as E3b's do.
+  0%", "hidden under Northern veil", "Gable east south isn't wired yet");
+  when some of its lights are on a controller that does not answer or is
+  not sent to, the line says so ("Yard isn't answering, so whether it
+  shows is not known") and never that it is dark.
+- **E3c.3. Measured from what is sent.** What `house` and `/why` say
+  about light is read from the frame handed to the sink, after every
+  output transformation, sampled by E3b's sampler twice a second
+  (`internal/uiapi/measure.go`); nothing is inferred from a look's
+  settings or blend.
+  - **One frame, whole.** `App.RequestSample` is consumed at the start
+    of a frame. That frame is rendered with `Compositor.DrawCovered`
+    (each look also drawn on the lights a look above covers, those
+    colors kept apart and never blended, so the frame sent is the same:
+    `TestDrawCoveredLeavesTheFrame`), its observers see `Sampled`, and
+    the output stage keeps an `output.Capture` of it under the frame's
+    number: the white handling of each controller, each light's power
+    class and that frame's scales, the dither error each channel started
+    the frame with, and the bytes sent. The sampler copies what the
+    compositor drew and the stack (looks fading out included) in that
+    frame, and takes the capture at the next frame only if its number is
+    that frame's. A sample asked for during a frame is taken from the
+    next.
   - **Off the frame loop**, once per sample when first read, each light
-    is composed again from those colors with `render.Blend`, as `Render`
-    composes it (a look that covers, by `render.Covers`, is drawn onto
-    nothing): once with every look, once without each look in turn, and
-    once with white and with black under each depth. On the wire (linear
-    light, 8 bits a channel, the dimmers' gain and the power limit's
-    scale applied) that gives whether each look changed the light,
-    whether the light is lit, and the light's hider.
+    is composed again from the drawn colors with `render.Blend` and the
+    compositor's covering rule (`render.Covers`): with every look,
+    without each look in turn, and with white and with black under each
+    depth; each result times the dimmers' gain is put through the
+    capture (`Capture.Bytes`: the same white handling, power scale and
+    dithering the stage applied to that frame). A look changed a light
+    when the bytes differ without it; the light is lit when the bytes it
+    was sent are not all 0; its hider is the topmost look below which
+    the bytes no longer depend on what is under it. A look that darkens
+    a light (black, a tint) changes it; the light path says so ("The
+    look: Solid darkens these lights"). Under a dimmer at 0% a light is
+    read as if that dimmer were up, and the dimmer is named as the
+    cause. The power limit's scale is the frame's: a counterfactual is
+    read with the limits as they were.
   - **The window.** Answers are read over the last four samples (two
-    seconds) that drew the stack exactly as it is now; a light is lit if
-    some sample lit it and covered if every sample covered it, so a look
-    dark at one instant of its animation is not called dark. While no
-    sample matches (a look is being dragged), a look is read from the
-    newest sample that drew it as it is; a look put on or changed since
-    reads `unknown`. A sample also marks `house`, which is published only
-    when it changed.
-  - **Cost** (busy large site, medians of five). A sample costs the
-    frame loop about 1.36 ms over its two frames (0.81 ms before:
-    `BenchmarkFrames`, sampled less plain), and 1.5 MB of copies, twice
-    a second; other frames are unchanged (`BenchmarkFrames/plain` 8.80
-    ms for two frames against 8.66 ms before; `app.BenchmarkLargeFrame`
-    within its noise). Reading a sample costs about 4.4 ms, off the frame
-    loop, once per sample (`BenchmarkMeasure`).
+    seconds) that drew the stack as it is now (looks fading out aside);
+    a light is lit if some sample lit it and covered if every sample
+    covered it. While no sample matches (a look being dragged), a look
+    is read from the newest sample that drew it as it is; a look put on
+    or changed since reads `unknown`. A look taken off and fading out
+    still lights what it lights: a strip it lights reads lit, and it can
+    be named in `hidden_by`. A sample also marks `house`, which is
+    published only when it changed.
+  - **What is not known.** A controller that does not answer or is not
+    sent to keeps whatever it last showed: its lights are `unknown`,
+    never dark and never "will light", in the house step, `dark_strips`,
+    the amber line and the dimmer fix, whatever the composition says.
+  - **Cost** (busy large site, medians of five, `BenchmarkFrames`: two
+    whole frames through the app). A sample costs the frame loop about
+    1.58 ms over its two frames (1.54 ms before the capture; 0.81 ms
+    before E3c.3), and 2.0 MB of copies, twice a second; other frames are
+    unchanged within the benchmark's noise. Reading a sample costs about
+    7.4 ms off the frame loop, once per sample (`BenchmarkMeasure`).
+    Building `house` costs about 0.8 ms, `GET /why` about 0.47 ms.
 
 ## Live map
 

@@ -171,7 +171,7 @@ func (u *ui) houseDetail() (House, []lookPath) {
 		hl, c := &h.Looks[i], cover[i]
 		lm := win.look(layers, layers[i], c.lights)
 		paths[i] = lookPath{id: hl.ID, name: hl.Name, place: hl.Place.Name, lights: c.lights,
-			at: lm.at, measured: lm.ok, brightness: hl.Brightness, strength: hl.SeeThrough.Amount}
+			at: lm.at, measured: lm.ok, darkens: lm.darkens, brightness: hl.Brightness, strength: hl.SeeThrough.Amount}
 		hl.HiddenBy = []LookName{}
 		covered := 0
 		if lm.ok {
@@ -185,18 +185,19 @@ func (u *ui) houseDetail() (House, []lookPath) {
 					hid[h] = true
 				}
 			}
-			seen := map[string]bool{}
+			// The looks that hide it, top first: on the house, or still
+			// fading out after being taken off.
 			for h, ok := range hid {
-				if ok {
-					seen[lm.hiders[h]] = true
+				if !ok {
+					continue
 				}
-			}
-			// The looks that hide it, top first.
-			for _, o := range cover[:i] {
-				if seen[o.id] {
-					hl.HiddenBy = append(hl.HiddenBy, LookName{ID: o.id, Name: o.name})
-					paths[i].hiddenBy = append(paths[i].hiddenBy, o.name)
+				hider := lm.hiders[h]
+				name := u.app.LookName(hider)
+				if j := slices.IndexFunc(cover, func(c coverLook) bool { return c.id == hider.ID }); j >= 0 {
+					name = cover[j].name
 				}
+				hl.HiddenBy = append(hl.HiddenBy, LookName{ID: hider.ID, Name: name})
+				paths[i].hiddenBy = append(paths[i].hiddenBy, name)
 			}
 			hl.Showing = showing(len(c.lights), covered)
 		} else {

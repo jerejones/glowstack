@@ -593,26 +593,9 @@ func BenchmarkPowerFigures(b *testing.B) {
 }
 
 // busy puts 12 looks on the large site's first 12 places.
-func busy(b *testing.B, a *app.App) {
+func busy(b testing.TB, a *app.App) {
 	site := buildSite(a.Current(), a.Effects)
 	for i, p := range site.Places[:12] {
 		put(b, a, "solid", map[string]any{"color": "#ffffff", "brightness": 0.5 + float64(i)/30}, p.ID)
-	}
-}
-
-// BenchmarkSampleOnTheFrameLoop is what a sample costs the frame loop, in
-// its two frames: reading the compositor, then the stage's scales. It is
-// paid twice a second; every other frame pays one atomic load.
-func BenchmarkSampleOnTheFrameLoop(b *testing.B) {
-	a, u, _ := powerApp(b, 2)
-	busy(b, a)
-	sample(b, a, u, later())
-	s := u.power
-	b.ReportAllocs()
-	b.ResetTimer()
-	for range b.N {
-		s.request()
-		s.onFrame(clock.Frame{}, nil) // the frame it is asked in
-		s.onFrame(clock.Frame{}, nil) // the next
 	}
 }

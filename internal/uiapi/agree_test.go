@@ -5,53 +5,68 @@
 package uiapi
 
 import (
+	"bytes"
 	"fmt"
+	"log/slog"
 	"maps"
-	"math"
+	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/clock"
-	"github.com/jerejones/glowstack/internal/color"
+	"github.com/jerejones/glowstack/internal/fakewled"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/output"
+	"github.com/jerejones/glowstack/internal/output/ddp"
 	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/stack"
 )
 
-// What the house topic and the light path say must be what the renderer
-// composes (reviews 1 and 2 of WP2). The app measures it from the frames
-// the frame loop draws (measure.go). This test checks that measurement
-// against an oracle that shares none of its code: whole frames rendered
-// again by the engine and the compositor, with each look removed in turn,
-// and with each look replaced by opaque white and by opaque black.
+// What the house topic and the light path say must be what the lights are
+// sent (reviews 1 to 3 of WP2). The app measures it at the last stage
+// before the sink (measure.go). This test holds that to:
 //
-// For a generated set of small stacks on the fictional site it drives the
-// app's own frame loop through two samples at two instants, then renders
-// the oracle's frames at the same instants, and asserts, for every look
-// and every light, that the look lights the light (removing it changes
-// what is sent there, and what is sent is not black) in some sample, or is
-// covered (white or black in its place sends the same) in every one, or
-// neither; and that the house's showing, hidden_by and covered cells, its
-// amber line, and /why?look's lit and dark strips agree. For every strip,
-// /why?strip's lit lights and dark strips are the lights the oracle's
-// frame sends light to, dimmers applied; and the dimmer fix names exactly
-// the looks a raise would light more.
+//   - the bytes the fake controllers receive (their frame), for what was
+//     sent: the app's own frame loop, through the output stage and a DDP
+//     sink, to fakes on loopback;
+//   - for what would have been sent otherwise, an oracle that shares none
+//     of the measurement's code: frames rendered again by the engine and
+//     the compositor at the same instants, with each look removed in
+//     turn, and with each look replaced by opaque white (white LED
+//     included) and by opaque black, put through a fresh production
+//     output stage (output.Pipeline) built from the same config. It is
+//     first checked to send what the fakes received.
+//
+// TestWhatTheHouseSaysIsWhatTheLightsAreSent turns dithering and the power
+// limit off, so a frame rendered again is sent exactly as the app sends
+// it; it asserts for every look and every light whether the look lit it
+// (removing it changes what is sent, and what is sent is lit), whether
+// looks above hid it (white or black in its place is sent the same), the
+// house's showing, hidden_by, covered cells and amber line, /why?look's
+// lit, unknown and dark strips, every strip's lit and unknown lights
+// against the fakes, and that the dimmer fix names exactly the looks a
+// raise would light more and never calls a stopped controller's look
+// dark. TestLitIsWhatTheFakesShow keeps the site's dithering and power
+// limit and holds every lit claim to the fakes' bytes.
 //
 // The looks are solids in every blend (over at full and half strength,
-// replace at half, add, max, multiply), black, at brightness 0 and at
-// strength 0; effects that light only some lights (a still chase with
-// gaps, over nothing or over its black background; Sparkle), only at some
+// replace at half, add, max, multiply), black, at brightness 0, at
+// strength 0, near the last step of 8 bits, and the white LED alone
+// adding; effects that light only some lights (a still chase with gaps,
+// over nothing and over its black background; Sparkle), only at some
 // times (a chase with long gaps), never (a breath whose top is 0), with
 // colors that vary along the strip (a gradient); a composite and a show.
-// They go on four places, two to a stack in every order, in two color
-// schemes (red, blue and white, whose channels are disjoint or shared;
-// and white, white and red, for equal colors), and in a fixed sample of
-// three; with the dimmers at 100%, one zone at 0% and the whole house at
-// 0%. Everything is enumerated, so it runs the same every time.
+// The site has an RGBW controller with explicit white and an RGB one that
+// folds white into RGB. Dimmers at 100%, at 50%, one zone at 0% and the
+// whole house at 0%. Some cases take the top look off with a slow fade
+// and are measured while it fades out; some stop a fake controller (its
+// frames dropped, its health "not answering"). Everything is enumerated.
 
 type agreeKind struct {
 	name   string
@@ -69,6 +84,8 @@ var agreeKinds = []agreeKind{
 	{"black", "solid", func(string) map[string]any { return map[string]any{"color": "#000000"} }},
 	{"zero-brightness", "solid", func(c string) map[string]any { return map[string]any{"color": c, "brightness": 0} }},
 	{"zero-strength", "solid", func(c string) map[string]any { return map[string]any{"color": c, "opacity": 0} }},
+	{"near-last-step", "solid", func(c string) map[string]any { return map[string]any{"color": c, "brightness": 0.002} }},
+	{"white-led-adds", "solid", func(string) map[string]any { return map[string]any{"color": "#000000/ff", "blend": "add"} }},
 	{"still-gaps", "chase", func(c string) map[string]any {
 		return map[string]any{"colors": []any{c}, "speed": "0 m/s", "width": "0.2 m", "spacing": "1 m", "overlay": true}
 	}},
@@ -95,7 +112,7 @@ var agreePlaces = []struct {
 	{"everything but the porch", []string{"everything"}, []string{"porch"}},
 }
 
-var agreeSchemes = [][]string{{"#ff0000", "#0000ff", "#ffffff"}, {"#ffffff", "#ffffff", "#ff0000"}}
+var agreeSchemes = [][]string{{"#ff0000", "#0000ff", "#ffffff"}, {"#ffffff", "#ffffff/ff", "#ff0000"}}
 
 type agreeLook struct{ kind, place int }
 
@@ -104,6 +121,13 @@ type agreeCase struct {
 	scheme int
 	zone   string // a zone at 0%, or ""
 	master float64
+	half   bool // every zone at 50%
+	// fadeOut takes the top look off with a slow fade after the first
+	// samples, and measures it fading out.
+	fadeOut bool
+	// stopped is a fake controller stopped: its frames dropped, its health
+	// "not answering".
+	stopped string
 }
 
 func (c agreeCase) String() string {
@@ -111,11 +135,21 @@ func (c agreeCase) String() string {
 	for i, l := range c.looks {
 		s += fmt.Sprintf("[%d %s on %s] ", i, agreeKinds[l.kind].name, agreePlaces[l.place].name)
 	}
-	return fmt.Sprintf("%scolors %v, zone 0%%: %q, house %v", s, agreeSchemes[c.scheme], c.zone, c.master)
+	s += fmt.Sprintf("colors %v, zone 0%%: %q, house %v", agreeSchemes[c.scheme], c.zone, c.master)
+	if c.half {
+		s += ", zones at 50%"
+	}
+	if c.fadeOut {
+		s += ", the top taken off fading"
+	}
+	if c.stopped != "" {
+		s += ", " + c.stopped + " stopped"
+	}
+	return s
 }
 
 func agreeCases() []agreeCase {
-	placePairs := [][2]int{{0, 0}, {0, 1}, {1, 0}, {2, 3}}
+	placePairs := [][2]int{{0, 0}, {0, 1}, {2, 3}}
 	var out []agreeCase
 	n := 0
 	for a := range agreeKinds {
@@ -123,10 +157,18 @@ func agreeCases() []agreeCase {
 			for pi, pp := range placePairs {
 				c := agreeCase{looks: []agreeLook{{a, pp[0]}, {b, pp[1]}}, scheme: (a + b + pi) % 2, master: 1}
 				switch {
-				case n%11 == 5:
+				case n%13 == 5:
 					c.master = 0
+				case n%7 == 3:
+					c.half = true
 				case n%3 == 1:
 					c.zone = "porch"
+				}
+				switch {
+				case n%17 == 2:
+					c.fadeOut = true
+				case n%19 == 4:
+					c.stopped = "yard"
 				}
 				out = append(out, c)
 				n++
@@ -135,39 +177,181 @@ func agreeCases() []agreeCase {
 	}
 	// Three to a stack: a fixed stride through every kind and place.
 	all := len(agreeKinds) * len(agreePlaces)
-	for i := 0; i < all*all*all; i += 401 {
+	for i := 0; i < all*all*all; i += 1013 {
 		x, y, z := i/(all*all), i/all%all, i%all
 		look := func(v int) agreeLook { return agreeLook{v / len(agreePlaces), v % len(agreePlaces)} }
-		out = append(out, agreeCase{looks: []agreeLook{look(x), look(y), look(z)}, scheme: i % 2, zone: []string{"", "porch"}[i%2], master: 1})
+		out = append(out, agreeCase{looks: []agreeLook{look(x), look(y), look(z)}, scheme: i % 2,
+			zone: []string{"", "porch"}[i%2], master: 1, fadeOut: i%3 == 0})
 	}
 	return out
 }
 
+// stoppable is the test's sink: the DDP sink to the fakes, which drops the
+// frames of a stopped controller and reports it not answering, as the
+// health check does once one has stopped.
+type stoppable struct {
+	*ddp.Sink
+	stopped atomic.Pointer[string]
+}
+
+func (s *stoppable) Send(f *output.Frame) error {
+	if st := s.stopped.Load(); st != nil && *st == f.ID {
+		return nil
+	}
+	return s.Sink.Send(f)
+}
+
+func (s *stoppable) Health() map[string]output.ControllerHealth {
+	yes, no := true, false
+	out := map[string]output.ControllerHealth{}
+	for _, id := range []string{"shed", "yard"} {
+		h := output.ControllerHealth{Reachable: &yes, Sending: true}
+		if st := s.stopped.Load(); st != nil && *st == id {
+			h.Reachable = &no
+		}
+		out[id] = h
+	}
+	return out
+}
+
+// agreeRig is the fictional site on a copy of its config, its frame loop
+// driven by the test, sending to fakes on loopback.
+type agreeRig struct {
+	a     *app.App
+	u     *ui
+	fakes map[string]*fakewled.Device
+	sink  *stoppable
+}
+
+func newAgreeRig(t *testing.T, dither bool) *agreeRig {
+	t.Helper()
+	cfg := t.TempDir()
+	copyTree(t, "../../examples/fictional/config", cfg)
+	if !dither {
+		// No dithering and no power limit: a frame rendered again is sent
+		// exactly as the app sends it.
+		edit := func(name string, re *regexp.Regexp, to string) {
+			p := filepath.Join(cfg, name)
+			b, err := os.ReadFile(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, re.ReplaceAll(b, []byte(to)), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		edit("glowstack.yaml", regexp.MustCompile(`dither: true`), "dither: false")
+		edit("controllers.yaml", regexp.MustCompile(`max_ma: \d+`), "max_ma: 0")
+	}
+	r := &agreeRig{fakes: map[string]*fakewled.Device{}}
+	var targets []ddp.Target
+	for _, c := range []fakewled.Config{{Name: "shed", Pixels: 604, Channels: "rgbw"}, {Name: "yard", Pixels: 480, Channels: "rgb"}} {
+		d, addr := serveFake(t, c)
+		r.fakes[c.Name] = d
+		targets = append(targets, ddp.Target{ID: c.Name, Addr: addr})
+	}
+	r.sink = &stoppable{Sink: ddp.New(targets, ddp.Options{PacketGap: -1})}
+	a, err := app.New(app.Options{ConfigDir: cfg, DataDir: t.TempDir(), Log: slog.New(slog.DiscardHandler),
+		NewSink: func(*app.App) (output.Sink, error) { return r.sink, nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = a.Close() })
+	r.a, r.u = a, mountedUI(t, a)
+	return r
+}
+
+// frame renders one frame through the app at at, taken as a sample when
+// sample is set, and waits for the fakes that are not stopped to show it.
+// It returns what each light was sent, by global id (nil for a light on a
+// stopped controller).
+func (r *agreeRig) frame(t *testing.T, seq uint64, at time.Time, sample bool) [][]byte {
+	t.Helper()
+	stopped := ""
+	if s := r.sink.stopped.Load(); s != nil {
+		stopped = *s
+	}
+	var waits []<-chan struct{}
+	for id, d := range r.fakes {
+		if id != stopped {
+			waits = append(waits, d.Shown())
+		}
+	}
+	if sample {
+		r.u.power.request()
+	}
+	if err := r.a.RenderFrame(clock.Frame{Seq: seq, Time: at, T: clock.Seconds(at), Dt: 0.025}); err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range waits {
+		select {
+		case <-w:
+		case <-time.After(5 * time.Second):
+			t.Fatal("a fake did not show the frame")
+		}
+	}
+	l := r.a.Current().Layout
+	out := make([][]byte, len(l.Pixels))
+	for _, c := range l.Controllers {
+		if c.ID == stopped {
+			continue
+		}
+		b, _ := r.fakes[c.ID].Frame()
+		ch := len(r.fakes[c.ID].Config().Channels)
+		for k := range c.Pixels {
+			if (k+1)*ch <= len(b) {
+				out[int(c.Base)+k] = b[k*ch : (k+1)*ch]
+			}
+		}
+	}
+	return out
+}
+
+func lit8(b []byte) bool { return slices.ContainsFunc(b, func(x byte) bool { return x > 0 }) }
+
 func TestWhatTheHouseSaysIsWhatTheLightsAreSent(t *testing.T) {
-	a := newSiteApp(t, "fictional")
-	u := mountedUI(t, a)
+	r := newAgreeRig(t, false)
+	a, u := r.a, r.u
 	g := u.gens.get(a)
-	n := len(g.view.Layout.Pixels)
+	v := g.view
+	n := len(v.Layout.Pixels)
 	comp := render.NewCompositor(n)
 	buf := render.NewBuffer(n)
-	// frame renders the active looks (top first) at t, with no dimmers. A
-	// look replaced for the oracle has an id of its own, so the engine
-	// builds it afresh; the others keep theirs and their revision.
-	frame := func(act []stack.Active, t time.Time) []color.Color {
-		rl := g.view.Engine.Resolve(act, nil)
-		comp.Master, comp.Gain = 1, nil
-		comp.Render(clock.Frame{T: clock.Seconds(t), Time: t, Dt: 0.025}, rl, buf)
-		return slices.Clone(buf.Pix)
+	stage, err := output.NewPipeline(v.Layout, v.Config)
+	if err != nil {
+		t.Fatal(err)
 	}
-	gains := func(master float64, zones map[string]float64) []float32 {
+	frames := output.Frames(v.Layout)
+	// oracle renders the active looks (top first) at at, with the dimmers
+	// given, through the production output stage, and returns what each
+	// light would be sent. A look replaced for the oracle has an id of its
+	// own, so the engine builds it afresh.
+	seqO := uint64(0)
+	oracle := func(act []stack.Active, at time.Time, master float32, gain []float32) [][]byte {
+		rl := v.Engine.Resolve(act, nil)
+		comp.Master, comp.Gain = master, gain
+		seqO++
+		f := clock.Frame{Seq: seqO, T: clock.Seconds(at), Time: at, Dt: 0.025}
+		comp.Render(f, rl, buf)
+		stage.Process(f, buf, frames)
+		out := make([][]byte, n)
+		for _, fr := range frames {
+			c := v.Layout.Controllers[fr.Controller]
+			for k := range c.Pixels {
+				out[int(c.Base)+k] = slices.Clone(fr.Data[k*fr.Channels : (k+1)*fr.Channels])
+			}
+		}
+		return out
+	}
+	zoneGain := func(zones map[string]float64) []float32 {
 		out := make([]float32, n)
 		for p := range out {
-			out[p] = float32(master)
+			out[p] = 1
 		}
-		for _, z := range g.view.Config.Zones {
-			if v, ok := zones[z.ID]; ok {
+		for _, z := range v.Config.Zones {
+			if lv, ok := zones[z.ID]; ok {
 				for _, p := range g.lights.zoneLights[z.ID] {
-					out[p] *= float32(v)
+					out[p] *= float32(lv)
 				}
 			}
 		}
@@ -189,10 +373,21 @@ func TestWhatTheHouseSaysIsWhatTheLightsAreSent(t *testing.T) {
 			failures++
 			t.Errorf("case %d, %v: %s", ci, c, fmt.Sprintf(format, args...))
 		}
+		r.sink.stopped.Store(nil)
 		a.Stack.Clear(journal.API)
 		start := time.Now()
 		a.Stack.Frame(start.Add(time.Hour), nil) // drops what was taken off
-		setDimmers(t, a, c.master, c.zone)
+		zones := map[string]float64{}
+		for _, z := range v.Config.Zones {
+			zones[z.ID] = 1
+			if c.half {
+				zones[z.ID] = 0.5
+			}
+			if z.ID == c.zone {
+				zones[z.ID] = 0
+			}
+		}
+		setLevels(t, a, c.master, zones)
 		for i, l := range c.looks {
 			k := agreeKinds[l.kind]
 			params := k.params(agreeSchemes[c.scheme][i])
@@ -204,79 +399,116 @@ func TestWhatTheHouseSaysIsWhatTheLightsAreSent(t *testing.T) {
 				t.Fatalf("case %d: %v", ci, err)
 			}
 		}
-		zones := map[string]float64{}
-		if c.zone != "" {
-			zones[c.zone] = 0
+		if c.stopped != "" {
+			r.sink.stopped.Store(&c.stopped)
 		}
-		gainNow := gains(c.master, zones)
-		// Two samples, at two instants 0.7 s apart, through the app's
-		// own frame loop.
 		times := []time.Time{start.Add(time.Second), start.Add(1700 * time.Millisecond)}
+		if c.fadeOut {
+			// The first samples see the whole stack; then the top look is
+			// taken off with a ten-second fade, and the samples that count
+			// are taken while it fades out.
+			for _, at := range times {
+				seq++
+				r.frame(t, seq, at, true)
+				seq++
+				r.frame(t, seq, at.Add(25*time.Millisecond), false)
+			}
+			top := a.Stack.List()[0]
+			if _, err := a.Stack.Edit(journal.API, top.ID, func(l *stack.Layer) { l.Params["fade_out"] = "10 s" }); err != nil {
+				t.Fatal(err)
+			}
+			if err := a.Stack.Remove(journal.API, top.ID); err != nil {
+				t.Fatal(err)
+			}
+			times = []time.Time{start.Add(3 * time.Second), start.Add(3700 * time.Millisecond)}
+		}
+		master32 := float32(c.master)
+		gainNow := zoneGain(zones)
+		gainAt := func(gain []float32, master float32, p int32) float32 { return master * gain[p] }
+		// The gain a light is read at: as it is, but under a dimmer at 0%
+		// as if that dimmer were up (the light path names the dimmer).
+		readZones := maps.Clone(zones)
+		for id, lv := range readZones {
+			if lv == 0 {
+				readZones[id] = 1
+			}
+		}
+		readMaster := master32
+		if readMaster == 0 {
+			readMaster = 1
+		}
+		readGain := zoneGain(readZones)
+		var sent [][][]byte // per sample, per light: what the fakes received
 		var actives [][]stack.Active
-		var scales [][]float32 // the power limit's scale per light, per sample
 		for _, at := range times {
-			u.power.request()
 			seq++
-			if err := a.RenderFrame(clock.Frame{Seq: seq, Time: at, T: clock.Seconds(at), Dt: 0.025}); err != nil {
-				t.Fatal(err)
-			}
+			sent = append(sent, r.frame(t, seq, at, true))
 			actives = append(actives, slices.Clone(a.Observed().Active))
-			sc := make([]float32, n)
-			for p := range sc {
-				sc[p] = 1
-			}
-			if ls, ok := a.Stage().(output.LightScaler); ok {
-				if s := ls.LightScales(); len(s.Class) == n {
-					for p := range sc {
-						sc[p] = s.Scale[s.Class[p]]
-					}
-				}
-			}
-			scales = append(scales, sc)
 			seq++
-			later := at.Add(25 * time.Millisecond)
-			if err := a.RenderFrame(clock.Frame{Seq: seq, Time: later, T: clock.Seconds(later), Dt: 0.025}); err != nil {
-				t.Fatal(err)
-			}
+			r.frame(t, seq, at.Add(25*time.Millisecond), false)
 		}
 		h, paths := u.houseDetail()
 		layers := a.Stack.List()
-		// The oracle, per sample and per look.
-		type oracle struct {
-			full        []color.Color
-			without     [][]color.Color
-			white, dark [][]color.Color
+		// The oracle, per sample: what each light would be sent with every
+		// look, without each, and with each in white and in black, at the
+		// gain it is read at.
+		type oracleSample struct {
+			fullRead    [][]byte
+			without     map[string][][]byte
+			white, dark map[string][][]byte
 		}
-		var or []oracle
+		var or []oracleSample
 		for s, act := range actives {
-			o := oracle{full: frame(act, times[s])}
+			o := oracleSample{without: map[string][][]byte{}, white: map[string][][]byte{}, dark: map[string][][]byte{}}
+			o.fullRead = oracle(act, times[s], readMaster, readGain)
+			// The oracle sends what the fakes received.
+			asIs := oracle(act, times[s], master32, gainNow)
+			for p := range asIs {
+				if sent[s][p] != nil && !bytes.Equal(sent[s][p], asIs[p]) {
+					fail("sample %d, light %d: the fake has %v, the oracle %v", s, p, sent[s][p], asIs[p])
+					break
+				}
+			}
 			for i := range act {
-				o.without = append(o.without, frame(slices.Delete(slices.Clone(act), i, i+1), times[s]))
+				id := act[i].ID
+				o.without[id] = oracle(slices.Delete(slices.Clone(act), i, i+1), times[s], readMaster, readGain)
 				w, d := slices.Clone(act), slices.Clone(act)
 				w[i].Layer, d[i].Layer = solid(w[i].Layer, "#ffffff/ff"), solid(d[i].Layer, "#000000")
-				w[i].ID, d[i].ID = "oracle-white-"+w[i].ID, "oracle-black-"+d[i].ID
-				o.white, o.dark = append(o.white, frame(w, times[s])), append(o.dark, frame(d, times[s]))
+				w[i].ID, d[i].ID = "oracle-white-"+id, "oracle-black-"+id
+				o.white[id], o.dark[id] = oracle(w, times[s], readMaster, readGain), oracle(d, times[s], readMaster, readGain)
 			}
 			or = append(or, o)
 		}
+		stoppedLight := func(p int32) bool {
+			si := g.lights.strip[p]
+			return si >= 0 && c.stopped != "" && g.site.Controllers[g.site.Strips[si].Controller].ID == c.stopped
+		}
+		// lights reports whether look id lit light p in some sample: removing
+		// it changes what is sent there (read at the gain the light path
+		// reads it at), and what is sent there is lit.
+		lights := func(id string, p int32) bool {
+			for _, o := range or {
+				if !bytes.Equal(o.fullRead[p], o.without[id][p]) && lit8(o.fullRead[p]) {
+					return true
+				}
+			}
+			return false
+		}
 		for i, l := range layers {
-			pix, _ := g.view.Engine.Pixels(&l)
+			pix, _ := v.Engine.Pixels(&l)
 			lp := paths[i]
 			if lp.id != l.ID || !lp.measured {
 				fail("look %d is not measured", i)
 				continue
 			}
-			lightsBy := 0
+			lightsBy, unknown := 0, 0
 			stripLit := map[int32]bool{}
 			want := make([]uint8, len(pix))
 			coveredN := 0
 			for k, p := range pix {
-				lit, hidden := false, true
-				for s, o := range or {
-					if oDiffers(o.full[p], o.without[i][p]) && sentAt(o.full[p], gainNow[p], scales[s][p]) {
-						lit = true
-					}
-					if oDiffers(o.white[i][p], o.dark[i][p]) {
+				lit, hidden := lights(l.ID, p), true
+				for _, o := range or {
+					if !bytes.Equal(o.white[l.ID][p], o.dark[l.ID][p]) {
 						hidden = false
 					}
 				}
@@ -290,11 +522,16 @@ func TestWhatTheHouseSaysIsWhatTheLightsAreSent(t *testing.T) {
 					want[k] = atNoLight
 				}
 				s := g.lights.strip[p]
-				if lit && gainNow[p] > 0 {
+				switch {
+				case stoppedLight(p):
+					unknown++
+				case lit && gainAt(gainNow, master32, p) > 0:
 					lightsBy++
 					stripLit[s] = true
-				} else if _, ok := stripLit[s]; !ok {
-					stripLit[s] = false
+				default:
+					if _, ok := stripLit[s]; !ok {
+						stripLit[s] = false
+					}
 				}
 			}
 			for k := range want {
@@ -317,9 +554,12 @@ func TestWhatTheHouseSaysIsWhatTheLightsAreSent(t *testing.T) {
 			if (hl.NotShowing == nil) != (lightsBy > 0) {
 				fail("look %d: not showing %+v, and it lights %d lights", i, hl.NotShowing, lightsBy)
 			}
+			if hl.NotShowing != nil && unknown > 0 && hl.NotShowing.Step != stepControllers {
+				fail("look %d: %d of its lights not known, and its line is %+v", i, unknown, hl.NotShowing)
+			}
 			w, _ := u.whyLookIn(g, h, paths, l.ID)
-			if w.Lit != lightsBy {
-				fail("look %d: why says %d lit, the oracle %d", i, w.Lit, lightsBy)
+			if w.Lit != lightsBy || w.Unknown != unknown {
+				fail("look %d: why says %d lit, %d unknown; the oracle %d lit, %d unknown", i, w.Lit, w.Unknown, lightsBy, unknown)
 			}
 			var dark []string
 			for si, st := range g.site.Strips {
@@ -333,31 +573,36 @@ func TestWhatTheHouseSaysIsWhatTheLightsAreSent(t *testing.T) {
 			for _, st := range w.Steps {
 				checkFix(t, st)
 			}
-			// The dimmer fix lights exactly the looks it says.
+			// The dimmer fix names exactly the looks a raise would light
+			// more, and never calls a look dark that a stopped controller
+			// alone could show.
 			if fix := w.Steps[1].Fix; fix != nil && fix.Command == "dimmer.raise" {
 				rs := u.raiseFor(liveView{a}, lp.lights, l.ID)
-				master, after := c.master, maps.Clone(zones)
+				masterAfter, after := master32, maps.Clone(zones)
 				for _, ch := range rs.changes {
 					if ch.Zone == "" {
-						master = ch.Level
+						masterAfter = float32(ch.Level)
 					} else {
 						after[ch.Zone] = ch.Level
 					}
 				}
-				gainAfter := gains(master, after)
+				gainAfter := zoneGain(after)
 				var grew []string
-				selfGrew := false
+				selfGrew, selfUnknown := false, false
 				for j, lj := range layers {
-					pj, _ := g.view.Engine.Pixels(&lj)
+					pj, _ := v.Engine.Pixels(&lj)
 					more := false
 					for _, p := range pj {
-						if gainNow[p] > 0 || gainAfter[p] == 0 {
+						if gainAt(gainNow, master32, p) > 0 || gainAt(gainAfter, masterAfter, p) == 0 {
 							continue
 						}
-						for s, o := range or {
-							if oDiffers(o.full[p], o.without[j][p]) && sentAt(o.full[p], gainAfter[p], scales[s][p]) {
-								more = true
+						switch {
+						case stoppedLight(p):
+							if j == i {
+								selfUnknown = true
 							}
+						case lights(lj.ID, p):
+							more = true
 						}
 					}
 					if more && j == i {
@@ -376,78 +621,126 @@ func TestWhatTheHouseSaysIsWhatTheLightsAreSent(t *testing.T) {
 				if nothing := strings.HasPrefix(fix.Also, "Lights nothing"); nothing != (!selfGrew && len(grew) == 0) {
 					fail("look %d: the fix says %q; it lights this look %v, others %v", i, fix.Also, selfGrew, grew)
 				}
+				if selfUnknown && !selfGrew && strings.Contains(fix.Also, lp.name+" stays dark") {
+					fail("look %d: the fix calls it dark on a stopped controller: %q", i, fix.Also)
+				}
 			}
 		}
 		for si, s := range g.site.Strips {
-			lit := 0
+			lit, unknown := 0, 0
 			for p := s.First; p <= s.Last; p++ {
-				for s, o := range or {
-					if oSends(o.full[p].Scale(gainNow[p] * scales[s][p])) {
+				if stoppedLight(p) {
+					unknown++
+					continue
+				}
+				for i := range sent {
+					if lit8(sent[i][p]) {
 						lit++
 						break
 					}
 				}
 			}
 			w, _ := u.whyStripIn(g, h, paths, si)
-			if w.Lit != lit {
-				fail("strip %s: why says %d lit, the oracle %d", s.ID, w.Lit, lit)
+			if w.Lit != lit || w.Unknown != unknown {
+				fail("strip %s: why says %d lit, %d unknown; the fakes %d lit, %d unknown", s.ID, w.Lit, w.Unknown, lit, unknown)
 			}
-			if (len(w.DarkStrips) == 1) != (lit == 0) {
-				fail("strip %s: dark strips %v with %d lit", s.ID, w.DarkStrips, lit)
+			if (len(w.DarkStrips) == 1) != (lit == 0 && unknown == 0) {
+				fail("strip %s: dark strips %v with %d lit, %d unknown", s.ID, w.DarkStrips, lit, unknown)
 			}
 			if (w.First < 0) != (lit == w.Lights) {
 				fail("strip %s: first blocking step %d with %d of %d lit", s.ID, w.First, lit, w.Lights)
 			}
 		}
 	}
-	setDimmers(t, a, 1, "")
 	t.Logf("%d stacks", len(cases))
 }
 
-// setDimmers sets the whole house to master and every zone to 100%, but
-// zone, which is set to 0%.
-func setDimmers(t *testing.T, a *app.App, master float64, zone string) {
+// With the site's dithering and power limit, every lit claim is the fakes'
+// bytes: a light near the last step of 8 bits is lit in the frames that
+// dither it up, at a whole-house dimmer of 1% too, and a white base under
+// the white LED adding (folded into RGB on this RGB controller) changes
+// nothing sent.
+func TestLitIsWhatTheFakesShow(t *testing.T) {
+	r := newAgreeRig(t, true)
+	a, u := r.a, r.u
+	g := u.gens.get(a)
+	seq := uint64(0)
+	si := slices.IndexFunc(g.site.Strips, func(s Strip) bool { return s.ID == "porch" })
+	st := g.site.Strips[si]
+	for ci, c := range []struct {
+		looks  []map[string]any // bottom first
+		master float64
+	}{
+		{[]map[string]any{{"effect": "solid", "color": "#ffffff", "brightness": 0.001}}, 1},
+		{[]map[string]any{{"effect": "solid", "color": "#ffffff", "brightness": 0.01}}, 1},
+		{[]map[string]any{{"effect": "solid", "color": "#ffffff"}}, 0.01},
+		{[]map[string]any{{"effect": "solid", "color": "#ffffff"}, {"effect": "solid", "color": "#000000/ff", "blend": "add"}}, 1},
+		{[]map[string]any{{"effect": "sparkle", "color": "#ffffff", "density": "5 /m/s"}}, 1},
+	} {
+		a.Stack.Clear(journal.API)
+		start := time.Now()
+		a.Stack.Frame(start.Add(time.Hour), nil)
+		setLevels(t, a, c.master, nil)
+		for _, l := range c.looks {
+			l = maps.Clone(l)
+			effect := l["effect"].(string)
+			delete(l, "effect")
+			l["fade_in"], l["fade_out"] = "0 s", "0 s"
+			if _, err := a.Stack.Push(journal.API, stack.Layer{Effect: effect, Params: l, Target: "porch"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var sent [][][]byte
+		for k := range measureWindow {
+			at := start.Add(time.Duration(k+1) * 500 * time.Millisecond)
+			seq++
+			sent = append(sent, r.frame(t, seq, at, true))
+			seq++
+			r.frame(t, seq, at.Add(25*time.Millisecond), false)
+		}
+		h, paths := u.houseDetail()
+		lit := 0
+		for p := st.First; p <= st.Last; p++ {
+			for i := range sent {
+				if lit8(sent[i][p]) {
+					lit++
+					break
+				}
+			}
+		}
+		w, _ := u.whyStripIn(g, h, paths, si)
+		if w.Lit != lit {
+			t.Errorf("case %d: why says %d lit; the fakes %d", ci, w.Lit, lit)
+		}
+		if lit > 0 && len(c.looks) == 1 && h.Looks[0].NotShowing != nil {
+			t.Errorf("case %d: the fakes show %d lit, and the look reads %+v", ci, lit, h.Looks[0].NotShowing)
+		}
+		if len(c.looks) == 2 {
+			// The base changes nothing the RGB controller is sent: it lights
+			// nothing.
+			if base := paths[1]; slices.Contains(base.at, atNothing) {
+				t.Errorf("case %d: the white base under the white LED reads as lighting", ci)
+			}
+		}
+		t.Logf("case %d: %d of %d lit", ci, lit, st.Lights)
+	}
+	setLevels(t, a, 1, nil)
+}
+
+// setLevels sets the whole house to master and each zone in zones to its
+// level, every other zone to 100%.
+func setLevels(t *testing.T, a *app.App, master float64, zones map[string]float64) {
 	t.Helper()
 	if err := a.SetMaster(journal.API, master); err != nil {
 		t.Fatal(err)
 	}
 	for _, z := range a.Current().Config.Zones {
-		v := 1.0
-		if z.ID == zone {
-			v = 0
+		lv, ok := zones[z.ID]
+		if !ok {
+			lv = 1
 		}
-		if err := a.SetZoneBrightness(journal.API, z.ID, v); err != nil {
+		if err := a.SetZoneBrightness(journal.API, z.ID, lv); err != nil {
 			t.Fatal(err)
 		}
 	}
-}
-
-// The oracle's own reading of a color: what the output stage sends, linear
-// light in 8 bits a channel, before its dithering.
-func oByte(v float32) int {
-	switch {
-	case !(v > 0):
-		return 0
-	case v >= 1:
-		return 255
-	}
-	return int(math.Round(float64(v) * 255))
-}
-
-func oSends(c color.Color) bool {
-	return oByte(c.R) > 0 || oByte(c.G) > 0 || oByte(c.B) > 0 || oByte(c.W) > 0
-}
-
-func oDiffers(a, b color.Color) bool {
-	return oByte(a.R) != oByte(b.R) || oByte(a.G) != oByte(b.G) || oByte(a.B) != oByte(b.B) || oByte(a.W) != oByte(b.W)
-}
-
-// sentAt reports whether a light of color c sends light with the dimmers'
-// gain and the power limit's scale; under a dimmer at 0%, whether it would
-// before the dimmers (the light path names the dimmer).
-func sentAt(c color.Color, gain, scale float32) bool {
-	if gain == 0 {
-		return oSends(c)
-	}
-	return oSends(c.Scale(gain * scale))
 }
