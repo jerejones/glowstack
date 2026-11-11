@@ -45,11 +45,12 @@ const ROUTES = () => [
   ['looks', 'Looks', 'Looks'],
   ['looks?for=porch', 'Looks', 'Looks'],
   ['try?look=hearth-glow&on=porch', 'Not on the house yet', 'Trying on'],
-  ['look/1', 'Adjust', 'Adjust'],
-  // No look 1 is on: the phone's settings screens say so; the studio's are placeholders.
+  // No look 1 is on: Adjust, Eyes up and the settings screens say so on the phone; the studio's are placeholders.
+  ['look/1', 'That look is no longer on', 'Adjust'],
+  ['look/1/time', 'That look is no longer on', 'Stays on'],
   ['look/1/more', 'That look is no longer on', 'More settings'],
   ['look/1/setting?name=see-through', 'That look is no longer on', 'See-through'],
-  ['look/1/eyes-up', 'Eyes up', 'Eyes up'],
+  ['look/1/eyes-up', 'That look is no longer on', 'Eyes up'],
   ['dimmers', 'Dimmers', 'Dimmers'],
   // Look 1 is not on: the light path says so (P8). A strip's names it.
   ['why/look/1', 'That look is no longer on', 'Why is it dark?'],
@@ -107,10 +108,10 @@ test('every path answers in both shells, with its own heading and title', { skip
           assert.deepEqual(restFonts(seen.requests), [], 'a first load fetches no rest file');
           assert.equal(await page.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth), true, 'no sideways scroll');
           // Nothing links to a screen that is not built: every link goes to Tonight, Looks, a try-on, a
-          // place, a light, the list of places, the light path or the studio.
+          // place, a light, the list of places, the light path, a look's Adjust or the studio.
           // The skip link goes to this page's own #main, so it is left out.
           const links = await page.$$eval('a[href]', (as) => as.filter((a) => !a.hash).map((a) => new URL(a.href).pathname));
-          for (const href of links) assert.match(href, /^\/v2\/((looks|try|places)|(place|light|why\/look|why\/strip)\/[^/]+|look\/[^/]+\/place)?$/, `a link to ${href}`);
+          for (const href of links) assert.match(href, /^\/v2\/((looks|try|places)|(place|light|why\/look|why\/strip|look)\/[^/]+|look\/[^/]+\/place)?$/, `a link to ${href}`);
           // Everything the route draws is inside the gate, and the gate is live: the screen and any open sheet.
           const gated = await page.evaluate(() =>
             [...document.querySelectorAll('main, dialog[open] h2')].map((e) => {
@@ -150,12 +151,16 @@ test('the phone has its tab bar; the desktop its top bar and a skip link', { ski
   } finally {
     await phone.ctx.close();
   }
-  const task = await open(PHONE, 'look/1');
+  // A look that is on, so Adjust is drawn (with none, it says the look is no longer on).
+  const on = await (await fetch(gs.url + '/api/v1/layers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ effect: 'solid', target: 'porch' }) })).json();
+  const task = await open(PHONE, `look/${on.id}`);
   try {
+    await task.page.getByRole('slider').first().waitFor();
     assert.equal(await task.page.getByRole('navigation').count(), 0, 'a task screen has the column to itself');
     assert.equal(await task.page.getByRole('button', { name: 'Close' }).count(), 1);
   } finally {
     await task.ctx.close();
+    await fetch(`${gs.url}/api/v1/layers/${on.id}`, { method: 'DELETE' });
   }
   const desk = await open(DESK, 'workshop');
   try {
@@ -316,8 +321,10 @@ test('a sheet or task screen opened from a link closes to its parent', { skip },
     await page.goto(`${gs.url}/v2/look/${id}/more`);
     await page.getByRole('button', { name: 'Close' }).click();
     await page.waitForURL(`**/v2/look/${id}`);
+    // Adjust, titled with the look's name.
+    await page.getByRole('slider').first().waitFor();
+    assert.equal(await page.locator('main h1').innerText(), 'Solid');
     await fetch(`${gs.url}/api/v1/layers/${id}`, { method: 'DELETE' });
-    assert.equal(await page.locator('main h1').innerText(), 'Adjust');
   } finally {
     await ctx.close();
   }

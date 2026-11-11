@@ -119,8 +119,10 @@ test('a five-band look is edited from end to end on a phone', { skip }, async ()
   const page = await browser.newPage(PHONE);
   const seen = watch(page);
   try {
-    await page.goto(`${gs.url}/v2/look/${id}/more`);
-    await page.getByRole('button', { name: /^Bands/ }).click();
+    // Bands is one of this look's main settings: its row is on Adjust (WP6), not More settings.
+    await page.goto(`${gs.url}/v2/look/${id}`);
+    // The setting's own row (the look is called Bands too, and its title opens the places).
+    await page.locator('[data-setting="bands"]').getByRole('button', { name: /^Bands/ }).click();
     await page.getByText('5 bands, left to right').waitFor();
     assert.match(new URL(page.url()).search, /name=bands/);
     assert.equal(await page.locator('main h1').innerText(), 'Bands');
@@ -225,7 +227,8 @@ test('See-through: each row writes what it says, and the house, its row and the 
       const more = await browser.newPage(PHONE);
       const seen = [watch(list), watch(more)];
       try {
-        await more.goto(`${gs.url}/v2/look/${id}/more`);
+        // See-through's row is Adjust's (WP6): More settings leaves out what Adjust shows.
+        await more.goto(`${gs.url}/v2/look/${id}`);
         const row = more.getByRole('button', { name: /^See-through/ });
         await row.waitFor();
         await list.goto(`${gs.url}/v2/look/${id}/setting?name=see-through`);
@@ -358,18 +361,20 @@ test('one undo takes back the whole settings visit, across More settings and the
   const { id } = await put({ effect: 'solid', target: 'porch', params: { color: '#ff0000', brightness: 0.5 } });
   const page = await browser.newPage(PHONE);
   try {
-    await page.goto(`${gs.url}/v2/look/${id}/more`);
-    const strip = page.getByRole('slider', { name: 'Brightness' });
+    // Brightness and the color are Adjust's (WP6); the wheel behind the last swatch opens Color's own screen.
+    await page.goto(`${gs.url}/v2/look/${id}`);
+    const strip = page.getByRole('slider', { name: /^Brightness of/ });
     await strip.focus();
     await page.keyboard.press('ArrowRight');
     await until(async () => (await layer(id)).params.brightness === 0.51, 'brightness 51%');
-    await page.getByRole('button', { name: /^Color/ }).tap();
+    await page.getByRole('button', { name: 'Any color: the wheel' }).tap();
     await page.locator('main h1', { hasText: 'Color' }).waitFor();
     await page.getByRole('radio', { name: 'Green' }).tap();
     await until(async () => (await layer(id)).params.color === '#00ff40', 'green');
     await page.getByRole('button', { name: 'Close' }).tap();
-    await page.locator('main h1', { hasText: 'More settings' }).waitFor();
-    const undo = await page.evaluate(() => window.glowstack.send('undo', {}));
+    await page.getByRole('slider', { name: /^Brightness of/ }).waitFor();
+    // Undo names the step the screen shows (decision 19).
+    const undo = await page.evaluate(() => window.glowstack.send('undo', { step: window.glowstack.mine()?.undo_step ?? '' }));
     assert.equal(undo.kind, 'done', JSON.stringify(undo));
     const p = await until(async () => {
       const q = (await layer(id)).params;
@@ -379,13 +384,13 @@ test('one undo takes back the whole settings visit, across More settings and the
     // A new visit is a new step: leave, come back, change, undo: only that.
     await page.goto(`${gs.url}/v2/`);
     const sent = changes(page);
-    await page.goto(`${gs.url}/v2/look/${id}/more`);
-    await page.getByRole('slider', { name: 'Brightness' }).focus();
+    await page.goto(`${gs.url}/v2/look/${id}`);
+    await page.getByRole('slider', { name: /^Brightness of/ }).focus();
     await page.keyboard.press('ArrowLeft');
     await until(async () => (await layer(id)).params.brightness === 0.49, 'brightness 49%');
     await page.waitForTimeout(300);
     assert.equal(sent.length, 1, 'one key, one change: its end is the same value and is not sent again (it could land after an undo)');
-    const second = await page.evaluate(() => window.glowstack.send('undo', {}));
+    const second = await page.evaluate(() => window.glowstack.send('undo', { step: window.glowstack.mine()?.undo_step ?? '' }));
     assert.equal(second.kind, 'done', JSON.stringify(second));
     await until(async () => (await layer(id)).params.brightness === 0.5, `back to 50% (undo said ${JSON.stringify(second)})`);
   } finally {
@@ -421,7 +426,8 @@ test('a slider held near its end does not run away: its scale is the gesture\'s 
   const { id } = await put({ effect: 'bands', target: 'porch', params: { bands: FIVE, speed: '0.1 m/s' } });
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   try {
-    await page.goto(`${gs.url}/v2/look/${id}/more`);
+    // Speed is one of this look's main settings: on Adjust (WP6).
+    await page.goto(`${gs.url}/v2/look/${id}`);
     const speed = page.getByRole('slider', { name: 'Speed' });
     await speed.waitFor();
     const release = await dragTo(page, speed, 0.5, 0.85, 12);
@@ -440,7 +446,11 @@ test('Bursts go to the house only when the drag ends; another setting goes as it
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   try {
     const sent = changes(page);
-    await page.goto(`${gs.url}/v2/look/${id}/more`);
+    // Bursts and Speed are wherever this look's main settings put them: Adjust, or More settings.
+    await page.goto(`${gs.url}/v2/look/${id}`);
+    await page.getByRole('slider', { name: /^Brightness of/ }).waitFor();
+    await page.waitForTimeout(300);
+    if ((await page.getByRole('slider', { name: 'Bursts' }).count()) === 0) await page.goto(`${gs.url}/v2/look/${id}/more`);
     const bursts = page.getByRole('slider', { name: 'Bursts' });
     await bursts.scrollIntoViewIfNeeded();
     const release = await dragTo(page, bursts, 0.1, 0.6, 4);
@@ -449,8 +459,9 @@ test('Bursts go to the house only when the drag ends; another setting goes as it
     await release();
     await until(() => sent.filter((s) => 'rate' in s).length === 1, 'one change, on release');
     await until(async () => (await layer(id)).params.rate === sent.find((s) => 'rate' in s).rate, 'and the house has it');
-    // An anchored setting (Speed) goes as it moves, and its last value on release.
+    // An anchored setting (Speed) goes as it moves, and its last value on release. It may be on the other screen.
     const speed = page.getByRole('slider', { name: 'Speed' });
+    if ((await speed.count()) === 0) await page.goto(page.url().endsWith('/more') ? `${gs.url}/v2/look/${id}` : `${gs.url}/v2/look/${id}/more`);
     await speed.scrollIntoViewIfNeeded();
     const r2 = await dragTo(page, speed, 0.5, 0.7, 0);
     await page.waitForTimeout(300);
@@ -608,7 +619,8 @@ test('a release and at once away: the last value is on the house; a drag cut by 
   const page = await ctx.newPage();
   try {
     const sent = changes(page);
-    await page.goto(`${gs.url}/v2/look/${id}/more`);
+    // Speed is one of this look's main settings: on Adjust (WP6).
+    await page.goto(`${gs.url}/v2/look/${id}`);
     const speed = page.getByRole('slider', { name: 'Speed' });
     await speed.waitFor();
     let release = await dragTo(page, speed, 0.5, 0.9, 0);
@@ -618,7 +630,7 @@ test('a release and at once away: the last value is on the house; a drag cut by 
     await until(async () => (await layer(id)).params.speed === last.speed, `the last value, ${last.speed}, is on the house`);
 
     // A drag under way when the link goes: nothing more is sent, not when it is back, not on the release.
-    await page.goto(`${gs.url}/v2/look/${id}/more`);
+    await page.goto(`${gs.url}/v2/look/${id}`);
     await speed.waitFor();
     release = await dragTo(page, speed, 0.5, 0.6, 0);
     await page.waitForTimeout(200);

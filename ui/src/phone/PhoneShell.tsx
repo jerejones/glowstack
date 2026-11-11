@@ -12,7 +12,8 @@
 // comes after the screen in reading order, so the screen is the first
 // thing the keyboard and a screen reader reach.
 
-import { Suspense, useEffect } from 'react';
+import { Suspense, useEffect, type ReactNode } from 'react';
+import { useTopic } from '../api/useTopic.ts';
 import { later, preload } from './later.ts';
 import { Button } from 'react-aria-components';
 import { ConnectionBar, GateRegion } from '../app/LightsGate.tsx';
@@ -59,6 +60,12 @@ const pictureFor = (shape: Kind) => (shape === 'tonight' ? <HouseStage shell="ph
 function parentMatch(m: Match): Match | null {
   const route = ROUTES.find((r) => r.path === m.route.parent);
   return route ? { route, params: m.params, query: {} } : null;
+}
+
+/** IfOn draws its children only while the look is on the house: a sheet over a look that is not on does not open (Adjust says so). */
+function IfOn({ look, children }: { look: string; children: ReactNode }) {
+  const house = useTopic('house');
+  return house?.looks?.some((l) => l.id === look) ? children : null;
 }
 
 /** NotLoaded is a screen whose code could not be fetched: it says so, and the tabs still work. */
@@ -142,13 +149,15 @@ export function PhoneShell({ loc }: { loc: Location }) {
             </Suspense>
           );
           sheet = (
-            <Suspense fallback={null}>
-              <Sheet title={page.heading} onClose={close}>
-                <Suspense fallback={<Shape kind="list" />}>
-                  <StaysOnRows id={id} />
-                </Suspense>
-              </Sheet>
-            </Suspense>
+            <IfOn look={id}>
+              <Suspense fallback={null}>
+                <Sheet title={page.heading} onClose={close}>
+                  <Suspense fallback={<Shape kind="list" />}>
+                    <StaysOnRows id={id} />
+                  </Suspense>
+                </Sheet>
+              </Suspense>
+            </IfOn>
           );
           break;
         }
