@@ -62,9 +62,11 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     await page.getByText('Reconnecting to Glowstack…', { exact: false }).first().waitFor({ timeout: 15_000 });
     await page.waitForSelector('[data-house][data-link="lost"]');
     assert.equal(await undo.isDisabled(), true, 'Undo is off while the server is gone');
-    // Moving between screens still works.
-    await page.getByRole('link', { name: 'Looks' }).last().click();
+    // Moving between screens still works, a screen loaded after the first paint included: it was
+    // fetched while the server answered, so opening it now does not wait on one that cannot.
+    await page.getByRole('link', { name: 'Looks', exact: true }).last().click();
     await page.waitForURL(/\/looks$/);
+    await page.locator('main h1').filter({ hasText: 'Looks' }).waitFor();
     await page.getByRole('link', { name: 'Tonight' }).last().click();
     await page.waitForURL((u) => u.pathname.endsWith('/v2/'));
 

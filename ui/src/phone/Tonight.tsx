@@ -18,7 +18,8 @@
 // and follows them live, whoever made the change. While the topics have
 // not come, the screen is its own shape in gray.
 
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
+import { later } from './later.ts';
 import { useLink } from '../api/connection.ts';
 import { useUndo } from '../api/client.ts';
 import type { HouseLook, LibraryLook } from '../api/types.gen.ts';
@@ -43,7 +44,7 @@ import { cx } from '../styles/cx.ts';
 
 // The dialog Undo asks with loads only when it is needed: Tonight is the first load.
 // Undo is drawn only once there is something to undo, so it loads then: Tonight is the first load.
-const UndoButton = lazy(() => import('./UndoButton.tsx').then((m) => ({ default: m.UndoButton })));
+const UndoButton = later(() => import('./UndoButton.tsx').then((m) => m.UndoButton), () => null);
 
 /** useNow is the time of day, again every 15 s: enough for "9 min left". */
 function useNow(): number {

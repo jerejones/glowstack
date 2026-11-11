@@ -12,7 +12,8 @@
 // comes after the screen in reading order, so the screen is the first
 // thing the keyboard and a screen reader reach.
 
-import { lazy, Suspense } from 'react';
+import { Suspense, useEffect } from 'react';
+import { later, preload } from './later.ts';
 import { Button } from 'react-aria-components';
 import { ConnectionBar, GateRegion } from '../app/LightsGate.tsx';
 import { closeTo, type Location } from '../app/router.ts';
@@ -34,10 +35,10 @@ import { cx } from '../styles/cx.ts';
 // Tonight and the shell are the first load (plan 3.4: at most 200 kB with
 // the fonts); the other screens load when they are first opened, as their
 // own shapes in gray meanwhile.
-const Looks = lazy(() => import('./Looks.tsx').then((m) => ({ default: m.Looks })));
-const TryOnScreen = lazy(() => import('./TryOn.tsx').then((m) => ({ default: m.TryOnScreen })));
-const TimeRows = lazy(() => import('./TryOn.tsx').then((m) => ({ default: m.TimeRows })));
-const PlacePicker = lazy(() => import('./PlacePicker.tsx').then((m) => ({ default: m.PlacePicker })));
+const Looks = later(() => import('./Looks.tsx').then((m) => m.Looks), NotLoaded);
+const TryOnScreen = later(() => import('./TryOn.tsx').then((m) => m.TryOnScreen), NotLoaded);
+const TimeRows = later(() => import('./TryOn.tsx').then((m) => m.TimeRows), NotLoaded);
+const PlacePicker = later(() => import('./PlacePicker.tsx').then((m) => m.PlacePicker), NotLoaded);
 
 /** parentMatch is the route a sheet sits over, with the sheet's parameters. */
 /** The live picture of the house, on the screens whose shape has it: Tonight, and Tonight under its sheets. */
@@ -48,7 +49,13 @@ function parentMatch(m: Match): Match | null {
   return route ? { route, params: m.params, query: {} } : null;
 }
 
+/** NotLoaded is a screen whose code could not be fetched: it says so, and the tabs still work. */
+function NotLoaded() {
+  return <p className={cx(text.b, styles.sheetLine)}>{WORDS.notLoaded}</p>;
+}
+
 export function PhoneShell({ loc }: { loc: Location }) {
+  useEffect(() => preload(), []);
   const page = usePage(loc, 'phone');
   useScreenChange(pageKey(page, loc), pageTitle(page), loc);
 
