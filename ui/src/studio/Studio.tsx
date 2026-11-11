@@ -23,7 +23,6 @@
 //     waiting; otherwise the newest look being tried on.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
-import { Button as AriaButton } from 'react-aria-components';
 import { act } from '../api/client.ts';
 import { useMine } from '../api/mine.ts';
 import type { LibraryLook, Site } from '../api/types.gen.ts';
@@ -39,6 +38,7 @@ import { pathTo, type Match } from '../app/routes.ts';
 import { Heading } from '../app/Screens.tsx';
 import { useSeed } from '../app/useSeed.ts';
 import { useSite } from '../app/useSite.ts';
+import { HoldChip } from '../kit/HoldChip.tsx';
 import { Notice } from '../kit/Notes.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { holdHint } from './keys.ts';
@@ -64,27 +64,6 @@ function placeFor(site: Site, strip: number | null): string | null {
   const s = site.strips?.[strip];
   if (!s) return null;
   return s.ladder?.find((r) => !r.strip)?.place ?? s.place ?? null;
-}
-
-/** The chip on the house: hold to see what is on now. Its Space cap shows only while Space held does that (rule 4). */
-function HoldChip({ cap }: { cap: boolean }) {
-  return (
-    <AriaButton
-      className={cx(text.m, styles.hold)}
-      onPressStart={() => studio.setHolding(true)}
-      onPressEnd={() => studio.setHolding(false)}
-      data-hold
-    >
-      {cap ? (
-        <kbd className={cx(text.m, styles.kbd)} data-cap="space">
-          {WORDS.space}
-        </kbd>
-      ) : (
-        <Icon name="hand" size={18} />
-      )}
-      {WORDS.holdToSee}
-    </AriaButton>
-  );
 }
 
 export default function Studio({ match, title }: { match: Match; title: string }) {
@@ -255,7 +234,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
           />
           {waiting && (
             <div className={styles.holdRow}>
-              <HoldChip cap={cap} />
+              <HoldChip cap={cap} onHold={(on) => studio.setHolding(on)} />
             </div>
           )}
           {(startError || seed.error) && (

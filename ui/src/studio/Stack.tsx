@@ -26,15 +26,13 @@
 // technology.
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Button as AriaButton } from 'react-aria-components';
 import { loadSprite, restColors, thumbKey, type RGB, type ThumbOf } from '../api/thumbs.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { percent } from '../app/tonight.ts';
 import { Button } from '../kit/Button.tsx';
-import { defined, Reasoned, useGated } from '../kit/control.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { Ribbon } from '../kit/Ribbon.tsx';
-import { Tag } from '../kit/Notes.tsx';
+import { StackRow } from '../kit/StackRow.tsx';
 import { vars } from '../styles/vars.ts';
 import type { Cell, KeyMark, Model, Picture, ResultCell, Row } from './stack.ts';
 import { nextZoneStart, pillCounts } from './stack.ts';
@@ -121,46 +119,6 @@ function ResultPic({ cell, colors }: { cell: ResultCell; colors: RGB[] }) {
     <span className={cx(styles.cell, styles.res, cell.mark === 'hatched' && styles.hatched, cell.mark === 'ghost' && styles.ghost)} data-mark={cell.mark}>
       {cell.mark !== 'hatched' && <Ribbon colors={colors} round={false} fill height={36} />}
     </span>
-  );
-}
-
-/** A look's row: its button chooses it (its settings open in the panel). */
-function RowName({ row, chosen, onChoose, onHover }: { row: Row; chosen: boolean; onChoose: (r: Row) => void; onHover: (r: Row | null) => void }) {
-  const { isDisabled, reason, report, guard } = useGated({});
-  const editing = row.edit !== null;
-  return (
-    <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
-      {(describedBy) => (
-        <AriaButton
-          className={cx(styles.name, chosen && styles.chosen)}
-          isDisabled={isDisabled}
-          data-row={row.key}
-          aria-label={WORDS.rowSays(row.name, row.percent, row.place, row.sheer)}
-          {...(chosen ? { 'aria-current': 'true' as const } : {})}
-          {...defined({ 'aria-describedby': describedBy, onPress: report(() => onChoose(row)) })}
-          onHoverStart={() => onHover(row)}
-          onHoverEnd={() => onHover(null)}
-        >
-          <span className={styles.line1}>
-            <span className={cx(text.m, styles.lookName)}>
-              {row.name}
-              {row.sheer && (
-                <>
-                  {' '}
-                  <Tag>{WORDS.seeThrough}</Tag>
-                </>
-              )}
-            </span>
-            <span className={cx(text.m, styles.pct, editing && styles.cool)}>{row.percent}%</span>
-          </span>
-          <span className={cx(text.m, styles.place, editing && styles.cool)}>
-            {row.place}
-            {row.until && ` · ${row.until}`}
-          </span>
-          {editing && <span className={cx(text.m, styles.note)}>{WORDS.editWaiting}</span>}
-        </AriaButton>
-      )}
-    </Reasoned>
   );
 }
 
@@ -305,7 +263,18 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot }
               return [
                 head,
                 <div key={`n-${r.key}`} className={styles.nameCell} data-row-name={r.key}>
-                  <RowName row={r} chosen={chosen !== null && chosen === r.id} onChoose={onChoose} onHover={hoverRow} />
+                  <StackRow
+                    name={r.name}
+                    percent={r.percent}
+                    place={r.until ? `${r.place} · ${r.until}` : r.place}
+                    sheer={r.sheer}
+                    editing={r.edit !== null}
+                    chosen={chosen !== null && chosen === r.id}
+                    label={WORDS.rowSays(r.name, r.percent, r.place, r.sheer)}
+                    rowKey={r.key}
+                    onPress={() => onChoose(r)}
+                    onHover={(on) => hoverRow(on ? r : null)}
+                  />
                 </div>,
                 ...r.cells.map((cell, ci) => (
                   <div key={`${r.key}-${ci}`} className={cx(styles.slot, hot === ci && styles.hot)} style={vars({ '--gc': String(gridCol(ci)) })} aria-hidden="true" onPointerEnter={() => hover(ci)} data-cell={`${r.key}:${cols[ci]?.place}`}>

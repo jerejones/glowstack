@@ -29,6 +29,8 @@ import { Ladder } from './Ladder.tsx';
 import { ChoiceList } from './ChoiceList.tsx';
 import { Ribbon } from './Ribbon.tsx';
 import { ListRow } from './ListRow.tsx';
+import { StackRow } from './StackRow.tsx';
+import { HoldChip } from './HoldChip.tsx';
 import { TextField } from './TextField.tsx';
 import { ContextLine, Notice, Tag } from './Notes.tsx';
 import { AddRow, ProgressRing, Skeleton, Tile } from './Parts.tsx';
@@ -462,6 +464,30 @@ function Rows() {
         <ListRow name="Stays on" value="Until I take it off" picture={<Icon name="clock" />} onPress={heard(() => {})} />
         <ListRow name="See-through" sub="Plum dusk shows through it" value="On" picture={<Icon name="layers" />} onPress={heard(() => {})} />
       </div>
+      <States
+        name="Row in the stack"
+        sub="Desk: choosing it opens its settings"
+        cells={[
+          { state: 'rest', children: <StackRow name="Plum dusk" percent={80} place="Shed, Porch rail" label="Plum dusk, 80%, on Shed, Porch rail" onPress={heard(() => {})} /> },
+          { state: 'hover', children: <StackRow name="Plum dusk" percent={80} place="Shed, Porch rail" label="Plum dusk, 80%, on Shed, Porch rail" demo="hover" /> },
+          { state: 'pressed', children: <StackRow name="Plum dusk" percent={80} place="Shed, Porch rail" label="Plum dusk, 80%, on Shed, Porch rail" demo="pressed" /> },
+          { state: 'focus', note: 'Chosen, and the keyboard on it', children: <StackRow name="Plum dusk" percent={80} place="Shed, Porch rail" label="Plum dusk, 80%, on Shed, Porch rail" chosen demo="focus" /> },
+          { state: 'disabled', children: <StackRow name="Plum dusk" percent={80} place="Shed, Porch rail" label="Plum dusk, 80%, on Shed, Porch rail" disabled="Wait for the house to answer." /> },
+          { state: 'loading', note: 'An edit waiting, see-through, a long name', children: <StackRow name="Lanterns drifting past the far cart gate" percent={40} place="Fence, except All gates" sheer editing label="Lanterns drifting past the far cart gate, 40%, on Fence, except All gates, see-through" onPress={heard(() => {})} /> },
+        ]}
+      />
+      <States
+        name="Hold to see what's on now"
+        sub="Desk, on the house while trying on"
+        cells={[
+          // Holding changes no value and no light: it shows the house's own frames while held, so nothing is heard.
+          { state: 'rest', note: 'Space does it from here', children: <HoldChip cap onHold={() => {}} /> },
+          { state: 'hover', children: <HoldChip demo="hover" /> },
+          { state: 'pressed', children: <HoldChip demo="pressed" /> },
+          { state: 'focus', note: 'On the chip, Space presses it', children: <HoldChip demo="focus" onHold={() => {}} /> },
+          { state: 'disabled', children: <HoldChip disabled="Nothing is being tried on" /> },
+        ]}
+      />
       <States
         name="Text field"
         sub="Search, a number"
