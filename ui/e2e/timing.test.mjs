@@ -136,19 +136,56 @@ test('review 4: a resume onto a dead link, pongs from before the pause in the ba
     await cdp.send('Debugger.resume');
     const t0 = Date.now();
     await o.page.evaluate(() => document.dispatchEvent(new Event('resume')));
-    // Sample through the drain: never live, never a stamp.
-    while (since(t0) < Math.min(15, (chunks + 1) * 1.75)) {
+    // Sample through the whole drain, Lost or not: never live, never a stamp.
+    let lost = null;
+    while (since(t0) < (chunks + 1) * 1.75 + 0.5) {
       assert.notEqual(await gate(o.page), 'true', `the gate opened ${since(t0)} s after the resume`);
       assert.equal(await stamp(o.page), null);
-      if (await bar(o.page).count()) break;
+      if (lost === null && (await bar(o.page).count())) lost = since(t0);
       await o.page.waitForTimeout(200);
     }
-    const lost = await lostWithin(o.page, t0, 4);
+    assert.ok(lost !== null, 'Lost during the drain');
     t.diagnostic(`never live; Lost ${lost} s after the resume, ${chunks} held chunks draining`);
     assert.ok(lost <= 2.5, `Lost ${lost} s after the resume`);
     await nothingSent(o);
     await refused(o.page, before);
     await cdp.detach();
+  } finally {
+    await o.close();
+  }
+});
+
+// The floor, alone: a pong to a ping sent just before an uncertainty,
+// young enough that the 3 s limit alone would count it, arrives after the
+// uncertainty. Only the floor keeps the gate shut.
+test('a young pong from before an uncertainty, arriving after it, does not open the gate', { skip }, async () => {
+  const o = await open();
+  try {
+    const before = await stamp(o.page);
+    const tBefore = Date.now();
+    o.px.hold();
+    for (const until = Date.now() + 5000; !/"type":"pong"/.test(o.px.held()); ) {
+      assert.ok(Date.now() < until, 'no pong was held in 5 s');
+      await o.page.waitForTimeout(20);
+    }
+    // The page's ping after the uncertainty must not reach the hub, or its
+    // pong would open the gate by right: the page's side drops first.
+    o.px.dropUp();
+    await o.page.evaluate(() => document.dispatchEvent(new Event('resume')));
+    assert.equal(await stamp(o.page), null, 'the uncertainty shuts the gate');
+    const t0 = Date.now();
+    const chunks = o.px.release(30); // the held pong, under a second old, arrives now
+    assert.ok(chunks >= 1);
+    while (since(t0) < 2) {
+      assert.notEqual(await gate(o.page), 'true', `the gate opened on a pong from before the uncertainty, ${since(t0)} s on`);
+      assert.equal(await stamp(o.page), null);
+      await o.page.waitForTimeout(50);
+    }
+    await lostWithin(o.page, t0, 4);
+    await nothingSent(o);
+    // The hub admits a stamp for 4 s after its pong: past that, refused.
+    await new Promise((ok) => setTimeout(ok, Math.max(0, 4200 - (Date.now() - tBefore))));
+    await refused(o.page, before);
   } finally {
     await o.close();
   }

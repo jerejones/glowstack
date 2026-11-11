@@ -290,6 +290,27 @@ test('a resume onto a dead link, with pongs to older pings buffered: the gate ne
   assert.ok(lost <= CHECKING_MS, `Lost ${lost} ms later`);
 });
 
+test('the floor: a young pong to a ping from before an uncertainty does not open the gate', async () => {
+  const r = rig();
+  await r.settle();
+  const s = r.sockets[0]!;
+  r.up(s);
+  r.run(WATCHDOG_MS, () => (r.answer(s), false));
+  r.run(PING_MS); // a ping goes out; its pong has not come yet
+  const young = s.pings.at(-1)!;
+  assert.ok(young.n > s.answered);
+  r.conn.wake(); // an uncertainty: the floor rises past that ping
+  r.tick(100);
+  // Its pong arrives now, well inside GATE_MS of its sending: without the
+  // floor it would open the gate.
+  s.onmessage!({ data: JSON.stringify({ type: 'pong', n: young.n, at: 1_000_000 + r.now() }) });
+  assert.equal(r.store.getSnapshot().status.kind, 'checking');
+  assert.equal(r.conn.stamp(), null);
+  // A pong to the ping sent at the uncertainty does open it.
+  r.answer(s);
+  assert.equal(r.store.getSnapshot().status.kind, 'open');
+});
+
 test('a healthy 8 s pause: Checking, then open after one round trip, never Lost', async () => {
   const r = rig();
   await r.settle();

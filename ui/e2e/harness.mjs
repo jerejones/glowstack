@@ -135,6 +135,7 @@ export async function proxy(target, prefix) {
   const tunnels = new Set();
   let frozen = false;
   let holding = false;
+  let upDead = false; // page-to-server dropped
   let held = []; // server-to-page chunks kept while holding: [to, bytes]
   let delayMs = 0;
   server.on('upgrade', (req, socket, head) => {
@@ -152,7 +153,7 @@ export async function proxy(target, prefix) {
       // holding, what the server sends is kept, in order, for release.
       // With a delay, each chunk goes that much later, in order.
       const pass = (from, to, down) => from.on('data', (b) => {
-        if (frozen) return;
+        if (frozen || (!down && upDead)) return;
         if (down && holding) { held.push([to, b]); return; }
         if (delayMs) { setTimeout(() => { if (!to.destroyed) to.write(b); }, delayMs); return; }
         to.write(b);
@@ -174,6 +175,8 @@ export async function proxy(target, prefix) {
     thaw: () => { frozen = false; },
     /** hold keeps what the server sends, in order, without passing it on. */
     hold: () => { holding = true; },
+    /** dropUp drops what the page sends from now on, and closes nothing. */
+    dropUp: () => { upDead = true; },
     /** held is what hold has kept, as text (a server's WebSocket frames are not masked). */
     held: () => Buffer.concat(held.map(([, b]) => b)).toString('latin1'),
     /**
