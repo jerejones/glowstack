@@ -32,9 +32,14 @@ const (
 	topicDimmers  = "dimmers"
 	topicLooks    = "looks"
 	topicPresence = "presence"
+	topicPower    = "power"
 )
 
-var allTopics = []string{topicServer, topicHouse, topicStrips, topicDimmers, topicLooks, topicPresence}
+var allTopics = []string{topicServer, topicHouse, topicStrips, topicDimmers, topicLooks, topicPresence, topicPower}
+
+// eventTopics are the topics an event can change: all but power, which
+// only a power sample changes (decision E3b.2).
+var eventTopics = allTopics[:len(allTopics)-1]
 
 // presenceFor is how long a source that changed something counts as here.
 const presenceFor = 10 * time.Minute
@@ -57,6 +62,8 @@ func (u *ui) buildTopic(name string) any {
 		return u.library()
 	case topicPresence:
 		return u.presence()
+	case topicPower:
+		return u.powerTopic()
 	}
 	return nil
 }
