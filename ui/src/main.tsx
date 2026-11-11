@@ -76,8 +76,9 @@ provideCommands(commands, () => connection.stamp());
 // (WORDS.restartedUndo, restartedPending), shown by the screens that send
 // (api/client.ts).
 store.subscribe(() => {
-  const boot = store.getSnapshot().topics.server?.boot;
-  if (boot) booted(boot);
+  const { topics } = store.getSnapshot();
+  const boot = topics.server?.boot;
+  if (boot) booted(boot, topics.mine?.undo ?? null);
 });
 
 // For diagnostics and the end-to-end tests: what a command would be

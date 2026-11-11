@@ -5,9 +5,11 @@
 // The try-on, shrunk: leave the trying-on screen and the try-on stays, as
 // a cool bar above the tabs ("Trying on Northern veil · Put on"), the way a music
 // app keeps the current song. It is never lost and never applied by
-// accident: the bar opens the try-on, where Put on is.
+// accident: the bar opens the try-on, where Put on is. A try-on lost
+// with the session (a restart) is said here, by name, until dismissed.
 
-import { useMine } from '../api/mine.ts';
+import { useLostTryOn, useMine } from '../api/mine.ts';
+import { IconButton } from '../kit/IconButton.tsx';
 import { Link } from '../app/Link.tsx';
 import { pathTo } from '../app/routes.ts';
 import { Icon } from '../kit/Icon.tsx';
@@ -18,8 +20,20 @@ import { cx } from '../styles/cx.ts';
 
 export function TryOnBar() {
   const mine = useMine();
+  const lost = useLostTryOn();
   const looks = mine?.tryon?.looks ?? [];
   const first = looks[0];
+  if (!first && lost.name) {
+    return (
+      <div className={styles.slot} role="status">
+        <p className={cx(text.b, styles.lost)}>
+          <Icon name="alert" size={18} />
+          <span className={styles.words}>{WORDS.tryOnLostNamed(lost.name)}</span>
+          <IconButton icon="x" label={WORDS.dismiss} onPress={lost.dismiss} />
+        </p>
+      </div>
+    );
+  }
   if (!first) return null;
   const name = looks.length > 1 ? `${first.name} and ${looks.length - 1} more` : first.name;
   return (

@@ -34,15 +34,23 @@ export function provideCommands(c: Commands, stamp: () => Freshness | null): voi
   stampNow = stamp;
 }
 
-/** booted tells the commands the server's boot; a restart leaves Undo with nothing and says so. */
-export function booted(boot: string): void {
+/** Whether the server last said this screen had a step to undo (mine.undo), so a reload of the tab knows too. */
+let undoSeen = false;
+
+/**
+ * booted tells the commands the server's boot, with what this screen's
+ * Undo says now; a restart leaves Undo with nothing and says so.
+ */
+export function booted(boot: string, undoNow: string | null): void {
   const r = cmds?.booted(boot) ?? null;
-  if (!r) return;
-  lastRestart = r;
-  if (r.hadUndo && !restarted) {
-    restarted = true;
-    changed();
+  if (r) {
+    lastRestart = r;
+    if ((r.hadUndo || undoSeen) && !restarted) {
+      restarted = true;
+      changed();
+    }
   }
+  undoSeen = undoNow !== null;
 }
 
 /** restart is what the screen was left with by the last restart, or null. */

@@ -52,3 +52,16 @@
   gap: var(--space-4);
   font-weight: var(--weight-semibold);
 }
+
+/* A try-on lost with the session: the red line, with a way to dismiss it. */
+.lost {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  margin: 0;
+  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-16);
+  border-radius: var(--radius-14);
+  border: 1px solid var(--bad-line); /* not text: the red line's edge */
+  background: linear-gradient(var(--bad-bg), var(--bad-bg)), var(--bg);
+  color: var(--t1);
+}

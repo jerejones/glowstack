@@ -33,12 +33,12 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
-import { heardSince, press, restart, send } from '../api/client.ts';
+import { heardSince, press, send } from '../api/client.ts';
 import { newest, type Outcome } from '../api/commands.ts';
 import { useLink } from '../api/connection.ts';
-import { useMine } from '../api/mine.ts';
+import { useLostTryOn, useMine } from '../api/mine.ts';
 import type { TryOnLook } from '../api/types.gen.ts';
-import { useConnection, useTopic } from '../api/useTopic.ts';
+import { useTopic } from '../api/useTopic.ts';
 import { HouseStage } from '../app/HouseStage.tsx';
 import { useLights } from '../app/LightsGate.tsx';
 import { Link } from '../app/Link.tsx';
@@ -141,7 +141,7 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
   const site = useSite();
   const server = useTopic('server');
   const link = useLink();
-  const { sessionLost } = useConnection();
+  const lostTryOn = useLostTryOn();
   const seed = useSeed(query);
   const [held, setHeld] = useState(false);
   const [timeOpen, setTimeOpen] = useState(false);
@@ -217,12 +217,12 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
   }
 
   if (!tryon || !look) {
-    const lost = sessionLost || put.kind === 'restarted' || restart() !== null;
+    const lost = put.kind === 'restarted' || lostTryOn.name !== null;
     return (
       <div className={styles.screen}>
         {top}
         <div className={styles.nothing}>
-          {seed.error ? <Notice tone="bad">{seed.error}</Notice> : lost ? <Notice tone="bad">{put.kind === 'restarted' ? WORDS.restartedPending : WORDS.tryOnLost}</Notice> : null}
+          {seed.error ? <Notice tone="bad">{seed.error}</Notice> : lost ? <Notice tone="bad">{put.kind === 'restarted' ? WORDS.restartedPending : WORDS.tryOnLostNamed(lostTryOn.name ?? '')}</Notice> : null}
           <h2 className={cx(text.d2, styles.nothingTitle)}>{WORDS.nothingTriedOn}</h2>
           <p className={cx(text.b, styles.nothingLine)}>{WORDS.nothingTriedOnWhy}</p>
           <Link to={pathTo('looks')} className={cx(text.b, styles.seeAll)}>
