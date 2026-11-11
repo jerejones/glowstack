@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-package uiapi
+package claim
 
 import (
 	"bytes"
@@ -10,8 +10,8 @@ import (
 	"sync"
 
 	"github.com/jerejones/glowstack/internal/app"
-	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/color"
+	"github.com/jerejones/glowstack/internal/layout"
 	"github.com/jerejones/glowstack/internal/output"
 	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/stack"
@@ -35,16 +35,31 @@ import (
 //     color no longer depends on anything under it (its hider).
 //
 // "showing", what hides a look, the covered cells, a look's amber line and
-// the light path read these, over the last measureWindow samples in which
-// the look was the same (its id and revision): a light counts as lit when
-// some sample lit it, and as covered when every sample covered it. No
-// answer is inferred from a look's settings or blend. A look put on or
-// changed since the last sample is not measured yet: it reads "unknown"
-// until the next sample (at most half a second).
+// the light path read these, over the last WindowSize samples drawn at the
+// house version they answer for: a light counts as lit when some sample
+// lit it, and as covered when every sample covered it. No answer is
+// inferred from a look's settings or blend. A snapshot enters the record
+// only with the output stage's capture of its frame (Store.Add): measured
+// means a frame is behind it. After any change, until the next sample (at
+// most half a second), the answer is not known.
 
-// measureWindow is how many samples, at most, a look's answers are read
+// WindowSize is how many samples, at most, a look's answers are read
 // over: two seconds at the reread's cadence.
-const measureWindow = 4
+const WindowSize = 4
+
+// What stops a light at a look's step, per light of the look.
+const (
+	// AtLit: the look lit the light in some sample.
+	AtLit uint8 = iota
+	// AtCovered: a look above hid it in every sample.
+	AtCovered
+	// AtNoLight: the look sent no light there.
+	AtNoLight
+	// AtNoLook: no look is on the light (a strip's reading).
+	AtNoLook
+	// AtUnmeasured: no sample has measured the look as it is now.
+	AtUnmeasured
+)
 
 // Flags of one look's entry on one light.
 const (
@@ -52,10 +67,14 @@ const (
 	entryLights
 )
 
-// drawnSnap is what the sampler copies on the frame loop: the stack the
+// Snap is what the sampler copies on the frame loop: the stack the
 // frame was drawn from and what each look was drawn with.
-type drawnSnap struct {
+type Snap struct {
 	n      int
+	seq    uint64
+	gen    uint64
+	ver    app.HouseVersion // the house version the frame was drawn at
+	layout *layout.Layout
 	stack  []stackRef // top first
 	layers []drawnLayer
 	gain   []float32 // the dimmers' gain per light; nil for 1
@@ -68,11 +87,6 @@ type drawnSnap struct {
 	// frame (white handling, the power limit, dithering) and the bytes it
 	// sent; nil when the stage does not keep one.
 	capture *output.Capture
-	// active and frame are the stack as the frame resolved it (fades and
-	// all) and the frame itself: with capture's copy of the stage, what a
-	// command's promise is worked out from (App.Sent, promise.go).
-	active []stack.Active
-	frame  clock.Frame
 }
 
 // stackRef is one look of the stack as the frame drew it.
@@ -85,19 +99,50 @@ type stackRef struct {
 
 // drawnLayer is one look as the compositor drew it.
 type drawnLayer struct {
-	look  int16 // index in drawnSnap.stack; -1 for one it does not list
+	look  int16 // index in Snap.stack; -1 for one it does not list
 	blend string
 	op    float32
 	pix   []int32
 	col   []color.Color
 }
 
-// snapDrawn copies what the observed frame drew. It runs on the frame
-// loop, only in a sample's frame: two allocations of the drawn colors and
-// lights, and the stack's ids.
-func snapDrawn(o app.Observed, gain []float32) *drawnSnap {
-	s := &drawnSnap{n: len(o.Layout.Pixels), gain: gain, stack: make([]stackRef, len(o.Active)),
-		active: slices.Clone(o.Active), frame: o.Frame}
+// NewSnap copies what the observed frame of a drew, with the dimmers'
+// gains the compositor drew it at and, under a dimmer at 0%, the gains
+// with that dimmer up (App.GainsFor). It runs on the frame loop, only in a
+// sample's frame (o.Sampled): two allocations of the drawn colors and
+// lights, and the stack's ids. The output stage's capture of the same
+// frame is attached when the stage has sent it (Attach).
+func NewSnap(a *app.App, o app.Observed) *Snap {
+	if !o.Sampled || o.Compositor == nil || o.Layout == nil {
+		return nil
+	}
+	n := len(o.Layout.Pixels)
+	gain := make([]float32, n)
+	o.Compositor.Gains(gain)
+	s := &Snap{n: n, seq: o.Seq, gen: o.Gen, ver: o.Version, layout: o.Layout, gain: gain, stack: make([]stackRef, len(o.Active))}
+	// The gains with every dimmer at 0% lifted to 100%, the others as
+	// they are: what a light under a dimmer at 0% is read at.
+	b := a.Brightness()
+	lift, zones := b.Master == 0, map[string]float64{}
+	for id, lv := range b.Zones {
+		if lv == 0 {
+			zones[id], lift = 1, true
+		}
+	}
+	if lift {
+		master := b.Master
+		if master == 0 {
+			master = 1
+		}
+		gm, gz := a.GainsFor(master, zones)
+		s.lifted = make([]float32, n)
+		for g := range s.lifted {
+			s.lifted[g] = gm
+			if gz != nil {
+				s.lifted[g] *= gz[g]
+			}
+		}
+	}
 	idx := make(map[string]int16, len(o.Active))
 	for i, a := range o.Active {
 		s.stack[i] = stackRef{id: a.ID, rev: a.Revision, removing: a.Removing, layer: a.Layer}
@@ -119,8 +164,19 @@ func snapDrawn(o app.Observed, gain []float32) *drawnSnap {
 	return s
 }
 
-// measureSample is one sample, read light by light.
-type measureSample struct {
+// Attach gives the snapshot the output stage's capture of its frame: only
+// one of that very frame (its number and layout), that holds what was
+// sent. It reports whether it did.
+func (s *Snap) Attach(c *output.Capture) bool {
+	if s == nil || !c.Valid() || c.Seq != s.seq || c.Layout != s.layout {
+		return false
+	}
+	s.capture = c
+	return true
+}
+
+// Sample is one sample, read light by light.
+type Sample struct {
 	stack []stackRef
 	// start is, per light, where its entries begin in look and flag (the
 	// next light's start is where they end); the entries are top first.
@@ -133,7 +189,7 @@ type measureSample struct {
 	// The sample's own data, kept to read a light again at another gain:
 	// the snapshot, each entry's color, its layer in snap.layers and
 	// whether it covers.
-	snap     *drawnSnap
+	snap     *Snap
 	cols     []color.Color
 	layer    []int32
 	covering []bool
@@ -154,9 +210,9 @@ type measureSample struct {
 
 // measure reads a snapshot light by light. It is the off-loop half of a
 // sample, run once when first asked.
-func (s *drawnSnap) measure() *measureSample {
+func (s *Snap) measure() *Sample {
 	n := s.n
-	m := &measureSample{snap: s, stack: s.stack, start: make([]int32, n+1), hider: make([]int16, n),
+	m := &Sample{snap: s, stack: s.stack, start: make([]int32, n+1), hider: make([]int16, n),
 		litPre: make([]bool, n), litPost: make([]bool, n), powerDark: make([]bool, n)}
 	for _, L := range s.layers {
 		for _, p := range L.pix {
@@ -200,7 +256,6 @@ func (s *drawnSnap) measure() *measureSample {
 		}
 		set[p/64] |= 1 << (p % 64)
 	}
-	var buf [4]byte
 	var scratch []int32
 	for p := 0; p < n; p++ {
 		m.hider[p] = -1
@@ -221,12 +276,9 @@ func (s *drawnSnap) measure() *measureSample {
 				read = s.lifted[p]
 			}
 		}
-		// What the light was sent: the stage's bytes for that frame.
-		if s.capture != nil {
-			m.litPost[p] = nonzero(s.capture.Sent(int32(p)))
-		} else {
-			m.litPost[p] = nonzero(m.send(int32(p), m.compose(int32(p), -1, -1, color.Color{}), g, true, buf[:]))
-		}
+		// What the light was sent: the stage's bytes for that frame (a
+		// snapshot is measured only with its capture, Store.Add).
+		m.litPost[p] = nonzero(s.capture.Sent(int32(p)))
 		r := m.read(int32(p), read, false, scratch[:0])
 		scratch = r.changed
 		m.powerDark[p] = r.powerDark
@@ -265,7 +317,7 @@ type lightRead struct {
 // to depth (exclusive; -1 for all), leaving out skip, as Render does: an
 // entry that covers (render.Covers) is drawn onto nothing, and nothing
 // under it counts.
-func (m *measureSample) compose(p, skip, depth int32, in color.Color) color.Color {
+func (m *Sample) compose(p, skip, depth int32, in color.Color) color.Color {
 	from, to := m.start[p], m.start[p+1]
 	if depth >= 0 {
 		to = from + depth
@@ -289,18 +341,13 @@ func (m *measureSample) compose(p, skip, depth int32, in color.Color) color.Colo
 
 // send is what light p would be sent for the composed color c and the
 // dimmers' gain g, through the stage's own conversion of the sampled
-// frame (with or without its power limit); without a capture, each
-// channel rounded to 8 bits.
-func (m *measureSample) send(p int32, c color.Color, g float32, limited bool, dst []byte) []byte {
+// frame (with or without its power limit).
+func (m *Sample) send(p int32, c color.Color, g float32, limited bool, dst []byte) []byte {
 	c = c.Scale(g)
-	switch {
-	case m.snap.capture != nil && limited:
+	if limited {
 		return m.snap.capture.Bytes(p, c, dst)
-	case m.snap.capture != nil:
-		return m.snap.capture.Unlimited(p, c, dst)
 	}
-	dst[0], dst[1], dst[2], dst[3] = wire(c.R), wire(c.G), wire(c.B), wire(c.W)
-	return dst[:4]
+	return m.snap.capture.Unlimited(p, c, dst)
 }
 
 // read reads light p at the dimmers' gain g: composed with every look and
@@ -308,7 +355,7 @@ func (m *measureSample) send(p int32, c color.Color, g float32, limited bool, ds
 // frame's conversion. Where the power limit's scale alone makes the light
 // black, it is read without it, and powerDark is set. unlimited reads
 // without the limit throughout.
-func (m *measureSample) read(p int32, g float32, unlimited bool, changed []int32) lightRead {
+func (m *Sample) read(p int32, g float32, unlimited bool, changed []int32) lightRead {
 	r := lightRead{hider: -1, changed: changed}
 	from, to := m.start[p], m.start[p+1]
 	if from == to {
@@ -318,7 +365,7 @@ func (m *measureSample) read(p int32, g float32, unlimited bool, changed []int32
 	out := m.compose(p, -1, -1, color.Color{})
 	limited := !unlimited
 	sent := m.send(p, out, g, limited, outBytes[:])
-	if limited && !nonzero(sent) && m.snap.capture != nil && m.snap.capture.Held(p) {
+	if limited && !nonzero(sent) && m.snap.capture.Held(p) {
 		if nonzero(m.send(p, out, g, false, bufA[:])) {
 			r.powerDark, limited = true, false
 			sent = m.send(p, out, g, false, outBytes[:])
@@ -360,24 +407,6 @@ func (m *measureSample) read(p int32, g float32, unlimited bool, changed []int32
 	return r
 }
 
-// lightsAt reports whether look (its index in the sample's stack) would
-// light p were the dimmers' gain there g: removing it would change what
-// is sent, and what is sent would be lit, through the frame's conversion
-// with its power limit. It is how a change of dimmers not yet made is
-// read (the dimmer fix).
-func (m *measureSample) lightsAt(p int32, look int16, g float32) bool {
-	r := m.read(p, g, false, nil)
-	if !r.lit || r.powerDark {
-		return false
-	}
-	for _, k := range r.changed {
-		if m.look[k] == look {
-			return true
-		}
-	}
-	return false
-}
-
 func nonzero(b []byte) bool { return slices.ContainsFunc(b, func(x byte) bool { return x > 0 }) }
 
 // sends reports whether a composed color sends any light: some channel is
@@ -406,7 +435,7 @@ func differs(a, b color.Color) bool {
 
 // indexOf is the look's index in the sample's stack when the sample drew
 // it as it is now (same id and revision), else -1.
-func (m *measureSample) indexOf(l stack.Layer) int16 {
+func (m *Sample) indexOf(l stack.Layer) int16 {
 	for i, r := range m.stack {
 		if r.id == l.ID {
 			if r.rev == l.Revision && !r.removing {
@@ -418,77 +447,43 @@ func (m *measureSample) indexOf(l stack.Layer) int16 {
 	return -1
 }
 
-// sameStack reports whether the sample drew exactly the looks now on the
-// house, as they are now (looks still fading out aside).
-func (m *measureSample) sameStack(looks []stack.Layer) bool {
-	i := 0
-	for _, r := range m.stack {
-		if r.removing {
-			continue
-		}
-		if i >= len(looks) || looks[i].ID != r.id || looks[i].Revision != r.rev {
-			return false
-		}
-		i++
-	}
-	return i == len(looks)
-}
+// Window is the samples a reading is made from, newest first.
+type Window []*Sample
 
-// sameLooks reports whether the sample drew the looks now on the house,
-// whatever their revisions.
-func (m *measureSample) sameLooks(looks []stack.Layer) bool {
-	i := 0
-	for _, r := range m.stack {
-		if r.removing {
-			continue
-		}
-		if i >= len(looks) || looks[i].ID != r.id {
-			return false
-		}
-		i++
-	}
-	return i == len(looks)
-}
-
-// measureWin is the samples a reading is made from, newest first.
-type measureWin []*measureSample
-
-// lookMeasure is what the window says of one look, light by light
+// LookRecord is what the window says of one look, light by light
 // (aligned with its lights).
-type lookMeasure struct {
+type LookRecord struct {
 	// ok is false when no sample of the window drew the look as it is now:
 	// it is not measured yet.
 	ok bool
-	// at is atNothing where it lit the light in some sample, atCovered
-	// where every sample had a look above it hiding it, atNoLight
+	// at is AtLit where it lit the light in some sample, AtCovered
+	// where every sample had a look above it hiding it, AtNoLight
 	// elsewhere (it sent no light there).
 	at []uint8
-	// hider is, where at is atCovered, the look that hid it in the newest
+	// hider is, where at is AtCovered, the look that hid it in the newest
 	// sample used, by its index in hiders.
 	hider  []int16
 	hiders []stack.Layer // the looks, top first, as the sample drew them
-	// darkens is how many lights at atNoLight the look changed in some
+	// darkens is how many lights at AtNoLight the look changed in some
 	// sample: it made them dark (a black look, a tint) rather than leaving
 	// them as they would be without it.
 	darkens int
+	// lights are the look's lights, and use the samples read; changed
+	// when there are samples, but none of the house at the version asked.
+	lights  []int32
+	use     Window
+	changed bool
 }
 
-// look measures one look over the window: over the samples that drew the
-// whole stack as it is now (now, top first), since what a look does to a
-// light depends on the looks around it; failing those, from the newest
-// sample that drew this look as it is, so a look keeps its reading while
-// another look is being dragged.
-func (w measureWin) look(now []stack.Layer, l stack.Layer, lights []int32) lookMeasure {
-	out := lookMeasure{at: make([]uint8, len(lights)), hider: make([]int16, len(lights))}
-	use := w.exact(now)
-	if len(use) == 0 {
-		for _, m := range w {
-			if m.indexOf(l) >= 0 {
-				use = measureWin{m}
-				break
-			}
-		}
-	}
+// Look measures one look over the samples drawn at the house version ver
+// (Window.At), and those alone: what a look does to a light depends on
+// the looks around it and the dimmers, so a sample of the house at another
+// version says nothing of it now, and before the first sample after a
+// change the look is not measured (decision 20).
+func (w Window) Look(ver app.HouseVersion, l stack.Layer, lights []int32) LookRecord {
+	out := LookRecord{at: make([]uint8, len(lights)), hider: make([]int16, len(lights)), lights: lights}
+	use := w.At(ver)
+	out.changed = len(use) == 0 && len(w.valid()) > 0
 	first := true
 	changed := make([]bool, len(lights))
 	for _, m := range use {
@@ -508,15 +503,15 @@ func (w measureWin) look(now []stack.Layer, l stack.Layer, lights []int32) lookM
 			hidden := m.hider[p] >= 0 && m.hider[p] < i
 			switch {
 			case first && lit:
-				out.at[k] = atNothing
+				out.at[k] = AtLit
 			case first && hidden:
-				out.at[k], out.hider[k] = atCovered, m.hider[p]
+				out.at[k], out.hider[k] = AtCovered, m.hider[p]
 			case first:
-				out.at[k] = atNoLight
+				out.at[k] = AtNoLight
 			case lit:
-				out.at[k] = atNothing
-			case out.at[k] == atCovered && !hidden:
-				out.at[k] = atNoLight
+				out.at[k] = AtLit
+			case out.at[k] == AtCovered && !hidden:
+				out.at[k] = AtNoLight
 			}
 		}
 		if first {
@@ -526,85 +521,200 @@ func (w measureWin) look(now []stack.Layer, l stack.Layer, lights []int32) lookM
 		}
 		first = false
 		out.ok = true
+		out.use = append(out.use, m)
 	}
 	for k, at := range out.at {
-		if at == atNoLight && changed[k] {
+		if at == AtNoLight && changed[k] {
 			out.darkens++
 		}
 	}
 	return out
 }
 
-// exact are the samples that drew the stack as it is now.
-func (w measureWin) exact(now []stack.Layer) measureWin {
-	var out measureWin
-	for _, m := range w {
-		if m.sameStack(now) {
-			out = append(out, m)
+// Strip is what the window says of each light of lights, whichever looks
+// are on it: whether it was lit before the dimmers, and what it was sent,
+// in the samples drawn at the house version ver, and those alone.
+func (w Window) Strip(ver app.HouseVersion, lights []int32) StripRecord {
+	out := StripRecord{lights: lights, litPre: make([]bool, len(lights))}
+	out.use = w.At(ver)
+	out.changed = len(out.use) == 0 && len(w.valid()) > 0
+	for _, m := range out.use {
+		for k, p := range lights {
+			if int(p) < len(m.litPre) && p >= 0 && m.litPre[p] {
+				out.litPre[k] = true
+			}
 		}
 	}
 	return out
 }
 
-// lights is what the window says of each light of lights: whether it was
-// lit before the dimmers in some sample that drew the stack as it is now
-// (failing those, in the newest sample, if it drew the same looks); ok is
-// false when there is none.
-func (w measureWin) lights(looks []stack.Layer, lights []int32) (litPre []bool, ok bool) {
-	litPre = make([]bool, len(lights))
-	use := w.exact(looks)
-	if len(use) == 0 && len(w) > 0 && w[0].sameLooks(looks) {
-		use = w[:1]
+// Newest is the window's newest sample, or nil.
+func (w Window) Newest() *Sample {
+	if v := w.valid(); len(v) > 0 {
+		return v[0]
 	}
-	for _, m := range use {
-		ok = true
-		for k, p := range lights {
-			if int(p) < len(m.litPre) && p >= 0 && m.litPre[p] {
-				litPre[k] = true
-			}
-		}
-	}
-	return litPre, ok
+	return nil
 }
 
+// valid is the window's samples that hold a measurement.
+func (w Window) valid() Window {
+	for _, m := range w {
+		if !m.valid() {
+			return slices.DeleteFunc(slices.Clone(w), func(m *Sample) bool { return !m.valid() })
+		}
+	}
+	return w
+}
+
+func (m *Sample) valid() bool {
+	return m != nil && m.snap != nil && m.snap.capture != nil && m.start != nil
+}
+
+// Captured reports whether the sample has the output stage's record of
+// its frame.
+func (m *Sample) Captured() bool { return m.valid() && m.snap.capture != nil }
+
+// StripRecord is what a window says of some lights, whichever looks are
+// on them (Window.Strip).
+type StripRecord struct {
+	lights []int32
+	litPre []bool
+	use    Window
+	// changed: there are samples, but none of the house at the version
+	// asked for.
+	changed bool
+}
+
+// OK reports whether some sample says something of the lights.
+func (r StripRecord) OK() bool { return len(r.use) > 0 }
+
+// LitPre reports whether the k-th light was lit before the dimmers (the
+// light path names a dimmer at 0% as the cause where it is not sent lit).
+func (r StripRecord) LitPre(k int) bool { return k < len(r.litPre) && r.litPre[k] }
+
+// OK reports whether some sample measured the look as it is now.
+func (r LookRecord) OK() bool { return r.ok }
+
+// Len is the number of the look's lights.
+func (r LookRecord) Len() int { return len(r.at) }
+
+// At is what stops the k-th light at the look's step (AtLit, AtCovered,
+// AtNoLight); AtUnmeasured when the look is not measured.
+func (r LookRecord) At(k int) uint8 {
+	if !r.ok || k >= len(r.at) {
+		return AtUnmeasured
+	}
+	return r.at[k]
+}
+
+// Ats is At for every light, a copy.
+func (r LookRecord) Ats() []uint8 {
+	out := make([]uint8, len(r.at))
+	for k := range out {
+		out[k] = r.At(k)
+	}
+	return out
+}
+
+// Covered is how many of the look's lights a look above hid in every
+// sample.
+func (r LookRecord) Covered() int {
+	n := 0
+	for k := range r.at {
+		if r.At(k) == AtCovered {
+			n++
+		}
+	}
+	return n
+}
+
+// HiddenBy is the looks that hid some of its lights in the newest sample
+// used, top first, as that sample drew them.
+func (r LookRecord) HiddenBy() []stack.Layer {
+	if !r.ok {
+		return nil
+	}
+	hid := make([]bool, len(r.hiders))
+	for k, at := range r.at {
+		if at == AtCovered && r.hider[k] >= 0 && int(r.hider[k]) < len(hid) {
+			hid[r.hider[k]] = true
+		}
+	}
+	var out []stack.Layer
+	for h, ok := range hid {
+		if ok {
+			out = append(out, r.hiders[h])
+		}
+	}
+	return out
+}
+
+// Darkens reports whether, of the lights it sent no light to, it made
+// some dark (a black look, a tint) rather than leaving them as they would
+// be without it.
+func (r LookRecord) Darkens() bool { return r.ok && r.darkens > 0 }
+
 // measures keeps the last samples, measured when first read.
-type measures struct {
+type Store struct {
 	// powerDark is the last window's reading of the lights the power limit
 	// made black (pathNow), kept while the samples it was read from are
 	// the same.
 	pdMu   sync.Mutex
-	pdFrom []*measureSample
+	pdFrom []*Sample
 	pdVal  []bool
 
-	mu   sync.Mutex
-	snap []*drawnSnap // newest first, at most measureWindow
-	done []*measureSample
-	gen  uint64
+	mu      sync.Mutex
+	waiters []chan struct{} // closed at the next Add (Added)
+	snap    []*Snap         // newest first, at most WindowSize
+	done    []*Sample
+	gen     uint64
 }
 
-// add keeps a new snapshot; a reload (another generation) drops the old.
-func (ms *measures) add(s *drawnSnap, gen uint64) {
+// Add keeps a new snapshot; a reload (another generation) drops the old.
+// Only a snapshot with its frame's capture (Attach) is kept: measured
+// means the output stage processed a frame behind it (review 7 of WP2,
+// M2). It reports whether it kept it.
+func (ms *Store) Add(s *Snap) bool {
+	if s == nil || s.capture == nil {
+		return false
+	}
+	gen := s.gen
 	ms.mu.Lock()
 	defer ms.mu.Unlock()
 	if gen != ms.gen {
 		ms.snap, ms.done, ms.gen = nil, nil, gen
 	}
-	ms.snap = append([]*drawnSnap{s}, ms.snap...)
-	ms.done = append([]*measureSample{nil}, ms.done...)
-	if len(ms.snap) > measureWindow {
-		ms.snap, ms.done = ms.snap[:measureWindow], ms.done[:measureWindow]
+	for _, w := range ms.waiters {
+		close(w)
 	}
+	ms.waiters = ms.waiters[:0]
+	ms.snap = append([]*Snap{s}, ms.snap...)
+	ms.done = append([]*Sample{nil}, ms.done...)
+	if len(ms.snap) > WindowSize {
+		ms.snap, ms.done = ms.snap[:WindowSize], ms.done[:WindowSize]
+	}
+	return true
 }
 
-// window is the samples of generation gen, newest first, each measured
-// once.
-func (ms *measures) window(gen uint64) measureWin {
+// Added returns a channel closed when the next sample is added: what a
+// test waits on for a sample, never the clock.
+func (ms *Store) Added() <-chan struct{} {
+	ms.mu.Lock()
+	defer ms.mu.Unlock()
+	c := make(chan struct{})
+	ms.waiters = append(ms.waiters, c)
+	return c
+}
+
+// Window is the samples of generation gen, newest first, each measured
+// once; none for another generation.
+func (ms *Store) Window(gen uint64) Window {
 	ms.mu.Lock()
 	defer ms.mu.Unlock()
 	if gen != ms.gen {
 		return nil
 	}
-	out := make(measureWin, 0, len(ms.snap))
+	out := make(Window, 0, len(ms.snap))
 	for i, s := range ms.snap {
 		if ms.done[i] == nil {
 			ms.done[i] = s.measure()
@@ -614,9 +724,14 @@ func (ms *measures) window(gen uint64) measureWin {
 	return out
 }
 
-// powerDarkOf is, per light, whether no sample of use sent it lit and some
-// shows the power limit made it black; kept while use is the same.
-func (ms *measures) powerDarkOf(use measureWin) []bool {
+// PowerDark is, per light, whether no sample of use sent it lit and some
+// shows the power limit made it black; kept while use is the same. It is
+// nil when use has no sample.
+func (ms *Store) PowerDark(use Window) []bool {
+	use = use.valid()
+	if len(use) == 0 {
+		return nil
+	}
 	ms.pdMu.Lock()
 	defer ms.pdMu.Unlock()
 	if slices.Equal(ms.pdFrom, use) {
@@ -633,4 +748,43 @@ func (ms *measures) powerDarkOf(use measureWin) []bool {
 	}
 	ms.pdFrom, ms.pdVal = slices.Clone(use), out
 	return out
+}
+
+// Version is the house version the sampled frame was drawn at.
+func (m *Sample) Version() app.HouseVersion {
+	if !m.valid() {
+		return app.HouseVersion{}
+	}
+	return m.snap.ver
+}
+
+// At is the samples of w drawn at the house version ver: the only ones a
+// reading of the house at ver is made from (review 7 of WP2, M2; decision
+// 20). Before the first sample after a change there are none, and the
+// answer is not known.
+func (w Window) At(ver app.HouseVersion) Window {
+	var out Window
+	for _, m := range w.valid() {
+		if m.snap.ver == ver {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// Capture is the output stage's record of the sampled frame, or nil.
+func (m *Sample) Capture() *output.Capture {
+	if !m.valid() {
+		return nil
+	}
+	return m.snap.capture
+}
+
+// Remeasure reads the sample's snapshot again, light by light, into a new
+// record: what reading a sample costs (BenchmarkMeasure).
+func (m *Sample) Remeasure() *Sample {
+	if !m.valid() {
+		return nil
+	}
+	return m.snap.measure()
 }

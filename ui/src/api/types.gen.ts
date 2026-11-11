@@ -158,6 +158,7 @@ export interface DimmerRaise {
   look?: string;
   tryon?: boolean;
   expect?: string;
+  version?: string;
 }
 
 export interface TryOnLookSet {
@@ -510,6 +511,7 @@ export interface WhyFix {
   look?: string;
   also?: string;
   also_looks: LookRef[] | null;
+  version?: string;
 }
 
 export interface HouseLook {

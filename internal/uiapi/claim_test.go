@@ -17,7 +17,7 @@ import (
 
 // lightWords are the words a sentence uses to say what the lights do:
 // that they show, are lit or dark, are held back, or will light.
-var lightWords = regexp.MustCompile(`(?i)\b(shows|showing|would show|will show|will light|lights? (only|everything|again|once|nothing)|stays? dark|lit on|is lit|are lit|holding|lets no light|as they were|dark on|are dark|is dark|is sent|was sent|are sent|were sent)\b`)
+var lightWords = regexp.MustCompile(`(?i)\b(shows|showing|would show|will show|will light|lights? (only|everything|again|once|nothing)|stays? dark|lit on|is lit|are lit|holding|lets no light|as they were|dark on|are dark|is dark|is sent|was sent|are sent|were sent|darkens|sends no light|cover what|covers what|hidden under)\b`)
 
 // claimExempt are the strings outside package claim that use those words
 // and are not claims about the lights, with why (review 5 of WP2).

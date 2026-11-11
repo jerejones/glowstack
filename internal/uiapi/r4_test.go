@@ -5,8 +5,8 @@
 package uiapi
 
 import (
+	"github.com/jerejones/glowstack/internal/uiapi/claim"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -14,12 +14,12 @@ import (
 	"github.com/jerejones/glowstack/internal/stack"
 )
 
-// samples takes measureWindow samples through the rig's frames and returns
+// samples takes claim.WindowSize samples through the rig's frames and returns
 // what each light was sent in each.
 func (r *agreeRig) samples(t *testing.T, seq *uint64, start time.Time) [][][]byte {
 	t.Helper()
 	var sent [][][]byte
-	for k := range measureWindow {
+	for k := range claim.WindowSize {
 		at := start.Add(time.Duration(k+1) * 500 * time.Millisecond)
 		*seq++
 		sent = append(sent, r.frame(t, *seq, at, true))
@@ -105,10 +105,10 @@ func TestPowerIsReadFromWhatIsSent(t *testing.T) {
 	}
 }
 
-// The dimmer fix's promise is the bytes composed with the levels the
-// command will set (review 4 of WP2, M2): another dimmer left low, or a
-// low level remembered to restore, keeps the look dark, and the fix says
-// so; a raise that lights it says that.
+// The dimmer fix says what it sets (decision 20; review 4 of WP2's
+// cases): another dimmer left low, or a low level remembered to restore,
+// and the fix names the level it restores; after it, the record says
+// whether the porch is lit, as the fakes show.
 func TestTheRaiseIsReadAtItsLevels(t *testing.T) {
 	for _, c := range []struct {
 		name       string
@@ -134,16 +134,19 @@ func TestTheRaiseIsReadAtItsLevels(t *testing.T) {
 			if fix == nil || fix.Command != "dimmer.raise" {
 				t.Fatalf("no dimmer fix: %+v", w.Steps[1])
 			}
-			promise := strings.HasPrefix(fix.Also, "Lights only") || strings.HasPrefix(fix.Also, "Lights Solid") || strings.HasPrefix(fix.Also, "Lights everything")
-			// Do what the command does.
-			rs := u.raiseFor(liveView{a}, w2lights(t, u, id), id)
-			if _, err := a.SetDimmers(journal.API, rs.changes, nil); err != nil {
-				t.Fatal(err)
+			if want := "Raise Porch to " + percentText(c.remember); fix.Text != want {
+				t.Errorf("the fix says %q, want %q", fix.Text, want)
+			}
+			if refused := r.raise(fix.Look, fix.Version); refused != nil {
+				t.Fatal(refused)
+			}
+			if lv := a.Brightness().Zones["porch"]; lv != c.remember {
+				t.Errorf("the fix set the porch to %v", lv)
 			}
 			sent := r.samples(t, &seq, start.Add(5*time.Second))
 			lit := r.litIn(sent, "porch")
-			if promise != (lit > 0) {
-				t.Errorf("the fix says %q; after the raise the fake shows %d lit", fix.Also, lit)
+			if w := r.why("porch"); w.Lit != lit {
+				t.Errorf("after the raise why says %d lit; the fakes %d", w.Lit, lit)
 			}
 		})
 	}

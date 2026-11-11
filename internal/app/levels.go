@@ -418,16 +418,17 @@ func (a *App) LastLit(zone string) (float64, bool) {
 // applyLevels sets comp's master and per-pixel gain from the brightness
 // levels. It runs on the frame loop and recomputes the gains only when
 // the levels or the layout changed.
-func (a *App) applyLevels(gen uint64, comp *render.Compositor, cfg *config.Config, l *layout.Layout) {
+func (a *App) applyLevels(gen uint64, comp *render.Compositor, cfg *config.Config, l *layout.Layout) uint64 {
 	lv := &a.levels
 	lv.mu.Lock()
 	defer lv.mu.Unlock()
 	comp.Master = float32(lv.master)
 	if gen == a.gainGen && lv.version == a.gainLevels {
-		return
+		return lv.version
 	}
 	a.gainGen, a.gainLevels = gen, lv.version
 	comp.Gain = zoneGains(cfg, l, lv.zones, comp.Gain)
+	return lv.version
 }
 
 // zoneGains returns the per-pixel product of zone brightnesses, or nil if

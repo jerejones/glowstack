@@ -11,7 +11,8 @@
 // control: Put [look] on [place] for [time] at [brightness]. One line says
 // what it goes on top of and which part cannot light; when a dimmer at 0%
 // would hide it, an amber line just above the button says so, with the one
-// press that raises it (and what else that lights). "Hold to see what's
+// press that raises it: what it sets, and which other looks are on those
+// dimmers (decision 20: where they are, not what will light). "Hold to see what's
 // on now" shows the house's own frames while held.
 //
 // The rule of this screen: what the sentence shows is exactly what Put on
@@ -388,7 +389,7 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
                 </Button>
               }
             >
-              {darkLine(dark)} {alsoLine(tryon.also)}
+              {darkLine(dark)} {alsoLine(dark, tryon.also)}
             </Notice>
           </div>
         )}

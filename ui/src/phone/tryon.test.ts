@@ -63,6 +63,11 @@ test('dimmers at 0% that hide the try-on, and the raise', () => {
   assert.equal(darkLine([porch, { zone: '', name: '', from: 0, to: 1 }]), "Porch and the whole house are at 0% now, so this won't show.");
   assert.equal(darkLine(null), null);
   assert.equal(raiseWords([porch]), 'Raise Porch to 80%');
-  assert.equal(alsoLine([{ id: '1', name: 'Hearth glow', place: 'Shed' }]), 'That also lights Hearth glow on Shed.');
-  assert.equal(alsoLine([]), null);
+  assert.equal(raiseWords([porch, { zone: '', name: '', from: 0, to: 1 }]), 'Raise Porch to 80% and the whole house to 100%');
+  // Where the other looks are, never that they will be lit (decision 20).
+  assert.equal(alsoLine([porch], [{ id: '1', name: 'Hearth glow', place: 'Shed' }]), 'Also on Porch: Hearth glow on Shed.');
+  assert.equal(alsoLine([porch], [{ id: '1', name: 'Hearth glow', place: 'Porch' }, { id: '2', name: 'Quiet blue', place: 'Porch' }]), 'Also on Porch: Hearth glow and Quiet blue.');
+  assert.equal(alsoLine([porch, { zone: '', name: '', from: 0, to: 1 }], [{ id: '1', name: 'Hearth glow', place: 'Porch' }]), 'Also on Porch and the whole house: Hearth glow on Porch.');
+  assert.equal(alsoLine([porch], []), null);
+  assert.equal(alsoLine([], [{ id: '1', name: 'Hearth glow', place: 'Shed' }]), null);
 });

@@ -2,44 +2,41 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Package claim is how the UI API says anything about the lights (review
-// 5 of WP2; decision E3c.4 in docs/architecture.md). Every sentence that
-// says a light is lit, shows, is dark, is held back by the power limit or
-// will light after a command is made here, from a claim that carries its
-// evidence:
+// Package claim is what the UI API knows about the lights, and the only
+// way it says anything about them (reviews 5 to 7 of WP2; decisions E3c.4
+// in docs/architecture.md and 20 in the build's decisions).
 //
-//   - measured: read from a sampled frame's record, what the output stage
-//     sent (an output.Capture);
-//   - simulated: worked out by running the output path on a copy with
-//     exactly what a command would set (app.App.Sent);
-//   - unknown, with the reason: a controller not answering or not sent
-//     to, a strip not working, no sample yet, an effect whose next frames
-//     depend on what it drew before.
+// It holds the record: what the sampler copied of a sampled frame (Snap)
+// with the output stage's capture of that very frame, measured light by
+// light (Sample, Window, LookRecord, StripRecord; record.go). Only this
+// package makes those, and only from a frame the output stage processed:
+// a snapshot enters the record only with its frame's capture. Their fields
+// are unexported, and a zero or forged one holds nothing and reads as not
+// measured.
 //
-// Evidence can be made only from those three, so a sentence that a light
-// shows cannot be written without a record, nor a promise without a
-// simulation. Without evidence a claim is unknown, never a negative: "the
-// limit isn't holding these lights back" needs a record that it held none
-// of them back.
-// A test (claim_test.go in package uiapi) checks that no other string in
-// the package says such things.
+// A claim about light is measured or unknown, nothing else. Measured and
+// MeasuredPower take the record's entry for some lights, at the house
+// version the answer is for, and work the facts out from the samples drawn
+// at that version; with none, the answer is not known, never a value
+// carried from before. Unknown and UnknownPower take a reason. Nothing
+// here predicts what a change will light: a fix says what it sets
+// (decision 20).
+//
+// The sentences, levels and fields about light (a look "shows", the house
+// step, lit and unknown counts, dark strips, the power step, what a look
+// does that sends no light, what covers it, its showing) are made here
+// from those values. TestAClaimNeedsItsEvidence and
+// TestAClaimCannotBeForged check that a claim cannot be built without its
+// evidence; TestEveryLightSentenceIsAClaim (package uiapi) is a
+// supplementary lint that no other string says such things.
 package claim
 
 import (
 	"fmt"
-	"strconv"
-	"strings"
 
 	"github.com/jerejones/glowstack/internal/app"
-	"github.com/jerejones/glowstack/internal/output"
-)
-
-type kind uint8
-
-const (
-	unknown kind = iota
-	measured
-	simulated
+	"strconv"
+	"strings"
 )
 
 // Reason is why something about the lights is not known.
@@ -55,9 +52,8 @@ const (
 	NotSent
 	// StripNotWorking: the strip is recorded as not working.
 	StripNotWorking
-	// History: an effect on the light keeps state from frame to frame, so
-	// a copy started afresh does not send what the frame loop would.
-	History
+	// Changed: the house changed since it was last measured.
+	Changed
 )
 
 // Text is the reason as the end of a sentence ("… is not known: " + Text).
@@ -69,148 +65,170 @@ func (r Reason) Text() string {
 		return "Glowstack isn't sending to the controller."
 	case StripNotWorking:
 		return "the strip isn't working (above)."
-	case History:
-		return "what its effect draws next depends on what it drew before."
+	case Changed:
+		return "the house has changed since it was last measured."
 	default:
 		return "it hasn't been measured yet."
 	}
 }
 
-// Evidence is where a claim about the lights comes from. The zero value is
-// unknown for want of a sample.
-type Evidence struct {
-	kind   kind
-	reason Reason
+// Entry is a record's entry for some lights: a LookRecord (the lights a
+// look lit) or a StripRecord (the lights lit, whichever look). Only this
+// package makes one.
+type Entry interface {
+	entry() (lights []int32, litBy func(k int) bool, use Window, ok, changed bool)
 }
 
-// Measured is the evidence of a sampled frame's record: what the stage
-// sent. Without a record it is unknown.
-func Measured(c *output.Capture) Evidence {
-	if c == nil {
-		return Unknown(NoSample)
+func (r LookRecord) entry() ([]int32, func(int) bool, Window, bool, bool) {
+	return r.lights, func(k int) bool { return r.at[k] == AtLit }, r.use, r.ok, r.changed
+}
+
+func (r StripRecord) entry() ([]int32, func(int) bool, Window, bool, bool) {
+	return r.lights, func(int) bool { return true }, r.use, r.OK(), r.changed
+}
+
+// Lights is a claim of what some lights did: each lit, dark or not known.
+// Only Measured and Unknown make one; the zero value knows nothing.
+type Lights struct {
+	known bool
+	lit   []bool
+	why   []Reason // per light, the reason it is not known; 0 when known
+	n     int
+	r     Reason // why none is known
+}
+
+// Measured reads the entry for the house at version ver: a light is lit
+// where the record has it lit (for a look's entry, where the look lit it)
+// and some sample of the entry drawn at ver sent it lit (its bytes are not
+// all 0); it is not known where unknown gives a reason (its controller,
+// its strip); dark otherwise. An entry with no sample drawn at ver makes
+// every light not known: the house has changed since it was measured
+// (review 6 of WP2).
+func Measured(e Entry, ver app.HouseVersion, unknown func(p int32) Reason) Lights {
+	if e == nil {
+		return Unknown(NoSample, 0)
 	}
-	return Evidence{kind: measured}
-}
-
-// Simulated is the evidence of the output path run on a copy (App.Sent).
-// Without a result it is unknown.
-func Simulated(s app.SentFrames) Evidence {
-	if !s.Valid() {
-		return Unknown(NoSample)
+	lights, litBy, use, ok, changed := e.entry()
+	if changed {
+		return Unknown(Changed, len(lights))
 	}
-	return Evidence{kind: simulated}
+	if !ok || len(use.valid()) == 0 {
+		return Unknown(NoSample, len(lights))
+	}
+	if use = use.At(ver); len(use) == 0 {
+		return Unknown(Changed, len(lights))
+	}
+	out := Lights{known: true, lit: make([]bool, len(lights)), why: make([]Reason, len(lights)), n: len(lights)}
+	for k, p := range lights {
+		if unknown != nil {
+			if r := unknown(p); r != 0 {
+				out.why[k] = r
+				continue
+			}
+		}
+		if !litBy(k) {
+			continue
+		}
+		for _, m := range use {
+			if int(p) < len(m.litPost) && p >= 0 && m.litPost[p] {
+				out.lit[k] = true
+				break
+			}
+		}
+	}
+	return out
 }
 
-// Unknown is the evidence of nothing, for reason r.
-func Unknown(r Reason) Evidence { return Evidence{reason: r} }
+// Unknown is the claim that none of n lights is known, for reason r.
+func Unknown(r Reason, n int) Lights { return Lights{n: n, r: r} }
 
-// Known reports whether e is a record or a simulation.
-func (e Evidence) Known() bool { return e.kind != unknown }
+// Known reports whether the claim rests on a record.
+func (l Lights) Known() bool { return l.known }
 
-// Reason is why e is unknown (NoSample for the zero value).
-func (e Evidence) Reason() Reason {
-	if e.kind != unknown {
+// Of is how many lights the claim is about.
+func (l Lights) Of() int { return l.n }
+
+// Lit is how many were lit.
+func (l Lights) Lit() int {
+	n := 0
+	for _, x := range l.lit {
+		if x {
+			n++
+		}
+	}
+	return n
+}
+
+// NotKnown is how many are not known.
+func (l Lights) NotKnown() int {
+	if !l.known {
+		return l.n
+	}
+	n := 0
+	for _, r := range l.why {
+		if r != 0 {
+			n++
+		}
+	}
+	return n
+}
+
+// Dark is how many the record has dark.
+func (l Lights) Dark() int { return l.n - l.Lit() - l.NotKnown() }
+
+// LitAt reports whether the k-th light was lit.
+func (l Lights) LitAt(k int) bool { return l.known && k < len(l.lit) && l.lit[k] }
+
+// DarkAt reports whether the record has the k-th light dark.
+func (l Lights) DarkAt(k int) bool { return l.known && k < len(l.lit) && !l.lit[k] && l.why[k] == 0 }
+
+// Reason is why the claim knows nothing, or 0.
+func (l Lights) Reason() Reason {
+	if l.known {
 		return 0
 	}
-	if e.reason == 0 {
+	if l.r == 0 {
 		return NoSample
 	}
-	return e.reason
+	return l.r
 }
-
-// Lit is, of some lights, how many were lit and how many are not known,
-// on its evidence. Only Evidence.Lit makes one.
-type Lit struct {
-	ev               Evidence
-	lit, unknown, of int
-}
-
-// Lit is e's claim that lit of of lights were lit and unknown of them not
-// known (their own reasons). Unknown evidence makes every light unknown.
-func (e Evidence) Lit(lit, unknownN, of int) Lit {
-	if !e.Known() {
-		return Lit{ev: e, unknown: of, of: of}
-	}
-	return Lit{ev: e, lit: lit, unknown: unknownN, of: of}
-}
-
-// Some reports whether the claim says some light was lit.
-func (l Lit) Some() bool { return l.ev.Known() && l.lit > 0 }
 
 // LooksOn is the look step's opening sentence: the looks (names) are on
-// place, and a single look shows there only when a record has lights of
-// the place lit after every step.
-func LooksOn(names []string, place string, l Lit) string {
+// place; a single look shows there only when the record has lights of the
+// place lit.
+func LooksOn(names []string, place string, l Lights) string {
 	one := len(names) == 1
 	list := List(names, "looks")
-	if l.Some() && l.ev.kind == measured && one {
-		return list + map[bool]string{true: " shows", false: " show"}[one] + " on " + place + "."
+	if one && l.Lit() > 0 {
+		return list + " shows on " + place + "."
 	}
 	return list + map[bool]string{true: " is", false: " are"}[one] + " on " + place + "."
 }
 
-// Power is what the record says the power limit did to some lights: how
-// many it made black and how many it held back at all (a scale below 1).
-type Power struct {
-	ev              Evidence
-	black, held, of int
-}
-
-// Power is e's claim that the limit made black of of lights black and
-// held held of them back.
-func (e Evidence) Power(black, held, of int) Power {
-	return Power{ev: e, black: black, held: held, of: of}
-}
-
-// Black reports whether the record has the limit making some light black.
-func (p Power) Black() bool { return p.ev.Known() && p.black > 0 }
-
-// Text is the power step's sentence.
-func (p Power) Text() string {
-	switch {
-	case !p.ev.Known():
-		return "Whether the power limit is holding these lights back is not known: " + p.ev.Reason().Text()
-	case p.black > 0:
-		return "The power limit has these lights at 0%."
-	case p.held == 0:
-		return "The power limit isn't holding these lights back."
-	case p.held == p.of:
-		return "The power limit is holding these lights back."
-	default:
-		return fmt.Sprintf("The power limit is holding back %d of these %d lights.", p.held, p.of)
-	}
-}
-
-// Title is the power step's title when the limit made lights black.
-func (p Power) Title() string { return "Power: the limit lets no light through" }
-
-// LimitBlack is what the amber line says when the record has the power
-// limit making a look's lights black.
-const LimitBlack = "the power limit lets no light through"
-
 // House is the house step's sentence: what the lights did, the strips
-// they are on (strips), and the dark ones (dark). why is the reason when
-// every light that is not lit is unknown.
-func House(l Lit, strips, dark int, why Reason) string {
+// they are on (strips) and the dark ones (dark). why is the reason when
+// every light that is not lit is not known.
+func House(l Lights, strips, dark int, why Reason) string {
 	these := func(n int) string { return map[bool]string{true: "this", false: "these"}[n == 1] }
+	lit, unknown := l.Lit(), l.NotKnown()
 	switch {
-	case l.of == 0:
+	case l.n == 0:
 		return "No lights."
-	case !l.ev.Known():
-		return "What it shows is not known: " + l.ev.Reason().Text()
-	case l.lit == l.of:
+	case !l.known:
+		return "What it shows is not known: " + l.Reason().Text()
+	case lit == l.n:
 		return "Lit on " + plural(strips, "strip", "strips") + "."
-	case l.lit+l.unknown == l.of && l.lit == 0:
+	case lit+unknown == l.n && lit == 0:
 		return "What it shows is not known: " + why.Text()
-	case l.lit == 0 && l.unknown == 0:
+	case lit == 0 && unknown == 0:
 		return "Dark on " + these(dark) + " " + plural(dark, "strip", "strips") + ", outlined above."
 	}
 	var parts []string
-	if n := l.of - l.lit - l.unknown; n > 0 {
-		parts = append(parts, fmt.Sprintf("%d of %d lights are dark", n, l.of))
+	if n := l.Dark(); n > 0 {
+		parts = append(parts, fmt.Sprintf("%d of %d lights are dark", n, l.n))
 	}
-	if l.unknown > 0 {
-		parts = append(parts, fmt.Sprintf("%d of %d are not known", l.unknown, l.of))
+	if unknown > 0 {
+		parts = append(parts, fmt.Sprintf("%d of %d are not known", unknown, l.n))
 	}
 	s := capFirst(strings.Join(parts, "; "))
 	if dark > 0 {
@@ -219,16 +237,77 @@ func House(l Lit, strips, dark int, why Reason) string {
 	return s + "."
 }
 
-// NoLight is why the record has a look sending no light: with it, what
-// is sent is black (darkens), or taking it off changes nothing sent.
-func NoLight(e Evidence, darkens bool) string {
+// Showing is the house topic's showing for a look: "unknown" while it is
+// not measured, else how much of it looks above hide.
+func Showing(r LookRecord) string {
+	covered := r.Covered()
 	switch {
-	case !e.Known():
-		return "Whether it changes what is sent is not known: " + e.Reason().Text()
-	case darkens:
+	case !r.ok:
+		return "unknown"
+	case len(r.at) == 0:
+		return "none"
+	case covered == 0:
+		return "all"
+	case covered >= len(r.at):
+		return "hidden"
+	}
+	return "part"
+}
+
+// Covers is the look step's sentence on the looks above that hide it
+// (over, their names joined): empty when the record has none.
+func Covers(r LookRecord, over string, n int) string {
+	if r.Covered() == 0 {
+		return ""
+	}
+	return over + " " + map[bool]string{true: "is", false: "are"}[n == 1] + " over it and cover" +
+		map[bool]string{true: "s", false: ""}[n == 1] + " what is underneath."
+}
+
+// CoveredShort is, for a title or the amber line, what the record says
+// covers the look (over, the names of the looks above that hide it):
+// "hidden under …" where they hide all of it, "part of it is under …"
+// where some; "is not measured yet" without a record.
+func CoveredShort(r LookRecord, over string) string {
+	switch Showing(r) {
+	case "hidden":
+		return "hidden under " + over
+	case "part":
+		return "part of it is under " + over
+	case "unknown":
+		return "is not measured yet"
+	}
+	return "nothing is over it"
+}
+
+// NoLight is why the record has a look sending no light: with it, what
+// is sent is black (it darkens them), or taking it off changes nothing
+// sent.
+func NoLight(r LookRecord) string {
+	switch {
+	case !r.ok:
+		return "Whether it changes what is sent is not known: " + NoSample.Text()
+	case r.Darkens():
 		return "With it, what is sent to these lights is black: it darkens them."
 	}
 	return "Taking it off would not have changed what was sent to these lights over the last two seconds."
+}
+
+// NoLightShort is the same, short, for a title or the amber line, after
+// the look's name: its settings when they say why (brightness or strength
+// at 0), else what the record shows.
+func NoLightShort(r LookRecord, brightness, strength float64) string {
+	switch {
+	case brightness <= 0:
+		return "is at 0%"
+	case strength <= 0:
+		return "is applied at 0%"
+	case !r.ok:
+		return "has not been measured yet"
+	case r.Darkens():
+		return "darkens these lights"
+	}
+	return "sends no light here"
 }
 
 // Unreached is the controller step's sentence for controllers (list) that
@@ -242,8 +321,11 @@ func Unreached(list string, one bool) string {
 
 // NotSentTo is the look line's clause for a controller not answering or
 // not sent to.
-func NotSentTo(cause string) string {
-	return map[string]string{"not_answering": "isn't answering", "not_sent": "isn't sent to"}[cause] + ", so whether it shows is not known"
+func NotSentTo(r Reason) string {
+	if r == NotSent {
+		return "isn't sent to, so whether it shows is not known"
+	}
+	return "isn't answering, so whether it shows is not known"
 }
 
 // Practice is the controller step's sentence in practice mode.
@@ -259,77 +341,6 @@ func List(names []string, things string) string {
 		return strings.Join(names, "")
 	}
 	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
-}
-
-// Promise is what a command will do for some looks: for each, whether
-// the output path, run on a copy with what the command sets, lights it
-// (App.Sent). Only Evidence.Promise makes one.
-type Promise struct {
-	ev        Evidence
-	lit, dark []string
-	unknown   map[Reason][]string
-	reasons   []Reason // in the order first met
-	// ids are the looks' ids, by what was found: lit, dark or unknown.
-	ids map[string][]string
-}
-
-// Promise starts e's promise. With unknown evidence, every look added is
-// unknown for e's reason.
-func (e Evidence) Promise() *Promise {
-	return &Promise{ev: e, unknown: map[Reason][]string{}, ids: map[string][]string{}}
-}
-
-// Add records what the simulation did for the look id, named name: lit,
-// or not; a look whose lights are not known for reason r (r non-zero) is
-// unknown. Lit wins over a reason: some light was simulated lit.
-func (p *Promise) Add(id, name string, lit bool, r Reason) {
-	if !p.ev.Known() {
-		r, lit = p.ev.Reason(), false
-	}
-	switch {
-	case lit:
-		p.lit = append(p.lit, name)
-		p.ids["lit"] = append(p.ids["lit"], id)
-	case r != 0:
-		if _, ok := p.unknown[r]; !ok {
-			p.reasons = append(p.reasons, r)
-		}
-		p.unknown[r] = append(p.unknown[r], name)
-		p.ids["unknown"] = append(p.ids["unknown"], id)
-	default:
-		p.dark = append(p.dark, name)
-		p.ids["dark"] = append(p.ids["dark"], id)
-	}
-}
-
-// IDs is the ids of the looks found lit, dark or unknown (which).
-func (p *Promise) IDs(which string) []string { return p.ids[which] }
-
-// Text is the promise as the fix's "also" line. dimmers are the dimmers
-// the command turns up, and first is the look asked about.
-func (p *Promise) Text(dimmers []string, first string) string {
-	var says []string
-	switch {
-	case len(p.dark) == 0 && len(p.reasons) == 0 && len(p.lit) > 1:
-		says = append(says, fmt.Sprintf("Lights everything on %s: %s.", List(dimmers, "dimmers"), plural(len(p.lit), "look", "looks")))
-	case len(p.dark) == 0 && len(p.reasons) == 0 && len(p.lit) == 1 && p.lit[0] == first:
-		says = append(says, "Lights only "+first+".")
-	case len(p.lit) > 0:
-		says = append(says, "Lights "+List(p.lit, "looks")+".")
-	case len(p.reasons) > 0 && len(p.dark) == 0:
-		says = append(says, "What it lights is not known.")
-	default:
-		says = append(says, "Lights nothing.")
-	}
-	if len(p.dark) > 0 {
-		one := len(p.dark) == 1
-		says = append(says, capFirst(List(p.dark, "looks"))+map[bool]string{true: " stays", false: " stay"}[one]+
-			" dark: the last frames measured, sent again with the dimmers turned up, light none of "+map[bool]string{true: "it", false: "them"}[one]+".")
-	}
-	for _, r := range p.reasons {
-		says = append(says, "Whether "+List(p.unknown[r], "looks")+" will show is not known: "+r.Text())
-	}
-	return strings.Join(says, " ")
 }
 
 func capFirst(s string) string {

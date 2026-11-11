@@ -133,15 +133,21 @@ test('from a lit house: a try-on reaches nothing; Put on reaches the fakes; Undo
   }
 });
 
-test('from a dark house: the amber line raises the zone, and Put on lights it', { skip }, async () => {
+test('from a dark house: the amber line says what the raise sets and what else is on that zone; Put on lights it', { skip }, async () => {
   ctl('rm', '--all');
   for (const z of site.zones) ctl('bri', z.id, '0');
   await until(async () => (await layers()).length === 0, 'the house is dark');
+  ctl('push', '--id', 'eave-amber', 'shed-eave', 'signal-amber'); // another look on the Shed zone, kept dark by it
+  await until(async () => (await layers()).length === 1, 'the other look is on');
   await new Promise((ok) => setTimeout(ok, 1000)); // the fades end: each is a change of the house (decision 19)
   const { ctx, page } = await phone();
   try {
     await tryOn(page, true);
     await page.getByText("Shed is at 0% now, so this won't show.", { exact: false }).waitFor();
+    // What the raise sets, and where the other look is: never that it will be lit (decision 20).
+    await page.getByRole('button', { name: /^Raise Shed to \d+%$/ }).waitFor();
+    await page.getByText(/Also on Shed: Signal amber\b/).waitFor();
+    assert.equal(await page.getByText(/also lights/i).count(), 0, 'nothing says what will light');
     await page.getByRole('button', { name: /^Raise Shed/ }).click();
     await page.getByText("Shed is at 0% now", { exact: false }).waitFor({ state: 'detached', timeout: 10_000 });
     await page.getByRole('button', { name: 'Put on the house', exact: true }).click();

@@ -1,0 +1,108 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package claim
+
+import (
+	"fmt"
+
+	"github.com/jerejones/glowstack/internal/app"
+)
+
+// Power is a claim of what the power limit did to some lights: how many
+// it made black, and how many it held back at all (their class's scale
+// below 1). Only MeasuredPower and UnknownPower make one; the zero value
+// knows nothing.
+type Power struct {
+	known           bool
+	r               Reason
+	black, held, of int
+}
+
+// MeasuredPower reads it from the samples of use drawn at the house
+// version ver: held back is the newest captured sample's scale for each
+// light; made black is a light no sample sent lit and some sample shows
+// the limit alone made black. Without a captured sample at ver it is not
+// known.
+func MeasuredPower(use Window, ver app.HouseVersion, lights []int32) Power {
+	if len(use.valid()) == 0 {
+		return UnknownPower(NoSample, len(lights))
+	}
+	if use = use.At(ver); len(use) == 0 {
+		return UnknownPower(Changed, len(lights))
+	}
+	var newest *Sample
+	for _, m := range use {
+		if m.Captured() {
+			newest = m
+			break
+		}
+	}
+	if newest == nil {
+		return UnknownPower(NoSample, len(lights))
+	}
+	out := Power{known: true, of: len(lights)}
+	c := newest.snap.capture
+	for _, p := range lights {
+		if c.Sent(p) != nil && c.Held(p) {
+			out.held++
+		}
+		sent, limited := false, false
+		for _, m := range use {
+			if int(p) < len(m.litPost) && p >= 0 {
+				sent = sent || m.litPost[p]
+				limited = limited || m.powerDark[p]
+			}
+		}
+		if limited && !sent {
+			out.black++
+		}
+	}
+	return out
+}
+
+// UnknownPower is the claim that what the limit did to n lights is not
+// known, for reason r.
+func UnknownPower(r Reason, n int) Power { return Power{r: r, of: n} }
+
+// Black reports whether the record has the limit making some light black.
+func (p Power) Black() bool { return p.known && p.black > 0 }
+
+// Text is the power step's sentence.
+func (p Power) Text() string {
+	switch {
+	case !p.known:
+		r := p.r
+		if r == 0 {
+			r = NoSample
+		}
+		return "Whether the power limit is holding these lights back is not known: " + r.Text()
+	case p.black > 0:
+		return "The power limit has these lights at 0%."
+	case p.held == 0:
+		return "The power limit isn't holding these lights back."
+	case p.held == p.of:
+		return "The power limit is holding these lights back."
+	default:
+		return fmt.Sprintf("The power limit is holding back %d of these %d lights.", p.held, p.of)
+	}
+}
+
+// Title is the power step's title; empty unless the limit made lights
+// black.
+func (p Power) Title() string {
+	if !p.Black() {
+		return ""
+	}
+	return "Power: the limit lets no light through"
+}
+
+// Short is the amber line's words for it; empty unless the limit made
+// lights black.
+func (p Power) Short() string {
+	if !p.Black() {
+		return ""
+	}
+	return "the power limit lets no light through"
+}

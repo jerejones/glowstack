@@ -119,15 +119,23 @@ export function darkLine(dark: readonly RaisedDimmer[] | null | undefined): stri
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** raiseWords is the raise button's words: "Raise Porch" or "Raise them". */
+const dimmerName = (d: RaisedDimmer) => (d.zone === '' ? 'the whole house' : d.name);
+
+/** raiseWords is the raise button's words: what it sets, "Raise Porch to 80%" or "Raise Porch to 80% and Fence to 100%". */
 export function raiseWords(dark: readonly RaisedDimmer[]): string {
-  const only = dark.length === 1 ? dark[0] : undefined;
-  if (only) return `Raise ${only.zone === '' ? 'the whole house' : only.name} to ${Math.round(only.to * 100)}%`;
-  return 'Raise them';
+  return `Raise ${joinNames(dark.map((d) => `${dimmerName(d)} to ${Math.round(d.to * 100)}%`))}`;
 }
 
-/** alsoLine: what raising them lights besides the try-on. */
-export function alsoLine(also: readonly LookRef[] | null | undefined): string | null {
-  const names = (also ?? []).map((l) => `${l.name} on ${l.place}`);
-  return names.length === 0 ? null : `That also lights ${joinNames(names)}.`;
+/**
+ * alsoLine says which other looks on the house are on the dimmers the
+ * raise sets, as the server sends them: "Also on Porch: Hearth glow and
+ * Quiet blue on Shed." (a look's place is named where it is not the
+ * dimmer's). It is where they are, never that they will be lit (decision
+ * 20): after the raise, what is lit is what the house measures.
+ */
+export function alsoLine(dark: readonly RaisedDimmer[] | null | undefined, also: readonly LookRef[] | null | undefined): string | null {
+  const zones = (dark ?? []).map(dimmerName);
+  if (zones.length === 0 || !also?.length) return null;
+  const names = also.map((l) => (zones.length === 1 && l.place === zones[0] ? l.name : `${l.name} on ${l.place}`));
+  return `Also on ${joinNames(zones)}: ${joinNames(names)}.`;
 }

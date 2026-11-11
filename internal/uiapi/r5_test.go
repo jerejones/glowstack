@@ -5,21 +5,18 @@
 package uiapi
 
 import (
-	"slices"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/jerejones/glowstack/internal/journal"
 )
 
-// A raise is promised on the frame it produces, the power limit worked out
-// for the new demand (review 5 of WP2, M1). With the shed's supply limit
-// just above its idle current, raising the whole house from 0% lights
-// nothing: the promise says so, and the fakes, after the command is run,
-// show nothing lit. With the site's limit the same raise lights the
-// porch, as promised.
-func TestTheRaiseIsPromisedThroughTheLimit(t *testing.T) {
+// A fix says what it sets, and after it the record says what is lit and
+// names the next step that blocks (decision 20; review 5 of WP2's case):
+// with the shed's supply limit just above its idle current, raising the
+// whole house from 0% sets it to 100%, and the porch stays dark, the
+// power limit now the blocking step; with the site's limit the porch is
+// lit. Both read from what the fakes are sent.
+func TestAfterAFixTheRecordSays(t *testing.T) {
 	for _, c := range []struct {
 		name  string
 		limit string
@@ -38,30 +35,30 @@ func TestTheRaiseIsPromisedThroughTheLimit(t *testing.T) {
 			r.samples(t, &seq, start)
 			w, _ := r.u.whyLook(r.u.gens.get(r.a), id)
 			fix := w.Steps[1].Fix
-			if fix == nil || fix.Command != "dimmer.raise" {
-				t.Fatalf("no raise offered: %+v", w.Steps[1])
+			if fix == nil || fix.Command != "dimmer.raise" || fix.Text != "Raise the whole house to 100%" {
+				t.Fatalf("the fix: %+v", fix)
 			}
-			promised := slices.Contains(fix.promise.IDs("lit"), id)
-			t.Logf("fix: %s. %s", fix.Text, fix.Also)
-			if promised != c.lit {
-				t.Errorf("the fix says %q", fix.Also)
+			if refused := r.raise(fix.Look, fix.Version); refused != nil {
+				t.Fatal(refused)
 			}
-			rs := r.u.raiseFor(liveView{r.a}, w2lights(t, r.u, id), id)
-			if _, err := r.a.SetDimmers(journal.API, rs.changes, nil); err != nil {
-				t.Fatal(err)
+			if r.a.Brightness().Master != 1 {
+				t.Fatalf("the fix set the house to %v", r.a.Brightness().Master)
 			}
 			sent := r.samples(t, &seq, start.Add(5*time.Second))
-			if lit := r.litIn(sent, "porch"); (lit > 0) != promised {
-				t.Errorf("the fix promised light %v; the fakes' porch has %d lit", promised, lit)
+			lit := r.litIn(sent, "porch")
+			if (lit > 0) != c.lit {
+				t.Fatalf("the fakes' porch has %d lit", lit)
 			}
-			// The strip asked about afterwards says where the look is, not
-			// that it shows, when the record has nothing lit (M3).
 			after := r.why("porch")
-			if !c.lit && strings.Contains(after.Steps[0].Text, "shows") {
-				t.Errorf("look step %q with %d lit", after.Steps[0].Text, after.Lit)
+			if after.Lit != lit {
+				t.Errorf("why says %d lit; the fakes %d", after.Lit, lit)
 			}
-			if c.lit && after.Steps[0].Text != "Solid shows on Porch." {
+			step, cause := after.first()
+			switch {
+			case c.lit && after.Steps[0].Text != "Solid shows on Porch.":
 				t.Errorf("look step %q with %d lit", after.Steps[0].Text, after.Lit)
+			case !c.lit && (step != "power" || strings.Contains(after.Steps[0].Text, "shows")):
+				t.Errorf("dark: first %s/%s, look step %q", step, cause, after.Steps[0].Text)
 			}
 		})
 	}

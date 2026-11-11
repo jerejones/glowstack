@@ -353,10 +353,6 @@ func (p *Pipeline) buildClasses(cfg *config.Config) error {
 
 // Process implements Stage.
 func (p *Pipeline) Process(f clock.Frame, buf *render.Buffer, out []Frame) {
-	var before *pipe
-	if p.capNext {
-		before = p.pipe.copy()
-	}
 	dt := f.Dt
 	if dt <= 0 && p.lastT != 0 {
 		dt = f.T - p.lastT
@@ -429,7 +425,6 @@ func (p *Pipeline) Process(f clock.Frame, buf *render.Buffer, out []Frame) {
 	if p.capNext {
 		p.capNext = false
 		capture = p.startCapture(f.Seq)
-		capture.before = before
 	}
 	when := time.Unix(0, int64(f.T*1e9))
 	lowest := 1.0
