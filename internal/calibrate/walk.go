@@ -36,13 +36,13 @@ type WalkStep struct {
 	Light  int    `json:"light,omitempty"`
 	// Skipped is how many times it was skipped.
 	Skipped int    `json:"skipped,omitempty"`
-	At      *Point `json:"at,omitempty"`
+	At      *Position `json:"at,omitempty"`
 	// Next is the way to the next step of the walk.
 	Next *Leg `json:"next,omitempty"`
 }
 
-// Point is a position in the site's meters (Z up).
-type Point struct {
+// Position is a position in the site's meters (Z up).
+type Position struct {
 	X float64 `json:"x"`
 	Y float64 `json:"y"`
 	Z float64 `json:"z"`
@@ -128,7 +128,7 @@ func canLight(l *layout.Layout, r *layout.Run) bool {
 }
 
 // position is a light's position, or nil when it is not known.
-func position(l *layout.Layout, controller string, idx int) *Point {
+func position(l *layout.Layout, controller string, idx int) *Position {
 	g, ok := l.PixelID(controller, idx)
 	if !ok {
 		return nil
@@ -141,10 +141,10 @@ func position(l *layout.Layout, controller string, idx int) *Point {
 	if math.IsNaN(z) {
 		z = 0
 	}
-	return &Point{X: float64(p.X), Y: float64(p.Y), Z: z}
+	return &Position{X: float64(p.X), Y: float64(p.Y), Z: z}
 }
 
-func dist(a, b *Point) float64 {
+func dist(a, b *Position) float64 {
 	return math.Sqrt((a.X-b.X)*(a.X-b.X) + (a.Y-b.Y)*(a.Y-b.Y) + (a.Z-b.Z)*(a.Z-b.Z))
 }
 
@@ -182,7 +182,7 @@ func (m *Manager) walkPoints() []WalkStep {
 		s := WalkStep{Target: t, Kind: "gap", Name: m.gapName(t)}
 		pa, pb := position(l, a.Controller, a.LitIndex), position(l, b.Controller, b.LitIndex)
 		if pa != nil && pb != nil {
-			s.At = &Point{X: (pa.X + pb.X) / 2, Y: (pa.Y + pb.Y) / 2, Z: (pa.Z + pb.Z) / 2}
+			s.At = &Position{X: (pa.X + pb.X) / 2, Y: (pa.Y + pb.Y) / 2, Z: (pa.Z + pb.Z) / 2}
 		}
 		out = append(out, s)
 	}
@@ -260,7 +260,7 @@ func twoOpt(p []WalkStep) {
 // walkLength is a walk's length over the steps with a position.
 func walkLength(steps []WalkStep) float64 {
 	total := 0.0
-	var prev *Point
+	var prev *Position
 	for _, s := range steps {
 		if s.At == nil {
 			continue

@@ -117,11 +117,13 @@ type Manager struct {
 	walk   walkState
 	steps  []*step
 	done   *Done
+	doneN  uint64
 	cache  cache
 
 	lmu       sync.Mutex // guards listeners; never held with mu wanted
 	listeners []func()
 	reloaded  atomic.Bool
+	running   atomic.Bool
 }
 
 var managers sync.Map // *app.App → *Manager
@@ -307,12 +309,22 @@ type ControllerState struct {
 // Done is the line a screen shows after a step: what was done, by whom,
 // and when.
 type Done struct {
+	// Seq goes up by one for every new line, so a screen (and a command's
+	// reply) can tell a new line from the last one.
+	Seq  uint64    `json:"seq"`
 	Text string    `json:"text"`
 	By   string    `json:"by"`
 	At   time.Time `json:"at"`
 	// Saved is set when the step wrote a measurement; a pending
 	// confirmation inside a pass is not saved, and gets no flash.
 	Saved bool `json:"saved"`
+}
+
+// DoneSeq is the Seq of the session's line now (0 for none).
+func (m *Manager) DoneSeq() uint64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.doneN
 }
 
 // State returns the session's state.
@@ -965,7 +977,8 @@ func (m *Manager) Keep() error {
 	if m.lighting && !m.now().Before(m.touched.Add(Lease)) {
 		m.idle()
 		m.message = "stopped by itself after " + Lease.String() + " untouched; nothing is lit"
-		m.done = &Done{Text: "Calibrate stopped by itself; nothing measured was lost", By: journal.Calibration.Name(), At: m.now()}
+		m.doneN++
+		m.done = &Done{Seq: m.doneN, Text: "Calibrate stopped by itself; nothing measured was lost", By: journal.Calibration.Name(), At: m.now()}
 		tell = true
 	}
 	if m.flash != nil && !m.now().Before(m.flash.until) {

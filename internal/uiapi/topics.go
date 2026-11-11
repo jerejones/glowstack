@@ -37,6 +37,10 @@ const (
 
 var allTopics = []string{topicServer, topicHouse, topicStrips, topicDimmers, topicLooks, topicPresence, topicPower}
 
+// knownTopics are every topic: allTopics, which a socket watches unless it
+// says otherwise, and the Workshop's, which it watches only when it asks.
+var knownTopics = append(slices.Clone(allTopics), topicCalibration)
+
 // eventTopics are the topics an event can change: all but power, which
 // only a power sample changes (decision E3b.2).
 var eventTopics = allTopics[:len(allTopics)-1]
@@ -64,6 +68,8 @@ func (u *ui) buildTopic(name string) any {
 		return u.presence()
 	case topicPower:
 		return u.powerTopic()
+	case topicCalibration:
+		return u.calibration()
 	}
 	return nil
 }

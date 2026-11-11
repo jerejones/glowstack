@@ -379,7 +379,7 @@ func (c *conn) write(ctx context.Context) error {
 		if w := pending; w != nil {
 			pending = nil
 			if w.Topics != nil {
-				topics = slices.DeleteFunc(slices.Clone(w.Topics), func(t string) bool { return !slices.Contains(allTopics, t) })
+				topics = slices.DeleteFunc(slices.Clone(w.Topics), func(t string) bool { return !slices.Contains(knownTopics, t) })
 				for t := range st.topics {
 					if !slices.Contains(topics, t) {
 						delete(st.topics, t) // sent whole again if watched again

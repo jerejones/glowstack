@@ -53,6 +53,11 @@ type command struct {
 	// screen is set for commands that need a session: undo, and the ones
 	// about this screen's own try-on.
 	screen bool
+	// direct, set instead of run, is a command that changes something
+	// other than the house transaction (the calibration session): it runs
+	// with the command lock held and no App.Change, and checks the
+	// deadline itself (x.guard) just before it changes anything.
+	direct func(x *run, args any) (CommandReply, *ErrorDetail)
 }
 
 // commandTable is every command by name; set in init, since the commands
@@ -68,6 +73,9 @@ func init() {
 		"dimmer.raise":    {args: func() any { return &DimmerRaise{} }, run: dimmerRaise},
 		"undo":            {args: func() any { return &struct{}{} }, run: undoRun, screen: true},
 		"conflict.settle": {args: func() any { return &ConflictSettle{} }, run: conflictSettle, screen: true},
+	}
+	for name, cmd := range calCommands() {
+		commandTable[name] = cmd
 	}
 }
 
@@ -240,6 +248,12 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	// at all.
 	var out CommandReply
 	var said *ErrorDetail
+	if cmd.direct != nil {
+		if out, said = cmd.direct(x, args); said != nil {
+			return nil, said
+		}
+		return u.record(x, req, s, digest, out), nil
+	}
 	err := u.app.Change(x.guard, func(h *app.House) error {
 		x.h = h
 		out, said = cmd.run(x, args)
@@ -260,6 +274,13 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		return nil, &ErrorDetail{Code: "bad_request", Text: "That can't be done: " + err.Error() + "."}
 	}
 
+	return u.record(x, req, s, digest, out), nil
+}
+
+// record is steps 4 and 5: the hub publishes; the session records the
+// reply under the id, the seq of each value set, and the inverses in its
+// undo; the answer is exactly what was recorded.
+func (u *ui) record(x *run, req CommandRequest, s *session, digest string, out CommandReply) []byte {
 	// 4. Record, from the same result.
 	u.hub.update()
 	out.V = u.hub.version()
@@ -283,7 +304,7 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		u.memory.keep(s, req.ID, commandRecord{reply: kept, digest: digest, seq: req.Seq})
 	}
 	// 5. Answer.
-	return kept, nil
+	return kept
 }
 
 // errRefused stops a house transaction whose command refused.

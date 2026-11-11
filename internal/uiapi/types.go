@@ -4,7 +4,11 @@
 
 package uiapi
 
-import "time"
+import (
+	"time"
+
+	"github.com/jerejones/glowstack/internal/calibrate"
+)
 
 // This file holds every struct the UI API sends or receives, and nothing
 // else. tsgen turns them into ui/src/api/types.gen.ts; after changing one,
@@ -36,6 +40,17 @@ var Wire = []any{
 	DimmerRaise{},
 	WatchMessage{},
 	AckMessage{},
+	CalibrationTopic{},
+	CalAim{},
+	CalStart{},
+	CalNudge{},
+	CalSet{},
+	CalSide{},
+	CalConfirm{},
+	CalOut{},
+	CalRestore{},
+	CalPass{},
+	CalPhoto{},
 }
 
 // ServerInfo is the server topic: what the client needs to know about the
@@ -955,4 +970,84 @@ type FrameWatch struct {
 type AckMessage struct {
 	Type  string `json:"type" ts:"'ack'"`
 	Frame uint32 `json:"frame"`
+}
+
+// CalibrationTopic is the calibration topic (slice E6): the one
+// calibration session every screen shares, sent to the screens that watch
+// it (it is not watched unless asked for). Practice is the server's
+// practice mode, in which a confirm saves nothing. The session's commands
+// are cal.*; each answers with what it did, and the topic carries the
+// result. Light numbers in it are the strip's own, from 1 where its data
+// comes in (Cursor.Light, StripInfo); indices are the controller's.
+type CalibrationTopic struct {
+	Practice bool            `json:"practice"`
+	Session  calibrate.State `json:"session"`
+}
+
+// CalAim is cal.aim: hold Target without lighting anything (the ruler
+// moves to it while the session is lighting). From is where the screen
+// opened it ("walk", "corner" for an end opened from a corner, or
+// "progress"); IfIdle leaves a session that is lighting as it is.
+type CalAim struct {
+	Target calibrate.Target `json:"target"`
+	From   string           `json:"from,omitempty" ts:"'walk' | 'corner' | 'progress'"`
+	IfIdle bool             `json:"if_idle,omitempty"`
+}
+
+// CalStart is cal.start, the one command that turns the house's lights on for calibration: at
+// Target, or where the session is aimed, or at the walk's next step.
+type CalStart struct {
+	Target *calibrate.Target `json:"target,omitempty"`
+}
+
+// CalNudge is cal.nudge: move the mark By lights along the strip
+// (positive: toward its end), as far as its bounds let it.
+type CalNudge struct {
+	By   int  `json:"by"`
+	Side *int `json:"side,omitempty"`
+}
+
+// CalSet is cal.set: put the mark on light Light of its strip, from 1.
+type CalSet struct {
+	Light int `json:"light"`
+}
+
+// CalSide is cal.side: which of a target's marks moves.
+type CalSide struct {
+	Side int `json:"side"`
+}
+
+// CalConfirm is cal.confirm: "It's on the corner", "It's the last light",
+// "That's the gap" (Length, measured between the two points the session
+// names, or Between "lights" for the centers of the two lit lights).
+type CalConfirm struct {
+	Length  string `json:"length,omitempty"`
+	Between string `json:"between,omitempty" ts:"'points' | 'lights'"`
+}
+
+// CalOut is cal.out: "That light is out", or with Works "That light works
+// after all".
+type CalOut struct {
+	Works bool `json:"works,omitempty"`
+}
+
+// CalRestore is cal.restore: use the config's figure again for Target
+// (the session's target when left out), as a step Undo takes back.
+type CalRestore struct {
+	Target *calibrate.Target `json:"target,omitempty"`
+}
+
+// CalPass is cal.pass: "Measure all again" on a strip.
+type CalPass struct {
+	Run string `json:"run"`
+}
+
+// CalPhoto is cal.photo: wall photo mode on, its scope or brightness
+// changed, or Off.
+type CalPhoto struct {
+	Scope  string   `json:"scope,omitempty" ts:"'strip' | 'zone' | 'everything'"`
+	Run    string   `json:"run,omitempty"`
+	Zone   string   `json:"zone,omitempty"`
+	Bright *float64 `json:"bright,omitempty"`
+	Off    bool     `json:"off,omitempty"`
 }

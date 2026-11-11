@@ -140,7 +140,8 @@ func (m *Manager) push(o Op, s *step) {
 
 // setDone sets the line every screen shows.
 func (m *Manager) setDone(o Op, text string, saved bool) {
-	m.done = &Done{Text: text, By: o.c.By.Name(), At: m.now(), Saved: saved}
+	m.doneN++
+	m.done = &Done{Seq: m.doneN, Text: text, By: o.c.By.Name(), At: m.now(), Saved: saved}
 }
 
 // lastStep is the session's newest step, or nil.

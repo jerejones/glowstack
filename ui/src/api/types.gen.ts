@@ -162,6 +162,59 @@ export interface AckMessage {
   frame: number;
 }
 
+export interface CalibrationTopic {
+  practice: boolean;
+  session: State;
+}
+
+export interface CalAim {
+  target: Target;
+  from?: 'walk' | 'corner' | 'progress';
+  if_idle?: boolean;
+}
+
+export interface CalStart {
+  target?: Target;
+}
+
+export interface CalNudge {
+  by: number;
+  side?: number;
+}
+
+export interface CalSet {
+  light: number;
+}
+
+export interface CalSide {
+  side: number;
+}
+
+export interface CalConfirm {
+  length?: string;
+  between?: 'points' | 'lights';
+}
+
+export interface CalOut {
+  works?: boolean;
+}
+
+export interface CalRestore {
+  target?: Target;
+}
+
+export interface CalPass {
+  run: string;
+}
+
+export interface CalPhoto {
+  scope?: 'strip' | 'zone' | 'everything';
+  run?: string;
+  zone?: string;
+  bright?: number;
+  off?: boolean;
+}
+
 export interface ErrorDetail {
   code: string;
   text: string;
@@ -324,6 +377,51 @@ export interface FrameWatch {
   areas: string[] | null;
 }
 
+export interface State {
+  active: boolean;
+  lighting: boolean;
+  stops_at?: string;
+  stops_in?: number;
+  target?: Target;
+  label?: string;
+  cursors?: Cursor[];
+  side: number;
+  length?: number;
+  layers?: string[];
+  controllers?: ControllerState[];
+  warning?: string;
+  message?: string;
+  checks?: string[];
+  previous?: Target;
+  progress: Item[] | null;
+  measured: number;
+  anchors: number;
+  file?: string;
+  strip?: StripInfo;
+  gap?: GapInfo;
+  origin?: string;
+  return?: Target;
+  walk: WalkStep[] | null;
+  left: WalkStep[] | null;
+  strips: StripProgress[] | null;
+  gaps: GapProgress[] | null;
+  pass?: PassState;
+  photo?: PhotoState;
+  done?: Done;
+  undo?: string;
+}
+
+export interface Target {
+  kind: string;
+  run?: string;
+  node?: string;
+  end?: string;
+  from?: string;
+  to?: string;
+  controller?: string;
+  indices?: number[];
+}
+
 export interface Rung {
   place: string;
   name: string;
@@ -400,6 +498,120 @@ export interface Source {
   screen?: string;
 }
 
+export interface Cursor {
+  label: string;
+  run?: string;
+  node?: string;
+  controller?: string;
+  index: number;
+  estimate: number;
+  source: string;
+  fixed?: boolean;
+  min: number;
+  max: number;
+  moved?: boolean;
+  light: number;
+  dead?: boolean;
+  lo?: Bound;
+  hi?: Bound;
+}
+
+export interface ControllerState {
+  id: string;
+  sending?: boolean;
+}
+
+export interface Item {
+  target: Target;
+  label: string;
+  index?: number;
+  source: string;
+  done: boolean;
+  length?: number;
+}
+
+export interface StripInfo {
+  run: string;
+  name: string;
+  controller: string;
+  lights: number;
+  config_lights: number;
+  first: number;
+  last: number;
+  first_index: number;
+  numbering: string;
+  corners: CornerInfo[] | null;
+  red: string;
+  green: string;
+}
+
+export interface GapInfo {
+  from: GapPoint;
+  to: GapPoint;
+  length: number;
+  config: number;
+  source: string;
+  instruction: string;
+}
+
+export interface WalkStep {
+  target: Target;
+  kind: string;
+  strip?: string;
+  name: string;
+  corner?: number;
+  light?: number;
+  skipped?: number;
+  at?: Position;
+  next?: Leg;
+}
+
+export interface StripProgress {
+  run: string;
+  name: string;
+  group: string;
+  lights: boolean;
+  left_now?: boolean;
+  measured: number;
+  total: number;
+  corners: CornerInfo[] | null;
+  end: EndInfo;
+}
+
+export interface GapProgress {
+  target: Target;
+  name: string;
+  length: number;
+  config: number;
+  source: string;
+  lights: boolean;
+}
+
+export interface PassState {
+  run: string;
+  name: string;
+  corners: PassCorner[] | null;
+  at: number;
+  unresolved: string[] | null;
+  back?: string;
+}
+
+export interface PhotoState {
+  scope: string;
+  id?: string;
+  name: string;
+  bright: number;
+  strips: PhotoStrip[] | null;
+}
+
+export interface Done {
+  seq: number;
+  text: string;
+  by: string;
+  at: string;
+  saved: boolean;
+}
+
 export interface HouseLook {
   id: string;
   name: string;
@@ -471,6 +683,79 @@ export interface ControllerPower {
   controller: string;
   scale: number;
   at_limit: number[] | null;
+}
+
+export interface Bound {
+  light: number;
+  index: number;
+  by: string;
+  node?: string;
+  corner?: number;
+  room?: number;
+  reason: string;
+}
+
+export interface CornerInfo {
+  node: string;
+  name?: string;
+  number: number;
+  light: number;
+  index: number;
+  source: string;
+  held?: number;
+}
+
+export interface GapPoint {
+  node: string;
+  name: string;
+  run?: string;
+  strip?: string;
+  controller?: string;
+  light: number;
+  index: number;
+  lit: number;
+  lit_index: number;
+  in: number;
+  measure: string;
+  correction: number;
+  color: string;
+}
+
+export interface Position {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface Leg {
+  meters: number;
+  dx: number;
+  dy: number;
+  dz: number;
+}
+
+export interface EndInfo {
+  end: string;
+  light: number;
+  config: number;
+  source: string;
+}
+
+export interface PassCorner {
+  node: string;
+  number: number;
+  old: number;
+  source: string;
+  state: string;
+  light?: number;
+}
+
+export interface PhotoStrip {
+  run: string;
+  name: string;
+  lights: number;
+  blocks: number;
+  rest: number;
 }
 
 export interface Where {

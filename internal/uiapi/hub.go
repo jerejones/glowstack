@@ -68,7 +68,7 @@ type topicData struct {
 func newHub(build func(string) any, gen func() uint64, src func(journal.By) Source) *hub {
 	h := &hub{build: build, gen: gen, src: src, topics: map[string]topicData{},
 		ready: make(chan struct{}), dirty: map[string]bool{}, wake: make(chan struct{}, 1)}
-	h.mark(allTopics...)
+	h.mark(knownTopics...)
 	h.update()
 	return h
 }
@@ -103,6 +103,8 @@ func entryTopic(what journal.What) string {
 	switch what {
 	case journal.Dimmer:
 		return topicDimmers
+	case journal.Calibrate:
+		return topicCalibration
 	case journal.SaveLook, journal.DeleteLook, journal.PinLook, journal.UnpinLook:
 		return topicLooks
 	case journal.PutOn, journal.Change, journal.TakeOff, journal.TakeOffAll, journal.PutBack,
@@ -178,7 +180,7 @@ func (h *hub) update() {
 
 	gen := h.gen()
 	built := map[string]json.RawMessage{}
-	for _, t := range allTopics {
+	for _, t := range knownTopics {
 		if !dirty[t] {
 			continue
 		}
@@ -248,7 +250,7 @@ func (h *hub) message(s *sent, watched []string, epoch uint64, first *firstInfo)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	var names []string
-	for _, t := range allTopics {
+	for _, t := range knownTopics {
 		d, ok := h.topics[t]
 		if ok && slices.Contains(watched, t) && (first != nil || d.v > s.topics[t]) {
 			names = append(names, t)
