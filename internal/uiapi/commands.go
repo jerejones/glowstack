@@ -398,6 +398,11 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 			out.IDs = []string{}
 		}
 	}
+	// The version before the change: read before the command runs, since
+	// a command's listeners can have the hub publish its change before the
+	// command returns (a calibration command tells them itself), and a
+	// version read after it would already hold the change.
+	v0 := u.hub.version()
 	var err error
 	notify := func() {}
 	if library {
@@ -509,7 +514,6 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		// Committed all the same: the reply says what is not yet safe.
 		out.Text += ". It was saved, but " + x.h.PlacesNote() + ", so it may not survive a power cut"
 	}
-	v0 := u.hub.version() // the version before the change is published
 	out.V = v0
 	kept, _ := json.Marshal(out)
 	// A library command changed the library; a try-on command, only what is
