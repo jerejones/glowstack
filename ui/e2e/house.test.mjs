@@ -23,8 +23,11 @@ import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { ROOT, chrome, glowctlBin, playwright, startGlowstack, stopClock } from './harness.mjs';
 
-// Its tests share the browser and two servers that nothing changes (one lit, one quiet); a test that changes a house starts its own. They run side by side, eight at once (each holds a screen or two of a server's sixteen).
-describe('the house', { concurrency: 8 }, () => {
+// Its tests share the browser and two servers that nothing changes (one
+// lit, one quiet); a test that changes a house starts its own. They run
+// one at a time: several read the canvas's pixels, and pages pictured at
+// once in one browser can show stale tiles (docs/architecture.md, C3.1).
+describe('the house', { concurrency: 1 }, () => {
   const pw = playwright();
   const skip = pw ? false : 'PLAYWRIGHT is not set';
 
