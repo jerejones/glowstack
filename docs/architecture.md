@@ -1825,8 +1825,15 @@ Numbered by slice, so slices built side by side never collide.
   `library.json`, staged beside the old ones, written and synced by
   `storage.Stage`; a store that can't stage is refused); then the
   deadline, checked by the staged commit just before its rename; the
-  rename, the moment the change is made; `library.json`'s rename; and the
-  new library put in use in memory (`App.Config`). A refusal before the
+  rename, the moment the change is made; and the new library put in use
+  in memory (`App.Config`), which every interface reads: the engine takes
+  a look nobody owns yet from it (`Engine.Catalog`), and `/api/v1` gives
+  a layer its base from it when it gives it a look, so a look saved here
+  is put on by `/api/v1`, `glowctl` and the WLED devices at once.
+  `library.json` is written so that it is right whenever the saved file
+  is: a hash it gains goes in before the saved file's rename (at the
+  deadline, and put back if that rename is refused), a hash it loses
+  only after it. A refusal before the
   rename deletes the staged files and leaves nothing. A write that
   reports an error once it is in place is a change made
   (`storage.Landed`). The rename is the last check an application can
@@ -1875,13 +1882,17 @@ Numbered by slice, so slices built side by side never collide.
   - **A start.** A layer plays its base. A `state.json` from before bases
     is given them from the library loaded at that start, as every start
     did, and is written so before any library command is accepted
-    (`App.migrateBases`; if it can't be, the library's commands are
-    refused). One change for the owner: a look edited in the config files
+    (`App.migrateBases`). It fails closed: if the state file can't be
+    written, or is there but can't be read or understood, the library's
+    commands are refused with the reason, and the file is left as it is. One change for the owner: a look edited in the config files
     while Glowstack is stopped no longer changes what was playing at the
     next start; it applies to looks put on afterwards, or at once through
     a reload while running.
   - **What the old interfaces show** (`App.Shown`). A layer shows
-    `preset: X` only while the library's X is the version it owns;
+    `preset: X` only while the library's X is the version it owns (two
+    versions are compared as one canonical JSON encoding of their
+    settings, so the library's YAML ints and `state.json`'s floats are the
+    same look);
     otherwise it is shown as the old program showed a look it kept as it
     was: its pattern and settings written in, named as the look was.
     `/api/v1`, `glowctl`, the WLED devices' `ps` and the live map show it
@@ -1897,10 +1908,11 @@ Numbered by slice, so slices built side by side never collide.
 
   Tested by `TestNoLibraryCommandChangesWhatPlays`: a house with a config
   look on the porch, a saved look with its own override on the shed and
-  in another screen's try-on, and a saved look fading out, through
-  twelve seeded runs of six library commands (each starting with a save
-  over one of the looks that are on), with a stop copied at a step of
-  one of them. After every command the fakes' frames, the try-on's own
+  in another screen's try-on, and a saved look fading out (each checked
+  to be there, `TestTheLookWorldIsWhole`), through twelve seeded runs of
+  six library commands, each starting with a save over one of the looks
+  that are on, with a stop copied at a step of that save, which passes
+  every step. After every command the fakes' frames, the try-on's own
   frames and every look as the engine expands it are as before; started
   again from the stop, the house plays what the same house plays started
   from before any command. With the library's version planted back into
