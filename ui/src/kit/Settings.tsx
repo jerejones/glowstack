@@ -138,12 +138,24 @@ export function Swatches({ swatches, value, onChange, onMore, demo, ...gate }: G
 
 /**
  * usePressRepeat: a press steps once, and holding it steps again and again,
- * faster than tapping. A hold ends when the control is disabled (the link
- * lost, a limit reached): the button may never see its press end then, and
- * a hold must not start stepping again when the link comes back.
+ * faster than tapping.
+ *
+ * A finger (or a pen) steps nothing when it lands (F6 review 4, M7): it
+ * may be the start of a scroll, which the browser decides only once the
+ * finger moves. A completed tap steps once. A finger held still for 450 ms
+ * has claimed the hold, which then steps and repeats. A touch the browser
+ * takes for its scroll ends the press (pointercancel) before either, so it
+ * reports nothing. A mouse cannot scroll the page by pressing, so it steps
+ * at once and repeats while held; keys step on each press, and a held key
+ * repeats by itself.
+ *
+ * A hold ends when the control is disabled (the link lost, a limit
+ * reached): the button may never see its press end then, and a hold must
+ * not start stepping again when the link comes back.
  */
 function usePressRepeat(step: () => void, disabled: boolean) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stepped = useRef(false);
   const latest = useRef(step);
   latest.current = step;
   const stop = () => {
@@ -154,21 +166,28 @@ function usePressRepeat(step: () => void, disabled: boolean) {
   useEffect(() => {
     if (disabled) stop();
   }, [disabled]);
+  const hold = (wait: number) => {
+    timer.current = setTimeout(() => {
+      stepped.current = true;
+      latest.current();
+      hold(80);
+    }, wait);
+  };
   return {
     onPressStart: (e: { pointerType: string }) => {
-      if (e.pointerType === 'keyboard' || e.pointerType === 'virtual') return; // keys repeat by themselves
-      latest.current();
-      const again = (wait: number) => {
-        timer.current = setTimeout(() => {
-          latest.current();
-          again(80);
-        }, wait);
-      };
-      again(450);
+      stop();
+      stepped.current = false;
+      if (e.pointerType === 'keyboard' || e.pointerType === 'virtual') return; // keys step on press, and repeat by themselves
+      if (e.pointerType === 'mouse') {
+        stepped.current = true;
+        latest.current();
+      }
+      hold(450);
     },
     onPressEnd: stop,
-    onPress: (e: { pointerType: string }) => {
-      if (e.pointerType === 'keyboard' || e.pointerType === 'virtual') latest.current();
+    // A completed press: a key, or a tap that did not become a hold or a scroll.
+    onPress: () => {
+      if (!stepped.current) latest.current();
     },
   };
 }

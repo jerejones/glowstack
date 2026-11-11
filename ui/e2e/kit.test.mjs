@@ -939,3 +939,233 @@ test('M6: a press on a button, a switch or a choice that began disabled, or was 
     });
   }
 });
+
+// ---- Review 4: the two properties, by walking every control on /kit ----
+// Every change a kit control reports passes useGated's report(), which
+// dispatches 'glowstack-report' on the document (control.tsx). These walks
+// find the controls from the page itself, with the sweep's own selector for
+// a control, so a control added to /kit later is walked too, and count reports.
+
+const WALKED = CONTROLS + ', [role=group][aria-label] > button';
+
+/** reports starts counting what the kit reports; read() is the count so far. */
+async function countReports(page) {
+  await page.evaluate(() => {
+    window.__reports = 0;
+    document.addEventListener('glowstack-report', () => { window.__reports++; });
+  });
+  return () => page.evaluate(() => window.__reports);
+}
+
+/**
+ * tagControls marks every control inside root (a selector) that is drawn, in
+ * page order, with data-walk, and gives back their numbers and names; with
+ * 'disabled', only those disabled now.
+ */
+async function tagControls(page, root, which = 'all') {
+  return page.evaluate(([root, sel, which]) => {
+    const only = (e) => which === 'all' || e.disabled === true || e.getAttribute('aria-disabled') === 'true';
+    for (const e of document.querySelectorAll('[data-walk]')) delete e.dataset.walk; // a walk's numbers are its own
+    const out = [];
+    let i = 0;
+    for (const e of document.querySelector(root).querySelectorAll(sel)) {
+      if (e.closest('dialog:not([open])')) continue;
+      const r = e.getBoundingClientRect();
+      if (r.width < 1 || r.height < 1 || !e.checkVisibility()) continue;
+      if (!only(e)) continue;
+      e.dataset.walk = String(i);
+      out.push({ i, what: `${e.getAttribute('role') ?? e.tagName.toLowerCase()} "${(e.getAttribute('aria-label') || e.textContent || e.id).trim().replace(/\s+/g, ' ').slice(0, 40)}"` });
+      i++;
+    }
+    return out;
+  }, [root, WALKED, which]);
+}
+
+test('a scroll never changes a value: a touch scroll begun on every control on /kit scrolls, and nothing reports', { skip }, async () => {
+  const { ctx, page } = await open(PHONE);
+  try {
+    await page.waitForLoadState('networkidle');
+    const reports = await countReports(page);
+    const cdp = await page.context().newCDPSession(page);
+    const send = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+    const problems = [];
+    const walk = async (root, scroller) => {
+      const controls = await tagControls(page, root);
+      for (const c of controls) {
+        const el = page.locator(`[data-walk="${c.i}"]`);
+        await el.evaluate((e) => e.scrollIntoView({ block: 'center', inline: 'nearest' }));
+        await page.waitForTimeout(60);
+        const b = await el.boundingBox();
+        if (!b || b.x + b.width / 2 < 0 || b.x + b.width / 2 > PHONE.viewport.width) { problems.push(`${c.what}: not on screen to touch`); continue; }
+        const x = b.x + b.width / 2;
+        const y = b.y + b.height / 2;
+        const [below, above] = await scroller.evaluate((s) => [s.scrollHeight - s.clientHeight - s.scrollTop, s.scrollTop]);
+        const dir = below >= above ? -1 : 1; // swipe up (the content moves up) where there is more room below, else down
+        const before = { n: await reports(), top: await scroller.evaluate((s) => s.scrollTop), url: page.url() };
+        await send('touchStart', x, y);
+        for (const d of [20, 60, 100, 140]) {
+          await send('touchMove', x, y + dir * d);
+          await page.waitForTimeout(16);
+        }
+        await send('touchEnd');
+        await page.waitForTimeout(120);
+        const n = await reports();
+        const top = await scroller.evaluate((s) => s.scrollTop);
+        if (n !== before.n) problems.push(`${c.what}: reported ${n - before.n} during a scroll`);
+        if (top === before.top) problems.push(`${c.what}: the scroll did not happen`);
+        if (page.url() !== before.url) problems.push(`${c.what}: went to ${page.url()}`);
+        if (root === 'main' && (await page.locator('dialog[open]').count())) {
+          problems.push(`${c.what}: opened something`);
+          await page.keyboard.press('Escape');
+        }
+      }
+      return controls.length;
+    };
+    const onPage = await walk('main', await page.evaluateHandle(() => document.scrollingElement));
+    await page.getByRole('button', { name: 'Open a sheet' }).click();
+    await page.locator('dialog[open]').waitFor();
+    // the sheet slides up (--dur-sheet): a touch while it is still moving is not yet on a scroller
+    await page.locator('dialog[open] > div').evaluate((p) => Promise.all(p.getAnimations().map((a) => a.finished)));
+    await page.waitForTimeout(300);
+    const inSheet = await walk('dialog[open]', await page.evaluateHandle(() => document.querySelector('dialog[open] > div')));
+    assert.ok(onPage > 150, `walked ${onPage} controls on the page`);
+    assert.ok(inSheet > 10, `and ${inSheet} in the sheet`);
+    assert.deepEqual(problems, []);
+  } finally {
+    await ctx.close();
+  }
+});
+
+// The walk cuts and restores the link once per control. A page whose link the
+// harness's socketSwitch has cut 16 times cannot get back in (its routed
+// sockets stay open at the server, which serves 16), so each page walks at
+// most BATCH controls and the walk goes on in a fresh page.
+const BATCH = 10;
+
+test('a disabled control reports nothing, ever: every control the lost link disables, pressed, dragged, keyed and typed at, then the link back and released', { skip }, async (t) => {
+  for (const vp of [DESK, PHONE]) {
+    await t.test(vp === DESK ? 'mouse and keys, 1440 px' : 'touch, 390 px', async () => {
+      const problems = [];
+      let total = Infinity;
+      let walked = 0;
+      for (let from = 0; from < total; from += BATCH) {
+        const { ctx, page } = await open(vp);
+        try {
+          await page.waitForLoadState('networkidle');
+          const reports = await countReports(page);
+          const cdp = vp === PHONE ? await page.context().newCDPSession(page) : null;
+          const finger = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+          await lose(page);
+          // every control disabled now: the ones the link disables, and the specimens disabled for a reason of their own
+          const controls = await tagControls(page, 'main', 'disabled');
+          total = controls.length;
+          for (const c of controls.slice(from, from + BATCH)) {
+            const el = page.locator(`[data-walk="${c.i}"]`);
+            await el.evaluate((e) => e.scrollIntoView({ block: 'center', inline: 'nearest' }));
+            const b = await el.boundingBox();
+            if (!b) continue;
+            const x = b.x + b.width / 2;
+            const y = b.y + b.height / 2;
+            const before = await reports();
+            await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+            // press and drag
+            if (cdp) {
+              await finger('touchStart', x, y);
+              await finger('touchMove', x + 30, y + 1);
+              await finger('touchMove', x + 60, y + 1);
+            } else {
+              await page.mouse.move(x, y);
+              await page.mouse.down();
+              await page.mouse.move(x + 40, y + 1);
+              // keys and typing, at the control if it will take focus, else at nothing
+              await el.evaluate((e) => e.focus());
+              for (const key of ['Enter', 'Space', 'ArrowRight', 'ArrowUp', 'Home', 'PageUp']) await page.keyboard.press(key);
+              await page.keyboard.type('5');
+            }
+            // the link back, then the release
+            await back(page);
+            if (cdp) {
+              await finger('touchMove', x - 40, y + 1);
+              await finger('touchEnd');
+            } else {
+              await page.mouse.move(x - 40, y + 1);
+              await page.mouse.up();
+            }
+            await page.waitForTimeout(150);
+            const n = await reports();
+            if (n !== before) problems.push(`${c.what}: reported ${n - before} times`);
+            walked++;
+            await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+            await lose(page);
+          }
+        } finally {
+          await ctx.close();
+        }
+      }
+      assert.ok(walked > 40, `walked ${walked} disabled controls`);
+      assert.deepEqual(problems, []);
+    });
+  }
+});
+
+test('M7: a scroll that begins on a stepper button steps nothing, in the page and in a sheet; a tap steps once, a hold repeats', { skip }, async () => {
+  const { ctx, page } = await open(PHONE);
+  try {
+    await page.waitForLoadState('networkidle');
+    const reports = await countReports(page);
+    const cdp = await page.context().newCDPSession(page);
+    const send = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+    const paths = {
+      'a vertical swipe': [[0, -20], [0, -60], [0, -100], [0, -140]],
+      'a small move first, then a scroll': [[3, -2], [5, -4], [6, -40], [6, -100], [6, -140]],
+    };
+    const check = async (where, group, scroller) => {
+      for (const which of ['One less', 'One more']) {
+        for (const [how, path] of Object.entries(paths)) {
+          const button = group.getByRole('button', { name: new RegExp(`^${which}`) });
+          await button.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+          await page.waitForTimeout(60);
+          const number = await group.getByRole('button', { name: /Type a number/ }).getAttribute('aria-label');
+          const before = { n: await reports(), top: await scroller.evaluate((s) => s.scrollTop) };
+          const b = await button.boundingBox();
+          const x = b.x + b.width / 2;
+          const y = b.y + b.height / 2;
+          const [below, above] = await scroller.evaluate((s) => [s.scrollHeight - s.clientHeight - s.scrollTop, s.scrollTop]);
+          const dir = below >= above ? 1 : -1;
+          await send('touchStart', x, y);
+          for (const [dx, dy] of path) {
+            await send('touchMove', x + dx, y + dir * dy);
+            await page.waitForTimeout(40);
+          }
+          await send('touchEnd');
+          await page.waitForTimeout(600); // past the hold's 450 ms
+          assert.equal(await reports(), before.n, `${where}, ${which}, ${how}: no step reported`);
+          assert.equal(await group.getByRole('button', { name: /Type a number/ }).getAttribute('aria-label'), number, `${where}, ${which}, ${how}: the number did not change`);
+          assert.notEqual(await scroller.evaluate((s) => s.scrollTop), before.top, `${where}, ${which}, ${how}: it scrolled`);
+        }
+      }
+      // a tap steps once; a finger held still repeats
+      const more = group.getByRole('button', { name: /^One more/ });
+      await more.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+      const b = await more.boundingBox();
+      let n = await reports();
+      await send('touchStart', b.x + b.width / 2, b.y + b.height / 2);
+      await send('touchEnd');
+      await page.waitForTimeout(150);
+      assert.equal(await reports(), n + 1, `${where}: a tap steps once`);
+      n = await reports();
+      await send('touchStart', b.x + b.width / 2, b.y + b.height / 2);
+      await page.waitForTimeout(900);
+      await send('touchEnd');
+      assert.ok((await reports()) >= n + 3, `${where}: a finger held still repeats`);
+    };
+    await check('the page', page.getByRole('group', { name: 'Band width', exact: true }), await page.evaluateHandle(() => document.scrollingElement));
+    await page.getByRole('button', { name: 'Open a sheet' }).click();
+    const sheet = page.locator('dialog[open]');
+    await sheet.waitFor();
+    await page.waitForTimeout(400);
+    await check('a sheet', sheet.getByRole('group', { name: 'Band width, in the sheet' }), await page.evaluateHandle(() => document.querySelector('dialog[open] > div')));
+  } finally {
+    await ctx.close();
+  }
+});
