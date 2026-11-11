@@ -23,10 +23,12 @@ import (
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/ctl"
 	"github.com/jerejones/glowstack/internal/httpserver"
+	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/names"
 	"github.com/jerejones/glowstack/internal/output"
 	"github.com/jerejones/glowstack/internal/scene"
 	"github.com/jerejones/glowstack/internal/stack"
+	"github.com/jerejones/glowstack/internal/uiapi"
 )
 
 // The committed site is the generator's output, byte for byte, and
@@ -314,7 +316,7 @@ func TestWorstCase(t *testing.T) {
 // serve puts the API of a on an httptest server.
 func serve(t *testing.T, a *app.App) string {
 	t.Helper()
-	srv := httpserver.New("", api.Mount)
+	srv := httpserver.New("", api.Mount, uiapi.Mount(uiapi.Options{}))
 	if err := srv.Mount(a); err != nil {
 		t.Fatal(err)
 	}
@@ -361,6 +363,14 @@ func TestBusy(t *testing.T) {
 	}
 	if l := byID["busy-07"]; l.Owner != stack.WLEDOwner("porch", 1) || cfgZone(a.Config, "porch").Segments[1].Area != l.Target {
 		t.Errorf("busy-07 is owned by %q on %s, want the porch device's segment 1", l.Owner, l.Target)
+	}
+	if l := byID[busyTwo.id]; !slices.Equal(l.Targets, []string{"shed", busyTwo.add}) || l.ChangedBy != journal.CLI {
+		t.Errorf("%s is on %q, changed by %+v; want the shed and %s, by the command line", busyTwo.id, l.Areas(), l.ChangedBy, busyTwo.add)
+	}
+	for _, ar := range a.Layout.Areas {
+		if sameLights(ar.Pixels, mustPixels(t, a, byID[busyTwo.id])) {
+			t.Errorf("%s's two places are one area, %s", busyTwo.id, ar.ID)
+		}
 	}
 	if byID["busy-09"].Lifetime.For == 0 {
 		t.Error("busy-09 is not timed")
@@ -464,4 +474,20 @@ func overlaps(a, b []int32) bool {
 		}
 	}
 	return false
+}
+
+func mustPixels(t *testing.T, a *app.App, l stack.Layer) []int32 {
+	t.Helper()
+	pix, err := a.Engine.Pixels(&l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pix
+}
+
+func sameLights(a, b []int32) bool {
+	a, b = slices.Clone(a), slices.Clone(b)
+	slices.Sort(a)
+	slices.Sort(b)
+	return slices.Equal(a, b)
 }
