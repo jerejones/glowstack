@@ -178,23 +178,25 @@ describe('the try-on sentence', { concurrency: 6 }, () => {
 
   /**
    * pressed presses a control until the press is taken, as a person would:
-   * a press while the gate is shut for a moment does nothing, by design.
-   * Taken is what left the page (page.asked[kind] grew) or, at once, the
-   * control no longer offered (busy, or gone). before runs just ahead of
-   * each press.
+   * taken is the request leaving the page (page.asked[kind] grew). While the
+   * control is busy with a press, it waits for that press's answer; a press
+   * the page itself refused, sending nothing (the gate shut for a moment
+   * between the click and the stamp: "isn't answering this screen right
+   * now"), is pressed again. before runs just ahead of each press.
    */
   async function pressed(page, control, kind, before = async () => {}) {
     const n = asked(page)[kind];
     await until(async () => {
       if (page.asked[kind] > n) return true;
       const c = control();
-      if ((await c.count()) === 0 || (await c.getAttribute('aria-busy')) === 'true') return true;
+      if ((await c.count()) === 0) return false;
+      if ((await c.getAttribute('aria-busy')) === 'true') return false; // its answer is on the way
       await live(page);
       if (!(await c.isEnabled())) return false;
       await before();
       await c.click();
       await page.evaluate(() => 0); // the request, if it went, is seen by now
-      return page.asked[kind] > n || (await c.count()) === 0 || (await c.getAttribute('aria-busy')) === 'true';
+      return page.asked[kind] > n;
     }, `the ${kind} was taken`);
   }
 
