@@ -40,6 +40,10 @@ type hub struct {
 	build func(string) any
 	gen   func() uint64
 	src   func(journal.By) Source
+	// reread, when set, is called at every reread (rereadEvery): it asks
+	// for a new sample of the power figures, which marks the house when
+	// it is taken.
+	reread func()
 
 	updating sync.Mutex // one update at a time
 
@@ -126,10 +130,11 @@ func (h *hub) poke() {
 	}
 }
 
-// run updates whenever something is marked, and reads again the topics
-// nothing tells it about: every rereadEvery the house, for what the power
-// limit lets through (decision E3b.2), and every second the controllers'
-// health and presence, as sources age out of it.
+// run updates whenever something is marked. Every rereadEvery it asks
+// for a new sample of what the power limit lets through (the sample marks
+// the house when a frame has taken it, decision E3b.2), and every second
+// it reads the topics nothing tells it about: the controllers' health,
+// and presence as sources age out of it.
 func (h *hub) run(ctx context.Context) error {
 	tick := time.NewTicker(rereadEvery)
 	defer tick.Stop()
@@ -140,20 +145,25 @@ func (h *hub) run(ctx context.Context) error {
 		case <-h.wake:
 		case <-tick.C:
 			n++
-			h.mark(rereadTopics(n)...)
-			<-h.wake // mark's own wake
+			if h.reread != nil {
+				h.reread()
+			}
+			if ts := rereadTopics(n); len(ts) > 0 {
+				h.mark(ts...)
+				<-h.wake // mark's own wake
+			}
 		}
 		h.update()
 	}
 }
 
-// rereadTopics are the topics the n-th reread marks: the house each time,
-// the strips and presence once a second.
+// rereadTopics are the topics the n-th reread marks: the strips and
+// presence once a second. The house is marked by the power sample instead.
 func rereadTopics(n int) []string {
 	if n%int(time.Second/rereadEvery) == 0 {
-		return []string{topicHouse, topicStrips, topicPresence}
+		return []string{topicStrips, topicPresence}
 	}
-	return []string{topicHouse}
+	return nil
 }
 
 // update builds the marked topics, and publishes a new v when any of them

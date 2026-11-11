@@ -84,11 +84,9 @@ func (u *ui) house() House {
 	}
 	layers := u.app.Stack.List()
 	h := House{Looks: make([]HouseLook, 0, len(layers))}
-	scales, power := u.lightScales(v)
-	var runs []classRun
-	if power {
-		runs = u.runs.get(scales)
-		h.Power = controllerPower(scales, runs, site)
+	figs := u.power.figures(v, site)
+	if figs != nil {
+		h.Power = figs.controllers
 	}
 	for _, l := range layers {
 		on, off := l.Areas(), l.Except
@@ -132,9 +130,9 @@ func (u *ui) house() House {
 		if hl.Travel == "" {
 			hl.Travel = v.Engine.Mapping(&l)
 		}
-		if power {
-			d, held := lookPower(scales, runs, hl.Place.Spans, hl.Brightness)
-			hl.Delivered, hl.Held = &d, held
+		if figs != nil {
+			f := figs.looks[l.ID]
+			hl.Delivered, hl.Held = f.delivered, f.held
 		}
 		h.Looks = append(h.Looks, hl)
 	}

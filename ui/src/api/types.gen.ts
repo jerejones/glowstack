@@ -338,7 +338,7 @@ export interface HouseLook {
 
 export interface ControllerPower {
   controller: string;
-  delivered: number;
+  scale: number;
   at_limit: number[] | null;
 }
 
@@ -396,6 +396,7 @@ export interface Where {
 
 export interface Held {
   lights: number;
+  shows: number;
   by: PowerLimit[] | null;
   reason: 'supply' | 'output';
   text: string;

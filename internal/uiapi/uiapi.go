@@ -107,7 +107,10 @@ func Mount(opts Options) httpserver.Mount {
 		}
 		u.feed = newFeed(a)
 		u.clock = serverClock{start: time.Now()}
+		u.power = newPowerSampler(a, func() { u.hub.mark(topicHouse) })
 		u.hub = newHub(u.buildTopic, func() uint64 { return a.Current().Gen }, u.sessions.source)
+		u.hub.reread = u.power.request
+		u.power.request()
 		u.hub.listen(a)
 		u.register(s)
 		s.Go(u.hub.run)
@@ -134,7 +137,7 @@ type ui struct {
 	hub      *hub
 	clock    serverClock
 	feed     *feed
-	runs     runCache // the power limit's classes as runs of lights (E3b)
+	power    *powerSampler // what the power limit lets through (E3b)
 }
 
 func (u *ui) register(s *httpserver.Server) {
