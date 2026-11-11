@@ -286,9 +286,9 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		if out.IDs == nil {
 			out.IDs = []string{}
 		}
-		return u.record(x, req, s, digest, out, steps), nil
+		return u.record(x, req, s, digest, out, steps, func() {}), nil
 	}
-	err := u.app.Change(x.guard, func(h *app.House) (err error) {
+	notify, err := u.app.Change(x.guard, func(h *app.House) (err error) {
 		defer func() {
 			if p := recover(); p != nil {
 				u.log.Error("a command failed before its change was made; nothing changed", "command", name, "panic", p)
@@ -329,31 +329,42 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		return nil, &ErrorDetail{Code: "bad_request", Text: "That can't be done: " + err.Error() + "."}
 	}
 
-	return u.record(x, req, s, digest, out, steps), nil
+	return u.record(x, req, s, digest, out, steps, notify), nil
 }
 
-// record is steps 4 and 5: the hub publishes; the session records the
-// reply under the id, the seq of each value set, and its undo as
-// prepared; the answer is exactly what was recorded.
-func (u *ui) record(x *run, req CommandRequest, s *session, digest string, out CommandReply, steps []*undoStep) []byte {
-	// 4. Record, from the same result. The house has changed: from here
-	// nothing may fail the command or leave its id unrecorded, or the id
-	// could run again. Each stage is protected on its own, and the ones
-	// that record are plain assignments of what was prepared.
-	u.afterCommit("published", func() { u.hub.update() })
-	u.afterCommit("versioned", func() { out.V = u.hub.version() })
-	u.afterCommit("undo", func() {})
+// record is steps 4 and 5: the outcome is kept, then the listeners are
+// told (notify; a calibration command has told its own) and the change is
+// published; the answer is exactly what was recorded.
+func (u *ui) record(x *run, req CommandRequest, s *session, digest string, out CommandReply, steps []*undoStep, notify func()) []byte {
+	// 4. Record, from the same result, before anything else runs. The
+	// house has changed: the outcome is kept first, by assignments of what
+	// was prepared, so nothing that runs after (the listeners, the
+	// publication) can leave the id unknown and let it run again.
 	if x.s != nil {
 		for _, o := range x.set {
 			x.s.applied[o] = x.seq
 		}
 		x.s.steps = steps
 	}
-	u.afterCommit("reply", func() {})
+	out.V = u.hub.version() // until the change is published, below
 	kept, _ := json.Marshal(out)
 	if req.ID != "" {
 		u.memory.keep(s, req.ID, commandRecord{reply: kept, digest: digest, seq: req.Seq})
 	}
+
+	// Then the listeners (the history, the hub, the WLED devices), each
+	// contained, and the publication; the reply then names the version
+	// that holds the change. A failure here is logged and changes
+	// nothing recorded.
+	u.afterCommit("told", notify)
+	u.afterCommit("published", func() { u.hub.update() })
+	u.afterCommit("versioned", func() {
+		out.V = u.hub.version()
+		kept, _ = json.Marshal(out)
+		if req.ID != "" {
+			u.memory.replace(s, req.ID, commandRecord{reply: kept, digest: digest, seq: req.Seq})
+		}
+	})
 	// 5. Answer.
 	return kept
 }

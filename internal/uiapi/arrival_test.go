@@ -77,7 +77,8 @@ func TestADelayAnywhereIsLate(t *testing.T) {
 	waitOn("the house's locks (the dimmers' and the stack's)", func() {
 		held := make(chan struct{})
 		go func() {
-			_ = r.a.Change(nil, func(*app.House) error { close(held); <-let; return nil })
+			notify, _ := r.a.Change(nil, func(*app.House) error { close(held); <-let; return nil })
+			notify()
 		}()
 		<-held
 	}, func() { close(let) })
