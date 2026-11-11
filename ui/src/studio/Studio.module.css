@@ -17,22 +17,23 @@
 }
 
 /* The screen's heading, for assistive technology and the document's
- * title: a pixel at the studio's bottom right corner, over everything,
- * so nothing is drawn over it and it is beside no words. */
+ * title: visually hidden as the phone hides its labels, at the bottom
+ * left of the band above the stack, in its padding, beside no words. */
 .hide {
   position: absolute;
-  right: 1px;
-  bottom: 1px;
-  z-index: 6;
+  left: 0;
+  bottom: 0;
   width: 1px;
   height: 1px;
   margin: 0;
   overflow: hidden;
+  clip-path: inset(50%);
   white-space: nowrap;
 }
 
 /* The house never gets less than 240 px; the panels beside it take the band's height. */
 .upper {
+  position: relative;
   flex: 1 1 0;
   min-height: 280px;
   display: grid;

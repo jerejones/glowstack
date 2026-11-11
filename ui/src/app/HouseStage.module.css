@@ -49,6 +49,16 @@
   gap: var(--space-16);
 }
 
+/* With the hold chip at its start (a try-on), the line wraps: the chip, then the key, centered. */
+.house[data-key-below] .keyline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4) var(--space-16);
+  padding: var(--space-4) var(--space-8);
+}
+
 @media (min-width: 1280px) {
   .house[data-fill]:not([data-key-below]) .keyline {
     position: absolute;
@@ -57,6 +67,9 @@
     grid-template-columns: auto auto auto;
     justify-content: end;
     padding: var(--space-4) var(--space-8);
+    /* Over the picture: the page's dark under the words, so lit dots behind never cut their contrast. */
+    border-radius: 0 var(--radius-24) 0 var(--radius-14);
+    background: var(--bg);
   }
 
   .house[data-fill]:not([data-key-below]) .key {

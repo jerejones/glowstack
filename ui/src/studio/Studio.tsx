@@ -219,8 +219,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
 
   return (
     <div className={styles.studio} data-studio data-trying={waiting || undefined} data-side={panelOpen ? 'settings' : 'looks'}>
-      <Heading className={styles.hide}>{heading}</Heading>
       <div className={styles.upper}>
+        <Heading className={styles.hide}>{heading}</Heading>
         {!panelOpen && (
           <div className={styles.left}>
             <LooksPanel forName={forName} onTry={onTryLook} disabled={lights.live ? null : lights.reason} />
