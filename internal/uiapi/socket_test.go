@@ -18,7 +18,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -552,6 +551,14 @@ func TestStateAheadOfAFrameOnItsWay(t *testing.T) {
 func TestRoutineSocketsLogNoErrors(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, rigOptions{})
+	gone := make(chan string, maxScreens+4)
+	note := func(id string) { gone <- id }
+	r.uiOf().hooks.detached.Store(&note)
+	detached := func(n int) { // n sockets let go of by the server
+		for range n {
+			<-gone
+		}
+	}
 	s := r.session(SessionRequest{})
 	a := r.dial(s.Session)
 	a.first()
@@ -567,7 +574,7 @@ func TestRoutineSocketsLogNoErrors(t *testing.T) {
 	px.close()
 	d.ws.Close(websocket.StatusNormalClosure, "")
 	d.closeStatus()
-	time.Sleep(100 * time.Millisecond)
+	detached(3) // a, b and d
 	var open []*client
 	for range maxScreens {
 		c := r.dial(r.session(SessionRequest{}).Session)
@@ -582,7 +589,7 @@ func TestRoutineSocketsLogNoErrors(t *testing.T) {
 	for _, c := range open {
 		c.ws.Close(websocket.StatusNormalClosure, "")
 	}
-	time.Sleep(200 * time.Millisecond)
+	detached(len(open))
 	for _, rec := range r.log.all() {
 		if strings.Contains(rec, "level=ERROR") || strings.Contains(rec, "level=WARN") {
 			t.Errorf("logged: %s", rec)
@@ -608,9 +615,10 @@ func TestTooManyScreens(t *testing.T) {
 	if code, _ := r.dial(s.Session).closeStatus(); code != CloseTooMany {
 		t.Fatalf("closed with %d", code)
 	}
+	left := detachedFrom(r.uiOf(), open[0].first().Session)
 	open[0].ws.Close(websocket.StatusNormalClosure, "")
 	open[0].closeStatus()
-	time.Sleep(100 * time.Millisecond)
+	<-left // the server has let go of it
 	if m := r.dial(s.Session).first(); m.Session != s.Session || m.Epoch != 1 {
 		t.Errorf("after one left: %+v", m)
 	}
@@ -752,14 +760,15 @@ func TestFirstStateIsTheStack(t *testing.T) {
 	t.Parallel()
 	data := t.TempDir()
 	copyTree(t, "../../examples/fictional/data", data)
-	r := newRig(t, rigOptions{data: data})
+	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+	r := newRig(t, rigOptions{data: data, manual: true, clock: clk})
 	r.clear()
 	r.push("porch", "#ff0000")
 	ctx := r.do("POST", r.url+"/api/v1/layers", map[string]any{"target": "shed", "effect": "solid", "params": map[string]any{"color": "#00ff00"}, "lifetime": map[string]any{"for": "50ms"}}, nil)
 	_ = ctx
 	r.stop()
-	time.Sleep(100 * time.Millisecond)
-	r2 := newRig(t, rigOptions{data: data}) // drops the expired look at start
+	clk.Advance(time.Second)                                          // its 50 ms are over
+	r2 := newRig(t, rigOptions{data: data, manual: true, clock: clk}) // drops the expired look at start
 	m := r2.dial(r2.session(SessionRequest{}).Session).first()
 	var ids []string
 	for _, l := range m.Topics.House.Looks {
@@ -780,12 +789,13 @@ func TestFirstStateIsTheStack(t *testing.T) {
 // proxy is a TCP proxy that can stop passing bytes without closing, or
 // pass them slowly one way (server to client).
 type proxy struct {
-	t      *testing.T
-	addr   string
-	ln     net.Listener
-	frozen atomic.Bool
-	rate   atomic.Int64 // bytes a second from the server, 0 for no limit
+	t    *testing.T
+	addr string
+	ln   net.Listener
+	// mu guards frozen and conns; thawed is signaled when frozen clears.
 	mu     sync.Mutex
+	thawed *sync.Cond
+	frozen bool
 	conns  []net.Conn
 }
 
@@ -795,6 +805,7 @@ func newProxy(t *testing.T, target string) *proxy {
 		t.Fatal(err)
 	}
 	p := &proxy{t: t, addr: ln.Addr().String(), ln: ln}
+	p.thawed = sync.NewCond(&p.mu)
 	t.Cleanup(p.close)
 	go func() {
 		for {
@@ -810,14 +821,14 @@ func newProxy(t *testing.T, target string) *proxy {
 			p.mu.Lock()
 			p.conns = append(p.conns, in, out)
 			p.mu.Unlock()
-			go p.pipe(out, in, false)
-			go p.pipe(in, out, true)
+			go p.pipe(out, in)
+			go p.pipe(in, out)
 		}
 	}()
 	return p
 }
 
-func (p *proxy) pipe(dst, src net.Conn, slow bool) {
+func (p *proxy) pipe(dst, src net.Conn) {
 	buf := make([]byte, 4096)
 	for {
 		n, err := src.Read(buf)
@@ -825,12 +836,11 @@ func (p *proxy) pipe(dst, src net.Conn, slow bool) {
 			dst.Close()
 			return
 		}
-		for p.frozen.Load() {
-			time.Sleep(10 * time.Millisecond)
+		p.mu.Lock()
+		for p.frozen {
+			p.thawed.Wait()
 		}
-		if r := p.rate.Load(); slow && r > 0 {
-			time.Sleep(time.Duration(float64(time.Second) * float64(n) / float64(r)))
-		}
+		p.mu.Unlock()
 		if _, err := dst.Write(buf[:n]); err != nil {
 			src.Close()
 			return
@@ -838,13 +848,19 @@ func (p *proxy) pipe(dst, src net.Conn, slow bool) {
 	}
 }
 
-func (p *proxy) freeze()          { p.frozen.Store(true) }
-func (p *proxy) throttle(bps int) { p.rate.Store(int64(bps)) }
+// freeze stops every byte, both ways, without closing anything.
+func (p *proxy) freeze() {
+	p.mu.Lock()
+	p.frozen = true
+	p.mu.Unlock()
+}
+
 func (p *proxy) close() {
 	p.ln.Close()
-	p.frozen.Store(false)
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.frozen = false
+	p.thawed.Broadcast()
 	for _, c := range p.conns {
 		c.Close()
 	}
