@@ -332,8 +332,12 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		u.memory.keep(s, req.ID, rec)
 	}
 
-	// Then the listeners (the history, the hub, the WLED devices), each
-	// contained, and the publication, which finalizes the reply.
+	// Then the pins of the looks undo steps refer to, the listeners (the
+	// history, the hub, the WLED devices), each contained, and the
+	// publication, which finalizes the reply.
+	if x.s != nil {
+		u.afterCommit("pinned", u.repin)
+	}
 	u.afterCommit("told", notify)
 	if final, ok := u.finalize(rec); ok {
 		if req.ID != "" {

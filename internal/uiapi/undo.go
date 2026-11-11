@@ -353,6 +353,42 @@ func cloneSteps(steps []*undoStep) []*undoStep {
 	return out
 }
 
+// pinSet is the looks the screens' undo steps refer to, as of a presence
+// revision: what the stack keeps the presence revision of while they are
+// off (stack.Stack.KeepPresence).
+type pinSet struct {
+	ids  map[string]bool
+	asOf uint64
+}
+
+// pinned reports whether an off look's presence revision is still needed:
+// an undo step refers to the look, or the revision is newer than the last
+// time the steps were looked at (a command recording its step now). It
+// runs with the stack's lock held, so it reads only the pin set.
+func (u *ui) pinned(id string, rev uint64) bool {
+	p := u.pins.Load()
+	return p == nil || rev > p.asOf || p.ids[id]
+}
+
+// repin brings the pin set up to date with every screen's undo steps. The
+// command lock is held, so no step changes meanwhile.
+func (u *ui) repin() {
+	asOf := u.app.Stack.PresenceSeq()
+	ids := map[string]bool{}
+	u.sessions.mu.Lock()
+	for _, s := range u.sessions.byID {
+		for _, st := range s.steps {
+			for _, it := range st.items {
+				if it.dimmer == nil {
+					ids[it.look] = true
+				}
+			}
+		}
+	}
+	u.sessions.mu.Unlock()
+	u.pins.Store(&pinSet{ids: ids, asOf: asOf})
+}
+
 // lastStep is the session's newest step, or nil.
 func (s *session) lastStep() *undoStep {
 	if len(s.steps) == 0 {
@@ -438,10 +474,11 @@ func undoRun(x *run, _ any) (CommandReply, *ErrorDetail) {
 	// about first; confirmed, applied). Everything is judged first, then
 	// changed.
 	type action struct {
-		item   int
-		id     string
-		do     func() error
-		failed string // what to say if it can't be done
+		item     int
+		id       string
+		do       func() error
+		failed   string // what to say if it can't be done
+		presence bool   // it puts the look on or takes it off
 	}
 	var acts []action
 	var conflicts, left []string
@@ -480,18 +517,17 @@ func undoRun(x *run, _ any) (CommandReply, *ErrorDetail) {
 			// someone else put it back or changed it last.
 			if h.Stack.Presence(it.look) != it.presence {
 				// Taken off and put back on since: by someone else.
-				ask(fmt.Sprintf("%s put %s back on", x.u.otherHand(it.look, mine), x.u.app.LookName(cur)))
+				ask(fmt.Sprintf("%s put %s back on", whoName(h.Stack.PresenceBy(it.look)), x.u.app.LookName(cur)))
 			} else if !sameLook(cur, *it.after) || it.contested || !cur.ChangedBy.Is(mine) {
 				ask(fmt.Sprintf("%s changed %s", x.u.otherHand(it.look, mine), x.u.app.LookName(cur)))
 			}
-			acts = append(acts, action{item: n, id: it.look, do: func() error { _, err := h.Stack.Remove(x.by, it.look); return err }})
+			acts = append(acts, action{item: n, id: it.look, presence: true, do: func() error { _, err := h.Stack.Remove(x.by, it.look); return err }})
 			continue
 		case it.off != nil && !live && h.Stack.Presence(it.look) != it.presence:
 			// Off, but not by this step's take-off: someone else put it back
 			// and took it off again. Their take-off is theirs: ask, and
 			// confirmed, leave it off (its values go with it).
-			who := x.u.takenOffBy(it.look)
-			ask(fmt.Sprintf("%s took %s off", who, x.u.app.LookName(it.off.Layer)))
+			ask(fmt.Sprintf("%s took %s off", whoName(h.Stack.PresenceBy(it.look)), x.u.app.LookName(it.off.Layer)))
 			left = append(left, x.u.app.LookName(it.off.Layer)+" was taken off again since, so it was left off")
 			continue
 		case it.off != nil && !live:
@@ -539,7 +575,7 @@ func undoRun(x *run, _ any) (CommandReply, *ErrorDetail) {
 					setValue(&back, k, v)
 				}
 			}
-			acts = append(acts, action{item: n, id: it.look, failed: fmt.Sprintf("%s could not be put back on %s", x.u.app.LookName(back), x.u.app.PlaceName(back)),
+			acts = append(acts, action{item: n, id: it.look, presence: true, failed: fmt.Sprintf("%s could not be put back on %s", x.u.app.LookName(back), x.u.app.PlaceName(back)),
 				do: func() error { _, err := h.Stack.PutBack(x.by, back, place); return err }})
 		case len(revert) > 0:
 			acts = append(acts, action{item: n, id: it.look, failed: fmt.Sprintf("%s could not be put back as it was", x.u.app.LookName(base)),
@@ -553,6 +589,7 @@ func undoRun(x *run, _ any) (CommandReply, *ErrorDetail) {
 	}
 	var ids, couldNot []string
 	var failed []undoItem // what could not be done stays in the step
+	own := map[string]uint64{} // looks whose presence this undo changed: their new revisions
 	for _, a := range acts {
 		if err := a.do(); err != nil {
 			if errors.Is(err, errTooLate) {
@@ -562,6 +599,9 @@ func undoRun(x *run, _ any) (CommandReply, *ErrorDetail) {
 			failed = append(failed, step.items[a.item])
 			continue
 		}
+		if a.presence {
+			own[a.id] = h.Stack.Presence(a.id)
+		}
 		ids = append(ids, a.id)
 	}
 	if len(ids) == 0 && len(couldNot) > 0 {
@@ -570,6 +610,16 @@ func undoRun(x *run, _ any) (CommandReply, *ErrorDetail) {
 	// The newest step is consumed when every inverse in it was applied or
 	// already done; what could not be applied stays as the step.
 	x.after = func(st []*undoStep) []*undoStep {
+		// The look is back as this screen's earlier steps left it: its new
+		// presence revision is theirs, made by this screen, so their own
+		// undo is judged against it (not taken for someone else's).
+		for _, older := range st[:len(st)-1] {
+			for j := range older.items {
+				if rev, ok := own[older.items[j].look]; ok && older.items[j].dimmer == nil && older.items[j].presence != 0 {
+					older.items[j].presence = rev
+				}
+			}
+		}
 		if len(failed) > 0 {
 			st[len(st)-1].items = failed
 			return st
