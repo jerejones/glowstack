@@ -123,6 +123,8 @@ type App struct {
 	observed Observed
 	// sampleNext asks the next frame to be a sample (RequestSample).
 	sampleNext atomic.Bool
+	// sim is what Sent works on (sent.go).
+	sim sim
 
 	// mu guards the fields Reload replaces (see Current), gen and
 	// presetWarnings.
@@ -265,6 +267,8 @@ type Observed struct {
 	// Seq.
 	Sampled bool
 	Seq     uint64
+	// Frame is the frame itself (its time).
+	Frame clock.Frame
 }
 
 // Observed returns what the frame being observed was rendered with. Call
@@ -308,26 +312,25 @@ func (a *App) RenderFrame(f clock.Frame) error {
 	// advances with the house clock: lifetimes end, removed layers finish
 	// and free their ids. The live map renders them on its own clock.
 	a.pactive = a.Preview.Frame(f.Time, a.pactive[:0])
-	a.layers = eng.Resolve(a.active, a.layers[:0])
 	// A sample asked for is taken from this frame, whole: it is consumed
 	// here, at the frame's start, so the compositor draws covered lights,
 	// the observers see Sampled and the stage keeps its Capture, all for
 	// this one frame.
 	sampled := a.sampleNext.Swap(false)
 	comp.DrawCovered = sampled
-	comp.Render(f, a.layers, buf)
-	comp.DrawCovered = false
-	a.observed = Observed{View: View{Config: cfg, Layout: lay, Mappings: mappings, Palettes: palettes, Engine: eng, Gen: gen},
-		Compositor: comp, Active: a.active, Sampled: sampled, Seq: f.Seq}
-	a.obsMu.RLock()
-	for _, fn := range a.observers {
-		fn(f, buf)
-	}
-	a.obsMu.RUnlock()
-	if c, ok := stage.(output.Capturer); ok && sampled {
-		c.CaptureFrame()
-	}
-	stage.Process(f, buf, frames)
+	a.layers = outputPath(f, eng, a.active, a.layers, comp, buf, stage, frames, func() {
+		comp.DrawCovered = false
+		a.observed = Observed{View: View{Config: cfg, Layout: lay, Mappings: mappings, Palettes: palettes, Engine: eng, Gen: gen},
+			Compositor: comp, Active: a.active, Sampled: sampled, Seq: f.Seq, Frame: f}
+		a.obsMu.RLock()
+		for _, fn := range a.observers {
+			fn(f, buf)
+		}
+		a.obsMu.RUnlock()
+		if c, ok := stage.(output.Capturer); ok && sampled {
+			c.CaptureFrame()
+		}
+	})
 	var errs []error
 	for i := range frames {
 		if err := a.sink.Send(&frames[i]); err != nil {

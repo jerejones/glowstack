@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/jerejones/glowstack/internal/uiapi/claim"
 )
 
 // why is GET /api/ui/v1/why?look=ID or ?strip=ID: the light path for a
@@ -78,7 +80,7 @@ func (u *ui) whyLookIn(g *genData, h House, paths []lookPath, id string) (Why, b
 	case cause == "no_light":
 		step.Status, step.Cause = "blocking", cause
 		step.Title = "The look: " + hl.Name + " " + lp.noLight()
-		step.Text += " " + noLightText(lp)
+		step.Text += " " + noLightText(path.evidence(), lp)
 		step.Fix = &WhyFix{Text: noLightFix(lp), AlsoLooks: []LookRef{}}
 	default:
 		step.Status, step.Cause = "blocking", "covered"
@@ -92,7 +94,7 @@ func (u *ui) whyLookIn(g *genData, h House, paths []lookPath, id string) (Why, b
 		step.Fix = &WhyFix{Text: "Take " + over + " off there, or put " + hl.Name + " on again on top.", AlsoLooks: []LookRef{}}
 	}
 	out := Why{Gen: g.view.Gen, Kind: "look", ID: hl.ID, Name: hl.Name, Lights: len(lp.lights), Lit: res.lit}
-	out.Steps = path.steps(res, len(lp.lights), step, hl.ID, hl.Name, lp.brightness, lp.lights)
+	out.Steps = path.steps(res, lp.lights, step, hl.ID, hl.Name, lp.brightness, lp.lights)
 	out.First = firstBlocking(out.Steps)
 	out.DarkStrips, out.UnknownStrips, out.Unknown = path.darkStrips(res), path.unknownStrips(res), res.unknown
 	return out, true
@@ -179,7 +181,9 @@ func (u *ui) whyStripIn(g *genData, h House, paths []lookPath, si int) (Why, boo
 		}
 	}
 	if len(on) > 0 {
-		step.Text = listOf(on, "looks") + " " + map[bool]string{true: "shows", false: "show"}[len(on) == 1] + " on " + st.Name + "."
+		// "shows" only on the record of lit lights, and only for one look:
+		// otherwise where they are (review 5 of WP2, M3).
+		step.Text = claim.LooksOn(on, st.Name, path.evidence().Lit(res.lit, res.unknown, len(in.lights)))
 	}
 	switch _, cause := topCause(res, stepLook); {
 	case step.Lights == 0:
@@ -211,7 +215,7 @@ func (u *ui) whyStripIn(g *genData, h House, paths []lookPath, si int) (Why, boo
 		}
 		lp := paths[dark]
 		step.Title = "The look: " + lp.name + " " + lp.noLight()
-		step.Text = lp.name + " is on top of " + st.Name + ". " + noLightText(lp)
+		step.Text = lp.name + " is on top of " + st.Name + ". " + noLightText(path.evidence(), lp)
 		step.Fix = &WhyFix{Text: noLightFix(lp), AlsoLooks: []LookRef{}}
 	}
 	out := Why{Gen: g.view.Gen, Kind: "strip", ID: st.ID, Name: st.Name, Lights: len(in.lights), Lit: res.lit}
@@ -220,7 +224,7 @@ func (u *ui) whyStripIn(g *genData, h House, paths []lookPath, si int) (Why, boo
 	if main >= 0 {
 		lookID, lookName, bright, raise = h.Looks[main].ID, h.Looks[main].Name, paths[main].brightness, paths[main].lights
 	}
-	out.Steps = path.steps(res, len(in.lights), step, lookID, lookName, bright, raise)
+	out.Steps = path.steps(res, in.lights, step, lookID, lookName, bright, raise)
 	out.First = firstBlocking(out.Steps)
 	out.DarkStrips, out.UnknownStrips, out.Unknown = path.darkStrips(res), path.unknownStrips(res), res.unknown
 	return out, true
@@ -239,17 +243,14 @@ func firstBlocking(steps []WhyStep) int {
 }
 
 // noLightText says why a look sends no light, as the look step's text.
-func noLightText(l lookPath) string {
+func noLightText(ev claim.Evidence, l lookPath) string {
 	switch {
 	case l.brightness <= 0:
 		return "Its brightness is 0%."
 	case l.strength <= 0:
-		return "It is applied at 0% (This look), so it shows nothing."
+		return "It is applied at 0% (This look)."
 	}
-	if l.darkens > 0 {
-		return "With it, what is sent to these lights is black: it darkens them."
-	}
-	return "Taking it off would not have changed what was sent to these lights over the last two seconds."
+	return claim.NoLight(ev, l.darkens > 0)
 }
 
 // noLightFix says what to do about a look that sends no light.

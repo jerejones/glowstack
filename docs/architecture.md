@@ -2511,19 +2511,15 @@ and on the house: `About` in `house` and `looks`, built by
   - **Read as if a dimmer were up.** A light under a dimmer at 0% is read
     with that dimmer, and only that dimmer, at 100%, every other dimmer
     as it is (`App.GainsFor`, the frame loop's own calculation).
-  - **The dimmer fix's promise** is composed at exactly the gains the
-    command will leave: its changes (each zone to its remembered level
-    or 100%, from `raiseFor`, which the command runs) made on a copy of
-    the dimmers' levels, through `App.GainsFor`, then each light composed
-    from each sample of the window at that gain and put through that
-    frame's conversion (`measureSample.lightsAt`). Another dimmer left
-    low, or a low level remembered, gives no light, and the fix says the
-    look stays dark (review 4 of WP2, M2).
-  - **One definition held.** A counterfactual (a look removed, white or
-    black under it, a raise) keeps the frame's own power-limit scale; in
-    a real frame a different content would change what the limit needs.
-    Where the limit is decided by the content, a claim of contribution is
-    exact for the frame as it was limited.
+  - **The dimmer fix's promise** is simulated, not read from the old
+    frame (E3c.4).
+  - **One definition held.** An attribution counterfactual (a look
+    removed, white or black under it, a dimmer read as if up) keeps the
+    frame's own power-limit scale; in a real frame a different content
+    would change what the limit needs. Where the limit is decided by the
+    content, a claim of contribution is exact for the frame as it was
+    limited. A promise of what a command will do is never read this way
+    (E3c.4).
   - **Cost** (busy large site, medians of five, `BenchmarkFrames`: two
     whole frames through the app). A sample costs the frame loop about
     1.6 ms over its two frames (0.81 ms before E3c.3), and 2.0 MB of
@@ -2532,6 +2528,76 @@ and on the house: `About` in `house` and `looks`, built by
     loop, once per sample (`BenchmarkMeasure`, its limits at half, so
     many lights are also read without the limit). Building `house` costs
     about 0.9 ms, `GET /why` about 0.47 ms.
+
+- **E3c.4. One function is the lights; every claim carries its
+  evidence** (review 5 of WP2).
+  - **`sent`.** `outputPath` (`internal/app/sent.go`) is the output
+    path: the stack's looks resolved, composed with the dimmers' gains
+    and put through the output stage, every transformation and the power
+    limit, into the frames per controller. `RenderFrame` sends what it
+    makes; there is no other way a frame's bytes are made. `App.Sent`
+    runs it on copies: an engine, a compositor and a buffer of its own
+    (per generation, serialized), the stack and instant given, the
+    dimmers at the levels given (`App.GainsFor`, every other dimmer as
+    it is), through a copy of the output stage as a sampled frame found
+    it (`output.Capture.Stage`: the limits' smoothed scales, the time of
+    the frame before, the dither error). On a sample's own stack, levels
+    and instant it sends what the frame sent, byte for byte, with
+    dithering and a limit recovering (`TestSentIsWhatTheFrameSent`).
+  - **Promises.** The dimmer fix's promise (`promise.go`) calls `Sent`
+    on each sample of the window with exactly what the command sets (its
+    changes, from `raiseFor`, which the command runs), and once more per
+    sample for each look named whose lights that frame lit, without the
+    look: the look lights a light the raise affects when taking it off
+    changes the bytes and the bytes are lit. The power limit is worked
+    out afresh for the new demand, so a raise the limit swallows promises
+    nothing ("Solid stays dark: the last frames measured, sent again with
+    the dimmers turned up, light none of it"). A copy started afresh does
+    not have what an effect that keeps state drew before (Sparkle's
+    sparkles), so lights such a look is drawn on are not known
+    (`SentFrames.DependsOnHistory`), as are lights on a controller not
+    answering or not sent to, or a strip not working. The promise is for
+    the frames measured, sent again: limiting is instant and recovery
+    only raises the scale, so later frames send at least as much.
+  - **Claims** (`internal/uiapi/claim`). Every sentence about what the
+    lights do is made there from evidence that only a capture
+    (`claim.Measured`), a `Sent` result (`claim.Simulated`) or a reason
+    (`claim.Unknown`: no sample yet, not answering, not sent to, a strip
+    not working, an effect's history) can make: the look step's "shows"
+    (one look, and only on a record with lights lit; otherwise "is on"),
+    the power step, the controllers' "may stay as they were", the house
+    step, the no-light reasons and the promise. Without evidence a claim
+    is unknown, never a negative: the power step says the limit is not
+    holding lights back only on a record of no light of theirs with a
+    scale below 1, says it holds back so many when the record has it so
+    (review 5, M2), and is not known without a record. A strip's fix is
+    an instruction ("Wire Gable east south.", "Repair …", "Replace …"),
+    never a promise that it lights (review 5, M3).
+    `TestEveryLightSentenceIsAClaim` reads every string literal of the
+    package and fails on one with a light word ("shows", "will light",
+    "stays dark", "holding", "is sent", …) outside package `claim`, but
+    for a short list of exemptions with their reasons (field names,
+    command errors, Glowstack's own not-sending state, E3b's held line,
+    F5a's place check).
+  - **Run the fix.** The generated test runs the first dimmer fix of
+    each case (569 and 191 of them): the command's changes, then the
+    sampled instants again; the fakes receive, byte for byte, the frames
+    the promise was worked out from and what the oracle sends at those
+    levels, so the looks it says it lights are the looks it lights.
+    `TestTheRaiseIsPromisedThroughTheLimit` raises the whole house under
+    a supply limit just above idle (nothing promised, nothing lit) and
+    under the site's (lit, as promised); `TestThePowerStepIsTheRecord`
+    mixes two looks under a limit that holds them back short of black;
+    `TestAStripFixIsAnInstruction` the large site's broken strips.
+  - **Cost** (busy large site, medians of five). One `Sent` costs
+    5.3 ms and 1.2 MB, the stage's copy included (`BenchmarkSent`). A
+    `/why` reply that shows a dimmer fix calls it 20 times over a full
+    window (`BenchmarkPromise`: one per sample, and one per sample for
+    each of four looks lit) and costs 112 ms; it is worked out only when
+    that reply is asked for, never for `house` or on the frame loop.
+    `/why` without a fix is unchanged (0.51 ms). The frame loop pays for
+    the stage's copy in a sampled frame only: two frames with a sample
+    11.3 ms against 8.7 ms plain (`BenchmarkFrames`).
 
 ## Live map
 
