@@ -46,6 +46,10 @@ const connection = connect({
   onFrame: (f) => feed.frame(f),
   onWatching: (w) => feed.watching(w),
 });
+// Every topic the client reads, mine and power included, from the first socket on, with no frames
+// until a picture of the house asks for them: a screen that draws no house (the dashboard card, Manage
+// looks opened from a link) would otherwise keep the socket's default six topics, with no Undo.
+connection.watch({ topics: null, frames: null });
 feed.attach((w) => connection.watch(w));
 provideRename((name) => connection.rename(name));
 // Hidden, the screen asks for no frames (0 a second); shown, again.

@@ -47,6 +47,8 @@ import { cx } from '../styles/cx.ts';
 
 const SAY = {
   open: 'Open',
+  dark: 'The house is dark.',
+  nothing: 'Nothing is on.',
   openWhole: 'Open Glowstack',
   favorites: 'Favorites · try on in Glowstack',
   looks: 'Looks · try on in Glowstack',
@@ -78,7 +80,7 @@ export function DashCard() {
   } else if (!looks || looks.length === 0) {
     body = (
       <p className={cx(text.b, styles.dark)}>
-        <strong>{WORDS.houseDark}</strong> {WORDS.nothingOn}
+        <strong>{SAY.dark}</strong> {SAY.nothing}
       </p>
     );
   } else {
