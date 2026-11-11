@@ -356,7 +356,9 @@ func TestHealthWhenAControllerStopsAnswering(t *testing.T) {
 	}
 	// It answers again while marked: its real state, with the note.
 	f.failHTTP("awning", false)
-	h = r.waitHealth("saw the awning answer again", func(h Health) bool { return h.controller(t, "awning").Answers != nil && *h.controller(t, "awning").Answers })
+	h = r.waitHealth("saw the awning answer again", func(h Health) bool {
+		return h.controller(t, "awning").Answers != nil && *h.controller(t, "awning").Answers
+	})
 	aw = h.controller(t, "awning")
 	if aw.State != "idle" && aw.State != "lighting" || !slices.Contains(aw.Notes, "expected_off") || !aw.Expected || !aw.CanMark || aw.LightUnknown {
 		t.Errorf("answering while marked: %+v", aw)
