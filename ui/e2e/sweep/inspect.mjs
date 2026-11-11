@@ -543,8 +543,31 @@ export function markTexts() {
   // backdrop. So the part of a fragment under a bar the text is not in is
   // left out, and a fragment wholly under one is not read (the occluded
   // check above says whether that is a finding).
-  const bars = [...document.querySelectorAll('body *')].filter((n) => /fixed|sticky/.test(getComputedStyle(n).position)).map((n) => ({ n, r: n.getBoundingClientRect() }));
-  const outside = (f, e) => {
+  // Only bars pinned to the window count: a sticky part of a row that
+  // scrolls on its own (a chip row's arrows) moves with its row.
+  const inScroller = (n) => {
+    for (let p = n.parentElement; p && p !== document.body; p = p.parentElement) if (/auto|scroll|hidden/.test(getComputedStyle(p).overflowX + getComputedStyle(p).overflowY)) return true;
+    return false;
+  };
+  const bars = [...document.querySelectorAll('body *')].filter((n) => /fixed|sticky/.test(getComputedStyle(n).position) && !inScroller(n)).map((n) => ({ n, r: n.getBoundingClientRect() }));
+  // What an ancestor clips (a row that scrolls sideways, a box with
+  // overflow hidden) is not on the window either: a fragment is cut to
+  // every clipping ancestor's box first.
+  const clipped = (f, e) => {
+    let x0 = f.x, y0 = f.y, x1 = f.x + f.width, y1 = f.y + f.height;
+    for (let p = e.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+      const cs = getComputedStyle(p);
+      if (!/auto|scroll|hidden|clip/.test(cs.overflowX + cs.overflowY)) continue;
+      const r = p.getBoundingClientRect();
+      if (/auto|scroll|hidden|clip/.test(cs.overflowX)) { x0 = Math.max(x0, Math.ceil(r.left - vv.offsetLeft)); x1 = Math.min(x1, Math.floor(r.right - vv.offsetLeft)); }
+      if (/auto|scroll|hidden|clip/.test(cs.overflowY)) { y0 = Math.max(y0, Math.ceil(r.top - vv.offsetTop)); y1 = Math.min(y1, Math.floor(r.bottom - vv.offsetTop)); }
+    }
+    // Anything else the fragment carries (whether the window cuts it) stays.
+    return x1 > x0 && y1 > y0 ? { ...f, x: x0, y: y0, width: x1 - x0, height: y1 - y0 } : null;
+  };
+  const outside = (f0, e) => {
+    const f = clipped(f0, e);
+    if (!f) return null;
     let { x, y, width, height } = f;
     for (const { n, r } of bars) {
       if (n.contains(e) || r.width === 0 || r.height === 0) continue;
@@ -554,7 +577,9 @@ export function markTexts() {
       else if (bottom < y + height) { height -= Math.ceil(bottom) - y; y = Math.ceil(bottom); } // a bar over their top: keep what is below
       else return null; // wholly under the bar
     }
-    return width > 0 && height > 0 ? { x, y, width, height } : null;
+    // A sliver left beside a bar shows too little of the words to read them by.
+    const trimmed = height !== f.height;
+    return width > 0 && height > (trimmed ? 3 : 0) ? { ...f, x, y, width, height } : null;
   };
   const rects = {};
   for (const e of document.querySelectorAll('[data-sweep-behind]')) {

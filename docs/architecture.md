@@ -2247,6 +2247,17 @@ Numbered by slice, so slices built side by side never collide.
   amber line or "Why?", and from a strip's screen ("Why is this dark?")
   when nothing shows there, it is not working, or its zone or the house
   is at 0%. A look that has gone says so and leads to Tonight.
+- **P8.2. What the sweep reads, as these screens needed it**
+  (`ui/e2e/sweep/inspect.mjs`, `sweep.mjs`; C3's check unchanged). A
+  text's fragments are cut to every ancestor that clips its overflow (a
+  ladder's rungs scrolled out of their row are not on the window) and to
+  what no fixed or sticky bar pinned to the window covers (words scrolling
+  under the tab bar); a fragment a bar leaves 3 px or less of is not read,
+  and a fragment keeps C3's mark that the window cuts it. `settle` also
+  waits for the fonts a new text size asks for, and `ready` waits while
+  anything says `aria-busy="true"` (the light path until its answer and
+  its faces are in). The light path is read once the first state is in,
+  and the key line under the house holds its 44 px while the house loads.
 
 ### Output-relative indices
 
