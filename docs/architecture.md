@@ -1993,18 +1993,30 @@ Numbered by slice, so slices built side by side never collide.
   and nothing else; order, removal and a copy keep entries whole
   (review 1, M4).
 - **WP5.11. A control shows the server's value, except during its own
-  gesture** (review 2). `kit/heldValue.ts` is the rule and
-  `kit/useHeldValue.ts` the hook every setting control takes its value
-  from (the rows of the generated screen, Color, a band's color, Bands,
-  See-through): `move` shows the gesture's value, and its end (sent),
-  its cancellation, or the link closing shows the server's value again at
-  once. No local value outlives its gesture, so a cancelled or refused
-  gesture snaps back and a change from elsewhere always shows unless a
-  gesture is in progress on that very control. A slider's step is its
-  held scale's, so every value the server can have is one it can show.
-  `e2e/settings-held.test.mjs` walks each kind on the live screens: a
-  gesture ended by each route, a change from elsewhere during and after,
-  what is shown against the server.
+  gesture; the gesture's end, by any route, clears everything it held**
+  (reviews 2 and 3). `kit/heldValue.ts` is the rule; `kit/useHeldValue.ts`
+  is the hook every setting control takes its value from, and the one
+  owner of its gesture: the rows of the generated screen (slider, length,
+  speed, angle, brightness), Seed, Color, a band's color, Bands and
+  See-through. With `send` it sends each step (not for a release-only
+  setting) and the end. Every route that ends a gesture calls one
+  function, `finish`: release (after the end is sent), cancel, a pointer
+  let go anywhere without the control ending it (its capture lost, a
+  release outside), the window blurring, the control turning inert (the
+  link closed), and unmount. It clears the local value and, unless the
+  gesture ended by being sent, tells the sender `'cancel'`: `useLookEdit`
+  then forgets its memory of what the gesture last sent and drops any
+  value it still holds back. A gesture cancelled sends nothing more, even
+  an end it delivers late; the next pointer or key down starts a new one.
+  A refusal arrives after its gesture has ended, so there is nothing left
+  to clear. Seed keeps its typed text as such a gesture, ended by leaving
+  the field. Controls that hold no value of their own (a choice, a
+  switch, a palette row, a travel) need no hook: they show the server's
+  value and a press is a gesture of one step. `usePointerDrag` drops a
+  gesture whose pointer capture is lost, and measures a drag from where
+  the pointer went down. `e2e/settings-walk.test.mjs` finds every setting
+  control on each live screen from the page and ends each kind's gesture
+  by every route; `settings-ends.test.mjs` holds review 3's three cases.
 - **WP5.12. A mouse click is a click.** `arbiter.ts`: a mouse press
   starts a drag only once it has moved more than `SLACK` (4 px); a release
   before that is a tap. A band's drag carries its own middle by how far
