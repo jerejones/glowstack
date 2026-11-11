@@ -1918,6 +1918,94 @@ power step of the light path. It is the `power` topic, built in
   stack, engine, compositor, observers and output stage): the operation
   to compare when a change touches the render path.
 
+### Calibration as a walk (slice E6)
+
+The session (`calibrate.Manager`, one per Glowstack, from `calibrate.For`)
+is shared by the old API (`/api/v1/calibration`, so `glowctl cal`) and
+the UI API's `cal.*` commands. The screens' wording is not the engine's;
+the state carries what a screen needs to say it (`calibrate.State`).
+
+- **E6.1. Its light is outside the dimmers.** A layer of an internal
+  effect owned by `calibration` is `render.Layer.Ungated`: where it covers
+  a light, the compositor's gain there is 1, not the whole-house dimmer
+  times the zones'. Only the power limit, after the compositor, still
+  scales it. The ruler, a gap's two lights, the flash and the photo
+  blocks show with every dimmer at 0%. Calibration writes no dimmer, so it
+  restores none: when its layers come off, the strip shows what its looks
+  and the dimmers give then. No code path sends a power command
+  (`TestCalibrationIsIdleUntilStartedAndLightsOnlyItsStrip` watches the
+  fakes).
+- **E6.2. Idle or lighting, and a lease.** `Aim` holds a target and
+  lights nothing; `Start` is the one call that turns the lights on for it
+  (the old API's `start`, `target` and `next` still light at once, as
+  glowctl expects). `Aim` with `if_idle` leaves a session that is lighting
+  alone, so a screen that joins never picks a new target. Every call that
+  succeeds is a touch; ten minutes after the last (`calibrate.Lease`) the
+  tick takes it back to idle, keeping the target; `stops_at` and
+  `stops_in` say when. `Stop` (the X) is the same at once.
+- **E6.3. The walk.** The corners not yet measured on strips that can
+  light (not `not_wired`, fed by a real controller) and the gaps still at
+  the config's figure, ordered as a nearest-neighbor tour from the
+  config's first point and shortened by 2-opt with that start fixed, so
+  it is never longer than the nearest-neighbor tour
+  (`TestTheWalkIsNoLongerThanNearestNeighbor`). Each step has the way to
+  the next (meters, and dx, dy, dz in the site's meters). A step skipped
+  once comes round after the rest; twice, or on a strip "left for now",
+  it is in `left`. The ruler's two sides name the nearest named place
+  along the strip that way, else the strip's end node (3.7's absent
+  landmarks).
+- **E6.4. Bounds with reasons; light numbers.** A corner stops one light
+  short of the measured corner either side, keeping a light for each
+  estimated corner between (`Cursor.Lo`, `Hi`: the light, what sets it,
+  the corner's number and a sentence). The far end ("strip ends early")
+  goes from past the last measured corner (with room for the estimated
+  ones after it) up to the config's last light, never into the next
+  strip; while the old API drives the session an end keeps its old reach
+  over the whole controller, which glowctl uses to extend a run. Lights
+  are numbered for the screens from 1 where the strip's data comes in
+  (the lowest light the config gives it, in data order); stored indices do not
+  change, and `Cursor.Light` and `Index` carry both.
+- **E6.5. Measure all again is a held transaction.** `Pass` walks a
+  strip's corners in the order of their lights. Inside it a corner is
+  bounded by the strip's ends and the corners already held in the pass,
+  with room kept for those still to come, so no corner can leave the next
+  without a legal light. A confirm inside it is held (lit blue, no flash,
+  `done.saved` false); `Back` takes back the newest held one. After the
+  last corner every held one is saved at once, checked first, as one
+  step that Undo takes back whole. A skipped corner keeps its old light
+  only if it still lies between its new neighbors, else the pass names
+  it and saves nothing until it is measured. The X and "the whole strip
+  is dark" drop the pass; the lease keeps it, unsaved, and `Start` goes
+  on with it. Another strip, this strip's end, and "use the config's
+  again" on it are refused (`pass_pending`) while it is open; a light
+  recorded as out is its own step, saved at once, since it moves no
+  corner. `TestMeasureAllAgain` checks the file, the held corners, the
+  target, the lights and Undo after each transition.
+- **E6.6. Steps are the session's.** Every confirm, answer and skip is a
+  step of the session, shared by every screen, at most 20. A step that
+  saved keeps the measurements it changed, before and after; `Undo`
+  writes the before back (checked like any write) and returns the session
+  to where it was. A measurement changed since by another hand answers
+  `needs_confirm`. Saved steps and their undoing are history entries
+  (`journal.Calibrate`, the `calibration` topic). A screen's own `undo`
+  does not take calibration steps; `cal.undo` does, whoever made them.
+- **E6.7. Gaps by their real ends.** A gap's two points are the nodes the
+  config names, each resolved to its strip and light: a strip's end
+  (measured at the outer edge of its end light's cell, as the layout
+  places a run's end) or a corner inside a strip (at its light's center).
+  The engine stores the length between those points, so a length measured
+  as the screen says needs no conversion; `between: "lights"` (centers of
+  the two lit lights) is converted by each point's `correction`. An end
+  light recorded as out lights the nearest that works, `in` lights in,
+  and the correction allows for it. A measured gap stays in `gaps` and
+  can be measured again; `cal.restore` puts the config's figure back.
+- **E6.8. Wall photo mode** lights each strip in scope (the strip, a zone,
+  or Everything; only strips that can light) in blocks of 100 counted
+  from its own light 1, at a brightness of full (40% to begin with),
+  over the looks. Turning it off returns the session to what it was
+  lighting. The flash after a save (O8) is the five lights around the
+  saved one, white, for 0.4 s.
+
 ## Live map
 
 `internal/mapview`, at `/map/`. The routes are listed in its package doc.
@@ -2154,6 +2242,18 @@ percent, as 0 to 1. New figures are published only when a sample, every
 second, and they lag a drag by about half a second. A screen that starts
 watching `power` gets the current figures at once, as for any topic. A client
 watches it and joins it to `house` by look id.
+
+**7b. The `calibration` topic** (E6). Sent only to a screen that
+watches it (`watch` with it in `topics`): the shared calibration session
+(`calibrate.State`) and the server's practice mode, in which a confirm
+saves nothing. Commands: `cal.aim`, `cal.start`, `cal.stop`, `cal.keep`,
+`cal.nudge`, `cal.set` (a light from 1), `cal.side`, `cal.confirm`,
+`cal.skip`, `cal.out` (a light out, or working after all), `cal.dark`,
+`cal.restore`, `cal.pass`, `cal.back`, `cal.undo` and `cal.photo`. They
+go through the command transaction (admitted, remembered by id, checked
+against the deadline just before the session changes anything) but run
+outside the house transaction, since the session writes `anchors.yaml`
+and reloads itself (`command.direct`).
 
 **8. Time, and what proves the link is live** (`decisions.md`, section
 8, in the records). The only evidence that the link is live is the

@@ -420,13 +420,29 @@ How it works:
   `controller:<id>`, so only the controllers involved light up. It is never
   written to `state.json`, and it stays on top: a layer pushed during a
   session ends up underneath it within half a second.
-- **The ruler**: the cursor is white; every 10th pixel within 100 of it is
-  red towards the run's start and green towards its end, with the cursor's
-  direct neighbors a dim red and green; the rest of the run is dim gray.
-  A run end lights its whole controller, with pixels outside the run dark.
-  A dead range lights its controller, with the ruler at the selected end and
-  the range magenta. Bands are 100-pixel blocks, alternately orange and
-  blue, with every 10th pixel white.
+- **The ruler**: the cursor is white, with a solid red toward the run's
+  start and a solid green toward its end for 12 lights either side, and
+  the rest of the strip dim gray. A light recorded as out shows nothing,
+  so the mark there is a dark spot between the colors. A run end lights
+  its whole controller, with lights outside the config's span dark. A
+  dead range lights its controller, with the ruler at the selected end
+  and the range magenta. Bands are 100-light blocks, alternately orange
+  and blue, with every 10th light white, counted along each strip.
+- **Outside the dimmers.** Calibration's own light is not under the
+  whole-house or zone dimmers, only the power limit, and it writes no
+  dimmer, so a house at 0% can still be calibrated and is dark again
+  after.
+- **Idle or lighting.** A session can be aimed at a target and light
+  nothing; only Start lights it, and ten minutes after the last touch it
+  goes back to idle by itself.
+- **The walk.** What is left (corners not yet measured on strips that
+  light, gaps still at the config's figure) comes in walking order, with
+  the way to the next. A corner is bounded by its measured neighbors, and
+  says which; "Measure all again" re-measures a whole strip as one step;
+  every step of the session can be undone from any screen.
+- **Gaps** are measured between the two points the config names: a
+  strip's end at the outer edge of its end light, a corner at the center
+  of its light.
 - **Confirming** writes `anchors.yaml` atomically and reloads the config, so
   the layout is re-solved and the map refreshes. The new file is checked
   first, the same way a reload checks config; if a measurement doesn't fit
