@@ -30,7 +30,11 @@
   color: var(--t2);
 }
 
+/* A thumb's target (review 2, S1): the shared 44 px, the words centered in it. */
 .back {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--hit-phone);
   color: var(--t1);
   font-weight: var(--weight-semibold);
 }
