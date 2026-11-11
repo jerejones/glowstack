@@ -15,7 +15,7 @@ import (
 	"github.com/jerejones/glowstack/internal/api"
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
-	"github.com/jerejones/glowstack/internal/describe"
+	lookdesc "github.com/jerejones/glowstack/internal/describe"
 	"github.com/jerejones/glowstack/internal/frames"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/names"
@@ -123,7 +123,11 @@ func (u *ui) houseDetail() (House, []lookPath) {
 		}
 		named, kind := travelOf(v, L, &l)
 		hl.About = about(L, hl.Name, named, kind, describedAs(v.Config, saved, l.Preset, hl.Pattern)...)
-		cover = append(cover, coverLook{id: l.ID, name: hl.Name, lights: pix, covers: hl.SeeThrough.Mode == describe.SeeOff})
+		// It hides what is under it when its See-through is Off, or when it
+		// tints at full strength with black, which leaves nothing.
+		black := L != nil && lookdesc.GivesNoLight(L.Def, L.Params)
+		covers := hl.SeeThrough.Mode == lookdesc.SeeOff || hl.SeeThrough.Mode == lookdesc.SeeTints && hl.SeeThrough.Amount >= 1 && black
+		cover = append(cover, coverLook{id: l.ID, name: hl.Name, lights: pix, covers: covers, black: black})
 		h.Looks = append(h.Looks, hl)
 	}
 	// Coverage, the cells and the amber line (E3a, E3c).
@@ -142,7 +146,8 @@ func (u *ui) houseDetail() (House, []lookPath) {
 		}
 		hl.Cells, hl.Covered = c.cells, c.shades
 		paths[i] = lookPath{id: hl.ID, name: hl.Name, place: hl.Place.Name, lights: cover[i].lights,
-			coveredAt: c.coveredAt, hiddenBy: by, brightness: hl.Brightness, strength: hl.SeeThrough.Amount}
+			coveredAt: c.coveredAt, hiddenBy: by, brightness: hl.Brightness, strength: hl.SeeThrough.Amount,
+			covers: cover[i].covers, black: cover[i].black}
 		hl.NotShowing = path.notShowing(paths[i])
 	}
 	return h, paths

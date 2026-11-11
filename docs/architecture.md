@@ -2559,7 +2559,11 @@ and on the house: `About` in `house` and `looks`, built by
 ### Covered, and the cells (slice E3a)
 
 - **E3a.1. Coverage is structural.** A look covers a light when the light
-  is in its place set and its See-through is Off (E2.1). Walking the
+  is in its place set and its See-through is Off (E2.1), or when it
+  tints at full strength with black, which leaves nothing of what is
+  under it. A look that covers with black, or at brightness 0, hides
+  what is under it just the same: the compositor blends by strength, not
+  by brightness. Walking the
   stack from the top down (in `lightIndex.cover`), a look's light is covered when a
   look above covers it; `showing` is `all`, `part`, `hidden` or `none` (no
   lights), and `hidden_by` lists the topmost covering look of each
@@ -2590,10 +2594,17 @@ and on the house: `About` in `house` and `looks`, built by
 - **E3c.1. The light path** (`internal/uiapi/path.go`, `GET /why`). Six
   steps in the design's order, each checked over every light of the look
   or the strip, whether or not a step above stopped it:
-  1. **The look**: covered by looks above (`covered`), its own
-     brightness or strength at 0 (`no_light`); for a strip, a light with
-     no look on it (`no_look`, "No look covers this"); on a strip the
-     look asked about on each light is the topmost one on it.
+  1. **The look**: covered by looks above (`covered`), or it sends no
+     light of its own (`no_light`): brightness 0, strength 0, or every
+     color it paints black (`describe.GivesNoLight`), so a look put on
+     to darken a place reads dark, never lit. For a strip each light is
+     read down the stack as the compositor blends it (`lightOf`): a look
+     at no strength is passed over, a look that mixes, adds its light or
+     keeps the brighter lets what is under it through, a look that covers
+     is the last one reached; the light shows when a look reached sends
+     light. A light with no look on it is `no_look` ("No look covers
+     this"); one whose looks reached send none is `no_light`, naming the
+     topmost of them ("The look: Solid is black").
   2. **Dimmers**: the whole house at 0% (`house_dimmer`), or a zone at
      0% holding the light (`zone_dimmer`). The text multiplies them out
      ("Look 80% × Porch 0% × Whole house 100%.").
@@ -2611,9 +2622,29 @@ and on the house: `About` in `house` and `looks`, built by
   is `blocking` with a `cause`, a `title` ("Dimmers: Porch is at 0%") and
   its `fix`: for a dimmer at 0% a `dimmer.raise` for the look (on a strip,
   the look that shows most of it), with the button's words ("Turn Porch
-  up to 100%") and what else it lights, from the same `raiseFor` the
-  command runs; for everything else, words saying what a person has to
-  do. A fix is never a power command.
+  up to 100%") and what it lights, from the same `raiseFor` the
+  command runs. A look is said to be lit by the raise only where a light
+  of its that a dimmer keeps dark now is under no 0% dimmer after it, is
+  not covered, and the look sends light; a look the raise reaches that
+  stays covered or black is named as staying dark ("Lights Solid. Porch
+  white stays dark."), and `also_looks` lists only the looks it lights.
+  For everything else the fix is words saying what a person has to do. A
+  fix is never a power command.
+- **E3c.2. What the house says is what the lights are sent.**
+  `TestWhatTheHouseSaysIsWhatTheLightsAreSent` puts on 2,949 generated
+  stacks of two or three solid looks on `examples/fictional` (opaque, at
+  half strength, adding its light, black, at brightness 0, at strength
+  0; on the whole house, a zone, a strip, part of a strip, the whole
+  house but one place; every order), with the dimmers at 100%, one zone
+  at 0% and the whole house at 0%. For each it renders the frame with the
+  engine and the compositor and asserts, light by light: a look's light
+  is covered in `house` exactly when the look, made bright and opaque,
+  cannot change that light; a look lights a light (`/why?look`'s `lit`
+  and `dark_strips`, `house`'s `not_showing`) exactly when blackening it
+  changes the light; a strip's `lit` is the frame's lit lights; and the
+  dimmer fix names exactly the looks a raise lights more.
+  `TestWhyAgreesWithTheFakes` checks the same against the bytes the fake
+  controllers receive.
   A look on the house whose lights all stop somewhere has `not_showing`
   in `house`: the first step, its cause and the amber line ("Porch is at
   0%", "hidden under Northern veil", "Gable east south isn't wired yet").

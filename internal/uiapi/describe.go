@@ -13,7 +13,7 @@ import (
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
-	"github.com/jerejones/glowstack/internal/describe"
+	lookdesc "github.com/jerejones/glowstack/internal/describe"
 	"github.com/jerejones/glowstack/internal/names"
 	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/stack"
@@ -104,7 +104,7 @@ func (d *descriptions) set(store storage.Store, id string, to *config.Describe) 
 // kind the kind of the travel it moves along. given are the descriptions
 // set for it, most binding first.
 func about(l *render.Layer, name, travel, kind string, given ...*config.Describe) About {
-	look := describe.Look{Name: name, TravelKind: kind}
+	look := lookdesc.Look{Name: name, TravelKind: kind}
 	if travel != "" {
 		look.Travel = names.Humanize(travel)
 	}
@@ -113,7 +113,7 @@ func about(l *render.Layer, name, travel, kind string, given ...*config.Describe
 	} else {
 		look.Common = render.Common{Blend: render.BlendOver, Opacity: 1}
 	}
-	d := describe.Derive(look)
+	d := lookdesc.Derive(look)
 	out := About{Line: d.Line, Tags: d.Tags, Main: d.Main, TravelKind: kind, Moves: d.Moves}
 	if out.TravelKind == "" {
 		out.TravelKind = config.KindLocal
@@ -121,7 +121,7 @@ func about(l *render.Layer, name, travel, kind string, given ...*config.Describe
 	if l != nil && l.Def.Extra != nil {
 		out.TravelKind = "show"
 	}
-	st := describe.ReadSeeThrough(look.Def, look.Values, look.Common)
+	st := lookdesc.ReadSeeThrough(look.Def, look.Values, look.Common)
 	out.SeeThrough = SeeThrough{Mode: st.Mode, Amount: st.Amount, Gaps: st.Gaps}
 	// What is given replaces what was worked out, part by part, the first
 	// that sets a part winning.
@@ -143,7 +143,7 @@ func about(l *render.Layer, name, travel, kind string, given ...*config.Describe
 				if look.Def == nil {
 					break
 				}
-				if _, ok := look.Def.Param(s); ok && !slices.Contains(m, s) && len(m) < describe.MaxMain {
+				if _, ok := look.Def.Param(s); ok && !slices.Contains(m, s) && len(m) < lookdesc.MaxMain {
 					m = append(m, s)
 				}
 			}
@@ -200,8 +200,8 @@ func lookDescribe(x *run, a any) (CommandReply, *ErrorDetail) {
 		if c.Line != nil {
 			to.Line = strings.TrimSpace(*c.Line)
 		}
-		if len(to.Main) > describe.MaxMain {
-			return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: fmt.Sprintf("A look has at most %d main settings.", describe.MaxMain)}
+		if len(to.Main) > lookdesc.MaxMain {
+			return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: fmt.Sprintf("A look has at most %d main settings.", lookdesc.MaxMain)}
 		}
 		for _, t := range to.Tags {
 			if strings.TrimSpace(t) == "" {
