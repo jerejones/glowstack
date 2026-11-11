@@ -136,6 +136,19 @@ func (v *validator) settings(s *Settings) {
 		on := true
 		s.Dither = &on
 	}
+	if l := s.Location; l != nil {
+		if l.Latitude < -90 || l.Latitude > 90 {
+			v.errorf(l.Pos, "location: latitude %v is not from -90 to 90", l.Latitude)
+		}
+		if l.Longitude < -180 || l.Longitude > 180 {
+			v.errorf(l.Pos, "location: longitude %v is not from -180 to 180", l.Longitude)
+		}
+		if l.TimeZone != "" {
+			if _, err := time.LoadLocation(l.TimeZone); err != nil {
+				v.errorf(l.Pos, "location: %q is not a time zone (say, for example, Europe/Amsterdam)", l.TimeZone)
+			}
+		}
+	}
 	if w := s.Map.View; w != nil {
 		if (w.From != nil) == (w.Direction != nil) {
 			v.errorf(w.Pos, "map view: give exactly one of from or direction")
