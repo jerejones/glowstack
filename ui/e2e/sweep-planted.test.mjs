@@ -58,7 +58,7 @@ after(async () => {
 let rows;
 async function swept() {
   // a static page holds no screen of a Glowstack's sixteen: as many at once as two servers would take
-  rows ??= findings(await sweep(browser, base, RUN.map(([n]) => '/' + n), { settleMs: 100, jobs: parallel(2) }));
+  rows ??= findings(await sweep(browser, base, RUN.map(([n]) => '/' + n), { jobs: parallel(2) }));
   return rows;
 }
 

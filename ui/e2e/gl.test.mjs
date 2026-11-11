@@ -20,7 +20,7 @@ import { after, before, describe, test } from 'node:test';
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { glowctlBin, playwright, startGlowstack } from './harness.mjs';
+import { SITE_FPS, glowctlBin, playwright, startGlowstack } from './harness.mjs';
 import { launch, SOFTWARE_RENDERER } from './launch.mjs';
 
 // Its tests share two servers that nothing changes, each starting its own browser: they run side by side.
@@ -36,7 +36,7 @@ describe('the GL modes', { concurrency: 4 }, () => {
   let lit, dark;
   before(async () => {
     if (skip) return;
-    [lit, dark] = await Promise.all([startGlowstack(), startGlowstack()]);
+    [lit, dark] = await Promise.all([startGlowstack(undefined, { fps: SITE_FPS }), startGlowstack(undefined, { fps: SITE_FPS })]);
     execFileSync(glowctlBin(), ['--server', lit.url, 'push', 'everything', 'solid', 'color="#ff8000"', 'fade_in=0']);
   });
   after(async () => {

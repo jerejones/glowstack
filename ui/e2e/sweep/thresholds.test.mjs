@@ -32,7 +32,6 @@ const MEASURE = {
   sidewaysSlack: 1,
   minBox: 1,
   tabStops: 60,
-  settleMs: 2500,
 };
 
 // Which way is stricter for each number: 'up' when a larger value reports
@@ -43,8 +42,23 @@ const STRICTER = {
   largeText: 'up', largeBoldText: 'up', boldWeight: 'up', // less text counts as large, so more needs 4.5
   phoneTarget: 'up', deskTarget: 'up', targetSlack: 'down',
   clipSlack: 'down', clipLine: 'down', clipMinBox: 'down',
-  sidewaysSlack: 'down', minBox: 'down', tabStops: 'up', settleMs: 'up',
+  sidewaysSlack: 'down', minBox: 'down', tabStops: 'up',
 };
+
+// measure.js waits 2.5 s after a load before it measures (its settleMs).
+// The sweep waits instead for the page to say it is ready (inspect.mjs,
+// atRest: fonts loaded, the gate live, the house drawn, no animation under
+// way), then for its structure to hold still: never a fixed time. A verify
+// run showed the same findings both ways on every route, width and
+// setting (docs/architecture.md, F4c.1).
+test('the sweep and the shots wait for the page\'s own signal after a load, never a fixed time', () => {
+  for (const f of ['sweep.mjs', '../shots/shots.mjs']) {
+    const src = readFileSync(new URL(f, import.meta.url), 'utf8');
+    assert.doesNotMatch(src, /waitForTimeout/, `${f} waits a fixed time`);
+    assert.match(src, /waitForFunction\(atRest/, `${f} waits for atRest`);
+  }
+  assert.equal('settleMs' in T, false, 'no settle time among the thresholds');
+});
 
 test('every measure.js threshold has a direction and a value in the sweep', () => {
   assert.deepEqual(Object.keys(STRICTER).sort(), Object.keys(MEASURE).sort());

@@ -21,7 +21,7 @@ import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { ROOT, chrome, glowctlBin, playwright, startGlowstack, stopClock } from './harness.mjs';
+import { ROOT, SITE_FPS, chrome, glowctlBin, playwright, startGlowstack, stopClock } from './harness.mjs';
 
 // Its tests share the browser and two servers that nothing changes (one
 // lit, one quiet); a test that changes a house starts its own. They run
@@ -42,7 +42,7 @@ describe('the house', { concurrency: 1 }, () => {
     if (skip) return;
     // lit: fake controllers (three never answer) and a moving look on the shed.
     // quiet: nothing on, no output: nothing ever changes.
-    [lit, quiet] = await Promise.all([startGlowstack(undefined, { fakes: true }), startGlowstack()]);
+    [lit, quiet] = await Promise.all([startGlowstack(undefined, { fps: SITE_FPS, fakes: true }), startGlowstack(undefined, { fps: SITE_FPS })]);
     glowctl(lit.url, 'push', 'shed', 'northern-veil');
     browser = await chrome(pw);
     console.error(`house: ${browser.gl.line}`);
@@ -304,7 +304,7 @@ describe('the house', { concurrency: 1 }, () => {
 
   test('a glowctl push shows within two frames', { skip }, async () => {
     // its own lit house: the push changes what the tests beside it would see on the shared one
-    const lit = await startGlowstack(undefined, { fakes: true });
+    const lit = await startGlowstack(undefined, { fps: SITE_FPS, fakes: true });
     glowctl(lit.url, 'push', 'shed', 'northern-veil');
     const { ctx, page } = await open(lit, PHONE);
     let layer = null;
@@ -442,7 +442,7 @@ describe('the house', { concurrency: 1 }, () => {
   });
 
   test('the server stopped: the house freezes and grays and the bar says so; started again, it recovers without a reload', { skip }, async () => {
-    let gs = await startGlowstack();
+    let gs = await startGlowstack(undefined, { fps: SITE_FPS });
     const addr = new URL(gs.url).host;
     glowctl(gs.url, 'push', 'everything', 'solid', 'color="#ff8000"', 'fade_in=0');
     const ctx = await browser.newContext(PHONE);
@@ -478,7 +478,7 @@ describe('the house', { concurrency: 1 }, () => {
       const gray = await sample();
       assert.ok(Math.max(...gray) - Math.min(...gray) <= 12, `gray while lost: ${gray}`);
       assert.match(await page.locator('canvas[role="img"]').getAttribute('aria-label'), /As it looked at \d{1,2}:\d\d [ap]m\./);
-      gs = await startGlowstack(undefined, { addr });
+      gs = await startGlowstack(undefined, { fps: SITE_FPS, addr });
       glowctl(gs.url, 'push', 'everything', 'solid', 'color="#ff8000"', 'fade_in=0');
       await page.locator('section[data-link="live"]').waitFor({ timeout: 30_000 });
       await page.waitForFunction(() => window.glowstack.house().stats().framesApplied > 0 && window.glowstack.house().key().includes('lit'), null, { timeout: 15_000 });
@@ -494,7 +494,7 @@ describe('the house', { concurrency: 1 }, () => {
   });
 
   test('examples/fictional, with a plan and no model, draws flat with the same renderer', { skip }, async () => {
-    const gs = await startGlowstack(join(ROOT, 'examples/fictional'));
+    const gs = await startGlowstack(join(ROOT, 'examples/fictional'), { fps: SITE_FPS });
     try {
       glowctl(gs.url, 'push', 'everything', 'solid', 'color="#ff8000"', 'fade_in=0');
       for (const opts of [PHONE, DESK]) {
@@ -614,7 +614,7 @@ describe('the house', { concurrency: 1 }, () => {
   });
 
   test('reloaded, then restarted at generation 0: the new server\'s frames are drawn, without reloading the page (review 1, M2)', { skip }, async () => {
-    let gs = await startGlowstack();
+    let gs = await startGlowstack(undefined, { fps: SITE_FPS });
     const addr = new URL(gs.url).host;
     const ctx = await browser.newContext(PHONE);
     const page = await ctx.newPage();
@@ -631,7 +631,7 @@ describe('the house', { concurrency: 1 }, () => {
       await page.locator('section[data-link="lost"]').waitFor({ timeout: 15_000 });
       // The restart: generation 0 again, a new boot.
       const refetched = page.waitForRequest(isSite, { timeout: 30_000 });
-      gs = await startGlowstack(undefined, { addr });
+      gs = await startGlowstack(undefined, { fps: SITE_FPS, addr });
       const strip = site.strips.find((s) => s.zone === 'shed' && s.condition === 'working');
       glowctl(gs.url, 'push', 'shed', 'solid', 'color="#ff8000"', 'fade_in=0');
       await page.locator('section[data-link="live"]').waitFor({ timeout: 30_000 });
@@ -646,7 +646,7 @@ describe('the house', { concurrency: 1 }, () => {
   });
 
   test('the list of places shown when the picture failed to load gives way to the picture after a reload (review 1, M3)', { skip }, async () => {
-    const gs = await startGlowstack();
+    const gs = await startGlowstack(undefined, { fps: SITE_FPS });
     const ctx = await browser.newContext(PHONE);
     const page = await ctx.newPage();
     try {
@@ -692,7 +692,7 @@ describe('the house', { concurrency: 1 }, () => {
     const what = step === 'scene' && siteDir ? 'plan drawing' : first ? 'site a reload asked for' : step;
     test(`a ${change} while the ${what} is on its way: the late answer is dropped and the live frames are drawn (review 2, R2-M1)`, { skip }, async () => {
       const where = siteDir ? join(ROOT, siteDir) : undefined;
-      let gs = await startGlowstack(where);
+      let gs = await startGlowstack(where, { fps: SITE_FPS });
       const addr = new URL(gs.url).host;
       const ctx = await browser.newContext(PHONE);
       const page = await ctx.newPage();
@@ -724,7 +724,7 @@ describe('the house', { concurrency: 1 }, () => {
         } else {
           await gs.stop();
           await page.locator('section[data-link="lost"]').waitFor({ timeout: 15_000 });
-          gs = await startGlowstack(where, { addr });
+          gs = await startGlowstack(where, { fps: SITE_FPS, addr });
           await page.locator('section[data-link="live"]').waitFor({ timeout: 30_000 });
         }
         await held.route.fulfill({ response: held.response });
@@ -808,7 +808,7 @@ describe('the house', { concurrency: 1 }, () => {
   // order of outcomes in loads.test.ts.)
   for (const change of ['reload', 'restart']) {
     test(`a failed load's late list does not replace the newer picture, across a ${change} (review 3, R3-M1)`, { skip }, async () => {
-      let gs = await startGlowstack();
+      let gs = await startGlowstack(undefined, { fps: SITE_FPS });
       const addr = new URL(gs.url).host;
       const ctx = await browser.newContext(PHONE);
       const page = await ctx.newPage();
@@ -834,7 +834,7 @@ describe('the house', { concurrency: 1 }, () => {
         else {
           await gs.stop();
           await page.locator('section[data-link="lost"]').waitFor({ timeout: 15_000 });
-          gs = await startGlowstack(undefined, { addr });
+          gs = await startGlowstack(undefined, { fps: SITE_FPS, addr });
         }
         await page.waitForFunction(() => window.glowstack.house()?.state === 'drawn', null, { timeout: 30_000 });
         glowctl(gs.url, 'push', 'shed', 'solid', 'color="#ff8000"', 'fade_in=0');
@@ -875,7 +875,7 @@ describe('the house', { concurrency: 1 }, () => {
 
   for (const [change, newer] of [['reload', 'succeeds'], ['restart', 'succeeds'], ['reload', 'fails']]) {
     test(`a parse finishing after a newer load started (a ${change}) changes nothing on screen; the newer load ${newer} (review 4, R4-M1)`, { skip }, async () => {
-      let gs = await startGlowstack();
+      let gs = await startGlowstack(undefined, { fps: SITE_FPS });
       const addr = new URL(gs.url).host;
       const ctx = await browser.newContext(PHONE);
       const page = await ctx.newPage();
@@ -908,7 +908,7 @@ describe('the house', { concurrency: 1 }, () => {
         else {
           await gs.stop();
           await page.locator('section[data-link="lost"]').waitFor({ timeout: 15_000 });
-          gs = await startGlowstack(undefined, { addr });
+          gs = await startGlowstack(undefined, { fps: SITE_FPS, addr });
           await page.locator('section[data-link="live"]').waitFor({ timeout: 30_000 });
         }
         await isCaughtB;
@@ -944,7 +944,7 @@ describe('the house', { concurrency: 1 }, () => {
   // drawn later. Whether it may still be drawn is asked when it is drawn:
   // once a newer load has started, or another site is in, it is dropped.
   test('a frame held back under reduced motion is not drawn once a newer load has started (review 5, R5-M1)', { skip }, async () => {
-    const gs = await startGlowstack();
+    const gs = await startGlowstack(undefined, { fps: SITE_FPS });
     const ctx = await browser.newContext({ ...PHONE, reducedMotion: 'reduce' });
     const page = await ctx.newPage();
     try {

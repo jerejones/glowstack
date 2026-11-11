@@ -26,6 +26,10 @@ import { launch, webkit } from './launch.mjs';
 export { webkit };
 
 export const ROOT = resolve(import.meta.dirname, '../..');
+/** The frame rate a test's server runs at, unless the test asks for another (startGlowstack). */
+export const TEST_FPS = 1;
+/** The large site's own frame rate (its glowstack.yaml), for the tests that measure frames. */
+export const SITE_FPS = 40;
 // The site the tests run on: the large fictional site, the worst case.
 export const SITE = join(ROOT, 'examples/fictional-large');
 
@@ -105,7 +109,11 @@ async function freeBlock(n) {
  * { url, stop }.
  */
 export async function startGlowstack(site = SITE, opts = {}) {
-  const { bin, fakes = false } = opts;
+  // fps: the engine's frame rate. A test's server draws one frame a second
+  // unless the test measures frames (house, GL): a server rendering the large
+  // site's looks at its configured 40 costs eight times the CPU, and so does
+  // every page drawing the house from that stream.
+  const { bin, fakes = false, fps = TEST_FPS } = opts;
   const tmp = mkdtempSync(join(tmpdir(), 'glowstack-e2e-'));
   // opts.data reuses a data folder (a restart: it is kept by kill); opts.addr
   // listens there (the same port again) instead of on a free one.
@@ -124,7 +132,7 @@ export async function startGlowstack(site = SITE, opts = {}) {
   }
   const child = spawn(bin ?? binary(tmp), [
     '--config', join(site, 'config'), '--data', data,
-    '--http', opts.addr ?? '127.0.0.1:0', ...out, '--wled-bind', 'off',
+    '--http', opts.addr ?? '127.0.0.1:0', ...out, '--wled-bind', 'off', '--fps', String(fps),
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
   // Never outlive the test run, even when it is killed mid-way.
   const orphan = () => child.kill('SIGKILL');

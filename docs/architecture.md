@@ -961,8 +961,12 @@ Numbered by slice, so slices built side by side never collide.
   `cleanGallery`, C3's report). `cleanGallery` turns red without the
   browsers of their own only on the GPU, where the stale tiles are.
 - **F4c.3. How the sweep runs, and what it costs.** Each route is loaded
-  once per width in a fresh context, left 2.5 s as `measure.js` does,
-  then measured in each of the four settings in place (the root font
+  once per width in a fresh context, and measured once it says it is
+  ready (`inspect.mjs`, `atRest`: fonts loaded, the gate live, the house
+  drawn on a frame of the server's with nothing pending), not after
+  `measure.js`'s fixed 2.5 s (changed in the UI tests' second pass, after
+  a run with each way gave the same findings and the same facts on all
+  1,020 screens); then measured in each of the four settings in place (the root font
   size, and reduced motion through the browser's emulation, which media
   queries and `matchMedia` listeners both see). The same load is then
   resized to the edges near its width (320 from 390, 899 from 768, 900

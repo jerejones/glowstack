@@ -16,7 +16,7 @@
 
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { THRESHOLDS as T } from '../sweep/inspect.mjs';
+import { atRest, THRESHOLDS as T } from '../sweep/inspect.mjs';
 import { WIDTHS, parallel } from '../sweep/sweep.mjs';
 
 /**
@@ -65,7 +65,7 @@ async function pool(jobs, n) {
  * out/shots.json. label says what was shot (a commit). Resolves to the
  * list of shots.
  */
-export async function takeShots(browser, base, routes, out, { mount = '/v2/', label = '', widths = WIDTHS, settleMs = T.settleMs } = {}) {
+export async function takeShots(browser, base, routes, out, { mount = '/v2/', label = '', widths = WIDTHS } = {}) {
   const jobs = routes.flatMap((route) => widths.map((w) => async () => {
     const ctx = await browser.newContext({ viewport: { width: w.width, height: w.height }, hasTouch: w.touch, isMobile: w.touch, reducedMotion: 'reduce' });
     await ctx.clock.setFixedTime(new Date(SHOT_TIME));
@@ -74,8 +74,8 @@ export async function takeShots(browser, base, routes, out, { mount = '/v2/', la
     const shot = { route, width: w.width, file };
     try {
       await page.goto(base + route, { waitUntil: 'load', timeout: 20_000 });
-      await page.waitForTimeout(settleMs);
-      await page.evaluate(() => document.fonts.ready);
+      // once the page says it is ready, as the sweep waits (inspect.mjs, atRest); its clock is fixed, so not on its frames
+      await page.waitForFunction(atRest, null, { timeout: T.readyCapMs, polling: 50 });
       mkdirSync(dirname(join(out, file)), { recursive: true });
       await page.screenshot({ path: join(out, file), fullPage: true, animations: 'disabled', caret: 'hide', mask: [page.locator(VOLATILE)], maskColor: '#808080' });
     } catch (e) {

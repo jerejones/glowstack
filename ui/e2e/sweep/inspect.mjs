@@ -69,7 +69,6 @@ export const THRESHOLDS = Object.freeze({
   sidewaysSlack: 1, //       px the page may be wider than the window
   minBox: 1, //              px; a box narrower or shorter is not visible
   tabStops: 60, //           Tab presses before the focus walk stops
-  settleMs: 2500, //         ms after load before measuring
   // the sweep's own
   fade: 0.995, //            an opacity product under this is faded text
   scale: 0.99, //            a drawn-to-computed size ratio under this is scaled text
@@ -620,6 +619,29 @@ export function inspect({ minTarget, viewport, T }) {
  * page that never settles is measured anyway and the screen is reported
  * incomplete, never passed as clean.
  */
+/**
+ * atRest runs in the page: whether it says it is ready to be measured,
+ * which the sweep waits for after a load instead of a fixed time (it was
+ * measure.js's settle time). Its fonts are loaded; its gate, where it has one,
+ * is live (the first state is in and a ping was answered); a house, where
+ * there is one, is past loading and, when drawn, has drawn a frame of the
+ * server's and has nothing more to draw. ready() then holds the page's
+ * structure still for T.readyStableMs, and each setting's own transitions
+ * are let finish as it is applied (sweep.mjs, settle). An animation is not
+ * waited out here: a page may run one for minutes, and is measured as it
+ * stands (plants.mjs, midAnimation).
+ */
+export function atRest() {
+  if (document.fonts.status !== 'loaded') return false;
+  for (const g of document.querySelectorAll('[data-gate]')) if (g.getAttribute('data-live') !== 'true') return false;
+  if (document.querySelector('[data-house="loading"]')) return false;
+  if (document.querySelector('[data-house="drawn"]')) {
+    const s = window.glowstack?.house?.()?.stats?.();
+    if (!s || !s.renders || !(s.framesApplied || s.framesSame) || s.pending) return false; // a server frame on screen: drawn, or the same as what was
+  }
+  return true;
+}
+
 export async function ready(T) {
   const controls = 'a[href], button, input, select, textarea, [role=button], [tabindex]';
   const shape = () => {

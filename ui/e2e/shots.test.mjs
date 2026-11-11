@@ -114,9 +114,9 @@ test('two independent captures agree: the page\'s clock is fixed and data-volati
   try {
     const widths = [WIDTHS[0]];
     const one = join(tmp, 'clock-1'), two = join(tmp, 'clock-2');
-    await takeShots(browser, base, ['/marked', '/unmarked'], one, { widths, settleMs: 300, mount: '/' });
+    await takeShots(browser, base, ['/marked', '/unmarked'], one, { widths, mount: '/' });
     await new Promise((ok) => setTimeout(ok, 1100)); // the real clock moves on
-    await takeShots(browser, base, ['/marked', '/unmarked'], two, { widths, settleMs: 300, mount: '/' });
+    await takeShots(browser, base, ['/marked', '/unmarked'], two, { widths, mount: '/' });
     const { rows } = await compare(browser, one, two, join(tmp, 'clock-diff'));
     const state = Object.fromEntries(rows.map((r) => [r.route, r.state]));
     assert.equal(state['/marked'], 'same', 'the time the page draws, and the masked server value, are the same in both');

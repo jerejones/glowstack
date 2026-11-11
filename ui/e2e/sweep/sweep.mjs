@@ -18,7 +18,7 @@
 
 import { availableParallelism } from 'node:os';
 import { launch } from '../launch.mjs';
-import { checkBehind, focusState, hideTexts, inspect, markTexts, ready, showTexts, THRESHOLDS as T } from './inspect.mjs';
+import { atRest, checkBehind, focusState, hideTexts, inspect, markTexts, ready, showTexts, THRESHOLDS as T } from './inspect.mjs';
 
 /**
  * The widths, as plan 3.5 names them, each a fresh load. The phone widths
@@ -233,14 +233,14 @@ function scrolls() {
 
 /**
  * measureLoad loads one route at one width and measures it in every
- * setting, each with its own focus walk. settleMs is measure.js's wait
- * unless a test of a static page shortens it. With boot, the page is
+ * setting, each with its own focus walk, once it says it is at rest
+ * (atRest). With boot, the page is
  * loaded under that one setting from the start and measured in it alone.
  * It returns { route, width, boot?, screens: [{ width, setting, …inspect,
  * noFocusRing }], errors, restFonts, tabStops, failed? }; tabStops is the
  * first walk's, at 100% with motion, as measure.js counts them.
  */
-export async function measureLoad(browser, base, route, w, { settings = SETTINGS, settleMs = T.settleMs, edges = true, boot = null } = {}) {
+export async function measureLoad(browser, base, route, w, { settings = SETTINGS, edges = true, boot = null } = {}) {
   const ctx = await browser.newContext({
     viewport: { width: w.width, height: w.height }, hasTouch: w.touch, isMobile: w.touch,
     ...(boot ? { reducedMotion: boot.motion } : {}),
@@ -288,10 +288,12 @@ export async function measureLoad(browser, base, route, w, { settings = SETTINGS
   };
   try {
     await page.goto(base + route, { waitUntil: 'load', timeout: 20_000 });
-    await page.waitForTimeout(settleMs); // let the first state and frames arrive, as measure.js does
-    // Then until the page shows something and holds still, within a bound:
-    // a screen measured before it has rendered is incomplete, never clean.
-    const shown = await page.evaluate(ready, T);
+    // Until the page says it is ready (atRest: its fonts, its first state and
+    // a ping answered, its house drawn, no animation under way), then until
+    // its structure holds still, within a bound: a screen measured before it
+    // has rendered is incomplete, never clean.
+    const rested = await page.waitForFunction(atRest, null, { timeout: T.readyCapMs }).then(() => true, () => false);
+    const shown = rested ? await page.evaluate(ready, T) : { ready: false, why: `not at rest after ${T.readyCapMs} ms (fonts, the first state, the house or an animation)` };
     const measure = async (width, minTarget, setting) => {
       await page.emulateMedia({ reducedMotion: setting.motion });
       await page.evaluate((s) => { document.documentElement.style.fontSize = s === 1 ? '' : `${s * 100}%`; }, setting.text);
@@ -413,7 +415,7 @@ export function parallel(servers = 1) {
  * them after, so each page is measured in a browser of its own. Resolves
  * to { loads, ms, browser }.
  */
-export async function sweep(browser, base, routes, { widths = WIDTHS, settings = SETTINGS, jobs, settleMs = T.settleMs, edges = true, boots = BOOT } = {}) {
+export async function sweep(browser, base, routes, { widths = WIDTHS, settings = SETTINGS, jobs, edges = true, boots = BOOT } = {}) {
   if (!routes.length) throw new Error('sweep: no routes to measure');
   const bases = [base].flat();
   jobs ??= parallel(bases.length);
@@ -421,8 +423,8 @@ export async function sweep(browser, base, routes, { widths = WIDTHS, settings =
   const at = (lane) => bases[lane % bases.length];
   const start = Date.now();
   const tasks = routes.flatMap((route) => [
-    ...widths.map((w) => (lane) => measureLoad(open.all[lane], at(lane), route, w, { settings, settleMs, edges })),
-    ...boots.map((b) => (lane) => measureLoad(open.all[lane], at(lane), route, WIDTHS.find((w) => w.width === b.width), { settleMs, boot: b.setting })),
+    ...widths.map((w) => (lane) => measureLoad(open.all[lane], at(lane), route, w, { settings, edges })),
+    ...boots.map((b) => (lane) => measureLoad(open.all[lane], at(lane), route, WIDTHS.find((w) => w.width === b.width), { boot: b.setting })),
   ]);
   const open = await lanes(browser, Math.min(jobs, tasks.length));
   let loads;
