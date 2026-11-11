@@ -286,10 +286,13 @@ function Arrow({ icon, label, disabled, onPress, below = false, bare = false }: 
 function Done({ onPress }: { onPress: () => void }) {
   const g = useGated({});
   return (
-    <span className={styles.doneWrap} data-stays-live {...g.guard}>
-      <AriaButton className={cx(text.b, styles.button, styles.done)} onPress={g.report(onPress)}>
-        {SAY.done}
-      </AriaButton>
+    // The mark is outside its guard, as the kit's own (a palette's star): the surface's guard leaves it to this one.
+    <span className={styles.doneWrap} data-stays-live>
+      <span className={styles.doneWrap} {...g.guard}>
+        <AriaButton className={cx(text.b, styles.button, styles.done)} onPress={g.report(onPress)}>
+          {SAY.done}
+        </AriaButton>
+      </span>
     </span>
   );
 }
