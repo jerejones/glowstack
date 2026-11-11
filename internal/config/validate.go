@@ -655,6 +655,27 @@ func (v *validator) presets(ps []Preset) {
 	unique(v, "preset", saved, func(p *Preset) (string, Pos) { return p.ID, p.Pos })
 	for _, p := range ps {
 		v.required(p.Pos, "effect", p.Effect)
+		v.describe(p.Pos, "preset "+p.ID, p.Describe)
+	}
+}
+
+// MaxMain is how many main settings a look's describe may name.
+const MaxMain = 3
+
+// describe checks a look's or a show's describe. Whether its main
+// settings are the pattern's is checked where the patterns are known
+// (internal/uiapi), which leaves out a name that is not.
+func (v *validator) describe(pos Pos, what string, d *Describe) {
+	if d == nil {
+		return
+	}
+	if len(d.Main) > MaxMain {
+		v.errorf(pos, "%s: describe: main: at most %d settings, not %d", what, MaxMain, len(d.Main))
+	}
+	for _, t := range d.Tags {
+		if strings.TrimSpace(t) == "" {
+			v.errorf(pos, "%s: describe: tags: a tag can't be empty", what)
+		}
 	}
 }
 
@@ -713,6 +734,7 @@ func (v *validator) show(s *Show, targets map[string]bool) {
 			v.errorf(s.Pos, "show %q: length: want a duration like \"3 min\"", s.ID)
 		}
 	}
+	v.describe(s.Pos, "show "+s.ID, s.Describe)
 	if s.Speed != nil && (*s.Speed < 0 || *s.Speed > 100) {
 		v.errorf(s.Pos, "show %q: speed %v is outside 0–100", s.ID, *s.Speed)
 	}

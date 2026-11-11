@@ -45,7 +45,8 @@ func Chase() *render.Def {
 			{Slider: render.SliderColor1, Param: "colors.0"},
 			{Slider: render.SliderColor2, Param: "colors.1"},
 		}},
-		New: func() render.Effect { return render.Func(renderChase) },
+		New:  func() render.Effect { return render.Func(renderChase) },
+		Gaps: render.Gaps{When: "overlay"}, // between pulses, with overlay on
 	}
 }
 

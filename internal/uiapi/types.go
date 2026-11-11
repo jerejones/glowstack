@@ -40,6 +40,8 @@ var Wire = []any{
 	ConflictSettle{},
 	Undo{},
 	DimmerRaise{},
+	LooksDescribe{},
+	Why{},
 	PlaceRename{},
 	PlaceMove{},
 	PlaceGroupSet{},
@@ -330,6 +332,12 @@ type Pattern struct {
 	Settings []Setting `json:"settings"`
 	// WLED is its WLED effect, when Home Assistant can choose it.
 	WLED *WLEDEffect `json:"wled,omitempty"`
+	// Gaps is whether a look of this pattern leaves some lights
+	// transparent: "never", "always", "setting" (when the on-or-off
+	// setting GapsWhen is on) or "depends" (on several settings: read the
+	// look's own answer, About.SeeThrough.Gaps). Decision E2.1.
+	Gaps     string `json:"gaps" ts:"'never' | 'always' | 'setting' | 'depends'"`
+	GapsWhen string `json:"gaps_when,omitempty"`
 }
 
 // WLEDEffect is the WLED effect a pattern answers to.
@@ -853,6 +861,86 @@ type HouseLook struct {
 	// that is not known (a look from before it was recorded).
 	ChangedBy *Source    `json:"changed_by"`
 	ChangedAt *time.Time `json:"changed_at"`
+	// About describes it: its line, tags, main settings, travel kind and
+	// See-through, as it is on the house (its own settings included).
+	About
+	// Showing is how much of it shows, by coverage alone, as measured
+	// from the composition (decisions E3a.1, E3c.3): "all", "part" (a
+	// look above hid some of its lights), "hidden" (looks above hid all of
+	// them), "none" (it has no lights) or "unknown" (put on or changed
+	// since the last sample, at most half a second ago).
+	Showing string `json:"showing" ts:"'all' | 'part' | 'hidden' | 'none' | 'unknown'"`
+	// HiddenBy are the looks above it that cover some of its lights, top
+	// first: on each covered light, the topmost look that covers it.
+	HiddenBy []LookName `json:"hidden_by"`
+	// Cells are its cell per column of the site document's Columns, in
+	// that order: "on" where its place holds all of the column's lights,
+	// "part" where some, "off" where none.
+	Cells []string `json:"cells" ts:"('on' | 'part' | 'off')[]"`
+	// Covered says, per column, how much of what it is on there looks
+	// above it hid: "none", "part" or "all" ("none" for an "off" cell;
+	// "unknown" while it is not measured).
+	Covered []string `json:"covered" ts:"('none' | 'part' | 'all' | 'unknown')[]"`
+	// NotShowing is set when none of its lights shows: the first step of
+	// the light path that stops it (GET /why), in a line. Null when some
+	// of it shows.
+	NotShowing *NotShowing `json:"not_showing"`
+}
+
+// LookName names a look on the house.
+type LookName struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// NotShowing is why a look on the house shows nothing: the first step of
+// its light path that stops it.
+type NotShowing struct {
+	// Step is the step of the light path (WhyStep.Step).
+	Step string `json:"step" ts:"'look' | 'dimmers' | 'power' | 'controllers' | 'strips' | 'house'"`
+	// Cause says which of the step's causes (WhyStep.Cause).
+	Cause string `json:"cause"`
+	// Text is the amber line, after "Not showing: " on a card: "Porch is
+	// at 0%", "hidden under Northern veil".
+	Text string `json:"text"`
+}
+
+// About is how a look describes itself (slice E2). Each of Line, Tags and
+// Main is what looks.describe saved, else the config's describe, else
+// worked out from the look's pattern, settings and travel.
+type About struct {
+	// Line is one plain line about how it moves: "Drifts along Yard
+	// sweep", "Still warm white", "Show · 6 min".
+	Line string `json:"line"`
+	// Tags are moods and occasions, never a pattern or a travel's kind.
+	Tags []string `json:"tags"`
+	// Main are its main settings, at most three, by name: settings of its
+	// pattern in the site document.
+	Main []string `json:"main"`
+	// TravelKind is the kind of the travel it moves along (the site
+	// document's Travel.Kind), or "show" for a show, which plays its cues
+	// along their own.
+	TravelKind string `json:"travel_kind" ts:"'flow' | 'local' | 'index' | 'axis' | 'radial' | 'route' | 'plan' | 'angular' | 'show'"`
+	// Moves is false for a look that holds still.
+	Moves bool `json:"moves"`
+	// SeeThrough is how it combines with what is under it.
+	SeeThrough SeeThrough `json:"see_through"`
+	// Described is set when any of Line, Tags or Main was set by a
+	// describe, not worked out.
+	Described bool `json:"described"`
+}
+
+// SeeThrough is a look's See-through reading (decision E2.1).
+type SeeThrough struct {
+	// Mode is "off" (covers what is underneath), "mixes" (Mixes with it),
+	// "adds" (Adds its light), "brighter" (Keeps the brighter) or "tints"
+	// (Tints it).
+	Mode string `json:"mode" ts:"'off' | 'mixes' | 'adds' | 'brighter' | 'tints'"`
+	// Amount is how strongly the look is applied, 0 to 1: "This look".
+	Amount float64 `json:"amount"`
+	// Gaps is whether the look leaves some lights transparent with its
+	// settings, so that with Mixes it shows what is under it there.
+	Gaps bool `json:"gaps"`
 }
 
 // Where is a look's place: the places it is on, less the ones taken off.
@@ -981,6 +1069,8 @@ type LibraryLook struct {
 	// Thumb is the thumbnail's URL relative to the API, with its version:
 	// it changes when the look does.
 	Thumb string `json:"thumb"`
+	// About describes it.
+	About
 	// OriginalChanged is set on a config look changed here (Shadows: it
 	// reads "Changed here") whose original in the config files has
 	// changed since it was first changed here.
@@ -1293,6 +1383,10 @@ type Undo struct {
 type DimmerRaise struct {
 	Look  string `json:"look,omitempty"`
 	TryOn bool   `json:"tryon,omitempty"`
+	// Version is the house's version the screen's fix was worked out at
+	// (WhyFix.Version): when set and the house has moved since, the
+	// command is refused as "changed" and raises nothing (decision 19).
+	Version string `json:"version,omitempty"`
 	// Expect is, with TryOn, the version of the try-on the screen showed
 	// (TryOn.Version), which must be given; another is refused as
 	// "changed" (decision 19).
@@ -1471,6 +1565,19 @@ type Conflict struct {
 	At   time.Time `json:"at"`
 }
 
+// LooksDescribe is looks.describe: save how a look or a show (by its id in
+// the library) is described, in the data folder. Each of Line, Tags and
+// Main that is set replaces what is worked out; with none set, what was
+// saved is removed and the look is described as before. It changes no
+// light, and has no undo step.
+type LooksDescribe struct {
+	Look string   `json:"look"`
+	Line *string  `json:"line,omitempty"`
+	Tags []string `json:"tags,omitempty"`
+	// Main are at most three settings of its pattern, by name.
+	Main []string `json:"main,omitempty"`
+}
+
 // WatchMessage is what the client sends to choose its topics and frames.
 type WatchMessage struct {
 	Type string `json:"type" ts:"'watch'"`
@@ -1502,6 +1609,85 @@ type FrameWatch struct {
 type AckMessage struct {
 	Type  string `json:"type" ts:"'ack'"`
 	Frame uint32 `json:"frame"`
+}
+
+// Why is GET /why?look=ID or ?strip=ID: the light path (slice E3c). The
+// same six steps every time, in this order: the look, the dimmers, power,
+// controllers, strips and the house. Each is checked over every light of
+// the look (or the strip), whether or not a step above it stopped them.
+type Why struct {
+	// Gen is the site generation the strips are named in.
+	Gen uint64 `json:"gen"`
+	// Kind is what was asked about, "look" or "strip"; ID and Name name it.
+	Kind string `json:"kind" ts:"'look' | 'strip'"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Lights are its lights; Lit is how many of them show, through every
+	// step, as measured from the composition (E3c.3). Unknown is how many
+	// are neither known to show nor known to be dark: on a controller that
+	// does not answer or is not sent to, which keeps whatever it last
+	// showed, or of a look put on since the last sample.
+	Lights  int `json:"lights"`
+	Lit     int `json:"lit"`
+	Unknown int `json:"unknown"`
+	// First is the index in Steps of the first step that stops any of its
+	// lights; -1 when none does.
+	First int       `json:"first"`
+	Steps []WhyStep `json:"steps"`
+	// DarkStrips are the strips (site document ids) on which none of its
+	// lights shows, in the site document's order: the ones a screen
+	// outlines.
+	DarkStrips []string `json:"dark_strips"`
+	// UnknownStrips are the strips on which none of its lights is known
+	// to show and what some show is not known, in the same order.
+	UnknownStrips []string `json:"unknown_strips"`
+}
+
+// WhyStep is one step of the light path.
+type WhyStep struct {
+	Step string `json:"step" ts:"'look' | 'dimmers' | 'power' | 'controllers' | 'strips' | 'house'"`
+	// Status is "fine", "blocking" (it stops some of the lights) or
+	// "not_applicable" (nothing reaches it to check: no look on a strip).
+	Status string `json:"status" ts:"'fine' | 'blocking' | 'not_applicable'"`
+	// Cause, when blocking, says which: covered, no_light (the look's own
+	// brightness or strength is 0), no_look (a strip with nothing on it),
+	// house_dimmer, zone_dimmer, power, not_answering, not_sent,
+	// not_wired, repair, replace, dark (the house step, when a step above
+	// stops every light).
+	Cause string `json:"cause"`
+	// Title is the step's heading: "The look", "Dimmers: Porch is at 0%".
+	Title string `json:"title"`
+	// Text says what was found, in a line or two.
+	Text string `json:"text"`
+	// Lights is how many of the lights this step stops.
+	Lights int `json:"lights"`
+	// Fix is the one thing that mends it, on a blocking step; null
+	// otherwise. It is never a power command.
+	Fix *WhyFix `json:"fix"`
+}
+
+// WhyFix is what mends a step: a press (Command) or what a person has to
+// do (Text alone).
+type WhyFix struct {
+	// Text is the button's words when there is a press ("Turn Porch up to
+	// 100%"), otherwise what to do.
+	Text string `json:"text"`
+	// Command is "dimmer.raise" when one press mends it, with Look the
+	// look to raise the dimmers for; "" when a person has to do it.
+	Command string `json:"command,omitempty" ts:"'dimmer.raise'"`
+	Look    string `json:"look,omitempty"`
+	// Also says which other looks are on the dimmers the press raises
+	// ("Also on Porch: Hearth glow and Quiet blue."), and AlsoLooks are
+	// those looks: where they are, never that they will be lit (decision
+	// 20). Whether anything is lit after the press is read from what is
+	// then sent.
+	Also      string    `json:"also,omitempty"`
+	AlsoLooks []LookRef `json:"also_looks"`
+	// Version is the house's version the fix was worked out at (decision
+	// 19), with Command: send it as dimmer.raise's version, and the command
+	// is refused as "changed", raising nothing, if the house has moved
+	// since.
+	Version string `json:"version,omitempty"`
 }
 
 // CalibrationTopic is the calibration topic (slice E6), under the name

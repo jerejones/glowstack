@@ -102,6 +102,57 @@ type Def struct {
 	// values v. nil means every parameter is read at the layer's own age
 	// and lap. See AgeOf and Reanchor.
 	PartAge func(v *Values, age float64, lap uint64, path string) (float64, uint64)
+	// Gaps says whether the effect leaves some of its lights transparent,
+	// so that what is under it shows there with blend over. The zero
+	// value is an effect that paints every light. Ask a look with
+	// LeavesGaps, never the rule alone: for some effects the answer
+	// depends on the look's settings.
+	Gaps Gaps
+}
+
+// Gaps is an effect's rule for whether it leaves gaps: always (Sparkle
+// paints only its sparkles), when one on-or-off setting is on (Chase's
+// overlay), or by a function of the values (a composite asks its parts).
+type Gaps struct {
+	Always bool
+	// When names a TBool parameter: the effect leaves gaps when it is on.
+	When string
+	// Func, when set, decides from the values; Always and When are then
+	// what a catalog says of it ("depends").
+	Func func(v *Values) bool
+}
+
+// LeavesGaps reports whether the effect, with the values v, leaves some
+// lights transparent in a frame (decision E2.1 in docs/architecture.md):
+// the answer for a look, from its pattern and its settings.
+func (d *Def) LeavesGaps(v *Values) bool {
+	if v == nil { // nothing to ask: only a fixed answer is sure
+		return d.Gaps.Always || d.Gaps.Func != nil
+	}
+	switch g := d.Gaps; {
+	case g.Func != nil:
+		return g.Func(v)
+	case g.Always:
+		return true
+	case g.When != "":
+		return v.Bool(g.When)
+	}
+	return false
+}
+
+// GapsRule says the rule in one word, for a catalog: "never", "always",
+// "setting" (when the setting GapsRule names is on) or "depends" (ask the
+// look).
+func (d *Def) GapsRule() (rule, setting string) {
+	switch g := d.Gaps; {
+	case g.Func != nil:
+		return "depends", ""
+	case g.Always:
+		return "always", ""
+	case g.When != "":
+		return "setting", g.When
+	}
+	return "never", ""
 }
 
 // Extra is what a Def asks the engine for beyond the layer's own mapping

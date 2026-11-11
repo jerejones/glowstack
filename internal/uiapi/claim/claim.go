@@ -1,0 +1,409 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Package claim is what the UI API knows about the lights, and the only
+// way it says anything about them (reviews 5 to 7 of WP2; decisions E3c.4
+// in docs/architecture.md and 20 in the build's decisions).
+//
+// It holds the record: what the sampler copied of a sampled frame (Snap)
+// with the output stage's capture of that very frame, measured light by
+// light (Sample, Window, LookRecord, StripRecord; record.go). Only this
+// package makes those, and only from a frame the output stage processed:
+// a snapshot enters the record only with its frame's capture. Their fields
+// are unexported, and a zero or forged one holds nothing and reads as not
+// measured.
+//
+// A claim about light is measured or unknown, nothing else. Measured and
+// MeasuredPower take the record's entry for some lights, at the house
+// version the answer is for, and work the facts out from the samples drawn
+// at that version; with none, the answer is not known, never a value
+// carried from before. Unknown and UnknownPower take a reason. Nothing
+// here predicts what a change will light: a fix says what it sets
+// (decision 20).
+//
+// The sentences, levels and fields about light (a look "shows", the house
+// step, lit and unknown counts, dark strips, the power step, what a look
+// does that sends no light, what covers it, its showing) are made here
+// from those values. TestAClaimNeedsItsEvidence and
+// TestAClaimCannotBeForged check that a claim cannot be built without its
+// evidence; TestEveryLightSentenceIsAClaim (package uiapi) is a
+// supplementary lint that no other string says such things.
+package claim
+
+import (
+	"fmt"
+
+	"github.com/jerejones/glowstack/internal/app"
+	"strconv"
+	"strings"
+)
+
+// Reason is why something about the lights is not known.
+type Reason uint8
+
+const (
+	// NoSample: nothing has been measured yet, or the look changed since.
+	NoSample Reason = iota + 1
+	// NotAnswering: the controller does not answer; its lights may show
+	// anything.
+	NotAnswering
+	// NotSent: Glowstack is not sending to the controller.
+	NotSent
+	// StripNotWorking: the strip is recorded as not working.
+	StripNotWorking
+	// Changed: the house changed since it was last measured.
+	Changed
+)
+
+// Text is the reason as the end of a sentence ("… is not known: " + Text).
+func (r Reason) Text() string {
+	switch r {
+	case NotAnswering:
+		return "Glowstack can't reach the controller."
+	case NotSent:
+		return "Glowstack isn't sending to the controller."
+	case StripNotWorking:
+		return "the strip isn't working (above)."
+	case Changed:
+		return "the house has changed since it was last measured."
+	default:
+		return "it hasn't been measured yet."
+	}
+}
+
+// Entry is a record's entry for some lights: a LookRecord (the lights a
+// look lit) or a StripRecord (the lights lit, whichever look). Only this
+// package makes one.
+type Entry interface {
+	entry() (lights []int32, litBy func(k int) bool, use Window, ok, changed bool)
+}
+
+func (r LookRecord) entry() ([]int32, func(int) bool, Window, bool, bool) {
+	return r.lights, func(k int) bool { return r.at[k] == AtLit }, r.use, r.ok, r.stale
+}
+
+func (r StripRecord) entry() ([]int32, func(int) bool, Window, bool, bool) {
+	return r.lights, func(int) bool { return true }, r.use, r.OK(), r.stale
+}
+
+// Lights is a claim of what some lights did: each lit, dark or not known.
+// Only Measured and Unknown make one; the zero value knows nothing.
+type Lights struct {
+	known bool
+	lit   []bool
+	why   []Reason // per light, the reason it is not known; 0 when known
+	n     int
+	r     Reason // why none is known
+}
+
+// Measured reads the entry for the house at version ver: a light is lit
+// where the record has it lit (for a look's entry, where the look lit it)
+// and some sample of the entry drawn at ver sent it lit (its bytes are not
+// all 0); it is not known where unknown gives a reason (its controller,
+// its strip); dark otherwise. An entry with no sample drawn at ver makes
+// every light not known: the house has changed since it was measured
+// (review 6 of WP2).
+func Measured(e Entry, ver app.HouseVersion, unknown func(p int32) Reason) Lights {
+	if e == nil {
+		return Unknown(NoSample, 0)
+	}
+	lights, litBy, use, ok, changed := e.entry()
+	if changed {
+		return Unknown(Changed, len(lights))
+	}
+	if !ok || len(use.valid()) == 0 {
+		return Unknown(NoSample, len(lights))
+	}
+	if use = use.At(ver); len(use) == 0 {
+		return Unknown(Changed, len(lights))
+	}
+	out := Lights{known: true, lit: make([]bool, len(lights)), why: make([]Reason, len(lights)), n: len(lights)}
+	for k, p := range lights {
+		if unknown != nil {
+			if r := unknown(p); r != 0 {
+				out.why[k] = r
+				continue
+			}
+		}
+		if !litBy(k) {
+			continue
+		}
+		for _, m := range use {
+			if int(p) < len(m.litPost) && p >= 0 && m.litPost[p] {
+				out.lit[k] = true
+				break
+			}
+		}
+	}
+	return out
+}
+
+// Unknown is the claim that none of n lights is known, for reason r.
+func Unknown(r Reason, n int) Lights { return Lights{n: n, r: r} }
+
+// Known reports whether the claim rests on a record.
+func (l Lights) Known() bool { return l.known }
+
+// Of is how many lights the claim is about.
+func (l Lights) Of() int { return l.n }
+
+// Lit is how many were lit.
+func (l Lights) Lit() int {
+	n := 0
+	for _, x := range l.lit {
+		if x {
+			n++
+		}
+	}
+	return n
+}
+
+// NotKnown is how many are not known.
+func (l Lights) NotKnown() int {
+	if !l.known {
+		return l.n
+	}
+	n := 0
+	for _, r := range l.why {
+		if r != 0 {
+			n++
+		}
+	}
+	return n
+}
+
+// Dark is how many the record has dark.
+func (l Lights) Dark() int { return l.n - l.Lit() - l.NotKnown() }
+
+// LitAt reports whether the k-th light was lit.
+func (l Lights) LitAt(k int) bool { return l.known && k < len(l.lit) && l.lit[k] }
+
+// DarkAt reports whether the record has the k-th light dark.
+func (l Lights) DarkAt(k int) bool { return l.known && k < len(l.lit) && !l.lit[k] && l.why[k] == 0 }
+
+// Reason is why the claim knows nothing, or 0.
+func (l Lights) Reason() Reason {
+	if l.known {
+		return 0
+	}
+	if l.r == 0 {
+		return NoSample
+	}
+	return l.r
+}
+
+// Degree is how much of a selection of lights something holds.
+type Degree uint8
+
+const (
+	// None of them.
+	None Degree = iota
+	// Part: some, not all.
+	Part
+	// All of them (a selection of none is not all).
+	All
+)
+
+// DegreeOf is the one rule for degree words (review 9 of WP2, M1): n of
+// of is None at 0, All at of (of > 0), and Part between. Every sentence
+// that says "no light", "these lights", "all" or "part" of a selection
+// takes its degree from it, with the measured counts.
+func DegreeOf(n, of int) Degree {
+	switch {
+	case n <= 0 || of <= 0:
+		return None
+	case n >= of:
+		return All
+	}
+	return Part
+}
+
+// Contribution is what the record says a look did over a selection of its
+// lights (LookRecord.Contribution): how many it sent no light to, and of
+// those how many are sent black because of it.
+type Contribution struct {
+	ok                 bool
+	noLight, black, of int
+}
+
+// LooksOn is the look step's opening sentence: the looks (names) are on
+// place; a single look shows there only when the record has lights of the
+// place lit.
+func LooksOn(names []string, place string, l Lights) string {
+	one := len(names) == 1
+	list := List(names, "looks")
+	switch {
+	case !one:
+	case DegreeOf(l.Lit(), l.Of()) == All && l.Known():
+		return list + " shows on " + place + "."
+	case DegreeOf(l.Lit(), l.Of()) == Part:
+		return fmt.Sprintf("%s shows on %d of %s's %d lights.", list, l.Lit(), place, l.Of())
+	}
+	return list + map[bool]string{true: " is", false: " are"}[one] + " on " + place + "."
+}
+
+// House is the house step's sentence: what the lights did, the strips
+// they are on (strips) and the dark ones (dark). why is the reason when
+// every light that is not lit is not known.
+func House(l Lights, strips, dark int, why Reason) string {
+	these := func(n int) string { return map[bool]string{true: "this", false: "these"}[n == 1] }
+	lit, unknown := l.Lit(), l.NotKnown()
+	switch {
+	case l.n == 0:
+		return "No lights."
+	case !l.known:
+		return "What it shows is not known: " + l.Reason().Text()
+	case lit == l.n:
+		return "Lit on " + plural(strips, "strip", "strips") + "."
+	case lit+unknown == l.n && lit == 0:
+		return "What it shows is not known: " + why.Text()
+	case lit == 0 && unknown == 0:
+		return "Dark on " + these(dark) + " " + plural(dark, "strip", "strips") + ", outlined above."
+	}
+	var parts []string
+	if n := l.Dark(); n > 0 {
+		parts = append(parts, fmt.Sprintf("%d of %d lights are dark", n, l.n))
+	}
+	if unknown > 0 {
+		parts = append(parts, fmt.Sprintf("%d of %d are not known", unknown, l.n))
+	}
+	s := capFirst(strings.Join(parts, "; "))
+	if dark > 0 {
+		s += fmt.Sprintf(", all of %s %s, outlined above", these(dark), plural(dark, "strip", "strips"))
+	}
+	return s + "."
+}
+
+// Showing is the house topic's showing for a look: "unknown" while it is
+// not measured, else how much of it looks above hide.
+func Showing(r LookRecord) string {
+	switch {
+	case !r.ok:
+		return "unknown"
+	case len(r.at) == 0:
+		return "none"
+	}
+	switch DegreeOf(r.Covered(), len(r.at)) {
+	case None:
+		return "all"
+	case All:
+		return "hidden"
+	}
+	return "part"
+}
+
+// Covers is the look step's sentence on the looks above that hide it
+// (over, their names joined): empty when the record has none.
+func Covers(r LookRecord, over string, n int) string {
+	if r.Covered() == 0 {
+		return ""
+	}
+	return over + " " + map[bool]string{true: "is", false: "are"}[n == 1] + " over it and cover" +
+		map[bool]string{true: "s", false: ""}[n == 1] + " what is underneath."
+}
+
+// CoveredShort is, for a title or the amber line, what the record says
+// covers the look (over, the names of the looks above that hide it):
+// "hidden under …" where they hide all of it, "part of it is under …"
+// where some; "is not measured yet" without a record.
+func CoveredShort(r LookRecord, over string) string {
+	switch Showing(r) {
+	case "hidden":
+		return "hidden under " + over
+	case "part":
+		return "part of it is under " + over
+	case "unknown":
+		return "is not measured yet"
+	}
+	return "nothing is over it"
+}
+
+// NoLight is why the record has a look sending no light over a
+// selection (c): with it, what is sent is black (it darkens them), or
+// taking it off changes nothing sent. "These lights" only when it is so
+// for all of the selection (DegreeOf); for part, how many.
+func NoLight(c Contribution) string {
+	switch {
+	case !c.ok:
+		return "Whether it changes what is sent is not known: " + NoSample.Text()
+	case DegreeOf(c.black, c.of) == All:
+		return "With it, what is sent to these lights is black: it darkens them."
+	case DegreeOf(c.black, c.of) == Part:
+		return fmt.Sprintf("With it, %d of these %d lights are sent black: it darkens them.", c.black, c.of)
+	case DegreeOf(c.noLight, c.of) == All:
+		return "Taking it off would not have changed what was sent to these lights over the last two seconds."
+	case DegreeOf(c.noLight, c.of) == Part:
+		return fmt.Sprintf("Taking it off would not have changed what was sent to %d of these %d lights over the last two seconds.", c.noLight, c.of)
+	}
+	return ""
+}
+
+// NoLightShort is the same, short, for a title or the amber line, after
+// the look's name: its settings when they say why (brightness or strength
+// at 0, which hold for every light), else what the record shows over the
+// selection, by DegreeOf.
+func NoLightShort(c Contribution, brightness, strength float64) string {
+	switch {
+	case brightness <= 0:
+		return "is at 0%"
+	case strength <= 0:
+		return "is applied at 0%"
+	case !c.ok:
+		return "has not been measured yet"
+	case DegreeOf(c.black, c.of) == All:
+		return "darkens these lights"
+	case DegreeOf(c.black, c.of) == Part:
+		return fmt.Sprintf("darkens %d of these %d lights", c.black, c.of)
+	case DegreeOf(c.noLight, c.of) == All:
+		return "sends no light here"
+	}
+	return fmt.Sprintf("sends no light to %d of these %d lights", c.noLight, c.of)
+}
+
+// Unreached is the controller step's sentence for controllers (list) that
+// do not answer: what their lights show is not known.
+func Unreached(list string, one bool) string {
+	if one {
+		return list + " isn't answering, so what its lights show is not known: they may stay as they were."
+	}
+	return list + " aren't answering, so what their lights show is not known: they may stay as they were."
+}
+
+// NotSentTo is the look line's clause for a controller not answering or
+// not sent to.
+func NotSentTo(r Reason) string {
+	if r == NotSent {
+		return "isn't sent to, so whether it shows is not known"
+	}
+	return "isn't answering, so whether it shows is not known"
+}
+
+// Practice is the controller step's sentence in practice mode.
+const Practice = "Practice: nothing is sent to the controllers, so the screens show what the house would."
+
+// List joins names as "A", "A and B" or "A, B and C", or counts more than
+// three as things ("5 looks").
+func List(names []string, things string) string {
+	switch {
+	case len(names) > 3:
+		return strconv.Itoa(len(names)) + " " + things
+	case len(names) < 2:
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
+func capFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return strconv.Itoa(n) + " " + many
+}

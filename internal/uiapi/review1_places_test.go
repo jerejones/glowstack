@@ -5,11 +5,13 @@
 package uiapi
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -283,13 +285,27 @@ func TestAddAGroupToALook(t *testing.T) {
 	}
 }
 
-// fakeHealth is a sink whose controllers' checks a test sets.
+// fakeHealth is a sink whose controllers' checks a test sets (set). The
+// hub reads them from its own goroutine (the house topic reads the strips'
+// health too), so they are kept under a lock and handed out as a copy.
 type fakeHealth struct {
 	output.Discard
-	h map[string]output.ControllerHealth
+	mu sync.Mutex
+	h  map[string]output.ControllerHealth
 }
 
-func (f *fakeHealth) Health() map[string]output.ControllerHealth { return f.h }
+func (f *fakeHealth) Health() map[string]output.ControllerHealth {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return maps.Clone(f.h)
+}
+
+// set sets controller id's check.
+func (f *fakeHealth) set(id string, h output.ControllerHealth) {
+	f.mu.Lock()
+	f.h[id] = h
+	f.mu.Unlock()
+}
 
 // S1: the last good figures carry the time of the check that answered,
 // not of a later sample: between checks Glowstack doesn't know it still
@@ -305,7 +321,7 @@ func TestLastFiguresAreFromTheCheck(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	no := false
-	f.h["shed"] = output.ControllerHealth{Reachable: &no, LastSeen: &seen, Sending: true}
+	f.set("shed", output.ControllerHealth{Reachable: &no, LastSeen: &seen, Sending: true})
 	u.health.sample()
 	c := u.healthTopic().controller(t, "shed")
 	if c.Last == nil || !c.Last.At.Equal(seen) {

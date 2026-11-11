@@ -47,11 +47,32 @@ func TestThumbnails(t *testing.T) {
 	if res.StatusCode != http.StatusOK || body != old {
 		t.Errorf("pattern: %d", res.StatusCode)
 	}
+	// A show is its cues' strips in sequence: the three-act show's first
+	// row is its first cue's (a solid dusk), its last its last act's.
+	for _, path := range []string{"looks/night-market/thumb.png", "patterns/night-market/thumb.png", "looks/almanac/thumb.png"} {
+		res, body := get(t, srv.URL+"/api/ui/v1/"+path)
+		if res.StatusCode != http.StatusOK || res.Header.Get("X-Strip-Frames") != "30" {
+			t.Fatalf("%s: %d", path, res.StatusCode)
+		}
+		img, err := png.Decode(strings.NewReader(body))
+		if err != nil || img.Bounds().Dx() != api.StripPixels || img.Bounds().Dy() != api.StripFrames {
+			t.Fatalf("%s: %v %v", path, err, img.Bounds())
+		}
+		row := func(y int) string {
+			var b strings.Builder
+			for x := 0; x < api.StripPixels; x++ {
+				r, g, bl, _ := img.At(x, y).RGBA()
+				b.WriteString(string(rune(r>>8)) + string(rune(g>>8)) + string(rune(bl>>8)))
+			}
+			return b.String()
+		}
+		if row(0) == row(api.StripFrames-1) {
+			t.Errorf("%s: its first and last rows are the same", path)
+		}
+	}
 	for path, code := range map[string]string{
-		"looks/night-market/thumb.png":    "no_thumbnail", // a show
-		"patterns/night-market/thumb.png": "no_thumbnail",
-		"looks/nothing/thumb.png":         "not_found",
-		"patterns/nothing/thumb.png":      "not_found",
+		"looks/nothing/thumb.png":    "not_found",
+		"patterns/nothing/thumb.png": "not_found",
 	} {
 		if res, body := get(t, srv.URL+"/api/ui/v1/"+path); res.StatusCode != http.StatusNotFound || !strings.Contains(body, `"code":"`+code+`"`) {
 			t.Errorf("%s: %d %s", path, res.StatusCode, body)

@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"math"
 	"reflect"
 	"slices"
 	"strconv"
@@ -699,7 +698,8 @@ func (u *ui) dimmerName(zone string) string {
 	return u.app.PlaceWord(zone)
 }
 
-func percentText(v float64) string { return strconv.Itoa(int(math.Round(v*100))) + "%" }
+// percentText is a dimmer level in words: levelWords, the one formatter.
+func percentText(v float64) string { return levelWords(v) }
 
 func lowerFirst(s string) string {
 	if s == "" {

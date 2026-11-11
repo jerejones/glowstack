@@ -914,6 +914,36 @@ Numbered by slice, so slices built side by side never collide.
       clean. On the GPU every page is measured in a browser of its own.
       Rows: `midAnimation`, `midTransition`, `repainted`, `layeredOver`,
       `cleanGallery`.
+  19. Text none of whose words is painted is not on screen, and is
+      treated exactly as text scrolled out of the window: not measured,
+      not a finding, and not counted as a passed reading. A fragment of
+      its words (one of its text's client rects) is not painted only
+      when it is wholly outside the window, or when an ancestor that
+      really clips (its computed overflow on that axis is not visible)
+      leaves none of it inside the clip: the
+      padding box, grown by overflow-clip-margin where the overflow is
+      clip, placed through the transforms from the box the browser
+      reports. A clip that cannot be placed as a rectangle (under a
+      rotation, a skew, a flip or a 3-D transform) is not applied, so a
+      doubt keeps text measured. Inline and table-part boxes, the root,
+      and a body whose overflow goes to the window do not clip; an
+      absolutely positioned box escapes the clips inside its containing
+      block, and a fixed one escapes them all. Text partly painted is
+      measured on the part that shows. Anything else over or near the
+      words (a fixed strip one pixel across) changes nothing here. The
+      two copies of this test, for what is counted and for the pixels
+      read, are the same code (`ui/e2e/sweep/shown.test.mjs`). Each way
+      it is planted has a low-contrast row and a fine one: past a box
+      that does not clip, in a clipping box scaled twice, inside a grown
+      clip, crossed by a fixed strip, partly inside a scroller (all
+      measured), and wholly clipped by a scroller, a scaled box and a
+      grown clip (skipped). The text's own box is not one of its clips:
+      the visually-hidden label's one-pixel box would leave a pixel that
+      shows nothing (Tonight's sweep). Rows: `scrollerHidden`, `scrollerShown`,
+      `scrollerHalf`, `scrollerFine`, `paintedVisibleLow`,
+      `paintedVisibleFine`, `paintedScaledLow`, `paintedScaledFine`,
+      `paintedMarginLow`, `paintedMarginFine`, `overlappedLow`,
+      `overlappedFine`, `unpaintedScaled`, `unpaintedMargin`.
 
   Not in the table, so not guaranteed: a text color the browser gives in
   a form nothing here reads is reported as such (no color has been found
@@ -2311,6 +2341,150 @@ Numbered by slice, so slices built side by side never collide.
   `/api/v1` during saves. A frame costs the same: `BenchmarkHouseFrame`
   on the large site, the two trees run in turn, medians of ten, 7.80 ms
   before and 7.68 ms after.
+- **P1.1. One function writes where a look is** (`ui/src/app/placeLine.ts`).
+  It arranges the names the server sends and makes none: a set whose
+  lights are exactly one listed place's is that place; a group the owner
+  made (none until the places overlay) stands for its members; the phone
+  joins with "and" ("Shed and Porch steps", "Fence, except Cart gate and
+  Loft eave"), the stack with commas. P4a and D1b use it.
+- **P1.2. Tonight's fold.** Up to three looks are full cards (p-tonight
+  draws three); beyond that the newest two stay whole and the rest fold
+  to one line each, under "on top of N more". Nothing is cut with an
+  ellipsis: a long name or place wraps.
+- **P1.3. The favorites are at the end of Tonight, in the flow,** not
+  pinned over the cards: on a short screen they sit above the tabs (the
+  screen fills the column), on a long one after the last card, which ends
+  at least 16 px above them at every count (standing difference 2;
+  `ui/e2e/tonight.test.mjs` measures it). With no favorites the row is
+  "Looks" and the first six (plan 3.7; "Choose favorites" comes with
+  managing looks, P9a).
+- **P1.4. A card's brightness is a still picture until P4a** makes it the
+  strip a thumb drags: the look's dots at rest, lit to its level, and the
+  number. Nothing on a card is a control yet, so nothing links to Adjust
+  (a placeholder until P6a).
+- **P2.1. Thumbnails are drawn from the sprite** (`api/thumbs.ts`,
+  `app/Thumb.tsx`): a tile is a grid of dots, each row the strip one
+  frame later, so the pattern's movement reads as it travels; one
+  animation loop draws every thumbnail on screen at the sprite's rate,
+  none off screen or hidden, and the resting row under reduced motion. A
+  still picture (a favorite, a folded card, the try-on's strip) takes the
+  resting row's colors. Tiles are laid out whole from the start: a
+  guessed height (`content-visibility`) grew the list as cells first
+  drew, moving the page under a reader; off screen a thumbnail draws
+  nothing.
+- **P3a.1. A try-on is seeded by its link** (`/try?look=` or `?pattern=`,
+  `&on=`) only when the screen has none (plan decision 8); with `&swap=1`
+  (Looks adds it while a try-on is open) the look tapped takes the place
+  of the one in the sentence. The link is then replaced by plain `/try`,
+  so a reload does not start it again.
+- **P3a.2. The place list is a task screen of its own,** `/try/place`
+  (the first form of the list of places): it has a URL like every sheet,
+  and closing it with the down arrow goes back to the try-on. Everything
+  first, then each zone with its places (a place that names no zone sits
+  under the zone whose lights hold its own), and a place of more than one
+  strip opens to its strips, each choosable (`run:{strip}`). Each row
+  says why it cannot light by its strips' own condition ("Not wired
+  yet", "Needs repair", "To be replaced"), never all as not wired.
+  Choosing on the picture is P5's (the ladder), and the list does not
+  offer it. The time sheet is a sheet over the try-on at `/try/time`, so
+  Back closes it to the sentence.
+- **P3a.3. Leaving keeps the try-on; the X drops it.** Back, a tab or a
+  link leaves the try-on on the server, and every screen with the tab
+  bar shows the cool bar above the tabs, which opens it again. The X
+  sends `tryon.clear` and leaves once that is settled; refused, it stays
+  and says why.
+- **P3a.4. Put on, and what Back does after.** Done and settled (P3b.3),
+  the screen goes to Tonight in the try-on's own history entry (a
+  replace), so Back from
+  Tonight never returns to a try-on that is gone, and Tonight's Undo
+  takes it back. "Put on, and take everything else off" is in the menu
+  beside the button; holding the button for it is not built.
+- **P3b.1. Could not confirm, then the truth.** With no reply (5 s, or an
+  answer that says nothing), the red line says "We couldn't confirm
+  {look} went on. Checking…" under the alert icon from the start (the
+  first moment is already a failure of the reply, if not of the look),
+  the button waits, and the sentence stays frozen (P3b.3: the plan let
+  the try-on's controls stay live while checking; the review's rule,
+  that what is shown is what Put on does, keeps them still). The screen
+  knows the truth once the hub has answered a ping sent after the
+  command gave up (`api/client.ts`, `heardSince`): the hub sends pending
+  state ahead of that answer, and refuses any command older than its
+  deadline, so the try-on still there means it did not go on. Then "Try
+  again" sends the same id once; gone means it went on. A restart gives
+  `restarted` and the restart's line, never "Try again".
+- **P3b.2. Undo's words are the server's** (`mine.undo`), so a reload
+  keeps them. After a restart the button reads "Nothing to undo",
+  disabled with the restart's line, until the next change. A try-on lost
+  with the session is said once, by name, in the bar above the tabs
+  until dismissed (`api/mine.ts`, `useLostTryOn`). Undo's button is busy
+  until its answer is settled (P3b.3).
+- **P3b.3. One rule: what is shown at the press is what the command does,
+  and the screen says on only what the house confirmed** (WP3 reviews 1
+  to 4; the build's decision 19).
+  - *Bound on the server.* `tryon.put_on` names the try-on's version on
+    screen (`expect`, read from `mine.tryon.version` at the press);
+    `undo` names the step its words describe (`step`, from
+    `mine.undo_step`), the confirmation the same step. The server does
+    exactly that or refuses with `changed` and changes nothing; the screen
+    then says "That changed." at once, and "That changed. Here is what it
+    is now." only once the state that carries the change has arrived (the
+    try-on's version, or the undo step, is no longer the one pressed),
+    never over what was pressed; the person presses again. An Undo whose
+    answer is lost says to check what is on, not that its label is what
+    it would take back now. "Try again" after no answer sends
+    the same id with the same `expect`. Whatever happens between the press
+    and the answer (an edit whose answer was lost and lands late, a start
+    still on its way, Back and another look, a link, another command, a
+    second screen) can only make the server refuse, never act on something
+    the screen did not show.
+  - *The raise* carries its whole meaning: the zones at 0% and the levels
+    its button names, read at the press, sent as `dimmer.set` in one undo
+    group (`phone/lock.ts`), so it needs no version. Its words say what
+    it sets: "Raise Porch to 80%" for one dimmer; for more, "Raise 3
+    dimmers", with each dimmer and its level on a line of its own under
+    the button (and in the button's accessible name). The line above it
+    says which dimmers are at 0% (two named, more counted) and which other
+    looks are on them, from the try-on's `also` ("Also on Porch: Hearth
+    glow and Quiet blue on Shed."): where they are, never that they will
+    be lit (decision 20). After the raise, what is lit is what the house
+    measures. The words, then the button, then the list stack in one
+    column, so at 320 px and 130% text with every dimmer at 0% nothing
+    goes sideways and the button never covers its words (WP3 review 5,
+    R5.1; `tryon.test.mjs` checks it against the visible width, and the
+    sweep's dark pass sweeps a try-on on the whole house).
+  - *Settled answers* (`api/settle.ts`). The screen acts on an answer
+    only once it is settled: "done" means the store holds the state at the
+    reply's version (or a new boot's first state). Tonight is entered on
+    that, never on the reply alone; Undo and the raise wait the same way.
+  - *What the screen keeps, to read well.* The sentence shows `mine`'s
+    try-on; a part being changed shows the person's value only while its
+    change is unanswered (the brightness under a thumb), then the server's,
+    with a refusal or "couldn't confirm" said at that part
+    (`phone/edits.ts`). Put on waits while a change is unanswered, so the
+    sentence it names is not one the person is still changing. From the
+    press of Put on until its answer the sentence holds still: it shows
+    the try-on as it was pressed (`phone/putting.ts`, `useShownTryOn`),
+    whatever state arrives meanwhile, and the new state shows with the
+    answer (one line under it says why). The list of places, the time
+    sheet and the cool bar read the same. Nothing else is locked: the locks built for
+    reviews 1 and 2 are gone, since the server's check makes them
+    unnecessary. The Put-on state lives in `phone/putting.ts`, so Back
+    does not drop it; the cool bar says "Putting on…" or "Checking…".
+  - *Tested as a rule* in `ui/e2e/sentence.test.mjs`: each part (look,
+    place, time, brightness) against a refused change, an unanswered one,
+    one pending at the press and one attempted while Put on is pending;
+    Put on with the reply before the state, the state before the reply,
+    and refused; Put on pending, answered and lost, against Back and
+    another look, an in-app link and a second source changing the house;
+    review 3's three reproductions (a first start landing after Put on is
+    pressed for a second; an edit whose answer is lost landing after Put
+    on is pressed; Undo with a lost answer and a stale label, and Undo
+    pending while another look is put on); review 4's two (a state
+    arriving while Put on is unanswered leaves the sentence as pressed; a
+    `changed` refusal ahead of its state says only "That changed."); the
+    raise against the place changed meanwhile. Each checks the command named what was on screen,
+    and that the house holds exactly that or nothing new, read from the
+    server.
 
 ### Output-relative indices
 
@@ -2818,9 +2992,9 @@ power step of the light path. It is the `power` topic, built in
   program: two screens, a drag through `/api/v1`, a WLED device's
   slider and a reload.
 - **E3b.3. Cost.** A sample costs the frame loop about 140 µs twice a
-  second and one atomic load on every other frame
-  (`BenchmarkSampleOnTheFrameLoop`, 230 kB in 10 allocations for the two
-  per-light slices). Computing the figures from it costs about 270 µs,
+  second and one atomic load on every other frame (230 kB in 10
+  allocations for the two per-light slices; since E3c.3 a sample's frames
+  carry more, measured by `BenchmarkFrames`). Computing the figures from it costs about 270 µs,
   once per sample (`BenchmarkPowerFigures`). A `house` built between
   samples costs what it did without them (`BenchmarkHouse`). Handing the
   scales over costs the stage one copy of a few dozen numbers a frame and
@@ -2829,6 +3003,357 @@ power step of the light path. It is the `power` topic, built in
   of the large site (twelve overlapping half-opacity looks through the
   stack, engine, compositor, observers and output stage): the operation
   to compare when a change touches the render path.
+
+### Looks describe themselves (slice E2)
+
+What a look is like in a person's words, for every look in the library
+and on the house: `About` in `house` and `looks`, built by
+`internal/describe` and `internal/uiapi/describe.go`.
+
+- **E2.1. Gaps are asked of the look; See-through is read by the
+  engine's rule.** A pattern declares whether it leaves some lights
+  transparent (`render.Def.Gaps`): never (most), always (Sparkle, and
+  Burst, which has no `overlay` setting and paints only its bursts), when
+  one setting is on (Chase's `overlay`), or by a function of the look's
+  values: a composite unless a part at full opacity lights every light
+  (blend replace, or a part that leaves no gaps); a show with `overlay`
+  on unless cues on its whole place, at full opacity with no fades, that
+  leave no gaps (or replace) play from its start to its end.
+  `Def.LeavesGaps(values)` answers for a look; `Def.GapsRule` is what the
+  site document's `Pattern.gaps` and `gaps_when` say ("never", "always",
+  "setting", "depends"). `TestGapsAnswerIsWhatTheEngineDraws` renders
+  every pattern of both example sites, and Chase and the shows with
+  `overlay` on and off, and checks the answer against the lights the
+  compositor found left transparent.
+  The See-through reading (`describe.ReadSeeThrough`): `replace` at full
+  strength is Off; `over` at full strength is Off when the look leaves no
+  gaps and Mixes with it when it does; `add`, `max` and `multiply` are
+  Adds its light, Keeps the brighter and Tints it. **`replace` below full
+  strength reads Mixes with it**: the engine draws it as the look's color
+  blended with what is under it by the amount (`render.Blend`:
+  `Lerp(under, look, opacity)`), so what is under it shows. The interface
+  never writes it.
+- **E2.2. Each part comes from the first that sets it**: what
+  `looks.describe` saved in the data folder (`descriptions.json`, a new
+  file, so `presets.saved.yaml` keeps its schema), the config's optional
+  `describe` on a preset or a show (`line`, `tags`, `main`; at most three
+  main settings, checked by the loader), else what `internal/describe`
+  works out. A main setting given that is not the pattern's is left out.
+  `described` is set when any part was given.
+- **E2.3. What is worked out** (section 3.7 of the plan, "a look's
+  description"). The line is about how it moves: "Still warm white",
+  "Drifts along Yard sweep" (the verb from the travel's kind and the
+  fastest speed: drifts under 0.1 m/s, races from 1 m/s, sweeps on an
+  axis, spreads from a point, turns around one), "Sparkles in blue",
+  "Sparkle on rainbow" (a composite: its top part on its bottom one's
+  colors), "Show · 6 min". Tags are moods and occasions: Calm or Lively
+  (from its speed, and sparkle or not), Sparkly, Warm, Cool, White or
+  Colorful (from its colors and palette), and a holiday named in its name
+  with Holidays. Every look has one. A tag is never a pattern or a kind of
+  travel (tested on `examples/fictional`). The main settings are the ones
+  Home Assistant's WLED controls reach (color, speed, intensity, palette,
+  in that order; never a background), then its colors and speed; a
+  show's are its playback rate and loop. The travel kind is the kind of
+  the travel it names (by id or inline), else its place's
+  (`Engine.Mapping`); a show's is `show`. A library look is described as
+  it would be put on Everything.
+- **E2.4. Shows in the library, and their thumbnail.** The `looks` topic
+  lists every look, then every show of the config that no look of the
+  same id stands for (`show: true`, `pattern` its id). A show's thumbnail
+  (`looks/{id}/thumb.png`, the same headers) is its cues' strips in the
+  order they start, the frames shared out among them
+  (`api.Strips.Sequence`); a show inside a show stands for its own cues,
+  and the look's settings for a cue (`<cue>.<setting>`) apply to it.
+- **`looks.describe`** (`{look, line?, tags?, main?}`) saves how a look or
+  a show is described; with none of the three it removes what was saved.
+  It changes no light and is not in the history. The file is written once
+  the command's transaction commits (`run.write`), so a command refused
+  late saves nothing. It has no undo step.
+
+### Covered, and the cells (slice E3a)
+
+- **E3a.1. Coverage is measured** (since review 2 of WP2; E3c.3). A
+  look's light is covered when, in every sample of the window, something
+  above it hid it: whatever its colors, the light would be sent the same.
+  `showing` is `all`, `part`, `hidden`, `none` (no lights) or `unknown`
+  (put on or changed since the last sample, at most half a second ago),
+  and `hidden_by` lists, top first, the looks that hid its covered lights
+  in the newest sample (each light's hider: the topmost look below which
+  the light no longer depends on what is under it). A look's lights are
+  its place set's (`Engine.Pixels`), never its `target`, so a look on a
+  strip's own id, on an area the site document does not list, or with
+  places taken off is counted exactly. Per column of the site document's
+  `columns`, `cells` is `on` (its place holds all the column's lights),
+  `part` or `off`, from its place set; and `covered` says how much of
+  what it is on there was hidden (`none`, `part`, `all`, or `unknown`
+  while it is not measured). A Sparkle over a solid look covers a light
+  only for the instant a sparkle is at its height, so the solid one reads
+  as showing: no light is covered in every sample.
+- **E3a.2. Cost.** On the busy large site, medians of five (`go test
+  -bench`, CPU per operation): building `house` costs about 0.9 ms (0.38
+  ms before the measurement, 0.17 ms before E2 and E3a); `GET /why` for
+  the bottom look about 0.47 ms (`BenchmarkWhy`); the `looks` topic of
+  the large site's config about 0.95 ms (`BenchmarkLibrary`), built only
+  when the library changes. A look's amber line stops at the first of its
+  lights that shows; only a dark look is walked whole.
+
+### Why is this dark (slice E3c)
+
+- **E3c.1. The light path** (`internal/uiapi/path.go`, `GET /why`). Six
+  steps in the design's order, each checked over every light of the look
+  or the strip, whether or not a step above stopped it:
+  1. **The look**, as measured (E3c.3): a light is `covered` when looks
+     above hid it in every sample of the window, `no_light` when the look
+     lit it in none (removing the look would change nothing sent there,
+     or what is sent there is black: a black look, one at brightness 0,
+     a tint that leaves nothing, a pattern's gaps, a dark moment of its
+     animation). The words ("is at 0%", "sends no light here") follow the
+     measurement and never decide it. For a strip, a light with no look on
+     it is `no_look` ("No look covers this"); a light no sample lit is
+     `no_light`, naming the topmost look nothing hid there.
+  2. **Dimmers**: the whole house at 0% (`house_dimmer`), or a zone at
+     0% holding the light (`zone_dimmer`). The text multiplies them out
+     ("Look 80% × Porch 0% × Whole house 100%.").
+  3. **Power**: the power limit's latest scale (E3b) at 0 for the light's
+     controller (`power`); otherwise its line from `power`.
+  4. **Controllers**: the controller has not answered its last check
+     (`not_answering`), or answers and is not sent to (`not_sent`). What
+     its lights show is then not known, never dark: it keeps whatever it
+     last showed. Those lights are counted in `unknown`, and a strip with
+     no light known to show and some not known is in `unknown_strips`,
+     not `dark_strips`. In practice mode nothing is sent and this step is
+     fine and says so. Not checked yet is not a cause.
+  5. **Strips**: a strip not `working` (`not_wired`, `repair`,
+     `replace`).
+  6. **The house**: how many lights show through every step (`lit`), how
+     many are not known (`unknown`), and the rest dark; `dark_strips` are
+     the strips none of whose lights shows or may show. Its cause is
+     `dark`, or `unknown` when no light is known to be dark.
+  `first` is the first step that stops any light. A step that stops some
+  is `blocking` with a `cause`, a `title` ("Dimmers: Porch is at 0%") and
+  its `fix`: for a dimmer at 0% a `dimmer.raise` for the look (on a strip,
+  the look that shows most of it), with words that say exactly what it
+  sets ("Raise Porch to 100%", from the same `raiseFor` the command runs)
+  and which other looks are on the dimmers it raises ("Also on Porch:
+  Hearth glow and Quiet blue."; `also_looks`), never what will light
+  (E3c.4); for a strip not working, an instruction ("Wire …", "Repair
+  …", "Replace …").
+  For everything else the fix is words saying what a person has to do. A
+  fix is never a power command.
+- **E3c.2. What the house says is what the lights are sent.**
+  `TestWhatTheHouseSaysIsWhatTheLightsAreSent` holds the measurement to
+  the bytes the fake controllers receive: the app's own frame loop sends
+  through its output stage and a DDP sink to fakes on loopback, and the
+  test reads their frames. What would have been sent otherwise comes
+  from an oracle that shares none of the measurement's code: frames
+  rendered again by the engine and the compositor at the sampled
+  instants, with each look removed in turn and with each look replaced
+  by opaque white (white LED included) and by opaque black, put through
+  a fresh production output stage (`output.Pipeline`), which is first
+  checked to send what the fakes received. Dithering and the power
+  limit are off in this test, so a frame rendered again is sent exactly
+  as the app sent it. 1,517 enumerated stacks on `examples/fictional`
+  (an RGBW controller with explicit white and an RGB one that folds it):
+  solids in every blend (over at full and half strength, replace at
+  half, add, max, multiply), black, at brightness 0, at strength 0, near
+  the last step of 8 bits, the white LED alone adding; a still chase
+  with gaps (over nothing and over its black background), a chase dark
+  at times, a breath whose top is 0, Sparkle, a gradient, a composite and
+  a show; on three pairs of places, every pair of kinds in every order
+  and a fixed sample of three; dimmers at 100%, at 50%, a zone at 0% and
+  the whole house at 0%; some cases taking the top look off with a slow
+  fade and measured while it fades out, some with a fake controller
+  stopped (its frames dropped, its health not answering). It asserts for
+  every look and light what the measurement says (lit, covered or
+  neither), `showing`, `hidden_by`, the covered cells, the amber line,
+  `/why?look`'s `lit`, `unknown` and `dark_strips`; for every strip its
+  `lit` and `unknown` lights against the fakes, `dark_strips` and
+  whether a step blocks; and the dimmer fix as E3c.4 says.
+  `TestLitIsWhatTheFakesShow` keeps the site's dithering and
+  power limit and holds lit claims to the fakes' bytes (a light near the
+  last step, a house dimmer of 1%, a white base under the white LED on
+  an RGB controller, Sparkle). `TestTheCaptureSendsWhatTheStageSent`
+  checks that the stage's capture works out exactly the bytes it sent,
+  on the busy large site with dithering and its limits at a quarter.
+  `TestASampleIsAWholeFrame` asks for a sample in the middle of a frame.
+  `TestWhyAgreesWithTheFakes` and `TestWhyAnOfflineController` keep the
+  reviews' reproductions; `TestPowerIsReadFromWhatIsSent` (a scale under
+  half a percent; one output at its limit) and
+  `TestTheRaiseIsReadAtItsLevels` (another dimmer left low; a low level
+  remembered) review 4's, against the fakes. The generated test runs a
+  second configuration with one output limited below its idle current,
+  and generates dimmer cases with another zone at 0.1% and a low
+  remembered level. Its instants and seeds are fixed, and it reads each
+  fake once the fake has shown as many frames as were sent to it, so
+  every run draws and reads the same frames.
+  A look on the house whose lights all stop somewhere has `not_showing`
+  in `house`: the first step, its cause and the amber line ("Porch is at
+  0%", "hidden under Northern veil", "Gable east south isn't wired yet");
+  when some of its lights are on a controller that does not answer or is
+  not sent to, the line says so ("Yard isn't answering, so whether it
+  shows is not known") and never that it is dark.
+- **E3c.3. Measured from what is sent.** What `house` and `/why` say
+  about light is read from the frame handed to the sink, after every
+  output transformation, sampled by E3b's sampler twice a second
+  (`internal/uiapi/claim/record.go`, formerly `measure.go`); nothing is
+  inferred from a look's settings or blend.
+  - **One frame, whole.** `App.RequestSample` is consumed at the start
+    of a frame. That frame is rendered with `Compositor.DrawCovered`
+    (each look also drawn on the lights a look above covers, those
+    colors kept apart and never blended, so the frame sent is the same:
+    `TestDrawCoveredLeavesTheFrame`), its observers see `Sampled`, and
+    the output stage keeps an `output.Capture` of it under the frame's
+    number: the white handling of each controller, each light's power
+    class and that frame's scales, the dither error each channel started
+    the frame with, and the bytes sent. The sampler copies what the
+    compositor drew and the stack (looks fading out included) in that
+    frame, and takes the capture at the next frame only if its number is
+    that frame's. A sample asked for during a frame is taken from the
+    next.
+  - **Off the frame loop**, once per sample when first read, each light
+    is composed again from the drawn colors with `render.Blend` and the
+    compositor's covering rule (`render.Covers`): with every look,
+    without each look in turn, and with white and with black under each
+    depth; each result times the dimmers' gain is put through the
+    capture (`Capture.Bytes`: the same white handling, power scale and
+    dithering the stage applied to that frame). A look changed a light
+    when the bytes differ without it; the light is lit when the bytes it
+    was sent are not all 0; its hider is the topmost look below which
+    the bytes no longer depend on what is under it. A look that darkens
+    a light (black, a tint) changes it; the light path says so ("The
+    look: Solid darkens these lights"). Under a dimmer at 0% a light is
+    read as if that dimmer were up, and the dimmer is named as the
+    cause. The power limit's scale is the frame's: a counterfactual is
+    read with the limits as they were.
+  - **The window.** Answers are read over the last four samples (two
+    seconds) that drew the stack as it is now (looks fading out aside);
+    a light is lit if some sample lit it and covered if every sample
+    covered it. While no sample matches (a look being dragged), a look
+    is read from the newest sample that drew it as it is; a look put on
+    or changed since reads `unknown`. A look taken off and fading out
+    still lights what it lights: a strip it lights reads lit, and it can
+    be named in `hidden_by`. A sample also marks `house`, which is
+    published only when it changed.
+  - **What is not known.** A controller that does not answer or is not
+    sent to keeps whatever it last showed, and a strip the scene records
+    as not working (not wired, to be repaired or replaced) may light
+    nothing of what is sent to it: their lights are `unknown`, never dark
+    and never "will light", in the house step, `dark_strips`, the amber
+    line and the dimmer fix, whatever the composition says. The sentences
+    name the cause ("Gable east south isn't wired yet").
+  - **The power limit** is read per light from the record: a light whose
+    bytes are 0 though they would not be without the limit (the capture's
+    conversion with and without its scale) was made black by the limit,
+    and the power step names it. It is never decided from a controller's
+    summary scale (E3b's, rounded, the lowest of the controller), which a
+    light on another output, or with a scale under half a percent, would
+    not share (review 4 of WP2, M1). A light the limit made black in no
+    sample that sent it lit, and in some sample, is stopped by power.
+  - **Read as if a dimmer were up.** A light under a dimmer at 0% is read
+    with that dimmer, and only that dimmer, at 100%, every other dimmer
+    as it is (`App.GainsFor`, the frame loop's own calculation).
+  - **The dimmer fix** says what it sets, not what will light (E3c.4).
+  - **One definition held.** An attribution counterfactual (a look
+    removed, white or black under it, a dimmer read as if up) keeps the
+    frame's own power-limit scale; in a real frame a different content
+    would change what the limit needs. Where the limit is decided by the
+    content, a claim of contribution is exact for the frame as it was
+    limited. Nothing predicts what a command will light (E3c.4).
+  - **Cost** (busy large site, medians of five, `BenchmarkFrames`: two
+    whole frames through the app). A sample costs the frame loop about
+    1.6 ms over its two frames (0.81 ms before E3c.3), and 2.0 MB of
+    copies, twice a second; other frames are unchanged within the
+    benchmark's noise. Reading a sample costs about 12 ms off the frame
+    loop, once per sample (`BenchmarkMeasure`, its limits at half, so
+    many lights are also read without the limit). Building `house` costs
+    about 0.9 ms, `GET /why` about 0.47 ms.
+
+- **E3c.4. One function is the lights; a claim about light is measured
+  or unknown** (reviews 5 to 7 of WP2; decision 20 of the build).
+  - **`outputPath`** (`internal/app/sent.go`) is the output path: the
+    stack's looks resolved, composed with the dimmers' gains and put
+    through the output stage, every transformation and the power limit,
+    into the frames per controller. `RenderFrame` sends what it makes;
+    there is no other way a frame's bytes are made.
+  - **The house's version.** `App.HouseVersion` is the config's
+    generation, the stack's version (every change, fades finishing
+    included) and the dimmers' (every level set). Each frame records the
+    version it was drawn at, read with the stack and dimmers it used
+    (`Stack.FrameVersion`, `Observed.Version`), and so does each sample.
+  - **Claims** (`internal/uiapi/claim`). The package holds the record
+    and is the only way the UI API says anything about light. The record
+    is what the sampler copied of a sampled frame together with the
+    output stage's capture of that very frame (`Snap.Attach` takes only a
+    capture a stage kept, of that frame's number and layout, and
+    `Store.Add` keeps only a snapshot so attached): measured means a frame
+    the output stage processed is behind it. It is measured light by
+    light (`Sample`, `Window`, `LookRecord`, `StripRecord`); only the
+    package makes these, their fields are unexported, and a zero or
+    forged one holds nothing. A claim about light is measured or unknown,
+    nothing else: `Measured(entry, version, reasons)` and
+    `MeasuredPower(window, version, lights)` work the facts out from the
+    samples drawn at that version; `Unknown` and `UnknownPower` take a
+    reason (no sample yet, the house changed since it was measured, not
+    answering, not sent to, a strip not working). There are no others.
+    The sentences and values about light are made from these: the look
+    step ("shows" only for one look with lights the record has lit;
+    otherwise "is on"), what covers a look and what it does that sends no
+    light, `showing`, `hidden_by`, the covered cells, `lit`, `unknown`,
+    `dark_strips`, `unknown_strips`, the power step, the house step and
+    the amber line's light causes. What is outside the types is the
+    light path's routing (which step stops each light), from settings,
+    health and the record's per-light readings, which it can only read.
+  - **Only the house as it is.** Every reading uses only samples drawn at
+    the current version: at a start, and after any change until the next
+    sample (at most half a second), a look or strip reads "not known" for
+    that reason (and has no amber line, nor a blocking step), never a
+    value carried from before (`TestMeasuredMeansAFrameBehindIt`).
+  - **One decision per answer** (review 8, M1). A `/why` answer is made
+    at one house version: a look's record read at another (the house
+    changed between reading the looks and answering) is set aside, so
+    every part of the answer, the counts, the look step, the routing and
+    the fixes, says "not known" rather than any part using it.
+  - **A fix says what it sets** (decision 20). The dimmer fix and
+    `dimmer.raise`'s reply name exactly what the press sets ("Raise Porch
+    to 40%", "Raise Porch to 0.2%": the level the command sets, in
+    percent with its decimals, by one formatter, so a level above 0
+    never reads as 0%; review 8, M2) and which other looks are on the
+    dimmers it raises ("Also on Porch: Hearth glow and Quiet blue."):
+    every look with a light under a dimmer it raises, by where it is,
+    never a claim that it will be lit (review 8, S1); `also_looks` are
+    those looks.
+  - **Degree words follow the counts** (review 8, M3). The power step
+    says the limit "lets no light through" only when it has every one of
+    the lights at 0%; "has N of these M lights at 0%" when some; else how
+    many it holds back (none, "N of these M", all). Tested at each
+    boundary.
+    After the press the record says what is lit, and if something is
+    still dark the next blocking step is named the same way. Nothing
+    predicts light: the simulation of the house after a fix (review 5),
+    its copies of the output stage and its versions were removed after
+    review 7 found another way for it to differ from what then happened.
+    The fix carries `version`; a `dimmer.raise` naming it is refused as
+    `changed`, raising nothing, if the house has moved (decision 19).
+  - **Tests.** `TestAClaimNeedsItsEvidence` builds claims from zero and
+    forged records and an empty capture; `TestAClaimCannotBeForged`
+    compiles programs, in a module inside this one, that set a claim's or
+    a record's facts by hand or bring another kind of evidence, and each
+    fails to compile; `TestMeasuredMeansAFrameBehindIt` finds that an
+    observation made up by hand, one with another frame's capture and one
+    with none never enter the record, and that a start and a change read
+    "not known" until the next frame. `TestEveryLightSentenceIsAClaim` is
+    a supplementary lint. The generated test runs the first dimmer fix of
+    each case through the command, naming its version: the fix says
+    exactly what it sets and names only looks on the dimmers it raises,
+    sets exactly that, is refused as `changed` after a look changed (in
+    every other case), and afterwards every strip reads as the fakes
+    show. `TestAfterAFixTheRecordSays` raises the house under a supply
+    limit just above idle (the porch stays dark, the power limit named)
+    and under the site's (lit); `TestAFixHoldsAtItsVersion` keeps review
+    6's edits.
+  - **Cost.** `/why` reads the record per light: 1.7 ms on the busy large
+    site (median of five, `BenchmarkWhy`). The frame loop pays for a
+    sample's copies only in its frame.
 
 ### Calibration as a walk (slice E6)
 
@@ -3379,8 +3904,9 @@ map and `/api/v1/` unchanged.
   /api/ui/v1/looks/{id}/thumb.png` and `patterns/{id}/thumb.png` are a
   look's and a raw pattern's moving thumbnails: the control API's strip
   sprite (`api.Strips`, shared, not copied), with `X-Strip-Frames`,
-  `X-Strip-FPS` and `X-Strip-Rest`. A show answers 404 `no_thumbnail`
-  until shows get a picture of their own.
+  `X-Strip-FPS` and `X-Strip-Rest`. A show's is its cues' strips in
+  sequence (E2.4). `GET /api/ui/v1/why?look=ID` or `?strip=ID` is the
+  light path (E3c.1).
 - **Sessions and the socket.** A screen's session and its one socket
   (decisions F3b.1 to F3b.11; the contract is "The socket" below). The
   client's side is `ui/src/api/`: `socket.ts` (the session, the socket,
@@ -3398,7 +3924,13 @@ map and `/api/v1/` unchanged.
   `quick_light`, `dimmer.set`, `dimmer.raise`, `undo` and
   `conflict.settle` (`internal/uiapi`: `commands.go`, `house.go`,
   `raise.go`, `undo.go`). The client's side is `ui/src/api/commands.ts`,
-  made in `main.tsx`; the screens that use it come in later slices.
+  made in `main.tsx` and handed to the screens by `api/client.ts`.
+- **The phone's screens** are `ui/src/phone/`: Tonight (`Tonight.tsx`,
+  P1), Looks (`Looks.tsx`, P2), trying on and the list of places
+  (`TryOn.tsx`, `PlacePicker.tsx`, P3a and P3b) and the cool bar
+  (`TryOnBar.tsx`); their pure parts (`tonight.ts`, `looks.ts`,
+  `tryon.ts`, `places.ts`) have `node --test` tests. Decisions P1.1 to
+  P3b.2.
 - **Types.** Wire structs are Go, in `internal/uiapi/types.go`; `tsgen`
   writes them to `ui/src/api/types.gen.ts`, which is committed. Change the
   Go and run `go run ./internal/uiapi/tsgen`; never edit or hand-merge the
@@ -3518,6 +4050,16 @@ or the id, and the look's `spans` are always the exact lights of the
 whole set, from the engine, so the client draws any look the same way.
 The place's `name` is said with those same names ("Shed, except Tower",
 "Everything"), never an id.
+
+**7b. What `house` and `looks` say about each look** (E2.2, E3a.1,
+E3c.1). Each look in both carries its `About`: `line`, `tags`, `main`,
+`travel_kind`, `moves`, `see_through` and `described`. Each look in
+`house` also carries `showing`, `hidden_by`, `cells` and `covered` (one
+each per column of the site document's `columns`) and `not_showing`.
+`house` is rebuilt on every change to the stack, on every dimmer change,
+once a second (the controllers' health changes with no event) and when a
+sample of the composition lands (twice a second, E3c.3), and published
+only when it changed, so it is not resent while nothing changes.
 
 **7a. Delivered brightness: the `power` topic** (E3b.1, E3b.2). A
 seventh topic. `power.looks` lists, by id, each look the latest sample

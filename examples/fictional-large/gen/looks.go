@@ -14,6 +14,20 @@ type look struct {
 	id, name, effect, params string
 }
 
+// describes are the looks and shows the config describes (slice E2), by
+// id, each a YAML flow mapping: one with every part, one with a line only,
+// one with tags only, one with main settings only, and the two shows. The
+// other looks are described from their patterns.
+var describes = map[string]string{
+	"hearth-glow":        `{ line: A steady glow like a banked fire, tags: [Calm, Warm, Cozy], main: [color] }`,
+	"peppermint-twist":   `{ line: Red and white stripes that creep along }`,
+	"harbor-fireworks":   `{ tags: [Lively, Celebration, New Year, Holidays] }`,
+	"lighthouse-sweep":   `{ main: [speed, colors, spacing] }`,
+	"night-market":       `{ line: Three acts from dusk to closing, tags: [Lively, Party] }`,
+	"almanac":            `{ line: A year in thirty short acts, tags: [Colorful, Party] }`,
+	"night-market-act-1": `{ tags: [Calm, Warm] }`,
+}
+
 // The longest look name the site carries: exactly 40 characters.
 const longLook = "lanterns-past-the-far-cart-gate"
 

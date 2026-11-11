@@ -418,16 +418,17 @@ func (a *App) LastLit(zone string) (float64, bool) {
 // applyLevels sets comp's master and per-pixel gain from the brightness
 // levels. It runs on the frame loop and recomputes the gains only when
 // the levels or the layout changed.
-func (a *App) applyLevels(gen uint64, comp *render.Compositor, cfg *config.Config, l *layout.Layout) {
+func (a *App) applyLevels(gen uint64, comp *render.Compositor, cfg *config.Config, l *layout.Layout) uint64 {
 	lv := &a.levels
 	lv.mu.Lock()
 	defer lv.mu.Unlock()
 	comp.Master = float32(lv.master)
 	if gen == a.gainGen && lv.version == a.gainLevels {
-		return
+		return lv.version
 	}
 	a.gainGen, a.gainLevels = gen, lv.version
 	comp.Gain = zoneGains(cfg, l, lv.zones, comp.Gain)
+	return lv.version
 }
 
 // zoneGains returns the per-pixel product of zone brightnesses, or nil if
@@ -454,6 +455,25 @@ func zoneGains(cfg *config.Config, l *layout.Layout, zones map[string]float64, d
 		}
 	}
 	return dst
+}
+
+// GainsFor is what the frame loop would set the compositor's gains to
+// with the whole-house level master and the zone levels zones (each zone
+// not in zones at its level now): Master, and the per-light Gain
+// (nil for 1), by the same calculation applyLevels makes. It changes
+// nothing: a caller works out what a change of dimmers would do to the
+// lights before making it.
+func (a *App) GainsFor(master float64, zones map[string]float64) (float32, []float32) {
+	v := a.Current()
+	b := a.Brightness()
+	all := make(map[string]float64, len(b.Zones))
+	for id, lv := range b.Zones {
+		all[id] = lv
+	}
+	for id, lv := range zones {
+		all[id] = lv
+	}
+	return float32(master), zoneGains(v.Config, v.Layout, all, nil)
 }
 
 // LevelsVersion is the dimmers' version: it goes up with every level set,

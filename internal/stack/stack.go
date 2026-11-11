@@ -581,6 +581,13 @@ func (s *Stack) ByOwner(owner string) []Layer {
 // Frame expires layers whose lifetime has ended, drops finished fade-outs
 // and appends the layers to render at now, top first, to dst.
 func (s *Stack) Frame(now time.Time, dst []Active) []Active {
+	out, _ := s.FrameVersion(now, dst)
+	return out
+}
+
+// FrameVersion is Frame, and the stack's version the active layers are
+// of: read with them, under the one lock.
+func (s *Stack) FrameVersion(now time.Time, dst []Active) ([]Active, uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	changed := false
@@ -615,10 +622,12 @@ func (s *Stack) Frame(now time.Time, dst []Active) []Active {
 	for _, e := range slices.Backward(s.entries) {
 		dst = append(dst, Active{Layer: e.Layer, Fade: e.fade(now), Removing: !e.removedAt.IsZero()})
 	}
+	ver := s.version
 	if changed {
+		ver++ // what changed bumps it by one
 		s.changed(expired)
 	}
-	return dst
+	return dst, ver
 }
 
 func (e *entry) fade(now time.Time) float32 {

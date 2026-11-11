@@ -36,6 +36,8 @@ type genData struct {
 	files map[string]sceneData
 	// strips are the thumbnails drawn with this generation's palettes.
 	strips api.Strips
+	// lights is what coverage and the light path read per light.
+	lights *lightIndex
 }
 
 // blob is a reply body and its ETag.
@@ -80,7 +82,7 @@ func (c *genCache) get(a *app.App) *genData {
 // newGenData encodes site for v: the geometry, the drawings and the site
 // document, with the geometry's and the drawings' versions in it.
 func newGenData(v app.View, site *Site, log *slog.Logger) *genData {
-	d := &genData{view: v, site: site, files: map[string]sceneData{}}
+	d := &genData{view: v, site: site, files: map[string]sceneData{}, lights: newLightIndex(v, site)}
 	geom := encodeGeometry(v, site)
 	d.geometry = newBlob(geom)
 	// The geometry's version leaves out its generation field, so a client

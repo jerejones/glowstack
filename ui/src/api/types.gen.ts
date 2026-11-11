@@ -162,7 +162,29 @@ export interface Undo {
 export interface DimmerRaise {
   look?: string;
   tryon?: boolean;
+  version?: string;
   expect?: string;
+}
+
+export interface LooksDescribe {
+  look: string;
+  line?: string;
+  tags?: string[];
+  main?: string[];
+}
+
+export interface Why {
+  gen: number;
+  kind: 'look' | 'strip';
+  id: string;
+  name: string;
+  lights: number;
+  lit: number;
+  unknown: number;
+  first: number;
+  steps: WhyStep[] | null;
+  dark_strips: string[] | null;
+  unknown_strips: string[] | null;
 }
 
 export interface PlaceRename {
@@ -395,6 +417,8 @@ export interface Pattern {
   show?: boolean;
   settings: Setting[] | null;
   wled?: WLEDEffect;
+  gaps: 'never' | 'always' | 'setting' | 'depends';
+  gaps_when?: string;
 }
 
 export interface Setting {
@@ -485,6 +509,16 @@ export interface PlaceSet {
 export interface LifetimeSet {
   for?: string;
   until?: string;
+}
+
+export interface WhyStep {
+  step: 'look' | 'dimmers' | 'power' | 'controllers' | 'strips' | 'house';
+  status: 'fine' | 'blocking' | 'not_applicable';
+  cause: string;
+  title: string;
+  text: string;
+  lights: number;
+  fix: WhyFix | null;
 }
 
 export interface FrameWatch {
@@ -676,6 +710,15 @@ export interface HouseFrames {
   hour: MinuteFrames[] | null;
 }
 
+export interface WhyFix {
+  text: string;
+  command?: 'dimmer.raise';
+  look?: string;
+  also?: string;
+  also_looks: LookRef[] | null;
+  version?: string;
+}
+
 export interface Cursor {
   label: string;
   run?: string;
@@ -806,6 +849,18 @@ export interface HouseLook {
   started: string;
   changed_by: Source | null;
   changed_at: string | null;
+  line: string;
+  tags: string[] | null;
+  main: string[] | null;
+  travel_kind: 'flow' | 'local' | 'index' | 'axis' | 'radial' | 'route' | 'plan' | 'angular' | 'show';
+  moves: boolean;
+  see_through: SeeThrough;
+  described: boolean;
+  showing: 'all' | 'part' | 'hidden' | 'none' | 'unknown';
+  hidden_by: LookName[] | null;
+  cells: ('on' | 'part' | 'off')[] | null;
+  covered: ('none' | 'part' | 'all' | 'unknown')[] | null;
+  not_showing: NotShowing | null;
 }
 
 export interface StripState {
@@ -839,6 +894,13 @@ export interface LibraryLook {
   shadows?: boolean;
   travel: string;
   thumb: string;
+  line: string;
+  tags: string[] | null;
+  main: string[] | null;
+  travel_kind: 'flow' | 'local' | 'index' | 'axis' | 'radial' | 'route' | 'plan' | 'angular' | 'show';
+  moves: boolean;
+  see_through: SeeThrough;
+  described: boolean;
   original_changed?: boolean;
 }
 
@@ -1024,6 +1086,23 @@ export interface Where {
   name: string;
   spans: [number, number][] | null;
   lights: number;
+}
+
+export interface SeeThrough {
+  mode: 'off' | 'mixes' | 'adds' | 'brighter' | 'tints';
+  amount: number;
+  gaps: boolean;
+}
+
+export interface LookName {
+  id: string;
+  name: string;
+}
+
+export interface NotShowing {
+  step: 'look' | 'dimmers' | 'power' | 'controllers' | 'strips' | 'house';
+  cause: string;
+  text: string;
 }
 
 export interface Held {

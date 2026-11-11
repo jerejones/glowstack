@@ -1,0 +1,58 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// What Tonight shows, worked out from the topics: which looks are full
+// cards and which fold to one line, the time a look has left, the
+// favorites row. Pure, so node --test runs it (tonight.test.ts).
+
+import type { LibraryLook } from '../api/types.gen.ts';
+
+/** How many looks stay full cards once the rest fold (the design's "the newest two"). */
+export const FULL = 2;
+/** Up to this many, every look is a full card (p-tonight draws three). */
+export const ALL_FULL = 3;
+
+/** fold splits the looks on the house, top first, into full cards and folded lines. */
+export function fold<T>(looks: readonly T[]): { full: T[]; folded: T[] } {
+  if (looks.length <= ALL_FULL) return { full: [...looks], folded: [] };
+  return { full: looks.slice(0, FULL), folded: looks.slice(FULL) };
+}
+
+/** timeLeft writes how long a look with an end has left: "9 min left", "1 h 20 min left", "ends at 11:30 pm". */
+export function timeLeft(until: string | null, now: number, clock: (ms: number) => string): string | null {
+  if (!until) return null;
+  const end = Date.parse(until);
+  if (Number.isNaN(end)) return null;
+  const min = Math.round((end - now) / 60000);
+  if (min < 1) return 'ending now';
+  if (min < 60) return `${min} min left`;
+  if (min < 12 * 60) {
+    const h = Math.floor(min / 60);
+    const m = min % 60;
+    return m === 0 ? `${h} h left` : `${h} h ${m} min left`;
+  }
+  return `ends at ${clock(end)}`;
+}
+
+/** looksCount is the heading over the cards: the count once there are more than the cards show whole. */
+export function onTheHouse(n: number): string {
+  return n > ALL_FULL ? `On the house · ${n} looks` : 'On the house';
+}
+
+/** percent writes a fraction (0 to 1) as a whole percent. */
+export function percent(x: number): string {
+  return `${Math.round(Math.max(0, Math.min(1, x)) * 100)}%`;
+}
+
+/**
+ * favorites is what the favorites row holds: the favorites, or with none,
+ * the first six looks under the title "Looks" (plan 3.7), ending with
+ * "Choose favorites".
+ */
+export function favoritesRow(looks: readonly LibraryLook[] | null | undefined): { title: 'Favorites' | 'Looks'; looks: LibraryLook[]; choose: boolean } {
+  const all = looks ?? [];
+  const favs = all.filter((l) => l.favorite);
+  if (favs.length > 0) return { title: 'Favorites', looks: favs, choose: false };
+  return { title: 'Looks', looks: all.slice(0, 6), choose: true };
+}

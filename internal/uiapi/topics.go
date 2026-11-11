@@ -22,6 +22,7 @@ import (
 	"github.com/jerejones/glowstack/internal/preset"
 	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/stack"
+	"github.com/jerejones/glowstack/internal/uiapi/claim"
 )
 
 // The topics, in the order a first message lists them. Every one is
@@ -92,10 +93,19 @@ func (u *ui) serverInfo() ServerInfo {
 
 // house is the looks on the house, top first.
 func (u *ui) house() House {
+	h, _ := u.houseDetail()
+	return h
+}
+
+// houseDetail is the house topic, and for each look (in its order) what
+// the light path reads of it.
+func (u *ui) houseDetail() (House, []lookPath) {
 	v := u.app.Current()
 	site := u.gens.get(u.app).site
 	layers := u.app.Stack.List()
 	h := House{Looks: make([]HouseLook, 0, len(layers))}
+	saved := u.described.all(u.app.Store)
+	cover := make([]coverLook, 0, len(layers))
 	for _, l := range layers {
 		f := u.lookFacts(v, site, l)
 		// The saved look it names, while it shows the library's version.
@@ -118,9 +128,72 @@ func (u *ui) house() House {
 			src, at := u.sessions.source(l.ChangedBy), l.ChangedAt
 			hl.ChangedBy, hl.ChangedAt = &src, &at
 		}
+		var pix []int32
+		if p, err := v.Engine.Pixels(&l); err == nil {
+			pix = p
+		}
+		L, err := v.Engine.Inspect(&l)
+		if err != nil {
+			L = nil
+		}
+		named, kind := travelOf(v, L, &l)
+		hl.About = about(L, hl.Name, named, kind, describedAs(v.Config, saved, l.Preset, hl.Pattern)...)
+		cover = append(cover, coverLook{id: l.ID, name: hl.Name, lights: pix})
 		h.Looks = append(h.Looks, hl)
 	}
-	return h
+	// What each look did to each light, measured from the last samples of
+	// the composition, gives coverage, the covered cells and the amber
+	// line (E3a.1, E3c.3).
+	g := u.gens.get(u.app)
+	win := u.measured.Window(g.view.Gen)
+	names := make(map[string]string, len(cover))
+	for _, c := range cover {
+		names[c.id] = c.name
+	}
+	path := u.pathNow(g)
+	paths := make([]lookPath, len(h.Looks))
+	for i := range h.Looks {
+		hl, c := &h.Looks[i], cover[i]
+		lm := win.Look(path.ver, layers[i], c.lights)
+		paths[i] = lookPath{id: hl.ID, name: hl.Name, place: hl.Place.Name, lights: c.lights,
+			rec: lm, ver: path.ver, brightness: hl.Brightness, strength: hl.SeeThrough.Amount}
+		// The looks that hide it, top first, from the record: on the
+		// house, or still fading out after being taken off.
+		hl.HiddenBy = []LookName{}
+		for _, hider := range lm.HiddenBy() {
+			name := u.app.LookName(hider)
+			if j := slices.IndexFunc(cover, func(c coverLook) bool { return c.id == hider.ID }); j >= 0 {
+				name = cover[j].name
+			}
+			hl.HiddenBy = append(hl.HiddenBy, LookName{ID: hider.ID, Name: name})
+			paths[i].hiddenBy = append(paths[i].hiddenBy, name)
+		}
+		hl.Showing = claim.Showing(lm)
+		hl.Cells, hl.Covered = g.lights.cells(c.lights, lm)
+		hl.NotShowing = path.notShowing(paths[i])
+	}
+	return h, paths
+}
+
+// describedAs are the descriptions given for a look, most binding first:
+// what looks.describe saved for its look (or show), the look's describe
+// in the config, and its show's.
+func describedAs(cfg *config.Config, saved map[string]config.Describe, look, pattern string) []*config.Describe {
+	var out []*config.Describe
+	for _, id := range []string{look, pattern} {
+		if d, ok := saved[id]; ok && id != "" {
+			out = append(out, &d)
+		}
+	}
+	if p, ok := cfg.Preset(look); ok && look != "" {
+		out = append(out, p.Describe)
+	}
+	for _, s := range cfg.ShowsInEffect() { // the app's version, where changed here
+		if s.ID == pattern {
+			out = append(out, s.Describe)
+		}
+	}
+	return out
 }
 
 // facts are what the house topic and a try-on say about a look: where it
@@ -224,18 +297,36 @@ func (u *ui) dimmers() Dimmers {
 	return out
 }
 
-// library is the saved looks and shows.
+// library is the saved looks and shows: every look (preset), then every
+// show of the config that no look of the same id stands for, each
+// described (slice E2).
 func (u *ui) library() Library {
 	g := u.gens.get(u.app)
 	// The library changes without a reload (a library command): it is read
 	// as it is now, not from the generation's copy.
-	cfg := u.app.Current().Config
+	v := u.app.Current()
+	cfg := v.Config
 	shows := map[string]bool{}
 	for _, p := range g.site.Patterns {
 		shows[p.ID] = p.Show
 	}
+	saved := u.described.all(u.app.Store)
+	// A look is described as it would be put on Everything.
+	describeLook := func(l stack.Layer, name string) About {
+		l.Target = g.site.Everything
+		L, err := v.Engine.Inspect(&l)
+		if err != nil {
+			L = nil
+		}
+		named, kind := travelOf(v, L, &l)
+		effect := l.Effect
+		if p, ok := cfg.Preset(l.Preset); ok {
+			effect = p.Effect
+		}
+		return about(L, name, named, kind, describedAs(cfg, saved, l.Preset, effect)...)
+	}
 	list := preset.New(cfg.Presets).List()
-	out := Library{Looks: make([]LibraryLook, 0, len(list)), Shows: u.libraryShows(cfg)}
+	out := Library{Looks: make([]LibraryLook, 0, len(list)+len(cfg.Shows)+len(cfg.SavedShows.Shows)), Shows: u.libraryShows(cfg)}
 	for _, p := range list {
 		l := LibraryLook{ID: p.ID, Name: cmpOr(p.Name, names.Humanize(p.ID)), Pattern: p.Effect, Show: shows[p.Effect],
 			Favorite: cfg.PresetPins[p.ID], Source: api.SourceConfig}
@@ -255,6 +346,17 @@ func (u *ui) library() Library {
 			P map[string]any
 		}{p.Effect, p.Params})
 		l.Thumb = "looks/" + url.PathEscape(p.ID) + "/thumb.png?v=" + version(def)
+		l.About = describeLook(stack.Layer{Preset: p.ID}, l.Name)
+		out.Looks = append(out.Looks, l)
+	}
+	for _, s := range cfg.ShowsInEffect() { // saved here too (E9b)
+		if slices.ContainsFunc(list, func(p config.Preset) bool { return p.ID == s.ID }) {
+			continue
+		}
+		def, _ := json.Marshal(s)
+		l := LibraryLook{ID: s.ID, Name: cmpOr(s.Name, names.Humanize(s.ID)), Pattern: s.ID, Show: true, Source: api.SourceConfig,
+			Thumb: "looks/" + url.PathEscape(s.ID) + "/thumb.png?v=" + version(def)}
+		l.About = describeLook(stack.Layer{Effect: s.ID}, l.Name)
 		out.Looks = append(out.Looks, l)
 	}
 	return out

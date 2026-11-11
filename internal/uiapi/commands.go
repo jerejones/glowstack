@@ -82,6 +82,7 @@ func init() {
 		"dimmer.raise":        {args: func() any { return &DimmerRaise{} }, run: dimmerRaise},
 		"undo":                {args: func() any { return &Undo{} }, run: undoRun, screen: true, data: true},
 		"conflict.settle":     {args: func() any { return &ConflictSettle{} }, run: conflictSettle, screen: true},
+		"looks.describe":      {args: func() any { return &LooksDescribe{} }, run: lookDescribe},
 		"tryon.start":         {args: func() any { return &TryOnLookSet{} }, run: tryOnStart, screen: true},
 		"tryon.add":           {args: func() any { return &TryOnLookSet{} }, run: tryOnAdd, screen: true},
 		"tryon.change":        {args: func() any { return &TryOnChange{} }, run: tryOnChange, screen: true},
@@ -145,6 +146,12 @@ type run struct {
 	after func([]*undoStep) []*undoStep
 	// noUndo is set by a command whose changes are not to be undone.
 	noUndo bool
+	// write, when set, saves what the command changes outside the house
+	// (a file in the data folder). It runs inside the transaction, last,
+	// so nothing after the commit can fail (F5a); it returns what puts the
+	// file back, which runs if the commit is then refused, so a command
+	// refused late saves nothing.
+	write func() (undo func(), err error)
 	// places, when set, is the places overlay this command leaves (E7,
 	// and E5's marks, which it holds), with its sentence and the ids it
 	// names: written at the commit, as one file, or not at all.
@@ -384,6 +391,7 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	var out CommandReply
 	var said *ErrorDetail
 	var steps []*undoStep
+	var unwrite func()
 	// The marks the new undo list lets go of and adds, registered at the
 	// commit with the house's locks held, never for a command that is
 	// not committed (S10).
@@ -464,8 +472,21 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 				(*hold)(name)
 			}
 			prepare()
+			if x.write != nil {
+				// Last in the transaction: a file outside the house (a
+				// description); put back if the commit is then refused.
+				back, err := x.write()
+				if err != nil {
+					said = &ErrorDetail{Code: "not_saved", Text: "That couldn't be saved (" + err.Error() + "), so nothing changed."}
+					return errRefused
+				}
+				unwrite = back
+			}
 			return nil
 		})
+		if err != nil && unwrite != nil {
+			unwrite() // refused at the commit: the file is put back
+		}
 		switch {
 		case err != nil && committed: // the stack refused after the guard: never so far
 			_ = u.marks.commit(x.s, life, marksOn, marksOff)

@@ -51,3 +51,18 @@ test('frames go to every picture with what they hold, and the newest is kept for
   assert.deepEqual(got, [23]);
   assert.equal(f.last()?.frame.seq, 2);
 });
+
+test("a picture of a try-on asks for this screen's own frames, and can show the house's while held", () => {
+  const f = createFeed();
+  const sent: Watch[] = [];
+  f.attach((w) => sent.push(w));
+  const off = f.want(20, () => {}, 'mine');
+  assert.equal(sent.at(-1)?.frames?.show, 'mine');
+  f.show(off, 'house');
+  assert.equal(sent.at(-1)?.frames?.show, 'house');
+  f.show(off, 'mine');
+  assert.equal(sent.at(-1)?.frames?.show, 'mine');
+  off();
+  f.want(20, () => {});
+  assert.equal(sent.at(-1)?.frames?.show, 'house');
+});

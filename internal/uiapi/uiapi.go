@@ -59,6 +59,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/jerejones/glowstack/internal/uiapi/claim"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -115,7 +116,10 @@ func Mount(opts Options) httpserver.Mount {
 		u.cal = calibrate.For(a)
 		u.memory = sessionMemory{u.sessions}
 		u.clock = serverClock{start: time.Now(), skew: new(atomic.Int64)}
-		u.power = newPowerSampler(a, func() { u.hub.mark(topicPower) })
+		// A sample also measures what each look did to each light, which
+		// house reads (E3c.3).
+		u.power = newPowerSampler(a, func() { u.hub.mark(topicPower, topicHouse) })
+		u.power.measures = &u.measured
 		u.health = newHealthModel(a)
 		a.WatchPlaces(u.watchPlaces)
 		a.WatchShows(u.watchShows)
@@ -189,6 +193,10 @@ type ui struct {
 	lib     *library
 	marks   marks         // the undo steps' marks (marks.go)
 	stepIDs atomic.Uint64 // the last undo step id given (decision 19)
+	// described are the looks' descriptions saved here (looks.describe).
+	described descriptions
+	// measured is what each look did to each light in the last samples.
+	measured claim.Store
 }
 
 func (u *ui) register(s *httpserver.Server) {
@@ -216,6 +224,7 @@ func (u *ui) register(s *httpserver.Server) {
 	get("scene", u.scene)
 	get("looks/{id}/thumb.png", u.lookThumb)
 	get("patterns/{id}/thumb.png", u.patternThumb)
+	get("why", u.why)
 	s.HandleFunc(APIPath, func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, ErrorDetail{Code: "not_found", Text: "There is no " + r.Method + " " + r.URL.Path + " in the UI API."})
 	})

@@ -5,6 +5,7 @@
 package effects
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -190,6 +191,46 @@ func Show(id, name string, spec ShowSpec) (*render.Def, error) {
 		t, _, k := showClock(v, timing, age)
 		return t - v.Duration(name+".at"), render.ChildLap(lap, k)
 	})
+	// With overlay off the background is under every light. With it on, a
+	// light is transparent at a moment no cue lights it; a cue on the
+	// show's own place (no target), at full opacity with no fades, that
+	// leaves no gaps of its own (or replaces) lights all of it while it
+	// plays. So the show leaves gaps unless such cues play from its start
+	// to its end.
+	d.Gaps = render.Gaps{When: "overlay", Func: func(v *render.Values) bool {
+		if !v.Bool("overlay") {
+			return false
+		}
+		timing := make([]cueTiming, len(cues))
+		for k, c := range cues {
+			timing[k] = timingOf(v, c.Name)
+		}
+		_, length, _ := showClock(v, timing, 0)
+		var spans [][2]float64
+		for k, c := range cues {
+			tm := timing[k]
+			if c.Target != "" || v.Fraction(c.Name+".opacity") < 1 || tm.in > 0 || tm.out > 0 {
+				continue
+			}
+			if v.Enum(c.Name+".blend") != render.BlendReplace && c.Effect.LeavesGaps(v.Sub(c.Name)) {
+				continue
+			}
+			end := tm.at + tm.dur
+			if tm.dur <= 0 {
+				end = length
+			}
+			spans = append(spans, [2]float64{tm.at, end})
+		}
+		slices.SortFunc(spans, func(a, b [2]float64) int { return cmp.Compare(a[0], b[0]) })
+		reach := 0.0
+		for _, sp := range spans {
+			if sp[0] > reach {
+				break
+			}
+			reach = math.Max(reach, sp[1])
+		}
+		return reach < length
+	}}
 	d.New = func() render.Effect {
 		s := &show{cues: cues, keys: keys}
 		for _, c := range cues {

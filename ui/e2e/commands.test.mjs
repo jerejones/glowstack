@@ -185,7 +185,7 @@ test('the server killed between applying a change and replying: restarted, no Tr
     // The screen shows what is on now: its house is the server's.
     const server = (await (await fetch(g.url + '/api/v1/layers')).json()).layers.map((l) => l.id).sort();
     await page.waitForFunction((ids) => {
-      return JSON.stringify(window.glowstack.looks()) === JSON.stringify(ids);
+      return JSON.stringify(window.glowstack.looksOn()) === JSON.stringify(ids);
     }, server, { timeout: 5000 });
     // A new press is a new command, done under the new boot.
     const fresh = await send(page, 'quick_light', { place: 'porch', color: 'dark' });

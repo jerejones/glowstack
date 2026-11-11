@@ -91,7 +91,120 @@ export const THRESHOLDS = Object.freeze({
  * data-sweep-behind for sweep.mjs's judgeContrast).
  */
 export function inspect({ minTarget, viewport, T }) {
-  const visible = (e) => {
+  // shownOf: the part of a box (a text's own fragment, or an element's
+  // box) that its overflow clips leave painted, or null only when one of
+  // them leaves none of it. The window is not one of them; it is checked
+  // on its own. Only geometry the browser reports is used, and a clip it
+  // cannot place for certain is not applied, so a doubt keeps the text
+  // measured rather than skipped. Elements merely over or near the box
+  // change nothing here.
+  //
+  // A clip is an ancestor whose computed overflow on an axis is not
+  // visible, on that axis: its padding box,
+  // grown by its overflow-clip-margin where the overflow is clip, placed
+  // through every transform from its border box as the browser reports
+  // it. Not clips: inline and table-part boxes (overflow does not apply),
+  // the root, and the body when its overflow goes to the window. A clip
+  // under a rotation, a skew, a flip or a 3-D transform cannot be placed
+  // as a rectangle, and is not applied. An absolutely positioned box
+  // escapes the clips inside its containing block; a fixed one escapes
+  // them all.
+  const shownOf = (e, r) => {
+    let l = r.left, t = r.top, rt = r.right, b = r.bottom;
+    const noClip = /^(inline|contents|none|table-row|table-row-group|table-header-group|table-footer-group|table-column|table-column-group)$/;
+    const html = document.documentElement;
+    const rootCs = getComputedStyle(html);
+    const bodyToWindow = rootCs.overflowX === 'visible' && rootCs.overflowY === 'visible';
+    // square: every transform from n up is a translation or a positive
+    // scale, so its boxes stay rectangles the browser's rects describe;
+    // 'scaled' when one of them (or a zoom) scales, else true.
+    const square = (n) => {
+      let scaled = false;
+      for (let m = n; m && m.nodeType === 1; m = m.parentElement) {
+        const cs = getComputedStyle(m);
+        if (cs.rotate && cs.rotate !== 'none' && !/^0(deg|rad|turn|grad)?$/.test(cs.rotate)) return false;
+        if (cs.scale && cs.scale !== 'none') {
+          if (cs.scale.split(/\s+/).some((v) => !(parseFloat(v) > 0))) return false;
+          scaled = true;
+        }
+        if (cs.transform && cs.transform !== 'none') {
+          const k = new DOMMatrixReadOnly(cs.transform);
+          if (!k.is2D || k.b !== 0 || k.c !== 0 || !(k.a > 0) || !(k.d > 0)) return false;
+          if (k.a !== 1 || k.d !== 1) scaled = true;
+        }
+        if (cs.zoom && cs.zoom !== '1' && cs.zoom !== 'normal') scaled = true;
+      }
+      return scaled ? 'scaled' : true;
+    };
+    // clipOf: n's clip in the window's coordinates, per axis (null for an
+    // axis it does not clip), or null when it cannot be placed.
+    const clipOf = (n, cs, cx, cy) => {
+      const sq = n instanceof HTMLElement && square(n);
+      if (!sq) return null;
+      const q = n.getBoundingClientRect();
+      if (!(n.offsetWidth > 0 && n.offsetHeight > 0)) return null;
+      // The scale from layout to the window: 1 unless a transform or a
+      // zoom scales (then from the boxes; layout sizes are whole pixels).
+      const sx = sq === 'scaled' ? q.width / n.offsetWidth : 1, sy = sq === 'scaled' ? q.height / n.offsetHeight : 1;
+      // The reference box and margin: padding box, unless the overflow is clip.
+      let box = 'padding-box', grow = 0;
+      if (cs.overflowX === 'clip' || cs.overflowY === 'clip') {
+        const m = /^\s*(content-box|padding-box|border-box)?\s*(-?[\d.]+px)?\s*$/.exec(cs.overflowClipMargin || '');
+        if (!m) return null;
+        box = m[1] || 'padding-box';
+        grow = parseFloat(m[2] || '0');
+      }
+      const px = (v) => parseFloat(v) || 0;
+      let x0 = n.clientLeft, y0 = n.clientTop, x1 = x0 + n.clientWidth, y1 = y0 + n.clientHeight;
+      if (box === 'border-box') { x0 = 0; y0 = 0; x1 = n.offsetWidth; y1 = n.offsetHeight; }
+      if (box === 'content-box') { x0 += px(cs.paddingLeft); x1 -= px(cs.paddingRight); y0 += px(cs.paddingTop); y1 -= px(cs.paddingBottom); }
+      const gx = cs.overflowX === 'clip' ? grow : 0, gy = cs.overflowY === 'clip' ? grow : 0;
+      return {
+        x: cx ? [q.left + (x0 - gx) * sx, q.left + (x1 + gx) * sx] : null,
+        y: cy ? [q.top + (y0 - gy) * sy, q.top + (y1 + gy) * sy] : null,
+      };
+    };
+    let escapeTo = null;
+    for (let n = e; n && n.nodeType === 1; n = n.parentElement) {
+      const cs = getComputedStyle(n);
+      // The text's own box is not one of its clips: a box a pixel across
+      // (the visually-hidden label) would leave a pixel that shows nothing.
+      if (n !== e && (!escapeTo || n === escapeTo)) {
+        escapeTo = null;
+        const cx = cs.overflowX !== 'visible', cy = cs.overflowY !== 'visible';
+        const clips = (cx || cy) && n !== html && !(n === document.body && bodyToWindow) && !noClip.test(cs.display);
+        const c = clips ? clipOf(n, cs, cx, cy) : null;
+        if (c) {
+          if (c.x) { l = Math.max(l, c.x[0]); rt = Math.min(rt, c.x[1]); }
+          if (c.y) { t = Math.max(t, c.y[0]); b = Math.min(b, c.y[1]); }
+          if (rt <= l || b <= t) return null;
+        }
+      }
+      if (cs.position === 'fixed') break;
+      if (cs.position === 'absolute' && !escapeTo) escapeTo = n.offsetParent;
+    }
+    return { left: l, top: t, right: rt, bottom: b, width: rt - l, height: b - t };
+  };
+  // painted: some fragment of e's own words is left painted by its
+  // overflow clips (shownOf) and is inside the window. Words none of which
+  // is painted are not on screen, the same as scrolled out of the window:
+  // not measured, no finding, and not a passed reading.
+  const painted = (e) => {
+    for (const n of e.childNodes) {
+      if (n.nodeType !== 3 || !n.textContent.trim()) continue;
+      const range = document.createRange();
+      range.selectNodeContents(n);
+      for (const q of range.getClientRects()) {
+        const s = shownOf(e, q);
+        if (s && s.bottom > 0 && s.right > 0 && s.top < innerHeight && s.left < innerWidth) return true;
+      }
+    }
+    return false;
+  };
+  // visible: shown by its styles, at least minBox across, and on screen:
+  // for an element, its box inside the window; for a text (words), some
+  // of its own words painted (painted).
+  const visible = (e, words = false) => {
     const r = e.getBoundingClientRect();
     if (r.width < T.minBox || r.height < T.minBox) return false;
     // Catches what the style walk below cannot, such as a closed <details>.
@@ -100,6 +213,7 @@ export function inspect({ minTarget, viewport, T }) {
       const cs = getComputedStyle(n);
       if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) return false;
     }
+    if (words) return painted(e);
     return r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
   };
   const describe = (e) => {
@@ -261,7 +375,7 @@ export function inspect({ minTarget, viewport, T }) {
     faded: [], filtered: [], scaled: [], overlap: [], texts: [], unreadColor: [], motion: [], occluded: [], clipPath: [],
   };
   for (const e of document.querySelectorAll('body *')) {
-    if (!ownText(e) || !visible(e)) continue;
+    if (!ownText(e) || !visible(e, true)) continue;
     const cs = getComputedStyle(e);
     const size = parseFloat(cs.fontSize);
     if (size < T.minText) out.smallText.push({ ...describe(e), px: size });
@@ -503,6 +617,101 @@ export function focusState() {
  */
 export function markTexts() {
   if (window.visualViewport && visualViewport.scale < 1) return { shrunk: true };
+  // shownOf: the part of a box (a text's own fragment, or an element's
+  // box) that its overflow clips leave painted, or null only when one of
+  // them leaves none of it. The window is not one of them; it is checked
+  // on its own. Only geometry the browser reports is used, and a clip it
+  // cannot place for certain is not applied, so a doubt keeps the text
+  // measured rather than skipped. Elements merely over or near the box
+  // change nothing here.
+  //
+  // A clip is an ancestor whose computed overflow on an axis is not
+  // visible, on that axis: its padding box,
+  // grown by its overflow-clip-margin where the overflow is clip, placed
+  // through every transform from its border box as the browser reports
+  // it. Not clips: inline and table-part boxes (overflow does not apply),
+  // the root, and the body when its overflow goes to the window. A clip
+  // under a rotation, a skew, a flip or a 3-D transform cannot be placed
+  // as a rectangle, and is not applied. An absolutely positioned box
+  // escapes the clips inside its containing block; a fixed one escapes
+  // them all.
+  const shownOf = (e, r) => {
+    let l = r.left, t = r.top, rt = r.right, b = r.bottom;
+    const noClip = /^(inline|contents|none|table-row|table-row-group|table-header-group|table-footer-group|table-column|table-column-group)$/;
+    const html = document.documentElement;
+    const rootCs = getComputedStyle(html);
+    const bodyToWindow = rootCs.overflowX === 'visible' && rootCs.overflowY === 'visible';
+    // square: every transform from n up is a translation or a positive
+    // scale, so its boxes stay rectangles the browser's rects describe;
+    // 'scaled' when one of them (or a zoom) scales, else true.
+    const square = (n) => {
+      let scaled = false;
+      for (let m = n; m && m.nodeType === 1; m = m.parentElement) {
+        const cs = getComputedStyle(m);
+        if (cs.rotate && cs.rotate !== 'none' && !/^0(deg|rad|turn|grad)?$/.test(cs.rotate)) return false;
+        if (cs.scale && cs.scale !== 'none') {
+          if (cs.scale.split(/\s+/).some((v) => !(parseFloat(v) > 0))) return false;
+          scaled = true;
+        }
+        if (cs.transform && cs.transform !== 'none') {
+          const k = new DOMMatrixReadOnly(cs.transform);
+          if (!k.is2D || k.b !== 0 || k.c !== 0 || !(k.a > 0) || !(k.d > 0)) return false;
+          if (k.a !== 1 || k.d !== 1) scaled = true;
+        }
+        if (cs.zoom && cs.zoom !== '1' && cs.zoom !== 'normal') scaled = true;
+      }
+      return scaled ? 'scaled' : true;
+    };
+    // clipOf: n's clip in the window's coordinates, per axis (null for an
+    // axis it does not clip), or null when it cannot be placed.
+    const clipOf = (n, cs, cx, cy) => {
+      const sq = n instanceof HTMLElement && square(n);
+      if (!sq) return null;
+      const q = n.getBoundingClientRect();
+      if (!(n.offsetWidth > 0 && n.offsetHeight > 0)) return null;
+      // The scale from layout to the window: 1 unless a transform or a
+      // zoom scales (then from the boxes; layout sizes are whole pixels).
+      const sx = sq === 'scaled' ? q.width / n.offsetWidth : 1, sy = sq === 'scaled' ? q.height / n.offsetHeight : 1;
+      // The reference box and margin: padding box, unless the overflow is clip.
+      let box = 'padding-box', grow = 0;
+      if (cs.overflowX === 'clip' || cs.overflowY === 'clip') {
+        const m = /^\s*(content-box|padding-box|border-box)?\s*(-?[\d.]+px)?\s*$/.exec(cs.overflowClipMargin || '');
+        if (!m) return null;
+        box = m[1] || 'padding-box';
+        grow = parseFloat(m[2] || '0');
+      }
+      const px = (v) => parseFloat(v) || 0;
+      let x0 = n.clientLeft, y0 = n.clientTop, x1 = x0 + n.clientWidth, y1 = y0 + n.clientHeight;
+      if (box === 'border-box') { x0 = 0; y0 = 0; x1 = n.offsetWidth; y1 = n.offsetHeight; }
+      if (box === 'content-box') { x0 += px(cs.paddingLeft); x1 -= px(cs.paddingRight); y0 += px(cs.paddingTop); y1 -= px(cs.paddingBottom); }
+      const gx = cs.overflowX === 'clip' ? grow : 0, gy = cs.overflowY === 'clip' ? grow : 0;
+      return {
+        x: cx ? [q.left + (x0 - gx) * sx, q.left + (x1 + gx) * sx] : null,
+        y: cy ? [q.top + (y0 - gy) * sy, q.top + (y1 + gy) * sy] : null,
+      };
+    };
+    let escapeTo = null;
+    for (let n = e; n && n.nodeType === 1; n = n.parentElement) {
+      const cs = getComputedStyle(n);
+      // The text's own box is not one of its clips: a box a pixel across
+      // (the visually-hidden label) would leave a pixel that shows nothing.
+      if (n !== e && (!escapeTo || n === escapeTo)) {
+        escapeTo = null;
+        const cx = cs.overflowX !== 'visible', cy = cs.overflowY !== 'visible';
+        const clips = (cx || cy) && n !== html && !(n === document.body && bodyToWindow) && !noClip.test(cs.display);
+        const c = clips ? clipOf(n, cs, cx, cy) : null;
+        if (c) {
+          if (c.x) { l = Math.max(l, c.x[0]); rt = Math.min(rt, c.x[1]); }
+          if (c.y) { t = Math.max(t, c.y[0]); b = Math.min(b, c.y[1]); }
+          if (rt <= l || b <= t) return null;
+        }
+      }
+      if (cs.position === 'fixed') break;
+      if (cs.position === 'absolute' && !escapeTo) escapeTo = n.offsetParent;
+    }
+    return { left: l, top: t, right: rt, bottom: b, width: rt - l, height: b - t };
+  };
+
   const hiding = /^(all|color|-webkit-text-fill-color|text-shadow|-webkit-text-stroke(-color|-width)?)$/;
   const marked = (e) => !!e && e.nodeType === 1 && !!e.closest('[data-sweep-behind]');
   const moving = [];
@@ -544,7 +753,9 @@ export function markTexts() {
       const range = document.createRange();
       range.selectNodeContents(n);
       for (const q of range.getClientRects()) {
-        const f = inward(q);
+        // Only the part its ancestors' overflow leaves on screen is read.
+        const shown = shownOf(e, q);
+        const f = shown && inward(shown);
         if (f) frags.push(f);
       }
     }

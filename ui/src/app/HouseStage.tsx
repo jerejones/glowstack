@@ -152,7 +152,12 @@ function Fallback({ why, site }: { why: string; site: Site | null }) {
   );
 }
 
-export function HouseStage({ shell }: { shell: Shell }) {
+/**
+ * HouseStage draws the house on a screen. show "mine" draws this screen's
+ * own feed (its try-on) in the renderer's tried-on form; "house" (the
+ * default) draws what is on the house.
+ */
+export function HouseStage({ shell, show = 'house', className }: { shell: Shell; show?: 'mine' | 'house'; className?: string | undefined }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const houseRef = useRef<House | null>(null);
   const sceneKind = useRef<'model' | 'plan' | 'none' | null>(null);
@@ -210,6 +215,9 @@ export function HouseStage({ shell }: { shell: Shell }) {
   const linkState: LinkState = link.kind === 'open' ? 'live' : link.kind === 'lost' ? 'lost' : 'frozen';
   const linkRef = useRef(linkState);
   linkRef.current = linkState;
+  const showRef = useRef(show);
+  showRef.current = show;
+  const feedOff = useRef<(() => void) | null>(null);
 
   // Make the renderer once the page has drawn, and give it frames.
   useEffect(() => {
@@ -268,13 +276,21 @@ export function HouseStage({ shell }: { shell: Shell }) {
           if (picks.length > 32) picks.shift();
         }),
       );
-      offs.push(
-        feed.want(FPS, (frame, watching) => {
+      const off = feed.want(
+        FPS,
+        (frame, watching) => {
           if (!drawFrame(h, frame.rgb, watching.ranges ?? [], watching.gen)) return;
           log.push({ seq: frame.seq, time: frame.time, probe: probeIn(frame.rgb, watching.ranges ?? [], probe) });
           if (log.length > 128) log.shift();
-        }),
+        },
+        showRef.current,
       );
+      feedOff.current = off;
+      h.setMode(showRef.current === 'mine' ? 'tryOn' : 'live');
+      offs.push(() => {
+        feedOff.current = null;
+        off();
+      });
       const rm = reducedQuery();
       const onMotion = () => h.setReducedMotion(rm.matches);
       rm.addEventListener('change', onMotion);
@@ -361,6 +377,12 @@ export function HouseStage({ shell }: { shell: Shell }) {
     houseRef.current?.setStrips(strips?.strips ?? null);
   }, [strips, renderer]);
 
+  // The try-on's own frames, or (held) the house's.
+  useEffect(() => {
+    if (feedOff.current) feed.show(feedOff.current, show);
+    houseRef.current?.setMode(show === 'mine' ? 'tryOn' : 'live');
+  }, [show, renderer]);
+
   // Checking freezes the picture; Lost freezes it and turns it gray. Live
   // again, it draws the newest frame at once.
   useEffect(() => {
@@ -375,7 +397,7 @@ export function HouseStage({ shell }: { shell: Shell }) {
   const label = [WORDS.houseLabel, link.kind === 'lost' && link.since !== null ? WORDS.houseAsOf(link.since) : '', WORDS.houseKeys].filter(Boolean).join(' ');
 
   return (
-    <section className={styles.house} data-shell={shell} data-house={view.kind} data-link={linkState} aria-label={WORDS.house}>
+    <section className={cx(styles.house, className)} data-show={show} data-shell={shell} data-house={view.kind} data-link={linkState} aria-label={WORDS.house}>
       {view.kind === 'fallback' && <Fallback why={WHY[view.why]} site={view.site} />}
       {/* The stage stays in the page under the list, so the renderer keeps
           its canvas and draws there again once a later site loads. */}

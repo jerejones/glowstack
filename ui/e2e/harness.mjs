@@ -102,15 +102,18 @@ async function freeBlock(n) {
  * as scripts/dev.sh does; without, there is no output. It resolves to
  * { url, stop }.
  */
-export async function startGlowstack(site = SITE, { bin, addr = '127.0.0.1:0', fakes = false, data: reuse } = {}) {
+export async function startGlowstack(site = SITE, opts = {}) {
+  const { bin, fakes = false } = opts;
   const tmp = mkdtempSync(join(tmpdir(), 'glowstack-e2e-'));
-  // data reuses a data folder (a restart: it is kept by stop).
-  const data = reuse ?? join(tmp, 'data');
-  if (!reuse && existsSync(join(site, 'data'))) cpSync(join(site, 'data'), data, { recursive: true });
+  // opts.data reuses a data folder (a restart: it is kept by kill); opts.addr
+  // listens there (the same port again) instead of on a free one.
+  const data = opts.data ?? join(tmp, 'data');
+  if (!opts.data && existsSync(join(site, 'data'))) cpSync(join(site, 'data'), data, { recursive: true });
   let out = ['--output', 'none'];
   let fake = null;
+  let base = null;
   if (fakes) {
-    const base = await freeBlock(64);
+    base = await freeBlock(64);
     const flagsFile = join(site, 'fake', 'fakewled.flags');
     const flags = existsSync(flagsFile) ? readFileSync(flagsFile, 'utf8').trim().split(/\s+/).filter(Boolean) : [];
     fake = spawn(fakeBinary(), ['--from-config', join(site, 'config'), '--base-port', String(base), '--stats', '0', ...flags], { stdio: 'ignore' });
@@ -119,7 +122,7 @@ export async function startGlowstack(site = SITE, { bin, addr = '127.0.0.1:0', f
   }
   const child = spawn(bin ?? binary(tmp), [
     '--config', join(site, 'config'), '--data', data,
-    '--http', addr, ...out, '--wled-bind', 'off',
+    '--http', opts.addr ?? '127.0.0.1:0', ...out, '--wled-bind', 'off',
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
   // Never outlive the test run, even when it is killed mid-way.
   const orphan = () => child.kill('SIGKILL');
@@ -157,7 +160,8 @@ export async function startGlowstack(site = SITE, { bin, addr = '127.0.0.1:0', f
     }
     process.off('exit', orphan);
   };
-  return { url, stop, kill, data, log: () => log, pid: child.pid };
+  // fakeBase: controller i's fake answers HTTP on 127.0.0.1:fakeBase+i (GET /frame is what it shows).
+  return { url, stop, kill, data, log: () => log, pid: child.pid, fakeBase: base };
 }
 
 let builtCtl;

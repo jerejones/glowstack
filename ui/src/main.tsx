@@ -12,7 +12,8 @@ import './styles/base.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { pageAPIBase } from './api/base.ts';
-import { createCommands, type CommandArgs, type Restart, type SendOptions } from './api/commands.ts';
+import { createCommands, type CommandArgs, type SendOptions } from './api/commands.ts';
+import { booted, provideCommands, restart, send } from './api/client.ts';
 import { feed } from './api/feed.ts';
 import { connect } from './api/socket.ts';
 import { store } from './api/store.ts';
@@ -68,13 +69,16 @@ const commands = createCommands({
   },
 });
 
+provideCommands(commands, () => connection.stamp());
+
 // A restart of the server ends every command still waiting and every id
 // from before; what the screen was left with is what it says
-// (WORDS.restartedUndo, restartedPending), shown by the screens that send.
-let restart: Restart | null = null;
+// (WORDS.restartedUndo, restartedPending), shown by the screens that send
+// (api/client.ts).
 store.subscribe(() => {
-  const boot = store.getSnapshot().topics.server?.boot;
-  if (boot) restart = commands.booted(boot) ?? restart;
+  const { topics } = store.getSnapshot();
+  const boot = topics.server?.boot;
+  if (boot) booted(boot, topics.mine?.undo ?? null);
 });
 
 // For diagnostics and the end-to-end tests: what a command would be
@@ -85,17 +89,21 @@ Object.defineProperty(window, 'glowstack', {
     stamp: () => connection.stamp(),
     session: () => store.getSnapshot().session,
     epoch: () => store.getSnapshot().epoch,
-    restart: () => restart,
-    /** The looks on the house, by id, as this screen's state has them. */
-    looks: () => (store.getSnapshot().topics.house?.looks ?? []).map((l) => l.id).sort(),
-    send: <N extends keyof CommandArgs>(name: N, args: CommandArgs[N], opts?: SendOptions) => {
-      const sent = commands.send(name, args, opts);
-      return sent.outcome.then((outcome) => ({ id: sent.id, ...outcome }));
-    },
     /** The picture of the house on screen, read only (app/houseDiag.ts), or null. */
     house: () => houseDiag(),
     /** The frames this screen asked for: null for none. */
     frames: () => feed.asked(),
+    restart: () => restart(),
+    /** This screen's private topic as the store holds it (its try-on), read only. */
+    mine: () => store.getSnapshot().topics.mine ?? null,
+    /** The ids of the looks on the house, sorted. */
+    looksOn: () => (store.getSnapshot().topics.house?.looks ?? []).map((l) => l.id).sort(),
+    /** The same, by the name another branch gives it. */
+    looks: () => (store.getSnapshot().topics.house?.looks ?? []).map((l) => l.id).sort(),
+    send: <N extends keyof CommandArgs>(name: N, args: CommandArgs[N], opts?: SendOptions) => {
+      const sent = send(name, args, opts);
+      return sent.outcome.then((outcome) => ({ id: sent.id, ...outcome }));
+    },
   }),
 });
 
