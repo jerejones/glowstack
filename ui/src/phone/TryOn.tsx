@@ -130,9 +130,14 @@ export function TimeRows({ item }: { item?: string | undefined }) {
   if (!look) return <p className={cx(text.b, styles.sheetBody)}>{WORDS.nothingTriedOn}</p>;
   const shownAt = at ?? clockValue(look.lifetime);
   const chosen = timeKey(look.lifetime) ?? (look.lifetime?.until ? UNTIL_KEY : '');
+  const [why, setWhy] = useState<string | null>(null);
   const setUntil = () => {
     const l = untilTime(shownAt, new Date());
-    if (!l) return;
+    if (!l) {
+      setWhy(WORDS.chooseATime);
+      return;
+    }
+    setWhy(null);
     if (changeTryOn(partOf('time', look.item), { item: look.item, lifetime: l })) closeTo(pathTo('try'));
   };
   return (
@@ -159,8 +164,8 @@ export function TimeRows({ item }: { item?: string | undefined }) {
           setUntil();
         }}
       >
-        <TextField label={WORDS.untilTimeField} showLabel type="time" value={shownAt} inputRef={field} changesLights disabled={lock} reasonElsewhere onChange={setAt} />
-        <Button tone="gray" size="md" submit changesLights disabled={lock ?? (untilTime(shownAt, new Date()) ? null : WORDS.chooseATime)} onPress={setUntil}>
+        <TextField label={WORDS.untilTimeField} showLabel type="time" value={shownAt} inputRef={field} error={why} changesLights disabled={lock} reasonElsewhere onChange={(v) => { setAt(v); setWhy(null); }} />
+        <Button tone="gray" size="md" block submit changesLights disabled={lock} reasonElsewhere>
           {WORDS.untilThen}
         </Button>
       </form>
@@ -244,7 +249,7 @@ function useBrightness(look: TryOnLook | null): { value: number; set: (v: number
  * the same block, numbered, with an X that drops it; every block has its
  * menu (save it as a look, or save the changes to the look it came from).
  */
-function Sentence({ look, index, count, over }: { look: TryOnLook; index: number; count: number; over: readonly LookRef[] | null | undefined }) {
+function Sentence({ look, index, count, over, before }: { look: TryOnLook; index: number; count: number; over: readonly LookRef[] | null | undefined; before: readonly string[] }) {
   const site = useSite();
   const library = useTopic('looks');
   const edits = useEdits();
@@ -321,7 +326,7 @@ function Sentence({ look, index, count, over }: { look: TryOnLook; index: number
         <div className={cx(text.b, styles.what)}>
           <Icon name="layers" size={22} className={styles.whatIcon} />
           <p className={styles.whatWords}>
-            {index === 0 ? overLine(over, where) : WORDS.goesOnTopOfAbove(where)}
+            {index === 0 ? overLine(over, where) : WORDS.goesOnTopOfAbove(before, where)}
             {cannotLight && (
               <>
                 <br />
@@ -453,9 +458,9 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
       {/* One line says why the sentences cannot be changed now, for every part of them (each part is described by it). */}
       <Reasoned reason={lock} block className={cx(styles.lockWrap)}>
         {() => (
-          <div className={styles.blocks}>
+          <div className={styles.blocks} data-blocks>
             {looks.map((l, i) => (
-              <Sentence key={l.item} look={l} index={i} count={looks.length} over={tryon.over} />
+              <Sentence key={l.item} look={l} index={i} count={looks.length} over={tryon.over} before={looks.slice(0, i).map((x) => x.name)} />
             ))}
             <div className={styles.another}>
               <Button tone="quiet" size="md" icon="plus" block changesLights disabled={lock ?? (full ? WORDS.tryOnFull(MAX_TRY_ON) : null)} busy={edits.busy('add')} error={edits.error('add')} onPress={() => navigate(pathTo('looks', {}, { add: '1' }))}>

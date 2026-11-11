@@ -11,6 +11,7 @@
 
 import { useLostTryOn, useMine } from '../api/mine.ts';
 import { usePutting, useShownTryOn } from './putting.ts';
+import { tryOnName } from './tryon.ts';
 import { IconButton } from '../kit/IconButton.tsx';
 import { Link } from '../app/Link.tsx';
 import { pathTo } from '../app/routes.ts';
@@ -37,7 +38,7 @@ export function TryOnBar() {
     );
   }
   if (!first) return null;
-  const name = looks.length > 1 ? `${first.name} and ${looks.length - 1} more` : first.name;
+  const name = tryOnName(looks);
   const end = put.kind === 'putting' ? WORDS.puttingOn : put.kind === 'checking' ? WORDS.checking : WORDS.tryingOnBarPut;
   return (
     <div className={styles.slot}>

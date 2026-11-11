@@ -262,6 +262,68 @@
 }
 
 /* The one line that says why the sentence cannot be changed now, at the sentence's inset. */
-.lockWrap > :last-child:not([data-sentence]) {
+.lockWrap > :last-child:not([data-sentence]):not([data-blocks]) {
   padding: var(--space-8) var(--space-16) 0 var(--space-20);
+}
+
+/* Several sentences (P9b): each the same block, stacked; each numbered, with its menu and an X. */
+.blocks {
+  display: flex;
+  flex-direction: column;
+}
+
+.block + .block {
+  margin-top: var(--space-16);
+  border-top: 1px solid var(--line); /* not text: the hairline between two sentences */
+}
+
+.blockTop {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-12) var(--space-16) 0 var(--space-20);
+}
+
+.blockNumber {
+  color: var(--screen);
+}
+
+.blockActions {
+  display: flex;
+  gap: var(--space-8);
+  margin-left: auto;
+}
+
+/* The first block's menu sits in the same place as the others'; its sentence starts close under it. */
+.block .sentence {
+  padding-top: var(--space-4);
+}
+
+.another {
+  padding: var(--space-16) var(--space-16) 0 var(--space-20);
+}
+
+/* Three or more sentences scroll under the house: it stays in view at the top while they move under it. */
+.pinned {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg);
+}
+
+.pinned:not([data-held]) {
+  background: linear-gradient(var(--screen-wash), var(--screen-wash-end)), var(--bg);
+}
+
+/* The time sheet's fourth row: a time of day, and the button that sets it. */
+.until {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  margin-top: var(--space-16);
+}
+
+.saveWhere {
+  margin-top: var(--space-8);
+  color: var(--t2);
 }

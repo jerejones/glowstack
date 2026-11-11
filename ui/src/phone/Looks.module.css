@@ -20,8 +20,13 @@
 
 /* "Manage": quiet, 44 px, at the right of the header (the design's Manage looks). */
 .manage {
-  order: 3;
+  order: 2;
   margin-left: auto;
+}
+
+/* The chips that say what the screen is choosing for sit on their own line under the title and Manage. */
+.head > .for {
+  order: 4;
 }
 
 /* "for Porch ×": the only "where" on the screen, a chosen fill; one tap clears it. */

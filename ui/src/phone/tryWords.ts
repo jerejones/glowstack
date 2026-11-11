@@ -9,6 +9,7 @@
 // belongs in ../words.ts.
 
 import { WORDS as SHARED } from '../words.ts';
+import { joinNames } from '../app/placeLine.ts';
 
 export const WORDS = {
   ...SHARED,
@@ -24,7 +25,7 @@ export const WORDS = {
   lookN: (n: number, of: number) => `Look ${n} of ${of}`,
   moreFor: (name: string) => `More for ${name}`,
   dropSentence: (name: string) => `Take ${name} out of the try-on`,
-  goesOnTopOfAbove: (place: string) => `Goes on top of the look above it, on ${place}.`,
+  goesOnTopOfAbove: (before: readonly string[], place: string) => `Goes on top of ${joinNames(before)} from this try-on, and of what is on ${place}.`,
   tryAnother: 'Try another look with it',
   tryOnFull: (n: number) => `A try-on holds ${n} looks at most.`,
   putAllOn: (n: number) => `Put all ${n} on the house`,

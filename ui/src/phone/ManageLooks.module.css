@@ -15,7 +15,12 @@
 }
 
 .undo {
-  padding: 0 var(--space-8) var(--space-8);
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  padding: var(--space-12) var(--space-8);
+  background: var(--bg);
+  border-top: 1px solid var(--line); /* not text: the hairline above the foot */
 }
 
 .search {

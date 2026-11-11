@@ -157,13 +157,6 @@ export function ManageLooks() {
   return (
     <div className={styles.screen}>
       {top}
-      {(undo.text || undo.restarted) && (
-        <div className={styles.undo}>
-          <Suspense fallback={null}>
-            <UndoButton />
-          </Suspense>
-        </div>
-      )}
       <div className={styles.search}>
         <TextField label={SAY.search} placeholder={SAY.search} icon="search" value={query} onChange={setQuery} />
         {query && <IconButton icon="x" label={SAY.clear} className={cx(styles.clear)} onPress={() => setQuery('')} />}
@@ -192,7 +185,6 @@ export function ManageLooks() {
                   // The copy opens, in its place in the list, and comes into view.
                   if (out.kind === 'done' && out.reply.look) {
                     scrollTo.current = out.reply.look;
-                    setQuery('');
                     setOpen(out.reply.look);
                   }
                 })
@@ -202,6 +194,14 @@ export function ManageLooks() {
             />
           ))}
         </ul>
+      )}
+      {/* Undo stays in thumb reach at the foot while the list scrolls: every change here is one step. */}
+      {(undo.text || undo.restarted) && (
+        <div className={styles.undo}>
+          <Suspense fallback={null}>
+            <UndoButton />
+          </Suspense>
+        </div>
       )}
       {dialog?.kind === 'rename' && <RenameDialog look={dialog.look} onDone={() => setDialog(null)} />}
       {(dialog?.kind === 'delete' || dialog?.kind === 'restore') && <AskDialog kind={dialog.kind} look={dialog.look} on={wherePlaces(dialog.look.id, house?.looks)} onDone={() => setDialog(null)} />}
