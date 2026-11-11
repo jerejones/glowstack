@@ -29,8 +29,8 @@ import (
 // off with an hour's fade, so it is still fading out; and screen B trying
 // kept-red on everything, watching its own frames.
 type lookWorld struct {
-	r     *rig
-	a, b  *screen
+	r      *rig
+	a, b   *screen
 	twin   string // the data folder as it was before any command
 	saved  []string
 	fading string // the look fading out
@@ -172,10 +172,11 @@ func TestNoLibraryCommandChangesWhatPlays(t *testing.T) {
 			w := newLookWorld(t)
 			before := w.played(t)
 
-			// The stop: at a step of one of the commands, the data folder
-			// as it is there.
+			// The stop: at a step of the first command, a save over a look
+			// that is on, which passes every step; the data folder as it is
+			// there.
 			n := 6
-			stopAt, stopStep := rnd.IntN(n), steps[rnd.IntN(len(steps))]
+			stopAt, stopStep := 0, steps[rnd.IntN(len(steps))]
 			stopped := t.TempDir()
 			var took bool
 			var log []string
@@ -202,8 +203,8 @@ func TestNoLibraryCommandChangesWhatPlays(t *testing.T) {
 				app.SaveStep.Store(nil)
 				samePlayed(t, fmt.Sprintf("after %v", log), w.played(t), before)
 			}
-			if !took { // that command was refused before it staged anything
-				copyTree(t, w.r.data, stopped)
+			if !took {
+				t.Fatalf("the save never reached %s", stopStep)
 			}
 			w.r.stop()
 

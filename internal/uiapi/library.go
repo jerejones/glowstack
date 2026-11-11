@@ -189,8 +189,16 @@ func (x *run) libSet(id string, before, s libState, what journal.What, text stri
 // it tells the listeners is left to the command (x.told), which runs it
 // once the command is recorded as done.
 func (u *ui) libChange(x *run, id string, s libState, what journal.What, text string) error {
-	told, err := u.app.SetSavedLook(x.by, app.LibraryChange{ID: id, Look: app.SavedLook{Preset: s.saved, Pinned: s.pinned},
-		What: what, Text: text, Guard: x.guard, Also: map[string][]byte{libraryFile: u.withOriginal(id, s.orig)}})
+	// A hash kept goes in before the saved file changes, so it is there
+	// whenever the saved entry is; one forgotten goes only after.
+	meta := map[string][]byte{libraryFile: u.withOriginal(id, s.orig)}
+	change := app.LibraryChange{ID: id, Look: app.SavedLook{Preset: s.saved, Pinned: s.pinned}, What: what, Text: text, Guard: x.guard}
+	if s.orig != "" {
+		change.Before = meta
+	} else {
+		change.After = meta
+	}
+	told, err := u.app.SetSavedLook(x.by, change)
 	if err == nil {
 		u.setOriginal(id, s.orig)
 		x.told = told

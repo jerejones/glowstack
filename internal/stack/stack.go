@@ -1025,16 +1025,17 @@ func (s *Stack) FreezePreset(by journal.By, id, name string, expand func(*Layer)
 }
 
 // NeedsBases reports whether a state.json has a layer that names a saved
-// look and has no base of its own (one written before bases).
-func NeedsBases(data []byte) bool {
+// look and has no base of its own (one written before bases). A file it
+// can't decode is an error, not a file that needs nothing.
+func NeedsBases(data []byte) (bool, error) {
 	var st state
-	if json.Unmarshal(data, &st) != nil {
-		return false
+	if err := json.Unmarshal(data, &st); err != nil {
+		return false, err
 	}
 	for _, sl := range st.Layers {
 		if sl.Preset != "" && (sl.Base == nil || sl.Base.Preset != sl.Preset) {
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }

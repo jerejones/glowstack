@@ -182,6 +182,26 @@ func TestAnUnreadableStateBlocksTheLibrary(t *testing.T) {
 			if after, _ := os.ReadFile(state); c.name != "unreadable" && !bytes.Equal(after, before) {
 				t.Fatalf("the state file was overwritten: %s", after)
 			}
+			if c.name != "unreadable" {
+				return
+			}
+			// Readable again, a start that restores plays the look as the
+			// library had it: no private save got in meanwhile.
+			a.Close()
+			restore := t.TempDir()
+			copyTree(t, "../../examples/fictional/config", restore)
+			b, err := app.New(app.Options{ConfigDir: restore, DataDir: data, Log: slog.New(slog.DiscardHandler)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer b.Close()
+			l, ok := b.Stack.Get("1")
+			if !ok {
+				t.Fatal("the look wasn't restored")
+			}
+			if _, p, _ := b.Current().Engine.Expand(&l); p["color"] != "#ff9a40/c0" {
+				t.Fatalf("restored, the look shows %v", p)
+			}
 		})
 	}
 }
