@@ -37,6 +37,7 @@ var Wire = []any{
 	LookTakeOff{},
 	QuickLight{},
 	ConflictSettle{},
+	Undo{},
 	DimmerRaise{},
 	LooksDescribe{},
 	Why{},
@@ -926,6 +927,11 @@ type CommandReply struct {
 	// says it ("Set Porch back to 60%"); null when there is nothing, and
 	// always without a session.
 	Undo *string `json:"undo"`
+	// UndoStep is the id of the step Undo would now take back, for undo's
+	// step (decision 19); null when there is nothing, and always without a
+	// session. A step keeps its id while it lives (a drag's commands join
+	// it), and no id is used twice within one start of the server.
+	UndoStep *string `json:"undo_step"`
 	// Raised and Also are dimmer.raise's: the dimmers it raised, and the
 	// other looks that raising them lit too.
 	Raised []RaisedDimmer `json:"raised,omitempty"`
@@ -1004,12 +1010,19 @@ type QuickLight struct {
 // ConflictSettle is conflict.settle: a look this screen changed was then
 // changed elsewhere. Keep "theirs" leaves it so, and takes it out of this
 // screen's undo; "mine" puts it back as this screen left it, a step Undo
-// takes back. undo has no fields: it takes back this screen's newest step,
-// and answers "needs_confirm" first when someone else changed what that
-// step touched (send it again with confirm).
+// takes back.
 type ConflictSettle struct {
 	Look string `json:"look"`
 	Keep string `json:"keep" ts:"'theirs' | 'mine'"`
+}
+
+// Undo is undo: take back this screen's newest step, which must be the
+// one Step names (the reply's undo_step the screen was showing at the
+// press; decision 19). When it is not, it is refused as "changed" and
+// nothing changes. It answers "needs_confirm" first when someone else
+// changed what that step covers (send it again with confirm).
+type Undo struct {
+	Step string `json:"step"`
 }
 
 // DimmerRaise is dimmer.raise: one press that raises only the dimmers at
