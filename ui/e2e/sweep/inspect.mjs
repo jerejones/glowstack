@@ -77,7 +77,7 @@ export const THRESHOLDS = Object.freeze({
   overlapShare: 0.25, //     and the share of the smaller box it must cover
   readyStableMs: 300, //     ms a page's structure must hold still before it is first measured
   readyCapMs: 8000, //       ms the sweep waits for that before reporting the screen incomplete
-  proofRounds: 3, //         sentinel rounds before a text's pixels count as unproven and its screen incomplete
+  checkRounds: 3, //         sentinel rounds before a text's pixels count as inconsistent and its screen incomplete
   // where across a text's box to look for something painted behind it
   behindPoints: Object.freeze([Object.freeze([0.5, 0.5]), Object.freeze([0.1, 0.5]), Object.freeze([0.9, 0.5])]),
 });
@@ -478,19 +478,34 @@ export function focusState() {
  * fit (a sideways finding already) the screenshot's pixels no longer line
  * up with the page's, and it returns { shrunk: true } instead.
  *
- * It also pauses every running animation where it stands, so the
- * screenshots proveBehind compares are of one still picture of the page:
- * what is on screen at that moment, nothing jumped to an end or a start.
- * showTexts lets them run again.
+ * It first pauses every running animation where it stands, so the
+ * screenshots checkBehind compares are of one still picture of the page:
+ * what is on screen at that moment. showTexts lets them run again. A CSS
+ * transition still running cannot be held that way: the sentinel's
+ * repaint would replace it, and turning transitions off would end it, so
+ * the backdrop pictured would not be the one a person sees. Then nothing
+ * is changed and it returns { moving: [what, …] } instead, and the screen
+ * is reported incomplete (C3 review 1, M1).
  */
 export function hideTexts() {
   if (window.visualViewport && visualViewport.scale < 1) return { shrunk: true };
+  const running = document.getAnimations().filter((a) => a.playState === 'running');
+  const moving = running.filter((a) => typeof CSSTransition !== 'undefined' && a instanceof CSSTransition);
+  if (moving.length) {
+    return {
+      moving: moving.map((a) => {
+        const e = a.effect?.target;
+        const name = e ? e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\s+/)[0] : '') : 'an element';
+        return `${name} (${a.transitionProperty})`;
+      }),
+    };
+  }
+  window.__sweepPaused = running;
+  for (const a of running) a.pause();
   const style = document.createElement('style');
   style.id = 'sweep-hide';
   style.textContent = `[data-sweep-behind], [data-sweep-behind] * { color: transparent !important; -webkit-text-fill-color: transparent !important; text-shadow: none !important; -webkit-text-stroke: 0 !important; } html, html *, html *::before, html *::after { transition: none !important; }`;
   document.head.append(style);
-  window.__sweepPaused = document.getAnimations().filter((a) => a.playState === 'running');
-  for (const a of window.__sweepPaused) a.pause();
   // Each text's own fragments: one rectangle per line of each of its own
   // text nodes, never one box around them all, so a child element between
   // two of its runs (an inline span with its own background) and the gaps
@@ -527,7 +542,7 @@ export function hideTexts() {
 }
 
 /**
- * The sentinel (see proveBehind). paintSentinel runs in the page: with a
+ * The sentinel (see checkBehind). paintSentinel runs in the page: with a
  * color, everything the page paints is repainted in that one flat color
  * (every box's background and borders, every word, the root), and
  * pictures, canvases and frames are hidden, so every tile under every
@@ -557,24 +572,26 @@ export function showTexts() {
 }
 
 /**
- * proveBehind runs in the page. It is given three PNGs of the visible
+ * checkBehind runs in the page. It is given three PNGs of the visible
  * window, taken in this order: before (the marked texts hidden), sentinel
  * (everything painted in one flat color, paintSentinel) and after (hidden
  * again); the window's size in CSS pixels; and each text's
  * fragments and color. A screenshot can show a picture of the page older
  * than the last change made to it: on the GPU a tile can show what it
  * held before (docs/architecture.md, C3.1). So a text is read only where
- * the three prove the last picture is the page as it now is: the
+ * the three agree as pictures of the page as it now is would: the
  * sentinel picture one flat color over every pixel of its fragments, a
- * color before does not have there (so every tile there was drawn after
- * the page last changed; a filter or an opacity over the words may turn
- * the sentinel into another flat color), and before and after the same
- * there (so after is not the sentinel, nor anything older than it, unless
- * before was too). For each text it returns
- * { proven: false, why } or the lowest contrast its color has over any
+ * color before does not have there (a filter or an opacity over the words
+ * may turn the sentinel into another flat color), and before and after
+ * the same there. A picture that lags behind a change, or shows an older
+ * state, fails one of those. It is a consistency check, not a guarantee:
+ * a fault that shows the same wrong tile in before and after, around a
+ * sentinel drawn correctly, passes it; C3.1 says where that was seen and
+ * how the sweep avoids it. For each text it returns
+ * { consistent: false, why } or the lowest contrast its color has over any
  * pixel of after in its fragments, and that pixel.
  */
-export async function proveBehind({ before, sentinel, after, width, height, items }) {
+export async function checkBehind({ before, sentinel, after, width, height, items }) {
   const decode = async (png) => {
     const img = new Image();
     img.src = 'data:image/png;base64,' + png;
@@ -611,9 +628,9 @@ export async function proveBehind({ before, sentinel, after, width, height, item
     }
     // The sentinel is one flat color there (a filter or an opacity over it
     // may change which), and one the page did not show there before.
-    if (!flat || (sc && was.has((sc[0] << 16) | (sc[1] << 8) | sc[2]))) return { proven: false, why: 'the sentinel was not drawn under it' };
-    if (!same) return { proven: false, why: 'it changed between two pictures of the same page' };
+    if (!flat || (sc && was.has((sc[0] << 16) | (sc[1] << 8) | sc[2]))) return { consistent: false, why: 'the sentinel was not drawn under it' };
+    if (!same) return { consistent: false, why: 'it changed between two pictures of the same page' };
     // The ratio is returned whole: the caller compares, then rounds to show it.
-    return at ? { proven: true, ratio: worst, on: '#' + at.map(hex).join(''), color: '#' + [fg.r, fg.g, fg.b].map(hex).join('') } : null;
+    return at ? { consistent: true, ratio: worst, on: '#' + at.map(hex).join(''), color: '#' + [fg.r, fg.g, fg.b].map(hex).join('') } : null;
   }) };
 }

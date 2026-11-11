@@ -137,6 +137,14 @@ export const PLANTS = {
     expect: { incomplete: EVERYWHERE },
     html: '<p id="paint" style="color: #f0f0f0">Words on a backdrop that never holds still</p><script>let n = 0; (function step() { document.getElementById("paint").style.background = `rgb(0 0 ${n++ % 64})`; requestAnimationFrame(step); })()</script>',
   },
+  midTransition: { // C3 review 1, M1: white words on a backdrop a transition is taking from white to black over ten minutes; at every screen it is still light. The transition cannot be held for the pictures, so the screen is incomplete and the contrast is judged from styles, at the color it has then
+    expect: { contrast: EVERYWHERE, incomplete: EVERYWHERE, motion: REDUCED },
+    html: '<style>.dusk { background: #fff; transition: background-color 600s linear; padding: 8px; } .dusk p { margin: 0; color: #fff; }</style><div class="dusk" id="dusk"><p>White words on a backdrop that darkens slowly</p></div><script>setTimeout(() => { document.getElementById("dusk").style.backgroundColor = "#000"; }, 50)</script>',
+  },
+  midAnimation: { // C3 review 1, M1: the same, by an animation, which is paused where it stands and read from the pixels
+    expect: { contrast: EVERYWHERE, motion: REDUCED },
+    html: '<style>@keyframes dusk { from { background: #fff; } to { background: #000; } } .dusk2 { animation: dusk 600s linear forwards; padding: 8px; } .dusk2 p { margin: 0; color: #fff; }</style><div class="dusk2"><p>White words on a backdrop an animation darkens slowly</p></div>',
+  },
   calm: { // motion that stops under reduced motion, and light that does not
     expect: {}, html: '<p class="calm">Moving words that stop under reduced motion.</p><div data-light><div class="spin" aria-hidden="true"></div></div>',
   },

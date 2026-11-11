@@ -18,7 +18,7 @@
 
 import { availableParallelism } from 'node:os';
 import { launch } from '../launch.mjs';
-import { focusState, hideTexts, inspect, paintSentinel, proveBehind, ready, showTexts, THRESHOLDS as T } from './inspect.mjs';
+import { focusState, hideTexts, inspect, paintSentinel, checkBehind, ready, showTexts, THRESHOLDS as T } from './inspect.mjs';
 
 /**
  * The widths, as plan 3.5 names them, each a fresh load. The phone widths
@@ -108,7 +108,7 @@ async function settle(page) {
   ]));
 }
 
-/** The sentinel colors, one per round of proof: far from each other, so a text on one has a round in another. */
+/** The sentinel colors, one per round of the check: far from each other, so a text on one has a round in another. */
 export const SENTINELS = Object.freeze(['#ff00ff', '#00ffff', '#ffff00']);
 
 /**
@@ -116,34 +116,45 @@ export const SENTINELS = Object.freeze(['#ff00ff', '#00ffff', '#ffff00']);
  * its words. All the texts inspect() marked are made transparent together
  * and the visible window is screenshotted; then they are painted in a
  * sentinel color and screenshotted, and hidden and screenshotted again.
- * A text is read from the last picture only where the three prove it is
- * the page as it now is (proveBehind); one that is not is tried again in
- * the next round, with the next sentinel, against the round before's last
- * picture. Each proven text's color is checked against every pixel its
- * words cover, unrounded. A text still unproven after T.proofRounds makes
- * the screen incomplete and keeps its style estimate: it is never judged
- * from a picture that may be stale. A text that is not read (under an
+ * A text is read from the last picture only where the three agree as a
+ * current picture must (checkBehind, a consistency check: it catches a
+ * picture that lags behind the page or shows an older state, not a fault
+ * that repeats the same wrong tile in all three, C3.1); one where they do
+ * not is tried again in the next round, with the next sentinel, against
+ * the round before's last picture. Each consistent text's color is
+ * checked against every pixel its words cover, unrounded. A text still
+ * inconsistent after T.checkRounds makes the screen incomplete and keeps
+ * its style estimate, and is not read from those pictures. A text that is not read (under an
  * open modal sheet, covered, off the window, or on a page a touch browser
  * shrank to fit) keeps measure.js's style estimate, when it has one. A
  * screenshot of the wrong shape or a failed read is a finding, and the
- * style estimates stand for that screen. Resolves to { low, unproven }.
+ * style estimates stand for that screen. A CSS transition still running
+ * is not ended to take the pictures: the screen is incomplete instead
+ * (hideTexts). Resolves to { low, inconsistent, moving? }.
  */
 async function judgeContrast(page, texts) {
   const low = [];
-  const unproven = [];
+  const inconsistent = [];
   const byStyle = (t, why) => {
     if (t.style && t.style.ratio < t.need) low.push({ el: t.el, text: t.text, need: t.need, px: t.px, from: why, ...t.style, ratio: Math.floor(t.style.ratio * 100) / 100 });
   };
   if (!texts.some((t) => t.read)) {
     for (const t of texts) byStyle(t, 'styles');
-    return { low, unproven };
+    return { low, inconsistent };
   }
   try {
     const hidden = await page.evaluate(hideTexts);
+    if (hidden.moving) {
+      // A transition still running: the words cannot be pictured without
+      // ending it, so the screen is incomplete and keeps its style estimates.
+      await page.evaluate(showTexts);
+      for (const t of texts) byStyle(t, 'styles');
+      return { low, inconsistent, moving: hidden.moving };
+    }
     if (hidden.shrunk || !hidden.any) {
       await page.evaluate(showTexts);
       for (const t of texts) byStyle(t, 'styles');
-      return { low, unproven };
+      return { low, inconsistent };
     }
     const items = texts.map((t, id) => ({ t, rect: t.read ? hidden.rects[id] : null })).filter((x) => x.rect);
     const seen = new Map();
@@ -152,24 +163,24 @@ async function judgeContrast(page, texts) {
       const shot = async () => (await page.screenshot({ caret: 'initial', scale: 'css' })).toString('base64');
       let before = await shot();
       let pending = items;
-      for (let round = 0; round < T.proofRounds && pending.length; round++) {
+      for (let round = 0; round < T.checkRounds && pending.length; round++) {
         const color = SENTINELS[round % SENTINELS.length];
         await page.evaluate(paintSentinel, color);
         const sentinel = await shot();
         await page.evaluate(paintSentinel, null);
         const after = await shot();
-        const read = await page.evaluate(proveBehind, { before, sentinel, after, width: hidden.width, height: hidden.height, items: pending.map((x) => ({ rect: x.rect, fg: x.t.fg })) });
+        const read = await page.evaluate(checkBehind, { before, sentinel, after, width: hidden.width, height: hidden.height, items: pending.map((x) => ({ rect: x.rect, fg: x.t.fg })) });
         if (read.wrong) throw new Error('the screenshot was ' + read.wrong);
         const left = [];
         pending.forEach((x, i) => {
           const r = read.seen[i];
-          if (r && !r.proven) left.push(x);
+          if (r && !r.consistent) left.push(x);
           else seen.set(x.t, r);
         });
         pending = left;
         before = after;
       }
-      for (const x of pending) unproven.push({ el: x.t.el, text: x.t.text });
+      for (const x of pending) inconsistent.push({ el: x.t.el, text: x.t.text });
     } finally {
       await page.evaluate(showTexts);
     }
@@ -183,7 +194,7 @@ async function judgeContrast(page, texts) {
     low.push({ el: 'the page', text: '', need: null, px: null, ratio: null, unread: String(e.message).split('\n')[0].slice(0, 120) });
     for (const t of texts) byStyle(t, 'styles');
   }
-  return { low, unproven };
+  return { low, inconsistent };
 }
 
 /** Runs in the page: puts focus nowhere, before the start of the page or of an open modal sheet, so the next Tab is the first stop. */
@@ -285,11 +296,15 @@ export async function measureLoad(browser, base, route, w, { settings = SETTINGS
       screen.textsRead = screen.texts.filter((t) => t.read).length;
       const judged = await judgeContrast(page, screen.texts);
       screen.contrast = judged.low;
-      // Pixels that could not be proven to be the page as it is are never
+      // Pixels whose pictures did not agree are never
       // read; the screen says so, as one that never rendered does.
-      if (judged.unproven.length) {
-        const names = judged.unproven.slice(0, 3).map((u) => `\`${u.el}\`${u.text ? ' "' + u.text + '"' : ''}`).join(', ');
-        screen.incomplete.push({ why: `the pixels under ${judged.unproven.length} text${judged.unproven.length === 1 ? '' : 's'} were not shown to be the page as it is after ${T.proofRounds} tries (${names}${judged.unproven.length > 3 ? ', …' : ''})` });
+      if (judged.moving) {
+        const n = judged.moving.length;
+        screen.incomplete.push({ why: `${n} transition${n === 1 ? ' was' : 's were'} still running (${judged.moving.slice(0, 3).join(', ')}${n > 3 ? ', …' : ''}), and the pixels under the words cannot be read without ending ${n === 1 ? 'it' : 'them'}; contrast judged from styles` });
+      }
+      if (judged.inconsistent.length) {
+        const names = judged.inconsistent.slice(0, 3).map((u) => `\`${u.el}\`${u.text ? ' "' + u.text + '"' : ''}`).join(', ');
+        screen.incomplete.push({ why: `the pixels under ${judged.inconsistent.length} text${judged.inconsistent.length === 1 ? '' : 's'} did not read the same in three pictures after ${T.checkRounds} tries (${names}${judged.inconsistent.length > 3 ? ', …' : ''})` });
       }
       delete screen.texts;
       const stops = await walk();

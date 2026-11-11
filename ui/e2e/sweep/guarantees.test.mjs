@@ -47,3 +47,19 @@ test('every row expects real checks at real screens', () => {
   }
   assert.equal(EVERYWHERE.length, 30, 'four widths in four settings, six edges in two, two loads from the start');
 });
+
+// C3 review 1, S1: the sentinel check shows that three pictures agree;
+// it does not prove that the pixels are the page as it is (a GPU fault
+// can repeat the same wrong tile in each, docs/architecture.md, C3.1).
+// The docs say what it shows and claim no more, here and in the code.
+test('the sentinel check is described as a consistency check, not as a proof of current pixels', () => {
+  const c31 = doc.slice(doc.indexOf('- **C3.1.'), doc.indexOf('\n- **', doc.indexOf('- **C3.1.') + 1));
+  const code = ['inspect.mjs', 'sweep.mjs'].map((f) => readFileSync(new URL('./' + f, import.meta.url), 'utf8')).join('\n');
+  const overclaims = /proven current|proven to be the page|proves? (that )?the last (picture|screenshot)|proof|never from one that may be stale|never judged\s+(?:\*\s+)?from a picture that may be stale/i;
+  for (const [where, text] of [['F4c.2', section], ['C3.1', c31], ['the sweep\'s code', code]]) {
+    const m = overclaims.exec(text);
+    assert.equal(m, null, `${where} claims more than the check shows: "${m?.[0]}"`);
+  }
+  assert.match(section, /consistency check/, 'F4c.2 names it a consistency check');
+  assert.match(c31, /consistency check/, 'C3.1 names it a consistency check');
+});
