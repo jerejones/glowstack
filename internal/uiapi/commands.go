@@ -55,6 +55,9 @@ type command struct {
 	// screen is set for commands that need a session: undo, and the ones
 	// about this screen's own try-on.
 	screen bool
+	// data is set for commands that may write the data folder's files
+	// (place.*, controller.mark_off, and undo, which may take one back).
+	data bool
 }
 
 // commandTable is every command by name; set in init, since the commands
@@ -68,13 +71,13 @@ func init() {
 		"quick_light":         {args: func() any { return &QuickLight{} }, run: quickLight},
 		"dimmer.set":          {args: func() any { return &DimmerSet{} }, run: dimmerSet},
 		"dimmer.raise":        {args: func() any { return &DimmerRaise{} }, run: dimmerRaise},
-		"undo":                {args: func() any { return &struct{}{} }, run: undoRun, screen: true},
+		"undo":                {args: func() any { return &struct{}{} }, run: undoRun, screen: true, data: true},
 		"conflict.settle":     {args: func() any { return &ConflictSettle{} }, run: conflictSettle, screen: true},
-		"place.rename":        {args: func() any { return &PlaceRename{} }, run: placeRename},
-		"place.move":          {args: func() any { return &PlaceMove{} }, run: placeMove},
-		"place.group":         {args: func() any { return &PlaceGroupSet{} }, run: placeGroup},
-		"place.ungroup":       {args: func() any { return &PlaceUngroup{} }, run: placeUngroup},
-		"controller.mark_off": {args: func() any { return &ControllerMarkOff{} }, run: controllerMarkOff},
+		"place.rename":        {args: func() any { return &PlaceRename{} }, run: placeRename, data: true},
+		"place.move":          {args: func() any { return &PlaceMove{} }, run: placeMove, data: true},
+		"place.group":         {args: func() any { return &PlaceGroupSet{} }, run: placeGroup, data: true},
+		"place.ungroup":       {args: func() any { return &PlaceUngroup{} }, run: placeUngroup, data: true},
+		"controller.mark_off": {args: func() any { return &ControllerMarkOff{} }, run: controllerMarkOff, data: true},
 	}
 }
 
@@ -102,13 +105,13 @@ type run struct {
 	after func()
 	// noUndo is set by a command whose changes are not to be undone.
 	noUndo bool
-	// places, when set, is the places overlay to write once the house
-	// transaction commits (E7), with its sentence and the ids it names.
+	// places, when set, is the places overlay to write inside the house
+	// transaction (E7), with its sentence and the ids it names.
 	places     *config.Places
 	placesText string
 	placesIDs  []string
-	// marks are the "expected to be off" marks to set once it commits
-	// (E5), by controller id.
+	// marks are the "expected to be off" marks to set inside it (E5), by
+	// controller id.
 	marks     map[string]bool
 	marksText string
 }
@@ -271,20 +274,47 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	}
 
 	// 2 and 3. Change the house as one, committed at the deadline or not
-	// at all.
+	// at all. A command that may write the data folder's files (the places
+	// overlay, the marks) holds off reloads and other data writes for the
+	// whole transaction, and writes them inside it, after its deadline is
+	// checked: if anything after that refuses, they are put back, so the
+	// house and the files change together or not at all (decision E7.2).
+	if cmd.data {
+		defer u.app.LockData()()
+	}
 	var out CommandReply
 	var said *ErrorDetail
+	var rollback, tell []func()
 	err := u.app.Change(x.guard, func(h *app.House) error {
 		x.h = h
 		out, said = cmd.run(x, args)
 		if said != nil {
 			return errRefused
 		}
-		// A change kept in the data folder is made just after the commit;
-		// its deadline is checked here, with the house's.
 		if x.places != nil || x.marks != nil {
 			if err := x.guard(); err != nil {
 				return err
+			}
+			if hold := persisting.Load(); hold != nil {
+				(*hold)(name)
+			}
+			if x.places != nil {
+				undo, told, err := u.app.WritePlaces(*x.places)
+				if err != nil {
+					said = notSaved(err)
+					return errRefused
+				}
+				rollback = append(rollback, undo)
+				tell = append(tell, func() { told(x.by, x.placesText, x.placesIDs) })
+			}
+			if x.marks != nil {
+				undo, told, err := u.health.writeMarks(x.marks)
+				if err != nil {
+					said = notSaved(err)
+					return errRefused
+				}
+				rollback = append(rollback, undo)
+				tell = append(tell, func() { told(x.by, x.marksText) })
 			}
 		}
 		if hold := committing.Load(); hold != nil {
@@ -292,6 +322,11 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		}
 		return nil
 	})
+	if err != nil {
+		for i := len(rollback) - 1; i >= 0; i-- {
+			rollback[i]()
+		}
+	}
 	switch {
 	case said != nil:
 		return nil, said
@@ -300,19 +335,8 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	case err != nil:
 		return nil, &ErrorDetail{Code: "bad_request", Text: "That can't be done: " + err.Error() + "."}
 	}
-
-	// The data folder's part: the places overlay (a reload follows, so
-	// every screen reads it) and the marks. Nothing else in the house
-	// changed for these commands, so a failure here leaves all as it was.
-	if x.places != nil {
-		if err := u.app.SetPlaces(x.by, x.placesText, x.placesIDs, *x.places); err != nil {
-			return nil, &ErrorDetail{Code: "not_saved", Text: "That couldn't be saved (" + err.Error() + "), so nothing changed."}
-		}
-	}
-	if x.marks != nil {
-		if err := u.health.setMarks(x.by, x.marksText, x.marks); err != nil {
-			return nil, &ErrorDetail{Code: "not_saved", Text: "That couldn't be saved (" + err.Error() + "), so nothing changed."}
-		}
+	for _, t := range tell {
+		t()
 	}
 
 	// 4. Record, from the same result.
@@ -359,7 +383,21 @@ var errRefused = errors.New("refused")
 // admitted and committing, when set (tests), are told of each command
 // after the gate let it through, and inside its transaction just before
 // the commit: a test holds a command there, as a slow server would.
-var admitted, committing atomic.Pointer[func(command string)]
+var admitted, committing, persisting atomic.Pointer[func(command string)]
+
+// notSaved is the refusal for a data-folder write that could not be made.
+func notSaved(err error) *ErrorDetail {
+	e := &ErrorDetail{Code: "not_saved", Text: "That couldn't be saved (" + err.Error() + "), so nothing changed."}
+	switch {
+	case errors.Is(err, app.ErrPlacesChanged):
+		e.Code, e.Fix = "places_changed", "Reload the config to read places.yaml again, then try again."
+	case errors.Is(err, app.ErrPlacesUnreadable):
+		e.Code, e.Fix = "places_unreadable", "Fix or remove places.yaml in the data folder, then reload the config."
+	case errors.Is(err, app.ErrPlacesShadow):
+		e.Code = "id_taken"
+	}
+	return e
+}
 
 // decodeStrict decodes fields into v, refusing a field v has none for.
 func decodeStrict(fields map[string]json.RawMessage, v any) error {

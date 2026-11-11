@@ -106,7 +106,7 @@ func lookChange(x *run, a any) (CommandReply, *ErrorDetail) {
 				next.AddArea(id)
 			}
 		}
-		if bad := x.u.checkPlace(eng, cur, next, c.Place, c.Add); bad != nil {
+		if bad := x.u.checkPlace(eng, cur, next, c.Place, adds); bad != nil {
 			return CommandReply{}, bad
 		}
 	}
@@ -267,8 +267,8 @@ func (x *run) until(lt *LifetimeSet) (time.Time, *ErrorDetail) {
 // lights, because it is inside a place the look was taken off ("except
 // always wins"). next is cur with the new place; set or add is what was
 // asked.
-func (u *ui) checkPlace(eng *engine.Engine, cur, next stack.Layer, set *PlaceSet, add string) *ErrorDetail {
-	asked := []string{add}
+func (u *ui) checkPlace(eng *engine.Engine, cur, next stack.Layer, set *PlaceSet, adds []string) *ErrorDetail {
+	asked := adds // a group added is each of its places (review 1, M6)
 	if set != nil {
 		asked = set.Targets
 	}

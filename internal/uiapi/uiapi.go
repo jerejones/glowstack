@@ -118,6 +118,12 @@ func Mount(opts Options) httpserver.Mount {
 		u.hub.reread = u.power.request
 		u.hub.everySecond = u.health.sample
 		u.power.request()
+		// What presence lists: the history's recent sources, then each
+		// change as it is recorded.
+		for _, e := range a.Journal.After(a.Clock.Now().Add(-presenceFor)) {
+			u.others.note(e)
+		}
+		a.Journal.OnRecord(u.others.note)
 		u.hub.listen(a)
 		u.register(s)
 		s.Go(u.hub.run)
@@ -150,6 +156,7 @@ type ui struct {
 	memory   commandMemory
 	power    *powerSampler // what the power limit lets through (E3b)
 	health   *healthModel  // the health topic's readings and the marks (E5)
+	others   others        // who else changed something lately (presence)
 }
 
 func (u *ui) register(s *httpserver.Server) {

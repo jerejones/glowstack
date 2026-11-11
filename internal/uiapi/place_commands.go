@@ -12,7 +12,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/layout"
 	"github.com/jerejones/glowstack/internal/names"
 )
@@ -30,9 +29,16 @@ const maxPlaceName = 40
 // in order: a command that puts a look on a group puts it on the group's
 // places, so the look keeps them when the group changes (E7.4).
 func (u *ui) expand(ids []string) []string {
-	p := u.app.Current().Config.Places
+	v := u.app.Current()
+	p := v.Config.Places
 	var out []string
 	for _, id := range ids {
+		// An id the layout knows is the config's, whatever the overlay
+		// says (review 1, M2): it is never sent to other lights.
+		if _, area := v.Layout.Area(id); area {
+			out = append(out, id)
+			continue
+		}
 		if g := p.Group(id); g != nil && strings.HasPrefix(id, GroupPrefix) {
 			out = append(out, g.Places...)
 			continue
@@ -40,84 +46,6 @@ func (u *ui) expand(ids []string) []string {
 		out = append(out, id)
 	}
 	return out
-}
-
-// placesItem is a change to the places overlay a step made: the ids it
-// touched, and the overlay before and after.
-type placesItem struct {
-	ids           []string
-	before, after config.Places
-	text          string // what undoing it does: "Rename Rail back to Porch rail"
-}
-
-// touched is the part of p the item's ids name: their names and groups,
-// and the order of those ids.
-func (it *placesItem) touched(p config.Places) any {
-	type part struct {
-		Names  map[string]string
-		Groups []config.PlaceGroup
-		Order  [3][]string
-	}
-	var out part
-	out.Names = map[string]string{}
-	for _, id := range it.ids {
-		if n, ok := p.Names[id]; ok {
-			out.Names[id] = n
-		}
-		if g := p.Group(id); g != nil {
-			out.Groups = append(out.Groups, *g)
-		}
-	}
-	for k, list := range [3][]string{p.Order.Zones, p.Order.Places, p.Order.Groups} {
-		for _, id := range list {
-			if slices.Contains(it.ids, id) {
-				out.Order[k] = append(out.Order[k], id)
-			}
-		}
-	}
-	return out
-}
-
-// restore is cur with the item's ids put back as before: their names,
-// their groups, and the order as it was before.
-func (it *placesItem) restore(cur config.Places) config.Places {
-	out := cur.Clone()
-	for _, id := range it.ids {
-		if n, ok := it.before.Names[id]; ok {
-			if out.Names == nil {
-				out.Names = map[string]string{}
-			}
-			out.Names[id] = n
-		} else {
-			delete(out.Names, id)
-		}
-		was := it.before.Group(id)
-		i := slices.IndexFunc(out.Groups, func(g config.PlaceGroup) bool { return g.ID == id })
-		switch {
-		case was != nil && i >= 0:
-			out.Groups[i] = config.PlaceGroup{ID: id, Places: slices.Clone(was.Places)}
-		case was != nil:
-			out.Groups = append(out.Groups, config.PlaceGroup{ID: id, Places: slices.Clone(was.Places)})
-		case i >= 0:
-			out.Groups = slices.Delete(out.Groups, i, i+1)
-		}
-	}
-	if !reflect.DeepEqual(it.before.Order, it.after.Order) {
-		out.Order = it.before.Clone().Order
-	}
-	if len(out.Names) == 0 {
-		out.Names = nil
-	}
-	return out
-}
-
-// stagePlaces makes next the overlay once the command commits, and records
-// the step's inverse.
-func (x *run) stagePlaces(ids []string, next config.Places, undoText, text string) {
-	cur := x.u.app.Current().Config.Places
-	x.places = &next
-	x.placesText, x.placesIDs = text, ids
-	x.undo = append(x.undo, undoItem{places: &placesItem{ids: ids, before: cur.Clone(), after: next.Clone(), text: undoText}})
 }
 
 // site is the site document now.
@@ -217,16 +145,11 @@ func placeRename(x *run, a any) (CommandReply, *ErrorDetail) {
 		return CommandReply{}, &ErrorDetail{Code: "not_renamed", Text: "Everything is always called Everything."}
 	}
 	name := strings.TrimSpace(c.Name)
-	cur := x.u.app.Current().Config.Places
-	next := cur.Clone()
-	if next.Names == nil {
-		next.Names = map[string]string{}
-	}
+	value := name
 	if name == "" {
-		if _, ok := cur.Names[id]; !ok || strings.HasPrefix(id, GroupPrefix) {
+		if _, ok := x.overlay().Names[id]; !ok || strings.HasPrefix(id, GroupPrefix) {
 			return CommandReply{}, &ErrorDetail{Code: "not_renamed", Text: old + " already has the config's name."}
 		}
-		delete(next.Names, id)
 	} else {
 		if bad := checkName(s, id, name, st != nil); bad != nil {
 			return CommandReply{}, bad
@@ -234,16 +157,13 @@ func placeRename(x *run, a any) (CommandReply, *ErrorDetail) {
 		if name == old {
 			return CommandReply{IDs: []string{id}, Text: old + " is already called that."}, nil
 		}
-		next.Names[id] = name
 		if name == configName {
-			delete(next.Names, id) // its config name again
+			value = "" // its config name again
 		}
 	}
-	if len(next.Names) == 0 {
-		next.Names = nil
-	}
 	text := fmt.Sprintf("%s renamed %s to %s", x.by.Name(), old, cmpOr(name, "its name in the config files"))
-	x.stagePlaces([]string{id}, next, "Rename "+cmpOr(name, "it")+" back to "+old, text)
+	x.change("name/"+id, nil, value, "Rename "+cmpOr(name, "it")+" back to "+old)
+	x.placesText = text
 	return CommandReply{IDs: []string{id}, Text: text}, nil
 }
 
@@ -283,16 +203,16 @@ func siblingIDs(s *Site, id string) ([]string, *ErrorDetail) {
 		return out, nil
 	case st != nil || p == nil:
 		return nil, &ErrorDetail{Code: "not_moved", Text: "A strip's order is the config's.", Fix: "Move the place it is in."}
-	case p.Everything:
-		return nil, &ErrorDetail{Code: "not_moved", Text: "Everything is always first."}
-	case len(p.Partial) > 0:
-		return nil, &ErrorDetail{Code: "not_moved", Text: "A part of a strip is listed after its zone's columns."}
-	case p.Zone != "":
+	case p.Zone != "": // a zone moves among the zones, even one that is everything
 		var out []string
 		for _, z := range s.Zones {
 			out = append(out, z.Place)
 		}
 		return out, nil
+	case p.Everything:
+		return nil, &ErrorDetail{Code: "not_moved", Text: "Everything is always first."}
+	case len(p.Partial) > 0:
+		return nil, &ErrorDetail{Code: "not_moved", Text: "A part of a strip is listed after its zone's columns."}
 	}
 	var out []string
 	for _, q := range s.Places {
@@ -329,33 +249,30 @@ func placeMove(x *run, a any) (CommandReply, *ErrorDetail) {
 	if slices.Equal(order, sib) {
 		return CommandReply{IDs: []string{c.Place}, Text: x.u.app.PlaceWord(c.Place) + " is already there."}, nil
 	}
-	cur := x.u.app.Current().Config.Places
-	next := cur.Clone()
 	// The order is kept by kind; a zone by its zone's id.
-	keys := order
-	list := &next.Order.Places
-	switch kind {
-	case kindGroup:
-		list = &next.Order.Groups
-	case kindZone:
-		list = &next.Order.Zones
-		keys = make([]string, len(order))
-		for i, id := range order {
+	keys, scope := order, sib
+	if kind == kindZone {
+		zoneOf := func(place string) string {
 			for _, z := range s.Zones {
-				if z.Place == id {
-					keys[i] = z.ID
+				if z.Place == place {
+					return z.ID
 				}
 			}
+			return place
+		}
+		keys, scope = make([]string, len(order)), make([]string, len(sib))
+		for i := range order {
+			keys[i], scope[i] = zoneOf(order[i]), zoneOf(sib[i])
 		}
 	}
-	*list = keys
 	name := x.u.app.PlaceWord(c.Place)
 	where := "last"
 	if c.Before != "" {
 		where = "before " + x.u.app.PlaceWord(c.Before)
 	}
 	text := fmt.Sprintf("%s moved %s %s", x.by.Name(), name, where)
-	x.stagePlaces(slices.Concat(sib, keys), next, "Move "+name+" back", text)
+	x.change(orderKey(kind, scope), scope, keys, "Move "+name+" back")
+	x.placesText = text
 	return CommandReply{IDs: []string{c.Place}, Text: text}, nil
 }
 
@@ -364,8 +281,6 @@ func placeMove(x *run, a any) (CommandReply, *ErrorDetail) {
 func placeGroup(x *run, a any) (CommandReply, *ErrorDetail) {
 	c := a.(*PlaceGroupSet)
 	s := x.site()
-	cur := x.u.app.Current().Config.Places
-	next := cur.Clone()
 	id, name := c.Group, strings.TrimSpace(c.Name)
 	if id != "" {
 		_, g, _ := findPlace(s, id)
@@ -384,32 +299,28 @@ func placeGroup(x *run, a any) (CommandReply, *ErrorDetail) {
 	if bad != nil {
 		return CommandReply{}, bad
 	}
-	verb := "changed the group"
+	verb, undo := "changed the group", "Change "+name+" back"
 	if id == "" {
-		id, verb = newGroupID(cur, name), "made the group"
-		next.Groups = append(next.Groups, config.PlaceGroup{ID: id, Places: places})
-	} else {
-		i := slices.IndexFunc(next.Groups, func(g config.PlaceGroup) bool { return g.ID == id })
-		if slices.Equal(next.Groups[i].Places, places) && cur.Names[id] == name {
-			return CommandReply{IDs: []string{id}, Text: name + " is already that."}, nil
+		id, verb, undo = x.newGroupID(name), "made the group", "Delete the group "+name
+	}
+	changed := x.change("group/"+id, nil, places, undo)
+	if x.change("name/"+id, nil, name, cmpIf(!changed, undo)) || changed {
+		words := make([]string, len(places))
+		for i, p := range places {
+			words[i] = x.u.app.PlaceWord(p)
 		}
-		next.Groups[i].Places = places
+		x.placesText = fmt.Sprintf("%s %s %s: %s", x.by.Name(), verb, name, strings.Join(words, ", "))
+		return CommandReply{IDs: []string{id}, Text: x.placesText}, nil
 	}
-	if next.Names == nil {
-		next.Names = map[string]string{}
+	return CommandReply{IDs: []string{id}, Text: name + " is already that."}, nil
+}
+
+// cmpIf is s when ok, else "".
+func cmpIf(ok bool, s string) string {
+	if ok {
+		return s
 	}
-	next.Names[id] = name
-	words := make([]string, len(places))
-	for i, p := range places {
-		words[i] = x.u.app.PlaceWord(p)
-	}
-	text := fmt.Sprintf("%s %s %s: %s", x.by.Name(), verb, name, strings.Join(words, ", "))
-	undo := "Change " + name + " back"
-	if verb == "made the group" {
-		undo = "Delete the group " + name
-	}
-	x.stagePlaces([]string{id}, next, undo, text)
-	return CommandReply{IDs: []string{id}, Text: text}, nil
+	return ""
 }
 
 // groupPlaces checks a group's places (the design's three reasons Save is
@@ -463,8 +374,11 @@ func (x *run) groupPlaces(s *Site, self string, ids []string) ([]string, *ErrorD
 	return out, nil
 }
 
-// newGroupID is an id for a new group named name, not yet used.
-func newGroupID(p config.Places, name string) string {
+// newGroupID is an id for a new group named name that nothing has: not
+// a group or a name here, and not anything the layout knows (an area, a
+// strip's or a controller's own id), so a group never takes the meaning
+// of something the config defines (review 1, M2).
+func (x *run) newGroupID(name string) string {
 	var b strings.Builder
 	for _, r := range strings.ToLower(name) {
 		switch {
@@ -474,9 +388,14 @@ func newGroupID(p config.Places, name string) string {
 			b.WriteByte('-')
 		}
 	}
+	p, l := x.overlay(), x.u.app.Current().Layout
+	taken := func(id string) bool {
+		_, area := l.Area(id)
+		return p.Group(id) != nil || p.Names[id] != "" || area
+	}
 	base := GroupPrefix + cmpOr(strings.Trim(b.String(), "-"), "group")
 	id := base
-	for n := 2; p.Group(id) != nil || p.Names[id] != ""; n++ {
+	for n := 2; taken(id); n++ {
 		id = base + "-" + strconv.Itoa(n)
 	}
 	return id
@@ -493,26 +412,14 @@ func placeUngroup(x *run, a any) (CommandReply, *ErrorDetail) {
 	if g.Config {
 		return CommandReply{}, &ErrorDetail{Code: "from_config", Text: "It comes from the config files, so it is deleted there."}
 	}
-	cur := x.u.app.Current().Config.Places
-	next := cur.Clone()
-	next.Groups = slices.DeleteFunc(next.Groups, func(gr config.PlaceGroup) bool { return gr.ID == c.Group })
-	delete(next.Names, c.Group)
-	next.Order.Groups = slices.DeleteFunc(next.Order.Groups, func(id string) bool { return id == c.Group })
-	if len(next.Names) == 0 {
-		next.Names = nil
+	var all []string
+	for _, gr := range x.site().Groups {
+		all = append(all, gr.ID)
 	}
-	text := fmt.Sprintf("%s deleted the group %s", x.by.Name(), g.Name)
-	x.stagePlaces([]string{c.Group}, next, "Bring back the group "+g.Name, text)
-	return CommandReply{IDs: []string{c.Group}, Text: text}, nil
-}
-
-// undoPlaces stages the inverse of a places item for undo: it judges
-// whether someone else changed what the step touched (a conflict) and
-// returns the overlay to write.
-func (u *ui) undoPlaces(it *placesItem, cur config.Places) (next config.Places, changed, conflict bool) {
-	if reflect.DeepEqual(it.touched(cur), it.touched(it.before)) {
-		return cur, false, false
-	}
-	conflict = !reflect.DeepEqual(it.touched(cur), it.touched(it.after))
-	return it.restore(cur), true, conflict
+	order := slices.DeleteFunc(slices.Clone(x.valueOf("order/groups", all).([]string)), func(id string) bool { return id == c.Group })
+	x.change("group/"+c.Group, nil, []string(nil), "Bring back the group "+g.Name)
+	x.change("name/"+c.Group, nil, "", "")
+	x.change("order/groups", all, order, "")
+	x.placesText = fmt.Sprintf("%s deleted the group %s", x.by.Name(), g.Name)
+	return CommandReply{IDs: []string{c.Group}, Text: x.placesText}, nil
 }

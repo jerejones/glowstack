@@ -157,6 +157,7 @@ func New(opts Options) (*App, error) {
 	if a.Layout, err = layout.Build(a.Config); err != nil {
 		return nil, err
 	}
+	keepPlaces(a.Config, a.Layout, a.Log.Warn)
 	if a.Mappings, err = layout.SolveMappings(a.Layout, a.Config); err != nil {
 		return nil, err
 	}

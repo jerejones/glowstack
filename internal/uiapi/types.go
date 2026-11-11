@@ -633,7 +633,9 @@ type ControllerFrames struct {
 	Dropped uint64 `json:"dropped"`
 }
 
-// LastFigures are a controller's figures from when it last answered.
+// LastFigures are a controller's figures from when it last answered: At
+// is the time of that check (Glowstack does not know it answered later),
+// and the figures are what was sent in the second after it.
 type LastFigures struct {
 	At    time.Time       `json:"at"`
 	Power *ControllerDraw `json:"power"`

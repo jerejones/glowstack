@@ -104,6 +104,7 @@ func (a *App) reloadPreserving(by journal.By, preserve []string) (*ReloadResult,
 	if err != nil {
 		return nil, err
 	}
+	keepPlaces(cfg, lay, a.Log.Warn)
 	ms, err := layout.SolveMappings(lay, cfg)
 	if err != nil {
 		return nil, err

@@ -1372,8 +1372,11 @@ Numbered by slice, so slices built side by side never collide.
   neither as the step left it nor as it was) is a conflict, judged by the
   value alone, never by who changed the look last (this screen changing
   another value later hides nothing); for a look the step put on, its
-  values as this screen left them, not another hand's in between:
-  `needs_confirm`, and confirmed, it is put back as it was. Anything else
+  values as this screen left them, not another hand's in between. A
+  value someone else set between two of a group's commands is contested
+  (the group's next command finds it changed), and undo asks before
+  taking it back past their value, on a look that is on or one the group
+  then took off: `needs_confirm`, and confirmed, it is put back as it was. Anything else
   another hand changed on the same look is left as they made it. A look
   someone else took off is left off. Order is not compared.
 - **F5a.13. What "never late" means.** It is the hub's own deadline at

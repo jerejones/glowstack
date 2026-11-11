@@ -43,6 +43,15 @@ func (d Dir) Write(name string, data []byte) error {
 	return WriteFileAtomic(filepath.Join(string(d), name), data, 0o644)
 }
 
+// Remove removes a file; one that is not there is not an error.
+func (d Dir) Remove(name string) error {
+	err := os.Remove(filepath.Join(string(d), name))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
 // WriteFileAtomic writes data to a temp file next to path, syncs it and
 // renames it over path, then syncs the folder so the rename is durable.
 func WriteFileAtomic(path string, data []byte, perm fs.FileMode) (err error) {

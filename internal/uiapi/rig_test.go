@@ -45,6 +45,7 @@ type rig struct {
 	wled  map[string]string           // zone → device address
 	log   *logRecorder
 	stop  func()
+	data  string // the data folder
 }
 
 type rigOptions struct {
@@ -70,7 +71,7 @@ func newRig(t *testing.T, o rigOptions) *rig {
 		o.data = t.TempDir()
 		copyTree(t, filepath.Join(dir, "data"), o.data)
 	}
-	r := &rig{t: t, log: &logRecorder{}, wled: map[string]string{}}
+	r := &rig{t: t, log: &logRecorder{}, wled: map[string]string{}, data: o.data}
 	srv := httpserver.New("127.0.0.1:0", api.Mount, mapview.Mount(mapview.Options{}), Mount(Options{Practice: true}))
 	services := append([]app.Service{srv.Service()}, o.services...)
 	if o.wled {
@@ -433,3 +434,6 @@ func (c *client) pongFor(n uint64) PongMessage {
 	})
 	return p
 }
+
+// dataFile is a file's path in the rig's data folder.
+func (r *rig) dataFile(name string) string { return filepath.Join(r.data, name) }

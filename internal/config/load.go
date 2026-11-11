@@ -73,6 +73,12 @@ type Config struct {
 	// kept by the app (slice E7). Load does not check it against the
 	// areas; a reader skips an id that no longer names a place.
 	Places Places
+	// PlacesRead is places.yaml's bytes as Load read them (nil: there was
+	// no file), so a write can tell that the file changed on disk since.
+	// PlacesErr is why it does not load: the overlay is then empty, the
+	// file is never written over, and the config loads all the same.
+	PlacesRead []byte
+	PlacesErr  error
 	// Warnings are problems that don't stop the config loading, e.g.
 	// anchors measured when a run had a different length. The layout
 	// solver passes them on in Layout.Warnings.
@@ -109,7 +115,6 @@ func Load(dir, dataDir string) (*Config, error) {
 	var palettes PalettesFile
 	var presets, saved PresetsFile
 	var anchors AnchorsFile
-	var places PlacesFile
 	load(dir, SettingsFileName, false, &settings)
 	load(dir, ControllersFileName, true, &controllers)
 	load(dir, LayoutFileName, true, &layout)
@@ -119,7 +124,6 @@ func Load(dir, dataDir string) (*Config, error) {
 	load(dir, PresetsFileName, false, &presets)
 	load(dataDir, AnchorsFileName, false, &anchors)
 	load(dataDir, SavedPresetsFileName, false, &saved)
-	load(dataDir, PlacesFileName, false, &places)
 	if len(errs) > 0 {
 		return nil, errs
 	}
@@ -141,7 +145,7 @@ func Load(dir, dataDir string) (*Config, error) {
 	c.Shows = presets.Shows
 	c.Anchors = anchors.Anchors
 	c.Ends, c.Gaps, c.MeasuredDead = anchors.Ends, anchors.Gaps, anchors.Dead
-	c.Places = places.Places
+	c.loadPlaces()
 	if err := c.resolve(); err != nil {
 		return nil, err
 	}

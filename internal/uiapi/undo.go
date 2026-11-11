@@ -54,28 +54,33 @@ type undoItem struct {
 	fields map[string]fieldChange
 	// after is the look as the step left it; nil when it took it off.
 	after *stack.Layer
+	// was, for a change, is the look just before it: how a group's next
+	// command found it, to see another hand's change in between (merge).
+	was *stack.Layer
+	// contested is set when another hand changed this look between two of
+	// the group's commands (for a look the step put on).
+	contested bool
 
 	dimmer *dimmerItem
-	// places is a change to the places overlay (E7); mark a change to a
-	// controller's "expected to be off" mark (E5).
-	places *placesItem
-	mark   *markItem
+	// value is a value kept in the data folder: one of the places
+	// overlay's (E7) or a controller's mark (E5), undone as a look's
+	// values are (values.go).
+	value *valueItem
 }
 
-// markItem is a mark a step set or took off.
-type markItem struct {
-	controller    string
-	before, after bool
+// fieldChange is one value a step set. contested is set when another hand
+// set it between two of the group's commands: undo then asks first.
+type fieldChange struct {
+	before, after any
+	contested     bool
 }
-
-// fieldChange is one value a step set.
-type fieldChange struct{ before, after any }
 
 // dimmerItem is a dimmer a step set: its zone ("" for the whole house), the
 // level it had before and the level the step left it at.
 type dimmerItem struct {
 	zone          string
 	before, after float64
+	contested     bool // another hand set it between two of the group's commands
 }
 
 // key names what an item changed, so a group's changes to one thing are
@@ -84,10 +89,8 @@ func (i undoItem) key() string {
 	switch {
 	case i.dimmer != nil:
 		return "dimmer/" + i.dimmer.zone
-	case i.places != nil:
-		return "places"
-	case i.mark != nil:
-		return "mark/" + i.mark.controller
+	case i.value != nil:
+		return "value/" + i.value.key
 	}
 	return "look/" + i.look
 }
@@ -186,7 +189,7 @@ func setValue(l *stack.Layer, key string, v any) {
 
 // edited is the undo item for a change of a look from was to now.
 func edited(was, now stack.Layer) undoItem {
-	it := undoItem{look: now.ID, after: &now, fields: map[string]fieldChange{}}
+	it := undoItem{look: now.ID, after: &now, was: &was, fields: map[string]fieldChange{}}
 	for _, k := range fieldKeys(was, now) {
 		it.fields[k] = fieldChange{before: value(was, k), after: value(now, k)}
 	}
@@ -201,23 +204,42 @@ func putOn(l stack.Layer) undoItem { return undoItem{look: l.ID, putOn: true, af
 
 // merge adds a later change of the same group to the item: what it was
 // before the group stays, and what it is now follows.
+//
+// How the later command found the thing is compared with how the group
+// left it: a value someone else set in between is contested, and undo
+// asks before taking it back past their value.
 func (i *undoItem) merge(later undoItem) {
 	switch {
 	case i.dimmer != nil:
+		if later.dimmer.before != i.dimmer.after {
+			i.dimmer.contested = true
+		}
 		i.dimmer.after = later.dimmer.after
 		return
-	case i.places != nil:
-		p := later.places
-		for _, id := range p.ids {
-			if !slices.Contains(i.places.ids, id) {
-				i.places.ids = append(i.places.ids, id)
+	case i.value != nil:
+		if !sameValue(later.value.before, i.value.after) {
+			i.value.contested = true
+		}
+		i.value.after = later.value.after
+		if i.value.text == "" {
+			i.value.text = later.value.text
+		}
+		return
+	}
+	found := later.was
+	if later.off != nil {
+		found = &later.off.Layer
+	}
+	if found != nil && i.after != nil {
+		for k, c := range i.fields {
+			if !reflect.DeepEqual(value(*found, k), c.after) {
+				c.contested = true
+				i.fields[k] = c
 			}
 		}
-		i.places.after = p.after
-		return
-	case i.mark != nil:
-		i.mark.after = later.mark.after
-		return
+		if i.putOn && !sameLook(*found, *i.after) {
+			i.contested = true
+		}
 	}
 	if later.off != nil {
 		i.off, i.after = later.off, nil
@@ -249,6 +271,7 @@ func (i *undoItem) merge(later undoItem) {
 	for k, c := range later.fields {
 		if old, ok := i.fields[k]; ok {
 			c.before = old.before
+			c.contested = c.contested || old.contested
 		}
 		i.fields[k] = c
 	}
@@ -345,15 +368,8 @@ func (u *ui) stepText(step *undoStep) string {
 }
 
 func (u *ui) itemText(it undoItem) string {
-	if p := it.places; p != nil {
-		return p.text
-	}
-	if m := it.mark; m != nil {
-		name := u.controllerName(m.controller)
-		if m.before {
-			return "Mark " + name + " as expected to be off again"
-		}
-		return "Take the mark off " + name
+	if v := it.value; v != nil {
+		return v.text
 	}
 	if d := it.dimmer; d != nil {
 		return fmt.Sprintf("Set %s back to %s", u.dimmerName(d.zone), percentText(d.before))
@@ -401,36 +417,17 @@ func undoRun(x *run, _ any) (CommandReply, *ErrorDetail) {
 	var conflicts, left []string
 	// First everything is read and judged, then changed.
 	for _, it := range step.items {
-		if p := it.places; p != nil {
-			cur := x.u.app.Current().Config.Places
-			if x.places != nil {
-				cur = *x.places
-			}
-			next, changed, conflict := x.u.undoPlaces(p, cur)
-			if conflict {
-				conflicts = append(conflicts, "the places were changed")
-			}
-			if changed {
-				x.places, x.placesIDs = &next, append(x.placesIDs, p.ids...)
-				acts = append(acts, action{id: p.ids[0], do: func() error { return nil }})
-			}
-			continue
-		}
-		if m := it.mark; m != nil {
-			cur := x.u.health.marked(m.controller)
-			if cur == m.before {
+		if v := it.value; v != nil {
+			// A value kept in the data folder, as a look's: put back only
+			// if it is still this step's, else ask first.
+			cur := x.valueOf(v.key, v.scope)
+			if sameValue(cur, v.before) {
 				continue
 			}
-			if cur != m.after {
-				conflicts = append(conflicts, "the mark on "+x.u.controllerName(m.controller)+" was changed")
+			if !sameValue(cur, v.after) || v.contested {
+				conflicts = append(conflicts, x.u.valueConflict(v))
 			}
-			acts = append(acts, action{id: m.controller, do: func() error {
-				if x.marks == nil {
-					x.marks = map[string]bool{}
-				}
-				x.marks[m.controller] = m.before
-				return nil
-			}})
+			acts = append(acts, action{id: valueID(v), do: func() error { x.setValueOf(v.key, v.scope, v.before); return nil }})
 			continue
 		}
 		if d := it.dimmer; d != nil {
@@ -438,8 +435,8 @@ func undoRun(x *run, _ any) (CommandReply, *ErrorDetail) {
 			if cur == d.before {
 				continue
 			}
-			if cur != d.after {
-				conflicts = append(conflicts, fmt.Sprintf("%s set %s to %s", whoName(h.Dimmer(d.zone).By), x.u.dimmerName(d.zone), percentText(cur)))
+			if cur != d.after || d.contested {
+				conflicts = append(conflicts, fmt.Sprintf("%s set %s to %s", x.u.otherHand(d.zone, mine), x.u.dimmerName(d.zone), percentText(cur)))
 			}
 			acts = append(acts, action{id: d.zone, do: func() error { _, err := h.SetDimmer(x.by, d.zone, d.before); return err }})
 			continue
@@ -451,12 +448,34 @@ func undoRun(x *run, _ any) (CommandReply, *ErrorDetail) {
 			if !live {
 				continue
 			}
-			if !sameLook(cur, *it.after) {
+			if !sameLook(cur, *it.after) || it.contested {
 				conflicts = append(conflicts, fmt.Sprintf("%s changed %s", x.u.otherHand(it.look, mine), x.u.app.LookName(cur)))
 			}
 			acts = append(acts, action{id: it.look, do: func() error { _, err := h.Stack.Remove(x.by, it.look); return err }})
 		case it.off != nil && !live:
-			back, place := it.restored(it.off.Layer), it.off.Place
+			// Put back as it was taken off, with this screen's earlier
+			// values in the group taken back only where they are still
+			// this screen's: a value another hand set is a conflict, as on
+			// a look that is on (R5).
+			back, place := it.off.Layer, it.off.Place
+			back.Params = maps.Clone(back.Params)
+			if back.Params == nil {
+				back.Params = map[string]any{}
+			}
+			for k, c := range it.fields {
+				v := value(back, k)
+				if reflect.DeepEqual(v, c.before) {
+					continue
+				}
+				if !reflect.DeepEqual(v, c.after) || c.contested {
+					conflicts = append(conflicts, fmt.Sprintf("%s changed %s", x.u.otherHand(it.look, mine), x.u.app.LookName(back)))
+				}
+				if k == "owner" {
+					back.Owner = c.before.(string)
+				} else {
+					setValue(&back, k, c.before)
+				}
+			}
 			acts = append(acts, action{id: it.look, failed: fmt.Sprintf("%s could not be put back on %s", x.u.app.LookName(back), x.u.app.PlaceName(back)),
 				do: func() error { _, err := h.Stack.PutBack(x.by, back, place); return err }})
 		case it.off != nil:
@@ -479,7 +498,7 @@ func undoRun(x *run, _ any) (CommandReply, *ErrorDetail) {
 				// The value is neither this screen's nor what it was:
 				// someone else set it, whoever changed the look last (this
 				// screen may have, in another value).
-				if !reflect.DeepEqual(v, c.after) {
+				if !reflect.DeepEqual(v, c.after) || c.contested {
 					conflicts = append(conflicts, fmt.Sprintf("%s changed %s", x.u.otherHand(it.look, mine), x.u.app.LookName(cur)))
 				}
 			}
@@ -548,27 +567,30 @@ func (x *run) setValues(cur stack.Layer, vals map[string]any) error {
 
 // takenOffBy is who last took the look id off, from the history.
 func (u *ui) takenOffBy(id string) string {
-	entries := u.app.Journal.Entries()
-	for i := len(entries) - 1; i >= 0; i-- {
-		e := entries[i]
+	who := "Someone"
+	u.app.Journal.Backward(func(e journal.Entry) bool {
 		if (e.What == journal.TakeOff || e.What == journal.TakeOffAll || e.What == journal.Expire || e.What == journal.Drop) &&
 			(e.What == journal.TakeOffAll || slices.Contains(e.IDs, id)) {
-			return whoName(e.By)
+			who = whoName(e.By)
+			return false
 		}
-	}
-	return "Someone"
+		return true
+	})
+	return who
 }
 
 // otherHand is who last changed the look id other than mine, from the
 // history; "Someone else" when it is not known.
 func (u *ui) otherHand(id string, mine journal.By) string {
-	entries := u.app.Journal.Entries()
-	for i := len(entries) - 1; i >= 0; i-- {
-		if e := entries[i]; slices.Contains(e.IDs, id) && !e.By.Is(mine) {
-			return whoName(e.By)
+	who := "Someone else"
+	u.app.Journal.Backward(func(e journal.Entry) bool {
+		if slices.Contains(e.IDs, id) && !e.By.Is(mine) {
+			who = whoName(e.By)
+			return false
 		}
-	}
-	return "Someone else"
+		return true
+	})
+	return who
 }
 
 // whoName is a source as the start of a sentence; "Someone" when it is not

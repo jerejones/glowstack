@@ -6,7 +6,11 @@ package config
 
 import (
 	"bytes"
+	"errors"
+	"io/fs"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 
 	"gopkg.in/yaml.v3"
@@ -124,4 +128,33 @@ func EncodePlacesFile(p Places) ([]byte, error) {
 		return nil, err
 	}
 	return b.Bytes(), nil
+}
+
+// loadPlaces reads places.yaml from the data dir. A file that does not
+// load is a warning, never an error: it is the app's and the owner's
+// notes, and must never stop the lights. Its bytes are kept either way.
+func (c *Config) loadPlaces() {
+	if c.DataDir == "" {
+		return
+	}
+	data, err := os.ReadFile(filepath.Join(c.DataDir, PlacesFileName))
+	if errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	if err != nil {
+		c.PlacesErr = err
+		c.PlacesRead = []byte{}
+	} else {
+		c.PlacesRead = data
+		var f *PlacesFile
+		if f, err = DecodePlacesFile(data); err == nil {
+			c.Places = f.Places
+		} else {
+			c.PlacesErr = err
+		}
+	}
+	if c.PlacesErr != nil {
+		c.Warnings = append(c.Warnings, &Error{Pos: Pos{File: PlacesFileName},
+			Msg: "doesn't load, so places keep their config names and order, and the app won't write over it: " + c.PlacesErr.Error()})
+	}
 }

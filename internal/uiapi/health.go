@@ -55,6 +55,7 @@ type healthModel struct {
 	sent     map[string]uint64  // DDP frames sent, by controller
 	fps      map[string]float64 // frames a second over the last sample
 	last     map[string]*LastFigures
+	seen     map[string]time.Time // the check the last figures were taken at
 	since    map[string]time.Time // when its state began
 	state    map[string]string
 	late     uint64 // the ticker's count at the last sample
@@ -67,7 +68,7 @@ type healthModel struct {
 
 func newHealthModel(a *app.App) *healthModel {
 	m := &healthModel{a: a, now: a.Clock.Now, marks: map[string]bool{}, sent: map[string]uint64{},
-		fps: map[string]float64{}, last: map[string]*LastFigures{}, since: map[string]time.Time{}, state: map[string]string{}}
+		fps: map[string]float64{}, last: map[string]*LastFigures{}, seen: map[string]time.Time{}, since: map[string]time.Time{}, state: map[string]string{}}
 	m.loadMarks()
 	return m
 }
@@ -105,14 +106,15 @@ func (m *healthModel) marked(id string) bool {
 	return m.marks[id]
 }
 
-// setMarks sets the marks in set, writes the file and records the change
-// as by. Nothing is sent to any controller.
-func (m *healthModel) setMarks(by journal.By, text string, set map[string]bool) error {
+// writeMarks sets the marks in set and writes the file, inside a
+// command's transaction. undo puts the file and the marks back; tell
+// records the change once the command is committed. Nothing is sent to
+// any controller.
+func (m *healthModel) writeMarks(set map[string]bool) (undo func(), tell func(by journal.By, text string), err error) {
 	m.mu.Lock()
-	next := map[string]bool{}
-	for id, on := range m.marks {
-		next[id] = on
-	}
+	defer m.mu.Unlock()
+	old := m.marks
+	next := maps.Clone(old)
 	var ids []string
 	for id, on := range set {
 		if on {
@@ -122,21 +124,40 @@ func (m *healthModel) setMarks(by journal.By, text string, set map[string]bool) 
 		}
 		ids = append(ids, id)
 	}
-	f := marksFile{Schema: 1, Controllers: []string{}}
-	for id := range next {
-		f.Controllers = append(f.Controllers, id)
-	}
-	slices.Sort(f.Controllers)
 	slices.Sort(ids)
-	data, _ := json.MarshalIndent(f, "", "  ")
-	if err := m.a.Store.Write(MarksFile, append(data, '\n')); err != nil {
-		m.mu.Unlock()
-		return err
+	oldData, readErr := m.a.Store.Read(MarksFile)
+	if err := m.a.Store.Write(MarksFile, encodeMarks(next)); err != nil {
+		return nil, nil, err
 	}
 	m.marks = next
-	m.mu.Unlock()
-	m.a.Journal.Record(journal.Entry{By: by, What: journal.MarkOff, IDs: ids, Text: text})
-	return nil
+	undo = func() {
+		var err error
+		if readErr == nil {
+			err = m.a.Store.Write(MarksFile, oldData)
+		} else {
+			err = m.a.Store.Write(MarksFile, encodeMarks(old))
+		}
+		if err != nil {
+			m.a.Log.Warn("putting the marks back", "file", MarksFile, "err", err)
+		}
+		m.mu.Lock()
+		m.marks = old
+		m.mu.Unlock()
+	}
+	tell = func(by journal.By, text string) {
+		m.a.Journal.Record(journal.Entry{By: by, What: journal.MarkOff, IDs: ids, Text: text})
+	}
+	return undo, tell, nil
+}
+
+// encodeMarks is expected-off.json for marks.
+func encodeMarks(marks map[string]bool) []byte {
+	f := marksFile{Schema: 1, Controllers: slices.Sorted(maps.Keys(marks))}
+	if f.Controllers == nil {
+		f.Controllers = []string{}
+	}
+	data, _ := json.MarshalIndent(f, "", "  ")
+	return append(data, '\n')
 }
 
 // healthOf is the sink's or stage's controller health, if it has one.
@@ -191,8 +212,12 @@ func (m *healthModel) sample() {
 			m.fps[id] = math.Round(float64(h.Frames-prev) / dt)
 		}
 		m.sent[id] = h.Frames
-		if h.Reachable != nil && *h.Reachable {
-			m.last[id] = &LastFigures{At: now, Power: power[id], FPS: m.fps[id]}
+		// The last good figures are taken when a check has just answered,
+		// and carry that check's time: between checks Glowstack does not
+		// know that it still answers (S1).
+		if h.Reachable != nil && *h.Reachable && h.LastSeen != nil && !h.LastSeen.Equal(m.seen[id]) {
+			m.seen[id] = *h.LastSeen
+			m.last[id] = &LastFigures{At: *h.LastSeen, Power: power[id], FPS: m.fps[id]}
 		}
 	}
 	// The minute's frames: late frames counted, the rate averaged.
@@ -414,12 +439,13 @@ func controllerMarkOff(x *run, a any) (CommandReply, *ErrorDetail) {
 		}
 		return CommandReply{}, &ErrorDetail{Code: "not_offered", Text: "The mark changes nothing for " + ch.Name + ": " + why + "."}
 	}
-	x.marks = map[string]bool{c.Controller: c.Off}
+	undo := "Take the mark off " + ch.Name
 	if c.Off {
 		x.marksText = fmt.Sprintf("%s noted that %s is expected to be off", x.by.Name(), ch.Name)
 	} else {
 		x.marksText = fmt.Sprintf("%s took the expected-to-be-off note off %s", x.by.Name(), ch.Name)
+		undo = "Mark " + ch.Name + " as expected to be off again"
 	}
-	x.undo = append(x.undo, undoItem{mark: &markItem{controller: c.Controller, before: !c.Off, after: c.Off}})
+	x.change("mark/"+c.Controller, nil, c.Off, undo)
 	return CommandReply{IDs: ids, Text: x.marksText}, nil
 }

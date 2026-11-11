@@ -282,7 +282,7 @@ func TestPlacesMove(t *testing.T) {
 		t.Errorf("places %v", places)
 	}
 	sc.do("place.move", "m3", map[string]any{"place": "yard", "before": "porch"}).refused(t, "not_moved")
-	sc.do("place.move", "m4", map[string]any{"place": "everything", "before": ""}).refused(t, "not_moved")
+	sc.do("place.move", "m4", map[string]any{"place": "run:fence-west", "before": ""}).refused(t, "not_moved")
 	sc.do("place.move", "m5", map[string]any{"place": "shed-north", "before": ""}).refused(t, "not_moved")
 	sc.do("undo", "u1", nil).must(t)
 	if got := columnPlaces(r.site().zone(t, "front")); !slices.Equal(got, []string{"shed", "yard", "porch"}) {
