@@ -30,6 +30,13 @@ export interface Band {
   color: string;
   /** Lights, at least 1. */
   width: number;
+  /**
+   * The engine's entry this band was read from, and its width in lights as
+   * read: writing it back changes only what was edited (review 1, M4).
+   * Every operation carries both with the band; a band made here has none.
+   */
+  raw?: Readonly<Record<string, unknown>> | undefined;
+  read?: number | undefined;
 }
 
 export const MOST_BANDS = 12;
@@ -121,24 +128,40 @@ export type WidthForm = Pick<LengthValue, 'px' | 'measure'>;
 
 /**
  * readBands reads the engine's bands ([{color, width}]) as lights, at the
- * look's lights per meter, and the form to write them back in. A band
- * whose width cannot be read is 1 light; null when it is not a list.
+ * look's lights per meter, each band keeping the entry it came from, and
+ * the form a band made here is written in (the first band's). A band whose
+ * width cannot be read is 1 light; null when it is not a list.
  */
 export function readBands(raw: unknown, perMeter: number): { bands: Band[]; form: WidthForm } | null {
   if (!Array.isArray(raw)) return null;
   let form: WidthForm | null = null;
-  const bands = raw.map((e) => {
-    const o = (e && typeof e === 'object' ? e : {}) as { color?: unknown; width?: unknown };
-    const l = readLength(o.width, perMeter);
+  const bands = raw.map((e): Band => {
+    const o = (e && typeof e === 'object' ? e : {}) as Record<string, unknown>;
+    const l = readLength(o['width'], perMeter);
     if (l && !form) form = { px: l.px, measure: l.measure };
-    return { color: typeof o.color === 'string' ? o.color : DARK, width: Math.max(1, Math.round((l?.meters ?? 0) * perMeter)) };
+    const width = Math.max(1, Math.round((l?.meters ?? 0) * perMeter));
+    return { color: typeof o['color'] === 'string' ? o['color'] : DARK, width, raw: o, read: width };
   });
   return { bands, form: form ?? { px: true, measure: '' } };
 }
 
-/** writeBands writes bands as the engine reads them, widths in the form given. */
-export function writeBands(bands: readonly Band[], perMeter: number, form: WidthForm): { color: string; width: string }[] {
-  return bands.map((b) => ({ color: b.color, width: writeLength(b.width / perMeter, perMeter, form) }));
+/**
+ * writeBands writes bands as the engine reads them. A band read from the
+ * engine is its own entry with only what was edited changed: its color, or
+ * its width, written in that band's own unit and mark. A band made here is
+ * written in the form given.
+ */
+export function writeBands(bands: readonly Band[], perMeter: number, form: WidthForm): Record<string, unknown>[] {
+  return bands.map((b) => {
+    if (!b.raw) return { color: b.color, width: writeLength(b.width / perMeter, perMeter, form) };
+    const out: Record<string, unknown> = { ...b.raw };
+    if (b.color !== b.raw['color']) out['color'] = b.color;
+    if (b.width !== b.read) {
+      const own = readLength(b.raw['width'], perMeter);
+      out['width'] = writeLength(b.width / perMeter, perMeter, own ? { px: own.px, measure: own.measure } : form);
+    }
+    return out;
+  });
 }
 
 /** A list of colors with no widths is drawn as bands of one light each. */

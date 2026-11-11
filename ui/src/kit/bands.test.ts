@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { add, fromColors, MOST_BANDS, move, moveEdge, moveTo, readBands, remove, setWidth, total, writeBands, type Band } from './bands.ts';
+import { add, fromColors, MOST_BANDS, move, moveEdge, moveTo, readBands, remove, setColor, setWidth, total, writeBands, type Band } from './bands.ts';
 
 const FIVE: Band[] = [
   { color: '#ff6000', width: 24 },
@@ -59,11 +59,48 @@ test('remove keeps one band; add follows the open band, else the last, up to twe
 
 test("the engine's bands, read as lights and written back in their form", () => {
   const read = readBands([{ color: '#ffd000', width: '12 px' }, { color: '#000000', width: '18 px' }], 60);
-  assert.deepEqual(read, { bands: [{ color: '#ffd000', width: 12 }, { color: '#000000', width: 18 }], form: { px: true, measure: '' } });
+  assert.deepEqual(read!.bands.map((b) => [b.color, b.width]), [['#ffd000', 12], ['#000000', 18]]);
+  assert.deepEqual(read!.form, { px: true, measure: '' });
   assert.deepEqual(writeBands(read!.bands, 60, read!.form), [{ color: '#ffd000', width: '12 px' }, { color: '#000000', width: '18 px' }]);
   const phys = readBands([{ color: '#ff0000', width: '25 cm physical' }], 60)!;
-  assert.deepEqual(phys.bands, [{ color: '#ff0000', width: 15 }]);
+  assert.deepEqual(phys.bands.map((b) => [b.color, b.width]), [['#ff0000', 15]]);
   assert.deepEqual(writeBands([{ color: '#ff0000', width: 30 }], 60, phys.form), [{ color: '#ff0000', width: '0.5 m physical' }]);
   assert.equal(readBands('nope', 60), null);
   assert.deepEqual(fromColors(['#ffffff', '#ff0000']), [{ color: '#ffffff', width: 1 }, { color: '#ff0000', width: 1 }]);
+});
+
+// Review 1, M4: an edit changes only the field edited. Each band keeps its
+// own width's unit, precision and mark, and anything else it holds.
+const MIXED = [
+  { color: '#ff0000', width: '24 px' },
+  { color: '#00ff00', width: '0.123 m physical', soft: true },
+  { color: '#0000ff', width: '0.456 m flow' },
+];
+
+test('read and written back untouched, a mixed list is exactly what it was', () => {
+  const r = readBands(MIXED, 96)!;
+  assert.deepEqual(writeBands(r.bands, 96, r.form), MIXED);
+});
+
+test('every band operation changes only what it changes, in each band own form', () => {
+  const r = readBands(MIXED, 96)!;
+  const w = (b: Band[]) => writeBands(b, 96, r.form);
+  // a color: only that color
+  assert.deepEqual(w(setColor(r.bands, 0, '#ffff00')), [{ ...MIXED[0], color: '#ffff00' }, MIXED[1], MIXED[2]]);
+  assert.deepEqual(w(setColor(r.bands, 1, '#ffff00')), [MIXED[0], { ...MIXED[1], color: '#ffff00' }, MIXED[2]]);
+  // the stepper: only that width, in its own unit and mark
+  const stepped = w(setWidth(r.bands, 1, r.bands[1]!.width + 1));
+  assert.deepEqual([stepped[0], stepped[2]], [MIXED[0], MIXED[2]]);
+  assert.match(String(stepped[1]!.width), / m physical$/);
+  assert.equal(stepped[1]!.soft, true);
+  // a handle: the two widths on either side of the edge, each in its own form, nothing else
+  const edged = w(moveEdge(r.bands, 0, 'right', 2));
+  assert.equal(edged[0]!.width, '26 px');
+  assert.match(String(edged[1]!.width), / m physical$/);
+  assert.deepEqual(edged[2], MIXED[2]);
+  // order, removal and a copy keep each entry whole
+  assert.deepEqual(w(move(r.bands, 0, 1).bands), [MIXED[1], MIXED[0], MIXED[2]]);
+  assert.deepEqual(w(moveTo(r.bands, 2, 0).bands), [MIXED[2], MIXED[0], MIXED[1]]);
+  assert.deepEqual(w(remove(r.bands, 1).bands), [MIXED[0], MIXED[2]]);
+  assert.deepEqual(w(add(r.bands, 1).bands), [MIXED[0], MIXED[1], MIXED[1], MIXED[2]]);
 });
