@@ -17,3 +17,4 @@ map:
     porch deck: { color: "#5a4a3a", opacity: 0.35 }
     fence posts: { color: "#8a7a6a" }
     tower frame: { color: "#8a8a8a" }
+location: { latitude: 52, longitude: 5, time_zone: Europe/Amsterdam }

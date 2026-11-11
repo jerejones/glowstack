@@ -26,6 +26,7 @@ import (
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/names"
 	"github.com/jerejones/glowstack/internal/output"
+	"github.com/jerejones/glowstack/internal/schedule"
 	"github.com/jerejones/glowstack/internal/scene"
 	"github.com/jerejones/glowstack/internal/stack"
 	"github.com/jerejones/glowstack/internal/uiapi"
@@ -490,4 +491,29 @@ func sameLights(a, b []int32) bool {
 	slices.Sort(a)
 	slices.Sort(b)
 	return slices.Equal(a, b)
+}
+
+// The schedule (slice E8) loads, and each timed look names a look and a
+// place the site has; the bare form has neither it nor a location.
+func TestTheSchedule(t *testing.T) {
+	a, _ := startSite(t, options{})
+	doc, err := schedule.Decode(scheduleJSON())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range doc.Entries {
+		if _, ok := a.Config.Preset(e.Look); !ok {
+			t.Errorf("%s: no look %s", e.ID, e.Look)
+		}
+		if _, ok := a.Layout.Area(e.Place); !ok && a.Config.Places.Group(e.Place) == nil {
+			t.Errorf("%s: no place %s", e.ID, e.Place)
+		}
+	}
+	if l := a.Config.Settings.Location; l == nil || l.TimeZone == "" {
+		t.Errorf("location: %+v", l)
+	}
+	files := generate(options{bare: true})
+	if _, ok := files["data/schedule.json"]; ok || strings.Contains(string(files["config/glowstack.yaml"]), "location") {
+		t.Error("the bare form has a schedule or a location")
+	}
 }

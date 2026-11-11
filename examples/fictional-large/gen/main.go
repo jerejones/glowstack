@@ -37,7 +37,8 @@ type options struct {
 	// bare leaves out every optional field a later change adds to the
 	// config (a look's and a show's describe, slice E2), and the data file
 	// the app keeps beside it: the places overlay (places.yaml, which holds
-	// the expected-to-be-off marks too).
+	// the expected-to-be-off marks too), and where the house is and its
+	// schedule (slice E8).
 	bare bool
 }
 
@@ -74,6 +75,7 @@ func generate(o options) map[string][]byte {
 	}
 	if !o.bare {
 		files["data/places.yaml"] = placesYAML()
+		files["data/schedule.json"] = scheduleJSON()
 	}
 	return files
 }

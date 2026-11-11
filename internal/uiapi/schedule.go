@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -758,6 +759,11 @@ func scheduleUndo(x *run, a any) (CommandReply, *ErrorDetail) {
 			doc.Entries = slices.Delete(doc.Entries, i, i+1)
 		case was != nil:
 			back := was.Clone()
+			if now, _ := t.after.(*schedule.Entry); now != nil && i >= 0 {
+				// Only what the step changed goes back: another hand's
+				// change to its other fields stays (as a look's values).
+				back = revertFields(cur, *was, *now)
+			}
 			if back.On {
 				back.Armed = now
 			}
@@ -782,6 +788,35 @@ func scheduleUndo(x *run, a any) (CommandReply, *ErrorDetail) {
 	}
 	x.undo = nil // an undo is no step of its own
 	return CommandReply{IDs: ids, Text: said}, nil
+}
+
+// revertFields is cur with each field the step changed (from before to
+// after) put back as it was before.
+func revertFields(cur, before, after schedule.Entry) schedule.Entry {
+	out := cur.Clone()
+	b, a := before.Clone(), after.Clone()
+	if b.Look != a.Look {
+		out.Look = b.Look
+	}
+	if b.Place != a.Place {
+		out.Place = b.Place
+	}
+	if !reflect.DeepEqual(b.Start, a.Start) {
+		out.Start = b.Start
+	}
+	if b.End != a.End {
+		out.End = b.End
+	}
+	if !slices.Equal(b.Days, a.Days) {
+		out.Days = b.Days
+	}
+	if !reflect.DeepEqual(b.Brightness, a.Brightness) {
+		out.Brightness = b.Brightness
+	}
+	if b.On != a.On {
+		out.On = b.On
+	}
+	return out
 }
 
 func sameLocation(a, b *schedule.Location) bool {
@@ -930,10 +965,12 @@ func (u *ui) runStatus(e schedule.Entry, r schedule.Run, site schedule.Site, now
 	switch why, ok := missed[runKey(e.ID, r.Start)]; {
 	case ok:
 		out.Why = why
-	case r.Start.Before(boot) && (oldest.IsZero() || !r.Start.Before(oldest)):
-		out.Why = "Glowstack was not running at " + schedule.Words(r.Start.In(site.Zone))
-	case r.Start.Before(boot):
+	case r.Start.Before(now.Add(-journal.MaxAge)) || len(entries) >= journal.MaxEntries && r.Start.Before(oldest):
+		// The history has let go of that time: whether it went on is
+		// not known.
 		out.Status, out.Why = "unknown", "The record doesn't go back that far"
+	case r.Start.Before(boot):
+		out.Why = "Glowstack was not running at " + schedule.Words(r.Start.In(site.Zone))
 	case now.Sub(r.Start) <= schedGrace:
 		out.Status = "upcoming" // its tick is on its way
 	default:

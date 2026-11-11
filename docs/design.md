@@ -1304,12 +1304,22 @@ layer:
   changed by    who last pushed, edited or put it back, and when (state.json only)
 ```
 
+- **Timed looks** (the schedule, `schedule.json` in the data folder): a
+  saved look on a place from a start (a time of day, or sunset with an
+  offset) to an end (a time of day, or a length), on days of the week. At
+  its start Glowstack puts the look on, on top, for its run, exactly as a
+  person putting it on "for 3 hours" would; it comes off at its end like
+  any timed look. A start Glowstack was not running for is missed, not
+  made up. Where the house is (for sunset) is set from the page, or
+  optional in `glowstack.yaml` as `location`. Decisions E8.1 to E8.8 in
+  `architecture.md`.
 - **Who changed what.** Every change to the stack, a dimmer or the saved
   looks names its source: `screen` (by its public name), `automation` (any
   WLED device, recorded as "Home Assistant", which can't be told from
   other WLED clients), `cli` (glowctl, which says so in its
-  User-Agent), `api` (any other API client), `schedule`, `timer` (a
-  lifetime ending), `calibration` or `system` (a start, a config reload).
+  User-Agent), `api` (any other API client), `schedule` (a timed look
+  putting its look on, and its end), `timer` (a lifetime ending),
+  `calibration` or `system` (a start, a config reload).
   Each change is recorded with a sentence ("Command line put Solid on
   Porch") in `history.json`, including looks a restart can no longer
   show. Calibration's own moving pattern isn't recorded. A layer taken off can be put back where it was, with its id,

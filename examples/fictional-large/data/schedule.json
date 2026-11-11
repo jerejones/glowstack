@@ -1,0 +1,144 @@
+{
+  "schema": 1,
+  "entries": [
+    {
+      "id": "t1",
+      "look": "hearth-glow",
+      "place": "everything",
+      "start": {
+        "sunset": 0
+      },
+      "end": {
+        "at": "23:00"
+      },
+      "days": [
+        "sun",
+        "mon",
+        "tue",
+        "wed",
+        "thu",
+        "fri",
+        "sat"
+      ],
+      "on": true,
+      "armed": "2026-01-01T00:00:00Z"
+    },
+    {
+      "id": "t2",
+      "look": "lanterns-past-the-far-cart-gate",
+      "place": "far-west-fence-sections-past-the-cart-gate",
+      "start": {
+        "sunset": -30
+      },
+      "end": {
+        "at": "06:30"
+      },
+      "days": [
+        "fri",
+        "sat"
+      ],
+      "on": true,
+      "armed": "2026-01-01T00:00:00Z"
+    },
+    {
+      "id": "t3",
+      "look": "quiet-blue",
+      "place": "porch-steps",
+      "start": {
+        "at": "22:00"
+      },
+      "end": {
+        "at": "06:00"
+      },
+      "days": [
+        "sun",
+        "mon",
+        "tue",
+        "wed",
+        "thu",
+        "fri",
+        "sat"
+      ],
+      "on": true,
+      "armed": "2026-01-01T00:00:00Z"
+    },
+    {
+      "id": "t4",
+      "look": "signal-amber",
+      "place": "tower",
+      "start": {
+        "at": "18:00"
+      },
+      "end": {
+        "for": "3 min"
+      },
+      "days": [
+        "sun",
+        "mon",
+        "tue",
+        "wed",
+        "thu",
+        "fri",
+        "sat"
+      ],
+      "on": true,
+      "armed": "2026-01-01T00:00:00Z"
+    },
+    {
+      "id": "t5",
+      "look": "plum-dusk",
+      "place": "group:way-in",
+      "start": {
+        "sunset": 15
+      },
+      "end": {
+        "at": "20:00"
+      },
+      "days": [
+        "sun",
+        "mon",
+        "tue",
+        "wed",
+        "thu",
+        "fri",
+        "sat"
+      ],
+      "brightness": 0.5,
+      "on": true,
+      "armed": "2026-01-01T00:00:00Z"
+    },
+    {
+      "id": "t6",
+      "look": "peppermint-twist",
+      "place": "porch",
+      "start": {
+        "at": "09:00"
+      },
+      "end": {
+        "at": "23:00"
+      },
+      "days": [
+        "sat",
+        "sun"
+      ],
+      "on": false,
+      "armed": "2026-01-01T00:00:00Z"
+    },
+    {
+      "id": "t7",
+      "look": "cinder-walk",
+      "place": "shed",
+      "start": {
+        "at": "02:00"
+      },
+      "end": {
+        "for": "1 h"
+      },
+      "days": [
+        "wed"
+      ],
+      "on": true,
+      "armed": "2026-01-01T00:00:00Z"
+    }
+  ]
+}
