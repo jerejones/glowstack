@@ -150,7 +150,8 @@ describe('the commands', { concurrency: 16 }, () => {
       const sending = send(o.page, 'dimmer.set', { zone: '', level: 0.3 });
       await sent;
       await o.page.clock.runFor(5000); // 5 s of the page's time, no answer
-      const out = await sending;
+      // the page answers in order: a send settled during those 5 s has said so before the next answer
+      const out = await Promise.race([sending, o.page.evaluate(() => ({ kind: 'still waiting after 5 s of its time' }))]);
       assert.equal(out.kind, 'unconfirmed');
       await o.page.clock.runFor(2000);
       assert.equal(o.posts.length, 1, 'sent once');
