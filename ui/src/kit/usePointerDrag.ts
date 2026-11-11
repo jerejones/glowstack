@@ -105,6 +105,14 @@ export function usePointerDrag(o: PointerDragOptions) {
       last.current = at(e);
       feed({ type: 'up' }, last.current);
     },
+    // The capture lost mid-gesture (the browser took it; a release outside, after): the
+    // gesture is over and reports nothing more. Whoever shows its value ends it too
+    // (useHeldValue's pointer route; WP5 review 3, M3).
+    onLostPointerCapture: (e: PointerEvent<HTMLElement>) => {
+      if (!mine(e)) return;
+      pointer.current = null;
+      state.current = IDLE;
+    },
     onPointerCancel: (e: PointerEvent<HTMLElement>) => {
       if (!mine(e)) return;
       pointer.current = null;

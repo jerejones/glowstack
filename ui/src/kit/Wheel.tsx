@@ -184,6 +184,10 @@ export function Wheel({ value, onChange, onChangeEnd, size = 264, demo, ...gate 
             drag.onPointerUp(e);
             setDragging(false);
           }}
+          onLostPointerCapture={(e) => {
+            drag.onLostPointerCapture(e);
+            setDragging(false);
+          }}
           onPointerCancel={(e) => {
             drag.onPointerCancel(e);
             setDragging(false);

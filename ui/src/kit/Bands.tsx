@@ -202,6 +202,7 @@ export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, onC
             onPointerMove={strip.onPointerMove}
             onPointerUp={strip.onPointerUp}
             onPointerCancel={strip.onPointerCancel}
+            onLostPointerCapture={strip.onLostPointerCapture}
           >
             {bands.map((b, i) => {
               const rgb = isDisabled ? null : shown(b.color);
@@ -239,6 +240,7 @@ export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, onC
                   onPointerMove={d.onPointerMove}
                   onPointerUp={d.onPointerUp}
                   onPointerCancel={d.onPointerCancel}
+                  onLostPointerCapture={d.onLostPointerCapture}
                   {...defined({ 'aria-describedby': describedBy })}
                   {...demoAttrs(side === 'right' ? demo : undefined)}
                 >
