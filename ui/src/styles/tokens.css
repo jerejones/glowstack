@@ -70,12 +70,12 @@
   --blueprint: #7684a6; /* a strip drawn as a plan line in a key */
   --hatch: rgba(140, 154, 190, 0.55); /* the stripes of a strip that is not wired yet */
   --hatch-line: rgba(140, 154, 190, 0.8); /* and its dashed outline */
+  --hue-wheel: conic-gradient(#ff2a1f, #ffe14f, #3ddc5a, #19d8e6, #2a55ff, #ff4fd8, #ff2a1f); /* every hue around: the swatch that opens the wheel */
 
   /* the house as the renderer draws it (ui/src/house): the building recedes, the lights are the only color */
   --house-top: #252731; /* a surface facing up, a roof (sampled from p-tonight.png) */
   --house-side: #1a1b20; /* a wall */
   --house-edge: rgba(255, 255, 255, 0.1); /* the building's edges, and the lines of a plan drawing */
-  --hue-wheel: conic-gradient(#ff2a1f, #ffe14f, #3ddc5a, #19d8e6, #2a55ff, #ff4fd8, #ff2a1f); /* every hue around: the swatch that opens the wheel */
   --knob-ring: rgba(10, 9, 8, 0.55); /* the dark ring that lifts a slider's thumb off the lights */
   --knob-dot: rgba(23, 18, 11, 0.28); /* the dimple in a brightness strip's thumb */
   --shadow: rgba(0, 0, 0, 0.6);
