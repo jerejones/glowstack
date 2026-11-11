@@ -54,6 +54,10 @@ type rigOptions struct {
 	// fakes sends the frames to fake controllers on loopback, one per
 	// controller of examples/fictional (shed, yard), in rig.fakes.
 	fakes bool
+	// sink, when set, makes the sink (as app.Options.NewSink), and
+	// services run beside the app's own.
+	sink     func(*app.App) (output.Sink, error)
+	services []app.Service
 }
 
 func newRig(t *testing.T, o rigOptions) *rig {
@@ -68,7 +72,7 @@ func newRig(t *testing.T, o rigOptions) *rig {
 	}
 	r := &rig{t: t, log: &logRecorder{}, wled: map[string]string{}}
 	srv := httpserver.New("127.0.0.1:0", api.Mount, mapview.Mount(mapview.Options{}), Mount(Options{Practice: true}))
-	services := []app.Service{srv.Service()}
+	services := append([]app.Service{srv.Service()}, o.services...)
 	if o.wled {
 		services = append(services, wled.New(wled.Options{Bind: "127.0.0.1:0"}).Service())
 	}
@@ -82,6 +86,9 @@ func newRig(t *testing.T, o rigOptions) *rig {
 			targets = append(targets, ddp.Target{ID: c.Name, Addr: addr})
 		}
 		opts.NewSink = func(*app.App) (output.Sink, error) { return ddp.New(targets, ddp.Options{}), nil }
+	}
+	if o.sink != nil {
+		opts.NewSink = o.sink
 	}
 	a, err := app.New(opts)
 	if err != nil {

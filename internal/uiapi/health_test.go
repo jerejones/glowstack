@@ -1,0 +1,460 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package uiapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"maps"
+	"math/rand/v2"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/jerejones/glowstack/internal/app"
+	"github.com/jerejones/glowstack/internal/config"
+	"github.com/jerejones/glowstack/internal/fakewled"
+	"github.com/jerejones/glowstack/internal/output"
+	"github.com/jerejones/glowstack/internal/output/wire"
+)
+
+// fleet is the large site's fakes as `dev.sh` runs them: one per
+// controller, the three with no working strip not started. DDP goes to a
+// free block of loopback ports, as --loopback sends it; the HTTP side (the
+// read-only health checks) goes through a transport into each fake's
+// handler, so a test can fail the management channel alone (http) or
+// stop a fake outright (both).
+type fleet struct {
+	t    *testing.T
+	base int
+	mu   sync.Mutex
+	devs map[string]*fakewled.Device
+	port map[int]string // HTTP port → controller id
+	http map[string]bool
+	udp  map[string]context.CancelFunc
+	pcs  map[string]net.PacketConn
+	reqs map[string][]string // the requests each fake was sent
+}
+
+// largeSkipped are the fakes dev.sh leaves unstarted (fakewled.flags):
+// none of their strips is wired yet.
+var largeSkipped = []string{"shed-side", "tower-top", "hoops"}
+
+func newFleet(t *testing.T, cfgDir string, skip []string) *fleet {
+	t.Helper()
+	cfg, err := config.Load(cfgDir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fleet{t: t, devs: map[string]*fakewled.Device{}, port: map[int]string{}, http: map[string]bool{},
+		udp: map[string]context.CancelFunc{}, pcs: map[string]net.PacketConn{}, reqs: map[string][]string{}}
+	// A block of loopback UDP ports, one per controller, all free.
+	for try := 0; ; try++ {
+		if try == 50 {
+			t.Fatal("no free block of loopback UDP ports")
+		}
+		f.base = 20000 + rand.IntN(30000)
+		ok := true
+		for i := range cfg.Controllers {
+			pc, err := net.ListenPacket("udp", net.JoinHostPort("127.0.0.1", strconv.Itoa(f.base+i)))
+			if err != nil {
+				ok = false
+				break
+			}
+			f.pcs[cfg.Controllers[i].ID] = pc
+		}
+		if ok {
+			break
+		}
+		for _, pc := range f.pcs {
+			pc.Close()
+		}
+		clear(f.pcs)
+	}
+	for i, c := range cfg.Controllers {
+		d, err := fakewled.New(fakewled.Config{Name: c.ID, Pixels: c.Pixels, Channels: c.Channels})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.devs[c.ID], f.port[f.base+i] = d, c.ID
+		if slices.Contains(skip, c.ID) {
+			f.pcs[c.ID].Close()
+			delete(f.pcs, c.ID)
+			continue
+		}
+		f.serveUDP(c.ID)
+		f.http[c.ID] = true
+	}
+	t.Cleanup(func() {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		for _, cancel := range f.udp {
+			cancel()
+		}
+	})
+	return f
+}
+
+func (f *fleet) serveUDP(id string) {
+	ctx, cancel := context.WithCancel(context.Background())
+	f.udp[id] = cancel
+	d, pc := f.devs[id], f.pcs[id]
+	go func() { _ = d.ServeUDP(ctx, pc) }()
+}
+
+// RoundTrip serves a check from the fake on that port, or fails as a
+// controller that does not answer.
+func (f *fleet) RoundTrip(r *http.Request) (*http.Response, error) {
+	_, p, _ := net.SplitHostPort(r.URL.Host)
+	port, _ := strconv.Atoi(p)
+	f.mu.Lock()
+	id := f.port[port]
+	up := f.http[id]
+	f.reqs[id] = append(f.reqs[id], r.Method+" "+r.URL.Path)
+	f.mu.Unlock()
+	if !up {
+		return nil, errors.New("connect: connection refused")
+	}
+	w := httptest.NewRecorder()
+	in := httptest.NewRequestWithContext(r.Context(), r.Method, r.URL.String(), r.Body)
+	f.devs[id].Handler().ServeHTTP(w, in)
+	return w.Result(), nil
+}
+
+// failHTTP makes a fake stop answering checks; its DDP side keeps
+// receiving frames.
+func (f *fleet) failHTTP(id string, failed bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.http[id] = !failed
+}
+
+// stop closes a fake's DDP port and fails its checks.
+func (f *fleet) stop(id string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.http[id] = false
+	f.udp[id]()
+	delete(f.udp, id)
+}
+
+// requests is every request any fake was sent.
+func (f *fleet) requests() map[string][]string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := map[string][]string{}
+	for id, rs := range f.reqs {
+		out[id] = slices.Clone(rs)
+	}
+	return out
+}
+
+// healthRig is the large site on its fakes, checked every 20 ms.
+func healthRig(t *testing.T, data string) (*rig, *fleet) {
+	t.Helper()
+	site := "../../examples/fictional-large"
+	f := newFleet(t, filepath.Join(site, "config"), largeSkipped)
+	var out *wire.Outputs
+	sink := func(a *app.App) (output.Sink, error) {
+		var err error
+		out, err = wire.New(a.Layout, wire.Options{Select: "all", Loopback: f.base, HealthInterval: 20 * time.Millisecond,
+			Client: &http.Client{Transport: f, Timeout: time.Second}, Log: slog.New(slog.DiscardHandler)})
+		return out, err
+	}
+	run := func(ctx context.Context, _ *app.App) error { return out.Run(ctx) }
+	r := newRig(t, rigOptions{site: "fictional-large", data: data, sink: sink, services: []app.Service{run}})
+	return r, f
+}
+
+// health samples twice (rates need two) and reads the topic.
+func (r *rig) health() Health {
+	u := r.uiOf()
+	u.health.sample()
+	u.health.sample()
+	return u.healthTopic()
+}
+
+// controllerHealth is one controller's row.
+func (h Health) controller(t *testing.T, id string) ControllerHealth {
+	t.Helper()
+	for _, c := range h.Controllers {
+		if c.ID == id {
+			return c
+		}
+	}
+	t.Fatalf("no controller %s in %+v", id, h.Controllers)
+	return ControllerHealth{}
+}
+
+// waitHealth reads health until ok, or fails.
+func (r *rig) waitHealth(what string, ok func(Health) bool) Health {
+	r.t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		h := r.health()
+		if ok(h) {
+			return h
+		}
+		if time.Now().After(deadline) {
+			b, _ := json.MarshalIndent(h, "", " ")
+			r.t.Fatalf("health never %s:\n%s", what, b)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// checked is when every started fake has answered a check.
+func checked(h Health) bool {
+	for _, c := range h.Controllers {
+		if c.Answers == nil {
+			return false
+		}
+	}
+	return true
+}
+
+// darkWords are what no part of health may say about a controller's
+// lights: loss of contact does not establish darkness.
+var darkWords = regexp.MustCompile(`(?i)\bdark\b|\bunlit\b|lights? (are|is) off`)
+
+// noDarkClaim fails if health says lights are dark.
+func noDarkClaim(t *testing.T, h Health) {
+	t.Helper()
+	b, _ := json.Marshal(h)
+	if m := darkWords.Find(b); m != nil {
+		t.Errorf("health claims lights are dark (%q):\n%s", m, b)
+	}
+}
+
+// The large site with nothing wrong: every controller the config has, in
+// its true state on the fakes, and the needs-you list empty.
+func TestHealthWithNothingWrong(t *testing.T) {
+	data := t.TempDir()
+	copyTree(t, "../../examples/fictional-large/data", data)
+	_ = os.Remove(filepath.Join(data, MarksFile)) // the marks are the next test's
+	r, _ := healthRig(t, data)
+	h := r.waitHealth("checked every controller", func(h Health) bool {
+		n := 0
+		for _, c := range h.Controllers {
+			if c.Answers != nil {
+				n++
+			}
+		}
+		return n == len(h.Controllers)
+	})
+	want := map[string]string{
+		"shed-low": "lighting", "shed-high": "lighting", "tower-base": "lighting", "fence-west": "lighting",
+		"porch": "lighting", "awning": "lighting", "fence-east": "idle",
+		"shed-side": "powered_off", "tower-top": "powered_off", "hoops": "powered_off",
+	}
+	if len(h.Controllers) != len(r.a.Config.Controllers) || len(h.Controllers) != len(want) {
+		t.Fatalf("%d controllers, the config has %d", len(h.Controllers), len(r.a.Config.Controllers))
+	}
+	for id, state := range want {
+		c := h.controller(t, id)
+		if c.State != state {
+			t.Errorf("%s is %s, want %s", id, c.State, state)
+		}
+		if c.State == "powered_off" && (c.Why != "no_working_strip" || c.CanMark || !c.LightUnknown) {
+			t.Errorf("%s: %+v", id, c)
+		}
+		if c.Answers != nil && *c.Answers && (c.Power == nil || c.Frames == nil || c.Last != nil) {
+			t.Errorf("%s answers but its figures are %+v %+v %+v", id, c.Power, c.Frames, c.Last)
+		}
+	}
+	if len(h.Needs) != 0 {
+		t.Errorf("needs with nothing wrong: %+v", h.Needs)
+	}
+	// Ordered: lighting, then idle, then powered off, config order inside.
+	var order []string
+	for _, c := range h.Controllers {
+		order = append(order, c.ID)
+	}
+	if !slices.Equal(order, []string{"shed-low", "shed-high", "tower-base", "fence-west", "porch", "awning", "fence-east", "shed-side", "tower-top", "hoops"}) {
+		t.Errorf("order %v", order)
+	}
+	if h.Frames.Target != 40 || len(h.Strips) == 0 || h.Strips[0].Condition != ConditionWorking {
+		t.Errorf("frames %+v strips %+v", h.Frames, h.Strips)
+	}
+	noDarkClaim(t, h)
+}
+
+// A stopped fake, and one whose management channel fails while its
+// frames keep arriving: both are "not answering" with the lights' state
+// unknown and the last figures kept, and neither is said to be dark. The
+// mark takes a stopped one out of Needs as "Powered off · expected"; when
+// it answers again it shows its real state, noted, and the mark stays
+// until it is taken off. Nothing reaches a fake but the checks and the
+// frames: no power command, no write.
+func TestHealthWhenAControllerStopsAnswering(t *testing.T) {
+	data := t.TempDir()
+	copyTree(t, "../../examples/fictional-large/data", data)
+	_ = os.Remove(filepath.Join(data, MarksFile))
+	r, f := healthRig(t, data)
+	r.waitHealth("checked every started fake", func(h Health) bool {
+		return h.controller(t, "awning").Answers != nil && h.controller(t, "porch").Answers != nil
+	})
+	f.stop("awning")
+	f.failHTTP("porch", true)
+	h := r.waitHealth("saw both stop answering", func(h Health) bool {
+		return h.controller(t, "awning").State == "not_answering" && h.controller(t, "porch").State == "not_answering"
+	})
+	for _, id := range []string{"awning", "porch"} {
+		c := h.controller(t, id)
+		if !c.LightUnknown || !c.CanMark || c.Last == nil || c.Power != nil || c.Frames != nil || c.LastAnswered == nil || c.Since == nil {
+			t.Errorf("%s: %+v", id, c)
+		}
+	}
+	if h.Controllers[0].State != "not_answering" || h.Controllers[1].State != "not_answering" {
+		t.Errorf("not first: %v, %v", h.Controllers[0].ID, h.Controllers[1].ID)
+	}
+	var needs []string
+	for _, n := range h.Needs {
+		needs = append(needs, n.Kind+"/"+n.Controller)
+	}
+	if !slices.Equal(needs, []string{"not_answering/porch", "not_answering/awning"}) &&
+		!slices.Equal(needs, []string{"not_answering/awning", "not_answering/porch"}) {
+		t.Errorf("needs %v", needs)
+	}
+	noDarkClaim(t, h)
+	// The porch's frames still arrive: it is only its checks that fail.
+	_, before := f.devs["porch"].Frame()
+	time.Sleep(200 * time.Millisecond)
+	if _, after := f.devs["porch"].Frame(); after.Frames <= before.Frames {
+		t.Errorf("the porch's frames stopped: %d then %d", before.Frames, after.Frames)
+	}
+
+	sc := r.screen("Hall phone")
+	sc.do("controller.mark_off", "m1", map[string]any{"controller": "awning", "off": true}).must(t)
+	h = r.health()
+	aw := h.controller(t, "awning")
+	if aw.State != "powered_off" || aw.Why != "expected" || !aw.Expected || !aw.CanMark || !aw.LightUnknown {
+		t.Errorf("marked: %+v", aw)
+	}
+	for _, n := range h.Needs {
+		if n.Controller == "awning" {
+			t.Errorf("a marked controller is still in Needs: %+v", n)
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(data, MarksFile)); err != nil || !strings.Contains(string(b), `"awning"`) {
+		t.Errorf("the mark was not kept: %v %s", err, b)
+	}
+	// It answers again while marked: its real state, with the note.
+	f.failHTTP("awning", false)
+	h = r.waitHealth("saw the awning answer again", func(h Health) bool { return h.controller(t, "awning").Answers != nil && *h.controller(t, "awning").Answers })
+	aw = h.controller(t, "awning")
+	if aw.State != "idle" && aw.State != "lighting" || !slices.Contains(aw.Notes, "expected_off") || !aw.Expected || !aw.CanMark || aw.LightUnknown {
+		t.Errorf("answering while marked: %+v", aw)
+	}
+	// Undo takes the mark off again.
+	sc.do("undo", "u1", nil).must(t)
+	if aw := r.health().controller(t, "awning"); aw.Expected || slices.Contains(aw.Notes, "expected_off") {
+		t.Errorf("after undo: %+v", aw)
+	}
+	// Not offered where it changes nothing.
+	sc.do("controller.mark_off", "m2", map[string]any{"controller": "shed-side", "off": true}).refused(t, "not_offered")
+	sc.do("controller.mark_off", "m3", map[string]any{"controller": "fence-east", "off": true}).refused(t, "not_offered")
+
+	for id, rs := range f.requests() {
+		for _, rq := range rs {
+			if !strings.HasPrefix(rq, "GET ") {
+				t.Errorf("%s was sent %s", id, rq)
+			}
+		}
+	}
+	for id, d := range f.devs {
+		for _, rq := range d.Requests() {
+			if rq.Method != "GET" || rq.PowerOff() {
+				t.Errorf("%s was sent %+v", id, rq)
+			}
+		}
+	}
+}
+
+// Health is not on a socket that never asked for it: a new socket watches
+// the default topics, and a watch that names health gets it.
+func TestHealthOnlyWhenWatched(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	s := r.session(SessionRequest{})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	ws, _, err := websocket.Dial(ctx, strings.Replace(r.url, "http", "ws", 1)+APIPath+"ws?session="+s.Session, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	topicsOf := func() map[string]json.RawMessage {
+		t.Helper()
+		for {
+			_, b, err := ws.Read(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var m struct {
+				Type   string                     `json:"type"`
+				Topics map[string]json.RawMessage `json:"topics"`
+			}
+			_ = json.Unmarshal(b, &m)
+			if m.Type == "state" {
+				return m.Topics
+			}
+		}
+	}
+	first := topicsOf()
+	if _, ok := first["health"]; ok || first["house"] == nil || first["power"] == nil {
+		t.Errorf("first message has %v", slices.Sorted(maps.Keys(first)))
+	}
+	b, _ := json.Marshal(WatchMessage{Type: "watch", Topics: []string{"house", "health"}})
+	if err := ws.Write(ctx, websocket.MessageText, b); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		if _, ok := topicsOf()["health"]; ok {
+			break
+		}
+	}
+}
+
+// A stand-in for strips no controller feeds is one line, never a
+// controller.
+func TestHealthStandInIsOneLine(t *testing.T) {
+	cfg := t.TempDir()
+	if err := os.CopyFS(cfg, os.DirFS("../../examples/fictional/config")); err != nil {
+		t.Fatal(err)
+	}
+	for name, edits := range map[string][2]string{
+		"controllers.yaml": {"  - id: yard", "  - id: unassigned-coop"},
+		"layout.yaml":      {"controller: yard", "controller: unassigned-coop"},
+	} {
+		b, _ := os.ReadFile(filepath.Join(cfg, name))
+		if err := os.WriteFile(filepath.Join(cfg, name), []byte(strings.ReplaceAll(string(b), edits[0], edits[1])), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, err := app.New(app.Options{ConfigDir: cfg, DataDir: t.TempDir(), Log: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = a.Close() })
+	u := &ui{app: a}
+	u.health = newHealthModel(a)
+	h := u.healthTopic()
+	if len(h.Controllers) != 1 || h.Controllers[0].Name != "Shed" || len(h.Unassigned.Strips) == 0 || h.Unassigned.Lights == 0 {
+		t.Errorf("controllers %+v unassigned %+v", h.Controllers, h.Unassigned)
+	}
+}
