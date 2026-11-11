@@ -161,6 +161,9 @@ func (u *ui) socket(w http.ResponseWriter, r *http.Request) {
 	defer func() {
 		u.tries.want(s, c, false)
 		u.sessions.detach(s, c)
+		if hook := u.hooks.detached.Load(); hook != nil {
+			(*hook)(s.id)
+		}
 		u.hub.mark(topicPresence)
 	}()
 	u.hub.mark(topicPresence)

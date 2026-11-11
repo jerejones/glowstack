@@ -219,7 +219,11 @@ func (d *tryDraw) run(ctx context.Context) {
 			if hook := d.u.hooks.drawn.Load(); hook != nil {
 				(*hook)()
 			}
-			if !d.u.tries.publish(d, fr) {
+			ok := d.u.tries.publish(d, fr)
+			if hook := d.u.hooks.published.Load(); hook != nil {
+				(*hook)(ok)
+			}
+			if !ok {
 				return
 			}
 		}

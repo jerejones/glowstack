@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/stack"
 )
 
@@ -22,7 +23,8 @@ import (
 func TestAReorderNeverGivesAnAbsentLooksKey(t *testing.T) {
 	t.Parallel()
 	for _, bTakes := range []int{1, 2} { // look 2 (moved) or 3 (put back)
-		r := newRig(t, rigOptions{})
+		clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+		r := newRig(t, rigOptions{manual: true, clock: clk})
 		r.a.Stack.SetFades(stack.Fades{})
 		var ids []string
 		for i, c := range []string{"#ffffff", "#0000ff", "#ff0000"} {
@@ -43,12 +45,9 @@ func TestAReorderNeverGivesAnAbsentLooksKey(t *testing.T) {
 		if code := r.do("DELETE", r.url+"/api/v1/layers/"+ids[1], nil, nil); code/100 != 2 {
 			t.Fatalf("delete: %d", code)
 		}
-		deadline := time.Now().Add(5 * time.Second)
-		for r.do("POST", r.url+"/api/v1/layers", map[string]any{"id": ids[1], "target": "porch", "effect": "solid", "params": map[string]any{"color": "#0000ff"}}, nil)/100 != 2 {
-			if time.Now().After(deadline) {
-				t.Fatal("the id was not free to put on again")
-			}
-			time.Sleep(10 * time.Millisecond)
+		r.a.Stack.Frame(clk.Now(), nil) // the next frame drops what was taken off
+		if code := r.do("POST", r.url+"/api/v1/layers", map[string]any{"id": ids[1], "target": "porch", "effect": "solid", "params": map[string]any{"color": "#0000ff"}}, nil); code/100 != 2 {
+			t.Fatalf("the id was not free to put on again: %d", code)
 		}
 		if code := r.do("POST", r.url+"/api/v1/undo", map[string]any{"id": mark.ID}, nil); code != 200 {
 			t.Fatalf("restore: %d", code)

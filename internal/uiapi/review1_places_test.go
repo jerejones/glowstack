@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/jerejones/glowstack/internal/app"
+	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/output"
 )
 
@@ -325,9 +326,13 @@ func TestLastFiguresAreFromTheCheck(t *testing.T) {
 	f := &fakeHealth{h: map[string]output.ControllerHealth{"shed": {Reachable: &yes, LastSeen: &seen, Sending: true}}}
 	r := newRig(t, rigOptions{sink: func(a *app.App) (output.Sink, error) { return f, nil }})
 	u := r.uiOf()
+	clk := clock.NewManual(time.Now())
+	u.health.mu.Lock()
+	u.health.now = clk.Now
+	u.health.mu.Unlock()
 	for i := 0; i < 3; i++ {
 		u.health.sample()
-		time.Sleep(20 * time.Millisecond)
+		clk.Advance(time.Second)
 	}
 	no := false
 	f.set("shed", output.ControllerHealth{Reachable: &no, LastSeen: &seen, Sending: true})

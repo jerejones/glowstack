@@ -639,6 +639,9 @@ type hooks struct {
 	// let it through, and inside its transaction just before the commit:
 	// a test holds a command there, as a slow server would.
 	admitted, committing atomic.Pointer[func(command string)]
+	// detached is told of each session whose socket has ended, once the
+	// session is let go of it.
+	detached atomic.Pointer[func(session string)]
 	// commandsContended is told each time a command finds the command
 	// lock held and waits for it.
 	commandsContended atomic.Pointer[func()]
@@ -646,8 +649,9 @@ type hooks struct {
 	// panic there.
 	failAfterCommit atomic.Pointer[func(stage string)]
 	// drawn is told of each try-on frame after it is drawn and before it
-	// is published.
-	drawn atomic.Pointer[func()]
+	// is published; published, after, whether it was.
+	drawn     atomic.Pointer[func()]
+	published atomic.Pointer[func(ok bool)]
 	// putBackByPosition brings back R14: each look put back by its
 	// position at the take-off, not by its key.
 	putBackByPosition atomic.Bool

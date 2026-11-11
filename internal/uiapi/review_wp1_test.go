@@ -8,7 +8,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/storage"
@@ -130,8 +129,13 @@ func TestAClearedTryOnsLastFrameStaysGone(t *testing.T) {
 	if u.tries.drawn() != 0 {
 		t.Fatalf("%d drawn after clear", u.tries.drawn())
 	}
+	done := make(chan bool, 1)
+	after := func(ok bool) { done <- ok }
+	u.hooks.published.Store(&after)
 	close(release)
-	time.Sleep(100 * time.Millisecond) // let the held drawing finish
+	if <-done { // the held drawing finished
+		t.Error("the cleared try-on's frame was published")
+	}
 	if fr, _ := u.feed.frames.Latest(tryStream(s)); fr != nil {
 		t.Fatalf("frame %d of a cleared try-on was published after it was dropped", fr.Seq)
 	}
@@ -167,7 +171,6 @@ func TestMineIsBuiltWhileTheTryOnChanges(t *testing.T) {
 		sc.do("tryon.change", "", map[string]any{"item": start.Item, "lifetime": map[string]any{"for": []string{"10 min", "1 h"}[i%2]}}).must(t)
 	}
 	r.a.Stack.Remove(r.a.Stack.List()[0].ChangedBy, id)
-	time.Sleep(50 * time.Millisecond)
 	close(stop)
 	wg.Wait()
 }
