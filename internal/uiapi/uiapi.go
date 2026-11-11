@@ -138,7 +138,7 @@ func Mount(opts Options) httpserver.Mount {
 		// try-on's version (tryVersion): its screen is sent the new one.
 		a.Stack.OnChange(func() { u.hub.markAllMine() })
 		a.WatchDimmers(u.watchDimmer)
-		u.sessions.onDrop = u.marks.retire
+		u.sessions.onDrop, u.sessions.onBack = u.marks.retire, u.marks.back
 		u.hub.listen(a)
 		a.OnReload(u.pruneTryOns)
 		u.register(s)

@@ -286,13 +286,6 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		// Who it is, read once: a rename while it runs can't change it.
 		x.s, x.by, x.group, x.deadline = s, u.sessions.byOf(s), req.Group, deadline
 		x.mine = x.by
-		if u.sessions.takeDropped(s) {
-			// Evicted and back: its marks were let go, so its steps can no
-			// longer tell what changed since; they go too, and its new
-			// ones are marked again.
-			s.steps = nil
-			u.marks.revive(s)
-		}
 		if req.Group != "" {
 			x.by.Step = req.Group
 		}
@@ -301,6 +294,21 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	}
 	if hold := admitted.Load(); hold != nil {
 		(*hold)(name)
+	}
+	// The session's state, read once (marks.go): a session evicted since
+	// its admission is refused as having ended, and one that was evicted
+	// and has come back starts its undo again. The commit checks that it
+	// was not evicted in between.
+	var life uint64
+	if x.s != nil {
+		l, fresh, live := u.marks.begin(x.s)
+		if !live {
+			return nil, &errNoSession
+		}
+		if fresh {
+			x.s.steps = nil
+		}
+		life = l
 	}
 
 	// A library command, or the undo of one, writes the library and
@@ -364,7 +372,13 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		}()
 		if said == nil && err == nil {
 			prepare()
-			u.marks.commit(marksOff, marksOn)
+			// The write is made: a session evicted since it began keeps
+			// no step of it (its undo starts again when it comes back),
+			// and the command is still done.
+			if u.marks.commit(x.s, life, marksOff, marksOn) != nil {
+				steps = nil
+				out.Undo, out.UndoStep = nil, nil
+			}
 			if x.told != nil {
 				notify = x.told
 			}
@@ -375,7 +389,9 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 			if err := x.guard(); err != nil {
 				return err
 			}
-			u.marks.commit(marksOff, marksOn)
+			if err := u.marks.commit(x.s, life, marksOff, marksOn); err != nil {
+				return err
+			}
 			committed = true
 			return nil
 		}
@@ -410,9 +426,11 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		})
 		switch {
 		case err != nil && committed: // the stack refused after the guard: never so far
-			u.marks.commit(marksOn, marksOff)
+			_ = u.marks.commit(x.s, life, marksOn, marksOff)
 		case err == nil && !committed: // nothing in the house changed: no guard
-			u.marks.commit(marksOff, marksOn)
+			if u.marks.commit(x.s, life, marksOff, marksOn) != nil {
+				return nil, &errNoSession
+			}
 		}
 	}
 	if err != nil && unwrite != nil {
@@ -423,6 +441,8 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		return nil, said
 	case errors.Is(err, errTooLate):
 		return nil, &errLateAtChange
+	case errors.Is(err, errSessionEnded):
+		return nil, &errNoSession
 	case errors.Is(err, errFailed):
 		return nil, &ErrorDetail{Code: "failed", Text: "Something went wrong in Glowstack, so that wasn't done and nothing changed."}
 	case err != nil:
