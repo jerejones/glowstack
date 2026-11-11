@@ -58,11 +58,16 @@ func TestAFixSaysTheLevelItSets(t *testing.T) {
 	for _, c := range []struct {
 		remember float64
 		words    string
+		sets     float64
 	}{
-		{0.002, "Raise Porch to 0.2%"},
-		{0.404, "Raise Porch to 40.4%"},
-		{0.5, "Raise Porch to 50%"},
-		{1, "Raise Porch to 100%"},
+		{0.002, "Raise Porch to 0.2%", 0.002},
+		{0.404, "Raise Porch to 40.4%", 0.404},
+		{0.5, "Raise Porch to 50%", 0.5},
+		{1, "Raise Porch to 100%", 1},
+		// Review 9's: the offered level is on the grid its words name.
+		{1e-9, "Raise Porch to 0.1%", 0.001},
+		{0.404000004, "Raise Porch to 40.4%", 0.404},
+		{0.999999999, "Raise Porch to 99.9%", 0.999},
 	} {
 		r := newAgreeRig(t, false)
 		setLevels(t, r.a, 1, map[string]float64{"porch": c.remember})
@@ -79,8 +84,13 @@ func TestAFixSaysTheLevelItSets(t *testing.T) {
 		if refused := r.raise(f.Look, f.Version); refused != nil {
 			t.Fatal(refused)
 		}
-		if lv := r.a.Brightness().Zones["porch"]; lv != c.remember {
+		if lv := r.a.Brightness().Zones["porch"]; lv != c.sets {
 			t.Errorf("%q set the porch to %v", c.words, lv)
+		}
+		// The diagnosis says the level set, in the same words.
+		w, _ = r.u.whyLook(g8(r), id)
+		if want := "Porch " + strings.TrimPrefix(c.words, "Raise Porch to "); !strings.Contains(w.Steps[1].Text, want) {
+			t.Errorf("%q: the dimmers step says %q", c.words, w.Steps[1].Text)
 		}
 	}
 }
@@ -132,16 +142,5 @@ func TestAlsoOnIsWhereLooksAre(t *testing.T) {
 	}
 	if !slices.ContainsFunc(f.AlsoLooks, func(l LookRef) bool { return l.ID == porch }) || !strings.Contains(f.Also, "Solid on Porch") {
 		t.Errorf("the porch's look is on the whole house: %q %+v", f.Also, f.AlsoLooks)
-	}
-}
-
-// levelWords at its boundaries: whole, tenths, the smallest steps, and
-// never 0% for a level above 0.
-func TestLevelWords(t *testing.T) {
-	for v, want := range map[float64]string{1: "100%", 0.5: "50%", 0.404: "40.4%", 0.002: "0.2%", 0.00001: "0.001%",
-		0.0000001: "0.00001%", 0.333333: "33.3333%", 0.1 + 0.2: "30%"} {
-		if got := levelWords(v); got != want {
-			t.Errorf("%v: %q, want %q", v, got, want)
-		}
 	}
 }
