@@ -109,6 +109,13 @@ type absent struct{}
 
 type placeValue struct{ targets, except []string }
 
+// lookValue is which look a layer shows: its pattern, or the saved look
+// and the version of it the layer owns (stack.Layer.Base).
+type lookValue struct {
+	effect, preset string
+	base           *stack.Base
+}
+
 type lifeValue struct {
 	For   time.Duration
 	Until int64 // UnixNano; 0 for none
@@ -144,7 +151,7 @@ func value(l stack.Layer, key string) any {
 	case "owner":
 		return l.Owner
 	case "look":
-		return [2]string{l.Effect, l.Preset}
+		return lookValue{l.Effect, l.Preset, l.Base}
 	case "name":
 		return l.Name
 	case "place":
@@ -169,8 +176,8 @@ func value(l stack.Layer, key string) any {
 func setValue(l *stack.Layer, key string, v any) {
 	switch key {
 	case "look":
-		lk := v.([2]string)
-		l.Effect, l.Preset = lk[0], lk[1]
+		lk := v.(lookValue)
+		l.Effect, l.Preset, l.Base = lk.effect, lk.preset, lk.base
 	case "name":
 		l.Name = v.(string)
 	case "place":

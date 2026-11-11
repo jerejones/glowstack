@@ -128,6 +128,16 @@ func (u *ui) layerFor(t *tryOn, l stack.Layer) (stack.Layer, error) {
 	if len(l.Areas()) == 0 {
 		return l, stack.ErrEmptyPlace
 	}
+	// A try-on owns the look it is given, as a layer on the house does
+	// (decision 17): it shows that, whatever the library does meanwhile.
+	switch {
+	case l.Preset == "":
+		l.Base = nil
+	case l.Base == nil || l.Base.Preset != l.Preset:
+		if err := u.app.FillBase(&l); err != nil {
+			return l, err
+		}
+	}
 	if err := u.app.Current().Engine.Check(&l); err != nil {
 		return l, err
 	}
@@ -561,7 +571,8 @@ func tryOnPutOn(x *run, a any) (CommandReply, *ErrorDetail) {
 			continue
 		}
 		l := it.layer
-		on := stack.Layer{Name: l.Name, Owner: ownerOf(x.by), Effect: l.Effect, Preset: l.Preset, Params: l.Params, Seed: l.Seed}
+		on := stack.Layer{Name: l.Name, Owner: ownerOf(x.by), Effect: l.Effect, Preset: l.Preset, Params: l.Params, Seed: l.Seed,
+			Base: l.Base} // what was tried is what goes on
 		on.SetPlace(l.Areas(), l.Except)
 		if lt := it.life; lt != nil {
 			switch {

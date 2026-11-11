@@ -60,6 +60,10 @@ type Config struct {
 	Mappings       []Mapping
 	Palettes       []Palette
 	PresetPins     map[string]bool
+	// own are the config folder's looks, before the data folder's saved
+	// ones hide or shadow them (WithSaved).
+	ownPresets    []Preset
+	ownComposites []Composite
 	Presets        []Preset         // presets.yaml then presets.saved.yaml (Saved set)
 	Composites     []Composite      // presets.yaml then presets.saved.yaml
 	Shows          []Show           // presets.yaml
@@ -133,14 +137,8 @@ func LoadOver(dir, dataDir string, over map[string][]byte) (*Config, error) {
 	c.Areas, c.Zones = areas.Areas, areas.Zones
 	c.DefaultMapping, c.Flows, c.Mappings = mappings.Default, mappings.Flows, mappings.Mappings
 	c.Palettes = palettes.Palettes
-	c.Presets = presets.Presets
-	for _, p := range saved.Presets {
-		p.Saved = true
-		c.Presets = append(c.Presets, p)
-	}
-	c.Presets = slices.DeleteFunc(c.Presets, func(p Preset) bool { return slices.Contains(saved.Hidden, p.ID) })
-	c.PresetPins = saved.Pins
-	c.Composites = append(presets.Composites, saved.Composites...)
+	c.ownPresets, c.ownComposites = presets.Presets, presets.Composites
+	c.setSaved(&saved)
 	c.Shows = presets.Shows
 	c.Anchors = anchors.Anchors
 	c.Ends, c.Gaps, c.MeasuredDead = anchors.Ends, anchors.Gaps, anchors.Dead
@@ -194,4 +192,26 @@ func ReadAnchors(dataDir string) (*AnchorsFile, error) {
 		return nil, errs
 	}
 	return &f, nil
+}
+
+// setSaved puts the data folder's saved looks (presets.saved.yaml) over
+// the config folder's.
+func (c *Config) setSaved(saved *PresetsFile) {
+	c.Presets = slices.Clone(c.ownPresets)
+	for _, p := range saved.Presets {
+		p.Saved = true
+		c.Presets = append(c.Presets, p)
+	}
+	c.Presets = slices.DeleteFunc(c.Presets, func(p Preset) bool { return slices.Contains(saved.Hidden, p.ID) })
+	c.PresetPins = saved.Pins
+	c.Composites = append(slices.Clone(c.ownComposites), saved.Composites...)
+}
+
+// WithSaved is c with saved as the data folder's saved looks in place of
+// the ones it was loaded with, and nothing else changed: the library a
+// library command publishes, without a reload.
+func (c *Config) WithSaved(saved *PresetsFile) *Config {
+	out := *c
+	out.setSaved(saved)
+	return &out
 }

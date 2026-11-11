@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/storage"
@@ -300,7 +299,7 @@ func TestEveryNewCommandIsRefusedWhenLate(t *testing.T) {
 		points := []string{"admitted", "the house's locks", "committing"}
 		if c.library {
 			points = []string{"admitted", "the library's lock", "the write's read", "staging the saved file",
-				"staging " + libraryFile, "building the reload", "putting the saved file in place"}
+				"staging " + libraryFile, "putting the saved file in place"}
 		}
 		for _, point := range points {
 			t.Run(c.name+" at "+point, func(t *testing.T) {
@@ -363,11 +362,6 @@ func TestEveryNewCommandIsRefusedWhenLate(t *testing.T) {
 					send()
 				case "putting the saved file in place":
 					w.store.commitHook(config.SavedPresetsFileName, late)
-					send()
-				case "building the reload":
-					hook := func() { late() }
-					app.ReloadPrepared.Store(&hook)
-					defer app.ReloadPrepared.Store(nil)
 					send()
 				}
 				w.u.clock.skew.Store(0)

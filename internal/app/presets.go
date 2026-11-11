@@ -5,9 +5,7 @@
 package app
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -15,7 +13,6 @@ import (
 	"regexp"
 	"slices"
 	"sync/atomic"
-	"time"
 
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/journal"
@@ -240,10 +237,6 @@ func (a *App) SavedLookOf(id string) (SavedLook, error) {
 type LibraryChange struct {
 	ID   string
 	Look SavedLook
-	// Freeze keeps the looks on the house and in previews that show ID
-	// showing it as it was (FreezePreset), so the change never alters the
-	// lights; without it they follow it (a new name).
-	Freeze bool
 	// What and Text are the history's entry for it.
 	What journal.What
 	Text string
@@ -260,33 +253,39 @@ type LibraryChange struct {
 // version set or taken away, a pin set or cleared; a config look hidden
 // by an older delete is shown again when a version is saved.
 //
-// Everything that reads a file, waits or can fail is done first: the
-// saved file read, the new version checked, the whole reload built from
-// the new file without using it, and the new files staged beside the old
-// (written, synced, closed). Then Guard is checked, with the library's
-// lock held. Then only the change is left: one rename puts
-// presets.saved.yaml in place (the moment the change is made), the Also
-// files follow, and the reload is put in use, which reads nothing and
-// cannot fail. Until that rename nothing has changed, and a refusal, a
-// failed check or a failed write leave nothing behind for a later reload
-// to find. A rename that is in place but whose folder could not be synced
-// (storage.ErrNotDurable) is a change made: it is published and logged.
+// It changes the library and nothing else (decision 17). Every look on the
+// house, in the previews and in a try-on owns the look it was given
+// (stack.Layer.Base), so what plays doesn't follow the library: no house
+// lock is taken, nothing is written to state.json, and the engine, the
+// compositor and every pattern's state are left as they are. A look put
+// on from now on is given the new version.
+//
+// First everything that reads a file, waits or can fail: the saved file
+// read and the new version checked under the library's lock, the new
+// library made (config.WithSaved), the files staged beside the old ones
+// (written, synced, closed). Then Guard, checked by the commit just
+// before one rename puts presets.saved.yaml in place, the moment the
+// change is made; then the Also files; then the new library put in use
+// in memory. A refusal, a failed check or a failed write leave nothing
+// behind. A rename that is in place but reports an error (storage.Landed)
+// is a change made, and is published.
 //
 // On success it returns told, which the caller runs once it has recorded
-// the change as made (decision F5a.11): it tells the listeners (the
-// history, the hub, the WLED devices, the reload's own), puts the kept
-// looks on disk as kept, and spends the record. Until it runs, a stop is
-// still safe: the record keeps the looks at the next start.
-func (a *App) SetSavedLook(by journal.By, c LibraryChange) (res *ReloadResult, told func(), err error) {
+// the change as made (decision F5a.11): it records the change in the
+// history, which tells the listeners.
+func (a *App) SetSavedLook(by journal.By, c LibraryChange) (told func(), err error) {
+	if a.libraryBlocked != nil {
+		return nil, a.libraryBlocked
+	}
 	id, s := c.ID, c.Look
 	if !presetID.MatchString(id) {
-		return nil, nil, fmt.Errorf("%w: id %q: use letters, digits, '.', '_' and '-'", ErrBadPreset, id)
+		return nil, fmt.Errorf("%w: id %q: use letters, digits, '.', '_' and '-'", ErrBadPreset, id)
 	}
 	a.presetMu.Lock()
 	defer a.presetMu.Unlock()
 	f, _, err := a.readSaved()
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	v := a.Current()
 	i := slices.IndexFunc(f.Presets, func(q config.Preset) bool { return q.ID == id })
@@ -294,7 +293,7 @@ func (a *App) SetSavedLook(by journal.By, c LibraryChange) (res *ReloadResult, t
 		p := *s.Preset
 		p.ID, p.Pos, p.Saved = id, config.Pos{}, false
 		if err := preset.CheckSpec(preset.Expand(p, nil), a.Effects, v.Palettes, v.Layout.Pitch, v.Engine.CheckMapping); err != nil {
-			return nil, nil, fmt.Errorf("%w %s: %v", ErrBadPreset, id, err)
+			return nil, fmt.Errorf("%w %s: %v", ErrBadPreset, id, err)
 		}
 		if i >= 0 {
 			f.Presets[i] = p
@@ -315,93 +314,32 @@ func (a *App) SetSavedLook(by journal.By, c LibraryChange) (res *ReloadResult, t
 	}
 	data, err := config.EncodePresetsFile(f)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
+	}
+	// The library as it will be, read back as the loader reads it.
+	saved, err := config.DecodePresetsFile(config.SavedPresetsFileName, data)
+	if err != nil {
+		return nil, err
 	}
 	a.reloadMu.Lock()
 	defer a.reloadMu.Unlock()
-	prepared, err := a.prepareReload(map[string][]byte{config.SavedPresetsFileName: data})
-	if err != nil {
-		return nil, nil, err
-	}
+	next := v.Config.WithSaved(saved)
+	warnings := a.checkPresets(View{Config: next, Layout: v.Layout, Mappings: v.Mappings, Palettes: v.Palettes, Engine: v.Engine})
 	staged, err := storage.Stage(a.Store, config.SavedPresetsFileName, data)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	defer staged.Discard()
 	var also []storage.Staged
 	for _, name := range slices.Sorted(maps.Keys(c.Also)) {
 		st, err := storage.Stage(a.Store, name, c.Also[name])
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		defer st.Discard()
 		also = append(also, st)
 	}
-	old := v.Config
-	// The looks on the house that show the look as it is now are kept so
-	// across a restart at any moment: a record of them, and of the look
-	// as it is, is on disk before the change is (pendingFile), and a
-	// start finishes keeping them before anything plays (recoverLibrary).
-	var pending *pendingSave
-	for range 3 {
-		if c.Freeze {
-			if pending, err = a.recordPending(id, old, data); err != nil {
-				return nil, nil, err
-			}
-		}
-		saveStep("recorded")
-		res, notify, retry, err := a.decide(by, c, id, data, staged, also, prepared, pending)
-		if retry {
-			continue // a look showing it went on as the record was written
-		}
-		if err != nil {
-			a.clearPending(pending)
-			return nil, nil, err
-		}
-		saveStep("decided")
-		pend := pending
-		return res, func() {
-			notify()
-			a.Journal.Record(journal.Entry{By: by, What: c.What, IDs: []string{id}, Text: c.Text})
-			if pend != nil {
-				// The kept looks are on disk as kept; the record is spent.
-				if err := a.Stack.Save(a.Store); err != nil {
-					a.Log.Warn("saving the stack after a look was saved", "err", err)
-				} else {
-					saveStep("kept")
-					a.clearPending(pend)
-				}
-			}
-		}, nil
-	}
-	a.clearPending(pending)
-	return nil, nil, errors.New("looks showing it kept going on as it was saved; try again")
-}
-
-// decide makes the library change, or not, as one decision under the
-// locks every writer of the house and the previews takes: the guard, then
-// the rename, then the looks that show the look kept as they are and the
-// new config put in use, with nothing else between. retry is set, and
-// nothing is changed, when a look that shows it is on that the record of
-// kept looks (pending) doesn't have.
-func (a *App) decide(by journal.By, c LibraryChange, id string, data []byte, staged storage.Staged, also []storage.Staged,
-	prepared *preparedReload, pending *pendingSave) (res *ReloadResult, told func(), retry bool, err error) {
-	old := a.Current()
-	house, preview := a.Stack.Begin(), a.Preview.Begin()
-	done := false
-	defer func() {
-		if !done {
-			preview.Abort()
-			house.Abort()
-		}
-	}()
-	if c.Freeze {
-		for _, l := range house.List() {
-			if l.Preset == id && !pending.has(l) {
-				return nil, nil, true, nil
-			}
-		}
-	}
+	saveStep("staged")
 	// The guard is checked by the commit, just before the rename.
 	var refused error
 	guard := func() error {
@@ -412,7 +350,7 @@ func (a *App) decide(by journal.By, c LibraryChange, id string, data []byte, sta
 	}
 	if err := staged.Commit(guard); err != nil {
 		if refused != nil || !storage.Landed(a.Store, config.SavedPresetsFileName, data, err) {
-			return nil, nil, false, err
+			return nil, err
 		}
 		a.Log.Warn("saved a look, but the write reported an error", "file", config.SavedPresetsFileName, "err", err)
 	}
@@ -422,161 +360,46 @@ func (a *App) decide(by journal.By, c LibraryChange, id string, data []byte, sta
 			a.Log.Warn("saved a look, but not what goes with it", "err", err)
 		}
 	}
-	if c.Freeze {
-		name := id
-		if p, ok := old.Config.Preset(id); ok && p.Name != "" {
-			name = p.Name
-		}
-		match := func(l *stack.Layer) bool { return l.Preset == id }
-		expand := func(l *stack.Layer) (string, map[string]any, string, bool) {
-			effect, params, err := old.Engine.Expand(l)
-			return effect, params, name, err == nil
-		}
-		house.Freeze(by, match, expand)
-		preview.Freeze(by, match, expand)
-	}
-	res = prepared.swap()
-	saveStep("swapped")
-	done = true
-	notifyPreview, _ := preview.Commit(nil)
-	notifyHouse, _ := house.Commit(nil)
-	return res, func() {
-		notifyHouse()
-		notifyPreview()
-		prepared.settle(by, old, res)
-	}, false, nil
-}
-
-// pendingFile is the data folder's record of a library change about to
-// be made that keeps looks on the house as they are (pendingSave).
-const pendingFile = "library.pending.json"
-
-// pendingSave is a library change that keeps the looks showing a look as
-// they are, recorded before the change is made: the look, the saved file
-// it makes (by its hash), the look as it was, and the looks on the house
-// that showed it. If Glowstack stops at any moment after the change is
-// made and before the looks kept are on disk as kept, the next start
-// keeps them (recoverLibrary), so nothing on the house ever depends on
-// the change having happened.
-type pendingSave struct {
-	Look   string         `json:"look"`
-	After  string         `json:"after"`
-	Old    config.Preset  `json:"old"`
-	Layers []pendingLayer `json:"layers"`
-}
-
-type pendingLayer struct {
-	ID      string    `json:"id"`
-	Created time.Time `json:"created"`
-}
-
-// has reports whether the record has l (a nil one has none).
-func (p *pendingSave) has(l stack.Layer) bool {
-	if p == nil {
-		return false
-	}
-	return slices.ContainsFunc(p.Layers, func(x pendingLayer) bool { return x.ID == l.ID && x.Created.Equal(l.Created) })
-}
-
-func fileHash(b []byte) string {
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
-}
-
-// recordPending writes, durably, the record of the change to id that
-// makes the saved file data, with the looks on the house that show id now
-// (nil when none does). old is the config before the change.
-func (a *App) recordPending(id string, old *config.Config, data []byte) (*pendingSave, error) {
-	p := &pendingSave{Look: id, After: fileHash(data)}
-	if q, ok := old.Preset(id); ok {
-		p.Old = *q
-		p.Old.Pos = config.Pos{}
-	}
-	for _, l := range a.Stack.List() {
-		if l.Preset == id {
-			p.Layers = append(p.Layers, pendingLayer{ID: l.ID, Created: l.Created})
-		}
-	}
-	if len(p.Layers) == 0 {
-		return nil, nil
-	}
-	raw, err := json.Marshal(p)
-	if err != nil {
-		return nil, err
-	}
-	if err := a.Store.Write(pendingFile, append(raw, '\n')); err != nil {
-		return nil, err
-	}
-	return p, nil
-}
-
-// clearPending forgets a record that is spent, or whose change was not
-// made.
-func (a *App) clearPending(p *pendingSave) {
-	if p == nil {
-		return
-	}
-	if err := a.Store.Write(pendingFile, []byte("{}\n")); err != nil {
-		a.Log.Warn("clearing "+pendingFile, "err", err)
-	}
-}
-
-// recoverLibrary finishes a library change that Glowstack stopped in the
-// middle of, before the stack is restored and anything plays: if the
-// change was made (the saved file is the one recorded), the looks it
-// recorded are kept in state.json as they were, the look written into
-// each; if it wasn't, there is nothing to do. Either way the record goes.
-func (a *App) recoverLibrary() error {
-	raw, err := a.Store.Read(pendingFile)
-	if err != nil {
-		return nil // none
-	}
-	var p pendingSave
-	if json.Unmarshal(raw, &p) != nil || p.Look == "" {
-		return nil
-	}
-	saved, err := a.Store.Read(config.SavedPresetsFileName)
-	if err == nil && fileHash(saved) == p.After {
-		s := a.Config.Settings
-		tmp := stack.New(a.Clock, stack.Fades{In: time.Duration(*s.Fade.In), Out: time.Duration(*s.Fade.Out)})
-		tmp.Validate = a.Stack.Validate
-		if _, err := tmp.Load(a.Store); err != nil {
-			return err
-		}
-		name := cmpName(p.Old.Name, p.Look)
-		tx := tmp.Begin()
-		kept := tx.Freeze(journal.Start, func(l *stack.Layer) bool { return l.Preset == p.Look && p.has(*l) },
-			func(l *stack.Layer) (string, map[string]any, string, bool) {
-				params := maps.Clone(p.Old.Params)
-				if params == nil {
-					params = map[string]any{}
-				}
-				maps.Copy(params, l.Params)
-				return p.Old.Effect, params, name, p.Old.Effect != ""
-			})
-		if _, err := tx.Commit(nil); err != nil {
-			return err
-		}
-		if len(kept) > 0 {
-			if err := tmp.Save(a.Store); err != nil {
-				return err
-			}
-			a.Log.Info("kept looks on the house as they were, after a look was saved as Glowstack stopped", "look", p.Look, "looks", len(kept))
-		}
-	}
-	return a.Store.Write(pendingFile, []byte("{}\n"))
+	a.mu.Lock()
+	a.Config, a.presetWarnings = next, warnings
+	a.mu.Unlock()
+	saveStep("published")
+	return func() {
+		a.Journal.Record(journal.Entry{By: by, What: c.What, IDs: []string{id}, Text: c.Text})
+	}, nil
 }
 
 // SaveStep, when set (tests), is told each step of SetSavedLook as it is
-// passed: "recorded" (the record of kept looks is on disk), "renamed" (the
-// saved file is in place), "swapped" (the new config is in use, the house
-// locks still held), "decided" (they are let go), "kept" (the kept looks
-// are on disk as kept). A test stops Glowstack there by copying its data
-// folder.
+// passed: "staged" (everything is ready; nothing has changed), "renamed"
+// (the saved file is in place), "published" (the new library is in use).
+// A test stops Glowstack there by copying its data folder.
 var SaveStep atomic.Pointer[func(step string)]
 
 func saveStep(step string) {
 	if hook := SaveStep.Load(); hook != nil {
 		(*hook)(step)
 	}
+}
+
+// Shown is l as the old interfaces (/api/v1, glowctl, the WLED devices,
+// the live map) show it (decision 17): naming its saved look while the
+// library's version of that look is the one the layer owns, and, once the
+// library has moved away from it, as the old program showed a look it
+// kept as it was: its pattern and settings written in, named as the
+// look was. It is how a layer is shown, and changes nothing.
+func (a *App) Shown(l stack.Layer) stack.Layer {
+	if l.Preset == "" || l.Base == nil || l.Base.Preset != l.Preset {
+		return l
+	}
+	if p, ok := a.Current().Config.Preset(l.Preset); ok && sameLook(*baseOf(*p), *l.Base) {
+		return l
+	}
+	params := maps.Clone(l.Base.Params)
+	if params == nil {
+		params = map[string]any{}
+	}
+	maps.Copy(params, l.Params)
+	// As FreezePreset names a look it keeps: by the look's name, else its id.
+	l.Effect, l.Params, l.Preset, l.Name, l.Base = l.Base.Effect, params, "", cmp.Or(l.Base.Name, l.Base.Preset), nil
+	return l
 }

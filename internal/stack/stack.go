@@ -96,6 +96,22 @@ type Layer struct {
 	// beside the layer in state.json (as phase), not in its own JSON.
 	// Treat the map as immutable.
 	Phase clock.Anchors `json:"-"`
+	// Base is the saved look a layer that names one (Preset) was put on
+	// with: its pattern and settings as they were then, which the layer's
+	// own Params override. The layer owns it: what it shows never follows
+	// a later change to that look in the library, and only a layer given a
+	// look anew (pushed, or Preset changed) is given its base (Fill). Like
+	// ChangedBy it is saved beside the layer in state.json (as base), not
+	// in its own JSON. Treat it as immutable.
+	Base *Base `json:"-"`
+}
+
+// Base is a saved look as a layer was given it (Layer.Base).
+type Base struct {
+	Preset string         `json:"preset"`
+	Name   string         `json:"name,omitempty"`
+	Effect string         `json:"effect"`
+	Params map[string]any `json:"params,omitempty"`
 }
 
 // Lifetime says when a layer removes itself. The zero value means "until
@@ -192,6 +208,13 @@ type Stack struct {
 	// engine provides it; without it a change of speed moves the pattern
 	// as it always did.
 	Reanchor func(was Layer, l *Layer, now time.Time)
+
+	// Fill, if set, gives a layer that names a saved look and has no base
+	// for it (pushed, put back without one, given another look, or
+	// restored from a state.json written before bases) its base, from the
+	// library as it is now. It runs before Validate. A layer that names no
+	// look has none.
+	Fill func(*Layer) error
 
 	// presence is each look's presence revision: a number that changes
 	// every time the look goes on or comes off, kept while it is off (the
@@ -531,7 +554,7 @@ func (s *Stack) Rebase(fn func(l *Layer, now time.Time) bool) {
 		}
 		l := e.Layer
 		if fn(&l, now) {
-			e.Phase = l.Phase
+			e.Phase, e.Base = l.Phase, l.Base
 			e.Revision = s.version + 1
 			changed = true
 		}
@@ -686,6 +709,16 @@ func (s *Stack) check(l *Layer, now time.Time) error {
 	if (l.Effect == "") == (l.Preset == "") {
 		return errors.New("layer needs exactly one of effect or preset")
 	}
+	switch {
+	case l.Preset == "":
+		l.Base = nil
+	case l.Base == nil || l.Base.Preset != l.Preset:
+		if s.Fill != nil {
+			if err := s.Fill(l); err != nil {
+				return err
+			}
+		}
+	}
 	if l.Lifetime.For < 0 {
 		return errors.New("lifetime must be positive")
 	}
@@ -794,10 +827,11 @@ type savedLayer struct {
 	ChangedBy *journal.By   `json:"changed_by,omitempty"`
 	ChangedAt *time.Time    `json:"changed_at,omitempty"`
 	Phase     clock.Anchors `json:"phase,omitempty"`
+	Base      *Base         `json:"base,omitempty"`
 }
 
 func toSaved(l Layer) savedLayer {
-	out := savedLayer{Layer: l, Phase: l.Phase}
+	out := savedLayer{Layer: l, Phase: l.Phase, Base: l.Base}
 	if !l.ChangedBy.IsZero() {
 		by := l.ChangedBy
 		out.ChangedBy = &by
@@ -812,7 +846,7 @@ func toSaved(l Layer) savedLayer {
 func (sl savedLayer) layer() Layer {
 	l := sl.Layer
 	l.ChangedBy, l.ChangedAt = journal.By{}, time.Time{}
-	l.Phase = sl.Phase
+	l.Phase, l.Base = sl.Phase, sl.Base
 	if sl.ChangedBy != nil {
 		l.ChangedBy = *sl.ChangedBy
 	}
@@ -1015,7 +1049,8 @@ func sameLayer(a, b Layer) bool {
 	return a.ID == b.ID && a.Name == b.Name && a.Owner == b.Owner && samePlace(a, b) &&
 		a.Effect == b.Effect && a.Preset == b.Preset && a.Seed == b.Seed &&
 		a.Lifetime.For == b.Lifetime.For && a.Lifetime.Until.Equal(b.Lifetime.Until) &&
-		a.Created.Equal(b.Created) && a.Updated.Equal(b.Updated) && reflect.DeepEqual(a.Params, b.Params)
+		a.Created.Equal(b.Created) && a.Updated.Equal(b.Updated) && reflect.DeepEqual(a.Params, b.Params) &&
+		reflect.DeepEqual(a.Base, b.Base)
 }
 
 // Save writes state.json to st.
@@ -1054,7 +1089,7 @@ func (s *Stack) FreezePreset(by journal.By, id, name string, expand func(*Layer)
 		if err != nil {
 			continue
 		}
-		e.Effect, e.Params, e.Preset, e.Name = effect, cloneParams(params), "", name
+		e.Effect, e.Params, e.Preset, e.Name, e.Base = effect, cloneParams(params), "", name, nil
 		e.Revision = s.version + 1
 		ev.Layers = append(ev.Layers, e.Layer)
 		changed = true
@@ -1062,4 +1097,19 @@ func (s *Stack) FreezePreset(by journal.By, id, name string, expand func(*Layer)
 	if changed {
 		s.changed(ev)
 	}
+}
+
+// NeedsBases reports whether a state.json has a layer that names a saved
+// look and has no base of its own (one written before bases).
+func NeedsBases(data []byte) bool {
+	var st state
+	if json.Unmarshal(data, &st) != nil {
+		return false
+	}
+	for _, sl := range st.Layers {
+		if sl.Preset != "" && (sl.Base == nil || sl.Base.Preset != sl.Preset) {
+			return true
+		}
+	}
+	return false
 }
