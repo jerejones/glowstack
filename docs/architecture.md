@@ -1376,8 +1376,11 @@ Numbered by slice, so slices built side by side never collide.
   neither as the step left it nor as it was) is a conflict, judged by the
   value alone, never by who changed the look last (this screen changing
   another value later hides nothing); for a look the step put on, its
-  values as this screen left them, not another hand's in between:
-  `needs_confirm`, and confirmed, it is put back as it was. Anything else
+  values as this screen left them, not another hand's in between. A
+  value someone else set between two of a group's commands is contested
+  (the group's next command finds it changed), and undo asks before
+  taking it back past their value, on a look that is on or one the group
+  then took off: `needs_confirm`, and confirmed, it is put back as it was. Anything else
   another hand changed on the same look is left as they made it. A look
   someone else took off is left off. Order is not compared.
 - **F5a.13. What "never late" means.** It is the hub's own deadline at
@@ -1813,11 +1816,13 @@ Decisions here are numbered by the slice that made them.
   Tested over 43,200 changes in `clock`
   (`TestAnchorHoldsUpOverTensOfThousandsOfChanges`: travel, tails and a
   shell continuous at every change, the tails no faster than a turn
-  between, and no growth) and end to end over three minutes of a thumb
-  on the speed at frame rate on a chase, a firework and both as cues of
-  a looping show (`app.TestFingerForMinutes`: each change, and every
-  frame against the one before), and review 2's slow swings
-  (`app.TestSlowSwings`).
+  between, and no growth) and end to end with a thumb on the speed at
+  frame rate on a chase, a firework and both as cues of a looping show
+  (`app.TestFingerForMinutes`: each change, and every frame against the
+  one before), and review 2's slow swings (`app.TestSlowSwings`). Since
+  nothing depends on a drag's length, these drags last seconds;
+  `GLOWSTACK_DRAG_SMOKE=1` runs them at the minutes they were first
+  written with, as a soak.
 - **E2b.7. In step, and not.** Looks never re-anchored stay in step on
   absolute time, as before. A look on several places is one layer and
   stays one pattern. Two layers whose speeds changed separately (two WLED
@@ -1911,8 +1916,10 @@ large site (about 28,000 lights) that cost 16 ms a frame during a drag.
   informational, since wall-clock time on a shared machine follows the
   load. `app.TestLongDragHoldsItsMemory` (fictional site) and
   `app.TestLargeDragHoldsItsMemory` (large site, after every act of its
-  120-second show has played) check that the heap does not grow over
-  minutes of changes.
+  120-second show has played) check that a drag of thousands of changes
+  leaves no more live objects than a few dozen (so one kept per change or
+  per frame fails, however small) and no more bytes than four minutes
+  allowed, in proportion (the four minutes with `GLOWSTACK_DRAG_SMOKE=1`).
 
 ### Delivered brightness (slice E3b)
 
