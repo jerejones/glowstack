@@ -341,6 +341,10 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		}
 		x.s.steps = steps
 	}
+	if note := x.h.PlacesNote(); note != "" {
+		// Committed all the same: the reply says what is not yet safe.
+		out.Text += ". It was saved, but " + note + ", so it may not survive a power cut"
+	}
 	out.V = u.hub.version() // until the change is published, below
 	kept, _ := json.Marshal(out)
 	if req.ID != "" {

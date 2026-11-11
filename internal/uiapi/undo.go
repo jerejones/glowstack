@@ -5,6 +5,7 @@
 package uiapi
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -220,7 +221,7 @@ func (i *undoItem) merge(later undoItem) {
 		if !sameValue(later.value.before, i.value.after) {
 			i.value.contested = true
 		}
-		i.value.after = later.value.after
+		i.value.after, i.value.at = later.value.after, later.value.at
 		if i.value.text == "" {
 			i.value.text = later.value.text
 		}
@@ -452,6 +453,11 @@ func undoRun(x *run, _ any) (CommandReply, *ErrorDetail) {
 	var acts []action
 	var conflicts, left []string
 	ask := func(sentence string) { conflicts = append(conflicts, sentence) }
+	type positioned struct {
+		at  uint64
+		act action
+	}
+	var positions []positioned
 	for n, it := range step.items {
 		if v := it.value; v != nil {
 			// A value kept in the data folder, as a look's: put back only
@@ -465,9 +471,9 @@ func undoRun(x *run, _ any) (CommandReply, *ErrorDetail) {
 			}
 			act := action{item: n, id: valueID(v), do: func() error { x.setValueOf(v.key, v.before); return nil }}
 			if strings.HasPrefix(v.key, "order/") {
-				// Places put back where they were, newest move first: the
-				// inverses of a step's moves, in reverse.
-				acts = append([]action{act}, acts...)
+				// Places are put back where they were after the rest
+				// (below).
+				positions = append(positions, positioned{v.at, act})
 			} else {
 				acts = append(acts, act)
 			}
@@ -560,6 +566,12 @@ func undoRun(x *run, _ any) (CommandReply, *ErrorDetail) {
 			acts = append(acts, action{item: n, id: it.look, failed: fmt.Sprintf("%s could not be put back as it was", x.u.app.LookName(base)),
 				do: func() error { return x.setValues(base, revert) }})
 		}
+	}
+	// Positions last, once every group and name is back as it was, newest
+	// first: the inverses of moves, in reverse.
+	slices.SortFunc(positions, func(a, b positioned) int { return cmp.Compare(b.at, a.at) })
+	for _, p := range positions {
+		acts = append(acts, p.act)
 	}
 	if conflicts = uniq(conflicts); len(conflicts) > 0 && !x.confirm {
 		return CommandReply{}, &ErrorDetail{Code: "needs_confirm",

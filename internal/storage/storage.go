@@ -48,69 +48,119 @@ func (d Dir) Write(name string, data []byte) error {
 // ErrChanged is Replace's refusal: the file is not what was read.
 var ErrChanged = errors.New("it changed since it was read")
 
-// Replacer is a Store that replaces a file only while it is still what
-// the caller read, so a change someone else made to it is never written
-// over.
+// PrevSuffix names the generation a Replace keeps: "places.yaml.prev".
+const PrevSuffix = ".prev"
+
+// Replacer is a Store that replaces a file only if it is still what the
+// caller read when it makes its final comparison (decision 16 in the
+// records). The comparison is the last step before the rename, with
+// nothing between them that can block; an edit another program makes in
+// the instant between the two can still be lost, which is why each
+// replace keeps the file it replaced as name+PrevSuffix.
 type Replacer interface {
 	// Replace writes data as name if the file is still want (absent when
-	// present is false). It writes and syncs a temporary file, then reads
-	// the file and compares it with want, then calls last (nil for none),
-	// and only then renames the temporary file over it: the comparison and
-	// last are the final steps before the rename. On any error the file is
-	// as it was and nothing else is written.
-	Replace(name string, data, want []byte, present bool, last func() error) error
+	// present is false). Everything that can fail comes first: the
+	// temporary file written and synced, the folder opened, then last
+	// (nil for none; the caller's deadline), then the comparison, and at
+	// once the rename, which is the commit. On an error err nothing was
+	// replaced. After the rename nothing fails it: what could not be done
+	// then (keeping the previous generation, syncing the folder so the
+	// rename survives a power cut) is returned as after, for the caller
+	// to report, with the file replaced.
+	Replace(name string, data, want []byte, present bool, last func() error) (after, err error)
 }
 
-// Replacing, when set (tests), is called by Dir.Replace once the new
-// file is written and synced, just before the comparison: a test changes
-// the file there, as an editor saving at that moment would, or lets time
-// pass.
-var Replacing atomic.Pointer[func(path string)]
+// Replacing and Renamed, when set (tests), are called by Dir.Replace:
+// Replacing once the new file is written and synced, before the folder
+// is opened, the deadline and the comparison (a test changes the file there, as an
+// editor saving at that moment would, or lets time pass); Renamed just
+// after the rename, in place of the folder's sync, whose error it returns.
+var (
+	Replacing atomic.Pointer[func(path string)]
+	Renamed   atomic.Pointer[func(path string) error]
+)
 
 // Replace implements Replacer.
-func (d Dir) Replace(name string, data, want []byte, present bool, last func() error) (err error) {
+func (d Dir) Replace(name string, data, want []byte, present bool, last func() error) (after, err error) {
 	if err := os.MkdirAll(string(d), 0o755); err != nil {
-		return err
+		return nil, err
 	}
 	path := filepath.Join(string(d), name)
-	f, err := os.CreateTemp(string(d), "."+name+".tmp-*")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
+	var temps []string
 	defer func() {
 		if err != nil {
-			f.Close()
-			os.Remove(tmp)
+			for _, t := range temps {
+				os.Remove(t)
+			}
 		}
 	}()
-	if _, err = f.Write(data); err != nil {
-		return err
+	write := func(b []byte) (string, error) {
+		f, err := os.CreateTemp(string(d), "."+name+".tmp-*")
+		if err != nil {
+			return "", err
+		}
+		temps = append(temps, f.Name())
+		_, err = f.Write(b)
+		if err == nil {
+			err = f.Chmod(0o644)
+		}
+		if err == nil {
+			err = f.Sync()
+		}
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+		return f.Name(), err
 	}
-	if err = f.Chmod(0o644); err != nil {
-		return err
+	tmp, err := write(data)
+	if err != nil {
+		return nil, err
 	}
-	if err = f.Sync(); err != nil {
-		return err
-	}
-	if err = f.Close(); err != nil {
-		return err
+	prev := ""
+	if present {
+		// The file this replaces, as it must be at the comparison, ready
+		// to keep as the previous generation.
+		if prev, err = write(want); err != nil {
+			return nil, err
+		}
 	}
 	if hold := Replacing.Load(); hold != nil {
 		(*hold)(path)
 	}
-	if err = same(path, want, present); err != nil {
-		return err
+	dir, err := os.Open(string(d))
+	if err != nil {
+		return nil, fmt.Errorf("open directory for sync: %w", err)
 	}
+	defer dir.Close()
 	if last != nil {
 		if err = last(); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	if err = os.Rename(tmp, path); err != nil {
-		return err
+	// The final comparison, then at once the rename: nothing between them
+	// can block.
+	if err = same(path, want, present); err != nil {
+		return nil, err
 	}
-	return syncDir(string(d))
+	if err = os.Rename(tmp, path); err != nil {
+		return nil, err
+	}
+	// Committed. What follows is reported, never a refusal.
+	var problems []error
+	if prev != "" {
+		if perr := os.Rename(prev, path+PrevSuffix); perr != nil {
+			os.Remove(prev)
+			problems = append(problems, fmt.Errorf("keeping the previous %s: %w", name, perr))
+		}
+	}
+	if hold := Renamed.Load(); hold != nil {
+		if serr := (*hold)(path); serr != nil {
+			problems = append(problems, serr)
+		}
+	} else if serr := dir.Sync(); serr != nil {
+		problems = append(problems, fmt.Errorf("sync directory: %w", serr))
+	}
+	return errors.Join(problems...), nil
 }
 
 // same checks that the file at path is want (absent when !present).
@@ -130,18 +180,6 @@ func same(path string, want []byte, present bool) error {
 	return nil
 }
 
-// syncDir syncs a folder so a rename in it is durable.
-func syncDir(dir string) error {
-	d, err := os.Open(dir)
-	if err != nil {
-		return fmt.Errorf("open directory for sync: %w", err)
-	}
-	defer d.Close()
-	if err := d.Sync(); err != nil {
-		return fmt.Errorf("sync directory: %w", err)
-	}
-	return nil
-}
 
 // WriteFileAtomic writes data to a temp file next to path, syncs it and
 // renames it over path, then syncs the folder so the rename is durable.
@@ -318,21 +356,24 @@ func (s *Saver) Close() error {
 func IsNotExist(err error) bool { return errors.Is(err, fs.ErrNotExist) }
 
 // Replace implements Replacer.
-func (m *Memory) Replace(name string, data, want []byte, present bool, last func() error) error {
+func (m *Memory) Replace(name string, data, want []byte, present bool, last func() error) (after, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	now, ok := m.files[name]
-	if ok != present || ok && !bytes.Equal(now, want) {
-		return ErrChanged
-	}
 	if last != nil {
 		if err := last(); err != nil {
-			return err
+			return nil, err
 		}
+	}
+	now, ok := m.files[name]
+	if ok != present || ok && !bytes.Equal(now, want) {
+		return nil, ErrChanged
 	}
 	if m.files == nil {
 		m.files = map[string][]byte{}
 	}
+	if ok {
+		m.files[name+PrevSuffix] = now
+	}
 	m.files[name] = append([]byte(nil), data...)
-	return nil
+	return nil, nil
 }

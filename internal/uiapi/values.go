@@ -6,6 +6,7 @@ package uiapi
 
 import (
 	"reflect"
+	"sync/atomic"
 	"slices"
 	"strings"
 
@@ -42,6 +43,9 @@ import (
 type valueItem struct {
 	key           string
 	before, after any
+	// at is when it was last set (valueClock): undo puts positions back
+	// newest first.
+	at uint64
 	contested     bool
 	// text says what undoing it does ("Rename Rail back to Porch rail");
 	// "" for a value another item of the step speaks for.
@@ -230,8 +234,19 @@ func (x *run) change(key string, v any, text string) bool {
 		return false
 	}
 	x.setValueOf(key, v)
-	x.undo = append(x.undo, undoItem{value: &valueItem{key: key, before: before, after: v, text: text}})
+	x.undo = append(x.undo, undoItem{value: &valueItem{key: key, before: before, after: v, text: text, at: valueClock.Add(1)}})
 	return true
+}
+
+// valueClock orders the values commands set, for undo.
+var valueClock atomic.Uint64
+
+// recordValue records, for undo, a value the command's staging already
+// set as a side effect (a new group's place among the groups).
+func (x *run) recordValue(key string, before, after any, text string) {
+	if !sameValue(before, after) {
+		x.undo = append(x.undo, undoItem{value: &valueItem{key: key, before: before, after: after, text: text, at: valueClock.Add(1)}})
+	}
 }
 
 // sameValue compares two values, an empty list and none alike (a group

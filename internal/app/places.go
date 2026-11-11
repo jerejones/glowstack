@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/journal"
@@ -59,6 +60,19 @@ type pendingPlaces struct {
 	by   journal.By
 	text string
 	ids  []string
+	// note is what the replace could not do after it was made (keep the
+	// previous file, sync the folder), or "".
+	note string
+}
+
+// PlacesNote is, after a change that wrote places.yaml, what could not be
+// done once it was replaced ("" for nothing): the change stands, and its
+// reply says this beside it.
+func (h *House) PlacesNote() string {
+	if h.places == nil {
+		return ""
+	}
+	return h.places.note
 }
 
 // SetPlaces makes p the overlay this change leaves (slice E7: names,
@@ -113,7 +127,7 @@ func (a *App) writePlaces(w *pendingPlaces) error {
 		return nil
 	}
 	was := cur.Config.PlacesRead
-	err = r.Replace(config.PlacesFileName, data, was, was != nil, last)
+	after, err := r.Replace(config.PlacesFileName, data, was, was != nil, last)
 	var late errLast
 	switch {
 	case errors.As(err, &late):
@@ -122,6 +136,12 @@ func (a *App) writePlaces(w *pendingPlaces) error {
 		return fmt.Errorf("%w, so it wasn't written over: reload the config to read it, then try again", ErrPlacesChanged)
 	case err != nil:
 		return fmt.Errorf("%w: %v", ErrPlacesWrite, err)
+	}
+	// Replaced: the commit. Nothing from here fails the change; what the
+	// replace could not do after it is reported (WP12 review 3, M2).
+	if after != nil {
+		w.note = strings.ReplaceAll(after.Error(), "\n", "; ")
+		a.Log.Warn("places.yaml was replaced, but not all of it was kept safe", "problem", after)
 	}
 	next := *cur.Config
 	next.Places, next.PlacesRead = w.p.Clone(), data

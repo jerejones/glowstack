@@ -126,6 +126,9 @@ func DecodePlacesFile(data []byte) (*PlacesFile, error) {
 	case !errors.Is(err, io.EOF):
 		return nil, &Error{Pos: Pos{File: PlacesFileName}, Msg: "after the first document: " + strings.TrimPrefix(err.Error(), "yaml: ")}
 	}
+	if err := strictNodes(&first); err != nil {
+		return nil, err
+	}
 	var f PlacesFile
 	if err := decodeFile(PlacesFileName, data, &f).Err(); err != nil {
 		return nil, err
@@ -192,4 +195,44 @@ func (c *Config) loadPlaces() {
 		c.Warnings = append(c.Warnings, &Error{Pos: Pos{File: PlacesFileName},
 			Msg: "doesn't load, so places keep their config names and order, and the app won't write over it: " + c.PlacesErr.Error()})
 	}
+}
+
+// strictNodes refuses, anywhere in the document, a key given twice in one
+// mapping (naming both lines) and an empty value: places.yaml is read
+// whole or not at all, so nothing in it is ever silently dropped or made
+// up when the app writes it again (WP12 review 3, M1).
+func strictNodes(n *yaml.Node) error {
+	at := func(n *yaml.Node, msg string) error {
+		return &Error{Pos: Pos{File: PlacesFileName, Line: n.Line, Col: n.Column}, Msg: msg}
+	}
+	switch n.Kind {
+	case yaml.DocumentNode, yaml.SequenceNode:
+		for _, c := range n.Content {
+			if err := strictNodes(c); err != nil {
+				return err
+			}
+		}
+	case yaml.MappingNode:
+		keys := map[string]int{}
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			k, v := n.Content[i], n.Content[i+1]
+			if k.Kind != yaml.ScalarNode || k.Tag == "!!null" || k.Value == "" {
+				return at(k, "a key must be a name")
+			}
+			if line, dup := keys[k.Value]; dup {
+				return at(k, fmt.Sprintf("%q is given here and at line %d; a key is given once", k.Value, line))
+			}
+			keys[k.Value] = k.Line
+			if err := strictNodes(v); err != nil {
+				return err
+			}
+		}
+	case yaml.ScalarNode:
+		if n.Tag == "!!null" {
+			return at(n, "an empty value; leave the key out instead")
+		}
+	case yaml.AliasNode:
+		return at(n, "an alias; write the value out")
+	}
+	return nil
 }

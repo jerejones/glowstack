@@ -289,10 +289,18 @@ func placeGroup(x *run, a any) (CommandReply, *ErrorDetail) {
 		return CommandReply{}, bad
 	}
 	verb, undo := "changed the group", "Change "+name+" back"
-	if id == "" {
+	made := id == ""
+	if made {
 		id, verb, undo = x.newGroupID(name), "made the group", "Delete the group "+name
 	}
+	gone := x.valueOf(orderKey(kindGroup, id))
 	changed := x.change("group/"+id, places, undo)
+	if made {
+		// Its place among the groups is a value it set: undoing the making
+		// deletes it only where it still is, and asks first if another
+		// screen moved it or the groups around it changed (review 3, M3).
+		x.recordValue(orderKey(kindGroup, id), gone, x.valueOf(orderKey(kindGroup, id)), "")
+	}
 	if x.change("name/"+id, name, cmpIf(!changed, undo)) || changed {
 		words := make([]string, len(places))
 		for i, p := range places {

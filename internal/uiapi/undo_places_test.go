@@ -42,6 +42,9 @@ var placesSets = []struct {
 	depth int
 }{
 	{"groups", []op{{"A", "second first"}, {"A", "first last"}, {"B", "make third"}, {"B", "third first"}, {"B", "delete second"}, {"C", "first first"}}, 3},
+	// A makes and deletes groups; B and C move, rename and change them
+	// before A's undo (review 3, M3).
+	{"made", []op{{"A", "make third"}, {"A", "delete second"}, {"A", "third first"}, {"B", "third first"}, {"B", "rename third"}, {"C", "third members"}, {"C", "make third"}, {"B", "second first"}}, 3},
 	{"kinds", []op{{"A", "rename porch"}, {"A", "porch zone first"}, {"A", "second first"}, {"B", "rename porch"}, {"B", "front zone first"}, {"C", "make third"}, {"C", "delete second"}}, 3},
 }
 
@@ -105,6 +108,7 @@ func placesRead(r *rig) map[string]any {
 	out := map[string]any{}
 	p := r.a.Current().Config.Places
 	out["name porch"] = p.Names["porch"]
+	out["name group:third"] = p.Names["group:third"]
 	pos := func(kind string, ids []string) {
 		for i, id := range ids {
 			next := ""
@@ -215,6 +219,16 @@ func runPlaces(w *undoWorld, seq []op, grouped bool) (string, bool) {
 			if !exists("group:third") {
 				_, refused = d.send("place.group", map[string]any{"name": "Third", "places": []string{"shed", "yard"}}, group, false)
 				keys = []string{"group group:third", "pos group group:third"}
+			}
+		case "rename third":
+			if exists("group:third") {
+				_, refused = d.send("place.rename", map[string]any{"place": "group:third", "name": "Third by " + o.who}, group, false)
+				keys = []string{"name group:third"}
+			}
+		case "third members":
+			if exists("group:third") {
+				_, refused = d.send("place.group", map[string]any{"place": "group:third", "places": []string{"shed-north", "porch"}}, group, false)
+				keys = []string{"group group:third"}
 			}
 		case "delete second":
 			if exists("group:second") {
