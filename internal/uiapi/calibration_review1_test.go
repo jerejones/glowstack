@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"sync"
 	"testing"
 	"time"
 
@@ -210,7 +209,7 @@ func newWalker(t *testing.T) *walker {
 	if len(w.base["shed"]) != 604*4 || len(w.base["yard"]) != 480*3 || w.base["shed"][0] == 0 {
 		t.Fatalf("the look isn't sent: %d and %d bytes", len(w.base["shed"]), len(w.base["yard"]))
 	}
-	r.cal().SetClock(c.Now)
+	r.cal().SetClock(c)
 	w.sc = r.screen("Phone")
 	w.was = r.cal().State()
 	return w
@@ -363,8 +362,7 @@ func TestALateCalibrationCommandChangesNothing(t *testing.T) {
 	sc.do("cal.start", "", map[string]any{"target": eaveMid}).must(t)
 	sc.do("cal.confirm", "", nil).must(t) // a step to undo
 	sc.do("cal.aim", "", map[string]any{"target": eaveMid}).must(t)
-	now := time.Now()
-	r.cal().SetClock(func() time.Time { return now })
+	r.cal().SetClock(clock.NewManual(time.Now()))
 	state := func() string {
 		b, _ := json.Marshal(r.cal().State())
 		f, _ := os.ReadFile(file)
@@ -440,9 +438,8 @@ func TestACommandThatChangesNothingKeepsNothingLit(t *testing.T) {
 		t.Run(fmt.Sprintf("%s %v late %v", c.name, c.fields, c.late), func(t *testing.T) {
 			r := newRig(t, rigOptions{fakes: true, live: true})
 			u := r.uiOf()
-			var mu sync.Mutex
-			now := time.Now()
-			r.cal().SetClock(func() time.Time { mu.Lock(); defer mu.Unlock(); return now })
+			calClock := clock.NewManual(time.Now())
+			r.cal().SetClock(calClock)
 			a, b := r.screen("Phone"), r.screen("Laptop")
 			a.do("cal.start", "", map[string]any{"target": eaveMid}).must(t)
 			for _, s := range c.setup {
@@ -461,9 +458,7 @@ func TestACommandThatChangesNothingKeepsNothingLit(t *testing.T) {
 				fields = map[string]any{"light": st.Cursors[st.Side].Light}
 			}
 			deadline := *r.cal().State().StopsAt
-			mu.Lock()
-			now = now.Add(9 * time.Minute)
-			mu.Unlock()
+			calClock.Advance(9 * time.Minute)
 			if c.late {
 				late := func(string) { u.clock.skew.Add(commandMaxAge.Milliseconds() + 100) }
 				r.uiOf().hooks.admitted.Store(&late)
@@ -477,9 +472,7 @@ func TestACommandThatChangesNothingKeepsNothingLit(t *testing.T) {
 			if got := *r.cal().State().StopsAt; !got.Equal(deadline) {
 				t.Errorf("stops at %v, was %v", got, deadline)
 			}
-			mu.Lock()
-			now = deadline
-			mu.Unlock()
+			calClock.Set(deadline)
 			if err := r.cal().Keep(); err != nil {
 				t.Fatal(err)
 			}

@@ -83,7 +83,7 @@ func TestItsLightIsOutsideTheDimmers(t *testing.T) {
 		t.Errorf("no flash at 0%%: %v %v", f.px("shed", at-2), f.px("shed", at+2))
 	}
 	f.clock.Advance(time.Second)
-	f.m.SetClock(f.clock.Now)
+	f.m.SetClock(f.clock)
 	if err := f.m.Keep(); err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestItsLightIsOutsideTheDimmers(t *testing.T) {
 func TestItStopsByItself(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, exampleDir+"/data", nil)
-	f.m.SetClock(f.clock.Now)
+	f.m.SetClock(f.clock)
 	st := f.ok(f.m.As(screenA).Start(&eaveMid))
 	if st.StopsIn != Lease.Seconds() {
 		t.Errorf("stops in %v", st.StopsIn)
@@ -211,7 +211,7 @@ func TestSkippedStepsComeRoundOnce(t *testing.T) {
 func TestMeasureAllAgain(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, exampleDir+"/data", nil)
-	f.m.SetClock(f.clock.Now)
+	f.m.SetClock(f.clock)
 	op := f.m.As(screenA)
 	body := func(s string) string {
 		var out []string

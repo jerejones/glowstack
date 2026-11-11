@@ -35,7 +35,8 @@ import (
 //     is what would be worked out from the view now (the walk, the places
 //     along each strip it holds, and the config's own figures, by value
 //     against a fresh load, nil only when that load fails).
-//   - excluded: not session state: the app handle, the clock function,
+//   - excluded: not session state: the app handle, the clock function and
+//     its timers,
 //     the locks, the listeners, the run loop's flag, and the per-call
 //     bookkeeping each call resets (checked, wrote, keep).
 //
@@ -47,7 +48,7 @@ var fieldPolicy = map[string]string{
 	"steps": "value", "done": "value", "doneN": "value", "reloaded": "value",
 	"view":  "view",
 	"cache": "cache",
-	"app":   "excluded", "now": "excluded", "mu": "excluded", "lmu": "excluded", "listeners": "excluded",
+	"app":   "excluded", "now": "excluded", "timers": "excluded", "mu": "excluded", "lmu": "excluded", "listeners": "excluded",
 	"running": "excluded", "checked": "excluded", "wrote": "excluded", "keep": "excluded",
 }
 
@@ -256,7 +257,7 @@ func TestTheAuditSeesEveryRetainedField(t *testing.T) {
 	t.Parallel()
 	setup := func() *fixture {
 		f := newFixture(t, exampleDir+"/data", nil)
-		f.m.SetClock(f.clock.Now)
+		f.m.SetClock(f.clock)
 		op := f.m.As(screenA)
 		f.ok(op.Start(&eaveMid))
 		f.ok(op.Confirm(ConfirmOptions{})) // a saved step
@@ -546,7 +547,7 @@ func TestTheWholeSessionAroundEveryCall(t *testing.T) {
 	)
 	build := func(t *testing.T, st state) *fixture {
 		f := newFixture(t, exampleDir+"/data", nil)
-		f.m.SetClock(f.clock.Now)
+		f.m.SetClock(f.clock)
 		st.setup(f)
 		f.clock.Advance(time.Minute)
 		// What the minute ended (a flash) is the tick's: it runs now, so
@@ -812,7 +813,7 @@ func diff(a, b string) string {
 func TestARestoreUndoesChangesMadeInPlace(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, exampleDir+"/data", nil)
-	f.m.SetClock(f.clock.Now)
+	f.m.SetClock(f.clock)
 	op := f.m.As(screenA)
 	f.ok(op.Start(nil))
 	f.ok(op.Pass("shed-eave"))

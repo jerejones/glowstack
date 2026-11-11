@@ -229,7 +229,7 @@ func TestAScreenNeverResumesTheOldAPIsControllerTargets(t *testing.T) {
 		for _, how := range []string{"stopped", "timed out", "lighting"} {
 			name := legacy.Kind + ", " + how
 			f := newFixture(t, exampleDir+"/data", nil)
-			f.m.SetClock(f.clock.Now)
+			f.m.SetClock(f.clock)
 			f.ok(f.m.Start(&legacy))
 			op := f.m.As(screenA)
 			switch how {
@@ -487,7 +487,7 @@ func TestOnlyAChangeOfStateRenewsTheLease(t *testing.T) {
 			t.Fatalf("no state %q or call %q", k.state, k.call)
 		}
 		f := newFixture(t, exampleDir+"/data", nil)
-		f.m.SetClock(f.clock.Now)
+		f.m.SetClock(f.clock)
 		setup(f, f.m.As(screenA))
 		f.clock.Advance(9 * time.Minute)
 		before, expiry, whole := f.publicState(), f.expiry(), f.dump()
@@ -604,7 +604,7 @@ func TestOnlyAChangeOfStateRenewsTheLease(t *testing.T) {
 	for name, transition := range transitions {
 		for _, c := range noops {
 			f := newFixture(t, exampleDir+"/data", nil)
-			f.m.SetClock(f.clock.Now)
+			f.m.SetClock(f.clock)
 			op := f.m.As(screenA)
 			f.ok(op.Start(&eaveMid))
 			f.ok(op.Confirm(ConfirmOptions{})) // the last change: a save, with its flash
@@ -660,7 +660,7 @@ func TestANoOpNeverUndoesAReload(t *testing.T) {
 		for name, noop := range noops {
 			what := fmt.Sprintf("%s (reload during the call %v)", name, during)
 			f := newFixture(t, exampleDir+"/data", nil)
-			f.m.SetClock(f.clock.Now)
+			f.m.SetClock(f.clock)
 			f.ok(f.m.As(screenA).Start(&sw))
 			if c := f.m.State().Cursors[0]; c.Index != 186 || c.Moved {
 				t.Fatalf("shed-sw at %d", c.Index)
