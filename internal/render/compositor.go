@@ -27,6 +27,12 @@ func (b *Buffer) Clear() { clear(b.Pix) }
 type Compositor struct {
 	// Master is the global master brightness (default 1).
 	Master float32
+	// DrawCovered, for one Render, also draws each layer on the lights a
+	// layer above covers, so that what each layer did to each light can be
+	// worked out afterwards (Drawn). Those colors are kept apart and never
+	// blended: the frame is exactly what it would be without it. The app
+	// sets it for a sample frame only (App.DrawCoveredNext).
+	DrawCovered bool
 	// Gain is an optional per-pixel brightness, indexed by global id. The
 	// WLED device layer sets it from zone brightness. nil means 1.
 	Gain []float32
@@ -46,6 +52,10 @@ type eval struct {
 	pix   []int32
 	col   []color.Color
 	full  []color.Color // stateful effects render their whole target here
+	// under are, with DrawCovered, the pixels a layer above covered and
+	// their colors: drawn for Drawn, never blended or sent.
+	underPix []int32
+	underCol []color.Color
 }
 
 // gather holds per-frame copies of geometry for partially covered layers.
@@ -122,6 +132,28 @@ func (c *Compositor) Sole(sole []int32) []*Layer {
 	return layers
 }
 
+// Drawn calls fn for each layer the last Render drew, top first, with
+// the opacity it was drawn at and its pixels and colors as they were
+// blended (brightness and white applied, straight alpha). A pixel a layer
+// above covered is among a layer's pixels only when the Render had
+// DrawCovered; it is then passed in a second call for the same layer
+// (covered true), after the first. fn must not keep pix or col. Call it
+// from the goroutine that renders, between Renders.
+func (c *Compositor) Drawn(fn func(L *Layer, op float32, pix []int32, col []color.Color, covered bool)) {
+	for i := range c.evals {
+		e := &c.evals[i]
+		fn(e.layer, e.op, e.pix, e.col, false)
+		if len(e.underPix) > 0 {
+			fn(e.layer, e.op, e.underPix, e.underCol, true)
+		}
+	}
+}
+
+// Covers reports whether a layer's pixel, of alpha alpha drawn at
+// opacity op with blend, hides everything under it, as Render decides it:
+// nothing under such a pixel is drawn or sent.
+func Covers(blend string, alpha, op float32) bool { return covers(blend, alpha, op) }
+
 // Gains writes into dst (len n) each pixel's gain in the last Render:
 // Master times the zone gain, what every layer's color there was
 // multiplied by.
@@ -143,7 +175,7 @@ func (c *Compositor) Render(f clock.Frame, layers []*Layer, buf *Buffer) {
 	for _, L := range layers {
 		// Once every pixel is covered, only stateful effects still run, so
 		// their state keeps advancing while they're hidden.
-		if ncovered == c.n && !L.Def.Stateful {
+		if ncovered == c.n && !L.Def.Stateful && !c.DrawCovered {
 			continue
 		}
 		op := L.Common.Opacity * L.Fade
@@ -158,11 +190,12 @@ func (c *Compositor) Render(f clock.Frame, layers []*Layer, buf *Buffer) {
 		}
 		e := &ev[len(ev)-1]
 		e.layer, e.op, e.pix, e.col = L, op, e.pix[:0], e.col[:0]
+		e.underPix, e.underCol = e.underPix[:0], e.underCol[:0]
 
 		// Which of the layer's pixels are still visible?
 		idx := c.scratch.idx[:0]
 		for i, p := range g.Pixels {
-			if !c.covered[p] {
+			if !c.covered[p] || c.DrawCovered {
 				idx = append(idx, int32(i))
 			}
 		}
@@ -171,12 +204,26 @@ func (c *Compositor) Render(f clock.Frame, layers []*Layer, buf *Buffer) {
 			c.renderEffect(f, L, e, idx)
 		}
 		for _, p := range g.Dark {
-			if !c.covered[p] {
+			if !c.covered[p] || c.DrawCovered {
 				e.pix = append(e.pix, p)
 				e.col = append(e.col, color.Black)
 			}
 		}
-		if len(e.pix) == 0 {
+		if c.DrawCovered {
+			// What a layer above covers is kept apart: the frame is what it
+			// would be without DrawCovered.
+			kept := 0
+			for j, p := range e.pix {
+				if c.covered[p] {
+					e.underPix, e.underCol = append(e.underPix, p), append(e.underCol, e.col[j])
+					continue
+				}
+				e.pix[kept], e.col[kept] = p, e.col[j]
+				kept++
+			}
+			e.pix, e.col = e.pix[:kept], e.col[:kept]
+		}
+		if len(e.pix) == 0 && len(e.underPix) == 0 {
 			ev = ev[:len(ev)-1]
 			continue
 		}

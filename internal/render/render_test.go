@@ -425,3 +425,42 @@ func TestSole(t *testing.T) {
 		t.Errorf("gains %v", gains)
 	}
 }
+
+// DrawCovered draws each layer under the layers that cover it too, for
+// Drawn, and the frame stays exactly what it is without it: covered
+// colors are passed apart, never blended.
+func TestDrawCoveredLeavesTheFrame(t *testing.T) {
+	l, m := tenPixels(t)
+	almost := color.Color{G: 1, A: 0.9999999} // counts as covering
+	layers := []*Layer{
+		layer(t, l, m, ids(0, 4), &recorder{c: almost}, false, nil),
+		layer(t, l, m, ids(3, 9), &recorder{c: red}, false, map[string]any{"opacity": 0.5}),
+		layer(t, l, m, ids(0, 9), &recorder{c: blue}, false, nil),
+	}
+	c := NewCompositor(10)
+	plain, all := NewBuffer(10), NewBuffer(10)
+	c.Render(frame, layers, plain)
+	type drawn struct{ visible, covered int }
+	count := func() []drawn {
+		var out []drawn
+		c.Drawn(func(_ *Layer, _ float32, pix []int32, _ []color.Color, covered bool) {
+			if covered {
+				out[len(out)-1].covered = len(pix)
+			} else {
+				out = append(out, drawn{visible: len(pix)})
+			}
+		})
+		return out
+	}
+	if got := count(); !slices.Equal(got, []drawn{{5, 0}, {5, 0}, {5, 0}}) {
+		t.Errorf("without DrawCovered: %v", got)
+	}
+	c.DrawCovered = true
+	c.Render(frame, layers, all)
+	if !slices.Equal(plain.Pix, all.Pix) {
+		t.Errorf("DrawCovered changed the frame:\n%v\n%v", plain.Pix, all.Pix)
+	}
+	if got := count(); !slices.Equal(got, []drawn{{5, 0}, {5, 2}, {5, 5}}) {
+		t.Errorf("with DrawCovered: %v", got)
+	}
+}

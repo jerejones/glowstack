@@ -15,7 +15,6 @@ import (
 	"github.com/jerejones/glowstack/internal/api"
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
-	lookdesc "github.com/jerejones/glowstack/internal/describe"
 	"github.com/jerejones/glowstack/internal/frames"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/names"
@@ -154,29 +153,56 @@ func (u *ui) houseDetail() (House, []lookPath) {
 		hl.About = about(L, hl.Name, named, kind, describedAs(v.Config, saved, l.Preset, hl.Pattern)...)
 		// It hides what is under it when its See-through is Off, or when it
 		// tints at full strength with black, which leaves nothing.
-		black := L != nil && lookdesc.GivesNoLight(L.Def, L.Params)
-		covers := hl.SeeThrough.Mode == lookdesc.SeeOff || hl.SeeThrough.Mode == lookdesc.SeeTints && hl.SeeThrough.Amount >= 1 && black
-		cover = append(cover, coverLook{id: l.ID, name: hl.Name, lights: pix, covers: covers, black: black})
+		cover = append(cover, coverLook{id: l.ID, name: hl.Name, lights: pix})
 		h.Looks = append(h.Looks, hl)
 	}
-	// Coverage, the cells and the amber line (E3a, E3c).
+	// What each look did to each light, measured from the last samples of
+	// the composition, gives coverage, the covered cells and the amber
+	// line (E3a.1, E3c.3).
 	g := u.gens.get(u.app)
-	cov := g.lights.cover(cover)
+	win := u.measured.window(g.view.Gen)
+	names := make(map[string]string, len(cover))
+	for _, c := range cover {
+		names[c.id] = c.name
+	}
 	path := u.pathNow(g)
 	paths := make([]lookPath, len(h.Looks))
 	for i := range h.Looks {
-		hl, c := &h.Looks[i], cov[i]
-		hl.Showing = showing(len(cover[i].lights), c.covered)
-		hl.HiddenBy = make([]LookName, 0, len(c.hiddenBy))
-		var by []string
-		for _, j := range c.hiddenBy {
-			hl.HiddenBy = append(hl.HiddenBy, LookName{ID: cover[j].id, Name: cover[j].name})
-			by = append(by, cover[j].name)
+		hl, c := &h.Looks[i], cover[i]
+		lm := win.look(layers, layers[i], c.lights)
+		paths[i] = lookPath{id: hl.ID, name: hl.Name, place: hl.Place.Name, lights: c.lights,
+			at: lm.at, measured: lm.ok, brightness: hl.Brightness, strength: hl.SeeThrough.Amount}
+		hl.HiddenBy = []LookName{}
+		covered := 0
+		if lm.ok {
+			hid := make([]bool, len(lm.hiders))
+			for k, at := range lm.at {
+				if at != atCovered {
+					continue
+				}
+				covered++
+				if h := lm.hider[k]; h >= 0 && int(h) < len(hid) {
+					hid[h] = true
+				}
+			}
+			seen := map[string]bool{}
+			for h, ok := range hid {
+				if ok {
+					seen[lm.hiders[h]] = true
+				}
+			}
+			// The looks that hide it, top first.
+			for _, o := range cover[:i] {
+				if seen[o.id] {
+					hl.HiddenBy = append(hl.HiddenBy, LookName{ID: o.id, Name: o.name})
+					paths[i].hiddenBy = append(paths[i].hiddenBy, o.name)
+				}
+			}
+			hl.Showing = showing(len(c.lights), covered)
+		} else {
+			hl.Showing = "unknown"
 		}
-		hl.Cells, hl.Covered = c.cells, c.shades
-		paths[i] = lookPath{id: hl.ID, name: hl.Name, place: hl.Place.Name, lights: cover[i].lights,
-			coveredAt: c.coveredAt, hiddenBy: by, brightness: hl.Brightness, strength: hl.SeeThrough.Amount,
-			covers: cover[i].covers, black: cover[i].black}
+		hl.Cells, hl.Covered = g.lights.cells(c.lights, lm)
 		hl.NotShowing = path.notShowing(paths[i])
 	}
 	return h, paths
