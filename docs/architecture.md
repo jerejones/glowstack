@@ -2061,9 +2061,28 @@ the state carries what a screen needs to say it (`calibrate.State`).
   Past its target the effect draws nothing (transparent, not black), so
   every other light keeps what the house's looks give: an end's ruler on
   its controller covers only the strip's configured span.
-  `TestACalibrationLightsOnlyItsTarget` walks a whole session, the old
-  API before and beside it, and checks every light of the fakes after
-  every step.
+  `TestACalibrationLightsOnlyItsTarget` walks a whole session from each
+  state the old API can leave (an end past its strip, a band view or dead
+  range stopped, timed out or still lighting, a corner taken over), with
+  the old API beside it, and checks every light of the fakes after every
+  step; after a stop or the lease, no light may differ from the looks.
+- **E6.12. Only a call that was admitted and did something renews the
+  lease.** Every call runs through `Op.run`: the deadline is checked
+  before the first change, at the write, and, when nothing was written,
+  once more at the end, so a call that returns early is refused when
+  late. A call that did nothing (a screen joining a lighting session,
+  blocks off with none on, the pass already open) changes nothing and is
+  not a touch. The lease is renewed there and nowhere else
+  (`TestARefusedOrLateCallChangesNothing`, its lease half;
+  `TestALateEarlyReturnKeepsNothingLit`).
+- **E6.13. A screen only ever holds a target a screen may have.** The old
+  API's band view and dead range light a whole controller; a screen's
+  call on one, stopped, timed out or lighting, is refused (`not_here`)
+  unless it replaces it (aim, start elsewhere, a pass) or stops it. A
+  screen's stop ends it, a screen's start never resumes it, and a
+  screen's undo never brings one back
+  (`TestAScreenNeverResumesTheOldAPIsControllerTargets`). A restart keeps
+  no session, so nothing is resumed after one.
 
 ## Live map
 
