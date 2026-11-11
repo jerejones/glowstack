@@ -2471,16 +2471,18 @@ Numbered by slice, so slices built side by side never collide.
   place and changes nothing, so it stays usable while the link is
   checking). The key line keeps the key centered while both ends fit; a
   key too wide for the line (the large site's six states) takes its own.
-- **P8.1. The light path** (`phone/Why.tsx`) is read from `GET /why` and
-  again whenever `house`, `dimmers`, `strips` or `power` changes, so after
-  its fix it turns warm without a reload. The warm line runs to the first
-  step that blocks and flows once (`--dur-path`); below, the path is
-  dashed. A blocking step's fix is `dimmer.raise` for the look the server
-  names, or words with no button. The last step ("The house") reports
-  what came of the others and is not drawn amber. Opened from a card's
-  amber line or "Why?", and from a strip's screen ("Why is this dark?")
-  when nothing shows there, it is not working, or its zone or the house
-  is at 0%. A look that has gone says so and leads to Tonight.
+- **P8.1. The light path** (`phone/Why.tsx`) is read from `GET /why`
+  once the first state is in, and again whenever a look, a dimmer or a
+  strip changes (not on every power sample), so after its fix it turns
+  warm without a reload. The warm line runs to the first step that
+  blocks and flows once (`--dur-path`); below, the path is dashed. A
+  blocking step's fix sends exactly the `dimmer.set` of each dimmer it
+  shows (`WhyFix.raises`; decision 19, item 4), in one undo step, or is
+  words with no button. The last step ("The house") reports what came of
+  the others and is not drawn amber. Opened from a card's amber line or
+  "Why?", and from a place's screen ("Why is this dark?") when it is dark
+  or part dark as measured (P5.3). A look that has gone says so and leads
+  to Tonight.
 - **P8.2. What the sweep reads, as these screens needed it**
   (`ui/e2e/sweep/inspect.mjs`, `sweep.mjs`; C3's check unchanged). A
   text's fragments are cut to every ancestor that clips its overflow (a
