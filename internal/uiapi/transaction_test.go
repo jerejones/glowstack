@@ -50,12 +50,20 @@ func arrival(t *testing.T, u *ui) <-chan struct{} {
 }
 
 // contended is told when a caller next finds the lock it is given held
-// and waits for it (Stack.Contended, App.OnLevelsContended).
+// and waits for it (Stack.Contended, App.OnContended,
+// hooks.commandsContended).
 func contended(set func(func())) <-chan struct{} {
 	got := make(chan struct{})
 	var once sync.Once
 	set(func() { once.Do(func() { close(got) }) })
 	return got
+}
+
+// onlyIf calls fn when ok.
+func onlyIf(ok bool, fn func()) {
+	if ok {
+		fn()
+	}
 }
 
 // M1. An undo of a look and a dimmer whose deadline passes at the commit
@@ -283,10 +291,10 @@ func TestRaiseLeavesADimmerSomeoneMoved(t *testing.T) {
 	_ = r.a.SetZoneBrightness(journal.API, "porch", 0)
 	done := make(chan struct{})
 	during := func(string) {
-		waits := contended(r.a.OnLevelsContended)
+		waits := contended(func(fn func()) { r.a.OnContended(func(lock string) { onlyIf(lock == "dimmers", fn) }) })
 		go func() { _ = r.a.SetZoneBrightness(journal.HomeAutomation, "porch", 0.25); close(done) }()
 		<-waits // it waits for the dimmers' lock
-		r.a.OnLevelsContended(nil)
+		r.a.OnContended(nil)
 	}
 	r.uiOf().hooks.committing.Store(&during)
 	a := sc.do("dimmer.raise", "", map[string]any{"look": id}).must(t)

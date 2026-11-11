@@ -138,6 +138,8 @@ type App struct {
 	presetWarnings []string
 	reloadMu       sync.Mutex // one Reload at a time
 	presetMu       sync.Mutex // serializes data config writes/rollback with Reload
+	// presetsContended is told when a caller waits for presetMu (OnContended).
+	presetsContended atomic.Pointer[func()]
 
 	previewID atomic.Uint64
 

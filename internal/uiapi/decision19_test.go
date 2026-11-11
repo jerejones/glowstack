@@ -9,8 +9,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/jerejones/glowstack/internal/clock"
 )
 
 // Decision 19: tryon.put_on and dimmer.raise (tryon) name the version of
@@ -287,6 +290,25 @@ func TestTheVersionCoversEverythingPutOnAndRaiseRead(t *testing.T) {
 // Here each change is started while the command is held inside its
 // transaction, after its comparison: it waits, the command commits on
 // what it compared, and the change follows.
+// anyWait is told when a caller next waits for any lock a command can
+// hold: the command lock, the stack's, the dimmers' or the library's.
+func anyWait(r *rig) <-chan struct{} {
+	got := make(chan struct{})
+	var once sync.Once
+	fn := func() { once.Do(func() { close(got) }) }
+	r.uiOf().hooks.commandsContended.Store(&fn)
+	r.a.Stack.Contended.Store(&fn)
+	r.a.OnContended(func(string) { fn() })
+	return got
+}
+
+// stopWaiting undoes anyWait.
+func stopWaiting(r *rig) {
+	r.uiOf().hooks.commandsContended.Store(nil)
+	r.a.Stack.Contended.Store(nil)
+	r.a.OnContended(nil)
+}
+
 func TestNothingTheVersionCoversLandsBetweenCompareAndCommit(t *testing.T) {
 	t.Parallel()
 	for _, change := range []string{"a reload", "the try-on", "the house", "a dimmer"} {
@@ -294,7 +316,7 @@ func TestNothingTheVersionCoversLandsBetweenCompareAndCommit(t *testing.T) {
 			t.Run(change+" during "+cmd, func(t *testing.T) {
 				cfg := t.TempDir()
 				copyTree(t, "../../examples/fictional/config", cfg)
-				r := newRig(t, rigOptions{config: cfg})
+				r := newRig(t, rigOptions{config: cfg, manual: true, clock: clock.NewManual(time.Unix(1_790_000_000, 0))})
 				sc := r.screen("")
 				r.screen("").do("dimmer.set", "", map[string]any{"zone": "porch", "level": 0}).must(t)
 				start := sc.do("tryon.start", "", map[string]any{"pattern": "solid", "settings": map[string]any{"color": "#ff0000"},
@@ -321,6 +343,7 @@ func TestNothingTheVersionCoversLandsBetweenCompareAndCommit(t *testing.T) {
 						return
 					}
 					held = true
+					waits := anyWait(r)
 					go func() {
 						defer close(landed)
 						switch change {
@@ -336,7 +359,8 @@ func TestNothingTheVersionCoversLandsBetweenCompareAndCommit(t *testing.T) {
 							r.do("PUT", r.url+"/api/v1/brightness", map[string]any{"master": 0.6}, nil)
 						}
 					}()
-					time.Sleep(150 * time.Millisecond) // the change waits
+					<-waits // the change waits for a lock this command holds
+					stopWaiting(r)
 					// Nothing it covers changed while the command is in (the
 					// stack's and the dimmers' locks are this command's: the
 					// history's order says those, below).

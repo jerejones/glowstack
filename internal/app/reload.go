@@ -85,7 +85,7 @@ type ReloadResult struct {
 func (a *App) Reload() (*ReloadResult, error) {
 	// Data config writes include their reload and any rollback. A competing
 	// reload must never publish a file that has not committed yet.
-	a.presetMu.Lock()
+	a.lockPresets()
 	defer a.presetMu.Unlock()
 	return a.reload()
 }

@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"sync"
 	"testing"
-	"time"
 )
 
 // F5a review 2's four findings, each as a test.
@@ -101,11 +100,12 @@ func TestAScriptsDeadlineCountsFromArrival(t *testing.T) {
 	r := newRig(t, rigOptions{})
 	u := r.uiOf()
 	u.commands.Lock()
+	waits := contended(func(fn func()) { u.hooks.commandsContended.Store(&fn) })
 	done := make(chan answer)
 	go func() {
 		done <- r.send("quick_light", CommandRequest{}, map[string]any{"place": "porch", "color": "white"})
 	}()
-	time.Sleep(100 * time.Millisecond) // it arrived, and waits for the lock
+	<-waits // it arrived, and waits for the lock
 	u.clock.skew.Add(commandMaxAge.Milliseconds() + 100)
 	u.commands.Unlock()
 	(<-done).refused(t, "stale")

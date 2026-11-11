@@ -255,7 +255,7 @@ func (u *ui) doHandler(w http.ResponseWriter, r *http.Request) {
 
 // do is the command transaction (decision F5a.11).
 func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest string, anon journal.By, arrived int64) ([]byte, *ErrorDetail) {
-	u.commands.Lock()
+	u.lockCommands()
 	defer u.commands.Unlock()
 
 	// 1. Admit: the boot first, then the id, then the gate.
@@ -618,6 +618,18 @@ func idSeq(id string) uint64 {
 // errRefused stops a house transaction whose command refused.
 var errRefused = errors.New("refused")
 
+// lockCommands takes the command lock, telling hooks.commandsContended
+// first when it must wait.
+func (u *ui) lockCommands() {
+	if u.commands.TryLock() {
+		return
+	}
+	if f := u.hooks.commandsContended.Load(); f != nil {
+		(*f)()
+	}
+	u.commands.Lock()
+}
+
 // hooks are a ui's test hooks: set only by tests, each on its own ui, so
 // tests that set them can run side by side.
 type hooks struct {
@@ -627,6 +639,9 @@ type hooks struct {
 	// let it through, and inside its transaction just before the commit:
 	// a test holds a command there, as a slow server would.
 	admitted, committing atomic.Pointer[func(command string)]
+	// commandsContended is told each time a command finds the command
+	// lock held and waits for it.
+	commandsContended atomic.Pointer[func()]
 	// failAfterCommit is called at each stage after the commit, and may
 	// panic there.
 	failAfterCommit atomic.Pointer[func(stage string)]

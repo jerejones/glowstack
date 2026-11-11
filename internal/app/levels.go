@@ -45,19 +45,36 @@ func (lv *levels) lock() {
 	lv.mu.Lock()
 }
 
-// OnLevelsContended has fn told (tests) each time a caller finds the
-// dimmers locked and waits for them; nil stops it.
-func (a *App) OnLevelsContended(fn func()) {
+// OnContended has fn told (tests) each time a caller finds one of the
+// app's locks held and waits for it: "dimmers" (the levels, which a
+// change of the house takes first) or "library" (the data folder's
+// config, which a reload and a library write take). nil stops it.
+func (a *App) OnContended(fn func(lock string)) {
 	if fn == nil {
 		a.levels.contended.Store(nil)
+		a.presetsContended.Store(nil)
 		return
 	}
-	a.levels.contended.Store(&fn)
+	dimmers, library := func() { fn("dimmers") }, func() { fn("library") }
+	a.levels.contended.Store(&dimmers)
+	a.presetsContended.Store(&library)
+}
+
+// lockPresets locks the data folder's config (presetMu), telling the
+// hook first when it must wait.
+func (a *App) lockPresets() {
+	if a.presetMu.TryLock() {
+		return
+	}
+	if f := a.presetsContended.Load(); f != nil {
+		(*f)()
+	}
+	a.presetMu.Lock()
 }
 
 type levels struct {
 	// contended, when set (tests), is told each time a caller finds the
-	// dimmers locked and waits for them (App.OnLevelsContended).
+	// dimmers locked and waits for them (App.OnContended).
 	contended atomic.Pointer[func()]
 	mu        sync.Mutex
 	master    float64

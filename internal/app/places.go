@@ -46,7 +46,7 @@ var (
 // write places.yaml takes it before its house change, in the order a
 // reload takes its locks (data, reload, then the dimmers and the stack).
 func (a *App) LockData() (unlock func()) {
-	a.presetMu.Lock()
+	a.lockPresets()
 	a.reloadMu.Lock()
 	return func() {
 		a.reloadMu.Unlock()

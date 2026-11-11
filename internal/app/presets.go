@@ -60,7 +60,7 @@ func (a *App) SavePreset(by journal.By, p config.Preset, options ...PresetOption
 	if !presetID.MatchString(p.ID) {
 		return false, nil, fmt.Errorf("%w: id %q: use letters, digits, '.', '_' and '-'", ErrBadPreset, p.ID)
 	}
-	a.presetMu.Lock()
+	a.lockPresets()
 	defer a.presetMu.Unlock()
 	f, old, err := a.readSaved()
 	if err != nil {
@@ -104,7 +104,7 @@ func (a *App) SavePreset(by journal.By, p config.Preset, options ...PresetOption
 // ReloadResult.Dropped). With Library set, the ID is hidden even if configured,
 // and running looks keep their expanded specification.
 func (a *App) DeletePreset(by journal.By, id string, options ...PresetOptions) (*ReloadResult, error) {
-	a.presetMu.Lock()
+	a.lockPresets()
 	defer a.presetMu.Unlock()
 	f, old, err := a.readSaved()
 	if err != nil {
@@ -178,7 +178,7 @@ func (a *App) writeSaved(by journal.By, f *config.PresetsFile, old []byte, prese
 
 // PinPreset stores a shared library preference without changing a preset.
 func (a *App) PinPreset(by journal.By, id string, pinned bool) (*ReloadResult, error) {
-	a.presetMu.Lock()
+	a.lockPresets()
 	defer a.presetMu.Unlock()
 	if _, ok := a.Current().Config.Preset(id); !ok {
 		return nil, fmt.Errorf("%w %q", ErrNoSavedPreset, id)
@@ -216,7 +216,7 @@ type SavedLook struct {
 
 // SavedLookOf reads what presets.saved.yaml holds for id.
 func (a *App) SavedLookOf(id string) (SavedLook, error) {
-	a.presetMu.Lock()
+	a.lockPresets()
 	defer a.presetMu.Unlock()
 	f, _, err := a.readSaved()
 	if err != nil {
@@ -285,7 +285,7 @@ func (a *App) SetSavedLook(by journal.By, c LibraryChange) (told func(), err err
 	if !presetID.MatchString(id) {
 		return nil, fmt.Errorf("%w: id %q: use letters, digits, '.', '_' and '-'", ErrBadPreset, id)
 	}
-	a.presetMu.Lock()
+	a.lockPresets()
 	defer a.presetMu.Unlock()
 	f, _, err := a.readSaved()
 	if err != nil {

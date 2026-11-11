@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/storage"
@@ -170,7 +171,8 @@ type world struct {
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	w := &world{t: t}
-	w.r = newRig(t, rigOptions{store: func(s storage.Store) storage.Store { w.store = &opStore{Store: s}; return w.store }})
+	w.r = newRig(t, rigOptions{manual: true, clock: clock.NewManual(time.Unix(1_790_000_000, 0)),
+		store: func(s storage.Store) storage.Store { w.store = &opStore{Store: s}; return w.store }})
 	w.look = w.r.push("porch", "#ff0000")
 	w.sc = w.r.screen("")
 	w.u = w.r.uiOf()
@@ -330,9 +332,11 @@ func TestEveryNewCommandIsRefusedWhenLate(t *testing.T) {
 					send()
 				case "the house's locks":
 					tx := w.r.a.Stack.Begin()
+					waits := contended(func(fn func()) { w.r.a.Stack.Contended.Store(&fn) })
 					done := make(chan struct{})
 					go func() { send(); close(done) }()
-					time.Sleep(50 * time.Millisecond) // it waits for the lock
+					<-waits // it waits for the lock
+					w.r.a.Stack.Contended.Store(nil)
 					late()
 					tx.Abort()
 					<-done
@@ -344,9 +348,11 @@ func TestEveryNewCommandIsRefusedWhenLate(t *testing.T) {
 					wrote := make(chan struct{})
 					go func() { _, _ = w.r.a.WriteDataConfig("held.yaml", []byte("x\n")); close(wrote) }()
 					<-held // the library's lock is held
+					waits := contended(func(fn func()) { w.r.a.OnContended(func(lock string) { onlyIf(lock == "library", fn) }) })
 					done := make(chan struct{})
 					go func() { send(); close(done) }()
-					time.Sleep(50 * time.Millisecond) // it waits for the lock
+					<-waits // it waits for the lock
+					w.r.a.OnContended(nil)
 					late()
 					close(freed)
 					<-done

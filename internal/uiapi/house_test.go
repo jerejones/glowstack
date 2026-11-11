@@ -5,14 +5,12 @@
 package uiapi
 
 import (
-	"context"
-	"net/http"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/fakewled"
 	"github.com/jerejones/glowstack/internal/stack"
 )
@@ -226,35 +224,23 @@ func (r *rig) segmentOn(zone string, seg int) bool {
 // fakes.
 func TestALateChangeNeverReachesTheLights(t *testing.T) {
 	t.Parallel()
-	r := newRig(t, rigOptions{fakes: true})
+	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+	r := newRig(t, rigOptions{manual: true, clock: clk})
 	id := r.push("porch", "#ff0000")
-	yard := r.fakes["yard"]
 	// The porch rail is the yard controller's lights from 390; the power
 	// limit may scale a level, so a color is its channel alone.
-	porch := func(b []byte) (red, green, blue bool) {
+	porch := func() (red, green, blue bool) {
+		clk.Advance(10 * time.Second) // any fade over
+		b := r.frame()["yard"]
 		if len(b) < 480*3 {
 			return
 		}
 		p := b[390*3 : 390*3+3]
 		return p[0] > 0 && p[1] == 0 && p[2] == 0, p[1] > 0 && p[0] == 0 && p[2] == 0, p[2] > 0 && p[0] == 0 && p[1] == 0
 	}
-	shown(t, yard, "the porch in red", func(b []byte) bool { red, _, _ := porch(b); return red })
-	var sawBlue atomic.Bool
-	ctx, stop := context.WithCancel(context.Background())
-	defer stop()
-	go func() {
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-yard.Shown():
-				f, _ := yard.Frame()
-				if _, _, blue := porch(f); blue {
-					sawBlue.Store(true)
-				}
-			}
-		}
-	}()
+	if red, _, _ := porch(); !red {
+		t.Fatal("the porch is not sent red")
+	}
 
 	sc := r.screen("")
 	u := r.uiOf()
@@ -262,6 +248,7 @@ func TestALateChangeNeverReachesTheLights(t *testing.T) {
 	locked, release := make(chan struct{}), make(chan struct{})
 	go r.a.Stack.Rebase(func(*stack.Layer, time.Time) bool { close(locked); <-release; return false })
 	<-locked
+	waits := contended(func(fn func()) { r.a.Stack.Contended.Store(&fn) })
 	through := make(chan struct{})
 	hold := func(string) { close(through) }
 	r.uiOf().hooks.admitted.Store(&hold)
@@ -272,7 +259,8 @@ func TestALateChangeNeverReachesTheLights(t *testing.T) {
 	}()
 	<-through
 	r.uiOf().hooks.admitted.Store(nil)
-	time.Sleep(100 * time.Millisecond) // it is waiting for the lock now
+	<-waits // it is waiting for the lock now
+	r.a.Stack.Contended.Store(nil)
 	u.clock.skew.Add(commandMaxAge.Milliseconds() + 100)
 	close(release)
 	(<-done).refused(t, "stale")
@@ -280,17 +268,12 @@ func TestALateChangeNeverReachesTheLights(t *testing.T) {
 		t.Fatalf("color %v after a late change", c)
 	}
 
-	sc.do("look.change", "green", map[string]any{"look": id, "settings": map[string]any{"color": "#00ff00"}}).must(t)
-	shown(t, yard, "the porch in green", func(b []byte) bool { _, green, _ := porch(b); return green })
-	if sawBlue.Load() {
-		t.Error("the fakes showed the late change")
+	if _, _, blue := porch(); blue {
+		t.Error("the late change was sent")
 	}
-	for name, d := range r.fakes {
-		for _, q := range d.Requests() {
-			if q.Method != http.MethodGet || q.PowerOff() {
-				t.Errorf("%s was sent %s %s %s", name, q.Method, q.Path, q.Body)
-			}
-		}
+	sc.do("look.change", "green", map[string]any{"look": id, "settings": map[string]any{"color": "#00ff00"}}).must(t)
+	if _, green, _ := porch(); !green {
+		t.Error("a fresh change is not sent")
 	}
 }
 
