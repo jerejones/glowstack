@@ -318,7 +318,7 @@ func (u *ui) stepText(step *undoStep) string {
 
 func (u *ui) itemText(it undoItem) string {
 	if d := it.dimmer; d != nil {
-		return fmt.Sprintf("Set %s back to %s", u.dimmerName(d.zone), percent(d.before))
+		return fmt.Sprintf("Set %s back to %s", u.dimmerName(d.zone), percentText(d.before))
 	}
 	switch {
 	case it.putOn && it.off != nil:
@@ -369,7 +369,7 @@ func undoRun(x *run, _ any) (CommandReply, *ErrorDetail) {
 				continue
 			}
 			if cur != d.after {
-				conflicts = append(conflicts, fmt.Sprintf("%s set %s to %s", whoName(h.Dimmer(d.zone).By), x.u.dimmerName(d.zone), percent(cur)))
+				conflicts = append(conflicts, fmt.Sprintf("%s set %s to %s", whoName(h.Dimmer(d.zone).By), x.u.dimmerName(d.zone), percentText(cur)))
 			}
 			acts = append(acts, action{id: d.zone, do: func() error { _, err := h.SetDimmer(x.by, d.zone, d.before); return err }})
 			continue
@@ -597,7 +597,7 @@ func (u *ui) dimmerName(zone string) string {
 	return u.app.PlaceWord(zone)
 }
 
-func percent(v float64) string { return strconv.Itoa(int(math.Round(v*100))) + "%" }
+func percentText(v float64) string { return strconv.Itoa(int(math.Round(v*100))) + "%" }
 
 func lowerFirst(s string) string {
 	if s == "" {
