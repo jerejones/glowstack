@@ -285,3 +285,39 @@ func TestTryOnNeedsASession(t *testing.T) {
 		t.Errorf("a refusal logged an error:\n%v", r.log.all())
 	}
 }
+
+// A try-on's stack is drawn on its own clock (SetDrawnClock). A speed
+// change made in a try-on, turned round within half a second, draws the
+// same frame at a time after it whether the clock got there straight or
+// was moved back past the change (more than clock.Slack) and forward
+// again; and nothing on the way is blank where the look is.
+func TestATryOnSpeedChangeOnItsOwnClock(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	sc := r.screen("")
+	start := sc.do("tryon.start", "", map[string]any{"look": "comet-chase", "settings": map[string]any{"overlay": false}}).must(t)
+	u := r.uiOf()
+	s := u.sessions.get(sc.session.Session)
+	tr := s.try.Load()
+	tr.clock.Pause()
+	t0 := tr.clock.Now()
+	sc.do("tryon.change", "", map[string]any{"item": start.Item, "settings": map[string]any{"speed": "3 m/s"}}).must(t)
+	tr.clock.Step(300 * time.Millisecond)
+	sc.do("tryon.change", "", map[string]any{"item": start.Item, "settings": map[string]any{"speed": "-2 m/s"}}).must(t)
+	d := newTryDraw(u, s)
+	at := func(off time.Duration) []byte {
+		tr.clock.Seek(t0.Add(off))
+		return d.frame().RGB
+	}
+	straight := at(2 * time.Second)
+	if !slices.ContainsFunc(straight, func(b byte) bool { return b > 0 }) {
+		t.Fatal("the chase is not drawn")
+	}
+	for _, back := range []time.Duration{-time.Second, 100 * time.Millisecond, 250 * time.Millisecond, 600 * time.Millisecond} {
+		if f := at(back); f == nil {
+			t.Fatalf("no frame at %v", back)
+		}
+		if again := at(2 * time.Second); !slices.Equal(again, straight) {
+			t.Errorf("after a seek back to %v, the frame 2 s on differs", back)
+		}
+	}
+}
