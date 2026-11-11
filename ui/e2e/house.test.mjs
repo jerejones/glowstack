@@ -646,3 +646,133 @@ test('the list of places shown when the picture failed to load gives way to the 
     await gs.stop();
   }
 });
+
+// Review 2, R2-M1: every result the picture waits for while it loads was
+// asked for at one generation of one running server, and is dropped if
+// either has moved when it arrives. The walk holds each request of the
+// loading path in turn (the site document, the light table, the scene;
+// on a plan site the drawing), lands a reload (a new generation) or a
+// restart (a new boot, the generation back at 0) while it is held, then
+// lets the old answer through: the picture must load the current site and
+// draw the live frames, without the page being reloaded.
+const WALK = [
+  ['site', 'reload'], ['site', 'restart'],
+  // The site document asked for by a reload (generation 1), with a second
+  // reload, or a restart back to generation 0, landing while it is held.
+  ['site', 'reload', undefined, 'reloaded'], ['site', 'restart', undefined, 'reloaded'],
+  ['geometry', 'reload'], ['geometry', 'restart'],
+  ['scene', 'reload'], ['scene', 'restart'],
+  ['scene', 'reload', 'examples/fictional'],
+];
+for (const [step, change, siteDir, first] of WALK) {
+  const what = step === 'scene' && siteDir ? 'plan drawing' : first ? 'site a reload asked for' : step;
+  test(`a ${change} while the ${what} is on its way: the late answer is dropped and the live frames are drawn (review 2, R2-M1)`, { skip }, async () => {
+    const where = siteDir ? join(ROOT, siteDir) : undefined;
+    let gs = await startGlowstack(where);
+    const addr = new URL(gs.url).host;
+    const ctx = await browser.newContext(PHONE);
+    const page = await ctx.newPage();
+    try {
+      const pattern = new RegExp(`/api/ui/v1/${step}(\\?|$)`);
+      let held = null;
+      let holding = !first;
+      let caught;
+      const isCaught = new Promise((ok) => { caught = ok; });
+      await page.route(pattern, async (route) => {
+        if (held || !holding) return route.continue();
+        // The first is answered now by the server, and handed to the page only later.
+        held = { route, response: await route.fetch() };
+        caught();
+      });
+      await page.goto(`${gs.url}/v2/`);
+      if (first) {
+        await page.waitForFunction(() => window.glowstack.house()?.state === 'drawn', null, { timeout: 30_000 });
+        holding = true;
+        glowctl(gs.url, 'reload');
+      }
+      await isCaught;
+      await page.locator('section[data-link="live"]').waitFor({ timeout: 30_000 });
+      await page.evaluate(() => { window.__sameDocument = true; });
+      if (change === 'reload') {
+        const next = page.waitForRequest((r) => /\/api\/ui\/v1\/site(\?|$)/.test(r.url()), { timeout: 15_000 });
+        glowctl(gs.url, 'reload');
+        await next; // the page has the new generation and asks for its site
+      } else {
+        await gs.stop();
+        await page.locator('section[data-link="lost"]').waitFor({ timeout: 15_000 });
+        gs = await startGlowstack(where, { addr });
+        await page.locator('section[data-link="live"]').waitFor({ timeout: 30_000 });
+      }
+      await held.route.fulfill({ response: held.response });
+      const target = siteDir ? 'everything' : 'shed';
+      glowctl(gs.url, 'push', target, 'solid', 'color="#ff8000"', 'fade_in=0');
+      const s = await (await fetch(gs.url + '/api/ui/v1/site')).json();
+      const strip = s.strips.find((x) => x.condition === 'working' && (siteDir || x.zone === 'shed'));
+      await page.waitForFunction((p) => {
+        const d = window.glowstack.house();
+        return d?.state === 'drawn' && Math.max(...(d.colorAt(p) ?? [0])) > 100;
+      }, mid(strip), { timeout: 20_000 });
+      assert.ok((await stats(page)).framesApplied > 0, 'live frames drawn');
+      assert.equal(await page.evaluate(() => window.__sameDocument), true, 'no reload');
+    } finally {
+      await ctx.close();
+      await gs.stop();
+    }
+  });
+}
+
+// Review 2, R2-S1: setSite builds its model on the side and only the
+// newest call puts it in the scene; one overtaken, or one finishing after
+// dispose, leaves nothing behind. Driven through the built renderer module
+// on canvases of its own, with the large site's own files.
+test('two setSite calls at once leave one model in the scene; a setSite finishing after dispose leaves nothing (review 2, R2-S1)', { skip }, async () => {
+  const { ctx, page } = await open(quiet, DESK);
+  try {
+    await settled(page);
+    const r = await page.evaluate(async () => {
+      const chunk = (name) => performance.getEntriesByType('resource').map((e) => e.name).find((n) => new RegExp(`/assets/${name}-[\\w-]+\\.js$`).test(n));
+      const house = await import(chunk('house'));
+      const { parseGeometry } = await import(chunk('geometry'));
+      const api = new URL(document.querySelector('meta[name="glowstack-api"]').content, document.baseURI);
+      const site = await (await fetch(new URL('site', api))).json();
+      const bytes = await (await fetch(new URL('geometry', api))).arrayBuffer();
+      const glb = await (await fetch(new URL('scene', api))).arrayBuffer();
+      const info = { strips: site.strips, places: site.places, cameras: site.cameras, layers: site.scene.layers };
+      const canvas = () => {
+        const c = document.createElement('canvas');
+        c.style.cssText = 'position:fixed;left:0;top:0;width:400px;height:300px';
+        document.body.append(c);
+        return c;
+      };
+      const drawn = (h) => new Promise((ok) => {
+        const check = () => (h.stats().renders > 0 && !h.stats().pending ? ok(h.stats()) : requestAnimationFrame(check));
+        requestAnimationFrame(check);
+      });
+      const one = house.createHouse(canvas(), { tolerance: 8 });
+      await one.setSite(parseGeometry(bytes), { kind: 'model', glb }, info);
+      const single = (await drawn(one)).drawCalls;
+      const two = house.createHouse(canvas(), { tolerance: 8 });
+      await Promise.all([
+        two.setSite(parseGeometry(bytes), { kind: 'model', glb: glb.slice(0) }, info),
+        two.setSite(parseGeometry(bytes), { kind: 'model', glb: glb.slice(0) }, info),
+      ]);
+      const overlapped = (await drawn(two)).drawCalls;
+      const three = house.createHouse(canvas(), { tolerance: 8 });
+      const late = three.setSite(parseGeometry(bytes), { kind: 'model', glb: glb.slice(0) }, info);
+      three.dispose();
+      let error = null;
+      await late.catch((e) => { error = String(e); });
+      await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+      const after = three.stats();
+      one.dispose();
+      two.dispose();
+      return { single, overlapped, error, renders: after.renders, lights: after.lights };
+    });
+    assert.ok(r.single > 0);
+    assert.equal(r.overlapped, r.single, `draw calls with two overlapping calls ${r.overlapped}, with one ${r.single}`);
+    assert.equal(r.error, null, 'a setSite finishing after dispose throws nothing');
+    assert.deepEqual([r.renders, r.lights], [0, 0], 'and draws nothing, set nothing up');
+  } finally {
+    await ctx.close();
+  }
+});
