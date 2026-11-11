@@ -94,7 +94,7 @@ func (tx *Tx) Commit(g Guard) (notify func(), err error) {
 		return func() {}, nil
 	}
 	s.entries, s.nextID = tx.entries, tx.nextID
-	s.syncPresence()
+	s.syncPresence(tx.events...)
 	evs := tx.events
 	for _, ev := range evs {
 		s.version++
@@ -141,6 +141,12 @@ func (tx *Tx) Presence(id string) uint64 {
 		}
 	}
 	return tx.s.presence[id]
+}
+
+// PresenceBy is Stack.PresenceBy, as of the start of the transaction.
+func (tx *Tx) PresenceBy(id string) journal.By {
+	tx.s.syncPresence()
+	return tx.s.presenceBy[id]
 }
 
 // Get returns a live layer, as the transaction has it.

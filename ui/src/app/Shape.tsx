@@ -8,21 +8,30 @@
 // hidden from assistive technology; the screen around it says what is
 // happening in words.
 //
-// The house's outline is a generic house, the icon set's, drawn large:
-// the real model arrives with the renderer (F4b).
+// The house's outline is a generic house, the icon set's, drawn large.
+// The picture of the house replaces it where a screen has one (picture,
+// app/HouseStage.tsx), and draws this outline itself while it loads.
 
+import type { ReactNode } from 'react';
 import type { Shape as Kind } from './routes.ts';
 import styles from './Shape.module.css';
 import { cx } from '../styles/cx.ts';
 
 const range = (n: number) => Array.from({ length: n }, (_, i) => i);
 
+/** HouseOutline is the gray outline of a house: what a picture of the house loads as. */
+export function HouseOutline({ className }: { className?: string | undefined }) {
+  return (
+    <svg className={className} viewBox="0 0 240 150" fill="none" aria-hidden="true" focusable="false">
+      <path d="M20 78L120 18l100 60M40 66v66h160V66M104 132V96h32v36M58 86h28v20H58zM154 86h28v20h-28z" />
+    </svg>
+  );
+}
+
 function House() {
   return (
     <div className={styles.stage}>
-      <svg className={styles.house} viewBox="0 0 240 150" fill="none" aria-hidden="true" focusable="false">
-        <path d="M20 78L120 18l100 60M40 66v66h160V66M104 132V96h32v36M58 86h28v20H58zM154 86h28v20h-28z" />
-      </svg>
+      <HouseOutline className={styles.house} />
     </div>
   );
 }
@@ -81,12 +90,18 @@ function Tiles({ n }: { n: number }) {
   );
 }
 
-export function Shape({ kind }: { kind: Kind }) {
+/**
+ * Shape is a screen's shape in gray. picture, where given, takes the
+ * house's place: the live picture of the house on a screen that has one,
+ * with the rest of the screen still in gray around it.
+ */
+export function Shape({ kind, picture }: { kind: Kind; picture?: ReactNode }) {
+  const house = picture ?? <House />;
   return (
-    <div className={styles.shape} data-shape={kind} aria-hidden="true">
+    <div className={styles.shape} data-shape={kind} aria-hidden={picture ? undefined : true}>
       {kind === 'tonight' && (
         <>
-          <House />
+          {house}
           <div className={styles.between}>
             <Line w="s" />
             <i className={styles.pill} />
@@ -130,7 +145,7 @@ export function Shape({ kind }: { kind: Kind }) {
             <Pills n={3} />
             <Rows n={5} />
           </div>
-          <House />
+          {house}
           <div className={styles.stack}>
             {range(4).map((i) => (
               <div key={i} className={styles.stackRow}>
