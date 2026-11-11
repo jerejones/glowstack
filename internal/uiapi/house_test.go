@@ -257,14 +257,14 @@ func TestALateChangeNeverReachesTheLights(t *testing.T) {
 	<-locked
 	through := make(chan struct{})
 	hold := func(string) { close(through) }
-	admitted.Store(&hold)
-	defer admitted.Store(nil)
+	r.uiOf().hooks.admitted.Store(&hold)
+	defer r.uiOf().hooks.admitted.Store(nil)
 	done := make(chan answer)
 	go func() {
 		done <- sc.do("look.change", "blue", map[string]any{"look": id, "settings": map[string]any{"color": "#0000ff"}})
 	}()
 	<-through
-	admitted.Store(nil)
+	r.uiOf().hooks.admitted.Store(nil)
 	time.Sleep(100 * time.Millisecond) // it is waiting for the lock now
 	u.clock.skew.Add(commandMaxAge.Milliseconds() + 100)
 	close(release)

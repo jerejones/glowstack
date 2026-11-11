@@ -86,10 +86,10 @@ func TestAFailureAfterTheCommitKeepsTheID(t *testing.T) {
 				panic("failing at " + at)
 			}
 		}
-		failAfterCommit.Store(&fail)
+		r.uiOf().hooks.failAfterCommit.Store(&fail)
 		req := sc.req("ql-" + stage)
 		first := r.send("quick_light", req, map[string]any{"place": "porch", "color": "white"})
-		failAfterCommit.Store(nil)
+		r.uiOf().hooks.failAfterCommit.Store(nil)
 		n := r.a.Stack.Len()
 		// A failure telling the listeners still publishes; a failure
 		// publishing answers that it couldn't confirm, never a success
@@ -116,9 +116,9 @@ func TestAFailureAfterTheCommitKeepsTheID(t *testing.T) {
 	}
 	before := r.a.Stack.Len()
 	boom := func(string) { panic("failing before the commit") }
-	committing.Store(&boom)
+	r.uiOf().hooks.committing.Store(&boom)
 	a := r.send("quick_light", sc.req("ql-before"), map[string]any{"place": "porch", "color": "white"})
-	committing.Store(nil)
+	r.uiOf().hooks.committing.Store(nil)
 	a.refused(t, "failed")
 	if r.a.Stack.Len() != before || !strings.Contains(a.err.Text, "nothing changed") {
 		t.Errorf("a failure before the commit: %s, %d looks (was %d)", a.raw, r.a.Stack.Len(), before)

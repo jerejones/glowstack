@@ -110,6 +110,11 @@ type App struct {
 	// Journal is who changed what: the house stack, the dimmers and the
 	// library, kept in history.json. The preview stack isn't recorded.
 	Journal *journal.Journal
+	// SaveStep, when set (tests), is told each step of SetSavedLook as it
+	// is passed: "staged" (everything is ready; nothing has changed),
+	// "renamed" (the saved file is in place), "published" (the new library
+	// is in use). A test stops Glowstack there by copying its data folder.
+	SaveStep atomic.Pointer[func(step string)]
 
 	opts   Options
 	saver  *storage.Saver

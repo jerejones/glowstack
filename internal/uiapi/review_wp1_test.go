@@ -89,9 +89,9 @@ func TestLateLibraryAndTryOnChangesAreRefused(t *testing.T) {
 
 	start := sc.do("tryon.start", "", map[string]any{"look": "glitter"}).must(t)
 	hold := func(string) { late() }
-	committing.Store(&hold)
+	r.uiOf().hooks.committing.Store(&hold)
 	sc.do("tryon.change", "", map[string]any{"item": start.Item, "settings": map[string]any{"brightness": 0.2}}).refused(t, "stale")
-	committing.Store(nil)
+	r.uiOf().hooks.committing.Store(nil)
 	back()
 	if l := sc.tryLooks(u); l[0].layer.Params["brightness"] != nil {
 		t.Fatalf("a late try-on change was made: %v", l[0].layer.Params)
@@ -118,8 +118,8 @@ func TestAClearedTryOnsLastFrameStaysGone(t *testing.T) {
 			<-release
 		}
 	}
-	drawn.Store(&hook)
-	defer drawn.Store(nil)
+	r.uiOf().hooks.drawn.Store(&hook)
+	defer r.uiOf().hooks.drawn.Store(nil)
 	sc.do("tryon.start", "", map[string]any{"look": "warm-white"}).must(t)
 	<-entered
 	s := u.sessions.get(sc.session.Session)

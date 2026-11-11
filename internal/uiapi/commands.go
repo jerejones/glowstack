@@ -209,11 +209,11 @@ func (u *ui) doHandler(w http.ResponseWriter, r *http.Request) {
 	// that one value is what a command with no session is judged from, to
 	// the final guard at the write (F5a.3).
 	arrived := u.clock.ms()
-	if hold := arrivedAt.Load(); hold != nil {
+	if hold := u.hooks.arrivedAt.Load(); hold != nil {
 		(*hold)(arrived)
 	}
 	name := r.PathValue("command")
-	cmd, ok := commandTable[name]
+	cmd, ok := u.commandTable[name]
 	if !ok {
 		writeError(w, http.StatusNotFound, ErrorDetail{Code: "not_found", Text: "There is no command " + name + "."})
 		return
@@ -323,7 +323,7 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	} else {
 		x.by, x.deadline = anon, now+commandMaxAge.Milliseconds()
 	}
-	if hold := admitted.Load(); hold != nil {
+	if hold := u.hooks.admitted.Load(); hold != nil {
 		(*hold)(name)
 	}
 	// The session's state, read once (marks.go): a session evicted since
@@ -457,7 +457,7 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 			if x.places != nil {
 				h.SetPlaces(*x.places, x.guard, x.by, x.placesText, x.placesIDs, x.placesThings, joinAnd(x.placesSaid))
 			}
-			if hold := committing.Load(); hold != nil {
+			if hold := u.hooks.committing.Load(); hold != nil {
 				(*hold)(name)
 			}
 			prepare()
@@ -586,7 +586,7 @@ var errFailed = errors.New("the command failed")
 
 // afterCommit runs one stage after a command's change was made, so that a
 // failure in it is logged and does not stop the stages after it: the
-// command is done, and its id must be recorded as done. failAfterCommit
+// command is done, and its id must be recorded as done. hooks.failAfterCommit
 // (tests) fails a stage on purpose.
 func (u *ui) afterCommit(stage string, fn func()) (ok bool) {
 	defer func() {
@@ -595,16 +595,12 @@ func (u *ui) afterCommit(stage string, fn func()) (ok bool) {
 			ok = false
 		}
 	}()
-	if fail := failAfterCommit.Load(); fail != nil {
+	if fail := u.hooks.failAfterCommit.Load(); fail != nil {
 		(*fail)(stage)
 	}
 	fn()
 	return true
 }
-
-// failAfterCommit, when set (tests), is called at each stage after the
-// commit, and may panic there.
-var failAfterCommit atomic.Pointer[func(stage string)]
 
 // idSeq is the seq a screen's command id begins with, or 0.
 func idSeq(id string) uint64 {
@@ -622,14 +618,25 @@ func idSeq(id string) uint64 {
 // errRefused stops a house transaction whose command refused.
 var errRefused = errors.New("refused")
 
-// arrivedAt, when set (tests), is told each command's arrival as soon as
-// it is read.
-var arrivedAt atomic.Pointer[func(ms int64)]
-
-// admitted and committing, when set (tests), are told of each command
-// after the gate let it through, and inside its transaction just before
-// the commit: a test holds a command there, as a slow server would.
-var admitted, committing atomic.Pointer[func(command string)]
+// hooks are a ui's test hooks: set only by tests, each on its own ui, so
+// tests that set them can run side by side.
+type hooks struct {
+	// arrivedAt is told each command's arrival as soon as it is read.
+	arrivedAt atomic.Pointer[func(ms int64)]
+	// admitted and committing are told of each command after the gate
+	// let it through, and inside its transaction just before the commit:
+	// a test holds a command there, as a slow server would.
+	admitted, committing atomic.Pointer[func(command string)]
+	// failAfterCommit is called at each stage after the commit, and may
+	// panic there.
+	failAfterCommit atomic.Pointer[func(stage string)]
+	// drawn is told of each try-on frame after it is drawn and before it
+	// is published.
+	drawn atomic.Pointer[func()]
+	// putBackByPosition brings back R14: each look put back by its
+	// position at the take-off, not by its key.
+	putBackByPosition atomic.Bool
+}
 
 // isPlacesErr reports whether a change was refused at the overlay's write.
 func isPlacesErr(err error) bool {

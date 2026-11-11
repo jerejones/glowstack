@@ -43,14 +43,14 @@ func TestAnAbortedCommandLeavesNoMarks(t *testing.T) {
 		t.Fatalf("one item: %d marks registered, %d held", u.registered(), u.held())
 	}
 	skew := func(string) { u.clock.skew.Add(commandMaxAge.Milliseconds() + 100) }
-	committing.Store(&skew)
+	r.uiOf().hooks.committing.Store(&skew)
 	for range 5 {
 		a.do("quick_light", "", map[string]any{"place": "porch", "color": "white"}).refused(t, "stale")
 		req := a.req("")
 		req.Group = "G"
 		r.send("quick_light", req, map[string]any{"place": "yard", "color": "white"}).refused(t, "stale")
 	}
-	committing.Store(nil)
+	r.uiOf().hooks.committing.Store(nil)
 	if u.registered() != 1 || u.held() != 1 {
 		t.Errorf("after refused commands: %d marks registered, %d held", u.registered(), u.held())
 	}
@@ -132,13 +132,14 @@ func evict(t *testing.T, r *rig, sc *screen) {
 func TestAnEvictionDuringACommandLeavesNoMarks(t *testing.T) {
 	for _, at := range []struct {
 		name string
-		hook *atomic.Pointer[func(string)]
-	}{{"after admission", &admitted}, {"before the commit", &committing}} {
+		hook func(*hooks) *atomic.Pointer[func(string)]
+	}{{"after admission", func(h *hooks) *atomic.Pointer[func(string)] { return &h.admitted }},
+		{"before the commit", func(h *hooks) *atomic.Pointer[func(string)] { return &h.committing }}} {
 		r := newRig(t, rigOptions{})
 		u := r.uiOf()
 		a := r.screen("A")
 		a.do("quick_light", "", map[string]any{"place": "porch", "color": "white"}).must(t)
-		reached, release := holdAt(t, at.hook)
+		reached, release := holdAt(t, at.hook(&u.hooks))
 		done := make(chan answer)
 		req := a.req("")
 		go func() { done <- r.send("quick_light", req, map[string]any{"place": "yard", "color": "white"}) }()

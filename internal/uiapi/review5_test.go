@@ -37,8 +37,8 @@ func TestAFailureAtEveryBoundaryAfterTheCommit(t *testing.T) {
 	r.a.Stack.OnEvent(func(stack.Event) { heard.Add(1) })
 	r.a.OnBrightness(func(app.BrightnessEvent) { heard.Add(1) })
 	stageFail := func(stage string) { fail("stage " + stage) }
-	failAfterCommit.Store(&stageFail)
-	defer failAfterCommit.Store(nil)
+	r.uiOf().hooks.failAfterCommit.Store(&stageFail)
+	defer r.uiOf().hooks.failAfterCommit.Store(nil)
 
 	a, b := r.screen("A"), r.screen("B")
 	for _, at := range []string{"stack change", "stack event", "dimmer", "history", "stage told", "stage published"} {

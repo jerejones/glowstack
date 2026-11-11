@@ -391,9 +391,9 @@ func TestALateCalibrationCommandChangesNothing(t *testing.T) {
 		{"cal.photo", map[string]any{"scope": "everything"}},
 	} {
 		before := state()
-		admitted.Store(&late)
+		r.uiOf().hooks.admitted.Store(&late)
 		a := sc.do(c.name, "", c.fields)
-		admitted.Store(nil)
+		r.uiOf().hooks.admitted.Store(nil)
 		u.clock.skew.Add(-commandMaxAge.Milliseconds() - 100)
 		a.refused(t, "stale")
 		if got := state(); got != before {
@@ -462,9 +462,9 @@ func TestACommandThatChangesNothingKeepsNothingLit(t *testing.T) {
 			mu.Unlock()
 			if c.late {
 				late := func(string) { u.clock.skew.Add(commandMaxAge.Milliseconds() + 100) }
-				admitted.Store(&late)
+				r.uiOf().hooks.admitted.Store(&late)
 				ans := b.do(c.name, "", fields)
-				admitted.Store(nil)
+				r.uiOf().hooks.admitted.Store(nil)
 				u.clock.skew.Add(-commandMaxAge.Milliseconds() - 100)
 				ans.refused(t, "stale")
 			} else {

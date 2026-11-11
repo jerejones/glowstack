@@ -12,7 +12,6 @@ import (
 	"maps"
 	"regexp"
 	"slices"
-	"sync/atomic"
 
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/journal"
@@ -373,7 +372,7 @@ func (a *App) SetSavedLook(by journal.By, c LibraryChange) (told func(), err err
 	if err != nil {
 		return nil, err
 	}
-	saveStep("staged")
+	a.saveStep("staged")
 	// What must hold whenever the saved file does goes first, at the
 	// deadline; a failure to put it in place refuses the change.
 	if len(before) > 0 && c.Guard != nil {
@@ -408,7 +407,7 @@ func (a *App) SetSavedLook(by journal.By, c LibraryChange) (told func(), err err
 		}
 		a.Log.Warn("saved a look, but the write reported an error", "file", config.SavedPresetsFileName, "err", err)
 	}
-	saveStep("renamed")
+	a.saveStep("renamed")
 	for _, st := range after {
 		if err := st.Commit(nil); err != nil {
 			a.Log.Warn("saved a look, but not what goes with it", "err", err)
@@ -417,20 +416,14 @@ func (a *App) SetSavedLook(by journal.By, c LibraryChange) (told func(), err err
 	a.mu.Lock()
 	a.Config, a.presetWarnings = next, warnings
 	a.mu.Unlock()
-	saveStep("published")
+	a.saveStep("published")
 	return func() {
 		a.Journal.Record(journal.Entry{By: by, What: c.What, IDs: []string{id}, Text: c.Text})
 	}, nil
 }
 
-// SaveStep, when set (tests), is told each step of SetSavedLook as it is
-// passed: "staged" (everything is ready; nothing has changed), "renamed"
-// (the saved file is in place), "published" (the new library is in use).
-// A test stops Glowstack there by copying its data folder.
-var SaveStep atomic.Pointer[func(step string)]
-
-func saveStep(step string) {
-	if hook := SaveStep.Load(); hook != nil {
+func (a *App) saveStep(step string) {
+	if hook := a.SaveStep.Load(); hook != nil {
 		(*hook)(step)
 	}
 }

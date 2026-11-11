@@ -62,6 +62,7 @@ import (
 	"github.com/jerejones/glowstack/internal/uiapi/claim"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/http"
 	"path"
 	"regexp"
@@ -112,6 +113,7 @@ func Mount(opts Options) httpserver.Mount {
 			log:      cmp.Or(a.Log, slog.Default()),
 			sessions: newSessions(time.Now),
 		}
+		u.commandTable = maps.Clone(commandTable)
 		u.feed = newFeed(a)
 		u.cal = calibrate.For(a)
 		u.memory = sessionMemory{u.sessions}
@@ -166,18 +168,22 @@ func Mount(opts Options) httpserver.Mount {
 var mountHook func(*app.App, *ui)
 
 type ui struct {
-	app      *app.App
-	files    fs.FS
-	practice bool
-	boot     string
-	started  time.Time
-	version  string
-	gens     genCache
-	log      *slog.Logger
-	sessions *sessions
-	hub      *hub
-	clock    serverClock
-	feed     *feed
+	app *app.App
+	// commandTable is the commands this ui runs (commandTable, the
+	// package's, copied: a test may replace one on its own ui).
+	commandTable map[string]command
+	hooks        hooks
+	files        fs.FS
+	practice     bool
+	boot         string
+	started      time.Time
+	version      string
+	gens         genCache
+	log          *slog.Logger
+	sessions     *sessions
+	hub          *hub
+	clock        serverClock
+	feed         *feed
 	// commands is the command lock: one command transaction at a time
 	// (commands.go). memory keeps what each id answered.
 	commands sync.Mutex

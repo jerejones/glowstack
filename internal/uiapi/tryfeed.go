@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/jerejones/glowstack/internal/app"
@@ -217,7 +216,7 @@ func (d *tryDraw) run(ctx context.Context) {
 	defer t.Stop()
 	for {
 		if fr := d.frame(); fr != nil {
-			if hook := drawn.Load(); hook != nil {
+			if hook := d.u.hooks.drawn.Load(); hook != nil {
 				(*hook)()
 			}
 			if !d.u.tries.publish(d, fr) {
@@ -302,7 +301,3 @@ func tryActive(u *ui, s *session, t *tryOn, now time.Time, dst []stack.Active) (
 	}
 	return dst, true
 }
-
-// drawn, when set (tests), is told of each try-on frame after it is drawn
-// and before it is published.
-var drawn atomic.Pointer[func()]

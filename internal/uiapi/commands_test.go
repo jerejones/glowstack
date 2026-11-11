@@ -235,13 +235,13 @@ func TestACommandPastItsDeadlineChangesNothing(t *testing.T) {
 	u := r.uiOf()
 	entered, release := make(chan struct{}), make(chan struct{})
 	hold := func(string) { entered <- struct{}{}; <-release }
-	admitted.Store(&hold)
-	defer admitted.Store(nil)
+	r.uiOf().hooks.admitted.Store(&hold)
+	defer r.uiOf().hooks.admitted.Store(nil)
 	req := sc.req("late-1")
 	done := make(chan answer)
 	go func() { done <- r.send("dimmer.set", req, map[string]any{"zone": "", "level": 0.2}) }()
 	<-entered
-	admitted.Store(nil)
+	r.uiOf().hooks.admitted.Store(nil)
 	u.clock.skew.Add(commandMaxAge.Milliseconds() + 100)
 	close(release)
 	(<-done).refused(t, "stale")

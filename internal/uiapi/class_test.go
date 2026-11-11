@@ -320,11 +320,11 @@ func TestEveryNewCommandIsRefusedWhenLate(t *testing.T) {
 				case "admitted", "committing":
 					hook := func(string) { late() }
 					if point == "admitted" {
-						admitted.Store(&hook)
-						defer admitted.Store(nil)
+						w.u.hooks.admitted.Store(&hook)
+						defer w.u.hooks.admitted.Store(nil)
 					} else {
-						committing.Store(&hook)
-						defer committing.Store(nil)
+						w.u.hooks.committing.Store(&hook)
+						defer w.u.hooks.committing.Store(nil)
 					}
 					send()
 				case "the house's locks":

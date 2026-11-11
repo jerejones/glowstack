@@ -219,9 +219,9 @@ func TestTheOriginalsHashSurvivesAStopAtTheRename(t *testing.T) {
 			copyTree(t, r.data, snap)
 		}
 	}
-	app.SaveStep.Store(&hook)
+	r.a.SaveStep.Store(&hook)
 	sc.do("looks.rename", "", map[string]any{"look": "warm-white", "name": "Porch warm"}).must(t)
-	app.SaveStep.Store(nil)
+	r.a.SaveStep.Store(nil)
 	r.stop()
 	file := filepath.Join(cfg, "presets.yaml")
 	b, _ := os.ReadFile(file)

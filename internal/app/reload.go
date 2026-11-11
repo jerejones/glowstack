@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"sync/atomic"
 	"time"
 
 	"github.com/jerejones/glowstack/internal/config"
@@ -140,15 +139,9 @@ func (a *App) prepareReload(over map[string][]byte) (*preparedReload, error) {
 	eng.Catalog = a.catalog
 	eng.OnError = a.Engine.OnError
 	pw := a.checkPresets(View{Config: cfg, Layout: lay, Mappings: ms, Palettes: pal, Engine: eng})
-	if hook := ReloadPrepared.Load(); hook != nil {
-		(*hook)()
-	}
 	return &preparedReload{a: a, cfg: cfg, lay: lay, ms: ms, pal: pal, eng: eng, pw: pw}, nil
 }
 
-// ReloadPrepared, when set (tests), is told each time a reload has read
-// and built its new config, before it is used.
-var ReloadPrepared atomic.Pointer[func()]
 
 // publish puts a prepared reload in use. It reads no file and cannot fail.
 func (p *preparedReload) publish(by journal.By, preserve []string) *ReloadResult {

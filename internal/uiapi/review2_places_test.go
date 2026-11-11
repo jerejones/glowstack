@@ -71,10 +71,10 @@ func TestARefusedUndoLeavesTheOwnersEdit(t *testing.T) {
 		os.WriteFile(r.placesFile(), []byte(edit), 0o644)
 		u.clock.skew.Add(int64(2 * commandMaxAge.Milliseconds()))
 	}
-	committing.Store(&hold)
-	defer committing.Store(nil)
+	r.uiOf().hooks.committing.Store(&hold)
+	defer r.uiOf().hooks.committing.Store(nil)
 	a := sc.do("undo", "u1", nil)
-	committing.Store(nil)
+	r.uiOf().hooks.committing.Store(nil)
 	if a.status == 200 {
 		t.Fatalf("undo answered %s", a.raw)
 	}
@@ -238,7 +238,7 @@ func TestCrashChild(t *testing.T) {
 	if point == "before" {
 		onReplace(t, func(string) { os.Exit(73) })
 	} else {
-		failAfterCommit.Store(&exit)
+		r.uiOf().hooks.failAfterCommit.Store(&exit)
 	}
 	sc.do("undo", "u1", nil)
 	t.Fatal("the undo returned")

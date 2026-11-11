@@ -54,10 +54,10 @@ func TestADelayAnywhereIsLate(t *testing.T) {
 		req := CommandRequest{ID: "late-" + strconv.Itoa(n)}
 		arrived := make(chan struct{})
 		signal := func(int64) { close(arrived) }
-		arrivedAt.Store(&signal)
+		r.uiOf().hooks.arrivedAt.Store(&signal)
 		go func() { done <- r.send("quick_light", req, map[string]any{"place": "porch", "color": "white"}) }()
 		<-arrived // its arrival is read; the lock held, it waits behind it
-		arrivedAt.Store(nil)
+		r.uiOf().hooks.arrivedAt.Store(nil)
 		past()
 		unlock()
 		if a := <-done; a.status == 200 || a.err.Code != "stale" {

@@ -76,9 +76,9 @@ func TestAnUndoIsOneChange(t *testing.T) {
 	}()
 	u := r.uiOf()
 	skew := func(string) { u.clock.skew.Add(commandMaxAge.Milliseconds() + 100) }
-	committing.Store(&skew)
+	r.uiOf().hooks.committing.Store(&skew)
 	a := sc.do("undo", "", nil)
-	committing.Store(nil)
+	r.uiOf().hooks.committing.Store(nil)
 	a.refused(t, "stale")
 	if !strings.Contains(a.err.Text, "nothing changed") || r.level("front") != 0.5 || r.layer(id).Params["color"] != "#00ff00" {
 		t.Fatalf("a late undo: %s; front %v, color %v", a.raw, r.level("front"), r.layer(id).Params["color"])
@@ -99,7 +99,7 @@ func TestOneIDRunsOnceThroughItsCommit(t *testing.T) {
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
 	req := sc.req("ql-1")
-	reached, release := holdAt(t, &committing)
+	reached, release := holdAt(t, &r.uiOf().hooks.committing)
 	first := make(chan answer)
 	go func() { first <- r.send("quick_light", req, map[string]any{"place": "porch", "color": "white"}) }()
 	<-reached
@@ -151,9 +151,9 @@ func TestAWriterDuringAnUndoComesAfterIt(t *testing.T) {
 		}()
 		time.Sleep(50 * time.Millisecond) // the PATCH waits for the stack's lock
 	}
-	committing.Store(&other)
+	r.uiOf().hooks.committing.Store(&other)
 	sc.do("undo", "", nil).must(t)
-	committing.Store(nil)
+	r.uiOf().hooks.committing.Store(nil)
 	<-done
 	if c := r.layer(id).Params["color"]; c != "#0000ff" {
 		t.Errorf("color %v: the other hand's blue, made after the undo, was lost", c)
@@ -216,7 +216,7 @@ func TestOrderIsCheckedAtTheWrite(t *testing.T) {
 	sc := r.screen("")
 	one, two := sc.req(""), sc.req("")
 	one.Seq, two.Seq = 1, 2
-	reached, release := holdAt(t, &committing)
+	reached, release := holdAt(t, &r.uiOf().hooks.committing)
 	first := make(chan answer)
 	go func() { first <- r.send("dimmer.set", one, map[string]any{"zone": "porch", "level": 0.2}) }()
 	<-reached
@@ -253,9 +253,9 @@ func TestRaiseLeavesADimmerSomeoneMoved(t *testing.T) {
 		go func() { _ = r.a.SetZoneBrightness(journal.HomeAutomation, "porch", 0.25); close(done) }()
 		time.Sleep(50 * time.Millisecond) // it waits for the dimmers' lock
 	}
-	committing.Store(&during)
+	r.uiOf().hooks.committing.Store(&during)
 	a := sc.do("dimmer.raise", "", map[string]any{"look": id}).must(t)
-	committing.Store(nil)
+	r.uiOf().hooks.committing.Store(nil)
 	<-done
 	if a.Raised[0].From != 0 || r.level("porch") != 0.25 {
 		t.Errorf("raised %+v, porch %v: want from 0, then their 25%%", a.Raised, r.level("porch"))

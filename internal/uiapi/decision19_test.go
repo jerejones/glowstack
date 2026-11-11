@@ -336,13 +336,13 @@ func TestNothingTheVersionCoversLandsBetweenCompareAndCommit(t *testing.T) {
 						t.Errorf("%s landed inside %s", change, cmd)
 					}
 				}
-				committing.Store(&hold)
+				r.uiOf().hooks.committing.Store(&hold)
 				fields := map[string]any{"expect": v}
 				if cmd == "dimmer.raise" {
 					fields["tryon"] = true
 				}
 				a := sc.do(cmd, "", fields)
-				committing.Store(nil)
+				r.uiOf().hooks.committing.Store(nil)
 				<-landed
 				a.must(t)
 				// The change came wholly after: the command succeeded on the

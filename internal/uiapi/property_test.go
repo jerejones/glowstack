@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jerejones/glowstack/internal/app"
 )
 
 // Saving never changes the lights, by construction (decision 17): a look
@@ -194,11 +193,11 @@ func TestAStopDuringASaveChangesNothingThatPlays(t *testing.T) {
 					copyTree(t, w.r.data, stopped)
 				}
 			}
-			app.SaveStep.Store(&hook)
-			defer app.SaveStep.Store(nil)
+			w.r.a.SaveStep.Store(&hook)
+			defer w.r.a.SaveStep.Store(nil)
 			try := w.a.do("tryon.start", "", map[string]any{"pattern": "solid", "settings": map[string]any{"color": "#123456"}}).must(t)
 			w.a.do("looks.save", "", map[string]any{"item": try.Item, "replace": w.saved[0]}).must(t)
-			app.SaveStep.Store(nil)
+			w.r.a.SaveStep.Store(nil)
 			if !took {
 				t.Fatalf("the save never reached %s", step)
 			}
