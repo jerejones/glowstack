@@ -1,0 +1,130 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type { HouseLook, Site, TryOn, TryOnLook } from '../api/types.gen.ts';
+import { cellsOf, columnOfStrip, columnsOf, minutesLeft, model, nextZoneStart, pillCounts, sheerOf } from './stack.ts';
+
+// A small fictional site: two zones (shed, porch), five strips, one place
+// (gate) across both zones, one strip in no zone, and one strip not wired.
+const strip = (id: string, first: number, last: number, condition: Site['strips'] extends (infer S)[] | null ? S extends { condition: infer C } ? C : never : never = 'working') =>
+  ({ id, name: id, place: id, controller: 0, first, last, lights: last - first + 1, dead: 0, length: 1, condition, drawn: true, zone: '', ladder: null }) as NonNullable<Site['strips']>[number];
+
+const site: Pick<Site, 'columns' | 'zones' | 'strips' | 'places'> = {
+  strips: [strip('eave', 0, 9), strip('ridge', 10, 19, 'not_wired'), strip('gate', 20, 29), strip('rail', 30, 39), strip('lamp', 40, 49)],
+  columns: [
+    { place: 'eave', name: 'Eave', strips: [0] },
+    { place: 'ridge', name: 'Ridge', strips: [1] },
+    { place: 'gate', name: 'Gate', strips: [2] },
+    { place: 'rail', name: 'Rail', strips: [3] },
+    { place: 'lamp', name: 'Lamp', strips: [4] },
+  ],
+  zones: [
+    { id: 'shed', name: 'Shed', place: 'shed', strips: [0, 1, 2], columns: [{ place: 'eave', name: 'Eave', strips: [0] }, { place: 'ridge', name: 'Ridge', strips: [1] }, { place: 'gate', name: 'Gate', strips: [2] }] },
+    { id: 'porch', name: 'Porch', place: 'porch', strips: [2, 3], columns: [{ place: 'gate', name: 'Gate', strips: [2] }, { place: 'rail', name: 'Rail', strips: [3] }] },
+  ],
+  places: [{ id: 'everything', name: 'Everything', everything: true, lights: 50, spans: [[0, 49]], strips: null, partial: null, zones: null }],
+};
+
+const where = (ids: string[], spans: [number, number][], name = ids.join(', ')): HouseLook['place'] => ({
+  targets: ids.map((id) => ({ id, name: id[0]?.toUpperCase() + id.slice(1), listed: true })),
+  except: [],
+  name,
+  spans,
+  lights: spans.reduce((n, [a, b]) => n + b - a + 1, 0),
+});
+
+function look(id: string, w: HouseLook['place'], extra: Partial<HouseLook> = {}): HouseLook {
+  return {
+    id, name: id, look: id, pattern: 'solid', place: w, travel: '', brightness: 0.6, settings: {}, values: {}, pitch: 0.03, until: null, owner: 'screen',
+    started: '', changed_by: null, changed_at: null, line: '', tags: [], main: [], travel_kind: 'flow', moves: false,
+    see_through: { mode: 'off', amount: 1, gaps: false }, described: true, showing: 'all', hidden_by: null,
+    cells: cellsOf(w.spans, [[[0, 9]], [[10, 19]], [[20, 29]], [[30, 39]], [[40, 49]]]), covered: null, not_showing: null, about: null as never, ...extra,
+  } as HouseLook;
+}
+
+test('columns: each zone’s own, a place across zones under each, then the columns in no zone', () => {
+  const { cols, zones } = columnsOf(site);
+  assert.deepEqual(cols.map((c) => c.key), ['shed/eave', 'shed/ridge', 'shed/gate', 'porch/gate', 'porch/rail', 'lamp']);
+  assert.deepEqual(cols.map((c) => c.at), [0, 1, 2, 2, 3, 4], 'a column is counted by the document’s column');
+  assert.deepEqual(zones.map((z) => [z.name, z.from, z.span]), [['Shed', 0, 3], ['Porch', 3, 2]]);
+  assert.deepEqual(cols.map((c) => c.first), [false, false, false, true, false, true]);
+  assert.deepEqual(cols.map((c) => c.unwired), [false, true, false, false, false, false]);
+  // A site with no zones: its columns, and no headings.
+  const flat = columnsOf({ ...site, zones: [] });
+  assert.equal(flat.zones.length, 0);
+  assert.deepEqual(flat.cols.map((c) => c.key), ['eave', 'ridge', 'gate', 'rail', 'lamp']);
+  // The strips topic's condition wins over the document's.
+  assert.equal(columnsOf(site, [{ id: 'ridge', condition: 'working', answers: true, sending: true }]).cols[1]?.unwired, false);
+});
+
+test('cells from a look’s lights: on, part, off', () => {
+  const r: [number, number][][] = [[[0, 9]], [[10, 19]]];
+  assert.deepEqual(cellsOf([[0, 9]], r), ['on', 'off']);
+  assert.deepEqual(cellsOf([[5, 14]], r), ['part', 'part']);
+  assert.deepEqual(cellsOf(null, r), ['off', 'off']);
+});
+
+test('rows: newest on top, covered by a newer look, hatched where not wired, a gap inside the bar, a see-through band', () => {
+  const top = look('top', where(['eave'], [[0, 9]]), { covered: ['none', 'none', 'none', 'none', 'none'] });
+  const sheer = look('sheer', where(['rail'], [[30, 39]]), { see_through: { mode: 'mixes', amount: 0.5, gaps: false }, covered: ['none', 'none', 'none', 'none', 'none'] });
+  const split = look('split', where(['eave', 'gate'], [[0, 9], [20, 29]]), { covered: ['all', 'none', 'none', 'none', 'none'] });
+  const all = look('all', where(['everything'], [[0, 49]], 'Everything'), { covered: ['all', 'none', 'part', 'none', 'none'] });
+  const m = model({ site, house: [top, sheer, split, all], tryon: null, now: 0 });
+  assert.equal(m.trying, false);
+  assert.deepEqual(m.rows.map((r) => r.key), ['top', 'sheer', 'split', 'all']);
+  const marks = (k: string) => m.rows.find((r) => r.key === k)?.cells.map((c) => c.mark);
+  assert.deepEqual(marks('top'), ['lit', 'empty', 'empty', 'empty', 'empty', 'empty']);
+  assert.deepEqual(marks('split'), ['covered', 'hatched', 'lit', 'lit', 'empty', 'empty'].map((x, i) => (i === 1 ? 'gap' : x)), 'the ridge between its two places is a gap');
+  assert.deepEqual(marks('all'), ['covered', 'hatched', 'lit', 'lit', 'lit', 'lit'], 'partly covered still shows');
+  assert.equal(m.rows[1]?.sheer, true);
+  assert.equal(m.rows[3]?.place, 'Everything');
+  // The result: the top look that is not see-through, hatched where not wired.
+  assert.deepEqual(m.result.map((r) => [r.mark, r.row]), [['lit', 'top'], ['hatched', 'all'], ['lit', 'split'], ['lit', 'split'], ['lit', 'all'], ['lit', 'all']]);
+  assert.deepEqual(m.key, ['covered', 'notWired', 'gap']);
+});
+
+test('a try-on: its new look on top under its own heading, an edit in place, and After you put it on', () => {
+  const a = look('a', where(['eave'], [[0, 9]]), { covered: ['none', 'none', 'none', 'none', 'none'] });
+  const b = look('b', where(['gate', 'rail'], [[20, 39]]), { covered: ['none', 'none', 'none', 'none', 'none'] });
+  const fresh: TryOnLook = { item: 'n1', name: 'New', look: 'new', pattern: 'solid', place: where(['everything'], [[0, 49]], 'Everything'), settings: {}, values: {}, pitch: 0.03, brightness: 0.7, lifetime: null };
+  const edit: TryOnLook = { item: 'eb', edit: 'b', name: 'b', look: 'b', pattern: 'solid', place: where(['rail'], [[30, 39]]), settings: {}, values: {}, pitch: 0.03, brightness: 0.3, lifetime: null };
+  const tryon: TryOn = { version: '1', looks: [fresh, edit], dark: [], also: [], over: [] };
+  const m = model({ site, house: [a, b], tryon, now: 0 });
+  assert.equal(m.trying, true);
+  assert.deepEqual(m.rows.map((r) => [r.key, r.section]), [['n1', 'try'], ['a', 'house'], ['b', 'house']], 'an edit stays in its place');
+  const rb = m.rows[2];
+  assert.equal(rb?.percent, 30, 'the edit’s value, as it will be');
+  assert.equal(rb?.edit?.item, 'eb');
+  assert.deepEqual(rb?.cells.map((c) => c.mark), ['empty', 'empty', 'empty', 'empty', 'covered', 'empty'], 'the edit’s place; covered by the new look');
+  assert.deepEqual(m.rows[0]?.cells.map((c) => c.mark), ['lit', 'ghost', 'lit', 'lit', 'lit', 'lit'], 'the look tried on is drawn faintly where not wired');
+  assert.deepEqual(m.result.map((r) => r.mark), ['lit', 'ghost', 'lit', 'lit', 'lit', 'lit']);
+  assert.ok(m.result.every((r) => r.row === 'n1'));
+  assert.deepEqual(m.key, ['covered', 'tryingOn']);
+});
+
+test('a look that leaves gaps, or mixes, is see-through', () => {
+  assert.equal(sheerOf({}, false), false);
+  assert.equal(sheerOf({ blend: 'over', opacity: 1 }, true), true);
+  assert.equal(sheerOf({ blend: 'over', opacity: 0.5 }, false), true);
+  assert.equal(sheerOf({ blend: 'add', opacity: 1 }, false), true);
+  assert.equal(sheerOf({ blend: 'replace', opacity: 1 }, true), false);
+});
+
+test('minutes left, the strip’s column, and the pills', () => {
+  assert.equal(minutesLeft(null, 0), null);
+  assert.equal(minutesLeft(new Date(9 * 60000 - 1).toISOString(), 0), '9 min left');
+  assert.equal(minutesLeft(new Date(-1).toISOString(), 0), null);
+  const { cols } = columnsOf(site);
+  assert.equal(columnOfStrip(cols, 3), 4);
+  assert.equal(columnOfStrip(cols, 9), -1);
+  // Six columns 64 px apart, 200 px in view from 64: one before, two after.
+  assert.deepEqual(pillCounts([0, 64, 128, 192, 256, 320], 60, 64, 264), { before: 1, after: 2 });
+  assert.equal(nextZoneStart([0, 200, 400], 0, 'after'), 200);
+  assert.equal(nextZoneStart([0, 200, 400], 400, 'after'), null);
+  assert.equal(nextZoneStart([0, 200, 400], 400, 'before'), 200);
+  assert.equal(nextZoneStart([0, 200, 400], 250, 'before'), 200);
+  assert.equal(nextZoneStart([0, 200, 400], 0, 'before'), 0);
+});

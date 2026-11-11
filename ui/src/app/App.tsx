@@ -16,7 +16,7 @@ import { match, type Shell } from './routes.ts';
 import { GateRegion, LightsGate } from './LightsGate.tsx';
 import { pageKey, pageTitle, Placeholder, usePage, useScreenChange } from './Screens.tsx';
 import { Shape } from './Shape.tsx';
-import { chooseShell, DESKTOP_MIN, DESKTOP_QUERY, readOverride, type Override } from './shell.ts';
+import { chooseShell, DESKTOP_MIN, DESKTOP_QUERY, readOverride, TOUCH_QUERY, type Device, type Override } from './shell.ts';
 import styles from './App.module.css';
 
 const DesktopShell = lazy(() => import('../studio/DesktopShell.tsx'));
@@ -44,21 +44,31 @@ function readShellOverride(): Override {
 
 const override = readShellOverride();
 const wide = matchMedia(DESKTOP_QUERY);
+const touch = matchMedia(TOUCH_QUERY);
+
+/** device is what the shell asks of the device: a finger, and the screen's shorter side (it does not turn with the phone). */
+function device(): Device {
+  return { touch: touch.matches, shortSide: Math.min(screen.width, screen.height) };
+}
 
 /** bootShell is the shell the page starts in, ?shell= included: what the session says this screen is. */
 export function bootShell(): Shell {
-  return chooseShell(wide.matches ? DESKTOP_MIN : 0, override);
+  return chooseShell(wide.matches ? DESKTOP_MIN : 0, override, device());
 }
 
 function useShell() {
   const isWide = useSyncExternalStore(
     (fn) => {
       wide.addEventListener('change', fn);
-      return () => wide.removeEventListener('change', fn);
+      touch.addEventListener('change', fn);
+      return () => {
+        wide.removeEventListener('change', fn);
+        touch.removeEventListener('change', fn);
+      };
     },
-    () => wide.matches,
+    () => (wide.matches ? 1 : 0) + (touch.matches ? 2 : 0),
   );
-  return chooseShell(isWide ? DESKTOP_MIN : 0, override);
+  return chooseShell(isWide & 1 ? DESKTOP_MIN : 0, override, device());
 }
 
 /** The desktop's shape in gray while its shell loads: the top bar's height, then the studio. */

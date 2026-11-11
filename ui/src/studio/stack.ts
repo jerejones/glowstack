@@ -1,0 +1,361 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The stack along the bottom of the studio (d-studio): one column per
+// place of the house, grouped by zone, one row per look, newest on top,
+// and the result row at the bottom. Pure, so node --test runs it
+// (stack.test.ts); studio/Stack.tsx draws what this returns.
+//
+// Columns come from the site document (plan 3.2): one division of the
+// house, each zone listing its own. A place that reaches across zones is
+// drawn under each zone that lists it. A site with no zones has columns
+// and no zone headings. A look's cell per column is the server's (the
+// house topic's `cells` and `covered`, by the document's columns); a look
+// being tried on has its cells worked out here from its lights, since it
+// is on no house.
+//
+// A cell is one of:
+//   lit       the look is on the place and shows there
+//   covered   a newer look covers it there: faded
+//   hatched   the place is not wired yet: the look cannot light there
+//   ghost     a look being tried on, on a place not wired yet: drawn faintly,
+//             "shown as it will look" (only the try-on; looks on the house
+//             keep their hatching)
+//   gap       inside the bar, a place the look is not on: a thin line
+//   empty     outside the bar
+// and `part` when the look holds only some of the column's lights. A
+// see-through look's cells are a thin band (`sheer`).
+//
+// While something is being tried on, the try-on's new looks sit above the
+// house's under their own heading, an edit of a look that is on shows in
+// its own row (in place: putting it on does not change its order), and
+// the result row is "After you put it on": what covers what once it is
+// on, worked out from the rows' places (structure, not light). Without a
+// try-on, what covers what is the house's own measure (`covered`).
+
+import type { Column, HouseLook, LibraryLook, Site, StripState, TryOn, TryOnLook, Where } from '../api/types.gen.ts';
+import { placeLine } from '../app/placeLine.ts';
+import { rowOf } from '../kit/seeThrough.ts';
+
+/** A column of the stack: a place, under its zone. */
+export interface Col {
+  /** Unique among the columns ("zone/place"): a place across zones has a column under each. */
+  key: string;
+  place: string;
+  name: string;
+  zone: string | null;
+  /** The column's index in the site document's columns: what a look's cells are counted by. */
+  at: number;
+  strips: readonly number[];
+  /** The first column of its zone (a little room before it). */
+  first: boolean;
+  /** No strip of it can light: it is hatched. */
+  unwired: boolean;
+}
+
+export interface ZoneHead {
+  id: string;
+  name: string;
+  /** The columns it spans. */
+  from: number;
+  span: number;
+}
+
+export type Mark = 'lit' | 'covered' | 'hatched' | 'ghost' | 'gap' | 'empty';
+
+export interface Cell {
+  mark: Mark;
+  part: boolean;
+}
+
+/** What a row's picture shows: a saved look's sprite, or a raw pattern's. */
+export type Picture = { look: string } | { pattern: string };
+
+export interface Row {
+  /** The look's id on the house, or the try-on item for a new look. */
+  key: string;
+  /** The look on the house it is (an edit is in place in its own row); null for a new look being tried on. */
+  id: string | null;
+  name: string;
+  picture: Picture;
+  percent: number;
+  /** Where it is, the stack's way (commas). */
+  place: string;
+  /** "· 9 min left", when it takes itself off. */
+  until: string | null;
+  sheer: boolean;
+  section: 'try' | 'house';
+  /** An edit waiting, from the try-on: this row's look will change. */
+  edit: TryOnLook | null;
+  cells: Cell[];
+}
+
+export interface ResultCell {
+  mark: 'lit' | 'hatched' | 'ghost' | 'empty';
+  /** The row that shows there. */
+  row: string | null;
+  picture: Picture | null;
+}
+
+/** The marks the stack's key names, in its order, each only when some cell shows it. */
+export type KeyMark = 'covered' | 'notWired' | 'tryingOn' | 'gap';
+
+export interface Model {
+  cols: Col[];
+  zones: ZoneHead[];
+  rows: Row[];
+  result: ResultCell[];
+  key: KeyMark[];
+  /** Something is being tried on: the try-on's heading and "After you put it on". */
+  trying: boolean;
+}
+
+type Range = readonly [number, number];
+
+/** columnsOf lists the stack's columns: each zone's, in the document's order, then any column in no zone. */
+export function columnsOf(site: Pick<Site, 'columns' | 'zones' | 'strips'>, strips?: readonly StripState[] | null): { cols: Col[]; zones: ZoneHead[] } {
+  const all = site.columns ?? [];
+  const index = new Map(all.map((c, i) => [c.place, i]));
+  const condition = new Map((strips ?? []).map((s) => [s.id, s.condition]));
+  const unwired = (c: Column) => {
+    const ids = c.strips ?? [];
+    if (ids.length === 0) return false;
+    return ids.every((i) => {
+      const s = site.strips?.[i];
+      return (condition.get(s?.id ?? '') ?? s?.condition ?? 'working') !== 'working';
+    });
+  };
+  const cols: Col[] = [];
+  const zones: ZoneHead[] = [];
+  const seen = new Set<string>();
+  for (const z of site.zones ?? []) {
+    const list = z.columns ?? [];
+    if (list.length === 0) continue;
+    zones.push({ id: z.id, name: z.name, from: cols.length, span: list.length });
+    list.forEach((c, i) => {
+      const at = index.get(c.place) ?? -1;
+      seen.add(c.place);
+      // The document's column for its cells and strips; the zone's own may list only its part.
+      const doc = all[at] ?? c;
+      cols.push({ key: `${z.id}/${c.place}`, place: c.place, name: c.name, zone: z.id, at, strips: doc.strips ?? [], first: i === 0 && cols.length > 0, unwired: unwired(doc) });
+    });
+  }
+  // A strip in no zone is a column of the house's alone (and a site with no zones has only these).
+  all.forEach((c, at) => {
+    if (seen.has(c.place)) return;
+    cols.push({ key: c.place, place: c.place, name: c.name, zone: null, at, strips: c.strips ?? [], first: cols.length > 0 && cols[cols.length - 1]?.zone !== null, unwired: unwired(c) });
+  });
+  return { cols, zones };
+}
+
+/** columnRanges is each document column's lights, as inclusive ranges from its strips. */
+export function columnRanges(site: Pick<Site, 'columns' | 'strips'>): Range[][] {
+  return (site.columns ?? []).map((c) =>
+    (c.strips ?? []).flatMap((i) => {
+      const s = site.strips?.[i];
+      return s && s.last >= s.first ? [[s.first, s.last] as const] : [];
+    }),
+  );
+}
+
+/** overlap counts the lights two lists of inclusive ranges share. */
+function overlap(a: readonly Range[], b: readonly Range[]): number {
+  let n = 0;
+  for (const [a0, a1] of a) for (const [b0, b1] of b) n += Math.max(0, Math.min(a1, b1) - Math.max(a0, b0) + 1);
+  return n;
+}
+
+/** cellsOf works out a look's cell per document column from its lights: what the server does for a look on the house. */
+export function cellsOf(spans: readonly (readonly [number, number])[] | null, ranges: readonly Range[][]): ('on' | 'part' | 'off')[] {
+  return ranges.map((r) => {
+    const size = r.reduce((n, [lo, hi]) => n + hi - lo + 1, 0);
+    const n = overlap(spans ?? [], r);
+    return n === 0 ? 'off' : n >= size ? 'on' : 'part';
+  });
+}
+
+/** percentOf is a brightness as a whole percent. */
+const percentOf = (b: number) => Math.round(b * 100);
+
+/** sheerOf says whether a look rides over what is under it (its See-through is not Off). */
+export function sheerOf(values: Readonly<Record<string, unknown>> | null | undefined, gaps: boolean | null): boolean {
+  const blend = typeof values?.['blend'] === 'string' ? (values['blend'] as string) : 'replace';
+  const opacity = typeof values?.['opacity'] === 'number' ? (values['opacity'] as number) : 1;
+  return rowOf(blend, opacity, { leavesGaps: gaps }) !== 'off';
+}
+
+/** minutesLeft is "9 min left" for a look that takes itself off, from now. */
+export function minutesLeft(until: string | null, now: number): string | null {
+  if (!until) return null;
+  const ms = Date.parse(until) - now;
+  if (!(ms > 0)) return null;
+  const min = Math.ceil(ms / 60000);
+  return min >= 120 ? `${Math.round(min / 60)} h left` : `${min} min left`;
+}
+
+export interface Inputs {
+  site: Pick<Site, 'columns' | 'zones' | 'strips' | 'places'>;
+  strips?: readonly StripState[] | null;
+  /** The looks on the house, top first. */
+  house: readonly HouseLook[];
+  /** This screen's try-on, or null. */
+  tryon: TryOn | null;
+  /** The library, for a new look's See-through. */
+  library?: readonly LibraryLook[] | null;
+  now: number;
+}
+
+interface Built {
+  key: string;
+  id: string | null;
+  name: string;
+  picture: Picture;
+  percent: number;
+  where: Where;
+  until: string | null;
+  sheer: boolean;
+  section: 'try' | 'house';
+  edit: TryOnLook | null;
+  cells: readonly ('on' | 'part' | 'off')[];
+  covered: readonly ('none' | 'part' | 'all' | 'unknown')[] | null;
+}
+
+const pictureOf = (look: string, pattern: string): Picture => (look ? { look } : { pattern });
+
+/** model builds the stack: columns, rows (the try-on's, then the house's), the result row and the key. */
+export function model(i: Inputs): Model {
+  const { cols, zones } = columnsOf(i.site, i.strips);
+  const ranges = columnRanges(i.site);
+  const tryLooks = (i.tryon?.looks ?? []).filter((l) => !l.gone);
+  const trying = tryLooks.length > 0;
+  const edits = new Map(tryLooks.filter((l) => l.edit).map((l) => [l.edit as string, l]));
+  const lib = new Map((i.library ?? []).map((l) => [l.id, l]));
+
+  const built: Built[] = [];
+  // The try-on's new looks first, under their own heading: they go on top, the first added lowest.
+  for (const l of [...tryLooks].reverse()) {
+    if (l.edit) continue;
+    const gaps = l.look ? (lib.get(l.look)?.see_through.gaps ?? null) : null;
+    built.push({
+      key: l.item,
+      id: null,
+      name: l.name,
+      picture: pictureOf(l.look, l.pattern),
+      percent: percentOf(l.brightness),
+      where: l.place,
+      until: null,
+      sheer: sheerOf(l.values, gaps),
+      section: 'try',
+      edit: null,
+      cells: cellsOf(l.place.spans, ranges),
+      covered: null,
+    });
+  }
+  for (const h of i.house) {
+    const e = edits.get(h.id) ?? null;
+    built.push({
+      key: h.id,
+      id: h.id,
+      name: h.name,
+      picture: pictureOf(h.look, h.pattern),
+      percent: percentOf(e ? e.brightness : h.brightness),
+      where: e ? e.place : h.place,
+      until: minutesLeft(h.until, i.now),
+      sheer: e ? sheerOf(e.values, h.see_through.gaps) : h.see_through.mode !== 'off',
+      section: 'house',
+      edit: e,
+      cells: e ? cellsOf(e.place.spans, ranges) : (h.cells ?? cellsOf(h.place.spans, ranges)),
+      covered: e ? null : h.covered,
+    });
+  }
+
+  const tried = (b: Built) => b.section === 'try' || b.edit !== null;
+  const rows: Row[] = built.map((b, ri) => {
+    const raw = cols.map((c) => (c.at >= 0 ? (b.cells[c.at] ?? 'off') : 'off'));
+    const on = raw.map((x) => x !== 'off');
+    const first = on.indexOf(true);
+    const last = on.lastIndexOf(true);
+    const cells: Cell[] = cols.map((c, ci) => {
+      const x = raw[ci] ?? 'off';
+      if (x === 'off') return { mark: first >= 0 && ci > first && ci < last ? 'gap' : 'empty', part: false };
+      const part = x === 'part';
+      if (c.unwired) return { mark: trying && tried(b) ? 'ghost' : 'hatched', part };
+      // What covers it: with a try-on, the rows above it by their places; without, the house's own measure.
+      let covered: boolean;
+      if (trying || b.covered === null) {
+        covered = built.slice(0, ri).some((a) => !a.sheer && (a.cells[c.at] ?? 'off') === 'on');
+      } else {
+        covered = b.covered[c.at] === 'all';
+      }
+      return { mark: covered ? 'covered' : 'lit', part };
+    });
+    return {
+      key: b.key,
+      id: b.id,
+      name: b.name,
+      picture: b.picture,
+      percent: b.percent,
+      place: placeLine(b.where, { places: i.site.places, joiner: 'commas' }),
+      until: b.until,
+      sheer: b.sheer,
+      section: b.section,
+      edit: b.edit,
+      cells,
+    };
+  });
+
+  const result: ResultCell[] = cols.map((c, ci) => {
+    // The top look that shows at the place; a see-through one rides over
+    // what is under it, so it shows there only when nothing else is.
+    const shows = (ri: number) => ['lit', 'ghost', 'hatched'].includes(rows[ri]?.cells[ci]?.mark ?? '');
+    let top = built.findIndex((b, ri) => !b.sheer && shows(ri));
+    if (top < 0) top = built.findIndex((_b, ri) => shows(ri));
+    if (top < 0) return { mark: 'empty', row: null, picture: null };
+    const b = built[top] as Built;
+    const mark = c.unwired ? (trying && tried(b) ? 'ghost' : 'hatched') : 'lit';
+    return { mark, row: b.key, picture: b.picture };
+  });
+
+  const marks = new Set<Mark>(rows.flatMap((r) => r.cells.map((x) => x.mark)));
+  for (const r of result) marks.add(r.mark);
+  const key: KeyMark[] = [];
+  if (marks.has('covered')) key.push('covered');
+  if (marks.has('hatched')) key.push('notWired');
+  if (trying) key.push('tryingOn');
+  if (marks.has('gap')) key.push('gap');
+  return { cols, zones, rows, result, key, trying };
+}
+
+/** columnOfStrip finds the first stack column holding a strip (by its index in the document), or -1. */
+export function columnOfStrip(cols: readonly Col[], strip: number): number {
+  return cols.findIndex((c) => c.strips.includes(strip));
+}
+
+/**
+ * pillCounts says how many places lie beyond each edge of the columns'
+ * scroller: a column counts as beyond when less than half of it shows.
+ * lefts are the columns' left edges and width their width, in the
+ * scroller's content; [from, to) is what shows.
+ */
+export function pillCounts(lefts: readonly number[], width: number, from: number, to: number): { before: number; after: number } {
+  let before = 0;
+  let after = 0;
+  for (const l of lefts) {
+    if (l + width / 2 <= from) before++;
+    else if (l + width / 2 > to) after++;
+  }
+  return { before, after };
+}
+
+/**
+ * nextZoneStart is where "N more" scrolls the columns to, so one press
+ * moves one zone along: going on, the next zone's start comes to the left
+ * edge (null: there is none, so to the end); going back, the start of the
+ * zone before the one at the edge.
+ */
+export function nextZoneStart(zoneLefts: readonly number[], from: number, side: 'before' | 'after'): number | null {
+  if (side === 'after') return zoneLefts.find((l) => l > from + 1) ?? null;
+  const back = zoneLefts.filter((l) => l < from - 1);
+  return back.length ? (back[back.length - 1] as number) : 0;
+}
