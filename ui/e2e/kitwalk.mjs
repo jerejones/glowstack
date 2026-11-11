@@ -145,13 +145,17 @@ export function pause(page, ms) {
   return page.clock.runFor(ms);
 }
 
-/** still waits until no finite animation is running (a sheet sliding up), however long it lasts. */
-export function still(page) {
-  return page.evaluate(async () => {
-    await new Promise((ok) => requestAnimationFrame(() => ok()));
-    const finite = document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity);
-    await Promise.all(finite.map((a) => a.finished.catch(() => {})));
-  });
+/**
+ * still waits until no finite animation is running (a sheet sliding up),
+ * however long it lasts: none in two reads in a row, a frame apart. It reads
+ * from here, never on the page's frames, which stop with a stopped clock.
+ */
+export async function still(page) {
+  const moving = () => page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running' && a.effect?.getComputedTiming().endTime !== Infinity).length);
+  for (let quiet = 0; quiet < 2; ) {
+    await page.waitForTimeout(16);
+    quiet = (await moving()) ? 0 : quiet + 1;
+  }
 }
 
 /**

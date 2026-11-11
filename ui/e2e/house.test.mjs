@@ -21,7 +21,7 @@ import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { chrome, glowctlBin, playwright, ROOT, startGlowstack } from './harness.mjs';
+import { ROOT, chrome, glowctlBin, playwright, startGlowstack, stopClock } from './harness.mjs';
 
 // Its tests share the browser and two servers that nothing changes (one lit, one quiet); a test that changes a house starts its own. They run side by side, eight at once (each holds a screen or two of a server's sixteen).
 describe('the house', { concurrency: 8 }, () => {
@@ -52,8 +52,9 @@ describe('the house', { concurrency: 8 }, () => {
   });
 
   /** open loads a page and waits until the house has drawn (or says what it shows instead). */
-  async function open(server, opts, path = '') {
+  async function open(server, opts, path = '', { clock = false } = {}) {
     const ctx = await browser.newContext(opts);
+    if (clock) await ctx.clock.install();
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -510,16 +511,24 @@ describe('the house', { concurrency: 8 }, () => {
   });
 
   test('under reduced motion the house redraws slowly', { skip }, async () => {
-    const { ctx, page } = await open(lit, { ...PHONE, reducedMotion: 'reduce' });
+    // The page's time is the test's (Playwright's clock); the server's frames come as they come.
+    const { ctx, page } = await open(lit, { ...PHONE, reducedMotion: 'reduce' }, '', { clock: true });
     try {
-      await page.waitForTimeout(500);
+      await stopClock(page);
+      // frames arrive while the page's time stands still: none is drawn but the one on its timer
       const a = await stats(page);
-      await page.waitForTimeout(3000);
+      await page.waitForFunction((n) => window.glowstack.house().stats().framesIn >= n, a.framesIn + 10);
       const b = await stats(page);
-      const given = b.framesIn - a.framesIn;
-      const drawn = b.framesApplied - a.framesApplied;
-      assert.ok(given >= 20, `frames arrive (${given})`);
-      assert.ok(drawn <= 8, `at most two a second drawn (${drawn} of ${given})`);
+      assert.ok(b.framesApplied - a.framesApplied <= 1, `held while no time passed (${b.framesApplied - a.framesApplied} of ${b.framesIn - a.framesIn} drawn)`);
+      // then half a second of the page's time at a time: one frame drawn each, the newest
+      for (let i = 0; i < 4; i++) {
+        const before = await stats(page);
+        await page.waitForFunction((n) => window.glowstack.house().stats().framesIn >= n, before.framesIn + 2);
+        await page.clock.runFor(500);
+        const after = await stats(page);
+        assert.ok(after.framesApplied - before.framesApplied <= 1, `at most one drawn in 500 ms (${after.framesApplied - before.framesApplied} of ${after.framesIn - before.framesIn})`);
+        assert.ok(after.framesApplied - before.framesApplied >= 1, 'and the newest held is drawn: the slow frames keep coming');
+      }
     } finally {
       await ctx.close();
     }

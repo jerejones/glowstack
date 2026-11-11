@@ -10,8 +10,8 @@
 // words; the sheet takes focus and gives it back.
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chrome, playwright, socketSwitch, startGlowstack, watch } from './harness.mjs';
-import { watchKit } from './kitwalk.mjs';
+import { chrome, playwright, socketSwitch, startGlowstack, stopClock, watch } from './harness.mjs';
+import { still, watchKit } from './kitwalk.mjs';
 
 // Its tests share the server and the browser, and nothing else: they run side by side, seven at once (each holds one or two of the server's sixteen screens).
 describe('the controls kit', { concurrency: 7 }, () => {
@@ -35,8 +35,20 @@ describe('the controls kit', { concurrency: 7 }, () => {
   // Each page's socket switch (harness socketSwitch): lose() and back() cut and restore its link.
   const links = new WeakMap();
 
-  async function open(options) {
+  /**
+   * open loads /kit with its socket under the test's hand, on Playwright's
+   * clock. stopped: the clock stops once the page has loaded, for the tests
+   * whose subject is a race with a timer (React Aria's delayed click, a
+   * stepper's hold and its repeats): those timers then run only as the
+   * test moves the clock (clock.runFor), so a busy machine can never
+   * stretch a gesture past one of them. What the browser itself draws (a
+   * scroll) is waited for with presented(). Elsewhere the clock runs, as
+   * the page's frames (React Aria restores focus on one) need it to.
+   */
+  async function open(options, { stopped = false } = {}) {
     const ctx = await browser.newContext(options);
+    await ctx.clock.install();
+    await ctx.addInitScript(() => addEventListener('pointerdown', () => { window.__downs = (window.__downs ?? 0) + 1; }, true));
     const link = await socketSwitch(ctx);
     const page = await ctx.newPage();
     links.set(page, link);
@@ -44,7 +56,29 @@ describe('the controls kit', { concurrency: 7 }, () => {
     await page.goto(gs.url + '/v2/kit', { waitUntil: 'load' });
     await page.locator('main h1').waitFor();
     await page.getByText('Loaded fonts, all from this server: Inter').waitFor();
+    if (stopped) await stopClock(page);
     return { ctx, page, seen };
+  }
+
+  /** downs is how many pointers have gone down on the page; pressing(page, n) waits until it is past n: a touch reaches the page after CDP returns. */
+  const downs = (page) => page.evaluate(() => window.__downs ?? 0);
+  const pressing = (page, n) => page.waitForFunction((n) => (window.__downs ?? 0) > n, n);
+
+  /**
+   * presented waits until what the browser draws on its own has come to
+   * rest: every scroll position on the page (a swipe's fling goes on after
+   * the finger lifts) the same in three reads in a row. The browser's own
+   * frames, not the page's clock, which may be stopped.
+   */
+  async function presented(page) {
+    const at = () => page.evaluate(() => [document.scrollingElement, ...document.querySelectorAll('body *')].filter((e) => e.scrollTop || e.scrollLeft).map((e) => `${e.scrollTop},${e.scrollLeft}`).join('|'));
+    let last = await at();
+    for (let same = 0; same < 3; ) {
+      await page.waitForTimeout(30);
+      const now = await at();
+      same = now === last ? same + 1 : 0;
+      last = now;
+    }
   }
 
   // What a thumb or a pointer can reach: the sweep's own list of controls.
@@ -164,7 +198,7 @@ describe('the controls kit', { concurrency: 7 }, () => {
       const link = links.get(page);
       const said = link.sent.length;
       await back(page);
-      await page.waitForTimeout(300);
+      await page.clock.runFor(300);
       assert.equal(await warm.isEnabled(), true, 'live again');
       assert.equal(await warm.getAttribute('aria-describedby'), null, 'no reason left under it');
       await page.getByText('The warm buttons on this page change nothing').waitFor();
@@ -451,7 +485,8 @@ describe('the controls kit', { concurrency: 7 }, () => {
         await send('touchStart', x, y);
         for (const [dx, dy] of path) await send('touchMove', x + dx, y + dy);
         await send('touchEnd');
-        await page.waitForTimeout(150);
+        await page.clock.runFor(150);
+        await presented(page); // the browser's scroll, drawn
         const scrolled = (await scroller()) !== top;
         const changed = (await range.inputValue()) !== before;
         const what = scrolled && changed ? 'both' : scrolled ? 'scroll' : changed ? 'drag' : 'neither';
@@ -507,7 +542,8 @@ describe('the controls kit', { concurrency: 7 }, () => {
         await send('touchStart', x, y);
         for (const [dx, dy] of [[9, -2], [10, -20], [12, -60], [14, -140]]) await send('touchMove', x + dx, y + dy);
         await send('touchEnd');
-        await page.waitForTimeout(150);
+        await page.clock.runFor(150);
+        await presented(page); // the browser's scroll, drawn
         assert.equal(await counts(), before, `${name}: no change and no commit was reported`);
       }
     } finally {
@@ -742,7 +778,7 @@ describe('the controls kit', { concurrency: 7 }, () => {
   test('M5: a typed number opened before the link is lost applies nothing, by Apply or Enter, then or later', { skip }, async (t) => {
     for (const vp of [PHONE, DESK]) {
       await t.test(`${vp.viewport.width} px`, async () => {
-        const { ctx, page } = await open(vp);
+        const { ctx, page } = await open(vp, { stopped: true });
         try {
           await page.waitForLoadState('networkidle');
           // Length
@@ -759,7 +795,7 @@ describe('the controls kit', { concurrency: 7 }, () => {
           await field.press('Enter');
           assert.equal(await slider.getAttribute('aria-valuetext'), was, 'Enter applied nothing');
           await back(page);
-          await page.waitForTimeout(200);
+          await page.clock.runFor(200);
           assert.equal(await slider.getAttribute('aria-valuetext'), was, 'nothing was applied when the link came back');
           await form.getByRole('button', { name: 'Cancel' }).click();
           // Stepper
@@ -769,7 +805,7 @@ describe('the controls kit', { concurrency: 7 }, () => {
           await lose(page);
           await typed.press('Enter');
           await back(page);
-          await page.waitForTimeout(200);
+          await page.clock.runFor(200);
           await typed.waitFor(); // still the editor: nothing was applied
           assert.equal(await typed.inputValue(), '24');
           await typed.press('Escape');
@@ -782,7 +818,7 @@ describe('the controls kit', { concurrency: 7 }, () => {
   });
 
   test('M5: no control reports a change while the link is lost, by any path: a held stepper, a drag under way, a press, a key', { skip }, async () => {
-    const { ctx, page } = await open(DESK);
+    const { ctx, page } = await open(DESK, { stopped: true });
     try {
       await page.waitForLoadState('networkidle');
       // a held stepper: it stops when the link goes, and does not start again when it is back
@@ -790,13 +826,13 @@ describe('the controls kit', { concurrency: 7 }, () => {
       const number = () => stepper.getByRole('button', { name: /Type a number/ }).getAttribute('aria-label');
       await stepper.getByRole('button', { name: /^One more/ }).hover();
       await page.mouse.down();
-      await page.waitForTimeout(700); // the hold repeats
+      await page.clock.runFor(700); // the hold repeats
       await lose(page);
       const held = await number();
-      await page.waitForTimeout(500);
+      await page.clock.runFor(500);
       assert.equal(await number(), held, 'the hold stopped with the link');
       await back(page);
-      await page.waitForTimeout(500);
+      await page.clock.runFor(500);
       assert.equal(await number(), held, 'and did not start again');
       await page.mouse.up();
       // a mouse drag under way on a slider and on a strip
@@ -845,7 +881,7 @@ describe('the controls kit', { concurrency: 7 }, () => {
   test('M6: a slider pressed while disabled, or disabled mid-drag, reports nothing, even after the link is back', { skip }, async (t) => {
     for (const vp of [DESK, PHONE]) {
       await t.test(vp === DESK ? 'mouse, 1440 px' : 'touch, 390 px', async () => {
-        const { ctx, page } = await open(vp);
+        const { ctx, page } = await open(vp, { stopped: true });
         try {
           await page.waitForLoadState('networkidle');
           const cdp = vp === PHONE ? await page.context().newCDPSession(page) : null;
@@ -868,7 +904,7 @@ describe('the controls kit', { concurrency: 7 }, () => {
             await down(at(0.25), y);
             await back(page);
             await up();
-            await page.waitForTimeout(150);
+            await page.clock.runFor(150);
             assert.equal(await range.inputValue(), value, `${name}: a press begun while disabled changed nothing`);
             assert.equal(await letGo(), said, `${name}: and committed nothing`);
 
@@ -882,14 +918,14 @@ describe('the controls kit', { concurrency: 7 }, () => {
             await back(page);
             await move(at(0.15), y + 1);
             await up();
-            await page.waitForTimeout(150);
+            await page.clock.runFor(150);
             assert.equal(await range.inputValue(), value, `${name}: nothing moved after the slider was disabled`);
             assert.equal(await letGo(), said, `${name}: the cancelled drag committed nothing`);
 
             // a fresh press now works
             await down(at(0.3), y);
             await up();
-            await page.waitForTimeout(150);
+            await page.clock.runFor(150);
             assert.notEqual(await range.inputValue(), value, `${name}: a fresh press sets the value`);
           }
           assert.match(await letGo(), /^Let go at \d+%\.$/, 'and the strip\'s fresh press committed');
@@ -903,7 +939,7 @@ describe('the controls kit', { concurrency: 7 }, () => {
   test('M6: a press on a button, a switch or a choice that began disabled, or was interrupted, reports nothing after the link is back', { skip }, async (t) => {
     for (const vp of [DESK, PHONE]) {
       await t.test(vp === DESK ? 'mouse, 1440 px' : 'touch, 390 px', async () => {
-        const { ctx, page } = await open(vp);
+        const { ctx, page } = await open(vp, { stopped: true });
         try {
           await page.waitForLoadState('networkidle');
           const cdp = vp === PHONE ? await page.context().newCDPSession(page) : null;
@@ -933,7 +969,7 @@ describe('the controls kit', { concurrency: 7 }, () => {
               await back(page);
               if (cdp) await finger('touchEnd');
               else await page.mouse.up();
-              await page.waitForTimeout(150);
+              await page.clock.runFor(150);
               assert.equal(await read(), before, `${what}, ${when}: nothing reported`);
             }
           }
@@ -945,7 +981,7 @@ describe('the controls kit', { concurrency: 7 }, () => {
   });
 
   test('M7: a scroll that begins on a stepper button steps nothing, in the page and in a sheet; a tap steps once, a hold repeats', { skip }, async () => {
-    const { ctx, page } = await open(PHONE);
+    const { ctx, page } = await open(PHONE, { stopped: true });
     try {
       await page.waitForLoadState('networkidle');
       const reports = (await watchKit(page)).heard;
@@ -960,7 +996,7 @@ describe('the controls kit', { concurrency: 7 }, () => {
           for (const [how, path] of Object.entries(paths)) {
             const button = group.getByRole('button', { name: new RegExp(`^${which}`) });
             await button.evaluate((e) => e.scrollIntoView({ block: 'center' }));
-            await page.waitForTimeout(60);
+            await presented(page);
             const number = await group.getByRole('button', { name: /Type a number/ }).getAttribute('aria-label');
             const before = { n: await reports(), top: await scroller.evaluate((s) => s.scrollTop) };
             const b = await button.boundingBox();
@@ -971,10 +1007,11 @@ describe('the controls kit', { concurrency: 7 }, () => {
             await send('touchStart', x, y);
             for (const [dx, dy] of path) {
               await send('touchMove', x + dx, y + dir * dy);
-              await page.waitForTimeout(40);
+              await page.clock.runFor(40);
             }
             await send('touchEnd');
-            await page.waitForTimeout(600); // past the hold's 450 ms
+            await page.clock.runFor(600); // past the hold's 450 ms
+            await presented(page); // the browser's scroll, drawn
             assert.equal(await reports(), before.n, `${where}, ${which}, ${how}: no step reported`);
             assert.equal(await group.getByRole('button', { name: /Type a number/ }).getAttribute('aria-label'), number, `${where}, ${which}, ${how}: the number did not change`);
             assert.notEqual(await scroller.evaluate((s) => s.scrollTop), before.top, `${where}, ${which}, ${how}: it scrolled`);
@@ -989,21 +1026,24 @@ describe('the controls kit', { concurrency: 7 }, () => {
           ]) {
             const button = group.getByRole('button', { name: new RegExp(`^${which}`) });
             await button.evaluate((e) => e.scrollIntoView({ block: 'center' }));
-            await page.waitForTimeout(60);
+            await presented(page);
             const before = { n: await reports(), top: await scroller.evaluate((s) => s.scrollTop) };
             const b = await button.boundingBox();
             const x = b.x + b.width / 2;
             const y = b.y + b.height / 2;
             const [below, above] = await scroller.evaluate((s) => [s.scrollHeight - s.clientHeight - s.scrollTop, s.scrollTop]);
             const dir = below >= above ? -1 : 1;
+            const n = await downs(page);
             await send('touchStart', x, y);
-            await page.waitForTimeout(wait);
+            await pressing(page, n); // the page has the press before its time moves
+            await page.clock.runFor(wait);
             for (const [dx, dy] of steps) {
               await send('touchMove', x + dx, y + dir * dy);
-              await page.waitForTimeout(40);
+              await page.clock.runFor(40);
             }
             await send('touchEnd');
-            await page.waitForTimeout(200);
+            await page.clock.runFor(200);
+            await presented(page); // the browser's scroll, drawn
             const stepped = (await reports()) - before.n;
             const scrolled = (await scroller.evaluate((s) => s.scrollTop)) !== before.top;
             if (owned) {
@@ -1022,11 +1062,13 @@ describe('the controls kit', { concurrency: 7 }, () => {
         let n = await reports();
         await send('touchStart', b.x + b.width / 2, b.y + b.height / 2);
         await send('touchEnd');
-        await page.waitForTimeout(150);
+        await page.clock.runFor(150);
         assert.equal(await reports(), n + 1, `${where}: a tap steps once`);
         n = await reports();
+        const down = await downs(page);
         await send('touchStart', b.x + b.width / 2, b.y + b.height / 2);
-        await page.waitForTimeout(900);
+        await pressing(page, down);
+        await page.clock.runFor(900);
         await send('touchEnd');
         assert.ok((await reports()) >= n + 3, `${where}: a finger held still repeats`);
       };
@@ -1034,7 +1076,7 @@ describe('the controls kit', { concurrency: 7 }, () => {
       await page.getByRole('button', { name: 'Open a sheet' }).click();
       const sheet = page.locator('dialog[open]');
       await sheet.waitFor();
-      await page.waitForTimeout(400);
+      await still(page); // the sheet slides up
       await check('a sheet', sheet.getByRole('group', { name: 'Band width, in the sheet' }), await page.evaluateHandle(() => document.querySelector('dialog[open] > div')));
     } finally {
       await ctx.close();
@@ -1047,7 +1089,7 @@ describe('the controls kit', { concurrency: 7 }, () => {
   test('M9: a press on a disabled Apply applies nothing, released before or after the link is back; Enter applies after', { skip }, async (t) => {
     for (const vp of [PHONE, DESK]) {
       await t.test(vp === PHONE ? 'touch, 390 px' : 'mouse, 1440 px', async () => {
-        const { ctx, page } = await open(vp);
+        const { ctx, page } = await open(vp, { stopped: true });
         try {
           await page.waitForLoadState('networkidle');
           const cdp = vp === PHONE ? await page.context().newCDPSession(page) : null;
@@ -1074,7 +1116,7 @@ describe('the controls kit', { concurrency: 7 }, () => {
               await press(x, y);
               await release();
               await back(page);
-              await page.waitForTimeout(300);
+              await page.clock.runFor(300);
               assert.equal(await field.count(), 1, `${what}, ${how}, tapped then the link back: the editor is still open`);
               // pressed while disabled, the link back while held, released in place
               await lose(page);
@@ -1082,7 +1124,7 @@ describe('the controls kit', { concurrency: 7 }, () => {
               await press(x, y);
               await back(page);
               await release();
-              await page.waitForTimeout(300);
+              await page.clock.runFor(300);
               // applying closes the editor: still open is nothing applied
               assert.equal(await field.count(), 1, `${what}, ${how}, held across the link's return: the editor is still open`);
             }
@@ -1105,7 +1147,7 @@ describe('the controls kit', { concurrency: 7 }, () => {
   test('M11: a refused or voided press on Apply borrows no permit from a later key, and a fresh Enter applies', { skip }, async (t) => {
     for (const vp of [PHONE, DESK]) {
       await t.test(vp === PHONE ? 'touch and keys, 390 px' : 'mouse and keys, 1440 px', async () => {
-        const { ctx, page } = await open(vp);
+        const { ctx, page } = await open(vp, { stopped: true });
         try {
           await page.waitForLoadState('networkidle');
           const kit = await watchKit(page);
@@ -1144,7 +1186,7 @@ describe('the controls kit', { concurrency: 7 }, () => {
               assert.ok(await apply.evaluate((e) => document.activeElement === e), `${what}, ${how}: Tab reaches Apply`);
               await page.keyboard.press('Shift');
               await release();
-              await page.waitForTimeout(300);
+              await page.clock.runFor(300);
               assert.equal(await field.count(), 1, `${what}, ${how}, then Shift, released: the editor is still open`);
               assert.equal(await kit.heard(), heard, `${what}, ${how}, then Shift, released: nothing reached the consumer`);
               // a fresh key on Apply is its own gesture: it applies
@@ -1166,7 +1208,7 @@ describe('the controls kit', { concurrency: 7 }, () => {
   test('M12: a waiting submit button sends nothing from a press begun or held while it waited; a fresh press and Enter send', { skip }, async (t) => {
     for (const vp of [PHONE, DESK]) {
       await t.test(vp === PHONE ? 'touch, 390 px' : 'mouse, 1440 px', async () => {
-        const { ctx, page } = await open(vp);
+        const { ctx, page } = await open(vp, { stopped: true });
         try {
           await page.waitForLoadState('networkidle');
           const kit = await watchKit(page);
@@ -1191,7 +1233,7 @@ describe('the controls kit', { concurrency: 7 }, () => {
             await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
             const heard = await kit.heard();
             await act();
-            await page.waitForTimeout(300);
+            await page.clock.runFor(300);
             assert.equal(await kit.heard(), heard, `${how}: the form was not sent`);
           }
           assert.equal(await send.getAttribute('aria-disabled'), null, 'not waiting now');

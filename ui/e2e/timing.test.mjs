@@ -24,7 +24,7 @@
 // no command goes out.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { VIEWPORTS, chrome, playwright, proxy, startGlowstack } from './harness.mjs';
+import { VIEWPORTS, chrome, playwright, proxy, startGlowstack, stopClock } from './harness.mjs';
 
 const pw = playwright();
 const skip = pw ? false : 'PLAYWRIGHT is not set';
@@ -98,7 +98,7 @@ test('the page hands the socket its events: shown, pageshow and resume are uncer
       await live(o.page); // the ping it sent is answered
     }
     // online: a lost link tries again now, not after its wait (1 s, then 2, 4, 8, 10)
-    await o.page.clock.pauseAt(await o.page.evaluate(() => Date.now() + 200));
+    await stopClock(o.page);
     o.px.cut();
     await o.page.getByRole('status').filter({ hasText: 'Reconnecting' }).waitFor();
     await o.page.evaluate(() => dispatchEvent(new Event('online')));

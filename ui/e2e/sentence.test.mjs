@@ -24,8 +24,8 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { VIEWPORTS, chrome, glowctlBin, ownServers, playwright, startGlowstack } from './harness.mjs';
 
-// Its tests share the browser, each with a server of its own: they run side by side.
-describe('the try-on sentence', { concurrency: 16 }, () => {
+// Its tests share the browser, each with a server (and fake controllers) of its own: they run side by side, six at once (each server streams to its fakes).
+describe('the try-on sentence', { concurrency: 6 }, () => {
   const pw = playwright();
   const skip = pw ? false : 'PLAYWRIGHT is not set';
 

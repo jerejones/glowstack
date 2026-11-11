@@ -202,6 +202,25 @@ export async function prefixed(server, prefix = '/prefix') {
   return { ...server, px, stop: async () => { await px.close(); await server.stop(); } };
 }
 
+/**
+ * stopClock stops the page's time where it is now (Playwright's clock,
+ * installed before the page loaded): from then on it moves only with
+ * clock.runFor and friends. pauseAt needs a moment still to come, and the
+ * page's time moves on while the request travels, so it aims a little
+ * ahead, and further if it missed.
+ */
+export async function stopClock(page) {
+  for (let ahead = 50; ; ahead *= 2) {
+    const now = await page.evaluate(() => Date.now());
+    try {
+      await page.clock.pauseAt(now + ahead);
+      return;
+    } catch (e) {
+      if (!/to the past/.test(String(e)) || ahead > 5000) throw e;
+    }
+  }
+}
+
 let builtCtl;
 /** glowctlBin is $GLOWCTL_BIN, else one built into the system's temporary directory and removed on exit. */
 export function glowctlBin() {

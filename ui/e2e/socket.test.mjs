@@ -5,12 +5,12 @@
 // The page's connection, in Chrome behind a proxy under /prefix/ (slice
 // F3b), driving F4a's gate: a socket cut with no close frame comes back
 // with the same session and a new epoch, "Reconnecting…" meanwhile; a link
-// that goes silent with nothing closed is noticed within the contract's
+// that goes silent with nothing closed is noticed, on the page's clock, within the contract's
 // limit; a duplicated tab gets a session of its own; nothing logs at error
 // level.
 import { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { VIEWPORTS, chrome, ownServers, playwright, prefixed, startGlowstack, watch } from './harness.mjs';
+import { VIEWPORTS, chrome, ownServers, playwright, prefixed, startGlowstack, stopClock, watch } from './harness.mjs';
 
 // Its tests share the browser, each with a server of its own: they run side by side.
 describe('the socket tests', { concurrency: 16 }, () => {
@@ -92,22 +92,28 @@ describe('the socket tests', { concurrency: 16 }, () => {
 
   test('a link that goes silent, with nothing closed, is noticed and comes back', { skip }, async () => {
     const ctx = await browser.newContext(VIEWPORTS[1]);
+    // Silence is counted in the page's time, which the test moves (Playwright's
+    // clock), never in a busy machine's.
+    await ctx.clock.install();
     try {
       const page = await ctx.newPage();
       const firsts = sockets(page);
       await page.goto(gs.px.url + '/prefix/v2/', { waitUntil: 'load' });
       const a = await connected(page, firsts, 1);
+      await stopClock(page);
       gs.px.freeze();
-      const start = Date.now();
-      await lost(page).waitFor({ timeout: 15_000 });
-      const noticed = (Date.now() - start) / 1000;
-      // The contract (F3b.8): lost after 4 s of silence, checked every
-      // 0.25 s. The last message may have come up to a heartbeat (1 s)
-      // before the freeze, so the lower bound is 3 s; the upper allows the
-      // test's own polling and a busy machine.
-      assert.ok(noticed >= 2.9 && noticed <= 6, `noticed after ${noticed} s`);
+      let noticed = 0;
+      while (noticed < 10_000 && !(await lost(page).count())) {
+        await page.clock.runFor(250);
+        noticed += 250;
+      }
+      // The contract (F3b.8): Checking 3 s after the newest answered ping
+      // was sent, Lost 1.5 s later, checked every 0.25 s. With the clock
+      // stopped before the freeze, that ping went at most 0.5 s before it.
+      assert.ok(noticed >= 4000 && noticed <= 4750, `noticed after ${noticed} ms of the page's time`);
       assert.equal(await page.locator('[data-gate]').first().getAttribute('data-live'), 'false');
       gs.px.thaw();
+      await page.clock.resume();
       await page.evaluate(() => dispatchEvent(new Event('online')));
       // Back: either on the same socket, whose pings are answered again, or
       // on a new one with the same session.

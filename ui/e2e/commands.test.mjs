@@ -14,7 +14,7 @@
 // it leaves the browser.
 import { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { VIEWPORTS, chrome, ownServers, playwright, proxy, startGlowstack } from './harness.mjs';
+import { VIEWPORTS, chrome, ownServers, playwright, proxy, startGlowstack, stopClock } from './harness.mjs';
 
 // Its tests share the browser, each with a server of its own: they run side by side.
 describe('the commands', { concurrency: 16 }, () => {
@@ -37,15 +37,22 @@ describe('the commands', { concurrency: 16 }, () => {
   const live = (page, timeout = 20_000) =>
     page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true', null, { timeout });
 
-  /** open loads the shell behind its own prefix proxy, holding each command for hold.ms, and counts the commands that leave the page. */
+  /**
+   * open loads the shell behind its own prefix proxy, on Playwright's clock,
+   * and counts the commands that leave the page. While hold.until is a
+   * promise, each command waits on its way for it: the page's time moves
+   * only as the test moves it, so what the page gives up on is decided by
+   * its own clock, never by a busy machine.
+   */
   async function open() {
     const px = await proxy(gs.url, '/prefix');
     const ctx = await browser.newContext(VIEWPORTS[0]);
-    const hold = { ms: 0 };
+    await ctx.clock.install();
+    const hold = { until: null };
     const posts = [];
     await ctx.route(/\/api\/ui\/v1\/do\//, async (route) => {
       posts.push(route.request().postDataJSON());
-      if (hold.ms) await new Promise((ok) => setTimeout(ok, hold.ms));
+      if (hold.until) await hold.until;
       await route.continue().catch(() => {}); // the page may have given up on it
     });
     const page = await ctx.newPage();
@@ -80,30 +87,34 @@ describe('the commands', { concurrency: 16 }, () => {
       // The link goes silent; the screen has not noticed yet, so the control
       // is live, and the press is sent: held 4.5 s on its way, it reaches
       // the hub past its deadline.
+      // The page's clock stops: only the hub's real time passes while the press is on its way.
+      await stopClock(o.page);
       o.px.freeze();
-      o.hold.ms = 4500;
-      const t0 = Date.now();
+      // The hub's deadline is on its own clock (4 s; internal/uiapi's
+      // TestCheckEndpoint holds it): the press waits on its way until the
+      // hub has passed it, then goes.
+      o.hold.until = new Promise((ok) => setTimeout(ok, 4500));
       const held = await send(o.page, 'dimmer.set', { zone: '', level: 0.2 });
+      o.hold.until = null;
       assert.equal(held.kind, 'refused', JSON.stringify(held));
       assert.equal(held.code, 'stale');
-      assert.ok(Date.now() - t0 >= 4500);
       assert.equal(await master(), 1, 'the lights never changed');
 
-      // Held past 5 s, the page gives up: it couldn't confirm, and says so;
-      // whether it arrives or not, the lights don't change.
-      o.hold.ms = 0;
-      await o.page.waitForFunction(() => window.glowstack.stamp() === null, null, { timeout: 5000 });
+      // The silence noticed, in the page's time: the gate shuts, and nothing is sent.
+      await o.page.clock.runFor(3500);
+      assert.equal(await o.page.evaluate(() => window.glowstack.stamp()), null, 'the gate shut 3 s into the silence');
       const none = await send(o.page, 'dimmer.set', { zone: '', level: 0.2 });
       assert.equal(none.kind, 'refused');
       assert.equal(none.code, 'not_live', 'with the gate shut nothing is sent');
 
-      // The link back after about 8 s: nothing is sent on recovery.
-      await new Promise((ok) => setTimeout(ok, Math.max(0, 8000 - (Date.now() - t0))));
+      // The link back after about 8 s of the page's time: nothing is sent on recovery.
+      await o.page.clock.runFor(4500);
       const sent = o.posts.length;
       o.px.thaw();
       o.px.cut(); // the frozen socket is dead; the page reconnects
+      await o.page.clock.resume();
       await live(o.page);
-      await o.page.waitForTimeout(1000);
+      await o.page.clock.runFor(1000);
       assert.equal(o.posts.length, sent, 'nothing sent when the link came back');
       assert.equal(await master(), 1);
 
@@ -122,10 +133,16 @@ describe('the commands', { concurrency: 16 }, () => {
     await setMaster(1);
     const o = await open();
     try {
-      o.hold.ms = 6000;
-      const out = await send(o.page, 'dimmer.set', { zone: '', level: 0.3 });
+      // the command is held on its way for good: no answer ever comes (one that came late is the hub's deadline, TestCheckEndpoint)
+      o.hold.until = new Promise(() => {});
+      await stopClock(o.page);
+      const sent = o.page.waitForRequest(/\/api\/ui\/v1\/do\//);
+      const sending = send(o.page, 'dimmer.set', { zone: '', level: 0.3 });
+      await sent;
+      await o.page.clock.runFor(5000); // 5 s of the page's time, no answer
+      const out = await sending;
       assert.equal(out.kind, 'unconfirmed');
-      await o.page.waitForTimeout(2000);
+      await o.page.clock.runFor(2000);
       assert.equal(o.posts.length, 1, 'sent once');
       assert.equal(await master(), 1, 'the page gave the request up; nothing changed');
     } finally {
