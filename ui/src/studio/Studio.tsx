@@ -226,7 +226,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const heading = waiting ? WORDS.tryingOnHere : title;
 
   return (
-    <div className={styles.studio} data-studio data-trying={waiting || undefined} data-panel={panelOpen ? 'settings' : 'looks'}>
+    <div className={styles.studio} data-studio data-trying={waiting || undefined} data-side={panelOpen ? 'settings' : 'looks'}>
       <Heading className={styles.hide}>{heading}</Heading>
       <div className={styles.upper}>
         {!panelOpen && (

@@ -35,7 +35,7 @@
   padding: var(--space-8) var(--space-16) var(--space-12);
 }
 
-.studio[data-panel='settings'] .upper {
+.studio[data-side='settings'] .upper {
   grid-template-columns: minmax(0, 1fr) 356px;
   /* The settings panel needs room for its settings: with a long stack the
    * band keeps half the studio, and the stack's rows scroll. */
@@ -62,7 +62,7 @@
     gap: var(--space-12);
   }
 
-  .studio[data-panel='settings'] .upper {
+  .studio[data-side='settings'] .upper {
     grid-template-columns: minmax(0, 1fr) 356px;
   }
 }
