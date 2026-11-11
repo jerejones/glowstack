@@ -1054,7 +1054,7 @@ test('M9: a press on a disabled Apply applies nothing, released before or after 
         const release = async () => (cdp ? finger('touchEnd') : page.mouse.up());
         const editors = [
           ['the stepper', () => page.getByRole('group', { name: 'Band width', exact: true }).getByRole('button', { name: /Type a number/ }), 'Band width, typed', '24', () => page.getByRole('group', { name: 'Band width', exact: true }).getByRole('button', { name: /Type a number/ }).getAttribute('aria-label')],
-          ['the length', () => page.getByRole('button', { name: 'Type it in meters' }), 'Palette repeats every, in meters', '4.5', () => page.getByRole('slider', { name: 'Palette repeats every' }).getAttribute('aria-valuetext')],
+          ['the length', () => page.getByRole('button', { name: 'Type it in meters' }).first(), 'Palette repeats every, in meters', '4.5', () => page.getByRole('slider', { name: 'Palette repeats every' }).getAttribute('aria-valuetext')],
         ];
         for (const [what, opener, fieldName, number, read] of editors) {
           const was = await read();
