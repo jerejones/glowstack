@@ -168,6 +168,12 @@ func TestARenamedPlaceShowsEverywhere(t *testing.T) {
 		t.Errorf("with the config's name again the document is not as it was")
 	}
 	sc.do("place.rename", "r12", map[string]any{"place": "yard", "name": ""}).refused(t, "not_renamed")
+	// Its config name typed in is its config name again, not a rename.
+	sc.do("place.rename", "r13", map[string]any{"place": "yard", "name": "Back garden"}).must(t)
+	sc.do("place.rename", "r14", map[string]any{"place": "yard", "name": "Yard"}).must(t)
+	if p := r.site().place(t, "yard"); p.Renamed {
+		t.Errorf("renamed to its config name: %+v", p)
+	}
 }
 
 // A group is a place everywhere: the document lists it, a look goes on

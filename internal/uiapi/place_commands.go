@@ -14,6 +14,7 @@ import (
 
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/layout"
+	"github.com/jerejones/glowstack/internal/names"
 )
 
 // The place commands (slice E7): place.rename, place.move, place.group and
@@ -200,14 +201,17 @@ func placeRename(x *run, a any) (CommandReply, *ErrorDetail) {
 	if p == nil && g == nil && st == nil {
 		return CommandReply{}, &ErrorDetail{Code: "not_found", Text: "There is no place " + c.Place + "."}
 	}
-	id, old := c.Place, ""
+	id, old, configName := c.Place, "", ""
 	switch {
 	case st != nil:
-		id, old = layout.AreaRunPrefix+st.ID, st.Name
+		id, old, configName = layout.AreaRunPrefix+st.ID, st.Name, names.Run(st.ID)
 	case g != nil:
-		old = g.Name
+		old, configName = g.Name, cmpOr(g.ConfigName, g.Name)
 	default:
-		old = p.Name
+		old, configName = p.Name, cmpOr(p.ConfigName, p.Name)
+	}
+	if strings.HasPrefix(id, GroupPrefix) {
+		configName = "" // a group made here has no name but its own
 	}
 	if p != nil && p.Everything {
 		return CommandReply{}, &ErrorDetail{Code: "not_renamed", Text: "Everything is always called Everything."}
@@ -231,6 +235,9 @@ func placeRename(x *run, a any) (CommandReply, *ErrorDetail) {
 			return CommandReply{IDs: []string{id}, Text: old + " is already called that."}, nil
 		}
 		next.Names[id] = name
+		if name == configName {
+			delete(next.Names, id) // its config name again
+		}
 	}
 	if len(next.Names) == 0 {
 		next.Names = nil
