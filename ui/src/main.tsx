@@ -12,6 +12,7 @@ import './styles/base.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { pageAPIBase } from './api/base.ts';
+import { feed } from './api/feed.ts';
 import { connect } from './api/socket.ts';
 import { store } from './api/store.ts';
 import { App, bootShell } from './app/App.tsx';
@@ -33,12 +34,19 @@ const connection = connect({
   device: bootShell(),
   name: '',
   storage: storage(),
+  // Frames go straight to the picture of the house (api/feed.ts), never through React.
+  onFrame: (f) => feed.frame(f),
+  onWatching: (w) => feed.watching(w),
 });
+feed.attach((w) => connection.watch(w));
+// Hidden, the screen asks for no frames (0 a second); shown, again.
+feed.setHidden(document.visibilityState === 'hidden');
 // The page was stopped or hidden, and is running again: what it knows is
 // unproven until it hears the server (docs/architecture.md, "The socket",
 // section 8). Wi-Fi that comes back: try again now, not at the end of the
 // current wait.
 document.addEventListener('visibilitychange', () => {
+  feed.setHidden(document.visibilityState === 'hidden');
   if (document.visibilityState === 'visible') connection.wake();
 });
 window.addEventListener('pageshow', () => connection.wake());
@@ -52,6 +60,8 @@ Object.defineProperty(window, 'glowstack', {
     stamp: () => connection.stamp(),
     session: () => store.getSnapshot().session,
     epoch: () => store.getSnapshot().epoch,
+    /** The frames this screen asked for: null for none. */
+    frames: () => feed.asked(),
   }),
 });
 
