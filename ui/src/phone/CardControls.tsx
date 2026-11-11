@@ -28,7 +28,6 @@ import { navigate } from '../app/router.ts';
 import { pathTo } from '../app/routes.ts';
 import { useSprite } from '../app/Thumb.tsx';
 import { useLive } from '../app/useLive.ts';
-import { useHeld } from '../app/inflight.ts';
 import { restColors, type ThumbOf } from '../api/thumbs.ts';
 import { BrightnessStrip } from '../kit/BrightnessStrip.tsx';
 import { ConfirmDialog, Menu, type MenuAction } from '../kit/Overlays.tsx';
@@ -59,7 +58,7 @@ export function CardStrip({ look, of }: { look: HouseLook; of: ThumbOf | null })
   const power = useTopic('power');
   const sprite = useSprite(of);
   const mine = power?.looks?.find((p) => p.id === look.id);
-  const live = useLive(Math.round(look.brightness * 100), (v, group) => press('look.change', { look: look.id, settings: { brightness: v / 100 } }, { group }), `strip:${look.id}`);
+  const live = useLive(Math.round(look.brightness * 100), (v, group) => press('look.change', { look: look.id, settings: { brightness: v / 100 } }, { group }));
   return (
     <div className={cx(styles.stripRow)}>
       <BrightnessStrip
@@ -69,10 +68,8 @@ export function CardStrip({ look, of }: { look: HouseLook; of: ThumbOf | null })
         limited={Boolean(mine?.held)}
         shows={mine ? SAY.shows(Math.round(mine.delivered * 100)) : undefined}
         changesLights
-        // Off while the link is not live, or while another change from here is unanswered: the
-        // reconnecting bar says why once, and no line appears under a card while a thumb is down elsewhere.
+        // Off while the link is not live: the reconnecting bar says why once, not on every card.
         reasonElsewhere
-        disabled={live.waiting ? WORDS.waitForIt : null}
         onChange={live.set}
         onChangeEnd={live.end}
       />
@@ -87,9 +84,8 @@ export function CardStrip({ look, of }: { look: HouseLook; of: ThumbOf | null })
 
 export function CardMenu({ look, onTakeOff }: { look: HouseLook; onTakeOff: () => void }) {
   const [saving, setSaving] = useState(false);
-  const waiting = useHeld() ? WORDS.waitForIt : undefined;
   const actions: MenuAction[] = [
-    { id: 'off', label: SAY.takeOff, says: SAY.takeOffSays, icon: 'x', disabled: waiting },
+    { id: 'off', label: SAY.takeOff, says: SAY.takeOffSays, icon: 'x' },
     { id: 'where', label: SAY.where, says: SAY.whereSays, icon: 'pin' },
     { id: 'save', label: SAY.save, says: SAY.saveSays, icon: 'save' },
   ];

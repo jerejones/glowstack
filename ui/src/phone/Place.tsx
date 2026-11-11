@@ -28,7 +28,6 @@
 
 import { useEffect, useState, type FormEvent } from 'react';
 import { act } from '../api/client.ts';
-import { track, useHeld } from '../app/inflight.ts';
 import { apiURL, pageAPIBase } from '../api/base.ts';
 import type { Dimmers, Light, Site } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
@@ -133,8 +132,6 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
   const library = useTopic('looks');
   const gen = useTopic('server')?.gen;
   const dimmerTopic = useTopic('dimmers');
-  // While a change sent from here is unanswered, nothing here that changes the lights can be pressed.
-  const waiting = useHeld() ? WORDS.waitForIt : null;
   const light = useLight(pixel, gen);
   const [quickFor, setQuickFor] = useState<For>(lastFor);
   const [quick, setQuick] = useState<{ busy: 'white' | 'dark' | null; error: string | null }>({ busy: null, error: null });
@@ -211,7 +208,6 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
   const takeOffHere = (look: string) => {
     setOffs((o) => ({ busy: look, errors: { ...o.errors, [look]: '' } }));
     const sent = act('look.take_off', { look, place });
-    track(sent.outcome, 'place');
     void sent.outcome.then((out) => {
       setOffs((o) => ({ busy: null, errors: { ...o.errors, [look]: out.kind === 'done' ? '' : words(out) } }));
     });
@@ -221,7 +217,6 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
     if (quick.busy) return;
     setQuick({ busy: color, error: null });
     const sent = act('quick_light', { place, color, ...(quickFor === 'until' ? {} : { for: quickFor }) });
-    track(sent.outcome, 'place');
     void sent.outcome.then((out) => {
       setQuick({ busy: null, error: out.kind === 'done' ? null : words(out) });
     });
@@ -276,7 +271,7 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
                 )}
               </span>
               {r.here !== 'hidden' && (
-                <Button tone="quiet" size="sm" changesLights disabled={offs.busy === r.id ? null : waiting} busy={offs.busy === r.id} label={SAY.takeOffHereOf(r.name, name)} onPress={() => takeOffHere(r.id)}>
+                <Button tone="quiet" size="sm" changesLights busy={offs.busy === r.id} label={SAY.takeOffHereOf(r.name, name)} onPress={() => takeOffHere(r.id)}>
                   {SAY.takeOffHere}
                 </Button>
               )}
@@ -306,18 +301,17 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
           label={SAY.quickFor}
           options={FOR_OPTIONS}
           value={quickFor}
-          disabled={waiting}
           onChange={(v) => {
             lastFor = v;
             setQuickFor(v);
           }}
         />
         <div className={cx(styles.quick)}>
-          <Button tone="gray" size="lg" changesLights disabled={quick.busy === 'white' ? null : waiting} busy={quick.busy === 'white'} label={SAY.quickOn(SAY.white, name)} onPress={() => quickLight('white')}>
+          <Button tone="gray" size="lg" changesLights busy={quick.busy === 'white'} label={SAY.quickOn(SAY.white, name)} onPress={() => quickLight('white')}>
             <span className={cx(styles.swatch, styles.white)} aria-hidden="true" />
             {SAY.white}
           </Button>
-          <Button tone="gray" size="lg" changesLights disabled={quick.busy === 'dark' ? null : waiting} busy={quick.busy === 'dark'} label={SAY.quickOn(SAY.dark, name)} onPress={() => quickLight('dark')}>
+          <Button tone="gray" size="lg" changesLights busy={quick.busy === 'dark'} label={SAY.quickOn(SAY.dark, name)} onPress={() => quickLight('dark')}>
             <span className={cx(styles.swatch, styles.black)} aria-hidden="true" />
             {SAY.dark}
           </Button>

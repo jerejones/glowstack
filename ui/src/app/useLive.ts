@@ -13,7 +13,6 @@ import { randomID, type Outcome, type Pressed } from '../api/commands.ts';
 import { createLive } from '../api/live.ts';
 import { store } from '../api/store.ts';
 import { hold } from './touching.ts';
-import { held, track, useHeld } from './inflight.ts';
 
 export { useTouching } from './touching.ts';
 
@@ -36,34 +35,19 @@ export interface LiveControl {
   /** The value to show: the thumb's while it is down or not yet held by the server, else `server`. */
   value: number;
   error: string | null;
-  /** Something else this screen sent is unanswered: the control waits (app/inflight.ts). */
-  waiting: boolean;
   set(value: number): void;
   end(value: number): void;
 }
 
-/** useLive keeps a dragged value; press sends one value in an undo group. owner names the control for app/inflight.ts. */
-export function useLive(server: number, press: (value: number, group: string) => Pressed, owner: string): LiveControl {
+/** useLive keeps a dragged value; press sends one value in an undo group. */
+export function useLive(server: number, press: (value: number, group: string) => Pressed): LiveControl {
   const [, tick] = useReducer((n: number) => n + 1, 0);
   const pressRef = useMemo(() => ({ current: press }), []);
   pressRef.current = press;
-  const ownerRef = useMemo(() => ({ current: owner }), []);
-  ownerRef.current = owner;
-  const waiting = useHeld(owner);
   const live = useMemo(
     () =>
       createLive({
-        press: (v, g) => {
-          const p = pressRef.current(v, g);
-          return {
-            id: p.id,
-            fire() {
-              const sent = p.fire();
-              track(sent.outcome, ownerRef.current);
-              return sent;
-            },
-          };
-        },
+        press: (v, g) => pressRef.current(v, g),
         version: () => store.getSnapshot().v,
         newGroup: randomID,
         changed: tick,
@@ -80,15 +64,11 @@ export function useLive(server: number, press: (value: number, group: string) =>
   return {
     value: live.value() ?? server,
     error: failure(live.failed()),
-    waiting,
     set(v) {
-      // A new drag waits while something else this screen sent is unanswered.
-      if (!live.dragging() && held(owner)) return;
       if (!live.dragging()) hold(1);
       live.set(v);
     },
     end(v) {
-      if (!live.dragging() && held(owner)) return; // a key's step waits too
       if (live.dragging()) hold(-1);
       live.end(v);
     },

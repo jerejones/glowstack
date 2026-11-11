@@ -2280,19 +2280,15 @@ Numbered by slice, so slices built side by side never collide.
   is" opens the list of places in its second form (`/look/{id}/place`);
   "Save as a look" is the kit dialog with one text field (`looks.save`).
   The card's arrow to Adjust waits for P6a.
-- **P4a.5. Built at the press; nothing changes while unanswered** (the
-  rule of WP3's second review, `app/inflight.ts`). Every command these
-  screens send is complete at the press, from what is on screen then: a
-  card's look and value, a place and the time chosen, and the light
-  path's fix as the exact `dimmer.set` of each dimmer the step shows
-  (`WhyFix.raises`, from the same calculation `dimmer.raise` makes), never
-  `dimmer.raise` naming a look whose meaning could change on the way.
-  While anything a screen sent is unanswered, its other controls that
-  change the lights are disabled ("Wait for the house to answer."); the
-  strip a thumb is dragging goes on, one value in flight and the newest
-  waiting (plan 3.2, "Order"). On Tonight the cards say nothing under
-  each strip while they wait (no line appears under a card while a thumb
-  is down elsewhere).
+- **P4a.5. Built at the press** (decision 19). Every command these
+  screens send carries its whole meaning in its own arguments, taken
+  from what is on screen at the press: a card's look and value, a place
+  and the time chosen, and the light path's fix as the exact `dimmer.set`
+  of each dimmer the step shows (`WhyFix.raises`, from the same
+  calculation `dimmer.raise` makes). So nothing read or changed after the
+  press can change what it does, and no screen locks its editing while a
+  command is unanswered. Undo, which acts on what the server holds, is
+  WP3's button and names the step it shows (decision 19, item 1).
 - **P4b.1. Other hands** (`phone/others.ts`, `phone/useOthers.ts`). A
   listed change by anyone but this screen (`by.screen`) marks each look
   or dimmer it names: `change`, `put_on` and `put_back` mark looks,

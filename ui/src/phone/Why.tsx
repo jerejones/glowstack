@@ -21,7 +21,6 @@ import { press } from '../api/client.ts';
 import { randomID } from '../api/commands.ts';
 import { settled } from '../api/settle.ts';
 import { store } from '../api/store.ts';
-import { track, useHeld } from '../app/inflight.ts';
 import { apiURL, pageAPIBase } from '../api/base.ts';
 import type { Why, WhyStep } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
@@ -120,19 +119,18 @@ function Step({ step, at, first }: { step: WhyStep; at: number; first: number })
   // The warm line flows down to the first break; below it, the path is dashed.
   const lit = first < 0 || at < first;
   const fix = blocking ? step.fix : null;
-  const waiting = useHeld();
   // The press sends exactly the raises shown, as dimmer.set, one undo step:
-  // built at the press from this answer, so nothing that changes after can
-  // change what it does (WP3 review 2, R3).
+  // each command carries its whole meaning (the zone and the level shown),
+  // so nothing that changes after the press can change what it does
+  // (decision 19, item 4).
   const raise = () => {
     const raises = fix?.raises ?? [];
-    if (raises.length === 0 || waiting) return;
+    if (raises.length === 0 || busy) return;
     setBusy(true);
     setError(null);
     const group = randomID();
     const presses = raises.map((r) => press('dimmer.set', { zone: r.zone, level: r.to }, { group }));
     const outs = presses.map((p) => settled(store, p.fire()).outcome);
-    for (const o of outs) track(o, 'why');
     void Promise.all(outs).then((all) => {
       setBusy(false);
       const bad = all.find((out) => out.kind !== 'done');
@@ -160,7 +158,7 @@ function Step({ step, at, first }: { step: WhyStep; at: number; first: number })
         {fix &&
           ((fix.raises ?? []).length > 0 ? (
             <div className={cx(styles.fix)}>
-              <Button tone="warn" size="md" icon="sun" changesLights disabled={!busy && waiting ? WORDS.waitForIt : null} busy={busy} error={error} onPress={raise}>
+              <Button tone="warn" size="md" icon="sun" changesLights busy={busy} error={error} onPress={raise}>
                 {fix.text}
               </Button>
               {fix.also && <p className={cx(text.b, styles.also)}>{fix.also}</p>}
