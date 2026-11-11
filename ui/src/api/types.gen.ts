@@ -115,6 +115,9 @@ export interface CommandReply {
   undo: string | null;
   raised?: RaisedDimmer[];
   also?: LookRef[];
+  item?: string;
+  look?: string;
+  kept?: LookRef[];
 }
 
 export interface DimmerSet {
@@ -149,6 +152,59 @@ export interface ConflictSettle {
 export interface DimmerRaise {
   look?: string;
   tryon?: boolean;
+}
+
+export interface TryOnLookSet {
+  look?: string;
+  pattern?: string;
+  edit?: string;
+  place?: PlaceSet;
+  settings?: Record<string, unknown>;
+  lifetime?: LifetimeSet;
+}
+
+export interface TryOnChange {
+  item: string;
+  look?: string;
+  pattern?: string;
+  settings?: Record<string, unknown>;
+  place?: PlaceSet;
+  add?: string;
+  lifetime?: LifetimeSet;
+}
+
+export interface TryOnItem {
+  item: string;
+}
+
+export interface TryOnPutOn {
+  only?: boolean;
+}
+
+export interface LooksSave {
+  item?: string;
+  look?: string;
+  id?: string;
+  name?: string;
+}
+
+export interface LooksRename {
+  look: string;
+  name: string;
+}
+
+export interface LooksDuplicate {
+  look: string;
+  name?: string;
+}
+
+export interface LookID {
+  look: string;
+}
+
+export interface LooksFavorite {
+  look: string;
+  favorite: boolean;
 }
 
 export interface WatchMessage {
@@ -283,6 +339,7 @@ export interface Topics {
   dimmers?: Dimmers;
   looks?: Library;
   presence?: Presence;
+  mine?: Mine;
 }
 
 export interface Change {
@@ -388,6 +445,12 @@ export interface Presence {
   others: Active[] | null;
 }
 
+export interface Mine {
+  tryon: TryOn | null;
+  undo: string | null;
+  conflict: Conflict | null;
+}
+
 export interface Source {
   kind: 'screen' | 'automation' | 'cli' | 'api' | 'schedule' | 'timer' | 'calibration' | 'system';
   label: string;
@@ -442,6 +505,7 @@ export interface LibraryLook {
   shadows?: boolean;
   travel: string;
   thumb: string;
+  original_changed?: boolean;
 }
 
 export interface ScreenInfo {
@@ -455,12 +519,40 @@ export interface Active {
   at: string;
 }
 
+export interface TryOn {
+  looks: TryOnLook[] | null;
+  dark: RaisedDimmer[] | null;
+  also: LookRef[] | null;
+  over: LookRef[] | null;
+  too_many?: string;
+}
+
+export interface Conflict {
+  look: string;
+  name: string;
+  by: Source;
+  at: string;
+}
+
 export interface Where {
   targets: PlaceRef[] | null;
   except: PlaceRef[] | null;
   name: string;
   spans: [number, number][] | null;
   lights: number;
+}
+
+export interface TryOnLook {
+  item: string;
+  edit?: string;
+  name: string;
+  look: string;
+  pattern: string;
+  place: Where;
+  settings: Record<string, unknown> | null;
+  brightness: number;
+  lifetime: LifetimeSet | null;
+  gone?: boolean;
 }
 
 export interface PlaceRef {

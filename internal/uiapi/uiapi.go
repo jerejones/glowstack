@@ -54,6 +54,7 @@ package uiapi
 
 import (
 	"cmp"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -113,9 +114,17 @@ func Mount(opts Options) httpserver.Mount {
 		u.memory = sessionMemory{u.sessions}
 		u.clock = serverClock{start: time.Now(), skew: new(atomic.Int64)}
 		u.hub = newHub(u.buildTopic, func() uint64 { return a.Current().Gen }, u.sessions.source)
+		u.tries = newTryFeeds(u)
+		u.hub.setPrivate(func(s *session) any { return u.mine(s) }, u.sessions.withSockets)
 		u.hub.listen(a)
+		a.OnReload(u.pruneTryOns)
 		u.register(s)
 		s.Go(u.hub.run)
+		s.Go(func(ctx context.Context) error {
+			<-ctx.Done()
+			u.tries.stopAll()
+			return nil
+		})
 		if mountHook != nil {
 			mountHook(a, u)
 		}
@@ -143,6 +152,8 @@ type ui struct {
 	// (commands.go). memory keeps what each id answered.
 	commands sync.Mutex
 	memory   commandMemory
+	// tries draws the try-ons that are watched (tryfeed.go).
+	tries *tryFeeds
 }
 
 func (u *ui) register(s *httpserver.Server) {

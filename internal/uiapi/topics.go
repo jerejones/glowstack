@@ -32,9 +32,16 @@ const (
 	topicDimmers  = "dimmers"
 	topicLooks    = "looks"
 	topicPresence = "presence"
+	// topicMine is private: each screen is sent its own (mine.go).
+	topicMine = "mine"
 )
 
+// allTopics are the topics every screen shares.
 var allTopics = []string{topicServer, topicHouse, topicStrips, topicDimmers, topicLooks, topicPresence}
+
+// watchable are the topics a screen can watch: the shared ones and its
+// own. A new socket watches them all.
+var watchable = append(slices.Clone(allTopics), topicMine)
 
 // presenceFor is how long a source that changed something counts as here.
 const presenceFor = 10 * time.Minute
@@ -69,29 +76,15 @@ func (u *ui) serverInfo() ServerInfo {
 func (u *ui) house() House {
 	v := u.app.Current()
 	site := u.gens.get(u.app).site
-	listed := map[string]bool{}
-	for _, p := range site.Places {
-		listed[p.ID] = true
-	}
-	// Names come from the app's one rule, which the history's sentences
-	// use too and which names places as the site document does.
-	ref := func(ids []string) []PlaceRef {
-		out := make([]PlaceRef, 0, len(ids))
-		for _, id := range ids {
-			out = append(out, PlaceRef{ID: id, Name: u.app.PlaceWord(id), Listed: listed[id]})
-		}
-		return out
-	}
 	layers := u.app.Stack.List()
 	h := House{Looks: make([]HouseLook, 0, len(layers))}
 	for _, l := range layers {
-		on, off := l.Areas(), l.Except
+		f := u.lookFacts(v, site, l)
 		hl := HouseLook{
-			ID: l.ID, Name: u.app.LookName(l), Look: l.Preset, Pattern: l.Effect,
-			Owner: l.Owner, Started: l.Created, Settings: l.Params, Brightness: 1,
-			Place: Where{Targets: ref(on), Except: ref(off), Spans: [][2]int32{}},
+			ID: l.ID, Name: u.app.LookName(l), Look: l.Preset, Pattern: f.pattern,
+			Owner: l.Owner, Started: l.Created, Settings: l.Params, Brightness: f.brightness,
+			Place: f.where, Travel: f.travel,
 		}
-		hl.Place.Name = u.app.PlaceName(l)
 		if hl.Settings == nil {
 			hl.Settings = map[string]any{}
 		}
@@ -105,30 +98,61 @@ func (u *ui) house() House {
 			src, at := u.sessions.source(l.ChangedBy), l.ChangedAt
 			hl.ChangedBy, hl.ChangedAt = &src, &at
 		}
-		if pix, err := v.Engine.Pixels(&l); err == nil {
-			for _, r := range frames.Ranges(pix) {
-				hl.Place.Spans = append(hl.Place.Spans, [2]int32(r))
-			}
-			hl.Place.Lights = len(pix)
-		}
-		if effect, params, err := v.Engine.Expand(&l); err == nil {
-			hl.Pattern = effect
-			common, _ := render.SplitParams(params)
-			if c, err := render.ResolveCommon(common, render.Env{Pitch: 1, Palettes: v.Palettes}); err == nil {
-				hl.Brightness = float64(c.Brightness)
-			}
-			if m, ok := params[render.ParamMapping].(string); ok && m != "" {
-				hl.Travel = m
-			} else if params[render.ParamMapping] != nil {
-				hl.Travel = "custom"
-			}
-		}
-		if hl.Travel == "" {
-			hl.Travel = v.Engine.Mapping(&l)
-		}
 		h.Looks = append(h.Looks, hl)
 	}
 	return h
+}
+
+// facts are what the house topic and a try-on say about a look: where it
+// is, its pattern, the brightness it asks for and its travel.
+type facts struct {
+	where      Where
+	pattern    string
+	brightness float64
+	travel     string
+}
+
+// lookFacts reads a look's facts on the view v, naming its places as the
+// site document does.
+func (u *ui) lookFacts(v app.View, site *Site, l stack.Layer) facts {
+	// Names come from the app's one rule, which the history's sentences
+	// use too and which names places as the site document does.
+	ref := func(ids []string) []PlaceRef {
+		out := make([]PlaceRef, 0, len(ids))
+		for _, id := range ids {
+			out = append(out, PlaceRef{ID: id, Name: u.app.PlaceWord(id), Listed: site.listed(id)})
+		}
+		return out
+	}
+	f := facts{pattern: l.Effect, brightness: 1,
+		where: Where{Targets: ref(l.Areas()), Except: ref(l.Except), Spans: [][2]int32{}, Name: u.app.PlaceName(l)}}
+	if pix, err := v.Engine.Pixels(&l); err == nil {
+		for _, r := range frames.Ranges(pix) {
+			f.where.Spans = append(f.where.Spans, [2]int32(r))
+		}
+		f.where.Lights = len(pix)
+	}
+	if effect, params, err := v.Engine.Expand(&l); err == nil {
+		f.pattern = effect
+		common, _ := render.SplitParams(params)
+		if c, err := render.ResolveCommon(common, render.Env{Pitch: 1, Palettes: v.Palettes}); err == nil {
+			f.brightness = float64(c.Brightness)
+		}
+		if m, ok := params[render.ParamMapping].(string); ok && m != "" {
+			f.travel = m
+		} else if params[render.ParamMapping] != nil {
+			f.travel = "custom"
+		}
+	}
+	if f.travel == "" {
+		f.travel = v.Engine.Mapping(&l)
+	}
+	return f
+}
+
+// listed reports whether the site document has a place with the id.
+func (s *Site) listed(id string) bool {
+	return slices.ContainsFunc(s.Places, func(p Place) bool { return p.ID == id })
 }
 
 // strips is each strip's condition and output now.

@@ -42,6 +42,16 @@ func (f *Feed) Publish(stream string, fr *Frame, drop ...string) {
 	f.ready = make(chan struct{})
 }
 
+// Drop forgets the newest frame of each stream (a try-on no longer drawn),
+// so a viewer of it falls back to the next stream it names.
+func (f *Feed) Drop(streams ...string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, s := range streams {
+		delete(f.latest, s)
+	}
+}
+
 // Latest returns the newest frame of the first of streams that has one
 // (nil if none has), and a channel closed when any stream publishes next.
 func (f *Feed) Latest(streams ...string) (*Frame, <-chan struct{}) {

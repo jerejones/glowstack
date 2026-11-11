@@ -1,0 +1,287 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package uiapi
+
+import (
+	"net/http"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/jerejones/glowstack/internal/frames"
+)
+
+func mine(t Topics) *Mine { return t.Mine }
+
+// watchMine asks for this screen's own frames of the porch.
+func (sc *screen) watchMine(show string) {
+	sc.r.t.Helper()
+	if err := sc.c.send(WatchMessage{Type: "watch", Topics: watchable, Frames: &FrameWatch{FPS: 20, Show: show, Areas: []string{"porch"}}}); err != nil {
+		sc.r.t.Fatal(err)
+	}
+	sc.c.until(5*time.Second, "watching", func() bool { return len(sc.c.watch) > 0 && sc.c.watch[len(sc.c.watch)-1].Show == show })
+}
+
+// mineAt waits for this screen's mine topic at v or later to hold ok.
+func (sc *screen) mineAt(v uint64, what string, ok func(*Mine) bool) *Mine {
+	sc.r.t.Helper()
+	var m *Mine
+	sc.c.until(5*time.Second, what, func() bool {
+		var at uint64
+		m, at = last(sc.c, mine)
+		return m != nil && at >= v && ok(m)
+	})
+	return m
+}
+
+// frameFrom waits for a frame from the client that holds ok, after the
+// first skip frames.
+func (c *client) frameFrom(skip int, what string, ok func(flags byte, rgb []byte) bool) {
+	c.t.Helper()
+	c.until(5*time.Second, what, func() bool {
+		for _, f := range c.frames[min(skip, len(c.frames)):] {
+			if len(f.msg) > frames.HeaderSize && ok(f.msg[1], f.msg[frames.HeaderSize:]) {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+func red(rgb []byte) bool  { return rgb[0] > 200 && rgb[1] < 30 && rgb[2] < 30 }
+func warm(rgb []byte) bool { return rgb[0] > 200 && rgb[1] > 80 }
+
+// A try-on is drawn in its own screen's frames and state only: never in
+// another screen's, never on the fakes, and never in the house stack's
+// version, whatever the try-on commands do. Only Put on changes the
+// house.
+func TestATryOnIsThisScreensOwn(t *testing.T) {
+	r := newRig(t, rigOptions{fakes: true})
+	r.push("porch", "#ff0000")
+	shown(t, r.fakes["yard"], "the porch red", func(b []byte) bool { return len(b) >= 480*3 && red(b[390*3:]) })
+	a, b := r.screen("A"), r.screen("B")
+	a.watchMine("mine")
+	b.watchMine("mine")
+	b.c.frameFrom(0, "B's first frame", func(byte, []byte) bool { return true })
+	version := r.a.Stack.Version()
+
+	start := a.do("tryon.start", "", map[string]any{"look": "warm-white", "place": map[string]any{"targets": []string{"porch"}, "except": []string{}}}).must(t)
+	if start.Item == "" || start.Undo != nil {
+		t.Fatalf("tryon.start replied %+v", start)
+	}
+	m := a.mineAt(start.V, "A's try-on in its own topic", func(m *Mine) bool { return m.TryOn != nil })
+	if len(m.TryOn.Looks) != 1 || m.TryOn.Looks[0].Look != "warm-white" || m.TryOn.Looks[0].Place.Name != "Porch" {
+		t.Fatalf("A's try-on: %+v", m.TryOn)
+	}
+	if len(m.TryOn.Over) != 1 || m.TryOn.Over[0].Place != "Porch" {
+		t.Errorf("goes on top of %+v, want the red look on the porch", m.TryOn.Over)
+	}
+	a.c.frameFrom(0, "A's own frame of its try-on", func(flags byte, rgb []byte) bool { return flags&frames.FlagOwn != 0 && warm(rgb) })
+
+	steps := []struct {
+		name   string
+		fields map[string]any
+	}{
+		{"tryon.change", map[string]any{"item": start.Item, "settings": map[string]any{"brightness": 0.5}}},
+		{"tryon.add", map[string]any{"pattern": "solid", "settings": map[string]any{"color": "#0000ff"}, "place": map[string]any{"targets": []string{"shed"}, "except": []string{}}}},
+		{"tryon.change", map[string]any{"item": start.Item, "lifetime": map[string]any{"for": "10 min"}}},
+		{"tryon.drop", map[string]any{"item": start.Item}},
+		{"tryon.clear", nil},
+	}
+	for _, s := range steps {
+		s := a.do(s.name, "", s.fields).must(t)
+		if v := r.a.Stack.Version(); v != version {
+			t.Fatalf("the house stack went from version %d to %d", version, v)
+		}
+		a.mineAt(s.V, "A's mine after the command", func(*Mine) bool { return true })
+	}
+
+	// B saw none of it: no frame of its own, no mine with a try-on, the
+	// porch red in every frame.
+	b.c.mu.Lock()
+	for _, st := range b.c.states {
+		if m := st.msg.Topics.Mine; m != nil && m.TryOn != nil {
+			t.Errorf("B was sent a try-on: %+v", m.TryOn)
+		}
+	}
+	for _, f := range b.c.frames {
+		if f.msg[1]&frames.FlagOwn != 0 || !red(f.msg[frames.HeaderSize:]) {
+			t.Errorf("B was sent flags %d, porch %v", f.msg[1], f.msg[frames.HeaderSize:frames.HeaderSize+3])
+			break
+		}
+	}
+	nb := len(b.c.frames)
+	b.c.mu.Unlock()
+	if nb == 0 {
+		t.Error("B was sent no frames")
+	}
+	if f, _ := r.fakes["yard"].Frame(); !red(f[390*3:]) {
+		t.Errorf("the porch on the fake is %v, want red throughout", f[390*3:390*3+3])
+	}
+	for name, d := range r.fakes {
+		for _, q := range d.Requests() {
+			if q.Method != http.MethodGet || q.PowerOff() {
+				t.Errorf("%s was sent %s %s %s", name, q.Method, q.Path, q.Body)
+			}
+		}
+	}
+	// With its try-on gone, A's "mine" is the house's frames again.
+	a.c.mu.Lock()
+	n := len(a.c.frames)
+	a.c.mu.Unlock()
+	a.c.frameFrom(n, "A's frames as the house again", func(flags byte, rgb []byte) bool { return flags&frames.FlagOwn == 0 && red(rgb) })
+	if r.uiOf().tries.drawn() != 0 {
+		t.Errorf("%d try-ons still drawn", r.uiOf().tries.drawn())
+	}
+}
+
+// Put on puts the try-on's looks on in order, a change in place, and
+// clears the try-on; one undo takes exactly them off and back.
+func TestPutOnInOrderAndOneUndo(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	under := r.push("shed", "#00ff00")
+	other := r.push("yard", "#0000ff")
+	sc := r.screen("")
+	before := r.a.Stack.List()
+
+	sc.do("tryon.start", "", map[string]any{"look": "warm-white", "place": map[string]any{"targets": []string{"porch"}, "except": []string{}}}).must(t)
+	sc.do("tryon.add", "", map[string]any{"look": "glitter"}).must(t)
+	sc.do("tryon.add", "", map[string]any{"edit": under, "settings": map[string]any{"brightness": 0.4}}).must(t)
+	put := sc.do("tryon.put_on", "", nil).must(t)
+	if put.Undo == nil {
+		t.Fatal("Put on left nothing to undo")
+	}
+	got := r.a.Stack.List()
+	if len(got) != 4 || got[0].Preset != "glitter" || got[1].Preset != "warm-white" || got[2].ID != other || got[3].ID != under {
+		t.Fatalf("the house after Put on, top first: %+v", got)
+	}
+	if got[3].Params["brightness"] != 0.4 || got[3].Owner != before[1].Owner {
+		t.Errorf("the change in place: %+v", got[3])
+	}
+	if got[0].Owner != "screen" || got[0].Target != "everything" {
+		t.Errorf("a new look with no place: %+v", got[0])
+	}
+	sc.mineAt(put.V, "the try-on cleared", func(m *Mine) bool { return m.TryOn == nil && m.Undo != nil })
+
+	sc.do("undo", "", nil).must(t)
+	after := r.a.Stack.List()
+	if len(after) != 2 || after[0].ID != other || after[1].ID != under || after[1].Params["brightness"] != nil {
+		t.Fatalf("after one undo: %+v", after)
+	}
+
+	// "Put on, and take everything else off", and its undo.
+	sc.do("tryon.start", "", map[string]any{"look": "warm-white"}).must(t)
+	sc.do("tryon.put_on", "", map[string]any{"only": true}).must(t)
+	if l := r.a.Stack.List(); len(l) != 1 || l[0].Preset != "warm-white" {
+		t.Fatalf("after Put on, only: %+v", l)
+	}
+	sc.do("undo", "", nil).must(t)
+	if l := r.a.Stack.List(); len(l) != 2 || l[0].ID != other || l[1].ID != under {
+		t.Fatalf("after its undo: %+v", l)
+	}
+}
+
+// A try-on ignores the dimmers (decision O2) and says which at 0% would
+// keep it dark; dimmer.raise for the try-on raises just those.
+func TestDimmerRaiseForATryOn(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	sc := r.screen("")
+	sc.do("dimmer.set", "", map[string]any{"zone": "porch", "level": 0}).must(t)
+	sc.do("tryon.start", "", map[string]any{"look": "warm-white", "place": map[string]any{"targets": []string{"porch"}, "except": []string{}}}).must(t)
+	m := sc.mineAt(0, "the porch at 0% in the try-on", func(m *Mine) bool { return m.TryOn != nil && len(m.TryOn.Dark) == 1 })
+	if d := m.TryOn.Dark[0]; d.Zone != "porch" || d.To != 1 {
+		t.Fatalf("dark: %+v", m.TryOn.Dark)
+	}
+	raised := sc.do("dimmer.raise", "", map[string]any{"tryon": true}).must(t)
+	if len(raised.Raised) != 1 || r.level("porch") != 1 {
+		t.Fatalf("raised %+v; porch at %v", raised.Raised, r.level("porch"))
+	}
+	sc.mineAt(raised.V, "nothing dark any more", func(m *Mine) bool { return m.TryOn != nil && len(m.TryOn.Dark) == 0 })
+	sc.do("undo", "", nil).must(t)
+	if r.level("porch") != 0 {
+		t.Errorf("after undo the porch is at %v", r.level("porch"))
+	}
+	sc.do("tryon.clear", "", nil).must(t)
+	sc.do("dimmer.raise", "", map[string]any{"tryon": true}).refused(t, "no_tryon")
+}
+
+// At most eight try-ons are drawn at once. The ninth screen is told, sees
+// the house, and gets its own frames once a place is free.
+func TestEightTryOnsAreDrawn(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	var scs []*screen
+	for i := range maxTryFeeds + 1 {
+		sc := r.screen("")
+		sc.watchMine("mine")
+		sc.do("tryon.start", "", map[string]any{"look": "warm-white", "place": map[string]any{"targets": []string{"porch"}, "except": []string{}}}).must(t)
+		if i < maxTryFeeds {
+			sc.c.frameFrom(0, "an own frame", func(flags byte, _ []byte) bool { return flags&frames.FlagOwn != 0 })
+		}
+		scs = append(scs, sc)
+	}
+	ninth := scs[maxTryFeeds]
+	ninth.mineAt(0, "the ninth told", func(m *Mine) bool { return m.TryOn != nil && m.TryOn.TooMany != "" })
+	if n := r.uiOf().tries.drawn(); n != maxTryFeeds {
+		t.Fatalf("%d drawn, want %d", n, maxTryFeeds)
+	}
+	ninth.c.mu.Lock()
+	for _, f := range ninth.c.frames {
+		if f.msg[1]&frames.FlagOwn != 0 {
+			t.Error("the ninth was sent a frame of its own")
+		}
+	}
+	n := len(ninth.c.frames)
+	ninth.c.mu.Unlock()
+	for _, sc := range scs[:maxTryFeeds] {
+		if m, _ := latest(sc.c, mine); m == nil || m.TryOn == nil || m.TryOn.TooMany != "" {
+			t.Errorf("a screen with a place reads %+v", m)
+		}
+	}
+	scs[0].do("tryon.clear", "", nil).must(t)
+	ninth.mineAt(0, "the ninth no longer told", func(m *Mine) bool { return m.TryOn != nil && m.TryOn.TooMany == "" })
+	ninth.c.frameFrom(n, "the ninth's own frame", func(flags byte, _ []byte) bool { return flags&frames.FlagOwn != 0 })
+	// A screen that stops watching its own frames gives its place up.
+	scs[1].watchMine("house")
+	scs[1].c.until(5*time.Second, "a place given up", func() bool { return r.uiOf().tries.drawn() == maxTryFeeds-1 })
+}
+
+// A try-on survives changes underneath it: a change to a look on the
+// house follows what others do to the rest of that look, and when the
+// look leaves the house it is gone, not drawn, and Put on is refused.
+func TestATryOnSurvivesChangesUnderIt(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	id := r.push("porch", "#ff0000")
+	sc, other := r.screen(""), r.screen("")
+	start := sc.do("tryon.start", "", map[string]any{"edit": id, "settings": map[string]any{"brightness": 0.5}}).must(t)
+	other.do("look.change", "", map[string]any{"look": id, "settings": map[string]any{"color": "#00ff00"}}).must(t)
+	m := sc.mineAt(0, "the other change followed", func(m *Mine) bool {
+		return m.TryOn != nil && m.TryOn.Looks[0].Settings["color"] == "#00ff00"
+	})
+	if l := m.TryOn.Looks[0]; l.Edit != id || l.Settings["brightness"] != 0.5 || l.Brightness != 0.5 {
+		t.Fatalf("the change tried on: %+v", l)
+	}
+	other.do("look.take_off", "", map[string]any{"look": id}).must(t)
+	sc.mineAt(0, "gone", func(m *Mine) bool { return m.TryOn != nil && m.TryOn.Looks[0].Gone })
+	sc.do("tryon.put_on", "", nil).refused(t, "gone")
+	sc.do("tryon.drop", "", map[string]any{"item": start.Item}).must(t)
+	if m, _ := latest(sc.c, mine); m == nil {
+		t.Fatal("no mine")
+	}
+}
+
+// Every try-on command needs a session; a session-less call is refused.
+func TestTryOnNeedsASession(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	for _, name := range []string{"tryon.start", "tryon.add", "tryon.change", "tryon.drop", "tryon.clear", "tryon.put_on"} {
+		r.send(name, CommandRequest{}, nil).refused(t, "needs_session")
+	}
+	sc := r.screen("")
+	sc.do("tryon.start", "", map[string]any{"look": "nope"}).refused(t, "not_found")
+	sc.do("tryon.start", "", map[string]any{"look": "warm-white", "pattern": "solid"}).refused(t, "bad_request")
+	sc.do("tryon.put_on", "", nil).refused(t, "no_tryon")
+	if slices.ContainsFunc(r.log.all(), func(s string) bool { return len(s) > 9 && s[:9] == "level=ERR" }) {
+		t.Errorf("a refusal logged an error:\n%v", r.log.all())
+	}
+}
