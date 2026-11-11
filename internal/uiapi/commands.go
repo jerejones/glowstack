@@ -53,6 +53,9 @@ type command struct {
 	// screen is set for commands that need a session: undo, and the ones
 	// about this screen's own try-on.
 	screen bool
+	// library is set for the library's commands, which write a file and
+	// reload, so they run outside the house transaction (library.go).
+	library bool
 }
 
 // commandTable is every command by name; set in init, since the commands
@@ -74,6 +77,12 @@ func init() {
 		"tryon.drop":      {args: func() any { return &TryOnItem{} }, run: tryOnDrop, screen: true},
 		"tryon.clear":     {args: func() any { return &struct{}{} }, run: tryOnClear, screen: true},
 		"tryon.put_on":    {args: func() any { return &TryOnPutOn{} }, run: tryOnPutOn, screen: true},
+		"looks.save":      {args: func() any { return &LooksSave{} }, run: looksSave, library: true},
+		"looks.rename":    {args: func() any { return &LooksRename{} }, run: looksRename, library: true},
+		"looks.duplicate": {args: func() any { return &LooksDuplicate{} }, run: looksDuplicate, library: true},
+		"looks.delete":    {args: func() any { return &LookID{} }, run: looksDelete, library: true},
+		"looks.favorite":  {args: func() any { return &LooksFavorite{} }, run: looksFavorite, library: true},
+		"looks.restore":   {args: func() any { return &LookID{} }, run: looksRestore, library: true},
 	}
 }
 
@@ -242,21 +251,42 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		(*hold)(name)
 	}
 
+	// A library command, or the undo of one, writes the library and
+	// reloads: not inside the house transaction. Its own guard is checked
+	// just before each write.
+	run, library := cmd.run, cmd.library
+	if name == "undo" {
+		if step := x.s.lastStep(); step != nil && step.library {
+			run, library = libraryUndo, true
+		}
+	}
+	if library {
+		x.group = ""
+		if name == "looks.save" && x.s == nil && args.(*LooksSave).Item != "" {
+			return nil, &ErrorDetail{Code: "needs_session", Text: "A try-on is one screen's own, so saving one of its looks needs that screen's session."}
+		}
+	}
+
 	// 2 and 3. Change the house as one, committed at the deadline or not
 	// at all.
 	var out CommandReply
 	var said *ErrorDetail
-	err := u.app.Change(x.guard, func(h *app.House) error {
-		x.h = h
-		out, said = cmd.run(x, args)
-		if said != nil {
-			return errRefused
-		}
-		if hold := committing.Load(); hold != nil {
-			(*hold)(name)
-		}
-		return nil
-	})
+	var err error
+	if library {
+		out, said = run(x, args)
+	} else {
+		err = u.app.Change(x.guard, func(h *app.House) error {
+			x.h = h
+			out, said = run(x, args)
+			if said != nil {
+				return errRefused
+			}
+			if hold := committing.Load(); hold != nil {
+				(*hold)(name)
+			}
+			return nil
+		})
+	}
 	switch {
 	case said != nil:
 		return nil, said
@@ -277,7 +307,7 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 			x.after()
 		}
 		if !x.noUndo {
-			x.s.addStep(req.Group, x.undo)
+			x.s.addStep(x.group, x.undo)
 		}
 		out.Undo = u.undoText(x.s)
 		u.publishUndo(x.s)

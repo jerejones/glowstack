@@ -201,3 +201,83 @@ func (a *App) PinPreset(by journal.By, id string, pinned bool) (*ReloadResult, e
 	}
 	return res, err
 }
+
+// SavedLook is what the data folder's presets.saved.yaml holds for one
+// look id: its saved version (nil for none, so the config's shows, if
+// there is one) and whether it is pinned to Tonight.
+type SavedLook struct {
+	Preset *config.Preset
+	Pinned bool
+}
+
+// SavedLookOf reads what presets.saved.yaml holds for id.
+func (a *App) SavedLookOf(id string) (SavedLook, error) {
+	a.presetMu.Lock()
+	defer a.presetMu.Unlock()
+	f, _, err := a.readSaved()
+	if err != nil {
+		return SavedLook{}, err
+	}
+	var s SavedLook
+	if i := slices.IndexFunc(f.Presets, func(q config.Preset) bool { return q.ID == id }); i >= 0 {
+		p := f.Presets[i]
+		s.Preset = &p
+	}
+	s.Pinned = f.Pins[id]
+	return s, nil
+}
+
+// SetSavedLook makes presets.saved.yaml hold exactly s for id, as one
+// write and reload, and records it in the history as what, with text. It
+// is the one change the new UI's library commands make (and their undo):
+// a saved version set or taken away, a pin set or cleared. A config look
+// hidden by an older delete is shown again when a version is saved. With
+// freeze, the looks on the house and in previews that show id keep
+// showing it as it was (App.FreezePreset), so the change never alters the
+// lights; without, they follow it (a new name). Nothing is written when
+// the new version doesn't check out.
+func (a *App) SetSavedLook(by journal.By, id string, s SavedLook, freeze bool, what journal.What, text string) (*ReloadResult, error) {
+	if !presetID.MatchString(id) {
+		return nil, fmt.Errorf("%w: id %q: use letters, digits, '.', '_' and '-'", ErrBadPreset, id)
+	}
+	a.presetMu.Lock()
+	defer a.presetMu.Unlock()
+	f, old, err := a.readSaved()
+	if err != nil {
+		return nil, err
+	}
+	v := a.Current()
+	i := slices.IndexFunc(f.Presets, func(q config.Preset) bool { return q.ID == id })
+	if s.Preset != nil {
+		p := *s.Preset
+		p.ID, p.Pos, p.Saved = id, config.Pos{}, false
+		if err := preset.CheckSpec(preset.Expand(p, nil), a.Effects, v.Palettes, v.Layout.Pitch, v.Engine.CheckMapping); err != nil {
+			return nil, fmt.Errorf("%w %s: %v", ErrBadPreset, id, err)
+		}
+		if i >= 0 {
+			f.Presets[i] = p
+		} else {
+			f.Presets = append(f.Presets, p)
+		}
+		f.Hidden = slices.DeleteFunc(f.Hidden, func(h string) bool { return h == id })
+	} else if i >= 0 {
+		f.Presets = slices.Delete(f.Presets, i, i+1)
+	}
+	if s.Pinned {
+		if f.Pins == nil {
+			f.Pins = map[string]bool{}
+		}
+		f.Pins[id] = true
+	} else {
+		delete(f.Pins, id)
+	}
+	var keep []string
+	if freeze {
+		keep = []string{id}
+	}
+	res, err := a.writeSaved(by, f, old, keep...)
+	if err == nil {
+		a.Journal.Record(journal.Entry{By: by, What: what, IDs: []string{id}, Text: text})
+	}
+	return res, err
+}

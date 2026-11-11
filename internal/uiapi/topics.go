@@ -13,7 +13,6 @@ import (
 
 	"github.com/jerejones/glowstack/internal/api"
 	"github.com/jerejones/glowstack/internal/app"
-	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/frames"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/names"
@@ -216,7 +215,11 @@ func (u *ui) library() Library {
 			Favorite: cfg.PresetPins[p.ID], Source: api.SourceConfig}
 		if p.Saved {
 			l.Source = api.SourceSaved
-			l.Shadows = slices.ContainsFunc(cfg.Presets, func(q config.Preset) bool { return q.ID == p.ID && !q.Saved })
+			if orig, ok := configOriginal(cfg, p.ID); ok {
+				l.Shadows = true
+				kept := u.lib.original(p.ID)
+				l.OriginalChanged = kept != "" && kept != presetHash(orig)
+			}
 		}
 		if m, ok := p.Params[render.ParamMapping].(string); ok {
 			l.Travel = m

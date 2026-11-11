@@ -184,7 +184,7 @@ export interface TryOnPutOn {
 export interface LooksSave {
   item?: string;
   look?: string;
-  id?: string;
+  replace?: string;
   name?: string;
 }
 

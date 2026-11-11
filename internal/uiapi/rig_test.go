@@ -49,6 +49,9 @@ type rig struct {
 
 type rigOptions struct {
 	site string // under examples/; "fictional" by default
+	// config is a config folder to use instead of the site's (a copy a
+	// test changes).
+	config string
 	data string // a data folder to use (a restart keeps it); a copy of the site's by default
 	wled bool
 	// fakes sends the frames to fake controllers on loopback, one per
@@ -72,7 +75,11 @@ func newRig(t *testing.T, o rigOptions) *rig {
 	if o.wled {
 		services = append(services, wled.New(wled.Options{Bind: "127.0.0.1:0"}).Service())
 	}
-	opts := app.Options{ConfigDir: filepath.Join(dir, "config"), DataDir: o.data, Services: services, Log: slog.New(r.log)}
+	cfgDir := filepath.Join(dir, "config")
+	if o.config != "" {
+		cfgDir = o.config
+	}
+	opts := app.Options{ConfigDir: cfgDir, DataDir: o.data, Services: services, Log: slog.New(r.log)}
 	if o.fakes {
 		r.fakes = map[string]*fakewled.Device{}
 		var targets []ddp.Target

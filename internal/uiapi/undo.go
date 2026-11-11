@@ -39,6 +39,8 @@ const maxSteps = 20
 type undoStep struct {
 	group string
 	items []undoItem
+	// library is set on a step of library changes (lib items only).
+	library bool
 }
 
 // undoItem is one thing a step changed: a look, or a dimmer (dimmer set).
@@ -56,6 +58,8 @@ type undoItem struct {
 	after *stack.Layer
 
 	dimmer *dimmerItem
+	// lib is a change to the library (library.go).
+	lib *libItem
 }
 
 // fieldChange is one value a step set.
@@ -73,6 +77,9 @@ type dimmerItem struct {
 func (i undoItem) key() string {
 	if i.dimmer != nil {
 		return "dimmer/" + i.dimmer.zone
+	}
+	if i.lib != nil {
+		return "library/" + i.lib.id
 	}
 	return "look/" + i.look
 }
@@ -245,7 +252,7 @@ func (s *session) addStep(group string, items []undoItem) {
 			return
 		}
 	}
-	s.steps = append(s.steps, &undoStep{group: group, items: items})
+	s.steps = append(s.steps, &undoStep{group: group, items: items, library: items[0].lib != nil})
 	if len(s.steps) > maxSteps {
 		s.steps = s.steps[len(s.steps)-maxSteps:]
 	}
@@ -298,6 +305,9 @@ func (u *ui) stepText(step *undoStep) string {
 }
 
 func (u *ui) itemText(it undoItem) string {
+	if it.lib != nil {
+		return libText(it.lib)
+	}
 	if d := it.dimmer; d != nil {
 		return fmt.Sprintf("Set %s back to %s", u.dimmerName(d.zone), percent(d.before))
 	}

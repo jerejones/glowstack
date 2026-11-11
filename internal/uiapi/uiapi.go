@@ -115,6 +115,7 @@ func Mount(opts Options) httpserver.Mount {
 		u.clock = serverClock{start: time.Now(), skew: new(atomic.Int64)}
 		u.hub = newHub(u.buildTopic, func() uint64 { return a.Current().Gen }, u.sessions.source)
 		u.tries = newTryFeeds(u)
+		u.loadLibrary()
 		u.hub.setPrivate(func(s *session) any { return u.mine(s) }, u.sessions.withSockets)
 		u.hub.listen(a)
 		a.OnReload(u.pruneTryOns)
@@ -154,6 +155,8 @@ type ui struct {
 	memory   commandMemory
 	// tries draws the try-ons that are watched (tryfeed.go).
 	tries *tryFeeds
+	// lib is what the app keeps about its library (library.go).
+	lib *library
 }
 
 func (u *ui) register(s *httpserver.Server) {
