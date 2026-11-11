@@ -43,11 +43,17 @@ var Kinds = []Kind{KindScreen, KindAutomation, KindCLI, KindAPI, KindSchedule, K
 
 // By is who made a change. Label is what a person reads ("Command line",
 // the WLED device's name, a screen's name). Session is set for screens
-// only: it is how a screen tells its own changes from another's.
+// only: it is how a screen tells its own changes from another's. It names
+// the session in public, never by the secret that is its credential (the
+// UI writes its screen name and the server's boot). Step, also for
+// screens only, names one step of the screen's undo (a drag of a dimmer,
+// say): the history keeps one entry for a step's changes to the same
+// thing (Record).
 type By struct {
 	Kind    Kind   `json:"kind"`
 	Label   string `json:"label,omitempty"`
 	Session string `json:"session,omitempty"`
+	Step    string `json:"step,omitempty"`
 }
 
 // IsZero reports whether b names no source.
@@ -62,7 +68,8 @@ func (b By) Name() string {
 }
 
 // Is reports whether b and o are the same source: the same kind, and for
-// screens the same session, otherwise the same label.
+// screens the same session, otherwise the same label. The step is not
+// compared.
 func (b By) Is(o By) bool {
 	if b.Kind != o.Kind {
 		return false
@@ -221,6 +228,12 @@ func (j *Journal) OnRecord(fn func(Entry)) {
 
 // Record adds e to the history, filling in Seq (and At, if zero), and
 // returns it as recorded.
+//
+// A change in a step (By.Step) that follows another of the same step, of
+// the same kind and to the same things, replaces it: a drag is one entry,
+// saying where it ended, not one per position on the way. It is recorded
+// as a new change all the same (a new Seq, told to OnRecord), so a reader
+// of the history sees it as it is now and a listener hears every step.
 func (j *Journal) Record(e Entry) Entry {
 	j.mu.Lock()
 	if e.At.IsZero() {
@@ -229,6 +242,11 @@ func (j *Journal) Record(e Entry) Entry {
 	e.IDs = slices.Clone(e.IDs)
 	e.Seq = j.next
 	j.next++
+	if n := len(j.entries); n > 0 && e.By.Step != "" {
+		if last := j.entries[n-1]; last.By == e.By && last.What == e.What && slices.Equal(last.IDs, e.IDs) {
+			j.entries = j.entries[:n-1]
+		}
+	}
 	j.entries = append(j.entries, e)
 	j.trim()
 	fns := slices.Clone(j.onRecord)

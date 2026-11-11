@@ -296,9 +296,60 @@ func (s *Stack) PlaceOf(id string) (Place, bool) {
 	return s.placeOf(i), true
 }
 
+// A Guard is a last check on a change, made with the stack's lock held at
+// the moment the change would be made, after everything else about it was
+// checked. If it returns an error nothing changes, and the change returns
+// that error. The UI's commands use it to refuse a change whose deadline
+// passed while it waited for the lock (decision F3b.10 in
+// docs/architecture.md): a change is never applied late.
+type Guard func() error
+
+// Guarded makes the stack's changes through a Guard.
+type Guarded struct {
+	s *Stack
+	g Guard
+}
+
+// Guarded returns the stack's changes, each checked by g at the moment it
+// is made.
+func (s *Stack) Guarded(g Guard) Guarded { return Guarded{s: s, g: g} }
+
+// Push is Stack.Push, guarded.
+func (g Guarded) Push(by journal.By, l Layer) (Layer, error) { return g.s.push(g.g, by, l) }
+
+// PutBack is Stack.PutBack, guarded.
+func (g Guarded) PutBack(by journal.By, l Layer, p Place) (Layer, error) {
+	return g.s.putBack(g.g, by, l, p)
+}
+
+// Edit is Stack.Edit, guarded.
+func (g Guarded) Edit(by journal.By, id string, fn func(*Layer)) (Layer, error) {
+	return g.s.edit(g.g, by, id, nil, fn)
+}
+
+// EditOwner is Edit that also gives the layer to owner: the one change of
+// a layer that changes who it belongs to. A WLED device's look whose place
+// a screen changes becomes the screen's, and undo gives it back.
+func (g Guarded) EditOwner(by journal.By, id, owner string, fn func(*Layer)) (Layer, error) {
+	return g.s.edit(g.g, by, id, &owner, fn)
+}
+
+// Remove is Stack.Remove, guarded.
+func (g Guarded) Remove(by journal.By, id string) error { return g.s.removeLayer(g.g, by, id) }
+
+// pass runs the guard, if there is one. The lock is held.
+func (g Guard) pass() error {
+	if g == nil {
+		return nil
+	}
+	return g()
+}
+
 // Push puts a new layer on top and returns it with its id, seed and times
 // filled in. A caller-chosen id must be unused.
-func (s *Stack) Push(by journal.By, l Layer) (Layer, error) {
+func (s *Stack) Push(by journal.By, l Layer) (Layer, error) { return s.push(nil, by, l) }
+
+func (s *Stack) push(g Guard, by journal.By, l Layer) (Layer, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.clock.Now()
@@ -329,6 +380,9 @@ func (s *Stack) Push(by journal.By, l Layer) (Layer, error) {
 	if err := s.setFades(e); err != nil {
 		return Layer{}, err
 	}
+	if err := g.pass(); err != nil {
+		return Layer{}, err
+	}
 	s.entries = append(s.entries, e)
 	s.changed(s.event(by, journal.PutOn, now, l))
 	return l, nil
@@ -341,6 +395,10 @@ func (s *Stack) Push(by journal.By, l Layer) (Layer, error) {
 // fewer). If the layer is still fading out it is replaced, and fades in
 // again. Its id must not be live. Undo uses it to take back a take-off.
 func (s *Stack) PutBack(by journal.By, l Layer, p Place) (Layer, error) {
+	return s.putBack(nil, by, l, p)
+}
+
+func (s *Stack) putBack(g Guard, by journal.By, l Layer, p Place) (Layer, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if l.ID == "" {
@@ -363,6 +421,9 @@ func (s *Stack) PutBack(by journal.By, l Layer, p Place) (Layer, error) {
 	}
 	e := &entry{Layer: l, shown: now}
 	if err := s.setFades(e); err != nil {
+		return Layer{}, err
+	}
+	if err := g.pass(); err != nil {
 		return Layer{}, err
 	}
 	// The same layer still fading out gives way to it.
@@ -408,6 +469,11 @@ func (s *Stack) insertAt(p Place) int {
 // event is a take-off, and Edit returns the layer as it was with
 // ErrTakenOff.
 func (s *Stack) Edit(by journal.By, id string, fn func(*Layer)) (Layer, error) {
+	return s.edit(nil, by, id, nil, fn)
+}
+
+// edit is Edit, with a guard, and with a new owner when owner is set.
+func (s *Stack) edit(g Guard, by journal.By, id string, owner *string, fn func(*Layer)) (Layer, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	i := s.find(id)
@@ -423,6 +489,9 @@ func (s *Stack) Edit(by journal.By, id string, fn func(*Layer)) (Layer, error) {
 	}
 	fn(&l)
 	l.ID, l.Owner, l.Seed, l.Created = e.ID, e.Owner, e.Seed, e.Created
+	if owner != nil {
+		l.Owner = *owner
+	}
 	now := s.clock.Now()
 	l.Updated = now
 	l.ChangedBy, l.ChangedAt = by, now
@@ -432,6 +501,9 @@ func (s *Stack) Edit(by journal.By, id string, fn func(*Layer)) (Layer, error) {
 		err = s.check(&l, now)
 	}
 	if errors.Is(err, ErrEmptyPlace) {
+		if err := g.pass(); err != nil {
+			return Layer{}, err
+		}
 		ev := s.event(by, journal.TakeOff, now)
 		ev.Off, ev.Places = []Layer{e.Layer}, []Place{s.placeOf(i)}
 		s.remove(e, now)
@@ -450,6 +522,9 @@ func (s *Stack) Edit(by journal.By, id string, fn func(*Layer)) (Layer, error) {
 	if err := s.setFades(&next); err != nil {
 		return Layer{}, err
 	}
+	if err := g.pass(); err != nil {
+		return Layer{}, err
+	}
 	ev := s.event(by, journal.Change, now, l)
 	ev.Was = []Layer{e.Layer}
 	*e = next
@@ -459,12 +534,17 @@ func (s *Stack) Edit(by journal.By, id string, fn func(*Layer)) (Layer, error) {
 
 // Remove starts a layer's fade-out. It disappears from Get and List at
 // once and from frames when the fade ends.
-func (s *Stack) Remove(by journal.By, id string) error {
+func (s *Stack) Remove(by journal.By, id string) error { return s.removeLayer(nil, by, id) }
+
+func (s *Stack) removeLayer(g Guard, by journal.By, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	i := s.find(id)
 	if i < 0 {
 		return fmt.Errorf("%w: %q", ErrNotFound, id)
+	}
+	if err := g.pass(); err != nil {
+		return err
 	}
 	now := s.clock.Now()
 	ev := s.event(by, journal.TakeOff, now)
