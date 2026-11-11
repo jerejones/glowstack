@@ -61,6 +61,20 @@ export function LightsGate({ shell, children }: { shell: Shell; children: ReactN
 }
 
 /**
+ * LostHere draws what is inside it as the gate draws it while the
+ * connection is lost, when `lost`; otherwise as the gate says. Only /kit
+ * uses it: its walks cut the gate for the kit's controls at once, where a
+ * real lost link takes a round trip to notice and another to restore
+ * (kit.test.mjs proves the real one disables a control). What a control
+ * reads is the same either way: useLights().
+ */
+export function LostHere({ lost, children }: { lost: boolean; children: ReactNode }) {
+  const lights = useLights();
+  const value: Lights = lost ? { live: false, stale: true, reason: `${WORDS.reconnecting} ${WORDS.reconnectingWhy('phone')}` } : lights;
+  return <Gate.Provider value={value}>{children}</Gate.Provider>;
+}
+
+/**
  * GateRegion wraps a route's content (a screen's <main>, a sheet's panel)
  * and gives it the stale treatment while the connection is lost. It reads
  * the gate, so it cannot be drawn outside one, and it marks itself

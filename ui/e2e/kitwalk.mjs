@@ -34,7 +34,7 @@
 // and its icon; further instances of a kind get the basic gestures at their
 // middle. The five test files that use this run side by side.
 
-import { chrome, playwright, socketSwitch, startGlowstack, watch } from './harness.mjs';
+import { chrome, playwright, startGlowstack, watch } from './harness.mjs';
 
 export const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 export const DESK = { viewport: { width: 1440, height: 900 } };
@@ -42,20 +42,32 @@ export const DESK = { viewport: { width: 1440, height: 900 } };
 // The sweep's selector for a control (ui/e2e/sweep/inspect.mjs), as kit.test.mjs uses it.
 const PARTS = 'a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=tab], [role=switch], [role=slider], [role=checkbox], [role=radio], [role=menuitem], [role=option], [role=link], [tabindex]:not([tabindex="-1"])';
 const OPENERS = '[aria-haspopup]:not([aria-haspopup="false"]), [data-opens]';
+// What an opener opens: a sheet, a question, a menu, a tip.
+const OVERLAYS = 'dialog[open], [role=dialog], [role=menu], [role=tooltip]';
 
-/** kitServer starts Glowstack and a browser for one test file; stop() ends both. */
+/**
+ * probe marks where each walked case begins and ends, for an instrument
+ * (the coverage each case reaches, the time it takes); by default it does
+ * nothing. start(label) and end() are awaited around every case.
+ */
+export const probe = { start: async (label) => {}, end: async () => {} };
+
+/**
+ * kitServer starts Glowstack and a browser for one test file; stop() ends
+ * both. Each page runs on Playwright's clock, so what a gesture leaves
+ * behind on a timer (React Aria's delayed click, a held stepper's repeat)
+ * is run by moving the clock (pause), not by waiting for it.
+ */
 export async function kitServer() {
   const pw = playwright();
   if (!pw) return null;
   const gs = await startGlowstack();
   const browser = await chrome(pw);
-  const links = new WeakMap();
   return {
     async open(options) {
       const ctx = await browser.newContext(options);
-      const link = await socketSwitch(ctx);
+      await ctx.clock.install();
       const page = await ctx.newPage();
-      links.set(page, link);
       watch(page);
       await page.goto(gs.url + '/v2/kit', { waitUntil: 'load' });
       await page.locator('main h1').waitFor();
@@ -63,27 +75,83 @@ export async function kitServer() {
       await page.waitForLoadState('networkidle');
       return { ctx, page };
     },
-    /** lose cuts the page's link (the harness's socketSwitch) and waits for the gate to close. */
-    // and makes /kit's waiting form wait ('kit-pending'), so the walks treat waiting as they treat the gate.
+    /**
+     * lose cuts the gate for /kit's controls ('kit-lost', KitPage's
+     * LostHere) and makes its waiting form wait ('kit-pending'), so the
+     * walks treat waiting as they treat the gate. Both are drawn before
+     * the events return. A real lost link reaches the controls through
+     * the same useLights(): kit.test.mjs proves it does.
+     */
     async lose(page) {
-      await links.get(page).down();
-      await page.evaluate(() => dispatchEvent(new CustomEvent('kit-pending', { detail: true })));
-      await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'false' && [...document.querySelectorAll('[data-pends] button')].every((b) => b.hasAttribute('data-pending')));
-    },
-    /** back restores it, ends the wait, and waits for the gate to open. */
-    async back(page) {
-      links.get(page).up();
-      await page.evaluate(() => {
-        dispatchEvent(new CustomEvent('kit-pending', { detail: false }));
-        dispatchEvent(new Event('online'));
+      const drawn = await page.evaluate(() => {
+        dispatchEvent(new CustomEvent('kit-lost', { detail: true }));
+        dispatchEvent(new CustomEvent('kit-pending', { detail: true }));
+        return [...document.querySelectorAll('[data-pends] button')].every((b) => b.hasAttribute('data-pending'));
       });
-      await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true' && ![...document.querySelectorAll('[data-pends] button')].some((b) => b.hasAttribute('data-pending')));
+      if (!drawn) throw new Error('kit: the waiting form did not wait');
+    },
+    /** back restores the gate and ends the wait. */
+    async back(page) {
+      const drawn = await page.evaluate(() => {
+        dispatchEvent(new CustomEvent('kit-pending', { detail: false }));
+        dispatchEvent(new CustomEvent('kit-lost', { detail: false }));
+        return ![...document.querySelectorAll('[data-pends] button')].some((b) => b.hasAttribute('data-pending'));
+      });
+      if (!drawn) throw new Error('kit: the waiting form still waits');
     },
     async stop() {
       await browser.close();
       await gs.stop();
     },
   };
+}
+
+/**
+ * shard has a page walk one shard of /kit's parts: every n-th
+ * representative, from the k-th (parts() marks the others skip). Call it
+ * before the page's parts are read. A walk split across n pages at once
+ * presses each part once, the first of each kind with every gesture, as
+ * one page would.
+ */
+export function shard(page, k, n) {
+  return page.evaluate(([k, n]) => { window.__shard = [k, n]; }, [k, n]);
+}
+
+/**
+ * sharded opens n pages of /kit at once with options, has page k walk
+ * shard k (shard()), runs walk({ page, k }) on each, and resolves to their
+ * results in order. Each page has its own gate and clock, so they walk
+ * side by side; the browser and the server are shared.
+ */
+export async function sharded(server, options, n, walk) {
+  return Promise.all(Array.from({ length: n }, async (_, k) => {
+    const { ctx, page } = await server.open(options);
+    try {
+      await shard(page, k, n);
+      return await walk({ page, k });
+    } finally {
+      await ctx.close();
+    }
+  }));
+}
+
+/** shardOf is the page's shard, [k, n]; [0, 1] for a page that walks everything. */
+export function shardOf(page) {
+  return page.evaluate(() => window.__shard ?? [0, 1]);
+}
+
+/** pause runs what the page has on its timers for ms, on its clock: no time passes. */
+export function pause(page, ms) {
+  return page.clock.runFor(ms);
+}
+
+/** still waits until no finite animation is running (a sheet sliding up), however long it lasts. */
+export function still(page) {
+  return page.evaluate(async () => {
+    await new Promise((ok) => requestAnimationFrame(() => ok()));
+    const finite = document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity);
+    await Promise.all(finite.map((a) => a.finished.catch(() => {})));
+  });
 }
 
 /**
@@ -115,12 +183,44 @@ export async function watchKit(page) {
  * parts marks every control part drawn inside root that is not yet marked,
  * in page order, with data-walk (numbering on from `from`), and gives each
  * its kind, whether it is gated (inside data-gated and not data-stays-live),
- * whether it is disabled now, and its name.
+ * whether it is disabled now, its name, and whether it is the first of its
+ * signature on the page (rep), and the hit regions it is pressed at.
+ *
+ * A part's signature is everything that decides what a gesture on it
+ * does: its kind (the code that handles it), whether it is gated or a
+ * typed number's live field, how many guards it sits in, the layer it is
+ * drawn in (a sheet, a menu, the page), whether it has an
+ * icon away from its middle, and, for the browser's own choice between a
+ * scroll and a press, the touch-action of it, its ancestors and its
+ * descendants, and whether it sits in a scroller of its own or a row that
+ * scrolls sideways. Two parts with one signature take the same paths
+ * through the guard, React Aria and the browser; the walks press the first
+ * of each (the coverage of every case, recorded per case, showed the
+ * others reach nothing more), and check every part for what needs no
+ * gesture: that it disables, and that a part that looks unavailable sits
+ * in an inert guard.
  */
 export async function parts(page, root, from = 0, freshOnly = false) {
   return page.evaluate(([root, sel, from, freshOnly]) => {
     const out = [];
     let i = from;
+    const seen = (window.__signatures ??= new Set());
+    const touch = (e) => {
+      const out = [];
+      for (let n = e; n; n = n.parentElement) {
+        const t = getComputedStyle(n).touchAction;
+        if (t !== 'auto') out.push(t);
+      }
+      return out.join('>');
+    };
+    const scroller = (e, axis) => {
+      for (let n = e.parentElement; n; n = n.parentElement) {
+        const st = getComputedStyle(n);
+        if (axis === 'y' && /(auto|scroll)/.test(st.overflowY) && n.scrollHeight > n.clientHeight + 1) return 'own';
+        if (axis === 'x' && /(auto|scroll)/.test(st.overflowX) && n.scrollWidth > n.clientWidth + 1) return 'row';
+      }
+      return '';
+    };
     for (const scope of document.querySelectorAll(root)) {
       for (const e of scope.querySelectorAll(sel)) {
         if (e.dataset.walk !== undefined || e.closest('dialog:not([open])') || (freshOnly && e.hasAttribute('data-seen'))) continue;
@@ -133,13 +233,36 @@ export async function parts(page, root, from = 0, freshOnly = false) {
         // shared button CSS does not make a submit, an opener or a waiting button an ordinary one
         const does = [e.type === 'submit' && 'submit', e.form?.querySelector('input:not([type=range]), textarea') && 'with a field', (e.hasAttribute('data-opens') || e.hasAttribute('aria-haspopup')) && 'opens', e.hasAttribute('data-pending') && 'waits'].filter(Boolean).join('+');
         const stays = !!e.closest('[data-stays-live]');
+        const kind = `${e.getAttribute('role') ?? e.tagName.toLowerCase()}.${classes}.${does}.${off ? 'off' : 'on'}`;
+        const gated = (!!e.closest('[data-gated]') || !!e.closest('[data-pends]')) && !stays;
+        const field = stays && e.matches('input:not([type=range]), textarea') && !!e.closest('[data-gated]');
+        let guards = 0;
+        for (let n = e.closest('[data-guard]'); n; n = n.parentElement?.closest('[data-guard]')) guards++;
+        const icon = e.querySelector('svg');
+        const ir = icon?.getBoundingClientRect();
+        const layer = e.closest('dialog, [role=dialog], [role=menu], [role=listbox]');
+        const signature = [kind, gated, field, guards, layer ? layer.getAttribute('role') ?? layer.tagName : '', !!ir && ir.width >= 2 && Math.abs(ir.left + ir.width / 2 - (r.left + r.width / 2)) > 8,
+          touch(e), [...e.querySelectorAll('*')].map(touch).filter(Boolean).join(','), scroller(e, 'y'), scroller(e, 'x')].join('|');
+        // Its hit regions differ only where the part under the finger does: a native range (its thumb
+        // or its track), a part with another inside it, or a descendant with a touch-action of its own.
+        // Elsewhere the middle, the edge and the icon are the one part to the guard, React Aria and the
+        // browser alike (the guard judges e.target.closest(PART)).
+        const regions = e.matches('input[type=range], [role=slider]') || e.querySelector(sel) || [...e.querySelectorAll('*')].some((d) => getComputedStyle(d).touchAction !== 'auto') ? [0, 1, 2] : [0];
+        const rep = !seen.has(signature);
+        seen.add(signature);
+        // a page that walks one shard of the parts (shard()) presses every n-th representative
+        const [k, n] = window.__shard ?? [0, 1];
+        const skip = rep && (window.__reps = (window.__reps ?? -1) + 1) % n !== k;
         out.push({
           i,
-          kind: `${e.getAttribute('role') ?? e.tagName.toLowerCase()}.${classes}.${does}.${off ? 'off' : 'on'}`,
-          gated: (!!e.closest('[data-gated]') || !!e.closest('[data-pends]')) && !stays,
+          kind,
+          gated,
           // a typed number's field: it stays live while its Apply waits for the link
-          field: stays && e.matches('input:not([type=range]), textarea') && !!e.closest('[data-gated]'),
+          field,
           off,
+          rep,
+          regions,
+          skip,
           what: `${e.getAttribute('role') ?? e.tagName.toLowerCase()} "${(e.getAttribute('aria-label') || e.textContent || e.id).trim().replace(/\s+/g, ' ').slice(0, 40)}"`,
         });
         i++;
@@ -165,8 +288,9 @@ export async function openState(page, opener, from) {
     await page.keyboard.press('Escape').catch(() => {});
     await opener.evaluate((e) => e.scrollIntoView({ block: 'center' }));
     await opener.click();
-    await page.waitForTimeout(400); // a sheet slides up (--dur-sheet)
+    await still(page); // a sheet slides up (--dur-sheet)
   };
+  const resting = await page.evaluate((sel) => document.querySelectorAll(sel).length, OVERLAYS);
   // what the state adds is what was not on the page before it opened
   await page.evaluate((sel) => { for (const e of document.querySelectorAll(sel)) e.setAttribute('data-seen', ''); }, PARTS);
   await open();
@@ -180,10 +304,14 @@ export async function openState(page, opener, from) {
     await open();
     await parts(page, 'body', from, true);
   };
+  // closed: no more sheets, questions, menus or tips than before it opened, and none on its way out
   const close = async () => {
-    await page.keyboard.press('Escape');
-    await page.waitForTimeout(300);
-    if (await page.locator('dialog[open]').count()) await page.keyboard.press('Escape');
+    const closed = () => page.evaluate(([sel, n]) => document.querySelectorAll(sel).length <= n && !document.querySelector('[data-exiting]'), [OVERLAYS, resting]);
+    for (let i = 0; i < 3 && !(await closed()); i++) {
+      await page.keyboard.press('Escape');
+      await still(page);
+    }
+    await page.waitForFunction(([sel, n]) => document.querySelectorAll(sel).length <= n && !document.querySelector('[data-exiting]'), [OVERLAYS, resting]);
   };
   return { opened, again, close };
 }
@@ -350,12 +478,14 @@ export async function walkScrolls(page, kit, finger, list, problems, full, again
   await prepScrolls(page);
   let walked = 0;
   for (const c of list) {
+    if (!c.rep) continue;
     const first = !full.has(c.kind);
     full.add(c.kind);
+    if (c.skip) continue;
     for (const [name, steps] of first ? [...SCROLLS, SIDEWAYS] : [SCROLLS[0], SIDEWAYS]) {
       const sideways = name === SIDEWAYS[0];
       const plain = name === SCROLLS[0][0] || sideways;
-      for (const at of first ? [0, 1, 2] : [0]) {
+      for (const at of first ? c.regions : [0]) {
         let before = await page.evaluate(([i, at, sw]) => window.__prep(i, at, sw), [c.i, at, sideways]);
         if (!before && again) {
           await again();
@@ -372,6 +502,7 @@ export async function walkScrolls(page, kit, finger, list, problems, full, again
         const across = before.row && before.row.right >= before.row.left ? -1 : 1;
         // a swipe stays on the screen: from a chip near its edge it is shorter
         const reach = sideways ? Math.min(1, (across < 0 ? x - 4 : before.width - 4 - x) / 140) : 1;
+        await probe.start(`scroll ${c.kind} ${c.what} ${name}${REGIONS[at]}`);
         await finger.down(x, y);
         for (const [dx, dy, wait] of steps) {
           if (wait > 16) await page.waitForTimeout(wait);
@@ -380,7 +511,7 @@ export async function walkScrolls(page, kit, finger, list, problems, full, again
         // the finger rests before it lifts, so the scroll does not fling on into the next touch
         await page.waitForTimeout(100);
         await finger.up();
-        await page.waitForTimeout(40);
+        await pause(page, 120); // past React Aria's delayed click, had the touch been a press
         const after = await page.evaluate(() => window.__after());
         await page.evaluate(() => window.__settle());
         const scrolled = sideways ? after.left !== before.row.left : after.top !== before.top;
@@ -391,6 +522,7 @@ export async function walkScrolls(page, kit, finger, list, problems, full, again
           if (!scrolled && mustScroll) problems.push(`${where}: no scroll`);
           if (heard || changed) problems.push(`${where}: ${heard} handler calls, values ${changed ? 'changed' : 'kept'}`);
         } else if (scrolled && (heard || changed)) problems.push(`${where}: scrolled and also ${heard} handler calls, values ${changed ? 'changed' : 'kept'}`);
+        await probe.end();
         walked++;
       }
     }
@@ -409,6 +541,7 @@ export async function walkWheel(page, kit, list, problems, again, within = '') {
   const kept = (v) => v.split('|').slice(2).join('|'); // not what is open: a wheel may close a menu
   let walked = 0;
   for (const c of list) {
+    if (!c.rep || c.skip) continue;
     const el = await part(page, c, again);
     if (!el) continue;
     const before = await el.evaluate((e) => {
@@ -425,6 +558,7 @@ export async function walkWheel(page, kit, list, problems, again, within = '') {
       const r = e.getBoundingClientRect();
       return { x: r.left + r.width / 2, y: r.top + r.height / 2, own: !!sc, top: window.__wsc.scrollTop, room: window.__wsc.scrollHeight - window.__wsc.clientHeight };
     });
+    await probe.start(`wheel ${c.kind} ${c.what}`);
     await page.mouse.move(before.x, before.y);
     const was = { heard: await kit.heard(), values: kept(await kit.values()) };
     await page.mouse.wheel(0, before.top > before.room / 2 ? -240 : 240);
@@ -432,6 +566,7 @@ export async function walkWheel(page, kit, list, problems, again, within = '') {
     const moved = await page.waitForFunction((top) => window.__wsc.scrollTop !== top, before.top, { timeout: 1000 }).then(() => true, () => false);
     if (!moved && (!within || before.own)) problems.push(`${within}${c.what}: the wheel did not scroll`);
     if ((await kit.heard()) !== was.heard || kept(await kit.values()) !== was.values) problems.push(`${within}${c.what}: the wheel changed a value`);
+    await probe.end();
     walked++;
   }
   return walked;
@@ -456,7 +591,7 @@ export function disabledGestures(page, finger) {
       await down(x, y);
       await up();
       await recover();
-      await page.waitForTimeout(250); // past React Aria's delayed fallback click
+      await pause(page, 250); // past React Aria's delayed fallback click
     }, true],
     // Another gesture comes between: the keys reach the control, now enabled, and press Shift on it.
     // It is a gesture of its own, and lends nothing to the press still held.
@@ -476,7 +611,7 @@ export function disabledGestures(page, finger) {
       await page.mouse.move(x, y);
       await page.mouse.down({ button: 'right' });
       await el.evaluate((e) => e.click());
-      await page.waitForTimeout(100);
+      await pause(page, 100);
       await page.mouse.up({ button: 'right' });
     }, false],
     ['dragged, the link back while held, dragged on and released', async (x, y, recover) => {
@@ -511,7 +646,7 @@ function fieldGestures(page) {
       await page.keyboard.press('Backspace');
       await page.keyboard.press('Enter');
       await recover();
-      await page.waitForTimeout(250);
+      await pause(page, 250);
     }],
     ['Enter held, the link back, Enter let go', async (el, recover) => {
       await el.focus();
@@ -596,16 +731,20 @@ export async function walkDisabled(page, server, kit, finger, list, problems, fu
     if (!el) continue;
     const off = await el.evaluate((e) => e.disabled === true || e.getAttribute('aria-disabled') === 'true');
     if (c.gated && !off) problems.push(`${c.what}: still enabled while the link is lost`);
+    if (!c.rep) continue;
     if (c.field) {
+      if (c.skip) continue;
       for (const [name, act] of fieldGestures(page)) {
         el = await part(page, c, again);
         if (!el) break;
         const before = { heard: await kit.heard() };
+        await probe.start(`field ${c.kind} ${c.what} ${name}`);
         await act(el, () => server.back(page));
-        await page.waitForTimeout(120);
+        await pause(page, 120);
         const heard = (await kit.heard()) - before.heard;
         if (heard) problems.push(`${c.what}, ${name}: ${heard} handler calls`);
         if (!(await el.count())) problems.push(`${c.what}, ${name}: its editor closed (it applied)`);
+        await probe.end();
         walked++;
         await blur();
         await server.lose(page);
@@ -615,8 +754,9 @@ export async function walkDisabled(page, server, kit, finger, list, problems, fu
     if (!off) continue;
     const first = !full.has(c.kind);
     full.add(c.kind);
+    if (c.skip) continue;
     for (const [name, act, everywhere] of first ? gestures : gestures.slice(0, 2)) {
-      for (const at of first && everywhere ? [0, 1, 2] : [0]) {
+      for (const at of first && everywhere ? c.regions : [0]) {
         el = await part(page, c, again);
         if (!el) break;
         await el.evaluate((e) => e.scrollIntoView({ block: 'center', inline: 'nearest' }));
@@ -624,11 +764,13 @@ export async function walkDisabled(page, server, kit, finger, list, problems, fu
         if (!point) continue;
         await blur();
         const before = { heard: await kit.heard(), values: await kit.values() };
+        await probe.start(`disabled ${c.kind} ${c.what} ${name}${REGIONS[at]}`);
         await act(point[0], point[1], () => server.back(page), el);
-        await page.waitForTimeout(120);
+        await pause(page, 120);
         const heard = (await kit.heard()) - before.heard;
         const changed = (await kit.values()) !== before.values;
         if (heard || changed) problems.push(`${c.what}, ${name}${REGIONS[at]}: ${heard} handler calls, values ${changed ? 'changed' : 'kept'}`);
+        await probe.end();
         walked++;
         await blur();
         await server.lose(page);
@@ -637,11 +779,14 @@ export async function walkDisabled(page, server, kit, finger, list, problems, fu
   }
   await server.back(page);
   // a press or a key begun on an enabled gated part, cut while held: nothing after the cut
+  const [k, n] = await shardOf(page);
+  let kinds = 0;
   for (const c of list.filter((p) => p.gated && !p.off)) {
     if (full.has(`interrupted ${c.kind}`)) continue;
     full.add(`interrupted ${c.kind}`);
+    if (kinds++ % n !== k) continue;
     for (const [name, act, everywhere] of interruptions(page, finger)) {
-      for (const at of everywhere ? [0, 1, 2] : [0]) {
+      for (const at of everywhere ? c.regions : [0]) {
         const el = await part(page, c, again);
         if (!el) break;
         await el.evaluate((e) => e.scrollIntoView({ block: 'center', inline: 'nearest' }));
@@ -654,11 +799,16 @@ export async function walkDisabled(page, server, kit, finger, list, problems, fu
           await server.lose(page);
           before = { heard: await kit.heard() };
         };
+        await probe.start(`interrupted ${c.kind} ${c.what} ${name}${REGIONS[at]}`);
         const skipped = await act(point[0], point[1], lose, () => server.back(page), el);
-        if (skipped) continue;
-        await page.waitForTimeout(250);
+        if (skipped) {
+          await probe.end();
+          continue;
+        }
+        await pause(page, 250);
         const heard = (await kit.heard()) - before.heard;
         if (heard) problems.push(`${c.what}, ${name}${REGIONS[at]}: ${heard} handler calls after the cut`);
+        await probe.end();
         walked++;
         await blur();
         await page.keyboard.press('Escape'); // a press let through may have opened something
@@ -693,22 +843,24 @@ export async function walkLimits(page, kit, finger, list, problems) {
     });
     if (sibling === null || !(await el.evaluate((e) => e.disabled === true || e.getAttribute('aria-disabled') === 'true'))) continue;
     const other = page.locator(`[data-walk="${sibling}"]`);
-    for (const at of [0, 1, 2]) {
+    for (const at of c.regions) {
       await el.evaluate((e) => e.scrollIntoView({ block: 'center', inline: 'nearest' }));
       const point = (await pointsOf(el))[at];
       if (!point) continue;
       const [x, y] = point;
+      await probe.start(`limit ${c.kind} ${c.what}${REGIONS[at]}`);
       await down(x, y);
       await other.focus();
       await page.keyboard.press('Space');
-      await page.waitForTimeout(100);
+      await pause(page, 100);
       const before = await kit.heard();
       await move(x, y + 80);
       await move(x, y);
       await up();
-      await page.waitForTimeout(250);
+      await pause(page, 250);
       const heard = (await kit.heard()) - before;
       if (heard) problems.push(`${c.what}, pressed while disabled, a sibling cleared it, moved off and back, released${REGIONS[at]}: ${heard} handler calls`);
+      await probe.end();
       walked++;
       // put it back: the part, now enabled, by keyboard
       if (await el.evaluate((e) => !e.disabled && e.getAttribute('aria-disabled') !== 'true')) {
@@ -752,9 +904,9 @@ export async function walkFallback(page, kit, finger, list, problems, within = '
   };
   let walked = 0;
   for (const [name, then] of [
-    ['the right button held on it', async (x, y) => { await mouse('mousePressed', x, y, 'right'); await page.waitForTimeout(300); return () => mouse('mouseReleased', x, y, 'right'); }],
-    ['the left button held on it', async (x, y) => { await mouse('mousePressed', x, y, 'left'); await page.waitForTimeout(300); return async () => { await mouse('mouseMoved', x, y + 200, 'left'); await mouse('mouseReleased', x, y + 200, 'left'); }; }],
-    ['the left button held on it, and a script\'s click', async (x, y) => { await mouse('mousePressed', x, y, 'left'); await apply.evaluate((e) => e.click()); await page.waitForTimeout(100); return async () => { await mouse('mouseMoved', x, y + 200, 'left'); await mouse('mouseReleased', x, y + 200, 'left'); }; }],
+    ['the right button held on it', async (x, y) => { await mouse('mousePressed', x, y, 'right'); await pause(page, 300); return () => mouse('mouseReleased', x, y, 'right'); }],
+    ['the left button held on it', async (x, y) => { await mouse('mousePressed', x, y, 'left'); await pause(page, 300); return async () => { await mouse('mouseMoved', x, y + 200, 'left'); await mouse('mouseReleased', x, y + 200, 'left'); }; }],
+    ['the left button held on it, and a script\'s click', async (x, y) => { await mouse('mousePressed', x, y, 'left'); await apply.evaluate((e) => e.click()); await pause(page, 100); return async () => { await mouse('mouseMoved', x, y + 200, 'left'); await mouse('mouseReleased', x, y + 200, 'left'); }; }],
   ]) {
     if (!(await input.count())) break;
     await input.fill('x');
@@ -762,6 +914,7 @@ export async function walkFallback(page, kit, finger, list, problems, within = '
     const b = await apply.boundingBox();
     const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
     const before = await kit.heard();
+    await probe.start(`fallback ${within}${name}`);
     await tap(x, y);
     await input.fill(valid);
     const release = await then(x, y);
@@ -769,7 +922,106 @@ export async function walkFallback(page, kit, finger, list, problems, within = '
     const open = await input.count();
     await release();
     if (heard || !open) problems.push(`${within}Apply tapped while the number was wrong, the number made right, ${name}: ${heard} handler calls${open ? '' : ', and the editor closed'}`);
+    await probe.end();
     walked++;
   }
   return walked;
+}
+
+/** SHARDS is how many pages a walk is split across: they wait on the browser's real touches, and use little of the machine. */
+export const SHARDS = 6;
+
+/**
+ * walkKitDisabled walks the second property over /kit and every state an
+ * opener opens (touch: a finger, else a mouse), split across SHARDS pages.
+ * The limits (walkLimits) and the delayed clicks (walkFallback) are walked
+ * on the first page alone. Resolves to the problems and the counts.
+ */
+export async function walkKitDisabled(server, options, touch) {
+  const shards = await sharded(server, options, SHARDS, async ({ page, k }) => {
+    const kit = await watchKit(page);
+    const finger = touch ? await fingerOf(page) : null;
+    const problems = [];
+    const full = new Set();
+    const onPage = await parts(page, 'main');
+    // a press begun on a part at its own limit, which a sibling then clears (M13)
+    const limits = k === 0 ? await walkLimits(page, kit, finger, onPage, problems) : 0;
+    let walked = limits + (await walkDisabled(page, server, kit, finger, onPage, problems, full, null));
+    let fallbacks = 0;
+    let next = onPage.length;
+    let states = 0;
+    for (const w of await openersOf(page)) {
+      const { opened, again, close } = await openState(page, page.locator(`[data-walk="${w}"]`), next);
+      next += opened.length;
+      if (!opened.length) continue;
+      states++;
+      // an editor's number, valid, so Apply would apply it if it were let through
+      const field = page.locator(`[data-walk="${opened[0].i}"]`);
+      if (await field.evaluate((e) => e.tagName === 'INPUT' && e.inputMode !== '')) await field.fill(await field.evaluate((e) => (e.inputMode === 'decimal' ? '4.5' : '6')));
+      // React Aria's delayed click for a refused Apply, with a newer press held (M11)
+      const n = k === 0 ? await walkFallback(page, kit, finger, opened, problems, 'in an editor: ') : 0;
+      fallbacks += n;
+      walked += n + (await walkDisabled(page, server, kit, finger, opened, problems, full, again));
+      await close();
+    }
+    return { problems, walked, states, fallbacks, limits };
+  });
+  return {
+    problems: shards.flatMap((s) => s.problems),
+    walked: shards.reduce((n, s) => n + s.walked, 0),
+    states: shards[0].states,
+    fallbacks: shards[0].fallbacks,
+    limits: shards[0].limits,
+  };
+}
+
+/** walkKitScrolls walks touch scrolls over every control part on /kit at 390 px, split across SHARDS pages. */
+export async function walkKitScrolls(server) {
+  const shards = await sharded(server, PHONE, SHARDS, async ({ page }) => {
+    const kit = await watchKit(page);
+    const finger = await fingerOf(page);
+    const problems = [];
+    const onPage = await parts(page, 'main');
+    const walked = await walkScrolls(page, kit, finger, onPage, problems, new Set(), null);
+    return { problems, walked, parts: onPage.length, reps: onPage.filter((c) => c.rep && !c.skip).length };
+  });
+  return {
+    problems: shards.flatMap((s) => s.problems),
+    walked: shards.reduce((n, s) => n + s.walked, 0),
+    parts: shards[0].parts,
+    reps: shards.reduce((n, s) => n + s.reps, 0),
+  };
+}
+
+/**
+ * walkKitStates walks the controls in every state an opener on /kit opens,
+ * split across SHARDS pages: touch scrolls at 390 px (wheel false), or a
+ * mouse wheel over the page and the states at 1440 px (wheel true).
+ */
+export async function walkKitStates(server, wheel) {
+  const shards = await sharded(server, wheel ? DESK : PHONE, SHARDS, async ({ page }) => {
+    const kit = await watchKit(page);
+    const finger = wheel ? null : await fingerOf(page);
+    const problems = [];
+    const full = new Set();
+    const onPage = await parts(page, 'main');
+    let walked = wheel ? await walkWheel(page, kit, onPage, problems, null) : 0;
+    let next = onPage.length;
+    let states = 0;
+    for (const w of await openersOf(page)) {
+      const label = await page.locator(`[data-walk="${w}"]`).evaluate((e) => (e.getAttribute('aria-label') || e.textContent).trim().slice(0, 30));
+      const { opened, again, close } = await openState(page, page.locator(`[data-walk="${w}"]`), next);
+      next += opened.length;
+      if (!opened.length) continue;
+      states++;
+      if (wheel) walked += await walkWheel(page, kit, opened, problems, again, `in what "${label}" opens: `);
+      else {
+        const locked = await page.evaluate(() => !!document.querySelector('[role=menu], [data-rac][role=dialog]') && !document.querySelector('dialog[open]'));
+        walked += await walkScrolls(page, kit, finger, opened, problems, full, again, !locked, `in what "${label}" opens: `);
+      }
+      await close();
+    }
+    return { problems, walked, states };
+  });
+  return { problems: shards.flatMap((s) => s.problems), walked: shards.reduce((n, s) => n + s.walked, 0), states: shards[0].states };
 }

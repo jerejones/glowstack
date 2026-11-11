@@ -15,6 +15,8 @@
 // the rendered page.
 
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
+import { LostHere } from '../app/LightsGate.tsx';
 import { Button, ButtonRow } from './Button.tsx';
 import { IconButton } from './IconButton.tsx';
 import { Icon, ICON_NAMES, TRAVELS } from './Icon.tsx';
@@ -218,7 +220,8 @@ function Waiting() {
   const [pending, setPending] = useState(false);
   const [sent, setSent] = useState(0);
   useEffect(() => {
-    const on = (e: Event) => setPending((e as CustomEvent<boolean>).detail);
+    // drawn before the event returns, so a walk reads the new state at once
+    const on = (e: Event) => flushSync(() => setPending((e as CustomEvent<boolean>).detail));
     addEventListener('kit-pending', on);
     return () => removeEventListener('kit-pending', on);
   }, []);
@@ -904,7 +907,26 @@ function Cards() {
   );
 }
 
+/**
+ * KitPage draws the kit. The walks cut the gate for it with the 'kit-lost'
+ * event (detail true or false), drawn before the event returns, instead of
+ * cutting the page's link (LostHere).
+ */
 export default function KitPage() {
+  const [lost, setLost] = useState(false);
+  useEffect(() => {
+    const on = (e: Event) => flushSync(() => setLost((e as CustomEvent<boolean>).detail));
+    addEventListener('kit-lost', on);
+    return () => removeEventListener('kit-lost', on);
+  }, []);
+  return (
+    <LostHere lost={lost}>
+      <Kit />
+    </LostHere>
+  );
+}
+
+function Kit() {
   return (
     <main className={s.page}>
       <header className={s.head}>
