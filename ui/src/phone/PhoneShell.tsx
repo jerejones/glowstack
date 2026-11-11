@@ -18,6 +18,8 @@ import { closeTo, type Location } from '../app/router.ts';
 import { heading, parentPath, ROUTES, type Match } from '../app/routes.ts';
 import { DeskJob, NotFound, pageKey, pageTitle, Placeholder, usePage, useScreenChange } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
+import { HouseStage } from '../app/HouseStage.tsx';
+import type { Shape as Kind } from '../app/routes.ts';
 import { Icon } from '../kit/Icon.tsx';
 import { WORDS } from '../words.ts';
 import styles from './PhoneShell.module.css';
@@ -27,6 +29,9 @@ import { TabBar } from './TabBar.tsx';
 import { cx } from '../styles/cx.ts';
 
 /** parentMatch is the route a sheet sits over, with the sheet's parameters. */
+/** The live picture of the house, on the screens whose shape has it: Tonight, and Tonight under its sheets. */
+const pictureFor = (shape: Kind) => (shape === 'tonight' ? <HouseStage shell="phone" /> : undefined);
+
 function parentMatch(m: Match): Match | null {
   const route = ROUTES.find((r) => r.path === m.route.parent);
   return route ? { route, params: m.params, query: {} } : null;
@@ -50,11 +55,13 @@ export function PhoneShell({ loc }: { loc: Location }) {
     switch (m.route.phone) {
       case 'tab':
       case 'screen':
-        screen = <Placeholder title={page.heading} shape={m.route.phoneShape} shell="phone" />;
+        screen = <Placeholder title={page.heading} shape={m.route.phoneShape} shell="phone" picture={pictureFor(m.route.phoneShape)} />;
         break;
       case 'sheet': {
         const under = parentMatch(m);
-        screen = under && <Placeholder title={heading(under, 'phone')} shape={under.route.phoneShape} shell="phone" />;
+        screen = under && (
+          <Placeholder title={heading(under, 'phone')} shape={under.route.phoneShape} shell="phone" picture={pictureFor(under.route.phoneShape)} />
+        );
         sheet = (
           <Sheet title={page.heading} onClose={close}>
             <p className={cx(text.m, styles.sheetLine)}>{WORDS.notBuilt}</p>

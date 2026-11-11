@@ -808,10 +808,15 @@ Numbered by slice, so slices built side by side never collide.
      `color-mix()` color, a word with its own background inside a
      paragraph, turned and upside-down words, hidden words (small and dark,
      and over shown ones), words running under a bar at the bottom of a
-     page that scrolls, and motion that stops under reduced motion beside
-     light that does not. Rows: `clean`, `cleanCanvas`, `cleanImage`,
-     `cleanLayer`, `cleanPixels`, `cleanInline`, `cleanRotated`,
-     `cleanHidden`, `cleanBottomBar`, `calm`.
+     page that scrolls, motion that stops under reduced motion beside
+     light that does not, and a tall gallery of controls in every state
+     (words on fills with icons, captions, disabled words, spinners that
+     turn, fills that change with a transition, a chip whose color pulses
+     under its words), measured beside the other rows, which on the GPU
+     read as low contrast before C3. Rows: `clean`, `cleanCanvas`,
+     `cleanImage`, `cleanLayer`, `cleanPixels`, `cleanInline`,
+     `cleanRotated`, `cleanHidden`, `cleanBottomBar`, `calm`,
+     `cleanGallery`.
   2. A page wider than the window it was given is reported at every
      screen where it is wider, including where a touch browser widens its
      layout viewport to the page or shrinks the page to fit, which
@@ -834,8 +839,9 @@ Numbered by slice, so slices built side by side never collide.
      2.9998 to 1), a canvas, a picture, a layer that takes no pointer
      events, a pseudo-element. Only the pixels each line of the text's own
      words covers are read, rounded inward, so a child's background
-     between its runs is not taken for its own. The comparison is before
-     any rounding. Where a touch browser has shrunk the page, the pixels
+     between its runs is not taken for its own, and only from pictures
+     that pass the consistency check of sentence 18. The comparison is
+     before any rounding. Where a touch browser has shrunk the page, the pixels
      are not read: the other screens still report it, and on the shrunk
      screen `measure.js`'s estimate from styles decides. Rows: `contrast`,
      `light`, `runtime`, `mixOpaque`, `gradient`, `gradientEdge`,
@@ -877,6 +883,37 @@ Numbered by slice, so slices built side by side never collide.
       shows content but has not held still in time, are reported
       incomplete, which fails the run. Rows: `delayed`, `empty`,
       `unsettled`.
+  18. Measuring contrast changes nothing a page shows but its words
+      and whatever is drawn in their `color`, whose reading is therefore
+      not evidence (C3.2, its limit): no transition or animation is started, ended, paused,
+      resumed or restarted, whatever state it is in, and each is read as
+      it stands at that moment. The words are hidden and the window is
+      pictured; shown and pictured; hidden and pictured again. A text is
+      read from the last picture only where the pictures followed both
+      changes under its words, a consistency check (C3.1): it catches a
+      picture that lags behind the words, not a fault that keeps the same
+      wrong tile under them while they come and go (F4c.6). One that
+      fails is tried again, up to three times, and then its screen is
+      reported incomplete (which fails the run) and it keeps its style
+      estimate. Words that show in no picture are read only to be
+      reported low: if they read well, the screen is incomplete, unless
+      the window's edge cuts them off, which leaves them unread like
+      words off the window. A transition of the words' own color would be
+      ended by hiding them, so then nothing is changed, the screen is
+      incomplete, and its contrast is judged from styles. White words on
+      a backdrop a transition or an animation is slowly taking from white
+      to black are reported low at every screen, read from the pixels as
+      it stands, and every other state (running, paused, delayed,
+      finished, endless, stopped by reduced motion, on the words' own
+      element) is `ui/e2e/sweep-motion.test.mjs`'s, which also checks that
+      every animation on the page is the same before and after. A
+      backdrop a script repaints every frame is read as it was pictured;
+      words wholly under a layer that takes no pointer events show in no
+      picture, read well, and make the screen incomplete; and the
+      gallery, with its transitions, spinners and pulsing chip, is read
+      clean. On the GPU every page is measured in a browser of its own.
+      Rows: `midAnimation`, `midTransition`, `repainted`, `layeredOver`,
+      `cleanGallery`.
 
   Not in the table, so not guaranteed: a text color the browser gives in
   a form nothing here reads is reported as such (no color has been found
@@ -890,7 +927,9 @@ Numbered by slice, so slices built side by side never collide.
 
   Each sentence was checked by removing what it claims, one change at a
   time, and running its rows: each change turned a row red (F4c review
-  3's audit, listed in the slice's report).
+  3's audit, listed in the slice's report; for sentence 18 and
+  `cleanGallery`, C3's report). `cleanGallery` turns red without the
+  browsers of their own only on the GPU, where the stale tiles are.
 - **F4c.3. How the sweep runs, and what it costs.** Each route is loaded
   once per width in a fresh context, left 2.5 s as `measure.js` does,
   then measured in each of the four settings in place (the root font
@@ -906,10 +945,17 @@ Numbered by slice, so slices built side by side never collide.
   reported); each later one starts from the top of the page or of the
   open modal sheet, and every scroll is put back after it. Eight pages
   are measured at once (half the machine's threads, 2 to 8;
-  `SWEEP_JOBS`), each in its own context, closed before the next starts.
-  Every screen is screenshotted once for its contrast. On the 31 paths
-  of F4c's tip (930 screens) it takes about 97 s on Chromium alone, about
-  3.1 s a route, and grows linearly with routes. It runs
+  `SWEEP_JOBS`), on the GPU each in a browser of its own (C3.1): the
+  sweep is given one browser and starts the others through the launch
+  helper in the same mode, checks that each names the same renderer, and
+  closes them after. In software mode, which has no GPU raster and whose
+  browsers are not multiplied, they share the one browser. Each page has
+  its own context, closed before the next starts.
+  Every screen is screenshotted three times for its contrast (sentence
+  18), and twice more for each further round of the check it needs. On the 31 paths
+  of F4c's tip (930 screens) it took about 97 s on Chromium alone, about
+  3.1 s a route, and grows linearly with routes; C3's report has the
+  cost before and after C3. It runs
   inside `scripts/check.sh`'s end-to-end step, on the large site with its
   twelve standard looks on. For the inner loop, `SWEEP_ROUTES=looks,look/*`
   runs the test on some routes, and `ui/e2e/sweep/cli.mjs URL --routes …`
@@ -984,10 +1030,21 @@ Numbered by slice, so slices built side by side never collide.
   - **Motion a script drives frame by frame,** which is not an animation.
   - **How much a `clip-path` or a mask hides:** a clip path is reported
     whatever it hides; a mask is not seen at all.
+  - **A picture the GPU gets wrong the same way three times.** The
+    consistency check (sentence 18) catches a picture that lags behind
+    the words, but not a compositor that keeps the same wrong tile under
+    them while they come and go. That was
+    seen only with several pages measured at once in one browser, which
+    the sweep no longer does (C3.1); a browser given to the sweep from
+    elsewhere is not checked for other pages.
   - **A layer drawn over the words that takes no pointer events:** the
     test for something drawn over text hit-tests, so such a layer is not
-    seen as a cover, and its pixels are read as if they were behind the
-    words.
+    seen as a cover. Where it hides the words wholly they show in no
+    picture and the screen is incomplete (sentence 18); where it lets
+    them through, its pixels are read as if they were behind the words.
+  - **A backdrop that changes over time** (an animation, a transition, a
+    script) is read at the moment it is pictured, not at its worst
+    (C3.2).
   - **Text clipped by an ancestor's overflow** rather than its own box.
   - **The contrast of text under an open modal sheet or under something
     drawn over it:** its pixels are not read, and its style estimate is
@@ -1043,9 +1100,10 @@ Numbered by slice, so slices built side by side never collide.
   screen (a context that drew nothing fails); with WebGL disabled
   outright, a page that needs it shows its fallback rather than a blank
   frame; and gpu mode on a machine with no GPU (the GPU process off, or
-  Mesa's CPU renderer as the only GL) falls back and says so. Until the
-  house renderer exists the page is a fixture, in one marked block that
-  F4b points at the house.
+  Mesa's CPU renderer as the only GL) falls back and says so. The page
+  is Tonight on the large site (F4b.10): the house draws its light in
+  software, and with WebGL off it is the list of places and a line
+  saying the picture needs WebGL.
 - **C2.4. Screenshots compared with each other come from one mode.**
   Software and GPU rendering differ in antialiasing and rounding, so
   `shots.sh --compare` refuses two sets taken in different modes, or a
@@ -1054,9 +1112,97 @@ Numbered by slice, so slices built side by side never collide.
   taken in the default mode.
 - **C2.5. Browsers may run side by side.** One tool holds one browser
   and opens a fresh context per page, at most eight at once (F4c.3); the
+  sweep, on the GPU, holds up to eight browsers with one page each
+  instead (C3.1); the
   end-to-end files each start their own. Nothing serializes sweeps
   across checkouts: on the GPU two at once finish together in about the
   time of one, for about a quarter more CPU than two alone (C2.2).
+- **C3.1. The sweep's pixels: one page per browser, and a consistency
+  check.**
+  On the GPU, F4c's sweep reported low contrast on honest screens, a
+  different set each run (F6's `/kit`: 19, then 16). The cause: with
+  several pages measured at once in one browser, GPU rasterization on
+  ANGLE's GL-EGL backend sometimes leaves a tile showing what that page
+  drew several changes earlier (an earlier text size or scroll, words
+  not yet hidden, a button's fill missing), and keeps it across
+  pictures. The evidence, on a copy of `/kit` as a static page:
+  - One page at a time, or each page in a browser of its own: no wrong
+    reading, and every text passed the check at the first try.
+  - Two or three pages in one browser: 27 to 55 wrong readings a run.
+    The pictures show a band 256 px tall (one row of tiles) holding the
+    page's earlier layout. Pictured again at once, after two frames and
+    after 500 ms, the same band.
+  - The same, with GPU rasterization turned off by its switch
+    or on ANGLE's Vulkan backend: none. Partial raster off, or
+    out-of-process raster off: as many as before. So it lies in GPU
+    raster (or in capturing it) on GL-EGL, and was seen only with pages
+    sharing one browser. Which part of Chromium, ANGLE or the driver is
+    at fault was not found.
+  - The pages it was seen on all had a running animation (it never
+    showed under reduced motion; `/kit`'s spinners, the gallery's) and
+    inline SVG icons (with the icons removed, none). Those are the
+    conditions observed, not shown to be the only ones.
+  - Pictures taken in sequence cannot catch it: the stuck tile showed
+    the same wrong content in the hidden pictures before and after a
+    sentinel that was drawn correctly over all of it (the sentinel was
+    C3's first check, since replaced; C3.2).
+
+  So the sweep does two things. It never shares a browser between pages
+  measured at once on the GPU: that removes the one condition the fault
+  was seen under, which the evidence supports but does not prove is the
+  only one. And it reads a text's pixels only from pictures that pass a
+  consistency check (F4c.2, sentence 18), so a picture that lags or
+  keeps an older state is reported incomplete, not read; a fault that
+  repeats the same wrong tile in every picture passes the check, and the
+  separate browsers are what keeps that one away. The check uses the
+  words themselves, shown and hidden, since C3.2 allows no other change.
+  The GL flags and the
+  backend are C2's and unchanged. In software mode, which has no GPU
+  raster and was never wrong here, the pages still share one browser;
+  the check is the same in both modes. Not changed here: `shots.sh` still takes several
+  pages at once in one browser, and its pictures may show the same stale
+  tiles on the GPU.
+- **C3.2. The sweep never changes what a page is showing in order to
+  measure it.** Hiding the words to read what is behind them is the one
+  change allowed, and it starts, ends, pauses, resumes or restarts no
+  transition or animation, whatever state each is in: running, paused,
+  delayed, finished, endless, or stopped by reduced motion. C3's first
+  answer paused animations and turned transitions off for its pictures,
+  which ended a transition the page was showing midway and read the
+  backdrop it was heading for (reviews 1 and 2). Hiding the words does
+  change one more thing: whatever the page draws in their `color` (the
+  limit below). Now:
+  - The words' color is overridden (`!important`), which hides an
+    animation of it without touching the animation.
+  - While the texts are marked, their elements' transition durations
+    and delays are 0 s, so hiding or showing the words starts no
+    transition. A duration changes no transition already running, which
+    keeps its own timing. The words are shown again before the
+    durations go back, so that starts none either.
+  - A transition of the words' own color (or fill, shadow or stroke)
+    would be ended by hiding them, so then nothing is changed: the
+    screen is incomplete, judged from styles.
+  - Nothing is held still, so the check uses the words: hidden, shown,
+    hidden (F4c.2, sentence 18). A moving backdrop is read as it stood
+    in the last picture.
+
+  `ui/e2e/sweep-motion.test.mjs` is the test of the rule: for each state,
+  white words that are low only because of what the transition or
+  animation is showing must be reported, and dark ones must not, at 390
+  and 1440 px with and without reduced motion; every animation on the
+  page must be the same object, in the same state, before and after (a
+  paused one at the same time, a running one with the same start). It
+  fails on C3's first answer.
+
+  **The limit (C3 review 3).** The words are hidden by making their
+  `color` transparent (F4c's way, unchanged by C3). That changes anything
+  else drawn in the words' `color`: a background, border, outline, fill or
+  stroke set to `currentColor` on the marked element or inside it. So a
+  backdrop that depends on `currentColor` is misread: it is read with
+  that part gone, so a screen can pass with real low contrast. For such an
+  element the sweep's contrast reading is not evidence; the reviewer
+  judges it by eye or from styles. "Changes nothing but the words" means
+  nothing but the words' `color` and what is drawn in it.
 - **F3b.1. One socket per screen, state and frames on it.** A screen's
   connection is its session (`POST /api/ui/v1/sessions`) and one
   WebSocket (`/api/ui/v1/ws?session=S`): state as text, frames as binary,
@@ -1199,6 +1345,171 @@ Numbered by slice, so slices built side by side never collide.
   the usual schedule; `nudge()` (the page shown again, the device back
   online) abandons a request or a socket that has not answered yet and
   starts at once.
+- **F4b.1. The house renderer is one imperative module, its API frozen.**
+  `ui/src/house/house.ts` is three.js with no React: `createHouse(canvas,
+  options)` returns `setSite(geometry, scene, site)`, `setFrame(rgb,
+  ranges)`, `setStrips(states)`, `setMode(live | tryOn | view)`,
+  `setChosen(place)`, `setHighlight(place)`, `setCamera(name | pose)`,
+  (with `prepare` / `commit` / `release` beside `setSite`, F4b.11),
+  `resetView()`, `resize()`, `pick(x, y)`, `project(points)`,
+  `unproject(x, y, onto)`, `on('pick' | 'hover' | 'camera' | 'key')` and
+  `dispose()`, as plan 3.4 lists them, and adds `setLink(live | frozen |
+  lost)`, `setReducedMotion(on)`, `stats()`, `looks()`, `key()`,
+  `colorAt(pixel)` and `moved`. From here a slice that needs more adds a
+  method and changes none. `setSite` takes the site document's strips,
+  places, cameras and layers beside the light table and the scene,
+  because picking, choosing a place and the states need them. The pure
+  parts are separate modules with `node --test` tests: `geometry.ts`
+  (the light table), `frame.ts` (a frame onto the colors), `states.ts`
+  (the six states and the key), `pick.ts` (tolerances, taps and holds),
+  `camera.ts` (fitting a view, thinning dots).
+- **F4b.2. What is drawn.** One `Points` object holds every light, colored
+  by the frame (3 bytes a light, uploaded once a frame) with a small
+  shader: a lit light is a dot with a glow, an off one a small gray dot,
+  a dead one nothing. Dots are thinned along each strip in powers of two
+  so kept dots stay about 6 px apart on the screen, and the dot standing
+  for a stretch that holds a dead light is left out, so a dead light is
+  always a gap. A strip that is not wired, needs repair or is to be
+  replaced is a one-pixel dashed line (no dots), its dashes measured on
+  the screen when the view moves so they are the same length near and
+  far; a repair or replace strip has a short upright tick at its middle,
+  amber or red; a strip whose controller did not answer its last check
+  has a chain of amber rings around it; in a try-on (`tryOn`) a strip not
+  wired shows faint dots where the try-on lights it. The model's
+  surfaces (only the layers the site document lists, and not hidden) are
+  drawn opaque, roofs lighter than walls, with their edges; everything
+  that is behind them is drawn again at a quarter strength through them.
+  A chosen place has a soft halo and the rest steps back; a place under
+  the pointer a fainter one. Every color is a token read from the
+  canvas's computed style (`--off-dot`, `--blueprint`, `--screen`,
+  `--warn`, `--bad`, `--real`, and `--house-top`, `--house-side`,
+  `--house-edge`, which this slice adds); the config's own layer colors
+  are not used, so the building recedes and the light is the only color.
+- **F4b.3. Drawn only when something changed.** Nothing runs a render
+  loop. A frame that changes a byte, a move of the view, a state, a
+  choice or a resize asks for one animation frame; with nothing changing
+  no animation frame is asked for and nothing is drawn
+  (`ui/e2e/house.test.mjs` counts both). A frame identical to the last is
+  not drawn (the server does not resend one either). Hidden, the page
+  asks for 0 frames a second; a picture that is gone asks for none
+  (`api/feed.ts`). The pixel ratio is capped at 2. Under reduced motion
+  at most one frame in 500 ms is drawn, always the newest. A site's
+  `auto_rotate` is not honored: it would draw every frame forever.
+- **F4b.4. The cost of a frame, counted.** On the large site (27,711
+  lights) a frame uploads 27,711 colors, 83,133 bytes, and is drawn in
+  17 draw calls (a pass per kind of mark and one per layer of the model),
+  never per light or per strip; applying it is one pass over its bytes
+  (about 0.2 ms on this machine, reported by `frame.test.ts`, not
+  asserted). `stats()` counts draws, draw calls, frames given, drawn,
+  identical and ignored, points and bytes uploaded.
+- **F4b.5. The view.** A site's first camera (from and to, or a direction
+  with the distance fitted) frames every light and the model's surfaces,
+  using 92% of the canvas; with no camera, the house from the front, a
+  little to the left and above. Until the view is moved it stays fitted
+  as the canvas resizes. Orbit, pan and zoom are three's `OrbitControls`
+  (zoom toward the pointer; the camera never goes under the ground);
+  with the canvas focused, arrow keys turn it, Shift and an arrow move
+  it, plus and minus zoom and 0 puts it back, and Tab goes on. A person
+  moving it sets `moved`, and "Reset view" appears at the left end of
+  the key line only then; the renderer's own fitting does not count.
+- **F4b.6. A plan is the same renderer, flat.** With a plan and no model
+  (`scene.kind` "plan", `examples/fictional`) the plan drawing is laid
+  at its height as a texture whose own colors are dropped (its ink drawn
+  in `--house-edge`), seen from straight above through an orthographic
+  camera, y down as the drawing is; the view pans and zooms and does not
+  turn. With no positions at all (`none`), and with no WebGL, the places
+  are listed instead with a line saying why (F4b.8).
+- **F4b.7. Picking.** A tap picks the light nearest it within 22 px on a
+  phone or 8 px at a desk (a press that moves 6 px is a drag), and says
+  which strip; of two as near, the one nearer the camera. Holding still
+  for 500 ms picks the same, marked `hold`. The pointer over a strip at
+  a desk says `hover`. Choosing a place without pointing is the list of
+  places, a named control (P1, P5): the renderer's part is
+  `setChosen(place)`, which that list calls.
+- **F4b.8. Where the picture is, and its fallbacks.** `app/HouseStage.tsx`
+  puts the picture on Tonight (and under its sheets) and in the studio,
+  in place of the gray outline in the loading shape. It imports
+  `house/house.ts`, and with it three.js (its own chunk, about 167 kB
+  gzipped), after the page has drawn, so three.js is never in the first
+  load; the gray outline stands until the house is drawn. When no WebGL
+  context is made it lists the places with "The picture of the house
+  needs WebGL, which this browser has turned off.", never a blank frame;
+  the same list stands for a site with no positions or a picture that
+  could not be loaded. The canvas is a named image (`role="img"`) whose
+  name says how to move it and, while the link is lost, when the picture
+  is from.
+- **F4b.11. One place decides what the picture shows** (reviews 1 to 4).
+  Loading the picture waits on the site document, the light table, the
+  scene and its drawing, and the model parsed from it, and a reload or a
+  restart can land during any of them; four reviews each found another
+  interleaving, so the rule is built into the shape:
+  - *Loading touches nothing on screen.* A load fetches and prepares its
+    site off screen: `house.prepare()` parses and builds the model or
+    plan and makes its programs, held by nothing the scene draws.
+  - *One function decides.* `app/loads.ts` starts each load under a
+    token (generation, server boot, a number, newest highest). Every
+    outcome of a load, success or failure (`prepared`, `none`, `failed`,
+    `stale`), goes with its token to `decide`, which alone changes what
+    is shown (the picture, the list of places with why, which frames are
+    drawn) and ignores every outcome whose token is not the newest.
+  - *Attaching is the decision's own step.* The newest load's prepared
+    site is committed (`house.commit()`, synchronous: model, lights,
+    camera and strips at once) in the same step as it is shown; every
+    older load's is released, never attached. `setSite` remains, built
+    from the two, for callers that want both.
+  - *Frames follow the decision.* While a newer load is on its way the
+    picture on screen stays, and no frame arriving after that load began
+    is taken until it is in; then only its generation's.
+  - *Checked two ways.* `loads.test.ts` checks `decide` against an
+    independent model after every single event (show calls, commits,
+    releases, the view and which frames are taken), over every end of
+    two and three overlapping loads (a site prepared, its commit
+    throwing, the site failing, a later step failing, no WebGL, no
+    positions, answered from a later generation), in every order, with
+    generations rising or reset to 0 across new boots, with and without
+    a cancel: 882 and 41,160 orders. It proves the rule's transitions,
+    not pixels. The browser tests check the pixels, including a real
+    parse held past a newer load's start (the served renderer gated
+    after `parseAsync`) and a frame held back under reduced motion past
+    a newer load's start.
+  - *Frames, and when they are decided.* Whether a frame is taken is
+    decided when it arrives: it is taken only if the view on screen takes
+    its generation. A frame taken before a newer load began may still be
+    drawn once, on the picture it was taken for (its colors are already
+    in the buffers when the next animation frame draws them); that frame
+    was true of the lights when it came. Nothing arriving after a newer
+    load began is applied until that load commits, and nothing from an
+    older load survives the newer load's commit: the commit replaces the
+    site, the light buffers and the camera, and drops a frame held back
+    under reduced motion. The rule rests on the behavioral tests and the
+    enumeration above; no source check claims to enforce it.
+
+  The site cache hands an in-flight request only to a caller asking for
+  its own generation and boot, and asks for the site at its generation
+  (`site?gen=N`); a file kept by content version and asked for at another
+  generation is fetched again if the request it shared is refused for
+  its own. A lost WebGL context that comes back draws the picture again,
+  changing or not; the stage stays in the page, hidden, under the list of
+  places, so the renderer keeps its canvas.
+- **F4b.9. The gate.** While the link is Checking the picture is frozen
+  (frames are ignored); while it is Lost it is frozen and gray, glow and
+  color gone, and the reconnecting bar says when it is from. Live again,
+  the newest frame is drawn at once. Nothing in `house/` sends anything;
+  the stage only asks for frames.
+- **F4b.10. Tests, by GL mode.** `ui/e2e/house.test.mjs` runs in the
+  default mode (the GPU) and fails if the house is not drawn there, so
+  the fallback can never pass for the house; it checks every strip's
+  state against the frame and the strips topic (with fake controllers,
+  three never started), the six states apart in grayscale (dots, a
+  one-pixel dashed stroke, a solid tick of two grays, a spread of
+  rings), a `glowctl push` in the first or second frame after it
+  returned, no draws and no animation frame while nothing changes, ten
+  strips picked by tapping at `house.project()` at 390 px and a hold,
+  the canvas's name and keys, the server stopped and started again
+  without a reload, the flat plan, and reduced motion. `gl.test.mjs`
+  (C2.3) checks the house drawn under software WebGL and the list of
+  places with WebGL off. The page's read-only window onto the picture
+  for these tests is `window.glowstack.house()` (`app/houseDiag.ts`).
 
 - **F6.1. Disabled is a reason.** A kit control is disabled by giving
   it the words that say why (`disabled="Nothing is on here"`), never a
@@ -2094,9 +2405,13 @@ map and `/api/v1/` unchanged.
   client's side is `ui/src/api/`: `socket.ts` (the session, the socket,
   reconnecting), `store.ts` (the topics and the connection's status;
   nothing else holds server state), `useTopic.ts` (React's view of it),
-  `connection.ts` (the link as the shells and the gate read it, F4a.6)
-  and `frames.ts` (the frame message). `main.tsx` starts the connection
-  at boot and nudges it when the page is shown or the device is online.
+  `connection.ts` (the link as the shells and the gate read it, F4a.6),
+  `frames.ts` (the frame message) and `feed.ts` (frames from the socket
+  straight to the picture, and the frames the screen asks for, F4b.3).
+  `main.tsx` starts the connection at boot and nudges it when the page
+  is shown or the device is online.
+- **The house** is `ui/src/house/` (three.js, no React; F4b.1 to F4b.10)
+  and `app/HouseStage.tsx`, which puts it on a screen.
 - **Types.** Wire structs are Go, in `internal/uiapi/types.go`; `tsgen`
   writes them to `ui/src/api/types.gen.ts`, which is committed. Change the
   Go and run `go run ./internal/uiapi/tsgen`; never edit or hand-merge the

@@ -1,0 +1,240 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The house's small shaders. Colors arrive as uniforms read from the
+// tokens (house.ts), or as the frame's own RGB; nothing here names a
+// color. Every output is in the page's sRGB as is: these materials do not
+// convert color spaces, so a token reads on the canvas as it does in CSS.
+//
+// Common uniforms: uGray (0 to 1) turns everything to gray, for a house
+// whose connection is lost; uFaint scales the strength of what is drawn,
+// 1 in front and lower for the pass that shows strips through the house.
+
+/**
+ * The lights: one point per light. A sprite is three dots wide, so a lit
+ * light has room for its glow; an off one is a small gray disc. Dots are
+ * thinned to one in every uStride along a strip, and a dot whose stretch
+ * holds a dead light is left out: the gap.
+ */
+export const DOTS_VERTEX = /* glsl */ `
+uniform float uSize;
+uniform float uStride;
+uniform float uTryOn;
+uniform float uAnyChosen;
+uniform float uMarkBit;
+attribute vec3 aColor;
+attribute float aIndex;
+attribute float aNextDead;
+attribute float aKind;
+attribute float aMark;
+varying vec3 vColor;
+varying float vLit;
+varying float vAlpha;
+void main() {
+  bool kept = mod(aIndex, uStride) < 0.5 && aNextDead >= uStride;
+  float lit = step(8.0 / 255.0, max(aColor.r, max(aColor.g, aColor.b)));
+  // aKind: 0 a working strip's light; 1 a strip not wired yet (faint dots
+  // only where a try-on lights it); 2 a strip drawn as a line, never a
+  // dot; 3 a light with no position, never drawn.
+  float alpha;
+  if (uMarkBit > 0.5) {
+    // The halo pass: only lights with that mark, whatever their strip.
+    alpha = aKind > 2.5 ? 0.0 : step(0.5, mod(floor(aMark / uMarkBit), 2.0));
+  } else {
+    alpha = aKind < 0.5 ? 1.0 : (aKind < 1.5 ? 0.66 * uTryOn * lit : 0.0);
+    // With a place chosen, the rest steps back.
+    if (uAnyChosen > 0.5 && mod(aMark, 2.0) < 0.5) alpha *= 0.35;
+  }
+  if (!kept || alpha <= 0.0) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    gl_PointSize = 0.0;
+    return;
+  }
+  vColor = aColor;
+  vLit = lit;
+  vAlpha = alpha;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  gl_PointSize = uSize * 3.0;
+}
+`;
+
+export const DOTS_FRAGMENT = /* glsl */ `
+uniform vec3 uOff;
+uniform float uGray;
+uniform float uFaint;
+uniform float uGlow;
+varying vec3 vColor;
+varying float vLit;
+varying float vAlpha;
+void main() {
+  float d = length(gl_PointCoord - 0.5) * 2.0;
+  vec3 col;
+  float a;
+  if (vLit > 0.5) {
+    float core = 1.0 - smoothstep(0.26, 0.34, d);
+    float glow = exp(-d * d * 7.0) * 0.5 * uGlow * (1.0 - uGray);
+    col = vColor;
+    a = max(core, glow);
+  } else {
+    col = uOff;
+    a = (1.0 - smoothstep(0.25, 0.3, d)) * 0.9;
+  }
+  float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+  col = mix(col, vec3(lum * 0.55), uGray);
+  a *= vAlpha * uFaint;
+  if (a < 0.01) discard;
+  gl_FragColor = vec4(col, a);
+}
+`;
+
+/** A soft disc around each marked light: the chosen place, or the one under the pointer. */
+export const HALO_FRAGMENT = /* glsl */ `
+uniform vec3 uColor;
+uniform float uStrength;
+uniform float uGray;
+varying float vAlpha;
+void main() {
+  float d = length(gl_PointCoord - 0.5) * 2.0;
+  float a = (1.0 - smoothstep(0.55, 1.0, d)) * uStrength * vAlpha * (1.0 - uGray);
+  if (a < 0.005) discard;
+  gl_FragColor = vec4(uColor, a);
+}
+`;
+
+/**
+ * A strip drawn as a line: not wired yet, needs repair, to be replaced.
+ * Dashes are measured along the strip on the screen: aDist is each end's
+ * distance in device pixels (house.ts measures it when the view moves),
+ * and uDash one dash and its gap. A varying is interpolated as if it were
+ * linear in 3-D; one that is linear on the screen is passed times w and
+ * divided by w again, so the dashes stay even along a segment that
+ * recedes.
+ */
+export const DASH_VERTEX = /* glsl */ `
+attribute float aDist;
+attribute vec3 aColor;
+varying float vDistW;
+varying float vW;
+varying vec3 vColor;
+void main() {
+  vColor = aColor;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  vDistW = aDist * gl_Position.w;
+  vW = gl_Position.w;
+}
+`;
+
+export const DASH_FRAGMENT = /* glsl */ `
+uniform float uDash;
+uniform float uGray;
+uniform float uFaint;
+uniform float uAlpha;
+varying float vDistW;
+varying float vW;
+varying vec3 vColor;
+void main() {
+  if (fract(vDistW / vW / uDash) > 0.55) discard;
+  float lum = dot(vColor, vec3(0.2126, 0.7152, 0.0722));
+  gl_FragColor = vec4(mix(vColor, vec3(lum * 0.55), uGray), uAlpha * uFaint);
+}
+`;
+
+/** A mark at one point: the outline's rings (controller not answering), or a tick (repair, replace). */
+export const MARK_VERTEX = /* glsl */ `
+uniform float uSize;
+uniform float uStride;
+attribute vec3 aColor;
+attribute float aIndex;
+varying vec3 vColor;
+void main() {
+  if (mod(aIndex, uStride) > 0.5) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    gl_PointSize = 0.0;
+    return;
+  }
+  vColor = aColor;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  gl_PointSize = uSize;
+}
+`;
+
+/** uShape 0: a ring, the outline drawn as a chain of them; 1: a short upright bar, the tick. */
+export const MARK_FRAGMENT = /* glsl */ `
+uniform float uShape;
+uniform float uGray;
+uniform float uFaint;
+varying vec3 vColor;
+void main() {
+  vec2 c = gl_PointCoord - 0.5;
+  float a;
+  if (uShape < 0.5) {
+    float d = length(c) * 2.0;
+    a = smoothstep(0.62, 0.7, d) * (1.0 - smoothstep(0.86, 0.94, d)) * 0.85;
+  } else {
+    a = step(abs(c.x), 0.11) * step(abs(c.y), 0.48);
+  }
+  a *= uFaint;
+  if (a < 0.01) discard;
+  float lum = dot(vColor, vec3(0.2126, 0.7152, 0.0722));
+  gl_FragColor = vec4(mix(vColor, vec3(lum * 0.55), uGray), a);
+}
+`;
+
+/** The house's surfaces: roofs (facing up) lighter than walls, from two tokens. */
+export const FACE_VERTEX = /* glsl */ `
+varying float vUp;
+void main() {
+  vec3 n = normalize(mat3(modelMatrix) * normal);
+  vUp = abs(n.z);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`;
+
+export const FACE_FRAGMENT = /* glsl */ `
+uniform vec3 uTop;
+uniform vec3 uSide;
+uniform float uGray;
+varying float vUp;
+void main() {
+  vec3 col = mix(uSide, uTop, smoothstep(0.3, 0.8, vUp));
+  float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+  gl_FragColor = vec4(mix(col, vec3(lum), uGray), 1.0);
+}
+`;
+
+/** Lines of the drawing: the house's edges, and a plan's drawing as a mask. */
+export const EDGE_VERTEX = /* glsl */ `
+void main() {
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`;
+
+export const EDGE_FRAGMENT = /* glsl */ `
+uniform vec3 uColor;
+uniform float uAlpha;
+void main() {
+  gl_FragColor = vec4(uColor, uAlpha);
+}
+`;
+
+/** A plan drawing, its own colors dropped: where it has ink, the edge token. */
+export const PLAN_VERTEX = /* glsl */ `
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`;
+
+export const PLAN_FRAGMENT = /* glsl */ `
+uniform sampler2D uMap;
+uniform vec3 uColor;
+uniform float uAlpha;
+varying vec2 vUv;
+void main() {
+  float ink = texture2D(uMap, vUv).a;
+  if (ink < 0.02) discard;
+  gl_FragColor = vec4(uColor, ink * uAlpha);
+}
+`;
