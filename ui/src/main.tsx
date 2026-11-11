@@ -12,6 +12,7 @@ import './styles/base.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { pageAPIBase } from './api/base.ts';
+import { createCommands, type CommandArgs, type Restart, type SendOptions } from './api/commands.ts';
 import { feed } from './api/feed.ts';
 import { connect } from './api/socket.ts';
 import { store } from './api/store.ts';
@@ -29,8 +30,9 @@ function storage(): Storage | null {
   }
 }
 
+const base = pageAPIBase(document);
 const connection = connect({
-  base: pageAPIBase(document),
+  base,
   store,
   device: bootShell(),
   name: '',
@@ -54,8 +56,30 @@ window.addEventListener('pageshow', () => connection.wake());
 document.addEventListener('resume', () => connection.wake());
 window.addEventListener('online', () => connection.nudge());
 
+// The screen's commands (api/commands.ts): each stamped at its press and
+// sent once. The screens that change the lights come in later slices.
+const commands = createCommands({
+  base,
+  storage: storage(),
+  stamp: () => connection.stamp(),
+  session: () => {
+    const s = store.getSnapshot();
+    return { session: s.session, epoch: s.epoch, boot: s.topics.server?.boot ?? '' };
+  },
+});
+
+// A restart of the server ends every command still waiting and every id
+// from before; what the screen was left with is what it says
+// (WORDS.restartedUndo, restartedPending), shown by the screens that send.
+let restart: Restart | null = null;
+store.subscribe(() => {
+  const boot = store.getSnapshot().topics.server?.boot;
+  if (boot) restart = commands.booted(boot) ?? restart;
+});
+
 // For diagnostics and the end-to-end tests: what a command would be
-// stamped with now, and the socket it would go under. Read only.
+// stamped with now, the socket it would go under, and sending one as a
+// control would (the outcome, with the id to send again for "Try again").
 Object.defineProperty(window, 'glowstack', {
   value: Object.freeze({
     stamp: () => connection.stamp(),
@@ -65,6 +89,13 @@ Object.defineProperty(window, 'glowstack', {
     house: () => houseDiag(),
     /** The frames this screen asked for: null for none. */
     frames: () => feed.asked(),
+    restart: () => restart,
+    /** The ids of the looks on the house, sorted. */
+    looksOn: () => (store.getSnapshot().topics.house?.looks ?? []).map((l) => l.id).sort(),
+    send: <N extends keyof CommandArgs>(name: N, args: CommandArgs[N], opts?: SendOptions) => {
+      const sent = commands.send(name, args, opts);
+      return sent.outcome.then((outcome) => ({ id: sent.id, ...outcome }));
+    },
   }),
 });
 

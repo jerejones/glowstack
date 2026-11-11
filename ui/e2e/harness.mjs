@@ -101,10 +101,13 @@ async function freeBlock(n) {
  * as scripts/dev.sh does; without, there is no output. It resolves to
  * { url, stop }.
  */
-export async function startGlowstack(site = SITE, { bin, addr = '127.0.0.1:0', fakes = false } = {}) {
+export async function startGlowstack(site = SITE, opts = {}) {
+  const { bin, fakes = false } = opts;
   const tmp = mkdtempSync(join(tmpdir(), 'glowstack-e2e-'));
-  const data = join(tmp, 'data');
-  if (existsSync(join(site, 'data'))) cpSync(join(site, 'data'), data, { recursive: true });
+  // opts.data reuses a data folder (a restart: it is kept by kill); opts.addr
+  // listens there (the same port again) instead of on a free one.
+  const data = opts.data ?? join(tmp, 'data');
+  if (!opts.data && existsSync(join(site, 'data'))) cpSync(join(site, 'data'), data, { recursive: true });
   let out = ['--output', 'none'];
   let fake = null;
   if (fakes) {
@@ -117,7 +120,7 @@ export async function startGlowstack(site = SITE, { bin, addr = '127.0.0.1:0', f
   }
   const child = spawn(bin ?? binary(tmp), [
     '--config', join(site, 'config'), '--data', data,
-    '--http', addr, ...out, '--wled-bind', 'off',
+    '--http', opts.addr ?? '127.0.0.1:0', ...out, '--wled-bind', 'off',
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
   // Never outlive the test run, even when it is killed mid-way.
   const orphan = () => child.kill('SIGKILL');
@@ -133,7 +136,7 @@ export async function startGlowstack(site = SITE, { bin, addr = '127.0.0.1:0', f
     child.on('exit', (code) => { clearTimeout(timer); fail(new Error(`glowstack exited ${code}:\n${log}`)); });
   });
   const stop = async () => {
-    if (child.exitCode === null) {
+    if (child.exitCode === null && child.signalCode === null) {
       const done = new Promise((ok) => child.once('exit', ok));
       child.kill('SIGINT');
       await done;
@@ -146,7 +149,16 @@ export async function startGlowstack(site = SITE, { bin, addr = '127.0.0.1:0', f
     process.off('exit', orphan);
     rmSync(tmp, { recursive: true, force: true });
   };
-  return { url, stop, log: () => log, pid: child.pid };
+  /** kill stops it at once, as a crash does: nothing is saved on the way out. Its data folder stays. */
+  const kill = async () => {
+    if (child.exitCode === null && child.signalCode === null) {
+      const done = new Promise((ok) => child.once('exit', ok));
+      child.kill('SIGKILL');
+      await done;
+    }
+    process.off('exit', orphan);
+  };
+  return { url, stop, kill, data, log: () => log, pid: child.pid };
 }
 
 let builtCtl;

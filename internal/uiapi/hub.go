@@ -219,6 +219,13 @@ func (h *hub) update() {
 	h.ready = make(chan struct{})
 }
 
+// version is the last v published.
+func (h *hub) version() uint64 {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.v
+}
+
 // waitReady returns a channel closed at the next publish.
 func (h *hub) waitReady() <-chan struct{} {
 	h.mu.Lock()

@@ -96,6 +96,61 @@ export interface CheckReply {
   deadline: number;
 }
 
+export interface CommandRequest {
+  boot?: string;
+  session?: string;
+  epoch?: number;
+  fresh?: Freshness;
+  seq?: number;
+  id?: string;
+  group?: string;
+  confirm?: boolean;
+}
+
+export interface CommandReply {
+  v: number;
+  text: string;
+  ids: string[] | null;
+  skipped?: boolean;
+  undo: string | null;
+  raised?: RaisedDimmer[];
+  also?: LookRef[];
+}
+
+export interface DimmerSet {
+  zone: string;
+  level: number;
+}
+
+export interface LookChange {
+  look: string;
+  settings?: Record<string, unknown>;
+  place?: PlaceSet;
+  add?: string;
+  lifetime?: LifetimeSet;
+}
+
+export interface LookTakeOff {
+  look: string;
+  place?: string;
+}
+
+export interface QuickLight {
+  place: string;
+  color: 'white' | 'dark';
+  for?: string;
+}
+
+export interface ConflictSettle {
+  look: string;
+  keep: 'theirs' | 'mine';
+}
+
+export interface DimmerRaise {
+  look?: string;
+  tryon?: boolean;
+}
+
 export interface WatchMessage {
   type: 'watch';
   topics: string[] | null;
@@ -238,6 +293,29 @@ export interface Change {
   what: string;
   ids: string[] | null;
   text: string;
+}
+
+export interface RaisedDimmer {
+  zone: string;
+  name: string;
+  from: number;
+  to: number;
+}
+
+export interface LookRef {
+  id: string;
+  name: string;
+  place: string;
+}
+
+export interface PlaceSet {
+  targets: string[] | null;
+  except: string[] | null;
+}
+
+export interface LifetimeSet {
+  for?: string;
+  until?: string;
 }
 
 export interface FrameWatch {

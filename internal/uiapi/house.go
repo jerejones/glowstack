@@ -1,0 +1,318 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package uiapi
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"strings"
+	"time"
+
+	"github.com/jerejones/glowstack/internal/engine"
+	"github.com/jerejones/glowstack/internal/journal"
+	"github.com/jerejones/glowstack/internal/stack"
+	"github.com/jerejones/glowstack/internal/units"
+)
+
+// The house's commands (plan 3.2, "Commands", the house family). Each one
+// says in its undo items how to take it back; undo.go applies them.
+
+// dimmerSet is dimmer.set.
+func dimmerSet(x *run, a any) (CommandReply, *ErrorDetail) {
+	d := a.(*DimmerSet)
+	if math.IsNaN(d.Level) || d.Level < 0 || d.Level > 1 {
+		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: fmt.Sprintf("A dimmer's level is 0 to 1, not %v.", d.Level)}
+	}
+	if d.Zone != "" && !x.u.hasZone(d.Zone) {
+		return CommandReply{}, &ErrorDetail{Code: "not_found", Text: "There is no zone " + d.Zone + "."}
+	}
+	ids := []string{d.Zone}
+	if !x.inOrder("dimmer/" + d.Zone) {
+		return CommandReply{Skipped: true, IDs: ids, Text: "A later change to " + x.u.dimmerName(d.Zone) + " was already made."}, nil
+	}
+	from, err := x.h.SetDimmer(x.by, d.Zone, d.Level)
+	if err != nil {
+		return CommandReply{}, refusal(err, "bad_request", err.Error())
+	}
+	if from != d.Level {
+		x.undo = append(x.undo, undoItem{dimmer: &dimmerItem{zone: d.Zone, before: from, after: d.Level}})
+	}
+	return CommandReply{IDs: ids, Text: fmt.Sprintf("%s set %s to %s", x.by.Name(), x.u.dimmerName(d.Zone), percent(d.Level))}, nil
+}
+
+// hasZone reports whether the config has the zone id.
+func (u *ui) hasZone(id string) bool {
+	for _, z := range u.app.Current().Config.Zones {
+		if z.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// errGone refuses a command about a look that is no longer on.
+var errGone = ErrorDetail{Code: "not_found", Text: "That look isn't on any more.", Fix: "Check what the lights show now."}
+
+// lookChange is look.change.
+func lookChange(x *run, a any) (CommandReply, *ErrorDetail) {
+	c := a.(*LookChange)
+	cur, ok := x.h.Stack.Get(c.Look)
+	if !ok {
+		return CommandReply{}, &errGone
+	}
+	if c.Place != nil && c.Add != "" {
+		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "Give a whole place or one to add, not both."}
+	}
+	asked := len(c.Settings) > 0 || c.Place != nil || c.Add != "" || c.Lifetime != nil
+	if !asked {
+		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "Nothing to change was given."}
+	}
+	// Each value keeps its own order: a stale brightness doesn't hold back
+	// a newer color.
+	obj := "look/" + c.Look + "/"
+	settings := map[string]any{}
+	for k, v := range c.Settings {
+		if x.inOrder(obj + "settings/" + k) {
+			settings[k] = v
+		}
+	}
+	place := (c.Place != nil || c.Add != "") && x.inOrder(obj+"place")
+	life := c.Lifetime != nil && x.inOrder(obj+"lifetime")
+	ids := []string{c.Look}
+	if len(settings) == 0 && !place && !life {
+		return CommandReply{Skipped: true, IDs: ids, Text: "A later change to " + x.u.app.LookName(cur) + " was already made."}, nil
+	}
+	var until time.Time
+	if life {
+		var bad *ErrorDetail
+		if until, bad = x.until(c.Lifetime); bad != nil {
+			return CommandReply{}, bad
+		}
+	}
+	eng := x.u.app.Current().Engine
+	if place {
+		next := cur
+		if c.Place != nil {
+			next.SetPlace(c.Place.Targets, c.Place.Except)
+		} else {
+			next.AddArea(c.Add)
+		}
+		if bad := x.u.checkPlace(eng, cur, next, c.Place, c.Add); bad != nil {
+			return CommandReply{}, bad
+		}
+	}
+	edit := func(l *stack.Layer) {
+		for k, v := range settings {
+			if v == nil {
+				delete(l.Params, k)
+			} else {
+				l.Params[k] = v
+			}
+		}
+		if place {
+			if c.Place != nil {
+				l.SetPlace(c.Place.Targets, c.Place.Except)
+			} else {
+				l.AddArea(c.Add)
+			}
+			litFirst(eng, l)
+		}
+		if life {
+			l.Lifetime = stack.Lifetime{Until: until}
+		}
+	}
+	return x.edit(cur, place, edit)
+}
+
+// lookTakeOff is look.take_off.
+func lookTakeOff(x *run, a any) (CommandReply, *ErrorDetail) {
+	c := a.(*LookTakeOff)
+	cur, ok := x.h.Stack.Get(c.Look)
+	if !ok {
+		return CommandReply{}, &errGone
+	}
+	if c.Place == "" {
+		was, err := x.h.Stack.Remove(x.by, c.Look)
+		if err != nil {
+			return CommandReply{}, x.refused(err)
+		}
+		x.undo = append(x.undo, tookOff(was))
+		return CommandReply{IDs: []string{c.Look}, Text: x.u.app.StackText(x.by, journal.TakeOff, was.Layer)}, nil
+	}
+	// "Take it off, just here": the place joins except, so what is
+	// underneath shows there. Taking a look off a place it isn't on would
+	// be stored all the same, so it is refused (decision E0.9).
+	eng := x.u.app.Current().Engine
+	on, _, err := eng.Showing(&cur, c.Place)
+	if err != nil {
+		return CommandReply{}, &ErrorDetail{Code: "not_found", Text: "There is no place " + c.Place + "."}
+	}
+	if on == 0 {
+		return CommandReply{}, &ErrorDetail{Code: "not_here", Text: fmt.Sprintf("%s isn't on %s.", x.u.app.LookName(cur), x.u.app.PlaceWord(c.Place))}
+	}
+	return x.edit(cur, true, func(l *stack.Layer) {
+		l.TakeOffArea(c.Place)
+		litFirst(eng, l)
+	})
+}
+
+// quickLight is quick_light.
+func quickLight(x *run, a any) (CommandReply, *ErrorDetail) {
+	c := a.(*QuickLight)
+	colors := map[string]struct{ name, hex string }{"white": {"White", "#ffffff"}, "dark": {"Dark", "#000000"}}
+	col, ok := colors[c.Color]
+	if !ok {
+		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "A quick light is white or dark, not " + c.Color + "."}
+	}
+	if _, ok := x.u.app.Current().Layout.Area(c.Place); !ok || c.Place == "" {
+		return CommandReply{}, &ErrorDetail{Code: "not_found", Text: "There is no place " + c.Place + "."}
+	}
+	l := stack.Layer{Name: col.name, Owner: ownerOf(x.by), Target: c.Place, Effect: "solid", Params: map[string]any{"color": col.hex}}
+	if c.For != "" {
+		d, err := units.ParseDuration(c.For)
+		if err != nil || d <= 0 {
+			return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "How long is " + c.For + "? Say, for example, 10 min."}
+		}
+		l.Lifetime.For = d
+	}
+	put, err := x.h.Stack.Push(x.by, l)
+	if err != nil {
+		return CommandReply{}, x.refused(err)
+	}
+	x.undo = append(x.undo, putOn(put))
+	return CommandReply{IDs: []string{put.ID}, Text: x.u.app.StackText(x.by, journal.PutOn, put)}, nil
+}
+
+// edit changes the look cur with fn, as one change of the stack, and
+// records how to take it back. A change of place hands a WLED device's
+// look to whoever changed it (plan 3.2, "Who owns a look"); a change of its
+// settings or brightness keeps its owner. An edit that leaves the place
+// empty takes the look off (stack.ErrTakenOff), and undo puts it back.
+func (x *run) edit(cur stack.Layer, place bool, fn func(*stack.Layer)) (CommandReply, *ErrorDetail) {
+	var (
+		l   stack.Layer
+		was stack.Was
+		err error
+	)
+	if place && strings.HasPrefix(cur.Owner, stack.OwnerWLEDPrefix) {
+		l, was, err = x.h.Stack.EditOwner(x.by, cur.ID, ownerOf(x.by), fn)
+	} else {
+		l, was, err = x.h.Stack.Edit(x.by, cur.ID, fn)
+	}
+	ids := []string{cur.ID}
+	switch {
+	case errors.Is(err, stack.ErrTakenOff):
+		x.undo = append(x.undo, tookOff(was))
+		return CommandReply{IDs: ids, Text: x.u.app.StackText(x.by, journal.TakeOff, was.Layer)}, nil
+	case err != nil:
+		return CommandReply{}, x.refused(err)
+	}
+	x.undo = append(x.undo, edited(was.Layer, l))
+	return CommandReply{IDs: ids, Text: x.u.app.ChangeText(x.by, was.Layer, l)}, nil
+}
+
+// refused is a change's error as the person reads it.
+func (x *run) refused(err error) *ErrorDetail {
+	if errors.Is(err, stack.ErrNotFound) {
+		return &errGone
+	}
+	return refusal(err, "bad_request", "That can't be done: "+err.Error()+".")
+}
+
+// until is when a look with lifetime lt takes itself off: zero for never.
+func (x *run) until(lt *LifetimeSet) (time.Time, *ErrorDetail) {
+	switch {
+	case lt.For != "" && lt.Until != nil:
+		return time.Time{}, &ErrorDetail{Code: "bad_request", Text: "Give how long or until when, not both."}
+	case lt.Until != nil:
+		return *lt.Until, nil
+	case lt.For != "":
+		d, err := units.ParseDuration(lt.For)
+		if err != nil || d <= 0 {
+			return time.Time{}, &ErrorDetail{Code: "bad_request", Text: "How long is " + lt.For + "? Say, for example, 10 min."}
+		}
+		// In a change, how long counts from now, not from when it went on.
+		return x.u.app.Clock.Now().Add(time.Duration(d)), nil
+	}
+	return time.Time{}, nil
+}
+
+// checkPlace refuses a new place for a look that would light nothing where
+// the person asked for it (decision E0.9): a target that shows none of its
+// lights, because it is inside a place the look was taken off ("except
+// always wins"). next is cur with the new place; set or add is what was
+// asked.
+func (u *ui) checkPlace(eng *engine.Engine, cur, next stack.Layer, set *PlaceSet, add string) *ErrorDetail {
+	asked := []string{add}
+	if set != nil {
+		asked = set.Targets
+	}
+	look := u.app.LookName(cur)
+	for _, id := range asked {
+		on, _, err := eng.Showing(&next, id)
+		if err != nil {
+			return &ErrorDetail{Code: "not_found", Text: "There is no place " + id + "."}
+		}
+		if on > 0 {
+			continue
+		}
+		var under []string
+		for _, ex := range next.Except {
+			if ex != id && u.overlaps(ex, id) {
+				under = append(under, u.app.PlaceWord(ex))
+			}
+		}
+		text := fmt.Sprintf("%s would show nothing on %s.", look, u.app.PlaceWord(id))
+		fix := ""
+		if len(under) > 0 {
+			text = fmt.Sprintf("%s is part of %s, which %s was taken off, so it would show nothing there.", u.app.PlaceWord(id), strings.Join(under, " and "), look)
+			fix = "Put it back on " + strings.Join(under, " and ") + " instead."
+		}
+		return &ErrorDetail{Code: "lights_nothing", Text: text, Fix: fix}
+	}
+	return nil
+}
+
+// overlaps reports whether two areas share a light.
+func (u *ui) overlaps(a, b string) bool {
+	lay := u.app.Current().Layout
+	x, ok1 := lay.Area(a)
+	y, ok2 := lay.Area(b)
+	if !ok1 || !ok2 {
+		return false
+	}
+	in := make(map[int32]bool, len(x.Pixels))
+	for _, p := range x.Pixels {
+		in[p] = true
+	}
+	for _, p := range y.Pixels {
+		if in[p] {
+			return true
+		}
+	}
+	return false
+}
+
+// litFirst puts the targets a look still lights first (decision E0.9), so
+// its target, its default travel and every old reader name a place it is
+// on.
+func litFirst(eng *engine.Engine, l *stack.Layer) {
+	if order, err := eng.LitFirst(l); err == nil {
+		l.SetPlace(order, l.Except)
+	}
+}
+
+// ownerOf is who a look a source puts on, or takes from a WLED device,
+// belongs to.
+func ownerOf(by journal.By) string {
+	switch by.Kind {
+	case journal.KindScreen:
+		return stack.OwnerScreen
+	case journal.KindCLI:
+		return stack.OwnerCLI
+	}
+	return stack.OwnerAPI
+}

@@ -43,7 +43,10 @@ type levels struct {
 	// saved in DimmersFile.
 	setters     map[string]Setter
 	setterSaver *storage.Saver
-	onChange    []func(BrightnessEvent)
+	// lit is each dimmer's level before it was last set to 0, by zone id
+	// ("" is the whole house); saved in DimmersFile.
+	lit      map[string]float64
+	onChange []func(BrightnessEvent)
 }
 
 // DimmersFile records who set each dimmer and when, beside LevelsFile
@@ -64,6 +67,9 @@ type dimmersFile struct {
 	Schema int               `json:"schema"`
 	Master *Setter           `json:"master,omitempty"`
 	Zones  map[string]Setter `json:"zones,omitempty"`
+	// Lit is each dimmer's level before it was last set to 0 (LastLit), by
+	// zone id; "" is the whole house.
+	Lit map[string]float64 `json:"lit,omitempty"`
 }
 
 // BrightnessEvent is a change of the whole-house or a zone's brightness.
@@ -102,6 +108,7 @@ func (a *App) loadLevels() error {
 	lv.saver = storage.NewSaver(SaveInterval, a.saveLevels,
 		func(err error) { a.Log.Error("saving brightness", "err", err) })
 	lv.setters = map[string]Setter{}
+	lv.lit = map[string]float64{}
 	lv.setterSaver = storage.NewSaver(SaveInterval, a.saveDimmers,
 		func(err error) { a.Log.Error("saving who set the dimmers", "err", err) })
 	data, err := a.Store.Read(LevelsFile)
@@ -173,11 +180,16 @@ func (a *App) loadDimmers() {
 			lv.setters[z] = s
 		}
 	}
+	for z, v := range f.Lit {
+		if validLevel(v) == nil && v > 0 && (z == "" || hasZone(a.Config, z)) {
+			lv.lit[z] = v
+		}
+	}
 }
 
 func (a *App) saveDimmers() error {
 	a.levels.mu.Lock()
-	f := dimmersFile{Schema: 1, Zones: map[string]Setter{}}
+	f := dimmersFile{Schema: 1, Zones: map[string]Setter{}, Lit: maps.Clone(a.levels.lit)}
 	for z, s := range a.levels.setters {
 		if z == "" {
 			f.Master = &s
@@ -202,24 +214,56 @@ func (a *App) OnBrightness(fn func(BrightnessEvent)) {
 	a.levels.mu.Unlock()
 }
 
-// setLevel records a change made with lv.mu held, then unlocks and tells
-// the listeners.
-func (a *App) setLevel(by journal.By, zone string, from, to float64) {
+// setLevelLocked sets one dimmer's level with lv.mu held, and returns the
+// level it had and the change to tell, nil when it already had that level.
+func (a *App) setLevelLocked(by journal.By, zone string, to float64) (float64, *BrightnessEvent) {
 	lv := &a.levels
+	from := lv.master
+	if zone != "" {
+		var ok bool
+		if from, ok = lv.zones[zone]; !ok {
+			from = 1
+		}
+	}
+	switch {
+	case zone == "":
+		lv.master = to
+	case to == 1:
+		delete(lv.zones, zone)
+	default:
+		lv.zones[zone] = to
+	}
 	lv.version++
 	if from == to {
-		lv.mu.Unlock()
-		lv.saver.Trigger()
-		return
+		return from, nil
 	}
-	ev := BrightnessEvent{By: by, At: a.Clock.Now(), Zone: zone, From: from, To: to}
+	if to == 0 && from > 0 {
+		lv.lit[zone] = from
+	}
+	ev := &BrightnessEvent{By: by, At: a.Clock.Now(), Zone: zone, From: from, To: to}
 	lv.setters[zone] = Setter{By: by, At: ev.At, Level: to}
+	return from, ev
+}
+
+// levelsSet unlocks lv.mu after changes made with it held, saves, and
+// tells the listeners of each change.
+func (a *App) levelsSet(evs ...*BrightnessEvent) {
+	lv := &a.levels
 	fns := slices.Clone(lv.onChange)
 	lv.mu.Unlock()
 	lv.saver.Trigger()
-	lv.setterSaver.Trigger()
-	for _, fn := range fns {
-		fn(ev)
+	changed := false
+	for _, ev := range evs {
+		if ev == nil {
+			continue
+		}
+		changed = true
+		for _, fn := range fns {
+			fn(*ev)
+		}
+	}
+	if changed {
+		lv.setterSaver.Trigger()
 	}
 }
 
@@ -276,37 +320,66 @@ func (a *App) Brightness() Brightness {
 // SetMaster sets the global master brightness (the whole-house dimmer),
 // 0–1, as by.
 func (a *App) SetMaster(by journal.By, v float64) error {
-	if err := validLevel(v); err != nil {
-		return err
-	}
-	a.levels.mu.Lock()
-	from := a.levels.master
-	a.levels.master = v
-	a.setLevel(by, "", from, v)
-	return nil
+	_, err := a.SetDimmers(by, []DimmerChange{{Level: v}}, nil)
+	return err
 }
 
 // SetZoneBrightness sets a zone's brightness (its WLED device's `bri`),
 // 0–1, as by.
 func (a *App) SetZoneBrightness(by journal.By, zone string, v float64) error {
-	if err := validLevel(v); err != nil {
-		return err
-	}
-	if !hasZone(a.Current().Config, zone) {
+	if zone == "" {
 		return fmt.Errorf("no zone %q", zone)
 	}
+	_, err := a.SetDimmers(by, []DimmerChange{{Zone: zone, Level: v}}, nil)
+	return err
+}
+
+// DimmerChange is one dimmer to set: a zone, or the whole house ("").
+type DimmerChange struct {
+	Zone  string
+	Level float64
+}
+
+// SetDimmers sets several dimmers at once, as by: all of them or, if any
+// is not valid or guard refuses, none. guard (nil for none) is checked
+// with the dimmers' lock held, at the moment the levels change, so a
+// command whose deadline passed while it waited for the lock changes
+// nothing (decision F3b.10). Each dimmer that changed is told to the
+// listeners as its own change. It returns the level each had before.
+func (a *App) SetDimmers(by journal.By, changes []DimmerChange, guard func() error) (from []float64, err error) {
+	cfg := a.Current().Config
+	for _, c := range changes {
+		if err := validLevel(c.Level); err != nil {
+			return nil, err
+		}
+		if c.Zone != "" && !hasZone(cfg, c.Zone) {
+			return nil, fmt.Errorf("no zone %q", c.Zone)
+		}
+	}
 	a.levels.mu.Lock()
-	from, ok := a.levels.zones[zone]
-	if !ok {
-		from = 1
+	if guard != nil {
+		if err := guard(); err != nil {
+			a.levels.mu.Unlock()
+			return nil, err
+		}
 	}
-	if v == 1 {
-		delete(a.levels.zones, zone)
-	} else {
-		a.levels.zones[zone] = v
+	from = make([]float64, len(changes))
+	evs := make([]*BrightnessEvent, len(changes))
+	for i, c := range changes {
+		from[i], evs[i] = a.setLevelLocked(by, c.Zone, c.Level)
 	}
-	a.setLevel(by, zone, from, v)
-	return nil
+	a.levelsSet(evs...)
+	return from, nil
+}
+
+// LastLit is the level a dimmer (a zone, or "" for the whole house) had
+// before it was last set to 0, and false if it has not been at 0 since that
+// was recorded. Raising a dimmer that hides a look goes back to it.
+func (a *App) LastLit(zone string) (float64, bool) {
+	a.levels.mu.Lock()
+	defer a.levels.mu.Unlock()
+	v, ok := a.levels.lit[zone]
+	return v, ok
 }
 
 // applyLevels sets comp's master and per-pixel gain from the brightness

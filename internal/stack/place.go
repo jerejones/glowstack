@@ -95,6 +95,9 @@ func (l *Layer) AddArea(area string) {
 	l.SetPlace(targets, except)
 }
 
+// SamePlace reports whether two layers are on the same place, as stored.
+func SamePlace(a, b Layer) bool { return samePlace(a, b) }
+
 // samePlace reports whether two layers are on the same place, as stored.
 func samePlace(a, b Layer) bool {
 	return a.Target == b.Target && slices.Equal(a.Targets, b.Targets) && slices.Equal(a.Except, b.Except)

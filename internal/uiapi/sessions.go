@@ -54,15 +54,26 @@ type session struct {
 	// with the same id take turns.
 	bind sync.Mutex
 
-	// The command gate: replies remembered by id (oldest first in ids),
-	// and the last seq applied per object.
-	replies map[string][]byte
-	ids     []string
-	applied map[string]uint64
+	// The commands' records (memory.go): what each id answered, the ids
+	// oldest first, and the seq below which an id no longer recorded is
+	// too old to run; and the last seq applied per value. applied and
+	// steps are the command lock's (ui.commands).
+	records  map[string]commandRecord
+	ids      []string
+	lowWater uint64
+	gone     map[string]bool // session-less only: ids evicted this boot
+	goneIDs  []string
+	applied  map[string]uint64
+
+	// tag names the session in the history and state.json: its public
+	// name and the server's instance, never its id (journal.By.Session).
+	tag string
+	// steps is this screen's undo, oldest first (undo.go).
+	steps []*undoStep
 }
 
-// By is who the session is, for journal entries.
-func (s *session) by() journal.By { return journal.Screen(s.id, s.label) }
+// by is who the session is, for journal entries.
+func (s *session) by() journal.By { return journal.Screen(s.tag, s.label) }
 
 // sessions is every session, by id.
 type sessions struct {
@@ -72,10 +83,17 @@ type sessions struct {
 	screens map[string]*session // by public name
 	next    int                 // the last screen number given
 	open    int                 // sockets open
+	// instance tells this server's screen names from an earlier run's,
+	// which restart from s1, in what the history and state.json keep.
+	instance string
+	// anon keeps the records of commands sent with no session (the
+	// session-less form): only its records are used.
+	anon *session
 }
 
 func newSessions(now func() time.Time) *sessions {
-	return &sessions{now: now, byID: map[string]*session{}, screens: map[string]*session{}}
+	return &sessions{now: now, byID: map[string]*session{}, screens: map[string]*session{}, instance: newBoot(),
+		anon: &session{records: map[string]commandRecord{}, applied: map[string]uint64{}}}
 }
 
 // create makes a new session for a screen of this kind and name.
@@ -94,9 +112,10 @@ func (t *sessions) createLocked(device, name string) *session {
 		device:   clip(device, maxDevice),
 		name:     clip(name, maxName),
 		lastSeen: t.now(),
-		replies:  map[string][]byte{},
+		records:  map[string]commandRecord{},
 		applied:  map[string]uint64{},
 	}
+	s.tag = s.screen + "@" + t.instance
 	s.label = s.name
 	if s.label == "" {
 		s.number = t.freeNumberLocked(s.device)
@@ -250,13 +269,14 @@ func (t *sessions) connected() []ScreenInfo {
 	return list
 }
 
-// source is the wire form of who made a change. A screen's session id is
-// never sent: it is the screen's public name, if the session is known.
+// source is the wire form of who made a change. A screen is named by its
+// public name, if it is a screen of this server's run that is still known;
+// its session id is never recorded or sent.
 func (t *sessions) source(b journal.By) Source {
 	out := Source{Kind: string(b.Kind), Label: b.Name()}
-	if b.Kind == journal.KindScreen && b.Session != "" {
+	if screen, instance, ok := strings.Cut(b.Session, "@"); b.Kind == journal.KindScreen && ok && instance == t.instance {
 		t.mu.Lock()
-		if s := t.byID[b.Session]; s != nil {
+		if s := t.screens[screen]; s != nil {
 			out.Screen = s.screen
 		}
 		t.mu.Unlock()
@@ -306,8 +326,12 @@ const (
 func (t *sessions) admit(s *session, epoch uint64, id string, f Freshness, now int64) (reply []byte, deadline int64, refused *ErrorDetail) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if r, ok := s.replies[id]; ok && id != "" {
-		return r, 0, nil
+	return t.admitLocked(s, epoch, id, f, now)
+}
+
+func (t *sessions) admitLocked(s *session, epoch uint64, id string, f Freshness, now int64) (reply []byte, deadline int64, refused *ErrorDetail) {
+	if r, ok := s.records[id]; ok && id != "" {
+		return r.reply, 0, nil
 	}
 	if t.byID[s.id] != s {
 		return nil, 0, &errNoSession
@@ -334,24 +358,10 @@ func late(f Freshness, now int64) bool {
 	return false
 }
 
-// remember keeps the reply to a command that took effect, under its id.
-// A session remembers its last rememberIDs commands, many more than a
-// screen has in flight; refusals are never remembered.
+// remember keeps the reply to a command that took effect, under its id
+// (commandMemory.keep, with no seq).
 func (t *sessions) remember(s *session, id string, reply []byte) {
-	if id == "" {
-		return
-	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if _, ok := s.replies[id]; ok {
-		return
-	}
-	s.replies[id] = reply
-	s.ids = append(s.ids, id)
-	if len(s.ids) > rememberIDs {
-		delete(s.replies, s.ids[0])
-		s.ids = s.ids[1:]
-	}
+	sessionMemory{t}.keep(s, id, commandRecord{reply: reply})
 }
 
 // inOrder reports whether a command that sets object's value with seq

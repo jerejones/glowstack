@@ -110,8 +110,8 @@ func TestCommandGate(t *testing.T) {
 	for i := range rememberIDs + 5 {
 		tb.remember(s, string(rune('A'+i%26))+strings.Repeat("x", i), []byte("r"))
 	}
-	if len(s.replies) != rememberIDs || len(s.ids) != rememberIDs {
-		t.Errorf("%d remembered", len(s.replies))
+	if len(s.records) != rememberIDs || len(s.ids) != rememberIDs {
+		t.Errorf("%d remembered", len(s.records))
 	}
 	// Order: a value-setting command older than one applied is ignored.
 	if !tb.inOrder(s, "look 3 speed", 5) || tb.inOrder(s, "look 3 speed", 4) || !tb.inOrder(s, "look 3 speed", 6) || !tb.inOrder(s, "look 4 speed", 1) {

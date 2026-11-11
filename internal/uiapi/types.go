@@ -26,6 +26,14 @@ var Wire = []any{
 	Freshness{},
 	CheckRequest{},
 	CheckReply{},
+	CommandRequest{},
+	CommandReply{},
+	DimmerSet{},
+	LookChange{},
+	LookTakeOff{},
+	QuickLight{},
+	ConflictSettle{},
+	DimmerRaise{},
 	WatchMessage{},
 	AckMessage{},
 }
@@ -767,6 +775,156 @@ type CheckRequest struct {
 type CheckReply struct {
 	OK       bool  `json:"ok"`
 	Deadline int64 `json:"deadline"`
+}
+
+// CommandRequest is what every POST /api/ui/v1/do/{command} carries, in
+// the same object as the command's own fields (DimmerSet and the others
+// below). Each command is one transaction (decision F5a.11). The reply is
+// CommandReply, or ErrorReply, and then nothing changed: "restarted" (409)
+// for a command made for an earlier start of the server; "id_reused"
+// (409) for an id already used for something else; "expired" (409) for an
+// id too old to tell whether it ran; "stale" (409) for one that would have
+// been late, or was sent under a socket that is gone; "no_session" (404);
+// "bad_request" (400); and each command's own.
+//
+// With a session, the command passes the gate first (decision F3b.10):
+// Boot is the server's (ServerInfo.Boot), Epoch the socket's, Fresh the
+// stamp read at the press. Without one (a script, glowctl) it is recorded
+// as the API's or the command line's, has no undo, and must be done within
+// 4 s of arriving; with Boot it can never run again after a restart, and
+// without, it is done at most once within one start of the server only.
+type CommandRequest struct {
+	Boot    string     `json:"boot,omitempty"`
+	Session string     `json:"session,omitempty"`
+	Epoch   uint64     `json:"epoch,omitempty"`
+	Fresh   *Freshness `json:"fresh,omitempty"`
+	// Seq goes up by one per command of a session, across reloads of the
+	// tab (the client keeps it with the session). A command that sets a
+	// value is not applied if one with a higher Seq already set it, and an
+	// id whose record is gone is refused as expired by it.
+	Seq uint64 `json:"seq,omitempty"`
+	// ID names the command: sent again (the person's "Try again"), one
+	// that took effect answers with its first reply and does nothing more.
+	ID string `json:"id,omitempty"`
+	// Group names an undo step: a session's commands with the same group
+	// in a row (the steps of one drag) are one step of its undo.
+	Group string `json:"group,omitempty"`
+	// Confirm is the person's yes to a command that asked first
+	// ("needs_confirm").
+	Confirm bool `json:"confirm,omitempty"`
+}
+
+// CommandReply is what a command that took effect answers, the same again
+// to its id.
+type CommandReply struct {
+	// V is the state version that holds its effect: the screen's change
+	// is pending until its store's v is at least this.
+	V uint64 `json:"v"`
+	// Text says what was done: "Phone 1 set Porch to 40%".
+	Text string `json:"text"`
+	// IDs are the looks or dimmers (zone ids, "" for the whole house) it
+	// changed.
+	IDs []string `json:"ids"`
+	// Skipped is set when the value it set was already overtaken by one
+	// from a later command of the session (Seq), so nothing changed.
+	Skipped bool `json:"skipped,omitempty"`
+	// Undo is what this screen's Undo would now take back, as the button
+	// says it ("Set Porch back to 60%"); null when there is nothing, and
+	// always without a session.
+	Undo *string `json:"undo"`
+	// Raised and Also are dimmer.raise's: the dimmers it raised, and the
+	// other looks that raising them lit too.
+	Raised []RaisedDimmer `json:"raised,omitempty"`
+	Also   []LookRef      `json:"also,omitempty"`
+}
+
+// RaisedDimmer is a dimmer dimmer.raise raised: a zone, or the whole house
+// (Zone ""), from 0 to its last level above zero, else 1.
+type RaisedDimmer struct {
+	Zone string  `json:"zone"`
+	Name string  `json:"name"`
+	From float64 `json:"from"`
+	To   float64 `json:"to"`
+}
+
+// LookRef names a look on the house and where it is, in words.
+type LookRef struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Place string `json:"place"`
+}
+
+// DimmerSet is dimmer.set: set the whole house's dimmer (Zone "") or a
+// zone's to Level, 0 to 1. It sets a value, so it obeys Seq.
+type DimmerSet struct {
+	Zone  string  `json:"zone"`
+	Level float64 `json:"level"`
+}
+
+// LookChange is look.change: change a look that is on, as it plays. Only
+// the fields given change. It sets values, so it obeys Seq, each setting,
+// the place and the lifetime on their own.
+type LookChange struct {
+	Look string `json:"look"`
+	// Settings are merged into the look's own; a null removes one, so the
+	// look's saved value shows again. Brightness is "brightness", 0 to 1.
+	Settings map[string]any `json:"settings,omitempty"`
+	// Place replaces where it is: targets (place ids, in order) less
+	// except. A target that would light nothing is refused.
+	Place *PlaceSet `json:"place,omitempty"`
+	// Add puts it on this place as well. A place inside one it was taken
+	// off is refused, with which.
+	Add string `json:"add,omitempty"`
+	// Lifetime replaces when it takes itself off.
+	Lifetime *LifetimeSet `json:"lifetime,omitempty"`
+}
+
+// PlaceSet is a place: the places in Targets, less those in Except.
+type PlaceSet struct {
+	Targets []string `json:"targets"`
+	Except  []string `json:"except"`
+}
+
+// LifetimeSet is when a look takes itself off: For from now ("10 min",
+// "1 h"), or at Until, or, with neither, never.
+type LifetimeSet struct {
+	For   string     `json:"for,omitempty"`
+	Until *time.Time `json:"until,omitempty"`
+}
+
+// LookTakeOff is look.take_off: take a look off, everywhere, or only off
+// Place ("Take it off, just here"), so what is underneath shows there.
+type LookTakeOff struct {
+	Look  string `json:"look"`
+	Place string `json:"place,omitempty"`
+}
+
+// QuickLight is quick_light: White or Dark on a place, on top of
+// everything, for a while (For, "10 min") or until taken off (no For).
+type QuickLight struct {
+	Place string `json:"place"`
+	Color string `json:"color" ts:"'white' | 'dark'"`
+	For   string `json:"for,omitempty"`
+}
+
+// ConflictSettle is conflict.settle: a look this screen changed was then
+// changed elsewhere. Keep "theirs" leaves it so, and takes it out of this
+// screen's undo; "mine" puts it back as this screen left it, a step Undo
+// takes back. undo has no fields: it takes back this screen's newest step,
+// and answers "needs_confirm" first when someone else changed what that
+// step touched (send it again with confirm).
+type ConflictSettle struct {
+	Look string `json:"look"`
+	Keep string `json:"keep" ts:"'theirs' | 'mine'"`
+}
+
+// DimmerRaise is dimmer.raise: one press that raises only the dimmers at
+// 0% that keep a look dark (Look, on the house) or this screen's try-on
+// (TryOn), each to its last level above zero, else 100%; the reply says
+// what else that lights. It never sends a power command.
+type DimmerRaise struct {
+	Look  string `json:"look,omitempty"`
+	TryOn bool   `json:"tryon,omitempty"`
 }
 
 // WatchMessage is what the client sends to choose its topics and frames.

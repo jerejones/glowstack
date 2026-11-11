@@ -1,0 +1,333 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package uiapi
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+	"sync/atomic"
+
+	"github.com/jerejones/glowstack/internal/app"
+	"github.com/jerejones/glowstack/internal/journal"
+)
+
+// The commands: POST /api/ui/v1/do/{command} (plan 3.2, "Commands"). A
+// command is one transaction (decision F5a.11 in docs/architecture.md):
+// ui.do holds the command lock from the first step to the last.
+//
+//  1. Admit. A command from another start of the server is refused
+//     (restarted) before anything else, so an id that ran before a restart
+//     never runs after it (the build's decisions, section 11). An id
+//     already recorded answers with its first reply, if it asks the same
+//     thing (id_reused otherwise); an id older than the session's records
+//     is refused as expired, never run as new. Then the gate: a gone socket
+//     or a late stamp is stale (F3b.10); with no session, the deadline is
+//     from its arrival.
+//  2. Change. The command reads and changes the house inside one
+//     App.Change: the dimmers and the stack, staged, read as they are at
+//     the write, its seq checked against what this session last applied.
+//  3. Commit, or nothing: the deadline is checked once more with both
+//     locks held, then every change is made at once.
+//  4. Record: the hub publishes; the session records the reply under the
+//     id, the seq of each value set, and the inverses in its undo, from
+//     the same result.
+//  5. Answer, with exactly what was recorded.
+//
+// Nothing here retries, queues or writes to a controller.
+
+// command is one command: its fields, and what it does.
+type command struct {
+	// args returns a new value of the command's own fields to decode into.
+	args func() any
+	// run does it, inside the house transaction x.h. It returns the reply
+	// (without V and Undo, which do fills in) or a refusal; on a refusal
+	// nothing it staged is made.
+	run func(x *run, args any) (CommandReply, *ErrorDetail)
+	// screen is set for commands that need a session: undo, and the ones
+	// about this screen's own try-on.
+	screen bool
+}
+
+// commandTable is every command by name; set in init, since the commands
+// refer to the table's own handler.
+var commandTable map[string]command
+
+func init() {
+	commandTable = map[string]command{
+		"look.change":     {args: func() any { return &LookChange{} }, run: lookChange},
+		"look.take_off":   {args: func() any { return &LookTakeOff{} }, run: lookTakeOff},
+		"quick_light":     {args: func() any { return &QuickLight{} }, run: quickLight},
+		"dimmer.set":      {args: func() any { return &DimmerSet{} }, run: dimmerSet},
+		"dimmer.raise":    {args: func() any { return &DimmerRaise{} }, run: dimmerRaise},
+		"undo":            {args: func() any { return &struct{}{} }, run: undoRun, screen: true},
+		"conflict.settle": {args: func() any { return &ConflictSettle{} }, run: conflictSettle, screen: true},
+	}
+}
+
+// run is one command running: who it is for, its deadline, the house as
+// it changes it, and what it records.
+type run struct {
+	u        *ui
+	s        *session // nil without a session
+	by       journal.By
+	seq      uint64
+	group    string
+	confirm  bool
+	deadline int64 // on the hub's clock (serverClock.ms)
+	// h is the house transaction the command reads and changes.
+	h *app.House
+	// set are the values it set, recorded with its seq after the commit.
+	set []string
+	// undo is what takes back each change it made, in the order made.
+	undo []undoItem
+	// after, if set, changes the session's undo once the change is
+	// committed (undo and conflict.settle).
+	after func()
+	// noUndo is set by a command whose changes are not to be undone.
+	noUndo bool
+}
+
+// errTooLate is a guard's refusal: the deadline passed before the change.
+var errTooLate = errors.New("the command's deadline passed")
+
+// errLateAtChange is the refusal a person reads for it.
+var errLateAtChange = ErrorDetail{Code: "stale", Text: "That got here too late to be done, so nothing changed.",
+	Fix: "Check what the lights show now, and try again."}
+
+// errRestarted refuses a command made for an earlier start of the server.
+var errRestarted = ErrorDetail{Code: "restarted", Text: "Glowstack restarted since that was sent, so it wasn't done.",
+	Fix: "This is what's on now; press again to do it."}
+
+// guard is the check a change makes at the moment it is made.
+func (x *run) guard() error {
+	if x.u.clock.ms() > x.deadline {
+		return errTooLate
+	}
+	return nil
+}
+
+// inOrder reports whether a value-setting command should set object's
+// value: not when a later command of the same session already did (Seq).
+// The value's seq is recorded only once the command is committed.
+func (x *run) inOrder(object string) bool {
+	if x.s == nil || x.seq == 0 {
+		return true
+	}
+	if last, ok := x.s.applied[object]; ok && x.seq < last {
+		return false
+	}
+	x.set = append(x.set, object)
+	return true
+}
+
+// refusal turns an error from a change into what the person reads.
+func refusal(err error, code, text string) *ErrorDetail {
+	if errors.Is(err, errTooLate) {
+		return &errLateAtChange
+	}
+	return &ErrorDetail{Code: code, Text: text}
+}
+
+// commonFields are CommandRequest's fields, kept out of a command's own.
+var commonFields = []string{"boot", "session", "epoch", "fresh", "seq", "id", "group", "confirm"}
+
+// doHandler is POST /do/{command}.
+func (u *ui) doHandler(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("command")
+	cmd, ok := commandTable[name]
+	if !ok {
+		writeError(w, http.StatusNotFound, ErrorDetail{Code: "not_found", Text: "There is no command " + name + "."})
+		return
+	}
+	// One object holds both; each part is decoded on its own, and a field
+	// that is in neither is refused.
+	var fields map[string]json.RawMessage
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&fields); err != nil {
+		writeError(w, http.StatusBadRequest, ErrorDetail{Code: "bad_request", Text: "The command isn't a JSON object: " + err.Error()})
+		return
+	}
+	common := map[string]json.RawMessage{}
+	for _, f := range commonFields {
+		if v, ok := fields[f]; ok {
+			common[f] = v
+			delete(fields, f)
+		}
+	}
+	var req CommandRequest
+	args := cmd.args()
+	if err := decodeStrict(common, &req); err != nil {
+		writeError(w, http.StatusBadRequest, ErrorDetail{Code: "bad_request", Text: "The command's " + err.Error()})
+		return
+	}
+	if err := decodeStrict(fields, args); err != nil {
+		writeError(w, http.StatusBadRequest, ErrorDetail{Code: "bad_request", Text: name + ": " + err.Error()})
+		return
+	}
+	// What the command asks, to tell a repeat of an id from a reuse.
+	canonical, _ := json.Marshal(args)
+	sum := sha256.Sum256(append([]byte(name+"\x00"), canonical...))
+	reply, refused := u.do(name, cmd, req, args, hex.EncodeToString(sum[:]), sourceOf(r))
+	if refused != nil {
+		writeRefusal(w, *refused)
+		return
+	}
+	writeRaw(w, reply)
+}
+
+// do is the command transaction (decision F5a.11).
+func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest string, anon journal.By) ([]byte, *ErrorDetail) {
+	u.commands.Lock()
+	defer u.commands.Unlock()
+
+	// 1. Admit: the boot first, then the id, then the gate.
+	if req.Boot != "" && req.Boot != u.boot {
+		return nil, &errRestarted
+	}
+	x := &run{u: u, seq: req.Seq, confirm: req.Confirm}
+	now := u.clock.ms()
+	s := u.sessions.anon
+	if req.Session != "" {
+		if s = u.sessions.get(req.Session); s == nil {
+			return nil, &errNoSession
+		}
+		if req.Boot == "" {
+			return nil, &ErrorDetail{Code: "bad_request", Text: "A screen's command must say which start of Glowstack it was made for (boot)."}
+		}
+	} else if cmd.screen {
+		return nil, &ErrorDetail{Code: "needs_session", Text: name + " is about one screen's own changes, so it needs that screen's session."}
+	}
+	if req.ID != "" {
+		switch rec, state := u.memory.recall(s, req.ID, req.Seq); state {
+		case recalled:
+			if rec.digest != digest {
+				return nil, &ErrorDetail{Code: "id_reused", Text: "That id was already used for a different command, so this one wasn't done.",
+					Fix: "Send it with a new id."}
+			}
+			return rec.reply, nil
+		case expired:
+			return nil, &ErrorDetail{Code: "expired", Text: "That command is too old to tell whether it was done, so it wasn't done again.",
+				Fix: "Check what the lights show now, and press again to do it."}
+		}
+	}
+	if req.Session != "" {
+		var f Freshness
+		if req.Fresh != nil {
+			f = *req.Fresh
+		}
+		_, deadline, refused := u.sessions.admit(s, req.Epoch, "", f, now)
+		if refused != nil {
+			return nil, refused
+		}
+		x.s, x.by, x.group, x.deadline = s, s.by(), req.Group, deadline
+		if req.Group != "" {
+			x.by.Step = req.Group
+		}
+	} else {
+		x.by, x.deadline = anon, now+commandMaxAge.Milliseconds()
+	}
+	if hold := admitted.Load(); hold != nil {
+		(*hold)(name)
+	}
+
+	// 2 and 3. Change the house as one, committed at the deadline or not
+	// at all.
+	var out CommandReply
+	var said *ErrorDetail
+	err := u.app.Change(x.guard, func(h *app.House) error {
+		x.h = h
+		out, said = cmd.run(x, args)
+		if said != nil {
+			return errRefused
+		}
+		if hold := committing.Load(); hold != nil {
+			(*hold)(name)
+		}
+		return nil
+	})
+	switch {
+	case said != nil:
+		return nil, said
+	case errors.Is(err, errTooLate):
+		return nil, &errLateAtChange
+	case err != nil:
+		return nil, &ErrorDetail{Code: "bad_request", Text: "That can't be done: " + err.Error() + "."}
+	}
+
+	// 4. Record, from the same result.
+	u.hub.update()
+	out.V = u.hub.version()
+	if out.IDs == nil {
+		out.IDs = []string{}
+	}
+	if x.s != nil {
+		for _, o := range x.set {
+			x.s.applied[o] = x.seq
+		}
+		if x.after != nil {
+			x.after()
+		}
+		if !x.noUndo {
+			x.s.addStep(req.Group, x.undo)
+		}
+		out.Undo = u.undoText(x.s)
+	}
+	kept, _ := json.Marshal(out)
+	if req.ID != "" {
+		u.memory.keep(s, req.ID, commandRecord{reply: kept, digest: digest, seq: req.Seq})
+	}
+	// 5. Answer.
+	return kept, nil
+}
+
+// errRefused stops a house transaction whose command refused.
+var errRefused = errors.New("refused")
+
+// admitted and committing, when set (tests), are told of each command
+// after the gate let it through, and inside its transaction just before
+// the commit: a test holds a command there, as a slow server would.
+var admitted, committing atomic.Pointer[func(command string)]
+
+// decodeStrict decodes fields into v, refusing a field v has none for.
+func decodeStrict(fields map[string]json.RawMessage, v any) error {
+	b, _ := json.Marshal(fields)
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.DisallowUnknownFields()
+	return d.Decode(v)
+}
+
+// sourceOf is who sends a command with no session: the command line when
+// it says it is glowctl, the API otherwise (as /api/v1 records it).
+func sourceOf(r *http.Request) journal.By {
+	if strings.HasPrefix(r.UserAgent(), journal.CLIUserAgent) {
+		return journal.CLI
+	}
+	return journal.API
+}
+
+// writeRefusal answers a command that changed nothing. A refusal is
+// routine, so it is not logged.
+func writeRefusal(w http.ResponseWriter, e ErrorDetail) {
+	status := http.StatusConflict
+	switch e.Code {
+	case "no_session", "not_found":
+		status = http.StatusNotFound
+	case "bad_request", "needs_session":
+		status = http.StatusBadRequest
+	}
+	writeError(w, status, e)
+}
+
+func writeRaw(w http.ResponseWriter, b []byte) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(b)
+	_, _ = w.Write([]byte("\n"))
+}
