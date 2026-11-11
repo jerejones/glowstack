@@ -2800,9 +2800,8 @@ Decisions here are numbered by the slice that made them.
   frame rate on a chase, a firework and both as cues of a looping show
   (`app.TestFingerForMinutes`: each change, and every frame against the
   one before), and review 2's slow swings (`app.TestSlowSwings`). Since
-  nothing depends on a drag's length, these drags last seconds;
-  `GLOWSTACK_DRAG_SMOKE=1` runs them at the minutes they were first
-  written with, as a soak.
+  nothing depends on a drag's length, these drags last seconds, and run
+  on the cases that reach the code.
 - **E2b.7. In step, and not.** Looks never re-anchored stay in step on
   absolute time, as before. A look on several places is one layer and
   stays one pattern. Two layers whose speeds changed separately (two WLED
@@ -2890,16 +2889,12 @@ large site (about 28,000 lights) that cost 16 ms a frame during a drag.
   the same frames cost 24 to 32 ms dragged. One change costs 0.03 to
   0.06 ms (0.17 ms for a show's cue), on the goroutine that makes it.
   These are CPU costs, but on a shared machine the medians still move by
-  up to about 1 ms between one `-count 5` and the next. `app.TestDragSmoke`
-  (`GLOWSTACK_DRAG_SMOKE=1`) runs the real frame loop for 5 s per
-  condition and logs late frames with the load average; it is
-  informational, since wall-clock time on a shared machine follows the
-  load. `app.TestLongDragHoldsItsMemory` (fictional site) and
-  `app.TestLargeDragHoldsItsMemory` (large site, after every act of its
-  120-second show has played) check that a drag of thousands of changes
-  leaves no more live objects than a few dozen (so one kept per change or
-  per frame fails, however small) and no more bytes than four minutes
-  allowed, in proportion (the four minutes with `GLOWSTACK_DRAG_SMOKE=1`).
+  up to about 1 ms between one `-count 5` and the next.
+  `app.TestLongDragHoldsItsMemory` (fictional site, once its show has
+  played) checks that a drag of hundreds of changes and frames leaves no
+  more live objects than a few dozen (so one kept per change or per
+  frame fails, however small) and no more bytes than four minutes
+  allowed, in proportion.
 
 ### Delivered brightness (slice E3b)
 
