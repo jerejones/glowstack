@@ -67,7 +67,6 @@ const SAY = {
 
 export function PlacePicker({ form = 'try', look: lookId }: { form?: PickerForm; look?: string | undefined }) {
   const mine = useMine();
-  const shown = useShownTryOn();
   const site = useSite();
   const house = useTopic('house');
   const library = useTopic('looks');
@@ -80,7 +79,9 @@ export function PlacePicker({ form = 'try', look: lookId }: { form?: PickerForm;
   const chosenRow = useRef<HTMLLIElement | null>(null);
   const [asked, setAsked] = useState<string | null>(null);
   const [moving, setMoving] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
-  const look = form === 'try' ? (shown?.looks?.[0] ?? null) : null;
+  // The try-on as shown (WP3's putting.ts: the sentence at the press while Put on is answered).
+  const shownTryOn = useShownTryOn();
+  const look = form === 'try' ? (shownTryOn?.looks?.[0] ?? null) : null;
   const onHouse = form === 'look' ? (house?.looks?.find((l) => l.id === lookId) ?? null) : null;
   const subject = look ?? onHouse;
   const close = () => closeTo(form === 'try' ? pathTo('try') : '');

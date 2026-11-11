@@ -103,20 +103,6 @@ export const WORDS = {
   /** The list of places (phone/PlacePicker.tsx). */
   places: 'Places',
   showingHere: 'What is on here, top first',
-  putLookOn: (name: string) => `Put ${name} on`,
-  choosePlace: 'Choose a place',
-  choosePlaceSub: 'Choose a place from the list',
-  choosing: 'Choosing…',
-  showStrips: (place: string) => `Show the strips of ${place}`,
-  hideStrips: (place: string) => `Hide the strips of ${place}`,
-  stripsOf: (place: string) => `The strips of ${place}`,
-  searchPlaces: 'Search places',
-
-  /** Undo (the build's plan, P3b): the kit's quiet button, "Undo: {what}". */
-  undoWhat: (what: string) => `Undo: ${what}`,
-  undoAskTitle: 'Someone else changed it since',
-  undoAnyway: 'Undo anyway',
-  /** A command that named what was on screen, refused because it changed before the press arrived (decision 19). */
   changed: 'That changed.',
   changedNow: 'That changed. Here is what it is now.',
 

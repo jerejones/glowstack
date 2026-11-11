@@ -45,7 +45,7 @@ import { IconButton } from '../kit/IconButton.tsx';
 import { Ladder } from '../kit/Ladder.tsx';
 import { TextField } from '../kit/TextField.tsx';
 import type { PickEvent } from '../house/house.ts';
-import { WORDS } from '../words.ts';
+import { WORDS } from './tryWords.ts';
 import { aboutPlace, lightAt, lookHere, placeLight, rungIndex, sample, stripOf, tapped, type PlaceLight, type StripMeasure } from './place.ts';
 import { thumbFor } from './Tonight.tsx';
 import { UndoButton } from './UndoButton.tsx';
