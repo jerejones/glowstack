@@ -361,6 +361,10 @@ func TestACommandFromBeforeARestartNeverRuns(t *testing.T) {
 	req.Seq = 1
 	r2.send("dimmer.set", req, map[string]any{"zone": "", "level": 0.5}).refused(t, "expired")
 	r2.send("dimmer.set", sc2.req("old-9"), map[string]any{"zone": "", "level": 0.5}).refused(t, "id_reused")
+	for i := 1; i <= rememberIDs+1; i++ {
+		u.memory.keep(u.sessions.anon, "anon-"+strconv.Itoa(i), commandRecord{reply: []byte("{}"), digest: "x"})
+	}
+	r2.send("dimmer.set", CommandRequest{Boot: sc2.session.Boot, ID: "anon-1"}, map[string]any{"zone": "", "level": 0.5}).refused(t, "expired")
 	missing := sc2.req("")
 	missing.Boot = ""
 	r2.send("dimmer.set", missing, map[string]any{"zone": "", "level": 0.5}).refused(t, "bad_request")

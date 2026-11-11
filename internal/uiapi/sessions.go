@@ -61,6 +61,8 @@ type session struct {
 	records  map[string]commandRecord
 	ids      []string
 	lowWater uint64
+	gone     map[string]bool // session-less only: ids evicted this boot
+	goneIDs  []string
 	applied  map[string]uint64
 
 	// tag names the session in the history and state.json: its public

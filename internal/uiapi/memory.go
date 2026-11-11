@@ -11,6 +11,10 @@ package uiapi
 // with its first reply while it is recorded, and refused as expired once
 // its record is gone: the session's seq is the low-water mark.
 
+// keepGone is how many evicted ids of commands with no session are still
+// known, as expired.
+const keepGone = 1 << 16
+
 // commandRecord is what a command that took effect is remembered by.
 type commandRecord struct {
 	reply  []byte // its reply, given again to its id
@@ -45,7 +49,7 @@ func (m sessionMemory) recall(s *session, id string, seq uint64) (commandRecord,
 	if rec, ok := s.records[id]; ok {
 		return rec, recalled
 	}
-	if seq > 0 && seq <= s.lowWater {
+	if seq > 0 && seq <= s.lowWater || s.gone[id] {
 		return commandRecord{}, expired
 	}
 	return commandRecord{}, unknown
@@ -63,9 +67,23 @@ func (m sessionMemory) keep(s *session, id string, rec commandRecord) {
 	s.records[id] = rec
 	s.ids = append(s.ids, id)
 	if len(s.ids) > rememberIDs {
-		old := s.records[s.ids[0]]
-		s.lowWater = max(s.lowWater, old.seq)
-		delete(s.records, s.ids[0])
+		gone := s.ids[0]
+		s.lowWater = max(s.lowWater, s.records[gone].seq)
+		delete(s.records, gone)
 		s.ids = s.ids[1:]
+		// A command with no session has no seq to tell its age by: its id
+		// is kept, without its reply, for the rest of the boot (at most
+		// keepGone of them).
+		if s == m.t.anon {
+			if s.gone == nil {
+				s.gone = map[string]bool{}
+			}
+			s.gone[gone] = true
+			s.goneIDs = append(s.goneIDs, gone)
+			if len(s.goneIDs) > keepGone {
+				delete(s.gone, s.goneIDs[0])
+				s.goneIDs = s.goneIDs[1:]
+			}
+		}
 	}
 }

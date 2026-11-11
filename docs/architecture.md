@@ -1325,9 +1325,14 @@ Numbered by slice, so slices built side by side never collide.
   in this order, holding the UI's one command lock (`ui.commands`) from
   the first step to the last:
 
-  1. **Admit.** The session's gate (`admit`: an id already remembered
-     answers with its first reply; a gone socket or a late stamp is
-     `stale`), or, with no session, the arrival deadline (F5a.3).
+  1. **Admit.** First the boot: a command made for another start of the
+     server is refused (`restarted`) before its id is looked at, so an id
+     that ran before a restart can never run after it (F5a.14). Then the
+     id: one already recorded answers with its first reply if it asks the
+     same thing (`id_reused` otherwise); one older than the session's
+     records is refused as `expired`, never run as new. Then the gate (a
+     gone socket or a late stamp is `stale`), or, with no session, the
+     arrival deadline (F5a.3).
   2. **Change, as one.** The command reads and changes the house inside
      one house transaction (`App.Change`): the dimmers' lock and the
      stack's lock are held together, the command works on a staged copy
@@ -1355,10 +1360,10 @@ Numbered by slice, so slices built side by side never collide.
   finds the reply), a value set out of order cannot land after a newer
   one, and undo never sees a step half-changed. `undo` changes back
   what it can all at once; a part it cannot take back (a place a reload
-  removed) is left out and named in its reply ("…; Porch north could not
-  be put back: …"), never reported as "nothing changed". The ids and
-  replies are behind one small interface (`commandMemory`), so where
-  they are kept can change without touching the transaction.
+  removed) is left out and named in its reply ("…. Some of it could not
+  be taken back: …"), never reported as "nothing changed". The ids and
+  replies are behind one small interface (`commandMemory`, `memory.go`),
+  so where they are kept can change without touching the transaction.
 - **F5a.12. Undo takes back this screen's own values.** A step records,
   for each look, the values this screen set (each setting, the place,
   the lifetime, the owner) as they were before the step and as the step
@@ -1377,6 +1382,27 @@ Numbered by slice, so slices built side by side never collide.
   its next frame, and the output stage has no command deadlines. A
   command with no session has only a deadline from its arrival (F5a.3),
   as the plan allows.
+
+- **F5a.14. A restart forgets commands, and refuses theirs** (the build's
+  decisions, section 11). Nothing about commands is written to disk:
+  sessions, ids, replies and undo live in memory, and the stack, dimmers
+  and library survive a restart as before. Every command from a screen
+  carries the server's `boot` (from `POST sessions` or `GET server`), and
+  one whose boot is not the server's is refused as `restarted` before
+  anything else. Within a boot, an id is answered with its first reply
+  while it is among the session's last 1,024; past that it is refused as
+  `expired`, by the session's seq (the client keeps its seq with the
+  session, across reloads, and the server keeps the highest seq it has
+  forgotten). A command with no session has no seq: the ids it forgets
+  are still known, as expired, for the rest of the boot (the last 65,536).
+  `glowctl do` fetches the boot once per invocation (or takes `--boot`),
+  so a command it sent never runs after a restart; a script that calls
+  the endpoint without `boot` is done at most once within one start of
+  the server only. On a screen open across a restart, the client ends
+  every command still waiting as `restarted`, never sends an id from
+  before again, and says what it was left with
+  (`WORDS.restartedUndo`, `restartedPending`; "Nothing to undo"), for
+  the screens that send commands to show.
 
 ### Output-relative indices
 
@@ -1510,7 +1536,7 @@ Decisions here are numbered by the slice that made them.
   wired yet, one owned by a WLED device, one timed, one on a place across
   zones and one see-through; then it puts one of them on a second place
   that makes no area with its first (the shed and the porch steps)
-  through the UI's `look.change`, with curl, since `/api/v1` can't. `TestBusy` runs it against this site and
+  through the UI's `look.change` (`glowctl do`), since `/api/v1` can't. `TestBusy` runs it against this site and
   `TestBusyRefusesOtherSites` against `examples/fictional`.
 
 ### Where a look is (slice E0)
