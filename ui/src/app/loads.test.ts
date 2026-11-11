@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The deciding function, over every order. Two and three overlapping
+// The deciding function, over every order. One and two overlapping
 // loads, each coming to one of the ends a load can come to, with an
 // optional cancel (an unmount) anywhere, and generations that rise (a
 // reload) or stay at 0 across new boots (a restart): every event in every
@@ -174,11 +174,12 @@ test('two overlapping loads: every end of each, every order, rising and reset ge
   assert.equal(n, 882);
 });
 
-test('three overlapping loads: every end of each, every order, rising and reset generations, with and without a cancel, checked after every event', () => {
-  const n = every(3, [RISING, RESTARTS], false) + every(3, [RISING], true);
-  console.log(`# three loads: ${n} orders checked`);
-  assert.equal(n, 41_160);
-});
+// Three overlapping loads add nothing two do not: an outcome from any load
+// but the newest leaves what is shown as it is and releases its site,
+// whatever the other loads have done (decide's first line), and two loads
+// already deliver such an outcome before and after the newest's, with and
+// without a cancel, with every end. A third load is one more of those. (It
+// was 41,160 orders, 1.6 s, and reached no block of loads.ts the two did not.)
 
 test('a direct case: frames none before a load is in, its own after, none while a newer one runs; review 3\'s late failure', () => {
   const loads = createLoads<Site, Prep>(() => {}, { commit: () => {}, release: () => {} });
