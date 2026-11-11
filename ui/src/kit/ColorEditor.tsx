@@ -23,7 +23,7 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { BrightnessStrip } from './BrightnessStrip.tsx';
 import { Swatches, WMark, type Swatch } from './Settings.tsx';
-import { colorWords, formatLed, fromWheel, onScreen, parseLed, toWheel, usesWhite, WARM, warmPercent, withWarm, type LedColor, type RGB, type WheelPoint } from './ledColor.ts';
+import { colorWords, formatLed, fromWheel, onScreen, parseLed, toWheel, usesWhite, WARM, warmPercent, withWarm, type LedColor, type RGB, type WheelPoint, led } from './ledColor.ts';
 import type { Demo, Gated } from './control.tsx';
 import { Skeleton } from './Parts.tsx';
 import styles from './ColorEditor.module.css';
@@ -39,13 +39,13 @@ export interface ColorSwatch extends Swatch {
 
 /** The swatches every color control offers, in the design's order. */
 export const SWATCHES: readonly ColorSwatch[] = [
-  { id: 'red', name: 'Red', value: '#ff0000', rgb: [255, 59, 48] },
-  { id: 'orange', name: 'Orange', value: '#ff6000', rgb: [255, 128, 26] },
-  { id: 'yellow', name: 'Yellow', value: '#ffc800', rgb: [255, 214, 79] },
-  { id: 'green', name: 'Green', value: '#00ff40', rgb: [61, 220, 132] },
-  { id: 'blue', name: 'Blue', value: '#0080ff', rgb: [25, 168, 255] },
-  { id: 'purple', name: 'Purple', value: '#7000ff', rgb: [139, 92, 246] },
-  { id: 'warm', name: 'Warm white', value: '#000000/ff', rgb: WARM, white: true },
+  { id: 'red', name: 'Red', value: led(255, 0, 0), rgb: [255, 59, 48] },
+  { id: 'orange', name: 'Orange', value: led(255, 96, 0), rgb: [255, 128, 26] },
+  { id: 'yellow', name: 'Yellow', value: led(255, 200, 0), rgb: [255, 214, 79] },
+  { id: 'green', name: 'Green', value: led(0, 255, 64), rgb: [61, 220, 132] },
+  { id: 'blue', name: 'Blue', value: led(0, 128, 255), rgb: [25, 168, 255] },
+  { id: 'purple', name: 'Purple', value: led(112, 0, 255), rgb: [139, 92, 246] },
+  { id: 'warm', name: 'Warm white', value: led(0, 0, 0, 255), rgb: WARM, white: true },
 ];
 
 const sameRGB = (a: RGB, b: RGB) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];

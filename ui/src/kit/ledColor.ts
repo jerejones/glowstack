@@ -40,6 +40,19 @@ export function formatLed(c: LedColor): string {
   return c.w ? `${base}/${hex2(c.w)}` : base;
 }
 
+/**
+ * led writes a color the engine reads from its channels: led(255, 96, 0)
+ * is "#ff6000", led(0, 0, 0, 255) the white LED alone. Source writes a
+ * light's color this way, never as a hex string, which the style rules
+ * keep for tokens.css (ui/tools/style.ts).
+ */
+export function led(r: number, g: number, b: number, w: number | null = null): string {
+  return formatLed({ rgb: [r, g, b], w });
+}
+
+/** A light with nothing on: the engine's dark. */
+export const DARK = led(0, 0, 0);
+
 /** The warm ivory a screen draws for the white LED (it can only approximate it). */
 export const WARM: RGB = [255, 217, 168];
 

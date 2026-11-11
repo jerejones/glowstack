@@ -86,7 +86,8 @@ export function Wheel({ value, onChange, onChangeEnd, size = 264, demo, ...gate 
         const dx = (x - half) / (half - pitch * 0.4);
         const dy = (y - half) / (half - pitch * 0.4);
         if (Math.hypot(dx, dy) > 1) continue;
-        ctx.fillStyle = isDisabled ? gray : cssColor(...fromWheel(pointAt(dx, dy)));
+        const paint = isDisabled ? gray : cssColor(...fromWheel(pointAt(dx, dy)));
+        ctx.fillStyle = paint;
         ctx.beginPath();
         ctx.arc(x, y, pitch * 0.34, 0, Math.PI * 2);
         ctx.fill();

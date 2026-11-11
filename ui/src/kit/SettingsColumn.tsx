@@ -39,7 +39,7 @@ import { readBands, fromColors } from './bands.ts';
 import { lengthScale, read, scale, sections, speedScale, type Row, type Section } from './settings.ts';
 import { rowOf, rowWords, type Reading } from './seeThrough.ts';
 import { writeAngle, writeDensity, writeDuration, writeLength, writeRate, writeSpeed } from './quantity.ts';
-import { onScreen, parseLed, type RGB } from './ledColor.ts';
+import { onScreen, parseLed, type RGB, DARK } from './ledColor.ts';
 import { spokenSpeed, type Unit } from './units.ts';
 import type { Gated } from './control.tsx';
 import styles from './SettingsColumn.module.css';
@@ -131,7 +131,7 @@ export function SettingRow({ row, values, schema, perMeter, palettes, travels, r
   switch (row.kind) {
     case 'color': {
       const c = v.kind === 'text' ? parseLed(v.value) : null;
-      return <ListRow name={row.label} picture={<ColorDot color={v.kind === 'text' ? v.value : '#000000'} />} value={c ? bandName(v.kind === 'text' ? v.value : '') : 'A color'} onPress={open} {...g} />;
+      return <ListRow name={row.label} picture={<ColorDot color={v.kind === 'text' ? v.value : DARK} />} value={c ? bandName(v.kind === 'text' ? v.value : '') : 'A color'} onPress={open} {...g} />;
     }
     case 'colors':
     case 'bands':

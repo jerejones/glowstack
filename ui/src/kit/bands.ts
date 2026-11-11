@@ -23,6 +23,7 @@
 // writes back in the form the first band came in. Pure, so node --test
 // runs it.
 
+import { led, DARK } from './ledColor.ts';
 import { readLength, writeLength, type LengthValue } from './quantity.ts';
 
 export interface Band {
@@ -107,7 +108,7 @@ export function add(bands: readonly Band[], open: number | null): { bands: Band[
   const out = [...bands];
   if (open === null || !bands[open]) {
     const last = bands[bands.length - 1];
-    out.push({ color: last?.color ?? '#ffffff', width: NEW_BAND_WIDTH });
+    out.push({ color: last?.color ?? led(255, 255, 255), width: NEW_BAND_WIDTH });
     return { bands: out, at: out.length - 1 };
   }
   const b = bands[open] as Band;
@@ -130,7 +131,7 @@ export function readBands(raw: unknown, perMeter: number): { bands: Band[]; form
     const o = (e && typeof e === 'object' ? e : {}) as { color?: unknown; width?: unknown };
     const l = readLength(o.width, perMeter);
     if (l && !form) form = { px: l.px, measure: l.measure };
-    return { color: typeof o.color === 'string' ? o.color : '#000000', width: Math.max(1, Math.round((l?.meters ?? 0) * perMeter)) };
+    return { color: typeof o.color === 'string' ? o.color : DARK, width: Math.max(1, Math.round((l?.meters ?? 0) * perMeter)) };
   });
   return { bands, form: form ?? { px: true, measure: '' } };
 }

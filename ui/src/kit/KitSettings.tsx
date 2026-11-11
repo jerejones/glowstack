@@ -8,6 +8,7 @@
 // of the site this page is served by. The "Resting" controls are live.
 // Names are the fictional installation's.
 
+import { led, DARK } from './ledColor.ts';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import type { Palette, Setting, Site } from '../api/types.gen.ts';
 import { loadSite } from '../api/site.ts';
@@ -38,22 +39,22 @@ const Wheel = lazy(() => import('./Wheel.tsx'));
 
 /** A few palettes, as the site document gives them. */
 const PALETTES: Palette[] = [
-  { id: 'rainbow', name: 'Rainbow', stops: [{ at: 0, color: '#ff0000' }, { at: 0.2, color: '#ffd000' }, { at: 0.4, color: '#00ff40' }, { at: 0.6, color: '#00c0ff' }, { at: 0.8, color: '#4000ff' }, { at: 1, color: '#ff00c0' }] },
-  { id: 'autumn', name: 'Autumn', stops: [{ at: 0, color: '#ff8000' }, { at: 0.5, color: '#c02000' }, { at: 1, color: '#ffb000' }] },
-  { id: 'ember', name: 'Ember', stops: [{ at: 0, color: '#300000' }, { at: 0.5, color: '#ff3000' }, { at: 1, color: '#ffb040' }] },
-  { id: 'lagoon', name: 'Lagoon', stops: [{ at: 0, color: '#003040' }, { at: 0.5, color: '#00c0a0' }, { at: 1, color: '#a0ffe0' }] },
-  { id: 'dusk', name: 'Dusk', stops: [{ at: 0, color: '#200040' }, { at: 0.4, color: '#a02060' }, { at: 0.8, color: '#ff8030' }] },
+  { id: 'rainbow', name: 'Rainbow', stops: [{ at: 0, color: led(255, 0, 0) }, { at: 0.2, color: led(255, 208, 0) }, { at: 0.4, color: led(0, 255, 64) }, { at: 0.6, color: led(0, 192, 255) }, { at: 0.8, color: led(64, 0, 255) }, { at: 1, color: led(255, 0, 192) }] },
+  { id: 'autumn', name: 'Autumn', stops: [{ at: 0, color: led(255, 128, 0) }, { at: 0.5, color: led(192, 32, 0) }, { at: 1, color: led(255, 176, 0) }] },
+  { id: 'ember', name: 'Ember', stops: [{ at: 0, color: led(48, 0, 0) }, { at: 0.5, color: led(255, 48, 0) }, { at: 1, color: led(255, 176, 64) }] },
+  { id: 'lagoon', name: 'Lagoon', stops: [{ at: 0, color: led(0, 48, 64) }, { at: 0.5, color: led(0, 192, 160) }, { at: 1, color: led(160, 255, 224) }] },
+  { id: 'dusk', name: 'Dusk', stops: [{ at: 0, color: led(32, 0, 64) }, { at: 0.4, color: led(160, 32, 96) }, { at: 0.8, color: led(255, 128, 48) }] },
 ];
 
 const FIVE: Band[] = [
-  { color: '#ff6000', width: 24 },
-  { color: '#000000', width: 6 },
-  { color: '#ffb000', width: 18 },
-  { color: '#000000', width: 6 },
-  { color: '#7000ff', width: 12 },
+  { color: led(255, 96, 0), width: 24 },
+  { color: DARK, width: 6 },
+  { color: led(255, 176, 0), width: 18 },
+  { color: DARK, width: 6 },
+  { color: led(112, 0, 255), width: 12 },
 ];
 
-const TWELVE: Band[] = Array.from({ length: 12 }, (_, i) => ({ color: i % 2 ? '#000000' : '#ff6000', width: 4 }));
+const TWELVE: Band[] = Array.from({ length: 12 }, (_, i) => ({ color: i % 2 ? DARK : led(255, 96, 0), width: 4 }));
 
 /** The color in a still strip of dots: the look playing in this color is a screen's. */
 function ColorStrip({ value }: { value: string }) {
@@ -61,7 +62,7 @@ function ColorStrip({ value }: { value: string }) {
 }
 
 export function ColorKinds() {
-  const [color, setColor] = useState('#ff0000/1a');
+  const [color, setColor] = useState(led(255, 0, 0, 26));
   const [palette, setPalette] = useState('rainbow');
   const [favorites, setFavorites] = useState<Set<string>>(() => new Set(['rainbow']));
   return (
@@ -154,7 +155,7 @@ export function BandKinds() {
         sub="What cannot be done says why"
         wide
         cells={[
-          { state: 'disabled', note: 'One band left', children: <BandRows bands={[{ color: '#ff6000', width: 30 }]} open={0} perMeter={60} /> },
+          { state: 'disabled', note: 'One band left', children: <BandRows bands={[{ color: led(255, 96, 0), width: 30 }]} open={0} perMeter={60} /> },
           { state: 'disabled', note: 'Twelve bands', children: <BandRows bands={TWELVE} open={null} perMeter={60} /> },
           { state: 'rest', note: 'A list of colors with no widths', children: <BandRows bands={FIVE.slice(0, 3).map((b) => ({ ...b, width: 1 }))} open={1} widths={false} perMeter={60} /> },
         ]}
@@ -320,7 +321,7 @@ function Opened({ row, site, patternID, values, schema, favorites, onFavorites, 
   const v = read(row, values, schema, 60);
   switch (row.kind) {
     case 'color':
-      return <ColorEditor value={v.kind === 'text' ? v.value : '#000000'} wheelSize={240} onChange={(c) => onSet({ [row.key]: c })} />;
+      return <ColorEditor value={v.kind === 'text' ? v.value : DARK} wheelSize={240} onChange={(c) => onSet({ [row.key]: c })} />;
     case 'palette':
       return (
         <PaletteList

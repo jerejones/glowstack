@@ -19,6 +19,7 @@
 //
 // Changes go to the house as they are made (useLookEdit).
 
+import { DARK } from '../../kit/ledColor.ts';
 import { useState } from 'react';
 import { navigate } from '../../app/router.ts';
 import { pathTo, settingTitle } from '../../app/routes.ts';
@@ -69,7 +70,7 @@ export default function SettingScreen({ id, name, band }: { id: string; name: st
   let body;
   switch (row.kind) {
     case 'color': {
-      const value = v.kind === 'text' ? v.value : '#000000';
+      const value = v.kind === 'text' ? v.value : DARK;
       body = <ColorEditor value={value} strip={<Ribbon colors={[onScreenColor(value)]} height={30} fill />} onChange={(c) => set(c, false)} onChangeEnd={(c) => set(c, true)} {...common} />;
       break;
     }
