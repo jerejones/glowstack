@@ -9,7 +9,7 @@
 // the manifest and its icons load from wherever the page is mounted.
 import { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { VIEWPORTS, chrome, ownServers, playwright, prefixed, restFonts, startGlowstack, watch } from './harness.mjs';
+import { VIEWPORTS, busy, chrome, ownServers, playwright, prefixed, restFonts, startGlowstack, stopClock, watch } from './harness.mjs';
 
 // Its tests share the browser, each with a server of its own: they run side by side.
 describe('the styles tests', { concurrency: 16 }, () => {
@@ -156,6 +156,35 @@ describe('the styles tests', { concurrency: 16 }, () => {
     };
     assert.deepEqual(await read('no-preference'), [240, 600, 200, 80, 500, 0.98]);
     assert.deepEqual(await read('reduce'), [0, 0, 0, 0, 0, 1]);
+  });
+
+  // A thumbnail decided once, as it was drawn, whether to move: reduced
+  // motion asked for while the page was open left it moving until a reload.
+  test('reduced motion asked for while a page is open stills its thumbnails; asked off, they move again', { skip }, async () => {
+    busy(gs.url);
+    const ctx = await browser.newContext(VIEWPORTS[0]);
+    await ctx.clock.install();
+    try {
+      const page = await ctx.newPage();
+      await page.goto(gs.url + '/v2/looks', { waitUntil: 'load' });
+      await page.locator('main canvas').first().waitFor();
+      await stopClock(page);
+      // what every thumbnail shows now, then after a second of the page's time
+      const shown = () => page.evaluate(() => [...document.querySelectorAll('main canvas')].map((c) => c.toDataURL()).join());
+      const moves = async () => {
+        const a = await shown();
+        await page.clock.runFor(1000);
+        return (await shown()) !== a;
+      };
+      assert.equal(await moves(), true, 'the thumbnails move');
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.clock.runFor(100);
+      assert.equal(await moves(), false, 'reduced motion stills them');
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      assert.equal(await moves(), true, 'and they move again');
+    } finally {
+      await ctx.close();
+    }
   });
 
   test('the manifest and its icons load from wherever the page is mounted', { skip }, async (t) => {

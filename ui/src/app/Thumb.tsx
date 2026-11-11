@@ -67,7 +67,7 @@ function animate(d: Drawer): () => void {
   };
 }
 
-const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const REDUCED = '(prefers-reduced-motion: reduce)';
 
 /** cssVar reads a token's color for a canvas, which never writes a hex number of its own. */
 function cssVar(el: Element, name: string): string {
@@ -125,10 +125,13 @@ export function LookThumb({ of, still = false, className }: { of: ThumbOf; still
         }
       }
     };
+    // Reduced motion is followed as it changes, not read once: a thumbnail
+    // already moving stops when it is asked for, and moves again when not.
+    const motion = matchMedia(REDUCED);
     size();
     const ro = new ResizeObserver(() => {
       size();
-      draw(still || reduced() ? sprite.rest : 0);
+      draw(still || motion.matches ? sprite.rest : 0);
     });
     ro.observe(canvas);
     const io = new IntersectionObserver((e) => {
@@ -136,15 +139,24 @@ export function LookThumb({ of, still = false, className }: { of: ThumbOf; still
     });
     io.observe(canvas);
     draw(sprite.rest);
-    const stop =
-      still || reduced()
-        ? () => undefined
-        : animate((now) => {
-            if (!visible || document.hidden) return;
-            draw(Math.floor((now / 1000) * sprite.fps) % sprite.frames);
-          });
+    let stop: () => void = () => undefined;
+    const run = () => {
+      stop();
+      if (still || motion.matches) {
+        stop = () => undefined;
+        draw(sprite.rest);
+        return;
+      }
+      stop = animate((now) => {
+        if (!visible || document.hidden) return;
+        draw(Math.floor((now / 1000) * sprite.fps) % sprite.frames);
+      });
+    };
+    run();
+    motion.addEventListener('change', run);
     return () => {
       stop();
+      motion.removeEventListener('change', run);
       ro.disconnect();
       io.disconnect();
     };
