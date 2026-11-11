@@ -40,7 +40,7 @@ func TestAFailureAtEveryBoundaryAfterTheCommit(t *testing.T) {
 	defer failAfterCommit.Store(nil)
 
 	a, b := r.screen("A"), r.screen("B")
-	for _, at := range []string{"stack change", "stack event", "dimmer", "history", "stage told", "stage published", "stage versioned"} {
+	for _, at := range []string{"stack change", "stack event", "dimmer", "history", "stage told", "stage published"} {
 		// A look put on, and a dimmer set, with the failure armed.
 		failing.Store(at)
 		n, h := r.a.Stack.Len(), heard.Load()

@@ -40,6 +40,7 @@ func calCommand(args func() any, fn func(op calibrate.Op, x *run, a any) (calibr
 		if err != nil {
 			return CommandReply{}, calRefusal(err)
 		}
+		x.calChanged = st.Changed
 		text := st.Message
 		if st.Done != nil && st.Done.Seq > before {
 			text = st.Done.Text

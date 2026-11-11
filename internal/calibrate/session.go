@@ -269,6 +269,7 @@ func (o Op) run(guarded bool, fn func() error) (st State, err error) {
 	m.touched = m.now()
 	serr := m.sync()
 	st = m.state()
+	st.Changed = true
 	m.mu.Unlock()
 	m.changed()
 	return st, serr
@@ -477,6 +478,11 @@ type State struct {
 	// take back now ("" for nothing).
 	Done *Done  `json:"done,omitempty"`
 	Undo string `json:"undo,omitempty"`
+
+	// Changed is the call's own report, in the state it answers with,
+	// that it changed the calibration's state (decision E6.12). It is not
+	// on the wire.
+	Changed bool `json:"-"`
 }
 
 // ControllerState says whether a controller the target lights gets frames.

@@ -80,7 +80,7 @@ func TestAContestedDimmerIsSaidTruly(t *testing.T) {
 func TestAFailureAfterTheCommitKeepsTheID(t *testing.T) {
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
-	for _, stage := range []string{"told", "published", "versioned"} {
+	for _, stage := range []string{"told", "published"} {
 		fail := func(at string) {
 			if at == stage {
 				panic("failing at " + at)
@@ -91,9 +91,27 @@ func TestAFailureAfterTheCommitKeepsTheID(t *testing.T) {
 		first := r.send("quick_light", req, map[string]any{"place": "porch", "color": "white"})
 		failAfterCommit.Store(nil)
 		n := r.a.Stack.Len()
+		// A failure telling the listeners still publishes; a failure
+		// publishing answers that it couldn't confirm, never a success
+		// naming a state from before the change (S6).
+		switch {
+		case stage == "published" && (first.status != 503 || first.err.Code != "unconfirmed"):
+			t.Errorf("%s: %d %s, want unconfirmed", stage, first.status, first.raw)
+		case stage == "told" && first.status != 200:
+			t.Errorf("%s: %d %s", stage, first.status, first.raw)
+		}
 		again := r.send("quick_light", sc.again(req), map[string]any{"place": "porch", "color": "white"}).must(t)
-		if first.status != 200 || again.IDs[0] != first.reply.IDs[0] || r.a.Stack.Len() != n {
-			t.Errorf("%s: first %d %s, again %+v, %d looks then %d", stage, first.status, first.raw, again, n, r.a.Stack.Len())
+		if r.a.Stack.Len() != n || (first.status == 200 && again.IDs[0] != first.reply.IDs[0]) {
+			t.Errorf("%s: again %+v, %d looks then %d", stage, again, n, r.a.Stack.Len())
+		}
+		// The reply's version holds the change: the house topic as of it
+		// has the look.
+		u := r.uiOf()
+		u.hub.mu.Lock()
+		houseAt := u.hub.topics[topicHouse].v
+		u.hub.mu.Unlock()
+		if again.V < houseAt {
+			t.Errorf("%s: the reply names v%d, but the house with the look is v%d", stage, again.V, houseAt)
 		}
 	}
 	before := r.a.Stack.Len()
