@@ -65,11 +65,13 @@ async function phone() {
 test('E9: a zone at 0%: the amber line opens the path, its button raises the dimmer, and the path turns warm without a reload', { skip }, async () => {
   ctl('rm', '--all');
   ctl('push', 'porch-rail', 'solid', 'color="#ff8000"', 'fade_in=0');
+  // A second look on the porch's dimmer, which the fix names (decision 20).
+  ctl('push', 'porch-posts', 'solid', 'color="#0040ff"', 'fade_in=0');
   ctl('bri', 'porch', '0');
   const rail = site.strips.find((s) => s.id === 'porch-rail-west');
   const { ctx, page, asked } = await phone();
   try {
-    const line = page.getByRole('link', { name: /Not showing: Porch is at 0%/ });
+    const line = page.getByLabel('Solid on Porch rail').getByRole('link', { name: /Not showing: Porch is at 0%/ });
     await line.waitFor();
     await page.evaluate(() => (window.__sameDocument = true));
     await line.click();
@@ -78,10 +80,12 @@ test('E9: a zone at 0%: the amber line opens the path, its button raises the dim
     await path.locator('[data-step="dimmers"][data-status="blocking"]').waitFor();
     assert.equal(await path.getAttribute('data-first'), '1');
     await path.getByText('Dimmers: Porch is at 0%').waitFor();
-    // With what else the button affects.
-    await path.locator('[data-step="dimmers"] p').nth(1).waitFor();
+    // With the other looks on the dimmer it raises, where they are, never that they will light (decision 20).
+    const also = path.locator('[data-step="dimmers"] p').nth(1);
+    await also.waitFor();
+    assert.match(await also.innerText(), /^Also on Porch: .*Porch posts\.$/);
     // The fix.
-    await page.getByRole('button', { name: 'Turn Porch up to 100%' }).click();
+    await page.getByRole('button', { name: 'Raise Porch to 100%' }).click();
     await until(async () => lit(await shown(rail)), 'the porch rail lights');
     await page.waitForFunction(() => document.querySelector('[data-first]')?.getAttribute('data-first') === '-1', null, { timeout: 10_000 });
     await path.locator('[data-step="dimmers"][data-status="fine"]').waitFor();
