@@ -193,40 +193,54 @@ func (x *run) tookOff(was stack.Was) undoItem { return undoItem{look: was.Layer.
 // putOn is the undo item for a look put on.
 func putOn(l stack.Layer) undoItem { return undoItem{look: l.ID, putOn: true, after: &l} }
 
-// merge adds a later change of the same group to the item: what it was
-// before the group stays, and what it is now follows. Whether anyone else
-// changed it in between is the mark's to know, not merge's.
+// merge adds a later change of the same group to the item. A group keeps
+// the earliest "before" of each thing it touches, and nothing a later
+// command does removes it (review 12, R17):
+//
+//   - the look's presence: put on by the group stays put on; taken off by
+//     the group keeps its first take-off's snapshot and order key, however
+//     often it is put back (by someone else) and taken off again;
+//   - each value: its before is the one from the group's first change of
+//     it, or, for a value first set after the group took the look off,
+//     the value in that take-off's snapshot (how it was before the group);
+//   - a dimmer: its level before the group's first change.
+//
+// Only what the group has done since (after) follows the later command.
+// Whether anyone else changed the thing in between is the mark's to know.
 func (i *undoItem) merge(later undoItem) {
 	if i.dimmer != nil {
 		i.dimmer.after = later.dimmer.after
 		return
 	}
-	switch {
-	case later.off != nil:
-		i.off, i.after = later.off, nil
-		return
-	case later.putOn:
-		// Put on again within the group: what is on now is a change from
-		// how the group found the look.
-		if i.off != nil && !i.putOn {
-			was := i.restored(i.off.Layer)
-			*i = undoItem{look: i.look, after: later.after, fields: edited(was, *later.after).fields, mark: i.mark}
-		} else {
-			i.after, i.off = later.after, nil
+	if later.off != nil {
+		if i.off == nil {
+			i.off = later.off
 		}
+		i.after = nil
 		return
 	}
-	// A change: the look is on, so it is on again if the group took it
-	// off (someone else put it back; that marked the item).
-	i.off, i.after = nil, later.after
+	i.after = later.after
 	if i.fields == nil {
 		i.fields = map[string]fieldChange{}
 	}
 	for k, c := range later.fields {
-		if old, ok := i.fields[k]; ok {
+		switch old, ok := i.fields[k]; {
+		case ok:
 			c.before = old.before
+		case i.off != nil:
+			c.before = value(i.off.Layer, k)
 		}
 		i.fields[k] = c
+	}
+	if later.putOn && i.off != nil && !i.putOn {
+		// Put on again by the group (never yet: no command puts an id on
+		// again): what differs from how it was before is a change.
+		was := i.restored(i.off.Layer)
+		for _, k := range fieldKeys(was, *later.after) {
+			if _, ok := i.fields[k]; !ok {
+				i.fields[k] = fieldChange{before: value(was, k), after: value(*later.after, k)}
+			}
+		}
 	}
 }
 
