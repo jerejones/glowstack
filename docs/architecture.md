@@ -1783,7 +1783,14 @@ Numbered by slice, so slices built side by side never collide.
   scale is held for the length of its gesture (`settings.ts`, `steady`)
   and each kind has its own ceiling (25 m/s for a speed, 250 for one
   already past it), so a finger held still near an end never runs away
-  (M1). Length's control has `onChangeEnd`.
+  (M1). Length's control has `onChangeEnd`. Each of these controls hands
+  F6.12's guard to its wrapper, so it reports only with a permit from its
+  own gesture; a palette's star and a band row's header change no light
+  and are `data-stays-live`. A disabled band strip keeps its handles in
+  the page, unseen and out of reach, so its values do not come and go
+  with the link. A setting's end that repeats the value just given (a
+  key's step, then its change event) is not sent again: a second copy
+  could land after an undo.
 - **WP5.10. A band edit changes only the field edited.** Each band
   carries the engine's entry it was read from (`bands.ts`): writing back
   changes its color, or its width in its own unit, precision and mark,
