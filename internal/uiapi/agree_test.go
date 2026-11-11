@@ -223,25 +223,37 @@ type agreeRig struct {
 	sink  *stoppable
 }
 
+// configEdit changes one config file of the copy: every match of re to
+// to.
+type configEdit struct {
+	file, re, to string
+}
+
+// noDitherNoLimit turns dithering and the power limit off: a frame rendered
+// again is sent exactly as the app sends it.
+var noDitherNoLimit = []configEdit{{"glowstack.yaml", `dither: true`, "dither: false"}, {"controllers.yaml", `max_ma: \d+`, "max_ma: 0"}}
+
 func newAgreeRig(t *testing.T, dither bool) *agreeRig {
+	t.Helper()
+	if dither {
+		return newAgreeRigWith(t)
+	}
+	return newAgreeRigWith(t, noDitherNoLimit...)
+}
+
+func newAgreeRigWith(t *testing.T, edits ...configEdit) *agreeRig {
 	t.Helper()
 	cfg := t.TempDir()
 	copyTree(t, "../../examples/fictional/config", cfg)
-	if !dither {
-		// No dithering and no power limit: a frame rendered again is sent
-		// exactly as the app sends it.
-		edit := func(name string, re *regexp.Regexp, to string) {
-			p := filepath.Join(cfg, name)
-			b, err := os.ReadFile(p)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(p, re.ReplaceAll(b, []byte(to)), 0o644); err != nil {
-				t.Fatal(err)
-			}
+	for _, e := range edits {
+		p := filepath.Join(cfg, e.file)
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
 		}
-		edit("glowstack.yaml", regexp.MustCompile(`dither: true`), "dither: false")
-		edit("controllers.yaml", regexp.MustCompile(`max_ma: \d+`), "max_ma: 0")
+		if err := os.WriteFile(p, regexp.MustCompile(e.re).ReplaceAll(b, []byte(e.to)), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	r := &agreeRig{fakes: map[string]*fakewled.Device{}}
 	var targets []ddp.Target
