@@ -45,6 +45,11 @@ type rig struct {
 	wled  map[string]string           // zone → device address
 	log   *logRecorder
 	stop  func()
+
+	// shown is, by session, the undo_step its last reply told it: what an
+	// undo sent without a step names, as the page's Undo would.
+	shownMu sync.Mutex
+	shown   map[string]string
 }
 
 type rigOptions struct {

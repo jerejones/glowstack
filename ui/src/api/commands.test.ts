@@ -71,12 +71,13 @@ test('a command carries the session, the epoch, the stamp read at the press, a s
   assert.deepEqual(r.post(0).body, {
     zone: 'porch', level: 0.4, boot: 'B1', session: 'S1', epoch: 3, fresh: { n: 4, at: 1200, ago: 30 }, seq: 1, id: '1-id1', group: 'g1',
   });
-  r.post(0).answer(200, { v: 9, text: 'Phone 1 set Porch to 40%', ids: ['porch'], undo: 'Set Porch back to 100%' });
+  r.post(0).answer(200, { v: 9, text: 'Phone 1 set Porch to 40%', ids: ['porch'], undo: 'Set Porch back to 100%', undo_step: '7' });
   const out = await sent.outcome;
   assert.equal(out.kind, 'done');
   assert.ok(out.kind === 'done' && applied(9, out.reply) && !applied(8, out.reply));
-  r.cmds.send('undo', {}, { confirm: true });
+  r.cmds.send('undo', { step: '7' }, { confirm: true });
   assert.equal(r.post(1).body.seq, 2);
+  assert.equal(r.post(1).body.step, '7');
   assert.equal(r.post(1).body.confirm, true);
 });
 
@@ -145,7 +146,7 @@ test('newest: one in flight, only the newest waits, stamped at its own press', a
   set(0.3);
   set(0.4);
   assert.equal(r.posts.length, 1);
-  r.post(0).answer(200, { v: 1, text: '', ids: [], undo: null });
+  r.post(0).answer(200, { v: 1, text: '', ids: [], undo: null, undo_step: null });
   await flush();
   assert.equal(r.posts.length, 2);
   assert.equal(r.post(1).body.level, 0.4);
@@ -182,7 +183,7 @@ test('restarted: the server\'s refusal, a restart with no answer yet, and an id 
   assert.deepEqual(await a.outcome, { kind: 'restarted' });
 
   const done = r.cmds.send('dimmer.set', { zone: '', level: 0.5 });
-  r.post(1).answer(200, { v: 3, text: '', ids: [''], undo: 'Set the whole house back to 100%' });
+  r.post(1).answer(200, { v: 3, text: '', ids: [''], undo: 'Set the whole house back to 100%', undo_step: '3' });
   await done.outcome;
   const pending = r.cmds.send('dimmer.set', { zone: '', level: 0.2 });
   assert.equal(r.cmds.booted('B1'), null, 'the same boot is no restart');

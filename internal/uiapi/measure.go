@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/jerejones/glowstack/internal/app"
+	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/color"
 	"github.com/jerejones/glowstack/internal/output"
 	"github.com/jerejones/glowstack/internal/render"
@@ -67,6 +68,11 @@ type drawnSnap struct {
 	// frame (white handling, the power limit, dithering) and the bytes it
 	// sent; nil when the stage does not keep one.
 	capture *output.Capture
+	// active and frame are the stack as the frame resolved it (fades and
+	// all) and the frame itself: with capture's copy of the stage, what a
+	// command's promise is worked out from (App.Sent, promise.go).
+	active []stack.Active
+	frame  clock.Frame
 }
 
 // stackRef is one look of the stack as the frame drew it.
@@ -90,7 +96,8 @@ type drawnLayer struct {
 // loop, only in a sample's frame: two allocations of the drawn colors and
 // lights, and the stack's ids.
 func snapDrawn(o app.Observed, gain []float32) *drawnSnap {
-	s := &drawnSnap{n: len(o.Layout.Pixels), gain: gain, stack: make([]stackRef, len(o.Active))}
+	s := &drawnSnap{n: len(o.Layout.Pixels), gain: gain, stack: make([]stackRef, len(o.Active)),
+		active: slices.Clone(o.Active), frame: o.Frame}
 	idx := make(map[string]int16, len(o.Active))
 	for i, a := range o.Active {
 		s.stack[i] = stackRef{id: a.ID, rev: a.Revision, removing: a.Removing, layer: a.Layer}
