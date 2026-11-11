@@ -425,15 +425,15 @@ func (h *pathHouse) steps(r pathResult, lights int, lookStep WhyStep, lookID, lo
 	d := WhyStep{Step: stepDimmers, Status: "fine", Title: "Dimmers", Lights: r.stopped[stepDimmers]}
 	factors := []string{}
 	if brightness >= 0 {
-		factors = append(factors, "Look "+percent(brightness))
+		factors = append(factors, "Look "+percentText(brightness))
 	}
 	b := h.u.app.Brightness()
 	for _, z := range h.v.Config.Zones {
 		if zl := h.x.zoneLights[z.ID]; len(zl) > 0 && h.touches(r, zl) {
-			factors = append(factors, h.u.app.PlaceWord(z.Area)+" "+percent(b.Zones[z.ID]))
+			factors = append(factors, h.u.app.PlaceWord(z.Area)+" "+percentText(b.Zones[z.ID]))
 		}
 	}
-	factors = append(factors, "Whole house "+percent(h.master))
+	factors = append(factors, "Whole house "+percentText(h.master))
 	d.Text = strings.Join(factors, " × ") + "."
 	if d.Lights > 0 {
 		d.Status = "blocking"
@@ -608,7 +608,7 @@ func (h *pathHouse) raiseFix(lights []int32, lookID, lookName string) *WhyFix {
 		parts = append(parts, h.u.dimmerName(ch.Zone))
 	}
 	if len(rs.changes) == 1 {
-		f.Text = "Turn " + parts[0] + " up to " + percent(rs.changes[0].Level)
+		f.Text = "Turn " + parts[0] + " up to " + percentText(rs.changes[0].Level)
 	} else {
 		f.Text = "Turn " + joinAnd(parts) + " up"
 	}

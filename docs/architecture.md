@@ -1229,8 +1229,8 @@ Numbered by slice, so slices built side by side never collide.
   inverse needs.
 - **F5a.3. Without a session.** A call with no session (a script,
   `busy.sh`) has no socket, epoch or stamp to check, so it is judged by
-  the one time the hub knows: it must be done within 4 s of arriving, by
-  the same guard. Its id, if it gives one, is remembered as a screen's
+  the one time the hub knows: it must be done within 4 s of arriving
+  (taken before any wait for the command lock), by the same guard. Its id, if it gives one, is remembered as a screen's
   is. It is the command line's when its User-Agent starts with `glowctl`,
   the API's otherwise; its changes reach every screen like any other; it
   has no undo, and `undo`, `conflict.settle` and the try-on form of
@@ -1369,7 +1369,10 @@ Numbered by slice, so slices built side by side never collide.
   the lifetime, the owner) as they were before the step and as the step
   left them, and for a look it put on or took off, the whole look. Undo
   puts back only those values. A value someone else changed since (it is
-  neither as the step left it nor as it was) is a conflict:
+  neither as the step left it nor as it was) is a conflict, judged by the
+  value alone, never by who changed the look last (this screen changing
+  another value later hides nothing); for a look the step put on, its
+  values as this screen left them, not another hand's in between:
   `needs_confirm`, and confirmed, it is put back as it was. Anything else
   another hand changed on the same look is left as they made it. A look
   someone else took off is left off. Order is not compared.
@@ -1391,18 +1394,26 @@ Numbered by slice, so slices built side by side never collide.
   one whose boot is not the server's is refused as `restarted` before
   anything else. Within a boot, an id is answered with its first reply
   while it is among the session's last 1,024; past that it is refused as
-  `expired`, by the session's seq (the client keeps its seq with the
-  session, across reloads, and the server keeps the highest seq it has
-  forgotten). A command with no session has no seq: the ids it forgets
-  are still known, as expired, for the rest of the boot (the last 65,536).
-  `glowctl do` fetches the boot once per invocation (or takes `--boot`),
-  so a command it sent never runs after a restart; a script that calls
-  the endpoint without `boot` is done at most once within one start of
+  `expired`. A screen's id begins with its seq (`<seq>-…`, checked against
+  the command's seq), so its age goes with it: "Try again" sends the id
+  with the seq it was made with, and the server, keeping the highest seq
+  it has forgotten, refuses it once forgotten; the same id with another
+  seq is refused. The client keeps its seq with the session, across
+  reloads. A command with no session has no seq: every id it forgets is
+  kept, as expired, for the rest of the boot, and once 65,536 are kept a
+  new id is refused rather than one forgotten ever being run (fail
+  closed). `glowctl do` fetches the boot once per run (or takes `--boot`):
+  within a run it never sends a command after a restart; to send one
+  again from another run, give the same `--id` and the same `--boot`,
+  since a new run with only `--id` takes the new boot and runs it again.
+  A script that calls the endpoint without `boot` is done at most once
+  within one start of
   the server only. On a screen open across a restart, the client ends
   every command still waiting as `restarted`, never sends an id from
   before again, and says what it was left with
   (`WORDS.restartedUndo`, `restartedPending`; "Nothing to undo"), for
-  the screens that send commands to show.
+  the screens that send commands to show; a press made before the
+  restart and fired after (a drag's held value) is dropped, not sent.
 
 ### Output-relative indices
 

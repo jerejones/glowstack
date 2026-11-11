@@ -40,7 +40,7 @@ func dimmerSet(x *run, a any) (CommandReply, *ErrorDetail) {
 	if from != d.Level {
 		x.undo = append(x.undo, undoItem{dimmer: &dimmerItem{zone: d.Zone, before: from, after: d.Level}})
 	}
-	return CommandReply{IDs: ids, Text: fmt.Sprintf("%s set %s to %s", x.by.Name(), x.u.dimmerName(d.Zone), percent(d.Level))}, nil
+	return CommandReply{IDs: ids, Text: fmt.Sprintf("%s set %s to %s", x.by.Name(), x.u.dimmerName(d.Zone), percentText(d.Level))}, nil
 }
 
 // hasZone reports whether the config has the zone id.

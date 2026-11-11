@@ -188,7 +188,7 @@ func dimmerRaise(x *run, a any) (CommandReply, *ErrorDetail) {
 		}
 		out.IDs = append(out.IDs, ch.Zone)
 		out.Raised = append(out.Raised, RaisedDimmer{Zone: ch.Zone, Name: x.u.dimmerName(ch.Zone), From: from, To: ch.Level})
-		parts = append(parts, x.u.dimmerName(ch.Zone)+" to "+percent(ch.Level))
+		parts = append(parts, x.u.dimmerName(ch.Zone)+" to "+percentText(ch.Level))
 		x.undo = append(x.undo, undoItem{dimmer: &dimmerItem{zone: ch.Zone, before: from, after: ch.Level}})
 	}
 	for _, l := range r.also {
