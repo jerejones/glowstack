@@ -12,6 +12,8 @@
 // comes after the screen in reading order, so the screen is the first
 // thing the keyboard and a screen reader reach.
 
+import { Suspense, useEffect } from 'react';
+import { later, preload } from './later.ts';
 import { Button } from 'react-aria-components';
 import { ConnectionBar, GateRegion } from '../app/LightsGate.tsx';
 import { closeTo, type Location } from '../app/router.ts';
@@ -26,13 +28,23 @@ import styles from './PhoneShell.module.css';
 import text from '../styles/type.module.css';
 import { Sheet } from '../kit/Sheet.tsx';
 import { TabBar } from './TabBar.tsx';
+import { Tonight } from './Tonight.tsx';
+import { TryOnBar } from './TryOnBar.tsx';
 import { cx } from '../styles/cx.ts';
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy } from 'react';
 import { leftFor } from './settings/visit.ts';
 
 // The settings screens of a look that is on (WP5), lazy: none is in the first load.
 const MoreSettings = lazy(() => import('./settings/MoreSettings.tsx'));
 const SettingScreen = lazy(() => import('./settings/SettingScreen.tsx'));
+
+// Tonight and the shell are the first load (plan 3.4: at most 200 kB with
+// the fonts); the other screens load when they are first opened, as their
+// own shapes in gray meanwhile.
+const Looks = later(() => import('./Looks.tsx').then((m) => m.Looks), NotLoaded);
+const TryOnScreen = later(() => import('./TryOn.tsx').then((m) => m.TryOnScreen), NotLoaded);
+const TimeRows = later(() => import('./TryOn.tsx').then((m) => m.TimeRows), NotLoaded);
+const PlacePicker = later(() => import('./PlacePicker.tsx').then((m) => m.PlacePicker), NotLoaded);
 
 /** parentMatch is the route a sheet sits over, with the sheet's parameters. */
 /** The live picture of the house, on the screens whose shape has it: Tonight, and Tonight under its sheets. */
@@ -43,7 +55,13 @@ function parentMatch(m: Match): Match | null {
   return route ? { route, params: m.params, query: {} } : null;
 }
 
+/** NotLoaded is a screen whose code could not be fetched: it says so, and the tabs still work. */
+function NotLoaded() {
+  return <p className={cx(text.b, styles.sheetLine)}>{WORDS.notLoaded}</p>;
+}
+
 export function PhoneShell({ loc }: { loc: Location }) {
+  useEffect(() => preload(), []);
   const page = usePage(loc, 'phone');
   useScreenChange(pageKey(page, loc), pageTitle(page), loc);
   // A visit to a look's settings ends when the screen leaves them (one undo step each).
@@ -64,11 +82,40 @@ export function PhoneShell({ loc }: { loc: Location }) {
     switch (m.route.phone) {
       case 'tab':
       case 'screen':
+        if (m.route.name === 'tonight') {
+          screen = <Tonight />;
+          break;
+        }
+        if (m.route.name === 'looks') {
+          screen = (
+            <Suspense fallback={<Shape kind="looks" />}>
+              <Looks forPlace={m.query['for']} />
+            </Suspense>
+          );
+          break;
+        }
         screen = <Placeholder title={page.heading} shape={m.route.phoneShape} shell="phone" picture={pictureFor(m.route.phoneShape)} />;
         break;
       case 'sheet': {
         const under = parentMatch(m);
-        screen = under && (
+        if (under?.route.name === 'try') {
+          // A sheet over the try-on (the time sheet): the try-on stays under it, with no tab bar.
+          tabs = false;
+          screen = (
+            <Suspense fallback={<Shape kind="task" />}>
+              <TryOnScreen query={{}} />
+            </Suspense>
+          );
+          sheet = (
+            <Sheet title={page.heading} onClose={close}>
+              <Suspense fallback={<Shape kind="list" />}>
+                <TimeRows />
+              </Suspense>
+            </Sheet>
+          );
+          break;
+        }
+        screen = under?.route.name === 'tonight' ? <Tonight /> : under && (
           <Placeholder title={heading(under, 'phone')} shape={under.route.phoneShape} shell="phone" picture={pictureFor(under.route.phoneShape)} />
         );
         sheet = (
@@ -86,6 +133,22 @@ export function PhoneShell({ loc }: { loc: Location }) {
           screen = (
             <Suspense fallback={<Shape kind={m.route.phoneShape} />}>
               {m.route.name === 'look-more' ? <MoreSettings id={id} /> : <SettingScreen key={loc.search} id={id} name={m.query['name'] ?? ''} band={m.query['band']} />}
+            </Suspense>
+          );
+          break;
+        }
+        if (m.route.name === 'try') {
+          screen = (
+            <Suspense fallback={<Shape kind="task" />}>
+              <TryOnScreen query={m.query} />
+            </Suspense>
+          );
+          break;
+        }
+        if (m.route.name === 'try-place') {
+          screen = (
+            <Suspense fallback={<Shape kind="list" />}>
+              <PlacePicker />
             </Suspense>
           );
           break;
@@ -117,6 +180,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
           {screen}
         </main>
       </GateRegion>
+      {tabs && <TryOnBar />}
       {tabs && <TabBar current={tab} />}
       {sheet}
     </div>

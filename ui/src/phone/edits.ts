@@ -1,0 +1,98 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// What this screen has sent about its try-on and not yet resolved, by
+// part (look, place, time, brightness, the raise, leaving), and the last
+// answer of each when it was not done. Kept outside any one screen, so
+// every route reads the same: the trying-on screen, the list of places,
+// the time sheet, Looks, and a link that arrives at /try (phone/lock.ts).
+//
+// A change is resolved when its answer is settled (api/settle.ts). A lost
+// answer leaves the sentence showing what the server has said so far; if
+// the change lands later, the try-on's version moves and a Put on naming
+// the version on screen is refused as "changed" (decision 19), so nothing
+// the screen did not show can go on.
+
+import { useSyncExternalStore } from 'react';
+import type { Outcome } from '../api/commands.ts';
+import { WORDS } from './tryWords.ts';
+
+export type Part = 'look' | 'place' | 'time' | 'bright' | 'raise' | 'leave';
+
+interface PartState {
+  pending: number;
+  error: string | null;
+}
+
+let parts: Record<string, PartState> = {};
+const listeners = new Set<() => void>();
+const emit = () => {
+  parts = { ...parts };
+  for (const fn of listeners) fn();
+};
+
+/** says is what a part shows after an answer that was not done; null when it was. */
+export function says(out: Outcome): string | null {
+  switch (out.kind) {
+    case 'done':
+      return null;
+    case 'refused':
+      return out.fix ? `${out.text} ${out.fix}` : out.text;
+    case 'unconfirmed':
+      return WORDS.editUnconfirmed;
+    case 'restarted':
+      return WORDS.restartedPending;
+  }
+}
+
+/** track counts a change of a part until it is resolved, keeps its answer, and resolves with it. */
+export function track(part: Part, outcome: Promise<Outcome>): Promise<Outcome> {
+  const was = parts[part] ?? { pending: 0, error: null };
+  parts[part] = { pending: was.pending + 1, error: null };
+  emit();
+  return outcome.then((out) => {
+    const now = parts[part] ?? { pending: 1, error: null };
+    parts[part] = { pending: Math.max(0, now.pending - 1), error: says(out) };
+    emit();
+    return out;
+  });
+}
+
+/** refuse says at a part that a change was not sent, and why (the try-on is locked). */
+export function refuse(part: Part, why: string): void {
+  parts[part] = { pending: parts[part]?.pending ?? 0, error: why };
+  emit();
+}
+
+/** clearEdits forgets the answers (a new try-on). */
+export function clearEdits(): void {
+  for (const k of Object.keys(parts)) parts[k] = { pending: parts[k]?.pending ?? 0, error: null };
+  emit();
+}
+
+/** pendingParts lists the parts with something unresolved. */
+export function pendingParts(): Part[] {
+  return (Object.keys(parts) as Part[]).filter((k) => (parts[k]?.pending ?? 0) > 0);
+}
+
+export function subscribeEdits(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+export interface Edits {
+  /** Any change to the try-on unresolved. */
+  pending: boolean;
+  busy(part: Part): boolean;
+  error(part: Part): string | null;
+}
+
+export function useEdits(): Edits {
+  const p = useSyncExternalStore(subscribeEdits, () => parts);
+  return {
+    pending: Object.values(p).some((s) => s.pending > 0),
+    busy: (part) => (p[part]?.pending ?? 0) > 0,
+    error: (part) => p[part]?.error ?? null,
+  };
+}

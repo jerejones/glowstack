@@ -1,0 +1,197 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* Looks (p-library, p-library-none). */
+.screen {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  padding-bottom: var(--space-24);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8) var(--space-10);
+  padding: var(--space-16) var(--space-16) var(--space-8) var(--space-20);
+}
+
+/* "for Porch ×": the only "where" on the screen, a chosen fill; one tap clears it. */
+.for {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-height: var(--hit-phone);
+  padding: 0 var(--space-10) 0 var(--space-14);
+  border-radius: var(--radius-pill);
+  background: var(--t1);
+  color: var(--on-chosen);
+  font-weight: var(--weight-semibold);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  transition: background-color var(--dur-step);
+}
+
+.for[data-hovered] {
+  background: var(--chosen-hover);
+}
+
+.for[data-pressed] {
+  background: var(--chosen-press);
+}
+
+.for[data-focus-visible],
+.tile[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.search {
+  position: relative;
+  padding: var(--space-4) var(--space-16) 0;
+}
+
+/* The search's clear button sits inside the field's right end. */
+.clear {
+  position: absolute;
+  right: var(--space-16);
+  top: var(--space-4);
+}
+
+/* The row runs to the screen's right edge; the kit's row reaches 6 px past
+ * its box for the focus ring's room, so the box stops 6 px short. */
+.chips {
+  padding: var(--space-12) var(--space-6) var(--space-12) var(--space-16);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-12);
+  margin: 0;
+  padding: 0 var(--space-16);
+  list-style: none;
+}
+
+/* A cell is laid out whole from the start (no content-visibility): a guessed
+ * height grew the list as cells first drew, so the page moved under a reader
+ * (and under the sweep). Thumbnails off screen draw nothing (app/Thumb.tsx). */
+.cell {
+  min-width: 0;
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: var(--space-8) var(--space-8) var(--space-12);
+  border-radius: var(--radius-20);
+  background: var(--s1);
+  border: 1px solid var(--line); /* not text: the tile's hairline */
+  color: var(--t1);
+  text-decoration: none;
+  transition:
+    background-color var(--dur-step),
+    transform var(--dur-step);
+}
+
+.tile[data-hovered] {
+  background: var(--s2);
+}
+
+.tile[data-pressed] {
+  transform: scale(var(--press-scale));
+}
+
+.thumb {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-14);
+  overflow: hidden;
+}
+
+/* A favorite's star, on a dark disc over the picture. */
+.star {
+  position: absolute;
+  top: var(--space-6);
+  right: var(--space-6);
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-pill);
+  background: var(--on-picture);
+  color: var(--real);
+}
+
+.name {
+  margin: var(--space-8) var(--space-6) 0;
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.line {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  margin: 0 var(--space-6);
+  color: var(--t2);
+  overflow-wrap: anywhere;
+}
+
+.lineIcon {
+  flex: none;
+  align-self: flex-start;
+  margin-top: var(--space-2);
+  color: var(--t3);
+}
+
+/* Nothing matches. */
+.none {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: var(--space-40) var(--space-32) 0;
+  text-align: center;
+}
+
+.noneIcon {
+  width: 64px;
+  height: 64px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-pill);
+  background: var(--s2);
+  color: var(--t2);
+}
+
+.noneTitle {
+  margin: var(--space-16) 0 0;
+  overflow-wrap: anywhere;
+}
+
+.noneLine {
+  margin: var(--space-6) 0 0;
+  color: var(--t2);
+}
+
+.noneActions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  align-self: stretch;
+  margin-top: var(--space-20);
+}
+
+.noneBuild {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-6);
+  margin: var(--space-20) 0 0;
+  color: var(--t2);
+}

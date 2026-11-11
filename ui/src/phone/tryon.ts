@@ -1,0 +1,159 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The words of the trying-on screen, worked out from `mine` and the site.
+// Pure, so node --test runs it (tryon.test.ts).
+
+import type { LifetimeSet, LookRef, RaisedDimmer, Strip } from '../api/types.gen.ts';
+import { joinNames } from '../app/placeLine.ts';
+
+/** The three lifetimes the time sheet offers (P9b adds "until a time"). */
+export const TIMES: readonly { key: string; label: string; lifetime: LifetimeSet | null }[] = [
+  { key: '10m', label: '10 minutes', lifetime: { for: '10m' } },
+  { key: '1h', label: '1 hour', lifetime: { for: '1h' } },
+  { key: 'off', label: 'until I take it off', lifetime: null },
+];
+
+/** seconds reads a duration as the server or a person writes it ("10m", "1h", "600 s", "90"). */
+export function seconds(d: string): number | null {
+  const m = /^\s*(\d+(?:\.\d+)?)\s*(h|m|min|s)?\s*$/i.exec(d);
+  if (!m) return null;
+  const n = Number(m[1]);
+  const unit = (m[2] ?? 's').toLowerCase();
+  return unit === 'h' ? n * 3600 : unit === 'm' || unit === 'min' ? n * 60 : n;
+}
+
+/** timeKey says which of TIMES a lifetime is, or null for another (a time of day, another length). */
+export function timeKey(l: LifetimeSet | null | undefined): string | null {
+  if (!l || (!l.for && !l.until)) return 'off';
+  if (l.until) return null;
+  const s = seconds(l.for ?? '');
+  if (s === 600) return '10m';
+  if (s === 3600) return '1h';
+  return null;
+}
+
+/** timeWords is the time token's words: "10 minutes", "until I take it off", "until 11:30 pm". */
+export function timeWords(l: LifetimeSet | null | undefined, clock: (ms: number) => string): string {
+  const k = timeKey(l);
+  const t = TIMES.find((x) => x.key === k);
+  if (t) return t.label;
+  if (l?.until) {
+    const at = Date.parse(l.until);
+    return Number.isNaN(at) ? 'until a time' : `until ${clock(at)}`;
+  }
+  const s = seconds(l?.for ?? '');
+  if (s === null) return 'a while';
+  return s >= 3600 ? `${+(s / 3600).toFixed(1)} hours` : `${Math.round(s / 60)} minutes`;
+}
+
+/** overLine says what the try-on goes on top of: "Goes on top of Tide breath and Cinder walk on Fence." */
+export function overLine(over: readonly LookRef[] | null | undefined, place: string): string {
+  const names = (over ?? []).map((l) => l.name);
+  if (names.length === 0) return `Nothing else is on ${place} now.`;
+  return `Goes on top of ${joinNames(names)} on ${place}.`;
+}
+
+type StripIn = Pick<Strip, 'name' | 'first' | 'last' | 'condition'>;
+type Spans = readonly (readonly [number, number])[] | null | undefined;
+
+/** A strip in a set of lights that cannot light, and why: its own condition. */
+export interface Unlit {
+  name: string;
+  condition: Exclude<Strip['condition'], 'working'>;
+}
+
+/** unlit lists the strips in a set of lights that cannot light, each with its condition, in the site's order. */
+export function unlit(spans: Spans, strips: readonly StripIn[] | null | undefined): Unlit[] {
+  const out: Unlit[] = [];
+  for (const s of strips ?? []) {
+    if (s.condition === 'working') continue;
+    if ((spans ?? []).some(([lo, hi]) => lo <= s.last && hi >= s.first)) out.push({ name: s.name, condition: s.condition });
+  }
+  return out;
+}
+
+/** unwired lists the strips in a set of lights that are not wired yet (not those needing repair or to be replaced). */
+export function unwired(spans: Spans, strips: readonly StripIn[] | null | undefined): string[] {
+  return unlit(spans, strips)
+    .filter((u) => u.condition === 'not_wired')
+    .map((u) => u.name);
+}
+
+/** unwiredLine: "Loft eave isn't wired yet, so it stays dark." For strips not wired yet only; conditionLine says every kind. */
+export function unwiredLine(names: readonly string[]): string | null {
+  return conditionLine(names.map((name) => ({ name, condition: 'not_wired' })));
+}
+
+const SAYS: Record<Unlit['condition'], { one: string; many: string }> = {
+  not_wired: { one: "isn't wired yet", many: "aren't wired yet" },
+  repair: { one: 'needs repair', many: 'need repair' },
+  replace: { one: 'is to be replaced', many: 'are to be replaced' },
+};
+
+/**
+ * conditionLine says which part of a place cannot light, each by its own
+ * condition: "Fence w2 is to be replaced, so it stays dark." "Loft eave
+ * isn't wired yet and Shed eave west needs repair, so they stay dark."
+ */
+export function conditionLine(list: readonly Unlit[]): string | null {
+  if (list.length === 0) return null;
+  const clauses: string[] = [];
+  for (const c of ['not_wired', 'repair', 'replace'] as const) {
+    const names = list.filter((u) => u.condition === c).map((u) => u.name);
+    if (names.length === 0) continue;
+    const say = SAYS[c];
+    if (names.length === 1) clauses.push(`${names[0]} ${say.one}`);
+    else if (names.length <= 3) clauses.push(`${joinNames(names)} ${say.many}`);
+    else clauses.push(`${names.length} strips here ${say.many}`);
+  }
+  return `${joinNames(clauses)}, so ${list.length === 1 ? 'it stays' : 'they stay'} dark.`;
+}
+
+/**
+ * darkLine: "Porch is at 0% now, so this won't show", for the dimmers at
+ * 0% that hide the try-on; two are named, more are counted ("3 dimmers
+ * are at 0% now …"), and named with their levels under the raise
+ * (raiseList), so the line fits a phone.
+ */
+export function darkLine(dark: readonly RaisedDimmer[] | null | undefined): string | null {
+  const names = (dark ?? []).map((d) => dimmerName(d));
+  if (names.length === 0) return null;
+  const who = names.length > 2 ? `${names.length} dimmers` : joinNames(names);
+  const text = `${who} ${names.length === 1 ? 'is' : 'are'} at 0% now, so this won't show.`;
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+function dimmerName(d: RaisedDimmer): string {
+  return d.zone === '' ? 'the whole house' : d.name;
+}
+const setTo = (d: RaisedDimmer) => `${dimmerName(d)} to ${Math.round(d.to * 100)}%`;
+
+/**
+ * raiseWords is the raise button's words: what it sets, "Raise Porch to
+ * 80%" for one dimmer; for more, they are counted ("Raise 3 dimmers") and
+ * what each is set to is listed under the button (raiseList).
+ */
+export function raiseWords(dark: readonly RaisedDimmer[]): string {
+  return dark.length === 1 && dark[0] ? `Raise ${setTo(dark[0])}` : `Raise ${dark.length} dimmers`;
+}
+
+/** raiseList is what a raise of more than one dimmer sets, one line each ("Porch to 80%", "The whole house to 100%"); empty for one. */
+export function raiseList(dark: readonly RaisedDimmer[]): string[] {
+  return dark.length > 1 ? dark.map((d) => setTo(d).replace(/^./, (c) => c.toUpperCase())) : [];
+}
+
+/**
+ * alsoLine says which other looks on the house are on the dimmers the
+ * raise sets, as the server sends them: "Also on Porch: Hearth glow and
+ * Quiet blue on Shed." (a look's place is named where it is not the
+ * dimmer's). It is where they are, never that they will be lit (decision
+ * 20): after the raise, what is lit is what the house measures.
+ */
+export function alsoLine(dark: readonly RaisedDimmer[] | null | undefined, also: readonly LookRef[] | null | undefined): string | null {
+  const zones = (dark ?? []).map((d) => dimmerName(d));
+  if (zones.length === 0 || !also?.length) return null;
+  const names = also.map((l) => (zones.length === 1 && l.place === zones[0] ? l.name : `${l.name} on ${l.place}`));
+  return `Also on ${zones.length > 2 ? 'those dimmers' : joinNames(zones)}: ${joinNames(names)}.`;
+}
