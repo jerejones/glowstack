@@ -1978,8 +1978,13 @@ the state carries what a screen needs to say it (`calibrate.State`).
   the corner's number and a sentence). The far end ("strip ends early")
   goes from past the last measured corner (with room for the estimated
   ones after it) up to the config's last light, never into the next
-  strip; while the old API drives the session an end keeps its old reach
-  over the whole controller, which glowctl uses to extend a run. Lights
+  strip. The old API's end keeps its reach over the whole controller,
+  which glowctl uses to extend a run, but only for the old API's own
+  calls: every call re-bounds the target for its caller, so a screen that
+  takes over a session the old API started is held to the config's last
+  light at once, and the mark is drawn past the strip only for the old
+  API (the effect's `beyond`). The old API's whole-controller targets (a
+  dead range, the band view) are refused to screens (`not_here`). Lights
   are numbered for the screens from 1 where the strip's data comes in
   (the lowest light the config gives it, in data order); stored indices do not
   change, and `Cursor.Light` and `Index` carry both.
@@ -2012,17 +2017,43 @@ the state carries what a screen needs to say it (`calibrate.State`).
   (measured at the outer edge of its end light's cell, as the layout
   places a run's end) or a corner inside a strip (at its light's center).
   The engine stores the length between those points, so a length measured
-  as the screen says needs no conversion; `between: "lights"` (centers of
-  the two lit lights) is converted by each point's `correction`. An end
-  light recorded as out lights the nearest that works, `in` lights in,
-  and the correction allows for it. A measured gap stays in `gaps` and
+  as the screen says needs no conversion. `between: "lights"` (centers of
+  the two lit lights) is converted only where it can be: when each lit
+  light is its point, or lies on the line through the two points beyond
+  its own (within 2% sideways), the light's real distance from its point
+  (`correction`, from the positions) is taken off. Otherwise `gap.lights`
+  is false and the command is refused (`measure_points`) with what to
+  measure instead; a side-on or inside-a-strip gap is never converted by
+  assuming the lights are in line. An end light recorded as out lights
+  the nearest that works, `in` lights in, and the same rule applies. A measured gap stays in `gaps` and
   can be measured again; `cal.restore` puts the config's figure back.
 - **E6.8. Wall photo mode** lights each strip in scope (the strip, a zone,
   or Everything; only strips that can light) in blocks of 100 counted
   from its own light 1, at a brightness of full (40% to begin with),
   over the looks. Turning it off returns the session to what it was
   lighting. The flash after a save (O8) is the five lights around the
-  saved one, white, for 0.4 s.
+  saved one, white, for 0.4 s. After a save on the walk the walk is read
+  again before the next point is chosen, so the ruler moves on; after the
+  last point the session lights nothing and goes idle.
+- **E6.9. A refused or late call changes nothing.** `cal.*` commands go
+  through F5a's one command transaction; the session checks the deadline
+  just before its first change and again just before it writes. Any call
+  that is refused, at any point, puts the whole session back as it was
+  (`Op.do` saves and restores it), so neither the session nor the lights
+  move (`TestARefusedOrLateCallChangesNothing`,
+  `TestALateCalibrationCommandChangesNothing`).
+- **E6.10. Practice writes nothing.** In practice mode every write is
+  refused (`practice`): a light out, the config's figure again, Undo of a
+  saved step. A confirm and a pass walk on and say "practice, not saved"
+  (`TestPracticeWritesNothing` compares the file byte for byte across
+  every command).
+- **E6.11. A calibration lights only its own target, at every moment.**
+  Past its target the effect draws nothing (transparent, not black), so
+  every other light keeps what the house's looks give: an end's ruler on
+  its controller covers only the strip's configured span.
+  `TestACalibrationLightsOnlyItsTarget` walks a whole session, the old
+  API before and beside it, and checks every light of the fakes after
+  every step.
 
 ## Live map
 

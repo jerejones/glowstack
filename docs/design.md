@@ -424,8 +424,8 @@ How it works:
   start and a solid green toward its end for 12 lights either side, and
   the rest of the strip dim gray. A light recorded as out shows nothing,
   so the mark there is a dark spot between the colors. A run end lights
-  its whole controller, with lights outside the config's span dark. A
-  dead range lights its controller, with the ruler at the selected end
+  its strip's configured span; past it nothing is drawn, so other strips
+  keep their looks. A dead range (old API only) lights its controller, with the ruler at the selected end
   and the range magenta. Bands are 100-light blocks, alternately orange
   and blue, with every 10th light white, counted along each strip.
 - **Outside the dimmers.** Calibration's own light is not under the
