@@ -1730,19 +1730,43 @@ Numbered by slice, so slices built side by side never collide.
     the number is known). Composite controls get wide cells.
 
 - **F6.11. Two properties of the whole kit, held by walking it** (F6
-  reviews 4 to 7). Five test files share `ui/e2e/kitwalk.mjs` and run
-  side by side.
+  reviews 4 to 7). Four test files share `ui/e2e/kitwalk.mjs` and run
+  side by side, each split across six pages at once.
+
+  **What decides, and where it is proved.** Whether a gesture may act is
+  `ui/src/kit/gestures.ts`'s rule, with no DOM and no React;
+  `gestures.test.ts` drives it through every sequence below, in a tenth
+  of a second. The walks prove what only a browser can: that every kind of
+  control on `/kit` is wired through the guard, and that real mouse,
+  touch and key input reaches it as that test models it.
 
   **What they walk.** They find the controls from the page, with the
   sweep's own selector for a control. They reach every state an opener
   opens: an element with `aria-haspopup` or `data-opens`, such as the
   sheet, the question, the menu, and a typed number's editor. A control
-  or a state added to `/kit` is walked without anyone listing it. Each
-  part is touched at each of its hit regions: its middle (the words),
-  inside its edge (the padding) and its icon. A kind of part is its role
-  or tag, its first class, whether it submits, opens or waits, and
-  whether it is enabled; the first of each kind gets every gesture at
-  every region, the rest the basic ones at their middle.
+  or a state added to `/kit` is walked without anyone listing it. A kind
+  of part is its role or tag, its first class, whether it submits, opens
+  or waits, and whether it is enabled. A part's signature is its kind and
+  everything else that decides what a gesture on it does: gated or not,
+  the guards and the layer it sits in, an icon away from its middle, the
+  touch-action of it, its ancestors and descendants, and its scrollers.
+  Every part is checked for what needs no gesture (it disables; a part
+  that looks unavailable sits in an inert guard); the first part of each
+  signature is pressed, the first of each kind with every gesture, the
+  rest with the basic ones. A part is pressed at its middle, and also at
+  its edge and its icon only where those can be another part to the
+  guard or the browser (a native range, a part with another inside, a
+  descendant with its own touch-action): elsewhere the guard judges
+  `target.closest(PART)`, one part. Per-case coverage of the earlier,
+  every-part walks showed the parts left out reach no JS block the kept
+  ones do not.
+
+  **How they cut the link, and time.** `/kit` cuts the gate for its own
+  controls (`kit-lost`, `LostHere`), drawn before the event returns; a
+  control reads `useLights()` either way, and `kit.test.mjs` proves a real
+  lost link disables one. Each page runs on Playwright's clock: what a
+  gesture leaves on a timer (React Aria's delayed click, a held stepper)
+  is run by moving the clock, never waited for.
 
   **What they watch.** Observation is outside the guard: `/kit`'s own
   handlers (`heard()` in `KitPage.tsx` dispatches `kit-heard`) and every
@@ -1750,15 +1774,16 @@ Numbered by slice, so slices built side by side never collide.
 
   **The two properties:**
   - **A scroll never changes a value**
-    (`kit-walk-scroll-a`, `-b` and `-states`). At 390 px a real touch
-    begins on every part, on the page and in every opened state. The
+    (`kit-walk-scroll` and `-states`). At 390 px a real touch begins on
+    the first part of each signature, on the page and in every opened
+    state. The
     gestures: straight, a slow start, held then panned, sideways first,
     diagonal, and a sideways swipe along a row that scrolls sideways (a
     chip row). A straight one, and the swipe along a row, scrolls and
     changes nothing (inside a state that locks scrolling, it changes
     nothing). Every other touch is a scroll or an adjustment, never both.
-    At 1440 px a mouse wheel turns over every control, on the page and
-    in every opened state.
+    At 1440 px a mouse wheel turns over the first control of each
+    signature, on the page and in every opened state.
   - **A disabled control reports nothing, ever**
     (`kit-walk-disabled-desk`, `-phone`, mouse and keys at 1440 px,
     touch and keys at 390 px):
@@ -1771,7 +1796,8 @@ Numbered by slice, so slices built side by side never collide.
       guard is not `data-inert`: the kit's one predicate (F6.12) decides
       both. A stepper's minus at its least has an inert guard of its own.
     - **Every disabled part**, on the page and in every opened state (an
-      editor holding a valid number), at each hit region: pressed with
+      editor holding a valid number), the first of each signature at each
+      hit region that can differ: pressed with
       the link restored while held and released in place; tapped with the
       link restored at once, past React Aria's delayed click; pressed,
       the link restored, Shift pressed on it, released in place (another
