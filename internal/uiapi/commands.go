@@ -277,6 +277,21 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	if hold := admitted.Load(); hold != nil {
 		(*hold)(name)
 	}
+	// The session's state, read once (marks.go): a session evicted since
+	// its admission is refused as having ended, and one that was evicted
+	// and has come back starts its undo again. The commit checks that it
+	// was not evicted in between.
+	var life uint64
+	if x.s != nil {
+		l, fresh, live := u.marks.begin(x.s)
+		if !live {
+			return nil, &errNoSession
+		}
+		if fresh {
+			x.s.steps = nil
+		}
+		life = l
+	}
 
 	// 2 and 3. Change the house as one, committed at the deadline or not
 	// at all. What is recorded afterwards is prepared inside, before the
@@ -292,7 +307,9 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 			return nil, said
 		}
 		if x.s != nil {
-			steps = cloneSteps(x.s.steps)
+			// The screen's own undo list stays as it is, the same list (its
+			// steps keep their marks): calibration takes no part in it.
+			steps = x.s.steps
 			out.Undo, out.UndoStep = u.stepsText(steps)
 		}
 		if out.IDs == nil {
@@ -300,7 +317,22 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		}
 		return u.record(x, req, s, digest, out, steps, func() {})
 	}
-	notify, err := u.app.Change(x.guard, func(h *app.House) (err error) {
+	// The marks the new undo list lets go of and adds, registered at the
+	// commit with the house's locks held, never for a command that is
+	// not committed (S10).
+	var marksOff, marksOn []*itemMark
+	committed := false
+	guard := func() error {
+		if err := x.guard(); err != nil {
+			return err
+		}
+		if err := u.marks.commit(x.s, life, marksOff, marksOn); err != nil {
+			return err
+		}
+		committed = true
+		return nil
+	}
+	notify, err := u.app.Change(guard, func(h *app.House) (err error) {
 		defer func() {
 			if p := recover(); p != nil {
 				u.log.Error("a command failed before its change was made; nothing changed", "command", name, "panic", p)
@@ -321,9 +353,10 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 				steps = x.after(steps)
 			}
 			if !x.noUndo {
-				steps = u.addStep(x.mine, steps, req.Group, x.undo)
+				steps = u.addStep(x.mine, x.s, steps, req.Group, x.undo)
 			}
 			out.Undo, out.UndoStep = u.stepsText(steps)
+			marksOff, marksOn = changedMarks(x.s.steps, steps)
 		}
 		if out.IDs == nil {
 			out.IDs = []string{}
@@ -331,10 +364,20 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		return nil
 	})
 	switch {
+	case err != nil && committed: // the stack refused after the guard: never so far
+		_ = u.marks.commit(x.s, life, marksOn, marksOff)
+	case err == nil && !committed: // nothing in the house changed: no guard
+		if u.marks.commit(x.s, life, marksOff, marksOn) != nil {
+			return nil, &errNoSession
+		}
+	}
+	switch {
 	case said != nil:
 		return nil, said
 	case errors.Is(err, errTooLate):
 		return nil, &errLateAtChange
+	case errors.Is(err, errSessionEnded):
+		return nil, &errNoSession
 	case errors.Is(err, errFailed):
 		return nil, &ErrorDetail{Code: "failed", Text: "Something went wrong in Glowstack, so that wasn't done and nothing changed."}
 	case err != nil:
@@ -366,12 +409,8 @@ func (u *ui) record(x *run, req CommandRequest, s *session, digest string, out C
 		u.memory.keep(s, req.ID, rec)
 	}
 
-	// Then the marks no step holds any more are let go, the listeners
-	// (the history, the hub, the WLED devices), each contained, and the
-	// publication, which finalizes the reply.
-	if x.s != nil {
-		u.afterCommit("marks", func() { u.marks.keepOnly(u.heldMarks()) })
-	}
+	// Then the listeners (the history, the hub, the WLED devices), each
+	// contained, and the publication, which finalizes the reply.
 	u.afterCommit("told", notify)
 	if final, ok := u.finalize(rec); ok {
 		if req.ID != "" {

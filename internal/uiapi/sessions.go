@@ -69,6 +69,12 @@ type session struct {
 	tag string
 	// steps is this screen's undo, oldest first (undo.go).
 	steps []*undoStep
+	// state, life and stale are markMu's (marks.go): live, dropped or
+	// gone; how many times it was evicted; and whether it came back since
+	// its last command, whose undo then starts again.
+	state sessState
+	life  uint64
+	stale bool
 }
 
 // by is who the session is, for journal entries. Its label can change (a
@@ -88,8 +94,13 @@ type sessions struct {
 	now     func() time.Time
 	byID    map[string]*session
 	screens map[string]*session // by public name
-	next    int                 // the last screen number given
-	open    int                 // sockets open
+	// onDrop is told of each session evicted (gone: it never had a
+	// socket), and onBack of each that comes back, with the lock held:
+	// the UI's undo marks follow (marks.go).
+	onDrop func(s *session, gone bool)
+	onBack func(s *session)
+	next   int // the last screen number given
+	open   int // sockets open
 	// instance tells this server's screen names from an earlier run's,
 	// which restart from s1, in what the history and state.json keep.
 	instance string
@@ -202,6 +213,9 @@ func (t *sessions) evictLocked() {
 func (t *sessions) dropLocked(s *session) {
 	delete(t.byID, s.id)
 	delete(t.screens, s.screen)
+	if t.onDrop != nil {
+		t.onDrop(s, s.conn == nil && s.epoch == 0)
+	}
 }
 
 // attach binds c to s as its socket, with a new epoch. It refuses when
@@ -218,6 +232,9 @@ func (t *sessions) attach(s *session, c *conn) (epoch uint64, ok bool) {
 	if t.byID[s.id] == nil { // evicted while it waited for its turn
 		t.byID[s.id] = s
 		t.screens[s.screen] = s
+		if t.onBack != nil {
+			t.onBack(s)
+		}
 	}
 	s.conn = c
 	s.epoch++

@@ -75,6 +75,10 @@ type Layer struct {
 	Updated  time.Time      `json:"updated"`
 	// Revision identifies a mutation independently of clock precision.
 	Revision uint64 `json:"-"`
+	// Key is the layer's place in the order, a key it keeps (keys.go).
+	// The stack sets it; it is not saved (a restart numbers the layers in
+	// order) and is not in the layer's JSON.
+	Key Key `json:"-"`
 	// Ephemeral layers are never written to state.json, so they don't
 	// survive a restart (calibration's layers).
 	Ephemeral bool `json:"ephemeral,omitempty"`
@@ -149,6 +153,9 @@ type Event struct {
 	// first), and Places says where each one was, so it can be put back.
 	Off    []Layer
 	Places []Place
+	// Reordered is set when the change moved a layer that stayed on, or
+	// was put back, out of its key's place: it was given a new Key.
+	Reordered bool
 }
 
 // Place is where a live layer is in the stack, for putting it back there
@@ -179,6 +186,7 @@ type Stack struct {
 	fades    Fades
 	entries  []*entry // bottom first
 	nextID   int
+	keys     keyGen // gives the layers' order keys
 	version  uint64
 	onChange []func()
 	onEvent  []func(Event)
@@ -811,6 +819,8 @@ func (s *Stack) Restore(data []byte) (warnings []string, err error) {
 			continue
 		}
 		seen[l.ID] = true
+		e.Key = s.keys.at(int64(len(s.entries) + 1))
+		l.Key = e.Key
 		s.entries = append(s.entries, e)
 		restored = append(restored, l)
 		if n, err := strconv.Atoi(l.ID); err == nil {
@@ -882,6 +892,9 @@ func (s *Stack) Reinstate(by journal.By, layers []Layer) (warnings []string) {
 			kept = append(kept, old)
 			continue
 		}
+		if old, ok := live[l.ID]; ok {
+			l.Key = old.Key // still on: its own key, wherever the snapshot has it
+		}
 		l.Params = cloneParams(l.Params)
 		l.Targets, l.Except = slices.Clone(l.Targets), slices.Clone(l.Except)
 		if err := s.check(&l, now); err != nil {
@@ -929,6 +942,14 @@ func (s *Stack) Reinstate(by journal.By, layers []Layer) (warnings []string) {
 		}
 	}
 	// Layers on their way out draw beneath what is live, as they fade.
+	ev.Reordered = s.keys.rekey(kept, live)
+	for i := range ev.Layers {
+		for _, e := range kept {
+			if e.ID == ev.Layers[i].ID {
+				ev.Layers[i].Key = e.Key
+			}
+		}
+	}
 	s.entries = append(append(fading, kept...), ephemeral...)
 	s.changed(ev)
 	return warnings
