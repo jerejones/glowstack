@@ -3742,10 +3742,19 @@ layer owns.
   never registered: its layer owns a copy of it (E9b.2), which the
   engine plays. It is not a step of the screen's undo: it keeps up to 50
   earlier drafts for `show.undo`, which names the version shown
-  (decision 19). Cues and acts keep a key (`c3`, `a7`) for good, never
-  given again even after an undo; order is the draft's list, and an undo
-  puts back the whole earlier draft, so a cue comes back where it was.
-  Only its own screen changes a draft, so nothing else can move a cue.
+  (decision 19). Every version of every draft, and every cue's and act's
+  key (`c3`, `a7`), comes from a counter for the whole start of the
+  server that only goes up, so none is given twice, to another draft or
+  another screen's: a save, an undo or a change pressed on a draft since
+  replaced (by `show.open`, or a close and an open) is refused, never
+  applied to the draft there is now (WP19 review 1, R1;
+  `TestR1ADraftsVersionsAndKeysAreNeverReused`). Order is the draft's
+  list, and an undo puts back the whole earlier draft, so a cue comes
+  back where it was. Only its own screen changes a draft, so nothing else
+  can move a cue. Nothing in a command's path loops without a bound: a
+  new cue's name is the first free of `base`, `base-2` … `base-999`, over
+  an id cut to leave room for the number, and is refused with the reason
+  past that; a step is clamped to the marks there are (R5).
 - **E9a.2. The rehearsal clock.** A `clock.Preview` of the house's clock
   per draft, paused at 0:00 when opened. The draft's layer was made at
   the clock's origin, so the show's time is the show clock of its age.
@@ -3756,8 +3765,12 @@ layer owns.
   draws the same frame. A seek is to a moment of the show: the clock is
   set on the line the show's time follows since its latest change of
   speed (before that line, the look is drawn as it is now, with no turn,
-  as `clock.Slack` says). Loop on the rehearsal loops the drawn show;
-  turning it off stays where it was. Nothing on the house runs on this
+  as `clock.Slack` says). The rehearsal's loop decides what is drawn,
+  both ways, whatever the show's own setting: the drawn layer's `loop`
+  is the clock's, so the clock never says one thing and draws another. A
+  draft opens looping as its show does, and `show.set loop` sets the
+  rehearsal's too, until `rehearse loop` says otherwise (R4,
+  `TestR4TheRehearsalsLoopDecides`). Turning it off stays where it was. Nothing on the house runs on this
   clock: a look on the house ends on the house's clock alone
   (`TestATwoCueShowIsMadeChangedAndRehearsedHere` moves the rehearsal
   two hours on beside a look with an hour left).
@@ -3777,11 +3790,21 @@ layer owns.
   so "Changed here" and "the original changed" are known; it has
   `show.restore` and no delete. A show can't be deleted while another
   contains it, and can't go inside one that contains it. Each write is
-  one undo item whose footprint is `show:<id>`; every change of the shows
-  in effect (any screen's write or undo, a reload that changed a show)
-  marks the items on those shows at its one marking point
-  (`app.WatchShows`, with the shows' lock held), so undo asks exactly
-  when someone else changed the show since, comparing nothing
+  one undo item whose footprint is `show:<id>`. The marking point is
+  `app.WatchShows`, with the shows' lock held. A screen's write or undo
+  marks the items on the shows it changed. A reload is a source: every
+  reload marks every item on a show, whatever it changed, comparing
+  nothing (R2; as E7 ended doing for places). A command's own items are
+  registered at that point, inside `SetSavedShow`, before its locks are
+  let go (`ShowChange.Commit`, the command's `register`, as F5a's
+  `marks.commit` does at the house's commit), and an undo judges its
+  marks there too, before it writes (`ShowChange.Check`), so no other
+  change can fall between a write and its marks or a judgment and its
+  write (R3; `TestR3TheWriteAndItsMarksAreOne`, with a reload made at
+  each moment). `TestNoShowsWriterBypassesTheWatch` and
+  `TestEveryShowWriteRegistersAtTheMarkingPoint` fail if a writer
+  bypasses either. So undo asks exactly when someone else changed the
+  show since, or a reload happened
   (`TestShowUndoAsksIffSomeoneElseChangedTheShow`).
 - **E9b.2. A layer owns its show** (decision 17, for shows).
   `stack.Layer.Show` is a copy of the show the layer plays, its pattern's
