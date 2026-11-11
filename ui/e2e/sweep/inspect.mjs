@@ -317,7 +317,10 @@ export function inspect({ minTarget, viewport, T }) {
     const flat = (c) => { const p = pmOver(c, white); return { r: p.r, g: p.g, b: p.b, a: 1 }; };
     return { text: flat(text), on: flat(bare) };
   };
-  // The sweep's own: text rectangles of an element (its text nodes'), for overlap.
+  // The sweep's own: text rectangles of an element (its text nodes'), for
+  // overlap: the part of each that its overflow clips leave painted
+  // (shownOf), as the contrast reading takes it. Words scrolled out of a
+  // panel lie under whatever is beyond the panel without being drawn there.
   const textRects = (e) => {
     const rects = [];
     const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
@@ -325,7 +328,10 @@ export function inspect({ minTarget, viewport, T }) {
       if (!t.textContent.trim()) continue;
       const range = document.createRange();
       range.selectNodeContents(t);
-      for (const r of range.getClientRects()) if (r.width > T.clipMinBox && r.height > T.clipMinBox) rects.push(r);
+      for (const q of range.getClientRects()) {
+        const r = t.parentElement ? shownOf(t.parentElement, q) : q;
+        if (r && r.width > T.clipMinBox && r.height > T.clipMinBox) rects.push(r);
+      }
     }
     return rects;
   };
@@ -338,7 +344,9 @@ export function inspect({ minTarget, viewport, T }) {
   const modal = [...document.querySelectorAll('dialog')].find((d) => d.matches(':modal'));
   const underModal = (e) => !!modal && !modal.contains(e);
   const coverOf = (e) => {
-    const r = e.getBoundingClientRect();
+    // Only the part of its box its overflow clips leave painted: what lies past a scroller's edge is not on screen to be covered.
+    const r = shownOf(e, e.getBoundingClientRect());
+    if (!r) return null;
     for (const [x, y] of T.behindPoints) {
       const top = document.elementFromPoint(r.left + r.width * x, r.top + r.height * y);
       if (top && !e.contains(top) && !top.contains(e)) return top;

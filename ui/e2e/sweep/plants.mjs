@@ -259,6 +259,17 @@ export const PLANTS = {
     expect: { occluded: EVERYWHERE },
     html: '<div style="position: relative"><p style="color: #fff; background: linear-gradient(#fff, #fff)">Words under a cover</p><div style="position: absolute; inset: 0; background: #101010"></div></div>',
   },
+  // A panel that scrolls, its lower lines clipped away, and words right under it (WP8: the studio's Looks panel and stack).
+  // The clipped lines lie under the words below without being drawn there: no overlap, nothing covered.
+  scrolledAbove: {
+    expect: {},
+    html: '<div><div style="height: 40px; overflow-y: auto; scrollbar-width: none"><p style="margin: 0">First line</p><p style="margin: 0">Second line</p><p style="margin: 0">Third line</p><p style="margin: 0">Fourth line</p></div><p style="margin: 0">Words under the panel</p></div>',
+  },
+  // The same words pulled up over the panel's painted part: an overlap, and words covered.
+  scrolledAboveCrossed: {
+    expect: { overlap: EVERYWHERE, occluded: EVERYWHERE },
+    html: '<div><div style="height: 40px; overflow-y: auto; scrollbar-width: none"><p style="margin: 0">First line</p><p style="margin: 0">Second line</p><p style="margin: 0">Third line</p></div><p style="margin: -1.2em 0 0">Words over the panel</p></div>',
+  },
   overlap: { expect: { overlap: EVERYWHERE, occluded: EVERYWHERE }, html: '<div><p style="margin: 0">First words here</p><p style="margin: -1.2em 0 0">Second words here</p></div>' }, // r1
 
   // Contrast, judged from the pixels under the words.

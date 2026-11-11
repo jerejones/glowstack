@@ -417,10 +417,10 @@
   background: linear-gradient(to left, var(--bg-clear), var(--s1)); /* not text: the columns fading out at the window's edge */
 }
 
-/* More rows below: a fade over the lowest row in view, just above the result row. */
+/* More rows below: a fade over the lowest row's pictures in view, just above the result row (the names stay whole, to be read). */
 .below {
   position: absolute;
-  left: 0;
+  left: var(--names);
   right: 0;
   bottom: 56px;
   height: 24px;

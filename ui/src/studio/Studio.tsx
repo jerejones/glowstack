@@ -205,7 +205,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const show = waiting && !holding ? 'mine' : 'house';
   const cap = holdHint(st.where, { ...context, holding: st.holding });
   const panelOpen = subject !== null && site !== null;
-  const heading = waiting ? WORDS.tryingOnHere : title;
+  const heading = title;
 
   // Loading: the studio's own shape in gray (the kit's shapes, as the phone's screens load), until the house and the site have come.
   if (house === undefined || mine === undefined || site === null) {

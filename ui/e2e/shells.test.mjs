@@ -413,7 +413,12 @@ test('the reconnecting bar stays in view on a scrolled screen', { skip }, async 
       await bar.waitFor();
       await page.evaluate(() => window.scrollTo(0, 400));
       const box = await bar.boundingBox();
-      assert.ok(box.y >= 0 && box.y < 20, `the bar is at the top of the window after scrolling (${box.y})`);
+      if (options.hasTouch) assert.ok(box.y >= 0 && box.y < 20, `the bar is at the top of the window after scrolling (${box.y})`);
+      else {
+        // At a desk the screen is laid out to the window (D1a): the bar sits under the top bar, which stays in view too.
+        const top = await page.locator('header').first().boundingBox();
+        assert.ok(top && top.y + top.height >= 0 && box.y >= top.y + top.height - 1 && box.y + box.height <= 500, `the bar is in view under the top bar (${box.y}, the top bar ends at ${top && top.y + top.height})`);
+      }
     } finally {
       await ctx.close();
     }

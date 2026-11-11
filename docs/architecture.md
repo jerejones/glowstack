@@ -829,9 +829,14 @@ Numbered by slice, so slices built side by side never collide.
      text's own or a block's around inline words (how much it hides is not
      judged). Rows: `clipPath`, `clipPathAncestor`.
   5. Text something is drawn over as the page loads is reported: a bar
-     at the top of the window, a panel, another text. Rows: `stickyTop`,
-     `covered`, `overlap`.
-  6. Sibling texts that overlap are reported. Rows: `overlap`.
+     at the top of the window, a panel, another text. Only the part of
+     it its overflow clips leave painted is looked at (as in 19): words
+     scrolled out of a panel are not covered by what lies beyond it.
+     Rows: `stickyTop`, `covered`, `overlap`, `scrolledAboveCrossed`.
+  6. Sibling texts that overlap are reported, each text by the part its
+     overflow clips leave painted (WP8: a panel or the stack scrolls
+     beside other text). Rows: `overlap`, `scrolledAbove`,
+     `scrolledAboveCrossed`.
   7. Text under 4.5 to 1, or 3 to 1 when large, is reported, judged
      against the pixels painted under its words with every text hidden,
      whatever painted them: a solid color, a color set by a script, a
