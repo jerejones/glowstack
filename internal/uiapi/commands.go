@@ -82,6 +82,7 @@ func init() {
 		"dimmer.raise":        {args: func() any { return &DimmerRaise{} }, run: dimmerRaise},
 		"undo":                {args: func() any { return &Undo{} }, run: undoRun, screen: true, data: true},
 		"conflict.settle":     {args: func() any { return &ConflictSettle{} }, run: conflictSettle, screen: true},
+		"looks.describe":      {args: func() any { return &LooksDescribe{} }, run: lookDescribe},
 		"tryon.start":         {args: func() any { return &TryOnLookSet{} }, run: tryOnStart, screen: true},
 		"tryon.add":           {args: func() any { return &TryOnLookSet{} }, run: tryOnAdd, screen: true},
 		"tryon.change":        {args: func() any { return &TryOnChange{} }, run: tryOnChange, screen: true},
@@ -94,7 +95,6 @@ func init() {
 		"looks.delete":        {args: func() any { return &LookID{} }, run: looksDelete, library: true},
 		"looks.favorite":      {args: func() any { return &LooksFavorite{} }, run: looksFavorite, library: true},
 		"looks.restore":       {args: func() any { return &LookID{} }, run: looksRestore, library: true},
-		"looks.describe":      {args: func() any { return &LooksDescribe{} }, run: lookDescribe},
 		"place.rename":        {args: func() any { return &PlaceRename{} }, run: placeRename, data: true},
 		"place.move":          {args: func() any { return &PlaceMove{} }, run: placeMove, data: true},
 		"place.group":         {args: func() any { return &PlaceGroupSet{} }, run: placeGroup, data: true},
@@ -455,20 +455,22 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 			if hold := committing.Load(); hold != nil {
 				(*hold)(name)
 			}
-			// What the command keeps outside the house (a file in the data
-			// folder) is written inside the transaction, so a refusal at the
-			// commit puts it back (below) and a command never fails after it.
+			prepare()
 			if x.write != nil {
-				back, werr := x.write()
-				if werr != nil {
-					said = &ErrorDetail{Code: "not_saved", Text: "That couldn't be saved (" + werr.Error() + "), so nothing changed."}
+				// Last in the transaction: a file outside the house (a
+				// description); put back if the commit is then refused.
+				back, err := x.write()
+				if err != nil {
+					said = &ErrorDetail{Code: "not_saved", Text: "That couldn't be saved (" + err.Error() + "), so nothing changed."}
 					return errRefused
 				}
 				unwrite = back
 			}
-			prepare()
 			return nil
 		})
+		if err != nil && unwrite != nil {
+			unwrite() // refused at the commit: the file is put back
+		}
 		switch {
 		case err != nil && committed: // the stack refused after the guard: never so far
 			_ = u.marks.commit(x.s, life, marksOn, marksOff)
@@ -477,9 +479,6 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 				return nil, &errNoSession
 			}
 		}
-	}
-	if err != nil && unwrite != nil {
-		unwrite() // refused at the commit: the file is put back
 	}
 	switch {
 	case said != nil:

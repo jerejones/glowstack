@@ -385,7 +385,7 @@ func lit8(b []byte) bool { return slices.ContainsFunc(b, func(x byte) bool { ret
 
 func TestWhatTheHouseSaysIsWhatTheLightsAreSent(t *testing.T) {
 	t.Run("no dither, no limit", func(t *testing.T) {
-		checkAgreement(t, newAgreeRig(t, false), agreeCases(), false)
+		checkAgreement(t, newAgreeRig(t, false), forTheCheck(agreeCases()), false)
 	})
 	// The eave's output limited below its idle current, in a power group
 	// of each output alone: the limit makes every eave light black,
@@ -402,8 +402,46 @@ func TestWhatTheHouseSaysIsWhatTheLightsAreSent(t *testing.T) {
 				cases = append(cases, c)
 			}
 		}
-		checkAgreement(t, newAgreeRigWith(t, edits...), cases, true)
+		checkAgreement(t, newAgreeRigWith(t, edits...), forTheCheck(cases), true)
 	})
+}
+
+// forTheCheck is the cases to run: all of them, or under the race detector
+// (the full check) a reduced set, for the package's share of the check's
+// time. The reduced set keeps the first case of each kind of look at the
+// bottom and at the top, of each pair of places, each color scheme, each
+// dimmer setting (a zone at 0%, the whole house at 0%, every zone at 50%,
+// another zone low, a low level remembered), a fade-out, a stopped
+// controller and a stack of three. What it leaves out is the other
+// pairings of those: each kind with every other kind, in every order, on
+// every pair of places, under every dimmer setting. The full set runs
+// without the race detector (go test ./internal/uiapi).
+func forTheCheck(cases []agreeCase) []agreeCase {
+	if !raceDetector {
+		return cases
+	}
+	seen := map[string]bool{}
+	var out []agreeCase
+	for _, c := range cases {
+		keys := []string{
+			fmt.Sprintf("bottom %d", c.looks[0].kind),
+			fmt.Sprintf("top %d", c.looks[len(c.looks)-1].kind),
+			fmt.Sprintf("places %d %d", c.looks[0].place, c.looks[len(c.looks)-1].place),
+			fmt.Sprintf("scheme %d", c.scheme),
+			fmt.Sprintf("zone %q house %v half %v low %v remember %v", c.zone, c.master, c.half, c.lowFront, c.rememberLow),
+			fmt.Sprintf("fade %v stopped %q three %v", c.fadeOut, c.stopped, len(c.looks) == 3),
+		}
+		take := false
+		for _, k := range keys {
+			if !seen[k] {
+				seen[k], take = true, true
+			}
+		}
+		if take {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // checkAgreement runs the cases on r. limited says the config has a power

@@ -80,11 +80,11 @@ type Entry interface {
 }
 
 func (r LookRecord) entry() ([]int32, func(int) bool, Window, bool, bool) {
-	return r.lights, func(k int) bool { return r.at[k] == AtLit }, r.use, r.ok, r.changed
+	return r.lights, func(k int) bool { return r.at[k] == AtLit }, r.use, r.ok, r.stale
 }
 
 func (r StripRecord) entry() ([]int32, func(int) bool, Window, bool, bool) {
-	return r.lights, func(int) bool { return true }, r.use, r.OK(), r.changed
+	return r.lights, func(int) bool { return true }, r.use, r.OK(), r.stale
 }
 
 // Lights is a claim of what some lights did: each lit, dark or not known.
@@ -193,14 +193,52 @@ func (l Lights) Reason() Reason {
 	return l.r
 }
 
+// Degree is how much of a selection of lights something holds.
+type Degree uint8
+
+const (
+	// None of them.
+	None Degree = iota
+	// Part: some, not all.
+	Part
+	// All of them (a selection of none is not all).
+	All
+)
+
+// DegreeOf is the one rule for degree words (review 9 of WP2, M1): n of
+// of is None at 0, All at of (of > 0), and Part between. Every sentence
+// that says "no light", "these lights", "all" or "part" of a selection
+// takes its degree from it, with the measured counts.
+func DegreeOf(n, of int) Degree {
+	switch {
+	case n <= 0 || of <= 0:
+		return None
+	case n >= of:
+		return All
+	}
+	return Part
+}
+
+// Contribution is what the record says a look did over a selection of its
+// lights (LookRecord.Contribution): how many it sent no light to, and of
+// those how many are sent black because of it.
+type Contribution struct {
+	ok                 bool
+	noLight, black, of int
+}
+
 // LooksOn is the look step's opening sentence: the looks (names) are on
 // place; a single look shows there only when the record has lights of the
 // place lit.
 func LooksOn(names []string, place string, l Lights) string {
 	one := len(names) == 1
 	list := List(names, "looks")
-	if one && l.Lit() > 0 {
+	switch {
+	case !one:
+	case DegreeOf(l.Lit(), l.Of()) == All && l.Known():
 		return list + " shows on " + place + "."
+	case DegreeOf(l.Lit(), l.Of()) == Part:
+		return fmt.Sprintf("%s shows on %d of %s's %d lights.", list, l.Lit(), place, l.Of())
 	}
 	return list + map[bool]string{true: " is", false: " are"}[one] + " on " + place + "."
 }
@@ -240,15 +278,16 @@ func House(l Lights, strips, dark int, why Reason) string {
 // Showing is the house topic's showing for a look: "unknown" while it is
 // not measured, else how much of it looks above hide.
 func Showing(r LookRecord) string {
-	covered := r.Covered()
 	switch {
 	case !r.ok:
 		return "unknown"
 	case len(r.at) == 0:
 		return "none"
-	case covered == 0:
+	}
+	switch DegreeOf(r.Covered(), len(r.at)) {
+	case None:
 		return "all"
-	case covered >= len(r.at):
+	case All:
 		return "hidden"
 	}
 	return "part"
@@ -280,34 +319,46 @@ func CoveredShort(r LookRecord, over string) string {
 	return "nothing is over it"
 }
 
-// NoLight is why the record has a look sending no light: with it, what
-// is sent is black (it darkens them), or taking it off changes nothing
-// sent.
-func NoLight(r LookRecord) string {
+// NoLight is why the record has a look sending no light over a
+// selection (c): with it, what is sent is black (it darkens them), or
+// taking it off changes nothing sent. "These lights" only when it is so
+// for all of the selection (DegreeOf); for part, how many.
+func NoLight(c Contribution) string {
 	switch {
-	case !r.ok:
+	case !c.ok:
 		return "Whether it changes what is sent is not known: " + NoSample.Text()
-	case r.Darkens():
+	case DegreeOf(c.black, c.of) == All:
 		return "With it, what is sent to these lights is black: it darkens them."
+	case DegreeOf(c.black, c.of) == Part:
+		return fmt.Sprintf("With it, %d of these %d lights are sent black: it darkens them.", c.black, c.of)
+	case DegreeOf(c.noLight, c.of) == All:
+		return "Taking it off would not have changed what was sent to these lights over the last two seconds."
+	case DegreeOf(c.noLight, c.of) == Part:
+		return fmt.Sprintf("Taking it off would not have changed what was sent to %d of these %d lights over the last two seconds.", c.noLight, c.of)
 	}
-	return "Taking it off would not have changed what was sent to these lights over the last two seconds."
+	return ""
 }
 
 // NoLightShort is the same, short, for a title or the amber line, after
 // the look's name: its settings when they say why (brightness or strength
-// at 0), else what the record shows.
-func NoLightShort(r LookRecord, brightness, strength float64) string {
+// at 0, which hold for every light), else what the record shows over the
+// selection, by DegreeOf.
+func NoLightShort(c Contribution, brightness, strength float64) string {
 	switch {
 	case brightness <= 0:
 		return "is at 0%"
 	case strength <= 0:
 		return "is applied at 0%"
-	case !r.ok:
+	case !c.ok:
 		return "has not been measured yet"
-	case r.Darkens():
+	case DegreeOf(c.black, c.of) == All:
 		return "darkens these lights"
+	case DegreeOf(c.black, c.of) == Part:
+		return fmt.Sprintf("darkens %d of these %d lights", c.black, c.of)
+	case DegreeOf(c.noLight, c.of) == All:
+		return "sends no light here"
 	}
-	return "sends no light here"
+	return fmt.Sprintf("sends no light to %d of these %d lights", c.noLight, c.of)
 }
 
 // Unreached is the controller step's sentence for controllers (list) that

@@ -81,7 +81,7 @@ func (u *ui) whyLookIn(g *genData, h House, paths []lookPath, id string) (Why, b
 	case cause == "no_light":
 		step.Status, step.Cause = "blocking", cause
 		step.Title = "The look: " + hl.Name + " " + lp.noLight()
-		step.Text += " " + claim.NoLight(lp.rec)
+		step.Text += " " + claim.NoLight(lp.rec.Contribution(lp.rec.All()))
 		step.Fix = &WhyFix{Text: noLightFix(lp), AlsoLooks: []LookRef{}}
 	default:
 		step.Status, step.Cause = "blocking", "covered"
@@ -217,9 +217,11 @@ func (u *ui) whyStripIn(g *genData, h House, paths []lookPath, si int) (Why, boo
 			}
 			break
 		}
+		// Over the look's lights on this strip, and those alone.
 		lp := paths[dark]
-		step.Title = "The look: " + lp.name + " " + lp.noLight()
-		step.Text = lp.name + " is on top of " + st.Name + ". " + claim.NoLight(lp.rec)
+		sel := lp.rec.Within(st.First, st.Last)
+		step.Title = "The look: " + lp.name + " " + lp.noLightOn(sel)
+		step.Text = lp.name + " is on top of " + st.Name + ". " + claim.NoLight(lp.rec.Contribution(sel))
 		step.Fix = &WhyFix{Text: noLightFix(lp), AlsoLooks: []LookRef{}}
 	}
 	out := Why{Gen: g.view.Gen, Kind: "strip", ID: st.ID, Name: st.Name, Lights: len(in.lights), Lit: lit.Lit()}

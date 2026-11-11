@@ -162,8 +162,29 @@ export interface Undo {
 export interface DimmerRaise {
   look?: string;
   tryon?: boolean;
-  expect?: string;
   version?: string;
+  expect?: string;
+}
+
+export interface LooksDescribe {
+  look: string;
+  line?: string;
+  tags?: string[];
+  main?: string[];
+}
+
+export interface Why {
+  gen: number;
+  kind: 'look' | 'strip';
+  id: string;
+  name: string;
+  lights: number;
+  lit: number;
+  unknown: number;
+  first: number;
+  steps: WhyStep[] | null;
+  dark_strips: string[] | null;
+  unknown_strips: string[] | null;
 }
 
 export interface PlaceRename {
@@ -243,27 +264,6 @@ export interface LookID {
 export interface LooksFavorite {
   look: string;
   favorite: boolean;
-}
-
-export interface LooksDescribe {
-  look: string;
-  line?: string;
-  tags?: string[];
-  main?: string[];
-}
-
-export interface Why {
-  gen: number;
-  kind: 'look' | 'strip';
-  id: string;
-  name: string;
-  lights: number;
-  lit: number;
-  unknown: number;
-  first: number;
-  steps: WhyStep[] | null;
-  dark_strips: string[] | null;
-  unknown_strips: string[] | null;
 }
 
 export interface Light {
@@ -910,7 +910,6 @@ export interface LibraryLook {
   shadows?: boolean;
   travel: string;
   thumb: string;
-  original_changed?: boolean;
   line: string;
   tags: string[] | null;
   main: string[] | null;
@@ -918,6 +917,7 @@ export interface LibraryLook {
   moves: boolean;
   see_through: SeeThrough;
   described: boolean;
+  original_changed?: boolean;
 }
 
 export interface ScreenInfo {

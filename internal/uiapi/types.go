@@ -40,6 +40,8 @@ var Wire = []any{
 	ConflictSettle{},
 	Undo{},
 	DimmerRaise{},
+	LooksDescribe{},
+	Why{},
 	PlaceRename{},
 	PlaceMove{},
 	PlaceGroupSet{},
@@ -54,8 +56,6 @@ var Wire = []any{
 	LooksDuplicate{},
 	LookID{},
 	LooksFavorite{},
-	LooksDescribe{},
-	Why{},
 	Light{},
 	WatchMessage{},
 	AckMessage{},
@@ -1034,12 +1034,12 @@ type LibraryLook struct {
 	// Thumb is the thumbnail's URL relative to the API, with its version:
 	// it changes when the look does.
 	Thumb string `json:"thumb"`
+	// About describes it.
+	About
 	// OriginalChanged is set on a config look changed here (Shadows: it
 	// reads "Changed here") whose original in the config files has
 	// changed since it was first changed here.
 	OriginalChanged bool `json:"original_changed,omitempty"`
-	// About describes it.
-	About
 }
 
 // Presence is the presence topic: who else is here.
@@ -1348,14 +1348,14 @@ type Undo struct {
 type DimmerRaise struct {
 	Look  string `json:"look,omitempty"`
 	TryOn bool   `json:"tryon,omitempty"`
-	// Expect is, with TryOn, the version of the try-on the screen showed
-	// (TryOn.Version), which must be given; another is refused as
-	// "changed" (decision 19).
-	Expect string `json:"expect,omitempty"`
 	// Version is the house's version the screen's fix was worked out at
 	// (WhyFix.Version): when set and the house has moved since, the
 	// command is refused as "changed" and raises nothing (decision 19).
 	Version string `json:"version,omitempty"`
+	// Expect is, with TryOn, the version of the try-on the screen showed
+	// (TryOn.Version), which must be given; another is refused as
+	// "changed" (decision 19).
+	Expect string `json:"expect,omitempty"`
 }
 
 // TryOnLookSet is tryon.start (this screen's try-on is then this one
