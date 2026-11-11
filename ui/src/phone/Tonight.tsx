@@ -20,7 +20,7 @@
 
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useLink } from '../api/connection.ts';
-import { act, useUndo } from '../api/client.ts';
+import { useUndo } from '../api/client.ts';
 import type { HouseLook, LibraryLook } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { HouseStage } from '../app/HouseStage.tsx';
@@ -29,7 +29,6 @@ import { Heading } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
 import { LookRibbon, LookThumb } from '../app/Thumb.tsx';
 import { placeLine } from '../app/placeLine.ts';
-import { Button } from '../kit/Button.tsx';
 import { Card } from '../kit/Card.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import type { ThumbOf } from '../api/thumbs.ts';
@@ -43,7 +42,8 @@ import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 
 // The dialog Undo asks with loads only when it is needed: Tonight is the first load.
-const ConfirmDialog = lazy(() => import('../kit/Overlays.tsx').then((m) => ({ default: m.ConfirmDialog })));
+// Undo is drawn only once there is something to undo, so it loads then: Tonight is the first load.
+const UndoButton = lazy(() => import('./UndoButton.tsx').then((m) => ({ default: m.UndoButton })));
 
 /** useNow is the time of day, again every 15 s: enough for "9 min left". */
 function useNow(): number {
@@ -139,56 +139,6 @@ function DimmersLevel() {
   );
 }
 
-/** UndoButton takes back this screen's newest change; it asks first when someone else changed it since. */
-function UndoButton() {
-  const undo = useUndo();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [ask, setAsk] = useState<{ text: string; fix: string } | null>(null);
-  if (!undo.text && !undo.restarted) return null;
-  const go = (confirm: boolean) => {
-    setBusy(true);
-    setError(null);
-    setAsk(null);
-    // Settled: the button is busy until the state shows what the undo did.
-    void act('undo', {}, confirm ? { confirm: true } : {}).outcome.then((out) => {
-      setBusy(false);
-      if (out.kind === 'refused' && out.code === 'needs_confirm') setAsk({ text: out.text, fix: out.fix ?? WORDS.undoAnyway });
-      else if (out.kind === 'refused' && out.code !== 'nothing_to_undo') setError(out.fix ? `${out.text} ${out.fix}` : out.text);
-      else if (out.kind === 'unconfirmed') setError(WORDS.undoUnconfirmed);
-    });
-  };
-  return (
-    <div className={cx(styles.undo)}>
-      <Button
-        tone="quiet"
-        size="sm"
-        icon="undo"
-        busy={busy}
-        error={error}
-        changesLights
-        disabled={undo.text ? null : WORDS.restartedUndo}
-        onPress={() => go(false)}
-      >
-        {undo.text ? WORDS.undoWhat(undo.text) : WORDS.nothingToUndo}
-      </Button>
-      {ask && (
-        <Suspense fallback={null}>
-          <ConfirmDialog
-        open={ask !== null}
-        title={WORDS.undoAskTitle}
-        confirm={ask?.fix ?? WORDS.undoAnyway}
-        onConfirm={() => go(true)}
-        onCancel={() => setAsk(null)}
-      >
-        {ask?.text}
-          </ConfirmDialog>
-        </Suspense>
-      )}
-    </div>
-  );
-}
-
 function Favorites({ looks, onHouse }: { looks: readonly LibraryLook[] | null | undefined; onHouse: boolean }) {
   const row = favoritesRow(looks);
   const tryOn = (l: LibraryLook) => pathTo('try', {}, { look: l.id });
@@ -237,6 +187,7 @@ function Favorites({ looks, onHouse }: { looks: readonly LibraryLook[] | null | 
 }
 
 export function Tonight() {
+  const undo = useUndo();
   const house = useTopic('house');
   const library = useTopic('looks');
   const link = useLink();
@@ -289,7 +240,11 @@ export function Tonight() {
     <div className={cx(styles.screen)}>
       <header className={cx(styles.head)}>
         <Heading className={text.d1}>{WORDS.tonight}</Heading>
-        <UndoButton />
+        {undo.text || undo.restarted ? (
+          <Suspense fallback={null}>
+            <UndoButton />
+          </Suspense>
+        ) : null}
       </header>
       <HouseStage shell="phone" />
       {body}
