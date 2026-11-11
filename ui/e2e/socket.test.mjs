@@ -54,6 +54,10 @@ describe('the socket tests', { concurrency: 16 }, () => {
 
   const lost = (page) => page.getByRole('status').filter({ hasText: 'Reconnecting to Glowstack…' }).first();
 
+  // A link that goes silent is timing.test.mjs's stopped server (no answers, nothing closed), on
+  // the page's clock. The server's limit of screens is internal/uiapi's TestTooManyScreens (the
+  // 17th refused, 4429), socket.test.ts ("too many screens waits and says why") and
+  // connection.test.ts (the bar in the server's words).
   test('a cut socket reconnects with its session; a duplicated tab gets its own', { skip }, async () => {
     const ctx = await browser.newContext(VIEWPORTS[0]);
     try {
@@ -88,71 +92,6 @@ describe('the socket tests', { concurrency: 16 }, () => {
       await ctx.close();
     }
     assert.doesNotMatch(gs.log(), /level=ERROR/);
-  });
-
-  test('a link that goes silent, with nothing closed, is noticed and comes back', { skip }, async () => {
-    const ctx = await browser.newContext(VIEWPORTS[1]);
-    // Silence is counted in the page's time, which the test moves (Playwright's
-    // clock), never in a busy machine's.
-    await ctx.clock.install();
-    try {
-      const page = await ctx.newPage();
-      const firsts = sockets(page);
-      await page.goto(gs.px.url + '/prefix/v2/', { waitUntil: 'load' });
-      const a = await connected(page, firsts, 1);
-      await stopClock(page);
-      gs.px.freeze();
-      let noticed = 0;
-      while (noticed < 10_000 && !(await lost(page).count())) {
-        await page.clock.runFor(250);
-        noticed += 250;
-      }
-      // The contract (F3b.8): Checking 3 s after the newest answered ping
-      // was sent, Lost 1.5 s later, checked every 0.25 s. With the clock
-      // stopped before the freeze, that ping went at most 0.5 s before it.
-      assert.ok(noticed >= 4000 && noticed <= 4750, `noticed after ${noticed} ms of the page's time`);
-      assert.equal(await page.locator('[data-gate]').first().getAttribute('data-live'), 'false');
-      gs.px.thaw();
-      await page.clock.resume();
-      await page.evaluate(() => dispatchEvent(new Event('online')));
-      // Back: either on the same socket, whose pings are answered again, or
-      // on a new one with the same session.
-      await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true', null, { timeout: 20_000 });
-      const b = firsts.at(-1);
-      assert.equal(b.session, a.session, 'the same session');
-      assert.ok(firsts.length === 1 || b.epoch > a.epoch, 'a new socket has a new epoch');
-    } finally {
-      await ctx.close();
-    }
-    assert.doesNotMatch(gs.log(), /level=ERROR/);
-  });
-
-  test('at the server\'s limit of screens, the bar says so in its words, and controls stay off', { skip }, async () => {
-    // Sixteen other screens, each a socket with its own session.
-    const others = [];
-    for (let i = 0; i < 16; i++) {
-      const s = await (await fetch(gs.url + '/api/ui/v1/sessions', { method: 'POST', body: JSON.stringify({ device: 'desktop', name: '' }) })).json();
-      const ws = new WebSocket(gs.url.replace('http', 'ws') + '/api/ui/v1/ws?session=' + s.session);
-      await new Promise((ok, fail) => { ws.onmessage = ok; ws.onerror = fail; });
-      others.push(ws);
-    }
-    const ctx = await browser.newContext(VIEWPORTS[0]);
-    try {
-      const page = await ctx.newPage();
-      await page.goto(gs.url + '/v2/', { waitUntil: 'load' });
-      const line = page.getByRole('status').filter({ hasText: 'already open on 16 screens' }).first();
-      await line.waitFor({ timeout: 10_000 });
-      const text = await line.innerText();
-      assert.match(text, /Close it on another screen; this one keeps trying\./);
-      assert.doesNotMatch(text, /looked at/, 'this screen never had the house');
-      assert.equal(await page.locator('[data-gate]').first().getAttribute('data-live'), 'false');
-      // A screen leaves: this one gets in on its next try.
-      others.pop().close();
-      await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true', null, { timeout: 15_000 });
-    } finally {
-      await ctx.close();
-      for (const ws of others) ws.close();
-    }
   });
 
   test('the session says the shell the page shows: ?shell= and the socket agree', { skip }, async () => {

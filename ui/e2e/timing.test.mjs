@@ -83,6 +83,9 @@ async function shutBy(page, ms, step = 250) {
   return null;
 }
 
+// A healthy pause and a tab hidden for minutes are socket.ts's rule with no wiring of their own
+// beyond the page's events (the first test): socket.test.ts holds both on its fake clock
+// ("a healthy 8 s pause…", "hidden for minutes, timers a minute apart…").
 test('the page hands the socket its events: shown, pageshow and resume are uncertainties, answered at once; online tries again at once', { skip }, async () => {
   const o = await open();
   try {
@@ -159,39 +162,6 @@ test('the wall clock set forward 2.8 s: Checking until a new ping is answered', 
     o.px.unhold();
     await live(o.page);
     assert.ok(await stamp(o.page), 'and the hub\'s answer opens it');
-  } finally {
-    await o.close();
-  }
-});
-
-test('a healthy 8 s pause: Checking on resume, live after one round trip, never Lost', { skip }, async () => {
-  const o = await open();
-  try {
-    o.px.hold(); // no answer may come between the pause and the press
-    await o.page.clock.fastForward(8000); // no timer ran for 8 s; the late one runs now
-    assert.equal(await stamp(o.page), null, 'Checking: what it knew is 8 s old');
-    o.px.unhold();
-    await live(o.page);
-    assert.equal(await lostBar(o.page).count(), 0, 'never Lost');
-  } finally {
-    await o.close();
-  }
-});
-
-test('a tab hidden for minutes, its timers a minute apart, then shown: never a false loss', { skip }, async () => {
-  const o = await open();
-  try {
-    await o.page.evaluate(() => window.__hide(true));
-    for (let i = 0; i < 3; i++) {
-      await o.page.clock.fastForward(50_000); // a throttled timer, 50 s late: an uncertainty, and a ping
-      await live(o.page); // answered, in real time
-      assert.equal(await lostBar(o.page).count(), 0, `a false loss ${(i + 1) * 50} s into hiding`);
-    }
-    await o.page.evaluate(() => window.__hide(false));
-    await live(o.page);
-    await o.page.clock.runFor(2000);
-    assert.equal(await gate(o.page), 'true', 'it stays live');
-    assert.equal(await lostBar(o.page).count(), 0);
   } finally {
     await o.close();
   }
