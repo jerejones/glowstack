@@ -24,7 +24,7 @@ import { useTopic } from '../api/useTopic.ts';
 import { HouseStage } from '../app/HouseStage.tsx';
 import { Link } from '../app/Link.tsx';
 import { closeTo } from '../app/router.ts';
-import { Heading } from '../app/Screens.tsx';
+import { Heading, useTitle } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
 import { Button } from '../kit/Button.tsx';
 import { Icon, type IconName } from '../kit/Icon.tsx';
@@ -63,28 +63,48 @@ const SAY = {
 type Got = { kind: 'loading' } | { kind: 'ok'; why: Why } | { kind: 'gone' } | { kind: 'failed' };
 
 /** useWhy reads the light path, and again whenever what it depends on changes. */
-function useWhy(query: string): Got {
-  const house = useTopic('house');
+function useWhy(query: string, gone: boolean, wait: boolean): Got {
+  // The path is read again when a look, a dimmer or a strip changes, which
+  // is what a fix changes, not on every message: the power step is a
+  // sample (delivered brightness, published twice a second), and reading it
+  // again on every sample would move the steps under the reader.
+  const houseTopic = useTopic('house');
+  const looks = houseTopic?.looks ?? [];
   const dimmers = useTopic('dimmers');
   const strips = useTopic('strips');
-  const power = useTopic('power');
+  const key = JSON.stringify([
+    looks.map((l) => [l.id, l.brightness, l.place.spans, l.see_through]),
+    dimmers && [dimmers.house.level, (dimmers.zones ?? []).map((z) => z.level)],
+    (strips?.strips ?? []).map((x) => [x.condition, x.answers]),
+  ]);
   const [got, setGot] = useState<Got>({ kind: 'loading' });
   useEffect(() => {
+    // A look the house topic no longer has is gone: nothing to ask.
+    if (gone) {
+      setGot({ kind: 'gone' });
+      return;
+    }
+    // It waits for the first state (a look's, to know whether the look is on), so it is read once on arrival.
+    if (wait || !houseTopic || !dimmers || !strips) return;
     let alive = true;
     fetch(apiURL(pageAPIBase(document), `why?${query}`))
       .then(async (r) => {
-        if (r.status === 404) return { kind: 'gone' } as const;
-        if (!r.ok) throw new Error(String(r.status));
+        // A refusal's body is read too, or the request stays open.
+        if (r.status === 404) {
+          await r.text();
+          return { kind: 'gone' } as const;
+        }
+        if (!r.ok) throw new Error(String(await r.text()));
         return { kind: 'ok', why: (await r.json()) as Why } as const;
       })
       .then(
-        (g) => alive && setGot(g),
+        (g) => alive && setGot((was) => (JSON.stringify(was) === JSON.stringify(g) ? was : g)),
         () => alive && setGot((was) => (was.kind === 'ok' ? was : { kind: 'failed' })),
       );
     return () => {
       alive = false;
     };
-  }, [query, house, dimmers, strips, power]);
+  }, [query, key, gone, wait]);
   return got;
 }
 
@@ -141,22 +161,28 @@ function Step({ step, at, first }: { step: WhyStep; at: number; first: number })
 
 export function WhyScreen({ look, strip }: { look?: string | undefined; strip?: string | undefined }) {
   const query = look !== undefined ? `look=${encodeURIComponent(look)}` : `strip=${encodeURIComponent(strip ?? '')}`;
-  const got = useWhy(query);
+  const house = useTopic('house');
+  const gone = look !== undefined && house !== undefined && !(house.looks ?? []).some((l) => l.id === look);
+  const got = useWhy(query, gone, look !== undefined && house === undefined);
   const site = useSite();
+  // Its words are set in the display face, which may still be on its way: until the fonts are in, the path says it is loading.
+  const [fonts, setFonts] = useState(false);
+  useEffect(() => {
+    if (fonts || got.kind !== 'ok') return;
+    let alive = true;
+    // A frame after the path is drawn its faces have been asked for; then wait for them.
+    requestAnimationFrame(() => void document.fonts.ready.then(() => alive && setFonts(true)));
+    return () => {
+      alive = false;
+    };
+  }, [fonts, got.kind]);
+  useTitle(got.kind === 'ok' ? SAY.title(got.why.name) : got.kind === 'gone' ? SAY.gone : null);
   const close = (
     <div className={cx(styles.top)}>
       <IconButton icon="down" label={WORDS.close} filled onPress={() => closeTo('')} />
     </div>
   );
-  if (got.kind === 'loading') {
-    return (
-      <div className={cx(styles.screen)}>
-        {close}
-        <Shape kind="picture" />
-      </div>
-    );
-  }
-  if (got.kind !== 'ok') {
+  if (got.kind === 'gone' || got.kind === 'failed') {
     return (
       <div className={cx(styles.screen)}>
         {close}
@@ -172,27 +198,34 @@ export function WhyScreen({ look, strip }: { look?: string | undefined; strip?: 
       </div>
     );
   }
-  const w = got.why;
-  const steps = w.steps ?? [];
+  const w = got.kind === 'ok' ? got.why : null;
+  const steps = w?.steps ?? [];
   const blocking = steps.filter((s) => s.status === 'blocking' && s.step !== 'house').length;
-  const outline: [number, number][] = (w.dark_strips ?? []).flatMap((id) => {
+  const outline: [number, number][] = (w?.dark_strips ?? []).flatMap((id) => {
     const s = site?.strips?.find((x) => x.id === id);
     return s ? [[s.first, s.last] as [number, number]] : [];
   });
-  const sub = w.first < 0 ? SAY.litSub : w.kind === 'look' ? (blocking > 1 ? SAY.lookSubMany(blocking) : SAY.lookSub) : blocking > 1 ? SAY.stripSubMany(blocking) : SAY.stripSub;
+  const sub = !w ? '' : w.first < 0 ? SAY.litSub : w.kind === 'look' ? (blocking > 1 ? SAY.lookSubMany(blocking) : SAY.lookSub) : blocking > 1 ? SAY.stripSubMany(blocking) : SAY.stripSub;
+  // The house is drawn from the start, so nothing under it moves when the path arrives.
   return (
     <div className={cx(styles.screen)}>
       {close}
-      <HouseStage shell="phone" chosen={outline.length > 0 ? outline : null} />
-      <div className={cx(styles.body)}>
-        <Heading className={cx(text.d2, styles.title)}>{SAY.title(w.name)}</Heading>
-        <p className={cx(text.b, styles.sub)}>{sub}</p>
-        <ol className={cx(styles.path)} aria-label={SAY.steps} data-first={w.first}>
-          {steps.map((s, i) => (
-            <Step key={s.step} step={s} at={i} first={w.first} />
-          ))}
-        </ol>
-      </div>
+      <HouseStage shell="phone" keyLine={false} chosen={outline.length > 0 ? outline : null} />
+      {!w ? (
+        <div aria-busy="true">
+          <Shape kind="list" />
+        </div>
+      ) : (
+        <div className={cx(styles.body)} aria-busy={fonts ? undefined : true}>
+          <Heading className={cx(text.d2, styles.title)}>{SAY.title(w.name)}</Heading>
+          <p className={cx(text.b, styles.sub)}>{sub}</p>
+          <ol className={cx(styles.path)} aria-label={SAY.steps} data-first={w.first}>
+            {steps.map((s, i) => (
+              <Step key={s.step} step={s} at={i} first={w.first} />
+            ))}
+          </ol>
+        </div>
+      )}
     </div>
   );
 }

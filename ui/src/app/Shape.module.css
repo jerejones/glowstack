@@ -248,14 +248,15 @@
   background: var(--s1);
 }
 
-/* The house's place while its code loads: as tall as the picture (HouseStage.module.css, .stage). */
+/* The house's place while its code loads: as tall as the picture and its
+ * key line (HouseStage.module.css, .stage and .keyline). */
 .houseLoading {
-  height: 260px;
+  height: 304px;
   display: grid;
   place-items: center;
   min-width: 0;
 }
 
 .houseDesk {
-  height: 440px;
+  height: 484px;
 }

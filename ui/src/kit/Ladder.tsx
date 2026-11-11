@@ -8,7 +8,7 @@
 // ToggleButtonGroup with one selection, and it scrolls sideways in a
 // ChipRow when the rungs are wider than the screen.
 
-import { Fragment } from 'react';
+import { Fragment, useEffect, useRef } from 'react';
 import type { Key } from 'react-aria-components';
 import { ToggleButton, ToggleButtonGroup } from 'react-aria-components';
 import { Icon } from './Icon.tsx';
@@ -39,8 +39,33 @@ export function Ladder({ label, rungs, value, onChange, demo, ...gate }: LadderP
 /** The rungs, inside the ChipRow so they are described by its reason line. */
 function Rungs({ label, rungs, value, isDisabled, onChange, demo }: { label: string; rungs: readonly Option[]; value: string; isDisabled: boolean; onChange?: (id: string) => void; demo?: Demo }) {
   const why = useSharedReason();
+  // The chosen rung is scrolled into the row's view, clear of its fade.
+  const group = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const g = group.current;
+    let row = g?.parentElement ?? null;
+    while (row && !/auto|scroll/.test(getComputedStyle(row).overflowX)) row = row.parentElement;
+    if (!g || !row) return;
+    const scroller = row;
+    // Sideways only: the page itself never moves for it. Again whenever the row's size settles (fonts, text size).
+    const show = () => {
+      const rung = g.querySelector<HTMLElement>('[data-selected]');
+      if (!rung) return;
+      const r = rung.getBoundingClientRect();
+      const v = scroller.getBoundingClientRect();
+      const fade = 48; // the row's fade at its right edge (ChipRow)
+      if (r.left < v.left) scroller.scrollLeft -= v.left - r.left;
+      else if (r.right > v.right - fade) scroller.scrollLeft += Math.min(r.right - (v.right - fade), r.left - v.left);
+    };
+    show();
+    const ro = new ResizeObserver(show);
+    ro.observe(scroller);
+    ro.observe(g);
+    return () => ro.disconnect();
+  }, [value]);
   return (
       <ToggleButtonGroup
+        ref={group}
         className={cx(styles.ladder)}
         aria-label={label}
         selectionMode="single"

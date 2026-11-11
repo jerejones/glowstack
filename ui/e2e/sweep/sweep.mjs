@@ -95,12 +95,19 @@ export function label(width, setting) {
   return parts.join(' · ');
 }
 
-/** settle waits for two frames and any finite animation (a transition the new setting started), at most a second. */
+/**
+ * settle waits for two frames, any font face the new setting asked for (a
+ * larger text size can fetch one, and the words reflow when it arrives),
+ * and any finite animation (a transition the new setting started), at most
+ * a second.
+ */
 async function settle(page) {
   await page.evaluate(() => Promise.race([
     new Promise((ok) => setTimeout(ok, 1000)),
     (async () => {
       await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+      await document.fonts.ready;
+      await new Promise((ok) => requestAnimationFrame(() => ok()));
       const finite = document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity);
       await Promise.all(finite.map((a) => a.finished.catch(() => {})));
     })(),

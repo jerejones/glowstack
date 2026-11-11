@@ -90,6 +90,18 @@ export function useScreenChange(key: string, title: string, loc: Location): void
   }, [key, loc]);
 }
 
+/**
+ * useTitle names the document after a screen's own heading, where it says
+ * more than its route's name ("Why is Porch rail dark?", "Porch rail ·
+ * light 72"). The shell names it after the route first; the screen loads
+ * after that and its name wins.
+ */
+export function useTitle(name: string | null): void {
+  useEffect(() => {
+    if (name) document.title = documentTitle(name);
+  }, [name]);
+}
+
 /** Heading is a screen's h1: the place focus goes when the screen changes. */
 export function Heading({ className, children }: { className: string | undefined; children: ReactNode }) {
   const ref = useRef<HTMLHeadingElement>(null);

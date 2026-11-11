@@ -428,7 +428,8 @@ export function inspect({ minTarget, viewport, T }) {
  * ready runs in the page before a load is first measured: it resolves when
  * the page shows something (a visible text or control) and its structure
  * (how many elements, texts and controls) has not changed for
- * T.readyStableMs, or after T.readyCapMs with { ready: false } and why. A
+ * T.readyStableMs, and nothing on it says it is still loading
+ * (aria-busy="true"), or after T.readyCapMs with { ready: false } and why. A
  * page that never settles is measured anyway and the screen is reported
  * incomplete, never passed as clean.
  */
@@ -449,8 +450,9 @@ export async function ready(T) {
     await new Promise((ok) => requestAnimationFrame(() => ok()));
     const now = performance.now();
     const s = shape();
-    const key = s.all + '/' + s.texts + '/' + s.controls;
-    if (key !== last) { last = key; since = now; }
+    const busy = document.querySelector('[aria-busy="true"]') !== null;
+    const key = s.all + '/' + s.texts + '/' + s.controls + (busy ? '/busy' : '');
+    if (key !== last || busy) { last = key; since = now; }
     if ((s.texts || s.controls) && now - since >= T.readyStableMs) return { ready: true, ms: Math.round(now - start) };
     if (now - start >= T.readyCapMs) {
       return { ready: false, why: s.texts || s.controls ? `still changing after ${T.readyCapMs} ms` : `nothing shown after ${T.readyCapMs} ms` };
@@ -499,6 +501,24 @@ export function hideTexts() {
     l = Math.max(0, l); t = Math.max(0, t); r = Math.min(vv.width, r); b = Math.min(vv.height, b);
     return r > l && b > t ? { x: l, y: t, width: r - l, height: b - t } : null;
   };
+  // A fixed or sticky bar (the tab bar) is drawn over words that scroll
+  // under it: what is behind words there is the bar, not their own
+  // backdrop. So the part of a fragment under a bar the text is not in is
+  // left out, and a fragment wholly under one is not read (the occluded
+  // check above says whether that is a finding).
+  const bars = [...document.querySelectorAll('body *')].filter((n) => /fixed|sticky/.test(getComputedStyle(n).position)).map((n) => ({ n, r: n.getBoundingClientRect() }));
+  const outside = (f, e) => {
+    let { x, y, width, height } = f;
+    for (const { n, r } of bars) {
+      if (n.contains(e) || r.width === 0 || r.height === 0) continue;
+      const top = r.top - vv.offsetTop, bottom = r.bottom - vv.offsetTop, left = r.left - vv.offsetLeft, right = r.right - vv.offsetLeft;
+      if (right <= x || left >= x + width || bottom <= y || top >= y + height) continue;
+      if (top > y) height = Math.min(height, Math.floor(top) - y); // a bar below the words' top: keep what is above it
+      else if (bottom < y + height) { height -= Math.ceil(bottom) - y; y = Math.ceil(bottom); } // a bar over their top: keep what is below
+      else return null; // wholly under the bar
+    }
+    return width > 0 && height > 0 ? { x, y, width, height } : null;
+  };
   const rects = {};
   for (const e of document.querySelectorAll('[data-sweep-behind]')) {
     const frags = [];
@@ -508,7 +528,8 @@ export function hideTexts() {
       range.selectNodeContents(n);
       for (const q of range.getClientRects()) {
         const f = inward(q);
-        if (f) frags.push(f);
+        const g = f && outside(f, e);
+        if (g) frags.push(g);
       }
     }
     rects[e.getAttribute('data-sweep-behind')] = frags.length ? frags : null;

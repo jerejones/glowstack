@@ -35,7 +35,7 @@ import { HouseStage } from '../app/HouseStage.tsx';
 import { Link } from '../app/Link.tsx';
 import { closeTo, navigate } from '../app/router.ts';
 import { pathTo } from '../app/routes.ts';
-import { Heading } from '../app/Screens.tsx';
+import { Heading, useTitle } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
 import { LookRibbon } from '../app/Thumb.tsx';
 import { Button } from '../kit/Button.tsx';
@@ -105,7 +105,7 @@ function useLight(pixel: number | null, gen: number | undefined): Light | string
     setGot(null);
     fetch(apiURL(pageAPIBase(document), `lights/${pixel}`))
       .then(async (r) => {
-        if (!r.ok) throw new Error(String(r.status));
+        if (!r.ok) throw new Error(await r.text()); // read, or the request stays open
         return (await r.json()) as Light;
       })
       .then(
@@ -137,6 +137,13 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
   const [offs, setOffs] = useState<{ busy: string | null; errors: Record<string, string> }>({ busy: null, errors: {} });
   const [typed, setTyped] = useState('');
   const [typedError, setTypedError] = useState<string | null>(null);
+  // One light's screen is named after its strip and number once known.
+  const lightTitle = (() => {
+    if (!site || typeof light !== 'object' || light === null || light.strip < 0) return null;
+    const s = site.strips?.[light.strip];
+    return s ? SAY.lightTitle(s.name, light.number) : null;
+  })();
+  useTitle(typeof light === 'string' ? SAY.noLightTitle : lightTitle);
 
   if (!site || (pixel !== null && light === null)) return <Shape kind="list" />;
   if (typeof light === 'string') {

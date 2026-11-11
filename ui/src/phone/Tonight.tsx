@@ -82,8 +82,7 @@ function Level({ of, value, off }: { of: ThumbOf | null; value: number; off: boo
           </span>
         </span>
       </span>
-      <span className={cx(text.h, styles.pct)}>
-        <span className={cx(styles.hide)}>Brightness </span>
+      <span className={cx(text.h, styles.pct)} role="img" aria-label={`Brightness ${percent(value)}`}>
         {percent(value)}
       </span>
     </p>
@@ -172,11 +171,12 @@ function LookCard({ look, of, place, now, stale, acts, leaving }: { look: HouseL
   const error = acts.errors.get(look.id);
   return (
     <Swipeable name={look.name} onAway={takeOff} pulse={mark.pulse}>
-      <Card className={cx(styles.card)} pulse={mark.pulse} leaving={leaving}>
+      {/* With the amber line in place of its place, the card's own name still says where it is. */}
+      <Card className={cx(styles.card)} pulse={mark.pulse} leaving={leaving} label={form.kind === 'amber' ? `${look.name} on ${place}` : undefined}>
         <div className={cx(styles.top)}>
           <p className={cx(styles.title)}>
             <span className={cx(text.h, styles.name)}>{look.name}</span>{' '}
-            {form.kind === 'amber' ? <span className={cx(styles.hide)}>on {place}</span> : <span className={cx(text.b, styles.on)}>on {place}</span>}
+            {form.kind !== 'amber' && <span className={cx(text.b, styles.on)}>on {place}</span>}
             {left && (
               <>
                 {' '}
@@ -251,8 +251,7 @@ function LookLine({ look, of, place, now, stale, acts, leaving }: { look: HouseL
             {WORDS.takeOff}
           </Button>
         ) : (
-          <span className={cx(text.b, styles.linePct)}>
-            <span className={cx(styles.hide)}>Brightness </span>
+          <span className={cx(text.b, styles.linePct)} role="img" aria-label={`Brightness ${percent(look.brightness)}`}>
             {percent(look.brightness)}
           </span>
         )}

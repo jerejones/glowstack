@@ -33,7 +33,7 @@ import { useLights } from '../app/LightsGate.tsx';
 import { closeTo, navigate } from '../app/router.ts';
 import { act } from '../api/client.ts';
 import { pathTo } from '../app/routes.ts';
-import { Heading } from '../app/Screens.tsx';
+import { Heading, useTitle } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
 import { LookRibbon } from '../app/Thumb.tsx';
 import { Icon } from '../kit/Icon.tsx';
@@ -106,7 +106,7 @@ export function PlacePicker({ form = 'try', look: lookId }: { form?: PickerForm;
       });
     }
   };
-  const heading = form === 'tonight' ? WORDS.places : form === 'look' ? (onHouse ? SAY.lookIsOn(onHouse.name) : WORDS.choosePlace) : look ? WORDS.putLookOn(look.name) : WORDS.choosePlace;
+  const heading: string = form === 'tonight' ? WORDS.places : form === 'look' ? (onHouse ? SAY.lookIsOn(onHouse.name) : WORDS.choosePlace) : look ? WORDS.putLookOn(look.name) : WORDS.choosePlace;
 
   const row = (id: string, name: string, sub: string, depth: number, extra?: { r: PlaceRow }) => {
     const on = id === chosen;
@@ -144,6 +144,7 @@ export function PlacePicker({ form = 'try', look: lookId }: { form?: PickerForm;
       </div>
     );
   };
+  useTitle(form === 'look' ? heading : null);
 
   return (
     <div className={styles.screen}>

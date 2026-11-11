@@ -168,9 +168,11 @@ export interface HouseStageProps {
   chosen?: string | readonly (readonly [number, number])[] | null | undefined;
   /** At the right end of the key line: Tonight's "Places". */
   end?: ReactNode;
+  /** Whether the key line is drawn under the picture (Why is it dark? has none: p-why). */
+  keyLine?: boolean;
 }
 
-export function HouseStage({ shell, show = 'house', className, onPick, chosen = null, end }: HouseStageProps) {
+export function HouseStage({ shell, show = 'house', className, onPick, chosen = null, end, keyLine = true }: HouseStageProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const houseRef = useRef<House | null>(null);
   const sceneKind = useRef<'model' | 'plan' | 'none' | null>(null);
@@ -416,7 +418,8 @@ export function HouseStage({ shell, show = 'house', className, onPick, chosen = 
           </div>
         )}
       </div>
-      {(drawn || (end && view.kind === 'fallback')) && (
+      {/* The key line holds its place while the house loads, so the screen under it does not jump when it draws. */}
+      {keyLine && (drawn || view.kind === 'loading' || (end && view.kind === 'fallback')) && (
         <div className={styles.keyline}>
           <div className={styles.start}>
             {moved && (
@@ -425,7 +428,7 @@ export function HouseStage({ shell, show = 'house', className, onPick, chosen = 
               </Button>
             )}
           </div>
-          <ul className={styles.key} aria-label={WORDS.key}>
+          <ul className={styles.key} aria-label={WORDS.key} hidden={!drawn}>
             {key.map((k) => (
               <li key={k} className={cx(text.m, styles.entry)}>
                 <KeyMark entry={k} />
