@@ -16,6 +16,7 @@
 .dial {
   --size: 168px;
   --thumb: 32px;
+  --box: var(--hit-phone);
   position: relative;
   width: var(--size);
   height: var(--size);
@@ -78,43 +79,49 @@
   outline-offset: var(--focus-offset);
 }
 
-/* The thumb, on the ring: ivory, 44 px to a finger. */
+/* The thumb, on the ring: a 44 px box a finger hits and the keyboard
+ * focuses, with the ivory circle drawn in its middle (::after). The ring
+ * is the box's outline, drawn 3 px outside the circle and its dark ring. */
 .thumb {
   position: absolute;
   left: calc(50% + var(--x) * 45%);
   top: calc(50% + var(--y) * 45%);
-  width: var(--thumb);
-  height: var(--thumb);
+  width: var(--box);
+  height: var(--box);
   translate: -50% -50%;
   border-radius: var(--radius-pill);
-  background: var(--real);
-  box-shadow: 0 0 0 3px var(--knob-ring), 0 2px 6px var(--shadow); /* not text: the thumb's ring and shadow */
   outline: none;
   cursor: grab;
 }
 
-.thumb::before {
+.thumb::after {
   content: '';
   position: absolute;
-  inset: calc((var(--thumb) - var(--hit-phone)) / 2);
+  inset: calc((var(--box) - var(--thumb)) / 2);
   border-radius: var(--radius-pill);
+  background: var(--real);
+  box-shadow: 0 0 0 3px var(--knob-ring), 0 2px 6px var(--shadow); /* not text: the thumb's ring and shadow */
 }
 
-.dial:hover .thumb,
-.thumb[data-demo='hover'] {
+.dial:hover .thumb::after,
+.thumb[data-demo='hover']::after {
   background: var(--real-hover);
 }
 
 .thumb[data-dragging],
 .thumb[data-demo='pressed'] {
-  background: var(--real-press);
   cursor: grabbing;
+}
+
+.thumb[data-dragging]::after,
+.thumb[data-demo='pressed']::after {
+  background: var(--real-press);
 }
 
 .thumb:focus-visible,
 .thumb[data-demo='focus'] {
   outline: var(--focus-width) solid var(--focus);
-  outline-offset: calc(var(--focus-offset) + 3px);
+  outline-offset: calc((var(--thumb) - var(--box)) / 2 + 3px + var(--focus-offset));
 }
 
 .zero {
@@ -134,9 +141,12 @@
 }
 
 .off .thumb {
+  cursor: default;
+}
+
+.off .thumb::after {
   background: var(--dis-chosen-fill);
   box-shadow: inset 0 0 0 1.5px var(--edge); /* not text: the flat thumb's edge */
-  cursor: default;
 }
 
 .off .number {
@@ -147,4 +157,6 @@
 :global(html[data-shell='desktop']) .dial {
   --size: 136px;
   --thumb: 26px;
+  --box: var(--h-chip);
 }
+

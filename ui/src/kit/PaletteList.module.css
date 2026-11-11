@@ -11,7 +11,8 @@
   grid-template-rows: repeat(var(--n), auto);
   column-gap: var(--space-8);
   row-gap: var(--space-4);
-  min-width: 0;
+  width: 100%;
+  min-width: min(280px, 100%);
 }
 
 .rows,
@@ -61,4 +62,15 @@
 
 .onChosen :global(button) {
   color: var(--on-chosen);
+}
+
+/* The palette's strip gives up width before its name does. */
+.strip {
+  flex: 0 1 120px;
+  min-width: 40px;
+  display: flex;
+}
+
+.strip > span {
+  width: 100%;
 }

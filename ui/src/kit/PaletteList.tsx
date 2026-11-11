@@ -82,7 +82,9 @@ export function PaletteList({ label, palettes, value, favorites, onChange, onFav
                 <span className={styles.slot} aria-hidden="true">
                   {p.id === chosen && <Icon name="check" size={18} />}
                 </span>
-                <Ribbon colors={paletteColors(p)} width={120} height={28} round off={isDisabled} />
+                <span className={styles.strip}>
+                  <Ribbon colors={paletteColors(p)} width={120} height={28} round off={isDisabled} />
+                </span>
                 <span className={styles.name}>{p.name}</span>
               </ToggleButton>
             ))}

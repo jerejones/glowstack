@@ -27,3 +27,7 @@
   opacity: var(--pic-off-opacity); /* not text: a picture of light, at half */
   box-shadow: none;
 }
+
+.fill {
+  width: 100%;
+}

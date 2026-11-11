@@ -57,7 +57,7 @@ const TWELVE: Band[] = Array.from({ length: 12 }, (_, i) => ({ color: i % 2 ? '#
 
 /** The color in a still strip of dots: the look playing in this color is a screen's. */
 function ColorStrip({ value }: { value: string }) {
-  return <Ribbon colors={[onScreenColor(value)]} width={340} height={30} />;
+  return <Ribbon colors={[onScreenColor(value)]} height={30} fill />;
 }
 
 export function ColorKinds() {
@@ -128,7 +128,7 @@ export function BandKinds() {
   return (
     <Section id="kit-bands" title="Bands" intro="One repeat as a strip. Only the band being edited shows its two handles, and each handle's 44 px box reaches away from the band. A tap chooses a band; a tap on the chosen band opens its color; dragging its middle moves it. The rows below do everything the strip does, by pressing.">
       <div className={s.example}>
-        <Bands bands={bands} perMeter={60} initialOpen={2} onChange={(b) => setBands(b)} onRecolor={setRecolor} />
+        <Bands bands={bands} perMeter={60} onChange={(b) => setBands(b)} onRecolor={setRecolor} />
       </div>
       {recolor !== null && bands[recolor] && (
         <Sheet title="Color" onClose={() => setRecolor(null)}>
@@ -154,7 +154,7 @@ export function BandKinds() {
         sub="What cannot be done says why"
         wide
         cells={[
-          { state: 'disabled', note: 'One band left', children: <BandRows bands={[FIVE[0] as Band]} open={0} perMeter={60} /> },
+          { state: 'disabled', note: 'One band left', children: <BandRows bands={[{ color: '#ff6000', width: 30 }]} open={0} perMeter={60} /> },
           { state: 'disabled', note: 'Twelve bands', children: <BandRows bands={TWELVE} open={null} perMeter={60} /> },
           { state: 'rest', note: 'A list of colors with no widths', children: <BandRows bands={FIVE.slice(0, 3).map((b) => ({ ...b, width: 1 }))} open={1} widths={false} perMeter={60} /> },
         ]}
@@ -254,7 +254,7 @@ export function GeneratedSettings() {
     loadSite().then(setSite, () => setFailed(true));
   }, []);
   const patterns = site?.patterns ?? [];
-  const p = patterns.find((x) => x.id === pattern) ?? patterns[0];
+  const p = patterns.find((x) => x.id === pattern);
   const schema: Setting[] = useMemo(() => [...(p?.settings ?? []), ...(site?.common_settings ?? [])], [p, site]);
   const secs = useMemo(() => (p && site ? sections(p.name, p.settings ?? [], site.common_settings ?? []) : []), [p, site]);
   const set = (v: Record<string, unknown>) => setValues((old) => ({ ...old, ...v }));
@@ -262,6 +262,11 @@ export function GeneratedSettings() {
     <Section id="kit-generated" title="The generated settings screen" intro="A control for every setting of a pattern, from its schema: the pattern's own, its parts', then every look's. Choose a pattern of this site; the changes stay on this page.">
       {failed && <p className={text.m}>The site could not be read, so there is no pattern to show.</p>}
       {!site && !failed && <Skeleton shape="row" width={200} />}
+      {site && !p && (
+        <div className={s.example} data-testid="generated" data-pattern="">
+          <ListRow name="Pattern" value="Choose one" onPress={() => setOpened({ key: '#pattern', kind: 'choices', label: 'Pattern', covers: [], setting: { name: '#pattern', type: 'enum' } })} />
+        </div>
+      )}
       {site && p && (
         <div className={s.example} data-testid="generated" data-pattern={p.id}>
           <ListRow name="Pattern" value={p.name} onPress={() => setOpened({ key: '#pattern', kind: 'choices', label: 'Pattern', covers: [], setting: { name: '#pattern', type: 'enum' } })} />

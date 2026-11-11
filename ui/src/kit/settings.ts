@@ -19,6 +19,7 @@
 // "Spill tail") and its doc line says what it does.
 
 import type { Setting } from '../api/types.gen.ts';
+import { humanize, labelFor } from './labels.ts';
 import { readAngle, readDensity, readDuration, readFraction, readLength, readNumber, readRate, readSpeed, round, type LengthValue } from './quantity.ts';
 
 /** The control a row draws. */
@@ -67,59 +68,6 @@ export interface Section {
   rows: Row[];
 }
 
-/** The design's names for the engine's settings, by the setting's own name (the last part of a part's). */
-const LABELS: Readonly<Record<string, string>> = {
-  color: 'Color',
-  colors: 'Colors',
-  background: 'Between the lights',
-  accent: 'Second color',
-  bands: 'Bands',
-  palette: 'Palette',
-  speed: 'Speed',
-  span: 'Palette repeats every',
-  edge: 'Edges',
-  density: 'Sparkles',
-  lifetime: 'Each one stays lit for',
-  decay: 'Then fades over',
-  seed: 'Seed',
-  width: 'Width',
-  spacing: 'From one to the next',
-  tail: 'Tail',
-  spill_tail: 'Tail on a spill, times',
-  overlay: 'Leaves gaps',
-  scale: 'Size',
-  evolve: 'Changes in place',
-  space: 'Spreads',
-  period: 'One breath takes',
-  min: 'Lowest',
-  max: 'Highest',
-  centers: 'Where bursts start',
-  scatter: 'Scatter',
-  rate: 'Bursts',
-  life: 'Each burst lasts',
-  glow: 'Glow inside',
-  mode: 'Kind',
-  level: 'Level',
-  origin_x: 'Center, across',
-  origin_y: 'Center, deep',
-  origin_z: 'Center, up',
-  phase: 'Phase',
-  length: 'Lasts',
-  loop: 'Plays again at the end',
-  at: 'Starts at',
-  for: 'Plays for',
-  reverse: 'Runs the other way',
-  'see-through': 'See-through',
-  // every look's
-  mapping: 'Travel',
-  offset: 'Shifted along by',
-  brightness: 'Brightness',
-  white: 'White LED',
-  smooth: 'Smooth when slow',
-  fade_in: 'Fades in over',
-  fade_out: 'Fades out over',
-};
-
 /** Words for an enum's values, where the engine's own word is not one a person would use. */
 const OPTION_WORDS: Readonly<Record<string, Readonly<Record<string, { label: string; says?: string }>>>> = {
   white: {
@@ -135,17 +83,7 @@ const OPTION_WORDS: Readonly<Record<string, Readonly<Record<string, { label: str
 /** A show's own settings; with them, a pattern whose settings have parts is a show, not a pattern of parts. */
 const LOOK_WIDE = new Set(['brightness', 'opacity', 'blend', 'mapping', 'offset', 'reverse', 'white', 'smooth', 'fade_in', 'fade_out']);
 
-/** humanize names a setting from its own name: "spill_tail" is "Spill tail", "act-01-ground" is "Act 01 ground". */
-export function humanize(id: string): string {
-  const t = id.replace(/[_-]+/g, ' ').trim();
-  return t.charAt(0).toUpperCase() + t.slice(1);
-}
-
-/** labelFor is a setting's name in words (the last part of a part's setting). */
-export function labelFor(name: string): string {
-  const last = name.slice(name.lastIndexOf('.') + 1);
-  return LABELS[last] ?? humanize(last);
-}
+export { humanize, labelFor };
 
 /** optionsFor gives an enum's choices in words. */
 export function optionsFor(name: string, values: readonly string[]): { id: string; label: string; says?: string | undefined }[] {

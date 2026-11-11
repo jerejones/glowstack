@@ -11,7 +11,7 @@
 // appears with the slice that builds the area's first screen.
 
 import { join } from './paths.ts';
-import { labelFor } from '../kit/settings.ts';
+import { labelFor } from '../kit/labels.ts';
 
 /** settingTitle names a setting's own screen: the setting's name, or Color for a band's color. */
 export function settingTitle(name: string, band: string | undefined): string {

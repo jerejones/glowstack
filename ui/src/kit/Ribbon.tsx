@@ -14,10 +14,11 @@ import { vars } from '../styles/vars.ts';
 import styles from './Ribbon.module.css';
 import { cx } from '../styles/cx.ts';
 
-export function Ribbon({ colors, width = 48, height = 30, off = false, round = false }: { colors: readonly RGB[]; width?: number; height?: number; off?: boolean; round?: boolean }) {
+/** `fill`: the ribbon is as wide as its line (the color sheet's strip), not `width`. */
+export function Ribbon({ colors, width = 48, height = 30, off = false, round = false, fill = false }: { colors: readonly RGB[]; width?: number; height?: number; off?: boolean; round?: boolean; fill?: boolean }) {
   return (
     <span
-      className={cx(styles.ribbon, off && styles.off, round && styles.round)}
+      className={cx(styles.ribbon, off && styles.off, round && styles.round, fill && styles.fill)}
       aria-hidden="true"
       style={vars({ '--w': `${width}px`, '--hgt': `${height}px`, '--look': lookGradient(colors) })}
     />

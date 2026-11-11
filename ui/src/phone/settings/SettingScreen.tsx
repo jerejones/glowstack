@@ -70,7 +70,7 @@ export default function SettingScreen({ id, name, band }: { id: string; name: st
   switch (row.kind) {
     case 'color': {
       const value = v.kind === 'text' ? v.value : '#000000';
-      body = <ColorEditor value={value} strip={<Ribbon colors={[onScreenColor(value)]} width={448} height={30} />} onChange={(c) => set(c, false)} onChangeEnd={(c) => set(c, true)} {...common} />;
+      body = <ColorEditor value={value} strip={<Ribbon colors={[onScreenColor(value)]} height={30} fill />} onChange={(c) => set(c, false)} onChangeEnd={(c) => set(c, true)} {...common} />;
       break;
     }
     case 'bands':
@@ -85,7 +85,7 @@ export default function SettingScreen({ id, name, band }: { id: string; name: st
         body = (
           <ColorEditor
             value={value}
-            strip={<Ribbon colors={[onScreenColor(value)]} width={448} height={30} />}
+            strip={<Ribbon colors={[onScreenColor(value)]} height={30} fill />}
             onChange={(c) => set(write(setColor(bands, bandAt, c)), false)}
             onChangeEnd={(c) => set(write(setColor(bands, bandAt, c)), true)}
             {...common}
