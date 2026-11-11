@@ -1295,12 +1295,18 @@ Numbered by slice, so slices built side by side never collide.
 - **F4b.11. What survives a restart, a lost context and a failed load**
   (review 1). The site document is fetched again for any other
   generation and for another server boot, since a restarted server
-  counts its generations from 0 again (`loadSite(gen, boot)`). A lost
+  counts its generations from 0 again (`loadSite(gen, boot)`); a request
+  still on its way is handed only to a caller asking for its own
+  generation and boot, and the stage drops anything it waited for (the
+  site document, the light table, the scene, the model) if either has
+  moved by the time it arrives (review 2). A lost
   WebGL context that comes back draws the picture again, changing or
   not. The stage stays in the page, hidden, under the list of places, so
   the renderer keeps its canvas and draws there once a later site loads.
-  A `setSite` overtaken by a newer one stops after its wait, and every
-  program is made before the first draw.
+  `setSite` builds its model on the side and only the newest call, on a
+  house not disposed, puts it in the scene; an overtaken one frees what
+  it built and changes nothing. Every program is made before the first
+  draw.
 - **F4b.9. The gate.** While the link is Checking the picture is frozen
   (frames are ignored); while it is Lost it is frozen and gray, glow and
   color gone, and the reconnecting bar says when it is from. Live again,
