@@ -17,10 +17,19 @@
 import { apiURL, pageAPIBase } from './base.ts';
 import type { Site } from './types.gen.ts';
 
-let pending: Promise<Site> | null = null;
-let have: Site | null = null;
-/** The boot of the server the document came from, once a caller has said it. */
-let haveBoot: string | null = null;
+/**
+ * The newest request for the site document, with what it was asked for: a
+ * generation and a server boot, either of which may be left open. A
+ * request asked for something else is never handed out for this, even
+ * while it is still on the way; once a newer request is made, an older
+ * one's answer or failure changes nothing here.
+ */
+interface Request {
+  gen: number | undefined;
+  boot: string | undefined;
+  promise: Promise<Site>;
+}
+let current: Request | null = null;
 
 const base = () => pageAPIBase(document);
 
@@ -31,34 +40,26 @@ async function fetchSite(): Promise<Site> {
 }
 
 /**
- * loadSite fetches the site document once; a failure is forgotten so the
- * next caller asks again. With gen, a document of another generation is
- * fetched again; with boot (the server topic's), so is one from a server
- * that has since restarted. The first boot given is taken as the kept
- * document's own when its generation matches: it was fetched from the
- * server that is answering now.
+ * loadSite fetches the site document once and shares it; a failure is
+ * forgotten so the next caller asks again. With gen and boot (the server
+ * topic's), the document is the one asked for at that generation of that
+ * running server: a request made for another generation or another boot,
+ * finished or still on the way, is not reused, and a new one is made. A
+ * caller that names neither takes whatever is newest. The answer's own
+ * gen says which generation the server was at when it answered, which a
+ * caller compares with what it asked for.
  */
 export function loadSite(gen?: number, boot?: string): Promise<Site> {
-  if (have && pending) {
-    const otherGen = gen !== undefined && have.gen !== gen;
-    const otherBoot = boot !== undefined && haveBoot !== null && haveBoot !== boot;
-    if (otherGen || otherBoot) {
-      pending = null;
-      have = null;
-    } else if (boot !== undefined && haveBoot === null) haveBoot = boot;
-  }
-  if (!pending) haveBoot = boot ?? null;
-  pending ??= fetchSite().then(
-    (s) => {
-      have = s;
-      return s;
-    },
-    (err: unknown) => {
-      pending = null;
-      throw err;
-    },
-  );
-  return pending;
+  const c = current;
+  const fits = c !== null && (gen === undefined || c.gen === gen) && (boot === undefined || c.boot === boot);
+  if (c && fits) return c.promise;
+  const req: Request = { gen, boot, promise: Promise.resolve(null as unknown as Site) };
+  req.promise = fetchSite().catch((err: unknown) => {
+    if (current === req) current = null;
+    throw err;
+  });
+  current = req;
+  return req.promise;
 }
 
 /** GenChanged says the server reloaded past the generation asked for: fetch the site again. */

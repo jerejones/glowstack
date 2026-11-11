@@ -253,41 +253,52 @@ export function HouseStage({ shell }: { shell: Shell }) {
     };
   }, [shell]);
 
-  // The site, and again after every reload.
+  // The site, and again after every reload and every restart of the
+  // server. Every result this waits for (the site document, the light
+  // table, the scene and its picture, the model built from it) was asked
+  // for at one generation of one running server; when it arrives, if
+  // either has moved on, it is dropped, and the run that the move started
+  // (this effect again, with the new gen or boot) loads the site instead.
+  // So a late answer can never set up the picture for a server that is no
+  // longer the one sending frames.
   useEffect(() => {
     const h = houseRef.current;
-    if (!made || !h) return;
+    // Until the first state, which server is answering is not known.
+    if (!made || !h || boot === undefined) return;
     let alive = true;
+    const ask = { gen, boot };
+    const moved = () => {
+      const snap = store.getSnapshot();
+      return !alive || snap.gen !== ask.gen || snap.topics.server?.boot !== ask.boot;
+    };
     (async () => {
-      for (let tries = 0; tries < 3 && alive; tries++) {
-        try {
-          const site = await loadSite(gen, boot);
-          if (!alive || shownSite.current === site) return;
-          if (site.scene.kind === 'none') {
-            shownSite.current = site;
-            setShown({ kind: 'fallback', why: WORDS.noPositions, site });
-            return;
-          }
-          const [bytes, scene] = await Promise.all([loadGeometry(site), sceneInput(site)]);
-          const { parseGeometry } = await import('../house/geometry.ts');
-          if (!alive) return;
-          await h.setSite(parseGeometry(bytes), scene, siteInfo(site));
-          if (!alive) return;
+      try {
+        const site = await loadSite(ask.gen, ask.boot);
+        // The server answered from a later generation than asked: its
+        // state message, on the way, starts the run that loads it.
+        if (moved() || site.gen !== ask.gen || shownSite.current === site) return;
+        if (site.scene.kind === 'none') {
           shownSite.current = site;
-          siteGen.current = site.gen;
-          sceneKind.current = scene.kind;
-          h.setStrips(store.getSnapshot().topics.strips?.strips ?? null);
-          const last = feed.last();
-          if (last && last.watching.gen === site.gen && linkRef.current === 'live') h.setFrame(last.frame.rgb, last.watching.ranges ?? []);
-          setShown({ kind: 'drawn' });
+          setShown({ kind: 'fallback', why: WORDS.noPositions, site });
           return;
-        } catch (err) {
-          if (!(err instanceof GenChanged)) {
-            if (alive) setShown({ kind: 'fallback', why: WORDS.houseFailed, site: await loadSite().catch(() => null) });
-            return;
-          }
-          // Reloaded while loading: ask for the new site and try again.
         }
+        const [bytes, scene] = await Promise.all([loadGeometry(site), sceneInput(site)]);
+        if (moved()) return;
+        const { parseGeometry } = await import('../house/geometry.ts');
+        if (moved()) return;
+        await h.setSite(parseGeometry(bytes), scene, siteInfo(site));
+        if (moved()) return;
+        shownSite.current = site;
+        siteGen.current = site.gen;
+        sceneKind.current = scene.kind;
+        h.setStrips(store.getSnapshot().topics.strips?.strips ?? null);
+        const last = feed.last();
+        if (last && last.watching.gen === site.gen && linkRef.current === 'live') h.setFrame(last.frame.rgb, last.watching.ranges ?? []);
+        setShown({ kind: 'drawn' });
+      } catch (err) {
+        // A reload while loading (409): the move starts the next run.
+        if (err instanceof GenChanged || moved()) return;
+        setShown({ kind: 'fallback', why: WORDS.houseFailed, site: await loadSite().catch(() => null) });
       }
     })();
     return () => {
