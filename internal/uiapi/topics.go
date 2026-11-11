@@ -14,6 +14,7 @@ import (
 
 	"github.com/jerejones/glowstack/internal/api"
 	"github.com/jerejones/glowstack/internal/app"
+	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/frames"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/names"
@@ -33,6 +34,7 @@ const (
 	topicLooks    = "looks"
 	topicPresence = "presence"
 	topicPower    = "power"
+	topicHealth   = "health"
 	// topicMine is private: each screen is sent its own (mine.go).
 	topicMine = "mine"
 )
@@ -41,12 +43,13 @@ const (
 var allTopics = []string{topicServer, topicHouse, topicStrips, topicDimmers, topicLooks, topicPresence, topicPower}
 
 // knownTopics are every topic: allTopics, which a socket watches unless it
-// says otherwise, and the Workshop's, which it watches only when it asks.
-var knownTopics = append(slices.Clone(allTopics), topicCalibration)
+// says otherwise, and the Workshop's (calibration, and health, decision
+// E5.1), which it watches only when it asks.
+var knownTopics = append(slices.Clone(allTopics), topicCalibration, topicHealth)
 
 // eventTopics are the topics an event can change: all but power, which
 // only a power sample changes (decision E3b.2).
-var eventTopics = allTopics[:len(allTopics)-1]
+var eventTopics = []string{topicServer, topicHouse, topicStrips, topicDimmers, topicLooks, topicPresence, topicHealth}
 
 // watchable are the topics a screen can watch: the shared ones and its
 // own. A new socket watches them all.
@@ -75,6 +78,8 @@ func (u *ui) buildTopic(name string) any {
 		return u.presence()
 	case topicPower:
 		return u.powerTopic()
+	case topicHealth:
+		return u.healthTopic()
 	case topicCalibration:
 		return u.calibration()
 	}
@@ -210,8 +215,11 @@ func (u *ui) dimmers() Dimmers {
 		return out
 	}
 	out := Dimmers{House: dimmer(d.Master), Zones: make([]ZoneDimmer, 0, len(cfg.Zones))}
-	for _, z := range cfg.Zones {
-		out.Zones = append(out.Zones, ZoneDimmer{Zone: z.ID, Name: names.Zone(z.ID, z.Device.Name), Dimmer: dimmer(d.Zones[z.ID])})
+	zones := slices.Clone(cfg.Zones)
+	rank := func(z config.Zone) int { return config.Rank(cfg.Places.Order.Zones, z.ID) } // the order given in the app (E7)
+	slices.SortStableFunc(zones, func(x, y config.Zone) int { return rank(x) - rank(y) })
+	for _, z := range zones {
+		out.Zones = append(out.Zones, ZoneDimmer{Zone: z.ID, Name: u.app.ZoneName(z.ID), Dimmer: dimmer(d.Zones[z.ID])})
 	}
 	return out
 }

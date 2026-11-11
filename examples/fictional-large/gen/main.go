@@ -35,7 +35,8 @@ import (
 // options say which optional fields to write.
 type options struct {
 	// bare leaves out every optional field a later change adds to the
-	// config. There are none yet.
+	// config, and the data file the app keeps beside it: the places
+	// overlay (places.yaml, which holds the expected-to-be-off marks too).
 	bare bool
 }
 
@@ -56,7 +57,7 @@ func main() {
 // generate returns every file of the site, by path relative to its folder.
 func generate(o options) map[string][]byte {
 	s := build()
-	return map[string][]byte{
+	files := map[string][]byte{
 		"config/glowstack.yaml":   settingsYAML(o),
 		"config/controllers.yaml": controllersYAML(s, o),
 		"config/layout.yaml":      layoutYAML(s, o),
@@ -70,6 +71,10 @@ func generate(o options) map[string][]byte {
 		"busy.sh":                 busyScript(),
 		"fake/fakewled.flags":     fakeFlags(s),
 	}
+	if !o.bare {
+		files["data/places.yaml"] = placesYAML()
+	}
+	return files
 }
 
 func write(dir string, files map[string][]byte) error {

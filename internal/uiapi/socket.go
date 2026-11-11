@@ -341,6 +341,13 @@ func (c *conn) write(ctx context.Context) error {
 	u := c.ui
 	topics := slices.Clone(watchable)
 	st := sent{topics: map[string]uint64{}, sess: c.sess}
+	// Whether this socket watches health, for the hub's reread (E5.1).
+	watchesHealth := false
+	defer func() {
+		if watchesHealth {
+			u.hub.healthWatchers.Add(-1)
+		}
+	}()
 	send := func(typ websocket.MessageType, b []byte) error {
 		wctx, done := context.WithTimeout(ctx, writeWait)
 		defer done()
@@ -382,6 +389,14 @@ func (c *conn) write(ctx context.Context) error {
 			pending = nil
 			if w.Topics != nil {
 				topics = slices.DeleteFunc(slices.Clone(w.Topics), func(t string) bool { return !slices.Contains(watchable, t) && !slices.Contains(knownTopics, t) })
+				switch now := slices.Contains(topics, topicHealth); {
+				case now && !watchesHealth:
+					u.hub.healthWatchers.Add(1)
+					u.hub.mark(topicHealth) // read now: what it holds may be old
+				case !now && watchesHealth:
+					u.hub.healthWatchers.Add(-1)
+				}
+				watchesHealth = slices.Contains(topics, topicHealth)
 				for t := range st.topics {
 					if !slices.Contains(topics, t) {
 						delete(st.topics, t) // sent whole again if watched again

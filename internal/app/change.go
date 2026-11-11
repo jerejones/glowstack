@@ -26,6 +26,8 @@ type House struct {
 	zones   map[string]float64
 	changes []DimmerChange
 	by      []journal.By
+	// places is the overlay the change leaves, written at the commit.
+	places *pendingPlaces
 	// also are changes to state beyond the house (a screen's try-on),
 	// made at the commit with the house's (Also).
 	also []func()
@@ -62,6 +64,11 @@ func (a *App) Change(guard func() error, fn func(*House) error) (notify func(), 
 	if err == nil && guard != nil && (h.Stack.Changed() || len(h.changes) > 0 || len(h.also) > 0) {
 		err = guard()
 	}
+	// The overlay's replace is the commit's last step: after it nothing
+	// can refuse, and if it refuses nothing has changed.
+	if err == nil && h.places != nil {
+		err = a.writePlaces(h.places)
+	}
 	nothing := func() {}
 	if err != nil {
 		h.Stack.Abort()
@@ -90,6 +97,9 @@ func (a *App) Change(guard func() error, fn func(*House) error) (notify func(), 
 	return func() {
 		dimmersDone()
 		stackDone()
+		if h.places != nil {
+			a.placesWritten(h.places)
+		}
 	}, nil
 }
 

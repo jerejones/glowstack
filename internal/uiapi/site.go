@@ -57,6 +57,7 @@ func buildSite(v app.View, effects *render.Registry) *Site {
 	s.Columns = g.columns()
 	s.Zones = g.zones(s.Columns)
 	s.Strips = g.strips(s.Columns)
+	s.Groups = g.groups(s.Columns)
 	for i, c := range l.Controllers {
 		cj := Controller{ID: c.ID, Name: names.Run(c.ID), Unassigned: names.Unassigned(c.ID), First: c.Base, Lights: c.Pixels, Strips: []int{}}
 		for k := range l.Runs {
@@ -290,13 +291,10 @@ func (g *placeGraph) zoneFor(a *areaInfo) *zoneInfo {
 // name is what a place is called: "Everything", a zone's name, or its
 // id made into words.
 func (g *placeGraph) name(a *areaInfo) string {
-	if a == g.everything {
-		return "Everything"
+	if n := g.given(a.id); n != "" && a != g.everything {
+		return n // named in the app (E7)
 	}
-	if z := g.zoneFor(a); z != nil {
-		return names.Zone(z.cfg.ID, z.cfg.Device.Name)
-	}
-	return names.Humanize(a.id)
+	return g.configName(a)
 }
 
 func (g *placeGraph) places() []Place {
@@ -323,8 +321,12 @@ func (g *placeGraph) places() []Place {
 				p.Zones = append(p.Zones, z.cfg.ID)
 			}
 		}
+		if g.given(a.id) != "" && a != g.everything {
+			p.Renamed, p.ConfigName = true, g.configName(a)
+		}
 		out = append(out, p)
 	}
+	g.sortPlaces(out)
 	return out
 }
 
@@ -333,7 +335,7 @@ func (g *placeGraph) places() []Place {
 func (g *placeGraph) zones(cols []Column) []Zone {
 	out := make([]Zone, 0, len(g.zs))
 	for _, z := range g.zs {
-		zj := Zone{ID: z.cfg.ID, Name: names.Zone(z.cfg.ID, z.cfg.Device.Name), Place: z.area.id, Travel: z.cfg.Mapping,
+		zj := Zone{ID: z.cfg.ID, Name: cmp.Or(g.given(z.area.id), names.Zone(z.cfg.ID, z.cfg.Device.Name)), Place: z.area.id, Travel: z.cfg.Mapping,
 			Strips: z.area.stripList(), Columns: []Column{}}
 		for _, c := range cols {
 			if firstIn(c.Strips, z.area.per) >= 0 {
@@ -341,10 +343,11 @@ func (g *placeGraph) zones(cols []Column) []Zone {
 			}
 		}
 		slices.SortStableFunc(zj.Columns, func(x, y Column) int {
-			return cmp.Compare(firstIn(x.Strips, z.area.per), firstIn(y.Strips, z.area.per))
+			return cmp.Or(cmp.Compare(g.rankPlace(x.Place), g.rankPlace(y.Place)), cmp.Compare(firstIn(x.Strips, z.area.per), firstIn(y.Strips, z.area.per)))
 		})
 		out = append(out, zj)
 	}
+	slices.SortStableFunc(out, func(x, y Zone) int { return cmp.Compare(g.rankZone(x.ID), g.rankZone(y.ID)) })
 	return out
 }
 
@@ -396,6 +399,10 @@ func (g *placeGraph) columns() []Column {
 	})
 	taken := map[int]bool{}
 	cols := []Column{}
+	// The overlay's columns first (E7.3), then the rule for the rest.
+	for _, a := range g.fixedColumns() {
+		cands = slices.Insert(cands, 0, cand{a: a})
+	}
 	for _, c := range cands {
 		strips := c.a.stripList()
 		if slices.ContainsFunc(strips, func(k int) bool { return taken[k] }) {
@@ -413,6 +420,7 @@ func (g *placeGraph) columns() []Column {
 		}
 	}
 	slices.SortStableFunc(cols, func(x, y Column) int { return cmp.Compare(x.Strips[0], y.Strips[0]) })
+	g.sortColumns(cols)
 	return cols
 }
 
@@ -435,7 +443,7 @@ func (g *placeGraph) stripPlace(k int) (string, string) {
 		}
 	}
 	r := g.runs[k].run
-	return layout.AreaRunPrefix + r.ID, names.Run(r.ID)
+	return layout.AreaRunPrefix + r.ID, g.stripName(k)
 }
 
 // strips are the strips, each with its ladder; cols are the house's
@@ -448,7 +456,7 @@ func (g *placeGraph) strips(cols []Column) []Strip {
 		c := l.Controllers[r.Controller]
 		place, _ := g.stripPlace(k)
 		st := Strip{
-			ID: r.ID, Name: names.Run(r.ID), Unassigned: names.Unassigned(r.ID), Place: place, Controller: r.Controller,
+			ID: r.ID, Name: g.stripName(k), Renamed: g.given(layout.AreaRunPrefix+r.ID) != "", Unassigned: names.Unassigned(r.ID), Place: place, Controller: r.Controller,
 			First: c.Base + int32(min(r.First, r.Last)), Last: c.Base + int32(max(r.First, r.Last)),
 			Reversed: r.Step < 0, Lights: r.Count, Length: r.Length, Condition: ConditionWorking,
 		}
@@ -478,6 +486,7 @@ func (g *placeGraph) strips(cols []Column) []Strip {
 		st.Ladder = g.ladder(k, z, col)
 		out = append(out, st)
 	}
+	numberSameNames(out)
 	return out
 }
 
