@@ -15,7 +15,7 @@ import { viewName, type Match, type Param } from './routes.ts';
 /** The part of the site document a check reads. */
 export interface Named {
   places: readonly { id: string; name: string }[] | null;
-  strips: readonly { id: string; name: string }[] | null;
+  strips: readonly { id: string; name: string; place?: string }[] | null;
 }
 
 export type Check =
@@ -37,8 +37,8 @@ export function check(m: Match, site: Named | null): Check {
       if (!view) return { ok: false, param: kind, id };
       names[key] = view;
     } else if (kind === 'place' && site) {
-      // A look's place set can name a strip as well as a place, so a strip's id is a place too.
-      const found = site.places?.find((p) => p.id === id) ?? site.strips?.find((s) => s.id === id);
+      // A look's place set can name a strip as well as a place, so a strip's id is a place too, and so is its own place id (run:…).
+      const found = site.places?.find((p) => p.id === id) ?? site.strips?.find((s) => s.id === id || s.place === id);
       if (!found) return { ok: false, param: kind, id };
       names[key] = found.name;
     } else if (kind === 'strip' && site) {
