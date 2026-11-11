@@ -476,7 +476,7 @@ func (x *run) undoLook(it undoItem, apply func(id, failed string, do func() erro
 		back := it.restored(it.off.Layer) // with its key
 		place := it.off.Place
 		if putBackByPosition.Load() {
-			back.Key = 0
+			back.Key = stack.Key{}
 		}
 		return apply(it.look, fmt.Sprintf("%s could not be put back on %s", x.u.app.LookName(back), x.u.app.PlaceName(back)),
 			func() error { _, err := h.Stack.PutBack(x.by, back, place); return err })
