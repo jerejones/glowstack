@@ -1508,14 +1508,37 @@ Numbered by slice, so slices built side by side never collide.
   reload, and a reload takes the stack's lock, so they are the one
   change made outside `App.Change`: they run in the same command
   transaction (`ui.do`, its lock, admission and record), and
-  `SetSavedLook` checks the command's deadline under the library's lock,
-  after the file is read and the new version checked, just before the
-  write (review 1, R2). A refused or late one writes nothing and records
-  nothing. `TestEveryNewCommandIsRefusedWhenLate` holds every new command
-  past its deadline at each point it can block, and
-  `TestEveryRefusalChangesNothing` runs each into each of its refusals,
-  comparing the whole session, house, library files and history. With no data
-  folder they answer `no_data`.
+  `app.SetSavedLook` orders the change as the transaction does (review 2,
+  R2). First everything that reads, waits or can fail: the saved file
+  read under the library's lock, the new version checked, the whole
+  reload built from the new file without using it (`config.LoadOver`),
+  and both files (`presets.saved.yaml` and `library.json`) staged beside
+  the old ones, written and synced (`storage.Stage`). Then the command's
+  deadline. Then one rename puts `presets.saved.yaml` in place, which is
+  the moment the change is made, `library.json` follows, and the reload
+  is put in use, which reads nothing and cannot fail. A refused, late or
+  failed command has written nothing. A write that reports an error once
+  it is in place (a folder that can't be synced, or any store whose file
+  reads back as written, `storage.Landed`) is a change made: it is
+  published, with the looks on the house kept, never left for a later
+  reload to apply (review 2, R5; `writeConfig` treats the older paths the
+  same way). Tests, and what they cover:
+  `TestEveryNewCommandIsRefusedWhenLate` holds each of the 14 new
+  commands, in one world and with one successful set of fields, past its
+  deadline at each point it can block (after admission, waiting for the
+  house's locks or the library's, just before the house commit, at the
+  saved file's last read, inside the staging of each file, while the
+  reload is built): 63 cases, each refused and leaving the world as it
+  was. `TestEveryRefusalChangesNothing` runs 57 refusals, every refusal
+  this package's code has but `no_data` (a server with no data folder),
+  and compares a snapshot of the session (try-on, undo items, applied
+  seqs, remembered ids), the house and its version, the dimmers, both
+  library files, the history and the library. It is not every byte of
+  the server: the frames, for one, are R3's test.
+  `TestARefusalLeavesNothingBehind` runs each of those refusals in one
+  world and not in its twin, then both through another screen's library
+  change, a reconnect, a Put on and a restart, and expects the same
+  lights, library and screens.
 - **F5c.2. A look from the config files** (decision O4). The config
   files are never written. Changing such a look (save over it, rename)
   saves the app's version in its place, which the `looks` topic marks
