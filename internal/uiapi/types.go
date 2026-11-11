@@ -747,6 +747,14 @@ type Source struct {
 // House is the house topic: the looks on the house, top first.
 type House struct {
 	Looks []HouseLook `json:"looks"`
+	// Version is the house's version now (app.HouseVersion): it changes
+	// with every change to the looks or the dimmers. Measured names the
+	// measurement the claims about light rest on (the newest sample's
+	// house version and how many samples of that version there are): it
+	// changes whenever a sample adds to what is known. A screen showing a
+	// claim (GET /why) asks again when either changes (decision 20).
+	Version  string `json:"version"`
+	Measured string `json:"measured"`
 }
 
 // Power is the power topic: what the power limit lets through, from one
@@ -1573,17 +1581,36 @@ type AckMessage struct {
 	Frame uint32 `json:"frame"`
 }
 
-// Why is GET /why?look=ID or ?strip=ID: the light path (slice E3c). The
-// same six steps every time, in this order: the look, the dimmers, power,
-// controllers, strips and the house. Each is checked over every light of
-// the look (or the strip), whether or not a step above it stopped them.
+// Why is GET /why?look=ID, ?strip=ID, ?place=ID or ?light=PIXEL: the
+// light path (slice E3c). The same six steps every time, in this order:
+// the look, the dimmers, power, controllers, strips and the house. Each is
+// checked over every light of the look (or the strip, the place, the one
+// light), whether or not a step above it stopped them.
+//
+// Every claim in it about light is the record's at Version, the house
+// version it read (decision 20): measured, or not known with its reason.
+// It is an answer for that version only. A screen asks again whenever the
+// house topic's version or measured changes, and says nothing of light
+// from an answer for another version.
 type Why struct {
 	// Gen is the site generation the strips are named in.
 	Gen uint64 `json:"gen"`
-	// Kind is what was asked about, "look" or "strip"; ID and Name name it.
-	Kind string `json:"kind" ts:"'look' | 'strip'"`
+	// Version is the house version the answer is for (House.Version).
+	Version string `json:"version"`
+	// Kind is what was asked about; ID and Name name it. A place is its
+	// lights exactly (part of a strip included), a light one light.
+	Kind string `json:"kind" ts:"'look' | 'strip' | 'place' | 'light'"`
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	// Shows is what its lights did, as measured: "all" lit, "part",
+	// "none", or "unknown" while nothing of it is known lit and some is
+	// not known. Says is the path's opening line, from the same claim.
+	Shows string `json:"shows" ts:"'all' | 'part' | 'none' | 'unknown'"`
+	Says  string `json:"says"`
+	// Looks are, for a strip, a place or a light, the looks on the house
+	// that have lights there, top first, each with its own claim over
+	// exactly those lights. Empty for a look.
+	Looks []WhyLook `json:"looks"`
 	// Lights are its lights; Lit is how many of them show, through every
 	// step, as measured from the composition (E3c.3). Unknown is how many
 	// are neither known to show nor known to be dark: on a controller that
@@ -1603,6 +1630,21 @@ type Why struct {
 	// UnknownStrips are the strips on which none of its lights is known
 	// to show and what some show is not known, in the same order.
 	UnknownStrips []string `json:"unknown_strips"`
+}
+
+// WhyLook is one look's claim over the lights asked about (Why.Looks).
+type WhyLook struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Lights is how many of its lights are there; Lit how many of those
+	// the record has lit, Unknown how many are not known.
+	Lights  int `json:"lights"`
+	Lit     int `json:"lit"`
+	Unknown int `json:"unknown"`
+	// Shows is Why.Shows for its lights there; Text says it ("Shows
+	// here.", "Dark here.", "Checking… …").
+	Shows string `json:"shows" ts:"'all' | 'part' | 'none' | 'unknown'"`
+	Text  string `json:"text"`
 }
 
 // WhyStep is one step of the light path.

@@ -11,18 +11,20 @@
 // saying what else that button affects. Steps below the break are still
 // checked, and each says so.
 //
-// The button raises a dimmer (dimmer.raise) or the step explains what a
-// person has to do; it is never a power command. The path is read again
-// whenever the house, the dimmers, the strips or power change, so after
-// the fix it turns warm without a reload.
+// The button sets the dimmers it shows (dimmer.set) or the step explains
+// what a person has to do; it is never a power command. Every claim on the
+// screen about light is the server's for the house as it is now
+// (claim.ts): read again whenever the house changes or a measurement adds
+// to what is known, and "Checking…" in between. So after the fix it says
+// it is checking until a measurement of the house after the fix arrives,
+// then says what that measurement says, without a reload.
 
 import { useEffect, useState } from 'react';
 import { press } from '../api/client.ts';
 import { randomID } from '../api/commands.ts';
 import { settled } from '../api/settle.ts';
 import { store } from '../api/store.ts';
-import { apiURL, pageAPIBase } from '../api/base.ts';
-import type { Why, WhyStep } from '../api/types.gen.ts';
+import type { WhyStep } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { HouseStage } from '../app/HouseStage.tsx';
 import { Link } from '../app/Link.tsx';
@@ -33,6 +35,7 @@ import { Button } from '../kit/Button.tsx';
 import { Icon, type IconName } from '../kit/Icon.tsx';
 import { IconButton } from '../kit/IconButton.tsx';
 import { WORDS } from '../words.ts';
+import { CHECKING, useClaim } from './claim.ts';
 import { useSite } from './useSite.ts';
 import styles from './Why.module.css';
 import text from '../styles/type.module.css';
@@ -49,11 +52,6 @@ const ICONS: Record<WhyStep['step'], IconName> = {
 
 const SAY = {
   title: (name: string) => `Why is ${name} dark?`,
-  litSub: "It isn't: the light gets through every step.",
-  lookSub: "It's on the house, but the light stops at one step.",
-  lookSubMany: (n: number) => `It's on the house, but the light stops at ${n} steps.`,
-  stripSub: 'The light stops at one step.',
-  stripSubMany: (n: number) => `The light stops at ${n} steps.`,
   fine: 'Fine',
   notApplicable: "Doesn't apply",
   gone: 'That look is no longer on',
@@ -62,54 +60,6 @@ const SAY = {
   unconfirmed: "We couldn't confirm the dimmer went up. The path shows what is set now.",
   steps: 'The light path, from the look to the house',
 };
-
-type Got = { kind: 'loading' } | { kind: 'ok'; why: Why } | { kind: 'gone' } | { kind: 'failed' };
-
-/** useWhy reads the light path, and again whenever what it depends on changes. */
-function useWhy(query: string, gone: boolean, wait: boolean): Got {
-  // The path is read again when a look, a dimmer or a strip changes, which
-  // is what a fix changes, not on every message: the power step is a
-  // sample (delivered brightness, published twice a second), and reading it
-  // again on every sample would move the steps under the reader.
-  const houseTopic = useTopic('house');
-  const looks = houseTopic?.looks ?? [];
-  const dimmers = useTopic('dimmers');
-  const strips = useTopic('strips');
-  const key = JSON.stringify([
-    looks.map((l) => [l.id, l.brightness, l.place.spans, l.see_through]),
-    dimmers && [dimmers.house.level, (dimmers.zones ?? []).map((z) => z.level)],
-    (strips?.strips ?? []).map((x) => [x.condition, x.answers]),
-  ]);
-  const [got, setGot] = useState<Got>({ kind: 'loading' });
-  useEffect(() => {
-    // A look the house topic no longer has is gone: nothing to ask.
-    if (gone) {
-      setGot({ kind: 'gone' });
-      return;
-    }
-    // It waits for the first state (a look's, to know whether the look is on), so it is read once on arrival.
-    if (wait || !houseTopic || !dimmers || !strips) return;
-    let alive = true;
-    fetch(apiURL(pageAPIBase(document), `why?${query}`))
-      .then(async (r) => {
-        // A refusal's body is read too, or the request stays open.
-        if (r.status === 404) {
-          await r.text();
-          return { kind: 'gone' } as const;
-        }
-        if (!r.ok) throw new Error(String(await r.text()));
-        return { kind: 'ok', why: (await r.json()) as Why } as const;
-      })
-      .then(
-        (g) => alive && setGot((was) => (JSON.stringify(was) === JSON.stringify(g) ? was : g)),
-        () => alive && setGot((was) => (was.kind === 'ok' ? was : { kind: 'failed' })),
-      );
-    return () => {
-      alive = false;
-    };
-  }, [query, key, gone, wait]);
-  return got;
-}
 
 function Step({ step, at, first }: { step: WhyStep; at: number; first: number }) {
   const [busy, setBusy] = useState(false);
@@ -174,8 +124,10 @@ function Step({ step, at, first }: { step: WhyStep; at: number; first: number })
 export function WhyScreen({ look, strip }: { look?: string | undefined; strip?: string | undefined }) {
   const query = look !== undefined ? `look=${encodeURIComponent(look)}` : `strip=${encodeURIComponent(strip ?? '')}`;
   const house = useTopic('house');
+  // A look the house topic no longer has is gone: nothing to ask.
   const gone = look !== undefined && house !== undefined && !(house.looks ?? []).some((l) => l.id === look);
-  const got = useWhy(query, gone, look !== undefined && house === undefined);
+  const claim = useClaim(gone ? null : query);
+  const got = gone ? ({ kind: 'gone' } as const) : claim;
   const site = useSite();
   // Its words are set in the display face, which may still be on its way: until the fonts are in, the path says it is loading.
   const [fonts, setFonts] = useState(false);
@@ -210,30 +162,38 @@ export function WhyScreen({ look, strip }: { look?: string | undefined; strip?: 
       </div>
     );
   }
+  // Only an answer for the house as it is now is shown (claim.ts): between a change and its answer the
+  // screen says it is checking, and draws no path.
   const w = got.kind === 'ok' ? got.why : null;
   const steps = w?.steps ?? [];
-  const blocking = steps.filter((s) => s.status === 'blocking' && s.step !== 'house').length;
   const outline: [number, number][] = (w?.dark_strips ?? []).flatMap((id) => {
     const s = site?.strips?.find((x) => x.id === id);
     return s ? [[s.first, s.last] as [number, number]] : [];
   });
-  const sub = !w ? '' : w.first < 0 ? SAY.litSub : w.kind === 'look' ? (blocking > 1 ? SAY.lookSubMany(blocking) : SAY.lookSub) : blocking > 1 ? SAY.stripSubMany(blocking) : SAY.stripSub;
+  // The light flows down the path only on a measured answer: not known is never drawn as lit (decision 20).
+  // Dark with no step to blame: it reaches the last step, the house, and no further.
+  const flow = !w || w.shows === 'unknown' ? 0 : w.first < 0 && w.shows !== 'all' ? steps.length - 1 : w.first;
   // The house is drawn from the start, so nothing under it moves when the path arrives.
   return (
     <div className={cx(styles.screen)}>
       {close}
       <HouseStage shell="phone" keyLine={false} chosen={outline.length > 0 ? outline : null} />
       {!w ? (
-        <div aria-busy="true">
+        <div className={cx(styles.body)} aria-busy="true">
+          <p className={cx(text.b, styles.sub)} data-claim="checking">
+            {CHECKING}
+          </p>
           <Shape kind="list" />
         </div>
       ) : (
         <div className={cx(styles.body)} aria-busy={fonts ? undefined : true}>
           <Heading className={cx(text.d2, styles.title)}>{SAY.title(w.name)}</Heading>
-          <p className={cx(text.b, styles.sub)}>{sub}</p>
-          <ol className={cx(styles.path)} aria-label={SAY.steps} data-first={w.first}>
+          <p className={cx(text.b, styles.sub)} data-claim={w.shows} data-version={w.version}>
+            {w.says}
+          </p>
+          <ol className={cx(styles.path)} aria-label={SAY.steps} data-first={w.first} data-shows={w.shows}>
             {steps.map((s, i) => (
-              <Step key={s.step} step={s} at={i} first={w.first} />
+              <Step key={s.step} step={s} at={i} first={flow} />
             ))}
           </ol>
         </div>

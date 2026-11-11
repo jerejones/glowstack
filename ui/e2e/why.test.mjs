@@ -114,9 +114,9 @@ test('E9: strips not wired: the card\'s line opens the path at the strips step; 
     await path.getByText(/isn't wired yet/).first().waitFor();
     assert.equal(await path.locator('[data-step="strips"] button').count(), 0, 'no button for what a person has to do');
 
-    // The strip's own screen, then its "Why is this dark?".
+    // The strip's own screen, then its link to the path: what an unwired strip shows is not known (WP2's claim).
     await page.goto(`${gs.url}/v2/place/${encodeURIComponent(unwired.place)}`);
-    await page.getByRole('link', { name: 'Why is this dark?' }).click();
+    await page.getByRole('link', { name: 'Why is this not known?' }).click();
     await page.getByRole('heading', { level: 1, name: `Why is ${unwired.name} dark?` }).waitFor();
     await path.locator('[data-step="strips"][data-status="blocking"]').waitFor();
   } finally {

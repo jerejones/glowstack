@@ -175,9 +175,13 @@ export interface LooksDescribe {
 
 export interface Why {
   gen: number;
-  kind: 'look' | 'strip';
+  version: string;
+  kind: 'look' | 'strip' | 'place' | 'light';
   id: string;
   name: string;
+  shows: 'all' | 'part' | 'none' | 'unknown';
+  says: string;
+  looks: WhyLook[] | null;
   lights: number;
   lit: number;
   unknown: number;
@@ -528,6 +532,16 @@ export interface LifetimeSet {
   until?: string;
 }
 
+export interface WhyLook {
+  id: string;
+  name: string;
+  lights: number;
+  lit: number;
+  unknown: number;
+  shows: 'all' | 'part' | 'none' | 'unknown';
+  text: string;
+}
+
 export interface WhyStep {
   step: 'look' | 'dimmers' | 'power' | 'controllers' | 'strips' | 'house';
   status: 'fine' | 'blocking' | 'not_applicable';
@@ -633,6 +647,8 @@ export interface Plan {
 
 export interface House {
   looks: HouseLook[] | null;
+  version: string;
+  measured: string;
 }
 
 export interface Strips {

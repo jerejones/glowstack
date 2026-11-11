@@ -674,6 +674,38 @@ func (r LookRecord) Within(first, last int32) []int {
 	return out
 }
 
+// Among is a selection of the look's lights that are in sel (sorted
+// global ids: a place's, a strip's or one light), by their index in the
+// look's.
+func (r LookRecord) Among(sel []int32) []int {
+	var out []int
+	for k, p := range r.lights {
+		if _, ok := slices.BinarySearch(sel, p); ok {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// Sub is the record over a selection of its lights (by their index in
+// the look's, as Among gives): the same samples, the same reading of each
+// light, so a claim over a place's lights is the look's record of those
+// lights and no others.
+func (r LookRecord) Sub(sel []int) LookRecord {
+	out := LookRecord{ok: r.ok, hiders: r.hiders, use: r.use, stale: r.stale,
+		at: make([]uint8, len(sel)), hider: make([]int16, len(sel)), lights: make([]int32, len(sel)), changed: make([]bool, len(sel))}
+	for j, k := range sel {
+		out.at[j], out.hider[j], out.lights[j] = r.at[k], r.hider[k], r.lights[k]
+		if k < len(r.changed) {
+			out.changed[j] = r.changed[k]
+		}
+		if out.at[j] == AtNoLight && out.changed[j] {
+			out.darkens++
+		}
+	}
+	return out
+}
+
 // Contribution is what the record says a look did over a selection of
 // its lights (review 9 of WP2, M1): how many it sent no light to, and of
 // those how many are sent black because of it (it changed them, and no

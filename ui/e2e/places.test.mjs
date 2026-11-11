@@ -149,13 +149,13 @@ test('E5 and E8: Take off here leaves the look elsewhere, and the place then sho
     await page.getByRole('heading', { level: 1, name: 'Shed ridge' }).waitFor();
     const top = looks()[0];
     const rows = page.getByRole('list', { name: 'What is on here, top first' });
-    await rows.getByText('Showing here', { exact: true }).waitFor();
-    await rows.getByText('Underneath, hidden for now').waitFor();
+    await rows.getByText('Shows here.', { exact: true }).waitFor();
+    await rows.getByText('Underneath · Hidden here under the looks above.').waitFor();
     await page.getByRole('button', { name: `Take ${top.name} off Shed ridge` }).click();
     // E8: the ridge shows what was underneath, on the house and on the screen.
     await until(async () => blue(await shown(ridge)), 'the ridge shows the blue underneath');
-    await rows.getByText('Showing here', { exact: true }).waitFor();
-    assert.equal(await rows.getByText('Underneath, hidden for now').count(), 0);
+    await rows.getByText('Shows here.', { exact: true }).waitFor();
+    assert.equal(await rows.getByText('Underneath · Hidden here under the looks above.').count(), 0);
     // E5: the look is still on the rest of the shed.
     const still = looks().find((l) => l.id === top.id);
     assert.ok(still, 'the look is still on');
@@ -217,7 +217,7 @@ test('the list of places does by keyboard what the house does: a place, a strip 
   }
 });
 
-test('M5: a dark place never says its looks are showing; it says why, and leads to the light path (a named place, a strip, unwired, part dark)', { skip }, async () => {
+test('M5: a dark place never says its looks show; it says why, and leads to the light path (a named place, a strip, unwired and not known, part lit)', { skip }, async () => {
   ctl('rm', '--all');
   ctl('bri', 'porch', '1');
   ctl('push', 'porch', 'solid', 'color="#ff8000"', 'fade_in=0');
@@ -231,27 +231,29 @@ test('M5: a dark place never says its looks are showing; it says why, and leads 
       await page.goto(`${gs.url}/v2/${path}`);
       await page.getByRole('heading', { level: 1, name }).waitFor();
       const rows = page.getByRole('list', { name: 'What is on here, top first' });
-      await rows.getByText(/^On here, dark/).first().waitFor();
-      assert.equal(await rows.getByText(/^Showing/).count(), 0, `${name} at 0% says a look is showing`);
-      await page.getByText(/Dark here: .*Porch is at 0%/).waitFor();
+      await rows.getByText('Dark here.', { exact: true }).first().waitFor();
+      assert.equal(await rows.getByText(/Shows/).count(), 0, `${name} at 0% says a look shows`);
+      await page.getByText(/^None of its lights is lit\. The light stops at one step: Dimmers: Porch is at 0%\.$/).waitFor();
       await page.getByRole('link', { name: 'Why is this dark?' }).waitFor();
     }
     // Lit again: the looks show again, and the place says nothing about darkness.
     ctl('bri', 'porch', '1');
     await page.goto(`${gs.url}/v2/place/porch-rail`);
     const rows = page.getByRole('list', { name: 'What is on here, top first' });
-    await rows.getByText('Showing here', { exact: true }).waitFor();
-    assert.equal(await page.getByText(/^Dark here/).count(), 0);
+    await rows.getByText('Shows here.', { exact: true }).waitFor();
+    assert.equal(await page.locator('[data-claim="none"], [data-claim="part"], [data-claim="unknown"]').count(), 0);
     // Not wired: the steps are dark however the dimmers are set.
     await page.goto(`${gs.url}/v2/place/porch-steps`);
     await page.getByRole('heading', { level: 1, name: 'Porch steps' }).waitFor();
-    await page.getByText(/^Dark here: /).waitFor();
-    assert.equal(await page.getByRole('list', { name: 'What is on here, top first' }).getByText(/^Showing/).count(), 0);
+    // What an unwired strip shows is not known (WP2's claim), never said to be lit or dark.
+    await page.getByText(/^What it shows is not known: .* The light stops at one step: Strips: /).waitFor();
+    assert.equal(await page.getByRole('list', { name: 'What is on here, top first' }).getByText(/Shows/).count(), 0);
+    await page.getByRole('link', { name: 'Why is this not known?' }).waitFor();
     // Part dark: the porch, whose rail lights and whose steps are not wired.
     await page.goto(`${gs.url}/v2/place/porch`);
     await page.getByRole('heading', { level: 1, name: 'Porch' }).waitFor();
-    await page.getByText(/^Part of this place is dark: /).waitFor();
-    await page.getByRole('link', { name: 'Why is this dark?' }).waitFor();
+    await page.getByText(/^\d+ of its \d+ lights are lit, \d+ not known\. The light stops at /).waitFor();
+    await page.getByRole('link', { name: /^Why is this (dark|not known)\?$/ }).waitFor();
   } finally {
     await ctx.close();
     ctl('rm', '--all');

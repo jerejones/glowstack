@@ -6,6 +6,7 @@ package uiapi
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"slices"
 	"strings"
@@ -151,6 +152,10 @@ func (u *ui) houseDetail() (House, []lookPath) {
 		names[c.id] = c.name
 	}
 	path := u.pathNow(g)
+	h.Version = path.ver.String()
+	if m := win.Newest(); m != nil {
+		h.Measured = fmt.Sprintf("%s/%d", m.Version(), len(win.At(m.Version())))
+	}
 	paths := make([]lookPath, len(h.Looks))
 	for i := range h.Looks {
 		hl, c := &h.Looks[i], cover[i]

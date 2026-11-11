@@ -2589,22 +2589,28 @@ Numbered by slice, so slices built side by side never collide.
   scrolling row. A place reached from the list shows the ladder of the
   first of its strips that has it as a rung; a place made of part of a
   strip has none.
-- **P5.3. What is on here** (`phone/place.ts`, `sample`) is worked out
-  from the looks' exact lights (`spans`) and see-through, top first: a
-  look shows where no look above that is not see-through reaches;
-  "Underneath, hidden for now" when nothing of it shows. That is
-  coverage, which says only which looks are on the place. Whether the
-  place gives light is measured (WP4 review 1, M5; decision 20): the
-  screen reads WP2's light path for each of its strips (`GET /why?strip=`,
-  lit and unknown from what is sent, and the first step that stops it)
-  and adds them up (`place.ts`, `placeLight`). Dark: its looks read "On
-  here, dark", never "Showing", and the place says "Dark here: {the first
-  blocking step}" with "Why is this dark?" on that strip's path. Part
-  dark: "Part of this place is dark: …" and the same link. Not known yet
-  (no frame since the change): said as such, and read again a second
-  later, a few times. A strip with a blocking step and nothing lit is
-  dark though its lights cannot be measured (one not wired). Each look that
-  shows has "Take off here" (`look.take_off` with the place), which cuts
+- **P5.3. What is on here** is the server's, with its kind (WP4 review 2,
+  R1; decision 20). Which looks are on the place, top first, and whether
+  looks above cover one, is worked out from their exact lights (`spans`)
+  and see-through (`phone/place.ts`, `sample`): that is structure, and
+  says nothing of light. What each look gives there is its own claim over
+  exactly the place's lights (part of a strip included; for one light,
+  that light): `GET /why?place=` or `?light=` (`internal/uiapi/why.go`,
+  `whySelIn`) answers with each look's record of those lights alone
+  (`claim.LookRecord.Sub`, `claim.LookHere`: "Shows here.", "Shows on 12
+  of its 40 lights here.", "Dark here.", "Hidden here under the looks
+  above.", or "Checking…" and why it is not known), never the place's
+  count standing in for a look. The place's own line is the server's
+  summary (`claim.Summary`: lit, part lit, not lit, or not known, with the
+  first step that stops the light), with "Why is this dark?" (or "Why is
+  this not known?") on a dark strip's path. The screen asks again
+  whenever the house topic's `version` (every change to the looks or the
+  dimmers) or `measured` (each sample that adds to what is known) changes,
+  or a strip's state does, and shows an answer only while it is for the
+  house as it is now (`phone/claim.ts`); between a change and its answer
+  every row says "Checking…". Nothing is worked out on the phone and
+  nothing is kept from before a change. Each look not wholly covered
+  there has "Take off here" (`look.take_off` with the place), which cuts
   at once, as the engine does for part of a place, while taking a look
   off entirely fades: this package keeps the engine's behavior (E0
   review 1, S1). A refusal (a look put back inside a place it was taken
@@ -2632,17 +2638,23 @@ Numbered by slice, so slices built side by side never collide.
   checking). The key line keeps the key centered while both ends fit; a
   key too wide for the line (the large site's six states) takes its own.
 - **P8.1. The light path** (`phone/Why.tsx`) is read from `GET /why`
-  once the first state is in, and again whenever a look, a dimmer or a
-  strip changes (not on every power sample), so after its fix it turns
-  warm without a reload. The warm line runs to the first step that
-  blocks and flows once (`--dur-path`); below, the path is dashed. A
+  as P5.3's claims are (`phone/claim.ts`): again whenever the house
+  topic's `version` or `measured` changes, and shown only while it is for
+  the house as it is now (WP4 review 2, R2). So after its fix it says
+  "Checking…" until a measurement of the house after the fix arrives,
+  then what that measurement says, without a reload. Its opening line is
+  the server's (`Why.says`, from the same claim as the steps), never
+  inferred from the absence of a blocking step. The warm line flows only
+  on a measured answer, to the first step that blocks (to the house, when
+  nothing is lit and no step is to blame), once (`--dur-path`); below,
+  and while not known, the path is dashed. A
   blocking step's fix sends exactly the `dimmer.set` of each dimmer it
   shows (`WhyFix.raises`; decision 19, item 4), in one undo step, or is
   words with no button. The last step ("The house") reports what came of
   the others and is not drawn amber. Opened from a card's amber line or
   "Why?", and from a place's screen ("Why is this dark?") when it is dark
   or part dark as measured (P5.3). A look that has gone says so and leads
-  to Tonight.
+  to Tonight, with a 44 px target (review 2, S1).
 - **P8.2. What the sweep reads, as these screens needed it**
   (`ui/e2e/sweep/inspect.mjs`, `sweep.mjs`; C3's check unchanged). A
   text's fragments are cut to what its ancestors' overflow leaves on
