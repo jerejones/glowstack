@@ -28,6 +28,7 @@ import (
 // the large site only the patterns the fictional site lacks (its own
 // shows, whose acts take paths of their own).
 func TestGapsAnswerIsWhatTheEngineDraws(t *testing.T) {
+	t.Parallel()
 	seen := map[string]bool{}
 	for _, site := range []string{"fictional", "fictional-large"} {
 		t.Run(site, func(t *testing.T) {

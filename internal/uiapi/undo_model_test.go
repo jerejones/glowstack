@@ -984,6 +984,7 @@ var modelPaths = []struct {
 var modelTail = []mop{"A undo", "A undo!", "A undo"}
 
 func TestUndoAgreesWithTheModel(t *testing.T) {
+	t.Parallel()
 	w := newModelWorld(t)
 	for _, c := range modelPaths {
 		seq := append(slices.Clone(c.seq), modelTail...)
@@ -1005,6 +1006,7 @@ func describe(seq []mop) string {
 // runner (HTTP, the model and the log's oracle). Each is run grouped and
 // not, and checked for what it must answer at the end.
 func TestUndoCounterexamples(t *testing.T) {
+	t.Parallel()
 	w := newModelWorld(t)
 	for _, c := range []struct {
 		name string

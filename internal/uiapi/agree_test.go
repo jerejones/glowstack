@@ -391,6 +391,7 @@ func (r *agreeRig) shown(t testing.TB, d *fakewled.Device, n uint64) {
 func lit8(b []byte) bool { return slices.ContainsFunc(b, func(x byte) bool { return x > 0 }) }
 
 func TestWhatTheHouseSaysIsWhatTheLightsAreSent(t *testing.T) {
+	t.Parallel()
 	t.Run("no dither, no limit", func(t *testing.T) {
 		checkAgreement(t, newAgreeRig(t, false), freeCases, false)
 	})
@@ -927,6 +928,7 @@ func onRaised(u *ui, rs raise, l stack.Layer) bool {
 // the white LED adding (folded into RGB on this RGB controller) changes
 // nothing sent.
 func TestLitIsWhatTheFakesShow(t *testing.T) {
+	t.Parallel()
 	r := newAgreeRig(t, true)
 	a, u := r.a, r.u
 	g := u.gens.get(a)

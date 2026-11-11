@@ -18,6 +18,7 @@ import (
 
 // R1. A refused tryon.start leaves the try-on it would have replaced.
 func TestARefusedStartKeepsTheTryOn(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
 	sc.do("tryon.start", "", map[string]any{"look": "warm-white", "place": map[string]any{"targets": []string{"porch"}, "except": []string{}}}).must(t)
@@ -67,6 +68,7 @@ func (d *delayedReads) arm(file string, n int, late func()) {
 // the saved file, after the command's own checks) past its deadline is
 // refused and changes nothing; so is a try-on change held up past it.
 func TestLateLibraryAndTryOnChangesAreRefused(t *testing.T) {
+	t.Parallel()
 	var store *delayedReads
 	r := newRig(t, rigOptions{store: func(s storage.Store) storage.Store { store = &delayedReads{Store: s}; return store }})
 	sc := r.screen("")
@@ -106,6 +108,7 @@ func (sc *screen) tryLooks(u *ui) []tryItem {
 // R3. A frame being drawn when the try-on is cleared never comes back
 // as the screen's own once the house's frames have taken over.
 func TestAClearedTryOnsLastFrameStaysGone(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
 	sc.watchMine("mine")
@@ -137,6 +140,7 @@ func TestAClearedTryOnsLastFrameStaysGone(t *testing.T) {
 // R4. The mine topic is built while the try-on changes, and while it is
 // drawn: run under -race.
 func TestMineIsBuiltWhileTheTryOnChanges(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	id := r.push("porch", "#ff0000")
 	sc := r.screen("")

@@ -245,6 +245,7 @@ func noDarkClaim(t *testing.T, h Health) {
 // The large site with nothing wrong: every controller the config has, in
 // its true state on the fakes, and the needs-you list empty.
 func TestHealthWithNothingWrong(t *testing.T) {
+	t.Parallel()
 	data := t.TempDir()
 	copyTree(t, "../../examples/fictional-large/data", data) // the east fence's controller carries the mark
 	r, _ := healthRig(t, data)
@@ -306,6 +307,7 @@ func TestHealthWithNothingWrong(t *testing.T) {
 // until it is taken off. Nothing reaches a fake but the checks and the
 // frames: no power command, no write.
 func TestHealthWhenAControllerStopsAnswering(t *testing.T) {
+	t.Parallel()
 	data := t.TempDir()
 	copyTree(t, "../../examples/fictional-large/data", data)
 	// No mark yet: the overlay as the site has it, less its mark.
@@ -398,6 +400,7 @@ func TestHealthWhenAControllerStopsAnswering(t *testing.T) {
 // Health is not on a socket that never asked for it: a new socket watches
 // the default topics, and a watch that names health gets it.
 func TestHealthOnlyWhenWatched(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	s := r.session(SessionRequest{})
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -442,6 +445,7 @@ func TestHealthOnlyWhenWatched(t *testing.T) {
 // A stand-in for strips no controller feeds is one line, never a
 // controller.
 func TestHealthStandInIsOneLine(t *testing.T) {
+	t.Parallel()
 	cfg := t.TempDir()
 	if err := os.CopyFS(cfg, os.DirFS("../../examples/fictional/config")); err != nil {
 		t.Fatal(err)
@@ -473,6 +477,7 @@ func TestHealthStandInIsOneLine(t *testing.T) {
 // them (healthHour), and the late frames of the hour add up the minutes
 // in it and the minute under way.
 func TestTheHourOfFramesGoesByTheMinute(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{manual: true})
 	u := r.uiOf()
 	clk := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 30, 0, time.UTC))

@@ -37,6 +37,7 @@ func readGeometry(t *testing.T, b []byte) (gen, count, strips uint32, lights []l
 }
 
 func TestGeometry(t *testing.T) {
+	t.Parallel()
 	for _, site := range []string{"fictional", "fictional-large"} {
 		t.Run(site, func(t *testing.T) {
 			a := newSiteApp(t, site)
@@ -101,6 +102,7 @@ func TestGeometry(t *testing.T) {
 // TestGeometryFlatSiteHasHeights checks that a flat site's lights all
 // have positions, at the plan's height: the renderer draws it flat.
 func TestGeometryFlatSiteHasHeights(t *testing.T) {
+	t.Parallel()
 	a := newSiteApp(t, "fictional")
 	d := (&genCache{}).get(a)
 	_, _, _, lights := readGeometry(t, d.geometry.body)

@@ -212,7 +212,7 @@ func newTryDraw(u *ui, s *session) *tryDraw { return &tryDraw{u: u, s: s} }
 // run draws at the screens' frame rate until ctx is done. A frame that
 // takes longer than the period makes the next one later, never queued.
 func (d *tryDraw) run(ctx context.Context) {
-	t := time.NewTicker(time.Second / frameFPS)
+	t := d.u.timers.Every(time.Second / frameFPS)
 	defer t.Stop()
 	for {
 		if fr := d.frame(); fr != nil {
@@ -226,7 +226,7 @@ func (d *tryDraw) run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-t.C:
+		case <-t.C():
 		}
 	}
 }

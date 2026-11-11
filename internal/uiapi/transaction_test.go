@@ -42,6 +42,7 @@ func holdAt(t *testing.T, hook *atomic.Pointer[func(string)]) (reached <-chan st
 // changes neither, and says so truly; the fakes never show it. Fresh, it
 // changes both.
 func TestAnUndoIsOneChange(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{fakes: true})
 	id := r.push("porch", "#ff0000")
 	sc := r.screen("")
@@ -96,6 +97,7 @@ func TestAnUndoIsOneChange(t *testing.T) {
 // M2. Two requests with one id, the first held inside its transaction
 // until the second has arrived: one runs, both get its reply.
 func TestOneIDRunsOnceThroughItsCommit(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
 	req := sc.req("ql-1")
@@ -116,6 +118,7 @@ func TestOneIDRunsOnceThroughItsCommit(t *testing.T) {
 // M3, in sequence. A drags a look's brightness; B changes its color; A's
 // drag goes on; A's undo takes back only the brightness, and asks nothing.
 func TestUndoKeepsAnotherHandsValue(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	id := r.push("porch", "#ff0000")
 	a := r.screen("A")
@@ -139,6 +142,7 @@ func TestUndoKeepsAnotherHandsValue(t *testing.T) {
 // judged waits for the undo's transaction and lands after it: it is not
 // erased.
 func TestAWriterDuringAnUndoComesAfterIt(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	id := r.push("porch", "#ff0000")
 	sc := r.screen("")
@@ -163,6 +167,7 @@ func TestAWriterDuringAnUndoComesAfterIt(t *testing.T) {
 // M4. A drag and undos at once, from one screen: run under -race, every
 // answer is a reply or a refusal, and the screen's undo is left whole.
 func TestADragAndUndosAtOnce(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
 	// The requests are stamped one by one (one socket), then sent at once.
@@ -212,6 +217,7 @@ func TestADragAndUndosAtOnce(t *testing.T) {
 // seq 2 arrives meanwhile; the newest ends on the dimmer. A newer value
 // that is refused does not hold back an older one that is fine.
 func TestOrderIsCheckedAtTheWrite(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
 	one, two := sc.req(""), sc.req("")
@@ -241,6 +247,7 @@ func TestOrderIsCheckedAtTheWrite(t *testing.T) {
 // to 25% before the raise is not touched; one they set during it is set
 // after it, and keeps their value.
 func TestRaiseLeavesADimmerSomeoneMoved(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	id := r.push("porch", "#ff0000")
 	_ = r.a.SetZoneBrightness(journal.API, "porch", 0)
@@ -266,6 +273,7 @@ func TestRaiseLeavesADimmerSomeoneMoved(t *testing.T) {
 // keeps its seq with the session) is never skipped for a seq it already
 // passed: the new socket's command takes effect.
 func TestAResumedScreenIsNotSkipped(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
 	req := sc.req("")
@@ -287,6 +295,7 @@ func TestAResumedScreenIsNotSkipped(t *testing.T) {
 
 // S3. Undo says what it takes back, all of it.
 func TestUndoSaysEverythingItTakesBack(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	id := r.push("porch", "#ff0000")
 	sc := r.screen("")
@@ -312,6 +321,7 @@ func TestUndoSaysEverythingItTakesBack(t *testing.T) {
 // within a boot an id too old to have a record is refused as expired, and
 // an id reused for another command is refused.
 func TestACommandFromBeforeARestartNeverRuns(t *testing.T) {
+	t.Parallel()
 	data := t.TempDir()
 	copyTree(t, "../../examples/fictional/data", data)
 	r := newRig(t, rigOptions{data: data})

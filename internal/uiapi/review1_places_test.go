@@ -37,6 +37,7 @@ func readFile(t *testing.T, path string) string {
 // M1: a places.yaml that does not load is never written over: the command
 // is refused, says why, and the owner's bytes stay as they were.
 func TestPlacesFileThatDoesNotLoadIsNotWrittenOver(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("Hall phone")
 	broken := "schema: 1\nnames: [unfinished owner edit\n"
@@ -65,6 +66,7 @@ func TestPlacesFileThatDoesNotLoadIsNotWrittenOver(t *testing.T) {
 // written over: not by a command, not by undo. After a reload the edit is
 // read and kept.
 func TestPlacesFileChangedOnDiskIsNotWrittenOver(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("Hall phone")
 	sc.do("place.rename", "r1", map[string]any{"place": "yard", "name": "Back garden"}).must(t)
@@ -107,6 +109,7 @@ func (r *rig) spansOf(look string) [][2]int32 { return r.lookOn(look).Place.Span
 // M2: a group made here never takes an id the config defines, so a
 // command naming the config's place lights the config's lights.
 func TestAGroupNeverTakesAConfigID(t *testing.T) {
+	t.Parallel()
 	cfg := withArea(t, "  - id: group:entry\n    include: [porch]")
 	r := newRig(t, rigOptions{config: cfg})
 	sc := r.screen("Hall phone")
@@ -124,6 +127,7 @@ func TestAGroupNeverTakesAConfigID(t *testing.T) {
 // M2: a places.yaml whose group has an id the config defines (written by
 // hand, or before the owner added the area) is read without it.
 func TestAGroupFromDiskNeverShadowsTheConfig(t *testing.T) {
+	t.Parallel()
 	cfg := withArea(t, "  - id: group:entry\n    include: [porch]")
 	data := t.TempDir()
 	copyTree(t, "../../examples/fictional/data", data)
@@ -160,6 +164,7 @@ func before(list []string, a, b string) bool {
 // M3: moving a place in one zone keeps the order given in another, in the
 // list and the columns, and after a restart.
 func TestOrderInOneZoneKeepsAnother(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{site: "fictional-large"})
 	sc := r.screen("Hall phone")
 	sc.do("place.move", "m1", map[string]any{"place": "porch-steps", "before": "porch-rail"}).must(t)
@@ -185,6 +190,7 @@ func TestOrderInOneZoneKeepsAnother(t *testing.T) {
 // places; A's undo asks nothing and leaves B's order. The same across two
 // zones' places.
 func TestUndoTakesBackOnlyItsOwnOrder(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{site: "fictional-large"})
 	a, b := r.screen("A"), r.screen("B")
 	a.do("place.move", "a1", map[string]any{"place": "awning", "before": "shed"}).must(t)
@@ -220,6 +226,7 @@ func TestUndoTakesBackOnlyItsOwnOrder(t *testing.T) {
 // M5: an undo whose places can't be saved changes nothing: not the house,
 // not the history, not the undo step. With the file put back, it works.
 func TestAFailedUndoChangesNothing(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("Hall phone")
 	sc.r.send("place.rename", sc.reqGroup("r1", "mixed"), map[string]any{"place": "shed", "name": "Barn"}).must(t)
@@ -264,6 +271,7 @@ func (sc *screen) reqGroup(id, group string) CommandRequest {
 // M6: a look can be put on a group as well: it is put on the group's
 // places, refused where they would show nothing, and undone as one.
 func TestAddAGroupToALook(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("Hall phone")
 	gid := sc.do("place.group", "g1", map[string]any{"name": "Out back", "places": []string{"yard", "porch"}}).must(t).IDs[0]
@@ -311,6 +319,7 @@ func (f *fakeHealth) set(id string, h output.ControllerHealth) {
 // not of a later sample: between checks Glowstack doesn't know it still
 // answers.
 func TestLastFiguresAreFromTheCheck(t *testing.T) {
+	t.Parallel()
 	yes := true
 	seen := time.Now().Add(-time.Minute).UTC().Truncate(time.Second)
 	f := &fakeHealth{h: map[string]output.ControllerHealth{"shed": {Reachable: &yes, LastSeen: &seen, Sending: true}}}

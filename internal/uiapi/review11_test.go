@@ -20,6 +20,7 @@ import (
 // would-be collision and undoing at once leaves the order as it was. (On
 // e2105c51 the two looks had one key, and B's undo swapped them.)
 func TestAReorderNeverGivesAnAbsentLooksKey(t *testing.T) {
+	t.Parallel()
 	for _, bTakes := range []int{1, 2} { // look 2 (moved) or 3 (put back)
 		r := newRig(t, rigOptions{})
 		r.a.Stack.SetFades(stack.Fades{})

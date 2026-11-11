@@ -97,6 +97,7 @@ func (s *faultStaged) Commit(guard func() error) error {
 // R2. A save held up inside its own write, past its deadline, is refused
 // and changes nothing.
 func TestALibraryChangeHeldInItsWriteIsRefused(t *testing.T) {
+	t.Parallel()
 	var fs *faultStore
 	r := newRig(t, rigOptions{store: func(s storage.Store) storage.Store { fs = &faultStore{Store: s}; return fs }})
 	sc := r.screen("")
@@ -120,6 +121,7 @@ func TestALibraryChangeHeldInItsWriteIsRefused(t *testing.T) {
 // later reload, and one that failed once in place is a save made, with
 // the look on the house kept as it was.
 func TestAFailedSaveNeverReachesTheLights(t *testing.T) {
+	t.Parallel()
 	var fs *faultStore
 	r := newRig(t, rigOptions{fakes: true, store: func(s storage.Store) storage.Store { fs = &faultStore{Store: s}; return fs }})
 	a, b := r.screen("A"), r.screen("B")

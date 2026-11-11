@@ -38,6 +38,7 @@ func (b *slowBody) Read(p []byte) (int, error) {
 // point where the command can wait, in turn, past its 4 s, makes it
 // refused, and nothing changes.
 func TestADelayAnywhereIsLate(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	u := r.uiOf()
 	past := func() { u.clock.skew.Add(commandMaxAge.Milliseconds() + 100) }

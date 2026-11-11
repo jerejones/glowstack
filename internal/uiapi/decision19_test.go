@@ -29,6 +29,7 @@ func (sc *screen) shown(t *testing.T) string {
 }
 
 func TestPutOnNamesTheTryOnItShowed(t *testing.T) {
+	t.Parallel()
 	porch := map[string]any{"targets": []string{"porch"}, "except": []string{}}
 	for _, c := range []struct {
 		name   string
@@ -71,6 +72,7 @@ func TestPutOnNamesTheTryOnItShowed(t *testing.T) {
 // an edit, followed by a Put on naming the version from before it, is
 // refused, so what the screen never saw doesn't go on.
 func TestPutOnWithTheVersionShown(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
 	sc.do("tryon.start", "", map[string]any{"look": "warm-white"}).must(t)
@@ -96,6 +98,7 @@ func TestPutOnWithTheVersionShown(t *testing.T) {
 // A look the try-on changes leaving the house changes the try-on's
 // version too: a Put on named before it is refused.
 func TestALookLeavingTheHouseChangesTheTryOnsVersion(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	id := r.push("porch", "#ff0000")
 	sc, other := r.screen(""), r.screen("")
@@ -113,6 +116,7 @@ func TestALookLeavingTheHouseChangesTheTryOnsVersion(t *testing.T) {
 // mine.undo_step names the step Undo would take back, and a library
 // step's undo naming another is refused as changed (decision 19).
 func TestLibraryUndoNamesTheStepItShowed(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
 	first := sc.do("looks.favorite", "", map[string]any{"look": "glitter", "favorite": true}).must(t)
@@ -137,6 +141,7 @@ func TestLibraryUndoNamesTheStepItShowed(t *testing.T) {
 // reads, landing between the shown state and the Put on, is refused; a
 // change it doesn't read may or may not be, and is never wrong.
 func TestTheVersionCoversWhatPutOnReads(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name   string
 		only   bool
@@ -204,6 +209,7 @@ func TestTheVersionCoversWhatPutOnReads(t *testing.T) {
 // version (an old entry point's own work, with no event): the try-on that
 // edits that look reads it, so its version changes too.
 func TestAReloadThatChangesTheEditedLookChangesTheVersion(t *testing.T) {
+	t.Parallel()
 	cfg := t.TempDir()
 	copyTree(t, "../../examples/fictional/config", cfg)
 	r := newRig(t, rigOptions{config: cfg})
@@ -228,6 +234,7 @@ func TestAReloadThatChangesTheEditedLookChangesTheVersion(t *testing.T) {
 // dimmers and the config. A change to any of them, landing between the
 // shown state and the press, is refused, for both commands.
 func TestTheVersionCoversEverythingPutOnAndRaiseRead(t *testing.T) {
+	t.Parallel()
 	for _, change := range []struct {
 		name string
 		do   func(r *rig, sc *screen, item string)
@@ -281,6 +288,7 @@ func TestTheVersionCoversEverythingPutOnAndRaiseRead(t *testing.T) {
 // transaction, after its comparison: it waits, the command commits on
 // what it compared, and the change follows.
 func TestNothingTheVersionCoversLandsBetweenCompareAndCommit(t *testing.T) {
+	t.Parallel()
 	for _, change := range []string{"a reload", "the try-on", "the house", "a dimmer"} {
 		for _, cmd := range []string{"tryon.put_on", "dimmer.raise"} {
 			t.Run(change+" during "+cmd, func(t *testing.T) {

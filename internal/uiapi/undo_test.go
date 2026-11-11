@@ -35,6 +35,7 @@ func sameSnapshot(a, b []stack.Layer) bool {
 // Every command, and undo takes back exactly it: the house is as it was
 // before, ids, seeds, owners and order included.
 func TestEveryCommandAndItsUndo(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	under := r.push("everything", "#0000ff")
 	id := r.push("porch", "#ff0000")
@@ -84,6 +85,7 @@ func TestEveryCommandAndItsUndo(t *testing.T) {
 // Fifty changes in one group are one undo step, and one history entry; the
 // undo puts back the value from before the first.
 func TestAGroupIsOneStep(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	id := r.push("porch", "#ff0000")
 	sc := r.screen("")
@@ -125,6 +127,7 @@ func TestAGroupIsOneStep(t *testing.T) {
 // Undo is this screen's own: it never touches a look the step did not, and
 // another screen's changes are not in it.
 func TestUndoIsThisScreensOwn(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	a := r.push("porch", "#ff0000")
 	b := r.push("shed", "#00ff00")
@@ -146,6 +149,7 @@ func TestUndoIsThisScreensOwn(t *testing.T) {
 // confirmed, it puts back what this screen changed as it was before. A
 // reorder is not a change.
 func TestUndoAsksFirst(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	id := r.push("porch", "#ff0000")
 	other := r.push("shed", "#00ff00")
@@ -210,6 +214,7 @@ func TestUndoAsksFirst(t *testing.T) {
 // as a step Undo takes back; "theirs" keeps the other and takes the look out
 // of this screen's undo.
 func TestConflictSettle(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	id := r.push("porch", "#ff0000")
 	sc := r.screen("")
@@ -237,6 +242,7 @@ func TestConflictSettle(t *testing.T) {
 // device's state is what the owner rule says: its segment is on while the
 // look is its own, and its brightness is the zone's dimmer.
 func TestTheOwnerRuleThroughUndo(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{wled: true})
 	var l struct{ ID string }
 	r.do("POST", r.url+"/api/v1/layers", map[string]any{"target": "shed", "effect": "solid", "owner": stack.WLEDOwner("front", 1),
@@ -290,6 +296,7 @@ func (r *rig) deviceBri(zone string) int {
 // Every command and its undo against fake controllers: frames, and
 // nothing else, reach them; no power-off, ever.
 func TestEveryCommandSendsOnlyFrames(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{fakes: true, wled: true})
 	id := r.push("porch", "#ff0000")
 	sc := r.screen("")

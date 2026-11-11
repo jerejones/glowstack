@@ -59,6 +59,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/uiapi/claim"
 	"io/fs"
 	"log/slog"
@@ -114,6 +115,7 @@ func Mount(opts Options) httpserver.Mount {
 			sessions: newSessions(time.Now),
 		}
 		u.commandTable = maps.Clone(commandTable)
+		u.timers = clock.TimersOf(a.Clock)
 		u.feed = newFeed(a)
 		u.cal = calibrate.For(a)
 		u.memory = sessionMemory{u.sessions}
@@ -127,6 +129,7 @@ func Mount(opts Options) httpserver.Mount {
 		// Before the hub, which builds the library topic at once.
 		u.loadLibrary()
 		u.hub = newHub(u.buildTopic, func() uint64 { return a.Current().Gen }, u.sessions.source)
+		u.hub.timers = u.timers
 		u.hub.reread = u.power.request
 		u.hub.everySecond = u.health.sample
 		u.power.request()
@@ -173,17 +176,19 @@ type ui struct {
 	// package's, copied: a test may replace one on its own ui).
 	commandTable map[string]command
 	hooks        hooks
-	files        fs.FS
-	practice     bool
-	boot         string
-	started      time.Time
-	version      string
-	gens         genCache
-	log          *slog.Logger
-	sessions     *sessions
-	hub          *hub
-	clock        serverClock
-	feed         *feed
+	// timers are the app clock's: the system's, but for tests.
+	timers   clock.Timers
+	files    fs.FS
+	practice bool
+	boot     string
+	started  time.Time
+	version  string
+	gens     genCache
+	log      *slog.Logger
+	sessions *sessions
+	hub      *hub
+	clock    serverClock
+	feed     *feed
 	// commands is the command lock: one command transaction at a time
 	// (commands.go). memory keeps what each id answered.
 	commands sync.Mutex

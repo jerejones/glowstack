@@ -59,6 +59,7 @@ func dithered(a, b []byte, w int) bool {
 // API's whole-controller targets (decision E6.13). After a stop or the
 // lease, no light at all may differ from the looks alone.
 func TestACalibrationLightsOnlyItsTarget(t *testing.T) {
+	t.Parallel()
 	bands := map[string]any{"kind": "bands", "controller": "shed"}
 	dead := map[string]any{"kind": "dead", "controller": "shed", "indices": []int{10, 30}}
 	end := map[string]any{"kind": "end", "run": "shed-eave", "end": "last"}
@@ -290,6 +291,7 @@ func (w *walker) final() {
 // corner, a light out, the config's figure again and Undo of a step the
 // old API saved included.
 func TestPracticeWritesNothing(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{}) // practice
 	file := filepath.Join(r.a.Config.DataDir, config.AnchorsFileName)
 	// A real step first, by the old API, which practice mode doesn't
@@ -353,6 +355,7 @@ func TestPracticeWritesNothing(t *testing.T) {
 // then made late before its write (F5a's transaction and deadline), is
 // refused as stale, with the session and the saved data as they were.
 func TestALateCalibrationCommandChangesNothing(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{live: true})
 	u := r.uiOf()
 	file := filepath.Join(r.a.Config.DataDir, config.AnchorsFileName)
@@ -412,6 +415,7 @@ func TestALateCalibrationCommandChangesNothing(t *testing.T) {
 // is on, a nudge of 0 or past its bound, wall photo mode as it is, and a
 // start of the session already lit (decision E6.12).
 func TestACommandThatChangesNothingKeepsNothingLit(t *testing.T) {
+	t.Parallel()
 	sw := map[string]any{"kind": "anchor", "run": "shed-eave", "node": "shed-sw"}
 	for _, c := range []struct {
 		name   string

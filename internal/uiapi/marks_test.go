@@ -35,6 +35,7 @@ func (u *ui) held() int {
 // S10. A command refused at its commit leaves no mark registered, and one
 // done leaves exactly its items' marks.
 func TestAnAbortedCommandLeavesNoMarks(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	u := r.uiOf()
 	a := r.screen("A")
@@ -59,6 +60,7 @@ func TestAnAbortedCommandLeavesNoMarks(t *testing.T) {
 // S10. An evicted session's marks go with it, and so do the marks of a
 // step past the last 20.
 func TestMarksGoWithTheirItems(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	u := r.uiOf()
 	a, b := r.screen("A"), r.screen("B")
@@ -130,6 +132,7 @@ func evict(t *testing.T, r *rig, sc *screen) {
 // or after that, before its commit (the mirror). Either way the command
 // is refused as no_session (decision 11) and changes nothing.
 func TestAnEvictionDuringACommandLeavesNoMarks(t *testing.T) {
+	t.Parallel()
 	for _, at := range []struct {
 		name string
 		hook func(*hooks) *atomic.Pointer[func(string)]

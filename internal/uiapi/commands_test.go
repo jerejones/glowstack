@@ -169,6 +169,7 @@ func (r *rig) history() []journal.Entry { return r.a.Journal.Entries() }
 // repeat of its id with its first reply. Its reply's v is one the hub
 // has published, and it says what Undo would take back.
 func TestACommandTakesEffectOnce(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("Hall phone")
 	req := sc.req("c1")
@@ -201,6 +202,7 @@ func TestACommandTakesEffectOnce(t *testing.T) {
 // a new one opens; released, it is refused and changes nothing. The same
 // id sent again under the new epoch, with a new stamp, takes effect once.
 func TestAHeldCommandIsRefusedAndCanBeTriedAgain(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
 	held := sc.req("put-1") // pressed now; not delivered yet
@@ -230,6 +232,7 @@ func TestAHeldCommandIsRefusedAndCanBeTriedAgain(t *testing.T) {
 // gate (as a slow server would) until the deadline passes, it changes
 // nothing, says so, and is not remembered.
 func TestACommandPastItsDeadlineChangesNothing(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
 	u := r.uiOf()
@@ -258,6 +261,7 @@ func TestACommandPastItsDeadlineChangesNothing(t *testing.T) {
 
 // Every way a command can be refused before it runs.
 func TestCommandRefusals(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
 	fields := map[string]any{"zone": "porch", "level": 0.5}
@@ -290,6 +294,7 @@ func TestCommandRefusals(t *testing.T) {
 // glowctl; it has no undo, its id is still remembered, and it reaches
 // every screen like any change.
 func TestACommandWithoutASession(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	watcher := r.screen("")
 	a := r.send("dimmer.set", CommandRequest{ID: "script-1"}, map[string]any{"zone": "porch", "level": 0.5}, "User-Agent", "glowctl/1").must(t)
@@ -317,6 +322,7 @@ func TestACommandWithoutASession(t *testing.T) {
 // Values set out of order end at the newest: a command with a lower seq
 // than one already applied to the same dimmer is answered and skipped.
 func TestOutOfOrderValuesEndAtTheNewest(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
 	older := sc.req("a") // pressed first, arrives second
@@ -340,6 +346,7 @@ func TestOutOfOrderValuesEndAtTheNewest(t *testing.T) {
 // Two requests with one id at once: one runs, the other waits for the
 // command lock and gets its reply; the change is made once.
 func TestOneIDRunsOnce(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
 	req := sc.req("same")

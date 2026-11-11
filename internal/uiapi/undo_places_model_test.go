@@ -758,6 +758,7 @@ var pPaths = []struct {
 var pTail = []pop{"A undo", "A undo!", "A undo"}
 
 func TestUndoOfPlacesAgreesWithTheModel(t *testing.T) {
+	t.Parallel()
 	w := newPWorld(t, pSmall)
 	for _, c := range pPaths {
 		seq := append(slices.Clone(c.seq), pTail...)
@@ -779,6 +780,7 @@ func describeP(seq []pop) string {
 // sequences through the same runner: HTTP, the model and the oracle, each
 // grouped and not, with the last reply each must end on.
 func TestUndoOfPlacesCounterexamples(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		site pSite

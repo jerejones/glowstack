@@ -34,6 +34,8 @@ func onReplace(t *testing.T, fn func(path string)) {
 // the instant between the comparison and the rename can be lost; no test
 // claims otherwise.)
 func TestAnEditDuringTheWriteIsKept(t *testing.T) {
+	// Not parallel: it sets the storage package's hooks, which every
+	// test's writes would reach.
 	for _, existing := range []bool{true, false} {
 		r := newRig(t, rigOptions{})
 		sc := r.screen("Hall phone")
@@ -61,6 +63,7 @@ func TestAnEditDuringTheWriteIsKept(t *testing.T) {
 // owner saved meanwhile as they saved it: nothing of the app's is
 // written, before or after.
 func TestARefusedUndoLeavesTheOwnersEdit(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("Hall phone")
 	sc.r.send("place.rename", sc.reqGroup("r1", "mixed"), map[string]any{"place": "shed", "name": "Barn"}).must(t)
@@ -87,6 +90,7 @@ func TestARefusedUndoLeavesTheOwnersEdit(t *testing.T) {
 // first, is refused whole at load and at reload, says which line, and is
 // never written over.
 func TestPlacesFileIsOneDocument(t *testing.T) {
+	t.Parallel()
 	for _, text := range []string{
 		"schema: 1\n---\nnames: [unfinished owner edit\n",
 		"schema: 1\nnames: {yard: Garden}\n---\nschema: 1\n",
@@ -115,6 +119,7 @@ func TestPlacesFileIsOneDocument(t *testing.T) {
 // site lists no group of them, and a command naming the id lights
 // nothing of either.
 func TestDuplicateGroupIDsAreRefused(t *testing.T) {
+	t.Parallel()
 	data := t.TempDir()
 	copyTree(t, "../../examples/fictional/data", data)
 	text := "schema: 1\ngroups:\n  - id: group:entry\n    places: [shed, yard]\n  - id: group:entry\n    places: [porch, yard]\n"
@@ -143,6 +148,7 @@ func TestDuplicateGroupIDsAreRefused(t *testing.T) {
 // M4 and review 1's M2 at load: a group whose id the config uses refuses
 // the whole overlay, naming the line, rather than leaving the group out.
 func TestAGroupWithAConfigIDRefusesTheOverlay(t *testing.T) {
+	t.Parallel()
 	cfg := withArea(t, "  - id: group:entry\n    include: [porch]")
 	data := t.TempDir()
 	copyTree(t, "../../examples/fictional/data", data)
@@ -161,6 +167,7 @@ func TestAGroupWithAConfigIDRefusesTheOverlay(t *testing.T) {
 // asks first, or puts Second back keeping Way in before Third and Third
 // just before First.
 func TestUndoKeepsAnOrderMadeSince(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{site: "fictional-large"})
 	a, b, c := r.screen("A"), r.screen("B"), r.screen("C")
 	first := c.do("place.group", "c1", map[string]any{"name": "First choice", "places": []string{"porch-rail", "tower"}}).must(t).IDs[0]
@@ -198,6 +205,7 @@ const crashEnv = "GLOWSTACK_WP12_CRASH"
 // together finds both taken back or neither: they are one file, replaced
 // once. The child process exits just before the replace, or just after.
 func TestARestartDuringAnUndoIsWholeOrNothing(t *testing.T) {
+	t.Parallel()
 	for _, point := range []string{"before", "after"} {
 		data := t.TempDir()
 		copyTree(t, "../../examples/fictional/data", data)
@@ -223,6 +231,8 @@ func TestARestartDuringAnUndoIsWholeOrNothing(t *testing.T) {
 
 // TestCrashChild is the child of TestARestartDuringAnUndoIsWholeOrNothing.
 func TestCrashChild(t *testing.T) {
+	// Not parallel: it sets the storage package's hooks, which every
+	// test's writes would reach.
 	spec := os.Getenv(crashEnv)
 	if spec == "" {
 		t.Skip("run by TestARestartDuringAnUndoIsWholeOrNothing")
@@ -247,6 +257,7 @@ func TestCrashChild(t *testing.T) {
 // S1: a config place whose id starts with "group:" gives back its
 // config name: what it is comes from the config, not the prefix.
 func TestAConfigPlaceWithAGroupIDGetsItsNameBack(t *testing.T) {
+	t.Parallel()
 	cfg := withArea(t, "  - id: group:entry\n    include: [porch]")
 	r := newRig(t, rigOptions{config: cfg})
 	sc := r.screen("Hall phone")
@@ -262,6 +273,8 @@ func TestAConfigPlaceWithAGroupIDGetsItsNameBack(t *testing.T) {
 // refused, and the file is not replaced: the deadline is the last check
 // before the rename.
 func TestAWriteAfterItsDeadlineIsRefused(t *testing.T) {
+	// Not parallel: it sets the storage package's hooks, which every
+	// test's writes would reach.
 	r := newRig(t, rigOptions{})
 	sc := r.screen("Hall phone")
 	u := r.uiOf()

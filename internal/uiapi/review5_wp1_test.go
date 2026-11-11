@@ -41,6 +41,7 @@ func shows(t *testing.T, r *rig, id string) (string, map[string]any) {
 // /api/v1 puts it on by name, so does glowctl, and the WLED devices list
 // it and apply it.
 func TestALookSavedHereIsEverywhere(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{wled: true})
 	sc := r.screen("")
 	try := sc.do("tryon.start", "", map[string]any{"pattern": "solid", "settings": map[string]any{"color": "#ff0000"}}).must(t)
@@ -94,6 +95,7 @@ func TestALookSavedHereIsEverywhere(t *testing.T) {
 // put on from the library still names it, an /api/v1 save over it changes
 // it, and an /api/v1 delete takes it off.
 func TestALooksSettingsKeepTheirIdentityAcrossARestart(t *testing.T) {
+	t.Parallel()
 	data := t.TempDir()
 	copyTree(t, "../../examples/fictional/data", data)
 	r := newRig(t, rigOptions{data: data})
@@ -140,6 +142,7 @@ func TestALooksSettingsKeepTheirIdentityAcrossARestart(t *testing.T) {
 // R11. A state file that can't be read or understood blocks the library's
 // commands at start, with the reason, and is left as it is.
 func TestAnUnreadableStateBlocksTheLibrary(t *testing.T) {
+	t.Parallel()
 	cfg := t.TempDir()
 	copyTree(t, "../../examples/fictional/config", cfg)
 	settings := filepath.Join(cfg, "glowstack.yaml")
@@ -209,6 +212,7 @@ func TestAnUnreadableStateBlocksTheLibrary(t *testing.T) {
 // the change is made: a stop just after the saved file's rename keeps the
 // original's hash, so a later change to the original is reported.
 func TestTheOriginalsHashSurvivesAStopAtTheRename(t *testing.T) {
+	t.Parallel()
 	cfg := t.TempDir()
 	copyTree(t, "../../examples/fictional/config", cfg)
 	r := newRig(t, rigOptions{config: cfg})

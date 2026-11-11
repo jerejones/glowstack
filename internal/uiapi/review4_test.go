@@ -14,6 +14,7 @@ import (
 // once and recorded; B changes the look; the same id sent again answers
 // with its first reply and changes nothing; A's undo asks first.
 func TestALookPutBackByTheAPIInAGroup(t *testing.T) {
+	t.Parallel()
 	for _, putOn := range []bool{true, false} {
 		r := newRig(t, rigOptions{})
 		a, b := r.screen("A"), r.screen("B")
@@ -51,6 +52,7 @@ func TestALookPutBackByTheAPIInAGroup(t *testing.T) {
 // R8. A sets Porch to 30% in G, B sets 70%, A sets 30% in G: the question
 // says B changed it between A's changes, never that B set A's 30%.
 func TestAContestedDimmerIsSaidTruly(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	a, b := r.screen("A"), r.screen("B")
 	for _, c := range []struct {
@@ -78,6 +80,7 @@ func TestAContestedDimmerIsSaidTruly(t *testing.T) {
 // sending it again changes nothing. A failure before the commit changes
 // nothing, and the next command runs.
 func TestAFailureAfterTheCommitKeepsTheID(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
 	for _, stage := range []string{"told", "published"} {

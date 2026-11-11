@@ -28,6 +28,7 @@ func (r *rig) layer(id string) stack.Layer {
 }
 
 func TestLookChange(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	id := r.push("porch", "#ff0000")
 	sc := r.screen("Hall phone")
@@ -72,6 +73,7 @@ func TestLookChange(t *testing.T) {
 // Each value keeps its own order: an older brightness is skipped, and a
 // color sent with the same older seq still goes on.
 func TestOutOfOrderLookChanges(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	id := r.push("porch", "#ff0000")
 	sc := r.screen("")
@@ -97,6 +99,7 @@ func TestOutOfOrderLookChanges(t *testing.T) {
 // look's target then names a place it still lights, even when its first
 // place went dark under a bigger place taken off (decision E0.9).
 func TestTakeOffJustHere(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	under := r.push("everything", "#0000ff")
 	id := r.push("porch", "#ff0000")
@@ -135,6 +138,7 @@ func TestTakeOffJustHere(t *testing.T) {
 // A place inside one the look was taken off would light nothing (except
 // always wins): it is refused, and says which place to put it back on.
 func TestAddingAPlaceInsideOneTakenOff(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	id := r.push("everything", "#ff0000")
 	sc := r.screen("")
@@ -153,6 +157,7 @@ func TestAddingAPlaceInsideOneTakenOff(t *testing.T) {
 }
 
 func TestQuickLight(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("Hall phone")
 	a := sc.do("quick_light", "", map[string]any{"place": "porch", "color": "white", "for": "10 min"}).must(t)
@@ -176,6 +181,7 @@ func TestQuickLight(t *testing.T) {
 // change; a change of its place hands it to the screen, and the device's
 // segment reads off.
 func TestTheOwnerRule(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{wled: true})
 	var l struct{ ID string }
 	r.do("POST", r.url+"/api/v1/layers", map[string]any{"target": "shed", "effect": "solid", "owner": stack.WLEDOwner("front", 1),
@@ -219,6 +225,7 @@ func (r *rig) segmentOn(zone string, seg int) bool {
 // A fresh command afterwards goes through. Nothing but frames reaches the
 // fakes.
 func TestALateChangeNeverReachesTheLights(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{fakes: true})
 	id := r.push("porch", "#ff0000")
 	yard := r.fakes["yard"]

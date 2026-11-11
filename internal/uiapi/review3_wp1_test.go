@@ -37,6 +37,7 @@ func houseLights(t *testing.T, r *rig) string {
 // only write whole would put the write after the decision, so it is
 // refused and nothing changes.
 func TestALibraryChangeNeedsAStagingStore(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{store: func(s storage.Store) storage.Store { return wholeWrites{s} }})
 	sc := r.screen("")
 	sc.do("looks.rename", "", map[string]any{"look": "glitter", "name": "Sparkles"}).refused(t, "bad_request")
@@ -63,6 +64,7 @@ func warmHue(rgb []byte) bool {
 // owns the version it was given, whichever that was (decision 17; WP1
 // review 3, R6).
 func TestLooksPutOnDuringSavesKeepTheirVersion(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
 	type put struct{ id, shows string }

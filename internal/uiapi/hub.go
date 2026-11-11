@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jerejones/glowstack/internal/app"
+	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/stack"
 )
@@ -38,9 +39,11 @@ const keepChanges = 256
 // changes at once may reach listeners in either order). The look a change
 // names may since have changed again or gone (decision F3b.2).
 type hub struct {
-	build func(string) any
-	gen   func() uint64
-	src   func(journal.By) Source
+	// timers pace the rereads (the system's, but for tests).
+	timers clock.Timers
+	build  func(string) any
+	gen    func() uint64
+	src    func(journal.By) Source
 	// reread, when set, is called at every reread (rereadEvery): it asks
 	// for a new sample of the power figures, which marks the power topic when
 	// it is taken.
@@ -191,14 +194,14 @@ func (h *hub) poke() {
 // it reads the topics nothing tells it about: the controllers' health,
 // and presence as sources age out of it.
 func (h *hub) run(ctx context.Context) error {
-	tick := time.NewTicker(rereadEvery)
+	tick := h.timers.Every(rereadEvery)
 	defer tick.Stop()
 	for n := 0; ; {
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-h.wake:
-		case <-tick.C:
+		case <-tick.C():
 			n++
 			if h.reread != nil {
 				h.reread()

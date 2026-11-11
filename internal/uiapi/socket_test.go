@@ -76,6 +76,7 @@ func last[T any](c *client, pick func(Topics) *T) (*T, uint64) {
 func house(t Topics) *House { return t.House }
 
 func TestSessionAndFirstState(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	s := r.session(SessionRequest{Device: "phone"})
 	if s.Session == "" || s.Screen == "" || s.Resumed || s.Boot == "" {
@@ -128,6 +129,7 @@ func TestSessionAndFirstState(t *testing.T) {
 // Two screens see the same versions of the house, in order, however fast
 // the changes come.
 func TestTwoScreensSeeTheSameHouse(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	r.clear()
 	a := r.dial(r.session(SessionRequest{}).Session)
@@ -220,6 +222,7 @@ func TestTwoScreensSeeTheSameHouse(t *testing.T) {
 // Other hands' changes arrive within 100 ms, with who made them: the
 // control API, the command line, a WLED device (a look and a dimmer).
 func TestOtherHandsArriveQuickly(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{wled: true})
 	c := r.dial(r.session(SessionRequest{}).Session)
 	c.first()
@@ -296,6 +299,7 @@ func TestOtherHandsArriveQuickly(t *testing.T) {
 // A second tab with the same session gets its own: the first answers the
 // ping.
 func TestDuplicatedTabGetsItsOwnSession(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	s := r.session(SessionRequest{Device: "phone", Name: "Kitchen tablet"})
 	a := r.dial(s.Session)
@@ -320,6 +324,7 @@ func TestDuplicatedTabGetsItsOwnSession(t *testing.T) {
 // A socket cut without a close (a phone off the Wi-Fi) does not answer the
 // ping, so the reconnecting screen keeps its session, with a new epoch.
 func TestCutSocketKeepsItsSession(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	s := r.session(SessionRequest{})
 	px := newProxy(t, strings.TrimPrefix(r.url, "http://"))
@@ -354,6 +359,7 @@ func (r *rig) uiOf() *ui { mountedMu.Lock(); defer mountedMu.Unlock(); return mo
 
 // The server restarted: the old session is gone, and the screen is told.
 func TestNewBootMakesANewSession(t *testing.T) {
+	t.Parallel()
 	data := t.TempDir()
 	copyTree(t, "../../examples/fictional/data", data)
 	r := newRig(t, rigOptions{data: data})
@@ -388,6 +394,7 @@ func watchAll(c *client, fps float64) WatchingMessage {
 // Frames are the live map's message, for the subscribed lights, and a frame
 // the same as the last is not sent again.
 func TestFrames(t *testing.T) {
+	t.Parallel()
 	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
 	r := newRig(t, rigOptions{manual: true, clock: clk})
 	r.clear()
@@ -473,6 +480,7 @@ func TestFrames(t *testing.T) {
 // still arrive, no second frame does, and the acknowledgment brings the
 // newest frame, not the ones drawn meanwhile.
 func TestStateAheadOfAFrameOnItsWay(t *testing.T) {
+	t.Parallel()
 	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
 	r := newRig(t, rigOptions{manual: true, clock: clk})
 	r.do("POST", r.url+"/api/v1/layers", map[string]any{"target": "all", "effect": "chase", "params": map[string]any{"fade_in": "0 s"}}, nil)
@@ -542,6 +550,7 @@ func TestStateAheadOfAFrameOnItsWay(t *testing.T) {
 // Nothing routine is logged at error level: sockets dropped, cut, refused
 // or over the limit.
 func TestRoutineSocketsLogNoErrors(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	s := r.session(SessionRequest{})
 	a := r.dial(s.Session)
@@ -584,6 +593,7 @@ func TestRoutineSocketsLogNoErrors(t *testing.T) {
 // A screen over the limit is told so and keeps its session: it gets in when
 // another screen leaves.
 func TestTooManyScreens(t *testing.T) {
+	t.Parallel()
 	if !strings.Contains(tooManyText, "16 screens") {
 		t.Errorf("text %q", tooManyText)
 	}
@@ -609,6 +619,7 @@ func TestTooManyScreens(t *testing.T) {
 // A look on an id with no place in the site document still has a place:
 // named from the id or its strip, marked unlisted, with its exact lights.
 func TestLookOnAnUnlistedPlace(t *testing.T) {
+	t.Parallel()
 	cfg := t.TempDir()
 	copyTree(t, "../../examples/fictional/config", cfg)
 	areas, _ := os.ReadFile(filepath.Join(cfg, "areas.yaml"))
@@ -689,6 +700,7 @@ func TestLookOnAnUnlistedPlace(t *testing.T) {
 // An undo that only reorders makes a reinstate event with nothing in it; the
 // house still changes, so v goes up.
 func TestReorderOnlyUndoRaisesV(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	r.clear()
 	r.push("porch", "#ff0000")
@@ -713,6 +725,7 @@ func TestReorderOnlyUndoRaisesV(t *testing.T) {
 
 // A dimmer nobody set here, or whose setter was lost, says so: by null.
 func TestDimmerSetterUnknown(t *testing.T) {
+	t.Parallel()
 	data := t.TempDir()
 	copyTree(t, "../../examples/fictional/data", data)
 	// brightness.json moved on without dimmers.json, as after a hard stop.
@@ -736,6 +749,7 @@ func TestDimmerSetterUnknown(t *testing.T) {
 
 // The first state is read from the stack, whatever happened at start.
 func TestFirstStateIsTheStack(t *testing.T) {
+	t.Parallel()
 	data := t.TempDir()
 	copyTree(t, "../../examples/fictional/data", data)
 	r := newRig(t, rigOptions{data: data})
@@ -839,6 +853,7 @@ func (p *proxy) close() {
 // The hub answers a ping with a pong: the newest ping only, with its own
 // clock, after the first state.
 func TestPingPong(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	c := r.dial(r.session(SessionRequest{}).Session)
 	c.first()
@@ -875,6 +890,7 @@ func TestPingPong(t *testing.T) {
 // A duplicated tab retrying over the limit is refused before it is made a
 // session, so it evicts nobody's session (a sleeping phone's).
 func TestDuplicateOverTheLimitEvictsNobody(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	idle := r.session(SessionRequest{Device: "phone"})
 	var open []*client
@@ -919,6 +935,7 @@ func TestDuplicateOverTheLimitEvictsNobody(t *testing.T) {
 // slow link its ping never waits behind a frame, and the writer sends its
 // next frame only then.
 func TestAFrameIsThroughOnceAcknowledged(t *testing.T) {
+	t.Parallel()
 	var c conn
 	for _, k := range []struct {
 		inFlight, acked uint32
@@ -938,9 +955,10 @@ func TestAFrameIsThroughOnceAcknowledged(t *testing.T) {
 }
 
 // A live tab with a frame on its way (a slow link) answers a takeover's
-// ping once its frame is through: the duplicate gets its own session,
-// and the live tab keeps its own.
+// ping once its frame is through: the takeover waits for it, the
+// duplicate gets its own session, and the live tab keeps its own.
 func TestLiveTabWithAFrameOnItsWayKeepsItsSession(t *testing.T) {
+	t.Parallel()
 	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
 	r := newRig(t, rigOptions{manual: true, clock: clk})
 	r.do("POST", r.url+"/api/v1/layers", map[string]any{"target": "all", "effect": "chase", "params": map[string]any{"fade_in": "0 s"}}, nil)
@@ -959,6 +977,7 @@ func TestLiveTabWithAFrameOnItsWayKeepsItsSession(t *testing.T) {
 	a.mu.Lock()
 	f := a.frames[0].msg
 	a.mu.Unlock()
+	armed := clk.Waiting()
 	dup := make(chan *client, 1)
 	go func() {
 		b, err := dialClient(t, strings.Replace(r.url, "http", "ws", 1)+APIPath+"ws?session="+s.Session)
@@ -967,6 +986,9 @@ func TestLiveTabWithAFrameOnItsWayKeepsItsSession(t *testing.T) {
 		}
 		dup <- b
 	}()
+	// The takeover arms its wait for the frame on its way; only then is
+	// the frame acknowledged.
+	clk.BlockUntil(armed + 1)
 	if err := a.send(AckMessage{Type: "ack", Frame: uint32(f[4]) | uint32(f[5])<<8 | uint32(f[6])<<16 | uint32(f[7])<<24}); err != nil {
 		t.Fatal(err)
 	}
@@ -987,6 +1009,7 @@ func TestLiveTabWithAFrameOnItsWayKeepsItsSession(t *testing.T) {
 
 // An unnamed screen takes the lowest number free among its kind.
 func TestScreenNumbersAreReused(t *testing.T) {
+	t.Parallel()
 	tb := newSessions(time.Now)
 	p1, p2 := tb.create("phone", ""), tb.create("phone", "")
 	d1 := tb.create("desktop", "")
@@ -1008,6 +1031,7 @@ func TestScreenNumbersAreReused(t *testing.T) {
 // socket's epoch passes; an old epoch, a stale view, a time the server has
 // not reached, or an unknown session is refused; nothing is changed.
 func TestCheckEndpoint(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	s := r.session(SessionRequest{})
 	c := r.dial(s.Session)
@@ -1044,27 +1068,60 @@ func TestCheckEndpoint(t *testing.T) {
 	}
 }
 
-// A takeover's wait for the frame on its way ends with its request: a
-// screen still waiting for its frame when the newcomer goes is not
-// pinged, and does not answer.
-func TestATakeoverStopsWaitingWhenItsRequestEnds(t *testing.T) {
-	c := &conn{ackCh: make(chan struct{}, 1)}
-	c.inFlight.Store(5)
-	c.acked.Store(4)
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	if c.answers(ctx) {
-		t.Error("a screen whose frame is still on its way answered a takeover that had gone")
+// A takeover waits for the frame on its way to be acknowledged before it
+// pings (answers): it stops waiting when its request ends, and gives the
+// screen up when frameClearWait passes on the clock without it.
+func TestATakeoverWaitsForTheFrameOnItsWay(t *testing.T) {
+	t.Parallel()
+	waiting := func(clk *clock.Manual) (*conn, context.Context, context.CancelFunc) {
+		c := &conn{ui: &ui{timers: clk}, ackCh: make(chan struct{}, 1), acks: make(chan struct{}, 1)}
+		c.inFlight.Store(5)
+		c.acked.Store(4)
+		ctx, cancel := context.WithCancel(t.Context())
+		return c, ctx, cancel
 	}
-	if c.quiet.Load() {
-		t.Error("its frames are still held back")
-	}
+	t.Run("its request ends", func(t *testing.T) {
+		clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+		c, ctx, cancel := waiting(clk)
+		cancel()
+		if c.answers(ctx) {
+			t.Error("a screen whose frame is still on its way answered a takeover that had gone")
+		}
+		if c.quiet.Load() {
+			t.Error("its frames are still held back")
+		}
+	})
+	t.Run("the frame never comes through", func(t *testing.T) {
+		clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+		c, ctx, cancel := waiting(clk)
+		defer cancel()
+		got := make(chan bool)
+		go func() { got <- c.answers(ctx) }()
+		clk.BlockUntil(1) // its wait is armed
+		// An acknowledgment of an older frame is not the one on its way.
+		c.acked.Store(4)
+		c.acks <- struct{}{}
+		clk.Advance(frameClearWait - time.Millisecond)
+		select {
+		case <-got:
+			t.Fatal("it gave up before frameClearWait")
+		default:
+		}
+		if !c.quiet.Load() {
+			t.Error("frames are not held back while it waits")
+		}
+		clk.Advance(time.Millisecond)
+		if <-got {
+			t.Error("a screen whose frame never came through answered")
+		}
+	})
 }
 
 // A reload while a screen watches frames: the first frame drawn on the new
 // generation makes the socket subscribe again and tell the screen what it
 // now watches, at that generation, before the frame.
 func TestAReloadResubscribesTheFrames(t *testing.T) {
+	t.Parallel()
 	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
 	r := newRig(t, rigOptions{manual: true, clock: clk})
 	r.push("everything", "#204060")
@@ -1090,6 +1147,7 @@ func TestAReloadResubscribesTheFrames(t *testing.T) {
 
 // Glowstack stopping stops the try-ons being drawn for screens.
 func TestStoppingStopsTheTryOnsDrawn(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("A")
 	sc.do("tryon.start", "", map[string]any{"look": "warm-white"}).must(t)

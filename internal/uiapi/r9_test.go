@@ -15,6 +15,7 @@ import (
 
 // A level in words (review 9 of WP2, M2), written out at the boundaries.
 func TestLevelWords(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		v     float64
 		words string
@@ -37,6 +38,7 @@ func TestLevelWords(t *testing.T) {
 // the words read back as the level; and the level a raise offers for any
 // of them reads as exactly what it sets.
 func TestEveryLevelReadsAsItIs(t *testing.T) {
+	t.Parallel()
 	var levels []float64
 	for k := 0; k <= 1000; k++ {
 		levels = append(levels, float64(k)/1000) // the grid; whole percents among them
@@ -83,6 +85,7 @@ func TestEveryLevelReadsAsItIs(t *testing.T) {
 // not "what is sent to these lights". Asked of the look and of the porch;
 // and the same Chase on Everything, across strips, asked of the look.
 func TestALookPartlyLitIsSaidToBe(t *testing.T) {
+	t.Parallel()
 	chase := map[string]any{"colors": []any{"#ff0000"}, "speed": "0 m/s", "width": "0.2 m", "spacing": "1 m", "fade_in": "0 s", "fade_out": "0 s"}
 	whole := []string{"what is sent to these lights is black", "sends no light here", "to these lights over", "darkens these lights"}
 	for _, c := range []struct {

@@ -457,6 +457,13 @@ func (l *logRecorder) all() []string {
 	return append([]string(nil), l.recs...)
 }
 
+// uiFor is the ui mounted on a.
+func uiFor(a *app.App) *ui {
+	mountedMu.Lock()
+	defer mountedMu.Unlock()
+	return mounted[a]
+}
+
 // mounted is every ui the tests mounted, by app.
 var mounted = map[*app.App]*ui{}
 var mountedMu sync.Mutex

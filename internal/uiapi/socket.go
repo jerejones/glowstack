@@ -18,6 +18,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/frames"
 )
 
@@ -66,6 +67,9 @@ type conn struct {
 	watch chan WatchMessage // the newest watch not yet acted on
 	acked atomic.Uint32     // the last frame the client acknowledged
 	ackCh chan struct{}
+	// acks is told of each acknowledgment, for a takeover waiting for
+	// the frame on its way (answers); ackCh is the writer's.
+	acks chan struct{}
 	// inFlight is the frame on its way (0 for none) until the client
 	// acknowledges it. quiet holds frames back while a newcomer pings this
 	// socket (claim), so the ping isn't stuck behind frames on a slow link.
@@ -137,7 +141,7 @@ func (u *ui) socket(w http.ResponseWriter, r *http.Request) {
 	ws.SetReadLimit(1 << 16)
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	c := &conn{ws: ws, ui: u, watch: make(chan WatchMessage, 1), ackCh: make(chan struct{}, 1)}
+	c := &conn{ws: ws, ui: u, watch: make(chan WatchMessage, 1), ackCh: make(chan struct{}, 1), acks: make(chan struct{}, 1)}
 	// Read from the start, so a ping to this socket is answered while it
 	// waits for its session.
 	go c.read(ctx, cancel)
@@ -221,18 +225,19 @@ func (c *conn) answers(ctx context.Context) bool {
 		default:
 		}
 	}()
-	deadline := time.Now().Add(frameClearWait)
+	expired := make(chan struct{})
+	t := c.ui.timers.AfterFunc(frameClearWait, func() { close(expired) })
+	defer t.Stop()
 	for !c.frameThrough() {
-		if time.Now().After(deadline) {
-			return false
-		}
 		select {
 		case <-ctx.Done():
 			return false
-		case <-time.After(20 * time.Millisecond):
+		case <-expired:
+			return false
+		case <-c.acks:
 		}
 	}
-	pctx, done := context.WithTimeout(ctx, takeoverWait)
+	pctx, done := withTimeout(ctx, c.ui.timers, takeoverWait)
 	defer done()
 	return c.ws.Ping(pctx) == nil
 }
@@ -296,6 +301,10 @@ func (c *conn) read(ctx context.Context, cancel context.CancelFunc) {
 			}
 			c.acked.Store(a.Frame)
 			select {
+			case c.acks <- struct{}{}:
+			default:
+			}
+			select {
 			case c.ackCh <- struct{}{}:
 			default:
 			}
@@ -306,15 +315,15 @@ func (c *conn) read(ctx context.Context, cancel context.CancelFunc) {
 // keepAlive pings the client now and then, and ends the socket when it
 // stops answering: a phone that left the Wi-Fi without a close.
 func (c *conn) keepAlive(ctx context.Context, cancel context.CancelFunc) {
-	t := time.NewTicker(pingEvery)
+	t := c.ui.timers.Every(pingEvery)
 	defer t.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-t.C:
+		case <-t.C():
 		}
-		pctx, done := context.WithTimeout(ctx, pingWait)
+		pctx, done := withTimeout(ctx, c.ui.timers, pingWait)
 		err := c.ws.Ping(pctx)
 		done()
 		if err != nil {
@@ -366,9 +375,7 @@ func (c *conn) write(ctx context.Context) error {
 		buf     []byte
 		last    []byte // the last frame sent, without its number and time
 		pending *WatchMessage
-		timer   = time.NewTimer(time.Hour)
 	)
-	defer timer.Stop()
 	defer func() { u.feed.wantChange(sub.fps, 0) }()
 	watching := func() error {
 		b, _ := json.Marshal(c.watching(topics, &sub))
@@ -472,10 +479,12 @@ func (c *conn) write(ctx context.Context) error {
 				continue
 			}
 		}
-		var wake <-chan time.Time
+		// The next frame's time, on the app's clock, as the pacing is.
+		var wake chan struct{}
+		var timer clock.Timer
 		if wait > 0 {
-			timer.Reset(wait)
-			wake = timer.C
+			w := make(chan struct{})
+			wake, timer = w, u.timers.AfterFunc(wait, func() { close(w) })
 		}
 		select {
 		case <-ctx.Done():
@@ -487,11 +496,8 @@ func (c *conn) write(ctx context.Context) error {
 		case w := <-c.watch:
 			pending = &w // acted on at the top, after any state
 		}
-		if wake != nil && !timer.Stop() {
-			select {
-			case <-timer.C:
-			default:
-			}
+		if timer != nil {
+			timer.Stop()
 		}
 	}
 }
@@ -552,4 +558,12 @@ func (c *conn) watching(topics []string, sub *subscription) WatchingMessage {
 		w.Ranges = append(w.Ranges, [2]int32(r))
 	}
 	return w
+}
+
+// withTimeout is context.WithTimeout on timers: a ping's wait is the
+// clock's, so a test moves it on instead of waiting it out.
+func withTimeout(ctx context.Context, timers clock.Timers, d time.Duration) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(ctx)
+	t := timers.AfterFunc(d, cancel)
+	return ctx, func() { t.Stop(); cancel() }
 }

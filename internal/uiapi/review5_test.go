@@ -21,6 +21,7 @@ import (
 // first outcome and changes nothing (B's later value stands), and the
 // other listeners still hear of the change.
 func TestAFailureAtEveryBoundaryAfterTheCommit(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	var failing atomic.Value // the boundary to fail once, or ""
 	failing.Store("")
@@ -77,6 +78,7 @@ func TestAFailureAtEveryBoundaryAfterTheCommit(t *testing.T) {
 // the step consumed. B's change of another value after the restore stays;
 // B's change of the color is overwritten only on confirmation.
 func TestUndoAfterTheAPIPutALookBack(t *testing.T) {
+	t.Parallel()
 	for _, then := range []string{"", "B brightness", "B color"} {
 		r := newRig(t, rigOptions{})
 		id := r.push("porch", "#ff0000")

@@ -96,9 +96,7 @@ func powerApp(t testing.TB, div int, opts ...func(*app.Options)) (*app.App, *ui,
 	if err := httpserver.New("", Mount(Options{})).Mount(a); err != nil {
 		t.Fatal(err)
 	}
-	mountedMu.Lock()
-	defer mountedMu.Unlock()
-	return a, mounted[a], sink
+	return a, uiFor(a), sink
 }
 
 // put puts a look on.
@@ -185,6 +183,7 @@ const near = 0.005 + 1.0/255
 // nothing it cannot say exactly. The power supply is never blamed for what
 // a dimmer or a covering look does.
 func TestTheLineIsTrueOfTheLight(t *testing.T) {
+	t.Parallel()
 	white := func(b float64) map[string]any { return map[string]any{"color": "#ffffff", "brightness": b} }
 	ofShed := func(t *testing.T, a *app.App) []int32 { return lightsOfPlaces(t, a, []string{"shed"}) }
 
@@ -307,6 +306,7 @@ func TestTheLineIsTrueOfTheLight(t *testing.T) {
 // output stage's: the lowest it applied to the controller's lights, and
 // its own limits at their limit.
 func TestControllerScalesAreTheOutputStages(t *testing.T) {
+	t.Parallel()
 	a, u, _ := powerApp(t, 2)
 	site := siteOf(t, a)
 	put(t, a, "solid", map[string]any{"color": "#ffffff", "brightness": 0.8}, site.Everything)
@@ -349,6 +349,7 @@ func TestControllerScalesAreTheOutputStages(t *testing.T) {
 // A look the limit does not hold back shows what it asks for, in whole
 // percent, with no line.
 func TestDeliveredWhenNotHeld(t *testing.T) {
+	t.Parallel()
 	a, u, _ := powerApp(t, 1)
 	site := siteOf(t, a)
 	dim := put(t, a, "solid", map[string]any{"color": "#202020", "brightness": 0.333}, site.Everything)
@@ -359,6 +360,7 @@ func TestDeliveredWhenNotHeld(t *testing.T) {
 }
 
 func TestHeldText(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		dimmed            float64
 		part              bool
@@ -387,6 +389,7 @@ func (silentStage) Process(clock.Frame, *render.Buffer, []output.Frame) {}
 // A stage that does not say what the limit did, or no sample yet, leaves
 // the figures null, never a guess.
 func TestDeliveredNotKnown(t *testing.T) {
+	t.Parallel()
 	for _, quiet := range []bool{true, false} {
 		var opts []func(*app.Options)
 		if quiet {
@@ -433,6 +436,7 @@ func hasDelivered(t testing.TB, raw []byte) bool {
 // figure go out only when a sample changed it, at most one per half-second
 // reread, so at most twice a second.
 func TestADragSendsDeliveredAtMostTwiceASecond(t *testing.T) {
+	t.Parallel()
 	a, u, _ := powerApp(t, 1)
 	site := siteOf(t, a)
 	var strip Strip

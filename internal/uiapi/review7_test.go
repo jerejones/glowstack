@@ -38,6 +38,7 @@ func churn(t *testing.T, r *rig, n int) {
 // After the same activity, a later take-off by B is still told apart:
 // asked about, naming B, and confirmed, put back.
 func TestUndoOutlivesOtherActivity(t *testing.T) {
+	t.Parallel()
 	for _, bTakesOffAgain := range []bool{false, true} {
 		r := newRig(t, rigOptions{})
 		r.a.Stack.SetFades(stack.Fades{})
@@ -76,6 +77,7 @@ func TestUndoOutlivesOtherActivity(t *testing.T) {
 // put-on: its own undo is its own, so nothing is asked and the look goes.
 // B's own undo putting A's look back is someone else's: A is asked.
 func TestOwnUndoIsNotSomeoneElse(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	a, b := r.screen("A"), r.screen("B")
 	q := a.do("quick_light", "", map[string]any{"place": "porch", "color": "white"}).must(t).IDs[0]

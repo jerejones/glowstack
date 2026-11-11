@@ -21,9 +21,7 @@ import (
 func mountedUI(t *testing.T, a *app.App) *ui {
 	t.Helper()
 	serve(t, a, Options{Practice: true})
-	mountedMu.Lock()
-	defer mountedMu.Unlock()
-	return mounted[a]
+	return uiFor(a)
 }
 
 // checkAbout checks that a look describes itself completely: a line, a
@@ -63,6 +61,7 @@ func checkAbout(t *testing.T, a *app.App, who, pattern string, ab About) {
 // reading, with no describe in the config. On examples/fictional no tag
 // is an engine type: a pattern's id or name, or a kind of travel.
 func TestEveryLookDescribesItself(t *testing.T) {
+	t.Parallel()
 	for _, site := range []string{"fictional", "fictional-large"} {
 		t.Run(site, func(t *testing.T) {
 			a := newSiteApp(t, site)
@@ -130,6 +129,7 @@ func TestEveryLookDescribesItself(t *testing.T) {
 // A describe in the config replaces what is worked out, part by part; a
 // main setting that is not the pattern's is left out.
 func TestDescribeInTheConfig(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	copyTree(t, "../../examples/fictional/config", dir)
 	p := filepath.Join(dir, "presets.yaml")
@@ -164,6 +164,7 @@ func TestDescribeInTheConfig(t *testing.T) {
 // what is worked out; with nothing set it removes what it saved. It
 // changes nothing on the house.
 func TestLooksDescribe(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	u := r.uiOf()
 	sc := r.screen("Hall phone")
@@ -253,6 +254,7 @@ func (r *rig) houseLook(id string) HouseLook {
 // gaps; below full strength both mix (the engine blends replace with what
 // is under it by the amount: render.Blend).
 func TestSeeThroughReading(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	for _, c := range []struct {
 		effect string
@@ -282,6 +284,7 @@ func TestSeeThroughReading(t *testing.T) {
 // What a screen is sent: each look's description in looks and house, and
 // in house whether it shows and its cells.
 func TestAboutOnTheSocket(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	under := r.pushLook("everything", "solid", map[string]any{"color": "#ff0000"})
 	r.pushLook("everything", "solid", map[string]any{"color": "#0000ff"})

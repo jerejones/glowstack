@@ -14,6 +14,7 @@ import (
 // each broken undo is caught by the oracle alone (reviews 9 and 10). Each
 // sequence passes with the real undo, and fails with the mutation.
 func TestTheLogOracleCatchesBrokenUndos(t *testing.T) {
+	t.Parallel()
 	w := newModelWorld(t)
 	w.noModel = true
 	real := w.r.uiOf().commandTable["undo"]

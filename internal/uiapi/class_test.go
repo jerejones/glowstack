@@ -295,6 +295,7 @@ func lastReadBeforeWrite(t *testing.T, c newCommand) int {
 }
 
 func TestEveryNewCommandIsRefusedWhenLate(t *testing.T) {
+	t.Parallel()
 	for _, c := range newCommands {
 		points := []string{"admitted", "the house's locks", "committing"}
 		if c.library {
@@ -466,6 +467,7 @@ func refusals() []refusalCase {
 }
 
 func TestEveryRefusalChangesNothing(t *testing.T) {
+	t.Parallel()
 	refusals := refusals()
 	// Every new command has a refusal here.
 	for _, c := range newCommands {
@@ -595,6 +597,7 @@ func afterwards(t *testing.T, w *world) string {
 // is checked, before any change, and TestEveryRefusalChangesNothing holds
 // each of them to the whole world as it was.
 func TestARefusalLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
 	var behind []refusalCase
 	for _, rf := range refusals() {
 		if rf.prep != nil {

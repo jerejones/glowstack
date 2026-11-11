@@ -33,12 +33,13 @@ func lit(f []byte, i int) [4]byte {
 // reaches a controller (no power command). The topic is sent only to a
 // screen that watches it.
 func TestCalibrationIsIdleUntilStartedAndLightsOnlyItsStrip(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{fakes: true, live: true})
 	r.push("everything", "#ff8000")
 	sc := r.screen("")
 	sc.do("dimmer.set", "", map[string]any{"zone": "", "level": 0}).must(t)
 	// The topic goes only to a screen that watches it.
-	h := mounted[r.a].hub
+	h := uiFor(r.a).hub
 	if b := h.message(&sent{topics: map[string]uint64{}}, allTopics, 1, &firstInfo{"x", "s"}); strings.Contains(string(b), `"calibration":{`) {
 		t.Errorf("the calibration topic went to a screen that didn't ask for it")
 	}
@@ -113,6 +114,7 @@ func (r *rig) cal() *calibrate.Manager { return calibrate.For(r.a) }
 // made it. The old API (glowctl cal) sees the same session. In practice
 // mode nothing is saved.
 func TestCalibrationStepsAreTheSessions(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{live: true})
 	file := filepath.Join(r.a.Config.DataDir, config.AnchorsFileName)
 	before, _ := os.ReadFile(file)

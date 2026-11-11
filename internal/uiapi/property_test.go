@@ -115,6 +115,7 @@ func played(t *testing.T, r *rig, trying ...*screen) string {
 }
 
 func TestTheLookWorldIsWhole(t *testing.T) {
+	t.Parallel()
 	w := newLookWorld(t)
 	p := played(t, w.r, w.b)
 	for _, want := range []string{
@@ -132,6 +133,7 @@ func TestTheLookWorldIsWhole(t *testing.T) {
 }
 
 func TestNoLibraryCommandChangesWhatPlays(t *testing.T) {
+	t.Parallel()
 	w := newLookWorld(t)
 	before := played(t, w.r, w.b)
 	red, green := w.saved[0], w.saved[1]
@@ -181,6 +183,7 @@ func TestNoLibraryCommandChangesWhatPlays(t *testing.T) {
 // the looks it keeps own theirs in state.json, whatever the library file
 // was when it stopped.
 func TestAStopDuringASaveChangesNothingThatPlays(t *testing.T) {
+	t.Parallel()
 	for _, step := range []string{"staged", "renamed", "published"} {
 		t.Run(step, func(t *testing.T) {
 			w := newLookWorld(t)
