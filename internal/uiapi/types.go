@@ -587,6 +587,11 @@ type HouseLook struct {
 	// topic.
 	// Settings are the settings it sets itself, over its look's.
 	Settings map[string]any `json:"settings"`
+	// Values are the settings it plays with: its saved look's, with its
+	// own (Settings) over them. A setting not here plays at its pattern's
+	// default (the site document's schema). A screen that edits a look's
+	// settings reads them here.
+	Values map[string]any `json:"values"`
 	// Until is when it takes itself off; null if it stays on.
 	Until *time.Time `json:"until"`
 	// Owner is who it belongs to: "api", "cli", "calibration", or

@@ -123,8 +123,12 @@ func (u *ui) house() House {
 			}
 			hl.Place.Lights = len(pix)
 		}
+		hl.Values = hl.Settings
 		if effect, params, err := v.Engine.Expand(&l); err == nil {
 			hl.Pattern = effect
+			if params != nil {
+				hl.Values = params
+			}
 			common, _ := render.SplitParams(params)
 			if c, err := render.ResolveCommon(common, render.Env{Pitch: 1, Palettes: v.Palettes}); err == nil {
 				hl.Brightness = float64(c.Brightness)
