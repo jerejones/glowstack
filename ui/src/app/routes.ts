@@ -69,7 +69,7 @@ export const ROUTES: readonly Route[] = [
   { name: 'tonight', path: '', title: 'Tonight', deskTitle: 'Studio', phone: 'tab', desk: 'studio', tab: 'tonight', phoneShape: 'tonight', deskShape: 'studio' },
   { name: 'place', path: 'place/:place', title: 'A place', phone: 'sheet', parent: '', desk: 'studio', tab: 'tonight', params: { place: 'place' }, phoneShape: 'list', deskShape: 'studio' },
   { name: 'looks', path: 'looks', title: 'Looks', phone: 'tab', desk: 'studio', tab: 'looks', query: ['for'], phoneShape: 'looks', deskShape: 'studio' },
-  { name: 'try', path: 'try', title: 'Trying on', phone: 'task', parent: 'looks', desk: 'studio', query: ['look', 'on'], phoneShape: 'task', deskShape: 'studio' },
+  { name: 'try', path: 'try', title: 'Trying on', phone: 'task', parent: 'looks', desk: 'studio', query: ['look', 'pattern', 'on'], phoneShape: 'task', deskShape: 'studio' },
   { name: 'look', path: 'look/:look', title: 'Adjust', phone: 'task', parent: '', desk: 'studio', params: { look: 'id' }, phoneShape: 'task', deskShape: 'studio' },
   { name: 'look-more', path: 'look/:look/more', title: 'More settings', phone: 'task', parent: 'look/:look', desk: 'studio', params: { look: 'id' }, phoneShape: 'list', deskShape: 'studio' },
   { name: 'eyes-up', path: 'look/:look/eyes-up', title: 'Eyes up', phone: 'task', parent: 'look/:look', desk: 'studio', params: { look: 'id' }, phoneShape: 'task', deskShape: 'studio' },

@@ -21,9 +21,8 @@
 import { useEffect, useState } from 'react';
 import { useLink } from '../api/connection.ts';
 import { send, useUndo } from '../api/client.ts';
-import type { HouseLook, LibraryLook, Site } from '../api/types.gen.ts';
+import type { HouseLook, LibraryLook } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
-import { loadSite } from '../api/site.ts';
 import { HouseStage } from '../app/HouseStage.tsx';
 import { Link } from '../app/Link.tsx';
 import { navigate } from '../app/router.ts';
@@ -40,25 +39,12 @@ import { ConfirmDialog } from '../kit/Overlays.tsx';
 import type { ThumbOf } from '../api/thumbs.ts';
 import { pathTo } from '../app/routes.ts';
 import { clock, WORDS } from '../words.ts';
+import { useSite } from './useSite.ts';
 import { favoritesRow, fold, onTheHouse, percent, timeLeft } from './tonight.ts';
 import { vars } from '../styles/vars.ts';
 import styles from './Tonight.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
-
-/** useSite is the site document, once it has come. */
-function useSite(): Site | null {
-  const gen = useTopic('server')?.gen;
-  const [site, setSite] = useState<Site | null>(null);
-  useEffect(() => {
-    let live = true;
-    loadSite(gen).then((s) => live && setSite(s), () => undefined);
-    return () => {
-      live = false;
-    };
-  }, [gen]);
-  return site;
-}
 
 /** useNow is the time of day, again every 15 s: enough for "9 min left". */
 function useNow(): number {

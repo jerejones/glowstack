@@ -62,6 +62,7 @@ test('parameters are decoded, one segment each', () => {
 test('a route reads only its own query parameters', () => {
   assert.deepEqual(at('looks', '?for=porch&x=1')?.query, { for: 'porch' });
   assert.deepEqual(at('try', '?look=12&on=porch')?.query, { look: '12', on: 'porch' });
+  assert.deepEqual(at('try', '?pattern=solid')?.query, { pattern: 'solid' });
   assert.deepEqual(at('device', '?tools=off')?.query, { tools: 'off' });
   assert.deepEqual(at('', '?for=porch')?.query, {});
 });
