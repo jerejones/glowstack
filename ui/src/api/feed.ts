@@ -24,8 +24,15 @@ export interface Feed {
   watching(w: WatchingMessage): void;
   /** attach gives the feed the connection's watch, and asks for what is wanted. */
   attach(watch: (w: Watch) => void): void;
-  /** want asks for frames at fps for as long as it is subscribed; it gets every frame that arrives meanwhile. */
-  want(fps: number, sink: Sink): () => void;
+  /**
+   * want asks for frames at fps for as long as it is subscribed; it gets
+   * every frame that arrives meanwhile. show "mine" asks for this screen's
+   * own feed (its try-on, frames flagged as this screen's only) while any
+   * picture wants it; else the house's.
+   */
+  want(fps: number, sink: Sink, show?: 'mine' | 'house'): () => void;
+  /** show changes what a picture already subscribed asks for (Hold to see what's on now). */
+  show(id: () => void, show: 'mine' | 'house'): void;
   /** setHidden: the page is hidden (0 frames a second) or shown again. */
   setHidden(hidden: boolean): void;
   /** last is the newest frame and what it holds, for a picture that starts after it came. */
@@ -39,7 +46,8 @@ export function createFeed(): Feed {
   let hidden = false;
   let watching: WatchingMessage | null = null;
   let latest: { frame: Frame; watching: WatchingMessage } | null = null;
-  const wants = new Map<number, { fps: number; sink: Sink }>();
+  const wants = new Map<number, { fps: number; sink: Sink; show: 'mine' | 'house' }>();
+  const ids = new Map<() => void, number>();
   let nextId = 1;
   let sent: string | undefined;
   let asked: FrameWatch | null = null;
@@ -47,9 +55,13 @@ export function createFeed(): Feed {
   const update = () => {
     if (!send) return;
     let fps = 0;
-    for (const w of wants.values()) fps = Math.max(fps, w.fps);
+    let show: 'mine' | 'house' = 'house';
+    for (const w of wants.values()) {
+      fps = Math.max(fps, w.fps);
+      if (w.show === 'mine') show = 'mine';
+    }
     fps = Math.min(MAX_FPS, fps);
-    const frames: FrameWatch | null = wants.size === 0 ? null : { fps: hidden ? 0 : fps, show: 'house', areas: null };
+    const frames: FrameWatch | null = wants.size === 0 ? null : { fps: hidden ? 0 : fps, show, areas: null };
     const key = JSON.stringify(frames);
     // Nothing asked for yet: the socket's own default (no frames) stands.
     if (key === sent || (sent === undefined && frames === null)) return;
@@ -71,14 +83,23 @@ export function createFeed(): Feed {
       send = watch;
       update();
     },
-    want(fps, sink) {
+    want(fps, sink, show = 'house') {
       const id = nextId++;
-      wants.set(id, { fps, sink });
+      wants.set(id, { fps, sink, show });
       update();
-      return () => {
+      const off = () => {
         wants.delete(id);
+        ids.delete(off);
         update();
       };
+      ids.set(off, id);
+      return off;
+    },
+    show(off, show) {
+      const w = wants.get(ids.get(off) ?? -1);
+      if (!w || w.show === show) return;
+      w.show = show;
+      update();
     },
     setHidden(h) {
       hidden = h;

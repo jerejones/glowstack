@@ -1,0 +1,58 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { alsoLine, darkLine, overLine, raiseWords, seconds, timeKey, timeWords, unwired, unwiredLine } from './tryon.ts';
+
+const clock = () => '11:30 pm';
+
+test('durations as either side writes them', () => {
+  assert.equal(seconds('10m'), 600);
+  assert.equal(seconds('1h'), 3600);
+  assert.equal(seconds('7200 s'), 7200);
+  assert.equal(seconds('90'), 90);
+  assert.equal(seconds('soon'), null);
+});
+
+test('the time token', () => {
+  assert.equal(timeKey(null), 'off');
+  assert.equal(timeKey({}), 'off');
+  assert.equal(timeKey({ for: '600 s' }), '10m');
+  assert.equal(timeKey({ for: '1h' }), '1h');
+  assert.equal(timeKey({ for: '2h' }), null);
+  assert.equal(timeWords(null, clock), 'until I take it off');
+  assert.equal(timeWords({ for: '10m' }, clock), '10 minutes');
+  assert.equal(timeWords({ for: '2h' }, clock), '2 hours');
+  assert.equal(timeWords({ until: '2026-11-10T23:30:00Z' }, clock), 'until 11:30 pm');
+});
+
+test('what it goes on top of', () => {
+  assert.equal(overLine([{ id: '1', name: 'Tide breath', place: 'Everything' }, { id: '2', name: 'Cinder walk', place: 'Fence' }], 'Fence'), 'Goes on top of Tide breath and Cinder walk on Fence.');
+  assert.equal(overLine([], 'Porch'), 'Nothing else is on Porch now.');
+});
+
+test('the strips of a place that cannot light', () => {
+  const strips = [
+    { name: 'Eave', first: 0, last: 9, condition: 'working' as const },
+    { name: 'Loft eave', first: 10, last: 19, condition: 'not_wired' as const },
+    { name: 'Gate', first: 20, last: 29, condition: 'repair' as const },
+  ];
+  assert.deepEqual(unwired([[0, 12]], strips), ['Loft eave']);
+  assert.deepEqual(unwired([[0, 9]], strips), []);
+  assert.equal(unwiredLine(['Loft eave']), "Loft eave isn't wired yet, so it stays dark.");
+  assert.equal(unwiredLine(['A', 'B']), "A and B aren't wired yet, so they stay dark.");
+  assert.equal(unwiredLine(['A', 'B', 'C', 'D']), "4 strips here aren't wired yet, so they stay dark.");
+  assert.equal(unwiredLine([]), null);
+});
+
+test('dimmers at 0% that hide the try-on, and the raise', () => {
+  const porch = { zone: 'porch', name: 'Porch', from: 0, to: 0.8 };
+  assert.equal(darkLine([porch]), "Porch is at 0% now, so this won't show.");
+  assert.equal(darkLine([porch, { zone: '', name: '', from: 0, to: 1 }]), "Porch and the whole house are at 0% now, so this won't show.");
+  assert.equal(darkLine(null), null);
+  assert.equal(raiseWords([porch]), 'Raise Porch to 80%');
+  assert.equal(alsoLine([{ id: '1', name: 'Hearth glow', place: 'Shed' }]), 'That also lights Hearth glow on Shed.');
+  assert.equal(alsoLine([]), null);
+});
