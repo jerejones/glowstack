@@ -187,11 +187,13 @@ function Conflict({ id }: { id: string }) {
   const [busy, setBusy] = useState<'theirs' | 'mine' | null>(null);
   const [error, setError] = useState<string | null>(null);
   if (!c || c.look !== id) return null;
-  const settle = (keep: 'theirs' | 'mine') => {
+  // The conflict as shown at the press (decision 19): the server settles that one or nothing, and
+  // refuses as "changed" if this screen's step on the look has changed or ended since.
+  const settle = (keep: 'theirs' | 'mine', expect: string) => {
     setBusy(keep);
     setError(null);
     // "Put mine back" is a change of this visit's too: one step with the rest.
-    void act('conflict.settle', { look: id, keep }, keep === 'mine' ? { group: visitGroup(id) } : {}).outcome.then((out) => {
+    void act('conflict.settle', { look: id, keep, expect }, keep === 'mine' ? { group: visitGroup(id) } : {}).outcome.then((out) => {
       setBusy(null);
       setError(outcomeWords(out));
     });
@@ -204,10 +206,10 @@ function Conflict({ id }: { id: string }) {
         live
         action={
           <ButtonRow>
-            <Button size="sm" tone="quiet" busy={busy === 'theirs'} changesLights onPress={() => settle('theirs')}>
+            <Button size="sm" tone="quiet" busy={busy === 'theirs'} changesLights onPress={() => settle('theirs', c.version)}>
               {SAY.keepTheirs}
             </Button>
-            <Button size="sm" busy={busy === 'mine'} changesLights onPress={() => settle('mine')}>
+            <Button size="sm" busy={busy === 'mine'} changesLights onPress={() => settle('mine', c.version)}>
               {SAY.putMineBack}
             </Button>
           </ButtonRow>

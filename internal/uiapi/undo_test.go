@@ -215,7 +215,8 @@ func TestConflictSettle(t *testing.T) {
 	sc := r.screen("")
 	sc.do("look.change", "", map[string]any{"look": id, "settings": map[string]any{"color": "#00ff00"}}).must(t)
 	r.do("PATCH", r.url+"/api/v1/layers/"+id, map[string]any{"params": map[string]any{"color": "#ffffff"}}, nil)
-	a := sc.do("conflict.settle", "", map[string]any{"look": id, "keep": "mine"}).must(t)
+	shown := sc.conflictShown(0, id).Version
+	a := sc.do("conflict.settle", "", map[string]any{"look": id, "keep": "mine", "expect": shown}).must(t)
 	if r.layer(id).Params["color"] != "#00ff00" || *a.Undo != "Put Solid on Porch back as it was" {
 		t.Errorf("mine: %v, %+v", r.layer(id).Params, a)
 	}
@@ -224,13 +225,14 @@ func TestConflictSettle(t *testing.T) {
 		t.Errorf("undoing mine: %v", r.layer(id).Params)
 	}
 	r.do("PATCH", r.url+"/api/v1/layers/"+id, map[string]any{"params": map[string]any{"color": "#0000ff"}}, nil)
-	sc.do("conflict.settle", "", map[string]any{"look": id, "keep": "theirs"}).must(t)
+	shown = sc.conflictShown(0, id).Version
+	sc.do("conflict.settle", "", map[string]any{"look": id, "keep": "theirs", "expect": shown}).must(t)
 	sc.do("undo", "", nil).refused(t, "nothing_to_undo")
 	if r.layer(id).Params["color"] != "#0000ff" {
 		t.Errorf("theirs: %v", r.layer(id).Params)
 	}
-	sc.do("conflict.settle", "", map[string]any{"look": id, "keep": "mine"}).refused(t, "nothing_to_settle")
-	sc.do("conflict.settle", "", map[string]any{"look": id, "keep": "both"}).refused(t, "nothing_to_settle")
+	sc.do("conflict.settle", "", map[string]any{"look": id, "keep": "mine", "expect": shown}).refused(t, "nothing_to_settle")
+	sc.do("conflict.settle", "", map[string]any{"look": id, "keep": "both", "expect": shown}).refused(t, "bad_request")
 }
 
 // After each house command on a WLED device's look, and each undo, the
