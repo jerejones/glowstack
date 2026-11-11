@@ -11,7 +11,9 @@
 // without it). Browsers start through launch.mjs: the GPU by default,
 // software WebGL when $GLOWSTACK_GL=software or no GPU answers.
 // $GLOWSTACK_BIN is the binary to test; without it one is built.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawn, execFileSync } from 'node:child_process';
+import { test as nodeTest } from 'node:test';
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import dgram from 'node:dgram';
 import http from 'node:http';
@@ -162,6 +164,42 @@ export async function startGlowstack(site = SITE, opts = {}) {
   };
   // fakeBase: controller i's fake answers HTTP on 127.0.0.1:fakeBase+i (GET /frame is what it shows).
   return { url, stop, kill, data, log: () => log, pid: child.pid, fakeBase: base };
+}
+
+/**
+ * ownServers gives each test in a file a server of its own, so tests that
+ * change what the server holds can run side by side: start() starts one
+ * (startGlowstack, with the file's options). It returns { gs, test }:
+ * test is node:test's, with each test run beside its own server, started
+ * before it and stopped after; gs stands for the server of the test
+ * running now, so helpers written for one shared server (gs.url, gs.pid)
+ * work unchanged. A server starts in a tenth of a second.
+ */
+export function ownServers(start = () => startGlowstack()) {
+  const mine = new AsyncLocalStorage();
+  const gs = new Proxy({}, {
+    get(_, key) {
+      const s = mine.getStore();
+      if (!s) throw new Error(`gs.${String(key)} outside a test: each test has its own server`);
+      return s[key];
+    },
+  });
+  const test = (name, options, fn) => nodeTest(name, options, async (t) => {
+    if (options?.skip) return;
+    const s = await start();
+    try {
+      return await mine.run(s, () => fn(t));
+    } finally {
+      await s.stop();
+    }
+  });
+  return { gs, test };
+}
+
+/** prefixed puts a proxy under prefix (proxy()) in front of a server, as server.px; stopping the server closes it first. */
+export async function prefixed(server, prefix = '/prefix') {
+  const px = await proxy(server.url, prefix);
+  return { ...server, px, stop: async () => { await px.close(); await server.stop(); } };
 }
 
 let builtCtl;
