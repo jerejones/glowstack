@@ -192,7 +192,11 @@ func (m *Manager) passConfirm(o Op) error {
 	pc := &m.pass.corners[i]
 	pc.light, pc.index, pc.skipped = c.Light, c.Index, false
 	m.pass.order = append(slices.DeleteFunc(m.pass.order, func(j int) bool { return j == i }), i)
-	m.setDone(o, fmt.Sprintf("Corner %d held at light %s; it is saved with the rest at the end of the pass", pc.number, lightText(pc.light)), false)
+	text := fmt.Sprintf("Corner %d held at light %s; it is saved with the rest at the end of the pass", pc.number, lightText(pc.light))
+	if o.c.Practice {
+		text = fmt.Sprintf("Corner %d held at light %s (practice: nothing is saved)", pc.number, lightText(pc.light))
+	}
+	m.setDone(o, text, false)
 	m.flash = nil
 	return m.passNext(o, i)
 }
