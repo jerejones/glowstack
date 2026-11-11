@@ -59,6 +59,8 @@ type rigOptions struct {
 	// services run beside the app's own.
 	sink     func(*app.App) (output.Sink, error)
 	services []app.Service
+	// config, when set, is the config folder to use instead of the site's.
+	config string
 }
 
 func newRig(t *testing.T, o rigOptions) *rig {
@@ -77,7 +79,11 @@ func newRig(t *testing.T, o rigOptions) *rig {
 	if o.wled {
 		services = append(services, wled.New(wled.Options{Bind: "127.0.0.1:0"}).Service())
 	}
-	opts := app.Options{ConfigDir: filepath.Join(dir, "config"), DataDir: o.data, Services: services, Log: slog.New(r.log)}
+	cfgDir := filepath.Join(dir, "config")
+	if o.config != "" {
+		cfgDir = o.config
+	}
+	opts := app.Options{ConfigDir: cfgDir, DataDir: o.data, Services: services, Log: slog.New(r.log)}
 	if o.fakes {
 		r.fakes = map[string]*fakewled.Device{}
 		var targets []ddp.Target
