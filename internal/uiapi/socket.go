@@ -222,11 +222,7 @@ func (c *conn) answers(ctx context.Context) bool {
 		}
 	}()
 	deadline := time.Now().Add(frameClearWait)
-	for {
-		f := c.inFlight.Load()
-		if f == 0 || c.acked.Load() >= f {
-			break
-		}
+	for !c.frameThrough() {
 		if time.Now().After(deadline) {
 			return false
 		}
@@ -239,6 +235,13 @@ func (c *conn) answers(ctx context.Context) bool {
 	pctx, done := context.WithTimeout(ctx, takeoverWait)
 	defer done()
 	return c.ws.Ping(pctx) == nil
+}
+
+// frameThrough reports whether no frame is on its way: none was sent, or
+// the client has acknowledged the last one sent.
+func (c *conn) frameThrough() bool {
+	f := c.inFlight.Load()
+	return f == 0 || c.acked.Load() >= f
 }
 
 // read takes the client's messages: watch and ack. Anything else is
@@ -439,16 +442,18 @@ func (c *conn) write(ctx context.Context) error {
 				}
 			}
 		}
-		if f := c.inFlight.Load(); f != 0 && c.acked.Load() >= f {
+		if c.frameThrough() {
 			c.inFlight.Store(0)
 		}
 		var wait time.Duration
 		if fr != nil && c.inFlight.Load() == 0 {
 			var due bool
-			due, wait = pace.Due(fr, time.Now())
+			// Paced by the app's clock, the time frames are stamped with
+			// (the real one, but for tests).
+			due, wait = pace.Due(fr, u.app.Clock.Now())
 			if due {
 				buf = frames.Encode(buf[:0], fr, sub.ranges)
-				pace.Sent(fr, time.Now(), sub.fps)
+				pace.Sent(fr, u.app.Clock.Now(), sub.fps)
 				// The same lights and flags as the last frame sent: not
 				// sent again. Bytes 4 to 15 are its number and time.
 				if last != nil && buf[1] == last[0] && bytes.Equal(buf[frames.HeaderSize:], last[1:]) {

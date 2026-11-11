@@ -305,8 +305,13 @@ func (r *rig) dial(session string, base ...string) *client {
 }
 
 func dialClient(t *testing.T, url string) (*client, error) {
+	return dialClientWith(t, url, nil)
+}
+
+// dialClientWith dials with opts (nil for the defaults).
+func dialClientWith(t *testing.T, url string, opts *websocket.DialOptions) (*client, error) {
 	ctx, cancel := context.WithCancel(context.Background())
-	ws, _, err := websocket.Dial(ctx, url, nil)
+	ws, _, err := websocket.Dial(ctx, url, opts)
 	if err != nil {
 		cancel()
 		return nil, err
