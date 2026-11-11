@@ -2789,6 +2789,86 @@ Numbered by slice, so slices built side by side never collide.
   its faces are in). The light path is read once the first state is in,
   and the key line under the house holds its 44 px while the house loads.
 
+- **P6a.1. Adjust is the look's own screen** (`phone/Adjust.tsx`,
+  `phone/adjust.ts`), at `/look/{id}`, a task screen. Top to bottom:
+  the look's name, and its place as a button that opens the list of
+  places in its second form (the live house, the warm line; P5.6); the
+  warm line; the conflict notice when there is one; brightness (the big
+  strip, with "Eyes up" on its line) and the power limit's own sentence
+  (`power.looks[].held.text`) under it; the look's main settings
+  (`HouseLook.main`, at most three, never brightness, travel or
+  See-through, which have their own places), each with its one kit
+  control, a color as the six swatches and the wheel (warm white is on
+  Color's own screen); the six travels; See-through, Stays on and More
+  settings as rows; Save as a look and Take off, which stay in reach.
+  An id not on the house, and a look taken off while open, get "That
+  look is no longer on" (`settings/Frame.tsx`'s `Gone`), as every screen
+  of a look does.
+- **P6a.2. One visit, one step.** Every command of every screen of a
+  look's visit carries the visit's group (`settings/visit.ts`, WP5.3):
+  brightness, each setting, the travel, the place chosen from Adjust's
+  title, Stays on, Put mine back and Take off. Tonight's Undo then takes
+  the whole visit back. The visit's module loads with those screens; the
+  shell tells it of every move with a dynamic import, in order.
+- **P6a.3. What More settings leaves out** is `shownOnAdjust`: Adjust's
+  own (brightness, mapping, blend, opacity) and the look's main settings.
+  Between the two screens every setting has exactly one control
+  (`adjust.test.ts`).
+- **P6a.4. The six travels** are tiles, each choosing a travel of its
+  kind (`travelTiles`): the look's own when it is of that kind, else the
+  house's default, else the first the house has. A kind the house has
+  none of is a disabled tile, and one line under the grid names those
+  kinds (`TravelTiles`'s `missing`). A show has no travels: it plays its
+  cues along their own.
+- **P6a.5. Stays on** is a sheet over Adjust (`/look/{id}/time`): ten
+  minutes or an hour from now, or until taken off (`look.change`'s
+  `lifetime`, which counts from now). The sheet closes once the house has
+  it, and says why otherwise. It does not open over a look that is not on.
+- **P6a.6. Someone else's change** is `mine.conflict` for this look: the
+  kit's notice, "Changed on {source}", with Keep theirs and Put mine back
+  (`conflict.settle`).
+- **P6a.7. "Try it on this screen first"** is in Adjust's menu. It
+  starts this screen's try-on as an edit of the look (`tryon.start` with
+  `edit`) and opens the try-on, where Put on puts the edit on the house.
+  It is refused while another try-on is open, with the reason in the
+  menu. It is an action, not a switch that changes how Adjust sends: the
+  try-on screen is the place for changes that stay on this screen.
+- **P6a.8. The way in from Tonight** is the card's arrow (p-tonight's
+  ">"), beside the card's menu, which has Adjust first. The card's title
+  is not a link, so a swipe can start anywhere on it.
+- **P6b.1. Eyes up** (`phone/EyesUp.tsx`, `phone/eyesup.ts`), at
+  `/look/{id}/eyes-up`: the whole window is the dimmer. A drag decides
+  its axis once it has moved 10 px and keeps it: up and down is
+  brightness (the window's height is the whole range), left and right is
+  the look's main rate (`mainRate`: the first of its main settings that
+  is a speed, rate, evolve, period or decay; else its shallowest speed,
+  then rate). A speed moves by its slider's span across the window and
+  goes through zero with no step; a rate or a duration is scaled, four
+  times across the window, and a duration never reaches 0. Right is
+  faster for all of them. Sparkle's decay and Burst's rate go when the
+  finger lifts (WP5.3's `releaseOnly`); the rest go as they move, through
+  `useLookEdit` (30 a second at most, the end at once), in the visit's
+  step. A drag may begin anywhere, the arrows included: the surface
+  listens in the capture phase, and a press that became a drag does not
+  also step. The arrows are buttons (Brighter, Dimmer, Slower, Faster),
+  and the arrow keys step on the focused surface. With the link not live
+  the surface takes no drag and no key, and says why. It keeps the screen
+  awake (`navigator.wakeLock`, asked again when the page is shown again)
+  and the page does not scroll (`html[data-eyes-up]`).
+- **P6b.2. Its colors and its number** are named exceptions in
+  `tokens.css`: the night palette (`--night`, `--night-s`, `--night-off`,
+  and the text colors `--night-t1` and `--night-t2`, which the style
+  rule accepts and `tokens.test.ts` holds at 4.5 to 1 on both surfaces),
+  and the type sizes `--type-eyes-…` (96 px) and `--type-eyespct-…`
+  (44 px), outside the six for this one screen. The column shows the
+  look's colors at full value, so a look whose still frame is mostly dark
+  still shows its hue.
+- **P6.1. The first load** (plan 3.4) is 199.8 kB. With WP4 and WP5
+  merged it was 200.2 kB; the not-found, desk-job and placeholder
+  screens moved to `app/Pages.tsx`, loaded after the first paint; a
+  setting screen's design word (`kit/labels.ts`) comes with the screen,
+  and the route table names it plainly.
+
 ### Output-relative indices
 
 62. **Nothing on disk is a controller index.** Outputs are numbered as in
