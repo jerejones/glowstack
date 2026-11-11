@@ -176,11 +176,17 @@ describe('the styles tests', { concurrency: 16 }, () => {
         await page.clock.runFor(1000);
         return (await shown()) !== a;
       };
+      // the page hears a change of the setting a moment after it is made: wait for that, with a listener
+      // added after the page's own, so the page's has run when it fires
+      const set = async (reducedMotion) => {
+        await page.evaluate(() => { window.__heard = new Promise((ok) => matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', ok, { once: true })); });
+        await page.emulateMedia({ reducedMotion });
+        await page.evaluate(() => window.__heard);
+      };
       assert.equal(await moves(), true, 'the thumbnails move');
-      await page.emulateMedia({ reducedMotion: 'reduce' });
-      await page.clock.runFor(100);
+      await set('reduce');
       assert.equal(await moves(), false, 'reduced motion stills them');
-      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await set('no-preference');
       assert.equal(await moves(), true, 'and they move again');
     } finally {
       await ctx.close();
