@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/storage"
@@ -46,6 +47,65 @@ type opStore struct {
 	hold   string
 	held   chan struct{}
 	freed  chan struct{}
+	// onStage, when set for a file, is called as its staged write starts;
+	// failStage fails it with nothing written.
+	onStage   map[string]func()
+	failStage map[string]bool
+}
+
+// Stage records a staged write ("s:<file>", then "c:<file>" at its
+// commit), as the folder on disk makes one.
+func (s *opStore) Stage(name string, data []byte) (storage.Staged, error) {
+	s.mu.Lock()
+	s.ops = append(s.ops, "s:"+name)
+	fire, fail := s.onStage[name], s.failStage[name]
+	delete(s.onStage, name)
+	delete(s.failStage, name)
+	s.mu.Unlock()
+	if fire != nil {
+		fire()
+	}
+	if fail {
+		return nil, errInjected
+	}
+	st, err := storage.Stage(s.Store, name, data)
+	if err != nil {
+		return nil, err
+	}
+	return &opStaged{Staged: st, s: s, name: name}, nil
+}
+
+type opStaged struct {
+	storage.Staged
+	s    *opStore
+	name string
+}
+
+func (o *opStaged) Commit() error {
+	o.s.mu.Lock()
+	o.s.ops = append(o.s.ops, "c:"+o.name)
+	o.s.mu.Unlock()
+	return o.Staged.Commit()
+}
+
+// stageHook sets what happens as file's staged write starts.
+func (s *opStore) stageHook(file string, fn func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.onStage == nil {
+		s.onStage = map[string]func(){}
+	}
+	s.onStage[file] = fn
+}
+
+// failStaging makes file's next staged write fail.
+func (s *opStore) failStaging(file string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.failStage == nil {
+		s.failStage = map[string]bool{}
+	}
+	s.failStage[file] = true
 }
 
 func (s *opStore) Read(name string) ([]byte, error) {
@@ -120,13 +180,15 @@ func (w *world) snapshot() string {
 	for _, l := range w.r.a.Stack.List() {
 		enc("look", []any{l.ID, l.Owner, l.Target, l.Targets, l.Except, l.Effect, l.Preset, l.Params, l.Lifetime, l.Seed})
 	}
+	enc("stack version", w.r.a.Stack.Version())
 	enc("dimmers", w.r.a.Brightness())
 	if t := s.try.Load(); t != nil {
 		st := t.load()
 		enc("next", st.next)
 		for _, it := range st.items {
 			l := it.layer
-			enc("try", []any{it.key, it.edit, it.set, it.life, it.gone, l.Targets, l.Except, l.Target, l.Effect, l.Preset, l.Params})
+			enc("try", []any{it.key, it.edit, it.set, it.life, it.gone, it.base, l.Targets, l.Except, l.Target, l.Effect, l.Preset, l.Params,
+				l.Seed, l.Revision, l.Created})
 		}
 	}
 	w.u.commands.Lock()
@@ -134,6 +196,14 @@ func (w *world) snapshot() string {
 		enc("step", []any{st.group, st.library, w.u.stepText(st)})
 	}
 	enc("applied", s.applied)
+	for _, st := range s.steps {
+		for _, it := range st.items {
+			enc("item", []any{it.key(), it.putOn, it.off != nil, it.after != nil, len(it.fields), it.contested})
+		}
+	}
+	w.u.sessions.mu.Lock()
+	enc("remembered", []any{len(s.records), s.lowWater})
+	w.u.sessions.mu.Unlock()
 	w.u.commands.Unlock()
 	if v := s.undo.Load(); v != nil && v.text != nil {
 		enc("undo", *v.text)
@@ -199,7 +269,7 @@ func lastReadBeforeWrite(t *testing.T, c newCommand) int {
 		switch op {
 		case "r:" + config.SavedPresetsFileName:
 			n++
-		case "w:" + config.SavedPresetsFileName:
+		case "s:" + config.SavedPresetsFileName, "w:" + config.SavedPresetsFileName:
 			return n
 		}
 	}
@@ -211,7 +281,8 @@ func TestEveryNewCommandIsRefusedWhenLate(t *testing.T) {
 	for _, c := range newCommands {
 		points := []string{"admitted", "the house's locks", "committing"}
 		if c.library {
-			points = []string{"admitted", "the library's lock", "the write's read"}
+			points = []string{"admitted", "the library's lock", "the write's read", "staging the saved file",
+				"staging " + libraryFile, "building the reload"}
 		}
 		for _, point := range points {
 			t.Run(c.name+" at "+point, func(t *testing.T) {
@@ -266,6 +337,17 @@ func TestEveryNewCommandIsRefusedWhenLate(t *testing.T) {
 					w.store.file, w.store.n, w.store.onRead = config.SavedPresetsFileName, readN, late
 					w.store.mu.Unlock()
 					send()
+				case "staging the saved file":
+					w.store.stageHook(config.SavedPresetsFileName, late)
+					send()
+				case "staging " + libraryFile:
+					w.store.stageHook(libraryFile, late)
+					send()
+				case "building the reload":
+					hook := func() { late() }
+					app.ReloadPrepared.Store(&hook)
+					defer app.ReloadPrepared.Store(nil)
+					send()
 				}
 				w.u.clock.skew.Store(0)
 				a.refused(t, "stale")
@@ -284,12 +366,13 @@ type refusalCase struct {
 	prep   func(*world)
 }
 
-func TestEveryRefusalChangesNothing(t *testing.T) {
+// refusals are every refusal of the new commands this test file knows.
+func refusals() []refusalCase {
 	long := strings.Repeat("x", maxLookName+1)
 	place := func(targets ...string) map[string]any {
 		return map[string]any{"targets": append([]string{}, targets...), "except": []string{}}
 	}
-	refusals := []refusalCase{
+	return []refusalCase{
 		{"tryon.start", map[string]any{}, "bad_request", nil},
 		{"tryon.start", map[string]any{"look": "glitter", "pattern": "solid"}, "bad_request", nil},
 		{"tryon.start", map[string]any{"look": "nope"}, "not_found", nil},
@@ -351,7 +434,23 @@ func TestEveryRefusalChangesNothing(t *testing.T) {
 		{"undo", nil, "needs_confirm", func(w *world) {
 			w.r.screen("Other").do("looks.rename", "", map[string]any{"look": "glitter-copy", "name": "Theirs"}).must(w.t)
 		}},
+		// Kinds the first list missed (review 2, N2).
+		{"tryon.start", map[string]any{"look": "glitter", "place": map[string]any{"targets": []string{"porch", "shed-north"}, "except": []string{"shed"}}}, "lights_nothing", nil},
+		{"tryon.change", map[string]any{"item": "t1", "pattern": "nope"}, "not_found", nil},
+		{"tryon.put_on", nil, "bad_request", func(w *world) {
+			// The third look ends before it can go on: Put on fails partway,
+			// after the first two were staged.
+			w.sc.do("tryon.add", "", map[string]any{"look": "glitter", "lifetime": map[string]any{"until": time.Now().Add(-time.Hour)}}).must(w.t)
+		}},
+		{"looks.save", map[string]any{"item": "t1", "name": "Kept"}, "bad_request", func(w *world) { w.store.failStaging(config.SavedPresetsFileName) }},
+		{"looks.rename", map[string]any{"look": "glitter", "name": "Sparkles"}, "bad_request", func(w *world) { w.store.failStaging(libraryFile) }},
+		{"looks.favorite", map[string]any{"look": "glitter", "favorite": true}, "bad_request", func(w *world) { w.store.failStaging(config.SavedPresetsFileName) }},
+		{"undo", nil, "cannot_undo", func(w *world) { w.store.failStaging(config.SavedPresetsFileName) }},
 	}
+}
+
+func TestEveryRefusalChangesNothing(t *testing.T) {
+	refusals := refusals()
 	// Every new command has a refusal here.
 	for _, c := range newCommands {
 		if !slices.ContainsFunc(refusals, func(r refusalCase) bool { return r.name == c.name }) {
@@ -374,6 +473,116 @@ func TestEveryRefusalChangesNothing(t *testing.T) {
 			before := w.snapshot()
 			w.sc.do(rf.name, "", fields).refused(t, rf.code)
 			w.same(rf.name+" refused as "+rf.code, before)
+		})
+	}
+}
+
+// houseText is what the house shows: each look on it, top first, as the
+// engine draws it (its pattern and every setting, expanded), where, and
+// whose.
+func houseText(t *testing.T, r *rig) string {
+	t.Helper()
+	var b strings.Builder
+	eng := r.a.Current().Engine
+	for _, l := range r.a.Stack.List() {
+		effect, params, err := eng.Expand(&l)
+		raw, _ := json.Marshal([]any{l.ID, l.Name, l.Owner, l.Areas(), l.Except, l.Lifetime, effect, params, err == nil})
+		fmt.Fprintf(&b, "%s\n", raw)
+	}
+	return b.String()
+}
+
+// afterwards runs, in w, the events that follow a command in real use,
+// and says what each left:
+//
+//  1. another screen changes the library (a reload);
+//  2. this screen reconnects: what its own topic says;
+//  3. this screen puts its try-on on, if it has one;
+//  4. Glowstack restarts on the same data folder.
+//
+// Each says what the house shows and what the library holds; another
+// screen's own topic must never hold a try-on.
+func afterwards(t *testing.T, w *world) string {
+	t.Helper()
+	var b strings.Builder
+	say := func(what string, v any) {
+		raw, _ := json.Marshal(v)
+		fmt.Fprintf(&b, "%s: %s\n", what, raw)
+	}
+	other := w.r.screen("Other hand")
+	other.do("looks.favorite", "", map[string]any{"look": "glitter", "favorite": true}).must(t)
+	say("1 house", houseText(t, w.r))
+	say("1 library", w.r.a.Current().Config.Presets)
+
+	c := w.r.dial(w.sc.session.Session)
+	m := c.first().Topics.Mine
+	if m == nil {
+		t.Fatal("no mine on a reconnect")
+	}
+	if m.TryOn != nil {
+		for _, l := range m.TryOn.Looks {
+			say("2 trying", []any{l.Item, l.Edit, l.Name, l.Look, l.Pattern, l.Place.Name, l.Settings, l.Lifetime, l.Gone})
+		}
+	}
+	say("2 undo", m.Undo)
+	w.sc.c, w.sc.epoch = c, c.first().Epoch
+
+	if m.TryOn != nil {
+		a := w.sc.do("tryon.put_on", "", nil)
+		say("3 put on", []any{a.status, a.err.Code})
+		say("3 house", houseText(t, w.r))
+	}
+
+	other.c.mu.Lock()
+	for _, st := range other.c.states {
+		if om := st.msg.Topics.Mine; om != nil && om.TryOn != nil {
+			t.Errorf("another screen was sent a try-on: %+v", om.TryOn)
+		}
+	}
+	other.c.mu.Unlock()
+
+	w.r.stop()
+	again := newRig(t, rigOptions{data: w.r.data})
+	say("4 house", houseText(t, again))
+	say("4 library", again.a.Current().Config.Presets)
+	say("4 favorites", again.a.Current().Config.PresetPins)
+	return b.String()
+}
+
+// A refusal leaves nothing behind that a later event could act on: no
+// try-on staged, no save pending, nothing published late. Each refusal is
+// run in one world, and not in a twin; both then go through the same
+// events (afterwards), and must end the same: the lights, the library,
+// this screen's own topic and every other screen never see the refused
+// work.
+func TestARefusalLeavesNothingBehind(t *testing.T) {
+	for _, rf := range refusals() {
+		t.Run(rf.name+" "+rf.code, func(t *testing.T) {
+			run := func(refuse bool) string {
+				w := newWorld(t)
+				if rf.prep != nil {
+					rf.prep(w)
+				}
+				if refuse {
+					fields := map[string]any{}
+					for k, v := range rf.fields {
+						if s, ok := v.(string); ok {
+							v = strings.ReplaceAll(s, "LOOK", w.look)
+						}
+						fields[k] = v
+					}
+					w.sc.do(rf.name, "", fields).refused(t, rf.code)
+				}
+				// A fault armed for the refusal is spent either way.
+				w.store.mu.Lock()
+				w.store.failStage, w.store.onStage = nil, nil
+				w.store.mu.Unlock()
+				return afterwards(t, w)
+			}
+			refused, never := run(true), run(false)
+			if refused != never {
+				t.Fatalf("after the refusal:\n%s\nwithout it:\n%s", refused, never)
+			}
 		})
 	}
 }

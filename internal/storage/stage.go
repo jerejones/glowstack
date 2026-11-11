@@ -135,4 +135,3 @@ func (s *dirStaged) Discard() {
 func (m *Memory) Stage(name string, data []byte) (Staged, error) {
 	return &deferred{st: m, name: name, data: append([]byte(nil), data...)}, nil
 }
-
