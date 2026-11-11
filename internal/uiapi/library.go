@@ -168,9 +168,10 @@ var errNoData = ErrorDetail{Code: "no_data", Text: "Glowstack was started withou
 	Fix: "Start it with --data."}
 
 // libSet makes the look's entry s, at the deadline or not at all, and
-// records its inverse. freeze keeps the looks on the house as they are.
-func (x *run) libSet(id string, before, s libState, freeze bool, what journal.What, text string) *ErrorDetail {
-	if _, err := x.u.libChange(x, id, s, freeze, what, text); err != nil {
+// records its inverse. The looks on the house are left as they are: each
+// owns the look it was given (decision 17).
+func (x *run) libSet(id string, before, s libState, what journal.What, text string) *ErrorDetail {
+	if err := x.u.libChange(x, id, s, what, text); err != nil {
 		if errors.Is(err, errTooLate) {
 			return &errLateAtChange
 		}
@@ -184,14 +185,17 @@ func (x *run) libSet(id string, before, s libState, freeze bool, what journal.Wh
 }
 
 // libChange makes the look id's entry s, with libraryFile written with
-// it, at the command's deadline or not at all (app.SetSavedLook).
-func (u *ui) libChange(x *run, id string, s libState, freeze bool, what journal.What, text string) (*app.ReloadResult, error) {
-	res, err := u.app.SetSavedLook(x.by, app.LibraryChange{ID: id, Look: app.SavedLook{Preset: s.saved, Pinned: s.pinned},
-		Freeze: freeze, What: what, Text: text, Guard: x.guard, Also: map[string][]byte{libraryFile: u.withOriginal(id, s.orig)}})
+// it, at the command's deadline or not at all (app.SetSavedLook). What
+// it tells the listeners is left to the command (x.told), which runs it
+// once the command is recorded as done.
+func (u *ui) libChange(x *run, id string, s libState, what journal.What, text string) error {
+	told, err := u.app.SetSavedLook(x.by, app.LibraryChange{ID: id, Look: app.SavedLook{Preset: s.saved, Pinned: s.pinned},
+		What: what, Text: text, Guard: x.guard, Also: map[string][]byte{libraryFile: u.withOriginal(id, s.orig)}})
 	if err == nil {
 		u.setOriginal(id, s.orig)
+		x.told = told
 	}
-	return res, err
+	return err
 }
 
 // libLook is the look id in the library now, and its entry: false when
@@ -306,7 +310,7 @@ func looksSave(x *run, a any) (CommandReply, *ErrorDetail) {
 	}
 	next := x.changedHere(id, st, config.Preset{Name: name, Effect: effect, Params: params})
 	text := fmt.Sprintf("%s saved %s", x.by.Name(), name)
-	if bad := x.libSet(id, st, next, true, journal.SaveLook, text); bad != nil {
+	if bad := x.libSet(id, st, next, journal.SaveLook, text); bad != nil {
 		return CommandReply{}, bad
 	}
 	return CommandReply{IDs: []string{id}, Look: id, Kept: kept, Text: text + keptText(kept)}, nil
@@ -363,7 +367,7 @@ func looksRename(x *run, a any) (CommandReply, *ErrorDetail) {
 	old := cmpOr(p.Name, names.Humanize(p.ID))
 	p.Name = name
 	text := fmt.Sprintf("%s renamed %s %s", x.by.Name(), old, name)
-	if bad := x.libSet(c.Look, st, x.changedHere(c.Look, st, p), false, journal.SaveLook, text); bad != nil {
+	if bad := x.libSet(c.Look, st, x.changedHere(c.Look, st, p), journal.SaveLook, text); bad != nil {
 		return CommandReply{}, bad
 	}
 	return CommandReply{IDs: []string{c.Look}, Look: c.Look, Text: text}, nil
@@ -392,7 +396,7 @@ func looksDuplicate(x *run, a any) (CommandReply, *ErrorDetail) {
 	next := st
 	next.saved = &dup
 	text := fmt.Sprintf("%s made %s, a copy of %s", x.by.Name(), name, cmpOr(p.Name, names.Humanize(p.ID)))
-	if bad := x.libSet(id, st, next, false, journal.SaveLook, text); bad != nil {
+	if bad := x.libSet(id, st, next, journal.SaveLook, text); bad != nil {
 		return CommandReply{}, bad
 	}
 	return CommandReply{IDs: []string{id}, Look: id, Text: text}, nil
@@ -417,7 +421,7 @@ func looksDelete(x *run, a any) (CommandReply, *ErrorDetail) {
 	}
 	kept := x.u.kept(c.Look)
 	text := fmt.Sprintf("%s deleted %s", x.by.Name(), name)
-	if bad := x.libSet(c.Look, st, libState{}, true, journal.DeleteLook, text); bad != nil {
+	if bad := x.libSet(c.Look, st, libState{}, journal.DeleteLook, text); bad != nil {
 		return CommandReply{}, bad
 	}
 	return CommandReply{IDs: []string{c.Look}, Look: c.Look, Kept: kept, Text: text + keptText(kept)}, nil
@@ -440,7 +444,7 @@ func looksFavorite(x *run, a any) (CommandReply, *ErrorDetail) {
 	if !c.Favorite {
 		what, text = journal.UnpinLook, fmt.Sprintf("%s took %s out of the favorites", x.by.Name(), name)
 	}
-	if bad := x.libSet(c.Look, st, next, false, what, text); bad != nil {
+	if bad := x.libSet(c.Look, st, next, what, text); bad != nil {
 		return CommandReply{}, bad
 	}
 	return CommandReply{IDs: []string{c.Look}, Look: c.Look, Text: text}, nil
@@ -460,7 +464,7 @@ func looksRestore(x *run, a any) (CommandReply, *ErrorDetail) {
 	}
 	kept := x.u.kept(c.Look)
 	text := fmt.Sprintf("%s restored the original %s", x.by.Name(), cmpOr(orig.Name, names.Humanize(orig.ID)))
-	if bad := x.libSet(c.Look, st, libState{pinned: st.pinned}, true, journal.SaveLook, text); bad != nil {
+	if bad := x.libSet(c.Look, st, libState{pinned: st.pinned}, journal.SaveLook, text); bad != nil {
 		return CommandReply{}, bad
 	}
 	return CommandReply{IDs: []string{c.Look}, Look: c.Look, Kept: kept, Text: text + keptText(kept)}, nil
@@ -491,7 +495,7 @@ func libraryUndo(x *run, _ any) (CommandReply, *ErrorDetail) {
 	// A library step is one command's one entry (libSet), so undoing it is
 	// one change, made whole or not at all.
 	it := step.items[0].lib
-	if _, err := x.u.libChange(x, it.id, it.before, true, journal.SaveLook, x.by.Name()+" undid: "+lowerFirst(x.u.itemText(step.items[0]))); err != nil {
+	if err := x.u.libChange(x, it.id, it.before, journal.SaveLook, x.by.Name()+" undid: "+lowerFirst(x.u.itemText(step.items[0]))); err != nil {
 		if errors.Is(err, errTooLate) {
 			return CommandReply{}, &errLateAtChange
 		}

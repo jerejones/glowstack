@@ -14,7 +14,7 @@ import { ToggleButton, ToggleButtonGroup } from 'react-aria-components';
 import { Icon } from './Icon.tsx';
 import { ChipRow } from './Chip.tsx';
 import type { Option } from './Choice.tsx';
-import { defined, demoAttrs, useGated, useSharedReason, type Demo, type Gated } from './control.tsx';
+import { defined, demoAttrs, Guarded, useGated, useSharedReason, type Demo, type Gated } from './control.tsx';
 import styles from './Ladder.module.css';
 import { cx } from '../styles/cx.ts';
 
@@ -28,10 +28,12 @@ export interface LadderProps extends Gated {
 }
 
 export function Ladder({ label, rungs, value, onChange, demo, ...gate }: LadderProps) {
-  const { isDisabled, reason, report } = useGated(gate);
+  const { isDisabled, reason, report, guard } = useGated(gate);
   return (
     <ChipRow label={label} reason={reason}>
+      <Guarded guard={guard}>
       <Rungs label={label} rungs={rungs} value={value} isDisabled={isDisabled} {...defined({ onChange: onChange && report(onChange), demo })} />
+      </Guarded>
     </ChipRow>
   );
 }

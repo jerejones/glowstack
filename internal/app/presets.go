@@ -5,16 +5,19 @@
 package app
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
 	"regexp"
 	"slices"
+	"sync/atomic"
 
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/preset"
+	"github.com/jerejones/glowstack/internal/stack"
 	"github.com/jerejones/glowstack/internal/storage"
 )
 
@@ -234,10 +237,6 @@ func (a *App) SavedLookOf(id string) (SavedLook, error) {
 type LibraryChange struct {
 	ID   string
 	Look SavedLook
-	// Freeze keeps the looks on the house and in previews that show ID
-	// showing it as it was (FreezePreset), so the change never alters the
-	// lights; without it they follow it (a new name).
-	Freeze bool
 	// What and Text are the history's entry for it.
 	What journal.What
 	Text string
@@ -254,18 +253,30 @@ type LibraryChange struct {
 // version set or taken away, a pin set or cleared; a config look hidden
 // by an older delete is shown again when a version is saved.
 //
-// Everything that reads a file, waits or can fail is done first: the
-// saved file read, the new version checked, the whole reload built from
-// the new file without using it, and the new files staged beside the old
-// (written, synced, closed). Then Guard is checked, with the library's
-// lock held. Then only the change is left: one rename puts
-// presets.saved.yaml in place (the moment the change is made), the Also
-// files follow, and the reload is put in use, which reads nothing and
-// cannot fail. Until that rename nothing has changed, and a refusal, a
-// failed check or a failed write leave nothing behind for a later reload
-// to find. A rename that is in place but whose folder could not be synced
-// (storage.ErrNotDurable) is a change made: it is published and logged.
-func (a *App) SetSavedLook(by journal.By, c LibraryChange) (*ReloadResult, error) {
+// It changes the library and nothing else (decision 17). Every look on the
+// house, in the previews and in a try-on owns the look it was given
+// (stack.Layer.Base), so what plays doesn't follow the library: no house
+// lock is taken, nothing is written to state.json, and the engine, the
+// compositor and every pattern's state are left as they are. A look put
+// on from now on is given the new version.
+//
+// First everything that reads a file, waits or can fail: the saved file
+// read and the new version checked under the library's lock, the new
+// library made (config.WithSaved), the files staged beside the old ones
+// (written, synced, closed). Then Guard, checked by the commit just
+// before one rename puts presets.saved.yaml in place, the moment the
+// change is made; then the Also files; then the new library put in use
+// in memory. A refusal, a failed check or a failed write leave nothing
+// behind. A rename that is in place but reports an error (storage.Landed)
+// is a change made, and is published.
+//
+// On success it returns told, which the caller runs once it has recorded
+// the change as made (decision F5a.11): it records the change in the
+// history, which tells the listeners.
+func (a *App) SetSavedLook(by journal.By, c LibraryChange) (told func(), err error) {
+	if a.libraryBlocked != nil {
+		return nil, a.libraryBlocked
+	}
 	id, s := c.ID, c.Look
 	if !presetID.MatchString(id) {
 		return nil, fmt.Errorf("%w: id %q: use letters, digits, '.', '_' and '-'", ErrBadPreset, id)
@@ -305,12 +316,15 @@ func (a *App) SetSavedLook(by journal.By, c LibraryChange) (*ReloadResult, error
 	if err != nil {
 		return nil, err
 	}
-	a.reloadMu.Lock()
-	defer a.reloadMu.Unlock()
-	prepared, err := a.prepareReload(map[string][]byte{config.SavedPresetsFileName: data})
+	// The library as it will be, read back as the loader reads it.
+	saved, err := config.DecodePresetsFile(config.SavedPresetsFileName, data)
 	if err != nil {
 		return nil, err
 	}
+	a.reloadMu.Lock()
+	defer a.reloadMu.Unlock()
+	next := v.Config.WithSaved(saved)
+	warnings := a.checkPresets(View{Config: next, Layout: v.Layout, Mappings: v.Mappings, Palettes: v.Palettes, Engine: v.Engine})
 	staged, err := storage.Stage(a.Store, config.SavedPresetsFileName, data)
 	if err != nil {
 		return nil, err
@@ -325,30 +339,67 @@ func (a *App) SetSavedLook(by journal.By, c LibraryChange) (*ReloadResult, error
 		defer st.Discard()
 		also = append(also, st)
 	}
-	if c.Guard != nil {
-		if err := c.Guard(); err != nil {
-			return nil, err
+	saveStep("staged")
+	// The guard is checked by the commit, just before the rename.
+	var refused error
+	guard := func() error {
+		if c.Guard != nil {
+			refused = c.Guard()
 		}
+		return refused
 	}
-	// The change is made here, or not at all. A write that failed but is
-	// in place is a change made: it is published, so the looks on the
-	// house are kept as they were, and nothing later finds it unrecorded.
-	if err := staged.Commit(); err != nil {
-		if !storage.Landed(a.Store, config.SavedPresetsFileName, data, err) {
+	if err := staged.Commit(guard); err != nil {
+		if refused != nil || !storage.Landed(a.Store, config.SavedPresetsFileName, data, err) {
 			return nil, err
 		}
 		a.Log.Warn("saved a look, but the write reported an error", "file", config.SavedPresetsFileName, "err", err)
 	}
+	saveStep("renamed")
 	for _, st := range also {
-		if err := st.Commit(); err != nil {
+		if err := st.Commit(nil); err != nil {
 			a.Log.Warn("saved a look, but not what goes with it", "err", err)
 		}
 	}
-	var keep []string
-	if c.Freeze {
-		keep = []string{id}
+	a.mu.Lock()
+	a.Config, a.presetWarnings = next, warnings
+	a.mu.Unlock()
+	saveStep("published")
+	return func() {
+		a.Journal.Record(journal.Entry{By: by, What: c.What, IDs: []string{id}, Text: c.Text})
+	}, nil
+}
+
+// SaveStep, when set (tests), is told each step of SetSavedLook as it is
+// passed: "staged" (everything is ready; nothing has changed), "renamed"
+// (the saved file is in place), "published" (the new library is in use).
+// A test stops Glowstack there by copying its data folder.
+var SaveStep atomic.Pointer[func(step string)]
+
+func saveStep(step string) {
+	if hook := SaveStep.Load(); hook != nil {
+		(*hook)(step)
 	}
-	res := prepared.publish(by, keep)
-	a.Journal.Record(journal.Entry{By: by, What: c.What, IDs: []string{id}, Text: c.Text})
-	return res, nil
+}
+
+// Shown is l as the old interfaces (/api/v1, glowctl, the WLED devices,
+// the live map) show it (decision 17): naming its saved look while the
+// library's version of that look is the one the layer owns, and, once the
+// library has moved away from it, as the old program showed a look it
+// kept as it was: its pattern and settings written in, named as the
+// look was. It is how a layer is shown, and changes nothing.
+func (a *App) Shown(l stack.Layer) stack.Layer {
+	if l.Preset == "" || l.Base == nil || l.Base.Preset != l.Preset {
+		return l
+	}
+	if p, ok := a.Current().Config.Preset(l.Preset); ok && sameLook(*baseOf(*p), *l.Base) {
+		return l
+	}
+	params := maps.Clone(l.Base.Params)
+	if params == nil {
+		params = map[string]any{}
+	}
+	maps.Copy(params, l.Params)
+	// As FreezePreset names a look it keeps: by the look's name, else its id.
+	l.Effect, l.Params, l.Preset, l.Name, l.Base = l.Base.Effect, params, "", cmp.Or(l.Base.Name, l.Base.Preset), nil
+	return l
 }

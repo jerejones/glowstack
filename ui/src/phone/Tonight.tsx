@@ -18,7 +18,7 @@
 // and follows them live, whoever made the change. While the topics have
 // not come, the screen is its own shape in gray.
 
-import { lazy, Suspense, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { Suspense, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { lazyRetry } from '../app/lazyRetry.ts';
 import { useLink } from '../api/connection.ts';
 import { act, useUndo } from '../api/client.ts';
@@ -35,7 +35,6 @@ import { Button } from '../kit/Button.tsx';
 import { Card, collapseMs } from '../kit/Card.tsx';
 import { IconButton } from '../kit/IconButton.tsx';
 import { Icon } from '../kit/Icon.tsx';
-import { Tag } from '../kit/Notes.tsx';
 import type { ThumbOf } from '../api/thumbs.ts';
 import { pathTo } from '../app/routes.ts';
 import { clock, WORDS } from '../words.ts';
@@ -53,7 +52,8 @@ import { cx } from '../styles/cx.ts';
 // A card's strip and menu load after the first paint; meanwhile the card shows its still picture.
 const CardStrip = lazyRetry(() => import('./CardControls.tsx').then((m) => ({ default: m.CardStrip })));
 const CardMenu = lazyRetry(() => import('./CardControls.tsx').then((m) => ({ default: m.CardMenu })));
-const ConfirmDialog = lazyRetry(() => import('../kit/Overlays.tsx').then((m) => ({ default: m.ConfirmDialog })));
+// Undo is drawn only once there is something to undo, so it loads then: Tonight is the first load.
+const UndoButton = lazyRetry(() => import('./UndoButton.tsx').then((m) => ({ default: m.UndoButton })));
 
 /** useNow is the time of day, again every 15 s: enough for "9 min left". */
 function useNow(): number {
@@ -182,13 +182,13 @@ function LookCard({ look, of, place, now, stale, acts, leaving }: { look: HouseL
             {left && (
               <>
                 {' '}
-                <Tag>{left}</Tag>
+                <span className={cx(text.m, styles.left)}>{left}</span>
               </>
             )}
             {look.see_through.mode !== 'off' && (
               <>
                 {' '}
-                <Tag tone="cool">See-through</Tag>
+                <span className={cx(text.m, styles.left, styles.seeThrough)}>See-through</span>
               </>
             )}
           </p>
@@ -198,7 +198,7 @@ function LookCard({ look, of, place, now, stale, acts, leaving }: { look: HouseL
         </div>
         {mark.tag && (
           <p className={cx(styles.tagLine)}>
-            <Tag>{tagText({ label: mark.tag })}</Tag>
+            <span className={cx(text.m, styles.left)}>{tagText({ label: mark.tag })}</span>
           </p>
         )}
         {form.kind === 'amber' && (
@@ -241,7 +241,7 @@ function LookLine({ look, of, place, now, stale, acts, leaving }: { look: HouseL
           {mark.tag && (
             <>
               {' '}
-              <Tag>{tagText({ label: mark.tag })}</Tag>
+              <span className={cx(text.m, styles.left)}>{tagText({ label: mark.tag })}</span>
             </>
           )}
         </p>
@@ -292,56 +292,6 @@ function DimmersButton() {
         {WORDS.dimmersPill(percent(house))}
       </Button>
     </span>
-  );
-}
-
-/** UndoButton takes back this screen's newest change; it asks first when someone else changed it since. */
-export function UndoButton() {
-  const undo = useUndo();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [ask, setAsk] = useState<{ text: string; fix: string } | null>(null);
-  if (!undo.text && !undo.restarted) return null;
-  const go = (confirm: boolean) => {
-    setBusy(true);
-    setError(null);
-    setAsk(null);
-    // Settled: the button is busy until the state shows what the undo did.
-    void act('undo', {}, confirm ? { confirm: true } : {}).outcome.then((out) => {
-      setBusy(false);
-      if (out.kind === 'refused' && out.code === 'needs_confirm') setAsk({ text: out.text, fix: out.fix ?? WORDS.undoAnyway });
-      else if (out.kind === 'refused' && out.code !== 'nothing_to_undo') setError(out.fix ? `${out.text} ${out.fix}` : out.text);
-      else if (out.kind === 'unconfirmed') setError(WORDS.undoUnconfirmed);
-    });
-  };
-  return (
-    <div className={cx(styles.undo)}>
-      <Button
-        tone="quiet"
-        size="sm"
-        icon="undo"
-        busy={busy}
-        error={error}
-        changesLights
-        disabled={undo.text ? null : WORDS.restartedUndo}
-        onPress={() => go(false)}
-      >
-        {undo.text ? WORDS.undoWhat(undo.text) : WORDS.nothingToUndo}
-      </Button>
-      {ask && (
-        <Suspense fallback={null}>
-          <ConfirmDialog
-        open={ask !== null}
-        title={WORDS.undoAskTitle}
-        confirm={ask?.fix ?? WORDS.undoAnyway}
-        onConfirm={() => go(true)}
-        onCancel={() => setAsk(null)}
-      >
-        {ask?.text}
-          </ConfirmDialog>
-        </Suspense>
-      )}
-    </div>
   );
 }
 
@@ -451,6 +401,7 @@ function useTakeOff(looks: readonly HouseLook[] | null) {
 }
 
 export function Tonight() {
+  const undo = useUndo();
   const house = useTopic('house');
   const library = useTopic('looks');
   const link = useLink();
@@ -510,7 +461,11 @@ export function Tonight() {
     <div className={cx(styles.screen)}>
       <header className={cx(styles.head)}>
         <Heading className={text.d1}>{WORDS.tonight}</Heading>
-        <UndoButton />
+        {undo.text || undo.restarted ? (
+          <Suspense fallback={null}>
+            <UndoButton />
+          </Suspense>
+        ) : null}
       </header>
       <HouseStage
         shell="phone"

@@ -39,6 +39,7 @@ import { GateRegion } from '../app/LightsGate.tsx';
 import { Button, ButtonRow } from './Button.tsx';
 import { IconButton } from './IconButton.tsx';
 import { Icon, type IconName } from './Icon.tsx';
+import { Guarded, useGated, type Gated } from './control.tsx';
 import styles from './Overlays.module.css';
 import { cx } from '../styles/cx.ts';
 
@@ -51,15 +52,18 @@ export interface MenuAction {
   disabled?: string | undefined;
 }
 
-export function Menu({ label, title, actions, onAction, trigger = 'more' }: { label: string; title?: string; actions: readonly MenuAction[]; onAction: (id: string) => void; trigger?: IconName }) {
+export function Menu({ label, title, actions, onAction, trigger = 'more', ...gate }: Gated & { label: string; title?: string; actions: readonly MenuAction[]; onAction: (id: string) => void; trigger?: IconName }) {
   const disabled = actions.filter((a) => a.disabled).map((a) => a.id);
+  // An action goes through the menu's guard: it needs the permit of the press or key that chose it (control.tsx).
+  const { report, guard } = useGated(gate);
   return (
+    <Guarded guard={guard}>
     <MenuTrigger>
       <IconButton icon={trigger} label={label} filled />
       <Popover className={cx(styles.popover)} placement="bottom end" offset={6}>
         <GateRegion>
           {title && <p className={cx(styles.menuTitle)}>{title}</p>}
-          <AriaMenu className={cx(styles.menu)} aria-label={label} disabledKeys={disabled} onAction={(k) => onAction(String(k))}>
+          <AriaMenu className={cx(styles.menu)} aria-label={label} disabledKeys={disabled} onAction={(k) => report(onAction)(String(k))}>
             {actions.map((a) => (
               <MenuItem key={a.id} id={a.id} className={cx(styles.item)} textValue={a.label}>
                 {a.icon && <Icon name={a.icon} size={18} className={cx(styles.itemIcon)} />}
@@ -73,6 +77,7 @@ export function Menu({ label, title, actions, onAction, trigger = 'more' }: { la
         </GateRegion>
       </Popover>
     </MenuTrigger>
+    </Guarded>
   );
 }
 

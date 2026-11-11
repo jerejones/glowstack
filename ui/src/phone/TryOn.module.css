@@ -229,3 +229,8 @@
   background: linear-gradient(var(--bad-bg), var(--bad-bg)), var(--bg);
   color: var(--t1);
 }
+
+/* The one line that says why the sentence cannot be changed now, at the sentence's inset. */
+.lockWrap > :last-child:not([data-sentence]) {
+  padding: var(--space-8) var(--space-16) 0 var(--space-20);
+}

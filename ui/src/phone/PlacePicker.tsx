@@ -24,7 +24,7 @@
 // The chosen place is the server's, filled with a check. The down arrow
 // closes it and loses nothing.
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { useMine } from '../api/mine.ts';
 import { useTopic } from '../api/useTopic.ts';
@@ -42,9 +42,8 @@ import { IconButton } from '../kit/IconButton.tsx';
 import { ContextLine } from '../kit/Notes.tsx';
 import { TextField } from '../kit/TextField.tsx';
 import { thumbFor } from './Tonight.tsx';
-import { changeTryOn } from './TryOn.tsx';
+import { changeTryOn, useLock } from './lock.ts';
 import { useEdits } from './edits.ts';
-import { frozen, usePutting } from './putting.ts';
 import { WORDS } from '../words.ts';
 import { CONDITION_WORDS, placeRows, placeSub, type PlaceRow } from './places.ts';
 import { useSite } from './useSite.ts';
@@ -71,10 +70,12 @@ export function PlacePicker({ form = 'try', look: lookId }: { form?: PickerForm;
   const house = useTopic('house');
   const library = useTopic('looks');
   const lights = useLights();
-  const put = usePutting();
+  const lock = useLock();
   const edits = useEdits();
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState<string | null>(null);
+  const opened = useRef(false);
+  const chosenRow = useRef<HTMLLIElement | null>(null);
   const [asked, setAsked] = useState<string | null>(null);
   const [moving, setMoving] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
   const look = form === 'try' ? (mine?.tryon?.looks?.[0] ?? null) : null;
@@ -83,10 +84,23 @@ export function PlacePicker({ form = 'try', look: lookId }: { form?: PickerForm;
   const close = () => closeTo(form === 'try' ? pathTo('try') : '');
   const chosen = form !== 'tonight' && subject && (subject.place.targets?.length ?? 0) === 1 && (subject.place.except?.length ?? 0) === 0 ? subject.place.targets?.[0]?.id : null;
   const rows = site ? placeRows(site, house?.looks, query) : [];
+
+  // Reopened on a strip: its place opens and the list scrolls to it, once, on arrival (never on a later update).
+  // The place that holds it with the fewest strips: the nearest, not Everything.
+  const parentOfChosen = chosen?.startsWith('run:')
+    ? (rows.filter((r) => r.strips.some((st) => `run:${st.id}` === chosen)).sort((a, b) => a.strips.length - b.strips.length)[0]?.id ?? null)
+    : null;
+  useEffect(() => {
+    if (opened.current || !subject || rows.length === 0) return;
+    opened.current = true;
+    if (parentOfChosen) setOpen(parentOfChosen);
+    requestAnimationFrame(() => chosenRow.current?.scrollIntoView({ block: 'center' }));
+  }, [subject, rows.length, parentOfChosen]);
   const busy = form === 'try' ? edits.busy('place') : moving.busy;
+  // The try-on's lock (phone/lock.ts) for its form; a change this screen sent, unanswered, for the look's.
   // From Tonight a row only opens a screen: it changes no lights, so it stays live.
   const waiting = useHeld();
-  const why = form === 'tonight' ? null : !lights.live ? lights.reason : form === 'try' && frozen(put) ? WORDS.waitForIt : form === 'look' && waiting ? WORDS.waitForIt : null;
+  const why = form === 'tonight' ? null : !lights.live ? lights.reason : form === 'try' ? lock : waiting ? WORDS.waitForIt : null;
   const error = form === 'try' ? edits.error('place') : moving.error;
 
   const choose = (id: string) => {
@@ -198,14 +212,18 @@ export function PlacePicker({ form = 'try', look: lookId }: { form?: PickerForm;
       ) : (
         <ul className={styles.list} aria-label={WORDS.places}>
           {rows.map((r) => (
-            <li key={r.id}>
+            <li key={r.id} ref={r.id === chosen ? chosenRow : undefined}>
               {row(r.id, r.name, placeSub(r, query.trim() !== ''), r.depth, { r })}
               {open === r.id && (
                 <ul className={styles.strips} aria-label={WORDS.stripsOf(r.name)}>
                   {r.strips.map((s) => {
                     const cond = STRIP_WORDS[s.condition];
                     const sub = cond ? `${cond} · ${WORDS.lights(s.lights)}` : WORDS.lights(s.lights);
-                    return <li key={s.id}>{row(`run:${s.id}`, s.name, sub, 2)}</li>;
+                    return (
+                      <li key={s.id} ref={`run:${s.id}` === chosen ? chosenRow : undefined}>
+                        {row(`run:${s.id}`, s.name, sub, 2)}
+                      </li>
+                    );
                   })}
                 </ul>
               )}

@@ -322,3 +322,15 @@
 .token[data-disabled] .tokenArrow {
   color: var(--dis-text);
 }
+
+/* A typed number's Cancel, which stays usable while the editor is disabled: a share of the button row. */
+.staysLive {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* A wrapper that only carries a mark (data-stays-live): it takes no room. */
+.contents {
+  display: contents;
+}
