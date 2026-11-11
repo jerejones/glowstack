@@ -519,6 +519,8 @@
 .left {
   display: inline-flex;
   align-items: center;
+  /* Its own room on the line, so a tag that wraps under a place's words never sits on them. */
+  margin-block: var(--space-2);
   padding: 1px var(--space-8);
   border-radius: var(--radius-6);
   background: var(--s3);
