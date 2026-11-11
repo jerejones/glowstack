@@ -55,10 +55,12 @@ var commandTable map[string]command
 
 func init() {
 	commandTable = map[string]command{
-		"look.change":   {args: func() any { return &LookChange{} }, run: lookChange},
-		"look.take_off": {args: func() any { return &LookTakeOff{} }, run: lookTakeOff},
-		"quick_light":   {args: func() any { return &QuickLight{} }, run: quickLight},
-		"dimmer.set":    {args: func() any { return &DimmerSet{} }, run: dimmerSet},
+		"look.change":     {args: func() any { return &LookChange{} }, run: lookChange},
+		"look.take_off":   {args: func() any { return &LookTakeOff{} }, run: lookTakeOff},
+		"quick_light":     {args: func() any { return &QuickLight{} }, run: quickLight},
+		"dimmer.set":      {args: func() any { return &DimmerSet{} }, run: dimmerSet},
+		"undo":            {args: func() any { return &struct{}{} }, run: undoRun, screen: true},
+		"conflict.settle": {args: func() any { return &ConflictSettle{} }, run: conflictSettle, screen: true},
 	}
 }
 

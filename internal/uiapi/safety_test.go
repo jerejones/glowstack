@@ -15,7 +15,7 @@ import (
 // uiapi never writes to a controller (plan 3.2, "Safety in code"): it has
 // no HTTP client at all. Its commands change the stack and the dimmers,
 // which reach the lights only as frames; TestALateChangeNeverReachesTheLights
-// watches the fakes.
+// and TestEveryCommandSendsOnlyFrames watch the fakes.
 func TestNoHTTPClient(t *testing.T) {
 	client := regexp.MustCompile(`http\.(Get|Head|Post|PostForm|NewRequest|NewRequestWithContext|DefaultClient|Client\b|DefaultTransport|Transport\b)`)
 	files, _ := filepath.Glob("*.go")

@@ -32,6 +32,7 @@ var Wire = []any{
 	LookChange{},
 	LookTakeOff{},
 	QuickLight{},
+	ConflictSettle{},
 	WatchMessage{},
 	AckMessage{},
 }
@@ -789,6 +790,17 @@ type QuickLight struct {
 	Place string `json:"place"`
 	Color string `json:"color" ts:"'white' | 'dark'"`
 	For   string `json:"for,omitempty"`
+}
+
+// ConflictSettle is conflict.settle: a look this screen changed was then
+// changed elsewhere. Keep "theirs" leaves it so, and takes it out of this
+// screen's undo; "mine" puts it back as this screen left it, a step Undo
+// takes back. undo has no fields: it takes back this screen's newest step,
+// and answers "needs_confirm" first when someone else changed what that
+// step touched (send it again with confirm).
+type ConflictSettle struct {
+	Look string `json:"look"`
+	Keep string `json:"keep" ts:"'theirs' | 'mine'"`
 }
 
 // WatchMessage is what the client sends to choose its topics and frames.

@@ -138,6 +138,11 @@ export interface QuickLight {
   for?: string;
 }
 
+export interface ConflictSettle {
+  look: string;
+  keep: 'theirs' | 'mine';
+}
+
 export interface WatchMessage {
   type: 'watch';
   topics: string[] | null;
