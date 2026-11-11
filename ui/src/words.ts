@@ -49,4 +49,27 @@ export const WORDS = {
   noStripWhy: (id: string) => `“${id}” isn’t a strip on this house. It may have been renamed or removed since the link was made.`,
   noView: 'There’s no such view',
   noViewWhy: (id: string) => `The Workshop has no view called “${id}”.`,
+
+  /** The picture of the house (app/HouseStage.tsx). */
+  house: 'The house',
+  houseLabel: 'The house, drawn from its lights.',
+  houseKeys: 'Arrow keys turn it, Shift and an arrow move it, plus and minus zoom, 0 puts it back.',
+  houseAsOf: (ms: number) => `As it looked at ${clock(ms)}.`,
+  houseLoading: 'Drawing the house…',
+  needsWebGL: 'The picture of the house needs WebGL, which this browser has turned off. Its places are listed here instead.',
+  noPositions: 'This site’s lights have no positions, so there’s no picture of the house. Its places are listed here instead.',
+  houseFailed: 'The picture of the house couldn’t be loaded. Its places are listed here instead.',
+  resetView: 'Reset view',
+  key: 'Key',
+  lights: (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'light' : 'lights'}`,
+  /** The key under the house: one line per state a strip shows. */
+  keys: {
+    lit: 'Lit',
+    off: 'Off',
+    tried_on: 'Not wired yet, tried on',
+    not_wired: 'Not wired yet',
+    repair: 'Needs repair',
+    replace: 'To be replaced',
+    unanswered: 'Not answering',
+  },
 } as const;

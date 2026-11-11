@@ -17,6 +17,7 @@ import { connect } from './api/socket.ts';
 import { store } from './api/store.ts';
 import { App, bootShell } from './app/App.tsx';
 import { startRouter } from './app/router.ts';
+import { houseDiag } from './app/houseDiag.ts';
 
 startRouter(document);
 
@@ -60,6 +61,8 @@ Object.defineProperty(window, 'glowstack', {
     stamp: () => connection.stamp(),
     session: () => store.getSnapshot().session,
     epoch: () => store.getSnapshot().epoch,
+    /** The picture of the house on screen, read only (app/houseDiag.ts), or null. */
+    house: () => houseDiag(),
     /** The frames this screen asked for: null for none. */
     frames: () => feed.asked(),
   }),
