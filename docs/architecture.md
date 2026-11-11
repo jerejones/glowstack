@@ -883,32 +883,35 @@ Numbered by slice, so slices built side by side never collide.
       shows content but has not held still in time, are reported
       incomplete, which fails the run. Rows: `delayed`, `empty`,
       `unsettled`.
-  18. The pixels under a text are read only from pictures that pass a
-      consistency check (C3.1). With every text hidden the window is
-      pictured; then everything the page paints is painted one flat
-      sentinel color (pictures and canvases hidden) and pictured; then
-      hidden again and pictured. A text is read from the last picture
-      only if the sentinel picture is one flat color over every pixel of
-      its words, a color the first did not have there, and the first and
-      last pictures are the same there, pixel for pixel. One that fails
-      is tried again with the next of three sentinels, and after three
-      tries its screen is reported incomplete (which fails the run) and
-      it keeps its style estimate. The check catches a picture that lags
-      behind the page or shows an older state of it; it does not catch a
-      fault that shows the same wrong tile in both hidden pictures (F4c.6,
-      C3.1). For the pictures every running animation is paused where it
-      stands and runs again after, so it is pictured as it was on screen,
-      midway or at its start; transitions are then turned off, so the
-      sentinel starts none. A transition still running when the words
-      are to be pictured would be ended by either, so then nothing is
-      changed: the screen is reported incomplete and its contrast is
-      judged from styles, at the color the transition has reached. On the
-      GPU every page is measured in a browser of its own. Words over a
-      backdrop a script repaints every frame are reported incomplete;
-      white words on a backdrop an animation or a transition is slowly
-      taking from white to black are reported low, at every screen; and
-      the gallery, with its transitions and its pulsing chip, is read
-      clean. Rows: `repainted`, `midAnimation`, `midTransition`,
+  18. Measuring contrast changes nothing a page shows but its words
+      (C3.2): no transition or animation is started, ended, paused,
+      resumed or restarted, whatever state it is in, and each is read as
+      it stands at that moment. The words are hidden and the window is
+      pictured; shown and pictured; hidden and pictured again. A text is
+      read from the last picture only where the pictures followed both
+      changes under its words, a consistency check (C3.1): it catches a
+      picture that lags behind the words, not a fault that keeps the same
+      wrong tile under them while they come and go (F4c.6). One that
+      fails is tried again, up to three times, and then its screen is
+      reported incomplete (which fails the run) and it keeps its style
+      estimate. Words that show in no picture are read only to be
+      reported low: if they read well, the screen is incomplete, unless
+      the window's edge cuts them off, which leaves them unread like
+      words off the window. A transition of the words' own color would be
+      ended by hiding them, so then nothing is changed, the screen is
+      incomplete, and its contrast is judged from styles. White words on
+      a backdrop a transition or an animation is slowly taking from white
+      to black are reported low at every screen, read from the pixels as
+      it stands, and every other state (running, paused, delayed,
+      finished, endless, stopped by reduced motion, on the words' own
+      element) is `ui/e2e/sweep-motion.test.mjs`'s, which also checks that
+      every animation on the page is the same before and after. A
+      backdrop a script repaints every frame is read as it was pictured;
+      words wholly under a layer that takes no pointer events show in no
+      picture, read well, and make the screen incomplete; and the
+      gallery, with its transitions, spinners and pulsing chip, is read
+      clean. On the GPU every page is measured in a browser of its own.
+      Rows: `midAnimation`, `midTransition`, `repainted`, `layeredOver`,
       `cleanGallery`.
 
   Not in the table, so not guaranteed: a text color the browser gives in
@@ -1027,16 +1030,20 @@ Numbered by slice, so slices built side by side never collide.
   - **How much a `clip-path` or a mask hides:** a clip path is reported
     whatever it hides; a mask is not seen at all.
   - **A picture the GPU gets wrong the same way three times.** The
-    consistency check (sentence 18) catches a picture that lags behind the page, or
-    keeps something older, but not a compositor that shows the same
-    wrong tile before and after a sentinel it drew correctly. That was
+    consistency check (sentence 18) catches a picture that lags behind
+    the words, but not a compositor that keeps the same wrong tile under
+    them while they come and go. That was
     seen only with several pages measured at once in one browser, which
     the sweep no longer does (C3.1); a browser given to the sweep from
     elsewhere is not checked for other pages.
   - **A layer drawn over the words that takes no pointer events:** the
     test for something drawn over text hit-tests, so such a layer is not
-    seen as a cover, and its pixels are read as if they were behind the
-    words.
+    seen as a cover. Where it hides the words wholly they show in no
+    picture and the screen is incomplete (sentence 18); where it lets
+    them through, its pixels are read as if they were behind the words.
+  - **A backdrop that changes over time** (an animation, a transition, a
+    script) is read at the moment it is pictured, not at its worst
+    (C3.2).
   - **Text clipped by an ancestor's overflow** rather than its own box.
   - **The contrast of text under an open modal sheet or under something
     drawn over it:** its pixels are not read, and its style estimate is
@@ -1135,7 +1142,8 @@ Numbered by slice, so slices built side by side never collide.
     conditions observed, not shown to be the only ones.
   - Pictures taken in sequence cannot catch it: the stuck tile showed
     the same wrong content in the hidden pictures before and after a
-    sentinel that was drawn correctly over all of it.
+    sentinel that was drawn correctly over all of it (the sentinel was
+    C3's first check, since replaced; C3.2).
 
   So the sweep does two things. It never shares a browser between pages
   measured at once on the GPU: that removes the one condition the fault
@@ -1144,12 +1152,43 @@ Numbered by slice, so slices built side by side never collide.
   consistency check (F4c.2, sentence 18), so a picture that lags or
   keeps an older state is reported incomplete, not read; a fault that
   repeats the same wrong tile in every picture passes the check, and the
-  separate browsers are what keeps that one away. The GL flags and the
+  separate browsers are what keeps that one away. The check uses the
+  words themselves, shown and hidden, since C3.2 allows no other change.
+  The GL flags and the
   backend are C2's and unchanged. In software mode, which has no GPU
   raster and was never wrong here, the pages still share one browser;
   the check is the same in both modes. Not changed here: `shots.sh` still takes several
   pages at once in one browser, and its pictures may show the same stale
   tiles on the GPU.
+- **C3.2. The sweep never changes what a page is showing in order to
+  measure it.** Hiding the words to read what is behind them is the one
+  change allowed, and it starts, ends, pauses, resumes or restarts no
+  transition or animation, whatever state each is in: running, paused,
+  delayed, finished, endless, or stopped by reduced motion. C3's first
+  answer paused animations and turned transitions off for its pictures,
+  which ended a transition the page was showing midway and read the
+  backdrop it was heading for (reviews 1 and 2). Now:
+  - The words' color is overridden (`!important`), which hides an
+    animation of it without touching the animation.
+  - While the texts are marked, their elements' transition durations
+    and delays are 0 s, so hiding or showing the words starts no
+    transition. A duration changes no transition already running, which
+    keeps its own timing. The words are shown again before the
+    durations go back, so that starts none either.
+  - A transition of the words' own color (or fill, shadow or stroke)
+    would be ended by hiding them, so then nothing is changed: the
+    screen is incomplete, judged from styles.
+  - Nothing is held still, so the check uses the words: hidden, shown,
+    hidden (F4c.2, sentence 18). A moving backdrop is read as it stood
+    in the last picture.
+
+  `ui/e2e/sweep-motion.test.mjs` is the test of the rule: for each state,
+  white words that are low only because of what the transition or
+  animation is showing must be reported, and dark ones must not, at 390
+  and 1440 px with and without reduced motion; every animation on the
+  page must be the same object, in the same state, before and after (a
+  paused one at the same time, a running one with the same start). It
+  fails on C3's first answer.
 - **F3b.1. One socket per screen, state and frames on it.** A screen's
   connection is its session (`POST /api/ui/v1/sessions`) and one
   WebSocket (`/api/ui/v1/ws?session=S`): state as text, frames as binary,

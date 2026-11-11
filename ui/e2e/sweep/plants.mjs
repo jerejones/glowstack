@@ -133,17 +133,21 @@ export const PLANTS = {
   cleanGallery: { // C3: a tall gallery of controls in every state, measured beside the other rows; on the GPU its stale tiles read as low contrast before C3
     expect: {}, html: GALLERY,
   },
-  repainted: { // C3: words on a backdrop a script repaints every frame; no two pictures agree, so it is never read from one, and the screen says so
-    expect: { incomplete: EVERYWHERE },
+  repainted: { // C3: words on a backdrop a script repaints every frame, always dark; nothing is held still, so it is read as it was when pictured, and reads well (C3.2)
+    expect: {},
     html: '<p id="paint" style="color: #f0f0f0">Words on a backdrop that never holds still</p><script>let n = 0; (function step() { document.getElementById("paint").style.background = `rgb(0 0 ${n++ % 64})`; requestAnimationFrame(step); })()</script>',
   },
-  midTransition: { // C3 review 1, M1: white words on a backdrop a transition is taking from white to black over ten minutes; at every screen it is still light. The transition cannot be held for the pictures, so the screen is incomplete and the contrast is judged from styles, at the color it has then
-    expect: { contrast: EVERYWHERE, incomplete: EVERYWHERE, motion: REDUCED },
+  midTransition: { // C3 reviews 1 and 2, M1: white words on a backdrop a transition is taking from white to black over ten minutes; at every screen it is still light, and it is read from the pixels as it stands, the transition left running (C3.2; every other state is ui/e2e/sweep-motion.test.mjs)
+    expect: { contrast: EVERYWHERE, motion: REDUCED },
     html: '<style>.dusk { background: #fff; transition: background-color 600s linear; padding: 8px; } .dusk p { margin: 0; color: #fff; }</style><div class="dusk" id="dusk"><p>White words on a backdrop that darkens slowly</p></div><script>setTimeout(() => { document.getElementById("dusk").style.backgroundColor = "#000"; }, 50)</script>',
   },
-  midAnimation: { // C3 review 1, M1: the same, by an animation, which is paused where it stands and read from the pixels
+  midAnimation: { // C3 review 1, M1: the same, by an animation, left running and read from the pixels as it stands
     expect: { contrast: EVERYWHERE, motion: REDUCED },
     html: '<style>@keyframes dusk { from { background: #fff; } to { background: #000; } } .dusk2 { animation: dusk 600s linear forwards; padding: 8px; } .dusk2 p { margin: 0; color: #fff; }</style><div class="dusk2"><p>White words on a backdrop an animation darkens slowly</p></div>',
+  },
+  layeredOver: { // C3: white words wholly under a black layer that takes no pointer events; they show in no picture and what is read reads well, so they are not read, and the screen is incomplete
+    expect: { incomplete: EVERYWHERE },
+    html: '<div style="position: relative"><p style="margin: 0; color: #fff">Words a layer hides</p><div style="position: absolute; inset: 0; background: #000; pointer-events: none"></div></div>',
   },
   calm: { // motion that stops under reduced motion, and light that does not
     expect: {}, html: '<p class="calm">Moving words that stop under reduced motion.</p><div data-light><div class="spin" aria-hidden="true"></div></div>',

@@ -18,7 +18,7 @@
 
 import { availableParallelism } from 'node:os';
 import { launch } from '../launch.mjs';
-import { focusState, hideTexts, inspect, paintSentinel, checkBehind, ready, showTexts, THRESHOLDS as T } from './inspect.mjs';
+import { checkBehind, focusState, hideTexts, inspect, markTexts, ready, showTexts, THRESHOLDS as T } from './inspect.mjs';
 
 /**
  * The widths, as plan 3.5 names them, each a fresh load. The phone widths
@@ -108,73 +108,70 @@ async function settle(page) {
   ]));
 }
 
-/** The sentinel colors, one per round of the check: far from each other, so a text on one has a round in another. */
-export const SENTINELS = Object.freeze(['#ff00ff', '#00ffff', '#ffff00']);
-
 /**
  * judgeContrast decides every text's contrast from what is painted under
- * its words. All the texts inspect() marked are made transparent together
- * and the visible window is screenshotted; then they are painted in a
- * sentinel color and screenshotted, and hidden and screenshotted again.
- * A text is read from the last picture only where the three agree as a
- * current picture must (checkBehind, a consistency check: it catches a
- * picture that lags behind the page or shows an older state, not a fault
- * that repeats the same wrong tile in all three, C3.1); one where they do
- * not is tried again in the next round, with the next sentinel, against
- * the round before's last picture. Each consistent text's color is
- * checked against every pixel its words cover, unrounded. A text still
- * inconsistent after T.checkRounds makes the screen incomplete and keeps
- * its style estimate, and is not read from those pictures. A text that is not read (under an
- * open modal sheet, covered, off the window, or on a page a touch browser
- * shrank to fit) keeps measure.js's style estimate, when it has one. A
- * screenshot of the wrong shape or a failed read is a finding, and the
- * style estimates stand for that screen. A CSS transition still running
- * is not ended to take the pictures: the screen is incomplete instead
- * (hideTexts). Resolves to { low, inconsistent, moving? }.
+ * its words. It changes nothing on the page but the words (C3.2): all the
+ * texts inspect() marked are hidden together and the visible window is
+ * pictured, then shown and pictured, then hidden and pictured again. A
+ * text is read from the last picture only where the three followed both
+ * changes (checkBehind, a consistency check: it catches a picture that
+ * lags behind the words, not a fault that keeps the same wrong tile under
+ * them, C3.1); one where they did not is tried again, up to T.checkRounds
+ * rounds, and then makes the screen incomplete and keeps its style
+ * estimate. Nothing is held still: a backdrop that is moving is read as it
+ * was at that moment. Each consistent text's color is checked against
+ * every pixel its words cover, unrounded. A text that is not read (under
+ * an open modal sheet, covered, off the window, or on a page a touch
+ * browser shrank to fit) keeps measure.js's style estimate, when it has
+ * one. A screenshot of the wrong shape or a failed read is a finding, and
+ * the style estimates stand for that screen. Where a transition on the
+ * words' own color would be ended by hiding them, nothing is changed, the
+ * screen is incomplete and keeps its style estimates (markTexts).
+ * Resolves to { low, inconsistent, moving? }.
  */
-async function judgeContrast(page, texts) {
+export async function judgeContrast(page, texts) {
   const low = [];
   const inconsistent = [];
   const byStyle = (t, why) => {
     if (t.style && t.style.ratio < t.need) low.push({ el: t.el, text: t.text, need: t.need, px: t.px, from: why, ...t.style, ratio: Math.floor(t.style.ratio * 100) / 100 });
   };
   if (!texts.some((t) => t.read)) {
+    await page.evaluate(showTexts);
     for (const t of texts) byStyle(t, 'styles');
     return { low, inconsistent };
   }
   try {
-    const hidden = await page.evaluate(hideTexts);
-    if (hidden.moving) {
-      // A transition still running: the words cannot be pictured without
-      // ending it, so the screen is incomplete and keeps its style estimates.
+    const marked = await page.evaluate(markTexts);
+    if (marked.moving || marked.shrunk || !marked.any) {
       await page.evaluate(showTexts);
       for (const t of texts) byStyle(t, 'styles');
-      return { low, inconsistent, moving: hidden.moving };
+      return { low, inconsistent, ...(marked.moving ? { moving: marked.moving } : {}) };
     }
-    if (hidden.shrunk || !hidden.any) {
-      await page.evaluate(showTexts);
-      for (const t of texts) byStyle(t, 'styles');
-      return { low, inconsistent };
-    }
-    const items = texts.map((t, id) => ({ t, rect: t.read ? hidden.rects[id] : null })).filter((x) => x.rect);
+    const items = texts.map((t, id) => ({ t, rect: t.read ? marked.rects[id] : null })).filter((x) => x.rect);
     const seen = new Map();
     try {
       // Hiding the caret costs a frame, and no text is drawn here anyway.
       const shot = async () => (await page.screenshot({ caret: 'initial', scale: 'css' })).toString('base64');
+      await page.evaluate(hideTexts, true);
       let before = await shot();
       let pending = items;
       for (let round = 0; round < T.checkRounds && pending.length; round++) {
-        const color = SENTINELS[round % SENTINELS.length];
-        await page.evaluate(paintSentinel, color);
-        const sentinel = await shot();
-        await page.evaluate(paintSentinel, null);
+        await page.evaluate(hideTexts, false);
+        const shown = await shot();
+        await page.evaluate(hideTexts, true);
         const after = await shot();
-        const read = await page.evaluate(checkBehind, { before, sentinel, after, width: hidden.width, height: hidden.height, items: pending.map((x) => ({ rect: x.rect, fg: x.t.fg })) });
+        const read = await page.evaluate(checkBehind, { before, shown, after, width: marked.width, height: marked.height, items: pending.map((x) => ({ rect: x.rect, fg: x.t.fg })) });
         if (read.wrong) throw new Error('the screenshot was ' + read.wrong);
         const left = [];
         pending.forEach((x, i) => {
           const r = read.seen[i];
-          if (r && !r.consistent) left.push(x);
+          // Words that never showed are read only to be reported low: a
+          // stuck picture can then only make a false alarm, never a pass.
+          if (r && r.unseen && r.ratio < x.t.need) seen.set(x.t, r);
+          // Words the window's edge cuts off may show in no picture: they
+          // are off the window, and keep their style estimate.
+          else if (r && r.unseen && x.rect.every((f) => f.cut)) seen.set(x.t, null);
+          else if (r && !r.consistent) left.push(x);
           else seen.set(x.t, r);
         });
         pending = left;
@@ -296,15 +293,15 @@ export async function measureLoad(browser, base, route, w, { settings = SETTINGS
       screen.textsRead = screen.texts.filter((t) => t.read).length;
       const judged = await judgeContrast(page, screen.texts);
       screen.contrast = judged.low;
-      // Pixels whose pictures did not agree are never
-      // read; the screen says so, as one that never rendered does.
+      // Pixels whose pictures did not follow the words are never read;
+      // the screen says so, as one that never rendered does.
       if (judged.moving) {
         const n = judged.moving.length;
-        screen.incomplete.push({ why: `${n} transition${n === 1 ? ' was' : 's were'} still running (${judged.moving.slice(0, 3).join(', ')}${n > 3 ? ', …' : ''}), and the pixels under the words cannot be read without ending ${n === 1 ? 'it' : 'them'}; contrast judged from styles` });
+        screen.incomplete.push({ why: `${n} transition${n === 1 ? '' : 's'} of the words' own color (${judged.moving.slice(0, 3).join(', ')}${n > 3 ? ', …' : ''}) would end if the words were hidden, so the pixels under them were not read; contrast judged from styles` });
       }
       if (judged.inconsistent.length) {
         const names = judged.inconsistent.slice(0, 3).map((u) => `\`${u.el}\`${u.text ? ' "' + u.text + '"' : ''}`).join(', ');
-        screen.incomplete.push({ why: `the pixels under ${judged.inconsistent.length} text${judged.inconsistent.length === 1 ? '' : 's'} did not read the same in three pictures after ${T.checkRounds} tries (${names}${judged.inconsistent.length > 3 ? ', …' : ''})` });
+        screen.incomplete.push({ why: `the pixels under ${judged.inconsistent.length} text${judged.inconsistent.length === 1 ? '' : 's'} were not read: the pictures did not follow the words shown and hidden, after ${T.checkRounds} tries (${names}${judged.inconsistent.length > 3 ? ', …' : ''})` });
       }
       delete screen.texts;
       const stops = await walk();

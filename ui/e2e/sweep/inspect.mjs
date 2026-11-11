@@ -77,7 +77,7 @@ export const THRESHOLDS = Object.freeze({
   overlapShare: 0.25, //     and the share of the smaller box it must cover
   readyStableMs: 300, //     ms a page's structure must hold still before it is first measured
   readyCapMs: 8000, //       ms the sweep waits for that before reporting the screen incomplete
-  checkRounds: 3, //         sentinel rounds before a text's pixels count as inconsistent and its screen incomplete
+  checkRounds: 3, //         rounds of pictures before a text's pixels count as inconsistent and its screen incomplete
   // where across a text's box to look for something painted behind it
   behindPoints: Object.freeze([Object.freeze([0.5, 0.5]), Object.freeze([0.1, 0.5]), Object.freeze([0.9, 0.5])]),
 });
@@ -471,41 +471,46 @@ export function focusState() {
 }
 
 /**
- * hideTexts runs in the page: it makes every marked text, and everything
- * in them, transparent, and returns the fragments each one's own words
- * cover (null for one off the window), so one screenshot of the window is
- * what is behind all of them. With the page shrunk by a touch browser to
- * fit (a sideways finding already) the screenshot's pixels no longer line
- * up with the page's, and it returns { shrunk: true } instead.
- *
- * It first pauses every running animation where it stands, so the
- * screenshots checkBehind compares are of one still picture of the page:
- * what is on screen at that moment. showTexts lets them run again. A CSS
- * transition still running cannot be held that way: the sentinel's
- * repaint would replace it, and turning transitions off would end it, so
- * the backdrop pictured would not be the one a person sees. Then nothing
- * is changed and it returns { moving: [what, …] } instead, and the screen
- * is reported incomplete (C3 review 1, M1).
+ * The rule for measuring contrast (C3.2): the sweep never changes what a
+ * page is showing in order to measure it. Hiding the marked words to read
+ * what is behind them is the one change, and it starts, ends, pauses,
+ * resumes or restarts no transition or animation, whatever state each is
+ * in. The words' color is overridden (an override hides an animation of
+ * it without touching the animation), and the marked elements' transition
+ * durations are 0 s while they are marked, so hiding or showing the words
+ * starts no transition; a duration changes no transition already running.
+ * A transition running or paused on the words' own color cannot be hidden
+ * without ending it: then nothing is changed (markTexts says so).
  */
-export function hideTexts() {
+/**
+ * markTexts runs in the page, after inspect() marked the texts. It returns
+ * the fragments each one's own words cover (null for one off the window),
+ * so one screenshot of the window, with all of them hidden, is what is
+ * behind all of them, and makes their transitions instant. With the page
+ * shrunk by a touch browser to fit (a sideways finding already) the
+ * screenshot's pixels no longer line up with the page's, and it returns
+ * { shrunk: true } instead. Where a transition is running, paused or
+ * waiting on a property hiding the words changes (their color, fill,
+ * shadow or stroke), it changes nothing and returns { moving: [what, …] }:
+ * the screen is reported incomplete (C3.2).
+ */
+export function markTexts() {
   if (window.visualViewport && visualViewport.scale < 1) return { shrunk: true };
-  const running = document.getAnimations().filter((a) => a.playState === 'running');
-  const moving = running.filter((a) => typeof CSSTransition !== 'undefined' && a instanceof CSSTransition);
-  if (moving.length) {
-    return {
-      moving: moving.map((a) => {
-        const e = a.effect?.target;
-        const name = e ? e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\s+/)[0] : '') : 'an element';
-        return `${name} (${a.transitionProperty})`;
-      }),
-    };
+  const hiding = /^(all|color|-webkit-text-fill-color|text-shadow|-webkit-text-stroke(-color|-width)?)$/;
+  const marked = (e) => !!e && e.nodeType === 1 && !!e.closest('[data-sweep-behind]');
+  const moving = [];
+  for (const a of document.getAnimations()) {
+    if (typeof CSSTransition === 'undefined' || !(a instanceof CSSTransition) || a.playState === 'finished' || a.playState === 'idle') continue;
+    const target = a.effect?.target;
+    if (!marked(target) || !hiding.test(a.transitionProperty)) continue;
+    const cls = typeof target.className === 'string' && target.className.trim() ? '.' + target.className.trim().split(/\s+/)[0] : '';
+    moving.push(`${target.tagName.toLowerCase()}${target.id ? '#' + target.id : ''}${cls} (${a.transitionProperty}, ${a.playState})`);
   }
-  window.__sweepPaused = running;
-  for (const a of running) a.pause();
-  const style = document.createElement('style');
-  style.id = 'sweep-hide';
-  style.textContent = `[data-sweep-behind], [data-sweep-behind] * { color: transparent !important; -webkit-text-fill-color: transparent !important; text-shadow: none !important; -webkit-text-stroke: 0 !important; } html, html *, html *::before, html *::after { transition: none !important; }`;
-  document.head.append(style);
+  if (moving.length) return { moving };
+  const still = document.createElement('style');
+  still.id = 'sweep-still';
+  still.textContent = '[data-sweep-behind], [data-sweep-behind] *, [data-sweep-behind]::before, [data-sweep-behind]::after, [data-sweep-behind] *::before, [data-sweep-behind] *::after { transition-duration: 0s !important; transition-delay: 0s !important; }';
+  document.head.append(still);
   // Each text's own fragments: one rectangle per line of each of its own
   // text nodes, never one box around them all, so a child element between
   // two of its runs (an inline span with its own background) and the gaps
@@ -519,8 +524,10 @@ export function hideTexts() {
     let l = Math.ceil(x0), t = Math.ceil(y0), r = Math.floor(x1), b = Math.floor(y1);
     if (r <= l) { l = Math.floor((x0 + x1) / 2); r = l + 1; }
     if (b <= t) { t = Math.floor((y0 + y1) / 2); b = t + 1; }
+    // cut: the window's edge cuts this line, so its words may not show.
+    const cut = l < 0 || t < 0 || r > vv.width || b > vv.height;
     l = Math.max(0, l); t = Math.max(0, t); r = Math.min(vv.width, r); b = Math.min(vv.height, b);
-    return r > l && b > t ? { x: l, y: t, width: r - l, height: b - t } : null;
+    return r > l && b > t ? { x: l, y: t, width: r - l, height: b - t, cut } : null;
   };
   const rects = {};
   for (const e of document.querySelectorAll('[data-sweep-behind]')) {
@@ -542,56 +549,56 @@ export function hideTexts() {
 }
 
 /**
- * The sentinel (see checkBehind). paintSentinel runs in the page: with a
- * color, everything the page paints is repainted in that one flat color
- * (every box's background and borders, every word, the root), and
- * pictures, canvases and frames are hidden, so every tile under every
- * text must be drawn again, and a picture of it is that color and nothing
- * else; with null, the page is put back as hideTexts left it. Nothing
- * moves: only paint changes, and no transition runs on the change.
+ * hideTexts runs in the page: with hide, every marked text, and everything
+ * in it, is made transparent; without, it is shown again. Either way the
+ * style is worked out at once, while the marked elements' transitions are
+ * still instant, so neither change starts a transition (C3.2).
  */
-export function paintSentinel(color) {
-  let style = document.getElementById('sweep-sentinel');
-  if (!color) { style?.remove(); return; }
-  if (!style) {
+export function hideTexts(hide) {
+  let style = document.getElementById('sweep-hide');
+  if (hide && !style) {
     style = document.createElement('style');
-    style.id = 'sweep-sentinel';
+    style.id = 'sweep-hide';
+    style.textContent = `[data-sweep-behind], [data-sweep-behind] * { color: transparent !important; -webkit-text-fill-color: transparent !important; text-shadow: none !important; -webkit-text-stroke: 0 !important; }`;
     document.head.append(style);
-  }
-  const c = color;
-  style.textContent = `html, html *, html *::before, html *::after { color: ${c} !important; -webkit-text-fill-color: ${c} !important; background: ${c} !important; border-color: ${c} !important; outline-color: ${c} !important; text-decoration-color: ${c} !important; caret-color: ${c} !important; fill: ${c} !important; stroke: ${c} !important; box-shadow: none !important; text-shadow: none !important; -webkit-text-stroke: 0 !important; transition: none !important; } img, video, canvas, iframe, object, embed, svg image { visibility: hidden !important; }`;
+  } else if (!hide) style?.remove();
+  for (const e of document.querySelectorAll('[data-sweep-behind]')) getComputedStyle(e).color;
 }
 
-/** showTexts runs in the page: it undoes hideTexts, removes every mark, and lets the paused animations run again. */
+/**
+ * showTexts runs in the page: it shows the words, then (with their style
+ * worked out) lets their transitions take their own durations again, and
+ * removes every mark. Nothing it does starts a transition.
+ */
 export function showTexts() {
   document.getElementById('sweep-hide')?.remove();
-  document.getElementById('sweep-sentinel')?.remove();
+  for (const e of document.querySelectorAll('[data-sweep-behind]')) getComputedStyle(e).color;
+  document.getElementById('sweep-still')?.remove();
+  for (const e of document.querySelectorAll('[data-sweep-behind]')) getComputedStyle(e).transitionDuration;
   for (const e of document.querySelectorAll('[data-sweep-behind]')) e.removeAttribute('data-sweep-behind');
-  for (const a of window.__sweepPaused ?? []) if (a.playState === 'paused') a.play();
-  window.__sweepPaused = [];
 }
 
 /**
  * checkBehind runs in the page. It is given three PNGs of the visible
- * window, taken in this order: before (the marked texts hidden), sentinel
- * (everything painted in one flat color, paintSentinel) and after (hidden
- * again); the window's size in CSS pixels; and each text's
- * fragments and color. A screenshot can show a picture of the page older
- * than the last change made to it: on the GPU a tile can show what it
- * held before (docs/architecture.md, C3.1). So a text is read only where
- * the three agree as pictures of the page as it now is would: the
- * sentinel picture one flat color over every pixel of its fragments, a
- * color before does not have there (a filter or an opacity over the words
- * may turn the sentinel into another flat color), and before and after
- * the same there. A picture that lags behind a change, or shows an older
- * state, fails one of those. It is a consistency check, not a guarantee:
- * a fault that shows the same wrong tile in before and after, around a
- * sentinel drawn correctly, passes it; C3.1 says where that was seen and
- * how the sweep avoids it. For each text it returns
- * { consistent: false, why } or the lowest contrast its color has over any
- * pixel of after in its fragments, and that pixel.
+ * window, taken in this order: before (the marked words hidden), shown
+ * (the page as it is) and after (hidden again); the window's size in CSS
+ * pixels; and each text's fragments and color. A screenshot can show a
+ * picture older than the last change made to the page: on the GPU a tile
+ * can show what it held before (docs/architecture.md, C3.1). So a text is
+ * read only where the pictures followed both changes: shown differs from
+ * before and from after somewhere under its words (the words appeared,
+ * then went). It is a consistency check, not a guarantee: a fault that
+ * keeps the same wrong tile under the words while the words themselves
+ * come and go passes it; C3.1 says where that was seen and how the sweep
+ * avoids it. Words that never showed in any of the three (drawn in their
+ * backdrop's own color, or stuck pictures) are returned as unseen, with
+ * the reading, which the caller uses only to report them low. The page is
+ * not held still for the pictures (C3.2), so after is read as the page was
+ * at that moment. For each text it returns { consistent: false, why },
+ * { consistent: false, unseen: true, ratio, … }, or the lowest contrast
+ * its color has over any pixel of after in its fragments, and that pixel.
  */
-export async function checkBehind({ before, sentinel, after, width, height, items }) {
+export async function checkBehind({ before, shown, after, width, height, items }) {
   const decode = async (png) => {
     const img = new Image();
     img.src = 'data:image/png;base64,' + png;
@@ -601,36 +608,37 @@ export async function checkBehind({ before, sentinel, after, width, height, item
     g.drawImage(img, 0, 0);
     return { g, width: img.width, height: img.height };
   };
-  const [b, s, a] = await Promise.all([before, sentinel, after].map(decode));
+  const [b, s, a] = await Promise.all([before, shown, after].map(decode));
   // A picture that is not the window's shape is not the window: say so, never guess.
   for (const p of [b, s, a]) if (Math.abs(p.width / width - p.height / height) > 0.02 || p.width !== a.width || p.height !== a.height) return { wrong: `${p.width} x ${p.height} for a ${Math.round(width)} x ${Math.round(height)} window` };
   const k = a.width / width; // device pixels per CSS pixel
   const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
   const lum = (r, gg, bb) => 0.2126 * f(r) + 0.7152 * f(gg) + 0.0722 * f(bb);
   const hex = (v) => Math.round(v).toString(16).padStart(2, '0');
+  const differ = (p, q, i) => p[i] !== q[i] || p[i + 1] !== q[i + 1] || p[i + 2] !== q[i + 2];
   return { seen: items.map(({ rect: frags, fg }) => {
-    let worst = Infinity, at = null, same = true, flat = true, sc = null;
-    const was = new Set();
+    let worst = Infinity, at = null, appeared = false, went = false;
     for (const rect of frags) {
       const x = Math.floor(rect.x * k), y = Math.floor(rect.y * k);
       const w = Math.max(1, Math.min(a.width - x, Math.round(rect.width * k))), h = Math.max(1, Math.min(a.height - y, Math.round(rect.height * k)));
       const [db, ds, d] = [b, s, a].map((p) => p.g.getImageData(x, y, w, h).data);
       for (let i = 0; i < d.length; i += 4) {
-        if (db[i] !== d[i] || db[i + 1] !== d[i + 1] || db[i + 2] !== d[i + 2]) same = false;
-        sc ??= [ds[i], ds[i + 1], ds[i + 2]];
-        if (ds[i] !== sc[0] || ds[i + 1] !== sc[1] || ds[i + 2] !== sc[2]) flat = false;
-        was.add((db[i] << 16) | (db[i + 1] << 8) | db[i + 2]);
+        if (differ(db, ds, i)) appeared = true;
+        if (differ(ds, d, i)) went = true;
         const r = fg.r * fg.a + d[i] * (1 - fg.a), gg = fg.g * fg.a + d[i + 1] * (1 - fg.a), bb = fg.b * fg.a + d[i + 2] * (1 - fg.a);
         const l1 = lum(r, gg, bb), l2 = lum(d[i], d[i + 1], d[i + 2]);
         const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
         if (ratio < worst) { worst = ratio; at = [d[i], d[i + 1], d[i + 2]]; }
       }
     }
-    // The sentinel is one flat color there (a filter or an opacity over it
-    // may change which), and one the page did not show there before.
-    if (!flat || (sc && was.has((sc[0] << 16) | (sc[1] << 8) | sc[2]))) return { consistent: false, why: 'the sentinel was not drawn under it' };
-    if (!same) return { consistent: false, why: 'it changed between two pictures of the same page' };
+    if (!at) return null;
     // The ratio is returned whole: the caller compares, then rounds to show it.
-    return at ? { consistent: true, ratio: worst, on: '#' + at.map(hex).join(''), color: '#' + [fg.r, fg.g, fg.b].map(hex).join('') } : null;
+    const read = { ratio: worst, on: '#' + at.map(hex).join(''), color: '#' + [fg.r, fg.g, fg.b].map(hex).join('') };
+    if (appeared && went) return { consistent: true, ...read };
+    // Words that never showed in any picture are drawn in their backdrop's
+    // own color, or the pictures are stuck: unseen, the caller reads the
+    // last picture only to report it low, never to pass it.
+    if (!appeared && !went) return { consistent: false, unseen: true, ...read };
+    return { consistent: false, why: !appeared ? 'the words did not appear in the picture of them shown' : 'the words did not go in the picture of them hidden' };
   }) };
 }
