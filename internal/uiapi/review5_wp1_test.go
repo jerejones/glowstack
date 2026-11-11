@@ -13,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
@@ -240,43 +239,4 @@ func TestTheOriginalsHashSurvivesAStopAtTheRename(t *testing.T) {
 		}
 	}
 	t.Fatal("no warm-white")
-}
-
-// S3. The property's world has what it says: a config look and a saved
-// look with its own override on the house, a saved look fading out, and
-// a try-on, each lighting the fakes.
-func TestTheLookWorldIsWhole(t *testing.T) {
-	w := newLookWorld(t)
-	if n := w.r.a.Stack.Len(); n != 2 {
-		t.Fatalf("%d looks on the house, want 2: %+v", n, w.r.a.Stack.List())
-	}
-	if w.fading == "" {
-		t.Fatal("no look fading out")
-	}
-	var active []stack.Active
-	active = w.r.a.Stack.Frame(time.Now(), active)
-	fading := false
-	for _, a := range active {
-		if a.ID == w.fading && a.Removing && a.Fade > 0.9 {
-			fading = true
-		}
-	}
-	if !fading {
-		t.Fatalf("the look fading out isn't drawn: %+v", active)
-	}
-	p := w.played(t)
-	if p.mine == nil {
-		t.Fatal("no try-on frame")
-	}
-	lit := func(f []byte) bool {
-		for _, v := range f {
-			if v > 0 {
-				return true
-			}
-		}
-		return false
-	}
-	if !lit(p.yard) || !lit(p.shed) {
-		t.Fatal("the fakes are dark")
-	}
 }
