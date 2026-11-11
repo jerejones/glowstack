@@ -127,3 +127,71 @@ func TestLibraryUndoNamesTheStepItShowed(t *testing.T) {
 		t.Fatalf("the undo of the step shown: %q", p.Name)
 	}
 }
+
+// R12 (WP1 review 6). The try-on's version covers what Put on would do,
+// not only what the try-on stores: a change on the house that the try-on
+// reads, landing between the shown state and the Put on, is refused; a
+// change it doesn't read may or may not be, and is never wrong.
+func TestTheVersionCoversWhatPutOnReads(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		only   bool
+		change func(r *rig, other *screen, edited, beside string)
+	}{
+		{"another hand changes a value of the look it edits", false, func(r *rig, o *screen, edited, _ string) {
+			o.do("look.change", "", map[string]any{"look": edited, "settings": map[string]any{"color": "#00ff00"}}).must(r.t)
+		}},
+		{"the look it edits leaves the house", false, func(r *rig, o *screen, edited, _ string) {
+			o.do("look.take_off", "", map[string]any{"look": edited}).must(r.t)
+		}},
+		{"a look goes on that only would take off", true, func(r *rig, _ *screen, _, _ string) { r.push("yard", "#0000ff") }},
+		{"a look that only would take off changes", true, func(r *rig, o *screen, _, beside string) {
+			o.do("look.change", "", map[string]any{"look": beside, "settings": map[string]any{"color": "#ffffff"}}).must(r.t)
+		}},
+		{"a look that only would take off leaves", true, func(r *rig, o *screen, _, beside string) {
+			o.do("look.take_off", "", map[string]any{"look": beside}).must(r.t)
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRig(t, rigOptions{})
+			edited := r.push("porch", "#ff0000")
+			beside := r.push("shed", "#ff8800")
+			sc, other := r.screen(""), r.screen("")
+			start := sc.do("tryon.start", "", map[string]any{"edit": edited, "settings": map[string]any{"brightness": 0.5}}).must(t)
+			m := sc.mineAt(start.V, "the try-on shown", func(m *Mine) bool { return m.TryOn != nil })
+			v := m.TryOn.Version
+			c.change(r, other, edited, beside)
+			before := houseLights(t, r)
+			fields := map[string]any{"expect": v}
+			if c.only {
+				fields["only"] = true
+			}
+			sc.do("tryon.put_on", "", fields).refused(t, "changed")
+			if houseLights(t, r) != before {
+				t.Fatal("a refused Put on changed the house")
+			}
+			// The screen is sent the new version with the change, and Put
+			// on naming it works.
+			now := sc.mineAt(0, "the new version", func(m *Mine) bool { return m.TryOn != nil && m.TryOn.Version != v })
+			if c.name == "the look it edits leaves the house" {
+				return // it is gone: Put on is refused for that, rightly
+			}
+			fields["expect"] = now.TryOn.Version
+			sc.do("tryon.put_on", "", fields).must(t)
+		})
+	}
+	// A change the try-on doesn't read (a dimmer) may leave the version as
+	// it is; Put on then puts on exactly what was shown.
+	r := newRig(t, rigOptions{})
+	sc := r.screen("")
+	start := sc.do("tryon.start", "", map[string]any{"look": "warm-white"}).must(t)
+	v := sc.mineAt(start.V, "the try-on shown", func(m *Mine) bool { return m.TryOn != nil }).TryOn.Version
+	sc.do("dimmer.set", "", map[string]any{"zone": "porch", "level": 0.5}).must(t)
+	if a := sc.do("tryon.put_on", "", map[string]any{"expect": v}); a.status == 200 {
+		if l := r.a.Stack.List(); len(l) != 1 || l[0].Preset != "warm-white" {
+			t.Fatalf("put on: %+v", l)
+		}
+	} else {
+		a.refused(t, "changed")
+	}
+}
