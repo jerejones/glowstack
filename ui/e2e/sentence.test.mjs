@@ -50,6 +50,13 @@ const until = async (fn, what, ms = 15_000) => {
   assert.fail(`timed out: ${what}`);
 };
 const later = (ms) => new Promise((ok) => setTimeout(ok, ms));
+/**
+ * live waits until the page's link is live. On a loaded machine the link
+ * can go to Checking for a moment, which disables every control that
+ * changes the lights (and drops a press made then, as it should); each
+ * step here waits for it, as a person would wait for the control.
+ */
+const live = (page) => page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true', null, { timeout: 30_000 });
 
 /** clean takes every look off and waits until none is left (a look taken off fades). */
 async function clean() {
@@ -77,7 +84,7 @@ async function open() {
     if (/\/do\/tryon\.change$/.test(r.url())) changes.push(r.postDataJSON());
   });
   await page.goto(`${gs.url}/v2/try?look=quiet-blue&on=shed-ridge`, { waitUntil: 'load' });
-  await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true', null, { timeout: 20_000 });
+  await live(page);
   await page.locator('[data-part="place"][data-place="shed-ridge"]').waitFor();
   return {
     ctx, page, changes,
@@ -135,7 +142,7 @@ const putOnButton = (page) => page.getByRole('button', { name: /^(Put on the hou
 
 /** pressPutOn presses Put on and returns the sentence shown at that moment. */
 async function pressPutOn(page) {
-  await until(async () => await putOnButton(page).isEnabled(), 'Put on can be pressed');
+  await until(async () => { await live(page); return await putOnButton(page).isEnabled(); }, 'Put on can be pressed');
   const atPress = await shown(page);
   assert.deepEqual(atPress, await held(page), 'at the press, the sentence shown is the server\'s try-on');
   await putOnButton(page).click();
@@ -149,6 +156,7 @@ const PARTS = {
   bright: {
     control: (page) => page.getByRole('slider', { name: /^Brightness of/ }),
     change: async (page) => {
+      await live(page);
       await page.getByRole('slider', { name: /^Brightness of/ }).focus();
       await page.keyboard.press('Home');
     },
@@ -157,8 +165,10 @@ const PARTS = {
   time: {
     control: (page) => page.getByRole('button', { name: /until I take it off/ }),
     change: async (page) => {
+      await live(page);
       await page.getByRole('button', { name: /until I take it off/ }).click();
       await page.waitForURL(/\/try\/time$/);
+      await live(page);
       await page.getByRole('radio', { name: /^10 minutes/ }).or(page.getByRole('button', { name: /^10 minutes/ })).first().click();
       await page.waitForURL(/\/try$/);
     },
@@ -167,8 +177,10 @@ const PARTS = {
   place: {
     control: (page) => page.getByRole('button', { name: /^Shed ridge/ }),
     change: async (page) => {
+      await live(page);
       await page.getByRole('button', { name: /^Shed ridge/ }).click();
       await page.waitForURL(/\/try\/place$/);
+      await live(page);
       await page.getByRole('button', { name: /^Tower\b/ }).first().click();
       await page.getByRole('button', { name: 'Close' }).first().click();
       await page.waitForURL(/\/try$/);
@@ -178,6 +190,7 @@ const PARTS = {
   look: {
     control: (page) => page.getByRole('button', { name: /^Quiet blue/ }),
     change: async (page) => {
+      await live(page);
       await page.getByRole('button', { name: /^Quiet blue/ }).click();
       await page.waitForURL(/\/looks$/);
       await page.getByRole('link', { name: /^Try on Signal amber/ }).click();
