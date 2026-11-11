@@ -541,6 +541,9 @@ func tryOnPutOn(x *run, a any) (CommandReply, *ErrorDetail) {
 	c := a.(*TryOnPutOn)
 	u := x.u
 	t := x.s.try.Load()
+	if t == nil {
+		return CommandReply{}, &errNoTryOn // never had one: no version to name
+	}
 	// The version the screen showed first: a try-on cleared since is
 	// changed, not one it never had.
 	st := u.synced(t, t.load(), x.h.Stack.List())
