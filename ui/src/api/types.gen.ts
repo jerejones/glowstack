@@ -337,6 +337,7 @@ export interface Topics {
   looks?: Library;
   presence?: Presence;
   power?: Power;
+  calibration?: CalibrationTopic;
 }
 
 export interface Change {

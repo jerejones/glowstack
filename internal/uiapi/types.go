@@ -454,6 +454,8 @@ type Topics struct {
 	Looks    *Library    `json:"looks,omitempty"`
 	Presence *Presence   `json:"presence,omitempty"`
 	Power    *Power      `json:"power,omitempty"`
+	// Calibration is sent only to a screen that watches it.
+	Calibration *CalibrationTopic `json:"calibration,omitempty"`
 }
 
 // Change is one change someone made: to the house, a dimmer or the

@@ -831,7 +831,12 @@ func (m *Manager) confirm(o Op, opts ConfirmOptions) error {
 		m.advance(t)
 		return nil
 	}
-	if err := m.saveStep(o, done, func(ms *measurements) error { return write(ms) }); err != nil {
+	// A dry run first says what it will do (and refuses bad input before
+	// anything is checked or written).
+	if err := write(loaded(m.view.Config)); err != nil {
+		return err
+	}
+	if err := m.saveStep(o, done, write); err != nil {
 		return err
 	}
 	m.message = what

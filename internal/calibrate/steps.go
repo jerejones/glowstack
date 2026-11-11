@@ -49,10 +49,12 @@ type step struct {
 func flat(ms *measurements) map[string]any {
 	out := map[string]any{}
 	for _, a := range ms.Anchors {
-		out["anchor\x00"+a.Run+"\x00"+a.Node] = config.AnchorOverride{Run: a.Run, Node: a.Node, Index: a.Index, Source: a.Source, Pixels: a.Pixels}
+		// Pixels (the run's count when measured) is bookkeeping, left out:
+		// a value written back is recorded at the count of the day.
+		out["anchor\x00"+a.Run+"\x00"+a.Node] = config.AnchorOverride{Run: a.Run, Node: a.Node, Index: a.Index, Source: cmpOr(a.Source, config.SourceMeasured)}
 	}
 	for _, e := range ms.Ends {
-		out["end\x00"+e.Run] = config.EndOverride{Run: e.Run, FirstIndex: cloneInt(e.FirstIndex), LastIndex: cloneInt(e.LastIndex), Pixels: e.Pixels}
+		out["end\x00"+e.Run] = config.EndOverride{Run: e.Run, FirstIndex: cloneInt(e.FirstIndex), LastIndex: cloneInt(e.LastIndex)}
 	}
 	for _, g := range ms.Gaps {
 		a, b := min(g.From, g.To), max(g.From, g.To)
@@ -60,7 +62,7 @@ func flat(ms *measurements) map[string]any {
 	}
 	dead := map[string][]config.Dead{}
 	for _, d := range ms.Dead {
-		dead[d.Controller] = append(dead[d.Controller], config.Dead{Controller: d.Controller, Run: d.Run, Pixels: d.Pixels, Indices: d.Indices})
+		dead[d.Controller] = append(dead[d.Controller], config.Dead{Controller: d.Controller, Indices: d.Indices})
 	}
 	for c, ds := range dead {
 		slices.SortFunc(ds, func(a, b config.Dead) int { return cmp.Compare(a.Indices[0], b.Indices[0]) })
@@ -288,3 +290,5 @@ func lowerFirst(s string) string {
 	}
 	return strings.ToLower(s[:1]) + s[1:]
 }
+
+func cmpOr(a, b string) string { return cmp.Or(a, b) }
