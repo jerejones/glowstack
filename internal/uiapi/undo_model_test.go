@@ -149,14 +149,17 @@ func (m *model) add(who, group string, it *mItem) {
 		if j := slices.IndexFunc(st.items, func(x *mItem) bool { return x.look == it.look }); j >= 0 {
 			x := st.items[j]
 			maps.Copy(x.foot, it.foot)
-			switch {
-			case it.off:
+			// The group keeps the earliest before of each thing: the
+			// first take-off's snapshot and key; each value's first
+			// before, or, if set after that take-off, its value then.
+			if it.off && !x.off {
 				x.off, x.offLook, x.key = true, it.offLook, it.key
-			case x.look >= 0:
-				x.off = false // changed: it is on again
 			}
 			for f, v := range it.before {
 				if _, ok := x.before[f]; !ok {
+					if x.off && x.look >= 0 {
+						v = x.offLook.get(f)
+					}
 					x.before[f] = v
 				}
 			}
@@ -807,7 +810,6 @@ func (w *modelWorld) oracle(seq []mop, i int, grouped bool, got string) string {
 	want := maps.Clone(before)
 	type lookStep struct {
 		first      int  // the step's first entry on the look
-		tookOff    int  // the step's last take-off of it, -1 for none
 		offFirst   int  // its first take-off, -1 for none
 		wasOn      bool // on before the step first touched it
 		fieldFirst map[string]int
@@ -827,12 +829,11 @@ func (w *modelWorld) oracle(seq []mop, i int, grouped bool, got string) string {
 		ls := touched[e.k]
 		if ls == nil {
 			was, _ := upTo(n)
-			ls = &lookStep{first: n, tookOff: -1, offFirst: -1, wasOn: on(was[thing{e.k, "on"}]), fieldFirst: map[string]int{}}
+			ls = &lookStep{first: n, offFirst: -1, wasOn: on(was[thing{e.k, "on"}]), fieldFirst: map[string]int{}}
 			touched[e.k] = ls
 		}
 		switch {
 		case e.thing == "on" && e.value == false:
-			ls.tookOff = n
 			if ls.offFirst < 0 {
 				ls.offFirst = n
 			}
@@ -873,10 +874,10 @@ func (w *modelWorld) oracle(seq []mop, i int, grouped bool, got string) string {
 		switch {
 		case !ls.wasOn:
 			want[o] = false // the step put it on
-		case ls.tookOff >= 0 && !on(before[o]):
-			// Back on, as it was when taken off, with the step's values put
-			// back.
-			held, _ := upTo(ls.tookOff)
+		case ls.offFirst >= 0 && !on(before[o]):
+			// Back on, as it was when the step first took it off, with the
+			// step's values put back.
+			held, _ := upTo(ls.offFirst)
 			want[o] = true
 			for _, f := range []string{"color", "bright"} {
 				want[thing{k, f}] = held[thing{k, f}]
@@ -885,6 +886,9 @@ func (w *modelWorld) oracle(seq []mop, i int, grouped bool, got string) string {
 		}
 		if on(want[o]) && ls.wasOn {
 			for f, n := range ls.fieldFirst {
+				if ls.offFirst >= 0 && ls.offFirst < n {
+					n = ls.offFirst // first set after the step took it off: as it was then
+				}
 				was, _ := upTo(n)
 				want[thing{k, f}] = was[thing{k, f}]
 			}
@@ -1078,6 +1082,10 @@ func TestUndoCounterexamples(t *testing.T) {
 		// Review 10, N10: two screens' take-offs undone in either order.
 		{"N10", []mop{"A off L1", "B off L2", "A undo", "B undo"}},
 		{"N10 B first", []mop{"A off L1", "B off L2", "B undo", "A undo"}},
+		// Review 12, R17: a group's take-off, the API's restore, the
+		// group's edit, B's take-off: confirmed, the look is put back as
+		// before the group.
+		{"R17", []mop{"API mark", "A off L1 @g", "API restore", "A bright L1 @g", "B off L1", "A undo", "A undo!"}},
 		// Review 9: put on and taken off in one group, put back by the API,
 		// confirmed: taken off, as before the step.
 		{"put on, off, restored", []mop{"A quick @g", "API mark", "A off Q @g", "API restore", "A undo", "A undo!"}},

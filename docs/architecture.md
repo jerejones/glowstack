@@ -1558,7 +1558,13 @@ Numbered by slice, so slices built side by side never collide.
   left it. A session's commands with the same `group` are one step,
   however they interleave with others (the step then counts as the
   newest); a step keeps how each thing was before the group and how it is
-  now. A session keeps 20 steps (plan decision 9). Each step has an id,
+  now. A group keeps the earliest "before" of each thing it touches, and
+  nothing a later command of the group does removes it: a look put on
+  stays put on; a look taken off keeps its first take-off's snapshot and
+  order key, however often someone puts it back and the group edits or
+  takes it off again; a value keeps its first before (one first set
+  after the group took the look off takes it from that snapshot); a
+  dimmer keeps its first level (review 12, R17). A session keeps 20 steps (plan decision 9). Each step has an id,
   kept while it lives and never used twice within a boot; every reply
   gives the newest step's text (`undo`) and id (`undo_step`). `undo
   {step}` names the step the screen showed (decision 19): if the newest
