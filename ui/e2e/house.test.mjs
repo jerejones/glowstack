@@ -298,6 +298,7 @@ async function grayShapes(page, png) {
 
 test('a glowctl push shows within two frames', { skip }, async () => {
   const { ctx, page } = await open(lit, PHONE);
+  let layer = null;
   try {
     // A working strip that is dark now: the tower's first leg.
     const strip = site.strips.find((s) => s.zone === 'tower' && s.condition === 'working');
@@ -305,19 +306,24 @@ test('a glowctl push shows within two frames', { skip }, async () => {
     const probe = mid(strip);
     assert.deepEqual(await diag(page, (d, p) => d.colorAt(p), probe), [0, 0, 0]);
     await diag(page, (d, p) => d.probe(p), probe);
-    const t0 = Date.now() / 1000;
-    glowctl(lit.url, 'push', strip.place, 'solid', 'color="#ff8000"', 'fade_in=0');
-    const t1 = Date.now() / 1000;
+    // Everything up to here came before the push.
+    const baseline = (await diag(page, (d) => d.frames())).at(-1)?.seq ?? -1;
+    const out = glowctl(lit.url, 'push', strip.place, 'solid', 'color="#ff8000"', 'fade_in=0');
+    layer = /pushed layer (\S+):/.exec(out)?.[1] ?? null;
+    assert.ok(layer, `glowctl said which layer: ${out}`);
+    // When the server put it on, by its own clock, which also stamps every frame.
+    const { layers } = JSON.parse(glowctl(lit.url, '--json', 'layers'));
+    const created = Date.parse(layers.find((l) => l.id === layer).created) / 1000;
     await page.waitForFunction((p) => Math.max(...window.glowstack.house().colorAt(p)) > 100, probe, { timeout: 10_000 });
-    const frames = await diag(page, (d) => d.frames());
     const shows = (f) => f.probe && Math.max(...f.probe) > 100;
-    assert.equal(frames.filter((f) => f.time < t0 && shows(f)).length, 0, 'not lit before the push');
-    const after = frames.filter((f) => f.time >= t1);
-    const first = after.findIndex(shows);
-    assert.ok(first >= 0 && first <= 1, `lit in frame ${first + 1} after the push returned: ${JSON.stringify(after.slice(0, 4))}`);
-    glowctl(lit.url, 'rm', '--all', '--owner', 'cli');
-    glowctl(lit.url, 'push', 'shed', 'northern-veil');
+    const frames = await diag(page, (d) => d.frames());
+    assert.equal(frames.filter((f) => f.seq <= baseline && shows(f)).length, 0, 'not lit before the push');
+    // The frames made once the look was on (it may show before glowctl returned): lit in the first or second.
+    const since = frames.filter((f) => f.seq > baseline && f.time >= created);
+    const first = since.findIndex(shows);
+    assert.ok(first >= 0 && first <= 1, `lit in frame ${first + 1} after the look went on: ${JSON.stringify(since.slice(0, 4))}`);
   } finally {
+    if (layer) glowctl(lit.url, 'rm', layer);
     await ctx.close();
   }
 });
