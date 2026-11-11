@@ -6,6 +6,7 @@ package render
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -383,5 +384,44 @@ func TestReachIsChecked(t *testing.T) {
 		if err := checkSchema(tc.params, true); (err == nil) != tc.ok {
 			t.Errorf("%s: %v", tc.name, err)
 		}
+	}
+}
+
+// Sole names the layer that alone set a pixel: on top and covering it, at
+// full opacity and fade. Where a layer at part opacity or fading shows on
+// top, layers mix and no layer is named; Gains is what they were scaled by.
+func TestSole(t *testing.T) {
+	l, m := tenPixels(t)
+	layers := []*Layer{
+		layer(t, l, m, ids(0, 1), &recorder{c: red}, false, map[string]any{"opacity": 0.5}),
+		layer(t, l, m, ids(8, 8), &recorder{c: red}, false, nil),
+		layer(t, l, m, ids(2, 4), &recorder{c: red}, false, nil),
+		layer(t, l, m, ids(0, 6), &recorder{c: blue}, false, nil),
+	}
+	layers[0].ID, layers[1].ID, layers[2].ID, layers[3].ID = "glass", "fading", "red", "blue"
+	layers[1].Fade = 0.5
+	c := NewCompositor(10)
+	c.Master = 0.5
+	c.Render(frame, layers, NewBuffer(10))
+	sole := make([]int32, 10)
+	got := c.Sole(sole)
+	var names []string
+	for _, L := range got {
+		names = append(names, L.ID)
+	}
+	if strings.Join(names, ",") != "glass,fading,red,blue" {
+		t.Fatalf("layers %v", names)
+	}
+	want := []int32{-1, -1, 2, 2, 2, 3, 3, -1, -1, -1}
+	if !slices.Equal(sole, want) {
+		t.Errorf("sole = %v, want %v", sole, want)
+	}
+	gains := make([]float32, 10)
+	c.Gains(gains)
+	c.Gain = make([]float32, 10)
+	c.Gain[3] = 0.5
+	c.Gains(gains)
+	if gains[0] != 0 || gains[3] != 0.25 {
+		t.Errorf("gains %v", gains)
 	}
 }

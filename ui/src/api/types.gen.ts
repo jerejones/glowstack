@@ -32,6 +32,81 @@ export interface Site {
   geometry_version: string;
 }
 
+export interface SessionRequest {
+  device: string;
+  name: string;
+  resume?: string;
+}
+
+export interface SessionReply {
+  session: string;
+  screen: string;
+  boot: string;
+  resumed: boolean;
+}
+
+export interface StateMessage {
+  type: 'state';
+  v: number;
+  gen: number;
+  epoch: number;
+  first?: boolean;
+  session?: string;
+  screen?: string;
+  topics: Topics;
+  changes: Change[] | null;
+}
+
+export interface WatchingMessage {
+  type: 'watching';
+  gen: number;
+  topics: string[] | null;
+  fps: number;
+  show: 'mine' | 'house';
+  count: number;
+  ranges: [number, number][] | null;
+  unknown: string[] | null;
+}
+
+export interface PingMessage {
+  type: 'ping';
+  n: number;
+}
+
+export interface PongMessage {
+  type: 'pong';
+  n: number;
+  at: number;
+}
+
+export interface Freshness {
+  n: number;
+  at: number;
+  ago: number;
+}
+
+export interface CheckRequest {
+  session: string;
+  epoch: number;
+  fresh: Freshness;
+}
+
+export interface CheckReply {
+  ok: boolean;
+  deadline: number;
+}
+
+export interface WatchMessage {
+  type: 'watch';
+  topics: string[] | null;
+  frames: FrameWatch | null;
+}
+
+export interface AckMessage {
+  type: 'ack';
+  frame: number;
+}
+
 export interface ErrorDetail {
   code: string;
   text: string;
@@ -146,6 +221,31 @@ export interface Scene {
   auto_rotate?: boolean;
 }
 
+export interface Topics {
+  server?: ServerInfo;
+  house?: House;
+  strips?: Strips;
+  dimmers?: Dimmers;
+  looks?: Library;
+  presence?: Presence;
+  power?: Power;
+}
+
+export interface Change {
+  v: number;
+  at: string;
+  by: Source;
+  what: string;
+  ids: string[] | null;
+  text: string;
+}
+
+export interface FrameWatch {
+  fps: number;
+  show: 'mine' | 'house';
+  areas: string[] | null;
+}
+
 export interface Rung {
   place: string;
   name: string;
@@ -186,4 +286,138 @@ export interface Plan {
   view_box: [number, number, number, number];
   scale: number;
   z: number;
+}
+
+export interface House {
+  looks: HouseLook[] | null;
+}
+
+export interface Strips {
+  gen: number;
+  strips: StripState[] | null;
+}
+
+export interface Dimmers {
+  house: Dimmer;
+  zones: ZoneDimmer[] | null;
+}
+
+export interface Library {
+  looks: LibraryLook[] | null;
+}
+
+export interface Presence {
+  screens: ScreenInfo[] | null;
+  others: Active[] | null;
+}
+
+export interface Power {
+  looks: LookPower[] | null;
+  controllers: ControllerPower[] | null;
+}
+
+export interface Source {
+  kind: 'screen' | 'automation' | 'cli' | 'api' | 'schedule' | 'timer' | 'calibration' | 'system';
+  label: string;
+  screen?: string;
+}
+
+export interface HouseLook {
+  id: string;
+  name: string;
+  look: string;
+  pattern: string;
+  place: Where;
+  travel: string;
+  brightness: number;
+  settings: Record<string, unknown> | null;
+  until: string | null;
+  owner: string;
+  device?: string;
+  started: string;
+  changed_by: Source | null;
+  changed_at: string | null;
+}
+
+export interface StripState {
+  id: string;
+  condition: 'working' | 'not_wired' | 'repair' | 'replace';
+  answers: boolean | null;
+  sending: boolean;
+}
+
+export interface Dimmer {
+  level: number;
+  by: Source | null;
+  at: string | null;
+}
+
+export interface ZoneDimmer {
+  zone: string;
+  name: string;
+  level: number;
+  by: Source | null;
+  at: string | null;
+}
+
+export interface LibraryLook {
+  id: string;
+  name: string;
+  pattern: string;
+  show?: boolean;
+  favorite: boolean;
+  source: 'config' | 'saved';
+  shadows?: boolean;
+  travel: string;
+  thumb: string;
+}
+
+export interface ScreenInfo {
+  screen: string;
+  label: string;
+  device: string;
+}
+
+export interface Active {
+  by: Source;
+  at: string;
+}
+
+export interface LookPower {
+  id: string;
+  delivered: number;
+  held: Held | null;
+}
+
+export interface ControllerPower {
+  controller: string;
+  scale: number;
+  at_limit: number[] | null;
+}
+
+export interface Where {
+  targets: PlaceRef[] | null;
+  except: PlaceRef[] | null;
+  name: string;
+  spans: [number, number][] | null;
+  lights: number;
+}
+
+export interface Held {
+  lights: number;
+  shows: number;
+  by: PowerLimit[] | null;
+  reason: 'supply' | 'output';
+  text: string;
+}
+
+export interface PlaceRef {
+  id: string;
+  name: string;
+  listed: boolean;
+}
+
+export interface PowerLimit {
+  controller: string;
+  output: number;
 }

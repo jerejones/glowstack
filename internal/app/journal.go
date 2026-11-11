@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/jerejones/glowstack/internal/journal"
+	"github.com/jerejones/glowstack/internal/layout"
 	"github.com/jerejones/glowstack/internal/names"
 	"github.com/jerejones/glowstack/internal/stack"
 )
@@ -112,17 +113,46 @@ func cmpName(name, id string) string {
 // PlaceName is where a layer is, in words: "Porch", "Porch and Yard",
 // "Shed, Porch and Yard", "Shed, except Shed north". A place taken off
 // that is one of its places is left out of both lists ("Shed" for shed,
-// yard and porch less yard and porch), unless that leaves none.
-func PlaceName(l stack.Layer) string {
+// yard and porch less yard and porch), unless that leaves none. Each place
+// is named by PlaceWord.
+func (a *App) PlaceName(l stack.Layer) string {
 	on, off := placeLists(l)
 	if len(on) == 0 {
 		on, off = l.Areas(), nil
 	}
-	text := sayList(on)
+	text := a.sayList(on)
 	if len(off) > 0 {
-		text += ", except " + sayList(off)
+		text += ", except " + a.sayList(off)
 	}
 	return text
+}
+
+// PlaceWord is one place id as a person reads it, the way the site
+// document (internal/uiapi) names its places and strips: the whole house
+// is "Everything" (the "all" target, or an area with every light), a
+// zone's own area is the zone's name, a strip's own id ("run:<strip>") or
+// a controller's is its name, and any other area is its id in words. A
+// person never reads an id.
+func (a *App) PlaceWord(id string) string {
+	v := a.Current()
+	if id == layout.AreaAll {
+		return "Everything"
+	}
+	for _, prefix := range []string{layout.AreaRunPrefix, layout.AreaControllerPrefix} {
+		if rest, ok := strings.CutPrefix(id, prefix); ok {
+			return names.Run(rest)
+		}
+	}
+	all, _ := v.Layout.Area(layout.AreaAll)
+	if ar, ok := v.Layout.Area(id); ok && len(ar.Pixels) > 0 && slices.Equal(ar.Pixels, all.Pixels) {
+		return "Everything"
+	}
+	for _, z := range v.Config.Zones {
+		if z.Area == id {
+			return names.Zone(z.ID, z.Device.Name)
+		}
+	}
+	return names.Humanize(id)
 }
 
 // placeChangeText says an edit that changed only a look's place as what it
@@ -150,11 +180,11 @@ func (a *App) placeChangeText(by journal.By, was, now stack.Layer) (string, bool
 	look := a.LookName(now)
 	switch {
 	case len(added) > 0 && len(removed) > 0:
-		return fmt.Sprintf("%s put %s on %s and took it off %s", by.Name(), look, sayList(added), sayList(removed)), true
+		return fmt.Sprintf("%s put %s on %s and took it off %s", by.Name(), look, a.sayList(added), a.sayList(removed)), true
 	case len(added) > 0:
-		return fmt.Sprintf("%s put %s on %s as well", by.Name(), look, sayList(added)), true
+		return fmt.Sprintf("%s put %s on %s as well", by.Name(), look, a.sayList(added)), true
 	case len(removed) > 0:
-		return fmt.Sprintf("%s took %s off %s", by.Name(), look, sayList(removed)), true
+		return fmt.Sprintf("%s took %s off %s", by.Name(), look, a.sayList(removed)), true
 	}
 	return "", false
 }
@@ -168,10 +198,10 @@ func placeLists(l stack.Layer) (on, off []string) {
 }
 
 // sayList is ids as names: "A", "A and B", "A, B and C".
-func sayList(ids []string) string {
+func (a *App) sayList(ids []string) string {
 	out := make([]string, len(ids))
 	for i, id := range ids {
-		out[i] = names.Humanize(id)
+		out[i] = a.PlaceWord(id)
 	}
 	if len(out) < 2 {
 		return strings.Join(out, "")
@@ -184,12 +214,12 @@ func (a *App) stackText(by journal.By, what journal.What, ls []stack.Layer) stri
 	who := by.Name()
 	looks := make([]string, len(ls))
 	for i, l := range ls {
-		looks[i] = a.LookName(l) + " on " + PlaceName(l)
+		looks[i] = a.LookName(l) + " on " + a.PlaceName(l)
 	}
 	list := strings.Join(looks, ", ")
 	one := func(verb, prep string) string {
 		if len(ls) == 1 {
-			return fmt.Sprintf("%s %s %s %s %s", who, verb, a.LookName(ls[0]), prep, PlaceName(ls[0]))
+			return fmt.Sprintf("%s %s %s %s %s", who, verb, a.LookName(ls[0]), prep, a.PlaceName(ls[0]))
 		}
 		return fmt.Sprintf("%s %s %s", who, verb, list)
 	}

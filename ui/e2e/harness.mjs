@@ -14,6 +14,7 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { cpSync, mkdtempSync, rmSync } from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -87,7 +88,7 @@ export async function startGlowstack(site = SITE, { bin } = {}) {
     process.off('exit', orphan);
     rmSync(tmp, { recursive: true, force: true });
   };
-  return { url, stop, log: () => log };
+  return { url, stop, log: () => log, pid: child.pid };
 }
 
 let builtCtl;
@@ -128,10 +129,78 @@ export async function proxy(target, prefix) {
     upstream.on('error', (e) => res.writeHead(502).end(String(e)));
     req.pipe(upstream);
   });
+  // WebSockets: the upgrade is passed through as bytes, with the Host the
+  // browser sent, as a reverse proxy does (the server checks Origin
+  // against it).
+  const tunnels = new Set();
+  let frozen = false;
+  let holding = false;
+  let upDead = false; // page-to-server dropped
+  let held = []; // server-to-page chunks kept while holding: [to, bytes]
+  let delayMs = 0;
+  server.on('upgrade', (req, socket, head) => {
+    if (!req.url.startsWith(prefix + '/')) {
+      socket.end('HTTP/1.1 404 Not Found\r\n\r\n');
+      return;
+    }
+    const up = net.connect(Number(to.port), to.hostname, () => {
+      let head0 = `${req.method} ${req.url.slice(prefix.length)} HTTP/1.1\r\n`;
+      for (let i = 0; i < req.rawHeaders.length; i += 2) head0 += `${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}\r\n`;
+      up.write(head0 + '\r\n');
+      if (head.length) up.write(head);
+      // Bytes pass unless the proxy is frozen: then they are dropped, and
+      // neither side is closed or told (a link that went silent). While
+      // holding, what the server sends is kept, in order, for release.
+      // With a delay, each chunk goes that much later, in order.
+      const pass = (from, to, down) => from.on('data', (b) => {
+        if (frozen || (!down && upDead)) return;
+        if (down && holding) { held.push([to, b]); return; }
+        if (delayMs) { setTimeout(() => { if (!to.destroyed) to.write(b); }, delayMs); return; }
+        to.write(b);
+      });
+      pass(socket, up, false);
+      pass(up, socket, true);
+    });
+    const pair = { socket, up };
+    tunnels.add(pair);
+    const end = () => { tunnels.delete(pair); socket.destroy(); up.destroy(); };
+    socket.on('error', end).on('close', end);
+    up.on('error', end).on('close', end);
+  });
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
   return {
     url: `http://127.0.0.1:${server.address().port}`,
-    close: () => new Promise((ok) => { server.closeAllConnections(); server.close(ok); }),
+    /** freeze passes nothing more through its sockets, and closes nothing; thaw undoes it. */
+    freeze: () => { frozen = true; },
+    thaw: () => { frozen = false; },
+    /** hold keeps what the server sends, in order, without passing it on. */
+    hold: () => { holding = true; },
+    /** dropUp drops what the page sends from now on, and closes nothing. */
+    dropUp: () => { upDead = true; },
+    /** held is what hold has kept, as text (a server's WebSocket frames are not masked). */
+    held: () => Buffer.concat(held.map(([, b]) => b)).toString('latin1'),
+    /**
+     * release passes nothing new either way from now on (the link is
+     * dead) and delivers what was held, in order, one chunk every
+     * intervalMs: a backlog draining after the outage began.
+     */
+    release: (intervalMs) => {
+      frozen = true;
+      holding = false;
+      const queue = held;
+      held = [];
+      queue.forEach(([to, b], i) => setTimeout(() => { if (!to.destroyed) to.write(b); }, (i + 1) * intervalMs));
+      return queue.length;
+    },
+    /** delay passes every chunk ms later, each way. */
+    delay: (ms) => { delayMs = ms; },
+    /** cut drops every socket through the proxy at once, with no close frame. */
+    cut: () => { for (const t of tunnels) { t.socket.destroy(); t.up.destroy(); } },
+    close: () => new Promise((ok) => {
+      for (const t of tunnels) { t.socket.destroy(); t.up.destroy(); }
+      server.closeAllConnections();
+      server.close(ok);
+    }),
   };
 }
 
@@ -153,9 +222,55 @@ export function watch(page) {
   const requests = [];
   const errors = [];
   page.on('request', (r) => requests.push(r.url()));
+  // A socket's URL is ws: or wss:; it is checked as the page's http: or https:.
+  page.on('websocket', (ws) => requests.push(ws.url().replace(/^ws/, 'http')));
   page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
   page.on('pageerror', (e) => errors.push('uncaught: ' + e.message));
   page.on('requestfailed', (r) => errors.push('failed: ' + r.url() + ' ' + (r.failure()?.errorText ?? '')));
   page.on('response', (r) => { if (r.status() >= 400) errors.push(`http ${r.status()}: ${r.url()}`); });
   return { requests, errors };
+}
+
+/**
+ * socketSwitch puts the page's socket under the test's hand, for a context
+ * (call it before the page loads): while up, the socket goes through to
+ * Glowstack unchanged; down() closes every open one and refuses new ones,
+ * as a lost link does; up() lets them through again. It also records what
+ * the server's first state message said on each socket (session, screen,
+ * epoch) and every text message the page sent.
+ */
+export async function socketSwitch(ctx) {
+  let isUp = true;
+  const open = new Set();
+  const firsts = [];
+  const sent = [];
+  await ctx.routeWebSocket(/\/api\/ui\/v1\/ws\?/, (ws) => {
+    if (!isUp) {
+      ws.close({ code: 1001, reason: 'down' });
+      return;
+    }
+    const server = ws.connectToServer();
+    open.add(ws);
+    ws.onClose(() => open.delete(ws));
+    ws.onMessage((m) => {
+      if (typeof m === 'string') sent.push(JSON.parse(m));
+      server.send(m);
+    });
+    server.onMessage((m) => {
+      if (typeof m === 'string') {
+        const msg = JSON.parse(m);
+        if (msg.type === 'state' && msg.first) firsts.push({ session: msg.session, screen: msg.screen, epoch: msg.epoch });
+      }
+      ws.send(m);
+    });
+  });
+  return {
+    firsts,
+    sent,
+    down: async () => {
+      isUp = false;
+      await Promise.all([...open].map((ws) => ws.close({ code: 1001, reason: 'down' })));
+    },
+    up: () => { isUp = true; },
+  };
 }
