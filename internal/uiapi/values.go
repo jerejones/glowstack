@@ -9,7 +9,6 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"sync/atomic"
 
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/journal"
@@ -30,11 +29,18 @@ import (
 //
 //	name/<place id>      the name given here, "" for none
 //	group/<group id>     a group's places, nil for no group
-//	order/<kind>/<place> where a place is among those it moves among (a
-//	                     zone among the zones, a group among the groups,
-//	                     a place among its zone's): the place it comes
-//	                     just before, "" for last, orderGone for not
-//	                     among them (a group deleted)
+//	order/zone, order/group, order/place/<zones>
+//	                     an order, whole: the zones', the groups', or one
+//	                     zone's places' (place ids, every one there, in
+//	                     order). A step keeps the order as it was before
+//	                     its first change of it; undo puts that order back
+//	                     whole, so a group of moves undone leaves the order
+//	                     exactly as it was before the step, as a look's
+//	                     order key does for the stack (decision 18,
+//	                     addendum; WP12 review 6, M1). Unasked, nobody
+//	                     else has touched it since; confirmed, it is put
+//	                     back over what is there, and a place that came
+//	                     since keeps its place after the rest.
 //	mark/<controller>    the "expected to be off" mark
 //
 // The things (footprints, and what a change touches; placesThings):
@@ -55,20 +61,51 @@ type valueItem struct {
 	before, after any
 	// things are its footprint (marks.go).
 	things []string
-	// at is when it was last set (valueClock): undo puts positions back
-	// newest first.
-	at uint64
 	// text says what undoing it does ("Rename Rail back to Porch rail");
 	// "" for a value another item of the step speaks for.
 	text string
 }
 
-// orderGone is the position of a place not among its kind (a group
-// deleted).
-const orderGone = "\x00gone"
+// orderKey is the key of the order a place moves in: the zones', the
+// groups', or the places' of its zone.
+func (x *run) orderKey(kind, place string) string {
+	switch kind {
+	case kindZone:
+		return "order/zone"
+	case kindGroup:
+		return "order/group"
+	}
+	return "order/" + strings.TrimPrefix(x.u.orderThing(x.site(), kindPlace, place), "order:")
+}
 
-// orderKey is the key of a place's position among its kind.
-func orderKey(kind, place string) string { return "order/" + kind + "/" + place }
+// orderMembers are the places an order key orders, in their order now.
+func (x *run) orderMembers(key string) (kind string, ids []string) {
+	switch key {
+	case "order/zone":
+		zs := x.site().Zones
+		if len(zs) == 0 {
+			return kindZone, nil
+		}
+		return kindZone, x.members(kindZone, zs[0].Place)
+	case "order/group":
+		return kindGroup, x.members(kindGroup, "")
+	}
+	scope := "order:" + strings.TrimPrefix(key, "order/")
+	s := x.site()
+	for _, p := range s.Places {
+		// A place that moves among its zone's places (not a zone's own
+		// place, whose siblings are the zones).
+		if p.Zone != "" || p.Everything || len(p.Partial) > 0 {
+			continue
+		}
+		if x.u.orderThing(s, kindPlace, p.ID) == scope {
+			if _, bad := siblingIDs(s, p.ID); bad == nil {
+				return kindPlace, x.members(kindPlace, p.ID)
+			}
+		}
+	}
+	return kindPlace, nil
+}
 
 // members are the places of a kind, as place ids, in their order under
 // what this command has staged. self is one of them, to find a place's
@@ -150,15 +187,8 @@ func (x *run) valueOf(key string) any {
 		}
 		return []string(nil)
 	case "order":
-		kind, place, _ := strings.Cut(id, "/")
-		m := x.members(kind, place)
-		switch i := slices.Index(m, place); {
-		case i < 0:
-			return orderGone
-		case i < len(m)-1:
-			return m[i+1]
-		}
-		return ""
+		_, ids := x.orderMembers(key)
+		return ids
 	}
 	return nil
 }
@@ -195,32 +225,30 @@ func (x *run) setValueOf(key string, v any) {
 		switch {
 		case places == nil && i >= 0:
 			p.Groups = slices.Delete(p.Groups, i, i+1)
+			p.Order.Groups = slices.DeleteFunc(p.Order.Groups, func(g string) bool { return g == id })
 		case places != nil && i >= 0:
 			p.Groups[i].Places = slices.Clone(places)
 		case places != nil:
 			p.Groups = append(p.Groups, config.PlaceGroup{ID: id, Places: slices.Clone(places)})
 		}
 	case "order":
-		// Only this place moves: out of its kind's order, and back in just
-		// before the place it was before, or last. The rest keep theirs.
-		okind, place, _ := strings.Cut(id, "/")
-		all := x.members(okind, place)
-		if okind == kindGroup && v.(string) != orderGone && !slices.Contains(all, place) {
-			break // a group that is not there has no position to put back
+		// The order whole, as it was: every place in it that is still
+		// there, in that order, then any that came since, as they are.
+		okind, now := x.orderMembers(key)
+		want := slices.DeleteFunc(slices.Clone(v.([]string)), func(id string) bool { return !slices.Contains(now, id) })
+		for _, id := range now {
+			if !slices.Contains(want, id) {
+				want = append(want, id)
+			}
 		}
-		m := slices.DeleteFunc(all, func(v string) bool { return v == place })
-		switch succ := v.(string); {
-		case succ == orderGone:
-			p.Order.Groups = slices.DeleteFunc(p.Order.Groups, func(v string) bool { return v == place })
-		case slices.Contains(m, succ):
-			m = slices.Insert(m, slices.Index(m, succ), place)
-		default:
-			m = append(m, place)
+		setOrder(&p, okind, want, x.site())
+		x.places = &p
+		for _, i := range want {
+			if !slices.Contains(x.placesIDs, i) {
+				x.placesIDs = append(x.placesIDs, i)
+			}
 		}
-		if v.(string) != orderGone {
-			setOrder(&p, okind, m, x.site())
-		}
-		id = place
+		return
 	}
 	x.places = &p
 	ids := []string{id}
@@ -243,15 +271,12 @@ func (x *run) change(key string, v any, text string) bool {
 	return true
 }
 
-// valueClock orders the values commands set, for undo.
-var valueClock atomic.Uint64
-
 // recordValue records, for undo, a value the command set (by change, or
 // as a side effect of its staging: a new group's place among the groups).
 func (x *run) recordValue(key string, before, after any, text string) {
 	if !sameValue(before, after) {
 		x.undo = append(x.undo, undoItem{value: &valueItem{key: key, before: before, after: after, text: text,
-			things: x.footprint(key, before, after), at: valueClock.Add(1)}})
+			things: x.footprint(key, before, after)}})
 	}
 }
 
@@ -270,12 +295,7 @@ func (x *run) footprint(key string, before, after any) []string {
 		}
 		return []string{"group:" + id, "group:" + id + "/places"}
 	case "order":
-		okind, place, _ := strings.Cut(id, "/")
-		things := []string{x.u.orderThing(x.site(), okind, place)}
-		if okind == kindGroup {
-			things = append(things, "group:"+place)
-		}
-		return things
+		return []string{"order:" + id}
 	case "mark":
 		return []string{"mark:" + id}
 	}
@@ -331,88 +351,129 @@ func (u *ui) watchPlaces(by journal.By, was, now config.Places) {
 	}
 }
 
-// placesThings are the things that differ between two overlays, and what
-// to say of them.
+// placesView is an overlay as whole values: each place's name, each
+// group's places, each order as the sequence a screen sees (the zones',
+// the groups', each zone's places'), and the marks. Two overlays differ
+// in a thing exactly when their views do, whatever in the file made the
+// difference (the order of the groups' records counts for the groups'
+// order).
+type placesView struct {
+	names  map[string]string
+	groups map[string][]string
+	orders map[string][]string // by thing: order:zone, order:group, order:place/<zones>
+	marks  map[string]bool
+}
+
+func (u *ui) placesView(p config.Places) placesView {
+	v := placesView{names: maps.Clone(p.Names), groups: map[string][]string{}, orders: map[string][]string{}, marks: map[string]bool{}}
+	if v.names == nil {
+		v.names = map[string]string{}
+	}
+	for _, g := range p.Groups {
+		v.groups[g.ID] = slices.Clone(g.Places)
+	}
+	for _, c := range p.ExpectedOff {
+		v.marks[c] = true
+	}
+	cfg := u.app.Current().Config
+	s := u.gens.get(u.app).site
+	sorted := func(ids []string, list []string, key func(string) string) []string {
+		out := slices.Clone(ids)
+		slices.SortStableFunc(out, func(a, b string) int { return config.Rank(list, key(a)) - config.Rank(list, key(b)) })
+		return out
+	}
+	same := func(id string) string { return id }
+	// The zones, by zone id, in the config's order then the overlay's.
+	var zones []string
+	for _, z := range cfg.Zones {
+		zones = append(zones, z.ID)
+	}
+	v.orders["order:zone"] = sorted(zones, p.Order.Zones, same)
+	// The groups: made here, in the records' order; then the config's.
+	var groups []string
+	for _, g := range p.Groups {
+		groups = append(groups, g.ID)
+	}
+	for _, g := range s.Groups {
+		if g.Config {
+			groups = append(groups, g.ID)
+		}
+	}
+	v.orders["order:group"] = sorted(groups, p.Order.Groups, same)
+	// Each zone's places, in the config's order then the overlay's.
+	byScope := map[string][]string{}
+	for _, a := range cfg.Areas {
+		if _, bad := siblingIDs(s, a.ID); bad != nil {
+			continue
+		}
+		if p, _, _ := findPlace(s, a.ID); p == nil || p.Zone != "" || p.Everything {
+			continue
+		}
+		scope := u.orderThing(s, kindPlace, a.ID)
+		byScope[scope] = append(byScope[scope], a.ID)
+	}
+	for scope, ids := range byScope {
+		v.orders[scope] = sorted(ids, p.Order.Places, same)
+	}
+	return v
+}
+
+// placesThings are the things that differ between two overlays, compared
+// as whole values (placesView), and what to say of them.
 func (u *ui) placesThings(was, now config.Places) ([]string, string) {
+	a, b := u.placesView(was), u.placesView(now)
 	var things []string
 	said := map[string]bool{}
-	say := func(s string) { said[s] = true }
-	ids := func(a, b map[string]string) []string {
-		out := slices.Collect(maps.Keys(a))
-		for k := range b {
+	keys := func(x, y map[string][]string) []string {
+		out := slices.Collect(maps.Keys(x))
+		for k := range y {
 			out = append(out, k)
 		}
 		slices.Sort(out)
 		return slices.Compact(out)
 	}
-	for _, id := range ids(was.Names, now.Names) {
-		if was.Names[id] != now.Names[id] {
+	names := slices.Collect(maps.Keys(a.names))
+	for k := range b.names {
+		names = append(names, k)
+	}
+	slices.Sort(names)
+	for _, id := range slices.Compact(names) {
+		if a.names[id] != b.names[id] {
 			things = append(things, "name:"+id, "group:"+id+"/name")
-			say("renamed " + u.app.PlaceWord(id))
+			said["renamed "+u.app.PlaceWord(id)] = true
 		}
 	}
-	groups := map[string]bool{}
-	for _, g := range append(slices.Clone(was.Groups), now.Groups...) {
-		groups[g.ID] = true
-	}
-	for _, id := range slices.Sorted(maps.Keys(groups)) {
-		a, b := was.Group(id), now.Group(id)
+	for _, id := range keys(a.groups, b.groups) {
+		x, inA := a.groups[id]
+		y, inB := b.groups[id]
 		switch {
-		case (a == nil) != (b == nil):
+		case inA != inB:
 			things = append(things, "group:"+id, "group:"+id+"/*", "order:group")
-			if b == nil {
-				say("deleted a group")
+			if inB {
+				said["made a group"] = true
 			} else {
-				say("made a group")
+				said["deleted a group"] = true
 			}
-		case a != nil && !slices.Equal(a.Places, b.Places):
+		case !slices.Equal(x, y):
 			things = append(things, "group:"+id+"/places")
-			say("changed a group")
+			said["changed a group"] = true
 		}
 	}
-	if !slices.Equal(was.Order.Zones, now.Order.Zones) {
-		things = append(things, "order:zone")
-		say("moved a zone")
-	}
-	if !slices.Equal(was.Order.Groups, now.Order.Groups) {
-		things = append(things, "order:group")
-		say("moved a group")
-	}
-	if !slices.Equal(was.Order.Places, now.Order.Places) {
-		// By the order each zone's places are in: a move in one zone is
-		// not a move in another.
-		s := u.gens.get(u.app).site
-		in := func(list []string, scope string) []string {
-			var out []string
-			for _, id := range list {
-				if u.orderThing(s, kindPlace, id) == scope {
-					out = append(out, id)
-				}
-			}
-			return out
-		}
-		scopes := map[string]bool{}
-		for _, id := range append(slices.Clone(was.Order.Places), now.Order.Places...) {
-			scopes[u.orderThing(s, kindPlace, id)] = true
-		}
-		for _, scope := range slices.Sorted(maps.Keys(scopes)) {
-			if !slices.Equal(in(was.Order.Places, scope), in(now.Order.Places, scope)) {
-				things = append(things, scope)
-				say("moved a place")
-			}
+	for _, thing := range keys(a.orders, b.orders) {
+		if !slices.Equal(a.orders[thing], b.orders[thing]) {
+			things = append(things, thing)
+			said["changed an order"] = true
 		}
 	}
-	marks := map[string]bool{}
-	for _, c := range was.ExpectedOff {
-		marks[c] = !marks[c]
+	marks := slices.Collect(maps.Keys(a.marks))
+	for c := range b.marks {
+		marks = append(marks, c)
 	}
-	for _, c := range now.ExpectedOff {
-		marks[c] = !marks[c]
-	}
-	for _, c := range slices.Sorted(maps.Keys(marks)) {
-		if marks[c] {
+	slices.Sort(marks)
+	for _, c := range slices.Compact(marks) {
+		if a.marks[c] != b.marks[c] {
 			things = append(things, "mark:"+c)
-			say("changed the mark on " + u.controllerName(c))
+			said["changed the mark on "+u.controllerName(c)] = true
 		}
 	}
 	return things, joinAnd(slices.Sorted(maps.Keys(said)))

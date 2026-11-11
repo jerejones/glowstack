@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -275,8 +274,10 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		x.mine = x.by
 		if u.sessions.takeDropped(s) {
 			// Evicted and back: its marks were let go, so its steps can no
-			// longer tell what changed since; they go too.
+			// longer tell what changed since; they go too, and its new
+			// ones are marked again.
 			s.steps = nil
+			u.marks.revive(s)
 		}
 		if req.Group != "" {
 			x.by.Step = req.Group
@@ -321,12 +322,6 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 			}
 		}()
 		x.h = h
-		var order []string // the looks on before the command, bottom first
-		if x.s != nil {
-			for _, l := range slices.Backward(h.Stack.List()) {
-				order = append(order, l.ID)
-			}
-		}
 		out, said = cmd.run(x, args)
 		if said != nil {
 			return errRefused
@@ -343,7 +338,7 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 				steps = x.after(steps)
 			}
 			if !x.noUndo {
-				steps = u.addStep(x.mine, steps, req.Group, x.undo, order)
+				steps = u.addStep(x.mine, x.s, steps, req.Group, x.undo)
 			}
 			out.Undo, out.UndoStep = u.stepsText(steps)
 			marksOff, marksOn = changedMarks(x.s.steps, steps)

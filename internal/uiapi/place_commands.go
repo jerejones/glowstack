@@ -256,11 +256,7 @@ func placeMove(x *run, a any) (CommandReply, *ErrorDetail) {
 		where = "before " + x.u.app.PlaceWord(c.Before)
 	}
 	text := fmt.Sprintf("%s moved %s %s", x.by.Name(), name, where)
-	succ := ""
-	if i := slices.Index(order, c.Place); i+1 < len(order) {
-		succ = order[i+1]
-	}
-	x.change(orderKey(kind, c.Place), succ, "Move "+name+" back")
+	x.change(x.orderKey(kind, c.Place), order, "Move "+name+" back")
 	x.placesText = text
 	return CommandReply{IDs: []string{c.Place}, Text: text}, nil
 }
@@ -293,13 +289,13 @@ func placeGroup(x *run, a any) (CommandReply, *ErrorDetail) {
 	if made {
 		id, verb, undo = x.newGroupID(name), "made the group", "Delete the group "+name
 	}
-	gone := x.valueOf(orderKey(kindGroup, id))
+	order := x.valueOf("order/group")
 	changed := x.change("group/"+id, places, undo)
 	if made {
-		// Its place among the groups is a value it set, so its footprint
-		// covers the groups' order: undoing the making asks first if
-		// another screen moved it or the groups around it (marks.go).
-		x.recordValue(orderKey(kindGroup, id), gone, x.valueOf(orderKey(kindGroup, id)), "")
+		// The groups' order is a value it set (it adds the group, last),
+		// so its footprint covers that order: undoing the making asks
+		// first if another screen moved a group since (marks.go).
+		x.recordValue("order/group", order, x.valueOf("order/group"), "")
 	}
 	if x.change("name/"+id, name, cmpIf(!changed, undo)) || changed {
 		words := make([]string, len(places))
@@ -409,9 +405,10 @@ func placeUngroup(x *run, a any) (CommandReply, *ErrorDetail) {
 	if g.Config {
 		return CommandReply{}, &ErrorDetail{Code: "from_config", Text: "It comes from the config files, so it is deleted there."}
 	}
-	x.change(orderKey(kindGroup, c.Group), orderGone, "") // where it was, while it is there
+	order := x.valueOf("order/group") // with the group where it was
 	x.change("group/"+c.Group, []string(nil), "Bring back the group "+g.Name)
 	x.change("name/"+c.Group, "", "")
+	x.recordValue("order/group", order, x.valueOf("order/group"), "")
 	x.placesText = fmt.Sprintf("%s deleted the group %s", x.by.Name(), g.Name)
 	return CommandReply{IDs: []string{c.Group}, Text: x.placesText}, nil
 }

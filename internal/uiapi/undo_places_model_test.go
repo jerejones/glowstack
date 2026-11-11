@@ -20,28 +20,28 @@ import (
 )
 
 // Undo of places held by test, as TestUndoAgreesWithTheModel holds it for
-// looks (the build's decision 18, item 8). The things: Porch's name; the
-// group "third" (its existence and places), its name; the groups' order;
-// the zones' order. The sources: screens A, B and C, and a hand edit of
-// places.yaml read by a reload. Every sequence of a set's operations up to
-// its length runs through real HTTP and through a reference model, and
-// after every operation the two agree on the class of reply and on the
-// places. A second oracle reads only the values each operation left
-// (which operation wrote what) and knows nothing of marks:
+// looks (the build's decision 18, item 8, and its addendum). The things:
+// Porch's name; the group "third" (its existence, places and name); the
+// groups' order; the zones' order; one zone's places' order. The sources:
+// screens A, B and C, and hand edits of places.yaml read by a reload
+// (a name, a deletion, the order of the groups' records). Every sequence
+// of a set's operations up to its length runs through real HTTP and
+// through a reference model, and after every operation the two agree on
+// the class of reply and on the places. A second oracle reads only the
+// values each operation left (who wrote what) and knows nothing of marks:
 //
 //   - no undo done without asking changes a value whose latest writer is
 //     another source;
 //   - after an undo done without asking, every value its step's commands
-//     set is as it was before the step's first command set it.
+//     set, each order whole, is as it was before the step first set it.
 
-// The model. Things and footprints are named as values.go names them;
-// covers is marks.go's.
+// The model. An order's value is the whole order; a step keeps its
+// first, and undo puts it back whole (values.go).
 
 type pItem struct {
 	key    string
 	before any
 	foot   map[string]bool
-	at     int
 	marked bool
 }
 
@@ -51,123 +51,94 @@ type pStep struct {
 }
 
 type pModel struct {
-	porch  string              // Porch's name given here
+	names  map[string]string   // given here: "porch", "group:third"
 	third  []string            // group:third's places, nil for none
-	tname  string              // group:third's name
-	made   []string            // the groups there, as they were made
+	made   []string            // the groups made here, as their records are ordered
+	config []string            // the config's groups, after them
 	listed []string            // the groups' order as places.yaml lists it
 	zones  []string            // the zones' places, in order
+	places []string            // the ordered zone's places, in order
 	steps  map[string][]*pStep // by screen
-	clock  int
 }
 
-// groups are the groups in order, as the overlay gives it: those listed
-// in its order first, in that order, then the rest as they were made.
+// groups are the groups in order, as the overlay gives it.
 func (m *pModel) groups() []string {
-	out := slices.Clone(m.made)
+	out := slices.Concat(m.made, m.config)
 	slices.SortStableFunc(out, func(a, b string) int { return config.Rank(m.listed, a) - config.Rank(m.listed, b) })
 	return out
 }
 
 func (m *pModel) value(key string) any {
 	switch key {
-	case "name/porch":
-		return m.porch
-	case "name/group:third":
-		return m.tname
 	case "group/group:third":
 		return slices.Clone(m.third)
+	case "order/group":
+		return m.groups()
 	case "order/zone":
 		return slices.Clone(m.zones)
+	case "order/place":
+		return slices.Clone(m.places)
 	}
-	id := strings.TrimPrefix(key, "order/group/") // a group's position: the one after it
-	g := m.groups()
-	i := slices.Index(g, id)
-	switch {
-	case i < 0:
-		return orderGone
-	case i == len(g)-1:
-		return ""
+	return m.names[strings.TrimPrefix(key, "name/")]
+}
+
+// restore is an order put back as values.go puts it: each that is still
+// there, in order, then any that came since.
+func restore(want, now []string) []string {
+	out := slices.DeleteFunc(slices.Clone(want), func(id string) bool { return !slices.Contains(now, id) })
+	for _, id := range now {
+		if !slices.Contains(out, id) {
+			out = append(out, id)
+		}
 	}
-	return g[i+1]
+	return out
 }
 
 func (m *pModel) set(key string, v any) {
 	switch key {
-	case "name/porch":
-		m.porch = v.(string)
-	case "name/group:third":
-		m.tname = v.(string)
 	case "group/group:third":
 		was := m.third != nil
 		m.third = slices.Clone(v.([]string))
 		switch {
 		case was && m.third == nil:
 			m.made = slices.DeleteFunc(m.made, func(g string) bool { return g == "group:third" })
+			m.listed = slices.DeleteFunc(m.listed, func(g string) bool { return g == "group:third" })
 		case !was && m.third != nil:
 			m.made = append(m.made, "group:third")
 		}
+	case "order/group":
+		m.listed = restore(v.([]string), m.groups())
 	case "order/zone":
-		m.zones = slices.Clone(v.([]string))
+		m.zones = restore(v.([]string), m.zones)
+	case "order/place":
+		m.places = restore(v.([]string), m.places)
 	default:
-		// As setValueOf: gone takes it out of the listed order; else it
-		// moves before succ (or last) and every group is listed, in order.
-		// A group that is not there has no position.
-		id := strings.TrimPrefix(key, "order/group/")
-		succ := v.(string)
-		if succ == orderGone {
-			m.listed = slices.DeleteFunc(m.listed, func(g string) bool { return g == id })
-			return
-		}
-		if !slices.Contains(m.made, id) {
-			return
-		}
-		rest := slices.DeleteFunc(m.groups(), func(g string) bool { return g == id })
-		if slices.Contains(rest, succ) {
-			rest = slices.Insert(rest, slices.Index(rest, succ), id)
-		} else {
-			rest = append(rest, id)
-		}
-		m.listed = append(slices.DeleteFunc(slices.Clone(m.listed), func(g string) bool { return slices.Contains(rest, g) }), rest...)
+		m.names[strings.TrimPrefix(key, "name/")] = v.(string)
 	}
 }
 
-// things are what a change of key touches, as placesThings says it.
+// touches are the things a change of key touches, as placesThings finds
+// them.
 func touches(key string, before, after any) []string {
-	switch {
-	case key == "name/porch":
-		return []string{"name:porch", "group:porch/name"}
-	case key == "name/group:third":
-		return []string{"name:group:third", "group:group:third/name"}
-	case key == "group/group:third":
+	switch key {
+	case "group/group:third":
 		if before.([]string) == nil || after.([]string) == nil {
 			return []string{"group:group:third", "group:group:third/*", "order:group"}
 		}
 		return []string{"group:group:third/places"}
-	case key == "order/zone":
-		return []string{"order:zone"}
+	case "order/group", "order/zone", "order/place":
+		return []string{"order:" + strings.TrimPrefix(key, "order/")}
 	}
-	return []string{"order:group"}
+	id := strings.TrimPrefix(key, "name/")
+	return []string{"name:" + id, "group:" + id + "/name"}
 }
 
 // foot is an item's footprint, as values.go's footprint says it.
 func foot(key string, before, after any) map[string]bool {
 	out := map[string]bool{}
-	var things []string
-	switch {
-	case strings.HasPrefix(key, "name/"):
-		id := strings.TrimPrefix(key, "name/")
-		things = []string{"name:" + id, "group:" + id + "/name"}
-	case key == "group/group:third":
-		if before.([]string) == nil || after.([]string) == nil {
-			things = []string{"group:group:third", "group:group:third/*", "order:group"}
-		} else {
-			things = []string{"group:group:third", "group:group:third/places"}
-		}
-	case key == "order/zone":
-		things = []string{"order:zone"}
-	default:
-		things = []string{"order:group", "group:" + strings.TrimPrefix(key, "order/group/")}
+	things := touches(key, before, after)
+	if key == "group/group:third" && before.([]string) != nil && after.([]string) != nil {
+		things = []string{"group:group:third", "group:group:third/places"}
 	}
 	for _, t := range things {
 		out[t] = true
@@ -206,7 +177,8 @@ func (m *pModel) touch(who string, things []string) {
 	}
 }
 
-// record adds an item to who's steps, its own step or its group's.
+// record adds items to who's steps, its own step or its group's: an item
+// the step has keeps its first before and gains the footprint.
 func (m *pModel) record(who, group string, items []*pItem) {
 	if len(items) == 0 {
 		return
@@ -218,7 +190,6 @@ func (m *pModel) record(who, group string, items []*pItem) {
 		for _, it := range items {
 			if j := slices.IndexFunc(st.items, func(x *pItem) bool { return x.key == it.key }); j >= 0 {
 				maps.Copy(st.items[j].foot, it.foot)
-				st.items[j].at = it.at
 			} else {
 				st.items = append(st.items, it)
 			}
@@ -235,9 +206,25 @@ func (m *pModel) command(who, group string, kv ...any) {
 		key, v := kv[i].(string), kv[i+1]
 		before := m.value(key)
 		if m.write(who, key, v) {
-			m.clock++
-			items = append(items, &pItem{key: key, before: before, foot: foot(key, before, v), at: m.clock})
+			items = append(items, &pItem{key: key, before: before, foot: foot(key, before, v)})
 		}
+	}
+	m.record(who, group, items)
+}
+
+// groupComes is the group third made (places) or deleted (nil) by who:
+// its places, its name, and the groups' order it changes, one command.
+func (m *pModel) groupComes(who, group string, places []string, name string) {
+	order := m.groups()
+	var items []*pItem
+	for _, kv := range [][2]any{{"group/group:third", places}, {"name/group:third", name}} {
+		key, before := kv[0].(string), m.value(kv[0].(string))
+		if m.write(who, key, kv[1]) {
+			items = append(items, &pItem{key: key, before: before, foot: foot(key, before, kv[1])})
+		}
+	}
+	if now := m.groups(); !slices.Equal(order, now) {
+		items = append(items, &pItem{key: "order/group", before: order, foot: foot("order/group", order, now)})
 	}
 	m.record(who, group, items)
 }
@@ -252,46 +239,51 @@ func (m *pModel) undo(who string, confirm bool) string {
 		return "needs_confirm"
 	}
 	m.steps[who] = steps[:len(steps)-1]
-	var positions []*pItem
-	for _, it := range st.items {
-		if strings.HasPrefix(it.key, "order/group/") {
-			positions = append(positions, it)
-			continue
+	for _, it := range st.items { // the orders last, whole
+		if !strings.HasPrefix(it.key, "order/") {
+			m.write(who, it.key, it.before)
 		}
-		m.write(who, it.key, it.before)
 	}
-	slices.SortFunc(positions, func(a, b *pItem) int { return b.at - a.at })
-	for _, it := range positions {
-		m.write(who, it.key, it.before)
+	for _, it := range st.items {
+		if strings.HasPrefix(it.key, "order/") {
+			m.write(who, it.key, restore(it.before.([]string), m.value(it.key).([]string)))
+		}
 	}
 	return "done"
 }
 
 // The real side.
 
+// pSite is what a world needs to know of its site.
+type pSite struct {
+	site   string
+	first  []string // group:first's places
+	second []string // group:second's places
+	third  []string // group:third's places when made
+	other  []string // group:third's places when changed
+	scope  string   // a place of the zone whose places are ordered
+}
+
+var (
+	pSmall = pSite{"fictional", []string{"shed", "porch"}, []string{"yard", "porch"}, []string{"shed", "yard"}, []string{"shed-north", "porch"}, "shed"}
+	pLarge = pSite{"fictional-large", []string{"porch-rail", "tower"}, []string{"porch-posts", "tower"}, []string{"porch-hoops", "tower"}, []string{"porch-steps", "tower"}, "porch-rail"}
+)
+
 // pWorld is one rig and its three screens.
 type pWorld struct {
 	t       *testing.T
 	r       *rig
 	u       *ui
+	s       pSite
 	screens map[string]*screen
 	stamps  map[string]*Freshness
 	stamped map[string]time.Time
+	scope   []string // the ordered zone's places
 }
 
-// placesBase is the overlay every sequence starts from: two groups.
-const placesBase = `schema: 1
-names: {"group:first": First, "group:second": Second}
-groups:
-  - id: group:first
-    places: [shed, porch]
-  - id: group:second
-    places: [yard, porch]
-`
-
-func newPWorld(t *testing.T) *pWorld {
-	r := newRig(t, rigOptions{})
-	w := &pWorld{t: t, r: r, u: r.uiOf(), screens: map[string]*screen{}, stamps: map[string]*Freshness{}, stamped: map[string]time.Time{}}
+func newPWorld(t *testing.T, s pSite) *pWorld {
+	r := newRig(t, rigOptions{site: s.site})
+	w := &pWorld{t: t, r: r, u: r.uiOf(), s: s, screens: map[string]*screen{}, stamps: map[string]*Freshness{}, stamped: map[string]time.Time{}}
 	for _, who := range []string{"A", "B", "C"} {
 		sc := r.screen(who)
 		if err := sc.c.send(WatchMessage{Type: "watch", Topics: []string{}}); err != nil {
@@ -299,7 +291,16 @@ func newPWorld(t *testing.T) *pWorld {
 		}
 		w.screens[who] = sc
 	}
+	w.scope, _ = siblingIDs(r.site(), s.scope)
 	return w
+}
+
+// base is the overlay every sequence starts from: two groups.
+func (w *pWorld) base() config.Places {
+	return config.Places{
+		Names:  map[string]string{"group:first": "First", "group:second": "Second"},
+		Groups: []config.PlaceGroup{{ID: "group:first", Places: w.s.first}, {ID: "group:second", Places: w.s.second}},
+	}
 }
 
 func (w *pWorld) send(who, name string, fields map[string]any, group string, confirm bool) answer {
@@ -333,7 +334,7 @@ func (w *pWorld) read() map[string]any {
 	s := w.r.site()
 	p := w.r.a.Current().Config.Places
 	out := map[string]any{"name/porch": p.Names["porch"], "name/group:third": p.Names["group:third"], "group/group:third": []string(nil)}
-	var groups, zones []string
+	var groups, zones, places []string
 	for _, g := range s.Groups {
 		groups = append(groups, g.ID)
 		if g.ID == "group:third" {
@@ -343,13 +344,18 @@ func (w *pWorld) read() map[string]any {
 	for _, z := range s.Zones {
 		zones = append(zones, z.Place)
 	}
-	out["order/group"], out["order/zone"] = groups, zones
+	for _, pl := range s.Places {
+		if slices.Contains(w.scope, pl.ID) {
+			places = append(places, pl.ID)
+		}
+	}
+	out["order/group"], out["order/zone"], out["order/place"] = groups, zones, places
 	return out
 }
 
 func (m *pModel) read() map[string]any {
-	return map[string]any{"name/porch": m.porch, "name/group:third": m.tname, "group/group:third": slices.Clone(m.third),
-		"order/group": m.groups(), "order/zone": slices.Clone(m.zones)}
+	return map[string]any{"name/porch": m.names["porch"], "name/group:third": m.names["group:third"], "group/group:third": slices.Clone(m.third),
+		"order/group": m.groups(), "order/zone": slices.Clone(m.zones), "order/place": slices.Clone(m.places)}
 }
 
 func sameRead(a, b map[string]any) bool {
@@ -361,14 +367,22 @@ func sameRead(a, b map[string]any) bool {
 	return true
 }
 
-// The operations: "A name" (Porch is named for A), "A make" (A makes the
-// group third of the shed and the yard), "A delete" (A deletes it), "A
-// third first" (moves it before the first group), "A second last", "A
-// zone" (A: the porch zone first; B: the front zone first), "A places"
-// (third's places become the shed and the porch's north face), "hand
-// name" and "hand delete" (places.yaml edited by hand, then reloaded),
-// "A undo", "A undo!" (confirmed). A last word "@g" puts the command in
-// group g.
+// The operations, each "<who> <what>" with who A, B, C or hand:
+//
+//	name                 Porch is named for who
+//	rename third         the group third is named for who ("Third A")
+//	rename third A       the group third is named "Third A" (A's name)
+//	make, delete         the group third is made (last) or deleted
+//	places               third's places change
+//	<g> first, <g> last  a group (first, second, third) moves
+//	zone <p> first|last  a zone (by its place) moves
+//	place <p> first|last a place moves among its zone's
+//	hand name, hand delete, hand reorder   places.yaml edited by hand
+//	                     (Porch's name; third deleted; third's record put
+//	                     first), then reloaded
+//	undo, undo!          (confirmed)
+//
+// A last word "@g" puts the command in group g.
 type pop string
 
 func (o pop) parts() (who, what string) {
@@ -397,6 +411,15 @@ type pWrite struct {
 	value any
 }
 
+// moved is list with id put before before, or last.
+func moved(list []string, id, before string) []string {
+	out := slices.DeleteFunc(slices.Clone(list), func(x string) bool { return x == id })
+	if i := slices.Index(out, before); before != "" && i >= 0 {
+		return slices.Insert(out, i, id)
+	}
+	return append(out, id)
+}
+
 // run runs one sequence from the base overlay, with the model beside it.
 func (w *pWorld) run(seq []pop, grouped bool) (string, []string) {
 	r, u := w.r, w.u
@@ -412,13 +435,9 @@ func (w *pWorld) run(seq []pop, grouped bool) (string, []string) {
 	r.shownMu.Unlock()
 	// The base overlay, written as a command writes it (a reload is only
 	// for a hand edit).
-	base, err := config.DecodePlacesFile([]byte(placesBase))
-	if err != nil {
-		w.t.Fatal(err)
-	}
 	unlock := r.a.LockData()
 	notify, err := r.a.Change(nil, func(h *app.House) error {
-		h.SetPlaces(base.Places, nil, journal.API, "reset", nil)
+		h.SetPlaces(w.base(), nil, journal.API, "reset", nil)
 		return nil
 	})
 	unlock()
@@ -427,9 +446,19 @@ func (w *pWorld) run(seq []pop, grouped bool) (string, []string) {
 	}
 	notify()
 	start := w.read()
-	m := &pModel{made: start["order/group"].([]string), zones: start["order/zone"].([]string), steps: map[string][]*pStep{}}
+	var made, cfg []string
+	for _, g := range start["order/group"].([]string) {
+		if strings.HasPrefix(g, GroupPrefix) {
+			made = append(made, g)
+		} else {
+			cfg = append(cfg, g)
+		}
+	}
+	m := &pModel{names: map[string]string{}, made: made, config: cfg, zones: start["order/zone"].([]string),
+		places: start["order/place"].([]string), steps: map[string][]*pStep{}}
 	var log []pWrite
 	var replies []string
+	skip := func() { replies = append(replies, "") }
 	for i, o := range seq {
 		who, what := o.parts()
 		if who == "hand" {
@@ -439,66 +468,79 @@ func (w *pWorld) run(seq []pop, grouped bool) (string, []string) {
 		before := w.read()
 		third := m.third != nil
 		var got, want string
-		first := m.groups()[0]
-		switch what {
-		case "name":
+		f := strings.Fields(what)
+		switch {
+		case what == "name":
 			got = class(w.send(who, "place.rename", map[string]any{"place": "porch", "name": "Porch " + who}, group, false))
 			m.command(who, group, "name/porch", "Porch "+who)
 			want = "done"
-		case "make":
-			if third {
-				replies = append(replies, "")
+		case f[0] == "rename":
+			if !third {
+				skip()
 				continue
 			}
-			got = class(w.send(who, "place.group", map[string]any{"name": "Third", "places": []string{"shed", "yard"}}, group, false))
-			// Its places, its name, then its position (last).
-			m.command(who, group, "group/group:third", []string{"shed", "yard"}, "name/group:third", "Third")
-			m.recordPosition(who, group)
+			name := "Third " + who
+			if len(f) == 3 {
+				name = "Third " + f[2]
+			}
+			got = class(w.send(who, "place.rename", map[string]any{"place": "group:third", "name": name}, group, false))
 			want = "done"
-		case "delete":
+			m.command(who, group, "name/group:third", name)
+		case what == "make":
+			if third {
+				skip()
+				continue
+			}
+			got = class(w.send(who, "place.group", map[string]any{"name": "Third", "places": w.s.third}, group, false))
+			m.groupComes(who, group, w.s.third, "Third")
+			want = "done"
+		case what == "delete":
 			if !third {
-				replies = append(replies, "")
+				skip()
 				continue
 			}
 			got = class(w.send(who, "place.ungroup", map[string]any{"place": "group:third"}, group, false))
-			m.command(who, group, "order/group/group:third", orderGone, "group/group:third", []string(nil), "name/group:third", "")
+			m.groupComes(who, group, nil, "")
 			want = "done"
-		case "places":
+		case what == "places":
 			if !third {
-				replies = append(replies, "")
+				skip()
 				continue
 			}
-			got = class(w.send(who, "place.group", map[string]any{"place": "group:third", "places": []string{"shed-north", "porch"}}, group, false))
-			m.command(who, group, "group/group:third", []string{"shed-north", "porch"})
+			got = class(w.send(who, "place.group", map[string]any{"place": "group:third", "places": w.s.other}, group, false))
+			m.command(who, group, "group/group:third", w.s.other)
 			want = "done"
-		case "first first", "second first", "third first", "first last", "second last", "third last":
-			name, where, _ := strings.Cut(what, " ")
-			id, beforeID := "group:"+name, first
-			if where == "last" {
-				beforeID = ""
+		case f[0] == "zone" || f[0] == "place":
+			list, key := m.zones, "order/zone"
+			if f[0] == "place" {
+				list, key = m.places, "order/place"
 			}
-			if g := m.groups(); where == "last" && g[len(g)-1] == id {
-				replies = append(replies, "") // already there
-				continue
+			id, beforeID := f[1], list[0]
+			to := moved(list, id, beforeID)
+			if f[2] == "last" {
+				to, beforeID = moved(list, id, ""), ""
 			}
-			if !slices.Contains(m.made, id) || id == beforeID {
-				replies = append(replies, "")
+			if id == beforeID || slices.Equal(to, list) {
+				skip()
 				continue
 			}
 			got = class(w.send(who, "place.move", map[string]any{"place": id, "before": beforeID}, group, false))
-			succ := beforeID
-			m.command(who, group, "order/group/"+id, succ)
+			m.command(who, group, key, to)
 			want = "done"
-		case "zone":
-			zones := []string{"porch", "everything"}
-			move := map[string]any{"place": "porch", "before": "everything"}
-			if who == "B" {
-				zones, move = []string{"everything", "porch"}, map[string]any{"place": "everything", "before": "porch"}
+		case len(f) == 2 && (f[1] == "first" || f[1] == "last"):
+			id, g := "group:"+f[0], m.groups()
+			to, beforeID := moved(g, id, g[0]), g[0]
+			if f[1] == "last" {
+				to, beforeID = moved(g, id, ""), ""
 			}
-			got = class(w.send(who, "place.move", move, group, false))
-			m.command(who, group, "order/zone", zones)
+			if !slices.Contains(g, id) || id == beforeID || slices.Equal(to, g) {
+				skip()
+				continue
+			}
+			got = class(w.send(who, "place.move", map[string]any{"place": id, "before": beforeID}, group, false))
+			m.command(who, group, "order/group", to)
 			want = "done"
-		case "hand name":
+		case what == "hand name":
 			w.edit(func(p *config.Places) {
 				if p.Names == nil {
 					p.Names = map[string]string{}
@@ -507,9 +549,9 @@ func (w *pWorld) run(seq []pop, grouped bool) (string, []string) {
 			})
 			got, want = "done", "done"
 			m.write("hand", "name/porch", "By hand")
-		case "hand delete":
+		case what == "hand delete":
 			if !third {
-				replies = append(replies, "")
+				skip()
 				continue
 			}
 			w.edit(func(p *config.Places) {
@@ -518,10 +560,30 @@ func (w *pWorld) run(seq []pop, grouped bool) (string, []string) {
 				p.Order.Groups = slices.DeleteFunc(p.Order.Groups, func(g string) bool { return g == "group:third" })
 			})
 			got, want = "done", "done"
-			m.write("hand", "order/group/group:third", orderGone)
+			order := m.groups()
 			m.write("hand", "group/group:third", []string(nil))
 			m.write("hand", "name/group:third", "")
-		case "undo", "undo!":
+			if !slices.Equal(order, m.groups()) {
+				m.touch("hand", []string{"order:group"})
+			}
+		case what == "hand reorder":
+			// third's record put first, the listed order left as it is.
+			if !third || m.made[0] == "group:third" {
+				skip()
+				continue
+			}
+			w.edit(func(p *config.Places) {
+				i := slices.IndexFunc(p.Groups, func(g config.PlaceGroup) bool { return g.ID == "group:third" })
+				g := p.Groups[i]
+				p.Groups = slices.Insert(slices.Delete(p.Groups, i, i+1), 0, g)
+			})
+			got, want = "done", "done"
+			order := m.groups()
+			m.made = moved(m.made, "group:third", m.made[0])
+			if !slices.Equal(order, m.groups()) {
+				m.touch("hand", []string{"order:group"})
+			}
+		case strings.HasPrefix(what, "undo"):
 			got = class(w.send(who, "undo", nil, "", what == "undo!"))
 			want = m.undo(who, what == "undo!")
 		default:
@@ -540,24 +602,17 @@ func (w *pWorld) run(seq []pop, grouped bool) (string, []string) {
 				log = append(log, pWrite{at: i, who: who, key: k, value: now[k]})
 			}
 		}
-		if f := pOracle(seq, i, grouped, replies, log, before, now); f != "" {
+		if f := pOracle(seq, i, grouped, replies, log, start, before, now); f != "" {
 			return fmt.Sprintf("after %s: %s", o, f), replies
 		}
 	}
 	return "", replies
 }
 
-// recordPosition records a new group's position as its making does: as a
-// value it set (from not there to last), touching nothing more.
-func (m *pModel) recordPosition(who, group string) {
-	m.clock++
-	key := "order/group/group:third"
-	m.record(who, group, []*pItem{{key: key, before: orderGone, foot: foot(key, orderGone, ""), at: m.clock}})
-}
-
 // pOracle judges operation i, if it is an undo done without asking, from
-// the log of values alone: who wrote what, at which operation.
-func pOracle(seq []pop, i int, grouped bool, replies []string, log []pWrite, before, now map[string]any) string {
+// the log of values alone: who wrote what, at which operation. Each order
+// is one value, compared whole.
+func pOracle(seq []pop, i int, grouped bool, replies []string, log []pWrite, start, before, now map[string]any) string {
 	who, what := seq[i].parts()
 	if what != "undo" || replies[i] != "done" {
 		return ""
@@ -604,17 +659,14 @@ func pOracle(seq []pop, i int, grouped bool, replies []string, log []pWrite, bef
 			return fmt.Sprintf("undo, unasked, changed %s (last set by %s): %v → %v", e.key, latest[e.key], before[e.key], now[e.key])
 		}
 	}
-	// Each value the step set is as before the step first set it.
+	// Each value the step set, each order whole, is as before the step
+	// first set it.
 	valueAt := func(key string, at int) any {
-		var v any = nil
-		found := false
+		v := start[key]
 		for _, e := range log {
 			if e.key == key && e.at < at {
-				v, found = e.value, true
+				v = e.value
 			}
-		}
-		if !found {
-			return nil
 		}
 		return v
 	}
@@ -627,28 +679,11 @@ func pOracle(seq []pop, i int, grouped bool, replies []string, log []pWrite, bef
 		}
 	}
 	for key, at := range firstAt {
-		want := valueAt(key, at)
-		if want == nil {
-			want = initialValue(key)
-		}
-		if !sameValue(now[key], want) {
+		if want := valueAt(key, at); !sameValue(now[key], want) {
 			return fmt.Sprintf("undo, unasked, left %s as %v, not %v as before the step", key, now[key], want)
 		}
 	}
 	return ""
-}
-
-// initialValue is a value as every sequence starts.
-func initialValue(key string) any {
-	switch key {
-	case "name/porch", "name/group:third":
-		return ""
-	case "group/group:third":
-		return []string(nil)
-	case "order/group":
-		return []string{"group:first", "group:second"}
-	}
-	return []string{"everything", "porch"}
 }
 
 var pSets = []struct {
@@ -656,9 +691,9 @@ var pSets = []struct {
 	ops   []pop
 	depth int
 }{
-	{"groups", []pop{"A make", "A third first", "A delete", "B delete", "B make", "C third first", "B second last", "A undo"}, 3},
-	{"names", []pop{"A name", "A make", "B name", "hand name", "C make", "B delete", "A places", "C places"}, 3},
-	{"kinds", []pop{"A zone", "A second last", "A name", "B zone", "B second last", "hand delete", "A make"}, 3},
+	{"groups", []pop{"A first last", "A second last", "A make", "A third first", "B delete", "C make", "B third first", "hand reorder"}, 3},
+	{"names", []pop{"A name", "A rename third", "A make", "B rename third", "C make", "B delete", "hand name", "C rename third A"}, 3},
+	{"orders", []pop{"A zone porch first", "A place yard first", "A place shed first", "B place yard first", "B zone everything first", "A make", "hand delete", "A delete"}, 3},
 }
 
 var pTail = []pop{"A undo", "A undo!", "A undo"}
@@ -669,7 +704,7 @@ func TestUndoOfPlacesAgreesWithTheModel(t *testing.T) {
 	for _, set := range pSets {
 		t.Run(set.name, func(t *testing.T) {
 			t.Parallel()
-			w := newPWorld(t)
+			w := newPWorld(t, pSmall)
 			var seqs [][]pop
 			var grow func(prefix []pop)
 			grow = func(prefix []pop) {
@@ -714,33 +749,48 @@ func describeP(seq []pop) string {
 	return strings.Join(parts, ", ")
 }
 
-// The reviewers' undo cases for places (WP12 reviews 1 to 5), as named
-// sequences through the same runner: HTTP, the model and the oracle.
+// The reviewers' undo cases for places (WP12 reviews 1 to 6), as named
+// sequences through the same runner: HTTP, the model and the oracle, each
+// grouped and not, with the last reply each must end on.
 func TestUndoOfPlacesCounterexamples(t *testing.T) {
-	w := newPWorld(t)
-	for _, c := range []struct {
+	cases := []struct {
 		name string
+		site pSite
 		seq  []pop
-		end  string // the last reply wanted
+		end  string
 	}{
-		// Review 1, M4: A moves the zones, B the groups; A's undo is its own.
-		{"r1 M4", []pop{"A zone", "B second last", "A undo"}, "done"},
-		// Review 2, M3: B makes a group and moves another before A's undo of
-		// its own move.
-		{"r2 M3", []pop{"C make", "A third first", "B first last", "A undo"}, "needs_confirm"},
+		// Review 1, M4: A orders the zones, B a zone's places.
+		{"r1 M4", pSmall, []pop{"A zone porch first", "B place yard first", "A undo"}, "done"},
+		// Review 2, M3: another screen moves the groups after A's move.
+		{"r2 M3", pSmall, []pop{"C make", "A third first", "B first last", "A undo"}, "needs_confirm"},
 		// Review 3, M3: undoing a making after another screen moved it.
-		{"r3 M3", []pop{"A make", "B third first", "A undo"}, "needs_confirm"},
+		{"r3 M3", pSmall, []pop{"A make", "B third first", "A undo"}, "needs_confirm"},
 		// Review 4, M2: the group deleted and made again by others.
-		{"r4 M2", []pop{"A make", "B delete", "C make", "A undo"}, "needs_confirm"},
-		// Review 5, M1: a name or a move of a group made again.
-		{"r5 M1 name", []pop{"B make", "A places", "B delete", "C make", "A undo"}, "needs_confirm"},
-		{"r5 M1 move", []pop{"B make", "A third first", "B delete", "C make", "C third first", "A undo"}, "needs_confirm"},
-		// A hand edit is a source: it marks what it changed.
-		{"hand", []pop{"A name", "hand name", "A undo"}, "needs_confirm"},
-		{"hand delete", []pop{"A make", "hand delete", "A undo"}, "needs_confirm"},
-		// A screen's own changes never mark its own items.
-		{"own", []pop{"A make", "A third first", "A undo"}, "done"},
-	} {
+		{"r4 M2", pSmall, []pop{"A make", "B delete", "C make", "A undo"}, "needs_confirm"},
+		// Review 5, M1: A renames a group; it is deleted, made again, and
+		// the new one given A's name; and the same with a move.
+		{"r5 M1 name", pSmall, []pop{"B make", "A rename third", "B delete", "C make", "C rename third A", "A undo"}, "needs_confirm"},
+		{"r5 M1 move", pSmall, []pop{"B make", "A third first", "B delete", "C make", "C third first", "A undo"}, "needs_confirm"},
+		// Review 6, M1: A's own moves in one step, undone, leave the order
+		// as it was: the groups; the zones and a zone's places on the large
+		// site.
+		{"r6 M1", pSmall, []pop{"C make", "A first last @s", "A second last @s", "A first last @s", "A undo"}, "done"},
+		{"r6 M1 zones", pLarge, []pop{"B name", "C make", "C rename third", "A zone shed last @s", "A zone tower last @s", "A zone shed last @s", "A undo"}, "done"},
+		{"r6 M1 places", pLarge, []pop{"A place porch-rail last @s", "A place porch-steps last @s", "A place porch-rail last @s", "A undo"}, "done"},
+		// Review 6, M2: the groups' records reordered by hand.
+		{"r6 M2", pSmall, []pop{"A make", "hand reorder", "A undo"}, "needs_confirm"},
+		// A hand edit is a source; one's own changes never mark one's own.
+		{"hand", pSmall, []pop{"A name", "hand name", "A undo"}, "needs_confirm"},
+		{"hand delete", pSmall, []pop{"A make", "hand delete", "A undo"}, "needs_confirm"},
+		{"own", pSmall, []pop{"A make", "A third first", "A undo"}, "done"},
+	}
+	worlds := map[string]*pWorld{}
+	for _, c := range cases {
+		w := worlds[c.site.site]
+		if w == nil {
+			w = newPWorld(t, c.site)
+			worlds[c.site.site] = w
+		}
 		for _, grouped := range []bool{true, false} {
 			f, replies := w.run(c.seq, grouped)
 			if f != "" {

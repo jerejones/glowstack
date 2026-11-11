@@ -40,11 +40,12 @@ import (
 // brightness), a dimmer, A's commands grouped or each its own step, and
 // confirmation.
 
-// The reference model. A house is each look's presence and two values, and
-// the porch dimmer. A screen's step is items, each with a footprint; any
-// change by someone else to what a footprint covers marks the item. Undo
-// asks if any item of the step is marked, otherwise (or confirmed) puts
-// back each item's values, and the step goes.
+// The reference model. A house is each look's presence and two values, the
+// order of the looks on (each look keeps an order key, decision 18's
+// addendum), and the porch dimmer. A screen's step is items, each with a
+// footprint; any change by someone else to what a footprint covers marks
+// the item. Undo asks if any item of the step is marked, otherwise (or
+// confirmed) puts back each item's values, and the step goes.
 
 type mLook struct {
 	on            bool
@@ -55,44 +56,42 @@ type mItem struct {
 	look       int // -1: the dimmer
 	putOn, off bool
 	offLook    mLook          // the look as the step took it off
-	beneath    []int          // the looks under it then, bottom first
-	offAt      int            // when, among the model's take-offs
+	key        float64        // and its order key then
 	before     map[string]any // each value the step set, as before it ("color", "bright"); the dimmer's is "level"
 	foot       map[string]bool
 	marked     bool
 }
 
 type mStep struct {
-	before []int // the order before its first command
-	group  string
-	items  []*mItem
+	group string
+	items []*mItem
 }
 
 type model struct {
 	looks      []mLook
-	order      []int // the looks on, bottom first
+	keys       []float64 // each look's order key
+	top        float64   // the highest key given
+	order      []int     // the looks on, bottom first
 	level      float64
 	steps      map[string][]*mStep
 	saved      []mLook // the API's bookmark; nil when there is none
 	savedOrder []int
-	offs       int
+	savedKeys  []float64
 }
 
-// off takes look k out of the order and says what was under it.
-func (m *model) off(k int) (beneath []int) {
-	at := slices.Index(m.order, k)
-	beneath = slices.Clone(m.order[:at])
-	m.order = slices.Delete(m.order, at, at+1)
-	return beneath
+// off takes look k out of the order.
+func (m *model) off(k int) {
+	m.order = slices.DeleteFunc(m.order, func(x int) bool { return x == k })
 }
 
-// back puts look k back just above the highest of the looks that were
-// under it that is still on, or at the bottom.
-func (m *model) back(k int, beneath []int) {
-	pos := 0
-	for _, b := range slices.Backward(beneath) {
-		if i := slices.Index(m.order, b); i >= 0 {
-			pos = i + 1
+// back puts look k back by its key: above every look on with a smaller
+// key, below every one with a larger.
+func (m *model) back(k int, key float64) {
+	m.keys[k], m.top = key, max(m.top, key)
+	pos := len(m.order)
+	for i, x := range m.order {
+		if m.keys[x] > key {
+			pos = i
 			break
 		}
 	}
@@ -115,12 +114,24 @@ func (l *mLook) set(f string, v any) {
 }
 
 // touch is a change by who: of look k's value f, of its presence (f ""),
-// or of the dimmer (k -1). It marks every other screen's items it covers.
+// of the dimmer (k -1), or of the order (k -2). It marks every other
+// screen's items it covers.
 func (m *model) touch(who string, k int, f string) {
 	for screen, steps := range m.steps {
 		for _, st := range steps {
 			for _, it := range st.items {
-				if screen != who && (k < 0 && it.foot["dimmer"] || k >= 0 && (f == "" && (it.foot[fmt.Sprint(k)] || it.foot[fmt.Sprint(k, "/*")]) || it.foot[fmt.Sprint(k, "/", f)] || it.foot[fmt.Sprint(k, "/*")])) {
+				covered := false
+				switch {
+				case k == -2:
+					covered = it.foot["order"]
+				case k == -1:
+					covered = it.foot["dimmer"]
+				case f == "":
+					covered = it.foot[fmt.Sprint(k)] || it.foot[fmt.Sprint(k, "/*")]
+				default:
+					covered = it.foot[fmt.Sprint(k, "/", f)] || it.foot[fmt.Sprint(k, "/*")]
+				}
+				if screen != who && covered {
 					it.marked = true
 				}
 			}
@@ -129,25 +140,17 @@ func (m *model) touch(who string, k int, f string) {
 }
 
 // add adds a command's item to who's steps: its own step, or its group's.
-// order is the order before the command. A look taken off goes back by
-// the order before the step, if it was on then.
-func (m *model) add(who, group string, it *mItem, order []int) {
+func (m *model) add(who, group string, it *mItem) {
 	steps := m.steps[who]
-	under := func(st *mStep) {
-		if i := slices.Index(st.before, it.look); it.off && i >= 0 {
-			it.beneath = st.before[:i:i]
-		}
-	}
 	if i := slices.IndexFunc(steps, func(s *mStep) bool { return group != "" && s.group == group }); i >= 0 {
 		st := steps[i]
-		under(st)
 		m.steps[who] = append(slices.Delete(steps, i, i+1), st)
 		if j := slices.IndexFunc(st.items, func(x *mItem) bool { return x.look == it.look }); j >= 0 {
 			x := st.items[j]
 			maps.Copy(x.foot, it.foot)
 			switch {
 			case it.off:
-				x.off, x.offLook, x.beneath, x.offAt = true, it.offLook, it.beneath, it.offAt
+				x.off, x.offLook, x.key = true, it.offLook, it.key
 			case x.look >= 0:
 				x.off = false // changed: it is on again
 			}
@@ -161,9 +164,7 @@ func (m *model) add(who, group string, it *mItem, order []int) {
 		st.items = append(st.items, it)
 		return
 	}
-	st := &mStep{group: group, before: order, items: []*mItem{it}}
-	under(st)
-	m.steps[who] = append(steps, st)
+	m.steps[who] = append(steps, &mStep{group: group, items: []*mItem{it}})
 }
 
 func (m *model) change(who, group string, k int, f string, v any) string {
@@ -177,7 +178,7 @@ func (m *model) change(who, group string, k int, f string, v any) string {
 	it := &mItem{look: k, before: map[string]any{f: l.get(f)}, foot: map[string]bool{fmt.Sprint(k): true, fmt.Sprint(k, "/", f): true}}
 	l.set(f, v)
 	m.touch(who, k, f)
-	m.add(who, group, it, slices.Clone(m.order))
+	m.add(who, group, it)
 	return "done"
 }
 
@@ -185,19 +186,18 @@ func (m *model) takeOff(who, group string, k int) string {
 	if !m.looks[k].on {
 		return "refused"
 	}
-	order := slices.Clone(m.order)
-	m.offs++
-	it := &mItem{look: k, off: true, offLook: m.looks[k], offAt: m.offs, before: map[string]any{}, foot: map[string]bool{fmt.Sprint(k): true, fmt.Sprint(k, "/*"): true}}
-	it.beneath = m.off(k)
+	it := &mItem{look: k, off: true, offLook: m.looks[k], key: m.keys[k], before: map[string]any{},
+		foot: map[string]bool{fmt.Sprint(k): true, fmt.Sprint(k, "/*"): true, "order": true}}
+	m.off(k)
 	m.looks[k].on = false
 	m.touch(who, k, "")
-	m.add(who, group, it, order)
+	m.add(who, group, it)
 	return "done"
 }
 
 func (m *model) dimmer(who, group string, v float64) string {
 	if m.level != v {
-		m.add(who, group, &mItem{look: -1, before: map[string]any{"level": m.level}, foot: map[string]bool{"dimmer": true}}, slices.Clone(m.order))
+		m.add(who, group, &mItem{look: -1, before: map[string]any{"level": m.level}, foot: map[string]bool{"dimmer": true}})
 		m.level = v
 		m.touch(who, -1, "")
 	}
@@ -205,12 +205,13 @@ func (m *model) dimmer(who, group string, v float64) string {
 }
 
 func (m *model) quick(who, group string, l mLook) string {
-	order := slices.Clone(m.order)
 	m.looks = append(m.looks, l)
+	m.top++
+	m.keys = append(m.keys, m.top)
 	k := len(m.looks) - 1
 	m.order = append(m.order, k)
 	m.touch(who, k, "")
-	m.add(who, group, &mItem{look: k, putOn: true, before: map[string]any{}, foot: map[string]bool{fmt.Sprint(k): true, fmt.Sprint(k, "/*"): true}}, order)
+	m.add(who, group, &mItem{look: k, putOn: true, before: map[string]any{}, foot: map[string]bool{fmt.Sprint(k): true, fmt.Sprint(k, "/*"): true}})
 	return "done"
 }
 
@@ -224,19 +225,7 @@ func (m *model) undo(who string, confirm bool) string {
 		return "needs_confirm"
 	}
 	m.steps[who] = steps[:len(steps)-1]
-	// Looks taken off go back last, newest take-off first, so the order
-	// is as it was before the step.
-	items := slices.Clone(st.items)
-	slices.SortStableFunc(items, func(a, b *mItem) int {
-		key := func(it *mItem) int {
-			if it.off && !it.putOn {
-				return it.offAt
-			}
-			return 1 << 30
-		}
-		return key(b) - key(a)
-	})
-	for _, it := range items {
+	for _, it := range st.items {
 		if it.look < 0 {
 			if v := it.before["level"].(float64); m.level != v {
 				m.level = v
@@ -253,7 +242,7 @@ func (m *model) undo(who string, confirm bool) string {
 				m.touch(who, it.look, "")
 			}
 		case it.off && !l.on:
-			m.back(it.look, it.beneath)
+			m.back(it.look, it.key)
 			*l = it.offLook
 			for f, v := range it.before {
 				l.set(f, v)
@@ -271,9 +260,17 @@ func (m *model) undo(who string, confirm bool) string {
 	return "done"
 }
 
+// restore is the API's undo to its bookmark: the looks on, their values
+// and their order as they were then. A look on now keeps its key; one put
+// back has its key from then; any out of order get new keys, and a look
+// that stayed on and got one was moved.
 func (m *model) restore() string {
 	if m.saved == nil {
 		return "refused"
+	}
+	wasOn := map[int]bool{}
+	for _, k := range m.order {
+		wasOn[k] = true
 	}
 	for k := range m.looks {
 		was, to := m.looks[k], mLook{}
@@ -297,6 +294,58 @@ func (m *model) restore() string {
 		}
 	}
 	m.order = slices.Clone(m.savedOrder)
+	for _, k := range m.order {
+		if !wasOn[k] {
+			m.keys[k] = m.savedKeys[k]
+		}
+	}
+	// The longest run of keys in order stays; the others are given keys
+	// between their neighbors'.
+	n := len(m.order)
+	best, prev := make([]int, n), make([]int, n)
+	end := -1
+	for i, k := range m.order {
+		best[i], prev[i] = 1, -1
+		for j := range i {
+			if m.keys[m.order[j]] < m.keys[k] && best[j]+1 > best[i] {
+				best[i], prev[i] = best[j]+1, j
+			}
+		}
+		if end < 0 || best[i] > best[end] {
+			end = i
+		}
+	}
+	keep := make([]bool, n)
+	for i := end; i >= 0; i = prev[i] {
+		keep[i] = true
+	}
+	moved := false
+	for i, k := range m.order {
+		if keep[i] {
+			m.top = max(m.top, m.keys[k])
+			continue
+		}
+		moved = moved || wasOn[k]
+		lo, next := 0.0, -1.0
+		if i > 0 {
+			lo = m.keys[m.order[i-1]]
+		}
+		for j := i + 1; j < n; j++ {
+			if keep[j] {
+				next = m.keys[m.order[j]]
+				break
+			}
+		}
+		if next < 0 {
+			m.top = max(m.top, lo) + 1
+			m.keys[k] = m.top
+		} else {
+			m.keys[k] = (lo + next) / 2
+		}
+	}
+	if moved {
+		m.touch("API", -2, "")
+	}
 	m.saved = nil
 	return "done"
 }
@@ -530,7 +579,8 @@ func (w *modelWorld) run(seq []mop, grouped bool) (failure string, replies []str
 	w.ids, w.log, w.at, w.unmapped = map[string]int{l1.ID: 0, l2.ID: 1}, nil, 0, ""
 	w.orders = [][]int{{0, 1}}
 	w.mu.Unlock()
-	m := &model{looks: []mLook{mLookOf(l1, true), mLookOf(l2, true)}, order: []int{0, 1}, level: 1, steps: map[string][]*mStep{}}
+	m := &model{looks: []mLook{mLookOf(l1, true), mLookOf(l2, true)}, keys: []float64{l1.Key, l2.Key}, top: l2.Key,
+		order: []int{0, 1}, level: 1, steps: map[string][]*mStep{}}
 	w.seen = map[string][]string{}
 	w.r.shownMu.Lock()
 	for _, sc := range w.screens {
@@ -612,7 +662,7 @@ func (w *modelWorld) run(seq []mop, grouped bool) (failure string, replies []str
 			var p struct{ ID string }
 			r.do("PUT", r.url+"/api/v1/undo", nil, &p)
 			mark, got, want = p.ID, "done", "done"
-			m.saved, m.savedOrder = slices.Clone(m.looks), slices.Clone(m.order)
+			m.saved, m.savedOrder, m.savedKeys = slices.Clone(m.looks), slices.Clone(m.order), slices.Clone(m.keys)
 		case "restore":
 			if r.do("POST", r.url+"/api/v1/undo", map[string]any{"id": mark}, nil) == 200 {
 				got = "done"
@@ -672,18 +722,28 @@ func sameMLook(a, b mLook) bool {
 	return a.on == b.on && (!a.on || reflect.DeepEqual(a, b))
 }
 
-// oracle judges operation i, if it is an undo, from the raw log alone (who
-// set what, by each source's own identity, and the stack's order after
-// each operation): which commands its step holds is worked out from the
-// log (a screen's commands that changed something, A's in one group when
-// grouped; a done undo takes the newest step), not from marks.
+// oracle judges operation i, if it is an undo that was done, from the raw
+// log alone: who set what, by each source's own identity, and the order
+// of the looks after each operation. It knows nothing of marks, steps or
+// inverses as production keeps them: which commands the undone step holds
+// is worked out from the log (a screen's commands that changed something,
+// A's in one group when grouped; a done undo takes the newest step).
 //
-// An undo done without being confirmed must change no value whose latest
-// writer is someone else, take off no look holding a value someone else
-// set, and leave everything its step covers as before the step first
-// touched it, the order of the looks included. A confirmed one must
-// leave each value the step set as before, and each look it put on or
-// took off on or off as before.
+// After every undo done, confirmed or not, the whole house must be the one
+// the oracle works out: as it was just before the undo, except for what
+// the step changed. A look the step put on is off; a look it took off is
+// on, with what it held when taken off (or, if someone put it back, as
+// they did), and in its place by the order key rule (a key given when a
+// look is first put on, above every key before; kept when it goes off and
+// comes back; a new one only for a look whose place breaks the keys'
+// order); each value the step set is as before the step first set it, on
+// a look that is on; the dimmer is as before the step first set it.
+// Everything else is as it was: every other look's presence and values,
+// and the order of what stays.
+//
+// An undo done without being confirmed must also change no value whose
+// latest writer is someone else, take off no look holding a value someone
+// else set, and leave every look the step touched on or off as before it.
 func (w *modelWorld) oracle(seq []mop, i int, grouped bool, got string) string {
 	who, what, _ := seq[i].parts()
 	w.mu.Lock()
@@ -696,6 +756,7 @@ func (w *modelWorld) oracle(seq []mop, i int, grouped bool, got string) string {
 		return ""
 	}
 	confirmed := what == "undo!"
+	u := i + 1 // the undo's place in the log
 	changed := func(at int) bool { return slices.ContainsFunc(log, func(e event) bool { return e.at == at }) }
 	// The screen's steps, as lists of operations, and their groups.
 	var steps [][]int
@@ -724,91 +785,212 @@ func (w *modelWorld) oracle(seq []mop, i int, grouped bool, got string) string {
 		return "an undo was done with nothing to undo"
 	}
 	step := steps[len(steps)-1]
+	inStep := func(at int) bool { return slices.Contains(step, at) }
+
 	type thing struct {
 		k     int
 		thing string
 	}
-	// The house as of just before operation at, from the log.
-	asOf := func(at int) (map[thing]any, map[thing]string) {
-		val, by := map[thing]any{}, map[thing]string{}
-		for _, e := range log {
-			if e.at < at {
-				val[thing{e.k, e.thing}], by[thing{e.k, e.thing}] = e.value, e.who
-			}
+	initial := map[thing]any{{0, "on"}: true, {0, "color"}: "#ff0000", {0, "bright"}: nil, {1, "on"}: true, {1, "color"}: "#111111", {1, "bright"}: nil, {-1, "level"}: 1.0}
+	// The house just before log entry n (all of the operations before
+	// at, when n is the first entry of at), and who wrote each thing last.
+	upTo := func(n int) (map[thing]any, map[thing]string) {
+		val, by := maps.Clone(initial), map[thing]string{}
+		for _, e := range log[:n] {
+			val[thing{e.k, e.thing}], by[thing{e.k, e.thing}] = e.value, e.who
 		}
 		return val, by
 	}
-	initial := map[thing]any{{0, "on"}: true, {0, "color"}: "#ff0000", {0, "bright"}: nil, {1, "on"}: true, {1, "color"}: "#111111", {1, "bright"}: nil, {-1, "level"}: 1.0}
-	withInitial := func(v map[thing]any) map[thing]any {
-		out := maps.Clone(initial)
-		maps.Copy(out, v)
-		return out
-	}
-	// No value whose latest writer is someone else changed, nor a look
-	// holding one taken off.
-	before, by := asOf(i + 1)
-	before = withInitial(before)
-	for _, e := range log {
-		t := thing{e.k, e.thing}
-		if e.at != i+1 || confirmed {
-			continue
-		}
-		if !reflect.DeepEqual(before[t], e.value) && by[t] != "" && by[t] != who {
-			return fmt.Sprintf("undo, unasked, changed %v (last set by %s) to %v", t, by[t], e.value)
-		}
-		if e.thing == "on" && e.value == false {
-			for _, f := range []string{"color", "bright"} {
-				if b := by[thing{e.k, f}]; b != "" && b != who {
-					return fmt.Sprintf("undo, unasked, took look %d off, with its %s set by %s", e.k, f, b)
-				}
+	firstOf := func(at int) int { // the first entry of operation at, or the end
+		for n, e := range log {
+			if e.at >= at {
+				return n
 			}
 		}
-	}
-	// Everything the step covers is as before the step first touched it:
-	// each value it set, as before its first command that set it, and
-	// each look's presence, as before its first command on the look.
-	now, _ := asOf(i + 2)
-	now = withInitial(now)
-	first := map[thing]int{}
-	for _, e := range log {
-		if slices.Contains(step, e.at) {
-			for _, t := range []thing{{e.k, e.thing}, {e.k, "on"}} {
-				// Confirmed, a look's presence is judged only if the step
-				// put it on or took it off: a value it cannot put back on
-				// a look someone else took off is left out.
-				if _, ok := first[t]; !ok && (t.thing != "on" || e.k >= 0 && (!confirmed || e.thing == "on")) {
-					first[t] = e.at
-				}
-			}
-		}
+		return len(log)
 	}
 	on := func(v any) bool { return v == true }
-	for t, at := range first {
-		was, _ := asOf(at)
-		was = withInitial(was)
-		o := thing{t.k, "on"}
-		switch {
-		case t.k < 0:
-			if was[t] != now[t] {
-				return fmt.Sprintf("undo, unasked, left the dimmer at %v, not %v", now[t], was[t])
+	start, end := firstOf(u), firstOf(u+1)
+	before, by := upTo(start)
+	now, _ := upTo(end)
+	looks := 0
+	for t := range now {
+		looks = max(looks, t.k+1)
+	}
+
+	// Unasked: no value whose latest writer is someone else changed, nor
+	// a look holding one taken off.
+	if !confirmed {
+		for _, e := range log[start:end] {
+			t := thing{e.k, e.thing}
+			if !reflect.DeepEqual(before[t], e.value) && by[t] != "" && by[t] != who {
+				return fmt.Sprintf("undo, unasked, changed %v (last set by %s) to %v", t, by[t], e.value)
 			}
-		case t.thing == "on":
-			if on(was[t]) != on(now[t]) {
-				return fmt.Sprintf("undo, unasked, left look %d on %v, not %v as before the step", t.k, on(now[t]), on(was[t]))
+			if e.thing == "on" && e.value == false {
+				for _, f := range []string{"color", "bright"} {
+					if b := by[thing{e.k, f}]; b != "" && b != who {
+						return fmt.Sprintf("undo, unasked, took look %d off, with its %s set by %s", e.k, f, b)
+					}
+				}
 			}
-		case on(was[o]) && on(now[o]) && !reflect.DeepEqual(was[t], now[t]):
-			return fmt.Sprintf("undo, unasked, left %v as %v, not %v as before the step", t, now[t], was[t])
 		}
 	}
-	// Unasked, the looks on both before the step and now are in the same
-	// order as before it.
-	if !confirmed {
-		was, now := orders[step[0]-1], orders[i+1]
-		both := func(o, other []int) []int {
-			return slices.DeleteFunc(slices.Clone(o), func(k int) bool { return !slices.Contains(other, k) })
+
+	// The house the undo must leave.
+	want := maps.Clone(before)
+	type lookStep struct {
+		first      int  // the step's first entry on the look
+		tookOff    int  // the step's last take-off of it, -1 for none
+		wasOn      bool // on before the step first touched it
+		fieldFirst map[string]int
+	}
+	touched := map[int]*lookStep{}
+	levelFirst := -1
+	for n, e := range log[:start] {
+		if !inStep(e.at) {
+			continue
 		}
-		if a, b := both(was, now), both(now, was); !slices.Equal(a, b) {
-			return fmt.Sprintf("undo, unasked, left the looks in the order %v, not %v as before the step", b, a)
+		if e.k < 0 {
+			if levelFirst < 0 {
+				levelFirst = n
+			}
+			continue
+		}
+		ls := touched[e.k]
+		if ls == nil {
+			was, _ := upTo(n)
+			ls = &lookStep{first: n, tookOff: -1, wasOn: on(was[thing{e.k, "on"}]), fieldFirst: map[string]int{}}
+			touched[e.k] = ls
+		}
+		switch {
+		case e.thing == "on" && e.value == false:
+			ls.tookOff = n
+		case e.thing != "on":
+			if _, ok := ls.fieldFirst[e.thing]; !ok {
+				ls.fieldFirst[e.thing] = n
+			}
+		}
+	}
+	if levelFirst >= 0 {
+		was, _ := upTo(levelFirst)
+		want[thing{-1, "level"}] = was[thing{-1, "level"}]
+	}
+	var putBack []int
+	for k, ls := range touched {
+		o := thing{k, "on"}
+		switch {
+		case !ls.wasOn:
+			want[o] = false // the step put it on
+		case ls.tookOff >= 0 && !on(before[o]):
+			// Back on, as it was when taken off, with the step's values put
+			// back.
+			held, _ := upTo(ls.tookOff)
+			want[o] = true
+			for _, f := range []string{"color", "bright"} {
+				want[thing{k, f}] = held[thing{k, f}]
+			}
+			putBack = append(putBack, k)
+		}
+		if on(want[o]) && ls.wasOn {
+			for f, n := range ls.fieldFirst {
+				was, _ := upTo(n)
+				want[thing{k, f}] = was[thing{k, f}]
+			}
+		}
+	}
+	for k := range looks {
+		o := thing{k, "on"}
+		if on(want[o]) != on(now[o]) {
+			return fmt.Sprintf("undo left look %d on %v, the log says %v", k, on(now[o]), on(want[o]))
+		}
+		if !on(want[o]) {
+			continue
+		}
+		for _, f := range []string{"color", "bright"} {
+			if t := (thing{k, f}); !reflect.DeepEqual(want[t], now[t]) {
+				return fmt.Sprintf("undo left look %d's %s %v, the log says %v", k, f, now[t], want[t])
+			}
+		}
+	}
+	if t := (thing{-1, "level"}); want[t] != now[t] {
+		return fmt.Sprintf("undo left the dimmer at %v, the log says %v", now[t], want[t])
+	}
+
+	// The order: keys from the order seen after each operation before the
+	// undo, then what stays, with the looks put back by key.
+	keys := map[int]float64{0: 1, 1: 2}
+	top := 2.0
+	for a := 1; a < u; a++ {
+		cur := orders[a]
+		for _, k := range cur {
+			if _, ok := keys[k]; !ok {
+				top++
+				keys[k] = top
+			}
+		}
+		// Keep the longest run in order; give the others keys between.
+		n := len(cur)
+		best, prev := make([]int, n), make([]int, n)
+		last := -1
+		for x := range cur {
+			best[x], prev[x] = 1, -1
+			for y := range x {
+				if keys[cur[y]] < keys[cur[x]] && best[y]+1 > best[x] {
+					best[x], prev[x] = best[y]+1, y
+				}
+			}
+			if last < 0 || best[x] > best[last] {
+				last = x
+			}
+		}
+		keep := make([]bool, n)
+		for x := last; x >= 0; x = prev[x] {
+			keep[x] = true
+		}
+		for x, k := range cur {
+			if keep[x] {
+				top = max(top, keys[k])
+				continue
+			}
+			lo, hi := 0.0, -1.0
+			if x > 0 {
+				lo = keys[cur[x-1]]
+			}
+			for y := x + 1; y < n; y++ {
+				if keep[y] {
+					hi = keys[cur[y]]
+					break
+				}
+			}
+			if hi < 0 {
+				top = max(top, lo) + 1
+				keys[k] = top
+			} else {
+				keys[k] = (lo + hi) / 2
+			}
+		}
+	}
+	wantOrder := slices.DeleteFunc(slices.Clone(orders[u-1]), func(k int) bool { return !on(want[thing{k, "on"}]) })
+	for _, k := range putBack {
+		pos := len(wantOrder)
+		for x, j := range wantOrder {
+			if keys[j] > keys[k] {
+				pos = x
+				break
+			}
+		}
+		wantOrder = slices.Insert(wantOrder, pos, k)
+	}
+	if !slices.Equal(orders[u], wantOrder) {
+		return fmt.Sprintf("undo left the looks in the order %v, the log says %v", orders[u], wantOrder)
+	}
+
+	// Unasked: every look the step touched is on or off as before it.
+	if !confirmed {
+		for k, ls := range touched {
+			if on(now[thing{k, "on"}]) != ls.wasOn {
+				return fmt.Sprintf("undo, unasked, left look %d on %v, not %v as before the step", k, on(now[thing{k, "on"}]), ls.wasOn)
+			}
 		}
 	}
 	return ""
@@ -827,7 +1009,7 @@ var modelSets = []struct {
 	{"two looks", []mop{"A color L1", "A off L2", "B color L2", "B off L1", "A undo", "B undo!", "timer expire"}, 4},
 	{"old api", []mop{"A color L1", "A off L1", "API mark", "API restore", "B bright L1", "timer expire", "A undo"}, 4},
 	{"quick lights", []mop{"A quick", "A bright Q", "A off Q", "A undo", "B off Q", "B undo", "API mark", "API restore"}, 4},
-	{"order", []mop{"A off L1", "A off L2", "A quick", "A off Q", "B off L1", "B undo", "API mark", "API restore"}, 4},
+	{"order", []mop{"A off L1", "A off L2", "A quick", "A off Q", "B off L1", "B off L2", "B undo", "API mark", "API restore"}, 4},
 	{"dimmer", []mop{"A dim", "A bright L1", "B dim", "B undo", "A undo", "A undo!", "B color L1"}, 4},
 	{"everything", []mop{"A color L1", "A bright L2", "A off L1", "A dim", "A quick", "A undo", "A undo!",
 		"B color L1", "B bright L2", "B off L2", "B dim", "B undo", "B undo stale", "API mark", "API restore", "timer expire"}, 3},
@@ -935,6 +1117,9 @@ func TestUndoCounterexamples(t *testing.T) {
 		{"R14 top first", []mop{"A off L2 @g", "A off L1 @g", "A undo"}},
 		{"R14 beneath gone", []mop{"A quick", "A off L2", "B off L1", "A undo"}},
 		{"R14 beneath back", []mop{"A quick @g", "B off L1", "A off L2 @g", "B undo", "A undo"}},
+		// Review 10, N10: two screens' take-offs undone in either order.
+		{"N10", []mop{"A off L1", "B off L2", "A undo", "B undo"}},
+		{"N10 B first", []mop{"A off L1", "B off L2", "B undo", "A undo"}},
 		// Review 9: put on and taken off in one group, put back by the API,
 		// confirmed: taken off, as before the step.
 		{"put on, off, restored", []mop{"A quick @g", "API mark", "A off Q @g", "API restore", "A undo", "A undo!"}},
