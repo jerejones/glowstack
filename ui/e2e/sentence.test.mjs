@@ -328,3 +328,20 @@ test('Put on refused: the refusal, the server\'s sentence, nothing on the house,
     await o.ctx.close();
   }
 });
+
+test('the time sheet has its own address: Back closes it to the try-on, which is as it was', { skip }, async () => {
+  await clean();
+  const o = await open();
+  try {
+    const before = await shown(o.page);
+    await PARTS.time.control(o.page).click();
+    await o.page.waitForURL(/\/try\/time$/);
+    await o.page.locator('dialog[open]').waitFor();
+    await o.page.goBack();
+    await o.page.waitForURL(/\/try$/);
+    await o.page.locator('dialog[open]').waitFor({ state: 'detached' });
+    assert.deepEqual(await shown(o.page), before);
+  } finally {
+    await o.ctx.close();
+  }
+});

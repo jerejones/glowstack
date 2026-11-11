@@ -2025,6 +2025,7 @@ relative, so the app works behind a proxy under any prefix.
 | Looks | `/looks`, `/looks?for={place}` | Looks | the studio, its panel filtered |
 | Trying on | `/try` (`?look=…` or `?pattern=…`, `&on=…`, `&swap=1`) | a task screen | the studio with the panel |
 | The list of places, for a try-on | `/try/place` | a task screen | the studio with the panel |
+| For how long, for a try-on | `/try/time` | a sheet over the try-on | the studio with the panel |
 | A look that is on | `/look/{id}`, `/look/{id}/more`, `/look/{id}/eyes-up` | Adjust, More settings, Eyes up | the studio, that row chosen |
 | Dimmers | `/dimmers` | a sheet over Tonight | a popover |
 | Why is it dark? | `/why/look/{id}`, `/why/strip/{id}` | a task screen | a panel |
@@ -2066,9 +2067,10 @@ A view's path names it: `wiring`, `travel`, `stretch`, `measured`,
   a card ("Hearth glow on Shed and Porch steps", its time left, its
   brightness) joined by "on top of". Beyond three looks the newest two
   stay whole and the rest fold to one line each under "on top of N
-  more". The Dimmers button shows the whole house's level. With nothing
+  more". Beside the heading, the whole house's dimmer level (the button
+  to the dimmers comes with them). With nothing
   on: "The house is dark" and the favorites. The favorites (or, with
-  none, the first six looks and "Choose favorites") end the screen.
+  none, the first six looks) end the screen.
   Every change from anywhere (`glowctl`, a WLED device, another screen)
   shows at once. **Undo** says what it takes back ("Undo: Take Quiet
   blue off Shed ridge") and asks first if someone else changed it since.
@@ -2082,6 +2084,11 @@ A view's path names it: `wiring`, `travel`, `stretch`, `measured`,
   dimmer at 0% would hide it, with the raise. **Put on the house** puts
   it on top; its menu also offers "Put on, and take everything else off".
   Left by Back or a tab, the try-on waits in a cool bar above the tabs.
+  The sentence shows only what Glowstack holds: a change it refused or
+  did not confirm is said at that part, Put on waits for changes on
+  their way, and from the press until the answer nothing in the
+  sentence can change, so what goes on is what was shown. The screen
+  moves to Tonight once Tonight can show it on.
   If the house does not answer, the screen says "We couldn't confirm …
   Checking…", then the truth, and "Try again" only when it did not go on.
 

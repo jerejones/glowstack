@@ -1838,7 +1838,8 @@ Numbered by slice, so slices built side by side never collide.
   screen fills the column), on a long one after the last card, which ends
   at least 16 px above them at every count (standing difference 2;
   `ui/e2e/tonight.test.mjs` measures it). With no favorites the row is
-  "Looks", the first six, and "Choose favorites" (plan 3.7).
+  "Looks" and the first six (plan 3.7; "Choose favorites" comes with
+  managing looks, P9a).
 - **P1.4. A card's brightness is a still picture until P4a** makes it the
   strip a thumb drags: the look's dots at rest, lit to its level, and the
   number. Nothing on a card is a control yet, so nothing links to Adjust
@@ -1858,14 +1859,23 @@ Numbered by slice, so slices built side by side never collide.
   so a reload does not start it again.
 - **P3a.2. The place list is a task screen of its own,** `/try/place`
   (the first form of the list of places): it has a URL like every sheet,
-  and closing it with the down arrow goes back to the try-on. The time
-  sheet (three rows) is a sheet drawn by the try-on screen, with no URL.
+  and closing it with the down arrow goes back to the try-on. Everything
+  first, then each zone with its places (a place that names no zone sits
+  under the zone whose lights hold its own), and a place of more than one
+  strip opens to its strips, each choosable (`run:{strip}`). Each row
+  says why it cannot light by its strips' own condition ("Not wired
+  yet", "Needs repair", "To be replaced"), never all as not wired.
+  Choosing on the picture is P5's (the ladder), and the list does not
+  offer it. The time sheet is a sheet over the try-on at `/try/time`, so
+  Back closes it to the sentence.
 - **P3a.3. Leaving keeps the try-on; the X drops it.** Back, a tab or a
   link leaves the try-on on the server, and every screen with the tab
   bar shows the cool bar above the tabs, which opens it again. The X
-  sends `tryon.clear`.
-- **P3a.4. Put on, and what Back does after.** Done, the screen goes to
-  Tonight in the try-on's own history entry (a replace), so Back from
+  sends `tryon.clear` and leaves once that is settled; refused, it stays
+  and says why.
+- **P3a.4. Put on, and what Back does after.** Done and settled (P3b.3),
+  the screen goes to Tonight in the try-on's own history entry (a
+  replace), so Back from
   Tonight never returns to a try-on that is gone, and Tonight's Undo
   takes it back. "Put on, and take everything else off" is in the menu
   beside the button; holding the button for it is not built.
@@ -1873,7 +1883,9 @@ Numbered by slice, so slices built side by side never collide.
   answer that says nothing), the red line says "We couldn't confirm
   {look} went on. Checking…" under the alert icon from the start (the
   first moment is already a failure of the reply, if not of the look),
-  the button waits, and the try-on's own controls stay live. The screen
+  the button waits, and the sentence stays frozen (P3b.3: the plan let
+  the try-on's controls stay live while checking; the review's rule,
+  that what is shown is what Put on does, keeps them still). The screen
   knows the truth once the hub has answered a ping sent after the
   command gave up (`api/client.ts`, `heardSince`): the hub sends pending
   state ahead of that answer, and refuses any command older than its
@@ -1884,7 +1896,33 @@ Numbered by slice, so slices built side by side never collide.
   keeps them. After a restart the button reads "Nothing to undo",
   disabled with the restart's line, until the next change. A try-on lost
   with the session is said once, by name, in the bar above the tabs
-  until dismissed (`api/mine.ts`, `useLostTryOn`).
+  until dismissed (`api/mine.ts`, `useLostTryOn`). Undo's button is busy
+  until its answer is settled (P3b.3).
+- **P3b.3. One rule: the sentence shows what Put on does, and the screen
+  says on only what the house confirmed** (WP3 review 1, M1 to M3).
+  - *Settled answers* (`api/settle.ts`). A screen acts on a command's
+    answer only once it is settled: "done" means the store holds the
+    state at the reply's version (or the server has a new boot, whose
+    first state is the truth). `act` and `pressAct` in `api/client.ts`
+    send that way. Tonight is entered on the state, never on the reply.
+  - *The sentence is the server's.* It shows `mine`'s try-on; a part
+    being changed shows the person's value only while its change is
+    unsettled (`phone/edits.ts`, the brightness under a thumb), then the
+    server's again, with the refusal or "couldn't confirm" said at that
+    part. A swap, a place, a time and leaving are tracked the same way.
+  - *Put on waits, then freezes.* Put on and its menu are disabled while
+    any change to the sentence is unsettled, so the server's try-on is
+    the sentence shown at the press (`tryon.put_on` names no sentence:
+    the session's try-on is it). From the press until the truth is known
+    every part, the X and the time sheet are disabled. The state lives in
+    `phone/putting.ts`, not in the screen, so Back cannot drop it; the
+    cool bar says "Putting on…" or "Checking…" meanwhile.
+  - *Tested as a rule* in `ui/e2e/sentence.test.mjs`: each part (look,
+    place, time, brightness) against a refused change, an unanswered
+    one, one pending at the press and one attempted while Put on is
+    pending, and Put on done with the reply before the state, the state
+    before the reply, and refused. In every case the sentence at the
+    press equals the server's try-on and what went on the house.
 
 ### Output-relative indices
 
