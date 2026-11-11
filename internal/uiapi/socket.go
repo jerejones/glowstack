@@ -101,9 +101,19 @@ func (c *conn) sentPong(n uint64, at int64) bool {
 // clock since the server started. It is never a time of day, so no
 // adjustment of the wall clock moves it (docs/architecture.md, "The
 // socket", section 8). It starts at 1, so a zero stamp is never valid.
-type serverClock struct{ start time.Time }
+// Tests move it on with skew, so a deadline can pass without waiting.
+type serverClock struct {
+	start time.Time
+	skew  *atomic.Int64 // ms added; nil for none
+}
 
-func (c serverClock) ms() int64 { return time.Since(c.start).Milliseconds() + 1 }
+func (c serverClock) ms() int64 {
+	ms := time.Since(c.start).Milliseconds() + 1
+	if c.skew != nil {
+		ms += c.skew.Load()
+	}
+	return ms
+}
 
 // sessionsHandler is POST /sessions.
 func (u *ui) sessionsHandler(w http.ResponseWriter, r *http.Request) {

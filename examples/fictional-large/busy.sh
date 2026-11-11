@@ -7,7 +7,9 @@
 #
 # Puts the large fictional site's twelve standard looks on, bottom first,
 # after taking everything off. GLOWCTL is the client (default glowctl);
-# GLOWSTACK_URL says where the server is, as for glowctl itself.
+# GLOWSTACK_URL says where the server is, as for glowctl itself. One
+# look is put on a second place through the UI's commands (glowctl do),
+# which alone can make a place of two.
 set -eu
 ctl=${GLOWCTL:-glowctl}
 
@@ -38,4 +40,6 @@ $ctl push --id busy-10 all-gates lane-markers >/dev/null
 $ctl push --id busy-11 north-fence cinder-walk >/dev/null
 # see-through
 $ctl push --id busy-12 awning hoarfrost-twinkle >/dev/null
+# on two places that are not one area
+$ctl do look.change look=busy-03 add=porch-steps >/dev/null
 echo "busy: 12 looks on"

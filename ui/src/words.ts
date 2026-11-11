@@ -30,6 +30,10 @@ export const WORDS = {
 
   /** The bar while the screen cannot reach Glowstack, and why controls that change the lights are off. */
   reconnecting: 'Reconnecting to Glowstack…',
+  /** A screen open across a restart (the build's decisions, section 11; api/commands.ts, Restart). */
+  restartedUndo: "Glowstack restarted. Undo can't take back changes made before that.",
+  restartedPending: "Glowstack restarted before it answered. This is what's on now.",
+  nothingToUndo: 'Nothing to undo',
   reconnectingWhy: (shell: Shell) => `Nothing can be changed from this ${shell === 'phone' ? 'phone' : 'screen'} until it is back.`,
   connecting: 'Connecting to Glowstack…',
   /** "This is how the house looked at 9:38 pm.": what a stale screen shows. */

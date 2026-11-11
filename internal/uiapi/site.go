@@ -79,6 +79,7 @@ func buildSite(v app.View, effects *render.Registry) *Site {
 	}
 	for _, d := range effects.All() {
 		p := Pattern{ID: d.ID, Name: d.Name, Show: d.Extra != nil, Settings: settings(d.Params)}
+		p.Gaps, p.GapsWhen = d.GapsRule()
 		if w := d.WLED; w != nil {
 			p.WLED = &WLEDEffect{FX: w.FX, Name: w.Name}
 		}

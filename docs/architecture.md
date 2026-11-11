@@ -1388,6 +1388,210 @@ Numbered by slice, so slices built side by side never collide.
     length has no loading form: its screen shows the loading shape until
     the number is known). Composite controls get wide cells.
 
+- **F5a.1. A command is gated, guarded, then published.** `POST
+  /api/ui/v1/do/{command}` takes the command's fields and
+  `CommandRequest`'s in one object (an unknown field is refused). A
+  command with a session passes `sessions.begin`: `admit` (F3b.6,
+  F3b.10) and, in the same step, its id is held until it finishes, so a
+  second request with that id while it runs is refused as `busy`, never
+  run too. It runs, and every change it makes is guarded (F5a.2). If it
+  took effect the hub publishes (`hub.update`) before the reply, so the
+  reply's `v` is one the screen will be sent; the reply is remembered
+  under its id; what undoes it joins the session's undo. A refusal is
+  never remembered, so the person's "Try again", the same id with a new
+  stamp under the new epoch, can still do it (plan review 2, B1).
+  Nothing is retried or queued by the server, and nothing logs a refusal:
+  it is routine. A command that has no answer to give a screen is a
+  refusal with a stable `code`, the server's sentence and often a `fix`.
+- **F5a.2. The deadline is checked at the moment of change.** The
+  deadline `admit` returns is checked again by a guard run with the
+  lock held, at the instant the change would be made, after any wait for
+  the lock (`stack.Guarded`, and the guard of `App.SetDimmers`, which sets
+  several dimmers all or none). If it has passed nothing changes and the
+  reply is `stale`. `TestALateChangeNeverReachesTheLights` holds the
+  stack's lock past a command's deadline with fake controllers on
+  loopback: the change is refused and no frame ever shows it;
+  `ui/e2e/commands.test.mjs` holds a page's request past its deadline on
+  a silenced link. A guarded change also returns the layer as it was and
+  its place (`stack.Was`), read in the same step, which is what its
+  inverse needs.
+- **F5a.3. Without a session.** A call with no session (a script,
+  `busy.sh`) has no socket, epoch or stamp to check, so it is judged by
+  the one time the hub knows: it must be done within 4 s of arriving, by
+  the same guard. Its id, if it gives one, is remembered as a screen's
+  is. It is the command line's when its User-Agent starts with `glowctl`,
+  the API's otherwise; its changes reach every screen like any other; it
+  has no undo, and `undo`, `conflict.settle` and the try-on form of
+  `dimmer.raise` answer `needs_session`.
+- **F5a.4. Order is kept per value.** A command that sets values obeys
+  `seq` for each object and field on its own: each of a look's settings,
+  its place, its lifetime, each dimmer. An older value is skipped (the
+  reply says `skipped`); newer values in the same command still apply.
+  The client keeps one command in flight per value while dragging
+  (`newest()` in `commands.ts`), each value stamped at its own press, so
+  a value held back is refused rather than done late.
+- **F5a.5. Undo is by inverses, a screen's own.** Each command records,
+  for each look and dimmer it changed, how it was before and how it
+  left it. A session's commands with the same `group` are one step,
+  however they interleave with others (the step then counts as the
+  newest); a step keeps how each thing was before the group and how it is
+  now. A session keeps 20 steps (plan decision 9). `undo` takes back the
+  newest: the dimmers set back together, then each look made as it was
+  before, newest change first, changed back in place, put back where it
+  was with its id, seed and owner (`PutBack`), or taken off. Nothing the
+  step did not touch is changed. If someone other than this screen
+  changed a thing the step touched (it is neither as the step left it
+  nor as it was before), `undo` answers `needs_confirm` with who and what
+  and is sent again with `confirm`. Order is not compared: E1 doesn't
+  stamp a look that only moved (E1.6). `conflict.settle` answers "Changed
+  on another screen": `theirs` takes the look out of this screen's undo,
+  `mine` puts this screen's version back, as a step of its own.
+
+  | Command | Its inverse |
+  |---|---|
+  | `look.change` (settings, place, lifetime) | the look changed back in place, its owner too |
+  | `look.change` leaving the place empty, which takes it off | `PutBack`, set and all |
+  | `look.take_off` | `PutBack` where it was |
+  | `look.take_off` with a place | the place set as it was (or `PutBack`, if that was its last place) |
+  | `quick_light` | taken off |
+  | `dimmer.set`, `dimmer.raise` | each dimmer set back |
+  | `conflict.settle` `mine` | the other change put back; `theirs` has none and is not undone |
+  | `undo` | none: it removes the step |
+
+  Deleting a saved look (slice F5c) is the first command with no inverse:
+  it will ask first and not be undoable.
+- **F5a.6. The owner rule.** A look keeps its owner when a screen changes
+  its settings, brightness or lifetime. A change of its place hands a WLED
+  device's look to whoever changed it (`screen`, `cli` or `api`), and
+  the device's segment reads off; undo gives it back
+  (`stack.Guarded.EditOwner`). A quick light is the screen's.
+  `TestTheOwnerRuleThroughUndo` reads the device's `/json/state` after
+  each command and each undo.
+- **F5a.7. Places, by decision E0.9.** `look.take_off` with a place adds
+  it to `except`, so what is underneath shows; a place where
+  `Engine.Showing` is 0 is refused (`not_here`). After any change of
+  place the targets are put in `Engine.LitFirst`'s order, so `target`,
+  the default travel and every old reader name a place the look still
+  lights. A new place, or a target of a new set, that would light nothing
+  because it lies inside a place taken off is refused
+  (`lights_nothing`), with the place to put it back on instead; the
+  command never rewrites `except` into smaller areas. An edit that leaves
+  the place empty takes the look off (`stack.ErrTakenOff`) and is undone
+  with `PutBack`. Sentences name places by `App.PlaceWord`, so a strip's
+  own id reads as the strip and a zone's area as the zone.
+- **F5a.8. `dimmer.raise`.** For a look on the house, or (with a
+  session) this screen's try-on, which slice F5b makes; until then that
+  form answers `no_tryon`. It raises only the dimmers at 0% that keep any
+  of the lights dark: each zone holding one, and the whole house (the
+  plan's extension of the owner's decision), to the level it had before
+  it was last set to 0 (`App.LastLit`, kept in `dimmers.json`), else
+  100%, all at once. The reply lists what it raised and the other looks
+  that raising them lit (`raiseFor`, which takes any lights, for F5b's
+  `mine` and E3c's light path). It is a change of dimmers, never a power
+  command.
+- **F5a.9. Who changed it, in the history.** A screen is recorded by its
+  public name and the server's instance (`journal.By.Session` is
+  `s3@…`), never by the session id that is its credential, so neither
+  `history.json` nor `state.json` holds a secret; the hub names it
+  `screen` only while that screen of this run is known. A command's
+  `group` is the source's `Step`, and the history keeps one entry for a
+  step's run of changes to the same thing: a drag of a dimmer or a
+  brightness is one entry, saying where it ended (E1 review 1, N4). A
+  listener still hears every change.
+- **F5a.10. The client sends once.** `ui/src/api/commands.ts` stamps a
+  command at the press (`Connection.stamp()`; with none, nothing is sent)
+  and ends in `done` (with the reply; pending until the store's `v`
+  reaches its `v`), `refused` (the server's words) or `unconfirmed` (no
+  answer in 5 s, or none that says anything for sure). It never sends a
+  command again by itself; "Try again" is the screen sending the same id.
+  No state or data-fetching library; `crypto.getRandomValues` for ids,
+  since `randomUUID` needs a secure page.
+
+- **F5a.11. A command is one transaction** (after review 1; it replaces
+  the parts of F5a.1, F5a.2, F5a.4 and F5a.5 that say otherwise). One
+  place, `ui.do` in `commands.go`, runs every command, `undo` included,
+  in this order, holding the UI's one command lock (`ui.commands`) from
+  the first step to the last:
+
+  1. **Admit.** First the boot: a command made for another start of the
+     server is refused (`restarted`) before its id is looked at, so an id
+     that ran before a restart can never run after it (F5a.14). Then the
+     id: one already recorded answers with its first reply if it asks the
+     same thing (`id_reused` otherwise); one older than the session's
+     records is refused as `expired`, never run as new. Then the gate (a
+     gone socket or a late stamp is `stale`), or, with no session, the
+     arrival deadline (F5a.3).
+  2. **Change, as one.** The command reads and changes the house inside
+     one house transaction (`App.Change`): the dimmers' lock and the
+     stack's lock are held together, the command works on a staged copy
+     of both, and every read it makes (what a look is now, which dimmers
+     are at 0%, whether someone else changed what an undo would take
+     back) is of the house as it is at the write. Sequence order
+     (`seq`) is checked here, against what this session last applied to
+     each value.
+  3. **Commit, or nothing.** With both locks still held, the deadline is
+     checked once more, at the moment of the write; then the staged
+     stack and dimmers replace the live ones together. If the deadline
+     has passed, or the command refuses, nothing changes: not a dimmer,
+     not a look. Another hand (the API, a WLED device, a timer) writes
+     either before the transaction or after it, never inside it.
+  4. **Record.** The hub publishes; then, still under the command lock,
+     the session records the command's id with its reply, the seq of
+     each value it set, and its inverses in its undo, all from the same
+     result. Listeners (the history, the hub, the WLED devices) are told
+     after the locks are let go.
+  5. **Answer.** The reply is written after the lock is let go; it is
+     exactly what was recorded.
+
+  So a command is either all done and recorded, or not done and not
+  recorded: an id cannot run twice (a duplicate waits for the lock and
+  finds the reply), a value set out of order cannot land after a newer
+  one, and undo never sees a step half-changed. `undo` changes back
+  what it can all at once; a part it cannot take back (a place a reload
+  removed) is left out and named in its reply ("…. Some of it could not
+  be taken back: …"), never reported as "nothing changed". The ids and
+  replies are behind one small interface (`commandMemory`, `memory.go`),
+  so where they are kept can change without touching the transaction.
+- **F5a.12. Undo takes back this screen's own values.** A step records,
+  for each look, the values this screen set (each setting, the place,
+  the lifetime, the owner) as they were before the step and as the step
+  left them, and for a look it put on or took off, the whole look. Undo
+  puts back only those values. A value someone else changed since (it is
+  neither as the step left it nor as it was) is a conflict:
+  `needs_confirm`, and confirmed, it is put back as it was. Anything else
+  another hand changed on the same look is left as they made it. A look
+  someone else took off is left off. Order is not compared.
+- **F5a.13. What "never late" means.** It is the hub's own deadline at
+  the moment the change is made to the stack or the dimmers (decision 8
+  in the build's records, items 5 and 6): a command changes the house
+  only if, on the hub's monotonic clock at that moment, it is no more
+  than 4 s since the pong its stamp names. It is not a promise about when
+  a frame reaches a controller: the frame loop draws the changed stack on
+  its next frame, and the output stage has no command deadlines. A
+  command with no session has only a deadline from its arrival (F5a.3),
+  as the plan allows.
+
+- **F5a.14. A restart forgets commands, and refuses theirs** (the build's
+  decisions, section 11). Nothing about commands is written to disk:
+  sessions, ids, replies and undo live in memory, and the stack, dimmers
+  and library survive a restart as before. Every command from a screen
+  carries the server's `boot` (from `POST sessions` or `GET server`), and
+  one whose boot is not the server's is refused as `restarted` before
+  anything else. Within a boot, an id is answered with its first reply
+  while it is among the session's last 1,024; past that it is refused as
+  `expired`, by the session's seq (the client keeps its seq with the
+  session, across reloads, and the server keeps the highest seq it has
+  forgotten). A command with no session has no seq: the ids it forgets
+  are still known, as expired, for the rest of the boot (the last 65,536).
+  `glowctl do` fetches the boot once per invocation (or takes `--boot`),
+  so a command it sent never runs after a restart; a script that calls
+  the endpoint without `boot` is done at most once within one start of
+  the server only. On a screen open across a restart, the client ends
+  every command still waiting as `restarted`, never sends an id from
+  before again, and says what it was left with
+  (`WORDS.restartedUndo`, `restartedPending`; "Nothing to undo"), for
+  the screens that send commands to show.
+
 ### Output-relative indices
 
 62. **Nothing on disk is a controller index.** Outputs are numbered as in
@@ -1518,7 +1722,9 @@ Decisions here are numbered by the slice that made them.
   takes everything off and puts twelve looks on through `glowctl`: the
   40-character one at the bottom, one fully covered, one on strips not
   wired yet, one owned by a WLED device, one timed, one on a place across
-  zones and one see-through. `TestBusy` runs it against this site and
+  zones and one see-through; then it puts one of them on a second place
+  that makes no area with its first (the shed and the porch steps)
+  through the UI's `look.change` (`glowctl do`), since `/api/v1` can't. `TestBusy` runs it against this site and
   `TestBusyRefusesOtherSites` against `examples/fictional`.
 
 ### Where a look is (slice E0)
@@ -2000,6 +2206,12 @@ map and `/api/v1/` unchanged.
   `connection.ts` (the link as the shells and the gate read it, F4a.6)
   and `frames.ts` (the frame message). `main.tsx` starts the connection
   at boot and nudges it when the page is shown or the device is online.
+- **Commands.** `POST /api/ui/v1/do/{command}` changes the house
+  (decisions F5a.1 to F5a.10): `look.change`, `look.take_off`,
+  `quick_light`, `dimmer.set`, `dimmer.raise`, `undo` and
+  `conflict.settle` (`internal/uiapi`: `commands.go`, `house.go`,
+  `raise.go`, `undo.go`). The client's side is `ui/src/api/commands.ts`,
+  made in `main.tsx`; the screens that use it come in later slices.
 - **Types.** Wire structs are Go, in `internal/uiapi/types.go`; `tsgen`
   writes them to `ui/src/api/types.gen.ts`, which is committed. Change the
   Go and run `go run ./internal/uiapi/tsgen`; never edit or hand-merge the

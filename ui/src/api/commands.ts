@@ -1,0 +1,285 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Sending a command: POST do/{command} with the server's boot, this
+// screen's session, its socket's epoch, the stamp read at the press
+// (decision F3b.10 in docs/architecture.md), a seq and an id, and one of
+// four outcomes:
+//
+//   done        the server did it; reply.v is the state version holding
+//               its effect (the change is pending until the store has it)
+//   refused     the server did nothing, and says why in its own words
+//   unconfirmed no answer within 5 s, or none that can be read: it may or
+//               may not have happened. The screen says "We couldn't confirm
+//               it went on. Checking…" and then shows what the state says.
+//   restarted   Glowstack restarted before it answered, or since the id
+//               was first sent: nothing more will come of it. The screen
+//               shows what is on now, with no "Try again"; a new press is a
+//               new command (the build's decisions, section 11).
+//
+// "Never late" is the hub's promise, not this module's: the hub changes the
+// house only if, on its own clock at the moment of the change, the press is
+// inside its deadline (decision F5a.13). It is not a promise about when a
+// frame reaches a controller. A command with no session (a script) has
+// only a deadline from its arrival.
+//
+// Nothing here sends a command again by itself. "Try again" is the
+// person's: the screen calls send again with the same id (sent.id), which
+// a command that did take effect answers with its first reply. An id is
+// never sent again after a restart. With no stamp (the screen is Checking
+// or Lost) nothing is sent at all: the control should have been disabled.
+//
+// The seq goes up across reloads of the tab: it is kept with the session
+// (sessionStorage), since the server orders a resumed session's values by
+// it and refuses an id older than its records.
+
+import type { CommandReply, ConflictSettle, DimmerRaise, DimmerSet, ErrorReply, Freshness, LookChange, LookTakeOff, QuickLight } from './types.gen.ts';
+import { apiURL } from './base.ts';
+
+/** How long a command has to answer before it is "unconfirmed". */
+export const CONFIRM_MS = 5000;
+
+/** Where the tab keeps its last seq. */
+export const SEQ_KEY = 'glowstack.seq';
+
+/** Each command's own fields. */
+export interface CommandArgs {
+  'look.change': LookChange;
+  'look.take_off': LookTakeOff;
+  quick_light: QuickLight;
+  'dimmer.set': DimmerSet;
+  'dimmer.raise': DimmerRaise;
+  undo: Record<string, never>;
+  'conflict.settle': ConflictSettle;
+}
+
+export type Outcome =
+  | { kind: 'done'; reply: CommandReply }
+  | { kind: 'refused'; code: string; text: string; fix?: string }
+  | { kind: 'unconfirmed' }
+  | { kind: 'restarted' };
+
+/** The refusal for a press made while the link is not live: nothing was sent. */
+export const NOT_SENT: Outcome = {
+  kind: 'refused', code: 'not_live',
+  text: "Glowstack isn't answering this screen right now, so nothing was sent.",
+  fix: 'Wait for the connection, then try again.',
+};
+
+export interface SendOptions {
+  /** The id: give the first send's again for "Try again"; a new one otherwise. */
+  id?: string;
+  /** The undo step: a drag's commands share one. */
+  group?: string;
+  /** The person's yes to a command that asked first ("needs_confirm"). */
+  confirm?: boolean;
+}
+
+export interface Sent {
+  id: string;
+  outcome: Promise<Outcome>;
+}
+
+/** A press: stamped when made, sent by fire (once). */
+export interface Pressed {
+  id: string;
+  fire(): Sent;
+}
+
+/** What a screen open across a restart was left with, to say (WORDS.restarted…). */
+export interface Restart {
+  /** It had a step to undo: "Undo can't take back changes made before that." */
+  hadUndo: boolean;
+  /** A command had no answer: "Glowstack restarted before it answered." */
+  hadPending: boolean;
+}
+
+export interface CommandsOptions {
+  base: string;
+  /** The stamp at the press: Connection.stamp(). */
+  stamp(): Freshness | null;
+  /** This screen's session, its socket's epoch and the server's boot, now. */
+  session(): { session: string; epoch: number; boot: string };
+  /** sessionStorage, or null where there is none. */
+  storage?: { getItem(key: string): string | null; setItem(key: string, value: string): void } | null;
+  fetch?: (url: string, init: { method: string; headers: Record<string, string>; body: string; signal: AbortSignal }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
+  setTimeout?: (fn: () => void, ms: number) => unknown;
+  clearTimeout?: (handle: unknown) => void;
+  /** A new id; random by default. */
+  newID?: () => string;
+}
+
+export interface Commands {
+  /** send presses and sends at once. */
+  send<N extends keyof CommandArgs>(name: N, args: CommandArgs[N], opts?: SendOptions): Sent;
+  /**
+   * press reads the stamp now, at the press, and sends when fired: for a
+   * value held back while another is in flight (newest). The hub judges
+   * it by when it was pressed, so one fired late is refused, not done late.
+   */
+  press<N extends keyof CommandArgs>(name: N, args: CommandArgs[N], opts?: SendOptions): Pressed;
+  /**
+   * booted tells the module the server's boot, from each state message.
+   * When it changes, every command without an answer ends as restarted,
+   * no id from before is sent again, and the return says what the screen
+   * was left with; null when the boot did not change.
+   */
+  booted(boot: string): Restart | null;
+}
+
+/** randomID is 16 random bytes as hex: crypto.randomUUID needs a secure page, which a home network's http is not. */
+export function randomID(): string {
+  const b = new Uint8Array(16);
+  crypto.getRandomValues(b);
+  return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+}
+
+export function createCommands(o: CommandsOptions): Commands {
+  const doFetch = o.fetch ?? ((url, init) => fetch(url, init));
+  const later = o.setTimeout ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
+  const cancel = o.clearTimeout ?? ((h: unknown) => clearTimeout(h as number));
+  const newID = o.newID ?? randomID;
+  let seq = 0;
+  try {
+    seq = Number(o.storage?.getItem(SEQ_KEY)) || 0;
+  } catch {
+    // no storage: the session isn't kept across a reload either
+  }
+  let boot: string | null = null; // the boot the module has seen
+  const sentIDs = new Set<string>(); // ids sent under the current boot
+  const dead = new Set<string>(); // ids sent under an earlier boot: never again
+  const unanswered = new Map<string, (out: Outcome) => void>(); // settle, by id
+  let hadUndo = false;
+
+  const nextSeq = () => {
+    seq += 1;
+    try {
+      o.storage?.setItem(SEQ_KEY, String(seq));
+    } catch {
+      // as above
+    }
+    return seq;
+  };
+
+  const post = (name: string, id: string, body: string): Promise<Outcome> => {
+    const abort = new AbortController();
+    return new Promise<Outcome>((resolve) => {
+      let settled = false;
+      const settle = (out: Outcome) => {
+        if (settled) return;
+        settled = true;
+        cancel(timer);
+        if (out.kind === 'unconfirmed') {
+          // Its answer may yet be learned from a restart: still unanswered.
+        } else {
+          unanswered.delete(id);
+        }
+        if (out.kind === 'done') hadUndo = out.reply.undo !== null;
+        resolve(out);
+      };
+      unanswered.set(id, settle);
+      const timer = later(() => {
+        // No answer in time: it may still arrive and be refused, or may
+        // have been done. Either way the state will say; nothing is sent
+        // again.
+        abort.abort();
+        settle({ kind: 'unconfirmed' });
+      }, CONFIRM_MS);
+      doFetch(apiURL(o.base, 'do/' + name), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: abort.signal,
+      }).then(async (res) => {
+        const data = (await res.json()) as Partial<CommandReply & ErrorReply>;
+        if (res.ok && typeof data.v === 'number') {
+          settle({ kind: 'done', reply: data as CommandReply });
+        } else if (!res.ok && res.status < 500 && data.error && typeof data.error.text === 'string') {
+          const e = data.error;
+          if (e.code === 'restarted') settle({ kind: 'restarted' });
+          else settle({ kind: 'refused', code: e.code, text: e.text, ...(e.fix ? { fix: e.fix } : {}) });
+        } else {
+          settle({ kind: 'unconfirmed' }); // an answer that says nothing for sure
+        }
+      }).catch(() => settle({ kind: 'unconfirmed' }));
+    });
+  };
+
+  const press = <N extends keyof CommandArgs>(name: N, args: CommandArgs[N], opts: SendOptions = {}): Pressed => {
+    const id = opts.id ?? newID();
+    const fresh = o.stamp();
+    const now = o.session();
+    if (boot === null && now.boot) boot = now.boot;
+    let sent: Sent | null = null;
+    // An id sent before a restart is never sent again.
+    if (dead.has(id) || (boot !== null && now.boot !== boot)) {
+      return { id, fire: () => (sent ??= { id, outcome: Promise.resolve<Outcome>({ kind: 'restarted' }) }) };
+    }
+    const body = fresh && JSON.stringify({
+      ...args, boot: now.boot, session: now.session, epoch: now.epoch, fresh, seq: nextSeq(), id,
+      ...(opts.group ? { group: opts.group } : {}),
+      ...(opts.confirm ? { confirm: true } : {}),
+    });
+    return {
+      id,
+      fire() {
+        if (!sent) {
+          if (body) sentIDs.add(id);
+          sent = { id, outcome: body ? post(name, id, body) : Promise.resolve(NOT_SENT) };
+        }
+        return sent;
+      },
+    };
+  };
+
+  return {
+    press,
+    send: (name, args, opts) => press(name, args, opts).fire(),
+    booted(next) {
+      if (boot === null || next === boot) {
+        boot = next;
+        return null;
+      }
+      boot = next;
+      for (const id of sentIDs) dead.add(id);
+      sentIDs.clear();
+      const left: Restart = { hadUndo, hadPending: unanswered.size > 0 };
+      for (const settle of [...unanswered.values()]) settle({ kind: 'restarted' });
+      unanswered.clear();
+      hadUndo = false;
+      return left;
+    },
+  };
+}
+
+/** applied reports whether a store at version v holds a done command's effect (plan 3.2, "Pending"). */
+export function applied(v: number, reply: CommandReply): boolean {
+  return v >= reply.v;
+}
+
+/**
+ * newest keeps at most one command in flight for one value (a dimmer, a
+ * look's brightness) while it is dragged (plan 3.2, "Order"). Each value is
+ * pressed when set, so it carries the stamp of its own moment; it is sent
+ * at once if nothing is in flight, and otherwise only the newest press
+ * waits, sent when the reply to the one in flight comes back, whatever it
+ * was. Presses in between are dropped, never queued, and nothing is sent
+ * twice.
+ */
+export function newest<T>(press: (value: T) => Pressed, onOutcome?: (value: T, out: Outcome) => void): (value: T) => void {
+  let busy = false;
+  let waiting: { value: T; pressed: Pressed } | null = null;
+  const go = (value: T, pressed: Pressed) => {
+    busy = true;
+    void pressed.fire().outcome.then((out) => {
+      onOutcome?.(value, out);
+      busy = false;
+      const next = waiting;
+      waiting = null;
+      if (next) go(next.value, next.pressed);
+    });
+  };
+  return (value: T) => {
+    const pressed = press(value);
+    if (busy) waiting = { value, pressed };
+    else go(value, pressed);
+  };
+}

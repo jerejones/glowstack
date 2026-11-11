@@ -160,9 +160,9 @@ func (u *ui) powerTopic() Power {
 	return out
 }
 
-// percent is x (0 to 1) in whole percent, the precision every brightness
+// wholePercent is x (0 to 1) in whole percent, the precision every brightness
 // figure is published at.
-func percent(x float64) float64 { return math.Round(x * 100) }
+func wholePercent(x float64) float64 { return math.Round(x * 100) }
 
 // atLimit is the need below which a limit counts as holding lights back:
 // what would show as less than 100%.
@@ -194,8 +194,8 @@ func lookPower(p *powerSample) map[string]lookFigures {
 		}
 		a, L := &accs[i], p.looks[i]
 		cl := sc.Class[px]
-		asked := percent(L.bright * float64(p.gain[px])) // the look and the dimmers
-		shows := percent(L.bright * float64(p.gain[px]) * float64(sc.Scale[cl]))
+		asked := wholePercent(L.bright * float64(p.gain[px])) // the look and the dimmers
+		shows := wholePercent(L.bright * float64(p.gain[px]) * float64(sc.Scale[cl]))
 		a.alone++
 		a.low = min(a.low, shows)
 		if shows >= asked {
@@ -224,7 +224,7 @@ func lookPower(p *powerSample) map[string]lookFigures {
 		}
 		f := lookFigures{delivered: a.low / 100}
 		if a.held > 0 {
-			f.held = held(sc, a.classes, a.held, a.heldLow, a.heldAsk, percent(L.bright),
+			f.held = held(sc, a.classes, a.held, a.heldLow, a.heldAsk, wholePercent(L.bright),
 				a.held < L.lights || !a.heldSame)
 		}
 		out[L.id] = f
@@ -321,7 +321,7 @@ func controllerPower(s output.LightScales, site *Site) []ControllerPower {
 		if c.Unassigned || !ok {
 			continue
 		}
-		p := ControllerPower{Controller: c.ID, Scale: percent(k) / 100, AtLimit: []int{}}
+		p := ControllerPower{Controller: c.ID, Scale: wholePercent(k) / 100, AtLimit: []int{}}
 		for mi, m := range s.Meters {
 			if m.Controller == c.ID && m.MaxMA > 0 && float64(s.Need[mi]) < atLimit {
 				p.AtLimit = append(p.AtLimit, m.Output)

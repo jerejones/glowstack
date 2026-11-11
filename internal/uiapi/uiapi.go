@@ -26,6 +26,8 @@
 //	                           "The socket")
 //	POST /api/ui/v1/do/check   CheckRequest → CheckReply: the command gate
 //	                           alone, changing nothing (check.go)
+//	POST /api/ui/v1/do/{command}  CommandRequest and the command's fields →
+//	                           CommandReply: a change (commands.go)
 //	GET /api/ui/v1/server      ServerInfo: version, boot, generation, practice, start time
 //	GET /api/ui/v1/site?gen=N  Site: places, zones, strips with their ladders,
 //	                           columns, controllers, travels, patterns, palettes,
@@ -63,6 +65,8 @@ import (
 	"regexp"
 	"runtime/debug"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jerejones/glowstack/internal/app"
@@ -106,7 +110,8 @@ func Mount(opts Options) httpserver.Mount {
 			sessions: newSessions(time.Now),
 		}
 		u.feed = newFeed(a)
-		u.clock = serverClock{start: time.Now()}
+		u.memory = sessionMemory{u.sessions}
+		u.clock = serverClock{start: time.Now(), skew: new(atomic.Int64)}
 		u.power = newPowerSampler(a, func() { u.hub.mark(topicPower) })
 		u.hub = newHub(u.buildTopic, func() uint64 { return a.Current().Gen }, u.sessions.source)
 		u.hub.reread = u.power.request
@@ -137,7 +142,13 @@ type ui struct {
 	hub      *hub
 	clock    serverClock
 	feed     *feed
+	// commands is the command lock: one command transaction at a time
+	// (commands.go). memory keeps what each id answered.
+	commands sync.Mutex
+	memory   commandMemory
 	power    *powerSampler // what the power limit lets through (E3b)
+	// described are the looks' descriptions saved here (looks.describe).
+	described descriptions
 }
 
 func (u *ui) register(s *httpserver.Server) {
@@ -159,6 +170,7 @@ func (u *ui) register(s *httpserver.Server) {
 	get("ws", u.socket)
 	s.HandleFunc("POST "+APIPath+"sessions", u.sessionsHandler)
 	s.HandleFunc("POST "+APIPath+"do/check", u.checkHandler)
+	s.HandleFunc("POST "+APIPath+"do/{command}", u.doHandler)
 	get("site", u.siteDoc)
 	get("geometry", u.geometry)
 	get("scene", u.scene)

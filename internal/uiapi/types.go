@@ -26,6 +26,16 @@ var Wire = []any{
 	Freshness{},
 	CheckRequest{},
 	CheckReply{},
+	CommandRequest{},
+	CommandReply{},
+	DimmerSet{},
+	LookChange{},
+	LookTakeOff{},
+	QuickLight{},
+	ConflictSettle{},
+	DimmerRaise{},
+	LooksDescribe{},
+	Why{},
 	WatchMessage{},
 	AckMessage{},
 }
@@ -255,6 +265,12 @@ type Pattern struct {
 	Settings []Setting `json:"settings"`
 	// WLED is its WLED effect, when Home Assistant can choose it.
 	WLED *WLEDEffect `json:"wled,omitempty"`
+	// Gaps is whether a look of this pattern leaves some lights
+	// transparent: "never", "always", "setting" (when the on-or-off
+	// setting GapsWhen is on) or "depends" (on several settings: read the
+	// look's own answer, About.SeeThrough.Gaps). Decision E2.1.
+	Gaps     string `json:"gaps" ts:"'never' | 'always' | 'setting' | 'depends'"`
+	GapsWhen string `json:"gaps_when,omitempty"`
 }
 
 // WLEDEffect is the WLED effect a pattern answers to.
@@ -584,6 +600,84 @@ type HouseLook struct {
 	// that is not known (a look from before it was recorded).
 	ChangedBy *Source    `json:"changed_by"`
 	ChangedAt *time.Time `json:"changed_at"`
+	// About describes it: its line, tags, main settings, travel kind and
+	// See-through, as it is on the house (its own settings included).
+	About
+	// Showing is how much of it shows, by coverage alone (decision
+	// E3a.1): "all", "part" (a look above covers some of its lights),
+	// "hidden" (looks above cover all of them) or "none" (it has no
+	// lights).
+	Showing string `json:"showing" ts:"'all' | 'part' | 'hidden' | 'none'"`
+	// HiddenBy are the looks above it that cover some of its lights, top
+	// first: on each covered light, the topmost look that covers it.
+	HiddenBy []LookName `json:"hidden_by"`
+	// Cells are its cell per column of the site document's Columns, in
+	// that order: "on" where its place holds all of the column's lights,
+	// "part" where some, "off" where none.
+	Cells []string `json:"cells" ts:"('on' | 'part' | 'off')[]"`
+	// Covered says, per column, how much of what it is on there looks
+	// above it cover: "none", "part" or "all" ("none" for an "off" cell).
+	Covered []string `json:"covered" ts:"('none' | 'part' | 'all')[]"`
+	// NotShowing is set when none of its lights shows: the first step of
+	// the light path that stops it (GET /why), in a line. Null when some
+	// of it shows.
+	NotShowing *NotShowing `json:"not_showing"`
+}
+
+// LookName names a look on the house.
+type LookName struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// NotShowing is why a look on the house shows nothing: the first step of
+// its light path that stops it.
+type NotShowing struct {
+	// Step is the step of the light path (WhyStep.Step).
+	Step string `json:"step" ts:"'look' | 'dimmers' | 'power' | 'controllers' | 'strips' | 'house'"`
+	// Cause says which of the step's causes (WhyStep.Cause).
+	Cause string `json:"cause"`
+	// Text is the amber line, after "Not showing: " on a card: "Porch is
+	// at 0%", "hidden under Northern veil".
+	Text string `json:"text"`
+}
+
+// About is how a look describes itself (slice E2). Each of Line, Tags and
+// Main is what looks.describe saved, else the config's describe, else
+// worked out from the look's pattern, settings and travel.
+type About struct {
+	// Line is one plain line about how it moves: "Drifts along Yard
+	// sweep", "Still warm white", "Show · 6 min".
+	Line string `json:"line"`
+	// Tags are moods and occasions, never a pattern or a travel's kind.
+	Tags []string `json:"tags"`
+	// Main are its main settings, at most three, by name: settings of its
+	// pattern in the site document.
+	Main []string `json:"main"`
+	// TravelKind is the kind of the travel it moves along (the site
+	// document's Travel.Kind), or "show" for a show, which plays its cues
+	// along their own.
+	TravelKind string `json:"travel_kind" ts:"'flow' | 'local' | 'index' | 'axis' | 'radial' | 'route' | 'plan' | 'angular' | 'show'"`
+	// Moves is false for a look that holds still.
+	Moves bool `json:"moves"`
+	// SeeThrough is how it combines with what is under it.
+	SeeThrough SeeThrough `json:"see_through"`
+	// Described is set when any of Line, Tags or Main was set by a
+	// describe, not worked out.
+	Described bool `json:"described"`
+}
+
+// SeeThrough is a look's See-through reading (decision E2.1).
+type SeeThrough struct {
+	// Mode is "off" (covers what is underneath), "mixes" (Mixes with it),
+	// "adds" (Adds its light), "brighter" (Keeps the brighter) or "tints"
+	// (Tints it).
+	Mode string `json:"mode" ts:"'off' | 'mixes' | 'adds' | 'brighter' | 'tints'"`
+	// Amount is how strongly the look is applied, 0 to 1: "This look".
+	Amount float64 `json:"amount"`
+	// Gaps is whether the look leaves some lights transparent with its
+	// settings, so that with Mixes it shows what is under it there.
+	Gaps bool `json:"gaps"`
 }
 
 // Where is a look's place: the places it is on, less the ones taken off.
@@ -676,6 +770,8 @@ type LibraryLook struct {
 	// Thumb is the thumbnail's URL relative to the API, with its version:
 	// it changes when the look does.
 	Thumb string `json:"thumb"`
+	// About describes it.
+	About
 }
 
 // Presence is the presence topic: who else is here.
@@ -769,6 +865,169 @@ type CheckReply struct {
 	Deadline int64 `json:"deadline"`
 }
 
+// CommandRequest is what every POST /api/ui/v1/do/{command} carries, in
+// the same object as the command's own fields (DimmerSet and the others
+// below). Each command is one transaction (decision F5a.11). The reply is
+// CommandReply, or ErrorReply, and then nothing changed: "restarted" (409)
+// for a command made for an earlier start of the server; "id_reused"
+// (409) for an id already used for something else; "expired" (409) for an
+// id too old to tell whether it ran; "stale" (409) for one that would have
+// been late, or was sent under a socket that is gone; "no_session" (404);
+// "bad_request" (400); and each command's own.
+//
+// With a session, the command passes the gate first (decision F3b.10):
+// Boot is the server's (ServerInfo.Boot), Epoch the socket's, Fresh the
+// stamp read at the press. Without one (a script, glowctl) it is recorded
+// as the API's or the command line's, has no undo, and must be done within
+// 4 s of arriving; with Boot it can never run again after a restart, and
+// without, it is done at most once within one start of the server only.
+type CommandRequest struct {
+	Boot    string     `json:"boot,omitempty"`
+	Session string     `json:"session,omitempty"`
+	Epoch   uint64     `json:"epoch,omitempty"`
+	Fresh   *Freshness `json:"fresh,omitempty"`
+	// Seq goes up by one per command of a session, across reloads of the
+	// tab (the client keeps it with the session). A command that sets a
+	// value is not applied if one with a higher Seq already set it, and an
+	// id whose record is gone is refused as expired by it.
+	Seq uint64 `json:"seq,omitempty"`
+	// ID names the command: sent again (the person's "Try again"), one
+	// that took effect answers with its first reply and does nothing more.
+	ID string `json:"id,omitempty"`
+	// Group names an undo step: a session's commands with the same group
+	// in a row (the steps of one drag) are one step of its undo.
+	Group string `json:"group,omitempty"`
+	// Confirm is the person's yes to a command that asked first
+	// ("needs_confirm").
+	Confirm bool `json:"confirm,omitempty"`
+}
+
+// CommandReply is what a command that took effect answers, the same again
+// to its id.
+type CommandReply struct {
+	// V is the state version that holds its effect: the screen's change
+	// is pending until its store's v is at least this.
+	V uint64 `json:"v"`
+	// Text says what was done: "Phone 1 set Porch to 40%".
+	Text string `json:"text"`
+	// IDs are the looks or dimmers (zone ids, "" for the whole house) it
+	// changed.
+	IDs []string `json:"ids"`
+	// Skipped is set when the value it set was already overtaken by one
+	// from a later command of the session (Seq), so nothing changed.
+	Skipped bool `json:"skipped,omitempty"`
+	// Undo is what this screen's Undo would now take back, as the button
+	// says it ("Set Porch back to 60%"); null when there is nothing, and
+	// always without a session.
+	Undo *string `json:"undo"`
+	// Raised and Also are dimmer.raise's: the dimmers it raised, and the
+	// other looks that raising them lit too.
+	Raised []RaisedDimmer `json:"raised,omitempty"`
+	Also   []LookRef      `json:"also,omitempty"`
+}
+
+// RaisedDimmer is a dimmer dimmer.raise raised: a zone, or the whole house
+// (Zone ""), from 0 to its last level above zero, else 1.
+type RaisedDimmer struct {
+	Zone string  `json:"zone"`
+	Name string  `json:"name"`
+	From float64 `json:"from"`
+	To   float64 `json:"to"`
+}
+
+// LookRef names a look on the house and where it is, in words.
+type LookRef struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Place string `json:"place"`
+}
+
+// DimmerSet is dimmer.set: set the whole house's dimmer (Zone "") or a
+// zone's to Level, 0 to 1. It sets a value, so it obeys Seq.
+type DimmerSet struct {
+	Zone  string  `json:"zone"`
+	Level float64 `json:"level"`
+}
+
+// LookChange is look.change: change a look that is on, as it plays. Only
+// the fields given change. It sets values, so it obeys Seq, each setting,
+// the place and the lifetime on their own.
+type LookChange struct {
+	Look string `json:"look"`
+	// Settings are merged into the look's own; a null removes one, so the
+	// look's saved value shows again. Brightness is "brightness", 0 to 1.
+	Settings map[string]any `json:"settings,omitempty"`
+	// Place replaces where it is: targets (place ids, in order) less
+	// except. A target that would light nothing is refused.
+	Place *PlaceSet `json:"place,omitempty"`
+	// Add puts it on this place as well. A place inside one it was taken
+	// off is refused, with which.
+	Add string `json:"add,omitempty"`
+	// Lifetime replaces when it takes itself off.
+	Lifetime *LifetimeSet `json:"lifetime,omitempty"`
+}
+
+// PlaceSet is a place: the places in Targets, less those in Except.
+type PlaceSet struct {
+	Targets []string `json:"targets"`
+	Except  []string `json:"except"`
+}
+
+// LifetimeSet is when a look takes itself off: For from now ("10 min",
+// "1 h"), or at Until, or, with neither, never.
+type LifetimeSet struct {
+	For   string     `json:"for,omitempty"`
+	Until *time.Time `json:"until,omitempty"`
+}
+
+// LookTakeOff is look.take_off: take a look off, everywhere, or only off
+// Place ("Take it off, just here"), so what is underneath shows there.
+type LookTakeOff struct {
+	Look  string `json:"look"`
+	Place string `json:"place,omitempty"`
+}
+
+// QuickLight is quick_light: White or Dark on a place, on top of
+// everything, for a while (For, "10 min") or until taken off (no For).
+type QuickLight struct {
+	Place string `json:"place"`
+	Color string `json:"color" ts:"'white' | 'dark'"`
+	For   string `json:"for,omitempty"`
+}
+
+// ConflictSettle is conflict.settle: a look this screen changed was then
+// changed elsewhere. Keep "theirs" leaves it so, and takes it out of this
+// screen's undo; "mine" puts it back as this screen left it, a step Undo
+// takes back. undo has no fields: it takes back this screen's newest step,
+// and answers "needs_confirm" first when someone else changed what that
+// step touched (send it again with confirm).
+type ConflictSettle struct {
+	Look string `json:"look"`
+	Keep string `json:"keep" ts:"'theirs' | 'mine'"`
+}
+
+// DimmerRaise is dimmer.raise: one press that raises only the dimmers at
+// 0% that keep a look dark (Look, on the house) or this screen's try-on
+// (TryOn), each to its last level above zero, else 100%; the reply says
+// what else that lights. It never sends a power command.
+type DimmerRaise struct {
+	Look  string `json:"look,omitempty"`
+	TryOn bool   `json:"tryon,omitempty"`
+}
+
+// LooksDescribe is looks.describe: save how a look or a show (by its id in
+// the library) is described, in the data folder. Each of Line, Tags and
+// Main that is set replaces what is worked out; with none set, what was
+// saved is removed and the look is described as before. It changes no
+// light, and has no undo step.
+type LooksDescribe struct {
+	Look string   `json:"look"`
+	Line *string  `json:"line,omitempty"`
+	Tags []string `json:"tags,omitempty"`
+	// Main are at most three settings of its pattern, by name.
+	Main []string `json:"main,omitempty"`
+}
+
 // WatchMessage is what the client sends to choose its topics and frames.
 type WatchMessage struct {
 	Type string `json:"type" ts:"'watch'"`
@@ -797,4 +1056,68 @@ type FrameWatch struct {
 type AckMessage struct {
 	Type  string `json:"type" ts:"'ack'"`
 	Frame uint32 `json:"frame"`
+}
+
+// Why is GET /why?look=ID or ?strip=ID: the light path (slice E3c). The
+// same six steps every time, in this order: the look, the dimmers, power,
+// controllers, strips and the house. Each is checked over every light of
+// the look (or the strip), whether or not a step above it stopped them.
+type Why struct {
+	// Gen is the site generation the strips are named in.
+	Gen uint64 `json:"gen"`
+	// Kind is what was asked about, "look" or "strip"; ID and Name name it.
+	Kind string `json:"kind" ts:"'look' | 'strip'"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Lights are its lights; Lit is how many of them show, through every
+	// step.
+	Lights int `json:"lights"`
+	Lit    int `json:"lit"`
+	// First is the index in Steps of the first step that stops any of its
+	// lights; -1 when none does.
+	First int       `json:"first"`
+	Steps []WhyStep `json:"steps"`
+	// DarkStrips are the strips (site document ids) on which none of its
+	// lights shows, in the site document's order: the ones a screen
+	// outlines.
+	DarkStrips []string `json:"dark_strips"`
+}
+
+// WhyStep is one step of the light path.
+type WhyStep struct {
+	Step string `json:"step" ts:"'look' | 'dimmers' | 'power' | 'controllers' | 'strips' | 'house'"`
+	// Status is "fine", "blocking" (it stops some of the lights) or
+	// "not_applicable" (nothing reaches it to check: no look on a strip).
+	Status string `json:"status" ts:"'fine' | 'blocking' | 'not_applicable'"`
+	// Cause, when blocking, says which: covered, no_light (the look's own
+	// brightness or strength is 0), no_look (a strip with nothing on it),
+	// house_dimmer, zone_dimmer, power, not_answering, not_sent,
+	// not_wired, repair, replace, dark (the house step, when a step above
+	// stops every light).
+	Cause string `json:"cause"`
+	// Title is the step's heading: "The look", "Dimmers: Porch is at 0%".
+	Title string `json:"title"`
+	// Text says what was found, in a line or two.
+	Text string `json:"text"`
+	// Lights is how many of the lights this step stops.
+	Lights int `json:"lights"`
+	// Fix is the one thing that mends it, on a blocking step; null
+	// otherwise. It is never a power command.
+	Fix *WhyFix `json:"fix"`
+}
+
+// WhyFix is what mends a step: a press (Command) or what a person has to
+// do (Text alone).
+type WhyFix struct {
+	// Text is the button's words when there is a press ("Turn Porch up to
+	// 100%"), otherwise what to do.
+	Text string `json:"text"`
+	// Command is "dimmer.raise" when one press mends it, with Look the
+	// look to raise the dimmers for; "" when a person has to do it.
+	Command string `json:"command,omitempty" ts:"'dimmer.raise'"`
+	Look    string `json:"look,omitempty"`
+	// Also says what else the press affects ("Also lights everything on
+	// Porch: 3 looks"); AlsoLooks are those looks.
+	Also      string    `json:"also,omitempty"`
+	AlsoLooks []LookRef `json:"also_looks"`
 }
