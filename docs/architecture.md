@@ -1355,7 +1355,10 @@ Numbered by slice, so slices built side by side never collide.
      list) by assignments, then tells the listeners (the history, the hub,
      the WLED devices; each contained, so one that fails neither undoes
      the change nor stops the others), then publishes and puts the
-     published version into the record. So a command that changed the
+     published version into the record. A reply never names a version
+     from before the command: if publishing fails, the command answers
+     `unconfirmed` (a 503, which the client takes as "couldn't confirm"),
+     and its id, sent again, finalizes it then. So a command that changed the
      house is always recorded as done and its id never runs again. Still
      under the command lock,
      the session records the command's id with its reply, the seq of
@@ -1378,9 +1381,13 @@ Numbered by slice, so slices built side by side never collide.
   list of independent inverses (for each look, its presence and each
   value it set; for each dimmer, its level), each judged on its own
   against the house as it is: already as it was, applicable, or a
-  conflict (asked first). A look this screen took off that someone else
-  put back has its presence inverse done, and its values are still taken
-  back. The step is consumed only when every inverse is applied or
+  conflict (asked first). A look's presence is judged by its presence
+  revision, which changes at every put-on and take-off and is kept while
+  the look is off: a presence inverse applies only while the revision is
+  the one this screen's own change left, so a later put-on or take-off by
+  someone else is theirs (asked about; confirmed, left as they made it).
+  A look this screen took off that someone else put back has its
+  presence inverse done, and its values are still taken back. The step is consumed only when every inverse is applied or
   already done. A step records,
   for each look, the values this screen set (each setting, the place,
   the lifetime, the owner) as they were before the step and as the step

@@ -20,6 +20,13 @@ type commandRecord struct {
 	reply  []byte // its reply, given again to its id
 	digest string // what it asked, so a reuse of the id is told apart
 	seq    uint64 // its seq, for the low-water mark
+	// final is set once the change is published and the reply names the
+	// version that holds it. Until then (publication failed) out and
+	// before are kept to finalize it when the id is sent again.
+	final   bool
+	out     CommandReply
+	before  uint64
+	changed bool // it changed the house, so its version must be past before
 }
 
 // recallState is what an id is to the memory.

@@ -227,6 +227,15 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 				return nil, &ErrorDetail{Code: "id_reused", Text: "That id was already used for a different command, so this one wasn't done.",
 					Fix: "Send it with a new id."}
 			}
+			if !rec.final {
+				// Done, but not yet confirmed: finalize it now.
+				final, ok := u.finalize(rec)
+				if !ok {
+					return nil, &errUnconfirmed
+				}
+				u.memory.replace(s, req.ID, final)
+				return final.reply, nil
+			}
 			return rec.reply, nil
 		case expired:
 			return nil, &ErrorDetail{Code: "expired", Text: "That command is too old to tell whether it was done, so it wasn't done again.",
@@ -315,27 +324,50 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		}
 		x.s.steps = steps
 	}
-	out.V = u.hub.version() // until the change is published, below
+	v0 := u.hub.version() // the version before the change is published
+	out.V = v0
 	kept, _ := json.Marshal(out)
+	rec := commandRecord{reply: kept, digest: digest, seq: req.Seq, out: out, before: v0, changed: x.h.Changed()}
 	if req.ID != "" {
-		u.memory.keep(s, req.ID, commandRecord{reply: kept, digest: digest, seq: req.Seq})
+		u.memory.keep(s, req.ID, rec)
 	}
 
 	// Then the listeners (the history, the hub, the WLED devices), each
-	// contained, and the publication; the reply then names the version
-	// that holds the change. A failure here is logged and changes
-	// nothing recorded.
+	// contained, and the publication, which finalizes the reply.
 	u.afterCommit("told", notify)
-	u.afterCommit("published", func() { u.hub.update() })
-	u.afterCommit("versioned", func() {
-		out.V = u.hub.version()
-		kept, _ = json.Marshal(out)
+	if final, ok := u.finalize(rec); ok {
 		if req.ID != "" {
-			u.memory.replace(s, req.ID, commandRecord{reply: kept, digest: digest, seq: req.Seq})
+			u.memory.replace(s, req.ID, final)
 		}
+		// 5. Answer.
+		return final.reply, nil
+	}
+	return nil, &errUnconfirmed
+}
+
+// errUnconfirmed answers a command that was done but whose publication
+// failed: it is recorded as done (sent again, its id finalizes it), and
+// the screen is told it couldn't confirm it, never that nothing changed.
+var errUnconfirmed = ErrorDetail{Code: "unconfirmed", Text: "That was done, but Glowstack couldn't confirm it to this screen.",
+	Fix: "Check what the lights show now."}
+
+// finalize publishes a done command's change and gives its reply the
+// version that holds it: one past the version before it was published,
+// never a state from before the command. It reports false when that
+// could not be done; the record then stays provisional.
+func (u *ui) finalize(rec commandRecord) (commandRecord, bool) {
+	ok := u.afterCommit("published", func() {
+		u.hub.mark(allTopics...) // whatever the listeners managed to mark
+		u.hub.update()
+		v := u.hub.version()
+		if rec.changed && v <= rec.before {
+			panic("the change was not published")
+		}
+		rec.out.V = v
+		rec.reply, _ = json.Marshal(rec.out)
+		rec.final = true
 	})
-	// 5. Answer.
-	return kept, nil
+	return rec, ok && rec.final
 }
 
 // errFailed is a command that panicked before its change was made.
@@ -345,16 +377,18 @@ var errFailed = errors.New("the command failed")
 // failure in it is logged and does not stop the stages after it: the
 // command is done, and its id must be recorded as done. failAfterCommit
 // (tests) fails a stage on purpose.
-func (u *ui) afterCommit(stage string, fn func()) {
+func (u *ui) afterCommit(stage string, fn func()) (ok bool) {
 	defer func() {
 		if p := recover(); p != nil {
-			u.log.Error("a command was done, then failed while it was recorded; it is recorded as done", "stage", stage, "panic", p)
+			u.log.Error("a command was done, then failed while it was told or published; it is recorded as done", "stage", stage, "panic", p)
+			ok = false
 		}
 	}()
 	if fail := failAfterCommit.Load(); fail != nil {
 		(*fail)(stage)
 	}
 	fn()
+	return true
 }
 
 // failAfterCommit, when set (tests), is called at each stage after the
@@ -412,6 +446,10 @@ func writeRefusal(w http.ResponseWriter, e ErrorDetail) {
 		status = http.StatusNotFound
 	case "bad_request", "needs_session":
 		status = http.StatusBadRequest
+	case "unconfirmed":
+		// Done, not confirmed: a 5xx, which the client takes as
+		// "couldn't confirm".
+		status = http.StatusServiceUnavailable
 	}
 	writeError(w, status, e)
 }
