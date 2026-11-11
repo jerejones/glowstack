@@ -11,7 +11,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { store } from '../api/store.ts';
-import { useTouching } from '../app/useLive.ts';
+import { useTouching } from '../app/touching.ts';
 import { live, marks, TAG_MS, type Mark } from './others.ts';
 
 let kept: Mark[] = [];

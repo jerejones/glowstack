@@ -20,7 +20,7 @@
 
 import { lazy, Suspense, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { useLink } from '../api/connection.ts';
-import { send, useUndo } from '../api/client.ts';
+import { act, useUndo } from '../api/client.ts';
 import type { HouseLook, LibraryLook } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { LazyHouse as HouseStage } from '../app/LazyHouse.tsx';
@@ -41,7 +41,6 @@ import { clock, WORDS } from '../words.ts';
 import { useSite } from './useSite.ts';
 import { cardForm, favoritesRow, fold, onTheHouse, percent, timeLeft } from './tonight.ts';
 import { tagText } from './others.ts';
-import { tapped } from './place.ts';
 import { useMark } from './useOthers.ts';
 import { vars } from '../styles/vars.ts';
 import styles from './Tonight.module.css';
@@ -275,15 +274,22 @@ function Over({ more }: { more?: number }) {
   return <p className={cx(text.m, styles.over)}>{more ? `on top of ${more} more` : 'on top of'}</p>;
 }
 
-/** The Dimmers button: the whole house's level, amber when a dimmer is at 0%. */
+/**
+ * The dimmers' level, beside the heading: the whole house's, amber when a
+ * dimmer is at 0%. It opens nothing yet: the dimmers sheet is P4b's, so
+ * until then it is words, not a button that leads to an unbuilt screen.
+ */
 function DimmersButton() {
   const dimmers = useTopic('dimmers');
+  const mark = useMark('dimmer', '');
   const house = dimmers?.house.level ?? 1;
   const anyOff = house === 0 || (dimmers?.zones ?? []).some((z) => z.level === 0);
   return (
-    <Button tone="pill" size="sm" icon="sun" trail="right" warn={anyOff} onPress={() => navigate(pathTo('dimmers'))}>
-      {WORDS.dimmersPill(percent(house))}
-    </Button>
+    <span className={cx(mark.pulse && styles.pillPulse)} data-pulse={mark.pulse || undefined}>
+      <Button tone="pill" size="sm" icon="sun" trail="right" warn={anyOff} onPress={() => navigate(pathTo('dimmers'))}>
+        {WORDS.dimmersPill(percent(house))}
+      </Button>
+    </span>
   );
 }
 
@@ -298,7 +304,8 @@ export function UndoButton() {
     setBusy(true);
     setError(null);
     setAsk(null);
-    void send('undo', {}, confirm ? { confirm: true } : {}).outcome.then((out) => {
+    // Settled: the button is busy until the state shows what the undo did.
+    void act('undo', {}, confirm ? { confirm: true } : {}).outcome.then((out) => {
       setBusy(false);
       if (out.kind === 'refused' && out.code === 'needs_confirm') setAsk({ text: out.text, fix: out.fix ?? WORDS.undoAnyway });
       else if (out.kind === 'refused' && out.code !== 'nothing_to_undo') setError(out.fix ? `${out.text} ${out.fix}` : out.text);
@@ -378,12 +385,6 @@ function Favorites({ looks, onHouse }: { looks: readonly LibraryLook[] | null | 
             {l.name}
           </Link>
         ))}
-        {row.choose && (
-          <Link to={pathTo('looks')} className={cx(text.m, styles.fv, styles.fvAll)}>
-            <Icon name="star" size={18} />
-            {WORDS.chooseFavorites}
-          </Link>
-        )}
       </div>
     </section>
   );
@@ -430,7 +431,7 @@ function useTakeOff(looks: readonly HouseLook[] | null) {
     });
     setLeaving((m) => new Map(m).set(id, { look, index }));
     const at = Date.now();
-    void send('look.take_off', { look: id }).outcome.then((out) => {
+    void act('look.take_off', { look: id }).outcome.then((out) => {
       if (out.kind === 'done') {
         setTimeout(() => drop(id), Math.max(0, collapseMs() - (Date.now() - at)));
         return;
@@ -512,8 +513,12 @@ export function Tonight() {
             navigate(pathTo('light', { pixel: String(e.pixel) }));
             return;
           }
-          const t = site ? tapped(site.strips ?? [], e.strip, { strip: null, place: null }) : null;
-          if (t) navigate(pathTo('place', { place: t.place }, { strip: t.strip }));
+          // The ladder's rule loads with the place's screen, which this opens.
+          if (!site) return;
+          void import('./place.ts').then(({ tapped }) => {
+            const t = tapped(site.strips ?? [], e.strip, { strip: null, place: null });
+            if (t) navigate(pathTo('place', { place: t.place }, { strip: t.strip }));
+          });
         }}
         end={
           <Button tone="quiet" size="sm" icon="places" onPress={() => navigate(pathTo('house-places'))}>

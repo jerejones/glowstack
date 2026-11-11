@@ -51,12 +51,18 @@ func (u *ui) why(w http.ResponseWriter, r *http.Request) {
 // whyLook is the light path of a look on the house.
 func (u *ui) whyLook(g *genData, id string) (Why, bool) {
 	h, paths := u.houseDetail()
+	return u.whyLookIn(g, h, paths, id)
+}
+
+// whyLookIn is whyLook on the house as houseDetail read it.
+func (u *ui) whyLookIn(g *genData, h House, paths []lookPath, id string) (Why, bool) {
 	i := slices.IndexFunc(h.Looks, func(l HouseLook) bool { return l.ID == id })
 	if i < 0 {
 		return Why{}, false
 	}
 	hl, lp := h.Looks[i], paths[i]
 	path := u.pathNow(g)
+	path.looks = paths
 	res := path.walk(lp.input(), false)
 	step := WhyStep{Step: stepLook, Status: "fine", Title: "The look", Lights: res.stopped[stepLook]}
 	step.Text = hl.Name + " is on " + hl.Place.Name + "."
@@ -67,13 +73,9 @@ func (u *ui) whyLook(g *genData, id string) (Why, bool) {
 		}
 	case cause == "no_light":
 		step.Status, step.Cause = "blocking", cause
-		step.Title = "The look: " + hl.Name + " is at 0%"
-		if lp.brightness <= 0 {
-			step.Text += " Its brightness is 0%."
-		} else {
-			step.Text += " It is applied at 0% (This look)."
-		}
-		step.Fix = &WhyFix{Text: "Turn " + hl.Name + " up.", AlsoLooks: []LookRef{}}
+		step.Title = "The look: " + hl.Name + " " + lp.noLight()
+		step.Text += " " + noLightText(lp)
+		step.Fix = &WhyFix{Text: noLightFix(lp), AlsoLooks: []LookRef{}}
 	default:
 		step.Status, step.Cause = "blocking", "covered"
 		over := joinAnd(lp.hiddenBy)
@@ -100,30 +102,29 @@ func (u *ui) whyStrip(g *genData, id string) (Why, bool) {
 	if si < 0 {
 		return Why{}, false
 	}
-	st := g.site.Strips[si]
 	h, paths := u.houseDetail()
+	return u.whyStripIn(g, h, paths, si)
+}
+
+// whyStripIn is whyStrip, for the strip at index si, on the house as
+// houseDetail read it.
+func (u *ui) whyStripIn(g *genData, h House, paths []lookPath, si int) (Why, bool) {
+	st := g.site.Strips[si]
 	var in pathInput
 	for p := st.First; p <= st.Last; p++ {
 		in.lights = append(in.lights, p)
 	}
 	in.at = make([]uint8, len(in.lights))
-	tops := map[int]int{} // look index → lights it is the top look on
+	// On each light, the looks are read from the top down as the
+	// compositor blends them (lightsOf): the light shows when a look that
+	// sends light is reached; tops counts, per look, the lights it is the
+	// one that shows on (or, on a dark light, the topmost look reached).
+	tops := map[int]int{}
 	for k, p := range in.lights {
-		top := -1
-		for i, lp := range paths {
-			if _, on := slices.BinarySearch(lp.lights, p); on {
-				top = i
-				break
-			}
-		}
-		switch {
-		case top < 0:
-			in.at[k] = atNoLook
-		case paths[top].brightness <= 0 || paths[top].strength <= 0:
-			in.at[k] = atNoLight
-			tops[top]++
-		default:
-			tops[top]++
+		at, by := lightOf(paths, p)
+		in.at[k] = at
+		if by >= 0 {
+			tops[by]++
 		}
 	}
 	// The look the strip shows most of is the one a dimmer is raised for.
@@ -134,6 +135,7 @@ func (u *ui) whyStrip(g *genData, id string) (Why, bool) {
 		}
 	}
 	path := u.pathNow(g)
+	path.looks = paths
 	res := path.walk(in, false)
 	step := WhyStep{Step: stepLook, Status: "fine", Title: "The look", Lights: res.stopped[stepLook]}
 	var on []string
@@ -157,10 +159,19 @@ func (u *ui) whyStrip(g *genData, id string) (Why, bool) {
 		}
 		step.Fix = &WhyFix{Text: "Choose a look for " + st.Name + ".", AlsoLooks: []LookRef{}}
 	default:
+		// The topmost look reached on the dark lights sends no light.
 		step.Status, step.Cause = "blocking", cause
-		name := h.Looks[main].Name
-		step.Title = "The look: " + name + " is at 0%"
-		step.Fix = &WhyFix{Text: "Turn " + name + " up.", AlsoLooks: []LookRef{}}
+		dark := -1
+		for k, p := range in.lights {
+			if in.at[k] == atNoLight {
+				_, dark = lightOf(paths, p)
+				break
+			}
+		}
+		lp := paths[dark]
+		step.Title = "The look: " + lp.name + " " + lp.noLight()
+		step.Text = lp.name + " is on top of " + st.Name + ". " + noLightText(lp)
+		step.Fix = &WhyFix{Text: noLightFix(lp), AlsoLooks: []LookRef{}}
 	}
 	out := Why{Gen: g.view.Gen, Kind: "strip", ID: st.ID, Name: st.Name, Lights: len(in.lights), Lit: res.lit}
 	lookID, lookName, bright := "", "", -1.0
@@ -184,4 +195,66 @@ func firstBlocking(steps []WhyStep) int {
 		}
 	}
 	return -1
+}
+
+// lightOf reads one light down the stack (paths, top first) as the
+// compositor blends it (render.Blend): a look at no strength is passed
+// over; one that covers (E3a.1) is the last reached; one that mixes, adds
+// its light or keeps the brighter lets what is under it through. The light
+// shows when a look reached sends light of its own (lookPath.emits). It
+// returns what stops it at the look's step (atNothing when it shows,
+// atNoLook with no look on it, atNoLight when the looks reached send none)
+// and the look it is about: the one that shows there, or on a dark light
+// the topmost reached (-1 for none).
+func lightOf(paths []lookPath, p int32) (uint8, int) {
+	on, reached := false, -1
+	for i, lp := range paths {
+		if _, in := slices.BinarySearch(lp.lights, p); !in {
+			continue
+		}
+		on = true
+		if lp.strength <= 0 {
+			continue
+		}
+		if reached < 0 {
+			reached = i
+		}
+		if lp.emits() {
+			return atNothing, i
+		}
+		if lp.covers {
+			break
+		}
+	}
+	switch {
+	case !on:
+		return atNoLook, -1
+	case reached < 0:
+		// Only looks at no strength: the topmost of them.
+		for i, lp := range paths {
+			if _, in := slices.BinarySearch(lp.lights, p); in {
+				return atNoLight, i
+			}
+		}
+	}
+	return atNoLight, reached
+}
+
+// noLightText says why a look sends no light, as the look step's text.
+func noLightText(l lookPath) string {
+	switch {
+	case l.brightness <= 0:
+		return "Its brightness is 0%."
+	case l.strength <= 0:
+		return "It is applied at 0% (This look), so it shows nothing."
+	}
+	return "Its colors are black, so it sends no light."
+}
+
+// noLightFix says what to do about a look that sends no light.
+func noLightFix(l lookPath) string {
+	if l.black && l.brightness > 0 && l.strength > 0 {
+		return "Give " + l.name + " a color, or take it off."
+	}
+	return "Turn " + l.name + " up."
 }

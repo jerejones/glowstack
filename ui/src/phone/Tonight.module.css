@@ -479,3 +479,38 @@
   font-weight: var(--weight-semibold);
   text-decoration: none;
 }
+
+/* The dimmers' level: the pill's shape and words, not a control (P4b makes it the button). */
+.dimmers {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-height: var(--h-btn-sm);
+  margin: 0;
+  padding: 0 var(--space-12);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line2); /* not text: the level's quiet outline */
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+}
+
+.dimmers svg {
+  color: var(--t2);
+}
+
+.dimmers[data-warn] {
+  color: var(--warn);
+}
+
+/* Someone else moved the whole-house dimmer: the pill pulses once. */
+.pillPulse {
+  display: inline-block;
+  border-radius: var(--radius-pill);
+  animation: pillPulse var(--dur-pulse) var(--ease-out) 1;
+}
+
+@keyframes pillPulse {
+  40% {
+    background: var(--s3);
+  }
+}

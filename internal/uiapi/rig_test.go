@@ -31,6 +31,7 @@ import (
 	"github.com/jerejones/glowstack/internal/mapview"
 	"github.com/jerejones/glowstack/internal/output"
 	"github.com/jerejones/glowstack/internal/output/ddp"
+	"github.com/jerejones/glowstack/internal/storage"
 	"github.com/jerejones/glowstack/internal/wled"
 )
 
@@ -52,8 +53,10 @@ type rigOptions struct {
 	// config is a config folder to use instead of the site's (a copy a
 	// test changes).
 	config string
-	data   string // a data folder to use (a restart keeps it); a copy of the site's by default
-	wled   bool
+	// store, if set, wraps the data folder's store before anything runs.
+	store func(storage.Store) storage.Store
+	data  string // a data folder to use (a restart keeps it); a copy of the site's by default
+	wled  bool
 	// fakes sends the frames to fake controllers on loopback, one per
 	// controller of examples/fictional (shed, yard), in rig.fakes.
 	fakes bool
@@ -93,6 +96,9 @@ func newRig(t *testing.T, o rigOptions) *rig {
 	a, err := app.New(opts)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if o.store != nil {
+		a.Store = o.store(a.Store)
 	}
 	r.a = a
 	ctx, cancel := context.WithCancel(context.Background())

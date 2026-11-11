@@ -5,10 +5,12 @@
 // The try-on, shrunk: leave the trying-on screen and the try-on stays, as
 // a cool bar above the tabs ("Trying on Northern veil · Put on"), the way a music
 // app keeps the current song. It is never lost and never applied by
-// accident: the bar opens the try-on, where Put on is. A try-on lost
+// accident: the bar opens the try-on, where Put on is. While it is going
+// on (left with Back), the bar says "Putting on…" or "Checking…". A try-on lost
 // with the session (a restart) is said here, by name, until dismissed.
 
 import { useLostTryOn, useMine } from '../api/mine.ts';
+import { usePutting } from './putting.ts';
 import { IconButton } from '../kit/IconButton.tsx';
 import { Link } from '../app/Link.tsx';
 import { pathTo } from '../app/routes.ts';
@@ -21,6 +23,7 @@ import { cx } from '../styles/cx.ts';
 export function TryOnBar() {
   const mine = useMine();
   const lost = useLostTryOn();
+  const put = usePutting();
   const looks = mine?.tryon?.looks ?? [];
   const first = looks[0];
   if (!first && lost.name) {
@@ -36,13 +39,14 @@ export function TryOnBar() {
   }
   if (!first) return null;
   const name = looks.length > 1 ? `${first.name} and ${looks.length - 1} more` : first.name;
+  const end = put.kind === 'putting' ? WORDS.puttingOn : put.kind === 'checking' ? WORDS.checking : WORDS.tryingOnBarPut;
   return (
     <div className={styles.slot}>
       <Link to={pathTo('try')} className={cx(text.b, styles.bar)}>
         <Icon name="eye" size={18} />
         <span className={styles.words}>{WORDS.tryingOnBar(name)}</span>
         <span className={styles.put}>
-          {WORDS.tryingOnBarPut}
+          {end}
           <Icon name="right" size={18} />
         </span>
       </Link>

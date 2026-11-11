@@ -17,7 +17,7 @@
 // the fix it turns warm without a reload.
 
 import { useEffect, useState } from 'react';
-import { send } from '../api/client.ts';
+import { act } from '../api/client.ts';
 import { apiURL, pageAPIBase } from '../api/base.ts';
 import type { Why, WhyStep } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
@@ -100,7 +100,7 @@ function Step({ step, at, first }: { step: WhyStep; at: number; first: number })
     if (!fix?.command) return;
     setBusy(true);
     setError(null);
-    void send('dimmer.raise', fix.look ? { look: fix.look } : {}).outcome.then((out) => {
+    void act('dimmer.raise', fix.look ? { look: fix.look } : {}).outcome.then((out) => {
       setBusy(false);
       if (out.kind === 'refused') setError(out.fix ? `${out.text} ${out.fix}` : out.text);
       else if (out.kind !== 'done') setError(SAY.unconfirmed);

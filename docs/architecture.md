@@ -1293,6 +1293,32 @@ Numbered by slice, so slices built side by side never collide.
   could not be loaded. The canvas is a named image (`role="img"`) whose
   name says how to move it and, while the link is lost, when the picture
   is from.
+- **F4b.11. One place decides what the picture shows** (reviews 1 to 3).
+  Loading the picture waits on the site document, the light table, the
+  scene and its drawing and the model built from it, and a reload or a
+  restart can land during any of them; three reviews each found another
+  interleaving, so no step of a load changes what is on screen.
+  `app/loads.ts` starts each load under a token (the generation and the
+  server boot it was asked for, and a number, newest highest). Every
+  outcome of a load, success or failure (`inputs`, `set`, `none`,
+  `failed`, `stale`), is handed with its token to `decide`, which alone
+  changes what is shown (the picture, the list of places with why, which
+  frames are drawn) and ignores every outcome whose token is not the
+  newest. Putting a loaded site into the renderer (`setSite`) is
+  `decide`'s action, asked only for the newest load, and its completion
+  comes back as `set`. While a newer load is on its way the picture on
+  screen stays but takes no frames; frames are drawn only when the
+  newest load is in, and only its generation's. `loads.test.ts` drives
+  this over every end of two and three overlapping loads in every order
+  their events can arrive (158 and 8,540 orders). The site cache hands an
+  in-flight request only to a caller asking for its own generation and
+  boot (`loadSite(gen, boot)`), since a restarted server counts its
+  generations from 0 again. In the renderer, `setSite` builds its model
+  on the side and only the newest call, on a house not disposed, puts it
+  in the scene; every program is made before the first draw. A lost
+  WebGL context that comes back draws the picture again, changing or
+  not; the stage stays in the page, hidden, under the list of places, so
+  the renderer keeps its canvas.
 - **F4b.9. The gate.** While the link is Checking the picture is frozen
   (frames are ignored); while it is Lost it is frozen and gray, glow and
   color gone, and the reconnecting bar says when it is from. Live again,
@@ -1501,6 +1527,27 @@ Numbered by slice, so slices built side by side never collide.
     length has no loading form: its screen shows the loading shape until
     the number is known). Composite controls get wide cells.
 
+- **F6.11. Two properties of the whole kit, held by walking it** (F6
+  review 4). Every change a kit control reports passes `report`, which
+  dispatches `glowstack-report` on the document. Two tests in
+  `kit.test.mjs` find every control on `/kit` from the page, with the
+  sweep's own selector for a control, so a control added later is walked
+  without anyone listing it. They count reports:
+  - **A scroll never changes a value.** At 390 px a real touch scroll
+    begins on every control, on the page and in the open sheet. Each
+    scroll must happen, report nothing and go nowhere.
+  - **A disabled control reports nothing, ever.** Every control disabled
+    while the link is lost is pressed, dragged, keyed and typed at; then
+    the link comes back and the press is released, with a mouse and the
+    keys at 1440 px and by touch at 390 px. Nothing may report.
+
+  The stepper's hold now steps nothing when a finger lands: a tap steps
+  once, a finger held still 450 ms repeats, and a touch the browser takes
+  for its scroll is cancelled first (M7). The harness's `socketSwitch`
+  leaves its routed sockets open at the server, which serves 16. A page
+  whose link it has cut 16 times cannot get back in, so the disabled walk
+  takes a fresh page every 10 controls.
+
 - **F5a.1. A command is gated, guarded, then published.** `POST
   /api/ui/v1/do/{command}` takes the command's fields and
   `CommandRequest`'s in one object (an unknown field is refused). A
@@ -1676,8 +1723,11 @@ Numbered by slice, so slices built side by side never collide.
   neither as the step left it nor as it was) is a conflict, judged by the
   value alone, never by who changed the look last (this screen changing
   another value later hides nothing); for a look the step put on, its
-  values as this screen left them, not another hand's in between:
-  `needs_confirm`, and confirmed, it is put back as it was. Anything else
+  values as this screen left them, not another hand's in between. A
+  value someone else set between two of a group's commands is contested
+  (the group's next command finds it changed), and undo asks before
+  taking it back past their value, on a look that is on or one the group
+  then took off: `needs_confirm`, and confirmed, it is put back as it was. Anything else
   another hand changed on the same look is left as they made it. A look
   someone else took off is left off. Order is not compared.
 - **F5a.13. What "never late" means.** It is the hub's own deadline at
@@ -1721,26 +1771,34 @@ Numbered by slice, so slices built side by side never collide.
 
 - **F5b.1. A try-on is the screen's own stack.** Each session has an
   ordered list of looks waiting to be put on (`tryon.go`), at most 12: new
-  looks (`t1`, `t2`, …) and changes to looks on the house (`e<id>`), on
-  a `stack.Stack` of its own that the house never sees. A change to a
-  look on the house records which values the try-on sets (undo.go's value
-  keys); everything else follows the house as others change it, by an
-  edit of the copy, so the stack keeps the pattern where it is. A look
+  looks (`t1`, `t2`, …) and changes to looks on the house (`e<id>`),
+  which the house never sees. A try-on is one immutable value
+  (`tryState`), replaced whole: a command builds the next value, each look
+  in it checked by the engine, inside the house transaction, and stages
+  it with `House.Also`, which puts it in place at the commit, after the
+  deadline is checked with the house's locks held, or not at all (review
+  1, R1 and R2). So a refused or late command leaves the try-on exactly
+  as it was, and the hub and the frames read a whole value without a lock
+  (R4). A change to a look on the house records which values the try-on
+  sets (undo.go's value keys); everything else follows the house as
+  others change it, by a re-anchored copy, so the pattern keeps its place
+  (a reader's catching up is kept only if no command replaced the value
+  meanwhile). A look
   taken off the house leaves its change `gone`: not drawn, and Put on
   refused (`gone`) until it is dropped. Lifetimes are kept beside the
   looks, not on them, so a look that would end while tried is still
-  drawn. The stack is drawn on the try-on's own clock (a
+  drawn. Its looks are drawn on the try-on's own clock (a
   `clock.Preview` following the house, which E9a's rehearsal will move),
-  set with `SetDrawnClock` before any change, so a speed change made in a
-  try-on is anchored where it is drawn (E2b's report). `tryon.start`,
+  and a speed change made in a try-on is anchored at that clock's time,
+  as `stack.SetDrawnClock` does for a stack (E2b's report). `tryon.start`,
   `add`, `change`, `drop` and `clear` never touch the house stack (its
   version is unchanged; `TestATryOnIsThisScreensOwn`); they obey the
-  deadline and `seq` like any command and have no undo. `tryon.put_on`
+  deadline (checked at their commit, since `House.Also` makes a private
+  change a change) and `seq` like any command, and have no undo. `tryon.put_on`
   is one house transaction and one undo step: each change made in place
   by look.change's rules (the owner rule included), each new look pushed
   on top in order with the seed it was tried with, and, with `only`,
-  every other look taken off; the try-on is cleared only once that has
-  committed. A reload drops the try-on looks the new config can't draw.
+  every other look taken off; the try-on is cleared in the same commit. A reload drops the try-on looks the new config can't draw.
   Nothing about a try-on is kept across a restart.
 - **F5b.2. A try-on's own frames.** A screen watching `show: "mine"`
   while it has a try-on is sent frames drawn for it alone (`tryfeed.go`):
@@ -1748,7 +1806,10 @@ Numbered by slice, so slices built side by side never collide.
   its new looks on top), without the dimmers (decision O2), with flag bit
   0. Each is drawn by a goroutine of its own, with its own engine and
   compositor, at the screens' 20 frames a second, so the house's frame
-  loop never waits for one; it is a second stream of the socket's feed,
+  loop never waits for one. Only the drawer a screen's stream belongs to
+  may publish it, checked under the lock that stops the drawer and drops
+  the stream, so a frame drawn while the try-on was cleared never comes
+  back after the house's frames took over (review 1, R3); it is a second stream of the socket's feed,
   so the socket's pacing, acks and dropping are the house's. At most 8
   are drawn at once (`maxTryFeeds`), kept in the order the screens
   asked; the ninth is told in its mine topic (`tryon.too_many`) and sent
@@ -1781,8 +1842,16 @@ Numbered by slice, so slices built side by side never collide.
   and reload, recorded in the history. So each one's inverse is that
   entry as it was, which undo puts back, asking first (`needs_confirm`)
   when someone else changed the look since. They write a file and
-  reload, so they run outside the house transaction, under the command
-  lock, with the deadline checked just before the write. With no data
+  reload, and a reload takes the stack's lock, so they are the one
+  change made outside `App.Change`: they run in the same command
+  transaction (`ui.do`, its lock, admission and record), and
+  `SetSavedLook` checks the command's deadline under the library's lock,
+  after the file is read and the new version checked, just before the
+  write (review 1, R2). A refused or late one writes nothing and records
+  nothing. `TestEveryNewCommandIsRefusedWhenLate` holds every new command
+  past its deadline at each point it can block, and
+  `TestEveryRefusalChangesNothing` runs each into each of its refusals,
+  comparing the whole session, house, library files and history. With no data
   folder they answer `no_data`.
 - **F5c.2. A look from the config files** (decision O4). The config
   files are never written. Changing such a look (save over it, rename)
@@ -1817,7 +1886,8 @@ Numbered by slice, so slices built side by side never collide.
   screen fills the column), on a long one after the last card, which ends
   at least 16 px above them at every count (standing difference 2;
   `ui/e2e/tonight.test.mjs` measures it). With no favorites the row is
-  "Looks", the first six, and "Choose favorites" (plan 3.7).
+  "Looks" and the first six (plan 3.7; "Choose favorites" comes with
+  managing looks, P9a).
 - **P1.4. A card's brightness is a still picture until P4a** makes it the
   strip a thumb drags: the look's dots at rest, lit to its level, and the
   number. Nothing on a card is a control yet, so nothing links to Adjust
@@ -1837,14 +1907,23 @@ Numbered by slice, so slices built side by side never collide.
   so a reload does not start it again.
 - **P3a.2. The place list is a task screen of its own,** `/try/place`
   (the first form of the list of places): it has a URL like every sheet,
-  and closing it with the down arrow goes back to the try-on. The time
-  sheet (three rows) is a sheet drawn by the try-on screen, with no URL.
+  and closing it with the down arrow goes back to the try-on. Everything
+  first, then each zone with its places (a place that names no zone sits
+  under the zone whose lights hold its own), and a place of more than one
+  strip opens to its strips, each choosable (`run:{strip}`). Each row
+  says why it cannot light by its strips' own condition ("Not wired
+  yet", "Needs repair", "To be replaced"), never all as not wired.
+  Choosing on the picture is P5's (the ladder), and the list does not
+  offer it. The time sheet is a sheet over the try-on at `/try/time`, so
+  Back closes it to the sentence.
 - **P3a.3. Leaving keeps the try-on; the X drops it.** Back, a tab or a
   link leaves the try-on on the server, and every screen with the tab
   bar shows the cool bar above the tabs, which opens it again. The X
-  sends `tryon.clear`.
-- **P3a.4. Put on, and what Back does after.** Done, the screen goes to
-  Tonight in the try-on's own history entry (a replace), so Back from
+  sends `tryon.clear` and leaves once that is settled; refused, it stays
+  and says why.
+- **P3a.4. Put on, and what Back does after.** Done and settled (P3b.3),
+  the screen goes to Tonight in the try-on's own history entry (a
+  replace), so Back from
   Tonight never returns to a try-on that is gone, and Tonight's Undo
   takes it back. "Put on, and take everything else off" is in the menu
   beside the button; holding the button for it is not built.
@@ -1852,7 +1931,9 @@ Numbered by slice, so slices built side by side never collide.
   answer that says nothing), the red line says "We couldn't confirm
   {look} went on. Checking…" under the alert icon from the start (the
   first moment is already a failure of the reply, if not of the look),
-  the button waits, and the try-on's own controls stay live. The screen
+  the button waits, and the sentence stays frozen (P3b.3: the plan let
+  the try-on's controls stay live while checking; the review's rule,
+  that what is shown is what Put on does, keeps them still). The screen
   knows the truth once the hub has answered a ping sent after the
   command gave up (`api/client.ts`, `heardSince`): the hub sends pending
   state ahead of that answer, and refuses any command older than its
@@ -1863,7 +1944,33 @@ Numbered by slice, so slices built side by side never collide.
   keeps them. After a restart the button reads "Nothing to undo",
   disabled with the restart's line, until the next change. A try-on lost
   with the session is said once, by name, in the bar above the tabs
-  until dismissed (`api/mine.ts`, `useLostTryOn`).
+  until dismissed (`api/mine.ts`, `useLostTryOn`). Undo's button is busy
+  until its answer is settled (P3b.3).
+- **P3b.3. One rule: the sentence shows what Put on does, and the screen
+  says on only what the house confirmed** (WP3 review 1, M1 to M3).
+  - *Settled answers* (`api/settle.ts`). A screen acts on a command's
+    answer only once it is settled: "done" means the store holds the
+    state at the reply's version (or the server has a new boot, whose
+    first state is the truth). `act` and `pressAct` in `api/client.ts`
+    send that way. Tonight is entered on the state, never on the reply.
+  - *The sentence is the server's.* It shows `mine`'s try-on; a part
+    being changed shows the person's value only while its change is
+    unsettled (`phone/edits.ts`, the brightness under a thumb), then the
+    server's again, with the refusal or "couldn't confirm" said at that
+    part. A swap, a place, a time and leaving are tracked the same way.
+  - *Put on waits, then freezes.* Put on and its menu are disabled while
+    any change to the sentence is unsettled, so the server's try-on is
+    the sentence shown at the press (`tryon.put_on` names no sentence:
+    the session's try-on is it). From the press until the truth is known
+    every part, the X and the time sheet are disabled. The state lives in
+    `phone/putting.ts`, not in the screen, so Back cannot drop it; the
+    cool bar says "Putting on…" or "Checking…" meanwhile.
+  - *Tested as a rule* in `ui/e2e/sentence.test.mjs`: each part (look,
+    place, time, brightness) against a refused change, an unanswered
+    one, one pending at the press and one attempted while Put on is
+    pending, and Put on done with the reply before the state, the state
+    before the reply, and refused. In every case the sentence at the
+    press equals the server's try-on and what went on the house.
 
 ### Output-relative indices
 
@@ -2175,11 +2282,13 @@ Decisions here are numbered by the slice that made them.
   Tested over 43,200 changes in `clock`
   (`TestAnchorHoldsUpOverTensOfThousandsOfChanges`: travel, tails and a
   shell continuous at every change, the tails no faster than a turn
-  between, and no growth) and end to end over three minutes of a thumb
-  on the speed at frame rate on a chase, a firework and both as cues of
-  a looping show (`app.TestFingerForMinutes`: each change, and every
-  frame against the one before), and review 2's slow swings
-  (`app.TestSlowSwings`).
+  between, and no growth) and end to end with a thumb on the speed at
+  frame rate on a chase, a firework and both as cues of a looping show
+  (`app.TestFingerForMinutes`: each change, and every frame against the
+  one before), and review 2's slow swings (`app.TestSlowSwings`). Since
+  nothing depends on a drag's length, these drags last seconds;
+  `GLOWSTACK_DRAG_SMOKE=1` runs them at the minutes they were first
+  written with, as a soak.
 - **E2b.7. In step, and not.** Looks never re-anchored stay in step on
   absolute time, as before. A look on several places is one layer and
   stays one pattern. Two layers whose speeds changed separately (two WLED
@@ -2273,8 +2382,10 @@ large site (about 28,000 lights) that cost 16 ms a frame during a drag.
   informational, since wall-clock time on a shared machine follows the
   load. `app.TestLongDragHoldsItsMemory` (fictional site) and
   `app.TestLargeDragHoldsItsMemory` (large site, after every act of its
-  120-second show has played) check that the heap does not grow over
-  minutes of changes.
+  120-second show has played) check that a drag of thousands of changes
+  leaves no more live objects than a few dozen (so one kept per change or
+  per frame fails, however small) and no more bytes than four minutes
+  allowed, in proportion (the four minutes with `GLOWSTACK_DRAG_SMOKE=1`).
 
 ### Delivered brightness (slice E3b)
 
@@ -2448,7 +2559,11 @@ and on the house: `About` in `house` and `looks`, built by
 ### Covered, and the cells (slice E3a)
 
 - **E3a.1. Coverage is structural.** A look covers a light when the light
-  is in its place set and its See-through is Off (E2.1). Walking the
+  is in its place set and its See-through is Off (E2.1), or when it
+  tints at full strength with black, which leaves nothing of what is
+  under it. A look that covers with black, or at brightness 0, hides
+  what is under it just the same: the compositor blends by strength, not
+  by brightness. Walking the
   stack from the top down (in `lightIndex.cover`), a look's light is covered when a
   look above covers it; `showing` is `all`, `part`, `hidden` or `none` (no
   lights), and `hidden_by` lists the topmost covering look of each
@@ -2479,10 +2594,17 @@ and on the house: `About` in `house` and `looks`, built by
 - **E3c.1. The light path** (`internal/uiapi/path.go`, `GET /why`). Six
   steps in the design's order, each checked over every light of the look
   or the strip, whether or not a step above stopped it:
-  1. **The look**: covered by looks above (`covered`), its own
-     brightness or strength at 0 (`no_light`); for a strip, a light with
-     no look on it (`no_look`, "No look covers this"); on a strip the
-     look asked about on each light is the topmost one on it.
+  1. **The look**: covered by looks above (`covered`), or it sends no
+     light of its own (`no_light`): brightness 0, strength 0, or every
+     color it paints black (`describe.GivesNoLight`), so a look put on
+     to darken a place reads dark, never lit. For a strip each light is
+     read down the stack as the compositor blends it (`lightOf`): a look
+     at no strength is passed over, a look that mixes, adds its light or
+     keeps the brighter lets what is under it through, a look that covers
+     is the last one reached; the light shows when a look reached sends
+     light. A light with no look on it is `no_look` ("No look covers
+     this"); one whose looks reached send none is `no_light`, naming the
+     topmost of them ("The look: Solid is black").
   2. **Dimmers**: the whole house at 0% (`house_dimmer`), or a zone at
      0% holding the light (`zone_dimmer`). The text multiplies them out
      ("Look 80% × Porch 0% × Whole house 100%.").
@@ -2500,9 +2622,29 @@ and on the house: `About` in `house` and `looks`, built by
   is `blocking` with a `cause`, a `title` ("Dimmers: Porch is at 0%") and
   its `fix`: for a dimmer at 0% a `dimmer.raise` for the look (on a strip,
   the look that shows most of it), with the button's words ("Turn Porch
-  up to 100%") and what else it lights, from the same `raiseFor` the
-  command runs; for everything else, words saying what a person has to
-  do. A fix is never a power command.
+  up to 100%") and what it lights, from the same `raiseFor` the
+  command runs. A look is said to be lit by the raise only where a light
+  of its that a dimmer keeps dark now is under no 0% dimmer after it, is
+  not covered, and the look sends light; a look the raise reaches that
+  stays covered or black is named as staying dark ("Lights Solid. Porch
+  white stays dark."), and `also_looks` lists only the looks it lights.
+  For everything else the fix is words saying what a person has to do. A
+  fix is never a power command.
+- **E3c.2. What the house says is what the lights are sent.**
+  `TestWhatTheHouseSaysIsWhatTheLightsAreSent` puts on 2,949 generated
+  stacks of two or three solid looks on `examples/fictional` (opaque, at
+  half strength, adding its light, black, at brightness 0, at strength
+  0; on the whole house, a zone, a strip, part of a strip, the whole
+  house but one place; every order), with the dimmers at 100%, one zone
+  at 0% and the whole house at 0%. For each it renders the frame with the
+  engine and the compositor and asserts, light by light: a look's light
+  is covered in `house` exactly when the look, made bright and opaque,
+  cannot change that light; a look lights a light (`/why?look`'s `lit`
+  and `dark_strips`, `house`'s `not_showing`) exactly when blackening it
+  changes the light; a strip's `lit` is the frame's lit lights; and the
+  dimmer fix names exactly the looks a raise lights more.
+  `TestWhyAgreesWithTheFakes` checks the same against the bytes the fake
+  controllers receive.
   A look on the house whose lights all stop somewhere has `not_showing`
   in `house`: the first step, its cause and the amber line ("Porch is at
   0%", "hidden under Northern veil", "Gable east south isn't wired yet").
@@ -2556,7 +2698,7 @@ map and `/api/v1/` unchanged.
   `phone/` the phone shell and its tab bar; `studio/` the
   desktop shell, loaded only on a desktop; `show/` and `workshop/` their
   lazy pages; `kit/` the shared controls, one component per kind, and
-  `/v2/kit`, which draws each in every state (F6.1 to F6.10); `words.ts` the shared
+  `/v2/kit`, which draws each in every state (F6.1 to F6.11); `words.ts` the shared
   sentences; `api/` talks to the server, and `connection.ts` there is
   where the socket's state will arrive; `styles/` holds the tokens, the
   base styles, the six type styles and a specimen of them, drawn at the

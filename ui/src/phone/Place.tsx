@@ -27,7 +27,7 @@
 // history entry, so Back always returns to where the place was opened.
 
 import { useEffect, useState, type FormEvent } from 'react';
-import { send } from '../api/client.ts';
+import { act } from '../api/client.ts';
 import { apiURL, pageAPIBase } from '../api/base.ts';
 import type { Dimmers, Light, Site } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
@@ -184,7 +184,7 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
 
   const takeOffHere = (look: string) => {
     setOffs((o) => ({ busy: look, errors: { ...o.errors, [look]: '' } }));
-    void send('look.take_off', { look, place }).outcome.then((out) => {
+    void act('look.take_off', { look, place }).outcome.then((out) => {
       setOffs((o) => ({ busy: null, errors: { ...o.errors, [look]: out.kind === 'done' ? '' : words(out) } }));
     });
   };
@@ -192,7 +192,7 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
   const quickLight = (color: 'white' | 'dark') => {
     if (quick.busy) return;
     setQuick({ busy: color, error: null });
-    void send('quick_light', { place, color, ...(quickFor === 'until' ? {} : { for: quickFor }) }).outcome.then((out) => {
+    void act('quick_light', { place, color, ...(quickFor === 'until' ? {} : { for: quickFor }) }).outcome.then((out) => {
       setQuick({ busy: null, error: out.kind === 'done' ? null : words(out) });
     });
   };

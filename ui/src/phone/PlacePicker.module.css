@@ -47,7 +47,21 @@
   list-style: none;
 }
 
+.rowLine {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.strips {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .row {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: var(--space-8);
@@ -62,6 +76,36 @@
 
 .row[data-depth='1'] {
   padding-left: var(--space-48);
+}
+
+.row[data-depth='2'] {
+  padding-left: 88px; /* a strip under a place under its zone: two steps in */
+}
+
+/* A row being chosen: the ring turns until the server holds the choice. */
+.spin {
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-pill);
+  border: 2px solid var(--t2); /* not text: the turning ring of a row being chosen */
+  border-right-color: transparent;
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
+  }
+}
+
+.error {
+  margin: 0 var(--space-16) var(--space-8);
 }
 
 .row[data-hovered] {
@@ -133,32 +177,7 @@
   color: var(--t2);
 }
 
-/* A row, and at its end the arrow that opens a place made of several strips. */
-.item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-}
-
-.item > .row {
-  flex: 1;
-  min-width: 0;
-}
-
-.opener {
-  flex: none;
-}
-
-/* A strip opened under its place. */
-.row[data-depth='2'] {
-  padding-left: calc(var(--space-48) + var(--space-24));
-}
-
 /* The warm line over the live house: one tap moves real light. */
 .warm {
   padding: 0 var(--space-20) var(--space-6);
-}
-
-.bad {
-  color: var(--bad);
 }

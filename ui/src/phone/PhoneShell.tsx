@@ -40,6 +40,7 @@ const WhyScreen = lazy(() => import('./Why.tsx').then((m) => ({ default: m.WhySc
 // A sheet's frame loads with the first sheet opened.
 const Sheet = lazy(() => import('../kit/Sheet.tsx').then((m) => ({ default: m.Sheet })));
 const Dimmers = lazy(() => import('./Dimmers.tsx').then((m) => ({ default: m.Dimmers })));
+const TimeRows = lazy(() => import('./TryOn.tsx').then((m) => ({ default: m.TimeRows })));
 const PlacePicker = lazy(() => import('./PlacePicker.tsx').then((m) => ({ default: m.PlacePicker })));
 
 /** parentMatch is the route a sheet sits over, with the sheet's parameters. */
@@ -94,23 +95,42 @@ export function PhoneShell({ loc }: { loc: Location }) {
         break;
       case 'sheet': {
         const under = parentMatch(m);
+        if (under?.route.name === 'try') {
+          // A sheet over the try-on (the time sheet): the try-on stays under it, with no tab bar.
+          tabs = false;
+          screen = (
+            <Suspense fallback={<Shape kind="task" />}>
+              <TryOnScreen query={{}} />
+            </Suspense>
+          );
+          sheet = (
+            <Suspense fallback={null}>
+              <Sheet title={page.heading} onClose={close}>
+                <Suspense fallback={<Shape kind="list" />}>
+                  <TimeRows />
+                </Suspense>
+              </Sheet>
+            </Suspense>
+          );
+          break;
+        }
         screen = under?.route.name === 'tonight' ? <Tonight /> : under && (
           <Placeholder title={heading(under, 'phone')} shape={under.route.phoneShape} shell="phone" picture={pictureFor(under.route.phoneShape)} />
         );
         sheet = (
           <Suspense fallback={null}>
-          <Sheet title={page.heading} onClose={close}>
-            {m.route.name === 'dimmers' ? (
-              <Suspense fallback={<Shape kind="list" />}>
-                <Dimmers />
-              </Suspense>
-            ) : (
-              <>
-                <p className={cx(text.m, styles.sheetLine)}>{WORDS.notBuilt}</p>
-                <Shape kind={m.route.phoneShape} />
-              </>
-            )}
-          </Sheet>
+            <Sheet title={page.heading} onClose={close}>
+              {m.route.name === 'dimmers' ? (
+                <Suspense fallback={<Shape kind="list" />}>
+                  <Dimmers />
+                </Suspense>
+              ) : (
+                <>
+                  <p className={cx(text.m, styles.sheetLine)}>{WORDS.notBuilt}</p>
+                  <Shape kind={m.route.phoneShape} />
+                </>
+              )}
+            </Sheet>
           </Suspense>
         );
         break;

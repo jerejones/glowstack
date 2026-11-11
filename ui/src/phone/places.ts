@@ -8,15 +8,13 @@
 // matching rows flat, each with its zone in the second line. Pure, so
 // node --test runs it (places.test.ts).
 
-import type { HouseLook, Site } from '../api/types.gen.ts';
+import type { HouseLook, Site, Strip } from '../api/types.gen.ts';
 
 export interface PlaceRow {
   id: string;
   name: string;
-  /** 0 for Everything and a zone, 1 for a place under its zone, 2 for a strip opened under its place. */
-  depth: 0 | 1 | 2;
-  /** How many whole strips it is made of: one with more opens to show them. */
-  strips: number;
+  /** 0 for Everything and a zone, 1 for a place under its zone. */
+  depth: 0 | 1;
   lights: number;
   /** How many places it holds (a zone), or 0. */
   places: number;
@@ -24,6 +22,10 @@ export interface PlaceRow {
   zone: string | null;
   /** None of its strips can light. */
   unwired: boolean;
+  /** Why none can light: their one condition, or "mixed"; null when it can light. */
+  condition: 'not_wired' | 'repair' | 'replace' | 'mixed' | null;
+  /** Its strips, when it is made of more than one: each its own row, under it when opened. */
+  strips: { id: string; name: string; lights: number; condition: Strip['condition'] }[];
   /** The newest look on the house showing anywhere in it, or null. */
   showing: { id: string; name: string; look: string } | null;
 }
@@ -32,12 +34,31 @@ type Spans = readonly (readonly [number, number])[] | null | undefined;
 
 const overlaps = (a: Spans, b: Spans) => (a ?? []).some(([lo, hi]) => (b ?? []).some(([p, q]) => lo <= q && hi >= p));
 
+/** conditionOf says why none of a place's strips can light: their one condition, "mixed", or null when any can. */
+function conditionOf(own: readonly Pick<Strip, 'condition'>[]): PlaceRow['condition'] {
+  if (own.length === 0 || own.some((s) => s.condition === 'working')) return null;
+  const first = own[0]?.condition;
+  return own.every((s) => s.condition === first) && first !== 'working' && first !== undefined ? first : 'mixed';
+}
+
+/** The words for a place none of whose strips can light. */
+export const CONDITION_WORDS: Record<NonNullable<PlaceRow['condition']>, string> = {
+  not_wired: 'Not wired yet',
+  repair: 'Needs repair',
+  replace: 'To be replaced',
+  mixed: "Can't light yet",
+};
+
 /** placeRows lists the places of a site, as the list draws them. */
 export function placeRows(site: Pick<Site, 'places' | 'zones' | 'strips'>, looks: readonly Pick<HouseLook, 'id' | 'name' | 'look' | 'place'>[] | null | undefined, query = ''): PlaceRow[] {
   const places = site.places ?? [];
   const zones = site.zones ?? [];
   const strips = site.strips ?? [];
   const zoneName = new Map(zones.map((z) => [z.id, z.name]));
+  const inZoneOf = (p: { spans: Spans }, zonePlaceId: string) => {
+    const zp = places.find((x) => x.id === zonePlaceId);
+    return Boolean(zp) && (p.spans ?? []).length > 0 && (p.spans ?? []).every(([lo, hi]) => (zp?.spans ?? []).some(([a, b]) => a <= lo && hi <= b));
+  };
   const row = (id: string, depth: 0 | 1): PlaceRow | null => {
     const p = places.find((x) => x.id === id);
     if (!p) return null;
@@ -50,9 +71,10 @@ export function placeRows(site: Pick<Site, 'places' | 'zones' | 'strips'>, looks
       depth,
       lights: p.lights,
       places: zone ? places.filter((q) => q.zone === zone.id && q.id !== id && !q.everything).length : 0,
-      strips: own.length,
-      zone: p.zone ? (zoneName.get(p.zone) ?? null) : null,
+      zone: p.zone ? (zoneName.get(p.zone) ?? null) : (zones.find((z) => z.place !== id && inZoneOf(p, z.place))?.name ?? null),
       unwired: own.length > 0 && own.every((s) => s.condition !== 'working'),
+      condition: conditionOf(own),
+      strips: own.length > 1 ? own.map((s) => ({ id: s.id, name: s.name, lights: s.lights, condition: s.condition })) : [],
       showing: top ? { id: top.id, name: top.name, look: top.look } : null,
     };
   };
@@ -65,9 +87,16 @@ export function placeRows(site: Pick<Site, 'places' | 'zones' | 'strips'>, looks
     }
   };
   for (const p of places) if (p.everything) add(row(p.id, 0));
+  // A place sits under the zone it names, else under the zone whose lights hold all of its own.
+  const zonePlace = new Map(zones.map((z) => [z.id, places.find((p) => p.id === z.place)]));
+  const inZone = (p: (typeof places)[number], z: (typeof zones)[number]) => {
+    if (p.zone) return p.zone === z.id;
+    const zp = zonePlace.get(z.id);
+    return Boolean(zp) && (p.spans ?? []).length > 0 && (p.spans ?? []).every(([lo, hi]) => (zp?.spans ?? []).some(([a, b]) => a <= lo && hi <= b));
+  };
   for (const z of zones) {
     add(row(z.place, 0));
-    for (const p of places) if (p.zone === z.id && !p.everything && p.id !== z.place) add(row(p.id, 1));
+    for (const p of places) if (!p.everything && p.id !== z.place && !seen.has(p.id) && inZone(p, z)) add(row(p.id, 1));
   }
   for (const p of places) add(row(p.id, 0));
   const q = query.trim().toLowerCase();
@@ -75,37 +104,14 @@ export function placeRows(site: Pick<Site, 'places' | 'zones' | 'strips'>, looks
   return out.filter((r) => r.name.toLowerCase().includes(q)).map((r) => ({ ...r, depth: 0 }));
 }
 
-/** placeSub is a row's second line: "6 places · 2,410 lights", "Not wired yet · 1,180 lights", "540 lights · Tide breath". */
+/** placeSub is a row's second line: "6 places · 2,410 lights", "Not wired yet · 1,180 lights", "Needs repair · 300 lights", "540 lights · Tide breath". */
 export function placeSub(r: PlaceRow, flat: boolean): string {
   const lights = `${r.lights.toLocaleString('en-US')} ${r.lights === 1 ? 'light' : 'lights'}`;
   const parts: string[] = [];
   if (flat && r.zone && r.depth === 0 && r.places === 0) parts.push(r.zone);
-  if (r.unwired) parts.push('Not wired yet');
+  if (r.condition) parts.push(CONDITION_WORDS[r.condition]);
   if (r.places > 0) parts.push(`${r.places} places`);
   parts.push(lights);
-  if (r.showing && !r.unwired) parts.push(r.showing.name);
+  if (r.showing && !r.condition) parts.push(r.showing.name);
   return parts.join(' · ');
-}
-
-/** stripRows are the strips a place is made of, as rows under it (depth 2), each by its own id. */
-export function stripRows(site: Pick<Site, 'places' | 'strips'>, place: string, looks: readonly Pick<HouseLook, 'id' | 'name' | 'look' | 'place'>[] | null | undefined): PlaceRow[] {
-  const p = (site.places ?? []).find((x) => x.id === place);
-  const strips = site.strips ?? [];
-  return (p?.strips ?? []).flatMap((i) => {
-    const st = strips[i];
-    if (!st) return [];
-    const spans: [number, number][] = [[st.first, st.last]];
-    const top = (looks ?? []).find((l) => overlaps(l.place.spans, spans));
-    return [{
-      id: st.place,
-      name: st.name,
-      depth: 2 as const,
-      strips: 1,
-      lights: st.lights,
-      places: 0,
-      zone: null,
-      unwired: st.condition !== 'working',
-      showing: top ? { id: top.id, name: top.name, look: top.look } : null,
-    }];
-  });
 }

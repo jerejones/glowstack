@@ -121,6 +121,8 @@ export interface HouseStats {
   /** Lights whose colors were sent to the GPU, and bytes, in all. */
   pointsUploaded: number;
   bytesUploaded: number;
+  /** Times the WebGL context was restored after being lost (each redraws). */
+  restores: number;
   /** Whether a draw is waiting for the next animation frame. */
   pending: boolean;
   /** Lights, and how many are drawn as dots at this zoom (one in every stride). */
@@ -253,11 +255,12 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   let lastApplied = -Infinity;
   let projected: { xy: Float32Array; depth: Float32Array } | null = null;
   let stride = 1;
+  let siteCalls = 0;
   // Each dashed segment's start carries on from the one before (1) or starts afresh (0).
   let dashCont = new Uint8Array(0);
   // The dashes are measured on the screen, so they are measured again when the view moves.
   let dashStale = true;
-  const stats = { renders: 0, drawCalls: 0, drawCallsTotal: 0, framesIn: 0, framesApplied: 0, framesSame: 0, framesIgnored: 0, framesHeld: 0, pointsUploaded: 0, bytesUploaded: 0 };
+  const stats = { restores: 0, renders: 0, drawCalls: 0, drawCallsTotal: 0, framesIn: 0, framesApplied: 0, framesSame: 0, framesIgnored: 0, framesHeld: 0, pointsUploaded: 0, bytesUploaded: 0 };
   const listeners: { [K in keyof Events]: Set<(e: Events[K]) => void> } = { pick: new Set(), hover: new Set(), camera: new Set(), key: new Set() };
   const emit = <K extends keyof Events>(k: K, e: Events[K]) => {
     for (const fn of listeners[k]) fn(e);
@@ -591,17 +594,34 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
 
   // ---- the model or the plan ----
 
+  /** release frees what a built model or plan holds on the GPU. */
+  function release(part: Object3D) {
+    part.traverse((o) => {
+      const g = (o as Mesh).geometry as BufferGeometry | undefined;
+      g?.dispose();
+      // A plan's material and texture are its own; the model's two materials are shared and kept.
+      const m = (o as Mesh).material as ShaderMaterial | undefined;
+      if (m && m !== faceMaterial && m !== edgeMaterial) {
+        (m.uniforms['uMap']?.value as CanvasTexture | undefined)?.dispose();
+        m.dispose();
+      }
+    });
+  }
+
   function clearModel() {
     for (const child of [...model.children]) {
       model.remove(child);
-      child.traverse((o) => {
-        const g = (o as Mesh).geometry as BufferGeometry | undefined;
-        g?.dispose();
-      });
+      release(child);
     }
   }
 
-  async function loadModel(glb: ArrayBuffer, layers: SiteInfo['layers']): Promise<Box | null> {
+  /** A model or plan built on the side: put into the scene only by the setSite call that is still the newest. */
+  interface Built {
+    part: Object3D;
+    box: Box | null;
+  }
+
+  async function loadModel(glb: ArrayBuffer, layers: SiteInfo['layers']): Promise<Built> {
     const gltf = await new GLTFLoader().parseAsync(glb, '');
     // The loader makes names safe for animation paths ("shed walls" becomes "shed_walls"); match them the same way.
     const byName = new Map(layers.map((l) => [PropertyBinding.sanitizeNodeName(l.name), l]));
@@ -625,8 +645,8 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     const turn = new Group();
     turn.rotation.x = Math.PI / 2;
     turn.add(...keep);
-    model.add(turn);
-    model.updateMatrixWorld(true);
+    // The model group adds no transform of its own, so its box is the turned part's.
+    turn.updateMatrixWorld(true);
     let b: Box | null = null;
     for (const o of keep) {
       if (!(o as Mesh).isMesh) continue;
@@ -635,10 +655,10 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       const bb = g.boundingBox!.clone().applyMatrix4(o.matrixWorld);
       b = merge(b, [bb.min.x, bb.min.y, bb.min.z, bb.max.x, bb.max.y, bb.max.z]);
     }
-    return b;
+    return { part: turn, box: b };
   }
 
-  function loadPlan(s: Extract<SceneInput, { kind: 'plan' }>): Box {
+  function loadPlan(s: Extract<SceneInput, { kind: 'plan' }>): Built {
     const [vx, vy, vw, vh] = s.viewBox;
     const w = vw * s.scale;
     const h = vh * s.scale;
@@ -660,8 +680,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     // texture is upright with y up, so it is turned over about x.
     plane.position.set(vx * s.scale + w / 2, vy * s.scale + h / 2, s.z - 0.01);
     plane.scale.y = -1;
-    model.add(plane);
-    return [vx * s.scale, vy * s.scale, s.z, (vx + vw) * s.scale, (vy + vh) * s.scale, s.z];
+    return { part: plane, box: [vx * s.scale, vy * s.scale, s.z, (vx + vw) * s.scale, (vy + vh) * s.scale, s.z] };
   }
 
   // ---- the camera ----
@@ -796,6 +815,28 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   canvas.addEventListener('pointermove', onMove);
   canvas.addEventListener('pointerup', onUp);
   canvas.addEventListener('pointercancel', onCancel);
+  // The pointer leaving the canvas is over no strip.
+  const onLeave = (e: PointerEvent) => {
+    if (e.pointerType === 'mouse' && listeners.hover.size > 0) emit('hover', null);
+  };
+  canvas.addEventListener('pointerleave', onLeave);
+
+  // A lost WebGL context loses the picture; three.js restores its own
+  // resources when the context comes back, but nothing would ask it to
+  // draw a picture that is not changing. Draw it again then, every pass
+  // measured afresh.
+  const onLost = () => {
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
+  };
+  const onRestored = () => {
+    dashStale = true;
+    projected = null;
+    stats.restores++;
+    invalidate();
+  };
+  canvas.addEventListener('webglcontextlost', onLost);
+  canvas.addEventListener('webglcontextrestored', onRestored);
 
   // ---- keys on the canvas: turn, tilt, pan, zoom, start again ----
 
@@ -935,17 +976,27 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
 
   const api: House = {
     async setSite(g, sc, s) {
+      // The model is built on the side. Only the newest call (a reload
+      // while a large model loads makes a newer one) puts it into the
+      // scene and changes anything else; an older one, or one finishing
+      // after dispose, frees what it built and stops.
+      const mine = ++siteCalls;
+      let built: Built | null = null;
+      if (sc.kind === 'model') built = await loadModel(sc.glb, s.layers);
+      else if (sc.kind === 'plan') built = loadPlan(sc);
+      if (disposed || mine !== siteCalls) {
+        if (built) release(built.part);
+        return;
+      }
       geo = g;
       site = s;
       projected = null;
       clearModel();
+      if (built) model.add(built.part);
       flat = sc.kind === 'plan';
       lightSpacing = spacing(g);
       buildLights(g);
-      let around: Box | null = null;
-      if (sc.kind === 'model') around = await loadModel(sc.glb, s.layers);
-      else if (sc.kind === 'plan') around = loadPlan(sc);
-      if (disposed) return;
+      const around = built?.box ?? null;
       const lights = bounds(g);
       box = merge(lights, around) ?? [0, 0, 0, 1, 1, 1];
       const next = flat ? new OrthographicCamera(-1, 1, 1, -1, 1, 400) : new PerspectiveCamera(35, aspect(), 0.1, 2000);
@@ -957,6 +1008,9 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       api.resize();
       startView();
       moved = false;
+      // Every program the picture uses is made now, before its first draw,
+      // so no pass is missing from it.
+      renderer.compile(scene, camera);
       emit('camera', { moved });
       invalidate();
     },
@@ -1087,6 +1141,9 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       canvas.removeEventListener('pointermove', onMove);
       canvas.removeEventListener('pointerup', onUp);
       canvas.removeEventListener('pointercancel', onCancel);
+      canvas.removeEventListener('pointerleave', onLeave);
+      canvas.removeEventListener('webglcontextlost', onLost);
+      canvas.removeEventListener('webglcontextrestored', onRestored);
       canvas.removeEventListener('keydown', onKey);
       controls.dispose();
       clearModel();

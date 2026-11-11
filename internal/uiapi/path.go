@@ -49,6 +49,9 @@ type pathHouse struct {
 	scale    map[string]float64 // controller id → the limit's scale; nil when not known
 	practice bool
 	verdicts []stripVerdict // per strip, worked out when first asked
+	// looks are the looks on the house as the light path reads them, top
+	// first (houseDetail), for the dimmer fix.
+	looks []lookPath
 }
 
 type zoneAt struct {
@@ -286,11 +289,32 @@ type lookPath struct {
 	hiddenBy        []string // names of the looks above that cover it
 	brightness      float64
 	strength        float64 // its See-through amount (the engine's opacity)
+	// covers is whether it hides what is under it (coverage, E3a.1).
+	covers bool
+	// black is whether every color it paints is black
+	// (describe.GivesNoLight).
+	black bool
+}
+
+// emits reports whether the look sends any light of its own where it
+// shows: some brightness, some strength, and a color that is not black.
+func (l lookPath) emits() bool { return l.brightness > 0 && l.strength > 0 && !l.black }
+
+// noLight says why a look sends no light of its own: "is black", "is at
+// 0%" (its brightness) or "is applied at 0%" (its strength).
+func (l lookPath) noLight() string {
+	switch {
+	case l.brightness <= 0:
+		return "is at 0%"
+	case l.strength <= 0:
+		return "is applied at 0%"
+	}
+	return "is black"
 }
 
 // input is the look step's input for a look on the house.
 func (l lookPath) input() pathInput {
-	if l.brightness <= 0 || l.strength <= 0 {
+	if !l.emits() {
 		return pathInput{lights: l.lights, all: atNoLight}
 	}
 	return pathInput{lights: l.lights, at: l.coveredAt}
@@ -320,7 +344,7 @@ func (h *pathHouse) shortText(l lookPath, r pathResult, step, cause string) stri
 	case "covered":
 		return "hidden under " + joinAnd(l.hiddenBy)
 	case "no_light":
-		return l.name + " is at 0%"
+		return l.name + " " + l.noLight()
 	case "house_dimmer":
 		return "the whole house is at 0%"
 	case "zone_dimmer":
@@ -595,8 +619,11 @@ func topCause(r pathResult, step string) (int, string) {
 }
 
 // raiseFix is the dimmer step's fix: dimmer.raise for the look, with what
-// else it lights. Without a look (a strip with none on it) it says what
-// to do instead.
+// it lights. A look the raise affects lights only where, after it, a
+// light of its is under no 0% dimmer, is not covered and the look sends
+// light there (lightOf), so a look that stays hidden or black is named as
+// staying dark, never as lit (review 1 of WP2, S1). Without a look (a
+// strip with none on it) it says what to do instead.
 func (h *pathHouse) raiseFix(lights []int32, lookID, lookName string) *WhyFix {
 	if lookID == "" {
 		return &WhyFix{Text: "Raise the dimmer that is at 0%.", AlsoLooks: []LookRef{}}
@@ -604,21 +631,87 @@ func (h *pathHouse) raiseFix(lights []int32, lookID, lookName string) *WhyFix {
 	rs := h.u.raiseFor(liveView{h.u.app}, lights, lookID)
 	f := &WhyFix{Command: "dimmer.raise", Look: lookID, AlsoLooks: []LookRef{}}
 	var parts []string
+	raised := map[string]bool{}
 	for _, ch := range rs.changes {
 		parts = append(parts, h.u.dimmerName(ch.Zone))
+		raised[ch.Zone] = true
 	}
 	if len(rs.changes) == 1 {
 		f.Text = "Turn " + parts[0] + " up to " + percentText(rs.changes[0].Level)
 	} else {
 		f.Text = "Turn " + joinAnd(parts) + " up"
 	}
-	for _, l := range rs.also {
-		f.AlsoLooks = append(f.AlsoLooks, LookRef{ID: l.ID, Name: h.u.app.LookName(l), Place: h.u.app.PlaceName(l)})
+	// darkAfter: a light still under a dimmer at 0% after the raise.
+	darkAfter := func(p int32) bool {
+		if h.master == 0 && !raised[""] {
+			return true
+		}
+		for _, z := range h.zones {
+			if _, in := slices.BinarySearch(z.lights, p); in && !raised[z.id] {
+				return true
+			}
+		}
+		return false
 	}
-	if n := len(rs.also); n > 0 {
-		f.Also = fmt.Sprintf("Lights everything on %s: %s.", joinAnd(parts), plural(n+1, "look", "looks"))
+	darkNow := func(p int32) bool {
+		if h.master == 0 {
+			return true
+		}
+		for _, z := range h.zones {
+			if _, in := slices.BinarySearch(z.lights, p); in {
+				return true
+			}
+		}
+		return false
+	}
+	// lightsAfter: the raise lights some light of the look that a dimmer
+	// keeps dark now.
+	lightsAfter := func(id string) bool {
+		i := slices.IndexFunc(h.looks, func(l lookPath) bool { return l.id == id })
+		if i < 0 {
+			return false
+		}
+		l := h.looks[i]
+		if !l.emits() {
+			return false
+		}
+		for k, p := range l.lights {
+			if !darkNow(p) || darkAfter(p) {
+				continue
+			}
+			// Under a see-through look both send light: it lights here
+			// unless a look above covers it.
+			if l.coveredAt == nil || l.coveredAt[k] != atCovered {
+				return true
+			}
+		}
+		return false
+	}
+	var lit, dark []string
+	if lightsAfter(lookID) {
+		lit = append(lit, lookName)
 	} else {
+		dark = append(dark, lookName)
+	}
+	for _, l := range rs.also {
+		name := h.u.app.LookName(l)
+		if lightsAfter(l.ID) {
+			lit = append(lit, name)
+			f.AlsoLooks = append(f.AlsoLooks, LookRef{ID: l.ID, Name: name, Place: h.u.app.PlaceName(l)})
+		} else {
+			dark = append(dark, name)
+		}
+	}
+	stay := map[bool]string{true: " stays dark", false: " stay dark"}[len(dark) == 1]
+	switch {
+	case len(dark) == 0 && len(lit) > 1:
+		f.Also = fmt.Sprintf("Lights everything on %s: %s.", joinAnd(parts), plural(len(lit), "look", "looks"))
+	case len(dark) == 0:
 		f.Also = "Lights only " + lookName + "."
+	case len(lit) == 0:
+		f.Also = "Lights nothing that shows: " + listOf(dark, "looks") + stay + "."
+	default:
+		f.Also = "Lights " + listOf(lit, "looks") + ". " + capFirst(listOf(dark, "looks")) + stay + "."
 	}
 	return f
 }

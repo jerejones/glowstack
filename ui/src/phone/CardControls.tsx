@@ -21,7 +21,7 @@
 //              where the look will appear. Saving changes no lights.
 
 import { useState } from 'react';
-import { press, send } from '../api/client.ts';
+import { act, press } from '../api/client.ts';
 import type { HouseLook } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { navigate } from '../app/router.ts';
@@ -116,7 +116,7 @@ function SaveDialog({ look, onDone }: { look: HouseLook; onDone: () => void }) {
     }
     if (busy) return;
     setBusy(true);
-    void send('looks.save', { look: look.id, name: n }).outcome.then((out) => {
+    void act('looks.save', { look: look.id, name: n }).outcome.then((out) => {
       setBusy(false);
       if (out.kind === 'done') onDone();
       else if (out.kind === 'refused') setError(out.fix ? `${out.text} ${out.fix}` : out.text);

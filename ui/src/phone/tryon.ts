@@ -55,22 +55,60 @@ export function overLine(over: readonly LookRef[] | null | undefined, place: str
   return `Goes on top of ${joinNames(names)} on ${place}.`;
 }
 
-/** unwired lists the strips in a set of lights that cannot light: not wired, needing repair or to be replaced. */
-export function unwired(spans: readonly (readonly [number, number])[] | null | undefined, strips: readonly Pick<Strip, 'name' | 'first' | 'last' | 'condition' | 'unassigned'>[] | null | undefined): string[] {
-  const out: string[] = [];
+type StripIn = Pick<Strip, 'name' | 'first' | 'last' | 'condition'>;
+type Spans = readonly (readonly [number, number])[] | null | undefined;
+
+/** A strip in a set of lights that cannot light, and why: its own condition. */
+export interface Unlit {
+  name: string;
+  condition: Exclude<Strip['condition'], 'working'>;
+}
+
+/** unlit lists the strips in a set of lights that cannot light, each with its condition, in the site's order. */
+export function unlit(spans: Spans, strips: readonly StripIn[] | null | undefined): Unlit[] {
+  const out: Unlit[] = [];
   for (const s of strips ?? []) {
     if (s.condition === 'working') continue;
-    if ((spans ?? []).some(([lo, hi]) => lo <= s.last && hi >= s.first)) out.push(s.name);
+    if ((spans ?? []).some(([lo, hi]) => lo <= s.last && hi >= s.first)) out.push({ name: s.name, condition: s.condition });
   }
   return out;
 }
 
-/** unwiredLine: "Loft eave isn't wired yet, so it stays dark." */
+/** unwired lists the strips in a set of lights that are not wired yet (not those needing repair or to be replaced). */
+export function unwired(spans: Spans, strips: readonly StripIn[] | null | undefined): string[] {
+  return unlit(spans, strips)
+    .filter((u) => u.condition === 'not_wired')
+    .map((u) => u.name);
+}
+
+/** unwiredLine: "Loft eave isn't wired yet, so it stays dark." For strips not wired yet only; conditionLine says every kind. */
 export function unwiredLine(names: readonly string[]): string | null {
-  if (names.length === 0) return null;
-  if (names.length === 1) return `${names[0]} isn't wired yet, so it stays dark.`;
-  if (names.length <= 3) return `${joinNames(names)} aren't wired yet, so they stay dark.`;
-  return `${names.length} strips here aren't wired yet, so they stay dark.`;
+  return conditionLine(names.map((name) => ({ name, condition: 'not_wired' })));
+}
+
+const SAYS: Record<Unlit['condition'], { one: string; many: string }> = {
+  not_wired: { one: "isn't wired yet", many: "aren't wired yet" },
+  repair: { one: 'needs repair', many: 'need repair' },
+  replace: { one: 'is to be replaced', many: 'are to be replaced' },
+};
+
+/**
+ * conditionLine says which part of a place cannot light, each by its own
+ * condition: "Fence w2 is to be replaced, so it stays dark." "Loft eave
+ * isn't wired yet and Shed eave west needs repair, so they stay dark."
+ */
+export function conditionLine(list: readonly Unlit[]): string | null {
+  if (list.length === 0) return null;
+  const clauses: string[] = [];
+  for (const c of ['not_wired', 'repair', 'replace'] as const) {
+    const names = list.filter((u) => u.condition === c).map((u) => u.name);
+    if (names.length === 0) continue;
+    const say = SAYS[c];
+    if (names.length === 1) clauses.push(`${names[0]} ${say.one}`);
+    else if (names.length <= 3) clauses.push(`${joinNames(names)} ${say.many}`);
+    else clauses.push(`${names.length} strips here ${say.many}`);
+  }
+  return `${joinNames(clauses)}, so ${list.length === 1 ? 'it stays' : 'they stay'} dark.`;
 }
 
 /** darkLine: "Porch is at 0% now, so this won't show", for the dimmers at 0% that hide the try-on. */

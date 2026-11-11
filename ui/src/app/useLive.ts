@@ -8,28 +8,13 @@
 // dragged, `touching` says so, so nothing else on the screen moves under
 // the thumb (a tag arriving waits for it).
 
-import { useEffect, useMemo, useReducer, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useReducer } from 'react';
 import { randomID, type Outcome, type Pressed } from '../api/commands.ts';
 import { createLive } from '../api/live.ts';
 import { store } from '../api/store.ts';
+import { hold } from './touching.ts';
 
-let held = 0;
-const watchers = new Set<() => void>();
-const hold = (d: number) => {
-  held += d;
-  for (const fn of watchers) fn();
-};
-
-/** useTouching says whether a control on this screen is being dragged now. */
-export function useTouching(): boolean {
-  return useSyncExternalStore(
-    (fn) => {
-      watchers.add(fn);
-      return () => watchers.delete(fn);
-    },
-    () => held > 0,
-  );
-}
+export { useTouching } from './touching.ts';
 
 /** failure writes an answer that was not done, for the line under the control. */
 export function failure(out: Outcome | null): string | null {

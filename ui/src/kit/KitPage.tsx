@@ -740,6 +740,7 @@ function Sheets() {
   const [letGo, setLetGo] = useState(0);
   const [bounce, setBounce] = useState(false);
   const [quick, setQuick] = useState<'10m' | '1h' | 'off'>('10m');
+  const [band, setBand] = useState(12);
   return (
     <Section id="kit-sheets" title="The sheet" intro="One sheet: it slides up over the screen it opened from and closes with its down arrow, Back, Escape, or a tap above it. The one here scrolls, with sliders in it: a finger scrolling it moves none of them.">
       <div className={s.sheetDemo}>
@@ -784,6 +785,16 @@ function Sheets() {
                 setMoved((n) => n + 1);
               }}
               onChangeEnd={() => setLetGo((n) => n + 1)}
+            />
+            <Stepper
+              label="Band width, in the sheet"
+              value={band}
+              words={lightsWords}
+              minReason="A band is at least 1 light"
+              onChange={(n) => {
+                setBand(n);
+                setMoved((m) => m + 1);
+              }}
             />
             <Switch label="Bounces at the ends" on={bounce} onChange={setBounce} />
             <Choice label="Quick light, for" options={QUICK} value={quick} onChange={setQuick} />
