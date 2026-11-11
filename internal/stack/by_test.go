@@ -166,7 +166,7 @@ func TestPutBack(t *testing.T) {
 	// A layer with no key goes where its place says. The layer below is
 	// gone: Index places it.
 	_ = s.Remove(journal.API, b.ID)
-	b.Key = 0
+	b.Key = Key{}
 	if _, err := s.PutBack(phone, b, Place{Over: a.ID, Index: 1}); err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,7 @@ func TestPutBack(t *testing.T) {
 	}
 	// At the bottom.
 	_ = s.Remove(journal.API, b.ID)
-	b.Key = 0
+	b.Key = Key{}
 	if _, err := s.PutBack(phone, b, Place{}); err != nil {
 		t.Fatal(err)
 	}

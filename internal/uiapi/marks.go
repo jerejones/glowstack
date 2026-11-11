@@ -5,6 +5,7 @@
 package uiapi
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"sync"
@@ -110,34 +111,34 @@ func (m *marks) extend(old *itemMark, things []string) *itemMark {
 	return &itemMark{owner: old.owner, sess: old.sess, things: append(slices.Clone(old.things), things...), set: old.set, by: slices.Clone(old.by)}
 }
 
-// commit lets go of the marks of items a command's steps no longer hold
-// and registers those of its new ones. It runs at the commit, with the
-// house's locks held (or, when the command changed nothing in the house,
-// once it is done). A session evicted meanwhile gets none registered:
-// eviction and commit both run under markMu, so whichever comes first,
-// an evicted session is left with no marks (S10).
-func (m *marks) commit(off, on []*itemMark) {
-	markMu.Lock()
-	defer markMu.Unlock()
-	if m.all == nil {
-		m.all = map[*itemMark]bool{}
-	}
-	for _, mk := range off {
-		delete(m.all, mk)
-	}
-	for _, mk := range on {
-		if mk.sess == nil || !mk.sess.retired {
-			m.all[mk] = true
-		}
-	}
-}
+// A session's state, for its marks (S10): live (in the sessions'
+// table), dropped (evicted; it may come back through its socket) or gone
+// (forgotten without ever having one). It is decided once, under markMu,
+// by the eviction (retire) and by a session coming back (back), and read
+// there by a command, at its start (begin) and at its commit (commit), so
+// an evicted session never ends with marks registered, whichever comes
+// first.
+type sessState int
 
-// retire lets go of every mark of an evicted session, and of any its
-// commands register later.
-func (m *marks) retire(s *session) {
+const (
+	sessLive sessState = iota
+	sessDropped
+	sessGone
+)
+
+// errSessionEnded refuses a command whose session was evicted after its
+// admission: nothing changes, and it answers no_session (decision 11).
+var errSessionEnded = errors.New("the session ended")
+
+// retire lets go of every mark of an evicted session.
+func (m *marks) retire(s *session, gone bool) {
 	markMu.Lock()
 	defer markMu.Unlock()
-	s.retired = true
+	s.state = sessDropped
+	if gone {
+		s.state = sessGone
+	}
+	s.life++
 	for mk := range m.all {
 		if mk.sess == s {
 			delete(m.all, mk)
@@ -145,12 +146,50 @@ func (m *marks) retire(s *session) {
 	}
 }
 
-// revive lets an evicted session that came back have marks again. Its
-// command calls it, with the command lock held, once its steps are gone.
-func (m *marks) revive(s *session) {
+// back makes a session that was evicted live again (its socket came back
+// for it); its next command starts its undo again.
+func (m *marks) back(s *session) {
 	markMu.Lock()
 	defer markMu.Unlock()
-	s.retired = false
+	if s.state != sessLive {
+		s.state, s.stale = sessLive, true
+	}
+}
+
+// begin is a command's reading of its session: its life (how many times
+// it has been evicted), whether its steps must go (it came back since its
+// last command), and whether it is live at all.
+func (m *marks) begin(s *session) (life uint64, fresh, live bool) {
+	markMu.Lock()
+	defer markMu.Unlock()
+	if s.state != sessLive {
+		return 0, false, false
+	}
+	fresh, s.stale = s.stale, false
+	return s.life, fresh, true
+}
+
+// commit lets go of the marks of items a command's steps no longer hold
+// and registers those of its new ones, at the commit, with the house's
+// locks held (or, when the command changed nothing in the house, once it
+// is done). If the command's session (nil for none) was evicted since the
+// command began, nothing is registered and the command is refused.
+func (m *marks) commit(s *session, life uint64, off, on []*itemMark) error {
+	markMu.Lock()
+	defer markMu.Unlock()
+	if s != nil && (s.state != sessLive || s.life != life) {
+		return errSessionEnded
+	}
+	if m.all == nil {
+		m.all = map[*itemMark]bool{}
+	}
+	for _, mk := range off {
+		delete(m.all, mk)
+	}
+	for _, mk := range on {
+		m.all[mk] = true
+	}
+	return nil
 }
 
 // changedMarks is what replacing one undo list with another does to the

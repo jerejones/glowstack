@@ -1559,7 +1559,13 @@ Numbered by slice, so slices built side by side never collide.
   left it. A session's commands with the same `group` are one step,
   however they interleave with others (the step then counts as the
   newest); a step keeps how each thing was before the group and how it is
-  now. A session keeps 20 steps (plan decision 9). Each step has an id,
+  now. A group keeps the earliest "before" of each thing it touches, and
+  nothing a later command of the group does removes it: a look put on
+  stays put on; a look taken off keeps its first take-off's snapshot and
+  order key, however often someone puts it back and the group edits or
+  takes it off again; a value keeps its first before (one first set
+  after the group took the look off takes it from that snapshot); a
+  dimmer keeps its first level (review 12, R17). A session keeps 20 steps (plan decision 9). Each step has an id,
   kept while it lives and never used twice within a boot; every reply
   gives the newest step's text (`undo`) and id (`undo_step`). `undo
   {step}` names the step the screen showed (decision 19): if the newest
@@ -1567,10 +1573,14 @@ Numbered by slice, so slices built side by side never collide.
   transaction, and nothing changes. It takes back the newest: the
   dimmers set back, each look changed back in place, taken off, or put
   back with its id, seed, owner and order key (`PutBack`). A look's
-  place in the stack is a key it keeps (decision 18, addendum): a look
-  put on gets a key above every key given before, one someone reorders
-  gets a new one (`Event.Reordered`), and a look put back goes above
-  every look on with a smaller key and below every one with a larger, so
+  place in the stack is a key it keeps (decision 18, addendum): a pair
+  of an exact position, which can always be divided again, and a serial
+  from one counter never reused, compared position first, so no two keys
+  are ever equal, on or off (review 11, R16). A look put on gets a
+  position above every one given before, one someone reorders a
+  position between its new neighbors (`Event.Reordered`), each with a
+  fresh serial; a look put back goes above every look on with a smaller
+  key and below every one with a larger, so
   removals undone in any order, by one screen or several, come back in
   their original order (reviews 9 and 10, R14 and N10). A reorder while a
   look is off marks the take-off's item.
@@ -1711,9 +1721,12 @@ Numbered by slice, so slices built side by side never collide.
   what, each other screen's item it overlaps; a command's marks are
   registered at its commit, inside its guard with the locks held (none
   for a command not committed), and let go with their items (a step
-  undone, dropped or past 20, a session evicted: eviction and commit
-  share the marks' lock, so an evicted session keeps none, whichever
-  comes first); a group keeps its marks. Undo asks (`needs_confirm`) if any item of the step is
+  undone, dropped or past 20, a session evicted). A session's state
+  (live, dropped or gone) is decided under the marks' lock by eviction
+  and by a socket bringing it back, and read there by a command at its
+  start and at its commit: a command whose session was evicted on its
+  way is refused as `no_session` and registers nothing, whichever comes
+  first. A group keeps its marks. Undo asks (`needs_confirm`) if any item of the step is
   marked; otherwise, or confirmed, it applies the inverses to whatever is
   there, says what could not apply, and the step goes. Nothing is kept
   outside the steps. The price: it asks even when the other change was
