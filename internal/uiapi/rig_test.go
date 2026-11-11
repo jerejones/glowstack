@@ -52,8 +52,8 @@ type rigOptions struct {
 	// config is a config folder to use instead of the site's (a copy a
 	// test changes).
 	config string
-	data string // a data folder to use (a restart keeps it); a copy of the site's by default
-	wled bool
+	data   string // a data folder to use (a restart keeps it); a copy of the site's by default
+	wled   bool
 	// fakes sends the frames to fake controllers on loopback, one per
 	// controller of examples/fictional (shed, yard), in rig.fakes.
 	fakes bool

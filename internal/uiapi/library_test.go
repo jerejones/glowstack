@@ -52,11 +52,15 @@ func TestEveryLibraryCommandAndItsUndo(t *testing.T) {
 	// A config look renamed is "Changed here"; it can't be deleted, it can
 	// be restored, and the restore can be undone.
 	ren := sc.do("looks.rename", "", map[string]any{"look": "warm-white", "name": "Porch warm"}).must(t)
-	sc.libLook(ren.V, "warm-white", func(l *LibraryLook) bool { return l != nil && l.Name == "Porch warm" && l.Shadows && l.Source == "saved" })
+	sc.libLook(ren.V, "warm-white", func(l *LibraryLook) bool {
+		return l != nil && l.Name == "Porch warm" && l.Shadows && l.Source == "saved"
+	})
 	sc.do("looks.delete", "", map[string]any{"look": "warm-white"}).refused(t, "config_look")
 	sc.do("looks.delete", "", map[string]any{"look": "glitter"}).refused(t, "config_look")
 	res := sc.do("looks.restore", "", map[string]any{"look": "warm-white"}).must(t)
-	sc.libLook(res.V, "warm-white", func(l *LibraryLook) bool { return l != nil && l.Name == "Warm white" && !l.Shadows && l.Source == "config" })
+	sc.libLook(res.V, "warm-white", func(l *LibraryLook) bool {
+		return l != nil && l.Name == "Warm white" && !l.Shadows && l.Source == "config"
+	})
 	sc.do("looks.restore", "", map[string]any{"look": "warm-white"}).refused(t, "not_changed")
 	un := sc.do("undo", "", nil).must(t)
 	sc.libLook(un.V, "warm-white", func(l *LibraryLook) bool { return l != nil && l.Name == "Porch warm" && l.Shadows })
@@ -69,7 +73,9 @@ func TestEveryLibraryCommandAndItsUndo(t *testing.T) {
 	if dup.Look != "glitter-copy" {
 		t.Fatalf("duplicate made %q", dup.Look)
 	}
-	sc.libLook(dup.V, dup.Look, func(l *LibraryLook) bool { return l != nil && l.Name == "Glitter copy" && l.Source == "saved" && !l.Shadows })
+	sc.libLook(dup.V, dup.Look, func(l *LibraryLook) bool {
+		return l != nil && l.Name == "Glitter copy" && l.Source == "saved" && !l.Shadows
+	})
 	del := sc.do("looks.delete", "", map[string]any{"look": dup.Look}).must(t)
 	sc.libLook(del.V, dup.Look, gone)
 	un = sc.do("undo", "", nil).must(t)
@@ -141,9 +147,8 @@ func TestSavingNeverChangesTheLights(t *testing.T) {
 		t.Errorf("the saved glitter is %v", p.Params)
 	}
 	// Deleting a saved look doesn't take it off either.
-	sc.do("tryon.start", "", map[string]any{"look": "glitter"}).must(t)
-	mine, _ := latest(sc.c, func(t Topics) *Mine { return t.Mine })
-	s2 := sc.do("looks.save", "", map[string]any{"item": mine.TryOn.Looks[0].Item, "name": "Second glitter"}).must(t)
+	again := sc.do("tryon.start", "", map[string]any{"look": "glitter"}).must(t)
+	s2 := sc.do("looks.save", "", map[string]any{"item": again.Item, "name": "Second glitter"}).must(t)
 	sc.do("tryon.start", "", map[string]any{"look": s2.Look}).must(t)
 	sc.do("tryon.put_on", "", nil).must(t)
 	n := r.a.Stack.Len()
