@@ -25,6 +25,7 @@ const TABLE: [string, string][] = [
   ['look/12', 'look'],
   ['look/12/more', 'look-more'],
   ['look/12/setting', 'look-setting'],
+  ['look/12/time', 'look-time'],
   ['look/12/eyes-up', 'eyes-up'],
   ['dimmers', 'dimmers'],
   ['why/look/12', 'why-look'],
