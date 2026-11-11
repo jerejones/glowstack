@@ -54,6 +54,45 @@
   color: var(--night-t2);
 }
 
+.problem {
+  margin: var(--space-20) 0 0;
+  text-align: center;
+  color: var(--night-t1);
+  overflow-wrap: anywhere;
+}
+
+.siteFailed {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-8);
+  margin-top: var(--space-12);
+}
+
+.problemSmall {
+  margin: 0;
+  text-align: center;
+  color: var(--night-t1);
+}
+
+.retry {
+  padding: 0 var(--space-24);
+  cursor: pointer;
+}
+
+.retry[data-hovered] {
+  background: var(--night-off);
+}
+
+.retry[data-pressed] {
+  transform: scale(var(--press-scale));
+}
+
+.retry[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
 .how b {
   color: var(--night-t1);
   font-weight: var(--weight-semibold);
@@ -63,10 +102,14 @@
 .middle {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 96px minmax(0, 1fr);
+  /* One row as tall as the middle is given: the column takes it all, up to the mockup's 420 px. */
+  grid-template-rows: minmax(0, 1fr);
   align-items: center;
   gap: var(--space-8);
   width: 100%;
-  flex: 1 0 auto;
+  flex: 1 1 0;
+  /* Never shorter than the arrows and their words (320 px wide, 130% text). */
+  min-height: min-content;
   padding: var(--space-24) 0 var(--space-16);
 }
 
@@ -148,7 +191,9 @@
   position: relative;
   justify-self: center;
   width: 96px;
-  height: clamp(120px, 42dvh - 120px, 420px);
+  /* p-eyesup: 420 px where the screen has the room (390 by 844); less only where it has not. */
+  height: min(100%, 420px);
+  min-height: 120px;
   border-radius: var(--radius-24);
   background: radial-gradient(circle at center, var(--night-off) 2.6px, transparent 3.4px) 0 0 / 12px 12px;
 }

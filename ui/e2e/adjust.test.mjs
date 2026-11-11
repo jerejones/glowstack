@@ -368,3 +368,120 @@ test('"Try it on this screen first" makes the look this screen\'s try-on, an edi
     await page.close();
   }
 });
+
+/** touch moves one finger from (x0, y0) to (x1, y1) in steps, as a phone's touch screen does (CDP), and lifts it. */
+async function touchDrag(page, x0, y0, x1, y1, steps = 12) {
+  const cdp = await page.context().newCDPSession(page);
+  const at = (x, y) => [{ x, y, id: 1, radiusX: 4, radiusY: 4, force: 1 }];
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(x0, y0) });
+  for (let i = 1; i <= steps; i++) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(x0 + ((x1 - x0) * i) / steps, y0 + ((y1 - y0) * i) / steps) });
+    await page.waitForTimeout(16);
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.detach();
+}
+
+test('Eyes up, review 1, R1: Undo\'s question takes no drag, and its confirm waits for a fresh press away from the finger', { skip }, async () => {
+  await clear();
+  const { id } = await put({ effect: 'sparkle', target: 'porch', params: { decay: '0.6 s', brightness: 0.5 } });
+  const page = await browser.newPage(PHONE);
+  const sent = changes(page);
+  try {
+    await page.goto(`${gs.url}/v2/look/${id}/eyes-up`);
+    await page.getByText('Drag anywhere on the screen.').waitFor();
+    await page.locator('[data-eyes-surface]').focus();
+    await page.keyboard.press('ArrowUp');
+    await until(async () => (await layer(id)).params.brightness === 0.55, '55%');
+    // Someone else changes it: Undo will ask.
+    await api('PATCH', `/api/v1/layers/${id}`, { params: { brightness: 0.3 } });
+    await until(async () => (await page.locator('#eyes-now').innerText()).startsWith('30'), 'the screen shows 30%');
+    const undo = page.getByRole('button', { name: /^Undo/ });
+    const undoBox = await undo.boundingBox();
+    await undo.tap();
+    const dialog = page.getByRole('dialog');
+    await dialog.waitFor();
+    const confirm = dialog.getByRole('button').last();
+    // Its confirm is away from where the finger was.
+    const c = await confirm.boundingBox();
+    const apart = c.x + c.width < undoBox.x || undoBox.x + undoBox.width < c.x || c.y + c.height < undoBox.y || undoBox.y + undoBox.height < c.y;
+    assert.ok(apart, `the confirm (${JSON.stringify(c)}) is away from Undo (${JSON.stringify(undoBox)})`);
+    // A tap on it at once does nothing: it waits to be read.
+    await page.touchscreen.tap(c.x + c.width / 2, c.y + c.height / 2);
+    // Reading it: a finger dragged over the question, up and down.
+    const body = await dialog.boundingBox();
+    sent.length = 0;
+    await touchDrag(page, body.x + body.width / 2, body.y + 20, body.x + body.width / 2, body.y + body.height - 20);
+    await touchDrag(page, body.x + body.width / 2, body.y + body.height - 20, body.x + 10, body.y + 20);
+    await page.waitForTimeout(400);
+    assert.deepEqual(sent, [], 'nothing changes the lights while the question is open');
+    assert.equal((await layer(id)).params.brightness, 0.3, 'the house is as the other phone left it');
+    assert.equal(await dialog.count(), 1, 'the question is still open');
+    // A fresh, whole press, once it can be pressed, is the answer.
+    await until(async () => await confirm.isEnabled(), 'the confirm can be pressed');
+    await page.touchscreen.tap(c.x + c.width / 2, c.y + c.height / 2);
+    await until(async () => (await layer(id)).params.brightness === 0.5, 'undone, as confirmed');
+  } finally {
+    await page.close();
+  }
+});
+
+test('Eyes up, review 1, S1: a change the house refused is said in the mode\'s own line', { skip }, async () => {
+  await clear();
+  const { id } = await put({ effect: 'chase', target: 'porch', params: { speed: '0.6 m/s', brightness: 0.5 } });
+  const page = await browser.newPage(PHONE);
+  try {
+    await page.goto(`${gs.url}/v2/look/${id}/eyes-up`);
+    await page.getByText('Drag anywhere on the screen.').waitFor();
+    await page.route('**/do/look.change', (r) => r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'stale', text: 'That change arrived too late.', fix: 'Please try it again.' } }) }));
+    await page.locator('[data-eyes-surface]').focus();
+    await page.keyboard.press('ArrowUp');
+    const line = page.getByRole('alert').filter({ hasText: 'That change arrived too late. Please try it again.' });
+    await line.waitFor();
+    assert.equal((await layer(id)).params.brightness, 0.5);
+    assert.ok((await page.locator('#eyes-now').innerText()).startsWith('50'), 'the number is the house\'s');
+    await page.unroute('**/do/look.change');
+    // The next change that takes clears it.
+    await page.keyboard.press('ArrowUp');
+    await until(async () => (await layer(id)).params.brightness === 0.55, '55%');
+    await until(async () => (await line.count()) === 0, 'the line clears');
+  } finally {
+    await page.close();
+  }
+});
+
+test('review 1, S2: the house\'s settings not read are said, with Try again, on Adjust and Eyes up', { skip }, async () => {
+  await clear();
+  const { id } = await put({ effect: 'solid', target: 'porch', params: { color: '#ff0000' } });
+  const page = await browser.newPage(PHONE);
+  try {
+    await page.route('**/api/ui/v1/site*', (r) => r.fulfill({ status: 503, body: 'down' }));
+    await page.goto(`${gs.url}/v2/look/${id}`);
+    await page.getByText("The house's settings could not be read").waitFor();
+    assert.equal(await page.getByRole('radio', { name: 'Ripple' }).count(), 0);
+    await page.goto(`${gs.url}/v2/look/${id}/eyes-up`);
+    await page.getByText('Speed could not be read').waitFor();
+    assert.equal(await page.getByText('This look has no speed to change.').count(), 0, 'not read is not "no speed"');
+    await page.unroute('**/api/ui/v1/site*');
+    await page.getByRole('button', { name: 'Try again' }).tap();
+    await until(async () => (await page.getByText('Speed could not be read').count()) === 0, 'read on Try again');
+    await page.goto(`${gs.url}/v2/look/${id}`);
+    await page.getByRole('radio', { name: 'Ripple' }).waitFor();
+  } finally {
+    await page.close();
+  }
+});
+
+test('Eyes up, review 1, S3: the column has the mockup\'s 420 px where the screen has the room', { skip }, async () => {
+  await clear();
+  const { id } = await put({ effect: 'chase', target: 'porch', params: { speed: '0.6 m/s' } });
+  const page = await browser.newPage(PHONE);
+  try {
+    await page.goto(`${gs.url}/v2/look/${id}/eyes-up`);
+    await page.getByText('Drag anywhere on the screen.').waitFor();
+    const h = await page.locator('[data-eyes-column]').evaluate((e) => e.getBoundingClientRect().height);
+    assert.ok(h >= 400, `the column is ${h} px tall at 390 by 844`);
+  } finally {
+    await page.close();
+  }
+});

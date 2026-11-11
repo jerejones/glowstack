@@ -21,7 +21,7 @@
 // (Brighter, Dimmer, Slower, Faster), and the arrow keys do the same
 // anywhere on the screen.
 
-import { useEffect, useRef, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { useHeldValue } from '../kit/useHeldValue.ts';
 import { Button as AriaButton } from 'react-aria-components';
 import { useTopic } from '../api/useTopic.ts';
@@ -59,6 +59,9 @@ const SAY = {
   faster: 'Faster',
   speedName: 'Speed',
   done: 'Done',
+  answerFirst: 'Answer the question first.',
+  siteFailed: (why: string) => `Speed could not be read: the house's settings did not load. ${why}`,
+  tryAgain: 'Try again',
   atMost: 'It is at 100%',
   atLeast: 'It is at 0%',
   surface: (name: string) => `Dimmer for ${name}: drag up or down for brightness, left or right for speed`,
@@ -91,7 +94,9 @@ function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
   const lights = useLights();
   // The whole surface is one control through the kit's guard: a gesture's right to act is decided when it
   // starts, and none acts while the surface is inert (the link not live), the one predicate for it.
-  const gate = useGated({ changesLights: true });
+  // While Undo's question is open the surface is inert, by the same predicate: the question owns the screen.
+  const [asking, setAsking] = useState(false);
+  const gate = useGated({ changesLights: true, disabled: asking ? SAY.answerFirst : null });
   const library = useTopic('looks');
   const sprite = useSprite(thumbFor(look, library?.looks));
   const rate = d.site ? mainRate(look.main, d.schema) : null;
@@ -118,9 +123,19 @@ function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
   };
 
   const live = !gate.inert;
+  // The surface acts only by its own drags and keys, judged by permits taken when each began (take,
+  // report). Its guard records gestures but judges no click: a click under it belongs to a control with
+  // its own guard, or to Undo's question, which is drawn elsewhere in the page but under this surface
+  // in React's tree, and must stay answerable while the surface is inert.
+  const { onClickCapture: _click, onSubmitCapture: _submit, ...surfaceGuard } = gate.guard;
   // The link went while a finger was down: the drag ends, and nothing more is sent.
+  // Inert (the link lost, or a question open): a drag under way ends, nothing more is sent, and the
+  // values are the server's again.
   useEffect(() => {
-    if (!live) grip.current = null;
+    if (live) return;
+    grip.current = null;
+    hb.cancel();
+    hr.cancel();
   }, [live]);
 
   const move = (e: PointerEvent<HTMLDivElement>, end: boolean) => {
@@ -148,6 +163,8 @@ function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
     // In the capture phase: an arrow button (React Aria) stops its pointerdown from bubbling.
     onPointerDownCapture: (e: PointerEvent<HTMLDivElement>) => {
       gate.guard.onPointerDownCapture(e);
+      // Only the surface's own: a dialog's touches reach it through React's tree from elsewhere in the page.
+      if (!own(e)) return;
       if (!live || grip.current || e.button > 0) return;
       // Anywhere, the arrows included: nothing needs aiming. A press on an arrow that moves is a drag.
       dragged.current = false;
@@ -178,6 +195,7 @@ function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
     else if (rate && shownRate !== null) setRate(rate, stepRate(rate, shownRate, what === 'right' ? 1 : -1), true);
   };
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (!own(e)) return;
     const k = ({ ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' } as const)[e.key as 'ArrowUp'];
     dragged.current = false;
     if (!k || (e.target as Element).closest('button')) return;
@@ -187,6 +205,7 @@ function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
 
   // The column shows the look's hues at full value: the level is the column's height and the number,
   // and a look whose still frame is mostly dark (a sparkle) still shows its color.
+  const problem = d.errors['brightness'] ?? (rate ? d.errors[rate.key] : undefined) ?? null;
   const colors = sprite ? restColors(sprite, 6).map(full).filter((c) => c !== null) : null;
   if (colors?.length === 1) colors.push(colors[0]!);
   const speedWords = rate && shownRate !== null ? rateWords(rate, shownRate) : null;
@@ -199,25 +218,40 @@ function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
         aria-label={SAY.surface(look.name)}
         aria-describedby="eyes-now eyes-speed"
         onKeyDown={onKey}
-        {...gate.guard}
+        {...surfaceGuard}
         {...surface}
         data-eyes-surface
       >
         <Heading className={cx(text.cap, styles.title)}>
           {look.name} · {look.place.name}
         </Heading>
-        <p className={cx(text.b, styles.how)}>
-          {SAY.how}
-          <br />
-          <b>{SAY.up}</b> {SAY.brightness} {rate ? <><b>{SAY.side}</b> {SAY.speed}</> : SAY.noSpeed}
-        </p>
+        {/* The mode's own large line: how it works, or, where the person is looking, what did not take
+            (WP6 review 1, S1). A refusal, a change not confirmed or a restart is said here, in words. */}
+        {problem ? (
+          <p className={cx(text.h, styles.problem)} role="alert">
+            {problem}
+          </p>
+        ) : (
+          <p className={cx(text.b, styles.how)}>
+            {SAY.how}
+            <br />
+            <b>{SAY.up}</b> {SAY.brightness} {rate ? <><b>{SAY.side}</b> {SAY.speed}</> : d.site ? SAY.noSpeed : null}
+          </p>
+        )}
+        {/* Speed comes from the site document: not read is said, with Try again, never "no speed" (S2). */}
+        {!d.site && d.siteFailed && (
+          <div className={styles.siteFailed} role="alert">
+            <p className={cx(text.b, styles.problemSmall)}>{SAY.siteFailed(d.siteFailed)}</p>
+            <Retry onPress={d.retry} />
+          </div>
+        )}
         <div className={styles.middle}>
           <div className={styles.axis}>
             <Arrow icon="up" label={SAY.brighter} disabled={bright >= 100 ? SAY.atMost : null} onPress={() => step('up')} />
             <span className={styles.gap} />
             <Arrow icon="down" label={SAY.dimmer} disabled={bright <= 0 ? SAY.atLeast : null} onPress={() => step('down')} below />
           </div>
-          <div className={styles.column} style={vars({ '--at': `${bright}%`, '--look': colors?.length ? `linear-gradient(0deg, ${colors.map((c) => cssColor(...c)).join(', ')})` : 'var(--lit-warm)' })} aria-hidden="true">
+          <div data-eyes-column className={styles.column} style={vars({ '--at': `${bright}%`, '--look': colors?.length ? `linear-gradient(0deg, ${colors.map((c) => cssColor(...c)).join(', ')})` : 'var(--lit-warm)' })} aria-hidden="true">
             <span className={styles.lit} />
             <span className={styles.edge} />
           </div>
@@ -241,14 +275,22 @@ function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
           {bright}
           <span className={styles.pct}>%</span>
         </p>
-        {!live && <p className={cx(text.b, styles.reason)}>{lights.reason}</p>}
+        {!live && !asking && <p className={cx(text.b, styles.reason)}>{gate.why}</p>}
         <div className={styles.buttons}>
-          <UndoButton short className={styles.button} />
+          <UndoButton short className={styles.button} onAsking={setAsking} armAfter={ARM_MS} />
           <Done onPress={() => closeTo(pathTo('look', { look: look.id }))} />
         </div>
       </div>
     </div>
   );
+}
+
+/** How long Undo's question waits before it can be confirmed: longer than a drag's last move and a stray tap. */
+const ARM_MS = 800;
+
+/** own says whether an event came from the surface itself, not from a dialog drawn elsewhere in the page. */
+function own(e: { currentTarget: EventTarget; target: EventTarget }): boolean {
+  return e.currentTarget instanceof Node && e.target instanceof Node && e.currentTarget.contains(e.target);
 }
 
 /** full is a color at full value, or null for black (no hue to show). */
@@ -279,6 +321,18 @@ function Arrow({ icon, label, disabled, onPress, below = false, bare = false }: 
         {below && <Icon name={icon} size={26} />}
       </AriaButton>
     </Guarded>
+  );
+}
+
+/** Retry asks for the house's settings again. It changes no light. */
+function Retry({ onPress }: { onPress: () => void }) {
+  const g = useGated({});
+  return (
+    <span {...g.guard}>
+      <AriaButton className={cx(text.b, styles.button, styles.retry)} onPress={g.report(onPress)}>
+        {SAY.tryAgain}
+      </AriaButton>
+    </span>
   );
 }
 
