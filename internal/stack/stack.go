@@ -18,7 +18,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math/rand/v2"
 	"reflect"
 	"slices"
 	"strconv"
@@ -274,9 +273,12 @@ func (s *Stack) event(by journal.By, what journal.What, now time.Time, layers ..
 }
 
 // placeOf returns where entry i is among the live layers.
-func (s *Stack) placeOf(i int) Place {
+func (s *Stack) placeOf(i int) Place { return placeIn(s.entries, i) }
+
+// placeIn returns where entries[i] is among the live layers.
+func placeIn(entries []*entry, i int) Place {
 	var p Place
-	for _, e := range s.entries[:i] {
+	for _, e := range entries[:i] {
 		if e.removedAt.IsZero() {
 			p.Over = e.ID
 			p.Index++
@@ -297,104 +299,12 @@ func (s *Stack) PlaceOf(id string) (Place, bool) {
 	return s.placeOf(i), true
 }
 
-// A Guard is a last check on a change, made with the stack's lock held at
-// the moment the change would be made, after everything else about it was
-// checked. If it returns an error nothing changes, and the change returns
-// that error. The UI's commands use it to refuse a change whose deadline
-// passed while it waited for the lock (decision F3b.10 in
-// docs/architecture.md): a change is never applied late.
-type Guard func() error
-
-// Guarded makes the stack's changes through a Guard.
-type Guarded struct {
-	s *Stack
-	g Guard
-}
-
-// Guarded returns the stack's changes, each checked by g at the moment it
-// is made.
-func (s *Stack) Guarded(g Guard) Guarded { return Guarded{s: s, g: g} }
-
-// Push is Stack.Push, guarded.
-func (g Guarded) Push(by journal.By, l Layer) (Layer, error) { return g.s.push(g.g, by, l) }
-
-// PutBack is Stack.PutBack, guarded.
-func (g Guarded) PutBack(by journal.By, l Layer, p Place) (Layer, error) {
-	return g.s.putBack(g.g, by, l, p)
-}
-
-// Was is a layer as it was just before a change, and where it was in the
-// stack: what undoing the change needs, read in the same step as the
-// change.
-type Was struct {
-	Layer Layer
-	Place Place
-}
-
-// Edit is Stack.Edit, guarded, and says how the layer was.
-func (g Guarded) Edit(by journal.By, id string, fn func(*Layer)) (Layer, Was, error) {
-	return g.s.edit(g.g, by, id, nil, fn)
-}
-
-// EditOwner is Edit that also gives the layer to owner: the one change of
-// a layer that changes who it belongs to. A WLED device's look whose place
-// a screen changes becomes the screen's, and undo gives it back.
-func (g Guarded) EditOwner(by journal.By, id, owner string, fn func(*Layer)) (Layer, Was, error) {
-	return g.s.edit(g.g, by, id, &owner, fn)
-}
-
-// Remove is Stack.Remove, guarded, and says how the layer was.
-func (g Guarded) Remove(by journal.By, id string) (Was, error) { return g.s.removeLayer(g.g, by, id) }
-
-// pass runs the guard, if there is one. The lock is held.
-func (g Guard) pass() error {
-	if g == nil {
-		return nil
-	}
-	return g()
-}
-
 // Push puts a new layer on top and returns it with its id, seed and times
 // filled in. A caller-chosen id must be unused.
-func (s *Stack) Push(by journal.By, l Layer) (Layer, error) { return s.push(nil, by, l) }
-
-func (s *Stack) push(g Guard, by journal.By, l Layer) (Layer, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	now := s.clock.Now()
-	if l.ID == "" {
-		for s.hasID(strconv.Itoa(s.nextID)) {
-			s.nextID++
-		}
-		l.ID = strconv.Itoa(s.nextID)
-		s.nextID++
-	} else if s.hasID(l.ID) {
-		return Layer{}, fmt.Errorf("layer %q already exists", l.ID)
-	}
-	if l.Seed == 0 {
-		l.Seed = rand.Uint64() | 1
-	}
-	l.Params = cloneParams(l.Params)
-	l.Targets, l.Except = slices.Clone(l.Targets), slices.Clone(l.Except)
-	// A new layer's age starts now, so anchors made for another can't
-	// apply.
-	l.Phase = nil
-	l.Created, l.Updated = now, now
-	l.ChangedBy, l.ChangedAt = by, now
-	l.Revision = s.version + 1
-	if err := s.check(&l, now); err != nil {
-		return Layer{}, err
-	}
-	e := &entry{Layer: l, shown: now}
-	if err := s.setFades(e); err != nil {
-		return Layer{}, err
-	}
-	if err := g.pass(); err != nil {
-		return Layer{}, err
-	}
-	s.entries = append(s.entries, e)
-	s.changed(s.event(by, journal.PutOn, now, l))
-	return l, nil
+func (s *Stack) Push(by journal.By, l Layer) (Layer, error) {
+	var out Layer
+	err := s.one(func(tx *Tx) (err error) { out, err = tx.Push(by, l); return err })
+	return out, err
 }
 
 // PutBack puts a layer that was taken off back on the stack at place p,
@@ -404,68 +314,9 @@ func (s *Stack) push(g Guard, by journal.By, l Layer) (Layer, error) {
 // fewer). If the layer is still fading out it is replaced, and fades in
 // again. Its id must not be live. Undo uses it to take back a take-off.
 func (s *Stack) PutBack(by journal.By, l Layer, p Place) (Layer, error) {
-	return s.putBack(nil, by, l, p)
-}
-
-func (s *Stack) putBack(g Guard, by journal.By, l Layer, p Place) (Layer, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if l.ID == "" {
-		return Layer{}, errors.New("put back: the layer has no id")
-	}
-	if s.find(l.ID) >= 0 {
-		return Layer{}, fmt.Errorf("layer %q is already on the stack", l.ID)
-	}
-	now := s.clock.Now()
-	l.Params = cloneParams(l.Params)
-	l.Targets, l.Except = slices.Clone(l.Targets), slices.Clone(l.Except)
-	l.Updated = now
-	l.ChangedBy, l.ChangedAt = by, now
-	l.Revision = s.version + 1
-	if l.Seed == 0 {
-		l.Seed = rand.Uint64() | 1
-	}
-	if err := s.check(&l, now); err != nil {
-		return Layer{}, err
-	}
-	e := &entry{Layer: l, shown: now}
-	if err := s.setFades(e); err != nil {
-		return Layer{}, err
-	}
-	if err := g.pass(); err != nil {
-		return Layer{}, err
-	}
-	// The same layer still fading out gives way to it.
-	s.entries = slices.DeleteFunc(s.entries, func(x *entry) bool { return x.ID == l.ID })
-	at := s.insertAt(p)
-	s.entries = slices.Insert(s.entries, at, e)
-	if n, err := strconv.Atoi(l.ID); err == nil {
-		s.nextID = max(s.nextID, n+1)
-	}
-	s.changed(s.event(by, journal.PutBack, now, l))
-	return l, nil
-}
-
-// insertAt returns the index in entries for a layer going back to p.
-func (s *Stack) insertAt(p Place) int {
-	if p.Over != "" {
-		if i := s.find(p.Over); i >= 0 {
-			return i + 1
-		}
-	} else if p.Index == 0 {
-		return 0
-	}
-	live := 0
-	for i, e := range s.entries {
-		if !e.removedAt.IsZero() {
-			continue
-		}
-		if live == p.Index || e.Ephemeral {
-			return i
-		}
-		live++
-	}
-	return len(s.entries)
+	var out Layer
+	err := s.one(func(tx *Tx) (err error) { out, err = tx.PutBack(by, l, p); return err })
+	return out, err
 }
 
 // Edit changes a live layer in place, keeping its position, id, owner,
@@ -478,96 +329,42 @@ func (s *Stack) insertAt(p Place) int {
 // event is a take-off, and Edit returns the layer as it was with
 // ErrTakenOff.
 func (s *Stack) Edit(by journal.By, id string, fn func(*Layer)) (Layer, error) {
-	l, _, err := s.edit(nil, by, id, nil, fn)
-	return l, err
-}
-
-// edit is Edit, with a guard, and with a new owner when owner is set. It
-// also returns the layer as it was and where.
-func (s *Stack) edit(g Guard, by journal.By, id string, owner *string, fn func(*Layer)) (Layer, Was, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	i := s.find(id)
-	if i < 0 {
-		return Layer{}, Was{}, fmt.Errorf("%w: %q", ErrNotFound, id)
-	}
-	e := s.entries[i]
-	was := Was{Layer: e.Layer, Place: s.placeOf(i)}
-	l := e.Layer
-	l.Params = cloneParams(l.Params)
-	l.Targets, l.Except = slices.Clone(l.Targets), slices.Clone(l.Except)
-	if l.Params == nil {
-		l.Params = map[string]any{}
-	}
-	fn(&l)
-	l.ID, l.Owner, l.Seed, l.Created = e.ID, e.Owner, e.Seed, e.Created
-	if owner != nil {
-		l.Owner = *owner
-	}
-	now := s.clock.Now()
-	l.Updated = now
-	l.ChangedBy, l.ChangedAt = by, now
-	l.Revision = s.version + 1
-	err := ErrEmptyPlace
-	if len(l.Areas()) > 0 {
-		err = s.check(&l, now)
-	}
-	if errors.Is(err, ErrEmptyPlace) {
-		if err := g.pass(); err != nil {
-			return Layer{}, was, err
+	var out Layer
+	var off error
+	err := s.one(func(tx *Tx) error {
+		var err error
+		out, _, err = tx.Edit(by, id, fn)
+		if errors.Is(err, ErrTakenOff) {
+			off = err
+			return nil
 		}
-		ev := s.event(by, journal.TakeOff, now)
-		ev.Off, ev.Places = []Layer{e.Layer}, []Place{was.Place}
-		s.remove(e, now)
-		s.changed(ev)
-		return ev.Off[0], was, ErrTakenOff
+		return err
+	})
+	if err == nil {
+		err = off
 	}
-	if err != nil {
-		return Layer{}, was, err
-	}
-	l.Phase = e.Phase
-	if s.Reanchor != nil {
-		s.Reanchor(e.Layer, &l, s.drawnNow(now))
-	}
-	next := *e
-	next.Layer = l
-	if err := s.setFades(&next); err != nil {
-		return Layer{}, was, err
-	}
-	if err := g.pass(); err != nil {
-		return Layer{}, was, err
-	}
-	ev := s.event(by, journal.Change, now, l)
-	ev.Was = []Layer{e.Layer}
-	*e = next
-	s.changed(ev)
-	return l, was, nil
+	return out, err
 }
 
 // Remove starts a layer's fade-out. It disappears from Get and List at
 // once and from frames when the fade ends.
 func (s *Stack) Remove(by journal.By, id string) error {
-	_, err := s.removeLayer(nil, by, id)
-	return err
+	return s.one(func(tx *Tx) error { _, err := tx.Remove(by, id); return err })
 }
 
-func (s *Stack) removeLayer(g Guard, by journal.By, id string) (Was, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	i := s.find(id)
-	if i < 0 {
-		return Was{}, fmt.Errorf("%w: %q", ErrNotFound, id)
+// one makes one change as a transaction of its own.
+func (s *Stack) one(fn func(*Tx) error) error {
+	tx := s.Begin()
+	if err := fn(tx); err != nil {
+		tx.Abort()
+		return err
 	}
-	if err := g.pass(); err != nil {
-		return Was{}, err
+	notify, err := tx.Commit(nil)
+	if err != nil {
+		return err
 	}
-	now := s.clock.Now()
-	was := Was{Layer: s.entries[i].Layer, Place: s.placeOf(i)}
-	ev := s.event(by, journal.TakeOff, now)
-	ev.Off, ev.Places = []Layer{was.Layer}, []Place{was.Place}
-	s.remove(s.entries[i], now)
-	s.changed(ev)
-	return was, nil
+	notify()
+	return nil
 }
 
 // Clear removes every layer (each fading out).
@@ -772,12 +569,17 @@ func ramp(elapsed, d time.Duration) float32 {
 }
 
 // hasID includes removed layers until their fade-out has finished.
-func (s *Stack) hasID(id string) bool {
-	return slices.ContainsFunc(s.entries, func(e *entry) bool { return e.ID == id })
+func (s *Stack) hasID(id string) bool { return hasIDIn(s.entries, id) }
+
+func (s *Stack) find(id string) int { return findIn(s.entries, id) }
+
+func hasIDIn(entries []*entry, id string) bool {
+	return slices.ContainsFunc(entries, func(e *entry) bool { return e.ID == id })
 }
 
-func (s *Stack) find(id string) int {
-	return slices.IndexFunc(s.entries, func(e *entry) bool { return e.ID == id && e.removedAt.IsZero() })
+// findIn is the index of the live layer id in entries, or -1.
+func findIn(entries []*entry, id string) int {
+	return slices.IndexFunc(entries, func(e *entry) bool { return e.ID == id && e.removedAt.IsZero() })
 }
 
 func (s *Stack) check(l *Layer, now time.Time) error {

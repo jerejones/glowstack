@@ -157,10 +157,10 @@ func TestFlush(t *testing.T) {
 	}
 }
 
-// A step's changes to the same thing are one entry, the last; a listener
-// still hears each. Another step, another kind of change, other things or
-// another source's change in between each start a new entry, and changes
-// with no step are never merged.
+// A step's changes to the same thing are one entry, the last, even with
+// other changes between; a listener still hears each. Another step,
+// another kind of change or other things are entries of their own, and
+// changes with no step are never merged.
 func TestAStepIsOneEntry(t *testing.T) {
 	j, _ := newTest(nil)
 	heard := 0
@@ -175,14 +175,17 @@ func TestAStepIsOneEntry(t *testing.T) {
 	j.Record(Entry{By: drag, What: Dimmer, IDs: []string{"shed"}, Text: "other zone"})
 	j.Record(Entry{By: drag, What: Change, IDs: []string{"shed"}, Text: "other kind"})
 	j.Record(Entry{By: API, What: Change, IDs: []string{"shed"}, Text: "another source"})
-	j.Record(Entry{By: drag, What: Change, IDs: []string{"shed"}, Text: "after another source"})
+	j.Record(Entry{By: drag, What: Change, IDs: []string{"shed"}, Text: "after another source"}) // replaces "other kind"
 	next := drag
 	next.Step = "g2"
 	j.Record(Entry{By: next, What: Change, IDs: []string{"shed"}, Text: "another step"})
 	j.Record(Entry{By: API, What: Change, IDs: []string{"shed"}, Text: "no step"})
 	j.Record(Entry{By: API, What: Change, IDs: []string{"shed"}, Text: "no step again"})
-	if n := len(j.Entries()); n != 8 {
-		t.Errorf("%d entries, want 8: %+v", n, j.Entries())
+	if n := len(j.Entries()); n != 7 {
+		t.Errorf("%d entries, want 7: %+v", n, j.Entries())
+	}
+	if es := j.Entries(); es[3].Text != "after another source" || es[2].Text != "another source" {
+		t.Errorf("the drag's entry did not move to the end of its kind: %+v", es)
 	}
 	if !drag.Is(next) {
 		t.Error("two steps of one screen are not the same source")

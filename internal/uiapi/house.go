@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/engine"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/stack"
@@ -34,12 +33,12 @@ func dimmerSet(x *run, a any) (CommandReply, *ErrorDetail) {
 	if !x.inOrder("dimmer/" + d.Zone) {
 		return CommandReply{Skipped: true, IDs: ids, Text: "A later change to " + x.u.dimmerName(d.Zone) + " was already made."}, nil
 	}
-	from, err := x.u.app.SetDimmers(x.by, []app.DimmerChange{{Zone: d.Zone, Level: d.Level}}, x.guard)
+	from, err := x.h.SetDimmer(x.by, d.Zone, d.Level)
 	if err != nil {
 		return CommandReply{}, refusal(err, "bad_request", err.Error())
 	}
-	if from[0] != d.Level {
-		x.undo = append(x.undo, undoItem{dimmer: &dimmerItem{zone: d.Zone, before: from[0], after: d.Level}})
+	if from != d.Level {
+		x.undo = append(x.undo, undoItem{dimmer: &dimmerItem{zone: d.Zone, before: from, after: d.Level}})
 	}
 	return CommandReply{IDs: ids, Text: fmt.Sprintf("%s set %s to %s", x.by.Name(), x.u.dimmerName(d.Zone), percent(d.Level))}, nil
 }
@@ -60,7 +59,7 @@ var errGone = ErrorDetail{Code: "not_found", Text: "That look isn't on any more.
 // lookChange is look.change.
 func lookChange(x *run, a any) (CommandReply, *ErrorDetail) {
 	c := a.(*LookChange)
-	cur, ok := x.u.app.Stack.Get(c.Look)
+	cur, ok := x.h.Stack.Get(c.Look)
 	if !ok {
 		return CommandReply{}, &errGone
 	}
@@ -131,16 +130,16 @@ func lookChange(x *run, a any) (CommandReply, *ErrorDetail) {
 // lookTakeOff is look.take_off.
 func lookTakeOff(x *run, a any) (CommandReply, *ErrorDetail) {
 	c := a.(*LookTakeOff)
-	cur, ok := x.u.app.Stack.Get(c.Look)
+	cur, ok := x.h.Stack.Get(c.Look)
 	if !ok {
 		return CommandReply{}, &errGone
 	}
 	if c.Place == "" {
-		was, err := x.stack().Remove(x.by, c.Look)
+		was, err := x.h.Stack.Remove(x.by, c.Look)
 		if err != nil {
 			return CommandReply{}, x.refused(err)
 		}
-		x.undo = append(x.undo, undoItem{look: c.Look, before: &was.Layer, place: was.Place})
+		x.undo = append(x.undo, tookOff(was))
 		return CommandReply{IDs: []string{c.Look}, Text: x.u.app.StackText(x.by, journal.TakeOff, was.Layer)}, nil
 	}
 	// "Take it off, just here": the place joins except, so what is
@@ -179,11 +178,11 @@ func quickLight(x *run, a any) (CommandReply, *ErrorDetail) {
 		}
 		l.Lifetime.For = d
 	}
-	put, err := x.stack().Push(x.by, l)
+	put, err := x.h.Stack.Push(x.by, l)
 	if err != nil {
 		return CommandReply{}, x.refused(err)
 	}
-	x.undo = append(x.undo, undoItem{look: put.ID, after: &put})
+	x.undo = append(x.undo, putOn(put))
 	return CommandReply{IDs: []string{put.ID}, Text: x.u.app.StackText(x.by, journal.PutOn, put)}, nil
 }
 
@@ -199,19 +198,19 @@ func (x *run) edit(cur stack.Layer, place bool, fn func(*stack.Layer)) (CommandR
 		err error
 	)
 	if place && strings.HasPrefix(cur.Owner, stack.OwnerWLEDPrefix) {
-		l, was, err = x.stack().EditOwner(x.by, cur.ID, ownerOf(x.by), fn)
+		l, was, err = x.h.Stack.EditOwner(x.by, cur.ID, ownerOf(x.by), fn)
 	} else {
-		l, was, err = x.stack().Edit(x.by, cur.ID, fn)
+		l, was, err = x.h.Stack.Edit(x.by, cur.ID, fn)
 	}
 	ids := []string{cur.ID}
 	switch {
 	case errors.Is(err, stack.ErrTakenOff):
-		x.undo = append(x.undo, undoItem{look: cur.ID, before: &was.Layer, place: was.Place})
+		x.undo = append(x.undo, tookOff(was))
 		return CommandReply{IDs: ids, Text: x.u.app.StackText(x.by, journal.TakeOff, was.Layer)}, nil
 	case err != nil:
 		return CommandReply{}, x.refused(err)
 	}
-	x.undo = append(x.undo, undoItem{look: cur.ID, before: &was.Layer, place: was.Place, after: &l})
+	x.undo = append(x.undo, edited(was.Layer, l))
 	return CommandReply{IDs: ids, Text: x.u.app.ChangeText(x.by, was.Layer, l)}, nil
 }
 

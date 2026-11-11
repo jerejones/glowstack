@@ -94,16 +94,15 @@ func TestAGroupIsOneStep(t *testing.T) {
 		req.Group, req.Seq = "drag-2", uint64(i)
 		r.send("dimmer.set", req, map[string]any{"zone": "porch", "level": float64(i) / 100}).must(t)
 	}
-	// The two drags interleave, so each dimmer and look change starts a new
-	// history entry after the other's; drawn apart they are one each.
+	// The two drags interleave; each is still one history entry (S1).
 	sc2 := r.screen("")
 	for i := 1; i <= 50; i++ {
 		req := sc2.req("")
 		req.Group, req.Seq = "drag-3", uint64(i)
 		r.send("dimmer.set", req, map[string]any{"zone": "front", "level": float64(i) / 100}).must(t)
 	}
-	if h := r.history(); len(h) != n+100+1 || h[len(h)-1].Text != "Phone 2 set Front to 50%" {
-		t.Errorf("%d entries after the drags, want %d; last %+v", len(h), n+101, h[len(h)-1])
+	if h := r.history(); len(h) != n+3 || h[len(h)-1].Text != "Phone 2 set Front to 50%" {
+		t.Errorf("%d entries after the drags, want %d; last %+v", len(h), n+3, h[len(h)-1])
 	}
 	if got := len(r.uiOf().sessions.get(sc2.session.Session).steps); got != 1 {
 		t.Errorf("a drag of 50 is %d steps", got)
@@ -172,9 +171,22 @@ func TestUndoAsksFirst(t *testing.T) {
 		t.Errorf("porch %v after a confirmed undo", r.level("porch"))
 	}
 
-	// Someone else changes the look, then takes it off.
+	// Someone else changes another value of the look: undo takes back only
+	// this screen's, without asking, and leaves theirs (F5a.12).
 	r.do("PATCH", r.url+"/api/v1/layers/"+id, map[string]any{"params": map[string]any{"color": "#ffffff"}}, nil)
-	sc.do("undo", "", nil).refused(t, "needs_confirm")
+	sc.do("undo", "", nil).must(t)
+	if l := r.layer(id); l.Params["brightness"] != nil || l.Params["color"] != "#ffffff" {
+		t.Errorf("after undo %+v: want no brightness and their white", l.Params)
+	}
+	// Someone else changes the same value: asked first.
+	sc.do("look.change", "", map[string]any{"look": id, "settings": map[string]any{"brightness": 0.5}}).must(t)
+	r.do("PATCH", r.url+"/api/v1/layers/"+id, map[string]any{"params": map[string]any{"brightness": 0.9}}, nil)
+	ask = sc.do("undo", "", nil)
+	ask.refused(t, "needs_confirm")
+	if !strings.Contains(ask.err.Text, "API changed Solid") || r.layer(id).Params["brightness"] != 0.9 {
+		t.Errorf("asked %q", ask.err.Text)
+	}
+	// Then takes it off: asked, and confirmed, it is left off.
 	r.do("DELETE", r.url+"/api/v1/layers/"+id, nil, nil)
 	ask = sc.do("undo", "", nil)
 	ask.refused(t, "needs_confirm")
@@ -183,9 +195,9 @@ func TestUndoAsksFirst(t *testing.T) {
 	}
 	req = sc.req("")
 	req.Confirm = true
-	r.send("undo", req, nil).must(t)
-	if l := r.layer(id); l.Params["brightness"] != nil || l.Params["color"] != "#ff0000" {
-		t.Errorf("put back as %+v", l.Params)
+	a := r.send("undo", req, nil).must(t)
+	if _, on := r.a.Stack.Get(id); on || !strings.Contains(a.Text, "Solid is no longer on, so it was left off") {
+		t.Errorf("confirmed: %q, on %v", a.Text, on)
 	}
 	if r.layer(other).Params["color"] != "#00ff00" {
 		t.Error("the other look changed")

@@ -12,6 +12,7 @@ import (
 
 	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/journal"
+	"github.com/jerejones/glowstack/internal/stack"
 )
 
 // SetDimmers sets every dimmer it is given, or none: a level out of range,
@@ -82,3 +83,42 @@ func TestLastLitSurvivesARestart(t *testing.T) {
 }
 
 var levelsT0 = time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC)
+
+// A change to the house is its stack and its dimmers together: refused at
+// the commit, neither changes; committed, both do, and a writer who came
+// during it waits and goes after.
+func TestAChangeIsTheStackAndTheDimmersTogether(t *testing.T) {
+	a := newFramer(t, clock.NewManual(levelsT0))
+	zone := a.Config.Zones[0].ID
+	late := errors.New("too late")
+	stage := func(h *House) error {
+		if _, err := h.Stack.Push(journal.API, stack.Layer{Target: a.Config.Zones[0].Area, Effect: "solid"}); err != nil {
+			return err
+		}
+		_, err := h.SetDimmer(journal.API, zone, 0.3)
+		return err
+	}
+	if err := a.Change(func() error { return late }, stage); !errors.Is(err, late) {
+		t.Fatalf("refused: %v", err)
+	}
+	if a.Stack.Len() != 0 || a.Brightness().Zones[zone] != 1 {
+		t.Fatal("a refused change changed something")
+	}
+	other := make(chan struct{})
+	err := a.Change(func() error { return nil }, func(h *House) error {
+		go func() { _ = a.SetZoneBrightness(journal.HomeAutomation, zone, 0.9); close(other) }()
+		select {
+		case <-other:
+			t.Error("another writer got in during the change")
+		case <-time.After(50 * time.Millisecond):
+		}
+		return stage(h)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-other
+	if a.Stack.Len() != 1 || a.Brightness().Zones[zone] != 0.9 {
+		t.Errorf("after: %d looks, zone %v; want 1 and the later writer's 0.9", a.Stack.Len(), a.Brightness().Zones[zone])
+	}
+}

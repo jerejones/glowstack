@@ -24,22 +24,49 @@ import (
 type raise struct {
 	// changes are the dimmers to raise, with their levels now (from).
 	changes []app.DimmerChange
-	from    []float64
-	// also are the other looks on the house it would light: looks with a
-	// light that is dark now only because of a dimmer raised.
+	// also are the other looks on the house it affects: looks with a light
+	// that is dark now only because of a dimmer raised. (Whether one shows
+	// there, a Dark look or a covered one, is not said here.)
 	also []stack.Layer
 }
 
+// houseView is the house as raiseFor reads it: inside a command's
+// transaction (txView), or as it is now, for a reader that changes
+// nothing (liveView: the try-on's line, the light path).
+type houseView interface {
+	Level(zone string) float64
+	LastLit(zone string) (float64, bool)
+	Looks() []stack.Layer
+}
+
+type txView struct{ h *app.House }
+
+func (t txView) Level(zone string) float64           { return t.h.Level(zone) }
+func (t txView) LastLit(zone string) (float64, bool) { return t.h.LastLit(zone) }
+func (t txView) Looks() []stack.Layer                { return t.h.Stack.List() }
+
+type liveView struct{ a *app.App }
+
+func (l liveView) Level(zone string) float64 {
+	b := l.a.Brightness()
+	if zone == "" {
+		return b.Master
+	}
+	return b.Zones[zone]
+}
+func (l liveView) LastLit(zone string) (float64, bool) { return l.a.LastLit(zone) }
+func (l liveView) Looks() []stack.Layer                { return l.a.Stack.List() }
+
 // raiseFor is what raising the dimmers at 0% that hide any of lights would
-// do, leaving out the look skip (the one being raised for). It reads the
-// dimmers and the house as they are now.
-func (u *ui) raiseFor(lights []int32, skip string) raise {
+// do, leaving out the look skip (the one being raised for), on the house
+// as hv has it.
+func (u *ui) raiseFor(hv houseView, lights []int32, skip string) raise {
 	v := u.app.Current()
-	levels := u.app.Brightness()
+	master := hv.Level("")
 	// Each zone's lights, for the zones at 0%.
 	zoneLights := map[string]map[int32]bool{}
 	for _, z := range v.Config.Zones {
-		if levels.Zones[z.ID] != 0 {
+		if hv.Level(z.ID) != 0 {
 			continue
 		}
 		in := map[int32]bool{}
@@ -52,14 +79,13 @@ func (u *ui) raiseFor(lights []int32, skip string) raise {
 	}
 	var r raise
 	to := func(zone string) float64 {
-		if v, ok := u.app.LastLit(zone); ok {
+		if v, ok := hv.LastLit(zone); ok {
 			return v
 		}
 		return 1
 	}
-	if levels.Master == 0 && len(lights) > 0 {
+	if master == 0 && len(lights) > 0 {
 		r.changes = append(r.changes, app.DimmerChange{Level: to("")})
-		r.from = append(r.from, 0)
 	}
 	raised := map[string]bool{}
 	for _, z := range v.Config.Zones {
@@ -70,7 +96,6 @@ func (u *ui) raiseFor(lights []int32, skip string) raise {
 		for _, p := range lights {
 			if in[p] {
 				r.changes = append(r.changes, app.DimmerChange{Zone: z.ID, Level: to(z.ID)})
-				r.from = append(r.from, 0)
 				raised[z.ID] = true
 				break
 			}
@@ -82,7 +107,7 @@ func (u *ui) raiseFor(lights []int32, skip string) raise {
 	// A light is dark when the house or any zone holding it is at 0%; the
 	// raise lights it when that is so now and not after.
 	darkNow := func(p int32) bool {
-		if levels.Master == 0 {
+		if master == 0 {
 			return true
 		}
 		for _, in := range zoneLights {
@@ -100,7 +125,7 @@ func (u *ui) raiseFor(lights []int32, skip string) raise {
 		}
 		return false
 	}
-	for _, l := range u.app.Stack.List() {
+	for _, l := range hv.Looks() {
 		if l.ID == skip {
 			continue
 		}
@@ -127,7 +152,7 @@ func dimmerRaise(x *run, a any) (CommandReply, *ErrorDetail) {
 	case c.Look != "" && c.TryOn:
 		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "Raise the dimmers for a look or for this screen's try-on, not both."}
 	case c.Look != "":
-		l, ok := x.u.app.Stack.Get(c.Look)
+		l, ok := x.h.Stack.Get(c.Look)
 		if !ok {
 			return CommandReply{}, &errGone
 		}
@@ -148,23 +173,23 @@ func dimmerRaise(x *run, a any) (CommandReply, *ErrorDetail) {
 	default:
 		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "Say which look to raise the dimmers for, or the try-on."}
 	}
-	r := x.u.raiseFor(lights, skip)
+	// Chosen and raised in the one transaction: a dimmer someone else
+	// moved off 0% a moment ago is not at 0% here, and is left alone.
+	r := x.u.raiseFor(txView{x.h}, lights, skip)
 	if len(r.changes) == 0 {
 		return CommandReply{}, &ErrorDetail{Code: "nothing_to_raise", Text: "No dimmer at 0% is keeping " + what + " dark."}
 	}
-	from, err := x.u.app.SetDimmers(x.by, r.changes, x.guard)
-	if err != nil {
-		return CommandReply{}, refusal(err, "bad_request", err.Error())
-	}
 	out := CommandReply{Raised: []RaisedDimmer{}, Also: []LookRef{}}
 	var parts []string
-	for i, ch := range r.changes {
-		out.IDs = append(out.IDs, ch.Zone)
-		out.Raised = append(out.Raised, RaisedDimmer{Zone: ch.Zone, Name: x.u.dimmerName(ch.Zone), From: from[i], To: ch.Level})
-		parts = append(parts, x.u.dimmerName(ch.Zone)+" to "+percent(ch.Level))
-		if from[i] != ch.Level {
-			x.undo = append(x.undo, undoItem{dimmer: &dimmerItem{zone: ch.Zone, before: from[i], after: ch.Level}})
+	for _, ch := range r.changes {
+		from, err := x.h.SetDimmer(x.by, ch.Zone, ch.Level)
+		if err != nil {
+			return CommandReply{}, refusal(err, "bad_request", err.Error())
 		}
+		out.IDs = append(out.IDs, ch.Zone)
+		out.Raised = append(out.Raised, RaisedDimmer{Zone: ch.Zone, Name: x.u.dimmerName(ch.Zone), From: from, To: ch.Level})
+		parts = append(parts, x.u.dimmerName(ch.Zone)+" to "+percent(ch.Level))
+		x.undo = append(x.undo, undoItem{dimmer: &dimmerItem{zone: ch.Zone, before: from, after: ch.Level}})
 	}
 	for _, l := range r.also {
 		out.Also = append(out.Also, LookRef{ID: l.ID, Name: x.u.app.LookName(l), Place: x.u.app.PlaceName(l)})
@@ -175,7 +200,9 @@ func dimmerRaise(x *run, a any) (CommandReply, *ErrorDetail) {
 		for _, l := range out.Also {
 			also = append(also, l.Name+" on "+l.Place)
 		}
-		out.Text += ", which also lights " + joinAnd(also)
+		// They are under the dimmers raised; whether each shows is for the
+		// light path (E3c) to say, so this says only that it is affected.
+		out.Text += ", which also affects " + joinAnd(also)
 	}
 	return out, nil
 }

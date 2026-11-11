@@ -97,6 +97,7 @@ export interface CheckReply {
 }
 
 export interface CommandRequest {
+  boot?: string;
   session?: string;
   epoch?: number;
   fresh?: Freshness;

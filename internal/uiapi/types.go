@@ -693,21 +693,29 @@ type CheckReply struct {
 
 // CommandRequest is what every POST /api/ui/v1/do/{command} carries, in
 // the same object as the command's own fields (DimmerSet and the others
-// below). The reply is CommandReply, or ErrorReply: "stale" (409) for a
-// command that was not done because it would have been late, or was sent
-// under a socket that is gone; "busy" (409) while the same id is running;
-// "no_session" (404); "bad_request" (400); and each command's own.
+// below). Each command is one transaction (decision F5a.11). The reply is
+// CommandReply, or ErrorReply, and then nothing changed: "restarted" (409)
+// for a command made for an earlier start of the server; "id_reused"
+// (409) for an id already used for something else; "expired" (409) for an
+// id too old to tell whether it ran; "stale" (409) for one that would have
+// been late, or was sent under a socket that is gone; "no_session" (404);
+// "bad_request" (400); and each command's own.
 //
 // With a session, the command passes the gate first (decision F3b.10):
-// Epoch is the socket's, and Fresh the stamp read at the press. Without
-// one (a script, glowctl) it is recorded as the API's or the command
-// line's, has no undo, and must be done within 4 s of arriving.
+// Boot is the server's (ServerInfo.Boot), Epoch the socket's, Fresh the
+// stamp read at the press. Without one (a script, glowctl) it is recorded
+// as the API's or the command line's, has no undo, and must be done within
+// 4 s of arriving; with Boot it can never run again after a restart, and
+// without, it is done at most once within one start of the server only.
 type CommandRequest struct {
+	Boot    string     `json:"boot,omitempty"`
 	Session string     `json:"session,omitempty"`
 	Epoch   uint64     `json:"epoch,omitempty"`
 	Fresh   *Freshness `json:"fresh,omitempty"`
-	// Seq goes up by one per command of a session. A command that sets a
-	// value is not applied if one with a higher Seq already set it.
+	// Seq goes up by one per command of a session, across reloads of the
+	// tab (the client keeps it with the session). A command that sets a
+	// value is not applied if one with a higher Seq already set it, and an
+	// id whose record is gone is refused as expired by it.
 	Seq uint64 `json:"seq,omitempty"`
 	// ID names the command: sent again (the person's "Try again"), one
 	// that took effect answers with its first reply and does nothing more.

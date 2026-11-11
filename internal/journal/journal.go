@@ -152,6 +152,10 @@ const (
 	MaxEntries = 5000
 )
 
+// stepWindow is how far back a step's change looks for its entry to
+// replace: further than any drag's interleaving reaches.
+const stepWindow = 256
+
 // File is the history's file in the data folder.
 const File = "history.json"
 
@@ -229,11 +233,13 @@ func (j *Journal) OnRecord(fn func(Entry)) {
 // Record adds e to the history, filling in Seq (and At, if zero), and
 // returns it as recorded.
 //
-// A change in a step (By.Step) that follows another of the same step, of
-// the same kind and to the same things, replaces it: a drag is one entry,
-// saying where it ended, not one per position on the way. It is recorded
-// as a new change all the same (a new Seq, told to OnRecord), so a reader
-// of the history sees it as it is now and a listener hears every step.
+// A change in a step (By.Step) replaces the entry of the same step, of the
+// same kind and to the same things, among the last stepWindow entries,
+// whatever came between: a drag is one entry, saying where it ended, not
+// one per position on the way. The entry moves to the end, as the change
+// it now says was made last, with a new Seq, and is told to OnRecord, so a
+// reader of the history sees it as it is now and a listener hears every
+// step.
 func (j *Journal) Record(e Entry) Entry {
 	j.mu.Lock()
 	if e.At.IsZero() {
@@ -242,9 +248,12 @@ func (j *Journal) Record(e Entry) Entry {
 	e.IDs = slices.Clone(e.IDs)
 	e.Seq = j.next
 	j.next++
-	if n := len(j.entries); n > 0 && e.By.Step != "" {
-		if last := j.entries[n-1]; last.By == e.By && last.What == e.What && slices.Equal(last.IDs, e.IDs) {
-			j.entries = j.entries[:n-1]
+	if e.By.Step != "" {
+		for i := len(j.entries) - 1; i >= max(0, len(j.entries)-stepWindow); i-- {
+			if x := j.entries[i]; x.By == e.By && x.What == e.What && slices.Equal(x.IDs, e.IDs) {
+				j.entries = slices.Delete(j.entries, i, i+1)
+				break
+			}
 		}
 	}
 	j.entries = append(j.entries, e)

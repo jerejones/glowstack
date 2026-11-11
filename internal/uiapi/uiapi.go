@@ -65,6 +65,7 @@ import (
 	"regexp"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -109,6 +110,7 @@ func Mount(opts Options) httpserver.Mount {
 			sessions: newSessions(time.Now),
 		}
 		u.feed = newFeed(a)
+		u.memory = sessionMemory{u.sessions}
 		u.clock = serverClock{start: time.Now(), skew: new(atomic.Int64)}
 		u.hub = newHub(u.buildTopic, func() uint64 { return a.Current().Gen }, u.sessions.source)
 		u.hub.listen(a)
@@ -137,6 +139,10 @@ type ui struct {
 	hub      *hub
 	clock    serverClock
 	feed     *feed
+	// commands is the command lock: one command transaction at a time
+	// (commands.go). memory keeps what each id answered.
+	commands sync.Mutex
+	memory   commandMemory
 }
 
 func (u *ui) register(s *httpserver.Server) {

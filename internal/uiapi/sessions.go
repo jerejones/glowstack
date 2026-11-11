@@ -54,12 +54,14 @@ type session struct {
 	// with the same id take turns.
 	bind sync.Mutex
 
-	// The command gate: replies remembered by id (oldest first in ids),
-	// the last seq applied per object, and the ids of commands running.
-	replies map[string][]byte
-	ids     []string
-	applied map[string]uint64
-	running map[string]bool
+	// The commands' records (memory.go): what each id answered, the ids
+	// oldest first, and the seq below which an id no longer recorded is
+	// too old to run; and the last seq applied per value. applied and
+	// steps are the command lock's (ui.commands).
+	records  map[string]commandRecord
+	ids      []string
+	lowWater uint64
+	applied  map[string]uint64
 
 	// tag names the session in the history and state.json: its public
 	// name and the server's instance, never its id (journal.By.Session).
@@ -82,14 +84,14 @@ type sessions struct {
 	// instance tells this server's screen names from an earlier run's,
 	// which restart from s1, in what the history and state.json keep.
 	instance string
-	// anon remembers the ids of commands sent with no session (the
-	// session-less form): only its replies, ids and running are used.
+	// anon keeps the records of commands sent with no session (the
+	// session-less form): only its records are used.
 	anon *session
 }
 
 func newSessions(now func() time.Time) *sessions {
 	return &sessions{now: now, byID: map[string]*session{}, screens: map[string]*session{}, instance: newBoot(),
-		anon: &session{replies: map[string][]byte{}, running: map[string]bool{}}}
+		anon: &session{records: map[string]commandRecord{}, applied: map[string]uint64{}}}
 }
 
 // create makes a new session for a screen of this kind and name.
@@ -108,9 +110,8 @@ func (t *sessions) createLocked(device, name string) *session {
 		device:   clip(device, maxDevice),
 		name:     clip(name, maxName),
 		lastSeen: t.now(),
-		replies:  map[string][]byte{},
+		records:  map[string]commandRecord{},
 		applied:  map[string]uint64{},
-		running:  map[string]bool{},
 	}
 	s.tag = s.screen + "@" + t.instance
 	s.label = s.name
@@ -327,8 +328,8 @@ func (t *sessions) admit(s *session, epoch uint64, id string, f Freshness, now i
 }
 
 func (t *sessions) admitLocked(s *session, epoch uint64, id string, f Freshness, now int64) (reply []byte, deadline int64, refused *ErrorDetail) {
-	if r, ok := s.replies[id]; ok && id != "" {
-		return r, 0, nil
+	if r, ok := s.records[id]; ok && id != "" {
+		return r.reply, 0, nil
 	}
 	if t.byID[s.id] != s {
 		return nil, 0, &errNoSession
@@ -343,57 +344,6 @@ func (t *sessions) admitLocked(s *session, epoch uint64, id string, f Freshness,
 	return nil, f.At + commandMaxAge.Milliseconds(), nil
 }
 
-// errBusy refuses a command whose id is already running.
-var errBusy = ErrorDetail{Code: "busy", Text: "That is still being done.", Fix: "Wait a moment, then check the lights."}
-
-// begin is admit for a command about to run, which it then holds by its id
-// until finish: a second request with the same id, while the first runs,
-// is refused as busy rather than run too (admit and remember are two
-// steps). A command with no id is not held, and runs each time.
-func (t *sessions) begin(s *session, epoch uint64, id string, f Freshness, now int64) (reply []byte, deadline int64, refused *ErrorDetail) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if id != "" && s.running[id] {
-		return nil, 0, &errBusy
-	}
-	reply, deadline, refused = t.admitLocked(s, epoch, id, f, now)
-	if reply == nil && refused == nil && id != "" {
-		s.running[id] = true
-	}
-	return reply, deadline, refused
-}
-
-// beginAnon is begin for the session-less form (plan 3.2, "Without a
-// session"), which has no socket, epoch or stamp to check. It must be done
-// within commandMaxAge of arriving (now): a script's request is judged on
-// the hub's clock from when it got here, the only time the hub knows. Its
-// id, if it has one, is remembered as a screen's is.
-func (t *sessions) beginAnon(id string, now int64) (reply []byte, deadline int64, refused *ErrorDetail) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if r, ok := t.anon.replies[id]; ok && id != "" {
-		return r, 0, nil
-	}
-	if id != "" && t.anon.running[id] {
-		return nil, 0, &errBusy
-	}
-	if id != "" {
-		t.anon.running[id] = true
-	}
-	return nil, now + commandMaxAge.Milliseconds(), nil
-}
-
-// finish lets go of a command's id, and remembers its reply if it took
-// effect (reply not nil).
-func (t *sessions) finish(s *session, id string, reply []byte) {
-	t.mu.Lock()
-	delete(s.running, id)
-	t.mu.Unlock()
-	if reply != nil {
-		t.remember(s, id, reply)
-	}
-}
-
 // late reports whether a command stamped f is outside the gate's limits at
 // now, on the hub's clock. A stamp that makes no sense fails closed.
 func late(f Freshness, now int64) bool {
@@ -406,24 +356,10 @@ func late(f Freshness, now int64) bool {
 	return false
 }
 
-// remember keeps the reply to a command that took effect, under its id.
-// A session remembers its last rememberIDs commands, many more than a
-// screen has in flight; refusals are never remembered.
+// remember keeps the reply to a command that took effect, under its id
+// (commandMemory.keep, with no seq).
 func (t *sessions) remember(s *session, id string, reply []byte) {
-	if id == "" {
-		return
-	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if _, ok := s.replies[id]; ok {
-		return
-	}
-	s.replies[id] = reply
-	s.ids = append(s.ids, id)
-	if len(s.ids) > rememberIDs {
-		delete(s.replies, s.ids[0])
-		s.ids = s.ids[1:]
-	}
+	sessionMemory{t}.keep(s, id, commandRecord{reply: reply})
 }
 
 // inOrder reports whether a command that sets object's value with seq

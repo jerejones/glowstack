@@ -23,7 +23,7 @@ function rig(stamp: () => Freshness | null = () => ({ n: 4, at: 1200, ago: 30 })
   const cmds = createCommands({
     base: 'http://h/p/api/ui/v1/',
     stamp,
-    session: () => ({ session: 'S1', epoch: 3 }),
+    session: () => ({ session: 'S1', epoch: 3, boot: 'B1' }),
     newID: () => 'id' + ++ids,
     fetch: (url, init) =>
       new Promise((ok, fail) => {
@@ -67,7 +67,7 @@ test('a command carries the session, the epoch, the stamp read at the press, a s
   assert.equal(r.posts.length, 1);
   assert.equal(r.post(0).url, 'http://h/p/api/ui/v1/do/dimmer.set');
   assert.deepEqual(r.post(0).body, {
-    zone: 'porch', level: 0.4, session: 'S1', epoch: 3, fresh: { n: 4, at: 1200, ago: 30 }, seq: 1, id: 'id1', group: 'g1',
+    zone: 'porch', level: 0.4, boot: 'B1', session: 'S1', epoch: 3, fresh: { n: 4, at: 1200, ago: 30 }, seq: 1, id: 'id1', group: 'g1',
   });
   r.post(0).answer(200, { v: 9, text: 'Phone 1 set Porch to 40%', ids: ['porch'], undo: 'Set Porch back to 100%' });
   const out = await sent.outcome;

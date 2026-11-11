@@ -103,7 +103,7 @@ func (sc *screen) do(name, id string, fields map[string]any) answer {
 // req is a fresh request from this screen.
 func (sc *screen) req(id string) CommandRequest {
 	sc.r.t.Helper()
-	return CommandRequest{Session: sc.session.Session, Epoch: sc.epoch, Fresh: sc.stamp(), Seq: sc.seq, ID: id}
+	return CommandRequest{Boot: sc.session.Boot, Session: sc.session.Session, Epoch: sc.epoch, Fresh: sc.stamp(), Seq: sc.seq, ID: id}
 }
 
 // must fails the test unless the answer is a 200.
@@ -209,9 +209,7 @@ func TestACommandPastItsDeadlineChangesNothing(t *testing.T) {
 	done := make(chan answer)
 	go func() { done <- r.send("dimmer.set", req, map[string]any{"zone": "", "level": 0.2}) }()
 	<-entered
-	// While it runs, its id is held: the same id again is busy, not run twice.
 	admitted.Store(nil)
-	r.send("dimmer.set", req, map[string]any{"zone": "", "level": 0.2}).refused(t, "busy")
 	u.clock.skew.Add(commandMaxAge.Milliseconds() + 100)
 	close(release)
 	(<-done).refused(t, "stale")
@@ -266,8 +264,13 @@ func TestACommandWithoutASession(t *testing.T) {
 	if a.Undo != nil || a.Text != "Command line set Porch to 50%" {
 		t.Errorf("reply %+v", a)
 	}
-	if again := r.send("dimmer.set", CommandRequest{ID: "script-1"}, map[string]any{"zone": "porch", "level": 0.9}); again.status != 200 || r.level("porch") != 0.5 {
-		t.Errorf("a repeated id: %d, porch %v", again.status, r.level("porch"))
+	if again := r.send("dimmer.set", CommandRequest{ID: "script-1"}, map[string]any{"zone": "porch", "level": 0.5}); again.status != 200 || string(again.raw) != string(mustRaw(t, r, a)) {
+		t.Errorf("a repeated id: %d %s", again.status, again.raw)
+	}
+	// The same id for something else is refused, and changes nothing.
+	r.send("dimmer.set", CommandRequest{ID: "script-1"}, map[string]any{"zone": "porch", "level": 0.9}).refused(t, "id_reused")
+	if r.level("porch") != 0.5 {
+		t.Errorf("porch %v after a reused id", r.level("porch"))
 	}
 	r.send("dimmer.set", CommandRequest{}, map[string]any{"zone": "porch", "level": 0.6}).must(t)
 	if h := r.history(); len(h) != 2 || h[0].By != journal.CLI || h[1].By != journal.API {
@@ -304,8 +307,8 @@ func TestOutOfOrderValuesEndAtTheNewest(t *testing.T) {
 	}
 }
 
-// Two requests with one id at once: one runs, the other is busy or gets
-// its reply; the change is made once.
+// Two requests with one id at once: one runs, the other waits for the
+// command lock and gets its reply; the change is made once.
 func TestOneIDRunsOnce(t *testing.T) {
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
@@ -323,4 +326,11 @@ func TestOneIDRunsOnce(t *testing.T) {
 	if n := len(r.history()); n != 1 {
 		t.Errorf("%d changes recorded, want 1 (statuses %v)", n, statuses)
 	}
+}
+
+// mustRaw is a reply as the server encodes it, to compare a repeat with.
+func mustRaw(t *testing.T, r *rig, a CommandReply) []byte {
+	t.Helper()
+	b, _ := json.Marshal(a)
+	return append(b, '\n')
 }

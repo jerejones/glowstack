@@ -72,8 +72,8 @@ export interface CommandsOptions {
   base: string;
   /** The stamp at the press: Connection.stamp(). */
   stamp(): Freshness | null;
-  /** This screen's session and its socket's epoch, now. */
-  session(): { session: string; epoch: number };
+  /** This screen's session, its socket's epoch and the server's boot, now. */
+  session(): { session: string; epoch: number; boot: string };
   fetch?: (url: string, init: { method: string; headers: Record<string, string>; body: string; signal: AbortSignal }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
   setTimeout?: (fn: () => void, ms: number) => unknown;
   clearTimeout?: (handle: unknown) => void;
@@ -140,10 +140,10 @@ export function createCommands(o: CommandsOptions): Commands {
   const press = <N extends keyof CommandArgs>(name: N, args: CommandArgs[N], opts: SendOptions = {}): Pressed => {
     const id = opts.id ?? newID();
     const fresh = o.stamp();
-    const { session, epoch } = o.session();
+    const { session, epoch, boot } = o.session();
     seq += 1;
     const body = fresh && JSON.stringify({
-      ...args, session, epoch, fresh, seq, id,
+      ...args, boot, session, epoch, fresh, seq, id,
       ...(opts.group ? { group: opts.group } : {}),
       ...(opts.confirm ? { confirm: true } : {}),
     });

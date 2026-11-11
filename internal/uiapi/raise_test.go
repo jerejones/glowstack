@@ -51,7 +51,7 @@ func TestDimmerRaise(t *testing.T) {
 	if !slices.Equal(lookIDs(a.Also), []string{yard}) {
 		t.Errorf("also lights %+v", a.Also)
 	}
-	if a.Text != "Hall phone raised the whole house to 50% and Everything to 80%, which also lights Solid on Yard" {
+	if a.Text != "Hall phone raised the whole house to 50% and Everything to 80%, which also affects Solid on Yard" {
 		t.Errorf("text %q", a.Text)
 	}
 	if *a.Undo != "Set the whole house back to 0% and set Everything back to 0%" {
@@ -77,7 +77,7 @@ func TestDimmerRaise(t *testing.T) {
 	sc.do("dimmer.raise", "", map[string]any{}).refused(t, "bad_request")
 	sc.do("dimmer.raise", "", map[string]any{"look": "999"}).refused(t, "not_found")
 	// Without a session, for a look, it works as the API's.
-	if a := r.send("dimmer.raise", CommandRequest{}, map[string]any{"look": porch}).must(t); a.Text != "API raised the whole house to 50%, Everything to 80% and Porch to 100%, which also lights Solid on Yard and Solid on Shed" {
+	if a := r.send("dimmer.raise", CommandRequest{}, map[string]any{"look": porch}).must(t); a.Text != "API raised the whole house to 50%, Everything to 80% and Porch to 100%, which also affects Solid on Yard and Solid on Shed" {
 		t.Errorf("text %q", a.Text)
 	}
 }
@@ -88,16 +88,16 @@ func TestRaiseFor(t *testing.T) {
 	r := newRig(t, rigOptions{})
 	u := r.uiOf()
 	porch, _ := r.a.Current().Layout.Area("porch")
-	if got := u.raiseFor(porch.Pixels, ""); len(got.changes) != 0 {
+	if got := u.raiseFor(liveView{r.a}, porch.Pixels, ""); len(got.changes) != 0 {
 		t.Errorf("nothing at 0%%: %+v", got)
 	}
 	_ = r.a.SetZoneBrightness(journal.API, "porch", 0.3)
 	_ = r.a.SetZoneBrightness(journal.API, "porch", 0)
-	got := u.raiseFor(porch.Pixels, "")
+	got := u.raiseFor(liveView{r.a}, porch.Pixels, "")
 	if len(got.changes) != 1 || got.changes[0].Zone != "porch" || got.changes[0].Level != 0.3 {
 		t.Errorf("porch at 0%%: %+v", got)
 	}
-	if got := u.raiseFor(nil, ""); len(got.changes) != 0 {
+	if got := u.raiseFor(liveView{r.a}, nil, ""); len(got.changes) != 0 {
 		t.Errorf("no lights: %+v", got)
 	}
 }
