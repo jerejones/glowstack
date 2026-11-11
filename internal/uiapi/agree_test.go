@@ -278,6 +278,15 @@ func newAgreeRigWith(t *testing.T, edits ...configEdit) *agreeRig {
 	var targets []ddp.Target
 	for _, c := range []fakewled.Config{{Name: "shed", Pixels: 604, Channels: "rgbw"}, {Name: "yard", Pixels: 480, Channels: "rgb"}} {
 		d, addr := serveFake(t, c)
+		// A fake shows every packet until it has seen a push; then only on
+		// a push, the frame's last packet. Push one black light first, so
+		// a frame is shown only when all of it has arrived, from the first
+		// frame on (a frame read early under load, WP3's check).
+		typ := byte(ddp.TypeRGB)
+		if c.Channels == "rgbw" {
+			typ = ddp.TypeRGBW
+		}
+		d.HandlePacket(ddp.AppendPacket(nil, ddp.FlagVer1|ddp.FlagPush, 0, typ, 0, make([]byte, len(c.Channels))), "rig")
 		r.fakes[c.Name] = d
 		targets = append(targets, ddp.Target{ID: c.Name, Addr: addr})
 	}
