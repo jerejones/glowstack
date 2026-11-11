@@ -1138,8 +1138,10 @@ Numbered by slice, so slices built side by side never collide.
   from when the ping was sent on the client's monotonic clock; the gate
   is open only while that ping was sent less than 3 s ago, and is checked
   again at every press. Any uncertainty (a new socket, a resume, the page
-  shown, a late check, a clock jump) shuts the gate and raises a floor
-  below which no pong counts. A person sees Checking (controls off, at
+  shown, a late check, or the wall clock running more than 2 s ahead of
+  the monotonic clock) shuts the gate and raises a floor below which no
+  pong counts. A backward clock jump is no uncertainty: the evidence
+  stays valid until it is 3 s old on the monotonic clock. A person sees Checking (controls off, at
   most 1.5 s) or Lost (the house grays, the bar says it is
   reconnecting). The timing model and its bounds are "The socket",
   section 8: a link that dies on a running page shows live for at most
@@ -1856,13 +1858,15 @@ its `at`, and when its ping was sent.
 *Two states a person sees.* **Checking**: the gate is shut ("Connecting
 to Glowstack…" under a control) and nothing else changes; a new socket
 and every uncertainty start here. **Lost**: after 1.5 s of Checking
-without a counted pong, the house grays, the bar says it is
-reconnecting, and the client closes the socket and starts again.
-Further uncertainty while Checking does not restart the 1.5 s.
+without a counted pong, the house grays and the bar says it is
+reconnecting. The client keeps the socket and keeps asking on it, and a
+counted pong opens the gate again; only after 5 s more of Lost with no
+answer does it close the socket and start again (F3b.8). Further
+uncertainty while Checking does not restart the 1.5 s.
 
 | Quantity | Measured with | Suspended page (no JavaScript runs) | Late timers (each check late by D) | Clock jump, either way | New socket | Bound a person sees |
 |---|---|---|---|---|---|---|
-| Evidence age: since the newest counted ping was sent | Client monotonic, from the moment the ping was sent | Not measured; resuming is an uncertainty, so the old evidence no longer counts | Exact at every press; the drawn gate closes up to D late | Unaffected; a forward jump trips the tripwire (an uncertainty) | Starts with no evidence (Checking) | Live at most **3 s** after the last ping that was answered was sent, **3.25 s** with the 0.25 s check: so a link that dies while the page runs shows live for at most 3.25 s |
+| Evidence age: since the newest counted ping was sent | Client monotonic, from the moment the ping was sent | Not measured; resuming is an uncertainty, so the old evidence no longer counts | Exact at every press; the drawn gate closes up to D late | Unaffected. Only a wall clock running more than 2 s ahead of the monotonic clock trips the tripwire (an uncertainty); a backward jump changes nothing, and the evidence stays valid until it is 3 s old on the monotonic clock | Starts with no evidence (Checking) | Live at most **3 s** after the last ping that was answered was sent, **3.25 s** with the 0.25 s check: so a link that dies while the page runs shows live for at most 3.25 s |
 | Checking, until a counted pong | Client monotonic | – | Lost at the first check 1.5 s after Checking began | Unaffected | Checking from the start | At most 1.5 s, then Lost: the bar is up 4.75 s after a link dies on a running page, plus however late the page's timers run (measured 5.03 to 5.09 s with the machine's load average at 53) |
 | Floor | A ping number, not a time | A resume raises it: pongs to pings sent before the stop, still buffered, never count, so a page resumed onto a dead link opens no control at all | A late check raises it | The tripwire raises it | Set at the first ping | – |
 | `at` in a pong | Hub monotonic, ms since it started; the client only echoes it | Unaffected | Unaffected | Unaffected | The hub's record of pongs is per socket | – |
@@ -1875,9 +1879,13 @@ the page runs shows as live for at most 3.25 s; a page resumed onto a
 dead link opens no control at all; while JavaScript or painting is
 suspended there is no bound on what is drawn, and a phone whose monotonic
 clock stops in sleep with no resume signal can show 3.25 s of enabled
-controls, during which the hub still refuses. A link whose round trip
-takes 2.5 s or more cannot keep the gate open (pings every 0.5 s and a
-3 s limit): it goes Lost and says so. That is by design.
+controls, during which the hub still refuses. On a slow link the
+evidence is a round trip old when it arrives and half a second older
+before the next: a round trip under 2.5 s keeps the gate open; one from
+2.5 s to just under 3 s alternates Open and Checking as answers arrive,
+each Checking shorter than half a second, so it never goes Lost; one of
+3 s or more never opens the gate, goes Lost and says so. That is by
+design.
 
 The hub's own check: it sends WebSocket pings every 5 s with 5 s to
 answer, on Go timers, so it drops a socket whose client is gone within
