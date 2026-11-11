@@ -186,6 +186,14 @@ export const PLANTS = {
     expect: { occluded: EVERYWHERE },
     html: '<div style="position: relative"><p style="color: #fff; background: linear-gradient(#fff, #fff)">Words under a cover</p><div style="position: absolute; inset: 0; background: #101010"></div></div>',
   },
+  narrowOver: { // WP4 review 1, M6: a fixed element one pixel wide over the start of low-contrast words; the words beside it are read, and fail
+    bare: true, expect: { contrast: EVERYWHERE },
+    html: '<body style="margin: 0; background: #000"><p style="margin: 0; font: 20px sans-serif; color: #ddd; background: linear-gradient(#fff, #fff)">Visible low contrast words</p><i id="narrow" style="position: fixed; left: 0; top: 0; width: 1px; height: 30px; background: #000"></i><script>const r = document.querySelector("p").getBoundingClientRect(); const n = document.getElementById("narrow"); n.style.left = r.left + "px"; n.style.top = r.top - 2 + "px"; n.style.height = r.height + 4 + "px";</script></body>',
+  },
+  cleanFootUnderBar: { // WP4 review 1, M6: dark words on white whose foot runs under a full-width bar at the bottom; what the bar covers is not read as their backdrop, the rest reads well
+    expect: {},
+    html: '<div style="height: 3000px"></div><p style="position: fixed; left: 0; right: 0; bottom: 50px; margin: 0; padding: 0 8px; font-size: 20px; line-height: 24px; background: #fff; color: #000">Dark words on white, their foot under a bar</p><div style="position: fixed; left: 0; right: 0; bottom: 0; height: 60px; background: #000"></div>',
+  },
   overlap: { expect: { overlap: EVERYWHERE, occluded: EVERYWHERE }, html: '<div><p style="margin: 0">First words here</p><p style="margin: -1.2em 0 0">Second words here</p></div>' }, // r1
 
   // Contrast, judged from the pixels under the words.

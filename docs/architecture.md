@@ -832,6 +832,11 @@ Numbered by slice, so slices built side by side never collide.
      at the top of the window, a panel, another text. Rows: `stickyTop`,
      `covered`, `overlap`.
   6. Sibling texts that overlap are reported. Rows: `overlap`.
+     A fixed or sticky bar drawn above words removes from their reading
+     exactly the region it covers; what it does not cover is still read,
+     so a narrow element over low-contrast words leaves them reported,
+     and words whose foot runs under a tab bar are read from the rest
+     (WP4 review 1, M6). Rows: `narrowOver`, `cleanFootUnderBar`.
   7. Text under 4.5 to 1, or 3 to 1 when large, is reported, judged
      against the pixels painted under its words with every text hidden,
      whatever painted them: a solid color, a color set by a script, a
@@ -2450,9 +2455,12 @@ Numbered by slice, so slices built side by side never collide.
 - **P8.2. What the sweep reads, as these screens needed it**
   (`ui/e2e/sweep/inspect.mjs`, `sweep.mjs`; C3's check unchanged). A
   text's fragments are cut to every ancestor that clips its overflow (a
-  ladder's rungs scrolled out of their row are not on the window) and to
-  what no fixed or sticky bar pinned to the window covers (words scrolling
-  under the tab bar); a fragment a bar leaves 3 px or less of is not read,
+  ladder's rungs scrolled out of their row are not on the window), and
+  a fixed or sticky bar pinned to the window, drawn above the words,
+  removes exactly the region it covers, in both dimensions (words
+  scrolling under the tab bar; after WP4 review 1, M6, an element over
+  one pixel no longer drops the whole fragment); a piece a bar leaves 3 px
+  or less of is not read,
   and a fragment keeps C3's mark that the window cuts it. `settle` also
   waits for the fonts a new text size asks for, and `ready` waits while
   anything says `aria-busy="true"` (the light path until its answer and

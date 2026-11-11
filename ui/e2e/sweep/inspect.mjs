@@ -539,17 +539,30 @@ export function markTexts() {
     return r > l && b > t ? { x: l, y: t, width: r - l, height: b - t, cut } : null;
   };
   // A fixed or sticky bar (the tab bar) is drawn over words that scroll
-  // under it: what is behind words there is the bar, not their own
-  // backdrop. So the part of a fragment under a bar the text is not in is
-  // left out, and a fragment wholly under one is not read (the occluded
-  // check above says whether that is a finding).
+  // under it: what is behind the words there is the bar, not their own
+  // backdrop. So exactly the region of a fragment that such a bar covers,
+  // drawn above the words, is left out, in both dimensions; whatever of the
+  // fragment it does not cover is still read (WP4 review 1, M6: an element
+  // over one pixel of the words leaves the rest to be measured). A
+  // fragment wholly covered is not read; the occluded check above says
+  // whether that is a finding.
   // Only bars pinned to the window count: a sticky part of a row that
-  // scrolls on its own (a chip row's arrows) moves with its row.
+  // scrolls on its own (a chip row's arrows) moves with its row. A bar not
+  // drawn (hidden, transparent) covers nothing.
   const inScroller = (n) => {
     for (let p = n.parentElement; p && p !== document.body; p = p.parentElement) if (/auto|scroll|hidden/.test(getComputedStyle(p).overflowX + getComputedStyle(p).overflowY)) return true;
     return false;
   };
-  const bars = [...document.querySelectorAll('body *')].filter((n) => /fixed|sticky/.test(getComputedStyle(n).position) && !inScroller(n)).map((n) => ({ n, r: n.getBoundingClientRect() }));
+  const drawn = (n) => {
+    for (let p = n; p && p.nodeType === 1; p = p.parentElement) {
+      const cs = getComputedStyle(p);
+      if (cs.visibility === 'hidden' || cs.display === 'none' || parseFloat(cs.opacity) === 0) return false;
+    }
+    return true;
+  };
+  const bars = [...document.querySelectorAll('body *')]
+    .filter((n) => /fixed|sticky/.test(getComputedStyle(n).position) && !inScroller(n) && drawn(n))
+    .map((n) => ({ n, r: n.getBoundingClientRect() }));
   // What an ancestor clips (a row that scrolls sideways, a box with
   // overflow hidden) is not on the window either: a fragment is cut to
   // every clipping ancestor's box first.
@@ -565,21 +578,40 @@ export function markTexts() {
     // Anything else the fragment carries (whether the window cuts it) stays.
     return x1 > x0 && y1 > y0 ? { ...f, x: x0, y: y0, width: x1 - x0, height: y1 - y0 } : null;
   };
+  // above says whether a bar is drawn above the words where it meets them.
+  const above = (n, e, cx, cy) => {
+    for (const hit of document.elementsFromPoint(cx + vv.offsetLeft, cy + vv.offsetTop)) {
+      if (n.contains(hit)) return true;
+      if (hit === e || e.contains(hit) || hit.contains(e)) return false;
+    }
+    return false;
+  };
+  // minus is a rectangle less another: up to four pieces (above, below, left, right).
+  const minus = (f, c) => {
+    const out = [];
+    if (c.y0 > f.y) out.push({ ...f, height: c.y0 - f.y });
+    if (c.y1 < f.y + f.height) out.push({ ...f, y: c.y1, height: f.y + f.height - c.y1 });
+    const top = Math.max(f.y, c.y0), bottom = Math.min(f.y + f.height, c.y1);
+    if (c.x0 > f.x) out.push({ ...f, y: top, height: bottom - top, width: c.x0 - f.x });
+    if (c.x1 < f.x + f.width) out.push({ ...f, x: c.x1, y: top, height: bottom - top, width: f.x + f.width - c.x1 });
+    return out;
+  };
   const outside = (f0, e) => {
     const f = clipped(f0, e);
-    if (!f) return null;
-    let { x, y, width, height } = f;
+    if (!f) return [];
+    let pieces = [f];
     for (const { n, r } of bars) {
       if (n.contains(e) || r.width === 0 || r.height === 0) continue;
-      const top = r.top - vv.offsetTop, bottom = r.bottom - vv.offsetTop, left = r.left - vv.offsetLeft, right = r.right - vv.offsetLeft;
-      if (right <= x || left >= x + width || bottom <= y || top >= y + height) continue;
-      if (top > y) height = Math.min(height, Math.floor(top) - y); // a bar below the words' top: keep what is above it
-      else if (bottom < y + height) { height -= Math.ceil(bottom) - y; y = Math.ceil(bottom); } // a bar over their top: keep what is below
-      else return null; // wholly under the bar
+      const c = { x0: Math.floor(r.left - vv.offsetLeft), x1: Math.ceil(r.right - vv.offsetLeft), y0: Math.floor(r.top - vv.offsetTop), y1: Math.ceil(r.bottom - vv.offsetTop) };
+      pieces = pieces.flatMap((p) => {
+        const ox0 = Math.max(p.x, c.x0), ox1 = Math.min(p.x + p.width, c.x1), oy0 = Math.max(p.y, c.y0), oy1 = Math.min(p.y + p.height, c.y1);
+        if (ox1 <= ox0 || oy1 <= oy0) return [p];
+        if (!above(n, e, (ox0 + ox1) / 2, (oy0 + oy1) / 2)) return [p];
+        return minus(p, c);
+      });
     }
     // A sliver left beside a bar shows too little of the words to read them by.
-    const trimmed = height !== f.height;
-    return width > 0 && height > (trimmed ? 3 : 0) ? { ...f, x, y, width, height } : null;
+    return pieces.filter((p) => p === f || (p.width > 3 && p.height > 3));
   };
   const rects = {};
   for (const e of document.querySelectorAll('[data-sweep-behind]')) {
@@ -590,8 +622,7 @@ export function markTexts() {
       range.selectNodeContents(n);
       for (const q of range.getClientRects()) {
         const f = inward(q);
-        const g = f && outside(f, e);
-        if (g) frags.push(g);
+        if (f) frags.push(...outside(f, e));
       }
     }
     rects[e.getAttribute('data-sweep-behind')] = frags.length ? frags : null;
