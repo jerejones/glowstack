@@ -119,6 +119,25 @@ export interface DimmerSet {
   level: number;
 }
 
+export interface LookChange {
+  look: string;
+  settings?: Record<string, unknown>;
+  place?: PlaceSet;
+  add?: string;
+  lifetime?: LifetimeSet;
+}
+
+export interface LookTakeOff {
+  look: string;
+  place?: string;
+}
+
+export interface QuickLight {
+  place: string;
+  color: 'white' | 'dark';
+  for?: string;
+}
+
 export interface WatchMessage {
   type: 'watch';
   topics: string[] | null;
@@ -260,6 +279,16 @@ export interface Change {
   what: string;
   ids: string[] | null;
   text: string;
+}
+
+export interface PlaceSet {
+  targets: string[] | null;
+  except: string[] | null;
+}
+
+export interface LifetimeSet {
+  for?: string;
+  until?: string;
 }
 
 export interface FrameWatch {

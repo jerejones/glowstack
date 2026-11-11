@@ -31,16 +31,16 @@ func TestAGuardThatRefusesChangesNothing(t *testing.T) {
 	if _, err := no.PutBack(journal.API, b, Place{Over: a.ID, Index: 1}); !errors.Is(err, errLate) {
 		t.Errorf("put back: %v", err)
 	}
-	if _, err := no.Edit(journal.API, a.ID, func(l *Layer) { l.Params = map[string]any{"color": "#00ff00"} }); !errors.Is(err, errLate) {
+	if _, _, err := no.Edit(journal.API, a.ID, func(l *Layer) { l.Params = map[string]any{"color": "#00ff00"} }); !errors.Is(err, errLate) {
 		t.Errorf("edit: %v", err)
 	}
-	if _, err := no.Edit(journal.API, a.ID, func(l *Layer) { l.SetPlace(nil, nil) }); !errors.Is(err, errLate) {
+	if _, _, err := no.Edit(journal.API, a.ID, func(l *Layer) { l.SetPlace(nil, nil) }); !errors.Is(err, errLate) {
 		t.Errorf("an edit that would take it off: %v", err)
 	}
-	if _, err := no.EditOwner(journal.API, a.ID, "screen", func(*Layer) {}); !errors.Is(err, errLate) {
+	if _, _, err := no.EditOwner(journal.API, a.ID, "screen", func(*Layer) {}); !errors.Is(err, errLate) {
 		t.Errorf("edit owner: %v", err)
 	}
-	if err := no.Remove(journal.API, a.ID); !errors.Is(err, errLate) {
+	if _, err := no.Remove(journal.API, a.ID); !errors.Is(err, errLate) {
 		t.Errorf("remove: %v", err)
 	}
 	if s.Version() != v || len(*evs) != n {
@@ -52,12 +52,15 @@ func TestAGuardThatRefusesChangesNothing(t *testing.T) {
 
 	// A guard that passes is the same as no guard; EditOwner changes the owner.
 	yes := s.Guarded(func() error { return nil })
-	l, err := yes.EditOwner(journal.API, a.ID, "screen", func(l *Layer) { l.Params = map[string]any{"color": "#00ff00"} })
-	if err != nil || l.Owner != "screen" || l.Params["color"] != "#00ff00" {
-		t.Errorf("edit owner: %+v, %v", l, err)
+	l, was, err := yes.EditOwner(journal.API, a.ID, "screen", func(l *Layer) { l.Params = map[string]any{"color": "#00ff00"} })
+	if err != nil || l.Owner != "screen" || l.Params["color"] != "#00ff00" || was.Layer.Params != nil || was.Place != (Place{}) {
+		t.Errorf("edit owner: %+v, was %+v, %v", l, was, err)
 	}
 	if l, _ := s.Get(a.ID); l.Owner != "screen" {
 		t.Errorf("owner on the stack %q", l.Owner)
+	}
+	if was, err := yes.Remove(journal.API, a.ID); err != nil || was.Layer.Owner != "screen" || was.Place != (Place{}) {
+		t.Errorf("remove: was %+v, %v", was, err)
 	}
 }
 
@@ -79,7 +82,7 @@ func TestTheGuardRunsAfterTheWaitForTheLock(t *testing.T) {
 	s.mu.Lock()
 	done := make(chan error)
 	go func() {
-		_, err := s.Guarded(guard).Edit(journal.API, a.ID, func(l *Layer) { l.Params = map[string]any{"color": "#0000ff"} })
+		_, _, err := s.Guarded(guard).Edit(journal.API, a.ID, func(l *Layer) { l.Params = map[string]any{"color": "#0000ff"} })
 		done <- err
 	}()
 	select {

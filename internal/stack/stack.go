@@ -37,6 +37,7 @@ import (
 const (
 	OwnerAPI         = "api"
 	OwnerCLI         = "cli"
+	OwnerScreen      = "screen" // a screen of the new interface
 	OwnerCalibration = "calibration"
 	OwnerWLEDPrefix  = "wled-device:"
 )
@@ -322,20 +323,28 @@ func (g Guarded) PutBack(by journal.By, l Layer, p Place) (Layer, error) {
 	return g.s.putBack(g.g, by, l, p)
 }
 
-// Edit is Stack.Edit, guarded.
-func (g Guarded) Edit(by journal.By, id string, fn func(*Layer)) (Layer, error) {
+// Was is a layer as it was just before a change, and where it was in the
+// stack: what undoing the change needs, read in the same step as the
+// change.
+type Was struct {
+	Layer Layer
+	Place Place
+}
+
+// Edit is Stack.Edit, guarded, and says how the layer was.
+func (g Guarded) Edit(by journal.By, id string, fn func(*Layer)) (Layer, Was, error) {
 	return g.s.edit(g.g, by, id, nil, fn)
 }
 
 // EditOwner is Edit that also gives the layer to owner: the one change of
 // a layer that changes who it belongs to. A WLED device's look whose place
 // a screen changes becomes the screen's, and undo gives it back.
-func (g Guarded) EditOwner(by journal.By, id, owner string, fn func(*Layer)) (Layer, error) {
+func (g Guarded) EditOwner(by journal.By, id, owner string, fn func(*Layer)) (Layer, Was, error) {
 	return g.s.edit(g.g, by, id, &owner, fn)
 }
 
-// Remove is Stack.Remove, guarded.
-func (g Guarded) Remove(by journal.By, id string) error { return g.s.removeLayer(g.g, by, id) }
+// Remove is Stack.Remove, guarded, and says how the layer was.
+func (g Guarded) Remove(by journal.By, id string) (Was, error) { return g.s.removeLayer(g.g, by, id) }
 
 // pass runs the guard, if there is one. The lock is held.
 func (g Guard) pass() error {
@@ -469,18 +478,21 @@ func (s *Stack) insertAt(p Place) int {
 // event is a take-off, and Edit returns the layer as it was with
 // ErrTakenOff.
 func (s *Stack) Edit(by journal.By, id string, fn func(*Layer)) (Layer, error) {
-	return s.edit(nil, by, id, nil, fn)
+	l, _, err := s.edit(nil, by, id, nil, fn)
+	return l, err
 }
 
-// edit is Edit, with a guard, and with a new owner when owner is set.
-func (s *Stack) edit(g Guard, by journal.By, id string, owner *string, fn func(*Layer)) (Layer, error) {
+// edit is Edit, with a guard, and with a new owner when owner is set. It
+// also returns the layer as it was and where.
+func (s *Stack) edit(g Guard, by journal.By, id string, owner *string, fn func(*Layer)) (Layer, Was, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	i := s.find(id)
 	if i < 0 {
-		return Layer{}, fmt.Errorf("%w: %q", ErrNotFound, id)
+		return Layer{}, Was{}, fmt.Errorf("%w: %q", ErrNotFound, id)
 	}
 	e := s.entries[i]
+	was := Was{Layer: e.Layer, Place: s.placeOf(i)}
 	l := e.Layer
 	l.Params = cloneParams(l.Params)
 	l.Targets, l.Except = slices.Clone(l.Targets), slices.Clone(l.Except)
@@ -502,16 +514,16 @@ func (s *Stack) edit(g Guard, by journal.By, id string, owner *string, fn func(*
 	}
 	if errors.Is(err, ErrEmptyPlace) {
 		if err := g.pass(); err != nil {
-			return Layer{}, err
+			return Layer{}, was, err
 		}
 		ev := s.event(by, journal.TakeOff, now)
-		ev.Off, ev.Places = []Layer{e.Layer}, []Place{s.placeOf(i)}
+		ev.Off, ev.Places = []Layer{e.Layer}, []Place{was.Place}
 		s.remove(e, now)
 		s.changed(ev)
-		return ev.Off[0], ErrTakenOff
+		return ev.Off[0], was, ErrTakenOff
 	}
 	if err != nil {
-		return Layer{}, err
+		return Layer{}, was, err
 	}
 	l.Phase = e.Phase
 	if s.Reanchor != nil {
@@ -520,38 +532,42 @@ func (s *Stack) edit(g Guard, by journal.By, id string, owner *string, fn func(*
 	next := *e
 	next.Layer = l
 	if err := s.setFades(&next); err != nil {
-		return Layer{}, err
+		return Layer{}, was, err
 	}
 	if err := g.pass(); err != nil {
-		return Layer{}, err
+		return Layer{}, was, err
 	}
 	ev := s.event(by, journal.Change, now, l)
 	ev.Was = []Layer{e.Layer}
 	*e = next
 	s.changed(ev)
-	return l, nil
+	return l, was, nil
 }
 
 // Remove starts a layer's fade-out. It disappears from Get and List at
 // once and from frames when the fade ends.
-func (s *Stack) Remove(by journal.By, id string) error { return s.removeLayer(nil, by, id) }
+func (s *Stack) Remove(by journal.By, id string) error {
+	_, err := s.removeLayer(nil, by, id)
+	return err
+}
 
-func (s *Stack) removeLayer(g Guard, by journal.By, id string) error {
+func (s *Stack) removeLayer(g Guard, by journal.By, id string) (Was, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	i := s.find(id)
 	if i < 0 {
-		return fmt.Errorf("%w: %q", ErrNotFound, id)
+		return Was{}, fmt.Errorf("%w: %q", ErrNotFound, id)
 	}
 	if err := g.pass(); err != nil {
-		return err
+		return Was{}, err
 	}
 	now := s.clock.Now()
+	was := Was{Layer: s.entries[i].Layer, Place: s.placeOf(i)}
 	ev := s.event(by, journal.TakeOff, now)
-	ev.Off, ev.Places = []Layer{s.entries[i].Layer}, []Place{s.placeOf(i)}
+	ev.Off, ev.Places = []Layer{was.Layer}, []Place{was.Place}
 	s.remove(s.entries[i], now)
 	s.changed(ev)
-	return nil
+	return was, nil
 }
 
 // Clear removes every layer (each fading out).

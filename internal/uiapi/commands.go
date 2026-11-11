@@ -55,7 +55,10 @@ var commandTable map[string]command
 
 func init() {
 	commandTable = map[string]command{
-		"dimmer.set": {args: func() any { return &DimmerSet{} }, run: dimmerSet},
+		"look.change":   {args: func() any { return &LookChange{} }, run: lookChange},
+		"look.take_off": {args: func() any { return &LookTakeOff{} }, run: lookTakeOff},
+		"quick_light":   {args: func() any { return &QuickLight{} }, run: quickLight},
+		"dimmer.set":    {args: func() any { return &DimmerSet{} }, run: dimmerSet},
 	}
 }
 

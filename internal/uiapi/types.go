@@ -29,6 +29,9 @@ var Wire = []any{
 	CommandRequest{},
 	CommandReply{},
 	DimmerSet{},
+	LookChange{},
+	LookTakeOff{},
+	QuickLight{},
 	WatchMessage{},
 	AckMessage{},
 }
@@ -740,6 +743,52 @@ type CommandReply struct {
 type DimmerSet struct {
 	Zone  string  `json:"zone"`
 	Level float64 `json:"level"`
+}
+
+// LookChange is look.change: change a look that is on, as it plays. Only
+// the fields given change. It sets values, so it obeys Seq, each setting,
+// the place and the lifetime on their own.
+type LookChange struct {
+	Look string `json:"look"`
+	// Settings are merged into the look's own; a null removes one, so the
+	// look's saved value shows again. Brightness is "brightness", 0 to 1.
+	Settings map[string]any `json:"settings,omitempty"`
+	// Place replaces where it is: targets (place ids, in order) less
+	// except. A target that would light nothing is refused.
+	Place *PlaceSet `json:"place,omitempty"`
+	// Add puts it on this place as well. A place inside one it was taken
+	// off is refused, with which.
+	Add string `json:"add,omitempty"`
+	// Lifetime replaces when it takes itself off.
+	Lifetime *LifetimeSet `json:"lifetime,omitempty"`
+}
+
+// PlaceSet is a place: the places in Targets, less those in Except.
+type PlaceSet struct {
+	Targets []string `json:"targets"`
+	Except  []string `json:"except"`
+}
+
+// LifetimeSet is when a look takes itself off: For from now ("10 min",
+// "1 h"), or at Until, or, with neither, never.
+type LifetimeSet struct {
+	For   string     `json:"for,omitempty"`
+	Until *time.Time `json:"until,omitempty"`
+}
+
+// LookTakeOff is look.take_off: take a look off, everywhere, or only off
+// Place ("Take it off, just here"), so what is underneath shows there.
+type LookTakeOff struct {
+	Look  string `json:"look"`
+	Place string `json:"place,omitempty"`
+}
+
+// QuickLight is quick_light: White or Dark on a place, on top of
+// everything, for a while (For, "10 min") or until taken off (no For).
+type QuickLight struct {
+	Place string `json:"place"`
+	Color string `json:"color" ts:"'white' | 'dark'"`
+	For   string `json:"for,omitempty"`
 }
 
 // WatchMessage is what the client sends to choose its topics and frames.
