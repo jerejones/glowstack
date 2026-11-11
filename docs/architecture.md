@@ -1781,7 +1781,11 @@ Numbered by slice, so slices built side by side never collide.
   counter (every command that changes it, and a look it changes leaving
   the house), the house stack's version, the dimmers' version and the
   config generation (WP1 reviews 6 and 7). They are read in the command's
-  transaction with the stack's and the dimmers' locks held. A change to
+  transaction with the stack's and the dimmers' locks held, and a reload
+  publishes its new config holding the stack's lock too (WP1 review 8,
+  R12c), so nothing the version covers can change between the comparison
+  and the commit: every writer of the four comes wholly before or wholly
+  after. A change to
   any of them, by anyone, makes a press naming the older version a
   `changed` refusal: spurious at times (a fade ending, a dimmer Put on
   doesn't read), never missed. The topic reads the four before what they
