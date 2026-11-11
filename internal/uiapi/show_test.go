@@ -643,8 +643,9 @@ func TestARehearsalSeeksAcrossASpeedChange(t *testing.T) {
 // that show since (the build's decision 18): every sequence of up to two
 // changes by others after screen A saves show X (another screen saving X,
 // or Y, or a new show; X or Y edited by hand, then a reload; a reload
-// that changed nothing), then A's undo of its
-// save of X: needs_confirm exactly when one of them changed X; confirmed,
+// that changed nothing), then A's undo of its save of X: needs_confirm
+// exactly when one of them changed X or was a reload (a reload is a
+// source and marks every show's items, whatever it changed); confirmed,
 // it puts X back as it was before A's save. Nothing is compared: B
 // saving X back exactly as it was still makes A's undo ask.
 func TestShowUndoAsksIffSomeoneElseChangedTheShow(t *testing.T) {
@@ -682,13 +683,15 @@ func TestShowUndoAsksIffSomeoneElseChangedTheShow(t *testing.T) {
 		{"B saves X", true, func(r *rig, a, b *screen) { saveAs(b, "x", "#00ff00") }},
 		{"B saves X as it was", true, func(r *rig, a, b *screen) { saveAs(b, "x", "#ff0000") }},
 		{"B saves Y", false, func(r *rig, a, b *screen) { saveAs(b, "y", "#00ff00") }},
-		{"a reload that changes nothing", false, func(r *rig, a, b *screen) {
+		// A reload is a source: it marks every show's items, whatever it
+		// changed (WP19 review 1, R2).
+		{"a reload that changes nothing", true, func(r *rig, a, b *screen) {
 			if _, err := r.a.Reload(); err != nil {
 				t.Fatal(err)
 			}
 		}},
 		{"X edited by hand, then a reload", true, func(r *rig, a, b *screen) { handEdit(r, "x", "#ffffff") }},
-		{"Y edited by hand, then a reload", false, func(r *rig, a, b *screen) { handEdit(r, "y", "#ffffff") }},
+		{"Y edited by hand, then a reload", true, func(r *rig, a, b *screen) { handEdit(r, "y", "#ffffff") }},
 		{"B makes a new show", false, func(r *rig, a, b *screen) {
 			b.do("show.open", "", map[string]any{"name": "Zed"}).must(t)
 			b.do("show.cue.add", "", map[string]any{"pattern": "solid"}).must(t)
@@ -762,6 +765,8 @@ func TestEveryShowCommandIsRefusedWhenLate(t *testing.T) {
 		{"show.cue.move", false, func(sc *screen) map[string]any { return map[string]any{"cue": cue(sc)} }},
 		{"show.cue.remove", false, func(sc *screen) map[string]any { return map[string]any{"cue": cue(sc)} }},
 		{"show.act.add", false, func(*screen) map[string]any { return map[string]any{"name": "Late", "at": 1.0} }},
+		{"show.act.change", false, func(sc *screen) map[string]any { return map[string]any{"act": sc.draftNow().acts[0], "name": "Later"} }},
+		{"show.act.remove", false, func(sc *screen) map[string]any { return map[string]any{"act": sc.draftNow().acts[0]} }},
 		{"show.undo", false, func(sc *screen) map[string]any { return map[string]any{"expect": sc.expect()} }},
 		{"rehearse", false, func(*screen) map[string]any { return map[string]any{"play": true, "at": 3.0} }},
 		{"show.put_on", false, func(sc *screen) map[string]any {
@@ -785,7 +790,10 @@ func TestEveryShowCommandIsRefusedWhenLate(t *testing.T) {
 			sc.do("show.set", "", map[string]any{"speed": 1.5}).must(t)
 			sc.do("show.save", "", map[string]any{"expect": sc.expect()}).must(t)
 			sc.do("show.set", "", map[string]any{"speed": 2.0}).must(t)
+			sc.do("show.act.add", "", map[string]any{"name": "First", "at": 0.0}).must(t)
 			fields := c.fields(sc)
+			clockWas := sc.sessionDraft().clock.Now()
+			loopWas := sc.sessionDraft().loop.Load()
 			path := filepath.Join(r.data, config.SavedShowsFileName)
 			draft, file, version := sc.expect(), readOr(path), r.a.Stack.Version()
 			registered := map[string]string{}
@@ -808,6 +816,9 @@ func TestEveryShowCommandIsRefusedWhenLate(t *testing.T) {
 			u.clock.skew.Store(0)
 			if sc.expect() != draft {
 				t.Error("the draft changed")
+			}
+			if d := sc.sessionDraft(); d.clock.Now() != clockWas || d.loop.Load() != loopWas {
+				t.Error("the rehearsal's clock changed")
 			}
 			if !bytes.Equal(readOr(path), file) {
 				t.Errorf("%s changed", config.SavedShowsFileName)

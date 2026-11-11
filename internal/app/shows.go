@@ -95,8 +95,10 @@ func showsByID(shows []config.Show) map[string]config.Show {
 }
 
 // ShowsChange is a change of the shows in effect the watch is told of: a
-// command's write of shows.saved.yaml, or a reload, with the shows whose
-// version it changed.
+// command's write of shows.saved.yaml, with the shows whose version it
+// changed; or a reload (Reload), whatever it changed: a reload is a
+// source, and nothing compares what it read (the build's decision 18;
+// WP19 review 1, R2).
 type ShowsChange struct {
 	By     journal.By
 	IDs    []string
@@ -106,7 +108,7 @@ type ShowsChange struct {
 // WatchShows sets fn to be told of every change of the shows in effect,
 // with the shows' lock held, at the one point each passes, before anyone
 // else can change them: a write of shows.saved.yaml, at its rename, and
-// every reload that changed a show. It is the equivalent of
+// every reload, whatever it changed. It is the equivalent of
 // stack.Stack.Watch, for undo's marks (the build's decision 18). fn must
 // be quick.
 func (a *App) WatchShows(fn func(ShowsChange)) {
@@ -114,7 +116,7 @@ func (a *App) WatchShows(fn func(ShowsChange)) {
 }
 
 func (a *App) showsChanged(c ShowsChange) {
-	if len(c.IDs) == 0 {
+	if len(c.IDs) == 0 && !c.Reload {
 		return
 	}
 	if fn := a.showsWatch.Load(); fn != nil {
@@ -210,6 +212,17 @@ type ShowChange struct {
 	// Guard, if set, is the last check before the change is made (a
 	// command's deadline). A refusal makes nothing.
 	Guard func() error
+	// Check, if set, is called first, with the shows' locks held: an undo
+	// judges its marks there, where every change of the shows marks them,
+	// so none can come between the judgment and the write. A refusal
+	// makes nothing.
+	Check func() error
+	// Commit, if set, is called once the change is made and the watch
+	// told, with the shows' locks still held: the command registers its
+	// undo items there, at the marking point, so no change can come
+	// between the write and its items' marks (the build's decision 18;
+	// WP19 review 1, R3). It must not fail.
+	Commit func()
 }
 
 // SetSavedShow makes one change to the shows kept in the app: the one
@@ -243,6 +256,11 @@ func (a *App) SetSavedShow(by journal.By, c ShowChange) (told func(), err error)
 	defer a.reloadMu.Unlock()
 	a.showMu.Lock()
 	defer a.showMu.Unlock()
+	if c.Check != nil {
+		if err := c.Check(); err != nil {
+			return nil, err
+		}
+	}
 	cur := a.Current()
 	if cur.Config.SavedShowsErr != nil {
 		return nil, fmt.Errorf("%w (%v), so it wasn't written over: fix it, then reload", ErrShowsUnreadable, cur.Config.SavedShowsErr)
@@ -334,6 +352,9 @@ func (a *App) SetSavedShow(by journal.By, c ShowChange) (told func(), err error)
 		changed = append(changed, c.ID) // a name or its acts: a change all the same
 	}
 	a.showsChanged(ShowsChange{By: by, IDs: changed})
+	if c.Commit != nil {
+		c.Commit()
+	}
 	saveStep("published")
 	return func() {
 		a.Journal.Record(journal.Entry{By: by, What: c.What, IDs: []string{c.ID}, Text: c.Text})

@@ -169,6 +169,11 @@ type run struct {
 	// told, if set, is a library change's telling of the listeners, which
 	// is run after the command is recorded, as the house's is.
 	told func()
+	// register, for a library command, registers its undo items and
+	// their marks: once, at its write's marking point (app.ShowChange's
+	// Commit) for a show command, or just after its write otherwise. Its
+	// undo items are in x.undo and x.after before the write is asked for.
+	register func()
 	// calChanged is a calibration command's own report that it changed
 	// the session (calibrate.State.Changed).
 	calChanged bool
@@ -418,7 +423,20 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	notify := func() {}
 	if library {
 		// Its write is its commit (under the library's lock, at the
-		// deadline); nothing it records can fail after it.
+		// deadline); nothing it records can fail after it. A show
+		// command registers its undo items at its write's marking point,
+		// with the shows' locks still held (x.register, passed as
+		// app.ShowChange.Commit), so no other change can fall between
+		// its write and its marks (WP19 review 1, R3).
+		registered, lost := false, false
+		x.register = func() {
+			if registered {
+				return
+			}
+			registered = true
+			prepare()
+			lost = u.marks.commit(x.s, life, marksOff, marksOn) != nil
+		}
 		func() {
 			defer func() {
 				if p := recover(); p != nil {
@@ -429,11 +447,17 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 			out, said = run(x, args)
 		}()
 		if said == nil && err == nil {
-			prepare()
+			if !registered {
+				x.register() // a looks command: just after its write
+			}
+			out.Undo, out.UndoStep = u.stepsText(steps)
+			if out.IDs == nil {
+				out.IDs = []string{}
+			}
 			// The write is made: a session evicted since it began keeps
 			// no step of it (its undo starts again when it comes back),
 			// and the command is still done.
-			if u.marks.commit(x.s, life, marksOff, marksOn) != nil {
+			if lost {
 				steps = nil
 				out.Undo, out.UndoStep = nil, nil
 			}

@@ -189,3 +189,111 @@ func TestR1ADraftsVersionsAndKeysAreNeverReused(t *testing.T) {
 	a.do("show.undo", "", map[string]any{"expect": a.expect()}).must(t)
 	note(a, "after an undo")
 }
+
+// handEditShows changes shows.saved.yaml on disk with fn and reloads.
+func handEditShows(t *testing.T, r *rig, fn func(*config.ShowsFile)) {
+	t.Helper()
+	path := r.dataFile(config.SavedShowsFileName)
+	f, err := config.DecodeShowsFile(readOr(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fn(f)
+	b, err := config.EncodeShowsFile(*f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, path, string(b))
+	if _, err := r.a.Reload(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// R2: a reload is a source. It marks every retained undo item on a show,
+// whatever it changed: an act added by hand, a name, nothing at all, a
+// change and its reversal. Nothing is compared (decision 18).
+func TestR2EveryReloadMarksEveryShowItem(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		edit func(*config.ShowsFile)
+	}{
+		{"an act added by hand", func(f *config.ShowsFile) {
+			f.Shows[0].Acts = append(f.Shows[0].Acts, config.ShowAct{Name: "By hand"})
+		}},
+		{"its name changed by hand", func(f *config.ShowsFile) { f.Shows[0].Name = "Renamed by hand" }},
+		{"nothing changed", func(*config.ShowsFile) {}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRig(t, rigOptions{})
+			sc := r.screen("")
+			sc.do("show.open", "", map[string]any{"show": "evening"}).must(t)
+			sc.do("show.set", "", map[string]any{"speed": 2.0}).must(t)
+			sc.do("show.save", "", map[string]any{"expect": sc.expect()}).must(t)
+			handEditShows(t, r, c.edit)
+			sc.do("undo", "", nil).refused(t, "needs_confirm")
+		})
+	}
+}
+
+// R3: a show's write and the registration of its undo item are one
+// operation at the marking point, and undo judges its marks there too.
+// A reload made the moment after a save's, restore's or delete's write
+// (afterShowWrite) is marked on its item, so undo asks; a reload made the
+// moment before an undo's write (beforeShowUndoWrite), after the old
+// place undo looked at its marks, makes the undo ask too.
+func TestR3TheWriteAndItsMarksAreOne(t *testing.T) {
+	type step struct {
+		name   string
+		setup  func(sc *screen)
+		fields func(sc *screen) map[string]any
+	}
+	steps := []step{
+		{"show.save", func(sc *screen) {
+			sc.do("show.open", "", map[string]any{"show": "evening"}).must(t)
+			sc.do("show.set", "", map[string]any{"speed": 2.0}).must(t)
+		}, func(sc *screen) map[string]any { return map[string]any{"expect": sc.expect()} }},
+		{"show.restore", func(sc *screen) {
+			sc.do("show.open", "", map[string]any{"show": "evening"}).must(t)
+			sc.do("show.set", "", map[string]any{"speed": 2.0}).must(t)
+			sc.do("show.save", "", map[string]any{"expect": sc.expect()}).must(t)
+			sc.do("show.save", "", map[string]any{"expect": sc.expect(), "name": "Kept"}).must(t)
+		}, func(*screen) map[string]any { return map[string]any{"show": "evening"} }},
+		{"show.delete", func(sc *screen) {
+			sc.do("show.open", "", map[string]any{"name": "Kept"}).must(t)
+			sc.do("show.cue.add", "", map[string]any{"pattern": "solid"}).must(t)
+			sc.do("show.save", "", map[string]any{"expect": sc.expect(), "name": "Kept"}).must(t)
+			sc.do("show.save", "", map[string]any{"expect": sc.expect(), "name": "Other"}).must(t)
+		}, func(*screen) map[string]any { return map[string]any{"show": "kept"} }},
+	}
+	touch := func(r *rig) func() {
+		return func() {
+			handEditShows(t, r, func(f *config.ShowsFile) {
+				if len(f.Shows) > 0 {
+					f.Shows[len(f.Shows)-1].Name = "Changed by hand"
+				}
+			})
+		}
+	}
+	for _, s := range steps {
+		t.Run(s.name+", a reload just after its write", func(t *testing.T) {
+			r := newRig(t, rigOptions{})
+			sc := r.screen("")
+			s.setup(sc)
+			hook := touch(r)
+			afterShowWrite.Store(&hook)
+			sc.do(s.name, "", s.fields(sc)).must(t)
+			afterShowWrite.Store(nil)
+			sc.do("undo", "", nil).refused(t, "needs_confirm")
+		})
+		t.Run(s.name+", undone, a reload just before the undo's write", func(t *testing.T) {
+			r := newRig(t, rigOptions{})
+			sc := r.screen("")
+			s.setup(sc)
+			sc.do(s.name, "", s.fields(sc)).must(t)
+			hook := touch(r)
+			beforeShowUndoWrite.Store(&hook)
+			defer beforeShowUndoWrite.Store(nil)
+			sc.do("undo", "", nil).refused(t, "needs_confirm")
+		})
+	}
+}

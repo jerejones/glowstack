@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/jerejones/glowstack/internal/api"
 	"github.com/jerejones/glowstack/internal/app"
@@ -96,12 +97,20 @@ func showName(s config.Show) string { return cmpOr(s.Name, names.Humanize(s.ID))
 // setShow makes show id's entry e, at the deadline or not at all, and
 // records its inverse.
 func (x *run) setShow(id, name string, before, e showEntry, what journal.What, text string) *ErrorDetail {
-	told, err := x.u.app.SetSavedShow(x.by, app.ShowChange{ID: id, Show: e.show, Original: e.orig, What: what, Text: text, Guard: x.guard})
+	// The item goes in first: the write registers it at its marking
+	// point, before its locks are let go (x.register).
+	n := len(x.undo)
+	x.undo = append(x.undo, undoItem{show: &showItem{id: id, name: name, before: before, after: e}})
+	told, err := x.u.app.SetSavedShow(x.by, app.ShowChange{ID: id, Show: e.show, Original: e.orig, What: what, Text: text,
+		Guard: x.guard, Commit: x.register})
 	if err != nil {
+		x.undo = x.undo[:n]
 		return showRefusal(err)
 	}
+	if hook := afterShowWrite.Load(); hook != nil {
+		(*hook)()
+	}
 	x.told = told
-	x.undo = append(x.undo, undoItem{show: &showItem{id: id, name: name, before: before, after: e}})
 	return nil
 }
 
@@ -327,29 +336,47 @@ func showPutOn(x *run, a any) (CommandReply, *ErrorDetail) {
 // back as it was. It asks first when anyone else has changed the show
 // since (its item's mark), and never compares.
 func showUndoStep(x *run, step *undoStep, text string) (CommandReply, *ErrorDetail) {
-	if by := setBy(step); len(by) > 0 && !x.confirm {
-		var said []string
-		for _, t := range by {
-			said = append(said, x.u.sayTouch(t))
-		}
-		return CommandReply{}, &ErrorDetail{Code: "needs_confirm",
-			Text: "Since your change, " + joinAnd(uniq(said)) + ". Undo puts it back as it was before your change.",
-			Fix:  text + " anyway?"}
-	}
 	it := step.items[0].show
 	undone := x.by.Name() + " undid: " + lowerFirst(text)
-	told, err := x.u.app.SetSavedShow(x.by, app.ShowChange{ID: it.id, Show: it.before.show, Original: it.before.orig,
-		What: journal.SaveShow, Text: undone, Guard: x.guard})
-	if err != nil {
-		if errors.Is(err, errTooLate) {
-			return CommandReply{}, &errLateAtChange
+	if hook := beforeShowUndoWrite.Load(); hook != nil {
+		(*hook)()
+	}
+	// Its marks are judged inside the write, with the shows' locks held,
+	// where every change of the shows marks them (WP19 review 1, R3).
+	var ask *ErrorDetail
+	check := func() error {
+		if by := setBy(step); len(by) > 0 && !x.confirm {
+			var said []string
+			for _, t := range by {
+				said = append(said, x.u.sayTouch(t))
+			}
+			ask = &ErrorDetail{Code: "needs_confirm",
+				Text: "Since your change, " + joinAnd(uniq(said)) + ". Undo puts it back as it was before your change.",
+				Fix:  text + " anyway?"}
+			return errAsked
 		}
+		return nil
+	}
+	x.after = func(st []*undoStep) []*undoStep { return st[:len(st)-1] }
+	told, err := x.u.app.SetSavedShow(x.by, app.ShowChange{ID: it.id, Show: it.before.show, Original: it.before.orig,
+		What: journal.SaveShow, Text: undone, Guard: x.guard, Check: check, Commit: x.register})
+	switch {
+	case ask != nil:
+		x.after = nil
+		return CommandReply{}, ask
+	case errors.Is(err, errTooLate):
+		x.after = nil
+		return CommandReply{}, &errLateAtChange
+	case err != nil:
+		x.after = nil
 		return CommandReply{}, &ErrorDetail{Code: "cannot_undo", Text: "That can't be taken back (" + err.Error() + "), so nothing changed."}
 	}
 	x.told = told
-	x.after = func(st []*undoStep) []*undoStep { return st[:len(st)-1] }
 	return CommandReply{IDs: []string{it.id}, Text: undone}, nil
 }
+
+// errAsked is an undo's Check refusing: it asks first.
+var errAsked = errors.New("undo asks first")
 
 // showText says what undoing a show change does.
 func showText(it *showItem) string {
@@ -367,6 +394,12 @@ func showText(it *showItem) string {
 // watchShows is app.App.WatchShows: every change of the shows in effect
 // marks the items on those shows.
 func (u *ui) watchShows(c app.ShowsChange) {
+	if c.Reload {
+		// A reload is a source: every item on a show is marked, whatever
+		// it changed, compared with nothing (WP19 review 1, R2).
+		u.marks.reloadedShows(touch{by: c.By, what: "reloaded"})
+		return
+	}
 	things := make([]string, 0, len(c.IDs))
 	for _, id := range c.IDs {
 		things = append(things, "show:"+id)
@@ -430,3 +463,9 @@ func cueNames(s config.Show) []string {
 	}
 	return out
 }
+
+// afterShowWrite and beforeShowUndoWrite, when set (tests), are called the
+// moment after a show command's write returns, and the moment before an
+// undo of a show change asks for its write: a test makes a reload there,
+// as another source would.
+var afterShowWrite, beforeShowUndoWrite atomic.Pointer[func()]

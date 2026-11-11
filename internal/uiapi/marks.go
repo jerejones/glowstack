@@ -267,6 +267,22 @@ func (m *marks) reloaded(t touch) {
 	}
 }
 
+// reloadedShows marks every item of every screen whose footprint is a
+// show's: a reload marks them whatever it changed (WP19 review 1, R2).
+func (m *marks) reloadedShows(t touch) {
+	markMu.Lock()
+	defer markMu.Unlock()
+	for mk := range m.all {
+		if !slices.ContainsFunc(mk.things, func(f string) bool { return strings.HasPrefix(f, "show:") }) {
+			continue
+		}
+		mk.set = true
+		if len(mk.by) < 4 {
+			mk.by = append(mk.by, t)
+		}
+	}
+}
+
 // isPlacesThing reports whether a thing is a place's, a group's, an
 // order's or a mark's (values.go).
 func isPlacesThing(f string) bool {
