@@ -202,10 +202,17 @@ func TestUndoTakesBackOnlyItsOwnOrder(t *testing.T) {
 	if !before(ids, "porch-posts", "porch-steps") || before(ids, "awning-east", "awning-west") {
 		t.Errorf("across zones: %v", ids)
 	}
-	// And where B moved A's own set since, A's undo asks first.
+	// And where B moved A's own set since, A's undo asks first or, where
+	// B's move already put the place back as A found it, changes nothing:
+	// B's order stands either way.
 	a.do("place.move", "a5", map[string]any{"place": "awning-east", "before": "awning-west"}).must(t)
 	b.do("place.move", "b3", map[string]any{"place": "awning-west", "before": "awning-east"}).must(t)
-	a.do("undo", "a6", nil).refused(t, "needs_confirm")
+	if got := a.do("undo", "a6", nil); got.status != 200 && got.err.Code != "needs_confirm" {
+		t.Errorf("A's undo after B's move: %s", got.raw)
+	}
+	if ids := placeIDs(r.site()); !before(ids, "awning-west", "awning-east") {
+		t.Errorf("B's order was not kept: %v", ids)
+	}
 }
 
 // M5: an undo whose places can't be saved changes nothing: not the house,

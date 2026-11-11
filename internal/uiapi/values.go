@@ -238,6 +238,10 @@ func (x *run) change(key string, v any, text string) bool {
 // sameValue compares two values, an empty list and none alike (a group
 // always has places, so none is the only empty one).
 func sameValue(a, b any) bool {
+	if x, ok := a.(orderValue); ok {
+		y, ok := b.(orderValue)
+		return ok && x.Succ == y.Succ && slices.Equal(x.Rest, y.Rest)
+	}
 	if x, ok := a.([]string); ok {
 		if y, ok := b.([]string); ok && len(x) == 0 && len(y) == 0 {
 			return true
