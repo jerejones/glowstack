@@ -103,7 +103,36 @@ const SHRINK_AT_320 = '<style>@media (max-width: 320px) { body { min-width: 1000
  * at, exactly; errors and restFonts are found per load (LOADS). A row with
  * bare: true is its HTML alone, without the clean page around it.
  */
+/**
+ * scroller is a row 160 px wide that scrolls sideways, dark, in a white
+ * box: light words first, a gap of `gap` px, then words in `color`; with
+ * `end` the row is scrolled to its end, so the first words are the ones
+ * out of view. With a gap of 200 the second words lie wholly past the
+ * row's edge (still inside the window); with 100 they straddle it.
+ */
+const scroller = (color, gap, end) =>
+  `<div class="w"><div class="${end ? 'sc end' : 'sc'}" style="width: 160px; overflow-x: auto; white-space: nowrap; background: #101010; scrollbar-width: none"><span>First</span><i style="display: inline-block; width: ${gap}px"></i><span style="color: ${color}">Words</span></div></div>` +
+  (end ? '<script>for (const r of document.querySelectorAll(".sc.end")) r.scrollLeft = r.scrollWidth;</script>' : '');
+
 export const PLANTS = {
+  // Text in a row that scrolls sideways (a chip row), inside a white box so a
+  // reading of a part that does not show would read white: wholly clipped
+  // away by the row it is not on screen (not measured, no finding, not a
+  // pass either); scrolled into view, or half inside, it is measured on the
+  // part that shows.
+  scrollerHidden: { // dark words wholly outside the row's clip, inside the window: not measured
+    expect: {}, html: scroller('#333', 200, false),
+  },
+  scrollerShown: { // the same words scrolled into view: a finding
+    expect: { contrast: EVERYWHERE }, html: scroller('#333', 200, true),
+  },
+  scrollerHalf: { // dark words half inside the row: measured on the half that shows, a finding
+    expect: { contrast: EVERYWHERE }, html: scroller('#333', 100, false),
+  },
+  scrollerFine: { // light words in each of the three places: no finding; read whole, the hidden parts would read white
+    expect: {}, html: scroller('#f0f0f0', 200, false) + scroller('#f0f0f0', 200, true) + scroller('#f0f0f0', 100, false),
+  },
+
   // Sound pages: nothing to report anywhere.
   clean: { expect: {} },
   cleanCanvas: { // r2, M1: black words over a white canvas, in a black box; styles alone say 1 to 1

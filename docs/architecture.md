@@ -914,6 +914,14 @@ Numbered by slice, so slices built side by side never collide.
       clean. On the GPU every page is measured in a browser of its own.
       Rows: `midAnimation`, `midTransition`, `repainted`, `layeredOver`,
       `cleanGallery`.
+  19. Text wholly clipped away by an ancestor's overflow (a chip scrolled
+      out of its row) is not on screen, and is treated exactly as text
+      scrolled out of the window: not measured, not a finding, and not
+      counted as a passed reading. Text partly inside the clip is
+      measured on the part that shows. An absolutely positioned box
+      escapes the clips inside its containing block, and a fixed one
+      escapes them all, as the browser draws them. Rows:
+      `scrollerHidden`, `scrollerShown`, `scrollerHalf`, `scrollerFine`.
 
   Not in the table, so not guaranteed: a text color the browser gives in
   a form nothing here reads is reported as such (no color has been found
