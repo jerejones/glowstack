@@ -2238,7 +2238,13 @@ the state carries what a screen needs to say it (`calibrate.State`).
   walk's skips, the steps) is compared with what it was before the call.
   A call that wrote nothing and changed none of it, whatever it was, puts
   the session back, its sentence included, and is not a touch; there is
-  no list of exempt commands. "Keep going" (`cal.keep`) is the one call
+  no list of exempt commands. The comparison is of what the call itself
+  wrote: the state before is read after the session has caught up with
+  what happened before the call (a reload by another writer), and
+  neither reading looks at the clock (the flash is compared as it was
+  set), so what time alone changes, a flash ending or the lease running
+  out, is the tick's and never a call's. The call reports the result
+  (`State.Changed`), and that is what the UI API records. "Keep going" (`cal.keep`) is the one call
   that renews without a change. The lease is renewed there and nowhere
   else (`TestOnlyAChangeOfStateRenewsTheLease`,
   `TestACommandThatChangesNothingKeepsNothingLit`).
