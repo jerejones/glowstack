@@ -2077,15 +2077,19 @@ the state carries what a screen needs to say it (`calibrate.State`).
   range stopped, timed out or still lighting, a corner taken over), with
   the old API beside it, and checks every light of the fakes after every
   step; after a stop or the lease, no light may differ from the looks.
-- **E6.12. Only a call that was admitted and did something renews the
-  lease.** Every call runs through `Op.run`: the deadline is checked
-  before the first change, at the write, and, when nothing was written,
-  once more at the end, so a call that returns early is refused when
-  late. A call that did nothing (a screen joining a lighting session,
-  blocks off with none on, the pass already open) changes nothing and is
-  not a touch. The lease is renewed there and nowhere else
-  (`TestARefusedOrLateCallChangesNothing`, its lease half;
-  `TestALateEarlyReturnKeepsNothingLit`).
+- **E6.12. Only a change of the calibration's state renews the lease.**
+  Every call runs through `Op.run`: the deadline is checked before the
+  first change, at the write, and, when nothing was written, once more at
+  the end, so a call that returns early is refused when late. Then the
+  session's state (`fingerprint`: lighting, target and cursors, side,
+  origin, a pass and what it holds, wall photo mode, a flash showing, the
+  walk's skips, the steps) is compared with what it was before the call.
+  A call that wrote nothing and changed none of it, whatever it was, puts
+  the session back, its sentence included, and is not a touch; there is
+  no list of exempt commands. "Keep going" (`cal.keep`) is the one call
+  that renews without a change. The lease is renewed there and nowhere
+  else (`TestOnlyAChangeOfStateRenewsTheLease`,
+  `TestACommandThatChangesNothingKeepsNothingLit`).
 - **E6.13. A screen only ever holds a target a screen may have.** The old
   API's band view and dead range light a whole controller; a screen's
   call on one, stopped, timed out or lighting, is refused (`not_here`)
