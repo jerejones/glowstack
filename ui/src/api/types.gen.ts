@@ -226,6 +226,22 @@ export interface Why {
   dark_strips: string[] | null;
 }
 
+export interface Light {
+  gen: number;
+  pixel: number;
+  strip: number;
+  strip_id: string;
+  number: number;
+  of: number;
+  place: string;
+  zone: string;
+  controller: string;
+  output: number;
+  index: number;
+  position: 'measured' | 'estimated' | 'none';
+  dead: boolean;
+}
+
 export interface WatchMessage {
   type: 'watch';
   topics: string[] | null;
