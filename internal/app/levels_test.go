@@ -176,3 +176,40 @@ func TestStatsKeepTheLongestFrameOfEachWindow(t *testing.T) {
 		t.Errorf("%d frames, interval %v, frame time %v", s.frames, s.interval, s.frameTime)
 	}
 }
+
+// A caller that finds the dimmers or the library locked tells the hook
+// which, before it waits; with the hook taken away, nothing is told.
+func TestContentionIsToldWhichLock(t *testing.T) {
+	t.Parallel()
+	a := newFramer(t, nil)
+	told := make(chan string, 4)
+	a.OnContended(func(lock string) { told <- lock })
+	for _, c := range []struct {
+		lock      string
+		hold, let func()
+		wait      func()
+	}{
+		{"dimmers", a.levels.lock, a.levels.mu.Unlock, func() { _ = a.Brightness() }},
+		{"library", a.lockPresets, a.presetMu.Unlock, func() { a.lockPresets(); a.presetMu.Unlock() }},
+	} {
+		c.hold()
+		done := make(chan struct{})
+		go func() { c.wait(); close(done) }()
+		if got := <-told; got != c.lock {
+			t.Errorf("waiting for the %s, the hook was told %q", c.lock, got)
+		}
+		c.let()
+		<-done
+	}
+	a.OnContended(nil)
+	a.levels.lock()
+	done := make(chan struct{})
+	go func() { _ = a.Brightness(); close(done) }()
+	a.levels.mu.Unlock()
+	<-done
+	select {
+	case l := <-told:
+		t.Errorf("told %q with no hook", l)
+	default:
+	}
+}
