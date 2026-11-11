@@ -80,26 +80,35 @@ func (l *library) original(id string) string {
 	return l.Originals[id]
 }
 
-// setOriginal keeps (or with "", forgets) id's hash and writes the file.
-func (u *ui) setOriginal(id, hash string) {
+// withOriginal is libraryFile's content with id's hash set (forgotten,
+// with ""), to be written with the change it goes with.
+func (u *ui) withOriginal(id, hash string) []byte {
 	l := u.lib
 	l.mu.Lock()
-	if l.Originals[id] == hash {
-		l.mu.Unlock()
-		return
-	}
+	next := maps.Clone(l.Originals)
+	l.mu.Unlock()
 	if hash == "" {
-		delete(l.Originals, id)
+		delete(next, id)
 	} else {
-		l.Originals[id] = hash
+		next[id] = hash
 	}
 	b, _ := json.MarshalIndent(struct {
 		Schema    int               `json:"schema"`
 		Originals map[string]string `json:"originals"`
-	}{1, maps.Clone(l.Originals)}, "", "  ")
-	l.mu.Unlock()
-	if err := u.app.Store.Write(libraryFile, append(b, '\n')); err != nil {
-		u.log.Warn("writing "+libraryFile, "err", err)
+	}{1, next}, "", "  ")
+	return append(b, '\n')
+}
+
+// setOriginal keeps (or with "", forgets) id's hash, once the change it
+// goes with is made (its file is written with it).
+func (u *ui) setOriginal(id, hash string) {
+	l := u.lib
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if hash == "" {
+		delete(l.Originals, id)
+	} else {
+		l.Originals[id] = hash
 	}
 }
 
@@ -161,7 +170,7 @@ var errNoData = ErrorDetail{Code: "no_data", Text: "Glowstack was started withou
 // libSet makes the look's entry s, at the deadline or not at all, and
 // records its inverse. freeze keeps the looks on the house as they are.
 func (x *run) libSet(id string, before, s libState, freeze bool, what journal.What, text string) *ErrorDetail {
-	if _, err := x.u.app.SetSavedLook(x.by, id, app.SavedLook{Preset: s.saved, Pinned: s.pinned}, freeze, what, text, x.guard); err != nil {
+	if _, err := x.u.libChange(x, id, s, freeze, what, text); err != nil {
 		if errors.Is(err, errTooLate) {
 			return &errLateAtChange
 		}
@@ -170,9 +179,19 @@ func (x *run) libSet(id string, before, s libState, freeze bool, what journal.Wh
 		}
 		return &ErrorDetail{Code: "bad_request", Text: "That look can't be kept: " + err.Error() + "."}
 	}
-	x.u.setOriginal(id, s.orig)
 	x.undo = append(x.undo, undoItem{lib: &libItem{id: id, before: before, after: s}})
 	return nil
+}
+
+// libChange makes the look id's entry s, with libraryFile written with
+// it, at the command's deadline or not at all (app.SetSavedLook).
+func (u *ui) libChange(x *run, id string, s libState, freeze bool, what journal.What, text string) (*app.ReloadResult, error) {
+	res, err := u.app.SetSavedLook(x.by, app.LibraryChange{ID: id, Look: app.SavedLook{Preset: s.saved, Pinned: s.pinned},
+		Freeze: freeze, What: what, Text: text, Guard: x.guard, Also: map[string][]byte{libraryFile: u.withOriginal(id, s.orig)}})
+	if err == nil {
+		u.setOriginal(id, s.orig)
+	}
+	return res, err
 }
 
 // libLook is the look id in the library now, and its entry: false when
@@ -469,20 +488,18 @@ func libraryUndo(x *run, _ any) (CommandReply, *ErrorDetail) {
 		return CommandReply{}, &ErrorDetail{Code: "needs_confirm", Text: joinAnd(uniq(conflicts)) + ". Undo puts it back as it was before your change.",
 			Fix: text + " anyway?"}
 	}
-	var ids []string
-	for i := len(step.items) - 1; i >= 0; i-- {
-		it := step.items[i].lib
-		if _, err := x.u.app.SetSavedLook(x.by, it.id, app.SavedLook{Preset: it.before.saved, Pinned: it.before.pinned}, true,
-			journal.SaveLook, x.by.Name()+" undid: "+lowerFirst(x.u.itemText(step.items[i])), x.guard); err != nil {
-			if errors.Is(err, errTooLate) {
-				return CommandReply{}, &errLateAtChange
-			}
-			return CommandReply{}, &ErrorDetail{Code: "cannot_undo", Text: "That can't be taken back (" + err.Error() + "), so nothing changed."}
+	// A library step is one command's one entry (libSet), so undoing it is
+	// one change, made whole or not at all.
+	it := step.items[0].lib
+	if _, err := x.u.libChange(x, it.id, it.before, true, journal.SaveLook, x.by.Name()+" undid: "+lowerFirst(x.u.itemText(step.items[0]))); err != nil {
+		if errors.Is(err, errTooLate) {
+			return CommandReply{}, &errLateAtChange
 		}
-		x.u.setOriginal(it.id, it.before.orig)
-		ids = append(ids, it.id)
+		return CommandReply{}, &ErrorDetail{Code: "cannot_undo", Text: "That can't be taken back (" + err.Error() + "), so nothing changed."}
 	}
-	x.after = func() { x.s.dropStep(step) }
+	ids := []string{it.id}
+	// The newest step is the one undone.
+	x.after = func(st []*undoStep) []*undoStep { return st[:len(st)-1] }
 	return CommandReply{IDs: ids, Text: x.by.Name() + " undid: " + lowerFirst(text)}, nil
 }
 

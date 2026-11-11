@@ -808,10 +808,15 @@ Numbered by slice, so slices built side by side never collide.
      `color-mix()` color, a word with its own background inside a
      paragraph, turned and upside-down words, hidden words (small and dark,
      and over shown ones), words running under a bar at the bottom of a
-     page that scrolls, and motion that stops under reduced motion beside
-     light that does not. Rows: `clean`, `cleanCanvas`, `cleanImage`,
-     `cleanLayer`, `cleanPixels`, `cleanInline`, `cleanRotated`,
-     `cleanHidden`, `cleanBottomBar`, `calm`.
+     page that scrolls, motion that stops under reduced motion beside
+     light that does not, and a tall gallery of controls in every state
+     (words on fills with icons, captions, disabled words, spinners that
+     turn, fills that change with a transition, a chip whose color pulses
+     under its words), measured beside the other rows, which on the GPU
+     read as low contrast before C3. Rows: `clean`, `cleanCanvas`,
+     `cleanImage`, `cleanLayer`, `cleanPixels`, `cleanInline`,
+     `cleanRotated`, `cleanHidden`, `cleanBottomBar`, `calm`,
+     `cleanGallery`.
   2. A page wider than the window it was given is reported at every
      screen where it is wider, including where a touch browser widens its
      layout viewport to the page or shrinks the page to fit, which
@@ -834,8 +839,9 @@ Numbered by slice, so slices built side by side never collide.
      2.9998 to 1), a canvas, a picture, a layer that takes no pointer
      events, a pseudo-element. Only the pixels each line of the text's own
      words covers are read, rounded inward, so a child's background
-     between its runs is not taken for its own. The comparison is before
-     any rounding. Where a touch browser has shrunk the page, the pixels
+     between its runs is not taken for its own, and only from pictures
+     that pass the consistency check of sentence 18. The comparison is
+     before any rounding. Where a touch browser has shrunk the page, the pixels
      are not read: the other screens still report it, and on the shrunk
      screen `measure.js`'s estimate from styles decides. Rows: `contrast`,
      `light`, `runtime`, `mixOpaque`, `gradient`, `gradientEdge`,
@@ -877,6 +883,37 @@ Numbered by slice, so slices built side by side never collide.
       shows content but has not held still in time, are reported
       incomplete, which fails the run. Rows: `delayed`, `empty`,
       `unsettled`.
+  18. Measuring contrast changes nothing a page shows but its words
+      and whatever is drawn in their `color`, whose reading is therefore
+      not evidence (C3.2, its limit): no transition or animation is started, ended, paused,
+      resumed or restarted, whatever state it is in, and each is read as
+      it stands at that moment. The words are hidden and the window is
+      pictured; shown and pictured; hidden and pictured again. A text is
+      read from the last picture only where the pictures followed both
+      changes under its words, a consistency check (C3.1): it catches a
+      picture that lags behind the words, not a fault that keeps the same
+      wrong tile under them while they come and go (F4c.6). One that
+      fails is tried again, up to three times, and then its screen is
+      reported incomplete (which fails the run) and it keeps its style
+      estimate. Words that show in no picture are read only to be
+      reported low: if they read well, the screen is incomplete, unless
+      the window's edge cuts them off, which leaves them unread like
+      words off the window. A transition of the words' own color would be
+      ended by hiding them, so then nothing is changed, the screen is
+      incomplete, and its contrast is judged from styles. White words on
+      a backdrop a transition or an animation is slowly taking from white
+      to black are reported low at every screen, read from the pixels as
+      it stands, and every other state (running, paused, delayed,
+      finished, endless, stopped by reduced motion, on the words' own
+      element) is `ui/e2e/sweep-motion.test.mjs`'s, which also checks that
+      every animation on the page is the same before and after. A
+      backdrop a script repaints every frame is read as it was pictured;
+      words wholly under a layer that takes no pointer events show in no
+      picture, read well, and make the screen incomplete; and the
+      gallery, with its transitions, spinners and pulsing chip, is read
+      clean. On the GPU every page is measured in a browser of its own.
+      Rows: `midAnimation`, `midTransition`, `repainted`, `layeredOver`,
+      `cleanGallery`.
 
   Not in the table, so not guaranteed: a text color the browser gives in
   a form nothing here reads is reported as such (no color has been found
@@ -890,7 +927,9 @@ Numbered by slice, so slices built side by side never collide.
 
   Each sentence was checked by removing what it claims, one change at a
   time, and running its rows: each change turned a row red (F4c review
-  3's audit, listed in the slice's report).
+  3's audit, listed in the slice's report; for sentence 18 and
+  `cleanGallery`, C3's report). `cleanGallery` turns red without the
+  browsers of their own only on the GPU, where the stale tiles are.
 - **F4c.3. How the sweep runs, and what it costs.** Each route is loaded
   once per width in a fresh context, left 2.5 s as `measure.js` does,
   then measured in each of the four settings in place (the root font
@@ -906,10 +945,17 @@ Numbered by slice, so slices built side by side never collide.
   reported); each later one starts from the top of the page or of the
   open modal sheet, and every scroll is put back after it. Eight pages
   are measured at once (half the machine's threads, 2 to 8;
-  `SWEEP_JOBS`), each in its own context, closed before the next starts.
-  Every screen is screenshotted once for its contrast. On the 31 paths
-  of F4c's tip (930 screens) it takes about 97 s on Chromium alone, about
-  3.1 s a route, and grows linearly with routes. It runs
+  `SWEEP_JOBS`), on the GPU each in a browser of its own (C3.1): the
+  sweep is given one browser and starts the others through the launch
+  helper in the same mode, checks that each names the same renderer, and
+  closes them after. In software mode, which has no GPU raster and whose
+  browsers are not multiplied, they share the one browser. Each page has
+  its own context, closed before the next starts.
+  Every screen is screenshotted three times for its contrast (sentence
+  18), and twice more for each further round of the check it needs. On the 31 paths
+  of F4c's tip (930 screens) it took about 97 s on Chromium alone, about
+  3.1 s a route, and grows linearly with routes; C3's report has the
+  cost before and after C3. It runs
   inside `scripts/check.sh`'s end-to-end step, on the large site with its
   twelve standard looks on. For the inner loop, `SWEEP_ROUTES=looks,look/*`
   runs the test on some routes, and `ui/e2e/sweep/cli.mjs URL --routes …`
@@ -984,10 +1030,21 @@ Numbered by slice, so slices built side by side never collide.
   - **Motion a script drives frame by frame,** which is not an animation.
   - **How much a `clip-path` or a mask hides:** a clip path is reported
     whatever it hides; a mask is not seen at all.
+  - **A picture the GPU gets wrong the same way three times.** The
+    consistency check (sentence 18) catches a picture that lags behind
+    the words, but not a compositor that keeps the same wrong tile under
+    them while they come and go. That was
+    seen only with several pages measured at once in one browser, which
+    the sweep no longer does (C3.1); a browser given to the sweep from
+    elsewhere is not checked for other pages.
   - **A layer drawn over the words that takes no pointer events:** the
     test for something drawn over text hit-tests, so such a layer is not
-    seen as a cover, and its pixels are read as if they were behind the
-    words.
+    seen as a cover. Where it hides the words wholly they show in no
+    picture and the screen is incomplete (sentence 18); where it lets
+    them through, its pixels are read as if they were behind the words.
+  - **A backdrop that changes over time** (an animation, a transition, a
+    script) is read at the moment it is pictured, not at its worst
+    (C3.2).
   - **Text clipped by an ancestor's overflow** rather than its own box.
   - **The contrast of text under an open modal sheet or under something
     drawn over it:** its pixels are not read, and its style estimate is
@@ -1055,9 +1112,97 @@ Numbered by slice, so slices built side by side never collide.
   taken in the default mode.
 - **C2.5. Browsers may run side by side.** One tool holds one browser
   and opens a fresh context per page, at most eight at once (F4c.3); the
+  sweep, on the GPU, holds up to eight browsers with one page each
+  instead (C3.1); the
   end-to-end files each start their own. Nothing serializes sweeps
   across checkouts: on the GPU two at once finish together in about the
   time of one, for about a quarter more CPU than two alone (C2.2).
+- **C3.1. The sweep's pixels: one page per browser, and a consistency
+  check.**
+  On the GPU, F4c's sweep reported low contrast on honest screens, a
+  different set each run (F6's `/kit`: 19, then 16). The cause: with
+  several pages measured at once in one browser, GPU rasterization on
+  ANGLE's GL-EGL backend sometimes leaves a tile showing what that page
+  drew several changes earlier (an earlier text size or scroll, words
+  not yet hidden, a button's fill missing), and keeps it across
+  pictures. The evidence, on a copy of `/kit` as a static page:
+  - One page at a time, or each page in a browser of its own: no wrong
+    reading, and every text passed the check at the first try.
+  - Two or three pages in one browser: 27 to 55 wrong readings a run.
+    The pictures show a band 256 px tall (one row of tiles) holding the
+    page's earlier layout. Pictured again at once, after two frames and
+    after 500 ms, the same band.
+  - The same, with GPU rasterization turned off by its switch
+    or on ANGLE's Vulkan backend: none. Partial raster off, or
+    out-of-process raster off: as many as before. So it lies in GPU
+    raster (or in capturing it) on GL-EGL, and was seen only with pages
+    sharing one browser. Which part of Chromium, ANGLE or the driver is
+    at fault was not found.
+  - The pages it was seen on all had a running animation (it never
+    showed under reduced motion; `/kit`'s spinners, the gallery's) and
+    inline SVG icons (with the icons removed, none). Those are the
+    conditions observed, not shown to be the only ones.
+  - Pictures taken in sequence cannot catch it: the stuck tile showed
+    the same wrong content in the hidden pictures before and after a
+    sentinel that was drawn correctly over all of it (the sentinel was
+    C3's first check, since replaced; C3.2).
+
+  So the sweep does two things. It never shares a browser between pages
+  measured at once on the GPU: that removes the one condition the fault
+  was seen under, which the evidence supports but does not prove is the
+  only one. And it reads a text's pixels only from pictures that pass a
+  consistency check (F4c.2, sentence 18), so a picture that lags or
+  keeps an older state is reported incomplete, not read; a fault that
+  repeats the same wrong tile in every picture passes the check, and the
+  separate browsers are what keeps that one away. The check uses the
+  words themselves, shown and hidden, since C3.2 allows no other change.
+  The GL flags and the
+  backend are C2's and unchanged. In software mode, which has no GPU
+  raster and was never wrong here, the pages still share one browser;
+  the check is the same in both modes. Not changed here: `shots.sh` still takes several
+  pages at once in one browser, and its pictures may show the same stale
+  tiles on the GPU.
+- **C3.2. The sweep never changes what a page is showing in order to
+  measure it.** Hiding the words to read what is behind them is the one
+  change allowed, and it starts, ends, pauses, resumes or restarts no
+  transition or animation, whatever state each is in: running, paused,
+  delayed, finished, endless, or stopped by reduced motion. C3's first
+  answer paused animations and turned transitions off for its pictures,
+  which ended a transition the page was showing midway and read the
+  backdrop it was heading for (reviews 1 and 2). Hiding the words does
+  change one more thing: whatever the page draws in their `color` (the
+  limit below). Now:
+  - The words' color is overridden (`!important`), which hides an
+    animation of it without touching the animation.
+  - While the texts are marked, their elements' transition durations
+    and delays are 0 s, so hiding or showing the words starts no
+    transition. A duration changes no transition already running, which
+    keeps its own timing. The words are shown again before the
+    durations go back, so that starts none either.
+  - A transition of the words' own color (or fill, shadow or stroke)
+    would be ended by hiding them, so then nothing is changed: the
+    screen is incomplete, judged from styles.
+  - Nothing is held still, so the check uses the words: hidden, shown,
+    hidden (F4c.2, sentence 18). A moving backdrop is read as it stood
+    in the last picture.
+
+  `ui/e2e/sweep-motion.test.mjs` is the test of the rule: for each state,
+  white words that are low only because of what the transition or
+  animation is showing must be reported, and dark ones must not, at 390
+  and 1440 px with and without reduced motion; every animation on the
+  page must be the same object, in the same state, before and after (a
+  paused one at the same time, a running one with the same start). It
+  fails on C3's first answer.
+
+  **The limit (C3 review 3).** The words are hidden by making their
+  `color` transparent (F4c's way, unchanged by C3). That changes anything
+  else drawn in the words' `color`: a background, border, outline, fill or
+  stroke set to `currentColor` on the marked element or inside it. So a
+  backdrop that depends on `currentColor` is misread: it is read with
+  that part gone, so a screen can pass with real low contrast. For such an
+  element the sweep's contrast reading is not evidence; the reviewer
+  judges it by eye or from styles. "Changes nothing but the words" means
+  nothing but the words' `color` and what is drawn in it.
 - **F3b.1. One socket per screen, state and frames on it.** A screen's
   connection is its session (`POST /api/ui/v1/sessions`) and one
   WebSocket (`/api/ui/v1/ws?session=S`): state as text, frames as binary,
@@ -1698,7 +1843,13 @@ Numbered by slice, so slices built side by side never collide.
      has passed, or the command refuses, nothing changes: not a dimmer,
      not a look. Another hand (the API, a WLED device, a timer) writes
      either before the transaction or after it, never inside it.
-  4. **Record.** The hub publishes; then, still under the command lock,
+  4. **Record.** What is recorded is prepared inside the transaction,
+     before the commit (the undo list on a copy, the reply's undo text), so
+     a failure there changes nothing. After the commit nothing can fail
+     the command: each stage (publish, version, undo, reply) is protected
+     on its own, and recording the id is an assignment, so a command that
+     changed the house is always recorded as done and its id never runs
+     again. The hub publishes; then, still under the command lock,
      the session records the command's id with its reply, the seq of
      each value it set, and its inverses in its undo, all from the same
      result. Listeners (the history, the hub, the WLED devices) are told
@@ -1723,7 +1874,11 @@ Numbered by slice, so slices built side by side never collide.
   neither as the step left it nor as it was) is a conflict, judged by the
   value alone, never by who changed the look last (this screen changing
   another value later hides nothing); for a look the step put on, its
-  values as this screen left them, not another hand's in between. A
+  values as this screen left them, not another hand's in between; and a
+  look someone else put back on or changed last is a question before undo
+  takes it off. A group that took a look off and finds it on again (the
+  API's undo put it back) goes on from it as put back, contested. A
+  command that changed nothing adds no step. A
   value someone else set between two of a group's commands is contested
   (the group's next command finds it changed), and undo asks before
   taking it back past their value, on a look that is on or one the group
@@ -1845,14 +2000,37 @@ Numbered by slice, so slices built side by side never collide.
   reload, and a reload takes the stack's lock, so they are the one
   change made outside `App.Change`: they run in the same command
   transaction (`ui.do`, its lock, admission and record), and
-  `SetSavedLook` checks the command's deadline under the library's lock,
-  after the file is read and the new version checked, just before the
-  write (review 1, R2). A refused or late one writes nothing and records
-  nothing. `TestEveryNewCommandIsRefusedWhenLate` holds every new command
-  past its deadline at each point it can block, and
-  `TestEveryRefusalChangesNothing` runs each into each of its refusals,
-  comparing the whole session, house, library files and history. With no data
-  folder they answer `no_data`.
+  `app.SetSavedLook` orders the change as the transaction does (review 2,
+  R2). First everything that reads, waits or can fail: the saved file
+  read under the library's lock, the new version checked, the whole
+  reload built from the new file without using it (`config.LoadOver`),
+  and both files (`presets.saved.yaml` and `library.json`) staged beside
+  the old ones, written and synced (`storage.Stage`). Then the command's
+  deadline. Then one rename puts `presets.saved.yaml` in place, which is
+  the moment the change is made, `library.json` follows, and the reload
+  is put in use, which reads nothing and cannot fail. A refused, late or
+  failed command has written nothing. A write that reports an error once
+  it is in place (a folder that can't be synced, or any store whose file
+  reads back as written, `storage.Landed`) is a change made: it is
+  published, with the looks on the house kept, never left for a later
+  reload to apply (review 2, R5; `writeConfig` treats the older paths the
+  same way). Tests, and what they cover:
+  `TestEveryNewCommandIsRefusedWhenLate` holds each of the 14 new
+  commands, in one world and with one successful set of fields, past its
+  deadline at each point it can block (after admission, waiting for the
+  house's locks or the library's, just before the house commit, at the
+  saved file's last read, inside the staging of each file, while the
+  reload is built): 63 cases, each refused and leaving the world as it
+  was. `TestEveryRefusalChangesNothing` runs 57 refusals, every refusal
+  this package's code has but `no_data` (a server with no data folder),
+  and compares a snapshot of the session (try-on, undo items, applied
+  seqs, remembered ids), the house and its version, the dimmers, both
+  library files, the history and the library. It is not every byte of
+  the server: the frames, for one, are R3's test.
+  `TestARefusalLeavesNothingBehind` runs each of those refusals in one
+  world and not in its twin, then both through another screen's library
+  change, a reconnect, a Put on and a restart, and expects the same
+  lights, library and screens.
 - **F5c.2. A look from the config files** (decision O4). The config
   files are never written. Changing such a look (save over it, rename)
   saves the app's version in its place, which the `looks` topic marks

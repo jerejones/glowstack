@@ -37,7 +37,7 @@ type undoLook struct {
 // publishUndo copies the session's undo for its mine topic. The command
 // lock is held.
 func (u *ui) publishUndo(s *session) {
-	v := &undoView{text: u.undoText(s)}
+	v := &undoView{text: u.stepsText(s.steps)}
 	if step := s.lastStep(); step != nil {
 		for _, it := range step.items {
 			if it.dimmer == nil && it.after != nil {

@@ -77,6 +77,7 @@ export const THRESHOLDS = Object.freeze({
   overlapShare: 0.25, //     and the share of the smaller box it must cover
   readyStableMs: 300, //     ms a page's structure must hold still before it is first measured
   readyCapMs: 8000, //       ms the sweep waits for that before reporting the screen incomplete
+  checkRounds: 3, //         rounds of pictures before a text's pixels count as inconsistent and its screen incomplete
   // where across a text's box to look for something painted behind it
   behindPoints: Object.freeze([Object.freeze([0.5, 0.5]), Object.freeze([0.1, 0.5]), Object.freeze([0.9, 0.5])]),
 });
@@ -472,19 +473,53 @@ export function focusState() {
 }
 
 /**
- * hideTexts runs in the page: it makes every marked text, and everything
- * in them, transparent, and returns the fragments each one's own words
- * cover (null for one off the window), so one screenshot of the window is
- * what is behind all of them. With the page shrunk by a touch browser to
- * fit (a sideways finding already) the screenshot's pixels no longer line
- * up with the page's, and it returns { shrunk: true } instead.
+ * The rule for measuring contrast (C3.2): the sweep never changes what a
+ * page is showing in order to measure it. Hiding the marked words to read
+ * what is behind them is the one change, and it starts, ends, pauses,
+ * resumes or restarts no transition or animation, whatever state each is
+ * in. The words' color is overridden (an override hides an animation of
+ * it without touching the animation), and the marked elements' transition
+ * durations are 0 s while they are marked, so hiding or showing the words
+ * starts no transition; a duration changes no transition already running.
+ * A transition running or paused on the words' own color cannot be hidden
+ * without ending it: then nothing is changed (markTexts says so).
+ *
+ * The limit (C3 review 3): the words are hidden by making their color
+ * transparent, which also changes anything drawn in that color, such as a
+ * background, border, fill or stroke set to currentColor on the marked
+ * element or inside it. A backdrop that depends on currentColor is read
+ * as it is with the words hidden, not as it is shown, so it is misread,
+ * and the contrast reading is not evidence for such an element.
  */
-export function hideTexts() {
+/**
+ * markTexts runs in the page, after inspect() marked the texts. It returns
+ * the fragments each one's own words cover (null for one off the window),
+ * so one screenshot of the window, with all of them hidden, is what is
+ * behind all of them, and makes their transitions instant. With the page
+ * shrunk by a touch browser to fit (a sideways finding already) the
+ * screenshot's pixels no longer line up with the page's, and it returns
+ * { shrunk: true } instead. Where a transition is running, paused or
+ * waiting on a property hiding the words changes (their color, fill,
+ * shadow or stroke), it changes nothing and returns { moving: [what, …] }:
+ * the screen is reported incomplete (C3.2).
+ */
+export function markTexts() {
   if (window.visualViewport && visualViewport.scale < 1) return { shrunk: true };
-  const style = document.createElement('style');
-  style.id = 'sweep-hide';
-  style.textContent = '[data-sweep-behind], [data-sweep-behind] * { color: transparent !important; -webkit-text-fill-color: transparent !important; text-shadow: none !important; -webkit-text-stroke: 0 !important; transition: none !important; }';
-  document.head.append(style);
+  const hiding = /^(all|color|-webkit-text-fill-color|text-shadow|-webkit-text-stroke(-color|-width)?)$/;
+  const marked = (e) => !!e && e.nodeType === 1 && !!e.closest('[data-sweep-behind]');
+  const moving = [];
+  for (const a of document.getAnimations()) {
+    if (typeof CSSTransition === 'undefined' || !(a instanceof CSSTransition) || a.playState === 'finished' || a.playState === 'idle') continue;
+    const target = a.effect?.target;
+    if (!marked(target) || !hiding.test(a.transitionProperty)) continue;
+    const cls = typeof target.className === 'string' && target.className.trim() ? '.' + target.className.trim().split(/\s+/)[0] : '';
+    moving.push(`${target.tagName.toLowerCase()}${target.id ? '#' + target.id : ''}${cls} (${a.transitionProperty}, ${a.playState})`);
+  }
+  if (moving.length) return { moving };
+  const still = document.createElement('style');
+  still.id = 'sweep-still';
+  still.textContent = '[data-sweep-behind], [data-sweep-behind] *, [data-sweep-behind]::before, [data-sweep-behind]::after, [data-sweep-behind] *::before, [data-sweep-behind] *::after { transition-duration: 0s !important; transition-delay: 0s !important; }';
+  document.head.append(still);
   // Each text's own fragments: one rectangle per line of each of its own
   // text nodes, never one box around them all, so a child element between
   // two of its runs (an inline span with its own background) and the gaps
@@ -498,8 +533,10 @@ export function hideTexts() {
     let l = Math.ceil(x0), t = Math.ceil(y0), r = Math.floor(x1), b = Math.floor(y1);
     if (r <= l) { l = Math.floor((x0 + x1) / 2); r = l + 1; }
     if (b <= t) { t = Math.floor((y0 + y1) / 2); b = t + 1; }
+    // cut: the window's edge cuts this line, so its words may not show.
+    const cut = l < 0 || t < 0 || r > vv.width || b > vv.height;
     l = Math.max(0, l); t = Math.max(0, t); r = Math.min(vv.width, r); b = Math.min(vv.height, b);
-    return r > l && b > t ? { x: l, y: t, width: r - l, height: b - t } : null;
+    return r > l && b > t ? { x: l, y: t, width: r - l, height: b - t, cut } : null;
   };
   // A fixed or sticky bar (the tab bar) is drawn over words that scroll
   // under it: what is behind words there is the bar, not their own
@@ -539,45 +576,97 @@ export function hideTexts() {
   return { rects, any: Object.values(rects).some(Boolean), width: vv.width, height: vv.height };
 }
 
-/** showTexts runs in the page: it undoes hideTexts and removes every mark. */
+/**
+ * hideTexts runs in the page: with hide, every marked text, and everything
+ * in it, is made transparent; without, it is shown again. Either way the
+ * style is worked out at once, while the marked elements' transitions are
+ * still instant, so neither change starts a transition (C3.2).
+ */
+export function hideTexts(hide) {
+  let style = document.getElementById('sweep-hide');
+  if (hide && !style) {
+    style = document.createElement('style');
+    style.id = 'sweep-hide';
+    style.textContent = `[data-sweep-behind], [data-sweep-behind] * { color: transparent !important; -webkit-text-fill-color: transparent !important; text-shadow: none !important; -webkit-text-stroke: 0 !important; }`;
+    document.head.append(style);
+  } else if (!hide) style?.remove();
+  for (const e of document.querySelectorAll('[data-sweep-behind]')) getComputedStyle(e).color;
+}
+
+/**
+ * showTexts runs in the page: it shows the words, then (with their style
+ * worked out) lets their transitions take their own durations again, and
+ * removes every mark. Nothing it does starts a transition.
+ */
 export function showTexts() {
   document.getElementById('sweep-hide')?.remove();
+  for (const e of document.querySelectorAll('[data-sweep-behind]')) getComputedStyle(e).color;
+  document.getElementById('sweep-still')?.remove();
+  for (const e of document.querySelectorAll('[data-sweep-behind]')) getComputedStyle(e).transitionDuration;
   for (const e of document.querySelectorAll('[data-sweep-behind]')) e.removeAttribute('data-sweep-behind');
 }
 
 /**
- * worstBehind runs in the page: given a PNG of the visible window with the
- * marked texts hidden (base64), the window's size in CSS pixels, and each
- * text's fragments in it and its color, it returns for each the lowest contrast the text
- * has over any pixel in its rectangle, and that pixel.
+ * checkBehind runs in the page. It is given three PNGs of the visible
+ * window, taken in this order: before (the marked words hidden), shown
+ * (the page as it is) and after (hidden again); the window's size in CSS
+ * pixels; and each text's fragments and color. A screenshot can show a
+ * picture older than the last change made to the page: on the GPU a tile
+ * can show what it held before (docs/architecture.md, C3.1). So a text is
+ * read only where the pictures followed both changes: shown differs from
+ * before and from after somewhere under its words (the words appeared,
+ * then went). It is a consistency check, not a guarantee: a fault that
+ * keeps the same wrong tile under the words while the words themselves
+ * come and go passes it; C3.1 says where that was seen and how the sweep
+ * avoids it. Words that never showed in any of the three (drawn in their
+ * backdrop's own color, or stuck pictures) are returned as unseen, with
+ * the reading, which the caller uses only to report them low. The page is
+ * not held still for the pictures (C3.2), so after is read as the page was
+ * at that moment. For each text it returns { consistent: false, why },
+ * { consistent: false, unseen: true, ratio, … }, or the lowest contrast
+ * its color has over any pixel of after in its fragments, and that pixel.
  */
-export async function worstBehind({ png, width, height, items }) {
-  const img = new Image();
-  img.src = 'data:image/png;base64,' + png;
-  await img.decode();
+export async function checkBehind({ before, shown, after, width, height, items }) {
+  const decode = async (png) => {
+    const img = new Image();
+    img.src = 'data:image/png;base64,' + png;
+    await img.decode();
+    const c = new OffscreenCanvas(img.width, img.height);
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(img, 0, 0);
+    return { g, width: img.width, height: img.height };
+  };
+  const [b, s, a] = await Promise.all([before, shown, after].map(decode));
   // A picture that is not the window's shape is not the window: say so, never guess.
-  if (Math.abs(img.width / width - img.height / height) > 0.02) return { wrong: `${img.width} x ${img.height} for a ${Math.round(width)} x ${Math.round(height)} window` };
-  const c = new OffscreenCanvas(img.width, img.height);
-  const g = c.getContext('2d');
-  g.drawImage(img, 0, 0);
-  const k = img.width / width; // device pixels per CSS pixel
+  for (const p of [b, s, a]) if (Math.abs(p.width / width - p.height / height) > 0.02 || p.width !== a.width || p.height !== a.height) return { wrong: `${p.width} x ${p.height} for a ${Math.round(width)} x ${Math.round(height)} window` };
+  const k = a.width / width; // device pixels per CSS pixel
   const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
-  const lum = (r, gg, b) => 0.2126 * f(r) + 0.7152 * f(gg) + 0.0722 * f(b);
+  const lum = (r, gg, bb) => 0.2126 * f(r) + 0.7152 * f(gg) + 0.0722 * f(bb);
   const hex = (v) => Math.round(v).toString(16).padStart(2, '0');
+  const differ = (p, q, i) => p[i] !== q[i] || p[i + 1] !== q[i + 1] || p[i + 2] !== q[i + 2];
   return { seen: items.map(({ rect: frags, fg }) => {
-    let worst = Infinity, at = null;
+    let worst = Infinity, at = null, appeared = false, went = false;
     for (const rect of frags) {
       const x = Math.floor(rect.x * k), y = Math.floor(rect.y * k);
-      const w = Math.max(1, Math.min(img.width - x, Math.round(rect.width * k))), h = Math.max(1, Math.min(img.height - y, Math.round(rect.height * k)));
-      const d = g.getImageData(x, y, w, h).data;
+      const w = Math.max(1, Math.min(a.width - x, Math.round(rect.width * k))), h = Math.max(1, Math.min(a.height - y, Math.round(rect.height * k)));
+      const [db, ds, d] = [b, s, a].map((p) => p.g.getImageData(x, y, w, h).data);
       for (let i = 0; i < d.length; i += 4) {
-        const r = fg.r * fg.a + d[i] * (1 - fg.a), gg = fg.g * fg.a + d[i + 1] * (1 - fg.a), b = fg.b * fg.a + d[i + 2] * (1 - fg.a);
-        const l1 = lum(r, gg, b), l2 = lum(d[i], d[i + 1], d[i + 2]);
+        if (differ(db, ds, i)) appeared = true;
+        if (differ(ds, d, i)) went = true;
+        const r = fg.r * fg.a + d[i] * (1 - fg.a), gg = fg.g * fg.a + d[i + 1] * (1 - fg.a), bb = fg.b * fg.a + d[i + 2] * (1 - fg.a);
+        const l1 = lum(r, gg, bb), l2 = lum(d[i], d[i + 1], d[i + 2]);
         const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
         if (ratio < worst) { worst = ratio; at = [d[i], d[i + 1], d[i + 2]]; }
       }
     }
+    if (!at) return null;
     // The ratio is returned whole: the caller compares, then rounds to show it.
-    return at ? { ratio: worst, on: '#' + at.map(hex).join(''), color: '#' + [fg.r, fg.g, fg.b].map(hex).join('') } : null;
+    const read = { ratio: worst, on: '#' + at.map(hex).join(''), color: '#' + [fg.r, fg.g, fg.b].map(hex).join('') };
+    if (appeared && went) return { consistent: true, ...read };
+    // Words that never showed in any picture are drawn in their backdrop's
+    // own color, or the pictures are stuck: unseen, the caller reads the
+    // last picture only to report it low, never to pass it.
+    if (!appeared && !went) return { consistent: false, unseen: true, ...read };
+    return { consistent: false, why: !appeared ? 'the words did not appear in the picture of them shown' : 'the words did not go in the picture of them hidden' };
   }) };
 }

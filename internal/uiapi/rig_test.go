@@ -46,6 +46,7 @@ type rig struct {
 	wled  map[string]string           // zone → device address
 	log   *logRecorder
 	stop  func()
+	data  string // its data folder, which a restart keeps
 }
 
 type rigOptions struct {
@@ -72,7 +73,7 @@ func newRig(t *testing.T, o rigOptions) *rig {
 		o.data = t.TempDir()
 		copyTree(t, filepath.Join(dir, "data"), o.data)
 	}
-	r := &rig{t: t, log: &logRecorder{}, wled: map[string]string{}}
+	r := &rig{t: t, log: &logRecorder{}, wled: map[string]string{}, data: o.data}
 	srv := httpserver.New("127.0.0.1:0", api.Mount, mapview.Mount(mapview.Options{}), Mount(Options{Practice: true}))
 	services := []app.Service{srv.Service()}
 	if o.wled {
