@@ -96,6 +96,29 @@ export interface CheckReply {
   deadline: number;
 }
 
+export interface CommandRequest {
+  session?: string;
+  epoch?: number;
+  fresh?: Freshness;
+  seq?: number;
+  id?: string;
+  group?: string;
+  confirm?: boolean;
+}
+
+export interface CommandReply {
+  v: number;
+  text: string;
+  ids: string[] | null;
+  skipped?: boolean;
+  undo: string | null;
+}
+
+export interface DimmerSet {
+  zone: string;
+  level: number;
+}
+
 export interface WatchMessage {
   type: 'watch';
   topics: string[] | null;

@@ -215,8 +215,8 @@ func (a *App) OnBrightness(fn func(BrightnessEvent)) {
 }
 
 // setLevelLocked sets one dimmer's level with lv.mu held, and returns the
-// change to tell, or nil when the level was already that.
-func (a *App) setLevelLocked(by journal.By, zone string, to float64) *BrightnessEvent {
+// level it had and the change to tell, nil when it already had that level.
+func (a *App) setLevelLocked(by journal.By, zone string, to float64) (float64, *BrightnessEvent) {
 	lv := &a.levels
 	from := lv.master
 	if zone != "" {
@@ -235,14 +235,14 @@ func (a *App) setLevelLocked(by journal.By, zone string, to float64) *Brightness
 	}
 	lv.version++
 	if from == to {
-		return nil
+		return from, nil
 	}
 	if to == 0 && from > 0 {
 		lv.lit[zone] = from
 	}
 	ev := &BrightnessEvent{By: by, At: a.Clock.Now(), Zone: zone, From: from, To: to}
 	lv.setters[zone] = Setter{By: by, At: ev.At, Level: to}
-	return ev
+	return from, ev
 }
 
 // levelsSet unlocks lv.mu after changes made with it held, saves, and
@@ -320,7 +320,8 @@ func (a *App) Brightness() Brightness {
 // SetMaster sets the global master brightness (the whole-house dimmer),
 // 0–1, as by.
 func (a *App) SetMaster(by journal.By, v float64) error {
-	return a.SetDimmers(by, []DimmerChange{{Level: v}}, nil)
+	_, err := a.SetDimmers(by, []DimmerChange{{Level: v}}, nil)
+	return err
 }
 
 // SetZoneBrightness sets a zone's brightness (its WLED device's `bri`),
@@ -329,7 +330,8 @@ func (a *App) SetZoneBrightness(by journal.By, zone string, v float64) error {
 	if zone == "" {
 		return fmt.Errorf("no zone %q", zone)
 	}
-	return a.SetDimmers(by, []DimmerChange{{Zone: zone, Level: v}}, nil)
+	_, err := a.SetDimmers(by, []DimmerChange{{Zone: zone, Level: v}}, nil)
+	return err
 }
 
 // DimmerChange is one dimmer to set: a zone, or the whole house ("").
@@ -343,30 +345,31 @@ type DimmerChange struct {
 // with the dimmers' lock held, at the moment the levels change, so a
 // command whose deadline passed while it waited for the lock changes
 // nothing (decision F3b.10). Each dimmer that changed is told to the
-// listeners as its own change.
-func (a *App) SetDimmers(by journal.By, changes []DimmerChange, guard func() error) error {
+// listeners as its own change. It returns the level each had before.
+func (a *App) SetDimmers(by journal.By, changes []DimmerChange, guard func() error) (from []float64, err error) {
 	cfg := a.Current().Config
 	for _, c := range changes {
 		if err := validLevel(c.Level); err != nil {
-			return err
+			return nil, err
 		}
 		if c.Zone != "" && !hasZone(cfg, c.Zone) {
-			return fmt.Errorf("no zone %q", c.Zone)
+			return nil, fmt.Errorf("no zone %q", c.Zone)
 		}
 	}
 	a.levels.mu.Lock()
 	if guard != nil {
 		if err := guard(); err != nil {
 			a.levels.mu.Unlock()
-			return err
+			return nil, err
 		}
 	}
+	from = make([]float64, len(changes))
 	evs := make([]*BrightnessEvent, len(changes))
 	for i, c := range changes {
-		evs[i] = a.setLevelLocked(by, c.Zone, c.Level)
+		from[i], evs[i] = a.setLevelLocked(by, c.Zone, c.Level)
 	}
 	a.levelsSet(evs...)
-	return nil
+	return from, nil
 }
 
 // LastLit is the level a dimmer (a zone, or "" for the whole house) had

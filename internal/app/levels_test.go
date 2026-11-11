@@ -31,15 +31,15 @@ func TestSetDimmersIsAllOrNone(t *testing.T) {
 		{[]DimmerChange{{Zone: zone, Level: 0.5}, {Zone: "nowhere", Level: 0.5}}, nil},
 		{[]DimmerChange{{Zone: zone, Level: 0.5}, {Level: 0.5}}, func() error { return late }},
 	} {
-		if err := a.SetDimmers(journal.API, bad.changes, bad.guard); err == nil {
+		if _, err := a.SetDimmers(journal.API, bad.changes, bad.guard); err == nil {
 			t.Errorf("%v: no error", bad.changes)
 		}
 	}
 	if b := a.Brightness(); b.Master != 1 || b.Zones[zone] != 1 || len(told) != 0 {
 		t.Fatalf("after refused sets: %+v, told %v", b, told)
 	}
-	if err := a.SetDimmers(journal.API, []DimmerChange{{Zone: zone, Level: 0.5}, {Level: 0.25}}, func() error { return nil }); err != nil {
-		t.Fatal(err)
+	if from, err := a.SetDimmers(journal.API, []DimmerChange{{Zone: zone, Level: 0.5}, {Level: 0.25}}, func() error { return nil }); err != nil || from[0] != 1 || from[1] != 1 {
+		t.Fatal(from, err)
 	}
 	if b := a.Brightness(); b.Master != 0.25 || b.Zones[zone] != 0.5 || len(told) != 2 {
 		t.Errorf("after the set: %+v, told %v", b, told)

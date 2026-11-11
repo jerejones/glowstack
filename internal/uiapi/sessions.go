@@ -55,14 +55,21 @@ type session struct {
 	bind sync.Mutex
 
 	// The command gate: replies remembered by id (oldest first in ids),
-	// and the last seq applied per object.
+	// the last seq applied per object, and the ids of commands running.
 	replies map[string][]byte
 	ids     []string
 	applied map[string]uint64
+	running map[string]bool
+
+	// tag names the session in the history and state.json: its public
+	// name and the server's instance, never its id (journal.By.Session).
+	tag string
+	// steps is this screen's undo, oldest first (undo.go).
+	steps []*undoStep
 }
 
-// By is who the session is, for journal entries.
-func (s *session) by() journal.By { return journal.Screen(s.id, s.label) }
+// by is who the session is, for journal entries.
+func (s *session) by() journal.By { return journal.Screen(s.tag, s.label) }
 
 // sessions is every session, by id.
 type sessions struct {
@@ -72,10 +79,17 @@ type sessions struct {
 	screens map[string]*session // by public name
 	next    int                 // the last screen number given
 	open    int                 // sockets open
+	// instance tells this server's screen names from an earlier run's,
+	// which restart from s1, in what the history and state.json keep.
+	instance string
+	// anon remembers the ids of commands sent with no session (the
+	// session-less form): only its replies, ids and running are used.
+	anon *session
 }
 
 func newSessions(now func() time.Time) *sessions {
-	return &sessions{now: now, byID: map[string]*session{}, screens: map[string]*session{}}
+	return &sessions{now: now, byID: map[string]*session{}, screens: map[string]*session{}, instance: newBoot(),
+		anon: &session{replies: map[string][]byte{}, running: map[string]bool{}}}
 }
 
 // create makes a new session for a screen of this kind and name.
@@ -96,7 +110,9 @@ func (t *sessions) createLocked(device, name string) *session {
 		lastSeen: t.now(),
 		replies:  map[string][]byte{},
 		applied:  map[string]uint64{},
+		running:  map[string]bool{},
 	}
+	s.tag = s.screen + "@" + t.instance
 	s.label = s.name
 	if s.label == "" {
 		s.number = t.freeNumberLocked(s.device)
@@ -250,13 +266,14 @@ func (t *sessions) connected() []ScreenInfo {
 	return list
 }
 
-// source is the wire form of who made a change. A screen's session id is
-// never sent: it is the screen's public name, if the session is known.
+// source is the wire form of who made a change. A screen is named by its
+// public name, if it is a screen of this server's run that is still known;
+// its session id is never recorded or sent.
 func (t *sessions) source(b journal.By) Source {
 	out := Source{Kind: string(b.Kind), Label: b.Name()}
-	if b.Kind == journal.KindScreen && b.Session != "" {
+	if screen, instance, ok := strings.Cut(b.Session, "@"); b.Kind == journal.KindScreen && ok && instance == t.instance {
 		t.mu.Lock()
-		if s := t.byID[b.Session]; s != nil {
+		if s := t.screens[screen]; s != nil {
 			out.Screen = s.screen
 		}
 		t.mu.Unlock()
@@ -306,6 +323,10 @@ const (
 func (t *sessions) admit(s *session, epoch uint64, id string, f Freshness, now int64) (reply []byte, deadline int64, refused *ErrorDetail) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	return t.admitLocked(s, epoch, id, f, now)
+}
+
+func (t *sessions) admitLocked(s *session, epoch uint64, id string, f Freshness, now int64) (reply []byte, deadline int64, refused *ErrorDetail) {
 	if r, ok := s.replies[id]; ok && id != "" {
 		return r, 0, nil
 	}
@@ -320,6 +341,57 @@ func (t *sessions) admit(s *session, epoch uint64, id string, f Freshness, now i
 		return nil, 0, &errLate
 	}
 	return nil, f.At + commandMaxAge.Milliseconds(), nil
+}
+
+// errBusy refuses a command whose id is already running.
+var errBusy = ErrorDetail{Code: "busy", Text: "That is still being done.", Fix: "Wait a moment, then check the lights."}
+
+// begin is admit for a command about to run, which it then holds by its id
+// until finish: a second request with the same id, while the first runs,
+// is refused as busy rather than run too (admit and remember are two
+// steps). A command with no id is not held, and runs each time.
+func (t *sessions) begin(s *session, epoch uint64, id string, f Freshness, now int64) (reply []byte, deadline int64, refused *ErrorDetail) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if id != "" && s.running[id] {
+		return nil, 0, &errBusy
+	}
+	reply, deadline, refused = t.admitLocked(s, epoch, id, f, now)
+	if reply == nil && refused == nil && id != "" {
+		s.running[id] = true
+	}
+	return reply, deadline, refused
+}
+
+// beginAnon is begin for the session-less form (plan 3.2, "Without a
+// session"), which has no socket, epoch or stamp to check. It must be done
+// within commandMaxAge of arriving (now): a script's request is judged on
+// the hub's clock from when it got here, the only time the hub knows. Its
+// id, if it has one, is remembered as a screen's is.
+func (t *sessions) beginAnon(id string, now int64) (reply []byte, deadline int64, refused *ErrorDetail) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if r, ok := t.anon.replies[id]; ok && id != "" {
+		return r, 0, nil
+	}
+	if id != "" && t.anon.running[id] {
+		return nil, 0, &errBusy
+	}
+	if id != "" {
+		t.anon.running[id] = true
+	}
+	return nil, now + commandMaxAge.Milliseconds(), nil
+}
+
+// finish lets go of a command's id, and remembers its reply if it took
+// effect (reply not nil).
+func (t *sessions) finish(s *session, id string, reply []byte) {
+	t.mu.Lock()
+	delete(s.running, id)
+	t.mu.Unlock()
+	if reply != nil {
+		t.remember(s, id, reply)
+	}
 }
 
 // late reports whether a command stamped f is outside the gate's limits at

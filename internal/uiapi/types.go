@@ -26,6 +26,9 @@ var Wire = []any{
 	Freshness{},
 	CheckRequest{},
 	CheckReply{},
+	CommandRequest{},
+	CommandReply{},
+	DimmerSet{},
 	WatchMessage{},
 	AckMessage{},
 }
@@ -681,6 +684,62 @@ type CheckRequest struct {
 type CheckReply struct {
 	OK       bool  `json:"ok"`
 	Deadline int64 `json:"deadline"`
+}
+
+// CommandRequest is what every POST /api/ui/v1/do/{command} carries, in
+// the same object as the command's own fields (DimmerSet and the others
+// below). The reply is CommandReply, or ErrorReply: "stale" (409) for a
+// command that was not done because it would have been late, or was sent
+// under a socket that is gone; "busy" (409) while the same id is running;
+// "no_session" (404); "bad_request" (400); and each command's own.
+//
+// With a session, the command passes the gate first (decision F3b.10):
+// Epoch is the socket's, and Fresh the stamp read at the press. Without
+// one (a script, glowctl) it is recorded as the API's or the command
+// line's, has no undo, and must be done within 4 s of arriving.
+type CommandRequest struct {
+	Session string     `json:"session,omitempty"`
+	Epoch   uint64     `json:"epoch,omitempty"`
+	Fresh   *Freshness `json:"fresh,omitempty"`
+	// Seq goes up by one per command of a session. A command that sets a
+	// value is not applied if one with a higher Seq already set it.
+	Seq uint64 `json:"seq,omitempty"`
+	// ID names the command: sent again (the person's "Try again"), one
+	// that took effect answers with its first reply and does nothing more.
+	ID string `json:"id,omitempty"`
+	// Group names an undo step: a session's commands with the same group
+	// in a row (the steps of one drag) are one step of its undo.
+	Group string `json:"group,omitempty"`
+	// Confirm is the person's yes to a command that asked first
+	// ("needs_confirm").
+	Confirm bool `json:"confirm,omitempty"`
+}
+
+// CommandReply is what a command that took effect answers, the same again
+// to its id.
+type CommandReply struct {
+	// V is the state version that holds its effect: the screen's change
+	// is pending until its store's v is at least this.
+	V uint64 `json:"v"`
+	// Text says what was done: "Phone 1 set Porch to 40%".
+	Text string `json:"text"`
+	// IDs are the looks or dimmers (zone ids, "" for the whole house) it
+	// changed.
+	IDs []string `json:"ids"`
+	// Skipped is set when the value it set was already overtaken by one
+	// from a later command of the session (Seq), so nothing changed.
+	Skipped bool `json:"skipped,omitempty"`
+	// Undo is what this screen's Undo would now take back, as the button
+	// says it ("Set Porch back to 60%"); null when there is nothing, and
+	// always without a session.
+	Undo *string `json:"undo"`
+}
+
+// DimmerSet is dimmer.set: set the whole house's dimmer (Zone "") or a
+// zone's to Level, 0 to 1. It sets a value, so it obeys Seq.
+type DimmerSet struct {
+	Zone  string  `json:"zone"`
+	Level float64 `json:"level"`
 }
 
 // WatchMessage is what the client sends to choose its topics and frames.
