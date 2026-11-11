@@ -223,6 +223,7 @@ export function Panel({ subject, site, tryon, onHouse, context, onDiscard, onClo
       <div className={styles.scroll}>
         {body ?? (
           <>
+            {cannot && <p className={cx(text.m, styles.line, styles.cannot)}>{cannot}</p>}
             <div className={styles.group}>
               <HeldValue server={Math.round(edit.brightness * 100)}>
                 {(h) => (
@@ -280,7 +281,6 @@ export function Panel({ subject, site, tryon, onHouse, context, onDiscard, onClo
           <p className={cx(text.m, styles.line)}>{WORDS.triedFirst}</p>
         ) : (
           <>
-            {cannot && <p className={cx(text.m, styles.line)}>{cannot}</p>}
             {put.kind === 'checking' && (
               <Notice tone="bad" live>
                 <strong>{WORDS.couldNotConfirm(put.name)}</strong> {WORDS.checkingKept}

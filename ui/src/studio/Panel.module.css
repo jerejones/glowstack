@@ -104,6 +104,10 @@
   color: var(--t2);
 }
 
+.cannot {
+  padding-top: var(--space-10);
+}
+
 .error {
   margin: var(--space-6) 18px 0;
   color: var(--bad);

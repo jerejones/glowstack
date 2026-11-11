@@ -20,12 +20,14 @@
 // Every wait is for a condition.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { busy, chrome, playwright, startGlowstack } from './harness.mjs';
+import { execFileSync } from 'node:child_process';
+import { busy, chrome, glowctlBin, playwright, startGlowstack } from './harness.mjs';
 
 const pw = playwright();
 const skip = pw ? false : 'PLAYWRIGHT is not set';
 
 let gs, browser, site;
+const ctl = (...args) => execFileSync(glowctlBin(), ['--server', gs.url, ...args], { stdio: ['ignore', 'ignore', 'inherit'] });
 const layers = async () => (await (await fetch(gs.url + '/api/v1/layers')).json()).layers;
 const until = async (fn, what, ms = 20_000) => {
   const end = Date.now() + ms;
@@ -216,6 +218,52 @@ test('keys typed in a field of the settings panel never reach the house; Escape 
   await page.keyboard.press('Escape');
   await until(async () => !(await waiting(page)), 'Escape dropped both');
   assert.deepEqual((await layers()).map((l) => [l.id, l.params?.brightness]), before.map((l) => [l.id, l.params?.brightness]), 'the house never changed');
+  await ctx.close();
+});
+
+test('a look dropped on the house is tried on at the place it was dropped on', { skip }, async () => {
+  const { ctx, page } = await desk();
+  await page.waitForFunction(() => window.glowstack.house()?.state === 'drawn');
+  // Find a point on a strip, from the renderer's own pick.
+  const box = await page.locator('[data-house] canvas').boundingBox();
+  const target = await page.evaluate(([w, h]) => {
+    for (let y = 8; y < h; y += 6) for (let x = 8; x < w; x += 6) {
+      const p = window.glowstack.house().pick(x, y);
+      if (p && p.strip !== null) return { x, y, strip: p.strip };
+    }
+    return null;
+  }, [box.width, box.height]);
+  assert.ok(target, 'a strip on screen');
+  const strip = site.strips[target.strip];
+  const want = strip.ladder.find((r) => !r.strip)?.place ?? strip.place;
+  await page.locator('[data-look="quiet-blue"]').dragTo(page.locator('[data-house] canvas'), { targetPosition: { x: target.x, y: target.y } });
+  await until(async () => (await mine(page))?.tryon?.looks?.[0]?.place?.targets?.[0]?.id === want, `tried on at ${want}`);
+  assert.equal((await mine(page)).tryon.looks[0].look, 'quiet-blue');
+  await discard(page);
+  await ctx.close();
+});
+
+test('E1 from a dark house, from a link: the amber line says what the raise sets; raise, then Enter', { skip }, async () => {
+  ctl('rm', '--all');
+  for (const z of site.zones) ctl('bri', z.id, '0');
+  await until(async () => (await layers()).length === 0, 'the house is dark');
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  // A link that starts a try-on (plan decision 8) works at a desk too.
+  await page.goto(gs.url + '/v2/try?look=quiet-blue&on=shed-ridge');
+  await live(page);
+  await page.waitForSelector('[data-panel="settings"]');
+  await page.getByText("Shed is at 0% now, so this won't show.", { exact: false }).waitFor();
+  assert.equal(await page.getByText(/also lights/i).count(), 0, 'nothing says what will light');
+  await page.getByRole('button', { name: /^Raise Shed to \d+%$/ }).click();
+  await page.getByText('Shed is at 0% now', { exact: false }).waitFor({ state: 'detached', timeout: 15_000 });
+  await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+  await until(async () => {
+    if ((await layers()).length === 1) return true;
+    await page.keyboard.press('Enter');
+    return (await layers()).length === 1;
+  }, 'Enter put it on');
+  assert.equal((await layers())[0].preset, 'quiet-blue');
   await ctx.close();
 });
 

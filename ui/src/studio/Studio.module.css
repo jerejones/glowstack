@@ -121,6 +121,16 @@
   bottom: var(--space-14);
 }
 
+/* Narrower, the key sits under the house: the chip goes to the top right, clear of it. */
+@media (max-width: 1279.98px) {
+  .holdRow {
+    top: var(--space-14);
+    right: var(--space-14);
+    bottom: auto;
+    left: auto;
+  }
+}
+
 .startError {
   position: absolute;
   z-index: 3;
