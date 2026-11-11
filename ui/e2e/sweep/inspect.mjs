@@ -77,6 +77,8 @@ export const THRESHOLDS = Object.freeze({
   overlapShare: 0.25, //     and the share of the smaller box it must cover
   readyStableMs: 300, //     ms a page's structure must hold still before it is first measured
   readyCapMs: 8000, //       ms the sweep waits for that before reporting the screen incomplete
+  shadowReach: 64, //        px a box shadow is taken to reach beyond its box, when deciding what paints under words
+  exactSlack: 1, //          channel steps a backdrop's pixels may differ from its styles by (rounding), when judging from styles
   checkRounds: 3, //         rounds of pictures before a text's pixels count as inconsistent and its screen incomplete
   // where across a text's box to look for something painted behind it
   behindPoints: Object.freeze([Object.freeze([0.5, 0.5]), Object.freeze([0.1, 0.5]), Object.freeze([0.9, 0.5])]),
@@ -370,6 +372,72 @@ export function inspect({ minTarget, viewport, T }) {
     return cover;
   };
 
+  // The sweep's own: whether a text's backdrop is decided by its styles
+  // alone, exactly, so its pixels need not be read (sweep.mjs reads only
+  // the others). It is, when everything painted under its words is its
+  // ancestors' backgrounds down to an opaque one, solid colors laid over
+  // each other: no image, gradient, mask, filter, blend, transparency, inset
+  // shadow, border reaching the words, painting pseudo-element or running
+  // animation on that chain or above it, and no other element that paints
+  // (a background, a border, a shadow, an outline, a canvas, an image, an
+  // svg, a native control, a list marker, a pseudo-element) over any part
+  // of the words, a layer that takes no pointer events included. Then the
+  // picture under the words is one color, the one the styles give.
+  // SWEEP_VERIFY_STYLES=1 in sweep.mjs reads their pixels too, and fails on
+  // any text where the two disagree.
+  const solidBg = (cs) => { const c = resolve(cs.backgroundColor); return c && c.a > 0 ? c : null; };
+  const pseudoPaints = (n) => ['::before', '::after'].some((w) => {
+    const ps = getComputedStyle(n, w);
+    if (ps.content === 'none' || ps.content === 'normal') return false;
+    return ps.backgroundImage !== 'none' || !!solidBg(ps) || ps.boxShadow !== 'none' || ['Top', 'Right', 'Bottom', 'Left'].some((k) => parseFloat(ps[`border${k}Width`]) > 0) || (ps.outlineStyle !== 'none' && parseFloat(ps.outlineWidth) > 0);
+  });
+  const PAINTS_ITSELF = /^(CANVAS|IMG|VIDEO|svg|IFRAME|OBJECT|EMBED|INPUT|SELECT|TEXTAREA|PROGRESS|METER)$/;
+  const paints = (n, cs) =>
+    PAINTS_ITSELF.test(n.tagName) || cs.display === 'list-item' || cs.backgroundImage !== 'none' || !!solidBg(cs) || cs.boxShadow !== 'none' ||
+    ['Top', 'Right', 'Bottom', 'Left'].some((k) => parseFloat(cs[`border${k}Width`]) > 0 && cs[`border${k}Style`] !== 'none') ||
+    (cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) > 0) || pseudoPaints(n);
+  let painters = null; // every element that paints, with its box: worked out once a screen
+  const paintersNow = () => {
+    painters ??= [...document.querySelectorAll('body *')].flatMap((n) => {
+      const cs = getComputedStyle(n);
+      if (cs.visibility === 'hidden' || cs.display === 'none' || !paints(n, cs)) return [];
+      const r = n.getBoundingClientRect();
+      // an outline or a shadow reaches outside the box: count it in, generously
+      const reach = Math.max(0, parseFloat(cs.outlineWidth) || 0) + Math.max(0, parseFloat(cs.outlineOffset) || 0) + (cs.boxShadow !== 'none' ? T.shadowReach : 0);
+      return r.width || r.height || reach ? [{ n, l: r.left - reach, t: r.top - reach, r: r.right + reach, b: r.bottom + reach }] : [];
+    });
+    return painters;
+  };
+  const exactBackdrop = (e) => {
+    const words = textRects(e);
+    if (!words.length) return false;
+    let opaque = false;
+    for (let n = e; n && n.nodeType === 1; n = n.parentElement) {
+      const cs = getComputedStyle(n);
+      if (parseFloat(cs.opacity) < 1 || cs.filter !== 'none' || cs.backdropFilter !== 'none' || cs.mixBlendMode !== 'normal') return false;
+      if ((cs.maskImage && cs.maskImage !== 'none') || (cs.webkitMaskImage && cs.webkitMaskImage !== 'none')) return false; // a fade at a row's edge
+      if (n.getAnimations().some((a) => a.playState === 'running' || a.playState === 'paused')) return false;
+      if (opaque) continue; // above the opaque layer only what changes the whole of it counts
+      if (cs.backgroundImage !== 'none' || /inset/.test(cs.boxShadow) || pseudoPaints(n)) return false;
+      if (cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) > 0 && parseFloat(cs.outlineOffset) < 0) return false;
+      // a border may stand around the words, never under them
+      const bw = ['Top', 'Right', 'Bottom', 'Left'].map((k) => (cs[`border${k}Style`] === 'none' ? 0 : parseFloat(cs[`border${k}Width`]) || 0));
+      if (bw.some((w) => w > 0)) {
+        const r = n.getBoundingClientRect();
+        const inner = { l: r.left + bw[3], t: r.top + bw[0], r: r.right - bw[1], b: r.bottom - bw[2] };
+        if (words.some((w) => w.left < inner.l || w.top < inner.t || w.right > inner.r || w.bottom > inner.b)) return false;
+      }
+      const bg = solidBg(cs);
+      if (bg && bg.a === 1) opaque = true;
+    }
+    if (!opaque) return false;
+    for (const p of paintersNow()) {
+      if (p.n.contains(e)) continue; // an ancestor: its own background is the backdrop, judged above
+      if (words.some((w) => w.left < p.r && w.right > p.l && w.top < p.b && w.bottom > p.t)) return false;
+    }
+    return true;
+  };
+
   const out = {
     clipped: [], contrast: [], contrastUnknown: 0, textChecked: 0, smallText: [], targets: [], unnamed: [], controls: 0,
     faded: [], filtered: [], scaled: [], overlap: [], texts: [], unreadColor: [], motion: [], occluded: [], clipPath: [],
@@ -465,8 +533,13 @@ export function inspect({ minTarget, viewport, T }) {
     // Every text is hidden for the screenshot, so one text's words are never
     // taken for what is behind another's; only the uncovered ones are read.
     const read = !underModal(e) && !coverOf(e);
+    // read, but its backdrop one color its styles give: no picture is needed (exactBackdrop)
+    // and its verdict the same with the backdrop a rounding step nearer the words (T.exactSlack)
+    const near = bg && fg ? { r: bg.r + Math.sign(fg.r - bg.r) * T.exactSlack, g: bg.g + Math.sign(fg.g - bg.g) * T.exactSlack, b: bg.b + Math.sign(fg.b - bg.b) * T.exactSlack, a: 1 } : null;
+    const sure = !!style && !!near && (ratioOf(over(fg, near), near) >= need) === (style.ratio >= need);
+    const exact = read && sure && exactBackdrop(e);
     e.setAttribute('data-sweep-behind', String(out.texts.length));
-    out.texts.push({ ...describe(e), fg: fgAll, need, px: size, read, style });
+    out.texts.push({ ...describe(e), fg: fgAll, need, px: size, read, exact, style });
   }
 
   const controls = 'a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=tab], [role=switch], [role=slider], [role=checkbox], [role=radio], [role=menuitem], [role=option], [role=link], [tabindex]:not([tabindex="-1"])';

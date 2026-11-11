@@ -22,6 +22,11 @@ import { chrome, playwright } from './harness.mjs';
 import { inspect, ready, THRESHOLDS as T } from './sweep/inspect.mjs';
 import { judgeContrast } from './sweep/sweep.mjs';
 
+// Every text's pixels are read here, those whose styles alone decide them
+// too (sweep.mjs, SWEEP_VERIFY_STYLES): what is proved is that reading them
+// changes nothing.
+process.env.SWEEP_VERIFY_STYLES = '1';
+
 const pw = playwright();
 const skip = pw ? false : 'PLAYWRIGHT is not set';
 
