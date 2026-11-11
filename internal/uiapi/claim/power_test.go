@@ -12,7 +12,7 @@ import "testing"
 // of the lights at 0%.
 func TestPowerWordsFollowTheCounts(t *testing.T) {
 	for _, c := range []struct {
-		black, held, of     int
+		black, held, of    int
 		text, title, short string
 	}{
 		{0, 0, 10, "The power limit isn't holding these lights back.", "", ""},

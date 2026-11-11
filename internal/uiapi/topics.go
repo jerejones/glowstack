@@ -172,7 +172,7 @@ func (u *ui) houseDetail() (House, []lookPath) {
 		hl, c := &h.Looks[i], cover[i]
 		lm := win.Look(path.ver, layers[i], c.lights)
 		paths[i] = lookPath{id: hl.ID, name: hl.Name, place: hl.Place.Name, lights: c.lights,
-			rec: lm, brightness: hl.Brightness, strength: hl.SeeThrough.Amount}
+			rec: lm, ver: path.ver, brightness: hl.Brightness, strength: hl.SeeThrough.Amount}
 		// The looks that hide it, top first, from the record: on the
 		// house, or still fading out after being taken off.
 		hl.HiddenBy = []LookName{}

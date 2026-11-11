@@ -134,3 +134,14 @@ func TestAlsoOnIsWhereLooksAre(t *testing.T) {
 		t.Errorf("the porch's look is on the whole house: %q %+v", f.Also, f.AlsoLooks)
 	}
 }
+
+// levelWords at its boundaries: whole, tenths, the smallest steps, and
+// never 0% for a level above 0.
+func TestLevelWords(t *testing.T) {
+	for v, want := range map[float64]string{1: "100%", 0.5: "50%", 0.404: "40.4%", 0.002: "0.2%", 0.00001: "0.001%",
+		0.0000001: "0.00001%", 0.333333: "33.3333%", 0.1 + 0.2: "30%"} {
+		if got := levelWords(v); got != want {
+			t.Errorf("%v: %q, want %q", v, got, want)
+		}
+	}
+}

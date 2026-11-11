@@ -2575,11 +2575,25 @@ and on the house: `About` in `house` and `looks`, built by
     sample (at most half a second), a look or strip reads "not known" for
     that reason (and has no amber line, nor a blocking step), never a
     value carried from before (`TestMeasuredMeansAFrameBehindIt`).
+  - **One decision per answer** (review 8, M1). A `/why` answer is made
+    at one house version: a look's record read at another (the house
+    changed between reading the looks and answering) is set aside, so
+    every part of the answer, the counts, the look step, the routing and
+    the fixes, says "not known" rather than any part using it.
   - **A fix says what it sets** (decision 20). The dimmer fix and
     `dimmer.raise`'s reply name exactly what the press sets ("Raise Porch
-    to 40%") and which other looks are on the dimmers it raises ("Also on
-    Porch: Hearth glow and Quiet blue."), a fact about where they are,
-    never a claim that they will be lit; `also_looks` are those looks.
+    to 40%", "Raise Porch to 0.2%": the level the command sets, in
+    percent with its decimals, by one formatter, so a level above 0
+    never reads as 0%; review 8, M2) and which other looks are on the
+    dimmers it raises ("Also on Porch: Hearth glow and Quiet blue."):
+    every look with a light under a dimmer it raises, by where it is,
+    never a claim that it will be lit (review 8, S1); `also_looks` are
+    those looks.
+  - **Degree words follow the counts** (review 8, M3). The power step
+    says the limit "lets no light through" only when it has every one of
+    the lights at 0%; "has N of these M lights at 0%" when some; else how
+    many it holds back (none, "N of these M", all). Tested at each
+    boundary.
     After the press the record says what is lit, and if something is
     still dark the next blocking step is named the same way. Nothing
     predicts light: the simulation of the house after a fix (review 5),

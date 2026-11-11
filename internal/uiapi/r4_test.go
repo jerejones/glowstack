@@ -115,10 +115,11 @@ func TestTheRaiseIsReadAtItsLevels(t *testing.T) {
 		brightness float64
 		front      float64
 		remember   float64 // the porch's level before 0
+		words      string  // what the fix says, written out
 	}{
-		{"another dimmer left low", 0.01, 0.001, 1},
-		{"a low level remembered", 0.5, 1, 0.002},
-		{"a raise that lights it", 1, 1, 1},
+		{"another dimmer left low", 0.01, 0.001, 1, "Raise Porch to 100%"},
+		{"a low level remembered", 0.5, 1, 0.002, "Raise Porch to 0.2%"},
+		{"a raise that lights it", 1, 1, 1, "Raise Porch to 100%"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := newAgreeRig(t, false)
@@ -134,7 +135,7 @@ func TestTheRaiseIsReadAtItsLevels(t *testing.T) {
 			if fix == nil || fix.Command != "dimmer.raise" {
 				t.Fatalf("no dimmer fix: %+v", w.Steps[1])
 			}
-			if want := "Raise Porch to " + percentText(c.remember); fix.Text != want {
+			if want := c.words; fix.Text != want {
 				t.Errorf("the fix says %q, want %q", fix.Text, want)
 			}
 			if refused := r.raise(fix.Look, fix.Version); refused != nil {

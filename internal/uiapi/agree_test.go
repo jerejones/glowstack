@@ -895,11 +895,14 @@ func checkAgreement(t *testing.T, r *agreeRig, cases []agreeCase, limited bool) 
 	t.Logf("%d stacks, %d fixes run (%d after a look changed)", len(cases), fixesRun, changedRun)
 }
 
-// raiseText is what a fix that makes the raise rs says it sets.
+// raiseText is what a fix that makes the raise rs says it sets, worked
+// out here, not by the code's own formatter (review 8 of WP2, M2): the
+// level in percent to four significant figures, as these tests' levels
+// have.
 func raiseText(u *ui, rs raise) string {
 	var parts []string
 	for _, ch := range rs.changes {
-		parts = append(parts, u.dimmerName(ch.Zone)+" to "+percentText(ch.Level))
+		parts = append(parts, u.dimmerName(ch.Zone)+" to "+fmt.Sprintf("%.4g%%", ch.Level*100))
 	}
 	return "Raise " + joinAnd(parts)
 }
