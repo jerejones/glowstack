@@ -147,6 +147,8 @@ type ui struct {
 	commands sync.Mutex
 	memory   commandMemory
 	power    *powerSampler // what the power limit lets through (E3b)
+	// described are the looks' descriptions saved here (looks.describe).
+	described descriptions
 }
 
 func (u *ui) register(s *httpserver.Server) {
