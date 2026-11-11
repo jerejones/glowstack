@@ -77,6 +77,7 @@ export const THRESHOLDS = Object.freeze({
   overlapShare: 0.25, //     and the share of the smaller box it must cover
   readyStableMs: 300, //     ms a page's structure must hold still before it is first measured
   readyCapMs: 8000, //       ms the sweep waits for that before reporting the screen incomplete
+  proofRounds: 3, //         sentinel rounds before a text's pixels count as unproven and its screen incomplete
   // where across a text's box to look for something painted behind it
   behindPoints: Object.freeze([Object.freeze([0.5, 0.5]), Object.freeze([0.1, 0.5]), Object.freeze([0.9, 0.5])]),
 });
@@ -476,13 +477,20 @@ export function focusState() {
  * what is behind all of them. With the page shrunk by a touch browser to
  * fit (a sideways finding already) the screenshot's pixels no longer line
  * up with the page's, and it returns { shrunk: true } instead.
+ *
+ * It also pauses every running animation where it stands, so the
+ * screenshots proveBehind compares are of one still picture of the page:
+ * what is on screen at that moment, nothing jumped to an end or a start.
+ * showTexts lets them run again.
  */
 export function hideTexts() {
   if (window.visualViewport && visualViewport.scale < 1) return { shrunk: true };
   const style = document.createElement('style');
   style.id = 'sweep-hide';
-  style.textContent = '[data-sweep-behind], [data-sweep-behind] * { color: transparent !important; -webkit-text-fill-color: transparent !important; text-shadow: none !important; -webkit-text-stroke: 0 !important; transition: none !important; }';
+  style.textContent = `[data-sweep-behind], [data-sweep-behind] * { color: transparent !important; -webkit-text-fill-color: transparent !important; text-shadow: none !important; -webkit-text-stroke: 0 !important; } html, html *, html *::before, html *::after { transition: none !important; }`;
   document.head.append(style);
+  window.__sweepPaused = document.getAnimations().filter((a) => a.playState === 'running');
+  for (const a of window.__sweepPaused) a.pause();
   // Each text's own fragments: one rectangle per line of each of its own
   // text nodes, never one box around them all, so a child element between
   // two of its runs (an inline span with its own background) and the gaps
@@ -518,45 +526,94 @@ export function hideTexts() {
   return { rects, any: Object.values(rects).some(Boolean), width: vv.width, height: vv.height };
 }
 
-/** showTexts runs in the page: it undoes hideTexts and removes every mark. */
+/**
+ * The sentinel (see proveBehind). paintSentinel runs in the page: with a
+ * color, everything the page paints is repainted in that one flat color
+ * (every box's background and borders, every word, the root), and
+ * pictures, canvases and frames are hidden, so every tile under every
+ * text must be drawn again, and a picture of it is that color and nothing
+ * else; with null, the page is put back as hideTexts left it. Nothing
+ * moves: only paint changes, and no transition runs on the change.
+ */
+export function paintSentinel(color) {
+  let style = document.getElementById('sweep-sentinel');
+  if (!color) { style?.remove(); return; }
+  if (!style) {
+    style = document.createElement('style');
+    style.id = 'sweep-sentinel';
+    document.head.append(style);
+  }
+  const c = color;
+  style.textContent = `html, html *, html *::before, html *::after { color: ${c} !important; -webkit-text-fill-color: ${c} !important; background: ${c} !important; border-color: ${c} !important; outline-color: ${c} !important; text-decoration-color: ${c} !important; caret-color: ${c} !important; fill: ${c} !important; stroke: ${c} !important; box-shadow: none !important; text-shadow: none !important; -webkit-text-stroke: 0 !important; transition: none !important; } img, video, canvas, iframe, object, embed, svg image { visibility: hidden !important; }`;
+}
+
+/** showTexts runs in the page: it undoes hideTexts, removes every mark, and lets the paused animations run again. */
 export function showTexts() {
   document.getElementById('sweep-hide')?.remove();
+  document.getElementById('sweep-sentinel')?.remove();
   for (const e of document.querySelectorAll('[data-sweep-behind]')) e.removeAttribute('data-sweep-behind');
+  for (const a of window.__sweepPaused ?? []) if (a.playState === 'paused') a.play();
+  window.__sweepPaused = [];
 }
 
 /**
- * worstBehind runs in the page: given a PNG of the visible window with the
- * marked texts hidden (base64), the window's size in CSS pixels, and each
- * text's fragments in it and its color, it returns for each the lowest contrast the text
- * has over any pixel in its rectangle, and that pixel.
+ * proveBehind runs in the page. It is given three PNGs of the visible
+ * window, taken in this order: before (the marked texts hidden), sentinel
+ * (everything painted in one flat color, paintSentinel) and after (hidden
+ * again); the window's size in CSS pixels; and each text's
+ * fragments and color. A screenshot can show a picture of the page older
+ * than the last change made to it: on the GPU a tile can show what it
+ * held before (docs/architecture.md, C3.1). So a text is read only where
+ * the three prove the last picture is the page as it now is: the
+ * sentinel picture one flat color over every pixel of its fragments, a
+ * color before does not have there (so every tile there was drawn after
+ * the page last changed; a filter or an opacity over the words may turn
+ * the sentinel into another flat color), and before and after the same
+ * there (so after is not the sentinel, nor anything older than it, unless
+ * before was too). For each text it returns
+ * { proven: false, why } or the lowest contrast its color has over any
+ * pixel of after in its fragments, and that pixel.
  */
-export async function worstBehind({ png, width, height, items }) {
-  const img = new Image();
-  img.src = 'data:image/png;base64,' + png;
-  await img.decode();
+export async function proveBehind({ before, sentinel, after, width, height, items }) {
+  const decode = async (png) => {
+    const img = new Image();
+    img.src = 'data:image/png;base64,' + png;
+    await img.decode();
+    const c = new OffscreenCanvas(img.width, img.height);
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(img, 0, 0);
+    return { g, width: img.width, height: img.height };
+  };
+  const [b, s, a] = await Promise.all([before, sentinel, after].map(decode));
   // A picture that is not the window's shape is not the window: say so, never guess.
-  if (Math.abs(img.width / width - img.height / height) > 0.02) return { wrong: `${img.width} x ${img.height} for a ${Math.round(width)} x ${Math.round(height)} window` };
-  const c = new OffscreenCanvas(img.width, img.height);
-  const g = c.getContext('2d');
-  g.drawImage(img, 0, 0);
-  const k = img.width / width; // device pixels per CSS pixel
+  for (const p of [b, s, a]) if (Math.abs(p.width / width - p.height / height) > 0.02 || p.width !== a.width || p.height !== a.height) return { wrong: `${p.width} x ${p.height} for a ${Math.round(width)} x ${Math.round(height)} window` };
+  const k = a.width / width; // device pixels per CSS pixel
   const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
-  const lum = (r, gg, b) => 0.2126 * f(r) + 0.7152 * f(gg) + 0.0722 * f(b);
+  const lum = (r, gg, bb) => 0.2126 * f(r) + 0.7152 * f(gg) + 0.0722 * f(bb);
   const hex = (v) => Math.round(v).toString(16).padStart(2, '0');
   return { seen: items.map(({ rect: frags, fg }) => {
-    let worst = Infinity, at = null;
+    let worst = Infinity, at = null, same = true, flat = true, sc = null;
+    const was = new Set();
     for (const rect of frags) {
       const x = Math.floor(rect.x * k), y = Math.floor(rect.y * k);
-      const w = Math.max(1, Math.min(img.width - x, Math.round(rect.width * k))), h = Math.max(1, Math.min(img.height - y, Math.round(rect.height * k)));
-      const d = g.getImageData(x, y, w, h).data;
+      const w = Math.max(1, Math.min(a.width - x, Math.round(rect.width * k))), h = Math.max(1, Math.min(a.height - y, Math.round(rect.height * k)));
+      const [db, ds, d] = [b, s, a].map((p) => p.g.getImageData(x, y, w, h).data);
       for (let i = 0; i < d.length; i += 4) {
-        const r = fg.r * fg.a + d[i] * (1 - fg.a), gg = fg.g * fg.a + d[i + 1] * (1 - fg.a), b = fg.b * fg.a + d[i + 2] * (1 - fg.a);
-        const l1 = lum(r, gg, b), l2 = lum(d[i], d[i + 1], d[i + 2]);
+        if (db[i] !== d[i] || db[i + 1] !== d[i + 1] || db[i + 2] !== d[i + 2]) same = false;
+        sc ??= [ds[i], ds[i + 1], ds[i + 2]];
+        if (ds[i] !== sc[0] || ds[i + 1] !== sc[1] || ds[i + 2] !== sc[2]) flat = false;
+        was.add((db[i] << 16) | (db[i + 1] << 8) | db[i + 2]);
+        const r = fg.r * fg.a + d[i] * (1 - fg.a), gg = fg.g * fg.a + d[i + 1] * (1 - fg.a), bb = fg.b * fg.a + d[i + 2] * (1 - fg.a);
+        const l1 = lum(r, gg, bb), l2 = lum(d[i], d[i + 1], d[i + 2]);
         const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
         if (ratio < worst) { worst = ratio; at = [d[i], d[i + 1], d[i + 2]]; }
       }
     }
+    // The sentinel is one flat color there (a filter or an opacity over it
+    // may change which), and one the page did not show there before.
+    if (!flat || (sc && was.has((sc[0] << 16) | (sc[1] << 8) | sc[2]))) return { proven: false, why: 'the sentinel was not drawn under it' };
+    if (!same) return { proven: false, why: 'it changed between two pictures of the same page' };
     // The ratio is returned whole: the caller compares, then rounds to show it.
-    return at ? { ratio: worst, on: '#' + at.map(hex).join(''), color: '#' + [fg.r, fg.g, fg.b].map(hex).join('') } : null;
+    return at ? { proven: true, ratio: worst, on: '#' + at.map(hex).join(''), color: '#' + [fg.r, fg.g, fg.b].map(hex).join('') } : null;
   }) };
 }

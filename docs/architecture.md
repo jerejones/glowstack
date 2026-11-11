@@ -808,10 +808,15 @@ Numbered by slice, so slices built side by side never collide.
      `color-mix()` color, a word with its own background inside a
      paragraph, turned and upside-down words, hidden words (small and dark,
      and over shown ones), words running under a bar at the bottom of a
-     page that scrolls, and motion that stops under reduced motion beside
-     light that does not. Rows: `clean`, `cleanCanvas`, `cleanImage`,
-     `cleanLayer`, `cleanPixels`, `cleanInline`, `cleanRotated`,
-     `cleanHidden`, `cleanBottomBar`, `calm`.
+     page that scrolls, motion that stops under reduced motion beside
+     light that does not, and a tall gallery of controls in every state
+     (words on fills with icons, captions, disabled words, spinners that
+     turn, fills that change with a transition, a chip whose color pulses
+     under its words), measured beside the other rows, which on the GPU
+     read as low contrast before C3. Rows: `clean`, `cleanCanvas`,
+     `cleanImage`, `cleanLayer`, `cleanPixels`, `cleanInline`,
+     `cleanRotated`, `cleanHidden`, `cleanBottomBar`, `calm`,
+     `cleanGallery`.
   2. A page wider than the window it was given is reported at every
      screen where it is wider, including where a touch browser widens its
      layout viewport to the page or shrinks the page to fit, which
@@ -834,8 +839,9 @@ Numbered by slice, so slices built side by side never collide.
      2.9998 to 1), a canvas, a picture, a layer that takes no pointer
      events, a pseudo-element. Only the pixels each line of the text's own
      words covers are read, rounded inward, so a child's background
-     between its runs is not taken for its own. The comparison is before
-     any rounding. Where a touch browser has shrunk the page, the pixels
+     between its runs is not taken for its own, and only from a picture
+     proven to be the page as it is (sentence 18). The comparison is
+     before any rounding. Where a touch browser has shrunk the page, the pixels
      are not read: the other screens still report it, and on the shrunk
      screen `measure.js`'s estimate from styles decides. Rows: `contrast`,
      `light`, `runtime`, `mixOpaque`, `gradient`, `gradientEdge`,
@@ -877,6 +883,24 @@ Numbered by slice, so slices built side by side never collide.
       shows content but has not held still in time, are reported
       incomplete, which fails the run. Rows: `delayed`, `empty`,
       `unsettled`.
+  18. The pixels under a text are read only from a picture proven to be
+      the page as it is, never from one that may be stale (C3.1). With
+      every text hidden the window is pictured; then everything the page
+      paints is painted one flat sentinel color (pictures and canvases
+      hidden) and pictured; then hidden again and pictured. A text is
+      read from the last picture only if the sentinel picture is one flat
+      color over every pixel of its words, a color the first did not
+      have there, and the first and last pictures are the same there,
+      pixel for pixel. One that is not is tried again with the next of
+      three sentinels, and after three tries its screen is reported
+      incomplete (which fails the run) and it keeps its style estimate.
+      For the pictures every transition is off and every running
+      animation is paused where it stands, so nothing jumps to an end
+      and the pictures are of what was on screen; they run again after.
+      On the GPU every page is measured in a browser of its own. Words over a
+      backdrop a script repaints every frame are reported incomplete, and
+      the gallery, with its transitions and its pulsing chip, is read
+      clean. Rows: `repainted`, `cleanGallery`.
 
   Not in the table, so not guaranteed: a text color the browser gives in
   a form nothing here reads is reported as such (no color has been found
@@ -890,7 +914,9 @@ Numbered by slice, so slices built side by side never collide.
 
   Each sentence was checked by removing what it claims, one change at a
   time, and running its rows: each change turned a row red (F4c review
-  3's audit, listed in the slice's report).
+  3's audit, listed in the slice's report; for sentence 18 and
+  `cleanGallery`, C3's report). `cleanGallery` turns red without the
+  browsers of their own only on the GPU, where the stale tiles are.
 - **F4c.3. How the sweep runs, and what it costs.** Each route is loaded
   once per width in a fresh context, left 2.5 s as `measure.js` does,
   then measured in each of the four settings in place (the root font
@@ -906,10 +932,17 @@ Numbered by slice, so slices built side by side never collide.
   reported); each later one starts from the top of the page or of the
   open modal sheet, and every scroll is put back after it. Eight pages
   are measured at once (half the machine's threads, 2 to 8;
-  `SWEEP_JOBS`), each in its own context, closed before the next starts.
-  Every screen is screenshotted once for its contrast. On the 31 paths
-  of F4c's tip (930 screens) it takes about 97 s on Chromium alone, about
-  3.1 s a route, and grows linearly with routes. It runs
+  `SWEEP_JOBS`), on the GPU each in a browser of its own (C3.1): the
+  sweep is given one browser and starts the others through the launch
+  helper in the same mode, checks that each names the same renderer, and
+  closes them after. In software mode, which has no GPU raster and whose
+  browsers are not multiplied, they share the one browser. Each page has
+  its own context, closed before the next starts.
+  Every screen is screenshotted three times for its contrast (sentence
+  18), and twice more for each further round of proof it needs. On the 31 paths
+  of F4c's tip (930 screens) it took about 97 s on Chromium alone, about
+  3.1 s a route, and grows linearly with routes; C3's report has the
+  cost before and after the proof. It runs
   inside `scripts/check.sh`'s end-to-end step, on the large site with its
   twelve standard looks on. For the inner loop, `SWEEP_ROUTES=looks,look/*`
   runs the test on some routes, and `ui/e2e/sweep/cli.mjs URL --routes …`
@@ -984,6 +1017,13 @@ Numbered by slice, so slices built side by side never collide.
   - **Motion a script drives frame by frame,** which is not an animation.
   - **How much a `clip-path` or a mask hides:** a clip path is reported
     whatever it hides; a mask is not seen at all.
+  - **A picture the GPU gets wrong the same way three times.** The
+    proof (sentence 18) catches a picture that lags behind the page, or
+    keeps something older, but not a compositor that shows the same
+    wrong tile before and after a sentinel it drew correctly. That was
+    seen only with several pages measured at once in one browser, which
+    the sweep no longer does (C3.1); a browser given to the sweep from
+    elsewhere is not checked for other pages.
   - **A layer drawn over the words that takes no pointer events:** the
     test for something drawn over text hit-tests, so such a layer is not
     seen as a cover, and its pixels are read as if they were behind the
@@ -1054,9 +1094,45 @@ Numbered by slice, so slices built side by side never collide.
   taken in the default mode.
 - **C2.5. Browsers may run side by side.** One tool holds one browser
   and opens a fresh context per page, at most eight at once (F4c.3); the
+  sweep, on the GPU, holds up to eight browsers with one page each
+  instead (C3.1); the
   end-to-end files each start their own. Nothing serializes sweeps
   across checkouts: on the GPU two at once finish together in about the
   time of one, for about a quarter more CPU than two alone (C2.2).
+- **C3.1. The sweep's pixels, proven current, one page per browser.**
+  On the GPU, F4c's sweep reported low contrast on honest screens, a
+  different set each run (F6's `/kit`: 19, then 16). The cause: with
+  several pages measured at once in one browser, GPU rasterization on
+  ANGLE's GL-EGL backend sometimes leaves a tile showing what that page
+  drew several changes earlier (an earlier text size or scroll, words
+  not yet hidden, a button's fill missing), and keeps it across
+  pictures. The evidence, on a copy of `/kit` as a static page:
+  - One page at a time, or each page in a browser of its own: no wrong
+    reading, and every text proven at the first try.
+  - Two or three pages in one browser: 27 to 55 wrong readings a run.
+    The pictures show a band 256 px tall (one row of tiles) holding the
+    page's earlier layout. Pictured again at once, after two frames and
+    after 500 ms, the same band.
+  - The same, with GPU rasterization turned off by its switch
+    or on ANGLE's Vulkan backend: none. Partial raster off, or
+    out-of-process raster off: as many as before. So it is in GPU raster
+    on GL-EGL, between pages sharing a GPU process.
+  - It needs a running animation (it never showed under reduced motion;
+    `/kit`'s spinners, the gallery's) and inline SVG icons on the
+    page (with them removed, none).
+  - Pictures taken in sequence cannot catch it: the stuck tile showed
+    the same wrong content in the hidden pictures before and after a
+    sentinel that was drawn correctly over all of it.
+
+  So the sweep does both things: it never shares a browser between pages
+  measured at once, and it reads a text's pixels only from a picture
+  proven current (F4c.2, sentence 18), so a picture that lags or keeps an
+  older state is reported incomplete, never read. The GL flags and the
+  backend are C2's and unchanged. In software mode, which has no GPU
+  raster and was never wrong here, the pages still share one browser;
+  the proof is the same in both modes. Not changed here: `shots.sh` still takes several
+  pages at once in one browser, and its pictures may show the same stale
+  tiles on the GPU.
 
 ### Output-relative indices
 
