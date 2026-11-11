@@ -102,7 +102,11 @@ async function firstCard(page) {
 async function swipeStart(card, look) {
   const words = await card.getByText(look.name, { exact: true }).boundingBox();
   const box = await card.boundingBox();
-  return { x0: box.x + box.width - 90, y: words.y + words.height / 2 };
+  // On the title's line, left of the card's own controls there (its menu, and its arrow to Adjust),
+  // which take their own touches: a swipe never starts on one.
+  const lefts = await card.locator('[data-own-touch] a, [data-own-touch] button').evaluateAll((els, y) => els.map((e) => e.getBoundingClientRect()).filter((r) => r.top <= y && r.bottom >= y).map((r) => r.left), words.y + words.height / 2);
+  const controls = lefts.length ? Math.min(...lefts) : box.x + box.width;
+  return { x0: Math.min(box.x + box.width - 90, controls - 16), y: words.y + words.height / 2 };
 }
 
 test('M1: a touch drag on a card\'s brightness, from its thumb and from its track, either way, changes the brightness and never takes the look off', { skip }, async () => {
