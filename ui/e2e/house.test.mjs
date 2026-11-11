@@ -915,3 +915,105 @@ for (const [change, newer] of [['reload', 'succeeds'], ['restart', 'succeeds'], 
     }
   });
 }
+
+// Review 5, R5-M1: under reduced motion a frame can be held back and
+// drawn later. Whether it may still be drawn is asked when it is drawn:
+// once a newer load has started, or another site is in, it is dropped.
+test('a frame held back under reduced motion is not drawn once a newer load has started (review 5, R5-M1)', { skip }, async () => {
+  const gs = await startGlowstack();
+  const ctx = await browser.newContext({ ...PHONE, reducedMotion: 'reduce' });
+  const page = await ctx.newPage();
+  try {
+    await page.goto(`${gs.url}/v2/`);
+    await page.waitForFunction(() => window.glowstack.house()?.state === 'drawn', null, { timeout: 30_000 });
+    glowctl(gs.url, 'push', 'shed', 'northern-veil');
+    // Frames now arrive faster than they are drawn: some are held back.
+    await page.waitForFunction(() => window.glowstack.house().stats().framesHeld > 0, null, { timeout: 15_000 });
+    let held = null;
+    let caught;
+    const isCaught = new Promise((ok) => { caught = ok; });
+    await page.route(/\/api\/ui\/v1\/site\?gen=/, async (route) => {
+      if (held) return route.continue();
+      held = { route, response: await route.fetch() };
+      caught();
+    });
+    glowctl(gs.url, 'reload');
+    await isCaught; // the newer load has started: the picture takes no frames
+    const read = () => page.evaluate(() => {
+      const d = window.glowstack.house();
+      const s = d.stats();
+      const colors = [];
+      for (let i = 0; i < 6354; i += 97) colors.push(d.colorAt(i));
+      return { applied: s.framesApplied, bytes: s.bytesUploaded, colors };
+    });
+    const before = await read();
+    // Longer than the reduced-motion wait (500 ms): a held frame's timer has run.
+    await page.waitForTimeout(700);
+    const after = await read();
+    assert.deepEqual(after, before, 'a frame queued before the newer load started was drawn');
+    await held.route.fulfill({ response: held.response });
+    await page.waitForFunction(() => window.glowstack.house().stats().framesApplied > 0, null, { timeout: 20_000 });
+  } finally {
+    await ctx.close();
+    await gs.stop();
+  }
+});
+
+test('the renderer drops a held frame when another site is committed, or when its check says no (review 5, R5-M1)', { skip }, async () => {
+  const { ctx, page } = await open(quiet, DESK);
+  try {
+    await settled(page);
+    const r = await page.evaluate(async () => {
+      const chunk = (name) => performance.getEntriesByType('resource').map((e) => e.name).find((n) => new RegExp(`/assets/${name}-[\\w-]+\\.js$`).test(n));
+      const house = await import(chunk('house'));
+      const { parseGeometry } = await import(chunk('geometry'));
+      const api = new URL(document.querySelector('meta[name="glowstack-api"]').content, document.baseURI);
+      const site = await (await fetch(new URL('site', api))).json();
+      const bytes = await (await fetch(new URL('geometry', api))).arrayBuffer();
+      const glb = await (await fetch(new URL('scene', api))).arrayBuffer();
+      const info = { strips: site.strips, places: site.places, cameras: site.cameras, layers: site.scene.layers };
+      const n = site.lights;
+      const frame = (v) => new Uint8Array(n * 3).fill(v);
+      const ranges = [[0, n - 1]];
+      const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+      const make = async () => {
+        const c = document.createElement('canvas');
+        c.style.cssText = 'position:fixed;left:0;top:0;width:400px;height:300px';
+        document.body.append(c);
+        const h = house.createHouse(c, { tolerance: 8, reducedMotion: true });
+        await h.setSite(parseGeometry(bytes), { kind: 'model', glb: glb.slice(0) }, info);
+        return h;
+      };
+      // A newer site committed while a frame is held: the frame is not drawn into it.
+      const a = await make();
+      a.setFrame(frame(200), ranges); // drawn now
+      a.setFrame(frame(90), ranges); // held back for 500 ms
+      const held1 = a.stats().framesApplied;
+      a.commit(await a.prepare(parseGeometry(bytes), { kind: 'model', glb: glb.slice(0) }, info));
+      await wait(700);
+      const commitCase = { applied: a.stats().framesApplied - held1, color: a.colorAt(0) };
+      // A held frame whose check says no when its time comes is dropped.
+      const b = await make();
+      let ok = true;
+      b.setFrame(frame(200), ranges, () => ok);
+      b.setFrame(frame(90), ranges, () => ok);
+      const held2 = b.stats().framesApplied;
+      ok = false;
+      await wait(700);
+      const checkCase = { applied: b.stats().framesApplied - held2, color: b.colorAt(0) };
+      // And when it says yes, it is drawn, at the slow rate.
+      const c = await make();
+      c.setFrame(frame(200), ranges, () => true);
+      c.setFrame(frame(90), ranges, () => true);
+      await wait(700);
+      const drawnCase = { color: c.colorAt(0) };
+      a.dispose(); b.dispose(); c.dispose();
+      return { commitCase, checkCase, drawnCase };
+    });
+    assert.deepEqual(r.commitCase, { applied: 0, color: [0, 0, 0] }, 'held frame drawn into the newer site');
+    assert.deepEqual(r.checkCase, { applied: 0, color: [200, 200, 200] }, 'held frame drawn though its check said no');
+    assert.deepEqual(r.drawnCase, { color: [90, 90, 90] }, 'a held frame whose check says yes is drawn');
+  } finally {
+    await ctx.close();
+  }
+});

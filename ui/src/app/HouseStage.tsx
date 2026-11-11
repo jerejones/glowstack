@@ -163,6 +163,20 @@ export function HouseStage({ shell }: { shell: Shell }) {
   // has been sized and asked to draw it. The diagnostics read this, so a
   // test never samples a decision that is not drawn yet.
   const onScreen = useRef<View<Site>>(view);
+  /**
+   * drawFrame is the one way a frame reaches the renderer. It goes only
+   * if what is shown takes frames of its generation, and carries the
+   * check it is drawn under: that very view is still the one shown. The
+   * renderer asks that check when it draws the frame, so a frame held
+   * back (reduced motion) is dropped once a newer load has started or
+   * another site is in.
+   */
+  const drawFrame = (h: House, rgb: Uint8Array, ranges: readonly (readonly [number, number])[], gen: number): boolean => {
+    const v = viewRef.current;
+    if (!accepts(v, gen)) return false;
+    h.setFrame(rgb, ranges, () => viewRef.current === v);
+    return true;
+  };
   // The one place the loading path changes what is shown (app/loads.ts):
   // every outcome of every load comes here with its token, and only the
   // newest load's are taken. A load prepares its site off screen; the
@@ -255,10 +269,9 @@ export function HouseStage({ shell }: { shell: Shell }) {
       );
       offs.push(
         feed.want(FPS, (frame, watching) => {
-          if (!accepts(viewRef.current, watching.gen)) return;
+          if (!drawFrame(h, frame.rgb, watching.ranges ?? [], watching.gen)) return;
           log.push({ seq: frame.seq, time: frame.time, probe: probeIn(frame.rgb, watching.ranges ?? [], probe) });
           if (log.length > 128) log.shift();
-          h.setFrame(frame.rgb, watching.ranges ?? []);
         }),
       );
       const rm = reducedQuery();
@@ -339,7 +352,7 @@ export function HouseStage({ shell }: { shell: Shell }) {
     h.resize();
     h.setStrips(store.getSnapshot().topics.strips?.strips ?? null);
     const last = feed.last();
-    if (last && accepts(view, last.watching.gen) && linkRef.current === 'live') h.setFrame(last.frame.rgb, last.watching.ranges ?? []);
+    if (last && linkRef.current === 'live') drawFrame(h, last.frame.rgb, last.watching.ranges ?? [], last.watching.gen);
     onScreen.current = view;
   }, [view]);
 
@@ -354,7 +367,7 @@ export function HouseStage({ shell }: { shell: Shell }) {
     if (!h) return;
     h.setLink(linkState);
     const last = feed.last();
-    if (linkState === 'live' && last && accepts(viewRef.current, last.watching.gen)) h.setFrame(last.frame.rgb, last.watching.ranges ?? []);
+    if (linkState === 'live' && last) drawFrame(h, last.frame.rgb, last.watching.ranges ?? [], last.watching.gen);
   }, [linkState, renderer]);
 
   const drawn = view.kind === 'drawn';

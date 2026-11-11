@@ -157,7 +157,12 @@ export interface House {
   commit(prepared: Prepared): void;
   /** release frees a prepared site that will not be shown. */
   release(prepared: Prepared): void;
-  setFrame(rgb: Uint8Array, ranges: readonly Range[]): void;
+  /**
+   * setFrame draws a frame. still, when given, is asked at the moment the
+   * frame is drawn (a frame held back under reduced motion is drawn
+   * later): if it says no, the frame is dropped.
+   */
+  setFrame(rgb: Uint8Array, ranges: readonly Range[], still?: () => boolean): void;
   setStrips(states: readonly StripStateIn[] | null): void;
   setMode(mode: Mode): void;
   setChosen(place: string | null): void;
@@ -195,6 +200,9 @@ const BEHIND = 0.24;
 /** Mark bits on a light: chosen, under the pointer. */
 const CHOSEN = 1;
 const HIGHLIGHT = 2;
+
+/** A frame that may always be drawn: setFrame without a check of its own. */
+const ALWAYS = () => true;
 
 /** WebGLUnavailable is thrown by createHouse when the browser makes no WebGL context. */
 export class WebGLUnavailable extends Error {}
@@ -264,7 +272,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   let disposed = false;
   let raf = 0;
   let slowTimer: ReturnType<typeof setTimeout> | null = null;
-  let held: { rgb: Uint8Array; ranges: readonly Range[] } | null = null;
+  let held: { rgb: Uint8Array; ranges: readonly Range[]; still: () => boolean } | null = null;
   let lastApplied = -Infinity;
   let projected: { xy: Float32Array; depth: Float32Array } | null = null;
   let stride = 1;
@@ -972,7 +980,17 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
 
   // ---- frames ----
 
-  function apply(rgb: Uint8Array, ranges: readonly Range[]) {
+  /**
+   * apply draws a frame's colors: the only writer of them. It asks still
+   * first, at the moment of drawing, whether the frame may still be drawn
+   * (the stage's answer: the picture it was accepted for is the one on
+   * screen), so work queued earlier does nothing once that has changed.
+   */
+  function apply(rgb: Uint8Array, ranges: readonly Range[], still: () => boolean) {
+    if (disposed || link !== 'live' || !still()) {
+      stats.framesIgnored++;
+      return;
+    }
     if (!geo) return;
     if (!applyFrame(colors, rgb, ranges)) {
       // Refused (another layout's) or the same as the last: not drawn.
@@ -1028,6 +1046,10 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       }
       const { geometry: g, scene: sc, site: s, built } = p;
       siteCalls++; // a setSite still preparing is older than this
+      // A frame held back for the site that was on screen is not this one's.
+      held = null;
+      if (slowTimer) clearTimeout(slowTimer);
+      slowTimer = null;
       geo = g;
       site = s;
       projected = null;
@@ -1059,28 +1081,24 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       p.used = true;
       if (p.built) release(p.built.part);
     },
-    setFrame(rgb, ranges) {
+    setFrame(rgb, ranges, still = ALWAYS) {
       stats.framesIn++;
-      if (link !== 'live') {
-        stats.framesIgnored++;
-        return;
-      }
       if (reduced) {
         // Slowly: at most one frame every SLOW_MS, always the newest.
         const wait = lastApplied + SLOW_MS - performance.now();
         if (wait > 0) {
           if (held) stats.framesHeld++;
-          held = { rgb: rgb.slice(), ranges };
+          held = { rgb: rgb.slice(), ranges, still };
           slowTimer ??= setTimeout(() => {
             slowTimer = null;
             const h = held;
             held = null;
-            if (h && link === 'live' && !disposed) apply(h.rgb, h.ranges);
+            if (h) apply(h.rgb, h.ranges, h.still);
           }, wait);
           return;
         }
       }
-      apply(rgb, ranges);
+      apply(rgb, ranges, still);
     },
     setStrips(states) {
       stripStates = states;
