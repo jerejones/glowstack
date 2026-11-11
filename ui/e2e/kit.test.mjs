@@ -10,7 +10,7 @@
 // words; the sheet takes focus and gives it back.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chrome, playwright, startGlowstack, watch } from './harness.mjs';
+import { chrome, playwright, socketSwitch, startGlowstack, watch } from './harness.mjs';
 
 const pw = playwright();
 const skip = pw ? false : 'PLAYWRIGHT is not set';
@@ -29,9 +29,14 @@ after(async () => {
   await gs?.stop();
 });
 
+// Each page's socket switch (harness socketSwitch): lose() and back() cut and restore its link.
+const links = new WeakMap();
+
 async function open(options) {
   const ctx = await browser.newContext(options);
+  const link = await socketSwitch(ctx);
   const page = await ctx.newPage();
+  links.set(page, link);
   const seen = watch(page);
   await page.goto(gs.url + '/v2/kit', { waitUntil: 'load' });
   await page.locator('main h1').waitFor();
@@ -145,9 +150,7 @@ test('the first control that changes the lights: disabled with the gate\'s reaso
     assert.equal(await warm.isEnabled(), true, 'live while connected');
     assert.equal(await page.getByRole('status').filter({ hasText: 'Reconnecting' }).count(), 0, '/kit has no reconnecting bar');
 
-    await page.route('**/api/ui/v1/server', (r) => r.abort());
-    await page.evaluate(() => dispatchEvent(new Event('online')));
-    await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'false');
+    await lose(page);
     assert.equal(await warm.isDisabled(), true, 'disabled while lost');
     const why = await warm.getAttribute('aria-describedby');
     assert.ok(why, 'the reason is linked to the button');
@@ -155,14 +158,16 @@ test('the first control that changes the lights: disabled with the gate\'s reaso
     await warm.click({ force: true }).catch(() => {});
     await warm.press('Enter').catch(() => {});
 
-    await page.unroute('**/api/ui/v1/server');
-    await page.evaluate(() => dispatchEvent(new Event('online')));
-    await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true');
+    const link = links.get(page);
+    const said = link.sent.length;
+    await back(page);
     await page.waitForTimeout(300);
     assert.equal(await warm.isEnabled(), true, 'live again');
     assert.equal(await warm.getAttribute('aria-describedby'), null, 'no reason left under it');
     await page.getByText('The warm buttons on this page change nothing').waitFor();
-    assert.deepEqual(sent, [], 'nothing was sent');
+    // On the way back the page asks for its session and says what it watches (shells.test.mjs); nothing else.
+    assert.deepEqual(sent.filter((u) => !u.endsWith('/api/ui/v1/sessions')), [], 'nothing was sent');
+    assert.deepEqual([...new Set(link.sent.slice(said).map((m) => m.type))].filter((t) => !['watch', 'ack', 'ping'].includes(t)), [], 'nothing on the socket either');
   } finally {
     await ctx.close();
   }
@@ -721,13 +726,12 @@ test('S3, S8: a disabled token is a flat fill with no ring; a menu line\'s ring 
 
 /** lose cuts the link the way the kit's gate test does, and waits for the gate to close; back reopens it. */
 async function lose(page) {
-  await page.route('**/api/ui/v1/server', (r) => r.abort());
-  await page.evaluate(() => dispatchEvent(new Event('online')));
+  await links.get(page).down();
   await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'false');
 }
 async function back(page) {
-  await page.unroute('**/api/ui/v1/server');
-  await page.evaluate(() => dispatchEvent(new Event('online')));
+  links.get(page).up();
+  await page.evaluate(() => dispatchEvent(new Event('online'))); // try now rather than at the end of the wait
   await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true');
 }
 
@@ -828,5 +832,110 @@ test('M5: no control reports a change while the link is lost, by any path: a hel
     await back(page);
   } finally {
     await ctx.close();
+  }
+});
+
+// Review 3, M6: a press belongs to an enabled control. One that begins while the
+// control is disabled, or is under way when it becomes disabled, reports nothing,
+// then or after the link is back; a fresh press afterwards works.
+test('M6: a slider pressed while disabled, or disabled mid-drag, reports nothing, even after the link is back', { skip }, async (t) => {
+  for (const vp of [DESK, PHONE]) {
+    await t.test(vp === DESK ? 'mouse, 1440 px' : 'touch, 390 px', async () => {
+      const { ctx, page } = await open(vp);
+      try {
+        await page.waitForLoadState('networkidle');
+        const cdp = vp === PHONE ? await page.context().newCDPSession(page) : null;
+        const finger = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+        const down = (x, y) => (cdp ? finger('touchStart', x, y) : page.mouse.move(x, y).then(() => page.mouse.down()));
+        const move = (x, y) => (cdp ? finger('touchMove', x, y) : page.mouse.move(x, y));
+        const up = () => (cdp ? finger('touchEnd') : page.mouse.up());
+        const letGo = () => page.getByText(/Let go at|Each strip reports/).first().innerText();
+        for (const name of ['Brightness of Plum dusk', 'Speed']) {
+          const range = page.getByRole('slider', { name, exact: true }).first();
+          await range.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+          const b = await range.boundingBox();
+          const y = b.y + b.height / 2;
+          const at = (f) => b.x + b.width * f;
+
+          // pressed while disabled, released after the link is back
+          let value = await range.inputValue();
+          let said = await letGo();
+          await lose(page);
+          await down(at(0.25), y);
+          await back(page);
+          await up();
+          await page.waitForTimeout(150);
+          assert.equal(await range.inputValue(), value, `${name}: a press begun while disabled changed nothing`);
+          assert.equal(await letGo(), said, `${name}: and committed nothing`);
+
+          // disabled mid-drag, moved while disabled, released after the link is back
+          said = await letGo();
+          await down(at(0.5), y);
+          for (const f of [0.55, 0.6, 0.65]) await move(at(f), y + 1); // sideways: the browser leaves it to the slider
+          await lose(page);
+          value = await range.inputValue();
+          await move(at(0.9), y + 1);
+          await back(page);
+          await move(at(0.15), y + 1);
+          await up();
+          await page.waitForTimeout(150);
+          assert.equal(await range.inputValue(), value, `${name}: nothing moved after the slider was disabled`);
+          assert.equal(await letGo(), said, `${name}: the cancelled drag committed nothing`);
+
+          // a fresh press now works
+          await down(at(0.3), y);
+          await up();
+          await page.waitForTimeout(150);
+          assert.notEqual(await range.inputValue(), value, `${name}: a fresh press sets the value`);
+        }
+        assert.match(await letGo(), /^Let go at \d+%\.$/, 'and the strip\'s fresh press committed');
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+});
+
+test('M6: a press on a button, a switch or a choice that began disabled, or was interrupted, reports nothing after the link is back', { skip }, async (t) => {
+  for (const vp of [DESK, PHONE]) {
+    await t.test(vp === DESK ? 'mouse, 1440 px' : 'touch, 390 px', async () => {
+      const { ctx, page } = await open(vp);
+      try {
+        await page.waitForLoadState('networkidle');
+        const cdp = vp === PHONE ? await page.context().newCDPSession(page) : null;
+        const finger = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+        const count = () => page.getByText(/warm buttons on this page|Pressed/).first().innerText();
+        const sw = page.getByRole('switch', { name: 'Bounces at the ends' }).first();
+        const hour = page.getByRole('radio', { name: '1 hour', exact: true }).first();
+        const kinds = [
+          ['the warm button', page.getByRole('button', { name: 'Put on the house' }).first(), count],
+          ['a switch', sw, () => sw.getAttribute('aria-checked')],
+          ['a segment', hour, () => hour.getAttribute('aria-checked')],
+        ];
+        for (const [what, loc, read] of kinds) {
+          for (const when of ['began disabled', 'interrupted']) {
+            await loc.scrollIntoViewIfNeeded();
+            const before = await read();
+            const b = await loc.boundingBox();
+            const x = b.x + b.width / 2;
+            const y = b.y + b.height / 2;
+            if (when === 'began disabled') await lose(page);
+            if (cdp) await finger('touchStart', x, y);
+            else {
+              await page.mouse.move(x, y);
+              await page.mouse.down();
+            }
+            if (when === 'interrupted') await lose(page);
+            await back(page);
+            if (cdp) await finger('touchEnd');
+            else await page.mouse.up();
+            await page.waitForTimeout(150);
+            assert.equal(await read(), before, `${what}, ${when}: nothing reported`);
+          }
+        }
+      } finally {
+        await ctx.close();
+      }
+    });
   }
 });

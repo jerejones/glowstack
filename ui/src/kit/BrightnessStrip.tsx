@@ -57,7 +57,7 @@ export function lookGradient(colors: readonly RGB[]): string {
 
 export function BrightnessStrip({ label, value, min = 0, max = 100, step = 1, colors, size = 'card', heading, limited = false, noSun = false, onChange, onChangeEnd, demo, ...gate }: BrightnessStripProps) {
   const { isDisabled, reason, report } = useGated(gate);
-  const { inputRef, gripProps, dragging } = useRangeInput({ min, max, step, report, onChange, onChangeEnd });
+  const { inputRef, gripProps, dragging } = useRangeInput({ min, max, step, report, disabled: isDisabled, onChange, onChangeEnd });
   const pct = Math.round(value);
   const spoken = limited ? `${pct} percent, held back by the power supply` : `${pct} percent`;
   const number = (
