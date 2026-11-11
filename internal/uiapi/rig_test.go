@@ -155,6 +155,10 @@ func newRig(t *testing.T, o rigOptions) *rig {
 	r.stop = func() {
 		if !stopped {
 			stopped = true
+			// Connections the client dialed and never used count as busy
+			// to the server's shutdown until they are five seconds old:
+			// closed here, the shutdown waits for none.
+			http.DefaultClient.CloseIdleConnections()
 			cancel()
 			<-done
 		}
