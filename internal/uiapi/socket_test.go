@@ -387,7 +387,8 @@ func watchAll(c *client, fps float64) WatchingMessage {
 // Frames are the live map's message, for the subscribed lights, and a frame
 // the same as the last is not sent again.
 func TestFrames(t *testing.T) {
-	r := newRig(t, rigOptions{})
+	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+	r := newRig(t, rigOptions{manual: true, clock: clk})
 	r.clear()
 	r.push("everything", "#204060")
 	c := r.dial(r.session(SessionRequest{}).Session)
@@ -397,18 +398,34 @@ func TestFrames(t *testing.T) {
 	if w.Count != n || len(w.Ranges) != 1 || w.Ranges[0] != [2]int32{0, int32(n - 1)} || w.FPS != 20 || w.Show != "house" {
 		t.Fatalf("watching %+v", w)
 	}
-	// Wait for the fade in to end and the frames to settle.
-	time.Sleep(1500 * time.Millisecond)
+	// pings is a barrier: the writer answers a ping before its next frame,
+	// so by the second pong it has had its turn at any frame drawn before
+	// the first ping.
+	ping := uint64(0)
+	pings := func() {
+		for range 2 {
+			ping++
+			if err := c.send(PingMessage{Type: "ping", N: ping}); err != nil {
+				t.Fatal(err)
+			}
+			c.pongFor(ping)
+		}
+	}
+	// The fade in over, the same frame drawn again and again.
+	clk.Advance(10 * time.Second)
+	r.frame()
+	c.until(5*time.Second, "a frame", func() bool { return len(c.frames) == 1 })
+	for range 3 {
+		clk.Advance(100 * time.Millisecond)
+		r.frame()
+		pings()
+	}
 	c.mu.Lock()
-	settled := len(c.frames)
-	c.mu.Unlock()
-	time.Sleep(time.Second)
-	c.mu.Lock()
-	more := len(c.frames) - settled
+	got := len(c.frames)
 	fr := c.frames[len(c.frames)-1].msg
 	c.mu.Unlock()
-	if settled == 0 || more != 0 {
-		t.Errorf("%d frames, then %d more of a still house in a second", settled, more)
+	if got != 1 {
+		t.Errorf("%d frames of a still house; the same frame is sent once", got)
 	}
 	if len(fr) != frames.HeaderSize+3*n || fr[0] != frames.Version || fr[1]&frames.FlagOwn != 0 {
 		t.Errorf("frame: %d bytes, version %d, flags %d", len(fr), fr[0], fr[1])
@@ -418,6 +435,8 @@ func TestFrames(t *testing.T) {
 	}
 	// A change sends frames again.
 	r.push("everything", "#ff0000")
+	clk.Advance(10 * time.Second)
+	r.frame()
 	c.until(5*time.Second, "a red frame", func() bool {
 		f := c.frames[len(c.frames)-1].msg
 		return f[frames.HeaderSize] == 0xff && f[frames.HeaderSize+1] == 0
@@ -434,6 +453,8 @@ func TestFrames(t *testing.T) {
 	if w.Count != len(porch.Pixels) || !slices.Equal(w.Unknown, []string{"nowhere"}) || w.FPS != 5 || !slices.Equal(w.Topics, allTopics) {
 		t.Errorf("watching porch %+v", w)
 	}
+	clk.Advance(time.Second)
+	r.frame()
 	c.until(5*time.Second, "a porch frame", func() bool {
 		return len(c.frames[len(c.frames)-1].msg) == frames.HeaderSize+3*len(porch.Pixels)
 	})
