@@ -847,8 +847,24 @@ func TestDuplicateOverTheLimitEvictsNobody(t *testing.T) {
 	live := open[0].first().Session
 	before := len(r.uiOf().sessions.byID)
 	for range maxSessions + 10 {
-		if code, _ := r.dial(live).closeStatus(); code != CloseTooMany {
-			t.Fatalf("closed with %d", code)
+		// Refused (4429) when the live socket answers the ping, as it
+		// does on an idle machine. On a busy one it may miss the second
+		// it has, and then the newcomer takes that session over, as the
+		// contract says. Neither makes a session, so neither evicts one.
+		c := r.dial(live)
+		c.until(15*time.Second, "a refusal or a takeover", func() bool { return c.closed != nil || len(c.states) > 0 })
+		c.mu.Lock()
+		closed, took := c.closed, len(c.states) > 0
+		c.mu.Unlock()
+		if took {
+			if m := c.first(); m.Session != live {
+				t.Fatalf("a newcomer over the limit was given a session of its own: %+v", m)
+			}
+			continue
+		}
+		var ce websocket.CloseError
+		if !errorsAs(closed, &ce) || ce.Code != CloseTooMany {
+			t.Fatalf("closed with %v", closed)
 		}
 	}
 	if n := len(r.uiOf().sessions.byID); n != before {
