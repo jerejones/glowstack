@@ -296,12 +296,18 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot }
     requestAnimationFrame(step);
   };
 
-  // A chosen row is scrolled into view, and a row being tried on.
+  // A chosen row is scrolled into view, and a row being tried on: once,
+  // when it becomes the one, and within the rows only (the page and the
+  // studio never move for it).
+  const target = chosen ?? rows.find((r) => r.section === 'try' || r.edit)?.key ?? null;
   useEffect(() => {
-    const target = chosen ?? rows.find((r) => r.section === 'try' || r.edit)?.key ?? null;
-    if (!target) return;
-    body.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(target)}"]`)?.scrollIntoView({ block: 'nearest' });
-  }, [chosen, rows]);
+    const b = body.current;
+    const row = target ? b?.querySelector<HTMLElement>(`[data-row-line="${CSS.escape(target)}"]`) : null;
+    if (!b || !row) return;
+    const top = row.offsetTop - b.offsetTop;
+    if (top < b.scrollTop) b.scrollTop = top;
+    else if (top + row.offsetHeight > b.scrollTop + b.clientHeight) b.scrollTop = Math.min(top, top + row.offsetHeight - b.clientHeight);
+  }, [target]);
 
   // The columns' own grid, the same in every window: each column, with a little more room before each zone.
   const template = cols.map((c) => (c.first ? `${ZONE_GAP}px ${COL}px` : `${COL}px`)).join(' ');

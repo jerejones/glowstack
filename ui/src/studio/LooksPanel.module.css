@@ -15,6 +15,9 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-20);
   background: var(--panel);
+  /* Too short for its parts (large text, a long "Looks for" title), it scrolls as a whole rather than run past its band. */
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 .head {
@@ -40,7 +43,7 @@
 .listWrap {
   position: relative;
   flex: 1 1 auto;
-  min-height: 0;
+  min-height: 64px;
   display: flex;
 }
 
