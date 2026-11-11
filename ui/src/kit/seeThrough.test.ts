@@ -66,3 +66,14 @@ test('the chosen row follows the house when the house disagrees with it', () => 
   assert.equal(reconcile('add', 'over', 0.5, solid), 'over', 'a choice of Adds its light that was refused: the house still mixes');
   assert.equal(reconcile('max', 'replace', 1, solid), 'off');
 });
+
+// Review 2, R4: the row follows the whole reading, strength included, not
+// the blend's name alone; only the person's own Mixes with it, dragged to
+// 100%, stays chosen.
+test('a change elsewhere to replace below full strength is Mixes with it, and back to full is Off', () => {
+  const solid = { leavesGaps: false, replaceBelowFull: 'over' as const };
+  assert.equal(reconcile('off', 'replace', 0.5, solid), 'over', 'Off, then replace at 50% from elsewhere: it mixes');
+  assert.equal(reconcile('over', 'replace', 1, solid), 'off', 'and back to full: Off');
+  assert.equal(reconcile('over', 'over', 1, solid), 'over', 'Mixes with it at 100%, the person own choice, stays');
+  assert.equal(reconcile('add', 'add', 0.3, solid), 'add');
+});

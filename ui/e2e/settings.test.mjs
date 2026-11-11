@@ -357,6 +357,13 @@ test('one undo takes back the whole settings visit, across More settings and the
   await clear();
   const { id } = await put({ effect: 'solid', target: 'porch', params: { color: '#ff0000', brightness: 0.5 } });
   const page = await browser.newPage(PHONE);
+  // Undo names the step the screen was showing (F5a, decision 19): the newest reply's undo_step.
+  let step = null;
+  page.on('response', async (r) => {
+    if (!r.url().includes('/do/look.change')) return;
+    const j = await r.json().catch(() => null);
+    if (j?.undo_step) step = j.undo_step;
+  });
   try {
     await page.goto(`${gs.url}/v2/look/${id}/more`);
     const strip = page.getByRole('slider', { name: 'Brightness' });
@@ -369,7 +376,8 @@ test('one undo takes back the whole settings visit, across More settings and the
     await until(async () => (await layer(id)).params.color === '#00ff40', 'green');
     await page.getByRole('button', { name: 'Close' }).tap();
     await page.locator('main h1', { hasText: 'More settings' }).waitFor();
-    const undo = await page.evaluate(() => window.glowstack.send('undo', {}));
+    await page.waitForTimeout(300);
+    const undo = await page.evaluate((s) => window.glowstack.send('undo', { step: s }), step);
     assert.equal(undo.kind, 'done', JSON.stringify(undo));
     const p = await until(async () => {
       const q = (await layer(id)).params;
@@ -385,7 +393,7 @@ test('one undo takes back the whole settings visit, across More settings and the
     await until(async () => (await layer(id)).params.brightness === 0.49, 'brightness 49%');
     await page.waitForTimeout(300);
     assert.equal(sent.length, 1, 'one key, one change: its end is the same value and is not sent again (it could land after an undo)');
-    const second = await page.evaluate(() => window.glowstack.send('undo', {}));
+    const second = await page.evaluate((s) => window.glowstack.send('undo', { step: s }), step);
     assert.equal(second.kind, 'done', JSON.stringify(second));
     await until(async () => (await layer(id)).params.brightness === 0.5, `back to 50% (undo said ${JSON.stringify(second)})`);
   } finally {
@@ -636,5 +644,113 @@ test('a release and at once away: the last value is on the house; a drag cut by 
     assert.equal(sent.length, before, 'nothing sent from the moment the link went');
   } finally {
     await ctx.close();
+  }
+});
+
+test('a mouse click on a band chooses it, or opens its color; it never reorders; a real drag does (review 2, R2)', { skip }, async () => {
+  await clear();
+  const THREE = [
+    { color: '#ffd000', width: '24 px' },
+    { color: '#0080ff', width: '12 px' },
+    { color: '#00ff40', width: '44 px' },
+  ];
+  const { id } = await put({ effect: 'bands', target: 'porch', params: { bands: THREE } });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  try {
+    const sent = changes(page);
+    await page.goto(`${gs.url}/v2/look/${id}/setting?name=bands`);
+    const band = (i) => page.locator(`[data-band="${i}"]`);
+    // An unchosen band: a click chooses it.
+    await band(0).click();
+    await page.getByText('Band 1 of 3').waitFor();
+    // A click on the chosen band, with a tremble of three pixels, is still a click: it opens its color, and writes nothing.
+    const b = await band(0).boundingBox();
+    const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 3, y);
+    await page.mouse.up();
+    await page.locator('main h1', { hasText: 'Color' }).waitFor();
+    await page.waitForTimeout(300);
+    assert.deepEqual(sent, [], 'no click wrote an order');
+    assert.deepEqual((await layer(id)).params.bands, THREE);
+    await page.goBack();
+    await page.getByText('3 bands, left to right').waitFor();
+    // A real drag, past the next band's middle: it moves.
+    await band(0).click();
+    await page.getByText('Band 1 of 3').waitFor();
+    const c = await band(0).boundingBox();
+    const n = await band(1).boundingBox();
+    await page.mouse.move(c.x + c.width / 2, c.y + c.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(n.x + n.width / 2 + (c.width / 2) + 4, c.y + c.height / 2, { steps: 8 });
+    await page.mouse.up();
+    await until(async () => (await layer(id)).params.bands.map((x) => x.color).join() === '#0080ff,#ffd000,#00ff40', 'dragged past its neighbor');
+  } finally {
+    await page.close();
+  }
+});
+
+test("/kit: the band's color dialog waits for the link like the bands it edits, and the walks can open it (review 2, S1)", { skip }, async () => {
+  const ctx = await browser.newContext(PHONE);
+  const link = await socketSwitch(ctx);
+  const page = await ctx.newPage();
+  try {
+    await page.goto(`${gs.url}/v2/kit`);
+    await page.evaluate(() => {
+      window.__heard = 0;
+      document.addEventListener('kit-heard', () => window.__heard++);
+    });
+    const bands = page.locator('section[aria-labelledby="kit-bands"]');
+    await bands.getByRole('button', { name: /^Orange/ }).first().click();
+    const recolor = bands.getByRole('button', { name: 'Change color' }).first();
+    assert.equal(await recolor.getAttribute('aria-haspopup'), 'dialog', 'its opener says it opens a dialog, which is how the walks find it');
+    await recolor.click();
+    const dialog = page.locator('dialog[open]');
+    await dialog.waitFor();
+    await link.down();
+    await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'false');
+    await page.evaluate(() => (window.__heard = 0)); // from the moment the link is lost
+    const green = dialog.getByRole('radio', { name: 'Green' });
+    assert.equal(await green.isDisabled(), true, 'disabled while the link is lost');
+    await green.click({ force: true }).catch(() => {});
+    link.up();
+    await page.evaluate(() => dispatchEvent(new Event('online')));
+    await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true');
+    await page.waitForTimeout(300);
+    assert.equal(await page.evaluate(() => window.__heard), 0, 'nothing reached its handler');
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('palette names end before their stars, at 390 px and the largest text (review 2, S2)', { skip }, async () => {
+  await clear();
+  const { id } = await put({ effect: 'gradient', target: 'porch', params: { palette: 'Rainbow' } });
+  const page = await browser.newPage(PHONE);
+  try {
+    await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => (document.documentElement.style.fontSize = '130%')));
+    await page.goto(`${gs.url}/v2/look/${id}/setting?name=palette`);
+    await page.getByRole('radio', { name: 'Rainbow', exact: true }).waitFor();
+    const touching = await page.evaluate(() => {
+      const out = [];
+      const rows = [...document.querySelectorAll('[role=radiogroup] [role=radio]')];
+      const stars = [...document.querySelectorAll('button[aria-label^="Favorite: "]')];
+      for (const r of rows) {
+        const name = r.lastElementChild;
+        const label = name.textContent.trim();
+        const star = stars.find((s) => s.getAttribute('aria-label') === `Favorite: ${label}`);
+        if (!star) continue;
+        const range = document.createRange();
+        range.selectNodeContents(name);
+        const words = [...range.getClientRects()].reduce((m, x) => Math.max(m, x.right), 0);
+        const s = star.getBoundingClientRect();
+        if (words > s.left - 4) out.push(`${label}: its words end at ${Math.round(words)}, its star begins at ${Math.round(s.left)}`);
+      }
+      return out;
+    });
+    assert.deepEqual(touching, []);
+  } finally {
+    await page.close();
   }
 });

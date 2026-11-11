@@ -17,22 +17,24 @@
 //   - a lift with no touchmove at all: a tap, reported at the lift;
 //   - a lift after it started: the end of the drag.
 //
-// A mouse starts at once. A cancel after a drag started ends it where it
-// stands. Pure, so node --test runs it; usePointerDrag.ts wires it.
+// A mouse press is a click until it has moved more than a few pixels
+// (`far`): a release before that is a tap, never a drag (review 2, R2);
+// once it has, it is a drag. A cancel after a drag started ends it where
+// it stands. Pure, so node --test runs it; usePointerDrag.ts wires it.
 
 export type Kind = 'mouse' | 'touch' | 'pen';
 
 export type Event =
   | { type: 'down'; kind: Kind }
   | { type: 'touchmove' }
-  | { type: 'move' }
+  | { type: 'move'; far?: boolean } // far: the pointer is past the click's slack from where it went down (a mouse's)
   | { type: 'up' }
   | { type: 'cancel' };
 
 /** What the control does with the pointer's position at this event. */
 export type Action = 'start' | 'move' | 'end' | 'tap' | 'none';
 
-export type State = { phase: 'idle' } | { phase: 'waiting'; moved: boolean } | { phase: 'dragging' };
+export type State = { phase: 'idle' } | { phase: 'waiting'; moved: boolean } | { phase: 'pressing' } | { phase: 'dragging' };
 
 export const IDLE: State = { phase: 'idle' };
 
@@ -40,16 +42,17 @@ export const IDLE: State = { phase: 'idle' };
 export function step(s: State, e: Event): [State, Action] {
   switch (e.type) {
     case 'down':
-      return e.kind === 'mouse' ? [{ phase: 'dragging' }, 'start'] : [{ phase: 'waiting', moved: false }, 'none'];
+      return e.kind === 'mouse' ? [{ phase: 'pressing' }, 'none'] : [{ phase: 'waiting', moved: false }, 'none'];
     case 'touchmove':
       return s.phase === 'waiting' ? [{ phase: 'waiting', moved: true }, 'none'] : [s, 'none'];
     case 'move':
       if (s.phase === 'dragging') return [s, 'move'];
+      if (s.phase === 'pressing') return e.far ? [{ phase: 'dragging' }, 'start'] : [s, 'none'];
       if (s.phase === 'waiting' && s.moved) return [{ phase: 'dragging' }, 'start'];
       return [s, 'none'];
     case 'up':
       if (s.phase === 'dragging') return [IDLE, 'end'];
-      if (s.phase === 'waiting' && !s.moved) return [IDLE, 'tap'];
+      if (s.phase === 'pressing' || (s.phase === 'waiting' && !s.moved)) return [IDLE, 'tap'];
       return [IDLE, 'none'];
     case 'cancel':
       return [IDLE, s.phase === 'dragging' ? 'end' : 'none'];

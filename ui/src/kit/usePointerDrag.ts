@@ -5,7 +5,8 @@
 // usePointerDrag: the one hook for a control dragged by a pointer that is
 // not a native range (plan 3.4): the color wheel, the dial, a band's
 // handles and the band itself. The browser decides whether a touch is its
-// scroll (arbiter.ts says the rule, F6.5's); the element it is put on has
+// scroll (arbiter.ts says the rule, F6.5's), and a mouse click that does
+// not move is a tap, not a drag; the element it is put on has
 // touch-action: pan-y in its stylesheet. A finger that starts sideways, a
 // tap, and a mouse are the control's; a finger that starts up or down
 // scrolls the page and reports nothing.
@@ -16,6 +17,9 @@
 
 import { useCallback, useEffect, useRef, type PointerEvent } from 'react';
 import { IDLE, step, type Action, type Event, type Kind, type State } from './arbiter.ts';
+
+/** How far a mouse may move, pressed, and still be a click (CSS pixels). */
+export const SLACK = 4;
 
 export interface Point {
   x: number;
@@ -39,6 +43,7 @@ export function usePointerDrag(o: PointerDragOptions) {
   const state = useRef<State>(IDLE);
   const pointer = useRef<number | null>(null);
   const last = useRef<Point>({ x: 0, y: 0 });
+  const from = useRef<Point>({ x: 0, y: 0 });
   const el = useRef<HTMLElement | null>(null);
 
   // Disabled while a gesture is under way: it is over, and reports nothing more.
@@ -82,6 +87,7 @@ export function usePointerDrag(o: PointerDragOptions) {
       if (e.button !== 0 || opts.current.disabled || pointer.current !== null) return;
       pointer.current = e.pointerId;
       last.current = at(e);
+      from.current = last.current;
       const kind = (e.pointerType === 'mouse' ? 'mouse' : e.pointerType === 'pen' ? 'pen' : 'touch') as Kind;
       if (kind === 'mouse') e.preventDefault(); // no text selection while dragging
       feed({ type: 'down', kind }, last.current, e.currentTarget, e.pointerId);
@@ -89,7 +95,9 @@ export function usePointerDrag(o: PointerDragOptions) {
     onPointerMove: (e: PointerEvent<HTMLElement>) => {
       if (!mine(e)) return;
       last.current = at(e);
-      feed({ type: 'move' }, last.current, e.currentTarget, e.pointerId);
+      // A mouse's click allows a few pixels of tremble before it is a drag.
+      const far = Math.hypot(last.current.x - from.current.x, last.current.y - from.current.y) > SLACK;
+      feed({ type: 'move', far }, last.current, e.currentTarget, e.pointerId);
     },
     onPointerUp: (e: PointerEvent<HTMLElement>) => {
       if (!mine(e)) return;

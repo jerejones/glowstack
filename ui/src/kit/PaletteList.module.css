@@ -34,7 +34,12 @@
 
 .row {
   composes: row from './ChoiceList.module.css';
-  /* The chosen fill reaches under the star beside the row. */
+}
+
+/* The chosen fill reaches under the star beside the row, and the row's words
+ * stop short of the star's column. Inside .rows, so these win over the
+ * composed row's own padding whichever stylesheet loads last (review 2, S2). */
+.rows > .row {
   margin-right: calc((var(--hit-phone) + var(--space-8)) * -1);
   padding-right: calc(var(--hit-phone) + var(--space-16));
   gap: var(--space-14);
@@ -46,6 +51,8 @@
 
 .name {
   composes: name from './ChoiceList.module.css';
+  /* The name takes what is left and wraps in it, so it never reaches the star's column, at any text size. */
+  flex: 1 1 0;
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -66,7 +73,7 @@
 
 /* The palette's strip gives up width before its name does. */
 .strip {
-  flex: 0 1 120px;
+  flex: 0 1 120px; /* shares the row with the name, which wraps; every strip the same width, so the names line up */
   min-width: 40px;
   display: flex;
 }
