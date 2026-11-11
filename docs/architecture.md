@@ -829,14 +829,25 @@ Numbered by slice, so slices built side by side never collide.
      text's own or a block's around inline words (how much it hides is not
      judged). Rows: `clipPath`, `clipPathAncestor`.
   5. Text something is drawn over as the page loads is reported: a bar
-     at the top of the window, a panel, another text. Rows: `stickyTop`,
-     `covered`, `overlap`.
+     at the top of the window, a panel, another text. Something is drawn
+     over words only where it hides them: other words' glyphs, or an
+     element that paints solid there (an opaque background color, or
+     gradients whose every stop is opaque) or blurs what is behind it
+     (a backdrop filter), with nothing up to the root making it
+     see-through. A transparent box over words is no cover. Rows:
+     `stickyTop`, `covered`, `overlap`, `clearOverTop`.
   6. Sibling texts that overlap are reported. Rows: `overlap`.
-     A fixed or sticky bar drawn above words removes from their reading
-     exactly the region it covers; what it does not cover is still read,
-     so a narrow element over low-contrast words leaves them reported,
-     and words whose foot runs under a tab bar are read from the rest
-     (WP4 review 1, M6). Rows: `narrowOver`, `cleanFootUnderBar`.
+     What is drawn above words removes from their reading exactly the
+     region where it hides them (item 5's test), in both dimensions; what
+     it does not hide is still read. So a narrow element over low-contrast
+     words leaves them reported, words whose foot runs under a tab bar
+     are read from the rest (WP4 review 1, M6), and a transparent or
+     partly transparent footer over low-contrast words leaves them read
+     and reported; an opaque one over all of them leaves nothing read
+     (review 2, R3). Paint that cannot be told (an image, a color not
+     parsed, a sized background) hides nothing, so the words are kept.
+     Rows: `narrowOver`, `cleanFootUnderBar`, `footerClear`,
+     `footerHalfClear`, `footerOverFoot`, `footerOverAll`.
   7. Text under 4.5 to 1, or 3 to 1 when large, is reported, judged
      against the pixels painted under its words with every text hidden,
      whatever painted them: a solid color, a color set by a script, a
@@ -2636,12 +2647,14 @@ Numbered by slice, so slices built side by side never collide.
   (`ui/e2e/sweep/inspect.mjs`, `sweep.mjs`; C3's check unchanged). A
   text's fragments are cut to what its ancestors' overflow leaves on
   screen (WP3's `shownOf`, which this package first did its own way and
-  now uses), and a fixed or sticky bar pinned to the window, drawn above
-  the words,
-  removes exactly the region it covers, in both dimensions (words
-  scrolling under the tab bar; after WP4 review 1, M6, an element over
-  one pixel no longer drops the whole fragment); a piece a bar leaves 3 px
-  or less of is not read,
+  now uses), and whatever is drawn above the words removes exactly the
+  region where it hides them, in both dimensions: only where it paints
+  solid or blurs (F4c.2 items 5 and 6; words scrolling under the tab bar;
+  after WP4 review 1, M6, an element over one pixel no longer drops the
+  whole fragment; after review 2, R3, a transparent footer hides nothing.
+  The text's own cover test, `coverOf`, which `main` took from the first
+  element hit, uses the same rule); a piece a cover leaves 3 px
+  or less across, or under 40% of its line's height, is not read,
   and a fragment keeps C3's mark that the window cuts it. `settle` also
   waits for the fonts a new text size asks for, and `ready` waits while
   anything says `aria-busy="true"` (the light path until its answer and
