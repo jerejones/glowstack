@@ -56,7 +56,7 @@ type mItem struct {
 	look       int // -1: the dimmer
 	putOn, off bool
 	offLook    mLook          // the look as the step took it off
-	key        float64        // and its order key then
+	key        stack.Key      // and its order key then
 	before     map[string]any // each value the step set, as before it ("color", "bright"); the dimmer's is "level"
 	foot       map[string]bool
 	marked     bool
@@ -69,14 +69,14 @@ type mStep struct {
 
 type model struct {
 	looks      []mLook
-	keys       []float64 // each look's order key
-	top        float64   // the highest key given
-	order      []int     // the looks on, bottom first
+	keys       []stack.Key // each look's order key
+	gen        tKeys
+	order      []int // the looks on, bottom first
 	level      float64
 	steps      map[string][]*mStep
 	saved      []mLook // the API's bookmark; nil when there is none
 	savedOrder []int
-	savedKeys  []float64
+	savedKeys  []stack.Key
 }
 
 // off takes look k out of the order.
@@ -86,11 +86,12 @@ func (m *model) off(k int) {
 
 // back puts look k back by its key: above every look on with a smaller
 // key, below every one with a larger.
-func (m *model) back(k int, key float64) {
-	m.keys[k], m.top = key, max(m.top, key)
+func (m *model) back(k int, key stack.Key) {
+	m.keys[k] = key
+	m.gen.saw(key)
 	pos := len(m.order)
 	for i, x := range m.order {
-		if m.keys[x] > key {
+		if key.Less(m.keys[x]) {
 			pos = i
 			break
 		}
@@ -206,8 +207,7 @@ func (m *model) dimmer(who, group string, v float64) string {
 
 func (m *model) quick(who, group string, l mLook) string {
 	m.looks = append(m.looks, l)
-	m.top++
-	m.keys = append(m.keys, m.top)
+	m.keys = append(m.keys, m.gen.above())
 	k := len(m.looks) - 1
 	m.order = append(m.order, k)
 	m.touch(who, k, "")
@@ -301,47 +301,14 @@ func (m *model) restore() string {
 	}
 	// The longest run of keys in order stays; the others are given keys
 	// between their neighbors'.
-	n := len(m.order)
-	best, prev := make([]int, n), make([]int, n)
-	end := -1
+	ks := make([]stack.Key, len(m.order))
 	for i, k := range m.order {
-		best[i], prev[i] = 1, -1
-		for j := range i {
-			if m.keys[m.order[j]] < m.keys[k] && best[j]+1 > best[i] {
-				best[i], prev[i] = best[j]+1, j
-			}
-		}
-		if end < 0 || best[i] > best[end] {
-			end = i
-		}
-	}
-	keep := make([]bool, n)
-	for i := end; i >= 0; i = prev[i] {
-		keep[i] = true
+		ks[i] = m.keys[k]
 	}
 	moved := false
-	for i, k := range m.order {
-		if keep[i] {
-			m.top = max(m.top, m.keys[k])
-			continue
-		}
-		moved = moved || wasOn[k]
-		lo, next := 0.0, -1.0
-		if i > 0 {
-			lo = m.keys[m.order[i-1]]
-		}
-		for j := i + 1; j < n; j++ {
-			if keep[j] {
-				next = m.keys[m.order[j]]
-				break
-			}
-		}
-		if next < 0 {
-			m.top = max(m.top, lo) + 1
-			m.keys[k] = m.top
-		} else {
-			m.keys[k] = (lo + next) / 2
-		}
+	for i, ch := range m.gen.rekey(ks) {
+		m.keys[m.order[i]] = ks[i]
+		moved = moved || ch && wasOn[m.order[i]]
 	}
 	if moved {
 		m.touch("API", -2, "")
@@ -566,7 +533,7 @@ func (w *modelWorld) run(seq []mop, grouped bool) (failure string, replies []str
 	for _, sc := range w.screens {
 		ss := u.sessions.get(sc.session.Session)
 		off, _ := changedMarks(ss.steps, nil)
-		u.marks.commit(off, nil)
+		_ = u.marks.commit(nil, 0, off, nil)
 		ss.steps = nil
 	}
 	u.commands.Unlock()
@@ -579,7 +546,7 @@ func (w *modelWorld) run(seq []mop, grouped bool) (failure string, replies []str
 	w.ids, w.log, w.at, w.unmapped = map[string]int{l1.ID: 0, l2.ID: 1}, nil, 0, ""
 	w.orders = [][]int{{0, 1}}
 	w.mu.Unlock()
-	m := &model{looks: []mLook{mLookOf(l1, true), mLookOf(l2, true)}, keys: []float64{l1.Key, l2.Key}, top: l2.Key,
+	m := &model{looks: []mLook{mLookOf(l1, true), mLookOf(l2, true)}, keys: []stack.Key{l1.Key, l2.Key}, gen: tKeys{top: l2.Key.Pos, serial: l2.Key.Serial},
 		order: []int{0, 1}, level: 1, steps: map[string][]*mStep{}}
 	w.seen = map[string][]string{}
 	w.r.shownMu.Lock()
@@ -841,6 +808,7 @@ func (w *modelWorld) oracle(seq []mop, i int, grouped bool, got string) string {
 	type lookStep struct {
 		first      int  // the step's first entry on the look
 		tookOff    int  // the step's last take-off of it, -1 for none
+		offFirst   int  // its first take-off, -1 for none
 		wasOn      bool // on before the step first touched it
 		fieldFirst map[string]int
 	}
@@ -859,15 +827,39 @@ func (w *modelWorld) oracle(seq []mop, i int, grouped bool, got string) string {
 		ls := touched[e.k]
 		if ls == nil {
 			was, _ := upTo(n)
-			ls = &lookStep{first: n, tookOff: -1, wasOn: on(was[thing{e.k, "on"}]), fieldFirst: map[string]int{}}
+			ls = &lookStep{first: n, tookOff: -1, offFirst: -1, wasOn: on(was[thing{e.k, "on"}]), fieldFirst: map[string]int{}}
 			touched[e.k] = ls
 		}
 		switch {
 		case e.thing == "on" && e.value == false:
 			ls.tookOff = n
+			if ls.offFirst < 0 {
+				ls.offFirst = n
+			}
 		case e.thing != "on":
 			if _, ok := ls.fieldFirst[e.thing]; !ok {
 				ls.fieldFirst[e.thing] = n
+			}
+		}
+	}
+	// N11. Unasked, no other source wrote, after the step touched it, to
+	// what the step's inverse covers: the dimmer once the step set it; a
+	// look's presence once the step touched the look; all of a look once
+	// the step put it on or took it off; a value once the step set it.
+	if !confirmed {
+		for n, e := range log[:start] {
+			if e.who == who || inStep(e.at) {
+				continue
+			}
+			ls := touched[e.k]
+			hit := e.k < 0 && levelFirst >= 0 && n > levelFirst
+			if ls != nil && n > ls.first {
+				f, set := ls.fieldFirst[e.thing]
+				whole := !ls.wasOn || ls.offFirst >= 0 && n > ls.offFirst
+				hit = e.thing == "on" || whole || set && n > f
+			}
+			if hit {
+				return fmt.Sprintf("undo, unasked, though %s set %v of look %d after the step touched it", e.who, e.thing, e.k)
 			}
 		}
 	}
@@ -918,63 +910,29 @@ func (w *modelWorld) oracle(seq []mop, i int, grouped bool, got string) string {
 
 	// The order: keys from the order seen after each operation before the
 	// undo, then what stays, with the looks put back by key.
-	keys := map[int]float64{0: 1, 1: 2}
-	top := 2.0
+	var gen tKeys
+	keys := map[int]stack.Key{0: gen.above(), 1: gen.above()}
 	for a := 1; a < u; a++ {
 		cur := orders[a]
 		for _, k := range cur {
 			if _, ok := keys[k]; !ok {
-				top++
-				keys[k] = top
+				keys[k] = gen.above()
 			}
 		}
-		// Keep the longest run in order; give the others keys between.
-		n := len(cur)
-		best, prev := make([]int, n), make([]int, n)
-		last := -1
-		for x := range cur {
-			best[x], prev[x] = 1, -1
-			for y := range x {
-				if keys[cur[y]] < keys[cur[x]] && best[y]+1 > best[x] {
-					best[x], prev[x] = best[y]+1, y
-				}
-			}
-			if last < 0 || best[x] > best[last] {
-				last = x
-			}
-		}
-		keep := make([]bool, n)
-		for x := last; x >= 0; x = prev[x] {
-			keep[x] = true
-		}
+		ks := make([]stack.Key, len(cur))
 		for x, k := range cur {
-			if keep[x] {
-				top = max(top, keys[k])
-				continue
-			}
-			lo, hi := 0.0, -1.0
-			if x > 0 {
-				lo = keys[cur[x-1]]
-			}
-			for y := x + 1; y < n; y++ {
-				if keep[y] {
-					hi = keys[cur[y]]
-					break
-				}
-			}
-			if hi < 0 {
-				top = max(top, lo) + 1
-				keys[k] = top
-			} else {
-				keys[k] = (lo + hi) / 2
-			}
+			ks[x] = keys[k]
+		}
+		gen.rekey(ks)
+		for x, k := range cur {
+			keys[k] = ks[x]
 		}
 	}
 	wantOrder := slices.DeleteFunc(slices.Clone(orders[u-1]), func(k int) bool { return !on(want[thing{k, "on"}]) })
 	for _, k := range putBack {
 		pos := len(wantOrder)
 		for x, j := range wantOrder {
-			if keys[j] > keys[k] {
+			if keys[k].Less(keys[j]) {
 				pos = x
 				break
 			}
