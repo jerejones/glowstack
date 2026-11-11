@@ -33,7 +33,7 @@ import { LookRibbon, useSprite } from '../app/Thumb.tsx';
 import { alsoLine, conditionLine, darkLine, raiseList, raiseWords, TIMES, timeKey, timeWords, unlit } from '../app/tryon.ts';
 import { placeLine } from '../app/placeLine.ts';
 import { BrightnessStrip } from '../kit/BrightnessStrip.tsx';
-import { HeldValue } from '../kit/useHeldValue.ts';
+import { HeldValue, type Phase } from '../kit/useHeldValue.ts';
 import { Button } from '../kit/Button.tsx';
 import { ChoiceList } from '../kit/ChoiceList.tsx';
 import { Icon } from '../kit/Icon.tsx';
@@ -225,25 +225,8 @@ export function Panel({ subject, site, tryon, onHouse, context, onDiscard, onClo
           <>
             {cannot && <p className={cx(text.m, styles.line, styles.cannot)}>{cannot}</p>}
             <div className={styles.group}>
-              <HeldValue server={Math.round(edit.brightness * 100)}>
-                {(h) => (
-                  <BrightnessStrip
-                    heading={WORDS.brightness}
-                    label={WORDS.brightnessOf(look.name)}
-                    value={h.value}
-                    colors={colors}
-                    changesLights
-                    disabled={lock}
-                    onChange={(v) => {
-                      h.move(v);
-                      edit.set({ brightness: v / 100 }, false);
-                    }}
-                    onChangeEnd={(v) => {
-                      h.end();
-                      edit.set({ brightness: v / 100 }, true);
-                    }}
-                  />
-                )}
+              <HeldValue server={Math.round(edit.brightness * 100)} send={(v: number, phase: Phase) => edit.set({ brightness: v / 100 }, phase)}>
+                {(h) => <BrightnessStrip heading={WORDS.brightness} label={WORDS.brightnessOf(look.name)} value={h.value} colors={colors} changesLights disabled={lock} onChange={h.move} onChangeEnd={h.end} />}
               </HeldValue>
               {edit.errors['brightness'] && (
                 <p className={cx(text.m, styles.error)} role="alert">

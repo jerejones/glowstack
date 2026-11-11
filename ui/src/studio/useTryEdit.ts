@@ -36,6 +36,7 @@ import { lockedFor } from '../app/lock.ts';
 import { forget } from '../app/putting.ts';
 import { WORDS } from '../app/tryWords.ts';
 import { queue, type Change } from './editQueue.ts';
+import type { Phase } from '../kit/useHeldValue.ts';
 
 /** The look the panel shows: being tried on, or on the house (its edit not started yet). */
 export type Subject = { kind: 'item'; item: TryOnLook } | { kind: 'house'; look: HouseLook };
@@ -63,8 +64,8 @@ export interface TryEdit {
   brightness: number;
   /** The line for a change that did not take, by what it was for ("blend+opacity", "brightness", "place", "time"). */
   errors: Record<string, string>;
-  /** Settings, as a control gives them: `end` once when its gesture ends. */
-  set(values: Record<string, unknown>, end: boolean): void;
+  /** Settings, as a control gives them: `end` true once when its gesture ends, 'cancel' when it is abandoned. */
+  set(values: Record<string, unknown>, end: Phase): void;
   /** The place or the time: one change, at once. */
   change(c: Omit<Change, 'settings'>, key: 'place' | 'time'): void;
 }
@@ -108,9 +109,15 @@ export function useTryEdit(subject: Subject | null): TryEdit {
     return true;
   };
 
-  const set = (values: Record<string, unknown>, end: boolean) => {
+  const set = (values: Record<string, unknown>, end: Phase) => {
     if (!subject) return;
     const key = keyOf(values);
+    if (end === 'cancel') {
+      // An abandoned gesture sends nothing more: what of it still waits is dropped.
+      last.current.delete(key);
+      q.forget(Object.keys(values));
+      return;
+    }
     if (blocked(key)) return;
     forget();
     // A gesture's end that repeats the value it last gave is already on its way, or waiting: not sent twice.

@@ -31,6 +31,8 @@ export interface Queue {
   push(c: Change): void;
   /** busy says whether a change is in flight or waiting. */
   busy(): boolean;
+  /** forget drops settings still waiting (a gesture cancelled): what was sent stays sent. */
+  forget(settings: readonly string[]): void;
 }
 
 /**
@@ -59,5 +61,12 @@ export function queue<O>(send: (c: Change) => Promise<O>, done?: (c: Change, out
       if (!flying) go();
     },
     busy: () => flying || held !== null,
+    forget(keys) {
+      if (!held?.settings) return;
+      const rest = { ...held.settings };
+      for (const k of keys) delete rest[k];
+      const { settings: _, ...others } = held;
+      held = Object.keys(rest).length ? { ...others, settings: rest } : Object.keys(others).length ? others : null;
+    },
   };
 }

@@ -40,3 +40,24 @@ test('one change in flight; what comes meanwhile waits, merged, and goes once', 
   q.push({ settings: { a: 1 } });
   assert.equal(sent.length, 3, 'idle again: the next goes at once');
 });
+
+test('a cancelled gesture’s waiting value is dropped; what was sent stays sent', async () => {
+  const sent: Change[] = [];
+  const answers: (() => void)[] = [];
+  const q = queue((c) => {
+    sent.push(c);
+    return new Promise<string>((r) => answers.push(() => r('ok')));
+  });
+  q.push({ settings: { brightness: 0.5 } });
+  q.push({ settings: { brightness: 0.6, speed: 1 } });
+  q.forget(['brightness']);
+  answers.shift()?.();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(sent, [{ settings: { brightness: 0.5 } }, { settings: { speed: 1 } }]);
+  q.forget(['speed']);
+  answers.shift()?.();
+  await new Promise((r) => setTimeout(r, 0));
+  q.push({ settings: { a: 1 } });
+  q.forget(['a']);
+  assert.equal(sent.length, 3, 'idle: it went at once, before the forget');
+});

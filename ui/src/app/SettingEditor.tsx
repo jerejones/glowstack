@@ -22,7 +22,7 @@
 import { useState } from 'react';
 import type { Palette, Setting, Travel } from '../api/types.gen.ts';
 import { DARK } from '../kit/ledColor.ts';
-import { HeldValue } from '../kit/useHeldValue.ts';
+import { HeldValue, type Phase } from '../kit/useHeldValue.ts';
 import { Bands } from '../kit/Bands.tsx';
 import { ChoiceList } from '../kit/ChoiceList.tsx';
 import { ColorEditor, onScreenColor } from '../kit/ColorEditor.tsx';
@@ -44,7 +44,7 @@ export interface SettingEditorProps {
   reading: (prefix: string) => Reading;
   /** The band whose color is open, or null for the whole list. */
   band: number | null;
-  set: (values: Record<string, unknown>, end: boolean) => void;
+  set: (values: Record<string, unknown>, end: Phase) => void;
   /** A band's Change color: open Color for band i. */
   onRecolor: (i: number) => void;
 }
@@ -53,28 +53,14 @@ export function SettingEditor({ row, values, schema, perMeter, palettes, travels
   const [favorites, setFavorites] = useState(loadFavorites);
   const bandAt = band;
   const v = read(row, values, schema, perMeter);
-  const set = (value: unknown, end: boolean) => onSet({ [row.key]: value }, end);
+  const set = (value: unknown, end: Phase) => onSet({ [row.key]: value }, end);
   const common = { changesLights: true as const };
   let body;
   switch (row.kind) {
     case 'color': {
       body = (
-        <HeldValue server={v.kind === 'text' ? v.value : DARK}>
-          {(h) => (
-            <ColorEditor
-              value={h.value}
-              strip={<Ribbon colors={[onScreenColor(h.value)]} height={30} fill />}
-              onChange={(c) => {
-                h.move(c);
-                set(c, false);
-              }}
-              onChangeEnd={(c) => {
-                h.end();
-                set(c, true);
-              }}
-              {...common}
-            />
-          )}
+        <HeldValue server={v.kind === 'text' ? v.value : DARK} send={set}>
+          {(h) => <ColorEditor value={h.value} strip={<Ribbon colors={[onScreenColor(h.value)]} height={30} fill />} onChange={h.move} onChangeEnd={h.end} {...common} />}
         </HeldValue>
       );
       break;
@@ -88,38 +74,20 @@ export function SettingEditor({ row, values, schema, perMeter, palettes, travels
       const write = (b: typeof bands) => (widths && r ? writeBands(b, perMeter, r.form) : b.map((x) => x.color));
       if (bandAt !== null && bands[bandAt]) {
         body = (
-          <HeldValue server={bands[bandAt].color}>
-            {(h) => (
-              <ColorEditor
-                value={h.value}
-                strip={<Ribbon colors={[onScreenColor(h.value)]} height={30} fill />}
-                onChange={(c) => {
-                  h.move(c);
-                  set(write(setColor(bands, bandAt, c)), false);
-                }}
-                onChangeEnd={(c) => {
-                  h.end();
-                  set(write(setColor(bands, bandAt, c)), true);
-                }}
-                {...common}
-              />
-            )}
+          <HeldValue server={bands[bandAt].color} send={(c: string, phase: Phase) => set(write(setColor(bands, bandAt, c)), phase)}>
+            {(h) => <ColorEditor value={h.value} strip={<Ribbon colors={[onScreenColor(h.value)]} height={30} fill />} onChange={h.move} onChangeEnd={h.end} {...common} />}
           </HeldValue>
         );
         break;
       }
       body = (
-        <HeldValue server={bands}>
+        <HeldValue server={bands} send={(b: typeof bands, phase: Phase) => set(write(b), phase)}>
           {(h) => (
             <Bands
               bands={h.value}
               widths={widths}
               perMeter={perMeter}
-              onChange={(b, end) => {
-                if (end) h.end();
-                else h.move(b);
-                set(write(b), end);
-              }}
+              onChange={(b, end) => (end ? h.end(b) : h.move(b))}
               onRecolor={onRecolor}
               {...common}
             />
@@ -165,17 +133,13 @@ export function SettingEditor({ row, values, schema, perMeter, palettes, travels
       const prefix = row.key.slice(0, -'see-through'.length);
       body =
         v.kind === 'seeThrough' ? (
-          <HeldValue server={{ blend: v.blend, opacity: v.opacity }}>
+          <HeldValue server={{ blend: v.blend, opacity: v.opacity }} send={(w: { blend: string; opacity: number }, phase: Phase) => onSet({ [prefix + 'blend']: w.blend, [prefix + 'opacity']: w.opacity }, phase)}>
             {(h) => (
               <SeeThrough
                 blend={h.value.blend}
                 opacity={h.value.opacity}
                 reading={reading(prefix)}
-                onChange={(w, end) => {
-                  if (end) h.end();
-                  else h.move(w);
-                  onSet({ [prefix + 'blend']: w.blend, [prefix + 'opacity']: w.opacity }, end);
-                }}
+                onChange={(w, end) => (end ? h.end(w) : h.move(w))}
                 {...common}
               />
             )}

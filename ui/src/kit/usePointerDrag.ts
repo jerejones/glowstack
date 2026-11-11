@@ -28,8 +28,8 @@ export interface Point {
 
 export interface PointerDragOptions {
   disabled: boolean;
-  /** The drag began (a mouse pressed; a finger the browser declined). */
-  onStart?: (p: Point) => void;
+  /** The drag began (a mouse moved past its slack; a finger the browser declined), with where the pointer went down. */
+  onStart?: (p: Point, from: Point) => void;
   onMove?: (p: Point) => void;
   /** The drag ended where it stands (let go, or a system gesture took it). */
   onEnd?: (p: Point) => void;
@@ -56,7 +56,7 @@ export function usePointerDrag(o: PointerDragOptions) {
   const act = (a: Action, p: Point) => {
     const c = opts.current;
     if (c.disabled) return;
-    if (a === 'start') c.onStart?.(p);
+    if (a === 'start') c.onStart?.(p, from.current);
     else if (a === 'move') c.onMove?.(p);
     else if (a === 'end') c.onEnd?.(p);
     else if (a === 'tap') c.onTap?.(p);
@@ -104,6 +104,14 @@ export function usePointerDrag(o: PointerDragOptions) {
       pointer.current = null;
       last.current = at(e);
       feed({ type: 'up' }, last.current);
+    },
+    // The capture lost mid-gesture (the browser took it; a release outside, after): the
+    // gesture is over and reports nothing more. Whoever shows its value ends it too
+    // (useHeldValue's pointer route; WP5 review 3, M3).
+    onLostPointerCapture: (e: PointerEvent<HTMLElement>) => {
+      if (!mine(e)) return;
+      pointer.current = null;
+      state.current = IDLE;
     },
     onPointerCancel: (e: PointerEvent<HTMLElement>) => {
       if (!mine(e)) return;

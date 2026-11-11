@@ -22,7 +22,7 @@
 // A row that opens a sheet calls onOpen with its row.
 
 import { useRef, useState } from 'react';
-import { useHeldValue } from './useHeldValue.ts';
+import { useHeldValue, type Phase } from './useHeldValue.ts';
 import type { Palette, Setting, Travel } from '../api/types.gen.ts';
 import { BrightnessStrip } from './BrightnessStrip.tsx';
 import { Button } from './Button.tsx';
@@ -63,7 +63,8 @@ export interface SettingsColumnProps extends Gated {
   underneath?: string | null;
   /** What 0° points at, for an angle. */
   zero?: string | undefined;
-  onSet?: (values: Record<string, unknown>, end: boolean) => void;
+  /** A step (false), the end of a gesture (true), or its abandonment ('cancel': the sender forgets it). */
+  onSet?: (values: Record<string, unknown>, end: Phase) => void;
   onOpen?: (row: Row) => void;
   /** A change that did not take, by the settings it was for ("blend+opacity"): said under the row that made it. */
   errors?: Readonly<Record<string, string>>;
@@ -112,7 +113,7 @@ function colorsOf(raw: readonly unknown[], perMeter: number): RGB[] {
 /** SettingRow draws one row's control. */
 export function SettingRow({ row, values, schema, perMeter, palettes, travels, reading, underneath = null, zero, onSet, onOpen, ...gate }: Omit<SettingsColumnProps, 'sections' | 'errors'> & { row: Row }) {
   const v = read(row, values, schema, perMeter);
-  const set = (value: unknown, end: boolean) => onSet?.({ [row.key]: value }, end);
+  const set = (value: unknown, end: Phase) => onSet?.({ [row.key]: value }, end);
   const open = () => onOpen?.(row);
   const g = { ...gate, changesLights: gate.changesLights ?? true };
 
@@ -178,7 +179,7 @@ export function SettingRow({ row, values, schema, perMeter, palettes, travels, r
     case 'switch':
       return <Switch label={row.label} on={v.kind === 'bool' && v.value} onChange={(on) => set(on, true)} {...g} />;
     case 'seed':
-      return <Seed value={v.kind === 'number' ? v.value : 0} onChange={(n) => set(n, true)} {...g} />;
+      return <Seed value={v.kind === 'number' ? v.value : 0} onChange={(n, phase) => set(n, phase ?? true)} {...g} />;
     case 'angle':
       return <AngleRow row={row} v={v} set={set} zero={zero} g={g} />;
     case 'brightness':
@@ -194,36 +195,24 @@ export function SettingRow({ row, values, schema, perMeter, palettes, travels, r
 }
 
 type Bounds = { min: number; max: number };
-type RowProps = { row: Row; v: ReturnType<typeof read>; set: (value: unknown, end: boolean) => void; release: boolean; g: Gated };
+type RowProps = { row: Row; v: ReturnType<typeof read>; set: (value: unknown, end: Phase) => void; release: boolean; g: Gated };
 
 /**
- * useGesture holds a slider's scale for the length of a gesture (steady,
- * review 1, M1) and, for a setting that goes only on release, the value
- * being dragged, shown here and sent when the drag ends (M7). `move` and
- * `end` are what the slider calls; `value` is what it shows.
+ * useGesture is a slider row's gesture: useHeldValue owns it (what is
+ * shown, what is sent, and how every route ends it; WP5 reviews 2 and 3),
+ * and the row's scale is held for its length (steady; review 1, M1). For a
+ * setting that goes only on release, its steps are shown and not sent.
  */
-function useGesture(fresh: Bounds, server: number, release: boolean, send: (x: number, end: boolean) => void) {
-  // What the control shows: the server's value, except during its own gesture (useHeldValue; review 2).
-  const h = useHeldValue(server);
+function useGesture(fresh: Bounds, server: number, release: boolean, send: (x: number, end: Phase) => void, inert: boolean) {
+  const h = useHeldValue(server, { send, release, inert });
   const held = useRef<Bounds | null>(null);
   held.current = steady(held.current, fresh, h.value, h.active);
-  return {
-    bounds: held.current,
-    value: h.value,
-    move: (x: number) => {
-      h.move(x);
-      if (!release) send(x, false);
-    },
-    end: (x: number) => {
-      h.end();
-      send(x, true);
-    },
-  };
+  return { bounds: held.current, value: h.value, move: h.move, end: (x: number) => h.end(x) };
 }
 
 function AngleRow({ row, v, set, zero, g }: Omit<RowProps, 'release'> & { zero?: string | undefined }) {
   const deg = v.kind === 'number' ? v.value : 0;
-  const gesture = useGesture({ min: 0, max: 359 }, deg, false, (d, end) => set(writeAngle(d), end));
+  const gesture = useGesture({ min: 0, max: 359 }, deg, false, (d, end) => set(writeAngle(d), end), !!g.disabled);
   return (
     <div className={styles.stack}>
       <p className={cx(text.h, styles.name)}>{row.label}</p>
@@ -234,14 +223,14 @@ function AngleRow({ row, v, set, zero, g }: Omit<RowProps, 'release'> & { zero?:
 
 function BrightnessRow({ row, v, set, g }: Omit<RowProps, 'release'>) {
   const pct = v.kind === 'number' ? Math.round(v.value * 100) : 100;
-  const gesture = useGesture({ min: 0, max: 100 }, pct, false, (n, end) => set(n / 100, end));
+  const gesture = useGesture({ min: 0, max: 100 }, pct, false, (n, end) => set(n / 100, end), !!g.disabled);
   return <BrightnessStrip label={row.label} heading={row.label} size="big" value={gesture.value} onChange={gesture.move} onChangeEnd={gesture.end} {...g} />;
 }
 
 function LengthRow({ row, v, perMeter, set, release, g }: RowProps & { perMeter: number }) {
   const [unit, setUnit] = useState<Unit>('m');
   const l = v.kind === 'length' ? v.value : { meters: 0, px: false, measure: '' as const };
-  const gesture = useGesture(lengthScale(row, l.meters), l.meters, release, (m, end) => set(writeLength(m, perMeter, l), end));
+  const gesture = useGesture(lengthScale(row, l.meters), l.meters, release, (m, end) => set(writeLength(m, perMeter, l), end), !!g.disabled);
   return (
     <div className={styles.stack}>
       <Length
@@ -264,7 +253,7 @@ function LengthRow({ row, v, perMeter, set, release, g }: RowProps & { perMeter:
 function SpeedRow({ row, v, set, release, g }: RowProps) {
   const mps = v.kind === 'number' ? v.value : 0;
   const r = speedScale(mps);
-  const gesture = useGesture({ min: -r.max, max: r.max }, mps, release, (x, end) => set(writeSpeed(x), end));
+  const gesture = useGesture({ min: -r.max, max: r.max }, mps, release, (x, end) => set(writeSpeed(x), end), !!g.disabled);
   const step = gesture.bounds.max <= 2 ? 0.01 : gesture.bounds.max <= 20 ? 0.1 : 1;
   const shown = gesture.value;
   const words = (x: number) => (x === 0 ? 'Stopped' : `${Math.abs(Math.round(x * 100) / 100)} m/s ${x < 0 ? DIRECTIONS[0] : DIRECTIONS[1]}`);
@@ -307,7 +296,7 @@ function NumberRow({ row, v, set, release, g }: RowProps) {
         return x;
     }
   };
-  const gesture = useGesture({ min: sc.min, max: sc.max }, value, release, (x, end) => set(write(x), end));
+  const gesture = useGesture({ min: sc.min, max: sc.max }, value, release, (x, end) => set(write(x), end), !!g.disabled);
   const { min, max } = gesture.bounds;
   // The step is the held scale's, not a fresh one's: a value the server has must be one the slider can show.
   const held = scale(row, (row.measure === 'fraction' ? 1 : 0.5) * max);
@@ -334,10 +323,10 @@ function NumberRow({ row, v, set, release, g }: RowProps) {
 }
 
 /** A list of parts with their own settings (a firework's centers): each part's settings in turn, generated the same way. */
-export function ListEditor({ row, raw, palettes, travels, onSet, perMeter, ...gate }: Gated & { row: Row; raw: readonly unknown[]; palettes: readonly Palette[]; travels: readonly Travel[]; onSet: (v: Record<string, unknown>, end: boolean) => void; perMeter: number }) {
+export function ListEditor({ row, raw, palettes, travels, onSet, perMeter, ...gate }: Gated & { row: Row; raw: readonly unknown[]; palettes: readonly Palette[]; travels: readonly Travel[]; onSet: (v: Record<string, unknown>, end: Phase) => void; perMeter: number }) {
   const fields = row.setting.fields ?? [];
   const items = raw.map((e) => (e && typeof e === 'object' ? (e as Record<string, unknown>) : {}));
-  const write = (next: Record<string, unknown>[], end = true) => onSet({ [row.key]: next }, end);
+  const write = (next: Record<string, unknown>[], end: Phase = true) => onSet({ [row.key]: next }, end);
   return (
     <div className={styles.list}>
       {items.map((item, i) => (
