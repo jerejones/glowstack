@@ -229,7 +229,9 @@ func (w *undoWorld) run(seq []op, grouped bool) (failure string, asked bool) {
 	looks := []string{l.ID} // L, then A's quick lights
 	seen := map[string]stack.Layer{}
 	read := func() map[string]any {
-		out := map[string]any{"porch": r.level("porch"), "front": r.level("front"), "house": r.level("")}
+		out := map[string]any{"house": r.level("")}
+		out["zone porch"] = r.level("porch")
+		out["zone everything"] = r.level("front")
 		for i, id := range looks {
 			name := "L"
 			if i > 0 {
