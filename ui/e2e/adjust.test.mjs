@@ -330,3 +330,22 @@ test('Eyes up with the link down takes no drag and sends nothing', { skip }, asy
     await ctx.close();
   }
 });
+
+test('"Try it on this screen first" makes the look this screen\'s try-on, an edit of the look on the house', { skip }, async () => {
+  await clear();
+  const { id } = await put({ effect: 'solid', target: 'porch', params: { color: '#ff0000' } });
+  const page = await browser.newPage(PHONE);
+  try {
+    await page.goto(`${gs.url}/v2/look/${id}`);
+    await page.getByRole('slider', { name: /^Brightness of/ }).waitFor();
+    await page.getByRole('button', { name: /^More for/ }).tap();
+    await page.getByRole('menuitem', { name: /^Try it on this screen first/ }).tap();
+    await page.waitForURL('**/v2/try');
+    const edit = await until(() => page.evaluate(() => window.glowstack.mine()?.tryon?.looks?.[0]?.edit), 'a try-on that edits the look');
+    assert.equal(edit, id);
+    assert.equal((await layer(id)).params.color, '#ff0000', 'the house is as it was');
+  } finally {
+    await page.evaluate(() => window.glowstack.send('tryon.clear', {})).catch(() => undefined);
+    await page.close();
+  }
+});

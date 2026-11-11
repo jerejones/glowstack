@@ -14,13 +14,15 @@ import { PhoneShell } from '../phone/PhoneShell.tsx';
 import { hrefFor, navigate, useLocation, type Location } from './router.ts';
 import { match, type Shell } from './routes.ts';
 import { GateRegion, LightsGate } from './LightsGate.tsx';
-import { pageKey, pageTitle, Placeholder, usePage, useScreenChange } from './Screens.tsx';
+import { pageKey, pageTitle, usePage, useScreenChange } from './Screens.tsx';
 import { Shape } from './Shape.tsx';
 import { chooseShell, DESKTOP_MIN, DESKTOP_QUERY, readOverride, type Override } from './shell.ts';
 import styles from './App.module.css';
 
 const DesktopShell = lazy(() => import('../studio/DesktopShell.tsx'));
 const KitPage = lazy(() => import('../kit/KitPage.tsx'));
+// The dashboard card's placeholder: the fallback screens load apart from the first load (app/Pages.tsx).
+const Placeholder = lazy(() => import('./Pages.tsx').then((m) => ({ default: m.Placeholder })));
 
 const OVERRIDE_KEY = 'glowstack.shell';
 
@@ -89,7 +91,9 @@ function Bare({ loc }: { loc: Location }) {
   return (
     <GateRegion>
       <main className={styles.card}>
-        <Placeholder title={pageTitle(page)} shape="card" shell="phone" />
+        <Suspense fallback={<Shape kind="card" />}>
+          <Placeholder title={pageTitle(page)} shape="card" shell="phone" />
+        </Suspense>
       </main>
     </GateRegion>
   );

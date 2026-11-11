@@ -22,7 +22,9 @@
 import { DARK } from '../../kit/ledColor.ts';
 import { useState } from 'react';
 import { navigate } from '../../app/router.ts';
-import { pathTo, settingTitle } from '../../app/routes.ts';
+import { pathTo } from '../../app/routes.ts';
+import { settingTitle } from '../../kit/labels.ts';
+import { useTitle } from '../../app/Screens.tsx';
 import { Bands } from '../../kit/Bands.tsx';
 import { ChoiceList } from '../../kit/ChoiceList.tsx';
 import { ColorEditor, onScreenColor } from '../../kit/ColorEditor.tsx';
@@ -42,6 +44,8 @@ import { cx } from '../../styles/cx.ts';
 export default function SettingScreen({ id, name, band }: { id: string; name: string; band?: string | undefined }) {
   const d = useLookScreen(id);
   const [favorites, setFavorites] = useState(loadFavorites);
+  // The route table names it plainly; the screen says the design's word, in the document's title too.
+  useTitle(d.look === null ? null : settingTitle(name, band));
   if (d.look === null) return <Gone />;
   const more = pathTo('look-more', { look: id });
   const bandAt = band === undefined ? null : Number(band);

@@ -6,7 +6,7 @@
 // the desktop shell). Slices T1 to T2b build it; until then it is the
 // placeholder in the editor's own shape.
 
-import { Placeholder } from '../app/Screens.tsx';
+import { Placeholder } from '../app/Pages.tsx';
 
 export default function ShowEditor({ title }: { title: string }) {
   return <Placeholder title={title} shape="editor" shell="desktop" />;

@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import test from 'node:test';
+import { settingTitle } from '../kit/labels.ts';
 import assert from 'node:assert/strict';
 import { segments } from './paths.ts';
 import { documentTitle, fill, heading, match, parentPath, pathTo, ROUTES, screenKey, type Match } from './routes.ts';
@@ -155,5 +156,8 @@ test("a setting's own screen is named for the setting", () => {
   assert.equal(m('?name=see-through'), 'See-through');
   assert.equal(m('?name=gradient.palette'), 'Palette');
   assert.equal(m('?name=bands&band=2'), 'Color');
-  assert.equal(m('?name=fade_in'), 'Fades in over');
+  // The route table's plain name; the screen itself says the design's word (kit/labels.ts), kept out of the first load.
+  assert.equal(m('?name=fade_in'), 'Fade in');
+  assert.equal(settingTitle('fade_in', undefined), 'Fades in over');
+  assert.equal(settingTitle('bands', '2'), 'Color');
 });

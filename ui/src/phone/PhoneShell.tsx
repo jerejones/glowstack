@@ -19,7 +19,7 @@ import { Button } from 'react-aria-components';
 import { ConnectionBar, GateRegion } from '../app/LightsGate.tsx';
 import { closeTo, type Location } from '../app/router.ts';
 import { heading, parentPath, ROUTES, type Match } from '../app/routes.ts';
-import { DeskJob, NotFound, pageKey, pageTitle, Placeholder, usePage, useScreenChange } from '../app/Screens.tsx';
+import { pageKey, pageTitle, usePage, useScreenChange } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
 import { LazyHouse as HouseStage } from './LazyHouse.tsx';
 import type { Shape as Kind } from '../app/routes.ts';
@@ -31,7 +31,11 @@ import { TabBar } from './TabBar.tsx';
 import { Tonight } from './Tonight.tsx';
 import { TryOnBar } from './TryOnBar.tsx';
 import { cx } from '../styles/cx.ts';
-import { leftFor } from './settings/visit.ts';
+
+// The screens a route falls back on (a placeholder, a desk job, not found): never on Tonight's first paint.
+const Placeholder = later(() => import('../app/Pages.tsx').then((m) => m.Placeholder), () => null);
+const DeskJob = later(() => import('../app/Pages.tsx').then((m) => m.DeskJob), NotLoaded);
+const NotFound = later(() => import('../app/Pages.tsx').then((m) => m.NotFound), NotLoaded);
 
 // Tonight and the shell are the first load (plan 3.4: at most 200 kB with
 // the fonts); the other screens load when they are first opened, as their
@@ -77,9 +81,13 @@ export function PhoneShell({ loc }: { loc: Location }) {
   useEffect(() => preload(), []);
   const page = usePage(loc, 'phone');
   useScreenChange(pageKey(page, loc), pageTitle(page), loc);
-  // A visit to a look's settings ends when the screen leaves them (one undo step each).
+  // A visit to a look's settings ends when the screen leaves them (one undo step each). The visit's
+  // module comes with those screens, not in the first load; told after it has loaded, it is told in
+  // order, before any later screen of a look can ask it for a group.
   const where = loc.parts.join('/');
-  useEffect(() => leftFor(where), [where]);
+  useEffect(() => {
+    void import('./settings/visit.ts').then((m) => m.leftFor(where));
+  }, [where]);
 
   let screen;
   let sheet = null;
@@ -251,7 +259,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
       <ConnectionBar shell="phone" />
       <GateRegion>
         <main id="main" className={styles.main}>
-          {screen}
+          <Suspense fallback={<Shape kind={page.kind === 'page' ? page.match.route.phoneShape : 'list'} />}>{screen}</Suspense>
         </main>
       </GateRegion>
       {tabs && <TryOnBar />}
