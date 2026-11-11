@@ -1661,6 +1661,27 @@ Numbered by slice, so slices built side by side never collide.
   the screens that send commands to show; a press made before the
   restart and fired after (a drag's held value) is dropped, not sent.
 
+- **F6.11. Two properties of the whole kit, held by walking it** (F6
+  review 4). Every change a kit control reports passes `report`, which
+  dispatches `glowstack-report` on the document. Two tests in
+  `kit.test.mjs` find every control on `/kit` from the page, with the
+  sweep's own selector for a control, so a control added later is walked
+  without anyone listing it. They count reports:
+  - **A scroll never changes a value.** At 390 px a real touch scroll
+    begins on every control, on the page and in the open sheet. Each
+    scroll must happen, report nothing and go nowhere.
+  - **A disabled control reports nothing, ever.** Every control disabled
+    while the link is lost is pressed, dragged, keyed and typed at; then
+    the link comes back and the press is released, with a mouse and the
+    keys at 1440 px and by touch at 390 px. Nothing may report.
+
+  The stepper's hold now steps nothing when a finger lands: a tap steps
+  once, a finger held still 450 ms repeats, and a touch the browser takes
+  for its scroll is cancelled first (M7). The harness's `socketSwitch`
+  leaves its routed sockets open at the server, which serves 16. A page
+  whose link it has cut 16 times cannot get back in, so the disabled walk
+  takes a fresh page every 10 controls.
+
 ### Output-relative indices
 
 62. **Nothing on disk is a controller index.** Outputs are numbered as in
@@ -2356,7 +2377,7 @@ map and `/api/v1/` unchanged.
   `phone/` the phone shell and its tab bar; `studio/` the
   desktop shell, loaded only on a desktop; `show/` and `workshop/` their
   lazy pages; `kit/` the shared controls, one component per kind, and
-  `/v2/kit`, which draws each in every state (F6.1 to F6.10); `words.ts` the shared
+  `/v2/kit`, which draws each in every state (F6.1 to F6.11); `words.ts` the shared
   sentences; `api/` talks to the server, and `connection.ts` there is
   where the socket's state will arrive; `styles/` holds the tokens, the
   base styles, the six type styles and a specimen of them, drawn at the

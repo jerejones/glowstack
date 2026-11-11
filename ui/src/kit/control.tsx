@@ -36,6 +36,14 @@ export interface Gated {
   reasonElsewhere?: boolean | undefined;
 }
 
+/**
+ * The event every change a kit control reports dispatches on the document,
+ * whether or not a screen listens for it. The kit's tests walk every
+ * control on /kit and count these to show that no scroll, and nothing done
+ * to a disabled control, ever reports (F6 review 4).
+ */
+export const REPORTED = 'glowstack-report';
+
 /** A function that wraps a control's callback so it reports only while the control is enabled. */
 export type Report = <A extends unknown[]>(fn: ((...a: A) => void) | undefined) => (...a: A) => void;
 
@@ -48,7 +56,8 @@ export type Report = <A extends unknown[]>(fn: ((...a: A) => void) | undefined) 
  * the call, whether the control is disabled now, the gate included. So no
  * path (a press, a key, a held button, a drag under way, an editor opened
  * before the link was lost) reports a change while the control may not
- * make one, and nothing refused is kept to be sent later.
+ * make one, and nothing refused is kept to be sent later. Each change it
+ * lets through also dispatches REPORTED on the document, for tests.
  */
 export function useGated({ disabled, changesLights, reasonElsewhere }: Gated): { isDisabled: boolean; reason: string | null; why: string | null; report: Report } {
   const lights = useLights();
@@ -58,7 +67,9 @@ export function useGated({ disabled, changesLights, reasonElsewhere }: Gated): {
   const report = useCallback<Report>(
     (fn) =>
       (...a) => {
-        if (!off.current) fn?.(...a);
+        if (off.current) return;
+        document.dispatchEvent(new Event(REPORTED));
+        fn?.(...a);
       },
     [],
   );
