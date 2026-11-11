@@ -44,7 +44,7 @@ const ROUTES = () => [
   [`place/${encodeURIComponent(longest().id)}`, longest().name, longest().name],
   ['looks', 'Looks', 'Looks'],
   ['looks?for=porch', 'Looks', 'Looks'],
-  ['try?look=1&on=porch', 'Trying on', 'Trying on'],
+  ['try?look=1&on=porch', 'Not on the house yet', 'Trying on'],
   ['look/1', 'Adjust', 'Adjust'],
   ['look/1/more', 'More settings', 'More settings'],
   ['look/1/eyes-up', 'Eyes up', 'Eyes up'],
@@ -75,8 +75,9 @@ async function open(options, path, { base = gs.url } = {}) {
 /** visibleHeading is the text of the heading the screen shows: a sheet's when one is open. */
 async function visibleHeading(page) {
   const sheet = page.locator('dialog[open] h2');
-  if (await sheet.count()) return sheet.innerText();
-  return page.locator('main h1').first().innerText();
+  // Its words as read, not as cased: a heading set in capitals is still its words.
+  if (await sheet.count()) return sheet.textContent();
+  return page.locator('main h1').first().textContent();
 }
 
 test('every path answers in both shells, with its own heading and title', { skip }, async (t) => {
@@ -99,10 +100,10 @@ test('every path answers in both shells, with its own heading and title', { skip
           assert.deepEqual(seen.errors, []);
           assert.deepEqual(restFonts(seen.requests), [], 'a first load fetches no rest file');
           assert.equal(await page.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth), true, 'no sideways scroll');
-          // Nothing links to a screen that is not built: every link goes to Tonight, Looks or the studio.
+          // Nothing links to a screen that is not built: every link goes to Tonight, Looks, a try-on or the studio.
           // The skip link goes to this page's own #main, so it is left out.
           const links = await page.$$eval('a[href]', (as) => as.filter((a) => !a.hash).map((a) => new URL(a.href).pathname));
-          for (const href of links) assert.match(href, /^\/v2\/(looks)?$/, `a link to ${href}`);
+          for (const href of links) assert.match(href, /^\/v2\/(looks|try)?$/, `a link to ${href}`);
           // Everything the route draws is inside the gate, and the gate is live: the screen and any open sheet.
           const gated = await page.evaluate(() =>
             [...document.querySelectorAll('main, dialog[open] h2')].map((e) => {
@@ -204,7 +205,7 @@ test('?shell= overrides the width for the session', { skip }, async () => {
     const page = await ctx.newPage();
     await page.goto(gs.url + '/v2/?shell=phone');
     await page.getByRole('navigation', { name: 'Tabs' }).waitFor();
-    await page.getByRole('link', { name: 'Looks' }).click();
+    await page.getByRole('link', { name: 'Looks', exact: true }).click();
     await page.waitForURL('**/v2/looks');
     assert.equal(await page.getByRole('navigation', { name: 'Tabs' }).count(), 1, 'still the phone after moving');
     await page.reload();
@@ -221,12 +222,12 @@ test('the tabs move without a reload, under a prefix, and put focus on the new s
   try {
     await page.locator('main h1').waitFor();
     await page.evaluate(() => (window.__stayed = true));
-    await page.getByRole('link', { name: 'Looks' }).click();
+    await page.getByRole('link', { name: 'Looks', exact: true }).click();
     await page.waitForURL(px.url + '/prefix/v2/looks');
     assert.equal(await page.evaluate(() => window.__stayed), true, 'no reload');
     assert.equal(await page.title(), 'Looks · Glowstack');
     assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Looks', 'focus is on the new heading');
-    assert.equal(await page.getByRole('link', { name: 'Looks' }).getAttribute('aria-current'), 'page');
+    assert.equal(await page.getByRole('link', { name: 'Looks', exact: true }).getAttribute('aria-current'), 'page');
     await page.goBack();
     await page.waitForURL(px.url + '/prefix/v2/');
     assert.equal(await page.title(), 'Tonight · Glowstack');
@@ -354,7 +355,7 @@ test('losing the link: "Reconnecting…", the screen goes stale, the tabs stay l
     assert.match(await bar.innerText(), /Nothing can be changed from this phone until it is back\./);
     assert.equal(await page.locator('[data-stale]').count(), 1, 'the screen takes the stale treatment');
     assert.equal(await page.locator('[data-gate]').first().getAttribute('data-live'), 'false', 'controls that change the lights are off');
-    const looks = page.getByRole('link', { name: 'Looks' });
+    const looks = page.getByRole('link', { name: 'Looks', exact: true });
     assert.equal(await looks.getAttribute('aria-disabled'), null, 'a tab is never disabled');
     await looks.click();
     await page.waitForURL('**/v2/looks');
