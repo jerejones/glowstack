@@ -21,7 +21,8 @@
 // (Brighter, Dimmer, Slower, Faster), and the arrow keys do the same
 // anywhere on the screen.
 
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useRef, type KeyboardEvent, type PointerEvent } from 'react';
+import { useHeldValue } from '../kit/useHeldValue.ts';
 import { Button as AriaButton } from 'react-aria-components';
 import { useTopic } from '../api/useTopic.ts';
 import { restColors } from '../api/thumbs.ts';
@@ -86,32 +87,32 @@ function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
   const library = useTopic('looks');
   const sprite = useSprite(thumbFor(look, library?.looks));
   const rate = d.site ? mainRate(look.main, d.schema) : null;
-  const bright = Math.round(Number(d.values['brightness'] ?? look.brightness) * 100);
-  const rateNow = rate ? rateValue(rate, d.values, d.schema) : null;
-  // A rate that goes only on release is shown as it is dragged and sent when the finger lifts.
-  const [held, setHeld] = useState<number | null>(null);
+  // What each shows: the server's value, except during its own gesture (useHeldValue, WP5.11); the
+  // link closing ends the gesture. A rate that goes only on release shows the drag and is sent on lift.
+  const hb = useHeldValue(Math.round(Number(d.values['brightness'] ?? look.brightness) * 100));
+  const hr = useHeldValue(rate ? rateValue(rate, d.values, d.schema) : null);
+  const bright = hb.value;
+  const rateNow = hr.value;
   const grip = useRef<Grip | null>(null);
   // A press that became a drag is a drag: the button it began on does not also step.
   const dragged = useRef(false);
-  const shownRate = held ?? rateNow;
+  const shownRate = rateNow;
 
-  const setBright = (pct: number, end: boolean) => d.set({ brightness: pct / 100 }, end);
+  const setBright = (pct: number, end: boolean) => {
+    hb.move(pct);
+    d.set({ brightness: pct / 100 }, end);
+    if (end) hb.end();
+  };
   const setRate = (r: MainRate, x: number, end: boolean) => {
-    if (r.release && !end) {
-      setHeld(x);
-      return;
-    }
-    setHeld(null);
-    d.set({ [r.key]: writeRateValue(r, x) }, end);
+    hr.move(x);
+    if (!r.release || end) d.set({ [r.key]: writeRateValue(r, x) }, end);
+    if (end) hr.end();
   };
 
   const live = lights.live;
   // The link went while a finger was down: the drag ends, and nothing more is sent.
   useEffect(() => {
-    if (!live) {
-      grip.current = null;
-      setHeld(null);
-    }
+    if (!live) grip.current = null;
   }, [live]);
 
   const move = (e: PointerEvent<HTMLDivElement>, end: boolean) => {
