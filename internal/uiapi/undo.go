@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/stack"
 	"github.com/jerejones/glowstack/internal/units"
@@ -62,6 +63,9 @@ type undoItem struct {
 	after *stack.Layer
 
 	dimmer *dimmerItem
+	// value is a value of the places overlay (E7) or a controller's mark
+	// (E5), kept in places.yaml (values.go). Its footprint is its things.
+	value *valueItem
 	// lib is a change to the library (library.go).
 	lib *libItem
 
@@ -85,6 +89,9 @@ type dimmerItem struct {
 func (i undoItem) key() string {
 	if i.dimmer != nil {
 		return "dimmer/" + i.dimmer.zone
+	}
+	if i.value != nil {
+		return "value/" + i.value.key
 	}
 	if i.lib != nil {
 		return "library/" + i.lib.id
@@ -223,6 +230,17 @@ func putOn(l stack.Layer) undoItem { return undoItem{look: l.ID, putOn: true, af
 func (i *undoItem) merge(later undoItem) {
 	if i.dimmer != nil {
 		i.dimmer.after = later.dimmer.after
+		return
+	}
+	if i.value != nil {
+		// What it was before the group stays; the footprint grows by the
+		// later command's (the mark's to know about anyone else).
+		v := *i.value
+		v.after = later.value.after
+		if v.text == "" {
+			v.text = later.value.text
+		}
+		i.value = &v
 		return
 	}
 	if later.off != nil {
@@ -379,6 +397,9 @@ func (u *ui) stepText(step *undoStep) string {
 }
 
 func (u *ui) itemText(it undoItem) string {
+	if v := it.value; v != nil {
+		return v.text
+	}
 	if it.lib != nil {
 		return libText(it.lib)
 	}
@@ -453,8 +474,25 @@ func undoRun(x *run, a any) (CommandReply, *ErrorDetail) {
 		ids = append(ids, id)
 		return nil
 	}
+	// A places value can't be put back while places.yaml doesn't load
+	// (the app runs without it): the whole undo is refused, lights
+	// included, until the owner fixes the file.
+	if err := x.u.app.Current().Config.PlacesErr; err != nil && slices.ContainsFunc(step.items, func(it undoItem) bool { return it.value != nil }) {
+		return CommandReply{}, notSaved(fmt.Errorf("%w (%v), so nothing was taken back", app.ErrPlacesUnreadable, err))
+	}
+	// Orders go back last, once the groups and names are.
+	var positions []*valueItem
 	for _, it := range step.items {
 		var err error
+		if v := it.value; v != nil {
+			if strings.HasPrefix(v.key, "order/") {
+				positions = append(positions, v)
+			} else if !sameValue(x.valueOf(v.key), v.before) {
+				x.setValueOf(v.key, v.before)
+				ids = append(ids, valueID(v))
+			}
+			continue
+		}
 		if d := it.dimmer; d != nil {
 			if h.Level(d.zone) != d.before {
 				err = apply(d.zone, "", func() error { _, err := h.SetDimmer(x.by, d.zone, d.before); return err })
@@ -466,6 +504,13 @@ func undoRun(x *run, a any) (CommandReply, *ErrorDetail) {
 			return CommandReply{}, &errLateAtChange
 		}
 	}
+	for _, v := range positions {
+		if !sameValue(x.valueOf(v.key), v.before) {
+			x.setValueOf(v.key, v.before)
+			ids = append(ids, valueID(v))
+		}
+	}
+	x.placesText = x.by.Name() + " undid: " + lowerFirst(text)
 	if len(ids) == 0 && len(couldNot) > 0 {
 		return CommandReply{}, &ErrorDetail{Code: "cannot_undo", Text: "None of that could be taken back, so nothing changed: " + joinAnd(couldNot) + "."}
 	}

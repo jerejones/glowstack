@@ -26,7 +26,7 @@ import (
 //
 // Things are named: "look:<id>" (the look's existence), "look:<id>/<key>"
 // (one of its values, keys as in value), "look:<id>/*" (all of them), and
-// "dimmer:<zone>".
+// "dimmer:<zone>"; and the places overlay's, named in values.go.
 
 // markMu guards every mark: their footprints, whether they are set, and
 // what set them. It is taken inside the stack's or the dimmers' lock (the
@@ -50,6 +50,7 @@ type touch struct {
 	look  stack.Layer
 	zone  string
 	level float64
+	words string // for "places": what changed, "renamed Porch"
 }
 
 // marks is every retained item's mark, for the watch to find.
@@ -61,6 +62,9 @@ type marks struct {
 // value's covers that value and the look's existence; a put-on's or a
 // take-off's, the look and everything in it; a dimmer's, its zone.
 func footprint(it undoItem) []string {
+	if it.value != nil {
+		return it.value.things // a places value's (values.go)
+	}
 	if it.dimmer != nil {
 		return []string{"dimmer:" + it.dimmer.zone}
 	}
@@ -81,16 +85,17 @@ func footprint(it undoItem) []string {
 }
 
 // covers reports whether a change of thing c touches thing f of a
-// footprint: the same thing, or anything of a look and all of it. A
-// look's existence ("look:<id>") is touched only by a put-on or take-off,
-// which changes all of it too.
+// footprint: the same thing, or anything of a look (or a group, WP12) and
+// all of it. A look's existence ("look:<id>") is touched only by a put-on
+// or take-off, which changes all of it too; a group's, by its making or
+// deleting.
 func covers(c, f string) bool {
 	if c == f {
 		return true
 	}
 	cl, ck, _ := strings.Cut(c, "/")
 	fl, fk, _ := strings.Cut(f, "/")
-	return cl == fl && strings.HasPrefix(cl, "look:") && (ck == "*" && fk != "" || fk == "*" && ck != "")
+	return cl == fl && (strings.HasPrefix(cl, "look:") || strings.HasPrefix(cl, "group:")) && (ck == "*" && fk != "" || fk == "*" && ck != "")
 }
 
 // mark gives a command's new item its mark. It is registered with the
@@ -241,6 +246,35 @@ func (m *marks) touched(t touch, things []string) {
 	}
 }
 
+// reloaded marks every item of every screen, its own source's included,
+// whose footprint is a place's, a group's, an order's or a controller
+// mark's (all kept in places.yaml or read from the config): a reload
+// marks them whatever it changed (WP12 review 8).
+func (m *marks) reloaded(t touch) {
+	markMu.Lock()
+	defer markMu.Unlock()
+	for mk := range m.all {
+		if !slices.ContainsFunc(mk.things, isPlacesThing) {
+			continue
+		}
+		mk.set = true
+		if len(mk.by) < 4 {
+			mk.by = append(mk.by, t)
+		}
+	}
+}
+
+// isPlacesThing reports whether a thing is a place's, a group's, an
+// order's or a mark's (values.go).
+func isPlacesThing(f string) bool {
+	for _, p := range []string{"name:", "group:", "order:", "mark:"} {
+		if strings.HasPrefix(f, p) {
+			return true
+		}
+	}
+	return false
+}
+
 func anyOverlap(changed, footprint []string) bool {
 	for _, c := range changed {
 		for _, f := range footprint {
@@ -313,6 +347,10 @@ func (u *ui) sayTouch(t touch) string {
 		return who + " put " + u.app.LookName(t.look) + " on"
 	case "put back on":
 		return who + " put " + u.app.LookName(t.look) + " back on"
+	case "places":
+		return who + " " + t.words
+	case "reloaded":
+		return "the config was reloaded"
 	case "reordered":
 		return who + " changed the order of the looks"
 	case "ended":

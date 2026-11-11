@@ -120,10 +120,13 @@ func Mount(opts Options) httpserver.Mount {
 		// house reads (E3c.3).
 		u.power = newPowerSampler(a, func() { u.hub.mark(topicPower, topicHouse) })
 		u.power.measures = &u.measured
+		u.health = newHealthModel(a)
+		a.WatchPlaces(u.watchPlaces)
 		// Before the hub, which builds the library topic at once.
 		u.loadLibrary()
 		u.hub = newHub(u.buildTopic, func() uint64 { return a.Current().Gen }, u.sessions.source)
 		u.hub.reread = u.power.request
+		u.hub.everySecond = u.health.sample
 		u.power.request()
 		u.cal.OnChange(func() { u.hub.mark(topicCalibration) })
 		s.Go(u.cal.Run)
@@ -180,6 +183,7 @@ type ui struct {
 	commands sync.Mutex
 	memory   commandMemory
 	power    *powerSampler // what the power limit lets through (E3b)
+	health   *healthModel  // the health topic's readings and the marks (E5)
 	cal      *calibrate.Manager
 	others   others // who else changed something lately (presence)
 	// tries draws the try-ons that are watched (tryfeed.go).
