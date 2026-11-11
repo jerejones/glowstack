@@ -13,7 +13,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { pageAPIBase } from './api/base.ts';
 import { createCommands, type CommandArgs, type SendOptions } from './api/commands.ts';
-import { booted, forgetUndo, provideCommands, restart, send } from './api/client.ts';
+import { booted, provideCommands, restart, send } from './api/client.ts';
 import { feed } from './api/feed.ts';
 import { connect } from './api/socket.ts';
 import { store } from './api/store.ts';
@@ -69,17 +69,15 @@ const commands = createCommands({
   },
 });
 
-provideCommands(commands);
+provideCommands(commands, () => connection.stamp());
 
 // A restart of the server ends every command still waiting and every id
 // from before; what the screen was left with is what it says
 // (WORDS.restartedUndo, restartedPending), shown by the screens that send
-// (api/client.ts). A session taken over has no undo either.
+// (api/client.ts).
 store.subscribe(() => {
-  const s = store.getSnapshot();
-  const boot = s.topics.server?.boot;
+  const boot = store.getSnapshot().topics.server?.boot;
   if (boot) booted(boot);
-  if (s.sessionLost) forgetUndo();
 });
 
 // For diagnostics and the end-to-end tests: what a command would be

@@ -34,9 +34,8 @@
 // (sessionStorage), since the server orders a resumed session's values by
 // it and refuses an id older than its records.
 
-import type { CommandReply, ConflictSettle, DimmerRaise, DimmerSet, ErrorReply, Freshness, LookChange, LookTakeOff, QuickLight } from './types.gen.ts';
+import type { CommandReply, ConflictSettle, DimmerRaise, DimmerSet, ErrorReply, Freshness, LookChange, LookTakeOff, QuickLight, TryOnChange, TryOnItem, TryOnLookSet, TryOnPutOn } from './types.gen.ts';
 import { apiURL } from './base.ts';
-import type { TryOnChange, TryOnItem, TryOnPutOn, TryOnStart } from './mine.ts';
 
 /** How long a command has to answer before it is "unconfirmed". */
 export const CONFIRM_MS = 5000;
@@ -53,8 +52,8 @@ export interface CommandArgs {
   'dimmer.raise': DimmerRaise;
   undo: Record<string, never>;
   'conflict.settle': ConflictSettle;
-  'tryon.start': TryOnStart;
-  'tryon.add': TryOnStart;
+  'tryon.start': TryOnLookSet;
+  'tryon.add': TryOnLookSet;
   'tryon.change': TryOnChange;
   'tryon.drop': TryOnItem;
   'tryon.clear': Record<string, never>;

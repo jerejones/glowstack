@@ -68,6 +68,12 @@ func init() {
 		"dimmer.raise":    {args: func() any { return &DimmerRaise{} }, run: dimmerRaise},
 		"undo":            {args: func() any { return &struct{}{} }, run: undoRun, screen: true},
 		"conflict.settle": {args: func() any { return &ConflictSettle{} }, run: conflictSettle, screen: true},
+		"tryon.start":     {args: func() any { return &TryOnLookSet{} }, run: tryOnStart, screen: true},
+		"tryon.add":       {args: func() any { return &TryOnLookSet{} }, run: tryOnAdd, screen: true},
+		"tryon.change":    {args: func() any { return &TryOnChange{} }, run: tryOnChange, screen: true},
+		"tryon.drop":      {args: func() any { return &TryOnItem{} }, run: tryOnDrop, screen: true},
+		"tryon.clear":     {args: func() any { return &struct{}{} }, run: tryOnClear, screen: true},
+		"tryon.put_on":    {args: func() any { return &TryOnPutOn{} }, run: tryOnPutOn, screen: true},
 	}
 }
 
@@ -260,12 +266,9 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		return nil, &ErrorDetail{Code: "bad_request", Text: "That can't be done: " + err.Error() + "."}
 	}
 
-	// 4. Record, from the same result.
-	u.hub.update()
-	out.V = u.hub.version()
-	if out.IDs == nil {
-		out.IDs = []string{}
-	}
+	// 4. Record, from the same result: first what is the screen's own (its
+	// undo and try-on, in its mine topic), so the version the hub then
+	// publishes holds every effect of the command.
 	if x.s != nil {
 		for _, o := range x.set {
 			x.s.applied[o] = x.seq
@@ -277,6 +280,13 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 			x.s.addStep(req.Group, x.undo)
 		}
 		out.Undo = u.undoText(x.s)
+		u.publishUndo(x.s)
+		u.hub.markMine(x.s)
+	}
+	u.hub.update()
+	out.V = u.hub.version()
+	if out.IDs == nil {
+		out.IDs = []string{}
 	}
 	kept, _ := json.Marshal(out)
 	if req.ID != "" {

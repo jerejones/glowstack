@@ -34,6 +34,15 @@ var Wire = []any{
 	QuickLight{},
 	ConflictSettle{},
 	DimmerRaise{},
+	TryOnLookSet{},
+	TryOnChange{},
+	TryOnItem{},
+	TryOnPutOn{},
+	LooksSave{},
+	LooksRename{},
+	LooksDuplicate{},
+	LookID{},
+	LooksFavorite{},
 	WatchMessage{},
 	AckMessage{},
 }
@@ -439,6 +448,8 @@ type Topics struct {
 	Looks    *Library    `json:"looks,omitempty"`
 	Presence *Presence   `json:"presence,omitempty"`
 	Power    *Power      `json:"power,omitempty"`
+	// Mine is private to this screen: no other screen is ever sent it.
+	Mine *Mine `json:"mine,omitempty"`
 }
 
 // Change is one change someone made: to the house, a dimmer or the
@@ -684,6 +695,10 @@ type LibraryLook struct {
 	// Thumb is the thumbnail's URL relative to the API, with its version:
 	// it changes when the look does.
 	Thumb string `json:"thumb"`
+	// OriginalChanged is set on a config look changed here (Shadows: it
+	// reads "Changed here") whose original in the config files has
+	// changed since it was first changed here.
+	OriginalChanged bool `json:"original_changed,omitempty"`
 }
 
 // Presence is the presence topic: who else is here.
@@ -836,6 +851,15 @@ type CommandReply struct {
 	// other looks that raising them lit too.
 	Raised []RaisedDimmer `json:"raised,omitempty"`
 	Also   []LookRef      `json:"also,omitempty"`
+	// Item is the try-on look tryon.start or tryon.add made.
+	Item string `json:"item,omitempty"`
+	// Look is the saved look looks.save or looks.duplicate made or
+	// changed.
+	Look string `json:"look,omitempty"`
+	// Kept are the looks on the house that a change to the library left
+	// as they were: they keep showing the look as it was until they are
+	// put on again (saving never changes the lights).
+	Kept []LookRef `json:"kept,omitempty"`
 }
 
 // RaisedDimmer is a dimmer dimmer.raise raised: a zone, or the whole house
@@ -927,6 +951,162 @@ type DimmerRaise struct {
 	TryOn bool   `json:"tryon,omitempty"`
 }
 
+// TryOnLookSet is tryon.start (this screen's try-on is then this one
+// look) and tryon.add ("Try another look with it": one more, put on after
+// the others). It names one of: Look, a saved look; Pattern, a raw
+// pattern ("Build your own"); or Edit, a look on the house, to try a
+// change to it before it is made. Place is where (Everything when none is
+// given; an edit keeps its own), Settings are merged over the look's
+// (Brightness is "brightness"), and Lifetime is how long it will stay on
+// once put on (until taken off when none is given). Nothing reaches the
+// house: a try-on is drawn only in this screen's own frames (show
+// "mine") and its mine topic.
+type TryOnLookSet struct {
+	Look     string         `json:"look,omitempty"`
+	Pattern  string         `json:"pattern,omitempty"`
+	Edit     string         `json:"edit,omitempty"`
+	Place    *PlaceSet      `json:"place,omitempty"`
+	Settings map[string]any `json:"settings,omitempty"`
+	Lifetime *LifetimeSet   `json:"lifetime,omitempty"`
+}
+
+// TryOnChange is tryon.change: change one look of this screen's try-on.
+// Only the fields given change, each obeying Seq on its own, as
+// look.change does. Look or Pattern swaps a new look for another, keeping
+// its place and lifetime and dropping its settings; a try-on of a change
+// to a look on the house cannot swap. Add puts it on one more place.
+type TryOnChange struct {
+	Item     string         `json:"item"`
+	Look     string         `json:"look,omitempty"`
+	Pattern  string         `json:"pattern,omitempty"`
+	Settings map[string]any `json:"settings,omitempty"`
+	Place    *PlaceSet      `json:"place,omitempty"`
+	Add      string         `json:"add,omitempty"`
+	Lifetime *LifetimeSet   `json:"lifetime,omitempty"`
+}
+
+// TryOnItem is tryon.drop: take one look out of this screen's try-on.
+// tryon.clear has no fields: it drops them all.
+type TryOnItem struct {
+	Item string `json:"item"`
+}
+
+// TryOnPutOn is tryon.put_on: put this screen's try-on on the house, in
+// order (the first sentence first, so the last ends on top), as one step
+// for Undo, and then clear it. A new look goes on top; a change to a look
+// on the house is made to it in place. Only also takes off every other
+// look ("Put on, and take everything else off").
+type TryOnPutOn struct {
+	Only bool `json:"only,omitempty"`
+}
+
+// LooksSave is looks.save: keep a look in the library. From is a look of
+// this screen's try-on (Item) or a look on the house (Look). With ID it
+// replaces that look (editing a saved look through a try-on; a config
+// look is then "Changed here"); without, it is a new look named Name. It
+// never changes the lights: a look on the house that shows the look
+// saved over keeps showing it as it was (the reply's Kept).
+type LooksSave struct {
+	Item string `json:"item,omitempty"`
+	Look string `json:"look,omitempty"`
+	ID   string `json:"id,omitempty"`
+	Name string `json:"name,omitempty"`
+}
+
+// LooksRename is looks.rename. A config look renamed is "Changed here".
+type LooksRename struct {
+	Look string `json:"look"`
+	Name string `json:"name"`
+}
+
+// LooksDuplicate is looks.duplicate: a saved copy of a look, named Name
+// ("{name} copy" when none is given).
+type LooksDuplicate struct {
+	Look string `json:"look"`
+	Name string `json:"name,omitempty"`
+}
+
+// LookID names a look in the library: looks.delete (a saved look; one
+// from the config files is refused, with why) and looks.restore (a
+// config look changed here: its original comes back).
+type LookID struct {
+	Look string `json:"look"`
+}
+
+// LooksFavorite is looks.favorite: pin a look to Tonight, or unpin it.
+type LooksFavorite struct {
+	Look     string `json:"look"`
+	Favorite bool   `json:"favorite"`
+}
+
+// Mine is the mine topic: what is private to this screen, sent to it
+// alone. A change to it raises v like any other topic, so a command's
+// reply's v covers it.
+type Mine struct {
+	// TryOn is this screen's try-on; null when it has none.
+	TryOn *TryOn `json:"tryon"`
+	// Undo is what this screen's Undo would take back now, as its button
+	// says it; null when there is nothing.
+	Undo *string `json:"undo"`
+	// Conflict is a look this screen changed in its newest step that
+	// another hand has changed since; null when there is none. Settle it
+	// with conflict.settle, or Undo asks first.
+	Conflict *Conflict `json:"conflict"`
+}
+
+// TryOn is a screen's try-on: looks waiting to be put on, drawn in this
+// screen's own frames without the dimmers (decision O2).
+type TryOn struct {
+	// Looks are its sentences, in order: the first goes on first.
+	Looks []TryOnLook `json:"looks"`
+	// Dark are the dimmers at 0% that would keep it dark once put on,
+	// each with the level dimmer.raise (tryon) would set; Also are the
+	// other looks on the house that raising them affects.
+	Dark []RaisedDimmer `json:"dark"`
+	Also []LookRef      `json:"also"`
+	// Over are the looks on the house it would go on top of: those that
+	// share a light with it, top first ("Goes on top of …").
+	Over []LookRef `json:"over"`
+	// TooMany is set when this screen asked for its own frames and
+	// Glowstack is already drawing the most try-ons it draws at once: it
+	// says so, and this screen is sent the house's frames until a place
+	// is free.
+	TooMany string `json:"too_many,omitempty"`
+}
+
+// TryOnLook is one look of a try-on.
+type TryOnLook struct {
+	// Item names it in tryon.change, tryon.drop and looks.save.
+	Item string `json:"item"`
+	// Edit is the look on the house it is a change to; "" for a new look.
+	Edit string `json:"edit,omitempty"`
+	Name string `json:"name"`
+	// Look is the saved look it shows, or "" for a raw pattern; Pattern
+	// is the pattern either way.
+	Look    string `json:"look"`
+	Pattern string `json:"pattern"`
+	Place   Where  `json:"place"`
+	// Settings are the settings it sets itself, over its look's.
+	Settings   map[string]any `json:"settings"`
+	Brightness float64        `json:"brightness"`
+	// Lifetime is how long it stays on once put on: For ("10 min") or
+	// Until; neither for until taken off. For an edit, null keeps the
+	// look's own.
+	Lifetime *LifetimeSet `json:"lifetime"`
+	// Gone is set on an edit whose look is no longer on the house: it is
+	// not drawn, and Put on is refused until it is dropped.
+	Gone bool `json:"gone,omitempty"`
+}
+
+// Conflict is a look this screen changed that someone else then changed
+// ("Changed on the kitchen tablet").
+type Conflict struct {
+	Look string    `json:"look"`
+	Name string    `json:"name"`
+	By   Source    `json:"by"`
+	At   time.Time `json:"at"`
+}
+
 // WatchMessage is what the client sends to choose its topics and frames.
 type WatchMessage struct {
 	Type string `json:"type" ts:"'watch'"`
@@ -942,8 +1122,11 @@ type FrameWatch struct {
 	// FPS is the most frames a second wanted, up to the server's cap; 0
 	// for none (a hidden page).
 	FPS float64 `json:"fps"`
-	// Show is "house" (what the lights show) or "mine" (with this screen's
-	// try-on, once there is one).
+	// Show is "house" (what the lights show) or "mine": this screen's own
+	// frames, the house's looks with its try-on, without the dimmers, with
+	// flag bit 0 set. With no try-on, or while Glowstack is drawing as many
+	// try-ons as it does at once (Mine.TryOn.TooMany), "mine" is sent the
+	// house's frames, without that flag.
 	Show string `json:"show" ts:"'mine' | 'house'"`
 	// Areas are the places to send, none for every light.
 	Areas []string `json:"areas"`
