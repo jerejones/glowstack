@@ -11,6 +11,13 @@
 // appears with the slice that builds the area's first screen.
 
 import { join } from './paths.ts';
+import { labelFor } from '../kit/labels.ts';
+
+/** settingTitle names a setting's own screen: the setting's name, or Color for a band's color. */
+export function settingTitle(name: string, band: string | undefined): string {
+  if (band !== undefined) return 'Color';
+  return labelFor(name);
+}
 
 /** How the phone shows a route. */
 export type PhoneForm =
@@ -49,6 +56,8 @@ export interface Route {
   params?: Record<string, Param>;
   /** The query parameters the route reads; others are ignored. */
   query?: readonly string[];
+  /** Of those, the ones a page may be visited without (routes.sh leaves them out). */
+  optional?: readonly string[];
   /** No shell around it: the dashboard card and the specimen at /kit. */
   bare?: boolean;
   phoneShape: Shape;
@@ -77,6 +86,7 @@ export const ROUTES: readonly Route[] = [
   { name: 'look', path: 'look/:look', title: 'Adjust', phone: 'task', parent: '', desk: 'studio', params: { look: 'id' }, phoneShape: 'task', deskShape: 'studio' },
   { name: 'look-place', path: 'look/:look/place', title: 'Change where it is', phone: 'task', parent: '', desk: 'studio', params: { look: 'id' }, phoneShape: 'list', deskShape: 'studio' },
   { name: 'look-more', path: 'look/:look/more', title: 'More settings', phone: 'task', parent: 'look/:look', desk: 'studio', params: { look: 'id' }, phoneShape: 'list', deskShape: 'studio' },
+  { name: 'look-setting', path: 'look/:look/setting', title: 'A setting', phone: 'task', parent: 'look/:look/more', desk: 'studio', params: { look: 'id' }, query: ['name', 'band'], optional: ['band'], phoneShape: 'list', deskShape: 'studio' },
   { name: 'eyes-up', path: 'look/:look/eyes-up', title: 'Eyes up', phone: 'task', parent: 'look/:look', desk: 'studio', params: { look: 'id' }, phoneShape: 'task', deskShape: 'studio' },
   { name: 'dimmers', path: 'dimmers', title: 'Dimmers', phone: 'sheet', parent: '', desk: 'studio', tab: 'tonight', phoneShape: 'list', deskShape: 'studio' },
   { name: 'why-look', path: 'why/look/:look', title: 'Why is it dark?', phone: 'task', parent: '', desk: 'studio', params: { look: 'id' }, phoneShape: 'picture', deskShape: 'studio' },
@@ -180,6 +190,7 @@ export type Shell = 'phone' | 'desktop';
 
 /** heading is the page's name in a shell. */
 export function heading(m: Match, shell: Shell): string {
+  if (m.route.name === 'look-setting') return settingTitle(m.query['name'] ?? '', m.query['band']);
   if (m.route.name === 'view') {
     const view = viewName(m.params['view'] ?? '');
     if (view) return `The ${view} view`;

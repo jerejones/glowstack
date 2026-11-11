@@ -1,0 +1,81 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* One column (p-more): each section's name in capitals, then its rows,
+ * a hairline between sections. */
+.column {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-20);
+  padding-block: var(--space-16) var(--space-24);
+}
+
+.section + .section {
+  border-top: 1px solid var(--line);
+}
+
+.title {
+  margin: 0;
+  color: var(--t2);
+}
+
+.row {
+  min-width: 0;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  min-width: 0;
+}
+
+.name {
+  margin: 0;
+  color: var(--t1);
+}
+
+.says {
+  margin: 0;
+  color: var(--t2);
+}
+
+.unreadable {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-8);
+}
+
+/* A list of parts (a firework's centers): each part's settings, then Remove; Add at the end. */
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+}
+
+.item {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-8);
+  padding-bottom: var(--space-16);
+  border-bottom: 1px solid var(--line);
+}
+
+/* A change that did not take, at the control that made it: the red line. */
+.error {
+  margin: var(--space-8) 0 0;
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-14);
+  background: var(--bad-bg);
+  border: 1px solid var(--bad-line); /* not text: the red line's edge */
+  color: var(--t1);
+}

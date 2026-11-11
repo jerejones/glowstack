@@ -1,0 +1,107 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// usePointerDrag: the one hook for a control dragged by a pointer that is
+// not a native range (plan 3.4): the color wheel, the dial, a band's
+// handles and the band itself. The browser decides whether a touch is its
+// scroll (arbiter.ts says the rule, F6.5's); the element it is put on has
+// touch-action: pan-y in its stylesheet. A finger that starts sideways, a
+// tap, and a mouse are the control's; a finger that starts up or down
+// scrolls the page and reports nothing.
+//
+// The callbacks get the pointer's position in the viewport. Disabled, no
+// gesture starts and one under way ends without reporting; the caller
+// still passes its own report() for the gate at the moment of the call.
+
+import { useCallback, useEffect, useRef, type PointerEvent } from 'react';
+import { IDLE, step, type Action, type Event, type Kind, type State } from './arbiter.ts';
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+export interface PointerDragOptions {
+  disabled: boolean;
+  /** The drag began (a mouse pressed; a finger the browser declined). */
+  onStart?: (p: Point) => void;
+  onMove?: (p: Point) => void;
+  /** The drag ended where it stands (let go, or a system gesture took it). */
+  onEnd?: (p: Point) => void;
+  /** A finger lifted without moving. */
+  onTap?: (p: Point) => void;
+}
+
+export function usePointerDrag(o: PointerDragOptions) {
+  const opts = useRef(o);
+  opts.current = o;
+  const state = useRef<State>(IDLE);
+  const pointer = useRef<number | null>(null);
+  const last = useRef<Point>({ x: 0, y: 0 });
+  const el = useRef<HTMLElement | null>(null);
+
+  // Disabled while a gesture is under way: it is over, and reports nothing more.
+  useEffect(() => {
+    if (!o.disabled) return;
+    state.current = IDLE;
+    pointer.current = null;
+  }, [o.disabled]);
+
+  const act = (a: Action, p: Point) => {
+    const c = opts.current;
+    if (c.disabled) return;
+    if (a === 'start') c.onStart?.(p);
+    else if (a === 'move') c.onMove?.(p);
+    else if (a === 'end') c.onEnd?.(p);
+    else if (a === 'tap') c.onTap?.(p);
+  };
+  const feed = (e: Event, p: Point, target?: Element, id?: number) => {
+    const [next, a] = step(state.current, e);
+    state.current = next;
+    if (a === 'start' && target && id !== undefined) (target as HTMLElement).setPointerCapture?.(id);
+    act(a, p);
+  };
+
+  // The first touchmove is the moment the browser decides.
+  const onTouchMove = useCallback(() => feed({ type: 'touchmove' }, last.current), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const ref = useCallback(
+    (node: HTMLElement | null) => {
+      el.current?.removeEventListener('touchmove', onTouchMove);
+      el.current = node;
+      node?.addEventListener('touchmove', onTouchMove, { passive: true });
+    },
+    [onTouchMove],
+  );
+
+  const at = (e: PointerEvent): Point => ({ x: e.clientX, y: e.clientY });
+  const mine = (e: PointerEvent) => pointer.current === e.pointerId;
+  return {
+    ref,
+    onPointerDown: (e: PointerEvent<HTMLElement>) => {
+      if (e.button !== 0 || opts.current.disabled || pointer.current !== null) return;
+      pointer.current = e.pointerId;
+      last.current = at(e);
+      const kind = (e.pointerType === 'mouse' ? 'mouse' : e.pointerType === 'pen' ? 'pen' : 'touch') as Kind;
+      if (kind === 'mouse') e.preventDefault(); // no text selection while dragging
+      feed({ type: 'down', kind }, last.current, e.currentTarget, e.pointerId);
+    },
+    onPointerMove: (e: PointerEvent<HTMLElement>) => {
+      if (!mine(e)) return;
+      last.current = at(e);
+      feed({ type: 'move' }, last.current, e.currentTarget, e.pointerId);
+    },
+    onPointerUp: (e: PointerEvent<HTMLElement>) => {
+      if (!mine(e)) return;
+      pointer.current = null;
+      last.current = at(e);
+      feed({ type: 'up' }, last.current);
+    },
+    onPointerCancel: (e: PointerEvent<HTMLElement>) => {
+      if (!mine(e)) return;
+      pointer.current = null;
+      feed({ type: 'cancel' }, last.current);
+    },
+    dragging: () => state.current.phase === 'dragging',
+  };
+}

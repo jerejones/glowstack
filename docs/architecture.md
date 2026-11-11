@@ -1793,6 +1793,336 @@ Numbered by slice, so slices built side by side never collide.
     the press.
   - A touch the browser takes for a scroll is cancelled first.
 
+- **WP5.1. Every kind of setting has its one control, and the settings
+  screen is generated.** `kit/settings.ts` turns a pattern's schema and
+  the settings every look has into sections of rows (the look's own, a
+  part's by the prefix before a setting's last dot, then "Every look"),
+  one row per setting, a kind per type (docs/design.md, "Every kind of
+  setting"); a look's or a part's `blend` and `opacity` are one
+  See-through row. `read` reads a row's value from a look's settings over
+  the pattern's defaults, in plain units (`kit/quantity.ts`, a port of
+  `internal/units`, which keeps the form a value came in: lights stay
+  lights, a flow or physical mark is kept). `kit/SettingsColumn.tsx`
+  draws the rows. `settings.test.ts` and `e2e/settings.test.mjs` walk the
+  catalog: every setting of every pattern is covered by exactly one row,
+  every saved look's every value reads, and `/kit` draws a control for
+  each row of every pattern of the running site.
+- **WP5.2. A row that opens something opens a screen with an address.**
+  `look/{id}/setting?name=…` (`&band=N` for a band's color) is Color,
+  Bands, the palette list, a long choice, the travels, See-through or a
+  list of parts, named for the setting (`routes.ts`, `settingTitle`;
+  the names are `kit/labels.ts`, small, because the route table is in
+  the first load). Its parent is More settings. `scripts/routes.sh`
+  lists it with `name=see-through`, which every look has; a band's color
+  (`band`, an optional query key) is not listed. Both screens are lazy.
+- **WP5.3. A setting changed on a look that is on.**
+  `phone/settings/useLookEdit.ts` sends `look.change` with the settings
+  changed (See-through's two together). One visit to a look's settings is
+  one undo group (`phone/settings/visit.ts`): from its first screen
+  (Adjust, More settings, a setting's own screen, a band's color) until
+  the screen is on none of that look's screens; coming back is a new step
+  (review 1, M3). One command in flight per setting with only the newest
+  waiting (`commands.ts`'s `newest`), at most one every 34 ms while a
+  control is dragged (`api/paced.ts`); the end of a gesture is sent at
+  once in place of anything held, and a value held when the screen goes
+  is sent as it goes, never later (M7). A setting that decides when random
+  events happen goes only on release (`settings.ts`, `releaseOnly`:
+  Sparkle's decay, Burst's rate, E2b). The value being changed is shown
+  until the house topic's `v` reaches the reply's; a refusal or no answer
+  drops it and says why under the row. The screens reach the commands
+  through `api/live.ts`, which `main.tsx` fills.
+- **WP5.4. A look on the house says the settings it plays with.**
+  `house`'s `HouseLook.values` is its saved look's settings with its own
+  (`settings`) over them (`Engine.Expand`); a setting not there plays at
+  its pattern's default. A screen reads values, never `settings`, to
+  show what is playing.
+- **WP5.5. See-through, as the list writes and reads it.**
+  `kit/seeThrough.ts` is decision 3 of the build's records with its
+  addendum: Off writes `replace` at 1; Mixes with it from Off writes
+  `over` at 0.5; the other three keep 1; changing among the four keeps the
+  amount; `replace` below 1 is never written and reads as Mixes with it
+  (E2.1, `internal/describe/seethrough.go`). A look reads by the house
+  topic's own answer (`see_through.gaps`); a part of a pattern has none,
+  and reads as painting every light. The row chosen is kept while the
+  house holds the blend it writes, so dragging Mixes with it to 100%
+  leaves it chosen; a blend changed elsewhere, or a choice refused, moves
+  the row to what the house has, and the amount writes that blend
+  (`reconcile`; review 1, M5).
+- **WP5.6. Thumbs a finger can hit, rings round what is drawn.** The
+  wheel's and the dial's thumbs are a 44 px box (32 px at a desk for the
+  dial) that takes the keyboard, with the drawn circle inside it, and the
+  ring drawn 3 px outside the circle, as the switch does it. A band
+  handle's 44 px box reaches away from its band, and its ring is on that
+  box: a ring on the drawn bar alone would be on an element with no
+  focus. The wheel draws its dots on a canvas from `ledColor.ts`, reading
+  `--off-dot` for its gray; it is lazy and never in the first load.
+- **WP5.7. Palette favorites are this device's.** No command keeps a
+  palette favorite yet, so the star is kept in `localStorage`
+  (`glowstack.palettes.favorites`); it changes no light and stays live
+  while the link is lost. A settings screen whose site document cannot be
+  read says so with Try again, and reads it again when the config's
+  generation moves past it (review 1, S2).
+- **WP5.8. Lights are the renderer's.** `house`'s `HouseLook.pitch` is
+  the meters a light of the look takes as the renderer resolves a length
+  in lights (`render.Layer.Pitch`: the pitch of the run holding most of
+  its lights, the engine's `areaPitch`). The settings screens read lights,
+  meters and feet with it and nothing else; while it is unknown they wait.
+  `TestHouseLookPitchIsTheRenderers` checks it on every strip of the large
+  site, a place of mixed pitches, part of a strip and a look on two places
+  (review 1, M6).
+- **WP5.9. A drag that is not a native range: `usePointerDrag`.** The
+  color wheel, the dial, the band handles and the bands use one hook,
+  which applies F6.5's rule (`kit/arbiter.ts`): the element has
+  `touch-action: pan-y`, the browser decides a touch on its first
+  touchmove, nothing is reported until it has declined it, a lift with no
+  move is a tap, a mouse drags at once. A finger that starts up or down
+  scrolls and changes nothing (review 1, M2); F6.11's walks find these
+  controls on `/kit`, whose live demos are gated by the link. A slider's
+  scale is held for the length of its gesture (`settings.ts`, `steady`)
+  and each kind has its own ceiling (25 m/s for a speed, 250 for one
+  already past it), so a finger held still near an end never runs away
+  (M1). Length's control has `onChangeEnd`. Each of these controls hands
+  F6.12's guard to its wrapper, so it reports only with a permit from its
+  own gesture; a palette's star and a band row's header change no light
+  and are `data-stays-live`. A disabled band strip keeps its handles in
+  the page, unseen and out of reach, so its values do not come and go
+  with the link. A setting's end that repeats the value just given (a
+  key's step, then its change event) is not sent again: a second copy
+  could land after an undo.
+- **WP5.10. A band edit changes only the field edited.** Each band
+  carries the engine's entry it was read from (`bands.ts`): writing back
+  changes its color, or its width in its own unit, precision and mark,
+  and nothing else; order, removal and a copy keep entries whole
+  (review 1, M4).
+
+- **F5a.1. A command is gated, guarded, then published.** `POST
+  /api/ui/v1/do/{command}` takes the command's fields and
+  `CommandRequest`'s in one object (an unknown field is refused). A
+  command with a session passes `sessions.begin`: `admit` (F3b.6,
+  F3b.10) and, in the same step, its id is held until it finishes, so a
+  second request with that id while it runs is refused as `busy`, never
+  run too. It runs, and every change it makes is guarded (F5a.2). If it
+  took effect the hub publishes (`hub.update`) before the reply, so the
+  reply's `v` is one the screen will be sent; the reply is remembered
+  under its id; what undoes it joins the session's undo. A refusal is
+  never remembered, so the person's "Try again", the same id with a new
+  stamp under the new epoch, can still do it (plan review 2, B1).
+  Nothing is retried or queued by the server, and nothing logs a refusal:
+  it is routine. A command that has no answer to give a screen is a
+  refusal with a stable `code`, the server's sentence and often a `fix`.
+- **F5a.2. The deadline is checked at the moment of change.** The
+  deadline `admit` returns is checked again by a guard run with the
+  lock held, at the instant the change would be made, after any wait for
+  the lock (`stack.Guarded`, and the guard of `App.SetDimmers`, which sets
+  several dimmers all or none). If it has passed nothing changes and the
+  reply is `stale`. `TestALateChangeNeverReachesTheLights` holds the
+  stack's lock past a command's deadline with fake controllers on
+  loopback: the change is refused and no frame ever shows it;
+  `ui/e2e/commands.test.mjs` holds a page's request past its deadline on
+  a silenced link. A guarded change also returns the layer as it was and
+  its place (`stack.Was`), read in the same step, which is what its
+  inverse needs.
+- **F5a.3. Without a session.** A call with no session (a script,
+  `busy.sh`) has no socket, epoch or stamp to check, so it is judged by
+  the one time the hub knows: it must be done within 4 s of arriving
+  (taken before any wait for the command lock), by the same guard. Its id, if it gives one, is remembered as a screen's
+  is. It is the command line's when its User-Agent starts with `glowctl`,
+  the API's otherwise; its changes reach every screen like any other; it
+  has no undo, and `undo`, `conflict.settle` and the try-on form of
+  `dimmer.raise` answer `needs_session`.
+- **F5a.4. Order is kept per value.** A command that sets values obeys
+  `seq` for each object and field on its own: each of a look's settings,
+  its place, its lifetime, each dimmer. An older value is skipped (the
+  reply says `skipped`); newer values in the same command still apply.
+  The client keeps one command in flight per value while dragging
+  (`newest()` in `commands.ts`), each value stamped at its own press, so
+  a value held back is refused rather than done late.
+- **F5a.5. Undo is by inverses, a screen's own.** Each command records,
+  for each look and dimmer it changed, how it was before and how it
+  left it. A session's commands with the same `group` are one step,
+  however they interleave with others (the step then counts as the
+  newest); a step keeps how each thing was before the group and how it is
+  now. A session keeps 20 steps (plan decision 9). `undo` takes back the
+  newest: the dimmers set back together, then each look made as it was
+  before, newest change first, changed back in place, put back where it
+  was with its id, seed and owner (`PutBack`), or taken off. Nothing the
+  step did not touch is changed. If someone other than this screen
+  changed a thing the step touched (it is neither as the step left it
+  nor as it was before), `undo` answers `needs_confirm` with who and what
+  and is sent again with `confirm`. Order is not compared: E1 doesn't
+  stamp a look that only moved (E1.6). `conflict.settle` answers "Changed
+  on another screen": `theirs` takes the look out of this screen's undo,
+  `mine` puts this screen's version back, as a step of its own.
+
+  | Command | Its inverse |
+  |---|---|
+  | `look.change` (settings, place, lifetime) | the look changed back in place, its owner too |
+  | `look.change` leaving the place empty, which takes it off | `PutBack`, set and all |
+  | `look.take_off` | `PutBack` where it was |
+  | `look.take_off` with a place | the place set as it was (or `PutBack`, if that was its last place) |
+  | `quick_light` | taken off |
+  | `dimmer.set`, `dimmer.raise` | each dimmer set back |
+  | `conflict.settle` `mine` | the other change put back; `theirs` has none and is not undone |
+  | `undo` | none: it removes the step |
+
+  Deleting a saved look (slice F5c) is the first command with no inverse:
+  it will ask first and not be undoable.
+- **F5a.6. The owner rule.** A look keeps its owner when a screen changes
+  its settings, brightness or lifetime. A change of its place hands a WLED
+  device's look to whoever changed it (`screen`, `cli` or `api`), and
+  the device's segment reads off; undo gives it back
+  (`stack.Guarded.EditOwner`). A quick light is the screen's.
+  `TestTheOwnerRuleThroughUndo` reads the device's `/json/state` after
+  each command and each undo.
+- **F5a.7. Places, by decision E0.9.** `look.take_off` with a place adds
+  it to `except`, so what is underneath shows; a place where
+  `Engine.Showing` is 0 is refused (`not_here`). After any change of
+  place the targets are put in `Engine.LitFirst`'s order, so `target`,
+  the default travel and every old reader name a place the look still
+  lights. A new place, or a target of a new set, that would light nothing
+  because it lies inside a place taken off is refused
+  (`lights_nothing`), with the place to put it back on instead; the
+  command never rewrites `except` into smaller areas. An edit that leaves
+  the place empty takes the look off (`stack.ErrTakenOff`) and is undone
+  with `PutBack`. Sentences name places by `App.PlaceWord`, so a strip's
+  own id reads as the strip and a zone's area as the zone.
+- **F5a.8. `dimmer.raise`.** For a look on the house, or (with a
+  session) this screen's try-on, which slice F5b makes; until then that
+  form answers `no_tryon`. It raises only the dimmers at 0% that keep any
+  of the lights dark: each zone holding one, and the whole house (the
+  plan's extension of the owner's decision), to the level it had before
+  it was last set to 0 (`App.LastLit`, kept in `dimmers.json`), else
+  100%, all at once. The reply lists what it raised and the other looks
+  that raising them lit (`raiseFor`, which takes any lights, for F5b's
+  `mine` and E3c's light path). It is a change of dimmers, never a power
+  command.
+- **F5a.9. Who changed it, in the history.** A screen is recorded by its
+  public name and the server's instance (`journal.By.Session` is
+  `s3@…`), never by the session id that is its credential, so neither
+  `history.json` nor `state.json` holds a secret; the hub names it
+  `screen` only while that screen of this run is known. A command's
+  `group` is the source's `Step`, and the history keeps one entry for a
+  step's run of changes to the same thing: a drag of a dimmer or a
+  brightness is one entry, saying where it ended (E1 review 1, N4). A
+  listener still hears every change.
+- **F5a.10. The client sends once.** `ui/src/api/commands.ts` stamps a
+  command at the press (`Connection.stamp()`; with none, nothing is sent)
+  and ends in `done` (with the reply; pending until the store's `v`
+  reaches its `v`), `refused` (the server's words) or `unconfirmed` (no
+  answer in 5 s, or none that says anything for sure). It never sends a
+  command again by itself; "Try again" is the screen sending the same id.
+  No state or data-fetching library; `crypto.getRandomValues` for ids,
+  since `randomUUID` needs a secure page.
+
+- **F5a.11. A command is one transaction** (after review 1; it replaces
+  the parts of F5a.1, F5a.2, F5a.4 and F5a.5 that say otherwise). One
+  place, `ui.do` in `commands.go`, runs every command, `undo` included,
+  in this order, holding the UI's one command lock (`ui.commands`) from
+  the first step to the last:
+
+  1. **Admit.** First the boot: a command made for another start of the
+     server is refused (`restarted`) before its id is looked at, so an id
+     that ran before a restart can never run after it (F5a.14). Then the
+     id: one already recorded answers with its first reply if it asks the
+     same thing (`id_reused` otherwise); one older than the session's
+     records is refused as `expired`, never run as new. Then the gate (a
+     gone socket or a late stamp is `stale`), or, with no session, the
+     arrival deadline (F5a.3).
+  2. **Change, as one.** The command reads and changes the house inside
+     one house transaction (`App.Change`): the dimmers' lock and the
+     stack's lock are held together, the command works on a staged copy
+     of both, and every read it makes (what a look is now, which dimmers
+     are at 0%, whether someone else changed what an undo would take
+     back) is of the house as it is at the write. Sequence order
+     (`seq`) is checked here, against what this session last applied to
+     each value.
+  3. **Commit, or nothing.** With both locks still held, the deadline is
+     checked once more, at the moment of the write; then the staged
+     stack and dimmers replace the live ones together. If the deadline
+     has passed, or the command refuses, nothing changes: not a dimmer,
+     not a look. Another hand (the API, a WLED device, a timer) writes
+     either before the transaction or after it, never inside it.
+  4. **Record.** What is recorded is prepared inside the transaction,
+     before the commit (the undo list on a copy, the reply's undo text), so
+     a failure there changes nothing. `App.Change` commits and returns
+     its listeners without running them; the command first records its
+     outcome (the reply under its id, the seq of each value, the undo
+     list) by assignments, then tells the listeners (the history, the hub,
+     the WLED devices; each contained, so one that fails neither undoes
+     the change nor stops the others), then publishes and puts the
+     published version into the record. A reply never names a version
+     from before the command: if publishing fails, the command answers
+     `unconfirmed` (a 503, which the client takes as "couldn't confirm"),
+     and its id, sent again, finalizes it then. So a command that changed the
+     house is always recorded as done and its id never runs again. Still
+     under the command lock,
+     the session records the command's id with its reply, the seq of
+     each value it set, and its inverses in its undo, all from the same
+     result. Listeners (the history, the hub, the WLED devices) are told
+     after the locks are let go.
+  5. **Answer.** The reply is written after the lock is let go; it is
+     exactly what was recorded.
+
+  So a command is either all done and recorded, or not done and not
+  recorded: an id cannot run twice (a duplicate waits for the lock and
+  finds the reply), a value set out of order cannot land after a newer
+  one, and undo never sees a step half-changed. `undo` changes back
+  what it can all at once; a part it cannot take back (a place a reload
+  removed) is left out and named in its reply ("…. Some of it could not
+  be taken back: …"), never reported as "nothing changed". The ids and
+  replies are behind one small interface (`commandMemory`, `memory.go`),
+  so where they are kept can change without touching the transaction.
+- **F5a.12. Undo asks if anyone else touched it** (decision 18). Each
+  undo item (a value, a look put on or taken off, a dimmer) has a
+  footprint (a value and its look's presence; a whole look; a zone) and
+  a sticky mark. Every change by any source passes one point with the
+  lock held (`Stack.Watch`, `App.WatchDimmers`) and marks, with who and
+  what, each other screen's item it overlaps; a command's own items are
+  registered before its commit lets go of the locks, and a group keeps
+  its marks. Undo asks (`needs_confirm`) if any item of the step is
+  marked; otherwise, or confirmed, it applies the inverses to whatever is
+  there, says what could not apply, and the step goes. Nothing is kept
+  outside the steps. The price: it asks even when the other change was
+  reverted, and a Home Assistant dimmer write makes a dimmer undo ask.
+- **F5a.13. What "never late" means.** It is the hub's own deadline at
+  the moment the change is made to the stack or the dimmers (decision 8
+  in the build's records, items 5 and 6): a command changes the house
+  only if, on the hub's monotonic clock at that moment, it is no more
+  than 4 s since the pong its stamp names. It is not a promise about when
+  a frame reaches a controller: the frame loop draws the changed stack on
+  its next frame, and the output stage has no command deadlines. A
+  command with no session has only a deadline from its arrival (F5a.3),
+  as the plan allows.
+
+- **F5a.14. A restart forgets commands, and refuses theirs** (the build's
+  decisions, section 11). Nothing about commands is written to disk:
+  sessions, ids, replies and undo live in memory, and the stack, dimmers
+  and library survive a restart as before. Every command from a screen
+  carries the server's `boot` (from `POST sessions` or `GET server`), and
+  one whose boot is not the server's is refused as `restarted` before
+  anything else. Within a boot, an id is answered with its first reply
+  while it is among the session's last 1,024; past that it is refused as
+  `expired`. A screen's id begins with its seq (`<seq>-…`, checked against
+  the command's seq), so its age goes with it: "Try again" sends the id
+  with the seq it was made with, and the server, keeping the highest seq
+  it has forgotten, refuses it once forgotten; the same id with another
+  seq is refused. The client keeps its seq with the session, across
+  reloads. A command with no session has no seq: every id it forgets is
+  kept, as expired, for the rest of the boot, and once 65,536 are kept a
+  new id is refused rather than one forgotten ever being run (fail
+  closed). `glowctl do` fetches the boot once per run (or takes `--boot`):
+  within a run it never sends a command after a restart; to send one
+  again from another run, give the same `--id` and the same `--boot`,
+  since a new run with only `--id` takes the new boot and runs it again.
+  A script that calls the endpoint without `boot` is done at most once
+  within one start of
+  the server only. On a screen open across a restart, the client ends
+  every command still waiting as `restarted`, never sends an id from
+  before again, and says what it was left with
+  (`WORDS.restartedUndo`, `restartedPending`; "Nothing to undo"), for
+  the screens that send commands to show; a press made before the
+  restart and fired after (a drag's held value) is dropped, not sent.
+
 - **F5a.1. A command is gated, guarded, then published.** `POST
   /api/ui/v1/do/{command}` takes the command's fields and
   `CommandRequest`'s in one object (an unknown field is refused). A

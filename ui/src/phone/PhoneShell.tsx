@@ -30,6 +30,7 @@ import { TabBar } from './TabBar.tsx';
 import { Tonight } from './Tonight.tsx';
 import { TryOnBar } from './TryOnBar.tsx';
 import { cx } from '../styles/cx.ts';
+import { leftFor } from './settings/visit.ts';
 
 // Tonight and the shell are the first load (plan 3.4: at most 200 kB with
 // the fonts); the other screens load when they are first opened, as their
@@ -41,6 +42,9 @@ const PlacePicker = later(() => import('./PlacePicker.tsx').then((m) => m.PlaceP
 const PlaceScreen = later(() => import('./Place.tsx').then((m) => m.PlaceScreen), NotLoaded);
 const WhyScreen = later(() => import('./Why.tsx').then((m) => m.WhyScreen), NotLoaded);
 const Dimmers = later(() => import('./Dimmers.tsx').then((m) => m.Dimmers), NotLoaded);
+// The settings screens of a look that is on (WP5).
+const MoreSettings = later(() => import('./settings/MoreSettings.tsx').then((m) => m.default), NotLoaded);
+const SettingScreen = later(() => import('./settings/SettingScreen.tsx').then((m) => m.default), NotLoaded);
 // A sheet's frame loads after the first paint too; if it cannot, the screen under it stays and Back still works.
 const Sheet = later(() => import('../kit/Sheet.tsx').then((m) => m.Sheet), () => null);
 
@@ -62,6 +66,9 @@ export function PhoneShell({ loc }: { loc: Location }) {
   useEffect(() => preload(), []);
   const page = usePage(loc, 'phone');
   useScreenChange(pageKey(page, loc), pageTitle(page), loc);
+  // A visit to a look's settings ends when the screen leaves them (one undo step each).
+  const where = loc.parts.join('/');
+  useEffect(() => leftFor(where), [where]);
 
   let screen;
   let sheet = null;
@@ -144,6 +151,15 @@ export function PhoneShell({ loc }: { loc: Location }) {
       }
       case 'task':
         tabs = false;
+        if (m.route.name === 'look-more' || m.route.name === 'look-setting') {
+          const id = m.params['look'] ?? '';
+          screen = (
+            <Suspense fallback={<Shape kind={m.route.phoneShape} />}>
+              {m.route.name === 'look-more' ? <MoreSettings id={id} /> : <SettingScreen key={loc.search} id={id} name={m.query['name'] ?? ''} band={m.query['band']} />}
+            </Suspense>
+          );
+          break;
+        }
         if (m.route.name === 'try') {
           screen = (
             <Suspense fallback={<Shape kind="task" />}>

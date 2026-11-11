@@ -68,7 +68,6 @@ const commands = createCommands({
     return { session: s.session, epoch: s.epoch, boot: s.topics.server?.boot ?? '' };
   },
 });
-
 provideCommands(commands, () => connection.stamp());
 
 // A restart of the server ends every command still waiting and every id

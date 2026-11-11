@@ -1,0 +1,355 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The generated settings screen: one column, a control for every setting
+// of a look, generated from its pattern's schema (settings.ts lays it out;
+// plan 3.4: "the settings panel is generated from a look's schema"). Used
+// by More settings on the phone, by /kit, and later by Adjust (its main
+// settings) and the studio's settings panel.
+//
+// The rules for a real settings screen (the design, under "Adjusting a
+// look that is on"): one column; a palette, and any choice of more than
+// four, is one row with the setting's name, the chosen value and an
+// arrow, which opens the list as its own sheet; so is a color (Color), a
+// list of colors or bands (Bands), and See-through. So a list never
+// scrolls inside a page that scrolls. On or off is a switch with the word
+// beside it.
+//
+// Every change goes out through onSet as the engine's own values
+// ("0.5 m", "250 ms"), `end` false while a slider is being dragged and
+// true once when it is let go (the screen decides how often to send, F6.5).
+// A row that opens a sheet calls onOpen with its row.
+
+import { useRef, useState } from 'react';
+import type { Palette, Setting, Travel } from '../api/types.gen.ts';
+import { BrightnessStrip } from './BrightnessStrip.tsx';
+import { Button } from './Button.tsx';
+import { Choice } from './Choice.tsx';
+import { ColorDot, bandName } from './Bands.tsx';
+import { Dial } from './Dial.tsx';
+import { ListRow } from './ListRow.tsx';
+import { AddRow } from './Parts.tsx';
+import { Ribbon } from './Ribbon.tsx';
+import { Length, Seed } from './Settings.tsx';
+import { Slider } from './Slider.tsx';
+import { Switch } from './Switch.tsx';
+import { paletteColors, isPalette } from './PaletteList.tsx';
+import { readBands, fromColors } from './bands.ts';
+import { lengthScale, read, releaseOnly, scale, sections, speedScale, steady, type Row, type Section } from './settings.ts';
+import { rowOf, rowWords, type Reading } from './seeThrough.ts';
+import { writeAngle, writeDensity, writeDuration, writeLength, writeRate, writeSpeed } from './quantity.ts';
+import { onScreen, parseLed, type RGB, DARK } from './ledColor.ts';
+import { spokenSpeed, type Unit } from './units.ts';
+import type { Gated } from './control.tsx';
+import styles from './SettingsColumn.module.css';
+import text from '../styles/type.module.css';
+import { cx } from '../styles/cx.ts';
+
+export interface SettingsColumnProps extends Gated {
+  sections: readonly Section[];
+  /** The look's own settings (over its pattern's defaults). */
+  values: Readonly<Record<string, unknown>>;
+  /** Every setting of the pattern and every look's: the defaults come from here. */
+  schema: readonly Setting[];
+  /** The look's lights per meter, for a length in lights. */
+  perMeter: number;
+  palettes: readonly Palette[];
+  travels: readonly Travel[];
+  /** What See-through reads for each part ("" is the look's own), from the engine's answer. */
+  reading?: (prefix: string) => Reading;
+  /** The look underneath, which shows through it ("Hearth glow"). */
+  underneath?: string | null;
+  /** What 0° points at, for an angle. */
+  zero?: string | undefined;
+  onSet?: (values: Record<string, unknown>, end: boolean) => void;
+  onOpen?: (row: Row) => void;
+  /** A change that did not take, by the settings it was for ("blend+opacity"): said under the row that made it. */
+  errors?: Readonly<Record<string, string>>;
+}
+
+/** errorFor finds the line for a row: the error whose settings include one of the row's. */
+export function errorFor(errors: Readonly<Record<string, string>> | undefined, row: Row): string | null {
+  for (const [k, text] of Object.entries(errors ?? {})) if (k.split('+').some((x) => row.covers.includes(x))) return text;
+  return null;
+}
+
+const DIRECTIONS: readonly [string, string] = ['backward', 'forward'];
+
+export function SettingsColumn({ sections, errors, ...rest }: SettingsColumnProps) {
+  return (
+    <div className={styles.column}>
+      {sections.map((s) => (
+        <section key={s.title + s.prefix} className={styles.section} aria-label={s.title}>
+          <h2 className={cx(text.cap, styles.title)}>{s.title}</h2>
+          {s.rows.map((row) => (
+            <div key={row.key} className={styles.row} data-setting={row.key} data-kind={row.kind}>
+              <SettingRow row={row} {...rest} />
+              {errorFor(errors, row) && (
+                <p className={cx(text.m, styles.error)} role="alert">
+                  {errorFor(errors, row)}
+                </p>
+              )}
+            </div>
+          ))}
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function colorsOf(raw: readonly unknown[], perMeter: number): RGB[] {
+  const bands = readBands(raw, perMeter)?.bands ?? fromColors(raw) ?? [];
+  const out: RGB[] = [];
+  for (const b of bands) {
+    const c = parseLed(b.color);
+    if (c) out.push(onScreen(c));
+  }
+  return out.length ? out : [[0, 0, 0]];
+}
+
+/** SettingRow draws one row's control. */
+export function SettingRow({ row, values, schema, perMeter, palettes, travels, reading, underneath = null, zero, onSet, onOpen, ...gate }: Omit<SettingsColumnProps, 'sections' | 'errors'> & { row: Row }) {
+  const v = read(row, values, schema, perMeter);
+  const set = (value: unknown, end: boolean) => onSet?.({ [row.key]: value }, end);
+  const open = () => onOpen?.(row);
+  const g = { ...gate, changesLights: gate.changesLights ?? true };
+
+  if (v.kind === 'unreadable') {
+    return (
+      <div className={styles.unreadable}>
+        <p className={cx(text.h, styles.name)}>{row.label}</p>
+        <p className={cx(text.m, styles.says)}>This screen cannot show how this is set ({JSON.stringify(v.raw)}).</p>
+        <Button size="md" tone="quiet" onPress={() => set(null, true)} {...g}>
+          Use the look's own
+        </Button>
+      </div>
+    );
+  }
+
+  switch (row.kind) {
+    case 'color': {
+      const c = v.kind === 'text' ? parseLed(v.value) : null;
+      return <ListRow name={row.label} picture={<ColorDot color={v.kind === 'text' ? v.value : DARK} />} value={c ? bandName(v.kind === 'text' ? v.value : '') : 'A color'} onPress={open} {...g} />;
+    }
+    case 'colors':
+    case 'bands':
+    case 'list': {
+      const list = v.kind === 'list' ? v.value : [];
+      const n = list.length;
+      const noun = row.kind === 'bands' ? 'band' : row.kind === 'colors' ? 'color' : 'entry';
+      const words = `${n} ${n === 1 ? noun : noun === 'entry' ? 'entries' : noun + 's'}`;
+      const picture = row.kind === 'list' ? undefined : <Ribbon colors={colorsOf(list, perMeter)} width={56} height={28} round />;
+      return <ListRow name={row.label} picture={picture} value={words} onPress={open} {...g} />;
+    }
+    case 'palette': {
+      const name = v.kind === 'text' ? v.value : '';
+      const p = palettes.find((x) => isPalette(x, name));
+      return <ListRow name={row.label} picture={p && <Ribbon colors={paletteColors(p)} width={56} height={28} round />} value={p?.name ?? name} onPress={open} {...g} />;
+    }
+    case 'travel': {
+      const id = v.kind === 'text' ? v.value : '';
+      const t = travels.find((x) => x.id === id);
+      return <ListRow name={row.label} value={t?.name ?? (id ? id : "The place's own")} onPress={open} {...g} />;
+    }
+    case 'seeThrough': {
+      if (v.kind !== 'seeThrough') return null;
+      const prefix = row.key.slice(0, -'see-through'.length);
+      const r = rowOf(v.blend, v.opacity, reading?.(prefix) ?? { leavesGaps: null });
+      const w = rowWords(r, prefix === '' ? underneath : 'What is under it');
+      return <ListRow name={row.label} sub={w.sub ?? undefined} value={w.value} onPress={open} {...g} />;
+    }
+    case 'choices': {
+      const id = v.kind === 'text' ? v.value : '';
+      return <ListRow name={row.label} value={row.options?.find((o) => o.id === id)?.label ?? id} onPress={open} {...g} />;
+    }
+    case 'segments': {
+      const id = v.kind === 'text' ? v.value : '';
+      const says = row.options?.find((o) => o.id === id)?.says ?? row.says;
+      return (
+        <div className={styles.stack}>
+          <p className={cx(text.h, styles.name)}>{row.label}</p>
+          <Choice label={row.label} options={row.options ?? []} value={id} onChange={(x) => set(x, true)} {...g} />
+          {says && <p className={cx(text.m, styles.says)}>{says}</p>}
+        </div>
+      );
+    }
+    case 'switch':
+      return <Switch label={row.label} on={v.kind === 'bool' && v.value} onChange={(on) => set(on, true)} {...g} />;
+    case 'seed':
+      return <Seed value={v.kind === 'number' ? v.value : 0} onChange={(n) => set(n, true)} {...g} />;
+    case 'angle': {
+      const deg = v.kind === 'number' ? v.value : 0;
+      return (
+        <div className={styles.stack}>
+          <p className={cx(text.h, styles.name)}>{row.label}</p>
+          <Dial label={row.label} value={deg} zero={zero} onChange={(d) => set(writeAngle(d), false)} onChangeEnd={(d) => set(writeAngle(d), true)} {...g} />
+        </div>
+      );
+    }
+    case 'brightness': {
+      const pct = v.kind === 'number' ? Math.round(v.value * 100) : 100;
+      return <BrightnessStrip label={row.label} heading={row.label} size="big" value={pct} onChange={(n) => set(n / 100, false)} onChangeEnd={(n) => set(n / 100, true)} {...g} />;
+    }
+    case 'length':
+      return <LengthRow row={row} v={v} perMeter={perMeter} set={set} release={releaseOnly(row, schema)} g={g} />;
+    case 'speed':
+      return <SpeedRow row={row} v={v} set={set} release={releaseOnly(row, schema)} g={g} />;
+    case 'slider':
+      return <NumberRow row={row} v={v} set={set} release={releaseOnly(row, schema)} g={g} />;
+  }
+  return null;
+}
+
+type Bounds = { min: number; max: number };
+type RowProps = { row: Row; v: ReturnType<typeof read>; set: (value: unknown, end: boolean) => void; release: boolean; g: Gated };
+
+/**
+ * useGesture holds a slider's scale for the length of a gesture (steady,
+ * review 1, M1) and, for a setting that goes only on release, the value
+ * being dragged, shown here and sent when the drag ends (M7). `move` and
+ * `end` are what the slider calls; `value` is what it shows.
+ */
+function useGesture(fresh: Bounds, value: number, release: boolean, send: (x: number, end: boolean) => void) {
+  const held = useRef<Bounds | null>(null);
+  const active = useRef(false);
+  const [dragged, setDragged] = useState<number | null>(null);
+  held.current = steady(held.current, fresh, value, active.current);
+  return {
+    bounds: held.current,
+    value: dragged ?? value,
+    move: (x: number) => {
+      active.current = true;
+      if (release) setDragged(x);
+      else send(x, false);
+    },
+    end: (x: number) => {
+      active.current = false;
+      setDragged(null);
+      send(x, true);
+    },
+  };
+}
+
+function LengthRow({ row, v, perMeter, set, release, g }: RowProps & { perMeter: number }) {
+  const [unit, setUnit] = useState<Unit>('m');
+  const l = v.kind === 'length' ? v.value : { meters: 0, px: false, measure: '' as const };
+  const gesture = useGesture(lengthScale(row, l.meters), l.meters, release, (m, end) => set(writeLength(m, perMeter, l), end));
+  return (
+    <div className={styles.stack}>
+      <Length
+        label={row.label}
+        meters={gesture.value}
+        min={gesture.bounds.min}
+        max={gesture.bounds.max}
+        perMeter={perMeter}
+        unit={unit}
+        onUnit={setUnit}
+        onChange={gesture.move}
+        onChangeEnd={gesture.end}
+        {...g}
+      />
+      {row.says && <p className={cx(text.m, styles.says)}>{row.says}</p>}
+    </div>
+  );
+}
+
+function SpeedRow({ row, v, set, release, g }: RowProps) {
+  const mps = v.kind === 'number' ? v.value : 0;
+  const r = speedScale(mps);
+  const gesture = useGesture({ min: -r.max, max: r.max }, mps, release, (x, end) => set(writeSpeed(x), end));
+  const step = gesture.bounds.max <= 2 ? 0.01 : gesture.bounds.max <= 20 ? 0.1 : 1;
+  const shown = gesture.value;
+  const words = (x: number) => (x === 0 ? 'Stopped' : `${Math.abs(Math.round(x * 100) / 100)} m/s ${x < 0 ? DIRECTIONS[0] : DIRECTIONS[1]}`);
+  return (
+    <Slider
+      label={row.label}
+      signed
+      value={Math.min(gesture.bounds.max, Math.max(gesture.bounds.min, shown))}
+      min={gesture.bounds.min}
+      max={gesture.bounds.max}
+      step={step}
+      valueText={words(shown)}
+      spoken={spokenSpeed(Math.round(shown * 100) / 100, ['backward', 'forward'])}
+      ends={['Backward', 'Stopped', 'Forward']}
+      onChange={gesture.move}
+      onChangeEnd={gesture.end}
+      {...g}
+    />
+  );
+}
+
+function NumberRow({ row, v, set, release, g }: RowProps) {
+  const raw = v.kind === 'number' ? v.value : 0;
+  const unset = v.kind === 'number' && v.unset === true;
+  const value = row.measure === 'fraction' ? raw * 100 : raw;
+  const sc = scale(row, value);
+  const write = (x: number): unknown => {
+    switch (row.measure) {
+      case 'duration':
+        return writeDuration(x);
+      case 'rate':
+        return writeRate(x);
+      case 'density':
+        return writeDensity(x);
+      case 'fraction':
+        return Math.round(x) / 100;
+      case 'int':
+        return Math.round(x);
+      default:
+        return x;
+    }
+  };
+  const gesture = useGesture({ min: sc.min, max: sc.max }, value, release, (x, end) => set(write(x), end));
+  const { min, max } = gesture.bounds;
+  const shown = gesture.value;
+  const words = unset && shown === value ? 'As the site sets it' : sc.words(shown);
+  return (
+    <div className={styles.stack}>
+      <Slider
+        label={row.label}
+        value={Math.min(max, Math.max(min, shown))}
+        min={min}
+        max={max}
+        step={max - min <= 2 ? Math.min(sc.step, 0.01) : sc.step}
+        valueText={words}
+        spoken={unset && shown === value ? words : (sc.spoken?.(shown) ?? words)}
+        onChange={gesture.move}
+        onChangeEnd={gesture.end}
+        {...g}
+      />
+      {row.says && <p className={cx(text.m, styles.says)}>{row.says}</p>}
+    </div>
+  );
+}
+
+/** A list of parts with their own settings (a firework's centers): each part's settings in turn, generated the same way. */
+export function ListEditor({ row, raw, palettes, travels, onSet, perMeter, ...gate }: Gated & { row: Row; raw: readonly unknown[]; palettes: readonly Palette[]; travels: readonly Travel[]; onSet: (v: Record<string, unknown>, end: boolean) => void; perMeter: number }) {
+  const fields = row.setting.fields ?? [];
+  const items = raw.map((e) => (e && typeof e === 'object' ? (e as Record<string, unknown>) : {}));
+  const write = (next: Record<string, unknown>[], end = true) => onSet({ [row.key]: next }, end);
+  return (
+    <div className={styles.list}>
+      {items.map((item, i) => (
+        <div key={i} className={styles.item}>
+          <SettingsColumn
+            sections={[{ title: `${row.label}: ${i + 1} of ${items.length}`, prefix: '', rows: sections('', fields, []).flatMap((x) => x.rows) }]}
+            values={item}
+            schema={fields}
+            perMeter={perMeter}
+            palettes={palettes}
+            travels={travels}
+            onSet={(v, end) => write(items.map((it, j) => (j === i ? { ...it, ...v } : it)), end)}
+            {...gate}
+          />
+          <Button size="md" tone="quiet" disabled={items.length <= 1 ? `${row.label} needs one` : (gate.disabled ?? null)} changesLights={gate.changesLights} onPress={() => write(items.filter((_, j) => j !== i))}>
+            Remove this one
+          </Button>
+        </div>
+      ))}
+      <AddRow onPress={() => write([...items, { ...(items[items.length - 1] ?? {}) }])} {...gate}>
+        Add one more
+      </AddRow>
+    </div>
+  );
+}

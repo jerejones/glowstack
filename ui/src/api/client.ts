@@ -36,6 +36,11 @@ export function provideCommands(c: Commands, stamp: () => Freshness | null): voi
   stampNow = stamp;
 }
 
+/** commands is this screen's commands, or null before main has made them (a unit test). */
+export function commands(): Commands | null {
+  return cmds;
+}
+
 /** Whether the server last said this screen had a step to undo (mine.undo), so a reload of the tab knows too. */
 let undoSeen = false;
 

@@ -24,6 +24,7 @@ const TABLE: [string, string][] = [
   ['try/time', 'try-time'],
   ['look/12', 'look'],
   ['look/12/more', 'look-more'],
+  ['look/12/setting', 'look-setting'],
   ['look/12/eyes-up', 'eyes-up'],
   ['dimmers', 'dimmers'],
   ['why/look/12', 'why-look'],
@@ -146,4 +147,12 @@ test('the phone shows only the two tabs it has; nothing is a Workshop tab yet', 
 
 test('the card and the specimen have no shell', () => {
   assert.deepEqual(ROUTES.filter((r) => r.bare).map((r) => r.name), ['card', 'kit']);
+});
+
+test("a setting's own screen is named for the setting", () => {
+  const m = (q: string) => heading(match(['look', '12', 'setting'], q)!, 'phone');
+  assert.equal(m('?name=see-through'), 'See-through');
+  assert.equal(m('?name=gradient.palette'), 'Palette');
+  assert.equal(m('?name=bands&band=2'), 'Color');
+  assert.equal(m('?name=fade_in'), 'Fades in over');
 });

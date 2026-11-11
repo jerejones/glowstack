@@ -46,7 +46,9 @@ const ROUTES = () => [
   ['looks?for=porch', 'Looks', 'Looks'],
   ['try?look=hearth-glow&on=porch', 'Not on the house yet', 'Trying on'],
   ['look/1', 'Adjust', 'Adjust'],
-  ['look/1/more', 'More settings', 'More settings'],
+  // No look 1 is on: the phone's settings screens say so; the studio's are placeholders.
+  ['look/1/more', 'That look is no longer on', 'More settings'],
+  ['look/1/setting?name=see-through', 'That look is no longer on', 'See-through'],
   ['look/1/eyes-up', 'Eyes up', 'Eyes up'],
   ['dimmers', 'Dimmers', 'Dimmers'],
   // Look 1 is not on: the light path says so (P8). A strip's names it.
@@ -308,9 +310,13 @@ test('a sheet or task screen opened from a link closes to its parent', { skip },
     assert.equal(await page.locator('dialog[open]').count(), 0);
     assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Tonight', 'focus goes to the screen');
 
-    await page.goto(gs.url + '/v2/look/1/more');
+    // A look that is on, so More settings is drawn (with no look, it says the look is no longer on).
+    const r = await fetch(gs.url + '/api/v1/layers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ effect: 'solid', target: 'porch' }) });
+    const { id } = await r.json();
+    await page.goto(`${gs.url}/v2/look/${id}/more`);
     await page.getByRole('button', { name: 'Close' }).click();
-    await page.waitForURL('**/v2/look/1');
+    await page.waitForURL(`**/v2/look/${id}`);
+    await fetch(`${gs.url}/api/v1/layers/${id}`, { method: 'DELETE' });
     assert.equal(await page.locator('main h1').innerText(), 'Adjust');
   } finally {
     await ctx.close();

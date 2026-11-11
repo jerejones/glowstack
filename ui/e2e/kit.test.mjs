@@ -221,7 +221,7 @@ test('a slider is a native range: the keys step it, it reports, and its ring is 
         await page.getByText('Let go at 79%.').waitFor(); // the change event: a key's step is a whole change
         await page.keyboard.press('End');
         assert.equal(await strip.inputValue(), '100');
-        const speed = page.getByRole('slider', { name: 'Speed' });
+        const speed = page.getByRole('slider', { name: 'Speed', exact: true }).first(); // the first: the generated settings on /kit have their own
         await speed.focus();
         await page.keyboard.press('Home');
         assert.equal(await speed.getAttribute('aria-valuetext'), '2 meters a second, toward the gate');
@@ -518,7 +518,7 @@ test('M2: typing a length: the field takes focus, Apply sets it, Escape or Cance
     const { ctx, page } = await open(vp);
     try {
       const slider = page.getByRole('slider', { name: 'Palette repeats every' });
-      const trigger = page.getByRole('button', { name: 'Type it in meters' });
+      const trigger = page.getByRole('button', { name: 'Type it in meters' }).first(); // the kinds' own: the generated settings below have more
       await trigger.click();
       const field = page.getByRole('textbox', { name: 'Palette repeats every, in meters' });
       await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Palette repeats every, in meters');
@@ -746,7 +746,7 @@ test('M5: a typed number opened before the link is lost applies nothing, by Appl
         // Length
         const slider = page.getByRole('slider', { name: 'Palette repeats every' });
         const was = await slider.getAttribute('aria-valuetext');
-        await page.getByRole('button', { name: 'Type it in meters' }).click();
+        await page.getByRole('button', { name: 'Type it in meters' }).first().click();
         const field = page.getByRole('textbox', { name: 'Palette repeats every, in meters' });
         await field.fill('5');
         await lose(page);
@@ -1054,7 +1054,7 @@ test('M9: a press on a disabled Apply applies nothing, released before or after 
         const release = async () => (cdp ? finger('touchEnd') : page.mouse.up());
         const editors = [
           ['the stepper', () => page.getByRole('group', { name: 'Band width', exact: true }).getByRole('button', { name: /Type a number/ }), 'Band width, typed', '24', () => page.getByRole('group', { name: 'Band width', exact: true }).getByRole('button', { name: /Type a number/ }).getAttribute('aria-label')],
-          ['the length', () => page.getByRole('button', { name: 'Type it in meters' }), 'Palette repeats every, in meters', '4.5', () => page.getByRole('slider', { name: 'Palette repeats every' }).getAttribute('aria-valuetext')],
+          ['the length', () => page.getByRole('button', { name: 'Type it in meters' }).first(), 'Palette repeats every, in meters', '4.5', () => page.getByRole('slider', { name: 'Palette repeats every' }).getAttribute('aria-valuetext')],
         ];
         for (const [what, opener, fieldName, number, read] of editors) {
           const was = await read();

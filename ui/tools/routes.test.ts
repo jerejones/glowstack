@@ -28,6 +28,7 @@ test('every row of the route table is listed, with real ids', () => {
   assert.ok(paths.includes('place/far-fence'), 'the place with the longest name');
   assert.ok(paths.includes('why/strip/shed-eave-south'), 'the strip with the longest name');
   assert.ok(paths.includes('look/busy-01/more'), 'the look on with the longest name');
+  assert.ok(paths.includes('look/busy-01/setting?name=see-through'), "a look's own screen for one setting: See-through, which every look has");
   assert.ok(paths.includes('shows/market'), 'the first show');
   assert.ok(paths.includes('try?look=lanterns&on=far-fence'), 'a try-on seeded from the query');
   assert.ok(paths.includes('looks?for=far-fence'));

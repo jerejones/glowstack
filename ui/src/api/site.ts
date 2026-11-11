@@ -117,3 +117,8 @@ export function loadScene(site: Site): Promise<ArrayBuffer> | null {
   if (site.scene.kind === 'none' || !site.scene.url) return null;
   return keep(`scene:${site.scene.version || site.gen}`, site.gen, site.scene.url);
 }
+
+/** forgetSite drops the document held, so the next loadSite fetches it again (the config was reloaded). */
+export function forgetSite(): void {
+  current = null;
+}
