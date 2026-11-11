@@ -122,18 +122,21 @@ interface Acts {
 function useSwipe(onAway: () => void) {
   const [dx, setDx] = useState(0);
   const start = useRef<{ id: number; x: number; y: number; on: boolean } | null>(null);
-  const { isDisabled, report, guard } = useGated({ changesLights: true });
-  // Disabled while a swipe is under way: it is over, and nothing comes of it.
+  // The kit's guard (F6): the swipe's right to take the look off is its
+  // gesture's, decided when the finger goes down and judged at the lift
+  // (report); inert is the kit's one test of whether it may act.
+  const { inert, report, guard } = useGated({ changesLights: true });
+  // Inert while a swipe is under way: it is over, and nothing comes of it.
   useEffect(() => {
-    if (!isDisabled) return;
+    if (!inert) return;
     start.current = null;
     setDx(0);
-  }, [isDisabled]);
+  }, [inert]);
   const handlers = {
     onPointerDownCapture: guard.onPointerDownCapture,
     onPointerDown: (e: PointerEvent<HTMLElement>) => {
       start.current = null;
-      if (e.pointerType === 'mouse' || e.clientX < EDGE_PX || isDisabled) return;
+      if (e.pointerType === 'mouse' || e.clientX < EDGE_PX || inert) return;
       if ((e.target as Element).closest('[data-own-touch], button, a, input, [role="button"], [role="slider"]')) return;
       start.current = { id: e.pointerId, x: e.clientX, y: e.clientY, on: false };
     },
