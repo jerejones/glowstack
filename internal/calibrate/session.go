@@ -507,7 +507,6 @@ func (m *Manager) setTarget(t Target, p *plan, origin string) {
 			break
 		}
 	}
-	m.flash = nil
 }
 
 // Stop takes the session back to idle at once (the X): the calibration

@@ -786,3 +786,13 @@ func TestReopenTheLastConfirmedPointAndCorrectIt(t *testing.T) {
 		t.Errorf("previous after the session ended = %+v", st.Previous)
 	}
 }
+
+const largeDir = "../../examples/fictional-large"
+
+// newLarge runs the large fictional site from copies of its folders.
+func newLarge(t *testing.T) *fixture {
+	t.Helper()
+	f := &fixture{t: t, clock: clock.NewManual(t0), config: copyDir(t, largeDir+"/config"), data: copyDir(t, largeDir+"/data")}
+	f.start()
+	return f
+}
