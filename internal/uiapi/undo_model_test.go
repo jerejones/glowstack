@@ -808,6 +808,7 @@ func (w *modelWorld) oracle(seq []mop, i int, grouped bool, got string) string {
 	type lookStep struct {
 		first      int  // the step's first entry on the look
 		tookOff    int  // the step's last take-off of it, -1 for none
+		offFirst   int  // its first take-off, -1 for none
 		wasOn      bool // on before the step first touched it
 		fieldFirst map[string]int
 	}
@@ -826,15 +827,39 @@ func (w *modelWorld) oracle(seq []mop, i int, grouped bool, got string) string {
 		ls := touched[e.k]
 		if ls == nil {
 			was, _ := upTo(n)
-			ls = &lookStep{first: n, tookOff: -1, wasOn: on(was[thing{e.k, "on"}]), fieldFirst: map[string]int{}}
+			ls = &lookStep{first: n, tookOff: -1, offFirst: -1, wasOn: on(was[thing{e.k, "on"}]), fieldFirst: map[string]int{}}
 			touched[e.k] = ls
 		}
 		switch {
 		case e.thing == "on" && e.value == false:
 			ls.tookOff = n
+			if ls.offFirst < 0 {
+				ls.offFirst = n
+			}
 		case e.thing != "on":
 			if _, ok := ls.fieldFirst[e.thing]; !ok {
 				ls.fieldFirst[e.thing] = n
+			}
+		}
+	}
+	// N11. Unasked, no other source wrote, after the step touched it, to
+	// what the step's inverse covers: the dimmer once the step set it; a
+	// look's presence once the step touched the look; all of a look once
+	// the step put it on or took it off; a value once the step set it.
+	if !confirmed {
+		for n, e := range log[:start] {
+			if e.who == who || inStep(e.at) {
+				continue
+			}
+			ls := touched[e.k]
+			hit := e.k < 0 && levelFirst >= 0 && n > levelFirst
+			if ls != nil && n > ls.first {
+				f, set := ls.fieldFirst[e.thing]
+				whole := !ls.wasOn || ls.offFirst >= 0 && n > ls.offFirst
+				hit = e.thing == "on" || whole || set && n > f
+			}
+			if hit {
+				return fmt.Sprintf("undo, unasked, though %s set %v of look %d after the step touched it", e.who, e.thing, e.k)
 			}
 		}
 	}
