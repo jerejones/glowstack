@@ -512,3 +512,325 @@ test('under reduced motion the house redraws slowly', { skip }, async () => {
     await ctx.close();
   }
 });
+
+/**
+ * surfaces counts the canvas's pixels in exactly the roof and wall tokens
+ * (read from the page's computed style): the building's filled surfaces,
+ * which nothing else on the canvas is drawn in.
+ */
+async function surfaces(page) {
+  const png = (await page.locator('canvas[role="img"]').screenshot()).toString('base64');
+  return page.evaluate(async (src) => {
+    const hex = (name) => getComputedStyle(document.querySelector('canvas[role="img"]')).getPropertyValue(name).trim();
+    const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+    const [top, side] = [rgb(hex('--house-top')), rgb(hex('--house-side'))];
+    const img = new Image();
+    await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = 'data:image/png;base64,' + src; });
+    const c = new OffscreenCanvas(img.width, img.height);
+    const g = c.getContext('2d');
+    g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, img.width, img.height).data;
+    const is = (k, t) => d[k] === t[0] && d[k + 1] === t[1] && d[k + 2] === t[2];
+    let roofs = 0, walls = 0;
+    for (let k = 0; k < d.length; k += 4) { if (is(k, top)) roofs++; else if (is(k, side)) walls++; }
+    return { roofs, walls };
+  }, png);
+}
+
+/** settled waits until the picture has drawn and asks for nothing more. */
+const settled = (page) => page.waitForFunction(() => {
+  const s = window.glowstack.house()?.stats();
+  return s && s.renders > 0 && !s.pending;
+});
+
+test('a dark first load draws the building\'s surfaces, with no frame and no touch (review 1, M4)', { skip }, async () => {
+  for (const opts of [PHONE, DESK]) {
+    const { ctx, page } = await open(quiet, opts);
+    try {
+      await settled(page);
+      const s = await surfaces(page);
+      assert.ok(s.roofs > 500 && s.walls > 50, `${opts.viewport.width} px: roofs ${s.roofs}, walls ${s.walls} pixels`);
+      // The canvas's drawing buffer is the size it is shown at.
+      const size = await page.evaluate(() => { const c = document.querySelector('canvas[role="img"]'); return [c.width, c.height, Math.round(c.clientWidth * devicePixelRatio), Math.round(c.clientHeight * devicePixelRatio)]; });
+      assert.deepEqual(size.slice(0, 2), size.slice(2), 'drawing buffer and display size');
+    } finally {
+      await ctx.close();
+    }
+  }
+});
+
+test('a picture that is not changing is drawn again when its WebGL context is lost and restored (review 1, M1)', { skip }, async () => {
+  const { ctx, page } = await open(quiet, PHONE);
+  try {
+    await settled(page);
+    const before = await surfaces(page);
+    assert.ok(before.roofs > 500, `drawn before: ${JSON.stringify(before)}`);
+    const r0 = (await stats(page)).renders;
+    await page.evaluate(async () => {
+      const c = document.querySelector('canvas[role="img"]');
+      const ext = (c.getContext('webgl2') ?? c.getContext('webgl')).getExtension('WEBGL_lose_context');
+      const lost = new Promise((ok) => c.addEventListener('webglcontextlost', ok, { once: true }));
+      ext.loseContext();
+      await lost;
+      // Restoring is allowed only once the loss has been dispatched and taken.
+      await new Promise((ok) => setTimeout(ok, 50));
+      const back = new Promise((ok) => c.addEventListener('webglcontextrestored', ok, { once: true }));
+      ext.restoreContext();
+      await back;
+    });
+    await page.waitForFunction((n) => {
+      const s = window.glowstack.house().stats();
+      return s.restores === 1 && s.renders > n && !s.pending;
+    }, r0, { timeout: 10_000 });
+    const after = await surfaces(page);
+    assert.ok(after.roofs >= before.roofs * 0.9 && after.walls >= before.walls * 0.9, `after the restore: ${JSON.stringify(after)}, before ${JSON.stringify(before)}`);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('reloaded, then restarted at generation 0: the new server\'s frames are drawn, without reloading the page (review 1, M2)', { skip }, async () => {
+  let gs = await startGlowstack();
+  const addr = new URL(gs.url).host;
+  const ctx = await browser.newContext(PHONE);
+  const page = await ctx.newPage();
+  try {
+    await page.goto(`${gs.url}/v2/`);
+    await page.waitForFunction(() => window.glowstack.house()?.state === 'drawn', null, { timeout: 30_000 });
+    await page.evaluate(() => { window.__sameDocument = true; });
+    const isSite = (r) => /\/api\/ui\/v1\/site(\?|$)/.test(r.url());
+    // The reload: generation 1, and the site document fetched again.
+    const reloaded = page.waitForRequest(isSite, { timeout: 15_000 });
+    glowctl(gs.url, 'reload');
+    await reloaded;
+    await gs.stop();
+    await page.locator('section[data-link="lost"]').waitFor({ timeout: 15_000 });
+    // The restart: generation 0 again, a new boot.
+    const refetched = page.waitForRequest(isSite, { timeout: 30_000 });
+    gs = await startGlowstack(undefined, { addr });
+    const strip = site.strips.find((s) => s.zone === 'shed' && s.condition === 'working');
+    glowctl(gs.url, 'push', 'shed', 'solid', 'color="#ff8000"', 'fade_in=0');
+    await page.locator('section[data-link="live"]').waitFor({ timeout: 30_000 });
+    await page.waitForFunction((p) => Math.max(...(window.glowstack.house().colorAt(p) ?? [0])) > 100, mid(strip), { timeout: 15_000 });
+    assert.ok((await stats(page)).framesApplied > 0, 'the new server\'s frames are drawn');
+    await refetched; // the site document, from the restarted server
+    assert.equal(await page.evaluate(() => window.__sameDocument), true, 'no reload');
+  } finally {
+    await ctx.close();
+    await gs.stop();
+  }
+});
+
+test('the list of places shown when the picture failed to load gives way to the picture after a reload (review 1, M3)', { skip }, async () => {
+  const gs = await startGlowstack();
+  const ctx = await browser.newContext(PHONE);
+  const page = await ctx.newPage();
+  try {
+    let failed = 0;
+    await page.route(/\/api\/ui\/v1\/geometry/, (route) => { failed++; return route.fulfill({ status: 503, body: 'down for the test' }); });
+    await page.goto(`${gs.url}/v2/`);
+    await page.waitForFunction(() => window.glowstack.house()?.state === 'fallback', null, { timeout: 30_000 });
+    assert.ok(failed >= 1);
+    assert.equal(await page.locator('[data-house-fallback]').isVisible(), true);
+    await page.unroute(/\/api\/ui\/v1\/geometry/);
+    glowctl(gs.url, 'reload');
+    await page.waitForFunction(() => window.glowstack.house()?.state === 'drawn', null, { timeout: 30_000 });
+    await settled(page);
+    const size = await page.evaluate(() => { const c = document.querySelector('canvas[role="img"]'); return [c.width, c.height, Math.round(c.clientWidth * devicePixelRatio), Math.round(c.clientHeight * devicePixelRatio)]; });
+    assert.deepEqual(size.slice(0, 2), size.slice(2), 'the canvas on screen is the one drawn into');
+    const s = await surfaces(page);
+    assert.ok(s.roofs > 500, `the picture is on screen: ${JSON.stringify(s)}`);
+    assert.equal(await page.locator('[data-house-fallback]').count(), 0);
+  } finally {
+    await ctx.close();
+    await gs.stop();
+  }
+});
+
+// Review 2, R2-M1: every result the picture waits for while it loads was
+// asked for at one generation of one running server, and is dropped if
+// either has moved when it arrives. The walk holds each request of the
+// loading path in turn (the site document, the light table, the scene;
+// on a plan site the drawing), lands a reload (a new generation) or a
+// restart (a new boot, the generation back at 0) while it is held, then
+// lets the old answer through: the picture must load the current site and
+// draw the live frames, without the page being reloaded.
+const WALK = [
+  ['site', 'reload'], ['site', 'restart'],
+  // The site document asked for by a reload (generation 1), with a second
+  // reload, or a restart back to generation 0, landing while it is held.
+  ['site', 'reload', undefined, 'reloaded'], ['site', 'restart', undefined, 'reloaded'],
+  ['geometry', 'reload'], ['geometry', 'restart'],
+  ['scene', 'reload'], ['scene', 'restart'],
+  ['scene', 'reload', 'examples/fictional'],
+];
+for (const [step, change, siteDir, first] of WALK) {
+  const what = step === 'scene' && siteDir ? 'plan drawing' : first ? 'site a reload asked for' : step;
+  test(`a ${change} while the ${what} is on its way: the late answer is dropped and the live frames are drawn (review 2, R2-M1)`, { skip }, async () => {
+    const where = siteDir ? join(ROOT, siteDir) : undefined;
+    let gs = await startGlowstack(where);
+    const addr = new URL(gs.url).host;
+    const ctx = await browser.newContext(PHONE);
+    const page = await ctx.newPage();
+    try {
+      const pattern = new RegExp(`/api/ui/v1/${step}(\\?|$)`);
+      let held = null;
+      let holding = !first;
+      let caught;
+      const isCaught = new Promise((ok) => { caught = ok; });
+      await page.route(pattern, async (route) => {
+        if (held || !holding) return route.continue();
+        // The first is answered now by the server, and handed to the page only later.
+        held = { route, response: await route.fetch() };
+        caught();
+      });
+      await page.goto(`${gs.url}/v2/`);
+      if (first) {
+        await page.waitForFunction(() => window.glowstack.house()?.state === 'drawn', null, { timeout: 30_000 });
+        holding = true;
+        glowctl(gs.url, 'reload');
+      }
+      await isCaught;
+      await page.locator('section[data-link="live"]').waitFor({ timeout: 30_000 });
+      await page.evaluate(() => { window.__sameDocument = true; });
+      if (change === 'reload') {
+        const next = page.waitForRequest((r) => /\/api\/ui\/v1\/site(\?|$)/.test(r.url()), { timeout: 15_000 });
+        glowctl(gs.url, 'reload');
+        await next; // the page has the new generation and asks for its site
+      } else {
+        await gs.stop();
+        await page.locator('section[data-link="lost"]').waitFor({ timeout: 15_000 });
+        gs = await startGlowstack(where, { addr });
+        await page.locator('section[data-link="live"]').waitFor({ timeout: 30_000 });
+      }
+      await held.route.fulfill({ response: held.response });
+      const target = siteDir ? 'everything' : 'shed';
+      glowctl(gs.url, 'push', target, 'solid', 'color="#ff8000"', 'fade_in=0');
+      const s = await (await fetch(gs.url + '/api/ui/v1/site')).json();
+      const strip = s.strips.find((x) => x.condition === 'working' && (siteDir || x.zone === 'shed'));
+      await page.waitForFunction((p) => {
+        const d = window.glowstack.house();
+        return d?.state === 'drawn' && Math.max(...(d.colorAt(p) ?? [0])) > 100;
+      }, mid(strip), { timeout: 20_000 });
+      assert.ok((await stats(page)).framesApplied > 0, 'live frames drawn');
+      assert.equal(await page.evaluate(() => window.__sameDocument), true, 'no reload');
+    } finally {
+      await ctx.close();
+      await gs.stop();
+    }
+  });
+}
+
+// Review 2, R2-S1: setSite builds its model on the side and only the
+// newest call puts it in the scene; one overtaken, or one finishing after
+// dispose, leaves nothing behind. Driven through the built renderer module
+// on canvases of its own, with the large site's own files.
+test('two setSite calls at once leave one model in the scene; a setSite finishing after dispose leaves nothing (review 2, R2-S1)', { skip }, async () => {
+  const { ctx, page } = await open(quiet, DESK);
+  try {
+    await settled(page);
+    const r = await page.evaluate(async () => {
+      const chunk = (name) => performance.getEntriesByType('resource').map((e) => e.name).find((n) => new RegExp(`/assets/${name}-[\\w-]+\\.js$`).test(n));
+      const house = await import(chunk('house'));
+      const { parseGeometry } = await import(chunk('geometry'));
+      const api = new URL(document.querySelector('meta[name="glowstack-api"]').content, document.baseURI);
+      const site = await (await fetch(new URL('site', api))).json();
+      const bytes = await (await fetch(new URL('geometry', api))).arrayBuffer();
+      const glb = await (await fetch(new URL('scene', api))).arrayBuffer();
+      const info = { strips: site.strips, places: site.places, cameras: site.cameras, layers: site.scene.layers };
+      const canvas = () => {
+        const c = document.createElement('canvas');
+        c.style.cssText = 'position:fixed;left:0;top:0;width:400px;height:300px';
+        document.body.append(c);
+        return c;
+      };
+      const drawn = (h) => new Promise((ok) => {
+        const check = () => (h.stats().renders > 0 && !h.stats().pending ? ok(h.stats()) : requestAnimationFrame(check));
+        requestAnimationFrame(check);
+      });
+      const one = house.createHouse(canvas(), { tolerance: 8 });
+      await one.setSite(parseGeometry(bytes), { kind: 'model', glb }, info);
+      const single = (await drawn(one)).drawCalls;
+      const two = house.createHouse(canvas(), { tolerance: 8 });
+      await Promise.all([
+        two.setSite(parseGeometry(bytes), { kind: 'model', glb: glb.slice(0) }, info),
+        two.setSite(parseGeometry(bytes), { kind: 'model', glb: glb.slice(0) }, info),
+      ]);
+      const overlapped = (await drawn(two)).drawCalls;
+      const three = house.createHouse(canvas(), { tolerance: 8 });
+      const late = three.setSite(parseGeometry(bytes), { kind: 'model', glb: glb.slice(0) }, info);
+      three.dispose();
+      let error = null;
+      await late.catch((e) => { error = String(e); });
+      await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+      const after = three.stats();
+      one.dispose();
+      two.dispose();
+      return { single, overlapped, error, renders: after.renders, lights: after.lights };
+    });
+    assert.ok(r.single > 0);
+    assert.equal(r.overlapped, r.single, `draw calls with two overlapping calls ${r.overlapped}, with one ${r.single}`);
+    assert.equal(r.error, null, 'a setSite finishing after dispose throws nothing');
+    assert.deepEqual([r.renders, r.lights], [0, 0], 'and draws nothing, set nothing up');
+  } finally {
+    await ctx.close();
+  }
+});
+
+// Review 3, R3-M1: a load that failed fetches the places for its list;
+// a reload (or a restart) lands while that is on its way, the newer load
+// draws the picture and its frames; the old list must not replace it when
+// it finally arrives. (The rule itself is app/loads.ts, checked over every
+// order of outcomes in loads.test.ts.)
+for (const change of ['reload', 'restart']) {
+  test(`a failed load's late list does not replace the newer picture, across a ${change} (review 3, R3-M1)`, { skip }, async () => {
+    let gs = await startGlowstack();
+    const addr = new URL(gs.url).host;
+    const ctx = await browser.newContext(PHONE);
+    const page = await ctx.newPage();
+    try {
+      let seen = 0;
+      let held = null;
+      let caught;
+      const isCaught = new Promise((ok) => { caught = ok; });
+      await page.route(/\/api\/ui\/v1\/site(\?|$)/, async (route) => {
+        seen++;
+        if (seen === 1) return route.fulfill({ status: 503, body: 'down for the test' }); // the load fails
+        if (seen === 2) { // the failed load's own fetch of the places: answered now, handed over later
+          held = { route, response: await route.fetch() };
+          caught();
+          return;
+        }
+        return route.continue();
+      });
+      await page.goto(`${gs.url}/v2/`);
+      await isCaught;
+      await page.evaluate(() => { window.__sameDocument = true; });
+      if (change === 'reload') glowctl(gs.url, 'reload');
+      else {
+        await gs.stop();
+        await page.locator('section[data-link="lost"]').waitFor({ timeout: 15_000 });
+        gs = await startGlowstack(undefined, { addr });
+      }
+      await page.waitForFunction(() => window.glowstack.house()?.state === 'drawn', null, { timeout: 30_000 });
+      glowctl(gs.url, 'push', 'shed', 'solid', 'color="#ff8000"', 'fade_in=0');
+      const strip = site.strips.find((s) => s.zone === 'shed' && s.condition === 'working');
+      const lit = (p) => Math.max(...(window.glowstack.house().colorAt(p) ?? [0])) > 100;
+      await page.waitForFunction(lit, mid(strip), { timeout: 20_000 });
+      await held.route.fulfill({ response: held.response });
+      // The old answer lands; give it time to do whatever it would.
+      await page.waitForTimeout(500);
+      await settled(page);
+      assert.equal(await diag(page, (d) => d.state), 'drawn', 'still the picture');
+      assert.equal(await page.locator('canvas[role="img"]').isVisible(), true);
+      assert.equal(await page.locator('[data-house-fallback]').count(), 0, 'no list');
+      const before = (await stats(page)).framesApplied;
+      glowctl(gs.url, 'push', 'tower', 'solid', 'color="#ff8000"', 'fade_in=0');
+      await page.waitForFunction((n) => window.glowstack.house().stats().framesApplied > n, before, { timeout: 15_000 });
+      assert.equal(await page.evaluate(() => window.__sameDocument), true, 'no reload');
+    } finally {
+      await ctx.close();
+      await gs.stop();
+    }
+  });
+}

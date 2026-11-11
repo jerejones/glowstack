@@ -109,7 +109,7 @@ test('with WebGL disabled, the house is the list of places and a line saying the
     const places = await fallback.locator('li').allInnerTexts();
     assert.equal(places.length, site.places.length, 'every place is listed');
     assert.match(places[0], /^Everything\s+27,711 lights$/);
-    assert.equal(await page.locator('canvas').count(), 0, 'no empty canvas');
+    assert.equal(await page.locator('canvas:visible').count(), 0, 'no empty canvas');
   } finally {
     await off.close();
   }
