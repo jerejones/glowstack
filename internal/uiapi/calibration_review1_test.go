@@ -67,12 +67,12 @@ func TestACalibrationLightsOnlyItsTarget(t *testing.T) {
 	shown(t, shed, "the look", func(f []byte) bool { return len(f) >= 604*4 && f[0] > 0 })
 	shown(t, yard, "the look", func(f []byte) bool { return len(f) >= 480*3 && f[0] > 0 })
 	// The looks alone, once their fade in is over: the same frame twice.
-	steady := func(d *fakewled.Device) []byte {
+	steady := func(d *fakewled.Device, w int) []byte {
 		prev, _ := d.Frame()
 		for range 200 {
 			settle(d)
 			f, _ := d.Frame()
-			if dithered(f, prev, 4) {
+			if dithered(f, prev, w) {
 				return f
 			}
 			prev = f
@@ -80,7 +80,7 @@ func TestACalibrationLightsOnlyItsTarget(t *testing.T) {
 		t.Fatal("the look never settled")
 		return nil
 	}
-	base := map[string][]byte{"shed": steady(shed), "yard": steady(yard)}
+	base := map[string][]byte{"shed": steady(shed, 4), "yard": steady(yard, 3)}
 	width := map[string]int{"shed": 4, "yard": 3}
 
 	var mu sync.Mutex
