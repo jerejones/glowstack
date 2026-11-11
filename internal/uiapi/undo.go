@@ -37,6 +37,7 @@ const maxSteps = 20
 
 // undoStep is one step of a screen's undo.
 type undoStep struct {
+	id    string // stable while the step lives, never reused within a boot (decision 19)
 	group string
 	items []undoItem
 }
@@ -252,7 +253,8 @@ func (i undoItem) restored(l stack.Layer) stack.Layer {
 // mark. An item a group's command joins gets a new mark, its old one's
 // state and footprint with the new command's added, so a command that
 // is not committed leaves the stored step's mark as it was.
-func addStep(m *marks, owner journal.By, steps []*undoStep, group string, items []undoItem) []*undoStep {
+func (u *ui) addStep(owner journal.By, steps []*undoStep, group string, items []undoItem) []*undoStep {
+	m := &u.marks
 	if len(items) == 0 {
 		return steps
 	}
@@ -276,7 +278,7 @@ func addStep(m *marks, owner journal.By, steps []*undoStep, group string, items 
 	for n := range items {
 		m.mark(owner, &items[n])
 	}
-	steps = append(steps, &undoStep{group: group, items: items})
+	steps = append(steps, &undoStep{id: strconv.FormatUint(u.stepIDs.Add(1), 10), group: group, items: items})
 	if len(steps) > maxSteps {
 		steps = steps[len(steps)-maxSteps:]
 	}
@@ -289,7 +291,7 @@ func addStep(m *marks, owner journal.By, steps []*undoStep, group string, items 
 func cloneSteps(steps []*undoStep) []*undoStep {
 	out := make([]*undoStep, len(steps))
 	for i, st := range steps {
-		c := &undoStep{group: st.group, items: slices.Clone(st.items)}
+		c := &undoStep{id: st.id, group: st.group, items: slices.Clone(st.items)}
 		for j := range c.items {
 			it := &c.items[j]
 			it.fields = maps.Clone(it.fields)
@@ -312,13 +314,14 @@ func (s *session) lastStep() *undoStep {
 }
 
 // stepsText is what Undo would take back with this undo list, as its
-// button says it, or nil when there is nothing.
-func (u *ui) stepsText(steps []*undoStep) *string {
+// button says it, and that step's id; nil when there is nothing.
+func (u *ui) stepsText(steps []*undoStep) (text, id *string) {
 	if len(steps) == 0 {
-		return nil
+		return nil, nil
 	}
-	text := u.stepText(steps[len(steps)-1])
-	return &text
+	step := steps[len(steps)-1]
+	t := u.stepText(step)
+	return &t, &step.id
 }
 
 // stepText says what undoing a step does: each thing it puts back ("Take
@@ -373,11 +376,22 @@ func (u *ui) itemText(it undoItem) string {
 // look no longer on, a place a reload removed) is left out and said. The
 // step is consumed either way; a reply never says nothing changed when
 // something did.
-func undoRun(x *run, _ any) (CommandReply, *ErrorDetail) {
+func undoRun(x *run, a any) (CommandReply, *ErrorDetail) {
 	x.noUndo = true
+	want := a.(*Undo).Step
+	if want == "" {
+		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "Undo must say which step it means (step: the undo_step this screen was showing)."}
+	}
 	step := x.s.lastStep()
 	if step == nil {
 		return CommandReply{}, &ErrorDetail{Code: "nothing_to_undo", Text: "There is nothing of this screen's to undo."}
+	}
+	// The step the screen showed at the press, judged here, in the
+	// transaction: if it is no longer the newest, the server must not
+	// choose another for it (decision 19).
+	if step.id != want {
+		return CommandReply{}, &ErrorDetail{Code: "changed", Text: "What Undo would take back changed before your press arrived, so nothing was undone.",
+			Fix: "Check what Undo says now."}
 	}
 	text := x.u.stepText(step)
 	if by := setBy(step); len(by) > 0 && !x.confirm {

@@ -159,6 +159,7 @@ type ui struct {
 	power    *powerSampler // what the power limit lets through (E3b)
 	others   others        // who else changed something lately (presence)
 	marks    marks         // the undo steps' marks (marks.go)
+	stepIDs  atomic.Uint64 // the last undo step id given (decision 19)
 }
 
 func (u *ui) register(s *httpserver.Server) {
