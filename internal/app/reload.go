@@ -130,6 +130,7 @@ func (a *App) prepareReload(over map[string][]byte) (*preparedReload, error) {
 	if err != nil {
 		return nil, err
 	}
+	checkPlaces(cfg, lay, a.Log.Warn)
 	ms, err := layout.SolveMappings(lay, cfg)
 	if err != nil {
 		return nil, err
@@ -163,7 +164,7 @@ func (p *preparedReload) publish(by journal.By, preserve []string) *ReloadResult
 		a.Stack.FreezePreset(by, id, name, old.Engine.Expand)
 		a.Preview.FreezePreset(by, id, name, old.Engine.Expand)
 	}
-	res := p.swap()
+	res := p.swap(by)
 	p.settle(by, old, res, p.follow(old.Config))
 	return res
 }
@@ -240,7 +241,7 @@ func canonical(params map[string]any) string {
 // it read and what it commits (WP1 review 8, R12c). The order is the
 // stack's lock, then a.mu, as a layer's validation inside a stack
 // transaction already takes them.
-func (p *preparedReload) swap() *ReloadResult {
+func (p *preparedReload) swap(by journal.By) *ReloadResult {
 	a := p.a
 	n := len(p.lay.Pixels)
 	held := a.Stack.Begin()
@@ -254,6 +255,12 @@ func (p *preparedReload) swap() *ReloadResult {
 	a.buf = render.NewBuffer(n)
 	a.frames = output.Frames(p.lay)
 	a.gen++
+	// Every reload is told to the places' watch, whatever it changed, at
+	// the publication, with the house's stack and the data held: a hand
+	// edit of places.yaml or of the config files is a change nobody
+	// compares (decision 18; WP12 review 8). The watch takes only the
+	// marks' lock.
+	a.placesChanged(PlacesChange{By: by, Reload: true})
 	return res
 }
 

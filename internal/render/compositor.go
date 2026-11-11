@@ -39,6 +39,9 @@ type Compositor struct {
 
 	n       int
 	covered []bool
+	// ungated marks the pixels an Ungated layer covered in the last
+	// Render: their gain is 1.
+	ungated []bool
 	evals   []eval
 	top     []int32 // per pixel: index into evals of the topmost layer that showed, or -1
 	ctx     Context
@@ -69,7 +72,7 @@ type gather struct {
 
 // NewCompositor returns a compositor for n pixels.
 func NewCompositor(n int) *Compositor {
-	return &Compositor{Master: 1, n: n, covered: make([]bool, n), top: make([]int32, n)}
+	return &Compositor{Master: 1, n: n, covered: make([]bool, n), ungated: make([]bool, n), top: make([]int32, n)}
 }
 
 // Top reports which layer is showing at each pixel after the last Render:
@@ -159,17 +162,27 @@ func Covers(blend string, alpha, op float32) bool { return covers(blend, alpha, 
 // multiplied by.
 func (c *Compositor) Gains(dst []float32) {
 	for p := range dst[:min(len(dst), c.n)] {
-		k := c.Master
-		if c.Gain != nil {
-			k *= c.Gain[p]
-		}
-		dst[p] = k
+		dst[p] = c.gain(p)
 	}
+}
+
+// gain is pixel p's gain in the last Render: 1 where an Ungated layer
+// covered it, else Master times the zone gain.
+func (c *Compositor) gain(p int) float32 {
+	if c.ungated[p] {
+		return 1
+	}
+	k := c.Master
+	if c.Gain != nil {
+		k *= c.Gain[p]
+	}
+	return k
 }
 
 // Render draws layers (top first) at frame f into buf.
 func (c *Compositor) Render(f clock.Frame, layers []*Layer, buf *Buffer) {
 	clear(c.covered)
+	clear(c.ungated)
 	ncovered := 0
 	ev := c.evals[:0]
 	for _, L := range layers {
@@ -230,6 +243,7 @@ func (c *Compositor) Render(f clock.Frame, layers []*Layer, buf *Buffer) {
 		for j, p := range e.pix {
 			if covers(L.Common.Blend, e.col[j].A, op) {
 				c.covered[p] = true
+				c.ungated[p] = L.Ungated
 				ncovered++
 			}
 		}
@@ -250,11 +264,7 @@ func (c *Compositor) Render(f clock.Frame, layers []*Layer, buf *Buffer) {
 		}
 	}
 	for p := range buf.Pix {
-		k := c.Master
-		if c.Gain != nil {
-			k *= c.Gain[p]
-		}
-		if k != 1 {
+		if k := c.gain(p); k != 1 {
 			buf.Pix[p] = buf.Pix[p].Scale(k)
 		}
 	}

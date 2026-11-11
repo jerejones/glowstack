@@ -4,7 +4,11 @@
 
 package uiapi
 
-import "time"
+import (
+	"time"
+
+	"github.com/jerejones/glowstack/internal/calibrate"
+)
 
 // This file holds every struct the UI API sends or receives, and nothing
 // else. tsgen turns them into ui/src/api/types.gen.ts; after changing one,
@@ -20,6 +24,7 @@ var Wire = []any{
 	SessionRequest{},
 	SessionReply{},
 	StateMessage{},
+	WorkshopTopics{},
 	WatchingMessage{},
 	PingMessage{},
 	PongMessage{},
@@ -35,6 +40,11 @@ var Wire = []any{
 	ConflictSettle{},
 	Undo{},
 	DimmerRaise{},
+	PlaceRename{},
+	PlaceMove{},
+	PlaceGroupSet{},
+	PlaceUngroup{},
+	ControllerMarkOff{},
 	TryOnLookSet{},
 	TryOnChange{},
 	TryOnItem{},
@@ -49,6 +59,17 @@ var Wire = []any{
 	Light{},
 	WatchMessage{},
 	AckMessage{},
+	CalibrationTopic{},
+	CalAim{},
+	CalStart{},
+	CalNudge{},
+	CalSet{},
+	CalSide{},
+	CalConfirm{},
+	CalOut{},
+	CalRestore{},
+	CalPass{},
+	CalPhoto{},
 }
 
 // ServerInfo is the server topic: what the client needs to know about the
@@ -97,9 +118,14 @@ type Site struct {
 	Lights int `json:"lights"`
 	// Everything is the place that is every strip.
 	Everything string `json:"everything"`
-	// Places are the named places, Everything first, then the config's
-	// order. Bookkeeping areas ("status-…", "_…") are left out.
+	// Places are the named places, Everything first, then the order
+	// given in the app (places.yaml) and, for the rest, the config's.
+	// Each is what a look's place set takes. Bookkeeping areas
+	// ("status-…", "_…") are left out.
 	Places []Place `json:"places"`
+	// Groups are the groups, in their order: made in the app, or from
+	// the config files (Group.Config).
+	Groups []Group `json:"groups"`
 	// Columns are the stack's columns for the whole house: every strip is
 	// in exactly one. Each zone lists the ones with strips in it
 	// (Zone.Columns); a strip in no zone is only here.
@@ -149,6 +175,35 @@ type Place struct {
 	// Zones are the zones it has lights in: more than one for a place
 	// that spans zones.
 	Zones []string `json:"zones"`
+	// Renamed is set when the name was given in the app; ConfigName is
+	// then the name it has without that ("Use the config's name").
+	Renamed    bool   `json:"renamed,omitempty"`
+	ConfigName string `json:"config_name,omitempty"`
+}
+
+// Group is places used together: a group made in the app, or a place
+// from the config files that is exactly several of the stack's columns.
+// It is a place everywhere, but not a column. A group from the config is
+// also in Site.Places (it is an area). One made in the app is not, since
+// a look's place set never holds it: a command that names it (a look's
+// place or add, take off, a quick light) is given its places instead, so
+// a look that is on keeps its places when the group changes.
+type Group struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Places are its places' ids: as they were added, for one made here;
+	// the columns it is made of, in the house's order, for one from the
+	// config. A zone in a group made here means the whole zone.
+	Places []string `json:"places"`
+	// Config is set on a group from the config files: its places are
+	// changed there, and it has no "Change its places" or "Delete".
+	Config bool `json:"config,omitempty"`
+	// Renamed and ConfigName are as for a place.
+	Renamed    bool   `json:"renamed,omitempty"`
+	ConfigName string `json:"config_name,omitempty"`
+	Lights     int    `json:"lights"`
+	// Spans are its lights as inclusive ranges of global ids.
+	Spans [][2]int32 `json:"spans" ts:"[number, number][]"`
 }
 
 // Zone is a part of the house with its own dimmer, which Home Assistant
@@ -198,6 +253,8 @@ type Strip struct {
 	Dead int `json:"dead"`
 	// Length is in meters.
 	Length float64 `json:"length"`
+	// Renamed is set when its name was given in the app.
+	Renamed bool `json:"renamed,omitempty"`
 	// Condition is what the scene model records about the strip:
 	// "working", "not_wired", "repair" or "replace". Without a scene
 	// model, or a status on the strip, it is "working".
@@ -460,6 +517,198 @@ type Topics struct {
 	Power    *Power      `json:"power,omitempty"`
 	// Mine is private to this screen: no other screen is ever sent it.
 	Mine *Mine `json:"mine,omitempty"`
+}
+
+// WorkshopTopics are the topics only the Workshop asks for. A screen
+// gets one only when its watch names it (a new socket watches the others,
+// decision E5.1), and a state message's topics then hold it beside
+// Topics' own.
+type WorkshopTopics struct {
+	Health *Health `json:"health,omitempty"`
+}
+
+// Health is the health topic (slice E5): what needs the owner, each
+// controller's state, the frames, power against the limits and the
+// strips' conditions. Nothing in it changes the lights, and nothing in it
+// says lights are dark because a controller stopped answering: a board
+// that does not answer may still be showing frames, holding the last one
+// or running its own fallback, so its lights' state is unknown. It is
+// read about once a second.
+type Health struct {
+	// Needs are what needs the owner, most urgent first; empty when
+	// nothing does ("Nothing needs you.").
+	Needs []Need `json:"needs"`
+	// Controllers are the config's controllers (stand-ins left out): not
+	// answering first, then lighting, idle, powered off, the config's
+	// order inside each.
+	Controllers []ControllerHealth `json:"controllers"`
+	// Unassigned are the strips no controller feeds yet: one line for
+	// them, never a controller.
+	Unassigned StripGroup `json:"unassigned"`
+	// Strips are the strips by condition, in the order working,
+	// not_wired, repair, replace; only conditions that have strips.
+	Strips []ConditionStrips `json:"strips"`
+	Frames HouseFrames       `json:"frames"`
+}
+
+// Need is one thing that needs the owner: a card with what, how much and
+// where, and the tile whose detail it opens.
+type Need struct {
+	// Kind is "not_answering" (a controller with a working strip stopped
+	// answering), "at_limit" (a supply is holding its lights back),
+	// "light_out" (calibration recorded lights as out) or "settings" (a
+	// controller's settings are not what Glowstack needs).
+	Kind string `json:"kind" ts:"'not_answering' | 'at_limit' | 'light_out' | 'settings'"`
+	// Tile is the detail it opens, with its row open: "controllers",
+	// "power" or "strips".
+	Tile string `json:"tile" ts:"'controllers' | 'power' | 'strips'"`
+	// Controller is the controller's id, for a controller's card.
+	Controller string `json:"controller,omitempty"`
+	// Strip is the strip's index in Site.Strips, for a light that is out.
+	Strip *int `json:"strip,omitempty"`
+	// Since is when it began, where that is known.
+	Since *time.Time `json:"since,omitempty"`
+	// Text is the card's line: "Awning is not answering".
+	Text string `json:"text"`
+}
+
+// ControllerHealth is one controller as Health has it.
+type ControllerHealth struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// State is one of four: "lighting" (it answers and frames go to its
+	// working strips), "idle" (it answers and nothing of Glowstack's
+	// lights through it), "powered_off" (it does not answer, and none of
+	// its strips works or it is marked as expected to be off) and
+	// "not_answering" (it does not answer and has a working strip).
+	// Whether it was checked is in Answers; a controller not yet checked,
+	// or not checked because nothing is sent to it, is lighting or idle
+	// by what Glowstack sends it, with Answers null.
+	State string `json:"state" ts:"'lighting' | 'idle' | 'powered_off' | 'not_answering'"`
+	// Why says why a powered-off one is quiet: "no_working_strip" or
+	// "expected".
+	Why string `json:"why,omitempty" ts:"'' | 'no_working_strip' | 'expected'"`
+	// Answers is whether its last check answered; null when it has not
+	// been checked (not yet, or never, since nothing is sent to it).
+	Answers *bool `json:"answers"`
+	// Sending is whether Glowstack sends it frames (--output).
+	Sending bool `json:"sending"`
+	// Since is when it entered its state, as far as Glowstack has seen;
+	// LastAnswered when it last answered a check (null if never, since
+	// the start).
+	Since        *time.Time `json:"since"`
+	LastAnswered *time.Time `json:"last_answered"`
+	// LightUnknown is set when what its lights show is not known: it does
+	// not answer, so it may still be showing frames, holding the last one
+	// or running its own fallback. Never read it as dark.
+	LightUnknown bool `json:"light_unknown,omitempty"`
+	// Expected is set while it carries the "expected to be off" mark, a
+	// note someone made, not proof of anything. A marked controller that
+	// answers keeps its real state with the note. CanMark is set where
+	// the mark changes the answer: on one that is not answering, and on
+	// one that carries it.
+	Expected bool `json:"expected,omitempty"`
+	CanMark  bool `json:"can_mark,omitempty"`
+	// Notes are on its state, not states: "rebooted" (Reboots since
+	// Glowstack started), "not_sent" (deliberately not sent to) and
+	// "expected_off" (marked, yet answering).
+	Notes   []string `json:"notes"`
+	Reboots int      `json:"reboots"`
+	// Problems are its settings that are not what Glowstack needs, from
+	// its last check.
+	Problems []string `json:"problems"`
+	// Board is the firmware it reports; Host where it is reached.
+	Board  string `json:"board,omitempty"`
+	Host   string `json:"host"`
+	Lights int    `json:"lights"`
+	// Strips are the strips it feeds (indexes in Site.Strips), and how
+	// many of them are working.
+	Strips  []int `json:"strips"`
+	Working int   `json:"working"`
+	// Power is its supply against its limit now; null while it is not
+	// answering (Last has the figures then) or nothing is known.
+	Power *ControllerDraw `json:"power"`
+	// Frames is what it is sent now; null when nothing is sent to it or
+	// it is not answering.
+	Frames *ControllerFrames `json:"frames"`
+	// Last are its last figures from while it answered, with when; null
+	// when it has not answered since the start. Shown as "then", never as
+	// current.
+	Last *LastFigures `json:"last"`
+}
+
+// ControllerDraw is a controller's estimated current against its limits.
+type ControllerDraw struct {
+	// Known is false when the config does not say what a light draws, so
+	// there are no figures.
+	Known bool `json:"known"`
+	// DrawnMA is what it draws after the limit; MaxMA its supply's limit
+	// (0 for none). Held is set when the limit holds its lights back.
+	DrawnMA float64      `json:"drawn_ma"`
+	MaxMA   float64      `json:"max_ma"`
+	Held    bool         `json:"held"`
+	Outputs []OutputDraw `json:"outputs"`
+}
+
+// OutputDraw is one output's estimated current.
+type OutputDraw struct {
+	Output  int     `json:"output"`
+	DrawnMA float64 `json:"drawn_ma"`
+	MaxMA   float64 `json:"max_ma"`
+	Held    bool    `json:"held"`
+}
+
+// ControllerFrames is what a controller is sent.
+type ControllerFrames struct {
+	// FPS is frames sent a second, over the last second; Max the most it
+	// takes (the config's max_fps, 0 when not set).
+	FPS float64 `json:"fps"`
+	Max float64 `json:"max"`
+	// Dropped are frames replaced by a newer one before they were sent,
+	// since the start.
+	Dropped uint64 `json:"dropped"`
+}
+
+// LastFigures are a controller's figures from when it last answered: At
+// is the time of that check (Glowstack does not know it answered later),
+// and the figures are what was sent in the second after it.
+type LastFigures struct {
+	At    time.Time       `json:"at"`
+	Power *ControllerDraw `json:"power"`
+	FPS   float64         `json:"fps"`
+}
+
+// StripGroup is some strips and their lights.
+type StripGroup struct {
+	Strips []int `json:"strips"`
+	Lights int   `json:"lights"`
+}
+
+// ConditionStrips are the strips in one condition.
+type ConditionStrips struct {
+	Condition string `json:"condition" ts:"'working' | 'not_wired' | 'repair' | 'replace'"`
+	StripGroup
+}
+
+// HouseFrames is the frame loop: its rate and the frames that came late.
+type HouseFrames struct {
+	// FPS is the measured rate, Target the one asked for.
+	FPS    float64 `json:"fps"`
+	Target float64 `json:"target"`
+	// LateHour are the frames that came late (one or more skipped) in the
+	// last hour; Late since the start.
+	LateHour uint64 `json:"late_hour"`
+	Late     uint64 `json:"late"`
+	// Hour is the last hour, a minute a point, oldest first: the tile's
+	// line. A minute Glowstack was not running is not in it.
+	Hour []MinuteFrames `json:"hour"`
+}
+
+// MinuteFrames is one minute of the frame loop.
+type MinuteFrames struct {
+	At   time.Time `json:"at"`
+	FPS  float64   `json:"fps"`
+	Late uint64    `json:"late"`
 }
 
 // Change is one change someone made: to the house, a dimmer or the
@@ -1028,6 +1277,52 @@ type QuickLight struct {
 	For   string `json:"for,omitempty"`
 }
 
+// PlaceRename is place.rename: Place (a place, a zone's place, a group,
+// or a strip's own place) takes Name, 1 to 40 characters. A place, a
+// group and a zone cannot take another one's name, whatever the capitals,
+// or "Everything"; strips may share one. An empty Name gives back the
+// config's name. Everything is not renamed. The home-automation system
+// keeps its own names.
+type PlaceRename struct {
+	Place string `json:"place"`
+	Name  string `json:"name"`
+}
+
+// PlaceMove is place.move: Place goes before Before, another of its kind,
+// or last when Before is empty. A zone moves among the zones, a place
+// among the other places of its zone, a group among the groups. The order
+// is the studio's columns', the list of places' and the views'.
+type PlaceMove struct {
+	Place  string `json:"place"`
+	Before string `json:"before"`
+}
+
+// PlaceGroupSet is place.group: with no group (its field is "place", as
+// "group" is the request's undo group), a new group of Places named Name;
+// with one, that group (made here) takes Places, and Name when given. It needs two places or more, counting a zone as its places,
+// and is refused when it is exactly the lights of a place already there.
+// No light changes: a look that is on keeps its places.
+type PlaceGroupSet struct {
+	Group  string   `json:"place,omitempty"`
+	Name   string   `json:"name"`
+	Places []string `json:"places"`
+}
+
+// PlaceUngroup is place.ungroup: the group made here ("place") is
+// deleted. A look
+// that is on keeps the places it is on.
+type PlaceUngroup struct {
+	Group string `json:"place"`
+}
+
+// ControllerMarkOff is controller.mark_off: a note that the controller is
+// switched off on purpose (Off), or no longer. It switches nothing. It is
+// offered only where it changes the answer (ControllerHealth.CanMark).
+type ControllerMarkOff struct {
+	Controller string `json:"controller"`
+	Off        bool   `json:"off"`
+}
+
 // ConflictSettle is conflict.settle: a look this screen changed was then
 // changed elsewhere. Keep "theirs" leaves it so, and takes it out of this
 // screen's undo; "mine" puts it back as this screen left it, a step Undo
@@ -1394,4 +1689,86 @@ type Light struct {
 	// measured points (or at one), "estimated" from the drawing, "none".
 	Position string `json:"position" ts:"'measured' | 'estimated' | 'none'"`
 	Dead     bool   `json:"dead"`
+}
+
+// CalibrationTopic is the calibration topic (slice E6), under the name
+// "calibration" in a state message's topics (it is not a field of Topics
+// until a screen of the front end watches it): the one
+// calibration session every screen shares, sent to the screens that watch
+// it (it is not watched unless asked for). Practice is the server's
+// practice mode, in which a confirm saves nothing. The session's commands
+// are cal.*; each answers with what it did, and the topic carries the
+// result. Light numbers in it are the strip's own, from 1 where its data
+// comes in (Cursor.Light, StripInfo); indices are the controller's.
+type CalibrationTopic struct {
+	Practice bool            `json:"practice"`
+	Session  calibrate.State `json:"session"`
+}
+
+// CalAim is cal.aim: hold Target without lighting anything (the ruler
+// moves to it while the session is lighting). From is where the screen
+// opened it ("walk", "corner" for an end opened from a corner, or
+// "progress"); IfIdle leaves a session that is lighting as it is.
+type CalAim struct {
+	Target calibrate.Target `json:"target"`
+	From   string           `json:"from,omitempty" ts:"'walk' | 'corner' | 'progress'"`
+	IfIdle bool             `json:"if_idle,omitempty"`
+}
+
+// CalStart is cal.start, the one command that turns the house's lights on for calibration: at
+// Target, or where the session is aimed, or at the walk's next step.
+type CalStart struct {
+	Target *calibrate.Target `json:"target,omitempty"`
+}
+
+// CalNudge is cal.nudge: move the mark By lights along the strip
+// (positive: toward its end), as far as its bounds let it.
+type CalNudge struct {
+	By   int  `json:"by"`
+	Side *int `json:"side,omitempty"`
+}
+
+// CalSet is cal.set: put the mark on light Light of its strip, from 1.
+type CalSet struct {
+	Light int `json:"light"`
+}
+
+// CalSide is cal.side: which of a target's marks moves.
+type CalSide struct {
+	Side int `json:"side"`
+}
+
+// CalConfirm is cal.confirm: "It's on the corner", "It's the last light",
+// "That's the gap" (Length, measured between the two points the session
+// names, or Between "lights" for the centers of the two lit lights).
+type CalConfirm struct {
+	Length  string `json:"length,omitempty"`
+	Between string `json:"between,omitempty" ts:"'points' | 'lights'"`
+}
+
+// CalOut is cal.out: "That light is out", or with Works "That light works
+// after all".
+type CalOut struct {
+	Works bool `json:"works,omitempty"`
+}
+
+// CalRestore is cal.restore: use the config's figure again for Target
+// (the session's target when left out), as a step Undo takes back.
+type CalRestore struct {
+	Target *calibrate.Target `json:"target,omitempty"`
+}
+
+// CalPass is cal.pass: "Measure all again" on a strip.
+type CalPass struct {
+	Run string `json:"run"`
+}
+
+// CalPhoto is cal.photo: wall photo mode on, its scope or brightness
+// changed, or Off.
+type CalPhoto struct {
+	Scope  string   `json:"scope,omitempty" ts:"'strip' | 'zone' | 'everything'"`
+	Run    string   `json:"run,omitempty"`
+	Zone   string   `json:"zone,omitempty"`
+	Bright *float64 `json:"bright,omitempty"`
+	Off    bool     `json:"off,omitempty"`
 }

@@ -7,6 +7,7 @@ package uiapi
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -166,6 +167,22 @@ func TestStateMessageIsTheType(t *testing.T) {
 		if more := u.hub.message(&st, allTopics, 3, nil); more != nil {
 			t.Errorf("sent again: %s", more)
 		}
+	}
+	// A screen that watches health gets it beside the others, as
+	// WorkshopTopics has it.
+	st := sent{topics: map[string]uint64{}}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(u.hub.message(&st, append(slices.Clone(allTopics), topicHealth), 3, &firstInfo{"secret", "s1"}), &raw); err != nil {
+		t.Fatal(err)
+	}
+	td := json.NewDecoder(bytes.NewReader(raw["topics"]))
+	td.DisallowUnknownFields()
+	var both struct {
+		Topics
+		WorkshopTopics
+	}
+	if err := td.Decode(&both); err != nil || both.Health == nil || both.House == nil {
+		t.Errorf("health is not sent beside the others as WorkshopTopics: %v\n%s", err, raw["topics"])
 	}
 }
 

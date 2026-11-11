@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -26,11 +27,14 @@ import (
 
 	"github.com/jerejones/glowstack/internal/api"
 	"github.com/jerejones/glowstack/internal/app"
+	"github.com/jerejones/glowstack/internal/calibrate"
+	"github.com/jerejones/glowstack/internal/effects"
 	"github.com/jerejones/glowstack/internal/fakewled"
 	"github.com/jerejones/glowstack/internal/httpserver"
 	"github.com/jerejones/glowstack/internal/mapview"
 	"github.com/jerejones/glowstack/internal/output"
 	"github.com/jerejones/glowstack/internal/output/ddp"
+	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/storage"
 	"github.com/jerejones/glowstack/internal/wled"
 )
@@ -66,6 +70,12 @@ type rigOptions struct {
 	// fakes sends the frames to fake controllers on loopback, one per
 	// controller of examples/fictional (shed, yard), in rig.fakes.
 	fakes bool
+	// sink, when set, makes the sink (as app.Options.NewSink), and
+	// services run beside the app's own.
+	sink     func(*app.App) (output.Sink, error)
+	services []app.Service
+	// live runs with practice mode off, so calibration saves.
+	live bool
 }
 
 func newRig(t *testing.T, o rigOptions) *rig {
@@ -79,8 +89,8 @@ func newRig(t *testing.T, o rigOptions) *rig {
 		copyTree(t, filepath.Join(dir, "data"), o.data)
 	}
 	r := &rig{t: t, log: &logRecorder{}, wled: map[string]string{}, data: o.data}
-	srv := httpserver.New("127.0.0.1:0", api.Mount, mapview.Mount(mapview.Options{}), Mount(Options{Practice: true}))
-	services := []app.Service{srv.Service()}
+	srv := httpserver.New("127.0.0.1:0", api.Mount, mapview.Mount(mapview.Options{}), calibrate.Mount, Mount(Options{Practice: !o.live}))
+	services := append([]app.Service{srv.Service()}, o.services...)
 	if o.wled {
 		services = append(services, wled.New(wled.Options{Bind: "127.0.0.1:0"}).Service())
 	}
@@ -88,7 +98,8 @@ func newRig(t *testing.T, o rigOptions) *rig {
 	if o.config != "" {
 		cfgDir = o.config
 	}
-	opts := app.Options{ConfigDir: cfgDir, DataDir: o.data, Services: services, Log: slog.New(r.log)}
+	opts := app.Options{ConfigDir: cfgDir, DataDir: o.data, Services: services, Log: slog.New(r.log),
+		Effects: func(reg *render.Registry) error { return errors.Join(effects.Register(reg), calibrate.Register(reg)) }}
 	if o.fakes {
 		r.fakes = map[string]*fakewled.Device{}
 		var targets []ddp.Target
@@ -98,6 +109,9 @@ func newRig(t *testing.T, o rigOptions) *rig {
 			targets = append(targets, ddp.Target{ID: c.Name, Addr: addr})
 		}
 		opts.NewSink = func(*app.App) (output.Sink, error) { return ddp.New(targets, ddp.Options{}), nil }
+	}
+	if o.sink != nil {
+		opts.NewSink = o.sink
 	}
 	a, err := app.New(opts)
 	if err != nil {
@@ -445,3 +459,6 @@ func (c *client) pongFor(n uint64) PongMessage {
 	})
 	return p
 }
+
+// dataFile is a file's path in the rig's data folder.
+func (r *rig) dataFile(name string) string { return filepath.Join(r.data, name) }

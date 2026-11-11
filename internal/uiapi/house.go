@@ -59,6 +59,10 @@ var errGone = ErrorDetail{Code: "not_found", Text: "That look isn't on any more.
 // lookChange is look.change.
 func lookChange(x *run, a any) (CommandReply, *ErrorDetail) {
 	c := a.(*LookChange)
+	if c.Place != nil { // a group is its places (E7.4)
+		c.Place = &PlaceSet{Targets: x.u.expand(c.Place.Targets), Except: x.u.expand(c.Place.Except)}
+	}
+	adds := x.u.expand([]string{c.Add})
 	cur, ok := x.h.Stack.Get(c.Look)
 	if !ok {
 		return CommandReply{}, &errGone
@@ -98,9 +102,11 @@ func lookChange(x *run, a any) (CommandReply, *ErrorDetail) {
 		if c.Place != nil {
 			next.SetPlace(c.Place.Targets, c.Place.Except)
 		} else {
-			next.AddArea(c.Add)
+			for _, id := range adds {
+				next.AddArea(id)
+			}
 		}
-		if bad := x.u.checkPlace(eng, cur, next, c.Place, c.Add); bad != nil {
+		if bad := x.u.checkPlace(eng, cur, next, c.Place, adds); bad != nil {
 			return CommandReply{}, bad
 		}
 	}
@@ -116,7 +122,9 @@ func lookChange(x *run, a any) (CommandReply, *ErrorDetail) {
 			if c.Place != nil {
 				l.SetPlace(c.Place.Targets, c.Place.Except)
 			} else {
-				l.AddArea(c.Add)
+				for _, id := range adds {
+					l.AddArea(id)
+				}
 			}
 			litFirst(eng, l)
 		}
@@ -146,15 +154,25 @@ func lookTakeOff(x *run, a any) (CommandReply, *ErrorDetail) {
 	// underneath shows there. Taking a look off a place it isn't on would
 	// be stored all the same, so it is refused (decision E0.9).
 	eng := x.u.app.Current().Engine
-	on, _, err := eng.Showing(&cur, c.Place)
-	if err != nil {
-		return CommandReply{}, &ErrorDetail{Code: "not_found", Text: "There is no place " + c.Place + "."}
+	// A group is taken off the places of it the look is on (E0.9 refuses
+	// the others).
+	var places []string
+	for _, id := range x.u.expand([]string{c.Place}) {
+		n, _, err := eng.Showing(&cur, id)
+		if err != nil {
+			return CommandReply{}, &ErrorDetail{Code: "not_found", Text: "There is no place " + c.Place + "."}
+		}
+		if n > 0 {
+			places = append(places, id)
+		}
 	}
-	if on == 0 {
+	if len(places) == 0 {
 		return CommandReply{}, &ErrorDetail{Code: "not_here", Text: fmt.Sprintf("%s isn't on %s.", x.u.app.LookName(cur), x.u.app.PlaceWord(c.Place))}
 	}
 	return x.edit(cur, true, func(l *stack.Layer) {
-		l.TakeOffArea(c.Place)
+		for _, id := range places {
+			l.TakeOffArea(id)
+		}
 		litFirst(eng, l)
 	})
 }
@@ -167,10 +185,14 @@ func quickLight(x *run, a any) (CommandReply, *ErrorDetail) {
 	if !ok {
 		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "A quick light is white or dark, not " + c.Color + "."}
 	}
-	if _, ok := x.u.app.Current().Layout.Area(c.Place); !ok || c.Place == "" {
-		return CommandReply{}, &ErrorDetail{Code: "not_found", Text: "There is no place " + c.Place + "."}
+	places := x.u.expand([]string{c.Place})
+	for _, id := range places {
+		if _, ok := x.u.app.Current().Layout.Area(id); !ok || id == "" {
+			return CommandReply{}, &ErrorDetail{Code: "not_found", Text: "There is no place " + c.Place + "."}
+		}
 	}
-	l := stack.Layer{Name: col.name, Owner: ownerOf(x.by), Target: c.Place, Effect: "solid", Params: map[string]any{"color": col.hex}}
+	l := stack.Layer{Name: col.name, Owner: ownerOf(x.by), Effect: "solid", Params: map[string]any{"color": col.hex}}
+	l.SetPlace(places, nil)
 	if c.For != "" {
 		d, err := units.ParseDuration(c.For)
 		if err != nil || d <= 0 {
@@ -248,8 +270,8 @@ func (x *run) until(lt *LifetimeSet) (time.Time, *ErrorDetail) {
 // lights, because it is inside a place the look was taken off ("except
 // always wins"). next is cur with the new place; set or add is what was
 // asked.
-func (u *ui) checkPlace(eng *engine.Engine, cur, next stack.Layer, set *PlaceSet, add string) *ErrorDetail {
-	asked := []string{add}
+func (u *ui) checkPlace(eng *engine.Engine, cur, next stack.Layer, set *PlaceSet, adds []string) *ErrorDetail {
+	asked := adds // a group added is each of its places (review 1, M6)
 	if set != nil {
 		asked = set.Targets
 	}

@@ -147,6 +147,9 @@ type App struct {
 	obsMu     sync.RWMutex
 	observers []func(clock.Frame, *render.Buffer)
 	onReload  []func()
+	// placesWatch is told of each change of the places overlay with the
+	// data lock held (WatchPlaces).
+	placesWatch atomic.Pointer[func(PlacesChange)]
 }
 
 // New loads the config and data folders, solves the layout and mappings,
@@ -163,6 +166,7 @@ func New(opts Options) (*App, error) {
 	if a.Layout, err = layout.Build(a.Config); err != nil {
 		return nil, err
 	}
+	checkPlaces(a.Config, a.Layout, a.Log.Warn)
 	if a.Mappings, err = layout.SolveMappings(a.Layout, a.Config); err != nil {
 		return nil, err
 	}

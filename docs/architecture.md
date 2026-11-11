@@ -3517,6 +3517,370 @@ and on the house: `About` in `house` and `looks`, built by
     site (median of five, `BenchmarkWhy`). The frame loop pays for a
     sample's copies only in its frame.
 
+### Calibration as a walk (slice E6)
+
+The session (`calibrate.Manager`, one per Glowstack, from `calibrate.For`)
+is shared by the old API (`/api/v1/calibration`, so `glowctl cal`) and
+the UI API's `cal.*` commands. The screens' wording is not the engine's;
+the state carries what a screen needs to say it (`calibrate.State`).
+
+- **E6.1. Its light is outside the dimmers.** A layer of an internal
+  effect owned by `calibration` is `render.Layer.Ungated`: where it covers
+  a light, the compositor's gain there is 1, not the whole-house dimmer
+  times the zones'. Only the power limit, after the compositor, still
+  scales it. The ruler, a gap's two lights, the flash and the photo
+  blocks show with every dimmer at 0%. Calibration writes no dimmer, so it
+  restores none: when its layers come off, the strip shows what its looks
+  and the dimmers give then. No code path sends a power command
+  (`TestCalibrationIsIdleUntilStartedAndLightsOnlyItsStrip` watches the
+  fakes).
+- **E6.2. Idle or lighting, and a lease.** `Aim` holds a target and
+  lights nothing; `Start` is the one call that turns the lights on for it
+  (the old API's `start`, `target` and `next` still light at once, as
+  glowctl expects). `Aim` with `if_idle` leaves a session that is lighting
+  alone, so a screen that joins never picks a new target. Every call that
+  succeeds is a touch; ten minutes after the last (`calibrate.Lease`) the
+  tick takes it back to idle, keeping the target; `stops_at` and
+  `stops_in` say when. `Stop` (the X) is the same at once.
+- **E6.3. The walk.** The corners not yet measured on strips that can
+  light (not `not_wired`, fed by a real controller) and the gaps still at
+  the config's figure, ordered as a nearest-neighbor tour from the
+  config's first point and shortened by 2-opt with that start fixed, so
+  it is never longer than the nearest-neighbor tour
+  (`TestTheWalkIsNoLongerThanNearestNeighbor`). Each step has the way to
+  the next (meters, and dx, dy, dz in the site's meters). A step skipped
+  once comes round after the rest; twice, or on a strip "left for now",
+  it is in `left`. The ruler's two sides name the nearest named place
+  along the strip that way, else the strip's end node (3.7's absent
+  landmarks).
+- **E6.4. Bounds with reasons; light numbers.** A corner stops one light
+  short of the measured corner either side, keeping a light for each
+  estimated corner between (`Cursor.Lo`, `Hi`: the light, what sets it,
+  the corner's number and a sentence). The far end ("strip ends early")
+  goes from past the last measured corner (with room for the estimated
+  ones after it) up to the config's last light, never into the next
+  strip. The old API's end keeps its reach over the whole controller,
+  which glowctl uses to extend a run, but only for the old API's own
+  calls: every call re-bounds the target for its caller, so a screen that
+  takes over a session the old API started is held to the config's last
+  light at once, and the mark is drawn past the strip only for the old
+  API (the effect's `beyond`). The old API's whole-controller targets (a
+  dead range, the band view) are refused to screens (`not_here`). Lights
+  are numbered for the screens from 1 where the strip's data comes in
+  (the lowest light the config gives it, in data order); stored indices do not
+  change, and `Cursor.Light` and `Index` carry both.
+- **E6.5. Measure all again is a held transaction.** `Pass` walks a
+  strip's corners in the order of their lights. Inside it a corner is
+  bounded by the strip's ends and the corners already held in the pass,
+  with room kept for those still to come, so no corner can leave the next
+  without a legal light. A confirm inside it is held (lit blue, no flash,
+  `done.saved` false); `Back` takes back the newest held one. After the
+  last corner every held one is saved at once, checked first, as one
+  step that Undo takes back whole. A skipped corner keeps its old light
+  only if it still lies between its new neighbors, else the pass names
+  it and saves nothing until it is measured. The X and "the whole strip
+  is dark" drop the pass; the lease keeps it, unsaved, and `Start` goes
+  on with it. Another strip, this strip's end, and "use the config's
+  again" on it are refused (`pass_pending`) while it is open; a light
+  recorded as out is its own step, saved at once, since it moves no
+  corner. `TestMeasureAllAgain` checks the file, the held corners, the
+  target, the lights and Undo after each transition.
+- **E6.6. Steps are the session's.** Every confirm, answer and skip is a
+  step of the session, shared by every screen, at most 20. A step that
+  saved keeps the measurements it changed, before and after; `Undo`
+  writes the before back (checked like any write) and returns the session
+  to where it was. A measurement changed since by another hand answers
+  `needs_confirm`. Saved steps and their undoing are history entries
+  (`journal.Calibrate`, the `calibration` topic). A screen's own `undo`
+  does not take calibration steps; `cal.undo` does, whoever made them.
+- **E6.7. Gaps by their real ends.** A gap's two points are the nodes the
+  config names, each resolved to its strip and light: a strip's end
+  (measured at the outer edge of its end light's cell, as the layout
+  places a run's end) or a corner inside a strip (at its light's center).
+  The engine stores the length between those points, so a length measured
+  as the screen says needs no conversion. `between: "lights"` (centers of
+  the two lit lights) is converted only where it can be: when each lit
+  light is its point, or lies on the line through the two points beyond
+  its own (within 2% sideways), the light's real distance from its point
+  (`correction`, from the positions) is taken off. Otherwise `gap.lights`
+  is false and the command is refused (`measure_points`) with what to
+  measure instead; a side-on or inside-a-strip gap is never converted by
+  assuming the lights are in line. An end light recorded as out lights
+  the nearest that works, `in` lights in, and the same rule applies. A measured gap stays in `gaps` and
+  can be measured again; `cal.restore` puts the config's figure back.
+- **E6.8. Wall photo mode** lights each strip in scope (the strip, a zone,
+  or Everything; only strips that can light) in blocks of 100 counted
+  from its own light 1, at a brightness of full (40% to begin with),
+  over the looks. Turning it off returns the session to what it was
+  lighting. The flash after a save (O8) is the five lights around the
+  saved one, white, for 0.4 s. After a save on the walk the walk is read
+  again before the next point is chosen, so the ruler moves on; after the
+  last point the session lights nothing and goes idle.
+- **E6.9. A refused or late call changes nothing.** `cal.*` commands go
+  through F5a's one command transaction; the session checks the deadline
+  just before its first change and again just before it writes. Any call
+  that is refused, at any point, puts the whole session back as it was
+  (`Op.do` saves and restores it), so neither the session nor the lights
+  move (`TestARefusedOrLateCallChangesNothing`,
+  `TestALateCalibrationCommandChangesNothing`).
+- **E6.10. Practice writes nothing.** In practice mode every write is
+  refused (`practice`): a light out, the config's figure again, Undo of a
+  saved step. A confirm and a pass walk on and say "practice, not saved"
+  (`TestPracticeWritesNothing` compares the file byte for byte across
+  every command).
+- **E6.11. A calibration lights only its own target, at every moment.**
+  Past its target the effect draws nothing (transparent, not black), so
+  every other light keeps what the house's looks give: an end's ruler on
+  its controller covers only the strip's configured span.
+  `TestACalibrationLightsOnlyItsTarget` walks a whole session from each
+  state the old API can leave (an end past its strip, a band view or dead
+  range stopped, timed out or still lighting, a corner taken over), with
+  the old API beside it, and checks every light of the fakes after every
+  step; after a stop or the lease, no light may differ from the looks.
+- **E6.12. Only a change of the calibration's state renews the lease.**
+  Every call runs through `Op.run`: the deadline is checked before the
+  first change, at the write, and, when nothing was written, once more at
+  the end, so a call that returns early is refused when late. Then the
+  session's state (`fingerprint`: lighting, target and cursors, side,
+  origin, a pass and what it holds, wall photo mode, a flash showing, the
+  walk's skips, the steps) is compared with what it was before the call.
+  A call that wrote nothing and changed none of it, whatever it was, puts
+  the session back, its sentence included, and is not a touch; there is
+  no list of exempt commands. The comparison is of what the call itself
+  wrote: the state before is read after the session has caught up with
+  what happened before the call (a reload by another writer), and
+  neither reading looks at the clock (the flash is compared as it was
+  set), so what time alone changes, a flash ending or the lease running
+  out, is the tick's and never a call's. The call reports the result
+  (`State.Changed`), and that is what the UI API records. What a refusal
+  or a no-op goes back to is read at the same point, after the catch-up,
+  with the config generation the plan was resolved against, so neither
+  ever undoes a reload it did not make. "Keep going" (`cal.keep`) is the one call
+  that renews without a change. The lease is renewed there and nowhere
+  else (`TestOnlyAChangeOfStateRenewsTheLease`,
+  `TestACommandThatChangesNothingKeepsNothingLit`).
+- **E6.13. A screen only ever holds a target a screen may have.** The old
+  API's band view and dead range light a whole controller; a screen's
+  call on one, stopped, timed out or lighting, is refused (`not_here`)
+  unless it replaces it (aim, start elsewhere, a pass) or stops it. A
+  screen's stop ends it, a screen's start never resumes it, and a
+  screen's undo never brings one back
+  (`TestAScreenNeverResumesTheOldAPIsControllerTargets`). A restart keeps
+  no session, so nothing is resumed after one.
+
+### Health (slice E5)
+
+The `health` topic, built in `internal/uiapi/health.go`: what needs the
+owner, each controller's state, frames, power against the limits and the
+strips by condition. `docs/design.md`, "Health in the interface", has the
+states.
+
+- **E5.1. Only a screen that asks gets it.** `health` is in
+  `knownTopics`, beside calibration's, but not in `watchable`, the set a
+  new socket watches until its `watch` says otherwise, so a screen that
+  never names it is never sent it; the client's `ALL_TOPICS` stays the default set and its test (every
+  field of `Topics`) stays true, because the type is
+  `WorkshopTopics`, beside `Topics` in a state message. It changes about
+  once a second (frame rates), so a command's reply now carries the `v` of
+  the update that published its own effect (`hub.update` returns it):
+  otherwise a health-only version a screen never receives could be what
+  it waits for.
+- **E5.2. Nothing new reaches a controller.** Health reads the
+  controllers' existing read-only checks (`output/health`, through the
+  sink's `HealthReporter`), the DDP counters, the ticker and the power
+  stage. It starts no check, so a controller is checked as often as
+  before (every minute) and a stopped one reads as not answering within
+  that. A controller `--output` leaves out is not checked at all.
+- **E5.3. The rule, and a controller not checked.** Not answering and no
+  working strip, or marked: powered off (`why`). Not answering with a
+  working strip: not answering. Answering: lighting when frames go to a
+  working strip, else idle. A controller not checked yet, or never (left
+  out by `--output`), reads by what Glowstack sends it, with `answers:
+  null` and the note `not_sent` where nothing is sent; it is never an
+  alert, so a start or `--output` makes no false card.
+- **E5.4. Never dark.** Not answering sets `light_unknown`, drops the
+  current figures and gives `last`: power and frames taken in the second
+  after the last check that answered, with that check's time (between
+  checks Glowstack does not know a controller still answers, WP12
+  review 1, S1). `since` is when the state began, or,
+  for not answering, when it last answered. A test runs a fake whose
+  checks fail while its frames still arrive, and a stopped fake: both are
+  not answering, and nothing in the topic says dark.
+- **E5.5. The mark.** `controller.mark_off {controller, off}` keeps the
+  mark in the places overlay (`expected_off` in `places.yaml`), so
+  everything a command keeps is one file, written once at the commit as
+  E7.2 says, and records a `mark_off` change; no reload. Its undo is by
+  marks, as places' are (E7.7). It is offered (`can_mark`) on a controller that is
+  not answering and on one that carries it, and refused elsewhere
+  (`not_offered`). One undo step. A marked controller that answers keeps
+  its state with the note `expected_off`.
+- **E5.6. Needs.** Not answering, then a supply at its limit (the power
+  stage's need below 0.995 on a controller with a limit), then lights
+  calibration recorded as out (anchors.yaml's `dead`; lights the config
+  files list as dead are known and not a card), then settings a check
+  found wrong. Each names the tile whose detail it opens.
+- **E5.7. Rates.** The health topic is read in the hub's once-a-second
+  reread only while a socket watches it (`hub.healthWatchers`), and at
+  once when one starts to, so its figures never raise the version the
+  screens that don't watch it share. Once a second the hub calls `health.sample`, which
+  takes frames sent per controller over the second, the minute's late
+  frames and rate (an hour kept, a point a minute), and each answering
+  controller's figures as its last good ones. Rates are whole frames,
+  currents to 10 mA, so the topic is published only when a figure a
+  person reads changes.
+
+### Places kept by the app (slice E7)
+
+The places overlay, `places.yaml` in the data folder (`config.Places`;
+`docs/design.md`, "Places kept by the app"), and the commands that write
+it (`internal/uiapi/place_commands.go`; the document's side is
+`places.go`).
+
+- **E7.1. Over areas.yaml, never instead of it.** It names, orders and
+  groups places; it never changes which lights a place has. So the stack,
+  the outputs and the WLED devices (names and segments) are untouched
+  (`TestARenamedPlaceShowsEverywhere` reads both devices before and
+  after). With no file the document is byte for byte what it was
+  (`TestNoOverlayLoadsUnchanged`). `config.Load` reads it without checking
+  ids against the areas; a reader skips one that no longer names a place.
+  The file is the owner's, which the app also writes (WP12 reviews 1
+  and 2). It loads strictly or not at all: exactly one YAML document of
+  the expected shape (schema 1, no unknown field), no key given twice in
+  any mapping, keys compared by the name they decode to however each is
+  written (quoted, escaped, a binary tag), and no empty value anywhere
+  (both lines named), every group
+  with an id and places, no two groups with one id, and no group with an id the
+  layout knows (an area, a strip's or a controller's own id, however the
+  owner came to add it). Anything else is refused at load and at every
+  reload with the line it is on (`config.Config.PlacesErr`, logged as a
+  warning, never a failed start): the app runs without the overlay and
+  writes nothing (`places_unreadable`) until the owner fixes the file. A
+  new group's id is chosen against every id the layout knows, and what a
+  place is comes from the records (a group is one in the overlay's
+  groups), never from the `group:` prefix.
+- **E7.2. One file, one replace, at the commit, or nothing** (and
+  decision 16 in the records). A place command (and undo, and
+  `controller.mark_off`) holds off reloads and every other data-folder
+  write for its whole transaction (`App.LockData`, taken in a reload's
+  lock order). It stages the overlay it leaves (`House.SetPlaces`);
+  `App.Change` writes it as the commit's last step, after the house's own
+  guard, in one `storage.Replacer.Replace`. Everything that can fail comes
+  first: the new file written and synced, the file it replaces written as
+  the previous generation, the folder opened, the command's deadline; then
+  the final comparison of the file on disk with the bytes Glowstack read,
+  and at once the rename, with nothing between them that can block. The
+  rename is the commit. A hand edit that is on disk at the final
+  comparison is never overwritten: the command is refused
+  (`places_changed`), lights included, and the file left alone. An edit
+  that lands in the instant between the comparison and the rename can be
+  lost, so edit the file with Glowstack stopped, or expect a refusal on
+  its next write; each successful write keeps the file it replaced as
+  `places.yaml.prev`, one generation. After the rename nothing fails the
+  command: keeping `.prev` or syncing the folder, if either fails, is said
+  in the reply ("it may not survive a power cut") and logged, and the
+  change stands, so the file, the app and the house always agree. There
+  is no second write and no write back. No lock or platform-specific call
+  is used. Once written the overlay is swapped into the current config
+  with no reload (nothing in it changes a light) and the generation goes
+  up, so every screen fetches the site document again. Its history entry
+  and the reload listeners are among the listeners `Change` returns, run
+  once the outcome is recorded. The stack's own `state.json` is saved as
+  it always is, after the change; a restart in that second can lose a
+  look's change as before, which is the stack's durability, not this
+  file's.
+- **E7.3. Columns, overridden by hand only.** `columns` lists places
+  taken as columns before the rule, each only if it keeps what the
+  document promises: whole strips, holding no zone it touches whole,
+  sharing no strip with one before it. The rest is F3a.2's rule. Ladders
+  go through the columns as before. The Places page has no control for
+  it (the design), so no command writes it.
+- **E7.4. A group is a place in every sentence.** A group made here is
+  `group:<name>`, its places area ids (a zone's place means the whole
+  zone). It is in the document's `groups` (with its lights' `spans`), not
+  in `places`, whose ids are exactly what a look's place set takes
+  (`TestSitePlacesAreLookPlaces`), and not a column. A command that names it (`look.change`'s place and `add`,
+  `look.take_off`, `quick_light`) is given its places, so a look on it
+  keeps them when the group changes or goes; `App.PlaceName` says a place
+  that is exactly a group's places as the group. A place from areas.yaml
+  that is exactly two or more columns is a group from the config
+  (`config: true`): renamed and moved here, changed only there. A group
+  must have two places or more, counting a zone as its columns, and is
+  refused when it is exactly the lights of a place already there.
+- **E7.5. The order, by kind.** `order.zones` (zone ids), `order.places`
+  and `order.groups`; a zone's own place can also be a column, so one
+  list could not tell them apart. Listed ids come first in their order;
+  the rest keep the config's. For columns this replaces F3a.2's order
+  (places inside one zone before those that span zones, then first
+  strip) for every column it lists. The zones' order is also the
+  dimmers'.
+- **E7.6. Names.** `App.PlaceWord`, the one naming rule for the history
+  and the `house` topic, reads the overlay first, so a name given here is
+  used everywhere at once; so do the site document, the dimmers and the
+  history's dimmer sentences. A name is 1 to 40 characters; a place, a
+  zone and a group cannot share one, whatever the capitals, or take
+  "Everything"; strips may, and are numbered in the house's order when a
+  name given here is shared. Everything is not renamed. An empty name
+  gives back the config's.
+- **E7.7. Undo by marks, as F5a's** (F5a.12; the build's decision 18,
+  item 8, and its addendum). Each value a command sets is an undo item
+  (`values.go`): a place's name, a group's existence and places, a
+  controller's mark, and an order, whole: the overlay's own list for the
+  zones, the groups, or one zone's places. Each has a footprint of things and F5a's sticky mark
+  (`marks.go`). The things: `name:<id>`; `group:<id>` (its existence),
+  `group:<id>/name`, `group:<id>/places`, `group:<id>/*`; `order:zone`,
+  `order:group`, `order:place/<zones>`; `mark:<controller>`. Making or
+  deleting a group touches the group, all of it and the groups' order, so
+  it marks every item on that id.
+  - **Orders, as the stack's order key** (reviews 6 and 7, M1). The order
+    displayed is the config's (zones, groups and places in the config
+    files' order, groups made in the app first in their records' order)
+    with the overlay's list applied: those listed first, in its order. A
+    move lists its kind whole. A step keeps the overlay's list as it was
+    before its first change of it, and its inverse puts that list back
+    whole. An undo of a group of moves, unasked, therefore leaves the
+    order exactly as it was before the step. After a reload it asks
+    (below); confirmed, the list is put back over what is there, and what
+    the config orders and the list does not shows as the config has it
+    then, never pinned over by the undo.
+  - **The marking point** is `App.WatchPlaces`, told with the data lock
+    held by every writer of the overlay. A command's write at its commit
+    (a screen's command or an undo) marks other screens' items that the
+    values it staged touch (`touches`: what each footprint names, a
+    group's places changing touching only `group:<id>/places`). **Every
+    reload** of the config or the overlay marks every retained item of
+    every screen, its own included, whose footprint is a place's, a
+    group's, an order's or a controller mark's, whatever the reload
+    changed, nothing included, as "the config was reloaded" (WP12 review
+    8). Nothing compares the two sides: what a person sees is the config
+    with the overlay applied, and three rounds of comparison each missed
+    one more kind of difference. Reloads are rare, and decision 18
+    accepts asking more often than strictly needed; after one, an undo of
+    a place change asks first, and nobody's change is lost.
+    `TestEveryPlacesChangeIsWatched` and
+    `TestNoPlacesWriterBypassesTheWatch` hold the point.
+  - **Undo** asks if and only if an item of its step is marked;
+    otherwise, or confirmed, it puts back each value, skipping one
+    already as it was, the orders last. Nothing judges by value or
+    revision. It names its step (`undo {step}`). While `places.yaml`
+    doesn't load, an undo with a places value in its step is refused
+    whole.
+  - **The model test** (`TestUndoOfPlacesAgreesWithTheModel`) runs three
+    sets: groups made, deleted, moved and reordered by hand; names of a
+    place and of a group; the zones' and a zone's places' orders. Every
+    sequence of each set's eight operations (screens A, B and C, and hand
+    edits, each read by a reload that marks every item) runs to length 3,
+    each then A undo, A undo!, A undo, with A grouped and not, through
+    real HTTP and a reference model, which must agree after every
+    operation on the places displayed and the overlay's lists, and past
+    an oracle that reads only who wrote which value: 3,297 sequences.
+    Under the race detector (the check) every operation runs once, the
+    named cases once each with A grouped. `TestUndoOfPlacesCounterexamples` keeps the reviews' undo cases by
+    name, with the zones and places of the large site.
+    `TestAReloadMarksEveryPlacesItem` holds the reload's rule for two
+    screens, with a reload that changes nothing (a look's item stays
+    unmarked), and `TestReloadThatChangesAGroupMarksIt` is review 8's
+    case.
+
 ## Live map
 
 `internal/mapview`, at `/map/`. The routes are listed in its package doc.
@@ -3775,6 +4139,24 @@ percent, as 0 to 1. New figures are published only when a sample, every
 second, and they lag a drag by about half a second. A screen that starts
 watching `power` gets the current figures at once, as for any topic. A client
 watches it and joins it to `house` by look id.
+
+**7b. The `calibration` topic** (E6). Sent only to a screen that
+watches it (`watch` with it in `topics`): the shared calibration session
+(`calibrate.State`) and the server's practice mode, in which a confirm
+saves nothing. Commands: `cal.aim`, `cal.start`, `cal.stop`, `cal.keep`,
+`cal.nudge`, `cal.set` (a light from 1), `cal.side`, `cal.confirm`,
+`cal.skip`, `cal.out` (a light out, or working after all), `cal.dark`,
+`cal.restore`, `cal.pass`, `cal.back`, `cal.undo` and `cal.photo`. They
+go through the command transaction (admitted, remembered by id, checked
+against the deadline just before the session changes anything) but run
+outside the house transaction, since the session writes `anchors.yaml`
+and reloads itself (`command.direct`).
+
+**7c. The Workshop's `health` topic** (E5.1 to E5.7). Sent only to a
+socket whose watch names it; its type is `WorkshopTopics.health`. Every
+controller the config has, in one of four states, never dark because it
+stopped answering; the needs-you cards; frames; power; strips by
+condition. It changes about once a second.
 
 **8. Time, and what proves the link is live** (`decisions.md`, section
 8, in the records). The only evidence that the link is live is the
