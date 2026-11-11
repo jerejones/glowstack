@@ -1100,9 +1100,10 @@ Numbered by slice, so slices built side by side never collide.
   screen (a context that drew nothing fails); with WebGL disabled
   outright, a page that needs it shows its fallback rather than a blank
   frame; and gpu mode on a machine with no GPU (the GPU process off, or
-  Mesa's CPU renderer as the only GL) falls back and says so. Until the
-  house renderer exists the page is a fixture, in one marked block that
-  F4b points at the house.
+  Mesa's CPU renderer as the only GL) falls back and says so. The page
+  is Tonight on the large site (F4b.10): the house draws its light in
+  software, and with WebGL off it is the list of places and a line
+  saying the picture needs WebGL.
 - **C2.4. Screenshots compared with each other come from one mode.**
   Software and GPU rendering differ in antialiasing and rounding, so
   `shots.sh --compare` refuses two sets taken in different modes, or a
@@ -1344,6 +1345,171 @@ Numbered by slice, so slices built side by side never collide.
   the usual schedule; `nudge()` (the page shown again, the device back
   online) abandons a request or a socket that has not answered yet and
   starts at once.
+- **F4b.1. The house renderer is one imperative module, its API frozen.**
+  `ui/src/house/house.ts` is three.js with no React: `createHouse(canvas,
+  options)` returns `setSite(geometry, scene, site)`, `setFrame(rgb,
+  ranges)`, `setStrips(states)`, `setMode(live | tryOn | view)`,
+  `setChosen(place)`, `setHighlight(place)`, `setCamera(name | pose)`,
+  (with `prepare` / `commit` / `release` beside `setSite`, F4b.11),
+  `resetView()`, `resize()`, `pick(x, y)`, `project(points)`,
+  `unproject(x, y, onto)`, `on('pick' | 'hover' | 'camera' | 'key')` and
+  `dispose()`, as plan 3.4 lists them, and adds `setLink(live | frozen |
+  lost)`, `setReducedMotion(on)`, `stats()`, `looks()`, `key()`,
+  `colorAt(pixel)` and `moved`. From here a slice that needs more adds a
+  method and changes none. `setSite` takes the site document's strips,
+  places, cameras and layers beside the light table and the scene,
+  because picking, choosing a place and the states need them. The pure
+  parts are separate modules with `node --test` tests: `geometry.ts`
+  (the light table), `frame.ts` (a frame onto the colors), `states.ts`
+  (the six states and the key), `pick.ts` (tolerances, taps and holds),
+  `camera.ts` (fitting a view, thinning dots).
+- **F4b.2. What is drawn.** One `Points` object holds every light, colored
+  by the frame (3 bytes a light, uploaded once a frame) with a small
+  shader: a lit light is a dot with a glow, an off one a small gray dot,
+  a dead one nothing. Dots are thinned along each strip in powers of two
+  so kept dots stay about 6 px apart on the screen, and the dot standing
+  for a stretch that holds a dead light is left out, so a dead light is
+  always a gap. A strip that is not wired, needs repair or is to be
+  replaced is a one-pixel dashed line (no dots), its dashes measured on
+  the screen when the view moves so they are the same length near and
+  far; a repair or replace strip has a short upright tick at its middle,
+  amber or red; a strip whose controller did not answer its last check
+  has a chain of amber rings around it; in a try-on (`tryOn`) a strip not
+  wired shows faint dots where the try-on lights it. The model's
+  surfaces (only the layers the site document lists, and not hidden) are
+  drawn opaque, roofs lighter than walls, with their edges; everything
+  that is behind them is drawn again at a quarter strength through them.
+  A chosen place has a soft halo and the rest steps back; a place under
+  the pointer a fainter one. Every color is a token read from the
+  canvas's computed style (`--off-dot`, `--blueprint`, `--screen`,
+  `--warn`, `--bad`, `--real`, and `--house-top`, `--house-side`,
+  `--house-edge`, which this slice adds); the config's own layer colors
+  are not used, so the building recedes and the light is the only color.
+- **F4b.3. Drawn only when something changed.** Nothing runs a render
+  loop. A frame that changes a byte, a move of the view, a state, a
+  choice or a resize asks for one animation frame; with nothing changing
+  no animation frame is asked for and nothing is drawn
+  (`ui/e2e/house.test.mjs` counts both). A frame identical to the last is
+  not drawn (the server does not resend one either). Hidden, the page
+  asks for 0 frames a second; a picture that is gone asks for none
+  (`api/feed.ts`). The pixel ratio is capped at 2. Under reduced motion
+  at most one frame in 500 ms is drawn, always the newest. A site's
+  `auto_rotate` is not honored: it would draw every frame forever.
+- **F4b.4. The cost of a frame, counted.** On the large site (27,711
+  lights) a frame uploads 27,711 colors, 83,133 bytes, and is drawn in
+  17 draw calls (a pass per kind of mark and one per layer of the model),
+  never per light or per strip; applying it is one pass over its bytes
+  (about 0.2 ms on this machine, reported by `frame.test.ts`, not
+  asserted). `stats()` counts draws, draw calls, frames given, drawn,
+  identical and ignored, points and bytes uploaded.
+- **F4b.5. The view.** A site's first camera (from and to, or a direction
+  with the distance fitted) frames every light and the model's surfaces,
+  using 92% of the canvas; with no camera, the house from the front, a
+  little to the left and above. Until the view is moved it stays fitted
+  as the canvas resizes. Orbit, pan and zoom are three's `OrbitControls`
+  (zoom toward the pointer; the camera never goes under the ground);
+  with the canvas focused, arrow keys turn it, Shift and an arrow move
+  it, plus and minus zoom and 0 puts it back, and Tab goes on. A person
+  moving it sets `moved`, and "Reset view" appears at the left end of
+  the key line only then; the renderer's own fitting does not count.
+- **F4b.6. A plan is the same renderer, flat.** With a plan and no model
+  (`scene.kind` "plan", `examples/fictional`) the plan drawing is laid
+  at its height as a texture whose own colors are dropped (its ink drawn
+  in `--house-edge`), seen from straight above through an orthographic
+  camera, y down as the drawing is; the view pans and zooms and does not
+  turn. With no positions at all (`none`), and with no WebGL, the places
+  are listed instead with a line saying why (F4b.8).
+- **F4b.7. Picking.** A tap picks the light nearest it within 22 px on a
+  phone or 8 px at a desk (a press that moves 6 px is a drag), and says
+  which strip; of two as near, the one nearer the camera. Holding still
+  for 500 ms picks the same, marked `hold`. The pointer over a strip at
+  a desk says `hover`. Choosing a place without pointing is the list of
+  places, a named control (P1, P5): the renderer's part is
+  `setChosen(place)`, which that list calls.
+- **F4b.8. Where the picture is, and its fallbacks.** `app/HouseStage.tsx`
+  puts the picture on Tonight (and under its sheets) and in the studio,
+  in place of the gray outline in the loading shape. It imports
+  `house/house.ts`, and with it three.js (its own chunk, about 167 kB
+  gzipped), after the page has drawn, so three.js is never in the first
+  load; the gray outline stands until the house is drawn. When no WebGL
+  context is made it lists the places with "The picture of the house
+  needs WebGL, which this browser has turned off.", never a blank frame;
+  the same list stands for a site with no positions or a picture that
+  could not be loaded. The canvas is a named image (`role="img"`) whose
+  name says how to move it and, while the link is lost, when the picture
+  is from.
+- **F4b.11. One place decides what the picture shows** (reviews 1 to 4).
+  Loading the picture waits on the site document, the light table, the
+  scene and its drawing, and the model parsed from it, and a reload or a
+  restart can land during any of them; four reviews each found another
+  interleaving, so the rule is built into the shape:
+  - *Loading touches nothing on screen.* A load fetches and prepares its
+    site off screen: `house.prepare()` parses and builds the model or
+    plan and makes its programs, held by nothing the scene draws.
+  - *One function decides.* `app/loads.ts` starts each load under a
+    token (generation, server boot, a number, newest highest). Every
+    outcome of a load, success or failure (`prepared`, `none`, `failed`,
+    `stale`), goes with its token to `decide`, which alone changes what
+    is shown (the picture, the list of places with why, which frames are
+    drawn) and ignores every outcome whose token is not the newest.
+  - *Attaching is the decision's own step.* The newest load's prepared
+    site is committed (`house.commit()`, synchronous: model, lights,
+    camera and strips at once) in the same step as it is shown; every
+    older load's is released, never attached. `setSite` remains, built
+    from the two, for callers that want both.
+  - *Frames follow the decision.* While a newer load is on its way the
+    picture on screen stays, and no frame arriving after that load began
+    is taken until it is in; then only its generation's.
+  - *Checked two ways.* `loads.test.ts` checks `decide` against an
+    independent model after every single event (show calls, commits,
+    releases, the view and which frames are taken), over every end of
+    two and three overlapping loads (a site prepared, its commit
+    throwing, the site failing, a later step failing, no WebGL, no
+    positions, answered from a later generation), in every order, with
+    generations rising or reset to 0 across new boots, with and without
+    a cancel: 882 and 41,160 orders. It proves the rule's transitions,
+    not pixels. The browser tests check the pixels, including a real
+    parse held past a newer load's start (the served renderer gated
+    after `parseAsync`) and a frame held back under reduced motion past
+    a newer load's start.
+  - *Frames, and when they are decided.* Whether a frame is taken is
+    decided when it arrives: it is taken only if the view on screen takes
+    its generation. A frame taken before a newer load began may still be
+    drawn once, on the picture it was taken for (its colors are already
+    in the buffers when the next animation frame draws them); that frame
+    was true of the lights when it came. Nothing arriving after a newer
+    load began is applied until that load commits, and nothing from an
+    older load survives the newer load's commit: the commit replaces the
+    site, the light buffers and the camera, and drops a frame held back
+    under reduced motion. The rule rests on the behavioral tests and the
+    enumeration above; no source check claims to enforce it.
+
+  The site cache hands an in-flight request only to a caller asking for
+  its own generation and boot, and asks for the site at its generation
+  (`site?gen=N`); a file kept by content version and asked for at another
+  generation is fetched again if the request it shared is refused for
+  its own. A lost WebGL context that comes back draws the picture again,
+  changing or not; the stage stays in the page, hidden, under the list of
+  places, so the renderer keeps its canvas.
+- **F4b.9. The gate.** While the link is Checking the picture is frozen
+  (frames are ignored); while it is Lost it is frozen and gray, glow and
+  color gone, and the reconnecting bar says when it is from. Live again,
+  the newest frame is drawn at once. Nothing in `house/` sends anything;
+  the stage only asks for frames.
+- **F4b.10. Tests, by GL mode.** `ui/e2e/house.test.mjs` runs in the
+  default mode (the GPU) and fails if the house is not drawn there, so
+  the fallback can never pass for the house; it checks every strip's
+  state against the frame and the strips topic (with fake controllers,
+  three never started), the six states apart in grayscale (dots, a
+  one-pixel dashed stroke, a solid tick of two grays, a spread of
+  rings), a `glowctl push` in the first or second frame after it
+  returned, no draws and no animation frame while nothing changes, ten
+  strips picked by tapping at `house.project()` at 390 px and a hold,
+  the canvas's name and keys, the server stopped and started again
+  without a reload, the flat plan, and reduced motion. `gl.test.mjs`
+  (C2.3) checks the house drawn under software WebGL and the list of
+  places with WebGL off. The page's read-only window onto the picture
+  for these tests is `window.glowstack.house()` (`app/houseDiag.ts`).
 
 - **F6.1. Disabled is a reason.** A kit control is disabled by giving
   it the words that say why (`disabled="Nothing is on here"`), never a
@@ -1775,11 +1941,18 @@ Numbered by slice, so slices built side by side never collide.
      either before the transaction or after it, never inside it.
   4. **Record.** What is recorded is prepared inside the transaction,
      before the commit (the undo list on a copy, the reply's undo text), so
-     a failure there changes nothing. After the commit nothing can fail
-     the command: each stage (publish, version, undo, reply) is protected
-     on its own, and recording the id is an assignment, so a command that
-     changed the house is always recorded as done and its id never runs
-     again. The hub publishes; then, still under the command lock,
+     a failure there changes nothing. `App.Change` commits and returns
+     its listeners without running them; the command first records its
+     outcome (the reply under its id, the seq of each value, the undo
+     list) by assignments, then tells the listeners (the history, the hub,
+     the WLED devices; each contained, so one that fails neither undoes
+     the change nor stops the others), then publishes and puts the
+     published version into the record. A reply never names a version
+     from before the command: if publishing fails, the command answers
+     `unconfirmed` (a 503, which the client takes as "couldn't confirm"),
+     and its id, sent again, finalizes it then. So a command that changed the
+     house is always recorded as done and its id never runs again. Still
+     under the command lock,
      the session records the command's id with its reply, the seq of
      each value it set, and its inverses in its undo, all from the same
      result. Listeners (the history, the hub, the WLED devices) are told
@@ -1796,7 +1969,24 @@ Numbered by slice, so slices built side by side never collide.
   be taken back: …"), never reported as "nothing changed". The ids and
   replies are behind one small interface (`commandMemory`, `memory.go`),
   so where they are kept can change without touching the transaction.
-- **F5a.12. Undo takes back this screen's own values.** A step records,
+- **F5a.12. Undo takes back this screen's own values.** A step is a
+  list of independent inverses (for each look, its presence and each
+  value it set; for each dimmer, its level), each judged on its own
+  against the house as it is: already as it was, applicable, or a
+  conflict (asked first). A look's presence is judged by its presence
+  revision, which changes at every put-on and take-off, with who made the
+  change. While a look is off its revision is kept exactly as long as some
+  screen's undo step refers to the look (the UI's pin set, recomputed as
+  undo lists change; nothing else bounds it), so no amount of other
+  activity can change an undo's answer. A presence inverse applies only
+  while the revision is the one this screen's own change left, so a later
+  put-on or take-off by someone else is theirs (asked about, naming who;
+  confirmed, left as they made it). A screen's undo of its own change
+  gives its older steps on that look the new revision: the look is back
+  as they left it, by this screen.
+  A look this screen took off that someone else put back has its
+  presence inverse done, and its values are still taken back. The step is consumed only when every inverse is applied or
+  already done. A step records,
   for each look, the values this screen set (each setting, the place,
   the lifetime, the owner) as they were before the step and as the step
   left them, and for a look it put on or took off, the whole look. Undo
@@ -2381,9 +2571,9 @@ power step of the light path. It is the `power` topic, built in
   program: two screens, a drag through `/api/v1`, a WLED device's
   slider and a reload.
 - **E3b.3. Cost.** A sample costs the frame loop about 140 µs twice a
-  second and one atomic load on every other frame
-  (`BenchmarkSampleOnTheFrameLoop`, 230 kB in 10 allocations for the two
-  per-light slices). Computing the figures from it costs about 270 µs,
+  second and one atomic load on every other frame (230 kB in 10
+  allocations for the two per-light slices; since E3c.3 a sample's frames
+  carry more, measured by `BenchmarkFrames`). Computing the figures from it costs about 270 µs,
   once per sample (`BenchmarkPowerFigures`). A `house` built between
   samples costs what it did without them (`BenchmarkHouse`). Handing the
   scales over costs the stage one copy of a few dozen numbers a frame and
@@ -2479,7 +2669,7 @@ and on the house: `About` in `house` and `looks`, built by
   only for the instant a sparkle is at its height, so the solid one reads
   as showing: no light is covered in every sample.
 - **E3a.2. Cost.** On the busy large site, medians of five (`go test
-  -bench`, CPU per operation): building `house` costs about 0.63 ms (0.38
+  -bench`, CPU per operation): building `house` costs about 0.8 ms (0.38
   ms before the measurement, 0.17 ms before E2 and E3a); `GET /why` for
   the bottom look about 0.47 ms (`BenchmarkWhy`); the `looks` topic of
   the large site's config about 0.95 ms (`BenchmarkLibrary`), built only
@@ -2535,71 +2725,103 @@ and on the house: `About` in `house` and `looks`, built by
   For everything else the fix is words saying what a person has to do. A
   fix is never a power command.
 - **E3c.2. What the house says is what the lights are sent.**
-  `TestWhatTheHouseSaysIsWhatTheLightsAreSent` checks the measurement
-  against an oracle that shares none of its code: whole frames rendered
-  again by the engine and the compositor at the sampled instants, with
-  each look removed in turn, and with each look replaced by opaque white
-  (white LED included) and by opaque black. 1,941 enumerated stacks on
-  `examples/fictional`: solids in every blend (over at full and half
-  strength, replace at half, add, max, multiply), black, at brightness 0
-  and at strength 0; a still chase with gaps (over nothing, and over its
-  black background), a chase with long gaps that is dark at times, a
-  breath whose top is 0, Sparkle, a gradient, a composite and a show;
-  on four places (the whole house, a zone, part of a strip, the whole
-  house but one place), two to a stack in every order and a fixed
-  sample of three, in two color schemes (disjoint and shared channels,
-  equal colors), with the dimmers at 100%, one zone at 0% and the whole
-  house at 0%. Two samples 0.7 s apart through the app's own frame
-  loop. It asserts, for every look and light, what the measurement says
-  (lit, covered or neither), `showing`, `hidden_by`, the covered cells,
-  the amber line, `/why?look`'s `lit` and `dark_strips`; for every strip
-  `/why?strip`'s `lit`, `dark_strips` and whether a step blocks; and that
-  the dimmer fix names exactly the looks a raise lights more.
-  `TestWhyAgreesWithTheFakes` checks review 1's and review 2's cases
-  (no strength, adding no light, black, multiply over red and alone, a
-  breath at 0, a still chase, black over part of a strip) against the
-  bytes the fake controllers receive; `TestWhyAnOfflineController`
-  checks that an offline controller's lights are not known and that the
-  dimmer fix promises nothing it alone feeds.
+  `TestWhatTheHouseSaysIsWhatTheLightsAreSent` holds the measurement to
+  the bytes the fake controllers receive: the app's own frame loop sends
+  through its output stage and a DDP sink to fakes on loopback, and the
+  test reads their frames. What would have been sent otherwise comes
+  from an oracle that shares none of the measurement's code: frames
+  rendered again by the engine and the compositor at the sampled
+  instants, with each look removed in turn and with each look replaced
+  by opaque white (white LED included) and by opaque black, put through
+  a fresh production output stage (`output.Pipeline`), which is first
+  checked to send what the fakes received. Dithering and the power
+  limit are off in this test, so a frame rendered again is sent exactly
+  as the app sent it. 1,517 enumerated stacks on `examples/fictional`
+  (an RGBW controller with explicit white and an RGB one that folds it):
+  solids in every blend (over at full and half strength, replace at
+  half, add, max, multiply), black, at brightness 0, at strength 0, near
+  the last step of 8 bits, the white LED alone adding; a still chase
+  with gaps (over nothing and over its black background), a chase dark
+  at times, a breath whose top is 0, Sparkle, a gradient, a composite and
+  a show; on three pairs of places, every pair of kinds in every order
+  and a fixed sample of three; dimmers at 100%, at 50%, a zone at 0% and
+  the whole house at 0%; some cases taking the top look off with a slow
+  fade and measured while it fades out, some with a fake controller
+  stopped (its frames dropped, its health not answering). It asserts for
+  every look and light what the measurement says (lit, covered or
+  neither), `showing`, `hidden_by`, the covered cells, the amber line,
+  `/why?look`'s `lit`, `unknown` and `dark_strips`; for every strip its
+  `lit` and `unknown` lights against the fakes, `dark_strips` and
+  whether a step blocks; and that the dimmer fix names exactly the looks
+  a raise lights more and calls none dark that a stopped controller
+  alone shows. `TestLitIsWhatTheFakesShow` keeps the site's dithering and
+  power limit and holds lit claims to the fakes' bytes (a light near the
+  last step, a house dimmer of 1%, a white base under the white LED on
+  an RGB controller, Sparkle). `TestTheCaptureSendsWhatTheStageSent`
+  checks that the stage's capture works out exactly the bytes it sent,
+  on the busy large site with dithering and its limits at a quarter.
+  `TestASampleIsAWholeFrame` asks for a sample in the middle of a frame.
+  `TestWhyAgreesWithTheFakes` and `TestWhyAnOfflineController` keep the
+  reviews' reproductions.
   A look on the house whose lights all stop somewhere has `not_showing`
   in `house`: the first step, its cause and the amber line ("Porch is at
-  0%", "hidden under Northern veil", "Gable east south isn't wired yet").
-
-- **E3c.3. Measured from the composition.** What `house` and `/why` say
-  about light is read from what the compositor drew, sampled by E3b's
-  sampler, twice a second (`internal/uiapi/measure.go`); nothing is
-  inferred from a look's settings or blend.
-  - **The frame loop's part.** A sample's frame is rendered with
-    `Compositor.DrawCovered`: each look is also drawn on the lights a
-    look above covers, and those colors are kept apart and never
-    blended, so the frame sent is exactly what it would be without it
-    (`TestDrawCoveredLeavesTheFrame`). An observer copies what was
-    drawn (each look's colors on its lights, as blended) and the stack's
-    ids and revisions (`app.Observed.Active`); the stage's power-limit
-    scales for that frame come at the next, as E3b's do.
+  0%", "hidden under Northern veil", "Gable east south isn't wired yet");
+  when some of its lights are on a controller that does not answer or is
+  not sent to, the line says so ("Yard isn't answering, so whether it
+  shows is not known") and never that it is dark.
+- **E3c.3. Measured from what is sent.** What `house` and `/why` say
+  about light is read from the frame handed to the sink, after every
+  output transformation, sampled by E3b's sampler twice a second
+  (`internal/uiapi/measure.go`); nothing is inferred from a look's
+  settings or blend.
+  - **One frame, whole.** `App.RequestSample` is consumed at the start
+    of a frame. That frame is rendered with `Compositor.DrawCovered`
+    (each look also drawn on the lights a look above covers, those
+    colors kept apart and never blended, so the frame sent is the same:
+    `TestDrawCoveredLeavesTheFrame`), its observers see `Sampled`, and
+    the output stage keeps an `output.Capture` of it under the frame's
+    number: the white handling of each controller, each light's power
+    class and that frame's scales, the dither error each channel started
+    the frame with, and the bytes sent. The sampler copies what the
+    compositor drew and the stack (looks fading out included) in that
+    frame, and takes the capture at the next frame only if its number is
+    that frame's. A sample asked for during a frame is taken from the
+    next.
   - **Off the frame loop**, once per sample when first read, each light
-    is composed again from those colors with `render.Blend`, as `Render`
-    composes it (a look that covers, by `render.Covers`, is drawn onto
-    nothing): once with every look, once without each look in turn, and
-    once with white and with black under each depth. On the wire (linear
-    light, 8 bits a channel, the dimmers' gain and the power limit's
-    scale applied) that gives whether each look changed the light,
-    whether the light is lit, and the light's hider.
+    is composed again from the drawn colors with `render.Blend` and the
+    compositor's covering rule (`render.Covers`): with every look,
+    without each look in turn, and with white and with black under each
+    depth; each result times the dimmers' gain is put through the
+    capture (`Capture.Bytes`: the same white handling, power scale and
+    dithering the stage applied to that frame). A look changed a light
+    when the bytes differ without it; the light is lit when the bytes it
+    was sent are not all 0; its hider is the topmost look below which
+    the bytes no longer depend on what is under it. A look that darkens
+    a light (black, a tint) changes it; the light path says so ("The
+    look: Solid darkens these lights"). Under a dimmer at 0% a light is
+    read as if that dimmer were up, and the dimmer is named as the
+    cause. The power limit's scale is the frame's: a counterfactual is
+    read with the limits as they were.
   - **The window.** Answers are read over the last four samples (two
-    seconds) that drew the stack exactly as it is now; a light is lit if
-    some sample lit it and covered if every sample covered it, so a look
-    dark at one instant of its animation is not called dark. While no
-    sample matches (a look is being dragged), a look is read from the
-    newest sample that drew it as it is; a look put on or changed since
-    reads `unknown`. A sample also marks `house`, which is published only
-    when it changed.
-  - **Cost** (busy large site, medians of five). A sample costs the
-    frame loop about 1.36 ms over its two frames (0.81 ms before:
-    `BenchmarkFrames`, sampled less plain), and 1.5 MB of copies, twice
-    a second; other frames are unchanged (`BenchmarkFrames/plain` 8.80
-    ms for two frames against 8.66 ms before; `app.BenchmarkLargeFrame`
-    within its noise). Reading a sample costs about 4.4 ms, off the frame
-    loop, once per sample (`BenchmarkMeasure`).
+    seconds) that drew the stack as it is now (looks fading out aside);
+    a light is lit if some sample lit it and covered if every sample
+    covered it. While no sample matches (a look being dragged), a look
+    is read from the newest sample that drew it as it is; a look put on
+    or changed since reads `unknown`. A look taken off and fading out
+    still lights what it lights: a strip it lights reads lit, and it can
+    be named in `hidden_by`. A sample also marks `house`, which is
+    published only when it changed.
+  - **What is not known.** A controller that does not answer or is not
+    sent to keeps whatever it last showed: its lights are `unknown`,
+    never dark and never "will light", in the house step, `dark_strips`,
+    the amber line and the dimmer fix, whatever the composition says.
+  - **Cost** (busy large site, medians of five, `BenchmarkFrames`: two
+    whole frames through the app). A sample costs the frame loop about
+    1.58 ms over its two frames (1.54 ms before the capture; 0.81 ms
+    before E3c.3), and 2.0 MB of copies, twice a second; other frames are
+    unchanged within the benchmark's noise. Reading a sample costs about
+    7.4 ms off the frame loop, once per sample (`BenchmarkMeasure`).
+    Building `house` costs about 0.8 ms, `GET /why` about 0.47 ms.
 
 ## Live map
 
@@ -2699,9 +2921,13 @@ map and `/api/v1/` unchanged.
   client's side is `ui/src/api/`: `socket.ts` (the session, the socket,
   reconnecting), `store.ts` (the topics and the connection's status;
   nothing else holds server state), `useTopic.ts` (React's view of it),
-  `connection.ts` (the link as the shells and the gate read it, F4a.6)
-  and `frames.ts` (the frame message). `main.tsx` starts the connection
-  at boot and nudges it when the page is shown or the device is online.
+  `connection.ts` (the link as the shells and the gate read it, F4a.6),
+  `frames.ts` (the frame message) and `feed.ts` (frames from the socket
+  straight to the picture, and the frames the screen asks for, F4b.3).
+  `main.tsx` starts the connection at boot and nudges it when the page
+  is shown or the device is online.
+- **The house** is `ui/src/house/` (three.js, no React; F4b.1 to F4b.10)
+  and `app/HouseStage.tsx`, which puts it on a screen.
 - **Commands.** `POST /api/ui/v1/do/{command}` changes the house
   (decisions F5a.1 to F5a.10): `look.change`, `look.take_off`,
   `quick_light`, `dimmer.set`, `dimmer.raise`, `undo` and

@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/jerejones/glowstack/internal/app"
@@ -41,7 +40,6 @@ type powerSampler struct {
 	// measures, when set, keeps what each look did to each light, from
 	// the same sample (measure.go).
 	measures *measures
-	want     atomic.Bool
 	pending  *powerSample // the frame loop's alone
 
 	mu     sync.Mutex
@@ -67,6 +65,7 @@ type powerSample struct {
 	// generation (measure.go).
 	drawn *drawnSnap
 	gen   uint64
+	seq   uint64 // the frame's number
 }
 
 // sampledLook is a look as it was drawn in the sampled frame.
@@ -84,12 +83,12 @@ func newPowerSampler(a *app.App, onSample func()) *powerSampler {
 
 // request asks for a sample at the next frame. When it also measures what
 // each look did (measures), that frame draws covered lights too.
-func (s *powerSampler) request() {
-	if s.measures != nil {
-		s.app.DrawCoveredNext()
-	}
-	s.want.Store(true)
-}
+//
+// The request is the app's (App.RequestSample), consumed at the start of
+// a frame, so the sample is taken whole from one frame: drawn with its
+// covered lights, and kept by the stage (output.Capture) under the same
+// frame number (review 3 of WP2, M2).
+func (s *powerSampler) request() { s.app.RequestSample() }
 
 // onFrame runs on the frame loop. It copies a few slices, and only when a
 // sample is being taken.
@@ -108,9 +107,13 @@ func (s *powerSampler) onFrame(_ clock.Frame, _ *render.Buffer) {
 		s.latest, s.figs = p, nil
 		s.mu.Unlock()
 		if s.measures != nil && p.drawn != nil {
-			if p.known {
-				sc := p.scales
-				p.drawn.scale = func(g int32) float32 { return sc.Scale[sc.Class[g]] }
+			// What the stage did to that frame, by its number: what each
+			// light was sent, and the conversion to work out what it would
+			// have been sent otherwise.
+			if c, ok := s.app.Stage().(output.Capturer); ok {
+				if cp := c.Captured(); cp != nil && cp.Seq == p.seq && cp.Layout == p.layout {
+					p.drawn.capture = cp
+				}
 			}
 			s.measures.add(p.drawn, p.gen)
 		}
@@ -118,12 +121,12 @@ func (s *powerSampler) onFrame(_ clock.Frame, _ *render.Buffer) {
 			s.onSample()
 		}
 	}
-	if !s.want.CompareAndSwap(true, false) {
+	o := s.app.Observed()
+	if !o.Sampled {
 		return
 	}
-	o := s.app.Observed()
 	n := len(o.Layout.Pixels)
-	p := &powerSample{layout: o.Layout, sole: make([]int32, n), gain: make([]float32, n)}
+	p := &powerSample{layout: o.Layout, sole: make([]int32, n), gain: make([]float32, n), seq: o.Seq}
 	for _, L := range o.Compositor.Sole(p.sole) {
 		lights := 0
 		if g := L.Geometry; g != nil {

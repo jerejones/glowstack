@@ -8,7 +8,7 @@
 // router moves without reloading, under a proxy's prefix too, and puts
 // focus on the new screen; Back, Escape and the down arrow close a sheet;
 // losing the link shows "Reconnecting…" and leaves the tabs live; the
-// desktop and the show editor load only when used, and no three.js loads.
+// desktop and the show editor load only when used, and three.js only with the house.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chrome, playwright, proxy, restFonts, socketSwitch, startGlowstack, watch } from './harness.mjs';
@@ -444,7 +444,7 @@ test('at 130% text and from 320 px up, nothing scrolls sideways and headings wra
   }
 });
 
-test('the desktop, the show editor and the Workshop load only when used; three.js never', { skip }, async () => {
+test('the desktop, the show editor and the Workshop load only when used; three.js only with the house, after the first load', { skip }, async () => {
   const scripts = (seen) => seen.requests.filter((u) => u.endsWith('.js')).map((u) => u.split('/').pop());
   const has = (list, name) => list.some((f) => f.startsWith(name + '-'));
   const phone = await open(PHONE, '');
@@ -459,9 +459,15 @@ test('the desktop, the show editor and the Workshop load only when used; three.j
     assert.equal(has(scripts(desk.seen), 'DesktopShell'), true);
     assert.equal(has(scripts(desk.seen), 'ShowEditor'), false, 'the studio does not load the show editor');
     assert.equal(has(scripts(editor.seen), 'ShowEditor'), true);
+    // three.js comes in the house's own chunk, which the picture of the
+    // house imports once the page has drawn; never in the first load, and
+    // not on a screen with no house.
     for (const o of [phone, desk, editor]) {
-      const bodies = await o.page.evaluate(async (urls) => Promise.all(urls.map(async (u) => (await fetch(u)).text())), o.seen.requests.filter((u) => u.endsWith('.js')));
-      assert.equal(bodies.some((b) => /isWebGLRenderer|isBufferGeometry/.test(b)), false, 'no three.js');
+      const js = o.seen.requests.filter((u) => u.endsWith('.js'));
+      const bodies = await o.page.evaluate(async (urls) => Promise.all(urls.map(async (u) => (await fetch(u)).text())), js);
+      const withThree = js.filter((_, i) => /isWebGLRenderer|isBufferGeometry/.test(bodies[i])).map((u) => u.split('/').pop());
+      if (o === editor) assert.deepEqual(withThree, [], 'no three.js without the house');
+      else assert.deepEqual(withThree.map((f) => f.replace(/-[\w-]+\.js$/, '')), ['house'], 'three.js only in the house chunk');
     }
   } finally {
     await phone.ctx.close();

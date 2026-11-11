@@ -23,6 +23,7 @@ import { Link } from '../app/Link.tsx';
 import type { Location } from '../app/router.ts';
 import { NotFound, pageKey, pageTitle, Placeholder, usePage, useScreenChange, type Page } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
+import { HouseStage } from '../app/HouseStage.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { WORDS } from '../words.ts';
 import styles from './DesktopShell.module.css';
@@ -79,7 +80,8 @@ function Screen({ page }: { page: Page }) {
         </Suspense>
       );
     default:
-      return <Placeholder title={page.heading} shape={route.deskShape} shell="desktop" />;
+      // The studio, in whatever state: the live picture of the house in its place.
+      return <Placeholder title={page.heading} shape={route.deskShape} shell="desktop" picture={route.deskShape === 'studio' ? <HouseStage shell="desktop" /> : undefined} />;
   }
 }
 

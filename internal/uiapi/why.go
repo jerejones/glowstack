@@ -144,13 +144,18 @@ func (u *ui) whyStripIn(g *genData, h House, paths []lookPath, si int) (Why, boo
 			}
 		}
 		switch {
-		case first < 0:
-			in.at[k] = atNoLook
 		case !measured:
 			in.at[k] = atUnmeasured
 		case litPre[k]:
+			// Lit in the frame as sent, whether or not a look on the house
+			// now has it: a look taken off is still fading out (review 3
+			// of WP2, M3).
 			in.at[k] = atNothing
-			tops[cmp.Or(lit+1, top+1, first+1)-1]++
+			if first >= 0 {
+				tops[cmp.Or(lit+1, top+1, first+1)-1]++
+			}
+		case first < 0:
+			in.at[k] = atNoLook
 		default:
 			in.at[k] = atNoLight
 			tops[cmp.Or(top+1, first+1)-1]++
@@ -241,7 +246,10 @@ func noLightText(l lookPath) string {
 	case l.strength <= 0:
 		return "It is applied at 0% (This look), so it shows nothing."
 	}
-	return "With it or without it, these lights are the same: it sends them no light."
+	if l.darkens > 0 {
+		return "With it, what is sent to these lights is black: it darkens them."
+	}
+	return "Taking it off would not have changed what was sent to these lights over the last two seconds."
 }
 
 // noLightFix says what to do about a look that sends no light.

@@ -51,9 +51,13 @@ var undoSets = []struct {
 	ops   []op
 	depth int
 }{
-	{"values", []op{{"A", "brightness"}, {"A", "color"}, {"A", "off"}, {"A", "quick"},
-		{"B", "brightness"}, {"B", "color"}, {"B", "off"}, {"B", "quick brightness"}}, 4},
+	{"values", []op{{"A", "brightness"}, {"A", "color"}, {"A", "off"},
+		{"B", "brightness"}, {"B", "color"}, {"B", "off"}}, 4},
+	{"quick light", []op{{"A", "quick"}, {"A", "brightness"}, {"B", "quick brightness"}, {"B", "brightness"}, {"B", "off"}}, 4},
 	{"restored", []op{{"A", "quick"}, {"A", "quick off"}, {"A", "quick brightness"}, {"B", "api undo"}, {"B", "quick brightness"}, {"B", "reorder"}}, 4},
+	{"undo in between", []op{{"A", "quick"}, {"A", "quick off"}, {"A", "off"}, {"A", "undo"}, {"B", "churn"}, {"B", "api undo"}, {"B", "off"}}, 4},
+	{"taken off again", []op{{"A", "brightness"}, {"A", "color"}, {"A", "off"}, {"A", "except"}, {"B", "api undo"}, {"B", "off"}}, 4},
+	{"restored existing", []op{{"A", "color"}, {"A", "off"}, {"A", "brightness"}, {"B", "api undo"}, {"B", "color"}, {"B", "brightness"}}, 4},
 	{"places", []op{{"A", "add"}, {"A", "except"}, {"A", "brightness"}, {"B", "brightness"}, {"B", "color"}, {"B", "off"}}, 3},
 	{"dimmers", []op{{"A", "dimmer"}, {"A", "raise"}, {"A", "brightness"}, {"B", "dimmer"}, {"B", "brightness"}}, 4},
 	{"settle", []op{{"A", "brightness"}, {"A", "color"}, {"A", "settle mine"}, {"A", "settle theirs"}, {"B", "brightness"}, {"B", "color"}}, 3},
@@ -153,6 +157,7 @@ func (d *direct) send(name string, fields map[string]any, group string, confirm 
 
 // undoWorld is one rig and its three screens.
 type undoWorld struct {
+	fresh   func() // run before each sequence (TestTheUndoOracleCatchesBrokenUndos)
 	t       *testing.T
 	r       *rig
 	screens map[string]*direct
@@ -212,6 +217,9 @@ func lastOf(writes []write, key string) []write {
 // what failed, if anything, and whether the first undo asked first.
 func (w *undoWorld) run(seq []op, grouped bool) (failure string, asked bool) {
 	r, u := w.r, w.r.uiOf()
+	if w.fresh != nil {
+		w.fresh()
+	}
 	// A fresh house: M under L on the porch, the dimmers at 100%, nobody's
 	// undo.
 	r.a.Stack.Clear(journal.API)
@@ -255,6 +263,103 @@ func (w *undoWorld) run(seq []op, grouped bool) (failure string, asked bool) {
 	snapshots := []([]stack.Layer){r.a.Stack.Snapshot()}
 	state := read()
 	initial := state
+	a := w.screens["A"]
+	undos := len(seq)
+	// record keeps an undo's own changes, once it is judged, as A's, in no
+	// step.
+	undoAt := -1 // the place in the sequence of an undo made in it; -1 after it
+	record := func(before, after map[string]any) {
+		at := undoAt
+		if at < 0 {
+			undos++
+			at = undos
+		}
+		for k, v := range after {
+			if !reflect.DeepEqual(v, before[k]) {
+				writes = append(writes, write{who: "A", at: at, key: k, value: v})
+			}
+		}
+	}
+	undo := func(confirm bool) (map[string]any, map[string]any, *ErrorDetail, string) {
+		before, house := read(), r.snapshot()
+		_, refused := a.send("undo", nil, "", confirm)
+		after := read()
+		if refused != nil && (!sameSnapshot(house, r.snapshot()) || !reflect.DeepEqual(before, after)) {
+			return before, after, refused, fmt.Sprintf("undo refused (%s) but changed the house: %v → %v", refused.Code, before, after)
+		}
+		return before, after, refused, ""
+	}
+	newest := func() []int {
+		if len(steps) == 0 {
+			return nil
+		}
+		return steps[len(steps)-1]
+	}
+	// The model's own view of A's steps: a step whose values were all
+	// given up (keep theirs) is gone.
+	live := func(step []int) bool {
+		return slices.ContainsFunc(writes, func(wr write) bool { return wr.who == "A" && wr.at >= 0 && slices.Contains(step, wr.at) })
+	}
+	// Each undo is judged on what it answers: a refusal must be one the
+	// model expects, and every undo done (first, confirmed, second) must be
+	// safe and complete.
+	judge := func(label string) (string, bool) {
+		steps = slices.DeleteFunc(steps, func(st []int) bool { return !live(st) })
+		undone := newest()
+		before, after, refused, failure := undo(false)
+		if failure != "" {
+			return label + ": " + failure, false
+		}
+		switch {
+		case refused == nil:
+			if undone == nil {
+				return label + ": it was done with nothing of A's to undo", false
+			}
+			if f := safe(writes, undone, before, after); f != "" {
+				return label + ": " + f, false
+			}
+			if f := kept(writes, undone, before, after); f != "" {
+				return label + ": " + f, false
+			}
+			if f := complete(initial, writes, undone, before, after, false); f != "" {
+				return label + ": " + f, false
+			}
+			record(before, after)
+		case refused.Code == "needs_confirm":
+			if undone == nil {
+				return label + ": it asked with nothing of A's to undo", false
+			}
+			if !otherSince(writes, undone) {
+				return label + ": it asked, though no one else changed what its step takes back", false
+			}
+			_, after2, refused2, failure := undo(true)
+			if failure != "" {
+				return label + ", confirmed: " + failure, true
+			}
+			if refused2 != nil {
+				return label + ": confirmed, it was refused: " + refused2.Text, true
+			}
+			if f := kept(writes, undone, before, after2); f != "" {
+				return label + ", confirmed: " + f, true
+			}
+			if f := complete(initial, writes, undone, before, after2, true); f != "" {
+				return label + ", confirmed: " + f, true
+			}
+			record(before, after2)
+			asked = true
+		case refused.Code == "nothing_to_undo":
+			if undone != nil {
+				return label + ": it said there was nothing to undo, with A's step there", false
+			}
+			return "", false
+		default:
+			return fmt.Sprintf("%s: refused (%s: %s)", label, refused.Code, refused.Text), false
+		}
+		if len(steps) > 0 {
+			steps = steps[:len(steps)-1]
+		}
+		return "", refused != nil
+	}
 	for i, o := range seq {
 		d := w.screens[o.who]
 		group := ""
@@ -304,6 +409,23 @@ func (w *undoWorld) run(seq []op, grouped bool) (failure string, asked bool) {
 			snap := r.a.Stack.Snapshot()
 			slices.Reverse(snap)
 			r.a.Stack.Reinstate(journal.API, snap)
+		case "undo": // A's own undo, in the middle of the sequence
+			undoAt = i
+			f, didAsk := judge("an undo in the sequence")
+			undoAt = -1
+			if f != "" {
+				return f, didAsk
+			}
+			asked = asked || didAsk
+			state = read()
+			snapshots = append(snapshots, r.a.Stack.Snapshot())
+			continue
+		case "churn": // other looks on and off: everything a bounded store would forget
+			for range 3 {
+				if x, err := r.a.Stack.Push(journal.API, stack.Layer{Target: "shed", Effect: "solid"}); err == nil {
+					_ = r.a.Stack.Remove(journal.API, x.ID)
+				}
+			}
 		case "api undo": // the API's own undo of the change before this one
 			if len(snapshots) > 1 {
 				r.a.Stack.Reinstate(journal.API, snapshots[len(snapshots)-2])
@@ -322,6 +444,17 @@ func (w *undoWorld) run(seq []op, grouped bool) (failure string, asked bool) {
 			// change is B's own decision.
 			ofA := o.what == "api undo" && i > 0 && seq[i-1].who != "A"
 			writes = append(writes, write{who: o.who, at: i, key: k, value: v, ofA: ofA})
+		}
+		if o.what == "api undo" {
+			// The API's undo rewrites every look it puts back as it was:
+			// it touches them, whether or not a value read here changed.
+			for _, id := range looks {
+				name := "L"
+				if id != l.ID {
+					name = "Q" + id
+				}
+				writes = append(writes, write{who: o.who, at: i, key: name + " touched"})
+			}
 		}
 		if o.who == "A" && o.what == "settle theirs" && refused == nil {
 			// Keeping theirs takes the look out of A's undo: A's earlier
@@ -343,73 +476,13 @@ func (w *undoWorld) run(seq []op, grouped bool) (failure string, asked bool) {
 		snapshots = append(snapshots, r.a.Stack.Snapshot())
 	}
 
-	a := w.screens["A"]
-	undos := len(seq)
-	// record keeps an undo's own changes, once it is judged, as A's, in no
-	// step.
-	record := func(before, after map[string]any) {
-		undos++
-		for k, v := range after {
-			if !reflect.DeepEqual(v, before[k]) {
-				writes = append(writes, write{who: "A", at: undos, key: k, value: v})
-			}
-		}
-	}
-	undo := func(confirm bool) (map[string]any, map[string]any, *ErrorDetail, string) {
-		before, house := read(), r.snapshot()
-		_, refused := a.send("undo", nil, "", confirm)
-		after := read()
-		if refused != nil && (!sameSnapshot(house, r.snapshot()) || !reflect.DeepEqual(before, after)) {
-			return before, after, refused, fmt.Sprintf("undo refused (%s) but changed the house: %v → %v", refused.Code, before, after)
-		}
-		return before, after, refused, ""
-	}
-	newest := func() []int {
-		if len(steps) == 0 {
-			return nil
-		}
-		return steps[len(steps)-1]
-	}
-	undone := newest()
-	before, after, refused, failure := undo(false)
-	if failure != "" {
-		return failure, false
-	}
-	if refused == nil {
-		if f := safe(writes, undone, before, after); f != "" {
-			return "the undo: " + f, false
-		}
-		if f := complete(initial, writes, undone, before, after, false); f != "" {
-			return "the undo: " + f, false
-		}
-		record(before, after)
-	} else if refused.Code == "needs_confirm" {
+	if f, didAsk := judge("the undo"); f != "" {
+		return f, didAsk
+	} else if didAsk {
 		asked = true
-		_, after2, refused2, failure := undo(true)
-		if failure != "" {
-			return "confirmed: " + failure, true
-		}
-		if refused2 != nil {
-			return "a confirmed undo was refused: " + refused2.Text, true
-		}
-		if f := complete(initial, writes, undone, before, after2, true); f != "" {
-			return "the confirmed undo: " + f, true
-		}
-		record(before, after2)
 	}
-	// A second undo: the step before, if the first took one back.
-	if len(steps) > 0 && (refused == nil || asked) {
-		steps = steps[:len(steps)-1]
-	}
-	undone = newest()
-	before, after, refused, failure = undo(false)
-	if failure != "" {
-		return "the second undo: " + failure, asked
-	}
-	if refused == nil {
-		if f := safe(writes, undone, before, after); f != "" {
-			return "the second undo: " + f, asked
-		}
+	if f, _ := judge("the second undo"); f != "" {
+		return f, asked
 	}
 	return "", asked
 }
@@ -461,9 +534,52 @@ func safe(writes []write, undone []int, before, after map[string]any) string {
 		standing := slices.ContainsFunc(lastOf(writes, k), func(wr write) bool {
 			return !slices.ContainsFunc(writes, func(a write) bool { return a.who == "A" && a.key == k && a.at > wr.at })
 		})
-		if field != "on" && before[look+" on"] == true && after[look+" on"] == false && standing {
+		if field != "on" && field != "touched" && before[look+" on"] == true && after[look+" on"] == false && standing {
 			return fmt.Sprintf("it did not ask and took %s off, which another screen changed (%s)", look, k)
 		}
+	}
+	return ""
+}
+
+// otherSince reports whether anyone but A changed a look or dimmer the
+// step changed, after the step's first command: the only cause undo has
+// to ask.
+func otherSince(writes []write, undone []int) bool {
+	first := slices.Min(undone)
+	things := map[string]bool{}
+	for _, wr := range writes {
+		if wr.who == "A" && slices.Contains(undone, wr.at) {
+			look, _, _ := strings.Cut(wr.key, " ")
+			things[look] = true
+		}
+	}
+	return slices.ContainsFunc(writes, func(wr write) bool {
+		look, _, _ := strings.Cut(wr.key, " ")
+		return wr.who != "A" && wr.at > first && things[look]
+	})
+}
+
+// kept checks an undo that was done, confirmed or not, changed nothing
+// but the inverses of its own step: the values A set in the step, and
+// everything of a look whose presence A changed in it. Confirmation lets
+// undo overwrite another screen's value among those; never anything else.
+func kept(writes []write, undone []int, before, after map[string]any) string {
+	inStep := map[int]bool{}
+	for _, i := range undone {
+		inStep[i] = true
+	}
+	mine := map[string]bool{}
+	for _, wr := range writes {
+		if wr.who == "A" && inStep[wr.at] {
+			mine[wr.key] = true
+		}
+	}
+	for _, k := range slices.Sorted(mapKeys(after)) {
+		look, _, _ := strings.Cut(k, " ")
+		if mine[k] || mine[look+" on"] || reflect.DeepEqual(after[k], before[k]) {
+			continue
+		}
+		return fmt.Sprintf("it changed %s, which is not in its step: %v → %v", k, before[k], after[k])
 	}
 	return ""
 }
@@ -497,8 +613,19 @@ func complete(initial map[string]any, writes []write, undone []int, before, afte
 		touched := func(key string) bool {
 			return slices.ContainsFunc(writes, func(wr write) bool { return wr.mine() && wr.key == key && wr.at > first[k] })
 		}
-		if touched(look+" on") || (field != "on" && field != "" && after[look+" on"] == false) {
-			continue // the look is someone else's to have taken off, or is off
+		// Someone else took the look off or put it back: that is the one
+		// inverse they did; the look's values are still A's to take back.
+		// The values of a look that is off after are gone with it.
+		if field == "on" && touched(k) {
+			continue
+		}
+		// A look A put on in the step brings its values with it: someone
+		// else putting it back brought them back.
+		if p, putOn := prior[look+" on"]; field != "on" && field != "" && touched(look+" on") && putOn && p != true {
+			continue
+		}
+		if field != "on" && field != "" && after[look+" on"] == false {
+			continue
 		}
 		if !confirmed && touched(k) {
 			continue
@@ -525,6 +652,66 @@ func mapKeys[V any](m map[string]V) func(func(string) bool) {
 			if !yield(k) {
 				return
 			}
+		}
+	}
+}
+
+// The oracle itself: an undo that is broken in a way the oracle must see
+// makes the enumeration fail. Each broken undo replaces the real one in
+// the command table while a short enumeration runs.
+func TestTheUndoOracleCatchesBrokenUndos(t *testing.T) {
+	real := commandTable["undo"]
+	defer func() { commandTable["undo"] = real }()
+	calls := 0
+	broken := []struct {
+		name  string
+		run   func(x *run, a any) (CommandReply, *ErrorDetail)
+		fresh func()
+		by    string // what the oracle says when it sees it, if one check must
+	}{
+		{"always nothing to undo", func(*run, any) (CommandReply, *ErrorDetail) {
+			return CommandReply{}, &ErrorDetail{Code: "nothing_to_undo", Text: "There is nothing of this screen's to undo."}
+		}, nil, ""},
+		{"a confirmed undo changes another value too", func(x *run, a any) (CommandReply, *ErrorDetail) {
+			out, refused := real.run(x, a)
+			if refused == nil && x.confirm {
+				for _, l := range x.h.Stack.List() {
+					_, _, _ = x.h.Stack.Edit(x.by, l.ID, func(l *stack.Layer) { l.Params["brightness"] = 0.123 })
+				}
+			}
+			return out, refused
+		}, nil, "which is not in its step"},
+		{"the second undo does nothing", func(x *run, a any) (CommandReply, *ErrorDetail) {
+			calls++
+			if calls == 1 {
+				return real.run(x, a)
+			}
+			x.noUndo = true
+			return CommandReply{Text: "undid"}, nil
+		}, func() { calls = 0 }, ""},
+	}
+	ops := []op{{"A", "brightness"}, {"A", "color"}, {"B", "brightness"}, {"B", "color"}}
+	for _, b := range broken {
+		commandTable["undo"] = command{args: real.args, run: b.run, screen: true}
+		w := newUndoWorld(t)
+		w.fresh = b.fresh
+		caught := ""
+		for _, x := range ops {
+			for _, y := range ops {
+				for _, z := range ops {
+					for _, grouped := range []bool{false, true} {
+						if f, _ := w.run([]op{x, y, z}, grouped); f != "" && caught == "" && strings.Contains(f, b.by) {
+							caught = describeOps([]op{x, y, z}) + ": " + f
+						}
+					}
+				}
+			}
+		}
+		commandTable["undo"] = real
+		if caught == "" {
+			t.Errorf("%s: the enumeration did not see it", b.name)
+		} else {
+			t.Logf("%s: caught at %s", b.name, caught)
 		}
 	}
 }

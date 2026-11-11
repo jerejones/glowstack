@@ -5,11 +5,13 @@
 package uiapi
 
 import (
+	"bytes"
 	"slices"
 	"sync"
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/color"
+	"github.com/jerejones/glowstack/internal/output"
 	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/stack"
 )
@@ -56,9 +58,10 @@ type drawnSnap struct {
 	stack  []stackRef // top first
 	layers []drawnLayer
 	gain   []float32 // the dimmers' gain per light; nil for 1
-	// scale is the power limit's scale per light in the same frame (the
-	// stage's, read at the next frame); nil when the stage does not say.
-	scale func(p int32) float32
+	// capture is what the output stage did to each light in the same
+	// frame (white handling, the power limit, dithering) and the bytes it
+	// sent; nil when the stage does not keep one.
+	capture *output.Capture
 }
 
 // stackRef is one look of the stack as the frame drew it.
@@ -66,6 +69,7 @@ type stackRef struct {
 	id       string
 	rev      uint64
 	removing bool
+	layer    stack.Layer // the look as drawn, to name one being taken off
 }
 
 // drawnLayer is one look as the compositor drew it.
@@ -84,7 +88,7 @@ func snapDrawn(o app.Observed, gain []float32) *drawnSnap {
 	s := &drawnSnap{n: len(o.Layout.Pixels), gain: gain, stack: make([]stackRef, len(o.Active))}
 	idx := make(map[string]int16, len(o.Active))
 	for i, a := range o.Active {
-		s.stack[i] = stackRef{id: a.ID, rev: a.Revision, removing: a.Removing}
+		s.stack[i] = stackRef{id: a.ID, rev: a.Revision, removing: a.Removing, layer: a.Layer}
 		idx[a.ID] = int16(i)
 	}
 	total := 0
@@ -120,8 +124,10 @@ type measureSample struct {
 	// dimmers (the light path names the dimmer as the cause).
 	litPre, litPost []bool
 	// lit is, per look (its index in stack), the lights it lit: removing
-	// it changes what is sent, and what is sent is lit (litPre).
-	lit map[int16][]uint64
+	// it changes what is sent, and what is sent is lit (litPre). changed
+	// is the lights where removing it changes what is sent, lit or not (a
+	// look that darkens a light changes it).
+	lit, changed map[int16][]uint64
 }
 
 // measure reads a snapshot light by light. It is the off-loop half of a
@@ -183,8 +189,33 @@ func (s *drawnSnap) measure() *measureSample {
 		return x
 	}
 	black, white := color.Color{A: 1}, color.Color{R: 1, G: 1, B: 1, W: 1, A: 1}
+	// send is what light p would be sent for the composed color c and the
+	// dimmers' gain g, through the stage's own conversion of that frame;
+	// without a capture, each channel rounded to 8 bits.
+	var bufA, bufB [4]byte
+	send := func(p int32, c color.Color, g float32, dst []byte) []byte {
+		c = c.Scale(g)
+		if s.capture != nil {
+			return s.capture.Bytes(p, c, dst)
+		}
+		dst[0], dst[1], dst[2], dst[3] = wire(c.R), wire(c.G), wire(c.B), wire(c.W)
+		return dst[:4]
+	}
+	same := func(p int32, a, b color.Color, g float32) bool {
+		return bytes.Equal(send(p, a, g, bufA[:]), send(p, b, g, bufB[:]))
+	}
+	nonzero := func(b []byte) bool { return slices.ContainsFunc(b, func(x byte) bool { return x > 0 }) }
 	m.lit = make(map[int16][]uint64, len(s.stack))
+	m.changed = make(map[int16][]uint64, len(s.stack))
 	words := (n + 63) / 64
+	mark := func(sets map[int16][]uint64, look int16, p int) {
+		set := sets[look]
+		if set == nil {
+			set = make([]uint64, words)
+			sets[look] = set
+		}
+		set[p/64] |= 1 << (p % 64)
+	}
 	for p := 0; p < n; p++ {
 		from, to := m.start[p], m.start[p+1]
 		m.hider[p] = -1
@@ -201,40 +232,43 @@ func (s *drawnSnap) measure() *measureSample {
 			}
 		}
 		out := compose(from, to, -1, color.Color{})
-		m.litPre[p] = sends(out)
+		// The dimmers' gain the light is read at: as it is, except under a
+		// dimmer at 0%, where it is read as if that dimmer were up (the
+		// light path names the dimmer as the cause).
 		g := float32(1)
 		if s.gain != nil {
 			g = s.gain[p]
 		}
-		if s.scale != nil {
-			g *= s.scale(int32(p))
+		read := g
+		if read == 0 {
+			read = 1
 		}
-		m.litPost[p] = sends(out.Scale(g))
-		// A light under a dimmer at 0% is read before the dimmers, which
-		// the light path names as its cause; any other is read as sent.
+		// What the light was sent: the stage's bytes for that frame.
+		if s.capture != nil {
+			m.litPost[p] = nonzero(s.capture.Sent(int32(p)))
+		} else {
+			m.litPost[p] = nonzero(send(int32(p), out, g, bufA[:]))
+		}
 		lit := m.litPost[p]
-		if s.gain != nil && s.gain[p] == 0 {
-			lit = m.litPre[p]
+		if g == 0 {
+			lit = nonzero(send(int32(p), out, read, bufA[:]))
 		}
 		m.litPre[p] = lit
 		for k := from; k <= cov && k < to; k++ {
-			if differs(out, compose(from, to, k, color.Color{})) {
+			if !same(int32(p), out, compose(from, to, k, color.Color{}), read) {
 				m.flag[k] |= entryChanged
+				mark(m.changed, m.look[k], p)
 				if lit {
 					m.flag[k] |= entryLights
-					set := m.lit[m.look[k]]
-					if set == nil {
-						set = make([]uint64, words)
-						m.lit[m.look[k]] = set
-					}
-					set[p/64] |= 1 << (p % 64)
+					mark(m.lit, m.look[k], p)
 				}
 			}
 		}
-		// The first depth, from the top, below which the light no longer
-		// depends on what is under it: its hider is the entry just above.
+		// The first depth, from the top, below which what the light is
+		// sent no longer depends on what is under it: its hider is the
+		// entry just above.
 		for k := from + 1; k <= to; k++ {
-			if k-1 == cov || !differs(compose(from, k, -1, black), compose(from, k, -1, white)) {
+			if k-1 == cov || same(int32(p), compose(from, k, -1, black), compose(from, k, -1, white), read) {
 				m.hider[p] = m.look[k-1]
 				break
 			}
@@ -329,7 +363,11 @@ type lookMeasure struct {
 	// hider is, where at is atCovered, the look that hid it in the newest
 	// sample used, by its index in hiders.
 	hider  []int16
-	hiders []string // their ids
+	hiders []stack.Layer // the looks, top first, as the sample drew them
+	// darkens is how many lights at atNoLight the look changed in some
+	// sample: it made them dark (a black look, a tint) rather than leaving
+	// them as they would be without it.
+	darkens int
 }
 
 // look measures one look over the window: over the samples that drew the
@@ -349,13 +387,17 @@ func (w measureWin) look(now []stack.Layer, l stack.Layer, lights []int32) lookM
 		}
 	}
 	first := true
+	changed := make([]bool, len(lights))
 	for _, m := range use {
 		i := m.indexOf(l)
 		if i < 0 {
 			continue
 		}
-		set := m.lit[i]
+		set, chg := m.lit[i], m.changed[i]
 		for k, p := range lights {
+			if chg != nil && chg[p/64]&(1<<(p%64)) != 0 {
+				changed[k] = true
+			}
 			if int(p) >= len(m.hider) || p < 0 {
 				continue
 			}
@@ -376,11 +418,16 @@ func (w measureWin) look(now []stack.Layer, l stack.Layer, lights []int32) lookM
 		}
 		if first {
 			for _, r := range m.stack {
-				out.hiders = append(out.hiders, r.id)
+				out.hiders = append(out.hiders, r.layer)
 			}
 		}
 		first = false
 		out.ok = true
+	}
+	for k, at := range out.at {
+		if at == atNoLight && changed[k] {
+			out.darkens++
+		}
 	}
 	return out
 }

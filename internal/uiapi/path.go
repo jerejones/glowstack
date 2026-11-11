@@ -331,7 +331,9 @@ type lookPath struct {
 	// atNoLight where it sent no light there.
 	at []uint8
 	// measured is false while no sample has measured the look as it is.
-	measured   bool
+	measured bool
+	// darkens is how many of its dark lights it made dark (lookMeasure).
+	darkens    int
 	hiddenBy   []string // names of the looks above that hide it, top first
 	brightness float64
 	strength   float64 // its See-through amount (the engine's opacity)
@@ -347,6 +349,9 @@ func (l lookPath) noLight() string {
 		return "is at 0%"
 	case l.strength <= 0:
 		return "is applied at 0%"
+	}
+	if l.darkens > 0 {
+		return "darkens these lights"
 	}
 	return "sends no light here"
 }
@@ -365,14 +370,26 @@ func (h *pathHouse) notShowing(l lookPath) *NotShowing {
 	if len(l.lights) == 0 || !l.measured {
 		return nil
 	}
-	if !slices.Contains(l.at, atNothing) && !slices.Contains(l.at, atNoLight) {
-		// Hidden everywhere: the look's own step is the first cause.
+	if !slices.Contains(l.at, atNothing) && !slices.Contains(l.at, atNoLight) && !h.anyStripUnknown() {
+		// Hidden everywhere, and every controller's lights are known: the
+		// look's own step is the first cause.
 		return &NotShowing{Step: stepLook, Cause: "covered", Text: "hidden under " + joinAnd(l.hiddenBy)}
 	}
 	if r := h.walk(l.input(), true); r.lit > 0 {
 		return nil
 	}
 	r := h.walk(l.input(), false)
+	if r.unknown > 0 {
+		// Some of its lights are on a controller that does not answer or
+		// is not sent to: whether it shows is not known, and the line says
+		// that, not that it is dark (review 3 of WP2, M4).
+		cause := "not_answering"
+		if r.causes[stepControllers]["not_answering"] == 0 {
+			cause = "not_sent"
+		}
+		return &NotShowing{Step: stepControllers, Cause: cause, Text: h.controllerList(r, cause) + " " +
+			map[string]string{"not_answering": "isn't answering", "not_sent": "isn't sent to"}[cause] + ", so whether it shows is not known"}
+	}
 	step, cause := r.firstCause()
 	return &NotShowing{Step: step, Cause: cause, Text: h.shortText(l, r, step, cause)}
 }
@@ -736,23 +753,27 @@ func (h *pathHouse) raiseFix(lights []int32, lookID, lookName string) *WhyFix {
 		if i < 0 || !h.looks[i].measured {
 			return notKnown
 		}
+		// A light on a controller that does not answer, or is not sent to,
+		// is not known whatever the look does there: its state is checked
+		// first (review 3 of WP2, M4).
 		l, out := h.looks[i], staysDark
 		for k, p := range l.lights {
-			if !darkNow(p) || darkAfter(p) || l.at[k] != atNothing {
+			if !darkNow(p) || darkAfter(p) {
 				continue
 			}
 			s := int32(-1)
 			if int(p) < len(h.x.strip) {
 				s = h.x.strip[p]
 			}
-			if s < 0 {
-				return willLight
+			if s >= 0 {
+				if v := h.verdict(s); v.unknown() {
+					out = notKnown
+					continue
+				} else if v.dark() {
+					continue
+				}
 			}
-			switch v := h.verdict(s); {
-			case v.dark():
-			case v.unknown():
-				out = notKnown
-			default:
+			if l.at[k] == atNothing {
 				return willLight
 			}
 		}
@@ -790,9 +811,23 @@ func (h *pathHouse) raiseFix(lights []int32, lookID, lookName string) *WhyFix {
 	if len(dark) > 0 {
 		says = append(says, capFirst(listOf(dark, "looks"))+map[bool]string{true: " stays dark.", false: " stay dark."}[len(dark) == 1])
 	}
+	if len(unsure) > 0 && len(lit) == 0 && len(dark) == 0 {
+		says[0] = "Lights nothing that is known to show."
+	}
 	if len(unsure) > 0 {
 		says = append(says, "Whether "+listOf(unsure, "looks")+" will show is not known: its controller isn't answering or isn't sent to.")
 	}
 	f.Also = strings.Join(says, " ")
 	return f
+}
+
+// anyStripUnknown reports whether some strip's lights are not known (its
+// controller does not answer or is not sent to).
+func (h *pathHouse) anyStripUnknown() bool {
+	for i := range h.site.Strips {
+		if h.verdict(int32(i)).unknown() {
+			return true
+		}
+	}
+	return false
 }

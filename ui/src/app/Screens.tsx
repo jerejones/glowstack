@@ -108,8 +108,11 @@ export function Heading({ className, children }: { className: string | undefined
 
 const titleStyle = (shell: Shell) => (shell === 'phone' ? text.d1 : text.d2);
 
-/** Placeholder is a screen a later slice builds: its name, one line, and its shape in gray. */
-export function Placeholder({ title, shape, shell, lead }: { title: string; shape: Kind; shell: Shell; lead?: ReactNode }) {
+/**
+ * Placeholder is a screen a later slice builds: its name, one line, and its
+ * shape in gray, with the live picture of the house in it where given.
+ */
+export function Placeholder({ title, shape, shell, lead, picture }: { title: string; shape: Kind; shell: Shell; lead?: ReactNode; picture?: ReactNode }) {
   return (
     <div className={styles.screen} data-shell={shell}>
       <header className={styles.head}>
@@ -117,7 +120,7 @@ export function Placeholder({ title, shape, shell, lead }: { title: string; shap
         <Heading className={titleStyle(shell)}>{title}</Heading>
         <p className={text.m}>{WORDS.notBuilt}</p>
       </header>
-      <Shape kind={shape} />
+      <Shape kind={shape} picture={picture} />
     </div>
   );
 }
