@@ -1246,7 +1246,7 @@ layer:
   owner and seed, which is what undo needs.
 
 - **Screens.** Each screen of the new UI is a session: what is private to
-  it (its undo, later its try-on) lives there, and it has one socket
+  it (its undo, its try-on) lives there, and it has one socket
   that carries the state and the house's frames. Its changes carry its
   name ("Kitchen tablet", or "Phone 3" for one with none), and the others
   see them arrive, with who made them, as they happen. When the socket
@@ -1268,6 +1268,28 @@ layer:
   drag is one step. If someone else changed the same look or dimmer
   since, it says so first. Changing where a WLED device's look is makes
   it the screen's.
+
+- **Try-ons.** A screen can try looks on before putting them on: new
+  looks, or a change to a look that is on. A try-on is that screen's
+  alone. Its frames show the house with the try-on, ignoring the
+  dimmers, and no other screen, controller or the house's stack ever
+  sees it. It says which dimmers at 0% would keep it dark and what
+  raising them would also light, and what it goes on top of. Put on puts
+  its looks on in order, as one step for Undo, on top or with everything
+  else taken off. Glowstack draws at most eight screens' try-ons at once;
+  a ninth is told and sees the house until one stops.
+
+- **The library from the new UI.** Saving a look (from a try-on or from
+  the house), renaming, duplicating, deleting, making a favorite and
+  restoring an original are each undoable. The config files are never
+  written: a look from them that is changed here is saved in its place
+  in the data folder and reads "Changed here", has no delete, and can be
+  restored to the original, and the app notices when the original in the
+  file changed since. None of these changes the lights: a look on the
+  house owns the look it was put on with, kept beside it, and keeps
+  showing that until it is put on again, across restarts too. A look
+  edited in the config files while Glowstack is stopped applies to looks
+  put on after the next start, not to what was playing.
 
 - **Where a look is.** A layer's place is one area, or a set: the union
   of `targets` less the union of `except`. One area with nothing taken

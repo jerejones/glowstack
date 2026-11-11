@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -69,6 +70,10 @@ type session struct {
 	tag string
 	// steps is this screen's undo, oldest first (undo.go).
 	steps []*undoStep
+	// undo is a copy of what its undo shows, for its mine topic (mine.go).
+	undo atomic.Pointer[undoView]
+	// try is its try-on, once it has tried something on (tryon.go).
+	try atomic.Pointer[tryOn]
 	// state, life and stale are markMu's (marks.go): live, dropped or
 	// gone; how many times it was evicted; and whether it came back since
 	// its last command, whose undo then starts again.
@@ -273,6 +278,30 @@ func (t *sessions) current(s *session) *conn {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return s.conn
+}
+
+// all lists every session kept.
+func (t *sessions) all() []*session {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	out := make([]*session, 0, len(t.byID))
+	for _, s := range t.byID {
+		out = append(out, s)
+	}
+	return out
+}
+
+// withSockets lists the sessions with a socket open.
+func (t *sessions) withSockets() []*session {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	var out []*session
+	for _, s := range t.byID {
+		if s.conn != nil {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // connected lists the screens with a socket open, by screen number.

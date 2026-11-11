@@ -10,6 +10,7 @@ import (
 	"io/fs"
 
 	"github.com/jerejones/glowstack/internal/journal"
+	"github.com/jerejones/glowstack/internal/storage"
 )
 
 // WriteDataConfig writes a machine-maintained config file in the data
@@ -31,7 +32,12 @@ func (a *App) WriteDataConfig(name string, data []byte) (*ReloadResult, error) {
 // the absence of measurements/presets when no previous file existed.
 func (a *App) writeConfig(by journal.By, name string, data, old []byte, preserve ...string) (*ReloadResult, error) {
 	if err := a.Store.Write(name, data); err != nil {
-		return nil, err
+		// A write that failed but is in place is reloaded, so nothing
+		// later finds it unannounced (storage.Landed).
+		if !storage.Landed(a.Store, name, data, err) {
+			return nil, err
+		}
+		a.Log.Warn("wrote "+name+", but the write reported an error", "err", err)
 	}
 	res, err := a.reloadPreserving(by, preserve)
 	if err == nil {

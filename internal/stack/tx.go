@@ -373,3 +373,6 @@ func (tx *Tx) Remove(by journal.By, id string) (Was, error) {
 	tx.add(ev)
 	return was, nil
 }
+
+// Version is the stack's version as the transaction found it (Stack.Version).
+func (tx *Tx) Version() uint64 { return tx.s.version }

@@ -54,6 +54,7 @@ package uiapi
 
 import (
 	"cmp"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -115,6 +116,8 @@ func Mount(opts Options) httpserver.Mount {
 		u.memory = sessionMemory{u.sessions}
 		u.clock = serverClock{start: time.Now(), skew: new(atomic.Int64)}
 		u.power = newPowerSampler(a, func() { u.hub.mark(topicPower) })
+		// Before the hub, which builds the library topic at once.
+		u.loadLibrary()
 		u.hub = newHub(u.buildTopic, func() uint64 { return a.Current().Gen }, u.sessions.source)
 		u.hub.reread = u.power.request
 		u.power.request()
@@ -126,14 +129,25 @@ func Mount(opts Options) httpserver.Mount {
 			u.others.note(e)
 		}
 		a.Journal.OnRecord(u.others.note)
+		u.tries = newTryFeeds(u)
+		u.hub.setPrivate(func(s *session) any { return u.mine(s) }, u.sessions.withSockets)
 		// Every change to the house, by anyone, marks the undo steps it
 		// touches, at the one point it passes with the lock held (marks.go).
 		a.Stack.Watch = u.watchStack
+		// Any change to the house stack, a fade ending included, changes a
+		// try-on's version (tryVersion): its screen is sent the new one.
+		a.Stack.OnChange(func() { u.hub.markAllMine() })
 		a.WatchDimmers(u.watchDimmer)
 		u.sessions.onDrop, u.sessions.onBack = u.marks.retire, u.marks.back
 		u.hub.listen(a)
+		a.OnReload(u.pruneTryOns)
 		u.register(s)
 		s.Go(u.hub.run)
+		s.Go(func(ctx context.Context) error {
+			<-ctx.Done()
+			u.tries.stopAll()
+			return nil
+		})
 		if mountHook != nil {
 			mountHook(a, u)
 		}
@@ -163,9 +177,13 @@ type ui struct {
 	memory   commandMemory
 	power    *powerSampler // what the power limit lets through (E3b)
 	cal      *calibrate.Manager
-	others   others        // who else changed something lately (presence)
-	marks    marks         // the undo steps' marks (marks.go)
-	stepIDs  atomic.Uint64 // the last undo step id given (decision 19)
+	others   others // who else changed something lately (presence)
+	// tries draws the try-ons that are watched (tryfeed.go).
+	tries *tryFeeds
+	// lib is what the app keeps about its library (library.go).
+	lib     *library
+	marks   marks         // the undo steps' marks (marks.go)
+	stepIDs atomic.Uint64 // the last undo step id given (decision 19)
 }
 
 func (u *ui) register(s *httpserver.Server) {

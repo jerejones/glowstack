@@ -11,9 +11,9 @@ import (
 	"github.com/jerejones/glowstack/internal/frames"
 )
 
-// streamHouse is the feed's one stream until try-ons have their own
-// (slice F5b): a screen that asks for "mine" gets the house's frames, not
-// marked as its own.
+// streamHouse is the house's stream. A screen's own frames are another
+// (tryStream, tryfeed.go); one that asks for "mine" with nothing of its
+// own drawn gets the house's, not marked as its own.
 const streamHouse = "house"
 
 // feed is the house's frames for the screens: captured from the frame
@@ -40,5 +40,8 @@ func (f *feed) wantChange(old, now float64) {
 	}
 }
 
-// latest is the newest house frame and a channel closed at the next.
-func (f *feed) latest() (*frames.Frame, <-chan struct{}) { return f.frames.Latest(streamHouse) }
+// latest is the newest frame of the first of streams that has one, and a
+// channel closed at the next frame of any stream.
+func (f *feed) latest(streams ...string) (*frames.Frame, <-chan struct{}) {
+	return f.frames.Latest(streams...)
+}

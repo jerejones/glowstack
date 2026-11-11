@@ -41,6 +41,8 @@ type undoStep struct {
 	id    string // stable while the step lives, never reused within a boot (decision 19)
 	group string
 	items []undoItem
+	// library is set on a step of library changes (lib items only).
+	library bool
 }
 
 // undoItem is one thing a step changed: a look, or a dimmer (dimmer set).
@@ -61,6 +63,8 @@ type undoItem struct {
 	after *stack.Layer
 
 	dimmer *dimmerItem
+	// lib is a change to the library (library.go).
+	lib *libItem
 
 	// mark is the item's footprint and whether anyone else has changed
 	// it since (marks.go); shared by copies of the step.
@@ -83,6 +87,9 @@ func (i undoItem) key() string {
 	if i.dimmer != nil {
 		return "dimmer/" + i.dimmer.zone
 	}
+	if i.lib != nil {
+		return "library/" + i.lib.id
+	}
 	return "look/" + i.look
 }
 
@@ -94,6 +101,13 @@ func (i undoItem) key() string {
 type absent struct{}
 
 type placeValue struct{ targets, except []string }
+
+// lookValue is which look a layer shows: its pattern, or the saved look
+// and the version of it the layer owns (stack.Layer.Base).
+type lookValue struct {
+	effect, preset string
+	base           *stack.Base
+}
 
 type lifeValue struct {
 	For   time.Duration
@@ -130,7 +144,7 @@ func value(l stack.Layer, key string) any {
 	case "owner":
 		return l.Owner
 	case "look":
-		return [2]string{l.Effect, l.Preset}
+		return lookValue{l.Effect, l.Preset, l.Base}
 	case "name":
 		return l.Name
 	case "place":
@@ -155,8 +169,8 @@ func value(l stack.Layer, key string) any {
 func setValue(l *stack.Layer, key string, v any) {
 	switch key {
 	case "look":
-		lk := v.([2]string)
-		l.Effect, l.Preset = lk[0], lk[1]
+		lk := v.(lookValue)
+		l.Effect, l.Preset, l.Base = lk.effect, lk.preset, lk.base
 	case "name":
 		l.Name = v.(string)
 	case "place":
@@ -293,7 +307,7 @@ func (u *ui) addStep(owner journal.By, s *session, steps []*undoStep, group stri
 			return steps
 		}
 	}
-	step := &undoStep{id: strconv.FormatUint(u.stepIDs.Add(1), 10), group: group, items: items}
+	step := &undoStep{id: strconv.FormatUint(u.stepIDs.Add(1), 10), group: group, items: items, library: items[0].lib != nil}
 	for n := range items {
 		m.mark(owner, s, &items[n])
 	}
@@ -310,7 +324,7 @@ func (u *ui) addStep(owner journal.By, s *session, steps []*undoStep, group stri
 func cloneSteps(steps []*undoStep) []*undoStep {
 	out := make([]*undoStep, len(steps))
 	for i, st := range steps {
-		c := &undoStep{id: st.id, group: st.group, items: slices.Clone(st.items)}
+		c := &undoStep{id: st.id, group: st.group, items: slices.Clone(st.items), library: st.library}
 		for j := range c.items {
 			it := &c.items[j]
 			it.fields = maps.Clone(it.fields)
@@ -366,6 +380,9 @@ func (u *ui) stepText(step *undoStep) string {
 }
 
 func (u *ui) itemText(it undoItem) string {
+	if it.lib != nil {
+		return libText(it.lib)
+	}
 	if d := it.dimmer; d != nil {
 		return fmt.Sprintf("Set %s back to %s", u.dimmerName(d.zone), percentText(d.before))
 	}

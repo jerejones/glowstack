@@ -116,6 +116,9 @@ export interface CommandReply {
   undo_step: string | null;
   raised?: RaisedDimmer[];
   also?: LookRef[];
+  item?: string;
+  look?: string;
+  kept?: LookRef[];
 }
 
 export interface DimmerSet {
@@ -154,6 +157,61 @@ export interface Undo {
 export interface DimmerRaise {
   look?: string;
   tryon?: boolean;
+  expect?: string;
+}
+
+export interface TryOnLookSet {
+  look?: string;
+  pattern?: string;
+  edit?: string;
+  place?: PlaceSet;
+  settings?: Record<string, unknown>;
+  lifetime?: LifetimeSet;
+}
+
+export interface TryOnChange {
+  item: string;
+  look?: string;
+  pattern?: string;
+  settings?: Record<string, unknown>;
+  place?: PlaceSet;
+  add?: string;
+  lifetime?: LifetimeSet;
+}
+
+export interface TryOnItem {
+  item: string;
+}
+
+export interface TryOnPutOn {
+  only?: boolean;
+  expect?: string;
+}
+
+export interface LooksSave {
+  item?: string;
+  look?: string;
+  replace?: string;
+  name?: string;
+}
+
+export interface LooksRename {
+  look: string;
+  name: string;
+}
+
+export interface LooksDuplicate {
+  look: string;
+  name?: string;
+}
+
+export interface LookID {
+  look: string;
+}
+
+export interface LooksFavorite {
+  look: string;
+  favorite: boolean;
 }
 
 export interface WatchMessage {
@@ -342,6 +400,7 @@ export interface Topics {
   looks?: Library;
   presence?: Presence;
   power?: Power;
+  mine?: Mine;
 }
 
 export interface Change {
@@ -495,6 +554,13 @@ export interface Presence {
 export interface Power {
   looks: LookPower[] | null;
   controllers: ControllerPower[] | null;
+}
+
+export interface Mine {
+  tryon: TryOn | null;
+  undo: string | null;
+  undo_step: string | null;
+  conflict: Conflict | null;
 }
 
 export interface Source {
@@ -666,6 +732,7 @@ export interface LibraryLook {
   shadows?: boolean;
   travel: string;
   thumb: string;
+  original_changed?: boolean;
 }
 
 export interface ScreenInfo {
@@ -689,6 +756,22 @@ export interface ControllerPower {
   controller: string;
   scale: number;
   at_limit: number[] | null;
+}
+
+export interface TryOn {
+  version: string;
+  looks: TryOnLook[] | null;
+  dark: RaisedDimmer[] | null;
+  also: LookRef[] | null;
+  over: LookRef[] | null;
+  too_many?: string;
+}
+
+export interface Conflict {
+  look: string;
+  name: string;
+  by: Source;
+  at: string;
 }
 
 export interface Bound {
@@ -778,6 +861,19 @@ export interface Held {
   by: PowerLimit[] | null;
   reason: 'supply' | 'output';
   text: string;
+}
+
+export interface TryOnLook {
+  item: string;
+  edit?: string;
+  name: string;
+  look: string;
+  pattern: string;
+  place: Where;
+  settings: Record<string, unknown> | null;
+  brightness: number;
+  lifetime: LifetimeSet | null;
+  gone?: boolean;
 }
 
 export interface PlaceRef {
