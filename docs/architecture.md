@@ -914,14 +914,34 @@ Numbered by slice, so slices built side by side never collide.
       clean. On the GPU every page is measured in a browser of its own.
       Rows: `midAnimation`, `midTransition`, `repainted`, `layeredOver`,
       `cleanGallery`.
-  19. Text wholly clipped away by an ancestor's overflow (a chip scrolled
-      out of its row) is not on screen, and is treated exactly as text
-      scrolled out of the window: not measured, not a finding, and not
-      counted as a passed reading. Text partly inside the clip is
-      measured on the part that shows. An absolutely positioned box
-      escapes the clips inside its containing block, and a fixed one
-      escapes them all, as the browser draws them. Rows:
-      `scrollerHidden`, `scrollerShown`, `scrollerHalf`, `scrollerFine`.
+  19. Text none of whose words is painted is not on screen, and is
+      treated exactly as text scrolled out of the window: not measured,
+      not a finding, and not counted as a passed reading. A fragment of
+      its words (one of its text's client rects) is not painted only
+      when it is wholly outside the window, or when an element that
+      really clips (its own or an ancestor, whose computed overflow on
+      that axis is not visible) leaves none of it inside the clip: the
+      padding box, grown by overflow-clip-margin where the overflow is
+      clip, placed through the transforms from the box the browser
+      reports. A clip that cannot be placed as a rectangle (under a
+      rotation, a skew, a flip or a 3-D transform) is not applied, so a
+      doubt keeps text measured. Inline and table-part boxes, the root,
+      and a body whose overflow goes to the window do not clip; an
+      absolutely positioned box escapes the clips inside its containing
+      block, and a fixed one escapes them all. Text partly painted is
+      measured on the part that shows. Anything else over or near the
+      words (a fixed strip one pixel across) changes nothing here. The
+      two copies of this test, for what is counted and for the pixels
+      read, are the same code (`ui/e2e/sweep/shown.test.mjs`). Each way
+      it is planted has a low-contrast row and a fine one: past a box
+      that does not clip, in a clipping box scaled twice, inside a grown
+      clip, crossed by a fixed strip, partly inside a scroller (all
+      measured), and wholly clipped by a scroller, a scaled box and a
+      grown clip (skipped). Rows: `scrollerHidden`, `scrollerShown`,
+      `scrollerHalf`, `scrollerFine`, `paintedVisibleLow`,
+      `paintedVisibleFine`, `paintedScaledLow`, `paintedScaledFine`,
+      `paintedMarginLow`, `paintedMarginFine`, `overlappedLow`,
+      `overlappedFine`, `unpaintedScaled`, `unpaintedMargin`.
 
   Not in the table, so not guaranteed: a text color the browser gives in
   a form nothing here reads is reported as such (no color has been found
