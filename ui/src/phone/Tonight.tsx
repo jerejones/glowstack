@@ -383,7 +383,7 @@ function Favorites({ looks, onHouse }: { looks: readonly LibraryLook[] | null | 
         <ul className={cx(styles.tiles)}>
           {row.looks.slice(0, 3).map((l) => (
             <li key={l.id}>
-              <Link to={tryOn(l)} className={cx(styles.tile)}>
+              <Link to={tryOn(l)} className={cx(styles.tile)} aria-label={WORDS.tryOnLook(l.name)}>
                 <span className={cx(styles.tileThumb)}>
                   <LookThumb of={{ url: l.thumb }} />
                 </span>
