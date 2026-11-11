@@ -115,7 +115,9 @@ function changes() {
   return out;
 }
 
-let server, base, browser;
+// Pages measured at once, each in a browser of its own, as the sweep holds them (C3.1).
+const LANES = 8;
+let server, base, browsers = [];
 before(async () => {
   if (skip) return;
   server = http.createServer((req, res) => {
@@ -126,10 +128,10 @@ before(async () => {
   });
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
   base = `http://127.0.0.1:${server.address().port}`;
-  browser = await chrome(pw);
+  browsers = await Promise.all(Array.from({ length: LANES }, () => chrome(pw, { log: () => {} })));
 });
 after(async () => {
-  await browser?.close();
+  await Promise.all(browsers.map((b) => b.close()));
   await new Promise((ok) => (server ? server.close(ok) : ok()));
 });
 
@@ -139,7 +141,7 @@ const SCREENS = [
 ];
 
 /** measure loads one case at one width and measures it with and without reduced motion, as the sweep would; returns one result per setting. */
-async function measure(path, w) {
+async function measure(browser, path, w) {
   const ctx = await browser.newContext({ viewport: { width: w.width, height: w.height }, hasTouch: w.touch, isMobile: w.touch });
   const p = await ctx.newPage();
   try {
@@ -163,27 +165,34 @@ async function measure(path, w) {
 test('measuring contrast changes no transition or animation, and reads each as it stands', { skip, timeout: 10 * 60_000 }, async () => {
   const problems = [];
   let low = 0, fine = 0;
-  for (const r of ROUTES) {
-    for (const w of SCREENS) {
-      for (const m of await measure(r.path, w)) {
-        const at = `${r.name}, at ${w.width} ${m.motion === 'reduce' ? 'with reduced motion' : 'with motion'}`;
-        if (m.changed.length) problems.push(`${at}: measuring changed the page: ${m.changed.join('; ')}`);
-        const words = m.low.filter((x) => x.text.startsWith('Words'));
-        if (r.name === 'transition of the words\' color') {
-          if (!m.moving) problems.push(`${at}: not reported incomplete`);
-          if (!m.states.some((s) => s.kind === 'CSSTransition' && s.state === 'running')) problems.push(`${at}: the transition was not running when measured`);
-          continue;
-        }
-        if (m.moving || m.inconsistent.length) problems.push(`${at}: not read (${m.moving ? 'moving' : 'inconsistent'})`);
-        // The reduced-motion case is light only where reduced motion stops its animation.
-        const isLow = r.name.endsWith(': low') && (!r.name.startsWith('animation that reduced motion stops') || m.motion === 'reduce');
-        if (isLow) {
-          low++;
-          if (!words.some((x) => x.from === 'pixels')) problems.push(`${at}: low contrast not reported from the pixels (${JSON.stringify(m.low)})`);
-        } else {
-          fine++;
-          if (m.low.length) problems.push(`${at}: reported, but reads well: ${JSON.stringify(m.low)}`);
-        }
+  const jobs = ROUTES.flatMap((r) => SCREENS.map((w) => ({ r, w })));
+  const results = new Array(jobs.length);
+  let next = 0;
+  await Promise.all(browsers.map(async (b) => {
+    while (next < jobs.length) {
+      const i = next++;
+      results[i] = await measure(b, jobs[i].r.path, jobs[i].w);
+    }
+  }));
+  for (const [i, { r, w }] of jobs.entries()) {
+    for (const m of results[i]) {
+      const at = `${r.name}, at ${w.width} ${m.motion === 'reduce' ? 'with reduced motion' : 'with motion'}`;
+      if (m.changed.length) problems.push(`${at}: measuring changed the page: ${m.changed.join('; ')}`);
+      const words = m.low.filter((x) => x.text.startsWith('Words'));
+      if (r.name === 'transition of the words\' color') {
+        if (!m.moving) problems.push(`${at}: not reported incomplete`);
+        if (!m.states.some((s) => s.kind === 'CSSTransition' && s.state === 'running')) problems.push(`${at}: the transition was not running when measured`);
+        continue;
+      }
+      if (m.moving || m.inconsistent.length) problems.push(`${at}: not read (${m.moving ? 'moving' : 'inconsistent'})`);
+      // The reduced-motion case is light only where reduced motion stops its animation.
+      const isLow = r.name.endsWith(': low') && (!r.name.startsWith('animation that reduced motion stops') || m.motion === 'reduce');
+      if (isLow) {
+        low++;
+        if (!words.some((x) => x.from === 'pixels')) problems.push(`${at}: low contrast not reported from the pixels (${JSON.stringify(m.low)})`);
+      } else {
+        fine++;
+        if (m.low.length) problems.push(`${at}: reported, but reads well: ${JSON.stringify(m.low)}`);
       }
     }
   }
