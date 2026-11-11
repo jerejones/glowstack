@@ -5,6 +5,7 @@
 package uiapi
 
 import (
+	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -36,19 +37,22 @@ func TestCalibrationIsIdleUntilStartedAndLightsOnlyItsStrip(t *testing.T) {
 	r.push("everything", "#ff8000")
 	sc := r.screen("")
 	sc.do("dimmer.set", "", map[string]any{"zone": "", "level": 0}).must(t)
-	if first := sc.c.first(); first.Topics.Calibration != nil {
+	// The topic goes only to a screen that watches it.
+	h := mounted[r.a].hub
+	if b := h.message(&sent{topics: map[string]uint64{}}, allTopics, 1, &firstInfo{"x", "s"}); strings.Contains(string(b), `"calibration":{`) {
 		t.Errorf("the calibration topic went to a screen that didn't ask for it")
 	}
-	if err := sc.c.send(WatchMessage{Type: "watch", Topics: []string{topicCalibration}}); err != nil {
-		t.Fatal(err)
-	}
-	session := func() (s calibrate.State, ok bool) {
-		for i := len(sc.c.states) - 1; i >= 0; i-- {
-			if c := sc.c.states[i].msg.Topics.Calibration; c != nil {
-				return c.Session, true
-			}
+	session := func() (calibrate.State, bool) {
+		var m struct {
+			Topics struct {
+				Calibration *CalibrationTopic `json:"calibration"`
+			} `json:"topics"`
 		}
-		return s, false
+		b := h.message(&sent{topics: map[string]uint64{}}, []string{topicCalibration}, 1, &firstInfo{"x", "s"})
+		if err := json.Unmarshal(b, &m); err != nil || m.Topics.Calibration == nil {
+			return calibrate.State{}, false
+		}
+		return m.Topics.Calibration.Session, true
 	}
 	sc.c.until(5*time.Second, "the calibration topic", func() bool { _, ok := session(); return ok })
 

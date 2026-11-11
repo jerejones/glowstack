@@ -35,7 +35,7 @@ type WalkStep struct {
 	Corner int    `json:"corner,omitempty"`
 	Light  int    `json:"light,omitempty"`
 	// Skipped is how many times it was skipped.
-	Skipped int    `json:"skipped,omitempty"`
+	Skipped int       `json:"skipped,omitempty"`
 	At      *Position `json:"at,omitempty"`
 	// Next is the way to the next step of the walk.
 	Next *Leg `json:"next,omitempty"`

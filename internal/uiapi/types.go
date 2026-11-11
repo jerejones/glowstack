@@ -454,8 +454,6 @@ type Topics struct {
 	Looks    *Library    `json:"looks,omitempty"`
 	Presence *Presence   `json:"presence,omitempty"`
 	Power    *Power      `json:"power,omitempty"`
-	// Calibration is sent only to a screen that watches it.
-	Calibration *CalibrationTopic `json:"calibration,omitempty"`
 }
 
 // Change is one change someone made: to the house, a dimmer or the
@@ -974,7 +972,9 @@ type AckMessage struct {
 	Frame uint32 `json:"frame"`
 }
 
-// CalibrationTopic is the calibration topic (slice E6): the one
+// CalibrationTopic is the calibration topic (slice E6), under the name
+// "calibration" in a state message's topics (it is not a field of Topics
+// until a screen of the front end watches it): the one
 // calibration session every screen shares, sent to the screens that watch
 // it (it is not watched unless asked for). Practice is the server's
 // practice mode, in which a confirm saves nothing. The session's commands
