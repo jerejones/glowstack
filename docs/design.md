@@ -2158,6 +2158,46 @@ A view's path names it: `wiring`, `travel`, `stretch`, `measured`,
   If the house does not answer, the screen says "We couldn't confirm …
   Checking…", then the truth, and "Try again" only when it did not go on.
 
+### The studio (the desk)
+
+The same house and the same looks as the phone, laid out for a desk, a
+pointer and a keyboard.
+
+- **Looks** on the left: chips, then every look with its colors, its name
+  and one line ("On the house now" for a look that is). Click a look to
+  try it on; drag one onto the house to try it on the place it was
+  dropped on (the smallest named place holding that strip).
+- **The house** gets the room. From 1280 px its key and the count of
+  strips lit sit over its top right corner; narrower, on one line under
+  it. The count is measured from what is drawn: "24 of 71 strips lit ·
+  11,976 of 27,711 lights".
+- **The stack** along the bottom: one column per place, under its zone,
+  one row per look, newest on top, and the result row. A cell is lit,
+  covered by a newer look (faded), hatched where the place is not wired
+  yet, or half a cell for part of a place; a see-through look is a thin
+  band; a thin line joins a bar across a place it skips. The key names
+  only the marks shown. The columns scroll sideways under the names,
+  with "N more" at an edge that moves one zone along. Hovering a column
+  lights that place on the house; hovering a strip on the house marks
+  its column. Click a row to choose it: its settings open on the right.
+- **Trying on** is this screen's own: the cool frame and "Trying on ·
+  this screen only" on the house, the look under its own heading in the
+  stack, and "After you put it on" as the result row. The settings panel
+  opens on the right (Looks gives way): the sentence ("Put Quiet blue on
+  Everything for until I take it off"), the brightness strip, then every
+  setting; a setting that opens a list opens it in the panel. An edit to
+  a look that is on is tried on first and shows in its own row, in the
+  cool color, with "This screen only · Enter puts it on the house · Esc
+  drops it"; Put on applies it without changing its order. **Put on the
+  house** (Enter) and **Discard** (Escape) end the panel.
+- **Keys**: Enter puts on what is waiting where it has no other job;
+  Ctrl Enter from anywhere; Ctrl Z is Undo (in a text field it takes
+  back typing); Escape closes the innermost thing; Space held on the
+  house shows what is on now. "Hold to see what's on now" does the same
+  with the pointer, and shows the Space key only where Space does that.
+- A phone turned sideways keeps the phone; a window 900 px and wider
+  that is not a phone gets the studio.
+
 ### Loading
 
 A screen loads as its own shapes in gray: cards, tiles, rows and the

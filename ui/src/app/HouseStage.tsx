@@ -414,7 +414,10 @@ export function HouseStage({ shell, show = 'house', className, highlight = null,
     h.resize();
     h.setStrips(store.getSnapshot().topics.strips?.strips ?? null);
     const last = feed.last();
-    if (last && linkRef.current === 'live') drawFrame(h, last.frame.rgb, last.watching.ranges ?? [], last.watching.gen);
+    if (last && linkRef.current === 'live' && drawFrame(h, last.frame.rgb, last.watching.ranges ?? [], last.watching.gen)) {
+      // A still house sends no frame again: the one shown now is the one to read.
+      frameRef.current?.(last.frame.rgb, last.watching.ranges ?? [], view.site);
+    }
     onScreen.current = view;
   }, [view]);
 

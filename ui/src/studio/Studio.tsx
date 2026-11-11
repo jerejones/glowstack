@@ -36,6 +36,7 @@ import { forget, putOn, putting as puttingNow, usePutting, useShownTryOn } from 
 import { navigate } from '../app/router.ts';
 import { pathTo, type Match } from '../app/routes.ts';
 import { Heading } from '../app/Screens.tsx';
+import { Shape } from '../app/Shape.tsx';
 import { useSeed } from '../app/useSeed.ts';
 import { useSite } from '../app/useSite.ts';
 import { HoldChip } from '../kit/HoldChip.tsx';
@@ -204,6 +205,16 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const panelOpen = subject !== null && site !== null;
   const heading = waiting ? WORDS.tryingOnHere : title;
 
+  // Loading: the studio's own shape in gray (the kit's shapes, as the phone's screens load), until the house and the site have come.
+  if (house === undefined || mine === undefined || site === null) {
+    return (
+      <div className={styles.studio} data-studio data-loading>
+        <Heading className={styles.hide}>{heading}</Heading>
+        <Shape kind="studio" />
+      </div>
+    );
+  }
+
   return (
     <div className={styles.studio} data-studio data-trying={waiting || undefined} data-side={panelOpen ? 'settings' : 'looks'}>
       <Heading className={styles.hide}>{heading}</Heading>
@@ -251,7 +262,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
           </div>
         )}
       </div>
-      {model && mine !== undefined && (
+      {model && (
         <Stack model={model} chosen={chosenID} hot={hot} onHot={onHot} onChoose={onChoose} />
       )}
     </div>

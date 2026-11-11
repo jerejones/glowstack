@@ -111,28 +111,34 @@
   white-space: nowrap;
 }
 
-/* The narrow arrangement: the title loses its sentence; the key wraps under it while Dimmers stays on the first line. */
+/* The narrow arrangement: the title loses its sentence. */
 @media (max-width: 1279.98px) {
-  .title {
-    flex-wrap: wrap;
-  }
-
   .explain {
     display: none;
   }
 
   .grow {
     flex: 1 1 0;
-    order: 1;
   }
+}
 
-  .dimmers {
-    order: 2;
-  }
+/* The key does not fit beside the title: it takes a line of its own under it, and Dimmers stays on the first line. */
+.title[data-wrap-key] {
+  flex-wrap: wrap;
+}
 
-  .key {
-    order: 3;
-  }
+.title[data-wrap-key] .grow {
+  flex: 1 1 0;
+}
+
+.title[data-wrap-key] .key {
+  order: 3;
+  flex: 1 0 100%;
+  justify-content: flex-start;
+}
+
+.title[data-wrap-key] .dimmers {
+  order: 2;
 }
 
 .frame {

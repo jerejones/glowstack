@@ -2611,6 +2611,72 @@ Numbered by slice, so slices built side by side never collide.
     and that the house holds exactly that or nothing new, read from the
     server.
 
+- **WP8.1. The studio is one screen, laid out to the window.** At a desk
+  every route the studio shows (`/`, `/try`, `/look/{id}` and its
+  settings, `/looks`, and until their slices `/place/…`, `/dimmers`,
+  `/device`, `/why/…`) is the same screen in another state, so moving
+  between them keeps the keyboard where it is. The desktop shell is the
+  window's height (at least 520 px, below which the page scrolls): the
+  top bar, the state bars under it (Reconnecting, Practice mode), then
+  the studio. The house keeps at least 240 px; the stack takes what it
+  needs up to the rest and its rows scroll between the place names and
+  the result row. With the settings panel open the band above the stack
+  keeps half the studio, so a long stack does not leave the panel no
+  room (the design gives the panel no floor; this is the build's).
+- **WP8.2. What the phone and the studio share is in `app/`.** The
+  try-on's state and commands (`putting.ts`, `edits.ts`, `lock.ts`,
+  `useSeed.ts`, `useBrightness.ts`), its sentence and words (`tryon.ts`,
+  `tryWords.ts`), Looks' filters (`looks.ts`), the list of places
+  (`places.ts`), Tonight's figures (`tonight.ts`), `useSite`, `later()`,
+  Undo (`UndoButton.tsx`, which the studio's Ctrl Z presses) and one
+  setting's editor (`SettingEditor.tsx`, the phone's setting screen and
+  the studio's panel). The shells differ; the meaning does not.
+- **WP8.3. At a desk an edit is tried on first** (`studio/useTryEdit.ts`).
+  The panel's look is the chosen row's (`/look/{id}`) or the newest look
+  tried on. A change to a look that is on starts its edit in this
+  screen's try-on (`tryon.start`, or `tryon.add` when something is
+  already tried on) and every later change changes that edit; changes go
+  one at a time, merged while one is in flight (`studio/editQueue.ts`),
+  and are tracked with the try-on's other changes, so Put on waits for
+  them and then names the try-on's version (decision 19). Nothing in the
+  panel reaches the house but Put on and the amber line's raise. The
+  server says a try-on's `values` and `pitch` as it says a look's on the
+  house, so the panel shows every setting.
+- **WP8.4. Keys: one dispatcher, one table** (`studio/keys.ts`,
+  `studio/useKeys.ts`; the build's decisions, section 4). Enter puts on
+  what is waiting only where it has no other job (a slider, the house,
+  no control); Ctrl Enter from anywhere but an open menu or dialog; Ctrl
+  Z presses Undo except in a text field; Escape closes the innermost
+  thing (a hold, an open setting, then everything waiting, then the
+  chosen row); Space held shows what is on now from the house or no
+  control. A key pressed while a change to the try-on is unanswered
+  waits for the answers and then puts on what the screen shows. The
+  table is tested cell by cell for the six rules (`keys.test.ts`) and
+  with real key events (`e2e/studio.test.mjs`).
+- **WP8.5. A pointer that starts a try-on gives the keyboard to Put on.**
+  A click on a look (or a look dropped on the house) starts the try-on
+  and, once it is in the panel, focuses Put on the house, so "click it,
+  Enter" presses that button. Space there presses it too (rule 2), so
+  the hold chip shows no Space key cap then (rule 4); the cap shows only
+  with the keyboard on the house or on no control.
+- **WP8.6. The stack's model is pure** (`studio/stack.ts`). Columns are
+  the site document's: each zone's own, a place across zones under each,
+  then the columns in no zone. A look on the house has the server's cells
+  and its measured `covered`; a look being tried on has its cells worked
+  out from its lights. While something is tried on the result row is
+  "After you put it on", worked out from the rows' places (which look
+  covers which place: structure, not light); otherwise "The house
+  shows" follows the measure. The lit count under the house is
+  measured from the frames (`studio/lit.ts`): a light counts only on a
+  strip that can light.
+- **WP8.7. A phone on its side is still a phone** (decision 6,
+  `app/shell.ts`): a touch device whose shorter side is under 600 px
+  keeps the phone shell at any rotation.
+- **WP8.8. The first load.** The merge of WP3 and WP5 went over the
+  200 kB budget before any studio code; the phone's sheet frame and its
+  try-on bar now load after first paint (both preloaded when idle, as
+  `later()` does), and the studio's code is lazy from the shell down.
+
 ### Output-relative indices
 
 62. **Nothing on disk is a controller index.** Outputs are numbered as in

@@ -137,6 +137,27 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot }
   const dimmers = useTopic('dimmers');
   const scroller = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ before: 0, after: 0, below: false });
+  // The key wraps to a line of its own under the title when it does not fit beside it; Dimmers stays on the first line.
+  const titleRef = useRef<HTMLElement>(null);
+  const [wrapKey, setWrapKey] = useState(false);
+  useLayoutEffect(() => {
+    const el = titleRef.current;
+    if (!el) return;
+    const fit = () => {
+      const key = el.querySelector('[data-stack-key]');
+      const gap = 12;
+      const entries = key ? [...key.children].reduce((n, c) => n + (c as HTMLElement).offsetWidth, 0) + 16 * Math.max(0, key.children.length - 1) : 0;
+      const others = [...el.children].filter((c) => c !== key && !c.hasAttribute('data-grow') && (c as HTMLElement).offsetParent !== null && getComputedStyle(c).display !== 'none');
+      const fixed = others.reduce((n, c) => n + (c.hasAttribute('data-shrinks') ? 220 : (c as HTMLElement).offsetWidth), 0) + gap * others.length;
+      const style = getComputedStyle(el);
+      const room = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      setWrapKey(entries + fixed > room);
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [key.join(',')]);
   const colors = useColors(useMemo(() => [...rows.map((r) => r.picture), ...result.flatMap((r) => (r.picture ? [r.picture] : []))], [rows, result]));
   const colorOfRow = new Map(rows.map((r) => [r.key, colorsOf(colors, r.picture)]));
 
@@ -213,14 +234,16 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot }
 
   return (
     <section className={styles.stack} aria-labelledby="stack-title" data-stack data-trying={trying || undefined}>
-      <header className={styles.title}>
+      <header ref={titleRef} className={styles.title} data-wrap-key={wrapKey || undefined}>
         <h2 id="stack-title" className={cx(text.cap, styles.heading)}>
           {title}
         </h2>
-        <p className={cx(text.m, styles.explain)}>{line}</p>
-        <span className={styles.grow} />
+        <p className={cx(text.m, styles.explain)} data-shrinks>
+          {line}
+        </p>
+        <span className={styles.grow} data-grow />
         {key.length > 0 && (
-          <ul className={styles.key} aria-label={WORDS.key}>
+          <ul className={styles.key} aria-label={WORDS.key} data-stack-key>
             {key.map((k) => (
               <li key={k} className={cx(text.m, styles.keyEntry)} data-key={k}>
                 <KeySwatch mark={k} />
