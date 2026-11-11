@@ -594,6 +594,39 @@ Besides areas.yaml's areas, every layer target can also be an implicit
 area: `run:<id>`, `controller:<id>`, or `all` for every pixel on a run. An
 areas.yaml area with the same id wins.
 
+#### Places kept by the app
+
+Which lights make a place, and its zone, are areas.yaml's. How the
+interface names, orders and groups them is kept by the app in the data
+folder's `places.yaml`, written by the `place.*` commands (slice E7):
+
+```yaml
+schema: 1
+names:                       # by place id; a zone by its own area's id
+  yard: Back garden
+  run:fence-west: Gate side  # a strip's own place
+  group:way-in: Way in
+order:                       # by kind; an id not listed keeps the config's order
+  zones: [east, west]        # zone ids
+  places: [yard, shed]       # places among their zone's places
+  groups: [group:way-in]
+groups:                      # places used together, made in the app
+  - id: group:way-in
+    places: [porch-steps, awning-west]   # a zone's place means the whole zone
+columns: [shed-and-yard]     # optional, by hand: places taken first as the stack's columns
+```
+
+With no file, or an empty one, everything reads as before. The overlay
+never changes which lights a place has, so the stack, the outputs and the
+WLED devices (their names and segments) are untouched; the home-automation
+system keeps its own names. A group is a place for the interface: a
+command that names it puts the look on the group's places, so a look that
+is on keeps its places when the group changes, and its place is said as
+the group while they are exactly the group's. A place in areas.yaml that
+is exactly two or more of the stack's columns is a group from the config,
+listed with them and renamed here but changed only in areas.yaml. An id
+that no longer names a place is skipped.
+
 ### Mappings
 
 A mapping gives every pixel in its domain one or more coordinates. Coordinates
@@ -2069,6 +2102,39 @@ wrapper and the same per-controller object under each entry's `health`:
 Health history lasts for the monitor's lifetime and resets when its endpoint
 changes. DDP counters last for the sender's lifetime; a reload that rebuilds
 the selected targets resets them. Disabling output does not poll controllers.
+
+### Health in the interface
+
+The new UI's `health` topic (slice E5) reads the same checks and counters,
+plus the frame loop and the power stage, and asks nothing more of any
+controller. Each controller the config has (the `unassigned-…` stand-ins
+are one line for their strips, never a controller) is in one of four
+states:
+
+| State | When |
+|---|---|
+| lighting | it answers, and frames go to a working strip of it |
+| idle | it answers, and nothing of Glowstack's lights through it |
+| powered off | it does not answer, and no strip of it is recorded as working, or it is marked as expected to be off |
+| not answering | it does not answer, and it has a working strip |
+
+A controller not yet checked, or not checked because `--output` leaves it
+out, reads by what Glowstack sends it, with `answers: null`. Rebooted, not
+sent to and "expected to be off" while answering are notes on a state.
+
+Not answering is never dark. A board whose checks fail may still be
+showing frames, holding its last one or running its own fallback, so its
+lights' state is unknown, and its last figures from when it answered are
+kept with their time. The "expected to be off" mark
+(`controller.mark_off`, kept in the data folder's `expected-off.json`) is
+a note someone made: it switches nothing, sends nothing, and is offered
+only where it changes the answer (a controller that is not answering, or
+one that carries it).
+
+Needs-you cards are a controller with a working strip that stopped
+answering, a supply holding its lights back, lights calibration recorded
+as out, and a controller whose settings are not what Glowstack needs. With
+nothing wrong there are none.
 
 ## Runtime components
 

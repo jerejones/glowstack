@@ -1918,6 +1918,119 @@ power step of the light path. It is the `power` topic, built in
   stack, engine, compositor, observers and output stage): the operation
   to compare when a change touches the render path.
 
+### Health (slice E5)
+
+The `health` topic, built in `internal/uiapi/health.go`: what needs the
+owner, each controller's state, frames, power against the limits and the
+strips by condition. `docs/design.md`, "Health in the interface", has the
+states.
+
+- **E5.1. Only a screen that asks gets it.** `health` is in `allTopics`
+  but not in `defaultTopics`, the set a new socket watches until its
+  `watch` says otherwise, so a screen that never names it is never sent
+  it; the client's `ALL_TOPICS` stays the default set and its test (every
+  field of `Topics`) stays true, because the type is
+  `WorkshopTopics`, beside `Topics` in a state message. It changes about
+  once a second (frame rates), so a command's reply now carries the `v` of
+  the update that published its own effect (`hub.update` returns it):
+  otherwise a health-only version a screen never receives could be what
+  it waits for.
+- **E5.2. Nothing new reaches a controller.** Health reads the
+  controllers' existing read-only checks (`output/health`, through the
+  sink's `HealthReporter`), the DDP counters, the ticker and the power
+  stage. It starts no check, so a controller is checked as often as
+  before (every minute) and a stopped one reads as not answering within
+  that. A controller `--output` leaves out is not checked at all.
+- **E5.3. The rule, and a controller not checked.** Not answering and no
+  working strip, or marked: powered off (`why`). Not answering with a
+  working strip: not answering. Answering: lighting when frames go to a
+  working strip, else idle. A controller not checked yet, or never (left
+  out by `--output`), reads by what Glowstack sends it, with `answers:
+  null` and the note `not_sent` where nothing is sent; it is never an
+  alert, so a start or `--output` makes no false card.
+- **E5.4. Never dark.** Not answering sets `light_unknown`, drops the
+  current figures and gives `last` (power and frames, with the time) from
+  the last sample while it answered. `since` is when the state began, or,
+  for not answering, when it last answered. A test runs a fake whose
+  checks fail while its frames still arrive, and a stopped fake: both are
+  not answering, and nothing in the topic says dark.
+- **E5.5. The mark.** `controller.mark_off {controller, off}` writes
+  `expected-off.json` (data folder, atomic) and records a `mark_off`
+  change; no reload. It is offered (`can_mark`) on a controller that is
+  not answering and on one that carries it, and refused elsewhere
+  (`not_offered`). One undo step. A marked controller that answers keeps
+  its state with the note `expected_off`.
+- **E5.6. Needs.** Not answering, then a supply at its limit (the power
+  stage's need below 0.995 on a controller with a limit), then lights
+  calibration recorded as out (anchors.yaml's `dead`; lights the config
+  files list as dead are known and not a card), then settings a check
+  found wrong. Each names the tile whose detail it opens.
+- **E5.7. Rates.** Once a second the hub calls `health.sample`, which
+  takes frames sent per controller over the second, the minute's late
+  frames and rate (an hour kept, a point a minute), and each answering
+  controller's figures as its last good ones. Rates are whole frames,
+  currents to 10 mA, so the topic is published only when a figure a
+  person reads changes.
+
+### Places kept by the app (slice E7)
+
+The places overlay, `places.yaml` in the data folder (`config.Places`;
+`docs/design.md`, "Places kept by the app"), and the commands that write
+it (`internal/uiapi/place_commands.go`; the document's side is
+`places.go`).
+
+- **E7.1. Over areas.yaml, never instead of it.** It names, orders and
+  groups places; it never changes which lights a place has. So the stack,
+  the outputs and the WLED devices (names and segments) are untouched
+  (`TestARenamedPlaceShowsEverywhere` reads both devices before and
+  after). With no file the document is byte for byte what it was
+  (`TestNoOverlayLoadsUnchanged`). `config.Load` reads it without checking
+  ids against the areas; a reader skips one that no longer names a place.
+- **E7.2. Written as a data config, then reloaded.** A place command runs
+  in the command transaction like any other and stages the new overlay;
+  its deadline is checked with the house's, and after the commit the
+  overlay is written with `App.SetPlaces` (the data-folder config write:
+  atomic, reload, the old file put back if the reload fails) and a
+  `place` change is recorded. The reload raises the generation, so every
+  screen fetches the site document again and reads the new names at once;
+  the geometry's version does not change.
+- **E7.3. Columns, overridden by hand only.** `columns` lists places
+  taken as columns before the rule, each only if it keeps what the
+  document promises: whole strips, holding no zone it touches whole,
+  sharing no strip with one before it. The rest is F3a.2's rule. Ladders
+  go through the columns as before. The Places page has no control for
+  it (the design), so no command writes it.
+- **E7.4. A group is a place in every sentence.** A group made here is
+  `group:<name>`, its places area ids (a zone's place means the whole
+  zone). It is in the document's `places` (with `group`) and `groups`, not
+  a column. A command that names it (`look.change`'s place and `add`,
+  `look.take_off`, `quick_light`) is given its places, so a look on it
+  keeps them when the group changes or goes; `App.PlaceName` says a place
+  that is exactly a group's places as the group. A place from areas.yaml
+  that is exactly two or more columns is a group from the config
+  (`config: true`): renamed and moved here, changed only there. A group
+  must have two places or more, counting a zone as its columns, and is
+  refused when it is exactly the lights of a place already there.
+- **E7.5. The order, by kind.** `order.zones` (zone ids), `order.places`
+  and `order.groups`; a zone's own place can also be a column, so one
+  list could not tell them apart. Listed ids come first in their order;
+  the rest keep the config's. For columns this replaces F3a.2's order
+  (places inside one zone before those that span zones, then first
+  strip) for every column it lists. The zones' order is also the
+  dimmers'.
+- **E7.6. Names.** `App.PlaceWord`, the one naming rule for the history
+  and the `house` topic, reads the overlay first, so a name given here is
+  used everywhere at once; so do the site document, the dimmers and the
+  history's dimmer sentences. A name is 1 to 40 characters; a place, a
+  zone and a group cannot share one, whatever the capitals, or take
+  "Everything"; strips may, and are numbered in the house's order when a
+  name given here is shared. Everything is not renamed. An empty name
+  gives back the config's.
+- **E7.7. Undo.** A place command's step records the ids it touched and
+  the overlay before and after. Undo puts those ids' names and groups,
+  and the order if it changed, back as they were; if someone changed them
+  since, it answers `needs_confirm` first, as for a look.
+
 ## Live map
 
 `internal/mapview`, at `/map/`. The routes are listed in its package doc.
@@ -2154,6 +2267,12 @@ percent, as 0 to 1. New figures are published only when a sample, every
 second, and they lag a drag by about half a second. A screen that starts
 watching `power` gets the current figures at once, as for any topic. A client
 watches it and joins it to `house` by look id.
+
+**7b. The Workshop's `health` topic** (E5.1 to E5.7). Sent only to a
+socket whose watch names it; its type is `WorkshopTopics.health`. Every
+controller the config has, in one of four states, never dark because it
+stopped answering; the needs-you cards; frames; power; strips by
+condition. It changes about once a second.
 
 **8. Time, and what proves the link is live** (`decisions.md`, section
 8, in the records). The only evidence that the link is live is the
