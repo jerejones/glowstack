@@ -28,11 +28,13 @@ import (
 //   - view: the config generation the session holds is compared by value;
 //     its handles (Config, Layout, Mappings, Palettes, Engine) are the
 //     app's, immutable or the app's own machinery, and are checked for
-//     coherence instead: unless a reload is marked, they are the app's
-//     current ones.
+//     coherence instead: unless a reload is marked, all five are the
+//     app's current ones.
 //   - cache: derived from the view and filled lazily by reads, so not
 //     compared by value; checked for freshness instead: whatever it holds
-//     is what would be worked out from the view now.
+//     is what would be worked out from the view now (the walk, the places
+//     along each strip it holds, and the config's own figures, by value
+//     against a fresh load, nil only when that load fails).
 //   - excluded: not session state: the app handle, the clock function,
 //     the locks, the listeners, the run loop's flag, and the per-call
 //     bookkeeping each call resets (checked, wrote, keep).
@@ -183,7 +185,8 @@ func (f *fixture) audit() []string {
 	if !m.reloaded.Load() {
 		if m.view.Gen != cur.Gen {
 			bad = append(bad, fmt.Sprintf("the session holds generation %d, the app %d, with no reload marked", m.view.Gen, cur.Gen))
-		} else if m.view.Config != cur.Config || m.view.Layout != cur.Layout || m.view.Engine != cur.Engine {
+		} else if m.view.Config != cur.Config || m.view.Layout != cur.Layout || m.view.Engine != cur.Engine ||
+			m.view.Mappings != cur.Mappings || m.view.Palettes != cur.Palettes {
 			bad = append(bad, "the session's view is not the app's at the same generation")
 		}
 		if m.target != nil && m.plan != nil {
@@ -222,8 +225,24 @@ func (f *fixture) audit() []string {
 			bad = append(bad, "the cached places along "+run+" are stale")
 		}
 	}
-	if m.cache.base != nil && m.cache.base.Dir != m.view.Config.Dir {
-		bad = append(bad, "the cached config's figures are another config's")
+	if m.cache.tried {
+		// The config's own figures, loaded once: what a fresh load of the
+		// view's config folder gives, by value; nil only when that load
+		// fails.
+		fresh, err := config.Load(m.view.Config.Dir, "")
+		switch {
+		case err != nil && m.cache.base != nil:
+			bad = append(bad, "the config's figures are cached though they can't be loaded")
+		case err == nil && m.cache.base == nil:
+			bad = append(bad, "the config's figures loaded, but the cache lost them")
+		case err == nil:
+			var have, want strings.Builder
+			deep(&have, reflect.ValueOf(m.cache.base), map[uintptr]bool{})
+			deep(&want, reflect.ValueOf(fresh), map[uintptr]bool{})
+			if have.String() != want.String() {
+				bad = append(bad, "the cached config's figures are stale")
+			}
+		}
 	}
 	return bad
 }
@@ -286,6 +305,18 @@ func TestTheAuditSeesEveryRetainedField(t *testing.T) {
 		"view.Config, another at the same generation": func(f *fixture) {
 			cfg := *f.m.view.Config
 			f.m.view.Config = &cfg
+		},
+		"view.Mappings, another at the same generation": func(f *fixture) { f.m.view.Mappings = nil },
+		"view.Palettes, another at the same generation": func(f *fixture) { f.m.view.Palettes = nil },
+		"cache.base, a wrong gap length in the same folder": func(f *fixture) {
+			f.m.configGap("gate-w", "gate-e", 0) // load it
+			for i := range f.m.cache.base.Layout.Edges {
+				f.m.cache.base.Layout.Edges[i].Length.Value = 8.2
+			}
+		},
+		"cache.base lost after a load that worked": func(f *fixture) {
+			f.m.configGap("gate-w", "gate-e", 0)
+			f.m.cache.base = nil
 		},
 		"cache.areas stale": func(f *fixture) {
 			for run, a := range f.m.cache.areas {
