@@ -194,6 +194,7 @@ func largeReplay(t *testing.T) []string {
 // frames drawn when every edit rebuilt the layer.
 func TestLargeReplayDrawsAsBefore(t *testing.T) {
 	long(t)
+	t.Parallel()
 	if runtime.GOARCH != "amd64" {
 		t.Skip("the hashes are amd64's: other architectures may fuse multiply-adds")
 	}
