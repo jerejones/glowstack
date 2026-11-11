@@ -120,11 +120,12 @@ func (u *ui) whyStripIn(g *genData, h House, paths []lookPath, si int) (Why, boo
 		in.lights = append(in.lights, p)
 	}
 	in.at = make([]uint8, len(in.lights))
-	// Each light is read from the measurement (claim/record.go): it is lit when
-	// some sample of the window drew it lit with the stack as it is now;
+	// Each light is read from the record (claim/record.go): it is lit when
+	// some sample of the house at this version drew it lit;
 	// tops counts, per look, the lights it lit (on a dark light, the
 	// topmost look on it that nothing hid).
-	rec := u.measured.Window(g.view.Gen).Strip(u.app.Stack.List(), in.lights)
+	path := u.pathNow(g)
+	rec := u.measured.Window(g.view.Gen).Strip(path.ver, in.lights)
 	measured := rec.OK()
 	tops := map[int]int{}
 	onLook := func(i int, p int32) (int, bool) { return slices.BinarySearch(paths[i].lights, p) }
@@ -170,7 +171,6 @@ func (u *ui) whyStripIn(g *genData, h House, paths []lookPath, si int) (Why, boo
 			main = i
 		}
 	}
-	path := u.pathNow(g)
 	path.looks = paths
 	res := path.walk(in, false)
 	// The strip's lights lit, dark and not known: the record's claim.

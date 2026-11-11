@@ -2393,17 +2393,12 @@ and on the house: `About` in `house` and `looks`, built by
   `first` is the first step that stops any light. A step that stops some
   is `blocking` with a `cause`, a `title` ("Dimmers: Porch is at 0%") and
   its `fix`: for a dimmer at 0% a `dimmer.raise` for the look (on a strip,
-  the look that shows most of it), with the button's words ("Turn Porch
-  up to 100%") and what it lights, from the same `raiseFor` the
-  command runs. A look is said to be lit by the raise only where a light
-  of its that a dimmer keeps dark now is under no 0% dimmer after it,
-  the look lit it in the measurement, and the light's strip can light
-  (no power limit at 0, its condition working) on a controller that
-  answers and is sent to; a look the raise reaches that stays covered or
-  dark is named as staying dark ("Lights Solid. Porch white stays
-  dark."), one whose only such lights are on a controller that does not
-  answer or is not sent to as not known ("Whether Solid will show is not
-  known: …"); `also_looks` lists only the looks it lights.
+  the look that shows most of it), with words that say exactly what it
+  sets ("Raise Porch to 100%", from the same `raiseFor` the command runs)
+  and which other looks are on the dimmers it raises ("Also on Porch:
+  Hearth glow and Quiet blue."; `also_looks`), never what will light
+  (E3c.4); for a strip not working, an instruction ("Wire …", "Repair
+  …", "Replace …").
   For everything else the fix is words saying what a person has to do. A
   fix is never a power command.
 - **E3c.2. What the house says is what the lights are sent.**
@@ -2434,9 +2429,8 @@ and on the house: `About` in `house` and `looks`, built by
   neither), `showing`, `hidden_by`, the covered cells, the amber line,
   `/why?look`'s `lit`, `unknown` and `dark_strips`; for every strip its
   `lit` and `unknown` lights against the fakes, `dark_strips` and
-  whether a step blocks; and that the dimmer fix names exactly the looks
-  a raise lights more and calls none dark that a stopped controller
-  alone shows. `TestLitIsWhatTheFakesShow` keeps the site's dithering and
+  whether a step blocks; and the dimmer fix as E3c.4 says.
+  `TestLitIsWhatTheFakesShow` keeps the site's dithering and
   power limit and holds lit claims to the fakes' bytes (a light near the
   last step, a house dimmer of 1%, a white base under the white LED on
   an RGB controller, Sparkle). `TestTheCaptureSendsWhatTheStageSent`
@@ -2450,9 +2444,9 @@ and on the house: `About` in `house` and `looks`, built by
   remembered) review 4's, against the fakes. The generated test runs a
   second configuration with one output limited below its idle current,
   and generates dimmer cases with another zone at 0.1% and a low
-  remembered level, where it checks the fix's promise against frames
-  composed at the command's own levels. Its instants and seeds are fixed,
-  so every run draws the same frames.
+  remembered level. Its instants and seeds are fixed, and it reads each
+  fake once the fake has shown as many frames as were sent to it, so
+  every run draws and reads the same frames.
   A look on the house whose lights all stop somewhere has `not_showing`
   in `house`: the first step, its cause and the amber line ("Porch is at
   0%", "hidden under Northern veil", "Gable east south isn't wired yet");
@@ -2519,15 +2513,13 @@ and on the house: `About` in `house` and `looks`, built by
   - **Read as if a dimmer were up.** A light under a dimmer at 0% is read
     with that dimmer, and only that dimmer, at 100%, every other dimmer
     as it is (`App.GainsFor`, the frame loop's own calculation).
-  - **The dimmer fix's promise** is simulated, not read from the old
-    frame (E3c.4).
+  - **The dimmer fix** says what it sets, not what will light (E3c.4).
   - **One definition held.** An attribution counterfactual (a look
     removed, white or black under it, a dimmer read as if up) keeps the
     frame's own power-limit scale; in a real frame a different content
     would change what the limit needs. Where the limit is decided by the
     content, a claim of contribution is exact for the frame as it was
-    limited. A promise of what a command will do is never read this way
-    (E3c.4).
+    limited. Nothing predicts what a command will light (E3c.4).
   - **Cost** (busy large site, medians of five, `BenchmarkFrames`: two
     whole frames through the app). A sample costs the frame loop about
     1.6 ms over its two frames (0.81 ms before E3c.3), and 2.0 MB of
@@ -2537,117 +2529,78 @@ and on the house: `About` in `house` and `looks`, built by
     many lights are also read without the limit). Building `house` costs
     about 0.9 ms, `GET /why` about 0.47 ms.
 
-- **E3c.4. One function is the lights; every claim carries its
-  evidence** (reviews 5 and 6 of WP2).
-  - **`sent`.** `outputPath` (`internal/app/sent.go`) is the output
-    path: the stack's looks resolved, composed with the dimmers' gains
-    and put through the output stage, every transformation and the power
-    limit, into the frames per controller. `RenderFrame` sends what it
-    makes; there is no other way a frame's bytes are made. A `Sim`
-    (`App.NewSim(version)`) runs it on copies made for one promise: an
-    engine, a compositor and a buffer of its own, for the house at one
-    version; it lives only as long as the promise, so nothing of it
-    outlives the snapshot it was made for (review 6, S1). `Sim.Sent`
-    takes the stack and instant, every dimmer's level (none read from
-    the live house), and a copy of the output stage as a sampled frame
-    found it (`output.Capture.Stage`: the limits' smoothed scales, the
-    time of the frame before, the dither error). On a sample's own
-    stack, levels and instant it sends what the frame sent, byte for
-    byte, with dithering and a limit recovering
-    (`TestSentIsWhatTheFrameSent`).
+- **E3c.4. One function is the lights; a claim about light is measured
+  or unknown** (reviews 5 to 7 of WP2; decision 20 of the build).
+  - **`outputPath`** (`internal/app/sent.go`) is the output path: the
+    stack's looks resolved, composed with the dimmers' gains and put
+    through the output stage, every transformation and the power limit,
+    into the frames per controller. `RenderFrame` sends what it makes;
+    there is no other way a frame's bytes are made.
   - **The house's version.** `App.HouseVersion` is the config's
     generation, the stack's version (every change, fades finishing
     included) and the dimmers' (every level set). Each frame records the
-    version it was drawn at, read with the stack and the dimmers it used
+    version it was drawn at, read with the stack and dimmers it used
     (`Stack.FrameVersion`, `Observed.Version`), and so does each sample.
   - **Claims** (`internal/uiapi/claim`). The package holds the record
     and is the only way the UI API says anything about light. The record
-    is what the sampler copied of a sampled frame and the output stage's
-    capture of that very frame (`Snap.Attach` takes only a capture a
-    stage kept, of that frame's number and layout), measured light by
-    light (`Sample`, `Window`, `LookRecord`, `StripRecord`; formerly
-    `uiapi/measure.go`). Only the package makes them; their fields are
-    unexported, and a zero or forged one holds nothing. Every claim is
-    made by a constructor that takes its evidence and works the facts
-    out itself:
-    - `Measured(entry, version, reasons)` takes a record's entry for a
-      look or a strip and reads, from the samples drawn at that version,
-      which lights were sent lit (for a look, which it lit); a light on
-      an unreachable controller or a strip not working is not known for
-      that reason. `MeasuredPower(window, version, lights)` reads the
-      limit's scales and what it made black.
-    - `Simulated(sim, window, stack, levels)` takes a `Sim` and the
-      samples that drew exactly that stack, runs `Sent` with the
-      command's levels, and `Promise.Look` reads what each look would
-      light, running `Sent` again without the look where that matters.
-      A look lights a light the raise affects when taking it off changes
-      the bytes and the bytes are lit.
-    - `Unknown`, `UnknownPower` and `NoPromise` take a reason: no sample
-      yet, the house changed since it was measured, not answering, not
-      sent to, a strip not working, an effect that keeps state (Sparkle:
-      a copy started afresh does not have what it drew before).
+    is what the sampler copied of a sampled frame together with the
+    output stage's capture of that very frame (`Snap.Attach` takes only a
+    capture a stage kept, of that frame's number and layout, and
+    `Store.Add` keeps only a snapshot so attached): measured means a frame
+    the output stage processed is behind it. It is measured light by
+    light (`Sample`, `Window`, `LookRecord`, `StripRecord`); only the
+    package makes these, their fields are unexported, and a zero or
+    forged one holds nothing. A claim about light is measured or unknown,
+    nothing else: `Measured(entry, version, reasons)` and
+    `MeasuredPower(window, version, lights)` work the facts out from the
+    samples drawn at that version; `Unknown` and `UnknownPower` take a
+    reason (no sample yet, the house changed since it was measured, not
+    answering, not sent to, a strip not working). There are no others.
     The sentences and values about light are made from these: the look
     step ("shows" only for one look with lights the record has lit;
-    otherwise "is on"), what covers a look and what it does that sends
-    no light, `showing`, `hidden_by`, the covered cells, `lit`,
-    `unknown`, `dark_strips`, `unknown_strips`, the power step, the house
-    step, the amber line's light causes and the promise. Without
-    evidence a claim is not known, never a negative; there is no way to
-    turn a promise into a record or the reverse.
-    `TestAClaimNeedsItsEvidence` builds claims from zero and forged
-    records, a forged sample, an empty capture and no simulation, and
-    finds each knows nothing; `TestAClaimCannotBeForged` compiles nine
-    programs in a module inside this one that set a claim's or a
-    record's facts by hand, make a promise from a record, or pass
-    another kind of evidence, and each fails to compile.
-    `TestEveryLightSentenceIsAClaim` is a supplementary lint: no string
-    outside `claim` uses a light word, but for listed exemptions.
-    What remains outside the types is the light path's routing: which
-    step stops each light, from settings (the dimmers, a look's
-    brightness), health and the record's per-light readings, which it
-    can only read.
-  - **A promise holds at a version** (review 6, M1). The light path
-    reads the house's version first, then its stack and dimmers. The
-    promise is worked out from those, on a `Sim` for that version and
-    the samples that drew that very stack; if the house's version moved
-    while it was worked out, nothing is promised. Measured claims read
-    only samples drawn at the current version, so after any change a
-    look or strip reads "not known" (and has no amber line) until the
-    next sample, at most half a second. The fix carries `version`; a
-    `dimmer.raise` naming it is refused as `changed`, raising nothing,
-    if the house has moved (decision 19). A stale promise can be
-    neither shown nor acted on.
-  - **Promises, the power limit and history.** The power limit is worked
-    out afresh for the new demand, so a raise it swallows promises
-    nothing ("Solid stays dark: the last frames measured, sent again
-    with the dimmers turned up, light none of it"). Limiting is instant
-    and recovery only raises the scale, so later frames send at least as
-    much.
-  - **Run the fix.** The generated test runs the first dimmer fix of
-    each case through the command itself, naming its version (569 of
-    1,517 stacks and 191 of 380): the fakes receive, byte for byte, the
-    frames the promise was worked out from and what the oracle sends at
-    those levels. In every other case the top look is changed between
-    the promise and the fix: the fix is refused as `changed` and raises
-    nothing, nothing is promised before a new sample, and after one the
-    fix asked for again does exactly what its new promise says (198 and
-    94 of them). `TestAPromiseHoldsAtItsVersion` keeps review 6's
-    reproductions (white to black, black to white, another look
-    changed over it); `TestTheRaiseIsPromisedThroughTheLimit`,
-    `TestThePowerStepIsTheRecord` and `TestAStripFixIsAnInstruction`
-    review 5's.
-  - **Cost** (busy large site, medians of five). One `Sent` costs
-    5.4 ms and 1.1 MB, the stage's copy included (`BenchmarkSent`). A
-    `/why` reply that shows a dimmer fix calls it 20 times over a full
-    window (`BenchmarkPromise`: one per sample, and one per sample for
-    each of four looks lit), on a `Sim` it makes for that reply (its
-    engine and the looks' layers built afresh), and costs 115 ms and
-    38 MB; it is worked out only when that reply is asked for, never for
-    `house` or on the frame loop. `/why` without a fix costs 1.7 ms
-    (0.5 ms before E3c.4: the claims read the record per light). The
-    frame loop pays for the stage's copy in a sampled frame only: two
-    frames with a sample 11.7 ms against 8.7 ms plain
-    (`BenchmarkFrames`).
+    otherwise "is on"), what covers a look and what it does that sends no
+    light, `showing`, `hidden_by`, the covered cells, `lit`, `unknown`,
+    `dark_strips`, `unknown_strips`, the power step, the house step and
+    the amber line's light causes. What is outside the types is the
+    light path's routing (which step stops each light), from settings,
+    health and the record's per-light readings, which it can only read.
+  - **Only the house as it is.** Every reading uses only samples drawn at
+    the current version: at a start, and after any change until the next
+    sample (at most half a second), a look or strip reads "not known" for
+    that reason (and has no amber line, nor a blocking step), never a
+    value carried from before (`TestMeasuredMeansAFrameBehindIt`).
+  - **A fix says what it sets** (decision 20). The dimmer fix and
+    `dimmer.raise`'s reply name exactly what the press sets ("Raise Porch
+    to 40%") and which other looks are on the dimmers it raises ("Also on
+    Porch: Hearth glow and Quiet blue."), a fact about where they are,
+    never a claim that they will be lit; `also_looks` are those looks.
+    After the press the record says what is lit, and if something is
+    still dark the next blocking step is named the same way. Nothing
+    predicts light: the simulation of the house after a fix (review 5),
+    its copies of the output stage and its versions were removed after
+    review 7 found another way for it to differ from what then happened.
+    The fix carries `version`; a `dimmer.raise` naming it is refused as
+    `changed`, raising nothing, if the house has moved (decision 19).
+  - **Tests.** `TestAClaimNeedsItsEvidence` builds claims from zero and
+    forged records and an empty capture; `TestAClaimCannotBeForged`
+    compiles programs, in a module inside this one, that set a claim's or
+    a record's facts by hand or bring another kind of evidence, and each
+    fails to compile; `TestMeasuredMeansAFrameBehindIt` finds that an
+    observation made up by hand, one with another frame's capture and one
+    with none never enter the record, and that a start and a change read
+    "not known" until the next frame. `TestEveryLightSentenceIsAClaim` is
+    a supplementary lint. The generated test runs the first dimmer fix of
+    each case through the command, naming its version: the fix says
+    exactly what it sets and names only looks on the dimmers it raises,
+    sets exactly that, is refused as `changed` after a look changed (in
+    every other case), and afterwards every strip reads as the fakes
+    show. `TestAfterAFixTheRecordSays` raises the house under a supply
+    limit just above idle (the porch stays dark, the power limit named)
+    and under the site's (lit); `TestAFixHoldsAtItsVersion` keeps review
+    6's edits.
+  - **Cost.** `/why` reads the record per light: 1.7 ms on the busy large
+    site (median of five, `BenchmarkWhy`). The frame loop pays for a
+    sample's copies only in its frame.
 
 ## Live map
 

@@ -3,37 +3,32 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // Package claim is what the UI API knows about the lights, and the only
-// way it says anything about them (reviews 5 and 6 of WP2; decision E3c.4
-// in docs/architecture.md).
+// way it says anything about them (reviews 5 to 7 of WP2; decisions E3c.4
+// in docs/architecture.md and 20 in the build's decisions).
 //
 // It holds the record: what the sampler copied of a sampled frame (Snap)
 // with the output stage's capture of that very frame, measured light by
 // light (Sample, Window, LookRecord, StripRecord; record.go). Only this
-// package makes those, from the frame loop's own observation of a frame;
-// their fields are unexported, and a zero or forged one holds nothing and
-// reads as not measured.
+// package makes those, and only from a frame the output stage processed:
+// a snapshot enters the record only with its frame's capture. Their fields
+// are unexported, and a zero or forged one holds nothing and reads as not
+// measured.
 //
-// Every claim about light is made from evidence, by one of three
-// constructors, each of which takes the evidence itself and works out
-// the facts from it:
-//
-//   - Measured takes a record's entry for some lights (a look's or a
-//     strip's) and reads from it which lights were sent lit;
-//     MeasuredPower reads the power limit's scales and what it made
-//     black;
-//   - Simulated takes a simulation (app.Sim, copies of the output path
-//     for the house at one version) and the record's samples of that
-//     stack, runs it with what a command sets, and reads the promise
-//     from what it would send;
-//   - Unknown, UnknownPower and NoPromise take a reason.
+// A claim about light is measured or unknown, nothing else. Measured and
+// MeasuredPower take the record's entry for some lights, at the house
+// version the answer is for, and work the facts out from the samples drawn
+// at that version; with none, the answer is not known, never a value
+// carried from before. Unknown and UnknownPower take a reason. Nothing
+// here predicts what a change will light: a fix says what it sets
+// (decision 20).
 //
 // The sentences, levels and fields about light (a look "shows", the house
 // step, lit and unknown counts, dark strips, the power step, what a look
-// does that sends no light, what covers it, its showing, the promise) are
-// made here from those values. Without evidence a claim is not known,
-// never a negative. TestAClaimNeedsItsEvidence checks that a claim cannot
-// be built without its evidence; TestEveryLightSentenceIsAClaim (package
-// uiapi) is a supplementary lint that no other string says such things.
+// does that sends no light, what covers it, its showing) are made here
+// from those values. TestAClaimNeedsItsEvidence and
+// TestAClaimCannotBeForged check that a claim cannot be built without its
+// evidence; TestEveryLightSentenceIsAClaim (package uiapi) is a
+// supplementary lint that no other string says such things.
 package claim
 
 import (
@@ -57,11 +52,7 @@ const (
 	NotSent
 	// StripNotWorking: the strip is recorded as not working.
 	StripNotWorking
-	// History: an effect on the light keeps state from frame to frame, so
-	// a copy started afresh does not send what the frame loop would.
-	History
-	// Changed: the house changed since it was last measured, or while a
-	// promise was being worked out.
+	// Changed: the house changed since it was last measured.
 	Changed
 )
 
@@ -74,8 +65,6 @@ func (r Reason) Text() string {
 		return "Glowstack isn't sending to the controller."
 	case StripNotWorking:
 		return "the strip isn't working (above)."
-	case History:
-		return "what its effect draws next depends on what it drew before."
 	case Changed:
 		return "the house has changed since it was last measured."
 	default:
@@ -87,15 +76,15 @@ func (r Reason) Text() string {
 // look lit) or a StripRecord (the lights lit, whichever look). Only this
 // package makes one.
 type Entry interface {
-	entry() (lights []int32, litBy func(k int) bool, use Window, ok bool)
+	entry() (lights []int32, litBy func(k int) bool, use Window, ok, changed bool)
 }
 
-func (r LookRecord) entry() ([]int32, func(int) bool, Window, bool) {
-	return r.lights, func(k int) bool { return r.at[k] == AtLit }, r.use, r.ok
+func (r LookRecord) entry() ([]int32, func(int) bool, Window, bool, bool) {
+	return r.lights, func(k int) bool { return r.at[k] == AtLit }, r.use, r.ok, r.changed
 }
 
-func (r StripRecord) entry() ([]int32, func(int) bool, Window, bool) {
-	return r.lights, func(int) bool { return true }, r.use, r.OK()
+func (r StripRecord) entry() ([]int32, func(int) bool, Window, bool, bool) {
+	return r.lights, func(int) bool { return true }, r.use, r.OK(), r.changed
 }
 
 // Lights is a claim of what some lights did: each lit, dark or not known.
@@ -119,11 +108,14 @@ func Measured(e Entry, ver app.HouseVersion, unknown func(p int32) Reason) Light
 	if e == nil {
 		return Unknown(NoSample, 0)
 	}
-	lights, litBy, use, ok := e.entry()
+	lights, litBy, use, ok, changed := e.entry()
+	if changed {
+		return Unknown(Changed, len(lights))
+	}
 	if !ok || len(use.valid()) == 0 {
 		return Unknown(NoSample, len(lights))
 	}
-	if use = use.at(ver); len(use) == 0 {
+	if use = use.At(ver); len(use) == 0 {
 		return Unknown(Changed, len(lights))
 	}
 	out := Lights{known: true, lit: make([]bool, len(lights)), why: make([]Reason, len(lights)), n: len(lights)}

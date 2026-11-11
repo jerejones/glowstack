@@ -6,6 +6,7 @@ package uiapi
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/stack"
@@ -13,7 +14,9 @@ import (
 
 // dimmer.raise (plan 3.2; plan review 2, B3): one press that raises only
 // the dimmers at 0% that keep a look dark, each to its last level above
-// zero (app.LastLit), else 100%, and says what else that lights. Its first
+// zero (app.LastLit), else 100%, and says what it set and which other looks
+// are on the dimmers it raised (decision 20: where they are, never that
+// they will be lit). Its first
 // form is for a look on the house; its second for this screen's try-on,
 // which a try-on ignores the dimmers to show (decision O2), so it can be
 // raised before Put on. Raising a whole-house dimmer at 0% the same way is
@@ -200,17 +203,70 @@ func dimmerRaise(x *run, a any) (CommandReply, *ErrorDetail) {
 	for _, l := range r.also {
 		out.Also = append(out.Also, LookRef{ID: l.ID, Name: x.u.app.LookName(l), Place: x.u.app.PlaceName(l)})
 	}
-	out.Text = fmt.Sprintf("%s raised %s", x.by.Name(), joinAnd(parts))
-	if len(r.also) > 0 {
-		var also []string
-		for _, l := range out.Also {
-			also = append(also, l.Name+" on "+l.Place)
-		}
-		// They are under the dimmers raised; whether each shows is for the
-		// light path (E3c) to say, so this says only that it is affected.
-		out.Text += ", which also affects " + joinAnd(also)
+	sets, alsoOn, _ := x.u.raiseWords(r)
+	out.Text = fmt.Sprintf("%s raised %s.", x.by.Name(), sets)
+	if alsoOn != "" {
+		// They are on the dimmers raised; whether each shows is for the
+		// light path (E3c) to say from what is then sent.
+		out.Text += " " + alsoOn
 	}
 	return out, nil
+}
+
+// raiseWords says what the raise r sets ("Porch to 40% and the whole
+// house to 100%") and, for each dimmer it raises, which other looks are on
+// it ("Also on Porch: Hearth glow and Quiet blue."; a look named once,
+// under the first dimmer it is on, with its place where that is not the
+// dimmer's), with those looks: a fact about where they are, never a claim
+// that they will be lit (decision 20).
+func (u *ui) raiseWords(r raise) (sets, alsoOn string, refs []LookRef) {
+	refs = []LookRef{}
+	g := u.gens.get(u.app)
+	eng := u.app.Current().Engine
+	pix := make([][]int32, len(r.also))
+	for i := range r.also {
+		pix[i], _ = eng.Pixels(&r.also[i])
+	}
+	var parts, says []string
+	listed := map[string]bool{}
+	for _, ch := range r.changes {
+		parts = append(parts, u.dimmerName(ch.Zone)+" to "+percentText(ch.Level))
+		var on []string
+		for i, l := range r.also {
+			if ch.Zone != "" && !overlap(pix[i], g.lights.zoneLights[ch.Zone]) {
+				continue
+			}
+			if listed[l.ID] {
+				continue // named under the first dimmer it is on
+			}
+			listed[l.ID] = true
+			name, place := u.app.LookName(l), u.app.PlaceName(l)
+			refs = append(refs, LookRef{ID: l.ID, Name: name, Place: place})
+			if place != u.dimmerName(ch.Zone) {
+				name += " on " + place
+			}
+			on = append(on, name)
+		}
+		if len(on) > 0 {
+			says = append(says, "Also on "+u.dimmerName(ch.Zone)+": "+joinAnd(on)+".")
+		}
+	}
+	return joinAnd(parts), strings.Join(says, " "), refs
+}
+
+// overlap reports whether two sorted sets of lights share one.
+func overlap(a, b []int32) bool {
+	for i, j := 0, 0; i < len(a) && j < len(b); {
+		switch {
+		case a[i] == b[j]:
+			return true
+		case a[i] < b[j]:
+			i++
+		default:
+			j++
+		}
+	}
+	return false
 }
 
 // tryOnLights is the lights of the session's try-on and its name, and false

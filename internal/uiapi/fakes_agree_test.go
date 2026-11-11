@@ -161,12 +161,7 @@ func (r *rig) measured(n int) {
 	for {
 		added := u.measured.Added()
 		win := u.measured.Window(r.a.Current().Gen)
-		ver, at := r.a.HouseVersion(), 0
-		for _, m := range win.Exact(r.a.Stack.List()) {
-			if m.Version() == ver {
-				at++
-			}
-		}
+		at := len(win.At(r.a.HouseVersion()))
 		if at >= n {
 			return
 		}

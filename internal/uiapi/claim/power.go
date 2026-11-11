@@ -29,7 +29,7 @@ func MeasuredPower(use Window, ver app.HouseVersion, lights []int32) Power {
 	if len(use.valid()) == 0 {
 		return UnknownPower(NoSample, len(lights))
 	}
-	if use = use.at(ver); len(use) == 0 {
+	if use = use.At(ver); len(use) == 0 {
 		return UnknownPower(Changed, len(lights))
 	}
 	var newest *Sample

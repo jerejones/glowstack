@@ -110,10 +110,12 @@ func (s *powerSampler) onFrame(_ clock.Frame, _ *render.Buffer) {
 			// What the stage did to that frame, by its number: what each
 			// light was sent, and the conversion to work out what it would
 			// have been sent otherwise.
-			if c, ok := s.app.Stage().(output.Capturer); ok {
-				p.drawn.Attach(c.Captured())
+			// Only with its frame's capture: a snapshot the stage did not
+			// keep (no capturer, or a capture of another frame) is no
+			// record, and the window keeps what it had.
+			if c, ok := s.app.Stage().(output.Capturer); ok && p.drawn.Attach(c.Captured()) {
+				s.measures.Add(p.drawn)
 			}
-			s.measures.Add(p.drawn)
 		}
 		if s.onSample != nil {
 			s.onSample()
