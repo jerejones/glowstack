@@ -1106,6 +1106,29 @@ glowstack ctl save-preset blue-porch --from-layer p1 --name "Blue porch"
 glowstack ctl rm-preset blue-porch
 ```
 
+**How a look describes itself.** A preset or a show may say how it is
+described to a person, with an optional `describe`: one `line` about how
+it moves, `tags` for mood and occasion, and its `main` settings (at most
+three, by name). Each part is optional, and a part left out is worked out
+from the look's pattern, settings and travel ("Drifts along Front
+sweep"; Calm, Warm; its color and speed). The new UI's `looks.describe`
+saves a description in the data folder (`descriptions.json`), which wins
+over the config's. Whether a look **leaves gaps** (lights it leaves
+transparent, so what is under it shows with blend `over`) is asked of the
+look, from its pattern and settings: Sparkle and Burst always, Chase and a
+show with `overlay` on, a composite unless one of its parts lights every
+light. A look that leaves gaps reads See-through "Mixes with it" unless
+its blend is `replace`; `replace` below full strength mixes too
+(architecture.md, E2.1).
+
+```yaml
+presets:
+  - id: warm-white
+    effect: solid
+    params: { color: "#ff9a40/c0" }
+    describe: { line: Like a lantern, tags: [Calm, Cozy], main: [color] }
+```
+
 ### WLED compatibility
 
 HA's WLED integration speaks in fx ids, palette ids, `sx`/`ix` sliders
