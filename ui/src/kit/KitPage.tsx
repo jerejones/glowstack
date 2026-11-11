@@ -17,7 +17,8 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Button, ButtonRow } from './Button.tsx';
 import { IconButton } from './IconButton.tsx';
-import { Icon, ICON_NAMES, TRAVELS } from './Icon.tsx';
+import { Icon, TRAVELS } from './Icon.tsx';
+import { ICON_NAMES } from './iconShapes.ts';
 import { Sheet, SheetFrame } from './Sheet.tsx';
 import { Slider } from './Slider.tsx';
 import { BrightnessStrip, type RGB } from './BrightnessStrip.tsx';

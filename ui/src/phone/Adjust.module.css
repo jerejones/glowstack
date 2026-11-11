@@ -26,12 +26,17 @@
   cursor: pointer;
 }
 
-.place:hover {
+.place[data-hovered] {
   color: var(--t1);
   background: var(--s2);
 }
 
-.place:focus-visible {
+.place[data-pressed] {
+  background: var(--s3);
+  transform: scale(var(--press-scale));
+}
+
+.place[data-focus-visible] {
   outline: var(--focus-width) solid var(--focus);
   outline-offset: var(--focus-offset);
 }
