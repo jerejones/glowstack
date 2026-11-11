@@ -48,7 +48,8 @@ func Sparkle() *render.Def {
 			{Slider: render.SliderColor0, Param: "color"},
 			{Slider: render.SliderPalette, Param: "palette"},
 		}},
-		New: func() render.Effect { return &sparkle{} },
+		New:  func() render.Effect { return &sparkle{} },
+		Gaps: render.Gaps{Always: true}, // it paints only the sparkles
 	}
 }
 

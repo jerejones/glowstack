@@ -103,6 +103,20 @@ func Composite(id, name string, parts []Part) (*render.Def, error) {
 		}
 		return parts[i].Effect, true
 	}, nil)
+	// The parts start from nothing, so the composite leaves gaps unless a
+	// part at full opacity lights every light: one with blend replace, or
+	// one that leaves no gaps itself (every blend accumulates coverage).
+	d.Gaps = render.Gaps{Func: func(v *render.Values) bool {
+		for _, p := range parts {
+			if v.Fraction(p.Name+".opacity") < 1 {
+				continue
+			}
+			if v.Enum(p.Name+".blend") == render.BlendReplace || !p.Effect.LeavesGaps(v.Sub(p.Name)) {
+				return false
+			}
+		}
+		return true
+	}}
 	d.New = func() render.Effect {
 		c := &composite{parts: parts}
 		for _, p := range parts {
