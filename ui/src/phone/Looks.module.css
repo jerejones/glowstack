@@ -60,8 +60,10 @@
   top: var(--space-4);
 }
 
+/* The row runs to the screen's right edge; the kit's row reaches 6 px past
+ * its box for the focus ring's room, so the box stops 6 px short. */
 .chips {
-  padding: var(--space-12) 0 var(--space-12) var(--space-16);
+  padding: var(--space-12) var(--space-6) var(--space-12) var(--space-16);
 }
 
 .grid {
@@ -71,12 +73,6 @@
   margin: 0;
   padding: 0 var(--space-16);
   list-style: none;
-}
-
-@media (min-width: 600px) {
-  .grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
 }
 
 /* Off screen, a tile is not laid out or painted: 200 looks scroll as lightly as 20. */
@@ -138,7 +134,7 @@
 
 .line {
   display: flex;
-  align-items: baseline;
+  align-items: flex-start;
   gap: var(--space-4);
   margin: 0 var(--space-6);
   color: var(--t2);
@@ -147,7 +143,8 @@
 
 .lineIcon {
   flex: none;
-  align-self: center;
+  align-self: flex-start;
+  margin-top: var(--space-2);
   color: var(--t3);
 }
 
