@@ -33,7 +33,7 @@ import { clearEdits, useEdits } from '../app/edits.ts';
 import { HouseStage, type StageAPI } from '../app/HouseStage.tsx';
 import { useLights } from '../app/LightsGate.tsx';
 import { leave, useLock } from '../app/lock.ts';
-import { forget, putOn, usePutting, useShownTryOn } from '../app/putting.ts';
+import { forget, putOn, putting as puttingNow, usePutting, useShownTryOn } from '../app/putting.ts';
 import { navigate } from '../app/router.ts';
 import { pathTo, type Match } from '../app/routes.ts';
 import { Heading } from '../app/Screens.tsx';
@@ -148,7 +148,15 @@ export default function Studio({ match, title }: { match: Match; title: string }
     }
   });
 
-  const canPutOn = waiting && lights.live && !edits.pending && lock === null && put.kind !== 'putting' && put.kind !== 'checking';
+  // A key can press Put on while a change to the try-on is still unanswered: the press waits for the answers, then puts on what the screen shows then (below).
+  const canPutOn = waiting && lights.live && lock === null && put.kind !== 'putting' && put.kind !== 'checking';
+  const [deferred, setDeferred] = useState(false);
+  useEffect(() => {
+    if (!deferred || edits.pending) return;
+    setDeferred(false);
+    const p = puttingNow();
+    if (shown && lights.live && p.kind !== 'putting' && p.kind !== 'checking') putOn(shown, false);
+  }, [deferred, edits.pending, shown, lights.live]);
   const context = { waiting, canPutOn, sub: st.sub !== null, chosen: chosenID !== null };
 
   const onTry = useCallback(
@@ -185,7 +193,11 @@ export default function Studio({ match, title }: { match: Match; title: string }
   }, [match.route.name]);
 
   useKeys(context, {
-    putOn: () => shown && putOn(shown, false),
+    putOn: () => {
+      if (!shown) return;
+      if (edits.pending) setDeferred(true);
+      else putOn(shown, false);
+    },
     undo: () => void pressUndo(),
     discard,
     closeSub: () => studio.open(null),

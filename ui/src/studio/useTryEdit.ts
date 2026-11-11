@@ -12,9 +12,11 @@
 //     changes that edit (tryon.change). Nothing reaches the house until
 //     Put on.
 //   - Changes go one at a time (editQueue.ts): the first starts the edit,
-//     the ones made meanwhile wait, merged, and change it. While a slider
-//     is dragged no more than 30 a second go (paced.ts); its end goes at
-//     once.
+//     the ones made meanwhile wait, merged, and change it. So a drag sends
+//     no faster than the server answers, and its last value always goes.
+//     (A try-on reaches no lights, so the phone's pacing for the house,
+//     paced.ts, is not needed here.) From the first change until every one
+//     is answered the try-on's changes are pending, so Put on waits.
 //   - Each change is tracked with the try-on's other changes
 //     (app/edits.ts), so Put on waits until every one is answered and
 //     then names the try-on's version as shown (decision 19). While a Put
@@ -24,10 +26,9 @@
 //     value while it lasts and the server's otherwise (kit/useHeldValue).
 //     A change that was not done leaves its line at the control.
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { act } from '../api/client.ts';
 import type { Outcome } from '../api/commands.ts';
-import { paced, type Paced } from '../api/paced.ts';
 import { store } from '../api/store.ts';
 import type { HouseLook, TryOnLook } from '../api/types.gen.ts';
 import { refuse, says, track } from '../app/edits.ts';
@@ -96,15 +97,8 @@ export function useTryEdit(subject: Subject | null): TryEdit {
     // A new subject is a new queue; the item of a subject's edit is found at each send.
     [lookID ?? item],
   );
-  const senders = useRef(new Map<string, Paced<Record<string, unknown>>>());
-  useEffect(() => {
-    const all = senders.current;
-    // Leaving with a gesture's value held: it goes now, never later.
-    return () => {
-      for (const s of all.values()) s.flush();
-      all.clear();
-    };
-  }, [q]);
+  // The value each gesture in progress last gave, by setting.
+  const last = useRef(new Map<string, string>());
 
   const blocked = (key: string): boolean => {
     const why = lockedFor();
@@ -119,12 +113,15 @@ export function useTryEdit(subject: Subject | null): TryEdit {
     const key = keyOf(values);
     if (blocked(key)) return;
     forget();
-    let s = senders.current.get(key);
-    if (!s) {
-      s = paced((v) => q.push({ settings: v }));
-      senders.current.set(key, s);
+    // A gesture's end that repeats the value it last gave is already on its way, or waiting: not sent twice.
+    const json = JSON.stringify(values);
+    if (end && last.current.get(key) === json) {
+      last.current.delete(key);
+      return;
     }
-    s(values, end);
+    if (end) last.current.delete(key);
+    else last.current.set(key, json);
+    q.push({ settings: values });
   };
 
   const change = (c: Omit<Change, 'settings'>, key: 'place' | 'time') => {

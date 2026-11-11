@@ -33,6 +33,7 @@ import { LookRibbon, useSprite } from '../app/Thumb.tsx';
 import { alsoLine, conditionLine, darkLine, raiseList, raiseWords, TIMES, timeKey, timeWords, unlit } from '../app/tryon.ts';
 import { placeLine } from '../app/placeLine.ts';
 import { BrightnessStrip } from '../kit/BrightnessStrip.tsx';
+import { HeldValue } from '../kit/useHeldValue.ts';
 import { Button } from '../kit/Button.tsx';
 import { ChoiceList } from '../kit/ChoiceList.tsx';
 import { Icon } from '../kit/Icon.tsx';
@@ -223,16 +224,26 @@ export function Panel({ subject, site, tryon, onHouse, context, onDiscard, onClo
         {body ?? (
           <>
             <div className={styles.group}>
-              <BrightnessStrip
-                heading={WORDS.brightness}
-                label={WORDS.brightnessOf(look.name)}
-                value={Math.round(edit.brightness * 100)}
-                colors={colors}
-                changesLights
-                disabled={lock}
-                onChange={(v) => edit.set({ brightness: v / 100 }, false)}
-                onChangeEnd={(v) => edit.set({ brightness: v / 100 }, true)}
-              />
+              <HeldValue server={Math.round(edit.brightness * 100)}>
+                {(h) => (
+                  <BrightnessStrip
+                    heading={WORDS.brightness}
+                    label={WORDS.brightnessOf(look.name)}
+                    value={h.value}
+                    colors={colors}
+                    changesLights
+                    disabled={lock}
+                    onChange={(v) => {
+                      h.move(v);
+                      edit.set({ brightness: v / 100 }, false);
+                    }}
+                    onChangeEnd={(v) => {
+                      h.end();
+                      edit.set({ brightness: v / 100 }, true);
+                    }}
+                  />
+                )}
+              </HeldValue>
               {edit.errors['brightness'] && (
                 <p className={cx(text.m, styles.error)} role="alert">
                   {edit.errors['brightness']}
