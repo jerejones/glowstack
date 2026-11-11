@@ -122,7 +122,7 @@ func TestSavingNeverChangesTheLights(t *testing.T) {
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
 	sc.do("tryon.start", "", map[string]any{"look": "glitter", "place": map[string]any{"targets": []string{"porch"}, "except": []string{}}}).must(t)
-	sc.do("tryon.put_on", "", nil).must(t)
+	sc.do("tryon.put_on", "", sc.withTry(nil)).must(t)
 	on := r.a.Stack.List()[0]
 	before := func() (string, map[string]any) {
 		e, p, err := r.a.Current().Engine.Expand(&on)
@@ -150,7 +150,7 @@ func TestSavingNeverChangesTheLights(t *testing.T) {
 	again := sc.do("tryon.start", "", map[string]any{"look": "glitter"}).must(t)
 	s2 := sc.do("looks.save", "", map[string]any{"item": again.Item, "name": "Second glitter"}).must(t)
 	sc.do("tryon.start", "", map[string]any{"look": s2.Look}).must(t)
-	sc.do("tryon.put_on", "", nil).must(t)
+	sc.do("tryon.put_on", "", sc.withTry(nil)).must(t)
 	n := r.a.Stack.Len()
 	del := sc.do("looks.delete", "", map[string]any{"look": s2.Look}).must(t)
 	if r.a.Stack.Len() != n || len(del.Kept) != 1 {

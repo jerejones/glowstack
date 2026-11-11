@@ -157,7 +157,7 @@ func TestPutOnInOrderAndOneUndo(t *testing.T) {
 	sc.do("tryon.start", "", map[string]any{"look": "warm-white", "place": map[string]any{"targets": []string{"porch"}, "except": []string{}}}).must(t)
 	sc.do("tryon.add", "", map[string]any{"look": "glitter"}).must(t)
 	sc.do("tryon.add", "", map[string]any{"edit": under, "settings": map[string]any{"brightness": 0.4}}).must(t)
-	put := sc.do("tryon.put_on", "", nil).must(t)
+	put := sc.do("tryon.put_on", "", sc.withTry(nil)).must(t)
 	if put.Undo == nil {
 		t.Fatal("Put on left nothing to undo")
 	}
@@ -181,7 +181,7 @@ func TestPutOnInOrderAndOneUndo(t *testing.T) {
 
 	// "Put on, and take everything else off", and its undo.
 	sc.do("tryon.start", "", map[string]any{"look": "warm-white"}).must(t)
-	sc.do("tryon.put_on", "", map[string]any{"only": true}).must(t)
+	sc.do("tryon.put_on", "", sc.withTry(map[string]any{"only": true})).must(t)
 	if l := r.a.Stack.List(); len(l) != 1 || l[0].Preset != "warm-white" {
 		t.Fatalf("after Put on, only: %+v", l)
 	}
@@ -202,7 +202,7 @@ func TestDimmerRaiseForATryOn(t *testing.T) {
 	if d := m.TryOn.Dark[0]; d.Zone != "porch" || d.To != 1 {
 		t.Fatalf("dark: %+v", m.TryOn.Dark)
 	}
-	raised := sc.do("dimmer.raise", "", map[string]any{"tryon": true}).must(t)
+	raised := sc.do("dimmer.raise", "", sc.withTry(map[string]any{"tryon": true})).must(t)
 	if len(raised.Raised) != 1 || r.level("porch") != 1 {
 		t.Fatalf("raised %+v; porch at %v", raised.Raised, r.level("porch"))
 	}
@@ -212,7 +212,7 @@ func TestDimmerRaiseForATryOn(t *testing.T) {
 		t.Errorf("after undo the porch is at %v", r.level("porch"))
 	}
 	sc.do("tryon.clear", "", nil).must(t)
-	sc.do("dimmer.raise", "", map[string]any{"tryon": true}).refused(t, "no_tryon")
+	sc.do("dimmer.raise", "", sc.withTry(map[string]any{"tryon": true})).refused(t, "no_tryon")
 }
 
 // At most eight try-ons are drawn at once. The ninth screen is told, sees
@@ -272,7 +272,7 @@ func TestATryOnSurvivesChangesUnderIt(t *testing.T) {
 	}
 	other.do("look.take_off", "", map[string]any{"look": id}).must(t)
 	sc.mineAt(0, "gone", func(m *Mine) bool { return m.TryOn != nil && m.TryOn.Looks[0].Gone })
-	sc.do("tryon.put_on", "", nil).refused(t, "gone")
+	sc.do("tryon.put_on", "", sc.withTry(nil)).refused(t, "gone")
 	sc.do("tryon.drop", "", map[string]any{"item": start.Item}).must(t)
 	if m, _ := latest(sc.c, mine); m == nil {
 		t.Fatal("no mine")
@@ -288,7 +288,7 @@ func TestTryOnNeedsASession(t *testing.T) {
 	sc := r.screen("")
 	sc.do("tryon.start", "", map[string]any{"look": "nope"}).refused(t, "not_found")
 	sc.do("tryon.start", "", map[string]any{"look": "warm-white", "pattern": "solid"}).refused(t, "bad_request")
-	sc.do("tryon.put_on", "", nil).refused(t, "no_tryon")
+	sc.do("tryon.put_on", "", sc.withTry(nil)).refused(t, "no_tryon")
 	if slices.ContainsFunc(r.log.all(), func(s string) bool { return len(s) > 9 && s[:9] == "level=ERR" }) {
 		t.Errorf("a refusal logged an error:\n%v", r.log.all())
 	}
@@ -328,4 +328,27 @@ func TestATryOnSpeedChangeOnItsOwnClock(t *testing.T) {
 			t.Errorf("after a seek back to %v, the frame 2 s on differs", back)
 		}
 	}
+}
+
+// withTry is fields with the version of the try-on this screen has as
+// "expect": what the screen names when it puts the try-on on or raises
+// the dimmers for it (decision 19). With no try-on, fields as they are.
+func (sc *screen) withTry(fields map[string]any) map[string]any {
+	out := map[string]any{}
+	for k, v := range fields {
+		out[k] = v
+	}
+	u := sc.r.uiOf()
+	if t := u.sessions.get(sc.session.Session).try.Load(); t != nil {
+		out["expect"] = t.load().version
+	}
+	return out
+}
+
+// withTryFor is withTry for the commands that name a try-on's version.
+func (sc *screen) withTryFor(name string, fields map[string]any) map[string]any {
+	if name == "tryon.put_on" || name == "dimmer.raise" && fields["tryon"] == true {
+		return sc.withTry(fields)
+	}
+	return fields
 }

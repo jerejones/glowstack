@@ -1,0 +1,107 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package uiapi
+
+import (
+	"fmt"
+	"testing"
+)
+
+// Decision 19: tryon.put_on and dimmer.raise (tryon) name the version of
+// the try-on the screen showed. A change landing between the screen's
+// last state and its press is refused as changed, with nothing changed on
+// the house and the try-on as it is; the version shown works.
+
+// shown is the try-on's version as this screen was last sent it.
+func (sc *screen) shown(t *testing.T) uint64 {
+	t.Helper()
+	m, _ := latest(sc.c, mine)
+	if m == nil || m.TryOn == nil {
+		t.Fatal("no try-on shown")
+	}
+	return m.TryOn.Version
+}
+
+func TestPutOnNamesTheTryOnItShowed(t *testing.T) {
+	porch := map[string]any{"targets": []string{"porch"}, "except": []string{}}
+	for _, c := range []struct {
+		name   string
+		change func(sc *screen, item string)
+	}{
+		{"an edit", func(sc *screen, item string) {
+			sc.do("tryon.change", "", map[string]any{"item": item, "settings": map[string]any{"brightness": 0.3}}).must(sc.r.t)
+		}},
+		{"a start", func(sc *screen, _ string) {
+			sc.do("tryon.start", "", map[string]any{"look": "glitter"}).must(sc.r.t)
+		}},
+		{"a drop", func(sc *screen, item string) { sc.do("tryon.drop", "", map[string]any{"item": item}).must(sc.r.t) }},
+		{"a clear", func(sc *screen, _ string) { sc.do("tryon.clear", "", nil).must(sc.r.t) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRig(t, rigOptions{})
+			sc := r.screen("")
+			start := sc.do("tryon.start", "", map[string]any{"look": "warm-white", "place": porch}).must(t)
+			add := sc.do("tryon.add", "", map[string]any{"look": "glitter"}).must(t)
+			m := sc.mineAt(add.V, "the try-on shown", func(m *Mine) bool { return m.TryOn != nil && len(m.TryOn.Looks) == 2 })
+			v := m.TryOn.Version
+			// The change lands; the screen presses before it shows it.
+			c.change(sc, start.Item)
+			version, list := r.a.Stack.Version(), houseLights(t, r)
+			u := r.uiOf()
+			try := u.sessions.get(sc.session.Session).try.Load().load()
+			sc.do("tryon.put_on", "", map[string]any{"expect": v}).refused(t, "changed")
+			sc.do("dimmer.raise", "", map[string]any{"tryon": true, "expect": v}).refused(t, "changed")
+			if r.a.Stack.Version() != version || houseLights(t, r) != list {
+				t.Fatal("a refused Put on changed the house")
+			}
+			if now := u.sessions.get(sc.session.Session).try.Load().load(); now != try {
+				t.Fatal("a refused Put on changed the try-on")
+			}
+		})
+	}
+}
+
+// The version shown works; one not given is refused; and a lost reply to
+// an edit, followed by a Put on naming the version from before it, is
+// refused, so what the screen never saw doesn't go on.
+func TestPutOnWithTheVersionShown(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	sc := r.screen("")
+	sc.do("tryon.start", "", map[string]any{"look": "warm-white"}).must(t)
+	add := sc.do("tryon.add", "", map[string]any{"look": "glitter"}).must(t)
+	sc.mineAt(add.V, "two looks", func(m *Mine) bool { return m.TryOn != nil && len(m.TryOn.Looks) == 2 })
+	sc.do("tryon.put_on", "", nil).refused(t, "bad_request")
+	v := sc.shown(t)
+	// An edit whose reply is lost: the screen never reads it.
+	if a := r.send("tryon.change", sc.req(""), map[string]any{"item": add.Item, "settings": map[string]any{"brightness": 0.3}}); a.status != 200 {
+		t.Fatalf("the edit: %d %s", a.status, a.raw)
+	}
+	sc.do("tryon.put_on", "", map[string]any{"expect": v}).refused(t, "changed")
+	if n := r.a.Stack.Len(); n != 0 {
+		t.Fatalf("%d looks on after a refused Put on", n)
+	}
+	m := sc.mineAt(0, "the edit shown", func(m *Mine) bool { return m.TryOn != nil && m.TryOn.Version != v })
+	put := sc.do("tryon.put_on", "", map[string]any{"expect": m.TryOn.Version}).must(t)
+	if l := r.a.Stack.List(); len(l) != 2 || l[0].Params["brightness"] != 0.3 {
+		t.Fatalf("put on: %+v (%s)", l, fmt.Sprint(put.Text))
+	}
+}
+
+// A look the try-on changes leaving the house changes the try-on's
+// version too: a Put on named before it is refused.
+func TestALookLeavingTheHouseChangesTheTryOnsVersion(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	id := r.push("porch", "#ff0000")
+	sc, other := r.screen(""), r.screen("")
+	sc.do("tryon.start", "", map[string]any{"edit": id, "settings": map[string]any{"brightness": 0.5}}).must(t)
+	sc.mineAt(0, "the try-on", func(m *Mine) bool { return m.TryOn != nil })
+	v := sc.shown(t)
+	other.do("look.take_off", "", map[string]any{"look": id}).must(t)
+	m := sc.mineAt(0, "gone", func(m *Mine) bool { return m.TryOn != nil && m.TryOn.Looks[0].Gone })
+	if m.TryOn.Version == v {
+		t.Fatal("the version didn't change when the look left the house")
+	}
+	sc.do("tryon.put_on", "", map[string]any{"expect": v}).refused(t, "changed")
+}

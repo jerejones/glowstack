@@ -23,7 +23,7 @@ func TestARefusedStartKeepsTheTryOn(t *testing.T) {
 	sc.do("tryon.start", "", map[string]any{"look": "warm-white", "place": map[string]any{"targets": []string{"porch"}, "except": []string{}}}).must(t)
 	sc.do("tryon.add", "", map[string]any{"look": "glitter"}).must(t)
 	sc.do("tryon.start", "", map[string]any{"pattern": "solid", "settings": map[string]any{"color": "not-a-color"}}).refused(t, "bad_request")
-	sc.do("tryon.put_on", "", nil).must(t)
+	sc.do("tryon.put_on", "", sc.withTry(nil)).must(t)
 	if l := r.a.Stack.List(); len(l) != 2 || l[0].Preset != "glitter" || l[1].Preset != "warm-white" {
 		t.Fatalf("after Put on: %+v", l)
 	}

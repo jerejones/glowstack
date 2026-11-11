@@ -152,6 +152,7 @@ export interface ConflictSettle {
 export interface DimmerRaise {
   look?: string;
   tryon?: boolean;
+  expect?: number;
 }
 
 export interface TryOnLookSet {
@@ -179,6 +180,7 @@ export interface TryOnItem {
 
 export interface TryOnPutOn {
   only?: boolean;
+  expect?: number;
 }
 
 export interface LooksSave {
@@ -538,6 +540,7 @@ export interface ControllerPower {
 }
 
 export interface TryOn {
+  version: number;
   looks: TryOnLook[] | null;
   dark: RaisedDimmer[] | null;
   also: LookRef[] | null;

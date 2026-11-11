@@ -46,12 +46,19 @@ type tryOn struct {
 	state atomic.Pointer[tryState]
 	// revs numbers its looks' changes, for the engines' caches.
 	revs atomic.Uint64
+	// versions numbers the try-on's versions (tryState.version).
+	versions atomic.Uint64
 }
 
 // tryState is a try-on as it stands. It is never changed once made.
 type tryState struct {
 	items []tryItem // in order: the first goes on first
 	next  int       // the last new look's number
+	// version changes with every change to the try-on a screen could see:
+	// each command that changes it, and a look it changes leaving the
+	// house. A command that puts it on names the version the screen showed
+	// (decision 19), and is refused if it is not this one.
+	version uint64
 }
 
 // tryItem is one look of a try-on.
@@ -111,7 +118,7 @@ func (st *tryState) find(key string) int {
 
 // with is a copy of st with items in place of its own.
 func (st *tryState) with(items []tryItem) *tryState {
-	return &tryState{items: items, next: st.next}
+	return &tryState{items: items, next: st.next, version: st.version}
 }
 
 // layerFor gets a look ready to be tried: its own params, places and a
@@ -169,6 +176,7 @@ func (u *ui) changed(t *tryOn, was stack.Layer, fn func(*stack.Layer)) (stack.La
 // house is gone. It returns st itself when nothing changed.
 func (u *ui) synced(t *tryOn, st *tryState, house []stack.Layer) *tryState {
 	var items []tryItem
+	gone := false
 	for i, it := range st.items {
 		if it.edit == "" {
 			continue
@@ -178,6 +186,7 @@ func (u *ui) synced(t *tryOn, st *tryState, house []stack.Layer) *tryState {
 		switch {
 		case j < 0 && !it.gone:
 			next.gone = true
+			gone = true
 		case j >= 0 && house[j].Revision != it.base:
 			on := house[j]
 			l, err := u.changed(t, it.layer, func(l *stack.Layer) {
@@ -202,7 +211,12 @@ func (u *ui) synced(t *tryOn, st *tryState, house []stack.Layer) *tryState {
 	if items == nil {
 		return st
 	}
-	return st.with(items)
+	out := st.with(items)
+	if gone {
+		// A look it changes left the house: a change a screen sees.
+		out.version = t.versions.Add(1)
+	}
+	return out
 }
 
 // view is the try-on brought up to date with house, for a reader (the
@@ -219,7 +233,27 @@ func (u *ui) view(t *tryOn, house []stack.Layer) *tryState {
 
 // stage puts next in place of the try-on at the command's commit, or not
 // at all.
-func (x *run) stage(t *tryOn, next *tryState) { x.h.Also(func() { t.state.Store(next) }) }
+func (x *run) stage(t *tryOn, next *tryState) {
+	next.version = t.versions.Add(1)
+	x.h.Also(func() { t.state.Store(next) })
+}
+
+// errTryOnChanged refuses a command that named a version of the try-on
+// other than the one there is (decision 19).
+var errTryOnChanged = ErrorDetail{Code: "changed", Text: "The try-on changed since this screen showed it, so nothing was put on.",
+	Fix: "Look at it again, and press again if you still want it."}
+
+// expected checks the version of the try-on a screen named against the
+// one there is. A screen must name one.
+func expected(st *tryState, expect *uint64) *ErrorDetail {
+	if expect == nil {
+		return &ErrorDetail{Code: "bad_request", Text: "Say which version of the try-on this is for (expect), as the screen showed it."}
+	}
+	if *expect != st.version {
+		return &errTryOnChanged
+	}
+	return nil
+}
 
 // tryOnStart is tryon.start: the try-on becomes this one look.
 func tryOnStart(x *run, a any) (CommandReply, *ErrorDetail) {
@@ -507,10 +541,15 @@ func tryOnPutOn(x *run, a any) (CommandReply, *ErrorDetail) {
 	c := a.(*TryOnPutOn)
 	u := x.u
 	t := x.s.try.Load()
-	if !t.has() {
+	// The version the screen showed first: a try-on cleared since is
+	// changed, not one it never had.
+	st := u.synced(t, t.load(), x.h.Stack.List())
+	if bad := expected(st, c.Expect); bad != nil {
+		return CommandReply{}, bad
+	}
+	if len(st.items) == 0 {
 		return CommandReply{}, &errNoTryOn
 	}
-	st := u.synced(t, t.load(), x.h.Stack.List())
 	for _, it := range st.items {
 		if it.gone {
 			return CommandReply{}, &ErrorDetail{Code: "gone", Text: "A look this try-on changes isn't on the house any more, so nothing was put on.",
@@ -663,7 +702,9 @@ func (u *ui) pruneTryOns() {
 			l := it.layer
 			return eng.Check(&l) != nil
 		})
-		if len(kept) != len(st.items) && t.state.CompareAndSwap(st, st.with(kept)) {
+		next := st.with(kept)
+		next.version = t.versions.Add(1)
+		if len(kept) != len(st.items) && t.state.CompareAndSwap(st, next) {
 			changed = append(changed, s)
 		}
 	}

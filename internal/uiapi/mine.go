@@ -88,7 +88,7 @@ func (u *ui) tryOnTopic(s *session, t *tryOn, house []stack.Layer) *TryOn {
 	st := u.view(t, house)
 	v := u.app.Current()
 	site := u.gens.get(u.app).site
-	out := &TryOn{Looks: []TryOnLook{}, Dark: []RaisedDimmer{}, Also: []LookRef{}, Over: []LookRef{}}
+	out := &TryOn{Version: st.version, Looks: []TryOnLook{}, Dark: []RaisedDimmer{}, Also: []LookRef{}, Over: []LookRef{}}
 	for _, it := range st.items {
 		l := it.layer
 		f := u.lookFacts(v, site, l)
