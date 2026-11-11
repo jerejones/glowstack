@@ -8,6 +8,7 @@
 //
 //   createHouse(canvas, options): House
 //   house.setSite(geometry, scene, site)  house.setFrame(rgb, ranges)  house.setStrips(states)
+//   house.prepare(geometry, scene, site) → prepared   house.commit(prepared)   house.release(prepared)
 //   house.setMode(live | tryOn | view)    house.setChosen(place)       house.setHighlight(place)
 //   house.setCamera(name | pose)          house.resetView()            house.resize()
 //   house.pick(x, y) → {strip, pixel}     house.project(points)        house.unproject(x, y, onto)
@@ -139,8 +140,23 @@ type Events = {
   key: KeyEntry[];
 };
 
+/**
+ * A site made ready off screen (house.prepare): its model or plan built,
+ * its programs made, held by nothing the picture draws. Commit it to show
+ * it, or release it.
+ */
+export interface Prepared {
+  readonly kind: 'prepared';
+}
+
 export interface House {
   setSite(geometry: Geometry, scene: SceneInput, site: SiteInfo): Promise<void>;
+  /** prepare builds a site off screen: nothing on screen changes until it is committed. */
+  prepare(geometry: Geometry, scene: SceneInput, site: SiteInfo): Promise<Prepared>;
+  /** commit puts a prepared site on screen, all at once (synchronously); it may be committed once. */
+  commit(prepared: Prepared): void;
+  /** release frees a prepared site that will not be shown. */
+  release(prepared: Prepared): void;
   setFrame(rgb: Uint8Array, ranges: readonly Range[]): void;
   setStrips(states: readonly StripStateIn[] | null): void;
   setMode(mode: Mode): void;
@@ -611,10 +627,17 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     }
   }
 
-  /** A model or plan built on the side: put into the scene only by the setSite call that is still the newest. */
+  /** A model or plan built on the side: put into the scene only by commit. */
   interface Built {
     part: Object3D;
     box: Box | null;
+  }
+  interface PreparedSite extends Prepared {
+    geometry: Geometry;
+    scene: SceneInput;
+    site: SiteInfo;
+    built: Built | null;
+    used: boolean;
   }
 
   async function loadModel(glb: ArrayBuffer, layers: SiteInfo['layers']): Promise<Built> {
@@ -972,18 +995,39 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
 
   const api: House = {
     async setSite(g, sc, s) {
-      // The model is built on the side. Only the newest call (a reload
-      // while a large model loads makes a newer one) puts it into the
-      // scene and changes anything else; an older one, or one finishing
-      // after dispose, frees what it built and stops.
+      // prepare, then commit unless a newer call or dispose came first.
       const mine = ++siteCalls;
+      const p = await api.prepare(g, sc, s);
+      if (disposed || mine !== siteCalls) api.release(p);
+      else api.commit(p);
+    },
+    async prepare(g, sc, s) {
+      // Built off screen: the model group is not in the scene, and nothing
+      // the picture draws (lights, camera, strips) is touched here.
       let built: Built | null = null;
       if (sc.kind === 'model') built = await loadModel(sc.glb, s.layers);
       else if (sc.kind === 'plan') built = loadPlan(sc);
-      if (disposed || mine !== siteCalls) {
-        if (built) release(built.part);
+      if (built && !disposed) {
+        // Its programs are made now, off screen, so its first draw has every pass.
+        const off = new Scene();
+        off.add(built.part);
+        renderer.compile(off, camera);
+        off.remove(built.part);
+      }
+      const p: PreparedSite = { kind: 'prepared', geometry: g, scene: sc, site: s, built, used: false };
+      return p;
+    },
+    commit(prepared) {
+      // The one place a site is put on screen, in one synchronous step.
+      const p = prepared as PreparedSite;
+      if (p.used) throw new Error('A prepared site is committed or released once.');
+      p.used = true;
+      if (disposed) {
+        if (p.built) release(p.built.part);
         return;
       }
+      const { geometry: g, scene: sc, site: s, built } = p;
+      siteCalls++; // a setSite still preparing is older than this
       geo = g;
       site = s;
       projected = null;
@@ -1004,11 +1048,16 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       api.resize();
       startView();
       moved = false;
-      // Every program the picture uses is made now, before its first draw,
-      // so no pass is missing from it.
+      // Every program the picture uses is made before its first draw.
       renderer.compile(scene, camera);
       emit('camera', { moved });
       invalidate();
+    },
+    release(prepared) {
+      const p = prepared as PreparedSite;
+      if (p.used) return;
+      p.used = true;
+      if (p.built) release(p.built.part);
     },
     setFrame(rgb, ranges) {
       stats.framesIn++;
