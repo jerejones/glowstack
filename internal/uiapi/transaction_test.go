@@ -6,7 +6,6 @@ package uiapi
 
 import (
 	"bytes"
-	"context"
 	"strconv"
 	"strings"
 	"sync"
@@ -14,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/ctl"
 	"github.com/jerejones/glowstack/internal/journal"
 )
@@ -38,12 +38,34 @@ func holdAt(t *testing.T, hook *atomic.Pointer[func(string)]) (reached <-chan st
 	return got, stop
 }
 
+// arrival is told when the next command arrives at u (hooks.arrivedAt).
+func arrival(t *testing.T, u *ui) <-chan struct{} {
+	t.Helper()
+	got := make(chan struct{})
+	var once sync.Once
+	fn := func(int64) { once.Do(func() { close(got) }) }
+	u.hooks.arrivedAt.Store(&fn)
+	t.Cleanup(func() { u.hooks.arrivedAt.Store(nil) })
+	return got
+}
+
+// contended is told when a caller next finds the lock it is given held
+// and waits for it (Stack.Contended, App.OnLevelsContended).
+func contended(set func(func())) <-chan struct{} {
+	got := make(chan struct{})
+	var once sync.Once
+	set(func() { once.Do(func() { close(got) }) })
+	return got
+}
+
 // M1. An undo of a look and a dimmer whose deadline passes at the commit
-// changes neither, and says so truly; the fakes never show it. Fresh, it
-// changes both.
+// changes neither, and says so truly; no frame shows it, one drawn while
+// the undo is in its transaction or after its refusal. Fresh, it changes
+// both.
 func TestAnUndoIsOneChange(t *testing.T) {
 	t.Parallel()
-	r := newRig(t, rigOptions{fakes: true})
+	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+	r := newRig(t, rigOptions{manual: true, clock: clk})
 	id := r.push("porch", "#ff0000")
 	sc := r.screen("")
 	for _, c := range []struct {
@@ -57,37 +79,37 @@ func TestAnUndoIsOneChange(t *testing.T) {
 		req.Group = "g"
 		r.send(c.name, req, c.fields).must(t)
 	}
-	yard := r.fakes["yard"]
-	green := func(b []byte) bool { return len(b) >= 480*3 && b[390*3+1] > 0 && b[390*3] == 0 }
-	shown(t, yard, "the porch in green", green)
-	var sawRed atomic.Bool
-	ctx, stop := context.WithCancel(context.Background())
-	defer stop()
-	go func() {
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-yard.Shown():
-				if f, _ := yard.Frame(); len(f) >= 480*3 && f[390*3] > 0 && f[390*3+1] == 0 {
-					sawRed.Store(true)
-				}
-			}
-		}
-	}()
+	clk.Advance(10 * time.Second) // the fades over
+	green := func(f map[string][]byte) bool {
+		b := f["yard"]
+		return len(b) >= 480*3 && b[390*3+1] > 0 && b[390*3] == 0
+	}
+	if !green(r.frame()) {
+		t.Fatal("the porch is not sent green")
+	}
 	u := r.uiOf()
-	skew := func(string) { u.clock.skew.Add(commandMaxAge.Milliseconds() + 100) }
-	r.uiOf().hooks.committing.Store(&skew)
+	during := make(chan map[string][]byte, 1)
+	skew := func(string) {
+		u.clock.skew.Add(commandMaxAge.Milliseconds() + 100)
+		// A frame drawn while the undo is in its transaction, on the frame
+		// loop's own goroutine as it would be: it may wait for the stack.
+		go func() { clk.Advance(25 * time.Millisecond); during <- r.frame() }()
+	}
+	u.hooks.committing.Store(&skew)
 	a := sc.do("undo", "", nil)
-	r.uiOf().hooks.committing.Store(nil)
+	u.hooks.committing.Store(nil)
 	a.refused(t, "stale")
 	if !strings.Contains(a.err.Text, "nothing changed") || r.level("front") != 0.5 || r.layer(id).Params["color"] != "#00ff00" {
 		t.Fatalf("a late undo: %s; front %v, color %v", a.raw, r.level("front"), r.layer(id).Params["color"])
 	}
-	time.Sleep(150 * time.Millisecond) // frames drawn after the refusal
-	if sawRed.Load() {
-		t.Error("the fakes showed part of a refused undo")
+	if !green(<-during) {
+		t.Error("a frame drawn during the refused undo shows part of it")
 	}
+	clk.Advance(time.Second)
+	if !green(r.frame()) {
+		t.Error("a frame after the refused undo shows part of it")
+	}
+	u.clock.skew.Store(0)
 	sc.do("undo", "", nil).must(t)
 	if r.level("front") != 1 || r.layer(id).Params["color"] != "#ff0000" {
 		t.Errorf("a fresh undo: front %v, color %v", r.level("front"), r.layer(id).Params["color"])
@@ -105,9 +127,10 @@ func TestOneIDRunsOnceThroughItsCommit(t *testing.T) {
 	first := make(chan answer)
 	go func() { first <- r.send("quick_light", req, map[string]any{"place": "porch", "color": "white"}) }()
 	<-reached
+	arrived := arrival(t, r.uiOf())
 	second := make(chan answer)
 	go func() { second <- r.send("quick_light", req, map[string]any{"place": "porch", "color": "white"}) }()
-	time.Sleep(50 * time.Millisecond) // the second is waiting for the command lock
+	<-arrived // the second has arrived, the first still in its transaction
 	release()
 	a, b := (<-first).must(t), (<-second).must(t)
 	if a.IDs[0] != b.IDs[0] || a.V != b.V || r.a.Stack.Len() != 1 {
@@ -143,17 +166,19 @@ func TestUndoKeepsAnotherHandsValue(t *testing.T) {
 // erased.
 func TestAWriterDuringAnUndoComesAfterIt(t *testing.T) {
 	t.Parallel()
-	r := newRig(t, rigOptions{})
+	r := newRig(t, rigOptions{manual: true, clock: clock.NewManual(time.Unix(1_790_000_000, 0))})
 	id := r.push("porch", "#ff0000")
 	sc := r.screen("")
 	sc.do("look.change", "", map[string]any{"look": id, "settings": map[string]any{"color": "#00ff00"}}).must(t)
 	done := make(chan struct{})
 	other := func(string) {
+		waits := contended(func(fn func()) { r.a.Stack.Contended.Store(&fn) })
 		go func() {
 			r.do("PATCH", r.url+"/api/v1/layers/"+id, map[string]any{"params": map[string]any{"color": "#0000ff"}}, nil)
 			close(done)
 		}()
-		time.Sleep(50 * time.Millisecond) // the PATCH waits for the stack's lock
+		<-waits // the PATCH waits for the stack's lock
+		r.a.Stack.Contended.Store(nil)
 	}
 	r.uiOf().hooks.committing.Store(&other)
 	sc.do("undo", "", nil).must(t)
@@ -226,9 +251,10 @@ func TestOrderIsCheckedAtTheWrite(t *testing.T) {
 	first := make(chan answer)
 	go func() { first <- r.send("dimmer.set", one, map[string]any{"zone": "porch", "level": 0.2}) }()
 	<-reached
+	arrived := arrival(t, r.uiOf())
 	second := make(chan answer)
 	go func() { second <- r.send("dimmer.set", two, map[string]any{"zone": "porch", "level": 0.8}) }()
-	time.Sleep(50 * time.Millisecond)
+	<-arrived // seq 2 has arrived, seq 1 still in its transaction
 	release()
 	(<-first).must(t)
 	(<-second).must(t)
@@ -248,7 +274,7 @@ func TestOrderIsCheckedAtTheWrite(t *testing.T) {
 // after it, and keeps their value.
 func TestRaiseLeavesADimmerSomeoneMoved(t *testing.T) {
 	t.Parallel()
-	r := newRig(t, rigOptions{})
+	r := newRig(t, rigOptions{manual: true, clock: clock.NewManual(time.Unix(1_790_000_000, 0))})
 	id := r.push("porch", "#ff0000")
 	_ = r.a.SetZoneBrightness(journal.API, "porch", 0)
 	sc := r.screen("")
@@ -257,8 +283,10 @@ func TestRaiseLeavesADimmerSomeoneMoved(t *testing.T) {
 	_ = r.a.SetZoneBrightness(journal.API, "porch", 0)
 	done := make(chan struct{})
 	during := func(string) {
+		waits := contended(r.a.OnLevelsContended)
 		go func() { _ = r.a.SetZoneBrightness(journal.HomeAutomation, "porch", 0.25); close(done) }()
-		time.Sleep(50 * time.Millisecond) // it waits for the dimmers' lock
+		<-waits // it waits for the dimmers' lock
+		r.a.OnLevelsContended(nil)
 	}
 	r.uiOf().hooks.committing.Store(&during)
 	a := sc.do("dimmer.raise", "", map[string]any{"look": id}).must(t)

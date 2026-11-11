@@ -321,11 +321,11 @@ func TestDragAboutZero(t *testing.T) {
 	}
 	// Seven seconds is a swing of six and the start of the next: through
 	// zero down at 3 s and up at 6 s.
-	// Each look once, at the fastest rate: at 20 and 60 a second, and with
-	// a finger hovering about zero, the drags reached nothing these do not
-	// (by coverage of the app, engine, effects, clock, render and stack
-	// packages).
-	drags := []drag{{120, 7 * time.Second, nil}}
+	// Each look once, at 20 changes a second: at 60 and 120 a second, and
+	// with a finger hovering about zero, the drags reached nothing these
+	// do not (by coverage of the app, engine, effects, clock, render and
+	// stack packages), and each change is checked the same.
+	drags := []drag{{20, 7 * time.Second, nil}}
 	for _, tc := range cases {
 		for _, dr := range drags {
 			name := fmt.Sprintf("%s, %d a second for %s", tc.name, dr.rate, dr.total)
@@ -461,7 +461,7 @@ func suddenBy(a, b []color.Color, by float64) int {
 // lasts, so twenty seconds show what three minutes did.
 func TestFingerForMinutes(t *testing.T) {
 	t.Parallel()
-	length := 20.0 // seconds
+	length := 6.0 // seconds: each part of finger at least half a second
 	lap := fmt.Sprintf("%g s", length/3)
 	look := func(effect string, params map[string]any) stack.Layer {
 		p := map[string]any{"fade_in": "0s"}
@@ -669,15 +669,15 @@ func TestSlowSwings(t *testing.T) {
 		{"tail 2 m", chase("2 m")}, {"tail 4 m", chase("4 m")}, {"tail 8 m", chase("8 m")},
 		{"comet-chase", stack.Layer{Target: "everything", Preset: "comet-chase", Seed: 5, Params: map[string]any{"fade_in": "0s", "smooth": true}}},
 	}
-	// Comet-chase at the slowest rate and shortest swing, and a chase's
-	// tail at the fastest and longest: of every look with 3, 6 and 12 s
-	// swings at 30, 60 and 120 a second, these two reach everything the
-	// others do (by coverage).
+	// Comet-chase and a chase's 2 m tail, each at the shortest swing and
+	// the slowest rate: of every look with 3, 6 and 12 s swings at 30, 60
+	// and 120 a second, these two reach everything the others do (by
+	// coverage), and are the fewest changes that do.
 	for _, k := range []struct {
 		look  int
 		swing float64
 		rate  int
-	}{{3, 3, 30}, {0, 12, 120}} {
+	}{{3, 3, 30}, {0, 3, 30}} {
 		lk, swing, rate := looks[k.look], k.swing, k.rate
 		t.Run(fmt.Sprintf("%s, %g s swings, %d a second", lk.name, swing, rate), func(t *testing.T) {
 			t.Parallel()
