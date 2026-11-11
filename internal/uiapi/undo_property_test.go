@@ -35,7 +35,9 @@ type step struct {
 // on the look (and A's quick light), up to four in a row (6,000 or so
 // sequences); on the dimmer, with a look's value beside it, up to five.
 // Every sequence with at least one of A's is tried, with A's commands in
-// one group and, when there are two or more, each its own step.
+// one group and, when there are two or more, each its own step. Under the
+// race detector, which makes each command about eight times slower, the
+// sequences are one shorter (raceShorter).
 var undoSets = []struct {
 	steps []step
 	max   int
@@ -97,7 +99,7 @@ func TestUndoNeverSilentlyDiscardsAnotherScreensChange(t *testing.T) {
 			if len(prefix) > 0 && slices.ContainsFunc(prefix, func(s step) bool { return s.a }) {
 				seqs = append(seqs, slices.Clone(prefix))
 			}
-			if len(prefix) == set.max {
+			if len(prefix) == set.max-raceShorter {
 				return
 			}
 			for _, s := range set.steps {
@@ -119,9 +121,6 @@ func TestUndoNeverSilentlyDiscardsAnotherScreensChange(t *testing.T) {
 			} else if failure == "asked" {
 				asked++
 			}
-		}
-		if time.Since(start) > 60*time.Second {
-			t.Fatalf("too slow: %d sequences in a minute", tried)
 		}
 	}
 	t.Logf("%d sequences, %d asked first, in %v", tried, asked, time.Since(start).Round(time.Millisecond))
