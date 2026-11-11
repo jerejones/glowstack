@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -279,11 +280,18 @@ type pSite struct {
 	third  []string // group:third's places when made
 	other  []string // group:third's places when changed
 	scope  string   // a place of the zone whose places are ordered
+	// areas, if set, are added to the site's areas.yaml (config groups).
+	areas string
 }
 
 var (
-	pSmall = pSite{"fictional", []string{"shed", "porch"}, []string{"yard", "porch"}, []string{"shed", "yard"}, []string{"shed-north", "porch"}, "shed"}
-	pLarge = pSite{"fictional-large", []string{"porch-rail", "tower"}, []string{"porch-posts", "tower"}, []string{"porch-hoops", "tower"}, []string{"porch-steps", "tower"}, "porch-rail"}
+	pSmall = pSite{"fictional", []string{"shed", "porch"}, []string{"yard", "porch"}, []string{"shed", "yard"}, []string{"shed-north", "porch"}, "shed", ""}
+	// pGroups is the small site with two config groups of its own, for a
+	// screen to move one (the large site has many; this is all a case
+	// needs of them).
+	pGroups = pSite{"fictional", []string{"shed", "porch"}, []string{"yard", "porch"}, []string{"shed-north", "yard"}, []string{"shed-south", "porch"}, "shed",
+		"  - id: shed-and-yard\n    include: [shed-eave, tower, fence-west, fence-east]\n" +
+			"  - id: yard-and-porch\n    include: [fence-west, fence-east, porch]\n"}
 )
 
 // pWorld is one rig and its three screens.
@@ -299,7 +307,21 @@ type pWorld struct {
 }
 
 func newPWorld(t *testing.T, s pSite) *pWorld {
-	r := newRig(t, rigOptions{site: s.site})
+	o := rigOptions{site: s.site}
+	if s.areas != "" {
+		o.config = t.TempDir()
+		copyTree(t, filepath.Join("../../examples", s.site, "config"), o.config)
+		p := filepath.Join(o.config, "areas.yaml")
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b = []byte(strings.Replace(string(b), "\nzones:", "\n"+s.areas+"\nzones:", 1))
+		if err := os.WriteFile(p, b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := newRig(t, o)
 	w := &pWorld{t: t, r: r, u: r.uiOf(), s: s, screens: map[string]*screen{}, stamps: map[string]*Freshness{}, stamped: map[string]time.Time{}}
 	for _, who := range []string{"A", "B", "C"} {
 		sc := r.screen(who)
@@ -776,15 +798,14 @@ func TestUndoOfPlacesCounterexamples(t *testing.T) {
 		{"r5 M1 name", pSmall, []pop{"B make", "A rename third", "B delete", "C make", "C rename third A", "A undo"}, "needs_confirm"},
 		{"r5 M1 move", pSmall, []pop{"B make", "A third first", "B delete", "C make", "C third first", "A undo"}, "needs_confirm"},
 		// Review 6, M1: A's own moves in one step, undone, leave the order
-		// as it was: the groups; the zones and a zone's places on the large
-		// site.
+		// as it was: the groups, the zones, and a zone's places.
 		{"r6 M1", pSmall, []pop{"C make", "A first last @s", "A second last @s", "A first last @s", "A undo"}, "done"},
-		{"r6 M1 zones", pLarge, []pop{"B name", "C make", "C rename third", "A zone shed last @s", "A zone tower last @s", "A zone shed last @s", "A undo"}, "done"},
-		{"r6 M1 places", pLarge, []pop{"A place porch-rail last @s", "A place porch-steps last @s", "A place porch-rail last @s", "A undo"}, "done"},
+		{"r6 M1 zones", pSmall, []pop{"B name", "C make", "C rename third", "A zone everything last @s", "A zone porch last @s", "A zone everything last @s", "A undo"}, "done"},
+		{"r6 M1 places", pSmall, []pop{"A place shed last @s", "A place yard last @s", "A place shed last @s", "A undo"}, "done"},
 		// Review 6, M2: the groups' records reordered by hand.
 		{"r6 M2", pSmall, []pop{"A make", "hand reorder", "A undo"}, "needs_confirm"},
 		// Review 7, M1: another screen moves a config group.
-		{"r7 M1 screen", pLarge, []pop{"A make", "B loft-and-ridge before shed-gables", "A undo"}, "needs_confirm"},
+		{"r7 M1 screen", pGroups, []pop{"A make", "B yard-and-porch before shed-and-yard", "A undo"}, "needs_confirm"},
 		// A reload marks every places item, whatever it changed (review 8):
 		// a hand edit of another name.
 		{"r8 reload", pSmall, []pop{"A zone porch first", "hand name", "A undo"}, "needs_confirm"},
@@ -795,10 +816,11 @@ func TestUndoOfPlacesCounterexamples(t *testing.T) {
 	}
 	worlds := map[string]*pWorld{}
 	for _, c := range cases {
-		w := worlds[c.site.site]
+		key := c.site.site + c.site.areas
+		w := worlds[key]
 		if w == nil {
 			w = newPWorld(t, c.site)
-			worlds[c.site.site] = w
+			worlds[key] = w
 		}
 		for _, grouped := range []bool{true, false} {
 			f, replies := w.run(c.seq, grouped)
