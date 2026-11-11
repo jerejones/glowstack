@@ -154,6 +154,7 @@ export interface QuickLight {
 export interface ConflictSettle {
   look: string;
   keep: 'theirs' | 'mine';
+  expect?: string;
 }
 
 export interface Undo {
@@ -960,6 +961,7 @@ export interface Conflict {
   name: string;
   by: Source;
   at: string;
+  version: string;
 }
 
 export interface ControllerDraw {

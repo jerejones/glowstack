@@ -39,6 +39,8 @@ import { BrightnessStrip } from '../kit/BrightnessStrip.tsx';
 import { Button, ButtonRow } from '../kit/Button.tsx';
 import { chosenSwatch, SWATCHES, wordsFor } from '../kit/ColorEditor.tsx';
 import { Icon } from '../kit/Icon.tsx';
+import { useGated } from '../kit/control.tsx';
+import { Button as AriaButton } from 'react-aria-components';
 import { parseLed } from '../kit/ledColor.ts';
 import { ListRow } from '../kit/ListRow.tsx';
 import { ContextLine, Notice } from '../kit/Notes.tsx';
@@ -109,11 +111,7 @@ function AdjustLook({ d, look }: { d: LookScreen; look: HouseLook }) {
         close="down"
         onClose={close}
         title={<Heading className={cx(text.h, styles.name)}>{look.name}</Heading>}
-        sub={
-          <button type="button" className={cx(text.m, styles.place)} aria-label={SAY.changePlace(look.name, look.place.name)} onClick={() => navigate(pathTo('look-place', { look: id }))}>
-            {SAY.on(look.place.name)}
-          </button>
-        }
+        sub={<PlaceButton look={look} />}
         end={<AdjustMenu look={look} />}
       />
       <div className={styles.context}>
@@ -128,6 +126,22 @@ function AdjustLook({ d, look }: { d: LookScreen; look: HouseLook }) {
       </div>
       <Footer look={look} />
     </div>
+  );
+}
+
+/**
+ * The place under the look's name: it opens the list of places, where a
+ * choice moves the look. Opening it changes no light, so it stays usable
+ * with the link down; it reports through the kit's guard all the same.
+ */
+function PlaceButton({ look }: { look: HouseLook }) {
+  const g = useGated({});
+  return (
+    <span {...g.guard}>
+      <AriaButton className={cx(text.m, styles.place)} aria-label={SAY.changePlace(look.name, look.place.name)} onPress={g.report(() => navigate(pathTo('look-place', { look: look.id })))}>
+        {SAY.on(look.place.name)}
+      </AriaButton>
+    </span>
   );
 }
 
@@ -173,11 +187,13 @@ function Conflict({ id }: { id: string }) {
   const [busy, setBusy] = useState<'theirs' | 'mine' | null>(null);
   const [error, setError] = useState<string | null>(null);
   if (!c || c.look !== id) return null;
-  const settle = (keep: 'theirs' | 'mine') => {
+  // The conflict as shown at the press (decision 19): the server settles that one or nothing, and
+  // refuses as "changed" if this screen's step on the look has changed or ended since.
+  const settle = (keep: 'theirs' | 'mine', expect: string) => {
     setBusy(keep);
     setError(null);
     // "Put mine back" is a change of this visit's too: one step with the rest.
-    void act('conflict.settle', { look: id, keep }, keep === 'mine' ? { group: visitGroup(id) } : {}).outcome.then((out) => {
+    void act('conflict.settle', { look: id, keep, expect }, keep === 'mine' ? { group: visitGroup(id) } : {}).outcome.then((out) => {
       setBusy(null);
       setError(outcomeWords(out));
     });
@@ -190,10 +206,10 @@ function Conflict({ id }: { id: string }) {
         live
         action={
           <ButtonRow>
-            <Button size="sm" tone="quiet" busy={busy === 'theirs'} changesLights onPress={() => settle('theirs')}>
+            <Button size="sm" tone="quiet" busy={busy === 'theirs'} changesLights onPress={() => settle('theirs', c.version)}>
               {SAY.keepTheirs}
             </Button>
-            <Button size="sm" busy={busy === 'mine'} changesLights onPress={() => settle('mine')}>
+            <Button size="sm" busy={busy === 'mine'} changesLights onPress={() => settle('mine', c.version)}>
               {SAY.putMineBack}
             </Button>
           </ButtonRow>

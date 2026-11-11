@@ -33,6 +33,7 @@ import { Heading } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
 import { useSprite } from '../app/Thumb.tsx';
 import { Icon, type IconName } from '../kit/Icon.tsx';
+import { Guarded, useGated, type Report } from '../kit/control.tsx';
 import { cssColor } from '../styles/color.ts';
 import { vars } from '../styles/vars.ts';
 import { axisOf, brightnessAt, mainRate, rateAt, rateLine, rateValue, rateWords, stepRate, writeRateValue, type MainRate } from './eyesup.ts';
@@ -58,6 +59,8 @@ const SAY = {
   faster: 'Faster',
   speedName: 'Speed',
   done: 'Done',
+  atMost: 'It is at 100%',
+  atLeast: 'It is at 0%',
   surface: (name: string) => `Dimmer for ${name}: drag up or down for brightness, left or right for speed`,
 };
 
@@ -80,10 +83,15 @@ interface Grip {
   bright: number;
   rate: number | null;
   axis: 'x' | 'y' | null;
+  /** The kit guard's report for this gesture, taken when it began (F6.12): it acts only while that gesture's permit holds. */
+  report: Report;
 }
 
 function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
   const lights = useLights();
+  // The whole surface is one control through the kit's guard: a gesture's right to act is decided when it
+  // starts, and none acts while the surface is inert (the link not live), the one predicate for it.
+  const gate = useGated({ changesLights: true });
   const library = useTopic('looks');
   const sprite = useSprite(thumbFor(look, library?.looks));
   const rate = d.site ? mainRate(look.main, d.schema) : null;
@@ -109,7 +117,7 @@ function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
     if (end) hr.end();
   };
 
-  const live = lights.live;
+  const live = !gate.inert;
   // The link went while a finger was down: the drag ends, and nothing more is sent.
   useEffect(() => {
     if (!live) grip.current = null;
@@ -128,19 +136,23 @@ function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
         e.currentTarget.setPointerCapture(e.pointerId);
       }
     }
-    if (g.axis === 'y') setBright(brightnessAt(g.bright, -dy / g.h), end);
-    else if (g.axis === 'x' && rate && g.rate !== null) setRate(rate, rateAt(rate, g.rate, dx / g.w), end);
+    if (g.axis === 'y') g.report(() => setBright(brightnessAt(g.bright, -dy / g.h), end))();
+    else if (g.axis === 'x' && rate && g.rate !== null) {
+      const r0 = g.rate;
+      g.report(() => setRate(rate, rateAt(rate, r0, dx / g.w), end))();
+    }
     if (end) grip.current = null;
   };
 
   const surface = {
     // In the capture phase: an arrow button (React Aria) stops its pointerdown from bubbling.
     onPointerDownCapture: (e: PointerEvent<HTMLDivElement>) => {
+      gate.guard.onPointerDownCapture(e);
       if (!live || grip.current || e.button > 0) return;
       // Anywhere, the arrows included: nothing needs aiming. A press on an arrow that moves is a drag.
       dragged.current = false;
       const r = e.currentTarget.getBoundingClientRect();
-      grip.current = { pointer: e.pointerId, x: e.clientX, y: e.clientY, w: Math.max(1, r.width), h: Math.max(1, r.height), bright, rate: rateNow, axis: null };
+      grip.current = { pointer: e.pointerId, x: e.clientX, y: e.clientY, w: Math.max(1, r.width), h: Math.max(1, r.height), bright, rate: rateNow, axis: null, report: gate.take() };
     },
     onPointerMove: (e: PointerEvent<HTMLDivElement>) => {
       if (live) move(e, false);
@@ -170,7 +182,7 @@ function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
     dragged.current = false;
     if (!k || (e.target as Element).closest('button')) return;
     e.preventDefault();
-    step(k);
+    gate.report(() => step(k))();
   };
 
   // The column shows the look's hues at full value: the level is the column's height and the number,
@@ -187,6 +199,7 @@ function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
         aria-label={SAY.surface(look.name)}
         aria-describedby="eyes-now eyes-speed"
         onKeyDown={onKey}
+        {...gate.guard}
         {...surface}
         data-eyes-surface
       >
@@ -200,9 +213,9 @@ function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
         </p>
         <div className={styles.middle}>
           <div className={styles.axis}>
-            <Arrow icon="up" label={SAY.brighter} disabled={!live || bright >= 100} onPress={() => step('up')} />
+            <Arrow icon="up" label={SAY.brighter} disabled={bright >= 100 ? SAY.atMost : null} onPress={() => step('up')} />
             <span className={styles.gap} />
-            <Arrow icon="down" label={SAY.dimmer} disabled={!live || bright <= 0} onPress={() => step('down')} below />
+            <Arrow icon="down" label={SAY.dimmer} disabled={bright <= 0 ? SAY.atLeast : null} onPress={() => step('down')} below />
           </div>
           <div className={styles.column} style={vars({ '--at': `${bright}%`, '--look': colors?.length ? `linear-gradient(0deg, ${colors.map((c) => cssColor(...c)).join(', ')})` : 'var(--lit-warm)' })} aria-hidden="true">
             <span className={styles.lit} />
@@ -212,8 +225,8 @@ function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
             {rate && (
               <>
                 <div className={styles.pair}>
-                  <Arrow icon="left" label={SAY.slower} disabled={!live} onPress={() => step('left')} bare />
-                  <Arrow icon="right" label={SAY.faster} disabled={!live} onPress={() => step('right')} bare />
+                  <Arrow icon="left" label={SAY.slower} disabled={null} onPress={() => step('left')} bare />
+                  <Arrow icon="right" label={SAY.faster} disabled={null} onPress={() => step('right')} bare />
                 </div>
                 <span className={cx(text.h, styles.word)}>{SAY.speedName}</span>
                 <span id="eyes-speed" className={cx(text.h, styles.speed)} aria-live="polite">
@@ -231,9 +244,7 @@ function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
         {!live && <p className={cx(text.b, styles.reason)}>{lights.reason}</p>}
         <div className={styles.buttons}>
           <UndoButton short className={styles.button} />
-          <AriaButton className={cx(text.b, styles.button, styles.done)} onPress={() => closeTo(pathTo('look', { look: look.id }))}>
-            {SAY.done}
-          </AriaButton>
+          <Done onPress={() => closeTo(pathTo('look', { look: look.id }))} />
         </div>
       </div>
     </div>
@@ -247,14 +258,42 @@ function full(c: readonly [number, number, number]): [number, number, number] | 
   return [Math.round((c[0] * 255) / m), Math.round((c[1] * 255) / m), Math.round((c[2] * 255) / m)];
 }
 
-/** An arrow of the screen: a button, so the keyboard and a screen reader have each step. */
-function Arrow({ icon, label, disabled, onPress, below = false, bare = false }: { icon: IconName; label: string; disabled: boolean; onPress: () => void; below?: boolean; bare?: boolean }) {
+/**
+ * An arrow of the screen: a button, so the keyboard and a screen reader
+ * have each step. It changes the lights, so it reports through the kit's
+ * guard and is inert with the link; its limit is a reason, said to
+ * assistive technology (the screen has no room for a line under it).
+ */
+function Arrow({ icon, label, disabled, onPress, below = false, bare = false }: { icon: IconName; label: string; disabled: string | null; onPress: () => void; below?: boolean; bare?: boolean }) {
+  const g = useGated({ changesLights: true, disabled });
   return (
-    <AriaButton className={cx(text.h, styles.arrow, bare && styles.bare)} isDisabled={disabled} {...(bare ? { 'aria-label': label } : {})} onPress={onPress}>
-      {!below && <Icon name={icon} size={26} />}
-      {!bare && <span>{label}</span>}
-      {below && <Icon name={icon} size={26} />}
-    </AriaButton>
+    <Guarded guard={g.guard}>
+      <AriaButton
+        className={cx(text.h, styles.arrow, bare && styles.bare)}
+        isDisabled={g.isDisabled}
+        aria-label={g.why ? `${label}: ${g.why}` : label}
+        onPress={g.report(onPress)}
+      >
+        {!below && <Icon name={icon} size={26} />}
+        {!bare && <span aria-hidden="true">{label}</span>}
+        {below && <Icon name={icon} size={26} />}
+      </AriaButton>
+    </Guarded>
+  );
+}
+
+/** Done: back to Adjust. It changes no light, so it stays usable with the link down (data-stays-live). */
+function Done({ onPress }: { onPress: () => void }) {
+  const g = useGated({});
+  return (
+    // The mark is outside its guard, as the kit's own (a palette's star): the surface's guard leaves it to this one.
+    <span className={styles.doneWrap} data-stays-live>
+      <span className={styles.doneWrap} {...g.guard}>
+        <AriaButton className={cx(text.b, styles.button, styles.done)} onPress={g.report(onPress)}>
+          {SAY.done}
+        </AriaButton>
+      </span>
+    </span>
   );
 }
 

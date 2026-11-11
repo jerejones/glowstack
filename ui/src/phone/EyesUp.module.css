@@ -216,12 +216,21 @@
   color: var(--night-t1);
 }
 
+.doneWrap {
+  display: flex;
+  flex: 1;
+}
+
 .done {
   flex: 1;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
+}
+
+.done[data-hovered] {
+  background: var(--night-off);
 }
 
 .done[data-pressed] {

@@ -1343,9 +1343,17 @@ type ControllerMarkOff struct {
 // changed elsewhere. Keep "theirs" leaves it so, and takes it out of this
 // screen's undo; "mine" puts it back as this screen left it, a step Undo
 // takes back.
+//
+// Expect is the conflict's version as the screen showed it
+// (Conflict.Version), which a screen must give (decision 19): what either
+// choice acts on is the server's (this screen's change to put back, the
+// undo steps to drop), so if it is no longer the conflict shown, because
+// this screen's step changed or ended since, the command is refused as
+// "changed" and nothing changes.
 type ConflictSettle struct {
-	Look string `json:"look"`
-	Keep string `json:"keep" ts:"'theirs' | 'mine'"`
+	Look   string `json:"look"`
+	Keep   string `json:"keep" ts:"'theirs' | 'mine'"`
+	Expect string `json:"expect,omitempty"`
 }
 
 // Undo is undo: take back this screen's newest step, which must be the
@@ -1536,11 +1544,17 @@ type TryOnLook struct {
 
 // Conflict is a look this screen changed that someone else then changed
 // ("Changed on the kitchen tablet").
+//
+// Version names this conflict: the step and what the step left on the
+// look, so it changes whenever what "Put mine back" would put back, or
+// what "Keep theirs" would drop, changes. conflict.settle names it
+// (decision 19).
 type Conflict struct {
-	Look string    `json:"look"`
-	Name string    `json:"name"`
-	By   Source    `json:"by"`
-	At   time.Time `json:"at"`
+	Look    string    `json:"look"`
+	Name    string    `json:"name"`
+	By      Source    `json:"by"`
+	At      time.Time `json:"at"`
+	Version string    `json:"version"`
 }
 
 // LooksDescribe is looks.describe: save how a look or a show (by its id in

@@ -72,17 +72,33 @@ export function TravelTiles({ value, onChange, missing = [], demo, ...gate }: Ga
           onSelectionChange={single(report(onChange as (id: string) => void))}
           {...defined({ 'aria-describedby': isDisabled ? describedBy : undefined })}
         >
-          {TRAVELS.map((t) => (
-            <ToggleButton key={t.icon} id={t.icon} className={cx(styles.tile)} isDisabled={isDisabled || missing.includes(t.icon)} {...defined({ 'aria-describedby': isDisabled || missing.includes(t.icon) ? describedBy : undefined })} {...demoAttrs(t.icon === value ? demo : undefined)}>
-              <Icon name={t.icon} size={18} />
-              <span>{t.word}</span>
-              {t.icon === value && <Icon name="check" size={14} className={cx(styles.cornerCheck)} />}
-            </ToggleButton>
-          ))}
+          {TRAVELS.map((t) => {
+            const tile = (
+              <ToggleButton key={t.icon} id={t.icon} className={cx(styles.tile)} isDisabled={isDisabled || missing.includes(t.icon)} {...defined({ 'aria-describedby': isDisabled || missing.includes(t.icon) ? describedBy : undefined })} {...demoAttrs(t.icon === value ? demo : undefined)}>
+                <Icon name={t.icon} size={18} />
+                <span>{t.word}</span>
+                {t.icon === value && <Icon name="check" size={14} className={cx(styles.cornerCheck)} />}
+              </ToggleButton>
+            );
+            // A way this house has no travel for is inert by the kit's one predicate: its own guard, with the reason.
+            return missing.includes(t.icon) && none ? (
+              <InertTile key={t.icon} reason={none}>
+                {tile}
+              </InertTile>
+            ) : (
+              tile
+            );
+          })}
         </ToggleButtonGroup>
       )}
     </Reasoned>
   );
+}
+
+/** InertTile holds a tile that cannot be chosen, with a guard that is inert for its reason (F6.11's walks). */
+function InertTile({ reason, children }: { reason: string; children: ReactNode }) {
+  const g = useGated({ disabled: reason });
+  return <Guarded guard={g.guard}>{children}</Guarded>;
 }
 
 export function WMark() {

@@ -8,6 +8,7 @@
 // window is wide enough or ?shell=desktop asks for it, while the screen
 // shows the desktop's own shape in gray.
 
+import { loadIcons } from '../kit/Icon.tsx';
 import { lazy, Suspense, useLayoutEffect, useSyncExternalStore } from 'react';
 import { RouterProvider } from 'react-aria-components';
 import { PhoneShell } from '../phone/PhoneShell.tsx';
@@ -19,10 +20,12 @@ import { Shape } from './Shape.tsx';
 import { chooseShell, DESKTOP_MIN, DESKTOP_QUERY, readOverride, type Override } from './shell.ts';
 import styles from './App.module.css';
 
-const DesktopShell = lazy(() => import('../studio/DesktopShell.tsx'));
-const KitPage = lazy(() => import('../kit/KitPage.tsx'));
+// Each arrives with the rest of the icon family (kit/Icon.tsx, loadIcons).
+const withIcons = <M,>(load: Promise<M>): Promise<M> => Promise.all([load, loadIcons()]).then(([m]) => m);
+const DesktopShell = lazy(() => withIcons(import('../studio/DesktopShell.tsx')));
+const KitPage = lazy(() => withIcons(import('../kit/KitPage.tsx')));
 // The dashboard card (phone/DashCard.tsx): no house, so no three.js; it loads apart from the phone's first load.
-const DashCard = lazy(() => import('../phone/DashCard.tsx').then((m) => ({ default: m.DashCard })));
+const DashCard = lazy(() => withIcons(import('../phone/DashCard.tsx')).then((m) => ({ default: m.DashCard })));
 
 const OVERRIDE_KEY = 'glowstack.shell';
 
