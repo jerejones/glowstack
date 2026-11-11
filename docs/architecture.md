@@ -1722,17 +1722,19 @@ Numbered by slice, so slices built side by side never collide.
   changed (See-through's two together). One visit to a look's settings is
   one undo group (`phone/settings/visit.ts`): from its first screen
   (Adjust, More settings, a setting's own screen, a band's color) until
-  the screen is on none of that look's screens; coming back is a new step
-  (review 1, M3). One command in flight per setting with only the newest
-  waiting (`commands.ts`'s `newest`), at most one every 34 ms while a
-  control is dragged (`api/paced.ts`); the end of a gesture is sent at
-  once in place of anything held, and a value held when the screen goes
-  is sent as it goes, never later (M7). A setting that decides when random
-  events happen goes only on release (`settings.ts`, `releaseOnly`:
-  Sparkle's decay, Burst's rate, E2b). The value being changed is shown
-  until the house topic's `v` reaches the reply's; a refusal or no answer
-  drops it and says why under the row. The screens reach the commands
-  through `api/live.ts`, which `main.tsx` fills.
+  the screen is on none of that look's screens (review 1, M3). One command
+  in flight per setting with only the newest waiting (`commands.ts`'s
+  `newest`), at most one every 34 ms while a control is dragged
+  (`api/paced.ts`); the end of a gesture is sent at once in place of
+  anything held, and a value held when the screen goes is sent as it
+  goes, never later (M7). An end that repeats the value its gesture just
+  gave is not sent again; that memory ends with the gesture, so the same
+  value pressed later is sent (review 2, R1). A setting that decides when
+  random events happen goes only on release (`releaseOnly`: Sparkle's
+  decay, Burst's rate). It holds no copy of the house's values: `values`
+  is the house's (WP5.11). A refusal or no answer leaves a line saying
+  why under the row. The screens reach the commands through
+  `api/live.ts`, which `main.tsx` fills.
 - **WP5.4. A look on the house says the settings it plays with.**
   `house`'s `HouseLook.values` is its saved look's settings with its own
   (`settings`) over them (`Engine.Expand`); a setting not there plays at
@@ -1746,10 +1748,12 @@ Numbered by slice, so slices built side by side never collide.
   (E2.1, `internal/describe/seethrough.go`). A look reads by the house
   topic's own answer (`see_through.gaps`); a part of a pattern has none,
   and reads as painting every light. The row chosen is kept while the
-  house holds the blend it writes, so dragging Mixes with it to 100%
-  leaves it chosen; a blend changed elsewhere, or a choice refused, moves
-  the row to what the house has, and the amount writes that blend
-  (`reconcile`; review 1, M5).
+  house reads as that row, strength included; the one exception is the
+  person's own Mixes with it while the house has `over`, so dragging it to
+  100% leaves it chosen. A blend or strength changed elsewhere (`replace`
+  at 1 to 0.5 is Off to Mixes with it), or a choice refused, moves the row
+  to what the house has, and the amount writes that blend (`reconcile`;
+  review 1, M5; review 2, R4).
 - **WP5.6. Thumbs a finger can hit, rings round what is drawn.** The
   wheel's and the dial's thumbs are a 44 px box (32 px at a desk for the
   dial) that takes the keyboard, with the drawn circle inside it, and the
@@ -1796,6 +1800,28 @@ Numbered by slice, so slices built side by side never collide.
   changes its color, or its width in its own unit, precision and mark,
   and nothing else; order, removal and a copy keep entries whole
   (review 1, M4).
+
+- **WP5.11. A control shows the server's value, except during its own
+  gesture** (review 2). `kit/heldValue.ts` is the rule and
+  `kit/useHeldValue.ts` the hook every setting control takes its value
+  from (the rows of the generated screen, Color, a band's color, Bands,
+  See-through): `move` shows the gesture's value, and its end (sent),
+  its cancellation, or the link closing shows the server's value again at
+  once. No local value outlives its gesture, so a cancelled or refused
+  gesture snaps back and a change from elsewhere always shows unless a
+  gesture is in progress on that very control. A slider's step is its
+  held scale's, so every value the server can have is one it can show.
+  `e2e/settings-held.test.mjs` walks each kind on the live screens: a
+  gesture ended by each route, a change from elsewhere during and after,
+  what is shown against the server.
+- **WP5.12. A mouse click is a click.** `arbiter.ts`: a mouse press
+  starts a drag only once it has moved more than `SLACK` (4 px); a release
+  before that is a tap. A band's drag carries its own middle by how far
+  the pointer has gone, so it passes a neighbor only when that middle
+  passes the neighbor's, and a drag that never left its place writes
+  nothing (review 2, R2). Every dialog `/kit` opens is gated by the link,
+  and an opener that opens one says so (`aria-haspopup`), so F6.11's
+  walks open it (S1).
 
 - **F5a.1. A command is gated, guarded, then published.** `POST
   /api/ui/v1/do/{command}` takes the command's fields and
