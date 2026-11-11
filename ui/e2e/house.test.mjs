@@ -834,3 +834,84 @@ for (const change of ['reload', 'restart']) {
     }
   });
 }
+
+// Review 4, R4-M1: a model parse that finishes after a newer load has
+// started must not change the picture. The served renderer is given a
+// gate right after GLTFLoader's parse (its result unchanged), so the
+// parse of one load can be held while a newer one starts.
+async function gateParses(page) {
+  await page.route(/\/assets\/house-[\w-]+\.js$/, async (route) => {
+    const res = await route.fetch();
+    const body = (await res.text()).replace(/await new ([\w$]+)\(\)\.parseAsync\(([^)]*)\)/, (_, cls, args) =>
+      `await (async () => { const r = await new ${cls}().parseAsync(${args}); await (window.__parseGate ? window.__parseGate() : 0); return r; })()`);
+    assert.match(body, /__parseGate/, 'the parse is gated');
+    await route.fulfill({ response: res, body });
+  });
+}
+
+for (const [change, newer] of [['reload', 'succeeds'], ['restart', 'succeeds'], ['reload', 'fails']]) {
+  test(`a parse finishing after a newer load started (a ${change}) changes nothing on screen; the newer load ${newer} (review 4, R4-M1)`, { skip }, async () => {
+    let gs = await startGlowstack();
+    const addr = new URL(gs.url).host;
+    const ctx = await browser.newContext(PHONE);
+    const page = await ctx.newPage();
+    try {
+      await gateParses(page);
+      await page.goto(`${gs.url}/v2/`);
+      await page.waitForFunction(() => window.glowstack.house()?.state === 'drawn', null, { timeout: 30_000 });
+      glowctl(gs.url, 'push', 'shed', 'solid', 'color="#ff8000"', 'fade_in=0');
+      const strip = site.strips.find((s) => s.zone === 'shed' && s.condition === 'working');
+      const p = mid(strip);
+      await page.waitForFunction((p) => Math.max(...window.glowstack.house().colorAt(p)) > 100, p, { timeout: 15_000 });
+      await settled(page);
+      // The next parse waits at the gate until released.
+      await page.evaluate(() => {
+        window.__parsed = new Promise((ok) => { window.__parsedOk = ok; });
+        window.__parseGate = () => { window.__parseGate = null; window.__parsedOk(); return new Promise((ok) => { window.__releaseParse = ok; }); };
+      });
+      glowctl(gs.url, 'reload'); // load A: generation 1, its model now parsing
+      await page.evaluate(() => window.__parsed);
+      // Load B: its site held (or refused), so it is still on its way when A's parse finishes.
+      let heldB = null;
+      let caughtB;
+      const isCaughtB = new Promise((ok) => { caughtB = ok; });
+      await page.route(/\/api\/ui\/v1\/site\?gen=/, async (route) => {
+        if (heldB) return route.continue();
+        heldB = { route, response: newer === 'fails' ? null : await route.fetch() };
+        caughtB();
+      });
+      if (change === 'reload') glowctl(gs.url, 'reload');
+      else {
+        await gs.stop();
+        await page.locator('section[data-link="lost"]').waitFor({ timeout: 15_000 });
+        gs = await startGlowstack(undefined, { addr });
+        await page.locator('section[data-link="live"]').waitFor({ timeout: 30_000 });
+      }
+      await isCaughtB;
+      await settled(page);
+      const before = await diag(page, (d, p) => ({ color: d.colorAt(p), key: d.key(), renders: d.stats().renders, state: d.state }), p);
+      const shotBefore = await surfaces(page);
+      // A's parse finishes now: it must change nothing on screen.
+      await page.evaluate(() => window.__releaseParse());
+      await page.waitForTimeout(300);
+      await settled(page);
+      const after = await diag(page, (d, p) => ({ color: d.colorAt(p), key: d.key(), renders: d.stats().renders, state: d.state }), p);
+      assert.deepEqual(after, before, 'the older load\'s parse changed what is drawn');
+      assert.deepEqual(await surfaces(page), shotBefore, 'the pixels changed');
+      // Then B: drawn, and its frames taken; or, refused, the list.
+      if (newer === 'fails') {
+        await heldB.route.fulfill({ status: 503, body: 'down for the test' });
+        await page.waitForFunction(() => window.glowstack.house()?.state === 'fallback', null, { timeout: 15_000 });
+      } else {
+        await heldB.route.fulfill({ response: heldB.response });
+        await page.waitForFunction(() => window.glowstack.house()?.state === 'drawn' && window.glowstack.house().stats().renders > 0, null, { timeout: 15_000 });
+        glowctl(gs.url, 'push', 'tower', 'solid', 'color="#ff8000"', 'fade_in=0');
+        const tower = site.strips.find((s) => s.zone === 'tower' && s.condition === 'working');
+        await page.waitForFunction((t) => Math.max(...(window.glowstack.house().colorAt(t) ?? [0])) > 100, mid(tower), { timeout: 20_000 });
+      }
+    } finally {
+      await ctx.close();
+      await gs.stop();
+    }
+  });
+}
