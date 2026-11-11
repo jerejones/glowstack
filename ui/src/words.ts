@@ -27,6 +27,7 @@ export const WORDS = {
 
   /** A screen a later slice builds. */
   notBuilt: 'This screen is still being built.',
+  notLoaded: "This screen couldn't be loaded while Glowstack wasn't answering. Reload the page once it answers again.",
 
   /** The bar while the screen cannot reach Glowstack, and why controls that change the lights are off. */
   reconnecting: 'Reconnecting to Glowstack…',

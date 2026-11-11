@@ -135,33 +135,3 @@ func TestATransactionTakesOffAnEmptiedLayer(t *testing.T) {
 		t.Error("still on")
 	}
 }
-
-// Every put-on and take-off of a look gives it a new presence revision,
-// kept while it is off, so a take-off after a put-back is not the first
-// take-off. A transaction says the revision its commit will give.
-func TestPresenceRevisions(t *testing.T) {
-	s, _ := newStack()
-	a, _ := s.Push(journal.API, Layer{Target: "fence", Effect: "solid"})
-	on := s.Presence(a.ID)
-	_ = s.Remove(journal.API, a.ID)
-	off := s.Presence(a.ID)
-	if _, err := s.PutBack(journal.API, a, Place{}); err != nil {
-		t.Fatal(err)
-	}
-	back := s.Presence(a.ID)
-	tx := s.Begin()
-	if _, err := tx.Remove(journal.API, a.ID); err != nil {
-		t.Fatal(err)
-	}
-	predicted := tx.Presence(a.ID)
-	notify, _ := tx.Commit(nil)
-	notify()
-	again := s.Presence(a.ID)
-	if on == 0 || len(map[uint64]bool{on: true, off: true, back: true, again: true}) != 4 || predicted != again {
-		t.Errorf("revisions on %d, off %d, back %d, off again %d (predicted %d)", on, off, back, again, predicted)
-	}
-	b, _ := s.Push(journal.API, Layer{Target: "shed", Effect: "solid"})
-	if s.Presence(a.ID) != again || s.Presence(b.ID) == 0 || s.Presence("never") != 0 {
-		t.Error("another look's change moved this one's revision")
-	}
-}

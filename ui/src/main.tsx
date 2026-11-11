@@ -98,6 +98,8 @@ Object.defineProperty(window, 'glowstack', {
     mine: () => store.getSnapshot().topics.mine ?? null,
     /** The ids of the looks on the house, sorted. */
     looksOn: () => (store.getSnapshot().topics.house?.looks ?? []).map((l) => l.id).sort(),
+    /** The same, by the name another branch gives it. */
+    looks: () => (store.getSnapshot().topics.house?.looks ?? []).map((l) => l.id).sort(),
     send: <N extends keyof CommandArgs>(name: N, args: CommandArgs[N], opts?: SendOptions) => {
       const sent = send(name, args, opts);
       return sent.outcome.then((outcome) => ({ id: sent.id, ...outcome }));

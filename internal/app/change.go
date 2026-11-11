@@ -128,6 +128,9 @@ func (h *House) SetDimmer(by journal.By, zone string, v float64) (float64, error
 		return 0, fmt.Errorf("no zone %q", zone)
 	}
 	from := h.Level(zone)
+	if from == v {
+		return from, nil // nothing to change: no change to commit or tell
+	}
 	if zone == "" {
 		h.master = v
 	} else {

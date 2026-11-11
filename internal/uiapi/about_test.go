@@ -216,8 +216,18 @@ func find(t *testing.T, looks []LibraryLook, id string) LibraryLook {
 }
 
 // pushLook puts a look on through /api/v1 and returns its id.
+// It has no fade unless params give one: what shows is measured, and a
+// look still fading in does not cover yet.
 func (r *rig) pushLook(target, effect string, params map[string]any) string {
 	r.t.Helper()
+	if params == nil {
+		params = map[string]any{}
+	}
+	for _, k := range []string{"fade_in", "fade_out"} {
+		if _, ok := params[k]; !ok {
+			params[k] = "0 s"
+		}
+	}
 	var l struct{ ID string }
 	if code := r.do("POST", r.url+"/api/v1/layers", map[string]any{"target": target, "effect": effect, "params": params}, &l); code/100 != 2 {
 		r.t.Fatalf("push %s on %s: %d", effect, target, code)
@@ -228,6 +238,7 @@ func (r *rig) pushLook(target, effect string, params map[string]any) string {
 // houseLook is a look in the house topic now.
 func (r *rig) houseLook(id string) HouseLook {
 	r.t.Helper()
+	r.measured(1)
 	for _, l := range r.uiOf().house().Looks {
 		if l.ID == id {
 			return l
@@ -274,6 +285,7 @@ func TestAboutOnTheSocket(t *testing.T) {
 	r := newRig(t, rigOptions{})
 	under := r.pushLook("everything", "solid", map[string]any{"color": "#ff0000"})
 	r.pushLook("everything", "solid", map[string]any{"color": "#0000ff"})
+	r.measured(1)
 	sc := r.screen("")
 	first := sc.c.first()
 	h, lib := first.Topics.House, first.Topics.Looks

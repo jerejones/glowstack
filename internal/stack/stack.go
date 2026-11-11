@@ -158,7 +158,8 @@ type Event struct {
 	Layers []Layer
 	// Was is, for an Edit, the layer as it was before (aligned with
 	// Layers), so a listener can tell what changed (a place, say) and undo
-	// it. Other changes leave it nil.
+	// it. For a Reinstate it is the same for each layer that was on, and
+	// a zero Layer for one that was off. Other changes leave it nil.
 	Was []Layer
 	// Off are the layers the change took off, as they were (bottom
 	// first), and Places says where each one was, so it can be put back.
@@ -216,14 +217,12 @@ type Stack struct {
 	// look has none.
 	Fill func(*Layer) error
 
-	// presence is each look's presence revision: a number that changes
-	// every time the look goes on or comes off, kept while it is off (the
-	// last keepPresence looks that are off), so a change of its presence
-	// can tell one take-off from a later one. presentNow is the live ids
-	// the revisions were last brought up to date with.
-	presence    map[string]uint64
-	presenceSeq uint64
-	presentNow  map[string]bool
+	// Watch, if set, is told of every change someone made (each Event),
+	// with the stack's lock held, at the one point every change passes
+	// (changed, and Tx.Commit): before any listener and before anyone else
+	// can change the stack. It must be quick and must not use the stack.
+	// The UI's undo marks the steps a change overlaps here (decision F5a.12).
+	Watch func(Event)
 
 	// ListenerPanicked, if set, is told of a listener that panicked. The
 	// change it was told of is made all the same, and the other listeners
@@ -288,7 +287,9 @@ func (s *Stack) OnEvent(fn func(Event)) {
 // released for the calls. ev is nil for changes nobody made (a fade-out
 // finishing).
 func (s *Stack) changed(ev *Event) {
-	s.syncPresence()
+	if ev != nil && s.Watch != nil {
+		s.Watch(*ev)
+	}
 	s.version++
 	fns := slices.Clone(s.onChange)
 	var evs []func(Event)
@@ -308,87 +309,6 @@ func (s *Stack) changed(ev *Event) {
 
 func (s *Stack) event(by journal.By, what journal.What, now time.Time, layers ...Layer) *Event {
 	return &Event{At: now, By: by, What: what, Layers: layers}
-}
-
-// keepPresence is how many looks that are off keep their presence
-// revision. One forgotten reads as 0, which matches no revision: a caller
-// comparing it takes the look as changed by someone else.
-const keepPresence = 8192
-
-// Presence is the look id's presence revision now (see Stack.presence), or
-// 0 if it has none (never on, or long forgotten).
-func (s *Stack) Presence(id string) uint64 {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.syncPresence()
-	return s.presence[id]
-}
-
-// flipped is the ids whose presence in entries differs from presentNow,
-// in order: the ones a sync gives new revisions, in that order.
-func (s *Stack) flipped(entries []*entry) []string {
-	live := map[string]bool{}
-	for _, e := range entries {
-		if e.removedAt.IsZero() {
-			live[e.ID] = true
-		}
-	}
-	var out []string
-	for id := range live {
-		if !s.presentNow[id] {
-			out = append(out, id)
-		}
-	}
-	for id := range s.presentNow {
-		if !live[id] {
-			out = append(out, id)
-		}
-	}
-	slices.Sort(out)
-	return out
-}
-
-// syncPresence gives each look whose presence changed since the last sync
-// a new revision. The lock is held.
-func (s *Stack) syncPresence() {
-	if s.presence == nil {
-		s.presence, s.presentNow = map[string]uint64{}, map[string]bool{}
-	}
-	ids := s.flipped(s.entries)
-	if len(ids) == 0 {
-		return
-	}
-	for _, id := range ids {
-		s.presenceSeq++
-		s.presence[id] = s.presenceSeq
-		if s.presentNow[id] {
-			delete(s.presentNow, id)
-		} else {
-			s.presentNow[id] = true
-		}
-	}
-	if len(s.presence) > keepPresence+len(s.presentNow) {
-		var off []string
-		for id := range s.presence {
-			if !s.presentNow[id] {
-				off = append(off, id)
-			}
-		}
-		slices.SortFunc(off, func(a, b string) int { return cmpUint(s.presence[a], s.presence[b]) })
-		for _, id := range off[:len(off)-keepPresence] {
-			delete(s.presence, id)
-		}
-	}
-}
-
-func cmpUint(a, b uint64) int {
-	switch {
-	case a < b:
-		return -1
-	case a > b:
-		return 1
-	}
-	return 0
 }
 
 // placeOf returns where entry i is among the live layers.
@@ -1023,6 +943,11 @@ func (s *Stack) Reinstate(by journal.By, layers []Layer) (warnings []string) {
 		seen[l.ID] = true
 		kept = append(kept, e)
 		ev.Layers = append(ev.Layers, e.Layer)
+		var was Layer // none: it was off
+		if old, ok := live[l.ID]; ok {
+			was = old.Layer
+		}
+		ev.Was = append(ev.Was, was)
 	}
 	for _, e := range s.entries {
 		switch {
@@ -1100,16 +1025,17 @@ func (s *Stack) FreezePreset(by journal.By, id, name string, expand func(*Layer)
 }
 
 // NeedsBases reports whether a state.json has a layer that names a saved
-// look and has no base of its own (one written before bases).
-func NeedsBases(data []byte) bool {
+// look and has no base of its own (one written before bases). A file it
+// can't decode is an error, not a file that needs nothing.
+func NeedsBases(data []byte) (bool, error) {
 	var st state
-	if json.Unmarshal(data, &st) != nil {
-		return false
+	if err := json.Unmarshal(data, &st); err != nil {
+		return false, err
 	}
 	for _, sl := range st.Layers {
 		if sl.Preset != "" && (sl.Base == nil || sl.Base.Preset != sl.Preset) {
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }

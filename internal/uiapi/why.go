@@ -5,6 +5,7 @@
 package uiapi
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -67,6 +68,9 @@ func (u *ui) whyLookIn(g *genData, h House, paths []lookPath, id string) (Why, b
 	step := WhyStep{Step: stepLook, Status: "fine", Title: "The look", Lights: res.stopped[stepLook]}
 	step.Text = hl.Name + " is on " + hl.Place.Name + "."
 	switch _, cause := topCause(res, stepLook); {
+	case !lp.measured:
+		step.Status = "not_applicable"
+		step.Text += " It was put on or changed a moment ago and has not been measured yet."
 	case step.Lights == 0:
 		if len(lp.hiddenBy) == 0 {
 			step.Text += " Nothing is over it."
@@ -90,7 +94,7 @@ func (u *ui) whyLookIn(g *genData, h House, paths []lookPath, id string) (Why, b
 	out := Why{Gen: g.view.Gen, Kind: "look", ID: hl.ID, Name: hl.Name, Lights: len(lp.lights), Lit: res.lit}
 	out.Steps = path.steps(res, len(lp.lights), step, hl.ID, hl.Name, lp.brightness, lp.lights)
 	out.First = firstBlocking(out.Steps)
-	out.DarkStrips = path.darkStrips(res)
+	out.DarkStrips, out.UnknownStrips, out.Unknown = path.darkStrips(res), path.unknownStrips(res), res.unknown
 	return out, true
 }
 
@@ -115,16 +119,46 @@ func (u *ui) whyStripIn(g *genData, h House, paths []lookPath, si int) (Why, boo
 		in.lights = append(in.lights, p)
 	}
 	in.at = make([]uint8, len(in.lights))
-	// On each light, the looks are read from the top down as the
-	// compositor blends them (lightsOf): the light shows when a look that
-	// sends light is reached; tops counts, per look, the lights it is the
-	// one that shows on (or, on a dark light, the topmost look reached).
+	// Each light is read from the measurement (measure.go): it is lit when
+	// some sample of the window drew it lit with the stack as it is now;
+	// tops counts, per look, the lights it lit (on a dark light, the
+	// topmost look on it that nothing hid).
+	litPre, measured := u.measured.window(g.view.Gen).lights(u.app.Stack.List(), in.lights)
 	tops := map[int]int{}
+	onLook := func(i int, p int32) (int, bool) { return slices.BinarySearch(paths[i].lights, p) }
 	for k, p := range in.lights {
-		at, by := lightOf(paths, p)
-		in.at[k] = at
-		if by >= 0 {
-			tops[by]++
+		first, lit, top := -1, -1, -1
+		for i, lp := range paths {
+			j, ok := onLook(i, p)
+			if !ok {
+				continue
+			}
+			if first < 0 {
+				first = i
+			}
+			if lp.measured && lp.at[j] == atNothing && lit < 0 {
+				lit = i
+			}
+			if top < 0 && (!lp.measured || lp.at[j] != atCovered) {
+				top = i
+			}
+		}
+		switch {
+		case !measured:
+			in.at[k] = atUnmeasured
+		case litPre[k]:
+			// Lit in the frame as sent, whether or not a look on the house
+			// now has it: a look taken off is still fading out (review 3
+			// of WP2, M3).
+			in.at[k] = atNothing
+			if first >= 0 {
+				tops[cmp.Or(lit+1, top+1, first+1)-1]++
+			}
+		case first < 0:
+			in.at[k] = atNoLook
+		default:
+			in.at[k] = atNoLight
+			tops[cmp.Or(top+1, first+1)-1]++
 		}
 	}
 	// The look the strip shows most of is the one a dimmer is raised for.
@@ -159,14 +193,21 @@ func (u *ui) whyStripIn(g *genData, h House, paths []lookPath, si int) (Why, boo
 		}
 		step.Fix = &WhyFix{Text: "Choose a look for " + st.Name + ".", AlsoLooks: []LookRef{}}
 	default:
-		// The topmost look reached on the dark lights sends no light.
+		// The topmost look nothing hid on the dark lights sends no light
+		// there.
 		step.Status, step.Cause = "blocking", cause
-		dark := -1
+		dark := 0
 		for k, p := range in.lights {
-			if in.at[k] == atNoLight {
-				_, dark = lightOf(paths, p)
-				break
+			if in.at[k] != atNoLight {
+				continue
 			}
+			for i, lp := range paths {
+				if j, ok := onLook(i, p); ok && (!lp.measured || lp.at[j] != atCovered) {
+					dark = i
+					break
+				}
+			}
+			break
 		}
 		lp := paths[dark]
 		step.Title = "The look: " + lp.name + " " + lp.noLight()
@@ -181,7 +222,7 @@ func (u *ui) whyStripIn(g *genData, h House, paths []lookPath, si int) (Why, boo
 	}
 	out.Steps = path.steps(res, len(in.lights), step, lookID, lookName, bright, raise)
 	out.First = firstBlocking(out.Steps)
-	out.DarkStrips = path.darkStrips(res)
+	out.DarkStrips, out.UnknownStrips, out.Unknown = path.darkStrips(res), path.unknownStrips(res), res.unknown
 	return out, true
 }
 
@@ -197,49 +238,6 @@ func firstBlocking(steps []WhyStep) int {
 	return -1
 }
 
-// lightOf reads one light down the stack (paths, top first) as the
-// compositor blends it (render.Blend): a look at no strength is passed
-// over; one that covers (E3a.1) is the last reached; one that mixes, adds
-// its light or keeps the brighter lets what is under it through. The light
-// shows when a look reached sends light of its own (lookPath.emits). It
-// returns what stops it at the look's step (atNothing when it shows,
-// atNoLook with no look on it, atNoLight when the looks reached send none)
-// and the look it is about: the one that shows there, or on a dark light
-// the topmost reached (-1 for none).
-func lightOf(paths []lookPath, p int32) (uint8, int) {
-	on, reached := false, -1
-	for i, lp := range paths {
-		if _, in := slices.BinarySearch(lp.lights, p); !in {
-			continue
-		}
-		on = true
-		if lp.strength <= 0 {
-			continue
-		}
-		if reached < 0 {
-			reached = i
-		}
-		if lp.emits() {
-			return atNothing, i
-		}
-		if lp.covers {
-			break
-		}
-	}
-	switch {
-	case !on:
-		return atNoLook, -1
-	case reached < 0:
-		// Only looks at no strength: the topmost of them.
-		for i, lp := range paths {
-			if _, in := slices.BinarySearch(lp.lights, p); in {
-				return atNoLight, i
-			}
-		}
-	}
-	return atNoLight, reached
-}
-
 // noLightText says why a look sends no light, as the look step's text.
 func noLightText(l lookPath) string {
 	switch {
@@ -248,13 +246,16 @@ func noLightText(l lookPath) string {
 	case l.strength <= 0:
 		return "It is applied at 0% (This look), so it shows nothing."
 	}
-	return "Its colors are black, so it sends no light."
+	if l.darkens > 0 {
+		return "With it, what is sent to these lights is black: it darkens them."
+	}
+	return "Taking it off would not have changed what was sent to these lights over the last two seconds."
 }
 
 // noLightFix says what to do about a look that sends no light.
 func noLightFix(l lookPath) string {
-	if l.black && l.brightness > 0 && l.strength > 0 {
-		return "Give " + l.name + " a color, or take it off."
+	if l.brightness > 0 && l.strength > 0 {
+		return "Change " + l.name + "'s colors or settings, or take it off."
 	}
 	return "Turn " + l.name + " up."
 }

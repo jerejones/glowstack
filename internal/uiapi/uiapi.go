@@ -113,7 +113,10 @@ func Mount(opts Options) httpserver.Mount {
 		u.feed = newFeed(a)
 		u.memory = sessionMemory{u.sessions}
 		u.clock = serverClock{start: time.Now(), skew: new(atomic.Int64)}
-		u.power = newPowerSampler(a, func() { u.hub.mark(topicPower) })
+		// A sample also measures what each look did to each light, which
+		// house reads (E3c.3).
+		u.power = newPowerSampler(a, func() { u.hub.mark(topicPower, topicHouse) })
+		u.power.measures = &u.measured
 		// Before the hub, which builds the library topic at once.
 		u.loadLibrary()
 		u.hub = newHub(u.buildTopic, func() uint64 { return a.Current().Gen }, u.sessions.source)
@@ -127,6 +130,10 @@ func Mount(opts Options) httpserver.Mount {
 		a.Journal.OnRecord(u.others.note)
 		u.tries = newTryFeeds(u)
 		u.hub.setPrivate(func(s *session) any { return u.mine(s) }, u.sessions.withSockets)
+		// Every change to the house, by anyone, marks the undo steps it
+		// touches, at the one point it passes with the lock held (marks.go).
+		a.Stack.Watch = u.watchStack
+		a.WatchDimmers(u.watchDimmer)
 		u.hub.listen(a)
 		a.OnReload(u.pruneTryOns)
 		u.register(s)
@@ -168,9 +175,12 @@ type ui struct {
 	// tries draws the try-ons that are watched (tryfeed.go).
 	tries *tryFeeds
 	// lib is what the app keeps about its library (library.go).
-	lib *library
+	lib   *library
+	marks marks // the undo steps' marks (marks.go)
 	// described are the looks' descriptions saved here (looks.describe).
 	described descriptions
+	// measured is what each look did to each light in the last samples.
+	measured measures
 }
 
 func (u *ui) register(s *httpserver.Server) {

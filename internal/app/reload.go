@@ -6,7 +6,8 @@ package app
 
 import (
 	"cmp"
-	"reflect"
+	"encoding/json"
+	"fmt"
 	"slices"
 	"sync/atomic"
 	"time"
@@ -135,6 +136,7 @@ func (a *App) prepareReload(over map[string][]byte) (*preparedReload, error) {
 	}
 	pal := palette.NewRegistry(cfg.Palettes)
 	eng := engine.New(cfg, lay, ms, a.Effects, pal)
+	eng.Catalog = a.catalog
 	eng.OnError = a.Engine.OnError
 	pw := a.checkPresets(View{Config: cfg, Layout: lay, Mappings: ms, Palettes: pal, Engine: eng})
 	if hook := ReloadPrepared.Load(); hook != nil {
@@ -206,9 +208,27 @@ func (f followed) attached(l *stack.Layer) bool {
 	return ok && sameLook(*baseOf(*q), *l.Base)
 }
 
-// sameLook reports whether two bases show the same.
+// sameLook reports whether two bases show the same: their settings are
+// compared as one canonical encoding, since the library's come from YAML
+// (whole numbers as ints) and a layer's from state.json (every number a
+// float64), and a list or a nested map may hold either.
 func sameLook(a, b stack.Base) bool {
-	return a.Preset == b.Preset && a.Effect == b.Effect && reflect.DeepEqual(a.Params, b.Params)
+	return a.Preset == b.Preset && a.Effect == b.Effect && canonical(a.Params) == canonical(b.Params)
+}
+
+// canonical is a look's settings in one form: JSON, which writes a number
+// by its value whatever its Go type and a map's keys in order. A value
+// JSON can't write (a YAML map with keys that aren't strings) is compared
+// by its Go form.
+func canonical(params map[string]any) string {
+	if len(params) == 0 {
+		return "{}"
+	}
+	b, err := json.Marshal(params)
+	if err != nil {
+		return fmt.Sprintf("%#v", params)
+	}
+	return string(b)
 }
 
 // swap makes the prepared config the one in use: what a reader of

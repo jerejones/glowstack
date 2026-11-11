@@ -7,14 +7,15 @@
 // and is busy until its answer is settled. Loaded only when there is
 // something to undo (phone/Tonight.tsx).
 
-import { lazy, Suspense, useState } from 'react';
+import { Suspense, useState } from 'react';
+import { later } from './later.ts';
 import { act, useUndo } from '../api/client.ts';
 import { Button } from '../kit/Button.tsx';
 import { WORDS } from '../words.ts';
 import styles from './Tonight.module.css';
 import { cx } from '../styles/cx.ts';
 
-const ConfirmDialog = lazy(() => import('../kit/Overlays.tsx').then((m) => ({ default: m.ConfirmDialog })));
+const ConfirmDialog = later(() => import('../kit/Overlays.tsx').then((m) => m.ConfirmDialog), () => null);
 
 export /** UndoButton takes back this screen's newest change; it asks first when someone else changed it since. */
 function UndoButton() {

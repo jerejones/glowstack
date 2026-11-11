@@ -615,11 +615,12 @@ type HouseLook struct {
 	// About describes it: its line, tags, main settings, travel kind and
 	// See-through, as it is on the house (its own settings included).
 	About
-	// Showing is how much of it shows, by coverage alone (decision
-	// E3a.1): "all", "part" (a look above covers some of its lights),
-	// "hidden" (looks above cover all of them) or "none" (it has no
-	// lights).
-	Showing string `json:"showing" ts:"'all' | 'part' | 'hidden' | 'none'"`
+	// Showing is how much of it shows, by coverage alone, as measured
+	// from the composition (decisions E3a.1, E3c.3): "all", "part" (a
+	// look above hid some of its lights), "hidden" (looks above hid all of
+	// them), "none" (it has no lights) or "unknown" (put on or changed
+	// since the last sample, at most half a second ago).
+	Showing string `json:"showing" ts:"'all' | 'part' | 'hidden' | 'none' | 'unknown'"`
 	// HiddenBy are the looks above it that cover some of its lights, top
 	// first: on each covered light, the topmost look that covers it.
 	HiddenBy []LookName `json:"hidden_by"`
@@ -628,8 +629,9 @@ type HouseLook struct {
 	// "part" where some, "off" where none.
 	Cells []string `json:"cells" ts:"('on' | 'part' | 'off')[]"`
 	// Covered says, per column, how much of what it is on there looks
-	// above it cover: "none", "part" or "all" ("none" for an "off" cell).
-	Covered []string `json:"covered" ts:"('none' | 'part' | 'all')[]"`
+	// above it hid: "none", "part" or "all" ("none" for an "off" cell;
+	// "unknown" while it is not measured).
+	Covered []string `json:"covered" ts:"('none' | 'part' | 'all' | 'unknown')[]"`
 	// NotShowing is set when none of its lights shows: the first step of
 	// the light path that stops it (GET /why), in a line. Null when some
 	// of it shows.
@@ -1254,9 +1256,13 @@ type Why struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	// Lights are its lights; Lit is how many of them show, through every
-	// step.
-	Lights int `json:"lights"`
-	Lit    int `json:"lit"`
+	// step, as measured from the composition (E3c.3). Unknown is how many
+	// are neither known to show nor known to be dark: on a controller that
+	// does not answer or is not sent to, which keeps whatever it last
+	// showed, or of a look put on since the last sample.
+	Lights  int `json:"lights"`
+	Lit     int `json:"lit"`
+	Unknown int `json:"unknown"`
 	// First is the index in Steps of the first step that stops any of its
 	// lights; -1 when none does.
 	First int       `json:"first"`
@@ -1265,6 +1271,9 @@ type Why struct {
 	// lights shows, in the site document's order: the ones a screen
 	// outlines.
 	DarkStrips []string `json:"dark_strips"`
+	// UnknownStrips are the strips on which none of its lights is known
+	// to show and what some show is not known, in the same order.
+	UnknownStrips []string `json:"unknown_strips"`
 }
 
 // WhyStep is one step of the light path.

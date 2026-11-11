@@ -241,7 +241,7 @@ func (ls layerRoutes) edit(w http.ResponseWriter, r *http.Request) error {
 		}
 		if req.effect != "" || req.preset != "" || req.use != "" {
 			changed := l.Effect != next.Effect || l.Preset != next.Preset
-			l.Effect, l.Preset = next.Effect, next.Preset
+			l.Effect, l.Preset, l.Base = next.Effect, next.Preset, next.Base
 			if !req.replace && changed {
 				clearEffectParams(l)
 			}
@@ -451,7 +451,14 @@ func (api *API) setLook(l *stack.Layer, req *request) error {
 			return errorf(http.StatusBadRequest, "no preset %q (presets: %s)", preset, quoteList(presetIDs(v)))
 		}
 	}
-	l.Effect, l.Preset, l.Name = effect, preset, ""
+	l.Effect, l.Preset, l.Name, l.Base = effect, preset, "", nil
+	// The layer owns the look it is given, as the library has it now
+	// (decision 17), and is checked, and changed, with that version.
+	if preset != "" {
+		if err := api.app.FillBase(l); err != nil {
+			return errorf(http.StatusBadRequest, "%v", err)
+		}
+	}
 	return nil
 }
 

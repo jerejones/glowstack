@@ -1293,7 +1293,10 @@ layer:
   in the data folder and reads "Changed here", has no delete, and can be
   restored to the original, and the app notices when the original in the
   file changed since. None of these changes the lights: a look on the
-  house keeps showing what it showed until it is put on again.
+  house owns the look it was put on with, kept beside it, and keeps
+  showing that until it is put on again, across restarts too. A look
+  edited in the config files while Glowstack is stopped applies to looks
+  put on after the next start, not to what was playing.
 
 - **Where a look is.** A layer's place is one area, or a set: the union
   of `targets` less the union of `except`. One area with nothing taken
@@ -2179,9 +2182,12 @@ one control, used wherever that kind appears.
   nothing typed is applied later.
   Escape cancels it. Either way the keyboard goes back where it was.
   A stepper's least and most each say why when reached. A stepper's
-  button steps on a tap, or repeats while a finger rests on it; a finger
-  that starts scrolling on it steps nothing. No scroll that begins on any
-  control changes a value.
+  button steps on a tap, or repeats while a finger rests on it; once it
+  repeats, that finger cannot scroll the screen, and a finger that starts
+  scrolling on it steps nothing. No scroll that begins on any control
+  changes a value. A press that began while a control was disabled does
+  nothing, even if the connection comes back before the finger lifts:
+  press again.
 - **Words that are not controls:** tags ("Changed here", "On the house",
   "Trying on", "Needs you"); the line at the top of a screen that says
   where its changes go (warm: "Changes show on the house as you make

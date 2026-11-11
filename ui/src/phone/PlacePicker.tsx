@@ -28,7 +28,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { useMine } from '../api/mine.ts';
 import { useTopic } from '../api/useTopic.ts';
-import { LazyHouse as HouseStage } from '../app/LazyHouse.tsx';
+import { LazyHouse as HouseStage } from './LazyHouse.tsx';
 import { useLights } from '../app/LightsGate.tsx';
 import { closeTo, navigate } from '../app/router.ts';
 import { act } from '../api/client.ts';

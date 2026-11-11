@@ -136,8 +136,9 @@ export function openersOf(page) {
 
 /**
  * openState opens what an opener opens, with a click, and marks the parts
- * that appeared: only those, not the page behind a sheet. A walk calls `again` when a gesture closed the state (a
- * scroll closes a menu): it opens it once more, keeping its parts' numbers.
+ * that appeared: only those, not the page behind a sheet. A walk calls
+ * `again` when a gesture closed the state (a scroll closes a menu): it
+ * opens it once more, keeping its parts' numbers.
  */
 export async function openState(page, opener, from) {
   const open = async () => {
@@ -151,8 +152,11 @@ export async function openState(page, opener, from) {
   await open();
   const opened = await parts(page, 'body', from, true);
   // The same parts, found again by name and kind after the state is reopened.
+  // It gives up when the opener is gone or disabled: a state that closed by itself (an editor
+  // that applied) is already a finding, and its controls are no longer there to walk.
   const again = async () => {
     await page.evaluate(() => { for (const e of document.querySelectorAll('[data-walk]')) if (!e.isConnected) delete e.dataset.walk; });
+    if (!(await opener.count()) || (await opener.isDisabled())) return;
     await open();
     await parts(page, 'body', from, true);
   };

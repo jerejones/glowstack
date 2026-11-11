@@ -19,12 +19,12 @@
 // not come, the screen is its own shape in gray.
 
 import { Suspense, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
-import { lazyRetry } from '../app/lazyRetry.ts';
+import { later } from './later.ts';
 import { useLink } from '../api/connection.ts';
 import { act, useUndo } from '../api/client.ts';
 import type { HouseLook, LibraryLook } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
-import { LazyHouse as HouseStage } from '../app/LazyHouse.tsx';
+import { LazyHouse as HouseStage } from './LazyHouse.tsx';
 import { Link } from '../app/Link.tsx';
 import { navigate } from '../app/router.ts';
 import { Heading } from '../app/Screens.tsx';
@@ -49,10 +49,11 @@ import { cx } from '../styles/cx.ts';
 
 // The dialog Undo asks with loads only when it is needed: Tonight is the first load.
 // A card's strip and menu load after the first paint; meanwhile the card shows its still picture.
-const CardStrip = lazyRetry(() => import('./CardControls.tsx').then((m) => ({ default: m.CardStrip })));
-const CardMenu = lazyRetry(() => import('./CardControls.tsx').then((m) => ({ default: m.CardMenu })));
+// If their code cannot be fetched, the card keeps its still picture and its "more" button stays off.
+const CardStrip = later(() => import('./CardControls.tsx').then((m) => m.CardStrip), ({ look, of }: { look: HouseLook; of: ThumbOf | null }) => <Level of={of} value={look.brightness} off />);
+const CardMenu = later(() => import('./CardControls.tsx').then((m) => m.CardMenu), ({ look }: { look: HouseLook; onTakeOff: () => void }) => <MoreLoading name={look.name} />);
 // Undo is drawn only once there is something to undo, so it loads then: Tonight is the first load.
-const UndoButton = lazyRetry(() => import('./UndoButton.tsx').then((m) => ({ default: m.UndoButton })));
+const UndoButton = later(() => import('./UndoButton.tsx').then((m) => m.UndoButton), () => null);
 
 /** useNow is the time of day, again every 15 s: enough for "9 min left". */
 function useNow(): number {

@@ -8,12 +8,13 @@
 // height, so nothing moves when it arrives; the renderer itself (three.js)
 // loads later still, behind the same outline (HouseStage.tsx).
 
-import { lazy, Suspense } from 'react';
-import { lazyRetry } from './lazyRetry.ts';
-import type { HouseStageProps } from './HouseStage.tsx';
-import { HouseLoading } from './Shape.tsx';
+import { Suspense } from 'react';
+import type { HouseStageProps } from '../app/HouseStage.tsx';
+import { HouseLoading } from '../app/Shape.tsx';
+import { later } from './later.ts';
 
-const Stage = lazyRetry(() => import('./HouseStage.tsx').then((m) => ({ default: m.HouseStage })));
+// Preloaded once the page is idle (phone/later.ts); a load that fails leaves the gray outline in its place.
+const Stage = later(() => import('../app/HouseStage.tsx').then((m) => m.HouseStage), (p: HouseStageProps) => <HouseLoading desk={p.shell === 'desktop'} />);
 
 export function LazyHouse(props: HouseStageProps) {
   return (

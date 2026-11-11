@@ -113,10 +113,11 @@ type run struct {
 	// noUndo is set by a command whose changes are not to be undone.
 	noUndo bool
 	// write, when set, saves what the command changes outside the house
-	// (a file in the data folder). It is called once the house
-	// transaction has committed, before the hub publishes, so a command
+	// (a file in the data folder). It runs inside the transaction, last,
+	// so nothing after the commit can fail (F5a); it returns what puts the
+	// file back, which runs if the commit is then refused, so a command
 	// refused late saves nothing.
-	write func() error
+	write func() (undo func(), err error)
 	// then, if set, is run once the command is done, before the hub
 	// publishes: what follows from it that is not state (the try-ons'
 	// drawers started or stopped). It must not fail the command.
@@ -317,6 +318,7 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	var out CommandReply
 	var said *ErrorDetail
 	var steps []*undoStep
+	var unwrite func()
 	// prepare is what is recorded afterwards, made before the commit:
 	// the session's undo list, changed on a copy, and the reply.
 	prepare := func() {
@@ -326,7 +328,7 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 				steps = x.after(steps)
 			}
 			if !x.noUndo {
-				steps = addStep(steps, x.group, x.undo)
+				steps = addStep(&u.marks, x.mine, steps, x.group, x.undo)
 			}
 			out.Undo = u.stepsText(steps)
 		}
@@ -370,9 +372,23 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 			if hold := committing.Load(); hold != nil {
 				(*hold)(name)
 			}
+			// What the command keeps outside the house (a file in the data
+			// folder) is written inside the transaction, so a refusal at the
+			// commit puts it back (below) and a command never fails after it.
+			if x.write != nil {
+				back, werr := x.write()
+				if werr != nil {
+					said = &ErrorDetail{Code: "not_saved", Text: "That couldn't be saved (" + werr.Error() + "), so nothing changed."}
+					return errRefused
+				}
+				unwrite = back
+			}
 			prepare()
 			return nil
 		})
+	}
+	if err != nil && unwrite != nil {
+		unwrite() // refused at the commit: the file is put back
 	}
 	switch {
 	case said != nil:
@@ -383,12 +399,6 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		return nil, &ErrorDetail{Code: "failed", Text: "Something went wrong in Glowstack, so that wasn't done and nothing changed."}
 	case err != nil:
 		return nil, &ErrorDetail{Code: "bad_request", Text: "That can't be done: " + err.Error() + "."}
-	}
-
-	if x.write != nil {
-		if err := x.write(); err != nil {
-			return nil, &ErrorDetail{Code: "not_saved", Text: "That couldn't be saved (" + err.Error() + "), so nothing changed."}
-		}
 	}
 
 	// 4. Record, from the same result, before anything else runs. The
@@ -415,8 +425,12 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		u.memory.keep(s, req.ID, rec)
 	}
 
-	// Then the listeners (the history, the hub, the WLED devices), each
-	// contained, and the publication, which finalizes the reply.
+	// Then the marks no step holds any more are let go, the listeners
+	// (the history, the hub, the WLED devices), each contained, and the
+	// publication, which finalizes the reply.
+	if x.s != nil {
+		u.afterCommit("marks", func() { u.marks.keepOnly(u.heldMarks()) })
+	}
 	u.afterCommit("told", notify)
 	// What is the screen's own (its undo, its try-on's drawing, in its mine
 	// topic) is marked before the hub publishes, so the reply's version

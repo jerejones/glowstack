@@ -47,6 +47,8 @@ type levels struct {
 	// ("" is the whole house); saved in DimmersFile.
 	lit      map[string]float64
 	onChange []func(BrightnessEvent)
+	// watch is told of each change with mu held (WatchDimmers).
+	watch func(BrightnessEvent)
 }
 
 // DimmersFile records who set each dimmer and when, beside LevelsFile
@@ -205,6 +207,17 @@ func (a *App) saveDimmers() error {
 	return a.Store.Write(DimmersFile, data)
 }
 
+// WatchDimmers sets fn to be told of every change of a dimmer with the
+// dimmers' lock held, at the one point every change passes, before any
+// listener and before anyone else can change a dimmer: the dimmers'
+// equivalent of stack.Stack.Watch. fn must be quick and must not use the
+// dimmers.
+func (a *App) WatchDimmers(fn func(BrightnessEvent)) {
+	a.levels.mu.Lock()
+	a.levels.watch = fn
+	a.levels.mu.Unlock()
+}
+
 // OnBrightness registers fn to run after the whole-house or a zone's
 // brightness changes, on the goroutine that changed it. Setting a dimmer
 // to the level it already has is not a change.
@@ -242,6 +255,9 @@ func (a *App) setLevelLocked(by journal.By, zone string, to float64) (float64, *
 	}
 	ev := &BrightnessEvent{By: by, At: a.Clock.Now(), Zone: zone, From: from, To: to}
 	lv.setters[zone] = Setter{By: by, At: ev.At, Level: to}
+	if lv.watch != nil {
+		lv.watch(*ev)
+	}
 	return from, ev
 }
 
@@ -438,4 +454,23 @@ func zoneGains(cfg *config.Config, l *layout.Layout, zones map[string]float64, d
 		}
 	}
 	return dst
+}
+
+// GainsFor is what the frame loop would set the compositor's gains to
+// with the whole-house level master and the zone levels zones (each zone
+// not in zones at its level now): Master, and the per-light Gain
+// (nil for 1), by the same calculation applyLevels makes. It changes
+// nothing: a caller works out what a change of dimmers would do to the
+// lights before making it.
+func (a *App) GainsFor(master float64, zones map[string]float64) (float32, []float32) {
+	v := a.Current()
+	b := a.Brightness()
+	all := make(map[string]float64, len(b.Zones))
+	for id, lv := range b.Zones {
+		all[id] = lv
+	}
+	for id, lv := range zones {
+		all[id] = lv
+	}
+	return float32(master), zoneGains(v.Config, v.Layout, all, nil)
 }

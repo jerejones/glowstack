@@ -243,9 +243,14 @@ type LibraryChange struct {
 	// Guard, if set, is the last check before the change is made (a
 	// command's deadline). A refusal makes nothing.
 	Guard func() error
-	// Also are other data-folder files written with it (the UI's
-	// library.json), in place just after presets.saved.yaml.
-	Also map[string][]byte
+	// Before and After are other data-folder files written with it (the
+	// UI's library.json), put in place just before presets.saved.yaml and
+	// just after it: a file that must hold something whenever the saved
+	// file does (an original's hash for a look changed here) goes before,
+	// one that must lose something only once the saved file has (the hash
+	// of a look restored) after. They are staged with it, and a stop
+	// between the renames leaves each as safe as it can be.
+	Before, After map[string][]byte
 }
 
 // SetSavedLook makes one change to the library (LibraryChange): it is the
@@ -330,16 +335,64 @@ func (a *App) SetSavedLook(by journal.By, c LibraryChange) (told func(), err err
 		return nil, err
 	}
 	defer staged.Discard()
-	var also []storage.Staged
-	for _, name := range slices.Sorted(maps.Keys(c.Also)) {
-		st, err := storage.Stage(a.Store, name, c.Also[name])
-		if err != nil {
-			return nil, err
+	stage := func(files map[string][]byte) ([]storage.Staged, error) {
+		var out []storage.Staged
+		for _, name := range slices.Sorted(maps.Keys(files)) {
+			st, err := storage.Stage(a.Store, name, files[name])
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, st)
 		}
+		return out, nil
+	}
+	before, err := stage(c.Before)
+	for _, st := range before {
 		defer st.Discard()
-		also = append(also, st)
+	}
+	if err != nil {
+		return nil, err
+	}
+	// And what puts them back as they are, should the change be refused at
+	// its own rename after they are in place.
+	was := map[string][]byte{}
+	for name := range c.Before {
+		was[name], _ = a.Store.Read(name) // none reads back as empty
+	}
+	undoBefore, err := stage(was)
+	for _, st := range undoBefore {
+		defer st.Discard()
+	}
+	if err != nil {
+		return nil, err
+	}
+	after, err := stage(c.After)
+	for _, st := range after {
+		defer st.Discard()
+	}
+	if err != nil {
+		return nil, err
 	}
 	saveStep("staged")
+	// What must hold whenever the saved file does goes first, at the
+	// deadline; a failure to put it in place refuses the change.
+	if len(before) > 0 && c.Guard != nil {
+		if err := c.Guard(); err != nil {
+			return nil, err
+		}
+	}
+	for _, st := range before {
+		if err := st.Commit(nil); err != nil {
+			return nil, fmt.Errorf("writing what goes with the look: %w", err)
+		}
+	}
+	putBack := func() {
+		for _, st := range undoBefore {
+			if err := st.Commit(nil); err != nil {
+				a.Log.Warn("putting back what goes with a look not saved", "err", err)
+			}
+		}
+	}
 	// The guard is checked by the commit, just before the rename.
 	var refused error
 	guard := func() error {
@@ -350,12 +403,13 @@ func (a *App) SetSavedLook(by journal.By, c LibraryChange) (told func(), err err
 	}
 	if err := staged.Commit(guard); err != nil {
 		if refused != nil || !storage.Landed(a.Store, config.SavedPresetsFileName, data, err) {
+			putBack()
 			return nil, err
 		}
 		a.Log.Warn("saved a look, but the write reported an error", "file", config.SavedPresetsFileName, "err", err)
 	}
 	saveStep("renamed")
-	for _, st := range also {
+	for _, st := range after {
 		if err := st.Commit(nil); err != nil {
 			a.Log.Warn("saved a look, but not what goes with it", "err", err)
 		}
