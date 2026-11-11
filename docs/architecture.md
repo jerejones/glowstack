@@ -1351,6 +1351,7 @@ Numbered by slice, so slices built side by side never collide.
   options)` returns `setSite(geometry, scene, site)`, `setFrame(rgb,
   ranges)`, `setStrips(states)`, `setMode(live | tryOn | view)`,
   `setChosen(place)`, `setHighlight(place)`, `setCamera(name | pose)`,
+  (with `prepare` / `commit` / `release` beside `setSite`, F4b.11),
   `resetView()`, `resize()`, `pick(x, y)`, `project(points)`,
   `unproject(x, y, onto)`, `on('pick' | 'hover' | 'camera' | 'key')` and
   `dispose()`, as plan 3.4 lists them, and adds `setLink(live | frozen |
@@ -1438,32 +1439,59 @@ Numbered by slice, so slices built side by side never collide.
   could not be loaded. The canvas is a named image (`role="img"`) whose
   name says how to move it and, while the link is lost, when the picture
   is from.
-- **F4b.11. One place decides what the picture shows** (reviews 1 to 3).
+- **F4b.11. One place decides what the picture shows** (reviews 1 to 4).
   Loading the picture waits on the site document, the light table, the
-  scene and its drawing and the model built from it, and a reload or a
-  restart can land during any of them; three reviews each found another
-  interleaving, so no step of a load changes what is on screen.
-  `app/loads.ts` starts each load under a token (the generation and the
-  server boot it was asked for, and a number, newest highest). Every
-  outcome of a load, success or failure (`inputs`, `set`, `none`,
-  `failed`, `stale`), is handed with its token to `decide`, which alone
-  changes what is shown (the picture, the list of places with why, which
-  frames are drawn) and ignores every outcome whose token is not the
-  newest. Putting a loaded site into the renderer (`setSite`) is
-  `decide`'s action, asked only for the newest load, and its completion
-  comes back as `set`. While a newer load is on its way the picture on
-  screen stays but takes no frames; frames are drawn only when the
-  newest load is in, and only its generation's. `loads.test.ts` drives
-  this over every end of two and three overlapping loads in every order
-  their events can arrive (158 and 8,540 orders). The site cache hands an
-  in-flight request only to a caller asking for its own generation and
-  boot (`loadSite(gen, boot)`), since a restarted server counts its
-  generations from 0 again. In the renderer, `setSite` builds its model
-  on the side and only the newest call, on a house not disposed, puts it
-  in the scene; every program is made before the first draw. A lost
-  WebGL context that comes back draws the picture again, changing or
-  not; the stage stays in the page, hidden, under the list of places, so
-  the renderer keeps its canvas.
+  scene and its drawing, and the model parsed from it, and a reload or a
+  restart can land during any of them; four reviews each found another
+  interleaving, so the rule is built into the shape:
+  - *Loading touches nothing on screen.* A load fetches and prepares its
+    site off screen: `house.prepare()` parses and builds the model or
+    plan and makes its programs, held by nothing the scene draws.
+  - *One function decides.* `app/loads.ts` starts each load under a
+    token (generation, server boot, a number, newest highest). Every
+    outcome of a load, success or failure (`prepared`, `none`, `failed`,
+    `stale`), goes with its token to `decide`, which alone changes what
+    is shown (the picture, the list of places with why, which frames are
+    drawn) and ignores every outcome whose token is not the newest.
+  - *Attaching is the decision's own step.* The newest load's prepared
+    site is committed (`house.commit()`, synchronous: model, lights,
+    camera and strips at once) in the same step as it is shown; every
+    older load's is released, never attached. `setSite` remains, built
+    from the two, for callers that want both.
+  - *Frames follow the decision.* While a newer load is on its way the
+    picture on screen stays, and no frame arriving after that load began
+    is taken until it is in; then only its generation's.
+  - *Checked two ways.* `loads.test.ts` checks `decide` against an
+    independent model after every single event (show calls, commits,
+    releases, the view and which frames are taken), over every end of
+    two and three overlapping loads (a site prepared, its commit
+    throwing, the site failing, a later step failing, no WebGL, no
+    positions, answered from a later generation), in every order, with
+    generations rising or reset to 0 across new boots, with and without
+    a cancel: 882 and 41,160 orders. It proves the rule's transitions,
+    not pixels. The browser tests check the pixels, including a real
+    parse held past a newer load's start (the served renderer gated
+    after `parseAsync`) and a frame held back under reduced motion past
+    a newer load's start.
+  - *Frames, and when they are decided.* Whether a frame is taken is
+    decided when it arrives: it is taken only if the view on screen takes
+    its generation. A frame taken before a newer load began may still be
+    drawn once, on the picture it was taken for (its colors are already
+    in the buffers when the next animation frame draws them); that frame
+    was true of the lights when it came. Nothing arriving after a newer
+    load began is applied until that load commits, and nothing from an
+    older load survives the newer load's commit: the commit replaces the
+    site, the light buffers and the camera, and drops a frame held back
+    under reduced motion. The rule rests on the behavioral tests and the
+    enumeration above; no source check claims to enforce it.
+
+  The site cache hands an in-flight request only to a caller asking for
+  its own generation and boot, and asks for the site at its generation
+  (`site?gen=N`); a file kept by content version and asked for at another
+  generation is fetched again if the request it shared is refused for
+  its own. A lost WebGL context that comes back draws the picture again,
+  changing or not; the stage stays in the page, hidden, under the list of
+  places, so the renderer keeps its canvas.
 - **F4b.9. The gate.** While the link is Checking the picture is frozen
   (frames are ignored); while it is Lost it is frozen and gray, glow and
   color gone, and the reconnecting bar says when it is from. Live again,

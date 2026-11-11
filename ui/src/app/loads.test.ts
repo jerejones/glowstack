@@ -2,173 +2,193 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Every order: two and three overlapping loads, each coming to one of the
-// ends a load can come to, every event in every order it can happen in.
-// After each event, what is shown is what the newest load's outcomes say,
-// and frames are drawn only when the newest load succeeded, and only its
-// generation's.
+// The deciding function, over every order. Two and three overlapping
+// loads, each coming to one of the ends a load can come to, with an
+// optional cancel (an unmount) anywhere, and generations that rise (a
+// reload) or stay at 0 across new boots (a restart): every event in every
+// order it can happen in. After every single event, what is shown, what
+// show() was handed, what was committed to the renderer and what was
+// released are checked against an independent model of the rule:
+//
+//   - what is shown is what the newest load's outcome says; until it has
+//     one, what was shown when it started, taking no frames;
+//   - only the newest load's prepared site is committed, in the same step
+//     as it is shown; every other prepared site is released, never shown;
+//   - frames are drawn exactly when the newest load's site is in, and
+//     only its generation's.
+//
+// This proves the rule's transitions, not pixels: the browser tests in
+// ui/e2e/house.test.mjs check what is drawn.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { accepts, createLoads, type Outcome, type Token, type View } from './loads.ts';
+import { accepts, createLoads, type Outcome, type View } from './loads.ts';
 
 type Site = string;
-type Inputs = string;
+type Prep = string;
 
-/** How a load ends, as the steps it delivers. 'set' comes only after the renderer was asked to set it. */
-const ENDS = {
-  success: ['inputs', 'set'],
-  siteFailed: ['failedNoSite'],
-  laterFailed: ['failed'],
-  setFailed: ['inputs', 'failed'],
-  none: ['none'],
-  stale: ['stale'],
-} as const;
-type End = keyof typeof ENDS;
-const ALL = Object.keys(ENDS) as End[];
+/** How a load ends: the one outcome it delivers, and whether committing it throws. */
+const ENDS = ['success', 'commitThrows', 'siteFailed', 'laterFailed', 'webgl', 'none', 'stale'] as const;
+type End = (typeof ENDS)[number];
 
-/** The outcome a load's step delivers. Load k's site is "s{k}", at generation k (boots alternate, as across a restart). */
-function outcome(k: number, kind: string): Outcome<Site, Inputs> {
+function outcomeOf(k: number, gen: number, end: End): Outcome<Site, Prep> {
   const site = `s${k}`;
-  switch (kind) {
-    case 'inputs':
-      return { kind: 'inputs', site, inputs: `i${k}` };
-    case 'set':
-      return { kind: 'set', site, gen: k };
-    case 'failedNoSite':
+  switch (end) {
+    case 'success':
+    case 'commitThrows':
+      return { kind: 'prepared', site, gen, prepared: `p${k}` };
+    case 'siteFailed':
       return { kind: 'failed', why: 'failed', site: null };
-    case 'failed':
+    case 'laterFailed':
       return { kind: 'failed', why: 'failed', site };
+    case 'webgl':
+      return { kind: 'failed', why: 'webgl', site };
     case 'none':
       return { kind: 'none', site };
-    default:
+    case 'stale':
       return { kind: 'stale' };
   }
 }
 
-/** expected is what the newest load's delivered steps say should be shown, from what was shown when it started. */
-function expected(atStart: View<Site>, k: number, delivered: string[]): View<Site> {
-  let v = atStart;
-  for (const s of delivered) {
-    if (s === 'set') v = { kind: 'drawn', site: `s${k}`, frames: k };
-    else if (s === 'failedNoSite') v = { kind: 'fallback', why: 'failed', site: null };
-    else if (s === 'failed') v = { kind: 'fallback', why: 'failed', site: `s${k}` };
-    else if (s === 'none') v = { kind: 'fallback', why: 'positions', site: `s${k}` };
+/** The independent model: what should be shown after an outcome of the newest load. */
+function after(shown: View<Site>, k: number, gen: number, end: End): View<Site> {
+  switch (end) {
+    case 'success':
+      return { kind: 'drawn', site: `s${k}`, frames: gen };
+    case 'commitThrows':
+      return { kind: 'fallback', why: 'failed', site: `s${k}` };
+    case 'siteFailed':
+      return { kind: 'fallback', why: 'failed', site: null };
+    case 'laterFailed':
+      return { kind: 'fallback', why: 'failed', site: `s${k}` };
+    case 'webgl':
+      return { kind: 'fallback', why: 'webgl', site: `s${k}` };
+    case 'none':
+      return { kind: 'fallback', why: 'positions', site: `s${k}` };
+    case 'stale':
+      return shown;
   }
-  return v;
 }
 
-/** run checks every order of events for loads ending as ends, and returns how many orders it checked. */
-function run(ends: End[]): number {
-  let sequences = 0;
-  const walk = (events: string[]) => {
-    const sim = simulate(ends, events);
-    // What can happen next: the next load starts (loads start in order),
-    // or a started load delivers its next step ('set' only once the
-    // renderer was asked for it).
+/** checkOrder replays one order of events and checks the rule after each. */
+function checkOrder(ends: readonly End[], gens: readonly number[], events: readonly string[]) {
+  const shows: View<Site>[] = [];
+  const commits: Prep[] = [];
+  const releases: Prep[] = [];
+  const loads = createLoads<Site, Prep>((v) => shows.push(v), {
+    commit: (p) => {
+      commits.push(p);
+      if (ends[Number(p.slice(1))] === 'commitThrows') throw new Error('commit failed');
+    },
+    release: (p) => releases.push(p),
+  });
+  const tokens: ReturnType<typeof loads.start>[] = [];
+  // The model's own state.
+  let shown: View<Site> = { kind: 'loading' };
+  let newest = -1; // the index of the newest load, or -2 after a cancel
+  const say = (i: number) => `${events.slice(0, i + 1).join(' ')} (ends ${ends.join(', ')}; generations ${gens.join(', ')})`;
+  events.forEach((ev, i) => {
+    const before = { shows: shows.length, commits: commits.length, releases: releases.length };
+    let wantShow: View<Site> | null = null;
+    let wantCommit: Prep | null = null;
+    let wantRelease: Prep | null = null;
+    if (ev === 'cancel') {
+      loads.cancel();
+      newest = -2;
+    } else if (ev.startsWith('start')) {
+      const k = Number(ev.slice(5));
+      tokens[k] = loads.start(gens[k]!, `boot${k}`);
+      newest = k;
+      if (shown.kind === 'drawn' && shown.frames !== null) {
+        shown = { ...shown, frames: null };
+        wantShow = shown;
+      }
+    } else {
+      const k = Number(ev.slice(3));
+      const end = ends[k]!;
+      const o = outcomeOf(k, gens[k]!, end);
+      loads.deliver(tokens[k]!, o);
+      if (k === newest) {
+        const next = after(shown, k, gens[k]!, end);
+        if (o.kind === 'prepared') wantCommit = o.prepared;
+        if (end === 'commitThrows') wantRelease = `p${k}`;
+        if (next !== shown) wantShow = next;
+        shown = next;
+      } else if (o.kind === 'prepared') wantRelease = o.prepared;
+    }
+    assert.deepEqual(loads.view(), shown, `shown, after ${say(i)}`);
+    assert.deepEqual(shows.slice(before.shows), wantShow ? [wantShow] : [], `show() calls, after ${say(i)}`);
+    assert.deepEqual(commits.slice(before.commits), wantCommit ? [wantCommit] : [], `commits, after ${say(i)}`);
+    assert.deepEqual(releases.slice(before.releases), wantRelease ? [wantRelease] : [], `releases, after ${say(i)}`);
+    for (const g of new Set([...gens, 0, 1, 2])) {
+      const want = shown.kind === 'drawn' && shown.frames === g;
+      assert.equal(accepts(loads.view(), g), want, `frames of generation ${g}, after ${say(i)}`);
+    }
+  });
+}
+
+/** orders lists every order of events: loads start in order, each delivers its one outcome after it starts; with a cancel, one cancel anywhere after the first start. */
+function orders(n: number, withCancel: boolean): string[][] {
+  const out: string[][] = [];
+  const walk = (events: string[], started: number, delivered: number[], cancelled: boolean) => {
     const next: string[] = [];
-    const first = sim.loads.findIndex((l) => !l.started);
-    if (first >= 0) next.push(`start${first}`);
-    sim.loads.forEach((l, k) => {
-      const steps = ENDS[l.end];
-      if (!l.started || l.step >= steps.length) return;
-      if (steps[l.step] === 'set' && !l.asked) return;
-      next.push(`step${k}`);
-    });
+    if (started < n) next.push(`start${started}`);
+    for (let k = 0; k < started; k++) if (!delivered.includes(k)) next.push(`out${k}`);
+    if (withCancel && !cancelled && started > 0) next.push('cancel');
     if (next.length === 0) {
-      sequences++;
-      sim.check();
+      if (!withCancel || cancelled) out.push(events);
       return;
     }
-    for (const ev of next) walk([...events, ev]);
-  };
-  walk([]);
-  return sequences;
-}
-
-/** simulate replays events through createLoads, checking the rule after each one. */
-function simulate(ends: End[], events: string[]) {
-  const asks: { n: number; site: Site }[] = [];
-  const loadsApi = createLoads<Site, Inputs>(
-    () => {},
-    (token, site) => asks.push({ n: token.n, site }),
-  );
-  const loads = ends.map((end) => ({ end, step: 0, started: false, token: null as Token | null, asked: false, delivered: [] as string[], atStart: null as View<Site> | null }));
-  for (const ev of events) {
-    const k = Number(ev.replace(/\D/g, ''));
-    const l = loads[k]!;
-    if (ev.startsWith('start')) {
-      const before = loadsApi.view();
-      l.token = loadsApi.start(k, k % 2 ? 'boot-b' : 'boot-a');
-      l.started = true;
-      l.atStart = before.kind === 'drawn' ? { ...before, frames: null } : before;
-    } else {
-      const kind = ENDS[l.end][l.step]!;
-      l.step++;
-      l.delivered.push(kind);
-      const asksBefore = asks.length;
-      const viewBefore = loadsApi.view();
-      loadsApi.deliver(l.token!, outcome(k, kind));
-      const newest = loads.reduce((m, x, i) => (x.started ? i : m), -1);
-      if (k !== newest) {
-        assert.deepEqual(loadsApi.view(), viewBefore, `${events.join(' ')}: an older load's ${kind} changed what is shown`);
-        assert.equal(asks.length, asksBefore, `${events.join(' ')}: an older load asked the renderer`);
-      }
-      for (const a of asks.slice(asksBefore)) {
-        assert.equal(a.n, l.token!.n);
-        l.asked = true;
-      }
+    for (const ev of next) {
+      if (ev === 'cancel') walk([...events, ev], started, delivered, true);
+      else if (ev.startsWith('start')) walk([...events, ev], started + 1, delivered, cancelled);
+      else walk([...events, ev], started, [...delivered, Number(ev.slice(3))], cancelled);
     }
-  }
-  return {
-    loads,
-    check() {
-      const newest = loads.reduce((m, x, i) => (x.started ? i : m), -1);
-      const n = loads[newest]!;
-      const want = expected(n.atStart!, newest, n.delivered);
-      const got = loadsApi.view();
-      assert.deepEqual(got, want, `${events.join(' ')} (ends ${ends.join(', ')})`);
-      const succeeded = n.delivered.includes('set');
-      for (let g = 0; g < loads.length; g++) assert.equal(accepts(got, g), succeeded && g === newest, `${events.join(' ')}: frames of generation ${g}`);
-    },
   };
+  walk([], 0, [], false);
+  return out;
 }
 
-test('one load: each end is shown as it says', () => {
-  let n = 0;
-  for (const a of ALL) n += run([a]);
-  assert.ok(n >= ALL.length);
+/** every runs every combination of ends over every order, for each list of generations, and says how many orders it checked. */
+function every(n: number, genLists: readonly (readonly number[])[], withCancel: boolean): number {
+  const os = orders(n, withCancel);
+  const combos = (k: number): End[][] => (k === 0 ? [[]] : combos(k - 1).flatMap((c) => ENDS.map((e) => [...c, e])));
+  let count = 0;
+  for (const gens of genLists) for (const ends of combos(n)) for (const events of os) {
+    checkOrder(ends, gens, events);
+    count++;
+  }
+  return count;
+}
+
+const RISING = [0, 1, 2]; // reloads
+const RESTARTS = [0, 0, 0]; // each load a new boot at generation 0
+
+test('one load: each end is shown as it says, at each event', () => {
+  assert.equal(every(1, [RISING], false), ENDS.length);
 });
 
-test('two overlapping loads, every end of each, every order: what is shown is the newest load\'s', () => {
-  let n = 0;
-  for (const a of ALL) for (const b of ALL) n += run([a, b]);
+test('two overlapping loads: every end of each, every order, rising and reset generations, with and without a cancel, checked after every event', () => {
+  const n = every(2, [RISING, RESTARTS], false) + every(2, [RISING], true);
   console.log(`# two loads: ${n} orders checked`);
-  assert.equal(n, 158, 'every order of two loads');
+  assert.equal(n, 882);
 });
 
-test('three overlapping loads, every end of each, every order: what is shown is the newest load\'s', () => {
-  let n = 0;
-  for (const a of ALL) for (const b of ALL) for (const c of ALL) n += run([a, b, c]);
+test('three overlapping loads: every end of each, every order, rising and reset generations, with and without a cancel, checked after every event', () => {
+  const n = every(3, [RISING, RESTARTS], false) + every(3, [RISING], true);
   console.log(`# three loads: ${n} orders checked`);
-  assert.equal(n, 8540, 'every order of three loads');
+  assert.equal(n, 41_160);
 });
 
-test('frames: none before a load is in, its own generation after, none while a newer load is on its way', () => {
-  const loads = createLoads<Site, Inputs>(() => {}, () => {});
+test('a direct case: frames none before a load is in, its own after, none while a newer one runs; review 3\'s late failure', () => {
+  const loads = createLoads<Site, Prep>(() => {}, { commit: () => {}, release: () => {} });
   const t1 = loads.start(1, 'a');
   assert.equal(accepts(loads.view(), 1), false);
-  loads.deliver(t1, { kind: 'inputs', site: 's1', inputs: 'i1' });
-  loads.deliver(t1, { kind: 'set', site: 's1', gen: 1 });
+  loads.deliver(t1, { kind: 'prepared', site: 's1', gen: 1, prepared: 'p1' });
   assert.equal(accepts(loads.view(), 1), true);
-  assert.equal(accepts(loads.view(), 0), false);
-  const t2 = loads.start(0, 'b'); // a restart: generation 0 again, another boot
+  const t2 = loads.start(0, 'b');
   assert.deepEqual(loads.view(), { kind: 'drawn', site: 's1', frames: null }, 'the picture stays, taking no frames');
-  // Review 3's case: an older load's late failure after the newer one is in.
-  loads.deliver(t2, { kind: 'set', site: 's2', gen: 0 });
+  loads.deliver(t2, { kind: 'prepared', site: 's2', gen: 0, prepared: 'p2' });
   loads.deliver(t1, { kind: 'failed', why: 'failed', site: 's1' });
   assert.deepEqual(loads.view(), { kind: 'drawn', site: 's2', frames: 0 });
-  loads.cancel();
-  loads.deliver(t2, { kind: 'failed', why: 'failed', site: null });
-  assert.equal(loads.view().kind, 'drawn', 'after cancel nothing changes it');
 });

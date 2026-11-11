@@ -32,7 +32,7 @@ import { GenChanged, loadGeometry, loadScene, loadSite } from '../api/site.ts';
 import { store } from '../api/store.ts';
 import type { Site } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
-import type { House, LinkState, PickEvent, SceneInput, SiteInfo } from '../house/house.ts';
+import type { House, LinkState, PickEvent, Prepared, SceneInput, SiteInfo } from '../house/house.ts';
 import type { Geometry } from '../house/geometry.ts';
 import type { KeyEntry } from '../house/states.ts';
 import { TOLERANCE_DESK, TOLERANCE_PHONE } from '../house/pick.ts';
@@ -48,10 +48,10 @@ import { cx } from '../styles/cx.ts';
 /** What the renderer is: still being made, ready, or not to be had (and why). */
 type Renderer = { kind: 'pending' } | { kind: 'ready'; house: House } | { kind: 'none'; why: Why };
 
-/** What a load gives the renderer: the light table and the scene. */
-interface Inputs {
-  geometry: Geometry;
-  scene: SceneInput;
+/** A site a load prepared off screen, and what is drawn behind its lights. */
+interface Ready {
+  prepared: Prepared;
+  scene: SceneInput['kind'];
 }
 
 const WHY: Record<Why, string> = { webgl: WORDS.needsWebGL, positions: WORDS.noPositions, failed: WORDS.houseFailed };
@@ -179,26 +179,44 @@ export function HouseStage({ shell, show = 'house', className, onPick, chosen = 
   const [renderer, setRenderer] = useState<Renderer>({ kind: 'pending' });
   const [view, setView] = useState<View<Site>>({ kind: 'loading' });
   const viewRef = useRef(view);
+  // What is on screen: the view once React has shown it and the renderer
+  // has been sized and asked to draw it. The diagnostics read this, so a
+  // test never samples a decision that is not drawn yet.
+  const onScreen = useRef<View<Site>>(view);
+  /**
+   * drawFrame is the one way a frame reaches the renderer. Whether it is
+   * taken is decided now, as it arrives: only if what is shown takes
+   * frames of its generation. It carries a check (that very view is still
+   * the one shown) which the renderer asks when it writes the colors, so
+   * a frame held back under reduced motion is dropped once a newer load
+   * has begun. Colors already written may still be drawn once, on the
+   * picture they were taken for.
+   */
+  const drawFrame = (h: House, rgb: Uint8Array, ranges: readonly (readonly [number, number])[], gen: number): boolean => {
+    const v = viewRef.current;
+    if (!accepts(v, gen)) return false;
+    h.setFrame(rgb, ranges, () => viewRef.current === v);
+    return true;
+  };
   // The one place the loading path changes what is shown (app/loads.ts):
   // every outcome of every load comes here with its token, and only the
-  // newest load's are taken. Putting a loaded site into the renderer is
-  // its action too, and its completion comes back the same way.
-  const loads = useRef<ReturnType<typeof createLoads<Site, Inputs>> | null>(null);
-  loads.current ??= createLoads<Site, Inputs>(
+  // newest load's are taken. A load prepares its site off screen; the
+  // loads commit the newest one's to the renderer, in the same step as
+  // showing it, and release every older one's.
+  const loads = useRef<ReturnType<typeof createLoads<Site, Ready>> | null>(null);
+  loads.current ??= createLoads<Site, Ready>(
     (v) => {
       viewRef.current = v;
       setView(v);
     },
-    (token, site, inputs) => {
-      const h = houseRef.current;
-      if (!h) return;
-      h.setSite(inputs.geometry, inputs.scene, siteInfo(site)).then(
-        () => {
-          if (token.n === loads.current?.newest()) sceneKind.current = inputs.scene.kind;
-          loads.current?.deliver(token, { kind: 'set', site, gen: site.gen });
-        },
-        () => loads.current?.deliver(token, { kind: 'failed', why: 'failed', site }),
-      );
+    {
+      commit: (r) => {
+        const h = houseRef.current;
+        if (!h) throw new Error('No renderer to show it in.');
+        h.commit(r.prepared);
+        sceneKind.current = r.scene;
+      },
+      release: (r) => houseRef.current?.release(r.prepared),
     },
   );
   const [moved, setMoved] = useState(false);
@@ -230,10 +248,10 @@ export function HouseStage({ shell, show = 'house', className, onPick, chosen = 
     let probe: number | null = null;
     setHouseDiag({
       get state() {
-        return viewRef.current.kind;
+        return onScreen.current.kind;
       },
       get why() {
-        const v = viewRef.current;
+        const v = onScreen.current;
         return v.kind === 'fallback' ? WHY[v.why] : null;
       },
       stats: () => house?.stats() ?? null,
@@ -279,10 +297,9 @@ export function HouseStage({ shell, show = 'house', className, onPick, chosen = 
       const off = feed.want(
         FPS,
         (frame, watching) => {
-          if (!accepts(viewRef.current, watching.gen)) return;
+          if (!drawFrame(h, frame.rgb, watching.ranges ?? [], watching.gen)) return;
           log.push({ seq: frame.seq, time: frame.time, probe: probeIn(frame.rgb, watching.ranges ?? [], probe) });
           if (log.length > 128) log.shift();
-          h.setFrame(frame.rgb, watching.ranges ?? []);
         },
         showRef.current,
       );
@@ -335,20 +352,22 @@ export function HouseStage({ shell, show = 'house', className, onPick, chosen = 
     void load(token, renderer.house).then((o) => L.deliver(token, o));
   }, [renderer, gen, boot]);
 
-  /** load fetches and builds what the site at token's generation and boot needs, and says how it went. */
-  async function load(token: Token, h: House): Promise<Outcome<Site, Inputs>> {
+  /**
+   * load fetches what the site at token's generation and boot needs and
+   * prepares it off screen, and says how it went. It changes nothing on
+   * screen: what it comes to goes to the loads.
+   */
+  async function load(token: Token, h: House): Promise<Outcome<Site, Ready>> {
     let site: Site | null = null;
     try {
       site = await loadSite(token.gen, token.boot);
       // Answered from a later generation than asked: the newer load will show it.
       if (site.gen !== token.gen) return { kind: 'stale' };
       if (site.scene.kind === 'none') return { kind: 'none', site };
-      const v = viewRef.current;
-      // The picture already shows this very site: put it in again only to say so.
-      if (v.kind === 'drawn' && v.site === site && houseRef.current === h) return { kind: 'set', site, gen: site.gen };
       const [bytes, scene] = await Promise.all([loadGeometry(site), sceneInput(site)]);
       const { parseGeometry } = await import('../house/geometry.ts');
-      return { kind: 'inputs', site, inputs: { geometry: parseGeometry(bytes), scene } };
+      const prepared = await h.prepare(parseGeometry(bytes), scene, siteInfo(site));
+      return { kind: 'prepared', site, gen: site.gen, prepared: { prepared, scene: scene.kind } };
     } catch (err) {
       // A reload while loading (409): the load the reload started shows the site.
       if (err instanceof GenChanged) return { kind: 'stale' };
@@ -360,12 +379,16 @@ export function HouseStage({ shell, show = 'house', className, onPick, chosen = 
   // the newest frame, at once.
   useEffect(() => {
     const h = houseRef.current;
-    if (!h || view.kind !== 'drawn' || view.frames === null) return;
+    if (!h || view.kind !== 'drawn' || view.frames === null) {
+      onScreen.current = view;
+      return;
+    }
     // The canvas may only now be on screen (it was hidden under the list): size it to what it is shown at.
     h.resize();
     h.setStrips(store.getSnapshot().topics.strips?.strips ?? null);
     const last = feed.last();
-    if (last && accepts(view, last.watching.gen) && linkRef.current === 'live') h.setFrame(last.frame.rgb, last.watching.ranges ?? []);
+    if (last && linkRef.current === 'live') drawFrame(h, last.frame.rgb, last.watching.ranges ?? [], last.watching.gen);
+    onScreen.current = view;
   }, [view]);
 
   useEffect(() => {
@@ -399,7 +422,7 @@ export function HouseStage({ shell, show = 'house', className, onPick, chosen = 
     if (!h) return;
     h.setLink(linkState);
     const last = feed.last();
-    if (linkState === 'live' && last && accepts(viewRef.current, last.watching.gen)) h.setFrame(last.frame.rgb, last.watching.ranges ?? []);
+    if (linkState === 'live' && last) drawFrame(h, last.frame.rgb, last.watching.ranges ?? [], last.watching.gen);
   }, [linkState, renderer]);
 
   const drawn = view.kind === 'drawn';
