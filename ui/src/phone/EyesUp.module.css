@@ -66,8 +66,7 @@
   align-items: center;
   gap: var(--space-8);
   width: 100%;
-  flex: 1;
-  min-height: 0;
+  flex: 1 0 auto;
   padding: var(--space-24) 0 var(--space-16);
 }
 
@@ -149,9 +148,7 @@
   position: relative;
   justify-self: center;
   width: 96px;
-  height: 100%;
-  max-height: 420px;
-  min-height: 160px;
+  height: clamp(120px, 42dvh - 120px, 420px);
   border-radius: var(--radius-24);
   background: radial-gradient(circle at center, var(--night-off) 2.6px, transparent 3.4px) 0 0 / 12px 12px;
 }
@@ -194,16 +191,6 @@
   font-size: var(--type-eyespct-size);
   line-height: var(--type-eyespct-line);
   color: var(--night-t2);
-}
-
-/* What the number says, for a screen reader (the number itself is a picture of it). */
-.said {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
 }
 
 .reason {

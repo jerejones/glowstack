@@ -199,8 +199,9 @@
 
 .headLine {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-10);
+  gap: var(--space-4) var(--space-10);
 }
 
 /* The number keeps to the right end, with or without a control after the word. */
@@ -210,6 +211,7 @@
 
 .heading {
   flex: 0 1 auto;
+  overflow-wrap: anywhere;
   min-width: 0;
   font-family: var(--text);
   font-weight: var(--weight-semibold);

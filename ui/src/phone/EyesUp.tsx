@@ -58,7 +58,6 @@ const SAY = {
   speedName: 'Speed',
   done: 'Done',
   surface: (name: string) => `Dimmer for ${name}: drag up or down for brightness, left or right for speed`,
-  now: (pct: number, speed: string | null) => `${pct} percent${speed ? `, speed ${speed}` : ''}`,
 };
 
 export function EyesUp({ id }: { id: string }) {
@@ -185,7 +184,7 @@ function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
         tabIndex={0}
         role="group"
         aria-label={SAY.surface(look.name)}
-        aria-describedby="eyes-now"
+        aria-describedby="eyes-now eyes-speed"
         onKeyDown={onKey}
         {...surface}
         data-eyes-surface
@@ -216,18 +215,17 @@ function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
                   <Arrow icon="right" label={SAY.faster} disabled={!live} onPress={() => step('right')} bare />
                 </div>
                 <span className={cx(text.h, styles.word)}>{SAY.speedName}</span>
-                <span className={cx(text.h, styles.speed)}>{speedWords}</span>
+                <span id="eyes-speed" className={cx(text.h, styles.speed)} aria-live="polite">
+                  {speedWords}
+                </span>
                 <span className={cx(text.m, styles.word)}>{shownRate !== null ? rateLine(rate, shownRate) : ''}</span>
               </>
             )}
           </div>
         </div>
-        <p className={styles.number} aria-hidden="true">
+        <p id="eyes-now" className={styles.number} aria-live="polite">
           {bright}
           <span className={styles.pct}>%</span>
-        </p>
-        <p id="eyes-now" className={styles.said} aria-live="polite">
-          {SAY.now(bright, speedWords)}
         </p>
         {!live && <p className={cx(text.b, styles.reason)}>{lights.reason}</p>}
         <div className={styles.buttons}>
