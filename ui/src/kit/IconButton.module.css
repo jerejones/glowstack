@@ -1,0 +1,74 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* A 44 px circle with an icon in it (ui.css's .ib). */
+.ib {
+  position: relative;
+  flex: none;
+  width: var(--hit-phone);
+  height: var(--hit-phone);
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-pill);
+  color: var(--t1);
+  transition:
+    background-color var(--dur-step),
+    transform var(--dur-step);
+}
+
+.filled {
+  background: var(--s2);
+}
+
+/* A star that is not a favorite yet is quieter than one that is. */
+.ib[aria-pressed='false'] {
+  color: var(--t2);
+}
+
+.ib[data-hovered],
+.ib[data-demo='hover'] {
+  background: var(--s2);
+}
+
+.filled[data-hovered],
+.filled[data-demo='hover'] {
+  background: var(--s3);
+}
+
+.ib[data-pressed],
+.ib[data-demo='pressed'] {
+  background: var(--s1);
+}
+
+:global(html[data-shell='phone']) .ib[data-pressed] {
+  transform: scale(var(--press-scale));
+}
+
+.ib[data-focus-visible],
+.ib[data-demo='focus'] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+/* Disabled: the disc goes flat and the icon takes the disabled words' color. */
+.ib[data-disabled] {
+  color: var(--dis-text);
+  background: transparent;
+}
+
+.filled[data-disabled] {
+  background: var(--dis-fill);
+}
+
+/* Something behind it needs you: a small amber dot at its top right. */
+.dot {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  width: 9px;
+  height: 9px;
+  border-radius: var(--radius-pill);
+  background: var(--warn);
+  border: 2px solid var(--bg); /* not text: lifts the dot off the icon */
+}

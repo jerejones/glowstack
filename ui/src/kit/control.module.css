@@ -1,0 +1,40 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* A control with nothing under it takes no room of its own. */
+.reasoned {
+  display: contents;
+}
+
+/* With a line under it: the control, then the line, left-aligned. */
+.withLine {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.block.withLine {
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+}
+
+/* The reason a control is disabled: one step above the disabled words, so
+ * it reads above the control it explains. The state sheet draws it at 12 px;
+ * it is 13 (m) because a desk's sentence-case text is never under 13. */
+.line {
+  font-family: var(--text);
+  font-weight: var(--weight-regular);
+  font-size: var(--type-m-size);
+  line-height: var(--type-m-line);
+  color: var(--t2);
+}
+
+/* An error says what to do, in the red line's color. */
+.error {
+  color: var(--bad);
+}

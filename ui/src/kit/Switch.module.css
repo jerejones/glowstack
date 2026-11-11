@@ -1,0 +1,132 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+.row {
+  flex: 1 1 auto;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  min-width: 0;
+}
+
+/* The setting's name: 17 px semibold, as More settings draws it. */
+.name {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--text);
+  font-weight: var(--weight-semibold);
+  font-size: var(--type-h-size);
+  line-height: var(--type-h-line);
+  color: var(--t1);
+}
+
+:global(html[data-shell='desktop']) .name {
+  font-size: var(--type-m-size);
+  line-height: var(--type-m-line);
+}
+
+.word {
+  font-family: var(--text);
+  font-weight: var(--weight-regular);
+  font-size: var(--type-b-size);
+  line-height: var(--type-b-line);
+  color: var(--t2);
+}
+
+/* The box: 64 × 44. The switch is drawn 6 px in from every side (ui.css's .swt). */
+.switch {
+  position: relative;
+  flex: none;
+  width: 64px;
+  height: var(--hit-phone);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+
+/* The track */
+.switch::before {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--s3);
+  box-shadow: inset 0 0 0 1px var(--edge); /* not text: the switch's outline, 3 to 1 */
+  transition: background-color var(--dur-step);
+}
+
+/* The thumb: at the left when off, at the right and dark when on */
+.switch::after {
+  content: '';
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-pill);
+  background: var(--t2);
+  transition:
+    left var(--dur-step),
+    background-color var(--dur-step);
+}
+
+.on::before {
+  background: var(--t1);
+  box-shadow: none;
+}
+
+.on::after {
+  left: 30px;
+  background: var(--on-chosen);
+}
+
+.switch[data-hovered]::before,
+.switch[data-demo='hover']::before {
+  background: var(--s4);
+}
+
+.on[data-hovered]::before,
+.on[data-demo='hover']::before {
+  background: var(--chosen-hover);
+}
+
+.switch[data-pressed]::before,
+.switch[data-demo='pressed']::before {
+  background: var(--s2);
+}
+
+.on[data-pressed]::before,
+.on[data-demo='pressed']::before {
+  background: var(--chosen-press);
+}
+
+/* The ring follows the drawn switch: 3 px outside it, inside the box. */
+.switch[data-focus-visible],
+.switch[data-demo='focus'] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: calc(var(--focus-offset) - 6px);
+}
+
+/* Disabled: flat, no outline; the chosen side keeps a quiet fill. */
+.switch[data-disabled]::before {
+  background: var(--dis-fill);
+  box-shadow: none;
+}
+
+.switch[data-disabled]::after {
+  background: var(--dis-text);
+}
+
+.on[data-disabled]::before {
+  background: var(--dis-chosen-fill);
+}
+
+.on[data-disabled]::after {
+  background: var(--dis-chosen-text);
+}
+
+.off .name,
+.off .word {
+  color: var(--dis-text);
+}

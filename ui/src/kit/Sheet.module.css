@@ -76,32 +76,32 @@
   outline: none;
 }
 
-/* The down arrow: an icon button, 44 px, a gray disc. */
+/* The down arrow: the kit's filled icon button, drawn first, at the left. */
 .close {
   order: -1; /* drawn first, at the left; in the page after the title */
+}
+
+/* The panel scrolls, so Chrome makes it a Tab stop: it shows the ring, inside its edge. */
+.panel:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: calc(-1 * var(--focus-offset));
+}
+
+/* In place on /kit: the panel as a picture, with its corners, not at the bottom of a window. */
+.inPlace {
+  width: 100%;
+  max-height: none;
+  overflow: visible;
+}
+
+/* The down arrow in the picture: the icon button's disc, not a control. */
+.closeMark {
+  order: -1;
   flex: none;
-  width: 44px;
-  height: 44px;
+  width: var(--hit-phone);
+  height: var(--hit-phone);
   display: grid;
   place-items: center;
   border-radius: var(--radius-pill);
   background: var(--s2);
-  color: var(--t1);
-  transition:
-    filter var(--dur-step),
-    transform var(--dur-step);
-}
-
-.close[data-hovered] {
-  filter: var(--hover);
-}
-
-.close[data-pressed] {
-  filter: var(--press);
-  transform: scale(var(--press-scale));
-}
-
-.close[data-focus-visible] {
-  outline: var(--focus-width) solid var(--focus);
-  outline-offset: var(--focus-offset);
 }
