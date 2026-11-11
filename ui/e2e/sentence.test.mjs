@@ -506,6 +506,7 @@ test('the list of places reopened on a chosen strip opens its place and shows it
   await clean();
   const o = await open();
   try {
+    await live(o.page);
     await PARTS.place.control(o.page).click();
     await o.page.waitForURL(/\/try\/place$/);
     await live(o.page);
@@ -514,6 +515,8 @@ test('the list of places reopened on a chosen strip opens its place and shows it
     await o.page.getByRole('button', { name: /^Shed eave south/ }).and(o.page.locator('[aria-pressed="true"]')).waitFor();
     await o.page.getByRole('button', { name: 'Close' }).first().click();
     await o.page.waitForURL(/\/try$/);
+    // The place token is locked until the change is resolved; then it opens the list again.
+    await until(async () => { await live(o.page); return await PARTS.place.control(o.page).isEnabled().catch(() => false) || await o.page.getByRole('button', { name: /^Shed eave south/ }).isEnabled(); }, 'the place can be changed');
     await o.page.getByRole('button', { name: /^Shed eave south/ }).click();
     await o.page.waitForURL(/\/try\/place$/);
     const chosen = o.page.locator('[aria-pressed="true"]').filter({ hasText: 'Shed eave south' });
