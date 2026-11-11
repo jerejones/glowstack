@@ -215,7 +215,7 @@ func (w *world) snapshot() string {
 	enc("applied", s.applied)
 	for _, st := range s.steps {
 		for _, it := range st.items {
-			enc("item", []any{it.key(), it.putOn, it.off != nil, it.after != nil, len(it.fields), it.contested})
+			enc("item", []any{it.key(), it.putOn, it.off != nil, it.after != nil, len(it.fields)})
 		}
 	}
 	w.u.sessions.mu.Lock()

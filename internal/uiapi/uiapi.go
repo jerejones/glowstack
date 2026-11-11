@@ -127,9 +127,10 @@ func Mount(opts Options) httpserver.Mount {
 		a.Journal.OnRecord(u.others.note)
 		u.tries = newTryFeeds(u)
 		u.hub.setPrivate(func(s *session) any { return u.mine(s) }, u.sessions.withSockets)
-		// An off look's presence revision lives as long as an undo step
-		// refers to it (pins).
-		a.Stack.KeepPresence = u.pinned
+		// Every change to the house, by anyone, marks the undo steps it
+		// touches, at the one point it passes with the lock held (marks.go).
+		a.Stack.Watch = u.watchStack
+		a.WatchDimmers(u.watchDimmer)
 		u.hub.listen(a)
 		a.OnReload(u.pruneTryOns)
 		u.register(s)
@@ -171,8 +172,8 @@ type ui struct {
 	// tries draws the try-ons that are watched (tryfeed.go).
 	tries *tryFeeds
 	// lib is what the app keeps about its library (library.go).
-	lib  *library
-	pins atomic.Pointer[pinSet]
+	lib   *library
+	marks marks // the undo steps' marks (marks.go)
 }
 
 func (u *ui) register(s *httpserver.Server) {

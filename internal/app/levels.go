@@ -47,6 +47,8 @@ type levels struct {
 	// ("" is the whole house); saved in DimmersFile.
 	lit      map[string]float64
 	onChange []func(BrightnessEvent)
+	// watch is told of each change with mu held (WatchDimmers).
+	watch func(BrightnessEvent)
 }
 
 // DimmersFile records who set each dimmer and when, beside LevelsFile
@@ -205,6 +207,17 @@ func (a *App) saveDimmers() error {
 	return a.Store.Write(DimmersFile, data)
 }
 
+// WatchDimmers sets fn to be told of every change of a dimmer with the
+// dimmers' lock held, at the one point every change passes, before any
+// listener and before anyone else can change a dimmer: the dimmers'
+// equivalent of stack.Stack.Watch. fn must be quick and must not use the
+// dimmers.
+func (a *App) WatchDimmers(fn func(BrightnessEvent)) {
+	a.levels.mu.Lock()
+	a.levels.watch = fn
+	a.levels.mu.Unlock()
+}
+
 // OnBrightness registers fn to run after the whole-house or a zone's
 // brightness changes, on the goroutine that changed it. Setting a dimmer
 // to the level it already has is not a change.
@@ -242,6 +255,9 @@ func (a *App) setLevelLocked(by journal.By, zone string, to float64) (float64, *
 	}
 	ev := &BrightnessEvent{By: by, At: a.Clock.Now(), Zone: zone, From: from, To: to}
 	lv.setters[zone] = Setter{By: by, At: ev.At, Level: to}
+	if lv.watch != nil {
+		lv.watch(*ev)
+	}
 	return from, ev
 }
 
