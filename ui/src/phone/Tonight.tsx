@@ -23,7 +23,7 @@ import { useLink } from '../api/connection.ts';
 import { send, useUndo } from '../api/client.ts';
 import type { HouseLook, LibraryLook } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
-import { HouseStage } from '../app/HouseStage.tsx';
+import { LazyHouse as HouseStage } from '../app/LazyHouse.tsx';
 import { Link } from '../app/Link.tsx';
 import { navigate } from '../app/router.ts';
 import { Heading } from '../app/Screens.tsx';
@@ -149,10 +149,10 @@ const SWIPE_SHARE = 0.4;
 /** A touch this close to the screen's left edge is the browser's Back, not a swipe. */
 const EDGE_PX = 24;
 
-function Swipeable({ name, onAway, children }: { name: string; onAway: () => void; children: ReactNode }) {
+function Swipeable({ name, onAway, pulse, children }: { name: string; onAway: () => void; pulse: boolean; children: ReactNode }) {
   const { dx, handlers } = useSwipe(onAway);
   return (
-    <div className={cx(styles.swipe)} data-swiping={dx < 0 || undefined} {...handlers}>
+    <div className={cx(styles.swipe)} data-swiping={dx < 0 || undefined} data-pulse={pulse || undefined} {...handlers}>
       {dx < 0 && (
         <span className={cx(text.m, styles.swipeOff)} aria-hidden="true">
           Take off {name}
@@ -172,7 +172,7 @@ function LookCard({ look, of, place, now, stale, acts, leaving }: { look: HouseL
   const takeOff = () => acts.takeOff(look.id);
   const error = acts.errors.get(look.id);
   return (
-    <Swipeable name={look.name} onAway={takeOff}>
+    <Swipeable name={look.name} onAway={takeOff} pulse={mark.pulse}>
       <Card className={cx(styles.card)} pulse={mark.pulse} leaving={leaving}>
         <div className={cx(styles.top)}>
           <p className={cx(styles.title)}>
@@ -227,7 +227,7 @@ function LookLine({ look, of, place, now, stale, acts, leaving }: { look: HouseL
   const takeOff = () => acts.takeOff(look.id);
   const error = acts.errors.get(look.id);
   return (
-    <Swipeable name={look.name} onAway={takeOff}>
+    <Swipeable name={look.name} onAway={takeOff} pulse={mark.pulse}>
       <div className={cx(styles.line, form.kind === 'unwired' && styles.unwired, mark.pulse && styles.linePulse, leaving && styles.lineLeaving)}>
         <LookRibbon of={of} width={28} height={20} round={false} off={stale || form.kind === 'unwired'} />
         <p className={cx(text.b, styles.lineWords)}>

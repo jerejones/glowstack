@@ -19,13 +19,12 @@ import { closeTo, type Location } from '../app/router.ts';
 import { heading, parentPath, ROUTES, type Match } from '../app/routes.ts';
 import { DeskJob, NotFound, pageKey, pageTitle, Placeholder, usePage, useScreenChange } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
-import { HouseStage } from '../app/HouseStage.tsx';
+import { LazyHouse as HouseStage } from '../app/LazyHouse.tsx';
 import type { Shape as Kind } from '../app/routes.ts';
 import { Icon } from '../kit/Icon.tsx';
 import { WORDS } from '../words.ts';
 import styles from './PhoneShell.module.css';
 import text from '../styles/type.module.css';
-import { Sheet } from '../kit/Sheet.tsx';
 import { TabBar } from './TabBar.tsx';
 import { Tonight } from './Tonight.tsx';
 import { TryOnBar } from './TryOnBar.tsx';
@@ -38,6 +37,8 @@ const Looks = lazy(() => import('./Looks.tsx').then((m) => ({ default: m.Looks }
 const TryOnScreen = lazy(() => import('./TryOn.tsx').then((m) => ({ default: m.TryOnScreen })));
 const PlaceScreen = lazy(() => import('./Place.tsx').then((m) => ({ default: m.PlaceScreen })));
 const WhyScreen = lazy(() => import('./Why.tsx').then((m) => ({ default: m.WhyScreen })));
+// A sheet's frame loads with the first sheet opened.
+const Sheet = lazy(() => import('../kit/Sheet.tsx').then((m) => ({ default: m.Sheet })));
 const Dimmers = lazy(() => import('./Dimmers.tsx').then((m) => ({ default: m.Dimmers })));
 const PlacePicker = lazy(() => import('./PlacePicker.tsx').then((m) => ({ default: m.PlacePicker })));
 
@@ -97,6 +98,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
           <Placeholder title={heading(under, 'phone')} shape={under.route.phoneShape} shell="phone" picture={pictureFor(under.route.phoneShape)} />
         );
         sheet = (
+          <Suspense fallback={null}>
           <Sheet title={page.heading} onClose={close}>
             {m.route.name === 'dimmers' ? (
               <Suspense fallback={<Shape kind="list" />}>
@@ -109,6 +111,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
               </>
             )}
           </Sheet>
+          </Suspense>
         );
         break;
       }

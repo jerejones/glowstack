@@ -34,7 +34,7 @@ function Row({ row }: { row: DimmerRow }) {
   const mark = useMark('dimmer', row.zone);
   const live = useLive(Math.round(row.level * 100), (v, group) => press('dimmer.set', { zone: row.zone, level: v / 100 }, { group }));
   return (
-    <li className={cx(styles.row, mark.pulse && styles.pulse)} data-zone={row.zone}>
+    <li className={cx(styles.row, mark.pulse && styles.pulse)} data-zone={row.zone} data-pulse={mark.pulse || undefined}>
       <div className={cx(styles.head)}>
         <p className={cx(styles.words)}>
           <span className={cx(text.h, styles.name)}>{row.name}</span>
