@@ -258,6 +258,11 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		// Who it is, read once: a rename while it runs can't change it.
 		x.s, x.by, x.group, x.deadline = s, u.sessions.byOf(s), req.Group, deadline
 		x.mine = x.by
+		if u.sessions.takeDropped(s) {
+			// Evicted and back: its marks were let go, so its steps can no
+			// longer tell what changed since; they go too.
+			s.steps = nil
+		}
 		if req.Group != "" {
 			x.by.Step = req.Group
 		}
@@ -274,7 +279,20 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	var out CommandReply
 	var said *ErrorDetail
 	var steps []*undoStep
-	notify, err := u.app.Change(x.guard, func(h *app.House) (err error) {
+	// The marks the new undo list lets go of and adds, registered at the
+	// commit with the house's locks held, never for a command that is
+	// not committed (S10).
+	var marksOff, marksOn []*itemMark
+	committed := false
+	guard := func() error {
+		if err := x.guard(); err != nil {
+			return err
+		}
+		u.marks.commit(marksOff, marksOn)
+		committed = true
+		return nil
+	}
+	notify, err := u.app.Change(guard, func(h *app.House) (err error) {
 		defer func() {
 			if p := recover(); p != nil {
 				u.log.Error("a command failed before its change was made; nothing changed", "command", name, "panic", p)
@@ -304,12 +322,19 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 				steps = u.addStep(x.mine, steps, req.Group, x.undo, order)
 			}
 			out.Undo, out.UndoStep = u.stepsText(steps)
+			marksOff, marksOn = changedMarks(x.s.steps, steps)
 		}
 		if out.IDs == nil {
 			out.IDs = []string{}
 		}
 		return nil
 	})
+	switch {
+	case err != nil && committed: // the stack refused after the guard: never so far
+		u.marks.commit(marksOn, marksOff)
+	case err == nil && !committed: // nothing in the house changed: no guard
+		u.marks.commit(marksOff, marksOn)
+	}
 	switch {
 	case said != nil:
 		return nil, said
@@ -339,12 +364,8 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		u.memory.keep(s, req.ID, rec)
 	}
 
-	// Then the marks no step holds any more are let go, the listeners
-	// (the history, the hub, the WLED devices), each contained, and the
-	// publication, which finalizes the reply.
-	if x.s != nil {
-		u.afterCommit("marks", func() { u.marks.keepOnly(u.heldMarks()) })
-	}
+	// Then the listeners (the history, the hub, the WLED devices), each
+	// contained, and the publication, which finalizes the reply.
 	u.afterCommit("told", notify)
 	if final, ok := u.finalize(rec); ok {
 		if req.ID != "" {
