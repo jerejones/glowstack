@@ -181,8 +181,10 @@ type client struct {
 	frames []received[[]byte]
 	closed error
 	pongs  []PongMessage
-	ack    bool // acknowledge each frame
-	wake   chan struct{}
+	// pongFrames is, for each pong, how many frames had arrived before it.
+	pongFrames []int
+	ack        bool // acknowledge each frame
+	wake       chan struct{}
 }
 
 type received[T any] struct {
@@ -248,6 +250,7 @@ func dialClient(t *testing.T, url string) (*client, error) {
 				var p PongMessage
 				_ = json.Unmarshal(b, &p)
 				c.pongs = append(c.pongs, p)
+				c.pongFrames = append(c.pongFrames, len(c.frames))
 			case "watching":
 				var m WatchingMessage
 				_ = json.Unmarshal(b, &m)

@@ -461,35 +461,73 @@ func TestStateAheadOfFramesOnASlowLink(t *testing.T) {
 	// Something moving, so every frame is new.
 	r.do("POST", r.url+"/api/v1/layers", map[string]any{"target": "all", "effect": "chase"}, nil)
 	c.until(10*time.Second, "frames", func() bool { return len(c.frames) >= 2 })
+	// The rule: a state message or a pong waits behind at most the one
+	// frame already on its way (the client acknowledges each frame, and the
+	// hub sends state, then pongs, before its next frame). So at most one
+	// frame arrives between the change (or the ping) and its arrival; a
+	// queue of frames would put several there. That is checked by counting
+	// frames, which no scheduler can stretch. The time is checked too, with
+	// honest slack: two frame times (one on its way, one being read) and
+	// 2 s for a busy machine's scheduling and the test proxy's sleeps. A
+	// queue of frames on this link adds half a second per frame, without
+	// limit, so it still fails the count first.
+	frameTime := time.Second / 2
+	slack := 2*frameTime + 2*time.Second
+	framesNow := func() int {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return len(c.frames)
+	}
 	for i := range 5 {
 		time.Sleep(700 * time.Millisecond)
 		c.mu.Lock()
 		from := len(c.states)
 		c.mu.Unlock()
 		color := fmt.Sprintf("#%02x%02x00", 40*i, 255-40*i)
+		before := framesNow()
 		start := time.Now()
 		r.push("porch", color)
 		var at time.Time
+		var ahead int
 		c.until(10*time.Second, "the change", func() bool {
 			for _, st := range c.states[from:] {
 				if st.msg.Topics.House != nil && len(st.msg.Changes) > 0 {
 					at = st.at
+					for _, f := range c.frames {
+						if !f.at.After(st.at) {
+							ahead++
+						}
+					}
 					return true
 				}
 			}
 			return false
 		})
-		// Behind at most the one frame on its way: half a second here. A
-		// queue of frames would put seconds between them.
-		if lag := at.Sub(start); lag > 900*time.Millisecond {
-			t.Errorf("change %d took %v on a link that carries a frame in %v", i, lag, time.Second/2)
+		if ahead-before > 1 {
+			t.Errorf("change %d came behind %d frames; at most the one on its way", i, ahead-before)
+		}
+		if lag := at.Sub(start); lag > slack {
+			t.Errorf("change %d took %v; a frame takes %v here, and the slack is %v", i, lag, frameTime, slack)
 		}
 		// A pong too goes ahead of frames: behind at most the one on its way.
+		before = framesNow()
 		start = time.Now()
 		_ = c.send(PingMessage{Type: "ping", N: uint64(10 + i)})
 		c.pongFor(uint64(10 + i))
-		if lag := time.Since(start); lag > 900*time.Millisecond {
-			t.Errorf("pong %d took %v on a link that carries a frame in %v", i, lag, time.Second/2)
+		lag := time.Since(start)
+		c.mu.Lock()
+		ahead = -1
+		for k, p := range c.pongs {
+			if p.N == uint64(10+i) {
+				ahead = c.pongFrames[k]
+			}
+		}
+		c.mu.Unlock()
+		if ahead-before > 1 {
+			t.Errorf("pong %d came behind %d frames; at most the one on its way", i, ahead-before)
+		}
+		if lag > slack {
+			t.Errorf("pong %d took %v; a frame takes %v here, and the slack is %v", i, lag, frameTime, slack)
 		}
 	}
 	c.mu.Lock()
