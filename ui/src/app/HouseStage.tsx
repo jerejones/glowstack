@@ -146,6 +146,9 @@ export function HouseStage({ shell }: { shell: Shell }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const houseRef = useRef<House | null>(null);
   const siteGen = useRef<number | null>(null);
+  // The site document the picture shows (or the list stands for): a new
+  // one, from a reload or a restarted server, is loaded again.
+  const shownSite = useRef<Site | null>(null);
   const sceneKind = useRef<'model' | 'plan' | 'none' | null>(null);
   const [shown, setShown] = useState<Shown>({ kind: 'loading' });
   const [made, setMade] = useState(false);
@@ -154,6 +157,9 @@ export function HouseStage({ shell }: { shell: Shell }) {
   const link = useLink();
   const strips = useTopic('strips');
   const gen = useSyncExternalStore(store.subscribe, () => store.getSnapshot().gen);
+  // A restarted server starts its generations again at 0, and its config
+  // may have changed at the same number: its boot says it is another.
+  const boot = useTopic('server')?.boot;
   const linkState: LinkState = link.kind === 'open' ? 'live' : link.kind === 'lost' ? 'lost' : 'frozen';
   const linkRef = useRef(linkState);
   linkRef.current = linkState;
@@ -242,6 +248,7 @@ export function HouseStage({ shell }: { shell: Shell }) {
       house?.dispose();
       houseRef.current = null;
       siteGen.current = null;
+      shownSite.current = null;
       setMade(false);
     };
   }, [shell]);
@@ -254,9 +261,10 @@ export function HouseStage({ shell }: { shell: Shell }) {
     (async () => {
       for (let tries = 0; tries < 3 && alive; tries++) {
         try {
-          const site = await loadSite(gen);
-          if (siteGen.current === site.gen) return;
+          const site = await loadSite(gen, boot);
+          if (!alive || shownSite.current === site) return;
           if (site.scene.kind === 'none') {
+            shownSite.current = site;
             setShown({ kind: 'fallback', why: WORDS.noPositions, site });
             return;
           }
@@ -265,6 +273,7 @@ export function HouseStage({ shell }: { shell: Shell }) {
           if (!alive) return;
           await h.setSite(parseGeometry(bytes), scene, siteInfo(site));
           if (!alive) return;
+          shownSite.current = site;
           siteGen.current = site.gen;
           sceneKind.current = scene.kind;
           h.setStrips(store.getSnapshot().topics.strips?.strips ?? null);
@@ -284,7 +293,7 @@ export function HouseStage({ shell }: { shell: Shell }) {
     return () => {
       alive = false;
     };
-  }, [made, gen]);
+  }, [made, gen, boot]);
 
   useEffect(() => {
     houseRef.current?.setStrips(strips?.strips ?? null);
@@ -305,18 +314,17 @@ export function HouseStage({ shell }: { shell: Shell }) {
 
   return (
     <section className={styles.house} data-shell={shell} data-house={shown.kind} data-link={linkState} aria-label={WORDS.house}>
-      {shown.kind === 'fallback' ? (
-        <Fallback why={shown.why} site={shown.site} />
-      ) : (
-        <div className={styles.stage}>
-          <canvas ref={canvasRef} className={styles.canvas} hidden={!drawn} tabIndex={drawn ? 0 : -1} role="img" aria-label={label} />
-          {!drawn && (
-            <div className={styles.loading} role="img" aria-label={WORDS.houseLoading}>
-              <HouseOutline />
-            </div>
-          )}
-        </div>
-      )}
+      {shown.kind === 'fallback' && <Fallback why={shown.why} site={shown.site} />}
+      {/* The stage stays in the page under the list, so the renderer keeps
+          its canvas and draws there again once a later site loads. */}
+      <div className={styles.stage} hidden={shown.kind === 'fallback'}>
+        <canvas ref={canvasRef} className={styles.canvas} hidden={!drawn} tabIndex={drawn ? 0 : -1} role="img" aria-label={label} />
+        {shown.kind === 'loading' && (
+          <div className={styles.loading} role="img" aria-label={WORDS.houseLoading}>
+            <HouseOutline />
+          </div>
+        )}
+      </div>
       {drawn && (
         <div className={styles.keyline}>
           <div className={styles.start}>

@@ -4,7 +4,9 @@
 
 // The site document: what changes only on a reload (plan 3.2). Fetched
 // once, when a screen first needs it, and shared; fetched again when the
-// server's generation moves past it (a reload: saving a look is one).
+// server's generation is not the one it was fetched at (a reload: saving a
+// look is one), or the server restarted (its boot changed: generations
+// start again at 0, and the config may have changed at the same number).
 //
 // The renderer's two files come with it. The light table and the scene are
 // kept by their versions (geometry_version, scene.version), which do not
@@ -17,6 +19,8 @@ import type { Site } from './types.gen.ts';
 
 let pending: Promise<Site> | null = null;
 let have: Site | null = null;
+/** The boot of the server the document came from, once a caller has said it. */
+let haveBoot: string | null = null;
 
 const base = () => pageAPIBase(document);
 
@@ -28,11 +32,22 @@ async function fetchSite(): Promise<Site> {
 
 /**
  * loadSite fetches the site document once; a failure is forgotten so the
- * next caller asks again. With gen, a document older than gen is fetched
- * again.
+ * next caller asks again. With gen, a document of another generation is
+ * fetched again; with boot (the server topic's), so is one from a server
+ * that has since restarted. The first boot given is taken as the kept
+ * document's own when its generation matches: it was fetched from the
+ * server that is answering now.
  */
-export function loadSite(gen?: number): Promise<Site> {
-  if (gen !== undefined && have && have.gen < gen) pending = null;
+export function loadSite(gen?: number, boot?: string): Promise<Site> {
+  if (have && pending) {
+    const otherGen = gen !== undefined && have.gen !== gen;
+    const otherBoot = boot !== undefined && haveBoot !== null && haveBoot !== boot;
+    if (otherGen || otherBoot) {
+      pending = null;
+      have = null;
+    } else if (boot !== undefined && haveBoot === null) haveBoot = boot;
+  }
+  if (!pending) haveBoot = boot ?? null;
   pending ??= fetchSite().then(
     (s) => {
       have = s;

@@ -29,7 +29,8 @@
   touch-action: none;
 }
 
-.canvas[hidden] {
+.canvas[hidden],
+.stage[hidden] {
   display: none;
 }
 
