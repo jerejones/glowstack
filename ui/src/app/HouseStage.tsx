@@ -33,17 +33,28 @@ import { store } from '../api/store.ts';
 import type { Site } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
 import type { House, LinkState, SceneInput, SiteInfo } from '../house/house.ts';
+import type { Geometry } from '../house/geometry.ts';
 import type { KeyEntry } from '../house/states.ts';
 import { TOLERANCE_DESK, TOLERANCE_PHONE } from '../house/pick.ts';
 import { WORDS } from '../words.ts';
 import { setHouseDiag, type FrameNote } from './houseDiag.ts';
+import { accepts, createLoads, type Outcome, type Token, type View, type Why } from './loads.ts';
 import type { Shell } from './routes.ts';
 import { HouseOutline } from './Shape.tsx';
 import styles from './HouseStage.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 
-type Shown = { kind: 'loading' } | { kind: 'drawn' } | { kind: 'fallback'; why: string; site: Site | null };
+/** What the renderer is: still being made, ready, or not to be had (and why). */
+type Renderer = { kind: 'pending' } | { kind: 'ready'; house: House } | { kind: 'none'; why: Why };
+
+/** What a load gives the renderer: the light table and the scene. */
+interface Inputs {
+  geometry: Geometry;
+  scene: SceneInput;
+}
+
+const WHY: Record<Why, string> = { webgl: WORDS.needsWebGL, positions: WORDS.noPositions, failed: WORDS.houseFailed };
 
 const FPS = 20;
 const reducedQuery = () => matchMedia('(prefers-reduced-motion: reduce)');
@@ -145,13 +156,32 @@ function Fallback({ why, site }: { why: string; site: Site | null }) {
 export function HouseStage({ shell }: { shell: Shell }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const houseRef = useRef<House | null>(null);
-  const siteGen = useRef<number | null>(null);
-  // The site document the picture shows (or the list stands for): a new
-  // one, from a reload or a restarted server, is loaded again.
-  const shownSite = useRef<Site | null>(null);
   const sceneKind = useRef<'model' | 'plan' | 'none' | null>(null);
-  const [shown, setShown] = useState<Shown>({ kind: 'loading' });
-  const [made, setMade] = useState(false);
+  const [renderer, setRenderer] = useState<Renderer>({ kind: 'pending' });
+  const [view, setView] = useState<View<Site>>({ kind: 'loading' });
+  const viewRef = useRef(view);
+  // The one place the loading path changes what is shown (app/loads.ts):
+  // every outcome of every load comes here with its token, and only the
+  // newest load's are taken. Putting a loaded site into the renderer is
+  // its action too, and its completion comes back the same way.
+  const loads = useRef<ReturnType<typeof createLoads<Site, Inputs>> | null>(null);
+  loads.current ??= createLoads<Site, Inputs>(
+    (v) => {
+      viewRef.current = v;
+      setView(v);
+    },
+    (token, site, inputs) => {
+      const h = houseRef.current;
+      if (!h) return;
+      h.setSite(inputs.geometry, inputs.scene, siteInfo(site)).then(
+        () => {
+          if (token.n === loads.current?.newest()) sceneKind.current = inputs.scene.kind;
+          loads.current?.deliver(token, { kind: 'set', site, gen: site.gen });
+        },
+        () => loads.current?.deliver(token, { kind: 'failed', why: 'failed', site }),
+      );
+    },
+  );
   const [moved, setMoved] = useState(false);
   const [key, setKey] = useState<readonly KeyEntry[]>([]);
   const link = useLink();
@@ -163,8 +193,6 @@ export function HouseStage({ shell }: { shell: Shell }) {
   const linkState: LinkState = link.kind === 'open' ? 'live' : link.kind === 'lost' ? 'lost' : 'frozen';
   const linkRef = useRef(linkState);
   linkRef.current = linkState;
-  const shownRef = useRef(shown);
-  shownRef.current = shown;
 
   // Make the renderer once the page has drawn, and give it frames.
   useEffect(() => {
@@ -178,11 +206,11 @@ export function HouseStage({ shell }: { shell: Shell }) {
     let probe: number | null = null;
     setHouseDiag({
       get state() {
-        return shownRef.current.kind;
+        return viewRef.current.kind;
       },
       get why() {
-        const s = shownRef.current;
-        return s.kind === 'fallback' ? s.why : null;
+        const v = viewRef.current;
+        return v.kind === 'fallback' ? WHY[v.why] : null;
       },
       stats: () => house?.stats() ?? null,
       looks: () => house?.looks() ?? [],
@@ -203,16 +231,14 @@ export function HouseStage({ shell }: { shell: Shell }) {
       try {
         mod = await import('../house/house.ts');
       } catch {
-        if (alive) setShown({ kind: 'fallback', why: WORDS.houseFailed, site: await loadSite().catch(() => null) });
+        if (alive) setRenderer({ kind: 'none', why: 'failed' });
         return;
       }
       if (!alive) return;
       try {
         house = mod.createHouse(canvas, { tolerance: shell === 'phone' ? TOLERANCE_PHONE : TOLERANCE_DESK, reducedMotion: reducedQuery().matches });
       } catch (err) {
-        const why = err instanceof mod.WebGLUnavailable ? WORDS.needsWebGL : WORDS.houseFailed;
-        const site = await loadSite().catch(() => null);
-        if (alive) setShown({ kind: 'fallback', why, site });
+        if (alive) setRenderer({ kind: 'none', why: err instanceof mod.WebGLUnavailable ? 'webgl' : 'failed' });
         return;
       }
       const h = house;
@@ -227,7 +253,7 @@ export function HouseStage({ shell }: { shell: Shell }) {
       );
       offs.push(
         feed.want(FPS, (frame, watching) => {
-          if (watching.gen !== siteGen.current) return;
+          if (!accepts(viewRef.current, watching.gen)) return;
           log.push({ seq: frame.seq, time: frame.time, probe: probeIn(frame.rgb, watching.ranges ?? [], probe) });
           if (log.length > 128) log.shift();
           h.setFrame(frame.rgb, watching.ranges ?? []);
@@ -240,75 +266,78 @@ export function HouseStage({ shell }: { shell: Shell }) {
       const ro = new ResizeObserver(() => h.resize());
       ro.observe(canvas);
       offs.push(() => ro.disconnect());
-      setMade(true);
+      setRenderer({ kind: 'ready', house: h });
     })();
     return () => {
       alive = false;
       for (const off of offs) off();
+      // Whatever its loads still bring changes nothing now.
+      loads.current?.cancel();
       house?.dispose();
       houseRef.current = null;
-      siteGen.current = null;
-      shownSite.current = null;
-      setMade(false);
+      setRenderer({ kind: 'pending' });
     };
   }, [shell]);
 
-  // The site, and again after every reload and every restart of the
-  // server. Every result this waits for (the site document, the light
-  // table, the scene and its picture, the model built from it) was asked
-  // for at one generation of one running server; when it arrives, if
-  // either has moved on, it is dropped, and the run that the move started
-  // (this effect again, with the new gen or boot) loads the site instead.
-  // So a late answer can never set up the picture for a server that is no
-  // longer the one sending frames.
+  // A load: the site, and again after every reload and every restart of
+  // the server. Nothing here changes what is shown: each step's outcome,
+  // success or failure, goes to the loads with this load's token, and the
+  // loads take only the newest load's (app/loads.ts). A later reload or
+  // restart starts a newer load, and so makes this one's outcomes old.
+  useEffect(() => {
+    const L = loads.current!;
+    if (renderer.kind === 'pending') return;
+    if (renderer.kind === 'none') {
+      // No picture to be had: the places, as far as they can be fetched, and why.
+      const token = L.start(gen, boot);
+      void loadSite().then(
+        (site) => L.deliver(token, { kind: 'failed', why: renderer.why, site }),
+        () => L.deliver(token, { kind: 'failed', why: renderer.why, site: null }),
+      );
+      return;
+    }
+    // Until the first state, which server is answering is not known.
+    if (boot === undefined) return;
+    const token: Token = L.start(gen, boot);
+    void load(token, renderer.house).then((o) => L.deliver(token, o));
+  }, [renderer, gen, boot]);
+
+  /** load fetches and builds what the site at token's generation and boot needs, and says how it went. */
+  async function load(token: Token, h: House): Promise<Outcome<Site, Inputs>> {
+    let site: Site | null = null;
+    try {
+      site = await loadSite(token.gen, token.boot);
+      // Answered from a later generation than asked: the newer load will show it.
+      if (site.gen !== token.gen) return { kind: 'stale' };
+      if (site.scene.kind === 'none') return { kind: 'none', site };
+      const v = viewRef.current;
+      // The picture already shows this very site: put it in again only to say so.
+      if (v.kind === 'drawn' && v.site === site && houseRef.current === h) return { kind: 'set', site, gen: site.gen };
+      const [bytes, scene] = await Promise.all([loadGeometry(site), sceneInput(site)]);
+      const { parseGeometry } = await import('../house/geometry.ts');
+      return { kind: 'inputs', site, inputs: { geometry: parseGeometry(bytes), scene } };
+    } catch (err) {
+      // A reload while loading (409): the load the reload started shows the site.
+      if (err instanceof GenChanged) return { kind: 'stale' };
+      return { kind: 'failed', why: 'failed', site: site ?? (await loadSite(token.gen, token.boot).catch(() => null)) };
+    }
+  }
+
+  // What is shown just became the newest load's picture: its strips, and
+  // the newest frame, at once.
   useEffect(() => {
     const h = houseRef.current;
-    // Until the first state, which server is answering is not known.
-    if (!made || !h || boot === undefined) return;
-    let alive = true;
-    const ask = { gen, boot };
-    const moved = () => {
-      const snap = store.getSnapshot();
-      return !alive || snap.gen !== ask.gen || snap.topics.server?.boot !== ask.boot;
-    };
-    (async () => {
-      try {
-        const site = await loadSite(ask.gen, ask.boot);
-        // The server answered from a later generation than asked: its
-        // state message, on the way, starts the run that loads it.
-        if (moved() || site.gen !== ask.gen || shownSite.current === site) return;
-        if (site.scene.kind === 'none') {
-          shownSite.current = site;
-          setShown({ kind: 'fallback', why: WORDS.noPositions, site });
-          return;
-        }
-        const [bytes, scene] = await Promise.all([loadGeometry(site), sceneInput(site)]);
-        if (moved()) return;
-        const { parseGeometry } = await import('../house/geometry.ts');
-        if (moved()) return;
-        await h.setSite(parseGeometry(bytes), scene, siteInfo(site));
-        if (moved()) return;
-        shownSite.current = site;
-        siteGen.current = site.gen;
-        sceneKind.current = scene.kind;
-        h.setStrips(store.getSnapshot().topics.strips?.strips ?? null);
-        const last = feed.last();
-        if (last && last.watching.gen === site.gen && linkRef.current === 'live') h.setFrame(last.frame.rgb, last.watching.ranges ?? []);
-        setShown({ kind: 'drawn' });
-      } catch (err) {
-        // A reload while loading (409): the move starts the next run.
-        if (err instanceof GenChanged || moved()) return;
-        setShown({ kind: 'fallback', why: WORDS.houseFailed, site: await loadSite().catch(() => null) });
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [made, gen, boot]);
+    if (!h || view.kind !== 'drawn' || view.frames === null) return;
+    // The canvas may only now be on screen (it was hidden under the list): size it to what it is shown at.
+    h.resize();
+    h.setStrips(store.getSnapshot().topics.strips?.strips ?? null);
+    const last = feed.last();
+    if (last && accepts(view, last.watching.gen) && linkRef.current === 'live') h.setFrame(last.frame.rgb, last.watching.ranges ?? []);
+  }, [view]);
 
   useEffect(() => {
     houseRef.current?.setStrips(strips?.strips ?? null);
-  }, [strips, made]);
+  }, [strips, renderer]);
 
   // Checking freezes the picture; Lost freezes it and turns it gray. Live
   // again, it draws the newest frame at once.
@@ -317,20 +346,20 @@ export function HouseStage({ shell }: { shell: Shell }) {
     if (!h) return;
     h.setLink(linkState);
     const last = feed.last();
-    if (linkState === 'live' && last && last.watching.gen === siteGen.current) h.setFrame(last.frame.rgb, last.watching.ranges ?? []);
-  }, [linkState, made]);
+    if (linkState === 'live' && last && accepts(viewRef.current, last.watching.gen)) h.setFrame(last.frame.rgb, last.watching.ranges ?? []);
+  }, [linkState, renderer]);
 
-  const drawn = shown.kind === 'drawn';
+  const drawn = view.kind === 'drawn';
   const label = [WORDS.houseLabel, link.kind === 'lost' && link.since !== null ? WORDS.houseAsOf(link.since) : '', WORDS.houseKeys].filter(Boolean).join(' ');
 
   return (
-    <section className={styles.house} data-shell={shell} data-house={shown.kind} data-link={linkState} aria-label={WORDS.house}>
-      {shown.kind === 'fallback' && <Fallback why={shown.why} site={shown.site} />}
+    <section className={styles.house} data-shell={shell} data-house={view.kind} data-link={linkState} aria-label={WORDS.house}>
+      {view.kind === 'fallback' && <Fallback why={WHY[view.why]} site={view.site} />}
       {/* The stage stays in the page under the list, so the renderer keeps
           its canvas and draws there again once a later site loads. */}
-      <div className={styles.stage} hidden={shown.kind === 'fallback'}>
+      <div className={styles.stage} hidden={view.kind === 'fallback'}>
         <canvas ref={canvasRef} className={styles.canvas} hidden={!drawn} tabIndex={drawn ? 0 : -1} role="img" aria-label={label} />
-        {shown.kind === 'loading' && (
+        {view.kind === 'loading' && (
           <div className={styles.loading} role="img" aria-label={WORDS.houseLoading}>
             <HouseOutline />
           </div>

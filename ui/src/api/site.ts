@@ -33,8 +33,14 @@ let current: Request | null = null;
 
 const base = () => pageAPIBase(document);
 
-async function fetchSite(): Promise<Site> {
-  const res = await fetch(apiURL(base(), 'site'));
+/**
+ * fetchSite fetches the document; with gen, the one at that generation
+ * (the server answers 409 once it has reloaded past it), so an answer is
+ * never another generation's, whatever a cache or a proxy holds.
+ */
+async function fetchSite(gen?: number): Promise<Site> {
+  const res = await fetch(apiURL(base(), gen === undefined ? 'site' : `site?gen=${gen}`));
+  if (res.status === 409) throw new GenChanged('The config was reloaded.');
   if (!res.ok) throw new Error(`The server answered ${res.status}.`);
   return (await res.json()) as Site;
 }
@@ -54,7 +60,7 @@ export function loadSite(gen?: number, boot?: string): Promise<Site> {
   const fits = c !== null && (gen === undefined || c.gen === gen) && (boot === undefined || c.boot === boot);
   if (c && fits) return c.promise;
   const req: Request = { gen, boot, promise: Promise.resolve(null as unknown as Site) };
-  req.promise = fetchSite().catch((err: unknown) => {
+  req.promise = fetchSite(gen).catch((err: unknown) => {
     if (current === req) current = null;
     throw err;
   });
@@ -72,28 +78,42 @@ async function fetchBytes(path: string): Promise<ArrayBuffer> {
   return res.arrayBuffer();
 }
 
-/** Kept files, by version. */
-const kept = new Map<string, Promise<ArrayBuffer>>();
+/**
+ * Kept files, by version, each with the generation its request was made
+ * at. The same content asked for at another generation shares the request,
+ * but the server's refusal of that request (409: it has reloaded past its
+ * generation) is not a refusal for the caller's: then the caller asks
+ * again at its own.
+ */
+const kept = new Map<string, { gen: number; promise: Promise<ArrayBuffer> }>();
 
-function keep(key: string, path: string): Promise<ArrayBuffer> {
-  let p = kept.get(key);
-  if (!p) {
-    p = fetchBytes(path);
-    kept.set(key, p);
-    p.catch(() => kept.delete(key));
-    // Only the newest of each kind is worth keeping.
-    for (const k of kept.keys()) if (k !== key && k.split(':')[0] === key.split(':')[0]) kept.delete(k);
+function keep(key: string, gen: number, path: string): Promise<ArrayBuffer> {
+  const k = kept.get(key);
+  if (k) {
+    if (k.gen === gen) return k.promise;
+    return k.promise.catch((err: unknown) => {
+      if (err instanceof GenChanged) return keep(key, gen, path);
+      throw err;
+    });
   }
-  return p;
+  const entry = { gen, promise: fetchBytes(path) };
+  kept.set(key, entry);
+  // Forgotten on failure, before any caller's own handling runs, so asking again fetches again.
+  entry.promise.catch(() => {
+    if (kept.get(key) === entry) kept.delete(key);
+  });
+  // Only the newest of each kind is worth keeping.
+  for (const other of kept.keys()) if (other !== key && other.split(':')[0] === key.split(':')[0]) kept.delete(other);
+  return entry.promise;
 }
 
 /** loadGeometry is the site's light table, kept while geometry_version is the same. */
 export function loadGeometry(site: Site): Promise<ArrayBuffer> {
-  return keep(`geometry:${site.geometry_version || site.gen}`, `geometry?gen=${site.gen}`);
+  return keep(`geometry:${site.geometry_version || site.gen}`, site.gen, `geometry?gen=${site.gen}`);
 }
 
 /** loadScene is the scene model (.glb) or the first plan drawing (SVG), kept while scene.version is the same; null for none. */
 export function loadScene(site: Site): Promise<ArrayBuffer> | null {
   if (site.scene.kind === 'none' || !site.scene.url) return null;
-  return keep(`scene:${site.scene.version || site.gen}`, site.scene.url);
+  return keep(`scene:${site.scene.version || site.gen}`, site.gen, site.scene.url);
 }
