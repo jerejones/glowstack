@@ -177,6 +177,10 @@ type Journal struct {
 	store    storage.Store
 	saver    *storage.Saver
 	onRecord []func(Entry)
+
+	// ListenerPanicked, if set, is told of an OnRecord listener that
+	// panicked; the entry is recorded and the other listeners told.
+	ListenerPanicked func(any)
 }
 
 // New returns an empty journal that saves to store (nil: memory only) at
@@ -264,9 +268,20 @@ func (j *Journal) Record(e Entry) Entry {
 		j.saver.Trigger()
 	}
 	for _, fn := range fns {
-		fn(e)
+		j.tell(fn, e)
 	}
 	return e
+}
+
+// tell runs one listener: one that panics is reported (ListenerPanicked)
+// and does not stop the others.
+func (j *Journal) tell(fn func(Entry), e Entry) {
+	defer func() {
+		if p := recover(); p != nil && j.ListenerPanicked != nil {
+			j.ListenerPanicked(p)
+		}
+	}()
+	fn(e)
 }
 
 // trim drops entries past the bounds. Called with mu held.

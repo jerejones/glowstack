@@ -128,6 +128,16 @@ func (u *ui) layerFor(t *tryOn, l stack.Layer) (stack.Layer, error) {
 	if len(l.Areas()) == 0 {
 		return l, stack.ErrEmptyPlace
 	}
+	// A try-on owns the look it is given, as a layer on the house does
+	// (decision 17): it shows that, whatever the library does meanwhile.
+	switch {
+	case l.Preset == "":
+		l.Base = nil
+	case l.Base == nil || l.Base.Preset != l.Preset:
+		if err := u.app.FillBase(&l); err != nil {
+			return l, err
+		}
+	}
 	if err := u.app.Current().Engine.Check(&l); err != nil {
 		return l, err
 	}
@@ -523,7 +533,7 @@ func tryOnPutOn(x *run, a any) (CommandReply, *ErrorDetail) {
 			if err != nil {
 				return CommandReply{}, x.refused(err)
 			}
-			x.undo = append(x.undo, tookOff(was))
+			x.undo = append(x.undo, tookOff(was, x.h.Stack.Presence(was.Layer.ID)))
 			ids = append(ids, l.ID)
 		}
 	}
@@ -561,7 +571,8 @@ func tryOnPutOn(x *run, a any) (CommandReply, *ErrorDetail) {
 			continue
 		}
 		l := it.layer
-		on := stack.Layer{Name: l.Name, Owner: ownerOf(x.by), Effect: l.Effect, Preset: l.Preset, Params: l.Params, Seed: l.Seed}
+		on := stack.Layer{Name: l.Name, Owner: ownerOf(x.by), Effect: l.Effect, Preset: l.Preset, Params: l.Params, Seed: l.Seed,
+			Base: l.Base} // what was tried is what goes on
 		on.SetPlace(l.Areas(), l.Except)
 		if lt := it.life; lt != nil {
 			switch {
@@ -579,9 +590,16 @@ func tryOnPutOn(x *run, a any) (CommandReply, *ErrorDetail) {
 		if err != nil {
 			return CommandReply{}, x.refused(err)
 		}
-		x.undo = append(x.undo, putOn(put))
+		x.undo = append(x.undo, putOn(put, x.h.Stack.Presence(put.ID)))
 		ids = append(ids, put.ID)
 		said = append(said, u.app.LookName(put)+" on "+u.app.PlaceName(put))
+	}
+	// A look's presence revision is the transaction's as a whole, so it is
+	// read once every look is on or off.
+	for i := range x.undo {
+		if it := &x.undo[i]; it.putOn || it.off != nil {
+			it.presence = x.h.Stack.Presence(it.look)
+		}
 	}
 	// Cleared in the same commit as the house gets it.
 	x.stage(t, st.with(nil))

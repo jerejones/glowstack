@@ -30,12 +30,20 @@ func TestStagedWrite(t *testing.T) {
 		t.Fatalf("discarded: %q", b)
 	}
 	s, _ = d.Stage("f", []byte("new"))
-	if err := s.Commit(); err != nil {
+	if err := s.Commit(nil); err != nil {
 		t.Fatal(err)
 	}
 	s.Discard()
 	if b, _ := d.Read("f"); string(b) != "new" {
 		t.Fatalf("committed: %q", b)
+	}
+	s, _ = d.Stage("f", []byte("refused"))
+	if err := s.Commit(func() error { return os.ErrDeadlineExceeded }); err != os.ErrDeadlineExceeded {
+		t.Fatalf("a refused commit: %v", err)
+	}
+	s.Discard()
+	if b, _ := d.Read("f"); string(b) != "new" {
+		t.Fatalf("refused: %q", b)
 	}
 	if left, _ := filepath.Glob(filepath.Join(dir, ".f.tmp-*")); len(left) != 0 {
 		t.Fatalf("left behind: %v", left)

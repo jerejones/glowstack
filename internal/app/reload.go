@@ -6,6 +6,7 @@ package app
 
 import (
 	"cmp"
+	"reflect"
 	"slices"
 	"sync/atomic"
 	"time"
@@ -149,9 +150,6 @@ var ReloadPrepared atomic.Pointer[func()]
 // publish puts a prepared reload in use. It reads no file and cannot fail.
 func (p *preparedReload) publish(by journal.By, preserve []string) *ReloadResult {
 	a := p.a
-	cfg, lay, ms, pal, eng, pw := p.cfg, p.lay, p.ms, p.pal, p.eng, p.pw
-	n := len(lay.Pixels)
-
 	// Freeze only looks affected by a library edit, using the old engine.
 	// All config validation above has succeeded; a failed reload leaves stacks alone.
 	old := a.Current()
@@ -163,25 +161,108 @@ func (p *preparedReload) publish(by journal.By, preserve []string) *ReloadResult
 		a.Stack.FreezePreset(by, id, name, old.Engine.Expand)
 		a.Preview.FreezePreset(by, id, name, old.Engine.Expand)
 	}
+	res := p.swap()
+	p.settle(by, old, res, p.follow(old.Config))
+	return res
+}
+
+// followed is what a reload does to the looks on the house and in the
+// previews that show a saved look as the library had it: those whose
+// look the reload changed take the new version (new), and those whose
+// look it removed are dropped (gone). This is the reload's own work, for
+// the old entry points that reload (a hand edit and /api/v1/reload,
+// saving or deleting a look through /api/v1), which keep today's
+// behavior; the new UI's library commands don't reload (decision 17).
+type followed struct {
+	new  map[string]*stack.Base
+	gone map[string]bool
+	was  *config.Config
+}
+
+// follow is what this reload changes in the library, from was.
+func (p *preparedReload) follow(was *config.Config) followed {
+	f := followed{new: map[string]*stack.Base{}, gone: map[string]bool{}, was: was}
+	for _, q := range was.Presets {
+		old, _ := was.Preset(q.ID)
+		now, ok := p.cfg.Preset(q.ID)
+		switch {
+		case !ok:
+			f.gone[q.ID] = true
+		case !sameLook(*baseOf(*old), *baseOf(*now)):
+			f.new[q.ID] = baseOf(*now)
+		}
+	}
+	return f
+}
+
+// attached reports whether l shows its saved look as was had it: a layer
+// whose base the library had already moved away from owns what it shows,
+// and a reload doesn't change it.
+func (f followed) attached(l *stack.Layer) bool {
+	if l.Preset == "" || l.Base == nil {
+		return false
+	}
+	q, ok := f.was.Preset(l.Preset)
+	return ok && sameLook(*baseOf(*q), *l.Base)
+}
+
+// sameLook reports whether two bases show the same.
+func sameLook(a, b stack.Base) bool {
+	return a.Preset == b.Preset && a.Effect == b.Effect && reflect.DeepEqual(a.Params, b.Params)
+}
+
+// swap makes the prepared config the one in use: what a reader of
+// Current sees from now on.
+func (p *preparedReload) swap() *ReloadResult {
+	a := p.a
+	n := len(p.lay.Pixels)
 	a.mu.Lock()
-	res := &ReloadResult{Config: cfg, Pixels: n, PixelsWere: len(a.Layout.Pixels)}
-	a.Config, a.Layout, a.Mappings, a.Palettes, a.Engine = cfg, lay, ms, pal, eng
-	a.presetWarnings = pw
+	defer a.mu.Unlock()
+	res := &ReloadResult{Config: p.cfg, Pixels: n, PixelsWere: len(a.Layout.Pixels)}
+	a.Config, a.Layout, a.Mappings, a.Palettes, a.Engine = p.cfg, p.lay, p.ms, p.pal, p.eng
+	a.presetWarnings = p.pw
 	a.Compositor = render.NewCompositor(n)
 	a.buf = render.NewBuffer(n)
-	a.frames = output.Frames(lay)
+	a.frames = output.Frames(p.lay)
 	a.gen++
-	a.mu.Unlock()
+	return res
+}
 
-	// A look whose speed the reload changed (a library edit) carries on
-	// from where it was, as an edit of the layer would.
-	rebase := func(l *stack.Layer, now time.Time) bool { return eng.ReanchorFrom(old.Engine, l, now) }
+// settle does what follows a swap from old: the looks' anchors, the
+// looks the new config can't show, fades, the frame rate, and the
+// listeners.
+func (p *preparedReload) settle(by journal.By, old View, res *ReloadResult, f followed) {
+	a := p.a
+	cfg, lay, ms, eng, pw := p.cfg, p.lay, p.ms, p.eng, p.pw
+	// A look that shows a saved look this reload changed takes the new
+	// version, carrying on from where it was, as an edit of the layer
+	// would; any other look whose speed the reload changed (a mapping, a
+	// palette) carries on from where it was too.
+	rebase := func(l *stack.Layer, now time.Time) bool {
+		if b, ok := f.new[l.Preset]; ok && f.attached(l) {
+			was := *l
+			l.Base = b
+			eng.Reanchor(was, l, now)
+			return true
+		}
+		return eng.ReanchorFrom(old.Engine, l, now)
+	}
 	a.Stack.Rebase(rebase)
 	a.Preview.Rebase(rebase)
 
 	// Prune after the swap: Validate goes through Current, so layers
-	// pushed from now on are checked by the new engine.
-	res.Dropped = append(a.Stack.Prune(by, eng.Check), a.Preview.Prune(by, eng.Check)...)
+	// pushed from now on are checked by the new engine. A look that shows
+	// a saved look this reload removed is dropped, as it always was: it is
+	// checked without its base, against the library.
+	check := func(l *stack.Layer) error {
+		if f.gone[l.Preset] && f.attached(l) {
+			bare := *l
+			bare.Base = nil
+			return eng.Check(&bare)
+		}
+		return eng.Check(l)
+	}
+	res.Dropped = append(a.Stack.Prune(by, check), a.Preview.Prune(by, check)...)
 	s := cfg.Settings
 	fades := stack.Fades{In: time.Duration(*s.Fade.In), Out: time.Duration(*s.Fade.Out)}
 	a.Stack.SetFades(fades)
@@ -197,7 +278,7 @@ func (p *preparedReload) publish(by journal.By, preserve []string) *ReloadResult
 	for _, d := range res.Dropped {
 		a.Log.Warn("reload dropped a layer", "detail", d)
 	}
-	a.Log.Info("config reloaded", "pixels", n, "dropped", len(res.Dropped), "warnings", len(res.Warnings))
+	a.Log.Info("config reloaded", "pixels", len(lay.Pixels), "dropped", len(res.Dropped), "warnings", len(res.Warnings))
 
 	a.obsMu.RLock()
 	fns := append([]func(){}, a.onReload...)
@@ -205,7 +286,6 @@ func (p *preparedReload) publish(by journal.By, preserve []string) *ReloadResult
 	for _, fn := range fns {
 		fn()
 	}
-	return res
 }
 
 // rebuildOutputs tells a custom stage and the sink about a new layout. It

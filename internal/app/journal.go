@@ -30,7 +30,14 @@ func (a *App) openJournal() {
 		a.Journal = journal.New(a.Store, a.Clock.Now, SaveInterval,
 			func(err error) { a.Log.Error("saving the history", "err", err) })
 	}
+	a.Journal.ListenerPanicked = a.listenerPanicked
 	a.Stack.OnEvent(a.recordStack)
+}
+
+// listenerPanicked logs a listener that panicked. What it was told of was
+// done all the same, and the other listeners were told.
+func (a *App) listenerPanicked(p any) {
+	a.Log.Error("a listener failed; the change it was told of stands", "panic", p)
 }
 
 func (a *App) recordDimmers() { a.OnBrightness(a.recordBrightness) }

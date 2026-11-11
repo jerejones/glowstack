@@ -220,6 +220,16 @@ func (e *Engine) Expand(l *stack.Layer) (effect string, params map[string]any, e
 	if l.Preset == "" {
 		return l.Effect, l.Params, nil
 	}
+	// A layer owns the look it was given (stack.Layer.Base): it shows that,
+	// whatever the library holds now.
+	if b := l.Base; b != nil && b.Preset == l.Preset {
+		params = maps.Clone(b.Params)
+		if params == nil {
+			params = map[string]any{}
+		}
+		maps.Copy(params, l.Params)
+		return b.Effect, params, nil
+	}
 	p, ok := e.cfg.Preset(l.Preset)
 	if !ok {
 		return "", nil, fmt.Errorf("no preset %q", l.Preset)

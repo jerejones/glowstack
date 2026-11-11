@@ -1873,11 +1873,18 @@ Numbered by slice, so slices built side by side never collide.
      either before the transaction or after it, never inside it.
   4. **Record.** What is recorded is prepared inside the transaction,
      before the commit (the undo list on a copy, the reply's undo text), so
-     a failure there changes nothing. After the commit nothing can fail
-     the command: each stage (publish, version, undo, reply) is protected
-     on its own, and recording the id is an assignment, so a command that
-     changed the house is always recorded as done and its id never runs
-     again. The hub publishes; then, still under the command lock,
+     a failure there changes nothing. `App.Change` commits and returns
+     its listeners without running them; the command first records its
+     outcome (the reply under its id, the seq of each value, the undo
+     list) by assignments, then tells the listeners (the history, the hub,
+     the WLED devices; each contained, so one that fails neither undoes
+     the change nor stops the others), then publishes and puts the
+     published version into the record. A reply never names a version
+     from before the command: if publishing fails, the command answers
+     `unconfirmed` (a 503, which the client takes as "couldn't confirm"),
+     and its id, sent again, finalizes it then. So a command that changed the
+     house is always recorded as done and its id never runs again. Still
+     under the command lock,
      the session records the command's id with its reply, the seq of
      each value it set, and its inverses in its undo, all from the same
      result. Listeners (the history, the hub, the WLED devices) are told
@@ -1894,7 +1901,18 @@ Numbered by slice, so slices built side by side never collide.
   be taken back: …"), never reported as "nothing changed". The ids and
   replies are behind one small interface (`commandMemory`, `memory.go`),
   so where they are kept can change without touching the transaction.
-- **F5a.12. Undo takes back this screen's own values.** A step records,
+- **F5a.12. Undo takes back this screen's own values.** A step is a
+  list of independent inverses (for each look, its presence and each
+  value it set; for each dimmer, its level), each judged on its own
+  against the house as it is: already as it was, applicable, or a
+  conflict (asked first). A look's presence is judged by its presence
+  revision, which changes at every put-on and take-off and is kept while
+  the look is off: a presence inverse applies only while the revision is
+  the one this screen's own change left, so a later put-on or take-off by
+  someone else is theirs (asked about; confirmed, left as they made it).
+  A look this screen took off that someone else put back has its
+  presence inverse done, and its values are still taken back. The step is consumed only when every inverse is applied or
+  already done. A step records,
   for each look, the values this screen set (each setting, the place,
   the lifetime, the owner) as they were before the step and as the step
   left them, and for a look it put on or took off, the whole look. Undo
@@ -2025,40 +2043,68 @@ Numbered by slice, so slices built side by side never collide.
   and reload, recorded in the history. So each one's inverse is that
   entry as it was, which undo puts back, asking first (`needs_confirm`)
   when someone else changed the look since. They write a file and
-  reload, and a reload takes the stack's lock, so they are the one
-  change made outside `App.Change`: they run in the same command
-  transaction (`ui.do`, its lock, admission and record), and
-  `app.SetSavedLook` orders the change as the transaction does (review 2,
-  R2). First everything that reads, waits or can fail: the saved file
-  read under the library's lock, the new version checked, the whole
-  reload built from the new file without using it (`config.LoadOver`),
-  and both files (`presets.saved.yaml` and `library.json`) staged beside
-  the old ones, written and synced (`storage.Stage`). Then the command's
-  deadline. Then one rename puts `presets.saved.yaml` in place, which is
-  the moment the change is made, `library.json` follows, and the reload
-  is put in use, which reads nothing and cannot fail. A refused, late or
-  failed command has written nothing. A write that reports an error once
-  it is in place (a folder that can't be synced, or any store whose file
-  reads back as written, `storage.Landed`) is a change made: it is
-  published, with the looks on the house kept, never left for a later
-  reload to apply (review 2, R5; `writeConfig` treats the older paths the
-  same way). Tests, and what they cover:
-  `TestEveryNewCommandIsRefusedWhenLate` holds each of the 14 new
-  commands, in one world and with one successful set of fields, past its
-  deadline at each point it can block (after admission, waiting for the
-  house's locks or the library's, just before the house commit, at the
-  saved file's last read, inside the staging of each file, while the
-  reload is built): 63 cases, each refused and leaving the world as it
-  was. `TestEveryRefusalChangesNothing` runs 57 refusals, every refusal
-  this package's code has but `no_data` (a server with no data folder),
-  and compares a snapshot of the session (try-on, undo items, applied
-  seqs, remembered ids), the house and its version, the dimmers, both
-  library files, the history and the library. It is not every byte of
-  the server: the frames, for one, are R3's test.
-  `TestARefusalLeavesNothingBehind` runs each of those refusals in one
-  world and not in its twin, then both through another screen's library
-  change, a reconnect, a Put on and a restart, and expects the same
-  lights, library and screens.
+  reload, so they run outside `App.Change`, in the same command
+  transaction (`ui.do`, its lock, admission and record).
+  `app.SetSavedLook` makes the change one decision (reviews 2 and 3, R2,
+  R6, R7):
+
+  1. **Everything slow, with no lock on the house:** the saved file read
+     and the new version checked under the library's lock, the whole
+     reload built from the new file without using it (`config.LoadOver`),
+     both files (`presets.saved.yaml`, `library.json`) staged beside the
+     old ones, written and synced (`storage.Stage`; a store that can't
+     stage is refused, so no write is ever made whole after the
+     decision), and, when looks on the house show the look, a durable
+     record of them and of the look as it is (`library.pending.json`).
+  2. **The decision, under the locks every writer of the house and the
+     previews takes** (the old API's, the WLED devices' and the screens'
+     included), with nothing else between: the deadline, checked by the
+     staged commit just before its rename; the rename, the moment the
+     change is made; the looks that show the look written into each, so
+     they no longer name it; the new library put in use. A writer of the
+     house comes wholly before (and is kept) or after (and sees the new
+     library). If a look that shows it went on after the record was
+     written, nothing is changed and the record is written again. A
+     refusal before the rename leaves only the staged files, which are
+     deleted, and the record, which is cleared.
+  3. **After the command is recorded:** the listeners told, the kept
+     looks saved to `state.json`, the record cleared.
+
+  Nothing on the house depends on the change having happened: a start
+  that finds a record whose saved file is in place keeps those looks in
+  `state.json` before the stack is restored or anything plays; one whose
+  file isn't clears it. So a stop at any moment (before the rename,
+  after it, in the decision, before the looks are on disk as kept)
+  starts again playing what was played before
+  (`TestARestartAtAnyPointOfASaveKeepsTheLights`, by copying the data
+  folder at each step, for a save and its undo). The rename is the last
+  check an application can make: the system's rename itself is not
+  promised never to stall. A write that reports an error once it is in
+  place is a change made (`storage.Landed`; review 2, R5).
+
+  Tests, and what they cover. `TestEveryNewCommandIsRefusedWhenLate`
+  holds each of the 14 new commands, in one world and with one successful
+  set of fields, past its deadline at each point it can block: after
+  admission, waiting for the house's locks or the library's (reached by
+  a pause, not observed at the lock), just before the house commit, at
+  the saved file's last read, inside the staging of each file, while the
+  reload is built, and at the commit of the saved file just before its
+  rename: 70 cases, each refused and leaving the world as it was.
+  `TestEveryRefusalChangesNothing` runs 57 refusals (every refusal this
+  package's code has but `no_data`, a server with no data folder) and
+  compares a snapshot of the session (try-on, a summary of each undo
+  item, applied seqs, the count of remembered ids), the house and its
+  version, the dimmers, both library files, the history and the
+  library; not the frames, which are R3's test.
+  `TestARefusalLeavesNothingBehind` runs each refusal in one world and
+  not in its twin, then both through another screen's library change, a
+  reconnect of the same session (its socket closed first), a Put on and
+  a restart, and expects the same: the looks as the engine expands them
+  (not every pixel), the library and the favorites; its restart is a
+  graceful one (the stops in the middle of a save are the test above).
+  `TestAnOldAPIPutDuringASaveSeesOneLibrary` puts a look on through
+  `/api/v1` during a save's decision and checks it shows the same before
+  and after, with the porch on a fake controller kept warm.
 - **F5c.2. A look from the config files** (decision O4). The config
   files are never written. Changing such a look (save over it, rename)
   saves the app's version in its place, which the `looks` topic marks

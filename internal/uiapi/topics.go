@@ -98,8 +98,10 @@ func (u *ui) houseDetail() (House, []lookPath) {
 	cover := make([]coverLook, 0, len(layers))
 	for _, l := range layers {
 		f := u.lookFacts(v, site, l)
+		// The saved look it names, while it shows the library's version.
+		shown := u.app.Shown(l)
 		hl := HouseLook{
-			ID: l.ID, Name: u.app.LookName(l), Look: l.Preset, Pattern: f.pattern,
+			ID: l.ID, Name: u.app.LookName(shown), Look: shown.Preset, Pattern: f.pattern,
 			Owner: l.Owner, Started: l.Created, Settings: l.Params, Brightness: f.brightness,
 			Place: f.where, Travel: f.travel,
 		}
@@ -281,7 +283,9 @@ func (u *ui) dimmers() Dimmers {
 func (u *ui) library() Library {
 	g := u.gens.get(u.app)
 	v := g.view
-	cfg := v.Config
+	// The library changes without a reload (a library command): it is read
+	// as it is now, not from the generation's copy.
+	cfg := u.app.Current().Config
 	shows := map[string]bool{}
 	for _, p := range g.site.Patterns {
 		shows[p.ID] = p.Show

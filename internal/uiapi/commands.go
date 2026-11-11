@@ -121,6 +121,9 @@ type run struct {
 	// publishes: what follows from it that is not state (the try-ons'
 	// drawers started or stopped). It must not fail the command.
 	then func()
+	// told, if set, is a library change's telling of the listeners, which
+	// is run after the command is recorded, as the house's is.
+	told func()
 }
 
 // errTooLate is a guard's refusal: the deadline passed before the change.
@@ -252,6 +255,15 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 				return nil, &ErrorDetail{Code: "id_reused", Text: "That id was already used for a different command, so this one wasn't done.",
 					Fix: "Send it with a new id."}
 			}
+			if !rec.final {
+				// Done, but not yet confirmed: finalize it now.
+				final, ok := u.finalize(rec)
+				if !ok {
+					return nil, &errUnconfirmed
+				}
+				u.memory.replace(s, req.ID, final)
+				return final.reply, nil
+			}
 			return rec.reply, nil
 		case expired:
 			return nil, &ErrorDetail{Code: "expired", Text: "That command is too old to tell whether it was done, so it wasn't done again.",
@@ -323,6 +335,7 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		}
 	}
 	var err error
+	notify := func() {}
 	if library {
 		// Its write is its commit (under the library's lock, at the
 		// deadline); nothing it records can fail after it.
@@ -337,9 +350,12 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		}()
 		if said == nil && err == nil {
 			prepare()
+			if x.told != nil {
+				notify = x.told
+			}
 		}
 	} else {
-		err = u.app.Change(x.guard, func(h *app.House) (err error) {
+		notify, err = u.app.Change(x.guard, func(h *app.House) (err error) {
 			defer func() {
 				if p := recover(); p != nil {
 					u.log.Error("a command failed before its change was made; nothing changed", "command", name, "panic", p)
@@ -375,18 +391,37 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		}
 	}
 
-	// 4. Record, from the same result. The house has changed: from here
-	// nothing may fail the command or leave its id unrecorded, or the id
-	// could run again. Each stage is protected on its own, and the ones
-	// that record are plain assignments of what was prepared. What is the
-	// screen's own (its undo, its try-on's drawing, in its mine topic) is
-	// recorded before the hub publishes, so the reply's version holds
-	// every effect of the command.
+	// 4. Record, from the same result, before anything else runs. The
+	// house has changed: the outcome is kept first, by assignments of what
+	// was prepared, so nothing that runs after (the listeners, the
+	// publication) can leave the id unknown and let it run again.
 	if x.s != nil {
 		for _, o := range x.set {
 			x.s.applied[o] = x.seq
 		}
 		x.s.steps = steps
+	}
+	v0 := u.hub.version() // the version before the change is published
+	out.V = v0
+	kept, _ := json.Marshal(out)
+	// A library command changed the library; a try-on command, only what is
+	// this screen's own (its mine topic, published with the rest).
+	changed := library && x.told != nil // a library command that wrote
+	if x.h != nil {
+		changed = x.h.Changed()
+	}
+	rec := commandRecord{reply: kept, digest: digest, seq: req.Seq, out: out, before: v0, changed: changed}
+	if req.ID != "" {
+		u.memory.keep(s, req.ID, rec)
+	}
+
+	// Then the listeners (the history, the hub, the WLED devices), each
+	// contained, and the publication, which finalizes the reply.
+	u.afterCommit("told", notify)
+	// What is the screen's own (its undo, its try-on's drawing, in its mine
+	// topic) is marked before the hub publishes, so the reply's version
+	// holds every effect of the command.
+	if x.s != nil {
 		u.afterCommit("mine", func() {
 			u.publishUndo(x.s)
 			u.hub.markMine(x.s)
@@ -395,16 +430,39 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	if x.then != nil {
 		u.afterCommit("then", x.then)
 	}
-	u.afterCommit("published", func() { u.hub.update() })
-	u.afterCommit("versioned", func() { out.V = u.hub.version() })
-	u.afterCommit("undo", func() {})
-	u.afterCommit("reply", func() {})
-	kept, _ := json.Marshal(out)
-	if req.ID != "" {
-		u.memory.keep(s, req.ID, commandRecord{reply: kept, digest: digest, seq: req.Seq})
+	if final, ok := u.finalize(rec); ok {
+		if req.ID != "" {
+			u.memory.replace(s, req.ID, final)
+		}
+		// 5. Answer.
+		return final.reply, nil
 	}
-	// 5. Answer.
-	return kept, nil
+	return nil, &errUnconfirmed
+}
+
+// errUnconfirmed answers a command that was done but whose publication
+// failed: it is recorded as done (sent again, its id finalizes it), and
+// the screen is told it couldn't confirm it, never that nothing changed.
+var errUnconfirmed = ErrorDetail{Code: "unconfirmed", Text: "That was done, but Glowstack couldn't confirm it to this screen.",
+	Fix: "Check what the lights show now."}
+
+// finalize publishes a done command's change and gives its reply the
+// version that holds it: one past the version before it was published,
+// never a state from before the command. It reports false when that
+// could not be done; the record then stays provisional.
+func (u *ui) finalize(rec commandRecord) (commandRecord, bool) {
+	ok := u.afterCommit("published", func() {
+		u.hub.mark(allTopics...) // whatever the listeners managed to mark
+		u.hub.update()
+		v := u.hub.version()
+		if rec.changed && v <= rec.before {
+			panic("the change was not published")
+		}
+		rec.out.V = v
+		rec.reply, _ = json.Marshal(rec.out)
+		rec.final = true
+	})
+	return rec, ok && rec.final
 }
 
 // errFailed is a command that panicked before its change was made.
@@ -414,16 +472,18 @@ var errFailed = errors.New("the command failed")
 // failure in it is logged and does not stop the stages after it: the
 // command is done, and its id must be recorded as done. failAfterCommit
 // (tests) fails a stage on purpose.
-func (u *ui) afterCommit(stage string, fn func()) {
+func (u *ui) afterCommit(stage string, fn func()) (ok bool) {
 	defer func() {
 		if p := recover(); p != nil {
-			u.log.Error("a command was done, then failed while it was recorded; it is recorded as done", "stage", stage, "panic", p)
+			u.log.Error("a command was done, then failed while it was told or published; it is recorded as done", "stage", stage, "panic", p)
+			ok = false
 		}
 	}()
 	if fail := failAfterCommit.Load(); fail != nil {
 		(*fail)(stage)
 	}
 	fn()
+	return true
 }
 
 // failAfterCommit, when set (tests), is called at each stage after the
@@ -481,6 +541,10 @@ func writeRefusal(w http.ResponseWriter, e ErrorDetail) {
 		status = http.StatusNotFound
 	case "bad_request", "needs_session":
 		status = http.StatusBadRequest
+	case "unconfirmed":
+		// Done, not confirmed: a 5xx, which the client takes as
+		// "couldn't confirm".
+		status = http.StatusServiceUnavailable
 	}
 	writeError(w, status, e)
 }

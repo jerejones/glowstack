@@ -51,9 +51,12 @@ var undoSets = []struct {
 	ops   []op
 	depth int
 }{
-	{"values", []op{{"A", "brightness"}, {"A", "color"}, {"A", "off"}, {"A", "quick"},
-		{"B", "brightness"}, {"B", "color"}, {"B", "off"}, {"B", "quick brightness"}}, 4},
+	{"values", []op{{"A", "brightness"}, {"A", "color"}, {"A", "off"},
+		{"B", "brightness"}, {"B", "color"}, {"B", "off"}}, 4},
+	{"quick light", []op{{"A", "quick"}, {"A", "brightness"}, {"B", "quick brightness"}, {"B", "brightness"}, {"B", "off"}}, 4},
 	{"restored", []op{{"A", "quick"}, {"A", "quick off"}, {"A", "quick brightness"}, {"B", "api undo"}, {"B", "quick brightness"}, {"B", "reorder"}}, 4},
+	{"taken off again", []op{{"A", "brightness"}, {"A", "color"}, {"A", "off"}, {"A", "except"}, {"B", "api undo"}, {"B", "off"}}, 4},
+	{"restored existing", []op{{"A", "color"}, {"A", "off"}, {"A", "brightness"}, {"B", "api undo"}, {"B", "color"}, {"B", "brightness"}}, 4},
 	{"places", []op{{"A", "add"}, {"A", "except"}, {"A", "brightness"}, {"B", "brightness"}, {"B", "color"}, {"B", "off"}}, 3},
 	{"dimmers", []op{{"A", "dimmer"}, {"A", "raise"}, {"A", "brightness"}, {"B", "dimmer"}, {"B", "brightness"}}, 4},
 	{"settle", []op{{"A", "brightness"}, {"A", "color"}, {"A", "settle mine"}, {"A", "settle theirs"}, {"B", "brightness"}, {"B", "color"}}, 3},
@@ -153,6 +156,7 @@ func (d *direct) send(name string, fields map[string]any, group string, confirm 
 
 // undoWorld is one rig and its three screens.
 type undoWorld struct {
+	fresh   func() // run before each sequence (TestTheUndoOracleCatchesBrokenUndos)
 	t       *testing.T
 	r       *rig
 	screens map[string]*direct
@@ -212,6 +216,9 @@ func lastOf(writes []write, key string) []write {
 // what failed, if anything, and whether the first undo asked first.
 func (w *undoWorld) run(seq []op, grouped bool) (failure string, asked bool) {
 	r, u := w.r, w.r.uiOf()
+	if w.fresh != nil {
+		w.fresh()
+	}
 	// A fresh house: M under L on the porch, the dimmers at 100%, nobody's
 	// undo.
 	r.a.Stack.Clear(journal.API)
@@ -370,46 +377,75 @@ func (w *undoWorld) run(seq []op, grouped bool) (failure string, asked bool) {
 		}
 		return steps[len(steps)-1]
 	}
-	undone := newest()
-	before, after, refused, failure := undo(false)
-	if failure != "" {
-		return failure, false
+	// The model's own view of A's steps: a step whose values were all
+	// given up (keep theirs) is gone.
+	live := func(step []int) bool {
+		return slices.ContainsFunc(writes, func(wr write) bool { return wr.who == "A" && wr.at >= 0 && slices.Contains(step, wr.at) })
 	}
-	if refused == nil {
-		if f := safe(writes, undone, before, after); f != "" {
-			return "the undo: " + f, false
-		}
-		if f := complete(initial, writes, undone, before, after, false); f != "" {
-			return "the undo: " + f, false
-		}
-		record(before, after)
-	} else if refused.Code == "needs_confirm" {
-		asked = true
-		_, after2, refused2, failure := undo(true)
+	steps = slices.DeleteFunc(steps, func(st []int) bool { return !live(st) })
+	// Each undo is judged on what it answers: a refusal must be one the
+	// model expects, and every undo done (first, confirmed, second) must be
+	// safe and complete.
+	judge := func(label string) (string, bool) {
+		undone := newest()
+		before, after, refused, failure := undo(false)
 		if failure != "" {
-			return "confirmed: " + failure, true
+			return label + ": " + failure, false
 		}
-		if refused2 != nil {
-			return "a confirmed undo was refused: " + refused2.Text, true
+		switch {
+		case refused == nil:
+			if undone == nil {
+				return label + ": it was done with nothing of A's to undo", false
+			}
+			if f := safe(writes, undone, before, after); f != "" {
+				return label + ": " + f, false
+			}
+			if f := kept(writes, undone, before, after); f != "" {
+				return label + ": " + f, false
+			}
+			if f := complete(initial, writes, undone, before, after, false); f != "" {
+				return label + ": " + f, false
+			}
+			record(before, after)
+		case refused.Code == "needs_confirm":
+			if undone == nil {
+				return label + ": it asked with nothing of A's to undo", false
+			}
+			_, after2, refused2, failure := undo(true)
+			if failure != "" {
+				return label + ", confirmed: " + failure, true
+			}
+			if refused2 != nil {
+				return label + ": confirmed, it was refused: " + refused2.Text, true
+			}
+			if f := kept(writes, undone, before, after2); f != "" {
+				return label + ", confirmed: " + f, true
+			}
+			if f := complete(initial, writes, undone, before, after2, true); f != "" {
+				return label + ", confirmed: " + f, true
+			}
+			record(before, after2)
+			asked = true
+		case refused.Code == "nothing_to_undo":
+			if undone != nil {
+				return label + ": it said there was nothing to undo, with A's step there", false
+			}
+			return "", false
+		default:
+			return fmt.Sprintf("%s: refused (%s: %s)", label, refused.Code, refused.Text), false
 		}
-		if f := complete(initial, writes, undone, before, after2, true); f != "" {
-			return "the confirmed undo: " + f, true
+		if len(steps) > 0 {
+			steps = steps[:len(steps)-1]
 		}
-		record(before, after2)
+		return "", refused != nil
 	}
-	// A second undo: the step before, if the first took one back.
-	if len(steps) > 0 && (refused == nil || asked) {
-		steps = steps[:len(steps)-1]
+	if f, didAsk := judge("the undo"); f != "" {
+		return f, didAsk
+	} else if didAsk {
+		asked = true
 	}
-	undone = newest()
-	before, after, refused, failure = undo(false)
-	if failure != "" {
-		return "the second undo: " + failure, asked
-	}
-	if refused == nil {
-		if f := safe(writes, undone, before, after); f != "" {
-			return "the second undo: " + f, asked
-		}
+	if f, _ := judge("the second undo"); f != "" {
+		return f, asked
 	}
 	return "", asked
 }
@@ -468,6 +504,31 @@ func safe(writes []write, undone []int, before, after map[string]any) string {
 	return ""
 }
 
+// kept checks an undo that was done, confirmed or not, changed nothing
+// but the inverses of its own step: the values A set in the step, and
+// everything of a look whose presence A changed in it. Confirmation lets
+// undo overwrite another screen's value among those; never anything else.
+func kept(writes []write, undone []int, before, after map[string]any) string {
+	inStep := map[int]bool{}
+	for _, i := range undone {
+		inStep[i] = true
+	}
+	mine := map[string]bool{}
+	for _, wr := range writes {
+		if wr.who == "A" && inStep[wr.at] {
+			mine[wr.key] = true
+		}
+	}
+	for _, k := range slices.Sorted(mapKeys(after)) {
+		look, _, _ := strings.Cut(k, " ")
+		if mine[k] || mine[look+" on"] || reflect.DeepEqual(after[k], before[k]) {
+			continue
+		}
+		return fmt.Sprintf("it changed %s, which is not in its step: %v → %v", k, before[k], after[k])
+	}
+	return ""
+}
+
 // complete checks that an undo that was done took back A's own values in
 // the undone step: each value A set there is back to what it was before
 // A's first change of it, unless (when not confirmed) someone else set it
@@ -497,8 +558,19 @@ func complete(initial map[string]any, writes []write, undone []int, before, afte
 		touched := func(key string) bool {
 			return slices.ContainsFunc(writes, func(wr write) bool { return wr.mine() && wr.key == key && wr.at > first[k] })
 		}
-		if touched(look+" on") || (field != "on" && field != "" && after[look+" on"] == false) {
-			continue // the look is someone else's to have taken off, or is off
+		// Someone else took the look off or put it back: that is the one
+		// inverse they did; the look's values are still A's to take back.
+		// The values of a look that is off after are gone with it.
+		if field == "on" && touched(k) {
+			continue
+		}
+		// A look A put on in the step brings its values with it: someone
+		// else putting it back brought them back.
+		if p, putOn := prior[look+" on"]; field != "on" && field != "" && touched(look+" on") && putOn && p != true {
+			continue
+		}
+		if field != "on" && field != "" && after[look+" on"] == false {
+			continue
 		}
 		if !confirmed && touched(k) {
 			continue
@@ -525,6 +597,66 @@ func mapKeys[V any](m map[string]V) func(func(string) bool) {
 			if !yield(k) {
 				return
 			}
+		}
+	}
+}
+
+// The oracle itself: an undo that is broken in a way the oracle must see
+// makes the enumeration fail. Each broken undo replaces the real one in
+// the command table while a short enumeration runs.
+func TestTheUndoOracleCatchesBrokenUndos(t *testing.T) {
+	real := commandTable["undo"]
+	defer func() { commandTable["undo"] = real }()
+	calls := 0
+	broken := []struct {
+		name  string
+		run   func(x *run, a any) (CommandReply, *ErrorDetail)
+		fresh func()
+		by    string // what the oracle says when it sees it, if one check must
+	}{
+		{"always nothing to undo", func(*run, any) (CommandReply, *ErrorDetail) {
+			return CommandReply{}, &ErrorDetail{Code: "nothing_to_undo", Text: "There is nothing of this screen's to undo."}
+		}, nil, ""},
+		{"a confirmed undo changes another value too", func(x *run, a any) (CommandReply, *ErrorDetail) {
+			out, refused := real.run(x, a)
+			if refused == nil && x.confirm {
+				for _, l := range x.h.Stack.List() {
+					_, _, _ = x.h.Stack.Edit(x.by, l.ID, func(l *stack.Layer) { l.Params["brightness"] = 0.123 })
+				}
+			}
+			return out, refused
+		}, nil, "which is not in its step"},
+		{"the second undo does nothing", func(x *run, a any) (CommandReply, *ErrorDetail) {
+			calls++
+			if calls == 1 {
+				return real.run(x, a)
+			}
+			x.noUndo = true
+			return CommandReply{Text: "undid"}, nil
+		}, func() { calls = 0 }, ""},
+	}
+	ops := []op{{"A", "brightness"}, {"A", "color"}, {"B", "brightness"}, {"B", "color"}}
+	for _, b := range broken {
+		commandTable["undo"] = command{args: real.args, run: b.run, screen: true}
+		w := newUndoWorld(t)
+		w.fresh = b.fresh
+		caught := ""
+		for _, x := range ops {
+			for _, y := range ops {
+				for _, z := range ops {
+					for _, grouped := range []bool{false, true} {
+						if f, _ := w.run([]op{x, y, z}, grouped); f != "" && caught == "" && strings.Contains(f, b.by) {
+							caught = describeOps([]op{x, y, z}) + ": " + f
+						}
+					}
+				}
+			}
+		}
+		commandTable["undo"] = real
+		if caught == "" {
+			t.Errorf("%s: the enumeration did not see it", b.name)
+		} else {
+			t.Logf("%s: caught at %s", b.name, caught)
 		}
 	}
 }

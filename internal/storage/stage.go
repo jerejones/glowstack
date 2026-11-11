@@ -15,16 +15,20 @@ import (
 // chooses (the new UI's commands, which are refused once their deadline
 // has passed): Stage does all the slow work and everything that can fail
 // before the file changes (a temporary file written, synced and closed),
-// and Commit then puts it in place with one rename. Until Commit the file
-// is as it was; Discard throws the staged content away.
+// and Commit then checks its caller's guard and puts it in place with one
+// rename, nothing between the two. Until Commit the file is as it was;
+// Discard throws the staged content away. (The guard is the last check an
+// application can make: the system's rename itself is not promised never
+// to stall.)
 
 // Staged is a write staged and not yet made.
 type Staged interface {
-	// Commit puts the staged content in place. An error that wraps
-	// ErrNotDurable means it is in place, but may not survive a power cut
-	// (the folder could not be synced); any other error means the file is
-	// as it was.
-	Commit() error
+	// Commit checks guard (nil for none) and, if it passes, puts the
+	// staged content in place. guard's error is returned as it is. An
+	// error that wraps ErrNotDurable means it is in place, but may not
+	// survive a power cut (the folder could not be synced); any other
+	// error means the file is as it was.
+	Commit(guard func() error) error
 	// Discard drops the staged content; the file is as it was. It is safe
 	// after Commit, and then does nothing.
 	Discard()
@@ -38,26 +42,36 @@ type Stager interface {
 	Stage(name string, data []byte) (Staged, error)
 }
 
-// Stage stages a write of name in st: in two steps when st can, otherwise
-// as one Write at Commit.
+// ErrCantStage is a store that can't stage a write: one whose write can
+// only be made whole, which would put all of its slow work after the
+// moment a change must be decided.
+var ErrCantStage = errors.New("this store can't stage a write")
+
+// Stage stages a write of name in st. A store that can't (not a Stager)
+// is refused with ErrCantStage.
 func Stage(st Store, name string, data []byte) (Staged, error) {
 	if s, ok := st.(Stager); ok {
 		return s.Stage(name, data)
 	}
-	return &deferred{st: st, name: name, data: append([]byte(nil), data...)}, nil
+	return nil, ErrCantStage
 }
 
-// deferred is a Store's write made whole at Commit.
+// deferred is Memory's staged write: memory has no slow work.
 type deferred struct {
-	st   Store
+	st   *Memory
 	name string
 	data []byte
 	done bool
 }
 
-func (d *deferred) Commit() error {
+func (d *deferred) Commit(guard func() error) error {
 	if d.done {
 		return nil
+	}
+	if guard != nil {
+		if err := guard(); err != nil {
+			return err
+		}
 	}
 	d.done = true
 	return d.st.Write(d.name, d.data)
@@ -104,9 +118,14 @@ type dirStaged struct {
 	done           bool
 }
 
-func (s *dirStaged) Commit() error {
+func (s *dirStaged) Commit(guard func() error) error {
 	if s.done {
 		return nil
+	}
+	if guard != nil {
+		if err := guard(); err != nil {
+			return err
+		}
 	}
 	s.done = true
 	if err := os.Rename(s.tmp, s.path); err != nil {

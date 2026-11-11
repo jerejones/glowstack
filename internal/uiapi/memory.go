@@ -20,6 +20,13 @@ type commandRecord struct {
 	reply  []byte // its reply, given again to its id
 	digest string // what it asked, so a reuse of the id is told apart
 	seq    uint64 // its seq, for the low-water mark
+	// final is set once the change is published and the reply names the
+	// version that holds it. Until then (publication failed) out and
+	// before are kept to finalize it when the id is sent again.
+	final   bool
+	out     CommandReply
+	before  uint64
+	changed bool // it changed the house, so its version must be past before
 }
 
 // recallState is what an id is to the memory.
@@ -38,6 +45,8 @@ const (
 type commandMemory interface {
 	recall(s *session, id string, seq uint64) (commandRecord, recallState)
 	keep(s *session, id string, rec commandRecord)
+	// replace changes a kept record (its reply, once published).
+	replace(s *session, id string, rec commandRecord)
 }
 
 // sessionMemory keeps each session's last rememberIDs records on the
@@ -86,5 +95,13 @@ func (m sessionMemory) keep(s *session, id string, rec commandRecord) {
 			}
 			s.gone[gone] = true
 		}
+	}
+}
+
+func (m sessionMemory) replace(s *session, id string, rec commandRecord) {
+	m.t.mu.Lock()
+	defer m.t.mu.Unlock()
+	if _, ok := s.records[id]; ok {
+		s.records[id] = rec
 	}
 }
