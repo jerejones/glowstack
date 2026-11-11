@@ -43,11 +43,17 @@ var Kinds = []Kind{KindScreen, KindAutomation, KindCLI, KindAPI, KindSchedule, K
 
 // By is who made a change. Label is what a person reads ("Command line",
 // the WLED device's name, a screen's name). Session is set for screens
-// only: it is how a screen tells its own changes from another's.
+// only: it is how a screen tells its own changes from another's. It names
+// the session in public, never by the secret that is its credential (the
+// UI writes its screen name and the server's boot). Step, also for
+// screens only, names one step of the screen's undo (a drag of a dimmer,
+// say): the history keeps one entry for a step's changes to the same
+// thing (Record).
 type By struct {
 	Kind    Kind   `json:"kind"`
 	Label   string `json:"label,omitempty"`
 	Session string `json:"session,omitempty"`
+	Step    string `json:"step,omitempty"`
 }
 
 // IsZero reports whether b names no source.
@@ -62,7 +68,8 @@ func (b By) Name() string {
 }
 
 // Is reports whether b and o are the same source: the same kind, and for
-// screens the same session, otherwise the same label.
+// screens the same session, otherwise the same label. The step is not
+// compared.
 func (b By) Is(o By) bool {
 	if b.Kind != o.Kind {
 		return false
@@ -123,6 +130,7 @@ const (
 	DeleteLook What = "delete_look"  // a saved look was deleted
 	PinLook    What = "pin_look"     // a look was pinned
 	UnpinLook  What = "unpin_look"   // a look was unpinned
+	Calibrate  What = "calibrate"    // calibration saved a measurement, or took one back (E6)
 )
 
 // Entry is one change in the history.
@@ -145,6 +153,10 @@ const (
 	MaxEntries = 5000
 )
 
+// stepWindow is how far back a step's change looks for its entry to
+// replace: further than any drag's interleaving reaches.
+const stepWindow = 256
+
 // File is the history's file in the data folder.
 const File = "history.json"
 
@@ -166,6 +178,10 @@ type Journal struct {
 	store    storage.Store
 	saver    *storage.Saver
 	onRecord []func(Entry)
+
+	// ListenerPanicked, if set, is told of an OnRecord listener that
+	// panicked; the entry is recorded and the other listeners told.
+	ListenerPanicked func(any)
 }
 
 // New returns an empty journal that saves to store (nil: memory only) at
@@ -221,6 +237,14 @@ func (j *Journal) OnRecord(fn func(Entry)) {
 
 // Record adds e to the history, filling in Seq (and At, if zero), and
 // returns it as recorded.
+//
+// A change in a step (By.Step) replaces the entry of the same step, of the
+// same kind and to the same things, among the last stepWindow entries,
+// whatever came between: a drag is one entry, saying where it ended, not
+// one per position on the way. The entry moves to the end, as the change
+// it now says was made last, with a new Seq, and is told to OnRecord, so a
+// reader of the history sees it as it is now and a listener hears every
+// step.
 func (j *Journal) Record(e Entry) Entry {
 	j.mu.Lock()
 	if e.At.IsZero() {
@@ -229,6 +253,14 @@ func (j *Journal) Record(e Entry) Entry {
 	e.IDs = slices.Clone(e.IDs)
 	e.Seq = j.next
 	j.next++
+	if e.By.Step != "" {
+		for i := len(j.entries) - 1; i >= max(0, len(j.entries)-stepWindow); i-- {
+			if x := j.entries[i]; x.By == e.By && x.What == e.What && slices.Equal(x.IDs, e.IDs) {
+				j.entries = slices.Delete(j.entries, i, i+1)
+				break
+			}
+		}
+	}
 	j.entries = append(j.entries, e)
 	j.trim()
 	fns := slices.Clone(j.onRecord)
@@ -237,9 +269,20 @@ func (j *Journal) Record(e Entry) Entry {
 		j.saver.Trigger()
 	}
 	for _, fn := range fns {
-		fn(e)
+		j.tell(fn, e)
 	}
 	return e
+}
+
+// tell runs one listener: one that panics is reported (ListenerPanicked)
+// and does not stop the others.
+func (j *Journal) tell(fn func(Entry), e Entry) {
+	defer func() {
+		if p := recover(); p != nil && j.ListenerPanicked != nil {
+			j.ListenerPanicked(p)
+		}
+	}()
+	fn(e)
 }
 
 // trim drops entries past the bounds. Called with mu held.
@@ -261,6 +304,31 @@ func (j *Journal) Entries() []Entry {
 	defer j.mu.Unlock()
 	j.trim()
 	return slices.Clone(j.entries)
+}
+
+// After returns the entries recorded at t or later, oldest first: the
+// recent end of the history, found from the newest back, without copying
+// the rest.
+func (j *Journal) After(t time.Time) []Entry {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	i := len(j.entries)
+	for i > 0 && !j.entries[i-1].At.Before(t) {
+		i--
+	}
+	return slices.Clone(j.entries[i:])
+}
+
+// Backward calls fn with each entry, newest first, until it returns false.
+// fn runs with the journal's lock held, so it must not use the journal.
+func (j *Journal) Backward(fn func(Entry) bool) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	for i := len(j.entries) - 1; i >= 0; i-- {
+		if !fn(j.entries[i]) {
+			return
+		}
+	}
 }
 
 // Since returns the entries after seq, oldest first.

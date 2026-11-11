@@ -156,3 +156,52 @@ func TestFlush(t *testing.T) {
 		t.Errorf("a journal with no store: %v", err)
 	}
 }
+
+// A step's changes to the same thing are one entry, the last, even with
+// other changes between; a listener still hears each. Another step,
+// another kind of change or other things are entries of their own, and
+// changes with no step are never merged.
+func TestAStepIsOneEntry(t *testing.T) {
+	j, _ := newTest(nil)
+	heard := 0
+	j.OnRecord(func(Entry) { heard++ })
+	drag := By{Kind: KindScreen, Label: "Phone 1", Session: "s1@b", Step: "g1"}
+	for i := range 50 {
+		j.Record(Entry{By: drag, What: Dimmer, IDs: []string{"porch"}, Text: "Phone 1 set Porch to " + strconv.Itoa(i) + "%"})
+	}
+	if es := j.Entries(); len(es) != 1 || es[0].Text != "Phone 1 set Porch to 49%" || es[0].Seq != 50 || heard != 50 {
+		t.Fatalf("one drag: %+v, heard %d", es, heard)
+	}
+	j.Record(Entry{By: drag, What: Dimmer, IDs: []string{"shed"}, Text: "other zone"})
+	j.Record(Entry{By: drag, What: Change, IDs: []string{"shed"}, Text: "other kind"})
+	j.Record(Entry{By: API, What: Change, IDs: []string{"shed"}, Text: "another source"})
+	j.Record(Entry{By: drag, What: Change, IDs: []string{"shed"}, Text: "after another source"}) // replaces "other kind"
+	next := drag
+	next.Step = "g2"
+	j.Record(Entry{By: next, What: Change, IDs: []string{"shed"}, Text: "another step"})
+	j.Record(Entry{By: API, What: Change, IDs: []string{"shed"}, Text: "no step"})
+	j.Record(Entry{By: API, What: Change, IDs: []string{"shed"}, Text: "no step again"})
+	if n := len(j.Entries()); n != 7 {
+		t.Errorf("%d entries, want 7: %+v", n, j.Entries())
+	}
+	if es := j.Entries(); es[3].Text != "after another source" || es[2].Text != "another source" {
+		t.Errorf("the drag's entry did not move to the end of its kind: %+v", es)
+	}
+	if !drag.Is(next) {
+		t.Error("two steps of one screen are not the same source")
+	}
+}
+
+// After is the recent end of the history.
+func TestAfter(t *testing.T) {
+	j, clk := newTest(nil)
+	j.Record(Entry{By: API, What: Change, Text: "old"})
+	clk.t = clk.t.Add(time.Hour)
+	j.Record(Entry{By: API, What: Change, Text: "new"})
+	if got := j.After(clk.t.Add(-time.Minute)); len(got) != 1 || got[0].Text != "new" {
+		t.Errorf("After = %+v", got)
+	}
+	if got := j.After(clk.t.Add(time.Minute)); len(got) != 0 {
+		t.Errorf("After the newest = %+v", got)
+	}
+}

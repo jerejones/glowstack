@@ -18,7 +18,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math/rand/v2"
 	"reflect"
 	"slices"
 	"strconv"
@@ -37,6 +36,7 @@ import (
 const (
 	OwnerAPI         = "api"
 	OwnerCLI         = "cli"
+	OwnerScreen      = "screen" // a screen of the new interface
 	OwnerCalibration = "calibration"
 	OwnerWLEDPrefix  = "wled-device:"
 )
@@ -75,6 +75,10 @@ type Layer struct {
 	Updated  time.Time      `json:"updated"`
 	// Revision identifies a mutation independently of clock precision.
 	Revision uint64 `json:"-"`
+	// Key is the layer's place in the order, a key it keeps (keys.go).
+	// The stack sets it; it is not saved (a restart numbers the layers in
+	// order) and is not in the layer's JSON.
+	Key Key `json:"-"`
 	// Ephemeral layers are never written to state.json, so they don't
 	// survive a restart (calibration's layers).
 	Ephemeral bool `json:"ephemeral,omitempty"`
@@ -96,6 +100,22 @@ type Layer struct {
 	// beside the layer in state.json (as phase), not in its own JSON.
 	// Treat the map as immutable.
 	Phase clock.Anchors `json:"-"`
+	// Base is the saved look a layer that names one (Preset) was put on
+	// with: its pattern and settings as they were then, which the layer's
+	// own Params override. The layer owns it: what it shows never follows
+	// a later change to that look in the library, and only a layer given a
+	// look anew (pushed, or Preset changed) is given its base (Fill). Like
+	// ChangedBy it is saved beside the layer in state.json (as base), not
+	// in its own JSON. Treat it as immutable.
+	Base *Base `json:"-"`
+}
+
+// Base is a saved look as a layer was given it (Layer.Base).
+type Base struct {
+	Preset string         `json:"preset"`
+	Name   string         `json:"name,omitempty"`
+	Effect string         `json:"effect"`
+	Params map[string]any `json:"params,omitempty"`
 }
 
 // Lifetime says when a layer removes itself. The zero value means "until
@@ -142,12 +162,16 @@ type Event struct {
 	Layers []Layer
 	// Was is, for an Edit, the layer as it was before (aligned with
 	// Layers), so a listener can tell what changed (a place, say) and undo
-	// it. Other changes leave it nil.
+	// it. For a Reinstate it is the same for each layer that was on, and
+	// a zero Layer for one that was off. Other changes leave it nil.
 	Was []Layer
 	// Off are the layers the change took off, as they were (bottom
 	// first), and Places says where each one was, so it can be put back.
 	Off    []Layer
 	Places []Place
+	// Reordered is set when the change moved a layer that stayed on, or
+	// was put back, out of its key's place: it was given a new Key.
+	Reordered bool
 }
 
 // Place is where a live layer is in the stack, for putting it back there
@@ -178,6 +202,7 @@ type Stack struct {
 	fades    Fades
 	entries  []*entry // bottom first
 	nextID   int
+	keys     keyGen // gives the layers' order keys
 	version  uint64
 	onChange []func()
 	onEvent  []func(Event)
@@ -192,6 +217,25 @@ type Stack struct {
 	// engine provides it; without it a change of speed moves the pattern
 	// as it always did.
 	Reanchor func(was Layer, l *Layer, now time.Time)
+
+	// Fill, if set, gives a layer that names a saved look and has no base
+	// for it (pushed, put back without one, given another look, or
+	// restored from a state.json written before bases) its base, from the
+	// library as it is now. It runs before Validate. A layer that names no
+	// look has none.
+	Fill func(*Layer) error
+
+	// Watch, if set, is told of every change someone made (each Event),
+	// with the stack's lock held, at the one point every change passes
+	// (changed, and Tx.Commit): before any listener and before anyone else
+	// can change the stack. It must be quick and must not use the stack.
+	// The UI's undo marks the steps a change overlaps here (decision F5a.12).
+	Watch func(Event)
+
+	// ListenerPanicked, if set, is told of a listener that panicked. The
+	// change it was told of is made all the same, and the other listeners
+	// are told.
+	ListenerPanicked func(any)
 
 	// drawn is the clock the layers are drawn on, when it isn't the
 	// stack's own (SetDrawnClock).
@@ -251,6 +295,9 @@ func (s *Stack) OnEvent(fn func(Event)) {
 // released for the calls. ev is nil for changes nobody made (a fade-out
 // finishing).
 func (s *Stack) changed(ev *Event) {
+	if ev != nil && s.Watch != nil {
+		s.Watch(*ev)
+	}
 	s.version++
 	fns := slices.Clone(s.onChange)
 	var evs []func(Event)
@@ -260,10 +307,10 @@ func (s *Stack) changed(ev *Event) {
 	}
 	s.mu.Unlock()
 	for _, fn := range fns {
-		fn()
+		s.tell(fn)
 	}
 	for _, fn := range evs {
-		fn(*ev)
+		s.tell(func() { fn(*ev) })
 	}
 	s.mu.Lock()
 }
@@ -273,9 +320,12 @@ func (s *Stack) event(by journal.By, what journal.What, now time.Time, layers ..
 }
 
 // placeOf returns where entry i is among the live layers.
-func (s *Stack) placeOf(i int) Place {
+func (s *Stack) placeOf(i int) Place { return placeIn(s.entries, i) }
+
+// placeIn returns where entries[i] is among the live layers.
+func placeIn(entries []*entry, i int) Place {
 	var p Place
-	for _, e := range s.entries[:i] {
+	for _, e := range entries[:i] {
 		if e.removedAt.IsZero() {
 			p.Over = e.ID
 			p.Index++
@@ -299,39 +349,9 @@ func (s *Stack) PlaceOf(id string) (Place, bool) {
 // Push puts a new layer on top and returns it with its id, seed and times
 // filled in. A caller-chosen id must be unused.
 func (s *Stack) Push(by journal.By, l Layer) (Layer, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	now := s.clock.Now()
-	if l.ID == "" {
-		for s.hasID(strconv.Itoa(s.nextID)) {
-			s.nextID++
-		}
-		l.ID = strconv.Itoa(s.nextID)
-		s.nextID++
-	} else if s.hasID(l.ID) {
-		return Layer{}, fmt.Errorf("layer %q already exists", l.ID)
-	}
-	if l.Seed == 0 {
-		l.Seed = rand.Uint64() | 1
-	}
-	l.Params = cloneParams(l.Params)
-	l.Targets, l.Except = slices.Clone(l.Targets), slices.Clone(l.Except)
-	// A new layer's age starts now, so anchors made for another can't
-	// apply.
-	l.Phase = nil
-	l.Created, l.Updated = now, now
-	l.ChangedBy, l.ChangedAt = by, now
-	l.Revision = s.version + 1
-	if err := s.check(&l, now); err != nil {
-		return Layer{}, err
-	}
-	e := &entry{Layer: l, shown: now}
-	if err := s.setFades(e); err != nil {
-		return Layer{}, err
-	}
-	s.entries = append(s.entries, e)
-	s.changed(s.event(by, journal.PutOn, now, l))
-	return l, nil
+	var out Layer
+	err := s.one(func(tx *Tx) (err error) { out, err = tx.Push(by, l); return err })
+	return out, err
 }
 
 // PutBack puts a layer that was taken off back on the stack at place p,
@@ -341,61 +361,9 @@ func (s *Stack) Push(by journal.By, l Layer) (Layer, error) {
 // fewer). If the layer is still fading out it is replaced, and fades in
 // again. Its id must not be live. Undo uses it to take back a take-off.
 func (s *Stack) PutBack(by journal.By, l Layer, p Place) (Layer, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if l.ID == "" {
-		return Layer{}, errors.New("put back: the layer has no id")
-	}
-	if s.find(l.ID) >= 0 {
-		return Layer{}, fmt.Errorf("layer %q is already on the stack", l.ID)
-	}
-	now := s.clock.Now()
-	l.Params = cloneParams(l.Params)
-	l.Targets, l.Except = slices.Clone(l.Targets), slices.Clone(l.Except)
-	l.Updated = now
-	l.ChangedBy, l.ChangedAt = by, now
-	l.Revision = s.version + 1
-	if l.Seed == 0 {
-		l.Seed = rand.Uint64() | 1
-	}
-	if err := s.check(&l, now); err != nil {
-		return Layer{}, err
-	}
-	e := &entry{Layer: l, shown: now}
-	if err := s.setFades(e); err != nil {
-		return Layer{}, err
-	}
-	// The same layer still fading out gives way to it.
-	s.entries = slices.DeleteFunc(s.entries, func(x *entry) bool { return x.ID == l.ID })
-	at := s.insertAt(p)
-	s.entries = slices.Insert(s.entries, at, e)
-	if n, err := strconv.Atoi(l.ID); err == nil {
-		s.nextID = max(s.nextID, n+1)
-	}
-	s.changed(s.event(by, journal.PutBack, now, l))
-	return l, nil
-}
-
-// insertAt returns the index in entries for a layer going back to p.
-func (s *Stack) insertAt(p Place) int {
-	if p.Over != "" {
-		if i := s.find(p.Over); i >= 0 {
-			return i + 1
-		}
-	} else if p.Index == 0 {
-		return 0
-	}
-	live := 0
-	for i, e := range s.entries {
-		if !e.removedAt.IsZero() {
-			continue
-		}
-		if live == p.Index || e.Ephemeral {
-			return i
-		}
-		live++
-	}
-	return len(s.entries)
+	var out Layer
+	err := s.one(func(tx *Tx) (err error) { out, err = tx.PutBack(by, l, p); return err })
+	return out, err
 }
 
 // Edit changes a live layer in place, keeping its position, id, owner,
@@ -408,69 +376,41 @@ func (s *Stack) insertAt(p Place) int {
 // event is a take-off, and Edit returns the layer as it was with
 // ErrTakenOff.
 func (s *Stack) Edit(by journal.By, id string, fn func(*Layer)) (Layer, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	i := s.find(id)
-	if i < 0 {
-		return Layer{}, fmt.Errorf("%w: %q", ErrNotFound, id)
+	var out Layer
+	var off error
+	err := s.one(func(tx *Tx) error {
+		var err error
+		out, _, err = tx.Edit(by, id, fn)
+		if errors.Is(err, ErrTakenOff) {
+			off = err
+			return nil
+		}
+		return err
+	})
+	if err == nil {
+		err = off
 	}
-	e := s.entries[i]
-	l := e.Layer
-	l.Params = cloneParams(l.Params)
-	l.Targets, l.Except = slices.Clone(l.Targets), slices.Clone(l.Except)
-	if l.Params == nil {
-		l.Params = map[string]any{}
-	}
-	fn(&l)
-	l.ID, l.Owner, l.Seed, l.Created = e.ID, e.Owner, e.Seed, e.Created
-	now := s.clock.Now()
-	l.Updated = now
-	l.ChangedBy, l.ChangedAt = by, now
-	l.Revision = s.version + 1
-	err := ErrEmptyPlace
-	if len(l.Areas()) > 0 {
-		err = s.check(&l, now)
-	}
-	if errors.Is(err, ErrEmptyPlace) {
-		ev := s.event(by, journal.TakeOff, now)
-		ev.Off, ev.Places = []Layer{e.Layer}, []Place{s.placeOf(i)}
-		s.remove(e, now)
-		s.changed(ev)
-		return ev.Off[0], ErrTakenOff
-	}
-	if err != nil {
-		return Layer{}, err
-	}
-	l.Phase = e.Phase
-	if s.Reanchor != nil {
-		s.Reanchor(e.Layer, &l, s.drawnNow(now))
-	}
-	next := *e
-	next.Layer = l
-	if err := s.setFades(&next); err != nil {
-		return Layer{}, err
-	}
-	ev := s.event(by, journal.Change, now, l)
-	ev.Was = []Layer{e.Layer}
-	*e = next
-	s.changed(ev)
-	return l, nil
+	return out, err
 }
 
 // Remove starts a layer's fade-out. It disappears from Get and List at
 // once and from frames when the fade ends.
 func (s *Stack) Remove(by journal.By, id string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	i := s.find(id)
-	if i < 0 {
-		return fmt.Errorf("%w: %q", ErrNotFound, id)
+	return s.one(func(tx *Tx) error { _, err := tx.Remove(by, id); return err })
+}
+
+// one makes one change as a transaction of its own.
+func (s *Stack) one(fn func(*Tx) error) error {
+	tx := s.Begin()
+	if err := fn(tx); err != nil {
+		tx.Abort()
+		return err
 	}
-	now := s.clock.Now()
-	ev := s.event(by, journal.TakeOff, now)
-	ev.Off, ev.Places = []Layer{s.entries[i].Layer}, []Place{s.placeOf(i)}
-	s.remove(s.entries[i], now)
-	s.changed(ev)
+	notify, err := tx.Commit(nil)
+	if err != nil {
+		return err
+	}
+	notify()
 	return nil
 }
 
@@ -542,7 +482,7 @@ func (s *Stack) Rebase(fn func(l *Layer, now time.Time) bool) {
 		}
 		l := e.Layer
 		if fn(&l, now) {
-			e.Phase = l.Phase
+			e.Phase, e.Base = l.Phase, l.Base
 			e.Revision = s.version + 1
 			changed = true
 		}
@@ -676,12 +616,17 @@ func ramp(elapsed, d time.Duration) float32 {
 }
 
 // hasID includes removed layers until their fade-out has finished.
-func (s *Stack) hasID(id string) bool {
-	return slices.ContainsFunc(s.entries, func(e *entry) bool { return e.ID == id })
+func (s *Stack) hasID(id string) bool { return hasIDIn(s.entries, id) }
+
+func (s *Stack) find(id string) int { return findIn(s.entries, id) }
+
+func hasIDIn(entries []*entry, id string) bool {
+	return slices.ContainsFunc(entries, func(e *entry) bool { return e.ID == id })
 }
 
-func (s *Stack) find(id string) int {
-	return slices.IndexFunc(s.entries, func(e *entry) bool { return e.ID == id && e.removedAt.IsZero() })
+// findIn is the index of the live layer id in entries, or -1.
+func findIn(entries []*entry, id string) int {
+	return slices.IndexFunc(entries, func(e *entry) bool { return e.ID == id && e.removedAt.IsZero() })
 }
 
 func (s *Stack) check(l *Layer, now time.Time) error {
@@ -691,6 +636,16 @@ func (s *Stack) check(l *Layer, now time.Time) error {
 	}
 	if (l.Effect == "") == (l.Preset == "") {
 		return errors.New("layer needs exactly one of effect or preset")
+	}
+	switch {
+	case l.Preset == "":
+		l.Base = nil
+	case l.Base == nil || l.Base.Preset != l.Preset:
+		if s.Fill != nil {
+			if err := s.Fill(l); err != nil {
+				return err
+			}
+		}
 	}
 	if l.Lifetime.For < 0 {
 		return errors.New("lifetime must be positive")
@@ -800,10 +755,11 @@ type savedLayer struct {
 	ChangedBy *journal.By   `json:"changed_by,omitempty"`
 	ChangedAt *time.Time    `json:"changed_at,omitempty"`
 	Phase     clock.Anchors `json:"phase,omitempty"`
+	Base      *Base         `json:"base,omitempty"`
 }
 
 func toSaved(l Layer) savedLayer {
-	out := savedLayer{Layer: l, Phase: l.Phase}
+	out := savedLayer{Layer: l, Phase: l.Phase, Base: l.Base}
 	if !l.ChangedBy.IsZero() {
 		by := l.ChangedBy
 		out.ChangedBy = &by
@@ -818,7 +774,7 @@ func toSaved(l Layer) savedLayer {
 func (sl savedLayer) layer() Layer {
 	l := sl.Layer
 	l.ChangedBy, l.ChangedAt = journal.By{}, time.Time{}
-	l.Phase = sl.Phase
+	l.Phase, l.Base = sl.Phase, sl.Base
 	if sl.ChangedBy != nil {
 		l.ChangedBy = *sl.ChangedBy
 	}
@@ -897,6 +853,8 @@ func (s *Stack) Restore(data []byte) (warnings []string, err error) {
 			continue
 		}
 		seen[l.ID] = true
+		e.Key = s.keys.at(int64(len(s.entries) + 1))
+		l.Key = e.Key
 		s.entries = append(s.entries, e)
 		restored = append(restored, l)
 		if n, err := strconv.Atoi(l.ID); err == nil {
@@ -968,6 +926,9 @@ func (s *Stack) Reinstate(by journal.By, layers []Layer) (warnings []string) {
 			kept = append(kept, old)
 			continue
 		}
+		if old, ok := live[l.ID]; ok {
+			l.Key = old.Key // still on: its own key, wherever the snapshot has it
+		}
 		l.Params = cloneParams(l.Params)
 		l.Targets, l.Except = slices.Clone(l.Targets), slices.Clone(l.Except)
 		if err := s.check(&l, now); err != nil {
@@ -995,6 +956,11 @@ func (s *Stack) Reinstate(by journal.By, layers []Layer) (warnings []string) {
 		seen[l.ID] = true
 		kept = append(kept, e)
 		ev.Layers = append(ev.Layers, e.Layer)
+		var was Layer // none: it was off
+		if old, ok := live[l.ID]; ok {
+			was = old.Layer
+		}
+		ev.Was = append(ev.Was, was)
 	}
 	for _, e := range s.entries {
 		switch {
@@ -1010,6 +976,14 @@ func (s *Stack) Reinstate(by journal.By, layers []Layer) (warnings []string) {
 		}
 	}
 	// Layers on their way out draw beneath what is live, as they fade.
+	ev.Reordered = s.keys.rekey(kept, live)
+	for i := range ev.Layers {
+		for _, e := range kept {
+			if e.ID == ev.Layers[i].ID {
+				ev.Layers[i].Key = e.Key
+			}
+		}
+	}
 	s.entries = append(append(fading, kept...), ephemeral...)
 	s.changed(ev)
 	return warnings
@@ -1021,7 +995,8 @@ func sameLayer(a, b Layer) bool {
 	return a.ID == b.ID && a.Name == b.Name && a.Owner == b.Owner && samePlace(a, b) &&
 		a.Effect == b.Effect && a.Preset == b.Preset && a.Seed == b.Seed &&
 		a.Lifetime.For == b.Lifetime.For && a.Lifetime.Until.Equal(b.Lifetime.Until) &&
-		a.Created.Equal(b.Created) && a.Updated.Equal(b.Updated) && reflect.DeepEqual(a.Params, b.Params)
+		a.Created.Equal(b.Created) && a.Updated.Equal(b.Updated) && reflect.DeepEqual(a.Params, b.Params) &&
+		reflect.DeepEqual(a.Base, b.Base)
 }
 
 // Save writes state.json to st.
@@ -1060,7 +1035,7 @@ func (s *Stack) FreezePreset(by journal.By, id, name string, expand func(*Layer)
 		if err != nil {
 			continue
 		}
-		e.Effect, e.Params, e.Preset, e.Name = effect, cloneParams(params), "", name
+		e.Effect, e.Params, e.Preset, e.Name, e.Base = effect, cloneParams(params), "", name, nil
 		e.Revision = s.version + 1
 		ev.Layers = append(ev.Layers, e.Layer)
 		changed = true
@@ -1068,4 +1043,20 @@ func (s *Stack) FreezePreset(by journal.By, id, name string, expand func(*Layer)
 	if changed {
 		s.changed(ev)
 	}
+}
+
+// NeedsBases reports whether a state.json has a layer that names a saved
+// look and has no base of its own (one written before bases). A file it
+// can't decode is an error, not a file that needs nothing.
+func NeedsBases(data []byte) (bool, error) {
+	var st state
+	if err := json.Unmarshal(data, &st); err != nil {
+		return false, err
+	}
+	for _, sl := range st.Layers {
+		if sl.Preset != "" && (sl.Base == nil || sl.Base.Preset != sl.Preset) {
+			return true, nil
+		}
+	}
+	return false, nil
 }

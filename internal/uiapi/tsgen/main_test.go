@@ -217,6 +217,8 @@ var halfFilled = []any{
 			Place: uiapi.Where{Targets: []uiapi.PlaceRef{{}}, Except: []uiapi.PlaceRef{{}}}}}},
 		Strips: &uiapi.Strips{Strips: []uiapi.StripState{{}}}, Dimmers: &uiapi.Dimmers{Zones: []uiapi.ZoneDimmer{{}}},
 		Looks: &uiapi.Library{Looks: []uiapi.LibraryLook{{}}}, Presence: &uiapi.Presence{Screens: []uiapi.ScreenInfo{{}}, Others: []uiapi.Active{{}}},
+		Mine: &uiapi.Mine{TryOn: &uiapi.TryOn{Looks: []uiapi.TryOnLook{{Lifetime: &uiapi.LifetimeSet{}}}, Dark: []uiapi.RaisedDimmer{{}},
+			Also: []uiapi.LookRef{{}}, Over: []uiapi.LookRef{{}}}, Conflict: &uiapi.Conflict{}},
 	}},
 	uiapi.WatchMessage{Frames: &uiapi.FrameWatch{}},
 }

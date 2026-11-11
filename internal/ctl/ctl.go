@@ -13,6 +13,8 @@ package ctl
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -57,6 +59,12 @@ commands:
   status                                  frame rate, layout solve, health
   reload                                  re-read the config folder
   cal [command]                           calibration mode; "cal help" lists its commands
+  do [--id ID] [--boot B] <command> [k=v ...]
+                                          one of the new UI's commands (look.change,
+                                          dimmer.set, …), with no session, an id and the
+                                          server's boot (fetched once per run). To send
+                                          it again safely, give the same --id and the
+                                          same --boot; with a new boot it runs again
 
 Special keys for push and edit: target=, effect=, preset=, for=10s,
 until=23:00 (or RFC 3339), and the common layer parameters (blend=,
@@ -226,6 +234,8 @@ func (c *client) run(cmd string, args []string) error {
 		return c.reload()
 	case "cal", "calibrate":
 		return c.calibrate(args)
+	case "do":
+		return c.do(args)
 	case "help":
 		fmt.Fprint(c.out, usage)
 		return nil
@@ -998,5 +1008,74 @@ func (c *client) removePreset(args []string) error {
 			fmt.Fprintf(c.out, "dropped layers that no longer validate: %s\n", strings.Join(reply.Dropped, "; "))
 		}
 	})
+	return nil
+}
+
+// do sends one of the new UI's commands, POST /api/ui/v1/do/COMMAND, with
+// no session: the server records it as the command line's, with no undo.
+// It carries the server's boot (fetched once, here, unless --boot gives
+// it), so an id that ran before a restart is refused after it, and an id
+// (--id, or a new one), so sending it again within one start does it once.
+func (c *client) do(args []string) error {
+	fs := flag.NewFlagSet("do", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	id := fs.String("id", "", "the command's id")
+	boot := fs.String("boot", "", "the server start it is for (default: the server's now)")
+	rest, err := parseInterspersed(fs, args)
+	if err != nil {
+		return usagef("do: %v", err)
+	}
+	if len(rest) < 1 {
+		return usagef("do needs a command: look.change, look.take_off, quick_light, dimmer.set or dimmer.raise")
+	}
+	body := map[string]any{}
+	for _, kv := range rest[1:] {
+		k, v, ok := strings.Cut(kv, "=")
+		if !ok || k == "" {
+			return usagef("do: %q is not key=value", kv)
+		}
+		body[k] = parseValue(v)
+	}
+	// The UI API is beside the control API.
+	ui := *c
+	ui.base = strings.TrimSuffix(c.base, "api/v1/") + "api/ui/v1/"
+	if *boot == "" {
+		var info struct {
+			Boot string `json:"boot"`
+		}
+		if _, err := ui.call("GET", "server", nil, &info); err != nil {
+			return err
+		}
+		*boot = info.Boot
+	}
+	if *id == "" {
+		b := make([]byte, 16)
+		_, _ = rand.Read(b)
+		*id = hex.EncodeToString(b)
+	}
+	body["boot"], body["id"] = *boot, *id
+	var reply struct {
+		Text string `json:"text"`
+	}
+	raw, err := ui.call("POST", "do/"+rest[0], body, &reply)
+	var ae *apiError
+	if errors.As(err, &ae) {
+		var refused struct {
+			Error struct {
+				Code, Text, Fix string
+			} `json:"error"`
+		}
+		if json.Unmarshal([]byte(ae.Message), &refused) == nil && refused.Error.Text != "" {
+			msg := refused.Error.Text + " (" + refused.Error.Code + ")"
+			if refused.Error.Fix != "" {
+				msg += " " + refused.Error.Fix
+			}
+			return errors.New(msg)
+		}
+	}
+	if err != nil {
+		return err
+	}
+	c.show(raw, func() { fmt.Fprintln(c.out, reply.Text) })
 	return nil
 }

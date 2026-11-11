@@ -393,7 +393,9 @@ func busyScript() []byte {
 	t.f("#")
 	t.f("# Puts the large fictional site's twelve standard looks on, bottom first,")
 	t.f("# after taking everything off. GLOWCTL is the client (default glowctl);")
-	t.f("# GLOWSTACK_URL says where the server is, as for glowctl itself.")
+	t.f("# GLOWSTACK_URL says where the server is, as for glowctl itself. One")
+	t.f("# look is put on a second place through the UI's commands (glowctl do),")
+	t.f("# which alone can make a place of two.")
 	t.f("set -eu")
 	t.f("ctl=${GLOWCTL:-glowctl}")
 	t.f("")
@@ -414,9 +416,15 @@ func busyScript() []byte {
 		}
 		t.f("$ctl push --id %s %s %s%s >/dev/null", b.id, b.area, b.preset, extra)
 	}
+	t.f("# on two places that are not one area")
+	t.f("$ctl do look.change look=%s add=%s >/dev/null", busyTwo.id, busyTwo.add)
 	t.f("echo \"busy: %d looks on\"", len(busy))
 	return t.Bytes()
 }
+
+// busyTwo is the busy look put on a second place as well, so a look's
+// place is two places that are not one area.
+var busyTwo = struct{ id, add string }{"busy-03", "porch-steps"}
 
 // fakeFlags are cmd/fakewled's flags for the site's controllers: which
 // fakes are not started and which one stops on request.

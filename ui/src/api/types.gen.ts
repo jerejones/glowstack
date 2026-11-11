@@ -96,6 +96,124 @@ export interface CheckReply {
   deadline: number;
 }
 
+export interface CommandRequest {
+  boot?: string;
+  session?: string;
+  epoch?: number;
+  fresh?: Freshness;
+  seq?: number;
+  id?: string;
+  group?: string;
+  confirm?: boolean;
+}
+
+export interface CommandReply {
+  v: number;
+  text: string;
+  ids: string[] | null;
+  skipped?: boolean;
+  undo: string | null;
+  undo_step: string | null;
+  raised?: RaisedDimmer[];
+  also?: LookRef[];
+  item?: string;
+  look?: string;
+  kept?: LookRef[];
+}
+
+export interface DimmerSet {
+  zone: string;
+  level: number;
+}
+
+export interface LookChange {
+  look: string;
+  settings?: Record<string, unknown>;
+  place?: PlaceSet;
+  add?: string;
+  lifetime?: LifetimeSet;
+}
+
+export interface LookTakeOff {
+  look: string;
+  place?: string;
+}
+
+export interface QuickLight {
+  place: string;
+  color: 'white' | 'dark';
+  for?: string;
+}
+
+export interface ConflictSettle {
+  look: string;
+  keep: 'theirs' | 'mine';
+}
+
+export interface Undo {
+  step: string;
+}
+
+export interface DimmerRaise {
+  look?: string;
+  tryon?: boolean;
+  expect?: string;
+}
+
+export interface TryOnLookSet {
+  look?: string;
+  pattern?: string;
+  edit?: string;
+  place?: PlaceSet;
+  settings?: Record<string, unknown>;
+  lifetime?: LifetimeSet;
+}
+
+export interface TryOnChange {
+  item: string;
+  look?: string;
+  pattern?: string;
+  settings?: Record<string, unknown>;
+  place?: PlaceSet;
+  add?: string;
+  lifetime?: LifetimeSet;
+}
+
+export interface TryOnItem {
+  item: string;
+}
+
+export interface TryOnPutOn {
+  only?: boolean;
+  expect?: string;
+}
+
+export interface LooksSave {
+  item?: string;
+  look?: string;
+  replace?: string;
+  name?: string;
+}
+
+export interface LooksRename {
+  look: string;
+  name: string;
+}
+
+export interface LooksDuplicate {
+  look: string;
+  name?: string;
+}
+
+export interface LookID {
+  look: string;
+}
+
+export interface LooksFavorite {
+  look: string;
+  favorite: boolean;
+}
+
 export interface WatchMessage {
   type: 'watch';
   topics: string[] | null;
@@ -105,6 +223,59 @@ export interface WatchMessage {
 export interface AckMessage {
   type: 'ack';
   frame: number;
+}
+
+export interface CalibrationTopic {
+  practice: boolean;
+  session: State;
+}
+
+export interface CalAim {
+  target: Target;
+  from?: 'walk' | 'corner' | 'progress';
+  if_idle?: boolean;
+}
+
+export interface CalStart {
+  target?: Target;
+}
+
+export interface CalNudge {
+  by: number;
+  side?: number;
+}
+
+export interface CalSet {
+  light: number;
+}
+
+export interface CalSide {
+  side: number;
+}
+
+export interface CalConfirm {
+  length?: string;
+  between?: 'points' | 'lights';
+}
+
+export interface CalOut {
+  works?: boolean;
+}
+
+export interface CalRestore {
+  target?: Target;
+}
+
+export interface CalPass {
+  run: string;
+}
+
+export interface CalPhoto {
+  scope?: 'strip' | 'zone' | 'everything';
+  run?: string;
+  zone?: string;
+  bright?: number;
+  off?: boolean;
 }
 
 export interface ErrorDetail {
@@ -229,6 +400,7 @@ export interface Topics {
   looks?: Library;
   presence?: Presence;
   power?: Power;
+  mine?: Mine;
 }
 
 export interface Change {
@@ -240,10 +412,78 @@ export interface Change {
   text: string;
 }
 
+export interface RaisedDimmer {
+  zone: string;
+  name: string;
+  from: number;
+  to: number;
+}
+
+export interface LookRef {
+  id: string;
+  name: string;
+  place: string;
+}
+
+export interface PlaceSet {
+  targets: string[] | null;
+  except: string[] | null;
+}
+
+export interface LifetimeSet {
+  for?: string;
+  until?: string;
+}
+
 export interface FrameWatch {
   fps: number;
   show: 'mine' | 'house';
   areas: string[] | null;
+}
+
+export interface State {
+  active: boolean;
+  lighting: boolean;
+  stops_at?: string;
+  stops_in?: number;
+  target?: Target;
+  label?: string;
+  cursors?: Cursor[];
+  side: number;
+  length?: number;
+  layers?: string[];
+  controllers?: ControllerState[];
+  warning?: string;
+  message?: string;
+  checks?: string[];
+  previous?: Target;
+  progress: Item[] | null;
+  measured: number;
+  anchors: number;
+  file?: string;
+  strip?: StripInfo;
+  gap?: GapInfo;
+  origin?: string;
+  return?: Target;
+  walk: WalkStep[] | null;
+  left: WalkStep[] | null;
+  strips: StripProgress[] | null;
+  gaps: GapProgress[] | null;
+  pass?: PassState;
+  photo?: PhotoState;
+  done?: Done;
+  undo?: string;
+}
+
+export interface Target {
+  kind: string;
+  run?: string;
+  node?: string;
+  end?: string;
+  from?: string;
+  to?: string;
+  controller?: string;
+  indices?: number[];
 }
 
 export interface Rung {
@@ -316,10 +556,132 @@ export interface Power {
   controllers: ControllerPower[] | null;
 }
 
+export interface Mine {
+  tryon: TryOn | null;
+  undo: string | null;
+  undo_step: string | null;
+  conflict: Conflict | null;
+}
+
 export interface Source {
   kind: 'screen' | 'automation' | 'cli' | 'api' | 'schedule' | 'timer' | 'calibration' | 'system';
   label: string;
   screen?: string;
+}
+
+export interface Cursor {
+  label: string;
+  run?: string;
+  node?: string;
+  controller?: string;
+  index: number;
+  estimate: number;
+  source: string;
+  fixed?: boolean;
+  min: number;
+  max: number;
+  moved?: boolean;
+  light: number;
+  dead?: boolean;
+  lo?: Bound;
+  hi?: Bound;
+}
+
+export interface ControllerState {
+  id: string;
+  sending?: boolean;
+}
+
+export interface Item {
+  target: Target;
+  label: string;
+  index?: number;
+  source: string;
+  done: boolean;
+  length?: number;
+}
+
+export interface StripInfo {
+  run: string;
+  name: string;
+  controller: string;
+  lights: number;
+  config_lights: number;
+  first: number;
+  last: number;
+  first_index: number;
+  numbering: string;
+  corners: CornerInfo[] | null;
+  red: string;
+  green: string;
+}
+
+export interface GapInfo {
+  from: GapPoint;
+  to: GapPoint;
+  length: number;
+  config: number;
+  source: string;
+  instruction: string;
+  lights: boolean;
+}
+
+export interface WalkStep {
+  target: Target;
+  kind: string;
+  strip?: string;
+  name: string;
+  corner?: number;
+  light?: number;
+  skipped?: number;
+  at?: Position;
+  next?: Leg;
+}
+
+export interface StripProgress {
+  run: string;
+  name: string;
+  group: string;
+  lights: boolean;
+  left_now?: boolean;
+  measured: number;
+  total: number;
+  corners: CornerInfo[] | null;
+  end: EndInfo;
+}
+
+export interface GapProgress {
+  target: Target;
+  name: string;
+  length: number;
+  config: number;
+  source: string;
+  lights: boolean;
+}
+
+export interface PassState {
+  run: string;
+  name: string;
+  corners: PassCorner[] | null;
+  at: number;
+  unresolved: string[] | null;
+  back?: string;
+}
+
+export interface PhotoState {
+  scope: string;
+  id?: string;
+  name: string;
+  bright: number;
+  strips: PhotoStrip[] | null;
+}
+
+export interface Done {
+  seq: number;
+  text: string;
+  by: string;
+  at: string;
+  saved: boolean;
 }
 
 export interface HouseLook {
@@ -370,6 +732,7 @@ export interface LibraryLook {
   shadows?: boolean;
   travel: string;
   thumb: string;
+  original_changed?: boolean;
 }
 
 export interface ScreenInfo {
@@ -395,6 +758,95 @@ export interface ControllerPower {
   at_limit: number[] | null;
 }
 
+export interface TryOn {
+  version: string;
+  looks: TryOnLook[] | null;
+  dark: RaisedDimmer[] | null;
+  also: LookRef[] | null;
+  over: LookRef[] | null;
+  too_many?: string;
+}
+
+export interface Conflict {
+  look: string;
+  name: string;
+  by: Source;
+  at: string;
+}
+
+export interface Bound {
+  light: number;
+  index: number;
+  by: string;
+  node?: string;
+  corner?: number;
+  room?: number;
+  reason: string;
+}
+
+export interface CornerInfo {
+  node: string;
+  name?: string;
+  number: number;
+  light: number;
+  index: number;
+  source: string;
+  held?: number;
+}
+
+export interface GapPoint {
+  node: string;
+  name: string;
+  run?: string;
+  strip?: string;
+  controller?: string;
+  light: number;
+  index: number;
+  lit: number;
+  lit_index: number;
+  in: number;
+  measure: string;
+  correction: number;
+  color: string;
+}
+
+export interface Position {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface Leg {
+  meters: number;
+  dx: number;
+  dy: number;
+  dz: number;
+}
+
+export interface EndInfo {
+  end: string;
+  light: number;
+  config: number;
+  source: string;
+}
+
+export interface PassCorner {
+  node: string;
+  number: number;
+  old: number;
+  source: string;
+  state: string;
+  light?: number;
+}
+
+export interface PhotoStrip {
+  run: string;
+  name: string;
+  lights: number;
+  blocks: number;
+  rest: number;
+}
+
 export interface Where {
   targets: PlaceRef[] | null;
   except: PlaceRef[] | null;
@@ -409,6 +861,19 @@ export interface Held {
   by: PowerLimit[] | null;
   reason: 'supply' | 'output';
   text: string;
+}
+
+export interface TryOnLook {
+  item: string;
+  edit?: string;
+  name: string;
+  look: string;
+  pattern: string;
+  place: Where;
+  settings: Record<string, unknown> | null;
+  brightness: number;
+  lifetime: LifetimeSet | null;
+  gone?: boolean;
 }
 
 export interface PlaceRef {

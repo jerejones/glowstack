@@ -226,6 +226,9 @@ func (d *Devices) view(zone string) (*view, error) {
 	}
 	zm := d.zoneMem(zone)
 	if zm.view != nil && zm.view.Gen == cur.Gen {
+		// The library changes without a reload (a saved look): the view
+		// takes it as it is now.
+		zm.view.Config = cur.Config
 		return zm.view, nil
 	}
 	if zm.mainseg >= len(z.Segments) {
@@ -292,7 +295,7 @@ func (d *Devices) state(v *view) *State {
 	for i := range v.segs {
 		seg, l := d.segment(v, i)
 		st.Seg = append(st.Seg, seg)
-		if i == zm.mainseg && l != nil && l.Preset != "" {
+		if i == zm.mainseg && l != nil && d.a.Shown(*l).Preset != "" {
 			if n, ok := d.presetNumber(v.Config, l.Preset); ok {
 				st.PS = n
 			}

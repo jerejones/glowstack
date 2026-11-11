@@ -13,11 +13,16 @@
 // keeps its own layers on top of the house stack, owned by "calibration"
 // and Ephemeral (never saved to state.json). They use the internal
 // calibration effect on the implicit run:<id> or controller:<id> area:
-// the cursor pixel white, a ruler every 10th pixel (red towards the run's
+// the cursor pixel white, a solid ruler either side (red towards the run's
 // start, green towards its end), the rest of the run dim. Only those
-// pixels change; the layers below are untouched and show again when the
-// session ends. The lights show it only on controllers selected by
-// --output; State says which.
+// pixels change, outside the dimmers (decision E6.1); the layers below are
+// untouched and show again when the session stops. The lights show it
+// only on controllers selected by --output; State says which.
+//
+// The session is idle or lighting, with a ten-minute lease; what is left
+// comes as a walk; a corner is bounded by its neighbors; "measure all
+// again" is one held step; and every step is the session's, undone from
+// any screen (docs/architecture.md, "Calibration as a walk").
 //
 // Confirm writes the measurement to anchors.yaml in the data folder (a
 // scratch copy is loaded and solved first, then the real file is written

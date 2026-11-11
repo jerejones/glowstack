@@ -101,9 +101,19 @@ func (c *conn) sentPong(n uint64, at int64) bool {
 // clock since the server started. It is never a time of day, so no
 // adjustment of the wall clock moves it (docs/architecture.md, "The
 // socket", section 8). It starts at 1, so a zero stamp is never valid.
-type serverClock struct{ start time.Time }
+// Tests move it on with skew, so a deadline can pass without waiting.
+type serverClock struct {
+	start time.Time
+	skew  *atomic.Int64 // ms added; nil for none
+}
 
-func (c serverClock) ms() int64 { return time.Since(c.start).Milliseconds() + 1 }
+func (c serverClock) ms() int64 {
+	ms := time.Since(c.start).Milliseconds() + 1
+	if c.skew != nil {
+		ms += c.skew.Load()
+	}
+	return ms
+}
 
 // sessionsHandler is POST /sessions.
 func (u *ui) sessionsHandler(w http.ResponseWriter, r *http.Request) {
@@ -145,11 +155,13 @@ func (u *ui) socket(w http.ResponseWriter, r *http.Request) {
 	}
 	c.sess = s
 	defer func() {
+		u.tries.want(s, c, false)
 		u.sessions.detach(s, c)
 		u.hub.mark(topicPresence)
 	}()
 	u.hub.mark(topicPresence)
-	u.hub.update() // so the first message has this screen in presence
+	u.hub.markMine(s)
+	u.hub.update() // so the first message has this screen in presence, and its own topic
 	go c.keepAlive(ctx, cancel)
 	err = c.write(ctx)
 	switch {
@@ -327,8 +339,8 @@ type subscription struct {
 // is dropped, never queued: the next is the newest.
 func (c *conn) write(ctx context.Context) error {
 	u := c.ui
-	topics := slices.Clone(allTopics)
-	st := sent{topics: map[string]uint64{}}
+	topics := slices.Clone(watchable)
+	st := sent{topics: map[string]uint64{}, sess: c.sess}
 	send := func(typ websocket.MessageType, b []byte) error {
 		wctx, done := context.WithTimeout(ctx, writeWait)
 		defer done()
@@ -369,7 +381,7 @@ func (c *conn) write(ctx context.Context) error {
 		if w := pending; w != nil {
 			pending = nil
 			if w.Topics != nil {
-				topics = slices.DeleteFunc(slices.Clone(w.Topics), func(t string) bool { return !slices.Contains(allTopics, t) })
+				topics = slices.DeleteFunc(slices.Clone(w.Topics), func(t string) bool { return !slices.Contains(watchable, t) && !slices.Contains(knownTopics, t) })
 				for t := range st.topics {
 					if !slices.Contains(topics, t) {
 						delete(st.topics, t) // sent whole again if watched again
@@ -397,7 +409,7 @@ func (c *conn) write(ctx context.Context) error {
 		var fr *frames.Frame
 		var feedReady <-chan struct{}
 		if sub.fps > 0 && !c.quiet.Load() {
-			fr, feedReady = u.feed.latest()
+			fr, feedReady = u.feed.latest(c.streams(&sub)...)
 			if fr != nil && fr.Gen != sub.gen {
 				if fr.Gen > sub.gen {
 					c.resubscribe(&sub)
@@ -480,6 +492,17 @@ func (c *conn) subscribe(sub *subscription, fw *FrameWatch) {
 	}
 	c.resubscribe(sub)
 	c.ui.feed.wantChange(old, sub.fps)
+	c.ui.tries.want(c.sess, c, sub.show == "mine" && sub.fps > 0)
+}
+
+// streams are the frame streams the socket is sent, the first that has a
+// frame: its screen's own while that is drawn (show "mine"), else the
+// house's.
+func (c *conn) streams(sub *subscription) []string {
+	if sub.show == "mine" {
+		return []string{tryStream(c.sess), streamHouse}
+	}
+	return []string{streamHouse}
 }
 
 // resubscribe works out the ranges on the current layout.

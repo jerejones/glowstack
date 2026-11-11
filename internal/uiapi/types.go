@@ -4,7 +4,11 @@
 
 package uiapi
 
-import "time"
+import (
+	"time"
+
+	"github.com/jerejones/glowstack/internal/calibrate"
+)
 
 // This file holds every struct the UI API sends or receives, and nothing
 // else. tsgen turns them into ui/src/api/types.gen.ts; after changing one,
@@ -26,8 +30,37 @@ var Wire = []any{
 	Freshness{},
 	CheckRequest{},
 	CheckReply{},
+	CommandRequest{},
+	CommandReply{},
+	DimmerSet{},
+	LookChange{},
+	LookTakeOff{},
+	QuickLight{},
+	ConflictSettle{},
+	Undo{},
+	DimmerRaise{},
+	TryOnLookSet{},
+	TryOnChange{},
+	TryOnItem{},
+	TryOnPutOn{},
+	LooksSave{},
+	LooksRename{},
+	LooksDuplicate{},
+	LookID{},
+	LooksFavorite{},
 	WatchMessage{},
 	AckMessage{},
+	CalibrationTopic{},
+	CalAim{},
+	CalStart{},
+	CalNudge{},
+	CalSet{},
+	CalSide{},
+	CalConfirm{},
+	CalOut{},
+	CalRestore{},
+	CalPass{},
+	CalPhoto{},
 }
 
 // ServerInfo is the server topic: what the client needs to know about the
@@ -431,6 +464,8 @@ type Topics struct {
 	Looks    *Library    `json:"looks,omitempty"`
 	Presence *Presence   `json:"presence,omitempty"`
 	Power    *Power      `json:"power,omitempty"`
+	// Mine is private to this screen: no other screen is ever sent it.
+	Mine *Mine `json:"mine,omitempty"`
 }
 
 // Change is one change someone made: to the house, a dimmer or the
@@ -676,6 +711,10 @@ type LibraryLook struct {
 	// Thumb is the thumbnail's URL relative to the API, with its version:
 	// it changes when the look does.
 	Thumb string `json:"thumb"`
+	// OriginalChanged is set on a config look changed here (Shadows: it
+	// reads "Changed here") whose original in the config files has
+	// changed since it was first changed here.
+	OriginalChanged bool `json:"original_changed,omitempty"`
 }
 
 // Presence is the presence topic: who else is here.
@@ -769,6 +808,350 @@ type CheckReply struct {
 	Deadline int64 `json:"deadline"`
 }
 
+// CommandRequest is what every POST /api/ui/v1/do/{command} carries, in
+// the same object as the command's own fields (DimmerSet and the others
+// below). Each command is one transaction (decision F5a.11). The reply is
+// CommandReply, or ErrorReply, and then nothing changed: "restarted" (409)
+// for a command made for an earlier start of the server; "id_reused"
+// (409) for an id already used for something else; "expired" (409) for an
+// id too old to tell whether it ran; "stale" (409) for one that would have
+// been late, or was sent under a socket that is gone; "no_session" (404);
+// "bad_request" (400); and each command's own.
+//
+// With a session, the command passes the gate first (decision F3b.10):
+// Boot is the server's (ServerInfo.Boot), Epoch the socket's, Fresh the
+// stamp read at the press. Without one (a script, glowctl) it is recorded
+// as the API's or the command line's, has no undo, and must be done within
+// 4 s of arriving; with Boot it can never run again after a restart, and
+// without, it is done at most once within one start of the server only.
+type CommandRequest struct {
+	Boot    string     `json:"boot,omitempty"`
+	Session string     `json:"session,omitempty"`
+	Epoch   uint64     `json:"epoch,omitempty"`
+	Fresh   *Freshness `json:"fresh,omitempty"`
+	// Seq goes up by one per command of a session, across reloads of the
+	// tab (the client keeps it with the session). A command that sets a
+	// value is not applied if one with a higher Seq already set it, and an
+	// id whose record is gone is refused as expired by it.
+	Seq uint64 `json:"seq,omitempty"`
+	// ID names the command: sent again (the person's "Try again"), one
+	// that took effect answers with its first reply and does nothing more.
+	ID string `json:"id,omitempty"`
+	// Group names an undo step: a session's commands with the same group
+	// in a row (the steps of one drag) are one step of its undo.
+	Group string `json:"group,omitempty"`
+	// Confirm is the person's yes to a command that asked first
+	// ("needs_confirm").
+	Confirm bool `json:"confirm,omitempty"`
+}
+
+// CommandReply is what a command that took effect answers, the same again
+// to its id.
+type CommandReply struct {
+	// V is the state version that holds its effect: the screen's change
+	// is pending until its store's v is at least this.
+	V uint64 `json:"v"`
+	// Text says what was done: "Phone 1 set Porch to 40%".
+	Text string `json:"text"`
+	// IDs are the looks or dimmers (zone ids, "" for the whole house) it
+	// changed.
+	IDs []string `json:"ids"`
+	// Skipped is set when the value it set was already overtaken by one
+	// from a later command of the session (Seq), so nothing changed.
+	Skipped bool `json:"skipped,omitempty"`
+	// Undo is what this screen's Undo would now take back, as the button
+	// says it ("Set Porch back to 60%"); null when there is nothing, and
+	// always without a session.
+	Undo *string `json:"undo"`
+	// UndoStep is the id of the step Undo would now take back, for undo's
+	// step (decision 19); null when there is nothing, and always without a
+	// session. A step keeps its id while it lives (a drag's commands join
+	// it), and no id is used twice within one start of the server.
+	UndoStep *string `json:"undo_step"`
+	// Raised and Also are dimmer.raise's: the dimmers it raised, and the
+	// other looks that raising them lit too.
+	Raised []RaisedDimmer `json:"raised,omitempty"`
+	Also   []LookRef      `json:"also,omitempty"`
+	// Item is the try-on look tryon.start or tryon.add made.
+	Item string `json:"item,omitempty"`
+	// Look is the saved look looks.save or looks.duplicate made or
+	// changed.
+	Look string `json:"look,omitempty"`
+	// Kept are the looks on the house that a change to the library left
+	// as they were: they keep showing the look as it was until they are
+	// put on again (saving never changes the lights).
+	Kept []LookRef `json:"kept,omitempty"`
+}
+
+// RaisedDimmer is a dimmer dimmer.raise raised: a zone, or the whole house
+// (Zone ""), from 0 to its last level above zero, else 1.
+type RaisedDimmer struct {
+	Zone string  `json:"zone"`
+	Name string  `json:"name"`
+	From float64 `json:"from"`
+	To   float64 `json:"to"`
+}
+
+// LookRef names a look on the house and where it is, in words.
+type LookRef struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Place string `json:"place"`
+}
+
+// DimmerSet is dimmer.set: set the whole house's dimmer (Zone "") or a
+// zone's to Level, 0 to 1. It sets a value, so it obeys Seq.
+type DimmerSet struct {
+	Zone  string  `json:"zone"`
+	Level float64 `json:"level"`
+}
+
+// LookChange is look.change: change a look that is on, as it plays. Only
+// the fields given change. It sets values, so it obeys Seq, each setting,
+// the place and the lifetime on their own.
+type LookChange struct {
+	Look string `json:"look"`
+	// Settings are merged into the look's own; a null removes one, so the
+	// look's saved value shows again. Brightness is "brightness", 0 to 1.
+	Settings map[string]any `json:"settings,omitempty"`
+	// Place replaces where it is: targets (place ids, in order) less
+	// except. A target that would light nothing is refused.
+	Place *PlaceSet `json:"place,omitempty"`
+	// Add puts it on this place as well. A place inside one it was taken
+	// off is refused, with which.
+	Add string `json:"add,omitempty"`
+	// Lifetime replaces when it takes itself off.
+	Lifetime *LifetimeSet `json:"lifetime,omitempty"`
+}
+
+// PlaceSet is a place: the places in Targets, less those in Except.
+type PlaceSet struct {
+	Targets []string `json:"targets"`
+	Except  []string `json:"except"`
+}
+
+// LifetimeSet is when a look takes itself off: For from now ("10 min",
+// "1 h"), or at Until, or, with neither, never.
+type LifetimeSet struct {
+	For   string     `json:"for,omitempty"`
+	Until *time.Time `json:"until,omitempty"`
+}
+
+// LookTakeOff is look.take_off: take a look off, everywhere, or only off
+// Place ("Take it off, just here"), so what is underneath shows there.
+type LookTakeOff struct {
+	Look  string `json:"look"`
+	Place string `json:"place,omitempty"`
+}
+
+// QuickLight is quick_light: White or Dark on a place, on top of
+// everything, for a while (For, "10 min") or until taken off (no For).
+type QuickLight struct {
+	Place string `json:"place"`
+	Color string `json:"color" ts:"'white' | 'dark'"`
+	For   string `json:"for,omitempty"`
+}
+
+// ConflictSettle is conflict.settle: a look this screen changed was then
+// changed elsewhere. Keep "theirs" leaves it so, and takes it out of this
+// screen's undo; "mine" puts it back as this screen left it, a step Undo
+// takes back.
+type ConflictSettle struct {
+	Look string `json:"look"`
+	Keep string `json:"keep" ts:"'theirs' | 'mine'"`
+}
+
+// Undo is undo: take back this screen's newest step, which must be the
+// one Step names (the reply's undo_step the screen was showing at the
+// press; decision 19). When it is not, it is refused as "changed" and
+// nothing changes. It answers "needs_confirm" first when someone else
+// changed what that step covers (send it again with confirm).
+type Undo struct {
+	Step string `json:"step"`
+}
+
+// DimmerRaise is dimmer.raise: one press that raises only the dimmers at
+// 0% that keep a look dark (Look, on the house) or this screen's try-on
+// (TryOn), each to its last level above zero, else 100%; the reply says
+// what else that lights. It never sends a power command.
+type DimmerRaise struct {
+	Look  string `json:"look,omitempty"`
+	TryOn bool   `json:"tryon,omitempty"`
+	// Expect is, with TryOn, the version of the try-on the screen showed
+	// (TryOn.Version), which must be given; another is refused as
+	// "changed" (decision 19).
+	Expect string `json:"expect,omitempty"`
+}
+
+// TryOnLookSet is tryon.start (this screen's try-on is then this one
+// look) and tryon.add ("Try another look with it": one more, put on after
+// the others). It names one of: Look, a saved look; Pattern, a raw
+// pattern ("Build your own"); or Edit, a look on the house, to try a
+// change to it before it is made. Place is where (Everything when none is
+// given; an edit keeps its own), Settings are merged over the look's
+// (Brightness is "brightness"), and Lifetime is how long it will stay on
+// once put on (until taken off when none is given). Nothing reaches the
+// house: a try-on is drawn only in this screen's own frames (show
+// "mine") and its mine topic.
+type TryOnLookSet struct {
+	Look     string         `json:"look,omitempty"`
+	Pattern  string         `json:"pattern,omitempty"`
+	Edit     string         `json:"edit,omitempty"`
+	Place    *PlaceSet      `json:"place,omitempty"`
+	Settings map[string]any `json:"settings,omitempty"`
+	Lifetime *LifetimeSet   `json:"lifetime,omitempty"`
+}
+
+// TryOnChange is tryon.change: change one look of this screen's try-on.
+// Only the fields given change, each obeying Seq on its own, as
+// look.change does. Look or Pattern swaps a new look for another, keeping
+// its place and lifetime and dropping its settings; a try-on of a change
+// to a look on the house cannot swap. Add puts it on one more place.
+type TryOnChange struct {
+	Item     string         `json:"item"`
+	Look     string         `json:"look,omitempty"`
+	Pattern  string         `json:"pattern,omitempty"`
+	Settings map[string]any `json:"settings,omitempty"`
+	Place    *PlaceSet      `json:"place,omitempty"`
+	Add      string         `json:"add,omitempty"`
+	Lifetime *LifetimeSet   `json:"lifetime,omitempty"`
+}
+
+// TryOnItem is tryon.drop: take one look out of this screen's try-on.
+// tryon.clear has no fields: it drops them all.
+type TryOnItem struct {
+	Item string `json:"item"`
+}
+
+// TryOnPutOn is tryon.put_on: put this screen's try-on on the house, in
+// order (the first sentence first, so the last ends on top), as one step
+// for Undo, and then clear it. A new look goes on top; a change to a look
+// on the house is made to it in place. Only also takes off every other
+// look ("Put on, and take everything else off").
+type TryOnPutOn struct {
+	Only bool `json:"only,omitempty"`
+	// Expect is the version of the try-on the screen showed at the press
+	// (TryOn.Version). It must be given; if the try-on is no longer that
+	// version, nothing is put on and the reply is "changed" (decision 19).
+	Expect string `json:"expect,omitempty"`
+}
+
+// LooksSave is looks.save: keep a look in the library. From is a look of
+// this screen's try-on (Item) or a look on the house (Look). With Replace
+// it replaces that look (editing a saved look through a try-on; a config
+// look is then "Changed here"); without, it is a new look named Name. It
+// never changes the lights: a look on the house that shows the look
+// saved over keeps showing it as it was (the reply's Kept).
+type LooksSave struct {
+	Item    string `json:"item,omitempty"`
+	Look    string `json:"look,omitempty"`
+	Replace string `json:"replace,omitempty"`
+	Name    string `json:"name,omitempty"`
+}
+
+// LooksRename is looks.rename. A config look renamed is "Changed here".
+type LooksRename struct {
+	Look string `json:"look"`
+	Name string `json:"name"`
+}
+
+// LooksDuplicate is looks.duplicate: a saved copy of a look, named Name
+// ("{name} copy" when none is given).
+type LooksDuplicate struct {
+	Look string `json:"look"`
+	Name string `json:"name,omitempty"`
+}
+
+// LookID names a look in the library: looks.delete (a saved look; one
+// from the config files is refused, with why) and looks.restore (a
+// config look changed here: its original comes back).
+type LookID struct {
+	Look string `json:"look"`
+}
+
+// LooksFavorite is looks.favorite: pin a look to Tonight, or unpin it.
+type LooksFavorite struct {
+	Look     string `json:"look"`
+	Favorite bool   `json:"favorite"`
+}
+
+// Mine is the mine topic: what is private to this screen, sent to it
+// alone. A change to it raises v like any other topic, so a command's
+// reply's v covers it.
+type Mine struct {
+	// TryOn is this screen's try-on; null when it has none.
+	TryOn *TryOn `json:"tryon"`
+	// Undo is what this screen's Undo would take back now, as its button
+	// says it; null when there is nothing.
+	Undo *string `json:"undo"`
+	// UndoStep is the id of the step Undo would take back, which undo
+	// names (step) so it takes back the step this screen showed (decision
+	// 19); null when there is nothing.
+	UndoStep *string `json:"undo_step"`
+	// Conflict is a look this screen changed in its newest step that
+	// another hand has changed since; null when there is none. Settle it
+	// with conflict.settle, or Undo asks first.
+	Conflict *Conflict `json:"conflict"`
+}
+
+// TryOn is a screen's try-on: looks waiting to be put on, drawn in this
+// screen's own frames without the dimmers (decision O2).
+type TryOn struct {
+	// Version is opaque: it changes with every change to anything Put on
+	// or a try-on Raise reads (the try-on, the house, the dimmers, the
+	// config). tryon.put_on and dimmer.raise (tryon) name the version the
+	// screen showed (expect), and are refused as "changed" for another.
+	Version string `json:"version"`
+	// Looks are its sentences, in order: the first goes on first.
+	Looks []TryOnLook `json:"looks"`
+	// Dark are the dimmers at 0% that would keep it dark once put on,
+	// each with the level dimmer.raise (tryon) would set; Also are the
+	// other looks on the house that raising them affects.
+	Dark []RaisedDimmer `json:"dark"`
+	Also []LookRef      `json:"also"`
+	// Over are the looks on the house it would go on top of: those that
+	// share a light with it, top first ("Goes on top of …").
+	Over []LookRef `json:"over"`
+	// TooMany is set when this screen asked for its own frames and
+	// Glowstack is already drawing the most try-ons it draws at once: it
+	// says so, and this screen is sent the house's frames until a place
+	// is free.
+	TooMany string `json:"too_many,omitempty"`
+}
+
+// TryOnLook is one look of a try-on.
+type TryOnLook struct {
+	// Item names it in tryon.change, tryon.drop and looks.save.
+	Item string `json:"item"`
+	// Edit is the look on the house it is a change to; "" for a new look.
+	Edit string `json:"edit,omitempty"`
+	Name string `json:"name"`
+	// Look is the saved look it shows, or "" for a raw pattern; Pattern
+	// is the pattern either way.
+	Look    string `json:"look"`
+	Pattern string `json:"pattern"`
+	Place   Where  `json:"place"`
+	// Settings are the settings it sets itself, over its look's.
+	Settings   map[string]any `json:"settings"`
+	Brightness float64        `json:"brightness"`
+	// Lifetime is how long it stays on once put on: For ("10 min") or
+	// Until; neither for until taken off. For an edit, null keeps the
+	// look's own.
+	Lifetime *LifetimeSet `json:"lifetime"`
+	// Gone is set on an edit whose look is no longer on the house: it is
+	// not drawn, and Put on is refused until it is dropped.
+	Gone bool `json:"gone,omitempty"`
+}
+
+// Conflict is a look this screen changed that someone else then changed
+// ("Changed on the kitchen tablet").
+type Conflict struct {
+	Look string    `json:"look"`
+	Name string    `json:"name"`
+	By   Source    `json:"by"`
+	At   time.Time `json:"at"`
+}
+
 // WatchMessage is what the client sends to choose its topics and frames.
 type WatchMessage struct {
 	Type string `json:"type" ts:"'watch'"`
@@ -784,8 +1167,11 @@ type FrameWatch struct {
 	// FPS is the most frames a second wanted, up to the server's cap; 0
 	// for none (a hidden page).
 	FPS float64 `json:"fps"`
-	// Show is "house" (what the lights show) or "mine" (with this screen's
-	// try-on, once there is one).
+	// Show is "house" (what the lights show) or "mine": this screen's own
+	// frames, the house's looks with its try-on, without the dimmers, with
+	// flag bit 0 set. With no try-on, or while Glowstack is drawing as many
+	// try-ons as it does at once (Mine.TryOn.TooMany), "mine" is sent the
+	// house's frames, without that flag.
 	Show string `json:"show" ts:"'mine' | 'house'"`
 	// Areas are the places to send, none for every light.
 	Areas []string `json:"areas"`
@@ -797,4 +1183,86 @@ type FrameWatch struct {
 type AckMessage struct {
 	Type  string `json:"type" ts:"'ack'"`
 	Frame uint32 `json:"frame"`
+}
+
+// CalibrationTopic is the calibration topic (slice E6), under the name
+// "calibration" in a state message's topics (it is not a field of Topics
+// until a screen of the front end watches it): the one
+// calibration session every screen shares, sent to the screens that watch
+// it (it is not watched unless asked for). Practice is the server's
+// practice mode, in which a confirm saves nothing. The session's commands
+// are cal.*; each answers with what it did, and the topic carries the
+// result. Light numbers in it are the strip's own, from 1 where its data
+// comes in (Cursor.Light, StripInfo); indices are the controller's.
+type CalibrationTopic struct {
+	Practice bool            `json:"practice"`
+	Session  calibrate.State `json:"session"`
+}
+
+// CalAim is cal.aim: hold Target without lighting anything (the ruler
+// moves to it while the session is lighting). From is where the screen
+// opened it ("walk", "corner" for an end opened from a corner, or
+// "progress"); IfIdle leaves a session that is lighting as it is.
+type CalAim struct {
+	Target calibrate.Target `json:"target"`
+	From   string           `json:"from,omitempty" ts:"'walk' | 'corner' | 'progress'"`
+	IfIdle bool             `json:"if_idle,omitempty"`
+}
+
+// CalStart is cal.start, the one command that turns the house's lights on for calibration: at
+// Target, or where the session is aimed, or at the walk's next step.
+type CalStart struct {
+	Target *calibrate.Target `json:"target,omitempty"`
+}
+
+// CalNudge is cal.nudge: move the mark By lights along the strip
+// (positive: toward its end), as far as its bounds let it.
+type CalNudge struct {
+	By   int  `json:"by"`
+	Side *int `json:"side,omitempty"`
+}
+
+// CalSet is cal.set: put the mark on light Light of its strip, from 1.
+type CalSet struct {
+	Light int `json:"light"`
+}
+
+// CalSide is cal.side: which of a target's marks moves.
+type CalSide struct {
+	Side int `json:"side"`
+}
+
+// CalConfirm is cal.confirm: "It's on the corner", "It's the last light",
+// "That's the gap" (Length, measured between the two points the session
+// names, or Between "lights" for the centers of the two lit lights).
+type CalConfirm struct {
+	Length  string `json:"length,omitempty"`
+	Between string `json:"between,omitempty" ts:"'points' | 'lights'"`
+}
+
+// CalOut is cal.out: "That light is out", or with Works "That light works
+// after all".
+type CalOut struct {
+	Works bool `json:"works,omitempty"`
+}
+
+// CalRestore is cal.restore: use the config's figure again for Target
+// (the session's target when left out), as a step Undo takes back.
+type CalRestore struct {
+	Target *calibrate.Target `json:"target,omitempty"`
+}
+
+// CalPass is cal.pass: "Measure all again" on a strip.
+type CalPass struct {
+	Run string `json:"run"`
+}
+
+// CalPhoto is cal.photo: wall photo mode on, its scope or brightness
+// changed, or Off.
+type CalPhoto struct {
+	Scope  string   `json:"scope,omitempty" ts:"'strip' | 'zone' | 'everything'"`
+	Run    string   `json:"run,omitempty"`
+	Zone   string   `json:"zone,omitempty"`
+	Bright *float64 `json:"bright,omitempty"`
+	Off    bool     `json:"off,omitempty"`
 }

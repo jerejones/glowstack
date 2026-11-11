@@ -26,6 +26,8 @@
 //	                           "The socket")
 //	POST /api/ui/v1/do/check   CheckRequest → CheckReply: the command gate
 //	                           alone, changing nothing (check.go)
+//	POST /api/ui/v1/do/{command}  CommandRequest and the command's fields →
+//	                           CommandReply: a change (commands.go)
 //	GET /api/ui/v1/server      ServerInfo: version, boot, generation, practice, start time
 //	GET /api/ui/v1/site?gen=N  Site: places, zones, strips with their ladders,
 //	                           columns, controllers, travels, patterns, palettes,
@@ -52,6 +54,7 @@ package uiapi
 
 import (
 	"cmp"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -63,9 +66,12 @@ import (
 	"regexp"
 	"runtime/debug"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jerejones/glowstack/internal/app"
+	"github.com/jerejones/glowstack/internal/calibrate"
 	"github.com/jerejones/glowstack/internal/httpserver"
 )
 
@@ -106,14 +112,42 @@ func Mount(opts Options) httpserver.Mount {
 			sessions: newSessions(time.Now),
 		}
 		u.feed = newFeed(a)
-		u.clock = serverClock{start: time.Now()}
+		u.cal = calibrate.For(a)
+		u.memory = sessionMemory{u.sessions}
+		u.clock = serverClock{start: time.Now(), skew: new(atomic.Int64)}
 		u.power = newPowerSampler(a, func() { u.hub.mark(topicPower) })
+		// Before the hub, which builds the library topic at once.
+		u.loadLibrary()
 		u.hub = newHub(u.buildTopic, func() uint64 { return a.Current().Gen }, u.sessions.source)
 		u.hub.reread = u.power.request
 		u.power.request()
+		u.cal.OnChange(func() { u.hub.mark(topicCalibration) })
+		s.Go(u.cal.Run)
+		// What presence lists: the history's recent sources, then each
+		// change as it is recorded.
+		for _, e := range a.Journal.After(a.Clock.Now().Add(-presenceFor)) {
+			u.others.note(e)
+		}
+		a.Journal.OnRecord(u.others.note)
+		u.tries = newTryFeeds(u)
+		u.hub.setPrivate(func(s *session) any { return u.mine(s) }, u.sessions.withSockets)
+		// Every change to the house, by anyone, marks the undo steps it
+		// touches, at the one point it passes with the lock held (marks.go).
+		a.Stack.Watch = u.watchStack
+		// Any change to the house stack, a fade ending included, changes a
+		// try-on's version (tryVersion): its screen is sent the new one.
+		a.Stack.OnChange(func() { u.hub.markAllMine() })
+		a.WatchDimmers(u.watchDimmer)
+		u.sessions.onDrop, u.sessions.onBack = u.marks.retire, u.marks.back
 		u.hub.listen(a)
+		a.OnReload(u.pruneTryOns)
 		u.register(s)
 		s.Go(u.hub.run)
+		s.Go(func(ctx context.Context) error {
+			<-ctx.Done()
+			u.tries.stopAll()
+			return nil
+		})
 		if mountHook != nil {
 			mountHook(a, u)
 		}
@@ -137,7 +171,19 @@ type ui struct {
 	hub      *hub
 	clock    serverClock
 	feed     *feed
+	// commands is the command lock: one command transaction at a time
+	// (commands.go). memory keeps what each id answered.
+	commands sync.Mutex
+	memory   commandMemory
 	power    *powerSampler // what the power limit lets through (E3b)
+	cal      *calibrate.Manager
+	others   others // who else changed something lately (presence)
+	// tries draws the try-ons that are watched (tryfeed.go).
+	tries *tryFeeds
+	// lib is what the app keeps about its library (library.go).
+	lib     *library
+	marks   marks         // the undo steps' marks (marks.go)
+	stepIDs atomic.Uint64 // the last undo step id given (decision 19)
 }
 
 func (u *ui) register(s *httpserver.Server) {
@@ -159,6 +205,7 @@ func (u *ui) register(s *httpserver.Server) {
 	get("ws", u.socket)
 	s.HandleFunc("POST "+APIPath+"sessions", u.sessionsHandler)
 	s.HandleFunc("POST "+APIPath+"do/check", u.checkHandler)
+	s.HandleFunc("POST "+APIPath+"do/{command}", u.doHandler)
 	get("site", u.siteDoc)
 	get("geometry", u.geometry)
 	get("scene", u.scene)

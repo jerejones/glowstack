@@ -8,10 +8,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -24,8 +27,15 @@ import (
 
 	"github.com/jerejones/glowstack/internal/api"
 	"github.com/jerejones/glowstack/internal/app"
+	"github.com/jerejones/glowstack/internal/calibrate"
+	"github.com/jerejones/glowstack/internal/effects"
+	"github.com/jerejones/glowstack/internal/fakewled"
 	"github.com/jerejones/glowstack/internal/httpserver"
 	"github.com/jerejones/glowstack/internal/mapview"
+	"github.com/jerejones/glowstack/internal/output"
+	"github.com/jerejones/glowstack/internal/output/ddp"
+	"github.com/jerejones/glowstack/internal/render"
+	"github.com/jerejones/glowstack/internal/storage"
 	"github.com/jerejones/glowstack/internal/wled"
 )
 
@@ -33,18 +43,35 @@ import (
 // loop, the control API, the live map, the new UI, and the zones' WLED
 // devices on loopback. Nothing is sent to a controller.
 type rig struct {
-	t    *testing.T
-	a    *app.App
-	url  string            // http://127.0.0.1:PORT
-	wled map[string]string // zone → device address
-	log  *logRecorder
-	stop func()
+	t     *testing.T
+	a     *app.App
+	fakes map[string]*fakewled.Device // controller id → its fake, with rigOptions.fakes
+	url   string                      // http://127.0.0.1:PORT
+	wled  map[string]string           // zone → device address
+	log   *logRecorder
+	stop  func()
+	data  string // its data folder, which a restart keeps
+
+	// shown is, by session, the undo_step its last reply told it: what an
+	// undo sent without a step names, as the page's Undo would.
+	shownMu sync.Mutex
+	shown   map[string]string
 }
 
 type rigOptions struct {
 	site string // under examples/; "fictional" by default
-	data string // a data folder to use (a restart keeps it); a copy of the site's by default
-	wled bool
+	// config is a config folder to use instead of the site's (a copy a
+	// test changes).
+	config string
+	// store, if set, wraps the data folder's store before anything runs.
+	store func(storage.Store) storage.Store
+	data  string // a data folder to use (a restart keeps it); a copy of the site's by default
+	wled  bool
+	// fakes sends the frames to fake controllers on loopback, one per
+	// controller of examples/fictional (shed, yard), in rig.fakes.
+	fakes bool
+	// live runs with practice mode off, so calibration saves.
+	live bool
 }
 
 func newRig(t *testing.T, o rigOptions) *rig {
@@ -57,16 +84,34 @@ func newRig(t *testing.T, o rigOptions) *rig {
 		o.data = t.TempDir()
 		copyTree(t, filepath.Join(dir, "data"), o.data)
 	}
-	r := &rig{t: t, log: &logRecorder{}, wled: map[string]string{}}
-	srv := httpserver.New("127.0.0.1:0", api.Mount, mapview.Mount(mapview.Options{}), Mount(Options{Practice: true}))
+	r := &rig{t: t, log: &logRecorder{}, wled: map[string]string{}, data: o.data}
+	srv := httpserver.New("127.0.0.1:0", api.Mount, mapview.Mount(mapview.Options{}), calibrate.Mount, Mount(Options{Practice: !o.live}))
 	services := []app.Service{srv.Service()}
 	if o.wled {
 		services = append(services, wled.New(wled.Options{Bind: "127.0.0.1:0"}).Service())
 	}
-	a, err := app.New(app.Options{ConfigDir: filepath.Join(dir, "config"), DataDir: o.data, Services: services,
-		Log: slog.New(r.log)})
+	cfgDir := filepath.Join(dir, "config")
+	if o.config != "" {
+		cfgDir = o.config
+	}
+	opts := app.Options{ConfigDir: cfgDir, DataDir: o.data, Services: services, Log: slog.New(r.log),
+		Effects: func(reg *render.Registry) error { return errors.Join(effects.Register(reg), calibrate.Register(reg)) }}
+	if o.fakes {
+		r.fakes = map[string]*fakewled.Device{}
+		var targets []ddp.Target
+		for _, c := range []fakewled.Config{{Name: "shed", Pixels: 604, Channels: "rgbw"}, {Name: "yard", Pixels: 480, Channels: "rgb"}} {
+			d, addr := serveFake(t, c)
+			r.fakes[c.Name] = d
+			targets = append(targets, ddp.Target{ID: c.Name, Addr: addr})
+		}
+		opts.NewSink = func(*app.App) (output.Sink, error) { return ddp.New(targets, ddp.Options{}), nil }
+	}
+	a, err := app.New(opts)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if o.store != nil {
+		a.Store = o.store(a.Store)
 	}
 	r.a = a
 	ctx, cancel := context.WithCancel(context.Background())
@@ -103,6 +148,26 @@ func newRig(t *testing.T, o rigOptions) *rig {
 		}
 	}
 	return r
+}
+
+// serveFake starts a fake controller: DDP on a free loopback UDP port, and
+// its HTTP side, which logs every request, on a test server.
+func serveFake(t *testing.T, cfg fakewled.Config) (*fakewled.Device, string) {
+	t.Helper()
+	d, err := fakewled.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	go func() { _ = d.ServeUDP(ctx, pc) }()
+	srv := httptest.NewServer(d.Handler())
+	t.Cleanup(srv.Close)
+	return d, pc.LocalAddr().String()
 }
 
 var wledRE = regexp.MustCompile(`msg="wled device listening".* zone=(\S+) .*addr=(\S+)`)

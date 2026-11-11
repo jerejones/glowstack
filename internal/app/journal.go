@@ -30,7 +30,14 @@ func (a *App) openJournal() {
 		a.Journal = journal.New(a.Store, a.Clock.Now, SaveInterval,
 			func(err error) { a.Log.Error("saving the history", "err", err) })
 	}
+	a.Journal.ListenerPanicked = a.listenerPanicked
 	a.Stack.OnEvent(a.recordStack)
+}
+
+// listenerPanicked logs a listener that panicked. What it was told of was
+// done all the same, and the other listeners were told.
+func (a *App) listenerPanicked(p any) {
+	a.Log.Error("a listener failed; the change it was told of stands", "panic", p)
 }
 
 func (a *App) recordDimmers() { a.OnBrightness(a.recordBrightness) }
@@ -153,6 +160,22 @@ func (a *App) PlaceWord(id string) string {
 		}
 	}
 	return names.Humanize(id)
+}
+
+// ChangeText says an edit of a layer from was to now as the history says
+// it: what it did to the place when only the place changed ("took Solid
+// off Porch"), "changed Solid on Porch" otherwise.
+func (a *App) ChangeText(by journal.By, was, now stack.Layer) string {
+	if text, ok := a.placeChangeText(by, was, now); ok {
+		return text
+	}
+	return a.stackText(by, journal.Change, []stack.Layer{now})
+}
+
+// StackText says a change to the stack as the history says it: "API put
+// Solid on Porch".
+func (a *App) StackText(by journal.By, what journal.What, ls ...stack.Layer) string {
+	return a.stackText(by, what, ls)
 }
 
 // placeChangeText says an edit that changed only a look's place as what it
