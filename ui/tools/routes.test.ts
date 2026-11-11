@@ -31,6 +31,8 @@ test('every row of the route table is listed, with real ids', () => {
   assert.ok(paths.includes('look/busy-01/setting?name=see-through'), "a look's own screen for one setting: See-through, which every look has");
   assert.ok(paths.includes('shows/market'), 'the first show');
   assert.ok(paths.includes('try?look=lanterns&on=far-fence'), 'a try-on seeded from the query');
+  assert.ok(!paths.some((p) => p.startsWith('try?') && p.includes('on=everything')), 'no whole-house try-on when the site names no whole house');
+  assert.ok(concretePaths({ ...SRC, everything: 'everything' }).includes('try?look=lanterns&on=everything'), 'a try-on on the whole house, for its amber line on a dark house');
   assert.ok(paths.includes('looks?for=far-fence'));
 });
 

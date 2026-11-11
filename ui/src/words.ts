@@ -17,36 +17,37 @@ export function clock(ms: number): string {
 
 export const WORDS = {
   product: 'Glowstack',
-
   /** The main landmarks and the skip link. */
+
   tabs: 'Tabs',
   skip: 'Skip to the screen',
   close: 'Close',
   home: 'Glowstack: the studio',
   theHouse: 'The house',
-
   /** A screen a later slice builds. */
+
   notBuilt: 'This screen is still being built.',
   notLoaded: "This screen couldn't be loaded while Glowstack wasn't answering. Reload the page once it answers again.",
-
   /** The bar while the screen cannot reach Glowstack, and why controls that change the lights are off. */
+
   reconnecting: 'Reconnecting to Glowstack…',
   /** A screen open across a restart (the build's decisions, section 11; api/commands.ts, Restart). */
   restartedUndo: "Glowstack restarted. Undo can't take back changes made before that.",
   restartedPending: "Glowstack restarted before it answered. This is what's on now.",
   nothingToUndo: 'Nothing to undo',
   undo: 'Undo',
+  brightnessOf: (name: string) => `Brightness of ${name}`,
   adjust: (look: string) => `Adjust ${look}`,
   reconnectingWhy: (shell: Shell) => `Nothing can be changed from this ${shell === 'phone' ? 'phone' : 'screen'} until it is back.`,
   connecting: 'Connecting to Glowstack…',
   /** "This is how the house looked at 9:38 pm.": what a stale screen shows. */
   lookedAt: (ms: number) => `This is how the house looked at ${clock(ms)}.`,
-
   /** "A desk job": a page the phone does not do. */
+
   deskJob: 'This is done at a desk.',
   backToTonight: 'Back to Tonight',
-
   /** Not found: an unknown path, or an id that no longer exists. */
+
   goTo: (shell: Shell) => (shell === 'phone' ? 'Go to Tonight' : 'Go to the studio'),
   noPage: 'There’s no page here',
   noPageWhy: (path: string) => `Glowstack has no page at “/${path}”. The link may be from an older version.`,
@@ -56,8 +57,8 @@ export const WORDS = {
   noStripWhy: (id: string) => `“${id}” isn’t a strip on this house. It may have been renamed or removed since the link was made.`,
   noView: 'There’s no such view',
   noViewWhy: (id: string) => `The Workshop has no view called “${id}”.`,
-
   /** Tonight (phone/Tonight.tsx). */
+
   tonight: 'Tonight',
   topFirst: 'On the house, newest on top',
   houseDark: 'The house is dark',
@@ -92,43 +93,13 @@ export const WORDS = {
   orBuild: 'Or start from a raw pattern in',
   buildYourOwn: 'Build your own',
   /** Trying on (phone/TryOn.tsx). */
-  notOnYet: 'Not on the house yet',
-  leaveTryOn: 'Leave, and drop the try-on',
-  holdToSee: "Hold to see what's on now",
-  whatsOnNow: "What's on now",
-  sPut: 'Put',
-  sOn: 'on',
-  sFor: 'for',
-  sAt: 'at',
-  brightnessOf: (name: string) => `Brightness of ${name}`,
-  forHowLong: 'For how long',
-  putOnHouse: 'Put on the house',
-  putOnPractice: 'Put on (practice)',
   puttingOn: 'Putting on…',
   checking: 'Checking…',
-  tryAgain: 'Try again',
-  moreWaysToPutOn: 'More ways to put it on',
-  putOnTop: 'Put on top',
-  putOnTopSays: 'What is on stays, underneath it.',
-  putOnOnly: 'Put on, and take everything else off',
-  putOnOnlySays: 'Undo puts everything back.',
-  waitForIt: 'Wait for the house to answer.',
-  waitForChange: 'Wait for your last change to reach Glowstack.',
-  notChanged: (why: string) => `That wasn't changed. ${why}`,
-  editUnconfirmed: "We couldn't confirm that change. The sentence shows what Glowstack has said; Put on puts on only what it shows.",
-  couldNotConfirm: (name: string) => `We couldn't confirm ${name} went on.`,
-  checkingKept: 'Checking… Your try-on is still here.',
-  didNotGoOn: (name: string) => `${name} did not go on.`,
-  tryAgainWhy: 'Your try-on is still here. Try again puts it on once.',
   raiseUnconfirmed: "We couldn't confirm the dimmer went up. The dimmers show what is set now.",
   tryOnLostNamed: (name: string) => `Your try-on of ${name} was lost: Glowstack restarted, or another tab took this screen over.`,
   dismiss: 'Dismiss',
-  tryOnNotStarted: "We couldn't confirm the try-on started. Pick the look again.",
-  nothingTriedOn: 'Nothing is being tried on',
-  nothingTriedOnWhy: 'Pick a look to see it on this screen before it goes on the house.',
   tryingOnBar: (name: string) => `Trying on ${name}`,
   tryingOnBarPut: 'Put on',
-
   /** The list of places (phone/PlacePicker.tsx). */
   places: 'Places',
   showingHere: 'What is on here, top first',
@@ -146,10 +117,9 @@ export const WORDS = {
   undoAskTitle: 'Someone else changed it since',
   undoAnyway: 'Undo anyway',
   /** A command that named what was on screen, refused because it changed before the press arrived (decision 19). */
+  changed: 'That changed.',
   changedNow: 'That changed. Here is what it is now.',
-  undoUnconfirmed: "We couldn't confirm the undo. Undo says what it would take back now.",
 
-  /** The picture of the house (app/HouseStage.tsx). */
   house: 'The house',
   houseLabel: 'The house, drawn from its lights.',
   houseKeys: 'Arrow keys turn it, Shift and an arrow move it, plus and minus zoom, 0 puts it back.',

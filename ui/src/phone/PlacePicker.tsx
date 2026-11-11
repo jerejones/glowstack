@@ -43,8 +43,9 @@ import { ContextLine } from '../kit/Notes.tsx';
 import { TextField } from '../kit/TextField.tsx';
 import { thumbFor } from './Tonight.tsx';
 import { changeTryOn, useLock } from './lock.ts';
+import { useShownTryOn } from './putting.ts';
 import { useEdits } from './edits.ts';
-import { WORDS } from '../words.ts';
+import { WORDS } from './tryWords.ts';
 import { CONDITION_WORDS, placeRows, placeSub, type PlaceRow } from './places.ts';
 import { useSite } from './useSite.ts';
 import styles from './PlacePicker.module.css';
@@ -66,6 +67,7 @@ const SAY = {
 
 export function PlacePicker({ form = 'try', look: lookId }: { form?: PickerForm; look?: string | undefined }) {
   const mine = useMine();
+  const shown = useShownTryOn();
   const site = useSite();
   const house = useTopic('house');
   const library = useTopic('looks');
@@ -78,7 +80,7 @@ export function PlacePicker({ form = 'try', look: lookId }: { form?: PickerForm;
   const chosenRow = useRef<HTMLLIElement | null>(null);
   const [asked, setAsked] = useState<string | null>(null);
   const [moving, setMoving] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
-  const look = form === 'try' ? (mine?.tryon?.looks?.[0] ?? null) : null;
+  const look = form === 'try' ? (shown?.looks?.[0] ?? null) : null;
   const onHouse = form === 'look' ? (house?.looks?.find((l) => l.id === lookId) ?? null) : null;
   const subject = look ?? onHouse;
   const close = () => closeTo(form === 'try' ? pathTo('try') : '');

@@ -8,8 +8,9 @@
 //
 //   putting   pressed, no answer yet. The press named the try-on's version
 //             on screen (decision 19), so the server puts on exactly what
-//             was shown or nothing; and the sentence holds still, so it
-//             does not change under the press.
+//             was shown or nothing; and the sentence holds still: it shows
+//             the try-on as it was at the press (held), whatever state
+//             arrives meanwhile, until the answer (useShownTryOn).
 //   checking  no answer within 5 s (or one that says nothing for sure):
 //             "We couldn't confirm … Checking…", still frozen, until the
 //             server has answered a ping sent after that moment. Then the
@@ -17,6 +18,10 @@
 //             there means it did not.
 //   notOn     it did not go on: "Try again" sends the same id, once.
 //   refused   the server said no, and why; the sentence is the server's.
+//             On "changed" it says "That changed." at once, and "Here is
+//             what it is now" only once the state that carries the change
+//             has arrived (the try-on's version is no longer the one
+//             pressed): never over the sentence that was pressed.
 //   restarted Glowstack restarted before it answered: the restart's line.
 //
 // Done is settled (api/settle.ts): Tonight is entered once the store holds
@@ -25,16 +30,19 @@
 
 import { useSyncExternalStore } from 'react';
 import { act, heardSince } from '../api/client.ts';
+import { useMine } from '../api/mine.ts';
 import { store } from '../api/store.ts';
+import type { TryOn } from '../api/types.gen.ts';
 import { navigate } from '../app/router.ts';
 import { WORDS } from '../words.ts';
 
 export type Putting =
   | { kind: 'idle' }
-  | { kind: 'putting'; id: string; only: boolean; name: string; expect: string }
-  | { kind: 'checking'; id: string; only: boolean; name: string; expect: string; since: number }
-  | { kind: 'notOn'; id: string; only: boolean; name: string; expect: string }
-  | { kind: 'refused'; text: string }
+  | { kind: 'putting'; id: string; only: boolean; name: string; expect: string; held: TryOn }
+  | { kind: 'checking'; id: string; only: boolean; name: string; expect: string; held: TryOn; since: number }
+  | { kind: 'notOn'; id: string; only: boolean; name: string; expect: string; held: TryOn }
+  /** changed: the version the refused press named, when the refusal was "changed". */
+  | { kind: 'refused'; text: string; changed?: string }
   | { kind: 'restarted' };
 
 let state: Putting = { kind: 'idle' };
@@ -65,7 +73,7 @@ function check() {
   const s = store.getSnapshot();
   if (s.status.kind !== 'open' || !heardSince(state.since)) return;
   if (!s.topics.mine?.tryon) wentOn();
-  else set({ kind: 'notOn', id: state.id, only: state.only, name: state.name, expect: state.expect });
+  else set({ kind: 'notOn', id: state.id, only: state.only, name: state.name, expect: state.expect, held: state.held });
 }
 
 // The try-on gone from the state, while it was going on: it went on.
@@ -76,28 +84,55 @@ store.subscribe(() => {
 });
 
 /** frozen says whether the sentence may not be changed now: from the press until the truth is known. */
-export function frozen(p: Putting): boolean {
+export function frozen(p: Putting): p is Extract<Putting, { kind: 'putting' | 'checking' }> {
   return p.kind === 'putting' || p.kind === 'checking';
 }
 
 /**
- * putOn sends tryon.put_on naming the try-on the screen shows: its version,
- * read at the press (decision 19). The server puts on exactly that try-on,
- * or refuses with "changed" and changes nothing; then the screen says so
- * and shows what the try-on is now. "Try again" (id) sends the same id with
- * the same version.
+ * putOn sends tryon.put_on naming the try-on the screen shows (held, the
+ * one its sentence was drawn from): its version, read at the press
+ * (decision 19). The server puts on exactly that try-on, or refuses with
+ * "changed" and changes nothing; then the screen says so, and shows what
+ * the try-on is now once that has arrived. "Try again" (id) sends the
+ * same id with the same version.
  */
-export function putOn(name: string, only: boolean, expect: string, id?: string): void {
+export function putOn(held: TryOn, only: boolean, id?: string): void {
   if (frozen(state)) return;
+  const expect = held.version;
+  const name = held.looks?.[0]?.name ?? '';
   const sent = act('tryon.put_on', only ? { only: true, expect } : { expect }, id ? { id } : {});
-  set({ kind: 'putting', id: sent.id, only, name, expect });
+  set({ kind: 'putting', id: sent.id, only, name, expect, held });
   void sent.outcome.then((out) => {
     if (state.kind !== 'putting' || state.id !== sent.id) return;
     if (out.kind === 'done') wentOn();
-    else if (out.kind === 'refused') set({ kind: 'refused', text: out.code === 'changed' ? WORDS.changedNow : out.fix ? `${out.text} ${out.fix}` : out.text });
-    else if (out.kind === 'unconfirmed') set({ kind: 'checking', id: sent.id, only, name, expect, since: Date.now() });
+    else if (out.kind === 'refused' && out.code === 'changed') set({ kind: 'refused', text: WORDS.changed, changed: expect });
+    else if (out.kind === 'refused') set({ kind: 'refused', text: out.fix ? `${out.text} ${out.fix}` : out.text });
+    else if (out.kind === 'unconfirmed') set({ kind: 'checking', id: sent.id, only, name, expect, held, since: Date.now() });
     else set({ kind: 'restarted' });
   });
+}
+
+/**
+ * refusedText is what a refusal says, given the try-on shown now: on
+ * "changed", "That changed." until the try-on shown is another version
+ * than the one pressed, then "That changed. Here is what it is now."
+ */
+export function refusedText(p: Extract<Putting, { kind: 'refused' }>, now: TryOn | null | undefined): string {
+  if (p.changed === undefined) return p.text;
+  return now && now.version !== p.changed ? WORDS.changedNow : WORDS.changed;
+}
+
+/**
+ * useShownTryOn is the try-on the screen's sentence shows: from the press
+ * of Put on until its answer, the one pressed (held), whatever state
+ * arrives meanwhile; otherwise the server's (undefined while not yet
+ * known, null when there is none).
+ */
+export function useShownTryOn(): TryOn | null | undefined {
+  const mine = useMine();
+  const p = usePutting();
+  if (frozen(p)) return p.held;
+  return mine === undefined ? undefined : (mine?.tryon ?? null);
 }
 
 /** forget clears a refusal or a restart's line once the person moves on (a new try-on, a change). */

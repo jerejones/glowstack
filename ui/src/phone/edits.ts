@@ -16,7 +16,7 @@
 
 import { useSyncExternalStore } from 'react';
 import type { Outcome } from '../api/commands.ts';
-import { WORDS } from '../words.ts';
+import { WORDS } from './tryWords.ts';
 
 export type Part = 'look' | 'place' | 'time' | 'bright' | 'raise' | 'leave';
 
