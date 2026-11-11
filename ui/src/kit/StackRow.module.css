@@ -75,3 +75,8 @@
   font-weight: var(--weight-semibold);
 }
 
+
+/* On the phone (/kit) nothing a thumb hits is under 44 px. */
+:global(html[data-shell='phone']) .row {
+  min-height: var(--hit-phone);
+}

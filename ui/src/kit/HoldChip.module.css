@@ -55,3 +55,8 @@
   font-family: var(--text);
   font-weight: var(--weight-semibold);
 }
+
+/* On the phone nothing a thumb hits is under 44 px. */
+:global(html[data-shell='phone']) .chip {
+  min-height: var(--hit-phone);
+}

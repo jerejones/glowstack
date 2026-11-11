@@ -98,6 +98,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const waiting = items.length > 0;
   const chosenID = ROW_ROUTES.has(match.route.name) ? (match.params['look'] ?? null) : null;
   const chosen = chosenID ? (house?.looks?.find((l) => l.id === chosenID) ?? null) : null;
+  // A link to a look that is no longer on the house (it ended, or was taken off): the studio says so.
+  const gone = chosenID !== null && house !== undefined && chosen === null;
   let subject: Subject | null = null;
   if (chosen) {
     const e = items.find((l) => l.edit === chosen.id);
@@ -248,10 +250,10 @@ export default function Studio({ match, title }: { match: Match; title: string }
               <HoldChip cap={cap} onHold={(on) => studio.setHolding(on)} />
             </div>
           )}
-          {(startError || seed.error) && (
+          {(startError || seed.error || gone) && (
             <div className={styles.startError}>
               <Notice tone="bad" live>
-                {startError ?? seed.error}
+                {startError ?? seed.error ?? WORDS.lookGone}
               </Notice>
             </div>
           )}

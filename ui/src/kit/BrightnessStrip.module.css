@@ -213,6 +213,11 @@
   color: var(--t1);
 }
 
+:global(html[data-shell='desktop']) .card .heading {
+  font-size: var(--type-m-size);
+  line-height: var(--type-m-line);
+}
+
 .off .heading {
   color: var(--dis-text);
 }
