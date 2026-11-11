@@ -55,7 +55,7 @@ type Engine struct {
 	places  map[string]*place
 
 	// Keep keeps the layers of looks a Resolve did not have, for one that
-	// resolves stacks with and without some look in turn (App.Sent): they
+	// resolves stacks with and without some look in turn (Sim.Sent): they
 	// are not built again each time. The frame loop's engine drops them.
 	Keep bool
 

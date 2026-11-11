@@ -35,8 +35,9 @@ func outputPath(f clock.Frame, eng *engine.Engine, active []stack.Active, layers
 // per controller. Only Sent makes one.
 type SentFrames struct {
 	frames []output.Frame
-	of     []int32 // per light: its frame, or -1
-	base   []int32 // per frame: the global id its controller starts at
+	ver    HouseVersion // the version the copies were made for
+	of     []int32      // per light: its frame, or -1
+	base   []int32      // per frame: the global id its controller starts at
 	// history is, per light, whether a look with an effect that keeps
 	// state from frame to frame (render.Def.Stateful) is drawn on it.
 	history []bool
@@ -64,39 +65,52 @@ func (s SentFrames) Light(g int32) []byte {
 // Valid reports whether s came from Sent.
 func (s SentFrames) Valid() bool { return s.frames != nil }
 
-// sim is the copies Sent works on, so it never touches the frame loop's:
-// an engine, a compositor and a buffer of its own, per generation.
-type sim struct {
+// Version is the house version the frames were worked out for.
+func (s SentFrames) Version() HouseVersion { return s.ver }
+
+// Sim is the copies the output path is run on for one promise: an engine,
+// a compositor and a buffer of its own, for the house at one version. It
+// keeps the looks it resolved only while it lives, so nothing of it
+// outlives the snapshot it was made for (review 6 of WP2, S1). Its calls
+// are serialized; it never touches the frame loop's.
+type Sim struct {
+	a      *App
+	view   View
+	ver    HouseVersion
 	mu     sync.Mutex
-	gen    uint64
 	eng    *engine.Engine
 	comp   *render.Compositor
 	buf    *render.Buffer
 	layers []*render.Layer
 }
 
-// Sent runs the output path (outputPath, as the frame loop does) on
-// copies: the looks active (top first) at frame f, the whole-house level
-// master and the zone levels zones (each zone not in zones at its level
-// now), through stage, a copy of the output stage's state as it stood
-// before a frame (output.Capture.Stage). It returns what the lights would
-// be sent. It changes nothing; calls are serialized.
-func (a *App) Sent(active []stack.Active, master float64, zones map[string]float64, f clock.Frame, stage output.Stage) SentFrames {
+// NewSim returns copies for the house at version ver, or nil when the
+// config is no longer the one ver names.
+func (a *App) NewSim(ver HouseVersion) *Sim {
 	v := a.Current()
-	s := &a.sim
+	if v.Gen != ver.Gen {
+		return nil
+	}
+	s := &Sim{a: a, view: v, ver: ver, eng: engine.New(v.Config, v.Layout, v.Mappings, a.Effects, v.Palettes),
+		comp: render.NewCompositor(len(v.Layout.Pixels)), buf: render.NewBuffer(len(v.Layout.Pixels))}
+	s.eng.Keep = true
+	return s
+}
+
+// Sent runs the output path (outputPath, as the frame loop does) on the
+// copies: the looks active (top first) at frame f, the whole-house level
+// master and the zones' levels zones (a zone not in it at 100%), through
+// stage, a copy of the output stage as it stood before a frame
+// (output.Capture.Stage). It returns what the lights would be sent,
+// stamped with the version the Sim was made for. It changes nothing.
+func (s *Sim) Sent(active []stack.Active, master float64, zones map[string]float64, f clock.Frame, stage output.Stage) SentFrames {
+	v := s.view
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.eng == nil || s.gen != v.Gen {
-		s.gen = v.Gen
-		s.eng = engine.New(v.Config, v.Layout, v.Mappings, a.Effects, v.Palettes)
-		s.eng.Keep = true
-		s.comp = render.NewCompositor(len(v.Layout.Pixels))
-		s.buf = render.NewBuffer(len(v.Layout.Pixels))
-	}
-	s.comp.Master, s.comp.Gain = a.GainsFor(master, zones)
+	s.comp.Master, s.comp.Gain = float32(master), zoneGains(v.Config, v.Layout, zones, nil)
 	frames := output.Frames(v.Layout)
 	s.layers = outputPath(f, s.eng, active, s.layers, s.comp, s.buf, stage, frames, nil)
-	out := SentFrames{frames: frames, history: make([]bool, len(v.Layout.Pixels))}
+	out := SentFrames{frames: frames, ver: s.ver, history: make([]bool, len(v.Layout.Pixels))}
 	for _, L := range s.layers {
 		if L.Def.Stateful && L.Geometry != nil {
 			for _, p := range L.Geometry.Pixels {
@@ -117,3 +131,6 @@ func (a *App) Sent(active []stack.Active, master float64, zones map[string]float
 	}
 	return out
 }
+
+// Version is the house version the Sim was made for.
+func (s *Sim) Version() HouseVersion { return s.ver }

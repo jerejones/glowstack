@@ -2864,8 +2864,8 @@ and on the house: `About` in `house` and `looks`, built by
 - **E3c.3. Measured from what is sent.** What `house` and `/why` say
   about light is read from the frame handed to the sink, after every
   output transformation, sampled by E3b's sampler twice a second
-  (`internal/uiapi/measure.go`); nothing is inferred from a look's
-  settings or blend.
+  (`internal/uiapi/claim/record.go`, formerly `measure.go`); nothing is
+  inferred from a look's settings or blend.
   - **One frame, whole.** `App.RequestSample` is consumed at the start
     of a frame. That frame is rendered with `Compositor.DrawCovered`
     (each look also drawn on the lights a look above covers, those
@@ -2940,74 +2940,116 @@ and on the house: `About` in `house` and `looks`, built by
     about 0.9 ms, `GET /why` about 0.47 ms.
 
 - **E3c.4. One function is the lights; every claim carries its
-  evidence** (review 5 of WP2).
+  evidence** (reviews 5 and 6 of WP2).
   - **`sent`.** `outputPath` (`internal/app/sent.go`) is the output
     path: the stack's looks resolved, composed with the dimmers' gains
     and put through the output stage, every transformation and the power
     limit, into the frames per controller. `RenderFrame` sends what it
-    makes; there is no other way a frame's bytes are made. `App.Sent`
-    runs it on copies: an engine, a compositor and a buffer of its own
-    (per generation, serialized), the stack and instant given, the
-    dimmers at the levels given (`App.GainsFor`, every other dimmer as
-    it is), through a copy of the output stage as a sampled frame found
-    it (`output.Capture.Stage`: the limits' smoothed scales, the time of
-    the frame before, the dither error). On a sample's own stack, levels
-    and instant it sends what the frame sent, byte for byte, with
-    dithering and a limit recovering (`TestSentIsWhatTheFrameSent`).
-  - **Promises.** The dimmer fix's promise (`promise.go`) calls `Sent`
-    on each sample of the window with exactly what the command sets (its
-    changes, from `raiseFor`, which the command runs), and once more per
-    sample for each look named whose lights that frame lit, without the
-    look: the look lights a light the raise affects when taking it off
-    changes the bytes and the bytes are lit. The power limit is worked
-    out afresh for the new demand, so a raise the limit swallows promises
-    nothing ("Solid stays dark: the last frames measured, sent again with
-    the dimmers turned up, light none of it"). A copy started afresh does
-    not have what an effect that keeps state drew before (Sparkle's
-    sparkles), so lights such a look is drawn on are not known
-    (`SentFrames.DependsOnHistory`), as are lights on a controller not
-    answering or not sent to, or a strip not working. The promise is for
-    the frames measured, sent again: limiting is instant and recovery
-    only raises the scale, so later frames send at least as much.
-  - **Claims** (`internal/uiapi/claim`). Every sentence about what the
-    lights do is made there from evidence that only a capture
-    (`claim.Measured`), a `Sent` result (`claim.Simulated`) or a reason
-    (`claim.Unknown`: no sample yet, not answering, not sent to, a strip
-    not working, an effect's history) can make: the look step's "shows"
-    (one look, and only on a record with lights lit; otherwise "is on"),
-    the power step, the controllers' "may stay as they were", the house
-    step, the no-light reasons and the promise. Without evidence a claim
-    is unknown, never a negative: the power step says the limit is not
-    holding lights back only on a record of no light of theirs with a
-    scale below 1, says it holds back so many when the record has it so
-    (review 5, M2), and is not known without a record. A strip's fix is
-    an instruction ("Wire Gable east south.", "Repair …", "Replace …"),
-    never a promise that it lights (review 5, M3).
-    `TestEveryLightSentenceIsAClaim` reads every string literal of the
-    package and fails on one with a light word ("shows", "will light",
-    "stays dark", "holding", "is sent", …) outside package `claim`, but
-    for a short list of exemptions with their reasons (field names,
-    command errors, Glowstack's own not-sending state, E3b's held line,
-    F5a's place check).
+    makes; there is no other way a frame's bytes are made. A `Sim`
+    (`App.NewSim(version)`) runs it on copies made for one promise: an
+    engine, a compositor and a buffer of its own, for the house at one
+    version; it lives only as long as the promise, so nothing of it
+    outlives the snapshot it was made for (review 6, S1). `Sim.Sent`
+    takes the stack and instant, every dimmer's level (none read from
+    the live house), and a copy of the output stage as a sampled frame
+    found it (`output.Capture.Stage`: the limits' smoothed scales, the
+    time of the frame before, the dither error). On a sample's own
+    stack, levels and instant it sends what the frame sent, byte for
+    byte, with dithering and a limit recovering
+    (`TestSentIsWhatTheFrameSent`).
+  - **The house's version.** `App.HouseVersion` is the config's
+    generation, the stack's version (every change, fades finishing
+    included) and the dimmers' (every level set). Each frame records the
+    version it was drawn at, read with the stack and the dimmers it used
+    (`Stack.FrameVersion`, `Observed.Version`), and so does each sample.
+  - **Claims** (`internal/uiapi/claim`). The package holds the record
+    and is the only way the UI API says anything about light. The record
+    is what the sampler copied of a sampled frame and the output stage's
+    capture of that very frame (`Snap.Attach` takes only a capture a
+    stage kept, of that frame's number and layout), measured light by
+    light (`Sample`, `Window`, `LookRecord`, `StripRecord`; formerly
+    `uiapi/measure.go`). Only the package makes them; their fields are
+    unexported, and a zero or forged one holds nothing. Every claim is
+    made by a constructor that takes its evidence and works the facts
+    out itself:
+    - `Measured(entry, version, reasons)` takes a record's entry for a
+      look or a strip and reads, from the samples drawn at that version,
+      which lights were sent lit (for a look, which it lit); a light on
+      an unreachable controller or a strip not working is not known for
+      that reason. `MeasuredPower(window, version, lights)` reads the
+      limit's scales and what it made black.
+    - `Simulated(sim, window, stack, levels)` takes a `Sim` and the
+      samples that drew exactly that stack, runs `Sent` with the
+      command's levels, and `Promise.Look` reads what each look would
+      light, running `Sent` again without the look where that matters.
+      A look lights a light the raise affects when taking it off changes
+      the bytes and the bytes are lit.
+    - `Unknown`, `UnknownPower` and `NoPromise` take a reason: no sample
+      yet, the house changed since it was measured, not answering, not
+      sent to, a strip not working, an effect that keeps state (Sparkle:
+      a copy started afresh does not have what it drew before).
+    The sentences and values about light are made from these: the look
+    step ("shows" only for one look with lights the record has lit;
+    otherwise "is on"), what covers a look and what it does that sends
+    no light, `showing`, `hidden_by`, the covered cells, `lit`,
+    `unknown`, `dark_strips`, `unknown_strips`, the power step, the house
+    step, the amber line's light causes and the promise. Without
+    evidence a claim is not known, never a negative; there is no way to
+    turn a promise into a record or the reverse.
+    `TestAClaimNeedsItsEvidence` builds claims from zero and forged
+    records, a forged sample, an empty capture and no simulation, and
+    finds each knows nothing; `TestAClaimCannotBeForged` compiles nine
+    programs in a module inside this one that set a claim's or a
+    record's facts by hand, make a promise from a record, or pass
+    another kind of evidence, and each fails to compile.
+    `TestEveryLightSentenceIsAClaim` is a supplementary lint: no string
+    outside `claim` uses a light word, but for listed exemptions.
+    What remains outside the types is the light path's routing: which
+    step stops each light, from settings (the dimmers, a look's
+    brightness), health and the record's per-light readings, which it
+    can only read.
+  - **A promise holds at a version** (review 6, M1). The light path
+    reads the house's version first, then its stack and dimmers. The
+    promise is worked out from those, on a `Sim` for that version and
+    the samples that drew that very stack; if the house's version moved
+    while it was worked out, nothing is promised. Measured claims read
+    only samples drawn at the current version, so after any change a
+    look or strip reads "not known" (and has no amber line) until the
+    next sample, at most half a second. The fix carries `version`; a
+    `dimmer.raise` naming it is refused as `changed`, raising nothing,
+    if the house has moved (decision 19). A stale promise can be
+    neither shown nor acted on.
+  - **Promises, the power limit and history.** The power limit is worked
+    out afresh for the new demand, so a raise it swallows promises
+    nothing ("Solid stays dark: the last frames measured, sent again
+    with the dimmers turned up, light none of it"). Limiting is instant
+    and recovery only raises the scale, so later frames send at least as
+    much.
   - **Run the fix.** The generated test runs the first dimmer fix of
-    each case (569 and 191 of them): the command's changes, then the
-    sampled instants again; the fakes receive, byte for byte, the frames
-    the promise was worked out from and what the oracle sends at those
-    levels, so the looks it says it lights are the looks it lights.
-    `TestTheRaiseIsPromisedThroughTheLimit` raises the whole house under
-    a supply limit just above idle (nothing promised, nothing lit) and
-    under the site's (lit, as promised); `TestThePowerStepIsTheRecord`
-    mixes two looks under a limit that holds them back short of black;
-    `TestAStripFixIsAnInstruction` the large site's broken strips.
+    each case through the command itself, naming its version (569 of
+    1,517 stacks and 191 of 380): the fakes receive, byte for byte, the
+    frames the promise was worked out from and what the oracle sends at
+    those levels. In every other case the top look is changed between
+    the promise and the fix: the fix is refused as `changed` and raises
+    nothing, nothing is promised before a new sample, and after one the
+    fix asked for again does exactly what its new promise says (198 and
+    94 of them). `TestAPromiseHoldsAtItsVersion` keeps review 6's
+    reproductions (white to black, black to white, another look
+    changed over it); `TestTheRaiseIsPromisedThroughTheLimit`,
+    `TestThePowerStepIsTheRecord` and `TestAStripFixIsAnInstruction`
+    review 5's.
   - **Cost** (busy large site, medians of five). One `Sent` costs
-    5.3 ms and 1.2 MB, the stage's copy included (`BenchmarkSent`). A
+    5.4 ms and 1.1 MB, the stage's copy included (`BenchmarkSent`). A
     `/why` reply that shows a dimmer fix calls it 20 times over a full
     window (`BenchmarkPromise`: one per sample, and one per sample for
-    each of four looks lit) and costs 112 ms; it is worked out only when
-    that reply is asked for, never for `house` or on the frame loop.
-    `/why` without a fix is unchanged (0.51 ms). The frame loop pays for
-    the stage's copy in a sampled frame only: two frames with a sample
-    11.3 ms against 8.7 ms plain (`BenchmarkFrames`).
+    each of four looks lit), on a `Sim` it makes for that reply (its
+    engine and the looks' layers built afresh), and costs 115 ms and
+    38 MB; it is worked out only when that reply is asked for, never for
+    `house` or on the frame loop. `/why` without a fix costs 1.7 ms
+    (0.5 ms before E3c.4: the claims read the record per light). The
+    frame loop pays for the stage's copy in a sampled frame only: two
+    frames with a sample 11.7 ms against 8.7 ms plain
+    (`BenchmarkFrames`).
 
 ## Live map
 

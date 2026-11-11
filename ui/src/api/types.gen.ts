@@ -154,6 +154,7 @@ export interface Undo {
 export interface DimmerRaise {
   look?: string;
   tryon?: boolean;
+  version?: string;
 }
 
 export interface LooksDescribe {
@@ -444,6 +445,7 @@ export interface WhyFix {
   look?: string;
   also?: string;
   also_looks: LookRef[] | null;
+  version?: string;
 }
 
 export interface HouseLook {

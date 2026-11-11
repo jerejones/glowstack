@@ -4,12 +4,15 @@
 
 package uiapi
 
-import "github.com/jerejones/glowstack/internal/app"
+import (
+	"github.com/jerejones/glowstack/internal/app"
+	"github.com/jerejones/glowstack/internal/uiapi/claim"
+)
 
 // The cells (slice E3a; decisions E3a.1 and E3c.3 in
 // docs/architecture.md). A look's cell per column says how much of the
 // column its place holds: from its place set, never its target. How much
-// of it is covered there is measured (measure.go): a light of the look is
+// of it is covered there is measured (claim/record.go): a light of the look is
 // covered when, in every sample of the window, a look above it hid it, so
 // nothing of it could show there whatever its colors.
 
@@ -67,7 +70,13 @@ type coverLook struct {
 // cells are a look's cell per column (on, part, off) and how much of what
 // it is on there is covered (none, part, all; unknown while it is not
 // measured).
-func (x *lightIndex) cells(lights []int32, lm lookMeasure) (cells, covered []string) {
+func (x *lightIndex) cells(lights []int32, lm claim.LookRecord) (cells, covered []string) {
+	return x.cellsAt(lights, lm.At, lm.OK())
+}
+
+// cellsAt is cells with at the look step's reading of each light, and ok
+// whether it is measured.
+func (x *lightIndex) cellsAt(lights []int32, at func(k int) uint8, ok bool) (cells, covered []string) {
 	in := make([]int, len(x.columnSize))
 	cov := make([]int, len(x.columnSize))
 	// By runs of lights on one strip: lights are sorted and a strip's are
@@ -85,11 +94,9 @@ func (x *lightIndex) cells(lights []int32, lm lookMeasure) (cells, covered []str
 		}
 		if c := x.column[s]; c >= 0 {
 			in[c] += j - k
-			if lm.ok {
-				for _, at := range lm.at[k:j] {
-					if at == atCovered {
-						cov[c]++
-					}
+			for i := k; i < j; i++ {
+				if ok && at(i) == atCovered {
+					cov[c]++
 				}
 			}
 		}
@@ -108,7 +115,7 @@ func (x *lightIndex) cells(lights []int32, lm lookMeasure) (cells, covered []str
 		switch m := cov[c]; {
 		case in[c] == 0:
 			covered[c] = "none"
-		case !lm.ok:
+		case !ok:
 			covered[c] = "unknown"
 		case m == 0:
 			covered[c] = "none"
@@ -119,17 +126,4 @@ func (x *lightIndex) cells(lights []int32, lm lookMeasure) (cells, covered []str
 		}
 	}
 	return cells, covered
-}
-
-// showing is a look's Showing from how many of its lights are covered.
-func showing(lights, covered int) string {
-	switch {
-	case lights == 0:
-		return "none"
-	case covered == 0:
-		return "all"
-	case covered >= lights:
-		return "hidden"
-	}
-	return "part"
 }

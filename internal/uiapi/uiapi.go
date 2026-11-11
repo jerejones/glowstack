@@ -58,6 +58,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/jerejones/glowstack/internal/uiapi/claim"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -166,7 +167,7 @@ type ui struct {
 	// described are the looks' descriptions saved here (looks.describe).
 	described descriptions
 	// measured is what each look did to each light in the last samples.
-	measured measures
+	measured claim.Store
 }
 
 func (u *ui) register(s *httpserver.Server) {
