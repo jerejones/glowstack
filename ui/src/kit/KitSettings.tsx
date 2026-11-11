@@ -129,12 +129,12 @@ export function BandKinds() {
   return (
     <Section id="kit-bands" title="Bands" intro="One repeat as a strip. Only the band being edited shows its two handles, and each handle's 44 px box reaches away from the band. A tap chooses a band; a tap on the chosen band opens its color; dragging its middle moves it. The rows below do everything the strip does, by pressing.">
       <div className={s.example}>
-        <Bands bands={bands} perMeter={60} onChange={heard((b) => setBands(b))} onRecolor={heard(setRecolor)} changesLights />
+        <Bands bands={bands} perMeter={60} onChange={heard((b) => setBands(b))} onRecolor={heard(setRecolor)} recolorOpens="dialog" changesLights />
       </div>
       {recolor !== null && bands[recolor] && (
         <Sheet title="Color" onClose={() => setRecolor(null)}>
           <div className={s.sheetBody}>
-            <ColorEditor value={bands[recolor].color} wheelSize={240} onChange={heard((c) => setBands(bands.map((b, i) => (i === recolor ? { ...b, color: c } : b))))} />
+            <ColorEditor value={bands[recolor].color} wheelSize={240} onChange={heard((c) => setBands(bands.map((b, i) => (i === recolor ? { ...b, color: c } : b))))} changesLights />
           </div>
         </Sheet>
       )}
@@ -192,7 +192,7 @@ export function OtherKinds() {
       {listOpen && (
         <Sheet title="Kind" onClose={() => setListOpen(false)}>
           <div className={s.sheetBody}>
-            <ChoiceList label="Kind" rows={MODES} value={mode} onChange={heard(setMode)} />
+            <ChoiceList label="Kind" rows={MODES} value={mode} onChange={heard(setMode)} changesLights />
           </div>
         </Sheet>
       )}
@@ -318,11 +318,11 @@ export function GeneratedSettings() {
 
 /** What a row of the generated screen opens, in a sheet. */
 function Opened({ row, site, patternID, values, schema, favorites, onFavorites, onPattern, onSet }: { row: Row; site: Site; patternID: string; values: Record<string, unknown>; schema: Setting[]; favorites: Set<string>; onFavorites: (f: Set<string>) => void; onPattern: (id: string) => void; onSet: (v: Record<string, unknown>) => void }) {
-  if (row.key === '#pattern') return <ChoiceList label="Pattern" rows={(site.patterns ?? []).map((x) => ({ id: x.id, name: x.name }))} value={patternID} onChange={heard(onPattern)} />;
+  if (row.key === '#pattern') return <ChoiceList label="Pattern" rows={(site.patterns ?? []).map((x) => ({ id: x.id, name: x.name }))} value={patternID} onChange={heard(onPattern)} changesLights />;
   const v = read(row, values, schema, 60);
   switch (row.kind) {
     case 'color':
-      return <ColorEditor value={v.kind === 'text' ? v.value : DARK} wheelSize={240} onChange={heard((c) => onSet({ [row.key]: c }))} />;
+      return <ColorEditor value={v.kind === 'text' ? v.value : DARK} wheelSize={240} onChange={heard((c) => onSet({ [row.key]: c }))} changesLights />;
     case 'palette':
       return (
         <PaletteList
@@ -337,7 +337,7 @@ function Opened({ row, site, patternID, values, schema, favorites, onFavorites, 
             else f.delete(id);
             onFavorites(f);
           })}
-        />
+         changesLights />
       );
     case 'bands':
     case 'colors': {
@@ -351,15 +351,15 @@ function Opened({ row, site, patternID, values, schema, favorites, onFavorites, 
           widths={widths}
           perMeter={60}
           onChange={heard((b) => onSet({ [row.key]: widths && r ? writeBands(b, 60, r.form) : b.map((x) => x.color) }))}
-        />
+         changesLights />
       );
     }
     case 'seeThrough': {
       const prefix = row.key.slice(0, -'see-through'.length);
-      return v.kind === 'seeThrough' ? <SeeThrough blend={v.blend} opacity={v.opacity} reading={{ leavesGaps: null }} onChange={heard((w) => onSet({ [prefix + 'blend']: w.blend, [prefix + 'opacity']: w.opacity }))} /> : null;
+      return v.kind === 'seeThrough' ? <SeeThrough blend={v.blend} opacity={v.opacity} reading={{ leavesGaps: null }} onChange={heard((w) => onSet({ [prefix + 'blend']: w.blend, [prefix + 'opacity']: w.opacity }))} changesLights /> : null;
     }
     case 'choices':
-      return <ChoiceList label={row.label} rows={(row.options ?? []).map((o) => ({ id: o.id, name: o.label, says: o.says }))} value={v.kind === 'text' ? v.value : ''} onChange={heard((id) => onSet({ [row.key]: id }))} />;
+      return <ChoiceList label={row.label} rows={(row.options ?? []).map((o) => ({ id: o.id, name: o.label, says: o.says }))} value={v.kind === 'text' ? v.value : ''} onChange={heard((id) => onSet({ [row.key]: id }))} changesLights />;
     case 'travel':
       return (
         <ChoiceList
@@ -367,10 +367,10 @@ function Opened({ row, site, patternID, values, schema, favorites, onFavorites, 
           rows={[{ id: '', name: "The place's own" }, ...(site.travels ?? []).map((t) => ({ id: t.id, name: t.name }))]}
           value={v.kind === 'text' ? v.value : ''}
           onChange={heard((id) => onSet({ [row.key]: id }))}
-        />
+         changesLights />
       );
     case 'list':
-      return <ListEditor row={row} raw={v.kind === 'list' ? v.value : []} palettes={site.palettes ?? []} travels={site.travels ?? []} perMeter={60} onSet={heard(onSet)} />;
+      return <ListEditor row={row} raw={v.kind === 'list' ? v.value : []} palettes={site.palettes ?? []} travels={site.travels ?? []} perMeter={60} onSet={heard(onSet)} changesLights />;
   }
   return null;
 }

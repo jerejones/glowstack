@@ -22,6 +22,7 @@
 // A row that opens a sheet calls onOpen with its row.
 
 import { useRef, useState } from 'react';
+import { useHeldValue } from './useHeldValue.ts';
 import type { Palette, Setting, Travel } from '../api/types.gen.ts';
 import { BrightnessStrip } from './BrightnessStrip.tsx';
 import { Button } from './Button.tsx';
@@ -178,19 +179,10 @@ export function SettingRow({ row, values, schema, perMeter, palettes, travels, r
       return <Switch label={row.label} on={v.kind === 'bool' && v.value} onChange={(on) => set(on, true)} {...g} />;
     case 'seed':
       return <Seed value={v.kind === 'number' ? v.value : 0} onChange={(n) => set(n, true)} {...g} />;
-    case 'angle': {
-      const deg = v.kind === 'number' ? v.value : 0;
-      return (
-        <div className={styles.stack}>
-          <p className={cx(text.h, styles.name)}>{row.label}</p>
-          <Dial label={row.label} value={deg} zero={zero} onChange={(d) => set(writeAngle(d), false)} onChangeEnd={(d) => set(writeAngle(d), true)} {...g} />
-        </div>
-      );
-    }
-    case 'brightness': {
-      const pct = v.kind === 'number' ? Math.round(v.value * 100) : 100;
-      return <BrightnessStrip label={row.label} heading={row.label} size="big" value={pct} onChange={(n) => set(n / 100, false)} onChangeEnd={(n) => set(n / 100, true)} {...g} />;
-    }
+    case 'angle':
+      return <AngleRow row={row} v={v} set={set} zero={zero} g={g} />;
+    case 'brightness':
+      return <BrightnessRow row={row} v={v} set={set} g={g} />;
     case 'length':
       return <LengthRow row={row} v={v} perMeter={perMeter} set={set} release={releaseOnly(row, schema)} g={g} />;
     case 'speed':
@@ -210,25 +202,40 @@ type RowProps = { row: Row; v: ReturnType<typeof read>; set: (value: unknown, en
  * being dragged, shown here and sent when the drag ends (M7). `move` and
  * `end` are what the slider calls; `value` is what it shows.
  */
-function useGesture(fresh: Bounds, value: number, release: boolean, send: (x: number, end: boolean) => void) {
+function useGesture(fresh: Bounds, server: number, release: boolean, send: (x: number, end: boolean) => void) {
+  // What the control shows: the server's value, except during its own gesture (useHeldValue; review 2).
+  const h = useHeldValue(server);
   const held = useRef<Bounds | null>(null);
-  const active = useRef(false);
-  const [dragged, setDragged] = useState<number | null>(null);
-  held.current = steady(held.current, fresh, value, active.current);
+  held.current = steady(held.current, fresh, h.value, h.active);
   return {
     bounds: held.current,
-    value: dragged ?? value,
+    value: h.value,
     move: (x: number) => {
-      active.current = true;
-      if (release) setDragged(x);
-      else send(x, false);
+      h.move(x);
+      if (!release) send(x, false);
     },
     end: (x: number) => {
-      active.current = false;
-      setDragged(null);
+      h.end();
       send(x, true);
     },
   };
+}
+
+function AngleRow({ row, v, set, zero, g }: Omit<RowProps, 'release'> & { zero?: string | undefined }) {
+  const deg = v.kind === 'number' ? v.value : 0;
+  const gesture = useGesture({ min: 0, max: 359 }, deg, false, (d, end) => set(writeAngle(d), end));
+  return (
+    <div className={styles.stack}>
+      <p className={cx(text.h, styles.name)}>{row.label}</p>
+      <Dial label={row.label} value={gesture.value} zero={zero} onChange={gesture.move} onChangeEnd={gesture.end} {...g} />
+    </div>
+  );
+}
+
+function BrightnessRow({ row, v, set, g }: Omit<RowProps, 'release'>) {
+  const pct = v.kind === 'number' ? Math.round(v.value * 100) : 100;
+  const gesture = useGesture({ min: 0, max: 100 }, pct, false, (n, end) => set(n / 100, end));
+  return <BrightnessStrip label={row.label} heading={row.label} size="big" value={gesture.value} onChange={gesture.move} onChangeEnd={gesture.end} {...g} />;
 }
 
 function LengthRow({ row, v, perMeter, set, release, g }: RowProps & { perMeter: number }) {
@@ -302,6 +309,9 @@ function NumberRow({ row, v, set, release, g }: RowProps) {
   };
   const gesture = useGesture({ min: sc.min, max: sc.max }, value, release, (x, end) => set(write(x), end));
   const { min, max } = gesture.bounds;
+  // The step is the held scale's, not a fresh one's: a value the server has must be one the slider can show.
+  const held = scale(row, (row.measure === 'fraction' ? 1 : 0.5) * max);
+  const step = max - min <= 2 ? Math.min(held.step, 0.01) : held.step;
   const shown = gesture.value;
   const words = unset && shown === value ? 'As the site sets it' : sc.words(shown);
   return (
@@ -311,7 +321,7 @@ function NumberRow({ row, v, set, release, g }: RowProps) {
         value={Math.min(max, Math.max(min, shown))}
         min={min}
         max={max}
-        step={max - min <= 2 ? Math.min(sc.step, 0.01) : sc.step}
+        step={step}
         valueText={words}
         spoken={unset && shown === value ? words : (sc.spoken?.(shown) ?? words)}
         onChange={gesture.move}

@@ -173,7 +173,7 @@ func TestWhyControllersAndStrips(t *testing.T) {
 		h.site = &site
 		change(h)
 		res := h.walk(lp.input(), false)
-		steps := h.steps(res, lp.lights, WhyStep{Step: "look", Status: "fine"}, lp.id, lp.name, 1, lp.lights)
+		steps := h.steps(res, lp.lights, h.lit(lp), WhyStep{Step: "look", Status: "fine"}, lp.id, lp.name, 1, lp.lights)
 		for _, s := range steps {
 			checkFix(t, s)
 		}
@@ -257,7 +257,7 @@ func TestWhyAnOfflineController(t *testing.T) {
 		}
 		h.looks = paths
 		res := h.walk(lp.input(), false)
-		steps := h.steps(res, lp.lights, WhyStep{Step: "look", Status: "fine"}, lp.id, lp.name, 1, lp.lights)
+		steps := h.steps(res, lp.lights, h.lit(lp), WhyStep{Step: "look", Status: "fine"}, lp.id, lp.name, 1, lp.lights)
 		for _, s := range steps {
 			checkFix(t, s)
 		}
@@ -270,8 +270,8 @@ func TestWhyAnOfflineController(t *testing.T) {
 	if fix == nil || fix.Command != "dimmer.raise" || fix.Also != "Lights only Solid." {
 		t.Errorf("one strip offline: fix %+v", fix)
 	}
-	if res.unknown != g.site.Strips[west].Lights || slices.Contains(h.darkStrips(res), "fence-west") || !slices.Contains(h.unknownStrips(res), "fence-west") {
-		t.Errorf("one strip offline: %d unknown, dark %v, unknown %v", res.unknown, h.darkStrips(res), h.unknownStrips(res))
+	if res.unknown != g.site.Strips[west].Lights || slices.Contains(darkOf(h.stripsOf(lp.lights, h.lit(lp))), "fence-west") || !slices.Contains(unknownOf(h.stripsOf(lp.lights, h.lit(lp))), "fence-west") {
+		t.Errorf("one strip offline: %d unknown, dark %v, unknown %v", res.unknown, darkOf(h.stripsOf(lp.lights, h.lit(lp))), unknownOf(h.stripsOf(lp.lights, h.lit(lp))))
 	}
 	// Both: nothing is promised.
 	res, steps, h = read(west, east)
@@ -279,8 +279,8 @@ func TestWhyAnOfflineController(t *testing.T) {
 	if fix == nil || !strings.Contains(fix.Also, "is not known") || strings.HasPrefix(fix.Also, "Lights only") || len(fix.AlsoLooks) != 0 {
 		t.Errorf("both offline: fix %+v", fix)
 	}
-	if res.lit != 0 || res.unknown != len(lp.lights) || len(h.darkStrips(res)) != 0 || steps[5].Cause != "unknown" || strings.Contains(steps[5].Text, "Dark") {
-		t.Errorf("both offline: %d lit, %d unknown, dark %v, house %q %q", res.lit, res.unknown, h.darkStrips(res), steps[5].Cause, steps[5].Text)
+	if res.lit != 0 || res.unknown != len(lp.lights) || len(darkOf(h.stripsOf(lp.lights, h.lit(lp)))) != 0 || steps[5].Cause != "unknown" || strings.Contains(steps[5].Text, "Dark") {
+		t.Errorf("both offline: %d lit, %d unknown, dark %v, house %q %q", res.lit, res.unknown, darkOf(h.stripsOf(lp.lights, h.lit(lp))), steps[5].Cause, steps[5].Text)
 	}
 	// A black look on both: the composition is dark, but what the yard
 	// shows is not known, and nothing says it stays dark (review 3, M4).
@@ -333,3 +333,6 @@ func TestWhyRequests(t *testing.T) {
 		}
 	}
 }
+
+func darkOf(dark, _ []string) []string       { return dark }
+func unknownOf(_, unknown []string) []string { return unknown }

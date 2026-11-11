@@ -1072,6 +1072,10 @@ type DimmerRaise struct {
 	// (TryOn.Version), which must be given; another is refused as
 	// "changed" (decision 19).
 	Expect *uint64 `json:"expect,omitempty"`
+	// Version is the house's version the screen's fix was worked out at
+	// (WhyFix.Version): when set and the house has moved since, the
+	// command is refused as "changed" and raises nothing (decision 19).
+	Version string `json:"version,omitempty"`
 }
 
 // TryOnLookSet is tryon.start (this screen's try-on is then this one
@@ -1362,10 +1366,16 @@ type WhyFix struct {
 	// A screen that shows the button sends these as dimmer.set at the
 	// press, so what changes is what was shown, whatever changes after.
 	Raises []RaisedDimmer `json:"raises,omitempty"`
-	// promise and sims are what Also was worked out from (raiseFix), kept
-	// for the tests that run the fix; never sent.
+	// Version is the house's version the fix and Also were worked out at
+	// (decision 19; review 6 of WP2), with Command: send it as
+	// dimmer.raise's version, and the command is refused as "changed",
+	// raising nothing, if the house has moved since. Also holds only at
+	// that version; a screen that sees the house move shows it no longer
+	// and asks /why again.
+	Version string `json:"version,omitempty"`
+	// promise is what Also was worked out from (raiseFix), kept for the
+	// tests that run the fix; never sent.
 	promise *claim.Promise
-	sims    *promiseSims
 }
 
 // Light is GET /api/ui/v1/lights/{pixel}: one light, by its global id, for

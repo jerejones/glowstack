@@ -153,6 +153,12 @@ func dimmerRaise(x *run, a any) (CommandReply, *ErrorDetail) {
 	switch {
 	case c.Look != "" && c.TryOn:
 		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "Raise the dimmers for a look or for this screen's try-on, not both."}
+	case c.Version != "" && c.Version != x.h.Version().String():
+		// The fix was worked out for a house that has moved since: what it
+		// said it would light may not be so (decision 19; review 6 of
+		// WP2).
+		return CommandReply{}, &ErrorDetail{Code: "changed", Text: "The house changed after this fix was worked out, so no dimmer was raised.",
+			Fix: "Ask again, and press the new fix."}
 	case c.Look != "":
 		l, ok := x.h.Stack.Get(c.Look)
 		if !ok {

@@ -106,7 +106,7 @@ export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, onC
   const c = chosen !== null && !isDisabled ? chosen : null;
 
   // A gesture's start: the bands as they were, where the pointer began, the band it moves.
-  const start = useRef<{ bands: Band[]; x: number; i: number } | null>(null);
+  const start = useRef<{ bands: Band[]; x: number; i: number; moved?: boolean } | null>(null);
 
   // The bands: a tap chooses a band, or opens the color of the one chosen;
   // a sideways drag of the chosen band moves it past its neighbors. A
@@ -120,27 +120,40 @@ export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, onC
     },
     onStart: (p) => {
       const i = bandAt(p.x);
-      start.current = i === chosen ? { bands: [...bands], x: p.x, i } : null;
+      start.current = i === chosen ? { bands: [...bands], x: p.x, i, moved: false } : null;
     },
     onMove: (p) => {
       const d = start.current;
-      if (d) report(onChange)(...placed(d, p.x), false);
+      if (!d) return;
+      const [b, at] = placed(d, p.x);
+      if (at === d.i && !d.moved) return; // not past a neighbor yet: no new order
+      d.moved = true;
+      report(onChange)(b, at, false);
     },
     onEnd: (p) => {
       const d = start.current;
       start.current = null;
-      if (d) report(onChange)(...placed(d, p.x), true);
+      if (!d || !d.moved) return; // it never left its place: nothing to write
+      report(onChange)(...placed(d, p.x), true);
     },
   });
-  /** placed gives the bands with the dragged one where the pointer is now, and its new place. */
-  const placed = (d: { bands: Band[]; i: number }, x: number): [Band[], number] => {
-    const at = fractionAt(x);
-    let to = 0;
+  /**
+   * placed gives the bands with the dragged one moved by how far the pointer
+   * has gone from where it grabbed the band, and its new place: it passes a
+   * neighbor when its own middle passes the neighbor's, so a click that does
+   * not move, or a small movement, leaves the order as it was (review 2, R2).
+   */
+  const placed = (d: { bands: Band[]; x: number; i: number }, x: number): [Band[], number] => {
+    const width = box.current!.getBoundingClientRect().width;
+    const mids: number[] = [];
     let a = 0;
-    for (const b of d.bands.filter((_, j) => j !== d.i)) {
-      if (at > (a + w(b) / 2) / sum) to++;
+    for (const b of d.bands) {
+      mids.push((a + w(b) / 2) / sum);
       a += w(b);
     }
+    const mine = (mids[d.i] as number) + (x - d.x) / width;
+    const to = mids.filter((m, j) => j !== d.i && m < mine).length;
+    if (to === d.i) return [d.bands, d.i];
     const next = moveTo(d.bands, d.i, to);
     return [next.bands, next.at];
   };
@@ -247,10 +260,12 @@ interface RowsProps extends Gated {
   onOpen?: (i: number | null) => void;
   onChange?: (bands: Band[], open: number | null) => void;
   onRecolor?: ((i: number) => void) | undefined;
+  /** Change color opens a dialog here (a sheet over the list, as on /kit), not a screen of its own. */
+  recolorOpens?: 'dialog' | undefined;
 }
 
 /** The list in words, left to right: one row per band, one open. */
-export function BandRows({ bands, open, widths = true, perMeter, onOpen, onChange, onRecolor, ...gate }: RowsProps) {
+export function BandRows({ bands, open, widths = true, perMeter, onOpen, onChange, onRecolor, recolorOpens, ...gate }: RowsProps) {
   const { report, guard } = useGated(gate);
   const n = bands.length;
   const noun = widths ? 'band' : 'color';
@@ -298,7 +313,7 @@ export function BandRows({ bands, open, widths = true, perMeter, onOpen, onChang
                   </>
                 )}
                 <ButtonRow>
-                  <Button size="md" tone="gray" onPress={() => onRecolor?.(i)} {...gate}>
+                  <Button size="md" tone="gray" opens={recolorOpens} onPress={() => onRecolor?.(i)} {...gate}>
                     <span className={styles.withDot}>
                       <ColorDot color={b.color} size={20} />
                       Change color
@@ -353,6 +368,8 @@ export interface BandsProps extends Gated {
   onChange?: (bands: Band[], end: boolean) => void;
   /** Change color: the screen opens Color for band i. */
   onRecolor?: (i: number) => void;
+  /** Change color opens a dialog (on /kit), not a screen. */
+  recolorOpens?: 'dialog' | undefined;
   /** Above the strip: the context line, pinned with it. */
   top?: ReactNode;
   /** The row open at first. */
@@ -361,7 +378,7 @@ export interface BandsProps extends Gated {
 }
 
 /** The bands screen's body: the repeat and the strip, pinned, then the rows. */
-export function Bands({ bands, widths = true, perMeter, onChange, onRecolor, top, initialOpen = null, demo, ...gate }: BandsProps) {
+export function Bands({ bands, widths = true, perMeter, onChange, onRecolor, recolorOpens, top, initialOpen = null, demo, ...gate }: BandsProps) {
   const [open, setOpen] = useState<number | null>(initialOpen);
   const n = bands.length;
   const o = open !== null && open < n ? open : null;
@@ -397,6 +414,7 @@ export function Bands({ bands, widths = true, perMeter, onChange, onRecolor, top
         perMeter={perMeter}
         onOpen={setOpen}
         onRecolor={onRecolor}
+        recolorOpens={recolorOpens}
         onChange={(b, at) => {
           setOpen(at);
           onChange?.(b, true);

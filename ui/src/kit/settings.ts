@@ -379,7 +379,7 @@ export function speedScale(value: number): { max: number; step: number } {
 /** lengthScale is a length slider's range in meters. */
 export function lengthScale(row: Row, meters: number): { min: number; max: number } {
   const last = row.key.slice(row.key.lastIndexOf('.') + 1);
-  const fixed: Record<string, [number, number]> = { tail: [0, 10], width: [0.05, 5], spacing: [0.1, 20], span: [0.1, 30], scale: [0.1, 20], offset: [0, 20], scatter: [0, 10] };
+  const fixed: Record<string, [number, number]> = { tail: [0, 10], width: [0.1, 5], spacing: [0.1, 20], span: [0.1, 30], scale: [0.1, 20], offset: [0, 20], scatter: [0, 10] };
   const [min, max] = fixed[last] ?? [0, 10];
   return { min, max: Math.min(100, Math.max(max, nice(meters * 1.5))) };
 }

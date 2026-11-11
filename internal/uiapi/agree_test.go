@@ -7,6 +7,7 @@ package uiapi
 import (
 	"bytes"
 	"fmt"
+	"github.com/jerejones/glowstack/internal/uiapi/claim"
 	"log/slog"
 	"maps"
 	"os"
@@ -30,7 +31,7 @@ import (
 
 // What the house topic and the light path say must be what the lights are
 // sent (reviews 1 to 3 of WP2). The app measures it at the last stage
-// before the sink (measure.go). This test holds that to:
+// before the sink (claim/record.go). This test holds that to:
 //
 //   - the bytes the fake controllers receive (their frame), for what was
 //     sent: the app's own frame loop, through the output stage and a DDP
@@ -238,6 +239,7 @@ type agreeRig struct {
 	u     *ui
 	fakes map[string]*fakewled.Device
 	sink  *stoppable
+	cmd   int // commands run (raise)
 }
 
 // configEdit changes one config file of the copy: every match of re to
@@ -442,7 +444,7 @@ func checkAgreement(t *testing.T, r *agreeRig, cases []agreeCase, limited bool) 
 		return l
 	}
 
-	failures, fixesRun, samplesRun := 0, 0, 0
+	failures, fixesRun, samplesRun, changedRun := 0, 0, 0, 0
 	seq := uint64(0)
 	for ci, c := range cases {
 		if failures > 40 {
@@ -640,7 +642,7 @@ func checkAgreement(t *testing.T, r *agreeRig, cases []agreeCase, limited bool) 
 		for i, l := range layers {
 			pix, _ := v.Engine.Pixels(&l)
 			lp := paths[i]
-			if lp.id != l.ID || !lp.measured {
+			if lp.id != l.ID || !lp.measured() {
 				fail("look %d is not measured", i)
 				continue
 			}
@@ -679,19 +681,19 @@ func checkAgreement(t *testing.T, r *agreeRig, cases []agreeCase, limited bool) 
 				}
 			}
 			for k := range want {
-				if lp.at[k] != want[k] {
-					fail("look %d, light %d: measured %d, the oracle %d", i, pix[k], lp.at[k], want[k])
+				if lp.rec.At(k) != want[k] {
+					fail("look %d, light %d: measured %d, the oracle %d", i, pix[k], lp.rec.At(k), want[k])
 					break
 				}
 			}
 			hl := h.Looks[i]
-			if want := showing(len(pix), coveredN); hl.Showing != want {
+			if want := showingOf(len(pix), coveredN); hl.Showing != want {
 				fail("look %d: showing %q, the oracle %q", i, hl.Showing, want)
 			}
 			if (len(hl.HiddenBy) > 0) != (coveredN > 0) {
 				fail("look %d: hidden by %v with %d covered", i, hl.HiddenBy, coveredN)
 			}
-			_, wantCovered := g.lights.cells(pix, lookMeasure{ok: true, at: want})
+			_, wantCovered := g.lights.cellsAt(pix, func(k int) uint8 { return want[k] }, true)
 			if !slices.Equal(hl.Covered, wantCovered) {
 				fail("look %d: covered %v, the oracle %v", i, hl.Covered, wantCovered)
 			}
@@ -815,43 +817,113 @@ func checkAgreement(t *testing.T, r *agreeRig, cases []agreeCase, limited bool) 
 				fail("strip %s: first blocking step %d with %d of %d lit", s.ID, w.First, lit, w.Lights)
 			}
 		}
-		// Run the fix (review 5 of WP2): its command's dimmer changes, then
-		// the sampled instants again. What the fakes receive is what its
-		// promise was worked out from (App.Sent on copies, with exactly
-		// those levels), byte for byte, and what the oracle sends at those
-		// levels, so the looks it said it lights are the looks it lights.
-		// Lights a look with an effect that keeps state is drawn on are
-		// left out (the promise does not know them either).
+		// Run the fix (reviews 5 and 6 of WP2) through the command itself,
+		// naming the version the fix gives, then render the sampled instants
+		// again. What the fakes receive is what its promise was worked out
+		// from (Sim.Sent on copies, with exactly those levels), byte for
+		// byte, and what the oracle sends at those levels, so the looks it
+		// said it lights are the looks it lights. Lights a look with an
+		// effect that keeps state is drawn on are left out (the promise
+		// does not know them either).
+		//
+		// In every other case a look is changed between the promise and its
+		// fix: the fix is refused as "changed" and raises nothing; the
+		// house is sampled again, and the fix asked for again is run and
+		// does exactly what its promise now says.
 		if run != nil {
-			if _, err := a.SetDimmers(journal.API, run.rs.changes, nil); err != nil {
-				t.Fatal(err)
-			}
-			sims := run.fix.sims
-			for s, at := range times {
+			raise := func(look, version string) *ErrorDetail {
 				seq++
-				got := r.frame(t, seq, at, false)
-				k := slices.IndexFunc(sims.use, func(m *measureSample) bool { return m.snap.frame.Time.Equal(at) })
-				if k >= 0 {
-					samplesRun++
+				_, refused := u.do("dimmer.raise", commandTable["dimmer.raise"], CommandRequest{ID: fmt.Sprintf("raise-%d-%d", ci, seq)},
+					&DimmerRaise{Look: look, Version: version}, fmt.Sprintf("raise-%d-%d", ci, seq), journal.API, u.clock.ms())
+				return refused
+			}
+			// check renders at the instants and holds the fakes to the
+			// promise's frames (and to the oracle's, when given).
+			check := func(promise *claim.Promise, at []time.Time, after []afterSample) {
+				for s, when := range at {
+					seq++
+					got := r.frame(t, seq, when, false)
+					var frame app.SentFrames
+					found := false
+					for k := 0; ; k++ {
+						tk, fk, ok := promise.Frame(k)
+						if !ok {
+							break
+						}
+						if tk.Equal(when) {
+							frame, found = fk, true
+						}
+					}
+					if found {
+						samplesRun++
+					}
+					for p := range got {
+						if got[p] == nil || !found || frame.DependsOnHistory(int32(p)) {
+							continue
+						}
+						if !bytes.Equal(got[p], frame.Light(int32(p))) {
+							fail("look %d's fix run, sample %d, light %d: the fake has %v, the promise worked out %v", run.look, s, p, got[p], frame.Light(int32(p)))
+							break
+						}
+						if after != nil && !bytes.Equal(got[p], after[s].full[p]) {
+							fail("look %d's fix run, sample %d, light %d: the fake has %v, the oracle %v", run.look, s, p, got[p], after[s].full[p])
+							break
+						}
+					}
 				}
-				for p := range got {
-					if got[p] == nil {
-						continue
-					}
-					if k >= 0 && !sims.full[k].DependsOnHistory(int32(p)) && !bytes.Equal(got[p], sims.full[k].Light(int32(p))) {
-						fail("look %d's fix run, sample %d, light %d: the fake has %v, the promise worked out %v", run.look, s, p, got[p], sims.full[k].Light(int32(p)))
-						break
-					}
-					if k >= 0 && !sims.full[k].DependsOnHistory(int32(p)) && !bytes.Equal(got[p], run.after[s].full[p]) {
-						fail("look %d's fix run, sample %d, light %d: the fake has %v, the oracle %v", run.look, s, p, got[p], run.after[s].full[p])
-						break
+			}
+			lookID := run.fix.Look
+			if ci%2 == 1 {
+				top := a.Stack.List()[0]
+				if _, err := a.Stack.Edit(journal.API, top.ID, func(l *stack.Layer) { l.Params["brightness"] = 0.5 }); err != nil {
+					t.Fatalf("case %d: %v", ci, err)
+				}
+				before := a.Brightness()
+				if refused := raise(lookID, run.fix.Version); refused == nil || refused.Code != "changed" {
+					fail("look %d's fix, a look changed since: %+v", run.look, refused)
+				}
+				if after := a.Brightness(); after.Master != before.Master || !maps.Equal(after.Zones, before.Zones) {
+					fail("look %d's refused fix changed the dimmers", run.look)
+				}
+				// Before a sample of the house as it is now, nothing is
+				// promised.
+				h2, paths2 := u.houseDetail()
+				if w2, ok := u.whyLookIn(g, h2, paths2, lookID); ok && w2.Steps[1].Fix != nil {
+					if f := w2.Steps[1].Fix; len(f.promise.IDs("lit")) > 0 || len(f.promise.IDs("dark")) > 0 {
+						fail("look %d: promised before a sample of the changed house: %q", run.look, f.Also)
 					}
 				}
+				// Sampled again, at later instants (looks fading out still
+				// fade).
+				times2 := []time.Time{times[0].Add(1500 * time.Millisecond), times[1].Add(1500 * time.Millisecond)}
+				for _, when := range times2 {
+					seq++
+					r.frame(t, seq, when, true)
+					seq++
+					r.frame(t, seq, when.Add(25*time.Millisecond), false)
+				}
+				h2, paths2 = u.houseDetail()
+				w2, ok := u.whyLookIn(g, h2, paths2, lookID)
+				if !ok || w2.Steps[1].Fix == nil || w2.Steps[1].Fix.Command != "dimmer.raise" {
+					fixesRun++
+					continue
+				}
+				f2 := w2.Steps[1].Fix
+				if refused := raise(lookID, f2.Version); refused != nil {
+					fail("look %d's fix asked for again: %+v", run.look, refused)
+				}
+				check(f2.promise, times2, nil)
+				changedRun++
+			} else {
+				if refused := raise(lookID, run.fix.Version); refused != nil {
+					fail("look %d's fix: %+v", run.look, refused)
+				}
+				check(run.fix.promise, times, run.after)
 			}
 			fixesRun++
 		}
 	}
-	t.Logf("%d stacks, %d fixes run, %d sampled instants of them compared", len(cases), fixesRun, samplesRun)
+	t.Logf("%d stacks, %d fixes run (%d after a look changed), %d sampled instants of them compared", len(cases), fixesRun, changedRun, samplesRun)
 }
 
 // With the site's dithering and power limit, every lit claim is the fakes'
@@ -891,7 +963,7 @@ func TestLitIsWhatTheFakesShow(t *testing.T) {
 			}
 		}
 		var sent [][][]byte
-		for k := range measureWindow {
+		for k := range claim.WindowSize {
 			at := start.Add(time.Duration(k+1) * 500 * time.Millisecond)
 			seq++
 			sent = append(sent, r.frame(t, seq, at, true))
@@ -918,7 +990,7 @@ func TestLitIsWhatTheFakesShow(t *testing.T) {
 		if len(c.looks) == 2 {
 			// The base changes nothing the RGB controller is sent: it lights
 			// nothing.
-			if base := paths[1]; slices.Contains(base.at, atNothing) {
+			if base := paths[1]; slices.Contains(base.rec.Ats(), atNothing) {
 				t.Errorf("case %d: the white base under the white LED reads as lighting", ci)
 			}
 		}
@@ -943,4 +1015,18 @@ func setLevels(t *testing.T, a *app.App, master float64, zones map[string]float6
 			t.Fatal(err)
 		}
 	}
+}
+
+// showingOf is the oracle's showing for a look of lights lights, covered
+// of them hidden.
+func showingOf(lights, covered int) string {
+	switch {
+	case lights == 0:
+		return "none"
+	case covered == 0:
+		return "all"
+	case covered >= lights:
+		return "hidden"
+	}
+	return "part"
 }

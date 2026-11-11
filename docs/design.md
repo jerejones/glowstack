@@ -2295,7 +2295,10 @@ look's own", which removes the look's own value.
   keeps the amount. The row chosen is the person's while the list is open.
 - **More settings** edits a look that is on: changes go to the house as
   they are made, and the whole visit, the screens it opens included, is
-  one step for Undo. A slider's range stays put while it is dragged. A
+  one step for Undo. A control shows what the house has, except while the
+  person is moving it: when they let go, or the move is cancelled or
+  refused, it shows the house again, and a change made elsewhere shows as
+  it comes. A slider's range stays put while it is dragged. A
   setting that decides when random things happen (a sparkle's fade, how
   often a firework bursts) goes to the house when the finger lifts. A
   length in lights is in the look's own lights, as the renderer counts

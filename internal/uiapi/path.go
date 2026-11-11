@@ -5,7 +5,9 @@
 package uiapi
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -48,14 +50,18 @@ type pathHouse struct {
 	master float64
 	zones  []zoneAt // the zones at 0%
 	strips []StripState
-	// sample is the newest sample of what was sent (measure.go); nil when
-	// there is none yet. powerDark marks the lights no sample of the window
-	// sent lit and some sample shows the power limit made black.
-	sample    *measureSample
+	// win is the record's window of samples (claim); use are the samples
+	// it reads: those that drew the stack as it is, else the newest.
+	// powerDark marks the lights no sample of use sent lit and some sample
+	// shows the power limit made black.
+	win       claim.Window
+	use       claim.Window
 	powerDark []bool
-	// use are the samples the window reads: those that drew the stack as
-	// it is, else the newest.
-	use      measureWin
+	// ver is the house's version when the reading began; levels and now
+	// its dimmers and stack (top first), read after it.
+	ver      app.HouseVersion
+	levels   app.Brightness
+	now      []stack.Layer
 	practice bool
 	verdicts []stripVerdict // per strip, worked out when first asked
 	// looks are the looks on the house as the light path reads them, top
@@ -71,7 +77,11 @@ type zoneAt struct {
 // pathNow reads the house for the light path.
 func (u *ui) pathNow(g *genData) *pathHouse {
 	h := &pathHouse{u: u, v: g.view, site: g.site, x: g.lights, practice: u.practice}
+	// The version first: everything read after it is of that version or
+	// later, and a promise checks it again when done.
+	h.ver = u.app.HouseVersion()
 	b := u.app.Brightness()
+	h.levels, h.now = b, u.app.Stack.List()
 	h.master = b.Master
 	for _, z := range g.view.Config.Zones {
 		if lvl, ok := b.Zones[z.ID]; ok && lvl == 0 {
@@ -79,29 +89,27 @@ func (u *ui) pathNow(g *genData) *pathHouse {
 		}
 	}
 	h.strips = u.strips().Strips
-	if win := u.measured.window(g.view.Gen); len(win) > 0 {
-		h.sample = win[0]
-		use := win.exact(u.app.Stack.List())
+	h.win = u.measured.Window(g.view.Gen)
+	if n := h.win.Newest(); n != nil {
+		use := h.win.Exact(h.now)
 		if len(use) == 0 {
-			use = win[:1]
+			use = claim.Window{n}
 		}
-		// Per light over the window: lit if some sample sent it lit;
-		// otherwise stopped by the power limit if some sample shows the
-		// limit made it black.
+		// Per light over the window: stopped by the power limit if no
+		// sample sent it lit and some sample shows the limit made it black.
 		h.use = use
-		h.powerDark = u.measured.powerDarkOf(use)
+		h.powerDark = u.measured.PowerDark(use)
 	}
 	return h
 }
 
-// What stops a light at the look's step.
+// What stops a light at the look's step (the record's, claim.At…).
 const (
-	atNothing uint8 = iota
-	atCovered
-	atNoLight
-	atNoLook
-	// atUnmeasured: no sample has measured the look as it is now.
-	atUnmeasured
+	atNothing    = claim.AtLit
+	atCovered    = claim.AtCovered
+	atNoLight    = claim.AtNoLight
+	atNoLook     = claim.AtNoLook
+	atUnmeasured = claim.AtUnmeasured
 )
 
 var lookCauses = [...]string{atCovered: "covered", atNoLight: "no_light", atNoLook: "no_look", atUnmeasured: ""}
@@ -298,28 +306,57 @@ func (h *pathHouse) walk(in pathInput, quick bool) pathResult {
 	return r
 }
 
-// darkStrips are the strips with lights here none of which shows or may
-// show, in the site document's order: known to be dark.
-func (h *pathHouse) darkStrips(r pathResult) []string {
-	out := []string{}
-	for i, s := range h.site.Strips {
-		if n := r.stripSeen[int32(i)]; n > 0 && r.stripLit[int32(i)] == 0 && r.stripUnknown[int32(i)] == 0 {
-			out = append(out, s.ID)
+// stripsOf are the strips with lights here that the record has all dark
+// (dark), and those none of whose lights it has lit and some of which are
+// not known (unknown), in the site document's order.
+func (h *pathHouse) stripsOf(walked []int32, l claim.Lights) (dark, unknown []string) {
+	type count struct{ dark, unknown, n int32 }
+	per := make([]count, len(h.site.Strips))
+	for k, p := range walked {
+		s := h.stripOf(p)
+		if s < 0 {
+			continue
+		}
+		c := &per[s]
+		c.n++
+		switch {
+		case l.DarkAt(k):
+			c.dark++
+		case !l.LitAt(k):
+			c.unknown++
 		}
 	}
-	return out
+	dark, unknown = []string{}, []string{}
+	for i, c := range per {
+		switch {
+		case c.n == 0:
+		case c.dark == c.n:
+			dark = append(dark, h.site.Strips[i].ID)
+		case c.unknown > 0 && c.dark+c.unknown == c.n:
+			unknown = append(unknown, h.site.Strips[i].ID)
+		}
+	}
+	return dark, unknown
 }
 
-// unknownStrips are the strips with lights here none of which is known to
-// show and some of which may: what they show is not known.
-func (h *pathHouse) unknownStrips(r pathResult) []string {
-	out := []string{}
-	for i, s := range h.site.Strips {
-		if n := r.stripSeen[int32(i)]; n > 0 && r.stripLit[int32(i)] == 0 && r.stripUnknown[int32(i)] > 0 {
-			out = append(out, s.ID)
-		}
+// reasonOf is why what light p shows is not known, from its strip: its
+// controller not answering or not sent to, or the strip not working; 0
+// when it is known.
+func (h *pathHouse) reasonOf(p int32) claim.Reason {
+	s := h.stripOf(p)
+	if s < 0 {
+		return 0
 	}
-	return out
+	v := h.verdict(s)
+	switch {
+	case v.ctl == "not_answering":
+		return claim.NotAnswering
+	case v.ctl == "not_sent":
+		return claim.NotSent
+	case v.cond != "":
+		return claim.StripNotWorking
+	}
+	return 0
 }
 
 // firstCause is the first step that stops any light, and its commonest
@@ -343,57 +380,46 @@ func (r pathResult) firstCause() (step, cause string) {
 type lookPath struct {
 	id, name, place string
 	lights          []int32
-	// at is, per light, what the measurement says stops it at the look's
-	// step (measure.go): atNothing where the look lit it in some sample of
-	// the window, atCovered where a look above hid it in every sample,
-	// atNoLight where it sent no light there.
-	at []uint8
-	// measured is false while no sample has measured the look as it is.
-	measured bool
-	// darkens is how many of its dark lights it made dark (lookMeasure).
-	darkens    int
+	// rec is the record's entry for the look (claim.LookRecord): per
+	// light, whether it lit it, a look above hid it, or it sent no light.
+	rec        claim.LookRecord
 	hiddenBy   []string // names of the looks above that hide it, top first
 	brightness float64
 	strength   float64 // its See-through amount (the engine's opacity)
 }
 
-// noLight says, in words, why a look the measurement found dark there
-// sent no light: "is at 0%" (its brightness), "is applied at 0%" (its
-// strength), else "sends no light here". The words follow the measurement
-// and never decide it.
-func (l lookPath) noLight() string {
-	switch {
-	case l.brightness <= 0:
-		return "is at 0%"
-	case l.strength <= 0:
-		return "is applied at 0%"
-	}
-	if l.darkens > 0 {
-		return "darkens these lights"
-	}
-	return "sends no light here"
-}
+// measured reports whether a sample has measured the look as it is.
+func (l lookPath) measured() bool { return l.rec.OK() }
+
+// noLight says, in words, why a look the record found dark there sent no
+// light (claim.NoLightShort).
+func (l lookPath) noLight() string { return claim.NoLightShort(l.rec, l.brightness, l.strength) }
 
 // input is the look step's input for a look on the house.
 func (l lookPath) input() pathInput {
-	if !l.measured {
+	if !l.measured() {
 		return pathInput{lights: l.lights, all: atUnmeasured}
 	}
-	return pathInput{lights: l.lights, at: l.at}
+	return pathInput{lights: l.lights, at: l.rec.Ats()}
 }
+
+// lit is the record's claim of what the look lit.
+func (h *pathHouse) lit(l lookPath) claim.Lights { return claim.Measured(l.rec, h.ver, h.reasonOf) }
 
 // notShowing is a look's amber line: set when none of its lights is known
 // to show. A look not measured yet has none.
 func (h *pathHouse) notShowing(l lookPath) *NotShowing {
-	if len(l.lights) == 0 || !l.measured {
+	if len(l.lights) == 0 || !l.measured() {
 		return nil
 	}
-	if !slices.Contains(l.at, atNothing) && !slices.Contains(l.at, atNoLight) && !h.anyStripUnknown() {
+	if l.rec.Covered() == l.rec.Len() && !h.anyStripUnknown() {
 		// Hidden everywhere, and every controller's lights are known: the
 		// look's own step is the first cause.
-		return &NotShowing{Step: stepLook, Cause: "covered", Text: "hidden under " + joinAnd(l.hiddenBy)}
+		return &NotShowing{Step: stepLook, Cause: "covered", Text: claim.CoveredShort(l.rec, joinAnd(l.hiddenBy))}
 	}
-	if r := h.walk(l.input(), true); r.lit > 0 {
+	// Until a sample of the house as it is, nothing is said (never that
+	// it is dark).
+	if lit := h.lit(l); !lit.Known() || lit.Lit() > 0 {
 		return nil
 	}
 	r := h.walk(l.input(), false)
@@ -405,21 +431,25 @@ func (h *pathHouse) notShowing(l lookPath) *NotShowing {
 		if r.causes[stepControllers]["not_answering"] == 0 {
 			cause = "not_sent"
 		}
+		why := claim.NotAnswering
+		if cause == "not_sent" {
+			why = claim.NotSent
+		}
 		return &NotShowing{Step: stepControllers, Cause: cause, Text: h.controllerList(r, cause) + " " +
-			claim.NotSentTo(cause)}
+			claim.NotSentTo(why)}
 	}
 	// Otherwise the first cause names it: a strip not working says so
 	// ("isn't wired yet"), never that the light is dark.
 	step, cause := r.firstCause()
-	return &NotShowing{Step: step, Cause: cause, Text: h.shortText(l, r, step, cause)}
+	return &NotShowing{Step: step, Cause: cause, Text: h.shortText(l, r, step, cause, l.lights)}
 }
 
 // shortText is the amber line for the first cause: what follows "Not
 // showing: " on a card.
-func (h *pathHouse) shortText(l lookPath, r pathResult, step, cause string) string {
+func (h *pathHouse) shortText(l lookPath, r pathResult, step, cause string, lights []int32) string {
 	switch cause {
 	case "covered":
-		return "hidden under " + joinAnd(l.hiddenBy)
+		return claim.CoveredShort(l.rec, joinAnd(l.hiddenBy))
 	case "no_light":
 		return l.name + " " + l.noLight()
 	case "house_dimmer":
@@ -427,7 +457,9 @@ func (h *pathHouse) shortText(l lookPath, r pathResult, step, cause string) stri
 	case "zone_dimmer":
 		return h.zoneList(r) + " " + isAre(len(r.zonesDark)) + " at 0%"
 	case "power":
-		return claim.LimitBlack
+		if t := h.power(lights).Short(); t != "" {
+			return t
+		}
 	case "not_answering":
 		return h.controllerList(r, cause) + " " + map[bool]string{true: "isn't", false: "aren't"}[h.count(r, cause) == 1] + " answering"
 	case "not_sent":
@@ -520,7 +552,7 @@ func capFirst(s string) string {
 // steps lays out the six steps from a walk. raiseFor is the look to raise
 // the dimmers for ("" for none) and lookStep the look step as the caller
 // words it.
-func (h *pathHouse) steps(r pathResult, walked []int32, lookStep WhyStep, lookID, lookName string, brightness float64, raiseLights []int32) []WhyStep {
+func (h *pathHouse) steps(r pathResult, walked []int32, lit claim.Lights, lookStep WhyStep, lookID, lookName string, brightness float64, raiseLights []int32) []WhyStep {
 	lights := len(walked)
 	out := []WhyStep{lookStep}
 	// Dimmers.
@@ -552,13 +584,13 @@ func (h *pathHouse) steps(r pathResult, walked []int32, lookStep WhyStep, lookID
 	// of WP2, M2). Without a record it is not known; it never says the
 	// limit is not holding them back for want of a figure.
 	p := WhyStep{Step: stepPower, Status: "fine", Title: "Power", Lights: r.stopped[stepPower]}
-	pw := h.power(walked, r.stopped[stepPower])
+	pw := h.power(walked)
 	p.Text = pw.Text()
 	if p.Lights > 0 {
 		p.Status, p.Cause = "blocking", "power"
-		p.Title = pw.Title()
+		p.Title = cmp.Or(pw.Title(), p.Title)
 		p.Fix = &WhyFix{Text: "Turn down other looks on the same power supply, or raise its limit in the config files.", AlsoLooks: []LookRef{}}
-	} else if figs := h.u.power.figures(h.v, h.site); figs != nil && lookID != "" && h.sample != nil {
+	} else if figs := h.u.power.figures(h.v, h.site); figs != nil && lookID != "" && len(h.use) > 0 {
 		// E3b's line, when it has one for the look: the brightness the
 		// house is sent, from the same sample.
 		if f, ok := figs.looks[lookID]; ok && f.held != nil {
@@ -636,9 +668,8 @@ func (h *pathHouse) steps(r pathResult, walked []int32, lookStep WhyStep, lookID
 	// What the measurement and the strips' state say: lit, dark, or not
 	// known (a controller that does not answer, or is not sent to, keeps
 	// whatever it last showed; a look not measured yet).
-	hs := WhyStep{Step: stepHouse, Status: "fine", Title: "The house", Lights: lights - r.lit - r.unknown}
-	dark := h.darkStrips(r)
-	ev := h.evidence()
+	hs := WhyStep{Step: stepHouse, Status: "fine", Title: "The house", Lights: lit.Dark()}
+	dark, _ := h.stripsOf(walked, lit)
 	why := claim.NoSample
 	switch {
 	case r.stopped[stepControllers] > 0:
@@ -649,13 +680,12 @@ func (h *pathHouse) steps(r pathResult, walked []int32, lookStep WhyStep, lookID
 	case r.stopped[stepStrips] > 0:
 		why = claim.StripNotWorking
 	}
-	lit := ev.Lit(r.lit, r.unknown, lights)
 	hs.Text = claim.House(lit, len(r.stripSeen), len(dark), why)
 	switch {
 	case lights == 0:
 		hs.Status = "not_applicable"
-	case r.lit == lights && ev.Known():
-	case r.lit == 0 && r.unknown == lights || !ev.Known():
+	case lit.Known() && lit.Lit() == lights:
+	case !lit.Known() || lit.Lit() == 0 && lit.NotKnown() == lights:
 		hs.Status, hs.Cause = "blocking", "unknown"
 	default:
 		hs.Status, hs.Cause = "blocking", "dark"
@@ -747,21 +777,14 @@ func (h *pathHouse) raiseFix(lights []int32, lookID, lookName string) *WhyFix {
 		}
 		return false
 	}
-	darkNow := func(p int32) bool {
-		if h.master == 0 {
-			return true
-		}
-		for _, z := range h.zones {
-			if _, in := slices.BinarySearch(z.lights, p); in {
-				return true
-			}
-		}
-		return false
-	}
-	// What the command sets: its changes, on a copy of the dimmers' levels,
-	// every other dimmer as it is; the promise is the output path run on
-	// copies with exactly that (promise.go).
-	master, zones := h.master, map[string]float64{}
+	darkNow := h.dimmedOff
+	// The promise (review 6 of WP2, M1): worked out for the house at the
+	// version this reading began at, from its stack and dimmers then, with
+	// the command's changes, on copies made for that version and the
+	// samples that drew that very stack (claim.Simulated). If the house
+	// moves while it is worked out, nothing is promised. The fix carries
+	// the version, and the command refuses if the house has moved since.
+	master, zones := h.levels.Master, maps.Clone(h.levels.Zones)
 	for _, ch := range rs.changes {
 		if ch.Zone == "" {
 			master = ch.Level
@@ -769,84 +792,86 @@ func (h *pathHouse) raiseFix(lights []int32, lookID, lookName string) *WhyFix {
 			zones[ch.Zone] = ch.Level
 		}
 	}
-	sims := newPromiseSims(h.u.app, h.use, master, zones)
-	reasonOf := func(p int32) claim.Reason {
-		s := h.stripOf(p)
-		if s < 0 {
-			return 0
-		}
-		v := h.verdict(s)
-		switch {
-		case v.ctl == "not_answering":
-			return claim.NotAnswering
-		case v.ctl == "not_sent":
-			return claim.NotSent
-		case v.cond != "":
-			return claim.StripNotWorking
-		}
-		return 0
+	type named struct {
+		id, name string
+		layer    *stack.Layer
+		pix      []int32
 	}
-	promise := claim.Simulated(app.SentFrames{}).Promise()
-	if len(sims.use) > 0 {
-		promise = claim.Simulated(sims.full[0]).Promise()
+	var looks []named
+	for i, id := range append([]string{lookID}, ids(rs.also)...) {
+		n := named{id: id, name: lookName}
+		if i > 0 {
+			l := rs.also[i-1]
+			n.name, n.layer = h.u.app.LookName(l), &l
+		}
+		if sl, ok := h.u.app.Stack.Get(id); ok {
+			if pix, err := h.v.Engine.Pixels(&sl); err == nil {
+				// The lights the raise affects: a dimmer keeps them dark
+				// now, and none will after.
+				n.pix = slices.DeleteFunc(slices.Clone(pix), func(p int32) bool { return !darkNow(p) || darkAfter(p) })
+			}
+		}
+		looks = append(looks, n)
 	}
-	add := func(id, name string, l *stack.Layer) {
-		sl, ok := h.u.app.Stack.Get(id)
-		if !ok {
-			promise.Add(id, name, false, claim.NoSample)
-			return
-		}
-		pix, err := h.v.Engine.Pixels(&sl)
-		if err != nil {
-			promise.Add(id, name, false, claim.NoSample)
-			return
-		}
-		// The lights the raise affects: a dimmer keeps them dark now, and
-		// none will after.
-		pix = slices.DeleteFunc(slices.Clone(pix), func(p int32) bool { return !darkNow(p) || darkAfter(p) })
-		ev, lit, reason := sims.lights(id, pix, reasonOf)
-		if !ev.Known() {
-			reason = ev.Reason()
-		}
-		promise.Add(id, name, lit, reason)
-		if lit && l != nil {
-			f.AlsoLooks = append(f.AlsoLooks, LookRef{ID: l.ID, Name: name, Place: h.u.app.PlaceName(*l)})
+	promise := claim.Simulated(h.u.app.NewSim(h.ver), h.win, h.now, master, zones)
+	if h.u.app.HouseVersion() != h.ver {
+		promise = claim.NoPromise(claim.Changed)
+	}
+	for _, n := range looks {
+		promise.Look(n.id, n.name, n.pix, h.reasonOf)
+	}
+	if h.u.app.HouseVersion() != h.ver {
+		promise = claim.NoPromise(claim.Changed)
+		for _, n := range looks {
+			promise.Look(n.id, n.name, n.pix, h.reasonOf)
 		}
 	}
-	add(lookID, lookName, nil)
-	for _, l := range rs.also {
-		add(l.ID, h.u.app.LookName(l), &l)
+	for _, n := range looks[1:] {
+		if slices.Contains(promise.IDs("lit"), n.id) {
+			f.AlsoLooks = append(f.AlsoLooks, LookRef{ID: n.id, Name: n.name, Place: h.u.app.PlaceName(*n.layer)})
+		}
 	}
-	f.promise, f.sims = promise, sims
-	says := []string{promise.Text(parts, lookName)}
-	f.Also = strings.Join(says, " ")
+	f.Version = h.ver.String()
+	f.promise = promise
+	f.Also = promise.Text(parts, lookName)
 	return f
 }
 
-// evidence is the record the light path reads: the newest sample's
-// capture, or unknown without one.
-func (h *pathHouse) evidence() claim.Evidence {
-	if h.sample == nil {
-		return claim.Unknown(claim.NoSample)
+func ids(ls []stack.Layer) []string {
+	out := make([]string, len(ls))
+	for i, l := range ls {
+		out[i] = l.ID
 	}
-	return claim.Measured(h.sample.snap.capture)
+	return out
 }
 
-// power is the record's claim on what the power limit did to lights: how
-// many it made black (black, from the walk) and how many it held back at
-// all, a scale below 1 in the newest sample's capture.
-func (h *pathHouse) power(lights []int32, black int) claim.Power {
-	if h.sample == nil || h.sample.snap.capture == nil {
-		return claim.Unknown(claim.NoSample).Power(0, 0, len(lights))
-	}
-	c := h.sample.snap.capture
-	held := 0
+// power is the record's claim on what the power limit did to lights
+// (claim.MeasuredPower): those not under a dimmer at 0%, which the
+// dimmers' step stops first.
+func (h *pathHouse) power(lights []int32) claim.Power {
+	var on []int32
 	for _, p := range lights {
-		if c.Sent(p) != nil && c.Held(p) {
-			held++
+		if !h.dimmedOff(p) {
+			on = append(on, p)
 		}
 	}
-	return claim.Measured(c).Power(black, held, len(lights))
+	if len(h.use) == 0 {
+		return claim.UnknownPower(claim.NoSample, len(on))
+	}
+	return claim.MeasuredPower(h.use, h.ver, on)
+}
+
+// dimmedOff reports whether a dimmer at 0% is on light p.
+func (h *pathHouse) dimmedOff(p int32) bool {
+	if h.master == 0 {
+		return true
+	}
+	for _, z := range h.zones {
+		if _, in := slices.BinarySearch(z.lights, p); in {
+			return true
+		}
+	}
+	return false
 }
 
 // anyStripUnknown reports whether some strip's lights are not known (its

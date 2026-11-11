@@ -5,6 +5,7 @@
 package uiapi
 
 import (
+	"github.com/jerejones/glowstack/internal/uiapi/claim"
 	"slices"
 	"strings"
 	"testing"
@@ -14,12 +15,12 @@ import (
 	"github.com/jerejones/glowstack/internal/stack"
 )
 
-// samples takes measureWindow samples through the rig's frames and returns
+// samples takes claim.WindowSize samples through the rig's frames and returns
 // what each light was sent in each.
 func (r *agreeRig) samples(t *testing.T, seq *uint64, start time.Time) [][][]byte {
 	t.Helper()
 	var sent [][][]byte
-	for k := range measureWindow {
+	for k := range claim.WindowSize {
 		at := start.Add(time.Duration(k+1) * 500 * time.Millisecond)
 		*seq++
 		sent = append(sent, r.frame(t, *seq, at, true))
