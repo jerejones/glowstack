@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CONFIRM_MS, NOT_SENT, applied, createCommands, newest, randomID, type Outcome } from './commands.ts';
+import { CONFIRM_MS, NOT_SENT, SEQ_KEY, applied, createCommands, newest, randomID, type Outcome } from './commands.ts';
 import type { Freshness } from './types.gen.ts';
 
 interface Post {
@@ -16,14 +16,16 @@ interface Post {
 }
 
 /** A stand-in server and clock: each POST waits until the test answers it. */
-function rig(stamp: () => Freshness | null = () => ({ n: 4, at: 1200, ago: 30 })) {
+function rig(stamp: () => Freshness | null = () => ({ n: 4, at: 1200, ago: 30 }), stored = new Map<string, string>()) {
   const posts: Post[] = [];
   const timers: { fn: () => void; ms: number; done: boolean }[] = [];
   let ids = 0;
+  const now = { boot: 'B1' };
   const cmds = createCommands({
+    storage: { getItem: (k) => stored.get(k) ?? null, setItem: (k, v) => void stored.set(k, v) },
     base: 'http://h/p/api/ui/v1/',
     stamp,
-    session: () => ({ session: 'S1', epoch: 3, boot: 'B1' }),
+    session: () => ({ session: 'S1', epoch: 3, boot: now.boot }),
     newID: () => 'id' + ++ids,
     fetch: (url, init) =>
       new Promise((ok, fail) => {
@@ -55,7 +57,7 @@ function rig(stamp: () => Freshness | null = () => ({ n: 4, at: 1200, ago: 30 })
     assert.ok(t, `timer ${i} was set`);
     return t;
   };
-  return { cmds, posts, post, timer, fire };
+  return { cmds, posts, post, timer, fire, now, stored };
 }
 
 const flush = () => new Promise((ok) => setTimeout(ok, 0));
@@ -158,4 +160,49 @@ test('ids are random hex', () => {
   const a = randomID();
   assert.match(a, /^[0-9a-f]{32}$/);
   assert.notEqual(a, randomID());
+});
+
+test('the seq goes on across a reload of the tab: it is kept with the session', () => {
+  const stored = new Map<string, string>();
+  const a = rig(undefined, stored);
+  a.cmds.send('dimmer.set', { zone: '', level: 1 });
+  a.cmds.send('dimmer.set', { zone: '', level: 1 });
+  assert.equal(stored.get(SEQ_KEY), '2');
+  const b = rig(undefined, stored); // the page loaded again
+  b.cmds.send('dimmer.set', { zone: '', level: 0 });
+  assert.equal(b.post(0).body.seq, 3);
+});
+
+test('restarted: the server\'s refusal, a restart with no answer yet, and an id from before', async () => {
+  const r = rig();
+  r.cmds.booted('B1');
+  const a = r.cmds.send('quick_light', { place: 'porch', color: 'white' });
+  r.post(0).answer(409, { error: { code: 'restarted', text: 'Glowstack restarted since that was sent.' } });
+  assert.deepEqual(await a.outcome, { kind: 'restarted' });
+
+  const done = r.cmds.send('dimmer.set', { zone: '', level: 0.5 });
+  r.post(1).answer(200, { v: 3, text: '', ids: [''], undo: 'Set the whole house back to 100%' });
+  await done.outcome;
+  const pending = r.cmds.send('dimmer.set', { zone: '', level: 0.2 });
+  assert.equal(r.cmds.booted('B1'), null, 'the same boot is no restart');
+  r.now.boot = 'B2';
+  assert.deepEqual(r.cmds.booted('B2'), { hadUndo: true, hadPending: true });
+  assert.deepEqual(await pending.outcome, { kind: 'restarted' });
+  // "Try again" with the old id sends nothing; a new press is a new command.
+  const again = r.cmds.send('dimmer.set', { zone: '', level: 0.2 }, { id: pending.id });
+  assert.deepEqual(await again.outcome, { kind: 'restarted' });
+  assert.equal(r.posts.length, 3);
+  r.cmds.send('dimmer.set', { zone: '', level: 0.2 });
+  assert.equal(r.post(3).body.boot, 'B2');
+  assert.deepEqual(r.cmds.booted('B3'), { hadUndo: false, hadPending: true });
+});
+
+test('an unconfirmed command is still unanswered at a restart', async () => {
+  const r = rig();
+  r.cmds.booted('B1');
+  const s = r.cmds.send('dimmer.set', { zone: '', level: 0.2 });
+  r.fire();
+  assert.deepEqual(await s.outcome, { kind: 'unconfirmed' });
+  r.now.boot = 'B2';
+  assert.deepEqual(r.cmds.booted('B2'), { hadUndo: false, hadPending: true });
 });

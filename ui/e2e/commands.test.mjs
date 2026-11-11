@@ -130,3 +130,70 @@ test('no answer in 5 s is "couldn\'t confirm", and the page never sends it again
     await o.close();
   }
 });
+
+test('a reloaded screen keeps its session and its order: a new press is done, not skipped', { skip }, async () => {
+  await setMaster(1);
+  const o = await open();
+  try {
+    for (const level of [0.8, 0.6]) assert.equal((await send(o.page, 'dimmer.set', { zone: '', level })).kind, 'done');
+    const before = await o.page.evaluate(() => ({ session: window.glowstack.session(), epoch: window.glowstack.epoch() }));
+    await o.page.reload({ waitUntil: 'load' });
+    await live(o.page);
+    const after = await o.page.evaluate(() => ({ session: window.glowstack.session(), epoch: window.glowstack.epoch() }));
+    assert.equal(after.session, before.session, 'the same session');
+    assert.ok(after.epoch > before.epoch);
+    const out = await send(o.page, 'dimmer.set', { zone: '', level: 0 });
+    assert.equal(out.kind, 'done', JSON.stringify(out));
+    assert.ok(!out.reply.skipped, 'not taken for an older value');
+    assert.equal(await master(), 0);
+  } finally {
+    await o.close();
+  }
+});
+
+test('the server killed between applying a change and replying: restarted, no Try again, the screen shows what is on', { skip }, async () => {
+  let g = await startGlowstack();
+  const first = g;
+  const px = await proxy(g.url, '/prefix');
+  const ctx = await browser.newContext(VIEWPORTS[0]);
+  let posts = 0;
+  let kill = true;
+  await ctx.route(/\/api\/ui\/v1\/do\//, async (route) => {
+    posts++;
+    if (!kill) return route.continue();
+    kill = false;
+    await route.fetch(); // applied, and answered to the proxy...
+    await g.kill(); // ...but the server dies before the page hears it
+    await route.abort('connectionreset');
+  });
+  try {
+    const page = await ctx.newPage();
+    await page.goto(px.url + '/prefix/v2/', { waitUntil: 'load' });
+    await live(page);
+    const lost = await send(page, 'quick_light', { place: 'porch', color: 'white' }, { id: 'e2e-killed' });
+    assert.equal(lost.kind, 'unconfirmed', JSON.stringify(lost));
+    g = await startGlowstack(undefined, { data: first.data, addr: new URL(first.url).host });
+    await live(page, 30_000);
+    await page.waitForFunction(() => window.glowstack.restart() !== null, null, { timeout: 10_000 });
+    const left = await page.evaluate(() => window.glowstack.restart());
+    assert.equal(left.hadPending, true, 'it says the server restarted before it answered');
+    // "Try again" is gone: the old id is never sent again.
+    const sent = posts;
+    const again = await send(page, 'quick_light', { place: 'porch', color: 'white' }, { id: 'e2e-killed' });
+    assert.equal(again.kind, 'restarted');
+    assert.equal(posts, sent, 'nothing sent');
+    // The screen shows what is on now: its house is the server's.
+    const server = (await (await fetch(g.url + '/api/v1/layers')).json()).layers.map((l) => l.id).sort();
+    await page.waitForFunction((ids) => {
+      return JSON.stringify(window.glowstack.house()) === JSON.stringify(ids);
+    }, server, { timeout: 5000 });
+    // A new press is a new command, done under the new boot.
+    const fresh = await send(page, 'quick_light', { place: 'porch', color: 'dark' });
+    assert.equal(fresh.kind, 'done', JSON.stringify(fresh));
+  } finally {
+    await ctx.close();
+    await px.close();
+    await g.stop();
+    await first.stop();
+  }
+});
