@@ -482,9 +482,18 @@ func looksRestore(x *run, a any) (CommandReply, *ErrorDetail) {
 // back as it was, newest first. When someone else changed one since, it
 // asks first (needs_confirm), as undo does on the house. Looks on the
 // house keep showing what they show.
-func libraryUndo(x *run, _ any) (CommandReply, *ErrorDetail) {
+func libraryUndo(x *run, a any) (CommandReply, *ErrorDetail) {
 	x.noUndo = true
 	step := x.s.lastStep()
+	// The step the screen showed, as undo on the house judges it
+	// (decision 19).
+	switch want := a.(*Undo).Step; {
+	case want == "":
+		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "Undo must say which step it means (step: the undo_step this screen was showing)."}
+	case step.id != want:
+		return CommandReply{}, &ErrorDetail{Code: "changed", Text: "What Undo would take back changed before your press arrived, so nothing was undone.",
+			Fix: "Check what Undo says now."}
+	}
 	text := x.u.stepText(step)
 	var conflicts []string
 	for _, it := range step.items {

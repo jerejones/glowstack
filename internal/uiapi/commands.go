@@ -70,7 +70,7 @@ func init() {
 		"quick_light":     {args: func() any { return &QuickLight{} }, run: quickLight},
 		"dimmer.set":      {args: func() any { return &DimmerSet{} }, run: dimmerSet},
 		"dimmer.raise":    {args: func() any { return &DimmerRaise{} }, run: dimmerRaise},
-		"undo":            {args: func() any { return &struct{}{} }, run: undoRun, screen: true},
+		"undo":            {args: func() any { return &Undo{} }, run: undoRun, screen: true},
 		"conflict.settle": {args: func() any { return &ConflictSettle{} }, run: conflictSettle, screen: true},
 		"tryon.start":     {args: func() any { return &TryOnLookSet{} }, run: tryOnStart, screen: true},
 		"tryon.add":       {args: func() any { return &TryOnLookSet{} }, run: tryOnAdd, screen: true},
@@ -320,9 +320,9 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 				steps = x.after(steps)
 			}
 			if !x.noUndo {
-				steps = addStep(&u.marks, x.mine, steps, x.group, x.undo)
+				steps = u.addStep(x.mine, steps, x.group, x.undo)
 			}
-			out.Undo = u.stepsText(steps)
+			out.Undo, out.UndoStep = u.stepsText(steps)
 		}
 		if out.IDs == nil {
 			out.IDs = []string{}

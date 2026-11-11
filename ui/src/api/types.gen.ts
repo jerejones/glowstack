@@ -113,6 +113,7 @@ export interface CommandReply {
   ids: string[] | null;
   skipped?: boolean;
   undo: string | null;
+  undo_step: string | null;
   raised?: RaisedDimmer[];
   also?: LookRef[];
   item?: string;
@@ -147,6 +148,10 @@ export interface QuickLight {
 export interface ConflictSettle {
   look: string;
   keep: 'theirs' | 'mine';
+}
+
+export interface Undo {
+  step: string;
 }
 
 export interface DimmerRaise {
@@ -456,6 +461,7 @@ export interface Power {
 export interface Mine {
   tryon: TryOn | null;
   undo: string | null;
+  undo_step: string | null;
   conflict: Conflict | null;
 }
 

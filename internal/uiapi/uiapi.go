@@ -172,8 +172,9 @@ type ui struct {
 	// tries draws the try-ons that are watched (tryfeed.go).
 	tries *tryFeeds
 	// lib is what the app keeps about its library (library.go).
-	lib   *library
-	marks marks // the undo steps' marks (marks.go)
+	lib     *library
+	marks   marks         // the undo steps' marks (marks.go)
+	stepIDs atomic.Uint64 // the last undo step id given (decision 19)
 }
 
 func (u *ui) register(s *httpserver.Server) {

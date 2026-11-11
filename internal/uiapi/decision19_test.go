@@ -105,3 +105,25 @@ func TestALookLeavingTheHouseChangesTheTryOnsVersion(t *testing.T) {
 	}
 	sc.do("tryon.put_on", "", map[string]any{"expect": v}).refused(t, "changed")
 }
+
+// mine.undo_step names the step Undo would take back, and a library
+// step's undo naming another is refused as changed (decision 19).
+func TestLibraryUndoNamesTheStepItShowed(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	sc := r.screen("")
+	first := sc.do("looks.favorite", "", map[string]any{"look": "glitter", "favorite": true}).must(t)
+	m := sc.mineAt(first.V, "the step shown", func(m *Mine) bool { return m.UndoStep != nil })
+	if first.UndoStep == nil || *m.UndoStep != *first.UndoStep {
+		t.Fatalf("mine.undo_step %v, the reply's %v", m.UndoStep, first.UndoStep)
+	}
+	shown := *m.UndoStep
+	second := sc.do("looks.rename", "", map[string]any{"look": "glitter", "name": "Sparkles"}).must(t)
+	sc.do("undo", "", map[string]any{"step": shown}).refused(t, "changed")
+	if p, _ := r.a.Current().Config.Preset("glitter"); p.Name != "Sparkles" {
+		t.Fatalf("a refused undo changed the library: %q", p.Name)
+	}
+	sc.do("undo", "", map[string]any{"step": *second.UndoStep}).must(t)
+	if p, _ := r.a.Current().Config.Preset("glitter"); p.Name != "Glitter" {
+		t.Fatalf("the undo of the step shown: %q", p.Name)
+	}
+}

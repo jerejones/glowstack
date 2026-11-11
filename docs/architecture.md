@@ -1559,14 +1559,17 @@ Numbered by slice, so slices built side by side never collide.
   left it. A session's commands with the same `group` are one step,
   however they interleave with others (the step then counts as the
   newest); a step keeps how each thing was before the group and how it is
-  now. A session keeps 20 steps (plan decision 9). `undo` takes back the
-  newest: the dimmers set back together, then each look made as it was
-  before, newest change first, changed back in place, put back where it
+  now. A session keeps 20 steps (plan decision 9). Each step has an id,
+  kept while it lives and never used twice within a boot; every reply
+  gives the newest step's text (`undo`) and id (`undo_step`). `undo
+  {step}` names the step the screen showed (decision 19): if the newest
+  step is not that one it is refused as `changed`, inside the
+  transaction, and nothing changes. It takes back the newest: the
+  dimmers set back, each look changed back in place, put back where it
   was with its id, seed and owner (`PutBack`), or taken off. Nothing the
-  step did not touch is changed. If someone other than this screen
-  changed a thing the step touched (it is neither as the step left it
-  nor as it was before), `undo` answers `needs_confirm` with who and what
-  and is sent again with `confirm`. Order is not compared: E1 doesn't
+  step did not touch is changed. If anyone else touched what the step
+  covers, `undo` answers `needs_confirm` with who and what and is sent
+  again with `confirm` (F5a.12). Order is not compared: E1 doesn't
   stamp a look that only moved (E1.6). `conflict.settle` answers "Changed
   on another screen": `theirs` takes the look out of this screen's undo,
   `mine` puts this screen's version back, as a step of its own.
