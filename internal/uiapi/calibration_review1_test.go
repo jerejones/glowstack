@@ -62,7 +62,12 @@ func settle(d *fakewled.Device) {
 // past its strip's end.
 func TestACalibrationLightsOnlyItsTarget(t *testing.T) {
 	r := newRig(t, rigOptions{fakes: true, live: true})
-	r.push("everything", "#400000") // dim, so the power limit holds nothing back
+	// The house's look, at once (no fade), dim enough that the power
+	// limit holds nothing back.
+	if code := r.do("POST", r.url+"/api/v1/layers", map[string]any{"target": "everything", "effect": "solid",
+		"params": map[string]any{"color": "#800000", "fade_in": "0s"}}, nil); code/100 != 2 {
+		t.Fatalf("push: %d", code)
+	} // dim, so the power limit holds nothing back
 	shed, yard := r.fakes["shed"], r.fakes["yard"]
 	shown(t, shed, "the look", func(f []byte) bool { return len(f) >= 604*4 && f[0] > 0 })
 	shown(t, yard, "the look", func(f []byte) bool { return len(f) >= 480*3 && f[0] > 0 })
@@ -156,6 +161,9 @@ func TestACalibrationLightsOnlyItsTarget(t *testing.T) {
 		{"the end from a corner", ui("cal.aim", map[string]any{"target": end, "from": "corner"})},
 		{"the strip ends early", ui("cal.set", map[string]any{"light": 470})},
 		{"save the end", ui("cal.confirm", nil)},
+		// Undone, so the lights past it are the strip's again and the looks
+		// alone are what they were.
+		{"undo the end", ui("cal.undo", nil)},
 		{"wall photo mode", ui("cal.photo", map[string]any{"scope": "strip", "run": "shed-eave"})},
 		{"its brightness", ui("cal.photo", map[string]any{"bright": 0.8})},
 		{"blocks off", ui("cal.photo", map[string]any{"off": true})},
