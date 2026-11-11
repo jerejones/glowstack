@@ -4,7 +4,11 @@
 
 package uiapi
 
-import "time"
+import (
+	"time"
+
+	"github.com/jerejones/glowstack/internal/uiapi/claim"
+)
 
 // This file holds every struct the UI API sends or receives, and nothing
 // else. tsgen turns them into ui/src/api/types.gen.ts; after changing one,
@@ -1341,4 +1345,8 @@ type WhyFix struct {
 	// Porch: 3 looks"); AlsoLooks are those looks.
 	Also      string    `json:"also,omitempty"`
 	AlsoLooks []LookRef `json:"also_looks"`
+	// promise and sims are what Also was worked out from (raiseFix), kept
+	// for the tests that run the fix; never sent.
+	promise *claim.Promise
+	sims    *promiseSims
 }

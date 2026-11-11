@@ -442,7 +442,7 @@ func checkAgreement(t *testing.T, r *agreeRig, cases []agreeCase, limited bool) 
 		return l
 	}
 
-	failures := 0
+	failures, fixesRun, samplesRun := 0, 0, 0
 	seq := uint64(0)
 	for ci, c := range cases {
 		if failures > 40 {
@@ -537,6 +537,19 @@ func checkAgreement(t *testing.T, r *agreeRig, cases []agreeCase, limited bool) 
 		}
 		h, paths := u.houseDetail()
 		layers := a.Stack.List()
+		// afterSample is what the oracle sends with the dimmers a fix leaves.
+		type afterSample struct {
+			full    [][]byte
+			without map[string][][]byte
+		}
+		// run is the first dimmer fix offered, run at the end of the case.
+		type fixRun struct {
+			look  int
+			fix   *WhyFix
+			rs    raise
+			after []afterSample
+		}
+		var run *fixRun
 		// The oracle, per sample: what each light would be sent with every
 		// look, without each, and with each in white and in black, at the
 		// gain it is read at.
@@ -720,10 +733,6 @@ func checkAgreement(t *testing.T, r *agreeRig, cases []agreeCase, limited bool) 
 				gainAfter := zoneGain(after)
 				// What would be sent at exactly the gains the command leaves,
 				// through the stage as configured.
-				type afterSample struct {
-					full    [][]byte
-					without map[string][][]byte
-				}
 				var as []afterSample
 				for s, act := range actives {
 					x := afterSample{full: oracle(act, times[s], masterAfter, gainAfter), without: map[string][][]byte{}}
@@ -766,11 +775,18 @@ func checkAgreement(t *testing.T, r *agreeRig, cases []agreeCase, limited bool) 
 				if !slices.Equal(named, grew) && !(len(named) == 0 && len(grew) == 0) {
 					fail("look %d: the fix says it also lights %v, the oracle %v (%q)", i, named, grew, fix.Also)
 				}
-				if nothing := strings.HasPrefix(fix.Also, "Lights nothing"); nothing != (!selfGrew && len(grew) == 0) {
+				selfLit := slices.Contains(fix.promise.IDs("lit"), l.ID)
+				if selfLit != selfGrew {
+					fail("look %d: the fix says %q; it lights this look %v", i, fix.Also, selfGrew)
+				}
+				if nothing := strings.HasPrefix(fix.Also, "Lights nothing"); nothing && (selfGrew || len(grew) > 0) {
 					fail("look %d: the fix says %q; it lights this look %v, others %v", i, fix.Also, selfGrew, grew)
 				}
-				if selfUnknown && !selfGrew && strings.Contains(fix.Also, lp.name+" stays dark") {
+				if selfUnknown && !selfGrew && slices.Contains(fix.promise.IDs("dark"), l.ID) {
 					fail("look %d: the fix calls it dark on a stopped controller: %q", i, fix.Also)
+				}
+				if run == nil {
+					run = &fixRun{look: i, fix: fix, rs: rs, after: as}
 				}
 			}
 		}
@@ -799,8 +815,43 @@ func checkAgreement(t *testing.T, r *agreeRig, cases []agreeCase, limited bool) 
 				fail("strip %s: first blocking step %d with %d of %d lit", s.ID, w.First, lit, w.Lights)
 			}
 		}
+		// Run the fix (review 5 of WP2): its command's dimmer changes, then
+		// the sampled instants again. What the fakes receive is what its
+		// promise was worked out from (App.Sent on copies, with exactly
+		// those levels), byte for byte, and what the oracle sends at those
+		// levels, so the looks it said it lights are the looks it lights.
+		// Lights a look with an effect that keeps state is drawn on are
+		// left out (the promise does not know them either).
+		if run != nil {
+			if _, err := a.SetDimmers(journal.API, run.rs.changes, nil); err != nil {
+				t.Fatal(err)
+			}
+			sims := run.fix.sims
+			for s, at := range times {
+				seq++
+				got := r.frame(t, seq, at, false)
+				k := slices.IndexFunc(sims.use, func(m *measureSample) bool { return m.snap.frame.Time.Equal(at) })
+				if k >= 0 {
+					samplesRun++
+				}
+				for p := range got {
+					if got[p] == nil {
+						continue
+					}
+					if k >= 0 && !sims.full[k].DependsOnHistory(int32(p)) && !bytes.Equal(got[p], sims.full[k].Light(int32(p))) {
+						fail("look %d's fix run, sample %d, light %d: the fake has %v, the promise worked out %v", run.look, s, p, got[p], sims.full[k].Light(int32(p)))
+						break
+					}
+					if k >= 0 && !sims.full[k].DependsOnHistory(int32(p)) && !bytes.Equal(got[p], run.after[s].full[p]) {
+						fail("look %d's fix run, sample %d, light %d: the fake has %v, the oracle %v", run.look, s, p, got[p], run.after[s].full[p])
+						break
+					}
+				}
+			}
+			fixesRun++
+		}
 	}
-	t.Logf("%d stacks", len(cases))
+	t.Logf("%d stacks, %d fixes run, %d sampled instants of them compared", len(cases), fixesRun, samplesRun)
 }
 
 // With the site's dithering and power limit, every lit claim is the fakes'
