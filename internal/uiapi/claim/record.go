@@ -468,11 +468,14 @@ type LookRecord struct {
 	// sample: it made them dark (a black look, a tint) rather than leaving
 	// them as they would be without it.
 	darkens int
-	// lights are the look's lights, and use the samples read; changed
+	// lights are the look's lights, and use the samples read; stale
 	// when there are samples, but none of the house at the version asked.
+	// changed is, per light, whether the look changed what it was sent in
+	// some sample.
 	lights  []int32
 	use     Window
-	changed bool
+	stale   bool
+	changed []bool
 }
 
 // Look measures one look over the samples drawn at the house version ver
@@ -483,7 +486,7 @@ type LookRecord struct {
 func (w Window) Look(ver app.HouseVersion, l stack.Layer, lights []int32) LookRecord {
 	out := LookRecord{at: make([]uint8, len(lights)), hider: make([]int16, len(lights)), lights: lights}
 	use := w.At(ver)
-	out.changed = len(use) == 0 && len(w.valid()) > 0
+	out.stale = len(use) == 0 && len(w.valid()) > 0
 	first := true
 	changed := make([]bool, len(lights))
 	for _, m := range use {
@@ -523,6 +526,7 @@ func (w Window) Look(ver app.HouseVersion, l stack.Layer, lights []int32) LookRe
 		out.ok = true
 		out.use = append(out.use, m)
 	}
+	out.changed = changed
 	for k, at := range out.at {
 		if at == AtNoLight && changed[k] {
 			out.darkens++
@@ -537,7 +541,7 @@ func (w Window) Look(ver app.HouseVersion, l stack.Layer, lights []int32) LookRe
 func (w Window) Strip(ver app.HouseVersion, lights []int32) StripRecord {
 	out := StripRecord{lights: lights, litPre: make([]bool, len(lights))}
 	out.use = w.At(ver)
-	out.changed = len(out.use) == 0 && len(w.valid()) > 0
+	out.stale = len(out.use) == 0 && len(w.valid()) > 0
 	for _, m := range out.use {
 		for k, p := range lights {
 			if int(p) < len(m.litPre) && p >= 0 && m.litPre[p] {
@@ -580,9 +584,9 @@ type StripRecord struct {
 	lights []int32
 	litPre []bool
 	use    Window
-	// changed: there are samples, but none of the house at the version
+	// stale: there are samples, but none of the house at the version
 	// asked for.
-	changed bool
+	stale bool
 }
 
 // OK reports whether some sample says something of the lights.
@@ -649,10 +653,57 @@ func (r LookRecord) HiddenBy() []stack.Layer {
 	return out
 }
 
-// Darkens reports whether, of the lights it sent no light to, it made
-// some dark (a black look, a tint) rather than leaving them as they would
-// be without it.
-func (r LookRecord) Darkens() bool { return r.ok && r.darkens > 0 }
+// All is a selection of every light of the look.
+func (r LookRecord) All() []int {
+	out := make([]int, len(r.lights))
+	for k := range out {
+		out[k] = k
+	}
+	return out
+}
+
+// Within is a selection of the look's lights from first to last (a
+// strip's), by their index in the look's.
+func (r LookRecord) Within(first, last int32) []int {
+	var out []int
+	for k, p := range r.lights {
+		if p >= first && p <= last {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// Contribution is what the record says a look did over a selection of
+// its lights (review 9 of WP2, M1): how many it sent no light to, and of
+// those how many are sent black because of it (it changed them, and no
+// sample sent them lit).
+func (r LookRecord) Contribution(sel []int) Contribution {
+	c := Contribution{ok: r.ok, of: len(sel)}
+	if !r.ok {
+		return c
+	}
+	for _, k := range sel {
+		if k >= len(r.at) || r.at[k] != AtNoLight {
+			continue
+		}
+		c.noLight++
+		if k < len(r.changed) && r.changed[k] && !r.sentLit(r.lights[k]) {
+			c.black++
+		}
+	}
+	return c
+}
+
+// sentLit reports whether some sample used sent light p lit.
+func (r LookRecord) sentLit(p int32) bool {
+	for _, m := range r.use {
+		if int(p) < len(m.litPost) && p >= 0 && m.litPost[p] {
+			return true
+		}
+	}
+	return false
+}
 
 // measures keeps the last samples, measured when first read.
 type Store struct {
