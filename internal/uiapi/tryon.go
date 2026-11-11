@@ -243,29 +243,27 @@ func (x *run) stage(t *tryOn, next *tryState) {
 var errTryOnChanged = ErrorDetail{Code: "changed", Text: "The try-on changed since this screen showed it, so nothing was put on.",
 	Fix: "Look at it again, and press again if you still want it."}
 
-// tryVersion is the version of the try-on st with the house as it is, as
-// a screen is shown it and names it (decision 19; WP1 review 6, R12). It
-// covers what Put on would do, not only what the try-on stores: the
-// try-on's own counter, which changes with every change to it, plus the
-// count of changes made to the house stack, which changes with every
-// change Put on could read (a look it edits changed or gone, any look
-// "only" would take off). Both only go up, so the sum changes whenever
-// either does. A change on the house that Put on doesn't read changes it
-// too: a refusal then is spurious, never wrong. The count is read under
-// the stack's lock inside a command's transaction, and before the house
-// is read when the screen's topic is built, so a screen is never shown a
-// version newer than the house it was shown.
-func (u *ui) tryVersion(st *tryState, houseChanges uint64) uint64 {
-	return st.version + houseChanges
+// tryVersion is the version of the try-on st that a screen is shown and
+// names (decision 19; WP1 reviews 6 and 7): everything Put on and a
+// try-on Raise read, as one opaque string. The try-on's own counter, the
+// house stack's version, the dimmers' version and the config generation:
+// a change to any of them, by anyone, makes a press naming the older
+// value a "changed" refusal. That refuses more often than strictly needed
+// (a fade ending, a dimmer Put on doesn't read), which decision 19
+// accepts; it can't miss, since a Put on or a Raise reads nothing else.
+func tryVersion(st *tryState, house, dimmers, gen uint64) string {
+	return fmt.Sprintf("t%d.h%d.d%d.g%d", st.version, house, dimmers, gen)
 }
 
 // expected checks the version of the try-on a screen named against the
 // one there is, inside the command's transaction. A screen must name one.
-func (x *run) expected(st *tryState, expect *uint64) *ErrorDetail {
-	if expect == nil {
+func (x *run) expected(st *tryState, expect string) *ErrorDetail {
+	if expect == "" {
 		return &ErrorDetail{Code: "bad_request", Text: "Say which version of the try-on this is for (expect), as the screen showed it."}
 	}
-	if *expect != x.u.tryVersion(st, x.u.houseChanges.Load()) {
+	// Read in the transaction, with the stack's and the dimmers' locks
+	// held: the house and the dimmers as this command finds them.
+	if expect != tryVersion(st, x.h.Stack.Version(), x.h.LevelsVersion(), x.u.app.Current().Gen) {
 		return &errTryOnChanged
 	}
 	return nil

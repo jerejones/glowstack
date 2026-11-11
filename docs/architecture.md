@@ -2065,17 +2065,18 @@ Numbered by slice, so slices built side by side never collide.
   by look.change's rules (the owner rule included), each new look pushed
   on top in order with the seed it was tried with, and, with `only`,
   every other look taken off; the try-on is cleared in the same commit.
-  The try-on has a version (`mine.tryon.version`) that covers what Put
-  on would do: the try-on's own counter (every command that changes it,
-  and a look it changes leaving the house) plus a count of the changes
-  made to the house stack, counted at the stack's watch with its lock
-  held (and at a reload's re-anchoring, which has no event), so a
-  transaction reads the count of the house it sees. Both only go up, so
-  the sum changes whenever either does: a look it edits changed or gone,
-  any look `only` would take off (WP1 review 6, R12). A change on the
-  house Put on doesn't read changes it too; a refusal then is spurious,
-  never wrong. The topic reads the count before the house, so the version
-  a screen is shown is never newer than the house it is shown. `tryon.put_on` and `dimmer.raise` with `tryon` carry
+  The try-on has a version (`mine.tryon.version`, an opaque string) that
+  covers everything Put on and a try-on Raise read: the try-on's own
+  counter (every command that changes it, and a look it changes leaving
+  the house), the house stack's version, the dimmers' version and the
+  config generation (WP1 reviews 6 and 7). They are read in the command's
+  transaction with the stack's and the dimmers' locks held. A change to
+  any of them, by anyone, makes a press naming the older version a
+  `changed` refusal: spurious at times (a fade ending, a dimmer Put on
+  doesn't read), never missed. The topic reads the four before what they
+  cover, so the version a screen is shown is never newer than what it is
+  shown, and every change to the house stack sends each screen its new
+  version. `tryon.put_on` and `dimmer.raise` with `tryon` carry
   the version the screen showed (`expect`, required from a screen) and
   are refused as `changed` inside the transaction, changing nothing, when
   it is not the try-on's now (the build's decision 19): the server never

@@ -133,8 +133,9 @@ func Mount(opts Options) httpserver.Mount {
 		// Every change to the house, by anyone, marks the undo steps it
 		// touches, at the one point it passes with the lock held (marks.go).
 		a.Stack.Watch = u.watchStack
-		// A reload's re-anchoring changes layers with no event: counted too.
-		a.Stack.Rebased = func() { u.houseChanges.Add(1) }
+		// Any change to the house stack, a fade ending included, changes a
+		// try-on's version (tryVersion): its screen is sent the new one.
+		a.Stack.OnChange(func() { u.hub.markAllMine() })
 		a.WatchDimmers(u.watchDimmer)
 		u.hub.listen(a)
 		a.OnReload(u.pruneTryOns)
@@ -184,9 +185,6 @@ type ui struct {
 	described descriptions
 	// measured is what each look did to each light in the last samples.
 	measured measures
-	// houseChanges counts every change someone made to the house stack,
-	// counted at the stack's watch (tryVersion).
-	houseChanges atomic.Uint64
 }
 
 func (u *ui) register(s *httpserver.Server) {

@@ -18,7 +18,7 @@ import (
 // the house and the try-on as it is; the version shown works.
 
 // shown is the try-on's version as this screen was last sent it.
-func (sc *screen) shown(t *testing.T) uint64 {
+func (sc *screen) shown(t *testing.T) string {
 	t.Helper()
 	m, _ := latest(sc.c, mine)
 	if m == nil || m.TryOn == nil {
@@ -220,4 +220,53 @@ func TestAReloadThatChangesTheEditedLookChangesTheVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	sc.do("tryon.put_on", "", map[string]any{"expect": v}).refused(t, "changed")
+}
+
+// WP1 review 7 (R12a, R12b). The version a screen names covers everything
+// Put on and a try-on Raise read: the try-on, the house stack, the
+// dimmers and the config. A change to any of them, landing between the
+// shown state and the press, is refused, for both commands.
+func TestTheVersionCoversEverythingPutOnAndRaiseRead(t *testing.T) {
+	for _, change := range []struct {
+		name string
+		do   func(r *rig, sc *screen, item string)
+	}{
+		{"the try-on", func(r *rig, sc *screen, item string) {
+			sc.do("tryon.change", "", map[string]any{"item": item, "settings": map[string]any{"brightness": 0.4}}).must(r.t)
+		}},
+		{"the house", func(r *rig, _ *screen, _ string) { r.push("shed", "#00ff00") }},
+		{"a dimmer", func(r *rig, _ *screen, _ string) {
+			r.screen("").do("dimmer.set", "", map[string]any{"zone": "", "level": 0.7}).must(r.t)
+		}},
+		{"the config", func(r *rig, _ *screen, _ string) {
+			if _, err := r.a.Reload(); err != nil {
+				r.t.Fatal(err)
+			}
+		}},
+	} {
+		for _, cmd := range []string{"tryon.put_on", "dimmer.raise"} {
+			t.Run(change.name+" before "+cmd, func(t *testing.T) {
+				r := newRig(t, rigOptions{})
+				sc := r.screen("")
+				r.screen("").do("dimmer.set", "", map[string]any{"zone": "porch", "level": 0}).must(t)
+				start := sc.do("tryon.start", "", map[string]any{"look": "warm-white", "place": map[string]any{"targets": []string{"porch"}, "except": []string{}}}).must(t)
+				m := sc.mineAt(start.V, "the try-on shown", func(m *Mine) bool { return m.TryOn != nil })
+				v := m.TryOn.Version
+				change.do(r, sc, start.Item)
+				house, levels := houseLights(t, r), r.a.Brightness()
+				fields := map[string]any{"expect": v}
+				if cmd == "dimmer.raise" {
+					fields["tryon"] = true
+				}
+				sc.do(cmd, "", fields).refused(t, "changed")
+				if houseLights(t, r) != house || fmt.Sprint(r.a.Brightness()) != fmt.Sprint(levels) {
+					t.Fatal("a refused command changed the house or a dimmer")
+				}
+				// The new version is pushed with the change, and works.
+				now := sc.mineAt(0, "the new version", func(m *Mine) bool { return m.TryOn != nil && m.TryOn.Version != v })
+				fields["expect"] = now.TryOn.Version
+				sc.do(cmd, "", fields).must(t)
+			})
+		}
+	}
 }
