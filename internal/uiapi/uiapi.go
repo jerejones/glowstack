@@ -122,9 +122,10 @@ func Mount(opts Options) httpserver.Mount {
 			u.others.note(e)
 		}
 		a.Journal.OnRecord(u.others.note)
-		// An off look's presence revision lives as long as an undo step
-		// refers to it (pins).
-		a.Stack.KeepPresence = u.pinned
+		// Every change to the house, by anyone, marks the undo steps it
+		// touches, at the one point it passes with the lock held (marks.go).
+		a.Stack.Watch = u.watchStack
+		a.WatchDimmers(u.watchDimmer)
 		u.hub.listen(a)
 		u.register(s)
 		s.Go(u.hub.run)
@@ -157,7 +158,7 @@ type ui struct {
 	memory   commandMemory
 	power    *powerSampler // what the power limit lets through (E3b)
 	others   others        // who else changed something lately (presence)
-	pins     atomic.Pointer[pinSet]
+	marks    marks         // the undo steps' marks (marks.go)
 }
 
 func (u *ui) register(s *httpserver.Server) {

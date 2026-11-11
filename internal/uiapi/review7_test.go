@@ -26,8 +26,8 @@ func churn(t *testing.T, r *rig, n int) {
 
 // R12. However much else goes on and off between A's take-off and its
 // undo, the undo is A's to make: it puts the look back without asking.
-// After the same activity, a genuine later take-off by B is still told
-// apart: asked about, and confirmed, left off.
+// After the same activity, a later take-off by B is still told apart:
+// asked about, naming B, and confirmed, put back.
 func TestUndoOutlivesOtherActivity(t *testing.T) {
 	for _, bTakesOffAgain := range []bool{false, true} {
 		r := newRig(t, rigOptions{})
@@ -57,30 +57,10 @@ func TestUndoOutlivesOtherActivity(t *testing.T) {
 		req := a.req("")
 		req.Confirm = true
 		r.send("undo", req, nil).must(t)
-		if _, on := r.a.Stack.Get(id); on {
-			t.Error("B's later take-off was undone")
+		if _, on := r.a.Stack.Get(id); !on {
+			t.Error("the confirmed undo did not put the look back")
 		}
 	}
-}
-
-// An off look's presence revision is kept exactly while an undo step
-// refers to it: one no step refers to is let go.
-func TestPresenceIsKeptWhileAStepRefersToIt(t *testing.T) {
-	r := newRig(t, rigOptions{})
-	r.a.Stack.SetFades(stack.Fades{})
-	mine, theirs := r.push("porch", "#ff0000"), r.push("shed", "#00ff00")
-	a := r.screen("A")
-	a.do("look.take_off", "", map[string]any{"look": mine}).must(t)
-	_ = r.a.Stack.Remove(journal.API, theirs)
-	a.do("quick_light", "", map[string]any{"place": "yard", "color": "white"}).must(t) // looks at the steps again
-	churn(t, r, 3)
-	if r.a.Stack.Presence(mine) == 0 || r.a.Stack.Presence(theirs) != 0 {
-		t.Errorf("presence kept: mine %d (a step refers to it), theirs %d (none does)", r.a.Stack.Presence(mine), r.a.Stack.Presence(theirs))
-	}
-	a.do("undo", "", nil).must(t) // the quick light
-	a.do("undo", "", nil).must(t) // mine, back on
-	a.do("look.take_off", "", map[string]any{"look": mine}).must(t)
-	a.do("undo", "", nil).must(t)
 }
 
 // S7. A puts a look on, takes it off, undoes the take-off, then undoes the
@@ -105,7 +85,7 @@ func TestOwnUndoIsNotSomeoneElse(t *testing.T) {
 	b.do("undo", "", nil).must(t)
 	ask := a.do("undo", "", nil)
 	ask.refused(t, "needs_confirm")
-	if !strings.Contains(ask.err.Text, "B put White back on") {
+	if !strings.Contains(ask.err.Text, "B took White off and B put White back on") {
 		t.Errorf("asked %q", ask.err.Text)
 	}
 }
