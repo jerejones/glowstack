@@ -99,8 +99,8 @@ export function inspect({ minTarget, viewport, T }) {
   // measured rather than skipped. Elements merely over or near the box
   // change nothing here.
   //
-  // A clip is an element (the text's own, or an ancestor) whose computed
-  // overflow on an axis is not visible, on that axis: its padding box,
+  // A clip is an ancestor whose computed overflow on an axis is not
+  // visible, on that axis: its padding box,
   // grown by its overflow-clip-margin where the overflow is clip, placed
   // through every transform from its border box as the browser reports
   // it. Not clips: inline and table-part boxes (overflow does not apply),
@@ -167,7 +167,9 @@ export function inspect({ minTarget, viewport, T }) {
     let escapeTo = null;
     for (let n = e; n && n.nodeType === 1; n = n.parentElement) {
       const cs = getComputedStyle(n);
-      if (!escapeTo || n === escapeTo) {
+      // The text's own box is not one of its clips: a box a pixel across
+      // (the visually-hidden label) would leave a pixel that shows nothing.
+      if (n !== e && (!escapeTo || n === escapeTo)) {
         escapeTo = null;
         const cx = cs.overflowX !== 'visible', cy = cs.overflowY !== 'visible';
         const clips = (cx || cy) && n !== html && !(n === document.body && bodyToWindow) && !noClip.test(cs.display);
@@ -623,8 +625,8 @@ export function markTexts() {
   // measured rather than skipped. Elements merely over or near the box
   // change nothing here.
   //
-  // A clip is an element (the text's own, or an ancestor) whose computed
-  // overflow on an axis is not visible, on that axis: its padding box,
+  // A clip is an ancestor whose computed overflow on an axis is not
+  // visible, on that axis: its padding box,
   // grown by its overflow-clip-margin where the overflow is clip, placed
   // through every transform from its border box as the browser reports
   // it. Not clips: inline and table-part boxes (overflow does not apply),
@@ -691,7 +693,9 @@ export function markTexts() {
     let escapeTo = null;
     for (let n = e; n && n.nodeType === 1; n = n.parentElement) {
       const cs = getComputedStyle(n);
-      if (!escapeTo || n === escapeTo) {
+      // The text's own box is not one of its clips: a box a pixel across
+      // (the visually-hidden label) would leave a pixel that shows nothing.
+      if (n !== e && (!escapeTo || n === escapeTo)) {
         escapeTo = null;
         const cx = cs.overflowX !== 'visible', cy = cs.overflowY !== 'visible';
         const clips = (cx || cy) && n !== html && !(n === document.body && bodyToWindow) && !noClip.test(cs.display);

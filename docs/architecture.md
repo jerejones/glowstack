@@ -918,9 +918,9 @@ Numbered by slice, so slices built side by side never collide.
       treated exactly as text scrolled out of the window: not measured,
       not a finding, and not counted as a passed reading. A fragment of
       its words (one of its text's client rects) is not painted only
-      when it is wholly outside the window, or when an element that
-      really clips (its own or an ancestor, whose computed overflow on
-      that axis is not visible) leaves none of it inside the clip: the
+      when it is wholly outside the window, or when an ancestor that
+      really clips (its computed overflow on that axis is not visible)
+      leaves none of it inside the clip: the
       padding box, grown by overflow-clip-margin where the overflow is
       clip, placed through the transforms from the box the browser
       reports. A clip that cannot be placed as a rectangle (under a
@@ -937,7 +937,9 @@ Numbered by slice, so slices built side by side never collide.
       that does not clip, in a clipping box scaled twice, inside a grown
       clip, crossed by a fixed strip, partly inside a scroller (all
       measured), and wholly clipped by a scroller, a scaled box and a
-      grown clip (skipped). Rows: `scrollerHidden`, `scrollerShown`,
+      grown clip (skipped). The text's own box is not one of its clips:
+      the visually-hidden label's one-pixel box would leave a pixel that
+      shows nothing (Tonight's sweep). Rows: `scrollerHidden`, `scrollerShown`,
       `scrollerHalf`, `scrollerFine`, `paintedVisibleLow`,
       `paintedVisibleFine`, `paintedScaledLow`, `paintedScaledFine`,
       `paintedMarginLow`, `paintedMarginFine`, `overlappedLow`,
