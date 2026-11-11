@@ -1095,3 +1095,115 @@ test('M9: a press on a disabled Apply applies nothing, released before or after 
     });
   }
 });
+
+// Review 6, M11: a permit belongs to one gesture. A press on Apply refused while the link
+// was lost, or begun enabled and voided by the loss, stays refused when another gesture
+// comes between: keyboard navigation to Apply and a Shift on it, while the press is held.
+// A fresh Enter on Apply then applies.
+test('M11: a refused or voided press on Apply borrows no permit from a later key, and a fresh Enter applies', { skip }, async (t) => {
+  for (const vp of [PHONE, DESK]) {
+    await t.test(vp === PHONE ? 'touch and keys, 390 px' : 'mouse and keys, 1440 px', async () => {
+      const { ctx, page } = await open(vp);
+      try {
+        await page.waitForLoadState('networkidle');
+        const kit = await watchKit(page);
+        const cdp = vp === PHONE ? await page.context().newCDPSession(page) : null;
+        const finger = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+        const press = async (x, y) => (cdp ? finger('touchStart', x, y) : page.mouse.move(x, y).then(() => page.mouse.down()));
+        const release = async () => (cdp ? finger('touchEnd') : page.mouse.up());
+        const editors = [
+          ['the stepper', () => page.getByRole('group', { name: 'Band width', exact: true }).getByRole('button', { name: /Type a number/ }), 'Band width, typed', ['24', '27'], () => page.getByRole('group', { name: 'Band width', exact: true }).getByRole('button', { name: /Type a number/ }).getAttribute('aria-label')],
+          ['the length', () => page.getByRole('button', { name: 'Type it in meters' }), 'Palette repeats every, in meters', ['4.5', '5.5'], () => page.getByRole('slider', { name: 'Palette repeats every' }).getAttribute('aria-valuetext')],
+        ];
+        for (const [what, opener, fieldName, numbers, read] of editors) {
+          for (const [round, how] of ['pressed while disabled', 'pressed enabled, voided by the loss'].entries()) {
+            const number = numbers[round];
+            const was = await read();
+            await opener().click();
+            await page.waitForFunction((name) => document.activeElement?.getAttribute('aria-label') === name, fieldName);
+            await page.evaluate((what) => { document.activeElement.dataset.m11 = what; }, what);
+            const field = page.locator(`[data-m11="${what}"]`);
+            await field.fill(number);
+            const apply = field.locator('xpath=ancestor::form').getByRole('button', { name: 'Apply' });
+            await apply.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+            const b = await apply.boundingBox();
+            const heard = await kit.heard();
+            if (how === 'pressed while disabled') {
+              await lose(page);
+              await press(b.x + b.width / 2, b.y + b.height / 2);
+            } else {
+              await press(b.x + b.width / 2, b.y + b.height / 2);
+              await lose(page);
+            }
+            await back(page);
+            // the keys reach Apply by navigation, from the field, and press Shift on it
+            await field.focus();
+            for (let i = 0; i < 6 && !(await apply.evaluate((e) => document.activeElement === e)); i++) await page.keyboard.press('Tab');
+            assert.ok(await apply.evaluate((e) => document.activeElement === e), `${what}, ${how}: Tab reaches Apply`);
+            await page.keyboard.press('Shift');
+            await release();
+            await page.waitForTimeout(300);
+            assert.equal(await field.count(), 1, `${what}, ${how}, then Shift, released: the editor is still open`);
+            assert.equal(await kit.heard(), heard, `${what}, ${how}, then Shift, released: nothing reached the consumer`);
+            // a fresh key on Apply is its own gesture: it applies
+            await apply.focus();
+            await page.keyboard.press('Enter');
+            await field.waitFor({ state: 'detached' });
+            assert.notEqual(await read(), was, `${what}: a fresh Enter on Apply applies`);
+          }
+        }
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+});
+
+// Review 6, M12: busy is inert. A press on a submit button that began while it waited,
+// or was held when it started waiting, never sends its form when the wait is over.
+test('M12: a waiting submit button sends nothing from a press begun or held while it waited; a fresh press and Enter send', { skip }, async (t) => {
+  for (const vp of [PHONE, DESK]) {
+    await t.test(vp === PHONE ? 'touch, 390 px' : 'mouse, 1440 px', async () => {
+      const { ctx, page } = await open(vp);
+      try {
+        await page.waitForLoadState('networkidle');
+        const kit = await watchKit(page);
+        const cdp = vp === PHONE ? await page.context().newCDPSession(page) : null;
+        const finger = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+        const press = async (x, y) => (cdp ? finger('touchStart', x, y) : page.mouse.move(x, y).then(() => page.mouse.down()));
+        const release = async () => (cdp ? finger('touchEnd') : page.mouse.up());
+        const form = page.locator('form[data-pends]');
+        const send = form.getByRole('button');
+        const wait = async (on) => {
+          await page.evaluate((on) => dispatchEvent(new CustomEvent('kit-pending', { detail: on })), on);
+          await page.waitForFunction((on) => document.querySelector('form[data-pends] button')?.hasAttribute('data-pending') === on, on);
+        };
+        await send.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+        const b = await send.boundingBox();
+        const cases = [
+          ['pressed while waiting, released when it is over', async () => { await wait(true); await press(b.x + b.width / 2, b.y + b.height / 2); await wait(false); await release(); }],
+          ['pressed, then waiting while held, released when it is over', async () => { await press(b.x + b.width / 2, b.y + b.height / 2); await wait(true); await wait(false); await release(); }],
+          ['tapped while waiting, over at once', async () => { await wait(true); await press(b.x + 8, b.y + b.height / 2); await release(); await wait(false); }],
+        ];
+        for (const [how, act] of cases) {
+          await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+          const heard = await kit.heard();
+          await act();
+          await page.waitForTimeout(300);
+          assert.equal(await kit.heard(), heard, `${how}: the form was not sent`);
+        }
+        assert.equal(await send.getAttribute('aria-disabled'), null, 'not waiting now');
+        let heard = await kit.heard();
+        await press(b.x + b.width / 2, b.y + b.height / 2);
+        await release();
+        await page.waitForFunction((n) => window.__heard > n, heard);
+        heard = await kit.heard();
+        await send.focus();
+        await page.keyboard.press('Enter');
+        await page.waitForFunction((n) => window.__heard > n, heard);
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+});
