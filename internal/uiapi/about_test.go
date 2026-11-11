@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"github.com/jerejones/glowstack/internal/app"
-	"github.com/jerejones/glowstack/internal/describe"
+	lookdesc "github.com/jerejones/glowstack/internal/describe"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/stack"
 )
@@ -41,7 +41,7 @@ func checkAbout(t *testing.T, a *app.App, who, pattern string, ab About) {
 	if !slices.Contains(kinds, ab.TravelKind) {
 		t.Errorf("%s: travel kind %q", who, ab.TravelKind)
 	}
-	if len(ab.Main) > describe.MaxMain {
+	if len(ab.Main) > lookdesc.MaxMain {
 		t.Errorf("%s: %d main settings", who, len(ab.Main))
 	}
 	def, ok := a.Effects.Get(pattern)
