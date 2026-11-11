@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/journal"
 )
@@ -30,17 +31,16 @@ import (
 //	name/<place id>      the name given here, "" for none
 //	group/<group id>     a group's places, nil for no group
 //	order/zone, order/group, order/place/<zones>
-//	                     an order, whole: the zones', the groups', or one
-//	                     zone's places' (place ids, every one there, in
-//	                     order). A step keeps the order as it was before
-//	                     its first change of it; undo puts that order back
-//	                     whole, so a group of moves undone leaves the order
-//	                     exactly as it was before the step, as a look's
-//	                     order key does for the stack (decision 18,
-//	                     addendum; WP12 review 6, M1). Unasked, nobody
-//	                     else has touched it since; confirmed, it is put
-//	                     back over what is there, and a place that came
-//	                     since keeps its place after the rest.
+//	                     an order: the overlay's list for the zones, the
+//	                     groups, or one zone's places, whole (a move lists
+//	                     every place of its kind). A step keeps the list as
+//	                     it was before its first change of it; undo puts
+//	                     that list back whole, so a group of moves undone
+//	                     leaves what is displayed exactly as it was before
+//	                     the step, as a look's order key does for the
+//	                     stack (decision 18, addendum; WP12 review 6, M1),
+//	                     and what the config orders and the list does not
+//	                     shows as the config has it then (review 7).
 //	mark/<controller>    the "expected to be off" mark
 //
 // The things (footprints, and what a change touches; placesThings):
@@ -76,35 +76,6 @@ func (x *run) orderKey(kind, place string) string {
 		return "order/group"
 	}
 	return "order/" + strings.TrimPrefix(x.u.orderThing(x.site(), kindPlace, place), "order:")
-}
-
-// orderMembers are the places an order key orders, in their order now.
-func (x *run) orderMembers(key string) (kind string, ids []string) {
-	switch key {
-	case "order/zone":
-		zs := x.site().Zones
-		if len(zs) == 0 {
-			return kindZone, nil
-		}
-		return kindZone, x.members(kindZone, zs[0].Place)
-	case "order/group":
-		return kindGroup, x.members(kindGroup, "")
-	}
-	scope := "order:" + strings.TrimPrefix(key, "order/")
-	s := x.site()
-	for _, p := range s.Places {
-		// A place that moves among its zone's places (not a zone's own
-		// place, whose siblings are the zones).
-		if p.Zone != "" || p.Everything || len(p.Partial) > 0 {
-			continue
-		}
-		if x.u.orderThing(s, kindPlace, p.ID) == scope {
-			if _, bad := siblingIDs(s, p.ID); bad == nil {
-				return kindPlace, x.members(kindPlace, p.ID)
-			}
-		}
-	}
-	return kindPlace, nil
 }
 
 // members are the places of a kind, as place ids, in their order under
@@ -187,10 +158,40 @@ func (x *run) valueOf(key string) any {
 		}
 		return []string(nil)
 	case "order":
-		_, ids := x.orderMembers(key)
-		return ids
+		return x.rawOrder(key, x.overlay())
 	}
 	return nil
+}
+
+// rawOrder is an order as the overlay lists it, for one key: the zones'
+// list, the groups', or the entries of the places' list that are this
+// zone's places. It is what a step changes and what its inverse puts
+// back, so what the config files order and the overlay does not list
+// shows through as the config has it.
+func (x *run) rawOrder(key string, p config.Places) []string {
+	switch key {
+	case "order/zone":
+		return slices.Clone(p.Order.Zones)
+	case "order/group":
+		return slices.Clone(p.Order.Groups)
+	}
+	scope := "order:" + strings.TrimPrefix(key, "order/")
+	s := x.site()
+	var out []string
+	for _, id := range p.Order.Places {
+		if x.u.orderThing(s, kindPlace, id) == scope {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// listedAfter is the overlay's list for an order key once a kind's
+// places are put in the order given (as a move lists them).
+func (x *run) listedAfter(key, kind string, order []string) []string {
+	p := x.overlay().Clone()
+	setOrder(&p, kind, order, x.site())
+	return x.rawOrder(key, p)
 }
 
 // setValueOf stages a value, to be written inside the transaction.
@@ -232,18 +233,28 @@ func (x *run) setValueOf(key string, v any) {
 			p.Groups = append(p.Groups, config.PlaceGroup{ID: id, Places: slices.Clone(places)})
 		}
 	case "order":
-		// The order whole, as it was: every place in it that is still
-		// there, in that order, then any that came since, as they are.
-		okind, now := x.orderMembers(key)
-		want := slices.DeleteFunc(slices.Clone(v.([]string)), func(id string) bool { return !slices.Contains(now, id) })
-		for _, id := range now {
-			if !slices.Contains(want, id) {
-				want = append(want, id)
+		// The overlay's list for this order, as it was: what the config
+		// orders and the list does not shows as the config has it.
+		list := v.([]string)
+		switch key {
+		case "order/zone":
+			p.Order.Zones = slices.Clone(list)
+		case "order/group":
+			p.Order.Groups = slices.Clone(list)
+		default:
+			scope := "order:" + strings.TrimPrefix(key, "order/")
+			s := x.site()
+			p.Order.Places = append(slices.DeleteFunc(slices.Clone(p.Order.Places), func(id string) bool {
+				return x.u.orderThing(s, kindPlace, id) == scope
+			}), list...)
+		}
+		for _, l := range []*[]string{&p.Order.Zones, &p.Order.Groups, &p.Order.Places} {
+			if len(*l) == 0 {
+				*l = nil
 			}
 		}
-		setOrder(&p, okind, want, x.site())
 		x.places = &p
-		for _, i := range want {
+		for _, i := range list {
 			if !slices.Contains(x.placesIDs, i) {
 				x.placesIDs = append(x.placesIDs, i)
 			}
@@ -341,14 +352,41 @@ func valueID(v *valueItem) string {
 	return id
 }
 
-// watchPlaces is app.App.WatchPlaces: every change of the places overlay,
-// by a command, an undo or a hand edit read by a reload, marks the items
-// of other screens whose footprints cover what changed.
-func (u *ui) watchPlaces(by journal.By, was, now config.Places) {
-	things, words := u.placesThings(was, now)
+// watchPlaces is app.App.WatchPlaces: every change of what places are,
+// how they are named and grouped and in what order (by a command, an
+// undo, or a hand edit of places.yaml or the config files read by a
+// reload) marks the items of other screens whose footprints cover what
+// changed. The two sides are compared as displayed: each from its own
+// config and overlay (WP12 review 7).
+func (u *ui) watchPlaces(by journal.By, was, now app.View) {
+	nowSite := u.gens.get(u.app).site // now is current
+	wasSite := nowSite
+	if was.Layout != now.Layout || was.Config.Dir != now.Config.Dir || !sameConfigPlaces(was.Config, now.Config) {
+		wasSite = buildSite(was, u.app.Effects)
+	}
+	things, words := u.placesThings(u.placesView(was.Config, wasSite), u.placesView(now.Config, nowSite))
 	if len(things) > 0 {
 		u.marks.touched(touch{by: by, what: "places", words: words}, things)
 	}
+}
+
+// sameConfigPlaces reports whether two configs define the same places in
+// the same order (areas and zones), so one site serves both views.
+func sameConfigPlaces(a, b *config.Config) bool {
+	if len(a.Areas) != len(b.Areas) || len(a.Zones) != len(b.Zones) {
+		return false
+	}
+	for i := range a.Areas {
+		if a.Areas[i].ID != b.Areas[i].ID {
+			return false
+		}
+	}
+	for i := range a.Zones {
+		if a.Zones[i].ID != b.Zones[i].ID || a.Zones[i].Area != b.Zones[i].Area {
+			return false
+		}
+	}
+	return true
 }
 
 // placesView is an overlay as whole values: each place's name, each
@@ -364,10 +402,27 @@ type placesView struct {
 	marks  map[string]bool
 }
 
-func (u *ui) placesView(p config.Places) placesView {
-	v := placesView{names: maps.Clone(p.Names), groups: map[string][]string{}, orders: map[string][]string{}, marks: map[string]bool{}}
-	if v.names == nil {
-		v.names = map[string]string{}
+func (u *ui) placesView(cfg *config.Config, s *Site) placesView {
+	p := cfg.Places
+	v := placesView{names: map[string]string{}, groups: map[string][]string{}, orders: map[string][]string{}, marks: map[string]bool{}}
+	// The names displayed: the config's, or the one given here.
+	configName := func(name, given string, renamed bool) string {
+		if renamed {
+			return given
+		}
+		return name
+	}
+	for _, pl := range s.Places {
+		v.names[pl.ID] = configName(pl.Name, pl.ConfigName, pl.Renamed)
+	}
+	for _, g := range s.Groups {
+		if g.Config {
+			v.names[g.ID] = configName(g.Name, g.ConfigName, g.Renamed)
+			v.groups[g.ID] = slices.Clone(g.Places)
+		}
+	}
+	for id, n := range p.Names {
+		v.names[id] = n
 	}
 	for _, g := range p.Groups {
 		v.groups[g.ID] = slices.Clone(g.Places)
@@ -375,53 +430,56 @@ func (u *ui) placesView(p config.Places) placesView {
 	for _, c := range p.ExpectedOff {
 		v.marks[c] = true
 	}
-	cfg := u.app.Current().Config
-	s := u.gens.get(u.app).site
-	sorted := func(ids []string, list []string, key func(string) string) []string {
+	sorted := func(ids []string, list []string) []string {
 		out := slices.Clone(ids)
-		slices.SortStableFunc(out, func(a, b string) int { return config.Rank(list, key(a)) - config.Rank(list, key(b)) })
+		slices.SortStableFunc(out, func(a, b string) int { return config.Rank(list, a) - config.Rank(list, b) })
 		return out
 	}
-	same := func(id string) string { return id }
-	// The zones, by zone id, in the config's order then the overlay's.
+	areaAt := map[string]int{}
+	for i, a := range cfg.Areas {
+		areaAt[a.ID] = i
+	}
+	// The zones: the config's order, then the overlay's.
 	var zones []string
 	for _, z := range cfg.Zones {
 		zones = append(zones, z.ID)
 	}
-	v.orders["order:zone"] = sorted(zones, p.Order.Zones, same)
-	// The groups: made here, in the records' order; then the config's.
-	var groups []string
+	v.orders["order:zone"] = sorted(zones, p.Order.Zones)
+	// The groups: made here, in the records' order, then the config's in
+	// the order its areas have (never as a site sorted them); then the
+	// overlay's order.
+	var groups, fromConfig []string
 	for _, g := range p.Groups {
 		groups = append(groups, g.ID)
 	}
 	for _, g := range s.Groups {
 		if g.Config {
-			groups = append(groups, g.ID)
+			fromConfig = append(fromConfig, g.ID)
 		}
 	}
-	v.orders["order:group"] = sorted(groups, p.Order.Groups, same)
-	// Each zone's places, in the config's order then the overlay's.
+	slices.SortStableFunc(fromConfig, func(a, b string) int { return areaAt[a] - areaAt[b] })
+	v.orders["order:group"] = sorted(append(groups, fromConfig...), p.Order.Groups)
+	// Each zone's places: the config's order, then the overlay's.
 	byScope := map[string][]string{}
 	for _, a := range cfg.Areas {
 		if _, bad := siblingIDs(s, a.ID); bad != nil {
 			continue
 		}
-		if p, _, _ := findPlace(s, a.ID); p == nil || p.Zone != "" || p.Everything {
+		if pl, _, _ := findPlace(s, a.ID); pl == nil || pl.Zone != "" || pl.Everything {
 			continue
 		}
 		scope := u.orderThing(s, kindPlace, a.ID)
 		byScope[scope] = append(byScope[scope], a.ID)
 	}
 	for scope, ids := range byScope {
-		v.orders[scope] = sorted(ids, p.Order.Places, same)
+		v.orders[scope] = sorted(ids, p.Order.Places)
 	}
 	return v
 }
 
 // placesThings are the things that differ between two overlays, compared
 // as whole values (placesView), and what to say of them.
-func (u *ui) placesThings(was, now config.Places) ([]string, string) {
-	a, b := u.placesView(was), u.placesView(now)
+func (u *ui) placesThings(a, b placesView) ([]string, string) {
 	var things []string
 	said := map[string]bool{}
 	keys := func(x, y map[string][]string) []string {

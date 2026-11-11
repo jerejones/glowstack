@@ -256,7 +256,8 @@ func placeMove(x *run, a any) (CommandReply, *ErrorDetail) {
 		where = "before " + x.u.app.PlaceWord(c.Before)
 	}
 	text := fmt.Sprintf("%s moved %s %s", x.by.Name(), name, where)
-	x.change(x.orderKey(kind, c.Place), order, "Move "+name+" back")
+	key := x.orderKey(kind, c.Place)
+	x.change(key, x.listedAfter(key, kind, order), "Move "+name+" back")
 	x.placesText = text
 	return CommandReply{IDs: []string{c.Place}, Text: text}, nil
 }

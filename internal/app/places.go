@@ -5,7 +5,6 @@
 package app
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"slices"
@@ -157,32 +156,29 @@ func (a *App) writePlaces(w *pendingPlaces) error {
 	a.Config = &next
 	a.gen++
 	a.mu.Unlock()
-	a.placesChanged(w.by, cur.Config.Places, w.p)
+	a.placesChanged(w.by, cur, a.Current())
 	return nil
 }
 
-// WatchPlaces sets fn to be told of every change of the places overlay
-// (names, order, groups, marks), by whom, with the data lock held, at the
-// one point each passes, before anyone else can change it: a command's
-// write at its commit (inside the house's change) and a reload that reads
-// a different places.yaml (a hand edit counts as a source). It is the
-// overlay's equivalent of stack.Stack.Watch and WatchDimmers, for undo's
-// marks (the build's decision 18). fn must be quick.
-func (a *App) WatchPlaces(fn func(by journal.By, was, now config.Places)) {
+// WatchPlaces sets fn to be told of every change of what places are, how
+// they are named and grouped and in what order, by whom, with the data
+// lock held, at the one point each passes, before anyone else can change
+// it: a command's write of the overlay at its commit (inside the house's
+// change) and every reload (a hand edit of places.yaml or of the config
+// files counts as a source). It is given the view before and after,
+// config and overlay together, since what a person sees is the config's
+// places with the overlay applied (the build's decision 18; WP12 review
+// 7). It is the equivalent of stack.Stack.Watch and WatchDimmers, for
+// undo's marks. fn must be quick.
+func (a *App) WatchPlaces(fn func(by journal.By, was, now View)) {
 	a.placesWatch.Store(&fn)
 }
 
-// placesChanged tells the watch of a change of the overlay from was to
-// now, if anything in it changed. Every writer of the overlay calls it
-// with the data lock held (TestEveryPlacesChangeIsWatched).
-func (a *App) placesChanged(by journal.By, was, now config.Places) {
-	fn := a.placesWatch.Load()
-	if fn == nil {
-		return
-	}
-	x, _ := config.EncodePlacesFile(was)
-	y, _ := config.EncodePlacesFile(now)
-	if !bytes.Equal(x, y) {
+// placesChanged tells the watch of a change from the view was to now.
+// Every writer of the overlay, and every reload, calls it with the data
+// lock held (TestEveryPlacesChangeIsWatched).
+func (a *App) placesChanged(by journal.By, was, now View) {
+	if fn := a.placesWatch.Load(); fn != nil {
 		(*fn)(by, was, now)
 	}
 }

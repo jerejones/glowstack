@@ -18,19 +18,20 @@ import (
 	"github.com/jerejones/glowstack/internal/journal"
 )
 
-// Every change of the places overlay is watched, with the data lock held
-// (the build's decision 18): a command's write at its commit, and a
-// reload that reads a hand edit. A reload that reads the same file is no
-// change.
+// Every change of the places is watched, with the data lock held (the
+// build's decision 18), and given the view before and after: a command's
+// write at its commit, and every reload (a hand edit of places.yaml or of
+// the config files; one that changed nothing is for the watch to find
+// so).
 func TestEveryPlacesChangeIsWatched(t *testing.T) {
 	a := newFramer(t, clock.NewManual(levelsT0))
 	var seen []string
-	a.WatchPlaces(func(by journal.By, was, now config.Places) {
+	a.WatchPlaces(func(by journal.By, was, now View) {
 		if a.reloadMu.TryLock() {
 			a.reloadMu.Unlock()
 			t.Error("watched without the data lock held")
 		}
-		seen = append(seen, string(by.Kind)+":"+now.Names["yard"])
+		seen = append(seen, string(by.Kind)+":"+was.Config.Places.Names["yard"]+">"+now.Config.Places.Names["yard"])
 	})
 	// A command's write.
 	unlock := a.LockData()
@@ -43,7 +44,7 @@ func TestEveryPlacesChangeIsWatched(t *testing.T) {
 	}
 	notify()
 	unlock()
-	// A reload of the same file: no change.
+	// A reload of the same file: watched, with nothing changed.
 	if _, err := a.Reload(); err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +55,7 @@ func TestEveryPlacesChangeIsWatched(t *testing.T) {
 	if _, err := a.Reload(); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(seen, ","); got != "api:Garden,system:Lawn" {
+	if got := strings.Join(seen, ","); got != "api:>Garden,system:Garden>Garden,system:Garden>Lawn" {
 		t.Errorf("watched %q", got)
 	}
 }
