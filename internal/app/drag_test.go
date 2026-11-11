@@ -208,12 +208,7 @@ func TestLongDragHoldsItsMemory(t *testing.T) {
 		}
 		drags = append(drags, drag{got.ID, l.path, l.v})
 	}
-	heap := func() uint64 {
-		runtime.GC()
-		var m runtime.MemStats
-		runtime.ReadMemStats(&m)
-		return m.HeapAlloc
-	}
+	heap := func() uint64 { return settledHeap(t, a.App) }
 	k := 0
 	run := func(frames int) {
 		for range frames {
@@ -239,4 +234,24 @@ func TestLongDragHoldsItsMemory(t *testing.T) {
 	if last > first+512*1024 {
 		t.Errorf("the heap grew from %d kB to %d kB over the drag", first/1024, last/1024)
 	}
+}
+
+// settledHeap is the heap in use with nothing in flight: the stack's and
+// the history's saves run on timers of their own, and one caught in the
+// middle holds the history's whole encoding (about 1 MB at 5,000
+// entries), so both are flushed first, which waits for a save under way.
+// Then two collections, so sync.Pool's second-chance cache is empty too.
+func settledHeap(t *testing.T, a *App) uint64 {
+	t.Helper()
+	if err := a.saver.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Journal.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	runtime.GC()
+	runtime.GC()
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	return m.HeapAlloc
 }

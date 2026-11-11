@@ -131,3 +131,28 @@ func TestByIs(t *testing.T) {
 		t.Error("Name")
 	}
 }
+
+// TestFlush: Flush writes what was recorded at once, without waiting for
+// the save interval (an hour here), and the journal goes on recording.
+func TestFlush(t *testing.T) {
+	store := &storage.Memory{}
+	j, _ := newTest(store)
+	j.Record(Entry{By: API, What: Change, IDs: []string{"1"}, Text: "changed"})
+	if err := j.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := store.Read(File)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f file
+	if err := json.Unmarshal(data, &f); err != nil || len(f.Entries) != 1 {
+		t.Fatalf("file %s: %v", data, err)
+	}
+	if e := j.Record(Entry{By: API, What: Change}); e.Seq != 2 {
+		t.Errorf("seq after flush %d, want 2", e.Seq)
+	}
+	if err := (&Journal{}).Flush(); err != nil {
+		t.Errorf("a journal with no store: %v", err)
+	}
+}

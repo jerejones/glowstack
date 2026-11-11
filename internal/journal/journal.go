@@ -311,6 +311,14 @@ func (j *Journal) save() error {
 	return j.store.Write(File, data)
 }
 
+// Flush writes pending changes now, waiting for a save already under way.
+func (j *Journal) Flush() error {
+	if j.saver == nil {
+		return nil
+	}
+	return j.saver.Flush()
+}
+
 // Close writes pending changes.
 func (j *Journal) Close() error {
 	if j.saver == nil {
