@@ -37,7 +37,7 @@ export interface ListRowProps extends Gated {
 }
 
 export function ListRow({ name, sub, picture, value, arrow = true, current = false, to, onPress, demo, ...gate }: ListRowProps) {
-  const { isDisabled, reason } = useGated(gate);
+  const { isDisabled, reason, report } = useGated(gate);
   const body = (
     <>
       {picture && <span className={cx(styles.picture)}>{picture}</span>}
@@ -58,7 +58,7 @@ export function ListRow({ name, sub, picture, value, arrow = true, current = fal
             {body}
           </Link>
         ) : (
-          <AriaButton className={cls} isDisabled={isDisabled} {...defined({ 'aria-describedby': describedBy, onPress })} {...(current ? { 'aria-current': 'true' as const } : {})} {...demoAttrs(demo)}>
+          <AriaButton className={cls} isDisabled={isDisabled} {...defined({ 'aria-describedby': describedBy, onPress: onPress && report(onPress) })} {...(current ? { 'aria-current': 'true' as const } : {})} {...demoAttrs(demo)}>
             {body}
           </AriaButton>
         )

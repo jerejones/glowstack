@@ -342,7 +342,7 @@ test('the kinds of setting: travels and swatches are one choice each, the steppe
     // length: the three units at once, and typing one in
     const units = page.getByRole('radiogroup', { name: 'Palette repeats every, typed in' });
     await units.getByRole('radio', { name: '10 ft' }).click();
-    await page.locator('button:not([disabled])', { hasText: 'Type it in feet' }).click(); // the live one, not the disabled specimen
+    await units.locator("xpath=ancestor::div[contains(@class, 'length')][1]").getByRole('button', { name: 'Type it in feet' }).click(); // the live length's, not a specimen's
     const typed = page.getByRole('textbox', { name: 'Palette repeats every, in feet' });
     await typed.fill('20');
     await typed.press('Enter');
@@ -405,45 +405,101 @@ async function touches(page) {
   };
 }
 
-test('M1: in a sheet that scrolls, a vertical swipe on a slider scrolls and moves nothing; a sideways drag moves it as it goes and commits once; a tap sets it', { skip }, async () => {
+// Review 2, M1: the browser decides who owns a touch. Each gesture is a path of
+// cumulative offsets from touchdown, sent as real touch events; after it, either the
+// page scrolled and the value never moved, or the value moved and nothing scrolled.
+const GESTURES = [
+  // [name, path, what must happen: 'scroll', 'drag', or 'one' (either, never both)]
+  ['vertical', [[0, -20], [0, -60], [1, -100], [1, -140]], 'scroll'],
+  ['horizontal', [[-20, 0], [-60, 1], [-100, 1], [-140, 2]], 'drag'],
+  ['diagonal, mostly up', [[6, -20], [14, -60], [24, -100], [30, -140]], 'one'],
+  ['diagonal, mostly sideways', [[-20, -6], [-50, -14], [-90, -22], [-120, -30]], 'one'],
+  ['diagonal, the other way', [[20, 8], [50, 18], [90, 26], [120, 34]], 'one'],
+  ['slow start, then up', [[1, 0], [2, 0], [3, -1], [4, -1], [5, -2], [6, -2], [6, -40], [6, -90], [6, -140]], 'scroll'],
+  ['slow start, then sideways', [[0, 1], [1, 1], [1, 2], [2, 2], [2, 3], [-40, 3], [-90, 4], [-140, 4]], 'drag'],
+  ['sideways first, then up (review 2)', [[9, -2], [10, -20], [12, -60], [14, -140]], 'one'],
+  ['near diagonal (review 2)', [[9, -8], [18, -20], [40, -70], [60, -140]], 'one'],
+  ['a fling up', [[0, -120], [0, -300]], 'scroll'],
+  ['a fling sideways', [[-90, 0], [-160, 2]], 'drag'],
+];
+
+async function gestureCases(page, scroller, ranges, settle) {
+  const cdp = await page.context().newCDPSession(page);
+  const send = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  const problems = [];
+  for (const range of ranges) {
+    const name = await range.getAttribute('aria-label') ?? await range.evaluate((e) => e.labels?.[0]?.textContent ?? e.id);
+    for (const [gesture, path, want] of GESTURES) {
+      // start at the end the gesture moves away from, so a drag always changes the value
+      await range.focus();
+      await page.keyboard.press(path.at(-1)[0] > 0 ? 'Home' : 'End');
+      await settle(range);
+      const before = await range.inputValue();
+      const top = await scroller();
+      const b = await range.boundingBox();
+      const x = b.x + b.width * 0.6;
+      const y = b.y + b.height / 2;
+      await send('touchStart', x, y);
+      for (const [dx, dy] of path) await send('touchMove', x + dx, y + dy);
+      await send('touchEnd');
+      await page.waitForTimeout(150);
+      const scrolled = (await scroller()) !== top;
+      const changed = (await range.inputValue()) !== before;
+      const what = scrolled && changed ? 'both' : scrolled ? 'scroll' : changed ? 'drag' : 'neither';
+      if (what === 'both' || (want !== 'one' && what !== want) || (want === 'one' && what === 'neither')) problems.push(`${name}, ${gesture}: ${what} (wanted ${want})`);
+    }
+  }
+  return problems;
+}
+
+test('M1: a gesture is the page\'s scroll or the slider\'s drag, never both; the browser decides, in a sheet and on the page', { skip }, async () => {
+  const { ctx, page } = await open(PHONE);
+  try {
+    // in the scrolling sheet: the speed slider and the large strip
+    await page.getByRole('button', { name: 'Open a sheet' }).click();
+    const sheet = page.locator('dialog[open]');
+    await sheet.waitFor();
+    const panel = sheet.locator(':scope > div');
+    const inSheet = await gestureCases(page, () => panel.evaluate((e) => e.scrollTop), [sheet.getByRole('slider', { name: 'Speed' }), sheet.getByRole('slider', { name: 'Brightness of Hearth glow, in the sheet' })], async (r) => {
+      await panel.evaluate((e) => { e.scrollTop = 0; });
+      await r.scrollIntoViewIfNeeded();
+      await r.evaluate((e) => e.closest('dialog > div').scrollBy(0, -10)); // room to scroll both ways
+    });
+    // the sheet's counters: no commit without a drag
+    await page.keyboard.press('Escape');
+    await sheet.waitFor({ state: 'detached' });
+    // on the page: the speed slider and the large strip of the sliders section
+    const onPage = await gestureCases(page, () => page.evaluate(() => scrollY), [page.getByRole('slider', { name: 'Speed', exact: true }).first(), page.getByRole('slider', { name: 'Brightness of Plum dusk' })], async (r) => {
+      await r.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    });
+    assert.deepEqual([...inSheet, ...onPage], []);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('M1: a scroll the browser takes reports nothing at all, not even a change undone', { skip }, async () => {
   const { ctx, page } = await open(PHONE);
   try {
     await page.getByRole('button', { name: 'Open a sheet' }).click();
     const sheet = page.locator('dialog[open]');
     await sheet.waitFor();
-    const panel = sheet.locator(':scope > div');
     const counts = () => sheet.getByTestId('sheet-counts').innerText();
-    const finger = await touches(page);
+    const cdp = await page.context().newCDPSession(page);
+    const send = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
     for (const name of ['Speed', 'Brightness of Hearth glow, in the sheet']) {
       const range = sheet.getByRole('slider', { name });
-      await panel.evaluate((e) => { e.scrollTop = 0; }); // room to scroll down
       await range.scrollIntoViewIfNeeded();
-      const before = await range.inputValue();
-      const counted = await counts();
-      const top = await panel.evaluate((e) => e.scrollTop);
-      let b = await range.boundingBox();
-      await finger.swipe(b.x + b.width * 0.3, b.y + b.height / 2, 0, -160);
-      await finger.end();
-      await page.waitForTimeout(200);
-      assert.equal(await range.inputValue(), before, `${name}: a vertical swipe leaves the value`);
-      assert.equal(await counts(), counted, `${name}: and reports nothing`);
-      assert.notEqual(await panel.evaluate((e) => e.scrollTop), top, `${name}: the sheet scrolled`);
-
-      await range.scrollIntoViewIfNeeded();
-      b = await range.boundingBox();
-      const [moved0, let0] = (await counts()).match(/\d+/g).map(Number);
-      await finger.swipe(b.x + b.width * 0.8, b.y + b.height / 2, -b.width * 0.4, 1);
-      const [moved1, let1] = (await counts()).match(/\d+/g).map(Number);
-      assert.ok(moved1 > moved0, `${name}: the value follows before the finger lifts`);
-      assert.equal(let1, let0, `${name}: nothing committed yet`);
-      await finger.end();
-      await page.waitForTimeout(100);
-      assert.equal((await counts()).match(/\d+/g).map(Number)[1], let0 + 1, `${name}: committed once on lift`);
-
-      b = await range.boundingBox();
-      await finger.tap(b.x + b.width - 12, b.y + b.height / 2);
-      await page.waitForTimeout(100);
-      assert.equal(await range.inputValue(), await range.getAttribute('max'), `${name}: a tap at the end sets the most`);
+      const before = await counts();
+      const b = await range.boundingBox();
+      const x = b.x + b.width * 0.3;
+      const y = b.y + b.height / 2;
+      // review 2's path: sideways inside the browser's slop, then up
+      await send('touchStart', x, y);
+      for (const [dx, dy] of [[9, -2], [10, -20], [12, -60], [14, -140]]) await send('touchMove', x + dx, y + dy);
+      await send('touchEnd');
+      await page.waitForTimeout(150);
+      assert.equal(await counts(), before, `${name}: no change and no commit was reported`);
     }
   } finally {
     await ctx.close();
@@ -658,6 +714,118 @@ test('S3, S8: a disabled token is a flat fill with no ring; a menu line\'s ring 
     await page.keyboard.press('ArrowDown');
     const item = page.getByRole('menuitem', { name: /Move to the top/ });
     assert.equal(await item.evaluate((e) => getComputedStyle(e).outlineOffset), '3px');
+  } finally {
+    await ctx.close();
+  }
+});
+
+/** lose cuts the link the way the kit's gate test does, and waits for the gate to close; back reopens it. */
+async function lose(page) {
+  await page.route('**/api/ui/v1/server', (r) => r.abort());
+  await page.evaluate(() => dispatchEvent(new Event('online')));
+  await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'false');
+}
+async function back(page) {
+  await page.unroute('**/api/ui/v1/server');
+  await page.evaluate(() => dispatchEvent(new Event('online')));
+  await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true');
+}
+
+test('M5: a typed number opened before the link is lost applies nothing, by Apply or Enter, then or later', { skip }, async (t) => {
+  for (const vp of [PHONE, DESK]) {
+    await t.test(`${vp.viewport.width} px`, async () => {
+      const { ctx, page } = await open(vp);
+      try {
+        await page.waitForLoadState('networkidle');
+        // Length
+        const slider = page.getByRole('slider', { name: 'Palette repeats every' });
+        const was = await slider.getAttribute('aria-valuetext');
+        await page.getByRole('button', { name: 'Type it in meters' }).click();
+        const field = page.getByRole('textbox', { name: 'Palette repeats every, in meters' });
+        await field.fill('5');
+        await lose(page);
+        const form = field.locator('xpath=ancestor::form');
+        const apply = form.getByRole('button', { name: 'Apply' });
+        assert.equal(await apply.isDisabled(), true, 'Apply waits while the link is lost');
+        assert.match(await page.locator(`[id="${await apply.getAttribute('aria-describedby')}"]`).innerText(), /Reconnecting to Glowstack/);
+        await field.press('Enter');
+        assert.equal(await slider.getAttribute('aria-valuetext'), was, 'Enter applied nothing');
+        await back(page);
+        await page.waitForTimeout(200);
+        assert.equal(await slider.getAttribute('aria-valuetext'), was, 'nothing was applied when the link came back');
+        await form.getByRole('button', { name: 'Cancel' }).click();
+        // Stepper
+        await page.getByRole('button', { name: /^\d+ lights\. Type a number$/ }).first().click();
+        const typed = page.getByRole('textbox', { name: 'Band width, typed' }).first();
+        await typed.fill('24');
+        await lose(page);
+        await typed.press('Enter');
+        await back(page);
+        await page.waitForTimeout(200);
+        await typed.waitFor(); // still the editor: nothing was applied
+        assert.equal(await typed.inputValue(), '24');
+        await typed.press('Escape');
+        await page.getByRole('button', { name: '18 lights. Type a number' }).waitFor();
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+});
+
+test('M5: no control reports a change while the link is lost, by any path: a held stepper, a drag under way, a press, a key', { skip }, async () => {
+  const { ctx, page } = await open(DESK);
+  try {
+    await page.waitForLoadState('networkidle');
+    // a held stepper: it stops when the link goes, and does not start again when it is back
+    const stepper = page.getByRole('group', { name: 'Band width', exact: true });
+    const number = () => stepper.getByRole('button', { name: /Type a number/ }).getAttribute('aria-label');
+    await stepper.getByRole('button', { name: /^One more/ }).hover();
+    await page.mouse.down();
+    await page.waitForTimeout(700); // the hold repeats
+    await lose(page);
+    const held = await number();
+    await page.waitForTimeout(500);
+    assert.equal(await number(), held, 'the hold stopped with the link');
+    await back(page);
+    await page.waitForTimeout(500);
+    assert.equal(await number(), held, 'and did not start again');
+    await page.mouse.up();
+    // a mouse drag under way on a slider and on a strip
+    for (const name of ['Speed', 'Brightness of Plum dusk']) {
+      const range = page.getByRole('slider', { name, exact: true }).first();
+      await range.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+      const b = await range.boundingBox();
+      await page.mouse.move(b.x + b.width * 0.5, b.y + b.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(b.x + b.width * 0.6, b.y + b.height / 2);
+      await lose(page);
+      const v = await range.inputValue();
+      await page.mouse.move(b.x + b.width * 0.9, b.y + b.height / 2);
+      await page.mouse.up();
+      assert.equal(await range.inputValue(), v, `${name}: nothing after the link went`);
+      await back(page);
+    }
+    // a press or a key on each other kind that changes the lights
+    await lose(page);
+    const kinds = [
+      ['switch', 'Bounces at the ends', (l) => l.getAttribute('aria-checked')],
+      ['radio', '1 hour', (l) => l.getAttribute('aria-checked')],
+      ['radio', 'Adds its light The two add up: brightest where both are lit', (l) => l.getAttribute('aria-checked')],
+      ['radio', 'Ripple', (l) => l.getAttribute('aria-checked')],
+      ['radio', 'Orange', (l) => l.getAttribute('aria-checked')],
+    ];
+    for (const [role, name, read] of kinds) {
+      const l = page.getByRole(role, { name, exact: true }).first();
+      const before = await read(l);
+      await l.click({ force: true }).catch(() => {});
+      await l.press('Space').catch(() => {});
+      assert.equal(await read(l), before, `${role} ${name}: unchanged while the link is lost`);
+    }
+    const before = await page.getByText(/warm buttons on this page|Pressed/).first().innerText();
+    await page.getByRole('button', { name: 'Put on the house' }).first().click({ force: true }).catch(() => {});
+    assert.equal(await page.getByText(/warm buttons on this page|Pressed/).first().innerText(), before, 'the warm button: unchanged');
+    await back(page);
   } finally {
     await ctx.close();
   }

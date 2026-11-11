@@ -37,7 +37,7 @@ export interface ChoiceProps<K extends string> extends Gated {
 }
 
 export function Choice<K extends string>({ label, options, value, onChange, demo, equal = false, ...gate }: ChoiceProps<K>) {
-  const { isDisabled, reason } = useGated(gate);
+  const { isDisabled, reason, report } = useGated(gate);
   return (
     <Reasoned reason={reason} disabled={isDisabled} block>
       {(describedBy) => (
@@ -50,7 +50,7 @@ export function Choice<K extends string>({ label, options, value, onChange, demo
           isDisabled={isDisabled}
           onSelectionChange={(keys: Set<Key>) => {
             const [k] = keys;
-            if (k !== undefined) onChange?.(String(k) as K);
+            if (k !== undefined) report(onChange)(String(k) as K);
           }}
           {...defined({ 'aria-describedby': describedBy })}
         >

@@ -28,7 +28,7 @@ export interface SwitchProps extends Gated {
 }
 
 export function Switch({ label, on, onChange, words = ['Off', 'On'], demo, ...gate }: SwitchProps) {
-  const { isDisabled, reason } = useGated(gate);
+  const { isDisabled, reason, report } = useGated(gate);
   const id = useId();
   return (
     <Reasoned reason={reason} disabled={isDisabled} block>
@@ -46,7 +46,7 @@ export function Switch({ label, on, onChange, words = ['Off', 'On'], demo, ...ga
             aria-labelledby={id}
             {...defined({ 'aria-describedby': describedBy })}
             {...demoAttrs(demo)}
-            onPress={() => onChange?.(!on)}
+            onPress={() => report(onChange)(!on)}
             render={(props) => <button {...props} role="switch" aria-checked={on} />}
           />
         </div>

@@ -28,10 +28,10 @@ export interface LadderProps extends Gated {
 }
 
 export function Ladder({ label, rungs, value, onChange, demo, ...gate }: LadderProps) {
-  const { isDisabled, reason } = useGated(gate);
+  const { isDisabled, reason, report } = useGated(gate);
   return (
     <ChipRow label={label} reason={reason}>
-      <Rungs label={label} rungs={rungs} value={value} isDisabled={isDisabled} {...defined({ onChange, demo })} />
+      <Rungs label={label} rungs={rungs} value={value} isDisabled={isDisabled} {...defined({ onChange: onChange && report(onChange), demo })} />
     </ChipRow>
   );
 }

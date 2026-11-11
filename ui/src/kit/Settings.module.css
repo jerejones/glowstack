@@ -4,6 +4,7 @@
 
 /* Travels: three to a line, each a pictogram and its word (desk.css's .tvg). */
 .tiles {
+  width: 100%;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-8);
@@ -185,15 +186,18 @@
   transition: background-color var(--dur-step);
 }
 
-.step[data-hovered] {
+.step[data-hovered],
+.step[data-demo='hover'] {
   background: var(--s4);
 }
 
-.step[data-pressed] {
+.step[data-pressed],
+.step[data-demo='pressed'] {
   background: var(--s1);
 }
 
-.step[data-focus-visible] {
+.step[data-focus-visible],
+.step[data-demo='focus'] {
   outline: var(--focus-width) solid var(--focus);
   outline-offset: var(--focus-offset);
 }
@@ -230,7 +234,8 @@
   background: var(--s1);
 }
 
-.stepValue[data-focus-visible] {
+.stepValue[data-focus-visible],
+.stepValue[data-demo='focus'] {
   outline: var(--focus-width) solid var(--focus);
   outline-offset: var(--focus-offset);
 }

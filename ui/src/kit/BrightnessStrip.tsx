@@ -56,8 +56,8 @@ export function lookGradient(colors: readonly RGB[]): string {
 }
 
 export function BrightnessStrip({ label, value, min = 0, max = 100, step = 1, colors, size = 'card', heading, limited = false, noSun = false, onChange, onChangeEnd, demo, ...gate }: BrightnessStripProps) {
-  const { isDisabled, reason } = useGated(gate);
-  const { inputRef, gripProps, dragging } = useRangeInput({ min, max, step, disabled: isDisabled, onChange, onChangeEnd });
+  const { isDisabled, reason, report } = useGated(gate);
+  const { inputRef, gripProps, dragging } = useRangeInput({ min, max, step, report, onChange, onChangeEnd });
   const pct = Math.round(value);
   const spoken = limited ? `${pct} percent, held back by the power supply` : `${pct} percent`;
   const number = (
@@ -82,7 +82,7 @@ export function BrightnessStrip({ label, value, min = 0, max = 100, step = 1, co
         aria-valuetext={spoken}
         data-track="strip"
         style={vars({ '--at': fraction(value, min, max), ...(colors?.length ? { '--look': lookGradient(colors) } : {}) })}
-        onChange={(e) => onChange?.(Number(e.currentTarget.value))}
+        onChange={(e) => report(onChange)(Number(e.currentTarget.value))}
         {...(describedBy ? { 'aria-describedby': describedBy } : {})}
         {...(dragging ? { 'data-dragging': '' } : {})}
         {...demoAttrs(demo)}

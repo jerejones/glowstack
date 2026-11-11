@@ -61,14 +61,15 @@ interface Cell {
 }
 
 /** One control in its states: its name at the left, a cell per state. */
-function States({ name, sub, cells }: { name: string; sub?: string; cells: Cell[] }) {
+/** One control in its states. `wide`: a control made of several (a grid of tiles, a stepper, a length) gets cells wide enough for its own layout. */
+function States({ name, sub, cells, wide = false }: { name: string; sub?: string; cells: Cell[]; wide?: boolean }) {
   return (
     <div className={s.states}>
       <div className={s.rowHead}>
         <h3 className={s.name}>{name}</h3>
         {sub && <p className={text.m}>{sub}</p>}
       </div>
-      <div className={s.cells}>
+      <div className={cx(s.cells, wide && s.wide)}>
         {cells.map((c, i) => (
           <div key={i} className={s.cell}>
             <p className={cx(text.cap, s.stateName)}>{STATE[c.state]}</p>
@@ -624,6 +625,7 @@ function Kinds() {
       <States
         name="Travel tiles"
         sub="The chosen one, in each state"
+        wide
         cells={[
           { state: 'hover', children: <TravelTiles value="travel-sweep" demo="hover" /> },
           { state: 'pressed', children: <TravelTiles value="travel-sweep" demo="pressed" /> },
@@ -664,11 +666,16 @@ function Kinds() {
       <States
         name="Stepper"
         sub="The number types it"
+        wide
         cells={[
+          { state: 'hover', note: 'Over one more', children: <Stepper label="Band width, pointer over" value={9} words={lightsWords} demo="hover" /> },
+          { state: 'pressed', note: 'One more, held: it repeats', children: <Stepper label="Band width, pressed" value={9} words={lightsWords} demo="pressed" /> },
+          { state: 'focus', note: 'On the number, which types it', children: <Stepper label="Band width, focused" value={9} words={lightsWords} demo="focus" /> },
           { state: 'disabled', children: <Stepper label="Band width, at its least" value={1} words={lightsWords} minReason="A band is at least 1 light" /> },
           { state: 'disabled', children: <Stepper label="Bands, at the most" value={12} max={12} words={(n) => `${n} ${n === 1 ? 'band' : 'bands'}`} maxReason="12 bands is the most" /> },
           { state: 'disabled', children: <Stepper label="Band width, while reconnecting" value={6} words={lightsWords} disabled="Lost touch with Glowstack" /> },
-          { state: 'loading', note: 'Typing it, with an error', children: <NumberEditor label="Band width, typed" initial="0" decimal={false} autoFocus={false} read={() => ({ error: 'A band is at least 1 light' })} onApply={() => {}} onCancel={() => {}} /> },
+          { state: 'loading', note: 'Typing it, with an error. A stepper has no loading form of its own: it is drawn once its number is known, and its screen shows the loading shape until then.', children: <NumberEditor label="Band width, typed" initial="0" decimal={false} autoFocus={false} read={() => ({ error: 'A band is at least 1 light' })} onApply={() => {}} onCancel={() => {}} /> },
+          { state: 'disabled', note: 'Typing it when the link is lost: Apply waits, and nothing is applied later', children: <NumberEditor label="Band width, typed while reconnecting" initial="24" decimal={false} autoFocus={false} disabled="Lost touch with Glowstack" read={(t) => ({ value: Number(t) })} onApply={() => {}} onCancel={() => {}} /> },
         ]}
       />
       <div className={s.example}>
@@ -678,9 +685,13 @@ function Kinds() {
       <States
         name="Length"
         sub="A slider and three units"
+        wide
         cells={[
+          { state: 'hover', note: 'Over the slider', children: <Length label="Tail, pointer over" meters={3} min={0.5} max={20} perMeter={60} unit="ft" demo="hover" /> },
+          { state: 'pressed', note: 'Dragging the slider', children: <Length label="Tail, pressed" meters={3} min={0.5} max={20} perMeter={60} unit="ft" demo="pressed" /> },
+          { state: 'focus', note: 'On the slider', children: <Length label="Tail, focused" meters={3} min={0.5} max={20} perMeter={60} unit="ft" demo="focus" /> },
           { state: 'disabled', children: <Length label="Tail" meters={3} min={0.5} max={20} perMeter={60} unit="ft" disabled="This pattern has no tail" /> },
-          { state: 'loading', note: 'Typing it, out of range', children: <NumberEditor label="Tail, in feet" initial="90" decimal autoFocus={false} read={() => ({ error: 'Between 1 ft 8 in and 66 ft' })} onApply={() => {}} onCancel={() => {}} /> },
+          { state: 'loading', note: 'Typing it, out of range. Like the stepper, a length has no loading form of its own.', children: <NumberEditor label="Tail, in feet" initial="90" decimal autoFocus={false} read={() => ({ error: 'Between 1 ft 8 in and 66 ft' })} onApply={() => {}} onCancel={() => {}} /> },
         ]}
       />
       <States

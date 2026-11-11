@@ -43,18 +43,3 @@ export function valueAt(x: number, box: { left: number; width: number; pad: numb
   const f = run > 0 ? (x - box.left - box.pad - box.thumb / 2) / run : 0;
   return snap(min + Math.min(1, Math.max(0, f)) * (max - min), min, max, step);
 }
-
-/** How far a finger moves before a touch is a drag (sideways) or a scroll (up or down), in px. */
-export const SLOP = 8;
-
-/**
- * gesture says what a touch that has moved (dx, dy) from where it started
- * is: still undecided, a sideways drag of the slider, or a scroll of the
- * page, which the slider leaves alone.
- */
-export function gesture(dx: number, dy: number): 'pending' | 'drag' | 'scroll' {
-  const ax = Math.abs(dx);
-  const ay = Math.abs(dy);
-  if (ax < SLOP && ay < SLOP) return 'pending';
-  return ax > ay ? 'drag' : 'scroll';
-}

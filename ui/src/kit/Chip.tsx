@@ -32,10 +32,10 @@ export interface ChipProps extends Gated {
 
 /** A chip draws no reason of its own: it is always in a ChipRow, whose one line says why and describes it. */
 export function Chip({ children, chosen, onChange, demo, ...gate }: ChipProps) {
-  const { isDisabled } = useGated(gate);
+  const { isDisabled, report } = useGated(gate);
   const why = useSharedReason();
   return (
-    <ToggleButton className={cx(styles.chip)} isSelected={chosen} isDisabled={isDisabled} {...defined({ onChange, 'aria-describedby': isDisabled ? why : undefined })} {...demoAttrs(demo)}>
+    <ToggleButton className={cx(styles.chip)} isSelected={chosen} isDisabled={isDisabled} {...defined({ onChange: onChange && report(onChange), 'aria-describedby': isDisabled ? why : undefined })} {...demoAttrs(demo)}>
       {chosen && <Icon name="check" size={14} />}
       <span>{children}</span>
     </ToggleButton>

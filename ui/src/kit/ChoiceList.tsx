@@ -40,7 +40,7 @@ export interface ChoiceListProps extends Gated {
 }
 
 export function ChoiceList({ label, rows, value, onChange, demo, ...gate }: ChoiceListProps) {
-  const { isDisabled, reason } = useGated(gate);
+  const { isDisabled, reason, report } = useGated(gate);
   return (
     <Reasoned reason={reason} disabled={isDisabled} block>
       {(describedBy) => (
@@ -54,7 +54,7 @@ export function ChoiceList({ label, rows, value, onChange, demo, ...gate }: Choi
           isDisabled={isDisabled}
           onSelectionChange={(keys: Set<Key>) => {
             const [k] = keys;
-            if (k !== undefined) onChange?.(String(k));
+            if (k !== undefined) report(onChange)(String(k));
           }}
           {...defined({ 'aria-describedby': describedBy })}
         >

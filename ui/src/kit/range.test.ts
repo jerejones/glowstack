@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { filled, fraction, gesture, snap, valueAt } from './range.ts';
+import { filled, fraction, snap, valueAt } from './range.ts';
 
 test('fraction places a value along the track, clamped', () => {
   assert.equal(fraction(50, 0, 100), 0.5);
@@ -37,12 +37,4 @@ test('valueAt reads the value under a point, the thumb\'s run from end to end', 
   assert.equal(valueAt(10, box, 0, 100, 1), 0, 'clamped before the start');
   assert.equal(valueAt(900, box, -2, 2, 0.1), 2, 'clamped after the end');
   assert.equal(valueAt(172, box, -2, 2, 0.1), -1);
-});
-
-test('a touch is a drag only once it has moved sideways more than up or down', () => {
-  assert.equal(gesture(3, 4), 'pending');
-  assert.equal(gesture(12, 4), 'drag');
-  assert.equal(gesture(-12, 4), 'drag');
-  assert.equal(gesture(5, 20), 'scroll');
-  assert.equal(gesture(10, 10), 'scroll', 'a diagonal is left to the page');
 });

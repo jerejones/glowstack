@@ -80,7 +80,7 @@ export function Button({
   children,
   ...gate
 }: ButtonProps) {
-  const { isDisabled, reason } = useGated(gate);
+  const { isDisabled, reason, report } = useGated(gate);
   return (
     <Reasoned reason={reason} disabled={isDisabled} error={error} block={block}>
       {(describedBy) => (
@@ -89,7 +89,7 @@ export function Button({
           isDisabled={isDisabled}
           isPending={busy}
           {...(submit ? { type: 'submit' as const } : {})}
-          {...defined({ ref: buttonRef, 'aria-label': label, 'aria-describedby': describedBy, onPress })}
+          {...defined({ ref: buttonRef, 'aria-label': label, 'aria-describedby': describedBy, onPress: onPress && report(onPress) })}
           {...demoAttrs(demo)}
         >
           {busy ? <span className={styles.spin} aria-hidden="true" /> : error ? <Icon name="alert" size={18} /> : icon && <Icon name={icon} size={18} />}

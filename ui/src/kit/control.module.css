@@ -20,6 +20,7 @@
 .block.withLine {
   display: flex;
   align-items: stretch;
+  width: 100%;
 }
 
 /* The reason a control is disabled: one step above the disabled words, so

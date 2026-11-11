@@ -1066,7 +1066,13 @@ Numbered by slice, so slices built side by side never collide.
   typed number's field and Apply) shares its id through context
   (`useSharedReason`). Each disabled control in the group with no line of
   its own is described by it, and so is the group, so one visible line
-  still reaches assistive technology for every control (F6 review 1, M3). A control that
+  still reaches assistive technology for every control (F6 review 1, M3).
+  And `useGated` returns `report`, the one way a kit control reports a
+  change (F6 review 2, M5). Every callback with a new value goes through
+  `report(fn)`, which checks at the moment of the call whether the
+  control is disabled now, the gate included. That covers a press, a
+  key, a held stepper, a drag under way, and a typed number's Apply or
+  Enter. A refused change is not kept to be sent later. A control that
   changes the lights takes `changesLights` and is disabled with
   `useLights()`'s reason while the connection is not live; a screen's own
   reason wins. Without a reason the wrapper is `display: contents`, so a
@@ -1117,16 +1123,28 @@ Numbered by slice, so slices built side by side never collide.
   of holes over the look's own colors (`--look`, built with
   `cssColor()`).
 
-  *A pointer moves it through the row, not the input* (F6 review 1, M1;
-  `kit/rangeInput.ts`). A native range jumps to a touch the moment it
-  lands and commits it even when the touch turns into a scroll, so the
-  input takes no pointer events. The row around it (`touch-action:
-  pan-y`) takes them instead:
+  *A pointer moves it through the row, not the input* (F6 reviews 1 and
+  2, M1; `kit/rangeInput.ts`). A native range jumps to a touch the moment
+  it lands and commits it even when the touch turns into a scroll, so the
+  input takes no pointer events and the row around it (`touch-action:
+  pan-y`) takes them.
   - **Mouse:** down sets the value under it, then drags.
-  - **Touch:** nothing happens until the finger has moved 8 px. Sideways
-    first is a drag, reported as it goes. Up or down first is the page's
-    scroll, and nothing is reported. A lift before 8 px is a tap, which
-    sets the value under it.
+  - **Touch:** who owns the touch is the browser's decision, not the
+    kit's. Chrome sends no `touchmove` until the finger leaves its own
+    slop, and decides once, on that first `touchmove`: it takes the touch
+    for a vertical scroll, saying so with `pointercancel`, or it declines
+    it for the rest of the touch, however the finger moves afterwards.
+    This was measured: a touch that starts sideways then goes up does not
+    scroll; one that goes up inside the slop does.
+  - **What the slider does with the decision:** it reports nothing until
+    the browser has decided. A `pointermove` after the first `touchmove`
+    with no `pointercancel` means declined, so the touch is the slider's,
+    captured, and the value follows. A `pointercancel` means taken, and
+    nothing was reported. A lift with no `touchmove` is a tap, and sets
+    the value under it.
+
+  There is no direction threshold of the kit's own, and no undo: a
+  gesture is a scroll or a drag, never both.
 
   *Reporting.* A slider reports every movement (`onChange`) and once more
   when a drag ends or a key's step ends (`onChangeEnd`, which is the
@@ -1214,6 +1232,19 @@ Numbered by slice, so slices built side by side never collide.
     again. React's development mode mounts each effect twice, and the
     first mount's queued close used to shut it as it opened. Production
     was not affected.
+
+- **F6.10. What review 2 changed.**
+  - A slider's touch is the browser's to decide (F6.5).
+  - Every change a control reports passes `report` (F6.1). A typed
+    number's editor takes its parent's reason: while it is set, Apply is
+    disabled with that reason and Enter applies nothing; Cancel and
+    Escape still leave.
+  - A held stepper stops when the stepper is disabled, and does not
+    start again.
+  - `/kit` draws the stepper's and the length's pointer-over, pressed and
+    focus. It says where a state has no form of its own (a stepper or a
+    length has no loading form: its screen shows the loading shape until
+    the number is known). Composite controls get wide cells.
 
 ### Output-relative indices
 
@@ -1673,7 +1704,7 @@ map and `/api/v1/` unchanged.
   `phone/` the phone shell and its tab bar; `studio/` the
   desktop shell, loaded only on a desktop; `show/` and `workshop/` their
   lazy pages; `kit/` the shared controls, one component per kind, and
-  `/v2/kit`, which draws each in every state (F6.1 to F6.9); `words.ts` the shared
+  `/v2/kit`, which draws each in every state (F6.1 to F6.10); `words.ts` the shared
   sentences; `api/` talks to the server, and `connection.ts` there is
   where the socket's state will arrive; `styles/` holds the tokens, the
   base styles, the six type styles and a specimen of them, drawn at the

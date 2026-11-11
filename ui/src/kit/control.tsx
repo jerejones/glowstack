@@ -18,7 +18,7 @@
 // own data-hovered, data-pressed and data-focus-visible. Screens never pass
 // it.
 
-import { createContext, useContext, useId, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useId, useRef, type ReactNode } from 'react';
 import { useLights } from '../app/LightsGate.tsx';
 import styles from './control.module.css';
 import { cx } from '../styles/cx.ts';
@@ -36,11 +36,33 @@ export interface Gated {
   reasonElsewhere?: boolean | undefined;
 }
 
-/** useGated says whether a control is disabled now, and the reason to show. */
-export function useGated({ disabled, changesLights, reasonElsewhere }: Gated): { isDisabled: boolean; reason: string | null } {
+/** A function that wraps a control's callback so it reports only while the control is enabled. */
+export type Report = <A extends unknown[]>(fn: ((...a: A) => void) | undefined) => (...a: A) => void;
+
+/**
+ * useGated says whether a control is disabled now, the reason to show,
+ * and `report`: the one way a kit control reports a change (F6 review 2,
+ * M5). Every callback a control calls with a new value (onChange,
+ * onChangeEnd, onPress, onApply, a stepper's held repeat, a typed
+ * number's Enter) goes through report(fn), which checks, at the moment of
+ * the call, whether the control is disabled now, the gate included. So no
+ * path (a press, a key, a held button, a drag under way, an editor opened
+ * before the link was lost) reports a change while the control may not
+ * make one, and nothing refused is kept to be sent later.
+ */
+export function useGated({ disabled, changesLights, reasonElsewhere }: Gated): { isDisabled: boolean; reason: string | null; why: string | null; report: Report } {
   const lights = useLights();
-  const reason = disabled || (changesLights && !lights.live ? lights.reason : null) || null;
-  return { isDisabled: reason !== null, reason: reasonElsewhere ? null : reason };
+  const why = disabled || (changesLights && !lights.live ? lights.reason : null) || null;
+  const off = useRef(why !== null);
+  off.current = why !== null;
+  const report = useCallback<Report>(
+    (fn) =>
+      (...a) => {
+        if (!off.current) fn?.(...a);
+      },
+    [],
+  );
+  return { isDisabled: why !== null, reason: reasonElsewhere ? null : why, why, report };
 }
 
 /**

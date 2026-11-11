@@ -1982,7 +1982,8 @@ one control, used wherever that kind appears.
   in it to a screen reader. A tab is never disabled.
 - **Sliders** (a setting, speed, a brightness strip) move with a sideways
   drag or a tap on the row. A finger moving up or down scrolls the screen
-  and leaves the slider alone. The arrow keys step, Page Up and Down take
+  and leaves the slider alone: the phone decides which a touch is, once,
+  and the slider never moves during a scroll. The arrow keys step, Page Up and Down take
   bigger steps, and Home and End go to the ends. Speed has a zero mark
   and its ends say real directions. Each is spoken in words, as a
   person would say it: "80 percent", "0.6 meters a second, toward the
@@ -1995,6 +1996,8 @@ one control, used wherever that kind appears.
   supply is holding the lights back.
 - **A number that can be typed** (a band's width, a length in one of its
   three units) opens a field in its place, with **Apply** and **Cancel**.
+  While the connection is lost, Apply waits with the reason under it, and
+  nothing typed is applied later.
   Escape cancels it. Either way the keyboard goes back where it was.
   A stepper's least and most each say why when reached.
 - **Words that are not controls:** tags ("Changed here", "On the house",

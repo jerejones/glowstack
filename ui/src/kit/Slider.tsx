@@ -56,9 +56,9 @@ export interface SliderProps extends RangeProps {
 }
 
 export function Slider({ label, valueText, spoken, value, min = 0, max = 100, step = 1, signed = false, ends, aside, onChange, onChangeEnd, demo, ...gate }: SliderProps) {
-  const { isDisabled, reason } = useGated(gate);
+  const { isDisabled, reason, report } = useGated(gate);
   const id = useId();
-  const { inputRef, gripProps, dragging } = useRangeInput({ min, max, step, disabled: isDisabled, onChange, onChangeEnd });
+  const { inputRef, gripProps, dragging } = useRangeInput({ min, max, step, report, onChange, onChangeEnd });
   const fill = filled(value, min, max, signed);
   return (
     <Reasoned reason={reason} disabled={isDisabled} block>
@@ -87,7 +87,7 @@ export function Slider({ label, valueText, spoken, value, min = 0, max = 100, st
             aria-valuetext={spoken ?? valueText}
             data-track="slider"
             style={vars({ '--lo': fill.lo, '--hi': fill.hi, '--zero': fill.zero })}
-            onChange={(e) => onChange?.(Number(e.currentTarget.value))}
+            onChange={(e) => report(onChange)(Number(e.currentTarget.value))}
             {...defined({ 'aria-describedby': describedBy })}
             {...(dragging ? { 'data-dragging': '' } : {})}
             {...demoAttrs(demo)}
