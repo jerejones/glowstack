@@ -82,7 +82,11 @@ func Show(id, name string, spec ShowSpec) (*render.Def, error) {
 		{Name: "rate", Type: render.TNumber, Default: rateOf(spec), Min: ptr(0.0), Doc: "playback speed; 1 is real time", Moves: true},
 		{Name: "background", Type: render.TColor, Default: "#000000", Doc: "under the cues"},
 		{Name: "overlay", Type: render.TBool, Default: false, Doc: "leave uncovered pixels transparent instead of painting background"},
-		{Name: "hold", Type: render.TBool, Default: !spec.End, Doc: "at the end, hold the last frame (when it doesn't loop); off lets the cues end"},
+	}
+	if spec.End {
+		// Only a show that ends has the setting, so every other show's
+		// settings are as they always were (the old interfaces list them).
+		d.Params = append(d.Params, render.Param{Name: "hold", Type: render.TBool, Default: false, Doc: "at the end, hold the last frame (when it doesn't loop); off lets the cues end"})
 	}
 	blendParam := render.CommonParams[slices.IndexFunc(render.CommonParams, func(c render.Param) bool { return c.Name == render.ParamBlend })]
 	names := map[string]bool{}
@@ -337,7 +341,7 @@ func showClock(v *render.Values, timing []cueTiming, age float64) (t, length flo
 	case v.Bool("loop") && !math.IsInf(length, 1):
 		lap = int64(math.Floor(t / length))
 		t = wrap(t, length)
-	case v.Bool("hold"):
+	case !v.Has("hold") || v.Bool("hold"):
 		t = math.Min(t, length) // hold the last frame
 	}
 	return t, length, lap
