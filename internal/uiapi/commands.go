@@ -302,7 +302,7 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 				steps = x.after(steps)
 			}
 			if !x.noUndo {
-				steps = addStep(steps, req.Group, x.undo)
+				steps = addStep(&u.marks, x.mine, steps, req.Group, x.undo)
 			}
 			out.Undo = u.stepsText(steps)
 		}
@@ -351,11 +351,11 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		u.memory.keep(s, req.ID, rec)
 	}
 
-	// Then the pins of the looks undo steps refer to, the listeners (the
-	// history, the hub, the WLED devices), each contained, and the
+	// Then the marks no step holds any more are let go, the listeners
+	// (the history, the hub, the WLED devices), each contained, and the
 	// publication, which finalizes the reply.
 	if x.s != nil {
-		u.afterCommit("pinned", u.repin)
+		u.afterCommit("marks", func() { u.marks.keepOnly(u.heldMarks()) })
 	}
 	u.afterCommit("told", notify)
 	if final, ok := u.finalize(rec); ok {

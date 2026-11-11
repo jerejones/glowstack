@@ -65,7 +65,7 @@ func TestAContestedDimmerIsSaidTruly(t *testing.T) {
 	}
 	ask := a.do("undo", "", nil)
 	ask.refused(t, "needs_confirm")
-	if ask.err.Text != "Since your change, B changed Porch between your changes. Undo puts back what you changed as it was before." {
+	if ask.err.Text != "Since your change, B set Porch to 70%. Undo puts back what you changed as it was before." {
 		t.Errorf("asked %q", ask.err.Text)
 	}
 	if r.level("porch") != 0.3 {

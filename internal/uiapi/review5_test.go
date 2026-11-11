@@ -5,6 +5,7 @@
 package uiapi
 
 import (
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -70,11 +71,11 @@ func TestAFailureAtEveryBoundaryAfterTheCommit(t *testing.T) {
 }
 
 // R10. A changes an existing look in group G and takes it off; the API's
-// undo puts it back as A changed it. The presence inverse is already
-// done; A's change of color is still A's to take back, and undo takes it
-// back, consuming the step only then. With B's change of another value
-// after the restore, B's value stays; with B's change of the color, undo
-// asks, and confirmed takes A's change back.
+// undo puts it back as A changed it. That touched what A's step covers,
+// so undo asks (decision F5a.12: even when the API's change put things
+// back as they were); confirmed, A's change of color is taken back and
+// the step consumed. B's change of another value after the restore stays;
+// B's change of the color is overwritten only on confirmation.
 func TestUndoAfterTheAPIPutALookBack(t *testing.T) {
 	for _, then := range []string{"", "B brightness", "B color"} {
 		r := newRig(t, rigOptions{})
@@ -95,13 +96,17 @@ func TestUndoAfterTheAPIPutALookBack(t *testing.T) {
 			b.do("look.change", "", map[string]any{"look": id, "settings": map[string]any{"brightness": 0.8}}).must(t)
 		case "B color":
 			b.do("look.change", "", map[string]any{"look": id, "settings": map[string]any{"color": "#0000ff"}}).must(t)
-			a.do("undo", "", nil).refused(t, "needs_confirm")
-			if r.layer(id).Params["color"] != "#0000ff" {
-				t.Fatal("a refused undo changed B's color")
-			}
+		}
+		ask := a.do("undo", "", nil)
+		ask.refused(t, "needs_confirm")
+		if !strings.Contains(ask.err.Text, "API put Solid back on") {
+			t.Errorf("then %q: asked %q", then, ask.err.Text)
+		}
+		if then == "B color" && r.layer(id).Params["color"] != "#0000ff" {
+			t.Fatal("a refused undo changed B's color")
 		}
 		req := a.req("")
-		req.Confirm = then == "B color"
+		req.Confirm = true
 		u := r.send("undo", req, nil).must(t)
 		p := r.layer(id).Params
 		if p["color"] != "#ff0000" || (then == "B brightness" && p["brightness"] != 0.8) || len(u.IDs) != 1 {
