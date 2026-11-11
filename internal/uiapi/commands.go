@@ -91,9 +91,9 @@ type run struct {
 	set []string
 	// undo is what takes back each change it made, in the order made.
 	undo []undoItem
-	// after, if set, changes the session's undo once the change is
-	// committed (undo and conflict.settle).
-	after func()
+	// after, if set, changes the session's undo steps, for undo and
+	// conflict.settle; it is run on a copy, before the commit.
+	after func([]*undoStep) []*undoStep
 	// noUndo is set by a command whose changes are not to be undone.
 	noUndo bool
 }
@@ -256,10 +256,18 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	}
 
 	// 2 and 3. Change the house as one, committed at the deadline or not
-	// at all.
+	// at all. What is recorded afterwards is prepared inside, before the
+	// commit: a failure there changes nothing.
 	var out CommandReply
 	var said *ErrorDetail
-	err := u.app.Change(x.guard, func(h *app.House) error {
+	var steps []*undoStep
+	err := u.app.Change(x.guard, func(h *app.House) (err error) {
+		defer func() {
+			if p := recover(); p != nil {
+				u.log.Error("a command failed before its change was made; nothing changed", "command", name, "panic", p)
+				err = errFailed
+			}
+		}()
 		x.h = h
 		out, said = cmd.run(x, args)
 		if said != nil {
@@ -268,6 +276,19 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		if hold := committing.Load(); hold != nil {
 			(*hold)(name)
 		}
+		if x.s != nil {
+			steps = cloneSteps(x.s.steps)
+			if x.after != nil {
+				steps = x.after(steps)
+			}
+			if !x.noUndo {
+				steps = addStep(steps, req.Group, x.undo)
+			}
+			out.Undo = u.stepsText(steps)
+		}
+		if out.IDs == nil {
+			out.IDs = []string{}
+		}
 		return nil
 	})
 	switch {
@@ -275,28 +296,26 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		return nil, said
 	case errors.Is(err, errTooLate):
 		return nil, &errLateAtChange
+	case errors.Is(err, errFailed):
+		return nil, &ErrorDetail{Code: "failed", Text: "Something went wrong in Glowstack, so that wasn't done and nothing changed."}
 	case err != nil:
 		return nil, &ErrorDetail{Code: "bad_request", Text: "That can't be done: " + err.Error() + "."}
 	}
 
-	// 4. Record, from the same result.
-	u.hub.update()
-	out.V = u.hub.version()
-	if out.IDs == nil {
-		out.IDs = []string{}
-	}
+	// 4. Record, from the same result. The house has changed: from here
+	// nothing may fail the command or leave its id unrecorded, or the id
+	// could run again. Each stage is protected on its own, and the ones
+	// that record are plain assignments of what was prepared.
+	u.afterCommit("published", func() { u.hub.update() })
+	u.afterCommit("versioned", func() { out.V = u.hub.version() })
+	u.afterCommit("undo", func() {})
 	if x.s != nil {
 		for _, o := range x.set {
 			x.s.applied[o] = x.seq
 		}
-		if x.after != nil {
-			x.after()
-		}
-		if !x.noUndo {
-			x.s.addStep(req.Group, x.undo)
-		}
-		out.Undo = u.undoText(x.s)
+		x.s.steps = steps
 	}
+	u.afterCommit("reply", func() {})
 	kept, _ := json.Marshal(out)
 	if req.ID != "" {
 		u.memory.keep(s, req.ID, commandRecord{reply: kept, digest: digest, seq: req.Seq})
@@ -304,6 +323,29 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	// 5. Answer.
 	return kept, nil
 }
+
+// errFailed is a command that panicked before its change was made.
+var errFailed = errors.New("the command failed")
+
+// afterCommit runs one stage after a command's change was made, so that a
+// failure in it is logged and does not stop the stages after it: the
+// command is done, and its id must be recorded as done. failAfterCommit
+// (tests) fails a stage on purpose.
+func (u *ui) afterCommit(stage string, fn func()) {
+	defer func() {
+		if p := recover(); p != nil {
+			u.log.Error("a command was done, then failed while it was recorded; it is recorded as done", "stage", stage, "panic", p)
+		}
+	}()
+	if fail := failAfterCommit.Load(); fail != nil {
+		(*fail)(stage)
+	}
+	fn()
+}
+
+// failAfterCommit, when set (tests), is called at each stage after the
+// commit, and may panic there.
+var failAfterCommit atomic.Pointer[func(stage string)]
 
 // idSeq is the seq a screen's command id begins with, or 0.
 func idSeq(id string) uint64 {
