@@ -2195,7 +2195,7 @@ and on the house: `About` in `house` and `looks`, built by
   only for the instant a sparkle is at its height, so the solid one reads
   as showing: no light is covered in every sample.
 - **E3a.2. Cost.** On the busy large site, medians of five (`go test
-  -bench`, CPU per operation): building `house` costs about 0.63 ms (0.38
+  -bench`, CPU per operation): building `house` costs about 0.8 ms (0.38
   ms before the measurement, 0.17 ms before E2 and E3a); `GET /why` for
   the bottom look about 0.47 ms (`BenchmarkWhy`); the `looks` topic of
   the large site's config about 0.95 ms (`BenchmarkLibrary`), built only
