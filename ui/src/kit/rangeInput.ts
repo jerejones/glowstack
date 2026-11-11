@@ -41,7 +41,8 @@
 // gate included) is refused, and one under way when the slider becomes
 // disabled is cancelled there, with its pending value dropped. Nothing it
 // does afterwards reports, even once the link is back: a fresh press is
-// needed. report() also checks each call as it is made.
+// needed. Each report also needs the permit of the gesture it belongs to
+// (useGated, control.tsx), which the slider's becoming disabled voids.
 
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { valueAt } from './range.ts';
@@ -112,7 +113,6 @@ export function useRangeInput({ min, max, step, report, disabled, onChange, onCh
     return valueAt(x, { left: r.left, width: r.width, pad: parseFloat(cs.paddingLeft) || 0, thumb: parseFloat(cs.getPropertyValue('--k')) || 0 }, min, max, step);
   };
   const move = (x: number) => {
-    if (off.current) return;
     const v = at(x);
     if (v === null || v === last.current) return;
     last.current = v;
@@ -121,7 +121,7 @@ export function useRangeInput({ min, max, step, report, disabled, onChange, onCh
   const end = () => {
     setDragging(false);
     owner.current = null;
-    if (last.current !== null && !off.current) opts.current.end(last.current);
+    if (last.current !== null) opts.current.end(last.current);
     last.current = null;
   };
 
