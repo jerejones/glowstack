@@ -36,7 +36,16 @@ func (a *App) Change(guard func() error, fn func(*House) error) error {
 	lv := &a.levels
 	lv.mu.Lock()
 	h := &House{a: a, Stack: a.Stack.Begin(), master: lv.master, zones: maps.Clone(lv.zones)}
+	done := false
+	defer func() {
+		// fn panicked: nothing changes, and the locks are let go.
+		if !done {
+			h.Stack.Abort()
+			lv.mu.Unlock()
+		}
+	}()
 	err := fn(h)
+	done = true
 	if err == nil && guard != nil && (h.Stack.Changed() || len(h.changes) > 0) {
 		err = guard()
 	}

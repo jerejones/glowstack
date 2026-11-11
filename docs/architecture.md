@@ -1347,7 +1347,13 @@ Numbered by slice, so slices built side by side never collide.
      has passed, or the command refuses, nothing changes: not a dimmer,
      not a look. Another hand (the API, a WLED device, a timer) writes
      either before the transaction or after it, never inside it.
-  4. **Record.** The hub publishes; then, still under the command lock,
+  4. **Record.** What is recorded is prepared inside the transaction,
+     before the commit (the undo list on a copy, the reply's undo text), so
+     a failure there changes nothing. After the commit nothing can fail
+     the command: each stage (publish, version, undo, reply) is protected
+     on its own, and recording the id is an assignment, so a command that
+     changed the house is always recorded as done and its id never runs
+     again. The hub publishes; then, still under the command lock,
      the session records the command's id with its reply, the seq of
      each value it set, and its inverses in its undo, all from the same
      result. Listeners (the history, the hub, the WLED devices) are told
@@ -1372,7 +1378,11 @@ Numbered by slice, so slices built side by side never collide.
   neither as the step left it nor as it was) is a conflict, judged by the
   value alone, never by who changed the look last (this screen changing
   another value later hides nothing); for a look the step put on, its
-  values as this screen left them, not another hand's in between. A
+  values as this screen left them, not another hand's in between; and a
+  look someone else put back on or changed last is a question before undo
+  takes it off. A group that took a look off and finds it on again (the
+  API's undo put it back) goes on from it as put back, contested. A
+  command that changed nothing adds no step. A
   value someone else set between two of a group's commands is contested
   (the group's next command finds it changed), and undo asks before
   taking it back past their value, on a look that is on or one the group
