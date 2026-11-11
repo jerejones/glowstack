@@ -2013,8 +2013,9 @@ it (`internal/uiapi/place_commands.go`; the document's side is
   it (the design), so no command writes it.
 - **E7.4. A group is a place in every sentence.** A group made here is
   `group:<name>`, its places area ids (a zone's place means the whole
-  zone). It is in the document's `places` (with `group`) and `groups`, not
-  a column. A command that names it (`look.change`'s place and `add`,
+  zone). It is in the document's `groups` (with its lights' `spans`), not
+  in `places`, whose ids are exactly what a look's place set takes
+  (`TestSitePlacesAreLookPlaces`), and not a column. A command that names it (`look.change`'s place and `add`,
   `look.take_off`, `quick_light`) is given its places, so a look on it
   keeps them when the group changes or goes; `App.PlaceName` says a place
   that is exactly a group's places as the group. A place from areas.yaml
