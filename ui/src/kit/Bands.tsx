@@ -118,9 +118,10 @@ export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, onC
       if (i === chosen) report(onOpen)(i);
       else report(onChoose)(i);
     },
-    onStart: (p) => {
-      const i = bandAt(p.x);
-      start.current = i === chosen ? { bands: [...bands], x: p.x, i, moved: false } : null;
+    onStart: (_p, from) => {
+      // From where the pointer went down, so the click's slack is not lost from the drag.
+      const i = bandAt(from.x);
+      start.current = i === chosen ? { bands: [...bands], x: from.x, i, moved: false } : null;
     },
     onMove: (p) => {
       const d = start.current;
@@ -161,8 +162,8 @@ export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, onC
   // A handle moves the edge on its side of the chosen band, by whole lights.
   const handle = (side: 'left' | 'right') => ({
     disabled: isDisabled,
-    onStart: (p: Point) => {
-      start.current = chosen === null ? null : { bands: [...bands], x: p.x, i: chosen };
+    onStart: (_p: Point, from: Point) => {
+      start.current = chosen === null ? null : { bands: [...bands], x: from.x, i: chosen };
     },
     onMove: (p: Point) => {
       const d = start.current;

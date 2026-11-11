@@ -16,7 +16,9 @@
 // it last sent, and any value it still holds back), unless the gesture
 // ended by being sent. The routes:
 //
-//   end       the control let go: what it reached is sent, then finish
+//   end       the control let go: what it reached is sent, then finish.
+//             A gesture cancelled sends nothing more, even an end it
+//             delivers late; the next pointer or key down starts anew.
 //   cancel    the caller abandons it
 //   pointer   a pointer let go anywhere without the control ending its
 //             gesture (its capture was lost; it was released outside)
@@ -60,6 +62,9 @@ export function useHeldValue<T>(server: T, opts: HeldOptions<T> = {}): HeldValue
   const { live } = useLights();
   const [h, setH] = useState<Held<T>>(IDLE);
   const ref = useRef(h);
+  // A gesture cancelled is over for good: an end it delivers late (a release after a
+  // blur) sends nothing. The next pointer or key going down starts a new gesture.
+  const dead = useRef(false);
   const o = useRef(opts);
   o.current = opts;
 
@@ -68,16 +73,30 @@ export function useHeldValue<T>(server: T, opts: HeldOptions<T> = {}): HeldValue
     const was = ref.current;
     ref.current = IDLE;
     setH(IDLE);
-    if (was.active && !sent) o.current.send?.(was.local as T, 'cancel');
+    if (was.active && !sent) {
+      dead.current = true;
+      o.current.send?.(was.local as T, 'cancel');
+    }
+  }, []);
+  useEffect(() => {
+    const alive = () => (dead.current = false);
+    document.addEventListener('pointerdown', alive, true);
+    document.addEventListener('keydown', alive, true);
+    return () => {
+      document.removeEventListener('pointerdown', alive, true);
+      document.removeEventListener('keydown', alive, true);
+    };
   }, []);
 
   const move = useCallback((v: T) => {
+    if (dead.current) return; // a step the cancelled gesture delivers late
     ref.current = step(ref.current, { type: 'move', value: v });
     setH(ref.current);
     if (!o.current.release) o.current.send?.(v, false);
   }, []);
   const end = useCallback(
     (v?: T) => {
+      if (dead.current) return; // the cancelled gesture's own late end
       const was = ref.current;
       const value = v !== undefined ? v : (was.local as T);
       if (v !== undefined || was.active) o.current.send?.(value, true);
