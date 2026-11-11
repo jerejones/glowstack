@@ -98,7 +98,9 @@ func TestAScriptsDeadlineCountsFromArrival(t *testing.T) {
 	u := r.uiOf()
 	u.commands.Lock()
 	done := make(chan answer)
-	go func() { done <- r.send("quick_light", CommandRequest{}, map[string]any{"place": "porch", "color": "white"}) }()
+	go func() {
+		done <- r.send("quick_light", CommandRequest{}, map[string]any{"place": "porch", "color": "white"})
+	}()
 	time.Sleep(100 * time.Millisecond) // it arrived, and waits for the lock
 	u.clock.skew.Add(commandMaxAge.Milliseconds() + 100)
 	u.commands.Unlock()
