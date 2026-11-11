@@ -28,6 +28,7 @@ var claimExempt = map[string]string{
 	// Errors that name a question or a command; they claim nothing.
 	"since that was sent, so it wasn't done":                   "a command, not light",
 	"That was sent before the connection to Glowstack dropped": "a command, not light",
+	"the undo_step this screen was showing":                    "F5a: an undo error naming the step a screen showed",
 	// Glowstack's own sending (the controller's output switched off):
 	// a fact of the sink, not of the lights.
 	"nothing is sent to ":                   "Glowstack not sending to a controller",
