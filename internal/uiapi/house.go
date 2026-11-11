@@ -232,7 +232,10 @@ func (x *run) edit(cur stack.Layer, place bool, fn func(*stack.Layer)) (CommandR
 	case err != nil:
 		return CommandReply{}, x.refused(err)
 	}
-	x.undo = append(x.undo, edited(was.Layer, l))
+	// A change that changed nothing is no step of the undo.
+	if it := edited(was.Layer, l); len(it.fields) > 0 {
+		x.undo = append(x.undo, it)
+	}
 	return CommandReply{IDs: ids, Text: x.u.app.ChangeText(x.by, was.Layer, l)}, nil
 }
 

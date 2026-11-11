@@ -35,8 +35,8 @@ import (
 // options say which optional fields to write.
 type options struct {
 	// bare leaves out every optional field a later change adds to the
-	// config, and the data files the app keeps beside it: the places
-	// overlay (places.yaml) and the expected-to-be-off marks.
+	// config, and the data file the app keeps beside it: the places
+	// overlay (places.yaml, which holds the expected-to-be-off marks too).
 	bare bool
 }
 
@@ -73,7 +73,6 @@ func generate(o options) map[string][]byte {
 	}
 	if !o.bare {
 		files["data/places.yaml"] = placesYAML()
-		files["data/expected-off.json"] = marksJSON()
 	}
 	return files
 }

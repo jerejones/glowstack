@@ -307,7 +307,10 @@ func TestHealthWithNothingWrong(t *testing.T) {
 func TestHealthWhenAControllerStopsAnswering(t *testing.T) {
 	data := t.TempDir()
 	copyTree(t, "../../examples/fictional-large/data", data)
-	_ = os.Remove(filepath.Join(data, MarksFile))
+	// No mark yet: the overlay as the site has it, less its mark.
+	if err := os.WriteFile(filepath.Join(data, "places.yaml"), []byte("schema: 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	r, f := healthRig(t, data)
 	r.waitHealth("checked every started fake", func(h Health) bool {
 		return h.controller(t, "awning").Answers != nil && h.controller(t, "porch").Answers != nil
@@ -354,7 +357,7 @@ func TestHealthWhenAControllerStopsAnswering(t *testing.T) {
 			t.Errorf("a marked controller is still in Needs: %+v", n)
 		}
 	}
-	if b, err := os.ReadFile(filepath.Join(data, MarksFile)); err != nil || !strings.Contains(string(b), `"awning"`) {
+	if b, err := os.ReadFile(filepath.Join(data, "places.yaml")); err != nil || !strings.Contains(string(b), "expected_off:\n  - awning") {
 		t.Errorf("the mark was not kept: %v %s", err, b)
 	}
 	// It answers again while marked: its real state, with the note.

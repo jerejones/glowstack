@@ -19,8 +19,9 @@ import (
 // The place commands (slice E7): place.rename, place.move, place.group and
 // place.ungroup. Each changes the places overlay (places.yaml) and nothing
 // else: no light changes, the WLED devices keep their names and segments.
-// The overlay is written after the house transaction commits, and the app
-// reloads so every screen reads the new names at once (decision E7.2).
+// The overlay is written at the house transaction's commit, as one
+// replace of places.yaml, and swapped into the config with no reload
+// (decision E7.2).
 
 // maxPlaceName is the longest name a place takes, in characters.
 const maxPlaceName = 40
@@ -39,7 +40,7 @@ func (u *ui) expand(ids []string) []string {
 			out = append(out, id)
 			continue
 		}
-		if g := p.Group(id); g != nil && strings.HasPrefix(id, GroupPrefix) {
+		if g := p.Group(id); g != nil { // a group made here (the load refuses one with a config id)
 			out = append(out, g.Places...)
 			continue
 		}
@@ -138,7 +139,7 @@ func placeRename(x *run, a any) (CommandReply, *ErrorDetail) {
 	default:
 		old, configName = p.Name, cmpOr(p.ConfigName, p.Name)
 	}
-	if strings.HasPrefix(id, GroupPrefix) {
+	if x.overlay().Group(id) != nil {
 		configName = "" // a group made here has no name but its own
 	}
 	if p != nil && p.Everything {
@@ -147,7 +148,7 @@ func placeRename(x *run, a any) (CommandReply, *ErrorDetail) {
 	name := strings.TrimSpace(c.Name)
 	value := name
 	if name == "" {
-		if _, ok := x.overlay().Names[id]; !ok || strings.HasPrefix(id, GroupPrefix) {
+		if _, ok := x.overlay().Names[id]; !ok || x.overlay().Group(id) != nil {
 			return CommandReply{}, &ErrorDetail{Code: "not_renamed", Text: old + " already has the config's name."}
 		}
 	} else {
@@ -162,7 +163,7 @@ func placeRename(x *run, a any) (CommandReply, *ErrorDetail) {
 		}
 	}
 	text := fmt.Sprintf("%s renamed %s to %s", x.by.Name(), old, cmpOr(name, "its name in the config files"))
-	x.change("name/"+id, nil, value, "Rename "+cmpOr(name, "it")+" back to "+old)
+	x.change("name/"+id, value, "Rename "+cmpOr(name, "it")+" back to "+old)
 	x.placesText = text
 	return CommandReply{IDs: []string{id}, Text: text}, nil
 }
@@ -249,29 +250,17 @@ func placeMove(x *run, a any) (CommandReply, *ErrorDetail) {
 	if slices.Equal(order, sib) {
 		return CommandReply{IDs: []string{c.Place}, Text: x.u.app.PlaceWord(c.Place) + " is already there."}, nil
 	}
-	// The order is kept by kind; a zone by its zone's id.
-	keys, scope := order, sib
-	if kind == kindZone {
-		zoneOf := func(place string) string {
-			for _, z := range s.Zones {
-				if z.Place == place {
-					return z.ID
-				}
-			}
-			return place
-		}
-		keys, scope = make([]string, len(order)), make([]string, len(sib))
-		for i := range order {
-			keys[i], scope[i] = zoneOf(order[i]), zoneOf(sib[i])
-		}
-	}
 	name := x.u.app.PlaceWord(c.Place)
 	where := "last"
 	if c.Before != "" {
 		where = "before " + x.u.app.PlaceWord(c.Before)
 	}
 	text := fmt.Sprintf("%s moved %s %s", x.by.Name(), name, where)
-	x.change(orderKey(kind, scope), scope, keys, "Move "+name+" back")
+	pos := orderValue{Rest: slices.DeleteFunc(slices.Clone(order), func(v string) bool { return v == c.Place })}
+	if i := slices.Index(order, c.Place); i+1 < len(order) {
+		pos.Succ = order[i+1]
+	}
+	x.change(orderKey(kind, c.Place), pos, "Move "+name+" back")
 	x.placesText = text
 	return CommandReply{IDs: []string{c.Place}, Text: text}, nil
 }
@@ -303,8 +292,8 @@ func placeGroup(x *run, a any) (CommandReply, *ErrorDetail) {
 	if id == "" {
 		id, verb, undo = x.newGroupID(name), "made the group", "Delete the group "+name
 	}
-	changed := x.change("group/"+id, nil, places, undo)
-	if x.change("name/"+id, nil, name, cmpIf(!changed, undo)) || changed {
+	changed := x.change("group/"+id, places, undo)
+	if x.change("name/"+id, name, cmpIf(!changed, undo)) || changed {
 		words := make([]string, len(places))
 		for i, p := range places {
 			words[i] = x.u.app.PlaceWord(p)
@@ -412,14 +401,11 @@ func placeUngroup(x *run, a any) (CommandReply, *ErrorDetail) {
 	if g.Config {
 		return CommandReply{}, &ErrorDetail{Code: "from_config", Text: "It comes from the config files, so it is deleted there."}
 	}
-	var all []string
-	for _, gr := range x.site().Groups {
-		all = append(all, gr.ID)
-	}
-	order := slices.DeleteFunc(slices.Clone(x.valueOf("order/groups", all).([]string)), func(id string) bool { return id == c.Group })
-	x.change("group/"+c.Group, nil, []string(nil), "Bring back the group "+g.Name)
-	x.change("name/"+c.Group, nil, "", "")
-	x.change("order/groups", all, order, "")
+	at := x.valueOf(orderKey(kindGroup, c.Group)).(orderValue) // where it was, while it is there
+	at.Succ = orderGone
+	x.change(orderKey(kindGroup, c.Group), at, "")
+	x.change("group/"+c.Group, []string(nil), "Bring back the group "+g.Name)
+	x.change("name/"+c.Group, "", "")
 	x.placesText = fmt.Sprintf("%s deleted the group %s", x.by.Name(), g.Name)
 	return CommandReply{IDs: []string{c.Group}, Text: x.placesText}, nil
 }

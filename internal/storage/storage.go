@@ -9,12 +9,14 @@
 package storage
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -43,13 +45,102 @@ func (d Dir) Write(name string, data []byte) error {
 	return WriteFileAtomic(filepath.Join(string(d), name), data, 0o644)
 }
 
-// Remove removes a file; one that is not there is not an error.
-func (d Dir) Remove(name string) error {
-	err := os.Remove(filepath.Join(string(d), name))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+// ErrChanged is Replace's refusal: the file is not what was read.
+var ErrChanged = errors.New("it changed since it was read")
+
+// Replacer is a Store that replaces a file only while it is still what
+// the caller read, so a change someone else made to it is never written
+// over.
+type Replacer interface {
+	// Replace writes data as name if the file is still want (absent when
+	// present is false). It writes and syncs a temporary file, then reads
+	// the file and compares it with want, then calls last (nil for none),
+	// and only then renames the temporary file over it: the comparison and
+	// last are the final steps before the rename. On any error the file is
+	// as it was and nothing else is written.
+	Replace(name string, data, want []byte, present bool, last func() error) error
+}
+
+// Replacing, when set (tests), is called by Dir.Replace once the new
+// file is written and synced, just before the comparison: a test changes
+// the file there, as an editor saving at that moment would, or lets time
+// pass.
+var Replacing atomic.Pointer[func(path string)]
+
+// Replace implements Replacer.
+func (d Dir) Replace(name string, data, want []byte, present bool, last func() error) (err error) {
+	if err := os.MkdirAll(string(d), 0o755); err != nil {
+		return err
 	}
-	return err
+	path := filepath.Join(string(d), name)
+	f, err := os.CreateTemp(string(d), "."+name+".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	defer func() {
+		if err != nil {
+			f.Close()
+			os.Remove(tmp)
+		}
+	}()
+	if _, err = f.Write(data); err != nil {
+		return err
+	}
+	if err = f.Chmod(0o644); err != nil {
+		return err
+	}
+	if err = f.Sync(); err != nil {
+		return err
+	}
+	if err = f.Close(); err != nil {
+		return err
+	}
+	if hold := Replacing.Load(); hold != nil {
+		(*hold)(path)
+	}
+	if err = same(path, want, present); err != nil {
+		return err
+	}
+	if last != nil {
+		if err = last(); err != nil {
+			return err
+		}
+	}
+	if err = os.Rename(tmp, path); err != nil {
+		return err
+	}
+	return syncDir(string(d))
+}
+
+// same checks that the file at path is want (absent when !present).
+func same(path string, want []byte, present bool) error {
+	now, err := os.ReadFile(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		if present {
+			return ErrChanged
+		}
+		return nil
+	case err != nil:
+		return err
+	case !present || !bytes.Equal(now, want):
+		return ErrChanged
+	}
+	return nil
+}
+
+// syncDir syncs a folder so a rename in it is durable.
+func syncDir(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return fmt.Errorf("open directory for sync: %w", err)
+	}
+	defer d.Close()
+	if err := d.Sync(); err != nil {
+		return fmt.Errorf("sync directory: %w", err)
+	}
+	return nil
 }
 
 // WriteFileAtomic writes data to a temp file next to path, syncs it and
@@ -225,3 +316,23 @@ func (s *Saver) Close() error {
 
 // IsNotExist reports whether err means the file doesn't exist yet.
 func IsNotExist(err error) bool { return errors.Is(err, fs.ErrNotExist) }
+
+// Replace implements Replacer.
+func (m *Memory) Replace(name string, data, want []byte, present bool, last func() error) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now, ok := m.files[name]
+	if ok != present || ok && !bytes.Equal(now, want) {
+		return ErrChanged
+	}
+	if last != nil {
+		if err := last(); err != nil {
+			return err
+		}
+	}
+	if m.files == nil {
+		m.files = map[string][]byte{}
+	}
+	m.files[name] = append([]byte(nil), data...)
+	return nil
+}

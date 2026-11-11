@@ -24,20 +24,23 @@ import (
 //
 //	name/<place id>      the name given here, "" for none
 //	group/<group id>     a group's places, nil for no group
-//	order/zones          the zones' order (zone ids)
-//	order/groups         the groups' order
-//	order/places/<ids>   the order of one set of places that move among
-//	                     each other (one zone's), <ids> the set
+//	order/<kind>/<place> where a place is among those it moves among (a
+//	                     zone among the zones, a group among the groups,
+//	                     a place among its zone's): the place it comes
+//	                     just before, "" for last, orderGone for not
+//	                     among them (a group deleted)
 //	mark/<controller>    the "expected to be off" mark
 //
-// An order's value is the order of the ids in its set that are listed,
-// so two sets are two values and setting one keeps the other.
+// An order's value is one place's position (orderValue): the place it
+// comes just before, and the order of the rest of its kind. Setting it
+// moves that place and no other. Undo asks first unless the place is
+// where the step left it and the rest of its kind is as the step left it
+// (none moved, came or went since), so putting it back never disturbs
+// another screen's order (WP12 review 2, M3).
 
 // valueItem is one value a step set.
 type valueItem struct {
-	key string
-	// scope is, for an order, the ids it orders.
-	scope         []string
+	key           string
 	before, after any
 	contested     bool
 	// text says what undoing it does ("Rename Rail back to Porch rail");
@@ -45,15 +48,76 @@ type valueItem struct {
 	text string
 }
 
-// orderKey is the key of an order's value, and its kind.
-func orderKey(kind string, scope []string) string {
+// orderGone is the position of a place not among its kind (a group
+// deleted).
+const orderGone = "\x00gone"
+
+// orderValue is a place's position among its kind: the place it comes
+// just before ("" for last, orderGone for not there), and the order of
+// the others.
+type orderValue struct {
+	Succ string
+	Rest []string
+}
+
+// orderKey is the key of a place's position among its kind.
+func orderKey(kind, place string) string { return "order/" + kind + "/" + place }
+
+// members are the places of a kind, as place ids, in their order under
+// what this command has staged. self is one of them, to find a place's
+// siblings. Places listed in the overlay's order come first in its order;
+// the rest after them, in the site's order.
+func (x *run) members(kind, self string) []string {
+	s := x.site()
+	p := x.overlay()
+	var ids, list []string
+	key := func(id string) string { return id }
 	switch kind {
-	case kindZone:
-		return "order/zones"
 	case kindGroup:
-		return "order/groups"
+		for _, g := range p.Groups {
+			ids = append(ids, g.ID)
+		}
+		for _, g := range s.Groups {
+			if g.Config {
+				ids = append(ids, g.ID)
+			}
+		}
+		list = p.Order.Groups
+	case kindZone:
+		zone := map[string]string{}
+		for _, z := range s.Zones {
+			ids = append(ids, z.Place)
+			zone[z.Place] = z.ID
+		}
+		list, key = p.Order.Zones, func(id string) string { return zone[id] }
+	default:
+		ids, _ = siblingIDs(s, self)
+		list = p.Order.Places
 	}
-	return "order/places/" + strings.Join(slices.Sorted(slices.Values(scope)), ",")
+	slices.SortStableFunc(ids, func(a, b string) int { return config.Rank(list, key(a)) - config.Rank(list, key(b)) })
+	return ids
+}
+
+// setOrder lists a kind's places in order in the overlay, every one of
+// them, so the order no longer depends on which were listed before.
+func setOrder(p *config.Places, kind string, ids []string, s *Site) {
+	keys := ids
+	list := &p.Order.Places
+	switch kind {
+	case kindGroup:
+		list = &p.Order.Groups
+	case kindZone:
+		list = &p.Order.Zones
+		keys = make([]string, len(ids))
+		for i, id := range ids {
+			for _, z := range s.Zones {
+				if z.Place == id {
+					keys[i] = z.ID
+				}
+			}
+		}
+	}
+	*list = append(slices.DeleteFunc(slices.Clone(*list), func(v string) bool { return slices.Contains(keys, v) }), keys...)
 }
 
 // overlay is the places overlay as this command has it: what it staged,
@@ -65,26 +129,13 @@ func (x *run) overlay() config.Places {
 	return x.u.app.Current().Config.Places
 }
 
-// orderList is the overlay's order list a key names.
-func orderList(p *config.Places, key string) *[]string {
-	switch {
-	case key == "order/zones":
-		return &p.Order.Zones
-	case key == "order/groups":
-		return &p.Order.Groups
-	}
-	return &p.Order.Places
-}
 
 // valueOf is a value as this command finds it now.
-func (x *run) valueOf(key string, scope []string) any {
+func (x *run) valueOf(key string) any {
 	kind, id, _ := strings.Cut(key, "/")
 	switch kind {
 	case "mark":
-		if on, ok := x.marks[id]; ok {
-			return on
-		}
-		return x.u.health.marked(id)
+		return slices.Contains(x.overlay().ExpectedOff, id)
 	case "name":
 		return x.overlay().Names[id]
 	case "group":
@@ -93,30 +144,35 @@ func (x *run) valueOf(key string, scope []string) any {
 		}
 		return []string(nil)
 	case "order":
-		p := x.overlay()
-		var out []string
-		for _, v := range *orderList(&p, key) {
-			if slices.Contains(scope, v) {
-				out = append(out, v)
-			}
+		kind, place, _ := strings.Cut(id, "/")
+		m := x.members(kind, place)
+		i := slices.Index(m, place)
+		v := orderValue{Rest: slices.DeleteFunc(slices.Clone(m), func(v string) bool { return v == place })}
+		switch {
+		case i < 0:
+			v.Succ = orderGone
+		case i < len(m)-1:
+			v.Succ = m[i+1]
 		}
-		return out
+		return v
 	}
 	return nil
 }
 
 // setValueOf stages a value, to be written inside the transaction.
-func (x *run) setValueOf(key string, scope []string, v any) {
+func (x *run) setValueOf(key string, v any) {
 	kind, id, _ := strings.Cut(key, "/")
-	if kind == "mark" {
-		if x.marks == nil {
-			x.marks = map[string]bool{}
-		}
-		x.marks[id] = v.(bool)
-		return
-	}
 	p := x.overlay().Clone()
 	switch kind {
+	case "mark":
+		p.ExpectedOff = slices.DeleteFunc(p.ExpectedOff, func(c string) bool { return c == id })
+		if v.(bool) {
+			p.ExpectedOff = append(p.ExpectedOff, id)
+			slices.Sort(p.ExpectedOff)
+		}
+		if len(p.ExpectedOff) == 0 {
+			p.ExpectedOff = nil
+		}
 	case "name":
 		if n := v.(string); n != "" {
 			if p.Names == nil {
@@ -141,20 +197,25 @@ func (x *run) setValueOf(key string, scope []string, v any) {
 			p.Groups = append(p.Groups, config.PlaceGroup{ID: id, Places: slices.Clone(places)})
 		}
 	case "order":
-		// The set's ids leave the list and come back in their new order at
-		// its end: every other set keeps its own order (review 1, M3).
-		list := orderList(&p, key)
-		kept := slices.DeleteFunc(slices.Clone(*list), func(v string) bool { return slices.Contains(scope, v) })
-		*list = append(kept, v.([]string)...)
-		if len(*list) == 0 {
-			*list = nil
+		// Only this place moves: out of its kind's order, and back in just
+		// before the place it was before, or last. The rest keep theirs.
+		okind, place, _ := strings.Cut(id, "/")
+		m := slices.DeleteFunc(x.members(okind, place), func(v string) bool { return v == place })
+		switch succ := v.(orderValue).Succ; {
+		case succ == orderGone:
+			p.Order.Groups = slices.DeleteFunc(p.Order.Groups, func(v string) bool { return v == place })
+		case slices.Contains(m, succ):
+			m = slices.Insert(m, slices.Index(m, succ), place)
+		default:
+			m = append(m, place)
 		}
+		if v.(orderValue).Succ != orderGone {
+			setOrder(&p, okind, m, x.site())
+		}
+		id = place
 	}
 	x.places = &p
 	ids := []string{id}
-	if kind == "order" {
-		ids = scope
-	}
 	for _, i := range ids {
 		if !slices.Contains(x.placesIDs, i) {
 			x.placesIDs = append(x.placesIDs, i)
@@ -164,13 +225,13 @@ func (x *run) setValueOf(key string, scope []string, v any) {
 
 // change is a command setting one value: it stages it and records it
 // for undo. It returns whether the value changed.
-func (x *run) change(key string, scope []string, v any, text string) bool {
-	before := x.valueOf(key, scope)
+func (x *run) change(key string, v any, text string) bool {
+	before := x.valueOf(key)
 	if sameValue(before, v) {
 		return false
 	}
-	x.setValueOf(key, scope, v)
-	x.undo = append(x.undo, undoItem{value: &valueItem{key: key, scope: slices.Clone(scope), before: before, after: v, text: text}})
+	x.setValueOf(key, v)
+	x.undo = append(x.undo, undoItem{value: &valueItem{key: key, before: before, after: v, text: text}})
 	return true
 }
 
@@ -189,8 +250,8 @@ func sameValue(a, b any) bool {
 // controller it is about.
 func valueID(v *valueItem) string {
 	_, id, _ := strings.Cut(v.key, "/")
-	if strings.HasPrefix(v.key, "order/") && len(v.scope) > 0 {
-		return v.scope[0]
+	if rest, ok := strings.CutPrefix(v.key, "order/"); ok {
+		_, id, _ = strings.Cut(rest, "/")
 	}
 	return id
 }

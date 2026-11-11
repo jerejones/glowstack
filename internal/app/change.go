@@ -26,6 +26,8 @@ type House struct {
 	zones   map[string]float64
 	changes []DimmerChange
 	by      []journal.By
+	// places is the overlay the change leaves, written at the commit.
+	places *pendingPlaces
 }
 
 // Change runs fn on the house as one change. If fn returns an error, or
@@ -36,9 +38,23 @@ func (a *App) Change(guard func() error, fn func(*House) error) error {
 	lv := &a.levels
 	lv.mu.Lock()
 	h := &House{a: a, Stack: a.Stack.Begin(), master: lv.master, zones: maps.Clone(lv.zones)}
+	done := false
+	defer func() {
+		// fn panicked: nothing changes, and the locks are let go.
+		if !done {
+			h.Stack.Abort()
+			lv.mu.Unlock()
+		}
+	}()
 	err := fn(h)
+	done = true
 	if err == nil && guard != nil && (h.Stack.Changed() || len(h.changes) > 0) {
 		err = guard()
+	}
+	// The overlay's replace is the commit's last step: after it nothing
+	// can refuse, and if it refuses nothing has changed.
+	if err == nil && h.places != nil {
+		err = a.writePlaces(h.places)
 	}
 	if err != nil {
 		h.Stack.Abort()
@@ -61,6 +77,9 @@ func (a *App) Change(guard func() error, fn func(*House) error) error {
 		lv.mu.Unlock()
 	}
 	notify()
+	if h.places != nil {
+		a.placesWritten(h.places)
+	}
 	return nil
 }
 

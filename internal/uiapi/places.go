@@ -22,8 +22,10 @@ import (
 // the WLED devices are untouched; only the site document's words and
 // order, and the sentences, follow it.
 
-// GroupPrefix starts the id of a group made in the app, so it can never
-// be an area's id.
+// GroupPrefix starts the id of a group made in the app. An area in the
+// config may have such an id too: what a place is comes from the records
+// (a group is one in the overlay's groups), never from the prefix, and a
+// load refuses an overlay whose group has an id the config uses.
 const GroupPrefix = "group:"
 
 // rankZone, rankPlace and rankGroup are where an id comes in the

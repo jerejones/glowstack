@@ -6,10 +6,7 @@ package uiapi
 
 import (
 	"cmp"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"io/fs"
 	"maps"
 	"math"
 	"slices"
@@ -17,7 +14,6 @@ import (
 	"time"
 
 	"github.com/jerejones/glowstack/internal/app"
-	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/names"
 	"github.com/jerejones/glowstack/internal/output"
 )
@@ -35,21 +31,17 @@ import (
 // never means dark: its lights' state is unknown, and its last figures
 // are kept with their time.
 
-// MarksFile holds the "expected to be off" marks, in the data folder.
-const MarksFile = "expected-off.json"
-
 // healthHour is how long the frame history is kept, a minute a point.
 const healthHour = 60
 
-// healthModel keeps what Health needs between reads: the marks, each
+// healthModel keeps what Health needs between reads: each
 // controller's last good figures and its state's start, the frames
 // counted a second ago, and the last hour by the minute.
 type healthModel struct {
 	a   *app.App
 	now func() time.Time
 
-	mu    sync.Mutex
-	marks map[string]bool
+	mu sync.Mutex
 	// From the last sample.
 	at       time.Time
 	sent     map[string]uint64  // DDP frames sent, by controller
@@ -67,97 +59,15 @@ type healthModel struct {
 }
 
 func newHealthModel(a *app.App) *healthModel {
-	m := &healthModel{a: a, now: a.Clock.Now, marks: map[string]bool{}, sent: map[string]uint64{},
+	m := &healthModel{a: a, now: a.Clock.Now, sent: map[string]uint64{},
 		fps: map[string]float64{}, last: map[string]*LastFigures{}, seen: map[string]time.Time{}, since: map[string]time.Time{}, state: map[string]string{}}
-	m.loadMarks()
 	return m
 }
 
-// marksFile is expected-off.json.
-type marksFile struct {
-	Schema      int      `json:"schema"`
-	Controllers []string `json:"controllers"`
-}
-
-// loadMarks reads the marks. A file that does not read is a warning: the
-// marks are notes, and must never stop the lights.
-func (m *healthModel) loadMarks() {
-	data, err := m.a.Store.Read(MarksFile)
-	if errors.Is(err, fs.ErrNotExist) {
-		return
-	}
-	var f marksFile
-	if err == nil {
-		err = json.Unmarshal(data, &f)
-	}
-	if err != nil {
-		m.a.Log.Warn("reading the expected-to-be-off marks; starting with none", "file", MarksFile, "err", err)
-		return
-	}
-	for _, id := range f.Controllers {
-		m.marks[id] = true
-	}
-}
-
-// marked reports whether controller id carries the mark.
+// marked reports whether controller id carries the mark, as the places
+// overlay (places.yaml) keeps it.
 func (m *healthModel) marked(id string) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.marks[id]
-}
-
-// writeMarks sets the marks in set and writes the file, inside a
-// command's transaction. undo puts the file and the marks back; tell
-// records the change once the command is committed. Nothing is sent to
-// any controller.
-func (m *healthModel) writeMarks(set map[string]bool) (undo func(), tell func(by journal.By, text string), err error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	old := m.marks
-	next := maps.Clone(old)
-	var ids []string
-	for id, on := range set {
-		if on {
-			next[id] = true
-		} else {
-			delete(next, id)
-		}
-		ids = append(ids, id)
-	}
-	slices.Sort(ids)
-	oldData, readErr := m.a.Store.Read(MarksFile)
-	if err := m.a.Store.Write(MarksFile, encodeMarks(next)); err != nil {
-		return nil, nil, err
-	}
-	m.marks = next
-	undo = func() {
-		var err error
-		if readErr == nil {
-			err = m.a.Store.Write(MarksFile, oldData)
-		} else {
-			err = m.a.Store.Write(MarksFile, encodeMarks(old))
-		}
-		if err != nil {
-			m.a.Log.Warn("putting the marks back", "file", MarksFile, "err", err)
-		}
-		m.mu.Lock()
-		m.marks = old
-		m.mu.Unlock()
-	}
-	tell = func(by journal.By, text string) {
-		m.a.Journal.Record(journal.Entry{By: by, What: journal.MarkOff, IDs: ids, Text: text})
-	}
-	return undo, tell, nil
-}
-
-// encodeMarks is expected-off.json for marks.
-func encodeMarks(marks map[string]bool) []byte {
-	f := marksFile{Schema: 1, Controllers: slices.Sorted(maps.Keys(marks))}
-	if f.Controllers == nil {
-		f.Controllers = []string{}
-	}
-	data, _ := json.MarshalIndent(f, "", "  ")
-	return append(data, '\n')
+	return slices.Contains(m.a.Current().Config.Places.ExpectedOff, id)
 }
 
 // healthOf is the sink's or stage's controller health, if it has one.
@@ -278,7 +188,7 @@ func (u *ui) healthTopic() Health {
 				ch.Problems = slices.Clone(h.Mismatches)
 			}
 		}
-		ch.Expected = m.marks[c.ID]
+		ch.Expected = slices.Contains(cfg.Places.ExpectedOff, c.ID)
 		answers := ch.Answers == nil || *ch.Answers
 		switch {
 		case !answers && ch.Working == 0:
@@ -441,11 +351,11 @@ func controllerMarkOff(x *run, a any) (CommandReply, *ErrorDetail) {
 	}
 	undo := "Take the mark off " + ch.Name
 	if c.Off {
-		x.marksText = fmt.Sprintf("%s noted that %s is expected to be off", x.by.Name(), ch.Name)
+		x.placesText = fmt.Sprintf("%s noted that %s is expected to be off", x.by.Name(), ch.Name)
 	} else {
-		x.marksText = fmt.Sprintf("%s took the expected-to-be-off note off %s", x.by.Name(), ch.Name)
+		x.placesText = fmt.Sprintf("%s took the expected-to-be-off note off %s", x.by.Name(), ch.Name)
 		undo = "Mark " + ch.Name + " as expected to be off again"
 	}
-	x.change("mark/"+c.Controller, nil, c.Off, undo)
-	return CommandReply{IDs: ids, Text: x.marksText}, nil
+	x.change("mark/"+c.Controller, c.Off, undo)
+	return CommandReply{IDs: ids, Text: x.placesText}, nil
 }

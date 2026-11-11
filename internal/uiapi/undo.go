@@ -230,15 +230,29 @@ func (i *undoItem) merge(later undoItem) {
 	if later.off != nil {
 		found = &later.off.Layer
 	}
-	if found != nil && i.after != nil {
+	// How the group left the look: on (after), or taken off (off).
+	prev := i.after
+	if prev == nil && i.off != nil {
+		prev = &i.off.Layer
+	}
+	if found != nil && prev != nil {
 		for k, c := range i.fields {
 			if !reflect.DeepEqual(value(*found, k), c.after) {
 				c.contested = true
 				i.fields[k] = c
 			}
 		}
-		if i.putOn && !sameLook(*found, *i.after) {
+		if i.putOn && !sameLook(*found, *prev) {
 			i.contested = true
+		}
+	}
+	if i.off != nil && later.off == nil && found != nil {
+		// The group took the look off and finds it on: another hand put it
+		// back (the API's undo can). The group goes on from the look as
+		// they put it back, and undo asks before taking it back.
+		i.off, i.contested = nil, true
+		if i.after == nil {
+			i.after = found
 		}
 	}
 	if later.off != nil {
@@ -293,18 +307,18 @@ func (i undoItem) restored(l stack.Layer) stack.Layer {
 	return l
 }
 
-// addStep adds what a command did to the session's undo: a step of its
-// own, or, when one of the session's steps has the same group, to that
-// step, which then counts as the newest. A group is one step however its
-// commands interleave with others. The command lock is held.
-func (s *session) addStep(group string, items []undoItem) {
+// addStep adds what a command did to an undo list (a copy of a session's
+// steps, cloneSteps): a step of its own, or, when one of the steps has the
+// same group, to that step, which then counts as the newest. A group is
+// one step however its commands interleave with others.
+func addStep(steps []*undoStep, group string, items []undoItem) []*undoStep {
 	if len(items) == 0 {
-		return
+		return steps
 	}
 	if group != "" {
-		if i := slices.IndexFunc(s.steps, func(st *undoStep) bool { return st.group == group }); i >= 0 {
-			step := s.steps[i]
-			s.steps = append(slices.Delete(s.steps, i, i+1), step)
+		if i := slices.IndexFunc(steps, func(st *undoStep) bool { return st.group == group }); i >= 0 {
+			step := steps[i]
+			steps = append(slices.Delete(steps, i, i+1), step)
 			for _, it := range items {
 				if j := slices.IndexFunc(step.items, func(x undoItem) bool { return x.key() == it.key() }); j >= 0 {
 					step.items[j].merge(it)
@@ -312,13 +326,34 @@ func (s *session) addStep(group string, items []undoItem) {
 					step.items = append(step.items, it)
 				}
 			}
-			return
+			return steps
 		}
 	}
-	s.steps = append(s.steps, &undoStep{group: group, items: items})
-	if len(s.steps) > maxSteps {
-		s.steps = s.steps[len(s.steps)-maxSteps:]
+	steps = append(steps, &undoStep{group: group, items: items})
+	if len(steps) > maxSteps {
+		steps = steps[len(steps)-maxSteps:]
 	}
+	return steps
+}
+
+// cloneSteps is a copy of an undo list that can be changed without
+// changing the original: each step, its items, their values and dimmers.
+// (The looks they point to are never changed.)
+func cloneSteps(steps []*undoStep) []*undoStep {
+	out := make([]*undoStep, len(steps))
+	for i, st := range steps {
+		c := &undoStep{group: st.group, items: slices.Clone(st.items)}
+		for j := range c.items {
+			it := &c.items[j]
+			it.fields = maps.Clone(it.fields)
+			if it.dimmer != nil {
+				d := *it.dimmer
+				it.dimmer = &d
+			}
+		}
+		out[i] = c
+	}
+	return out
 }
 
 // lastStep is the session's newest step, or nil.
@@ -329,19 +364,13 @@ func (s *session) lastStep() *undoStep {
 	return s.steps[len(s.steps)-1]
 }
 
-// dropStep takes a step out of the session's undo.
-func (s *session) dropStep(step *undoStep) {
-	s.steps = slices.DeleteFunc(s.steps, func(x *undoStep) bool { return x == step })
-}
-
-// undoText is what the session's Undo would take back now, as its button
-// says it, or nil when there is nothing.
-func (u *ui) undoText(s *session) *string {
-	step := s.lastStep()
-	if step == nil {
+// stepsText is what Undo would take back with this undo list, as its
+// button says it, or nil when there is nothing.
+func (u *ui) stepsText(steps []*undoStep) *string {
+	if len(steps) == 0 {
 		return nil
 	}
-	text := u.stepText(step)
+	text := u.stepText(steps[len(steps)-1])
 	return &text
 }
 
@@ -420,14 +449,21 @@ func undoRun(x *run, _ any) (CommandReply, *ErrorDetail) {
 		if v := it.value; v != nil {
 			// A value kept in the data folder, as a look's: put back only
 			// if it is still this step's, else ask first.
-			cur := x.valueOf(v.key, v.scope)
+			cur := x.valueOf(v.key)
 			if sameValue(cur, v.before) {
 				continue
 			}
 			if !sameValue(cur, v.after) || v.contested {
 				conflicts = append(conflicts, x.u.valueConflict(v))
 			}
-			acts = append(acts, action{id: valueID(v), do: func() error { x.setValueOf(v.key, v.scope, v.before); return nil }})
+			act := action{id: valueID(v), do: func() error { x.setValueOf(v.key, v.before); return nil }}
+			if strings.HasPrefix(v.key, "order/") {
+				// Places put back where they were, newest move first: the
+				// inverses of a step's moves, in reverse.
+				acts = append([]action{act}, acts...)
+			} else {
+				acts = append(acts, act)
+			}
 			continue
 		}
 		if d := it.dimmer; d != nil {
@@ -435,8 +471,13 @@ func undoRun(x *run, _ any) (CommandReply, *ErrorDetail) {
 			if cur == d.before {
 				continue
 			}
-			if cur != d.after || d.contested {
-				conflicts = append(conflicts, fmt.Sprintf("%s set %s to %s", x.u.otherHand(d.zone, mine), x.u.dimmerName(d.zone), percentText(cur)))
+			// Say only what is known: who set the level it has now, or,
+			// when it is as this screen left it, that someone changed it
+			// between this screen's changes.
+			if setter := h.Dimmer(d.zone).By; cur != d.after && !setter.Is(mine) {
+				conflicts = append(conflicts, fmt.Sprintf("%s set %s to %s", whoName(setter), x.u.dimmerName(d.zone), percentText(cur)))
+			} else if cur != d.after || d.contested {
+				conflicts = append(conflicts, fmt.Sprintf("%s changed %s between your changes", x.u.otherHand(d.zone, mine), x.u.dimmerName(d.zone)))
 			}
 			acts = append(acts, action{id: d.zone, do: func() error { _, err := h.SetDimmer(x.by, d.zone, d.before); return err }})
 			continue
@@ -448,7 +489,11 @@ func undoRun(x *run, _ any) (CommandReply, *ErrorDetail) {
 			if !live {
 				continue
 			}
-			if !sameLook(cur, *it.after) || it.contested {
+			// Taking it off undoes this screen's putting it on: ask if it
+			// is not as this screen left it, if someone changed it between
+			// the group's commands, or if someone else put it back or
+			// changed it last (and changed it back).
+			if !sameLook(cur, *it.after) || it.contested || !cur.ChangedBy.Is(mine) {
 				conflicts = append(conflicts, fmt.Sprintf("%s changed %s", x.u.otherHand(it.look, mine), x.u.app.LookName(cur)))
 			}
 			acts = append(acts, action{id: it.look, do: func() error { _, err := h.Stack.Remove(x.by, it.look); return err }})
@@ -528,9 +573,10 @@ func undoRun(x *run, _ any) (CommandReply, *ErrorDetail) {
 	if len(ids) == 0 && len(couldNot) > 0 {
 		return CommandReply{}, &ErrorDetail{Code: "cannot_undo", Text: "None of that could be taken back, so nothing changed: " + joinAnd(couldNot) + "."}
 	}
-	x.after = func() { x.s.dropStep(step) }
+	// The newest step is the one undone.
+	x.after = func(st []*undoStep) []*undoStep { return st[:len(st)-1] }
 	out := CommandReply{IDs: ids, Text: x.by.Name() + " undid: " + lowerFirst(text)}
-	x.placesText, x.marksText = out.Text, out.Text
+	x.placesText = out.Text
 	rest := append(couldNot, left...)
 	switch {
 	case len(ids) == 0 && len(rest) > 0:
@@ -623,7 +669,7 @@ func conflictSettle(x *run, a any) (CommandReply, *ErrorDetail) {
 	switch c.Keep {
 	case "theirs":
 		x.noUndo = true
-		x.after = func() { x.s.forgetLook(c.Look) }
+		x.after = func(st []*undoStep) []*undoStep { return forgetLook(st, c.Look) }
 		name := c.Look
 		if live {
 			name = x.u.app.LookName(cur)
@@ -649,7 +695,9 @@ func conflictSettle(x *run, a any) (CommandReply, *ErrorDetail) {
 			return CommandReply{}, x.refused(err)
 		}
 		now, _ := x.h.Stack.Get(c.Look)
-		x.undo = append(x.undo, edited(cur, now))
+		if it := edited(cur, now); len(it.fields) > 0 {
+			x.undo = append(x.undo, it)
+		}
 		return CommandReply{IDs: []string{c.Look}, Text: fmt.Sprintf("%s put %s back as it was", x.by.Name(), x.u.app.LookName(now))}, nil
 	}
 	return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: `Keep "theirs" or "mine", not "` + c.Keep + `".`}
@@ -668,13 +716,13 @@ func (s *session) lastTouch(id string) *undoItem {
 	return nil
 }
 
-// forgetLook drops the look id from every step of the session's undo; a
-// step left with nothing goes.
-func (s *session) forgetLook(id string) {
-	for _, st := range s.steps {
+// forgetLook drops the look id from every step of an undo list (a copy);
+// a step left with nothing goes.
+func forgetLook(steps []*undoStep, id string) []*undoStep {
+	for _, st := range steps {
 		st.items = slices.DeleteFunc(st.items, func(it undoItem) bool { return it.dimmer == nil && it.look == id })
 	}
-	s.steps = slices.DeleteFunc(s.steps, func(st *undoStep) bool { return len(st.items) == 0 })
+	return slices.DeleteFunc(steps, func(st *undoStep) bool { return len(st.items) == 0 })
 }
 
 // dimmerName is a dimmer as a person names it.

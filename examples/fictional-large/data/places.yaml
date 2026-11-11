@@ -9,3 +9,5 @@ groups:
     places:
       - porch-steps
       - awning-west
+expected_off:
+  - fence-east

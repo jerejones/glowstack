@@ -7,11 +7,14 @@ package config
 import (
 	"bytes"
 	"errors"
+	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -38,6 +41,10 @@ type Places struct {
 	// taken before the rule picks the rest (decision E7.3). There is no
 	// command for it: it is edited by hand.
 	Columns []string `yaml:"columns,omitempty" json:"columns,omitempty"`
+	// ExpectedOff are the controllers marked as switched off on purpose
+	// (slice E5): a note, never a power command. They are kept here so
+	// that everything a command keeps is one file, written at once.
+	ExpectedOff []string `yaml:"expected_off,omitempty" json:"expected_off,omitempty"`
 }
 
 // PlaceOrder is the order given here: zones (by zone id) among zones,
@@ -67,21 +74,22 @@ func Rank(list []string, id string) int {
 // place ids (a zone is its area's id and means the whole zone, whatever
 // it comes to hold).
 type PlaceGroup struct {
+	Pos    Pos      `yaml:"-" json:"-"`
 	ID     string   `yaml:"id" json:"id"`
 	Places []string `yaml:"places" json:"places"`
 }
 
 // IsZero reports whether p is no overlay at all.
 func (p Places) IsZero() bool {
-	return len(p.Names) == 0 && p.Order.IsZero() && len(p.Groups) == 0 && len(p.Columns) == 0
+	return len(p.Names) == 0 && p.Order.IsZero() && len(p.Groups) == 0 && len(p.Columns) == 0 && len(p.ExpectedOff) == 0
 }
 
 // Clone is a deep copy of p.
 func (p Places) Clone() Places {
-	out := Places{Names: maps.Clone(p.Names), Columns: slices.Clone(p.Columns),
+	out := Places{Names: maps.Clone(p.Names), Columns: slices.Clone(p.Columns), ExpectedOff: slices.Clone(p.ExpectedOff),
 		Order: PlaceOrder{Zones: slices.Clone(p.Order.Zones), Places: slices.Clone(p.Order.Places), Groups: slices.Clone(p.Order.Groups)}}
 	for _, g := range p.Groups {
-		out.Groups = append(out.Groups, PlaceGroup{ID: g.ID, Places: slices.Clone(g.Places)})
+		out.Groups = append(out.Groups, PlaceGroup{Pos: g.Pos, ID: g.ID, Places: slices.Clone(g.Places)})
 	}
 	return out
 }
@@ -102,11 +110,38 @@ type PlacesFile struct {
 	Places `yaml:",inline"`
 }
 
-// DecodePlacesFile reads places.yaml with Load's checks.
+// DecodePlacesFile reads places.yaml strictly: exactly one YAML document
+// of the expected shape (Load's checks: schema 1, no unknown field), a
+// group's id unique and its places named, nothing after the document.
+// Anything else is an error naming the line, and the file is not used.
 func DecodePlacesFile(data []byte) (*PlacesFile, error) {
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	var first, more yaml.Node
+	if err := dec.Decode(&first); err != nil && !errors.Is(err, io.EOF) {
+		return nil, &Error{Pos: Pos{File: PlacesFileName}, Msg: strings.TrimPrefix(err.Error(), "yaml: ")}
+	}
+	switch err := dec.Decode(&more); {
+	case err == nil:
+		return nil, &Error{Pos: Pos{File: PlacesFileName, Line: more.Line}, Msg: "a second YAML document; places.yaml is one document"}
+	case !errors.Is(err, io.EOF):
+		return nil, &Error{Pos: Pos{File: PlacesFileName}, Msg: "after the first document: " + strings.TrimPrefix(err.Error(), "yaml: ")}
+	}
 	var f PlacesFile
 	if err := decodeFile(PlacesFileName, data, &f).Err(); err != nil {
 		return nil, err
+	}
+	seen := map[string]Pos{}
+	for _, g := range f.Groups {
+		switch {
+		case g.ID == "":
+			return nil, &Error{Pos: g.Pos, Msg: "a group needs an id"}
+		case len(g.Places) == 0:
+			return nil, &Error{Pos: g.Pos, Msg: "group " + g.ID + " has no places"}
+		}
+		if at, dup := seen[g.ID]; dup {
+			return nil, &Error{Pos: g.Pos, Msg: fmt.Sprintf("group %s is here and at line %d; a group's id is one group", g.ID, at.Line)}
+		}
+		seen[g.ID] = g.Pos
 	}
 	return &f, nil
 }

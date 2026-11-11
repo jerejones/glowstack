@@ -444,21 +444,17 @@ func fakeFlags(s *site) []byte {
 // placesYAML is the places overlay as Glowstack writes it (slice E7): a
 // group made in the app, the steps and the west half of the awning, the
 // way in under the porch roof. Nothing is renamed, so every other screen
-// reads the site as before.
+// reads the site as before. It also marks the east fence's controller as
+// switched off on purpose (slice E5): it answers and lights nothing, so it
+// reads as idle, noted "expected to be off".
 func placesYAML() []byte {
 	b, err := config.EncodePlacesFile(config.Places{
-		Names:  map[string]string{"group:way-in": "Way in"},
-		Groups: []config.PlaceGroup{{ID: "group:way-in", Places: []string{"porch-steps", "awning-west"}}},
+		Names:       map[string]string{"group:way-in": "Way in"},
+		Groups:      []config.PlaceGroup{{ID: "group:way-in", Places: []string{"porch-steps", "awning-west"}}},
+		ExpectedOff: []string{"fence-east"},
 	})
 	if err != nil {
 		panic(err)
 	}
 	return append([]byte(generated), b...)
-}
-
-// marksJSON marks the east fence's controller as switched off on purpose
-// (slice E5). It answers and lights nothing, so it reads as idle, noted
-// "expected to be off": a mark on a controller that answers.
-func marksJSON() []byte {
-	return []byte("{\n  \"schema\": 1,\n  \"controllers\": [\n    \"fence-east\"\n  ]\n}\n")
 }

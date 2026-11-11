@@ -55,7 +55,7 @@ type command struct {
 	// screen is set for commands that need a session: undo, and the ones
 	// about this screen's own try-on.
 	screen bool
-	// data is set for commands that may write the data folder's files
+	// data is set for commands that may write the places overlay
 	// (place.*, controller.mark_off, and undo, which may take one back).
 	data bool
 }
@@ -100,20 +100,17 @@ type run struct {
 	set []string
 	// undo is what takes back each change it made, in the order made.
 	undo []undoItem
-	// after, if set, changes the session's undo once the change is
-	// committed (undo and conflict.settle).
-	after func()
+	// after, if set, changes the session's undo steps, for undo and
+	// conflict.settle; it is run on a copy, before the commit.
+	after func([]*undoStep) []*undoStep
 	// noUndo is set by a command whose changes are not to be undone.
 	noUndo bool
-	// places, when set, is the places overlay to write inside the house
-	// transaction (E7), with its sentence and the ids it names.
+	// places, when set, is the places overlay this command leaves (E7,
+	// and E5's marks, which it holds), with its sentence and the ids it
+	// names: written at the commit, as one file, or not at all.
 	places     *config.Places
 	placesText string
 	placesIDs  []string
-	// marks are the "expected to be off" marks to set inside it (E5), by
-	// controller id.
-	marks     map[string]bool
-	marksText string
 }
 
 // errTooLate is a guard's refusal: the deadline passed before the change.
@@ -167,6 +164,9 @@ func (u *ui) doHandler(w http.ResponseWriter, r *http.Request) {
 	// that one value is what a command with no session is judged from, to
 	// the final guard at the write (F5a.3).
 	arrived := u.clock.ms()
+	if hold := arrivedAt.Load(); hold != nil {
+		(*hold)(arrived)
+	}
 	name := r.PathValue("command")
 	cmd, ok := commandTable[name]
 	if !ok {
@@ -274,88 +274,81 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	}
 
 	// 2 and 3. Change the house as one, committed at the deadline or not
-	// at all. A command that may write the data folder's files (the places
-	// overlay, the marks) holds off reloads and other data writes for the
-	// whole transaction, and writes them inside it, after its deadline is
-	// checked: if anything after that refuses, they are put back, so the
-	// house and the files change together or not at all (decision E7.2).
+	// at all. What is recorded afterwards is prepared inside, before the
+	// commit: a failure there changes nothing. A command that may write
+	// the places overlay holds off reloads and other data writes; the
+	// overlay it leaves is written at the commit, in one replace that is
+	// the commit's last step (decision E7.2).
 	if cmd.data {
 		defer u.app.LockData()()
 	}
 	var out CommandReply
 	var said *ErrorDetail
-	var rollback, tell []func()
-	err := u.app.Change(x.guard, func(h *app.House) error {
+	var steps []*undoStep
+	err := u.app.Change(x.guard, func(h *app.House) (err error) {
+		defer func() {
+			if p := recover(); p != nil {
+				u.log.Error("a command failed before its change was made; nothing changed", "command", name, "panic", p)
+				err = errFailed
+			}
+		}()
 		x.h = h
 		out, said = cmd.run(x, args)
 		if said != nil {
 			return errRefused
 		}
-		if x.places != nil || x.marks != nil {
-			if err := x.guard(); err != nil {
-				return err
-			}
-			if hold := persisting.Load(); hold != nil {
-				(*hold)(name)
-			}
-			if x.places != nil {
-				undo, told, err := u.app.WritePlaces(*x.places)
-				if err != nil {
-					said = notSaved(err)
-					return errRefused
-				}
-				rollback = append(rollback, undo)
-				tell = append(tell, func() { told(x.by, x.placesText, x.placesIDs) })
-			}
-			if x.marks != nil {
-				undo, told, err := u.health.writeMarks(x.marks)
-				if err != nil {
-					said = notSaved(err)
-					return errRefused
-				}
-				rollback = append(rollback, undo)
-				tell = append(tell, func() { told(x.by, x.marksText) })
-			}
+		if x.places != nil {
+			h.SetPlaces(*x.places, x.guard, x.by, x.placesText, x.placesIDs)
 		}
 		if hold := committing.Load(); hold != nil {
 			(*hold)(name)
 		}
+		if x.s != nil {
+			steps = cloneSteps(x.s.steps)
+			if x.after != nil {
+				steps = x.after(steps)
+			}
+			if !x.noUndo {
+				steps = addStep(steps, req.Group, x.undo)
+			}
+			out.Undo = u.stepsText(steps)
+		}
+		if out.IDs == nil {
+			out.IDs = []string{}
+		}
 		return nil
 	})
-	if err != nil {
-		for i := len(rollback) - 1; i >= 0; i-- {
-			rollback[i]()
-		}
-	}
 	switch {
 	case said != nil:
 		return nil, said
 	case errors.Is(err, errTooLate):
 		return nil, &errLateAtChange
+	case isPlacesErr(err):
+		return nil, notSaved(err)
+	case errors.Is(err, errFailed):
+		return nil, &ErrorDetail{Code: "failed", Text: "Something went wrong in Glowstack, so that wasn't done and nothing changed."}
 	case err != nil:
 		return nil, &ErrorDetail{Code: "bad_request", Text: "That can't be done: " + err.Error() + "."}
 	}
-	for _, t := range tell {
-		t()
-	}
 
-	// 4. Record, from the same result.
-	out.V = u.hub.update()
-	if out.IDs == nil {
-		out.IDs = []string{}
-	}
+	// 4. Record, from the same result. The house has changed: from here
+	// nothing may fail the command or leave its id unrecorded, or the id
+	// could run again. Each stage is protected on its own, and the ones
+	// that record are plain assignments of what was prepared.
+	// The v of the update that published this command's effect: one a
+	// screen not watching health might never be sent is never awaited
+	// (E5.1).
+	var v uint64
+	u.afterCommit("published", func() { v = u.hub.update() })
+	u.afterCommit("versioned", func() { out.V = v })
+	u.afterCommit("undo", func() {})
 	if x.s != nil {
 		for _, o := range x.set {
 			x.s.applied[o] = x.seq
 		}
-		if x.after != nil {
-			x.after()
-		}
-		if !x.noUndo {
-			x.s.addStep(req.Group, x.undo)
-		}
-		out.Undo = u.undoText(x.s)
+		x.s.steps = steps
 	}
+	u.afterCommit("reply", func() {})
 	kept, _ := json.Marshal(out)
 	if req.ID != "" {
 		u.memory.keep(s, req.ID, commandRecord{reply: kept, digest: digest, seq: req.Seq})
@@ -363,6 +356,29 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	// 5. Answer.
 	return kept, nil
 }
+
+// errFailed is a command that panicked before its change was made.
+var errFailed = errors.New("the command failed")
+
+// afterCommit runs one stage after a command's change was made, so that a
+// failure in it is logged and does not stop the stages after it: the
+// command is done, and its id must be recorded as done. failAfterCommit
+// (tests) fails a stage on purpose.
+func (u *ui) afterCommit(stage string, fn func()) {
+	defer func() {
+		if p := recover(); p != nil {
+			u.log.Error("a command was done, then failed while it was recorded; it is recorded as done", "stage", stage, "panic", p)
+		}
+	}()
+	if fail := failAfterCommit.Load(); fail != nil {
+		(*fail)(stage)
+	}
+	fn()
+}
+
+// failAfterCommit, when set (tests), is called at each stage after the
+// commit, and may panic there.
+var failAfterCommit atomic.Pointer[func(stage string)]
 
 // idSeq is the seq a screen's command id begins with, or 0.
 func idSeq(id string) uint64 {
@@ -380,19 +396,32 @@ func idSeq(id string) uint64 {
 // errRefused stops a house transaction whose command refused.
 var errRefused = errors.New("refused")
 
+// arrivedAt, when set (tests), is told each command's arrival as soon as
+// it is read.
+var arrivedAt atomic.Pointer[func(ms int64)]
+
 // admitted and committing, when set (tests), are told of each command
 // after the gate let it through, and inside its transaction just before
 // the commit: a test holds a command there, as a slow server would.
-var admitted, committing, persisting atomic.Pointer[func(command string)]
+var admitted, committing atomic.Pointer[func(command string)]
 
-// notSaved is the refusal for a data-folder write that could not be made.
+// isPlacesErr reports whether a change was refused at the overlay's write.
+func isPlacesErr(err error) bool {
+	return errors.Is(err, app.ErrPlacesChanged) || errors.Is(err, app.ErrPlacesUnreadable) ||
+		errors.Is(err, app.ErrPlacesShadow) || errors.Is(err, app.ErrPlacesWrite)
+}
+
+// notSaved is the refusal for an overlay write that was not made.
 func notSaved(err error) *ErrorDetail {
+	if errors.Is(err, errTooLate) {
+		return &errLateAtChange
+	}
 	e := &ErrorDetail{Code: "not_saved", Text: "That couldn't be saved (" + err.Error() + "), so nothing changed."}
 	switch {
 	case errors.Is(err, app.ErrPlacesChanged):
 		e.Code, e.Fix = "places_changed", "Reload the config to read places.yaml again, then try again."
 	case errors.Is(err, app.ErrPlacesUnreadable):
-		e.Code, e.Fix = "places_unreadable", "Fix or remove places.yaml in the data folder, then reload the config."
+		e.Code, e.Fix = "places_unreadable", "Fix places.yaml in the data folder, then reload the config."
 	case errors.Is(err, app.ErrPlacesShadow):
 		e.Code = "id_taken"
 	}
