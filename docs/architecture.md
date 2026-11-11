@@ -2454,20 +2454,24 @@ it (`internal/uiapi/place_commands.go`; the document's side is
     move lists its kind whole. A step keeps the overlay's list as it was
     before its first change of it, and its inverse puts that list back
     whole. An undo of a group of moves, unasked, therefore leaves the
-    order exactly as it was before the step, unless the config's own
-    order changed meanwhile where nothing displayed it (under a whole
-    list): then that change shows through, not pinned over by the undo.
-    Confirmed, the list is put back over what is there.
+    order exactly as it was before the step. After a reload it asks
+    (below); confirmed, the list is put back over what is there, and what
+    the config orders and the list does not shows as the config has it
+    then, never pinned over by the undo.
   - **The marking point** is `App.WatchPlaces`, told with the data lock
-    held by every writer of the overlay: a command's write at its commit,
-    and every reload (a hand edit of `places.yaml` or of the config files
-    is a source). What changed is found by comparing the places as
-    displayed before and after (`placesView`), each side from its own
-    config and overlay together: every name, every group's places, every
-    order as the sequence a screen sees (the order of the `groups` records
-    counts for the groups' order, review 6, M2; the config's own order of
-    its groups and places, review 7, M1), and the marks. A change to the
-    config's sequence, to the overlay, or to both is one case.
+    held by every writer of the overlay. A command's write at its commit
+    (a screen's command or an undo) marks other screens' items that the
+    values it staged touch (`touches`: what each footprint names, a
+    group's places changing touching only `group:<id>/places`). **Every
+    reload** of the config or the overlay marks every retained item of
+    every screen, its own included, whose footprint is a place's, a
+    group's, an order's or a controller mark's, whatever the reload
+    changed, nothing included, as "the config was reloaded" (WP12 review
+    8). Nothing compares the two sides: what a person sees is the config
+    with the overlay applied, and three rounds of comparison each missed
+    one more kind of difference. Reloads are rare, and decision 18
+    accepts asking more often than strictly needed; after one, an undo of
+    a place change asks first, and nobody's change is lost.
     `TestEveryPlacesChangeIsWatched` and
     `TestNoPlacesWriterBypassesTheWatch` hold the point.
   - **Undo** asks if and only if an item of its step is marked;
@@ -2476,20 +2480,21 @@ it (`internal/uiapi/place_commands.go`; the document's side is
     revision. It names its step (`undo {step}`). While `places.yaml`
     doesn't load, an undo with a places value in its step is refused
     whole.
-  - **The model test** (`TestUndoOfPlacesAgreesWithTheModel`) runs four
+  - **The model test** (`TestUndoOfPlacesAgreesWithTheModel`) runs three
     sets: groups made, deleted, moved and reordered by hand; names of a
-    place and of a group; the zones' and a zone's places' orders; and, on
-    the large site with a copy of its config, the config's groups and a
-    zone's places reordered in `areas.yaml`, the overlay's list set by
-    hand, and a config group moved by another screen. Every sequence of
-    each set's operations (screens A, B and C, hand edits and config
-    edits) runs to length 3 (the fourth set, of six, to length 2), each
-    then A undo, A undo!, A undo, with A grouped and not, through real
-    HTTP and a reference model, which must agree after every operation
-    on the places displayed and the overlay's lists, and past an oracle
-    that reads only who wrote which value: 3,361 sequences.
-    `TestUndoOfPlacesCounterexamples` keeps reviews 1 to 7's undo cases
-    by name, with the zones, places and config of the large site.
+    place and of a group; the zones' and a zone's places' orders. Every
+    sequence of each set's eight operations (screens A, B and C, and hand
+    edits, each read by a reload that marks every item) runs to length 3,
+    each then A undo, A undo!, A undo, with A grouped and not, through
+    real HTTP and a reference model, which must agree after every
+    operation on the places displayed and the overlay's lists, and past
+    an oracle that reads only who wrote which value: 3,297 sequences.
+    `TestUndoOfPlacesCounterexamples` keeps the reviews' undo cases by
+    name, with the zones and places of the large site.
+    `TestAReloadMarksEveryPlacesItem` holds the reload's rule for two
+    screens, with a reload that changes nothing (a look's item stays
+    unmarked), and `TestReloadThatChangesAGroupMarksIt` is review 8's
+    case.
 
 ## Live map
 
