@@ -618,7 +618,7 @@ func conflictSettle(x *run, a any) (CommandReply, *ErrorDetail) {
 		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: `Keep "theirs" or "mine", not "` + c.Keep + `".`}
 	}
 	if c.Expect == "" {
-		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "Say which conflict this answers (expect: the conflict's version this screen was showing)."}
+		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "Name the conflict this answers (expect: its version, as this screen had it)."}
 	}
 	step, item := x.s.lastTouch(c.Look)
 	if item == nil {
