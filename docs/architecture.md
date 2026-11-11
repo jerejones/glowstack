@@ -2410,7 +2410,10 @@ the state carries what a screen needs to say it (`calibrate.State`).
   neither reading looks at the clock (the flash is compared as it was
   set), so what time alone changes, a flash ending or the lease running
   out, is the tick's and never a call's. The call reports the result
-  (`State.Changed`), and that is what the UI API records. "Keep going" (`cal.keep`) is the one call
+  (`State.Changed`), and that is what the UI API records. What a refusal
+  or a no-op goes back to is read at the same point, after the catch-up,
+  with the config generation the plan was resolved against, so neither
+  ever undoes a reload it did not make. "Keep going" (`cal.keep`) is the one call
   that renews without a change. The lease is renewed there and nowhere
   else (`TestOnlyAChangeOfStateRenewsTheLease`,
   `TestACommandThatChangesNothingKeepsNothingLit`).
