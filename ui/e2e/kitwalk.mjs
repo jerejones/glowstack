@@ -347,6 +347,29 @@ export async function pointsOf(el) {
   });
 }
 
+/**
+ * What the walks press, now that gestures.test.ts holds the guard's rule
+ * for every order of events (a press begun inert, a press cut while held,
+ * the link back in between, a Shift or another button between, a script's
+ * click, a key held across the cut): the wiring. Each kind of control is
+ * shown to reach the guard by a pointer (a tap, with React Aria's delayed
+ * click) and by its keys; its other parts by the tap; each kind of enabled
+ * gated control to be cut while held by a pointer and by a key; a typed
+ * number's live field by typing and Enter; each editor's refused Apply by
+ * a newer press with a script's click. A scroll is the browser's choice,
+ * made from the touch's path and the touch-action around the part (in its
+ * signature), never from which control is under it: one straight scroll a
+ * signature (and the swipe along a row that scrolls sideways) shows the
+ * browser takes it and the control changes nothing. The slow, held and
+ * diagonal paths are kit.test.mjs's, on the two kinds that can claim a
+ * touch: the slider (M1) and the stepper's hold (M7).
+ */
+export const WIRED = ['tapped, then the link back at once', 'keys and typing, then the link back'];
+export const WIRED_REST = ['tapped, then the link back at once'];
+export const INTERRUPTED = ['begun enabled, cut while held, the link back, released in place', 'Space held, cut, the link back, Space let go'];
+export const FIELD = ['typed in and Enter, then the link back'];
+export const FALLBACK = ['the left button held on it, and a script\'s click'];
+
 /** REGIONS names pointsOf's hit regions. */
 export const REGIONS = ['', ', at its edge', ', on its icon'];
 
@@ -486,7 +509,7 @@ export async function walkScrolls(page, kit, finger, list, problems, full, again
     const first = !full.has(c.kind);
     full.add(c.kind);
     if (c.skip) continue;
-    for (const [name, steps] of first ? [...SCROLLS, SIDEWAYS] : [SCROLLS[0], SIDEWAYS]) {
+    for (const [name, steps] of [SCROLLS[0], SIDEWAYS]) {
       const sideways = name === SIDEWAYS[0];
       const plain = name === SCROLLS[0][0] || sideways;
       for (const at of first ? c.regions : [0]) {
@@ -738,7 +761,7 @@ export async function walkDisabled(page, server, kit, finger, list, problems, fu
     if (!c.rep) continue;
     if (c.field) {
       if (c.skip) continue;
-      for (const [name, act] of fieldGestures(page)) {
+      for (const [name, act] of fieldGestures(page).filter(([n]) => FIELD.includes(n))) {
         el = await part(page, c, again);
         if (!el) break;
         const before = { heard: await kit.heard() };
@@ -759,7 +782,7 @@ export async function walkDisabled(page, server, kit, finger, list, problems, fu
     const first = !full.has(c.kind);
     full.add(c.kind);
     if (c.skip) continue;
-    for (const [name, act, everywhere] of first ? gestures : gestures.slice(0, 2)) {
+    for (const [name, act, everywhere] of gestures.filter(([n]) => (first ? WIRED : WIRED_REST).includes(n))) {
       for (const at of first && everywhere ? c.regions : [0]) {
         el = await part(page, c, again);
         if (!el) break;
@@ -789,7 +812,7 @@ export async function walkDisabled(page, server, kit, finger, list, problems, fu
     if (full.has(`interrupted ${c.kind}`)) continue;
     full.add(`interrupted ${c.kind}`);
     if (kinds++ % n !== k) continue;
-    for (const [name, act, everywhere] of interruptions(page, finger)) {
+    for (const [name, act, everywhere] of interruptions(page, finger).filter(([n]) => INTERRUPTED.includes(n))) {
       for (const at of everywhere ? c.regions : [0]) {
         const el = await part(page, c, again);
         if (!el) break;
@@ -911,7 +934,7 @@ export async function walkFallback(page, kit, finger, list, problems, within = '
     ['the right button held on it', async (x, y) => { await mouse('mousePressed', x, y, 'right'); await pause(page, 300); return () => mouse('mouseReleased', x, y, 'right'); }],
     ['the left button held on it', async (x, y) => { await mouse('mousePressed', x, y, 'left'); await pause(page, 300); return async () => { await mouse('mouseMoved', x, y + 200, 'left'); await mouse('mouseReleased', x, y + 200, 'left'); }; }],
     ['the left button held on it, and a script\'s click', async (x, y) => { await mouse('mousePressed', x, y, 'left'); await apply.evaluate((e) => e.click()); await pause(page, 100); return async () => { await mouse('mouseMoved', x, y + 200, 'left'); await mouse('mouseReleased', x, y + 200, 'left'); }; }],
-  ]) {
+  ].filter(([n]) => FALLBACK.includes(n))) {
     if (!(await input.count())) break;
     await input.fill('x');
     await apply.evaluate((e) => e.scrollIntoView({ block: 'center' }));
@@ -932,8 +955,8 @@ export async function walkFallback(page, kit, finger, list, problems, within = '
   return walked;
 }
 
-/** SHARDS is how many pages a walk is split across: they wait on the browser's real touches, and use little of the machine. */
-export const SHARDS = 6;
+/** SHARDS is how many pages a walk is split across: each page is a renderer the GPU composites while it lives. */
+export const SHARDS = 2;
 
 /**
  * walkKitDisabled walks the second property over /kit and every state an

@@ -6,7 +6,9 @@
 // kitwalk.mjs): a scroll never changes a value. A real touch scroll begins
 // on the first control part of each signature on /kit (kitwalk.mjs, parts),
 // at 390 px, split across pages that run side by side; the states an opener
-// opens, and a mouse wheel at 1440 px, are kit-walk-scroll-states.
+// opens, and a mouse wheel at 1440 px, are kit-walk-scroll-states. One
+// straight scroll a signature (kitwalk.mjs, WIRED's note): the slow, held
+// and diagonal paths are kit.test.mjs's M1 and M7.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { playwright } from './harness.mjs';
