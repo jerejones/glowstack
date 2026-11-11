@@ -128,6 +128,10 @@ type agreeCase struct {
 	// stopped is a fake controller stopped: its frames dropped, its health
 	// "not answering".
 	stopped string
+	// lowFront leaves the whole front zone at 0.1% and the porch at 0%;
+	// rememberLow has the porch at 0% after 0.2%, the level a raise
+	// restores (review 4 of WP2, M2).
+	lowFront, rememberLow bool
 }
 
 func (c agreeCase) String() string {
@@ -144,6 +148,12 @@ func (c agreeCase) String() string {
 	}
 	if c.stopped != "" {
 		s += ", " + c.stopped + " stopped"
+	}
+	if c.lowFront {
+		s += ", front at 0.1% and the porch at 0%"
+	}
+	if c.rememberLow {
+		s += ", the porch at 0% after 0.2%"
 	}
 	return s
 }
@@ -169,6 +179,10 @@ func agreeCases() []agreeCase {
 					c.fadeOut = true
 				case n%19 == 4:
 					c.stopped = "yard"
+				case n%23 == 6:
+					c.lowFront, c.zone, c.half, c.master = true, "porch", false, 1
+				case n%29 == 8:
+					c.rememberLow, c.zone, c.half, c.master = true, "porch", false, 1
 				}
 				out = append(out, c)
 				n++
@@ -217,6 +231,9 @@ func (s *stoppable) Health() map[string]output.ControllerHealth {
 // agreeRig is the fictional site on a copy of its config, its frame loop
 // driven by the test, sending to fakes on loopback.
 type agreeRig struct {
+	// clock is the app's: the test sets it, so every run draws the same
+	// instants.
+	clock *clock.Manual
 	a     *app.App
 	u     *ui
 	fakes map[string]*fakewled.Device
@@ -255,7 +272,7 @@ func newAgreeRigWith(t *testing.T, edits ...configEdit) *agreeRig {
 			t.Fatal(err)
 		}
 	}
-	r := &agreeRig{fakes: map[string]*fakewled.Device{}}
+	r := &agreeRig{fakes: map[string]*fakewled.Device{}, clock: clock.NewManual(time.Unix(1_790_000_000, 0))}
 	var targets []ddp.Target
 	for _, c := range []fakewled.Config{{Name: "shed", Pixels: 604, Channels: "rgbw"}, {Name: "yard", Pixels: 480, Channels: "rgb"}} {
 		d, addr := serveFake(t, c)
@@ -263,7 +280,7 @@ func newAgreeRigWith(t *testing.T, edits ...configEdit) *agreeRig {
 		targets = append(targets, ddp.Target{ID: c.Name, Addr: addr})
 	}
 	r.sink = &stoppable{Sink: ddp.New(targets, ddp.Options{PacketGap: -1})}
-	a, err := app.New(app.Options{ConfigDir: cfg, DataDir: t.TempDir(), Log: slog.New(slog.DiscardHandler),
+	a, err := app.New(app.Options{ConfigDir: cfg, DataDir: t.TempDir(), Log: slog.New(slog.DiscardHandler), Clock: r.clock,
 		NewSink: func(*app.App) (output.Sink, error) { return r.sink, nil }})
 	if err != nil {
 		t.Fatal(err)
@@ -322,29 +339,80 @@ func (r *agreeRig) frame(t *testing.T, seq uint64, at time.Time, sample bool) []
 func lit8(b []byte) bool { return slices.ContainsFunc(b, func(x byte) bool { return x > 0 }) }
 
 func TestWhatTheHouseSaysIsWhatTheLightsAreSent(t *testing.T) {
-	r := newAgreeRig(t, false)
+	t.Run("no dither, no limit", func(t *testing.T) {
+		checkAgreement(t, newAgreeRig(t, false), agreeCases(), false)
+	})
+	// The eave's output limited below its idle current, in a power group
+	// of each output alone: the limit makes every eave light black,
+	// whatever is drawn on it, and nothing else (review 4 of WP2, M1). A
+	// limit the content decides is read with the frame's own scale, which
+	// a frame rendered again would not keep; TestPowerIsReadFromWhatIsSent
+	// covers those against the fakes.
+	t.Run("an output at its limit", func(t *testing.T) {
+		edits := append(slices.Clone(noDitherNoLimit), configEdit{"glowstack.yaml", `group: global`, "group: output"},
+			configEdit{"controllers.yaml", `count: 484, max_ma: 0`, "count: 484, max_ma: 400"})
+		var cases []agreeCase
+		for i, c := range agreeCases() {
+			if i%4 == 0 {
+				cases = append(cases, c)
+			}
+		}
+		checkAgreement(t, newAgreeRigWith(t, edits...), cases, true)
+	})
+}
+
+// checkAgreement runs the cases on r. limited says the config has a power
+// limit: a light it alone makes black is read without it, as the light
+// path reads it, and its power step names it.
+func checkAgreement(t *testing.T, r *agreeRig, cases []agreeCase, limited bool) {
 	a, u := r.a, r.u
 	g := u.gens.get(a)
 	v := g.view
 	n := len(v.Layout.Pixels)
 	comp := render.NewCompositor(n)
 	buf := render.NewBuffer(n)
-	stage, err := output.NewPipeline(v.Layout, v.Config)
+	stageL, err := output.NewPipeline(v.Layout, v.Config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The same stage with no limit at all: the stage reads the limits from
+	// the layout's controllers, so a copy of the layout carries copies of
+	// them with none.
+	layU := *v.Layout
+	layU.Controllers = slices.Clone(v.Layout.Controllers)
+	for i := range layU.Controllers {
+		cc := *layU.Controllers[i].Config
+		cc.Outputs = slices.Clone(cc.Outputs)
+		for k := range cc.Outputs {
+			cc.Outputs[k].MaxMA = 0
+		}
+		if cc.Power != nil {
+			pw := *cc.Power
+			pw.MaxMA = 0
+			cc.Power = &pw
+		}
+		layU.Controllers[i].Config = &cc
+	}
+	stageU, err := output.NewPipeline(&layU, v.Config)
 	if err != nil {
 		t.Fatal(err)
 	}
 	frames := output.Frames(v.Layout)
 	// oracle renders the active looks (top first) at at, with the dimmers
-	// given, through the production output stage, and returns what each
-	// light would be sent. A look replaced for the oracle has an id of its
-	// own, so the engine builds it afresh.
+	// given, through the production output stage (with its limit, or with
+	// none), and returns what each light would be sent. A look replaced
+	// for the oracle has an id of its own, so the engine builds it afresh.
 	seqO := uint64(0)
-	oracle := func(act []stack.Active, at time.Time, master float32, gain []float32) [][]byte {
+	oracle := func(act []stack.Active, at time.Time, master float32, gain []float32, unlimited ...bool) [][]byte {
 		rl := v.Engine.Resolve(act, nil)
 		comp.Master, comp.Gain = master, gain
 		seqO++
 		f := clock.Frame{Seq: seqO, T: clock.Seconds(at), Time: at, Dt: 0.025}
 		comp.Render(f, rl, buf)
+		stage := stageL
+		if len(unlimited) > 0 && unlimited[0] {
+			stage = stageU
+		}
 		stage.Process(f, buf, frames)
 		out := make([][]byte, n)
 		for _, fr := range frames {
@@ -374,7 +442,6 @@ func TestWhatTheHouseSaysIsWhatTheLightsAreSent(t *testing.T) {
 		return l
 	}
 
-	cases := agreeCases()
 	failures := 0
 	seq := uint64(0)
 	for ci, c := range cases {
@@ -387,7 +454,10 @@ func TestWhatTheHouseSaysIsWhatTheLightsAreSent(t *testing.T) {
 		}
 		r.sink.stopped.Store(nil)
 		a.Stack.Clear(journal.API)
-		start := time.Now()
+		// Each case at its own fixed instant, and each look with its own
+		// fixed seed: every run draws the same frames.
+		start := time.Unix(1_790_000_000, 0).Add(time.Duration(ci) * time.Minute)
+		r.clock.Set(start)
 		a.Stack.Frame(start.Add(time.Hour), nil) // drops what was taken off
 		zones := map[string]float64{}
 		for _, z := range v.Config.Zones {
@@ -399,12 +469,18 @@ func TestWhatTheHouseSaysIsWhatTheLightsAreSent(t *testing.T) {
 				zones[z.ID] = 0
 			}
 		}
+		if c.lowFront {
+			zones["front"] = 0.001
+		}
+		if c.rememberLow {
+			setLevels(t, a, c.master, map[string]float64{"porch": 0.002})
+		}
 		setLevels(t, a, c.master, zones)
 		for i, l := range c.looks {
 			k := agreeKinds[l.kind]
 			params := k.params(agreeSchemes[c.scheme][i])
 			params["fade_in"], params["fade_out"] = "0 s", "0 s"
-			sl := stack.Layer{Effect: k.effect, Params: params}
+			sl := stack.Layer{Effect: k.effect, Params: params, Seed: uint64(ci*8+i) | 1}
 			pl := agreePlaces[l.place]
 			sl.SetPlace(pl.targets, pl.except)
 			if _, err := a.Stack.Push(journal.API, sl); err != nil {
@@ -464,15 +540,46 @@ func TestWhatTheHouseSaysIsWhatTheLightsAreSent(t *testing.T) {
 		// The oracle, per sample: what each light would be sent with every
 		// look, without each, and with each in white and in black, at the
 		// gain it is read at.
+		type reading struct {
+			fullRead              [][]byte
+			without               map[string][][]byte
+			white, dark           map[string][][]byte
+			whiteAlone, darkAlone map[string][][]byte
+		}
+		read := func(act []stack.Active, at time.Time, unlimited bool) *reading {
+			o := &reading{without: map[string][][]byte{}, white: map[string][][]byte{}, dark: map[string][][]byte{},
+				whiteAlone: map[string][][]byte{}, darkAlone: map[string][][]byte{}}
+			o.fullRead = oracle(act, at, readMaster, readGain, unlimited)
+			for i := range act {
+				id := act[i].ID
+				o.without[id] = oracle(slices.Delete(slices.Clone(act), i, i+1), at, readMaster, readGain, unlimited)
+				w, d := slices.Clone(act), slices.Clone(act)
+				w[i].Layer, d[i].Layer = solid(w[i].Layer, "#ffffff/ff"), solid(d[i].Layer, "#000000")
+				w[i].ID, d[i].ID = "oracle-white-"+id, "oracle-black-"+id
+				o.white[id], o.dark[id] = oracle(w, at, readMaster, readGain, unlimited), oracle(d, at, readMaster, readGain, unlimited)
+				// And with the looks above it taken away: what hides a light
+				// is above it, never the gain alone.
+				o.whiteAlone[id] = oracle(w[i:], at, readMaster, readGain, unlimited)
+				o.darkAlone[id] = oracle(d[i:], at, readMaster, readGain, unlimited)
+			}
+			return o
+		}
+		// Per sample: the reading through the stage as configured, and,
+		// with a limit, through the same stage with none; a light the limit
+		// alone makes black is read without it (powerDark).
 		type oracleSample struct {
-			fullRead    [][]byte
-			without     map[string][][]byte
-			white, dark map[string][][]byte
+			l, u      *reading
+			powerDark []bool
 		}
 		var or []oracleSample
 		for s, act := range actives {
-			o := oracleSample{without: map[string][][]byte{}, white: map[string][][]byte{}, dark: map[string][][]byte{}}
-			o.fullRead = oracle(act, times[s], readMaster, readGain)
+			o := oracleSample{l: read(act, times[s], false), powerDark: make([]bool, n)}
+			if limited {
+				o.u = read(act, times[s], true)
+				for p := range o.powerDark {
+					o.powerDark[p] = !lit8(o.l.fullRead[p]) && lit8(o.u.fullRead[p])
+				}
+			}
 			// The oracle sends what the fakes received.
 			asIs := oracle(act, times[s], master32, gainNow)
 			for p := range asIs {
@@ -481,15 +588,25 @@ func TestWhatTheHouseSaysIsWhatTheLightsAreSent(t *testing.T) {
 					break
 				}
 			}
-			for i := range act {
-				id := act[i].ID
-				o.without[id] = oracle(slices.Delete(slices.Clone(act), i, i+1), times[s], readMaster, readGain)
-				w, d := slices.Clone(act), slices.Clone(act)
-				w[i].Layer, d[i].Layer = solid(w[i].Layer, "#ffffff/ff"), solid(d[i].Layer, "#000000")
-				w[i].ID, d[i].ID = "oracle-white-"+id, "oracle-black-"+id
-				o.white[id], o.dark[id] = oracle(w, times[s], readMaster, readGain), oracle(d, times[s], readMaster, readGain)
-			}
 			or = append(or, o)
+		}
+		pick := func(o oracleSample, p int32) *reading {
+			if o.powerDark[p] {
+				return o.u
+			}
+			return o.l
+		}
+		// powerAll: no sample sent the light lit, and the limit made it
+		// black in some.
+		powerAll := func(p int32) bool {
+			limitedSome := false
+			for s, o := range or {
+				if sent[s][p] != nil && lit8(sent[s][p]) || gainAt(gainNow, master32, p) == 0 && lit8(o.l.fullRead[p]) {
+					return false
+				}
+				limitedSome = limitedSome || o.powerDark[p]
+			}
+			return limitedSome
 		}
 		stoppedLight := func(p int32) bool {
 			si := g.lights.strip[p]
@@ -500,7 +617,8 @@ func TestWhatTheHouseSaysIsWhatTheLightsAreSent(t *testing.T) {
 		// reads it at), and what is sent there is lit.
 		lights := func(id string, p int32) bool {
 			for _, o := range or {
-				if !bytes.Equal(o.fullRead[p], o.without[id][p]) && lit8(o.fullRead[p]) {
+				rd := pick(o, p)
+				if !bytes.Equal(rd.fullRead[p], rd.without[id][p]) && lit8(rd.fullRead[p]) {
 					return true
 				}
 			}
@@ -520,7 +638,8 @@ func TestWhatTheHouseSaysIsWhatTheLightsAreSent(t *testing.T) {
 			for k, p := range pix {
 				lit, hidden := lights(l.ID, p), true
 				for _, o := range or {
-					if !bytes.Equal(o.white[l.ID][p], o.dark[l.ID][p]) {
+					rd := pick(o, p)
+					if !bytes.Equal(rd.white[l.ID][p], rd.dark[l.ID][p]) || bytes.Equal(rd.whiteAlone[l.ID][p], rd.darkAlone[l.ID][p]) {
 						hidden = false
 					}
 				}
@@ -537,7 +656,7 @@ func TestWhatTheHouseSaysIsWhatTheLightsAreSent(t *testing.T) {
 				switch {
 				case stoppedLight(p):
 					unknown++
-				case lit && gainAt(gainNow, master32, p) > 0:
+				case lit && gainAt(gainNow, master32, p) > 0 && !powerAll(p):
 					lightsBy++
 					stripLit[s] = true
 				default:
@@ -599,6 +718,20 @@ func TestWhatTheHouseSaysIsWhatTheLightsAreSent(t *testing.T) {
 					}
 				}
 				gainAfter := zoneGain(after)
+				// What would be sent at exactly the gains the command leaves,
+				// through the stage as configured.
+				type afterSample struct {
+					full    [][]byte
+					without map[string][][]byte
+				}
+				var as []afterSample
+				for s, act := range actives {
+					x := afterSample{full: oracle(act, times[s], masterAfter, gainAfter), without: map[string][][]byte{}}
+					for k := range act {
+						x.without[act[k].ID] = oracle(slices.Delete(slices.Clone(act), k, k+1), times[s], masterAfter, gainAfter)
+					}
+					as = append(as, x)
+				}
 				var grew []string
 				selfGrew, selfUnknown := false, false
 				for j, lj := range layers {
@@ -608,13 +741,16 @@ func TestWhatTheHouseSaysIsWhatTheLightsAreSent(t *testing.T) {
 						if gainAt(gainNow, master32, p) > 0 || gainAt(gainAfter, masterAfter, p) == 0 {
 							continue
 						}
-						switch {
-						case stoppedLight(p):
+						if stoppedLight(p) {
 							if j == i {
 								selfUnknown = true
 							}
-						case lights(lj.ID, p):
-							more = true
+							continue
+						}
+						for _, x := range as {
+							if !bytes.Equal(x.full[p], x.without[lj.ID][p]) && lit8(x.full[p]) {
+								more = true
+							}
 						}
 					}
 					if more && j == i {
@@ -690,7 +826,8 @@ func TestLitIsWhatTheFakesShow(t *testing.T) {
 		{[]map[string]any{{"effect": "sparkle", "color": "#ffffff", "density": "5 /m/s"}}, 1},
 	} {
 		a.Stack.Clear(journal.API)
-		start := time.Now()
+		r.clock.Advance(time.Minute)
+		start := r.clock.Now()
 		a.Stack.Frame(start.Add(time.Hour), nil)
 		setLevels(t, a, c.master, nil)
 		for _, l := range c.looks {

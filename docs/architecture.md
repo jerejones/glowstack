@@ -2367,7 +2367,7 @@ and on the house: `About` in `house` and `looks`, built by
   only for the instant a sparkle is at its height, so the solid one reads
   as showing: no light is covered in every sample.
 - **E3a.2. Cost.** On the busy large site, medians of five (`go test
-  -bench`, CPU per operation): building `house` costs about 0.8 ms (0.38
+  -bench`, CPU per operation): building `house` costs about 0.9 ms (0.38
   ms before the measurement, 0.17 ms before E2 and E3a); `GET /why` for
   the bottom look about 0.47 ms (`BenchmarkWhy`); the `looks` topic of
   the large site's config about 0.95 ms (`BenchmarkLibrary`), built only
@@ -2460,7 +2460,15 @@ and on the house: `About` in `house` and `looks`, built by
   on the busy large site with dithering and its limits at a quarter.
   `TestASampleIsAWholeFrame` asks for a sample in the middle of a frame.
   `TestWhyAgreesWithTheFakes` and `TestWhyAnOfflineController` keep the
-  reviews' reproductions.
+  reviews' reproductions; `TestPowerIsReadFromWhatIsSent` (a scale under
+  half a percent; one output at its limit) and
+  `TestTheRaiseIsReadAtItsLevels` (another dimmer left low; a low level
+  remembered) review 4's, against the fakes. The generated test runs a
+  second configuration with one output limited below its idle current,
+  and generates dimmer cases with another zone at 0.1% and a low
+  remembered level, where it checks the fix's promise against frames
+  composed at the command's own levels. Its instants and seeds are fixed,
+  so every run draws the same frames.
   A look on the house whose lights all stop somewhere has `not_showing`
   in `house`: the first step, its cause and the amber line ("Porch is at
   0%", "hidden under Northern veil", "Gable east south isn't wired yet");
@@ -2510,16 +2518,44 @@ and on the house: `About` in `house` and `looks`, built by
     be named in `hidden_by`. A sample also marks `house`, which is
     published only when it changed.
   - **What is not known.** A controller that does not answer or is not
-    sent to keeps whatever it last showed: its lights are `unknown`,
-    never dark and never "will light", in the house step, `dark_strips`,
-    the amber line and the dimmer fix, whatever the composition says.
+    sent to keeps whatever it last showed, and a strip the scene records
+    as not working (not wired, to be repaired or replaced) may light
+    nothing of what is sent to it: their lights are `unknown`, never dark
+    and never "will light", in the house step, `dark_strips`, the amber
+    line and the dimmer fix, whatever the composition says. The sentences
+    name the cause ("Gable east south isn't wired yet").
+  - **The power limit** is read per light from the record: a light whose
+    bytes are 0 though they would not be without the limit (the capture's
+    conversion with and without its scale) was made black by the limit,
+    and the power step names it. It is never decided from a controller's
+    summary scale (E3b's, rounded, the lowest of the controller), which a
+    light on another output, or with a scale under half a percent, would
+    not share (review 4 of WP2, M1). A light the limit made black in no
+    sample that sent it lit, and in some sample, is stopped by power.
+  - **Read as if a dimmer were up.** A light under a dimmer at 0% is read
+    with that dimmer, and only that dimmer, at 100%, every other dimmer
+    as it is (`App.GainsFor`, the frame loop's own calculation).
+  - **The dimmer fix's promise** is composed at exactly the gains the
+    command will leave: its changes (each zone to its remembered level
+    or 100%, from `raiseFor`, which the command runs) made on a copy of
+    the dimmers' levels, through `App.GainsFor`, then each light composed
+    from each sample of the window at that gain and put through that
+    frame's conversion (`measureSample.lightsAt`). Another dimmer left
+    low, or a low level remembered, gives no light, and the fix says the
+    look stays dark (review 4 of WP2, M2).
+  - **One definition held.** A counterfactual (a look removed, white or
+    black under it, a raise) keeps the frame's own power-limit scale; in
+    a real frame a different content would change what the limit needs.
+    Where the limit is decided by the content, a claim of contribution is
+    exact for the frame as it was limited.
   - **Cost** (busy large site, medians of five, `BenchmarkFrames`: two
     whole frames through the app). A sample costs the frame loop about
-    1.58 ms over its two frames (1.54 ms before the capture; 0.81 ms
-    before E3c.3), and 2.0 MB of copies, twice a second; other frames are
-    unchanged within the benchmark's noise. Reading a sample costs about
-    7.4 ms off the frame loop, once per sample (`BenchmarkMeasure`).
-    Building `house` costs about 0.8 ms, `GET /why` about 0.47 ms.
+    1.6 ms over its two frames (0.81 ms before E3c.3), and 2.0 MB of
+    copies, twice a second; other frames are unchanged within the
+    benchmark's noise. Reading a sample costs about 12 ms off the frame
+    loop, once per sample (`BenchmarkMeasure`, its limits at half, so
+    many lights are also read without the limit). Building `house` costs
+    about 0.9 ms, `GET /why` about 0.47 ms.
 
 ## Live map
 

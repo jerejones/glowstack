@@ -137,6 +137,29 @@ func (s *powerSampler) onFrame(_ clock.Frame, _ *render.Buffer) {
 	o.Compositor.Gains(p.gain)
 	if s.measures != nil {
 		p.drawn, p.gen = snapDrawn(o, p.gain), o.Gen
+		// The gains with every dimmer at 0% lifted to 100%, the others as
+		// they are: what a light under a dimmer at 0% is read at.
+		b := s.app.Brightness()
+		lift, zones := b.Master == 0, map[string]float64{}
+		for id, lv := range b.Zones {
+			if lv == 0 {
+				zones[id], lift = 1, true
+			}
+		}
+		if lift {
+			master := b.Master
+			if master == 0 {
+				master = 1
+			}
+			gm, gz := s.app.GainsFor(master, zones)
+			p.drawn.lifted = make([]float32, n)
+			for g := range p.drawn.lifted {
+				p.drawn.lifted[g] = gm
+				if gz != nil {
+					p.drawn.lifted[g] *= gz[g]
+				}
+			}
+		}
 	}
 	s.pending = p
 }

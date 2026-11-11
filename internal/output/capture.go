@@ -76,6 +76,17 @@ func (c *Capture) at(g int32) (lightAt, bool) {
 // dither error the frame started from, exactly as Process does. It writes
 // into dst (at least 4 long) and returns the light's channels.
 func (c *Capture) Bytes(g int32, px color.Color, dst []byte) []byte {
+	return c.bytes(g, px, true, dst)
+}
+
+// Unlimited is Bytes without the power limit's scale: what light g would
+// have been sent for px had the limit held nothing back. Bytes that are 0
+// where Unlimited's are not are the power limit's doing.
+func (c *Capture) Unlimited(g int32, px color.Color, dst []byte) []byte {
+	return c.bytes(g, px, false, dst)
+}
+
+func (c *Capture) bytes(g int32, px color.Color, limited bool, dst []byte) []byte {
 	k, ok := c.at(g)
 	if !ok {
 		return dst[:0]
@@ -85,7 +96,10 @@ func (c *Capture) Bytes(g int32, px color.Color, dst []byte) []byte {
 		r, gr, b, wh = r+wh, gr+wh, b+wh, 0
 	}
 	v := [4]float32{clamp01(r), clamp01(gr), clamp01(b), clamp01(wh)}
-	s := c.scale[c.class[g]]
+	s := float32(1)
+	if limited {
+		s = c.scale[c.class[g]]
+	}
 	for x := range k.ch {
 		w := v[x] * s
 		if c.dither {
@@ -141,3 +155,7 @@ func (p *Pipeline) finishCapture(c *Capture, out []Frame) {
 	p.captured = c
 	p.mu.Unlock()
 }
+
+// Held reports whether the power limit held light g back in the captured
+// frame: its scale was below 1.
+func (c *Capture) Held(g int32) bool { return c.scale[c.class[g]] < 1 }

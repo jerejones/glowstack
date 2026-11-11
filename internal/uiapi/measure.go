@@ -58,6 +58,11 @@ type drawnSnap struct {
 	stack  []stackRef // top first
 	layers []drawnLayer
 	gain   []float32 // the dimmers' gain per light; nil for 1
+	// lifted is the dimmers' gain per light with every dimmer at 0%
+	// lifted to 100%, every other dimmer as it was (nil when none was at
+	// 0%): the gain a light under a dimmer at 0% is read at, by the frame
+	// loop's own calculation (App.GainsFor).
+	lifted []float32
 	// capture is what the output stage did to each light in the same
 	// frame (white handling, the power limit, dithering) and the bytes it
 	// sent; nil when the stage does not keep one.
@@ -118,6 +123,16 @@ type measureSample struct {
 	// hider is, per light, the index in stack of the topmost look below
 	// which nothing shows through; -1 when everything does.
 	hider []int16
+	// The sample's own data, kept to read a light again at another gain:
+	// the snapshot, each entry's color, its layer in snap.layers and
+	// whether it covers.
+	snap     *drawnSnap
+	cols     []color.Color
+	layer    []int32
+	covering []bool
+	// powerDark marks the lights the power limit's scale alone made black:
+	// sent all 0, though not without the limit.
+	powerDark []bool
 	// litPost says the light is sent lit: its composed color, with the
 	// dimmers and the power limit, is not black on the wire. litPre is
 	// the same, except under a dimmer at 0%, where it is read before the
@@ -134,8 +149,8 @@ type measureSample struct {
 // sample, run once when first asked.
 func (s *drawnSnap) measure() *measureSample {
 	n := s.n
-	m := &measureSample{stack: s.stack, start: make([]int32, n+1), hider: make([]int16, n),
-		litPre: make([]bool, n), litPost: make([]bool, n)}
+	m := &measureSample{snap: s, stack: s.stack, start: make([]int32, n+1), hider: make([]int16, n),
+		litPre: make([]bool, n), litPost: make([]bool, n), powerDark: make([]bool, n)}
 	for _, L := range s.layers {
 		for _, p := range L.pix {
 			if int(p) < n && p >= 0 {
@@ -148,8 +163,7 @@ func (s *drawnSnap) measure() *measureSample {
 	}
 	total := m.start[n]
 	m.look, m.flag = make([]int16, total), make([]uint8, total)
-	cols := make([]color.Color, total)
-	layer := make([]int32, total) // index in s.layers, for the blend
+	m.cols, m.layer = make([]color.Color, total), make([]int32, total)
 	fill := slices.Clone(m.start[:n])
 	for li, L := range s.layers {
 		for j, p := range L.pix {
@@ -158,53 +172,16 @@ func (s *drawnSnap) measure() *measureSample {
 			}
 			k := fill[p]
 			fill[p]++
-			m.look[k], cols[k], layer[k] = L.look, L.col[j], int32(li)
+			m.look[k], m.cols[k], m.layer[k] = L.look, L.col[j], int32(li)
 		}
 	}
 	// covering marks the entries that cover their light (render.Covers):
 	// nothing under one is drawn or sent.
-	covering := make([]bool, total)
-	for k := range covering {
-		L := &s.layers[layer[k]]
-		covering[k] = render.Covers(L.blend, cols[k].A, L.op)
+	m.covering = make([]bool, total)
+	for k := range m.covering {
+		L := &s.layers[m.layer[k]]
+		m.covering[k] = render.Covers(L.blend, m.cols[k].A, L.op)
 	}
-	// compose blends the light's entries [from, to) bottom up onto in,
-	// leaving out skip, as Render does: an entry that covers is drawn onto
-	// nothing, and nothing under it counts.
-	compose := func(from, to, skip int32, in color.Color) color.Color {
-		x, low := in, to-1
-		for k := from; k < to; k++ {
-			if k != skip && covering[k] {
-				x, low = color.Color{}, k
-				break
-			}
-		}
-		for k := low; k >= from; k-- {
-			if k == skip {
-				continue
-			}
-			L := &s.layers[layer[k]]
-			x = render.Blend(x, cols[k], L.blend, L.op)
-		}
-		return x
-	}
-	black, white := color.Color{A: 1}, color.Color{R: 1, G: 1, B: 1, W: 1, A: 1}
-	// send is what light p would be sent for the composed color c and the
-	// dimmers' gain g, through the stage's own conversion of that frame;
-	// without a capture, each channel rounded to 8 bits.
-	var bufA, bufB [4]byte
-	send := func(p int32, c color.Color, g float32, dst []byte) []byte {
-		c = c.Scale(g)
-		if s.capture != nil {
-			return s.capture.Bytes(p, c, dst)
-		}
-		dst[0], dst[1], dst[2], dst[3] = wire(c.R), wire(c.G), wire(c.B), wire(c.W)
-		return dst[:4]
-	}
-	same := func(p int32, a, b color.Color, g float32) bool {
-		return bytes.Equal(send(p, a, g, bufA[:]), send(p, b, g, bufB[:]))
-	}
-	nonzero := func(b []byte) bool { return slices.ContainsFunc(b, func(x byte) bool { return x > 0 }) }
 	m.lit = make(map[int16][]uint64, len(s.stack))
 	m.changed = make(map[int16][]uint64, len(s.stack))
 	words := (n + 63) / 64
@@ -216,22 +193,13 @@ func (s *drawnSnap) measure() *measureSample {
 		}
 		set[p/64] |= 1 << (p % 64)
 	}
+	var buf [4]byte
+	var scratch []int32
 	for p := 0; p < n; p++ {
-		from, to := m.start[p], m.start[p+1]
 		m.hider[p] = -1
-		if from == to {
+		if m.start[p] == m.start[p+1] {
 			continue
 		}
-		// The topmost entry that covers: nothing under it changes the light,
-		// and it hides everything under it.
-		cov := to
-		for k := from; k < to; k++ {
-			if covering[k] {
-				cov = k
-				break
-			}
-		}
-		out := compose(from, to, -1, color.Color{})
 		// The dimmers' gain the light is read at: as it is, except under a
 		// dimmer at 0%, where it is read as if that dimmer were up (the
 		// light path names the dimmer as the cause).
@@ -242,40 +210,168 @@ func (s *drawnSnap) measure() *measureSample {
 		read := g
 		if read == 0 {
 			read = 1
+			if s.lifted != nil {
+				read = s.lifted[p]
+			}
 		}
 		// What the light was sent: the stage's bytes for that frame.
 		if s.capture != nil {
 			m.litPost[p] = nonzero(s.capture.Sent(int32(p)))
 		} else {
-			m.litPost[p] = nonzero(send(int32(p), out, g, bufA[:]))
+			m.litPost[p] = nonzero(m.send(int32(p), m.compose(int32(p), -1, -1, color.Color{}), g, true, buf[:]))
 		}
-		lit := m.litPost[p]
+		r := m.read(int32(p), read, false, scratch[:0])
+		scratch = r.changed
+		m.powerDark[p] = r.powerDark
+		// Lit as the look's step reads it: as sent, but under a dimmer at
+		// 0%, or where the power limit alone made it black, as it would be
+		// without them (their steps name them).
+		lit := m.litPost[p] || r.powerDark
 		if g == 0 {
-			lit = nonzero(send(int32(p), out, read, bufA[:]))
+			lit = r.lit
 		}
 		m.litPre[p] = lit
-		for k := from; k <= cov && k < to; k++ {
-			if !same(int32(p), out, compose(from, to, k, color.Color{}), read) {
-				m.flag[k] |= entryChanged
-				mark(m.changed, m.look[k], p)
-				if lit {
-					m.flag[k] |= entryLights
-					mark(m.lit, m.look[k], p)
-				}
+		for _, k := range r.changed {
+			m.flag[k] |= entryChanged
+			mark(m.changed, m.look[k], p)
+			if lit {
+				m.flag[k] |= entryLights
+				mark(m.lit, m.look[k], p)
 			}
 		}
-		// The first depth, from the top, below which what the light is
-		// sent no longer depends on what is under it: its hider is the
-		// entry just above.
-		for k := from + 1; k <= to; k++ {
-			if k-1 == cov || same(int32(p), compose(from, k, -1, black), compose(from, k, -1, white), read) {
-				m.hider[p] = m.look[k-1]
-				break
-			}
-		}
+		m.hider[p] = r.hider
 	}
 	return m
 }
+
+// lightRead is one light read at a gain: whether what it would be sent is
+// lit, which entries change it, its hider, and whether the power limit
+// alone made it black.
+type lightRead struct {
+	lit       bool
+	changed   []int32 // entries (indexes into look) whose removal changes it
+	hider     int16
+	powerDark bool
+}
+
+// compose blends light p's entries bottom up onto in, from the top down
+// to depth (exclusive; -1 for all), leaving out skip, as Render does: an
+// entry that covers (render.Covers) is drawn onto nothing, and nothing
+// under it counts.
+func (m *measureSample) compose(p, skip, depth int32, in color.Color) color.Color {
+	from, to := m.start[p], m.start[p+1]
+	if depth >= 0 {
+		to = from + depth
+	}
+	x, low := in, to-1
+	for k := from; k < to; k++ {
+		if k != skip && m.covering[k] {
+			x, low = color.Color{}, k
+			break
+		}
+	}
+	for k := low; k >= from; k-- {
+		if k == skip {
+			continue
+		}
+		L := &m.snap.layers[m.layer[k]]
+		x = render.Blend(x, m.cols[k], L.blend, L.op)
+	}
+	return x
+}
+
+// send is what light p would be sent for the composed color c and the
+// dimmers' gain g, through the stage's own conversion of the sampled
+// frame (with or without its power limit); without a capture, each
+// channel rounded to 8 bits.
+func (m *measureSample) send(p int32, c color.Color, g float32, limited bool, dst []byte) []byte {
+	c = c.Scale(g)
+	switch {
+	case m.snap.capture != nil && limited:
+		return m.snap.capture.Bytes(p, c, dst)
+	case m.snap.capture != nil:
+		return m.snap.capture.Unlimited(p, c, dst)
+	}
+	dst[0], dst[1], dst[2], dst[3] = wire(c.R), wire(c.G), wire(c.B), wire(c.W)
+	return dst[:4]
+}
+
+// read reads light p at the dimmers' gain g: composed with every look and
+// without each, and with white and black under each depth, through the
+// frame's conversion. Where the power limit's scale alone makes the light
+// black, it is read without it, and powerDark is set. unlimited reads
+// without the limit throughout.
+func (m *measureSample) read(p int32, g float32, unlimited bool, changed []int32) lightRead {
+	r := lightRead{hider: -1, changed: changed}
+	from, to := m.start[p], m.start[p+1]
+	if from == to {
+		return r
+	}
+	var bufA, bufB, outBytes [4]byte
+	out := m.compose(p, -1, -1, color.Color{})
+	limited := !unlimited
+	sent := m.send(p, out, g, limited, outBytes[:])
+	if limited && !nonzero(sent) && m.snap.capture != nil && m.snap.capture.Held(p) {
+		if nonzero(m.send(p, out, g, false, bufA[:])) {
+			r.powerDark, limited = true, false
+			sent = m.send(p, out, g, false, outBytes[:])
+		}
+	}
+	r.lit = nonzero(sent)
+	same := func(a, b color.Color) bool {
+		return bytes.Equal(m.send(p, a, g, limited, bufA[:]), m.send(p, b, g, limited, bufB[:]))
+	}
+	// The topmost entry that covers: nothing under it changes the light,
+	// and it hides everything under it.
+	cov := to
+	for k := from; k < to; k++ {
+		if m.covering[k] {
+			cov = k
+			break
+		}
+	}
+	for k := from; k <= cov && k < to; k++ {
+		if !bytes.Equal(sent, m.send(p, m.compose(p, k, -1, color.Color{}), g, limited, bufB[:])) {
+			r.changed = append(r.changed, k)
+		}
+	}
+	// The first depth, from the top, below which what the light is sent
+	// no longer depends on what is under it: its hider is the entry just
+	// above.
+	// A light whose gain sends nothing for white or black has no hider:
+	// nothing above it hides it, the gain does.
+	black, white := color.Color{A: 1}, color.Color{R: 1, G: 1, B: 1, W: 1, A: 1}
+	if same(black, white) {
+		return r
+	}
+	for k := from + 1; k <= to; k++ {
+		if k-1 == cov || same(m.compose(p, -1, k-from, black), m.compose(p, -1, k-from, white)) {
+			r.hider = m.look[k-1]
+			break
+		}
+	}
+	return r
+}
+
+// lightsAt reports whether look (its index in the sample's stack) would
+// light p were the dimmers' gain there g: removing it would change what
+// is sent, and what is sent would be lit, through the frame's conversion
+// with its power limit. It is how a change of dimmers not yet made is
+// read (the dimmer fix).
+func (m *measureSample) lightsAt(p int32, look int16, g float32) bool {
+	r := m.read(p, g, false, nil)
+	if !r.lit || r.powerDark {
+		return false
+	}
+	for _, k := range r.changed {
+		if m.look[k] == look {
+			return true
+		}
+	}
+	return false
+}
+
+func nonzero(b []byte) bool { return slices.ContainsFunc(b, func(x byte) bool { return x > 0 }) }
 
 // sends reports whether a composed color sends any light: some channel is
 // not 0 in what the controllers are sent (wire).
@@ -466,6 +562,13 @@ func (w measureWin) lights(looks []stack.Layer, lights []int32) (litPre []bool, 
 
 // measures keeps the last samples, measured when first read.
 type measures struct {
+	// powerDark is the last window's reading of the lights the power limit
+	// made black (pathNow), kept while the samples it was read from are
+	// the same.
+	pdMu   sync.Mutex
+	pdFrom []*measureSample
+	pdVal  []bool
+
 	mu   sync.Mutex
 	snap []*drawnSnap // newest first, at most measureWindow
 	done []*measureSample
@@ -501,5 +604,26 @@ func (ms *measures) window(gen uint64) measureWin {
 		}
 		out = append(out, ms.done[i])
 	}
+	return out
+}
+
+// powerDarkOf is, per light, whether no sample of use sent it lit and some
+// shows the power limit made it black; kept while use is the same.
+func (ms *measures) powerDarkOf(use measureWin) []bool {
+	ms.pdMu.Lock()
+	defer ms.pdMu.Unlock()
+	if slices.Equal(ms.pdFrom, use) {
+		return ms.pdVal
+	}
+	out := make([]bool, len(use[0].powerDark))
+	for p := range out {
+		sent, limited := false, false
+		for _, m := range use {
+			sent = sent || m.litPost[p]
+			limited = limited || m.powerDark[p]
+		}
+		out[p] = limited && !sent
+	}
+	ms.pdFrom, ms.pdVal = slices.Clone(use), out
 	return out
 }
