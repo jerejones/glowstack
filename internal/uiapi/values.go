@@ -142,10 +142,11 @@ func (x *run) valueOf(key string) any {
 	case "name":
 		return x.overlay().Names[id]
 	case "group":
+		v := groupValue{Rev: x.groupRev(id)}
 		if g := x.overlay().Group(id); g != nil {
-			return slices.Clone(g.Places)
+			v.Places = slices.Clone(g.Places)
 		}
-		return []string(nil)
+		return v
 	case "order":
 		kind, place, _ := strings.Cut(id, "/")
 		m := x.members(kind, place)
@@ -189,8 +190,11 @@ func (x *run) setValueOf(key string, v any) {
 			p.Names = nil
 		}
 	case "group":
-		places := v.([]string)
+		places := v.(groupValue).Places
 		i := slices.IndexFunc(p.Groups, func(g config.PlaceGroup) bool { return g.ID == id })
+		if (i >= 0) != (places != nil) {
+			x.groupFlips = append(x.groupFlips, id) // it comes or goes: a new lifetime
+		}
 		switch {
 		case places == nil && i >= 0:
 			p.Groups = slices.Delete(p.Groups, i, i+1)
@@ -230,12 +234,33 @@ func (x *run) setValueOf(key string, v any) {
 // for undo. It returns whether the value changed.
 func (x *run) change(key string, v any, text string) bool {
 	before := x.valueOf(key)
+	if places, ok := v.([]string); ok && strings.HasPrefix(key, "group/") {
+		// A command gives a group's places; its value is those and the
+		// presence revision the change leaves it with.
+		was := before.(groupValue)
+		g := groupValue{Places: places, Rev: was.Rev}
+		if (was.Places != nil) != (places != nil) {
+			g.Rev = x.u.groups.next(len(x.groupFlips) + 1)
+		}
+		v = g
+	}
 	if sameValue(before, v) {
 		return false
 	}
 	x.setValueOf(key, v)
 	x.undo = append(x.undo, undoItem{value: &valueItem{key: key, before: before, after: v, text: text, at: valueClock.Add(1)}})
 	return true
+}
+
+// groupRev is a group id's presence revision as this command leaves it:
+// the one its last staged coming or going will have, else the one now.
+func (x *run) groupRev(id string) uint64 {
+	for i := len(x.groupFlips) - 1; i >= 0; i-- {
+		if x.groupFlips[i] == id {
+			return x.u.groups.next(i + 1)
+		}
+	}
+	return x.u.groups.now(id)
 }
 
 // valueClock orders the values commands set, for undo.
@@ -252,6 +277,10 @@ func (x *run) recordValue(key string, before, after any, text string) {
 // sameValue compares two values, an empty list and none alike (a group
 // always has places, so none is the only empty one).
 func sameValue(a, b any) bool {
+	if x, ok := a.(groupValue); ok {
+		y, ok := b.(groupValue)
+		return ok && x.Rev == y.Rev && (x.Places == nil) == (y.Places == nil) && slices.Equal(x.Places, y.Places)
+	}
 	if x, ok := a.(orderValue); ok {
 		y, ok := b.(orderValue)
 		return ok && x.Succ == y.Succ && slices.Equal(x.Rest, y.Rest)

@@ -111,6 +111,9 @@ type run struct {
 	places     *config.Places
 	placesText string
 	placesIDs  []string
+	// groupFlips are the groups this command makes or deletes, in order:
+	// each a new presence revision once it is committed (group_life.go).
+	groupFlips []string
 }
 
 // errTooLate is a guard's refusal: the deadline passed before the change.
@@ -339,6 +342,10 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	case err != nil:
 		return nil, &ErrorDetail{Code: "bad_request", Text: "That can't be done: " + err.Error() + "."}
 	}
+
+	// Committed: the groups it made or deleted begin their new lifetimes,
+	// before the reload listeners (which find nothing more to sync).
+	u.groups.commit(x.groupFlips)
 
 	// 4. Record, from the same result, before anything else runs. The
 	// house has changed: the outcome is kept first, by assignments of what

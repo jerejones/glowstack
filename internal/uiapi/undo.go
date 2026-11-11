@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/stack"
 	"github.com/jerejones/glowstack/internal/units"
@@ -474,6 +475,12 @@ func undoRun(x *run, _ any) (CommandReply, *ErrorDetail) {
 	var positions []positioned
 	for n, it := range step.items {
 		if v := it.value; v != nil {
+			// A places value can't be judged while places.yaml doesn't
+			// load (the app runs without it): the whole undo is refused,
+			// lights included, until the owner fixes the file (review 4).
+			if err := x.u.app.Current().Config.PlacesErr; err != nil {
+				return CommandReply{}, notSaved(fmt.Errorf("%w (%v), so nothing was taken back", app.ErrPlacesUnreadable, err))
+			}
 			// A value kept in the data folder, as a look's: put back only
 			// if it is still this step's, else ask first.
 			cur := x.valueOf(v.key)

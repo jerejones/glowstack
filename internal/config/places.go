@@ -219,10 +219,17 @@ func strictNodes(n *yaml.Node) error {
 			if k.Kind != yaml.ScalarNode || k.Tag == "!!null" || k.Value == "" {
 				return at(k, "a key must be a name")
 			}
-			if line, dup := keys[k.Value]; dup {
-				return at(k, fmt.Sprintf("%q is given here and at line %d; a key is given once", k.Value, line))
+			// A key is the name it decodes to, as the decoder reads it, so
+			// two spellings of one name (quoted, escaped, a binary tag) are
+			// one key given twice (WP12 review 4, M1).
+			var name string
+			if err := k.Decode(&name); err != nil || name == "" {
+				return at(k, "a key must be a name")
 			}
-			keys[k.Value] = k.Line
+			if line, dup := keys[name]; dup {
+				return at(k, fmt.Sprintf("%q is given here and at line %d; a key is given once", name, line))
+			}
+			keys[name] = k.Line
 			if err := strictNodes(v); err != nil {
 				return err
 			}
