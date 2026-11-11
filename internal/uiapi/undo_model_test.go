@@ -722,18 +722,28 @@ func sameMLook(a, b mLook) bool {
 	return a.on == b.on && (!a.on || reflect.DeepEqual(a, b))
 }
 
-// oracle judges operation i, if it is an undo, from the raw log alone (who
-// set what, by each source's own identity, and the stack's order after
-// each operation): which commands its step holds is worked out from the
-// log (a screen's commands that changed something, A's in one group when
-// grouped; a done undo takes the newest step), not from marks.
+// oracle judges operation i, if it is an undo that was done, from the raw
+// log alone: who set what, by each source's own identity, and the order
+// of the looks after each operation. It knows nothing of marks, steps or
+// inverses as production keeps them: which commands the undone step holds
+// is worked out from the log (a screen's commands that changed something,
+// A's in one group when grouped; a done undo takes the newest step).
 //
-// An undo done without being confirmed must change no value whose latest
-// writer is someone else, take off no look holding a value someone else
-// set, and leave everything its step covers as before the step first
-// touched it, the order of the looks included. A confirmed one must
-// leave each value the step set as before, and each look it put on or
-// took off on or off as before.
+// After every undo done, confirmed or not, the whole house must be the one
+// the oracle works out: as it was just before the undo, except for what
+// the step changed. A look the step put on is off; a look it took off is
+// on, with what it held when taken off (or, if someone put it back, as
+// they did), and in its place by the order key rule (a key given when a
+// look is first put on, above every key before; kept when it goes off and
+// comes back; a new one only for a look whose place breaks the keys'
+// order); each value the step set is as before the step first set it, on
+// a look that is on; the dimmer is as before the step first set it.
+// Everything else is as it was: every other look's presence and values,
+// and the order of what stays.
+//
+// An undo done without being confirmed must also change no value whose
+// latest writer is someone else, take off no look holding a value someone
+// else set, and leave every look the step touched on or off as before it.
 func (w *modelWorld) oracle(seq []mop, i int, grouped bool, got string) string {
 	who, what, _ := seq[i].parts()
 	w.mu.Lock()
@@ -746,6 +756,7 @@ func (w *modelWorld) oracle(seq []mop, i int, grouped bool, got string) string {
 		return ""
 	}
 	confirmed := what == "undo!"
+	u := i + 1 // the undo's place in the log
 	changed := func(at int) bool { return slices.ContainsFunc(log, func(e event) bool { return e.at == at }) }
 	// The screen's steps, as lists of operations, and their groups.
 	var steps [][]int
@@ -774,91 +785,212 @@ func (w *modelWorld) oracle(seq []mop, i int, grouped bool, got string) string {
 		return "an undo was done with nothing to undo"
 	}
 	step := steps[len(steps)-1]
+	inStep := func(at int) bool { return slices.Contains(step, at) }
+
 	type thing struct {
 		k     int
 		thing string
 	}
-	// The house as of just before operation at, from the log.
-	asOf := func(at int) (map[thing]any, map[thing]string) {
-		val, by := map[thing]any{}, map[thing]string{}
-		for _, e := range log {
-			if e.at < at {
-				val[thing{e.k, e.thing}], by[thing{e.k, e.thing}] = e.value, e.who
-			}
+	initial := map[thing]any{{0, "on"}: true, {0, "color"}: "#ff0000", {0, "bright"}: nil, {1, "on"}: true, {1, "color"}: "#111111", {1, "bright"}: nil, {-1, "level"}: 1.0}
+	// The house just before log entry n (all of the operations before
+	// at, when n is the first entry of at), and who wrote each thing last.
+	upTo := func(n int) (map[thing]any, map[thing]string) {
+		val, by := maps.Clone(initial), map[thing]string{}
+		for _, e := range log[:n] {
+			val[thing{e.k, e.thing}], by[thing{e.k, e.thing}] = e.value, e.who
 		}
 		return val, by
 	}
-	initial := map[thing]any{{0, "on"}: true, {0, "color"}: "#ff0000", {0, "bright"}: nil, {1, "on"}: true, {1, "color"}: "#111111", {1, "bright"}: nil, {-1, "level"}: 1.0}
-	withInitial := func(v map[thing]any) map[thing]any {
-		out := maps.Clone(initial)
-		maps.Copy(out, v)
-		return out
-	}
-	// No value whose latest writer is someone else changed, nor a look
-	// holding one taken off.
-	before, by := asOf(i + 1)
-	before = withInitial(before)
-	for _, e := range log {
-		t := thing{e.k, e.thing}
-		if e.at != i+1 || confirmed {
-			continue
-		}
-		if !reflect.DeepEqual(before[t], e.value) && by[t] != "" && by[t] != who {
-			return fmt.Sprintf("undo, unasked, changed %v (last set by %s) to %v", t, by[t], e.value)
-		}
-		if e.thing == "on" && e.value == false {
-			for _, f := range []string{"color", "bright"} {
-				if b := by[thing{e.k, f}]; b != "" && b != who {
-					return fmt.Sprintf("undo, unasked, took look %d off, with its %s set by %s", e.k, f, b)
-				}
+	firstOf := func(at int) int { // the first entry of operation at, or the end
+		for n, e := range log {
+			if e.at >= at {
+				return n
 			}
 		}
-	}
-	// Everything the step covers is as before the step first touched it:
-	// each value it set, as before its first command that set it, and
-	// each look's presence, as before its first command on the look.
-	now, _ := asOf(i + 2)
-	now = withInitial(now)
-	first := map[thing]int{}
-	for _, e := range log {
-		if slices.Contains(step, e.at) {
-			for _, t := range []thing{{e.k, e.thing}, {e.k, "on"}} {
-				// Confirmed, a look's presence is judged only if the step
-				// put it on or took it off: a value it cannot put back on
-				// a look someone else took off is left out.
-				if _, ok := first[t]; !ok && (t.thing != "on" || e.k >= 0 && (!confirmed || e.thing == "on")) {
-					first[t] = e.at
-				}
-			}
-		}
+		return len(log)
 	}
 	on := func(v any) bool { return v == true }
-	for t, at := range first {
-		was, _ := asOf(at)
-		was = withInitial(was)
-		o := thing{t.k, "on"}
-		switch {
-		case t.k < 0:
-			if was[t] != now[t] {
-				return fmt.Sprintf("undo, unasked, left the dimmer at %v, not %v", now[t], was[t])
+	start, end := firstOf(u), firstOf(u+1)
+	before, by := upTo(start)
+	now, _ := upTo(end)
+	looks := 0
+	for t := range now {
+		looks = max(looks, t.k+1)
+	}
+
+	// Unasked: no value whose latest writer is someone else changed, nor
+	// a look holding one taken off.
+	if !confirmed {
+		for _, e := range log[start:end] {
+			t := thing{e.k, e.thing}
+			if !reflect.DeepEqual(before[t], e.value) && by[t] != "" && by[t] != who {
+				return fmt.Sprintf("undo, unasked, changed %v (last set by %s) to %v", t, by[t], e.value)
 			}
-		case t.thing == "on":
-			if on(was[t]) != on(now[t]) {
-				return fmt.Sprintf("undo, unasked, left look %d on %v, not %v as before the step", t.k, on(now[t]), on(was[t]))
+			if e.thing == "on" && e.value == false {
+				for _, f := range []string{"color", "bright"} {
+					if b := by[thing{e.k, f}]; b != "" && b != who {
+						return fmt.Sprintf("undo, unasked, took look %d off, with its %s set by %s", e.k, f, b)
+					}
+				}
 			}
-		case on(was[o]) && on(now[o]) && !reflect.DeepEqual(was[t], now[t]):
-			return fmt.Sprintf("undo, unasked, left %v as %v, not %v as before the step", t, now[t], was[t])
 		}
 	}
-	// Unasked, the looks on both before the step and now are in the same
-	// order as before it.
-	if !confirmed {
-		was, now := orders[step[0]-1], orders[i+1]
-		both := func(o, other []int) []int {
-			return slices.DeleteFunc(slices.Clone(o), func(k int) bool { return !slices.Contains(other, k) })
+
+	// The house the undo must leave.
+	want := maps.Clone(before)
+	type lookStep struct {
+		first      int  // the step's first entry on the look
+		tookOff    int  // the step's last take-off of it, -1 for none
+		wasOn      bool // on before the step first touched it
+		fieldFirst map[string]int
+	}
+	touched := map[int]*lookStep{}
+	levelFirst := -1
+	for n, e := range log[:start] {
+		if !inStep(e.at) {
+			continue
 		}
-		if a, b := both(was, now), both(now, was); !slices.Equal(a, b) {
-			return fmt.Sprintf("undo, unasked, left the looks in the order %v, not %v as before the step", b, a)
+		if e.k < 0 {
+			if levelFirst < 0 {
+				levelFirst = n
+			}
+			continue
+		}
+		ls := touched[e.k]
+		if ls == nil {
+			was, _ := upTo(n)
+			ls = &lookStep{first: n, tookOff: -1, wasOn: on(was[thing{e.k, "on"}]), fieldFirst: map[string]int{}}
+			touched[e.k] = ls
+		}
+		switch {
+		case e.thing == "on" && e.value == false:
+			ls.tookOff = n
+		case e.thing != "on":
+			if _, ok := ls.fieldFirst[e.thing]; !ok {
+				ls.fieldFirst[e.thing] = n
+			}
+		}
+	}
+	if levelFirst >= 0 {
+		was, _ := upTo(levelFirst)
+		want[thing{-1, "level"}] = was[thing{-1, "level"}]
+	}
+	var putBack []int
+	for k, ls := range touched {
+		o := thing{k, "on"}
+		switch {
+		case !ls.wasOn:
+			want[o] = false // the step put it on
+		case ls.tookOff >= 0 && !on(before[o]):
+			// Back on, as it was when taken off, with the step's values put
+			// back.
+			held, _ := upTo(ls.tookOff)
+			want[o] = true
+			for _, f := range []string{"color", "bright"} {
+				want[thing{k, f}] = held[thing{k, f}]
+			}
+			putBack = append(putBack, k)
+		}
+		if on(want[o]) && ls.wasOn {
+			for f, n := range ls.fieldFirst {
+				was, _ := upTo(n)
+				want[thing{k, f}] = was[thing{k, f}]
+			}
+		}
+	}
+	for k := range looks {
+		o := thing{k, "on"}
+		if on(want[o]) != on(now[o]) {
+			return fmt.Sprintf("undo left look %d on %v, the log says %v", k, on(now[o]), on(want[o]))
+		}
+		if !on(want[o]) {
+			continue
+		}
+		for _, f := range []string{"color", "bright"} {
+			if t := (thing{k, f}); !reflect.DeepEqual(want[t], now[t]) {
+				return fmt.Sprintf("undo left look %d's %s %v, the log says %v", k, f, now[t], want[t])
+			}
+		}
+	}
+	if t := (thing{-1, "level"}); want[t] != now[t] {
+		return fmt.Sprintf("undo left the dimmer at %v, the log says %v", now[t], want[t])
+	}
+
+	// The order: keys from the order seen after each operation before the
+	// undo, then what stays, with the looks put back by key.
+	keys := map[int]float64{0: 1, 1: 2}
+	top := 2.0
+	for a := 1; a < u; a++ {
+		cur := orders[a]
+		for _, k := range cur {
+			if _, ok := keys[k]; !ok {
+				top++
+				keys[k] = top
+			}
+		}
+		// Keep the longest run in order; give the others keys between.
+		n := len(cur)
+		best, prev := make([]int, n), make([]int, n)
+		last := -1
+		for x := range cur {
+			best[x], prev[x] = 1, -1
+			for y := range x {
+				if keys[cur[y]] < keys[cur[x]] && best[y]+1 > best[x] {
+					best[x], prev[x] = best[y]+1, y
+				}
+			}
+			if last < 0 || best[x] > best[last] {
+				last = x
+			}
+		}
+		keep := make([]bool, n)
+		for x := last; x >= 0; x = prev[x] {
+			keep[x] = true
+		}
+		for x, k := range cur {
+			if keep[x] {
+				top = max(top, keys[k])
+				continue
+			}
+			lo, hi := 0.0, -1.0
+			if x > 0 {
+				lo = keys[cur[x-1]]
+			}
+			for y := x + 1; y < n; y++ {
+				if keep[y] {
+					hi = keys[cur[y]]
+					break
+				}
+			}
+			if hi < 0 {
+				top = max(top, lo) + 1
+				keys[k] = top
+			} else {
+				keys[k] = (lo + hi) / 2
+			}
+		}
+	}
+	wantOrder := slices.DeleteFunc(slices.Clone(orders[u-1]), func(k int) bool { return !on(want[thing{k, "on"}]) })
+	for _, k := range putBack {
+		pos := len(wantOrder)
+		for x, j := range wantOrder {
+			if keys[j] > keys[k] {
+				pos = x
+				break
+			}
+		}
+		wantOrder = slices.Insert(wantOrder, pos, k)
+	}
+	if !slices.Equal(orders[u], wantOrder) {
+		return fmt.Sprintf("undo left the looks in the order %v, the log says %v", orders[u], wantOrder)
+	}
+
+	// Unasked: every look the step touched is on or off as before it.
+	if !confirmed {
+		for k, ls := range touched {
+			if on(now[thing{k, "on"}]) != ls.wasOn {
+				return fmt.Sprintf("undo, unasked, left look %d on %v, not %v as before the step", k, on(now[thing{k, "on"}]), ls.wasOn)
+			}
 		}
 	}
 	return ""
