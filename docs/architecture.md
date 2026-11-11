@@ -1658,23 +1658,26 @@ power step of the light path. It is the `power` topic, built in
   and `controllers` null.
   (`TestTheLineIsTrueOfTheLight` checks each case against the bytes sent,
   within the figure's rounding and one 8-bit step of dithering.)
-- **E3b.2. Their own topic, sent only when a sample changes it: at
-  most twice a second.** The figures are not in `house`. A `house`
+- **E3b.2. Their own topic: new figures at most twice a second.** The figures are not in `house`. A `house`
   message is sent for every change to the house (a drag sends one per
   change), so a figure carried in it would be sent as often, even
-  unchanged; the ruling (decisions, section 10 in the records) is that a
-  delivered figure reaches a screen at most twice a second, with no
-  exception for a drag. So they are the seventh topic, `power`, and the
+  unchanged; the ruling (decisions, section 10 in the records) is that
+  the delivered figure changes on a screen at most twice a second, with
+  no exception for a drag. So they are the seventh topic, `power`, and the
   only thing that marks it is a completed sample:
   - At every reread (`rereadEvery`, 0.5 s) the hub asks for a sample. A
     frame observer reads the compositor in the frame it is asked in, and
     the stage's scales for that same frame at the next (the stage runs
     after observers); then it marks `power`.
-  - The hub sends a topic only when it was marked and its encoding
-    changed (F3b.2), so a message carries `power` only after a sample
-    that moved a figure: at most one per reread. A reload marks every
-    other topic, not `power`, which waits for its next sample. The first
-    message on a socket carries every watched topic, `power` included.
+  - The hub publishes a topic only when it was marked and its encoding
+    changed (F3b.2), so new figures are published only after a sample
+    that moved one: at most one publication per reread, so at most twice
+    a second. A reload marks every other topic, not `power`, which waits
+    for its next sample.
+  - A screen that starts watching `power` (its socket's first message,
+    or a `watch` that adds it) is sent the current figures at once, as
+    for any topic. That snapshot carries nothing new and is not counted
+    against the limit, which is on how often the figures change.
   - Within F3b's contract: topics, one `v`, no second channel. `power`
     has no changes of its own in `changes`.
   - **What a client does:** watch `power` (a new socket watches every
@@ -1934,9 +1937,10 @@ has a figure for: `delivered`, how bright the house shows it where it
 alone sets the light (brightness, dimmers and power limit), and `held`,
 null unless the power limit lowers that, with a line true of the light
 sent. `power.controllers` is each controller's scale. All are whole
-percent, as 0 to 1. It is sent only when a sample, every 0.5 s, changes
-it: never with a `house` message built for another reason, so at most
-twice a second, and it lags a drag by about half a second. A client
+percent, as 0 to 1. New figures are published only when a sample, every
+0.5 s, changes them, never because `house` changed, so at most twice a
+second, and they lag a drag by about half a second. A screen that starts
+watching `power` gets the current figures at once, as for any topic. A client
 watches it and joins it to `house` by look id.
 
 **8. Time, and what proves the link is live** (`decisions.md`, section
