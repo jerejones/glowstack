@@ -1128,8 +1128,9 @@ Numbered by slice, so slices built side by side never collide.
 - **F3b.7. One house-frame capture per feed.** `frames.CaptureHouse` is
   the live map's old capture, moved; the new UI's socket has its own,
   wanted while a socket asks for frames, so a screen gets frames with no
-  old page open. Until try-ons (F5b), `show: "mine"` gets the house's
-  frames, not marked as the screen's own.
+  old page open. A screen's own frames (F5b.2) are a second stream of
+  the same feed; with nothing of its own drawn, `show: "mine"` gets the
+  house's frames, not marked as the screen's own.
 - **F3b.8. The link is live only on an answer to a question the screen
   asked.** Decided in `decisions.md`, section 8, after reviews 3 and 4
   found the client's judgment of a live link failing three ways (a clock
@@ -1529,8 +1530,8 @@ Numbered by slice, so slices built side by side never collide.
   inverse needs.
 - **F5a.3. Without a session.** A call with no session (a script,
   `busy.sh`) has no socket, epoch or stamp to check, so it is judged by
-  the one time the hub knows: it must be done within 4 s of arriving, by
-  the same guard. Its id, if it gives one, is remembered as a screen's
+  the one time the hub knows: it must be done within 4 s of arriving
+  (taken before any wait for the command lock), by the same guard. Its id, if it gives one, is remembered as a screen's
   is. It is the command line's when its User-Agent starts with `glowctl`,
   the API's otherwise; its changes reach every screen like any other; it
   has no undo, and `undo`, `conflict.settle` and the try-on form of
@@ -1570,8 +1571,11 @@ Numbered by slice, so slices built side by side never collide.
   | `conflict.settle` `mine` | the other change put back; `theirs` has none and is not undone |
   | `undo` | none: it removes the step |
 
-  Deleting a saved look (slice F5c) is the first command with no inverse:
-  it will ask first and not be undoable.
+  The library's commands (F5c.1) each have an inverse too, deleting a
+  saved look included: the look's entry as it was. So no command has to
+  ask first for want of an undo; a screen still asks before a delete
+  (P9a), and the try-on commands have no undo of their own (they change
+  nothing on the house; `tryon.put_on` is one step).
 - **F5a.6. The owner rule.** A look keeps its owner when a screen changes
   its settings, brightness or lifetime. A change of its place hands a WLED
   device's look to whoever changed it (`screen`, `cli` or `api`), and
@@ -1592,8 +1596,8 @@ Numbered by slice, so slices built side by side never collide.
   with `PutBack`. Sentences name places by `App.PlaceWord`, so a strip's
   own id reads as the strip and a zone's area as the zone.
 - **F5a.8. `dimmer.raise`.** For a look on the house, or (with a
-  session) this screen's try-on, which slice F5b makes; until then that
-  form answers `no_tryon`. It raises only the dimmers at 0% that keep any
+  session) this screen's try-on (F5b.1), leaving out the looks on the
+  house the try-on changes; with no try-on it answers `no_tryon`. It raises only the dimmers at 0% that keep any
   of the lights dark: each zone holding one, and the whole house (the
   plan's extension of the owner's decision), to the level it had before
   it was last set to 0 (`App.LastLit`, kept in `dimmers.json`), else
@@ -1669,7 +1673,10 @@ Numbered by slice, so slices built side by side never collide.
   the lifetime, the owner) as they were before the step and as the step
   left them, and for a look it put on or took off, the whole look. Undo
   puts back only those values. A value someone else changed since (it is
-  neither as the step left it nor as it was) is a conflict:
+  neither as the step left it nor as it was) is a conflict, judged by the
+  value alone, never by who changed the look last (this screen changing
+  another value later hides nothing); for a look the step put on, its
+  values as this screen left them, not another hand's in between:
   `needs_confirm`, and confirmed, it is put back as it was. Anything else
   another hand changed on the same look is left as they made it. A look
   someone else took off is left off. Order is not compared.
@@ -1691,18 +1698,110 @@ Numbered by slice, so slices built side by side never collide.
   one whose boot is not the server's is refused as `restarted` before
   anything else. Within a boot, an id is answered with its first reply
   while it is among the session's last 1,024; past that it is refused as
-  `expired`, by the session's seq (the client keeps its seq with the
-  session, across reloads, and the server keeps the highest seq it has
-  forgotten). A command with no session has no seq: the ids it forgets
-  are still known, as expired, for the rest of the boot (the last 65,536).
-  `glowctl do` fetches the boot once per invocation (or takes `--boot`),
-  so a command it sent never runs after a restart; a script that calls
-  the endpoint without `boot` is done at most once within one start of
+  `expired`. A screen's id begins with its seq (`<seq>-…`, checked against
+  the command's seq), so its age goes with it: "Try again" sends the id
+  with the seq it was made with, and the server, keeping the highest seq
+  it has forgotten, refuses it once forgotten; the same id with another
+  seq is refused. The client keeps its seq with the session, across
+  reloads. A command with no session has no seq: every id it forgets is
+  kept, as expired, for the rest of the boot, and once 65,536 are kept a
+  new id is refused rather than one forgotten ever being run (fail
+  closed). `glowctl do` fetches the boot once per run (or takes `--boot`):
+  within a run it never sends a command after a restart; to send one
+  again from another run, give the same `--id` and the same `--boot`,
+  since a new run with only `--id` takes the new boot and runs it again.
+  A script that calls the endpoint without `boot` is done at most once
+  within one start of
   the server only. On a screen open across a restart, the client ends
   every command still waiting as `restarted`, never sends an id from
   before again, and says what it was left with
   (`WORDS.restartedUndo`, `restartedPending`; "Nothing to undo"), for
-  the screens that send commands to show.
+  the screens that send commands to show; a press made before the
+  restart and fired after (a drag's held value) is dropped, not sent.
+
+- **F5b.1. A try-on is the screen's own stack.** Each session has an
+  ordered list of looks waiting to be put on (`tryon.go`), at most 12: new
+  looks (`t1`, `t2`, …) and changes to looks on the house (`e<id>`), on
+  a `stack.Stack` of its own that the house never sees. A change to a
+  look on the house records which values the try-on sets (undo.go's value
+  keys); everything else follows the house as others change it, by an
+  edit of the copy, so the stack keeps the pattern where it is. A look
+  taken off the house leaves its change `gone`: not drawn, and Put on
+  refused (`gone`) until it is dropped. Lifetimes are kept beside the
+  looks, not on them, so a look that would end while tried is still
+  drawn. The stack is drawn on the try-on's own clock (a
+  `clock.Preview` following the house, which E9a's rehearsal will move),
+  set with `SetDrawnClock` before any change, so a speed change made in a
+  try-on is anchored where it is drawn (E2b's report). `tryon.start`,
+  `add`, `change`, `drop` and `clear` never touch the house stack (its
+  version is unchanged; `TestATryOnIsThisScreensOwn`); they obey the
+  deadline and `seq` like any command and have no undo. `tryon.put_on`
+  is one house transaction and one undo step: each change made in place
+  by look.change's rules (the owner rule included), each new look pushed
+  on top in order with the seed it was tried with, and, with `only`,
+  every other look taken off; the try-on is cleared only once that has
+  committed. A reload drops the try-on looks the new config can't draw.
+  Nothing about a try-on is kept across a restart.
+- **F5b.2. A try-on's own frames.** A screen watching `show: "mine"`
+  while it has a try-on is sent frames drawn for it alone (`tryfeed.go`):
+  the house's live looks with its try-on applied (its changes in place,
+  its new looks on top), without the dimmers (decision O2), with flag bit
+  0. Each is drawn by a goroutine of its own, with its own engine and
+  compositor, at the screens' 20 frames a second, so the house's frame
+  loop never waits for one; it is a second stream of the socket's feed,
+  so the socket's pacing, acks and dropping are the house's. At most 8
+  are drawn at once (`maxTryFeeds`), kept in the order the screens
+  asked; the ninth is told in its mine topic (`tryon.too_many`) and sent
+  the house's frames, unflagged, until a place is free. A screen with no
+  try-on, no socket, or watching the house costs no drawing. Measured on
+  the large site with busy.sh's twelve looks and a moving look on
+  everything (`go test -run '^$' -bench Frame -count 5
+  ./internal/uiapi`, medians): the house's own frame 6.92 ms and 6
+  allocations; one try-on's frame 3.98 ms, 263 kB and 57 allocations
+  (mostly the captured frame); eight try-ons' frames 35.7 ms. At 20 a
+  second, eight try-ons cost about 0.7 of a core, on goroutines apart
+  from the frame loop.
+- **F5b.3. `mine`, the private topic.** One per screen with a socket,
+  sent to it alone (`hub.setPrivate`): its try-on (each look with its
+  place and settings, the dimmers at 0% that would keep it dark with the
+  level `dimmer.raise` would set, the other looks raising them affects,
+  and the looks it goes on top of), its undo text, and a conflict: a look
+  its newest step changed that another hand changed since. It is rebuilt
+  when the house, the dimmers or the library change and when its screen's
+  own command changes it; a change to it raises `v` like any topic, and
+  a command records the screen's own state before the hub publishes, so
+  the reply's `v` covers its effect on `mine` too. A new socket watches
+  it with the shared six; no other screen's messages ever hold it.
+
+- **F5c.1. The library's commands are one entry each.** `looks.save`
+  (from a try-on's look or a look on the house; a new look named, or one
+  replaced), `rename`, `duplicate`, `delete`, `favorite` and `restore`
+  each set one look's entry in the data folder's `presets.saved.yaml`
+  (its saved version and its pin) through `app.SetSavedLook`, one write
+  and reload, recorded in the history. So each one's inverse is that
+  entry as it was, which undo puts back, asking first (`needs_confirm`)
+  when someone else changed the look since. They write a file and
+  reload, so they run outside the house transaction, under the command
+  lock, with the deadline checked just before the write. With no data
+  folder they answer `no_data`.
+- **F5c.2. A look from the config files** (decision O4). The config
+  files are never written. Changing such a look (save over it, rename)
+  saves the app's version in its place, which the `looks` topic marks
+  `shadows` ("Changed here"); the original's hash is kept then in the
+  data folder's `library.json` (a new file; `presets.saved.yaml` keeps
+  its schema), and `original_changed` says when the file's original no
+  longer matches it. It has no delete (`config_look`, with why);
+  `looks.restore` takes the app's version away so the original shows
+  again, and is undone like the rest.
+- **F5c.3. The library never changes the lights.** A look on the house
+  that shows a look saved over, deleted or restored keeps showing it as
+  it was (`App.FreezePreset`: its pattern and settings are written into
+  the layer), and the reply lists those looks (`kept`). That is a change
+  of the house stack's layers (a `change` in the history) though not of
+  what they show; every other library command, and every save of a look
+  no look on the house shows, leaves the house stack's version as it
+  was. A rename is not frozen: a look on the house that shows it is named
+  anew, and shows the same.
 
 ### Output-relative indices
 

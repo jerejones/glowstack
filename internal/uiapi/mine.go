@@ -65,7 +65,7 @@ func (u *ui) mine(s *session) Mine {
 // conflict is a look this screen's newest step changed that another hand
 // changed since, the latest such; nil when there is none.
 func (u *ui) conflict(s *session, v *undoView, house []stack.Layer) *Conflict {
-	mine := s.by()
+	mine := u.sessions.byOf(s)
 	var out *Conflict
 	for _, l := range v.looks {
 		i := slices.IndexFunc(house, func(h stack.Layer) bool { return h.ID == l.id })

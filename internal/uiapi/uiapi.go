@@ -118,6 +118,7 @@ func Mount(opts Options) httpserver.Mount {
 		u.hub.reread = u.power.request
 		u.power.request()
 		u.tries = newTryFeeds(u)
+		u.loadLibrary()
 		u.hub.setPrivate(func(s *session) any { return u.mine(s) }, u.sessions.withSockets)
 		u.hub.listen(a)
 		a.OnReload(u.pruneTryOns)
@@ -151,13 +152,15 @@ type ui struct {
 	hub      *hub
 	clock    serverClock
 	feed     *feed
-	power    *powerSampler // what the power limit lets through (E3b)
 	// commands is the command lock: one command transaction at a time
 	// (commands.go). memory keeps what each id answered.
 	commands sync.Mutex
 	memory   commandMemory
+	power    *powerSampler // what the power limit lets through (E3b)
 	// tries draws the try-ons that are watched (tryfeed.go).
 	tries *tryFeeds
+	// lib is what the app keeps about its library (library.go).
+	lib *library
 }
 
 func (u *ui) register(s *httpserver.Server) {

@@ -68,8 +68,9 @@ type tryItem struct {
 }
 
 // tryBy is who a try-on's own stack records its changes as: nothing reads
-// them, so it is the screen.
-func tryBy(s *session) journal.By { return s.by() }
+// them, so it is the screen, by its tag alone (which never changes, so
+// it is read without the sessions' lock).
+func tryBy(s *session) journal.By { return journal.Screen(s.tag, "") }
 
 // tryOnOf is the session's try-on, made the first time it is asked for.
 // The command lock is held.
@@ -158,10 +159,14 @@ func (t *tryOn) looks(house []stack.Layer, by journal.By) []tryLook {
 }
 
 // tryOnStart is tryon.start: the try-on becomes this one look.
-func tryOnStart(x *run, a any) (CommandReply, *ErrorDetail) { return x.tryOnAdd(a.(*TryOnLookSet), true) }
+func tryOnStart(x *run, a any) (CommandReply, *ErrorDetail) {
+	return x.tryOnAdd(a.(*TryOnLookSet), true)
+}
 
 // tryOnAdd is tryon.add: one more look, after the others.
-func tryOnAdd(x *run, a any) (CommandReply, *ErrorDetail) { return x.tryOnAdd(a.(*TryOnLookSet), false) }
+func tryOnAdd(x *run, a any) (CommandReply, *ErrorDetail) {
+	return x.tryOnAdd(a.(*TryOnLookSet), false)
+}
 
 func (x *run) tryOnAdd(c *TryOnLookSet, start bool) (CommandReply, *ErrorDetail) {
 	x.noUndo = true

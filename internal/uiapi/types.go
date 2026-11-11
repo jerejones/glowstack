@@ -1001,16 +1001,16 @@ type TryOnPutOn struct {
 }
 
 // LooksSave is looks.save: keep a look in the library. From is a look of
-// this screen's try-on (Item) or a look on the house (Look). With ID it
-// replaces that look (editing a saved look through a try-on; a config
+// this screen's try-on (Item) or a look on the house (Look). With Replace
+// it replaces that look (editing a saved look through a try-on; a config
 // look is then "Changed here"); without, it is a new look named Name. It
 // never changes the lights: a look on the house that shows the look
 // saved over keeps showing it as it was (the reply's Kept).
 type LooksSave struct {
-	Item string `json:"item,omitempty"`
-	Look string `json:"look,omitempty"`
-	ID   string `json:"id,omitempty"`
-	Name string `json:"name,omitempty"`
+	Item    string `json:"item,omitempty"`
+	Look    string `json:"look,omitempty"`
+	Replace string `json:"replace,omitempty"`
+	Name    string `json:"name,omitempty"`
 }
 
 // LooksRename is looks.rename. A config look renamed is "Changed here".

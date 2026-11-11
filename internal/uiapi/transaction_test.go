@@ -342,7 +342,7 @@ func TestACommandFromBeforeARestartNeverRuns(t *testing.T) {
 	}
 	// A drag's next step from before the restart lands nowhere.
 	late := old
-	late.ID, late.Seq = "drag-6", 6
+	late.ID, late.Seq = "6-drag", 6
 	r2.send("dimmer.set", late, map[string]any{"zone": "", "level": 0.1}).refused(t, "restarted")
 	if r2.a.Stack.Len() != n || r2.level("") != 1 {
 		t.Errorf("after the refusals: %d looks (was %d), house %v", r2.a.Stack.Len(), n, r2.level(""))
@@ -355,12 +355,16 @@ func TestACommandFromBeforeARestartNeverRuns(t *testing.T) {
 	u := r2.uiOf()
 	s := u.sessions.get(sc2.session.Session)
 	for i := 1; i <= rememberIDs+1; i++ {
-		u.memory.keep(s, "old-"+strconv.Itoa(i), commandRecord{reply: []byte("{}"), digest: "x", seq: uint64(i)})
+		u.memory.keep(s, strconv.Itoa(i)+"-old", commandRecord{reply: []byte("{}"), digest: "x", seq: uint64(i)})
 	}
-	req := sc2.req("old-1")
-	req.Seq = 1
-	r2.send("dimmer.set", req, map[string]any{"zone": "", "level": 0.5}).refused(t, "expired")
-	r2.send("dimmer.set", sc2.req("old-9"), map[string]any{"zone": "", "level": 0.5}).refused(t, "id_reused")
+	for _, c := range []struct {
+		seq  uint64
+		code string
+	}{{1, "expired"}, {9, "id_reused"}} {
+		req := sc2.req("")
+		req.ID, req.Seq = strconv.FormatUint(c.seq, 10)+"-old", c.seq
+		r2.send("dimmer.set", req, map[string]any{"zone": "", "level": 0.5}).refused(t, c.code)
+	}
 	for i := 1; i <= rememberIDs+1; i++ {
 		u.memory.keep(u.sessions.anon, "anon-"+strconv.Itoa(i), commandRecord{reply: []byte("{}"), digest: "x"})
 	}

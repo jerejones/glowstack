@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -93,17 +94,31 @@ func (r *rig) send(name string, req CommandRequest, fields map[string]any, heade
 	return a
 }
 
-// do sends a command from this screen, freshly stamped, with id.
+// do sends a command from this screen, freshly stamped, with an id named
+// name ("" for none).
 func (sc *screen) do(name, id string, fields map[string]any) answer {
 	sc.r.t.Helper()
-	sc.seq++
 	return sc.r.send(name, sc.req(id), fields)
 }
 
-// req is a fresh request from this screen.
-func (sc *screen) req(id string) CommandRequest {
+// req is a fresh request from this screen, with the next seq; a name gives
+// it an id as the client makes them, "<seq>-<name>".
+func (sc *screen) req(name string) CommandRequest {
 	sc.r.t.Helper()
-	return CommandRequest{Boot: sc.session.Boot, Session: sc.session.Session, Epoch: sc.epoch, Fresh: sc.stamp(), Seq: sc.seq, ID: id}
+	sc.seq++
+	req := CommandRequest{Boot: sc.session.Boot, Session: sc.session.Session, Epoch: sc.epoch, Fresh: sc.stamp(), Seq: sc.seq}
+	if name != "" {
+		req.ID = strconv.FormatUint(sc.seq, 10) + "-" + name
+	}
+	return req
+}
+
+// again is req sent again by the person ("Try again"): the same id and
+// seq, with this socket's epoch and a new stamp.
+func (sc *screen) again(req CommandRequest) CommandRequest {
+	sc.r.t.Helper()
+	req.Epoch, req.Fresh = sc.epoch, sc.stamp()
+	return req
 }
 
 // must fails the test unless the answer is a 200.
@@ -184,12 +199,12 @@ func TestAHeldCommandIsRefusedAndCanBeTriedAgain(t *testing.T) {
 		t.Fatalf("a stale command changed something: porch %v", r.level("porch"))
 	}
 	// "Try again": the same id, the new epoch, a new stamp.
-	retry := sc.req("put-1")
+	retry := sc.again(held)
 	first := r.send("dimmer.set", retry, map[string]any{"zone": "porch", "level": 0.3}).must(t)
 	if r.level("porch") != 0.3 || len(r.history()) != n+1 {
 		t.Fatalf("try again: porch %v", r.level("porch"))
 	}
-	if again := r.send("dimmer.set", sc.req("put-1"), map[string]any{"zone": "porch", "level": 0.3}).must(t); again.V != first.V || len(r.history()) != n+1 {
+	if again := r.send("dimmer.set", sc.again(held), map[string]any{"zone": "porch", "level": 0.3}).must(t); again.V != first.V || len(r.history()) != n+1 {
 		t.Errorf("a third send did more: %+v", again)
 	}
 }
@@ -218,7 +233,7 @@ func TestACommandPastItsDeadlineChangesNothing(t *testing.T) {
 	}
 	// Not remembered: the same id, freshly stamped, does it.
 	u.clock.skew.Add(-commandMaxAge.Milliseconds() - 100)
-	r.send("dimmer.set", sc.req("late-1"), map[string]any{"zone": "", "level": 0.2}).must(t)
+	r.send("dimmer.set", sc.again(req), map[string]any{"zone": "", "level": 0.2}).must(t)
 	if r.level("") != 0.2 {
 		t.Errorf("the house at %v", r.level(""))
 	}
@@ -287,10 +302,8 @@ func TestACommandWithoutASession(t *testing.T) {
 func TestOutOfOrderValuesEndAtTheNewest(t *testing.T) {
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
+	older := sc.req("a") // pressed first, arrives second
 	newer := sc.req("b")
-	newer.Seq = 6
-	older := sc.req("a")
-	older.Seq = 5
 	r.send("dimmer.set", newer, map[string]any{"zone": "porch", "level": 0.6}).must(t)
 	if a := r.send("dimmer.set", older, map[string]any{"zone": "porch", "level": 0.2}).must(t); !a.Skipped {
 		t.Errorf("the older value was not skipped: %+v", a)
@@ -299,8 +312,8 @@ func TestOutOfOrderValuesEndAtTheNewest(t *testing.T) {
 		t.Errorf("porch at %v, want the newest, 0.6", r.level("porch"))
 	}
 	// Another dimmer keeps its own order.
-	other := sc.req("c")
-	other.Seq = 5
+	other := older
+	other.ID, other.Fresh = "", sc.stamp()
 	r.send("dimmer.set", other, map[string]any{"zone": "front", "level": 0.2}).must(t)
 	if r.level("front") != 0.2 {
 		t.Errorf("front at %v", r.level("front"))

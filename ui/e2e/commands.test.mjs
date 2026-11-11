@@ -58,11 +58,11 @@ test('a command from the page is done once, and its id done again answers the sa
   await setMaster(1);
   const o = await open();
   try {
-    const a = await send(o.page, 'dimmer.set', { zone: '', level: 0.6 }, { id: 'e2e-ok' });
+    const a = await send(o.page, 'dimmer.set', { zone: '', level: 0.6 });
     assert.equal(a.kind, 'done', JSON.stringify(a));
     assert.equal(await master(), 0.6);
     await setMaster(0.9);
-    const b = await send(o.page, 'dimmer.set', { zone: '', level: 0.6 }, { id: 'e2e-ok' });
+    const b = await send(o.page, 'dimmer.set', { zone: '', level: 0.6 }, { id: a.id });
     assert.equal(b.kind, 'done');
     assert.equal(b.reply.v, a.reply.v, 'the first reply');
     assert.equal(await master(), 0.9, 'nothing done twice');
@@ -81,7 +81,7 @@ test('a silenced link: a press held on its way is refused, nothing is sent on re
     o.px.freeze();
     o.hold.ms = 4500;
     const t0 = Date.now();
-    const held = await send(o.page, 'dimmer.set', { zone: '', level: 0.2 }, { id: 'e2e-held' });
+    const held = await send(o.page, 'dimmer.set', { zone: '', level: 0.2 });
     assert.equal(held.kind, 'refused', JSON.stringify(held));
     assert.equal(held.code, 'stale');
     assert.ok(Date.now() - t0 >= 4500);
@@ -91,7 +91,7 @@ test('a silenced link: a press held on its way is refused, nothing is sent on re
     // whether it arrives or not, the lights don't change.
     o.hold.ms = 0;
     await o.page.waitForFunction(() => window.glowstack.stamp() === null, null, { timeout: 5000 });
-    const none = await send(o.page, 'dimmer.set', { zone: '', level: 0.2 }, { id: 'e2e-none' });
+    const none = await send(o.page, 'dimmer.set', { zone: '', level: 0.2 });
     assert.equal(none.kind, 'refused');
     assert.equal(none.code, 'not_live', 'with the gate shut nothing is sent');
 
@@ -106,10 +106,10 @@ test('a silenced link: a press held on its way is refused, nothing is sent on re
     assert.equal(await master(), 1);
 
     // "Try again": the same id, a new stamp. Done once.
-    const again = await send(o.page, 'dimmer.set', { zone: '', level: 0.2 }, { id: 'e2e-held' });
+    const again = await send(o.page, 'dimmer.set', { zone: '', level: 0.2 }, { id: held.id });
     assert.equal(again.kind, 'done', JSON.stringify(again));
     assert.equal(await master(), 0.2);
-    const twice = await send(o.page, 'dimmer.set', { zone: '', level: 0.2 }, { id: 'e2e-held' });
+    const twice = await send(o.page, 'dimmer.set', { zone: '', level: 0.2 }, { id: held.id });
     assert.equal(twice.reply.v, again.reply.v);
   } finally {
     await o.close();
@@ -121,7 +121,7 @@ test('no answer in 5 s is "couldn\'t confirm", and the page never sends it again
   const o = await open();
   try {
     o.hold.ms = 6000;
-    const out = await send(o.page, 'dimmer.set', { zone: '', level: 0.3 }, { id: 'e2e-slow' });
+    const out = await send(o.page, 'dimmer.set', { zone: '', level: 0.3 });
     assert.equal(out.kind, 'unconfirmed');
     await o.page.waitForTimeout(2000);
     assert.equal(o.posts.length, 1, 'sent once');
@@ -170,7 +170,7 @@ test('the server killed between applying a change and replying: restarted, no Tr
     const page = await ctx.newPage();
     await page.goto(px.url + '/prefix/v2/', { waitUntil: 'load' });
     await live(page);
-    const lost = await send(page, 'quick_light', { place: 'porch', color: 'white' }, { id: 'e2e-killed' });
+    const lost = await send(page, 'quick_light', { place: 'porch', color: 'white' });
     assert.equal(lost.kind, 'unconfirmed', JSON.stringify(lost));
     g = await startGlowstack(undefined, { data: first.data, addr: new URL(first.url).host });
     await live(page, 30_000);
@@ -179,7 +179,7 @@ test('the server killed between applying a change and replying: restarted, no Tr
     assert.equal(left.hadPending, true, 'it says the server restarted before it answered');
     // "Try again" is gone: the old id is never sent again.
     const sent = posts;
-    const again = await send(page, 'quick_light', { place: 'porch', color: 'white' }, { id: 'e2e-killed' });
+    const again = await send(page, 'quick_light', { place: 'porch', color: 'white' }, { id: lost.id });
     assert.equal(again.kind, 'restarted');
     assert.equal(posts, sent, 'nothing sent');
     // The screen shows what is on now: its house is the server's.
