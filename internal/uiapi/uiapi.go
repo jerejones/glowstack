@@ -59,6 +59,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/jerejones/glowstack/internal/uiapi/claim"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -137,7 +138,7 @@ func Mount(opts Options) httpserver.Mount {
 		// try-on's version (tryVersion): its screen is sent the new one.
 		a.Stack.OnChange(func() { u.hub.markAllMine() })
 		a.WatchDimmers(u.watchDimmer)
-		u.sessions.onDrop = u.marks.retire
+		u.sessions.onDrop, u.sessions.onBack = u.marks.retire, u.marks.back
 		u.hub.listen(a)
 		a.OnReload(u.pruneTryOns)
 		u.register(s)
@@ -185,7 +186,7 @@ type ui struct {
 	// described are the looks' descriptions saved here (looks.describe).
 	described descriptions
 	// measured is what each look did to each light in the last samples.
-	measured measures
+	measured claim.Store
 }
 
 func (u *ui) register(s *httpserver.Server) {

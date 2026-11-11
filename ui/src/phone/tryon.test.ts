@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { alsoLine, conditionLine, darkLine, overLine, raiseWords, seconds, timeKey, timeWords, unlit, unwired, unwiredLine } from './tryon.ts';
+import { alsoLine, conditionLine, darkLine, overLine, raiseList, raiseWords, seconds, timeKey, timeWords, unlit, unwired, unwiredLine } from './tryon.ts';
 
 const clock = () => '11:30 pm';
 
@@ -63,6 +63,18 @@ test('dimmers at 0% that hide the try-on, and the raise', () => {
   assert.equal(darkLine([porch, { zone: '', name: '', from: 0, to: 1 }]), "Porch and the whole house are at 0% now, so this won't show.");
   assert.equal(darkLine(null), null);
   assert.equal(raiseWords([porch]), 'Raise Porch to 80%');
-  assert.equal(alsoLine([{ id: '1', name: 'Hearth glow', place: 'Shed' }]), 'That also lights Hearth glow on Shed.');
-  assert.equal(alsoLine([]), null);
+  // More than one: counted on the button, each named with its level under it; more than two counted in the line too.
+  const house = { zone: '', name: '', from: 0, to: 1 };
+  const fence = { zone: 'fence', name: 'West Fence', from: 0, to: 0.4 };
+  assert.equal(raiseWords([porch, house]), 'Raise 2 dimmers');
+  assert.deepEqual(raiseList([porch, house]), ['Porch to 80%', 'The whole house to 100%']);
+  assert.deepEqual(raiseList([porch]), []);
+  assert.equal(darkLine([porch, house, fence]), "3 dimmers are at 0% now, so this won't show.");
+  assert.equal(alsoLine([porch, house, fence], [{ id: '1', name: 'Hearth glow', place: 'Porch' }]), 'Also on those dimmers: Hearth glow on Porch.');
+  // Where the other looks are, never that they will be lit (decision 20).
+  assert.equal(alsoLine([porch], [{ id: '1', name: 'Hearth glow', place: 'Shed' }]), 'Also on Porch: Hearth glow on Shed.');
+  assert.equal(alsoLine([porch], [{ id: '1', name: 'Hearth glow', place: 'Porch' }, { id: '2', name: 'Quiet blue', place: 'Porch' }]), 'Also on Porch: Hearth glow and Quiet blue.');
+  assert.equal(alsoLine([porch, { zone: '', name: '', from: 0, to: 1 }], [{ id: '1', name: 'Hearth glow', place: 'Porch' }]), 'Also on Porch and the whole house: Hearth glow on Porch.');
+  assert.equal(alsoLine([porch], []), null);
+  assert.equal(alsoLine([], [{ id: '1', name: 'Hearth glow', place: 'Shed' }]), null);
 });

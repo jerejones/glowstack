@@ -28,6 +28,26 @@ after(async () => {
 const live = (page, timeout = 20_000) =>
   page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true', null, { timeout });
 
+/**
+ * reach presses until the page is where url says: a condition, not a
+ * moment. A press that falls in a moment of Checking is dropped, as it
+ * should be; a person presses again, and so does this. Pressing Put on
+ * again is safe: a press while it is putting on is ignored, and once it
+ * is on the button is gone.
+ */
+async function reach(page, press, url, { needsLive = true } = {}) {
+  const at = (u) => (typeof url === 'function' ? url(u) : url.test(u.pathname));
+  const end = Date.now() + 30_000;
+  while (Date.now() < end) {
+    if (at(new URL(page.url()))) return;
+    if (needsLive) await live(page).catch(() => {});
+    await press().catch(() => {});
+    if (await page.waitForURL(at, { timeout: 2_000 }).then(() => true, () => false)) return;
+  }
+  assert.fail(`the page did not reach ${url}`);
+}
+const tonight = (u) => u.pathname.endsWith('/v2/');
+
 test('a try-on kept across screens; the server stopped and started again', { skip }, async () => {
   let gs = await startGlowstack();
   const first = gs;
@@ -38,8 +58,7 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     await page.goto(gs.url + '/v2/try?look=hearth-glow&on=porch', { waitUntil: 'load' });
     await live(page);
     await page.getByRole('button', { name: /^Porch/ }).waitFor();
-    await page.getByRole('button', { name: /^Put on (the house|\(practice\))$/ }).click();
-    await page.waitForURL((u) => u.pathname.endsWith('/v2/'));
+    await reach(page, () => page.getByRole('button', { name: /^Put on (the house|\(practice\))$/ }).click({ timeout: 2_000 }), tonight);
     const undo = page.getByRole('button', { name: /^Undo: Take Hearth glow off Porch/ });
     await undo.waitFor();
 
@@ -50,8 +69,7 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     await page.goBack(); // to Tonight, keeping the try-on
     const bar = page.getByRole('link', { name: /^Trying on Signal amber/ });
     await bar.waitFor();
-    await bar.click();
-    await page.waitForURL(/\/try$/);
+    await reach(page, () => bar.click({ timeout: 2_000 }), /\/try$/);
     await page.getByRole('button', { name: /^Signal amber/ }).waitFor();
     await page.goBack();
     await page.waitForURL((u) => u.pathname.endsWith('/v2/'));
@@ -64,11 +82,9 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     assert.equal(await undo.isDisabled(), true, 'Undo is off while the server is gone');
     // Moving between screens still works, a screen loaded after the first paint included: it was
     // fetched while the server answered, so opening it now does not wait on one that cannot.
-    await page.getByRole('link', { name: 'Looks', exact: true }).last().click();
-    await page.waitForURL(/\/looks$/);
+    await reach(page, () => page.getByRole('link', { name: 'Looks', exact: true }).last().click({ timeout: 2_000 }), /\/looks$/, { needsLive: false });
     await page.locator('main h1').filter({ hasText: 'Looks' }).waitFor();
-    await page.getByRole('link', { name: 'Tonight' }).last().click();
-    await page.waitForURL((u) => u.pathname.endsWith('/v2/'));
+    await reach(page, () => page.getByRole('link', { name: 'Tonight' }).last().click({ timeout: 2_000 }), tonight, { needsLive: false });
 
     // Started again: the restart's lines.
     gs = await startGlowstack(undefined, { data: first.data, addr: new URL(first.url).host });

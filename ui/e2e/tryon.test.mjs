@@ -133,15 +133,21 @@ test('from a lit house: a try-on reaches nothing; Put on reaches the fakes; Undo
   }
 });
 
-test('from a dark house: the amber line raises the zone, and Put on lights it', { skip }, async () => {
+test('from a dark house: the amber line says what the raise sets and what else is on that zone; Put on lights it', { skip }, async () => {
   ctl('rm', '--all');
   for (const z of site.zones) ctl('bri', z.id, '0');
   await until(async () => (await layers()).length === 0, 'the house is dark');
+  ctl('push', '--id', 'eave-amber', 'shed-eave', 'signal-amber'); // another look on the Shed zone, kept dark by it
+  await until(async () => (await layers()).length === 1, 'the other look is on');
   await new Promise((ok) => setTimeout(ok, 1000)); // the fades end: each is a change of the house (decision 19)
   const { ctx, page } = await phone();
   try {
     await tryOn(page, true);
     await page.getByText("Shed is at 0% now, so this won't show.", { exact: false }).waitFor();
+    // What the raise sets, and where the other look is: never that it will be lit (decision 20).
+    await page.getByRole('button', { name: /^Raise Shed to \d+%$/ }).waitFor();
+    await page.getByText(/Also on Shed: Signal amber\b/).waitFor();
+    assert.equal(await page.getByText(/also lights/i).count(), 0, 'nothing says what will light');
     await page.getByRole('button', { name: /^Raise Shed/ }).click();
     await page.getByText("Shed is at 0% now", { exact: false }).waitFor({ state: 'detached', timeout: 10_000 });
     await page.getByRole('button', { name: 'Put on the house', exact: true }).click();
@@ -149,6 +155,65 @@ test('from a dark house: the amber line raises the zone, and Put on lights it', 
     await until(async () => blue(await ridge()), 'the ridge turns blue on the fake');
   } finally {
     await ctx.close();
+  }
+});
+
+test('on a dark house, the amber line and its raise fit the phone at 320, 390 and 430 px and 130% text, for one dimmer, two, and every one', { skip }, async () => {
+  ctl('rm', '--all');
+  try {
+    // One dimmer (the shed's), two (and the whole house's), and every one, the whole house's too: a try-on on the whole house.
+    const cases = [
+      { name: 'one', dark: [site.zones.find((z) => z.id === 'shed')?.id ?? site.zones[0].id], master: false, on: PLACE },
+      { name: 'two', dark: [site.zones.find((z) => z.id === 'shed')?.id ?? site.zones[0].id], master: true, on: PLACE },
+      { name: 'every', dark: site.zones.map((z) => z.id), master: true, on: site.everything },
+    ];
+    for (const c of cases) {
+      ctl('bri', c.master ? '0' : '1');
+      for (const z of site.zones) ctl('bri', z.id, c.dark.includes(z.id) ? '0' : '1');
+      const count = c.dark.length + (c.master ? 1 : 0);
+      for (const width of [320, 390, 430]) {
+        for (const text of [1, 1.3]) {
+          const ctx = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: true, isMobile: true });
+          try {
+            const page = await ctx.newPage();
+            await page.addInitScript((s) => {
+              const set = () => document.documentElement && (document.documentElement.style.fontSize = `${s * 100}%`);
+              if (!set()) new MutationObserver((_, o) => { if (set()) o.disconnect(); }).observe(document, { childList: true });
+            }, text);
+            await page.goto(`${gs.url}/v2/try?look=${LOOK}&on=${encodeURIComponent(c.on)}`, { waitUntil: 'load' });
+            await live(page);
+            const raise = page.locator('[data-dark] button');
+            await raise.waitFor();
+            const at = `${c.name} at ${width} px, ${text * 100}%`;
+            if (count > 1) assert.equal(await page.locator('[data-dark] li').count(), count, `${at}: each dimmer named under the raise`);
+            const g = await page.evaluate(() => {
+              const box = (e) => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
+              const dark = document.querySelector('[data-dark]');
+              return {
+                // The phone's width as it is seen, not innerWidth, which grows with an overflow.
+                width: Math.min(document.documentElement.clientWidth, window.visualViewport?.width ?? Infinity),
+                dark: box(dark),
+                words: box(dark.querySelector('p')),
+                button: box(dark.querySelector('button')),
+                list: dark.querySelector('ul') ? box(dark.querySelector('ul')) : null,
+                scroll: document.documentElement.scrollWidth,
+              };
+            });
+            for (const [k, b] of Object.entries({ dark: g.dark, words: g.words, button: g.button, ...(g.list ? { list: g.list } : {}) })) {
+              assert.ok(b.left >= 0 && b.right <= g.width + 0.5, `${at}: the ${k} is inside the phone's ${g.width} px (${Math.round(b.left)} to ${Math.round(b.right)})`);
+            }
+            assert.ok(g.scroll <= g.width + 0.5, `${at}: nothing goes sideways (${g.scroll} px of ${g.width})`);
+            assert.ok(g.button.top >= g.words.bottom - 0.5, `${at}: the raise is below its words, not over them`);
+            if (g.list) assert.ok(g.list.top >= g.button.bottom - 0.5, `${at}: what it sets is below the raise`);
+          } finally {
+            await ctx.close();
+          }
+        }
+      }
+    }
+  } finally {
+    ctl('bri', '1');
+    for (const z of site.zones) ctl('bri', z.id, '1');
   }
 });
 

@@ -4,11 +4,7 @@
 
 package uiapi
 
-import (
-	"time"
-
-	"github.com/jerejones/glowstack/internal/uiapi/claim"
-)
+import "time"
 
 // This file holds every struct the UI API sends or receives, and nothing
 // else. tsgen turns them into ui/src/api/types.gen.ts; after changing one,
@@ -1061,6 +1057,10 @@ type DimmerRaise struct {
 	// (TryOn.Version), which must be given; another is refused as
 	// "changed" (decision 19).
 	Expect string `json:"expect,omitempty"`
+	// Version is the house's version the screen's fix was worked out at
+	// (WhyFix.Version): when set and the house has moved since, the
+	// command is refused as "changed" and raises nothing (decision 19).
+	Version string `json:"version,omitempty"`
 }
 
 // TryOnLookSet is tryon.start (this screen's try-on is then this one
@@ -1343,8 +1343,11 @@ type WhyFix struct {
 	// look to raise the dimmers for; "" when a person has to do it.
 	Command string `json:"command,omitempty" ts:"'dimmer.raise'"`
 	Look    string `json:"look,omitempty"`
-	// Also says what else the press affects ("Also lights everything on
-	// Porch: 3 looks"); AlsoLooks are those looks.
+	// Also says which other looks are on the dimmers the press raises
+	// ("Also on Porch: Hearth glow and Quiet blue."), and AlsoLooks are
+	// those looks: where they are, never that they will be lit (decision
+	// 20). Whether anything is lit after the press is read from what is
+	// then sent.
 	Also      string    `json:"also,omitempty"`
 	AlsoLooks []LookRef `json:"also_looks"`
 	// Raises are exactly the dimmers the press raises, each from its level
@@ -1352,10 +1355,11 @@ type WhyFix struct {
 	// A screen that shows the button sends these as dimmer.set at the
 	// press, so what changes is what was shown, whatever changes after.
 	Raises []RaisedDimmer `json:"raises,omitempty"`
-	// promise and sims are what Also was worked out from (raiseFix), kept
-	// for the tests that run the fix; never sent.
-	promise *claim.Promise
-	sims    *promiseSims
+	// Version is the house's version the fix was worked out at (decision
+	// 19), with Command: send it as dimmer.raise's version, and the command
+	// is refused as "changed", raising nothing, if the house has moved
+	// since.
+	Version string `json:"version,omitempty"`
 }
 
 // Light is GET /api/ui/v1/lights/{pixel}: one light, by its global id, for

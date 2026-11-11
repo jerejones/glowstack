@@ -6,6 +6,7 @@ package uiapi
 
 import (
 	"encoding/json"
+	"github.com/jerejones/glowstack/internal/uiapi/claim"
 	"net/url"
 	"slices"
 	"strings"
@@ -133,7 +134,7 @@ func (u *ui) houseDetail() (House, []lookPath) {
 	// the composition, gives coverage, the covered cells and the amber
 	// line (E3a.1, E3c.3).
 	g := u.gens.get(u.app)
-	win := u.measured.window(g.view.Gen)
+	win := u.measured.Window(g.view.Gen)
 	names := make(map[string]string, len(cover))
 	for _, c := range cover {
 		names[c.id] = c.name
@@ -142,40 +143,21 @@ func (u *ui) houseDetail() (House, []lookPath) {
 	paths := make([]lookPath, len(h.Looks))
 	for i := range h.Looks {
 		hl, c := &h.Looks[i], cover[i]
-		lm := win.look(layers, layers[i], c.lights)
+		lm := win.Look(path.ver, layers[i], c.lights)
 		paths[i] = lookPath{id: hl.ID, name: hl.Name, place: hl.Place.Name, lights: c.lights,
-			at: lm.at, measured: lm.ok, darkens: lm.darkens, brightness: hl.Brightness, strength: hl.SeeThrough.Amount}
+			rec: lm, ver: path.ver, brightness: hl.Brightness, strength: hl.SeeThrough.Amount}
+		// The looks that hide it, top first, from the record: on the
+		// house, or still fading out after being taken off.
 		hl.HiddenBy = []LookName{}
-		covered := 0
-		if lm.ok {
-			hid := make([]bool, len(lm.hiders))
-			for k, at := range lm.at {
-				if at != atCovered {
-					continue
-				}
-				covered++
-				if h := lm.hider[k]; h >= 0 && int(h) < len(hid) {
-					hid[h] = true
-				}
+		for _, hider := range lm.HiddenBy() {
+			name := u.app.LookName(hider)
+			if j := slices.IndexFunc(cover, func(c coverLook) bool { return c.id == hider.ID }); j >= 0 {
+				name = cover[j].name
 			}
-			// The looks that hide it, top first: on the house, or still
-			// fading out after being taken off.
-			for h, ok := range hid {
-				if !ok {
-					continue
-				}
-				hider := lm.hiders[h]
-				name := u.app.LookName(hider)
-				if j := slices.IndexFunc(cover, func(c coverLook) bool { return c.id == hider.ID }); j >= 0 {
-					name = cover[j].name
-				}
-				hl.HiddenBy = append(hl.HiddenBy, LookName{ID: hider.ID, Name: name})
-				paths[i].hiddenBy = append(paths[i].hiddenBy, name)
-			}
-			hl.Showing = showing(len(c.lights), covered)
-		} else {
-			hl.Showing = "unknown"
+			hl.HiddenBy = append(hl.HiddenBy, LookName{ID: hider.ID, Name: name})
+			paths[i].hiddenBy = append(paths[i].hiddenBy, name)
 		}
+		hl.Showing = claim.Showing(lm)
 		hl.Cells, hl.Covered = g.lights.cells(c.lights, lm)
 		hl.NotShowing = path.notShowing(paths[i])
 	}

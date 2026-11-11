@@ -555,6 +555,67 @@ test('review 3, R2: an edit whose answer is lost lands after Put on is pressed; 
   }
 });
 
+/** lateEdit sets brightness 0% with its answer lost: the page is told it failed, and the request is kept to deliver later. */
+async function lateEdit(page) {
+  let kept = null;
+  await page.route(/\/do\/tryon\.change$/, async (r) => {
+    kept = { url: r.request().url(), body: r.request().postData() };
+    await r.fulfill({ status: 502, body: 'bad gateway' });
+  });
+  await PARTS.bright.change(page);
+  await page.locator('[data-sentence] [role="alert"]').filter({ hasText: "couldn't confirm" }).waitFor();
+  await page.unroute(/\/do\/tryon\.change$/);
+  return async () => {
+    const late = await fetch(kept.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: kept.body });
+    assert.equal(late.status, 200, 'the late edit was done');
+  };
+}
+
+test('review 4, S1: from the press of Put on until its answer the sentence is the one pressed, whatever state arrives; then the new one', { skip }, async () => {
+  await clean();
+  const o = await open();
+  try {
+    const deliver = await lateEdit(o.page);
+    const put = await holdCommand(o.page, 'tryon.put_on');
+    const atPress = await pressPutOn(o.page);
+    assert.equal(atPress.bright, 100);
+    await deliver();
+    // The state with 0% has reached the page while Put on is unanswered.
+    await until(async () => (await held(o.page))?.bright === 0, 'the page holds the 0% state');
+    await o.page.getByRole('button', { name: /^Putting on/ }).waitFor();
+    assert.deepEqual(await shown(o.page), atPress, 'the sentence is still the one pressed');
+    put.release();
+    await o.page.getByText('That changed', { exact: false }).waitFor();
+    await until(async () => (await shown(o.page)).bright === 0, 'with the answer, the sentence is the new one');
+  } finally {
+    await o.ctx.close();
+  }
+});
+
+test('review 4, S2: a "changed" refusal says "That changed." over the old sentence, and "Here is what it is now" only with the new one', { skip }, async () => {
+  await clean();
+  const o = await open();
+  try {
+    const deliver = await lateEdit(o.page);
+    const before = await looksOf();
+    const put = await holdCommand(o.page, 'tryon.put_on');
+    const atPress = await pressPutOn(o.page);
+    o.hold(); // what the server sends next does not reach the page
+    await deliver();
+    put.release();
+    const notice = o.page.getByText(/^That changed\./);
+    await notice.waitFor();
+    assert.equal((await notice.first().textContent()).trim(), 'That changed.', 'only that, over the old sentence');
+    assert.deepEqual(await shown(o.page), atPress, 'the old sentence is still shown');
+    assert.deepEqual(await looksOf(), before, 'nothing went on');
+    o.release();
+    await o.page.getByText('That changed. Here is what it is now.').waitFor();
+    assert.equal((await shown(o.page)).bright, 0, 'with the new sentence');
+  } finally {
+    await o.ctx.close();
+  }
+});
+
 /** putOnFromLink puts a look on through a try-on link and Put on, and waits for Tonight. */
 async function putOnFromLink(page, look, place) {
   // swap=1: a try-on already open takes the look (on its place); with none, the link starts one on place.

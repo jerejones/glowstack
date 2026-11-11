@@ -6,7 +6,10 @@ package uiapi
 
 import (
 	"fmt"
+	"math"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/stack"
@@ -14,7 +17,9 @@ import (
 
 // dimmer.raise (plan 3.2; plan review 2, B3): one press that raises only
 // the dimmers at 0% that keep a look dark, each to its last level above
-// zero (app.LastLit), else 100%, and says what else that lights. Its first
+// zero (app.LastLit), else 100%, and says what it set and which other looks
+// are on the dimmers it raised (decision 20: where they are, never that
+// they will be lit). Its first
 // form is for a look on the house; its second for this screen's try-on,
 // which a try-on ignores the dimmers to show (decision O2), so it can be
 // raised before Put on. Raising a whole-house dimmer at 0% the same way is
@@ -25,9 +30,9 @@ import (
 type raise struct {
 	// changes are the dimmers to raise, with their levels now (from).
 	changes []app.DimmerChange
-	// also are the other looks on the house it affects: looks with a light
-	// that is dark now only because of a dimmer raised. (Whether one shows
-	// there, a Dark look or a covered one, is not said here.)
+	// also are the other looks on the dimmers it raises: a look with a
+	// light under one of them (decision 20: where they are; whether one
+	// shows is not said here).
 	also []stack.Layer
 }
 
@@ -105,22 +110,16 @@ func (u *ui) raiseFor(hv houseView, lights []int32, skip ...string) raise {
 	if len(r.changes) == 0 {
 		return r
 	}
-	// A light is dark when the house or any zone holding it is at 0%; the
-	// raise lights it when that is so now and not after.
-	darkNow := func(p int32) bool {
+	// The other looks on the dimmers it raises, by where they are: a look
+	// with a light in a zone raised, or any look when the whole house is
+	// raised (review 8 of WP2, S1; decision 20). Nothing about whether it
+	// would show.
+	onRaised := func(p int32) bool {
 		if master == 0 {
 			return true
 		}
-		for _, in := range zoneLights {
-			if in[p] {
-				return true
-			}
-		}
-		return false
-	}
-	darkAfter := func(p int32) bool {
-		for z, in := range zoneLights {
-			if !raised[z] && in[p] {
+		for z := range raised {
+			if zoneLights[z][p] {
 				return true
 			}
 		}
@@ -134,11 +133,8 @@ func (u *ui) raiseFor(hv houseView, lights []int32, skip ...string) raise {
 		if err != nil {
 			continue
 		}
-		for _, p := range pix {
-			if darkNow(p) && !darkAfter(p) {
-				r.also = append(r.also, l)
-				break
-			}
+		if slices.ContainsFunc(pix, onRaised) {
+			r.also = append(r.also, l)
 		}
 	}
 	return r
@@ -153,6 +149,12 @@ func dimmerRaise(x *run, a any) (CommandReply, *ErrorDetail) {
 	switch {
 	case c.Look != "" && c.TryOn:
 		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "Raise the dimmers for a look or for this screen's try-on, not both."}
+	case c.Version != "" && c.Version != x.h.Version().String():
+		// The fix was worked out for a house that has moved since: what it
+		// said it would light may not be so (decision 19; review 6 of
+		// WP2).
+		return CommandReply{}, &ErrorDetail{Code: "changed", Text: "The house changed after this fix was worked out, so no dimmer was raised.",
+			Fix: "Ask again, and press the new fix."}
 	case c.Look != "":
 		l, ok := x.h.Stack.Get(c.Look)
 		if !ok {
@@ -204,15 +206,61 @@ func dimmerRaise(x *run, a any) (CommandReply, *ErrorDetail) {
 	for _, l := range r.also {
 		out.Also = append(out.Also, LookRef{ID: l.ID, Name: x.u.app.LookName(l), Place: x.u.app.PlaceName(l)})
 	}
-	out.Text = fmt.Sprintf("%s raised %s", x.by.Name(), joinAnd(parts))
-	if len(r.also) > 0 {
-		var also []string
-		for _, l := range out.Also {
-			also = append(also, l.Name+" on "+l.Place)
-		}
-		// They are under the dimmers raised; whether each shows is for the
-		// light path (E3c) to say, so this says only that it is affected.
-		out.Text += ", which also affects " + joinAnd(also)
+	sets, alsoOn, _ := x.u.raiseWords(r)
+	out.Text = fmt.Sprintf("%s raised %s.", x.by.Name(), sets)
+	if alsoOn != "" {
+		// They are on the dimmers raised; whether each shows is for the
+		// light path (E3c) to say from what is then sent.
+		out.Text += " " + alsoOn
 	}
 	return out, nil
+}
+
+// raiseWords says what the raise r sets ("Porch to 40% and the whole
+// house to 100%") and, for each dimmer it raises, which other looks are on
+// it ("Also on Porch: Hearth glow and Quiet blue."; a look named once,
+// under the first dimmer it is on, with its place where that is not the
+// dimmer's), with those looks: a fact about where they are, never a claim
+// that they will be lit (decision 20).
+func (u *ui) raiseWords(r raise) (sets, alsoOn string, refs []LookRef) {
+	refs = []LookRef{}
+	g := u.gens.get(u.app)
+	eng := u.app.Current().Engine
+	pix := make([][]int32, len(r.also))
+	for i := range r.also {
+		pix[i], _ = eng.Pixels(&r.also[i])
+	}
+	var parts, says []string
+	listed := map[string]bool{}
+	for _, ch := range r.changes {
+		parts = append(parts, u.dimmerName(ch.Zone)+" to "+levelWords(ch.Level))
+		var on []string
+		for i, l := range r.also {
+			if ch.Zone != "" && !overlap(pix[i], g.lights.zoneLights[ch.Zone]) {
+				continue
+			}
+			if listed[l.ID] {
+				continue // named under the first dimmer it is on
+			}
+			listed[l.ID] = true
+			name, place := u.app.LookName(l), u.app.PlaceName(l)
+			refs = append(refs, LookRef{ID: l.ID, Name: name, Place: place})
+			if place != u.dimmerName(ch.Zone) {
+				name += " on " + place
+			}
+			on = append(on, name)
+		}
+		if len(on) > 0 {
+			says = append(says, "Also on "+u.dimmerName(ch.Zone)+": "+joinAnd(on)+".")
+		}
+	}
+	return joinAnd(parts), strings.Join(says, " "), refs
+}
+
+// levelWords is a dimmer level as the fix and the reply say it: exactly
+// the value the command sets, in percent with as many decimals as it has,
+// up to six ("40%", "40.4%", "0.2%"), so a level above 0 never reads as 0%
+// (review 8 of WP2, M2). It is the one formatter for what a raise sets.
+func levelWords(v float64) string {
+	return strconv.FormatFloat(math.Round(v*100*1e6)/1e6, 'f', -1, 64) + "%"
 }

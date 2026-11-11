@@ -32,7 +32,7 @@ import { restColors, type ThumbOf } from '../api/thumbs.ts';
 import { BrightnessStrip } from '../kit/BrightnessStrip.tsx';
 import { ConfirmDialog, Menu, type MenuAction } from '../kit/Overlays.tsx';
 import { TextField } from '../kit/TextField.tsx';
-import { WORDS } from '../words.ts';
+import { WORDS } from './tryWords.ts';
 import styles from './Tonight.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';

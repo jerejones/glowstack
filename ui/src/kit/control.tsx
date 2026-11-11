@@ -61,16 +61,34 @@ export function inert({ why, busy, readOnly }: { why: string | null; busy?: bool
  * `data-inert`, one that may not act now.
  */
 export interface GuardProps {
-  onPointerDownCapture: () => void;
-  onClickCapture: (e: { nativeEvent: MouseEvent; preventDefault: () => void; stopPropagation: () => void }) => void;
+  onPointerDownCapture: (e: { target: EventTarget }) => void;
+  onPointerUpCapture: () => void;
+  onPointerCancelCapture: () => void;
+  onClickCapture: (e: { nativeEvent: MouseEvent; currentTarget: EventTarget; preventDefault: () => void; stopPropagation: () => void }) => void;
   onSubmitCapture: (e: { preventDefault: () => void; stopPropagation: () => void }) => void;
   'data-guard': '';
   'data-gated'?: '';
   'data-inert'?: '';
 }
 
+/**
+ * The parts a press can land on (the sweep's selector for a control), and
+ * whether one looks unavailable: natively disabled, aria-disabled, waiting
+ * (data-pending) or read-only. The walks use the same test (kitwalk.mjs).
+ */
+const PART = 'button, input, select, textarea, summary, [role=button], [role=tab], [role=switch], [role=slider], [role=checkbox], [role=radio], [role=menuitem], [role=option], [role=link], [tabindex]';
+function looksUnavailable(e: Element): boolean {
+  return (
+    (e as HTMLButtonElement).disabled === true ||
+    e.getAttribute('aria-disabled') === 'true' ||
+    e.hasAttribute('data-pending') ||
+    e.getAttribute('aria-readonly') === 'true' ||
+    (e as HTMLInputElement).readOnly === true
+  );
+}
+
 // ---------------------------------------------------------------------------
-// Gestures, as the document sees them (F6 review 6).
+// Gestures, as the document sees them (F6 reviews 6 and 7).
 //
 // A gesture is one pointer's press, from its pointerdown to its lift; one
 // key, from its keydown (repeats included) to its keyup; focus entering a
@@ -81,63 +99,59 @@ export interface GuardProps {
 //
 //   - a pointer event: that pointer's gesture;
 //   - a key event: that key's gesture;
-//   - a click: the gesture that produced it. A pointer's click (detail 1 or
-//     more) is that pointer's (its pointerId); a click with no pointer
-//     behind it (detail 0) is the activation of the key that makes one, an
-//     Enter going down or a Space coming up, when that was the last key
-//     event; otherwise it has no origin. A library's synthetic click (React
-//     Aria's fallback) follows the last pointer;
+//   - a click with no pointer behind it, trusted (detail 0): the activation
+//     of the key that makes one, an Enter going down or a Space coming up,
+//     when that was the last key event; otherwise it has no origin;
+//   - a pointer's click (detail 1 or more), and any click a script or a
+//     library makes (React Aria's fallback after a press): no gesture yet.
+//     The control it lands on matches it to the one pointer sequence that
+//     ended on that control last (useGated), or drops it;
 //   - a form submit, and every report made while an event is handled: the
 //     gesture of that event.
 //
 // So a click, the submit it causes and the reports it makes are judged by
-// the gesture that produced them, never by a later one. A Shift pressed while
-// a refused finger is held is a gesture of its own, and authorizes nothing
-// that finger does.
+// the gesture that produced them, never by a later one, on this control or
+// elsewhere.
 
 interface Gesture {
   readonly n: number;
-  readonly kind: 'pointer' | 'key' | 'focus' | 'none';
+  readonly kind: 'pointer' | 'key' | 'focus' | 'none' | 'unmatched';
+  /** A pointer's main button (a mouse's left, a finger, a pen's tip): only its press can click. */
+  readonly primary?: boolean;
 }
 
 let started = 0;
 const pointers = new Map<number, Gesture>(); // each pointer's latest gesture
 const pressed = new Set<Gesture>(); // pointer gestures not yet lifted
 const keys = new Map<string, Gesture>(); // each key's latest gesture
-let lastPointer: Gesture | null = null;
 let lastKey: { g: Gesture; key: string; up: boolean } | null = null;
 let current: Gesture | null = null; // the gesture of the event being handled, or the last one
 let listening = false;
 
-const begin = (kind: Gesture['kind']): Gesture => ({ n: ++started, kind });
-
-function clickOrigin(e: MouseEvent): Gesture {
-  if (!e.isTrusted) return lastPointer ?? begin('none');
-  if (e.detail > 0) return pointers.get((e as PointerEvent).pointerId) ?? lastPointer ?? begin('none');
-  if (lastKey && ((lastKey.key === 'Enter' && !lastKey.up) || (lastKey.key === ' ' && lastKey.up))) return lastKey.g;
-  return begin('none');
-}
+const begin = (kind: Gesture['kind'], primary?: boolean): Gesture => ({ n: ++started, kind, ...(primary === undefined ? {} : { primary }) });
+/** A click not yet matched to its pointer sequence: no permit, until a control matches it. */
+const UNMATCHED: Gesture = { n: Infinity, kind: 'unmatched' };
 
 function listen() {
   if (listening || typeof document === 'undefined') return;
   listening = true;
   const capture = { capture: true };
   document.addEventListener('pointerdown', (e) => {
-    const g = begin('pointer');
+    const g = begin('pointer', e.button === 0);
     pointers.set(e.pointerId, g);
     pressed.add(g);
-    lastPointer = current = g;
+    current = g;
     lastKey = null;
   }, capture);
   document.addEventListener('pointermove', (e) => {
     const g = pointers.get(e.pointerId);
-    if (g && pressed.has(g)) lastPointer = current = g;
+    if (g && pressed.has(g)) current = g;
   }, capture);
   const lifted = (e: PointerEvent) => {
     const g = pointers.get(e.pointerId);
     if (!g) return;
     pressed.delete(g);
-    lastPointer = current = g;
+    current = g;
   };
   document.addEventListener('pointerup', lifted, capture);
   document.addEventListener('pointercancel', lifted, capture);
@@ -157,7 +171,10 @@ function listen() {
     if (t instanceof HTMLTextAreaElement || (t instanceof HTMLInputElement && t.type !== 'range')) current = begin('focus');
   }, capture);
   document.addEventListener('click', (e) => {
-    current = clickOrigin(e);
+    if (e.isTrusted && e.detail === 0) {
+      const k = lastKey;
+      current = k && ((k.key === 'Enter' && !k.up) || (k.key === ' ' && k.up)) ? k.g : begin('none');
+    } else current = UNMATCHED; // a pointer's, or a script's: the control it lands on matches it
   }, capture);
 }
 
@@ -168,49 +185,62 @@ interface Seen {
   since: number;
   /** Pointer gestures that went down on this control. */
   mine: WeakSet<Gesture>;
+  /** Those that went down on a part that looked unavailable: refused for their whole life. */
+  barred: WeakSet<Gesture>;
   /** Those still pressed, maybe. */
   held: Set<Gesture>;
+  /** The pointer sequence that ended on this control last, with its main button: the only one a click can belong to. */
+  ended: Gesture | null;
+  /** Pointer sequences whose click has been accepted, or that ended in a cancel: no further click is theirs. */
+  spent: WeakSet<Gesture>;
   /** A pointer gesture on it was refused, or voided, since its last accepted action. */
   refused: boolean;
 }
 
 /**
- * permitted says whether gesture g holds a permit on this control now: it
- * is able to act, and g started on it after it last became able (so it has
- * been able ever since). A pointer's gesture must also have gone down on
- * it. A gesture with no origin (assistive activation) is new: it gets a
- * permit unless a pointer gesture on the control is still held, or one was
+ * permitted says whether gesture g holds a permit on this control now. It
+ * is decided when the gesture starts and never revised upward: the control
+ * must have been able to act from before g started until now (g started
+ * after it last became able, and it is able now), and a pointer's gesture
+ * must have gone down on it, on a part that did not look unavailable. A
+ * gesture with no origin (assistive activation) is new: it gets a permit
+ * unless a pointer gesture on the control is still held, or one was
  * refused since its last accepted action.
  */
 function permitted(g: Gesture | null, c: Seen): boolean {
-  if (!g || c.inert) return false;
+  if (!g || c.inert || g.kind === 'unmatched') return false;
   if (g.kind === 'none') {
     for (const p of c.held) if (!pressed.has(p)) c.held.delete(p);
     return !c.refused && c.held.size === 0;
   }
-  return g.n > c.since && (g.kind !== 'pointer' || c.mine.has(g));
+  return g.n > c.since && (g.kind !== 'pointer' || (c.mine.has(g) && !c.barred.has(g)));
 }
 
 /**
  * useGated says whether a control is disabled now and the reason to show,
- * and gives the control its guard (F6 reviews 2 to 6).
+ * and gives the control its guard (F6 reviews 2 to 7).
  *
- * **An action needs a permit from its own gesture.** A gesture that starts
- * while the control is able to act (not inert) has a permit on it; one that
- * starts while it is inert has none, and nothing that gesture produces is
- * accepted. The moment the control becomes inert, every permit is void, and
- * stays so when it becomes able again: a new gesture is needed.
+ * **Whether a gesture may act is decided when it starts, for that gesture
+ * only, and never revised upward.** A gesture that starts while the
+ * control is able to act (not inert), on a part that does not look
+ * unavailable, has a permit on it; one that starts otherwise has none, for
+ * its whole life, whatever the control becomes before it ends. The moment
+ * the control becomes inert, every permit is void, and stays so when it
+ * becomes able again: a new gesture is needed.
  *
  * - `report(fn)` is the one way a control reports a change (onChange,
  *   onChangeEnd, onPress, onAction, onApply). It calls fn only if the
  *   gesture of the event being handled has a permit.
  * - `take()` gives a report bound to the gesture of the event being handled
  *   now, for what that gesture causes later (a held stepper's repeats).
- * - **A click** (the native one, a form's implicit one, or a library's
- *   synthetic one) is judged by the gesture that produced it, and stopped
- *   before the control or the browser's default (a form submit) sees it
- *   unless that gesture has a permit.
- * - **A form submit** inside the control is judged the same way.
+ * - **A click** made by a pointer, or by a script or library (React Aria's
+ *   fallback after a press), is matched to the one pointer sequence that
+ *   ended on this control last. It is accepted only if that sequence was
+ *   its main button's, had a permit, and has had no click accepted yet; a
+ *   newer pointer, here or elsewhere, lends it nothing. Otherwise it is
+ *   stopped before the control or the browser's default (a form submit)
+ *   sees it. A click a key makes is that key's.
+ * - **A form submit** inside the control is judged by the same gesture.
  *
  * A control inside that stays usable while this one is inert (a typed
  * number's Cancel) is marked `data-stays-live`, and its clicks are its own.
@@ -222,7 +252,7 @@ export function useGated({ disabled, changesLights, reasonElsewhere, busy, readO
   const why = disabled || (changesLights && !lights.live ? lights.reason : null) || null;
   const off = inert({ why, busy, readOnly });
   const seen = useRef<Seen | null>(null);
-  if (!seen.current) seen.current = { inert: off, since: started, mine: new WeakSet(), held: new Set(), refused: false };
+  if (!seen.current) seen.current = { inert: off, since: started, mine: new WeakSet(), barred: new WeakSet(), held: new Set(), ended: null, spent: new WeakSet(), refused: false };
   const c = seen.current;
   if (off && !c.inert) {
     // Inert now: every permit is void, and a pointer still held on it was refused.
@@ -239,21 +269,48 @@ export function useGated({ disabled, changesLights, reasonElsewhere, busy, readO
   }, []);
   const guard = useMemo<GuardProps>(() => ({
     'data-guard': '',
-    onPointerDownCapture: () => {
+    onPointerDownCapture: (e) => {
       const s = seen.current as Seen;
       const g = current;
       if (g?.kind !== 'pointer') return;
       s.mine.add(g);
       s.held.add(g);
+      // Begun on a part that looks unavailable (a stepper's minus at its least): refused for its whole life.
+      const part = e.target instanceof Element ? e.target.closest(PART) : null;
+      if (part && looksUnavailable(part)) s.barred.add(g);
       if (!permitted(g, s)) s.refused = true;
     },
-    onClickCapture: (e) => {
-      const t = e.nativeEvent.target;
-      // A control that stays usable while this one is inert (a typed number's Cancel) is its own.
-      if (t instanceof Element && t.closest('[data-stays-live]')) return;
+    onPointerUpCapture: () => {
+      const s = seen.current as Seen;
       const g = current;
-      if (judge(g)) return;
-      if (g?.kind === 'pointer') (seen.current as Seen).refused = true;
+      if (g?.kind === 'pointer' && g.primary && s.mine.has(g)) s.ended = g;
+    },
+    onPointerCancelCapture: () => {
+      const s = seen.current as Seen;
+      const g = current;
+      if (g?.kind !== 'pointer' || !s.mine.has(g)) return;
+      s.ended = g;
+      s.spent.add(g); // cancelled: it clicks nothing
+    },
+    onClickCapture: (e) => {
+      const s = seen.current as Seen;
+      const t = e.nativeEvent.target;
+      // A control inside this one that stays usable while it is inert (a typed number's Cancel) is its
+      // own: its guard, inside the mark, judges it.
+      const live = t instanceof Element ? t.closest('[data-stays-live]') : null;
+      if (live && e.currentTarget instanceof Element && e.currentTarget.contains(live)) return;
+      // An outer guard may have matched the click already (current is its pointer): this one matches it on its own.
+      if (current?.kind === 'unmatched' || current?.kind === 'pointer') {
+        // A pointer's click, or a script's or library's: the sequence that ended here last, once.
+        const g = s.ended;
+        if (g && !s.spent.has(g) && judge(g)) {
+          s.spent.add(g);
+          current = g;
+          return;
+        }
+        if (g) s.refused = true;
+        current = UNMATCHED;
+      } else if (judge(current)) return;
       e.preventDefault(); // not the control's, nor the browser's default (a form submit)
       e.stopPropagation();
     },

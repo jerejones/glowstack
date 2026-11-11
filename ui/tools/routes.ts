@@ -49,6 +49,12 @@ export interface Sources {
   shows: readonly { id: string; name: string }[];
   /** A light for the one-light screen: the lowest-numbered on the strip with the longest name. */
   light?: number;
+  /**
+   * The place that is the whole house, when the site names one: a try-on
+   * on it is also visited, so a house with its dimmers at 0% shows the
+   * amber line with every dimmer it has (scripts/dev.sh --dark).
+   */
+  everything?: string | undefined;
 }
 
 /** The id the look routes use when nothing is on: not on, so the screen is "that look has ended". */
@@ -123,7 +129,14 @@ export function concretePaths(src: Sources): string[] {
           return v === undefined ? [] : [[k, v]];
         });
         // Only with every key filled: a try-on names both a look and a place.
-        if (pairs.length === route.query.filter((k) => !INSTEAD.has(k)).length) out.push(path + '?' + new URLSearchParams(pairs).toString());
+        if (pairs.length === route.query.filter((k) => !INSTEAD.has(k)).length) {
+          out.push(path + '?' + new URLSearchParams(pairs).toString());
+          // A try-on on the whole house too: on a dark house, its amber line names every dimmer.
+          const all = src.everything;
+          if (route.query.includes('look') && all && pairs.some(([k]) => k === 'on')) {
+            out.push(path + '?' + new URLSearchParams(pairs.map(([k, v]): [string, string] => [k as string, k === 'on' ? all : (v as string)])).toString());
+          }
+        }
       }
     }
   }
@@ -139,7 +152,7 @@ export function concretePaths(src: Sources): string[] {
  */
 interface Named { id: string; name?: string | null }
 export interface Raw {
-  site: { places?: Named[] | null; strips?: (Named & { first?: number })[] | null };
+  site: { places?: Named[] | null; strips?: (Named & { first?: number })[] | null; everything?: string | null };
   layers: { layers?: { id: string; preset?: string | null }[] | null };
   presets: { presets?: Named[] | null };
   effects: { effects?: (Named & { show?: boolean })[] | null };
@@ -165,6 +178,7 @@ export function normalize(raw: Raw): Sources {
     saved: presets,
     shows: (raw.effects.effects ?? []).filter((e) => e.show).map(shown),
     ...lightOfLongest(raw.site.strips ?? []),
+    ...(raw.site.everything ? { everything: raw.site.everything } : {}),
   };
 }
 

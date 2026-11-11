@@ -47,11 +47,13 @@ func TestDimmerRaise(t *testing.T) {
 		a.Raised[1] != (RaisedDimmer{Zone: "front", Name: "Everything", From: 0, To: 0.8}) {
 		t.Errorf("raised %+v", a.Raised)
 	}
-	// The yard is lit too; the porch, still under its own zone at 0%, is not.
-	if !slices.Equal(lookIDs(a.Also), []string{yard}) {
-		t.Errorf("also lights %+v", a.Also)
+	// The yard and the porch are on the whole house too, the porch though
+	// its own zone stays at 0% (decision 20: where the looks are, not what
+	// will light; review 8, S1).
+	if !slices.Equal(lookIDs(a.Also), []string{porch, yard}) {
+		t.Errorf("also on %+v", a.Also)
 	}
-	if a.Text != "Hall phone raised the whole house to 50% and Everything to 80%, which also affects Solid on Yard" {
+	if a.Text != "Hall phone raised the whole house to 50% and Everything to 80%. Also on the whole house: Solid on Porch and Solid on Yard." {
 		t.Errorf("text %q", a.Text)
 	}
 	if *a.Undo != "Set the whole house back to 0% and set Everything back to 0%" {
@@ -77,7 +79,7 @@ func TestDimmerRaise(t *testing.T) {
 	sc.do("dimmer.raise", "", map[string]any{}).refused(t, "bad_request")
 	sc.do("dimmer.raise", "", map[string]any{"look": "999"}).refused(t, "not_found")
 	// Without a session, for a look, it works as the API's.
-	if a := r.send("dimmer.raise", CommandRequest{}, map[string]any{"look": porch}).must(t); a.Text != "API raised the whole house to 50%, Everything to 80% and Porch to 100%, which also affects Solid on Yard and Solid on Shed" {
+	if a := r.send("dimmer.raise", CommandRequest{}, map[string]any{"look": porch}).must(t); a.Text != "API raised the whole house to 50%, Everything to 80% and Porch to 100%. Also on the whole house: Solid on Yard and Solid on Shed." {
 		t.Errorf("text %q", a.Text)
 	}
 }

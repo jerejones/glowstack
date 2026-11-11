@@ -29,7 +29,7 @@
 // looks disabled and still issues permits fails.
 //
 // Every distinct kind of control (its role or tag, its first class, whether
-// it submits, opens or waits, enabled or not) gets every gesture at each of
+// it submits (and a form with a field), opens or waits, enabled or not) gets every gesture at each of
 // its hit regions: its middle (the words), inside its edge (the padding),
 // and its icon; further instances of a kind get the basic gestures at their
 // middle. The five test files that use this run side by side.
@@ -131,7 +131,7 @@ export async function parts(page, root, from = 0, freshOnly = false) {
         const classes = (typeof e.className === 'string' ? e.className : '').split(/\s+/).filter(Boolean)[0] ?? '';
         const off = e.disabled === true || e.getAttribute('aria-disabled') === 'true';
         // shared button CSS does not make a submit, an opener or a waiting button an ordinary one
-        const does = [e.type === 'submit' && 'submit', (e.hasAttribute('data-opens') || e.hasAttribute('aria-haspopup')) && 'opens', e.hasAttribute('data-pending') && 'waits'].filter(Boolean).join('+');
+        const does = [e.type === 'submit' && 'submit', e.form?.querySelector('input:not([type=range]), textarea') && 'with a field', (e.hasAttribute('data-opens') || e.hasAttribute('aria-haspopup')) && 'opens', e.hasAttribute('data-pending') && 'waits'].filter(Boolean).join('+');
         const stays = !!e.closest('[data-stays-live]');
         out.push({
           i,
@@ -219,17 +219,19 @@ export async function pointsOf(el) {
 export const REGIONS = ['', ', at its edge', ', on its icon'];
 
 /**
- * unagreed lists the parts that look unavailable without being natively
- * disabled (aria-disabled, data-pending, read-only) but sit in a guard that
- * still issues permits (no data-inert). A disabled menu item is the menu's
- * own (React Aria leaves it out, and the walk presses it all the same).
+ * unagreed lists the parts that look unavailable (natively disabled,
+ * aria-disabled, data-pending, read-only) but sit in a guard that still
+ * issues permits (no data-inert): a stepper's minus at its least must have
+ * an inert guard of its own. A disabled menu item is the menu's own state,
+ * which the guard reads when a press begins on it (control.tsx,
+ * looksUnavailable); the walk presses it all the same.
  */
 export function unagreed(page) {
   return page.evaluate(() => {
     const out = [];
     for (const e of document.querySelectorAll('[data-walk]')) {
-      if (!e.isConnected || e.disabled === true || e.getAttribute('role') === 'menuitem') continue;
-      const looks = e.getAttribute('aria-disabled') === 'true' || e.hasAttribute('data-pending') || e.getAttribute('aria-readonly') === 'true' || e.readOnly === true;
+      if (!e.isConnected || e.getAttribute('role') === 'menuitem') continue;
+      const looks = e.disabled === true || e.getAttribute('aria-disabled') === 'true' || e.hasAttribute('data-pending') || e.getAttribute('aria-readonly') === 'true' || e.readOnly === true;
       const guard = e.closest('[data-guard]');
       if (looks && !guard?.hasAttribute('data-inert')) out.push(`${e.getAttribute('role') ?? e.tagName.toLowerCase()} "${(e.getAttribute('aria-label') || e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40)}": looks unavailable, and its guard is not inert`);
     }
@@ -465,6 +467,18 @@ export function disabledGestures(page, finger) {
       await page.keyboard.press('Shift');
       await up();
     }, true],
+    // A newer pointer lends a refused press nothing: a press held with the other button, then the
+    // click React Aria's fallback would make for the refused one (a script's click, to be sure it comes).
+    ['tapped, the link back, another button held on it, a script\'s click', async (x, y, recover, el) => {
+      await down(x, y);
+      await up();
+      await recover();
+      await page.mouse.move(x, y);
+      await page.mouse.down({ button: 'right' });
+      await el.evaluate((e) => e.click());
+      await page.waitForTimeout(100);
+      await page.mouse.up({ button: 'right' });
+    }, false],
     ['dragged, the link back while held, dragged on and released', async (x, y, recover) => {
       await down(x, y);
       await move(x + 30, y + 1);
@@ -650,6 +664,112 @@ export async function walkDisabled(page, server, kit, finger, list, problems, fu
         await page.keyboard.press('Escape'); // a press let through may have opened something
       }
     }
+  }
+  return walked;
+}
+
+/**
+ * walkLimits holds that a press begun on a part disabled for its own reason
+ * (a stepper's minus at its least) never acts, even when a sibling clears
+ * the limit before the press ends (F6 review 7, M13). For every such part
+ * in list with an enabled sibling in its group: press it and hold; step
+ * with the sibling by keyboard (its own report is its own); move the held
+ * pointer off the part and back on; release. Nothing may report after the
+ * sibling's step. Then the part is put back by keyboard.
+ */
+export async function walkLimits(page, kit, finger, list, problems) {
+  const down = (x, y) => (finger ? finger.down(x, y) : page.mouse.move(x, y).then(() => page.mouse.down()));
+  const move = (x, y) => (finger ? finger.move(x, y) : page.mouse.move(x, y));
+  const up = () => (finger ? finger.up() : page.mouse.up());
+  let walked = 0;
+  for (const c of list.filter((p) => p.off)) {
+    const el = page.locator(`[data-walk="${c.i}"]`);
+    if (!(await el.count())) continue;
+    const sibling = await el.evaluate((e) => {
+      const group = e.closest('[role=group], [role=radiogroup], [role=toolbar]');
+      if (!group) return null;
+      const s = [...group.querySelectorAll('button, [role=button], [role=radio]')].find((o) => o !== e && !o.disabled && o.getAttribute('aria-disabled') !== 'true' && !o.hasAttribute('data-opens'));
+      return s?.dataset.walk ?? null;
+    });
+    if (sibling === null || !(await el.evaluate((e) => e.disabled === true || e.getAttribute('aria-disabled') === 'true'))) continue;
+    const other = page.locator(`[data-walk="${sibling}"]`);
+    for (const at of [0, 1, 2]) {
+      await el.evaluate((e) => e.scrollIntoView({ block: 'center', inline: 'nearest' }));
+      const point = (await pointsOf(el))[at];
+      if (!point) continue;
+      const [x, y] = point;
+      await down(x, y);
+      await other.focus();
+      await page.keyboard.press('Space');
+      await page.waitForTimeout(100);
+      const before = await kit.heard();
+      await move(x, y + 80);
+      await move(x, y);
+      await up();
+      await page.waitForTimeout(250);
+      const heard = (await kit.heard()) - before;
+      if (heard) problems.push(`${c.what}, pressed while disabled, a sibling cleared it, moved off and back, released${REGIONS[at]}: ${heard} handler calls`);
+      walked++;
+      // put it back: the part, now enabled, by keyboard
+      if (await el.evaluate((e) => !e.disabled && e.getAttribute('aria-disabled') !== 'true')) {
+        await el.focus();
+        await page.keyboard.press('Space');
+        await page.waitForFunction((i) => { const e = document.querySelector(`[data-walk="${i}"]`); return e.disabled || e.getAttribute('aria-disabled') === 'true'; }, c.i, { timeout: 2000 }).catch(() => {});
+      }
+      await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+    }
+  }
+  return walked;
+}
+
+/**
+ * walkFallback holds that React Aria's delayed click for a refused press
+ * borrows nothing from a newer pointer (F6 review 7, M11). In an opened
+ * typed-number editor: an invalid number disables Apply; Apply is tapped;
+ * the number is made valid; at once another press goes down on Apply and
+ * is held past the fallback (the right button, and the left), and a
+ * script's click comes while it is held. The editor must stay open and
+ * nothing reach a handler. Then a fresh Enter applies nothing new here
+ * (the walk leaves the editor as it found it).
+ */
+export async function walkFallback(page, kit, finger, list, problems, within = '') {
+  const field = list.find((c) => c.field);
+  if (!field) return 0;
+  const input = page.locator(`[data-walk="${field.i}"]`);
+  if (!(await input.count())) return 0;
+  const apply = input.locator('xpath=ancestor::form').locator('button[type=submit]');
+  const cdp = await page.context().newCDPSession(page);
+  const valid = await input.inputValue();
+  const mouse = (type, x, y, button) => cdp.send('Input.dispatchMouseEvent', { type, x, y, button, clickCount: 1 });
+  const tap = async (x, y) => {
+    if (finger) {
+      await finger.down(x, y);
+      await finger.up();
+    } else {
+      await mouse('mousePressed', x, y, 'left');
+      await mouse('mouseReleased', x, y, 'left');
+    }
+  };
+  let walked = 0;
+  for (const [name, then] of [
+    ['the right button held on it', async (x, y) => { await mouse('mousePressed', x, y, 'right'); await page.waitForTimeout(300); return () => mouse('mouseReleased', x, y, 'right'); }],
+    ['the left button held on it', async (x, y) => { await mouse('mousePressed', x, y, 'left'); await page.waitForTimeout(300); return async () => { await mouse('mouseMoved', x, y + 200, 'left'); await mouse('mouseReleased', x, y + 200, 'left'); }; }],
+    ['the left button held on it, and a script\'s click', async (x, y) => { await mouse('mousePressed', x, y, 'left'); await apply.evaluate((e) => e.click()); await page.waitForTimeout(100); return async () => { await mouse('mouseMoved', x, y + 200, 'left'); await mouse('mouseReleased', x, y + 200, 'left'); }; }],
+  ]) {
+    if (!(await input.count())) break;
+    await input.fill('x');
+    await apply.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    const b = await apply.boundingBox();
+    const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
+    const before = await kit.heard();
+    await tap(x, y);
+    await input.fill(valid);
+    const release = await then(x, y);
+    const heard = (await kit.heard()) - before;
+    const open = await input.count();
+    await release();
+    if (heard || !open) problems.push(`${within}Apply tapped while the number was wrong, the number made right, ${name}: ${heard} handler calls${open ? '' : ', and the editor closed'}`);
+    walked++;
   }
   return walked;
 }

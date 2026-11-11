@@ -376,6 +376,9 @@ function Favorites({ looks, onHouse }: { looks: readonly LibraryLook[] | null | 
   );
 }
 
+/** Said at a card when Glowstack restarted before it answered its take-off (tryWords' sentence, kept here for the first load). */
+const RESTARTED_PENDING = "Glowstack restarted before it answered. This is what's on now.";
+
 /** A look being taken off here, kept on screen while its card collapses. */
 interface Leaving {
   look: HouseLook;
@@ -425,7 +428,7 @@ function useTakeOff(looks: readonly HouseLook[] | null) {
         return;
       }
       drop(id);
-      const words = out.kind === 'refused' ? (out.fix ? `${out.text} ${out.fix}` : out.text) : out.kind === 'unconfirmed' ? WORDS.takeOffUnconfirmed : WORDS.restartedPending;
+      const words = out.kind === 'refused' ? (out.fix ? `${out.text} ${out.fix}` : out.text) : out.kind === 'unconfirmed' ? WORDS.takeOffUnconfirmed : RESTARTED_PENDING;
       setErrors((m) => new Map(m).set(id, words));
     });
   };

@@ -63,14 +63,15 @@ func (u *ui) whyLookIn(g *genData, h House, paths []lookPath, id string) (Why, b
 	if i < 0 {
 		return Why{}, false
 	}
-	hl, lp := h.Looks[i], paths[i]
 	path := u.pathNow(g)
+	paths = path.at(paths)
+	hl, lp := h.Looks[i], paths[i]
 	path.looks = paths
 	res := path.walk(lp.input(), false)
 	step := WhyStep{Step: stepLook, Status: "fine", Title: "The look", Lights: res.stopped[stepLook]}
 	step.Text = hl.Name + " is on " + hl.Place.Name + "."
 	switch _, cause := topCause(res, stepLook); {
-	case !lp.measured:
+	case !lp.measured():
 		step.Status = "not_applicable"
 		step.Text += " It was put on or changed a moment ago and has not been measured yet."
 	case step.Lights == 0:
@@ -80,23 +81,22 @@ func (u *ui) whyLookIn(g *genData, h House, paths []lookPath, id string) (Why, b
 	case cause == "no_light":
 		step.Status, step.Cause = "blocking", cause
 		step.Title = "The look: " + hl.Name + " " + lp.noLight()
-		step.Text += " " + noLightText(path.evidence(), lp)
+		step.Text += " " + claim.NoLight(lp.rec)
 		step.Fix = &WhyFix{Text: noLightFix(lp), AlsoLooks: []LookRef{}}
 	default:
 		step.Status, step.Cause = "blocking", "covered"
 		over := joinAnd(lp.hiddenBy)
-		if hl.Showing == "hidden" {
-			step.Title = "The look: hidden under " + over
-		} else {
-			step.Title = "The look: part of it is under " + over
-		}
-		step.Text += " " + over + " " + isAre(len(lp.hiddenBy)) + " over it and cover" + map[bool]string{true: "s", false: ""}[len(lp.hiddenBy) == 1] + " what is underneath."
+		step.Title = "The look: " + claim.CoveredShort(lp.rec, over)
+		step.Text += " " + claim.Covers(lp.rec, over, len(lp.hiddenBy))
 		step.Fix = &WhyFix{Text: "Take " + over + " off there, or put " + hl.Name + " on again on top.", AlsoLooks: []LookRef{}}
 	}
-	out := Why{Gen: g.view.Gen, Kind: "look", ID: hl.ID, Name: hl.Name, Lights: len(lp.lights), Lit: res.lit}
-	out.Steps = path.steps(res, lp.lights, step, hl.ID, hl.Name, lp.brightness, lp.lights)
+	// The lights it lit, dark and not known: the record's claim.
+	lit := path.lit(lp)
+	out := Why{Gen: g.view.Gen, Kind: "look", ID: hl.ID, Name: hl.Name, Lights: len(lp.lights), Lit: lit.Lit()}
+	out.Steps = path.steps(res, lp.lights, lit, step, hl.ID, hl.Name, lp.brightness, lp.lights)
 	out.First = firstBlocking(out.Steps)
-	out.DarkStrips, out.UnknownStrips, out.Unknown = path.darkStrips(res), path.unknownStrips(res), res.unknown
+	out.DarkStrips, out.UnknownStrips = path.stripsOf(lp.lights, lit)
+	out.Unknown = lit.NotKnown()
 	return out, true
 }
 
@@ -121,11 +121,14 @@ func (u *ui) whyStripIn(g *genData, h House, paths []lookPath, si int) (Why, boo
 		in.lights = append(in.lights, p)
 	}
 	in.at = make([]uint8, len(in.lights))
-	// Each light is read from the measurement (measure.go): it is lit when
-	// some sample of the window drew it lit with the stack as it is now;
+	// Each light is read from the record (claim/record.go): it is lit when
+	// some sample of the house at this version drew it lit;
 	// tops counts, per look, the lights it lit (on a dark light, the
 	// topmost look on it that nothing hid).
-	litPre, measured := u.measured.window(g.view.Gen).lights(u.app.Stack.List(), in.lights)
+	path := u.pathNow(g)
+	paths = path.at(paths)
+	rec := u.measured.Window(g.view.Gen).Strip(path.ver, in.lights)
+	measured := rec.OK()
 	tops := map[int]int{}
 	onLook := func(i int, p int32) (int, bool) { return slices.BinarySearch(paths[i].lights, p) }
 	for k, p := range in.lights {
@@ -138,17 +141,17 @@ func (u *ui) whyStripIn(g *genData, h House, paths []lookPath, si int) (Why, boo
 			if first < 0 {
 				first = i
 			}
-			if lp.measured && lp.at[j] == atNothing && lit < 0 {
+			if lp.measured() && lp.rec.At(j) == atNothing && lit < 0 {
 				lit = i
 			}
-			if top < 0 && (!lp.measured || lp.at[j] != atCovered) {
+			if top < 0 && (!lp.measured() || lp.rec.At(j) != atCovered) {
 				top = i
 			}
 		}
 		switch {
 		case !measured:
 			in.at[k] = atUnmeasured
-		case litPre[k]:
+		case rec.LitPre(k):
 			// Lit in the frame as sent, whether or not a look on the house
 			// now has it: a look taken off is still fading out (review 3
 			// of WP2, M3).
@@ -170,9 +173,10 @@ func (u *ui) whyStripIn(g *genData, h House, paths []lookPath, si int) (Why, boo
 			main = i
 		}
 	}
-	path := u.pathNow(g)
 	path.looks = paths
 	res := path.walk(in, false)
+	// The strip's lights lit, dark and not known: the record's claim.
+	lit := claim.Measured(rec, path.ver, path.reasonOf)
 	step := WhyStep{Step: stepLook, Status: "fine", Title: "The look", Lights: res.stopped[stepLook]}
 	var on []string
 	for i := range paths {
@@ -183,7 +187,7 @@ func (u *ui) whyStripIn(g *genData, h House, paths []lookPath, si int) (Why, boo
 	if len(on) > 0 {
 		// "shows" only on the record of lit lights, and only for one look:
 		// otherwise where they are (review 5 of WP2, M3).
-		step.Text = claim.LooksOn(on, st.Name, path.evidence().Lit(res.lit, res.unknown, len(in.lights)))
+		step.Text = claim.LooksOn(on, st.Name, lit)
 	}
 	switch _, cause := topCause(res, stepLook); {
 	case step.Lights == 0:
@@ -206,7 +210,7 @@ func (u *ui) whyStripIn(g *genData, h House, paths []lookPath, si int) (Why, boo
 				continue
 			}
 			for i, lp := range paths {
-				if j, ok := onLook(i, p); ok && (!lp.measured || lp.at[j] != atCovered) {
+				if j, ok := onLook(i, p); ok && (!lp.measured() || lp.rec.At(j) != atCovered) {
 					dark = i
 					break
 				}
@@ -215,18 +219,19 @@ func (u *ui) whyStripIn(g *genData, h House, paths []lookPath, si int) (Why, boo
 		}
 		lp := paths[dark]
 		step.Title = "The look: " + lp.name + " " + lp.noLight()
-		step.Text = lp.name + " is on top of " + st.Name + ". " + noLightText(path.evidence(), lp)
+		step.Text = lp.name + " is on top of " + st.Name + ". " + claim.NoLight(lp.rec)
 		step.Fix = &WhyFix{Text: noLightFix(lp), AlsoLooks: []LookRef{}}
 	}
-	out := Why{Gen: g.view.Gen, Kind: "strip", ID: st.ID, Name: st.Name, Lights: len(in.lights), Lit: res.lit}
+	out := Why{Gen: g.view.Gen, Kind: "strip", ID: st.ID, Name: st.Name, Lights: len(in.lights), Lit: lit.Lit()}
 	lookID, lookName, bright := "", "", -1.0
 	var raise []int32
 	if main >= 0 {
 		lookID, lookName, bright, raise = h.Looks[main].ID, h.Looks[main].Name, paths[main].brightness, paths[main].lights
 	}
-	out.Steps = path.steps(res, in.lights, step, lookID, lookName, bright, raise)
+	out.Steps = path.steps(res, in.lights, lit, step, lookID, lookName, bright, raise)
 	out.First = firstBlocking(out.Steps)
-	out.DarkStrips, out.UnknownStrips, out.Unknown = path.darkStrips(res), path.unknownStrips(res), res.unknown
+	out.DarkStrips, out.UnknownStrips = path.stripsOf(in.lights, lit)
+	out.Unknown = lit.NotKnown()
 	return out, true
 }
 
@@ -240,17 +245,6 @@ func firstBlocking(steps []WhyStep) int {
 		}
 	}
 	return -1
-}
-
-// noLightText says why a look sends no light, as the look step's text.
-func noLightText(ev claim.Evidence, l lookPath) string {
-	switch {
-	case l.brightness <= 0:
-		return "Its brightness is 0%."
-	case l.strength <= 0:
-		return "It is applied at 0% (This look)."
-	}
-	return claim.NoLight(ev, l.darkens > 0)
 }
 
 // noLightFix says what to do about a look that sends no light.

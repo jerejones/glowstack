@@ -5,6 +5,7 @@
 package uiapi
 
 import (
+	"github.com/jerejones/glowstack/internal/uiapi/claim"
 	"math"
 	"slices"
 	"strconv"
@@ -38,8 +39,8 @@ type powerSampler struct {
 	app      *app.App
 	onSample func()
 	// measures, when set, keeps what each look did to each light, from
-	// the same sample (measure.go).
-	measures *measures
+	// the same sample (claim's record).
+	measures *claim.Store
 	pending  *powerSample // the frame loop's alone
 
 	mu     sync.Mutex
@@ -62,9 +63,8 @@ type powerSample struct {
 	scales output.LightScales
 	known  bool
 	// drawn is what the compositor drew in the frame, and gen its
-	// generation (measure.go).
-	drawn *drawnSnap
-	gen   uint64
+	// generation (claim/record.go).
+	drawn *claim.Snap
 	seq   uint64 // the frame's number
 }
 
@@ -110,12 +110,12 @@ func (s *powerSampler) onFrame(_ clock.Frame, _ *render.Buffer) {
 			// What the stage did to that frame, by its number: what each
 			// light was sent, and the conversion to work out what it would
 			// have been sent otherwise.
-			if c, ok := s.app.Stage().(output.Capturer); ok {
-				if cp := c.Captured(); cp != nil && cp.Seq == p.seq && cp.Layout == p.layout {
-					p.drawn.capture = cp
-				}
+			// Only with its frame's capture: a snapshot the stage did not
+			// keep (no capturer, or a capture of another frame) is no
+			// record, and the window keeps what it had.
+			if c, ok := s.app.Stage().(output.Capturer); ok && p.drawn.Attach(c.Captured()) {
+				s.measures.Add(p.drawn)
 			}
-			s.measures.add(p.drawn, p.gen)
 		}
 		if s.onSample != nil {
 			s.onSample()
@@ -136,30 +136,7 @@ func (s *powerSampler) onFrame(_ clock.Frame, _ *render.Buffer) {
 	}
 	o.Compositor.Gains(p.gain)
 	if s.measures != nil {
-		p.drawn, p.gen = snapDrawn(o, p.gain), o.Gen
-		// The gains with every dimmer at 0% lifted to 100%, the others as
-		// they are: what a light under a dimmer at 0% is read at.
-		b := s.app.Brightness()
-		lift, zones := b.Master == 0, map[string]float64{}
-		for id, lv := range b.Zones {
-			if lv == 0 {
-				zones[id], lift = 1, true
-			}
-		}
-		if lift {
-			master := b.Master
-			if master == 0 {
-				master = 1
-			}
-			gm, gz := s.app.GainsFor(master, zones)
-			p.drawn.lifted = make([]float32, n)
-			for g := range p.drawn.lifted {
-				p.drawn.lifted[g] = gm
-				if gz != nil {
-					p.drawn.lifted[g] *= gz[g]
-				}
-			}
-		}
+		p.drawn = claim.NewSnap(s.app, o)
 	}
 	s.pending = p
 }

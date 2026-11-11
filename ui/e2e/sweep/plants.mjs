@@ -114,6 +114,33 @@ const scroller = (color, gap, end) =>
   `<div class="w"><div class="${end ? 'sc end' : 'sc'}" style="width: 160px; overflow-x: auto; white-space: nowrap; background: #101010; scrollbar-width: none"><span>First</span><i style="display: inline-block; width: ${gap}px"></i><span style="color: ${color}">Words</span></div></div>` +
   (end ? '<script>for (const r of document.querySelectorAll(".sc.end")) r.scrollLeft = r.scrollWidth;</script>' : '');
 
+/**
+ * clipped puts words in `color` at `at` px into a box `width` px wide
+ * with the given style, starting 20 px into the window, in a white box
+ * 80 px tall, so whatever of the words is painted is read on white. LOW
+ * is gray on white (2.3 to 1); FINE is near black. With a box that does
+ * not clip (overflow visible), one that clips but is scaled twice (120 px
+ * across, its clip ends at 260 px in the window), or one whose clip is
+ * grown 100 px by overflow-clip-margin (160 px across, it ends at 280 px),
+ * words past the box's own edge are painted all the same: they are
+ * measured. Past the scaled or the grown clip, none of them is: they are
+ * not. Everything stays inside the narrowest window (320 px).
+ */
+const LOW = '#aaa', FINE = '#222';
+const clipped = (color, at, style, width = 160) =>
+  `<div class="w" style="height: 80px"><div style="width: ${width}px; height: 30px; white-space: nowrap; ${style}"><span style="display: inline-block; margin-left: ${at}px; color: ${color}">Low words</span></div></div>`;
+const VISIBLE = 'overflow: visible';
+const SCALED = 'overflow: hidden; transform: scale(2); transform-origin: top left';
+const MARGIN = 'overflow: clip; overflow-clip-margin: 100px';
+/**
+ * overlapped is words in `color` on white, alone on the page, crossed by
+ * fixed strips one pixel across (a #ccc column over their left edge and
+ * a row through their middle): the words are measured, the strips with
+ * what is behind them.
+ */
+const overlapped = (color) =>
+  `<p class="w" style="margin: 0; font-size: 20px; color: ${color}">Words crossed by a strip</p><i style="position: fixed; left: 20px; top: 0; width: 1px; height: 60px; background: #ccc"></i><i style="position: fixed; left: 0; top: 33px; width: 100%; height: 1px; background: #ccc"></i>`;
+
 export const PLANTS = {
   // Text in a row that scrolls sideways (a chip row), inside a white box so a
   // reading of a part that does not show would read white: wholly clipped
@@ -132,6 +159,23 @@ export const PLANTS = {
   scrollerFine: { // light words in each of the three places: no finding; read whole, the hidden parts would read white
     expect: {}, html: scroller('#f0f0f0', 200, false) + scroller('#f0f0f0', 200, true) + scroller('#f0f0f0', 100, false),
   },
+  // Words painted, by geometry the browser reports, are measured: past a
+  // box that does not clip, in a clipping box scaled twice, inside a clip
+  // grown by its margin, or crossed by an element one pixel across. Each
+  // has a low-contrast row (a finding) and a fine one (none); only words
+  // none of which is painted are skipped.
+  paintedVisibleLow: { expect: { contrast: EVERYWHERE }, html: clipped(LOW, 180, VISIBLE) },
+  paintedVisibleFine: { expect: {}, html: clipped(FINE, 180, VISIBLE) },
+  paintedScaledLow: { expect: { contrast: EVERYWHERE }, html: clipped(LOW, 70, SCALED, 120) },
+  paintedScaledFine: { expect: {}, html: clipped(FINE, 70, SCALED, 120) },
+  paintedMarginLow: { expect: { contrast: EVERYWHERE }, html: clipped(LOW, 180, MARGIN) },
+  paintedMarginFine: { expect: {}, html: clipped(FINE, 180, MARGIN) },
+  overlappedLow: { expect: { contrast: EVERYWHERE }, bare: true, html: overlapped(LOW) },
+  overlappedFine: { expect: {}, bare: true, html: overlapped(FINE) },
+  // None of the words painted: past the scaled clip (at 280 px), and past
+  // the grown one (at 300 px); low contrast, and no finding.
+  unpaintedScaled: { expect: {}, html: clipped(LOW, 130, SCALED, 120) },
+  unpaintedMargin: { expect: {}, html: clipped(LOW, 280, MARGIN) },
 
   // Sound pages: nothing to report anywhere.
   clean: { expect: {} },

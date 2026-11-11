@@ -54,11 +54,6 @@ type Engine struct {
 	placeMu sync.Mutex
 	places  map[string]*place
 
-	// Keep keeps the layers of looks a Resolve did not have, for one that
-	// resolves stacks with and without some look in turn (App.Sent): they
-	// are not built again each time. The frame loop's engine drops them.
-	Keep bool
-
 	// OnError is told about layers that fail to resolve at render time
 	// (which validation should have prevented). They're skipped.
 	OnError func(id string, err error)
@@ -168,7 +163,7 @@ func (e *Engine) Resolve(active []stack.Active, dst []*render.Layer) []*render.L
 		dst = append(dst, c.layer)
 	}
 	for id := range e.cache {
-		if !e.seen[id] && !e.Keep {
+		if !e.seen[id] {
 			delete(e.cache, id)
 		}
 	}

@@ -919,14 +919,36 @@ Numbered by slice, so slices built side by side never collide.
       clean. On the GPU every page is measured in a browser of its own.
       Rows: `midAnimation`, `midTransition`, `repainted`, `layeredOver`,
       `cleanGallery`.
-  19. Text wholly clipped away by an ancestor's overflow (a chip scrolled
-      out of its row) is not on screen, and is treated exactly as text
-      scrolled out of the window: not measured, not a finding, and not
-      counted as a passed reading. Text partly inside the clip is
-      measured on the part that shows. An absolutely positioned box
-      escapes the clips inside its containing block, and a fixed one
-      escapes them all, as the browser draws them. Rows:
-      `scrollerHidden`, `scrollerShown`, `scrollerHalf`, `scrollerFine`.
+  19. Text none of whose words is painted is not on screen, and is
+      treated exactly as text scrolled out of the window: not measured,
+      not a finding, and not counted as a passed reading. A fragment of
+      its words (one of its text's client rects) is not painted only
+      when it is wholly outside the window, or when an ancestor that
+      really clips (its computed overflow on that axis is not visible)
+      leaves none of it inside the clip: the
+      padding box, grown by overflow-clip-margin where the overflow is
+      clip, placed through the transforms from the box the browser
+      reports. A clip that cannot be placed as a rectangle (under a
+      rotation, a skew, a flip or a 3-D transform) is not applied, so a
+      doubt keeps text measured. Inline and table-part boxes, the root,
+      and a body whose overflow goes to the window do not clip; an
+      absolutely positioned box escapes the clips inside its containing
+      block, and a fixed one escapes them all. Text partly painted is
+      measured on the part that shows. Anything else over or near the
+      words (a fixed strip one pixel across) changes nothing here. The
+      two copies of this test, for what is counted and for the pixels
+      read, are the same code (`ui/e2e/sweep/shown.test.mjs`). Each way
+      it is planted has a low-contrast row and a fine one: past a box
+      that does not clip, in a clipping box scaled twice, inside a grown
+      clip, crossed by a fixed strip, partly inside a scroller (all
+      measured), and wholly clipped by a scroller, a scaled box and a
+      grown clip (skipped). The text's own box is not one of its clips:
+      the visually-hidden label's one-pixel box would leave a pixel that
+      shows nothing (Tonight's sweep). Rows: `scrollerHidden`, `scrollerShown`,
+      `scrollerHalf`, `scrollerFine`, `paintedVisibleLow`,
+      `paintedVisibleFine`, `paintedScaledLow`, `paintedScaledFine`,
+      `paintedMarginLow`, `paintedMarginFine`, `overlappedLow`,
+      `overlappedFine`, `unpaintedScaled`, `unpaintedMargin`.
 
   Not in the table, so not guaranteed: a text color the browser gives in
   a form nothing here reads is reported as such (no color has been found
@@ -1713,7 +1735,7 @@ Numbered by slice, so slices built side by side never collide.
     the number is known). Composite controls get wide cells.
 
 - **F6.11. Two properties of the whole kit, held by walking it** (F6
-  reviews 4 to 6). Five test files share `ui/e2e/kitwalk.mjs` and run
+  reviews 4 to 7). Five test files share `ui/e2e/kitwalk.mjs` and run
   side by side.
 
   **What they walk.** They find the controls from the page, with the
@@ -1749,10 +1771,10 @@ Numbered by slice, so slices built side by side never collide.
       part inside `data-gated` (the lights gate) or `data-pends` (`/kit`'s
       form that waits, which the walks make wait with `kit-pending` as
       they cut the link) and not inside `data-stays-live`. One still
-      enabled fails. So does any part that looks unavailable without
-      being natively disabled (`aria-disabled`, `data-pending`,
-      read-only) while its guard is not `data-inert`: the kit's one
-      predicate (F6.12) decides both.
+      enabled fails. So does any part that looks unavailable (natively
+      disabled, `aria-disabled`, `data-pending`, read-only) while its
+      guard is not `data-inert`: the kit's one predicate (F6.12) decides
+      both. A stepper's minus at its least has an inert guard of its own.
     - **Every disabled part**, on the page and in every opened state (an
       editor holding a valid number), at each hit region: pressed with
       the link restored while held and released in place; tapped with the
@@ -1763,6 +1785,16 @@ Numbered by slice, so slices built side by side never collide.
     - **A typed number's field**, which stays live while its Apply waits
       for the link: typed in and Entered, Enter held across the link's
       return, and Enter then Shift after it. Nothing applies.
+    - **A part at its own limit** (a stepper's bound): pressed and held,
+      a sibling steps by keyboard and clears the limit, the held pointer
+      moves off and back, and is released. Nothing reports after the
+      sibling's step.
+    - **A refused Apply's delayed click** (React Aria's fallback): in
+      each typed-number editor, an invalid number, Apply tapped, the
+      number made valid, and at once another press held on Apply (the
+      right button; the left), then a script's click while it is held.
+      Nothing applies. Every disabled part also gets the script's click
+      while another button is held on it after the link is back.
     - **An enabled gated part cut while held**, at each hit region:
       released moved, released in place, and released in place after a
       Shift on it; and a key's lifetime, Space or Enter held across the
@@ -1775,7 +1807,7 @@ Numbered by slice, so slices built side by side never collide.
   are not walked.
 
   **The walks catch each defect the reviews found.** Each of M1, M5, M6,
-  M7, M8, M9, M11 and M12 put back turns a walk red (the slice's report
+  M7, M8, M9, M11, M12 and M13 put back turns a walk red (the slice's report
   has the runs).
 
   **The harness.** The harness's `socketSwitch` closes both ends of a cut
@@ -1784,7 +1816,8 @@ Numbered by slice, so slices built side by side never collide.
   in.
 
 - **F6.12. An action needs a permit from its own gesture** (F6 reviews 5
-  and 6; `kit/control.tsx`).
+  to 7; `kit/control.tsx`). Whether a gesture may act is decided when it
+  starts, for that gesture only, and never revised upward.
 
   **Gestures.** A gesture is one pointer's press, from its pointerdown to
   its lift; one key, from its keydown (repeats included) to its keyup;
@@ -1794,12 +1827,15 @@ Numbered by slice, so slices built side by side never collide.
   event before any control does and record the gesture it belongs to:
   - a pointer event, that pointer's (by `pointerId`);
   - a key event, that key's;
-  - a click, the gesture that produced it: a pointer's click (`detail`
-    1 or more) is that pointer's; one with no pointer behind it is the
+  - a trusted click with no pointer behind it (`detail` 0): the
     activation of the key that makes one (Enter going down, Space coming
-    up) when that was the last key event, and otherwise has no origin;
-    a library's synthetic click (React Aria's fallback) follows the last
-    pointer;
+    up) when that was the last key event, and otherwise no origin;
+  - a pointer's click, or a script's or a library's (React Aria's delayed
+    fallback): matched by the control it lands on to the one pointer
+    sequence that ended there last, with the main button. It is accepted
+    only if that sequence had a permit and has had no click accepted yet;
+    a newer pointer, there or elsewhere, lends it nothing, and one that
+    cannot be matched is dropped;
   - a form submit, and every report made while an event is handled: the
     gesture of that event.
 
@@ -1811,7 +1847,11 @@ Numbered by slice, so slices built side by side never collide.
   **The permit.** A gesture has a permit on a control when the control is
   not inert, the gesture started after the control last became able to
   act (so it has been able ever since), and, for a pointer, it went down
-  on the control. Becoming inert voids every permit; becoming able again
+  on the control, on a part that did not look unavailable (natively
+  disabled, `aria-disabled`, waiting, read-only). A press begun on a
+  stepper's minus at its least is refused for its whole life, whatever
+  the value becomes; each bound also has a guard of its own, inert at its
+  limit, so a press under way is voided when its bound is reached. Becoming inert voids every permit; becoming able again
   does not restore one: a new gesture is needed. A gesture with no origin
   gets a permit only if no pointer gesture on the control is held, or was
   refused since its last accepted action. So no gesture can lend its
@@ -1896,7 +1936,13 @@ Numbered by slice, so slices built side by side never collide.
   left it. A session's commands with the same `group` are one step,
   however they interleave with others (the step then counts as the
   newest); a step keeps how each thing was before the group and how it is
-  now. A session keeps 20 steps (plan decision 9). Each step has an id,
+  now. A group keeps the earliest "before" of each thing it touches, and
+  nothing a later command of the group does removes it: a look put on
+  stays put on; a look taken off keeps its first take-off's snapshot and
+  order key, however often someone puts it back and the group edits or
+  takes it off again; a value keeps its first before (one first set
+  after the group took the look off takes it from that snapshot); a
+  dimmer keeps its first level (review 12, R17). A session keeps 20 steps (plan decision 9). Each step has an id,
   kept while it lives and never used twice within a boot; every reply
   gives the newest step's text (`undo`) and id (`undo_step`). `undo
   {step}` names the step the screen showed (decision 19): if the newest
@@ -1904,10 +1950,14 @@ Numbered by slice, so slices built side by side never collide.
   transaction, and nothing changes. It takes back the newest: the
   dimmers set back, each look changed back in place, taken off, or put
   back with its id, seed, owner and order key (`PutBack`). A look's
-  place in the stack is a key it keeps (decision 18, addendum): a look
-  put on gets a key above every key given before, one someone reorders
-  gets a new one (`Event.Reordered`), and a look put back goes above
-  every look on with a smaller key and below every one with a larger, so
+  place in the stack is a key it keeps (decision 18, addendum): a pair
+  of an exact position, which can always be divided again, and a serial
+  from one counter never reused, compared position first, so no two keys
+  are ever equal, on or off (review 11, R16). A look put on gets a
+  position above every one given before, one someone reorders a
+  position between its new neighbors (`Event.Reordered`), each with a
+  fresh serial; a look put back goes above every look on with a smaller
+  key and below every one with a larger, so
   removals undone in any order, by one screen or several, come back in
   their original order (reviews 9 and 10, R14 and N10). A reorder while a
   look is off marks the take-off's item.
@@ -2048,9 +2098,12 @@ Numbered by slice, so slices built side by side never collide.
   what, each other screen's item it overlaps; a command's marks are
   registered at its commit, inside its guard with the locks held (none
   for a command not committed), and let go with their items (a step
-  undone, dropped or past 20, a session evicted: eviction and commit
-  share the marks' lock, so an evicted session keeps none, whichever
-  comes first); a group keeps its marks. Undo asks (`needs_confirm`) if any item of the step is
+  undone, dropped or past 20, a session evicted). A session's state
+  (live, dropped or gone) is decided under the marks' lock by eviction
+  and by a socket bringing it back, and read there by a command at its
+  start and at its commit: a command whose session was evicted on its
+  way is refused as `no_session` and registers nothing, whichever comes
+  first. A group keeps its marks. Undo asks (`needs_confirm`) if any item of the step is
   marked; otherwise, or confirmed, it applies the inverses to whatever is
   there, says what could not apply, and the step goes. Nothing is kept
   outside the steps. The price: it asks even when the other change was
@@ -2371,14 +2424,18 @@ Numbered by slice, so slices built side by side never collide.
   until its answer is settled (P3b.3).
 - **P3b.3. One rule: what is shown at the press is what the command does,
   and the screen says on only what the house confirmed** (WP3 reviews 1
-  to 3; the build's decision 19).
+  to 4; the build's decision 19).
   - *Bound on the server.* `tryon.put_on` names the try-on's version on
     screen (`expect`, read from `mine.tryon.version` at the press);
     `undo` names the step its words describe (`step`, from
     `mine.undo_step`), the confirmation the same step. The server does
     exactly that or refuses with `changed` and changes nothing; the screen
-    then says "That changed. Here is what it is now." with the current
-    state, and the person presses again. "Try again" after no answer sends
+    then says "That changed." at once, and "That changed. Here is what it
+    is now." only once the state that carries the change has arrived (the
+    try-on's version, or the undo step, is no longer the one pressed),
+    never over what was pressed; the person presses again. An Undo whose
+    answer is lost says to check what is on, not that its label is what
+    it would take back now. "Try again" after no answer sends
     the same id with the same `expect`. Whatever happens between the press
     and the answer (an edit whose answer was lost and lands late, a start
     still on its way, Back and another look, a link, another command, a
@@ -2386,7 +2443,19 @@ Numbered by slice, so slices built side by side never collide.
     the screen did not show.
   - *The raise* carries its whole meaning: the zones at 0% and the levels
     its button names, read at the press, sent as `dimmer.set` in one undo
-    group (`phone/lock.ts`), so it needs no version.
+    group (`phone/lock.ts`), so it needs no version. Its words say what
+    it sets: "Raise Porch to 80%" for one dimmer; for more, "Raise 3
+    dimmers", with each dimmer and its level on a line of its own under
+    the button (and in the button's accessible name). The line above it
+    says which dimmers are at 0% (two named, more counted) and which other
+    looks are on them, from the try-on's `also` ("Also on Porch: Hearth
+    glow and Quiet blue on Shed."): where they are, never that they will
+    be lit (decision 20). After the raise, what is lit is what the house
+    measures. The words, then the button, then the list stack in one
+    column, so at 320 px and 130% text with every dimmer at 0% nothing
+    goes sideways and the button never covers its words (WP3 review 5,
+    R5.1; `tryon.test.mjs` checks it against the visible width, and the
+    sweep's dark pass sweeps a try-on on the whole house).
   - *Settled answers* (`api/settle.ts`). The screen acts on an answer
     only once it is settled: "done" means the store holds the state at the
     reply's version (or a new boot's first state). Tonight is entered on
@@ -2397,8 +2466,11 @@ Numbered by slice, so slices built side by side never collide.
     with a refusal or "couldn't confirm" said at that part
     (`phone/edits.ts`). Put on waits while a change is unanswered, so the
     sentence it names is not one the person is still changing. From the
-    press of Put on until its answer the sentence holds still (one line
-    under it says why). Nothing else is locked: the locks built for
+    press of Put on until its answer the sentence holds still: it shows
+    the try-on as it was pressed (`phone/putting.ts`, `useShownTryOn`),
+    whatever state arrives meanwhile, and the new state shows with the
+    answer (one line under it says why). The list of places, the time
+    sheet and the cool bar read the same. Nothing else is locked: the locks built for
     reviews 1 and 2 are gone, since the server's check makes them
     unnecessary. The Put-on state lives in `phone/putting.ts`, so Back
     does not drop it; the cool bar says "Putting on…" or "Checking…".
@@ -2411,8 +2483,10 @@ Numbered by slice, so slices built side by side never collide.
     review 3's three reproductions (a first start landing after Put on is
     pressed for a second; an edit whose answer is lost landing after Put
     on is pressed; Undo with a lost answer and a stale label, and Undo
-    pending while another look is put on); the raise against the place
-    changed meanwhile. Each checks the command named what was on screen,
+    pending while another look is put on); review 4's two (a state
+    arriving while Put on is unanswered leaves the sentence as pressed; a
+    `changed` refusal ahead of its state says only "That changed."); the
+    raise against the place changed meanwhile. Each checks the command named what was on screen,
     and that the house holds exactly that or nothing new, read from the
     server.
 
@@ -3220,17 +3294,12 @@ and on the house: `About` in `house` and `looks`, built by
   `first` is the first step that stops any light. A step that stops some
   is `blocking` with a `cause`, a `title` ("Dimmers: Porch is at 0%") and
   its `fix`: for a dimmer at 0% a `dimmer.raise` for the look (on a strip,
-  the look that shows most of it), with the button's words ("Turn Porch
-  up to 100%") and what it lights, from the same `raiseFor` the
-  command runs. A look is said to be lit by the raise only where a light
-  of its that a dimmer keeps dark now is under no 0% dimmer after it,
-  the look lit it in the measurement, and the light's strip can light
-  (no power limit at 0, its condition working) on a controller that
-  answers and is sent to; a look the raise reaches that stays covered or
-  dark is named as staying dark ("Lights Solid. Porch white stays
-  dark."), one whose only such lights are on a controller that does not
-  answer or is not sent to as not known ("Whether Solid will show is not
-  known: …"); `also_looks` lists only the looks it lights.
+  the look that shows most of it), with words that say exactly what it
+  sets ("Raise Porch to 100%", from the same `raiseFor` the command runs)
+  and which other looks are on the dimmers it raises ("Also on Porch:
+  Hearth glow and Quiet blue."; `also_looks`), never what will light
+  (E3c.4); for a strip not working, an instruction ("Wire …", "Repair
+  …", "Replace …").
   For everything else the fix is words saying what a person has to do. A
   fix is never a power command.
 - **E3c.2. What the house says is what the lights are sent.**
@@ -3261,9 +3330,8 @@ and on the house: `About` in `house` and `looks`, built by
   neither), `showing`, `hidden_by`, the covered cells, the amber line,
   `/why?look`'s `lit`, `unknown` and `dark_strips`; for every strip its
   `lit` and `unknown` lights against the fakes, `dark_strips` and
-  whether a step blocks; and that the dimmer fix names exactly the looks
-  a raise lights more and calls none dark that a stopped controller
-  alone shows. `TestLitIsWhatTheFakesShow` keeps the site's dithering and
+  whether a step blocks; and the dimmer fix as E3c.4 says.
+  `TestLitIsWhatTheFakesShow` keeps the site's dithering and
   power limit and holds lit claims to the fakes' bytes (a light near the
   last step, a house dimmer of 1%, a white base under the white LED on
   an RGB controller, Sparkle). `TestTheCaptureSendsWhatTheStageSent`
@@ -3277,9 +3345,9 @@ and on the house: `About` in `house` and `looks`, built by
   remembered) review 4's, against the fakes. The generated test runs a
   second configuration with one output limited below its idle current,
   and generates dimmer cases with another zone at 0.1% and a low
-  remembered level, where it checks the fix's promise against frames
-  composed at the command's own levels. Its instants and seeds are fixed,
-  so every run draws the same frames.
+  remembered level. Its instants and seeds are fixed, and it reads each
+  fake once the fake has shown as many frames as were sent to it, so
+  every run draws and reads the same frames.
   A look on the house whose lights all stop somewhere has `not_showing`
   in `house`: the first step, its cause and the amber line ("Porch is at
   0%", "hidden under Northern veil", "Gable east south isn't wired yet");
@@ -3289,8 +3357,8 @@ and on the house: `About` in `house` and `looks`, built by
 - **E3c.3. Measured from what is sent.** What `house` and `/why` say
   about light is read from the frame handed to the sink, after every
   output transformation, sampled by E3b's sampler twice a second
-  (`internal/uiapi/measure.go`); nothing is inferred from a look's
-  settings or blend.
+  (`internal/uiapi/claim/record.go`, formerly `measure.go`); nothing is
+  inferred from a look's settings or blend.
   - **One frame, whole.** `App.RequestSample` is consumed at the start
     of a frame. That frame is rendered with `Compositor.DrawCovered`
     (each look also drawn on the lights a look above covers, those
@@ -3346,15 +3414,13 @@ and on the house: `About` in `house` and `looks`, built by
   - **Read as if a dimmer were up.** A light under a dimmer at 0% is read
     with that dimmer, and only that dimmer, at 100%, every other dimmer
     as it is (`App.GainsFor`, the frame loop's own calculation).
-  - **The dimmer fix's promise** is simulated, not read from the old
-    frame (E3c.4).
+  - **The dimmer fix** says what it sets, not what will light (E3c.4).
   - **One definition held.** An attribution counterfactual (a look
     removed, white or black under it, a dimmer read as if up) keeps the
     frame's own power-limit scale; in a real frame a different content
     would change what the limit needs. Where the limit is decided by the
     content, a claim of contribution is exact for the frame as it was
-    limited. A promise of what a command will do is never read this way
-    (E3c.4).
+    limited. Nothing predicts what a command will light (E3c.4).
   - **Cost** (busy large site, medians of five, `BenchmarkFrames`: two
     whole frames through the app). A sample costs the frame loop about
     1.6 ms over its two frames (0.81 ms before E3c.3), and 2.0 MB of
@@ -3364,75 +3430,92 @@ and on the house: `About` in `house` and `looks`, built by
     many lights are also read without the limit). Building `house` costs
     about 0.9 ms, `GET /why` about 0.47 ms.
 
-- **E3c.4. One function is the lights; every claim carries its
-  evidence** (review 5 of WP2).
-  - **`sent`.** `outputPath` (`internal/app/sent.go`) is the output
-    path: the stack's looks resolved, composed with the dimmers' gains
-    and put through the output stage, every transformation and the power
-    limit, into the frames per controller. `RenderFrame` sends what it
-    makes; there is no other way a frame's bytes are made. `App.Sent`
-    runs it on copies: an engine, a compositor and a buffer of its own
-    (per generation, serialized), the stack and instant given, the
-    dimmers at the levels given (`App.GainsFor`, every other dimmer as
-    it is), through a copy of the output stage as a sampled frame found
-    it (`output.Capture.Stage`: the limits' smoothed scales, the time of
-    the frame before, the dither error). On a sample's own stack, levels
-    and instant it sends what the frame sent, byte for byte, with
-    dithering and a limit recovering (`TestSentIsWhatTheFrameSent`).
-  - **Promises.** The dimmer fix's promise (`promise.go`) calls `Sent`
-    on each sample of the window with exactly what the command sets (its
-    changes, from `raiseFor`, which the command runs), and once more per
-    sample for each look named whose lights that frame lit, without the
-    look: the look lights a light the raise affects when taking it off
-    changes the bytes and the bytes are lit. The power limit is worked
-    out afresh for the new demand, so a raise the limit swallows promises
-    nothing ("Solid stays dark: the last frames measured, sent again with
-    the dimmers turned up, light none of it"). A copy started afresh does
-    not have what an effect that keeps state drew before (Sparkle's
-    sparkles), so lights such a look is drawn on are not known
-    (`SentFrames.DependsOnHistory`), as are lights on a controller not
-    answering or not sent to, or a strip not working. The promise is for
-    the frames measured, sent again: limiting is instant and recovery
-    only raises the scale, so later frames send at least as much.
-  - **Claims** (`internal/uiapi/claim`). Every sentence about what the
-    lights do is made there from evidence that only a capture
-    (`claim.Measured`), a `Sent` result (`claim.Simulated`) or a reason
-    (`claim.Unknown`: no sample yet, not answering, not sent to, a strip
-    not working, an effect's history) can make: the look step's "shows"
-    (one look, and only on a record with lights lit; otherwise "is on"),
-    the power step, the controllers' "may stay as they were", the house
-    step, the no-light reasons and the promise. Without evidence a claim
-    is unknown, never a negative: the power step says the limit is not
-    holding lights back only on a record of no light of theirs with a
-    scale below 1, says it holds back so many when the record has it so
-    (review 5, M2), and is not known without a record. A strip's fix is
-    an instruction ("Wire Gable east south.", "Repair …", "Replace …"),
-    never a promise that it lights (review 5, M3).
-    `TestEveryLightSentenceIsAClaim` reads every string literal of the
-    package and fails on one with a light word ("shows", "will light",
-    "stays dark", "holding", "is sent", …) outside package `claim`, but
-    for a short list of exemptions with their reasons (field names,
-    command errors, Glowstack's own not-sending state, E3b's held line,
-    F5a's place check).
-  - **Run the fix.** The generated test runs the first dimmer fix of
-    each case (569 and 191 of them): the command's changes, then the
-    sampled instants again; the fakes receive, byte for byte, the frames
-    the promise was worked out from and what the oracle sends at those
-    levels, so the looks it says it lights are the looks it lights.
-    `TestTheRaiseIsPromisedThroughTheLimit` raises the whole house under
-    a supply limit just above idle (nothing promised, nothing lit) and
-    under the site's (lit, as promised); `TestThePowerStepIsTheRecord`
-    mixes two looks under a limit that holds them back short of black;
-    `TestAStripFixIsAnInstruction` the large site's broken strips.
-  - **Cost** (busy large site, medians of five). One `Sent` costs
-    5.3 ms and 1.2 MB, the stage's copy included (`BenchmarkSent`). A
-    `/why` reply that shows a dimmer fix calls it 20 times over a full
-    window (`BenchmarkPromise`: one per sample, and one per sample for
-    each of four looks lit) and costs 112 ms; it is worked out only when
-    that reply is asked for, never for `house` or on the frame loop.
-    `/why` without a fix is unchanged (0.51 ms). The frame loop pays for
-    the stage's copy in a sampled frame only: two frames with a sample
-    11.3 ms against 8.7 ms plain (`BenchmarkFrames`).
+- **E3c.4. One function is the lights; a claim about light is measured
+  or unknown** (reviews 5 to 7 of WP2; decision 20 of the build).
+  - **`outputPath`** (`internal/app/sent.go`) is the output path: the
+    stack's looks resolved, composed with the dimmers' gains and put
+    through the output stage, every transformation and the power limit,
+    into the frames per controller. `RenderFrame` sends what it makes;
+    there is no other way a frame's bytes are made.
+  - **The house's version.** `App.HouseVersion` is the config's
+    generation, the stack's version (every change, fades finishing
+    included) and the dimmers' (every level set). Each frame records the
+    version it was drawn at, read with the stack and dimmers it used
+    (`Stack.FrameVersion`, `Observed.Version`), and so does each sample.
+  - **Claims** (`internal/uiapi/claim`). The package holds the record
+    and is the only way the UI API says anything about light. The record
+    is what the sampler copied of a sampled frame together with the
+    output stage's capture of that very frame (`Snap.Attach` takes only a
+    capture a stage kept, of that frame's number and layout, and
+    `Store.Add` keeps only a snapshot so attached): measured means a frame
+    the output stage processed is behind it. It is measured light by
+    light (`Sample`, `Window`, `LookRecord`, `StripRecord`); only the
+    package makes these, their fields are unexported, and a zero or
+    forged one holds nothing. A claim about light is measured or unknown,
+    nothing else: `Measured(entry, version, reasons)` and
+    `MeasuredPower(window, version, lights)` work the facts out from the
+    samples drawn at that version; `Unknown` and `UnknownPower` take a
+    reason (no sample yet, the house changed since it was measured, not
+    answering, not sent to, a strip not working). There are no others.
+    The sentences and values about light are made from these: the look
+    step ("shows" only for one look with lights the record has lit;
+    otherwise "is on"), what covers a look and what it does that sends no
+    light, `showing`, `hidden_by`, the covered cells, `lit`, `unknown`,
+    `dark_strips`, `unknown_strips`, the power step, the house step and
+    the amber line's light causes. What is outside the types is the
+    light path's routing (which step stops each light), from settings,
+    health and the record's per-light readings, which it can only read.
+  - **Only the house as it is.** Every reading uses only samples drawn at
+    the current version: at a start, and after any change until the next
+    sample (at most half a second), a look or strip reads "not known" for
+    that reason (and has no amber line, nor a blocking step), never a
+    value carried from before (`TestMeasuredMeansAFrameBehindIt`).
+  - **One decision per answer** (review 8, M1). A `/why` answer is made
+    at one house version: a look's record read at another (the house
+    changed between reading the looks and answering) is set aside, so
+    every part of the answer, the counts, the look step, the routing and
+    the fixes, says "not known" rather than any part using it.
+  - **A fix says what it sets** (decision 20). The dimmer fix and
+    `dimmer.raise`'s reply name exactly what the press sets ("Raise Porch
+    to 40%", "Raise Porch to 0.2%": the level the command sets, in
+    percent with its decimals, by one formatter, so a level above 0
+    never reads as 0%; review 8, M2) and which other looks are on the
+    dimmers it raises ("Also on Porch: Hearth glow and Quiet blue."):
+    every look with a light under a dimmer it raises, by where it is,
+    never a claim that it will be lit (review 8, S1); `also_looks` are
+    those looks.
+  - **Degree words follow the counts** (review 8, M3). The power step
+    says the limit "lets no light through" only when it has every one of
+    the lights at 0%; "has N of these M lights at 0%" when some; else how
+    many it holds back (none, "N of these M", all). Tested at each
+    boundary.
+    After the press the record says what is lit, and if something is
+    still dark the next blocking step is named the same way. Nothing
+    predicts light: the simulation of the house after a fix (review 5),
+    its copies of the output stage and its versions were removed after
+    review 7 found another way for it to differ from what then happened.
+    The fix carries `version`; a `dimmer.raise` naming it is refused as
+    `changed`, raising nothing, if the house has moved (decision 19).
+  - **Tests.** `TestAClaimNeedsItsEvidence` builds claims from zero and
+    forged records and an empty capture; `TestAClaimCannotBeForged`
+    compiles programs, in a module inside this one, that set a claim's or
+    a record's facts by hand or bring another kind of evidence, and each
+    fails to compile; `TestMeasuredMeansAFrameBehindIt` finds that an
+    observation made up by hand, one with another frame's capture and one
+    with none never enter the record, and that a start and a change read
+    "not known" until the next frame. `TestEveryLightSentenceIsAClaim` is
+    a supplementary lint. The generated test runs the first dimmer fix of
+    each case through the command, naming its version: the fix says
+    exactly what it sets and names only looks on the dimmers it raises,
+    sets exactly that, is refused as `changed` after a look changed (in
+    every other case), and afterwards every strip reads as the fakes
+    show. `TestAfterAFixTheRecordSays` raises the house under a supply
+    limit just above idle (the porch stays dark, the power limit named)
+    and under the site's (lit); `TestAFixHoldsAtItsVersion` keeps review
+    6's edits.
+  - **Cost.** `/why` reads the record per light: 1.7 ms on the busy large
+    site (median of five, `BenchmarkWhy`). The frame loop pays for a
+    sample's copies only in its frame.
 
 ## Live map
 
