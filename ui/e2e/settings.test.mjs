@@ -352,3 +352,39 @@ test('a site document that cannot be read says so, with Try again, and the scree
     await page.close();
   }
 });
+
+test('one undo takes back the whole settings visit, across More settings and the screens it opens (review 1, M3)', { skip }, async () => {
+  await clear();
+  const { id } = await put({ effect: 'solid', target: 'porch', params: { color: '#ff0000', brightness: 0.5 } });
+  const page = await browser.newPage(PHONE);
+  try {
+    await page.goto(`${gs.url}/v2/look/${id}/more`);
+    const strip = page.getByRole('slider', { name: 'Brightness' });
+    await strip.focus();
+    await page.keyboard.press('ArrowRight');
+    await until(async () => (await layer(id)).params.brightness === 0.51, 'brightness 51%');
+    await page.getByRole('button', { name: /^Color/ }).tap();
+    await page.locator('main h1', { hasText: 'Color' }).waitFor();
+    await page.getByRole('radio', { name: 'Green' }).tap();
+    await until(async () => (await layer(id)).params.color === '#00ff40', 'green');
+    await page.getByRole('button', { name: 'Close' }).tap();
+    await page.locator('main h1', { hasText: 'More settings' }).waitFor();
+    const undo = await page.evaluate(() => window.glowstack.send('undo', {}));
+    assert.equal(undo.kind, 'done', JSON.stringify(undo));
+    const p = await until(async () => {
+      const q = (await layer(id)).params;
+      return q.color === '#ff0000' && q.brightness === 0.5 && q;
+    }, 'one undo restores the color and the brightness');
+    assert.deepEqual([p.color, p.brightness], ['#ff0000', 0.5]);
+    // A new visit is a new step: leave, come back, change, undo: only that.
+    await page.goto(`${gs.url}/v2/`);
+    await page.goto(`${gs.url}/v2/look/${id}/more`);
+    await page.getByRole('slider', { name: 'Brightness' }).focus();
+    await page.keyboard.press('ArrowLeft');
+    await until(async () => (await layer(id)).params.brightness === 0.49, 'brightness 49%');
+    assert.equal((await page.evaluate(() => window.glowstack.send('undo', {}))).kind, 'done');
+    await until(async () => (await layer(id)).params.brightness === 0.5, 'back to 50%');
+  } finally {
+    await page.close();
+  }
+});

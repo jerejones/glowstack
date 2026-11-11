@@ -7,7 +7,8 @@
 // limit for a setting that moves real lights). A value set sooner waits,
 // and only the newest waiting value is sent when the gap is over; values
 // in between are dropped, never queued. The last value of a drag is
-// always sent. Pure, so node --test runs it; pair it with commands.ts's
+// always sent: at once when the gesture ends (`end`), or by flush when
+// the screen goes before the gap is over. Pure, so node --test runs it; pair it with commands.ts's
 // newest(), which keeps one command in flight.
 
 export interface PacedOptions {
@@ -18,9 +19,12 @@ export interface PacedOptions {
 }
 
 export interface Paced<T> {
-  (value: T): void;
-  /** stop drops a waiting value (the screen is leaving). */
+  /** A value; `end` (the gesture is over) sends it at once, in place of any held. */
+  (value: T, end?: boolean): void;
+  /** stop drops a waiting value (a gesture cancelled). */
   stop(): void;
+  /** flush sends a waiting value now, and nothing later (the screen is leaving with a gesture's value held). */
+  flush(): void;
 }
 
 export function paced<T>(send: (value: T) => void, o: PacedOptions = {}): Paced<T> {
@@ -39,8 +43,16 @@ export function paced<T>(send: (value: T) => void, o: PacedOptions = {}): Paced<
     last = now();
     send(h.value);
   };
-  const f = ((value: T) => {
+  const f = ((value: T, end = false) => {
     const t = now();
+    if (end) {
+      if (timer !== null) cancel(timer);
+      timer = null;
+      held = null;
+      last = t;
+      send(value);
+      return;
+    }
     if (timer === null && t - last >= gap) {
       last = t;
       send(value);
@@ -49,6 +61,10 @@ export function paced<T>(send: (value: T) => void, o: PacedOptions = {}): Paced<
     held = { value };
     if (timer === null) timer = later(fire, Math.max(0, gap - (t - last)));
   }) as Paced<T>;
+  f.flush = () => {
+    if (timer !== null) cancel(timer);
+    fire();
+  };
   f.stop = () => {
     if (timer !== null) cancel(timer);
     timer = null;

@@ -25,7 +25,8 @@ import text from '../styles/type.module.css';
 import { Sheet } from '../kit/Sheet.tsx';
 import { TabBar } from './TabBar.tsx';
 import { cx } from '../styles/cx.ts';
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
+import { leftFor } from './settings/visit.ts';
 
 // The settings screens of a look that is on (WP5), lazy: none is in the first load.
 const MoreSettings = lazy(() => import('./settings/MoreSettings.tsx'));
@@ -40,6 +41,9 @@ function parentMatch(m: Match): Match | null {
 export function PhoneShell({ loc }: { loc: Location }) {
   const page = usePage(loc, 'phone');
   useScreenChange(pageKey(page, loc), pageTitle(page), loc);
+  // A visit to a look's settings ends when the screen leaves them (one undo step each).
+  const where = loc.parts.join('/');
+  useEffect(() => leftFor(where), [where]);
 
   let screen;
   let sheet = null;

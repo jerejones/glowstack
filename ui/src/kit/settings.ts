@@ -285,6 +285,9 @@ export interface Scale {
   spoken?: (v: number) => string;
 }
 
+/** The most a slider offers, by measure, however large the value now: its setting's own bounds. */
+const MOST: Readonly<Record<string, number>> = { duration: 3600, rate: 20, density: 100, number: 1000, int: 1000 };
+
 const nice = (n: number) => {
   const p = 10 ** Math.floor(Math.log10(n));
   for (const k of [1, 2, 5, 10]) if (k * p >= n) return k * p;
@@ -330,7 +333,8 @@ export function scale(row: Row, value: number): Scale {
   const s = row.setting;
   const last = row.key.slice(row.key.lastIndexOf('.') + 1);
   const fixed = RANGES[last];
-  const fit = (lo: number, least: number) => ({ min: s.min ?? fixed?.[0] ?? lo, max: s.max ?? fixed?.[1] ?? nice(Math.max(least, Math.abs(value) * 2)) });
+  const most = MOST[row.measure ?? 'number'] ?? 1000;
+  const fit = (lo: number, least: number) => ({ min: s.min ?? fixed?.[0] ?? lo, max: s.max ?? fixed?.[1] ?? Math.min(most, nice(Math.max(least, Math.abs(value) * 2))) });
   switch (row.measure) {
     case 'duration': {
       const r = fit(0, 10);
@@ -355,15 +359,20 @@ export function scale(row: Row, value: number): Scale {
     }
     default: {
       const signed = value < 0 || (s.min !== undefined && s.min < 0);
-      const r = fit(signed ? -nice(Math.max(1, Math.abs(value) * 2)) : 0, 4);
+      const r = fit(signed ? -Math.min(most, nice(Math.max(1, Math.abs(value) * 2))) : 0, 4);
       return { ...r, step: r.max - r.min <= 4 ? 0.01 : 0.1, words: (v) => String(round(v, 2)) };
     }
   }
 }
 
-/** speedScale is a speed slider's range: either way, at least 1 m/s and twice the speed now; a firework's more. */
+/**
+ * speedScale is a speed slider's range: either way, at least 1 m/s and
+ * twice the speed now, never past 25 m/s, or 250 for a speed already past
+ * 25 (a firework's): what the engine keeps continuous (E2b).
+ */
 export function speedScale(value: number): { max: number; step: number } {
-  const max = nice(Math.max(1, Math.abs(value) * 2));
+  const cap = Math.abs(value) > 25 ? 250 : 25;
+  const max = Math.min(cap, nice(Math.max(1, Math.abs(value) * 2)));
   return { max, step: max <= 2 ? 0.01 : max <= 20 ? 0.1 : 1 };
 }
 
@@ -372,5 +381,18 @@ export function lengthScale(row: Row, meters: number): { min: number; max: numbe
   const last = row.key.slice(row.key.lastIndexOf('.') + 1);
   const fixed: Record<string, [number, number]> = { tail: [0, 10], width: [0.05, 5], spacing: [0.1, 20], span: [0.1, 30], scale: [0.1, 20], offset: [0, 20], scatter: [0, 10] };
   const [min, max] = fixed[last] ?? [0, 10];
-  return { min, max: Math.max(max, nice(meters * 1.5)) };
+  return { min, max: Math.min(100, Math.max(max, nice(meters * 1.5))) };
+}
+
+/**
+ * steady is the scale a slider uses (review 1, M1). During a gesture it is
+ * the one the gesture began with, whatever the value does, so a finger
+ * held still gives one value and a small movement a small change. Between
+ * gestures it is kept while the value is inside it, and is worked out
+ * afresh only for a value from elsewhere that is outside it.
+ */
+export function steady(prev: { min: number; max: number } | null, fresh: { min: number; max: number }, value: number, active: boolean): { min: number; max: number } {
+  if (!prev) return fresh;
+  if (active) return prev;
+  return value >= prev.min && value <= prev.max ? prev : fresh;
 }

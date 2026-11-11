@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Setting } from '../api/types.gen.ts';
-import { covered, humanize, labelFor, read, rowFor, sections } from './settings.ts';
+import { covered, humanize, labelFor, lengthScale, read, rowFor, scale, sections, speedScale, steady } from './settings.ts';
 
 // The settings every look has, and three patterns, as the large fictional
 // site's document gives them. e2e/settings.test.mjs walks the whole catalog
@@ -113,4 +113,40 @@ test('reading a value: the look own, else the default; the form is kept', () => 
   assert.deepEqual(read(row('fade_in'), {}, schema, 60), { kind: 'number', value: 0, unset: true });
   assert.deepEqual(read(row('offset'), { offset: '6 px' }, schema, 60), { kind: 'length', value: { meters: 0.1, px: true, measure: '' } });
   assert.equal(read(row('speed'), { speed: 'fast' }, schema, 60).kind, 'unreadable');
+});
+
+// Review 1, M1: a slider's scale is fixed for the length of a gesture. A
+// drag held at one place on the track gives one value however many moves
+// it makes; near the end it stays inside the setting's own bounds.
+test('a drag held still near the end of a slider does not run away', () => {
+  const rows = sections('A look', [...CHASE, ...BURST, { name: 'spill_tail', type: 'number', default: 1 }], COMMON).flatMap((s) => s.rows);
+  const row = (k: string) => rows.find((r) => r.key === k)!;
+  /** One gesture: pressed, then twelve tiny moves at `at` of the track; the scale the slider uses is the steady one. */
+  const drag = (bounds: (v: number) => { min: number; max: number }, start: number, at: number) => {
+    let held: { min: number; max: number } | null = null;
+    let v = start;
+    const seen: number[] = [];
+    for (let i = 0; i < 13; i++) {
+      held = steady(held, bounds(v), v, i > 0);
+      v = held.min + at * (held.max - held.min);
+      seen.push(v);
+    }
+    return seen;
+  };
+  const cases: [string, (v: number) => { min: number; max: number }, number, number][] = [
+    ['speed', (v) => ({ min: -speedScale(v).max, max: speedScale(v).max }), 0.1, 25],
+    ['rate', (v) => scale(row('rate'), v), 0.5, 20],
+    ['spill_tail', (v) => scale(row('spill_tail'), v), 1, 1000],
+    ['tail', (v) => lengthScale(row('tail'), v), 0.5, 100],
+  ];
+  for (const [k, bounds, start, most] of cases) {
+    for (const at of [0.85, 1]) {
+      const seen = drag(bounds, start, at);
+      assert.equal(new Set(seen.slice(1)).size, 1, `${k} at ${at}: one value for one place, got ${seen.map((x) => x.toFixed(3)).join(' ')}`);
+      assert.ok(seen.at(-1)! <= most, `${k}: ${seen.at(-1)} is inside its bounds`);
+    }
+  }
+  // Between gestures, a value set elsewhere outside the bounds brings new ones, still within the setting's.
+  assert.deepEqual(steady({ min: -1, max: 1 }, { min: -10, max: 10 }, 4, false), { min: -10, max: 10 });
+  assert.equal(speedScale(4000).max, 250, 'a speed is never offered past what the engine keeps continuous');
 });

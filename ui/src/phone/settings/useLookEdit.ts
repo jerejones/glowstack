@@ -5,11 +5,13 @@
 // Editing a look that is on, from a settings screen: changes go to the
 // house as they are made (the warm context), with look.change.
 //
-//   - One undo step per visit: every change made while the screen is open
-//     shares one group (plan 3.2, "Undo groups").
+//   - One undo step per visit: every change made on the look's settings
+//     screens, from the first until the screen leaves them, shares one
+//     group (plan 3.2, "Undo groups"; visit.ts).
 //   - One command in flight per setting, the newest waiting (commands.ts's
 //     newest), and no more than 30 a second while a control is dragged
-//     (paced.ts), the last value always sent.
+//     (paced.ts); the end of a gesture is sent at once, and a value held
+//     when the screen goes is sent as it goes, never later.
 //   - The only local copy of server state is a value being changed: it is
 //     shown until the house topic holds it (the reply's v), then the
 //     house's value is shown. A refused or unconfirmed change drops it,
@@ -19,7 +21,8 @@
 // Settings sent together (See-through's blend and opacity) are one value.
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { newest, randomID, type Outcome } from '../../api/commands.ts';
+import { newest, type Outcome } from '../../api/commands.ts';
+import { visitGroup } from './visit.ts';
 import { commands } from '../../api/live.ts';
 import { paced, type Paced } from '../../api/paced.ts';
 import { store } from '../../api/store.ts';
@@ -53,15 +56,17 @@ export function useLookEdit(id: string): LookEdit {
   const house = useTopic('house');
   const v = useSyncExternalStore(store.subscribe, () => store.getSnapshot().v);
   const look = house === undefined ? undefined : (house.looks?.find((l) => l.id === id) ?? null);
-  const group = useMemo(() => randomID(), []);
+  // One undo step for the whole visit to this look's settings, across its screens (visit.ts).
+  const group = useMemo(() => visitGroup(id), [id]);
   const [pending, setPending] = useState<Record<string, Pending>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const senders = useRef(new Map<string, Paced<Values>>());
 
   useEffect(() => {
     const all = senders.current;
+    // Leaving with a gesture's value held: it goes now, never later (review 1, M7).
     return () => {
-      for (const s of all.values()) s.stop();
+      for (const s of all.values()) s.flush();
       all.clear();
     };
   }, []);
@@ -91,7 +96,7 @@ export function useLookEdit(id: string): LookEdit {
     });
   };
 
-  const set = (values: Values, _end: boolean) => {
+  const set = (values: Values, end: boolean) => {
     const c = commands();
     if (!c || !look) return;
     const key = Object.keys(values).sort().join('+');
@@ -105,7 +110,8 @@ export function useLookEdit(id: string): LookEdit {
       send = paced(one);
       senders.current.set(key, send);
     }
-    send(values);
+    // The end of a gesture goes at once, in place of any value held back (paced.ts).
+    send(values, end);
   };
 
   const values = useMemo(() => {

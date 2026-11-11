@@ -59,3 +59,24 @@ test('a value after a pause goes at once; stop drops what waits', () => {
   c.advance(100);
   assert.deepEqual(sent, ['a', 'b']);
 });
+
+test('flush sends the value held at once, and nothing after it; with none held it sends nothing (review 1, M7)', () => {
+  const c = clock();
+  const sent: string[] = [];
+  const f = paced((v: string) => sent.push(v), c);
+  f('a');
+  f('b'); // held: inside the gap
+  f.flush();
+  assert.deepEqual(sent, ['a', 'b'], 'the held value went at once');
+  c.advance(100);
+  assert.deepEqual(sent, ['a', 'b'], 'and is not sent again when the gap ends');
+  f.flush();
+  assert.deepEqual(sent, ['a', 'b'], 'nothing held, nothing sent');
+  f('c', true); // the end of a gesture: sent now, whatever the gap
+  assert.deepEqual(sent, ['a', 'b', 'c']);
+  f('d');
+  f('e', true);
+  assert.deepEqual(sent, ['a', 'b', 'c', 'e'], 'an end replaces what was held');
+  c.advance(100);
+  assert.deepEqual(sent, ['a', 'b', 'c', 'e']);
+});
