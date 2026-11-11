@@ -133,3 +133,49 @@ export function aboutPlace(p: { lights: number; strips: readonly string[]; zone:
   if (p.zone) parts.push(`part of ${p.zone}`);
   return parts.join(' · ');
 }
+
+/**
+ * StripMeasure is what WP2's light path measured for one strip (GET
+ * /why?strip=): its lights, how many are lit, how many are not known
+ * (no frame behind them yet: decision 20, item 4), and its first blocking
+ * step.
+ */
+export interface StripMeasure {
+  id: string;
+  lights: number;
+  lit: number;
+  unknown: number;
+  /** The first step that stops its light (not the last step, "The house", which reports the outcome), or null. */
+  block: string | null;
+}
+
+/**
+ * PlaceLight is what is measured of a place, from its strips (WP4 review
+ * 1, M5): lit, dark (with the first reason and a strip to explain it),
+ * part dark, or not known yet. Coverage says which looks are on a place;
+ * only this says whether it gives light.
+ */
+export type PlaceLight =
+  | { kind: 'lit' }
+  | { kind: 'dark'; why: string | null; strip: string }
+  | { kind: 'part'; why: string | null; strip: string }
+  | { kind: 'unknown' };
+
+export function placeLight(ms: readonly StripMeasure[]): PlaceLight {
+  if (ms.length === 0) return { kind: 'unknown' };
+  const lights = ms.reduce((n, m) => n + m.lights, 0);
+  const lit = ms.reduce((n, m) => n + m.lit, 0);
+  const unknown = ms.reduce((n, m) => n + m.unknown, 0);
+  const dark = ms.find((m) => m.lit < m.lights - m.unknown);
+  if (lit === lights && lights > 0) return { kind: 'lit' };
+  if (lit === 0 && unknown === 0) return { kind: 'dark', why: (dark ?? ms[0]!).block, strip: (dark ?? ms[0]!).id };
+  if (dark) return { kind: 'part', why: dark.block, strip: dark.id };
+  return { kind: 'unknown' };
+}
+
+/** hereWords is a sample row's second line: what the look does here, as far as the light measured says. */
+export function lookHere(r: Pick<SampleRow, 'here'>, first: boolean, light: PlaceLight['kind'] | null): string {
+  if (light === 'dark') return first ? 'On here, dark' : 'Underneath, dark';
+  if (light === 'unknown' && r.here !== 'hidden') return first ? 'On here; whether it shows is not known yet' : 'Underneath; whether it shows is not known yet';
+  return hereWords(r, first);
+}

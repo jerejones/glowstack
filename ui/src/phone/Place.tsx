@@ -29,7 +29,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { act } from '../api/client.ts';
 import { apiURL, pageAPIBase } from '../api/base.ts';
-import type { Dimmers, Light, Site } from '../api/types.gen.ts';
+import type { Light, Site, Why } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { HouseStage } from '../app/HouseStage.tsx';
 import { Link } from '../app/Link.tsx';
@@ -46,7 +46,7 @@ import { Ladder } from '../kit/Ladder.tsx';
 import { TextField } from '../kit/TextField.tsx';
 import type { PickEvent } from '../house/house.ts';
 import { WORDS } from '../words.ts';
-import { aboutPlace, hereWords, lightAt, rungIndex, sample, stripOf, tapped } from './place.ts';
+import { aboutPlace, lightAt, lookHere, placeLight, rungIndex, sample, stripOf, tapped, type PlaceLight, type StripMeasure } from './place.ts';
 import { thumbFor } from './Tonight.tsx';
 import { UndoButton } from './UndoButton.tsx';
 import { useSite } from './useSite.ts';
@@ -65,6 +65,9 @@ const SAY = {
   quickOn: (color: string, place: string) => `${color} on ${place}`,
   chooseFor: (place: string) => `Choose a look for ${place}`,
   whyDark: 'Why is this dark?',
+  darkHere: (why: string | null) => (why ? `Dark here: ${why}` : 'Dark here.'),
+  partDark: (why: string | null) => (why ? `Part of this place is dark: ${why}` : 'Part of this place is dark.'),
+  notKnown: 'Whether it is lit is not known yet: nothing has been sent to it since the last change.',
   light: 'Light',
   lightOf: (n: number) => `1 to ${n.toLocaleString('en-US')}`,
   showLight: 'Show this light',
@@ -122,6 +125,69 @@ function useLight(pixel: number | null, gen: number | undefined): Light | string
   return pixel === null ? null : got;
 }
 
+/** measureStrips names the strips whose measured light a place (or a light's strip) is made of. */
+function measureStrips(site: Site, place: string | undefined, light: Light | string | null): string[] {
+  if (light && typeof light === 'object') return light.strip >= 0 ? [site.strips?.[light.strip]?.id ?? ''].filter(Boolean) : [];
+  if (place === undefined) return [];
+  const p = site.places?.find((x) => x.id === place);
+  if (p) return [...new Set([...(p.strips ?? []), ...(p.partial ?? [])])].map((i) => site.strips?.[i]?.id ?? '').filter(Boolean);
+  const s = site.strips?.find((x) => x.place === place || x.id === place);
+  return s ? [s.id] : [];
+}
+
+/**
+ * usePlaceLight is what WP2's light path measures for a place's strips
+ * (GET /why?strip=, a claim with a frame behind it; decision 20), added
+ * up (place.ts, placeLight). It is read again when a look, a dimmer or a
+ * strip changes, and, while any light is not known yet, once a second for
+ * a few seconds. null while it is first read.
+ */
+function usePlaceLight(ids: readonly string[]): PlaceLight | null {
+  const looks = useTopic('house')?.looks ?? [];
+  const dimmers = useTopic('dimmers');
+  const strips = useTopic('strips');
+  const key = JSON.stringify([
+    ids,
+    looks.map((l) => [l.id, l.brightness, l.place.spans, l.see_through]),
+    dimmers && [dimmers.house.level, (dimmers.zones ?? []).map((z) => z.level)],
+    (strips?.strips ?? []).map((x) => [x.condition, x.answers]),
+  ]);
+  const [got, setGot] = useState<{ key: string; light: PlaceLight } | null>(null);
+  useEffect(() => {
+    if (ids.length === 0) return;
+    let alive = true;
+    let tries = 0;
+    const read = async () => {
+      const ms = await Promise.all(
+        ids.map(async (id): Promise<StripMeasure | null> => {
+          const r = await fetch(apiURL(pageAPIBase(document), `why?strip=${encodeURIComponent(id)}`));
+          if (!r.ok) {
+            await r.text(); // read, or the request stays open
+            return null;
+          }
+          const w = (await r.json()) as Why & { unknown?: number };
+          const block = (w.steps ?? []).find((st) => st.status === 'blocking' && st.step !== 'house');
+          // A step that stops its light is a fact (not wired, a dimmer at 0%): with nothing lit, the strip is
+          // dark, though no light of it can be measured (an unwired strip's are all unknown).
+          const unknown = block && w.lit === 0 ? 0 : (w.unknown ?? 0);
+          return { id, lights: w.lights, lit: w.lit, unknown, block: block?.title ?? null };
+        }),
+      );
+      if (!alive) return;
+      const known = ms.filter((m): m is StripMeasure => m !== null);
+      const light = known.length === ms.length ? placeLight(known) : ({ kind: 'unknown' } as const);
+      setGot({ key, light });
+      // Not known yet (no frame since the change): read again shortly, a few times.
+      if (light.kind === 'unknown' && tries++ < 8) setTimeout(() => alive && void read().catch(() => undefined), 1000);
+    };
+    void read().catch(() => alive && setGot({ key, light: { kind: 'unknown' } }));
+    return () => {
+      alive = false;
+    };
+  }, [key]);
+  return got?.light ?? null;
+}
+
 /** nameOf is a place's (or a strip's) name. */
 function nameOf(site: Site, id: string): string {
   return site.places?.find((p) => p.id === id)?.name ?? site.strips?.find((s) => s.place === id || s.id === id)?.name ?? id;
@@ -133,7 +199,6 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
   const house = useTopic('house');
   const library = useTopic('looks');
   const gen = useTopic('server')?.gen;
-  const dimmerTopic = useTopic('dimmers');
   const light = useLight(pixel, gen);
   const [quickFor, setQuickFor] = useState<For>(lastFor);
   const [quick, setQuick] = useState<{ busy: 'white' | 'dark' | null; error: string | null }>({ busy: null, error: null });
@@ -148,6 +213,7 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
   })();
   useTitle(typeof light === 'string' ? SAY.noLightTitle : lightTitle);
 
+  const measured = usePlaceLight(site ? measureStrips(site, asked, pixel === null ? null : light) : []);
   if (!site) return <Shape kind="list" />;
   // A light's details are on their way: the house stays (it was just pressed), the rest is its shape in gray.
   if (pixel !== null && light === null) {
@@ -194,8 +260,8 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
   const about = lightInfo ? null : aboutPlace({ lights: placeDoc?.lights ?? strip?.lights ?? 0, strips: isStrip ? [] : stripNames, zone: !isZone && zoneOfPlace ? zoneName(zoneOfPlace) : null });
   const rows = sample(spans, house?.looks);
   const rung = strip ? rungIndex(strip, place) : -1;
-  const dimmers = atZero(dimmerTopic, strip?.zone);
-  const darkStrip = isStrip && strip !== null && (rows.length === 0 || strip.condition !== 'working' || dimmers);
+  // Dark, or part dark, as measured: the reason, and the strip whose light path explains it.
+  const dark = measured && (measured.kind === 'dark' || measured.kind === 'part') ? measured : null;
 
   const go = (to: string) => navigate(to, { replace: true });
   const onPick = (e: PickEvent) => {
@@ -265,7 +331,7 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
               <LookRibbon of={thumbFor({ look: r.look }, library?.looks)} width={i === 0 ? 44 : 36} height={i === 0 ? 30 : 24} />
               <span className={cx(styles.sampleWords)}>
                 <span className={cx(text.b, styles.sampleName)}>{r.name}</span>
-                <span className={cx(text.m, styles.sampleHere)}>{hereWords(r, i === 0)}</span>
+                <span className={cx(text.m, styles.sampleHere)}>{lookHere(r, i === 0, measured?.kind ?? null)}</span>
                 {offs.errors[r.id] && (
                   <span className={cx(text.m, styles.error)} role="alert">
                     {offs.errors[r.id]}
@@ -280,12 +346,16 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
             </li>
           ))}
         </ul>
-        {darkStrip && strip && (
-          <Link to={pathTo('why-strip', { strip: strip.id })} className={cx(text.b, styles.why)}>
-            <Icon name="alert" size={18} />
-            {SAY.whyDark}
-          </Link>
+        {dark && (
+          <>
+            <p className={cx(text.b, styles.darkLine)}>{dark.kind === 'dark' ? SAY.darkHere(dark.why) : SAY.partDark(dark.why)}</p>
+            <Link to={pathTo('why-strip', { strip: dark.strip })} className={cx(text.b, styles.why)}>
+              <Icon name="alert" size={18} />
+              {SAY.whyDark}
+            </Link>
+          </>
         )}
+        {measured?.kind === 'unknown' && <p className={cx(text.b, styles.about)}>{SAY.notKnown}</p>}
 
         {lightInfo && <Details light={lightInfo} site={site} />}
 
@@ -343,12 +413,6 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
       </div>
     </div>
   );
-}
-
-/** atZero says whether the whole house, or the zone, is at 0%. */
-function atZero(d: Dimmers | undefined, zone: string | undefined): boolean {
-  if (!d) return false;
-  return d.house.level === 0 || (zone !== undefined && (d.zones ?? []).some((z) => z.zone === zone && z.level === 0));
 }
 
 function Details({ light, site }: { light: Light; site: Site }) {

@@ -2430,7 +2430,18 @@ Numbered by slice, so slices built side by side never collide.
 - **P5.3. What is on here** (`phone/place.ts`, `sample`) is worked out
   from the looks' exact lights (`spans`) and see-through, top first: a
   look shows where no look above that is not see-through reaches;
-  "Underneath, hidden for now" when nothing of it shows. Each look that
+  "Underneath, hidden for now" when nothing of it shows. That is
+  coverage, which says only which looks are on the place. Whether the
+  place gives light is measured (WP4 review 1, M5; decision 20): the
+  screen reads WP2's light path for each of its strips (`GET /why?strip=`,
+  lit and unknown from what is sent, and the first step that stops it)
+  and adds them up (`place.ts`, `placeLight`). Dark: its looks read "On
+  here, dark", never "Showing", and the place says "Dark here: {the first
+  blocking step}" with "Why is this dark?" on that strip's path. Part
+  dark: "Part of this place is dark: …" and the same link. Not known yet
+  (no frame since the change): said as such, and read again a second
+  later, a few times. A strip with a blocking step and nothing lit is
+  dark though its lights cannot be measured (one not wired). Each look that
   shows has "Take off here" (`look.take_off` with the place), which cuts
   at once, as the engine does for part of a place, while taking a look
   off entirely fades: this package keeps the engine's behavior (E0
