@@ -2349,7 +2349,9 @@ it (`internal/uiapi/place_commands.go`; the document's side is
   The file is the owner's, which the app also writes (WP12 reviews 1
   and 2). It loads strictly or not at all: exactly one YAML document of
   the expected shape (schema 1, no unknown field), no key given twice in
-  any mapping and no empty value anywhere (both lines named), every group
+  any mapping, keys compared by the name they decode to however each is
+  written (quoted, escaped, a binary tag), and no empty value anywhere
+  (both lines named), every group
   with an id and places, no two groups with one id, and no group with an id the
   layout knows (an area, a strip's or a controller's own id, however the
   owner came to add it). Anything else is refused at load and at every
@@ -2434,15 +2436,23 @@ it (`internal/uiapi/place_commands.go`; the document's side is
   Making a group sets its position too, so undoing the making deletes the
   group only where it is as this screen left it (its places, name and
   position, and the groups around it), and asks first otherwise (review
-  3, M3). Positions are put back last, once groups and names are back,
+  3, M3). A group's existence has a presence revision (`group_life.go`,
+  as the stack's looks have since F5a's review 6): it changes each time
+  its id comes or goes, by a command or a reload of a hand edit. A
+  group's value is its places with that revision, so a group deleted and
+  made again is a different group even with the same id, name and places,
+  and undoing the first making asks before removing it (review 4, M2).
+  While `places.yaml` doesn't load, an undo with a places value in its
+  step is refused whole, lights included: the value can't be judged. Positions are put back last, once groups and names are back,
   newest first by when each was last set. A group's next command marks a
   value another hand set in between as contested.
   `TestUndoOfPlacesNeverDiscardsAnotherScreensChange` holds it on F5a's
   enumeration helpers: every sequence of up to three commands from three
   screens over names, the zones' and the groups' orders, and groups made
-  and deleted, by A and by the others, moved, renamed and changed between
-  a change and its undo, A's grouped and not (1,293 sequences, about
-  twenty seconds).
+  and deleted, by A and by the others (a group A made deleted and made
+  again by others among them), moved, renamed and changed between a
+  change and its undo, A's grouped and not (1,452 sequences, about thirty
+  seconds).
 
 ## Live map
 
