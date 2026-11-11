@@ -17,7 +17,7 @@
   box-shadow:
     0 0 0 1px var(--track), /* not text: the disc's edge, 3 to 1 */
     0 0 36px -10px var(--real-glow); /* not text: the glow of the lights */
-  touch-action: none;
+  touch-action: pan-y; /* the browser decides a touch: up and down scroll (usePointerDrag) */
   cursor: crosshair;
   -webkit-user-select: none;
   user-select: none;

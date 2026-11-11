@@ -82,3 +82,21 @@ export function rowWords(row: Row, underneath: string | null): { value: string; 
   if (row === 'off') return { value: 'Off', sub: null };
   return { value: 'On', sub: underneath ? `${underneath} shows through it` : 'Nothing is underneath it' };
 }
+
+/** The blend each row writes. */
+const BLEND: Readonly<Record<Row, string>> = { off: 'replace', over: 'over', add: 'add', max: 'max', multiply: 'multiply' };
+
+/**
+ * reconcile is the row a list open on a look shows, from the row chosen
+ * on it and what the house now has (review 1, M5). The row is kept while
+ * the house holds the blend it writes, or reads as that row, so dragging
+ * Mixes with it to 100% leaves it chosen. Otherwise the house has changed
+ * it (another screen, or this one's choice refused), and the row is what
+ * the house reads: a value here never outlives the state that contradicts
+ * it.
+ */
+export function reconcile(chosen: Row, blend: string, opacity: number, r: Reading): Row {
+  if (BLEND[chosen] === blend) return chosen;
+  const read = rowOf(blend, opacity, r);
+  return read === chosen ? chosen : read;
+}

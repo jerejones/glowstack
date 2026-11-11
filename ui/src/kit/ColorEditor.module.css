@@ -53,9 +53,12 @@
   gap: var(--space-12);
 }
 
-.warmRow > :last-child {
+/* The strip takes the row (its wrapper in the kit draws no box of its own, so this one does), its number at the end. */
+.warmStrip {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .wLine {

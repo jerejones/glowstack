@@ -346,7 +346,8 @@ export function Seed({ value, onChange, ...gate }: Gated & { value: number; onCh
 const UNIT_WORD: Record<Unit, string> = { m: 'meters', ft: 'feet', lights: 'lights' };
 
 /** `demo` (/kit only) draws a state on the slider. */
-export function Length({ label, meters, min, max, perMeter, unit, onUnit, onChange, demo, ...gate }: Gated & { label: string; meters: number; min: number; max: number; perMeter: number; unit: Unit; onUnit?: (u: Unit) => void; onChange?: (m: number) => void; demo?: Demo | undefined }) {
+/** `onChangeEnd` is once at the end of each change: a drag let go, a key's step, a typed length applied. */
+export function Length({ label, meters, min, max, perMeter, unit, onUnit, onChange, onChangeEnd, demo, ...gate }: Gated & { label: string; meters: number; min: number; max: number; perMeter: number; unit: Unit; onUnit?: (u: Unit) => void; onChange?: (m: number) => void; onChangeEnd?: ((m: number) => void) | undefined; demo?: Demo | undefined }) {
   const { isDisabled, reason, why, report } = useGated(gate);
   const [typing, setTyping] = useState(false);
   const trigger = useReturnFocus(typing);
@@ -358,7 +359,7 @@ export function Length({ label, meters, min, max, perMeter, unit, onUnit, onChan
     <Reasoned reason={reason} disabled={isDisabled} block>
       {() => (
         <div className={cx(styles.length)}>
-          <Slider label={label} valueText={`${all.m} · ${all.ft} · ${all.lights}`} spoken={spoken(meters, perMeter, unit)} value={meters} min={min} max={max} step={0.1} onChange={report(onChange)} demo={demo} {...shared} />
+          <Slider label={label} valueText={`${all.m} · ${all.ft} · ${all.lights}`} spoken={spoken(meters, perMeter, unit)} value={meters} min={min} max={max} step={0.1} onChange={report(onChange)} onChangeEnd={report(onChangeEnd)} demo={demo} {...shared} />
           {typing ? (
             <NumberEditor
               label={`${label}, in ${UNIT_WORD[unit]}`}
@@ -374,6 +375,7 @@ export function Length({ label, meters, min, max, perMeter, unit, onUnit, onChan
               }}
               onApply={report((m: number) => {
                 onChange?.(m);
+                onChangeEnd?.(m);
                 setTyping(false);
               })}
               onCancel={() => setTyping(false)}

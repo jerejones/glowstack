@@ -141,6 +141,7 @@ export function ColorEditor({ value, onChange, onChangeEnd, strip, wheelSize = 2
         </div>
         <div className={styles.warmRow}>
           <WMark />
+<div className={styles.warmStrip}>
           <BrightnessStrip
             label="Warm white"
             value={pct}
@@ -150,6 +151,7 @@ export function ColorEditor({ value, onChange, onChangeEnd, strip, wheelSize = 2
             onChangeEnd={(n) => send(withWarm(c, n), true)}
             {...gate}
           />
+          </div>
         </div>
       </div>
       {white && (

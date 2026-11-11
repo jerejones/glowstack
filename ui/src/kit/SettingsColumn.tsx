@@ -21,7 +21,7 @@
 // true once when it is let go (the screen decides how often to send, F6.5).
 // A row that opens a sheet calls onOpen with its row.
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { Palette, Setting, Travel } from '../api/types.gen.ts';
 import { BrightnessStrip } from './BrightnessStrip.tsx';
 import { Button } from './Button.tsx';
@@ -36,7 +36,7 @@ import { Slider } from './Slider.tsx';
 import { Switch } from './Switch.tsx';
 import { paletteColors, isPalette } from './PaletteList.tsx';
 import { readBands, fromColors } from './bands.ts';
-import { lengthScale, read, scale, sections, speedScale, type Row, type Section } from './settings.ts';
+import { lengthScale, read, releaseOnly, scale, sections, speedScale, steady, type Row, type Section } from './settings.ts';
 import { rowOf, rowWords, type Reading } from './seeThrough.ts';
 import { writeAngle, writeDensity, writeDuration, writeLength, writeRate, writeSpeed } from './quantity.ts';
 import { onScreen, parseLed, type RGB, DARK } from './ledColor.ts';
@@ -110,7 +110,6 @@ function colorsOf(raw: readonly unknown[], perMeter: number): RGB[] {
 
 /** SettingRow draws one row's control. */
 export function SettingRow({ row, values, schema, perMeter, palettes, travels, reading, underneath = null, zero, onSet, onOpen, ...gate }: Omit<SettingsColumnProps, 'sections' | 'errors'> & { row: Row }) {
-  const [unit, setUnit] = useState<Unit>('m');
   const v = read(row, values, schema, perMeter);
   const set = (value: unknown, end: boolean) => onSet?.({ [row.key]: value }, end);
   const open = () => onOpen?.(row);
@@ -192,89 +191,136 @@ export function SettingRow({ row, values, schema, perMeter, palettes, travels, r
       const pct = v.kind === 'number' ? Math.round(v.value * 100) : 100;
       return <BrightnessStrip label={row.label} heading={row.label} size="big" value={pct} onChange={(n) => set(n / 100, false)} onChangeEnd={(n) => set(n / 100, true)} {...g} />;
     }
-    case 'length': {
-      const l = v.kind === 'length' ? v.value : { meters: 0, px: false, measure: '' as const };
-      const r = lengthScale(row, l.meters);
-      return (
-        <div className={styles.stack}>
-          <Length
-            label={row.label}
-            meters={l.meters}
-            min={r.min}
-            max={r.max}
-            perMeter={perMeter}
-            unit={unit}
-            onUnit={setUnit}
-            onChange={(m) => set(writeLength(m, perMeter, l), true)}
-            {...g}
-          />
-          {row.says && <p className={cx(text.m, styles.says)}>{row.says}</p>}
-        </div>
-      );
-    }
-    case 'speed': {
-      const mps = v.kind === 'number' ? v.value : 0;
-      const r = speedScale(mps);
-      const words = (x: number) => (x === 0 ? 'Stopped' : `${Math.abs(Math.round(x * 100) / 100)} m/s ${x < 0 ? DIRECTIONS[0] : DIRECTIONS[1]}`);
-      return (
-        <Slider
-          label={row.label}
-          signed
-          value={mps}
-          min={-r.max}
-          max={r.max}
-          step={r.step}
-          valueText={words(mps)}
-          spoken={spokenSpeed(Math.round(mps * 100) / 100, ['backward', 'forward'])}
-          ends={['Backward', 'Stopped', 'Forward']}
-          onChange={(x) => set(writeSpeed(x), false)}
-          onChangeEnd={(x) => set(writeSpeed(x), true)}
-          {...g}
-        />
-      );
-    }
-    case 'slider': {
-      const raw = v.kind === 'number' ? v.value : 0;
-      const unset = v.kind === 'number' && v.unset === true;
-      const shown = row.measure === 'fraction' ? raw * 100 : raw;
-      const sc = scale(row, shown);
-      const write = (x: number): unknown => {
-        switch (row.measure) {
-          case 'duration':
-            return writeDuration(x);
-          case 'rate':
-            return writeRate(x);
-          case 'density':
-            return writeDensity(x);
-          case 'fraction':
-            return Math.round(x) / 100;
-          case 'int':
-            return Math.round(x);
-          default:
-            return x;
-        }
-      };
-      const words = unset ? 'As the site sets it' : sc.words(shown);
-      return (
-        <div className={styles.stack}>
-          <Slider
-            label={row.label}
-            value={Math.min(sc.max, Math.max(sc.min, shown))}
-            min={sc.min}
-            max={sc.max}
-            step={sc.step}
-            valueText={words}
-            spoken={unset ? words : sc.spoken?.(shown)}
-            onChange={(x) => set(write(x), false)}
-            onChangeEnd={(x) => set(write(x), true)}
-            {...g}
-          />
-          {row.says && <p className={cx(text.m, styles.says)}>{row.says}</p>}
-        </div>
-      );
-    }
+    case 'length':
+      return <LengthRow row={row} v={v} perMeter={perMeter} set={set} release={releaseOnly(row, schema)} g={g} />;
+    case 'speed':
+      return <SpeedRow row={row} v={v} set={set} release={releaseOnly(row, schema)} g={g} />;
+    case 'slider':
+      return <NumberRow row={row} v={v} set={set} release={releaseOnly(row, schema)} g={g} />;
   }
   return null;
+}
+
+type Bounds = { min: number; max: number };
+type RowProps = { row: Row; v: ReturnType<typeof read>; set: (value: unknown, end: boolean) => void; release: boolean; g: Gated };
+
+/**
+ * useGesture holds a slider's scale for the length of a gesture (steady,
+ * review 1, M1) and, for a setting that goes only on release, the value
+ * being dragged, shown here and sent when the drag ends (M7). `move` and
+ * `end` are what the slider calls; `value` is what it shows.
+ */
+function useGesture(fresh: Bounds, value: number, release: boolean, send: (x: number, end: boolean) => void) {
+  const held = useRef<Bounds | null>(null);
+  const active = useRef(false);
+  const [dragged, setDragged] = useState<number | null>(null);
+  held.current = steady(held.current, fresh, value, active.current);
+  return {
+    bounds: held.current,
+    value: dragged ?? value,
+    move: (x: number) => {
+      active.current = true;
+      if (release) setDragged(x);
+      else send(x, false);
+    },
+    end: (x: number) => {
+      active.current = false;
+      setDragged(null);
+      send(x, true);
+    },
+  };
+}
+
+function LengthRow({ row, v, perMeter, set, release, g }: RowProps & { perMeter: number }) {
+  const [unit, setUnit] = useState<Unit>('m');
+  const l = v.kind === 'length' ? v.value : { meters: 0, px: false, measure: '' as const };
+  const gesture = useGesture(lengthScale(row, l.meters), l.meters, release, (m, end) => set(writeLength(m, perMeter, l), end));
+  return (
+    <div className={styles.stack}>
+      <Length
+        label={row.label}
+        meters={gesture.value}
+        min={gesture.bounds.min}
+        max={gesture.bounds.max}
+        perMeter={perMeter}
+        unit={unit}
+        onUnit={setUnit}
+        onChange={gesture.move}
+        onChangeEnd={gesture.end}
+        {...g}
+      />
+      {row.says && <p className={cx(text.m, styles.says)}>{row.says}</p>}
+    </div>
+  );
+}
+
+function SpeedRow({ row, v, set, release, g }: RowProps) {
+  const mps = v.kind === 'number' ? v.value : 0;
+  const r = speedScale(mps);
+  const gesture = useGesture({ min: -r.max, max: r.max }, mps, release, (x, end) => set(writeSpeed(x), end));
+  const step = gesture.bounds.max <= 2 ? 0.01 : gesture.bounds.max <= 20 ? 0.1 : 1;
+  const shown = gesture.value;
+  const words = (x: number) => (x === 0 ? 'Stopped' : `${Math.abs(Math.round(x * 100) / 100)} m/s ${x < 0 ? DIRECTIONS[0] : DIRECTIONS[1]}`);
+  return (
+    <Slider
+      label={row.label}
+      signed
+      value={Math.min(gesture.bounds.max, Math.max(gesture.bounds.min, shown))}
+      min={gesture.bounds.min}
+      max={gesture.bounds.max}
+      step={step}
+      valueText={words(shown)}
+      spoken={spokenSpeed(Math.round(shown * 100) / 100, ['backward', 'forward'])}
+      ends={['Backward', 'Stopped', 'Forward']}
+      onChange={gesture.move}
+      onChangeEnd={gesture.end}
+      {...g}
+    />
+  );
+}
+
+function NumberRow({ row, v, set, release, g }: RowProps) {
+  const raw = v.kind === 'number' ? v.value : 0;
+  const unset = v.kind === 'number' && v.unset === true;
+  const value = row.measure === 'fraction' ? raw * 100 : raw;
+  const sc = scale(row, value);
+  const write = (x: number): unknown => {
+    switch (row.measure) {
+      case 'duration':
+        return writeDuration(x);
+      case 'rate':
+        return writeRate(x);
+      case 'density':
+        return writeDensity(x);
+      case 'fraction':
+        return Math.round(x) / 100;
+      case 'int':
+        return Math.round(x);
+      default:
+        return x;
+    }
+  };
+  const gesture = useGesture({ min: sc.min, max: sc.max }, value, release, (x, end) => set(write(x), end));
+  const { min, max } = gesture.bounds;
+  const shown = gesture.value;
+  const words = unset && shown === value ? 'As the site sets it' : sc.words(shown);
+  return (
+    <div className={styles.stack}>
+      <Slider
+        label={row.label}
+        value={Math.min(max, Math.max(min, shown))}
+        min={min}
+        max={max}
+        step={max - min <= 2 ? Math.min(sc.step, 0.01) : sc.step}
+        valueText={words}
+        spoken={unset && shown === value ? words : (sc.spoken?.(shown) ?? words)}
+        onChange={gesture.move}
+        onChangeEnd={gesture.end}
+        {...g}
+      />
+      {row.says && <p className={cx(text.m, styles.says)}>{row.says}</p>}
+    </div>
+  );
 }
 
 /** A list of parts with their own settings (a firework's centers): each part's settings in turn, generated the same way. */

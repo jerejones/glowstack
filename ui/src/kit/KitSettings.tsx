@@ -69,7 +69,7 @@ export function ColorKinds() {
     <Section id="kit-color" title="Color and palette" intro="The swatches, the wheel behind them and warm white, with the color in words. Around the wheel is the hue; toward the middle is paler. It is one stop for the keyboard: left and right go around, up and down go out and in. A palette list puts favorites first; its stars are beside the rows, not in them.">
       <div className={s.example}>
         <h3 className={s.name}>Color</h3>
-        <ColorEditor value={color} onChange={setColor} strip={<ColorStrip value={color} />} />
+        <ColorEditor value={color} onChange={setColor} strip={<ColorStrip value={color} />} changesLights />
       </div>
       <States
         name="The wheel"
@@ -90,6 +90,7 @@ export function ColorKinds() {
           palettes={PALETTES}
           value={palette}
           favorites={favorites}
+          changesLights
           onChange={setPalette}
           onFavorite={(id, on) => {
             const next = new Set(favorites);
@@ -129,7 +130,7 @@ export function BandKinds() {
   return (
     <Section id="kit-bands" title="Bands" intro="One repeat as a strip. Only the band being edited shows its two handles, and each handle's 44 px box reaches away from the band. A tap chooses a band; a tap on the chosen band opens its color; dragging its middle moves it. The rows below do everything the strip does, by pressing.">
       <div className={s.example}>
-        <Bands bands={bands} perMeter={60} onChange={(b) => setBands(b)} onRecolor={setRecolor} />
+        <Bands bands={bands} perMeter={60} onChange={(b) => setBands(b)} onRecolor={setRecolor} changesLights />
       </div>
       {recolor !== null && bands[recolor] && (
         <Sheet title="Color" onClose={() => setRecolor(null)}>
@@ -179,14 +180,14 @@ export function OtherKinds() {
     <Section id="kit-other-kinds" title="Angle, durations, rates, numbers, one of several" intro="An angle is a dial, with what 0° points at; tapping its number types it. A duration, a rate or a density is a slider with the unit spelled out. One of up to four is segments; more than four is a row that opens the list.">
       <div className={s.example}>
         <h3 className={s.name}>Direction</h3>
-        <Dial label="Direction" value={angle} zero="0° points at the shed" onChange={setAngle} />
-        <Slider label="Fades in over" valueText={seconds(life)} value={life} min={0} max={30} step={0.1} onChange={setLife} />
-        <Slider label="Sparkles" valueText={`${rate} per meter, each second`} value={rate} min={0} max={30} step={1} onChange={setRate} />
-        <Slider label="Glow inside" valueText={`${glow}%`} spoken={`${glow} percent`} value={glow} min={0} max={100} onChange={setGlow} />
-        <Slider label="Comets" valueText={String(count)} value={count} min={0} max={10} onChange={setCount} />
-        <Switch label="Bounces at the ends" on={bounce} onChange={setBounce} />
+        <Dial label="Direction" value={angle} zero="0° points at the shed" onChange={setAngle} changesLights />
+        <Slider label="Fades in over" valueText={seconds(life)} value={life} min={0} max={30} step={0.1} onChange={setLife} changesLights />
+        <Slider label="Sparkles" valueText={`${rate} per meter, each second`} value={rate} min={0} max={30} step={1} onChange={setRate} changesLights />
+        <Slider label="Glow inside" valueText={`${glow}%`} spoken={`${glow} percent`} value={glow} min={0} max={100} onChange={setGlow} changesLights />
+        <Slider label="Comets" valueText={String(count)} value={count} min={0} max={10} onChange={setCount} changesLights />
+        <Switch label="Bounces at the ends" on={bounce} onChange={setBounce} changesLights />
         <p className={text.h}>Edges</p>
-        <Choice label="Edges" options={[{ id: 'hard', label: 'Hard' }, { id: 'soft', label: 'Soft' }]} value={edge} onChange={setEdge} />
+        <Choice label="Edges" options={[{ id: 'hard', label: 'Hard' }, { id: 'soft', label: 'Soft' }]} value={edge} onChange={setEdge} changesLights />
         <ListRow name="Kind" value={MODES.find((m) => m.id === mode)?.name} onPress={() => setListOpen(true)} />
       </div>
       {listOpen && (
@@ -226,7 +227,7 @@ export function SeeThroughKinds() {
   return (
     <Section id="kit-see-through" title="See-through" intro="How a look combines with what is underneath: the only control for it. Off covers what is underneath for every pattern. Under the list, for every choice but Off, one slider sets how strongly this look is applied.">
       <div className={s.example}>
-        <SeeThrough blend={w.blend} opacity={w.opacity} reading={{ leavesGaps: true }} onChange={(x) => setW(x)} />
+        <SeeThrough blend={w.blend} opacity={w.opacity} reading={{ leavesGaps: true }} onChange={(x) => setW(x)} changesLights />
         <p className={text.m} data-testid="see-through-written">
           Writes blend {w.blend}, opacity {w.opacity}
         </p>
@@ -255,7 +256,8 @@ export function GeneratedSettings() {
     loadSite().then(setSite, () => setFailed(true));
   }, []);
   const patterns = site?.patterns ?? [];
-  const p = patterns.find((x) => x.id === pattern);
+  // Chase until another is chosen: it has most kinds (lengths, a speed, colors, a number, a switch).
+  const p = patterns.find((x) => x.id === (pattern || 'chase')) ?? (pattern ? undefined : patterns[0]);
   const schema: Setting[] = useMemo(() => [...(p?.settings ?? []), ...(site?.common_settings ?? [])], [p, site]);
   const secs = useMemo(() => (p && site ? sections(p.name, p.settings ?? [], site.common_settings ?? []) : []), [p, site]);
   const set = (v: Record<string, unknown>) => setValues((old) => ({ ...old, ...v }));
@@ -281,7 +283,7 @@ export function GeneratedSettings() {
             reading={() => ({ leavesGaps: null })}
             underneath="Hearth glow"
             zero="0° points at the shed"
-            changesLights={false}
+            changesLights
             onSet={set}
             onOpen={setOpened}
           />

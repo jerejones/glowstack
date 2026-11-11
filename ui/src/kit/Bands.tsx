@@ -15,7 +15,9 @@
 //               A handle is a slider for the keyboard: the arrows move its
 //               edge a light at a time. A tap on a band chooses it; a tap
 //               on the chosen band opens its color; dragging the chosen
-//               band's middle moves it past its neighbors. A dark band is
+//               band's middle moves it past its neighbors. A finger that
+//               starts up or down scrolls and changes nothing; the browser
+//               decides (usePointerDrag; review 1, M2). A dark band is
 //               the gray dots of a light with nothing on. Disabled or last
 //               known: gray, no frame, no handles.
 //   BandRows    the list in words, with the open row's stepper, Change
@@ -26,7 +28,8 @@
 // With `widths` off it is a list of colors with no widths: the same screen
 // without the stepper or the handles, each color drawn the same width.
 
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { usePointerDrag, type Point } from './usePointerDrag.ts';
 import { Button as AriaButton } from 'react-aria-components';
 import { Button, ButtonRow } from './Button.tsx';
 import { Icon } from './Icon.tsx';
@@ -78,7 +81,7 @@ interface StripProps extends Gated {
 
 export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, onChange, demo, ...gate }: StripProps) {
   const { isDisabled, reason, report } = useGated(gate);
-  const box = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement | null>(null);
   const n = bands.length;
   const sum = widths ? total(bands) : n;
   const w = (b: Band) => (widths ? b.width : 1);
@@ -90,65 +93,76 @@ export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, onC
     acc += w(b);
   }
   const perLight = () => (box.current?.getBoundingClientRect().width ?? 1) / sum;
-
-  // A drag: a handle (its edge) or the chosen band's middle (its place).
-  const drag = useRef<{ kind: 'edge' | 'band'; side?: 'left' | 'right'; x: number; start: Band[]; i: number; moved: boolean; id: number } | null>(null);
-
-  const handleDown = (side: 'left' | 'right') => (e: PointerEvent<HTMLSpanElement>) => {
-    if (isDisabled || chosen === null || e.button !== 0) return;
-    e.stopPropagation();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = { kind: 'edge', side, x: e.clientX, start: [...bands], i: chosen, moved: false, id: e.pointerId };
-  };
-  const bandDown = (i: number) => (e: PointerEvent<HTMLSpanElement>) => {
-    if (isDisabled || e.button !== 0) return;
-    drag.current = { kind: 'band', x: e.clientX, start: [...bands], i, moved: false, id: e.pointerId };
-  };
-  const moveAt = (e: PointerEvent, end: boolean) => {
-    const d = drag.current;
-    if (!d || d.id !== e.pointerId) return;
-    const dx = e.clientX - d.x;
-    if (!d.moved && Math.abs(dx) < 6) return;
-    if (d.kind === 'band' && d.i !== chosen) return; // only the chosen band is dragged; another is a tap
-    if (!d.moved && d.kind === 'band') (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
-    d.moved = true;
-    if (d.kind === 'edge') {
-      // A move to the right grows the band on the edge's left, whichever side of the chosen band the edge is.
-      report(onChange)(moveEdge(d.start, d.i, d.side as 'left' | 'right', Math.round(dx / perLight())), d.i, end);
-      return;
-    }
-    // The chosen band's middle: it goes to the place under the pointer.
+  const fractionAt = (x: number) => {
     const r = box.current!.getBoundingClientRect();
-    const at = (e.clientX - r.left) / r.width;
+    return (x - r.left) / r.width;
+  };
+  const bandAt = (x: number) => {
+    const f = fractionAt(x);
+    let i = 0;
+    while (i + 1 < n && (starts[i + 1] as number) <= f) i++;
+    return i;
+  };
+  const c = chosen !== null && !isDisabled ? chosen : null;
+
+  // A gesture's start: the bands as they were, where the pointer began, the band it moves.
+  const start = useRef<{ bands: Band[]; x: number; i: number } | null>(null);
+
+  // The bands: a tap chooses a band, or opens the color of the one chosen;
+  // a sideways drag of the chosen band moves it past its neighbors. A
+  // finger that starts up or down scrolls (usePointerDrag).
+  const strip = usePointerDrag({
+    disabled: isDisabled,
+    onTap: (p) => {
+      const i = bandAt(p.x);
+      if (i === chosen) report(onOpen)(i);
+      else report(onChoose)(i);
+    },
+    onStart: (p) => {
+      const i = bandAt(p.x);
+      start.current = i === chosen ? { bands: [...bands], x: p.x, i } : null;
+    },
+    onMove: (p) => {
+      const d = start.current;
+      if (d) report(onChange)(...placed(d, p.x), false);
+    },
+    onEnd: (p) => {
+      const d = start.current;
+      start.current = null;
+      if (d) report(onChange)(...placed(d, p.x), true);
+    },
+  });
+  /** placed gives the bands with the dragged one where the pointer is now, and its new place. */
+  const placed = (d: { bands: Band[]; i: number }, x: number): [Band[], number] => {
+    const at = fractionAt(x);
     let to = 0;
     let a = 0;
-    const others = d.start.filter((_, j) => j !== d.i);
-    for (const b of others) {
-      const mid = (a + w(b) / 2) / sum;
-      if (at > mid) to++;
+    for (const b of d.bands.filter((_, j) => j !== d.i)) {
+      if (at > (a + w(b) / 2) / sum) to++;
       a += w(b);
     }
-    const next = moveTo(d.start, d.i, to);
-    report(onChange)(next.bands, next.at, end);
+    const next = moveTo(d.bands, d.i, to);
+    return [next.bands, next.at];
   };
-  const up = (i: number | null) => (e: PointerEvent) => {
-    const d = drag.current;
-    if (!d || d.id !== e.pointerId) return;
-    drag.current = null;
-    if (d.moved) {
-      moveAt(e, true);
-      drag.current = null;
-      return;
-    }
-    if (d.kind !== 'band' || i === null) return;
-    if (i === chosen) report(onOpen)(i);
-    else report(onChoose)(i);
-  };
-  const cancel = () => {
-    const d = drag.current;
-    drag.current = null;
-    if (d?.moved) report(onChange)(d.start, d.i, true);
-  };
+
+  // A handle moves the edge on its side of the chosen band, by whole lights.
+  const handle = (side: 'left' | 'right') => ({
+    disabled: isDisabled,
+    onStart: (p: Point) => {
+      start.current = chosen === null ? null : { bands: [...bands], x: p.x, i: chosen };
+    },
+    onMove: (p: Point) => {
+      const d = start.current;
+      if (d) report(onChange)(moveEdge(d.bands, d.i, side, Math.round((p.x - d.x) / perLight())), d.i, false);
+    },
+    onEnd: (p: Point) => {
+      const d = start.current;
+      start.current = null;
+      if (d) report(onChange)(moveEdge(d.bands, d.i, side, Math.round((p.x - d.x) / perLight())), d.i, true);
+    },
+  });
+  const left = usePointerDrag(handle('left'));
+  const right = usePointerDrag(handle('right'));
 
   const key = (side: 'left' | 'right') => (e: KeyboardEvent) => {
     if (chosen === null) return;
@@ -159,38 +173,40 @@ export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, onC
     report(onChange)(moveEdge(bands, chosen, side, delta), chosen, true);
   };
 
-  const c = chosen !== null && !isDisabled ? chosen : null;
   const cb = c !== null ? bands[c] : undefined;
   return (
     <Reasoned reason={reason} disabled={isDisabled} block>
       {(describedBy) => (
-        <div ref={box} className={cx(styles.strip, isDisabled && styles.off)} onPointerCancel={cancel} {...demoAttrs(demo)}>
-          <div className={styles.bands} aria-hidden="true">
+        <div ref={box} className={cx(styles.strip, isDisabled && styles.off)} {...demoAttrs(demo)}>
+          <div
+            ref={strip.ref}
+            className={styles.bands}
+            aria-hidden="true"
+            onPointerDown={strip.onPointerDown}
+            onPointerMove={strip.onPointerMove}
+            onPointerUp={strip.onPointerUp}
+            onPointerCancel={strip.onPointerCancel}
+          >
             {bands.map((b, i) => {
               const rgb = isDisabled ? null : shown(b.color);
-              return (
-                <span
-                  key={i}
-                  className={cx(styles.band, !rgb && styles.dark, i === c && styles.chosen)}
-                  style={vars({ '--grow': w(b), ...(rgb ? { '--c': cssColor(...rgb) } : {}) })}
-                  onPointerDown={bandDown(i)}
-                  onPointerMove={(e) => moveAt(e, false)}
-                  onPointerUp={up(i)}
-                  data-band={i}
-                />
-              );
+              return <span key={i} className={cx(styles.band, !rgb && styles.dark, i === c && styles.chosen)} style={vars({ '--grow': w(b), ...(rgb ? { '--c': cssColor(...rgb) } : {}) })} data-band={i} />;
             })}
           </div>
-          {c !== null && cb && widths && n > 1 &&
+          {c !== null &&
+            cb &&
+            widths &&
+            n > 1 &&
             (['left', 'right'] as const).map((side) => {
               const at = side === 'left' ? (starts[c] as number) : (starts[c] as number) + cb.width / sum;
               // Its box reaches away from the band, unless that would leave the strip.
               const outward = side === 'left' ? c !== 0 : c !== n - 1;
               const reach = side === 'left' ? (outward ? 'before' : 'after') : outward ? 'after' : 'before';
               const neighbor = bands[side === 'left' ? (c - 1 + n) % n : (c + 1) % n] as Band;
+              const d = side === 'left' ? left : right;
               return (
                 <span
                   key={side}
+                  ref={d.ref}
                   role="slider"
                   tabIndex={0}
                   className={cx(styles.handle, styles[reach])}
@@ -202,10 +218,10 @@ export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, onC
                   aria-valuetext={`${lightsWords(cb.width)}; ${bandName(neighbor.color)} beside it, ${lightsWords(neighbor.width)}`}
                   aria-orientation="horizontal"
                   onKeyDown={key(side)}
-                  onPointerDown={handleDown(side)}
-                  onPointerMove={(e) => moveAt(e, false)}
-                  onPointerUp={up(null)}
-                  onLostPointerCapture={() => (drag.current = null)}
+                  onPointerDown={d.onPointerDown}
+                  onPointerMove={d.onPointerMove}
+                  onPointerUp={d.onPointerUp}
+                  onPointerCancel={d.onPointerCancel}
                   {...defined({ 'aria-describedby': describedBy })}
                   {...demoAttrs(side === 'right' ? demo : undefined)}
                 >

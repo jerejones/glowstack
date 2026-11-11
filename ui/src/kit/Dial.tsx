@@ -8,15 +8,17 @@
 //
 // Its thumb is the stop for the keyboard: the arrows step by 1°, Page Up
 // and Down by 15°, Home goes to 0°. A finger cannot set one degree on it,
-// so tapping the number types it (the stepper's NumberEditor). A pointer on
-// the dial turns it to the pointer; the dial has touch-action: none, so a
-// finger on it turns it and never scrolls the screen. The focus ring is on
+// so tapping the number types it (the stepper's NumberEditor). A tap on
+// the dial turns it to the tap; a finger that starts sideways, or a mouse,
+// turns it as it moves; a finger that starts up or down scrolls the
+// screen and turns nothing (usePointerDrag; review 1, M2). The focus ring is on
 // the thumb, 3 px out from its drawn circle.
 //
 // Disabled, the thumb goes flat and the number steps down; last known
 // (the link lost) is the same, with the gate's reason.
 
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { usePointerDrag, type Point } from './usePointerDrag.ts';
 import { Button as AriaButton } from 'react-aria-components';
 import { NumberEditor } from './Settings.tsx';
 import { defined, demoAttrs, Reasoned, useGated, type Demo, type Gated } from './control.tsx';
@@ -58,27 +60,33 @@ export function Dial({ label, value, onChange, onChangeEnd, zero, demo, ...gate 
   }, [typing]);
   const deg = wrap(value);
 
-  const at = (e: PointerEvent) => {
+  const at = (p: Point) => {
     const r = face.current!.getBoundingClientRect();
-    return angleAt(e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2);
+    return angleAt(p.x - r.left - r.width / 2, p.y - r.top - r.height / 2);
   };
-  const down = (e: PointerEvent<HTMLDivElement>) => {
-    if (isDisabled || e.button !== 0) return;
-    if ((e.target as Element).closest('button')) return; // the number types it
-    e.currentTarget.setPointerCapture(e.pointerId);
-    setDragging(true);
-    report(onChange)(at(e));
-  };
-  const move = (e: PointerEvent<HTMLDivElement>) => {
-    if (dragging) report(onChange)(at(e));
-  };
-  const up = (e: PointerEvent<HTMLDivElement>) => {
-    if (!dragging) return;
-    setDragging(false);
-    const a = at(e);
-    report(onChange)(a);
-    report(onChangeEnd)(a);
-  };
+  // The browser decides a touch (usePointerDrag): a finger that starts up or
+  // down scrolls and turns nothing; a tap turns the dial to it; a finger
+  // that starts sideways, or a mouse, turns it as it goes.
+  const drag = usePointerDrag({
+    disabled: isDisabled,
+    onStart: (p) => {
+      setDragging(true);
+      report(onChange)(at(p));
+    },
+    onMove: (p) => report(onChange)(at(p)),
+    onEnd: (p) => {
+      setDragging(false);
+      const a = at(p);
+      report(onChange)(a);
+      report(onChangeEnd)(a);
+    },
+    onTap: (p) => {
+      const a = at(p);
+      report(onChange)(a);
+      report(onChangeEnd)(a);
+    },
+  });
+
   const key = (e: KeyboardEvent) => {
     const step = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 15, PageDown: -15 }[e.key];
     const next = e.key === 'Home' ? 0 : step !== undefined ? wrap(deg + step) : null;
@@ -116,13 +124,25 @@ export function Dial({ label, value, onChange, onChangeEnd, zero, demo, ...gate 
       {(describedBy) => (
         <div className={cx(styles.field, isDisabled && styles.off)}>
           <div
-            ref={face}
+            ref={(node) => {
+              face.current = node;
+              drag.ref(node);
+            }}
             className={styles.dial}
             style={vars({ '--x': Math.sin(rad), '--y': -Math.cos(rad), '--deg': `${deg}deg` })}
-            onPointerDown={down}
-            onPointerMove={move}
-            onPointerUp={up}
-            onPointerCancel={() => setDragging(false)}
+            onPointerDown={(e) => {
+              if ((e.target as Element).closest('button')) return; // the number types it
+              drag.onPointerDown(e);
+            }}
+            onPointerMove={drag.onPointerMove}
+            onPointerUp={(e) => {
+              drag.onPointerUp(e);
+              setDragging(false);
+            }}
+            onPointerCancel={(e) => {
+              drag.onPointerCancel(e);
+              setDragging(false);
+            }}
           >
             <svg className={styles.face} viewBox="0 0 100 100" aria-hidden="true">
               <circle className={styles.ring} cx="50" cy="50" r="45" />

@@ -12,15 +12,18 @@
 // spoken as the color's name ("Red, a little pale"). The focus ring is on
 // the thumb, 3 px out from its drawn circle.
 //
-// A pointer picks the color under it and drags it. The disc has
-// touch-action: none, so a finger on the wheel picks a color and never
-// scrolls the sheet; a finger anywhere else on the sheet scrolls it.
+// A pointer picks the color under it and drags it, by F6.5's rule for a
+// touch (usePointerDrag): a tap picks, a finger that starts sideways drags,
+// and a finger that starts up or down scrolls the sheet and changes
+// nothing (review 1, M2). Up and down on the wheel are the keys' and the
+// mouse's, or a drag begun sideways.
 //
 // Lazy: the phone's first load never carries it (ColorEditor imports it
 // with lazy()). Disabled or last known, its dots are the gray of a light
 // with nothing on, and the thumb goes flat.
 
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { usePointerDrag, type Point } from './usePointerDrag.ts';
 import { colorName, fromWheel, type RGB, type WheelPoint } from './ledColor.ts';
 import { defined, demoAttrs, Reasoned, useGated, type Demo, type Gated } from './control.tsx';
 import { cssColor } from '../styles/color.ts';
@@ -104,32 +107,27 @@ export function Wheel({ value, onChange, onChangeEnd, size = 264, demo, ...gate 
     if (end) report(onChangeEnd)(p, c);
   };
 
-  const at = (e: PointerEvent): WheelPoint => {
+  const at = (p: Point): WheelPoint => {
     const box = disc.current!.getBoundingClientRect();
     const half = box.width / 2;
-    return pointAt((e.clientX - box.left - half) / half, (e.clientY - box.top - half) / half);
+    return pointAt((p.x - box.left - half) / half, (p.y - box.top - half) / half);
   };
-
-  const down = (e: PointerEvent<HTMLDivElement>) => {
-    if (isDisabled || e.button !== 0) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    setDragging(true);
-    set(at(e), false);
-  };
-  const move = (e: PointerEvent<HTMLDivElement>) => {
-    if (!dragging) return;
-    set(at(e), false);
-  };
-  const up = (e: PointerEvent<HTMLDivElement>) => {
-    if (!dragging) return;
-    setDragging(false);
-    set(at(e), true);
-  };
-  const cancel = () => {
-    if (!dragging) return;
-    setDragging(false);
-    report(onChangeEnd)(latest.current, fromWheel(latest.current));
-  };
+  // The browser decides a touch (usePointerDrag): a finger that starts up or
+  // down scrolls the sheet and changes nothing; a tap picks the color under
+  // it; a finger that starts sideways, or a mouse, drags the thumb.
+  const drag = usePointerDrag({
+    disabled: isDisabled,
+    onStart: (p) => {
+      setDragging(true);
+      set(at(p), false);
+    },
+    onMove: (p) => set(at(p), false),
+    onEnd: (p) => {
+      setDragging(false);
+      set(at(p), true);
+    },
+    onTap: (p) => set(at(p), true),
+  });
 
   const key = (e: KeyboardEvent) => {
     const v = latest.current;
@@ -174,14 +172,22 @@ export function Wheel({ value, onChange, onChangeEnd, size = 264, demo, ...gate 
     <Reasoned reason={reason} disabled={isDisabled}>
       {(describedBy) => (
         <div
-          ref={disc}
+          ref={(node) => {
+            disc.current = node;
+            drag.ref(node);
+          }}
           className={cx(styles.disc, isDisabled && styles.off)}
           style={vars({ '--size': `${size}px`, '--x': tx, '--y': ty, '--c': cssColor(...rgb) })}
-          onPointerDown={down}
-          onPointerMove={move}
-          onPointerUp={up}
-          onPointerCancel={cancel}
-          onLostPointerCapture={cancel}
+          onPointerDown={drag.onPointerDown}
+          onPointerMove={drag.onPointerMove}
+          onPointerUp={(e) => {
+            drag.onPointerUp(e);
+            setDragging(false);
+          }}
+          onPointerCancel={(e) => {
+            drag.onPointerCancel(e);
+            setDragging(false);
+          }}
         >
           <canvas ref={canvas} className={styles.dots} aria-hidden="true" />
           <div

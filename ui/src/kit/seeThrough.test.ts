@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { amount, choose, LEAST, rowOf, rowWords, ROWS } from './seeThrough.ts';
+import { amount, choose, LEAST, reconcile, rowOf, rowWords, ROWS } from './seeThrough.ts';
 
 test('the five rows, in the design order and words', () => {
   assert.deepEqual(ROWS.map((r) => r.name), ['Off', 'Mixes with it', 'Adds its light', 'Keeps the brighter', 'Tints it']);
@@ -51,4 +51,18 @@ test('the slider: this look, from 5% to 100%', () => {
 test("the row's words", () => {
   assert.deepEqual(rowWords('off', 'Hearth glow'), { value: 'Off', sub: null });
   assert.deepEqual(rowWords('over', 'Hearth glow'), { value: 'On', sub: 'Hearth glow shows through it' });
+});
+
+// Review 1, M5: the row chosen stays the person's only while the house
+// agrees with it. A blend changed from elsewhere, or a choice refused,
+// moves the row to what the house has.
+test('the chosen row follows the house when the house disagrees with it', () => {
+  const solid = { leavesGaps: false };
+  assert.equal(reconcile('over', 'over', 1, solid), 'over', 'Mixes with it dragged to 100% stays chosen');
+  assert.equal(reconcile('over', 'over', 0.4, solid), 'over');
+  assert.equal(reconcile('off', 'replace', 1, solid), 'off');
+  assert.equal(reconcile('off', 'over', 1, solid), 'off', 'over at full strength over every light is Off, as the house reads it');
+  assert.equal(reconcile('over', 'add', 0.7, solid), 'add', 'another screen chose Adds its light');
+  assert.equal(reconcile('add', 'over', 0.5, solid), 'over', 'a choice of Adds its light that was refused: the house still mixes');
+  assert.equal(reconcile('max', 'replace', 1, solid), 'off');
 });

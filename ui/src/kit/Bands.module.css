@@ -95,7 +95,7 @@
   z-index: 1;
   border-radius: var(--radius-14);
   cursor: ew-resize;
-  touch-action: none;
+  touch-action: pan-y; /* the browser decides a touch: up and down scroll (usePointerDrag) */
   outline: none;
 }
 

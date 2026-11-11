@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Setting } from '../api/types.gen.ts';
-import { covered, humanize, labelFor, lengthScale, read, rowFor, scale, sections, speedScale, steady } from './settings.ts';
+import { covered, humanize, labelFor, lengthScale, read, releaseOnly, rowFor, scale, sections, speedScale, steady } from './settings.ts';
 
 // The settings every look has, and three patterns, as the large fictional
 // site's document gives them. e2e/settings.test.mjs walks the whole catalog
@@ -149,4 +149,16 @@ test('a drag held still near the end of a slider does not run away', () => {
   // Between gestures, a value set elsewhere outside the bounds brings new ones, still within the setting's.
   assert.deepEqual(steady({ min: -1, max: 1 }, { min: -10, max: 10 }, 4, false), { min: -10, max: 10 });
   assert.equal(speedScale(4000).max, 250, 'a speed is never offered past what the engine keeps continuous');
+});
+
+test('the settings that go to the house only when a drag ends: a sparkle decay and a burst rate', () => {
+  const sparkle: Setting[] = [{ name: 'density', type: 'density' }, { name: 'decay', type: 'duration' }, { name: 'lifetime', type: 'duration' }];
+  const burst: Setting[] = [{ name: 'rate', type: 'rate' }, { name: 'life', type: 'duration' }, { name: 'speed', type: 'speed' }];
+  const glitter: Setting[] = [{ name: 'sparkle.density', type: 'density' }, { name: 'sparkle.decay', type: 'duration' }, { name: 'gradient.speed', type: 'speed' }];
+  const show: Setting[] = [{ name: 'rate', type: 'number' }, { name: 'length', type: 'duration' }];
+  const only = (list: Setting[]) => sections('A', list, []).flatMap((s) => s.rows).filter((r) => releaseOnly(r, list)).map((r) => r.key);
+  assert.deepEqual(only(sparkle), ['decay']);
+  assert.deepEqual(only(burst), ['rate']);
+  assert.deepEqual(only(glitter), ['sparkle.decay']);
+  assert.deepEqual(only(show), []);
 });

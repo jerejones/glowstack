@@ -388,3 +388,210 @@ test('one undo takes back the whole settings visit, across More settings and the
     await page.close();
   }
 });
+
+/** changes lists the settings each look.change a page sends, as it sends them. */
+function changes(page) {
+  const out = [];
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().includes('/do/look.change')) out.push(JSON.parse(r.postData() ?? '{}').settings ?? {});
+  });
+  return out;
+}
+
+/** dragTo presses a slider's track at `from` of its width, moves to `to`, then makes `wiggles` tiny moves there; it returns the release. */
+async function dragTo(page, slider, from, to, wiggles = 0) {
+  const b = await slider.boundingBox();
+  const y = b.y + b.height / 2;
+  await page.mouse.move(b.x + b.width * from, y);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width * to, y, { steps: 6 });
+  for (let i = 0; i < wiggles; i++) {
+    await page.mouse.move(b.x + b.width * to + (i % 2 ? 0.15 : -0.15), y);
+    await page.waitForTimeout(50);
+  }
+  return () => page.mouse.up();
+}
+
+test('a slider held near its end does not run away: its scale is the gesture\'s own (review 1, M1)', { skip }, async () => {
+  await clear();
+  const { id } = await put({ effect: 'bands', target: 'porch', params: { bands: FIVE, speed: '0.1 m/s' } });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  try {
+    await page.goto(`${gs.url}/v2/look/${id}/more`);
+    const speed = page.getByRole('slider', { name: 'Speed' });
+    await speed.waitFor();
+    const release = await dragTo(page, speed, 0.5, 0.85, 12);
+    await release();
+    await page.waitForTimeout(400);
+    const v = /^(-?[\d.]+) m\/s$/.exec((await layer(id)).params.speed);
+    assert.ok(v && Math.abs(Number(v[1])) <= 1, `speed ${(await layer(id)).params.speed}: within the slider's 1 m/s`);
+  } finally {
+    await page.close();
+  }
+});
+
+test('Bursts go to the house only when the drag ends; another setting goes as it moves and its last value on release (review 1, M7)', { skip }, async () => {
+  await clear();
+  const { id } = await put({ effect: 'burst', target: 'porch', params: { rate: '0.5 /s' } });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  try {
+    const sent = changes(page);
+    await page.goto(`${gs.url}/v2/look/${id}/more`);
+    const bursts = page.getByRole('slider', { name: 'Bursts' });
+    await bursts.scrollIntoViewIfNeeded();
+    const release = await dragTo(page, bursts, 0.1, 0.6, 4);
+    await page.waitForTimeout(300);
+    assert.deepEqual(sent.filter((s) => 'rate' in s), [], 'nothing before the release');
+    await release();
+    await until(() => sent.filter((s) => 'rate' in s).length === 1, 'one change, on release');
+    await until(async () => (await layer(id)).params.rate === sent.find((s) => 'rate' in s).rate, 'and the house has it');
+    // An anchored setting (Speed) goes as it moves, and its last value on release.
+    const speed = page.getByRole('slider', { name: 'Speed' });
+    await speed.scrollIntoViewIfNeeded();
+    const r2 = await dragTo(page, speed, 0.5, 0.7, 0);
+    await page.waitForTimeout(300);
+    const during = sent.filter((s) => 'speed' in s).length;
+    assert.ok(during >= 1, 'speed goes as it moves');
+    await r2();
+    await page.waitForTimeout(300);
+    const last = sent.filter((s) => 'speed' in s).at(-1);
+    await until(async () => (await layer(id)).params.speed === last.speed, 'the last speed is on the house');
+  } finally {
+    await page.close();
+  }
+});
+
+test('a scroll begun on the wheel, the dial, a band handle or a band changes nothing, with a little sideways drift; a tap and a sideways drag still do (review 1, M2)', { skip }, async () => {
+  await clear();
+  const { id } = await put({ effect: 'bands', target: 'porch', params: { bands: FIVE, speed: '0.1 m/s' } });
+  const solid = (await put({ effect: 'solid', target: 'porch', params: { color: '#00ff40/1c' } })).id;
+  // A short phone, so each screen has room to scroll.
+  const ctx = await browser.newContext({ ...PHONE, viewport: { width: 390, height: 640 } });
+  const page = await ctx.newPage();
+  try {
+    const sent = changes(page);
+    const cdp = await ctx.newCDPSession(page);
+    const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+    /** swipe: a finger down at (x, y), moved by dx sideways and |dy| up or down, whichever way the page has room; it gives how far the page scrolled. */
+    const swipe = async (x, y, dx, dy) => {
+      const top = await page.evaluate(() => scrollY);
+      const room = await page.evaluate(() => document.scrollingElement.scrollHeight - innerHeight - scrollY);
+      dy = room >= top ? -Math.abs(dy) : Math.abs(dy);
+      await touch('touchStart', x, y);
+      for (let i = 1; i <= 6; i++) {
+        await touch('touchMove', x + (dx * i) / 6, y + (dy * i) / 6);
+        await page.waitForTimeout(16);
+      }
+      await touch('touchEnd');
+      await page.waitForTimeout(200);
+      return (await page.evaluate(() => scrollY)) - top;
+    };
+    const center = async (loc) => {
+      const b = await loc.boundingBox();
+      return [b.x + b.width / 2, b.y + b.height / 2];
+    };
+
+    // The wheel, on a look's Color: a scroll scrolls, and sends nothing.
+    await page.goto(`${gs.url}/v2/look/${solid}/setting?name=color`);
+    const wheel = page.getByRole('slider', { name: 'Color wheel' });
+    await wheel.waitFor();
+    await wheel.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    let [x, y] = await center(wheel);
+    assert.notEqual(await swipe(x, y + 60, 8, -96), 0, 'the page scrolled');
+    assert.deepEqual(sent, [], 'a scroll across the wheel sent nothing');
+    // a tap picks the color under it: the middle of the disc, white
+    const disc = page.locator('canvas').first();
+    await disc.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    [x, y] = await center(disc);
+    await touch('touchStart', x, y);
+    await touch('touchEnd');
+    await until(() => sent.length >= 1, 'a tap on the wheel sends its color');
+    await page.waitForTimeout(400); // its end, the same value, follows its change
+
+    // A band handle and a band, on the bands screen.
+    sent.length = 0;
+    await page.goto(`${gs.url}/v2/look/${id}/setting?name=bands`);
+    await page.locator('[data-band="2"]').tap();
+    const handle = page.getByRole('slider', { name: 'Right edge of band 3' });
+    [x, y] = await center(handle);
+    await swipe(x, y, 12, 100);
+    assert.deepEqual(sent, [], 'a scroll from a handle, drifting 12 px, sent nothing');
+    [x, y] = await center(page.locator('[data-band="2"]'));
+    await swipe(x, y, 12, 100);
+    assert.deepEqual(sent, [], 'nor from the chosen band');
+    // a sideways drag on the handle still resizes
+    [x, y] = await center(handle);
+    await swipe(x, y, 40, 2);
+    await until(() => sent.length >= 1, 'a sideways drag on a handle resizes');
+  } finally {
+    await ctx.close();
+  }
+  // The dial, on /kit: a scroll from it leaves it where it was.
+  const kit = await browser.newContext(PHONE);
+  const p2 = await kit.newPage();
+  try {
+    await p2.goto(`${gs.url}/v2/kit`);
+    const dial = p2.getByRole('slider', { name: 'Direction', exact: true });
+    await dial.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    const cdp = await kit.newCDPSession(p2);
+    const t = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+    const b = await dial.boundingBox();
+    const [x, y] = [b.x + b.width / 2, b.y + b.height / 2 + 40];
+    await t('touchStart', x, y);
+    for (let i = 1; i <= 6; i++) await t('touchMove', x + i, y - i * 16);
+    await t('touchEnd');
+    await p2.waitForTimeout(200);
+    assert.equal(await dial.getAttribute('aria-valuenow'), '40', 'the dial did not turn');
+  } finally {
+    await kit.close();
+  }
+});
+
+test('See-through follows the house: a blend changed elsewhere moves the row, and the amount then keeps it; a choice refused goes back (review 1, M5)', { skip }, async () => {
+  await clear();
+  await put({ effect: 'solid', target: 'porch', params: { color: '#ff0000' } });
+  const { id } = await put({ effect: 'solid', target: 'porch', params: { color: '#00ff00', blend: 'over', opacity: 0.5 } });
+  const page = await browser.newPage(PHONE);
+  try {
+    const sent = changes(page);
+    await page.goto(`${gs.url}/v2/look/${id}/setting?name=see-through`);
+    await page.getByRole('radio', { name: /^Mixes with it/, checked: true }).waitFor();
+    // Another source changes the blend.
+    await api('PATCH', `/api/v1/layers/${id}`, { params: { blend: 'add', opacity: 0.7 } });
+    await page.getByRole('radio', { name: /^Adds its light/, checked: true }).waitFor({ timeout: 5000 });
+    // The amount, nudged: it writes the house's blend, never the stale one.
+    await page.getByRole('slider', { name: 'This look' }).focus();
+    await page.keyboard.press('ArrowLeft');
+    await until(() => sent.some((s) => 'opacity' in s), 'the amount is sent');
+    assert.deepEqual(sent.filter((s) => 'opacity' in s).map((s) => s.blend), ['add'], 'with the blend the house has');
+    await until(async () => (await layer(id)).params.blend === 'add' && (await layer(id)).params.opacity === 0.69, 'add at 69%');
+    // A choice the house refuses: the row goes back to what the house has.
+    await page.route('**/do/look.change', (r) => r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'busy', text: 'Another change to this look is still being made.' } }) }));
+    await page.getByRole('radio', { name: /^Keeps the brighter/ }).tap();
+    await page.getByRole('radio', { name: /^Adds its light/, checked: true }).waitFor({ timeout: 5000 });
+    await page.getByText('Another change to this look is still being made.').waitFor();
+    assert.equal((await layer(id)).params.blend, 'add');
+  } finally {
+    await page.close();
+  }
+});
+
+test("warm white's strip takes the width of its row, its percentage at the end (review 1, S1)", { skip }, async () => {
+  await clear();
+  const { id } = await put({ effect: 'solid', target: 'porch', params: { color: '#ff0000/1a' } });
+  for (const scale of [1, 1.3]) {
+    const page = await browser.newPage(PHONE);
+    try {
+      await page.addInitScript((s) => document.addEventListener('DOMContentLoaded', () => (document.documentElement.style.fontSize = `${s * 100}%`)), scale);
+      await page.goto(`${gs.url}/v2/look/${id}/setting?name=color`);
+      const strip = page.getByRole('slider', { name: 'Warm white' });
+      await strip.waitFor();
+      const [s, main] = [await strip.boundingBox(), await page.locator('main').boundingBox()];
+      assert.ok(s.width >= main.width * 0.55, `at ${scale * 100}% the strip is ${Math.round(s.width)} px of ${Math.round(main.width)}`);
+      const pct = await page.getByText(/^\d+%$/).last().boundingBox();
+      assert.ok(pct.x + pct.width >= main.x + main.width - 40, 'the percentage is at the end of the row');
+    } finally {
+      await page.close();
+    }
+  }
+});

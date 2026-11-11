@@ -396,3 +396,18 @@ export function steady(prev: { min: number; max: number } | null, fresh: { min: 
   if (active) return prev;
   return value >= prev.min && value <= prev.max ? prev : fresh;
 }
+
+/**
+ * releaseOnly says whether a setting goes to the house only when a drag
+ * ends: one that decides when random events happen, so each step of a drag
+ * would redraw them all (E2b: Sparkle's decay, Burst's rate; review 1, M7).
+ * Known by the setting's name and its part's siblings: a sparkle's decay
+ * sits beside its density, a burst's rate beside its life.
+ */
+export function releaseOnly(row: Row, schema: readonly Setting[]): boolean {
+  const cut = row.key.lastIndexOf('.');
+  const prefix = row.key.slice(0, cut + 1);
+  const last = row.key.slice(cut + 1);
+  const has = (n: string) => schema.some((s) => s.name === prefix + n);
+  return (last === 'decay' && has('density')) || (last === 'rate' && row.setting.type === 'rate' && has('life'));
+}
