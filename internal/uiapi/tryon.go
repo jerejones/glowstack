@@ -68,8 +68,9 @@ type tryItem struct {
 }
 
 // tryBy is who a try-on's own stack records its changes as: nothing reads
-// them, so it is the screen.
-func tryBy(s *session) journal.By { return s.by() }
+// them, so it is the screen, by its tag alone (which never changes, so
+// it is read without the sessions' lock).
+func tryBy(s *session) journal.By { return journal.Screen(s.tag, "") }
 
 // tryOnOf is the session's try-on, made the first time it is asked for.
 // The command lock is held.

@@ -63,7 +63,6 @@ type session struct {
 	ids      []string
 	lowWater uint64
 	gone     map[string]bool // session-less only: ids evicted this boot
-	goneIDs  []string
 	applied  map[string]uint64
 
 	// tag names the session in the history and state.json: its public
@@ -77,8 +76,16 @@ type session struct {
 	try atomic.Pointer[tryOn]
 }
 
-// by is who the session is, for journal entries.
+// by is who the session is, for journal entries. Its label can change (a
+// rename on resume), so read it with t.mu held, or through byOf.
 func (s *session) by() journal.By { return journal.Screen(s.tag, s.label) }
+
+// byOf is who the session is now, read under the lock.
+func (t *sessions) byOf(s *session) journal.By {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return s.by()
+}
 
 // sessions is every session, by id.
 type sessions struct {

@@ -339,6 +339,7 @@ export interface Topics {
   dimmers?: Dimmers;
   looks?: Library;
   presence?: Presence;
+  power?: Power;
   mine?: Mine;
 }
 
@@ -445,6 +446,11 @@ export interface Presence {
   others: Active[] | null;
 }
 
+export interface Power {
+  looks: LookPower[] | null;
+  controllers: ControllerPower[] | null;
+}
+
 export interface Mine {
   tryon: TryOn | null;
   undo: string | null;
@@ -519,6 +525,18 @@ export interface Active {
   at: string;
 }
 
+export interface LookPower {
+  id: string;
+  delivered: number;
+  held: Held | null;
+}
+
+export interface ControllerPower {
+  controller: string;
+  scale: number;
+  at_limit: number[] | null;
+}
+
 export interface TryOn {
   looks: TryOnLook[] | null;
   dark: RaisedDimmer[] | null;
@@ -542,6 +560,14 @@ export interface Where {
   lights: number;
 }
 
+export interface Held {
+  lights: number;
+  shows: number;
+  by: PowerLimit[] | null;
+  reason: 'supply' | 'output';
+  text: string;
+}
+
 export interface TryOnLook {
   item: string;
   edit?: string;
@@ -559,4 +585,9 @@ export interface PlaceRef {
   id: string;
   name: string;
   listed: boolean;
+}
+
+export interface PowerLimit {
+  controller: string;
+  output: number;
 }

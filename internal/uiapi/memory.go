@@ -11,8 +11,8 @@ package uiapi
 // with its first reply while it is recorded, and refused as expired once
 // its record is gone: the session's seq is the low-water mark.
 
-// keepGone is how many evicted ids of commands with no session are still
-// known, as expired.
+// keepGone is how many evicted ids of commands with no session are kept,
+// as expired; once that many are kept, a new id is refused.
 const keepGone = 1 << 16
 
 // commandRecord is what a command that took effect is remembered by.
@@ -29,6 +29,7 @@ const (
 	unknown  recallState = iota // never seen: run it
 	recalled                    // took effect: answer with its record
 	expired                     // older than what is recorded: refuse it
+	full                        // no room to remember a new one: refuse it
 )
 
 // commandMemory keeps command records per session (and for commands with
@@ -52,6 +53,11 @@ func (m sessionMemory) recall(s *session, id string, seq uint64) (commandRecord,
 	if seq > 0 && seq <= s.lowWater || s.gone[id] {
 		return commandRecord{}, expired
 	}
+	if s == m.t.anon && len(s.gone) >= keepGone {
+		// Fail closed: a forgotten id must never become new again, so
+		// once no more can be kept, no new id is taken.
+		return commandRecord{}, full
+	}
 	return commandRecord{}, unknown
 }
 
@@ -72,18 +78,13 @@ func (m sessionMemory) keep(s *session, id string, rec commandRecord) {
 		delete(s.records, gone)
 		s.ids = s.ids[1:]
 		// A command with no session has no seq to tell its age by: its id
-		// is kept, without its reply, for the rest of the boot (at most
-		// keepGone of them).
+		// is kept, without its reply, for the rest of the boot. They are
+		// never let go; past keepGone, new ids are refused (recall: full).
 		if s == m.t.anon {
 			if s.gone == nil {
 				s.gone = map[string]bool{}
 			}
 			s.gone[gone] = true
-			s.goneIDs = append(s.goneIDs, gone)
-			if len(s.goneIDs) > keepGone {
-				delete(s.gone, s.goneIDs[0])
-				s.goneIDs = s.goneIDs[1:]
-			}
 		}
 	}
 }

@@ -65,11 +65,11 @@ const flush = () => new Promise((ok) => setTimeout(ok, 0));
 test('a command carries the session, the epoch, the stamp read at the press, a seq and an id', async () => {
   const r = rig();
   const sent = r.cmds.send('dimmer.set', { zone: 'porch', level: 0.4 }, { group: 'g1' });
-  assert.equal(sent.id, 'id1');
+  assert.equal(sent.id, '1-id1');
   assert.equal(r.posts.length, 1);
   assert.equal(r.post(0).url, 'http://h/p/api/ui/v1/do/dimmer.set');
   assert.deepEqual(r.post(0).body, {
-    zone: 'porch', level: 0.4, boot: 'B1', session: 'S1', epoch: 3, fresh: { n: 4, at: 1200, ago: 30 }, seq: 1, id: 'id1', group: 'g1',
+    zone: 'porch', level: 0.4, boot: 'B1', session: 'S1', epoch: 3, fresh: { n: 4, at: 1200, ago: 30 }, seq: 1, id: '1-id1', group: 'g1',
   });
   r.post(0).answer(200, { v: 9, text: 'Phone 1 set Porch to 40%', ids: ['porch'], undo: 'Set Porch back to 100%' });
   const out = await sent.outcome;
@@ -101,8 +101,9 @@ test('no answer in 5 s is unconfirmed, and nothing is sent again', async () => {
   assert.equal(r.posts.length, 1, 'never sent again by itself');
   // "Try again" is the person's: the same id, a new stamp.
   const again = r.cmds.send('dimmer.set', { zone: 'porch', level: 0.4 }, { id: sent.id });
-  assert.equal(r.post(1).body.id, 'id1');
-  assert.equal(again.id, 'id1');
+  assert.equal(r.post(1).body.id, '1-id1');
+  assert.equal(r.post(1).body.seq, 1, 'Try again keeps the seq its id was made with');
+  assert.equal(again.id, '1-id1');
 });
 
 test('a failed request, a server error or an answer that is not one is unconfirmed', async () => {
@@ -205,4 +206,27 @@ test('an unconfirmed command is still unanswered at a restart', async () => {
   assert.deepEqual(await s.outcome, { kind: 'unconfirmed' });
   r.now.boot = 'B2';
   assert.deepEqual(r.cmds.booted('B2'), { hadUndo: false, hadPending: true });
+});
+
+test('Try again after other presses sends its id with its own seq, not a new one', () => {
+  const r = rig();
+  const first = r.cmds.send('quick_light', { place: 'porch', color: 'white' });
+  r.cmds.send('dimmer.set', { zone: '', level: 1 });
+  r.cmds.send('quick_light', { place: 'porch', color: 'white' }, { id: first.id });
+  assert.equal(r.post(2).body.id, first.id);
+  assert.equal(r.post(2).body.seq, 1);
+  r.cmds.send('dimmer.set', { zone: '', level: 1 });
+  assert.equal(r.post(3).body.seq, 3, 'a new press still takes the next seq');
+});
+
+test('a drag value held back at a restart is dropped, not sent with the old boot', async () => {
+  const r = rig();
+  r.cmds.booted('B1');
+  const set = newest((level: number) => r.cmds.press('dimmer.set', { zone: '', level }));
+  set(0.1);
+  set(0.2); // waits behind the first
+  r.now.boot = 'B2';
+  r.cmds.booted('B2');
+  await flush();
+  assert.equal(r.posts.length, 1, 'only the first was ever sent');
 });

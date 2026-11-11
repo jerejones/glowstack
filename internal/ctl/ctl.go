@@ -61,9 +61,10 @@ commands:
   cal [command]                           calibration mode; "cal help" lists its commands
   do [--id ID] [--boot B] <command> [k=v ...]
                                           one of the new UI's commands (look.change,
-                                          dimmer.set, …), sent with the server's boot,
-                                          fetched once, so it never runs again after a
-                                          restart; --id makes sending it again safe
+                                          dimmer.set, …), with no session, an id and the
+                                          server's boot (fetched once per run). To send
+                                          it again safely, give the same --id and the
+                                          same --boot; with a new boot it runs again
 
 Special keys for push and edit: target=, effect=, preset=, for=10s,
 until=23:00 (or RFC 3339), and the common layer parameters (blend=,

@@ -204,7 +204,12 @@ export function createCommands(o: CommandsOptions): Commands {
   };
 
   const press = <N extends keyof CommandArgs>(name: N, args: CommandArgs[N], opts: SendOptions = {}): Pressed => {
-    const id = opts.id ?? newID();
+    // An id carries its seq ("<seq>-…"): a new press takes the next seq,
+    // and "Try again" sends the id with the seq it was made with, so the
+    // server can always tell how old it is (decisions, section 11).
+    const again = opts.id !== undefined ? seqOf(opts.id) : 0;
+    const seqNow = again || nextSeq();
+    const id = opts.id !== undefined && again ? opts.id : `${seqNow}-${newID()}`;
     const fresh = o.stamp();
     const now = o.session();
     if (boot === null && now.boot) boot = now.boot;
@@ -214,13 +219,18 @@ export function createCommands(o: CommandsOptions): Commands {
       return { id, fire: () => (sent ??= { id, outcome: Promise.resolve<Outcome>({ kind: 'restarted' }) }) };
     }
     const body = fresh && JSON.stringify({
-      ...args, boot: now.boot, session: now.session, epoch: now.epoch, fresh, seq: nextSeq(), id,
+      ...args, boot: now.boot, session: now.session, epoch: now.epoch, fresh, seq: seqNow, id,
       ...(opts.group ? { group: opts.group } : {}),
       ...(opts.confirm ? { confirm: true } : {}),
     });
     return {
       id,
       fire() {
+        // Pressed before a restart and fired after (a drag's held value):
+        // nothing more comes of it.
+        if (!sent && (dead.has(id) || (boot !== null && now.boot !== boot))) {
+          sent = { id, outcome: Promise.resolve<Outcome>({ kind: 'restarted' }) };
+        }
         if (!sent) {
           if (body) sentIDs.add(id);
           sent = { id, outcome: body ? post(name, id, body) : Promise.resolve(NOT_SENT) };
@@ -248,6 +258,12 @@ export function createCommands(o: CommandsOptions): Commands {
       return left;
     },
   };
+}
+
+/** seqOf is the seq an id made here begins with, or 0. */
+export function seqOf(id: string): number {
+  const m = /^(\d+)-/.exec(id);
+  return m ? Number(m[1]) : 0;
 }
 
 /** applied reports whether a store at version v holds a done command's effect (plan 3.2, "Pending"). */
