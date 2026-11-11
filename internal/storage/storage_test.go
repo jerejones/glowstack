@@ -5,6 +5,8 @@
 package storage
 
 import (
+	"github.com/jerejones/glowstack/internal/clock"
+
 	"errors"
 	"os"
 	"path/filepath"
@@ -49,31 +51,40 @@ func TestWriteFileAtomicFailureKeepsOld(t *testing.T) {
 	}
 }
 
+// A saver saves at once, then at most once an interval: triggers in
+// between are one save, when the interval has passed on its clock. Close
+// saves what is pending, and nothing is saved after it.
 func TestSaverDebounces(t *testing.T) {
-	var saves atomic.Int32
-	s := NewSaver(50*time.Millisecond, func() error { saves.Add(1); return nil }, nil)
-	for range 20 {
+	t.Parallel()
+	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+	saved := make(chan struct{}, 4)
+	s := NewSaver(50*time.Millisecond, func() error { saved <- struct{}{}; return nil }, nil).On(clk)
+	none := func(what string) {
+		t.Helper()
+		select {
+		case <-saved:
+			t.Fatalf("saved %s", what)
+		default:
+		}
+	}
+	s.Trigger()
+	<-saved // the first, at once
+	for range 19 {
 		s.Trigger()
-		time.Sleep(time.Millisecond)
 	}
-	time.Sleep(150 * time.Millisecond)
-	// The first trigger saves immediately; the rest collapse into one.
-	if n := saves.Load(); n < 1 || n > 2 {
-		t.Errorf("saves = %d, want 1–2", n)
-	}
-	before := saves.Load()
+	clk.Advance(49 * time.Millisecond)
+	none("before the interval had passed")
+	clk.Advance(time.Millisecond)
+	<-saved // the other 19, as one
+	none("twice for one interval")
 	s.Trigger()
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if saves.Load() != before+1 {
-		t.Errorf("close didn't flush: %d → %d", before, saves.Load())
-	}
+	<-saved     // close saved the pending change
 	s.Trigger() // after close: ignored
-	time.Sleep(60 * time.Millisecond)
-	if saves.Load() != before+1 {
-		t.Errorf("saved after close")
-	}
+	clk.Advance(time.Hour)
+	none("after close")
 }
 
 func TestSaverFlushNothingToDo(t *testing.T) {
@@ -84,21 +95,22 @@ func TestSaverFlushNothingToDo(t *testing.T) {
 	}
 }
 
+// A save that fails is reported, and the change is saved by the next
+// flush.
 func TestSaverRetriesAfterError(t *testing.T) {
+	t.Parallel()
+	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
 	var fail atomic.Bool
 	fail.Store(true)
-	var errs atomic.Int32
+	errs := make(chan error, 1)
 	s := NewSaver(0, func() error {
 		if fail.Load() {
 			return errors.New("disk full")
 		}
 		return nil
-	}, func(error) { errs.Add(1) })
+	}, func(err error) { errs <- err }).On(clk)
 	s.Trigger()
-	time.Sleep(20 * time.Millisecond)
-	if errs.Load() != 1 {
-		t.Fatalf("errors = %d", errs.Load())
-	}
+	<-errs
 	fail.Store(false)
 	if err := s.Flush(); err != nil {
 		t.Errorf("flush after error: %v", err)

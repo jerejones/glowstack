@@ -9,6 +9,8 @@
 package storage
 
 import (
+	"github.com/jerejones/glowstack/internal/clock"
+
 	"bytes"
 	"errors"
 	"fmt"
@@ -273,10 +275,14 @@ type Saver struct {
 	save     func() error
 	onError  func(error)
 
+	// now and timers are its clock's (On); the system's by default.
+	now    func() time.Time
+	timers clock.Timers
+
 	mu         sync.Mutex
 	dirty      bool
 	last       time.Time
-	timer      *time.Timer
+	timer      clock.Timer
 	closed     bool
 	generation uint64     // identifies the currently scheduled callback
 	saving     sync.Mutex // serializes save calls
@@ -285,7 +291,14 @@ type Saver struct {
 // NewSaver returns a Saver calling save at most once per interval. Errors
 // from background saves go to onError (which may be nil).
 func NewSaver(interval time.Duration, save func() error, onError func(error)) *Saver {
-	return &Saver{interval: interval, save: save, onError: onError}
+	return &Saver{interval: interval, save: save, onError: onError, now: time.Now, timers: clock.Real{}}
+}
+
+// On has s keep time by c: its interval and its timer are c's. Call it
+// before the first Trigger.
+func (s *Saver) On(c clock.Source) *Saver {
+	s.now, s.timers = c.Now, clock.TimersOf(c)
+	return s
 }
 
 // Trigger records a change. The save happens interval after the previous
@@ -300,10 +313,10 @@ func (s *Saver) Trigger() {
 	if s.timer != nil {
 		return
 	}
-	wait := max(0, s.interval-time.Since(s.last))
+	wait := max(0, s.interval-s.now().Sub(s.last))
 	s.generation++
 	generation := s.generation
-	s.timer = time.AfterFunc(wait, func() {
+	s.timer = s.timers.AfterFunc(wait, func() {
 		if err := s.runPending(generation); err != nil && s.onError != nil {
 			s.onError(err)
 		}
@@ -330,7 +343,7 @@ func (s *Saver) runPending(generation uint64) error {
 	dirty := s.dirty
 	s.dirty = false
 	if dirty {
-		s.last = time.Now()
+		s.last = s.now()
 	}
 	s.mu.Unlock()
 	if !dirty {
