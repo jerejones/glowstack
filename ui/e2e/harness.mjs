@@ -12,7 +12,8 @@
 // software WebGL when $GLOWSTACK_GL=software or no GPU answers.
 // $GLOWSTACK_BIN is the binary to test; without it one is built.
 import { spawn, execFileSync } from 'node:child_process';
-import { cpSync, mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import dgram from 'node:dgram';
 import http from 'node:http';
 import net from 'node:net';
 import { createRequire } from 'node:module';
@@ -52,22 +53,72 @@ function binary(dir) {
   return builtBin;
 }
 
+let builtFake;
+/** fakeBinary is fakewled: beside $GLOWSTACK_BIN when it was built there, else one built into the system's temporary directory. */
+function fakeBinary() {
+  const beside = process.env.GLOWSTACK_BIN && join(process.env.GLOWSTACK_BIN, '..', 'fakewled');
+  if (beside && existsSync(beside)) return beside;
+  if (!builtFake) {
+    const dir = mkdtempSync(join(tmpdir(), 'glowstack-e2e-fake-'));
+    process.once('exit', () => rmSync(dir, { recursive: true, force: true }));
+    builtFake = join(dir, 'fakewled');
+    execFileSync('go', ['build', '-o', builtFake, './cmd/fakewled'], { cwd: ROOT, stdio: 'inherit' });
+  }
+  return builtFake;
+}
+
+/** free says whether a loopback port is free for both TCP and UDP. */
+async function free(port) {
+  const tcp = await new Promise((ok) => {
+    const s = net.createServer().once('error', () => ok(false)).listen(port, '127.0.0.1', () => s.close(() => ok(true)));
+  });
+  if (!tcp) return false;
+  return new Promise((ok) => {
+    const u = dgram.createSocket('udp4').once('error', () => ok(false));
+    u.bind(port, '127.0.0.1', () => u.close(() => ok(true)));
+  });
+}
+
+/** freeBlock finds n consecutive loopback ports free for TCP and UDP, as scripts/dev.sh does. */
+async function freeBlock(n) {
+  for (let tries = 0; tries < 200; tries++) {
+    const p = 20000 + Math.floor(Math.random() * 40000);
+    let ok = true;
+    for (let i = 0; i < n && ok; i++) ok = await free(p + i);
+    if (ok) return p;
+  }
+  throw new Error('no free block of ports on loopback');
+}
+
 /**
  * startGlowstack runs Glowstack on a site, with a copy of its data folder in
  * a temporary directory (never the committed one), on a free loopback port.
  * bin is the binary to run (default: $GLOWSTACK_BIN, or one built here).
- * It resolves to { url, stop }.
+ * addr is the address to listen on (default a free loopback port), so a
+ * test can start it again where the page expects it. With fakes, its
+ * output goes to fakewled on loopback, started with the site's
+ * fake/fakewled.flags (on the large site three controllers never answer),
+ * as scripts/dev.sh does; without, there is no output. It resolves to
+ * { url, stop }.
  */
-export async function startGlowstack(site = SITE, opts = {}) {
-  const { bin } = opts;
+export async function startGlowstack(site = SITE, { bin, addr = '127.0.0.1:0', fakes = false, data: reuse } = {}) {
   const tmp = mkdtempSync(join(tmpdir(), 'glowstack-e2e-'));
-  // opts.data reuses a data folder (a restart: it is kept by stop); opts.addr
-  // listens there (the same port again) instead of on a free one.
-  const data = opts.data ?? join(tmp, 'data');
-  if (!opts.data) cpSync(join(site, 'data'), data, { recursive: true });
+  // data reuses a data folder (a restart: kill keeps it) instead of a copy.
+  const data = reuse ?? join(tmp, 'data');
+  if (!reuse && existsSync(join(site, 'data'))) cpSync(join(site, 'data'), data, { recursive: true });
+  let out = ['--output', 'none'];
+  let fake = null;
+  if (fakes) {
+    const base = await freeBlock(64);
+    const flagsFile = join(site, 'fake', 'fakewled.flags');
+    const flags = existsSync(flagsFile) ? readFileSync(flagsFile, 'utf8').trim().split(/\s+/).filter(Boolean) : [];
+    fake = spawn(fakeBinary(), ['--from-config', join(site, 'config'), '--base-port', String(base), '--stats', '0', ...flags], { stdio: 'ignore' });
+    process.once('exit', () => fake.kill('SIGKILL'));
+    out = ['--loopback', String(base)];
+  }
   const child = spawn(bin ?? binary(tmp), [
     '--config', join(site, 'config'), '--data', data,
-    '--http', opts.addr ?? '127.0.0.1:0', '--output', 'none', '--wled-bind', 'off',
+    '--http', addr, ...out, '--wled-bind', 'off',
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
   // Never outlive the test run, even when it is killed mid-way.
   const orphan = () => child.kill('SIGKILL');
@@ -88,6 +139,11 @@ export async function startGlowstack(site = SITE, opts = {}) {
       child.kill('SIGINT');
       await done;
     }
+    if (fake && fake.exitCode === null) {
+      const done = new Promise((ok) => fake.once('exit', ok));
+      fake.kill('SIGTERM');
+      await done;
+    }
     process.off('exit', orphan);
     rmSync(tmp, { recursive: true, force: true });
   };
@@ -104,22 +160,24 @@ export async function startGlowstack(site = SITE, opts = {}) {
 }
 
 let builtCtl;
+/** glowctlBin is $GLOWCTL_BIN, else one built into the system's temporary directory and removed on exit. */
+export function glowctlBin() {
+  if (process.env.GLOWCTL_BIN) return process.env.GLOWCTL_BIN;
+  if (!builtCtl) {
+    const dir = mkdtempSync(join(tmpdir(), 'glowstack-e2e-ctl-'));
+    process.once('exit', () => rmSync(dir, { recursive: true, force: true }));
+    builtCtl = join(dir, 'glowctl');
+    execFileSync('go', ['build', '-o', builtCtl, './cmd/glowctl'], { cwd: ROOT, stdio: 'inherit' });
+  }
+  return builtCtl;
+}
+
 /**
  * busy puts a site's standard looks on with its busy.sh (twelve looks,
  * among them the 40-character name), through glowctl: ctl, else
- * $GLOWCTL_BIN, else one built into the system's temporary directory and
- * removed on exit.
+ * glowctlBin().
  */
-export function busy(url, site = SITE, ctl = process.env.GLOWCTL_BIN) {
-  if (!ctl) {
-    if (!builtCtl) {
-      const dir = mkdtempSync(join(tmpdir(), 'glowstack-e2e-ctl-'));
-      process.once('exit', () => rmSync(dir, { recursive: true, force: true }));
-      builtCtl = join(dir, 'glowctl');
-      execFileSync('go', ['build', '-o', builtCtl, './cmd/glowctl'], { cwd: ROOT, stdio: 'inherit' });
-    }
-    ctl = builtCtl;
-  }
+export function busy(url, site = SITE, ctl = glowctlBin()) {
   execFileSync(join(site, 'busy.sh'), { env: { ...process.env, GLOWCTL: ctl, GLOWSTACK_URL: url }, stdio: ['ignore', 'ignore', 'inherit'] });
 }
 

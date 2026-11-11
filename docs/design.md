@@ -1949,6 +1949,43 @@ says how it is built.
   `?shell=phone` or `?shell=desktop` keeps one shell for the tab's
   session; `?shell=auto` goes back to the width.
 
+### The picture of the house
+
+Every screen is built around a picture of the house made of its lights
+(Tonight on the phone, the studio at a desk; the other screens bring it
+as they are built). It has its space to itself: nothing is drawn over it.
+
+- **Every light is a dot,** in the color it has now, about 20 times a
+  second: lit with a glow, off as a small gray dot, a dead light a gap.
+  Zoomed out, dots are thinned so they stay apart; zoomed in, every
+  light is there.
+- **The six states of a strip are shapes as well as colors,** so they
+  read in grayscale: lit (bright dots), off (dim gray dots), not wired
+  yet (a thin dashed line, no dots), tried on while not wired (the dashed
+  line with faint dots, in a try-on), needs repair or to be replaced (the
+  dashed line with a short amber or red tick at its middle), and a strip
+  whose controller is not answering (its own state inside a chain of
+  amber rings).
+- **The building recedes:** roofs and walls in two dark grays with faint
+  edges, and strips on the far side drawn faintly through it. A site
+  with a plan drawing and no model is drawn flat, from above.
+- **The key** is one line under the picture, listing only the states the
+  house shows now, each with its mark. "Reset view" appears at its left
+  end only after the view has been moved.
+- **Moving it.** Drag to turn, two fingers or the right button to move,
+  pinch or the wheel to zoom. With the picture focused, the arrow keys
+  turn it, Shift and an arrow move it, plus and minus zoom, and 0 puts it
+  back; Tab goes on to the next control.
+- **Tapping a strip** picks it (within 22 px on a phone, 8 px at a desk);
+  holding still on it picks that exact light. What a pick opens comes
+  with the screens that use it (A place).
+- **Losing the connection** freezes the picture; once it is lost it turns
+  gray and the reconnecting bar says when it is from. Under reduced
+  motion it redraws at most twice a second.
+- **Loading** shows the gray outline of a house. A browser with WebGL
+  turned off, or a site whose lights have no positions, gets the list of
+  places with a line saying why, never an empty frame.
+
 ### Every screen has an address
 
 Every screen and sheet has a path under the page, so it can be linked,

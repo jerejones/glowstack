@@ -13,10 +13,12 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { pageAPIBase } from './api/base.ts';
 import { createCommands, type CommandArgs, type Restart, type SendOptions } from './api/commands.ts';
+import { feed } from './api/feed.ts';
 import { connect } from './api/socket.ts';
 import { store } from './api/store.ts';
 import { App, bootShell } from './app/App.tsx';
 import { startRouter } from './app/router.ts';
+import { houseDiag } from './app/houseDiag.ts';
 
 startRouter(document);
 
@@ -35,12 +37,19 @@ const connection = connect({
   device: bootShell(),
   name: '',
   storage: storage(),
+  // Frames go straight to the picture of the house (api/feed.ts), never through React.
+  onFrame: (f) => feed.frame(f),
+  onWatching: (w) => feed.watching(w),
 });
+feed.attach((w) => connection.watch(w));
+// Hidden, the screen asks for no frames (0 a second); shown, again.
+feed.setHidden(document.visibilityState === 'hidden');
 // The page was stopped or hidden, and is running again: what it knows is
 // unproven until it hears the server (docs/architecture.md, "The socket",
 // section 8). Wi-Fi that comes back: try again now, not at the end of the
 // current wait.
 document.addEventListener('visibilitychange', () => {
+  feed.setHidden(document.visibilityState === 'hidden');
   if (document.visibilityState === 'visible') connection.wake();
 });
 window.addEventListener('pageshow', () => connection.wake());
@@ -77,11 +86,16 @@ Object.defineProperty(window, 'glowstack', {
     session: () => store.getSnapshot().session,
     epoch: () => store.getSnapshot().epoch,
     restart: () => restart,
-    house: () => (store.getSnapshot().topics.house?.looks ?? []).map((l) => l.id).sort(),
+    /** The ids of the looks on the house, sorted. */
+    looks: () => (store.getSnapshot().topics.house?.looks ?? []).map((l) => l.id).sort(),
     send: <N extends keyof CommandArgs>(name: N, args: CommandArgs[N], opts?: SendOptions) => {
       const sent = commands.send(name, args, opts);
       return sent.outcome.then((outcome) => ({ id: sent.id, ...outcome }));
     },
+    /** The picture of the house on screen, read only (app/houseDiag.ts), or null. */
+    house: () => houseDiag(),
+    /** The frames this screen asked for: null for none. */
+    frames: () => feed.asked(),
   }),
 });
 

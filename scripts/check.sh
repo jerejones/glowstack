@@ -116,6 +116,7 @@ else
   trap 'rm -rf "$bin"' EXIT
   run 'end-to-end: build' go build -o "$bin/glowstack" ./cmd/glowstack
   run 'end-to-end: build glowctl' go build -o "$bin/glowctl" ./cmd/glowctl
+  run 'end-to-end: build fakewled' go build -o "$bin/fakewled" ./cmd/fakewled
   run 'end-to-end tests and the sweep' env GLOWSTACK_BIN="$bin/glowstack" GLOWCTL_BIN="$bin/glowctl" node --test ui/e2e/*.test.mjs
 fi
 
