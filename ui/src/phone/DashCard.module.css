@@ -1,0 +1,176 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* The dashboard card (p-card): Tonight's lower half in a panel of its own, no house. */
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  max-width: var(--phone-column);
+  margin: 0 auto;
+  padding: var(--space-16) var(--space-12) var(--space-20);
+  background: var(--bg);
+  border: 1px solid var(--line2); /* not text: the card's edge on a dashboard */
+  border-radius: var(--radius-28);
+}
+
+/* Reconnecting: the card's own line at its top, in the red line style. */
+.reconnecting {
+  display: flex;
+  gap: var(--space-8);
+  align-items: flex-start;
+  margin: 0;
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-14);
+  border: 1px solid var(--bad-line); /* not text: the red line's edge */
+  background: linear-gradient(var(--bad-bg), var(--bad-bg)), var(--bg);
+  color: var(--t1);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  padding: 0 var(--space-4);
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-10);
+  min-width: 0;
+}
+
+/* The brand mark: three by three lit dots on a dark tile, as at a desk. */
+.mark {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-8);
+  background:
+    radial-gradient(circle, var(--lit) 2.1px, var(--bg-clear) 2.8px) 1px 1px / 9px 9px,
+    var(--s2);
+}
+
+.name {
+  font-family: var(--display);
+  color: var(--t1);
+}
+
+.headEnd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-8);
+  margin-left: auto;
+}
+
+/* "Open ↗" and "Dimmers · 100% ↗": the outlined pill, 44 px. */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--hit-phone);
+  padding: 0 var(--space-14);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--edge); /* not text: the pill's outline */
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+  text-decoration: none;
+  transition: background-color var(--dur-step);
+}
+
+.pill[data-hovered] {
+  background: var(--s2);
+}
+
+.pill[data-pressed] {
+  background: var(--s3);
+  transform: scale(var(--press-scale));
+}
+
+.pill[data-focus-visible],
+.fv[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+/* A dimmer at 0%: the pill's amber form. */
+.warn {
+  border-color: var(--warn-line);
+  color: var(--warn);
+}
+
+.between {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  padding: 0 var(--space-4) 0 var(--space-8);
+}
+
+.cap {
+  color: var(--t3);
+}
+
+.cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.dark {
+  margin: 0;
+  padding: var(--space-8);
+  color: var(--t2);
+}
+
+.dark strong {
+  color: var(--t1);
+}
+
+.favs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-4) var(--space-4) 0 var(--space-8);
+}
+
+.favRow {
+  display: flex;
+  gap: var(--space-8);
+  overflow-x: auto;
+  padding: var(--space-4) var(--space-32) var(--space-4) var(--space-4);
+  margin: calc(var(--space-4) * -1) 0;
+  scrollbar-width: none;
+  mask-image: linear-gradient(to right, var(--bg) calc(100% - 44px), var(--bg-clear)); /* not text: fades the favorite cut at the row's right edge */
+}
+
+.fv {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--hit-phone);
+  padding: 0 var(--space-14) 0 var(--space-6);
+  border-radius: var(--radius-pill);
+  background: var(--s2);
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+  text-decoration: none;
+  transition: background-color var(--dur-step);
+}
+
+.fv[data-hovered] {
+  background: var(--s3);
+}
+
+.fv[data-pressed] {
+  background: var(--s1);
+  transform: scale(var(--press-scale));
+}

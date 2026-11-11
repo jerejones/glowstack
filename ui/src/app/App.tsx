@@ -21,8 +21,8 @@ import styles from './App.module.css';
 
 const DesktopShell = lazy(() => import('../studio/DesktopShell.tsx'));
 const KitPage = lazy(() => import('../kit/KitPage.tsx'));
-// The dashboard card's placeholder: the fallback screens load apart from the first load (app/Pages.tsx).
-const Placeholder = lazy(() => import('./Pages.tsx').then((m) => ({ default: m.Placeholder })));
+// The dashboard card (phone/DashCard.tsx): no house, so no three.js; it loads apart from the phone's first load.
+const DashCard = lazy(() => import('../phone/DashCard.tsx').then((m) => ({ default: m.DashCard })));
 
 const OVERRIDE_KEY = 'glowstack.shell';
 
@@ -92,7 +92,7 @@ function Bare({ loc }: { loc: Location }) {
     <GateRegion>
       <main className={styles.card}>
         <Suspense fallback={<Shape kind="card" />}>
-          <Placeholder title={pageTitle(page)} shape="card" shell="phone" />
+          <DashCard />
         </Suspense>
       </main>
     </GateRegion>

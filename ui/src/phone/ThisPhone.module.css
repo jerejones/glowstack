@@ -1,0 +1,42 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* This phone: three kit rows. */
+.screen {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  padding: var(--space-16) var(--space-16) var(--space-24);
+}
+
+.head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  padding: 0 var(--space-4) var(--space-8);
+}
+
+.lead {
+  color: var(--t2);
+}
+
+.row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-14) var(--space-16);
+  background: var(--s1);
+  border: 1px solid var(--line); /* not text: the row's hairline */
+  border-radius: var(--radius-20);
+}
+
+.name {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+}
+
+.says {
+  color: var(--t2);
+}

@@ -24,7 +24,7 @@ import { useState } from 'react';
 import { act, press } from '../api/client.ts';
 import type { HouseLook } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
-import { navigate } from '../app/router.ts';
+import { hrefFor, navigate } from '../app/router.ts';
 import { pathTo } from '../app/routes.ts';
 import { useSprite } from '../app/Thumb.tsx';
 import { useLive } from '../app/useLive.ts';
@@ -46,6 +46,8 @@ const SAY = {
   where: 'Change where it is',
   whereSays: 'Moves it on the house as you choose.',
   save: 'Save as a look',
+  open: 'Open in Glowstack',
+  openSays: 'Adjust it, move it, see why it is dark: in a window of its own.',
   saveSays: 'Keeps it in Looks. The lights stay as they are.',
   saveTitle: 'Save as a look',
   saveName: 'Name',
@@ -84,9 +86,15 @@ export function CardStrip({ look, of }: { look: HouseLook; of: ThumbOf | null })
   );
 }
 
-export function CardMenu({ look, onTakeOff }: { look: HouseLook; onTakeOff: () => void }) {
+export function CardMenu({ look, onTakeOff, inCard = false }: { look: HouseLook; onTakeOff: () => void; inCard?: boolean }) {
   const [saving, setSaving] = useState(false);
-  const actions: MenuAction[] = [
+  // In the dashboard card only Take off works in place; the rest is Glowstack's, opened in its own window.
+  const actions: MenuAction[] = inCard
+    ? [
+        { id: 'off', label: SAY.takeOff, says: SAY.takeOffSays, icon: 'x' },
+        { id: 'open', label: SAY.open, says: SAY.openSays, icon: 'ext' },
+      ]
+    : [
     { id: 'adjust', label: SAY.adjust, says: SAY.adjustSays, icon: 'sliders' },
     { id: 'off', label: SAY.takeOff, says: SAY.takeOffSays, icon: 'x' },
     { id: 'where', label: SAY.where, says: SAY.whereSays, icon: 'pin' },
@@ -99,7 +107,8 @@ export function CardMenu({ look, onTakeOff }: { look: HouseLook; onTakeOff: () =
         title={look.name}
         actions={actions}
         onAction={(id) => {
-          if (id === 'adjust') navigate(pathTo('look', { look: look.id }));
+          if (id === 'open') window.open(hrefFor(pathTo('look', { look: look.id })), '_blank', 'noopener');
+          else if (id === 'adjust') navigate(pathTo('look', { look: look.id }));
           else if (id === 'off') onTakeOff();
           else if (id === 'where') navigate(pathTo('look-place', { look: look.id }));
           else if (id === 'save') setSaving(true);

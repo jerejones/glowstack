@@ -84,19 +84,20 @@ function useSeed(query: Record<string, string>): { error: string | null; startin
   const key = JSON.stringify(query);
   const done = useRef<string | null>(null);
   const [state, setState] = useState<{ error: string | null; starting: boolean }>({ error: null, starting: false });
-  const wants = Boolean(query['look'] || query['pattern']);
+  const wants = Boolean(query['look'] || query['pattern'] || query['edit']);
   useEffect(() => {
     if (done.current === key || !wants || mine === undefined || !lights.live) return;
     done.current = key;
     const items = mine.tryon?.looks ?? [];
-    const what = query['look'] ? { look: query['look'] } : { pattern: query['pattern'] ?? '' };
+    // ?edit= is a look on the house, tried on as a change to it (This phone's "Try changes on screen first").
+    const what = query['look'] ? { look: query['look'] } : query['edit'] ? { edit: query['edit'] } : { pattern: query['pattern'] ?? '' };
     const place = query['on'] ? { place: onPlace(query['on']) } : {};
     // A try-on is open: "Try another look with it" (?add=1) adds a sentence; a look chosen with
     // ?swap= (1 for the first sentence, or a sentence's item) takes the place of that sentence's look,
     // through the lock, which refuses it while Put on is unanswered; any other link leaves the try-on as it is.
     if (items.length > 0) {
       const swap = query['swap'];
-      if (query['add'] === '1') addTryOn({ ...what, ...place });
+      if (query['add'] === '1' || query['edit']) addTryOn({ ...what, ...place });
       else if (swap) {
         const target = items.find((i) => i.item === swap) ?? items[0];
         if (target) changeTryOn(partOf('look', target.item), { item: target.item, ...what });

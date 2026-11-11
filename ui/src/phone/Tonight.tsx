@@ -18,7 +18,7 @@
 // and follows them live, whoever made the change. While the topics have
 // not come, the screen is its own shape in gray.
 
-import { Suspense, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { createContext, Suspense, useContext, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { later } from './later.ts';
 import { useLink } from '../api/connection.ts';
 import { act, useUndo } from '../api/client.ts';
@@ -38,6 +38,7 @@ import { IconButton } from '../kit/IconButton.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import type { ThumbOf } from '../api/thumbs.ts';
 import { pathTo } from '../app/routes.ts';
+import { useDevice } from '../app/device.ts';
 import { clock, WORDS } from '../words.ts';
 import { useSite } from './useSite.ts';
 import { cardForm, favoritesRow, fold, onTheHouse, percent, timeLeft } from './tonight.ts';
@@ -52,12 +53,23 @@ import { cx } from '../styles/cx.ts';
 // A card's strip and menu load after the first paint; meanwhile the card shows its still picture.
 // If their code cannot be fetched, the card keeps its still picture and its "more" button stays off.
 const CardStrip = later(() => import('./CardControls.tsx').then((m) => m.CardStrip), ({ look, of }: { look: HouseLook; of: ThumbOf | null }) => <Level of={of} value={look.brightness} off />);
-const CardMenu = later(() => import('./CardControls.tsx').then((m) => m.CardMenu), ({ look }: { look: HouseLook; onTakeOff: () => void }) => <MoreLoading name={look.name} />);
+const CardMenu = later(() => import('./CardControls.tsx').then((m) => m.CardMenu), ({ look }: { look: HouseLook; onTakeOff: () => void; inCard?: boolean }) => <MoreLoading name={look.name} />);
 // Undo is drawn only once there is something to undo, so it loads then: Tonight is the first load.
 const UndoButton = later(() => import('./UndoButton.tsx').then((m) => m.UndoButton), () => null);
 
+/**
+ * InCard says these cards are the dashboard card's (/card, phone/DashCard.tsx):
+ * everything but a look's brightness, Take off and Undo opens Glowstack
+ * itself, in a window of its own, and says so with the arrow that points
+ * up and out (the design's "Embedded in a home-automation dashboard").
+ */
+export const InCard = createContext(false);
+
+/** outward is what a link inside the dashboard card adds: it opens Glowstack in its own window. */
+export const outward = { target: '_blank', rel: 'noopener' } as const;
+
 /** useNow is the time of day, again every 15 s: enough for "9 min left". */
-function useNow(): number {
+export function useNow(): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 15_000);
@@ -98,7 +110,7 @@ function MoreLoading({ name }: { name: string }) {
 }
 
 /** What a card needs from Tonight to act on its look. */
-interface Acts {
+export interface Acts {
   takeOff: (id: string) => void;
   /** Taking it off was refused or not confirmed: the words, at the card. */
   errors: ReadonlyMap<string, string>;
@@ -189,10 +201,11 @@ function Swipeable({ name, onAway, pulse, children }: { name: string; onAway: ()
   );
 }
 
-function LookCard({ look, of, place, now, stale, acts, leaving }: { look: HouseLook; of: ThumbOf | null; place: string; now: number; stale: boolean; acts: Acts; leaving: boolean }) {
+export function LookCard({ look, of, place, now, stale, acts, leaving }: { look: HouseLook; of: ThumbOf | null; place: string; now: number; stale: boolean; acts: Acts; leaving: boolean }) {
   const left = timeLeft(look.until, now, clock);
   const form = cardForm(look);
   const mark = useMark('look', look.id);
+  const inCard = useContext(InCard);
   const takeOff = () => acts.takeOff(look.id);
   const error = acts.errors.get(look.id);
   return (
@@ -218,7 +231,7 @@ function LookCard({ look, of, place, now, stale, acts, leaving }: { look: HouseL
           </p>
           <span className={cx(styles.own)} data-own-touch>
             <Suspense fallback={<MoreLoading name={look.name} />}>
-              <CardMenu look={look} onTakeOff={takeOff} />
+              <CardMenu look={look} onTakeOff={takeOff} inCard={inCard} />
             </Suspense>
             <ToAdjust look={look} />
           </span>
@@ -229,7 +242,7 @@ function LookCard({ look, of, place, now, stale, acts, leaving }: { look: HouseL
           </p>
         )}
         {form.kind === 'amber' && (
-          <Link to={pathTo('why-look', { look: look.id })} className={cx(text.b, styles.amber)}>
+          <Link to={pathTo('why-look', { look: look.id })} className={cx(text.b, styles.amber)} {...(inCard ? outward : {})}>
             <Icon name="alert" size={18} />
             {WORDS.notShowing(form.text)}
           </Link>
@@ -250,20 +263,37 @@ function LookCard({ look, of, place, now, stale, acts, leaving }: { look: HouseL
   );
 }
 
-/** ToAdjust is the card's arrow: the look's own screen, Adjust (p-tonight's ">"). */
+/**
+ * ToAdjust is the card's arrow: the look's own screen, Adjust (p-tonight's
+ * ">"), where changes go to the house as they are made; or, on a phone set
+ * to try changes on screen first (This phone), a try-on of the look.
+ */
 function ToAdjust({ look }: { look: HouseLook }) {
+  const first = useDevice().tryFirst;
+  if (useContext(InCard)) {
+    return (
+      <Link to={pathTo('look', { look: look.id })} className={cx(styles.toAdjust)} aria-label={WORDS.openInGlowstack(look.name)} {...outward}>
+        <Icon name="ext" size={22} />
+      </Link>
+    );
+  }
   return (
-    <Link to={pathTo('look', { look: look.id })} className={cx(styles.toAdjust)} aria-label={WORDS.adjust(look.name)}>
+    <Link
+      to={first ? pathTo('try', {}, { edit: look.id }) : pathTo('look', { look: look.id })}
+      className={cx(styles.toAdjust)}
+      aria-label={first ? WORDS.tryFirstLook(look.name) : WORDS.adjust(look.name)}
+    >
       <Icon name="right" size={22} />
     </Link>
   );
 }
 
 /** A look in one line: folded under "on top of N more", or one that cannot show (not wired yet, hidden under newer looks). */
-function LookLine({ look, of, place, now, stale, acts, leaving }: { look: HouseLook; of: ThumbOf | null; place: string; now: number; stale: boolean; acts: Acts; leaving: boolean }) {
+export function LookLine({ look, of, place, now, stale, acts, leaving }: { look: HouseLook; of: ThumbOf | null; place: string; now: number; stale: boolean; acts: Acts; leaving: boolean }) {
   const left = timeLeft(look.until, now, clock);
   const form = cardForm(look);
   const mark = useMark('look', look.id);
+  const inCard = useContext(InCard);
   const takeOff = () => acts.takeOff(look.id);
   const error = acts.errors.get(look.id);
   return (
@@ -284,7 +314,7 @@ function LookLine({ look, of, place, now, stale, acts, leaving }: { look: HouseL
           )}
         </p>
         {form.kind === 'unwired' || form.kind === 'amber' ? (
-          <Link to={pathTo('why-look', { look: look.id })} className={cx(text.b, styles.lineAct)} aria-label={WORDS.whyDark(look.name)}>
+          <Link to={pathTo('why-look', { look: look.id })} className={cx(text.b, styles.lineAct)} aria-label={WORDS.whyDark(look.name)} {...(inCard ? outward : {})}>
             {WORDS.why}
           </Link>
         ) : form.kind === 'hidden' ? (
@@ -298,7 +328,7 @@ function LookLine({ look, of, place, now, stale, acts, leaving }: { look: HouseL
         )}
         <span className={cx(styles.own)} data-own-touch>
           <Suspense fallback={<MoreLoading name={look.name} />}>
-            <CardMenu look={look} onTakeOff={takeOff} />
+            <CardMenu look={look} onTakeOff={takeOff} inCard={inCard} />
           </Suspense>
           <ToAdjust look={look} />
         </span>
@@ -313,7 +343,7 @@ function LookLine({ look, of, place, now, stale, acts, leaving }: { look: HouseL
 }
 
 /** Over is the words between two cards: the stack's order, said in place. */
-function Over({ more }: { more?: number }) {
+export function Over({ more }: { more?: number }) {
   return <p className={cx(text.m, styles.over)}>{more ? `on top of ${more} more` : 'on top of'}</p>;
 }
 
@@ -410,7 +440,7 @@ interface Leaving {
 }
 
 /** withLeaving puts back, where they were, the looks whose cards are still collapsing. */
-function withLeaving(looks: readonly HouseLook[], leaving: ReadonlyMap<string, Leaving>): HouseLook[] {
+export function withLeaving(looks: readonly HouseLook[], leaving: ReadonlyMap<string, Leaving>): HouseLook[] {
   const out = [...looks];
   for (const [id, l] of leaving) if (!out.some((x) => x.id === id)) out.splice(Math.min(l.index, out.length), 0, l.look);
   return out;
@@ -421,7 +451,7 @@ function withLeaving(looks: readonly HouseLook[], leaving: ReadonlyMap<string, L
  * and stays collapsed until the house no longer has it; a refusal (or no
  * answer) brings it back with the words at the card.
  */
-function useTakeOff(looks: readonly HouseLook[] | null) {
+export function useTakeOff(looks: readonly HouseLook[] | null) {
   const [leaving, setLeaving] = useState<ReadonlyMap<string, Leaving>>(new Map());
   const [errors, setErrors] = useState<ReadonlyMap<string, string>>(new Map());
   const looksRef = useRef(looks);
@@ -520,11 +550,17 @@ export function Tonight() {
     <div className={cx(styles.screen)}>
       <header className={cx(styles.head)}>
         <Heading className={text.d1}>{WORDS.tonight}</Heading>
-        {undo.text || undo.restarted ? (
-          <Suspense fallback={null}>
-            <UndoButton />
-          </Suspense>
-        ) : null}
+        <span className={cx(styles.headEnd)}>
+          {undo.text || undo.restarted ? (
+            <Suspense fallback={null}>
+              <UndoButton />
+            </Suspense>
+          ) : null}
+          {/* This phone's own settings: here whether or not the Workshop's tab is shown (decision O1). */}
+          <Link to={pathTo('device')} className={cx(styles.device)} aria-label={WORDS.thisPhone}>
+            <Icon name="screens" size={22} />
+          </Link>
+        </span>
       </header>
       <HouseStage
         shell="phone"

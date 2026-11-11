@@ -160,7 +160,8 @@ export function Looks({ forPlace, add = false, swap: swapItem }: { forPlace: str
 }
 
 function NoMatch({ filter, query, total, onWider, onClear, onBuild }: { filter: Filter; query: string; total: number; onWider: () => void; onClear: () => void; onBuild: () => void }) {
-  const said = query.trim() ? noMatch(filter, query, total) : { title: WORDS.noneHere, line: WORDS.noneHereWhy, wider: `Search all ${total} looks` };
+  // No looks kept at all: what the screen is for, and the next step (the raw patterns).
+  const said = total === 0 && filter.kind !== 'build' ? { title: WORDS.noLooksYet, line: WORDS.noLooksYetWhy, wider: null } : query.trim() ? noMatch(filter, query, total) : { title: WORDS.noneHere, line: WORDS.noneHereWhy, wider: `Search all ${total} looks` };
   return (
     <div className={styles.none} role="status">
       <span className={styles.noneIcon}>

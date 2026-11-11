@@ -122,7 +122,10 @@ func (u *ui) sessionsHandler(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, ErrorDetail{Code: "bad_request", Text: "The session request isn't JSON: " + err.Error()})
 		return
 	}
-	s, resumed := u.sessions.resume(req.Resume, req.Device, req.Name)
+	s, resumed := u.sessions.resume(req.Resume, req.Device, req.Name, req.Rename)
+	if resumed {
+		u.hub.mark(topicPresence) // its name may have changed
+	}
 	writeJSON(w, http.StatusOK, SessionReply{Session: s.id, Screen: s.screen, Boot: u.boot, Resumed: resumed})
 }
 

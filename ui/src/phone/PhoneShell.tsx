@@ -41,6 +41,7 @@ const NotFound = later(() => import('../app/Pages.tsx').then((m) => m.NotFound),
 // the fonts); the other screens load when they are first opened, as their
 // own shapes in gray meanwhile.
 const Looks = later(() => import('./Looks.tsx').then((m) => m.Looks), NotLoaded);
+const ThisPhone = later(() => import('./ThisPhone.tsx').then((m) => m.ThisPhone), NotLoaded);
 const ManageLooks = later(() => import('./ManageLooks.tsx').then((m) => m.ManageLooks), NotLoaded);
 const TryOnScreen = later(() => import('./TryOn.tsx').then((m) => m.TryOnScreen), NotLoaded);
 const TimeRows = later(() => import('./TryOn.tsx').then((m) => m.TimeRows), NotLoaded);
@@ -56,6 +57,8 @@ const EyesUp = later(() => import('./EyesUp.tsx').then((m) => m.EyesUp), NotLoad
 const MoreSettings = later(() => import('./settings/MoreSettings.tsx').then((m) => m.default), NotLoaded);
 const SettingScreen = later(() => import('./settings/SettingScreen.tsx').then((m) => m.default), NotLoaded);
 // A sheet's frame loads after the first paint too; if it cannot, the screen under it stays and Back still works.
+// The practice bar: drawn only in practice mode, so it loads after the first paint.
+const PracticeBar = later(() => import('../app/PracticeBar.tsx').then((m) => m.PracticeBar), () => null);
 const Sheet = later(() => import('../kit/Sheet.tsx').then((m) => m.Sheet), () => null);
 
 /** parentMatch is the route a sheet sits over, with the sheet's parameters. */
@@ -112,6 +115,14 @@ export function PhoneShell({ loc }: { loc: Location }) {
           screen = (
             <Suspense fallback={<Shape kind="looks" />}>
               <Looks forPlace={m.query['for']} add={m.query['add'] === '1'} swap={m.query['swap']} />
+            </Suspense>
+          );
+          break;
+        }
+        if (m.route.name === 'device') {
+          screen = (
+            <Suspense fallback={<Shape kind="list" />}>
+              <ThisPhone />
             </Suspense>
           );
           break;
@@ -266,6 +277,9 @@ export function PhoneShell({ loc }: { loc: Location }) {
   return (
     <div className={styles.column} data-column data-tabs={tabs || undefined}>
       <ConnectionBar shell="phone" />
+      <Suspense fallback={null}>
+        <PracticeBar />
+      </Suspense>
       <GateRegion>
         <main id="main" className={styles.main}>
           <Suspense fallback={<Shape kind={page.kind === 'page' ? page.match.route.phoneShape : 'list'} />}>{screen}</Suspense>

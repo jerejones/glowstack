@@ -134,6 +134,12 @@ export interface Connection {
    * null unless the gate is open, checked now: then nothing may be sent.
    */
   stamp(): Freshness | null;
+  /**
+   * rename gives this screen a name other screens see ("Changed on …"), or
+   * none ("" : called by its kind and a number again). Later sessions this
+   * tab asks for carry it. It resolves to whether the server took it now.
+   */
+  rename(name: string): Promise<boolean>;
   /** close ends the connection for good. */
   close(): void;
 }
@@ -471,6 +477,23 @@ export function connect(o: ConnectOptions): Connection {
       nudge();
     },
     nudge,
+    async rename(name) {
+      o.name = name;
+      if (!saved || closed) return false;
+      try {
+        const res = await doFetch(apiURL(o.base, 'sessions'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ device: o.device, name, resume: saved.session, rename: true }),
+          signal: new AbortController().signal,
+        });
+        if (!res.ok) return false;
+        const reply = (await res.json()) as SessionReply;
+        return reply.resumed && reply.session === saved?.session;
+      } catch {
+        return false;
+      }
+    },
     close() {
       closed = true;
       asking?.abort();

@@ -167,13 +167,20 @@ func (t *sessions) freeNumberLocked(device string) int {
 }
 
 // resume returns the session id names, with its name brought up to date,
-// or a new one when there is none.
-func (t *sessions) resume(id, device, name string) (s *session, resumed bool) {
+// or a new one when there is none. An empty name leaves the name as it is,
+// unless rename says the screen's person cleared it: then the screen is
+// called by its kind and a number again.
+func (t *sessions) resume(id, device, name string, rename bool) (s *session, resumed bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if s := t.byID[id]; s != nil && id != "" {
-		if name = clip(name, maxName); name != "" && name != s.name {
+		if name = clip(name, maxName); (name != "" || rename) && name != s.name {
 			s.name, s.label = name, name
+			if name == "" {
+				s.number = 0 // not its own: the lowest number free among the others
+				s.number = t.freeNumberLocked(s.device)
+				s.label = deviceLabel(s.device) + " " + strconv.Itoa(s.number)
+			}
 		}
 		if device != "" {
 			s.device = clip(device, maxDevice)

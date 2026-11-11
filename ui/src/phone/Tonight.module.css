@@ -573,3 +573,41 @@
   align-items: center;
   gap: var(--space-8);
 }
+
+/* The header's right end: Undo, then This phone's quiet round button. */
+.headEnd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-8);
+  min-width: 0;
+  margin-left: auto;
+}
+
+.device {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: var(--hit-phone);
+  height: var(--hit-phone);
+  border-radius: var(--radius-pill);
+  color: var(--t2);
+  transition: background-color var(--dur-step);
+}
+
+.device[data-hovered] {
+  background: var(--s3);
+  color: var(--t1);
+}
+
+.device[data-pressed] {
+  background: var(--s2);
+  transform: scale(var(--press-scale));
+}
+
+.device[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}

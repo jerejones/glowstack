@@ -20,8 +20,11 @@ import { store } from './api/store.ts';
 import { App, bootShell } from './app/App.tsx';
 import { startRouter } from './app/router.ts';
 import { houseDiag } from './app/houseDiag.ts';
+import { applyAddress, device, provideRename } from './app/device.ts';
 
 startRouter(document);
+// ?tools=off (or on) on the address the app was opened at is kept as this device's setting (This phone).
+applyAddress(location.search);
 
 function storage(): Storage | null {
   try {
@@ -36,13 +39,15 @@ const connection = connect({
   base,
   store,
   device: bootShell(),
-  name: '',
+  // What this device is called (This phone), carried by every session the tab asks for.
+  name: device().name,
   storage: storage(),
   // Frames go straight to the picture of the house (api/feed.ts), never through React.
   onFrame: (f) => feed.frame(f),
   onWatching: (w) => feed.watching(w),
 });
 feed.attach((w) => connection.watch(w));
+provideRename((name) => connection.rename(name));
 // Hidden, the screen asks for no frames (0 a second); shown, again.
 feed.setHidden(document.visibilityState === 'hidden');
 // The page was stopped or hidden, and is running again: what it knows is

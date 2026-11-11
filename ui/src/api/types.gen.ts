@@ -37,6 +37,7 @@ export interface SessionRequest {
   device: string;
   name: string;
   resume?: string;
+  rename?: boolean;
 }
 
 export interface SessionReply {

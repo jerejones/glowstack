@@ -50,15 +50,40 @@ func TestSessionsAreKeptADayAndAtMost64(t *testing.T) {
 		t.Errorf("a day later: %d sessions", len(tb.byID))
 	}
 	// Resuming one that went is a new one.
-	if s, ok := tb.resume(first.id, "phone", ""); ok || s == first {
+	if s, ok := tb.resume(first.id, "phone", "", false); ok || s == first {
 		t.Error("resumed an evicted session")
 	}
 	// Resuming one that is there keeps it, with its new name.
-	if s, ok := tb.resume(held.id, "desktop", "  Studio desk  "); !ok || s != held || held.label != "Studio desk" {
+	if s, ok := tb.resume(held.id, "desktop", "  Studio desk  ", false); !ok || s != held || held.label != "Studio desk" {
 		t.Errorf("resume: %v %q", ok, held.label)
 	}
 	if s := tb.create("", strings.Repeat("x", 100)); len(s.name) != maxName || s.label != s.name {
 		t.Errorf("a long name: %d", len(s.name))
+	}
+}
+
+// A screen renamed on This phone: a name given, then cleared. Cleared, it
+// is called by its kind and the lowest number no other unnamed screen of
+// its kind has; an empty name without rename leaves the name alone.
+func TestSessionRename(t *testing.T) {
+	tb := newSessions(time.Now)
+	other := tb.create("phone", "")
+	s := tb.create("phone", "")
+	if other.label != "Phone 1" || s.label != "Phone 2" {
+		t.Fatalf("labels %q %q", other.label, s.label)
+	}
+	if r, ok := tb.resume(s.id, "phone", "Porch tablet", true); !ok || r != s || s.label != "Porch tablet" {
+		t.Fatalf("named: %q", s.label)
+	}
+	if tb.resume(s.id, "phone", "", false); s.label != "Porch tablet" {
+		t.Errorf("an empty name without rename changed it: %q", s.label)
+	}
+	tb.resume(other.id, "phone", "Kitchen", true)
+	if tb.resume(s.id, "phone", "", true); s.name != "" || s.label != "Phone 1" {
+		t.Errorf("cleared: name %q label %q", s.name, s.label)
+	}
+	if tb.resume(s.id, "phone", "", true); s.label != "Phone 1" {
+		t.Errorf("cleared again: %q", s.label)
 	}
 }
 

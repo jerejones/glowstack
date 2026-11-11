@@ -455,6 +455,11 @@ type SessionRequest struct {
 	Name string `json:"name"`
 	// Resume is the session the screen had, if any (from sessionStorage).
 	Resume string `json:"resume,omitempty"`
+	// Rename gives the resumed session Name even when it is "": the
+	// screen's person renamed it, or cleared its name, on This phone. A
+	// screen with no name is called by its kind and a number ("Phone 3").
+	// Without it, an empty Name leaves the session's name as it is.
+	Rename bool `json:"rename,omitempty"`
 }
 
 // SessionReply answers POST /sessions.
