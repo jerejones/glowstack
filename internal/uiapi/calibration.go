@@ -1,0 +1,140 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package uiapi
+
+import (
+	"errors"
+	"strings"
+
+	"github.com/jerejones/glowstack/internal/calibrate"
+)
+
+// Calibration (slice E6): the cal.* commands drive the one calibration
+// session (calibrate.For), which the old API (/api/v1/calibration, so
+// glowctl cal) shares. They run through the command transaction like every
+// command, admitted, checked against their deadline just before the
+// session changes anything, and remembered by id; but they change the
+// session, not the house transaction, since the session writes
+// anchors.yaml and reloads the config itself. Their steps are the
+// session's, shared by every screen: cal.undo takes back the session's
+// last step whoever made it, and the screen's own undo leaves them alone
+// (decision E6.6).
+
+// topicCalibration is the calibration topic, sent only to screens that
+// watch it.
+const topicCalibration = "calibration"
+
+func (u *ui) calibration() CalibrationTopic {
+	return CalibrationTopic{Practice: u.practice, Session: u.cal.State()}
+}
+
+// calCommand makes a cal.* command from what it does to the session.
+func calCommand(args func() any, fn func(op calibrate.Op, x *run, a any) (calibrate.State, error)) command {
+	return command{args: args, direct: func(x *run, a any) (CommandReply, *ErrorDetail) {
+		x.noUndo = true
+		op := x.u.cal.As(calibrate.Call{By: x.by, Check: x.guard, Practice: x.u.practice})
+		before := x.u.cal.DoneSeq()
+		st, err := fn(op, x, a)
+		if err != nil {
+			return CommandReply{}, calRefusal(err)
+		}
+		x.calChanged = st.Changed
+		text := st.Message
+		if st.Done != nil && st.Done.Seq > before {
+			text = st.Done.Text
+		}
+		return CommandReply{Text: upperFirst(text), IDs: []string{}}, nil
+	}}
+}
+
+// calRefusal is a session's error as a refusal.
+func calRefusal(err error) *ErrorDetail {
+	if errors.Is(err, errTooLate) {
+		return &errLateAtChange
+	}
+	var e *calibrate.Error
+	if !errors.As(err, &e) {
+		return &ErrorDetail{Code: "refused", Text: upperFirst(err.Error()) + "."}
+	}
+	code := e.Code
+	if code == "" {
+		switch e.Status {
+		case calibrate.StatusInvalid:
+			code = "bad_request"
+		case calibrate.StatusNotFound:
+			code = "not_found"
+		case calibrate.StatusConfig:
+			code = "does_not_fit"
+		default:
+			code = "refused"
+		}
+	}
+	text := upperFirst(e.Message) + "."
+	if len(e.Details) > 0 {
+		text += " " + strings.Join(e.Details, "; ")
+	}
+	return &ErrorDetail{Code: code, Text: text}
+}
+
+func upperFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+func none() any { return &struct{}{} }
+
+// calCommands are the cal.* commands, added to the table.
+func calCommands() map[string]command {
+	return map[string]command{
+		"cal.aim": calCommand(func() any { return &CalAim{} }, func(op calibrate.Op, _ *run, a any) (calibrate.State, error) {
+			c := a.(*CalAim)
+			return op.Aim(c.Target, calibrate.AimOptions{From: c.From, IfIdle: c.IfIdle})
+		}),
+		"cal.start": calCommand(func() any { return &CalStart{} }, func(op calibrate.Op, _ *run, a any) (calibrate.State, error) {
+			return op.Start(a.(*CalStart).Target)
+		}),
+		"cal.stop": calCommand(none, func(op calibrate.Op, _ *run, _ any) (calibrate.State, error) { return op.Stop() }),
+		"cal.keep": calCommand(none, func(op calibrate.Op, _ *run, _ any) (calibrate.State, error) { return op.Touch() }),
+		"cal.nudge": calCommand(func() any { return &CalNudge{} }, func(op calibrate.Op, _ *run, a any) (calibrate.State, error) {
+			c := a.(*CalNudge)
+			side := -1
+			if c.Side != nil {
+				side = *c.Side
+			}
+			return op.Nudge(side, c.By)
+		}),
+		"cal.set": calCommand(func() any { return &CalSet{} }, func(op calibrate.Op, _ *run, a any) (calibrate.State, error) {
+			return op.SetLight(a.(*CalSet).Light)
+		}),
+		"cal.side": calCommand(func() any { return &CalSide{} }, func(op calibrate.Op, _ *run, a any) (calibrate.State, error) {
+			return op.SetSide(a.(*CalSide).Side)
+		}),
+		"cal.confirm": calCommand(func() any { return &CalConfirm{} }, func(op calibrate.Op, _ *run, a any) (calibrate.State, error) {
+			c := a.(*CalConfirm)
+			return op.Confirm(calibrate.ConfirmOptions{Length: c.Length, Between: c.Between})
+		}),
+		"cal.skip": calCommand(none, func(op calibrate.Op, _ *run, _ any) (calibrate.State, error) { return op.Skip() }),
+		"cal.out": calCommand(func() any { return &CalOut{} }, func(op calibrate.Op, _ *run, a any) (calibrate.State, error) {
+			return op.Out(a.(*CalOut).Works)
+		}),
+		"cal.dark": calCommand(none, func(op calibrate.Op, _ *run, _ any) (calibrate.State, error) { return op.Dark() }),
+		"cal.restore": calCommand(func() any { return &CalRestore{} }, func(op calibrate.Op, _ *run, a any) (calibrate.State, error) {
+			return op.Forget(a.(*CalRestore).Target)
+		}),
+		"cal.pass": calCommand(func() any { return &CalPass{} }, func(op calibrate.Op, _ *run, a any) (calibrate.State, error) {
+			return op.Pass(a.(*CalPass).Run)
+		}),
+		"cal.back": calCommand(none, func(op calibrate.Op, _ *run, _ any) (calibrate.State, error) { return op.Back() }),
+		"cal.undo": calCommand(none, func(op calibrate.Op, x *run, _ any) (calibrate.State, error) {
+			return op.Undo(calibrate.UndoOptions{Confirm: x.confirm})
+		}),
+		"cal.photo": calCommand(func() any { return &CalPhoto{} }, func(op calibrate.Op, _ *run, a any) (calibrate.State, error) {
+			c := a.(*CalPhoto)
+			return op.Photo(calibrate.PhotoOptions{Scope: c.Scope, Run: c.Run, Zone: c.Zone, Bright: c.Bright, Off: c.Off})
+		}),
+	}
+}

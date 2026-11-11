@@ -1273,8 +1273,9 @@ Numbered by slice, so slices built side by side never collide.
 - **F3b.7. One house-frame capture per feed.** `frames.CaptureHouse` is
   the live map's old capture, moved; the new UI's socket has its own,
   wanted while a socket asks for frames, so a screen gets frames with no
-  old page open. Until try-ons (F5b), `show: "mine"` gets the house's
-  frames, not marked as the screen's own.
+  old page open. A screen's own frames (F5b.2) are a second stream of
+  the same feed; with nothing of its own drawn, `show: "mine"` gets the
+  house's frames, not marked as the screen's own.
 - **F3b.8. The link is live only on an answer to a question the screen
   asked.** Decided in `decisions.md`, section 8, after reviews 3 and 4
   found the client's judgment of a live link failing three ways (a clock
@@ -1658,7 +1659,7 @@ Numbered by slice, so slices built side by side never collide.
   "Type it in …" types the number in that unit) and the try-on
   sentence's token. A control in a group whose one line says why takes
   `reasonElsewhere`. The color wheel, the angle dial, the bands strip and
-  the palette list are WP5's (WP5.1 to WP5.7), and are on `/kit`.
+  the palette list are WP5's (WP5.1 to WP5.12), and are on `/kit`.
 
 - **F6.9. What review 1 changed.**
   - A typed number is `NumberEditor`. The field takes focus with its
@@ -1695,6 +1696,161 @@ Numbered by slice, so slices built side by side never collide.
     focus. It says where a state has no form of its own (a stepper or a
     length has no loading form: its screen shows the loading shape until
     the number is known). Composite controls get wide cells.
+
+- **F6.11. Two properties of the whole kit, held by walking it** (F6
+  reviews 4 to 7). Five test files share `ui/e2e/kitwalk.mjs` and run
+  side by side.
+
+  **What they walk.** They find the controls from the page, with the
+  sweep's own selector for a control. They reach every state an opener
+  opens: an element with `aria-haspopup` or `data-opens`, such as the
+  sheet, the question, the menu, and a typed number's editor. A control
+  or a state added to `/kit` is walked without anyone listing it. Each
+  part is touched at each of its hit regions: its middle (the words),
+  inside its edge (the padding) and its icon. A kind of part is its role
+  or tag, its first class, whether it submits, opens or waits, and
+  whether it is enabled; the first of each kind gets every gesture at
+  every region, the rest the basic ones at their middle.
+
+  **What they watch.** Observation is outside the guard: `/kit`'s own
+  handlers (`heard()` in `KitPage.tsx` dispatches `kit-heard`) and every
+  committed value on the page.
+
+  **The two properties:**
+  - **A scroll never changes a value**
+    (`kit-walk-scroll-a`, `-b` and `-states`). At 390 px a real touch
+    begins on every part, on the page and in every opened state. The
+    gestures: straight, a slow start, held then panned, sideways first,
+    diagonal, and a sideways swipe along a row that scrolls sideways (a
+    chip row). A straight one, and the swipe along a row, scrolls and
+    changes nothing (inside a state that locks scrolling, it changes
+    nothing). Every other touch is a scroll or an adjustment, never both.
+    At 1440 px a mouse wheel turns over every control, on the page and
+    in every opened state.
+  - **A disabled control reports nothing, ever**
+    (`kit-walk-disabled-desk`, `-phone`, mouse and keys at 1440 px,
+    touch and keys at 390 px):
+    - **Which controls must be inert** is settled before the cut: every
+      part inside `data-gated` (the lights gate) or `data-pends` (`/kit`'s
+      form that waits, which the walks make wait with `kit-pending` as
+      they cut the link) and not inside `data-stays-live`. One still
+      enabled fails. So does any part that looks unavailable (natively
+      disabled, `aria-disabled`, `data-pending`, read-only) while its
+      guard is not `data-inert`: the kit's one predicate (F6.12) decides
+      both. A stepper's minus at its least has an inert guard of its own.
+    - **Every disabled part**, on the page and in every opened state (an
+      editor holding a valid number), at each hit region: pressed with
+      the link restored while held and released in place; tapped with the
+      link restored at once, past React Aria's delayed click; pressed,
+      the link restored, Shift pressed on it, released in place (another
+      gesture between); dragged with the link restored while held; keyed
+      and typed at, where it takes focus.
+    - **A typed number's field**, which stays live while its Apply waits
+      for the link: typed in and Entered, Enter held across the link's
+      return, and Enter then Shift after it. Nothing applies.
+    - **A part at its own limit** (a stepper's bound): pressed and held,
+      a sibling steps by keyboard and clears the limit, the held pointer
+      moves off and back, and is released. Nothing reports after the
+      sibling's step.
+    - **A refused Apply's delayed click** (React Aria's fallback): in
+      each typed-number editor, an invalid number, Apply tapped, the
+      number made valid, and at once another press held on Apply (the
+      right button; the left), then a script's click while it is held.
+      Nothing applies. Every disabled part also gets the script's click
+      while another button is held on it after the link is back.
+    - **An enabled gated part cut while held**, at each hit region:
+      released moved, released in place, and released in place after a
+      Shift on it; and a key's lifetime, Space or Enter held across the
+      cut and let go after the link is back. Nothing reports after the
+      cut.
+
+  **What they do not walk.** A natively disabled control takes no focus,
+  so its keys are walked only as a key held across the cut. Pens, real
+  iPhones and states opened from inside an opened state (none on `/kit`)
+  are not walked.
+
+  **The walks catch each defect the reviews found.** Each of M1, M5, M6,
+  M7, M8, M9, M11, M12 and M13 put back turns a walk red (the slice's report
+  has the runs).
+
+  **The harness.** The harness's `socketSwitch` closes both ends of a cut
+  socket, the server's first, passing close codes on. Before, the
+  server's end stayed open, and after 16 cuts a page could not get back
+  in.
+
+- **F6.12. An action needs a permit from its own gesture** (F6 reviews 5
+  to 7; `kit/control.tsx`). Whether a gesture may act is decided when it
+  starts, for that gesture only, and never revised upward.
+
+  **Gestures.** A gesture is one pointer's press, from its pointerdown to
+  its lift; one key, from its keydown (repeats included) to its keyup;
+  focus entering a text field; or an activation with no pointer or key
+  behind it (assistive technology). Each is numbered in the order it
+  started. Listeners on the document, in the capture phase, see every
+  event before any control does and record the gesture it belongs to:
+  - a pointer event, that pointer's (by `pointerId`);
+  - a key event, that key's;
+  - a trusted click with no pointer behind it (`detail` 0): the
+    activation of the key that makes one (Enter going down, Space coming
+    up) when that was the last key event, and otherwise no origin;
+  - a pointer's click, or a script's or a library's (React Aria's delayed
+    fallback): matched by the control it lands on to the one pointer
+    sequence that ended there last, with the main button. It is accepted
+    only if that sequence had a permit and has had no click accepted yet;
+    a newer pointer, there or elsewhere, lends it nothing, and one that
+    cannot be matched is dropped;
+  - a form submit, and every report made while an event is handled: the
+    gesture of that event.
+
+  **One predicate.** A control is **inert** when it is disabled for a
+  reason (the lost link included), busy (a button's `busy`), or
+  read-only (`inert()` in `control.tsx`). The guard writes it as
+  `data-inert`, and the walks read it (F6.11).
+
+  **The permit.** A gesture has a permit on a control when the control is
+  not inert, the gesture started after the control last became able to
+  act (so it has been able ever since), and, for a pointer, it went down
+  on the control, on a part that did not look unavailable (natively
+  disabled, `aria-disabled`, waiting, read-only). A press begun on a
+  stepper's minus at its least is refused for its whole life, whatever
+  the value becomes; each bound also has a guard of its own, inert at its
+  limit, so a press under way is voided when its bound is reached. Becoming inert voids every permit; becoming able again
+  does not restore one: a new gesture is needed. A gesture with no origin
+  gets a permit only if no pointer gesture on the control is held, or was
+  refused since its last accepted action. So no gesture can lend its
+  permit to another: a Shift pressed while a refused finger is held
+  authorizes nothing that finger does.
+
+  **What needs the permit:**
+  - **A report.** `report(fn)` calls `fn` only if the gesture of the event
+    being handled has a permit. `take()` binds a report to the gesture of
+    the moment, for what it causes later: a held stepper's repeats.
+  - **A click** (native, a form's implicit one, a library's synthetic
+    one) is judged by its own gesture, and without a permit is stopped in
+    the capture phase, before the control or the browser's default (a
+    form submit).
+  - **A form submit** inside the control, the same way.
+
+  There are no timers and no "is it disabled now?" checks. A part that
+  stays usable while its control is inert is marked `data-stays-live`,
+  and its clicks are its own: a typed number's Cancel and the field
+  holding its pending number. `data-gated` marks a control the lights
+  gate disables, for the walks.
+
+  **Through the guard.** Every kit control reports through it: Menu's
+  `onAction`, and the typed number's submit too.
+
+  **The stepper's hold** (design: "Holding a button repeats") is an
+  adjustment or a scroll, decided once:
+  - A finger steps nothing when it lands.
+  - A tap steps once.
+  - A finger held still 450 ms claims the hold. From then until it lifts,
+    a non-passive `touchmove` on the button prevents the pan. This holds
+    even after the finger has left the button and React Aria has ended
+    the press.
+  - A touch the browser takes for a scroll is cancelled first.
+  - Every step reports with the permit of the press it belongs to,
+    taken when the press starts.
 
 - **WP5.1. Every kind of setting has its one control, and the settings
   screen is generated.** `kit/settings.ts` turns a pattern's schema and
@@ -1801,7 +1957,6 @@ Numbered by slice, so slices built side by side never collide.
   changes its color, or its width in its own unit, precision and mark,
   and nothing else; order, removal and a copy keep entries whole
   (review 1, M4).
-
 - **WP5.11. A control shows the server's value, except during its own
   gesture** (review 2). `kit/heldValue.ts` is the rule and
   `kit/useHeldValue.ts` the hook every setting control takes its value
@@ -1871,16 +2026,31 @@ Numbered by slice, so slices built side by side never collide.
   left it. A session's commands with the same `group` are one step,
   however they interleave with others (the step then counts as the
   newest); a step keeps how each thing was before the group and how it is
-  now. A session keeps 20 steps (plan decision 9). Each step has an id,
+  now. A group keeps the earliest "before" of each thing it touches, and
+  nothing a later command of the group does removes it: a look put on
+  stays put on; a look taken off keeps its first take-off's snapshot and
+  order key, however often someone puts it back and the group edits or
+  takes it off again; a value keeps its first before (one first set
+  after the group took the look off takes it from that snapshot); a
+  dimmer keeps its first level (review 12, R17). A session keeps 20 steps (plan decision 9). Each step has an id,
   kept while it lives and never used twice within a boot; every reply
   gives the newest step's text (`undo`) and id (`undo_step`). `undo
   {step}` names the step the screen showed (decision 19): if the newest
   step is not that one it is refused as `changed`, inside the
   transaction, and nothing changes. It takes back the newest: the
   dimmers set back, each look changed back in place, taken off, or put
-  back with its id, seed and owner (`PutBack`), newest take-off first,
-  each just above the highest look still on of those beneath it before
-  the step, so the stack ends in the order it had (review 9, R14).
+  back with its id, seed, owner and order key (`PutBack`). A look's
+  place in the stack is a key it keeps (decision 18, addendum): a pair
+  of an exact position, which can always be divided again, and a serial
+  from one counter never reused, compared position first, so no two keys
+  are ever equal, on or off (review 11, R16). A look put on gets a
+  position above every one given before, one someone reorders a
+  position between its new neighbors (`Event.Reordered`), each with a
+  fresh serial; a look put back goes above every look on with a smaller
+  key and below every one with a larger, so
+  removals undone in any order, by one screen or several, come back in
+  their original order (reviews 9 and 10, R14 and N10). A reorder while a
+  look is off marks the take-off's item.
   Nothing the step did not touch is changed. If anyone else touched
   what the step covers, `undo` answers `needs_confirm` with who and what
   and is sent again with `confirm` (F5a.12). Another source's mere
@@ -1900,8 +2070,11 @@ Numbered by slice, so slices built side by side never collide.
   | `conflict.settle` `mine` | the other change put back; `theirs` has none and is not undone |
   | `undo` | none: it removes the step |
 
-  Deleting a saved look (slice F5c) is the first command with no inverse:
-  it will ask first and not be undoable.
+  The library's commands (F5c.1) each have an inverse too, deleting a
+  saved look included: the look's entry as it was. So no command has to
+  ask first for want of an undo; a screen still asks before a delete
+  (P9a), and the try-on commands have no undo of their own (they change
+  nothing on the house; `tryon.put_on` is one step).
 - **F5a.6. The owner rule.** A look keeps its owner when a screen changes
   its settings, brightness or lifetime. A change of its place hands a WLED
   device's look to whoever changed it (`screen`, `cli` or `api`), and
@@ -1922,8 +2095,8 @@ Numbered by slice, so slices built side by side never collide.
   with `PutBack`. Sentences name places by `App.PlaceWord`, so a strip's
   own id reads as the strip and a zone's area as the zone.
 - **F5a.8. `dimmer.raise`.** For a look on the house, or (with a
-  session) this screen's try-on, which slice F5b makes; until then that
-  form answers `no_tryon`. It raises only the dimmers at 0% that keep any
+  session) this screen's try-on (F5b.1), leaving out the looks on the
+  house the try-on changes; with no try-on it answers `no_tryon`. It raises only the dimmers at 0% that keep any
   of the lights dark: each zone holding one, and the whole house (the
   plan's extension of the owner's decision), to the level it had before
   it was last set to 0 (`App.LastLit`, kept in `dimmers.json`), else
@@ -2015,8 +2188,12 @@ Numbered by slice, so slices built side by side never collide.
   what, each other screen's item it overlaps; a command's marks are
   registered at its commit, inside its guard with the locks held (none
   for a command not committed), and let go with their items (a step
-  undone, dropped or past 20, a session evicted); a group keeps its
-  marks. Undo asks (`needs_confirm`) if any item of the step is
+  undone, dropped or past 20, a session evicted). A session's state
+  (live, dropped or gone) is decided under the marks' lock by eviction
+  and by a socket bringing it back, and read there by a command at its
+  start and at its commit: a command whose session was evicted on its
+  way is refused as `no_session` and registers nothing, whichever comes
+  first. A group keeps its marks. Undo asks (`needs_confirm`) if any item of the step is
   marked; otherwise, or confirmed, it applies the inverses to whatever is
   there, says what could not apply, and the step goes. Nothing is kept
   outside the steps. The price: it asks even when the other change was
@@ -2060,142 +2237,205 @@ Numbered by slice, so slices built side by side never collide.
   the screens that send commands to show; a press made before the
   restart and fired after (a drag's held value) is dropped, not sent.
 
-- **F6.11. Two properties of the whole kit, held by walking it** (F6
-  reviews 4 to 6). Five test files share `ui/e2e/kitwalk.mjs` and run
-  side by side.
+- **F5b.1. A try-on is the screen's own stack.** Each session has an
+  ordered list of looks waiting to be put on (`tryon.go`), at most 12: new
+  looks (`t1`, `t2`, …) and changes to looks on the house (`e<id>`),
+  which the house never sees. A try-on is one immutable value
+  (`tryState`), replaced whole: a command builds the next value, each look
+  in it checked by the engine, inside the house transaction, and stages
+  it with `House.Also`, which puts it in place at the commit, after the
+  deadline is checked with the house's locks held, or not at all (review
+  1, R1 and R2). So a refused or late command leaves the try-on exactly
+  as it was, and the hub and the frames read a whole value without a lock
+  (R4). A change to a look on the house records which values the try-on
+  sets (undo.go's value keys); everything else follows the house as
+  others change it, by a re-anchored copy, so the pattern keeps its place
+  (a reader's catching up is kept only if no command replaced the value
+  meanwhile). A look
+  taken off the house leaves its change `gone`: not drawn, and Put on
+  refused (`gone`) until it is dropped. Lifetimes are kept beside the
+  looks, not on them, so a look that would end while tried is still
+  drawn. Its looks are drawn on the try-on's own clock (a
+  `clock.Preview` following the house, which E9a's rehearsal will move),
+  and a speed change made in a try-on is anchored at that clock's time,
+  as `stack.SetDrawnClock` does for a stack (E2b's report). `tryon.start`,
+  `add`, `change`, `drop` and `clear` never touch the house stack (its
+  version is unchanged; `TestATryOnIsThisScreensOwn`); they obey the
+  deadline (checked at their commit, since `House.Also` makes a private
+  change a change) and `seq` like any command, and have no undo. `tryon.put_on`
+  is one house transaction and one undo step: each change made in place
+  by look.change's rules (the owner rule included), each new look pushed
+  on top in order with the seed it was tried with, and, with `only`,
+  every other look taken off; the try-on is cleared in the same commit.
+  The try-on has a version (`mine.tryon.version`, an opaque string) that
+  covers everything Put on and a try-on Raise read: the try-on's own
+  counter (every command that changes it, and a look it changes leaving
+  the house), the house stack's version, the dimmers' version and the
+  config generation (WP1 reviews 6 and 7). They are read in the command's
+  transaction with the stack's and the dimmers' locks held, and a reload
+  publishes its new config holding the stack's lock too (WP1 review 8,
+  R12c), so nothing the version covers can change between the comparison
+  and the commit: every writer of the four comes wholly before or wholly
+  after. A change to
+  any of them, by anyone, makes a press naming the older version a
+  `changed` refusal: spurious at times (a fade ending, a dimmer Put on
+  doesn't read), never missed. The topic reads the four before what they
+  cover, so the version a screen is shown is never newer than what it is
+  shown, and every change to the house stack sends each screen its new
+  version. `tryon.put_on` and `dimmer.raise` with `tryon` carry
+  the version the screen showed (`expect`, required from a screen) and
+  are refused as `changed` inside the transaction, changing nothing, when
+  it is not the try-on's now (the build's decision 19): the server never
+  chooses, after the press, which try-on goes on. A reload drops the try-on looks the new config can't draw.
+  Nothing about a try-on is kept across a restart.
+- **F5b.2. A try-on's own frames.** A screen watching `show: "mine"`
+  while it has a try-on is sent frames drawn for it alone (`tryfeed.go`):
+  the house's live looks with its try-on applied (its changes in place,
+  its new looks on top), without the dimmers (decision O2), with flag bit
+  0. Each is drawn by a goroutine of its own, with its own engine and
+  compositor, at the screens' 20 frames a second, so the house's frame
+  loop never waits for one. Only the drawer a screen's stream belongs to
+  may publish it, checked under the lock that stops the drawer and drops
+  the stream, so a frame drawn while the try-on was cleared never comes
+  back after the house's frames took over (review 1, R3); it is a second stream of the socket's feed,
+  so the socket's pacing, acks and dropping are the house's. At most 8
+  are drawn at once (`maxTryFeeds`), kept in the order the screens
+  asked; the ninth is told in its mine topic (`tryon.too_many`) and sent
+  the house's frames, unflagged, until a place is free. A screen with no
+  try-on, no socket, or watching the house costs no drawing. Measured on
+  the large site with busy.sh's twelve looks and a moving look on
+  everything (`go test -run '^$' -bench Frame -count 5
+  ./internal/uiapi`, medians): the house's own frame 6.92 ms and 6
+  allocations; one try-on's frame 3.98 ms, 263 kB and 57 allocations
+  (mostly the captured frame); eight try-ons' frames 35.7 ms. At 20 a
+  second, eight try-ons cost about 0.7 of a core, on goroutines apart
+  from the frame loop.
+- **F5b.3. `mine`, the private topic.** One per screen with a socket,
+  sent to it alone (`hub.setPrivate`): its try-on (with its version) (each look with its
+  place and settings, the dimmers at 0% that would keep it dark with the
+  level `dimmer.raise` would set, the other looks raising them affects,
+  and the looks it goes on top of), its undo text and the id of the step it names (`undo_step`, which `undo` carries), and a conflict (an item of its newest step another hand has marked, decision F5a.12): a look
+  its newest step changed that another hand changed since. It is rebuilt
+  when the house, the dimmers or the library change and when its screen's
+  own command changes it; a change to it raises `v` like any topic, and
+  a command records the screen's own state before the hub publishes, so
+  the reply's `v` covers its effect on `mine` too. A new socket watches
+  it with the shared six; no other screen's messages ever hold it.
 
-  **What they walk.** They find the controls from the page, with the
-  sweep's own selector for a control. They reach every state an opener
-  opens: an element with `aria-haspopup` or `data-opens`, such as the
-  sheet, the question, the menu, and a typed number's editor. A control
-  or a state added to `/kit` is walked without anyone listing it. Each
-  part is touched at each of its hit regions: its middle (the words),
-  inside its edge (the padding) and its icon. A kind of part is its role
-  or tag, its first class, whether it submits, opens or waits, and
-  whether it is enabled; the first of each kind gets every gesture at
-  every region, the rest the basic ones at their middle.
+- **F5c.1. The library's commands are one entry each.** `looks.save`
+  (from a try-on's look or a look on the house; a new look named, or one
+  replaced), `rename`, `duplicate`, `delete`, `favorite` and `restore`
+  each set one look's entry in the data folder's `presets.saved.yaml`
+  (its saved version and its pin) through `app.SetSavedLook`, one write
+  and reload, recorded in the history. So each one's inverse is that
+  entry as it was, which undo puts back, asking first (`needs_confirm`)
+  when someone else changed the look since. They write a file and
+  reload, so they run outside `App.Change`, in the same command
+  transaction (`ui.do`, its lock, admission and record), and they change
+  the library and nothing else (F5c.3). `app.SetSavedLook`: first
+  everything slow, with no lock on the house (the saved file read and
+  the new version checked under the library's lock, the new library made
+  with `config.WithSaved`, both files, `presets.saved.yaml` and
+  `library.json`, staged beside the old ones, written and synced by
+  `storage.Stage`; a store that can't stage is refused); then the
+  deadline, checked by the staged commit just before its rename; the
+  rename, the moment the change is made; and the new library put in use
+  in memory (`App.Config`), which every interface reads: the engine takes
+  a look nobody owns yet from it (`Engine.Catalog`), and `/api/v1` gives
+  a layer its base from it when it gives it a look, so a look saved here
+  is put on by `/api/v1`, `glowctl` and the WLED devices at once.
+  `library.json` is written so that it is right whenever the saved file
+  is: a hash it gains goes in before the saved file's rename (at the
+  deadline, and put back if that rename is refused), a hash it loses
+  only after it. A refusal before the
+  rename deletes the staged files and leaves nothing. A write that
+  reports an error once it is in place is a change made
+  (`storage.Landed`). The rename is the last check an application can
+  make: the system's rename is not promised never to stall.
 
-  **What they watch.** Observation is outside the guard: `/kit`'s own
-  handlers (`heard()` in `KitPage.tsx` dispatches `kit-heard`) and every
-  committed value on the page.
+  Tests, and what they cover. `TestEveryNewCommandIsRefusedWhenLate`
+  holds each of the 14 new commands, in one world and with one successful
+  set of fields, past its deadline at each point it can block: after
+  admission, waiting for the house's locks or the library's (reached by
+  a pause, not observed at the lock), just before the house commit, at
+  the saved file's last read, inside the staging of each file, and at
+  the commit of the saved file just before its rename: 63 cases, each
+  refused and leaving the world as it was.
+  `TestEveryRefusalChangesNothing` and `TestARefusalLeavesNothingBehind`
+  run 57 refusals; the second runs each in one world and not in its twin
+  and then both through another screen's library change, a reconnect of
+  the same session, a Put on and a restart.
+  `TestNoLibraryCommandChangesWhatPlays` is F5c.3's property.
+- **F5c.2. A look from the config files** (decision O4). The config
+  files are never written. Changing such a look (save over it, rename)
+  saves the app's version in its place, which the `looks` topic marks
+  `shadows` ("Changed here"); the original's hash is kept then in the
+  data folder's `library.json` (a new file; `presets.saved.yaml` keeps
+  its schema), and `original_changed` says when the file's original no
+  longer matches it. It has no delete (`config_look`, with why);
+  `looks.restore` takes the app's version away so the original shows
+  again, and is undone like the rest.
+- **F5c.3. A look on the house owns its settings; the library never
+  changes the lights** (the build's decision 17, after the council; it
+  replaces the freeze at a save, its record and its recovery, which four
+  reviews found wanting). A layer that names a saved look carries a
+  hidden copy of it, its base (`stack.Layer.Base`: the look's id, name,
+  pattern and settings as they were when the layer took it), which the
+  layer's own `params` override. The stack fills it (`Stack.Fill`, from
+  the library as it is then) when a layer is put on or given another
+  look, never in validation; it is saved beside the layer in `state.json`
+  as `base` (no schema change; an older binary ignores it); and it is
+  carried through edits, undo (a change of look puts back its base),
+  transactions, previews, try-ons and the WLED devices' memory.
+  `Engine.Expand`, through which rendering, validation and re-anchoring
+  reach a look's settings, reads only the base. So a library command
+  takes no lock on the house, writes nothing to `state.json` and swaps no
+  engine, compositor or pattern state, and still nothing that plays, on
+  the house, fading out, in a preview or a try-on, changes; a look put on
+  afterwards is given the new version.
+  - **A start.** A layer plays its base. A `state.json` from before bases
+    is given them from the library loaded at that start, as every start
+    did, and is written so before any library command is accepted
+    (`App.migrateBases`). It fails closed: if the state file can't be
+    written, or is there but can't be read or understood, the library's
+    commands are refused with the reason, and the file is left as it is. One change for the owner: a look edited in the config files
+    while Glowstack is stopped no longer changes what was playing at the
+    next start; it applies to looks put on afterwards, or at once through
+    a reload while running.
+  - **What the old interfaces show** (`App.Shown`). A layer shows
+    `preset: X` only while the library's X is the version it owns (two
+    versions are compared as one canonical JSON encoding of their
+    settings, so the library's YAML ints and `state.json`'s floats are the
+    same look);
+    otherwise it is shown as the old program showed a look it kept as it
+    was: its pattern and settings written in, named as the look was.
+    `/api/v1`, `glowctl`, the WLED devices' `ps` and the live map show it
+    so, and an `/api/v1` edit of such a layer edits it as it is shown.
+  - **The old entry points keep today's behavior, explicitly.** A reload
+    (a hand edit, `/api/v1/reload`, and `/api/v1` saving or deleting a
+    look without the library flag, which reload) gives the layers that
+    showed a look it changed the new version, and drops those that showed
+    a look it removed, as its own work in `settle` (`followed`); a layer
+    the library had already moved away from is left as it is. Saving with
+    the library flag still writes the look into the layers that show it
+    (`FreezePreset`). `internal/compat` passes unchanged.
 
-  **The two properties:**
-  - **A scroll never changes a value**
-    (`kit-walk-scroll-a`, `-b` and `-states`). At 390 px a real touch
-    begins on every part, on the page and in every opened state. The
-    gestures: straight, a slow start, held then panned, sideways first,
-    diagonal, and a sideways swipe along a row that scrolls sideways (a
-    chip row). A straight one, and the swipe along a row, scrolls and
-    changes nothing (inside a state that locks scrolling, it changes
-    nothing). Every other touch is a scroll or an adjustment, never both.
-    At 1440 px a mouse wheel turns over every control, on the page and
-    in every opened state.
-  - **A disabled control reports nothing, ever**
-    (`kit-walk-disabled-desk`, `-phone`, mouse and keys at 1440 px,
-    touch and keys at 390 px):
-    - **Which controls must be inert** is settled before the cut: every
-      part inside `data-gated` (the lights gate) or `data-pends` (`/kit`'s
-      form that waits, which the walks make wait with `kit-pending` as
-      they cut the link) and not inside `data-stays-live`. One still
-      enabled fails. So does any part that looks unavailable without
-      being natively disabled (`aria-disabled`, `data-pending`,
-      read-only) while its guard is not `data-inert`: the kit's one
-      predicate (F6.12) decides both.
-    - **Every disabled part**, on the page and in every opened state (an
-      editor holding a valid number), at each hit region: pressed with
-      the link restored while held and released in place; tapped with the
-      link restored at once, past React Aria's delayed click; pressed,
-      the link restored, Shift pressed on it, released in place (another
-      gesture between); dragged with the link restored while held; keyed
-      and typed at, where it takes focus.
-    - **A typed number's field**, which stays live while its Apply waits
-      for the link: typed in and Entered, Enter held across the link's
-      return, and Enter then Shift after it. Nothing applies.
-    - **An enabled gated part cut while held**, at each hit region:
-      released moved, released in place, and released in place after a
-      Shift on it; and a key's lifetime, Space or Enter held across the
-      cut and let go after the link is back. Nothing reports after the
-      cut.
-
-  **What they do not walk.** A natively disabled control takes no focus,
-  so its keys are walked only as a key held across the cut. Pens, real
-  iPhones and states opened from inside an opened state (none on `/kit`)
-  are not walked.
-
-  **The walks catch each defect the reviews found.** Each of M1, M5, M6,
-  M7, M8, M9, M11 and M12 put back turns a walk red (the slice's report
-  has the runs).
-
-  **The harness.** The harness's `socketSwitch` closes both ends of a cut
-  socket, the server's first, passing close codes on. Before, the
-  server's end stayed open, and after 16 cuts a page could not get back
-  in.
-
-- **F6.12. An action needs a permit from its own gesture** (F6 reviews 5
-  and 6; `kit/control.tsx`).
-
-  **Gestures.** A gesture is one pointer's press, from its pointerdown to
-  its lift; one key, from its keydown (repeats included) to its keyup;
-  focus entering a text field; or an activation with no pointer or key
-  behind it (assistive technology). Each is numbered in the order it
-  started. Listeners on the document, in the capture phase, see every
-  event before any control does and record the gesture it belongs to:
-  - a pointer event, that pointer's (by `pointerId`);
-  - a key event, that key's;
-  - a click, the gesture that produced it: a pointer's click (`detail`
-    1 or more) is that pointer's; one with no pointer behind it is the
-    activation of the key that makes one (Enter going down, Space coming
-    up) when that was the last key event, and otherwise has no origin;
-    a library's synthetic click (React Aria's fallback) follows the last
-    pointer;
-  - a form submit, and every report made while an event is handled: the
-    gesture of that event.
-
-  **One predicate.** A control is **inert** when it is disabled for a
-  reason (the lost link included), busy (a button's `busy`), or
-  read-only (`inert()` in `control.tsx`). The guard writes it as
-  `data-inert`, and the walks read it (F6.11).
-
-  **The permit.** A gesture has a permit on a control when the control is
-  not inert, the gesture started after the control last became able to
-  act (so it has been able ever since), and, for a pointer, it went down
-  on the control. Becoming inert voids every permit; becoming able again
-  does not restore one: a new gesture is needed. A gesture with no origin
-  gets a permit only if no pointer gesture on the control is held, or was
-  refused since its last accepted action. So no gesture can lend its
-  permit to another: a Shift pressed while a refused finger is held
-  authorizes nothing that finger does.
-
-  **What needs the permit:**
-  - **A report.** `report(fn)` calls `fn` only if the gesture of the event
-    being handled has a permit. `take()` binds a report to the gesture of
-    the moment, for what it causes later: a held stepper's repeats.
-  - **A click** (native, a form's implicit one, a library's synthetic
-    one) is judged by its own gesture, and without a permit is stopped in
-    the capture phase, before the control or the browser's default (a
-    form submit).
-  - **A form submit** inside the control, the same way.
-
-  There are no timers and no "is it disabled now?" checks. A part that
-  stays usable while its control is inert is marked `data-stays-live`,
-  and its clicks are its own: a typed number's Cancel and the field
-  holding its pending number. `data-gated` marks a control the lights
-  gate disables, for the walks.
-
-  **Through the guard.** Every kit control reports through it: Menu's
-  `onAction`, and the typed number's submit too.
-
-  **The stepper's hold** (design: "Holding a button repeats") is an
-  adjustment or a scroll, decided once:
-  - A finger steps nothing when it lands.
-  - A tap steps once.
-  - A finger held still 450 ms claims the hold. From then until it lifts,
-    a non-passive `touchmove` on the button prevents the pan. This holds
-    even after the finger has left the button and React Aria has ended
-    the press.
-  - A touch the browser takes for a scroll is cancelled first.
-  - Every step reports with the permit of the press it belongs to,
-    taken when the press starts.
+  Tested by `TestNoLibraryCommandChangesWhatPlays`: a house with a config
+  look on the porch, a saved look with its own override on the shed and
+  in another screen's try-on, and a saved look fading out (each checked
+  to be there, `TestTheLookWorldIsWhole`), through twelve seeded runs of
+  six library commands, each starting with a save over one of the looks
+  that are on, with a stop copied at a step of that save, which passes
+  every step. After every command the fakes' frames, the try-on's own
+  frames and every look as the engine expands it are as before; started
+  again from the stop, the house plays what the same house plays started
+  from before any command. With the library's version planted back into
+  the live looks after each command, eight of the twelve runs fail (the
+  other four start on the look fading out, which that plant leaves).
+  `TestLooksPutOnDuringSavesKeepTheirVersion` puts looks on through
+  `/api/v1` during saves. A frame costs the same: `BenchmarkHouseFrame`
+  on the large site, the two trees run in turn, medians of ten, 7.80 ms
+  before and 7.68 ms after.
 
 ### Output-relative indices
 
@@ -2843,17 +3083,12 @@ and on the house: `About` in `house` and `looks`, built by
   `first` is the first step that stops any light. A step that stops some
   is `blocking` with a `cause`, a `title` ("Dimmers: Porch is at 0%") and
   its `fix`: for a dimmer at 0% a `dimmer.raise` for the look (on a strip,
-  the look that shows most of it), with the button's words ("Turn Porch
-  up to 100%") and what it lights, from the same `raiseFor` the
-  command runs. A look is said to be lit by the raise only where a light
-  of its that a dimmer keeps dark now is under no 0% dimmer after it,
-  the look lit it in the measurement, and the light's strip can light
-  (no power limit at 0, its condition working) on a controller that
-  answers and is sent to; a look the raise reaches that stays covered or
-  dark is named as staying dark ("Lights Solid. Porch white stays
-  dark."), one whose only such lights are on a controller that does not
-  answer or is not sent to as not known ("Whether Solid will show is not
-  known: …"); `also_looks` lists only the looks it lights.
+  the look that shows most of it), with words that say exactly what it
+  sets ("Raise Porch to 100%", from the same `raiseFor` the command runs)
+  and which other looks are on the dimmers it raises ("Also on Porch:
+  Hearth glow and Quiet blue."; `also_looks`), never what will light
+  (E3c.4); for a strip not working, an instruction ("Wire …", "Repair
+  …", "Replace …").
   For everything else the fix is words saying what a person has to do. A
   fix is never a power command.
 - **E3c.2. What the house says is what the lights are sent.**
@@ -2884,9 +3119,8 @@ and on the house: `About` in `house` and `looks`, built by
   neither), `showing`, `hidden_by`, the covered cells, the amber line,
   `/why?look`'s `lit`, `unknown` and `dark_strips`; for every strip its
   `lit` and `unknown` lights against the fakes, `dark_strips` and
-  whether a step blocks; and that the dimmer fix names exactly the looks
-  a raise lights more and calls none dark that a stopped controller
-  alone shows. `TestLitIsWhatTheFakesShow` keeps the site's dithering and
+  whether a step blocks; and the dimmer fix as E3c.4 says.
+  `TestLitIsWhatTheFakesShow` keeps the site's dithering and
   power limit and holds lit claims to the fakes' bytes (a light near the
   last step, a house dimmer of 1%, a white base under the white LED on
   an RGB controller, Sparkle). `TestTheCaptureSendsWhatTheStageSent`
@@ -2900,9 +3134,9 @@ and on the house: `About` in `house` and `looks`, built by
   remembered) review 4's, against the fakes. The generated test runs a
   second configuration with one output limited below its idle current,
   and generates dimmer cases with another zone at 0.1% and a low
-  remembered level, where it checks the fix's promise against frames
-  composed at the command's own levels. Its instants and seeds are fixed,
-  so every run draws the same frames.
+  remembered level. Its instants and seeds are fixed, and it reads each
+  fake once the fake has shown as many frames as were sent to it, so
+  every run draws and reads the same frames.
   A look on the house whose lights all stop somewhere has `not_showing`
   in `house`: the first step, its cause and the amber line ("Porch is at
   0%", "hidden under Northern veil", "Gable east south isn't wired yet");
@@ -2969,15 +3203,13 @@ and on the house: `About` in `house` and `looks`, built by
   - **Read as if a dimmer were up.** A light under a dimmer at 0% is read
     with that dimmer, and only that dimmer, at 100%, every other dimmer
     as it is (`App.GainsFor`, the frame loop's own calculation).
-  - **The dimmer fix's promise** is simulated, not read from the old
-    frame (E3c.4).
+  - **The dimmer fix** says what it sets, not what will light (E3c.4).
   - **One definition held.** An attribution counterfactual (a look
     removed, white or black under it, a dimmer read as if up) keeps the
     frame's own power-limit scale; in a real frame a different content
     would change what the limit needs. Where the limit is decided by the
     content, a claim of contribution is exact for the frame as it was
-    limited. A promise of what a command will do is never read this way
-    (E3c.4).
+    limited. Nothing predicts what a command will light (E3c.4).
   - **Cost** (busy large site, medians of five, `BenchmarkFrames`: two
     whole frames through the app). A sample costs the frame loop about
     1.6 ms over its two frames (0.81 ms before E3c.3), and 2.0 MB of
@@ -2987,117 +3219,456 @@ and on the house: `About` in `house` and `looks`, built by
     many lights are also read without the limit). Building `house` costs
     about 0.9 ms, `GET /why` about 0.47 ms.
 
-- **E3c.4. One function is the lights; every claim carries its
-  evidence** (reviews 5 and 6 of WP2).
-  - **`sent`.** `outputPath` (`internal/app/sent.go`) is the output
-    path: the stack's looks resolved, composed with the dimmers' gains
-    and put through the output stage, every transformation and the power
-    limit, into the frames per controller. `RenderFrame` sends what it
-    makes; there is no other way a frame's bytes are made. A `Sim`
-    (`App.NewSim(version)`) runs it on copies made for one promise: an
-    engine, a compositor and a buffer of its own, for the house at one
-    version; it lives only as long as the promise, so nothing of it
-    outlives the snapshot it was made for (review 6, S1). `Sim.Sent`
-    takes the stack and instant, every dimmer's level (none read from
-    the live house), and a copy of the output stage as a sampled frame
-    found it (`output.Capture.Stage`: the limits' smoothed scales, the
-    time of the frame before, the dither error). On a sample's own
-    stack, levels and instant it sends what the frame sent, byte for
-    byte, with dithering and a limit recovering
-    (`TestSentIsWhatTheFrameSent`).
+- **E3c.4. One function is the lights; a claim about light is measured
+  or unknown** (reviews 5 to 7 of WP2; decision 20 of the build).
+  - **`outputPath`** (`internal/app/sent.go`) is the output path: the
+    stack's looks resolved, composed with the dimmers' gains and put
+    through the output stage, every transformation and the power limit,
+    into the frames per controller. `RenderFrame` sends what it makes;
+    there is no other way a frame's bytes are made.
   - **The house's version.** `App.HouseVersion` is the config's
     generation, the stack's version (every change, fades finishing
     included) and the dimmers' (every level set). Each frame records the
-    version it was drawn at, read with the stack and the dimmers it used
+    version it was drawn at, read with the stack and dimmers it used
     (`Stack.FrameVersion`, `Observed.Version`), and so does each sample.
   - **Claims** (`internal/uiapi/claim`). The package holds the record
     and is the only way the UI API says anything about light. The record
-    is what the sampler copied of a sampled frame and the output stage's
-    capture of that very frame (`Snap.Attach` takes only a capture a
-    stage kept, of that frame's number and layout), measured light by
-    light (`Sample`, `Window`, `LookRecord`, `StripRecord`; formerly
-    `uiapi/measure.go`). Only the package makes them; their fields are
-    unexported, and a zero or forged one holds nothing. Every claim is
-    made by a constructor that takes its evidence and works the facts
-    out itself:
-    - `Measured(entry, version, reasons)` takes a record's entry for a
-      look or a strip and reads, from the samples drawn at that version,
-      which lights were sent lit (for a look, which it lit); a light on
-      an unreachable controller or a strip not working is not known for
-      that reason. `MeasuredPower(window, version, lights)` reads the
-      limit's scales and what it made black.
-    - `Simulated(sim, window, stack, levels)` takes a `Sim` and the
-      samples that drew exactly that stack, runs `Sent` with the
-      command's levels, and `Promise.Look` reads what each look would
-      light, running `Sent` again without the look where that matters.
-      A look lights a light the raise affects when taking it off changes
-      the bytes and the bytes are lit.
-    - `Unknown`, `UnknownPower` and `NoPromise` take a reason: no sample
-      yet, the house changed since it was measured, not answering, not
-      sent to, a strip not working, an effect that keeps state (Sparkle:
-      a copy started afresh does not have what it drew before).
+    is what the sampler copied of a sampled frame together with the
+    output stage's capture of that very frame (`Snap.Attach` takes only a
+    capture a stage kept, of that frame's number and layout, and
+    `Store.Add` keeps only a snapshot so attached): measured means a frame
+    the output stage processed is behind it. It is measured light by
+    light (`Sample`, `Window`, `LookRecord`, `StripRecord`); only the
+    package makes these, their fields are unexported, and a zero or
+    forged one holds nothing. A claim about light is measured or unknown,
+    nothing else: `Measured(entry, version, reasons)` and
+    `MeasuredPower(window, version, lights)` work the facts out from the
+    samples drawn at that version; `Unknown` and `UnknownPower` take a
+    reason (no sample yet, the house changed since it was measured, not
+    answering, not sent to, a strip not working). There are no others.
     The sentences and values about light are made from these: the look
     step ("shows" only for one look with lights the record has lit;
-    otherwise "is on"), what covers a look and what it does that sends
-    no light, `showing`, `hidden_by`, the covered cells, `lit`,
-    `unknown`, `dark_strips`, `unknown_strips`, the power step, the house
-    step, the amber line's light causes and the promise. Without
-    evidence a claim is not known, never a negative; there is no way to
-    turn a promise into a record or the reverse.
-    `TestAClaimNeedsItsEvidence` builds claims from zero and forged
-    records, a forged sample, an empty capture and no simulation, and
-    finds each knows nothing; `TestAClaimCannotBeForged` compiles nine
-    programs in a module inside this one that set a claim's or a
-    record's facts by hand, make a promise from a record, or pass
-    another kind of evidence, and each fails to compile.
-    `TestEveryLightSentenceIsAClaim` is a supplementary lint: no string
-    outside `claim` uses a light word, but for listed exemptions.
-    What remains outside the types is the light path's routing: which
-    step stops each light, from settings (the dimmers, a look's
-    brightness), health and the record's per-light readings, which it
-    can only read.
-  - **A promise holds at a version** (review 6, M1). The light path
-    reads the house's version first, then its stack and dimmers. The
-    promise is worked out from those, on a `Sim` for that version and
-    the samples that drew that very stack; if the house's version moved
-    while it was worked out, nothing is promised. Measured claims read
-    only samples drawn at the current version, so after any change a
-    look or strip reads "not known" (and has no amber line) until the
-    next sample, at most half a second. The fix carries `version`; a
-    `dimmer.raise` naming it is refused as `changed`, raising nothing,
-    if the house has moved (decision 19). A stale promise can be
-    neither shown nor acted on.
-  - **Promises, the power limit and history.** The power limit is worked
-    out afresh for the new demand, so a raise it swallows promises
-    nothing ("Solid stays dark: the last frames measured, sent again
-    with the dimmers turned up, light none of it"). Limiting is instant
-    and recovery only raises the scale, so later frames send at least as
-    much.
-  - **Run the fix.** The generated test runs the first dimmer fix of
-    each case through the command itself, naming its version (569 of
-    1,517 stacks and 191 of 380): the fakes receive, byte for byte, the
-    frames the promise was worked out from and what the oracle sends at
-    those levels. In every other case the top look is changed between
-    the promise and the fix: the fix is refused as `changed` and raises
-    nothing, nothing is promised before a new sample, and after one the
-    fix asked for again does exactly what its new promise says (198 and
-    94 of them). `TestAPromiseHoldsAtItsVersion` keeps review 6's
-    reproductions (white to black, black to white, another look
-    changed over it); `TestTheRaiseIsPromisedThroughTheLimit`,
-    `TestThePowerStepIsTheRecord` and `TestAStripFixIsAnInstruction`
-    review 5's.
-  - **Cost** (busy large site, medians of five). One `Sent` costs
-    5.4 ms and 1.1 MB, the stage's copy included (`BenchmarkSent`). A
-    `/why` reply that shows a dimmer fix calls it 20 times over a full
-    window (`BenchmarkPromise`: one per sample, and one per sample for
-    each of four looks lit), on a `Sim` it makes for that reply (its
-    engine and the looks' layers built afresh), and costs 115 ms and
-    38 MB; it is worked out only when that reply is asked for, never for
-    `house` or on the frame loop. `/why` without a fix costs 1.7 ms
-    (0.5 ms before E3c.4: the claims read the record per light). The
-    frame loop pays for the stage's copy in a sampled frame only: two
-    frames with a sample 11.7 ms against 8.7 ms plain
-    (`BenchmarkFrames`).
+    otherwise "is on"), what covers a look and what it does that sends no
+    light, `showing`, `hidden_by`, the covered cells, `lit`, `unknown`,
+    `dark_strips`, `unknown_strips`, the power step, the house step and
+    the amber line's light causes. What is outside the types is the
+    light path's routing (which step stops each light), from settings,
+    health and the record's per-light readings, which it can only read.
+  - **Only the house as it is.** Every reading uses only samples drawn at
+    the current version: at a start, and after any change until the next
+    sample (at most half a second), a look or strip reads "not known" for
+    that reason (and has no amber line, nor a blocking step), never a
+    value carried from before (`TestMeasuredMeansAFrameBehindIt`).
+  - **One decision per answer** (review 8, M1). A `/why` answer is made
+    at one house version: a look's record read at another (the house
+    changed between reading the looks and answering) is set aside, so
+    every part of the answer, the counts, the look step, the routing and
+    the fixes, says "not known" rather than any part using it.
+  - **A fix says what it sets** (decision 20). The dimmer fix and
+    `dimmer.raise`'s reply name exactly what the press sets ("Raise Porch
+    to 40%", "Raise Porch to 0.2%": the level the command sets, in
+    percent with its decimals, by one formatter, so a level above 0
+    never reads as 0%; review 8, M2) and which other looks are on the
+    dimmers it raises ("Also on Porch: Hearth glow and Quiet blue."):
+    every look with a light under a dimmer it raises, by where it is,
+    never a claim that it will be lit (review 8, S1); `also_looks` are
+    those looks.
+  - **Degree words follow the counts** (review 8, M3). The power step
+    says the limit "lets no light through" only when it has every one of
+    the lights at 0%; "has N of these M lights at 0%" when some; else how
+    many it holds back (none, "N of these M", all). Tested at each
+    boundary.
+    After the press the record says what is lit, and if something is
+    still dark the next blocking step is named the same way. Nothing
+    predicts light: the simulation of the house after a fix (review 5),
+    its copies of the output stage and its versions were removed after
+    review 7 found another way for it to differ from what then happened.
+    The fix carries `version`; a `dimmer.raise` naming it is refused as
+    `changed`, raising nothing, if the house has moved (decision 19).
+  - **Tests.** `TestAClaimNeedsItsEvidence` builds claims from zero and
+    forged records and an empty capture; `TestAClaimCannotBeForged`
+    compiles programs, in a module inside this one, that set a claim's or
+    a record's facts by hand or bring another kind of evidence, and each
+    fails to compile; `TestMeasuredMeansAFrameBehindIt` finds that an
+    observation made up by hand, one with another frame's capture and one
+    with none never enter the record, and that a start and a change read
+    "not known" until the next frame. `TestEveryLightSentenceIsAClaim` is
+    a supplementary lint. The generated test runs the first dimmer fix of
+    each case through the command, naming its version: the fix says
+    exactly what it sets and names only looks on the dimmers it raises,
+    sets exactly that, is refused as `changed` after a look changed (in
+    every other case), and afterwards every strip reads as the fakes
+    show. `TestAfterAFixTheRecordSays` raises the house under a supply
+    limit just above idle (the porch stays dark, the power limit named)
+    and under the site's (lit); `TestAFixHoldsAtItsVersion` keeps review
+    6's edits.
+  - **Cost.** `/why` reads the record per light: 1.7 ms on the busy large
+    site (median of five, `BenchmarkWhy`). The frame loop pays for a
+    sample's copies only in its frame.
+
+### Calibration as a walk (slice E6)
+
+The session (`calibrate.Manager`, one per Glowstack, from `calibrate.For`)
+is shared by the old API (`/api/v1/calibration`, so `glowctl cal`) and
+the UI API's `cal.*` commands. The screens' wording is not the engine's;
+the state carries what a screen needs to say it (`calibrate.State`).
+
+- **E6.1. Its light is outside the dimmers.** A layer of an internal
+  effect owned by `calibration` is `render.Layer.Ungated`: where it covers
+  a light, the compositor's gain there is 1, not the whole-house dimmer
+  times the zones'. Only the power limit, after the compositor, still
+  scales it. The ruler, a gap's two lights, the flash and the photo
+  blocks show with every dimmer at 0%. Calibration writes no dimmer, so it
+  restores none: when its layers come off, the strip shows what its looks
+  and the dimmers give then. No code path sends a power command
+  (`TestCalibrationIsIdleUntilStartedAndLightsOnlyItsStrip` watches the
+  fakes).
+- **E6.2. Idle or lighting, and a lease.** `Aim` holds a target and
+  lights nothing; `Start` is the one call that turns the lights on for it
+  (the old API's `start`, `target` and `next` still light at once, as
+  glowctl expects). `Aim` with `if_idle` leaves a session that is lighting
+  alone, so a screen that joins never picks a new target. Every call that
+  succeeds is a touch; ten minutes after the last (`calibrate.Lease`) the
+  tick takes it back to idle, keeping the target; `stops_at` and
+  `stops_in` say when. `Stop` (the X) is the same at once.
+- **E6.3. The walk.** The corners not yet measured on strips that can
+  light (not `not_wired`, fed by a real controller) and the gaps still at
+  the config's figure, ordered as a nearest-neighbor tour from the
+  config's first point and shortened by 2-opt with that start fixed, so
+  it is never longer than the nearest-neighbor tour
+  (`TestTheWalkIsNoLongerThanNearestNeighbor`). Each step has the way to
+  the next (meters, and dx, dy, dz in the site's meters). A step skipped
+  once comes round after the rest; twice, or on a strip "left for now",
+  it is in `left`. The ruler's two sides name the nearest named place
+  along the strip that way, else the strip's end node (3.7's absent
+  landmarks).
+- **E6.4. Bounds with reasons; light numbers.** A corner stops one light
+  short of the measured corner either side, keeping a light for each
+  estimated corner between (`Cursor.Lo`, `Hi`: the light, what sets it,
+  the corner's number and a sentence). The far end ("strip ends early")
+  goes from past the last measured corner (with room for the estimated
+  ones after it) up to the config's last light, never into the next
+  strip. The old API's end keeps its reach over the whole controller,
+  which glowctl uses to extend a run, but only for the old API's own
+  calls: every call re-bounds the target for its caller, so a screen that
+  takes over a session the old API started is held to the config's last
+  light at once, and the mark is drawn past the strip only for the old
+  API (the effect's `beyond`). The old API's whole-controller targets (a
+  dead range, the band view) are refused to screens (`not_here`). Lights
+  are numbered for the screens from 1 where the strip's data comes in
+  (the lowest light the config gives it, in data order); stored indices do not
+  change, and `Cursor.Light` and `Index` carry both.
+- **E6.5. Measure all again is a held transaction.** `Pass` walks a
+  strip's corners in the order of their lights. Inside it a corner is
+  bounded by the strip's ends and the corners already held in the pass,
+  with room kept for those still to come, so no corner can leave the next
+  without a legal light. A confirm inside it is held (lit blue, no flash,
+  `done.saved` false); `Back` takes back the newest held one. After the
+  last corner every held one is saved at once, checked first, as one
+  step that Undo takes back whole. A skipped corner keeps its old light
+  only if it still lies between its new neighbors, else the pass names
+  it and saves nothing until it is measured. The X and "the whole strip
+  is dark" drop the pass; the lease keeps it, unsaved, and `Start` goes
+  on with it. Another strip, this strip's end, and "use the config's
+  again" on it are refused (`pass_pending`) while it is open; a light
+  recorded as out is its own step, saved at once, since it moves no
+  corner. `TestMeasureAllAgain` checks the file, the held corners, the
+  target, the lights and Undo after each transition.
+- **E6.6. Steps are the session's.** Every confirm, answer and skip is a
+  step of the session, shared by every screen, at most 20. A step that
+  saved keeps the measurements it changed, before and after; `Undo`
+  writes the before back (checked like any write) and returns the session
+  to where it was. A measurement changed since by another hand answers
+  `needs_confirm`. Saved steps and their undoing are history entries
+  (`journal.Calibrate`, the `calibration` topic). A screen's own `undo`
+  does not take calibration steps; `cal.undo` does, whoever made them.
+- **E6.7. Gaps by their real ends.** A gap's two points are the nodes the
+  config names, each resolved to its strip and light: a strip's end
+  (measured at the outer edge of its end light's cell, as the layout
+  places a run's end) or a corner inside a strip (at its light's center).
+  The engine stores the length between those points, so a length measured
+  as the screen says needs no conversion. `between: "lights"` (centers of
+  the two lit lights) is converted only where it can be: when each lit
+  light is its point, or lies on the line through the two points beyond
+  its own (within 2% sideways), the light's real distance from its point
+  (`correction`, from the positions) is taken off. Otherwise `gap.lights`
+  is false and the command is refused (`measure_points`) with what to
+  measure instead; a side-on or inside-a-strip gap is never converted by
+  assuming the lights are in line. An end light recorded as out lights
+  the nearest that works, `in` lights in, and the same rule applies. A measured gap stays in `gaps` and
+  can be measured again; `cal.restore` puts the config's figure back.
+- **E6.8. Wall photo mode** lights each strip in scope (the strip, a zone,
+  or Everything; only strips that can light) in blocks of 100 counted
+  from its own light 1, at a brightness of full (40% to begin with),
+  over the looks. Turning it off returns the session to what it was
+  lighting. The flash after a save (O8) is the five lights around the
+  saved one, white, for 0.4 s. After a save on the walk the walk is read
+  again before the next point is chosen, so the ruler moves on; after the
+  last point the session lights nothing and goes idle.
+- **E6.9. A refused or late call changes nothing.** `cal.*` commands go
+  through F5a's one command transaction; the session checks the deadline
+  just before its first change and again just before it writes. Any call
+  that is refused, at any point, puts the whole session back as it was
+  (`Op.do` saves and restores it), so neither the session nor the lights
+  move (`TestARefusedOrLateCallChangesNothing`,
+  `TestALateCalibrationCommandChangesNothing`).
+- **E6.10. Practice writes nothing.** In practice mode every write is
+  refused (`practice`): a light out, the config's figure again, Undo of a
+  saved step. A confirm and a pass walk on and say "practice, not saved"
+  (`TestPracticeWritesNothing` compares the file byte for byte across
+  every command).
+- **E6.11. A calibration lights only its own target, at every moment.**
+  Past its target the effect draws nothing (transparent, not black), so
+  every other light keeps what the house's looks give: an end's ruler on
+  its controller covers only the strip's configured span.
+  `TestACalibrationLightsOnlyItsTarget` walks a whole session from each
+  state the old API can leave (an end past its strip, a band view or dead
+  range stopped, timed out or still lighting, a corner taken over), with
+  the old API beside it, and checks every light of the fakes after every
+  step; after a stop or the lease, no light may differ from the looks.
+- **E6.12. Only a change of the calibration's state renews the lease.**
+  Every call runs through `Op.run`: the deadline is checked before the
+  first change, at the write, and, when nothing was written, once more at
+  the end, so a call that returns early is refused when late. Then the
+  session's state (`fingerprint`: lighting, target and cursors, side,
+  origin, a pass and what it holds, wall photo mode, a flash showing, the
+  walk's skips, the steps) is compared with what it was before the call.
+  A call that wrote nothing and changed none of it, whatever it was, puts
+  the session back, its sentence included, and is not a touch; there is
+  no list of exempt commands. The comparison is of what the call itself
+  wrote: the state before is read after the session has caught up with
+  what happened before the call (a reload by another writer), and
+  neither reading looks at the clock (the flash is compared as it was
+  set), so what time alone changes, a flash ending or the lease running
+  out, is the tick's and never a call's. The call reports the result
+  (`State.Changed`), and that is what the UI API records. What a refusal
+  or a no-op goes back to is read at the same point, after the catch-up,
+  with the config generation the plan was resolved against, so neither
+  ever undoes a reload it did not make. "Keep going" (`cal.keep`) is the one call
+  that renews without a change. The lease is renewed there and nowhere
+  else (`TestOnlyAChangeOfStateRenewsTheLease`,
+  `TestACommandThatChangesNothingKeepsNothingLit`).
+- **E6.13. A screen only ever holds a target a screen may have.** The old
+  API's band view and dead range light a whole controller; a screen's
+  call on one, stopped, timed out or lighting, is refused (`not_here`)
+  unless it replaces it (aim, start elsewhere, a pass) or stops it. A
+  screen's stop ends it, a screen's start never resumes it, and a
+  screen's undo never brings one back
+  (`TestAScreenNeverResumesTheOldAPIsControllerTargets`). A restart keeps
+  no session, so nothing is resumed after one.
+
+### Health (slice E5)
+
+The `health` topic, built in `internal/uiapi/health.go`: what needs the
+owner, each controller's state, frames, power against the limits and the
+strips by condition. `docs/design.md`, "Health in the interface", has the
+states.
+
+- **E5.1. Only a screen that asks gets it.** `health` is in
+  `knownTopics`, beside calibration's, but not in `watchable`, the set a
+  new socket watches until its `watch` says otherwise, so a screen that
+  never names it is never sent it; the client's `ALL_TOPICS` stays the default set and its test (every
+  field of `Topics`) stays true, because the type is
+  `WorkshopTopics`, beside `Topics` in a state message. It changes about
+  once a second (frame rates), so a command's reply now carries the `v` of
+  the update that published its own effect (`hub.update` returns it):
+  otherwise a health-only version a screen never receives could be what
+  it waits for.
+- **E5.2. Nothing new reaches a controller.** Health reads the
+  controllers' existing read-only checks (`output/health`, through the
+  sink's `HealthReporter`), the DDP counters, the ticker and the power
+  stage. It starts no check, so a controller is checked as often as
+  before (every minute) and a stopped one reads as not answering within
+  that. A controller `--output` leaves out is not checked at all.
+- **E5.3. The rule, and a controller not checked.** Not answering and no
+  working strip, or marked: powered off (`why`). Not answering with a
+  working strip: not answering. Answering: lighting when frames go to a
+  working strip, else idle. A controller not checked yet, or never (left
+  out by `--output`), reads by what Glowstack sends it, with `answers:
+  null` and the note `not_sent` where nothing is sent; it is never an
+  alert, so a start or `--output` makes no false card.
+- **E5.4. Never dark.** Not answering sets `light_unknown`, drops the
+  current figures and gives `last`: power and frames taken in the second
+  after the last check that answered, with that check's time (between
+  checks Glowstack does not know a controller still answers, WP12
+  review 1, S1). `since` is when the state began, or,
+  for not answering, when it last answered. A test runs a fake whose
+  checks fail while its frames still arrive, and a stopped fake: both are
+  not answering, and nothing in the topic says dark.
+- **E5.5. The mark.** `controller.mark_off {controller, off}` keeps the
+  mark in the places overlay (`expected_off` in `places.yaml`), so
+  everything a command keeps is one file, written once at the commit as
+  E7.2 says, and records a `mark_off` change; no reload. Its undo is by
+  marks, as places' are (E7.7). It is offered (`can_mark`) on a controller that is
+  not answering and on one that carries it, and refused elsewhere
+  (`not_offered`). One undo step. A marked controller that answers keeps
+  its state with the note `expected_off`.
+- **E5.6. Needs.** Not answering, then a supply at its limit (the power
+  stage's need below 0.995 on a controller with a limit), then lights
+  calibration recorded as out (anchors.yaml's `dead`; lights the config
+  files list as dead are known and not a card), then settings a check
+  found wrong. Each names the tile whose detail it opens.
+- **E5.7. Rates.** The health topic is read in the hub's once-a-second
+  reread only while a socket watches it (`hub.healthWatchers`), and at
+  once when one starts to, so its figures never raise the version the
+  screens that don't watch it share. Once a second the hub calls `health.sample`, which
+  takes frames sent per controller over the second, the minute's late
+  frames and rate (an hour kept, a point a minute), and each answering
+  controller's figures as its last good ones. Rates are whole frames,
+  currents to 10 mA, so the topic is published only when a figure a
+  person reads changes.
+
+### Places kept by the app (slice E7)
+
+The places overlay, `places.yaml` in the data folder (`config.Places`;
+`docs/design.md`, "Places kept by the app"), and the commands that write
+it (`internal/uiapi/place_commands.go`; the document's side is
+`places.go`).
+
+- **E7.1. Over areas.yaml, never instead of it.** It names, orders and
+  groups places; it never changes which lights a place has. So the stack,
+  the outputs and the WLED devices (names and segments) are untouched
+  (`TestARenamedPlaceShowsEverywhere` reads both devices before and
+  after). With no file the document is byte for byte what it was
+  (`TestNoOverlayLoadsUnchanged`). `config.Load` reads it without checking
+  ids against the areas; a reader skips one that no longer names a place.
+  The file is the owner's, which the app also writes (WP12 reviews 1
+  and 2). It loads strictly or not at all: exactly one YAML document of
+  the expected shape (schema 1, no unknown field), no key given twice in
+  any mapping, keys compared by the name they decode to however each is
+  written (quoted, escaped, a binary tag), and no empty value anywhere
+  (both lines named), every group
+  with an id and places, no two groups with one id, and no group with an id the
+  layout knows (an area, a strip's or a controller's own id, however the
+  owner came to add it). Anything else is refused at load and at every
+  reload with the line it is on (`config.Config.PlacesErr`, logged as a
+  warning, never a failed start): the app runs without the overlay and
+  writes nothing (`places_unreadable`) until the owner fixes the file. A
+  new group's id is chosen against every id the layout knows, and what a
+  place is comes from the records (a group is one in the overlay's
+  groups), never from the `group:` prefix.
+- **E7.2. One file, one replace, at the commit, or nothing** (and
+  decision 16 in the records). A place command (and undo, and
+  `controller.mark_off`) holds off reloads and every other data-folder
+  write for its whole transaction (`App.LockData`, taken in a reload's
+  lock order). It stages the overlay it leaves (`House.SetPlaces`);
+  `App.Change` writes it as the commit's last step, after the house's own
+  guard, in one `storage.Replacer.Replace`. Everything that can fail comes
+  first: the new file written and synced, the file it replaces written as
+  the previous generation, the folder opened, the command's deadline; then
+  the final comparison of the file on disk with the bytes Glowstack read,
+  and at once the rename, with nothing between them that can block. The
+  rename is the commit. A hand edit that is on disk at the final
+  comparison is never overwritten: the command is refused
+  (`places_changed`), lights included, and the file left alone. An edit
+  that lands in the instant between the comparison and the rename can be
+  lost, so edit the file with Glowstack stopped, or expect a refusal on
+  its next write; each successful write keeps the file it replaced as
+  `places.yaml.prev`, one generation. After the rename nothing fails the
+  command: keeping `.prev` or syncing the folder, if either fails, is said
+  in the reply ("it may not survive a power cut") and logged, and the
+  change stands, so the file, the app and the house always agree. There
+  is no second write and no write back. No lock or platform-specific call
+  is used. Once written the overlay is swapped into the current config
+  with no reload (nothing in it changes a light) and the generation goes
+  up, so every screen fetches the site document again. Its history entry
+  and the reload listeners are among the listeners `Change` returns, run
+  once the outcome is recorded. The stack's own `state.json` is saved as
+  it always is, after the change; a restart in that second can lose a
+  look's change as before, which is the stack's durability, not this
+  file's.
+- **E7.3. Columns, overridden by hand only.** `columns` lists places
+  taken as columns before the rule, each only if it keeps what the
+  document promises: whole strips, holding no zone it touches whole,
+  sharing no strip with one before it. The rest is F3a.2's rule. Ladders
+  go through the columns as before. The Places page has no control for
+  it (the design), so no command writes it.
+- **E7.4. A group is a place in every sentence.** A group made here is
+  `group:<name>`, its places area ids (a zone's place means the whole
+  zone). It is in the document's `groups` (with its lights' `spans`), not
+  in `places`, whose ids are exactly what a look's place set takes
+  (`TestSitePlacesAreLookPlaces`), and not a column. A command that names it (`look.change`'s place and `add`,
+  `look.take_off`, `quick_light`) is given its places, so a look on it
+  keeps them when the group changes or goes; `App.PlaceName` says a place
+  that is exactly a group's places as the group. A place from areas.yaml
+  that is exactly two or more columns is a group from the config
+  (`config: true`): renamed and moved here, changed only there. A group
+  must have two places or more, counting a zone as its columns, and is
+  refused when it is exactly the lights of a place already there.
+- **E7.5. The order, by kind.** `order.zones` (zone ids), `order.places`
+  and `order.groups`; a zone's own place can also be a column, so one
+  list could not tell them apart. Listed ids come first in their order;
+  the rest keep the config's. For columns this replaces F3a.2's order
+  (places inside one zone before those that span zones, then first
+  strip) for every column it lists. The zones' order is also the
+  dimmers'.
+- **E7.6. Names.** `App.PlaceWord`, the one naming rule for the history
+  and the `house` topic, reads the overlay first, so a name given here is
+  used everywhere at once; so do the site document, the dimmers and the
+  history's dimmer sentences. A name is 1 to 40 characters; a place, a
+  zone and a group cannot share one, whatever the capitals, or take
+  "Everything"; strips may, and are numbered in the house's order when a
+  name given here is shared. Everything is not renamed. An empty name
+  gives back the config's.
+- **E7.7. Undo by marks, as F5a's** (F5a.12; the build's decision 18,
+  item 8, and its addendum). Each value a command sets is an undo item
+  (`values.go`): a place's name, a group's existence and places, a
+  controller's mark, and an order, whole: the overlay's own list for the
+  zones, the groups, or one zone's places. Each has a footprint of things and F5a's sticky mark
+  (`marks.go`). The things: `name:<id>`; `group:<id>` (its existence),
+  `group:<id>/name`, `group:<id>/places`, `group:<id>/*`; `order:zone`,
+  `order:group`, `order:place/<zones>`; `mark:<controller>`. Making or
+  deleting a group touches the group, all of it and the groups' order, so
+  it marks every item on that id.
+  - **Orders, as the stack's order key** (reviews 6 and 7, M1). The order
+    displayed is the config's (zones, groups and places in the config
+    files' order, groups made in the app first in their records' order)
+    with the overlay's list applied: those listed first, in its order. A
+    move lists its kind whole. A step keeps the overlay's list as it was
+    before its first change of it, and its inverse puts that list back
+    whole. An undo of a group of moves, unasked, therefore leaves the
+    order exactly as it was before the step. After a reload it asks
+    (below); confirmed, the list is put back over what is there, and what
+    the config orders and the list does not shows as the config has it
+    then, never pinned over by the undo.
+  - **The marking point** is `App.WatchPlaces`, told with the data lock
+    held by every writer of the overlay. A command's write at its commit
+    (a screen's command or an undo) marks other screens' items that the
+    values it staged touch (`touches`: what each footprint names, a
+    group's places changing touching only `group:<id>/places`). **Every
+    reload** of the config or the overlay marks every retained item of
+    every screen, its own included, whose footprint is a place's, a
+    group's, an order's or a controller mark's, whatever the reload
+    changed, nothing included, as "the config was reloaded" (WP12 review
+    8). Nothing compares the two sides: what a person sees is the config
+    with the overlay applied, and three rounds of comparison each missed
+    one more kind of difference. Reloads are rare, and decision 18
+    accepts asking more often than strictly needed; after one, an undo of
+    a place change asks first, and nobody's change is lost.
+    `TestEveryPlacesChangeIsWatched` and
+    `TestNoPlacesWriterBypassesTheWatch` hold the point.
+  - **Undo** asks if and only if an item of its step is marked;
+    otherwise, or confirmed, it puts back each value, skipping one
+    already as it was, the orders last. Nothing judges by value or
+    revision. It names its step (`undo {step}`). While `places.yaml`
+    doesn't load, an undo with a places value in its step is refused
+    whole.
+  - **The model test** (`TestUndoOfPlacesAgreesWithTheModel`) runs three
+    sets: groups made, deleted, moved and reordered by hand; names of a
+    place and of a group; the zones' and a zone's places' orders. Every
+    sequence of each set's eight operations (screens A, B and C, and hand
+    edits, each read by a reload that marks every item) runs to length 3,
+    each then A undo, A undo!, A undo, with A grouped and not, through
+    real HTTP and a reference model, which must agree after every
+    operation on the places displayed and the overlay's lists, and past
+    an oracle that reads only who wrote which value: 3,297 sequences.
+    Under the race detector (the check) every operation runs once, the
+    named cases once each with A grouped. `TestUndoOfPlacesCounterexamples` keeps the reviews' undo cases by
+    name, with the zones and places of the large site.
+    `TestAReloadMarksEveryPlacesItem` holds the reload's rule for two
+    screens, with a reload that changes nothing (a look's item stays
+    unmarked), and `TestReloadThatChangesAGroupMarksIt` is review 8's
+    case.
 
 ## Live map
 
@@ -3351,6 +3922,24 @@ percent, as 0 to 1. New figures are published only when a sample, every
 second, and they lag a drag by about half a second. A screen that starts
 watching `power` gets the current figures at once, as for any topic. A client
 watches it and joins it to `house` by look id.
+
+**7b. The `calibration` topic** (E6). Sent only to a screen that
+watches it (`watch` with it in `topics`): the shared calibration session
+(`calibrate.State`) and the server's practice mode, in which a confirm
+saves nothing. Commands: `cal.aim`, `cal.start`, `cal.stop`, `cal.keep`,
+`cal.nudge`, `cal.set` (a light from 1), `cal.side`, `cal.confirm`,
+`cal.skip`, `cal.out` (a light out, or working after all), `cal.dark`,
+`cal.restore`, `cal.pass`, `cal.back`, `cal.undo` and `cal.photo`. They
+go through the command transaction (admitted, remembered by id, checked
+against the deadline just before the session changes anything) but run
+outside the house transaction, since the session writes `anchors.yaml`
+and reloads itself (`command.direct`).
+
+**7c. The Workshop's `health` topic** (E5.1 to E5.7). Sent only to a
+socket whose watch names it; its type is `WorkshopTopics.health`. Every
+controller the config has, in one of four states, never dark because it
+stopped answering; the needs-you cards; frames; power; strips by
+condition. It changes about once a second.
 
 **8. Time, and what proves the link is live** (`decisions.md`, section
 8, in the records). The only evidence that the link is live is the

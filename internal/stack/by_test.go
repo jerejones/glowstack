@@ -154,9 +154,19 @@ func TestPutBack(t *testing.T) {
 		t.Error("putting back a live layer worked")
 	}
 
-	// The layer below is gone: Index places it.
+	// By its key: below 3, whose key is larger, whatever the place says.
 	_ = s.Remove(journal.API, b.ID)
 	_ = s.Remove(journal.API, a.ID)
+	if _, err := s.PutBack(phone, b, Place{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := liveIDs(s); got != "3,2" {
+		t.Errorf("order %s, want 3,2 (by key)", got)
+	}
+	// A layer with no key goes where its place says. The layer below is
+	// gone: Index places it.
+	_ = s.Remove(journal.API, b.ID)
+	b.Key = Key{}
 	if _, err := s.PutBack(phone, b, Place{Over: a.ID, Index: 1}); err != nil {
 		t.Fatal(err)
 	}
@@ -165,6 +175,7 @@ func TestPutBack(t *testing.T) {
 	}
 	// At the bottom.
 	_ = s.Remove(journal.API, b.ID)
+	b.Key = Key{}
 	if _, err := s.PutBack(phone, b, Place{}); err != nil {
 		t.Fatal(err)
 	}

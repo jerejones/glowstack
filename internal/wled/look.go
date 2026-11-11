@@ -19,6 +19,9 @@ type look struct {
 	Effect string
 	Preset string
 	Params map[string]any
+	// Base is the version of the preset the look owns (stack.Layer.Base),
+	// kept with it in the device's memory so it comes back as it was.
+	Base *stack.Base
 }
 
 // lookOf is a layer's look. The fades it was pushed with belong to that
@@ -27,11 +30,11 @@ func lookOf(l *stack.Layer) look {
 	params := maps.Clone(l.Params)
 	delete(params, render.ParamFadeIn)
 	delete(params, render.ParamFadeOut)
-	return look{Effect: l.Effect, Preset: l.Preset, Params: params}
+	return look{Effect: l.Effect, Preset: l.Preset, Params: params, Base: l.Base}
 }
 
 func (lk look) layer(sv segView) *stack.Layer {
-	return &stack.Layer{Owner: sv.owner, Target: sv.area, Effect: lk.Effect, Preset: lk.Preset, Params: lk.Params}
+	return &stack.Layer{Owner: sv.owner, Target: sv.area, Effect: lk.Effect, Preset: lk.Preset, Params: lk.Params, Base: lk.Base}
 }
 
 func (lk look) clone() look {

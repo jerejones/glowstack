@@ -62,3 +62,28 @@ func TestUndoingTakeOffsKeepsTheOrder(t *testing.T) {
 		}
 	}
 }
+
+// N10 (review 10; decision 18's addendum): two screens each take one of
+// two overlapping looks off, and each undoes; in either order of undoing,
+// the looks end in their original order, by the keys they keep.
+func TestTwoScreensUndoingKeepTheOrder(t *testing.T) {
+	for _, aFirst := range []bool{true, false} {
+		r := newRig(t, rigOptions{})
+		r.a.Stack.SetFades(stack.Fades{})
+		l1, l2 := r.push("porch", "#ff0000"), r.push("porch", "#0000ff")
+		before := r.order()
+		a, b := r.screen("A"), r.screen("B")
+		a.do("look.take_off", "", map[string]any{"look": l1}).must(t)
+		b.do("look.take_off", "", map[string]any{"look": l2}).must(t)
+		if aFirst {
+			a.do("undo", "", nil).must(t)
+			b.do("undo", "", nil).must(t)
+		} else {
+			b.do("undo", "", nil).must(t)
+			a.do("undo", "", nil).must(t)
+		}
+		if got := r.order(); !slices.Equal(got, before) {
+			t.Errorf("A undoing first %v: %v, before %v", aFirst, got, before)
+		}
+	}
+}

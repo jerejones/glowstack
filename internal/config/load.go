@@ -60,15 +60,29 @@ type Config struct {
 	Mappings       []Mapping
 	Palettes       []Palette
 	PresetPins     map[string]bool
-	Presets        []Preset         // presets.yaml then presets.saved.yaml (Saved set)
-	Composites     []Composite      // presets.yaml then presets.saved.yaml
-	Shows          []Show           // presets.yaml
-	Anchors        []AnchorOverride // anchors.yaml from the data dir
+	// own are the config folder's looks, before the data folder's saved
+	// ones hide or shadow them (WithSaved).
+	ownPresets    []Preset
+	ownComposites []Composite
+	Presets       []Preset         // presets.yaml then presets.saved.yaml (Saved set)
+	Composites    []Composite      // presets.yaml then presets.saved.yaml
+	Shows         []Show           // presets.yaml
+	Anchors       []AnchorOverride // anchors.yaml from the data dir
 	// The rest of anchors.yaml. Load has already applied them to Layout
 	// (see measured.go); they're kept so calibration can rewrite the file.
 	Ends         []EndOverride
 	Gaps         []GapOverride
 	MeasuredDead []Dead
+	// Places is places.yaml from the data dir: names, order and groups
+	// kept by the app (slice E7). Load does not check it against the
+	// areas; a reader skips an id that no longer names a place.
+	Places Places
+	// PlacesRead is places.yaml's bytes as Load read them (nil: there was
+	// no file), so a write can tell that the file changed on disk since.
+	// PlacesErr is why it does not load: the overlay is then empty, the
+	// file is never written over, and the config loads all the same.
+	PlacesRead []byte
+	PlacesErr  error
 	// Warnings are problems that don't stop the config loading, e.g.
 	// anchors measured when a run had a different length. The layout
 	// solver passes them on in Layout.Warnings.
@@ -78,11 +92,20 @@ type Config struct {
 // Load reads and validates the config folder dir and the data folder
 // dataDir (which may be "" or not exist yet). Errors are an Errors value
 // listing every problem found with its file and line.
-func Load(dir, dataDir string) (*Config, error) {
+func Load(dir, dataDir string) (*Config, error) { return LoadOver(dir, dataDir, nil) }
+
+// LoadOver is Load with some of the data folder's files read from over
+// instead of the folder: a write staged and not yet made, to be checked
+// before it is.
+func LoadOver(dir, dataDir string, over map[string][]byte) (*Config, error) {
 	c := &Config{Dir: dir, DataDir: dataDir}
 	var errs Errors
 	load := func(base, name string, required bool, out any) {
 		if base == "" {
+			return
+		}
+		if data, ok := over[name]; ok && base == dataDir {
+			errs = append(errs, decodeFile(name, data, out)...)
 			return
 		}
 		path := filepath.Join(base, name)
@@ -124,17 +147,12 @@ func Load(dir, dataDir string) (*Config, error) {
 	c.Areas, c.Zones = areas.Areas, areas.Zones
 	c.DefaultMapping, c.Flows, c.Mappings = mappings.Default, mappings.Flows, mappings.Mappings
 	c.Palettes = palettes.Palettes
-	c.Presets = presets.Presets
-	for _, p := range saved.Presets {
-		p.Saved = true
-		c.Presets = append(c.Presets, p)
-	}
-	c.Presets = slices.DeleteFunc(c.Presets, func(p Preset) bool { return slices.Contains(saved.Hidden, p.ID) })
-	c.PresetPins = saved.Pins
-	c.Composites = append(presets.Composites, saved.Composites...)
+	c.ownPresets, c.ownComposites = presets.Presets, presets.Composites
+	c.setSaved(&saved)
 	c.Shows = presets.Shows
 	c.Anchors = anchors.Anchors
 	c.Ends, c.Gaps, c.MeasuredDead = anchors.Ends, anchors.Gaps, anchors.Dead
+	c.loadPlaces()
 	if err := c.resolve(); err != nil {
 		return nil, err
 	}
@@ -185,4 +203,26 @@ func ReadAnchors(dataDir string) (*AnchorsFile, error) {
 		return nil, errs
 	}
 	return &f, nil
+}
+
+// setSaved puts the data folder's saved looks (presets.saved.yaml) over
+// the config folder's.
+func (c *Config) setSaved(saved *PresetsFile) {
+	c.Presets = slices.Clone(c.ownPresets)
+	for _, p := range saved.Presets {
+		p.Saved = true
+		c.Presets = append(c.Presets, p)
+	}
+	c.Presets = slices.DeleteFunc(c.Presets, func(p Preset) bool { return slices.Contains(saved.Hidden, p.ID) })
+	c.PresetPins = saved.Pins
+	c.Composites = append(slices.Clone(c.ownComposites), saved.Composites...)
+}
+
+// WithSaved is c with saved as the data folder's saved looks in place of
+// the ones it was loaded with, and nothing else changed: the library a
+// library command publishes, without a reload.
+func (c *Config) WithSaved(saved *PresetsFile) *Config {
+	out := *c
+	out.setSaved(saved)
+	return &out
 }

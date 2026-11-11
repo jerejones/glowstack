@@ -36,7 +36,8 @@ func (u *ui) lookThumb(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	p, ok := d.view.Config.Preset(id)
+	// The library as it is now: it changes without a reload.
+	p, ok := u.app.Current().Config.Preset(id)
 	if !ok {
 		if def, ok := u.app.Effects.Get(id); ok && def.Extra != nil {
 			u.thumb(w, r, d, def, nil)

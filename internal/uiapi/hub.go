@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jerejones/glowstack/internal/app"
@@ -44,6 +45,13 @@ type hub struct {
 	// for a new sample of the power figures, which marks the power topic when
 	// it is taken.
 	reread func()
+	// everySecond, when set, is called once a second before the topics
+	// nothing tells the hub about are marked: it takes the health
+	// readings.
+	everySecond func()
+	// healthWatchers counts the sockets watching health (E5.1): the reread
+	// reads it only while one does.
+	healthWatchers atomic.Int64
 
 	updating sync.Mutex // one update at a time
 
@@ -56,6 +64,46 @@ type hub struct {
 	dirty   map[string]bool
 	entries []journal.Entry
 	wake    chan struct{}
+
+	// The private topic, mine: one per screen with a socket, sent to it
+	// alone (setPrivate). Each is rebuilt when the house, the dimmers or
+	// the library change (its try-on reads them), or when its own screen's
+	// try-on or undo does (markMine).
+	privBuild func(*session) any
+	screens   func() []*session
+	mine      map[*session]topicData
+	dirtyMine map[*session]bool
+	allMine   bool
+}
+
+// setPrivate gives the hub the private topic: build makes a screen's,
+// screens lists the screens with a socket.
+func (h *hub) setPrivate(build func(*session) any, screens func() []*session) {
+	h.mu.Lock()
+	h.privBuild, h.screens = build, screens
+	h.mine, h.dirtyMine = map[*session]topicData{}, map[*session]bool{}
+	h.mu.Unlock()
+}
+
+// markAllMine notes that every screen's private topic may have changed,
+// and wakes the hub.
+func (h *hub) markAllMine() {
+	h.mu.Lock()
+	h.allMine = true
+	h.mu.Unlock()
+	h.poke()
+}
+
+// markMine notes that these screens' private topic may have changed.
+// The caller updates (or pokes) the hub.
+func (h *hub) markMine(ss ...*session) {
+	h.mu.Lock()
+	for _, s := range ss {
+		if h.dirtyMine != nil {
+			h.dirtyMine[s] = true
+		}
+	}
+	h.mu.Unlock()
 }
 
 // topicData is a topic's content, encoded, and the v it changed at.
@@ -68,7 +116,7 @@ type topicData struct {
 func newHub(build func(string) any, gen func() uint64, src func(journal.By) Source) *hub {
 	h := &hub{build: build, gen: gen, src: src, topics: map[string]topicData{},
 		ready: make(chan struct{}), dirty: map[string]bool{}, wake: make(chan struct{}, 1)}
-	h.mark(allTopics...)
+	h.mark(knownTopics...)
 	h.update()
 	return h
 }
@@ -104,8 +152,14 @@ func entryTopic(what journal.What) string {
 	switch what {
 	case journal.Dimmer:
 		return topicDimmers
+	case journal.Calibrate:
+		return topicCalibration
 	case journal.SaveLook, journal.DeleteLook, journal.PinLook, journal.UnpinLook:
 		return topicLooks
+	case journal.MarkOff:
+		return topicHealth
+	case journal.Place:
+		return topicServer // the reload it makes raises the generation; every topic is read again
 	case journal.PutOn, journal.Change, journal.TakeOff, journal.TakeOffAll, journal.PutBack,
 		journal.Reinstate, journal.Expire, journal.Drop, journal.Restore:
 		return topicHouse
@@ -150,6 +204,14 @@ func (h *hub) run(ctx context.Context) error {
 				h.reread()
 			}
 			if ts := rereadTopics(n); len(ts) > 0 {
+				if h.everySecond != nil {
+					h.everySecond()
+				}
+				if h.healthWatchers.Load() == 0 {
+					// Nobody watches health: its figures, new every second,
+					// must not raise the version every screen shares.
+					ts = slices.DeleteFunc(ts, func(t string) bool { return t == topicHealth })
+				}
 				h.mark(ts...)
 				<-h.wake // mark's own wake
 			}
@@ -165,24 +227,35 @@ func (h *hub) run(ctx context.Context) error {
 // sample instead.
 func rereadTopics(n int) []string {
 	if n%int(time.Second/rereadEvery) == 0 {
-		return []string{topicStrips, topicPresence, topicHouse}
+		return []string{topicStrips, topicPresence, topicHouse, topicHealth}
 	}
 	return nil
 }
 
 // update builds the marked topics, and publishes a new v when any of them
-// changed or a change was recorded.
-func (h *hub) update() {
+// changed or a change was recorded. It returns the v that holds what it
+// read: its own, or the last one when nothing changed. A command's reply
+// carries it, so a topic another update raised meanwhile (one the screen
+// may not watch, such as health) is never what the screen waits for.
+func (h *hub) update() uint64 {
 	h.updating.Lock()
 	defer h.updating.Unlock()
 	h.mu.Lock()
 	dirty, entries := h.dirty, h.entries
 	h.dirty, h.entries = map[string]bool{}, nil
+	// A screen's own topic reads the house, the dimmers and the library.
+	allMine := h.allMine || dirty[topicHouse] || dirty[topicDimmers] || dirty[topicLooks]
+	dirtyMine := h.dirtyMine
+	h.allMine = false
+	if h.dirtyMine != nil {
+		h.dirtyMine = map[*session]bool{}
+	}
+	build, screens := h.privBuild, h.screens
 	h.mu.Unlock()
 
 	gen := h.gen()
 	built := map[string]json.RawMessage{}
-	for _, t := range allTopics {
+	for _, t := range knownTopics {
 		if !dirty[t] {
 			continue
 		}
@@ -193,6 +266,19 @@ func (h *hub) update() {
 		built[t] = raw
 	}
 	slices.SortFunc(entries, func(a, b journal.Entry) int { return int(a.Seq) - int(b.Seq) })
+	var mine map[*session]json.RawMessage
+	var live map[*session]bool
+	if build != nil && (allMine || len(dirtyMine) > 0) {
+		mine, live = map[*session]json.RawMessage{}, map[*session]bool{}
+		for _, s := range screens() {
+			live[s] = true
+			if allMine || dirtyMine[s] {
+				if raw, err := json.Marshal(build(s)); err == nil {
+					mine[s] = raw
+				}
+			}
+		}
+	}
 
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -202,12 +288,28 @@ func (h *hub) update() {
 			changed = append(changed, t)
 		}
 	}
-	if len(changed) == 0 && len(entries) == 0 {
-		return
+	var mineChanged []*session
+	for s, raw := range mine {
+		if old, ok := h.mine[s]; !ok || !bytes.Equal(old.raw, raw) {
+			mineChanged = append(mineChanged, s)
+		}
+	}
+	if allMine && live != nil {
+		for s := range h.mine {
+			if !live[s] {
+				delete(h.mine, s) // its socket is gone; rebuilt when one comes
+			}
+		}
+	}
+	if len(changed) == 0 && len(entries) == 0 && len(mineChanged) == 0 {
+		return h.v
 	}
 	h.v++
 	for _, t := range changed {
 		h.topics[t] = topicData{v: h.v, gen: gen, raw: built[t]}
+	}
+	for _, s := range mineChanged {
+		h.mine[s] = topicData{v: h.v, gen: gen, raw: mine[s]}
 	}
 	for _, e := range entries {
 		ids := e.IDs
@@ -221,6 +323,7 @@ func (h *hub) update() {
 	}
 	close(h.ready)
 	h.ready = make(chan struct{})
+	return h.v
 }
 
 // version is the last v published.
@@ -238,10 +341,12 @@ func (h *hub) waitReady() <-chan struct{} {
 }
 
 // sent is what one socket has been sent: the v of its last state message
-// and of each topic in it.
+// and of each topic in it. sess is its screen, whose private topic it
+// may be sent.
 type sent struct {
 	v      uint64
 	topics map[string]uint64
+	sess   *session
 }
 
 // message returns the state message that brings a socket from s up to
@@ -252,11 +357,16 @@ func (h *hub) message(s *sent, watched []string, epoch uint64, first *firstInfo)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	var names []string
-	for _, t := range allTopics {
+	for _, t := range knownTopics {
 		d, ok := h.topics[t]
 		if ok && slices.Contains(watched, t) && (first != nil || d.v > s.topics[t]) {
 			names = append(names, t)
 		}
+	}
+	// A screen's own topic goes to it alone.
+	mine, hasMine := h.mine[s.sess]
+	if s.sess != nil && hasMine && slices.Contains(watched, topicMine) && (first != nil || mine.v > s.topics[topicMine]) {
+		names = append(names, topicMine)
 	}
 	var changes []Change
 	if first == nil {
@@ -289,10 +399,14 @@ func (h *hub) message(s *sent, watched []string, epoch uint64, first *firstInfo)
 		if i > 0 {
 			b.WriteByte(',')
 		}
+		d := h.topics[t]
+		if t == topicMine {
+			d = mine
+		}
 		writeString(&b, t)
 		b.WriteByte(':')
-		b.Write(h.topics[t].raw)
-		s.topics[t] = h.topics[t].v
+		b.Write(d.raw)
+		s.topics[t] = d.v
 	}
 	b.WriteString(`},"changes":`)
 	if changes == nil {

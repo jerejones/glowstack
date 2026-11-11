@@ -69,7 +69,7 @@ export const HANDSHAKE_MS = 5000;
 export const SESSION_LIMIT_MS = 5000;
 
 /** Every topic, in the order the server lists them; what a watch of null asks for. */
-export const ALL_TOPICS: (keyof Topics)[] = ['server', 'house', 'strips', 'dimmers', 'looks', 'presence', 'power'];
+export const ALL_TOPICS: (keyof Topics)[] = ['server', 'house', 'strips', 'dimmers', 'looks', 'presence', 'power', 'mine'];
 
 /** Where this tab keeps its session. */
 export const SESSION_KEY = 'glowstack.session';

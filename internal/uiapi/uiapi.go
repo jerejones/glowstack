@@ -54,6 +54,7 @@ package uiapi
 
 import (
 	"cmp"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -71,6 +72,7 @@ import (
 	"time"
 
 	"github.com/jerejones/glowstack/internal/app"
+	"github.com/jerejones/glowstack/internal/calibrate"
 	"github.com/jerejones/glowstack/internal/httpserver"
 )
 
@@ -111,29 +113,48 @@ func Mount(opts Options) httpserver.Mount {
 			sessions: newSessions(time.Now),
 		}
 		u.feed = newFeed(a)
+		u.cal = calibrate.For(a)
 		u.memory = sessionMemory{u.sessions}
 		u.clock = serverClock{start: time.Now(), skew: new(atomic.Int64)}
 		// A sample also measures what each look did to each light, which
 		// house reads (E3c.3).
 		u.power = newPowerSampler(a, func() { u.hub.mark(topicPower, topicHouse) })
 		u.power.measures = &u.measured
+		u.health = newHealthModel(a)
+		a.WatchPlaces(u.watchPlaces)
+		// Before the hub, which builds the library topic at once.
+		u.loadLibrary()
 		u.hub = newHub(u.buildTopic, func() uint64 { return a.Current().Gen }, u.sessions.source)
 		u.hub.reread = u.power.request
+		u.hub.everySecond = u.health.sample
 		u.power.request()
+		u.cal.OnChange(func() { u.hub.mark(topicCalibration) })
+		s.Go(u.cal.Run)
 		// What presence lists: the history's recent sources, then each
 		// change as it is recorded.
 		for _, e := range a.Journal.After(a.Clock.Now().Add(-presenceFor)) {
 			u.others.note(e)
 		}
 		a.Journal.OnRecord(u.others.note)
+		u.tries = newTryFeeds(u)
+		u.hub.setPrivate(func(s *session) any { return u.mine(s) }, u.sessions.withSockets)
 		// Every change to the house, by anyone, marks the undo steps it
 		// touches, at the one point it passes with the lock held (marks.go).
 		a.Stack.Watch = u.watchStack
+		// Any change to the house stack, a fade ending included, changes a
+		// try-on's version (tryVersion): its screen is sent the new one.
+		a.Stack.OnChange(func() { u.hub.markAllMine() })
 		a.WatchDimmers(u.watchDimmer)
-		u.sessions.onDrop = u.marks.dropOwner
+		u.sessions.onDrop, u.sessions.onBack = u.marks.retire, u.marks.back
 		u.hub.listen(a)
+		a.OnReload(u.pruneTryOns)
 		u.register(s)
 		s.Go(u.hub.run)
+		s.Go(func(ctx context.Context) error {
+			<-ctx.Done()
+			u.tries.stopAll()
+			return nil
+		})
 		if mountHook != nil {
 			mountHook(a, u)
 		}
@@ -162,9 +183,15 @@ type ui struct {
 	commands sync.Mutex
 	memory   commandMemory
 	power    *powerSampler // what the power limit lets through (E3b)
-	others   others        // who else changed something lately (presence)
-	marks    marks         // the undo steps' marks (marks.go)
-	stepIDs  atomic.Uint64 // the last undo step id given (decision 19)
+	health   *healthModel  // the health topic's readings and the marks (E5)
+	cal      *calibrate.Manager
+	others   others // who else changed something lately (presence)
+	// tries draws the try-ons that are watched (tryfeed.go).
+	tries *tryFeeds
+	// lib is what the app keeps about its library (library.go).
+	lib     *library
+	marks   marks         // the undo steps' marks (marks.go)
+	stepIDs atomic.Uint64 // the last undo step id given (decision 19)
 	// described are the looks' descriptions saved here (looks.describe).
 	described descriptions
 	// measured is what each look did to each light in the last samples.

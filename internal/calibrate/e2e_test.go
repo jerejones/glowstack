@@ -168,8 +168,8 @@ func TestEndToEndWithFakes(t *testing.T) {
 	if got := rgbw(f, est+10); got != [4]byte{0, 255, 0, 0} {
 		t.Errorf("shed:%d = %v, want a green ruler mark", est+10, got)
 	}
-	if got := rgbw(f, est-20); got != [4]byte{255, 0, 0, 0} {
-		t.Errorf("shed:%d = %v, want a red ruler mark", est-20, got)
+	if got := rgbw(f, est-10); got != [4]byte{255, 0, 0, 0} {
+		t.Errorf("shed:%d = %v, want the red ruler", est-10, got)
 	}
 	if got := rgbw(f, 550); got != [4]byte{} {
 		t.Errorf("tower pixel shed:550 = %v, want dark (no house layers)", got)

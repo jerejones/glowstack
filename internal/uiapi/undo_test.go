@@ -307,6 +307,26 @@ func TestEveryCommandSendsOnlyFrames(t *testing.T) {
 		sc.do(c.name, "", c.fields).must(t)
 		sc.do("undo", "", nil).must(t)
 	}
+	// The try-on's and the library's commands too.
+	try := sc.do("tryon.start", "", map[string]any{"look": "warm-white", "place": map[string]any{"targets": []string{"porch"}, "except": []string{}}}).must(t)
+	sc.do("tryon.change", "", map[string]any{"item": try.Item, "settings": map[string]any{"brightness": 0.5}}).must(t)
+	sc.do("tryon.add", "", map[string]any{"edit": id, "settings": map[string]any{"brightness": 0.5}}).must(t)
+	sc.do("dimmer.raise", "", sc.withTry(map[string]any{"tryon": true})).refused(t, "nothing_to_raise")
+	sc.do("looks.save", "", map[string]any{"item": try.Item, "name": "Safety check"}).must(t)
+	sc.do("tryon.put_on", "", sc.withTry(nil)).must(t)
+	sc.do("undo", "", nil).must(t)
+	for _, c := range []struct {
+		name   string
+		fields map[string]any
+	}{
+		{"looks.rename", map[string]any{"look": "warm-white", "name": "Warm"}},
+		{"looks.restore", map[string]any{"look": "warm-white"}},
+		{"looks.duplicate", map[string]any{"look": "warm-white"}},
+		{"looks.favorite", map[string]any{"look": "warm-white", "favorite": true}},
+		{"looks.delete", map[string]any{"look": "safety-check"}},
+	} {
+		sc.do(c.name, "", c.fields).must(t)
+	}
 	shown(t, r.fakes["yard"], "the porch lit after it all", func(b []byte) bool { return len(b) >= 480*3 && b[390*3] > 0 })
 	for name, d := range r.fakes {
 		for _, q := range d.Requests() {

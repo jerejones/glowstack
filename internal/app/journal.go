@@ -86,6 +86,12 @@ func (a *App) recordBrightness(ev BrightnessEvent) {
 	if ev.Zone != "" {
 		e.IDs = []string{ev.Zone}
 		place = names.Humanize(ev.Zone)
+		cfg := a.Current().Config
+		for _, z := range cfg.Zones {
+			if n := cfg.Places.Names[z.Area]; z.ID == ev.Zone && n != "" {
+				place = n // a zone renamed in the app
+			}
+		}
 	}
 	e.Text = fmt.Sprintf("%s set %s to %d%%", ev.By.Name(), place, int(math.Round(ev.To*100)))
 	a.Journal.Record(e)
@@ -128,6 +134,9 @@ func (a *App) PlaceName(l stack.Layer) string {
 		on, off = l.Areas(), nil
 	}
 	text := a.sayList(on)
+	if g := groupFor(a.Current().Config.Places, on); g != nil && len(off) == 0 {
+		text = a.PlaceWord(g.ID) // a group is a place in every sentence
+	}
 	if len(off) > 0 {
 		text += ", except " + a.sayList(off)
 	}
@@ -142,6 +151,9 @@ func (a *App) PlaceName(l stack.Layer) string {
 // person never reads an id.
 func (a *App) PlaceWord(id string) string {
 	v := a.Current()
+	if n := v.Config.Places.Names[id]; n != "" {
+		return n // named in the app (slice E7)
+	}
 	if id == layout.AreaAll {
 		return "Everything"
 	}

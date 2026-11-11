@@ -5,6 +5,7 @@
 package uiapi
 
 import (
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -92,5 +93,64 @@ func TestMarksGoWithTheirItems(t *testing.T) {
 	}
 	if got := u.registered(); got != maxSteps {
 		t.Errorf("after B's session was evicted: %d marks registered, want A's %d", got, maxSteps)
+	}
+}
+
+// evict closes the screen's socket and makes enough sessions that its
+// own is evicted.
+func evict(t *testing.T, r *rig, sc *screen) {
+	t.Helper()
+	u := r.uiOf()
+	sc.c.ws.CloseNow()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		u.sessions.mu.Lock()
+		s := u.sessions.byID[sc.session.Session]
+		closed := s == nil || s.conn == nil
+		u.sessions.mu.Unlock()
+		if closed {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the socket did not close")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	for range maxSessions {
+		r.session(SessionRequest{Device: "phone"})
+	}
+	if u.sessions.get(sc.session.Session) != nil {
+		t.Fatal("the session was not evicted")
+	}
+}
+
+// S10 (reviews 10 and 11). A session evicted while its command is on its
+// way ends with no mark, whichever comes first: evicted after the command
+// is admitted but before it reads its session (review 11's interleaving),
+// or after that, before its commit (the mirror). Either way the command
+// is refused as no_session (decision 11) and changes nothing.
+func TestAnEvictionDuringACommandLeavesNoMarks(t *testing.T) {
+	for _, at := range []struct {
+		name string
+		hook *atomic.Pointer[func(string)]
+	}{{"after admission", &admitted}, {"before the commit", &committing}} {
+		r := newRig(t, rigOptions{})
+		u := r.uiOf()
+		a := r.screen("A")
+		a.do("quick_light", "", map[string]any{"place": "porch", "color": "white"}).must(t)
+		reached, release := holdAt(t, at.hook)
+		done := make(chan answer)
+		req := a.req("")
+		go func() { done <- r.send("quick_light", req, map[string]any{"place": "yard", "color": "white"}) }()
+		<-reached
+		evict(t, r, a)
+		release()
+		(<-done).refused(t, "no_session")
+		if n := r.a.Stack.Len(); n != 1 {
+			t.Errorf("%s: %d looks on, want the first only", at.name, n)
+		}
+		if got := u.registered(); got != 0 {
+			t.Errorf("%s: %d marks registered, want 0", at.name, got)
+		}
 	}
 }
