@@ -22,10 +22,11 @@
 // and an older load's is released, never shown. While a newer load is on
 // its way, the picture already on screen stays, but no frames are drawn
 // into it until the newest load is in (they may be another generation's,
-// or another server's), and a frame queued earlier is dropped when it
-// comes to be drawn (the stage's drawFrame). ui/tools/house-rule.ts checks
-// that structure in the source. Pure, so node --test runs it
-// (loads.test.ts) over every order of outcomes.
+// or another server's). Whether a frame is taken is decided when it
+// arrives; one taken before a newer load began may still be drawn once,
+// on the picture it was taken for. Nothing from an older load survives
+// the newer load's commit. Pure, so node --test runs it (loads.test.ts)
+// over every order of outcomes.
 
 /** The generation and server boot a load was asked for, and its number. */
 export interface Token {

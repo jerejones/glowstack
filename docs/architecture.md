@@ -1458,9 +1458,9 @@ Numbered by slice, so slices built side by side never collide.
     older load's is released, never attached. `setSite` remains, built
     from the two, for callers that want both.
   - *Frames follow the decision.* While a newer load is on its way the
-    picture on screen stays but takes no frames; frames are drawn only
-    when the newest load is in, and only its generation's.
-  - *Checked three ways.* `loads.test.ts` checks `decide` against an
+    picture on screen stays, and no frame arriving after that load began
+    is taken until it is in; then only its generation's.
+  - *Checked two ways.* `loads.test.ts` checks `decide` against an
     independent model after every single event (show calls, commits,
     releases, the view and which frames are taken), over every end of
     two and three overlapping loads (a site prepared, its commit
@@ -1468,31 +1468,21 @@ Numbered by slice, so slices built side by side never collide.
     positions, answered from a later generation), in every order, with
     generations rising or reset to 0 across new boots, with and without
     a cancel: 882 and 41,160 orders. It proves the rule's transitions,
-    not pixels. `ui/tools/house-rule.ts` checks a constrained structure
-    in the source (named functions and the identifiers they use, with
-    comments and strings blanked; an alias by computed name or `eval`
-    is outside it): `commit` is referred to only by `setSite`; the
-    scene's model is touched only by `commit`, `clearModel` and
-    `dispose`, and the site's state assigned only in `commit`; nothing
-    reachable from `prepare`, through local calls, refers to `commit`,
-    the model or that state; `apply`, the one writer of frame colors,
-    first asks the frame's check, and every call passes one; in the
-    stage, the view is set only in the loads' show callback, `commit`
-    and `release` are called only in the loads' renderer, `setSite`
-    never, and frames reach the renderer only through `drawFrame`,
-    which returns unless `accepts` and hands over its check. Its test
-    applies review 5's patch (a commit from `prepare`) and eleven others
-    of the same kinds, and each is caught. The browser tests check the
-    pixels, including a real parse held past a newer load's start (the
-    served renderer gated after `parseAsync`) and a frame held back
-    under reduced motion past a newer load's start.
-  - *Deferred work.* A frame carries the check it was accepted under (the
-    view it was accepted for is still the one shown), asked when the
-    frame is drawn, a frame held back under reduced motion included;
-    `commit` drops a held frame. The other deferred work carries no
-    picture of its own: an animation frame draws what is committed when
-    it runs, a resize or a restored context fits and draws the current
-    site, and the page shown again only asks for frames again.
+    not pixels. The browser tests check the pixels, including a real
+    parse held past a newer load's start (the served renderer gated
+    after `parseAsync`) and a frame held back under reduced motion past
+    a newer load's start.
+  - *Frames, and when they are decided.* Whether a frame is taken is
+    decided when it arrives: it is taken only if the view on screen takes
+    its generation. A frame taken before a newer load began may still be
+    drawn once, on the picture it was taken for (its colors are already
+    in the buffers when the next animation frame draws them); that frame
+    was true of the lights when it came. Nothing arriving after a newer
+    load began is applied until that load commits, and nothing from an
+    older load survives the newer load's commit: the commit replaces the
+    site, the light buffers and the camera, and drops a frame held back
+    under reduced motion. The rule rests on the behavioral tests and the
+    enumeration above; no source check claims to enforce it.
 
   The site cache hands an in-flight request only to a caller asking for
   its own generation and boot, and asks for the site at its generation

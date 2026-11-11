@@ -164,12 +164,13 @@ export function HouseStage({ shell }: { shell: Shell }) {
   // test never samples a decision that is not drawn yet.
   const onScreen = useRef<View<Site>>(view);
   /**
-   * drawFrame is the one way a frame reaches the renderer. It goes only
-   * if what is shown takes frames of its generation, and carries the
-   * check it is drawn under: that very view is still the one shown. The
-   * renderer asks that check when it draws the frame, so a frame held
-   * back (reduced motion) is dropped once a newer load has started or
-   * another site is in.
+   * drawFrame is the one way a frame reaches the renderer. Whether it is
+   * taken is decided now, as it arrives: only if what is shown takes
+   * frames of its generation. It carries a check (that very view is still
+   * the one shown) which the renderer asks when it writes the colors, so
+   * a frame held back under reduced motion is dropped once a newer load
+   * has begun. Colors already written may still be drawn once, on the
+   * picture they were taken for.
    */
   const drawFrame = (h: House, rgb: Uint8Array, ranges: readonly (readonly [number, number])[], gen: number): boolean => {
     const v = viewRef.current;

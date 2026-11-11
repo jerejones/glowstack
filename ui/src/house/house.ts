@@ -422,6 +422,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     dist.needsUpdate = true;
   }
 
+  /** draw renders what is in the scene and the buffers now; it carries nothing of its own from when it was asked for. */
   function draw() {
     raf = 0;
     if (disposed) return;
@@ -981,10 +982,13 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   // ---- frames ----
 
   /**
-   * apply draws a frame's colors: the only writer of them. It asks still
-   * first, at the moment of drawing, whether the frame may still be drawn
-   * (the stage's answer: the picture it was accepted for is the one on
-   * screen), so work queued earlier does nothing once that has changed.
+   * apply writes a frame's colors into the light buffers: the only writer
+   * of them. It asks still (the stage's answer: the picture the frame was
+   * taken for is the one on screen) when it writes, so a frame held back
+   * under reduced motion is dropped if that has changed. Colors already
+   * written are drawn by the next animation frame (draw), even if a newer
+   * load has begun meanwhile: a frame taken before then may be drawn once,
+   * on the picture it was taken for. A commit replaces the buffers.
    */
   function apply(rgb: Uint8Array, ranges: readonly Range[], still: () => boolean) {
     if (disposed || link !== 'live' || !still()) {
