@@ -32,7 +32,6 @@ import { placeLine } from '../app/placeLine.ts';
 import { Button } from '../kit/Button.tsx';
 import { Card } from '../kit/Card.tsx';
 import { Icon } from '../kit/Icon.tsx';
-import { Tag } from '../kit/Notes.tsx';
 import type { ThumbOf } from '../api/thumbs.ts';
 import { pathTo } from '../app/routes.ts';
 import { clock, WORDS } from '../words.ts';
@@ -86,7 +85,7 @@ function LookCard({ look, of, place, now, stale }: { look: HouseLook; of: ThumbO
         {left && (
           <>
             {' '}
-            <Tag>{left}</Tag>
+            <span className={cx(text.m, styles.left)}>{left}</span>
           </>
         )}
       </p>

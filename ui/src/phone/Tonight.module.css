@@ -372,3 +372,15 @@
 .dimmers[data-warn] {
   color: var(--warn);
 }
+
+/* The time a look has left: the kit's plain tag, drawn here so Tonight's first load does not carry every note's style. */
+.left {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px var(--space-8);
+  border-radius: var(--radius-6);
+  background: var(--s3);
+  color: var(--t2);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+}
