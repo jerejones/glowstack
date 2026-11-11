@@ -532,3 +532,8 @@
   background: var(--screen-bg);
   color: var(--screen);
 }
+
+/* A part of a card that owns its touches (its strip, its menu): no box of its own. */
+.own {
+  display: contents;
+}

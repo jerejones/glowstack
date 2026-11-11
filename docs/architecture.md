@@ -2371,7 +2371,15 @@ Numbered by slice, so slices built side by side never collide.
   the fold itself is P1.2's.
 - **P4a.4. Taking a look off from its card** is the menu's "Take off" or a
   swipe to the left from anywhere on the card but its controls and the
-  screen's leftmost 24 px (the browser's Back). The card collapses at
+  screen's leftmost 24 px (the browser's Back). The swipe is a gesture as
+  the kit's are (F6.11, F6.12; WP4 review 1, M1 and M2): one touch is one
+  thing, decided once (a touch that starts on the card's brightness strip,
+  its menu or any control, all marked `data-own-touch`, is never a swipe;
+  one that goes up or down is a scroll for good), and it needs a permit
+  from its own gesture through the kit's `useGated`: none for a touch that
+  starts while the link is not live, and losing the link voids a swipe
+  under way, so lifting after the link is back takes nothing off
+  (`ui/e2e/cards-gestures.test.mjs`). The card collapses at
   once and stays collapsed until the house no longer has the look; a
   refusal brings it back with the words at the card. "Change where it
   is" opens the list of places in its second form (`/look/{id}/place`);

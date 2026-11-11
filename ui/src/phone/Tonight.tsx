@@ -33,6 +33,7 @@ import { LookRibbon, LookThumb } from '../app/Thumb.tsx';
 import { placeLine } from '../app/placeLine.ts';
 import { Button } from '../kit/Button.tsx';
 import { Card, collapseMs } from '../kit/Card.tsx';
+import { useGated } from '../kit/control.tsx';
 import { IconButton } from '../kit/IconButton.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import type { ThumbOf } from '../api/thumbs.ts';
@@ -104,13 +105,36 @@ interface Acts {
 }
 
 /** The swipe that takes a look off: leftward, from anywhere on the card but its controls and the screen's left edge (Safari's Back). */
+/**
+ * useSwipe is the swipe that takes a look off, as the kit's controls are
+ * gestures (F6.11, F6.12; WP4 review 1, M1 and M2):
+ *
+ * - One touch is one thing, decided once. A touch that starts on a part
+ *   that owns its own touches (the card's brightness strip, its buttons
+ *   and links: `[data-own-touch]`) is never a swipe; one that starts on
+ *   the rest of the card is a swipe only once it has gone left, and is
+ *   given up for good as soon as it goes up or down (a scroll).
+ * - It needs a permit from its own gesture (useGated): a touch that starts
+ *   while the link is not live gets none, and losing the link voids the
+ *   permit of a swipe under way and cancels it; lifting the finger after
+ *   the link is back takes nothing off.
+ */
 function useSwipe(onAway: () => void) {
   const [dx, setDx] = useState(0);
   const start = useRef<{ id: number; x: number; y: number; on: boolean } | null>(null);
+  const { isDisabled, report, guard } = useGated({ changesLights: true });
+  // Disabled while a swipe is under way: it is over, and nothing comes of it.
+  useEffect(() => {
+    if (!isDisabled) return;
+    start.current = null;
+    setDx(0);
+  }, [isDisabled]);
   const handlers = {
+    onPointerDownCapture: guard.onPointerDownCapture,
     onPointerDown: (e: PointerEvent<HTMLElement>) => {
-      if (e.pointerType === 'mouse' || e.clientX < EDGE_PX) return;
-      if ((e.target as Element).closest('[data-track], button, a, input, [role="button"]')) return;
+      start.current = null;
+      if (e.pointerType === 'mouse' || e.clientX < EDGE_PX || isDisabled) return;
+      if ((e.target as Element).closest('[data-own-touch], button, a, input, [role="button"], [role="slider"]')) return;
       start.current = { id: e.pointerId, x: e.clientX, y: e.clientY, on: false };
     },
     onPointerMove: (e: PointerEvent<HTMLElement>) => {
@@ -131,10 +155,10 @@ function useSwipe(onAway: () => void) {
     onPointerUp: (e: PointerEvent<HTMLElement>) => {
       const s = start.current;
       start.current = null;
-      if (!s?.on) return;
+      if (!s?.on || s.id !== e.pointerId) return;
       const w = e.currentTarget.getBoundingClientRect().width;
       setDx(0);
-      if (e.clientX - s.x < -w * SWIPE_SHARE) onAway();
+      if (e.clientX - s.x < -w * SWIPE_SHARE) report(onAway)();
     },
     onPointerCancel: () => {
       start.current = null;
@@ -192,9 +216,11 @@ function LookCard({ look, of, place, now, stale, acts, leaving }: { look: HouseL
               </>
             )}
           </p>
-          <Suspense fallback={<MoreLoading name={look.name} />}>
-            <CardMenu look={look} onTakeOff={takeOff} />
-          </Suspense>
+          <span className={cx(styles.own)} data-own-touch>
+            <Suspense fallback={<MoreLoading name={look.name} />}>
+              <CardMenu look={look} onTakeOff={takeOff} />
+            </Suspense>
+          </span>
         </div>
         {mark.tag && (
           <p className={cx(styles.tagLine)}>
@@ -207,9 +233,12 @@ function LookCard({ look, of, place, now, stale, acts, leaving }: { look: HouseL
             {WORDS.notShowing(form.text)}
           </Link>
         )}
-        <Suspense fallback={<Level of={of} value={look.brightness} off={stale} />}>
-          <CardStrip look={look} of={of} />
-        </Suspense>
+        {/* The strip owns every touch that starts on it: a brightness drag is never a swipe. */}
+        <div className={cx(styles.own)} data-own-touch>
+          <Suspense fallback={<Level of={of} value={look.brightness} off={stale} />}>
+            <CardStrip look={look} of={of} />
+          </Suspense>
+        </div>
         {error && (
           <p className={cx(text.m, styles.error)} role="alert">
             {error}
@@ -257,9 +286,11 @@ function LookLine({ look, of, place, now, stale, acts, leaving }: { look: HouseL
             {percent(look.brightness)}
           </span>
         )}
-        <Suspense fallback={<MoreLoading name={look.name} />}>
-          <CardMenu look={look} onTakeOff={takeOff} />
-        </Suspense>
+        <span className={cx(styles.own)} data-own-touch>
+          <Suspense fallback={<MoreLoading name={look.name} />}>
+            <CardMenu look={look} onTakeOff={takeOff} />
+          </Suspense>
+        </span>
       </div>
       {error && (
         <p className={cx(text.m, styles.error)} role="alert">
