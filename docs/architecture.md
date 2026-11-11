@@ -1501,6 +1501,27 @@ Numbered by slice, so slices built side by side never collide.
     length has no loading form: its screen shows the loading shape until
     the number is known). Composite controls get wide cells.
 
+- **F6.11. Two properties of the whole kit, held by walking it** (F6
+  review 4). Every change a kit control reports passes `report`, which
+  dispatches `glowstack-report` on the document. Two tests in
+  `kit.test.mjs` find every control on `/kit` from the page, with the
+  sweep's own selector for a control, so a control added later is walked
+  without anyone listing it. They count reports:
+  - **A scroll never changes a value.** At 390 px a real touch scroll
+    begins on every control, on the page and in the open sheet. Each
+    scroll must happen, report nothing and go nowhere.
+  - **A disabled control reports nothing, ever.** Every control disabled
+    while the link is lost is pressed, dragged, keyed and typed at; then
+    the link comes back and the press is released, with a mouse and the
+    keys at 1440 px and by touch at 390 px. Nothing may report.
+
+  The stepper's hold now steps nothing when a finger lands: a tap steps
+  once, a finger held still 450 ms repeats, and a touch the browser takes
+  for its scroll is cancelled first (M7). The harness's `socketSwitch`
+  leaves its routed sockets open at the server, which serves 16. A page
+  whose link it has cut 16 times cannot get back in, so the disabled walk
+  takes a fresh page every 10 controls.
+
 - **F5a.1. A command is gated, guarded, then published.** `POST
   /api/ui/v1/do/{command}` takes the command's fields and
   `CommandRequest`'s in one object (an unknown field is refused). A
@@ -2175,11 +2196,13 @@ Decisions here are numbered by the slice that made them.
   Tested over 43,200 changes in `clock`
   (`TestAnchorHoldsUpOverTensOfThousandsOfChanges`: travel, tails and a
   shell continuous at every change, the tails no faster than a turn
-  between, and no growth) and end to end over three minutes of a thumb
-  on the speed at frame rate on a chase, a firework and both as cues of
-  a looping show (`app.TestFingerForMinutes`: each change, and every
-  frame against the one before), and review 2's slow swings
-  (`app.TestSlowSwings`).
+  between, and no growth) and end to end with a thumb on the speed at
+  frame rate on a chase, a firework and both as cues of a looping show
+  (`app.TestFingerForMinutes`: each change, and every frame against the
+  one before), and review 2's slow swings (`app.TestSlowSwings`). Since
+  nothing depends on a drag's length, these drags last seconds;
+  `GLOWSTACK_DRAG_SMOKE=1` runs them at the minutes they were first
+  written with, as a soak.
 - **E2b.7. In step, and not.** Looks never re-anchored stay in step on
   absolute time, as before. A look on several places is one layer and
   stays one pattern. Two layers whose speeds changed separately (two WLED
@@ -2273,8 +2296,10 @@ large site (about 28,000 lights) that cost 16 ms a frame during a drag.
   informational, since wall-clock time on a shared machine follows the
   load. `app.TestLongDragHoldsItsMemory` (fictional site) and
   `app.TestLargeDragHoldsItsMemory` (large site, after every act of its
-  120-second show has played) check that the heap does not grow over
-  minutes of changes.
+  120-second show has played) check that a drag of thousands of changes
+  leaves no more live objects than a few dozen (so one kept per change or
+  per frame fails, however small) and no more bytes than four minutes
+  allowed, in proportion (the four minutes with `GLOWSTACK_DRAG_SMOKE=1`).
 
 ### Delivered brightness (slice E3b)
 
@@ -2556,7 +2581,7 @@ map and `/api/v1/` unchanged.
   `phone/` the phone shell and its tab bar; `studio/` the
   desktop shell, loaded only on a desktop; `show/` and `workshop/` their
   lazy pages; `kit/` the shared controls, one component per kind, and
-  `/v2/kit`, which draws each in every state (F6.1 to F6.10); `words.ts` the shared
+  `/v2/kit`, which draws each in every state (F6.1 to F6.11); `words.ts` the shared
   sentences; `api/` talks to the server, and `connection.ts` there is
   where the socket's state will arrive; `styles/` holds the tokens, the
   base styles, the six type styles and a specimen of them, drawn at the

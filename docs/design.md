@@ -2133,7 +2133,10 @@ one control, used wherever that kind appears.
   While the connection is lost, Apply waits with the reason under it, and
   nothing typed is applied later.
   Escape cancels it. Either way the keyboard goes back where it was.
-  A stepper's least and most each say why when reached.
+  A stepper's least and most each say why when reached. A stepper's
+  button steps on a tap, or repeats while a finger rests on it; a finger
+  that starts scrolling on it steps nothing. No scroll that begins on any
+  control changes a value.
 - **Words that are not controls:** tags ("Changed here", "On the house",
   "Trying on", "Needs you"); the line at the top of a screen that says
   where its changes go (warm: "Changes show on the house as you make
