@@ -25,17 +25,36 @@ type Places struct {
 	// named by its own area's id), a strip's own id ("run:<strip>") or a
 	// group's id.
 	Names map[string]string `yaml:"names,omitempty" json:"names,omitempty"`
-	// Order is the order given here: zones among zones, places inside
-	// their zone, groups among groups. Each kind is sorted by where its
-	// ids come in this list; an id not listed keeps the config's order,
-	// after the listed ones.
-	Order []string `yaml:"order,omitempty" json:"order,omitempty"`
+	// Order is the order given here, by kind. An id not listed keeps the
+	// config's order, after the listed ones.
+	Order PlaceOrder `yaml:"order,omitempty" json:"order,omitempty"`
 	// Groups are places made here of other places.
 	Groups []PlaceGroup `yaml:"groups,omitempty" json:"groups,omitempty"`
 	// Columns, when set, are the places that are the stack's columns,
 	// taken before the rule picks the rest (decision E7.3). There is no
 	// command for it: it is edited by hand.
 	Columns []string `yaml:"columns,omitempty" json:"columns,omitempty"`
+}
+
+// PlaceOrder is the order given here: zones (by zone id) among zones,
+// places (by place id) among the other places of their zone, groups among
+// groups. A zone's own place can also be one of the stack's columns, so
+// the kinds are kept apart.
+type PlaceOrder struct {
+	Zones  []string `yaml:"zones,omitempty" json:"zones,omitempty"`
+	Places []string `yaml:"places,omitempty" json:"places,omitempty"`
+	Groups []string `yaml:"groups,omitempty" json:"groups,omitempty"`
+}
+
+// IsZero reports whether no order is given.
+func (o PlaceOrder) IsZero() bool { return len(o.Zones) == 0 && len(o.Places) == 0 && len(o.Groups) == 0 }
+
+// Rank is where id comes in list: its index, or past the end.
+func Rank(list []string, id string) int {
+	if i := slices.Index(list, id); i >= 0 {
+		return i
+	}
+	return len(list)
 }
 
 // PlaceGroup is a group made here: places used together. Places are
@@ -48,12 +67,13 @@ type PlaceGroup struct {
 
 // IsZero reports whether p is no overlay at all.
 func (p Places) IsZero() bool {
-	return len(p.Names) == 0 && len(p.Order) == 0 && len(p.Groups) == 0 && len(p.Columns) == 0
+	return len(p.Names) == 0 && p.Order.IsZero() && len(p.Groups) == 0 && len(p.Columns) == 0
 }
 
 // Clone is a deep copy of p.
 func (p Places) Clone() Places {
-	out := Places{Names: maps.Clone(p.Names), Order: slices.Clone(p.Order), Columns: slices.Clone(p.Columns)}
+	out := Places{Names: maps.Clone(p.Names), Columns: slices.Clone(p.Columns),
+		Order: PlaceOrder{Zones: slices.Clone(p.Order.Zones), Places: slices.Clone(p.Order.Places), Groups: slices.Clone(p.Order.Groups)}}
 	for _, g := range p.Groups {
 		out.Groups = append(out.Groups, PlaceGroup{ID: g.ID, Places: slices.Clone(g.Places)})
 	}

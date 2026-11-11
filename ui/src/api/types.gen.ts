@@ -167,13 +167,13 @@ export interface PlaceMove {
 }
 
 export interface PlaceGroupSet {
-  group?: string;
+  place?: string;
   name: string;
   places: string[] | null;
 }
 
 export interface PlaceUngroup {
-  group: string;
+  place: string;
 }
 
 export interface ControllerMarkOff {

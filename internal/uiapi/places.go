@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/layout"
 	"github.com/jerejones/glowstack/internal/names"
 )
@@ -25,13 +26,48 @@ import (
 // be an area's id.
 const GroupPrefix = "group:"
 
-// rank is where id comes in the overlay's order: its index, or past the
-// end for one not listed, which then keeps the config's order.
-func (g *placeGraph) rank(id string) int {
-	if i := slices.Index(g.cfg.Places.Order, id); i >= 0 {
-		return i
+// rankZone, rankPlace and rankGroup are where an id comes in the
+// overlay's order of its kind: its index, or past the end for one not
+// listed, which then keeps the config's order.
+func (g *placeGraph) rankZone(id string) int  { return config.Rank(g.cfg.Places.Order.Zones, id) }
+func (g *placeGraph) rankPlace(id string) int { return config.Rank(g.cfg.Places.Order.Places, id) }
+func (g *placeGraph) rankGroup(id string) int { return config.Rank(g.cfg.Places.Order.Groups, id) }
+
+// sortPlaces puts the places list in the overlay's order, each kind among
+// its own positions: a zone's place by its zone's rank, a group by the
+// groups', any other place by the places'. Everything stays first, and
+// with no order given nothing moves.
+func (g *placeGraph) sortPlaces(ps []Place) {
+	kinds := map[string][]int{}
+	for i, p := range ps {
+		switch {
+		case p.Everything:
+		case p.Group:
+			kinds["group"] = append(kinds["group"], i)
+		case p.Zone != "":
+			kinds["zone"] = append(kinds["zone"], i)
+		default:
+			kinds["place"] = append(kinds["place"], i)
+		}
 	}
-	return len(g.cfg.Places.Order)
+	for kind, at := range kinds {
+		sub := make([]Place, len(at))
+		for j, i := range at {
+			sub[j] = ps[i]
+		}
+		slices.SortStableFunc(sub, func(x, y Place) int {
+			switch kind {
+			case "group":
+				return cmp.Compare(g.rankGroup(x.ID), g.rankGroup(y.ID))
+			case "zone":
+				return cmp.Compare(g.rankZone(x.Zone), g.rankZone(y.Zone))
+			}
+			return cmp.Compare(g.rankPlace(x.ID), g.rankPlace(y.ID))
+		})
+		for j, i := range at {
+			ps[i] = sub[j]
+		}
+	}
 }
 
 // given is the name given to id in the app, or "".
@@ -92,7 +128,7 @@ func (g *placeGraph) appGroups() []appGroup {
 		pixels = slices.Compact(pixels)
 		out = append(out, appGroup{id: grp.ID, places: ids, info: g.info(grp.ID, -1, pixels)})
 	}
-	slices.SortStableFunc(out, func(x, y appGroup) int { return cmp.Compare(g.rank(x.id), g.rank(y.id)) })
+	slices.SortStableFunc(out, func(x, y appGroup) int { return cmp.Compare(g.rankGroup(x.id), g.rankGroup(y.id)) })
 	return out
 }
 
@@ -159,8 +195,10 @@ func (g *placeGraph) groups(cols []Column) []Group {
 		}
 		config = append(config, gr)
 	}
-	slices.SortStableFunc(config, func(x, y Group) int { return cmp.Compare(g.rank(x.ID), g.rank(y.ID)) })
-	return append(out, config...)
+	slices.SortStableFunc(config, func(x, y Group) int { return cmp.Compare(g.rankGroup(x.ID), g.rankGroup(y.ID)) })
+	out = append(out, config...)
+	slices.SortStableFunc(out, func(x, y Group) int { return cmp.Compare(g.rankGroup(x.ID), g.rankGroup(y.ID)) })
+	return out
 }
 
 // fixedColumns are the overlay's columns that keep what the document
@@ -200,7 +238,7 @@ func (g *placeGraph) fixedColumns() []*areaInfo {
 // sortColumns puts columns in the overlay's order, then by first strip.
 func (g *placeGraph) sortColumns(cols []Column) {
 	slices.SortStableFunc(cols, func(x, y Column) int {
-		return cmp.Or(cmp.Compare(g.rank(x.Place), g.rank(y.Place)), cmp.Compare(x.Strips[0], y.Strips[0]))
+		return cmp.Or(cmp.Compare(g.rankPlace(x.Place), g.rankPlace(y.Place)), cmp.Compare(x.Strips[0], y.Strips[0]))
 	})
 }
 

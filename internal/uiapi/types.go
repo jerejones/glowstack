@@ -1158,21 +1158,22 @@ type PlaceMove struct {
 	Before string `json:"before"`
 }
 
-// PlaceGroupSet is place.group: with no Group, a new group of Places
-// named Name; with one, that group (made here) takes Places, and Name
-// when given. It needs two places or more, counting a zone as its places,
+// PlaceGroupSet is place.group: with no group (its field is "place", as
+// "group" is the request's undo group), a new group of Places named Name;
+// with one, that group (made here) takes Places, and Name when given. It needs two places or more, counting a zone as its places,
 // and is refused when it is exactly the lights of a place already there.
 // No light changes: a look that is on keeps its places.
 type PlaceGroupSet struct {
-	Group  string   `json:"group,omitempty"`
+	Group  string   `json:"place,omitempty"`
 	Name   string   `json:"name"`
 	Places []string `json:"places"`
 }
 
-// PlaceUngroup is place.ungroup: the group made here is deleted. A look
+// PlaceUngroup is place.ungroup: the group made here ("place") is
+// deleted. A look
 // that is on keeps the places it is on.
 type PlaceUngroup struct {
-	Group string `json:"group"`
+	Group string `json:"place"`
 }
 
 // ControllerMarkOff is controller.mark_off: a note that the controller is

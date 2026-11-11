@@ -55,7 +55,7 @@ func (it *placesItem) touched(p config.Places) any {
 	type part struct {
 		Names  map[string]string
 		Groups []config.PlaceGroup
-		Order  []string
+		Order  [3][]string
 	}
 	var out part
 	out.Names = map[string]string{}
@@ -67,9 +67,11 @@ func (it *placesItem) touched(p config.Places) any {
 			out.Groups = append(out.Groups, *g)
 		}
 	}
-	for _, id := range p.Order {
-		if slices.Contains(it.ids, id) {
-			out.Order = append(out.Order, id)
+	for k, list := range [3][]string{p.Order.Zones, p.Order.Places, p.Order.Groups} {
+		for _, id := range list {
+			if slices.Contains(it.ids, id) {
+				out.Order[k] = append(out.Order[k], id)
+			}
 		}
 	}
 	return out
@@ -99,8 +101,8 @@ func (it *placesItem) restore(cur config.Places) config.Places {
 			out.Groups = slices.Delete(out.Groups, i, i+1)
 		}
 	}
-	if !slices.Equal(it.before.Order, it.after.Order) {
-		out.Order = slices.Clone(it.before.Order)
+	if !reflect.DeepEqual(it.before.Order, it.after.Order) {
+		out.Order = it.before.Clone().Order
 	}
 	if len(out.Names) == 0 {
 		out.Names = nil
@@ -238,11 +240,32 @@ func placeRename(x *run, a any) (CommandReply, *ErrorDetail) {
 	return CommandReply{IDs: []string{id}, Text: text}, nil
 }
 
-// siblings are the places a place moves among (the design's Places page):
-// a zone among the zones, a group among the groups, a place among the
-// other places of its zone. Everything, a strip and a part of a strip do
-// not move.
-func siblings(s *Site, id string) ([]string, *ErrorDetail) {
+// Kinds of place that move among their own (place.move).
+const (
+	kindZone  = "zone"
+	kindPlace = "place"
+	kindGroup = "group"
+)
+
+// siblings are the places a place moves among (the design's Places page),
+// as place ids, in their order now, and their kind: a zone among the
+// zones, a group among the groups, a place among the other places of its
+// zone. Everything, a strip and a part of a strip do not move.
+func siblings(s *Site, id string) (string, []string, *ErrorDetail) {
+	out, bad := siblingIDs(s, id)
+	p, g, _ := findPlace(s, id)
+	switch {
+	case bad != nil:
+		return "", nil, bad
+	case g != nil:
+		return kindGroup, out, nil
+	case p.Zone != "":
+		return kindZone, out, nil
+	}
+	return kindPlace, out, nil
+}
+
+func siblingIDs(s *Site, id string) ([]string, *ErrorDetail) {
 	p, g, st := findPlace(s, id)
 	switch {
 	case g != nil:
@@ -279,7 +302,7 @@ func siblings(s *Site, id string) ([]string, *ErrorDetail) {
 func placeMove(x *run, a any) (CommandReply, *ErrorDetail) {
 	c := a.(*PlaceMove)
 	s := x.site()
-	sib, bad := siblings(s, c.Place)
+	kind, sib, bad := siblings(s, c.Place)
 	if bad != nil {
 		return CommandReply{}, bad
 	}
@@ -301,14 +324,31 @@ func placeMove(x *run, a any) (CommandReply, *ErrorDetail) {
 	}
 	cur := x.u.app.Current().Config.Places
 	next := cur.Clone()
-	next.Order = append(slices.DeleteFunc(next.Order, func(id string) bool { return slices.Contains(sib, id) }), order...)
+	// The order is kept by kind; a zone by its zone's id.
+	keys := order
+	list := &next.Order.Places
+	switch kind {
+	case kindGroup:
+		list = &next.Order.Groups
+	case kindZone:
+		list = &next.Order.Zones
+		keys = make([]string, len(order))
+		for i, id := range order {
+			for _, z := range s.Zones {
+				if z.Place == id {
+					keys[i] = z.ID
+				}
+			}
+		}
+	}
+	*list = keys
 	name := x.u.app.PlaceWord(c.Place)
 	where := "last"
 	if c.Before != "" {
 		where = "before " + x.u.app.PlaceWord(c.Before)
 	}
 	text := fmt.Sprintf("%s moved %s %s", x.by.Name(), name, where)
-	x.stagePlaces(sib, next, "Move "+name+" back", text)
+	x.stagePlaces(slices.Concat(sib, keys), next, "Move "+name+" back", text)
 	return CommandReply{IDs: []string{c.Place}, Text: text}, nil
 }
 
@@ -445,7 +485,7 @@ func placeUngroup(x *run, a any) (CommandReply, *ErrorDetail) {
 	next := cur.Clone()
 	next.Groups = slices.DeleteFunc(next.Groups, func(gr config.PlaceGroup) bool { return gr.ID == c.Group })
 	delete(next.Names, c.Group)
-	next.Order = slices.DeleteFunc(next.Order, func(id string) bool { return id == c.Group })
+	next.Order.Groups = slices.DeleteFunc(next.Order.Groups, func(id string) bool { return id == c.Group })
 	if len(next.Names) == 0 {
 		next.Names = nil
 	}

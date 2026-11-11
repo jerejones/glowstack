@@ -154,15 +154,19 @@ func lookTakeOff(x *run, a any) (CommandReply, *ErrorDetail) {
 	// underneath shows there. Taking a look off a place it isn't on would
 	// be stored all the same, so it is refused (decision E0.9).
 	eng := x.u.app.Current().Engine
-	places, on := x.u.expand([]string{c.Place}), 0
-	for _, id := range places {
+	// A group is taken off the places of it the look is on (E0.9 refuses
+	// the others).
+	var places []string
+	for _, id := range x.u.expand([]string{c.Place}) {
 		n, _, err := eng.Showing(&cur, id)
 		if err != nil {
 			return CommandReply{}, &ErrorDetail{Code: "not_found", Text: "There is no place " + c.Place + "."}
 		}
-		on += n
+		if n > 0 {
+			places = append(places, id)
+		}
 	}
-	if on == 0 {
+	if len(places) == 0 {
 		return CommandReply{}, &ErrorDetail{Code: "not_here", Text: fmt.Sprintf("%s isn't on %s.", x.u.app.LookName(cur), x.u.app.PlaceWord(c.Place))}
 	}
 	return x.edit(cur, true, func(l *stack.Layer) {

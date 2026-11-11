@@ -187,8 +187,11 @@ func (u *ui) dimmers() Dimmers {
 		return out
 	}
 	out := Dimmers{House: dimmer(d.Master), Zones: make([]ZoneDimmer, 0, len(cfg.Zones))}
-	for _, z := range cfg.Zones {
-		out.Zones = append(out.Zones, ZoneDimmer{Zone: z.ID, Name: names.Zone(z.ID, z.Device.Name), Dimmer: dimmer(d.Zones[z.ID])})
+	zones := slices.Clone(cfg.Zones)
+	rank := func(z config.Zone) int { return config.Rank(cfg.Places.Order.Zones, z.ID) } // the order given in the app (E7)
+	slices.SortStableFunc(zones, func(x, y config.Zone) int { return rank(x) - rank(y) })
+	for _, z := range zones {
+		out.Zones = append(out.Zones, ZoneDimmer{Zone: z.ID, Name: u.app.ZoneName(z.ID), Dimmer: dimmer(d.Zones[z.ID])})
 	}
 	return out
 }

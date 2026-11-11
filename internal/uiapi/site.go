@@ -329,7 +329,7 @@ func (g *placeGraph) places() []Place {
 	for _, grp := range g.appGroups() {
 		out = append(out, g.groupPlace(grp))
 	}
-	slices.SortStableFunc(out[1:], func(x, y Place) int { return cmp.Compare(g.rank(x.ID), g.rank(y.ID)) })
+	g.sortPlaces(out)
 	return out
 }
 
@@ -346,11 +346,11 @@ func (g *placeGraph) zones(cols []Column) []Zone {
 			}
 		}
 		slices.SortStableFunc(zj.Columns, func(x, y Column) int {
-			return cmp.Or(cmp.Compare(g.rank(x.Place), g.rank(y.Place)), cmp.Compare(firstIn(x.Strips, z.area.per), firstIn(y.Strips, z.area.per)))
+			return cmp.Or(cmp.Compare(g.rankPlace(x.Place), g.rankPlace(y.Place)), cmp.Compare(firstIn(x.Strips, z.area.per), firstIn(y.Strips, z.area.per)))
 		})
 		out = append(out, zj)
 	}
-	slices.SortStableFunc(out, func(x, y Zone) int { return cmp.Compare(g.rank(x.Place), g.rank(y.Place)) })
+	slices.SortStableFunc(out, func(x, y Zone) int { return cmp.Compare(g.rankZone(x.ID), g.rankZone(y.ID)) })
 	return out
 }
 
