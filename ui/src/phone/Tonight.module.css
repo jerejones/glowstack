@@ -537,3 +537,11 @@
 .own {
   display: contents;
 }
+
+/* The Dimmers pill, and who changed the whole house beside it. */
+.pillWith {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}

@@ -34,7 +34,9 @@ export function marks(changes: readonly Change[], myScreen: string, now: number)
     if (c.by.kind === 'screen' && c.by.screen === myScreen) continue;
     const kind = c.what === 'dimmer' ? 'dimmer' : LOOKS.has(c.what) ? 'look' : null;
     if (!kind) continue;
-    for (const id of c.ids ?? []) out.push({ kind, id, label: c.by.label || c.by.screen || 'Someone', at: now });
+    // A change to the whole house's dimmer names no zone: its id is "".
+    const ids = kind === 'dimmer' && (c.ids ?? []).length === 0 ? [''] : (c.ids ?? []);
+    for (const id of ids) out.push({ kind, id, label: c.by.label || c.by.screen || 'Someone', at: now });
   }
   return out;
 }

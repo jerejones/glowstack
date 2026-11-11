@@ -2401,7 +2401,9 @@ Numbered by slice, so slices built side by side never collide.
 - **P4b.1. Other hands** (`phone/others.ts`, `phone/useOthers.ts`). A
   listed change by anyone but this screen (`by.screen`) marks each look
   or dimmer it names: `change`, `put_on` and `put_back` mark looks,
-  `dimmer` marks dimmers ("" is the whole house). The card or row with
+  `dimmer` marks dimmers ("" is the whole house, whose change names no
+  zone). The whole house's mark tags the Dimmers pill on Tonight as well
+  as its row in the sheet (WP4 review 1, S2). The card or row with
   that id pulses once (`--dur-pulse`) and carries "{Source} · just now"
   for one minute; with no such card nothing happens. A tag waits while
   any control on the screen is being dragged (`app/touching.ts`), so

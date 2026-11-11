@@ -234,3 +234,16 @@ test('M3: a dimmer drag cut short by a lost link shows the server\'s value once 
     await ctx.close();
   }
 });
+
+test('S2: the whole house changed elsewhere: the Dimmers pill says who, as its row in the sheet does', { skip }, async () => {
+  const { ctx, page } = await phone();
+  const ctl = (...args) => execFileSync(glowctlBin(), ['--server', gs.url, ...args], { stdio: ['ignore', 'ignore', 'inherit'] });
+  try {
+    ctl('bri', '0.8');
+    const between = page.getByRole('heading', { name: /^On the house/ }).locator('xpath=..');
+    await between.getByText(/Command line · just now/).waitFor({ timeout: 10_000 });
+  } finally {
+    ctl('bri', '1');
+    await ctx.close();
+  }
+});

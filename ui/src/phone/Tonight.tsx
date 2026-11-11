@@ -317,10 +317,14 @@ function DimmersButton() {
   const house = dimmers?.house.level ?? 1;
   const anyOff = house === 0 || (dimmers?.zones ?? []).some((z) => z.level === 0);
   return (
-    <span className={cx(mark.pulse && styles.pillPulse)} data-pulse={mark.pulse || undefined}>
-      <Button tone="pill" size="sm" icon="sun" trail="right" warn={anyOff} onPress={() => navigate(pathTo('dimmers'))}>
-        {WORDS.dimmersPill(percent(house))}
-      </Button>
+    <span className={cx(styles.pillWith)}>
+      <span className={cx(mark.pulse && styles.pillPulse)} data-pulse={mark.pulse || undefined}>
+        <Button tone="pill" size="sm" icon="sun" trail="right" warn={anyOff} onPress={() => navigate(pathTo('dimmers'))}>
+          {WORDS.dimmersPill(percent(house))}
+        </Button>
+      </span>
+      {/* Who changed the whole house, for a minute; it waits while a thumb is down (useMark), so nothing moves under it. */}
+      {mark.tag && <span className={cx(text.m, styles.left)}>{tagText({ label: mark.tag })}</span>}
     </span>
   );
 }

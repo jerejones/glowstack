@@ -36,3 +36,8 @@ test('a tag lasts a minute, and the newest mark wins', () => {
   assert.equal(live([a, b], 20).get('look:x')?.label, 'B');
   assert.equal(live([a, b], 10 + TAG_MS).size, 0);
 });
+
+test('the whole house changed elsewhere arrives with no ids: it marks the whole house\'s dimmer', () => {
+  const got = marks([change('dimmer', [], { kind: 'cli', label: 'Command line' })], 'Phone 2', 7);
+  assert.deepEqual(got, [{ kind: 'dimmer', id: '', label: 'Command line', at: 7 }]);
+});
