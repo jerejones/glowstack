@@ -14,7 +14,7 @@
 // Under the controls is the token and type specimen (F1b), measured from
 // the rendered page.
 
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Button, ButtonRow } from './Button.tsx';
 import { IconButton } from './IconButton.tsx';
 import { Icon, ICON_NAMES, TRAVELS } from './Icon.tsx';
@@ -202,7 +202,45 @@ function Buttons() {
           {count === 0 ? 'The warm buttons on this page change nothing: press one to see it count.' : `Pressed ${count === 1 ? 'once' : `${count} times`}. Nothing was sent.`}
         </p>
       </div>
+      <Waiting />
     </Section>
+  );
+}
+
+/**
+ * Waiting is a form whose submit button waits while what it sent is
+ * answered (`busy`): a press begun while it waits, or held when it starts
+ * to wait, never sends the form (F6 review 6, M12). The kit's walks make it
+ * wait with the 'kit-pending' event (detail true or false) while they cut
+ * the link, and data-pends tells them it should then be inert.
+ */
+function Waiting() {
+  const [pending, setPending] = useState(false);
+  const [sent, setSent] = useState(0);
+  useEffect(() => {
+    const on = (e: Event) => setPending((e as CustomEvent<boolean>).detail);
+    addEventListener('kit-pending', on);
+    return () => removeEventListener('kit-pending', on);
+  }, []);
+  return (
+    <div className={s.example}>
+      <h3 className={s.name}>A button that sends its form</h3>
+      <p className={text.m}>While it waits for an answer it takes no press; one begun then does nothing when it is over.</p>
+      <form
+        data-pends=""
+        onSubmit={(e: FormEvent) => {
+          e.preventDefault();
+          heard(() => setSent((n) => n + 1))();
+        }}
+      >
+        <Button size="md" icon="save" submit busy={pending}>
+          {pending ? 'Sending…' : 'Send'}
+        </Button>
+      </form>
+      <p className={text.m} aria-live="polite">
+        {sent === 0 ? 'Nothing sent yet.' : `Sent ${sent === 1 ? 'once' : `${sent} times`}.`}
+      </p>
+    </div>
   );
 }
 
