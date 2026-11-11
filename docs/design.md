@@ -598,7 +598,8 @@ areas.yaml area with the same id wins.
 
 Which lights make a place, and its zone, are areas.yaml's. How the
 interface names, orders and groups them is kept by the app in the data
-folder's `places.yaml`, written by the `place.*` commands (slice E7):
+folder's `places.yaml`, written by the `place.*` commands (slice E7) and
+`controller.mark_off`:
 
 ```yaml
 schema: 1
@@ -614,6 +615,7 @@ groups:                      # places used together, made in the app
   - id: group:way-in
     places: [porch-steps, awning-west]   # a zone's place means the whole zone
 columns: [shed-and-yard]     # optional, by hand: places taken first as the stack's columns
+expected_off: [shed]         # controllers marked as switched off on purpose (a note)
 ```
 
 With no file, or an empty one, everything reads as before. The overlay
@@ -627,11 +629,13 @@ is exactly two or more of the stack's columns is a group from the config,
 listed with them and renamed here but changed only in areas.yaml. An id
 that no longer names a place is skipped.
 
-The file is yours too. Glowstack never writes over one that doesn't load
-(it reads as no overlay, with a warning) or that changed on disk since it
-read it: the command is refused and says so, and a reload reads your
-edit. A group's id is never one the config files use; if you add an area
-with a group's id, the area wins and the group is left out.
+The file is yours too, and holds the "expected to be off" marks
+(`expected_off: [controller ids]`). It must be one YAML document of this
+shape, each group's id once and none an id the config files use;
+otherwise Glowstack logs the line, runs without it and doesn't write it
+until you fix it. A command writes it in one replace, and only while it
+is still what Glowstack read: an edit you save at any moment before that
+refuses the command and is kept, and a reload reads it.
 
 ### Mappings
 
@@ -2132,7 +2136,7 @@ Not answering is never dark. A board whose checks fail may still be
 showing frames, holding its last one or running its own fallback, so its
 lights' state is unknown, and its last figures from when it answered are
 kept with their time. The "expected to be off" mark
-(`controller.mark_off`, kept in the data folder's `expected-off.json`) is
+(`controller.mark_off`, kept in `places.yaml` as `expected_off`) is
 a note someone made: it switches nothing, sends nothing, and is offered
 only where it changes the answer (a controller that is not answering, or
 one that carries it).
