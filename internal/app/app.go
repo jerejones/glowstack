@@ -185,6 +185,7 @@ func New(opts Options) (*App, error) {
 	fades := stack.Fades{In: time.Duration(*s.Fade.In), Out: time.Duration(*s.Fade.Out)}
 	a.Stack = stack.New(a.Clock, fades)
 	a.Preview = stack.New(a.Clock, fades)
+	a.Stack.ListenerPanicked, a.Preview.ListenerPanicked = a.listenerPanicked, a.listenerPanicked
 	// Validate through Current so a reload's new engine takes over.
 	validate := func(l *stack.Layer) error { return a.Current().Engine.Check(l) }
 	a.Stack.Validate, a.Preview.Validate = validate, validate
