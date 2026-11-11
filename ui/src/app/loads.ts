@@ -15,13 +15,16 @@
 // ignores every outcome whose token is not the newest, so a late answer
 // from an older load, whatever it carries, changes nothing.
 //
-// One step of a load does touch the renderer: putting the loaded site into
-// it (house.setSite). `decide` asks for that as an action, and only for the
-// newest load; its completion comes back as another outcome. While a newer
-// load is on its way, the picture already on screen stays, but no frames
-// are drawn into it until the newest load is in (they may be another
-// generation's, or another server's). Pure, so node --test runs it
-// (loads.test.ts) over every order of outcomes.
+// Loading builds the site off screen (the renderer's prepare: the model
+// parsed and built, held by nothing the picture draws). Putting it on
+// screen is commit, synchronous, and only the deciding function does it:
+// the newest load's prepared site is committed and shown in the same step,
+// and an older load's is released, never shown. While a newer load is on
+// its way, the picture already on screen stays, but no frames are drawn
+// into it until the newest load is in (they may be another generation's,
+// or another server's). ui/tools/loads-rule.test.ts fails if anything
+// else attaches a site, or changes what is shown. Pure, so node --test
+// runs it (loads.test.ts) over every order of outcomes.
 
 /** The generation and server boot a load was asked for, and its number. */
 export interface Token {
@@ -33,12 +36,10 @@ export interface Token {
 /** Why the list of places stands in for the picture. */
 export type Why = 'webgl' | 'positions' | 'failed';
 
-/** What a load can come to. S is the site document, I what the renderer is given. */
-export type Outcome<S, I> =
-  /** Everything is fetched and built: give it to the renderer. */
-  | { kind: 'inputs'; site: S; inputs: I }
-  /** The renderer has it (house.setSite finished). */
-  | { kind: 'set'; site: S; gen: number }
+/** What a load can come to. S is the site document, P a site prepared off screen. */
+export type Outcome<S, P> =
+  /** Everything is fetched and prepared off screen: show it, if this is the newest load. */
+  | { kind: 'prepared'; site: S; gen: number; prepared: P }
   /** The site's lights have no positions: list the places. */
   | { kind: 'none'; site: S }
   /** It could not be done: list the places (as far as they are known) and say why. */
@@ -52,10 +53,12 @@ export type View<S> =
   | { kind: 'drawn'; site: S; frames: number | null }
   | { kind: 'fallback'; why: Why; site: S | null };
 
-export interface Decision<S, I> {
+export interface Decision<S, P> {
   view: View<S>;
-  /** Give these to the renderer now (house.setSite), then hand back its completion as 'set'. */
-  set: { site: S; inputs: I } | null;
+  /** Put this prepared site on screen now, in the same step (the renderer's commit). */
+  commit: P | null;
+  /** Free this prepared site: it will never be shown. */
+  release: P | null;
 }
 
 /**
@@ -67,20 +70,18 @@ export function started<S>(view: View<S>): View<S> {
 }
 
 /** decide applies one outcome of the load under token, where newest is the newest load's number. */
-export function decide<S, I>(view: View<S>, newest: number, token: Token, outcome: Outcome<S, I>): Decision<S, I> {
-  const same: Decision<S, I> = { view, set: null };
-  if (token.n !== newest) return same;
+export function decide<S, P>(view: View<S>, newest: number, token: Token, outcome: Outcome<S, P>): Decision<S, P> {
+  const none = { commit: null, release: null };
+  if (token.n !== newest) return { view, ...none, release: outcome.kind === 'prepared' ? outcome.prepared : null };
   switch (outcome.kind) {
-    case 'inputs':
-      return { view, set: { site: outcome.site, inputs: outcome.inputs } };
-    case 'set':
-      return { view: { kind: 'drawn', site: outcome.site, frames: outcome.gen }, set: null };
+    case 'prepared':
+      return { view: { kind: 'drawn', site: outcome.site, frames: outcome.gen }, commit: outcome.prepared, release: null };
     case 'none':
-      return { view: { kind: 'fallback', why: 'positions', site: outcome.site }, set: null };
+      return { view: { kind: 'fallback', why: 'positions', site: outcome.site }, ...none };
     case 'failed':
-      return { view: { kind: 'fallback', why: outcome.why, site: outcome.site }, set: null };
+      return { view: { kind: 'fallback', why: outcome.why, site: outcome.site }, ...none };
     case 'stale':
-      return same;
+      return { view, ...none };
   }
 }
 
@@ -89,12 +90,20 @@ export function accepts<S>(view: View<S>, gen: number): boolean {
   return view.kind === 'drawn' && view.frames === gen;
 }
 
+/** What createLoads is given to act on the renderer. */
+export interface Renderer<P> {
+  /** Put a prepared site on screen, all at once. It may throw: then the load failed. */
+  commit(prepared: P): void;
+  release(prepared: P): void;
+}
+
 /**
- * createLoads keeps the newest token and what is shown, and calls show
- * with each new view and set with each renderer action. It is the one
- * place the stage's loading path changes anything a person sees.
+ * createLoads keeps the newest token and what is shown. Its deliver is
+ * the one place the stage changes what a person sees as a site loads: it
+ * calls show with each new view, and commits or releases each prepared
+ * site, in the same step.
  */
-export function createLoads<S, I>(show: (view: View<S>) => void, set: (token: Token, site: S, inputs: I) => void) {
+export function createLoads<S, P>(show: (view: View<S>) => void, renderer: Renderer<P>) {
   let newest = 0;
   let view: View<S> = { kind: 'loading' };
   const put = (next: View<S>) => {
@@ -111,10 +120,19 @@ export function createLoads<S, I>(show: (view: View<S>) => void, set: (token: To
       return { n: newest, gen, boot };
     },
     /** deliver hands in one outcome of the load under token. */
-    deliver(token: Token, outcome: Outcome<S, I>): void {
+    deliver(token: Token, outcome: Outcome<S, P>): void {
       const d = decide(view, newest, token, outcome);
+      if (d.release !== null) renderer.release(d.release);
+      if (d.commit !== null) {
+        try {
+          renderer.commit(d.commit);
+        } catch {
+          renderer.release(d.commit);
+          put({ kind: 'fallback', why: 'failed', site: outcome.kind === 'prepared' ? outcome.site : null });
+          return;
+        }
+      }
       put(d.view);
-      if (d.set) set(token, d.set.site, d.set.inputs);
     },
     /** cancel makes every load so far old: none of their outcomes changes anything any more. */
     cancel(): void {
