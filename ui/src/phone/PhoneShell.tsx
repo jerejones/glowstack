@@ -29,7 +29,6 @@ import text from '../styles/type.module.css';
 import { Sheet } from '../kit/Sheet.tsx';
 import { TabBar } from './TabBar.tsx';
 import { Tonight } from './Tonight.tsx';
-import { TryOnBar } from './TryOnBar.tsx';
 import { cx } from '../styles/cx.ts';
 import { lazy } from 'react';
 import { leftFor } from './settings/visit.ts';
@@ -45,6 +44,8 @@ const Looks = later(() => import('./Looks.tsx').then((m) => m.Looks), NotLoaded)
 const TryOnScreen = later(() => import('./TryOn.tsx').then((m) => m.TryOnScreen), NotLoaded);
 const TimeRows = later(() => import('./TryOn.tsx').then((m) => m.TimeRows), NotLoaded);
 const PlacePicker = later(() => import('./PlacePicker.tsx').then((m) => m.PlacePicker), NotLoaded);
+// The try-on bar too (WP5, to keep the first load in its budget): it shows only while a try-on is on.
+const TryOnBar = later(() => import('./TryOnBar.tsx').then((m) => m.TryOnBar), Nothing);
 
 /** parentMatch is the route a sheet sits over, with the sheet's parameters. */
 /** The live picture of the house, on the screens whose shape has it: Tonight, and Tonight under its sheets. */
@@ -53,6 +54,11 @@ const pictureFor = (shape: Kind) => (shape === 'tonight' ? <HouseStage shell="ph
 function parentMatch(m: Match): Match | null {
   const route = ROUTES.find((r) => r.path === m.route.parent);
   return route ? { route, params: m.params, query: {} } : null;
+}
+
+/** Nothing is a part that could not be loaded and has nothing to say. */
+function Nothing() {
+  return null;
 }
 
 /** NotLoaded is a screen whose code could not be fetched: it says so, and the tabs still work. */
@@ -180,7 +186,11 @@ export function PhoneShell({ loc }: { loc: Location }) {
           {screen}
         </main>
       </GateRegion>
-      {tabs && <TryOnBar />}
+      {tabs && (
+        <Suspense fallback={null}>
+          <TryOnBar />
+        </Suspense>
+      )}
       {tabs && <TabBar current={tab} />}
       {sheet}
     </div>

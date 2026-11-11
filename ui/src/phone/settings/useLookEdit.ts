@@ -26,7 +26,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { newest, type Outcome } from '../../api/commands.ts';
 import type { Phase } from '../../kit/useHeldValue.ts';
 import { visitGroup } from './visit.ts';
-import { commands } from '../../api/live.ts';
+import { press } from '../../api/client.ts';
 import { paced, type Paced } from '../../api/paced.ts';
 import type { HouseLook } from '../../api/types.gen.ts';
 import { useTopic } from '../../api/useTopic.ts';
@@ -88,12 +88,11 @@ export function useLookEdit(id: string): LookEdit {
       senders.current.get(key)?.stop();
       return;
     }
-    const c = commands();
-    if (!c || !look) return;
+    if (!look) return;
     let send = senders.current.get(key);
     if (!send) {
       const one = newest(
-        (vals: Values) => c.press('look.change', { look: id, settings: vals }, { group }),
+        (vals: Values) => press('look.change', { look: id, settings: vals }, { group }),
         (_vals, out) => done(key, out),
       );
       send = paced(one);

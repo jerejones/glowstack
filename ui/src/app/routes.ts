@@ -11,12 +11,30 @@
 // appears with the slice that builds the area's first screen.
 
 import { join } from './paths.ts';
-import { labelFor } from '../kit/labels.ts';
+
+/**
+ * The names of settings that open their own screen (a color, a list, a
+ * palette, a travel, See-through, a long choice) where the design's name
+ * is not the setting's own (kit/labels.ts has them all, and a test keeps
+ * the two the same). Only these are here: labels.ts is not in the first
+ * load (plan 3.4).
+ */
+export const SCREEN_NAMES: Readonly<Record<string, string>> = {
+  background: 'Between the lights',
+  accent: 'Second color',
+  centers: 'Where bursts start',
+  mapping: 'Travel',
+  mode: 'Kind',
+  edge: 'Edges',
+  'see-through': 'See-through',
+};
 
 /** settingTitle names a setting's own screen: the setting's name, or Color for a band's color. */
 export function settingTitle(name: string, band: string | undefined): string {
   if (band !== undefined) return 'Color';
-  return labelFor(name);
+  const last = name.slice(name.lastIndexOf('.') + 1);
+  const t = SCREEN_NAMES[last] ?? last.replace(/[_-]+/g, ' ').trim();
+  return t.charAt(0).toUpperCase() + t.slice(1);
 }
 
 /** How the phone shows a route. */

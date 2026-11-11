@@ -14,7 +14,6 @@ import { createRoot } from 'react-dom/client';
 import { pageAPIBase } from './api/base.ts';
 import { createCommands, type CommandArgs, type SendOptions } from './api/commands.ts';
 import { booted, provideCommands, restart, send } from './api/client.ts';
-import { setCommands } from './api/live.ts';
 import { feed } from './api/feed.ts';
 import { connect } from './api/socket.ts';
 import { store } from './api/store.ts';
@@ -69,7 +68,6 @@ const commands = createCommands({
     return { session: s.session, epoch: s.epoch, boot: s.topics.server?.boot ?? '' };
   },
 });
-setCommands(commands);
 
 provideCommands(commands, () => connection.stamp());
 
