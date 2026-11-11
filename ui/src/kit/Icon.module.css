@@ -18,6 +18,12 @@
   height: var(--icon-s);
 }
 
+.xs {
+  width: var(--icon-xs);
+  height: var(--icon-xs);
+  stroke-width: var(--icon-xs-stroke);
+}
+
 .l {
   width: var(--icon-l);
   height: var(--icon-l);

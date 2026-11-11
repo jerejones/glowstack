@@ -211,14 +211,14 @@ test('a slider is a native range: the keys step it, it reports, and its ring is 
         await strip.focus();
         await page.keyboard.press('ArrowLeft');
         assert.equal(await strip.inputValue(), '79');
-        assert.equal(await strip.getAttribute('aria-valuetext'), '79%, held back by the power supply');
+        assert.equal(await strip.getAttribute('aria-valuetext'), '79 percent, held back by the power supply');
         await page.getByText('Let go at 79%.').waitFor(); // the change event: a key's step is a whole change
         await page.keyboard.press('End');
         assert.equal(await strip.inputValue(), '100');
         const speed = page.getByRole('slider', { name: 'Speed' });
         await speed.focus();
         await page.keyboard.press('Home');
-        assert.equal(await speed.getAttribute('aria-valuetext'), '2.0 m/s, toward the gate');
+        assert.equal(await speed.getAttribute('aria-valuetext'), '2 meters a second, toward the gate');
         // the ring: an outline on the input itself (what the review's measure.js reads), drawn 3 px
         // outside the painted part, which is inset from the row by the same amount on every side
         for (const name of ['Speed', 'Brightness of Plum dusk', 'Brightness of Hearth glow']) {
@@ -335,18 +335,19 @@ test('the kinds of setting: travels and swatches are one choice each, the steppe
     assert.equal(tops, 1, 'one line of swatches');
     const less = page.getByRole('button', { name: /^One less: 17 lights/ });
     await less.click();
-    assert.equal(await page.getByRole('group', { name: 'Band width', exact: true }).locator('output').innerText(), '17 lights');
+    await page.getByRole('group', { name: 'Band width', exact: true }).getByRole('button', { name: '17 lights. Type a number' }).waitFor();
     const atLeast = page.getByRole('group', { name: 'Band width, at its least' });
     assert.equal(await atLeast.getByRole('button', { name: /One less/ }).isDisabled(), true);
     assert.match(await page.locator(`[id="${await atLeast.getAttribute('aria-describedby')}"]`).innerText(), /A band is at least 1 light/);
     // length: the three units at once, and typing one in
-    await page.getByRole('radio', { name: '10 ft' }).click();
-    await page.getByRole('button', { name: 'Type it in feet' }).click();
+    const units = page.getByRole('radiogroup', { name: 'Palette repeats every, typed in' });
+    await units.getByRole('radio', { name: '10 ft' }).click();
+    await page.locator('button:not([disabled])', { hasText: 'Type it in feet' }).click(); // the live one, not the disabled specimen
     const typed = page.getByRole('textbox', { name: 'Palette repeats every, in feet' });
     await typed.fill('20');
     await typed.press('Enter');
-    await page.getByRole('radio', { name: '20 ft' }).waitFor();
-    await page.getByRole('radio', { name: '6.1 m' }).waitFor();
+    await units.getByRole('radio', { name: '20 ft' }).waitFor();
+    await units.getByRole('radio', { name: '6.1 m' }).waitFor();
   } finally {
     await ctx.close();
   }
@@ -382,5 +383,282 @@ test('every Tab stop on the whole page shows the warm ring', { skip }, async (t)
         await ctx.close();
       }
     });
+  }
+});
+
+// ---- Review 1 of F6 ----
+
+/** touches drives real touch events through the browser (CDP), as a finger would. */
+async function touches(page) {
+  const cdp = await page.context().newCDPSession(page);
+  const send = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  return {
+    async swipe(x, y, dx, dy, steps = 10) {
+      await send('touchStart', x, y);
+      for (let i = 1; i <= steps; i++) await send('touchMove', x + (dx * i) / steps, y + (dy * i) / steps);
+    },
+    end: () => send('touchEnd'),
+    async tap(x, y) {
+      await send('touchStart', x, y);
+      await send('touchEnd');
+    },
+  };
+}
+
+test('M1: in a sheet that scrolls, a vertical swipe on a slider scrolls and moves nothing; a sideways drag moves it as it goes and commits once; a tap sets it', { skip }, async () => {
+  const { ctx, page } = await open(PHONE);
+  try {
+    await page.getByRole('button', { name: 'Open a sheet' }).click();
+    const sheet = page.locator('dialog[open]');
+    await sheet.waitFor();
+    const panel = sheet.locator(':scope > div');
+    const counts = () => sheet.getByTestId('sheet-counts').innerText();
+    const finger = await touches(page);
+    for (const name of ['Speed', 'Brightness of Hearth glow, in the sheet']) {
+      const range = sheet.getByRole('slider', { name });
+      await panel.evaluate((e) => { e.scrollTop = 0; }); // room to scroll down
+      await range.scrollIntoViewIfNeeded();
+      const before = await range.inputValue();
+      const counted = await counts();
+      const top = await panel.evaluate((e) => e.scrollTop);
+      let b = await range.boundingBox();
+      await finger.swipe(b.x + b.width * 0.3, b.y + b.height / 2, 0, -160);
+      await finger.end();
+      await page.waitForTimeout(200);
+      assert.equal(await range.inputValue(), before, `${name}: a vertical swipe leaves the value`);
+      assert.equal(await counts(), counted, `${name}: and reports nothing`);
+      assert.notEqual(await panel.evaluate((e) => e.scrollTop), top, `${name}: the sheet scrolled`);
+
+      await range.scrollIntoViewIfNeeded();
+      b = await range.boundingBox();
+      const [moved0, let0] = (await counts()).match(/\d+/g).map(Number);
+      await finger.swipe(b.x + b.width * 0.8, b.y + b.height / 2, -b.width * 0.4, 1);
+      const [moved1, let1] = (await counts()).match(/\d+/g).map(Number);
+      assert.ok(moved1 > moved0, `${name}: the value follows before the finger lifts`);
+      assert.equal(let1, let0, `${name}: nothing committed yet`);
+      await finger.end();
+      await page.waitForTimeout(100);
+      assert.equal((await counts()).match(/\d+/g).map(Number)[1], let0 + 1, `${name}: committed once on lift`);
+
+      b = await range.boundingBox();
+      await finger.tap(b.x + b.width - 12, b.y + b.height / 2);
+      await page.waitForTimeout(100);
+      assert.equal(await range.inputValue(), await range.getAttribute('max'), `${name}: a tap at the end sets the most`);
+    }
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('M2: typing a length: the field takes focus, Apply sets it, Escape or Cancel leaves it, focus goes back; the right keyboard for each unit', { skip }, async () => {
+  for (const vp of [PHONE, DESK]) {
+    const { ctx, page } = await open(vp);
+    try {
+      const slider = page.getByRole('slider', { name: 'Palette repeats every' });
+      const trigger = page.getByRole('button', { name: 'Type it in meters' });
+      await trigger.click();
+      const field = page.getByRole('textbox', { name: 'Palette repeats every, in meters' });
+      await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Palette repeats every, in meters');
+      assert.equal(await field.getAttribute('inputmode'), 'decimal');
+      await field.fill('4.5');
+      const form = field.locator('xpath=ancestor::form');
+      await form.getByRole('button', { name: 'Apply' }).click();
+      await page.waitForFunction(() => document.activeElement?.textContent?.startsWith('Type it in meters'));
+      assert.match(await slider.getAttribute('aria-valuetext'), /^4\.5 meters, 15 feet, 270 lights$/);
+      // Escape cancels the editor only
+      await trigger.click();
+      await field.fill('9');
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => document.activeElement?.textContent?.startsWith('Type it in meters'));
+      assert.match(await slider.getAttribute('aria-valuetext'), /^4\.5 meters/);
+      // out of range: Apply is disabled and says why
+      await trigger.click();
+      await field.fill('900');
+      const apply = form.getByRole('button', { name: 'Apply' });
+      assert.equal(await apply.isDisabled(), true);
+      assert.match(await page.locator(`[id="${await field.getAttribute('aria-describedby')}"]`).innerText(), /Between 50 cm and 20 m/);
+      assert.equal(await apply.getAttribute('aria-describedby'), await field.getAttribute('aria-describedby'), 'Apply is described by the same line');
+      await form.getByRole('button', { name: 'Cancel' }).click();
+      // lights type whole numbers
+      await page.getByRole('radiogroup', { name: 'Palette repeats every, typed in' }).getByRole('radio', { name: '270 lights' }).click();
+      await page.getByRole('button', { name: 'Type it in lights' }).click();
+      assert.equal(await page.getByRole('textbox', { name: 'Palette repeats every, in lights' }).getAttribute('inputmode'), 'numeric');
+      await page.keyboard.press('Escape');
+    } finally {
+      await ctx.close();
+    }
+  }
+});
+
+/** described maps each control's accessible name to its accessible description, as Chrome computes them. */
+async function described(page) {
+  const cdp = await page.context().newCDPSession(page);
+  const { nodes } = await cdp.send('Accessibility.getFullAXTree');
+  const out = new Map();
+  for (const n of nodes) {
+    const name = n.name?.value;
+    if (!name || n.ignored) continue;
+    const desc = n.description?.value ?? '';
+    const disabled = n.properties?.some((p) => p.name === 'disabled' && p.value.value);
+    out.set(`${n.role?.value}:${name}`, [...(out.get(`${n.role?.value}:${name}`) ?? []), { desc, disabled }]);
+  }
+  return out;
+}
+
+test('M3: every disabled control says why to assistive technology, one visible line shared by a group', { skip }, async () => {
+  const { ctx, page } = await open(DESK);
+  try {
+    const ax = await described(page);
+    const want = [
+      ['group:Filters, none to choose', 'No looks in that group'],
+      ['button:Favorites', 'No looks in that group'],
+      ['group:Filters, while reconnecting', 'Lost touch with Glowstack'],
+      ['radiogroup:Where, disabled', 'Lost touch with Glowstack'],
+      ['button:Type it in feet', 'This pattern has no tail'],
+      ['radiogroup:Tail, typed in', 'This pattern has no tail'],
+      ['slider:Tail', 'This pattern has no tail'],
+      ['button:Any color: the wheel', 'Lost touch with Glowstack'],
+      ['button:One more: 13 bands', '12 bands is the most'],
+      ['button:One less: 0 lights', 'A band is at least 1 light'],
+    ];
+    const missing = [];
+    for (const [key, why] of want) {
+      const found = (ax.get(key) ?? []).filter((n) => n.disabled || key.startsWith('group') || key.startsWith('radiogroup'));
+      if (!found.some((n) => n.desc.includes(why))) missing.push(`${key}: ${JSON.stringify(ax.get(key))}`);
+    }
+    assert.deepEqual(missing, []);
+    // and no disabled control anywhere on the page goes without a description
+    const bare = [];
+    for (const [key, list] of ax) for (const n of list) if (n.disabled && !n.desc && !key.endsWith('…') && /^(button|slider|textbox|radio|switch|link):/.test(key)) bare.push(key); // a button that is waiting ("Putting on…") is busy, not disabled for a reason
+    assert.deepEqual(bare, []);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('M4: the pointer and the keyboard draw what /kit draws with demo; reduced motion stills the card', { skip }, async () => {
+  const { ctx, page } = await open(DESK);
+  try {
+    const fill = (loc) => loc.evaluate((e) => getComputedStyle(e).backgroundColor);
+    // a gray button: pointer over it, then pressed, as the demo cells draw them
+    const live = page.getByRole('button', { name: 'Save as a look' }).first();
+    const hoverDemo = page.locator('[data-demo="hover"]', { hasText: 'Save as a look' });
+    const pressDemo = page.locator('[data-demo="pressed"]', { hasText: 'Save as a look' });
+    const settles = async (loc, want) => {
+      const goal = await fill(want);
+      await loc.evaluate((e, g) => new Promise((done) => {
+        const t0 = performance.now();
+        const t = () => (getComputedStyle(e).backgroundColor === g || performance.now() - t0 > 3000 ? done() : requestAnimationFrame(t));
+        t();
+      }), goal);
+      assert.equal(await fill(loc), goal);
+    };
+    await live.hover();
+    await settles(live, hoverDemo);
+    const b = await live.boundingBox();
+    await page.mouse.down();
+    await settles(live, pressDemo);
+    await page.mouse.up();
+    await page.mouse.move(b.x - 40, b.y - 40);
+    // keyboard focus: the same ring as the demo's
+    const ring = (loc) => loc.evaluate((e) => { const s = getComputedStyle(e); return [s.outlineStyle, s.outlineWidth, s.outlineOffset, s.outlineColor].join(' '); });
+    await live.focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    assert.equal(await ring(live), await ring(page.locator('[data-demo="focus"]', { hasText: 'Save as a look' })));
+    // a chip pressed by the pointer
+    const calm = page.getByRole('button', { name: 'Calm', exact: true }).first();
+    await calm.hover();
+    await page.mouse.down();
+    await settles(calm, page.locator('[data-demo="pressed"]', { hasText: 'Calm' }));
+    await page.mouse.up();
+  } finally {
+    await ctx.close();
+  }
+  // the card: a pulse, and taken off, with and without motion
+  for (const reducedMotion of ['no-preference', 'reduce']) {
+    const { ctx: c2, page: p2 } = await open({ ...DESK, reducedMotion });
+    try {
+      const cards = p2.getByRole('region', { name: 'Cards: a pulse, and taken off' });
+      await cards.getByRole('button', { name: 'Someone else changed it' }).click();
+      const card = cards.getByRole('group', { name: 'Hearth glow on Porch' });
+      const anim = await card.evaluate((e) => getComputedStyle(e).animationDuration);
+      assert.equal(anim, reducedMotion === 'reduce' ? '0s' : '0.6s');
+      await cards.getByRole('button', { name: 'Take off' }).click();
+      await cards.getByText('Taken off.').waitFor({ timeout: reducedMotion === 'reduce' ? 300 : 3000 });
+      await cards.getByRole('button', { name: 'Put it back' }).click();
+      await card.waitFor();
+    } finally {
+      await c2.close();
+    }
+  }
+});
+
+test('S1: the stepper\'s number types it, and each limit says why', { skip }, async () => {
+  const { ctx, page } = await open(PHONE);
+  try {
+    const number = page.getByRole('button', { name: '18 lights. Type a number' });
+    await number.click();
+    const field = page.getByRole('textbox', { name: 'Band width, typed' }).first();
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Band width, typed');
+    await field.fill('24');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === '24 lights. Type a number');
+    await page.getByRole('button', { name: '24 lights. Type a number' }).click();
+    const typed = page.getByRole('textbox', { name: 'Band width, typed' }).first();
+    await typed.fill('0');
+    assert.equal(await typed.locator('xpath=ancestor::form').getByRole('button', { name: 'Apply' }).isDisabled(), true);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: '24 lights. Type a number' }).waitFor();
+    const most = page.getByRole('group', { name: 'Bands, at the most' });
+    assert.equal(await most.getByRole('button', { name: /One more/ }).isDisabled(), true);
+    assert.match(await page.locator(`[id="${await most.getAttribute('aria-describedby')}"]`).innerText(), /12 bands is the most/);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('S5: sliders speak their values as words', { skip }, async () => {
+  const { ctx, page } = await open(DESK);
+  try {
+    const text = (name) => page.getByRole('slider', { name, exact: true }).first().getAttribute('aria-valuetext');
+    const strip = page.getByRole('slider', { name: 'Brightness of Plum dusk' });
+    await strip.focus();
+    await page.keyboard.press('Home');
+    assert.equal(await text('Brightness of Plum dusk'), '0 percent');
+    await page.keyboard.press('End');
+    assert.equal(await text('Brightness of Plum dusk'), '100 percent, held back by the power supply');
+    const speed = page.getByRole('slider', { name: 'Speed', exact: true }).first();
+    await speed.focus();
+    await page.keyboard.press('Home');
+    assert.equal(await text('Speed'), '2 meters a second, toward the gate');
+    await page.keyboard.press('End');
+    assert.equal(await text('Speed'), '2 meters a second, toward the shed');
+    for (let i = 0; i < 20; i++) await page.keyboard.press('ArrowLeft');
+    assert.equal(await text('Speed'), 'Stopped');
+    assert.equal(await text('Palette repeats every'), '3 meters, 10 feet, 180 lights');
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('S3, S8: a disabled token is a flat fill with no ring; a menu line\'s ring is 3 px outside it', { skip }, async () => {
+  const { ctx, page } = await open(DESK);
+  try {
+    const token = page.getByRole('button', { name: 'Porch' }).last();
+    const st = await token.evaluate((e) => { const s = getComputedStyle(e); return { disabled: e.disabled, bg: s.backgroundColor, border: s.borderTopColor }; });
+    assert.equal(st.disabled, true);
+    const disFill = await page.evaluate(() => { const p = document.createElement('i'); p.style.setProperty('background-color', 'var(--dis-fill)'); document.body.append(p); const c = getComputedStyle(p).backgroundColor; p.remove(); return c; });
+    assert.equal(st.bg, disFill);
+    assert.equal(st.border, 'rgba(0, 0, 0, 0)');
+    const more = page.getByRole('button', { name: 'More for Hearth glow' });
+    await more.focus();
+    await page.keyboard.press('Enter');
+    await page.getByRole('menu').waitFor();
+    await page.keyboard.press('ArrowDown');
+    const item = page.getByRole('menuitem', { name: /Move to the top/ });
+    assert.equal(await item.evaluate((e) => getComputedStyle(e).outlineOffset), '3px');
+  } finally {
+    await ctx.close();
   }
 });

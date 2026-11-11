@@ -31,3 +31,30 @@ export function snap(value: number, min: number, max: number, step: number): num
   const places = step > 0 && !Number.isInteger(step) ? (String(step).split('.')[1]?.length ?? 0) : 0;
   return Math.min(max, Math.max(min, Number(v.toFixed(places))));
 }
+
+/**
+ * valueAt is the value under a point on a slider: x and the input's left
+ * edge and width in page pixels, its end padding and its thumb's size. The
+ * thumb's center runs from pad + thumb/2 to width − pad − thumb/2, so a
+ * point there is the slider's least or most value; beyond, it is clamped.
+ */
+export function valueAt(x: number, box: { left: number; width: number; pad: number; thumb: number }, min: number, max: number, step: number): number {
+  const run = box.width - 2 * box.pad - box.thumb;
+  const f = run > 0 ? (x - box.left - box.pad - box.thumb / 2) / run : 0;
+  return snap(min + Math.min(1, Math.max(0, f)) * (max - min), min, max, step);
+}
+
+/** How far a finger moves before a touch is a drag (sideways) or a scroll (up or down), in px. */
+export const SLOP = 8;
+
+/**
+ * gesture says what a touch that has moved (dx, dy) from where it started
+ * is: still undecided, a sideways drag of the slider, or a scroll of the
+ * page, which the slider leaves alone.
+ */
+export function gesture(dx: number, dy: number): 'pending' | 'drag' | 'scroll' {
+  const ax = Math.abs(dx);
+  const ay = Math.abs(dy);
+  if (ax < SLOP && ay < SLOP) return 'pending';
+  return ax > ay ? 'drag' : 'scroll';
+}

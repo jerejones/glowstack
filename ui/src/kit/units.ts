@@ -55,3 +55,29 @@ export function parse(typed: string, unit: Unit, perMeter: number): number | nul
   if (unit === 'ft') return n * FT;
   return n / perMeter;
 }
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** spoken says a length as a person would, for assistive technology: "3 meters, 10 feet, 180 lights". */
+export function spoken(m: number, perMeter: number, first: Unit = 'm'): string {
+  const said: Record<Unit, string> = {
+    m: m < 1 ? plural(Math.round(m * 100), 'centimeter', 'centimeters') : plural(m < 10 ? Math.round(m * 10) / 10 : Math.round(m), 'meter', 'meters'),
+    ft: (() => {
+      const inches = Math.round((m / FT) * 12);
+      if (inches < 12) return plural(inches, 'inch', 'inches');
+      const ft = Math.floor(inches / 12);
+      if (ft >= 6) return plural(Math.round(m / FT), 'foot', 'feet');
+      const rest = inches % 12;
+      return rest ? `${plural(ft, 'foot', 'feet')} ${plural(rest, 'inch', 'inches')}` : plural(ft, 'foot', 'feet');
+    })(),
+    lights: lights(m * perMeter),
+  };
+  return [first, ...UNITS.filter((u) => u !== first)].map((u) => said[u]).join(', ');
+}
+
+/** spokenSpeed says a speed in meters a second with its direction: "0.6 meters a second, toward the shed", or "Stopped". */
+export function spokenSpeed(v: number, toward: readonly [string, string]): string {
+  if (v === 0) return 'Stopped';
+  const n = Math.abs(v);
+  return `${n} ${n === 1 ? 'meter' : 'meters'} a second, ${v < 0 ? toward[0] : toward[1]}`;
+}

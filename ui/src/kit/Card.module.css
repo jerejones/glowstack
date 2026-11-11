@@ -31,3 +31,19 @@
     background: var(--s3);
   }
 }
+
+/* Taken off: it folds away, then the screen removes it. */
+.leaving {
+  max-height: 240px; /* where the fold starts: taller than any card */
+  overflow: hidden;
+  animation: collapse var(--dur-collapse) var(--ease-out) forwards;
+}
+
+@keyframes collapse {
+  to {
+    max-height: 0;
+    padding-block: 0;
+    border-width: 0;
+    opacity: 0; /* not text: the end of a card's collapse, --dur-collapse, as it is taken off */
+  }
+}

@@ -123,6 +123,7 @@ test('pointer-over and pressed keep their words at 4.5 to 1', () => {
   for (const s of ['--real-hover', '--real-press']) atLeast(4.5, '--on-real', s);
   for (const s of ['--chosen-hover', '--chosen-press']) atLeast(4.5, '--on-chosen', s);
   for (const s of SURFACES) for (const w of ['--screen-hover', '--screen-press']) atLeast(4.5, '--screen', s, w);
+  for (const s of ['--warn-hover', '--warn-press']) atLeast(4.5, '--on-warn', s);
   // the warm line: real light's color on its own wash
   for (const s of ['--bg', '--s1', '--s2']) atLeast(4.5, '--real', s, '--real-bg');
   // the outline of a pill that needs you, on the surfaces a pill sits on
@@ -132,7 +133,7 @@ test('pointer-over and pressed keep their words at 4.5 to 1', () => {
 test('the control heights and icon sizes F1b.7 left to the kit', () => {
   const want: Record<string, string> = {
     '--h-btn': '52px', '--h-btn-md': '44px', '--h-btn-sm': '36px', '--h-chip': '32px', '--h-row': '52px', '--h-row-sm': '40px',
-    '--icon-s': '18px', '--icon': '22px', '--icon-l': '26px', '--icon-stroke': '1.75',
+    '--icon-s': '18px', '--icon': '22px', '--icon-l': '26px', '--icon-stroke': '1.75', '--icon-xs': '14px', '--icon-xs-stroke': '2.5',
     '--pic-off-filter': 'grayscale(1)', '--pic-off-opacity': '0.5', '--pic-covered-opacity': '0.5',
     '--pic-unwired-opacity': '0.32', '--pic-glow-opacity': '0.38',
   };

@@ -167,6 +167,16 @@
   color: var(--on-warn);
 }
 
+.warn:not(.pill)[data-hovered],
+.warn:not(.pill)[data-demo='hover'] {
+  background: var(--warn-hover);
+}
+
+.warn:not(.pill)[data-pressed],
+.warn:not(.pill)[data-demo='pressed'] {
+  background: var(--warn-press);
+}
+
 /* pill: a small outlined button with an icon and an arrow (Dimmers · 100%) */
 .pill {
   font-family: var(--text);

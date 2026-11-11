@@ -27,12 +27,6 @@
   padding: 0 var(--space-12);
 }
 
-.check {
-  width: 14px;
-  height: 14px;
-  stroke-width: 3;
-}
-
 .chip[data-hovered],
 .chip[data-demo='hover'] {
   background: var(--s3);

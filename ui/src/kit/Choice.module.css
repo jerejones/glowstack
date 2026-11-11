@@ -60,12 +60,6 @@
   place-items: center;
 }
 
-.check {
-  width: 14px;
-  height: 14px;
-  stroke-width: 3;
-}
-
 .seg[data-hovered],
 .seg[data-demo='hover'] {
   background: var(--s3);

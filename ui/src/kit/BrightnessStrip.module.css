@@ -25,15 +25,25 @@
   appearance: none;
   -webkit-appearance: none;
   display: block;
-  flex: 1;
+  width: 100%;
   min-width: 0;
   height: var(--h);
   margin: 0;
   padding: 0 var(--p);
   border-radius: var(--radius-pill);
   background: transparent;
+  pointer-events: none; /* the grip around it takes the pointer (rangeInput.ts); the keyboard is its own */
+}
+
+/* The grip: the row a pointer moves the strip by. Up and down scroll the page. */
+.grip {
+  display: block;
+  flex: 1;
+  min-width: 0;
   cursor: pointer;
   touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .big .strip {
@@ -97,12 +107,12 @@
     0 2px 6px var(--shadow); /* not text: the thumb's ring and shadow */
 }
 
-.strip:hover::-webkit-slider-thumb,
+.grip:hover .strip::-webkit-slider-thumb,
 .strip[data-demo='hover']::-webkit-slider-thumb {
   background: radial-gradient(circle at center, var(--knob-dot) 22%, transparent 24%), var(--real-hover);
 }
 
-.strip:active::-webkit-slider-thumb,
+.strip[data-dragging]::-webkit-slider-thumb,
 .strip[data-demo='pressed']::-webkit-slider-thumb {
   background: radial-gradient(circle at center, var(--knob-dot) 22%, transparent 24%), var(--real-press);
 }
@@ -117,6 +127,9 @@
 .strip:disabled {
   --paint: linear-gradient(var(--off-dot), var(--off-dot));
   --track-color: var(--dis-edge);
+}
+
+.grip:has(.strip:disabled) {
   cursor: default;
 }
 
@@ -173,5 +186,33 @@
 
 .off .pct,
 .off .sun {
+  color: var(--dis-text);
+}
+
+/* Adjust's form: a line with the sun, the word and the number, then the strip, the whole width. */
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.headLine {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+}
+
+.heading {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--text);
+  font-weight: var(--weight-semibold);
+  font-size: var(--type-h-size);
+  line-height: var(--type-h-line);
+  color: var(--t1);
+}
+
+.off .heading {
   color: var(--dis-text);
 }

@@ -18,7 +18,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ToggleButton } from 'react-aria-components';
 import { Icon } from './Icon.tsx';
 import { IconButton } from './IconButton.tsx';
-import { defined, demoAttrs, Reasoned, useGated, type Demo, type Gated } from './control.tsx';
+import { defined, demoAttrs, Reasoned, useGated, useSharedReason, type Demo, type Gated } from './control.tsx';
 import { vars } from '../styles/vars.ts';
 import styles from './Chip.module.css';
 import { cx } from '../styles/cx.ts';
@@ -30,12 +30,13 @@ export interface ChipProps extends Gated {
   demo?: Demo | undefined;
 }
 
-/** A chip draws no reason of its own: it is always in a ChipRow, whose one line says why. */
+/** A chip draws no reason of its own: it is always in a ChipRow, whose one line says why and describes it. */
 export function Chip({ children, chosen, onChange, demo, ...gate }: ChipProps) {
   const { isDisabled } = useGated(gate);
+  const why = useSharedReason();
   return (
-    <ToggleButton className={cx(styles.chip)} isSelected={chosen} isDisabled={isDisabled} {...defined({ onChange })} {...demoAttrs(demo)}>
-      {chosen && <Icon name="check" size={18} className={cx(styles.check)} />}
+    <ToggleButton className={cx(styles.chip)} isSelected={chosen} isDisabled={isDisabled} {...defined({ onChange, 'aria-describedby': isDisabled ? why : undefined })} {...demoAttrs(demo)}>
+      {chosen && <Icon name="check" size={14} />}
       <span>{children}</span>
     </ToggleButton>
   );
@@ -71,7 +72,7 @@ export function ChipRow({ label, reason, children }: { label: string; reason?: s
   };
   return (
     <Reasoned reason={reason ?? null} block>
-      {() => (
+      {(describedBy) => (
         <div className={cx(styles.rowWrap)}>
           {more.left && <IconButton icon="left" label={`Earlier ${label.toLowerCase()}`} className={cx(styles.arrow)} onPress={() => step(-1)} />}
           <div
@@ -79,6 +80,7 @@ export function ChipRow({ label, reason, children }: { label: string; reason?: s
             className={cx(styles.row)}
             role="group"
             aria-label={label}
+            {...defined({ 'aria-describedby': describedBy })}
             onScroll={measure}
             style={vars({ '--fade-l': more.left ? '44px' : '0px', '--fade-r': more.right ? '44px' : '0px' })}
           >

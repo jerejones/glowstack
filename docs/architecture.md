@@ -1061,7 +1061,12 @@ Numbered by slice, so slices built side by side never collide.
 - **F6.1. Disabled is a reason.** A kit control is disabled by giving
   it the words that say why (`disabled="Nothing is on here"`), never a
   bare flag; the reason is drawn under it in `--t2` and linked with
-  `aria-describedby` (`kit/control.tsx`, `Reasoned`). A control that
+  `aria-describedby` (`kit/control.tsx`, `Reasoned`). A line drawn for a
+  group (a chip row, a seed's field and its button, a length's parts, a
+  typed number's field and Apply) shares its id through context
+  (`useSharedReason`). Each disabled control in the group with no line of
+  its own is described by it, and so is the group, so one visible line
+  still reaches assistive technology for every control (F6 review 1, M3). A control that
   changes the lights takes `changesLights` and is disabled with
   `useLights()`'s reason while the connection is not live; a screen's own
   reason wins. Without a reason the wrapper is `display: contents`, so a
@@ -1094,25 +1099,52 @@ Numbered by slice, so slices built side by side never collide.
   asks first (a modal; Escape is the way out) and a task screen's top.
   Each draws inside a `GateRegion`, so it goes stale with the screen.
 
-- **F6.5. Sliders are native ranges, ringed outside what is painted.**
-  The slider, the speed slider and the brightness strip are each an
-  `<input type="range">` the height of their row (44 px on the phone), so
-  the element with focus is the control and the keys are the browser's.
-  Their track and thumb are drawn on the range's pseudo-elements. The
-  painted part is inset from the row by the same `--p` on every side
-  (the input's padding at its ends equals the room above and below the
-  thumb), so an outline at `3px - --p` sits 3 px outside the track and
-  the thumb at either end, never around the hit box; the review's
-  `measure.js` reads that outline on the focused input. The fill and the
-  lit LEDs are painted to the thumb's center from a fraction the
-  component sets (`--hi`, `--at`), and the dots are a grid of holes over
-  the look's own colors (`--look`, built with `cssColor()`). A slider
-  reports every movement (`onChange`, the input event) and once more when
-  it is let go or a key is released (`onChangeEnd`, the change event); it
-  holds no value of its own. A screen whose slider moves real lights keeps
-  one command in flight per setting and sends the newest value when the
-  reply comes back (plan 3.2, "Order"), and sends the last value on
-  `onChangeEnd`.
+- **F6.5. Sliders are native ranges; the ring goes around the whole
+  slider.** The slider, the speed slider and the brightness strip are each
+  an `<input type="range">` the height of their row (44 px on the phone),
+  so the element with focus is the control and the keys are the
+  browser's. Their track and thumb are drawn on the range's
+  pseudo-elements. The painted part is inset from the row by the same
+  `--p` on every side (the input's padding at its ends equals the room
+  above and below the thumb), so an outline at `3px - --p` sits 3 px
+  outside the slider as painted, track and thumb together, and never
+  around the hit box. By the orchestrator's decision on F6 review 1, N1
+  (`decisions.md`, section 10): the ring goes around the whole slider
+  control, as for every other control. It does not follow the thumb.
+  The outline is on the visible range input, where `measure.js` reads
+  it. The fill and the lit LEDs are painted to the thumb's center from a
+  fraction the component sets (`--hi`, `--at`), and the dots are a grid
+  of holes over the look's own colors (`--look`, built with
+  `cssColor()`).
+
+  *A pointer moves it through the row, not the input* (F6 review 1, M1;
+  `kit/rangeInput.ts`). A native range jumps to a touch the moment it
+  lands and commits it even when the touch turns into a scroll, so the
+  input takes no pointer events. The row around it (`touch-action:
+  pan-y`) takes them instead:
+  - **Mouse:** down sets the value under it, then drags.
+  - **Touch:** nothing happens until the finger has moved 8 px. Sideways
+    first is a drag, reported as it goes. Up or down first is the page's
+    scroll, and nothing is reported. A lift before 8 px is a tap, which
+    sets the value under it.
+
+  *Reporting.* A slider reports every movement (`onChange`) and once more
+  when a drag ends or a key's step ends (`onChangeEnd`, which is the
+  change event for keys); it holds no value of its own. A slider's
+  `aria-valuetext` is words a person would say (`spoken`, `units.ts`).
+
+  *What a screen sends.* A screen whose slider moves real lights shows
+  the dragged value at once and sends with three limits together:
+  - at most one command in flight per object and setting;
+  - commands at most 30 a second (E2b's limit), a new one only when
+    both the reply has come back and 1/30 s has passed since the last
+    send, carrying the newest value at that moment, and none for a value
+    already sent;
+  - on `onChangeEnd`, the last value, in order after the one in flight.
+
+  So a drag sends throughout, never more than 30 a second, and always
+  ends on the value let go. The network code is F5a's and P6a's. This is
+  the contract the kit's reports are made for.
 
 - **F6.6. Choices are buttons in a ToggleButtonGroup; the switch is a
   Button.** The choice of a few, the place ladder and a row you choose are
@@ -1159,6 +1191,29 @@ Numbered by slice, so slices built side by side never collide.
   the palette list are not built here: they are slices P7a to P7c's
   (plan, F6's entry), built with the screens that first use them, and go
   on `/kit` then.
+
+- **F6.9. What review 1 changed.**
+  - A typed number is `NumberEditor`. The field takes focus with its
+    number selected. **Apply** (or Enter) sets the number when it reads,
+    and **Cancel** (or Escape) leaves it. Escape is stopped there, so it
+    never also closes the sheet around it. Focus goes back to what
+    opened the editor. Fractional units use the decimal keyboard and
+    whole numbers the numeric one.
+  - The stepper's number is the button that opens the editor, and its
+    least and most each say why when reached.
+  - The check of a chosen chip, segment, rung, tile or swatch is the
+    icon family's one size exception: `--icon-xs`, 14 px with a 2.5
+    stroke, as the state sheet draws it. It replaces four local
+    overrides.
+  - A menu line's ring is 3 px outside it, with room between lines for
+    it.
+  - A disabled token is a flat fill with no ring. A token is filled
+    when enabled.
+  - A disabled row's picture is dimmed once, by the row.
+  - The sheet ignores a `close` event that arrives while it is open
+    again. React's development mode mounts each effect twice, and the
+    first mount's queued close used to shut it as it opened. Production
+    was not affected.
 
 ### Output-relative indices
 
@@ -1618,7 +1673,7 @@ map and `/api/v1/` unchanged.
   `phone/` the phone shell and its tab bar; `studio/` the
   desktop shell, loaded only on a desktop; `show/` and `workshop/` their
   lazy pages; `kit/` the shared controls, one component per kind, and
-  `/v2/kit`, which draws each in every state (F6.1 to F6.8); `words.ts` the shared
+  `/v2/kit`, which draws each in every state (F6.1 to F6.9); `words.ts` the shared
   sentences; `api/` talks to the server, and `connection.ts` there is
   where the socket's state will arrive; `styles/` holds the tokens, the
   base styles, the six type styles and a specimen of them, drawn at the

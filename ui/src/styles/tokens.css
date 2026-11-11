@@ -117,6 +117,8 @@
   --real-bg: rgba(255, 241, 220, 0.08); /* the warm line's fill: changes show on the house */
   --screen-hover: rgba(128, 156, 255, 0.18); /* a cool button under the pointer */
   --screen-press: rgba(128, 156, 255, 0.06); /* a cool button pressed */
+  --warn-hover: #ffc04d; /* an amber button under the pointer */
+  --warn-press: #e09a1a; /* an amber button pressed */
   --warn-line: #a8771c; /* the outline of a pill that needs you (Dimmers at 0%): 3 to 1 on --s2 */
 
   /* the heights the mockups draw controls at (F1b.7). The box sets the height, not the line.
@@ -132,6 +134,8 @@
   --icon: 22px; /* the family's own size */
   --icon-l: 26px;
   --icon-stroke: 1.75;
+  --icon-xs: 14px; /* the one exception to the family's sizes: the check of a chosen chip, segment, rung, tile or swatch, which the state sheet draws at 14 px inside a 32 px control */
+  --icon-xs-stroke: 2.5; /* its stroke, heavier so the small check reads at the family's weight */
 
   /* the state treatments of a picture of light (F1b.7). Each use says what it dims with a
      `not text:` comment: a filter or an opacity dims whatever is inside it. */

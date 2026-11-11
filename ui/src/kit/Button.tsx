@@ -51,6 +51,8 @@ export interface ButtonProps extends Gated {
   error?: string | null | undefined;
   /** Fill the line it is on. */
   block?: boolean;
+  /** It submits the form it is in (a typed number's Apply). */
+  submit?: boolean;
   /** The spoken name, when the words alone do not say it. */
   label?: string | undefined;
   onPress?: () => void;
@@ -70,6 +72,7 @@ export function Button({
   error,
   block = false,
   label,
+  submit = false,
   onPress,
   demo,
   className,
@@ -79,12 +82,13 @@ export function Button({
 }: ButtonProps) {
   const { isDisabled, reason } = useGated(gate);
   return (
-    <Reasoned reason={reason} error={error} block={block}>
+    <Reasoned reason={reason} disabled={isDisabled} error={error} block={block}>
       {(describedBy) => (
         <AriaButton
           className={cx(styles.btn, styles[tone], styles[size], block && styles.block, busy && styles.busy, warn && styles.warn, error && styles.error, className)}
           isDisabled={isDisabled}
           isPending={busy}
+          {...(submit ? { type: 'submit' as const } : {})}
           {...defined({ ref: buttonRef, 'aria-label': label, 'aria-describedby': describedBy, onPress })}
           {...demoAttrs(demo)}
         >

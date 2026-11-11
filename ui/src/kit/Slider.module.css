@@ -37,8 +37,16 @@
   padding: 0 var(--p);
   border-radius: var(--radius-pill);
   background: transparent;
+  pointer-events: none; /* the grip around it takes the pointer (rangeInput.ts); the keyboard is its own */
+}
+
+/* The grip: the row a pointer moves the slider by. Up and down scroll the page. */
+.grip {
+  display: block;
   cursor: pointer;
-  touch-action: pan-y; /* a sideways drag moves the thumb; up and down still scroll the page */
+  touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 :global(html[data-shell='desktop']) .range {
@@ -100,21 +108,21 @@
   background: linear-gradient(90deg, transparent calc(var(--mark) - 1px), var(--t1) calc(var(--mark) - 1px), var(--t1) calc(var(--mark) + 1px), transparent calc(var(--mark) + 1px)) content-box no-repeat center / 100% calc(var(--t) + 10px);
 }
 
-.range:hover::-webkit-slider-thumb,
+.grip:hover .range::-webkit-slider-thumb,
 .range[data-demo='hover']::-webkit-slider-thumb {
   background: var(--real-hover);
 }
 
-.range:hover::-moz-range-thumb {
+.grip:hover .range::-moz-range-thumb {
   background: var(--real-hover);
 }
 
-.range:active::-webkit-slider-thumb,
+.range[data-dragging]::-webkit-slider-thumb,
 .range[data-demo='pressed']::-webkit-slider-thumb {
   background: var(--real-press);
 }
 
-.range:active::-moz-range-thumb {
+.range[data-dragging]::-moz-range-thumb {
   background: var(--real-press);
 }
 
@@ -128,6 +136,9 @@
 /* Disabled or last known: the thumb goes flat, the fill steps down. */
 .range:disabled {
   --fill: var(--dis-chosen-text);
+}
+
+.grip:has(.range:disabled) {
   cursor: default;
 }
 

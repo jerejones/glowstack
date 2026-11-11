@@ -18,7 +18,7 @@
 // own data-hovered, data-pressed and data-focus-visible. Screens never pass
 // it.
 
-import { useId, type ReactNode } from 'react';
+import { createContext, useContext, useId, type ReactNode } from 'react';
 import { useLights } from '../app/LightsGate.tsx';
 import styles from './control.module.css';
 import { cx } from '../styles/cx.ts';
@@ -44,6 +44,19 @@ export function useGated({ disabled, changesLights, reasonElsewhere }: Gated): {
 }
 
 /**
+ * The id of a reason line drawn for a whole group (a chip row, a seed's
+ * field and its button). A control inside the group that is disabled with
+ * no line of its own is described by it, so assistive technology hears why
+ * however many controls share one visible line.
+ */
+const SharedReason = createContext<string | undefined>(undefined);
+
+/** useSharedReason is the id of the reason line drawn for the group around a control, if any. */
+export function useSharedReason(): string | undefined {
+  return useContext(SharedReason);
+}
+
+/**
  * Reasoned draws a control with the line under it: the reason it is
  * disabled, or an error that says what to do (in the red line's color).
  * Without either it draws the control alone, in a wrapper that takes no
@@ -54,6 +67,7 @@ export function Reasoned({
   reason,
   error,
   block,
+  disabled,
   className,
   children,
 }: {
@@ -61,14 +75,17 @@ export function Reasoned({
   error?: string | null | undefined;
   /** The control fills its line (a full-width button, a slider). */
   block?: boolean | undefined;
+  /** The control is disabled: with no line of its own, it is described by its group's (useSharedReason). */
+  disabled?: boolean | undefined;
   className?: string | undefined;
   children: (describedBy: string | undefined) => ReactNode;
 }) {
   const id = useId();
+  const shared = useSharedReason();
   const line = error || reason;
   return (
     <span className={cx(styles.reasoned, line && styles.withLine, block && styles.block, className)}>
-      {children(line ? id : undefined)}
+      <SharedReason.Provider value={line ? id : shared}>{children(line ? id : disabled ? shared : undefined)}</SharedReason.Provider>
       {line && (
         <span id={id} className={cx(styles.line, error && styles.error)} role={error ? 'alert' : undefined}>
           {line}

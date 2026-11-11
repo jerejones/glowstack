@@ -39,7 +39,7 @@ export interface ChoiceProps<K extends string> extends Gated {
 export function Choice<K extends string>({ label, options, value, onChange, demo, equal = false, ...gate }: ChoiceProps<K>) {
   const { isDisabled, reason } = useGated(gate);
   return (
-    <Reasoned reason={reason} block>
+    <Reasoned reason={reason} disabled={isDisabled} block>
       {(describedBy) => (
         <ToggleButtonGroup
           className={cx(styles.group, equal && styles.equal)}
@@ -55,9 +55,9 @@ export function Choice<K extends string>({ label, options, value, onChange, demo
           {...defined({ 'aria-describedby': describedBy })}
         >
           {options.map((o) => (
-            <ToggleButton key={o.id} id={o.id} className={cx(styles.seg)} {...demoAttrs(o.id === value ? demo : undefined)}>
+            <ToggleButton key={o.id} id={o.id} className={cx(styles.seg)} {...defined({ 'aria-describedby': isDisabled ? describedBy : undefined })} {...demoAttrs(o.id === value ? demo : undefined)}>
               <span className={cx(styles.slot)} aria-hidden="true">
-                {o.id === value && <Icon name="check" size={18} className={cx(styles.check)} />}
+                {o.id === value && <Icon name="check" size={14} />}
               </span>
               <span className={cx(styles.words)}>{o.label}</span>
             </ToggleButton>

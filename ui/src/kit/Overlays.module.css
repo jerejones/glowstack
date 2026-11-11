@@ -26,6 +26,7 @@
 .menu {
   display: flex;
   flex-direction: column;
+  gap: var(--space-6); /* room for the ring, 3 px out, between two lines */
   outline: none;
 }
 
@@ -78,8 +79,10 @@
 }
 
 .item[data-focus-visible] {
+  position: relative;
+  z-index: 1;
   outline: var(--focus-width) solid var(--focus);
-  outline-offset: calc(-1 * var(--focus-width));
+  outline-offset: var(--focus-offset);
 }
 
 .item[data-pressed] {

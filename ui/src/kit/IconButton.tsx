@@ -34,7 +34,7 @@ export interface IconButtonProps extends Gated {
 export function IconButton({ icon, label, filled = false, on, dot = false, onPress, demo, className, buttonRef, ...gate }: IconButtonProps) {
   const { isDisabled, reason } = useGated(gate);
   return (
-    <Reasoned reason={reason}>
+    <Reasoned reason={reason} disabled={isDisabled}>
       {(describedBy) => (
         <AriaButton
           className={cx(styles.ib, filled && styles.filled, on && styles.on, className)}

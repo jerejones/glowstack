@@ -14,9 +14,9 @@
 // keyboard on a phone. The field reports every keystroke (onChange) and
 // holds no value of its own.
 
-import { useId } from 'react';
+import { useId, type Ref } from 'react';
 import { Icon, type IconName } from './Icon.tsx';
-import { defined, demoAttrs, Reasoned, useGated, type Demo, type Gated } from './control.tsx';
+import { defined, demoAttrs, Reasoned, useGated, useSharedReason, type Demo, type Gated } from './control.tsx';
 import styles from './TextField.module.css';
 import { cx } from '../styles/cx.ts';
 
@@ -28,15 +28,21 @@ export interface TextFieldProps extends Gated {
   placeholder?: string | undefined;
   icon?: IconName | undefined;
   error?: string | null | undefined;
+  /** Wrong, with the line that says so drawn for the group around it (a typed number's editor). */
+  invalid?: boolean;
   numeric?: boolean;
+  /** The phone's keyboard for a number with a decimal point (meters, feet); `numeric` is whole numbers. */
+  decimal?: boolean;
+  inputRef?: Ref<HTMLInputElement> | undefined;
   demo?: Demo | undefined;
 }
 
-export function TextField({ label, showLabel = false, value, onChange, placeholder, icon, error, numeric = false, demo, ...gate }: TextFieldProps) {
+export function TextField({ label, showLabel = false, value, onChange, placeholder, icon, error, invalid = false, numeric = false, decimal = false, inputRef, demo, ...gate }: TextFieldProps) {
   const { isDisabled, reason } = useGated(gate);
   const id = useId();
+  const shared = useSharedReason();
   return (
-    <Reasoned reason={reason} error={error} block>
+    <Reasoned reason={reason} disabled={isDisabled} error={error} block>
       {(describedBy) => (
         <span className={cx(styles.field)}>
           {showLabel && (
@@ -48,14 +54,15 @@ export function TextField({ label, showLabel = false, value, onChange, placehold
             {icon && <Icon name={icon} size={18} className={cx(styles.icon)} />}
             <input
               id={id}
-              className={cx(styles.input, icon && styles.withIcon, error && styles.bad)}
+              className={cx(styles.input, icon && styles.withIcon, (error || invalid) && styles.bad)}
               value={value}
               disabled={isDisabled}
               onChange={(e) => onChange?.(e.currentTarget.value)}
-              aria-invalid={error ? true : undefined}
+              aria-invalid={error || invalid ? true : undefined}
               {...(showLabel ? {} : { 'aria-label': label })}
-              {...(numeric ? { inputMode: 'numeric' as const } : {})}
-              {...defined({ placeholder, 'aria-describedby': describedBy })}
+              {...(decimal ? { inputMode: 'decimal' as const } : numeric ? { inputMode: 'numeric' as const } : {})}
+              {...(inputRef ? { ref: inputRef } : {})}
+              {...defined({ placeholder, 'aria-describedby': describedBy ?? (invalid ? shared : undefined) })}
               {...demoAttrs(demo)}
             />
           </span>

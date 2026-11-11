@@ -14,7 +14,7 @@ import { ToggleButton, ToggleButtonGroup } from 'react-aria-components';
 import { Icon } from './Icon.tsx';
 import { ChipRow } from './Chip.tsx';
 import type { Option } from './Choice.tsx';
-import { demoAttrs, useGated, type Demo, type Gated } from './control.tsx';
+import { defined, demoAttrs, useGated, useSharedReason, type Demo, type Gated } from './control.tsx';
 import styles from './Ladder.module.css';
 import { cx } from '../styles/cx.ts';
 
@@ -31,6 +31,15 @@ export function Ladder({ label, rungs, value, onChange, demo, ...gate }: LadderP
   const { isDisabled, reason } = useGated(gate);
   return (
     <ChipRow label={label} reason={reason}>
+      <Rungs label={label} rungs={rungs} value={value} isDisabled={isDisabled} {...defined({ onChange, demo })} />
+    </ChipRow>
+  );
+}
+
+/** The rungs, inside the ChipRow so they are described by its reason line. */
+function Rungs({ label, rungs, value, isDisabled, onChange, demo }: { label: string; rungs: readonly Option[]; value: string; isDisabled: boolean; onChange?: (id: string) => void; demo?: Demo }) {
+  const why = useSharedReason();
+  return (
       <ToggleButtonGroup
         className={cx(styles.ladder)}
         aria-label={label}
@@ -42,17 +51,17 @@ export function Ladder({ label, rungs, value, onChange, demo, ...gate }: LadderP
           const [k] = keys;
           if (k !== undefined) onChange?.(String(k));
         }}
+        {...defined({ 'aria-describedby': isDisabled ? why : undefined })}
       >
         {rungs.map((r, i) => (
           <Fragment key={r.id}>
             {i > 0 && <Icon name="right" size={18} className={cx(styles.arrow)} />}
-            <ToggleButton id={r.id} className={cx(styles.rung)} {...demoAttrs(r.id === value ? demo : undefined)}>
-              {r.id === value && <Icon name="check" size={18} className={cx(styles.check)} />}
+            <ToggleButton id={r.id} className={cx(styles.rung)} {...defined({ 'aria-describedby': isDisabled ? why : undefined })} {...demoAttrs(r.id === value ? demo : undefined)}>
+              {r.id === value && <Icon name="check" size={14} />}
               <span>{r.label}</span>
             </ToggleButton>
           </Fragment>
         ))}
       </ToggleButtonGroup>
-    </ChipRow>
   );
 }

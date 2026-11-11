@@ -25,7 +25,7 @@ import { cx } from '../styles/cx.ts';
 export function AddRow({ children, onPress, demo, ...gate }: Gated & { children: ReactNode; onPress?: () => void; demo?: Demo | undefined }) {
   const { isDisabled, reason } = useGated(gate);
   return (
-    <Reasoned reason={reason} block>
+    <Reasoned reason={reason} disabled={isDisabled} block>
       {(describedBy) => (
         <AriaButton className={cx(styles.add)} isDisabled={isDisabled} {...defined({ 'aria-describedby': describedBy, onPress })} {...demoAttrs(demo)}>
           <Icon name="plus" />
@@ -60,7 +60,7 @@ export interface TileProps extends Gated {
 export function Tile({ name, value, of, error, stale, onPress, demo, ...gate }: TileProps) {
   const { isDisabled, reason } = useGated({ ...gate, disabled: gate.disabled ?? stale });
   return (
-    <Reasoned reason={reason} error={error}>
+    <Reasoned reason={reason} disabled={isDisabled} error={error}>
       {(describedBy) => (
         <AriaButton className={cx(styles.tile, error && styles.tileBad)} isDisabled={isDisabled} {...defined({ 'aria-describedby': describedBy, onPress })} {...demoAttrs(demo)}>
           <span className={cx(styles.tileName)}>{name}</span>

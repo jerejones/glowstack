@@ -40,12 +40,6 @@
   line-height: var(--type-m-line);
 }
 
-.check {
-  width: 16px;
-  height: 16px;
-  stroke-width: 2.5;
-}
-
 .rung[data-hovered],
 .rung[data-demo='hover'] {
   background: var(--s3);

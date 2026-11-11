@@ -31,7 +31,7 @@ export function Switch({ label, on, onChange, words = ['Off', 'On'], demo, ...ga
   const { isDisabled, reason } = useGated(gate);
   const id = useId();
   return (
-    <Reasoned reason={reason} block>
+    <Reasoned reason={reason} disabled={isDisabled} block>
       {(describedBy) => (
         <div className={cx(styles.row, isDisabled && styles.off)}>
           <span id={id} className={cx(styles.name)}>

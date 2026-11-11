@@ -191,9 +191,13 @@ export const TRAVELS: readonly { icon: IconName; word: string }[] = [
   { icon: 'travel-each', word: 'Each strip' },
 ];
 
-/** Sizes in px: 22 is the family's own, 18 small (in a small button or a line of text), 26 large. */
-export function Icon({ name, size = 22, filled = false, className }: { name: IconName; size?: 18 | 22 | 26; filled?: boolean; className?: string | undefined }) {
-  const cls = cx(styles.icon, size === 18 && styles.s, size === 26 && styles.l, filled && styles.filled, className);
+/**
+ * Sizes in px: 22 is the family's own, 18 small (in a small button or a
+ * line of text), 26 large. 14 is the one exception, for the check of a
+ * chosen chip, segment, rung, tile or swatch (--icon-xs), drawn heavier.
+ */
+export function Icon({ name, size = 22, filled = false, className }: { name: IconName; size?: 14 | 18 | 22 | 26; filled?: boolean; className?: string | undefined }) {
+  const cls = cx(styles.icon, size === 14 && styles.xs, size === 18 && styles.s, size === 26 && styles.l, filled && styles.filled, className);
   return (
     <svg className={cls} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
       {SHAPES[name]}

@@ -10,22 +10,22 @@
 //
 // It is a native <input type="range">, so the element that takes the
 // keyboard is the visible control: the arrows step, Page Up and Down take
-// bigger steps, Home and End go to the ends, and a drag anywhere on its row
-// moves the thumb. The input is the whole row (44 px tall on the phone);
-// its focus ring is drawn 3 px outside what is painted (the track and the
-// thumb at either end), never around the row.
+// bigger steps, Home and End go to the ends. A pointer moves it through
+// the row around it (rangeInput.ts): a sideways drag or a tap, never a
+// finger scrolling the page. The input is the whole row (44 px tall on the
+// phone); its focus ring goes around the whole slider as painted, track
+// and thumb together, 3 px out, never around the row (F6.5).
 //
-// Reporting: onChange runs on every movement (the input event), cheaply,
-// with the new number; onChangeEnd once when the thumb is let go or a key
-// is released (the change event). The slider holds no value of its own:
-// the screen passes `value` back. A screen whose slider moves real lights
-// keeps at most one command in flight for the setting and sends the newest
-// value when the reply comes back (plan 3.2, "Order"), so a drag sends no
-// more than the link can carry; onChangeEnd sends the last value for sure.
+// Reporting: onChange runs on every movement, cheaply, with the new
+// number; onChangeEnd once when a drag ends or a key's step does. The
+// slider holds no value of its own: the screen passes `value` back. What a
+// screen sends while a slider moves real lights (one command in flight, at
+// most 30 a second, the last value on release) is F6.5's.
 
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { defined, demoAttrs, Reasoned, useGated, type Demo, type Gated } from './control.tsx';
 import { filled } from './range.ts';
+import { useRangeInput } from './rangeInput.ts';
 import { vars } from '../styles/vars.ts';
 import styles from './Slider.module.css';
 import { cx } from '../styles/cx.ts';
@@ -40,26 +40,13 @@ export interface RangeProps extends Gated {
   demo?: Demo | undefined;
 }
 
-/** useChangeEnd calls fn with the value when a drag or a key press ends: the native change event. */
-export function useChangeEnd(fn: ((value: number) => void) | undefined) {
-  const ref = useRef<HTMLInputElement>(null);
-  const latest = useRef(fn);
-  latest.current = fn;
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const end = () => latest.current?.(Number(el.value));
-    el.addEventListener('change', end);
-    return () => el.removeEventListener('change', end);
-  }, []);
-  return ref;
-}
-
 export interface SliderProps extends RangeProps {
   /** The setting's name, shown above the track. */
   label: string;
-  /** The value in words, at the right of the name and spoken as the value ("2 seconds"). */
+  /** The value as shown, at the right of the name ("0.6 m/s, toward the shed"). */
   valueText: string;
+  /** The value as a person would say it, for assistive technology ("0.6 meters a second, toward the shed"); the shown words when they already are. */
+  spoken?: string | undefined;
   /** Speed: a zero mark, filled from zero to the thumb. */
   signed?: boolean;
   /** Words under the ends (and the middle, for a signed slider). */
@@ -68,13 +55,13 @@ export interface SliderProps extends RangeProps {
   aside?: ReactNode;
 }
 
-export function Slider({ label, valueText, value, min = 0, max = 100, step = 1, signed = false, ends, aside, onChange, onChangeEnd, demo, ...gate }: SliderProps) {
+export function Slider({ label, valueText, spoken, value, min = 0, max = 100, step = 1, signed = false, ends, aside, onChange, onChangeEnd, demo, ...gate }: SliderProps) {
   const { isDisabled, reason } = useGated(gate);
   const id = useId();
-  const ref = useChangeEnd(onChangeEnd);
+  const { inputRef, gripProps, dragging } = useRangeInput({ min, max, step, disabled: isDisabled, onChange, onChangeEnd });
   const fill = filled(value, min, max, signed);
   return (
-    <Reasoned reason={reason} block>
+    <Reasoned reason={reason} disabled={isDisabled} block>
       {(describedBy) => (
         <div className={cx(styles.field, isDisabled && styles.off)}>
           <div className={styles.labelLine}>
@@ -86,8 +73,9 @@ export function Slider({ label, valueText, value, min = 0, max = 100, step = 1, 
               {valueText}
             </span>
           </div>
+          <span className={cx(styles.grip)} {...gripProps}>
           <input
-            ref={ref}
+            ref={inputRef}
             id={id}
             type="range"
             className={cx(styles.range, signed && styles.signed)}
@@ -96,13 +84,15 @@ export function Slider({ label, valueText, value, min = 0, max = 100, step = 1, 
             step={step}
             value={value}
             disabled={isDisabled}
-            aria-valuetext={valueText}
+            aria-valuetext={spoken ?? valueText}
             data-track="slider"
             style={vars({ '--lo': fill.lo, '--hi': fill.hi, '--zero': fill.zero })}
             onChange={(e) => onChange?.(Number(e.currentTarget.value))}
             {...defined({ 'aria-describedby': describedBy })}
+            {...(dragging ? { 'data-dragging': '' } : {})}
             {...demoAttrs(demo)}
           />
+          </span>
           {ends && (
             <div className={cx(styles.ends, ends.length === 3 && styles.three)} aria-hidden="true">
               {ends.map((e) => (

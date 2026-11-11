@@ -21,8 +21,9 @@
 // number: the power supply is holding the lights back.
 
 import { Icon } from './Icon.tsx';
-import { useChangeEnd, type RangeProps } from './Slider.tsx';
-import { defined, demoAttrs, Reasoned, useGated } from './control.tsx';
+import type { RangeProps } from './Slider.tsx';
+import { useRangeInput } from './rangeInput.ts';
+import { demoAttrs, Reasoned, useGated } from './control.tsx';
 import { fraction } from './range.ts';
 import { cssColor } from '../styles/color.ts';
 import { vars } from '../styles/vars.ts';
@@ -37,6 +38,8 @@ export interface BrightnessStripProps extends RangeProps {
   /** The look's colors, left to right; none for a dimmer (warm white). */
   colors?: readonly RGB[] | undefined;
   size?: 'card' | 'big';
+  /** Adjust's form: this word ("Brightness") with the sun and the number on a line of their own, the strip the whole width below. */
+  heading?: string | undefined;
   /** The power supply is holding the lights back: the amber bolt beside the number. */
   limited?: boolean;
   /** Leave out the sun (where the row's own label says brightness). */
@@ -52,39 +55,61 @@ export function lookGradient(colors: readonly RGB[]): string {
   return `linear-gradient(90deg, ${colors.map((c) => cssColor(...c)).join(', ')})`;
 }
 
-export function BrightnessStrip({ label, value, min = 0, max = 100, step = 1, colors, size = 'card', limited = false, noSun = false, onChange, onChangeEnd, demo, ...gate }: BrightnessStripProps) {
+export function BrightnessStrip({ label, value, min = 0, max = 100, step = 1, colors, size = 'card', heading, limited = false, noSun = false, onChange, onChangeEnd, demo, ...gate }: BrightnessStripProps) {
   const { isDisabled, reason } = useGated(gate);
-  const ref = useChangeEnd(onChangeEnd);
+  const { inputRef, gripProps, dragging } = useRangeInput({ min, max, step, disabled: isDisabled, onChange, onChangeEnd });
   const pct = Math.round(value);
-  const words = limited ? `${pct}%, held back by the power supply` : `${pct}%`;
+  const spoken = limited ? `${pct} percent, held back by the power supply` : `${pct} percent`;
+  const number = (
+    <span className={cx(styles.pct)} aria-hidden="true">
+      {limited && <Icon name="bolt" size={18} className={cx(styles.bolt)} />}
+      {pct}%
+    </span>
+  );
+  const sun = !noSun && <Icon name="sun" size={size === 'big' ? 22 : 18} className={cx(styles.sun)} />;
+  const strip = (describedBy: string | undefined) => (
+    <span className={cx(styles.grip)} {...gripProps}>
+      <input
+        ref={inputRef}
+        type="range"
+        className={cx(styles.strip)}
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        disabled={isDisabled}
+        aria-label={label}
+        aria-valuetext={spoken}
+        data-track="strip"
+        style={vars({ '--at': fraction(value, min, max), ...(colors?.length ? { '--look': lookGradient(colors) } : {}) })}
+        onChange={(e) => onChange?.(Number(e.currentTarget.value))}
+        {...(describedBy ? { 'aria-describedby': describedBy } : {})}
+        {...(dragging ? { 'data-dragging': '' } : {})}
+        {...demoAttrs(demo)}
+      />
+    </span>
+  );
   return (
-    <Reasoned reason={reason} block>
-      {(describedBy) => (
-        <div className={cx(styles.row, styles[size], isDisabled && styles.off)}>
-          {!noSun && <Icon name="sun" size={size === 'big' ? 22 : 18} className={styles.sun} />}
-          <input
-            ref={ref}
-            type="range"
-            className={styles.strip}
-            min={min}
-            max={max}
-            step={step}
-            value={value}
-            disabled={isDisabled}
-            aria-label={label}
-            aria-valuetext={words}
-            data-track="strip"
-            style={vars({ '--at': fraction(value, min, max), ...(colors?.length ? { '--look': lookGradient(colors) } : {}) })}
-            onChange={(e) => onChange?.(Number(e.currentTarget.value))}
-            {...defined({ 'aria-describedby': describedBy })}
-            {...demoAttrs(demo)}
-          />
-          <span className={styles.pct} aria-hidden="true">
-            {limited && <Icon name="bolt" size={18} className={styles.bolt} />}
-            {pct}%
-          </span>
-        </div>
-      )}
+    <Reasoned reason={reason} disabled={isDisabled} block>
+      {(describedBy) =>
+        heading ? (
+          // Adjust's form: the sun, the word and the number on one line, the strip the whole width under them.
+          <div className={cx(styles.stack, styles[size], isDisabled && styles.off)}>
+            <div className={cx(styles.headLine)}>
+              {sun}
+              <span className={cx(styles.heading)}>{heading}</span>
+              {number}
+            </div>
+            {strip(describedBy)}
+          </div>
+        ) : (
+          <div className={cx(styles.row, styles[size], isDisabled && styles.off)}>
+            {sun}
+            {strip(describedBy)}
+            {number}
+          </div>
+        )
+      }
     </Reasoned>
   );
 }

@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { feet, inUnits, lights, line, meters, parse } from './units.ts';
+import { feet, inUnits, lights, line, meters, parse, spoken, spokenSpeed } from './units.ts';
 
 test('the three units, as the design writes them', () => {
   assert.deepEqual(inUnits(3, 60), { m: '3 m', ft: '10 ft', lights: '180 lights' });
@@ -34,4 +34,15 @@ test('a typed number is read in its unit, and nothing else is a length', () => {
   assert.equal(parse('', 'm', 60), null);
   assert.equal(parse('-1', 'm', 60), null);
   assert.equal(parse('three', 'm', 60), null);
+});
+
+test('lengths and speeds as a person would say them', () => {
+  assert.equal(spoken(3, 60), '3 meters, 10 feet, 180 lights');
+  assert.equal(spoken(1.1, 60, 'lights'), '66 lights, 1.1 meters, 3 feet 7 inches');
+  assert.equal(spoken(0.1, 60, 'lights'), '6 lights, 10 centimeters, 4 inches');
+  assert.equal(spoken(1 / 60, 60, 'lights'), '1 light, 2 centimeters, 1 inch');
+  assert.equal(spokenSpeed(0.6, ['toward the gate', 'toward the shed']), '0.6 meters a second, toward the shed');
+  assert.equal(spokenSpeed(-2, ['toward the gate', 'toward the shed']), '2 meters a second, toward the gate');
+  assert.equal(spokenSpeed(1, ['back', 'on']), '1 meter a second, on');
+  assert.equal(spokenSpeed(0, ['back', 'on']), 'Stopped');
 });

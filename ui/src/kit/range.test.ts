@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { filled, fraction, snap } from './range.ts';
+import { filled, fraction, gesture, snap, valueAt } from './range.ts';
 
 test('fraction places a value along the track, clamped', () => {
   assert.equal(fraction(50, 0, 100), 0.5);
@@ -27,4 +27,22 @@ test('snap keeps a value on its step and in range', () => {
   assert.equal(snap(8, 0, 100, 5), 10);
   assert.equal(snap(120, 0, 100, 1), 100);
   assert.equal(snap(-1.26, -2, 2, 0.1), -1.3);
+});
+
+test('valueAt reads the value under a point, the thumb\'s run from end to end', () => {
+  const box = { left: 100, width: 244, pad: 8, thumb: 28 }; // the run is 200 px, from x = 122
+  assert.equal(valueAt(122, box, 0, 100, 1), 0);
+  assert.equal(valueAt(222, box, 0, 100, 1), 50);
+  assert.equal(valueAt(322, box, 0, 100, 1), 100);
+  assert.equal(valueAt(10, box, 0, 100, 1), 0, 'clamped before the start');
+  assert.equal(valueAt(900, box, -2, 2, 0.1), 2, 'clamped after the end');
+  assert.equal(valueAt(172, box, -2, 2, 0.1), -1);
+});
+
+test('a touch is a drag only once it has moved sideways more than up or down', () => {
+  assert.equal(gesture(3, 4), 'pending');
+  assert.equal(gesture(12, 4), 'drag');
+  assert.equal(gesture(-12, 4), 'drag');
+  assert.equal(gesture(5, 20), 'scroll');
+  assert.equal(gesture(10, 10), 'scroll', 'a diagonal is left to the page');
 });

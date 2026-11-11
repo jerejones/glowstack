@@ -21,7 +21,7 @@ import { Icon, ICON_NAMES, TRAVELS } from './Icon.tsx';
 import { Sheet, SheetFrame } from './Sheet.tsx';
 import { Slider } from './Slider.tsx';
 import { BrightnessStrip, type RGB } from './BrightnessStrip.tsx';
-import { Card } from './Card.tsx';
+import { Card, collapseMs } from './Card.tsx';
 import { Switch } from './Switch.tsx';
 import { Choice } from './Choice.tsx';
 import { Chip, ChipRow } from './Chip.tsx';
@@ -34,9 +34,9 @@ import { ContextLine, Notice, Tag } from './Notes.tsx';
 import { AddRow, ProgressRing, Skeleton, Tile } from './Parts.tsx';
 import { Tab } from '../phone/TabBar.tsx';
 import { ConfirmDialog, Menu, TaskTop, Tip } from './Overlays.tsx';
-import { Length, Seed, Stepper, Swatches, Token, TravelTiles, WMark, type Swatch } from './Settings.tsx';
+import { Length, NumberEditor, Seed, Stepper, Swatches, Token, TravelTiles, WMark, type Swatch } from './Settings.tsx';
 import type { IconName } from './Icon.tsx';
-import { lights as lightsWords, type Unit } from './units.ts';
+import { lights as lightsWords, spokenSpeed, type Unit } from './units.ts';
 import type { Demo } from './control.tsx';
 import { Specimen } from '../styles/Specimen.tsx';
 import { Heading } from '../app/Screens.tsx';
@@ -146,14 +146,29 @@ function Buttons() {
         ]}
       />
       <States
-        name="Cool and amber"
-        sub="This screen only; it needs you"
+        name="Cool button"
+        sub="This screen only"
         cells={[
           { state: 'rest', children: <Button tone="cool" size="md" icon="eye">Show here</Button> },
           { state: 'hover', children: <Button tone="cool" size="md" icon="eye" demo="hover">Show here</Button> },
+          { state: 'pressed', children: <Button tone="cool" size="md" icon="eye" demo="pressed">Show here</Button> },
           { state: 'focus', children: <Button tone="cool" size="md" icon="eye" demo="focus">Show here</Button> },
+          { state: 'disabled', children: <Button tone="cool" size="md" icon="eye" disabled="Nothing is being tried on">Show here</Button> },
+          { state: 'loading', children: <Button tone="cool" size="md" busy>Showing…</Button> },
+          { state: 'loading', children: <Button tone="cool" size="md" error="Couldn’t start the try-on">Try again</Button> },
+        ]}
+      />
+      <States
+        name="Amber button"
+        sub="It needs you"
+        cells={[
           { state: 'rest', children: <Button tone="warn" size="md" icon="sun">Raise the dimmers</Button> },
+          { state: 'hover', children: <Button tone="warn" size="md" icon="sun" demo="hover">Raise the dimmers</Button> },
+          { state: 'pressed', children: <Button tone="warn" size="md" icon="sun" demo="pressed">Raise the dimmers</Button> },
+          { state: 'focus', children: <Button tone="warn" size="md" icon="sun" demo="focus">Raise the dimmers</Button> },
           { state: 'disabled', children: <Button tone="warn" size="md" icon="sun" disabled="The dimmers are already up">Raise the dimmers</Button> },
+          { state: 'loading', children: <Button tone="warn" size="md" busy>Raising…</Button> },
+          { state: 'loading', children: <Button tone="warn" size="md" error="Couldn’t reach the house">Try again</Button> },
         ]}
       />
       <div className={s.example}>
@@ -233,7 +248,7 @@ function Sliders() {
   const [ended, setEnded] = useState<string | null>(null);
   const toward = (v: number) => (v === 0 ? 'Stopped' : `${Math.abs(v).toFixed(1)} m/s, toward the ${v < 0 ? 'gate' : 'shed'}`);
   return (
-    <Section id="kit-sliders" title="Sliders and the brightness strip" intro="Native range inputs: the arrows step, Page Up and Down take bigger steps, Home and End go to the ends, and a drag anywhere on the row moves the thumb. The ring is drawn 3 px outside what is painted.">
+    <Section id="kit-sliders" title="Sliders and the brightness strip" intro="Native range inputs: the arrows step, Page Up and Down take bigger steps, Home and End go to the ends. A sideways drag or a tap on the row moves the thumb; a finger moving up or down scrolls the page instead. Keyboard focus rings the whole slider, track and thumb together, 3 px out.">
       <States
         name="Brightness strip"
         sub="A look card"
@@ -249,7 +264,7 @@ function Sliders() {
       <div className={s.example}>
         <h3 className={s.name}>The large strip, and a dimmer’s</h3>
         <p className={text.m}>Adjust’s strip is 44 px tall with the number large. A dimmer has no look behind it, so its strip is warm white. The bolt says the power supply is holding the lights back.</p>
-        <BrightnessStrip label="Brightness of Plum dusk" size="big" value={big} colors={LAGOON} limited={big > 66} changesLights onChange={setBig} onChangeEnd={(v) => setEnded(`Let go at ${v}%.`)} />
+        <BrightnessStrip label="Brightness of Plum dusk" heading="Brightness" size="big" value={big} colors={LAGOON} limited={big > 66} changesLights onChange={setBig} onChangeEnd={(v) => setEnded(`Let go at ${v}%.`)} />
         <BrightnessStrip label="The whole house dimmer" value={dimmer} changesLights onChange={setDimmer} />
         <p className={text.m} aria-live="polite">
           {ended ?? 'Each strip reports every movement as it is dragged, and once more when it is let go.'}
@@ -269,7 +284,7 @@ function Sliders() {
       <div className={s.example}>
         <h3 className={s.name}>Speed, and rate</h3>
         <p className={text.m}>Speed has a zero mark in the middle and is filled from zero to the thumb; its ends are real directions. A rate puts its unit in the value.</p>
-        <Slider label="Speed" valueText={toward(speed)} value={speed} min={-2} max={2} step={0.1} signed ends={['Toward the gate', 'Stopped', 'Toward the shed']} changesLights onChange={setSpeed} />
+        <Slider label="Speed" valueText={toward(speed)} spoken={spokenSpeed(speed, ['toward the gate', 'toward the shed'])} value={speed} min={-2} max={2} step={0.1} signed ends={['Toward the gate', 'Stopped', 'Toward the shed']} changesLights onChange={setSpeed} />
         <Slider label="Sparkles" valueText={`${sparkles} per meter, each second`} value={sparkles} min={1} max={20} changesLights onChange={setSparkles} />
       </div>
     </Section>
@@ -382,16 +397,29 @@ function Choices() {
         <h3 className={s.name}>The place ladder</h3>
         <p className={text.m}>A strip’s places, smallest first; tapping again widens the choice.</p>
         <Ladder label="Where" rungs={RUNGS} value={rung} onChange={setRung} />
-        <Ladder label="Where, focused" rungs={RUNGS} value="yard" demo="focus" />
       </div>
+      <States
+        name="Ladder"
+        sub="One rung chosen"
+        cells={[
+          { state: 'hover', children: <Ladder label="Where, pointer over" rungs={RUNGS.slice(0, 2)} value="gate" demo="hover" /> },
+          { state: 'pressed', children: <Ladder label="Where, pressed" rungs={RUNGS.slice(0, 2)} value="gate" demo="pressed" /> },
+          { state: 'focus', note: 'Chosen and focused at once', children: <Ladder label="Where, focused" rungs={RUNGS.slice(0, 2)} value="gate" demo="focus" /> },
+          { state: 'disabled', children: <Ladder label="Where, disabled" rungs={RUNGS.slice(0, 2)} value="gate" disabled="Lost touch with Glowstack" /> },
+          { state: 'loading', note: 'Loading', children: <Skeleton shape="choice" /> },
+        ]}
+      />
       <States
         name="A row you choose"
         sub="One of several, as a list"
         cells={[
           { state: 'rest', children: <ChoiceList label="See-through" rows={SEE} value={see} changesLights onChange={setSee} /> },
+          { state: 'hover', children: <ChoiceList label="See-through, pointer over" rows={SEE.slice(0, 2)} value="mix" demo={{ id: 'off', state: 'hover' }} /> },
+          { state: 'pressed', children: <ChoiceList label="See-through, pressed" rows={SEE.slice(0, 2)} value="mix" demo={{ id: 'off', state: 'pressed' }} /> },
           { state: 'focus', note: 'Focus beside chosen, and both at once', children: <ChoiceList label="See-through, focused" rows={SEE.slice(0, 3)} value="mix" demo={{ id: 'off', state: 'focus' }} /> },
           { state: 'focus', children: <ChoiceList label="See-through, chosen and focused" rows={SEE.slice(0, 2)} value="mix" demo={{ id: 'mix', state: 'focus' }} /> },
           { state: 'disabled', children: <ChoiceList label="See-through, disabled" rows={SEE.slice(0, 2)} value="mix" disabled="Lost touch with Glowstack" /> },
+          { state: 'loading', note: 'Loading. A choice has no error of its own: a command it sends that fails shows the red line where it was sent.', children: <span className={s.stack}><Skeleton shape="line" width={140} /><Skeleton shape="line" width={200} /><Skeleton shape="line" width={120} /></span> },
         ]}
       />
     </Section>
@@ -409,7 +437,7 @@ function Rows() {
   const [search, setSearch] = useState('');
   const [seed, setSeed] = useState('4271');
   const [bands, setBands] = useState(5);
-  const harvest = (off = false) => <Ribbon colors={HEARTH} off={off} />;
+  const harvest = () => <Ribbon colors={HEARTH} />; // a disabled row takes the picture treatment itself (ListRow)
   const seedError = /^\d{1,5}$/.test(seed) && Number(seed) <= 65535 ? null : 'Use a number up to 65535';
   return (
     <Section id="kit-rows" title="Rows, fields, tabs and tiles">
@@ -421,7 +449,7 @@ function Rows() {
           { state: 'hover', children: <ListRow name="Hearth glow" sub="Drifts along the eaves" picture={harvest()} arrow={false} demo="hover" /> },
           { state: 'pressed', children: <ListRow name="Hearth glow" sub="Drifts along the eaves" picture={harvest()} arrow={false} demo="pressed" /> },
           { state: 'focus', children: <ListRow name="Hearth glow" sub="Drifts along the eaves" picture={harvest()} arrow={false} demo="focus" /> },
-          { state: 'disabled', children: <ListRow name="Hearth glow" sub="Drifts along the eaves" picture={harvest(true)} arrow={false} disabled="Needs a strip that is wired" /> },
+          { state: 'disabled', children: <ListRow name="Hearth glow" sub="Drifts along the eaves" picture={harvest()} arrow={false} disabled="Needs a strip that is wired" /> },
           { state: 'loading', note: 'Loading', children: <span className={s.line}><Skeleton shape="row" /><span className={s.stack}><Skeleton shape="line" width={80} /><Skeleton shape="line" width={110} /></span></span> },
         ]}
       />
@@ -592,17 +620,37 @@ function Kinds() {
       <div className={s.example}>
         <h3 className={s.name}>Travels</h3>
         <TravelTiles value={travel} changesLights onChange={setTravel} />
-        <TravelTiles value="travel-sweep" demo="focus" />
-        <TravelTiles value="travel-sweep" disabled="This pattern does not travel" />
       </div>
+      <States
+        name="Travel tiles"
+        sub="The chosen one, in each state"
+        cells={[
+          { state: 'hover', children: <TravelTiles value="travel-sweep" demo="hover" /> },
+          { state: 'pressed', children: <TravelTiles value="travel-sweep" demo="pressed" /> },
+          { state: 'focus', children: <TravelTiles value="travel-sweep" demo="focus" /> },
+          { state: 'disabled', children: <TravelTiles value="travel-sweep" disabled="This pattern does not travel" /> },
+          { state: 'loading', note: 'Loading', children: <Skeleton shape="tile" /> },
+        ]}
+      />
       <div className={s.example}>
         <h3 className={s.name}>Color</h3>
         <p className={cx(text.b, s.colorName)}>
           {name ? name.name : 'A color of your own'} {name?.white && <WMark />}
         </p>
         <Swatches swatches={SWATCHES} value={color} changesLights onChange={setColor} onMore={() => setNote('The wheel opens here (P7a).')} />
-        <Swatches swatches={SWATCHES.slice(0, 4)} value="yellow" demo="focus" />
-        <Swatches swatches={SWATCHES.slice(0, 4)} value="red" disabled="Lost touch with Glowstack" />
+      </div>
+      <States
+        name="Swatches"
+        sub="The chosen one, in each state"
+        cells={[
+          { state: 'hover', children: <Swatches swatches={SWATCHES.slice(0, 3)} value="yellow" demo="hover" /> },
+          { state: 'pressed', children: <Swatches swatches={SWATCHES.slice(0, 3)} value="yellow" demo="pressed" /> },
+          { state: 'focus', children: <Swatches swatches={SWATCHES.slice(0, 3)} value="yellow" demo="focus" /> },
+          { state: 'disabled', children: <Swatches swatches={SWATCHES.slice(0, 3)} value="red" disabled="Lost touch with Glowstack" onMore={() => {}} /> },
+          { state: 'loading', note: 'Loading', children: <span className={s.line}><Skeleton shape="chip" width={44} /><Skeleton shape="chip" width={44} /><Skeleton shape="chip" width={44} /></span> },
+        ]}
+      />
+      <div className={s.example}>
         <p className={cx(text.m, s.wLine)}>
           <WMark /> This color uses the white LED. On the house it is warmer and softer than a screen can show.
         </p>
@@ -611,13 +659,30 @@ function Kinds() {
       <div className={s.example}>
         <h3 className={s.name}>Stepper and seed</h3>
         <Stepper label="Band width" value={band} words={lightsWords} minReason="A band is at least 1 light" changesLights onChange={setBand} />
-        <Stepper label="Band width, at its least" value={1} words={lightsWords} minReason="A band is at least 1 light" />
         <Seed value={seed} changesLights onChange={setSeed} />
       </div>
+      <States
+        name="Stepper"
+        sub="The number types it"
+        cells={[
+          { state: 'disabled', children: <Stepper label="Band width, at its least" value={1} words={lightsWords} minReason="A band is at least 1 light" /> },
+          { state: 'disabled', children: <Stepper label="Bands, at the most" value={12} max={12} words={(n) => `${n} ${n === 1 ? 'band' : 'bands'}`} maxReason="12 bands is the most" /> },
+          { state: 'disabled', children: <Stepper label="Band width, while reconnecting" value={6} words={lightsWords} disabled="Lost touch with Glowstack" /> },
+          { state: 'loading', note: 'Typing it, with an error', children: <NumberEditor label="Band width, typed" initial="0" decimal={false} autoFocus={false} read={() => ({ error: 'A band is at least 1 light' })} onApply={() => {}} onCancel={() => {}} /> },
+        ]}
+      />
       <div className={s.example}>
         <h3 className={s.name}>Length, in three units</h3>
         <Length label="Palette repeats every" meters={span} min={0.5} max={20} perMeter={60} unit={unit} onUnit={setUnit} changesLights onChange={setSpan} />
       </div>
+      <States
+        name="Length"
+        sub="A slider and three units"
+        cells={[
+          { state: 'disabled', children: <Length label="Tail" meters={3} min={0.5} max={20} perMeter={60} unit="ft" disabled="This pattern has no tail" /> },
+          { state: 'loading', note: 'Typing it, out of range', children: <NumberEditor label="Tail, in feet" initial="90" decimal autoFocus={false} read={() => ({ error: 'Between 1 ft 8 in and 66 ft' })} onApply={() => {}} onCancel={() => {}} /> },
+        ]}
+      />
       <States
         name="A word of the sentence"
         sub="Try on: Put … on …"
@@ -658,8 +723,14 @@ function Icons() {
 
 function Sheets() {
   const [open, setOpen] = useState(false);
+  const [speed, setSpeed] = useState(1.9);
+  const [level, setLevel] = useState(80);
+  const [moved, setMoved] = useState(0);
+  const [letGo, setLetGo] = useState(0);
+  const [bounce, setBounce] = useState(false);
+  const [quick, setQuick] = useState<'10m' | '1h' | 'off'>('10m');
   return (
-    <Section id="kit-sheets" title="The sheet" intro="One sheet: it slides up over the screen it opened from and closes with its down arrow, Back, Escape, or a tap above it.">
+    <Section id="kit-sheets" title="The sheet" intro="One sheet: it slides up over the screen it opened from and closes with its down arrow, Back, Escape, or a tap above it. The one here scrolls, with sliders in it: a finger scrolling it moves none of them.">
       <div className={s.sheetDemo}>
         <SheetFrame title="Dimmers">
           <p className={cx(text.m, s.sheetBody)}>These turn whole parts of the house up and down, on top of each look’s own brightness.</p>
@@ -670,9 +741,83 @@ function Sheets() {
       </Button>
       {open && (
         <Sheet title="A sheet" onClose={() => setOpen(false)}>
-          <p className={cx(text.b, s.sheetBody)}>Focus is on the title. The down arrow, Escape or a tap above closes it, and focus goes back to the button that opened it.</p>
+          <div className={s.sheetBody}>
+            <p className={text.b}>Focus is on the title. The down arrow, Escape or a tap above closes it, and focus goes back to the button that opened it.</p>
+            <p className={text.m} aria-live="polite" data-testid="sheet-counts">
+              Moved {moved} {moved === 1 ? 'time' : 'times'} · let go {letGo} {letGo === 1 ? 'time' : 'times'}
+            </p>
+            <Slider
+              label="Speed"
+              valueText={speed === 0 ? 'Stopped' : `${Math.abs(speed).toFixed(1)} m/s, toward the ${speed < 0 ? 'gate' : 'shed'}`}
+              spoken={spokenSpeed(speed, ['toward the gate', 'toward the shed'])}
+              value={speed}
+              min={-2}
+              max={2}
+              step={0.1}
+              signed
+              ends={['Toward the gate', 'Stopped', 'Toward the shed']}
+              onChange={(v) => {
+                setSpeed(v);
+                setMoved((n) => n + 1);
+              }}
+              onChangeEnd={() => setLetGo((n) => n + 1)}
+            />
+            <BrightnessStrip
+              label="Brightness of Hearth glow, in the sheet"
+              heading="Brightness"
+              size="big"
+              value={level}
+              colors={EMBER}
+              onChange={(v) => {
+                setLevel(v);
+                setMoved((n) => n + 1);
+              }}
+              onChangeEnd={() => setLetGo((n) => n + 1)}
+            />
+            <Switch label="Bounces at the ends" on={bounce} onChange={setBounce} />
+            <Choice label="Quick light, for" options={QUICK} value={quick} onChange={setQuick} />
+            {SEE.map((r) => (
+              <ListRow key={r.id} name={r.name} sub={r.says} onPress={() => {}} />
+            ))}
+          </div>
         </Sheet>
       )}
+    </Section>
+  );
+}
+
+function Cards() {
+  const [pulse, setPulse] = useState(0);
+  const [leaving, setLeaving] = useState(false);
+  const [gone, setGone] = useState(false);
+  return (
+    <Section id="kit-cards" title="Cards: a pulse, and taken off" intro="A card someone else changed pulses once. A card taken off folds away. Under reduced motion neither moves; the card is simply changed, or gone.">
+      <div className={s.example}>
+        {gone ? (
+          <p className={text.m}>Taken off.</p>
+        ) : (
+          <Card key={pulse} compact pulse={pulse > 0} leaving={leaving} className={s.lookCard} label="Hearth glow on Porch">
+            <p className={s.cardTop}>
+              <span className={s.cardName}>Hearth glow</span> <span className={s.cardOn}>on Porch</span>
+            </p>
+            <BrightnessStrip label="Brightness of Hearth glow, on its card" value={60} colors={EMBER} noSun />
+          </Card>
+        )}
+        <ButtonRow>
+          <Button size="md" onPress={() => setPulse(pulse + 1)} disabled={gone ? 'Put it back first' : null}>
+            Someone else changed it
+          </Button>
+          {gone ? (
+            <Button tone="quiet" size="md" onPress={() => { setGone(false); setLeaving(false); }}>
+              Put it back
+            </Button>
+          ) : (
+            <Button tone="quiet" size="md" onPress={() => { setLeaving(true); setTimeout(() => setGone(true), collapseMs()); }}>
+              Take off
+            </Button>
+          )}
+        </ButtonRow>
+      </div>
     </Section>
   );
 }
@@ -695,6 +840,7 @@ export default function KitPage() {
       <Overlays />
       <Kinds />
       <Sheets />
+      <Cards />
       <Icons />
       <Specimen />
     </main>

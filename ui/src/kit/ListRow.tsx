@@ -51,7 +51,7 @@ export function ListRow({ name, sub, picture, value, arrow = true, current = fal
   );
   const cls = cx(styles.row, current && styles.current);
   return (
-    <Reasoned reason={reason} block>
+    <Reasoned reason={reason} disabled={isDisabled} block>
       {(describedBy) =>
         to !== undefined && !isDisabled ? (
           <Link to={to} className={cls} current={current} {...defined({ 'aria-describedby': describedBy })} {...demoAttrs(demo)}>

@@ -42,7 +42,7 @@ export interface ChoiceListProps extends Gated {
 export function ChoiceList({ label, rows, value, onChange, demo, ...gate }: ChoiceListProps) {
   const { isDisabled, reason } = useGated(gate);
   return (
-    <Reasoned reason={reason} block>
+    <Reasoned reason={reason} disabled={isDisabled} block>
       {(describedBy) => (
         <ToggleButtonGroup
           className={cx(styles.list)}
@@ -59,7 +59,7 @@ export function ChoiceList({ label, rows, value, onChange, demo, ...gate }: Choi
           {...defined({ 'aria-describedby': describedBy })}
         >
           {rows.map((r) => (
-            <ToggleButton key={r.id} id={r.id} className={cx(styles.row)} {...demoAttrs(demo?.id === r.id ? demo.state : undefined)}>
+            <ToggleButton key={r.id} id={r.id} className={cx(styles.row)} {...defined({ 'aria-describedby': isDisabled ? describedBy : undefined })} {...demoAttrs(demo?.id === r.id ? demo.state : undefined)}>
               <span className={cx(styles.slot)} aria-hidden="true">
                 {r.id === value && <Icon name="check" size={18} />}
               </span>

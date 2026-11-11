@@ -47,7 +47,12 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
     // The browser may close the dialog itself, without a cancel event (a
     // close request with no user activation since the last one; Android's
     // Back). The route is then still the sheet's, so close it the same way.
-    const closed = () => close.current();
+    // A close event queued by an earlier close() (React's development mode
+    // mounts every effect twice) arrives when the dialog is open again: not
+    // a close request, so it is ignored.
+    const closed = () => {
+      if (!d.open) close.current();
+    };
     d.addEventListener('cancel', cancel);
     d.addEventListener('close', closed);
     return () => {
