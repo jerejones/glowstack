@@ -91,9 +91,13 @@ test('the page hands the socket its events: shown, pageshow and resume are uncer
       ['pageshow', () => dispatchEvent(new Event('pageshow'))],
       ['resume', () => document.dispatchEvent(new Event('resume'))],
     ]) {
-      assert.ok(await stamp(o.page), `live before ${what}`);
-      // the event and the press in one turn: nothing has answered yet
-      const after = await o.page.evaluate((f) => { (0, eval)(`(${f})`)(); return window.glowstack.stamp(); }, fire.toString());
+      // live, the event, and the press, in one turn of the page: nothing can answer in between
+      // (on a loaded machine a late check shuts the gate for a moment: it waits for it to open)
+      const after = await o.page.evaluate(async (f) => {
+        while (window.glowstack.stamp() === null) await new Promise((ok) => setTimeout(ok, 20));
+        (0, eval)(`(${f})`)();
+        return window.glowstack.stamp();
+      }, fire.toString());
       assert.equal(after, null, `${what}: an uncertainty, so a press then sends nothing`);
       await live(o.page); // the ping it sent is answered
     }

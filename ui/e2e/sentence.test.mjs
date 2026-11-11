@@ -103,6 +103,7 @@ describe('the try-on sentence', { concurrency: 6 }, () => {
     });
     const page = await ctx.newPage();
     const changes = [];
+    asked(page);
     page.on('request', (r) => {
       if (/\/do\/tryon\.change$/.test(r.url())) changes.push(r.postDataJSON());
     });
@@ -163,12 +164,48 @@ describe('the try-on sentence', { concurrency: 6 }, () => {
 
   const putOnButton = (page) => page.getByRole('button', { name: /^(Put on the house|Put on \(practice\)|Try again)$/ });
 
+  /** asked counts what left the page, by kind, for a press to know it was taken (pressed()). */
+  function asked(page) {
+    if (!page.asked) {
+      page.asked = { change: 0, putOn: 0 };
+      page.on('request', (r) => {
+        if (/\/do\/tryon\.change$/.test(r.url())) page.asked.change++;
+        if (/\/do\/tryon\.put_on$/.test(r.url())) page.asked.putOn++;
+      });
+    }
+    return page.asked;
+  }
+
+  /**
+   * pressed presses a control until the press is taken, as a person would:
+   * a press while the gate is shut for a moment does nothing, by design.
+   * Taken is what left the page (page.asked[kind] grew) or, at once, the
+   * control no longer offered (busy, or gone). before runs just ahead of
+   * each press.
+   */
+  async function pressed(page, control, kind, before = async () => {}) {
+    const n = asked(page)[kind];
+    await until(async () => {
+      if (page.asked[kind] > n) return true;
+      const c = control();
+      if ((await c.count()) === 0 || (await c.getAttribute('aria-busy')) === 'true') return true;
+      await live(page);
+      if (!(await c.isEnabled())) return false;
+      await before();
+      await c.click();
+      await page.evaluate(() => 0); // the request, if it went, is seen by now
+      return page.asked[kind] > n || (await c.count()) === 0 || (await c.getAttribute('aria-busy')) === 'true';
+    }, `the ${kind} was taken`);
+  }
+
   /** pressPutOn presses Put on and returns the sentence shown at that moment. */
   async function pressPutOn(page) {
-    await until(async () => { await live(page); return await putOnButton(page).isEnabled(); }, 'Put on can be pressed');
-    const atPress = await shown(page);
-    assert.deepEqual(atPress, await held(page), 'at the press, the sentence shown is the server\'s try-on');
-    await putOnButton(page).click();
+    await until(async () => { await live(page); return (await putOnButton(page).count()) > 0 && (await putOnButton(page).isEnabled()); }, 'Put on can be pressed');
+    let atPress = null;
+    await pressed(page, () => putOnButton(page), 'putOn', async () => {
+      atPress = await shown(page);
+      assert.deepEqual(atPress, await held(page), 'at the press, the sentence shown is the server\'s try-on');
+    });
     return atPress;
   }
 
@@ -182,10 +219,15 @@ describe('the try-on sentence', { concurrency: 6 }, () => {
   const PARTS = {
     bright: {
       control: (page) => page.getByRole('slider', { name: /^Brightness of/ }),
+      // pressed until it takes: a key while the gate is shut for a moment does nothing, by design
       change: async (page) => {
-        await live(page);
-        await page.getByRole('slider', { name: /^Brightness of/ }).focus();
-        await page.keyboard.press('Home');
+        const slider = page.getByRole('slider', { name: /^Brightness of/ });
+        await until(async () => {
+          await live(page);
+          await slider.focus();
+          await page.keyboard.press('Home');
+          return (await slider.inputValue()) === '0';
+        }, 'the brightness went to 0');
       },
       want: { bright: 0 },
     },
@@ -201,8 +243,7 @@ describe('the try-on sentence', { concurrency: 6 }, () => {
       control: (page) => page.getByRole('button', { name: /^Shed ridge/ }),
       change: async (page) => {
         await reach(page, () => page.getByRole('button', { name: /^Shed ridge/ }).click({ timeout: 2_000 }), /\/try\/place$/);
-        await live(page);
-        await page.getByRole('button', { name: /^Tower\b/ }).first().click();
+        await pressed(page, () => page.getByRole('button', { name: /^Tower\b/ }).first(), 'change');
         await reach(page, () => page.getByRole('button', { name: 'Close' }).first().click({ timeout: 2_000 }), /\/try$/);
       },
       want: { place: 'tower' },

@@ -94,12 +94,13 @@ describe('the shells', { concurrency: 16 }, () => {
           const { ctx, page, seen } = await open(options, path);
           try {
             await page.locator('main h1').first().waitFor();
-            await page.waitForLoadState('networkidle');
-            // A page that looks up an id shows its name once the site document arrives.
+            // A page that looks up an id shows its name once the site document arrives; the fonts it
+            // fetches are all asked for once they are ready.
             await page.waitForFunction((want) => {
               const h = document.querySelector('dialog[open] h2') ?? document.querySelector('main h1');
               return h?.textContent === want;
-            }, name, { timeout: 5000 }).catch(() => undefined);
+            }, name);
+            await page.evaluate(() => document.fonts.ready);
             assert.equal(await visibleHeading(page), name);
             assert.equal(await page.title(), name === 'Glowstack' ? 'Glowstack' : `${name} · Glowstack`);
             assert.deepEqual(seen.errors, []);
