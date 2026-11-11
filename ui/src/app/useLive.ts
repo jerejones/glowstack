@@ -13,6 +13,7 @@ import { randomID, type Outcome, type Pressed } from '../api/commands.ts';
 import { createLive } from '../api/live.ts';
 import { store } from '../api/store.ts';
 import { hold } from './touching.ts';
+import { useLights } from './LightsGate.tsx';
 
 export { useTouching } from './touching.ts';
 
@@ -41,12 +42,13 @@ export interface LiveControl {
 
 /**
  * useLive keeps a dragged value; press sends one value in an undo group.
- * active is whether the control may change the lights now: when it stops
- * being so mid-drag (the link lost), the drag is cut short (live.cancel):
+ * When the control stops being able to change the lights mid-drag (the
+ * link lost: the lights gate), the drag is cut short (live.cancel):
  * nothing more is sent, the server's value shows at once, and other hands'
  * tags are no longer held back for it (WP4 review 1, M3).
  */
-export function useLive(server: number, press: (value: number, group: string) => Pressed, active: boolean): LiveControl {
+export function useLive(server: number, press: (value: number, group: string) => Pressed): LiveControl {
+  const active = useLights().live;
   const [, tick] = useReducer((n: number) => n + 1, 0);
   const pressRef = useMemo(() => ({ current: press }), []);
   pressRef.current = press;

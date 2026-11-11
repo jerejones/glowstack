@@ -13,7 +13,6 @@
 import { press } from '../api/client.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { useLive } from '../app/useLive.ts';
-import { useLights } from '../app/LightsGate.tsx';
 import { BrightnessStrip } from '../kit/BrightnessStrip.tsx';
 import { Tag } from '../kit/Notes.tsx';
 import { Shape } from '../app/Shape.tsx';
@@ -33,8 +32,7 @@ const SAY = {
 
 function Row({ row }: { row: DimmerRow }) {
   const mark = useMark('dimmer', row.zone);
-  const lights = useLights();
-  const live = useLive(Math.round(row.level * 100), (v, group) => press('dimmer.set', { zone: row.zone, level: v / 100 }, { group }), lights.live);
+  const live = useLive(Math.round(row.level * 100), (v, group) => press('dimmer.set', { zone: row.zone, level: v / 100 }, { group }));
   return (
     <li className={cx(styles.row, mark.pulse && styles.pulse)} data-zone={row.zone} data-pulse={mark.pulse || undefined}>
       <div className={cx(styles.head)}>
