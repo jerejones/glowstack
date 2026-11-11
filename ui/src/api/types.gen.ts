@@ -596,7 +596,7 @@ export interface Dimmers {
 
 export interface Library {
   looks: LibraryLook[] | null;
-  shows: LibraryShow[] | null;
+  shows?: LibraryShow[];
 }
 
 export interface Presence {

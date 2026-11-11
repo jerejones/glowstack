@@ -927,8 +927,9 @@ type Library struct {
 	Looks []LibraryLook `json:"looks"`
 	// Shows are the shows in effect (slice E9b): the config's, each in its
 	// version changed here where it was, then the ones made here. A show
-	// is a pattern, so a look of its own or a raw pattern plays it.
-	Shows []LibraryShow `json:"shows"`
+	// is a pattern, so a look of its own or a raw pattern plays it. Left
+	// out when there are none.
+	Shows []LibraryShow `json:"shows,omitempty"`
 }
 
 // LibraryShow is one show in the library.
