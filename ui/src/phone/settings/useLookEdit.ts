@@ -24,6 +24,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { newest, type Outcome } from '../../api/commands.ts';
+import type { Phase } from '../../kit/useHeldValue.ts';
 import { visitGroup } from './visit.ts';
 import { commands } from '../../api/client.ts';
 import { paced, type Paced } from '../../api/paced.ts';
@@ -40,7 +41,8 @@ export interface LookEdit {
   values: Values;
   /** The line for a change that did not take, by the setting it was for. */
   errors: Record<string, string>;
-  set(values: Values, end: boolean): void;
+  /** A step (false), the end of a gesture (true), or its abandonment ('cancel': nothing more is sent, and it is forgotten). */
+  set(values: Values, end: Phase): void;
 }
 
 const WORDS = {
@@ -77,10 +79,17 @@ export function useLookEdit(id: string): LookEdit {
     });
   };
 
-  const set = (values: Values, end: boolean) => {
+  const set = (values: Values, end: Phase) => {
+    const key = Object.keys(values).sort().join('+');
+    if (end === 'cancel') {
+      // The gesture is over and sends nothing more: forget what it last
+      // sent, and drop any value still held back (review 3, M1).
+      given.current.delete(key);
+      senders.current.get(key)?.stop();
+      return;
+    }
     const c = commands();
     if (!c || !look) return;
-    const key = Object.keys(values).sort().join('+');
     let send = senders.current.get(key);
     if (!send) {
       const one = newest(

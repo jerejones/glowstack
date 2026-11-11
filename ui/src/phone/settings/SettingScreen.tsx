@@ -20,7 +20,7 @@
 // Changes go to the house as they are made (useLookEdit).
 
 import { DARK } from '../../kit/ledColor.ts';
-import { HeldValue } from '../../kit/useHeldValue.ts';
+import { HeldValue, type Phase } from '../../kit/useHeldValue.ts';
 import { useState } from 'react';
 import { navigate } from '../../app/router.ts';
 import { pathTo } from '../../app/routes.ts';
@@ -69,29 +69,15 @@ export default function SettingScreen({ id, name, band }: { id: string; name: st
     );
   const v = read(row, d.values, d.schema, perMeter);
   const error = errorFor(d.errors, row);
-  const set = (value: unknown, end: boolean) => d.set({ [row.key]: value }, end);
+  const set = (value: unknown, end: Phase) => d.set({ [row.key]: value }, end);
   const common = { changesLights: true as const };
 
   let body;
   switch (row.kind) {
     case 'color': {
       body = (
-        <HeldValue server={v.kind === 'text' ? v.value : DARK}>
-          {(h) => (
-            <ColorEditor
-              value={h.value}
-              strip={<Ribbon colors={[onScreenColor(h.value)]} height={30} fill />}
-              onChange={(c) => {
-                h.move(c);
-                set(c, false);
-              }}
-              onChangeEnd={(c) => {
-                h.end();
-                set(c, true);
-              }}
-              {...common}
-            />
-          )}
+        <HeldValue server={v.kind === 'text' ? v.value : DARK} send={set}>
+          {(h) => <ColorEditor value={h.value} strip={<Ribbon colors={[onScreenColor(h.value)]} height={30} fill />} onChange={h.move} onChangeEnd={h.end} {...common} />}
         </HeldValue>
       );
       break;
@@ -105,38 +91,20 @@ export default function SettingScreen({ id, name, band }: { id: string; name: st
       const write = (b: typeof bands) => (widths && r ? writeBands(b, perMeter, r.form) : b.map((x) => x.color));
       if (bandAt !== null && bands[bandAt]) {
         body = (
-          <HeldValue server={bands[bandAt].color}>
-            {(h) => (
-              <ColorEditor
-                value={h.value}
-                strip={<Ribbon colors={[onScreenColor(h.value)]} height={30} fill />}
-                onChange={(c) => {
-                  h.move(c);
-                  set(write(setColor(bands, bandAt, c)), false);
-                }}
-                onChangeEnd={(c) => {
-                  h.end();
-                  set(write(setColor(bands, bandAt, c)), true);
-                }}
-                {...common}
-              />
-            )}
+          <HeldValue server={bands[bandAt].color} send={(c: string, phase: Phase) => set(write(setColor(bands, bandAt, c)), phase)}>
+            {(h) => <ColorEditor value={h.value} strip={<Ribbon colors={[onScreenColor(h.value)]} height={30} fill />} onChange={h.move} onChangeEnd={h.end} {...common} />}
           </HeldValue>
         );
         break;
       }
       body = (
-        <HeldValue server={bands}>
+        <HeldValue server={bands} send={(b: typeof bands, phase: Phase) => set(write(b), phase)}>
           {(h) => (
             <Bands
               bands={h.value}
               widths={widths}
               perMeter={perMeter}
-              onChange={(b, end) => {
-                if (end) h.end();
-                else h.move(b);
-                set(write(b), end);
-              }}
+              onChange={(b, end) => (end ? h.end(b) : h.move(b))}
               onRecolor={(i) => navigate(pathTo('look-setting', { look: id }, { name, band: String(i) }))}
               {...common}
             />
@@ -182,17 +150,13 @@ export default function SettingScreen({ id, name, band }: { id: string; name: st
       const prefix = row.key.slice(0, -'see-through'.length);
       body =
         v.kind === 'seeThrough' ? (
-          <HeldValue server={{ blend: v.blend, opacity: v.opacity }}>
+          <HeldValue server={{ blend: v.blend, opacity: v.opacity }} send={(w: { blend: string; opacity: number }, phase: Phase) => d.set({ [prefix + 'blend']: w.blend, [prefix + 'opacity']: w.opacity }, phase)}>
             {(h) => (
               <SeeThrough
                 blend={h.value.blend}
                 opacity={h.value.opacity}
                 reading={d.reading(prefix)}
-                onChange={(w, end) => {
-                  if (end) h.end();
-                  else h.move(w);
-                  d.set({ [prefix + 'blend']: w.blend, [prefix + 'opacity']: w.opacity }, end);
-                }}
+                onChange={(w, end) => (end ? h.end(w) : h.move(w))}
                 {...common}
               />
             )}
