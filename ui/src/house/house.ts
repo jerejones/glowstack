@@ -121,6 +121,8 @@ export interface HouseStats {
   /** Lights whose colors were sent to the GPU, and bytes, in all. */
   pointsUploaded: number;
   bytesUploaded: number;
+  /** Times the WebGL context was restored after being lost (each redraws). */
+  restores: number;
   /** Whether a draw is waiting for the next animation frame. */
   pending: boolean;
   /** Lights, and how many are drawn as dots at this zoom (one in every stride). */
@@ -250,11 +252,12 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   let lastApplied = -Infinity;
   let projected: { xy: Float32Array; depth: Float32Array } | null = null;
   let stride = 1;
+  let siteCalls = 0;
   // Each dashed segment's start carries on from the one before (1) or starts afresh (0).
   let dashCont = new Uint8Array(0);
   // The dashes are measured on the screen, so they are measured again when the view moves.
   let dashStale = true;
-  const stats = { renders: 0, drawCalls: 0, drawCallsTotal: 0, framesIn: 0, framesApplied: 0, framesSame: 0, framesIgnored: 0, framesHeld: 0, pointsUploaded: 0, bytesUploaded: 0 };
+  const stats = { restores: 0, renders: 0, drawCalls: 0, drawCallsTotal: 0, framesIn: 0, framesApplied: 0, framesSame: 0, framesIgnored: 0, framesHeld: 0, pointsUploaded: 0, bytesUploaded: 0 };
   const listeners: { [K in keyof Events]: Set<(e: Events[K]) => void> } = { pick: new Set(), hover: new Set(), camera: new Set(), key: new Set() };
   const emit = <K extends keyof Events>(k: K, e: Events[K]) => {
     for (const fn of listeners[k]) fn(e);
@@ -593,6 +596,12 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       child.traverse((o) => {
         const g = (o as Mesh).geometry as BufferGeometry | undefined;
         g?.dispose();
+        // A plan's material and texture are its own; the model's two materials are shared and kept.
+        const m = (o as Mesh).material as ShaderMaterial | undefined;
+        if (m && m !== faceMaterial && m !== edgeMaterial) {
+          (m.uniforms['uMap']?.value as CanvasTexture | undefined)?.dispose();
+          m.dispose();
+        }
       });
     }
   }
@@ -792,6 +801,28 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   canvas.addEventListener('pointermove', onMove);
   canvas.addEventListener('pointerup', onUp);
   canvas.addEventListener('pointercancel', onCancel);
+  // The pointer leaving the canvas is over no strip.
+  const onLeave = (e: PointerEvent) => {
+    if (e.pointerType === 'mouse' && listeners.hover.size > 0) emit('hover', null);
+  };
+  canvas.addEventListener('pointerleave', onLeave);
+
+  // A lost WebGL context loses the picture; three.js restores its own
+  // resources when the context comes back, but nothing would ask it to
+  // draw a picture that is not changing. Draw it again then, every pass
+  // measured afresh.
+  const onLost = () => {
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
+  };
+  const onRestored = () => {
+    dashStale = true;
+    projected = null;
+    stats.restores++;
+    invalidate();
+  };
+  canvas.addEventListener('webglcontextlost', onLost);
+  canvas.addEventListener('webglcontextrestored', onRestored);
 
   // ---- keys on the canvas: turn, tilt, pan, zoom, start again ----
 
@@ -931,6 +962,9 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
 
   const api: House = {
     async setSite(g, sc, s) {
+      // A newer call (a reload while this one loads its model) wins: this
+      // one stops before it changes anything after its wait.
+      const mine = ++siteCalls;
       geo = g;
       site = s;
       projected = null;
@@ -941,7 +975,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       let around: Box | null = null;
       if (sc.kind === 'model') around = await loadModel(sc.glb, s.layers);
       else if (sc.kind === 'plan') around = loadPlan(sc);
-      if (disposed) return;
+      if (disposed || mine !== siteCalls) return;
       const lights = bounds(g);
       box = merge(lights, around) ?? [0, 0, 0, 1, 1, 1];
       const next = flat ? new OrthographicCamera(-1, 1, 1, -1, 1, 400) : new PerspectiveCamera(35, aspect(), 0.1, 2000);
@@ -953,6 +987,9 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       api.resize();
       startView();
       moved = false;
+      // Every program the picture uses is made now, before its first draw,
+      // so no pass is missing from it.
+      renderer.compile(scene, camera);
       emit('camera', { moved });
       invalidate();
     },
@@ -1079,6 +1116,9 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       canvas.removeEventListener('pointermove', onMove);
       canvas.removeEventListener('pointerup', onUp);
       canvas.removeEventListener('pointercancel', onCancel);
+      canvas.removeEventListener('pointerleave', onLeave);
+      canvas.removeEventListener('webglcontextlost', onLost);
+      canvas.removeEventListener('webglcontextrestored', onRestored);
       canvas.removeEventListener('keydown', onKey);
       controls.dispose();
       clearModel();
