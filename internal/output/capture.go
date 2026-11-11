@@ -83,6 +83,12 @@ type Capturer interface {
 	Captured() *Capture
 }
 
+// Valid reports whether c is a capture a stage kept: of a layout, with
+// what each of its lights was sent.
+func (c *Capture) Valid() bool {
+	return c != nil && c.Layout != nil && len(c.ofLight) == len(c.Layout.Pixels) && c.sent != nil
+}
+
 // Sent is the bytes light g was sent (Channels of them), or nil for a
 // light on no controller.
 func (c *Capture) Sent(g int32) []byte {

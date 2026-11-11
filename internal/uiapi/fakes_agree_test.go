@@ -157,7 +157,7 @@ func TestWhyAgreesWithTheFakes(t *testing.T) {
 }
 
 // measured waits until n samples have measured the house as it is now
-// (measure.go), asking the frame loop for them.
+// (claim/record.go), asking the frame loop for them.
 func (r *rig) measured(n int) {
 	r.t.Helper()
 	u := r.uiOf()
@@ -165,8 +165,14 @@ func (r *rig) measured(n int) {
 	for {
 		u.power.request()
 		time.Sleep(15 * time.Millisecond)
-		win := u.measured.window(r.a.Current().Gen)
-		if len(win.exact(r.a.Stack.List())) >= n {
+		win := u.measured.Window(r.a.Current().Gen)
+		ver, at := r.a.HouseVersion(), 0
+		for _, m := range win.Exact(r.a.Stack.List()) {
+			if m.Version() == ver {
+				at++
+			}
+		}
+		if at >= n {
 			return
 		}
 		if time.Now().After(deadline) {

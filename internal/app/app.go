@@ -123,8 +123,6 @@ type App struct {
 	observed Observed
 	// sampleNext asks the next frame to be a sample (RequestSample).
 	sampleNext atomic.Bool
-	// sim is what Sent works on (sent.go).
-	sim sim
 
 	// mu guards the fields Reload replaces (see Current), gen and
 	// presetWarnings.
@@ -269,6 +267,9 @@ type Observed struct {
 	Seq     uint64
 	// Frame is the frame itself (its time).
 	Frame clock.Frame
+	// Version is the house version the frame was drawn at: its config,
+	// stack and dimmers.
+	Version HouseVersion
 }
 
 // Observed returns what the frame being observed was rendered with. Call
@@ -305,9 +306,11 @@ func (a *App) RenderFrame(f clock.Frame) error {
 		a.outGen = gen
 		a.rebuildOutputs(stage, cfg, lay)
 	}
-	a.applyLevels(gen, comp, cfg, lay)
+	dimmersVer := a.applyLevels(gen, comp, cfg, lay)
 
-	a.active = a.Stack.Frame(f.Time, a.active[:0])
+	var stackVer uint64
+	a.active, stackVer = a.Stack.FrameVersion(f.Time, a.active[:0])
+	ver := HouseVersion{Gen: gen, Stack: stackVer, Dimmers: dimmersVer}
 	// The outputs never show preview layers, but the preview stack still
 	// advances with the house clock: lifetimes end, removed layers finish
 	// and free their ids. The live map renders them on its own clock.
@@ -321,7 +324,7 @@ func (a *App) RenderFrame(f clock.Frame) error {
 	a.layers = outputPath(f, eng, a.active, a.layers, comp, buf, stage, frames, func() {
 		comp.DrawCovered = false
 		a.observed = Observed{View: View{Config: cfg, Layout: lay, Mappings: mappings, Palettes: palettes, Engine: eng, Gen: gen},
-			Compositor: comp, Active: a.active, Sampled: sampled, Seq: f.Seq, Frame: f}
+			Compositor: comp, Active: a.active, Sampled: sampled, Seq: f.Seq, Frame: f, Version: ver}
 		a.obsMu.RLock()
 		for _, fn := range a.observers {
 			fn(f, buf)

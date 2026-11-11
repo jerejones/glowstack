@@ -6,6 +6,7 @@ package uiapi
 
 import (
 	"encoding/json"
+	"github.com/jerejones/glowstack/internal/uiapi/claim"
 	"slices"
 	"testing"
 	"time"
@@ -24,7 +25,7 @@ func TestSparkleOverSolidCoverage(t *testing.T) {
 	// half second is): a sparkle at its height covers a light for a
 	// moment, and only a light covered in every sample of the window is
 	// covered.
-	for n := 1; n <= measureWindow; n++ {
+	for n := 1; n <= claim.WindowSize; n++ {
 		time.Sleep(150 * time.Millisecond)
 		r.measured(n)
 	}

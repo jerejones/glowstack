@@ -13,7 +13,7 @@ import (
 	"github.com/jerejones/glowstack/internal/stack"
 )
 
-// App.Sent is the frame loop's output path run on copies (review 5 of
+// Sim.Sent is the frame loop's output path run on copies (review 5 of
 // WP2): given a sample's stack, its dimmers, its instant and the copy of
 // the stage as the frame found it, it sends what the frame sent, byte for
 // byte, with the site's dithering and power limit, and with the limit
@@ -51,21 +51,21 @@ func TestSentIsWhatTheFrameSent(t *testing.T) {
 			r.samples(t, &seq, start)
 			setLevels(t, a, 0.6, zones)
 			sent := r.samples(t, &seq, start.Add(3*time.Second))
-			win := r.u.measured.window(a.Current().Gen)
+			win := r.u.measured.Window(a.Current().Gen)
 			if len(win) == 0 {
 				t.Fatal("no samples")
 			}
 			for k, m := range win[:2] {
-				s := m.snap
-				if s.capture == nil {
+				capt := m.Capture()
+				if capt == nil {
 					t.Fatal("no capture")
 				}
-				out := a.Sent(s.active, 0.6, zones, s.frame, s.capture.Stage())
+				out := a.NewSim(a.HouseVersion()).Sent(m.Active(), 0.6, zones, m.Frame(), capt.Stage())
 				fake := sent[len(sent)-1-k]
 				held := false
-				for g := range int32(s.n) {
-					held = held || s.capture.Held(g)
-					if want := s.capture.Sent(g); !bytes.Equal(out.Light(g), want) {
+				for g := range int32(len(a.Current().Layout.Pixels)) {
+					held = held || capt.Held(g)
+					if want := capt.Sent(g); !bytes.Equal(out.Light(g), want) {
 						t.Fatalf("sample %d, light %d: Sent gives %v, the frame sent %v", k, g, out.Light(g), want)
 					}
 					if fake[g] != nil && !bytes.Equal(out.Light(g), fake[g]) {
