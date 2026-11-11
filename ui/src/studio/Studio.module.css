@@ -47,7 +47,7 @@
   grid-template-columns: minmax(0, 1fr) 356px;
   /* The settings panel needs room for its settings: with a long stack the
    * band keeps half the studio, and the stack's rows scroll. */
-  min-height: max(260px, 50%);
+  min-height: max(280px, 60%);
 }
 
 .left,

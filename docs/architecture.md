@@ -2641,7 +2641,7 @@ Numbered by slice, so slices built side by side never collide.
   the studio. The house keeps at least 240 px; the stack takes what it
   needs up to the rest and its rows scroll between the place names and
   the result row. With the settings panel open the band above the stack
-  keeps half the studio, so a long stack does not leave the panel no
+  keeps 60% of the studio, so a long stack does not leave the panel no
   room (the design gives the panel no floor; this is the build's).
 - **WP8.2. What the phone and the studio share is in `app/`.** The
   try-on's state and commands (`putting.ts`, `edits.ts`, `lock.ts`,
