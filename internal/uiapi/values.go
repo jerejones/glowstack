@@ -129,7 +129,6 @@ func (x *run) overlay() config.Places {
 	return x.u.app.Current().Config.Places
 }
 
-
 // valueOf is a value as this command finds it now.
 func (x *run) valueOf(key string) any {
 	kind, id, _ := strings.Cut(key, "/")
