@@ -137,15 +137,27 @@ test('M1: a touch drag on a card\'s brightness, from its thumb and from its trac
   }
 });
 
-test('M1: a scroll that starts on a card or its strip sends nothing', { skip }, async () => {
+test('M1: a scroll that starts anywhere on any card or line, its strip included, sends nothing (every look on Tonight)', { skip }, async () => {
   const { ctx, page, sent, finger } = await phone();
   try {
-    const { box, card } = await firstCard(page);
-    const words = await card.locator('p').first().boundingBox();
-    for (const [x, y] of [[box.x + box.width / 2, box.y + box.height / 2], [words.x + words.width / 2, words.y + words.height / 2]]) {
-      await finger.drag(x, y, x + 6, y - 160, 10);
-      await new Promise((ok) => setTimeout(ok, 500));
+    const ids = await page.locator('li[data-look]').evaluateAll((ls) => ls.map((l) => l.dataset.look));
+    assert.ok(ids.length >= 10, `walked ${ids.length} looks`);
+    for (const id of ids) {
+      const item = page.locator(`li[data-look="${id}"]`);
+      await item.scrollIntoViewIfNeeded();
+      const spots = [await item.boundingBox()];
+      const strip = item.getByRole('slider');
+      if (await strip.count()) spots.push(await strip.boundingBox());
+      for (const b of spots) {
+        const x = b.x + b.width / 2;
+        const y = b.y + b.height / 2;
+        // Up the screen from a resting finger, as a scroll: nearly straight, a few pixels sideways either way.
+        await finger.drag(x, y, x - 8, y - 140, 10);
+        await finger.drag(x, y - 60, x + 8, y + 80, 10);
+        await new Promise((ok) => setTimeout(ok, 150));
+      }
     }
+    await new Promise((ok) => setTimeout(ok, 800));
     assert.deepEqual(sent, [], 'a scroll sent a command');
   } finally {
     await ctx.close();
