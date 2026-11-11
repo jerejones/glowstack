@@ -61,6 +61,11 @@ type undoItem struct {
 	// contested is set when another hand changed this look between two of
 	// the group's commands (for a look the step put on).
 	contested bool
+	// presence is the look's presence revision (stack.Presence) as this
+	// step's own put-on or take-off left it: undo takes that back only if
+	// it is still the look's, so a later put-on or take-off by someone
+	// else is never mistaken for this one.
+	presence uint64
 
 	dimmer *dimmerItem
 	// value is a value kept in the data folder: one of the places
@@ -197,11 +202,17 @@ func edited(was, now stack.Layer) undoItem {
 	return it
 }
 
-// tookOff is the undo item for a look taken off.
-func tookOff(was stack.Was) undoItem { return undoItem{look: was.Layer.ID, off: &was} }
+// tookOff is the undo item for a look taken off, with the presence
+// revision the take-off gave it.
+func tookOff(was stack.Was, rev uint64) undoItem {
+	return undoItem{look: was.Layer.ID, off: &was, presence: rev}
+}
 
-// putOn is the undo item for a look put on.
-func putOn(l stack.Layer) undoItem { return undoItem{look: l.ID, putOn: true, after: &l} }
+// putOn is the undo item for a look put on, with the presence revision
+// putting it on gave it.
+func putOn(l stack.Layer, rev uint64) undoItem {
+	return undoItem{look: l.ID, putOn: true, after: &l, presence: rev}
+}
 
 // merge adds a later change of the same group to the item: what it was
 // before the group stays, and what it is now follows.
@@ -255,6 +266,9 @@ func (i *undoItem) merge(later undoItem) {
 		if i.after == nil {
 			i.after = found
 		}
+	}
+	if later.presence != 0 {
+		i.presence = later.presence
 	}
 	if later.off != nil {
 		i.off, i.after = later.off, nil
@@ -510,10 +524,21 @@ func undoRun(x *run, _ any) (CommandReply, *ErrorDetail) {
 			// go with it): ask if it is not as this screen left it, if
 			// someone changed it between the group's commands, or if
 			// someone else put it back or changed it last.
-			if !sameLook(cur, *it.after) || it.contested || !cur.ChangedBy.Is(mine) {
+			if h.Stack.Presence(it.look) != it.presence {
+				// Taken off and put back on since: by someone else.
+				ask(fmt.Sprintf("%s put %s back on", x.u.otherHand(it.look, mine), x.u.app.LookName(cur)))
+			} else if !sameLook(cur, *it.after) || it.contested || !cur.ChangedBy.Is(mine) {
 				ask(fmt.Sprintf("%s changed %s", x.u.otherHand(it.look, mine), x.u.app.LookName(cur)))
 			}
 			acts = append(acts, action{item: n, id: it.look, do: func() error { _, err := h.Stack.Remove(x.by, it.look); return err }})
+			continue
+		case it.off != nil && !live && h.Stack.Presence(it.look) != it.presence:
+			// Off, but not by this step's take-off: someone else put it back
+			// and took it off again. Their take-off is theirs: ask, and
+			// confirmed, leave it off (its values go with it).
+			who := x.u.takenOffBy(it.look)
+			ask(fmt.Sprintf("%s took %s off", who, x.u.app.LookName(it.off.Layer)))
+			left = append(left, x.u.app.LookName(it.off.Layer)+" was taken off again since, so it was left off")
 			continue
 		case it.off != nil && !live:
 			base, putBack = it.off.Layer, true // to put back, with the values below

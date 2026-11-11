@@ -94,6 +94,7 @@ func (tx *Tx) Commit(g Guard) (notify func(), err error) {
 		return func() {}, nil
 	}
 	s.entries, s.nextID = tx.entries, tx.nextID
+	s.syncPresence()
 	evs := tx.events
 	for _, ev := range evs {
 		s.version++
@@ -128,6 +129,19 @@ func (s *Stack) tell(fn func()) {
 func (tx *Tx) revision() uint64 { return tx.s.version + uint64(len(tx.events)) + 1 }
 
 func (tx *Tx) add(ev *Event) { tx.events = append(tx.events, ev) }
+
+// Presence is the look id's presence revision as it will be when the
+// transaction commits (Stack.Presence): a look the transaction puts on or
+// takes off has its next revision.
+func (tx *Tx) Presence(id string) uint64 {
+	tx.s.syncPresence()
+	for i, f := range tx.s.flipped(tx.entries) {
+		if f == id {
+			return tx.s.presenceSeq + uint64(i) + 1
+		}
+	}
+	return tx.s.presence[id]
+}
 
 // Get returns a live layer, as the transaction has it.
 func (tx *Tx) Get(id string) (Layer, bool) {

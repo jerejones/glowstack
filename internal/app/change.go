@@ -90,6 +90,10 @@ func (a *App) Change(guard func() error, fn func(*House) error) (notify func(), 
 	}, nil
 }
 
+// Changed reports whether the change changed anything: a look, or a
+// dimmer.
+func (h *House) Changed() bool { return h.Stack.Changed() || len(h.changes) > 0 }
+
 // Level is a dimmer's level as the change has it: a zone's, or the whole
 // house's ("").
 func (h *House) Level(zone string) float64 {
