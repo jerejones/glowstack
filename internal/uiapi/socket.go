@@ -337,7 +337,7 @@ type subscription struct {
 // is dropped, never queued: the next is the newest.
 func (c *conn) write(ctx context.Context) error {
 	u := c.ui
-	topics := slices.Clone(allTopics)
+	topics := slices.Clone(defaultTopics)
 	st := sent{topics: map[string]uint64{}}
 	send := func(typ websocket.MessageType, b []byte) error {
 		wctx, done := context.WithTimeout(ctx, writeWait)

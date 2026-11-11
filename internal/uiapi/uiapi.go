@@ -113,8 +113,10 @@ func Mount(opts Options) httpserver.Mount {
 		u.memory = sessionMemory{u.sessions}
 		u.clock = serverClock{start: time.Now(), skew: new(atomic.Int64)}
 		u.power = newPowerSampler(a, func() { u.hub.mark(topicPower) })
+		u.health = newHealthModel(a)
 		u.hub = newHub(u.buildTopic, func() uint64 { return a.Current().Gen }, u.sessions.source)
 		u.hub.reread = u.power.request
+		u.hub.everySecond = u.health.sample
 		u.power.request()
 		u.hub.listen(a)
 		u.register(s)
@@ -147,6 +149,7 @@ type ui struct {
 	commands sync.Mutex
 	memory   commandMemory
 	power    *powerSampler // what the power limit lets through (E3b)
+	health   *healthModel  // the health topic's readings and the marks (E5)
 }
 
 func (u *ui) register(s *httpserver.Server) {

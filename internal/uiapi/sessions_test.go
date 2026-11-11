@@ -145,7 +145,7 @@ func TestStateMessageIsTheType(t *testing.T) {
 	u.hub.update()
 	for _, first := range []*firstInfo{{"secret", "s1"}, nil} {
 		st := sent{topics: map[string]uint64{}}
-		b := u.hub.message(&st, allTopics, 3, first)
+		b := u.hub.message(&st, defaultTopics, 3, first)
 		dec := json.NewDecoder(bytes.NewReader(b))
 		dec.DisallowUnknownFields()
 		var m StateMessage
@@ -163,9 +163,25 @@ func TestStateMessageIsTheType(t *testing.T) {
 			t.Errorf("message %+v", m)
 		}
 		// Up to date: nothing more to send.
-		if more := u.hub.message(&st, allTopics, 3, nil); more != nil {
+		if more := u.hub.message(&st, defaultTopics, 3, nil); more != nil {
 			t.Errorf("sent again: %s", more)
 		}
+	}
+	// A screen that watches health gets it beside the others, as
+	// WorkshopTopics has it.
+	st := sent{topics: map[string]uint64{}}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(u.hub.message(&st, allTopics, 3, &firstInfo{"secret", "s1"}), &raw); err != nil {
+		t.Fatal(err)
+	}
+	td := json.NewDecoder(bytes.NewReader(raw["topics"]))
+	td.DisallowUnknownFields()
+	var both struct {
+		Topics
+		WorkshopTopics
+	}
+	if err := td.Decode(&both); err != nil || both.Health == nil || both.House == nil {
+		t.Errorf("health is not sent beside the others as WorkshopTopics: %v\n%s", err, raw["topics"])
 	}
 }
 

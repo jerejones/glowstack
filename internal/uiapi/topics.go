@@ -33,13 +33,20 @@ const (
 	topicLooks    = "looks"
 	topicPresence = "presence"
 	topicPower    = "power"
+	topicHealth   = "health"
 )
 
-var allTopics = []string{topicServer, topicHouse, topicStrips, topicDimmers, topicLooks, topicPresence, topicPower}
+// allTopics are every topic there is.
+var allTopics = []string{topicServer, topicHouse, topicStrips, topicDimmers, topicLooks, topicPresence, topicPower, topicHealth}
+
+// defaultTopics are what a new socket watches until its watch says
+// otherwise: all but the Workshop's health, which a screen gets only by
+// naming it (decision E5.1). They are the client's ALL_TOPICS.
+var defaultTopics = allTopics[:len(allTopics)-1]
 
 // eventTopics are the topics an event can change: all but power, which
 // only a power sample changes (decision E3b.2).
-var eventTopics = allTopics[:len(allTopics)-1]
+var eventTopics = []string{topicServer, topicHouse, topicStrips, topicDimmers, topicLooks, topicPresence, topicHealth}
 
 // presenceFor is how long a source that changed something counts as here.
 const presenceFor = 10 * time.Minute
@@ -64,6 +71,8 @@ func (u *ui) buildTopic(name string) any {
 		return u.presence()
 	case topicPower:
 		return u.powerTopic()
+	case topicHealth:
+		return u.healthTopic()
 	}
 	return nil
 }

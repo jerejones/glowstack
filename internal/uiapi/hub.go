@@ -44,6 +44,10 @@ type hub struct {
 	// for a new sample of the power figures, which marks the power topic when
 	// it is taken.
 	reread func()
+	// everySecond, when set, is called once a second before the topics
+	// nothing tells the hub about are marked: it takes the health
+	// readings.
+	everySecond func()
 
 	updating sync.Mutex // one update at a time
 
@@ -105,6 +109,10 @@ func entryTopic(what journal.What) string {
 		return topicDimmers
 	case journal.SaveLook, journal.DeleteLook, journal.PinLook, journal.UnpinLook:
 		return topicLooks
+	case journal.MarkOff:
+		return topicHealth
+	case journal.Place:
+		return topicServer // the reload it makes raises the generation; every topic is read again
 	case journal.PutOn, journal.Change, journal.TakeOff, journal.TakeOffAll, journal.PutBack,
 		journal.Reinstate, journal.Expire, journal.Drop, journal.Restore:
 		return topicHouse
@@ -149,6 +157,9 @@ func (h *hub) run(ctx context.Context) error {
 				h.reread()
 			}
 			if ts := rereadTopics(n); len(ts) > 0 {
+				if h.everySecond != nil {
+					h.everySecond()
+				}
 				h.mark(ts...)
 				<-h.wake // mark's own wake
 			}
@@ -161,14 +172,17 @@ func (h *hub) run(ctx context.Context) error {
 // presence once a second. The power topic is marked by its sample instead.
 func rereadTopics(n int) []string {
 	if n%int(time.Second/rereadEvery) == 0 {
-		return []string{topicStrips, topicPresence}
+		return []string{topicStrips, topicPresence, topicHealth}
 	}
 	return nil
 }
 
 // update builds the marked topics, and publishes a new v when any of them
-// changed or a change was recorded.
-func (h *hub) update() {
+// changed or a change was recorded. It returns the v that holds what it
+// read: its own, or the last one when nothing changed. A command's reply
+// carries it, so a topic another update raised meanwhile (one the screen
+// may not watch, such as health) is never what the screen waits for.
+func (h *hub) update() uint64 {
 	h.updating.Lock()
 	defer h.updating.Unlock()
 	h.mu.Lock()
@@ -199,7 +213,7 @@ func (h *hub) update() {
 		}
 	}
 	if len(changed) == 0 && len(entries) == 0 {
-		return
+		return h.v
 	}
 	h.v++
 	for _, t := range changed {
@@ -217,6 +231,7 @@ func (h *hub) update() {
 	}
 	close(h.ready)
 	h.ready = make(chan struct{})
+	return h.v
 }
 
 // version is the last v published.

@@ -1,0 +1,233 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package uiapi
+
+import (
+	"cmp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/jerejones/glowstack/internal/layout"
+	"github.com/jerejones/glowstack/internal/names"
+)
+
+// Places kept by the app (slice E7, decisions E7.1 to E7.6 in
+// docs/architecture.md). The overlay (config.Places, the data folder's
+// places.yaml) gives names, an order and groups over areas.yaml. Which
+// lights a place is never changes here, so the stack, the outputs and
+// the WLED devices are untouched; only the site document's words and
+// order, and the sentences, follow it.
+
+// GroupPrefix starts the id of a group made in the app, so it can never
+// be an area's id.
+const GroupPrefix = "group:"
+
+// rank is where id comes in the overlay's order: its index, or past the
+// end for one not listed, which then keeps the config's order.
+func (g *placeGraph) rank(id string) int {
+	if i := slices.Index(g.cfg.Places.Order, id); i >= 0 {
+		return i
+	}
+	return len(g.cfg.Places.Order)
+}
+
+// given is the name given to id in the app, or "".
+func (g *placeGraph) given(id string) string { return g.cfg.Places.Names[id] }
+
+// configName is what a place is called without the overlay.
+func (g *placeGraph) configName(a *areaInfo) string {
+	if a == g.everything {
+		return "Everything"
+	}
+	if z := g.zoneFor(a); z != nil {
+		return names.Zone(z.cfg.ID, z.cfg.Device.Name)
+	}
+	return names.Humanize(a.id)
+}
+
+// place is the named place or zone place id, or nil.
+func (g *placeGraph) place(id string) *areaInfo {
+	if a := g.byID[id]; a != nil {
+		return a
+	}
+	for _, z := range g.zs {
+		if z.area.id == id {
+			return z.area
+		}
+	}
+	return nil
+}
+
+// appGroup is a group made in the app, as the layout has it now: the
+// places that still exist, and their lights.
+type appGroup struct {
+	id     string
+	places []string
+	info   *areaInfo
+}
+
+// appGroups are the overlay's groups, each with what it lights. A place
+// a reload removed is left out of its group; a group left with none is
+// left out.
+func (g *placeGraph) appGroups() []appGroup {
+	var out []appGroup
+	for _, grp := range g.cfg.Places.Groups {
+		var ids []string
+		var pixels []int32
+		for _, id := range grp.Places {
+			a := g.place(id)
+			if a == nil || slices.Contains(ids, id) {
+				continue
+			}
+			ids = append(ids, id)
+			pixels = append(pixels, a.pixels...)
+		}
+		if len(ids) == 0 {
+			continue
+		}
+		slices.Sort(pixels)
+		pixels = slices.Compact(pixels)
+		out = append(out, appGroup{id: grp.ID, places: ids, info: g.info(grp.ID, -1, pixels)})
+	}
+	slices.SortStableFunc(out, func(x, y appGroup) int { return cmp.Compare(g.rank(x.id), g.rank(y.id)) })
+	return out
+}
+
+// groupName is a group's name: the one given it, else its id in words.
+func (g *placeGraph) groupName(id string) string {
+	if n := g.given(id); n != "" {
+		return n
+	}
+	return names.Humanize(strings.TrimPrefix(id, GroupPrefix))
+}
+
+// groupPlace is a group made in the app as a place.
+func (g *placeGraph) groupPlace(grp appGroup) Place {
+	a := grp.info
+	p := Place{ID: grp.id, Name: g.groupName(grp.id), Group: true, Lights: len(a.pixels), Spans: spans(a.pixels),
+		Strips: a.stripList(), Partial: []int{}, Zones: []string{}, Renamed: g.given(grp.id) != ""}
+	for _, k := range p.Strips {
+		if !g.holds(a, k) {
+			p.Partial = append(p.Partial, k)
+		}
+	}
+	for _, z := range g.zs {
+		if overlaps(a.pixels, z.area.pixels) {
+			p.Zones = append(p.Zones, z.cfg.ID)
+		}
+	}
+	return p
+}
+
+// groups are the groups: the app's first, in their order, then the
+// config's. A config group is a named place, not Everything or a zone and
+// not a column, whose strips are exactly those of two or more columns.
+func (g *placeGraph) groups(cols []Column) []Group {
+	out := []Group{}
+	for _, grp := range g.appGroups() {
+		out = append(out, Group{ID: grp.id, Name: g.groupName(grp.id), Places: grp.places, Lights: len(grp.info.pixels),
+			Renamed: g.given(grp.id) != ""})
+	}
+	var config []Group
+	for _, a := range g.areas {
+		if a == g.everything || g.zoneFor(a) != nil || !a.whole || len(a.per) == 0 {
+			continue
+		}
+		if slices.ContainsFunc(cols, func(c Column) bool { return c.Place == a.id }) {
+			continue
+		}
+		var members []string
+		covered := map[int]bool{}
+		for _, c := range cols {
+			if !subset(c.Strips, a.stripList()) {
+				continue
+			}
+			members = append(members, c.Place)
+			for _, k := range c.Strips {
+				covered[k] = true
+			}
+		}
+		if len(members) < 2 || len(covered) != len(a.per) {
+			continue
+		}
+		gr := Group{ID: a.id, Name: g.name(a), Places: members, Config: true, Lights: len(a.pixels)}
+		if g.given(a.id) != "" {
+			gr.Renamed, gr.ConfigName = true, g.configName(a)
+		}
+		config = append(config, gr)
+	}
+	slices.SortStableFunc(config, func(x, y Group) int { return cmp.Compare(g.rank(x.ID), g.rank(y.ID)) })
+	return append(out, config...)
+}
+
+// fixedColumns are the overlay's columns that keep what the document
+// promises (decision E7.3): a named place made of whole strips, holding
+// no zone it touches whole, sharing no strip with one before it. The rest
+// are left to the rule.
+func (g *placeGraph) fixedColumns() []*areaInfo {
+	var out []*areaInfo
+	taken := map[int]bool{}
+	for _, id := range g.cfg.Places.Columns {
+		a := g.byID[id]
+		if a == nil || !a.whole || len(a.per) == 0 || a == g.everything {
+			continue
+		}
+		ok := true
+		for _, z := range g.zs {
+			if overlaps(a.pixels, z.area.pixels) && subset(z.area.stripList(), a.stripList()) {
+				ok = false
+			}
+		}
+		for k := range a.per {
+			if taken[k] {
+				ok = false
+			}
+		}
+		if !ok {
+			continue
+		}
+		for k := range a.per {
+			taken[k] = true
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
+// sortColumns puts columns in the overlay's order, then by first strip.
+func (g *placeGraph) sortColumns(cols []Column) {
+	slices.SortStableFunc(cols, func(x, y Column) int {
+		return cmp.Or(cmp.Compare(g.rank(x.Place), g.rank(y.Place)), cmp.Compare(x.Strips[0], y.Strips[0]))
+	})
+}
+
+// stripName is strip k's own name: the one given its own id here, else
+// its id in words.
+func (g *placeGraph) stripName(k int) string {
+	id := g.runs[k].run.ID
+	if n := g.given(layout.AreaRunPrefix + id); n != "" {
+		return n
+	}
+	return names.Run(id)
+}
+
+// numberSameNames numbers strips that share a name given here ("Rail 1",
+// "Rail 2"), in the house's order, so each can be told apart.
+func numberSameNames(strips []Strip) {
+	count, renamed := map[string]int{}, map[string]bool{}
+	for _, s := range strips {
+		count[strings.ToLower(s.Name)]++
+		renamed[strings.ToLower(s.Name)] = renamed[strings.ToLower(s.Name)] || s.Renamed
+	}
+	seen := map[string]int{}
+	for i := range strips {
+		key := strings.ToLower(strips[i].Name)
+		if count[key] > 1 && renamed[key] { // only a name given here: a config's own stays as it was
+			seen[key]++
+			strips[i].Name += " " + strconv.Itoa(seen[key])
+		}
+	}
+}

@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 
 	"github.com/jerejones/glowstack/internal/app"
+	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/journal"
 )
 
@@ -61,13 +62,18 @@ var commandTable map[string]command
 
 func init() {
 	commandTable = map[string]command{
-		"look.change":     {args: func() any { return &LookChange{} }, run: lookChange},
-		"look.take_off":   {args: func() any { return &LookTakeOff{} }, run: lookTakeOff},
-		"quick_light":     {args: func() any { return &QuickLight{} }, run: quickLight},
-		"dimmer.set":      {args: func() any { return &DimmerSet{} }, run: dimmerSet},
-		"dimmer.raise":    {args: func() any { return &DimmerRaise{} }, run: dimmerRaise},
-		"undo":            {args: func() any { return &struct{}{} }, run: undoRun, screen: true},
-		"conflict.settle": {args: func() any { return &ConflictSettle{} }, run: conflictSettle, screen: true},
+		"look.change":         {args: func() any { return &LookChange{} }, run: lookChange},
+		"look.take_off":       {args: func() any { return &LookTakeOff{} }, run: lookTakeOff},
+		"quick_light":         {args: func() any { return &QuickLight{} }, run: quickLight},
+		"dimmer.set":          {args: func() any { return &DimmerSet{} }, run: dimmerSet},
+		"dimmer.raise":        {args: func() any { return &DimmerRaise{} }, run: dimmerRaise},
+		"undo":                {args: func() any { return &struct{}{} }, run: undoRun, screen: true},
+		"conflict.settle":     {args: func() any { return &ConflictSettle{} }, run: conflictSettle, screen: true},
+		"place.rename":        {args: func() any { return &PlaceRename{} }, run: placeRename},
+		"place.move":          {args: func() any { return &PlaceMove{} }, run: placeMove},
+		"place.group":         {args: func() any { return &PlaceGroupSet{} }, run: placeGroup},
+		"place.ungroup":       {args: func() any { return &PlaceUngroup{} }, run: placeUngroup},
+		"controller.mark_off": {args: func() any { return &ControllerMarkOff{} }, run: controllerMarkOff},
 	}
 }
 
@@ -92,6 +98,15 @@ type run struct {
 	after func()
 	// noUndo is set by a command whose changes are not to be undone.
 	noUndo bool
+	// places, when set, is the places overlay to write once the house
+	// transaction commits (E7), with its sentence and the ids it names.
+	places     *config.Places
+	placesText string
+	placesIDs  []string
+	// marks are the "expected to be off" marks to set once it commits
+	// (E5), by controller id.
+	marks     map[string]bool
+	marksText string
 }
 
 // errTooLate is a guard's refusal: the deadline passed before the change.
@@ -246,6 +261,13 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		if said != nil {
 			return errRefused
 		}
+		// A change kept in the data folder is made just after the commit;
+		// its deadline is checked here, with the house's.
+		if x.places != nil || x.marks != nil {
+			if err := x.guard(); err != nil {
+				return err
+			}
+		}
 		if hold := committing.Load(); hold != nil {
 			(*hold)(name)
 		}
@@ -260,9 +282,22 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		return nil, &ErrorDetail{Code: "bad_request", Text: "That can't be done: " + err.Error() + "."}
 	}
 
+	// The data folder's part: the places overlay (a reload follows, so
+	// every screen reads it) and the marks. Nothing else in the house
+	// changed for these commands, so a failure here leaves all as it was.
+	if x.places != nil {
+		if err := u.app.SetPlaces(x.by, x.placesText, x.placesIDs, *x.places); err != nil {
+			return nil, &ErrorDetail{Code: "not_saved", Text: "That couldn't be saved (" + err.Error() + "), so nothing changed."}
+		}
+	}
+	if x.marks != nil {
+		if err := u.health.setMarks(x.by, x.marksText, x.marks); err != nil {
+			return nil, &ErrorDetail{Code: "not_saved", Text: "That couldn't be saved (" + err.Error() + "), so nothing changed."}
+		}
+	}
+
 	// 4. Record, from the same result.
-	u.hub.update()
-	out.V = u.hub.version()
+	out.V = u.hub.update()
 	if out.IDs == nil {
 		out.IDs = []string{}
 	}

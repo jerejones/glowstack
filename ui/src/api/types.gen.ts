@@ -18,6 +18,7 @@ export interface Site {
   lights: number;
   everything: string;
   places: Place[] | null;
+  groups: Group[] | null;
   columns: Column[] | null;
   zones: Zone[] | null;
   strips: Strip[] | null;
@@ -55,6 +56,10 @@ export interface StateMessage {
   screen?: string;
   topics: Topics;
   changes: Change[] | null;
+}
+
+export interface WorkshopTopics {
+  health?: Health;
 }
 
 export interface WatchingMessage {
@@ -151,6 +156,31 @@ export interface DimmerRaise {
   tryon?: boolean;
 }
 
+export interface PlaceRename {
+  place: string;
+  name: string;
+}
+
+export interface PlaceMove {
+  place: string;
+  before: string;
+}
+
+export interface PlaceGroupSet {
+  group?: string;
+  name: string;
+  places: string[] | null;
+}
+
+export interface PlaceUngroup {
+  group: string;
+}
+
+export interface ControllerMarkOff {
+  controller: string;
+  off: boolean;
+}
+
 export interface WatchMessage {
   type: 'watch';
   topics: string[] | null;
@@ -178,6 +208,19 @@ export interface Place {
   strips: number[] | null;
   partial: number[] | null;
   zones: string[] | null;
+  group?: boolean;
+  renamed?: boolean;
+  config_name?: string;
+}
+
+export interface Group {
+  id: string;
+  name: string;
+  places: string[] | null;
+  config?: boolean;
+  renamed?: boolean;
+  config_name?: string;
+  lights: number;
 }
 
 export interface Column {
@@ -207,6 +250,7 @@ export interface Strip {
   lights: number;
   dead: number;
   length: number;
+  renamed?: boolean;
   condition: 'working' | 'not_wired' | 'repair' | 'replace';
   drawn: boolean;
   zone: string;
@@ -293,6 +337,14 @@ export interface Change {
   what: string;
   ids: string[] | null;
   text: string;
+}
+
+export interface Health {
+  needs: Need[] | null;
+  controllers: ControllerHealth[] | null;
+  unassigned: StripGroup;
+  strips: ConditionStrips[] | null;
+  frames: HouseFrames;
 }
 
 export interface RaisedDimmer {
@@ -400,6 +452,59 @@ export interface Source {
   screen?: string;
 }
 
+export interface Need {
+  kind: 'not_answering' | 'at_limit' | 'light_out' | 'settings';
+  tile: 'controllers' | 'power' | 'strips';
+  controller?: string;
+  strip?: number;
+  since?: string;
+  text: string;
+}
+
+export interface ControllerHealth {
+  id: string;
+  name: string;
+  state: 'lighting' | 'idle' | 'powered_off' | 'not_answering';
+  why?: '' | 'no_working_strip' | 'expected';
+  answers: boolean | null;
+  sending: boolean;
+  since: string | null;
+  last_answered: string | null;
+  light_unknown?: boolean;
+  expected?: boolean;
+  can_mark?: boolean;
+  notes: string[] | null;
+  reboots: number;
+  problems: string[] | null;
+  board?: string;
+  host: string;
+  lights: number;
+  strips: number[] | null;
+  working: number;
+  power: ControllerDraw | null;
+  frames: ControllerFrames | null;
+  last: LastFigures | null;
+}
+
+export interface StripGroup {
+  strips: number[] | null;
+  lights: number;
+}
+
+export interface ConditionStrips {
+  condition: 'working' | 'not_wired' | 'repair' | 'replace';
+  strips: number[] | null;
+  lights: number;
+}
+
+export interface HouseFrames {
+  fps: number;
+  target: number;
+  late_hour: number;
+  late: number;
+  hour: MinuteFrames[] | null;
+}
+
 export interface HouseLook {
   id: string;
   name: string;
@@ -473,6 +578,32 @@ export interface ControllerPower {
   at_limit: number[] | null;
 }
 
+export interface ControllerDraw {
+  known: boolean;
+  drawn_ma: number;
+  max_ma: number;
+  held: boolean;
+  outputs: OutputDraw[] | null;
+}
+
+export interface ControllerFrames {
+  fps: number;
+  max: number;
+  dropped: number;
+}
+
+export interface LastFigures {
+  at: string;
+  power: ControllerDraw | null;
+  fps: number;
+}
+
+export interface MinuteFrames {
+  at: string;
+  fps: number;
+  late: number;
+}
+
 export interface Where {
   targets: PlaceRef[] | null;
   except: PlaceRef[] | null;
@@ -487,6 +618,13 @@ export interface Held {
   by: PowerLimit[] | null;
   reason: 'supply' | 'output';
   text: string;
+}
+
+export interface OutputDraw {
+  output: number;
+  drawn_ma: number;
+  max_ma: number;
+  held: boolean;
 }
 
 export interface PlaceRef {

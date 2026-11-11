@@ -56,6 +56,16 @@ type undoItem struct {
 	after *stack.Layer
 
 	dimmer *dimmerItem
+	// places is a change to the places overlay (E7); mark a change to a
+	// controller's "expected to be off" mark (E5).
+	places *placesItem
+	mark   *markItem
+}
+
+// markItem is a mark a step set or took off.
+type markItem struct {
+	controller    string
+	before, after bool
 }
 
 // fieldChange is one value a step set.
@@ -71,8 +81,13 @@ type dimmerItem struct {
 // key names what an item changed, so a group's changes to one thing are
 // one item.
 func (i undoItem) key() string {
-	if i.dimmer != nil {
+	switch {
+	case i.dimmer != nil:
 		return "dimmer/" + i.dimmer.zone
+	case i.places != nil:
+		return "places"
+	case i.mark != nil:
+		return "mark/" + i.mark.controller
 	}
 	return "look/" + i.look
 }
@@ -187,8 +202,21 @@ func putOn(l stack.Layer) undoItem { return undoItem{look: l.ID, putOn: true, af
 // merge adds a later change of the same group to the item: what it was
 // before the group stays, and what it is now follows.
 func (i *undoItem) merge(later undoItem) {
-	if i.dimmer != nil {
+	switch {
+	case i.dimmer != nil:
 		i.dimmer.after = later.dimmer.after
+		return
+	case i.places != nil:
+		p := later.places
+		for _, id := range p.ids {
+			if !slices.Contains(i.places.ids, id) {
+				i.places.ids = append(i.places.ids, id)
+			}
+		}
+		i.places.after = p.after
+		return
+	case i.mark != nil:
+		i.mark.after = later.mark.after
 		return
 	}
 	if later.off != nil {
@@ -298,6 +326,16 @@ func (u *ui) stepText(step *undoStep) string {
 }
 
 func (u *ui) itemText(it undoItem) string {
+	if p := it.places; p != nil {
+		return p.text
+	}
+	if m := it.mark; m != nil {
+		name := u.controllerName(m.controller)
+		if m.before {
+			return "Mark " + name + " as expected to be off again"
+		}
+		return "Take the mark off " + name
+	}
 	if d := it.dimmer; d != nil {
 		return fmt.Sprintf("Set %s back to %s", u.dimmerName(d.zone), percentText(d.before))
 	}
@@ -344,6 +382,38 @@ func undoRun(x *run, _ any) (CommandReply, *ErrorDetail) {
 	var conflicts, left []string
 	// First everything is read and judged, then changed.
 	for _, it := range step.items {
+		if p := it.places; p != nil {
+			cur := x.u.app.Current().Config.Places
+			if x.places != nil {
+				cur = *x.places
+			}
+			next, changed, conflict := x.u.undoPlaces(p, cur)
+			if conflict {
+				conflicts = append(conflicts, "the places were changed")
+			}
+			if changed {
+				x.places, x.placesIDs = &next, append(x.placesIDs, p.ids...)
+				acts = append(acts, action{id: p.ids[0], do: func() error { return nil }})
+			}
+			continue
+		}
+		if m := it.mark; m != nil {
+			cur := x.u.health.marked(m.controller)
+			if cur == m.before {
+				continue
+			}
+			if cur != m.after {
+				conflicts = append(conflicts, "the mark on "+x.u.controllerName(m.controller)+" was changed")
+			}
+			acts = append(acts, action{id: m.controller, do: func() error {
+				if x.marks == nil {
+					x.marks = map[string]bool{}
+				}
+				x.marks[m.controller] = m.before
+				return nil
+			}})
+			continue
+		}
 		if d := it.dimmer; d != nil {
 			cur := h.Level(d.zone)
 			if cur == d.before {
@@ -419,6 +489,7 @@ func undoRun(x *run, _ any) (CommandReply, *ErrorDetail) {
 	}
 	x.after = func() { x.s.dropStep(step) }
 	out := CommandReply{IDs: ids, Text: x.by.Name() + " undid: " + lowerFirst(text)}
+	x.placesText, x.marksText = out.Text, out.Text
 	rest := append(couldNot, left...)
 	switch {
 	case len(ids) == 0 && len(rest) > 0:
