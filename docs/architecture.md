@@ -2230,8 +2230,10 @@ Numbered by slice, so slices built side by side never collide.
   animation loop draws every thumbnail on screen at the sprite's rate,
   none off screen or hidden, and the resting row under reduced motion. A
   still picture (a favorite, a folded card, the try-on's strip) takes the
-  resting row's colors. Tiles off screen are not laid out
-  (`content-visibility`), so 200 looks scroll as lightly as 20.
+  resting row's colors. Tiles are laid out whole from the start: a
+  guessed height (`content-visibility`) grew the list as cells first
+  drew, moving the page under a reader; off screen a thumbnail draws
+  nothing.
 - **P3a.1. A try-on is seeded by its link** (`/try?look=` or `?pattern=`,
   `&on=`) only when the screen has none (plan decision 8); with `&swap=1`
   (Looks adds it while a try-on is open) the look tapped takes the place
