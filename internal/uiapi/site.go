@@ -326,9 +326,6 @@ func (g *placeGraph) places() []Place {
 		}
 		out = append(out, p)
 	}
-	for _, grp := range g.appGroups() {
-		out = append(out, g.groupPlace(grp))
-	}
 	g.sortPlaces(out)
 	return out
 }

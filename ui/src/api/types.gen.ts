@@ -208,7 +208,6 @@ export interface Place {
   strips: number[] | null;
   partial: number[] | null;
   zones: string[] | null;
-  group?: boolean;
   renamed?: boolean;
   config_name?: string;
 }
@@ -221,6 +220,7 @@ export interface Group {
   renamed?: boolean;
   config_name?: string;
   lights: number;
+  spans: [number, number][] | null;
 }
 
 export interface Column {

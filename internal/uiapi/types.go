@@ -92,8 +92,8 @@ type Site struct {
 	Everything string `json:"everything"`
 	// Places are the named places, Everything first, then the order
 	// given in the app (places.yaml) and, for the rest, the config's.
-	// Groups made in the app are among them (Place.Group). Bookkeeping
-	// areas ("status-…", "_…") are left out.
+	// Each is what a look's place set takes. Bookkeeping areas
+	// ("status-…", "_…") are left out.
 	Places []Place `json:"places"`
 	// Groups are the groups, in their order: made in the app, or from
 	// the config files (Group.Config).
@@ -147,11 +147,6 @@ type Place struct {
 	// Zones are the zones it has lights in: more than one for a place
 	// that spans zones.
 	Zones []string `json:"zones"`
-	// Group is set on a group made in the app (Site.Groups): a place made
-	// of other places. A command may name it wherever it takes a place;
-	// it puts the look on the group's places, so a look that is on keeps
-	// its places when the group changes.
-	Group bool `json:"group,omitempty"`
 	// Renamed is set when the name was given in the app; ConfigName is
 	// then the name it has without that ("Use the config's name").
 	Renamed    bool   `json:"renamed,omitempty"`
@@ -160,7 +155,11 @@ type Place struct {
 
 // Group is places used together: a group made in the app, or a place
 // from the config files that is exactly several of the stack's columns.
-// It is a place everywhere (it is in Site.Places too), but not a column.
+// It is a place everywhere, but not a column. A group from the config is
+// also in Site.Places (it is an area). One made in the app is not, since
+// a look's place set never holds it: a command that names it (a look's
+// place or add, take off, a quick light) is given its places instead, so
+// a look that is on keeps its places when the group changes.
 type Group struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
@@ -175,6 +174,8 @@ type Group struct {
 	Renamed    bool   `json:"renamed,omitempty"`
 	ConfigName string `json:"config_name,omitempty"`
 	Lights     int    `json:"lights"`
+	// Spans are its lights as inclusive ranges of global ids.
+	Spans [][2]int32 `json:"spans" ts:"[number, number][]"`
 }
 
 // Zone is a part of the house with its own dimmer, which Home Assistant

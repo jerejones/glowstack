@@ -189,9 +189,8 @@ func TestGroups(t *testing.T) {
 	if len(s.Groups) != 1 || s.Groups[0].ID != gid || !slices.Equal(s.Groups[0].Places, []string{"shed", "porch"}) || s.Groups[0].Config {
 		t.Errorf("groups %+v", s.Groups)
 	}
-	p := s.place(t, gid)
-	if !p.Group || p.Lights != s.place(t, "shed").Lights+s.place(t, "porch").Lights || p.Name != "Entrance" {
-		t.Errorf("group place %+v", p)
+	if g := s.Groups[0]; g.Lights != s.place(t, "shed").Lights+s.place(t, "porch").Lights || g.Name != "Entrance" || len(g.Spans) == 0 {
+		t.Errorf("group %+v", g)
 	}
 	for _, c := range s.Columns {
 		if c.Place == gid {
@@ -343,7 +342,7 @@ func TestNoOverlayLoadsUnchanged(t *testing.T) {
 		t.Errorf("groups %+v", s.Groups)
 	}
 	for _, p := range s.Places {
-		if p.Renamed || p.Group {
+		if p.Renamed {
 			t.Errorf("place %+v", p)
 		}
 	}
@@ -363,7 +362,7 @@ func TestLargeSiteOverlay(t *testing.T) {
 	if len(s.Groups) == 0 || s.Groups[0].ID != "group:way-in" || s.Groups[0].Name != "Way in" || s.Groups[0].Config {
 		t.Fatalf("groups %+v", s.Groups)
 	}
-	if p := s.place(t, "group:way-in"); !p.Group || p.Lights != s.place(t, "porch-steps").Lights+s.place(t, "awning-west").Lights {
-		t.Errorf("the group as a place %+v", p)
+	if g := s.Groups[0]; g.Lights != s.place(t, "porch-steps").Lights+s.place(t, "awning-west").Lights {
+		t.Errorf("the group %+v", g)
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync/atomic"
 
@@ -87,6 +88,9 @@ type run struct {
 	group    string
 	confirm  bool
 	deadline int64 // on the hub's clock (serverClock.ms)
+	// mine is the screen as this command found it, for telling its own
+	// changes from another's.
+	mine journal.By
 	// h is the house transaction the command reads and changes.
 	h *app.House
 	// set are the values it set, recorded with its seq after the commit.
@@ -155,6 +159,11 @@ var commonFields = []string{"boot", "session", "epoch", "fresh", "seq", "id", "g
 
 // doHandler is POST /do/{command}.
 func (u *ui) doHandler(w http.ResponseWriter, r *http.Request) {
+	// Arrival is read first, before anything that can wait (reading the
+	// body, the sessions' lock, the command lock, the house's locks), and
+	// that one value is what a command with no session is judged from, to
+	// the final guard at the write (F5a.3).
+	arrived := u.clock.ms()
 	name := r.PathValue("command")
 	cmd, ok := commandTable[name]
 	if !ok {
@@ -188,7 +197,7 @@ func (u *ui) doHandler(w http.ResponseWriter, r *http.Request) {
 	// What the command asks, to tell a repeat of an id from a reuse.
 	canonical, _ := json.Marshal(args)
 	sum := sha256.Sum256(append([]byte(name+"\x00"), canonical...))
-	reply, refused := u.do(name, cmd, req, args, hex.EncodeToString(sum[:]), sourceOf(r))
+	reply, refused := u.do(name, cmd, req, args, hex.EncodeToString(sum[:]), sourceOf(r), arrived)
 	if refused != nil {
 		writeRefusal(w, *refused)
 		return
@@ -197,7 +206,7 @@ func (u *ui) doHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // do is the command transaction (decision F5a.11).
-func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest string, anon journal.By) ([]byte, *ErrorDetail) {
+func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest string, anon journal.By, arrived int64) ([]byte, *ErrorDetail) {
 	u.commands.Lock()
 	defer u.commands.Unlock()
 
@@ -206,7 +215,7 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		return nil, &errRestarted
 	}
 	x := &run{u: u, seq: req.Seq, confirm: req.Confirm}
-	now := u.clock.ms()
+	now := arrived
 	s := u.sessions.anon
 	if req.Session != "" {
 		if s = u.sessions.get(req.Session); s == nil {
@@ -217,6 +226,11 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		}
 	} else if cmd.screen {
 		return nil, &ErrorDetail{Code: "needs_session", Text: name + " is about one screen's own changes, so it needs that screen's session."}
+	}
+	// A screen's id carries its seq ("<seq>-…"), so an id's age can't
+	// change when it is sent again: an id forgotten is always too old.
+	if req.Session != "" && req.ID != "" && (req.Seq == 0 || idSeq(req.ID) != req.Seq) {
+		return nil, &ErrorDetail{Code: "bad_request", Text: "A screen's command id must begin with its seq (\"<seq>-…\")."}
 	}
 	if req.ID != "" {
 		switch rec, state := u.memory.recall(s, req.ID, req.Seq); state {
@@ -229,6 +243,9 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		case expired:
 			return nil, &ErrorDetail{Code: "expired", Text: "That command is too old to tell whether it was done, so it wasn't done again.",
 				Fix: "Check what the lights show now, and press again to do it."}
+		case full:
+			return nil, &ErrorDetail{Code: "expired", Text: "Glowstack has kept as many command ids as it can since it started, so it can't tell whether this one ran, and it wasn't done.",
+				Fix: "Send it without an id, or after Glowstack restarts."}
 		}
 	}
 	if req.Session != "" {
@@ -240,7 +257,9 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		if refused != nil {
 			return nil, refused
 		}
-		x.s, x.by, x.group, x.deadline = s, s.by(), req.Group, deadline
+		// Who it is, read once: a rename while it runs can't change it.
+		x.s, x.by, x.group, x.deadline = s, u.sessions.byOf(s), req.Group, deadline
+		x.mine = x.by
 		if req.Group != "" {
 			x.by.Step = req.Group
 		}
@@ -319,6 +338,19 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	}
 	// 5. Answer.
 	return kept, nil
+}
+
+// idSeq is the seq a screen's command id begins with, or 0.
+func idSeq(id string) uint64 {
+	head, _, ok := strings.Cut(id, "-")
+	if !ok {
+		return 0
+	}
+	n, err := strconv.ParseUint(head, 10, 64)
+	if err != nil {
+		return 0
+	}
+	return n
 }
 
 // errRefused stops a house transaction whose command refused.

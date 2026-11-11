@@ -34,16 +34,14 @@ func (g *placeGraph) rankPlace(id string) int { return config.Rank(g.cfg.Places.
 func (g *placeGraph) rankGroup(id string) int { return config.Rank(g.cfg.Places.Order.Groups, id) }
 
 // sortPlaces puts the places list in the overlay's order, each kind among
-// its own positions: a zone's place by its zone's rank, a group by the
-// groups', any other place by the places'. Everything stays first, and
+// its own positions: a zone's place by its zone's rank, any other place by
+// the places'. Everything stays first, and
 // with no order given nothing moves.
 func (g *placeGraph) sortPlaces(ps []Place) {
 	kinds := map[string][]int{}
 	for i, p := range ps {
 		switch {
 		case p.Everything:
-		case p.Group:
-			kinds["group"] = append(kinds["group"], i)
 		case p.Zone != "":
 			kinds["zone"] = append(kinds["zone"], i)
 		default:
@@ -57,8 +55,6 @@ func (g *placeGraph) sortPlaces(ps []Place) {
 		}
 		slices.SortStableFunc(sub, func(x, y Place) int {
 			switch kind {
-			case "group":
-				return cmp.Compare(g.rankGroup(x.ID), g.rankGroup(y.ID))
 			case "zone":
 				return cmp.Compare(g.rankZone(x.Zone), g.rankZone(y.Zone))
 			}
@@ -140,24 +136,6 @@ func (g *placeGraph) groupName(id string) string {
 	return names.Humanize(strings.TrimPrefix(id, GroupPrefix))
 }
 
-// groupPlace is a group made in the app as a place.
-func (g *placeGraph) groupPlace(grp appGroup) Place {
-	a := grp.info
-	p := Place{ID: grp.id, Name: g.groupName(grp.id), Group: true, Lights: len(a.pixels), Spans: spans(a.pixels),
-		Strips: a.stripList(), Partial: []int{}, Zones: []string{}, Renamed: g.given(grp.id) != ""}
-	for _, k := range p.Strips {
-		if !g.holds(a, k) {
-			p.Partial = append(p.Partial, k)
-		}
-	}
-	for _, z := range g.zs {
-		if overlaps(a.pixels, z.area.pixels) {
-			p.Zones = append(p.Zones, z.cfg.ID)
-		}
-	}
-	return p
-}
-
 // groups are the groups: the app's first, in their order, then the
 // config's. A config group is a named place, not Everything or a zone and
 // not a column, whose strips are exactly those of two or more columns.
@@ -165,7 +143,7 @@ func (g *placeGraph) groups(cols []Column) []Group {
 	out := []Group{}
 	for _, grp := range g.appGroups() {
 		out = append(out, Group{ID: grp.id, Name: g.groupName(grp.id), Places: grp.places, Lights: len(grp.info.pixels),
-			Renamed: g.given(grp.id) != ""})
+			Spans: spans(grp.info.pixels), Renamed: g.given(grp.id) != ""})
 	}
 	var config []Group
 	for _, a := range g.areas {
@@ -189,7 +167,7 @@ func (g *placeGraph) groups(cols []Column) []Group {
 		if len(members) < 2 || len(covered) != len(a.per) {
 			continue
 		}
-		gr := Group{ID: a.id, Name: g.name(a), Places: members, Config: true, Lights: len(a.pixels)}
+		gr := Group{ID: a.id, Name: g.name(a), Places: members, Config: true, Lights: len(a.pixels), Spans: spans(a.pixels)}
 		if g.given(a.id) != "" {
 			gr.Renamed, gr.ConfigName = true, g.configName(a)
 		}

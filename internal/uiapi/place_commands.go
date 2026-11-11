@@ -289,7 +289,7 @@ func siblingIDs(s *Site, id string) ([]string, *ErrorDetail) {
 	}
 	var out []string
 	for _, q := range s.Places {
-		if !q.Everything && !q.Group && q.Zone == "" && len(q.Partial) == 0 && slices.Equal(q.Zones, p.Zones) &&
+		if !q.Everything && q.Zone == "" && len(q.Partial) == 0 && slices.Equal(q.Zones, p.Zones) &&
 			!slices.ContainsFunc(s.Groups, func(g Group) bool { return g.ID == q.ID }) {
 			out = append(out, q.ID)
 		}
@@ -418,7 +418,7 @@ func (x *run) groupPlaces(s *Site, self string, ids []string) ([]string, *ErrorD
 			continue
 		}
 		p, g, _ := findPlace(s, id)
-		if p == nil || g != nil || p.Group || p.Everything {
+		if p == nil || g != nil || p.Everything {
 			return nil, &ErrorDetail{Code: "bad_place", Text: "A group is made of places and zones; " + x.u.app.PlaceWord(id) + " isn't one."}
 		}
 		out = append(out, id)
@@ -446,6 +446,11 @@ func (x *run) groupPlaces(s *Site, self string, ids []string) ([]string, *ErrorD
 	for _, p := range s.Places {
 		if p.ID != self && reflect.DeepEqual(p.Spans, same) {
 			return nil, &ErrorDetail{Code: "already_a_place", Text: "That is all of " + p.Name + ", which is already a place."}
+		}
+	}
+	for _, g := range s.Groups {
+		if g.ID != self && reflect.DeepEqual(g.Spans, same) {
+			return nil, &ErrorDetail{Code: "already_a_place", Text: "That is all of " + g.Name + ", which is already a group."}
 		}
 	}
 	return out, nil
