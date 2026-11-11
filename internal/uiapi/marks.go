@@ -36,6 +36,7 @@ var markMu sync.Mutex
 // (cloneSteps) share it.
 type itemMark struct {
 	owner  journal.By // the screen whose item it is; its own changes never mark it
+	sess   *session   // and its session, whose eviction lets the mark go
 	things []string
 	set    bool
 	by     []touch // what set it, in order (the first few)
@@ -44,7 +45,7 @@ type itemMark struct {
 // touch is a change that marked an item: who, and what to say of it.
 type touch struct {
 	by    journal.By
-	what  string // "put on", "put back on", "took off", "ended", "changed", "set"
+	what  string // "put on", "put back on", "took off", "ended", "changed", "set", "reordered"
 	look  stack.Layer
 	zone  string
 	level float64
@@ -63,7 +64,12 @@ func footprint(it undoItem) []string {
 		return []string{"dimmer:" + it.dimmer.zone}
 	}
 	look := "look:" + it.look
-	if it.putOn || it.off != nil {
+	if it.off != nil && !it.putOn {
+		// Put back by its key: a reorder while it is off moves the looks
+		// its key is among (decision 18, addendum).
+		return []string{look, look + "/*", "order"}
+	}
+	if it.putOn {
 		return []string{look, look + "/*"}
 	}
 	out := []string{look}
@@ -86,28 +92,94 @@ func covers(c, f string) bool {
 	return cl == fl && strings.HasPrefix(cl, "look:") && (ck == "*" && fk != "" || fk == "*" && ck != "")
 }
 
-// mark gives a command's new item its mark, registered at once (the
-// command is still in its transaction, so no change can fall between).
-func (m *marks) mark(owner journal.By, it *undoItem) {
+// mark gives a command's new item its mark. It is registered with the
+// command's other marks at its commit (commit), with the house's locks
+// held, so no change falls between the item and its mark, and a command
+// that is not committed registers nothing (S10).
+func (m *marks) mark(owner journal.By, s *session, it *undoItem) {
+	it.mark = &itemMark{owner: owner, sess: s, things: footprint(*it)}
+}
+
+// extend is the mark of an item a group's later command joins: the old
+// mark as it is, set or not, with the command's footprint added. It is a
+// new mark, so the stored step keeps the old one until the command's
+// commit puts the new one in its place.
+func (m *marks) extend(old *itemMark, things []string) *itemMark {
+	markMu.Lock()
+	defer markMu.Unlock()
+	return &itemMark{owner: old.owner, sess: old.sess, things: append(slices.Clone(old.things), things...), set: old.set, by: slices.Clone(old.by)}
+}
+
+// commit lets go of the marks of items a command's steps no longer hold
+// and registers those of its new ones. It runs at the commit, with the
+// house's locks held (or, when the command changed nothing in the house,
+// once it is done). A session evicted meanwhile gets none registered:
+// eviction and commit both run under markMu, so whichever comes first,
+// an evicted session is left with no marks (S10).
+func (m *marks) commit(off, on []*itemMark) {
 	markMu.Lock()
 	defer markMu.Unlock()
 	if m.all == nil {
 		m.all = map[*itemMark]bool{}
 	}
-	it.mark = &itemMark{owner: owner, things: footprint(*it)}
-	m.all[it.mark] = true
+	for _, mk := range off {
+		delete(m.all, mk)
+	}
+	for _, mk := range on {
+		if mk.sess == nil || !mk.sess.retired {
+			m.all[mk] = true
+		}
+	}
 }
 
-// extend is the mark of an item a group's later command joins: the old
-// mark as it is, set or not, with the command's footprint added. It is a
-// new mark, registered at once, so the stored step's keeps its footprint
-// until the command's step replaces it.
-func (m *marks) extend(old *itemMark, things []string) *itemMark {
+// retire lets go of every mark of an evicted session, and of any its
+// commands register later.
+func (m *marks) retire(s *session) {
 	markMu.Lock()
 	defer markMu.Unlock()
-	mk := &itemMark{owner: old.owner, things: append(slices.Clone(old.things), things...), set: old.set, by: slices.Clone(old.by)}
-	m.all[mk] = true
-	return mk
+	s.retired = true
+	for mk := range m.all {
+		if mk.sess == s {
+			delete(m.all, mk)
+		}
+	}
+}
+
+// revive lets an evicted session that came back have marks again. Its
+// command calls it, with the command lock held, once its steps are gone.
+func (m *marks) revive(s *session) {
+	markMu.Lock()
+	defer markMu.Unlock()
+	s.retired = false
+}
+
+// changedMarks is what replacing one undo list with another does to the
+// registered marks: those only the old holds go, those only the new holds
+// come.
+func changedMarks(old, now []*undoStep) (off, on []*itemMark) {
+	held := func(steps []*undoStep) map[*itemMark]bool {
+		out := map[*itemMark]bool{}
+		for _, st := range steps {
+			for _, it := range st.items {
+				if it.mark != nil {
+					out[it.mark] = true
+				}
+			}
+		}
+		return out
+	}
+	was, is := held(old), held(now)
+	for mk := range was {
+		if !is[mk] {
+			off = append(off, mk)
+		}
+	}
+	for mk := range is {
+		if !was[mk] {
+			on = append(on, mk)
+		}
+	}
+	return off, on
 }
 
 // touched marks every item of another owner whose footprint the change of
@@ -141,14 +213,6 @@ func anyOverlap(changed, footprint []string) bool {
 	return false
 }
 
-// keepOnly lets go of the marks no retained step holds (a step dropped,
-// consumed or forgotten, a session gone).
-func (m *marks) keepOnly(held map[*itemMark]bool) {
-	markMu.Lock()
-	defer markMu.Unlock()
-	m.all = held
-}
-
 // setBy is what marked the step's items, in order; nil when none is.
 func setBy(step *undoStep) []touch {
 	markMu.Lock()
@@ -165,6 +229,9 @@ func setBy(step *undoStep) []touch {
 // watchStack is stack.Stack.Watch: every change to the house stack marks
 // the items it overlaps.
 func (u *ui) watchStack(ev stack.Event) {
+	if ev.Reordered {
+		u.marks.touched(touch{by: ev.By, what: "reordered"}, []string{"order"})
+	}
 	for i, l := range ev.Layers {
 		if i < len(ev.Was) && ev.Was[i].ID != "" { // changed while on (an edit, a reinstate)
 			var things []string
@@ -197,24 +264,6 @@ func (u *ui) watchDimmer(ev app.BrightnessEvent) {
 	u.marks.touched(touch{by: ev.By, what: "set", zone: ev.Zone, level: ev.To}, []string{"dimmer:" + ev.Zone})
 }
 
-// heldMarks is every mark the sessions' steps hold. The command lock is
-// held, so no step changes meanwhile.
-func (u *ui) heldMarks() map[*itemMark]bool {
-	held := map[*itemMark]bool{}
-	u.sessions.mu.Lock()
-	defer u.sessions.mu.Unlock()
-	for _, s := range u.sessions.byID {
-		for _, st := range s.steps {
-			for _, it := range st.items {
-				if it.mark != nil {
-					held[it.mark] = true
-				}
-			}
-		}
-	}
-	return held
-}
-
 // sayTouch is a change that marked an item, as a sentence.
 func (u *ui) sayTouch(t touch) string {
 	who := whoName(t.by)
@@ -225,6 +274,8 @@ func (u *ui) sayTouch(t touch) string {
 		return who + " put " + u.app.LookName(t.look) + " on"
 	case "put back on":
 		return who + " put " + u.app.LookName(t.look) + " back on"
+	case "reordered":
+		return who + " changed the order of the looks"
 	case "ended":
 		return u.app.LookName(t.look) + " ended"
 	case "took off":
