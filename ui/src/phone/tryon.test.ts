@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { alsoLine, darkLine, overLine, raiseWords, seconds, timeKey, timeWords, unwired, unwiredLine } from './tryon.ts';
+import { alsoLine, conditionLine, darkLine, overLine, raiseWords, seconds, timeKey, timeWords, unlit, unwired, unwiredLine } from './tryon.ts';
 
 const clock = () => '11:30 pm';
 
@@ -40,11 +40,21 @@ test('the strips of a place that cannot light', () => {
     { name: 'Gate', first: 20, last: 29, condition: 'repair' as const },
   ];
   assert.deepEqual(unwired([[0, 12]], strips), ['Loft eave']);
+  assert.deepEqual(unwired([[0, 29]], strips), ['Loft eave'], 'a strip needing repair is not "not wired yet"');
+  assert.deepEqual(unlit([[0, 29]], strips), [{ name: 'Loft eave', condition: 'not_wired' }, { name: 'Gate', condition: 'repair' }]);
   assert.deepEqual(unwired([[0, 9]], strips), []);
   assert.equal(unwiredLine(['Loft eave']), "Loft eave isn't wired yet, so it stays dark.");
   assert.equal(unwiredLine(['A', 'B']), "A and B aren't wired yet, so they stay dark.");
   assert.equal(unwiredLine(['A', 'B', 'C', 'D']), "4 strips here aren't wired yet, so they stay dark.");
   assert.equal(unwiredLine([]), null);
+  // Each by its own condition.
+  assert.equal(conditionLine([{ name: 'Fence w2', condition: 'replace' }]), 'Fence w2 is to be replaced, so it stays dark.');
+  assert.equal(conditionLine([{ name: 'Gate', condition: 'repair' }]), 'Gate needs repair, so it stays dark.');
+  assert.equal(
+    conditionLine([{ name: 'Loft eave', condition: 'not_wired' }, { name: 'Gate', condition: 'repair' }, { name: 'Arch', condition: 'replace' }]),
+    "Loft eave isn't wired yet, Gate needs repair and Arch is to be replaced, so they stay dark.",
+  );
+  assert.equal(conditionLine([{ name: 'A', condition: 'repair' }, { name: 'B', condition: 'repair' }]), 'A and B need repair, so they stay dark.');
 });
 
 test('dimmers at 0% that hide the try-on, and the raise', () => {

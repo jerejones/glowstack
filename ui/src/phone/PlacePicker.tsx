@@ -5,13 +5,18 @@
 // The list of places in its first form (p-places): opened from the place
 // in a try-on's sentence. Titled "Put {look} on", with the try-on above it
 // in the cool frame and the cool line "Trying on · this screen only".
-// Choosing a row changes the try-on's place at once, on this screen only:
-// nothing reaches the house. The chosen place is filled, with a check. The
-// down arrow closes it and loses nothing.
+// Everything first, then each zone with its places; a place made of more
+// than one strip opens to show them, so one strip can be chosen. Choosing
+// a row changes the try-on's place, on this screen only: nothing reaches
+// the house. The chosen place is the server's, filled with a check; a row
+// being chosen says so until the server holds it, and a refusal is said
+// under the list (phone/edits.ts). The down arrow closes it.
+//
+// Choosing by tapping the house is P5's (the ladder); until then the
+// list is the way, and the screen does not offer the picture.
 
 import { useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
-import { send } from '../api/client.ts';
 import { useMine } from '../api/mine.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { HouseStage } from '../app/HouseStage.tsx';
@@ -26,13 +31,19 @@ import { IconButton } from '../kit/IconButton.tsx';
 import { ContextLine } from '../kit/Notes.tsx';
 import { TextField } from '../kit/TextField.tsx';
 import { thumbFor } from './Tonight.tsx';
+import { changeTryOn } from './TryOn.tsx';
+import { useEdits } from './edits.ts';
+import { frozen, usePutting } from './putting.ts';
 import { WORDS } from '../words.ts';
-import { placeRows, placeSub } from './places.ts';
+import { CONDITION_WORDS, placeRows, placeSub, type PlaceRow } from './places.ts';
 import { useSite } from './useSite.ts';
 import styles from './PlacePicker.module.css';
 import tryStyles from './TryOn.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
+
+/** The words of a strip's own condition, when it cannot light. */
+const STRIP_WORDS = { working: null, not_wired: CONDITION_WORDS.not_wired, repair: CONDITION_WORDS.repair, replace: CONDITION_WORDS.replace } as const;
 
 export function PlacePicker() {
   const mine = useMine();
@@ -40,11 +51,60 @@ export function PlacePicker() {
   const house = useTopic('house');
   const library = useTopic('looks');
   const lights = useLights();
+  const put = usePutting();
+  const edits = useEdits();
   const [query, setQuery] = useState('');
+  const [open, setOpen] = useState<string | null>(null);
+  const [asked, setAsked] = useState<string | null>(null);
   const look = mine?.tryon?.looks?.[0] ?? null;
   const close = () => closeTo(pathTo('try'));
   const chosen = look && (look.place.targets?.length ?? 0) === 1 && (look.place.except?.length ?? 0) === 0 ? look.place.targets?.[0]?.id : null;
   const rows = site ? placeRows(site, house?.looks, query) : [];
+  const busy = edits.busy('place');
+  const why = !lights.live ? lights.reason : frozen(put) ? WORDS.waitForIt : null;
+
+  const choose = (id: string) => {
+    if (!look || id === chosen) return;
+    setAsked(id);
+    changeTryOn('place', { item: look.item, place: { targets: [id], except: [] } });
+  };
+
+  const row = (id: string, name: string, sub: string, depth: number, extra?: { r: PlaceRow }) => {
+    const on = id === chosen;
+    const waiting = busy && asked === id;
+    const r = extra?.r;
+    const pic = r?.showing && !r.condition ? thumbFor({ look: r.showing.look }, library?.looks) : null;
+    return (
+      <div className={styles.rowLine}>
+        <AriaButton
+          className={cx(styles.row, on && styles.chosen)}
+          data-depth={depth}
+          isDisabled={why !== null}
+          aria-pressed={on}
+          aria-busy={waiting || undefined}
+          onPress={() => choose(id)}
+        >
+          <span className={styles.check}>{on ? <Icon name="check" size={18} /> : waiting ? <span className={styles.spin} aria-hidden="true" /> : null}</span>
+          <span className={styles.words}>
+            <span className={cx(text.b, styles.name)}>{name}</span>
+            <span className={cx(text.m, styles.rowSub)}>
+              {(r?.condition || sub.startsWith(CONDITION_WORDS.not_wired)) && <span className={styles.dash} aria-hidden="true" />}
+              {waiting ? WORDS.choosing : sub}
+            </span>
+          </span>
+          {pic && <LookRibbon of={pic} width={40} height={22} round />}
+        </AriaButton>
+        {r && r.strips.length > 0 && (
+          <IconButton
+            icon={open === r.id ? 'up' : 'down'}
+            label={open === r.id ? WORDS.hideStrips(r.name) : WORDS.showStrips(r.name)}
+            on={open === r.id}
+            onPress={() => setOpen(open === r.id ? null : r.id)}
+          />
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className={styles.screen}>
@@ -67,40 +127,34 @@ export function PlacePicker() {
       <div className={styles.search}>
         <TextField label={WORDS.searchPlaces} placeholder={WORDS.searchPlaces} icon="search" value={query} onChange={setQuery} />
       </div>
+      {edits.error('place') && (
+        <p className={cx(text.m, tryStyles.partError, styles.error)} role="alert">
+          {edits.error('place')}
+        </p>
+      )}
       {!site || !mine ? (
         <Shape kind="list" />
       ) : !look ? (
         <p className={cx(text.b, styles.none)}>{WORDS.nothingTriedOn}</p>
       ) : (
         <ul className={styles.list} aria-label={WORDS.places}>
-          {rows.map((r) => {
-            const on = r.id === chosen;
-            const pic = r.showing ? thumbFor({ look: r.showing.look }, library?.looks) : null;
-            return (
-              <li key={r.id}>
-                <AriaButton
-                  className={cx(styles.row, on && styles.chosen)}
-                  data-depth={r.depth}
-                  isDisabled={!lights.live}
-                  aria-pressed={on}
-                  onPress={() => void send('tryon.change', { item: look.item, place: { targets: [r.id], except: [] } })}
-                >
-                  <span className={styles.check}>{on && <Icon name="check" size={18} />}</span>
-                  <span className={styles.words}>
-                    <span className={cx(text.b, styles.name)}>{r.name}</span>
-                    <span className={cx(text.m, styles.rowSub)}>
-                      {r.unwired && <span className={styles.dash} aria-hidden="true" />}
-                      {placeSub(r, query.trim() !== '')}
-                    </span>
-                  </span>
-                  {pic && !r.unwired && <LookRibbon of={pic} width={40} height={22} round />}
-                </AriaButton>
-              </li>
-            );
-          })}
+          {rows.map((r) => (
+            <li key={r.id}>
+              {row(r.id, r.name, placeSub(r, query.trim() !== ''), r.depth, { r })}
+              {open === r.id && (
+                <ul className={styles.strips} aria-label={WORDS.stripsOf(r.name)}>
+                  {r.strips.map((s) => {
+                    const cond = STRIP_WORDS[s.condition];
+                    const sub = cond ? `${cond} · ${WORDS.lights(s.lights)}` : WORDS.lights(s.lights);
+                    return <li key={s.id}>{row(`run:${s.id}`, s.name, sub, r.depth + 1)}</li>;
+                  })}
+                </ul>
+              )}
+            </li>
+          ))}
         </ul>
       )}
-      {!lights.live && lights.reason && <p className={cx(text.m, styles.reason)}>{lights.reason}</p>}
+      {why && <p className={cx(text.m, styles.reason)}>{why}</p>}
     </div>
   );
 }

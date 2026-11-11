@@ -102,6 +102,8 @@ export const WORDS = {
   putOnOnly: 'Put on, and take everything else off',
   putOnOnlySays: 'Undo puts everything back.',
   waitForIt: 'Wait for the house to answer.',
+  waitForChange: 'Wait for your last change to reach Glowstack.',
+  editUnconfirmed: "We couldn't confirm that change, so the sentence shows what Glowstack has.",
   couldNotConfirm: (name: string) => `We couldn't confirm ${name} went on.`,
   checkingKept: 'Checking… Your try-on is still here.',
   didNotGoOn: (name: string) => `${name} did not go on.`,
@@ -119,7 +121,11 @@ export const WORDS = {
   places: 'Places',
   putLookOn: (name: string) => `Put ${name} on`,
   choosePlace: 'Choose a place',
-  choosePlaceSub: 'Choose a place, or tap the house',
+  choosePlaceSub: 'Choose a place from the list',
+  choosing: 'Choosing…',
+  showStrips: (place: string) => `Show the strips of ${place}`,
+  hideStrips: (place: string) => `Hide the strips of ${place}`,
+  stripsOf: (place: string) => `The strips of ${place}`,
   searchPlaces: 'Search places',
 
   /** Undo (the build's plan, P3b): the kit's quiet button, "Undo: {what}". */

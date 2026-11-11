@@ -218,3 +218,14 @@
   outline: var(--focus-width) solid var(--focus);
   outline-offset: var(--focus-offset);
 }
+
+/* The answer under a part of the sentence when its change was not done: the red line's words. */
+.partError {
+  flex-basis: 100%;
+  margin: 0;
+  padding: var(--space-6) var(--space-12);
+  border-radius: var(--radius-14);
+  border: 1px solid var(--bad-line); /* not text: the red line's edge */
+  background: linear-gradient(var(--bad-bg), var(--bad-bg)), var(--bg);
+  color: var(--t1);
+}

@@ -20,12 +20,11 @@
 
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useLink } from '../api/connection.ts';
-import { send, useUndo } from '../api/client.ts';
+import { act, useUndo } from '../api/client.ts';
 import type { HouseLook, LibraryLook } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { HouseStage } from '../app/HouseStage.tsx';
 import { Link } from '../app/Link.tsx';
-import { navigate } from '../app/router.ts';
 import { Heading } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
 import { LookRibbon, LookThumb } from '../app/Thumb.tsx';
@@ -124,15 +123,20 @@ function Over({ more }: { more?: number }) {
   return <p className={cx(text.m, styles.over)}>{more ? `on top of ${more} more` : 'on top of'}</p>;
 }
 
-/** The Dimmers button: the whole house's level, amber when a dimmer is at 0%. */
-function DimmersButton() {
+/**
+ * The dimmers' level, beside the heading: the whole house's, amber when a
+ * dimmer is at 0%. It opens nothing yet: the dimmers sheet is P4b's, so
+ * until then it is words, not a button that leads to an unbuilt screen.
+ */
+function DimmersLevel() {
   const dimmers = useTopic('dimmers');
   const house = dimmers?.house.level ?? 1;
   const anyOff = house === 0 || (dimmers?.zones ?? []).some((z) => z.level === 0);
   return (
-    <Button tone="pill" size="sm" icon="sun" trail="right" warn={anyOff} onPress={() => navigate(pathTo('dimmers'))}>
+    <p className={cx(text.m, styles.dimmers)} data-warn={anyOff || undefined}>
+      <Icon name="sun" size={18} />
       {WORDS.dimmersPill(percent(house))}
-    </Button>
+    </p>
   );
 }
 
@@ -147,7 +151,8 @@ function UndoButton() {
     setBusy(true);
     setError(null);
     setAsk(null);
-    void send('undo', {}, confirm ? { confirm: true } : {}).outcome.then((out) => {
+    // Settled: the button is busy until the state shows what the undo did.
+    void act('undo', {}, confirm ? { confirm: true } : {}).outcome.then((out) => {
       setBusy(false);
       if (out.kind === 'refused' && out.code === 'needs_confirm') setAsk({ text: out.text, fix: out.fix ?? WORDS.undoAnyway });
       else if (out.kind === 'refused' && out.code !== 'nothing_to_undo') setError(out.fix ? `${out.text} ${out.fix}` : out.text);
@@ -227,12 +232,6 @@ function Favorites({ looks, onHouse }: { looks: readonly LibraryLook[] | null | 
             {l.name}
           </Link>
         ))}
-        {row.choose && (
-          <Link to={pathTo('looks')} className={cx(text.m, styles.fv, styles.fvAll)}>
-            <Icon name="star" size={18} />
-            {WORDS.chooseFavorites}
-          </Link>
-        )}
       </div>
     </section>
   );
@@ -267,7 +266,7 @@ export function Tonight() {
           <h2 id="tonight-on" className={cx(text.cap, styles.cap)}>
             {onTheHouse(looks.length)}
           </h2>
-          <DimmersButton />
+          <DimmersLevel />
         </div>
         <ol className={cx(styles.cards)} aria-label={WORDS.topFirst}>
           {full.map((l, i) => (

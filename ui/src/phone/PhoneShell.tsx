@@ -36,6 +36,7 @@ import { cx } from '../styles/cx.ts';
 // own shapes in gray meanwhile.
 const Looks = lazy(() => import('./Looks.tsx').then((m) => ({ default: m.Looks })));
 const TryOnScreen = lazy(() => import('./TryOn.tsx').then((m) => ({ default: m.TryOnScreen })));
+const TimeRows = lazy(() => import('./TryOn.tsx').then((m) => ({ default: m.TimeRows })));
 const PlacePicker = lazy(() => import('./PlacePicker.tsx').then((m) => ({ default: m.PlacePicker })));
 
 /** parentMatch is the route a sheet sits over, with the sheet's parameters. */
@@ -81,6 +82,23 @@ export function PhoneShell({ loc }: { loc: Location }) {
         break;
       case 'sheet': {
         const under = parentMatch(m);
+        if (under?.route.name === 'try') {
+          // A sheet over the try-on (the time sheet): the try-on stays under it, with no tab bar.
+          tabs = false;
+          screen = (
+            <Suspense fallback={<Shape kind="task" />}>
+              <TryOnScreen query={{}} />
+            </Suspense>
+          );
+          sheet = (
+            <Sheet title={page.heading} onClose={close}>
+              <Suspense fallback={<Shape kind="list" />}>
+                <TimeRows />
+              </Suspense>
+            </Sheet>
+          );
+          break;
+        }
         screen = under?.route.name === 'tonight' ? <Tonight /> : under && (
           <Placeholder title={heading(under, 'phone')} shape={under.route.phoneShape} shell="phone" picture={pictureFor(under.route.phoneShape)} />
         );

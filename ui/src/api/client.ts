@@ -17,6 +17,8 @@ import { useSyncExternalStore } from 'react';
 import type { CommandArgs, Commands, Pressed, Restart, SendOptions, Sent } from './commands.ts';
 import type { Freshness } from './types.gen.ts';
 import { useMine } from './mine.ts';
+import { settled } from './settle.ts';
+import { store } from './store.ts';
 
 let cmds: Commands | null = null;
 let stampNow: () => Freshness | null = () => null;
@@ -81,10 +83,24 @@ export function send<N extends keyof CommandArgs>(name: N, args: CommandArgs[N],
   return sent;
 }
 
+/**
+ * act sends a command whose result a screen shows: its outcome is settled
+ * (api/settle.ts), so "done" means the store already holds its effect.
+ */
+export function act<N extends keyof CommandArgs>(name: N, args: CommandArgs[N], opts?: SendOptions): Sent {
+  return settled(store, send(name, args, opts));
+}
+
 /** press reads the stamp now and sends when fired: for a value held back while another is in flight (api/commands.ts, newest). */
 export function press<N extends keyof CommandArgs>(name: N, args: CommandArgs[N], opts?: SendOptions): Pressed {
   if (!cmds) throw new Error('press() before provideCommands()');
   return cmds.press(name, args, opts);
+}
+
+/** pressAct is press, its outcome settled as act's is: for a dragged value whose result the screen shows. */
+export function pressAct<N extends keyof CommandArgs>(name: N, args: CommandArgs[N], opts?: SendOptions): Pressed {
+  const p = press(name, args, opts);
+  return { id: p.id, fire: () => settled(store, p.fire()) };
 }
 
 /** UndoState is what this screen's Undo button says. */

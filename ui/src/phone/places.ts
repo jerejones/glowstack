@@ -8,7 +8,7 @@
 // matching rows flat, each with its zone in the second line. Pure, so
 // node --test runs it (places.test.ts).
 
-import type { HouseLook, Site } from '../api/types.gen.ts';
+import type { HouseLook, Site, Strip } from '../api/types.gen.ts';
 
 export interface PlaceRow {
   id: string;
@@ -22,6 +22,10 @@ export interface PlaceRow {
   zone: string | null;
   /** None of its strips can light. */
   unwired: boolean;
+  /** Why none can light: their one condition, or "mixed"; null when it can light. */
+  condition: 'not_wired' | 'repair' | 'replace' | 'mixed' | null;
+  /** Its strips, when it is made of more than one: each its own row, under it when opened. */
+  strips: { id: string; name: string; lights: number; condition: Strip['condition'] }[];
   /** The newest look on the house showing anywhere in it, or null. */
   showing: { id: string; name: string; look: string } | null;
 }
@@ -29,6 +33,21 @@ export interface PlaceRow {
 type Spans = readonly (readonly [number, number])[] | null | undefined;
 
 const overlaps = (a: Spans, b: Spans) => (a ?? []).some(([lo, hi]) => (b ?? []).some(([p, q]) => lo <= q && hi >= p));
+
+/** conditionOf says why none of a place's strips can light: their one condition, "mixed", or null when any can. */
+function conditionOf(own: readonly Pick<Strip, 'condition'>[]): PlaceRow['condition'] {
+  if (own.length === 0 || own.some((s) => s.condition === 'working')) return null;
+  const first = own[0]?.condition;
+  return own.every((s) => s.condition === first) && first !== 'working' && first !== undefined ? first : 'mixed';
+}
+
+/** The words for a place none of whose strips can light. */
+export const CONDITION_WORDS: Record<NonNullable<PlaceRow['condition']>, string> = {
+  not_wired: 'Not wired yet',
+  repair: 'Needs repair',
+  replace: 'To be replaced',
+  mixed: "Can't light yet",
+};
 
 /** placeRows lists the places of a site, as the list draws them. */
 export function placeRows(site: Pick<Site, 'places' | 'zones' | 'strips'>, looks: readonly Pick<HouseLook, 'id' | 'name' | 'look' | 'place'>[] | null | undefined, query = ''): PlaceRow[] {
@@ -50,6 +69,8 @@ export function placeRows(site: Pick<Site, 'places' | 'zones' | 'strips'>, looks
       places: zone ? places.filter((q) => q.zone === zone.id && q.id !== id && !q.everything).length : 0,
       zone: p.zone ? (zoneName.get(p.zone) ?? null) : null,
       unwired: own.length > 0 && own.every((s) => s.condition !== 'working'),
+      condition: conditionOf(own),
+      strips: own.length > 1 ? own.map((s) => ({ id: s.id, name: s.name, lights: s.lights, condition: s.condition })) : [],
       showing: top ? { id: top.id, name: top.name, look: top.look } : null,
     };
   };
@@ -72,14 +93,14 @@ export function placeRows(site: Pick<Site, 'places' | 'zones' | 'strips'>, looks
   return out.filter((r) => r.name.toLowerCase().includes(q)).map((r) => ({ ...r, depth: 0 }));
 }
 
-/** placeSub is a row's second line: "6 places · 2,410 lights", "Not wired yet · 1,180 lights", "540 lights · Tide breath". */
+/** placeSub is a row's second line: "6 places · 2,410 lights", "Not wired yet · 1,180 lights", "Needs repair · 300 lights", "540 lights · Tide breath". */
 export function placeSub(r: PlaceRow, flat: boolean): string {
   const lights = `${r.lights.toLocaleString('en-US')} ${r.lights === 1 ? 'light' : 'lights'}`;
   const parts: string[] = [];
   if (flat && r.zone && r.depth === 0 && r.places === 0) parts.push(r.zone);
-  if (r.unwired) parts.push('Not wired yet');
+  if (r.condition) parts.push(CONDITION_WORDS[r.condition]);
   if (r.places > 0) parts.push(`${r.places} places`);
   parts.push(lights);
-  if (r.showing && !r.unwired) parts.push(r.showing.name);
+  if (r.showing && !r.condition) parts.push(r.showing.name);
   return parts.join(' · ');
 }

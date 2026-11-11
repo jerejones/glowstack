@@ -94,6 +94,8 @@ Object.defineProperty(window, 'glowstack', {
     /** The frames this screen asked for: null for none. */
     frames: () => feed.asked(),
     restart: () => restart(),
+    /** This screen's private topic as the store holds it (its try-on), read only. */
+    mine: () => store.getSnapshot().topics.mine ?? null,
     /** The ids of the looks on the house, sorted. */
     looksOn: () => (store.getSnapshot().topics.house?.looks ?? []).map((l) => l.id).sort(),
     send: <N extends keyof CommandArgs>(name: N, args: CommandArgs[N], opts?: SendOptions) => {
