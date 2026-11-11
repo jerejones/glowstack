@@ -1,0 +1,98 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* The disc: the dots on the canvas, a hairline round them, and a soft glow
+ * of every hue (the mockup's halo). --x and --y place the thumb, as a
+ * fraction of the radius from the center; --c is the chosen color. */
+.disc {
+  --thumb: 34px;
+  position: relative;
+  flex: none;
+  width: min(var(--size), 100%);
+  aspect-ratio: 1;
+  margin-inline: auto;
+  border-radius: var(--radius-pill);
+  background: var(--trough);
+  box-shadow:
+    0 0 0 1px var(--track), /* not text: the disc's edge, 3 to 1 */
+    0 0 36px -10px var(--real-glow); /* not text: the glow of the lights */
+  touch-action: none;
+  cursor: crosshair;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.dots {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-pill);
+}
+
+/* The thumb: the chosen color in an ivory ring, lifted off the dots. Its
+ * box is the 44 px a finger needs; what is drawn is --thumb across, and
+ * the focus ring sits 3 px outside the drawn circle. */
+.thumb {
+  position: absolute;
+  left: calc(50% + var(--x) * (50% - var(--thumb) / 2));
+  top: calc(50% + var(--y) * (50% - var(--thumb) / 2));
+  width: var(--thumb);
+  height: var(--thumb);
+  translate: -50% -50%;
+  border-radius: var(--radius-pill);
+  background: var(--c);
+  box-shadow:
+    0 0 0 3px var(--real),
+    0 0 0 5px var(--knob-ring),
+    0 2px 8px var(--shadow); /* not text: the thumb's ring and shadow */
+  outline: none;
+  cursor: grab;
+}
+
+/* The 44 px a finger needs, around the drawn thumb. */
+.thumb::before {
+  content: '';
+  position: absolute;
+  inset: calc((var(--thumb) - var(--hit-phone)) / 2);
+  border-radius: var(--radius-pill);
+}
+
+.thumb[data-dragging],
+.thumb[data-demo='pressed'] {
+  cursor: grabbing;
+  scale: 1.08;
+}
+
+.disc:hover .thumb,
+.thumb[data-demo='hover'] {
+  box-shadow:
+    0 0 0 3px var(--real-hover),
+    0 0 0 5px var(--knob-ring),
+    0 2px 8px var(--shadow); /* not text: the thumb's ring and shadow, a tone up */
+}
+
+/* Keyboard focus: the warm ring, 3 px outside the thumb's ivory ring. */
+.thumb:focus-visible,
+.thumb[data-demo='focus'] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: calc(var(--focus-offset) + 5px);
+}
+
+/* Disabled or last known: gray dots (drawn so), no glow, a flat thumb. */
+.off {
+  box-shadow: 0 0 0 1px var(--dis-edge); /* not text: the disc's edge, quiet */
+  cursor: default;
+}
+
+.off .thumb {
+  background: var(--dis-chosen-fill);
+  box-shadow: inset 0 0 0 1.5px var(--edge); /* not text: the flat thumb's edge */
+  cursor: default;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thumb[data-dragging] {
+    scale: none;
+  }
+}
