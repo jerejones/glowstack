@@ -85,41 +85,26 @@ func (u *ui) conflict(s *session, v *undoView, house []stack.Layer) *Conflict {
 
 // tryOnTopic is the mine topic's try-on.
 func (u *ui) tryOnTopic(s *session, t *tryOn, house []stack.Layer) *TryOn {
-	looks := t.looks(house, tryBy(s))
+	// One whole value, never changed once made: read without a lock.
+	st := u.view(t, house)
 	v := u.app.Current()
 	site := u.gens.get(u.app).site
 	out := &TryOn{Looks: []TryOnLook{}, Dark: []RaisedDimmer{}, Also: []LookRef{}, Over: []LookRef{}}
-	t.mu.Lock()
-	items := slices.Clone(t.items)
-	t.mu.Unlock()
-	byKey := map[string]tryLook{}
-	for _, l := range looks {
-		byKey[l.key] = l
-	}
-	for _, it := range items {
-		tl := TryOnLook{Item: it.key, Edit: it.edit, Gone: it.gone, Settings: map[string]any{}}
+	for _, it := range st.items {
+		l := it.layer
+		f := u.lookFacts(v, site, l)
+		tl := TryOnLook{Item: it.key, Edit: it.edit, Gone: it.gone, Name: u.app.LookName(l), Look: l.Preset,
+			Pattern: f.pattern, Place: f.where, Brightness: f.brightness, Settings: map[string]any{}}
+		if l.Params != nil {
+			tl.Settings = l.Params
+		}
 		if it.life != nil {
 			life := *it.life
 			tl.Lifetime = &life
 		}
-		l, ok := byKey[it.key]
-		if !ok {
-			// A change to a look that left the house: named as it was last
-			// tried.
-			if was, ok := t.stack.Get(it.key); ok {
-				tl.Name, tl.Look, tl.Pattern = u.app.LookName(was), was.Preset, was.Effect
-			}
-			out.Looks = append(out.Looks, tl)
-			continue
-		}
-		f := u.lookFacts(v, site, l.layer)
-		tl.Name, tl.Look, tl.Pattern, tl.Place, tl.Brightness = u.app.LookName(l.layer), l.layer.Preset, f.pattern, f.where, f.brightness
-		if l.layer.Params != nil {
-			tl.Settings = l.layer.Params
-		}
 		out.Looks = append(out.Looks, tl)
 	}
-	lights, edits, _, ok := u.tryOnLights(s, house)
+	lights, edits, _, ok := u.tryOnLights(st)
 	if ok {
 		r := u.raiseFor(liveView{u.app}, lights, edits...)
 		for _, ch := range r.changes {

@@ -70,16 +70,15 @@ func TestLateLibraryAndTryOnChangesAreRefused(t *testing.T) {
 	late := func() { u.clock.skew.Add(commandMaxAge.Milliseconds() + 100) }
 	back := func() { u.clock.skew.Store(0) }
 
-	// The last read of presets.saved.yaml is the write's own.
-	for n := 1; n <= 3; n++ {
+	// A rename reads presets.saved.yaml twice before it writes: the
+	// command's own look at the entry, and the write's, under the
+	// library's lock (the reload after the write reads it a third time).
+	for n := 1; n <= 2; n++ {
 		store.arm(config.SavedPresetsFileName, n, late)
 		a := sc.do("looks.rename", "", map[string]any{"look": "glitter", "name": "Late name"})
 		back()
 		if p, _ := r.a.Current().Config.Preset("glitter"); p.Name != "Glitter" {
 			t.Fatalf("a rename held at read %d went through (%d %s)", n, a.status, a.raw)
-		}
-		if a.status == 200 {
-			continue // n reads past the ones it makes: nothing was held
 		}
 		a.refused(t, "stale")
 	}
@@ -96,9 +95,8 @@ func TestLateLibraryAndTryOnChangesAreRefused(t *testing.T) {
 }
 
 // tryLooks is the screen's try-on as it stands.
-func (sc *screen) tryLooks(u *ui) []tryLook {
-	s := u.sessions.get(sc.session.Session)
-	return s.try.Load().looks(u.app.Stack.List(), tryBy(s))
+func (sc *screen) tryLooks(u *ui) []tryItem {
+	return u.sessions.get(sc.session.Session).try.Load().load().items
 }
 
 // R3. A frame being drawn when the try-on is cleared never comes back

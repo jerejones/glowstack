@@ -45,8 +45,11 @@ type tryFeeds struct {
 	// wants are the screens watching their own frames, with the socket
 	// that asked and when.
 	wants map[*session]tryWant
-	// drawing are the screens whose try-on is drawn now.
-	drawing map[*session]context.CancelFunc
+	// drawing are the screens whose try-on is drawn now, each by its
+	// drawer. Only the drawer that is there may publish its screen's
+	// stream (publish), so one stopped mid-frame can't bring its frame
+	// back after the stream was dropped.
+	drawing map[*session]*tryDraw
 	// waiting are the screens that want their own frames and have a
 	// try-on but no place.
 	waiting map[*session]bool
@@ -61,7 +64,7 @@ type tryWant struct {
 }
 
 func newTryFeeds(u *ui) *tryFeeds {
-	return &tryFeeds{u: u, wants: map[*session]tryWant{}, drawing: map[*session]context.CancelFunc{},
+	return &tryFeeds{u: u, wants: map[*session]tryWant{}, drawing: map[*session]*tryDraw{},
 		waiting: map[*session]bool{}, ctx: context.Background()}
 }
 
@@ -109,9 +112,9 @@ func (f *tryFeeds) assign() {
 		}
 		keep[s] = true
 	}
-	for s, stop := range f.drawing {
+	for s, d := range f.drawing {
 		if !keep[s] {
-			stop()
+			d.stop()
 			delete(f.drawing, s)
 			f.u.feed.frames.Drop(tryStream(s))
 			told = append(told, s)
@@ -120,8 +123,9 @@ func (f *tryFeeds) assign() {
 	for s := range keep {
 		if _, on := f.drawing[s]; !on {
 			ctx, stop := context.WithCancel(f.ctx)
-			f.drawing[s] = stop
 			d := newTryDraw(f.u, s)
+			d.stop = stop
+			f.drawing[s] = d
 			go d.run(ctx)
 			told = append(told, s)
 		}
@@ -168,16 +172,31 @@ func (f *tryFeeds) drawn() int {
 func (f *tryFeeds) stopAll() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	for s, stop := range f.drawing {
-		stop()
+	for s, d := range f.drawing {
+		d.stop()
 		delete(f.drawing, s)
 	}
+}
+
+// publish makes fr the newest frame of d's screen, if d is still the one
+// drawing it. It is checked and published under the lock that stops a
+// drawer and drops its stream, so a drawer stopped while its frame was
+// drawn publishes nothing.
+func (f *tryFeeds) publish(d *tryDraw, fr *frames.Frame) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.drawing[d.s] != d {
+		return false
+	}
+	f.u.feed.frames.Publish(tryStream(d.s), fr)
+	return true
 }
 
 // tryDraw draws one screen's try-on.
 type tryDraw struct {
 	u    *ui
 	s    *session
+	stop context.CancelFunc
 	gen  uint64
 	eng  *engine.Engine
 	comp *render.Compositor
@@ -201,7 +220,9 @@ func (d *tryDraw) run(ctx context.Context) {
 			if hook := drawn.Load(); hook != nil {
 				(*hook)()
 			}
-			d.u.feed.frames.Publish(tryStream(d.s), fr)
+			if !d.u.tries.publish(d, fr) {
+				return
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -250,13 +271,16 @@ func (d *tryDraw) frame() *frames.Frame {
 // ids may clash and the engine caches by id. false when it has no look.
 func tryActive(u *ui, s *session, t *tryOn, now time.Time, dst []stack.Active) ([]stack.Active, bool) {
 	house := u.app.Stack.List()
-	looks := t.looks(house, tryBy(s))
+	looks := u.view(t, house).items
 	if len(looks) == 0 {
 		return dst, false
 	}
 	edits := map[string]stack.Layer{}
 	for i := len(looks) - 1; i >= 0; i-- {
 		l := looks[i]
+		if l.gone {
+			continue
+		}
 		if l.edit != "" {
 			edits[l.edit] = l.layer
 			continue

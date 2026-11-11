@@ -59,10 +59,11 @@ func benchTryOns(b *testing.B, a *app.App, n int) []*tryDraw {
 		s := u.sessions.create("phone", "")
 		tr := u.tryOnOf(s)
 		key := "t" + strconv.Itoa(i+1)
-		if _, err := tr.stack.Push(s.by(), stack.Layer{ID: key, Target: "everything", Preset: "lanterns-past-the-far-cart-gate"}); err != nil {
+		l, err := u.layerFor(tr, stack.Layer{ID: key, Target: "everything", Preset: "lanterns-past-the-far-cart-gate", Seed: 1, Created: a.Clock.Now()})
+		if err != nil {
 			b.Fatal(err)
 		}
-		tr.items = append(tr.items, &tryItem{key: key, set: map[string]bool{}})
+		tr.state.Store(&tryState{items: []tryItem{{key: key, layer: l, set: map[string]bool{}}}, next: 1})
 		draws = append(draws, newTryDraw(u, s))
 	}
 	return draws
