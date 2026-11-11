@@ -5,16 +5,17 @@
 package calibrate
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
@@ -29,6 +30,9 @@ type Error struct {
 	Status  int
 	Message string
 	Details []string // config errors, file:line
+	// Code names the refusal for the UI API ("no_target", "pass_pending",
+	// "needs_confirm", …); "" for the old API's plain errors.
+	Code string
 }
 
 func (e *Error) Error() string { return e.Message }
@@ -53,51 +57,195 @@ func conflictf(format string, args ...any) error {
 	return &Error{Status: StatusConflict, Message: fmt.Sprintf(format, args...)}
 }
 
+// refused is a conflict with a code the UI API passes on.
+func refused(code, format string, args ...any) error {
+	return &Error{Status: StatusConflict, Code: code, Message: fmt.Sprintf(format, args...)}
+}
+
 // Sender is implemented by an output sink that knows which controllers it
 // sends to (wire.Outputs: the --output selection).
 type Sender interface {
 	Sends(controller string) bool
 }
 
-// Manager runs calibration sessions for an App. There is one session per
-// Glowstack, shared by every client (a phone outside and a laptop inside
-// see the same one). Its methods are safe for concurrent use.
+// Lease is how long a session keeps lighting after its last touch on any
+// screen (decision E6.2). Then it goes back to idle by itself.
+const Lease = 10 * time.Minute
+
+// flashFor is how long the lights flash after a point is saved (O8).
+const flashFor = 400 * time.Millisecond
+
+// Manager runs the calibration session for an App. There is one session
+// per Glowstack, shared by every client (a phone outside and a laptop
+// inside see the same one). Its methods are safe for concurrent use.
+//
+// A session is idle or lighting (decision E6.2). Idle, it may hold a
+// target (it is "aimed") and lights nothing. Start lights it; Stop, End
+// and the lease (ten minutes after the last touch) take it back to idle.
 type Manager struct {
 	app *app.App
+	now func() time.Time
 
-	mu      sync.Mutex
-	active  bool
-	target  *Target
-	plan    *plan
-	side    int
-	layers  []string // ids of our layers on the stack, top first
-	seq     int
-	view    app.View // config generation the plan was resolved against
-	message string   // what the last action did
+	mu       sync.Mutex
+	lighting bool
+	target   *Target
+	plan     *plan
+	side     int
+	layers   []string // ids of our layers on the stack, top first
+	seq      int
+	view     app.View // config generation the plan was resolved against
+	message  string   // what the last action did
 	// previous is the target the last Confirm recorded, so a point that was
 	// just confirmed in the wrong place can be reopened and corrected.
 	previous *Target
 	checks   []string // density warnings the last change brought in
 
-	reloaded atomic.Bool
+	touched time.Time // the last touch, on any screen
+	// wide is set while the old API drives the session: a run end may go
+	// anywhere on its controller, as glowctl always allowed, to extend a
+	// run the config made too short. The UI API's ends stop at the
+	// config's last light.
+	wide bool
+	// origin is where the current target was opened from ("walk", "corner"
+	// or "progress"), and back the corner an end was opened from: after
+	// the end, the session returns there (E6, "where an end returns to").
+	origin string
+	back   *Target
+	pass   *pass
+	photo  *photoScope
+	flash  *flashSpec
+	walk   walkState
+	steps  []*step
+	done   *Done
+	cache  cache
+
+	lmu       sync.Mutex // guards listeners; never held with mu wanted
+	listeners []func()
+	reloaded  atomic.Bool
 }
 
-// New returns the App's calibration manager. The calibration effect must
-// be registered in the App's effects (see Register).
+var managers sync.Map // *app.App → *Manager
+
+// For returns the App's calibration manager, making it on first use: the
+// old API (Mount) and the UI API share it, so both see one session.
+func For(a *app.App) *Manager {
+	if m, ok := managers.Load(a); ok {
+		return m.(*Manager)
+	}
+	m, _ := managers.LoadOrStore(a, New(a))
+	return m.(*Manager)
+}
+
+// New returns a calibration manager for a. The calibration effect must
+// be registered in the App's effects (see Register). Use For to share one.
 func New(a *app.App) *Manager {
-	m := &Manager{app: a}
+	m := &Manager{app: a, now: time.Now}
 	m.view = a.Current()
-	a.OnReload(func() { m.reloaded.Store(true) })
+	a.OnReload(func() { m.reloaded.Store(true); m.changed() })
 	return m
+}
+
+// SetClock replaces the session's clock (tests).
+func (m *Manager) SetClock(now func() time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.now = now
+}
+
+// OnChange calls fn after anything the session reports may have changed.
+// fn must not call back into the Manager synchronously.
+func (m *Manager) OnChange(fn func()) {
+	m.lmu.Lock()
+	defer m.lmu.Unlock()
+	m.listeners = append(m.listeners, fn)
+}
+
+func (m *Manager) changed() {
+	m.lmu.Lock()
+	fns := slices.Clone(m.listeners)
+	m.lmu.Unlock()
+	for _, fn := range fns {
+		fn()
+	}
+}
+
+// Call is who asks and when it must be done by. Check, when set, is
+// called once, just before the session changes anything; an error from
+// it refuses the call with nothing changed (the UI API's deadline). With
+// Practice, nothing is written: a confirm says what it would save.
+type Call struct {
+	By       journal.By
+	Check    func() error
+	Practice bool
+	// legacy marks the old API: a confirm stays on its target unless it
+	// asks for the next.
+	legacy bool
+}
+
+// Op is the session as one caller uses it.
+type Op struct {
+	m *Manager
+	c Call
+}
+
+// As returns the session for caller c.
+func (m *Manager) As(c Call) Op { return Op{m, c} }
+
+// api is how the old API's methods on Manager are recorded.
+var api = Call{By: journal.API, legacy: true}
+
+// do runs fn with the session locked, then keeps the lights in step and
+// tells the listeners. A call that succeeds is a touch.
+func (o Op) do(fn func() error) (State, error) {
+	m := o.m
+	m.mu.Lock()
+	m.wide = o.c.legacy
+	m.refresh()
+	err := fn()
+	if err == nil {
+		m.touched = m.now()
+	}
+	serr := m.sync()
+	st := m.state()
+	m.mu.Unlock()
+	m.changed()
+	if err != nil {
+		return State{}, err
+	}
+	return st, serr
+}
+
+// origin is where a target the caller picks counts as opened from: the
+// old API's targets have none, so a confirm stays on them.
+func (o Op) origin(from string) string {
+	if o.c.legacy {
+		return ""
+	}
+	return from
+}
+
+// check is the caller's deadline, asked just before the first change.
+func (o Op) check() error {
+	if o.c.Check != nil {
+		return o.c.Check()
+	}
+	return nil
 }
 
 // State is a session as the API reports it.
 type State struct {
-	Active  bool     `json:"active"`
-	Target  *Target  `json:"target,omitempty"`
-	Label   string   `json:"label,omitempty"`
-	Cursors []Cursor `json:"cursors,omitempty"`
-	Side    int      `json:"side"`
+	// Active is true while the session is lighting (kept for glowctl;
+	// Lighting says the same).
+	Active   bool `json:"active"`
+	Lighting bool `json:"lighting"`
+	// StopsAt is when the session goes back to idle by itself if nothing
+	// touches it, and StopsIn the seconds left when this was read.
+	StopsAt *time.Time `json:"stops_at,omitempty"`
+	StopsIn float64    `json:"stops_in,omitempty"`
+	Target  *Target    `json:"target,omitempty"`
+	Label   string     `json:"label,omitempty"`
+	Cursors []Cursor   `json:"cursors,omitempty"`
+	Side    int        `json:"side"`
 	// Length is a gap's current length in meters.
 	Length *float64 `json:"length,omitempty"`
 	// Layers are the calibration layers on the stack, top first.
@@ -120,12 +268,51 @@ type State struct {
 	Anchors  int    `json:"anchors"`  // anchors in all
 	// File is anchors.yaml in the data folder ("" without one).
 	File string `json:"file,omitempty"`
+
+	// Added by E6, for the screens.
+
+	// Strip is the strip under the ruler, numbered for the screens.
+	Strip *StripInfo `json:"strip,omitempty"`
+	// Gap is the gap being measured: its two points as the config names
+	// them, and what to measure between.
+	Gap *GapInfo `json:"gap,omitempty"`
+	// Origin is where the target was opened from: "walk", "corner" or
+	// "progress"; Return the corner an end goes back to.
+	Origin string  `json:"origin,omitempty"`
+	Return *Target `json:"return,omitempty"`
+	// Walk is what is left to measure, in walking order, first the next;
+	// Left what was skipped twice or left for now.
+	Walk []WalkStep `json:"walk"`
+	Left []WalkStep `json:"left"`
+	// Strips is progress by strip; Gaps every gap with where its length
+	// comes from.
+	Strips []StripProgress `json:"strips"`
+	Gaps   []GapProgress   `json:"gaps"`
+	// Pass is a "measure all again" in progress.
+	Pass *PassState `json:"pass,omitempty"`
+	// Photo is wall photo mode, while it is on.
+	Photo *PhotoState `json:"photo,omitempty"`
+	// Done is what the session last did, and Undo what its Undo would
+	// take back now ("" for nothing).
+	Done *Done  `json:"done,omitempty"`
+	Undo string `json:"undo,omitempty"`
 }
 
 // ControllerState says whether a controller the target lights gets frames.
 type ControllerState struct {
 	ID      string `json:"id"`
 	Sending *bool  `json:"sending,omitempty"`
+}
+
+// Done is the line a screen shows after a step: what was done, by whom,
+// and when.
+type Done struct {
+	Text string    `json:"text"`
+	By   string    `json:"by"`
+	At   time.Time `json:"at"`
+	// Saved is set when the step wrote a measurement; a pending
+	// confirmation inside a pass is not saved, and gets no flash.
+	Saved bool `json:"saved"`
 }
 
 // State returns the session's state.
@@ -139,7 +326,18 @@ func (m *Manager) State() State {
 func (m *Manager) state() State {
 	m.refresh()
 	v := m.view
-	st := State{Active: m.active, Side: m.side, Layers: slices.Clone(m.layers), Message: m.message, Checks: slices.Clone(m.checks)}
+	now := m.now()
+	st := State{Active: m.lighting, Lighting: m.lighting, Side: m.side, Layers: slices.Clone(m.layers), Message: m.message,
+		Checks: slices.Clone(m.checks), Origin: m.origin}
+	if m.lighting {
+		at := m.touched.Add(Lease)
+		st.StopsAt = &at
+		st.StopsIn = max(0, at.Sub(now).Seconds())
+	}
+	if m.back != nil {
+		b := *m.back
+		st.Return = &b
+	}
 	if m.target != nil && m.plan != nil {
 		t := *m.target
 		st.Target, st.Label = &t, t.String()
@@ -147,22 +345,26 @@ func (m *Manager) state() State {
 		if t.Kind == KindGap {
 			length := m.plan.length
 			st.Length = &length
+			st.Gap = m.gapInfo(t)
 		}
-		sender, _ := m.app.Sink().(Sender)
-		var off []string
-		for _, id := range controllersOf(v.Layout, layers(v.Layout, t, m.plan.cursors, m.side)) {
-			cs := ControllerState{ID: id}
-			if sender != nil {
-				on := sender.Sends(id)
-				cs.Sending = &on
-				if !on {
-					off = append(off, id)
+		st.Strip = m.stripInfo()
+		if m.lighting {
+			sender, _ := m.app.Sink().(Sender)
+			var off []string
+			for _, id := range controllersOf(v.Layout, m.specs()) {
+				cs := ControllerState{ID: id}
+				if sender != nil {
+					on := sender.Sends(id)
+					cs.Sending = &on
+					if !on {
+						off = append(off, id)
+					}
 				}
+				st.Controllers = append(st.Controllers, cs)
 			}
-			st.Controllers = append(st.Controllers, cs)
-		}
-		if len(off) > 0 {
-			st.Warning = fmt.Sprintf("not sending to %v (--output), so the lights there won't show calibration; the map still does", off)
+			if len(off) > 0 {
+				st.Warning = fmt.Sprintf("not sending to %v (--output), so the lights there won't show calibration; the map still does", off)
+			}
 		}
 	}
 	if m.previous != nil {
@@ -181,65 +383,111 @@ func (m *Manager) state() State {
 	if v.Config.DataDir != "" {
 		st.File = filepath.Join(v.Config.DataDir, config.AnchorsFileName)
 	}
+	st.Walk, st.Left = m.walkSteps()
+	st.Strips = m.stripProgress()
+	st.Gaps = m.gapProgress()
+	st.Pass = m.passState()
+	st.Photo = m.photoState()
+	if m.done != nil {
+		d := *m.done
+		st.Done = &d
+	}
+	if s := m.lastStep(); s != nil {
+		st.Undo = s.undoText
+	}
 	return st
 }
 
-// synced syncs the layers and returns the state after.
-func (m *Manager) synced() (State, error) {
-	err := m.sync()
-	return m.state(), err
-}
-
-// Start starts a session at target t, or with t nil at the first
-// unmeasured anchor (if any).
-func (m *Manager) Start(t *Target) (State, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.refresh()
-	if t == nil && m.active && m.target != nil {
-		return m.state(), nil
-	}
-	if t == nil {
-		if next, ok := m.nextAnchor(1); ok {
-			t = &next
+// Start lights the session: at target t, or with t nil at the target it
+// is aimed at, or else at the first step of the walk. It is the one call
+// that turns anything on.
+func (o Op) Start(t *Target) (State, error) {
+	m := o.m
+	return o.do(func() error {
+		if t == nil && m.target == nil {
+			if next, ok := m.firstWalk(); ok {
+				t = &next
+			}
 		}
-	}
-	if t != nil {
-		if err := m.selectLocked(*t); err != nil {
-			return State{}, err
+		if t != nil && (m.target == nil || !sameTarget(*t, *m.target)) {
+			if err := m.passAllows(*t); err != nil {
+				return err
+			}
+			p, err := m.resolveTarget(*t)
+			if err != nil {
+				return err
+			}
+			if err := o.check(); err != nil {
+				return err
+			}
+			m.setTarget(*t, p, o.origin("walk"))
+		} else if err := o.check(); err != nil {
+			return err
 		}
-	}
-	m.active = true
-	if t == nil {
+		m.lighting = true
 		m.checks = nil
-		m.message = "started; pick something to calibrate"
-	} else {
-		m.message = "calibrating " + t.String()
-	}
-	return m.synced()
+		if m.target == nil {
+			m.message = "started; pick something to calibrate"
+		} else {
+			m.message = "calibrating " + m.target.String()
+		}
+		return nil
+	})
 }
 
-// Select calibrates target t (starting a session if needed).
-func (m *Manager) Select(t Target) (State, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.refresh()
-	if err := m.selectLocked(t); err != nil {
-		return State{}, err
-	}
-	m.active = true
-	m.checks = nil
-	m.message = "calibrating " + t.String()
-	return m.synced()
+// AimOptions are optional for Aim.
+type AimOptions struct {
+	// From is where the screen opened it: "walk", "corner" (an end opened
+	// from the corner the session is on) or "progress".
+	From string `json:"from,omitempty"`
+	// IfIdle aims only an idle session: a screen that joins a session
+	// that is lighting never picks a new target.
+	IfIdle bool `json:"if_idle,omitempty"`
 }
 
-func (m *Manager) selectLocked(t Target) error {
-	v := m.app.Current()
-	p, err := resolve(v.Layout, v.Config, t)
-	if err != nil {
-		return err
-	}
-	m.target, m.plan, m.view = &t, p, v
+// Aim makes t the session's target without lighting anything. While the
+// session is lighting, the ruler moves to it.
+func (o Op) Aim(t Target, opts AimOptions) (State, error) {
+	m := o.m
+	return o.do(func() error {
+		if opts.IfIdle && m.lighting {
+			m.message = "already calibrating " + m.targetLabel() + "; kept it"
+			return nil
+		}
+		if err := m.passAllows(t); err != nil {
+			return err
+		}
+		p, err := m.resolveTarget(t)
+		if err != nil {
+			return err
+		}
+		if err := o.check(); err != nil {
+			return err
+		}
+		var back *Target
+		if t.Kind == KindEnd && opts.From == "corner" && m.target != nil && m.target.Kind == KindAnchor {
+			b := *m.target
+			back = &b
+		}
+		from := opts.From
+		if from == "" {
+			from = "walk"
+		}
+		if m.pass != nil {
+			from = "pass"
+		}
+		m.setTarget(t, p, from)
+		m.back = back
+		m.checks = nil
+		m.message = "aimed at " + t.String()
+		return nil
+	})
+}
+
+// setTarget makes t, resolved as p, the target.
+func (m *Manager) setTarget(t Target, p *plan, origin string) {
+	m.target, m.plan, m.view = &t, p, m.app.Current()
+	m.origin, m.back = origin, nil
 	m.side = 0
 	for i, c := range p.cursors {
 		if !c.Fixed {
@@ -247,26 +495,105 @@ func (m *Manager) selectLocked(t Target) error {
 			break
 		}
 	}
-	return nil
+	m.flash = nil
+}
+
+// Stop takes the session back to idle at once (the X): the calibration
+// layers come off and the strips show what their looks and the dimmers
+// give. The target is kept, aimed; a pass in progress is dropped, keeping
+// every old measurement.
+func (o Op) Stop() (State, error) {
+	m := o.m
+	return o.do(func() error {
+		if err := o.check(); err != nil {
+			return err
+		}
+		m.idle()
+		m.endPass()
+		m.message = "stopped; nothing is lit"
+		return nil
+	})
+}
+
+// Touch is "Keep going": it starts the lease again.
+func (o Op) Touch() (State, error) {
+	return o.do(func() error { return o.check() })
+}
+
+// idle stops lighting. The layers come off at the next sync.
+func (m *Manager) idle() {
+	m.lighting = false
+	m.photo = nil
+	m.flash = nil
+}
+
+// targetLabel is the target as a sentence, or "nothing".
+func (m *Manager) targetLabel() string {
+	if m.target == nil {
+		return "nothing"
+	}
+	return m.target.String()
+}
+
+// Select calibrates target t (starting a session if needed).
+func (o Op) Select(t Target) (State, error) {
+	m := o.m
+	return o.do(func() error {
+		if err := m.passAllows(t); err != nil {
+			return err
+		}
+		p, err := m.resolveTarget(t)
+		if err != nil {
+			return err
+		}
+		if err := o.check(); err != nil {
+			return err
+		}
+		m.setTarget(t, p, o.origin("walk"))
+		m.lighting = true
+		m.checks = nil
+		m.message = "calibrating " + t.String()
+		return nil
+	})
+}
+
+// resolveTarget checks t against the layout as it is now.
+func (m *Manager) resolveTarget(t Target) (*plan, error) {
+	v := m.app.Current()
+	p, err := resolve(v.Layout, v.Config, t)
+	if err != nil {
+		return nil, err
+	}
+	m.view = v
+	m.bound(t, p)
+	return p, nil
 }
 
 // Next moves to the next unmeasured anchor in run order (dir -1: the
 // previous one), wrapping around.
-func (m *Manager) Next(dir int) (State, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.refresh()
-	t, ok := m.nextAnchor(dir)
-	if !ok {
-		return State{}, conflictf("every anchor is measured")
-	}
-	if err := m.selectLocked(t); err != nil {
-		return State{}, err
-	}
-	m.active = true
-	m.checks = nil
-	m.message = "calibrating " + t.String()
-	return m.synced()
+func (o Op) Next(dir int) (State, error) {
+	m := o.m
+	return o.do(func() error {
+		t, ok := m.nextAnchor(dir)
+		if !ok {
+			return conflictf("every anchor is measured")
+		}
+		if err := m.passAllows(t); err != nil {
+			return err
+		}
+		p, err := m.resolveTarget(t)
+		if err != nil {
+			return err
+		}
+		if err := o.check(); err != nil {
+			return err
+		}
+		m.setTarget(t, p, o.origin("walk"))
+		m.lighting = true
+		m.checks = nil
+		m.message = "calibrating " + t.String()
+		return nil
+	})
 }
 
 // nextAnchor finds the next unmeasured anchor after the current target.
@@ -306,14 +633,20 @@ func (m *Manager) nextAnchor(dir int) (Target, bool) {
 }
 
 // Nudge moves cursor side (-1: the active one) by delta pixels along the
-// run (positive: towards the run's end).
-func (m *Manager) Nudge(side, delta int) (State, error) {
-	return m.move(side, func(c *Cursor) int { return c.Index + delta*m.step(c) })
+// run (positive: towards the run's end). It goes as far as it can.
+func (o Op) Nudge(side, delta int) (State, error) {
+	return o.move(side, func(m *Manager, c *Cursor) int { return c.Index + delta*m.step(c) })
 }
 
 // Set puts cursor side (-1: the active one) at controller index index.
-func (m *Manager) Set(side, index int) (State, error) {
-	return m.move(side, func(*Cursor) int { return index })
+func (o Op) Set(side, index int) (State, error) {
+	return o.move(side, func(*Manager, *Cursor) int { return index })
+}
+
+// SetLight puts the active cursor on light n of its strip, counted from 1
+// where its data comes in.
+func (o Op) SetLight(n int) (State, error) {
+	return o.move(-1, func(m *Manager, c *Cursor) int { return c.Index - c.Light + n })
 }
 
 // step is +1 if the cursor's run counts up (or it isn't on a run).
@@ -327,33 +660,39 @@ func (m *Manager) step(c *Cursor) int {
 	return 1
 }
 
-func (m *Manager) move(side int, to func(*Cursor) int) (State, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.refresh()
-	c, err := m.cursor(side)
-	if err != nil {
-		return State{}, err
-	}
-	if c.Fixed {
-		return State{}, conflictf("%s can't be moved here: it's a run end or has no pixel; calibrate the run's end instead", c.Label)
-	}
-	idx := max(c.Min, min(c.Max, to(c)))
-	c.Index, c.Moved = idx, idx != c.Estimate
-	if m.target.Kind == KindDead && m.plan.cursors[0].Index > m.plan.cursors[1].Index {
-		// Keep from ≤ to; the cursor being moved stays active.
-		m.plan.cursors[0], m.plan.cursors[1] = m.plan.cursors[1], m.plan.cursors[0]
-		m.plan.cursors[0].Label, m.plan.cursors[1].Label = "from", "to"
-		m.side = 1 - m.side
-	}
-	m.message = fmt.Sprintf("%s at %s:%d (%+d from the layout's %d)", c.Label, c.Controller, idx, (idx-c.Estimate)*m.step(c), c.Estimate)
-	return m.synced()
+func (o Op) move(side int, to func(*Manager, *Cursor) int) (State, error) {
+	m := o.m
+	return o.do(func() error {
+		c, err := m.cursor(side)
+		if err != nil {
+			return err
+		}
+		if c.Fixed {
+			return conflictf("%s can't be moved here: it's a run end or has no pixel; calibrate the run's end instead", c.Label)
+		}
+		if err := o.check(); err != nil {
+			return err
+		}
+		idx := max(c.Min, min(c.Max, to(m, c)))
+		c.Index, c.Moved = idx, idx != c.Estimate
+		c.Light = lightOf(m.view.Layout, c.Run, idx)
+		c.Dead = deadAt(m.view.Layout, c.Controller, idx)
+		if m.target.Kind == KindDead && m.plan.cursors[0].Index > m.plan.cursors[1].Index {
+			// Keep from ≤ to; the cursor being moved stays active.
+			m.plan.cursors[0], m.plan.cursors[1] = m.plan.cursors[1], m.plan.cursors[0]
+			m.plan.cursors[0].Label, m.plan.cursors[1].Label = "from", "to"
+			m.side = 1 - m.side
+		}
+		m.message = fmt.Sprintf("%s at %s:%d (%+d from the layout's %d)", c.Label, c.Controller, idx, (idx-c.Estimate)*m.step(c), c.Estimate)
+		m.flash = nil
+		return nil
+	})
 }
 
 // cursor returns cursor side (-1: the active one), making it active.
 func (m *Manager) cursor(side int) (*Cursor, error) {
-	if !m.active || m.target == nil {
-		return nil, conflictf("no calibration target; start a session and pick one")
+	if m.target == nil {
+		return nil, refused("no_target", "no calibration target; start a session and pick one")
 	}
 	if len(m.plan.cursors) == 0 {
 		return nil, conflictf("%s has nothing to move", m.target)
@@ -369,14 +708,12 @@ func (m *Manager) cursor(side int) (*Cursor, error) {
 }
 
 // SetSide makes cursor side the active one.
-func (m *Manager) SetSide(side int) (State, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.refresh()
-	if _, err := m.cursor(side); err != nil {
-		return State{}, err
-	}
-	return m.synced()
+func (o Op) SetSide(side int) (State, error) {
+	m := o.m
+	return o.do(func() error {
+		_, err := m.cursor(side)
+		return err
+	})
 }
 
 // ConfirmOptions are optional for Confirm.
@@ -384,6 +721,10 @@ type ConfirmOptions struct {
 	// Length is a gap's measured length ("1.25 m", "4 ft"; a bare number
 	// is meters).
 	Length string `json:"length,omitempty"`
+	// Between says what a gap's length was measured between: "points"
+	// (the default: what the session says to measure, see GapInfo) or
+	// "lights" (the centers of the two lit lights), which is converted.
+	Between string `json:"between,omitempty"`
 	// Next moves on to the next unmeasured anchor afterwards.
 	Next bool `json:"next,omitempty"`
 }
@@ -391,24 +732,35 @@ type ConfirmOptions struct {
 // Confirm records the current target as measured: it's written to
 // anchors.yaml in the data folder, the config is reloaded (so the layout
 // is re-solved and the remaining estimates on the run move with it), and
-// the session stays on the target (or moves on with opts.Next).
-func (m *Manager) Confirm(opts ConfirmOptions) (State, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.refresh()
-	if !m.active || m.target == nil {
-		return State{}, conflictf("no calibration target to confirm")
-	}
+// the session moves on (the walk's next step, or where it was opened
+// from). Inside a pass, a corner is held until the pass's last one, and
+// then all are saved as one step.
+func (o Op) Confirm(opts ConfirmOptions) (State, error) {
+	m := o.m
+	return o.do(func() error {
+		if m.target == nil {
+			return refused("no_target", "no calibration target to confirm")
+		}
+		if m.pass != nil && m.target.Kind == KindAnchor && m.target.Run == m.pass.run {
+			return m.passConfirm(o)
+		}
+		return m.confirm(o, opts)
+	})
+}
+
+func (m *Manager) confirm(o Op, opts ConfirmOptions) error {
 	t, cs := *m.target, m.plan.cursors
-	var what string
-	err := m.change(func(ms *measurements) error {
+	var what, done string
+	write := func(ms *measurements) error {
 		switch t.Kind {
 		case KindAnchor:
 			ms.setAnchor(cs[0].Run, cs[0].Node, cs[0].Index)
 			what = fmt.Sprintf("%s on %s measured at %s:%d", cs[0].Node, cs[0].Run, cs[0].Controller, cs[0].Index)
+			done = fmt.Sprintf("%s measured at light %s", m.cornerName(cs[0].Run, cs[0].Node), lightText(cs[0].Light))
 		case KindEnd:
 			ms.setEnd(cs[0].Run, t.End, cs[0].Index)
 			what = fmt.Sprintf("%s end of %s measured at %s:%d", t.End, cs[0].Run, cs[0].Controller, cs[0].Index)
+			done = fmt.Sprintf("%s ends at light %s", m.stripName(cs[0].Run), lightText(cs[0].Light))
 		case KindLink:
 			n := 0
 			for _, c := range cs {
@@ -421,6 +773,7 @@ func (m *Manager) Confirm(opts ConfirmOptions) (State, error) {
 				return conflictf("both ends of %s are run ends; nothing to measure here", t)
 			}
 			what = fmt.Sprintf("%s confirmed", t)
+			done = what
 		case KindGap:
 			if opts.Length == "" {
 				return invalidf("confirm a gap with its measured length, e.g. {\"length\": \"1.2 m\"}")
@@ -429,123 +782,208 @@ func (m *Manager) Confirm(opts ConfirmOptions) (State, error) {
 			if err != nil {
 				return err
 			}
+			switch opts.Between {
+			case "", "points":
+			case "lights":
+				g := m.gapInfo(t)
+				l -= g.From.Correction + g.To.Correction
+				if l <= 0 {
+					return invalidf("length: %s between the lights is shorter than the lights' own distance from the gap", opts.Length)
+				}
+			default:
+				return invalidf("between: want \"points\" or \"lights\", not %q", opts.Between)
+			}
 			ms.setGap(t.From, t.To, l)
 			what = fmt.Sprintf("%s measured at %s", t, formatMeters(l))
+			done = fmt.Sprintf("%s saved as %s", m.gapName(t), formatMeters(l))
 		case KindDead:
 			ms.addDead(t.Controller, cs[0].Index, cs[1].Index)
 			what = fmt.Sprintf("%s:%d–%d marked dead", t.Controller, cs[0].Index, cs[1].Index)
+			done = what
 		default:
 			return conflictf("%s has nothing to confirm", t)
 		}
 		return nil
-	})
-	if err != nil {
-		return State{}, err
+	}
+	if o.c.Practice {
+		ms := loaded(m.view.Config)
+		if err := write(ms); err != nil {
+			return err
+		}
+		if err := o.check(); err != nil {
+			return err
+		}
+		m.message = what + " (practice: nothing was saved)"
+		m.setDone(o, done+" (practice, not saved)", false)
+		m.walk.practiced(t)
+		m.advance(t)
+		return nil
+	}
+	if err := m.saveStep(o, done, func(ms *measurements) error { return write(ms) }); err != nil {
+		return err
 	}
 	m.message = what
 	if t.Kind == KindAnchor || t.Kind == KindEnd || t.Kind == KindLink {
 		m.previous = &t
 	}
-	m.reselect()
+	m.startFlash(t, cs)
 	if opts.Next {
+		m.reselect()
 		if next, ok := m.nextAnchor(1); ok {
-			if err := m.selectLocked(next); err == nil {
+			if p, err := m.resolveTarget(next); err == nil {
+				m.setTarget(next, p, "walk")
 				m.message = what + "; next: " + next.String()
 			}
 		} else {
 			m.message = what + "; every anchor is measured"
 		}
+		return nil
 	}
-	return m.synced()
+	m.advance(t)
+	return nil
+}
+
+// advance moves the session on after target t is done: an end returns to
+// the corner it was opened from, or to progress; a target from progress
+// stays put (the screen returns to its list); one from the walk goes on to
+// the walk's next step. The old API (no origin) stays on the target.
+func (m *Manager) advance(t Target) {
+	switch m.origin {
+	case "corner":
+		if m.back != nil {
+			b := *m.back
+			if p, err := m.resolveTarget(b); err == nil {
+				m.setTarget(b, p, "walk")
+				return
+			}
+		}
+		m.reselect()
+	case "walk":
+		if next, ok := m.firstWalk(); ok {
+			if p, err := m.resolveTarget(next); err == nil {
+				m.setTarget(next, p, "walk")
+				return
+			}
+		}
+		m.reselect()
+	default:
+		m.reselect()
+	}
 }
 
 // Forget drops the measurement for target t (nil: the current target)
 // from anchors.yaml, so layout.yaml and the drawing's estimates apply
-// again.
-func (m *Manager) Forget(t *Target) (State, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.refresh()
-	if t == nil {
-		if m.target == nil {
-			return State{}, conflictf("no target to forget")
+// again: "use the config's again". It is a step, which Undo takes back.
+func (o Op) Forget(t *Target) (State, error) {
+	m := o.m
+	return o.do(func() error {
+		if t == nil {
+			if m.target == nil {
+				return refused("no_target", "no target to forget")
+			}
+			cur := *m.target
+			if cur.Kind == KindDead {
+				cur.Indices = []int{m.plan.cursors[0].Index, m.plan.cursors[1].Index}
+			}
+			t = &cur
 		}
-		cur := *m.target
-		if cur.Kind == KindDead {
-			cur.Indices = []int{m.plan.cursors[0].Index, m.plan.cursors[1].Index}
+		tt := *t
+		v := m.app.Current()
+		if _, err := resolve(v.Layout, v.Config, tt); err != nil {
+			return err
 		}
-		t = &cur
-	}
-	tt := *t
-	v := m.app.Current()
-	if _, err := resolve(v.Layout, v.Config, tt); err != nil {
-		return State{}, err
-	}
-	err := m.change(func(ms *measurements) error {
-		found := false
-		switch tt.Kind {
-		case KindAnchor:
-			found = ms.forgetAnchor(tt.Run, tt.Node)
-		case KindEnd:
-			found = ms.forgetEnd(tt.Run, tt.End)
-		case KindLink:
-			v := m.app.Current()
-			for _, n := range []string{tt.From, tt.To} {
-				if c := nodeCursor(v.Layout, n, false); c.Run != "" && !c.Fixed {
-					found = ms.forgetAnchor(c.Run, n) || found
+		if m.pass != nil && (tt.Kind == KindEnd && tt.Run == m.pass.run || tt.Kind == KindAnchor && tt.Run == m.pass.run) {
+			return refused("pass_pending", "%s is being measured again; finish or stop the pass first", m.stripName(m.pass.run))
+		}
+		done := "Used the config's figure for " + m.targetName(tt) + " again"
+		err := m.saveStep(o, done, func(ms *measurements) error {
+			found := false
+			switch tt.Kind {
+			case KindAnchor:
+				found = ms.forgetAnchor(tt.Run, tt.Node)
+			case KindEnd:
+				found = ms.forgetEnd(tt.Run, tt.End)
+			case KindLink:
+				v := m.app.Current()
+				for _, n := range []string{tt.From, tt.To} {
+					if c := nodeCursor(v.Layout, n, false); c.Run != "" && !c.Fixed {
+						found = ms.forgetAnchor(c.Run, n) || found
+					}
 				}
+			case KindGap:
+				found = ms.forgetGap(tt.From, tt.To)
+			case KindDead:
+				if len(tt.Indices) == 0 {
+					return invalidf("dead: give the indices to un-mark")
+				}
+				lo, hi := tt.Indices[0], tt.Indices[len(tt.Indices)-1]
+				found = ms.forgetDead(tt.Controller, min(lo, hi), max(lo, hi))
+			default:
+				return invalidf("%s isn't something calibration measures", tt)
 			}
-		case KindGap:
-			found = ms.forgetGap(tt.From, tt.To)
-		case KindDead:
-			if len(tt.Indices) == 0 {
-				return invalidf("dead: give the indices to un-mark")
+			if !found {
+				return notFound("anchors.yaml has no measurement for %s", tt)
 			}
-			lo, hi := tt.Indices[0], tt.Indices[len(tt.Indices)-1]
-			found = ms.forgetDead(tt.Controller, min(lo, hi), max(lo, hi))
-		default:
-			return invalidf("%s isn't something calibration measures", tt)
+			return nil
+		})
+		if err != nil {
+			return err
 		}
-		if !found {
-			return notFound("anchors.yaml has no measurement for %s", tt)
+		m.checks = nil
+		if m.previous != nil && sameTarget(*m.previous, tt) {
+			m.previous = nil
 		}
+		m.message = "forgot " + tt.String()
+		m.reselect()
 		return nil
 	})
-	if err != nil {
-		return State{}, err
-	}
-	m.checks = nil
-	if m.previous != nil && reflect.DeepEqual(*m.previous, tt) {
-		m.previous = nil
-	}
-	m.message = "forgot " + tt.String()
-	m.reselect()
-	return m.synced()
 }
 
-// End ends the session: the calibration layers are removed and the stack
-// below shows again.
-func (m *Manager) End() State {
+// End ends the session: the calibration layers are removed, the stack
+// below shows again, and the target is let go.
+func (o Op) End() State {
+	m := o.m
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.idle()
 	m.removeLayers()
-	m.active, m.target, m.plan, m.side = false, nil, nil, 0
-	m.previous = nil
+	m.target, m.plan, m.side = nil, nil, 0
+	m.previous, m.pass, m.origin, m.back = nil, nil, "", nil
 	m.message = "calibration ended"
-	return m.state()
+	st := m.state()
+	m.mu.Unlock()
+	m.changed()
+	return st
 }
 
 // Keep re-applies the session's layers if they were removed or something
-// was pushed above them, and follows reloads. Mount runs it every half
-// second.
+// was pushed above them, follows reloads, ends a flash, and goes idle when
+// the lease runs out. Mount runs it every half second.
 func (m *Manager) Keep() error {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	m.refresh()
-	if !m.active {
+	tell := false
+	if m.lighting && !m.now().Before(m.touched.Add(Lease)) {
+		m.idle()
+		m.message = "stopped by itself after " + Lease.String() + " untouched; nothing is lit"
+		m.done = &Done{Text: "Calibrate stopped by itself; nothing measured was lost", By: journal.Calibration.Name(), At: m.now()}
+		tell = true
+	}
+	if m.flash != nil && !m.now().Before(m.flash.until) {
+		m.flash = nil
+	}
+	if !m.lighting && len(m.layers) == 0 {
+		m.mu.Unlock()
+		if tell {
+			m.changed()
+		}
 		return nil
 	}
-	return m.sync()
+	err := m.sync()
+	m.mu.Unlock()
+	if tell {
+		m.changed()
+	}
+	return err
 }
 
 // refresh re-resolves the target after a config reload, keeping cursors
@@ -555,6 +993,7 @@ func (m *Manager) refresh() {
 	if !m.reloaded.Swap(false) && m.view.Gen == v.Gen {
 		return
 	}
+	m.cache = cache{}
 	if m.target == nil {
 		m.view = v
 		return
@@ -568,6 +1007,8 @@ func (m *Manager) refresh() {
 		o, c := old.cursors[i], &m.plan.cursors[i]
 		if o.Moved && !c.Fixed && o.Index >= c.Min && o.Index <= c.Max {
 			c.Index, c.Moved = o.Index, o.Index != c.Estimate
+			c.Light = lightOf(v.Layout, c.Run, c.Index)
+			c.Dead = deadAt(v.Layout, c.Controller, c.Index)
 		}
 	}
 }
@@ -578,16 +1019,19 @@ func (m *Manager) reselect() {
 	if m.target == nil {
 		return
 	}
-	t, side := *m.target, m.side
+	t, side, origin, back := *m.target, m.side, m.origin, m.back
 	if t.Kind == KindDead && m.plan != nil {
 		t.Indices = []int{m.plan.cursors[0].Index, m.plan.cursors[1].Index}
 	}
-	if err := m.selectLocked(t); err != nil {
+	p, err := m.resolveTarget(t)
+	if err != nil {
 		m.message = fmt.Sprintf("%s: %v; pick another target", t, err)
 		m.target, m.plan = nil, nil
 		m.view = m.app.Current()
 		return
 	}
+	m.setTarget(t, p, origin)
+	m.back = back
 	if side < len(m.plan.cursors) && !m.plan.cursors[side].Fixed {
 		m.side = side
 	}
@@ -597,10 +1041,7 @@ func (m *Manager) reselect() {
 // session's layers must be the top of the stack, else they're pushed again.
 func (m *Manager) sync() error {
 	m.refresh()
-	var specs []spec
-	if m.active && m.target != nil {
-		specs = layers(m.view.Layout, *m.target, m.plan.cursors, m.side)
-	}
+	specs := m.specs()
 	st := m.app.Stack
 	top := st.List()
 	onTop := len(m.layers) == len(specs) && len(top) >= len(specs)
@@ -628,7 +1069,7 @@ func (m *Manager) sync() error {
 	for i, s := range specs {
 		cur := top[i]
 		want := m.layer(s)
-		if cur.Effect == want.Effect && cur.Preset == want.Preset && cur.Target == want.Target && reflect.DeepEqual(normalize(cur.Params), normalize(want.Params)) {
+		if cur.Effect == want.Effect && cur.Preset == want.Preset && cur.Target == want.Target && sameParams(cur.Params, want.Params) {
 			continue
 		}
 		if _, err := st.Edit(journal.Calibration, m.layers[i], func(l *stack.Layer) {
@@ -640,6 +1081,34 @@ func (m *Manager) sync() error {
 		}
 	}
 	return nil
+}
+
+// specs is what the session lights now: nothing while idle; the photo
+// blocks; a flash after a save; else the target's pattern.
+func (m *Manager) specs() []spec {
+	if !m.lighting {
+		return nil
+	}
+	l := m.view.Layout
+	if m.photo != nil {
+		return m.photoSpecs()
+	}
+	var out []spec
+	if m.flash != nil && m.now().Before(m.flash.until) {
+		out = append(out, m.flash.spec)
+	}
+	if m.target != nil && m.plan != nil {
+		specs := layers(l, *m.target, m.plan.cursors, m.side)
+		if m.pass != nil && m.target.Kind == KindAnchor && m.target.Run == m.pass.run && len(specs) == 1 {
+			specs[0].params["held"] = m.pass.heldList()
+		}
+		for _, s := range specs {
+			if !slices.ContainsFunc(out, func(o spec) bool { return o.target == s.target }) {
+				out = append(out, s)
+			}
+		}
+	}
+	return out
 }
 
 // layer makes the stack layer for s, without an id.
@@ -660,8 +1129,15 @@ func (m *Manager) newID() string {
 	}
 }
 
-// normalize makes ints and float64s compare equal (params that went
-// through JSON, or a clone, are the same values).
+// sameParams compares params as JSON, so ints and float64s (params that
+// went through JSON, or a clone) are the same values.
+func sameParams(a, b map[string]any) bool {
+	ja, err1 := json.Marshal(normalize(a))
+	jb, err2 := json.Marshal(normalize(b))
+	return err1 == nil && err2 == nil && string(ja) == string(jb)
+}
+
+// normalize makes ints and float64s compare equal.
 func normalize(p map[string]any) map[string]any {
 	out := make(map[string]any, len(p))
 	for k, v := range p {
@@ -688,8 +1164,9 @@ func (m *Manager) removeLayers() {
 // change applies fn to anchors.yaml's measurements, checks the result
 // loads and solves (in a scratch copy of the data folder), writes it
 // atomically and reloads the config. If the new file wouldn't load, nothing
-// is written and the config errors are returned.
-func (m *Manager) change(fn func(*measurements) error) error {
+// is written and the config errors are returned. check, when set, is asked
+// once everything is checked, just before the write.
+func (m *Manager) change(fn func(*measurements) error, guard func() error) error {
 	v := m.app.Current()
 	if v.Config.DataDir == "" {
 		return conflictf("calibration needs a data folder (--data) to write %s", config.AnchorsFileName)
@@ -703,11 +1180,18 @@ func (m *Manager) change(fn func(*measurements) error) error {
 	if err != nil {
 		return err
 	}
+	if guard != nil {
+		if err := guard(); err != nil {
+			return err
+		}
+	}
 	m.checks = newDensity(v.Layout, lay)
 	if _, err := m.app.WriteDataConfig(config.AnchorsFileName, data); err != nil {
 		return configErr(err)
 	}
-	m.reloaded.Store(false)
+	// The next refresh resolves the target again on the new layout,
+	// keeping a cursor that was moved where it is.
+	m.reloaded.Store(true)
 	return nil
 }
 
@@ -764,7 +1248,7 @@ func configErr(err error) error {
 	if !errors.As(err, &errs) {
 		return err
 	}
-	e := &Error{Status: StatusConfig, Message: "that measurement doesn't fit the layout; nothing was written"}
+	e := &Error{Status: StatusConfig, Code: "does_not_fit", Message: "that measurement doesn't fit the layout; nothing was written"}
 	for _, x := range errs {
 		e.Details = append(e.Details, x.Error())
 	}
@@ -785,3 +1269,39 @@ func parseLength(s string) (float64, error) {
 	}
 	return l.Value, nil
 }
+
+// sameTarget reports whether a and b name the same thing.
+func sameTarget(a, b Target) bool {
+	ja, _ := json.Marshal(a)
+	jb, _ := json.Marshal(b)
+	return string(ja) == string(jb)
+}
+
+// The old API's methods: the same session, recorded as the API.
+
+// Start lights the session (see Op.Start).
+func (m *Manager) Start(t *Target) (State, error) { return m.As(api).Start(t) }
+
+// Select calibrates target t, lighting the session.
+func (m *Manager) Select(t Target) (State, error) { return m.As(api).Select(t) }
+
+// Next moves to the next unmeasured anchor (dir -1: the previous one).
+func (m *Manager) Next(dir int) (State, error) { return m.As(api).Next(dir) }
+
+// Nudge moves cursor side by delta lights along the run.
+func (m *Manager) Nudge(side, delta int) (State, error) { return m.As(api).Nudge(side, delta) }
+
+// Set puts cursor side at a controller index.
+func (m *Manager) Set(side, index int) (State, error) { return m.As(api).Set(side, index) }
+
+// SetSide makes cursor side the active one.
+func (m *Manager) SetSide(side int) (State, error) { return m.As(api).SetSide(side) }
+
+// Confirm records the current target (see Op.Confirm).
+func (m *Manager) Confirm(opts ConfirmOptions) (State, error) { return m.As(api).Confirm(opts) }
+
+// Forget drops a measurement (see Op.Forget).
+func (m *Manager) Forget(t *Target) (State, error) { return m.As(api).Forget(t) }
+
+// End ends the session (see Op.End).
+func (m *Manager) End() State { return m.As(api).End() }

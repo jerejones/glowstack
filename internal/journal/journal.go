@@ -130,6 +130,7 @@ const (
 	DeleteLook What = "delete_look"  // a saved look was deleted
 	PinLook    What = "pin_look"     // a look was pinned
 	UnpinLook  What = "unpin_look"   // a look was unpinned
+	Calibrate  What = "calibrate"    // calibration saved a measurement, or took one back (E6)
 )
 
 // Entry is one change in the history.

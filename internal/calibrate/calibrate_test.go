@@ -242,8 +242,10 @@ func TestSessionLightsTheGuessAndEndRestoresTheStack(t *testing.T) {
 		i    int
 		want color.Color
 	}{
-		{at, colFocus}, {at + 10, colAfter}, {at - 10, colBefore}, {at + 1, colNearA}, {at - 1, colNearB},
-		{at + 5, colDim}, {at + 80, colAfter}, {at - 100, colBefore}, {at - 110, colDim},
+		// The ruler is a solid color either side of the white light, out
+		// to 12 lights; the rest of the strip is dim.
+		{at, colFocus}, {at + 1, colAfter}, {at + 12, colAfter}, {at - 1, colBefore}, {at - 12, colBefore},
+		{at + 13, colDim}, {at - 13, colDim}, {at + 80, colDim},
 	} {
 		if got := f.px("shed", c.i); !same(got, c.want) {
 			t.Errorf("shed:%d = %+v, want %+v", c.i, got, c.want)
@@ -269,7 +271,7 @@ func TestSessionLightsTheGuessAndEndRestoresTheStack(t *testing.T) {
 	// Nudging moves the white pixel (+1 is towards the run's end).
 	f.ok(f.m.Nudge(-1, 1))
 	f.frame()
-	if !same(f.px("shed", at+1), colFocus) || !same(f.px("shed", at), colNearB) {
+	if !same(f.px("shed", at+1), colFocus) || !same(f.px("shed", at), colBefore) {
 		t.Errorf("after nudge: %v %v", f.px("shed", at+1), f.px("shed", at))
 	}
 
@@ -465,22 +467,19 @@ dead:
 	}
 }
 
-func TestMeasurementThatDoesntFitIsNotWritten(t *testing.T) {
+func TestCornerStopsAtItsMeasuredNeighbor(t *testing.T) {
 	f := newFixture(t, exampleDir+"/data", nil)
 	before := f.file()
-	// shed-sw past the measured shed-nw (305): out of order.
+	// shed-sw can't pass the measured shed-nw (305): it stops one short,
+	// and says why before anything is confirmed.
 	f.ok(f.m.Select(Target{Kind: KindAnchor, Run: "shed-eave", Node: "shed-sw"}))
-	f.ok(f.m.Set(-1, 320))
-	_, err := f.m.Confirm(ConfirmOptions{})
-	var e *Error
-	if !errors.As(err, &e) || e.Status != StatusConfig || len(e.Details) == 0 || !strings.Contains(e.Details[0], "in order") {
-		t.Fatalf("confirm error = %v (%+v)", err, e)
+	st := f.ok(f.m.Set(-1, 320))
+	c := st.Cursors[0]
+	if c.Index != 304 || c.Hi == nil || c.Hi.By != "corner" || c.Hi.Node != "shed-nw" || !strings.Contains(c.Hi.Reason, "light 306") {
+		t.Fatalf("cursor = %+v, hi %+v", c, c.Hi)
 	}
 	if f.file() != before {
 		t.Errorf("anchors.yaml changed:\n%s", f.file())
-	}
-	if a := f.anchor("shed-eave", "shed-sw"); a.Index != 186 {
-		t.Errorf("shed-sw = %+v", a)
 	}
 }
 

@@ -323,6 +323,9 @@ func (e *Engine) build(l *stack.Layer, prev *cached, full bool) (*render.Layer, 
 	L := &render.Layer{
 		ID: l.ID, Def: def, Params: values, Common: common, Seed: l.Seed,
 		Created: clock.Seconds(l.Created), Pitch: env.Pitch,
+		// Calibration's own light is outside the dimmers (decision E6.1):
+		// only a calibration session's layers of an internal effect.
+		Ungated: l.Owner == stack.OwnerCalibration && def.Internal,
 	}
 	// Extra mappings and areas (shows): check them always, solve them
 	// when building geometry.
