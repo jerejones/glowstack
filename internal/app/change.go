@@ -30,9 +30,12 @@ type House struct {
 
 // Change runs fn on the house as one change. If fn returns an error, or
 // guard (nil for none) refuses at the moment of the commit, nothing
-// changes. Otherwise every change fn staged is made at once, and the
-// listeners are told after both locks are let go.
-func (a *App) Change(guard func() error, fn func(*House) error) error {
+// changes. Otherwise every change fn staged is made at once, both locks
+// are let go, and Change returns without telling anyone: notify tells the
+// listeners (the history, the hub, the WLED devices), each contained, so
+// a caller can first record what it did (decision F5a.11). Call notify
+// exactly once; on an error it does nothing.
+func (a *App) Change(guard func() error, fn func(*House) error) (notify func(), err error) {
 	lv := &a.levels
 	lv.mu.Lock()
 	h := &House{a: a, Stack: a.Stack.Begin(), master: lv.master, zones: maps.Clone(lv.zones)}
@@ -44,33 +47,37 @@ func (a *App) Change(guard func() error, fn func(*House) error) error {
 			lv.mu.Unlock()
 		}
 	}()
-	err := fn(h)
+	err = fn(h)
 	done = true
 	if err == nil && guard != nil && (h.Stack.Changed() || len(h.changes) > 0) {
 		err = guard()
 	}
+	nothing := func() {}
 	if err != nil {
 		h.Stack.Abort()
 		lv.mu.Unlock()
-		return err
+		return nothing, err
 	}
-	notify, err := h.Stack.Commit(nil)
+	stackDone, err := h.Stack.Commit(nil)
 	if err != nil {
 		lv.mu.Unlock()
-		return err
+		return nothing, err
 	}
 	var evs []*BrightnessEvent
-	if len(h.changes) > 0 {
-		for i, c := range h.changes {
-			_, ev := a.setLevelLocked(h.by[i], c.Zone, c.Level)
-			evs = append(evs, ev)
-		}
-		a.levelsSet(evs...)
+	for i, c := range h.changes {
+		_, ev := a.setLevelLocked(h.by[i], c.Zone, c.Level)
+		evs = append(evs, ev)
+	}
+	dimmersDone := func() {}
+	if len(evs) > 0 {
+		dimmersDone = a.levelsDone(evs...)
 	} else {
 		lv.mu.Unlock()
 	}
-	notify()
-	return nil
+	return func() {
+		dimmersDone()
+		stackDone()
+	}, nil
 }
 
 // Level is a dimmer's level as the change has it: a zone's, or the whole
