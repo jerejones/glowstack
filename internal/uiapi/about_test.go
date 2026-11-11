@@ -267,3 +267,26 @@ func TestSeeThroughReading(t *testing.T) {
 		}
 	}
 }
+
+// What a screen is sent: each look's description in looks and house, and
+// in house whether it shows and its cells.
+func TestAboutOnTheSocket(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	under := r.pushLook("everything", "solid", map[string]any{"color": "#ff0000"})
+	r.pushLook("everything", "solid", map[string]any{"color": "#0000ff"})
+	sc := r.screen("")
+	first := sc.c.first()
+	h, lib := first.Topics.House, first.Topics.Looks
+	if h == nil || lib == nil || len(h.Looks) != 2 || len(lib.Looks) == 0 {
+		t.Fatalf("first message: %+v", first.Topics)
+	}
+	for _, l := range lib.Looks {
+		if l.Line == "" || len(l.Tags) == 0 || l.TravelKind == "" {
+			t.Errorf("looks: %s: %+v", l.ID, l.About)
+		}
+	}
+	bottom := h.Looks[1]
+	if bottom.ID != under || bottom.Showing != "hidden" || bottom.NotShowing == nil || bottom.Line != "Still red" || len(bottom.Cells) == 0 {
+		t.Errorf("house: %+v", bottom)
+	}
+}

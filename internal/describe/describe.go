@@ -412,12 +412,13 @@ type hue struct {
 	word, tag string
 }
 
-// nameColor names one color: its hue, or white, warm white or dark.
+// nameColor names one color: its hue, or white, warm white or dark. It
+// is judged as the color was written (sRGB), as a person sees it.
 func nameColor(c color.Color) hue {
-	r, g, b := float64(c.R), float64(c.G), float64(c.B)
+	a := c.Authored()
+	r, g, b, w := float64(a.R)/255, float64(a.G)/255, float64(a.B)/255, float64(a.W)/255
 	hi, lo := max(r, g, b), min(r, g, b)
-	w := float64(c.W)
-	if hi+w < 0.004 {
+	if hi+w < 0.06 {
 		return hue{"dark", ""}
 	}
 	if w >= hi*0.3 || hi > 0 && (hi-lo)/hi < 0.2 {
