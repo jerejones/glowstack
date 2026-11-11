@@ -1327,10 +1327,10 @@ Per frame, per pixel:
    - Current is estimated on the wire values, after white handling (step
      4), since it depends on which channels are driven.
    - What the limit lets through is reported, not hidden: the new UI's
-     `house` topic gives each look how bright the house shows it, where
-     it alone sets the light, beside the brightness it asks for, and each
-     controller its scale, sampled twice a second (architecture.md,
-     decisions E3b.1 and E3b.2).
+     `power` topic gives each look how bright the house shows it, where
+     it alone sets the light, beside the brightness `house` says it asks
+     for, and each controller its scale, sampled and sent at most twice a
+     second (architecture.md, decisions E3b.1 and E3b.2).
 4. White handling, then temporal dithering, then quantise to 8 bits. There
    is no gamma step here: values are already linear drive levels (see
    "Linear light"), and quantising is the one encoding to 8 bits.

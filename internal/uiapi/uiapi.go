@@ -107,7 +107,7 @@ func Mount(opts Options) httpserver.Mount {
 		}
 		u.feed = newFeed(a)
 		u.clock = serverClock{start: time.Now()}
-		u.power = newPowerSampler(a, func() { u.hub.mark(topicHouse) })
+		u.power = newPowerSampler(a, func() { u.hub.mark(topicPower) })
 		u.hub = newHub(u.buildTopic, func() uint64 { return a.Current().Gen }, u.sessions.source)
 		u.hub.reread = u.power.request
 		u.power.request()

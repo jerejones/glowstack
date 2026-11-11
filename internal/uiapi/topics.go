@@ -32,9 +32,14 @@ const (
 	topicDimmers  = "dimmers"
 	topicLooks    = "looks"
 	topicPresence = "presence"
+	topicPower    = "power"
 )
 
-var allTopics = []string{topicServer, topicHouse, topicStrips, topicDimmers, topicLooks, topicPresence}
+var allTopics = []string{topicServer, topicHouse, topicStrips, topicDimmers, topicLooks, topicPresence, topicPower}
+
+// eventTopics are the topics an event can change: all but power, which
+// only a power sample changes (decision E3b.2).
+var eventTopics = allTopics[:len(allTopics)-1]
 
 // presenceFor is how long a source that changed something counts as here.
 const presenceFor = 10 * time.Minute
@@ -57,6 +62,8 @@ func (u *ui) buildTopic(name string) any {
 		return u.library()
 	case topicPresence:
 		return u.presence()
+	case topicPower:
+		return u.powerTopic()
 	}
 	return nil
 }
@@ -84,10 +91,6 @@ func (u *ui) house() House {
 	}
 	layers := u.app.Stack.List()
 	h := House{Looks: make([]HouseLook, 0, len(layers))}
-	figs := u.power.figures(v, site)
-	if figs != nil {
-		h.Power = figs.controllers
-	}
 	for _, l := range layers {
 		on, off := l.Areas(), l.Except
 		hl := HouseLook{
@@ -129,10 +132,6 @@ func (u *ui) house() House {
 		}
 		if hl.Travel == "" {
 			hl.Travel = v.Engine.Mapping(&l)
-		}
-		if figs != nil {
-			f := figs.looks[l.ID]
-			hl.Delivered, hl.Held = f.delivered, f.held
 		}
 		h.Looks = append(h.Looks, hl)
 	}

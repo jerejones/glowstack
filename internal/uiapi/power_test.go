@@ -123,26 +123,32 @@ func frameAt(t testing.TB, a *app.App, seq uint64, at time.Time) {
 
 // sample takes a power sample at time at (two frames, as the sampler
 // does) and returns the house built after it.
-func sample(t testing.TB, a *app.App, u *ui, at time.Time) House {
+func sample(t testing.TB, a *app.App, u *ui, at time.Time) Power {
 	t.Helper()
 	u.power.request()
 	frameAt(t, a, 1, at)
 	frameAt(t, a, 2, at.Add(25*time.Millisecond))
-	return u.house()
+	return u.powerTopic()
 }
 
 // later is a time when every fade has finished.
 func later() time.Time { return time.Now().Add(time.Minute) }
 
-func lookByID(t *testing.T, h House, id string) HouseLook {
+// figures is a look's figures in the power topic; Delivered is nil when
+// the topic does not list it.
+type figures struct {
+	Delivered *float64
+	Held      *Held
+}
+
+func lookByID(t *testing.T, p Power, id string) figures {
 	t.Helper()
-	for _, l := range h.Looks {
+	for _, l := range p.Looks {
 		if l.ID == id {
-			return l
+			return figures{&l.Delivered, l.Held}
 		}
 	}
-	t.Fatalf("no look %s", id)
-	return HouseLook{}
+	return figures{}
 }
 
 // lightsOfPlaces is the lights of the places, less those of except.
@@ -306,11 +312,11 @@ func TestControllerScalesAreTheOutputStages(t *testing.T) {
 	put(t, a, "solid", map[string]any{"color": "#ffffff", "brightness": 0.8}, site.Everything)
 	h := sample(t, a, u, later())
 	r := a.Stage().(output.PowerReporter).Power()
-	if h.Power == nil {
+	if h.Controllers == nil {
 		t.Fatal("no power figures")
 	}
 	held := 0
-	for _, cp := range h.Power {
+	for _, cp := range h.Controllers {
 		i := slices.IndexFunc(r.Controllers, func(m output.MeterReport) bool { return m.Controller == cp.Controller })
 		if i < 0 {
 			t.Fatalf("%s is not in the stage's report", cp.Controller)
@@ -389,140 +395,156 @@ func TestDeliveredNotKnown(t *testing.T) {
 		a, u, _ := powerApp(t, 1, opts...)
 		site := siteOf(t, a)
 		put(t, a, "solid", map[string]any{"color": "#ffffff"}, site.Everything)
-		var h House
+		var p Power
 		if quiet {
-			h = sample(t, a, u, later())
+			p = sample(t, a, u, later())
 		} else {
-			h = u.house() // no frame yet, so no sample
+			p = u.powerTopic() // no frame yet, so no sample
 		}
-		raw, _ := json.Marshal(h)
-		if !strings.Contains(string(raw), `"delivered":null,"held":null`) || !strings.HasSuffix(string(raw), `"power":null}`) {
-			t.Errorf("stage silent %v: house %s", quiet, raw)
+		raw, _ := json.Marshal(p)
+		if string(raw) != `{"looks":[],"controllers":null}` {
+			t.Errorf("stage silent %v: power %s", quiet, raw)
 		}
 	}
 }
 
-// powerFields is what of the house the power figures are: each look's
-// delivered and held, and house.power.
-func powerFields(h *House) string {
-	var b strings.Builder
-	for _, l := range h.Looks {
-		raw, _ := json.Marshal([]any{l.ID, l.Delivered, l.Held})
-		b.Write(raw)
+// hasDelivered reports whether a state message carries a delivered figure:
+// the power topic is the only place one is.
+func hasDelivered(t testing.TB, raw []byte) bool {
+	t.Helper()
+	var m struct {
+		Topics map[string]json.RawMessage `json:"topics"`
 	}
-	raw, _ := json.Marshal(h.Power)
-	b.Write(raw)
-	return b.String()
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatal(err)
+	}
+	for name, topic := range m.Topics {
+		if name != topicPower && strings.Contains(string(topic), `"delivered"`) {
+			t.Fatalf("topic %s carries a delivered figure: %.200s", name, topic)
+		}
+	}
+	return m.Topics[topicPower] != nil
 }
 
-// A brightness drag at 120 changes a second, over a moving pattern the
-// limit holds back, at frame rate: house is published for every change,
-// and the delivered figures change only at a sample, so at most twice a
-// second.
-func TestADragDoesNotPublishDeliveredFaster(t *testing.T) {
+// A brightness drag at frame rate for 20 seconds of simulated time, over
+// a pattern the limit holds back: every message two screens are sent is
+// counted. House goes out for every change; messages carrying a delivered
+// figure go out only when a sample changed it, at most one per half-second
+// reread, so at most twice a second.
+func TestADragSendsDeliveredAtMostTwiceASecond(t *testing.T) {
 	a, u, _ := powerApp(t, 1)
 	site := siteOf(t, a)
-	// Breathe over the shed, and over two of its strips: the shed's supply
-	// holds them back, by a little more or less as they breathe.
-	places := []string{"shed"}
+	var strip Strip
 	for _, st := range site.Strips {
-		if st.Zone == "shed" && len(places) < 3 {
-			places = append(places, st.Place)
+		if st.Zone == "shed" && st.Condition == "working" {
+			strip = st
+			break
 		}
 	}
-	var ids []string
-	for i, p := range places {
-		l := put(t, a, "breathe", map[string]any{"color": "#ffffff", "brightness": 0.6 + float64(i)/10}, p)
-		ids = append(ids, l.ID)
-	}
+	// Breathe on one of the shed's strips at full white: more than its
+	// supply gives, by more or less as it breathes.
+	id := put(t, a, "breathe", map[string]any{"color": "#ffffff"}, strip.Place).ID
 	h := u.hub
 	t0 := later()
 	sample(t, a, u, t0)
 	h.update()
-	st := sent{topics: map[string]uint64{}}
-	h.message(&st, allTopics, 1, &firstInfo{"x", "s1"})
-	first := u.house()
-	last := powerFields(&first)
-	const rate, seconds = 120, 1.5
-	houses, changes, samples := 0, 0, 0
-	for i := range int(rate * seconds) {
-		b := 0.3 + 0.6*float64(i%rate)/rate
-		if _, err := a.Stack.Edit(journal.API, ids[0], func(l *stack.Layer) { l.Params["brightness"] = b }); err != nil {
+	screens := []*sent{{topics: map[string]uint64{}}, {topics: map[string]uint64{}}}
+	for i, st := range screens {
+		h.message(st, allTopics, 1, &firstInfo{fmt.Sprint("x", i), fmt.Sprint("s", i)})
+	}
+	const fps, seconds = 40, 20
+	frames := fps * seconds
+	houses, carrying := make([]int, 2), make([]int, 2)
+	perSecond := map[int]int{}
+	for i := range frames {
+		b := 0.3 + 0.7*float64(i%fps)/fps // a drag, every frame
+		if _, err := a.Stack.Edit(journal.API, id, func(l *stack.Layer) { l.Params["brightness"] = b }); err != nil {
 			t.Fatal(err)
 		}
-		if i%(rate/2) == 0 { // the hub's reread, every half second
+		if i%(fps/2) == 0 { // the hub's reread, every half second
 			u.power.request()
-			samples++
 		}
-		frameAt(t, a, uint64(i+3), t0.Add(time.Second+time.Duration(i)*time.Second/rate))
+		frameAt(t, a, uint64(i+3), t0.Add(time.Second+time.Duration(i)*time.Second/fps))
 		h.update()
-		msg := h.message(&st, allTopics, 1, nil)
-		if msg == nil {
-			continue
-		}
-		var m StateMessage
-		if err := json.Unmarshal(msg, &m); err != nil {
-			t.Fatal(err)
-		}
-		if m.Topics.House == nil {
-			continue
-		}
-		houses++
-		if f := powerFields(m.Topics.House); f != last {
-			changes++
-			last = f
+		for k, st := range screens {
+			msg := h.message(st, allTopics, 1, nil)
+			if msg == nil {
+				continue
+			}
+			if strings.Contains(string(msg), `"house":`) {
+				houses[k]++
+			}
+			if hasDelivered(t, msg) {
+				carrying[k]++
+				if k == 0 {
+					perSecond[i/fps]++
+				}
+			}
 		}
 	}
-	if houses < int(rate*seconds)*9/10 {
-		t.Errorf("house was published %d times for %v changes", houses, rate*seconds)
+	t.Logf("in %d s, each screen: %v house messages, %v carrying a delivered figure", seconds, houses, carrying)
+	for k := range screens {
+		if houses[k] < frames*9/10 || carrying[k] == 0 || carrying[k] > 2*seconds {
+			t.Errorf("screen %d: %d house messages, %d carrying a delivered figure in %d s", k, houses[k], carrying[k], seconds)
+		}
 	}
-	t.Logf("%d house messages, %d changes of the figures, %d samples", houses, changes, samples)
-	if changes == 0 || changes > samples {
-		t.Errorf("the delivered figures changed %d times in %v s, with %d samples", changes, seconds, samples)
+	for sec, n := range perSecond {
+		if n > 2 {
+			t.Errorf("second %d: %d messages carried a delivered figure", sec, n)
+		}
 	}
 }
 
-// The same through a real socket on the running program: a drag at about
-// 120 changes a second for 1.5 s while the frame loop and the hub run on
-// their own clocks. House is received for the changes, and its delivered
-// figures change no more often than the half-second samples allow.
+// The same on the running program, through HTTP and real sockets: two
+// screens, a drag through /api/v1 at about 100 changes a second, then a
+// WLED device's brightness slider, with a reload between. Each screen
+// counts the messages carrying a delivered figure; the bound is the
+// half-second rereads in the time, plus one asked for just before.
 func TestADragOnTheSocket(t *testing.T) {
-	r := newRig(t, rigOptions{})
+	r := newRig(t, rigOptions{wled: true})
 	r.clear()
 	id := r.push("shed", "#ffffff")
-	c := r.dial(r.session(SessionRequest{}).Session)
-	c.first()
+	screens := []*client{r.dial(r.session(SessionRequest{}).Session), r.dial(r.session(SessionRequest{}).Session)}
+	for _, c := range screens {
+		c.first()
+	}
 	start := time.Now()
-	for i := 0; time.Since(start) < 1500*time.Millisecond; i++ {
-		b := 0.3 + 0.6*float64(i%120)/120
-		if _, err := r.a.Stack.Edit(journal.API, id, func(l *stack.Layer) { l.Params["brightness"] = b }); err != nil {
-			t.Fatal(err)
+	for i := 0; time.Since(start) < time.Second; i++ {
+		b := 0.3 + 0.7*float64(i%100)/100
+		if code := r.do("PATCH", r.url+"/api/v1/layers/"+id, map[string]any{"params": map[string]any{"brightness": b}}, nil); code/100 != 2 {
+			t.Fatalf("PATCH: %d", code)
 		}
-		time.Sleep(8 * time.Millisecond)
+		time.Sleep(10 * time.Millisecond)
+	}
+	if _, err := r.a.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; time.Since(start) < 2*time.Second; i++ {
+		r.do("POST", "http://"+r.wled["front"]+"/json/state", map[string]any{"bri": 60 + i%190}, nil)
+		time.Sleep(10 * time.Millisecond)
 	}
 	elapsed := time.Since(start)
 	time.Sleep(100 * time.Millisecond) // the last messages on their way
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	houses, changes, last := 0, 0, ""
-	for _, s := range c.states[1:] {
-		if s.at.Before(start) || s.msg.Topics.House == nil {
-			continue
-		}
-		houses++
-		if f := powerFields(s.msg.Topics.House); f != last {
-			if last != "" {
-				changes++
-			}
-			last = f
-		}
-	}
-	// A sample at each half-second tick in the window, and one asked for
-	// just before it that lands inside.
 	bound := int((elapsed+100*time.Millisecond)/rereadEvery) + 2
-	t.Logf("%d house messages in %v, the figures changed %d times (at most %d)", houses, elapsed, changes, bound)
-	if houses < 20 || changes > bound {
-		t.Errorf("%d house messages in %v, the figures changed %d times (at most %d)", houses, elapsed, changes, bound)
+	for k, c := range screens {
+		c.mu.Lock()
+		houses, carrying := 0, 0
+		for _, s := range c.states[1:] {
+			if s.at.Before(start) {
+				continue
+			}
+			if s.msg.Topics.House != nil {
+				houses++
+			}
+			if s.msg.Topics.Power != nil {
+				carrying++
+			}
+		}
+		c.mu.Unlock()
+		t.Logf("screen %d: %d house messages in %v, %d carrying a delivered figure (at most %d)", k, houses, elapsed, carrying, bound)
+		if houses < 20 || carrying == 0 || carrying > bound {
+			t.Errorf("screen %d: %d house messages, %d carrying a delivered figure (at most %d)", k, houses, carrying, bound)
+		}
 	}
 }
 

@@ -1613,7 +1613,7 @@ large site (about 28,000 lights) that cost 16 ms a frame during a drag.
 What the power limit lets through, for the screens that say so: the bolt
 before a look's number, the line under its brightness ("You asked for
 80%. The house shows 66%: the power supply is at its limit.") and the
-power step of the light path. It is in the `house` topic, built in
+power step of the light path. It is the `power` topic, built in
 `internal/uiapi/power.go`.
 
 - **E3b.1. Every figure is true of the light the controllers are sent.**
@@ -1625,14 +1625,20 @@ power step of the light path. It is in the `house` topic, built in
   master times zones) and the power limit's scale
   (`output.Pipeline.LightScales`, the stage's own per-light figures, never
   recomputed). So:
-  - `delivered` is brightness × gain × scale on the dimmest light the look
-    alone sets, in whole percent. It is null where it sets none: covered,
-    mixing with another look (a see-through one, or one under it showing
-    through), fading in or out, at part opacity, put on since the sample,
-    or nothing known. A zero dimmer gives 0, with no `held`.
+  - `power.looks` lists, by id and top first, each look the sample has a
+    figure for. Its `delivered` is brightness × gain × scale on the
+    dimmest light the look alone sets, in whole percent. A look is not
+    listed where it sets none: covered, mixing with another look (a
+    see-through one, or one under it showing through), fading in or out,
+    at part opacity, or put on since the sample. A zero dimmer gives 0,
+    with no `held`.
   - `held` is set when the power limit visibly lowers some of those lights
     (brightness × gain × scale below brightness × gain in whole percent).
-    `held.shows` is the figure on the dimmest of them; `held.by` is the
+    `held.shows` is the figure on the dimmest of them, which can differ
+    from `delivered` (the dimmest light of all, perhaps lowered by a
+    dimmer alone: a look half on a zone at 2% and half held back by a
+    supply has `delivered` 0.02 and `held.shows` 0.09). A screen that
+    states the power limit uses `held`, and keeps "Part of it"; `held.by` is the
     limits at their limit that set their scale (another controller's
     when the power group shares one); `held.reason` is `supply` when a
     power supply is one of them.
@@ -1642,29 +1648,53 @@ power step of the light path. It is in the `house` topic, built in
     a dimmer does. It begins "Part of it shows" unless every light of the
     look is held back to the same figure, so a covered or mixing part is
     never described.
-  - `house.power` is each controller's lowest scale and its own limits
+  - `power.controllers` is each controller's lowest scale and its own limits
     at their limit. It is the stage's calculation from the frame, not a
     measurement: a controller that does not answer still has one, and
     `at_limit` is the smoothed need, not a measured current. A screen
     combines it with the `strips` topic and the light path's order.
-  A stage that does not report leaves every figure `null`.
+  A stage that does not report, or no sample yet, leaves `looks` empty
+  and `controllers` null.
   (`TestTheLineIsTrueOfTheLight` checks each case against the bytes sent,
   within the figure's rounding and one 8-bit step of dithering.)
-- **E3b.2. Sampled twice a second, and nothing else changes the
-  figures.** At every reread (`rereadEvery`, 0.5 s) the hub asks for a
-  sample. A frame observer reads the compositor in the frame it is asked
-  in, and the stage's scales for that same frame at the next (the stage
-  runs after observers); then it marks `house`. The figures are computed
-  from the sample once, and every `house` built until the next sample
-  carries the same ones, whatever event built it. So a drag at 120
-  changes a second publishes `house` for each change but its delivered
-  figures at most twice a second (`TestADragDoesNotPublishDeliveredFaster`
-  at frame rate, `TestADragOnTheSocket` on a running socket). The cost:
-  while a person drags, `delivered`, `held` and the "You asked for" in
-  its line lag the `brightness` they are dragging by up to half a second.
-  The screen shows the thumb from `brightness` at once and the delivered
-  figure when the sample comes. The figures round to whole percent, so a
-  sample that moves nothing sends nothing.
+- **E3b.2. Their own topic, sent only when a sample changes it: at
+  most twice a second.** The figures are not in `house`. A `house`
+  message is sent for every change to the house (a drag sends one per
+  change), so a figure carried in it would be sent as often, even
+  unchanged; the ruling (decisions, section 10 in the records) is that a
+  delivered figure reaches a screen at most twice a second, with no
+  exception for a drag. So they are the seventh topic, `power`, and the
+  only thing that marks it is a completed sample:
+  - At every reread (`rereadEvery`, 0.5 s) the hub asks for a sample. A
+    frame observer reads the compositor in the frame it is asked in, and
+    the stage's scales for that same frame at the next (the stage runs
+    after observers); then it marks `power`.
+  - The hub sends a topic only when it was marked and its encoding
+    changed (F3b.2), so a message carries `power` only after a sample
+    that moved a figure: at most one per reread. A reload marks every
+    other topic, not `power`, which waits for its next sample. The first
+    message on a socket carries every watched topic, `power` included.
+  - Within F3b's contract: topics, one `v`, no second channel. `power`
+    has no changes of its own in `changes`.
+  - **What a client does:** watch `power` (a new socket watches every
+    topic; the page's client lists it in `ALL_TOPICS`), and join it to
+    `house` by look id. A look in `house` that `power` does not list has
+    no figure; an id in `power` that `house` no longer has is a look taken
+    off since the sample, and is ignored.
+  - **Its age.** The figures are of the sampled frame. While a person
+    drags, `delivered`, `held` and the "You asked for" in its line lag
+    the `brightness` in `house` by up to the reread (0.5 s), plus up to
+    two frames for the sample and the time to send it: about 550 ms at
+    40 frames a second. There is no fixed bound when the frame loop
+    stalls. A screen shows the thumb from `brightness` at once, the
+    delivered figure when it comes, and never presents the line as in
+    step with a thumb just moved or a look just put over it.
+  `TestADragSendsDeliveredAtMostTwiceASecond` drags at frame rate for 20
+  seconds of simulated time and counts every message two screens are sent
+  (800 `house` messages each, 40 carrying a delivered figure, never more
+  than 2 in a second). `TestADragOnTheSocket` does it on the running
+  program: two screens, a drag through `/api/v1`, a WLED device's
+  slider and a reload.
 - **E3b.3. Cost.** A sample costs the frame loop about 140 µs twice a
   second and one atomic load on every other frame
   (`BenchmarkSampleOnTheFrameLoop`, 230 kB in 10 allocations for the two
@@ -1673,7 +1703,10 @@ power step of the light path. It is in the `house` topic, built in
   samples costs what it did without them (`BenchmarkHouse`). Handing the
   scales over costs the stage one copy of a few dozen numbers a frame and
   no allocation (`BenchmarkPipeline`). The busy large site, CPU per
-  operation, medians of five.
+  operation, medians of five. `app.BenchmarkLargeFrame` is a whole frame
+  of the large site (twelve overlapping half-opacity looks through the
+  stack, engine, compositor, observers and output stage): the operation
+  to compare when a change touches the render path.
 
 ## Live map
 
@@ -1839,7 +1872,7 @@ the page's `Origin`, and refuses the socket (403) when they differ.
 | binary | a new frame, at most `fps` a second, after the last was acknowledged | the live map's frame message (`internal/frames`) for `ranges` |
 | `pong` | answering a `ping`, after any pending state and ahead of frames | `n`, the ping's number, and `at`, the hub's monotonic clock in ms (section 8) |
 
-Topics are `server`, `house`, `strips`, `dimmers`, `looks`, `presence`; a
+Topics are `server`, `house`, `strips`, `dimmers`, `looks`, `presence`, `power`; a
 socket watches all of them until it says otherwise. `v` is one counter for
 the whole server: two screens holding the same `v` hold the same topics.
 On one socket `v` never goes down. A state message is never held behind
@@ -1894,14 +1927,16 @@ whole set, from the engine, so the client draws any look the same way.
 The place's `name` is said with those same names ("Shed, except Tower",
 "Everything"), never an id.
 
-**7a. Delivered brightness in `house`** (E3b.1, E3b.2). Each look has
-`delivered`, how bright the house shows it where it alone sets the light
-(brightness, dimmers and power limit), and `held`, null unless the power
-limit lowers that: the limits holding it back and a line that is true of
-the light sent. `house.power` is each controller's scale. All are whole
-percent, as 0 to 1, and null when not known. They come from a sample of
-one frame every 0.5 s and change only then, whatever else changes the
-house, so they lag a drag by up to half a second.
+**7a. Delivered brightness: the `power` topic** (E3b.1, E3b.2). A
+seventh topic. `power.looks` lists, by id, each look the latest sample
+has a figure for: `delivered`, how bright the house shows it where it
+alone sets the light (brightness, dimmers and power limit), and `held`,
+null unless the power limit lowers that, with a line true of the light
+sent. `power.controllers` is each controller's scale. All are whole
+percent, as 0 to 1. It is sent only when a sample, every 0.5 s, changes
+it: never with a `house` message built for another reason, so at most
+twice a second, and it lags a drag by about half a second. A client
+watches it and joins it to `house` by look id.
 
 **8. Time, and what proves the link is live** (`decisions.md`, section
 8, in the records). The only evidence that the link is live is the

@@ -29,7 +29,7 @@ const rereadEvery = 500 * time.Millisecond
 
 // powerSampler takes, when asked, one sample of a frame: which look alone
 // set each light, the dimmers' gain on it, and the scale the power limit
-// gave it. Everything the house topic says about delivered brightness is
+// gave it. Everything the power topic says about delivered brightness is
 // computed from the latest sample, and from nothing else.
 //
 // A sample takes two frames. The frame it is asked in is read from the
@@ -115,14 +115,14 @@ func (s *powerSampler) onFrame(_ clock.Frame, _ *render.Buffer) {
 	s.pending = p
 }
 
-// powerFigures is what the house topic carries from one sample.
+// powerFigures is what the power topic carries from one sample.
 type powerFigures struct {
 	looks       map[string]lookFigures
 	controllers []ControllerPower
 }
 
 type lookFigures struct {
-	delivered *float64
+	delivered float64
 	held      *Held
 }
 
@@ -140,6 +140,24 @@ func (s *powerSampler) figures(v app.View, site *Site) *powerFigures {
 		s.figs = &powerFigures{looks: lookPower(p), controllers: controllerPower(p.scales, site)}
 	}
 	return s.figs
+}
+
+// powerTopic is the power topic: the latest sample's figures for the
+// looks on the house now, top first. Only a sample marks it.
+func (u *ui) powerTopic() Power {
+	v := u.app.Current()
+	out := Power{Looks: []LookPower{}}
+	figs := u.power.figures(v, u.gens.get(u.app).site)
+	if figs == nil {
+		return out
+	}
+	out.Controllers = figs.controllers
+	for _, l := range u.app.Stack.List() {
+		if f, ok := figs.looks[l.ID]; ok {
+			out.Looks = append(out.Looks, LookPower{ID: l.ID, Delivered: f.delivered, Held: f.held})
+		}
+	}
+	return out
 }
 
 // percent is x (0 to 1) in whole percent, the precision every brightness
@@ -204,8 +222,7 @@ func lookPower(p *powerSample) map[string]lookFigures {
 		if a.alone == 0 {
 			continue
 		}
-		d := a.low / 100
-		f := lookFigures{delivered: &d}
+		f := lookFigures{delivered: a.low / 100}
 		if a.held > 0 {
 			f.held = held(sc, a.classes, a.held, a.heldLow, a.heldAsk, percent(L.bright),
 				a.held < L.lights || !a.heldSame)

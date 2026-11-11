@@ -228,6 +228,7 @@ export interface Topics {
   dimmers?: Dimmers;
   looks?: Library;
   presence?: Presence;
+  power?: Power;
 }
 
 export interface Change {
@@ -289,7 +290,6 @@ export interface Plan {
 
 export interface House {
   looks: HouseLook[] | null;
-  power: ControllerPower[] | null;
 }
 
 export interface Strips {
@@ -311,6 +311,11 @@ export interface Presence {
   others: Active[] | null;
 }
 
+export interface Power {
+  looks: LookPower[] | null;
+  controllers: ControllerPower[] | null;
+}
+
 export interface Source {
   kind: 'screen' | 'automation' | 'cli' | 'api' | 'schedule' | 'timer' | 'calibration' | 'system';
   label: string;
@@ -325,8 +330,6 @@ export interface HouseLook {
   place: Where;
   travel: string;
   brightness: number;
-  delivered: number | null;
-  held: Held | null;
   settings: Record<string, unknown> | null;
   until: string | null;
   owner: string;
@@ -334,12 +337,6 @@ export interface HouseLook {
   started: string;
   changed_by: Source | null;
   changed_at: string | null;
-}
-
-export interface ControllerPower {
-  controller: string;
-  scale: number;
-  at_limit: number[] | null;
 }
 
 export interface StripState {
@@ -384,6 +381,18 @@ export interface ScreenInfo {
 export interface Active {
   by: Source;
   at: string;
+}
+
+export interface LookPower {
+  id: string;
+  delivered: number;
+  held: Held | null;
+}
+
+export interface ControllerPower {
+  controller: string;
+  scale: number;
+  at_limit: number[] | null;
 }
 
 export interface Where {

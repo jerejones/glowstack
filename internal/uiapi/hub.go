@@ -41,7 +41,7 @@ type hub struct {
 	gen   func() uint64
 	src   func(journal.By) Source
 	// reread, when set, is called at every reread (rereadEvery): it asks
-	// for a new sample of the power figures, which marks the house when
+	// for a new sample of the power figures, which marks the power topic when
 	// it is taken.
 	reread func()
 
@@ -77,7 +77,7 @@ func newHub(build func(string) any, gen func() uint64, src func(journal.By) Sour
 func (h *hub) listen(a *app.App) {
 	a.Stack.OnEvent(func(stack.Event) { h.mark(topicHouse) })
 	a.OnBrightness(func(app.BrightnessEvent) { h.mark(topicDimmers) })
-	a.OnReload(func() { h.mark(allTopics...) })
+	a.OnReload(func() { h.mark(eventTopics...) }) // power waits for its next sample
 	a.Journal.OnRecord(h.record)
 }
 
@@ -132,7 +132,7 @@ func (h *hub) poke() {
 
 // run updates whenever something is marked. Every rereadEvery it asks
 // for a new sample of what the power limit lets through (the sample marks
-// the house when a frame has taken it, decision E3b.2), and every second
+// the power topic when a frame has taken it, decision E3b.2), and every second
 // it reads the topics nothing tells it about: the controllers' health,
 // and presence as sources age out of it.
 func (h *hub) run(ctx context.Context) error {
@@ -158,7 +158,7 @@ func (h *hub) run(ctx context.Context) error {
 }
 
 // rereadTopics are the topics the n-th reread marks: the strips and
-// presence once a second. The house is marked by the power sample instead.
+// presence once a second. The power topic is marked by its sample instead.
 func rereadTopics(n int) []string {
 	if n%int(time.Second/rereadEvery) == 0 {
 		return []string{topicStrips, topicPresence}
