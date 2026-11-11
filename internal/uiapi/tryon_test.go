@@ -24,16 +24,24 @@ func (sc *screen) watchMine(show string) {
 	sc.c.until(5*time.Second, "watching", func() bool { return len(sc.c.watch) > 0 && sc.c.watch[len(sc.c.watch)-1].Show == show })
 }
 
-// mineAt waits for this screen's mine topic at v or later to hold ok.
+// mineAt waits for the screen to have been sent v or later (the pending
+// rule) and its newest mine topic to hold ok.
 func (sc *screen) mineAt(v uint64, what string, ok func(*Mine) bool) *Mine {
 	sc.r.t.Helper()
 	var m *Mine
 	sc.c.until(5*time.Second, what, func() bool {
-		var at uint64
-		m, at = last(sc.c, mine)
-		return m != nil && at >= v && ok(m)
+		m, _ = last(sc.c, mine)
+		return m != nil && sc.c.v() >= v && ok(m)
 	})
 	return m
+}
+
+// v is the newest state version the client was sent. c.mu is held.
+func (c *client) v() uint64 {
+	if len(c.states) == 0 {
+		return 0
+	}
+	return c.states[len(c.states)-1].msg.V
 }
 
 // frameFrom waits for a frame from the client that holds ok, after the
