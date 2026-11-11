@@ -64,6 +64,13 @@ export const WORDS = {
   seeAllLooks: 'See all looks',
   chooseFavorites: 'Choose favorites',
   tryOnLook: (name: string) => `Try on ${name}`,
+  /** A card that cannot show (phone/Tonight.tsx; the design's "Why is it dark?"). */
+  notShowing: (why: string) => `Not showing: ${why}`,
+  notWiredYet: 'not wired yet',
+  why: 'Why?',
+  whyDark: (name: string) => `Why is ${name} dark?`,
+  takeOff: 'Take off',
+  takeOffUnconfirmed: "We couldn't confirm it came off. The house shows what is on now.",
   /** Looks (phone/Looks.tsx). */
   looks: 'Looks',
   favorite: 'a favorite',

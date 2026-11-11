@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { favoritesRow, fold, onTheHouse, percent, timeLeft } from './tonight.ts';
+import { cardForm, favoritesRow, fold, onTheHouse, percent, timeLeft } from './tonight.ts';
 import type { LibraryLook } from '../api/types.gen.ts';
 
 test('up to three looks are full cards; beyond that the newest two, and the rest fold', () => {
@@ -48,4 +48,13 @@ test('the favorites row: the favorites, or the first six looks with "Choose favo
   assert.equal(none.looks.length, 6);
   assert.ok(none.choose);
   assert.deepEqual(favoritesRow(null), { title: 'Looks', looks: [], choose: true });
+});
+
+test('a card says in one line when its look cannot show', () => {
+  assert.deepEqual(cardForm({ showing: 'all', not_showing: null }), { kind: 'card' });
+  assert.deepEqual(cardForm({ showing: 'hidden', not_showing: { step: 'look', cause: 'covered', text: 'hidden under Aurora' } }), { kind: 'hidden', text: 'hidden under Aurora' });
+  // Covered in part still shows: a card.
+  assert.deepEqual(cardForm({ showing: 'part', not_showing: { step: 'look', cause: 'covered', text: 'hidden under Aurora' } }), { kind: 'card' });
+  assert.deepEqual(cardForm({ showing: 'all', not_showing: { step: 'strips', cause: 'not_wired', text: "6 strips aren't wired yet" } }), { kind: 'unwired' });
+  assert.deepEqual(cardForm({ showing: 'all', not_showing: { step: 'dimmers', cause: 'zone_dimmer', text: 'Porch is at 0%' } }), { kind: 'amber', text: 'Porch is at 0%' });
 });

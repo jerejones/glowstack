@@ -72,6 +72,7 @@ export const ROUTES: readonly Route[] = [
   { name: 'try', path: 'try', title: 'Trying on', phone: 'task', parent: 'looks', desk: 'studio', query: ['look', 'pattern', 'on', 'swap'], phoneShape: 'task', deskShape: 'studio' },
   { name: 'try-place', path: 'try/place', title: 'Choose a place', phone: 'task', parent: 'try', desk: 'studio', phoneShape: 'list', deskShape: 'studio' },
   { name: 'look', path: 'look/:look', title: 'Adjust', phone: 'task', parent: '', desk: 'studio', params: { look: 'id' }, phoneShape: 'task', deskShape: 'studio' },
+  { name: 'look-place', path: 'look/:look/place', title: 'Change where it is', phone: 'task', parent: '', desk: 'studio', params: { look: 'id' }, phoneShape: 'list', deskShape: 'studio' },
   { name: 'look-more', path: 'look/:look/more', title: 'More settings', phone: 'task', parent: 'look/:look', desk: 'studio', params: { look: 'id' }, phoneShape: 'list', deskShape: 'studio' },
   { name: 'eyes-up', path: 'look/:look/eyes-up', title: 'Eyes up', phone: 'task', parent: 'look/:look', desk: 'studio', params: { look: 'id' }, phoneShape: 'task', deskShape: 'studio' },
   { name: 'dimmers', path: 'dimmers', title: 'Dimmers', phone: 'sheet', parent: '', desk: 'studio', tab: 'tonight', phoneShape: 'list', deskShape: 'studio' },

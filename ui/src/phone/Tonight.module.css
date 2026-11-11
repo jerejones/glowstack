@@ -350,3 +350,132 @@
 .seeAll[data-pressed] {
   transform: scale(var(--press-scale));
 }
+
+/* A card's first line: the name, where, its tags; the "more" button at the right. */
+.top {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-8);
+}
+
+.top .title {
+  flex: 1;
+  min-width: 0;
+  padding-top: var(--space-6);
+}
+
+/* "{Source} · just now", under the name, for one minute. */
+.tagLine {
+  margin: calc(var(--space-4) * -1) 0 0;
+}
+
+/* The one amber line in place of the place: it opens the light path. */
+.amber {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--hit-phone);
+  margin: calc(var(--space-4) * -1) 0;
+  color: var(--warn);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.amber[data-hovered] {
+  text-decoration: underline;
+}
+
+.amber[data-focus-visible],
+.lineAct[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+  border-radius: var(--radius-8);
+}
+
+.amberWords {
+  color: var(--warn);
+}
+
+.stripRow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* What a refusal says, at the control that caused it. */
+.error {
+  margin: 0;
+  color: var(--bad);
+}
+
+.saveWhere {
+  margin: var(--space-10) 0 0;
+  color: var(--t2);
+}
+
+/* Swiping a card to the left takes it off: the card follows the finger over the words that say so. */
+.swipe {
+  position: relative;
+  touch-action: pan-y;
+}
+
+.swipeBody {
+  transform: translateX(var(--dx));
+}
+
+.swipe:not([data-swiping]) .swipeBody {
+  transition: transform var(--dur-step);
+}
+
+.swipeOff {
+  position: absolute;
+  inset: 0 var(--space-16) 0 auto;
+  display: flex;
+  align-items: center;
+  color: var(--t2);
+}
+
+/* A line that cannot light: the dashed edge of a strip not wired yet. */
+.unwired {
+  border-style: dashed;
+  border-color: var(--line2); /* not text: the dashed edge of a look on strips not wired yet */
+}
+
+.linePulse {
+  animation: linePulse var(--dur-pulse) var(--ease-out) 1;
+}
+
+@keyframes linePulse {
+  40% {
+    background: var(--s3);
+  }
+}
+
+.lineLeaving {
+  max-height: 120px; /* where the fold starts: taller than any line */
+  overflow: hidden;
+  animation: lineCollapse var(--dur-collapse) var(--ease-out) forwards;
+}
+
+@keyframes lineCollapse {
+  to {
+    max-height: 0;
+    min-height: 0;
+    margin: 0;
+    padding-block: 0;
+    border-width: 0;
+    opacity: 0; /* not text: the end of a line's collapse, --dur-collapse, as it is taken off */
+  }
+}
+
+/* "Why?" at the end of a line: a 44 px target. */
+.lineAct {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--hit-phone);
+  padding: 0 var(--space-6);
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+  text-decoration: none;
+}

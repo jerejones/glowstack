@@ -18,7 +18,7 @@
 // and follows them live, whoever made the change. While the topics have
 // not come, the screen is its own shape in gray.
 
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { useLink } from '../api/connection.ts';
 import { send, useUndo } from '../api/client.ts';
 import type { HouseLook, LibraryLook } from '../api/types.gen.ts';
@@ -31,20 +31,26 @@ import { Shape } from '../app/Shape.tsx';
 import { LookRibbon, LookThumb } from '../app/Thumb.tsx';
 import { placeLine } from '../app/placeLine.ts';
 import { Button } from '../kit/Button.tsx';
-import { Card } from '../kit/Card.tsx';
+import { Card, collapseMs } from '../kit/Card.tsx';
+import { IconButton } from '../kit/IconButton.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { Tag } from '../kit/Notes.tsx';
 import type { ThumbOf } from '../api/thumbs.ts';
 import { pathTo } from '../app/routes.ts';
 import { clock, WORDS } from '../words.ts';
 import { useSite } from './useSite.ts';
-import { favoritesRow, fold, onTheHouse, percent, timeLeft } from './tonight.ts';
+import { cardForm, favoritesRow, fold, onTheHouse, percent, timeLeft } from './tonight.ts';
+import { tagText } from './others.ts';
+import { useMark } from './useOthers.ts';
 import { vars } from '../styles/vars.ts';
 import styles from './Tonight.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 
 // The dialog Undo asks with loads only when it is needed: Tonight is the first load.
+// A card's strip and menu load after the first paint; meanwhile the card shows its still picture.
+const CardStrip = lazy(() => import('./CardControls.tsx').then((m) => ({ default: m.CardStrip })));
+const CardMenu = lazy(() => import('./CardControls.tsx').then((m) => ({ default: m.CardMenu })));
 const ConfirmDialog = lazy(() => import('../kit/Overlays.tsx').then((m) => ({ default: m.ConfirmDialog })));
 
 /** useNow is the time of day, again every 15 s: enough for "9 min left". */
@@ -64,58 +70,202 @@ export function thumbFor(l: Pick<HouseLook, 'look'>, library: readonly LibraryLo
   return l.look ? { look: l.look } : null;
 }
 
-/** The look's brightness as a still picture: its dots, lit up to the level. P4a makes it the strip a thumb drags. */
+/** The look's brightness as a still picture: its dots, lit up to the level. The card's strip (CardControls) takes its place once loaded. */
 function Level({ of, value, off }: { of: ThumbOf | null; value: number; off: boolean }) {
   return (
-    <span className={cx(styles.level)} aria-hidden="true">
-      <Icon name="sun" size={18} className={cx(styles.sun)} />
-      <span className={cx(styles.trough)}>
-        <span className={cx(styles.fill)} style={vars({ '--at': String(Math.max(0, Math.min(1, value))) })}>
-          <LookRibbon of={of} width={400} height={20} round off={off} />
+    <p className={cx(styles.bright)}>
+      <span className={cx(styles.level)} aria-hidden="true">
+        <Icon name="sun" size={18} className={cx(styles.sun)} />
+        <span className={cx(styles.trough)}>
+          <span className={cx(styles.fill)} style={vars({ '--at': String(Math.max(0, Math.min(1, value))) })}>
+            <LookRibbon of={of} width={400} height={20} round off={off} />
+          </span>
         </span>
       </span>
-    </span>
-  );
-}
-
-function LookCard({ look, of, place, now, stale }: { look: HouseLook; of: ThumbOf | null; place: string; now: number; stale: boolean }) {
-  const left = timeLeft(look.until, now, clock);
-  return (
-    <Card className={cx(styles.card)}>
-      <p className={cx(styles.title)}>
-        <span className={cx(text.h, styles.name)}>{look.name}</span> <span className={cx(text.b, styles.on)}>on {place}</span>
-        {left && (
-          <>
-            {' '}
-            <Tag>{left}</Tag>
-          </>
-        )}
-      </p>
-      <p className={cx(styles.bright)}>
-        <Level of={of} value={look.brightness} off={stale} />
-        <span className={cx(text.h, styles.pct)}>
-          <span className={cx(styles.hide)}>Brightness </span>
-          {percent(look.brightness)}
-        </span>
-      </p>
-    </Card>
-  );
-}
-
-function LookLine({ look, of, place, now, stale }: { look: HouseLook; of: ThumbOf | null; place: string; now: number; stale: boolean }) {
-  const left = timeLeft(look.until, now, clock);
-  return (
-    <div className={cx(styles.line)}>
-      <LookRibbon of={of} width={28} height={20} round={false} off={stale} />
-      <p className={cx(text.b, styles.lineWords)}>
-        <span className={cx(styles.lineName)}>{look.name}</span> on {place}
-        {left && ` · ${left}`}
-      </p>
-      <span className={cx(text.b, styles.linePct)}>
+      <span className={cx(text.h, styles.pct)}>
         <span className={cx(styles.hide)}>Brightness </span>
-        {percent(look.brightness)}
+        {percent(value)}
       </span>
+    </p>
+  );
+}
+
+/** The card's "more" button while its menu loads: the same button, not yet working. */
+function MoreLoading({ name }: { name: string }) {
+  return <IconButton icon="more" label={`More for ${name}`} filled disabled="Loading…" />;
+}
+
+/** What a card needs from Tonight to act on its look. */
+interface Acts {
+  takeOff: (id: string) => void;
+  /** Taking it off was refused or not confirmed: the words, at the card. */
+  errors: ReadonlyMap<string, string>;
+}
+
+/** The swipe that takes a look off: leftward, from anywhere on the card but its controls and the screen's left edge (Safari's Back). */
+function useSwipe(onAway: () => void) {
+  const [dx, setDx] = useState(0);
+  const start = useRef<{ id: number; x: number; y: number; on: boolean } | null>(null);
+  const handlers = {
+    onPointerDown: (e: PointerEvent<HTMLElement>) => {
+      if (e.pointerType === 'mouse' || e.clientX < EDGE_PX) return;
+      if ((e.target as Element).closest('[data-track], button, a, input, [role="button"]')) return;
+      start.current = { id: e.pointerId, x: e.clientX, y: e.clientY, on: false };
+    },
+    onPointerMove: (e: PointerEvent<HTMLElement>) => {
+      const s = start.current;
+      if (!s || s.id !== e.pointerId) return;
+      const x = e.clientX - s.x;
+      if (!s.on) {
+        if (Math.abs(e.clientY - s.y) > 10) {
+          start.current = null; // a scroll
+          return;
+        }
+        if (x > -12) return;
+        s.on = true;
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }
+      setDx(Math.min(0, x));
+    },
+    onPointerUp: (e: PointerEvent<HTMLElement>) => {
+      const s = start.current;
+      start.current = null;
+      if (!s?.on) return;
+      const w = e.currentTarget.getBoundingClientRect().width;
+      setDx(0);
+      if (e.clientX - s.x < -w * SWIPE_SHARE) onAway();
+    },
+    onPointerCancel: () => {
+      start.current = null;
+      setDx(0);
+    },
+  };
+  return { dx, handlers };
+}
+
+/** How far a card is swiped before it is taken off: a share of its width. */
+const SWIPE_SHARE = 0.4;
+/** A touch this close to the screen's left edge is the browser's Back, not a swipe. */
+const EDGE_PX = 24;
+
+function Swipeable({ name, onAway, children }: { name: string; onAway: () => void; children: ReactNode }) {
+  const { dx, handlers } = useSwipe(onAway);
+  return (
+    <div className={cx(styles.swipe)} data-swiping={dx < 0 || undefined} {...handlers}>
+      {dx < 0 && (
+        <span className={cx(text.m, styles.swipeOff)} aria-hidden="true">
+          Take off {name}
+        </span>
+      )}
+      <div className={cx(styles.swipeBody)} style={vars({ '--dx': `${dx}px` })}>
+        {children}
+      </div>
     </div>
+  );
+}
+
+function LookCard({ look, of, place, now, stale, acts, leaving }: { look: HouseLook; of: ThumbOf | null; place: string; now: number; stale: boolean; acts: Acts; leaving: boolean }) {
+  const left = timeLeft(look.until, now, clock);
+  const form = cardForm(look);
+  const mark = useMark('look', look.id);
+  const takeOff = () => acts.takeOff(look.id);
+  const error = acts.errors.get(look.id);
+  return (
+    <Swipeable name={look.name} onAway={takeOff}>
+      <Card className={cx(styles.card)} pulse={mark.pulse} leaving={leaving}>
+        <div className={cx(styles.top)}>
+          <p className={cx(styles.title)}>
+            <span className={cx(text.h, styles.name)}>{look.name}</span>{' '}
+            {form.kind === 'amber' ? <span className={cx(styles.hide)}>on {place}</span> : <span className={cx(text.b, styles.on)}>on {place}</span>}
+            {left && (
+              <>
+                {' '}
+                <Tag>{left}</Tag>
+              </>
+            )}
+            {look.see_through.mode !== 'off' && (
+              <>
+                {' '}
+                <Tag tone="cool">See-through</Tag>
+              </>
+            )}
+          </p>
+          <Suspense fallback={<MoreLoading name={look.name} />}>
+            <CardMenu look={look} onTakeOff={takeOff} />
+          </Suspense>
+        </div>
+        {mark.tag && (
+          <p className={cx(styles.tagLine)}>
+            <Tag>{tagText({ label: mark.tag })}</Tag>
+          </p>
+        )}
+        {form.kind === 'amber' && (
+          <Link to={pathTo('why-look', { look: look.id })} className={cx(text.b, styles.amber)}>
+            <Icon name="alert" size={18} />
+            {WORDS.notShowing(form.text)}
+          </Link>
+        )}
+        <Suspense fallback={<Level of={of} value={look.brightness} off={stale} />}>
+          <CardStrip look={look} of={of} />
+        </Suspense>
+        {error && (
+          <p className={cx(text.m, styles.error)} role="alert">
+            {error}
+          </p>
+        )}
+      </Card>
+    </Swipeable>
+  );
+}
+
+/** A look in one line: folded under "on top of N more", or one that cannot show (not wired yet, hidden under newer looks). */
+function LookLine({ look, of, place, now, stale, acts, leaving }: { look: HouseLook; of: ThumbOf | null; place: string; now: number; stale: boolean; acts: Acts; leaving: boolean }) {
+  const left = timeLeft(look.until, now, clock);
+  const form = cardForm(look);
+  const mark = useMark('look', look.id);
+  const takeOff = () => acts.takeOff(look.id);
+  const error = acts.errors.get(look.id);
+  return (
+    <Swipeable name={look.name} onAway={takeOff}>
+      <div className={cx(styles.line, form.kind === 'unwired' && styles.unwired, mark.pulse && styles.linePulse, leaving && styles.lineLeaving)}>
+        <LookRibbon of={of} width={28} height={20} round={false} off={stale || form.kind === 'unwired'} />
+        <p className={cx(text.b, styles.lineWords)}>
+          <span className={cx(styles.lineName)}>{look.name}</span> on {place}
+          {form.kind === 'unwired' && ` · ${WORDS.notWiredYet}`}
+          {form.kind === 'hidden' && ` · ${form.text}`}
+          {form.kind === 'amber' && <span className={cx(styles.amberWords)}> · {WORDS.notShowing(form.text)}</span>}
+          {left && ` · ${left}`}
+          {mark.tag && (
+            <>
+              {' '}
+              <Tag>{tagText({ label: mark.tag })}</Tag>
+            </>
+          )}
+        </p>
+        {form.kind === 'unwired' || form.kind === 'amber' ? (
+          <Link to={pathTo('why-look', { look: look.id })} className={cx(text.b, styles.lineAct)} aria-label={WORDS.whyDark(look.name)}>
+            {WORDS.why}
+          </Link>
+        ) : form.kind === 'hidden' ? (
+          <Button tone="quiet" size="sm" changesLights onPress={takeOff}>
+            {WORDS.takeOff}
+          </Button>
+        ) : (
+          <span className={cx(text.b, styles.linePct)}>
+            <span className={cx(styles.hide)}>Brightness </span>
+            {percent(look.brightness)}
+          </span>
+        )}
+        <Suspense fallback={<MoreLoading name={look.name} />}>
+          <CardMenu look={look} onTakeOff={takeOff} />
+        </Suspense>
+      </div>
+      {error && (
+        <p className={cx(text.m, styles.error)} role="alert">
+          {error}
+        </p>
+      )}
+    </Swipeable>
   );
 }
 
@@ -238,6 +388,60 @@ function Favorites({ looks, onHouse }: { looks: readonly LibraryLook[] | null | 
   );
 }
 
+/** A look being taken off here, kept on screen while its card collapses. */
+interface Leaving {
+  look: HouseLook;
+  index: number;
+}
+
+/** withLeaving puts back, where they were, the looks whose cards are still collapsing. */
+function withLeaving(looks: readonly HouseLook[], leaving: ReadonlyMap<string, Leaving>): HouseLook[] {
+  const out = [...looks];
+  for (const [id, l] of leaving) if (!out.some((x) => x.id === id)) out.splice(Math.min(l.index, out.length), 0, l.look);
+  return out;
+}
+
+/**
+ * useTakeOff takes a look off from its card: the card collapses at once,
+ * and stays collapsed until the house no longer has it; a refusal (or no
+ * answer) brings it back with the words at the card.
+ */
+function useTakeOff(looks: readonly HouseLook[] | null) {
+  const [leaving, setLeaving] = useState<ReadonlyMap<string, Leaving>>(new Map());
+  const [errors, setErrors] = useState<ReadonlyMap<string, string>>(new Map());
+  const looksRef = useRef(looks);
+  looksRef.current = looks;
+  const drop = (id: string) =>
+    setLeaving((m) => {
+      const n = new Map(m);
+      n.delete(id);
+      return n;
+    });
+  const takeOff = (id: string) => {
+    const all = looksRef.current ?? [];
+    const index = all.findIndex((l) => l.id === id);
+    const look = all[index];
+    if (!look) return;
+    setErrors((m) => {
+      const n = new Map(m);
+      n.delete(id);
+      return n;
+    });
+    setLeaving((m) => new Map(m).set(id, { look, index }));
+    const at = Date.now();
+    void send('look.take_off', { look: id }).outcome.then((out) => {
+      if (out.kind === 'done') {
+        setTimeout(() => drop(id), Math.max(0, collapseMs() - (Date.now() - at)));
+        return;
+      }
+      drop(id);
+      const words = out.kind === 'refused' ? (out.fix ? `${out.text} ${out.fix}` : out.text) : out.kind === 'unconfirmed' ? WORDS.takeOffUnconfirmed : WORDS.restartedPending;
+      setErrors((m) => new Map(m).set(id, words));
+    });
+  };
+  return { leaving, errors, takeOff };
+}
+
 export function Tonight() {
   const house = useTopic('house');
   const library = useTopic('looks');
@@ -248,6 +452,7 @@ export function Tonight() {
   const looks = house?.looks ?? null;
   const places = site?.places ?? null;
   const where = (l: HouseLook) => placeLine(l.place, { places });
+  const { leaving, errors, takeOff } = useTakeOff(looks);
 
   let body;
   if (!house) {
@@ -260,7 +465,13 @@ export function Tonight() {
       </div>
     );
   } else {
-    const { full, folded } = fold(looks);
+    const { full, folded } = fold(withLeaving(looks, leaving));
+    const acts: Acts = { takeOff, errors };
+    const one = (l: HouseLook, line: boolean) => {
+      const props = { look: l, of: thumbFor(l, library?.looks), place: where(l), now, stale, acts, leaving: leaving.has(l.id) };
+      const k = cardForm(l).kind;
+      return line || k === 'unwired' || k === 'hidden' ? <LookLine {...props} /> : <LookCard {...props} />;
+    };
     body = (
       <section className={cx(styles.stack)} aria-labelledby="tonight-on">
         <div className={cx(styles.between)}>
@@ -273,13 +484,13 @@ export function Tonight() {
           {full.map((l, i) => (
             <li key={l.id} data-look={l.id}>
               {i > 0 && <Over />}
-              <LookCard look={l} of={thumbFor(l, library?.looks)} place={where(l)} now={now} stale={stale} />
+              {one(l, false)}
             </li>
           ))}
           {folded.map((l, i) => (
             <li key={l.id} data-look={l.id}>
               {i === 0 && <Over more={folded.length} />}
-              <LookLine look={l} of={thumbFor(l, library?.looks)} place={where(l)} now={now} stale={stale} />
+              {one(l, true)}
             </li>
           ))}
         </ol>
