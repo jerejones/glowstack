@@ -2848,6 +2848,37 @@ Numbered by slice, so slices built side by side never collide.
   (44 px), outside the six for this one screen. The column shows the
   look's colors at full value, so a look whose still frame is mostly dark
   still shows its hue.
+- **P6a.9. A conflict has a version** (decision 19; WP6 review 1, R2).
+  `mine.conflict.version` names the conflict as the screen is sent it:
+  the step, the look, and what the step left on it (every value it set,
+  before and after, and the look as it left it), so it changes whenever
+  what "Put mine back" would put back or "Keep theirs" would drop
+  changes: a later command of the same step, a newer step, an undo.
+  `conflict.settle` carries it as `expect` (required from a screen) and
+  is refused `changed`, with nothing changed, when it is not the conflict
+  there. Adjust sends the version it showed at the press.
+- **P6a.10. Settings not read are said** (review 1, S2). Until the site
+  document is in, Adjust shows the loading shape where its main controls
+  and travels go; if it could not be read, that, why, and Try again
+  (`settings/Frame.tsx`'s `Waiting`). Eyes up says speed could not be
+  read, with Try again, and never that the look has no speed.
+- **P6b.3. Nothing but the mode's own controls changes the lights**
+  (review 1, R1). The surface hears only its own events (a dialog in a
+  portal is under it in React's tree, not in the page), and is inert by
+  the kit's one predicate while Undo's question is open, which cancels a
+  drag under way and voids its permit. Its guard records gestures and
+  judges no click, so the question, drawn elsewhere, stays answerable.
+  The kit's `ConfirmDialog` takes `armAfter`: its confirm is inert for
+  that long after it opens, so neither the touch under way nor a stray
+  one can answer it; only a press begun after it is able acts (F6.12).
+  Eyes up's Undo arms at 800 ms; the confirm sits in the middle of the
+  screen, away from the Undo at its foot, and changes the lights through
+  the gate.
+- **P6b.4. What did not take is said in the mode's own line** (S1): a
+  refused, unconfirmed or restarted change replaces the instructions,
+  in the night palette's bright words, announced, until the next change
+  takes. The column takes the middle, up to the mockup's 420 px, and less
+  only where the screen has not the room (S3).
 - **P6.1. The first load** (plan 3.4) is 199.8 kB. With WP4 and WP5
   merged it was 200.2 kB; the not-found, desk-job and placeholder
   screens moved to `app/Pages.tsx`, loaded after the first paint; a
