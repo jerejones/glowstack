@@ -1,0 +1,161 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { CONFIRM_MS, NOT_SENT, applied, createCommands, newest, randomID, type Outcome } from './commands.ts';
+import type { Freshness } from './types.gen.ts';
+
+interface Post {
+  url: string;
+  body: Record<string, unknown>;
+  answer(status: number, data: unknown): void;
+  fail(): void;
+  aborted: boolean;
+}
+
+/** A stand-in server and clock: each POST waits until the test answers it. */
+function rig(stamp: () => Freshness | null = () => ({ n: 4, at: 1200, ago: 30 })) {
+  const posts: Post[] = [];
+  const timers: { fn: () => void; ms: number; done: boolean }[] = [];
+  let ids = 0;
+  const cmds = createCommands({
+    base: 'http://h/p/api/ui/v1/',
+    stamp,
+    session: () => ({ session: 'S1', epoch: 3 }),
+    newID: () => 'id' + ++ids,
+    fetch: (url, init) =>
+      new Promise((ok, fail) => {
+        const p: Post = {
+          url, body: JSON.parse(init.body) as Record<string, unknown>, aborted: false,
+          answer: (status, data) => ok({ ok: status >= 200 && status < 300, status, json: async () => data }),
+          fail: () => fail(new Error('network')),
+        };
+        init.signal.addEventListener('abort', () => { p.aborted = true; fail(new Error('aborted')); });
+        posts.push(p);
+      }),
+    setTimeout: (fn, ms) => {
+      const t = { fn, ms, done: false };
+      timers.push(t);
+      return t;
+    },
+    clearTimeout: (h) => { (h as { done: boolean }).done = true; },
+  });
+  const fire = () => {
+    for (const t of timers.splice(0)) if (!t.done) t.fn();
+  };
+  const post = (i: number): Post => {
+    const p = posts[i];
+    assert.ok(p, `post ${i} was sent`);
+    return p;
+  };
+  const timer = (i: number) => {
+    const t = timers[i];
+    assert.ok(t, `timer ${i} was set`);
+    return t;
+  };
+  return { cmds, posts, post, timer, fire };
+}
+
+const flush = () => new Promise((ok) => setTimeout(ok, 0));
+
+test('a command carries the session, the epoch, the stamp read at the press, a seq and an id', async () => {
+  const r = rig();
+  const sent = r.cmds.send('dimmer.set', { zone: 'porch', level: 0.4 }, { group: 'g1' });
+  assert.equal(sent.id, 'id1');
+  assert.equal(r.posts.length, 1);
+  assert.equal(r.post(0).url, 'http://h/p/api/ui/v1/do/dimmer.set');
+  assert.deepEqual(r.post(0).body, {
+    zone: 'porch', level: 0.4, session: 'S1', epoch: 3, fresh: { n: 4, at: 1200, ago: 30 }, seq: 1, id: 'id1', group: 'g1',
+  });
+  r.post(0).answer(200, { v: 9, text: 'Phone 1 set Porch to 40%', ids: ['porch'], undo: 'Set Porch back to 100%' });
+  const out = await sent.outcome;
+  assert.equal(out.kind, 'done');
+  assert.ok(out.kind === 'done' && applied(9, out.reply) && !applied(8, out.reply));
+  r.cmds.send('undo', {}, { confirm: true });
+  assert.equal(r.post(1).body.seq, 2);
+  assert.equal(r.post(1).body.confirm, true);
+});
+
+test('a refusal is the server\'s words', async () => {
+  const r = rig();
+  const sent = r.cmds.send('look.take_off', { look: '3', place: 'porch' });
+  r.post(0).answer(409, { error: { code: 'not_here', text: "Solid isn't on Porch." } });
+  assert.deepEqual(await sent.outcome, { kind: 'refused', code: 'not_here', text: "Solid isn't on Porch." });
+  const late = r.cmds.send('dimmer.set', { zone: '', level: 1 });
+  r.post(1).answer(409, { error: { code: 'stale', text: 'That got here too late to be done, so nothing changed.', fix: 'Try again.' } });
+  assert.deepEqual(await late.outcome, { kind: 'refused', code: 'stale', text: 'That got here too late to be done, so nothing changed.', fix: 'Try again.' });
+});
+
+test('no answer in 5 s is unconfirmed, and nothing is sent again', async () => {
+  const r = rig();
+  const sent = r.cmds.send('dimmer.set', { zone: 'porch', level: 0.4 });
+  assert.equal(r.timer(0).ms, CONFIRM_MS);
+  r.fire();
+  assert.deepEqual(await sent.outcome, { kind: 'unconfirmed' });
+  assert.ok(r.post(0).aborted);
+  await flush();
+  assert.equal(r.posts.length, 1, 'never sent again by itself');
+  // "Try again" is the person's: the same id, a new stamp.
+  const again = r.cmds.send('dimmer.set', { zone: 'porch', level: 0.4 }, { id: sent.id });
+  assert.equal(r.post(1).body.id, 'id1');
+  assert.equal(again.id, 'id1');
+});
+
+test('a failed request, a server error or an answer that is not one is unconfirmed', async () => {
+  const r = rig();
+  const a = r.cmds.send('dimmer.set', { zone: '', level: 1 });
+  r.post(0).fail();
+  const b = r.cmds.send('dimmer.set', { zone: '', level: 1 });
+  r.post(1).answer(502, { error: { code: 'bad_gateway', text: 'Bad gateway' } });
+  const c = r.cmds.send('dimmer.set', { zone: '', level: 1 });
+  r.post(2).answer(200, { hello: 1 });
+  for (const s of [a, b, c]) assert.deepEqual(await s.outcome, { kind: 'unconfirmed' });
+  assert.equal(r.posts.length, 3);
+});
+
+test('with no stamp nothing is sent', async () => {
+  const r = rig(() => null);
+  const sent = r.cmds.send('quick_light', { place: 'porch', color: 'white' });
+  assert.deepEqual(await sent.outcome, NOT_SENT);
+  assert.equal(r.posts.length, 0);
+});
+
+test('a press is stamped when made, and sent once however often it is fired', async () => {
+  let ago = 10;
+  const r = rig(() => ({ n: 1, at: 100, ago }));
+  const p = r.cmds.press('dimmer.set', { zone: '', level: 0.5 });
+  ago = 2900;
+  assert.equal(p.fire(), p.fire());
+  assert.equal(r.posts.length, 1);
+  assert.equal((r.post(0).body.fresh as Freshness).ago, 10);
+});
+
+test('newest: one in flight, only the newest waits, stamped at its own press', async () => {
+  let ago = 0;
+  const r = rig(() => ({ n: 1, at: 100, ago: ago++ }));
+  const outcomes: [number, Outcome['kind']][] = [];
+  const set = newest((level: number) => r.cmds.press('dimmer.set', { zone: 'porch', level }), (level, out) => outcomes.push([level, out.kind]));
+  set(0.1);
+  set(0.2);
+  set(0.3);
+  set(0.4);
+  assert.equal(r.posts.length, 1);
+  r.post(0).answer(200, { v: 1, text: '', ids: [], undo: null });
+  await flush();
+  assert.equal(r.posts.length, 2);
+  assert.equal(r.post(1).body.level, 0.4);
+  assert.equal((r.post(1).body.fresh as Freshness).ago, 3, 'the stamp of its press, not of its send');
+  assert.ok((r.post(1).body.seq as number) > (r.post(0).body.seq as number));
+  r.post(1).answer(409, { error: { code: 'stale', text: 'late' } });
+  await flush();
+  assert.deepEqual(outcomes, [[0.1, 'done'], [0.4, 'refused']]);
+  assert.equal(r.posts.length, 2, 'nothing more, and nothing again');
+});
+
+test('ids are random hex', () => {
+  const a = randomID();
+  assert.match(a, /^[0-9a-f]{32}$/);
+  assert.notEqual(a, randomID());
+});
