@@ -57,6 +57,7 @@ func dataDir(t *testing.T) string {
 }
 
 func TestEndToEnd(t *testing.T) {
+	t.Parallel()
 	data := dataDir(t)
 	c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))
 	sink := &recorder{}
@@ -111,6 +112,7 @@ func TestEndToEnd(t *testing.T) {
 }
 
 func TestRunStopsServices(t *testing.T) {
+	t.Parallel()
 	a, err := New(Options{ConfigDir: exampleConfig, FPS: 200})
 	if err != nil {
 		t.Fatal(err)

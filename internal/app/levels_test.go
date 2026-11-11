@@ -20,6 +20,7 @@ import (
 // an unknown zone or a guard that refuses leaves every dimmer as it was and
 // tells nobody.
 func TestSetDimmersIsAllOrNone(t *testing.T) {
+	t.Parallel()
 	a := newFramer(t, clock.NewManual(levelsT0))
 	var told []BrightnessEvent
 	a.OnBrightness(func(ev BrightnessEvent) { told = append(told, ev) })
@@ -51,6 +52,7 @@ func TestSetDimmersIsAllOrNone(t *testing.T) {
 // A dimmer remembers the level it had before it was set to 0, across a
 // restart, so raising it goes back there.
 func TestLastLitSurvivesARestart(t *testing.T) {
+	t.Parallel()
 	data := dataDir(t)
 	a := newFramerOn(t, clock.NewManual(levelsT0), data)
 	zone := a.Config.Zones[0].ID
@@ -89,6 +91,7 @@ var levelsT0 = time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC)
 // the commit, neither changes; committed, both do, and a writer who came
 // during it waits and goes after.
 func TestAChangeIsTheStackAndTheDimmersTogether(t *testing.T) {
+	t.Parallel()
 	a := newFramer(t, clock.NewManual(levelsT0))
 	zone := a.Config.Zones[0].ID
 	late := errors.New("too late")
@@ -129,6 +132,7 @@ func TestAChangeIsTheStackAndTheDimmersTogether(t *testing.T) {
 // held: SetMaster, SetZoneBrightness, SetDimmers and a Change. Setting a
 // dimmer to the level it has is not a change.
 func TestEveryDimmerChangeIsWatched(t *testing.T) {
+	t.Parallel()
 	a := newFramer(t, clock.NewManual(levelsT0))
 	zone := a.Config.Zones[0].ID
 	var seen []string
@@ -154,6 +158,7 @@ func TestEveryDimmerChangeIsWatched(t *testing.T) {
 // and of the one before: a new window starts with the first frame past
 // the old one's five seconds.
 func TestStatsKeepTheLongestFrameOfEachWindow(t *testing.T) {
+	t.Parallel()
 	var s stats
 	t0 := time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC)
 	frame := func(at, took time.Duration) { s.record(t0.Add(at), t0.Add(at+took)) }

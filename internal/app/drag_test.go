@@ -34,11 +34,11 @@ type heldOver struct {
 	alloc          uint64 // bytes allocated between the readings
 }
 
-// heapOverDrag puts drags on a and changes their parameters in turn 120
-// times a second. It warms up for warm, drawing warmFPS frames a second
-// (enough that every act of a show is drawn; the history fills with
-// changes, not frames), takes the heap with nothing in flight, goes on for
-// span drawing fps frames a second, and takes it again.
+// heapOverDrag puts drags on a and changes their parameters in turn. It
+// warms up for warm, drawing warmFPS frames a second (enough that every
+// act of a show is drawn) with as many changes as fill the history,
+// takes the heap with nothing in flight, goes on for span drawing fps
+// frames a second with changes 120 times a second, and takes it again.
 func heapOverDrag(t *testing.T, a *App, c *clock.Manual, drags []heldDrag, warmFPS, fps int, warm, span time.Duration) heldOver {
 	t.Helper()
 	ids := make([]string, len(drags))
@@ -50,8 +50,7 @@ func heapOverDrag(t *testing.T, a *App, c *clock.Manual, drags []heldDrag, warmF
 		ids[i] = got.ID
 	}
 	k, frames := 0, 0
-	run := func(fps int, d time.Duration) {
-		per := 120 / fps // changes between frames
+	run := func(fps int, d time.Duration, per int) { // per: changes between frames
 		for range int(d.Seconds()) * fps {
 			for range per {
 				dr := drags[k%len(drags)]
@@ -60,7 +59,7 @@ func heapOverDrag(t *testing.T, a *App, c *clock.Manual, drags []heldDrag, warmF
 					t.Fatal(err)
 				}
 				k++
-				c.Advance(time.Second / 120)
+				c.Advance(time.Second / time.Duration(fps*per)) // per changes a frame, fps frames a second
 			}
 			if err := a.RenderFrame(clock.Frame{Seq: uint64(k), Time: c.Now(), T: clock.Seconds(c.Now()), Dt: 1 / float64(fps)}); err != nil {
 				t.Fatal(err)
@@ -68,12 +67,15 @@ func heapOverDrag(t *testing.T, a *App, c *clock.Manual, drags []heldDrag, warmF
 			frames++
 		}
 	}
-	run(warmFPS, warm)
+	// The warm-up makes just enough changes to fill the history (beyond
+	// it, entries are let go of as they come) over its frames.
+	warmFrames := int(warm.Seconds()) * warmFPS
+	run(warmFPS, warm, (journal.MaxEntries+warmFrames)/warmFrames+1)
 	var h heldOver
 	m0 := settledHeap(t, a)
 	h.bytes0, h.objs0 = m0.HeapAlloc, m0.HeapObjects
 	k0, f0 := k, frames
-	run(fps, span)
+	run(fps, span, 120/fps)
 	m1 := settledHeap(t, a)
 	h.bytes1, h.objs1 = m1.HeapAlloc, m1.HeapObjects
 	h.changes, h.frames = k-k0, frames-f0
@@ -121,6 +123,8 @@ func checkHeld(t *testing.T, h heldOver, bound float64, span time.Duration) {
 // changes) are held to the live objects maxHeldObjects allows, which one
 // object kept per change or per frame exceeds, and to the bytes four
 // minutes allowed (512 kB) in proportion.
+//
+// Not parallel: it reads the process's heap, which other tests would move.
 func TestLongDragHoldsItsMemory(t *testing.T) {
 
 	c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))

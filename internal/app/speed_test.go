@@ -48,6 +48,7 @@ func setParam(l *stack.Layer, path string, v any) {
 // zero and to a negative speed, and the pattern carries on from there at
 // the new speed (standing still at zero).
 func TestSpeedChangeKeepsThePatternInPlace(t *testing.T) {
+	t.Parallel()
 	for _, tc := range speedCases() {
 		t.Run(tc.name, func(t *testing.T) {
 			c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))
@@ -90,6 +91,7 @@ func TestSpeedChangeKeepsThePatternInPlace(t *testing.T) {
 // no anchor, however else it is changed, and draws exactly what the same
 // look never changed at all draws.
 func TestUnchangedSpeedHasNoAnchor(t *testing.T) {
+	t.Parallel()
 	c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))
 	a, b := newFramer(t, c), newFramer(t, c)
 	look := stack.Layer{ID: "1", Target: "everything", Effect: "chase", Seed: 3,
@@ -126,6 +128,7 @@ func TestUnchangedSpeedHasNoAnchor(t *testing.T) {
 // TestAnchorSurvivesARestart: a look whose speed changed is where it was
 // after a restart, some time later, as if it had stayed on.
 func TestAnchorSurvivesARestart(t *testing.T) {
+	t.Parallel()
 	c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))
 	data := dataDir(t)
 	a := newFramerOn(t, c, data)
@@ -168,6 +171,7 @@ func TestAnchorSurvivesARestart(t *testing.T) {
 // TestUndoOfASpeedChangeKeepsThePlace: putting a snapshot back over a look
 // whose speed changed (undo) changes the speed back without a jump.
 func TestUndoOfASpeedChangeKeepsThePlace(t *testing.T) {
+	t.Parallel()
 	c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))
 	a := newFramer(t, c)
 	l, err := a.Stack.Push(journal.API, stack.Layer{Target: "everything", Effect: "gradient", Seed: 2,
@@ -200,6 +204,7 @@ func TestUndoOfASpeedChangeKeepsThePlace(t *testing.T) {
 // TestLibraryChangeOfSpeedKeepsThePlace: saving a look's new speed in the
 // library while it is on moves it at the new speed from where it was.
 func TestLibraryChangeOfSpeedKeepsThePlace(t *testing.T) {
+	t.Parallel()
 	c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))
 	a := newFramer(t, c)
 	p, ok := a.Config.Preset("comet-chase")
@@ -238,6 +243,7 @@ func TestLibraryChangeOfSpeedKeepsThePlace(t *testing.T) {
 // it back (undo of a take-off) brings it back where a twin that never went
 // off is.
 func TestSpeedChangeAcrossFades(t *testing.T) {
+	t.Parallel()
 	c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))
 	a, twin := newFramer(t, c), newFramer(t, c)
 	look := stack.Layer{ID: "1", Target: "everything", Effect: "chase", Seed: 6,
@@ -379,6 +385,7 @@ func TestDragAboutZero(t *testing.T) {
 // TestReloadKeepsAnchors: a reload that changes nothing leaves every look
 // whose speed changed where it is, with its anchors.
 func TestReloadKeepsAnchors(t *testing.T) {
+	t.Parallel()
 	c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))
 	for _, tc := range speedCases() {
 		t.Run(tc.name, func(t *testing.T) {
@@ -774,6 +781,7 @@ func TestLongLivedFireworks(t *testing.T) {
 // only by the change of speed times that time: for a chase half way
 // through a turn and for a firework after a slowing.
 func TestFrameStampedBeforeAChange(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name     string
 		layer    stack.Layer
