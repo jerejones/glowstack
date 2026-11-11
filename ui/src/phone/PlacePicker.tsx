@@ -146,7 +146,7 @@ export function PlacePicker() {
                   {r.strips.map((s) => {
                     const cond = STRIP_WORDS[s.condition];
                     const sub = cond ? `${cond} · ${WORDS.lights(s.lights)}` : WORDS.lights(s.lights);
-                    return <li key={s.id}>{row(`run:${s.id}`, s.name, sub, r.depth + 1)}</li>;
+                    return <li key={s.id}>{row(`run:${s.id}`, s.name, sub, 2)}</li>;
                   })}
                 </ul>
               )}

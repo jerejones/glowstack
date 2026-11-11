@@ -55,6 +55,10 @@ export function placeRows(site: Pick<Site, 'places' | 'zones' | 'strips'>, looks
   const zones = site.zones ?? [];
   const strips = site.strips ?? [];
   const zoneName = new Map(zones.map((z) => [z.id, z.name]));
+  const inZoneOf = (p: { spans: Spans }, zonePlaceId: string) => {
+    const zp = places.find((x) => x.id === zonePlaceId);
+    return Boolean(zp) && (p.spans ?? []).length > 0 && (p.spans ?? []).every(([lo, hi]) => (zp?.spans ?? []).some(([a, b]) => a <= lo && hi <= b));
+  };
   const row = (id: string, depth: 0 | 1): PlaceRow | null => {
     const p = places.find((x) => x.id === id);
     if (!p) return null;
@@ -67,7 +71,7 @@ export function placeRows(site: Pick<Site, 'places' | 'zones' | 'strips'>, looks
       depth,
       lights: p.lights,
       places: zone ? places.filter((q) => q.zone === zone.id && q.id !== id && !q.everything).length : 0,
-      zone: p.zone ? (zoneName.get(p.zone) ?? null) : null,
+      zone: p.zone ? (zoneName.get(p.zone) ?? null) : (zones.find((z) => z.place !== id && inZoneOf(p, z.place))?.name ?? null),
       unwired: own.length > 0 && own.every((s) => s.condition !== 'working'),
       condition: conditionOf(own),
       strips: own.length > 1 ? own.map((s) => ({ id: s.id, name: s.name, lights: s.lights, condition: s.condition })) : [],
@@ -83,9 +87,16 @@ export function placeRows(site: Pick<Site, 'places' | 'zones' | 'strips'>, looks
     }
   };
   for (const p of places) if (p.everything) add(row(p.id, 0));
+  // A place sits under the zone it names, else under the zone whose lights hold all of its own.
+  const zonePlace = new Map(zones.map((z) => [z.id, places.find((p) => p.id === z.place)]));
+  const inZone = (p: (typeof places)[number], z: (typeof zones)[number]) => {
+    if (p.zone) return p.zone === z.id;
+    const zp = zonePlace.get(z.id);
+    return Boolean(zp) && (p.spans ?? []).length > 0 && (p.spans ?? []).every(([lo, hi]) => (zp?.spans ?? []).some(([a, b]) => a <= lo && hi <= b));
+  };
   for (const z of zones) {
     add(row(z.place, 0));
-    for (const p of places) if (p.zone === z.id && !p.everything && p.id !== z.place) add(row(p.id, 1));
+    for (const p of places) if (!p.everything && p.id !== z.place && !seen.has(p.id) && inZone(p, z)) add(row(p.id, 1));
   }
   for (const p of places) add(row(p.id, 0));
   const q = query.trim().toLowerCase();

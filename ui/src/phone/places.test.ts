@@ -54,3 +54,15 @@ test('a place that cannot light says why, by its strips\' own condition', () => 
   assert.equal(placeSub(gate, false), 'Needs repair · 20 lights');
   assert.deepEqual(gate.strips, [], 'a place of one strip does not open');
 });
+
+test('a place that names no zone sits under the zone whose lights hold its own', () => {
+  const site = {
+    ...(SITE as object),
+    places: [...(SITE as { places: object[] }).places, { id: 'porch-steps', name: 'Fence posts', lights: 10, spans: [[40, 49]], strips: [], partial: null, zones: null }],
+  } as never;
+  const rows = placeRows(site, []);
+  const i = rows.findIndex((r) => r.id === 'porch-steps');
+  assert.equal(rows[i]?.depth, 1);
+  assert.ok(i > rows.findIndex((r) => r.id === 'fence') && i < rows.findIndex((r) => r.id === 'yard'));
+  assert.equal(placeRows(site, [], 'posts')[0]?.zone, 'Fence');
+});
