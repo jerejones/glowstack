@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/jerejones/glowstack/internal/clock"
 	"log/slog"
 	"maps"
 	"math/rand/v2"
@@ -464,5 +465,33 @@ func TestHealthStandInIsOneLine(t *testing.T) {
 	h := u.healthTopic()
 	if len(h.Controllers) != 1 || h.Controllers[0].Name != "Shed" || len(h.Unassigned.Strips) == 0 || h.Unassigned.Lights == 0 {
 		t.Errorf("controllers %+v unassigned %+v", h.Controllers, h.Unassigned)
+	}
+}
+
+// The health topic's hour of frames is a minute at a time: each minute's
+// late frames and rate are kept when the next begins, the last hour of
+// them (healthHour), and the late frames of the hour add up the minutes
+// in it and the minute under way.
+func TestTheHourOfFramesGoesByTheMinute(t *testing.T) {
+	r := newRig(t, rigOptions{manual: true})
+	u := r.uiOf()
+	clk := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 30, 0, time.UTC))
+	u.health.mu.Lock()
+	u.health.now = clk.Now
+	u.health.mu.Unlock()
+	for range healthHour + 3 {
+		u.health.sample()
+		clk.Advance(time.Minute)
+	}
+	u.health.sample()
+	h := u.healthTopic()
+	if len(h.Frames.Hour) != healthHour {
+		t.Fatalf("%d minutes kept, want the last %d", len(h.Frames.Hour), healthHour)
+	}
+	if first, last := h.Frames.Hour[0].At, h.Frames.Hour[len(h.Frames.Hour)-1].At; last.Sub(first) != (healthHour-1)*time.Minute || clk.Now().Sub(last) > 2*time.Minute {
+		t.Errorf("the hour kept runs from %v to %v; now is %v", first, last, clk.Now())
+	}
+	if h.Frames.LateHour != 0 {
+		t.Errorf("%d late frames in an hour of none", h.Frames.LateHour)
 	}
 }

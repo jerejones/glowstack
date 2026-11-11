@@ -6,6 +6,7 @@ package uiapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1040,5 +1041,72 @@ func TestCheckEndpoint(t *testing.T) {
 	}
 	if r.a.Stack.Version() != version {
 		t.Error("the check changed the stack")
+	}
+}
+
+// A takeover's wait for the frame on its way ends with its request: a
+// screen still waiting for its frame when the newcomer goes is not
+// pinged, and does not answer.
+func TestATakeoverStopsWaitingWhenItsRequestEnds(t *testing.T) {
+	c := &conn{ackCh: make(chan struct{}, 1)}
+	c.inFlight.Store(5)
+	c.acked.Store(4)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if c.answers(ctx) {
+		t.Error("a screen whose frame is still on its way answered a takeover that had gone")
+	}
+	if c.quiet.Load() {
+		t.Error("its frames are still held back")
+	}
+}
+
+// A reload while a screen watches frames: the first frame drawn on the new
+// generation makes the socket subscribe again and tell the screen what it
+// now watches, at that generation, before the frame.
+func TestAReloadResubscribesTheFrames(t *testing.T) {
+	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+	r := newRig(t, rigOptions{manual: true, clock: clk})
+	r.push("everything", "#204060")
+	c := r.dial(r.session(SessionRequest{}).Session)
+	c.first()
+	w := watchAll(c, 20)
+	clk.Advance(10 * time.Second)
+	r.frame()
+	c.until(5*time.Second, "a frame", func() bool { return len(c.frames) == 1 })
+	if _, err := r.a.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	clk.Advance(time.Second)
+	r.frame()
+	c.until(5*time.Second, "watching again", func() bool { return len(c.watch) == 2 })
+	c.mu.Lock()
+	again := c.watch[1]
+	c.mu.Unlock()
+	if again.Gen <= w.Gen || again.Count != w.Count {
+		t.Errorf("after the reload the screen watches %+v; before, %+v", again, w)
+	}
+}
+
+// Glowstack stopping stops the try-ons being drawn for screens.
+func TestStoppingStopsTheTryOnsDrawn(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	sc := r.screen("A")
+	sc.do("tryon.start", "", map[string]any{"look": "warm-white"}).must(t)
+	if err := sc.c.send(WatchMessage{Type: "watch", Frames: &FrameWatch{FPS: 5, Show: "mine"}}); err != nil {
+		t.Fatal(err)
+	}
+	sc.c.until(5*time.Second, "its own frame", func() bool {
+		for _, f := range sc.c.frames {
+			if f.msg[1]&frames.FlagOwn != 0 {
+				return true
+			}
+		}
+		return false
+	})
+	u := r.uiOf()
+	r.stop()
+	if n := u.tries.drawn(); n != 0 {
+		t.Errorf("%d try-ons still drawn after the stop", n)
 	}
 }

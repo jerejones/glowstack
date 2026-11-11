@@ -149,3 +149,25 @@ func TestEveryDimmerChangeIsWatched(t *testing.T) {
 		t.Errorf("watched %q", got)
 	}
 }
+
+// The frame statistics keep the longest frame of each five-second window
+// and of the one before: a new window starts with the first frame past
+// the old one's five seconds.
+func TestStatsKeepTheLongestFrameOfEachWindow(t *testing.T) {
+	var s stats
+	t0 := time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC)
+	frame := func(at, took time.Duration) { s.record(t0.Add(at), t0.Add(at+took)) }
+	frame(0, 10*time.Millisecond)
+	frame(time.Second, 30*time.Millisecond)
+	frame(2*time.Second, 20*time.Millisecond)
+	if s.max != 30*time.Millisecond || s.prev != 0 {
+		t.Fatalf("in the first window: longest %v, the window before %v", s.max, s.prev)
+	}
+	frame(statsWindow+time.Second, 5*time.Millisecond)
+	if s.max != 5*time.Millisecond || s.prev != 30*time.Millisecond {
+		t.Errorf("in the second window: longest %v, the window before %v; want 5ms and 30ms", s.max, s.prev)
+	}
+	if s.frames != 4 || s.interval <= 0 || s.frameTime <= 0 {
+		t.Errorf("%d frames, interval %v, frame time %v", s.frames, s.interval, s.frameTime)
+	}
+}
