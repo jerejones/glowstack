@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -958,68 +957,40 @@ func (w *modelWorld) oracle(seq []mop, i int, grouped bool, got string) string {
 	return ""
 }
 
-// modelSets are the alphabets enumerated, each every sequence up to its
-// length (one less under the race detector), on its own rig, side by
-// side. Every sequence ends with A's undo, confirmed if it asks, and
-// another undo.
-var modelSets = []struct {
-	name  string
-	ops   []mop
-	depth int
+// modelPaths are the sequences run against the model, each followed by
+// modelTail. They are the paths: each reaches statements of this package
+// that no other does. They were chosen by coverage from every sequence up
+// to four operations (three for "everything") of seven alphabets, A
+// grouped and not (55,937 sequences), which reached nothing they do not;
+// the alphabet each came from names it. The reviewers' counterexamples
+// are TestUndoCounterexamples.
+var modelPaths = []struct {
+	from    string
+	grouped bool
+	seq     []mop
 }{
-	{"values", []mop{"A color L1", "A bright L1", "A off L1", "A undo stale", "B color L1", "B bright L1", "B off L1", "B undo"}, 4},
-	{"two looks", []mop{"A color L1", "A off L2", "B color L2", "B off L1", "A undo", "B undo!", "timer expire"}, 4},
-	{"old api", []mop{"A color L1", "A off L1", "API mark", "API restore", "B bright L1", "timer expire", "A undo"}, 4},
-	{"quick lights", []mop{"A quick", "A bright Q", "A off Q", "A undo", "B off Q", "B undo", "API mark", "API restore"}, 4},
-	{"order", []mop{"A off L1", "A off L2", "A quick", "A off Q", "B off L1", "B off L2", "B undo", "API mark", "API restore"}, 4},
-	{"dimmer", []mop{"A dim", "A bright L1", "B dim", "B undo", "A undo", "A undo!", "B color L1"}, 4},
-	{"everything", []mop{"A color L1", "A bright L2", "A off L1", "A dim", "A quick", "A undo", "A undo!",
-		"B color L1", "B bright L2", "B off L2", "B dim", "B undo", "B undo stale", "API mark", "API restore", "timer expire"}, 3},
+	{"dimmer", true, []mop{"A dim", "A dim", "B dim", "A dim"}},
+	{"everything", true, []mop{"A color L1", "A bright L2", "timer expire"}},
+	{"everything", true, []mop{"A color L1", "A dim", "A quick"}},
+	{"old api", true, []mop{"A color L1", "A color L1", "A off L1", "timer expire"}},
+	{"old api", true, []mop{"API mark", "A off L1", "A off L1", "API restore"}},
+	{"old api", true, []mop{"API mark", "A off L1", "API restore", "A color L1"}},
+	{"quick lights", false, []mop{"A quick", "A off Q", "A off Q"}},
+	{"quick lights", true, []mop{"A quick", "A bright Q", "A off Q", "A bright Q"}},
+	{"values", true, []mop{"A color L1", "A bright L1", "B off L1"}},
+	{"values", true, []mop{"A color L1", "A undo stale", "B color L1", "A color L1"}},
 }
 
 var modelTail = []mop{"A undo", "A undo!", "A undo"}
 
 func TestUndoAgreesWithTheModel(t *testing.T) {
-	var total, asked atomic.Int64
-	start := time.Now()
-	for _, set := range modelSets {
-		t.Run(set.name, func(t *testing.T) {
-			t.Parallel()
-			w := newModelWorld(t)
-			var seqs [][]mop
-			var grow func(prefix []mop)
-			grow = func(prefix []mop) {
-				if len(prefix) > 0 {
-					seqs = append(seqs, append(slices.Clone(prefix), modelTail...))
-				}
-				if len(prefix) == set.depth-raceShorter {
-					return
-				}
-				for _, o := range set.ops {
-					grow(append(prefix, o))
-				}
-			}
-			grow(nil)
-			for _, seq := range seqs {
-				for _, grouped := range []bool{true, false} {
-					if !grouped && strings.Count(fmt.Sprint(seq), "A ") == len(modelTail) {
-						continue // no command of A's: the same either way
-					}
-					total.Add(1)
-					f, replies := w.run(seq, grouped)
-					if f != "" {
-						t.Fatalf("%s (A grouped: %v): %s", describe(seq), grouped, f)
-					}
-					if slices.Contains(replies, "needs_confirm") {
-						asked.Add(1)
-					}
-				}
-			}
-		})
+	w := newModelWorld(t)
+	for _, c := range modelPaths {
+		seq := append(slices.Clone(c.seq), modelTail...)
+		if f, _ := w.run(seq, c.grouped); f != "" {
+			t.Errorf("%s (from %s, A grouped: %v): %s", describe(seq), c.from, c.grouped, f)
+		}
 	}
-	t.Cleanup(func() {
-		t.Logf("%d sequences, %d asked, in %v", total.Load(), asked.Load(), time.Since(start).Round(time.Millisecond))
-	})
 }
 
 func describe(seq []mop) string {

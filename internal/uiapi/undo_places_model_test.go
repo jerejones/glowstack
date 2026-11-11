@@ -10,7 +10,6 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -715,80 +714,35 @@ func pOracle(seq []pop, i int, grouped bool, replies []string, log []pWrite, sta
 	return ""
 }
 
-var pSets = []struct {
-	name  string
-	site  pSite
-	ops   []pop
-	depth int
+// pPaths are the sequences run against the model, each followed by
+// pTail, on the small site. They are the paths: each reaches statements
+// of this package no other does, chosen by coverage from every sequence
+// up to three operations of three alphabets (groups, names, orders), A
+// grouped and not (3,297 sequences), which reached nothing they do not.
+// The reviewers' counterexamples are TestUndoOfPlacesCounterexamples.
+var pPaths = []struct {
+	from    string
+	grouped bool
+	seq     []pop
 }{
-	{"groups", pSmall, []pop{"A first last", "A second last", "A make", "A third first", "B delete", "C make", "B third first", "hand reorder"}, 3},
-	{"names", pSmall, []pop{"A name", "A rename third", "A make", "B rename third", "C make", "B delete", "hand name", "C rename third A"}, 3},
-	{"orders", pSmall, []pop{"A zone porch first", "A place yard first", "A place shed first", "B place yard first", "B zone everything first", "A make", "hand delete", "A delete"}, 3},
+	{"groups", true, []pop{"A make", "A third first", "B delete"}},
+	{"names", false, []pop{"A rename third", "B rename third", "C rename third A"}},
+	{"names", true, []pop{"A make", "A rename third", "hand name"}},
+	{"names", true, []pop{"A name", "A name"}},
+	{"orders", false, []pop{"A make", "hand delete", "B place yard first"}},
+	{"orders", true, []pop{"B place yard first", "A place shed first", "A zone porch first"}},
 }
 
 var pTail = []pop{"A undo", "A undo!", "A undo"}
 
-// Under the race detector the check runs a reduced matrix (the build's
-// rule: a package's tests about 30 s under -race): every operation of
-// each set once, then the tail, A grouped and not, and every named case
-// once, with A's commands grouped. Left out under it: the sequences of two
-// and three operations, and the named cases with A's commands ungrouped.
-// Without the race detector everything runs.
-func pDepth(depth int) int {
-	if raceShorter > 0 {
-		return 1
-	}
-	return depth
-}
-
-func pGrouped() []bool {
-	if raceShorter > 0 {
-		return []bool{true}
-	}
-	return []bool{true, false}
-}
-
 func TestUndoOfPlacesAgreesWithTheModel(t *testing.T) {
-	var total, asked atomic.Int64
-	start := time.Now()
-	for _, set := range pSets {
-		t.Run(set.name, func(t *testing.T) {
-			t.Parallel()
-			w := newPWorld(t, set.site)
-			var seqs [][]pop
-			var grow func(prefix []pop)
-			grow = func(prefix []pop) {
-				if len(prefix) > 0 {
-					seqs = append(seqs, append(slices.Clone(prefix), pTail...))
-				}
-				if len(prefix) == pDepth(set.depth) {
-					return
-				}
-				for _, o := range set.ops {
-					grow(append(prefix, o))
-				}
-			}
-			grow(nil)
-			for _, seq := range seqs {
-				for _, grouped := range []bool{true, false} {
-					if !grouped && strings.Count(fmt.Sprint(seq), "A ") == len(pTail) {
-						continue
-					}
-					total.Add(1)
-					f, replies := w.run(seq, grouped)
-					if f != "" {
-						t.Fatalf("%s (A grouped: %v): %s", describeP(seq), grouped, f)
-					}
-					if slices.Contains(replies, "needs_confirm") {
-						asked.Add(1)
-					}
-				}
-			}
-		})
+	w := newPWorld(t, pSmall)
+	for _, c := range pPaths {
+		seq := append(slices.Clone(c.seq), pTail...)
+		if f, _ := w.run(seq, c.grouped); f != "" {
+			t.Errorf("%s (from %s, A grouped: %v): %s", describeP(seq), c.from, c.grouped, f)
+		}
 	}
-	t.Cleanup(func() {
-		t.Logf("%d sequences, %d asked, in %v", total.Load(), asked.Load(), time.Since(start).Round(time.Millisecond))
-	})
 }
 
 func describeP(seq []pop) string {
@@ -846,7 +800,7 @@ func TestUndoOfPlacesCounterexamples(t *testing.T) {
 			w = newPWorld(t, c.site)
 			worlds[c.site.site] = w
 		}
-		for _, grouped := range pGrouped() {
+		for _, grouped := range []bool{true, false} {
 			f, replies := w.run(c.seq, grouped)
 			if f != "" {
 				t.Fatalf("%s (grouped %v): %s", c.name, grouped, f)

@@ -6,10 +6,6 @@
 
 package uiapi
 
-// raceShorter is how much shorter the enumerated undo sequences are under
-// the race detector.
-const raceShorter = 1
-
 // raceDetector is set when the tests run under the race detector (the
 // full check): large matrices then run a reduced set (the brief's rule on
 // a package's test time), and run in full without it.

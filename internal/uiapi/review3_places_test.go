@@ -141,9 +141,6 @@ func TestAFailureAfterTheRenameIsNotARefusal(t *testing.T) {
 // screen left it. Another screen moved it: undo asks first, and refused
 // leaves it where they put it; confirmed, it goes.
 func TestUndoingAGroupsMakingAsksIfItWasMoved(t *testing.T) {
-	if raceShorter > 0 {
-		t.Skip("under -race, its sequence runs as the named case r3 M3 (TestUndoOfPlacesCounterexamples)")
-	}
 	r := newRig(t, rigOptions{site: "fictional-large"})
 	a, b := r.screen("A"), r.screen("B")
 	first := a.do("place.group", "a1", map[string]any{"name": "First choice", "places": []string{"porch-rail", "tower"}}).must(t).IDs[0]
@@ -248,9 +245,6 @@ func TestKeysThatDecodeToOneNameAreRefused(t *testing.T) {
 // refused, leaves C's group; confirmed, it goes. The same in a grouped
 // step.
 func TestUndoingAMakingSparesAGroupMadeAgain(t *testing.T) {
-	if raceShorter > 0 {
-		t.Skip("under -race, its sequence runs as the named case r4 M2 (TestUndoOfPlacesCounterexamples)")
-	}
 	for _, grouped := range []bool{false, true} {
 		r := newRig(t, rigOptions{site: "fictional-large"})
 		a, b, c := r.screen("A"), r.screen("B"), r.screen("C")
