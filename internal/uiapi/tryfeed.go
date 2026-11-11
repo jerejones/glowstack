@@ -35,8 +35,8 @@ import (
 const maxTryFeeds = 8
 
 // tooManyTryOns is what a screen past the limit is told.
-var tooManyTryOns = "Glowstack is already showing try-ons on " + strconv.Itoa(maxTryFeeds) +
-	" screens, the most it draws at once, so this screen shows the house as it is. It shows the try-on as soon as one of them stops."
+var tooManyTryOns = "Glowstack is already drawing try-ons for " + strconv.Itoa(maxTryFeeds) +
+	" screens, the most it draws at once, so this screen gets the house's own frames. Its try-on is drawn as soon as one of them stops."
 
 // tryFeeds is the try-ons being drawn.
 type tryFeeds struct {
