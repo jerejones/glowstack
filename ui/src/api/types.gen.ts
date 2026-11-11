@@ -552,6 +552,7 @@ export interface GapInfo {
   config: number;
   source: string;
   instruction: string;
+  lights: boolean;
 }
 
 export interface WalkStep {
