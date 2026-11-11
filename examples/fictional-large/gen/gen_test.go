@@ -26,8 +26,8 @@ import (
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/names"
 	"github.com/jerejones/glowstack/internal/output"
-	"github.com/jerejones/glowstack/internal/schedule"
 	"github.com/jerejones/glowstack/internal/scene"
+	"github.com/jerejones/glowstack/internal/schedule"
 	"github.com/jerejones/glowstack/internal/stack"
 	"github.com/jerejones/glowstack/internal/uiapi"
 )

@@ -1025,6 +1025,7 @@ func (u *ui) scheduleCheck(w http.ResponseWriter, r *http.Request) {
 		out.Text = u.timedText(e)
 		if rn, ok := e.Next(now, site); ok {
 			run := runOf(e, rn, "upcoming", site)
+			run.Timed = c.Timed // "" for a new one, which has no id yet
 			out.First = &run
 		}
 		for _, k := range e.Skips(schedule.DateOf(now.In(site.Zone)), 365, site) {
