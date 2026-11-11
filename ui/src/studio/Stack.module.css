@@ -141,32 +141,54 @@
   order: 2;
 }
 
+/* The frame: the place names, the rows (which scroll up and down), and
+ * the result row, each a line of [names][pill room][the columns' window]
+ * [pill room]. Every window shows the same columns at the same scroll
+ * position; the pill rooms are there only while there is more that way. */
 .frame {
+  --names: 250px;
+  --pill-room: 128px;
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
+  flex-direction: column;
 }
 
-.scroller {
-  flex: 1 1 auto;
+.line {
+  display: grid;
+  grid-template-columns: var(--names) var(--pb) minmax(0, 1fr) var(--pa);
+  align-items: stretch;
+}
+
+.names {
   min-width: 0;
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
+  display: flex;
 }
 
-.grid {
-  --zone-row: 22px;
-  --name-row: 40px;
+.pill {
+  white-space: nowrap;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 var(--space-8) var(--space-6);
+}
+
+.win {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.cols {
   display: grid;
   grid-template-columns: var(--template);
   column-gap: 3px;
-  align-items: stretch;
   width: max-content;
-  min-width: 100%;
   padding-right: var(--space-20);
+}
+
+.head {
+  grid-template-rows: 22px auto;
 }
 
 /* A cell's column in the grid, from the model's columns (vars --gc). */
@@ -177,39 +199,8 @@
   grid-column: var(--gc);
 }
 
-/* Sticky parts: the names at the left, the place names at the top, the result at the bottom. Each has the stack's surface under it. */
-.corner,
-.zone,
-.colName,
-.nameCell,
-.section,
-.resName,
-.resSlot {
-  background: var(--s1);
-}
-
-.corner {
-  grid-column: 1;
-  position: sticky;
-  left: 0;
-  z-index: 4;
-}
-
-.zoneRow {
-  top: 0;
-  height: var(--zone-row);
-}
-
-.colRow {
-  top: var(--zone-row);
-  height: var(--name-row);
-}
-
 .zone {
-  position: sticky;
-  top: 0;
-  z-index: 3;
-  height: var(--zone-row);
+  grid-row: 1;
   display: flex;
   align-items: flex-end;
   min-width: 0;
@@ -222,59 +213,63 @@
   border-bottom: 1px solid var(--line2); /* not text: the zone's rule over its columns */
   color: var(--t2);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-/* A place's name: two lines, then cut, with the whole name on hover. At least 8 px between names (standing difference 3). */
+/* A place's name: two lines, then cut (FitName), the whole name on hover. At least 8 px between names (standing difference 3). */
 .colName {
-  position: sticky;
-  top: var(--zone-row);
-  z-index: 3;
-  height: var(--name-row);
+  grid-row: 2;
+  position: relative;
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  padding: 0 4px 4px;
+  min-height: 44px;
+  padding: var(--space-4) 4px 4px;
   min-width: 0;
 }
 
 .colWords {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
+  display: block;
+  width: 100%;
   text-align: center;
   color: var(--t1);
   overflow-wrap: anywhere;
 }
 
-.nameCell {
-  grid-column: 1;
-  position: sticky;
+/* FitName's measure: a copy of the name, laid out as it is and never seen. */
+.probe {
+  position: absolute;
   left: 0;
-  z-index: 2;
+  top: 0;
+  width: var(--probe-w);
+  visibility: hidden;
+}
+
+.body {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.rows {
   display: flex;
-  min-width: 0;
-  padding: 1px var(--space-8) 1px var(--space-8);
+  flex-direction: column;
+  gap: 3px;
+  padding-bottom: var(--space-4);
+}
+
+.rows .names {
+  padding: 1px var(--space-8);
 }
 
 .section {
-  grid-column: 1 / -1;
-  position: sticky;
-  left: 0;
-  z-index: 2;
   display: flex;
   align-items: center;
   height: 24px;
   padding-left: var(--space-20);
   color: var(--t2);
-}
-
-.sectionWords {
-  position: sticky;
-  left: var(--space-20);
 }
 
 .section.cool {
@@ -342,6 +337,10 @@
   box-shadow: 0 0 0 1.5px var(--screen);
 }
 
+.slot:has(.tryCell) {
+  padding: 2px 0;
+}
+
 /* A look is one bar: a place it skips between two it is on is joined by a thin line. */
 .bridge {
   display: block;
@@ -353,32 +352,21 @@
 }
 
 .nothing {
-  grid-column: 1 / -1;
-  position: sticky;
-  left: 0;
   margin: 0;
   padding: var(--space-12) var(--space-20);
   color: var(--t2);
 }
 
 /* The result row: the strongest in the stack, taller, on its own band, titled in display type. */
-.resName,
-.resSlot {
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
-  height: 56px;
-  display: flex;
-  align-items: center;
-  margin-top: var(--space-6);
+.result {
+  flex: none;
+  min-height: 56px;
   border-top: 1px solid var(--line2); /* not text: the result row's top edge */
-  background: linear-gradient(var(--wash), var(--wash)), var(--s1);
+  background: var(--wash);
 }
 
 .resName {
-  grid-column: 1;
-  left: 0;
-  z-index: 4;
+  align-items: center;
   padding-left: var(--space-20);
 }
 
@@ -390,9 +378,15 @@
   color: var(--t1);
 }
 
+.result .cols {
+  height: 100%;
+  align-items: center;
+}
+
 .resSlot {
-  margin-left: -3px;
-  padding-left: 3px;
+  display: flex;
+  align-items: center;
+  height: 100%;
 }
 
 .res {
@@ -404,34 +398,23 @@
   width: 100%;
 }
 
-/* The fades at the scrolled edges, and the pill on each: the fade reaches the background 8 px before the pill. */
-.edge {
+/* The fades at a window's edge where there is more: over pictures only, the words are clipped by their windows. They end at the window's edge, 8 px before the pill. */
+.fade {
   position: absolute;
   top: 0;
   bottom: 0;
-  z-index: 5;
-  display: flex;
-  align-items: flex-start;
-  padding-top: calc(var(--space-20) + 2px);
+  width: 40px;
   pointer-events: none;
 }
 
-.edge > * {
-  pointer-events: auto;
+.fadeAfter {
+  right: var(--pa);
+  background: linear-gradient(to right, var(--bg-clear), var(--s1)); /* not text: the columns fading out at the window's edge */
 }
 
-.after {
-  right: 0;
-  padding-left: 48px;
-  padding-right: var(--space-8);
-  background: linear-gradient(to right, var(--bg-clear), var(--s1) 40px); /* not text: the columns fading out under the pill */
-}
-
-.before {
-  left: 250px;
-  padding-right: 48px;
-  padding-left: var(--space-8);
-  background: linear-gradient(to left, var(--bg-clear), var(--s1) 40px); /* not text: the columns fading out under the pill */
+.fadeBefore {
+  left: calc(var(--names) + var(--pb));
+  background: linear-gradient(to left, var(--bg-clear), var(--s1)); /* not text: the columns fading out at the window's edge */
 }
 
 /* More rows below: a fade over the lowest row in view, just above the result row. */
@@ -439,9 +422,8 @@
   position: absolute;
   left: 0;
   right: 0;
-  bottom: 62px;
-  height: 28px;
-  z-index: 3;
-  background: linear-gradient(to bottom, var(--bg-clear), var(--s1) 85%); /* not text: rows scrolled out of view under the result row */
+  bottom: 56px;
+  height: 24px;
+  background: linear-gradient(to bottom, var(--bg-clear), var(--s1) 85%); /* not text: rows scrolled out of view, above the result row */
   pointer-events: none;
 }

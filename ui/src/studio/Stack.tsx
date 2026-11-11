@@ -122,6 +122,56 @@ function ResultPic({ cell, colors }: { cell: ResultCell; colors: RGB[] }) {
   );
 }
 
+/**
+ * FitName is a place's name over its column: whole when it fits in two
+ * lines, else cut to what does, with "…", the whole name on hover (the
+ * column's title). It is cut here, not by an overflow, so nothing is
+ * hidden under its box (standing difference 3: two lines, then cut).
+ */
+function FitName({ name }: { name: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [shown, setShown] = useState(name);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const fit = () => {
+      // Measured on a copy beside it, so what is shown never flickers.
+      const probe = el.cloneNode() as HTMLSpanElement;
+      probe.classList.add(styles.probe ?? '');
+      probe.style.setProperty('--probe-w', `${el.clientWidth}px`);
+      el.parentElement?.appendChild(probe);
+      const lines = 2 * (parseFloat(getComputedStyle(el).lineHeight) || 18) + 1;
+      const fits = (t: string) => {
+        probe.textContent = t;
+        return probe.scrollHeight <= lines && probe.scrollWidth <= probe.clientWidth + 1;
+      };
+      let out = name;
+      if (!fits(name)) {
+        let lo = 0;
+        let hi = name.length;
+        while (lo < hi) {
+          const mid = (lo + hi + 1) >> 1;
+          if (fits(name.slice(0, mid).trimEnd() + '…')) lo = mid;
+          else hi = mid - 1;
+        }
+        out = name.slice(0, lo).trimEnd() + '…';
+      }
+      probe.remove();
+      setShown(out);
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    if (el.parentElement) ro.observe(el.parentElement);
+    return () => ro.disconnect();
+  }, [name]);
+  return (
+    <span ref={ref} className={cx(text.m, styles.colWords)}>
+      {shown}
+    </span>
+  );
+}
+
 export interface StackProps {
   model: Model;
   /** The chosen row (its look's id), or null. */
@@ -135,7 +185,6 @@ export interface StackProps {
 export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot }: StackProps) {
   const { cols, zones, rows, result, key, trying } = model;
   const dimmers = useTopic('dimmers');
-  const scroller = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ before: 0, after: 0, below: false });
   // The key wraps to a line of its own under the title when it does not fit beside it; Dimmers stays on the first line.
   const titleRef = useRef<HTMLElement>(null);
@@ -161,58 +210,103 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot }
   const colors = useColors(useMemo(() => [...rows.map((r) => r.picture), ...result.flatMap((r) => (r.picture ? [r.picture] : []))], [rows, result]));
   const colorOfRow = new Map(rows.map((r) => [r.key, colorsOf(colors, r.picture)]));
 
-  // Where each column and zone starts, in the scroller's content.
+  // Where each column and zone starts in the columns' window, its width, and where each zone starts.
   const lefts = useMemo(() => {
     const out: number[] = [];
-    let x = NAMES;
-    cols.forEach((c, i) => {
+    let x = 0;
+    cols.forEach((c) => {
       if (c.first) x += ZONE_GAP + GAP;
       out.push(x);
-      if (i < cols.length - 1) x += COL + GAP;
+      x += COL + GAP;
     });
     return out;
   }, [cols]);
-  const zoneLefts = useMemo(() => zones.map((z) => (lefts[z.from] ?? NAMES) - NAMES), [zones, lefts]);
+  const width = cols.length ? (lefts[lefts.length - 1] ?? 0) + COL : 0;
+  const zoneLefts = useMemo(() => zones.map((z) => lefts[z.from] ?? 0), [zones, lefts]);
 
+  // The columns scroll sideways together: the place names, every row and
+  // the result row are each a window onto the same columns (data-win), all
+  // at one scroll position. Nothing is drawn over the words in them: each
+  // window clips what is outside it, and the pills sit beside the windows.
+  const frame = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const at = useRef(0);
   const measure = useCallback(() => {
-    const el = scroller.current;
-    if (!el) return;
-    const from = el.scrollLeft + NAMES;
-    const to = el.scrollLeft + el.clientWidth;
-    const p = pillCounts(lefts, COL, from, to);
-    const below = el.scrollTop + el.clientHeight < el.scrollHeight - 1;
+    const f = frame.current;
+    const win = f?.querySelector<HTMLElement>('[data-win]');
+    const b = body.current;
+    if (!f || !win) return;
+    const p = pillCounts(lefts, COL, at.current, at.current + win.clientWidth);
+    const below = b ? b.scrollTop + b.clientHeight < b.scrollHeight - 1 : false;
     setEdges((e) => (e.before === p.before && e.after === p.after && e.below === below ? e : { ...p, below }));
   }, [lefts]);
+  const scrollTo = useCallback(
+    (x: number) => {
+      const f = frame.current;
+      const win = f?.querySelector<HTMLElement>('[data-win]');
+      if (!f || !win) return;
+      const next = Math.max(0, Math.min(x, width - win.clientWidth));
+      at.current = next;
+      for (const w of f.querySelectorAll<HTMLElement>('[data-win]')) w.scrollLeft = next;
+      measure();
+    },
+    [width, measure],
+  );
+  // Each render may bring new rows: they take the scroll position too.
   useLayoutEffect(() => {
-    measure();
-    const el = scroller.current;
-    if (!el) return;
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    if (el.firstElementChild) ro.observe(el.firstElementChild);
-    return () => ro.disconnect();
-  }, [measure, rows.length]);
+    scrollTo(at.current);
+  });
+  useLayoutEffect(() => {
+    const f = frame.current;
+    if (!f) return;
+    const ro = new ResizeObserver(() => scrollTo(at.current));
+    ro.observe(f);
+    if (body.current?.firstElementChild) ro.observe(body.current.firstElementChild);
+    // A wheel or a trackpad moving sideways moves the columns; up and down scroll the rows.
+    const wheel = (e: WheelEvent) => {
+      const dx = e.shiftKey && Math.abs(e.deltaX) < 1 ? e.deltaY : e.deltaX;
+      if (Math.abs(dx) <= Math.abs(e.deltaY) && !e.shiftKey) return;
+      e.preventDefault();
+      scrollTo(at.current + dx);
+    };
+    f.addEventListener('wheel', wheel, { passive: false });
+    return () => {
+      ro.disconnect();
+      f.removeEventListener('wheel', wheel);
+    };
+  }, [scrollTo, rows.length]);
 
   const move = (side: 'before' | 'after') => {
-    const el = scroller.current;
-    if (!el) return;
-    const at = nextZoneStart(zoneLefts, el.scrollLeft, side);
-    const smooth = !matchMedia('(prefers-reduced-motion: reduce)').matches;
-    el.scrollTo({ left: at ?? el.scrollWidth, behavior: smooth ? 'smooth' : 'auto' });
+    const f = frame.current;
+    const win = f?.querySelector<HTMLElement>('[data-win]');
+    if (!win) return;
+    const target = nextZoneStart(zoneLefts, at.current, side) ?? width;
+    const from = at.current;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      scrollTo(target);
+      return;
+    }
+    // A short glide, so the eye follows the columns.
+    const start = performance.now();
+    const step = (now: number) => {
+      const t = Math.min(1, (now - start) / 200);
+      scrollTo(from + (target - from) * (1 - (1 - t) * (1 - t)));
+      if (t < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
   };
 
   // A chosen row is scrolled into view, and a row being tried on.
   useEffect(() => {
-    const el = scroller.current;
     const target = chosen ?? rows.find((r) => r.section === 'try' || r.edit)?.key ?? null;
-    if (!el || !target) return;
-    el.querySelector<HTMLElement>(`[data-row="${CSS.escape(target)}"]`)?.scrollIntoView({ block: 'nearest' });
+    if (!target) return;
+    body.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(target)}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [chosen, rows]);
 
-  // The grid's columns: the names, then each column, with a little more room before each zone.
-  const template = [`${NAMES}px`, ...cols.flatMap((c) => (c.first ? [`${ZONE_GAP}px`, `${COL}px`] : [`${COL}px`]))].join(' ');
+  // The columns' own grid, the same in every window: each column, with a little more room before each zone.
+  const template = cols.map((c) => (c.first ? `${ZONE_GAP}px ${COL}px` : `${COL}px`)).join(' ');
   const gridCol = (ci: number) => {
-    let n = 2;
+    let n = 1;
     for (let i = 0; i <= ci; i++) n += cols[i]?.first ? 2 : 1;
     return n - 1;
   };
@@ -257,79 +351,109 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot }
           {WORDS.dimmersLevel(percent(dimmers?.house.level ?? 1))}
         </p>
       </header>
-      <div className={styles.frame}>
-        <div ref={scroller} className={styles.scroller} onScroll={measure} data-stack-scroller>
-          <div className={styles.grid} style={vars({ '--template': template })} onPointerLeave={() => hover(null)}>
-            {/* The zones' names, then the places' names: both stay in view as the rows scroll. */}
-            <div className={cx(styles.corner, styles.zoneRow)} />
-            {zones.map((z) => (
-              <div key={z.id} className={cx(text.cap, styles.zone)} style={vars({ '--gc': `${gridCol(z.from)} / span ${z.span}` })}>
-                <span className={styles.zoneName}>{z.name}</span>
-              </div>
-            ))}
-            <div className={cx(styles.corner, styles.colRow)} />
-            {cols.map((c, ci) => (
-              <div key={c.key} className={cx(styles.colName, hot === ci && styles.hot)} style={vars({ '--gc': String(gridCol(ci)) })} data-col={c.place} onPointerEnter={() => hover(ci)} title={c.name}>
-                <span className={cx(text.m, styles.colWords)}>{c.name}</span>
-              </div>
-            ))}
+      <div
+        ref={frame}
+        className={styles.frame}
+        style={vars({ '--template': template, '--pb': edges.before > 0 ? 'var(--pill-room)' : '0px', '--pa': edges.after > 0 ? 'var(--pill-room)' : '0px' })}
+        onPointerLeave={() => hover(null)}
+        data-stack-frame
+      >
+        {/* The zones' names, then the places' names, over their columns. The rows say their places in words, so this is a picture to assistive technology. */}
+        <div className={styles.line} aria-hidden="true">
+          <div className={styles.names} />
+          <div className={styles.pill}>
+            {edges.before > 0 && (
+              <Button tone="pill" size="sm" icon="left" label={WORDS.morePlaces(edges.before, 'before')} onPress={() => move('before')}>
+                {WORDS.moreN(edges.before)}
+              </Button>
+            )}
+          </div>
+          <div className={styles.win} data-win data-stack-scroller>
+            <div className={cx(styles.cols, styles.head)}>
+              {zones.map((z) => (
+                <div key={z.id} className={cx(text.cap, styles.zone)} style={vars({ '--gc': `${gridCol(z.from)} / span ${z.span}` })}>
+                  <span className={styles.zoneName}>{z.name}</span>
+                </div>
+              ))}
+              {cols.map((c, ci) => (
+                <div key={c.key} className={cx(styles.colName, hot === ci && styles.hot)} style={vars({ '--gc': String(gridCol(ci)) })} data-col={c.place} onPointerEnter={() => hover(ci)} title={c.name}>
+                  <FitName name={c.name} />
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className={styles.pill}>
+            {edges.after > 0 && (
+              <Button tone="pill" size="sm" trail="right" label={WORDS.morePlaces(edges.after, 'after')} onPress={() => move('after')}>
+                {WORDS.moreN(edges.after)}
+              </Button>
+            )}
+          </div>
+        </div>
+        <div ref={body} className={styles.body} onScroll={measure} data-stack-rows>
+          <div className={styles.rows}>
             {rows.length === 0 && <p className={cx(text.b, styles.nothing)}>{WORDS.nothingOnStack}</p>}
             {rows.map((r) => {
               const head =
                 trying && r.section !== section ? (
                   <div key={`sec-${r.section}`} className={cx(text.cap, styles.section, r.section === 'try' && styles.cool)}>
-                    <span className={styles.sectionWords}>{r.section === 'try' ? WORDS.tryingOnHere : WORDS.onTheHouseNowCap}</span>
+                    {r.section === 'try' ? WORDS.tryingOnHere : WORDS.onTheHouseNowCap}
                   </div>
                 ) : null;
               section = r.section;
               const tried = r.section === 'try' || r.edit !== null;
               return [
                 head,
-                <div key={`n-${r.key}`} className={styles.nameCell} data-row-name={r.key}>
-                  <StackRow
-                    name={r.name}
-                    percent={r.percent}
-                    place={r.until ? `${r.place} · ${r.until}` : r.place}
-                    sheer={r.sheer}
-                    editing={r.edit !== null}
-                    chosen={chosen !== null && chosen === r.id}
-                    label={WORDS.rowSays(r.name, r.percent, r.place, r.sheer)}
-                    rowKey={r.key}
-                    onPress={() => onChoose(r)}
-                    onHover={(on) => hoverRow(on ? r : null)}
-                  />
-                </div>,
-                ...r.cells.map((cell, ci) => (
-                  <div key={`${r.key}-${ci}`} className={cx(styles.slot, hot === ci && styles.hot)} style={vars({ '--gc': String(gridCol(ci)) })} aria-hidden="true" onPointerEnter={() => hover(ci)} data-cell={`${r.key}:${cols[ci]?.place}`}>
-                    <CellPic cell={cell} colors={colorOfRow.get(r.key) ?? [WARM]} tried={tried && cell.mark !== 'empty' && cell.mark !== 'gap'} sheer={r.sheer} />
+                <div key={r.key} className={styles.line} data-row-line={r.key}>
+                  <div className={styles.names} data-row-name={r.key}>
+                    <StackRow
+                      name={r.name}
+                      percent={r.percent}
+                      place={r.until ? `${r.place} · ${r.until}` : r.place}
+                      sheer={r.sheer}
+                      editing={r.edit !== null}
+                      chosen={chosen !== null && chosen === r.id}
+                      label={WORDS.rowSays(r.name, r.percent, r.place, r.sheer)}
+                      rowKey={r.key}
+                      onPress={() => onChoose(r)}
+                      onHover={(on) => hoverRow(on ? r : null)}
+                    />
                   </div>
-                )),
+                  <div className={styles.pill} />
+                  <div className={styles.win} data-win aria-hidden="true">
+                    <div className={styles.cols}>
+                      {r.cells.map((cell, ci) => (
+                        <div key={ci} className={cx(styles.slot, hot === ci && styles.hot)} style={vars({ '--gc': String(gridCol(ci)) })} onPointerEnter={() => hover(ci)} data-cell={`${r.key}:${cols[ci]?.place}`}>
+                          <CellPic cell={cell} colors={colorOfRow.get(r.key) ?? [WARM]} tried={tried && cell.mark !== 'empty' && cell.mark !== 'gap'} sheer={r.sheer} />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                  <div className={styles.pill} />
+                </div>,
               ];
             })}
-            <div className={cx(styles.resName)}>
-              <span className={styles.resWords}>{trying ? WORDS.afterPutOn : WORDS.houseShows}</span>
-            </div>
-            {result.map((cell, ci) => (
-              <div key={`res-${ci}`} className={cx(styles.resSlot, hot === ci && styles.hot)} style={vars({ '--gc': String(gridCol(ci)) })} aria-hidden="true" onPointerEnter={() => hover(ci)} data-result={cols[ci]?.place} data-shows={cell.row ?? ''}>
-                <ResultPic cell={cell} colors={cell.row ? (colorOfRow.get(cell.row) ?? colorsOf(colors, cell.picture)) : [WARM]} />
-              </div>
-            ))}
           </div>
         </div>
-        {edges.before > 0 && (
-          <div className={cx(styles.edge, styles.before)}>
-            <Button tone="pill" size="sm" icon="left" label={WORDS.morePlaces(edges.before, 'before')} onPress={() => move('before')}>
-              {WORDS.moreN(edges.before)}
-            </Button>
+        <div className={cx(styles.line, styles.result)}>
+          <div className={cx(styles.names, styles.resName)}>
+            <span className={styles.resWords}>{trying ? WORDS.afterPutOn : WORDS.houseShows}</span>
           </div>
-        )}
-        {edges.after > 0 && (
-          <div className={cx(styles.edge, styles.after)}>
-            <Button tone="pill" size="sm" trail="right" label={WORDS.morePlaces(edges.after, 'after')} onPress={() => move('after')}>
-              {WORDS.moreN(edges.after)}
-            </Button>
+          <div className={styles.pill} />
+          <div className={styles.win} data-win aria-hidden="true">
+            <div className={styles.cols}>
+              {result.map((cell, ci) => (
+                <div key={ci} className={cx(styles.resSlot, hot === ci && styles.hot)} style={vars({ '--gc': String(gridCol(ci)) })} onPointerEnter={() => hover(ci)} data-result={cols[ci]?.place} data-shows={cell.row ?? ''}>
+                  <ResultPic cell={cell} colors={cell.row ? (colorOfRow.get(cell.row) ?? colorsOf(colors, cell.picture)) : [WARM]} />
+                </div>
+              ))}
+            </div>
           </div>
-        )}
+          <div className={styles.pill} />
+        </div>
+        {/* The fades at the windows' edges where there is more (over pictures only: the words are clipped by their windows). */}
+        {edges.before > 0 && <div className={cx(styles.fade, styles.fadeBefore)} aria-hidden="true" />}
+        {edges.after > 0 && <div className={cx(styles.fade, styles.fadeAfter)} aria-hidden="true" />}
         {edges.below && <div className={styles.below} aria-hidden="true" />}
       </div>
     </section>

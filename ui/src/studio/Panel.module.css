@@ -26,6 +26,10 @@
 
 /* The sentence: Put [look] on [place] for [time], each part a control. */
 .sentence {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--s1);
   flex: none;
   display: flex;
   flex-wrap: wrap;
@@ -138,6 +142,10 @@
 }
 
 .foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  background: var(--s1);
   flex: none;
   display: flex;
   flex-direction: column;
@@ -200,8 +208,8 @@
   min-height: 20px;
   padding: 0 var(--space-6);
   border-radius: var(--radius-6);
-  box-shadow: inset 0 0 0 1px var(--on-real);
-  color: var(--on-real);
+  box-shadow: inset 0 0 0 1px currentColor;
+  color: inherit;
   font-family: var(--text);
   font-weight: var(--weight-semibold);
 }

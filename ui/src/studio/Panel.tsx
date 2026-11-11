@@ -190,10 +190,7 @@ export function Panel({ subject, site, tryon, onHouse, context, onDiscard, onClo
   }
 
   return (
-    <section className={styles.panel} aria-labelledby="panel-title" data-panel="settings" data-subject={subject.kind === 'item' ? subject.item.item : subject.look.id}>
-      <h2 id="panel-title" className={styles.hide}>
-        {WORDS.settingsOf(look.name)}
-      </h2>
+    <section className={styles.panel} aria-label={WORDS.settingsOf(look.name)} data-panel="settings" data-subject={subject.kind === 'item' ? subject.item.item : subject.look.id}>
       <div className={styles.sentence} data-sentence>
         <span className={cx(text.b, styles.word)}>{isEdit ? 'Change' : WORDS.sPut}</span>
         <span className={cx(styles.lookToken)} data-part="look" data-look={look.look}>
