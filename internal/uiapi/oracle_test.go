@@ -16,7 +16,7 @@ func TestTheLogOracleCatchesBrokenUndos(t *testing.T) {
 	w := newModelWorld(t)
 	w.noModel = true
 	real := commandTable["undo"]
-	t.Cleanup(func() { commandTable["undo"] = real; putBackAsTakenOff.Store(false) })
+	t.Cleanup(func() { commandTable["undo"] = real; putBackByPosition.Store(false) })
 	for _, c := range []struct {
 		name   string
 		break_ func()
@@ -48,7 +48,7 @@ func TestTheLogOracleCatchesBrokenUndos(t *testing.T) {
 		}, [][]mop{
 			{"A color L1", "B bright L1", "A undo"},
 		}},
-		{"R14's order", func() { putBackAsTakenOff.Store(true) }, [][]mop{
+		{"R14's order", func() { putBackByPosition.Store(true) }, [][]mop{
 			{"A off L1 @g", "A off L2 @g", "A undo"},
 		}},
 	} {
@@ -67,6 +67,6 @@ func TestTheLogOracleCatchesBrokenUndos(t *testing.T) {
 			}
 		}
 		commandTable["undo"] = real
-		putBackAsTakenOff.Store(false)
+		putBackByPosition.Store(false)
 	}
 }

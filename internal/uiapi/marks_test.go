@@ -94,3 +94,44 @@ func TestMarksGoWithTheirItems(t *testing.T) {
 		t.Errorf("after B's session was evicted: %d marks registered, want A's %d", got, maxSteps)
 	}
 }
+
+// S10 (review 10). A session evicted while its command is admitted and
+// waiting is left with no mark, whichever of the eviction and the commit
+// comes first.
+func TestAnEvictionDuringACommandLeavesNoMarks(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	u := r.uiOf()
+	a := r.screen("A")
+	a.do("quick_light", "", map[string]any{"place": "porch", "color": "white"}).must(t)
+	reached, release := holdAt(t, &admitted)
+	done := make(chan answer)
+	req := a.req("")
+	go func() { done <- r.send("quick_light", req, map[string]any{"place": "porch", "color": "white"}) }()
+	<-reached
+	a.c.ws.CloseNow()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		u.sessions.mu.Lock()
+		s := u.sessions.byID[a.session.Session]
+		closed := s == nil || s.conn == nil
+		u.sessions.mu.Unlock()
+		if closed {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("A's socket did not close")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	for range maxSessions {
+		r.session(SessionRequest{Device: "phone"})
+	}
+	if u.sessions.get(a.session.Session) != nil {
+		t.Fatal("A's session was not evicted")
+	}
+	release()
+	(<-done).must(t) // done: the admitted command keeps its outcome
+	if got := u.registered(); got != 0 {
+		t.Errorf("after A's session was evicted mid-command: %d marks registered, want 0", got)
+	}
+}
