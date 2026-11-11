@@ -12,7 +12,7 @@ import { lazy, Suspense, useLayoutEffect, useSyncExternalStore } from 'react';
 import { RouterProvider } from 'react-aria-components';
 import { PhoneShell } from '../phone/PhoneShell.tsx';
 import { hrefFor, navigate, useLocation, type Location } from './router.ts';
-import { match } from './routes.ts';
+import { match, type Shell } from './routes.ts';
 import { GateRegion, LightsGate } from './LightsGate.tsx';
 import { pageKey, pageTitle, Placeholder, usePage, useScreenChange } from './Screens.tsx';
 import { Shape } from './Shape.tsx';
@@ -44,6 +44,11 @@ function readShellOverride(): Override {
 
 const override = readShellOverride();
 const wide = matchMedia(DESKTOP_QUERY);
+
+/** bootShell is the shell the page starts in, ?shell= included: what the session says this screen is. */
+export function bootShell(): Shell {
+  return chooseShell(wide.matches ? DESKTOP_MIN : 0, override);
+}
 
 function useShell() {
   const isWide = useSyncExternalStore(

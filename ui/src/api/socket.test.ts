@@ -1,0 +1,539 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { ALL_TOPICS, CHECKING_MS, CLOSE_NO_SESSION, CLOSE_REPLACED, CLOSE_TOO_MANY, GATE_MS, HANDSHAKE_MS, PING_MS, RETRY_MS, SESSION_KEY, SESSION_LIMIT_MS, WATCHDOG_MS, connect, socketURL, type SocketLike } from './socket.ts';
+import { readFileSync } from 'node:fs';
+import { parseFrame } from './frames.ts';
+import { createStore } from './store.ts';
+import type { SessionReply } from './types.gen.ts';
+
+test('the socket is beside the API, ws for http and wss for https, prefix kept', () => {
+  assert.equal(socketURL('http://h/prefix/api/ui/v1/', 'a b'), 'ws://h/prefix/api/ui/v1/ws?session=a+b');
+  assert.equal(socketURL('https://h:8443/api/ui/v1/', 'S'), 'wss://h:8443/api/ui/v1/ws?session=S');
+});
+
+test('a frame message', () => {
+  const b = new ArrayBuffer(16 + 6);
+  const v = new DataView(b);
+  v.setUint8(0, 1);
+  v.setUint8(1, 3);
+  v.setUint32(4, 77, true);
+  v.setFloat64(8, 1.5, true);
+  new Uint8Array(b, 16).set([1, 2, 3, 4, 5, 6]);
+  const f = parseFrame(b);
+  assert.ok(f);
+  assert.deepEqual([f.seq, f.own, f.paused, f.time, [...f.rgb]], [77, true, true, 1.5, [1, 2, 3, 4, 5, 6]]);
+  v.setUint8(0, 2);
+  assert.equal(parseFrame(b), null);
+  assert.equal(parseFrame(new ArrayBuffer(4)), null);
+});
+
+/** A stand-in for the server: sessions it knows, sockets it opened, timers. */
+function rig(opts: { boot?: string; known?: string[]; hang?: () => boolean } = {}) {
+  const boot = opts.boot ?? 'B1';
+  const known = new Set(opts.known ?? []);
+  const posts: Record<string, unknown>[] = [];
+  const sockets: Sock[] = [];
+  const timers: { fn: () => void; ms: number }[] = [];
+  const stored = new Map<string, string>();
+  let next = 0;
+  const store = createStore();
+  // t is the monotonic clock; the wall clock is t plus an offset a test can
+  // jump either way.
+  let t = 0;
+  let wallOffset = 1_700_000_000_000;
+  const conn = connect({
+    base: 'https://h/p/api/ui/v1/',
+    store,
+    device: 'phone',
+    name: '',
+    storage: { getItem: (k) => stored.get(k) ?? null, setItem: (k, v) => void stored.set(k, v) },
+    mono: () => t,
+    wall: () => t + wallOffset,
+    fetch: async (url, init) => {
+      assert.equal(url, 'https://h/p/api/ui/v1/sessions');
+      const body = JSON.parse(init.body) as { resume?: string };
+      posts.push(body);
+      if (opts.hang?.()) {
+        // A request on a link that is down: it never answers, unless given up.
+        await new Promise((_ok, fail) => init.signal.addEventListener('abort', () => fail(new Error('aborted'))));
+      }
+      const resumed = body.resume !== undefined && known.has(body.resume);
+      const session = resumed ? body.resume! : `S${++next}`;
+      known.add(session);
+      const reply: SessionReply = { session, screen: 's' + next, boot, resumed };
+      return { ok: true, status: 200, json: async () => reply };
+    },
+    socket: (url) => {
+      const s: Sock = { url, sent: [], pings: [], answered: 0, binaryType: '', onopen: null, onmessage: null, onclose: null, onerror: null,
+        send(d: string) {
+          this.sent.push(d);
+          const m = JSON.parse(d) as { type: string; n?: number };
+          if (m.type === 'ping') this.pings.push({ n: m.n!, at: t });
+        },
+        close() {} };
+      sockets.push(s);
+      return s;
+    },
+    setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
+    clearTimeout: () => {},
+  });
+  const settle = () => new Promise((ok) => setTimeout(ok, 0));
+  // The last wait before a try; the watchdog's checks and the session
+  // request's limit are timers too.
+  const retry = () => timers.filter((x) => x.ms !== WATCHDOG_MS && x.ms !== SESSION_LIMIT_MS).at(-1)!;
+  const watchdog = () => timers.filter((x) => x.ms === WATCHDOG_MS).at(-1)!;
+  const limit = () => timers.filter((x) => x.ms === SESSION_LIMIT_MS).at(-1)!;
+  // run lets ms pass as a running page sees it: the watchdog checks every
+  // WATCHDOG_MS. It returns how long passed when stop() first held.
+  const run = (ms: number, stop: () => boolean = () => false) => {
+    for (let at = WATCHDOG_MS; at <= ms; at += WATCHDOG_MS) {
+      t += WATCHDOG_MS;
+      watchdog().fn();
+      if (stop()) return at;
+    }
+    return ms;
+  };
+  // answer is the hub: it answers every ping this socket sent at least
+  // delay ms ago and not answered yet, in order, with its own clock.
+  const answer = (s: Sock, delay = 0) => {
+    for (const p of s.pings) {
+      if (p.n > s.answered && t - p.at >= delay) {
+        s.answered = p.n;
+        s.onmessage!({ data: JSON.stringify({ type: 'pong', n: p.n, at: 1_000_000 + t }) });
+      }
+    }
+  };
+  // up opens a socket and brings it to open: the first state, then a pong.
+  const up = (s: Sock, session = 'S1', epoch = 1) => {
+    s.onopen!({});
+    s.onmessage!({ data: first(session, epoch) });
+    answer(s);
+  };
+  return {
+    store, conn, posts, sockets, timers, stored, settle, retry, watchdog, limit, run, answer, up,
+    now: () => t,
+    tick: (ms: number) => { t += ms; },
+    jump: (ms: number) => { wallOffset += ms; },
+  };
+}
+
+type Sock = SocketLike & { url: string; sent: string[]; pings: { n: number; at: number }[]; answered: number };
+
+const first = (session: string, epoch: number) => JSON.stringify({ type: 'state', first: true, v: 3, gen: 0, epoch, session, screen: 's1', topics: {}, changes: [] });
+
+test('a session, then the socket with it; the watch is sent on open', async () => {
+  const r = rig();
+  await r.settle();
+  assert.deepEqual(r.posts, [{ device: 'phone', name: '' }]);
+  const s = r.sockets[0]!;
+  assert.equal(s.url, 'wss://h/p/api/ui/v1/ws?session=S1');
+  assert.equal(s.binaryType, 'arraybuffer');
+  r.conn.watch({ topics: null, frames: { fps: 20, show: 'house', areas: [] } });
+  assert.deepEqual(s.sent, []); // not open yet
+  s.onopen!({});
+  assert.deepEqual(s.sent.map((m) => JSON.parse(m).type), ['watch', 'ping']);
+  s.onmessage!({ data: first('S1', 1) });
+  assert.equal(r.store.getSnapshot().status.kind, 'checking', 'the first state is not evidence');
+  r.answer(s);
+  assert.equal(r.store.getSnapshot().status.kind, 'open', 'a pong to its ping is');
+  assert.deepEqual(JSON.parse(r.stored.get(SESSION_KEY)!), { session: 'S1', boot: 'B1' });
+});
+
+test('every frame is acknowledged as it arrives', async () => {
+  const r = rig();
+  await r.settle();
+  const s = r.sockets[0]!;
+  s.onopen!({});
+  const b = new ArrayBuffer(19);
+  new DataView(b).setUint8(0, 1);
+  new DataView(b).setUint32(4, 4242, true);
+  s.onmessage!({ data: b });
+  assert.deepEqual(JSON.parse(s.sent.at(-1)!), { type: 'ack', frame: 4242 });
+});
+
+test('a lost socket: the store says so at once, and the tries are 1 to 10 s apart, the session kept', async () => {
+  const r = rig();
+  await r.settle();
+  r.sockets[0]!.onopen!({});
+  r.sockets[0]!.onmessage!({ data: first('S1', 1) });
+  for (let i = 0; i < 7; i++) {
+    r.sockets.at(-1)!.onclose!({ code: 1006, reason: '' });
+    const st = r.store.getSnapshot().status;
+    assert.equal(st.kind, 'lost');
+    assert.equal(r.retry().ms, RETRY_MS[Math.min(i, RETRY_MS.length - 1)]);
+    r.retry().fn();
+    await r.settle();
+  }
+  // Each try resumed the same session.
+  assert.ok(r.posts.slice(1).every((p) => p.resume === 'S1'));
+  assert.ok(r.sockets.every((s) => s.url.endsWith('session=S1')));
+  // Back: the waits start again from 1 s.
+  r.up(r.sockets.at(-1)!, 'S1', 9);
+  assert.equal(r.store.getSnapshot().status.kind, 'open');
+  r.sockets.at(-1)!.onclose!({ code: 1006, reason: '' });
+  assert.equal(r.retry().ms, RETRY_MS[0]);
+});
+
+test('a duplicated tab keeps the session the server gave it', async () => {
+  const r = rig();
+  await r.settle();
+  r.sockets[0]!.onmessage!({ data: first('S7', 1) });
+  assert.equal(JSON.parse(r.stored.get(SESSION_KEY)!).session, 'S7');
+  assert.equal(r.store.getSnapshot().session, 'S7');
+});
+
+test('the server restarted: a new session, and the store says the old one was lost', async () => {
+  const r = rig({ boot: 'B2' });
+  // This tab had a session from before.
+  r.stored.set(SESSION_KEY, JSON.stringify({ session: 'OLD', boot: 'B1' }));
+  r.conn.close();
+  const r2 = rigWith(r.stored, 'B2');
+  await r2.settle();
+  assert.equal(r2.posts[0]!.resume, 'OLD');
+  assert.equal(r2.store.getSnapshot().sessionLost, true);
+  assert.equal(JSON.parse(r2.stored.get(SESSION_KEY)!).boot, 'B2');
+});
+
+function rigWith(stored: Map<string, string>, boot: string) {
+  const posts: Record<string, unknown>[] = [];
+  const store = createStore();
+  connect({
+    base: 'http://h/api/ui/v1/', store, device: 'phone', name: '',
+    storage: { getItem: (k) => stored.get(k) ?? null, setItem: (k, v) => void stored.set(k, v) },
+    fetch: async (_url, init) => {
+      posts.push(JSON.parse(init.body));
+      return { ok: true, status: 200, json: async () => ({ session: 'NEW', screen: 's1', boot, resumed: false }) };
+    },
+    socket: () => ({ binaryType: '', onopen: null, onmessage: null, onclose: null, onerror: null, send() {}, close() {} }),
+    setTimeout: () => 0, clearTimeout: () => {},
+  });
+  return { store, posts, stored, settle: () => new Promise((ok) => setTimeout(ok, 0)) };
+}
+
+test('an unknown session asks again at once; too many screens waits and says why', async () => {
+  const r = rig();
+  await r.settle();
+  r.sockets[0]!.onclose!({ code: CLOSE_NO_SESSION, reason: 'unknown session' });
+  assert.equal(r.retry().ms, 0);
+  r.retry().fn();
+  await r.settle();
+  r.sockets.at(-1)!.onclose!({ code: CLOSE_TOO_MANY, reason: 'Open on 16 screens.' });
+  const st = r.store.getSnapshot().status;
+  assert.equal(st.kind === 'lost' && st.tooMany, 'Open on 16 screens.');
+  assert.equal(r.retry().ms, RETRY_MS.at(-1));
+});
+
+test('closed for good: no more tries', async () => {
+  const r = rig();
+  await r.settle();
+  const n = r.timers.filter((x) => x.ms !== WATCHDOG_MS).length;
+  r.conn.close();
+  r.sockets[0]!.onclose!({ code: 1006, reason: '' });
+  r.watchdog().fn();
+  assert.equal(r.timers.filter((x) => x.ms !== WATCHDOG_MS).length, n);
+});
+
+test('a healthy link: pings every PING_MS, each answered, and the gate stays open', async () => {
+  const r = rig();
+  await r.settle();
+  const s = r.sockets[0]!;
+  r.up(s);
+  for (let i = 0; i < 240; i++) {
+    r.run(WATCHDOG_MS);
+    r.answer(s);
+    assert.equal(r.store.getSnapshot().status.kind, 'open');
+  }
+  const gaps = s.pings.slice(2).map((p, i) => p.at - s.pings[i + 1]!.at);
+  assert.ok(gaps.every((g) => g === PING_MS), `ping gaps ${[...new Set(gaps)]}`);
+});
+
+test('the link dies on a running page: the gate shuts within 3.25 s, Lost 1.5 s later', async () => {
+  const r = rig();
+  await r.settle();
+  const s = r.sockets[0]!;
+  r.up(s);
+  r.run(2000, () => (r.answer(s), false));
+  // Dead from now: nothing more is answered.
+  const shut = r.run(10_000, () => r.store.getSnapshot().status.kind !== 'open');
+  assert.ok(shut <= GATE_MS + WATCHDOG_MS, `live for ${shut} ms after the link died`);
+  const lost = r.run(10_000, () => r.store.getSnapshot().status.kind === 'lost');
+  assert.ok(lost <= CHECKING_MS + WATCHDOG_MS, `Lost ${lost} ms after Checking began`);
+});
+
+test('a resume onto a dead link, with pongs to older pings buffered: the gate never opens', async () => {
+  const r = rig();
+  await r.settle();
+  const s = r.sockets[0]!;
+  r.up(s);
+  r.run(1000, () => (r.answer(s), false));
+  // Pings sent just before the page stopped; their pongs are buffered.
+  r.run(1000);
+  const buffered = s.pings.filter((p) => p.n > s.answered).map((p) => p.n);
+  assert.ok(buffered.length >= 1);
+  r.tick(8000); // stopped 8 s
+  r.conn.wake(); // resumed: an uncertainty
+  assert.equal(r.store.getSnapshot().status.kind, 'checking');
+  assert.equal(r.conn.stamp(), null);
+  // The backlog drains, one a while apart, but the link is dead now.
+  for (const n of buffered) {
+    s.onmessage!({ data: JSON.stringify({ type: 'pong', n, at: 1 }) });
+    s.onmessage!({ data: JSON.stringify({ type: 'state', v: 9, gen: 0, epoch: 1, topics: {}, changes: [] }) });
+    assert.notEqual(r.store.getSnapshot().status.kind, 'open', `opened on the buffered pong ${n}`);
+    assert.equal(r.conn.stamp(), null);
+    r.run(250);
+  }
+  const lost = r.run(10_000, () => r.store.getSnapshot().status.kind === 'lost');
+  assert.ok(lost <= CHECKING_MS, `Lost ${lost} ms later`);
+});
+
+test('the floor: a young pong to a ping from before an uncertainty does not open the gate', async () => {
+  const r = rig();
+  await r.settle();
+  const s = r.sockets[0]!;
+  r.up(s);
+  r.run(WATCHDOG_MS, () => (r.answer(s), false));
+  r.run(PING_MS); // a ping goes out; its pong has not come yet
+  const young = s.pings.at(-1)!;
+  assert.ok(young.n > s.answered);
+  r.conn.wake(); // an uncertainty: the floor rises past that ping
+  r.tick(100);
+  // Its pong arrives now, well inside GATE_MS of its sending: without the
+  // floor it would open the gate.
+  s.onmessage!({ data: JSON.stringify({ type: 'pong', n: young.n, at: 1_000_000 + r.now() }) });
+  assert.equal(r.store.getSnapshot().status.kind, 'checking');
+  assert.equal(r.conn.stamp(), null);
+  // A pong to the ping sent at the uncertainty does open it.
+  r.answer(s);
+  assert.equal(r.store.getSnapshot().status.kind, 'open');
+});
+
+test('a healthy 8 s pause: Checking, then open after one round trip, never Lost', async () => {
+  const r = rig();
+  await r.settle();
+  const s = r.sockets[0]!;
+  r.up(s);
+  r.tick(8000);
+  r.watchdog().fn(); // the first check after the pause is late: an uncertainty
+  assert.equal(r.store.getSnapshot().status.kind, 'checking');
+  assert.equal(r.conn.stamp(), null);
+  r.tick(40);
+  r.answer(s); // the ping sent on resuming is answered
+  assert.equal(r.store.getSnapshot().status.kind, 'open');
+  assert.ok(r.conn.stamp());
+});
+
+test('timers late on every tick: no false loss on a healthy link; a dead one is Lost', async () => {
+  for (const dead of [false, true]) {
+    const r = rig();
+    await r.settle();
+    const s = r.sockets[0]!;
+    r.up(s);
+    let lostAt = 0;
+    for (let i = 1; i <= 20; i++) {
+      r.tick(1500); // review 3, M2: checks clamped to 1.5 s
+      r.watchdog().fn();
+      if (!dead) r.answer(s);
+      if (r.store.getSnapshot().status.kind === 'lost') { lostAt = i * 1500; break; }
+    }
+    if (dead) assert.ok(lostAt > 0 && lostAt <= 3000, `dead: Lost after ${lostAt} ms`);
+    else assert.equal(lostAt, 0, 'healthy: never Lost');
+  }
+});
+
+test('hidden for minutes, timers a minute apart, healthy: never Lost, open when shown', async () => {
+  const r = rig();
+  await r.settle();
+  const s = r.sockets[0]!;
+  r.up(s);
+  for (let i = 0; i < 5; i++) {
+    r.tick(60_000);
+    r.watchdog().fn();
+    r.tick(30);
+    r.answer(s);
+    assert.notEqual(r.store.getSnapshot().status.kind, 'lost');
+  }
+  r.conn.wake(); // shown
+  r.tick(30);
+  r.answer(s);
+  assert.equal(r.store.getSnapshot().status.kind, 'open');
+});
+
+test('a link delaying 1 s each way opens and stays open; 2 s each way never opens and says Lost', async () => {
+  for (const [delay, works] of [[2000, true], [4000, false]] as const) {
+    const r = rig();
+    await r.settle();
+    const s = r.sockets[0]!;
+    s.onopen!({});
+    s.onmessage!({ data: first('S1', 1) });
+    let openedAt = -1;
+    let lostSeen = false;
+    for (let i = 0; i < 80; i++) {
+      r.run(WATCHDOG_MS);
+      r.answer(s, delay);
+      const k = r.store.getSnapshot().status.kind;
+      if (k === 'open' && openedAt < 0) openedAt = r.now();
+      if (k === 'lost') lostSeen = true;
+      if (openedAt >= 0) assert.equal(k, 'open', `closed again at ${r.now()} ms with a ${delay} ms round trip`);
+    }
+    if (works) assert.ok(openedAt >= 0 && openedAt <= delay + WATCHDOG_MS, `${delay} ms round trip: opened at ${openedAt}`);
+    else assert.ok(openedAt < 0 && lostSeen, `${delay} ms round trip: opened at ${openedAt}, Lost ${lostSeen}`);
+  }
+});
+
+test('Lost keeps asking on the socket, and closes it to start again 5 s later with no answer', async () => {
+  const r = rig();
+  await r.settle();
+  const s = r.sockets[0]!;
+  r.up(s);
+  const lost = r.run(10_000, () => r.store.getSnapshot().status.kind === 'lost');
+  assert.ok(lost <= GATE_MS + CHECKING_MS + WATCHDOG_MS);
+  const pings = s.pings.length;
+  r.run(2000);
+  assert.ok(s.pings.length > pings, 'still asking while Lost');
+  // An answer, while Lost, to a ping sent since: open again, same socket.
+  r.answer(s);
+  assert.equal(r.store.getSnapshot().status.kind, 'open');
+  assert.equal(r.sockets.length, 1);
+  // Dead again, and this time for good: a new try after Checking, Lost and 5 s.
+  const posts = r.posts.length;
+  r.run(GATE_MS + CHECKING_MS + 5000 + 500);
+  assert.equal(r.posts.length, posts, 'the try waits for its timer');
+  assert.ok(r.retry().ms >= RETRY_MS[0]!, 'a try is set');
+});
+
+test('the wall clock set back a minute: a dead link still shuts within 3.25 s', async () => {
+  const r = rig();
+  await r.settle();
+  const s = r.sockets[0]!;
+  r.up(s);
+  r.jump(-60_000);
+  const shut = r.run(10_000, () => r.store.getSnapshot().status.kind !== 'open');
+  assert.ok(shut <= GATE_MS + WATCHDOG_MS, `live for ${shut} ms`);
+});
+
+test('the wall clock set forward: an uncertainty; stamp null until a new ping is answered; ago is monotonic', async () => {
+  const r = rig();
+  await r.settle();
+  const s = r.sockets[0]!;
+  r.up(s);
+  r.tick(100);
+  r.jump(2800); // review 3, M1's +2.8 s
+  assert.equal(r.conn.stamp(), null, 'a forward jump proves nothing about the link');
+  r.tick(40);
+  r.answer(s);
+  const sent = s.pings.at(-1)!;
+  r.tick(100);
+  assert.deepEqual(r.conn.stamp(), { n: sent.n, at: 1_000_000 + sent.at + 40, ago: 140 }, 'ago runs from the ping, on the monotonic clock');
+});
+
+test('stamp: the newest counted pong and the ping\'s age; null from GATE_MS on', async () => {
+  const r = rig();
+  await r.settle();
+  const s = r.sockets[0]!;
+  assert.equal(r.conn.stamp(), null, 'not before the socket is open');
+  s.onopen!({});
+  s.onmessage!({ data: first('S1', 1) });
+  assert.equal(r.conn.stamp(), null, 'not before a pong');
+  r.tick(20);
+  r.answer(s);
+  assert.deepEqual(r.conn.stamp(), { n: 1, at: 1_000_020, ago: 20 });
+  // Nothing more is answered: the stamp lives until the ping is 3 s old.
+  r.run(GATE_MS - 250);
+  assert.ok(r.conn.stamp(), 'still within the gate');
+  r.run(250);
+  assert.equal(r.conn.stamp(), null);
+  // A pong to a ping this socket never sent counts for nothing.
+  s.onmessage!({ data: JSON.stringify({ type: 'pong', n: 999, at: 5 }) });
+  assert.equal(r.conn.stamp(), null);
+});
+
+test('a handshake that never completes is a failed try after HANDSHAKE_MS', async () => {
+  const r = rig();
+  await r.settle();
+  const took = r.run(10_000, () => r.store.getSnapshot().status.kind === 'lost');
+  assert.ok(took > HANDSHAKE_MS && took <= HANDSHAKE_MS + WATCHDOG_MS, `lost after ${took} ms`);
+});
+
+test('a request for a session that never answers is given up after SESSION_LIMIT_MS, and tried again', async () => {
+  let down = true;
+  const r = rig({ hang: () => down });
+  await r.settle();
+  assert.equal(r.posts.length, 1);
+  assert.equal(r.sockets.length, 0);
+  r.limit().fn(); // the limit passes
+  await r.settle();
+  assert.equal(r.store.getSnapshot().status.kind, 'lost');
+  assert.equal(r.retry().ms, RETRY_MS[0]);
+  // The link is back: the next try connects.
+  down = false;
+  r.retry().fn();
+  await r.settle();
+  assert.equal(r.sockets.length, 1);
+});
+
+test('nudge gives up a request still waiting and asks again at once', async () => {
+  let down = true;
+  const r = rig({ hang: () => down });
+  await r.settle();
+  r.limit().fn();
+  await r.settle(); // lost; a try is set for later
+  r.retry().fn(); // that try's request hangs too
+  await r.settle();
+  assert.equal(r.posts.length, 2);
+  down = false;
+  r.conn.nudge(); // the page is shown again
+  await r.settle();
+  assert.equal(r.posts.length, 3);
+  assert.equal(r.sockets.length, 1, 'the new request answered and the socket is made');
+  r.up(r.sockets[0]!);
+  assert.equal(r.store.getSnapshot().status.kind, 'open');
+  const n = r.posts.length;
+  r.conn.nudge();
+  await r.settle();
+  assert.equal(r.posts.length, n, 'nudge does nothing while open');
+});
+
+test('replaced: another tab took the session, so this screen says so and starts a new one', async () => {
+  const r = rig();
+  await r.settle();
+  r.sockets[0]!.onmessage!({ data: first('S1', 1) });
+  r.sockets[0]!.onclose!({ code: CLOSE_REPLACED, reason: '' });
+  assert.equal(r.store.getSnapshot().sessionLost, true);
+  assert.equal(r.retry().ms, 0);
+  r.retry().fn();
+  await r.settle();
+  assert.equal(r.posts.at(-1)!.resume, undefined);
+});
+
+test('a watch of null asks for every topic by name', async () => {
+  const r = rig();
+  await r.settle();
+  r.sockets[0]!.onopen!({});
+  r.conn.watch({ topics: ['house'], frames: null });
+  r.conn.watch({ topics: null, frames: null });
+  assert.deepEqual(JSON.parse(r.sockets[0]!.sent.at(-1)!).topics, ALL_TOPICS);
+});
+
+test('ALL_TOPICS is every field of Topics', () => {
+  const src = readFileSync(new URL('./types.gen.ts', import.meta.url).pathname, 'utf8');
+  const body = /export interface Topics \{([^}]*)\}/.exec(src)?.[1] ?? '';
+  const fields = [...body.matchAll(/^\s+(\w+)\?:/gm)].map((m) => m[1]);
+  assert.deepEqual(fields, ALL_TOPICS);
+});
+
+test('nudge tries again at once while lost, and does nothing while open', async () => {
+  const r = rig();
+  await r.settle();
+  r.sockets[0]!.onmessage!({ data: first('S1', 1) });
+  r.conn.nudge();
+  assert.equal(r.sockets.length, 1);
+  r.sockets[0]!.onclose!({ code: 1006, reason: '' });
+  r.conn.nudge();
+  await r.settle();
+  assert.equal(r.sockets.length, 2);
+  assert.equal(r.posts.at(-1)!.resume, 'S1');
+});

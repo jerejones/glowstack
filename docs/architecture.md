@@ -44,7 +44,7 @@ health checks); the HTTP server carries the control API and the live map.
 | `internal/stack` | The layer stack: push, edit (a layer's place included) in place, remove with fades, lifetimes, owners, `Prune` and `SetFades` for reloads, `PutBack`, who changed each layer last, `OnEvent`, `state.json`. A layer's place (`place.go`): one area, or a set of areas less some. |
 | `internal/engine` | Stack layers to render layers: presets, places resolved to pixels (sets cached by content), mapping precedence, params at the place's pitch, geometry, caching (an edit of a parameter's value keeps the geometry: E2c.1). |
 | `internal/storage` | `Store` (atomic file writes in the data folder, or memory) and the debounced `Saver`. |
-| `internal/output` | `Stage` and `Sink`, the controller `Frame`, `Pipeline` (the production stage: white handling, power limiting, dithering, quantising; `Power()` reports current estimates; `Rebuild` after a reload), `Quantize` (a minimal stage), `Discard`, `Multi`, `Check` (wire-time and power-config warnings), `Select` (`--output`). |
+| `internal/output` | `Stage` and `Sink`, the controller `Frame`, `Pipeline` (the production stage: white handling, power limiting, dithering, quantising; `Power()` reports current estimates, `LightScales()` the scale each light got (E3b.1); `Rebuild` after a reload), `Quantize` (a minimal stage), `Discard`, `Multi`, `Check` (wire-time and power-config warnings), `Select` (`--output`). |
 | `internal/output/ddp` | DDP packets (`Packets`, `Parse`) and `Sink`: one sender goroutine per controller over UDP, newest frame wins, `max_fps` pacing, `Stats`. |
 | `internal/output/health` | Read-only controller checks: polls `/json/info`, reads `/json/cfg`, reports reboots, firmware changes and realtime-setting mismatches. `SetTargets` after a reload. |
 | `internal/output/wire` | The program's link to its controllers: `Outputs` is the DDP sink plus the health monitor for the `--output` selection (and `--loopback`), rebuilt on reload, reporting health and DDP counters to the API. |
@@ -494,9 +494,11 @@ Numbered by slice, so slices built side by side never collide.
   and the per-viewer pacing moved out of `internal/mapview` unchanged, so
   the new UI's socket sends exactly the bytes `/api/map/ws` sends. The
   live map keeps `Snapshot`, `Range` and `OutputPower` as aliases, and its
-  own house-frame capture (in `App.OnFrame`, while it has viewers) and its
-  preview render. The compatibility test compares the live map's replies
-  and frames with the last release's.
+  preview render. The house-frame capture is `frames.CaptureHouse` (slice
+  F3b moved it out of the live map): each feed has one, on `App.OnFrame`,
+  with its own rule for who wants frames, so the new UI gets house frames
+  with no old page open. The compatibility test compares the live map's
+  replies and frames with the last release's.
 - **F3a.2. The site document is worked out from lights.** `GET
   /api/ui/v1/site` (`uiapi.Site`) is built once per config generation.
   Places, strips and zones are compared by the lights they hold, so two
@@ -508,18 +510,19 @@ Numbered by slice, so slices built side by side never collide.
   strip's own place) is one a look's place set takes in `Targets` or
   `Except` (E0), and the engine's lights for it are its `spans`. The
   document says nothing about where looks are; the client reads a look's
-  set and these places. Each place carries its lights as id ranges (`spans`), the only
-  exact account of a place that is part of a strip; such a place lists
-  that strip under `partial`, and is a place to put a look but never a
-  column or a rung.
+  set and these places. Each place carries its lights as id ranges
+  (`spans`), the only exact account of a place that is part of a strip;
+  such a place lists that strip under `partial`, and is a place to put a
+  look but never a column or a rung.
   - *Ladder.* A strip's ladder is the strip, the named places made of
     whole strips that hold all of it and lie inside its zone (the
     smallest zone it is wholly in), the zone, any zone holding that zone,
     then everything, smallest first, places with the same lights merged
-    into one rung, and each rung holding every light of the rung before. So a tap only widens:
-    a place with part of any strip is never a rung (a rung's lights are
-    whole strips), nor a place that spans zones, nor one that overlaps a
-    smaller rung without holding it. The strip's column is always on its
+    into one rung, and each rung holding every light of the rung before.
+    So a tap only widens: a place with part of any strip is never a rung
+    (a rung's lights are whole strips), nor a place that spans zones, nor
+    one that overlaps a smaller rung without holding it. The strip's
+    column is always on its
     ladder unless the column reaches outside the strip's zone (such a
     place can't lie between the strip and its zone): a place that neither
     lies inside the column nor holds it is left out of that strip's
@@ -736,15 +739,12 @@ Numbered by slice, so slices built side by side never collide.
 - **F4a.6. The connection is one seam.** The shells read the connection
   through one function, `useLink()` in `ui/src/api/connection.ts`:
   `connecting`, `open` or `lost`, and since when. `LightsGate` and the
-  reconnecting bar call nothing else. Where the connection comes from is
-  the socket's store (slice F3b, `api/store.ts`, its status), as plan 3.4
-  says ("the store says so"). Until it lands, `watchServer()` stands in:
-  it asks `GET /server` with a 5 s limit, rechecks every 10 s while
-  connected and retries 1 to 10 s apart while not, pausing while the
-  page is hidden. Whichever of F3b and F4a lands second rewrites
-  `useLink()` over the store's status (keeping the moment it turned
-  lost) and deletes `watchServer()` and the small store beside it; no
-  reader changes, and no socket protocol is assumed here.
+  reconnecting bar call nothing else. It reads the socket's store
+  (`api/store.ts`, its status), as plan 3.4 says ("the store says so"):
+  the socket (`api/socket.ts`, slice F3b) is the only thing that sets it,
+  and it keeps the moment the link was lost across its tries. Until F3b
+  landed, a stand-in asked `GET /server` with a 5 s limit; F3b replaced
+  it and kept the limit, on the request for a session (F3b.11).
 - **F4a.7. Nothing a route draws is outside the gate.** `LightsGate` is
   the provider, and `App.tsx` puts it around both shells and the routes
   with none, so a sheet (a `<dialog>`, in the top layer) is inside it like
@@ -1057,6 +1057,148 @@ Numbered by slice, so slices built side by side never collide.
   end-to-end files each start their own. Nothing serializes sweeps
   across checkouts: on the GPU two at once finish together in about the
   time of one, for about a quarter more CPU than two alone (C2.2).
+- **F3b.1. One socket per screen, state and frames on it.** A screen's
+  connection is its session (`POST /api/ui/v1/sessions`) and one
+  WebSocket (`/api/ui/v1/ws?session=S`): state as text, frames as binary,
+  so "lost the connection" has one meaning. The contract is in "The
+  socket" below.
+- **F3b.2. Topics are read, never counted.** The app's listeners (stack
+  events, the dimmers' hook, the history's records, a reload) only mark
+  topics and wake the hub, since some run on the frame loop. The hub reads
+  each marked topic whole from the app, sends it only if its encoding
+  changed, and raises one version `v` for all of them. The changes it
+  lists come from the history (`journal.Entry`, with its sentence). The
+  history records a change after it is made but before the other
+  listeners hear of it, the hub's own included, so taking an entry marks
+  the topic it is in (`hub.record`, in the same step): the update that
+  publishes a change always rebuilds its topic: when a change is listed,
+  the state already holds its effect, from this message or an earlier one
+  (`TestChangeIsPublishedWithItsEffect` runs an update in that gap). A
+  change's `v` is the version it was listed at; its effect may have
+  arrived a version earlier, and by the time it is listed its look may
+  already have changed again or gone, so a screen never assumes the look
+  a change names is still there. Topics are read whole, so two changes at
+  the same moment leave the state right whichever order they reached the
+  listeners in (E1); only their two sentences may be listed in either
+  order. An event with nothing in it (an undo that only reorders) still
+  raises `v`, because the house's order changed. Changes made before the
+  hub listened (looks a start drops) are already in the stack and the
+  history the first state is read from.
+- **F3b.3. At most one frame is on its way.** The client acknowledges each
+  frame as it arrives (`{"type":"ack"}`), and the server sends the next
+  only then; every frame it could not send is dropped and the next is the
+  newest. A state message therefore waits behind at most one frame,
+  however slow the link or deep the buffers between (a proxy's included),
+  which pacing by write completion can't promise: the kernel and any
+  proxy take a frame long before the phone has it. A frame whose lights
+  and flags equal the last one sent is not sent. `TestStateAheadOfFramesOnASlowLink`
+  holds a change to under 0.9 s on a link that carries two frames a
+  second; without the window it never arrives within 10 s.
+- **F3b.4. The session id is a secret; screens are named in public.**
+  Whoever holds a session id acts as that screen, so it is never sent to
+  another screen: a change's source carries the session's public name
+  (`screen`, "s3") and its label. A screen with no name is named by its
+  kind and the lowest number free among the known screens of that kind
+  ("Phone 3"), so names stay short however long the server runs. The id
+  does travel in the socket's URL, so a reverse proxy's access log holds
+  it: acceptable on a home network, where the proxy is the owner's.
+- **F3b.5. At most 16 sockets.** Measured with
+  `TestLoadPerScreen` on the large site (27,711 lights, chase on every
+  light, 20 frames a second, 64-core workstation): each screen that takes
+  every light costs the server about 0.6% of a core and 1.66 MB/s; 16
+  screens add 10% of a core to the frame loop's 47% and send 27 MB/s. The
+  network, not the server, is the limit, so the cap is set where a home's
+  Wi-Fi gives out. A 17th socket is closed with code 4429 and the
+  sentence "Glowstack is already open on 16 screens, the most it serves
+  at once. Close it on another screen; this one keeps trying."; its
+  session is kept and its client tries again every 10 seconds.
+- **F3b.6. The command gate lives with the session.** The plan's rules
+  (the id before the epoch; only replies to commands that took effect
+  are remembered; `seq` per object) are `sessions.admit`, `remember` and
+  `inOrder`, built and tested here for F5a's commands. A session
+  remembers its last 1,024 command ids rather than every id for its
+  whole life: a screen has a few in flight, and a session can live for
+  days of drags. For F5a: `admit` and `remember` are two steps, so two
+  requests with the same id that overlap would both run; a command must
+  hold its id while it runs. And a command must call `hub.update()`
+  before it replies, so the `v` in its reply is one the hub has
+  published (the pending rule waits for it). And every command carries
+  its freshness, which `admit` checks (F3b.10).
+- **F3b.7. One house-frame capture per feed.** `frames.CaptureHouse` is
+  the live map's old capture, moved; the new UI's socket has its own,
+  wanted while a socket asks for frames, so a screen gets frames with no
+  old page open. Until try-ons (F5b), `show: "mine"` gets the house's
+  frames, not marked as the screen's own.
+- **F3b.8. The link is live only on an answer to a question the screen
+  asked.** Decided in `decisions.md`, section 8, after reviews 3 and 4
+  found the client's judgment of a live link failing three ways (a clock
+  jump, a grace that renewed itself, and messages buffered before an
+  outage read as proof after a resume). The only evidence is a `pong` to
+  a numbered `ping` this client sent after its last uncertainty, counted
+  from when the ping was sent on the client's monotonic clock; the gate
+  is open only while that ping was sent less than 3 s ago, and is checked
+  again at every press. Any uncertainty (a new socket, a resume, the page
+  shown, a late check, or the wall clock running more than 2 s ahead of
+  the monotonic clock) shuts the gate and raises a floor below which no
+  pong counts. A backward clock jump is no uncertainty: the evidence
+  stays valid until it is 3 s old on the monotonic clock. A person sees Checking (controls off, at
+  most 1.5 s) or Lost (the house grays, the bar says it is
+  reconnecting). The timing model and its bounds are "The socket",
+  section 8: a link that dies on a running page shows live for at most
+  3.25 s and the bar is up 1.5 s later, plus any lateness of the page's
+  timers; a page resumed onto a dead link opens no control. The client pings every 0.5 s, not every second as
+  the decision first said: with 1 s pings a link delaying 1 s each way
+  holds evidence between 2 and 3.0 s old, exactly the limit, and the
+  decision requires that link to stay live. The receipt-age watchdog,
+  the resume grace and the server's `beat` are gone.
+- **F3b.9. A live tab is not taken for a dead one.** A takeover's ping
+  would wait behind frames already sent, in the kernel's buffers and any
+  proxy's, so before it pings the server holds the old socket's frames
+  back and waits up to 3 seconds for the one on its way to be
+  acknowledged. A link that can't deliver it in that time is taken over
+  as dead. The socket taken over is closed with 4409, and its client says
+  its session was lost (its try-on and undo are the other socket's now)
+  and starts a new one. A second tab is refused before it is made a
+  session when 16 sockets are open, so a tab retrying over the limit
+  evicts nobody's session.
+- **F3b.10. A change is never applied late: safety rests on the hub
+  alone.** The client's gate is a courtesy; the hub decides, on its own
+  monotonic clock. The rule for F5a's commands:
+
+  > Every command carries `fresh: {n, at, ago}`, read from
+  > `Connection.stamp()` at the moment of the press: the newest pong this
+  > screen counted (its ping's number `n` and the hub's time `at`) and
+  > `ago`, the client's monotonic ms from sending that ping to the press.
+  > `stamp()` is null while the screen is Checking or Lost; a control is
+  > then disabled and nothing is sent. `sessions.admit` refuses as
+  > `stale`, before the command runs and without remembering its id, a
+  > command whose `(n, at)` is not a pong the hub sent on the session's
+  > current socket, or whose `ago` is negative or 3 s or more, or for
+  > which more than 4 s have passed on the hub's clock since `at`. It
+  > returns the command's deadline, `at + 4 s`; F5a checks it again at
+  > the moment the change is made, and if it has passed nothing changes
+  > and the reply says so. Nothing is queued after admission. The client
+  > never sends a command again by itself: a command with no reply within
+  > 5 s shows "We couldn't confirm it went on. Checking…", never "nothing
+  > changed", and then the screen shows what the state says; only the
+  > person's "Try again" sends it again, with the same id and a new
+  > stamp, and a command that did take effect answers that with its
+  > first reply.
+
+  A press comes after its pong arrived, so the time from the press to the
+  change is never more than the time since `at`, whatever the client's
+  clocks did: no change is applied more than 4 s after its press. An
+  unchanged stamp can be sent again within its 4 s; doing a thing twice
+  is prevented by the command's id, not the stamp. `POST
+  /api/ui/v1/do/check` runs this gate and nothing else, and remembers
+  nothing; F5a's commands run the same gate first.
+- **F3b.11. Asking for a session has a time limit.** A `POST sessions`
+  sent while the link was down can ride TCP's retransmission backoff for
+  a minute or more after the link is back. The client gives it 5 s (the
+  limit F4a's stand-in had), counts it a failed try, and asks again on
+  the usual schedule; `nudge()` (the page shown again, the device back
+  online) abandons a request or a socket that has not answered yet and
+  starts at once.
 
 - **F6.1. Disabled is a reason.** A kit control is disabled by giving
   it the words that say why (`disabled="Nothing is on here"`), never a
@@ -1655,6 +1797,109 @@ large site (about 28,000 lights) that cost 16 ms a frame during a drag.
   120-second show has played) check that the heap does not grow over
   minutes of changes.
 
+### Delivered brightness (slice E3b)
+
+What the power limit lets through, for the screens that say so: the bolt
+before a look's number, the line under its brightness ("You asked for
+80%. The house shows 66%: the power supply is at its limit.") and the
+power step of the light path. It is the `power` topic, built in
+`internal/uiapi/power.go`.
+
+- **E3b.1. Every figure is true of the light the controllers are sent.**
+  A look's light is only stated where the look alone sets it:
+  `render.Compositor.Sole` names, per light, the topmost layer that showed
+  there when it also covered it, opaque at full opacity and fade, so
+  nothing under it mixed in. There the light sent is exactly the look's
+  color times its brightness, the dimmers' gain (`Compositor.Gains`:
+  master times zones) and the power limit's scale
+  (`output.Pipeline.LightScales`, the stage's own per-light figures, never
+  recomputed). So:
+  - `power.looks` lists, by id and top first, each look the sample has a
+    figure for. Its `delivered` is brightness × gain × scale on the
+    dimmest light the look alone sets, in whole percent. A look is not
+    listed where it sets none: covered, mixing with another look (a
+    see-through one, or one under it showing through), fading in or out,
+    at part opacity, or put on since the sample. A zero dimmer gives 0,
+    with no `held`.
+  - `held` is set when the power limit visibly lowers some of those lights
+    (brightness × gain × scale below brightness × gain in whole percent).
+    `held.shows` is the figure on the dimmest of them, which can differ
+    from `delivered` (the dimmest light of all, perhaps lowered by a
+    dimmer alone: a look half on a zone at 2% and half held back by a
+    supply has `delivered` 0.02 and `held.shows` 0.09). A screen that
+    states the power limit uses `held`, and keeps "Part of it"; `held.by` is the
+    limits at their limit that set their scale (another controller's
+    when the power group shares one); `held.reason` is `supply` when a
+    power supply is one of them.
+  - `held.text` is exact in every case. When the dimmers lower the light
+    there it names them, "You asked for 80% and the dimmers leave 40%.
+    The house shows 34%: …", so the power supply is never blamed for what
+    a dimmer does. It begins "Part of it shows" unless every light of the
+    look is held back to the same figure, so a covered or mixing part is
+    never described.
+  - `power.controllers` is each controller's lowest scale and its own limits
+    at their limit. It is the stage's calculation from the frame, not a
+    measurement: a controller that does not answer still has one, and
+    `at_limit` is the smoothed need, not a measured current. A screen
+    combines it with the `strips` topic and the light path's order.
+  A stage that does not report, or no sample yet, leaves `looks` empty
+  and `controllers` null.
+  (`TestTheLineIsTrueOfTheLight` checks each case against the bytes sent,
+  within the figure's rounding and one 8-bit step of dithering.)
+- **E3b.2. Their own topic: new figures at most twice a second.** The figures are not in `house`. A `house`
+  message is sent for every change to the house (a drag sends one per
+  change), so a figure carried in it would be sent as often, even
+  unchanged; the ruling (decisions, section 10 in the records) is that
+  the delivered figure changes on a screen at most twice a second, with
+  no exception for a drag. So they are the seventh topic, `power`, and the
+  only thing that marks it is a completed sample:
+  - At every reread (`rereadEvery`, 0.5 s) the hub asks for a sample. A
+    frame observer reads the compositor in the frame it is asked in, and
+    the stage's scales for that same frame at the next (the stage runs
+    after observers); then it marks `power`.
+  - The hub publishes a topic only when it was marked and its encoding
+    changed (F3b.2), so new figures are published only after a sample
+    that moved one: at most one publication per reread, so at most twice
+    a second. A reload marks every other topic, not `power`, which waits
+    for its next sample.
+  - A screen that starts watching `power` (its socket's first message,
+    or a `watch` that adds it) is sent the current figures at once, as
+    for any topic. That snapshot carries nothing new and is not counted
+    against the limit, which is on how often the figures change.
+  - Within F3b's contract: topics, one `v`, no second channel. `power`
+    has no changes of its own in `changes`.
+  - **What a client does:** watch `power` (a new socket watches every
+    topic; the page's client lists it in `ALL_TOPICS`), and join it to
+    `house` by look id. A look in `house` that `power` does not list has
+    no figure; an id in `power` that `house` no longer has is a look taken
+    off since the sample, and is ignored.
+  - **Its age.** The figures are of the sampled frame. While a person
+    drags, `delivered`, `held` and the "You asked for" in its line lag
+    the `brightness` in `house` by up to the reread (0.5 s), plus up to
+    two frames for the sample and the time to send it: about 550 ms at
+    40 frames a second. There is no fixed bound when the frame loop
+    stalls. A screen shows the thumb from `brightness` at once, the
+    delivered figure when it comes, and never presents the line as in
+    step with a thumb just moved or a look just put over it.
+  `TestADragSendsDeliveredAtMostTwiceASecond` drags at frame rate for 20
+  seconds of simulated time and counts every message two screens are sent
+  (800 `house` messages each, 40 carrying a delivered figure, never more
+  than 2 in a second). `TestADragOnTheSocket` does it on the running
+  program: two screens, a drag through `/api/v1`, a WLED device's
+  slider and a reload.
+- **E3b.3. Cost.** A sample costs the frame loop about 140 µs twice a
+  second and one atomic load on every other frame
+  (`BenchmarkSampleOnTheFrameLoop`, 230 kB in 10 allocations for the two
+  per-light slices). Computing the figures from it costs about 270 µs,
+  once per sample (`BenchmarkPowerFigures`). A `house` built between
+  samples costs what it did without them (`BenchmarkHouse`). Handing the
+  scales over costs the stage one copy of a few dozen numbers a frame and
+  no allocation (`BenchmarkPipeline`). The busy large site, CPU per
+  operation, medians of five. `app.BenchmarkLargeFrame` is a whole frame
+  of the large site (twelve overlapping half-opacity looks through the
+  stack, engine, compositor, observers and output stage): the operation
+  to compare when a change touches the render path.
+
 ## Live map
 
 `internal/mapview`, at `/map/`. The routes are listed in its package doc.
@@ -1747,6 +1992,14 @@ map and `/api/v1/` unchanged.
   sprite (`api.Strips`, shared, not copied), with `X-Strip-Frames`,
   `X-Strip-FPS` and `X-Strip-Rest`. A show answers 404 `no_thumbnail`
   until shows get a picture of their own.
+- **Sessions and the socket.** A screen's session and its one socket
+  (decisions F3b.1 to F3b.11; the contract is "The socket" below). The
+  client's side is `ui/src/api/`: `socket.ts` (the session, the socket,
+  reconnecting), `store.ts` (the topics and the connection's status;
+  nothing else holds server state), `useTopic.ts` (React's view of it),
+  `connection.ts` (the link as the shells and the gate read it, F4a.6)
+  and `frames.ts` (the frame message). `main.tsx` starts the connection
+  at boot and nudges it when the page is shown or the device is online.
 - **Types.** Wire structs are Go, in `internal/uiapi/types.go`; `tsgen`
   writes them to `ui/src/api/types.gen.ts`, which is committed. Change the
   Go and run `go run ./internal/uiapi/tsgen`; never edit or hand-merge the
@@ -1775,6 +2028,172 @@ map and `/api/v1/` unchanged.
   `busy.sh`. A site's `fake/fakewled.flags` is passed to the fakes. It runs
   on a copy of the site's data folder in a temporary directory, so the
   tree stays clean. The end-to-end tests run on the large site too.
+
+### The socket
+
+The contract between the server (`internal/uiapi`: `sessions.go`,
+`hub.go`, `topics.go`, `socket.go`) and the client (`ui/src/api/`). The
+wire types are `uiapi.SessionRequest` to `uiapi.AckMessage` in
+`types.go`, generated into `types.gen.ts`.
+
+**1. A session.** `POST /api/ui/v1/sessions` with
+`{"device", "name", "resume"?}`. `resume` is the session this tab had
+(kept in `sessionStorage` under `glowstack.session`, with the boot it
+came from). The reply is `{"session", "screen", "boot", "resumed"}`.
+`resumed` false for a tab that had a session means the server restarted
+or forgot it (kept 24 hours without a socket, at most 64): its try-on and
+undo are gone, and the screen says so. The client asks again before every
+socket it opens, so a restart is always noticed there.
+
+**2. The socket.** `GET /api/ui/v1/ws?session=S`, relative to the API, with
+`wss:` when the page is `https:`. If S already has a socket, the server
+pings it (after its frame on the way is acknowledged, up to 3 seconds,
+F3b.9) and waits up to a second: if it answers, this is a second tab and
+gets a new session; if not, it is closed (4409) and this socket takes S
+over. Every socket gets a new `epoch` for its session. Behind a reverse
+proxy, the proxy must pass the browser's `Host` (Caddy does by default;
+nginx needs `proxy_set_header Host $host`): the server compares it with
+the page's `Origin`, and refuses the socket (403) when they differ.
+
+**3. Messages from the server**, text unless said:
+
+| Message | When | Holds |
+|---|---|---|
+| `state`, `first: true` | first on every socket | `session` and `screen` (the client stores this session: a duplicated tab's is new), `epoch`, `v`, `gen`, every watched topic, no changes |
+| `state` | when a watched topic changes or a change is recorded | `v`, `gen`, `epoch`, the topics that changed (each whole), `changes` since the socket's last message |
+| `watching` | answering each `watch`, and after a reload | `gen`, `topics`, `fps`, `show`, `count`, `ranges`, `unknown` |
+| binary | a new frame, at most `fps` a second, after the last was acknowledged | the live map's frame message (`internal/frames`) for `ranges` |
+| `pong` | answering a `ping`, after any pending state and ahead of frames | `n`, the ping's number, and `at`, the hub's monotonic clock in ms (section 8) |
+
+Topics are `server`, `house`, `strips`, `dimmers`, `looks`, `presence`, `power`; a
+socket watches all of them until it says otherwise. `v` is one counter for
+the whole server: two screens holding the same `v` hold the same topics.
+On one socket `v` never goes down. A state message is never held behind
+more than one frame (F3b.3). A `pong` is the only message that says the
+link is live, and only for a ping sent after the client's last
+uncertainty (section 8). Each change carries the `v` it was listed at and its
+source (`{kind, label, screen?}`); when it is listed the state already
+holds its effect, from this message or an earlier one, but the look it
+names may since have changed again or gone (F3b.2). A socket that was
+busy gets several versions in one message, each change with its own `v`.
+
+**4. Messages from the client**: `{"type":"watch","topics":[…]|null,
+"frames":{"fps","show","areas"}|null}` replaces what it is sent (`topics`
+null keeps the socket's set, which is every topic on a new socket;
+`frames` null, or `fps` 0 when the page is hidden, sends none; `fps` is
+capped at 20), and is sent again on every new socket. The page's client
+always sends a list: its `watch({topics: null})` means every topic, by
+name, so it means the same on every socket.
+`{"type":"ack","frame":N}` is sent for every frame as it arrives; without
+it no further frame comes. `{"type":"ping","n":N}` asks for a `pong`
+(section 8): every 0.5 s, and at once on every uncertainty.
+
+**5. Closing.** The server closes with 4404 for a session it does not know
+(the client asks for a session again at once), 4429 when 16 screens are
+open (the client shows the reason and tries every 10 s), and 4409 when
+another socket took the session over because this one did not answer in
+time (F3b.9): the client says its session was lost and asks for a new
+one, without `resume`. The server drops a socket that stops answering
+its pings (every 5 s, 5 s to answer) or a write (10 s). The client
+drops one whose pings go unanswered: Checking for 1.5 s, then Lost
+(F3b.8). None of this is logged above debug.
+
+**6. When the socket is lost**, closed by either side or Checking for
+1.5 s with no counted pong, the store's status is `lost` at once (the shells read it
+through `useLink()`, F4a.6) and every control that changes the lights is
+disabled; nothing is queued, and nothing is sent when the link is back
+but the request for a session and the screen's `watch`. The client tries
+again after 1, 2, 4, 8, then every 10 seconds (step 1, with its 5 s
+limit, then step 2), and at once when the page is shown again or the
+device comes back online (`nudge`, F3b.11). The new socket's first
+message replaces everything the store held; there is no replay. A
+command made under the old epoch, or one outside the hub's deadline
+(F3b.10), is refused `stale` and not remembered, so trying the same
+command id again with a new stamp can succeed, and a command that did
+take effect answers a repeat with its first reply (F3b.6, F3b.10).
+
+**7. A look's place in `house`.** Each id of the set is a `PlaceRef`
+with its name and whether the site document lists it. An id it does not
+list (a strip's own `run:…`, a bookkeeping area) is named from the strip
+or the id, and the look's `spans` are always the exact lights of the
+whole set, from the engine, so the client draws any look the same way.
+The place's `name` is said with those same names ("Shed, except Tower",
+"Everything"), never an id.
+
+**7a. Delivered brightness: the `power` topic** (E3b.1, E3b.2). A
+seventh topic. `power.looks` lists, by id, each look the latest sample
+has a figure for: `delivered`, how bright the house shows it where it
+alone sets the light (brightness, dimmers and power limit), and `held`,
+null unless the power limit lowers that, with a line true of the light
+sent. `power.controllers` is each controller's scale. All are whole
+percent, as 0 to 1. New figures are published only when a sample, every
+0.5 s, changes them, never because `house` changed, so at most twice a
+second, and they lag a drag by about half a second. A screen that starts
+watching `power` gets the current figures at once, as for any topic. A client
+watches it and joins it to `house` by look id.
+
+**8. Time, and what proves the link is live** (`decisions.md`, section
+8, in the records). The only evidence that the link is live is the
+hub's answer to a numbered ping this client sent, counted from when the
+ping was **sent**, on the client's monotonic clock. Reading a message of
+any kind, a buffered pong included, proves nothing. Every duration is
+measured on a monotonic clock, each on one side only: the client's
+`performance.now()`, the hub's monotonic clock in Go. The wall clock
+(`Date.now()`) is read for the time of day the reconnecting bar shows,
+and as a tripwire that can only close the gate.
+
+*The protocol.* The client sends `{"type":"ping","n"}`, `n` counting up
+from 1 on each socket, every 0.5 s and at once on: a new socket, a
+resume (`pageshow`, `resume`), the page shown again, a late timer check
+(more than 1 s since the last), or the tripwire (the wall clock running
+2 s further than the monotonic clock between two checks). The hub answers
+`{"type":"pong","n","at"}`, `at` being its monotonic clock in ms since it
+started, after any state that was pending and ahead of frames, and keeps
+the pongs it sent on that socket. Each of those events except the timed
+ping is an **uncertainty**: it closes the gate and raises a **floor** to
+the number of the ping it sends, so only a pong to a ping sent after it
+counts. The newest **counted** pong is the client's evidence: its `n`,
+its `at`, and when its ping was sent.
+
+*The gate* is open only while the newest counted ping was sent less than
+3 s ago. It is evaluated on a 0.25 s check and again at every press
+(`stamp()`), so a late timer delays only what is drawn.
+
+*Two states a person sees.* **Checking**: the gate is shut ("Connecting
+to Glowstack…" under a control) and nothing else changes; a new socket
+and every uncertainty start here. **Lost**: after 1.5 s of Checking
+without a counted pong, the house grays and the bar says it is
+reconnecting. The client keeps the socket and keeps asking on it, and a
+counted pong opens the gate again; only after 5 s more of Lost with no
+answer does it close the socket and start again (F3b.8). Further
+uncertainty while Checking does not restart the 1.5 s.
+
+| Quantity | Measured with | Suspended page (no JavaScript runs) | Late timers (each check late by D) | Clock jump, either way | New socket | Bound a person sees |
+|---|---|---|---|---|---|---|
+| Evidence age: since the newest counted ping was sent | Client monotonic, from the moment the ping was sent | Not measured; resuming is an uncertainty, so the old evidence no longer counts | Exact at every press; the drawn gate closes up to D late | Unaffected. Only a wall clock running more than 2 s ahead of the monotonic clock trips the tripwire (an uncertainty); a backward jump changes nothing, and the evidence stays valid until it is 3 s old on the monotonic clock | Starts with no evidence (Checking) | Live at most **3 s** after the last ping that was answered was sent, **3.25 s** with the 0.25 s check: so a link that dies while the page runs shows live for at most 3.25 s |
+| Checking, until a counted pong | Client monotonic | – | Lost at the first check 1.5 s after Checking began | Unaffected | Checking from the start | At most 1.5 s, then Lost: the bar is up 4.75 s after a link dies on a running page, plus however late the page's timers run (measured 5.03 to 5.09 s with the machine's load average at 53) |
+| Floor | A ping number, not a time | A resume raises it: pongs to pings sent before the stop, still buffered, never count, so a page resumed onto a dead link opens no control at all | A late check raises it | The tripwire raises it | Set at the first ping | – |
+| `at` in a pong | Hub monotonic, ms since it started; the client only echoes it | Unaffected | Unaffected | Unaffected | The hub's record of pongs is per socket | – |
+| A command's stamp `{n, at, ago}` | The newest counted pong (`n`, `at`), and `ago`, client ms from sending that ping to the press | `stamp()` is null while Checking or Lost | Evaluated at the press | Unaffected | A pong from an older socket is not on the current socket's record | The hub refuses, on its own clock, unless `(n, at)` is a pong it sent on the session's current socket, `0 ≤ ago < 3000`, and `now − at ≤ 4000`. The deadline `at + 4000` is checked again at the moment a change is made (F5a). A press comes after its pong was answered, so `now − at` is never less than the time from the press, whatever the client's clocks did |
+| Asking for a session | A 5 s timer (`setTimeout`) | – | A late timer gives up later; nothing is sent meanwhile | Unaffected | – | A try fails within 5 s plus D |
+| The time the house looked like this | Wall clock, at the moment the link was lost | – | – | Shown as the clock reads; nothing depends on it | – | Display only |
+
+*The bound, and its limits* (decision 8, item 7): a link that dies while
+the page runs shows as live for at most 3.25 s; a page resumed onto a
+dead link opens no control at all; while JavaScript or painting is
+suspended there is no bound on what is drawn, and a phone whose monotonic
+clock stops in sleep with no resume signal can show 3.25 s of enabled
+controls, during which the hub still refuses. On a slow link the
+evidence is a round trip old when it arrives and half a second older
+before the next: a round trip under 2.5 s keeps the gate open; one from
+2.5 s to just under 3 s alternates Open and Checking as answers arrive,
+each Checking shorter than half a second, so it never goes Lost; one of
+3 s or more never opens the gate, goes Lost and says so. That is by
+design.
+
+The hub's own check: it sends WebSocket pings every 5 s with 5 s to
+answer, on Go timers, so it drops a socket whose client is gone within
+10 s.
 
 ## Work not done yet, and where it goes
 

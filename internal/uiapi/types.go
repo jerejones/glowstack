@@ -17,6 +17,17 @@ var Wire = []any{
 	ServerInfo{},
 	ErrorReply{},
 	Site{},
+	SessionRequest{},
+	SessionReply{},
+	StateMessage{},
+	WatchingMessage{},
+	PingMessage{},
+	PongMessage{},
+	Freshness{},
+	CheckRequest{},
+	CheckReply{},
+	WatchMessage{},
+	AckMessage{},
 }
 
 // ServerInfo is the server topic: what the client needs to know about the
@@ -178,9 +189,9 @@ type Strip struct {
 	Zone string `json:"zone"`
 	// Ladder is the places a tap on the strip widens through, smallest
 	// first: the strip, the named places that hold all of it inside its
-	// zone, the zone, any zone holding that zone, then everything. Each rung holds every light of the
-	// one before, so a place that overlaps a smaller rung without holding
-	// it is left out. A rung is never a place with part of a strip, so a
+	// zone, the zone, any zone holding that zone, then everything. Each
+	// rung holds every light of the one before, so a place that overlaps a
+	// smaller rung without holding it is left out. A rung is never a place with part of a strip, so a
 	// rung's lights are whole strips. Places with the same lights are one
 	// rung. The strip's column is always a rung unless the column reaches
 	// outside the strip's zone (such a place can't lie between the strip
@@ -347,4 +358,443 @@ type Plan struct {
 	Scale float64 `json:"scale"`
 	// Z is the drawing's height in meters.
 	Z float64 `json:"z"`
+}
+
+// SessionRequest is the body of POST /api/ui/v1/sessions: a screen asks
+// for its session, before every socket it opens.
+type SessionRequest struct {
+	// Device is the kind of screen: "phone", "desktop" or anything short.
+	// It names a screen that has no name of its own ("Phone 2").
+	Device string `json:"device"`
+	// Name is what the screen's person called it ("Kitchen tablet"); ""
+	// for none. Other screens read it in "Changed on …".
+	Name string `json:"name"`
+	// Resume is the session the screen had, if any (from sessionStorage).
+	Resume string `json:"resume,omitempty"`
+}
+
+// SessionReply answers POST /sessions.
+type SessionReply struct {
+	// Session is the session to open the socket with. It is secret to the
+	// screen: commands made with it are this screen's.
+	Session string `json:"session"`
+	// Screen is the session's public name for itself, as other screens
+	// see it in a Source.
+	Screen string `json:"screen"`
+	// Boot is the server's start (ServerInfo.Boot).
+	Boot string `json:"boot"`
+	// Resumed is true when Session is the one asked for. When the screen
+	// had a session and this is false, the server restarted or forgot it:
+	// its try-on and undo are gone, and the screen says so.
+	Resumed bool `json:"resumed"`
+}
+
+// StateMessage is every text message the server sends but WatchingMessage:
+// the state, as named topics, each whole.
+//
+// V only goes up on a socket. Every change to any topic raises it, so
+// two screens see the same V for the same house. The first message on a
+// socket carries Session, Screen and Epoch and every watched topic; later
+// ones carry only the topics that changed, and the changes that caused
+// them. A topic in a message replaces the client's copy whole.
+type StateMessage struct {
+	Type string `json:"type" ts:"'state'"`
+	V    uint64 `json:"v"`
+	// Gen is the config generation the topics describe (Site.Gen). When it
+	// is not the site document's, the client fetches the site again.
+	Gen uint64 `json:"gen"`
+	// Epoch is the socket's: it goes up with every socket the session
+	// opens. Commands carry it, and one made under an older socket is
+	// refused (stale), so nothing is applied late.
+	Epoch uint64 `json:"epoch"`
+	// First marks the first message on a socket. Session and Screen are
+	// set only on it: the session this socket is bound to, which may be a
+	// new one (a duplicated tab), so the client stores it.
+	First   bool   `json:"first,omitempty"`
+	Session string `json:"session,omitempty"`
+	Screen  string `json:"screen,omitempty"`
+	Topics  Topics `json:"topics"`
+	// Changes are the changes listed since the socket's last message,
+	// oldest first, each with the V it was listed at; the topics in this
+	// message or an earlier one already hold their effect. The first
+	// message has none: there is no replay.
+	Changes []Change `json:"changes"`
+}
+
+// Topics are the state's named parts. A message holds the ones watched
+// that changed (all of them, on a socket's first message).
+type Topics struct {
+	Server   *ServerInfo `json:"server,omitempty"`
+	House    *House      `json:"house,omitempty"`
+	Strips   *Strips     `json:"strips,omitempty"`
+	Dimmers  *Dimmers    `json:"dimmers,omitempty"`
+	Looks    *Library    `json:"looks,omitempty"`
+	Presence *Presence   `json:"presence,omitempty"`
+	Power    *Power      `json:"power,omitempty"`
+}
+
+// Change is one change someone made: to the house, a dimmer or the
+// library. Its sentence is for the screen as it is.
+type Change struct {
+	// V is the state version the change was listed at. The state already
+	// holds its effect then, from this message or an earlier one; the look
+	// it names may since have changed again or gone, so a screen never
+	// assumes it is still there.
+	V  uint64    `json:"v"`
+	At time.Time `json:"at"`
+	By Source    `json:"by"`
+	// What is the kind of change: put_on, change, take_off, take_off_all,
+	// put_back, reinstate, expire, drop, dimmer, save_look, delete_look,
+	// pin_look, unpin_look.
+	What string `json:"what"`
+	// IDs are what it changed: look ids, a zone, a saved look.
+	IDs []string `json:"ids"`
+	// Text is the change as a person reads it ("Home Assistant put Warm
+	// white on Everything"), with places named as the site document names
+	// them (app.PlaceWord): never an id.
+	Text string `json:"text"`
+}
+
+// Source is who made a change.
+type Source struct {
+	Kind string `json:"kind" ts:"'screen' | 'automation' | 'cli' | 'api' | 'schedule' | 'timer' | 'calibration' | 'system'"`
+	// Label is what a person reads: "Home Assistant", "Command line", a
+	// screen's name.
+	Label string `json:"label"`
+	// Screen is set for a screen that is still known: its public name
+	// (SessionReply.Screen), so a screen can tell its own changes.
+	Screen string `json:"screen,omitempty"`
+}
+
+// House is the house topic: the looks on the house, top first.
+type House struct {
+	Looks []HouseLook `json:"looks"`
+}
+
+// Power is the power topic: what the power limit lets through, from one
+// sample of a frame taken every half second (decisions E3b.1 and E3b.2).
+// It is its own topic so that it is sent only when a sample changed it:
+// never with a house message built for another reason, so at most twice
+// a second whatever else changes. A look's brightness is in house, at
+// once; its figures here lag it by a sample.
+type Power struct {
+	// Looks are the looks on the house the sample has figures for, top
+	// first. A look that is not listed has none: covered, mixing with
+	// another look, fading, at part opacity, put on since the sample, or
+	// nothing is known.
+	Looks []LookPower `json:"looks"`
+	// Controllers are the power limit's scale per controller, in the site
+	// document's controller order (stand-ins left out); null when not
+	// known.
+	Controllers []ControllerPower `json:"controllers"`
+}
+
+// LookPower is one look's figures.
+type LookPower struct {
+	// ID is the look's id in house.
+	ID string `json:"id"`
+	// Delivered is how bright the house shows it, 0 to 1 in whole
+	// percent: on the dimmest light it alone set in the sampled frame, its
+	// brightness then times the dimmers' gain and the power limit's scale
+	// there. Only lights it alone sets count, at full opacity and not
+	// fading, so it is exact for that frame.
+	Delivered float64 `json:"delivered"`
+	// Held is set when the power limit holds back some of those lights:
+	// which limits, and the line that says so. Null otherwise.
+	Held *Held `json:"held"`
+}
+
+// ControllerPower is what the power limit is doing on one controller. It
+// is the output stage's calculation from the frame, not a measurement:
+// it says nothing of whether the controller answers or its lights are on
+// (the strips topic says that).
+type ControllerPower struct {
+	Controller string `json:"controller"`
+	// Scale is the lowest scale the power limit gave any of its lights in
+	// the sampled frame, 0 to 1 in whole percent: 1 when nothing is held
+	// back.
+	Scale float64 `json:"scale"`
+	// AtLimit are its own limits that are at their limit: 0 for its power
+	// supply (the controller's total), any other number for that output.
+	// It can be empty while Scale is below 1, when the power group shares
+	// another controller's limit with it.
+	AtLimit []int `json:"at_limit"`
+}
+
+// Held says how the power limit holds a look back, on the lights the look
+// alone set in the sampled frame.
+type Held struct {
+	// Lights is how many of its lights the limit holds back. Fewer than
+	// the look's Place.Lights when only part of it is, or when part of it
+	// is covered or mixes with another look.
+	Lights int `json:"lights"`
+	// Shows is what the house shows of it on the dimmest of those lights,
+	// 0 to 1 in whole percent: its brightness times the dimmers' gain
+	// times the limit's scale there.
+	Shows float64 `json:"shows"`
+	// By are the limits at their limit that hold them back, in the
+	// config's order.
+	By []PowerLimit `json:"by"`
+	// Reason is "supply" when a controller's power supply is among them,
+	// otherwise "output".
+	Reason string `json:"reason" ts:"'supply' | 'output'"`
+	// Text is the line a look's own screen shows under its brightness, true
+	// of the light the house is sent: "You asked for 80%. The house shows
+	// 66%: the power supply is at its limit." It says "and the dimmers
+	// leave 40%" when the dimmers lower it there, and "Part of it shows"
+	// when the figure is not every light's.
+	Text string `json:"text"`
+}
+
+// PowerLimit is one current limit.
+type PowerLimit struct {
+	Controller string `json:"controller"`
+	// Output is the WLED output number, or 0 for the controller's power
+	// supply.
+	Output int `json:"output"`
+}
+
+// HouseLook is one look on the house.
+type HouseLook struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Look is the saved look it shows, or "" for a raw pattern; Pattern
+	// is the pattern either way.
+	Look    string `json:"look"`
+	Pattern string `json:"pattern"`
+	Place   Where  `json:"place"`
+	// Travel is the travel its pattern moves along.
+	Travel string `json:"travel"`
+	// Brightness is the brightness it asks for, 0 to 1.
+	Brightness float64 `json:"brightness"`
+	// Its delivered brightness, through the power limit, is in the power
+	// topic.
+	// Settings are the settings it sets itself, over its look's.
+	Settings map[string]any `json:"settings"`
+	// Until is when it takes itself off; null if it stays on.
+	Until *time.Time `json:"until"`
+	// Owner is who it belongs to: "api", "cli", "calibration", or
+	// "wled-device:<zone>/<segment>" for one a WLED device's segment
+	// holds; Device is that zone, then.
+	Owner  string `json:"owner"`
+	Device string `json:"device,omitempty"`
+	// Started is when it went on.
+	Started time.Time `json:"started"`
+	// ChangedBy and ChangedAt are who changed it last and when; null when
+	// that is not known (a look from before it was recorded).
+	ChangedBy *Source    `json:"changed_by"`
+	ChangedAt *time.Time `json:"changed_at"`
+}
+
+// Where is a look's place: the places it is on, less the ones taken off.
+type Where struct {
+	Targets []PlaceRef `json:"targets"`
+	Except  []PlaceRef `json:"except"`
+	// Name says it in words, as a change's sentence does (app.PlaceName):
+	// "Porch", "Shed, except Shed door", "Everything".
+	Name string `json:"name"`
+	// Spans are the lights it is on, as inclusive ranges of global ids:
+	// the targets' lights less the exceptions'. It is the exact account,
+	// whatever ids the place names.
+	Spans  [][2]int32 `json:"spans" ts:"[number, number][]"`
+	Lights int        `json:"lights"`
+}
+
+// PlaceRef is one id in a look's place.
+type PlaceRef struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Listed is false for an id the site document has no place for: a
+	// strip's own id ("run:<strip>", which the site's strips name), or an
+	// area the document leaves out (a bookkeeping area). Its name is then
+	// made from the id, and its lights are still in Where.Spans.
+	Listed bool `json:"listed"`
+}
+
+// Strips is the strips topic: how each strip is doing now, in the site
+// document's strip order.
+type Strips struct {
+	// Gen is the site generation the order is from.
+	Gen    uint64       `json:"gen"`
+	Strips []StripState `json:"strips"`
+}
+
+// StripState is one strip now.
+type StripState struct {
+	ID        string `json:"id"`
+	Condition string `json:"condition" ts:"'working' | 'not_wired' | 'repair' | 'replace'"`
+	// Answers is whether its controller answered its last check; null
+	// until one is made (and always with nothing sent).
+	Answers *bool `json:"answers"`
+	// Sending is true when frames are sent to its controller.
+	Sending bool `json:"sending"`
+}
+
+// Dimmers is the dimmers topic.
+type Dimmers struct {
+	House Dimmer `json:"house"`
+	// Zones are in the config's order.
+	Zones []ZoneDimmer `json:"zones"`
+}
+
+// Dimmer is one dimmer's level and who set it.
+type Dimmer struct {
+	Level float64 `json:"level"`
+	// By and At are who set it last and when; null when that is not
+	// known (never set here, or lost in a hard stop). It is never guessed.
+	By *Source    `json:"by"`
+	At *time.Time `json:"at"`
+}
+
+// ZoneDimmer is a zone's dimmer.
+type ZoneDimmer struct {
+	Zone string `json:"zone"`
+	Name string `json:"name"`
+	Dimmer
+}
+
+// Library is the looks topic: the saved looks and shows.
+type Library struct {
+	Looks []LibraryLook `json:"looks"`
+}
+
+// LibraryLook is one look in the library.
+type LibraryLook struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Pattern string `json:"pattern"`
+	// Show is set for a show: a look that plays places over time.
+	Show bool `json:"show,omitempty"`
+	// Favorite is a look pinned to Tonight.
+	Favorite bool `json:"favorite"`
+	// Source is "config" (presets.yaml, never changed here) or "saved".
+	Source string `json:"source" ts:"'config' | 'saved'"`
+	// Shadows is set on a saved look that hides a config one of the same id.
+	Shadows bool `json:"shadows,omitempty"`
+	// Travel is the travel it names, "" for the place's own.
+	Travel string `json:"travel"`
+	// Thumb is the thumbnail's URL relative to the API, with its version:
+	// it changes when the look does.
+	Thumb string `json:"thumb"`
+}
+
+// Presence is the presence topic: who else is here.
+type Presence struct {
+	// Screens are the screens with a socket open, this one included.
+	Screens []ScreenInfo `json:"screens"`
+	// Others are the other sources that changed something in the last ten
+	// minutes, the latest first.
+	Others []Active `json:"others"`
+}
+
+// ScreenInfo is a connected screen.
+type ScreenInfo struct {
+	Screen string `json:"screen"`
+	Label  string `json:"label"`
+	Device string `json:"device"`
+}
+
+// Active is a source that changed something lately.
+type Active struct {
+	By Source    `json:"by"`
+	At time.Time `json:"at"`
+}
+
+// WatchingMessage answers each WatchMessage, and is sent again after a
+// reload: what the socket's binary frames now carry.
+type WatchingMessage struct {
+	Type string `json:"type" ts:"'watching'"`
+	// Gen is the generation the ranges are in.
+	Gen uint64 `json:"gen"`
+	// Topics are the topics watched.
+	Topics []string `json:"topics"`
+	// FPS is the frame rate granted (0: no frames). Show is the feed.
+	FPS  float64 `json:"fps"`
+	Show string  `json:"show" ts:"'mine' | 'house'"`
+	// Count is the lights per frame; Ranges are which, in order, as
+	// inclusive ranges of global ids.
+	Count  int        `json:"count"`
+	Ranges [][2]int32 `json:"ranges" ts:"[number, number][]"`
+	// Unknown are asked-for areas that do not exist.
+	Unknown []string `json:"unknown"`
+}
+
+// PingMessage is what the client sends to ask whether the link is live:
+// every 0.5 s, and at once on every uncertainty (docs/architecture.md, "The
+// socket", section 8). N counts up from 1 on each socket.
+type PingMessage struct {
+	Type string `json:"type" ts:"'ping'"`
+	N    uint64 `json:"n"`
+}
+
+// PongMessage answers a ping, after any state that was pending and ahead
+// of frames. It is the only evidence that the link is live, and only for
+// a ping the client sent after its last uncertainty, counted from when
+// that ping was sent. At is the hub's monotonic clock in ms since it
+// started: not a time of day. The hub keeps the pongs it sent on each
+// socket, so a command can name only a real one.
+type PongMessage struct {
+	Type string `json:"type" ts:"'pong'"`
+	N    uint64 `json:"n"`
+	At   int64  `json:"at"`
+}
+
+// Freshness is a command's stamp (as "fresh"): the newest pong the screen
+// counted, its ping's number N and the hub's time At, and Ago, the
+// client's monotonic ms from sending that ping to the press. The hub
+// admits the command only if (N, At) is a pong it sent on the session's
+// current socket, 0 <= Ago < 3000, and no more than 4 s have passed on
+// its own clock since At; the command must then be done by At + 4 s
+// (decision F3b.10). No client clock can make a command younger: a press
+// comes after its pong arrived.
+type Freshness struct {
+	N   uint64 `json:"n"`
+	At  int64  `json:"at"`
+	Ago int64  `json:"ago"`
+}
+
+// CheckRequest is the body of POST /api/ui/v1/do/check: what every command
+// carries for the gate (decision F3b.10). The reply is CheckReply, or
+// ErrorReply with code "stale" (409) or "no_session" (404).
+type CheckRequest struct {
+	Session string    `json:"session"`
+	Epoch   uint64    `json:"epoch"`
+	Fresh   Freshness `json:"fresh"`
+}
+
+// CheckReply says the gate would let a command through now, and by when
+// (the hub's clock, ms) a command with this stamp must be done.
+type CheckReply struct {
+	OK       bool  `json:"ok"`
+	Deadline int64 `json:"deadline"`
+}
+
+// WatchMessage is what the client sends to choose its topics and frames.
+type WatchMessage struct {
+	Type string `json:"type" ts:"'watch'"`
+	// Topics replace the watched topics; null keeps them (every topic, on
+	// a new socket). The page's client always sends a list.
+	Topics []string `json:"topics"`
+	// Frames replace the frame subscription; null sends no frames.
+	Frames *FrameWatch `json:"frames"`
+}
+
+// FrameWatch asks for frames.
+type FrameWatch struct {
+	// FPS is the most frames a second wanted, up to the server's cap; 0
+	// for none (a hidden page).
+	FPS float64 `json:"fps"`
+	// Show is "house" (what the lights show) or "mine" (with this screen's
+	// try-on, once there is one).
+	Show string `json:"show" ts:"'mine' | 'house'"`
+	// Areas are the places to send, none for every light.
+	Areas []string `json:"areas"`
+}
+
+// AckMessage is what the client sends for each binary frame as it arrives.
+// Frames beyond one unacknowledged are dropped, never queued, so state is
+// never stuck behind them.
+type AckMessage struct {
+	Type  string `json:"type" ts:"'ack'"`
+	Frame uint32 `json:"frame"`
 }

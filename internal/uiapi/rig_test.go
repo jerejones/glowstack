@@ -1,0 +1,389 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package uiapi
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/jerejones/glowstack/internal/api"
+	"github.com/jerejones/glowstack/internal/app"
+	"github.com/jerejones/glowstack/internal/httpserver"
+	"github.com/jerejones/glowstack/internal/mapview"
+	"github.com/jerejones/glowstack/internal/wled"
+)
+
+// rig is the whole program in-process on an example site: the frame
+// loop, the control API, the live map, the new UI, and the zones' WLED
+// devices on loopback. Nothing is sent to a controller.
+type rig struct {
+	t    *testing.T
+	a    *app.App
+	url  string            // http://127.0.0.1:PORT
+	wled map[string]string // zone → device address
+	log  *logRecorder
+	stop func()
+}
+
+type rigOptions struct {
+	site string // under examples/; "fictional" by default
+	data string // a data folder to use (a restart keeps it); a copy of the site's by default
+	wled bool
+}
+
+func newRig(t *testing.T, o rigOptions) *rig {
+	t.Helper()
+	if o.site == "" {
+		o.site = "fictional"
+	}
+	dir := filepath.Join("../../examples", o.site)
+	if o.data == "" {
+		o.data = t.TempDir()
+		copyTree(t, filepath.Join(dir, "data"), o.data)
+	}
+	r := &rig{t: t, log: &logRecorder{}, wled: map[string]string{}}
+	srv := httpserver.New("127.0.0.1:0", api.Mount, mapview.Mount(mapview.Options{}), Mount(Options{Practice: true}))
+	services := []app.Service{srv.Service()}
+	if o.wled {
+		services = append(services, wled.New(wled.Options{Bind: "127.0.0.1:0"}).Service())
+	}
+	a, err := app.New(app.Options{ConfigDir: filepath.Join(dir, "config"), DataDir: o.data, Services: services,
+		Log: slog.New(r.log)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.a = a
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { _ = a.Run(ctx); close(done) }()
+	stopped := false
+	r.stop = func() {
+		if !stopped {
+			stopped = true
+			cancel()
+			<-done
+		}
+	}
+	t.Cleanup(r.stop)
+	actx, acancel := context.WithTimeout(ctx, 10*time.Second)
+	defer acancel()
+	addr, err := srv.ListenAddr(actx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.url = "http://" + addr.String()
+	if o.wled {
+		deadline := time.Now().Add(10 * time.Second)
+		for len(r.wled) < len(a.Config.Zones) && time.Now().Before(deadline) {
+			for _, rec := range r.log.all() {
+				if m := wledRE.FindStringSubmatch(rec); m != nil {
+					r.wled[m[1]] = m[2]
+				}
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		if len(r.wled) < len(a.Config.Zones) {
+			t.Fatalf("WLED devices %v did not all start:\n%s", r.wled, strings.Join(r.log.all(), "\n"))
+		}
+	}
+	return r
+}
+
+var wledRE = regexp.MustCompile(`msg="wled device listening".* zone=(\S+) .*addr=(\S+)`)
+
+func copyTree(t *testing.T, from, to string) {
+	t.Helper()
+	err := filepath.WalkDir(from, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(from, p)
+		if d.IsDir() {
+			return os.MkdirAll(filepath.Join(to, rel), 0o755)
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(to, rel), b, 0o644)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// do sends a request with a JSON body (nil for none) and decodes the reply
+// into out (nil to ignore it). It returns the status.
+func (r *rig) do(method, url string, body, out any, headers ...string) int {
+	r.t.Helper()
+	var rd io.Reader
+	if body != nil {
+		b, _ := json.Marshal(body)
+		rd = bytes.NewReader(b)
+	}
+	req, err := http.NewRequest(method, url, rd)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	for i := 0; i+1 < len(headers); i += 2 {
+		req.Header.Set(headers[i], headers[i+1])
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(res.Body)
+	if out != nil {
+		if err := json.Unmarshal(b, out); err != nil {
+			r.t.Fatalf("%s %s: %v\n%s", method, url, err, b)
+		}
+	}
+	return res.StatusCode
+}
+
+// session asks for a session.
+func (r *rig) session(req SessionRequest) SessionReply {
+	r.t.Helper()
+	var rep SessionReply
+	if code := r.do("POST", r.url+APIPath+"sessions", req, &rep); code != 200 {
+		r.t.Fatalf("POST sessions: %d", code)
+	}
+	return rep
+}
+
+// client is one screen's socket, read in the background.
+type client struct {
+	t      *testing.T
+	ws     *websocket.Conn
+	cancel context.CancelFunc
+
+	mu     sync.Mutex
+	states []received[StateMessage]
+	watch  []WatchingMessage
+	frames []received[[]byte]
+	closed error
+	pongs  []PongMessage
+	// pongFrames is, for each pong, how many frames had arrived before it.
+	pongFrames []int
+	ack        bool // acknowledge each frame
+	wake       chan struct{}
+}
+
+type received[T any] struct {
+	at  time.Time
+	msg T
+}
+
+func (r *rig) dial(session string, base ...string) *client {
+	r.t.Helper()
+	u := r.url
+	if len(base) > 0 {
+		u = base[0]
+	}
+	c, err := dialClient(r.t, strings.Replace(u, "http", "ws", 1)+APIPath+"ws?session="+session)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return c
+}
+
+func dialClient(t *testing.T, url string) (*client, error) {
+	ctx, cancel := context.WithCancel(context.Background())
+	ws, _, err := websocket.Dial(ctx, url, nil)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	ws.SetReadLimit(1 << 24)
+	c := &client{t: t, ws: ws, cancel: cancel, ack: true, wake: make(chan struct{}, 1)}
+	t.Cleanup(func() { cancel(); ws.CloseNow() })
+	go func() {
+		for {
+			typ, b, err := ws.Read(ctx)
+			now := time.Now()
+			c.mu.Lock()
+			if err != nil {
+				c.closed = err
+				c.mu.Unlock()
+				c.poke()
+				return
+			}
+			if typ == websocket.MessageBinary {
+				c.frames = append(c.frames, received[[]byte]{now, b})
+				ack := c.ack
+				c.mu.Unlock()
+				if ack {
+					seq := uint32(b[4]) | uint32(b[5])<<8 | uint32(b[6])<<16 | uint32(b[7])<<24
+					_ = c.send(AckMessage{Type: "ack", Frame: seq})
+				}
+				c.poke()
+				continue
+			}
+			var head struct{ Type string }
+			_ = json.Unmarshal(b, &head)
+			switch head.Type {
+			case "state":
+				var m StateMessage
+				if err := json.Unmarshal(b, &m); err != nil {
+					t.Errorf("state message: %v\n%s", err, b)
+				}
+				c.states = append(c.states, received[StateMessage]{now, m})
+			case "pong":
+				var p PongMessage
+				_ = json.Unmarshal(b, &p)
+				c.pongs = append(c.pongs, p)
+				c.pongFrames = append(c.pongFrames, len(c.frames))
+			case "watching":
+				var m WatchingMessage
+				_ = json.Unmarshal(b, &m)
+				c.watch = append(c.watch, m)
+			default:
+				t.Errorf("unknown message %s", b)
+			}
+			c.mu.Unlock()
+			c.poke()
+		}
+	}()
+	return c, nil
+}
+
+func (c *client) poke() {
+	select {
+	case c.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (c *client) send(m any) error {
+	b, _ := json.Marshal(m)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return c.ws.Write(ctx, websocket.MessageText, b)
+}
+
+// until waits up to d for ok to hold, checked under the client's lock.
+func (c *client) until(d time.Duration, what string, ok func() bool) {
+	c.t.Helper()
+	deadline := time.After(d)
+	for {
+		c.mu.Lock()
+		done := ok()
+		c.mu.Unlock()
+		if done {
+			return
+		}
+		select {
+		case <-c.wake:
+		case <-time.After(20 * time.Millisecond):
+		case <-deadline:
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			c.t.Fatalf("waited %v for %s; %d states, %d frames, closed %v", d, what, len(c.states), len(c.frames), c.closed)
+		}
+	}
+}
+
+// first waits for the socket's first message.
+func (c *client) first() StateMessage {
+	c.t.Helper()
+	c.until(5*time.Second, "the first state", func() bool { return len(c.states) > 0 })
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.states[0].msg
+}
+
+// closeStatus waits for the socket to close and returns its status.
+func (c *client) closeStatus() (websocket.StatusCode, string) {
+	c.t.Helper()
+	// A ceiling, not a wait: a busy machine can take seconds to refuse 74
+	// sockets in a row (TestDuplicateOverTheLimitEvictsNobody).
+	c.until(15*time.Second, "the socket to close", func() bool { return c.closed != nil })
+	var ce websocket.CloseError
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if errorsAs(c.closed, &ce) {
+		return ce.Code, ce.Reason
+	}
+	return -1, c.closed.Error()
+}
+
+// logRecorder keeps every log record as text.
+type logRecorder struct {
+	mu   sync.Mutex
+	recs []string
+}
+
+func (l *logRecorder) Enabled(context.Context, slog.Level) bool { return true }
+func (l *logRecorder) Handle(_ context.Context, r slog.Record) error {
+	var b strings.Builder
+	h := slog.NewTextHandler(&b, &slog.HandlerOptions{Level: slog.LevelDebug})
+	_ = h.Handle(context.Background(), r)
+	l.mu.Lock()
+	l.recs = append(l.recs, strings.TrimSpace(b.String()))
+	l.mu.Unlock()
+	return nil
+}
+func (l *logRecorder) WithAttrs([]slog.Attr) slog.Handler { return l }
+func (l *logRecorder) WithGroup(string) slog.Handler      { return l }
+func (l *logRecorder) all() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return append([]string(nil), l.recs...)
+}
+
+// mounted is every ui the tests mounted, by app.
+var mounted = map[*app.App]*ui{}
+var mountedMu sync.Mutex
+
+func init() {
+	mountHook = func(a *app.App, u *ui) {
+		mountedMu.Lock()
+		mounted[a] = u
+		mountedMu.Unlock()
+	}
+}
+
+// newSiteAppAt is an app on the config folder dir, with no data folder.
+func newSiteAppAt(t *testing.T, dir string) *app.App {
+	t.Helper()
+	a, err := app.New(app.Options{ConfigDir: dir, Log: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = a.Close() })
+	return a
+}
+
+// pongFor waits for the pong to ping n.
+func (c *client) pongFor(n uint64) PongMessage {
+	c.t.Helper()
+	var p PongMessage
+	c.until(5*time.Second, fmt.Sprintf("the pong to ping %d", n), func() bool {
+		for _, q := range c.pongs {
+			if q.N == n {
+				p = q
+				return true
+			}
+		}
+		return false
+	})
+	return p
+}

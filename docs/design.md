@@ -1229,6 +1229,19 @@ layer:
   show. Calibration's own moving pattern isn't recorded. A layer taken off can be put back where it was, with its id,
   owner and seed, which is what undo needs.
 
+- **Screens.** Each screen of the new UI is a session: what is private to
+  it (later its try-on and its undo) lives there, and it has one socket
+  that carries the state and the house's frames. Its changes carry its
+  name ("Kitchen tablet", or "Phone 3" for one with none), and the others
+  see them arrive, with who made them, as they happen. When the socket
+  drops, or Glowstack has not answered a question the screen asked in
+  the last 3 seconds (it asks twice a second), the screen's controls
+  are off ("Checking"), and after 1.5 s more it says it is reconnecting
+  and the house grays; it changes nothing
+  until it is back; a change is never sent late. A screen keeps its session across a dropped
+  connection; a duplicated tab gets its own; a restart of Glowstack ends
+  them all. At most 16 screens are connected at once.
+
 - **Where a look is.** A layer's place is one area, or a set: the union
   of `targets` less the union of `except`. One area with nothing taken
   off is `target` alone; a set keeps `target` as its first area, so
@@ -1313,6 +1326,11 @@ Per frame, per pixel:
      frame; recovery has time constant `power.release` (default 2 s).
    - Current is estimated on the wire values, after white handling (step
      4), since it depends on which channels are driven.
+   - What the limit lets through is reported, not hidden: the new UI's
+     `power` topic gives each look how bright the house shows it, where
+     it alone sets the light, beside the brightness `house` says it asks
+     for, and each controller its scale, sampled and sent at most twice a
+     second (architecture.md, decisions E3b.1 and E3b.2).
 4. White handling, then temporal dithering, then quantise to 8 bits. There
    is no gamma step here: values are already linear drive levels (see
    "Linear light"), and quantising is the one encoding to 8 bits.

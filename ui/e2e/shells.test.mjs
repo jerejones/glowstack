@@ -7,11 +7,11 @@
 // phone is a centered column at 768 px and the desktop starts at 900; the
 // router moves without reloading, under a proxy's prefix too, and puts
 // focus on the new screen; Back, Escape and the down arrow close a sheet;
-// losing the server shows "Reconnecting…" and leaves the tabs live; the
+// losing the link shows "Reconnecting…" and leaves the tabs live; the
 // desktop and the show editor load only when used, and no three.js loads.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chrome, playwright, proxy, restFonts, startGlowstack, watch } from './harness.mjs';
+import { chrome, playwright, proxy, restFonts, socketSwitch, startGlowstack, watch } from './harness.mjs';
 
 const pw = playwright();
 const skip = pw ? false : 'PLAYWRIGHT is not set';
@@ -65,10 +65,11 @@ const ROUTES = () => [
 
 async function open(options, path, { base = gs.url } = {}) {
   const ctx = await browser.newContext(options);
+  const link = await socketSwitch(ctx);
   const page = await ctx.newPage();
   const seen = watch(page);
   await page.goto(`${base}/v2/${path}`, { waitUntil: 'load' });
-  return { ctx, page, seen };
+  return { ctx, page, seen, link };
 }
 
 /** visibleHeading is the text of the heading the screen shows: a sheet's when one is open. */
@@ -341,43 +342,49 @@ test('a desk job on the phone says so and leads back to Tonight', { skip }, asyn
   }
 });
 
-test('losing the server: "Reconnecting…", the screen goes stale, the tabs stay live', { skip }, async () => {
-  const { ctx, page } = await open(PHONE, '');
+test('losing the link: "Reconnecting…", the screen goes stale, the tabs stay live, nothing is sent on recovery', { skip }, async () => {
+  const { ctx, page, link } = await open(PHONE, '');
   try {
     await page.locator('main h1').waitFor();
-    await page.waitForLoadState('networkidle');
     const bar = page.getByRole('status');
+    await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true');
     assert.equal(await bar.innerText(), '', 'nothing to say while connected');
-    await page.route('**/api/ui/v1/server', (r) => r.abort());
-    await page.evaluate(() => dispatchEvent(new Event('online'))); // ask now rather than in ten seconds
+    await link.down();
     await bar.filter({ hasText: 'Reconnecting to Glowstack…' }).waitFor();
     assert.match(await bar.innerText(), /Nothing can be changed from this phone until it is back\./);
     assert.equal(await page.locator('[data-stale]').count(), 1, 'the screen takes the stale treatment');
+    assert.equal(await page.locator('[data-gate]').first().getAttribute('data-live'), 'false', 'controls that change the lights are off');
     const looks = page.getByRole('link', { name: 'Looks' });
     assert.equal(await looks.getAttribute('aria-disabled'), null, 'a tab is never disabled');
     await looks.click();
     await page.waitForURL('**/v2/looks');
-    await page.unroute('**/api/ui/v1/server');
-    await page.evaluate(() => dispatchEvent(new Event('online')));
+    const before = link.sent.length;
+    const posts = [];
+    page.on('request', (r) => { if (r.method() !== 'GET') posts.push(r.url()); });
+    link.up();
+    await page.evaluate(() => dispatchEvent(new Event('online'))); // try now rather than at the end of the wait
     await page.waitForFunction(() => document.querySelector('[role=status]')?.textContent === '');
     assert.equal(await page.locator('[data-stale]').count(), 0, 'back to live');
+    // On the way back the page asks for its session, says what it
+    // watches and pings to see the link is live; nothing that changes the
+    // lights.
+    assert.deepEqual(posts.filter((u) => !u.endsWith('/api/ui/v1/sessions')), []);
+    assert.deepEqual([...new Set(link.sent.slice(before).map((m) => m.type))].filter((t) => !['watch', 'ack', 'ping'].includes(t)), []);
   } finally {
     await ctx.close();
   }
 });
 
 test('a sheet is inside the gate: with the server gone it says so and goes stale', { skip }, async () => {
-  const { ctx, page } = await open(PHONE, 'dimmers');
+  const { ctx, page, link } = await open(PHONE, 'dimmers');
   try {
     const sheet = page.locator('dialog[open]');
     await sheet.waitFor();
-    await page.waitForLoadState('networkidle');
-    assert.equal(await sheet.locator('[data-gate]').getAttribute('data-live'), 'true', 'useLights() under a sheet is live when connected');
+    await page.waitForFunction(() => document.querySelector('dialog[open] [data-gate]')?.getAttribute('data-live') === 'true');
     const title = sheet.locator('h2');
     const color = () => title.evaluate((h) => getComputedStyle(h).color);
     assert.equal(await color(), 'rgb(244, 238, 230)', '--t1 while connected');
-    await page.route('**/api/ui/v1/server', (r) => r.abort());
-    await page.evaluate(() => dispatchEvent(new Event('online')));
+    await link.down();
     const line = sheet.getByRole('status').filter({ hasText: 'Reconnecting to Glowstack…' });
     await line.waitFor();
     assert.ok(await line.isVisible(), 'the line is in the sheet, above the backdrop');
@@ -391,11 +398,10 @@ test('a sheet is inside the gate: with the server gone it says so and goes stale
 
 test('the reconnecting bar stays in view on a scrolled screen', { skip }, async () => {
   for (const [options, path] of [[{ viewport: { width: 390, height: 500 }, hasTouch: true, isMobile: true }, ''], [{ viewport: { width: 1440, height: 500 } }, '']]) {
-    const { ctx, page } = await open(options, path);
+    const { ctx, page, link } = await open(options, path);
     try {
       await page.locator('main h1').waitFor();
-      await page.route('**/api/ui/v1/server', (r) => r.abort());
-      await page.evaluate(() => dispatchEvent(new Event('online')));
+      await link.down();
       const bar = page.getByRole('status').filter({ hasText: 'Reconnecting' });
       await bar.waitFor();
       await page.evaluate(() => window.scrollTo(0, 400));

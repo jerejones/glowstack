@@ -6,8 +6,8 @@
 // /prefix/, at both viewports, and every request it makes stays under the
 // path it was served from (slice F1a). Since the router (slice F4a)
 // pins <base> at boot, this also proves moving around keeps to the mount
-// (ui/e2e/shells.test.mjs). Where Playwright has WebKit, the
-// same runs there once.
+// (ui/e2e/shells.test.mjs), and the socket stays under it too (F3b).
+// Where Playwright has WebKit, the same runs there once.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { VIEWPORTS, chrome, playwright, proxy, startGlowstack, watch, webkit } from './harness.mjs';
@@ -43,14 +43,15 @@ async function check(browser, ctxOptions, c) {
     const page = await ctx.newPage();
     const seen = watch(page);
     await page.goto(c.page, { waitUntil: 'load' });
-    // A screen's heading is drawn, and the app has heard from the server
-    // (the connection's stand-in asks it; api/connection.ts).
+    // A screen's heading is drawn, and the app is connected: its session
+    // and socket are up, so the gate is live (api/socket.ts).
     await page.locator('main h1').first().waitFor({ timeout: 10_000 });
-    await page.waitForLoadState('networkidle');
+    await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true', null, { timeout: 10_000 });
     assert.deepEqual(seen.errors, [], 'errors');
     const strays = seen.requests.filter((u) => !c.under.some((p) => u.startsWith(p)));
     assert.deepEqual(strays, [], 'requests outside ' + c.under.join(' or '));
-    assert.ok(seen.requests.some((u) => u.endsWith('/api/ui/v1/server')), 'asked the API');
+    assert.ok(seen.requests.some((u) => u.endsWith('/api/ui/v1/sessions')), 'asked for a session');
+    assert.ok(seen.requests.some((u) => /\/api\/ui\/v1\/ws\?session=/.test(u)), 'opened the socket, under the same path');
   } finally {
     await ctx.close();
   }
