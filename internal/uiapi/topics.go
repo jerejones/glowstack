@@ -9,12 +9,13 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jerejones/glowstack/internal/api"
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
-	"github.com/jerejones/glowstack/internal/describe"
+	lookdesc "github.com/jerejones/glowstack/internal/describe"
 	"github.com/jerejones/glowstack/internal/frames"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/names"
@@ -155,7 +156,11 @@ func (u *ui) houseDetail() (House, []lookPath) {
 		}
 		named, kind := travelOf(v, L, &l)
 		hl.About = about(L, hl.Name, named, kind, describedAs(v.Config, saved, l.Preset, hl.Pattern)...)
-		cover = append(cover, coverLook{id: l.ID, name: hl.Name, lights: pix, covers: hl.SeeThrough.Mode == describe.SeeOff})
+		// It hides what is under it when its See-through is Off, or when it
+		// tints at full strength with black, which leaves nothing.
+		black := L != nil && lookdesc.GivesNoLight(L.Def, L.Params)
+		covers := hl.SeeThrough.Mode == lookdesc.SeeOff || hl.SeeThrough.Mode == lookdesc.SeeTints && hl.SeeThrough.Amount >= 1 && black
+		cover = append(cover, coverLook{id: l.ID, name: hl.Name, lights: pix, covers: covers, black: black})
 		h.Looks = append(h.Looks, hl)
 	}
 	// Coverage, the cells and the amber line (E3a, E3c).
@@ -174,7 +179,8 @@ func (u *ui) houseDetail() (House, []lookPath) {
 		}
 		hl.Cells, hl.Covered = c.cells, c.shades
 		paths[i] = lookPath{id: hl.ID, name: hl.Name, place: hl.Place.Name, lights: cover[i].lights,
-			coveredAt: c.coveredAt, hiddenBy: by, brightness: hl.Brightness, strength: hl.SeeThrough.Amount}
+			coveredAt: c.coveredAt, hiddenBy: by, brightness: hl.Brightness, strength: hl.SeeThrough.Amount,
+			covers: cover[i].covers, black: cover[i].black}
 		hl.NotShowing = path.notShowing(paths[i])
 	}
 	return h, paths
@@ -319,17 +325,53 @@ func cmpOr(a, b string) string {
 func (u *ui) presence() Presence {
 	p := Presence{Screens: u.sessions.connected(), Others: []Active{}}
 	cutoff := u.app.Clock.Now().Add(-presenceFor)
-	seen := map[journal.By]bool{}
-	entries := u.app.Journal.Entries()
-	for _, e := range slices.Backward(entries) {
-		if e.At.Before(cutoff) {
-			break
-		}
-		if k := e.By.Kind; k == journal.KindScreen || k == journal.KindTimer || k == journal.KindSystem || seen[e.By] {
-			continue
-		}
-		seen[e.By] = true
-		p.Others = append(p.Others, Active{By: u.sessions.source(e.By), At: e.At})
+	for _, a := range u.others.since(cutoff) {
+		p.Others = append(p.Others, Active{By: u.sessions.source(a.by), At: a.at})
 	}
 	return p
+}
+
+// others is when each source other than a screen, a timer or Glowstack
+// itself last changed something: what presence lists, kept as changes are
+// recorded, so building presence never reads the whole history.
+type others struct {
+	mu   sync.Mutex
+	last map[journal.By]time.Time
+}
+
+type lastChange struct {
+	by journal.By
+	at time.Time
+}
+
+// note keeps a change, if its source is one presence lists.
+func (o *others) note(e journal.Entry) {
+	if k := e.By.Kind; k == journal.KindScreen || k == journal.KindTimer || k == journal.KindSystem {
+		return
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.last == nil {
+		o.last = map[journal.By]time.Time{}
+	}
+	if e.At.After(o.last[e.By]) {
+		o.last[e.By] = e.At
+	}
+}
+
+// since is each source that changed something at cutoff or later, the
+// latest first; sources older than cutoff are forgotten.
+func (o *others) since(cutoff time.Time) []lastChange {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	var out []lastChange
+	for by, at := range o.last {
+		if at.Before(cutoff) {
+			delete(o.last, by)
+			continue
+		}
+		out = append(out, lastChange{by, at})
+	}
+	slices.SortFunc(out, func(a, b lastChange) int { return b.at.Compare(a.at) })
+	return out
 }
