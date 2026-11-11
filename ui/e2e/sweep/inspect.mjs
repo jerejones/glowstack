@@ -337,11 +337,81 @@ export function inspect({ minTarget, viewport, T }) {
   // ancestor nor inside it is the cover.
   const modal = [...document.querySelectorAll('dialog')].find((d) => d.matches(':modal'));
   const underModal = (e) => !!modal && !modal.contains(e);
+  // hides: whether an element hides what is under it, inside its box. Only
+  // paint known to cover counts (WP4 review 2, R3): an opaque background
+  // color, or a background of gradients whose every stop is opaque and
+  // which fills the box; or a backdrop filter, which blurs what is behind
+  // it so its words are not drawn as words there. And nothing from it up
+  // to the root makes it see-through (opacity, an opacity filter, a blend
+  // mode, hidden). A transparent or partly transparent box hides nothing:
+  // the words show through it, and are read. Paint that cannot be told
+  // (an image, a color not parsed, a sized background) hides nothing, so
+  // the words are kept. Each element that hides is marked data-sweep-solid
+  // for markTexts, which leaves out exactly the regions they cover.
+  const solidColor = (str) => {
+    const c = resolve(str);
+    return !!c && c.a >= 0.999;
+  };
+  const solidImage = (cs) => {
+    const img = cs.backgroundImage;
+    if (img === 'none' || /url\(|image-set\(|element\(|cross-fade\(|paint\(/.test(img)) return false;
+    if (!/^(auto|auto auto|100% 100%)$/.test(cs.backgroundSize)) return false;
+    const stops = img.match(/(?:rgba?|color|oklch|oklab|lab|lch|hsla?|hwb)\([^()]*(?:\([^()]*\)[^()]*)*\)/g);
+    return !!stops && stops.every(solidColor);
+  };
+  const seeThrough = (n) => {
+    for (let p = n; p && p.nodeType === 1; p = p.parentElement) {
+      const cs = getComputedStyle(p);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) < 1 || /opacity\(/.test(cs.filter) || cs.mixBlendMode !== 'normal') return true;
+    }
+    return false;
+  };
+  const hides = (n) => {
+    const cs = getComputedStyle(n);
+    const paints = solidColor(cs.backgroundColor) || solidImage(cs) || (cs.backdropFilter && cs.backdropFilter !== 'none');
+    return paints && !seeThrough(n);
+  };
+  for (const n of document.querySelectorAll('[data-sweep-solid]')) n.removeAttribute('data-sweep-solid');
+  for (const n of document.querySelectorAll('body *')) if (hides(n)) n.setAttribute('data-sweep-solid', '');
+  // coverAt: what is drawn over e's words at a point and hides them there:
+  // an element above the words in the hit order, or one of its ancestors
+  // below the words' own, whose box holds the point and which hides; or
+  // other words whose own glyphs are at the point (words over words).
+  const glyphsAt = (n, x, y) => [...n.childNodes].some((t) => {
+    if (t.nodeType !== 3 || !t.textContent.trim()) return false;
+    const range = document.createRange();
+    range.selectNodeContents(t);
+    return [...range.getClientRects()].some((q) => x >= q.left && x < q.right && y >= q.top && y < q.bottom);
+  });
+  const coverAt = (e, x, y) => {
+    for (const hit of document.elementsFromPoint(x, y)) {
+      if (hit === e || e.contains(hit) || hit.contains(e)) return null; // the words come first
+      if (glyphsAt(hit, x, y)) return hit;
+      for (let n = hit; n && !n.contains(e); n = n.parentElement) {
+        if (!n.hasAttribute('data-sweep-solid')) continue;
+        const q = n.getBoundingClientRect();
+        if (x >= q.left && x < q.right && y >= q.top && y < q.bottom) return hit;
+      }
+    }
+    return null;
+  };
+  // coverOf samples the words' own lines (their text nodes' rectangles),
+  // not the element's box, which may run far past them; the box when it
+  // has no lines of its own.
   const coverOf = (e) => {
-    const r = e.getBoundingClientRect();
-    for (const [x, y] of T.behindPoints) {
-      const top = document.elementFromPoint(r.left + r.width * x, r.top + r.height * y);
-      if (top && !e.contains(top) && !top.contains(e)) return top;
+    const lines = [];
+    for (const t of e.childNodes) {
+      if (t.nodeType !== 3 || !t.textContent.trim()) continue;
+      const range = document.createRange();
+      range.selectNodeContents(t);
+      lines.push(...range.getClientRects());
+    }
+    if (!lines.length) lines.push(e.getBoundingClientRect());
+    for (const r of lines) {
+      for (const [x, y] of T.behindPoints) {
+        const top = coverAt(e, r.left + r.width * x, r.top + r.height * y);
+        if (top) return top;
+      }
     }
     return null;
   };
@@ -463,8 +533,10 @@ export function inspect({ minTarget, viewport, T }) {
     // something drawn over it, keeps its style estimate instead.
     if (!fgAll) { out.unreadColor.push({ ...describe(e), color: cs.color.slice(0, 80) }); continue; }
     // Every text is hidden for the screenshot, so one text's words are never
-    // taken for what is behind another's; only the uncovered ones are read.
-    const read = !underModal(e) && !coverOf(e);
+    // taken for what is behind another's. What is drawn over the words is
+    // left out where it hides them, and only there (markTexts); the rest of
+    // the words is read.
+    const read = !underModal(e);
     e.setAttribute('data-sweep-behind', String(out.texts.length));
     out.texts.push({ ...describe(e), fg: fgAll, need, px: size, read, style });
   }
@@ -747,32 +819,17 @@ export function markTexts() {
     l = Math.max(0, l); t = Math.max(0, t); r = Math.min(vv.width, r); b = Math.min(vv.height, b);
     return r > l && b > t ? { x: l, y: t, width: r - l, height: b - t, cut } : null;
   };
-  // A fixed or sticky bar (the tab bar) is drawn over words that scroll
-  // under it: what is behind the words there is the bar, not their own
-  // backdrop. So exactly the region of a fragment that such a bar covers,
-  // drawn above the words, is left out, in both dimensions; whatever of the
+  // What is drawn over the words hides them only where it paints solid
+  // or blurs (inspect's hides, which marks such elements data-sweep-solid):
+  // exactly the region of a fragment that such an element covers, drawn
+  // above the words, is left out, in both dimensions, and whatever of the
   // fragment it does not cover is still read (WP4 review 1, M6: an element
   // over one pixel of the words leaves the rest to be measured). A
-  // fragment wholly covered is not read; the occluded check above says
-  // whether that is a finding.
-  // Only bars pinned to the window count: a sticky part of a row that
-  // scrolls on its own (a chip row's arrows) moves with its row. A bar not
-  // drawn (hidden, transparent) covers nothing.
-  const inScroller = (n) => {
-    for (let p = n.parentElement; p && p !== document.body; p = p.parentElement) if (/auto|scroll|hidden/.test(getComputedStyle(p).overflowX + getComputedStyle(p).overflowY)) return true;
-    return false;
-  };
-  const drawn = (n) => {
-    for (let p = n; p && p.nodeType === 1; p = p.parentElement) {
-      const cs = getComputedStyle(p);
-      if (cs.visibility === 'hidden' || cs.display === 'none' || parseFloat(cs.opacity) === 0) return false;
-    }
-    return true;
-  };
-  const bars = [...document.querySelectorAll('body *')]
-    .filter((n) => /fixed|sticky/.test(getComputedStyle(n).position) && !inScroller(n) && drawn(n))
-    .map((n) => ({ n, r: n.getBoundingClientRect() }));
-  // above says whether a bar is drawn above the words where it meets them.
+  // transparent or partly transparent box, a bar's included, leaves out
+  // nothing (review 2, R3). A fragment wholly covered is not read; the
+  // occluded check says whether that is a finding.
+  const covers = [...document.querySelectorAll('[data-sweep-solid]')].map((n) => ({ n, r: n.getBoundingClientRect() }));
+  // above says whether a cover is drawn above the words where it meets them.
   const above = (n, e, cx, cy) => {
     for (const hit of document.elementsFromPoint(cx + vv.offsetLeft, cy + vv.offsetTop)) {
       if (n.contains(hit)) return true;
@@ -792,8 +849,8 @@ export function markTexts() {
   };
   const outside = (f, e) => {
     let pieces = [f];
-    for (const { n, r } of bars) {
-      if (n.contains(e) || r.width === 0 || r.height === 0) continue;
+    for (const { n, r } of covers) {
+      if (n.contains(e) || e.contains(n) || r.width === 0 || r.height === 0) continue;
       const c = { x0: Math.floor(r.left - vv.offsetLeft), x1: Math.ceil(r.right - vv.offsetLeft), y0: Math.floor(r.top - vv.offsetTop), y1: Math.ceil(r.bottom - vv.offsetTop) };
       pieces = pieces.flatMap((p) => {
         const ox0 = Math.max(p.x, c.x0), ox1 = Math.min(p.x + p.width, c.x1), oy0 = Math.max(p.y, c.y0), oy1 = Math.min(p.y + p.height, c.y1);
@@ -802,8 +859,11 @@ export function markTexts() {
         return minus(p, c);
       });
     }
-    // A sliver left beside a bar shows too little of the words to read them by.
-    return pieces.filter((p) => p === f || (p.width > 3 && p.height > 3));
+    // A sliver left beside a cover shows too little of the words to read
+    // them by: a piece is read only when it is more than 3 px across and
+    // holds at least 40% of the line's height (the tops of the glyphs above
+    // a tab bar are not the words).
+    return pieces.filter((p) => p === f || (p.width > 3 && p.height > 3 && p.height >= f.height * 0.4));
   };
   const rects = {};
   for (const e of document.querySelectorAll('[data-sweep-behind]')) {
@@ -813,7 +873,7 @@ export function markTexts() {
       const range = document.createRange();
       range.selectNodeContents(n);
       for (const q of range.getClientRects()) {
-        // Only the part its ancestors' overflow leaves on screen is read (shownOf), less what a bar covers (outside).
+        // Only the part its ancestors' overflow leaves on screen is read (shownOf), less what covers it (outside).
         const shown = shownOf(e, q);
         const f = shown && inward(shown);
         if (f) frags.push(...outside(f, e));
