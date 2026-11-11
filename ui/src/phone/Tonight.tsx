@@ -276,7 +276,7 @@ function ToAdjust({ look }: { look: HouseLook }) {
   const first = storedTryFirst();
   if (useContext(InCard)) {
     return (
-      <Link to={pathTo('look', { look: look.id })} className={cx(styles.toAdjust)} aria-label={WORDS.openInGlowstack(look.name)} {...outward}>
+      <Link to={pathTo('look', { look: look.id })} className={cx(styles.toAdjust)} aria-label={`Open ${look.name} in Glowstack`} {...outward}>
         <Icon name="ext" size={22} />
       </Link>
     );

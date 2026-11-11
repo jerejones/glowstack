@@ -2,7 +2,22 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-/* The practice bar: the kit's cool notice, at the column's inset. */
+/* The practice bar: the kit's cool notice (kit/Notes.module.css, .n_cool), at the column's inset. */
 .bar {
   padding: var(--space-8) var(--space-12) 0;
+}
+
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-12);
+  margin: 0;
+  padding: var(--space-12) var(--space-16);
+  border-radius: var(--radius-14);
+  background: var(--screen-bg);
+  color: var(--screen);
+}
+
+.notice strong {
+  font-weight: var(--weight-semibold);
 }

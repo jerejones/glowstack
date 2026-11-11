@@ -29,7 +29,8 @@ import styles from './PhoneShell.module.css';
 import text from '../styles/type.module.css';
 import { TabBar } from './TabBar.tsx';
 import { Tonight } from './Tonight.tsx';
-import { TryOnBar } from './TryOnBar.tsx';
+import { Link } from '../app/Link.tsx';
+import { PracticeBar } from '../app/PracticeBar.tsx';
 import { cx } from '../styles/cx.ts';
 
 // The screens a route falls back on (a placeholder, a desk job, not found): never on Tonight's first paint.
@@ -57,8 +58,8 @@ const EyesUp = later(() => import('./EyesUp.tsx').then((m) => m.EyesUp), NotLoad
 const MoreSettings = later(() => import('./settings/MoreSettings.tsx').then((m) => m.default), NotLoaded);
 const SettingScreen = later(() => import('./settings/SettingScreen.tsx').then((m) => m.default), NotLoaded);
 // A sheet's frame loads after the first paint too; if it cannot, the screen under it stays and Back still works.
-// The practice bar: drawn only in practice mode, so it loads after the first paint.
-const PracticeBar = later(() => import('../app/PracticeBar.tsx').then((m) => m.PracticeBar), () => null);
+// The try-on's bar above the tabs: there only once something is tried on, so it loads after the first paint.
+const TryOnBar = later(() => import('./TryOnBar.tsx').then((m) => m.TryOnBar), (_: { Link: typeof Link }) => null);
 const Sheet = later(() => import('../kit/Sheet.tsx').then((m) => m.Sheet), () => null);
 
 /** parentMatch is the route a sheet sits over, with the sheet's parameters. */
@@ -277,15 +278,17 @@ export function PhoneShell({ loc }: { loc: Location }) {
   return (
     <div className={styles.column} data-column data-tabs={tabs || undefined}>
       <ConnectionBar shell="phone" />
-      <Suspense fallback={null}>
-        <PracticeBar />
-      </Suspense>
+      <PracticeBar />
       <GateRegion>
         <main id="main" className={styles.main}>
           <Suspense fallback={<Shape kind={page.kind === 'page' ? page.match.route.phoneShape : 'list'} />}>{screen}</Suspense>
         </main>
       </GateRegion>
-      {tabs && <TryOnBar />}
+      {tabs && (
+        <Suspense fallback={null}>
+          <TryOnBar Link={Link} />
+        </Suspense>
+      )}
       {tabs && <TabBar current={tab} />}
       {sheet}
     </div>

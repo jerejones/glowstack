@@ -13,7 +13,7 @@ import { useLostTryOn, useMine } from '../api/mine.ts';
 import { usePutting, useShownTryOn } from './putting.ts';
 import { tryOnName } from './tryName.ts';
 import { IconButton } from '../kit/IconButton.tsx';
-import { Link } from '../app/Link.tsx';
+import type { Link as AppLink } from '../app/Link.tsx';
 import { pathTo } from '../app/routes.ts';
 import { Icon } from '../kit/Icon.tsx';
 import { WORDS } from '../words.ts';
@@ -21,7 +21,13 @@ import styles from './TryOnBar.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 
-export function TryOnBar() {
+/**
+ * TryOnBar loads after the first paint (phone/PhoneShell.tsx). The app's
+ * Link comes from the shell: imported here, the bundler would move Link
+ * (and more with it) out of the first load into chunks of their own, and
+ * the first load would grow by more than this module weighs.
+ */
+export function TryOnBar({ Link }: { Link: typeof AppLink }) {
   const lost = useLostTryOn();
   const put = usePutting();
   const looks = useShownTryOn()?.looks ?? [];

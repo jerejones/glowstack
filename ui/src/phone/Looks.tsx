@@ -37,6 +37,13 @@ import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 
 
+// This screen's own words (it loads after the first paint; words.ts is in it).
+const SAY = {
+  manage: 'Manage',
+  addingTo: (name: string) => `To try with ${name}`,
+  stopAdding: 'Back to the try-on, adding nothing',
+};
+
 /** howItMoves is a look's line, led by the pictogram for the way it travels (a show's is play). */
 function howItMoves(l: Described): { icon: IconName | null; words: string } {
   const icon = l.travel_kind === 'show' ? 'play' : (TRAVEL_ICON[l.travel_kind as keyof typeof TRAVEL_ICON] ?? null);
@@ -113,12 +120,12 @@ export function Looks({ forPlace, add = false, swap: swapItem }: { forPlace: str
         <Heading className={text.d1}>{WORDS.looks}</Heading>
         <span className={styles.manage}>
           <Button tone="quiet" size="sm" onPress={() => navigate(pathTo('looks-manage'))}>
-            {WORDS.manage}
+            {SAY.manage}
           </Button>
         </span>
         {adding && (
-          <Link to={pathTo('try')} className={cx(text.m, styles.for, styles.adding)} aria-label={WORDS.stopAdding}>
-            {WORDS.addingTo(tried[0]?.name ?? '')}
+          <Link to={pathTo('try')} className={cx(text.m, styles.for, styles.adding)} aria-label={SAY.stopAdding}>
+            {SAY.addingTo(tried[0]?.name ?? '')}
             <Icon name="x" size={18} />
           </Link>
         )}
