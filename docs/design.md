@@ -627,6 +627,12 @@ is exactly two or more of the stack's columns is a group from the config,
 listed with them and renamed here but changed only in areas.yaml. An id
 that no longer names a place is skipped.
 
+The file is yours too. Glowstack never writes over one that doesn't load
+(it reads as no overlay, with a warning) or that changed on disk since it
+read it: the command is refused and says so, and a reload reads your
+edit. A group's id is never one the config files use; if you add an area
+with a group's id, the area wins and the group is left out.
+
 ### Mappings
 
 A mapping gives every pixel in its domain one or more coordinates. Coordinates

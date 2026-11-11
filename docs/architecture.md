@@ -1967,14 +1967,17 @@ states.
   null` and the note `not_sent` where nothing is sent; it is never an
   alert, so a start or `--output` makes no false card.
 - **E5.4. Never dark.** Not answering sets `light_unknown`, drops the
-  current figures and gives `last` (power and frames, with the time) from
-  the last sample while it answered. `since` is when the state began, or,
+  current figures and gives `last`: power and frames taken in the second
+  after the last check that answered, with that check's time (between
+  checks Glowstack does not know a controller still answers, WP12
+  review 1, S1). `since` is when the state began, or,
   for not answering, when it last answered. A test runs a fake whose
   checks fail while its frames still arrive, and a stopped fake: both are
   not answering, and nothing in the topic says dark.
 - **E5.5. The mark.** `controller.mark_off {controller, off}` writes
-  `expected-off.json` (data folder, atomic) and records a `mark_off`
-  change; no reload. It is offered (`can_mark`) on a controller that is
+  `expected-off.json` (data folder, atomic) inside the command's
+  transaction, as E7.2 writes places, and records a `mark_off` change;
+  no reload. Its undo is per value (E7.7). It is offered (`can_mark`) on a controller that is
   not answering and on one that carries it, and refused elsewhere
   (`not_offered`). One undo step. A marked controller that answers keeps
   its state with the note `expected_off`.
@@ -2004,14 +2007,29 @@ it (`internal/uiapi/place_commands.go`; the document's side is
   after). With no file the document is byte for byte what it was
   (`TestNoOverlayLoadsUnchanged`). `config.Load` reads it without checking
   ids against the areas; a reader skips one that no longer names a place.
-- **E7.2. Written as a data config, then reloaded.** A place command runs
-  in the command transaction like any other and stages the new overlay;
-  its deadline is checked with the house's, and after the commit the
-  overlay is written with `App.SetPlaces` (the data-folder config write:
-  atomic, reload, the old file put back if the reload fails) and a
-  `place` change is recorded. The reload raises the generation, so every
-  screen fetches the site document again and reads the new names at once;
-  the geometry's version does not change.
+  The file is the owner's too (WP12 review 1, M1 and M2). One that does
+  not load is a warning: the overlay is empty and the file is never
+  written over (`places_unreadable`). One that changed on disk since it
+  was read is not written over either (`places_changed`) until a reload
+  reads it. No group may have an id the layout knows (an area, a strip's
+  or controller's own id): a new group's id is chosen against them, a
+  write that would give one is refused, a load drops such a group with a
+  warning (the owner may add the area later), and a command naming an id
+  the layout knows always means the config's place.
+- **E7.2. Written inside the transaction, all or nothing.** A place
+  command (and undo, and `controller.mark_off`) holds off reloads and
+  every other data-folder write for its whole transaction
+  (`App.LockData`, taken in a reload's lock order). It stages the values
+  it sets; inside the house transaction, after its deadline, the overlay
+  is written (`App.WritePlaces`, atomic) and swapped into the current
+  config with no reload, since nothing in it changes a light, and the
+  generation goes up, so every screen fetches the site document again
+  and reads the new names at once (the geometry's version does not
+  change). If anything after that refuses (the house's own deadline, a
+  marks write), the file and the overlay are put back, so the house, the
+  files, the history and the undo step change together or not at all
+  (`TestAFailedUndoChangesNothing`). The change is recorded and the
+  reload listeners told only once it is committed.
 - **E7.3. Columns, overridden by hand only.** `columns` lists places
   taken as columns before the rule, each only if it keeps what the
   document promises: whole strips, holding no zone it touches whole,
@@ -2045,10 +2063,19 @@ it (`internal/uiapi/place_commands.go`; the document's side is
   "Everything"; strips may, and are numbered in the house's order when a
   name given here is shared. Everything is not renamed. An empty name
   gives back the config's.
-- **E7.7. Undo.** A place command's step records the ids it touched and
-  the overlay before and after. Undo puts those ids' names and groups,
-  and the order if it changed, back as they were; if someone changed them
-  since, it answers `needs_confirm` first, as for a look.
+- **E7.7. Undo, value by value, as F5a's** (`values.go`). Each value a
+  command sets is an undo item of its own: a place's name, a group's
+  places, the zones' order, the groups' order, the order of one set of
+  places that move among each other (one zone's), a controller's mark.
+  An order's value is the order of that set's ids, so setting one keeps
+  every other. A group's next command marks a value another hand set in
+  between as contested. Undo puts back only its step's values, asks first
+  (`needs_confirm`) where one is not what the step left or is contested,
+  and leaves every other value as it is.
+  `TestUndoOfPlacesNeverDiscardsAnotherScreensChange` holds it as F5a's
+  enumeration does for looks: every sequence of up to three of eight
+  commands from two screens (names, both kinds of order, a group), A's
+  grouped and not, 772 sequences in about five seconds.
 
 ## Live map
 
