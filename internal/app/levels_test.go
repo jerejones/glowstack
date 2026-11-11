@@ -98,14 +98,14 @@ func TestAChangeIsTheStackAndTheDimmersTogether(t *testing.T) {
 		_, err := h.SetDimmer(journal.API, zone, 0.3)
 		return err
 	}
-	if err := a.Change(func() error { return late }, stage); !errors.Is(err, late) {
+	if _, err := a.Change(func() error { return late }, stage); !errors.Is(err, late) {
 		t.Fatalf("refused: %v", err)
 	}
 	if a.Stack.Len() != 0 || a.Brightness().Zones[zone] != 1 {
 		t.Fatal("a refused change changed something")
 	}
 	other := make(chan struct{})
-	err := a.Change(func() error { return nil }, func(h *House) error {
+	notify, err := a.Change(func() error { return nil }, func(h *House) error {
 		go func() { _ = a.SetZoneBrightness(journal.HomeAutomation, zone, 0.9); close(other) }()
 		select {
 		case <-other:
@@ -117,6 +117,7 @@ func TestAChangeIsTheStackAndTheDimmersTogether(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	notify()
 	<-other
 	if a.Stack.Len() != 1 || a.Brightness().Zones[zone] != 0.9 {
 		t.Errorf("after: %d looks, zone %v; want 1 and the later writer's 0.9", a.Stack.Len(), a.Brightness().Zones[zone])

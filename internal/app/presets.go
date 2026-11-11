@@ -271,16 +271,22 @@ type LibraryChange struct {
 // failed check or a failed write leave nothing behind for a later reload
 // to find. A rename that is in place but whose folder could not be synced
 // (storage.ErrNotDurable) is a change made: it is published and logged.
-func (a *App) SetSavedLook(by journal.By, c LibraryChange) (*ReloadResult, error) {
+//
+// On success it returns told, which the caller runs once it has recorded
+// the change as made (decision F5a.11): it tells the listeners (the
+// history, the hub, the WLED devices, the reload's own), puts the kept
+// looks on disk as kept, and spends the record. Until it runs, a stop is
+// still safe: the record keeps the looks at the next start.
+func (a *App) SetSavedLook(by journal.By, c LibraryChange) (res *ReloadResult, told func(), err error) {
 	id, s := c.ID, c.Look
 	if !presetID.MatchString(id) {
-		return nil, fmt.Errorf("%w: id %q: use letters, digits, '.', '_' and '-'", ErrBadPreset, id)
+		return nil, nil, fmt.Errorf("%w: id %q: use letters, digits, '.', '_' and '-'", ErrBadPreset, id)
 	}
 	a.presetMu.Lock()
 	defer a.presetMu.Unlock()
 	f, _, err := a.readSaved()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	v := a.Current()
 	i := slices.IndexFunc(f.Presets, func(q config.Preset) bool { return q.ID == id })
@@ -288,7 +294,7 @@ func (a *App) SetSavedLook(by journal.By, c LibraryChange) (*ReloadResult, error
 		p := *s.Preset
 		p.ID, p.Pos, p.Saved = id, config.Pos{}, false
 		if err := preset.CheckSpec(preset.Expand(p, nil), a.Effects, v.Palettes, v.Layout.Pitch, v.Engine.CheckMapping); err != nil {
-			return nil, fmt.Errorf("%w %s: %v", ErrBadPreset, id, err)
+			return nil, nil, fmt.Errorf("%w %s: %v", ErrBadPreset, id, err)
 		}
 		if i >= 0 {
 			f.Presets[i] = p
@@ -309,24 +315,24 @@ func (a *App) SetSavedLook(by journal.By, c LibraryChange) (*ReloadResult, error
 	}
 	data, err := config.EncodePresetsFile(f)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	a.reloadMu.Lock()
 	defer a.reloadMu.Unlock()
 	prepared, err := a.prepareReload(map[string][]byte{config.SavedPresetsFileName: data})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	staged, err := storage.Stage(a.Store, config.SavedPresetsFileName, data)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer staged.Discard()
 	var also []storage.Staged
 	for _, name := range slices.Sorted(maps.Keys(c.Also)) {
 		st, err := storage.Stage(a.Store, name, c.Also[name])
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		defer st.Discard()
 		also = append(also, st)
@@ -340,33 +346,36 @@ func (a *App) SetSavedLook(by journal.By, c LibraryChange) (*ReloadResult, error
 	for range 3 {
 		if c.Freeze {
 			if pending, err = a.recordPending(id, old, data); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
 		saveStep("recorded")
-		res, retry, err := a.decide(by, c, id, data, staged, also, prepared, pending)
+		res, notify, retry, err := a.decide(by, c, id, data, staged, also, prepared, pending)
 		if retry {
 			continue // a look showing it went on as the record was written
 		}
 		if err != nil {
 			a.clearPending(pending)
-			return nil, err
+			return nil, nil, err
 		}
 		saveStep("decided")
-		if pending != nil {
-			// The kept looks are on disk as kept; the record is spent.
-			if err := a.Stack.Save(a.Store); err != nil {
-				a.Log.Warn("saving the stack after a look was saved", "err", err)
-			} else {
-				saveStep("kept")
-				a.clearPending(pending)
+		pend := pending
+		return res, func() {
+			notify()
+			a.Journal.Record(journal.Entry{By: by, What: c.What, IDs: []string{id}, Text: c.Text})
+			if pend != nil {
+				// The kept looks are on disk as kept; the record is spent.
+				if err := a.Stack.Save(a.Store); err != nil {
+					a.Log.Warn("saving the stack after a look was saved", "err", err)
+				} else {
+					saveStep("kept")
+					a.clearPending(pend)
+				}
 			}
-		}
-		a.Journal.Record(journal.Entry{By: by, What: c.What, IDs: []string{id}, Text: c.Text})
-		return res, nil
+		}, nil
 	}
 	a.clearPending(pending)
-	return nil, errors.New("looks showing it kept going on as it was saved; try again")
+	return nil, nil, errors.New("looks showing it kept going on as it was saved; try again")
 }
 
 // decide makes the library change, or not, as one decision under the
@@ -376,7 +385,7 @@ func (a *App) SetSavedLook(by journal.By, c LibraryChange) (*ReloadResult, error
 // nothing is changed, when a look that shows it is on that the record of
 // kept looks (pending) doesn't have.
 func (a *App) decide(by journal.By, c LibraryChange, id string, data []byte, staged storage.Staged, also []storage.Staged,
-	prepared *preparedReload, pending *pendingSave) (res *ReloadResult, retry bool, err error) {
+	prepared *preparedReload, pending *pendingSave) (res *ReloadResult, told func(), retry bool, err error) {
 	old := a.Current()
 	house, preview := a.Stack.Begin(), a.Preview.Begin()
 	done := false
@@ -389,7 +398,7 @@ func (a *App) decide(by journal.By, c LibraryChange, id string, data []byte, sta
 	if c.Freeze {
 		for _, l := range house.List() {
 			if l.Preset == id && !pending.has(l) {
-				return nil, true, nil
+				return nil, nil, true, nil
 			}
 		}
 	}
@@ -403,7 +412,7 @@ func (a *App) decide(by journal.By, c LibraryChange, id string, data []byte, sta
 	}
 	if err := staged.Commit(guard); err != nil {
 		if refused != nil || !storage.Landed(a.Store, config.SavedPresetsFileName, data, err) {
-			return nil, false, err
+			return nil, nil, false, err
 		}
 		a.Log.Warn("saved a look, but the write reported an error", "file", config.SavedPresetsFileName, "err", err)
 	}
@@ -431,10 +440,11 @@ func (a *App) decide(by journal.By, c LibraryChange, id string, data []byte, sta
 	done = true
 	notifyPreview, _ := preview.Commit(nil)
 	notifyHouse, _ := house.Commit(nil)
-	notifyHouse()
-	notifyPreview()
-	prepared.settle(by, old, res)
-	return res, false, nil
+	return res, func() {
+		notifyHouse()
+		notifyPreview()
+		prepared.settle(by, old, res)
+	}, false, nil
 }
 
 // pendingFile is the data folder's record of a library change about to

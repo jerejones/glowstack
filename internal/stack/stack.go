@@ -193,6 +193,11 @@ type Stack struct {
 	// as it always did.
 	Reanchor func(was Layer, l *Layer, now time.Time)
 
+	// ListenerPanicked, if set, is told of a listener that panicked. The
+	// change it was told of is made all the same, and the other listeners
+	// are told.
+	ListenerPanicked func(any)
+
 	// drawn is the clock the layers are drawn on, when it isn't the
 	// stack's own (SetDrawnClock).
 	drawn clock.Source
@@ -260,10 +265,10 @@ func (s *Stack) changed(ev *Event) {
 	}
 	s.mu.Unlock()
 	for _, fn := range fns {
-		fn()
+		s.tell(fn)
 	}
 	for _, fn := range evs {
-		fn(*ev)
+		s.tell(func() { fn(*ev) })
 	}
 	s.mu.Lock()
 }

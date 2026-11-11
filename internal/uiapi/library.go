@@ -184,12 +184,15 @@ func (x *run) libSet(id string, before, s libState, freeze bool, what journal.Wh
 }
 
 // libChange makes the look id's entry s, with libraryFile written with
-// it, at the command's deadline or not at all (app.SetSavedLook).
+// it, at the command's deadline or not at all (app.SetSavedLook). What
+// it tells the listeners is left to the command (x.told), which runs it
+// once the command is recorded as done.
 func (u *ui) libChange(x *run, id string, s libState, freeze bool, what journal.What, text string) (*app.ReloadResult, error) {
-	res, err := u.app.SetSavedLook(x.by, app.LibraryChange{ID: id, Look: app.SavedLook{Preset: s.saved, Pinned: s.pinned},
+	res, told, err := u.app.SetSavedLook(x.by, app.LibraryChange{ID: id, Look: app.SavedLook{Preset: s.saved, Pinned: s.pinned},
 		Freeze: freeze, What: what, Text: text, Guard: x.guard, Also: map[string][]byte{libraryFile: u.withOriginal(id, s.orig)}})
 	if err == nil {
 		u.setOriginal(id, s.orig)
+		x.told = told
 	}
 	return res, err
 }

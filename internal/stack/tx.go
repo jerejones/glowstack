@@ -104,13 +104,24 @@ func (tx *Tx) Commit(g Guard) (notify func(), err error) {
 	return func() {
 		for _, ev := range evs {
 			for _, fn := range changes {
-				fn()
+				s.tell(fn)
 			}
 			for _, fn := range listeners {
-				fn(*ev)
+				s.tell(func() { fn(*ev) })
 			}
 		}
 	}, nil
+}
+
+// tell runs one listener: one that panics is reported (ListenerPanicked)
+// and does not stop the others, or the change that was made.
+func (s *Stack) tell(fn func()) {
+	defer func() {
+		if p := recover(); p != nil && s.ListenerPanicked != nil {
+			s.ListenerPanicked(p)
+		}
+	}()
+	fn()
 }
 
 // revision is the stack version the change being staged will have.

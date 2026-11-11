@@ -1353,11 +1353,15 @@ Numbered by slice, so slices built side by side never collide.
      either before the transaction or after it, never inside it.
   4. **Record.** What is recorded is prepared inside the transaction,
      before the commit (the undo list on a copy, the reply's undo text), so
-     a failure there changes nothing. After the commit nothing can fail
-     the command: each stage (publish, version, undo, reply) is protected
-     on its own, and recording the id is an assignment, so a command that
-     changed the house is always recorded as done and its id never runs
-     again. The hub publishes; then, still under the command lock,
+     a failure there changes nothing. `App.Change` commits and returns
+     its listeners without running them; the command first records its
+     outcome (the reply under its id, the seq of each value, the undo
+     list) by assignments, then tells the listeners (the history, the hub,
+     the WLED devices; each contained, so one that fails neither undoes
+     the change nor stops the others), then publishes and puts the
+     published version into the record. So a command that changed the
+     house is always recorded as done and its id never runs again. Still
+     under the command lock,
      the session records the command's id with its reply, the seq of
      each value it set, and its inverses in its undo, all from the same
      result. Listeners (the history, the hub, the WLED devices) are told
@@ -1374,7 +1378,14 @@ Numbered by slice, so slices built side by side never collide.
   be taken back: …"), never reported as "nothing changed". The ids and
   replies are behind one small interface (`commandMemory`, `memory.go`),
   so where they are kept can change without touching the transaction.
-- **F5a.12. Undo takes back this screen's own values.** A step records,
+- **F5a.12. Undo takes back this screen's own values.** A step is a
+  list of independent inverses (for each look, its presence and each
+  value it set; for each dimmer, its level), each judged on its own
+  against the house as it is: already as it was, applicable, or a
+  conflict (asked first). A look this screen took off that someone else
+  put back has its presence inverse done, and its values are still taken
+  back. The step is consumed only when every inverse is applied or
+  already done. A step records,
   for each look, the values this screen set (each setting, the place,
   the lifetime, the owner) as they were before the step and as the step
   left them, and for a look it put on or took off, the whole look. Undo

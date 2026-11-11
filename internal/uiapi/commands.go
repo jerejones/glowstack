@@ -115,6 +115,9 @@ type run struct {
 	// publishes: what follows from it that is not state (the try-ons'
 	// drawers started or stopped). It must not fail the command.
 	then func()
+	// told, if set, is a library change's telling of the listeners, which
+	// is run after the command is recorded, as the house's is.
+	told func()
 }
 
 // errTooLate is a guard's refusal: the deadline passed before the change.
@@ -317,6 +320,7 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		}
 	}
 	var err error
+	notify := func() {}
 	if library {
 		// Its write is its commit (under the library's lock, at the
 		// deadline); nothing it records can fail after it.
@@ -331,9 +335,12 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		}()
 		if said == nil && err == nil {
 			prepare()
+			if x.told != nil {
+				notify = x.told
+			}
 		}
 	} else {
-		err = u.app.Change(x.guard, func(h *app.House) (err error) {
+		notify, err = u.app.Change(x.guard, func(h *app.House) (err error) {
 			defer func() {
 				if p := recover(); p != nil {
 					u.log.Error("a command failed before its change was made; nothing changed", "command", name, "panic", p)
@@ -363,18 +370,31 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		return nil, &ErrorDetail{Code: "bad_request", Text: "That can't be done: " + err.Error() + "."}
 	}
 
-	// 4. Record, from the same result. The house has changed: from here
-	// nothing may fail the command or leave its id unrecorded, or the id
-	// could run again. Each stage is protected on its own, and the ones
-	// that record are plain assignments of what was prepared. What is the
-	// screen's own (its undo, its try-on's drawing, in its mine topic) is
-	// recorded before the hub publishes, so the reply's version holds
-	// every effect of the command.
+	// 4. Record, from the same result, before anything else runs. The
+	// house has changed: the outcome is kept first, by assignments of what
+	// was prepared, so nothing that runs after (the listeners, the
+	// publication) can leave the id unknown and let it run again.
 	if x.s != nil {
 		for _, o := range x.set {
 			x.s.applied[o] = x.seq
 		}
 		x.s.steps = steps
+	}
+	out.V = u.hub.version() // until the change is published, below
+	kept, _ := json.Marshal(out)
+	if req.ID != "" {
+		u.memory.keep(s, req.ID, commandRecord{reply: kept, digest: digest, seq: req.Seq})
+	}
+
+	// Then the listeners (the history, the hub, the WLED devices), each
+	// contained, and the publication; the reply then names the version
+	// that holds the change. A failure here is logged and changes
+	// nothing recorded.
+	u.afterCommit("told", notify)
+	// What is the screen's own (its undo, its try-on's drawing, in its mine
+	// topic) is marked before the hub publishes, so the reply's version
+	// holds every effect of the command.
+	if x.s != nil {
 		u.afterCommit("mine", func() {
 			u.publishUndo(x.s)
 			u.hub.markMine(x.s)
@@ -384,13 +404,13 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		u.afterCommit("then", x.then)
 	}
 	u.afterCommit("published", func() { u.hub.update() })
-	u.afterCommit("versioned", func() { out.V = u.hub.version() })
-	u.afterCommit("undo", func() {})
-	u.afterCommit("reply", func() {})
-	kept, _ := json.Marshal(out)
-	if req.ID != "" {
-		u.memory.keep(s, req.ID, commandRecord{reply: kept, digest: digest, seq: req.Seq})
-	}
+	u.afterCommit("versioned", func() {
+		out.V = u.hub.version()
+		kept, _ = json.Marshal(out)
+		if req.ID != "" {
+			u.memory.replace(s, req.ID, commandRecord{reply: kept, digest: digest, seq: req.Seq})
+		}
+	})
 	// 5. Answer.
 	return kept, nil
 }
