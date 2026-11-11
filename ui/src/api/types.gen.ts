@@ -648,7 +648,6 @@ export interface Plan {
 export interface House {
   looks: HouseLook[] | null;
   version: string;
-  measured: string;
 }
 
 export interface Strips {
@@ -673,6 +672,7 @@ export interface Presence {
 export interface Power {
   looks: LookPower[] | null;
   controllers: ControllerPower[] | null;
+  measured?: string;
 }
 
 export interface Mine {

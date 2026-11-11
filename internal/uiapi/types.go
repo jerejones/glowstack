@@ -748,13 +748,10 @@ type Source struct {
 type House struct {
 	Looks []HouseLook `json:"looks"`
 	// Version is the house's version now (app.HouseVersion): it changes
-	// with every change to the looks or the dimmers. Measured names the
-	// measurement the claims about light rest on (the newest sample's
-	// house version and how many samples of that version there are): it
-	// changes whenever a sample adds to what is known. A screen showing a
-	// claim (GET /why) asks again when either changes (decision 20).
-	Version  string `json:"version"`
-	Measured string `json:"measured"`
+	// with every change to the looks or the dimmers, and only then. A
+	// screen showing a claim (GET /why) asks again when it or the power
+	// topic's Measured changes (decision 20).
+	Version string `json:"version"`
 }
 
 // Power is the power topic: what the power limit lets through, from one
@@ -773,6 +770,13 @@ type Power struct {
 	// document's controller order (stand-ins left out); null when not
 	// known.
 	Controllers []ControllerPower `json:"controllers"`
+	// Measured names the measurement the claims about light rest on: the
+	// newest sample's house version and how many samples of that version
+	// the window holds. It changes whenever a sample adds to what is
+	// known, and stays once the window holds only that version, so the
+	// topic is not sent again while nothing changes. Left out before any
+	// sample.
+	Measured string `json:"measured,omitempty"`
 }
 
 // LookPower is one look's figures.

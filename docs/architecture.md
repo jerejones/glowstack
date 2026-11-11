@@ -2605,7 +2605,8 @@ Numbered by slice, so slices built side by side never collide.
   first step that stops the light), with "Why is this dark?" (or "Why is
   this not known?") on a dark strip's path. The screen asks again
   whenever the house topic's `version` (every change to the looks or the
-  dimmers) or `measured` (each sample that adds to what is known) changes,
+  dimmers) or the power topic's `measured` (each sample that adds to what
+  is known; the house is never resent for a sample) changes,
   or a strip's state does, and shows an answer only while it is for the
   house as it is now (`phone/claim.ts`); between a change and its answer
   every row says "Checking…". Nothing is worked out on the phone and
@@ -2639,7 +2640,7 @@ Numbered by slice, so slices built side by side never collide.
   key too wide for the line (the large site's six states) takes its own.
 - **P8.1. The light path** (`phone/Why.tsx`) is read from `GET /why`
   as P5.3's claims are (`phone/claim.ts`): again whenever the house
-  topic's `version` or `measured` changes, and shown only while it is for
+  topic's `version` or the power topic's `measured` changes, and shown only while it is for
   the house as it is now (WP4 review 2, R2). So after its fix it says
   "Checking…" until a measurement of the house after the fix arrives,
   then what that measurement says, without a reload. Its opening line is

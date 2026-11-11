@@ -75,8 +75,8 @@ func TestHereIsEachLooksClaimOverExactlyThoseLights(t *testing.T) {
 	if w.Shows != "none" {
 		t.Errorf("the shed, black where anything is on it: %q %s", w.Shows, w.Says)
 	}
-	if h := r.uiOf().house(); h.Measured == "" {
-		t.Error("the house topic names no measurement")
+	if p := r.uiOf().powerTopic(); p.Measured == "" {
+		t.Error("the power topic names no measurement")
 	}
 
 	// Part of a strip: its lights, not the strip's. A look on the rest of
