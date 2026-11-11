@@ -233,9 +233,18 @@ func canonical(params map[string]any) string {
 
 // swap makes the prepared config the one in use: what a reader of
 // Current sees from now on.
+//
+// It is published holding the house stack's lock, which a change to the
+// house holds from its first read to its commit (App.Change): a reload
+// lands wholly before or wholly after such a change, never between what
+// it read and what it commits (WP1 review 8, R12c). The order is the
+// stack's lock, then a.mu, as a layer's validation inside a stack
+// transaction already takes them.
 func (p *preparedReload) swap() *ReloadResult {
 	a := p.a
 	n := len(p.lay.Pixels)
+	held := a.Stack.Begin()
+	defer held.Abort()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	res := &ReloadResult{Config: p.cfg, Pixels: n, PixelsWere: len(a.Layout.Pixels)}

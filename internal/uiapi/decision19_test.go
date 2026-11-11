@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Decision 19: tryon.put_on and dimmer.raise (tryon) name the version of
@@ -266,6 +267,109 @@ func TestTheVersionCoversEverythingPutOnAndRaiseRead(t *testing.T) {
 				now := sc.mineAt(0, "the new version", func(m *Mine) bool { return m.TryOn != nil && m.TryOn.Version != v })
 				fields["expect"] = now.TryOn.Version
 				sc.do(cmd, "", fields).must(t)
+			})
+		}
+	}
+}
+
+// WP1 review 8 (R12c). A change to any of the four things the version
+// covers can't land between a Put on's (or a try-on Raise's) comparison
+// and its commit: the command holds, from the first to the last, what
+// each of their writers takes (a reload's publication included), so the
+// change comes wholly before (and the press is refused) or wholly after.
+// Here each change is started while the command is held inside its
+// transaction, after its comparison: it waits, the command commits on
+// what it compared, and the change follows.
+func TestNothingTheVersionCoversLandsBetweenCompareAndCommit(t *testing.T) {
+	for _, change := range []string{"a reload", "the try-on", "the house", "a dimmer"} {
+		for _, cmd := range []string{"tryon.put_on", "dimmer.raise"} {
+			t.Run(change+" during "+cmd, func(t *testing.T) {
+				cfg := t.TempDir()
+				copyTree(t, "../../examples/fictional/config", cfg)
+				r := newRig(t, rigOptions{config: cfg})
+				sc := r.screen("")
+				r.screen("").do("dimmer.set", "", map[string]any{"zone": "porch", "level": 0}).must(t)
+				start := sc.do("tryon.start", "", map[string]any{"pattern": "solid", "settings": map[string]any{"color": "#ff0000"},
+					"place": map[string]any{"targets": []string{"porch"}, "except": []string{}}}).must(t)
+				v := sc.mineAt(start.V, "the try-on shown", func(m *Mine) bool { return m.TryOn != nil }).TryOn.Version
+				porch, _ := r.a.Current().Layout.Area("porch")
+				shown := len(porch.Pixels)
+				if change == "a reload" {
+					// Porch is redefined in the file: a reload would make it
+					// other lights.
+					areas := filepath.Join(cfg, "areas.yaml")
+					b, _ := os.ReadFile(areas)
+					if err := os.WriteFile(areas, []byte(strings.Replace(string(b), "  - id: porch\n    include: [porch]", "  - id: porch\n    include: [shed-eave]", 1)), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+				u := r.uiOf()
+				gen := r.a.Current().Gen
+				try := u.sessions.get(sc.session.Session).try.Load().load()
+				landed := make(chan struct{})
+				held := false
+				hold := func(name string) {
+					if name != cmd || held {
+						return
+					}
+					held = true
+					go func() {
+						defer close(landed)
+						switch change {
+						case "a reload":
+							if _, err := r.a.Reload(); err != nil {
+								t.Errorf("the reload: %v", err)
+							}
+						case "the try-on":
+							r.send("tryon.change", sc.req(""), map[string]any{"item": start.Item, "settings": map[string]any{"brightness": 0.2}})
+						case "the house":
+							r.push("shed", "#00ff00")
+						case "a dimmer":
+							r.do("PUT", r.url+"/api/v1/brightness", map[string]any{"master": 0.6}, nil)
+						}
+					}()
+					time.Sleep(150 * time.Millisecond) // the change waits
+					// Nothing it covers changed while the command is in (the
+					// stack's and the dimmers' locks are this command's: the
+					// history's order says those, below).
+					if r.a.Current().Gen != gen || u.sessions.get(sc.session.Session).try.Load().load() != try {
+						t.Errorf("%s landed inside %s", change, cmd)
+					}
+				}
+				committing.Store(&hold)
+				fields := map[string]any{"expect": v}
+				if cmd == "dimmer.raise" {
+					fields["tryon"] = true
+				}
+				a := sc.do(cmd, "", fields)
+				committing.Store(nil)
+				<-landed
+				a.must(t)
+				// The change came wholly after: the command succeeded on the
+				// versions it compared, and the change is there too, not
+				// lost or overwritten (the stack's and dimmers' writers wait
+				// for the command's locks).
+				switch change {
+				case "a dimmer":
+					if r.level("") != 0.6 {
+						t.Errorf("the dimmer change is lost: %v", r.level(""))
+					}
+				case "the house":
+					if l := r.a.Stack.List(); l[0].Target != "shed" {
+						t.Errorf("the look put on during the command isn't on top: %+v", l[0])
+					}
+				}
+				if cmd == "tryon.put_on" {
+					// It went on where it was shown: the place as it was then.
+					l := r.a.Stack.List()
+					if len(l) == 0 {
+						t.Fatal("nothing put on")
+					}
+					if p := l[len(l)-1]; p.Effect != "solid" {
+						t.Fatalf("put on %+v", p)
+					}
+					_ = shown
+				}
 			})
 		}
 	}

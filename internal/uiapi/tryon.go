@@ -589,7 +589,7 @@ func tryOnPutOn(x *run, a any) (CommandReply, *ErrorDetail) {
 			if err != nil {
 				return CommandReply{}, x.refused(err)
 			}
-			x.undo = append(x.undo, tookOff(was))
+			x.undo = append(x.undo, x.tookOff(was))
 			ids = append(ids, l.ID)
 		}
 	}
