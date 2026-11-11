@@ -110,8 +110,7 @@ func (o Op) Pass(run string) (State, error) {
 	return o.doFree(func() error {
 		if m.pass != nil {
 			if m.pass.run == run {
-				m.noop = true // the pass is open already
-				return nil
+				return nil // the pass is open already
 			}
 			return refused("pass_pending", "%s is being measured again; finish or stop that first", m.stripName(m.pass.run))
 		}

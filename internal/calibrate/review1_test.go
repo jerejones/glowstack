@@ -132,54 +132,6 @@ func TestARefusedOrLateCallChangesNothing(t *testing.T) {
 			}
 		})
 	}
-
-	// The lease. Only a call that was admitted and did something renews
-	// it: after every refused, late or no-op call, stops_at is exactly
-	// what it was, and the session still goes idle at its original time.
-	noops := []call{
-		{"aim if idle, while lighting", func(op Op) (State, error) {
-			return op.Aim(Target{Kind: KindAnchor, Run: "shed-eave", Node: "shed-sw"}, AimOptions{IfIdle: true})
-		}},
-		{"photo off with none on", func(op Op) (State, error) { return op.Photo(PhotoOptions{Off: true}) }},
-		{"the pass that is open", func(op Op) (State, error) { return op.Pass("shed-eave") }},
-	}
-	lease := func(name string, setup func(f *fixture, op Op), c call, late bool) {
-		f := newFixture(t, exampleDir+"/data", nil)
-		f.m.SetClock(f.clock.Now)
-		setup(f, f.m.As(screenA))
-		deadline := *f.m.State().StopsAt
-		f.clock.Advance(9 * time.Minute)
-		op := f.m.As(screenB)
-		if late {
-			op = f.m.As(Call{By: screenB.By, Check: func() error { return errLate }})
-		}
-		_, err := c.do(op)
-		if late && err == nil {
-			t.Errorf("%s, %s late: answered", name, c.name)
-		}
-		if st := f.m.State(); st.Lighting && !st.StopsAt.Equal(deadline) {
-			t.Errorf("%s, %s (late %v): stops at %v, was %v", name, c.name, late, st.StopsAt, deadline)
-		}
-		f.clock.Advance(deadline.Sub(f.clock.Now()))
-		if err := f.m.Keep(); err != nil {
-			t.Fatal(err)
-		}
-		if st := f.m.State(); st.Lighting {
-			t.Errorf("%s, %s (late %v): still lighting at its original time", name, c.name, late)
-		}
-	}
-	lighting := func(f *fixture, op Op) { f.ok(op.Start(&eaveMid)) }
-	inPass := func(f *fixture, op Op) {
-		f.ok(op.Start(nil))
-		f.ok(op.Pass("shed-eave"))
-	}
-	for _, c := range every {
-		lease("lighting", lighting, c, true)
-	}
-	for _, c := range noops {
-		lease("in a pass", inPass, c, true)
-		lease("in a pass", inPass, c, false)
-	}
 }
 
 // Confirming a point of the walk moves the session to the walk's next
@@ -440,5 +392,162 @@ func TestAScreenNeverResumesTheOldAPIsControllerTargets(t *testing.T) {
 	st := f.ok(f.m.As(screenA).Undo(UndoOptions{}))
 	if st.Target != nil && (st.Target.Kind == KindDead || st.Target.Kind == KindBands) {
 		t.Errorf("undo from a screen brought back %v", st.Target)
+	}
+}
+
+// expiry is when the session goes idle by itself if nothing touches it.
+func (f *fixture) expiry() time.Time {
+	f.m.mu.Lock()
+	defer f.m.mu.Unlock()
+	return f.m.touched.Add(Lease)
+}
+
+// publicState is the session as a screen sees it, less the clock's own
+// figures and the sentence about the last call.
+func (f *fixture) publicState() string {
+	st := f.m.State()
+	st.StopsAt, st.StopsIn, st.Message = nil, 0, ""
+	b, _ := json.Marshal(st)
+	layers, _ := json.Marshal(f.app.Stack.List())
+	file, _ := os.ReadFile(filepath.Join(f.data, config.AnchorsFileName))
+	return string(b) + string(layers) + string(file)
+}
+
+// Only a change of the calibration's state renews the lease (decision
+// E6.12): every calibration call, in every state a session can be in,
+// on time and late, nine minutes into the lease on the test clock. For
+// each: the state changed if and only if the expiry moved (cal.keep,
+// "keep going", renews by itself); and with the clock run on, the session
+// is still lighting a moment before the time the last change set and idle
+// at it.
+func TestOnlyAChangeOfStateRenewsTheLease(t *testing.T) {
+	type call struct {
+		name string
+		do   func(f *fixture, op Op) (State, error)
+	}
+	sw := Target{Kind: KindAnchor, Run: "shed-eave", Node: "shed-sw"}
+	calls := []call{
+		{"aim", func(_ *fixture, op Op) (State, error) { return op.Aim(sw, AimOptions{}) }},
+		{"aim at the target it has", func(f *fixture, op Op) (State, error) {
+			st := f.m.State()
+			if st.Target == nil {
+				return op.Aim(eaveMid, AimOptions{})
+			}
+			return op.Aim(*st.Target, AimOptions{From: st.Origin})
+		}},
+		{"aim if idle", func(_ *fixture, op Op) (State, error) { return op.Aim(sw, AimOptions{IfIdle: true}) }},
+		{"start", func(_ *fixture, op Op) (State, error) { return op.Start(nil) }},
+		{"start elsewhere", func(_ *fixture, op Op) (State, error) { return op.Start(&sw) }},
+		{"stop", func(_ *fixture, op Op) (State, error) { return op.Stop() }},
+		{"keep going", func(_ *fixture, op Op) (State, error) { return op.Touch() }},
+		{"nudge", func(_ *fixture, op Op) (State, error) { return op.Nudge(-1, 3) }},
+		{"nudge by 0", func(_ *fixture, op Op) (State, error) { return op.Nudge(-1, 0) }},
+		{"nudge past the bound", func(_ *fixture, op Op) (State, error) { return op.Nudge(-1, 100000) }},
+		{"nudge side 1", func(_ *fixture, op Op) (State, error) { return op.Nudge(1, 3) }},
+		{"set", func(_ *fixture, op Op) (State, error) { return op.Set(-1, 400) }},
+		{"set light", func(_ *fixture, op Op) (State, error) { return op.SetLight(420) }},
+		{"set the light it is on", func(f *fixture, op Op) (State, error) {
+			st := f.m.State()
+			if len(st.Cursors) == 0 {
+				return op.SetLight(1)
+			}
+			return op.SetLight(st.Cursors[st.Side].Light)
+		}},
+		{"side 0", func(_ *fixture, op Op) (State, error) { return op.SetSide(0) }},
+		{"side 1", func(_ *fixture, op Op) (State, error) { return op.SetSide(1) }},
+		{"confirm", func(_ *fixture, op Op) (State, error) { return op.Confirm(ConfirmOptions{}) }},
+		{"confirm gap", func(_ *fixture, op Op) (State, error) { return op.Confirm(ConfirmOptions{Length: "1.3 m"}) }},
+		{"restore", func(_ *fixture, op Op) (State, error) { return op.Forget(nil) }},
+		{"skip", func(_ *fixture, op Op) (State, error) { return op.Skip() }},
+		{"dark", func(_ *fixture, op Op) (State, error) { return op.Dark() }},
+		{"out", func(_ *fixture, op Op) (State, error) { return op.Out(false) }},
+		{"works", func(_ *fixture, op Op) (State, error) { return op.Out(true) }},
+		{"pass", func(_ *fixture, op Op) (State, error) { return op.Pass("shed-eave") }},
+		{"back", func(_ *fixture, op Op) (State, error) { return op.Back() }},
+		{"undo", func(_ *fixture, op Op) (State, error) { return op.Undo(UndoOptions{Confirm: true}) }},
+		{"photo", func(_ *fixture, op Op) (State, error) { return op.Photo(PhotoOptions{Scope: "everything"}) }},
+		{"photo as it is", func(_ *fixture, op Op) (State, error) { return op.Photo(PhotoOptions{}) }},
+		{"photo, the strip", func(_ *fixture, op Op) (State, error) {
+			return op.Photo(PhotoOptions{Scope: "strip", Run: "shed-eave"})
+		}},
+		{"photo off", func(_ *fixture, op Op) (State, error) { return op.Photo(PhotoOptions{Off: true}) }},
+	}
+	states := map[string]func(f *fixture, op Op){
+		"idle, nothing": func(*fixture, Op) {},
+		"idle, aimed":   func(f *fixture, op Op) { f.ok(op.Aim(eaveMid, AimOptions{})) },
+		"lighting a corner, a step saved": func(f *fixture, op Op) {
+			f.ok(op.Start(&eaveMid))
+			f.ok(op.Confirm(ConfirmOptions{}))
+			f.ok(op.Aim(eaveMid, AimOptions{}))
+		},
+		"lighting, at its bound": func(f *fixture, op Op) {
+			f.ok(op.Start(&eaveMid))
+			f.ok(op.Nudge(-1, 100000))
+		},
+		"a light out": func(f *fixture, op Op) {
+			f.ok(op.Start(&eaveMid))
+			f.ok(op.Out(false))
+		},
+		"a pass with one held": func(f *fixture, op Op) {
+			f.ok(op.Start(nil))
+			f.ok(op.Pass("shed-eave"))
+			f.ok(op.Confirm(ConfirmOptions{}))
+		},
+		"a gap": func(f *fixture, op Op) { f.ok(op.Start(&gate)) },
+		"photo mode on the strip": func(f *fixture, op Op) {
+			f.ok(op.Start(&eaveMid))
+			f.ok(op.Photo(PhotoOptions{Scope: "strip", Run: "shed-eave"}))
+		},
+		"stopped": func(f *fixture, op Op) {
+			f.ok(op.Start(&eaveMid))
+			f.ok(op.Stop())
+		},
+	}
+	for name, setup := range states {
+		for _, c := range calls {
+			for _, late := range []bool{false, true} {
+				f := newFixture(t, exampleDir+"/data", nil)
+				f.m.SetClock(f.clock.Now)
+				setup(f, f.m.As(screenA))
+				f.clock.Advance(9 * time.Minute)
+				before, expiry := f.publicState(), f.expiry()
+				op := f.m.As(screenB)
+				if late {
+					op = f.m.As(Call{By: screenB.By, Check: func() error { return errLate }})
+				}
+				_, err := c.do(f, op)
+				changed, moved := f.publicState() != before, !f.expiry().Equal(expiry)
+				what := fmt.Sprintf("%s, %s (late %v, err %v)", name, c.name, late, err)
+				switch {
+				case late && err == nil:
+					t.Errorf("%s: a late call answered", what)
+				case c.name == "keep going" && err == nil:
+					if !moved {
+						t.Errorf("%s: keep going didn't renew", what)
+					}
+				case changed != moved:
+					t.Errorf("%s: state changed %v, expiry moved %v", what, changed, moved)
+				}
+				// Run the clock on to the time the last change set.
+				want := f.expiry()
+				if !f.m.State().Lighting {
+					continue
+				}
+				f.clock.Advance(want.Sub(f.clock.Now()) - time.Second)
+				if err := f.m.Keep(); err != nil {
+					t.Fatal(err)
+				}
+				if !f.m.State().Lighting {
+					t.Errorf("%s: idle before its time", what)
+				}
+				f.clock.Advance(time.Second)
+				if err := f.m.Keep(); err != nil {
+					t.Fatal(err)
+				}
+				if f.m.State().Lighting {
+					t.Errorf("%s: still lighting at its time", what)
+				}
+			}
+		}
 	}
 }

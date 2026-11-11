@@ -120,9 +120,9 @@ type Manager struct {
 	doneN  uint64
 	cache  cache
 
-	// checked, wrote and noop are the call in progress's: its deadline
-	// was checked, it wrote anchors.yaml, it did nothing (Op.run).
-	checked, wrote, noop bool
+	// checked, wrote and keep are the call in progress's: its deadline
+	// was checked, it wrote anchors.yaml, it asked to keep going (Op.run).
+	checked, wrote, keep bool
 
 	lmu       sync.Mutex // guards listeners; never held with mu wanted
 	listeners []func()
@@ -220,15 +220,17 @@ func (o Op) doFree(fn func() error) (State, error) { return o.run(false, fn) }
 //  3. If fn wrote nothing, the deadline is checked once more at the end,
 //     so a call that returned early is refused when late, like any other.
 //  4. A refusal at any point puts the whole session back as it was.
-//  5. A call that did nothing (noop) changes nothing either, and does not
-//     renew the lease.
+//  5. The session's state is compared before and after (fingerprint): a
+//     call that changed none of it, whatever it was, puts the session
+//     back too (its sentence included) and is not a touch. Only "keep
+//     going" (Touch) renews without a change; that is what it is for.
 //  6. Only then is the lease renewed, in this one place, and the lights
 //     and the screens told.
 func (o Op) run(guarded bool, fn func() error) (st State, err error) {
 	m := o.m
 	m.mu.Lock()
-	was := m.save()
-	m.checked, m.wrote, m.noop = false, false, false
+	was, print := m.save(), m.fingerprint()
+	m.checked, m.wrote, m.keep = false, false, false
 	defer func() {
 		if p := recover(); p != nil {
 			m.restore(was)
@@ -251,10 +253,11 @@ func (o Op) run(guarded bool, fn func() error) (st State, err error) {
 	if err == nil && !o.c.legacy && forbidden(m.target) {
 		err = o.screenAllows(*m.target)
 	}
-	if err != nil || m.noop {
+	if err != nil || !m.wrote && !m.keep && m.fingerprint() == print {
 		// A refused or late call changes nothing (decision E6.9), and a
-		// call that did nothing changes nothing: the session goes back to
-		// what it was, so the lights and the lease stay as they were.
+		// call that changed nothing leaves nothing changed: the session
+		// goes back to what it was, so the lights and the lease stay as
+		// they were.
 		m.restore(was)
 		m.refresh()
 		if err == nil {
@@ -269,6 +272,46 @@ func (o Op) run(guarded bool, fn func() error) (st State, err error) {
 	m.mu.Unlock()
 	m.changed()
 	return st, serr
+}
+
+// fingerprint is the session's state, everything a call can change but
+// its sentence and the lease: lighting, the target and its cursors, the
+// side, where it was opened from, a pass and what it holds, wall photo
+// mode, a flash still showing, the walk's skips, and the steps.
+// (Measurements are the file's; a call that writes is a change by
+// itself.)
+func (m *Manager) fingerprint() string {
+	left, done := slices.Sorted(maps.Keys(m.walk.left)), slices.Sorted(maps.Keys(m.walk.done))
+	flash := m.flash != nil && m.now().Before(m.flash.until)
+	return fmt.Sprint(m.lighting, deref(m.target), planText(m.plan), m.side, deref(m.previous), m.origin, deref(m.back),
+		passText(m.passState()), photoText(m.photo), flash, m.walk.skips, left, done, m.steps)
+}
+
+func deref(t *Target) any {
+	if t == nil {
+		return nil
+	}
+	return *t
+}
+
+func planText(p *plan) string {
+	if p == nil {
+		return "-"
+	}
+	b, _ := json.Marshal(p.cursors)
+	return string(b) + fmt.Sprint(p.length)
+}
+
+func passText(p *PassState) string {
+	b, _ := json.Marshal(p)
+	return string(b)
+}
+
+func photoText(p *photoScope) string {
+	if p == nil {
+		return "-"
+	}
+	return fmt.Sprintf("%+v", *p)
 }
 
 // forbidden reports whether t lights a whole controller: the old API's
@@ -602,8 +645,7 @@ func (o Op) Aim(t Target, opts AimOptions) (State, error) {
 	m := o.m
 	return o.doFree(func() error {
 		if opts.IfIdle && m.lighting {
-			m.noop = true // a screen joining a session that is lighting
-			return nil
+			return nil // a screen joining a session that is lighting
 		}
 		if err := o.screenAllows(t); err != nil {
 			return err
@@ -675,7 +717,13 @@ func (o Op) Stop() (State, error) {
 
 // Touch is "Keep going": it starts the lease again.
 func (o Op) Touch() (State, error) {
-	return o.do(func() error { return o.check() })
+	return o.do(func() error {
+		if err := o.check(); err != nil {
+			return err
+		}
+		o.m.keep = true // keeping going is what renews, with no other change
+		return nil
+	})
 }
 
 // idle stops lighting. The layers come off at the next sync.

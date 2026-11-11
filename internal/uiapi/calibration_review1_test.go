@@ -432,21 +432,37 @@ func TestALateCalibrationCommandChangesNothing(t *testing.T) {
 	_ = fmt.Sprint()
 }
 
-// A late command that would return early (a screen joining a session that
-// is lighting, blocks off with none on, the pass that is open) is refused
-// like any other: from a second screen, nine minutes into the lease, it
-// leaves the session's expiry as it was, and at its original time the
-// session goes idle and the fakes show the looks alone (decision E6.12).
-func TestALateEarlyReturnKeepsNothingLit(t *testing.T) {
+// A command that changes nothing, late or on time, from a second screen
+// nine minutes into the lease, leaves the session's expiry where the last
+// change set it: at that time the session goes idle and the fakes show
+// the looks alone (here, none: dark). The early returns (a screen joining
+// a session that is lighting, blocks off with none on, the pass that is
+// open) and the no-ops of every other kind: the side it has, the light it
+// is on, a nudge of 0 or past its bound, wall photo mode as it is, and a
+// start of the session already lit (decision E6.12).
+func TestACommandThatChangesNothingKeepsNothingLit(t *testing.T) {
+	sw := map[string]any{"kind": "anchor", "run": "shed-eave", "node": "shed-sw"}
 	for _, c := range []struct {
 		name   string
+		setup  []string // cal.pass, cal.photo, cal.bound: what screen A did first
 		fields map[string]any
+		late   bool
 	}{
-		{"cal.aim", map[string]any{"target": map[string]any{"kind": "anchor", "run": "shed-eave", "node": "shed-sw"}, "if_idle": true}},
-		{"cal.photo", map[string]any{"off": true}},
-		{"cal.pass", map[string]any{"run": "shed-eave"}},
+		{"cal.aim", []string{"cal.pass"}, map[string]any{"target": sw, "if_idle": true}, true},
+		{"cal.photo", []string{"cal.pass"}, map[string]any{"off": true}, true},
+		{"cal.pass", []string{"cal.pass"}, map[string]any{"run": "shed-eave"}, true},
+		{"cal.aim", nil, map[string]any{"target": sw, "if_idle": true}, false},
+		{"cal.photo", nil, map[string]any{"off": true}, false},
+		{"cal.pass", []string{"cal.pass"}, map[string]any{"run": "shed-eave"}, false},
+		{"cal.side", nil, map[string]any{"side": 0}, false},
+		{"cal.nudge", nil, map[string]any{"by": 0}, false},
+		{"cal.set", nil, map[string]any{"light": -1}, false}, // -1: the light it is on
+		{"cal.nudge", []string{"cal.bound"}, map[string]any{"by": 100000}, false},
+		{"cal.photo", []string{"cal.photo"}, map[string]any{"scope": "strip", "run": "shed-eave"}, false},
+		{"cal.start", nil, nil, false},
+		{"cal.start", nil, map[string]any{"target": eaveMid}, false},
 	} {
-		t.Run(c.name, func(t *testing.T) {
+		t.Run(fmt.Sprintf("%s %v late %v", c.name, c.fields, c.late), func(t *testing.T) {
 			r := newRig(t, rigOptions{fakes: true, live: true})
 			u := r.uiOf()
 			var mu sync.Mutex
@@ -454,17 +470,35 @@ func TestALateEarlyReturnKeepsNothingLit(t *testing.T) {
 			r.cal().SetClock(func() time.Time { mu.Lock(); defer mu.Unlock(); return now })
 			a, b := r.screen("Phone"), r.screen("Laptop")
 			a.do("cal.start", "", map[string]any{"target": eaveMid}).must(t)
-			a.do("cal.pass", "", map[string]any{"run": "shed-eave"}).must(t)
+			for _, s := range c.setup {
+				switch s {
+				case "cal.pass":
+					a.do("cal.pass", "", map[string]any{"run": "shed-eave"}).must(t)
+				case "cal.photo":
+					a.do("cal.photo", "", map[string]any{"scope": "strip", "run": "shed-eave"}).must(t)
+				case "cal.bound":
+					a.do("cal.nudge", "", map[string]any{"by": 100000}).must(t)
+				}
+			}
+			fields := c.fields
+			if c.name == "cal.set" {
+				st := r.cal().State()
+				fields = map[string]any{"light": st.Cursors[st.Side].Light}
+			}
 			deadline := *r.cal().State().StopsAt
 			mu.Lock()
 			now = now.Add(9 * time.Minute)
 			mu.Unlock()
-			late := func(string) { u.clock.skew.Add(commandMaxAge.Milliseconds() + 100) }
-			admitted.Store(&late)
-			ans := b.do(c.name, "", c.fields)
-			admitted.Store(nil)
-			u.clock.skew.Add(-commandMaxAge.Milliseconds() - 100)
-			ans.refused(t, "stale")
+			if c.late {
+				late := func(string) { u.clock.skew.Add(commandMaxAge.Milliseconds() + 100) }
+				admitted.Store(&late)
+				ans := b.do(c.name, "", fields)
+				admitted.Store(nil)
+				u.clock.skew.Add(-commandMaxAge.Milliseconds() - 100)
+				ans.refused(t, "stale")
+			} else {
+				b.do(c.name, "", fields).must(t)
+			}
 			if got := *r.cal().State().StopsAt; !got.Equal(deadline) {
 				t.Errorf("stops at %v, was %v", got, deadline)
 			}

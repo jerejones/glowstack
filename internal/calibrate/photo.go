@@ -68,7 +68,6 @@ func (o Op) Photo(opts PhotoOptions) (State, error) {
 	return o.do(func() error {
 		if opts.Off {
 			if m.photo == nil {
-				m.noop = true
 				return nil
 			}
 			if err := o.check(); err != nil {
