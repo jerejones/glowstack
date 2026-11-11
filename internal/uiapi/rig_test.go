@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -28,6 +29,7 @@ import (
 	"github.com/jerejones/glowstack/internal/api"
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/calibrate"
+	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/effects"
 	"github.com/jerejones/glowstack/internal/fakewled"
 	"github.com/jerejones/glowstack/internal/httpserver"
@@ -51,6 +53,9 @@ type rig struct {
 	log   *logRecorder
 	stop  func()
 	data  string // its data folder, which a restart keeps
+	// sent is what the frames the test drew sent, with rigOptions.manual.
+	sent *recorder
+	seq  uint64
 
 	// shown is, by session, the undo_step its last reply told it: what an
 	// undo sent without a step names, as the page's Undo would.
@@ -76,6 +81,10 @@ type rigOptions struct {
 	services []app.Service
 	// live runs with practice mode off, so calibration saves.
 	live bool
+	// manual runs the services but not the frame loop: the test draws
+	// each frame it wants (rig.frame) at the time it chooses, on clock.
+	manual bool
+	clock  clock.Source
 }
 
 func newRig(t *testing.T, o rigOptions) *rig {
@@ -98,7 +107,7 @@ func newRig(t *testing.T, o rigOptions) *rig {
 	if o.config != "" {
 		cfgDir = o.config
 	}
-	opts := app.Options{ConfigDir: cfgDir, DataDir: o.data, Services: services, Log: slog.New(r.log),
+	opts := app.Options{ConfigDir: cfgDir, DataDir: o.data, Services: services, Log: slog.New(r.log), Clock: o.clock,
 		Effects: func(reg *render.Registry) error { return errors.Join(effects.Register(reg), calibrate.Register(reg)) }}
 	if o.fakes {
 		r.fakes = map[string]*fakewled.Device{}
@@ -113,6 +122,11 @@ func newRig(t *testing.T, o rigOptions) *rig {
 	if o.sink != nil {
 		opts.NewSink = o.sink
 	}
+	var rec *recorder
+	if o.manual {
+		rec = &recorder{}
+		opts.NewSink = func(*app.App) (output.Sink, error) { return rec, nil }
+	}
 	a, err := app.New(opts)
 	if err != nil {
 		t.Fatal(err)
@@ -123,7 +137,20 @@ func newRig(t *testing.T, o rigOptions) *rig {
 	r.a = a
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { _ = a.Run(ctx); close(done) }()
+	if o.manual {
+		r.sent = rec
+		go func() {
+			var wg sync.WaitGroup
+			for _, svc := range services {
+				wg.Go(func() { _ = svc(ctx, a) })
+			}
+			wg.Wait()
+			_ = a.Close()
+			close(done)
+		}()
+	} else {
+		go func() { _ = a.Run(ctx); close(done) }()
+	}
 	stopped := false
 	r.stop = func() {
 		if !stopped {
@@ -462,3 +489,39 @@ func (c *client) pongFor(n uint64) PongMessage {
 
 // dataFile is a file's path in the rig's data folder.
 func (r *rig) dataFile(name string) string { return filepath.Join(r.data, name) }
+
+// recorder is a sink that keeps the last frame sent to each controller.
+type recorder struct {
+	mu   sync.Mutex
+	last map[string][]byte
+}
+
+func (s *recorder) Send(f *output.Frame) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.last == nil {
+		s.last = map[string][]byte{}
+	}
+	s.last[f.ID] = append(s.last[f.ID][:0], f.Data...)
+	return nil
+}
+
+func (s *recorder) Close() error { return nil }
+
+// frame draws one frame at the app clock's time, with rigOptions.manual,
+// and returns what each controller was sent.
+func (r *rig) frame() map[string][]byte {
+	r.t.Helper()
+	r.seq++
+	now := r.a.Clock.Now()
+	if err := r.a.RenderFrame(clock.Frame{Seq: r.seq, Time: now, T: clock.Seconds(now), Dt: 0.025}); err != nil {
+		r.t.Fatal(err)
+	}
+	r.sent.mu.Lock()
+	defer r.sent.mu.Unlock()
+	out := map[string][]byte{}
+	for id, b := range r.sent.last {
+		out[id] = slices.Clone(b)
+	}
+	return out
+}
