@@ -728,6 +728,26 @@ var pSets = []struct {
 
 var pTail = []pop{"A undo", "A undo!", "A undo"}
 
+// Under the race detector the check runs a reduced matrix (the build's
+// rule: a package's tests about 30 s under -race): every operation of
+// each set once, then the tail, A grouped and not, and every named case
+// once, with A's commands grouped. Left out under it: the sequences of two
+// and three operations, and the named cases with A's commands ungrouped.
+// Without the race detector everything runs.
+func pDepth(depth int) int {
+	if raceShorter > 0 {
+		return 1
+	}
+	return depth
+}
+
+func pGrouped() []bool {
+	if raceShorter > 0 {
+		return []bool{true}
+	}
+	return []bool{true, false}
+}
+
 func TestUndoOfPlacesAgreesWithTheModel(t *testing.T) {
 	var total, asked atomic.Int64
 	start := time.Now()
@@ -741,7 +761,7 @@ func TestUndoOfPlacesAgreesWithTheModel(t *testing.T) {
 				if len(prefix) > 0 {
 					seqs = append(seqs, append(slices.Clone(prefix), pTail...))
 				}
-				if len(prefix) == set.depth-raceShorter {
+				if len(prefix) == pDepth(set.depth) {
 					return
 				}
 				for _, o := range set.ops {
@@ -826,7 +846,7 @@ func TestUndoOfPlacesCounterexamples(t *testing.T) {
 			w = newPWorld(t, c.site)
 			worlds[c.site.site] = w
 		}
-		for _, grouped := range []bool{true, false} {
+		for _, grouped := range pGrouped() {
 			f, replies := w.run(c.seq, grouped)
 			if f != "" {
 				t.Fatalf("%s (grouped %v): %s", c.name, grouped, f)

@@ -161,6 +161,9 @@ func TestAGroupWithAConfigIDRefusesTheOverlay(t *testing.T) {
 // asks first, or puts Second back keeping Way in before Third and Third
 // just before First.
 func TestUndoKeepsAnOrderMadeSince(t *testing.T) {
+	if raceShorter > 0 {
+		t.Skip("under -race, its sequence runs as the named case r2 M3 (TestUndoOfPlacesCounterexamples)")
+	}
 	r := newRig(t, rigOptions{site: "fictional-large"})
 	a, b, c := r.screen("A"), r.screen("B"), r.screen("C")
 	first := c.do("place.group", "c1", map[string]any{"name": "First choice", "places": []string{"porch-rail", "tower"}}).must(t).IDs[0]
