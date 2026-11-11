@@ -24,13 +24,12 @@ import (
 // with blend over at full opacity, did not set it by itself (the
 // compositor's Sole).
 //
-// Each pattern is checked once: the fictional site's catalog on it, and on
-// the large site only the patterns the fictional site lacks (its own
-// shows, whose acts take paths of their own).
+// The fictional site's catalog: the large site's is the same and its own
+// shows, whose answers are each a branch of Show's (effects'
+// TestAShowLeavesGapsUnlessItsCuesCoverIt holds every one of them).
 func TestGapsAnswerIsWhatTheEngineDraws(t *testing.T) {
 	t.Parallel()
-	seen := map[string]bool{}
-	for _, site := range []string{"fictional", "fictional-large"} {
+	for _, site := range []string{"fictional"} {
 		t.Run(site, func(t *testing.T) {
 			a := newSiteApp(t, site)
 			v := a.Current()
@@ -38,10 +37,6 @@ func TestGapsAnswerIsWhatTheEngineDraws(t *testing.T) {
 			n := len(v.Layout.Pixels)
 			checked := 0
 			for _, d := range a.Effects.All() {
-				if seen[d.ID] {
-					continue
-				}
-				seen[d.ID] = true
 				variants := []map[string]any{{}}
 				if _, ok := d.Param("overlay"); ok {
 					variants = []map[string]any{{"overlay": false}, {"overlay": true}}
