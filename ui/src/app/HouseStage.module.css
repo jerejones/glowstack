@@ -56,19 +56,35 @@
 }
 
 /* The key line: 44 px tall; Reset view at its left end after the view has
- * moved, the key centered, the right end kept for a later button. */
+ * moved, the key centered, "Places" at its right end (Tonight). The two
+ * ends grow alike from nothing, so the key stays centered while they fit;
+ * a key too wide for the line between them takes a line of its own. */
 .keyline {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-8);
+  gap: var(--space-4) var(--space-8);
   min-height: 44px;
   padding: 0 var(--space-16);
 }
 
-.start {
+.start,
+.end {
+  flex: 1 1 0;
+  min-width: max-content;
   display: flex;
+}
+
+.start {
   justify-content: flex-start;
+}
+
+.end {
+  justify-content: flex-end;
+}
+
+.keyline > .key {
+  flex: 0 1 auto;
 }
 
 .reset {
