@@ -6,8 +6,10 @@
 // not in the trying-on screen, so leaving that screen (Back) loses
 // nothing and the cool bar above the tabs can say it too.
 //
-//   putting   pressed, no answer yet. The sentence is frozen: nothing in
-//             it can be changed, so what goes on is what was shown.
+//   putting   pressed, no answer yet. The press named the try-on's version
+//             on screen (decision 19), so the server puts on exactly what
+//             was shown or nothing; and the sentence holds still, so it
+//             does not change under the press.
 //   checking  no answer within 5 s (or one that says nothing for sure):
 //             "We couldn't confirm … Checking…", still frozen, until the
 //             server has answered a ping sent after that moment. Then the
@@ -25,13 +27,13 @@ import { useSyncExternalStore } from 'react';
 import { act, heardSince } from '../api/client.ts';
 import { store } from '../api/store.ts';
 import { navigate } from '../app/router.ts';
-import { pendingParts } from './edits.ts';
+import { WORDS } from '../words.ts';
 
 export type Putting =
   | { kind: 'idle' }
-  | { kind: 'putting'; id: string; only: boolean; name: string }
-  | { kind: 'checking'; id: string; only: boolean; name: string; since: number }
-  | { kind: 'notOn'; id: string; only: boolean; name: string }
+  | { kind: 'putting'; id: string; only: boolean; name: string; expect: number }
+  | { kind: 'checking'; id: string; only: boolean; name: string; expect: number; since: number }
+  | { kind: 'notOn'; id: string; only: boolean; name: string; expect: number }
   | { kind: 'refused'; text: string }
   | { kind: 'restarted' };
 
@@ -63,7 +65,7 @@ function check() {
   const s = store.getSnapshot();
   if (s.status.kind !== 'open' || !heardSince(state.since)) return;
   if (!s.topics.mine?.tryon) wentOn();
-  else set({ kind: 'notOn', id: state.id, only: state.only, name: state.name });
+  else set({ kind: 'notOn', id: state.id, only: state.only, name: state.name, expect: state.expect });
 }
 
 // The try-on gone from the state, while it was going on: it went on.
@@ -79,20 +81,21 @@ export function frozen(p: Putting): boolean {
 }
 
 /**
- * putOn sends tryon.put_on for the try-on as the screen shows it. The
- * caller has checked that no change to the sentence is unsettled, so the
- * server's try-on is the sentence shown. With id, it is "Try again".
+ * putOn sends tryon.put_on naming the try-on the screen shows: its version,
+ * read at the press (decision 19). The server puts on exactly that try-on,
+ * or refuses with "changed" and changes nothing; then the screen says so
+ * and shows what the try-on is now. "Try again" (id) sends the same id with
+ * the same version.
  */
-export function putOn(name: string, only: boolean, id?: string): void {
-  // The common path: nothing is put on while anything this screen sent about its try-on is unresolved.
-  if (frozen(state) || pendingParts().length > 0) return;
-  const sent = act('tryon.put_on', only ? { only: true } : {}, id ? { id } : {});
-  set({ kind: 'putting', id: sent.id, only, name });
+export function putOn(name: string, only: boolean, expect: number, id?: string): void {
+  if (frozen(state)) return;
+  const sent = act('tryon.put_on', only ? { only: true, expect } : { expect }, id ? { id } : {});
+  set({ kind: 'putting', id: sent.id, only, name, expect });
   void sent.outcome.then((out) => {
     if (state.kind !== 'putting' || state.id !== sent.id) return;
     if (out.kind === 'done') wentOn();
-    else if (out.kind === 'refused') set({ kind: 'refused', text: out.fix ? `${out.text} ${out.fix}` : out.text });
-    else if (out.kind === 'unconfirmed') set({ kind: 'checking', id: sent.id, only, name, since: Date.now() });
+    else if (out.kind === 'refused') set({ kind: 'refused', text: out.code === 'changed' ? WORDS.changedNow : out.fix ? `${out.text} ${out.fix}` : out.text });
+    else if (out.kind === 'unconfirmed') set({ kind: 'checking', id: sent.id, only, name, expect, since: Date.now() });
     else set({ kind: 'restarted' });
   });
 }

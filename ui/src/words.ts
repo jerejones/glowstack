@@ -105,7 +105,7 @@ export const WORDS = {
   waitForIt: 'Wait for the house to answer.',
   waitForChange: 'Wait for your last change to reach Glowstack.',
   notChanged: (why: string) => `That wasn't changed. ${why}`,
-  editUnconfirmed: "We couldn't confirm that change, so the sentence shows what Glowstack has.",
+  editUnconfirmed: "We couldn't confirm that change. The sentence shows what Glowstack has said; Put on puts on only what it shows.",
   couldNotConfirm: (name: string) => `We couldn't confirm ${name} went on.`,
   checkingKept: 'Checking… Your try-on is still here.',
   didNotGoOn: (name: string) => `${name} did not go on.`,
@@ -134,7 +134,9 @@ export const WORDS = {
   undoWhat: (what: string) => `Undo: ${what}`,
   undoAskTitle: 'Someone else changed it since',
   undoAnyway: 'Undo anyway',
-  undoUnconfirmed: "We couldn't confirm the undo. The house shows what is on now.",
+  /** A command that named what was on screen, refused because it changed before the press arrived (decision 19). */
+  changedNow: 'That changed. Here is what it is now.',
+  undoUnconfirmed: "We couldn't confirm the undo. Undo says what it would take back now.",
 
   /** The picture of the house (app/HouseStage.tsx). */
   house: 'The house',

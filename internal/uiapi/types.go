@@ -33,6 +33,7 @@ var Wire = []any{
 	LookTakeOff{},
 	QuickLight{},
 	ConflictSettle{},
+	Undo{},
 	DimmerRaise{},
 	TryOnLookSet{},
 	TryOnChange{},
@@ -937,6 +938,11 @@ type CommandReply struct {
 	// says it ("Set Porch back to 60%"); null when there is nothing, and
 	// always without a session.
 	Undo *string `json:"undo"`
+	// UndoStep is the id of the step Undo would now take back, for undo's
+	// step (decision 19); null when there is nothing, and always without a
+	// session. A step keeps its id while it lives (a drag's commands join
+	// it), and no id is used twice within one start of the server.
+	UndoStep *string `json:"undo_step"`
 	// Raised and Also are dimmer.raise's: the dimmers it raised, and the
 	// other looks that raising them lit too.
 	Raised []RaisedDimmer `json:"raised,omitempty"`
@@ -1024,12 +1030,19 @@ type QuickLight struct {
 // ConflictSettle is conflict.settle: a look this screen changed was then
 // changed elsewhere. Keep "theirs" leaves it so, and takes it out of this
 // screen's undo; "mine" puts it back as this screen left it, a step Undo
-// takes back. undo has no fields: it takes back this screen's newest step,
-// and answers "needs_confirm" first when someone else changed what that
-// step touched (send it again with confirm).
+// takes back.
 type ConflictSettle struct {
 	Look string `json:"look"`
 	Keep string `json:"keep" ts:"'theirs' | 'mine'"`
+}
+
+// Undo is undo: take back this screen's newest step, which must be the
+// one Step names (the reply's undo_step the screen was showing at the
+// press; decision 19). When it is not, it is refused as "changed" and
+// nothing changes. It answers "needs_confirm" first when someone else
+// changed what that step covers (send it again with confirm).
+type Undo struct {
+	Step string `json:"step"`
 }
 
 // DimmerRaise is dimmer.raise: one press that raises only the dimmers at
@@ -1039,6 +1052,10 @@ type ConflictSettle struct {
 type DimmerRaise struct {
 	Look  string `json:"look,omitempty"`
 	TryOn bool   `json:"tryon,omitempty"`
+	// Expect is, with TryOn, the version of the try-on the screen showed
+	// (TryOn.Version), which must be given; another is refused as
+	// "changed" (decision 19).
+	Expect *uint64 `json:"expect,omitempty"`
 }
 
 // TryOnLookSet is tryon.start (this screen's try-on is then this one
@@ -1088,6 +1105,10 @@ type TryOnItem struct {
 // look ("Put on, and take everything else off").
 type TryOnPutOn struct {
 	Only bool `json:"only,omitempty"`
+	// Expect is the version of the try-on the screen showed at the press
+	// (TryOn.Version). It must be given; if the try-on is no longer that
+	// version, nothing is put on and the reply is "changed" (decision 19).
+	Expect *uint64 `json:"expect,omitempty"`
 }
 
 // LooksSave is looks.save: keep a look in the library. From is a look of
@@ -1138,6 +1159,10 @@ type Mine struct {
 	// Undo is what this screen's Undo would take back now, as its button
 	// says it; null when there is nothing.
 	Undo *string `json:"undo"`
+	// UndoStep is the id of the step Undo would take back, which undo
+	// names (step) so it takes back the step this screen showed (decision
+	// 19); null when there is nothing.
+	UndoStep *string `json:"undo_step"`
 	// Conflict is a look this screen changed in its newest step that
 	// another hand has changed since; null when there is none. Settle it
 	// with conflict.settle, or Undo asks first.
@@ -1147,6 +1172,10 @@ type Mine struct {
 // TryOn is a screen's try-on: looks waiting to be put on, drawn in this
 // screen's own frames without the dimmers (decision O2).
 type TryOn struct {
+	// Version changes with every change to the try-on: a command that
+	// changes it, and a look it changes leaving the house. tryon.put_on and
+	// dimmer.raise (tryon) name the version the screen showed (expect).
+	Version uint64 `json:"version"`
 	// Looks are its sentences, in order: the first goes on first.
 	Looks []TryOnLook `json:"looks"`
 	// Dark are the dimmers at 0% that would keep it dark once put on,

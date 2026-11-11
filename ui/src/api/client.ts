@@ -129,6 +129,8 @@ export function pressAct<N extends keyof CommandArgs>(name: N, args: CommandArgs
 export interface UndoState {
   /** What it will take back ("Take Northern veil off Fence"), or null for nothing. */
   text: string | null;
+  /** The id of the step those words describe (decision 19): Undo names it, and the server undoes that step or nothing. */
+  step: string | null;
   /** Glowstack restarted since this screen's last change: its steps are gone. */
   restarted: boolean;
 }
@@ -144,5 +146,5 @@ export function useUndo(): UndoState {
     () => restarted,
   );
   const text = mine?.undo ?? null;
-  return { text, restarted: r && text === null };
+  return { text, step: mine?.undo_step ?? null, restarted: r && text === null };
 }

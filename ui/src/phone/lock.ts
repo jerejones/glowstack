@@ -2,87 +2,62 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The try-on's lock: the one path every command about this screen's
-// try-on goes through (WP3 review 2). The rule it keeps: what is shown at
-// the press is what the command does.
+// The commands about this screen's try-on, and the one hold on them.
 //
-//   - While anything this screen sent about its try-on is unresolved (a
-//     change, a raise, leaving, Put on), the try-on cannot be changed by
-//     any route: the sentence, Back to Looks and another look, a link to
-//     /try?look=…, the list of places, the time sheet. A change asked for
-//     then is not sent, and the part says why. A brightness drag is one
-//     change: its newest value waits for the one in flight (api/commands.ts,
-//     newest), and nothing else is sent meanwhile.
-//   - Put on (phone/putting.ts) is not sent while anything is unresolved,
-//     so the server's try-on, which is what it puts on, is the sentence
-//     shown and confirmed at the press.
-//   - The raise is built, complete, at the press from what the screen
-//     shows: each zone at 0% and the level the button names, sent as
-//     dimmer.set, one undo step. Nothing read later (the try-on's place
-//     when the command arrives) enters it.
+// What Put on does is bound on the server (decision 19): the press names
+// the try-on's version on screen, and the server puts on exactly that
+// try-on or refuses with "changed" (phone/putting.ts). So nothing here
+// guards against a change landing between a press and its answer; a
+// change that lands refuses the Put on instead. What stays is for the
+// screen to read well: from the press of Put on until its answer the
+// sentence holds still, so it does not change under the press.
+//
+// The raise carries its whole meaning: the zones at 0% and the levels its
+// button names, read at the press, sent as dimmer.set in one undo group.
 
 import { useSyncExternalStore } from 'react';
 import { act } from '../api/client.ts';
 import { randomID } from '../api/commands.ts';
 import type { RaisedDimmer, TryOnChange } from '../api/types.gen.ts';
 import { WORDS } from '../words.ts';
-import { pendingParts, refuse, subscribeEdits, track, type Part } from './edits.ts';
+import { refuse, track, type Part } from './edits.ts';
 import { forget, frozen, putting, subscribePutting } from './putting.ts';
 
-/** lockedFor says why the try-on cannot be changed now (for a part, its own drag excepted), or null. */
-export function lockedFor(part?: Part): string | null {
-  if (frozen(putting())) return WORDS.waitForIt;
-  const others = pendingParts().filter((p) => !(part === 'bright' && p === 'bright'));
-  return others.length > 0 ? WORDS.waitForChange : null;
+/** lockedFor says why the sentence cannot be changed now (a Put on is unanswered), or null. The part is kept for callers. */
+export function lockedFor(_part?: Part): string | null {
+  return frozen(putting()) ? WORDS.waitForIt : null;
 }
 
-/** guarded runs a command about the try-on if it is not locked; else says why at the part, and sends nothing. */
-function guarded(part: Part, send: () => Promise<unknown>): boolean {
+/** changeTryOn sends a change to one part of the try-on, unless a Put on is unanswered. */
+export function changeTryOn(part: Part, args: TryOnChange): boolean {
   const why = lockedFor();
   if (why) {
     refuse(part, WORDS.notChanged(why));
     return false;
   }
   forget();
-  void send();
+  void track(part, act('tryon.change', args).outcome);
   return true;
 }
 
-/** changeTryOn sends a change to one part of the try-on, if it may be changed now. */
-export function changeTryOn(part: Part, args: TryOnChange): boolean {
-  return guarded(part, () => track(part, act('tryon.change', args).outcome));
-}
-
-/**
- * raise sets each dimmer the button names to the level it names: built at
- * the press from what is shown, one undo step, nothing read later.
- */
+/** raise sets each dimmer the button names to the level it names: built at the press from what is shown, one undo step. */
 export function raise(dark: readonly RaisedDimmer[]): boolean {
   const shown = dark.map((d) => ({ zone: d.zone, level: d.to }));
   const group = randomID();
-  return guarded('raise', () => Promise.all(shown.map((d) => track('raise', act('dimmer.set', d, { group }).outcome))));
+  for (const d of shown) void track('raise', act('dimmer.set', d, { group }).outcome);
+  return true;
 }
 
-/** leave drops the try-on (the X), if it may be changed now; then done is called once the server has dropped it. */
+/** leave drops the try-on (the X); done is called once the server has dropped it. */
 export function leave(done: () => void): boolean {
-  return guarded('leave', () =>
-    track('leave', act('tryon.clear', {}).outcome).then((out) => {
-      if (out.kind === 'done') done();
-    }),
-  );
+  if (lockedFor()) return false;
+  void track('leave', act('tryon.clear', {}).outcome).then((out) => {
+    if (out.kind === 'done') done();
+  });
+  return true;
 }
 
-/** useLock is why the try-on cannot be changed now, or null; for a part, its own drag excepted. */
-export function useLock(part?: Part): string | null {
-  return useSyncExternalStore(
-    (fn) => {
-      const a = subscribeEdits(fn);
-      const b = subscribePutting(fn);
-      return () => {
-        a();
-        b();
-      };
-    },
-    () => lockedFor(part),
-  );
+/** useLock is why the sentence cannot be changed now, or null. */
+export function useLock(_part?: Part): string | null {
+  return useSyncExternalStore(subscribePutting, () => lockedFor());
 }

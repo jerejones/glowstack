@@ -311,9 +311,9 @@ func TestEveryCommandSendsOnlyFrames(t *testing.T) {
 	try := sc.do("tryon.start", "", map[string]any{"look": "warm-white", "place": map[string]any{"targets": []string{"porch"}, "except": []string{}}}).must(t)
 	sc.do("tryon.change", "", map[string]any{"item": try.Item, "settings": map[string]any{"brightness": 0.5}}).must(t)
 	sc.do("tryon.add", "", map[string]any{"edit": id, "settings": map[string]any{"brightness": 0.5}}).must(t)
-	sc.do("dimmer.raise", "", map[string]any{"tryon": true}).refused(t, "nothing_to_raise")
+	sc.do("dimmer.raise", "", sc.withTry(map[string]any{"tryon": true})).refused(t, "nothing_to_raise")
 	sc.do("looks.save", "", map[string]any{"item": try.Item, "name": "Safety check"}).must(t)
-	sc.do("tryon.put_on", "", nil).must(t)
+	sc.do("tryon.put_on", "", sc.withTry(nil)).must(t)
 	sc.do("undo", "", nil).must(t)
 	for _, c := range []struct {
 		name   string

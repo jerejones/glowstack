@@ -6,6 +6,7 @@ package uiapi
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -63,6 +64,11 @@ func (r *rig) send(name string, req CommandRequest, fields map[string]any, heade
 	for k, v := range fields {
 		body[k] = v
 	}
+	r.shownMu.Lock()
+	if _, ok := body["step"]; name == "undo" && !ok {
+		body["step"] = cmp.Or(r.shown[req.Session], "none")
+	}
+	r.shownMu.Unlock()
 	b, _ := json.Marshal(req)
 	var common map[string]any
 	_ = json.Unmarshal(b, &common)
@@ -85,6 +91,17 @@ func (r *rig) send(name string, req CommandRequest, fields map[string]any, heade
 	if a.status == 200 {
 		if err := json.Unmarshal(a.raw, &a.reply); err != nil {
 			r.t.Fatalf("%s: %v\n%s", name, err, a.raw)
+		}
+		if req.Session != "" {
+			r.shownMu.Lock()
+			if r.shown == nil {
+				r.shown = map[string]string{}
+			}
+			r.shown[req.Session] = ""
+			if a.reply.UndoStep != nil {
+				r.shown[req.Session] = *a.reply.UndoStep
+			}
+			r.shownMu.Unlock()
 		}
 	} else {
 		var e ErrorReply

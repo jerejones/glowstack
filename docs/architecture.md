@@ -1840,14 +1840,17 @@ Numbered by slice, so slices built side by side never collide.
   left it. A session's commands with the same `group` are one step,
   however they interleave with others (the step then counts as the
   newest); a step keeps how each thing was before the group and how it is
-  now. A session keeps 20 steps (plan decision 9). `undo` takes back the
-  newest: the dimmers set back together, then each look made as it was
-  before, newest change first, changed back in place, put back where it
+  now. A session keeps 20 steps (plan decision 9). Each step has an id,
+  kept while it lives and never used twice within a boot; every reply
+  gives the newest step's text (`undo`) and id (`undo_step`). `undo
+  {step}` names the step the screen showed (decision 19): if the newest
+  step is not that one it is refused as `changed`, inside the
+  transaction, and nothing changes. It takes back the newest: the
+  dimmers set back, each look changed back in place, put back where it
   was with its id, seed and owner (`PutBack`), or taken off. Nothing the
-  step did not touch is changed. If someone other than this screen
-  changed a thing the step touched (it is neither as the step left it
-  nor as it was before), `undo` answers `needs_confirm` with who and what
-  and is sent again with `confirm`. Order is not compared: E1 doesn't
+  step did not touch is changed. If anyone else touched what the step
+  covers, `undo` answers `needs_confirm` with who and what and is sent
+  again with `confirm` (F5a.12). Order is not compared: E1 doesn't
   stamp a look that only moved (E1.6). `conflict.settle` answers "Changed
   on another screen": `theirs` takes the look out of this screen's undo,
   `mine` puts this screen's version back, as a step of its own.
@@ -2280,51 +2283,52 @@ Numbered by slice, so slices built side by side never collide.
   with the session is said once, by name, in the bar above the tabs
   until dismissed (`api/mine.ts`, `useLostTryOn`). Undo's button is busy
   until its answer is settled (P3b.3).
-- **P3b.3. One rule: the sentence shows what Put on does, and the screen
-  says on only what the house confirmed** (WP3 review 1, M1 to M3).
-  - *Settled answers* (`api/settle.ts`). A screen acts on a command's
-    answer only once it is settled: "done" means the store holds the
-    state at the reply's version (or the server has a new boot, whose
-    first state is the truth). `act` and `pressAct` in `api/client.ts`
-    send that way. Tonight is entered on the state, never on the reply.
-  - *The sentence is the server's.* It shows `mine`'s try-on; a part
-    being changed shows the person's value only while its change is
-    unsettled (`phone/edits.ts`, the brightness under a thumb), then the
-    server's again, with the refusal or "couldn't confirm" said at that
-    part. A swap, a place, a time and leaving are tracked the same way.
-  - *One lock, every route* (`phone/lock.ts`, WP3 review 2). Every
-    command about the try-on goes through it: a change of any part, a
-    swap from Looks or from a link to `/try?look=…&swap=1`, the list of
-    places, the time sheet, the raise, leaving; Put on checks the same
-    (`phone/putting.ts`). While anything this screen sent about its
-    try-on is unresolved, nothing can change it, by any route: the part
-    says why and nothing is sent; one line under the sentence says why
-    for all of it. A brightness drag is one change, its newest value
-    sent when the one in flight is resolved. So `tryon.put_on`, which
-    names no sentence and puts on the session's try-on, puts on the
-    sentence shown and confirmed at the press. The state lives outside
-    the screens, so Back cannot drop it; the cool bar says "Putting on…"
-    or "Checking…".
-  - *A lost answer is resolved by the state* (`api/client.ts`,
-    `whenCurrent`): a change whose reply was lost stays unresolved until
-    the server has answered a ping sent after the loss, which it does only
-    after sending every pending state. Only then does the part say "We
-    couldn't confirm that change, so the sentence shows what Glowstack
-    has", and only then may Put on be pressed.
-  - *Built at the press.* The raise sends `dimmer.set` for each zone at 0%
-    the button names, at the level it names, in one undo group, rather
-    than `dimmer.raise {tryon}`, whose meaning the server reads from the
-    try-on when the command arrives.
+- **P3b.3. One rule: what is shown at the press is what the command does,
+  and the screen says on only what the house confirmed** (WP3 reviews 1
+  to 3; the build's decision 19).
+  - *Bound on the server.* `tryon.put_on` names the try-on's version on
+    screen (`expect`, read from `mine.tryon.version` at the press);
+    `undo` names the step its words describe (`step`, from
+    `mine.undo_step`), the confirmation the same step. The server does
+    exactly that or refuses with `changed` and changes nothing; the screen
+    then says "That changed. Here is what it is now." with the current
+    state, and the person presses again. "Try again" after no answer sends
+    the same id with the same `expect`. Whatever happens between the press
+    and the answer (an edit whose answer was lost and lands late, a start
+    still on its way, Back and another look, a link, another command, a
+    second screen) can only make the server refuse, never act on something
+    the screen did not show.
+  - *The raise* carries its whole meaning: the zones at 0% and the levels
+    its button names, read at the press, sent as `dimmer.set` in one undo
+    group (`phone/lock.ts`), so it needs no version.
+  - *Settled answers* (`api/settle.ts`). The screen acts on an answer
+    only once it is settled: "done" means the store holds the state at the
+    reply's version (or a new boot's first state). Tonight is entered on
+    that, never on the reply alone; Undo and the raise wait the same way.
+  - *What the screen keeps, to read well.* The sentence shows `mine`'s
+    try-on; a part being changed shows the person's value only while its
+    change is unanswered (the brightness under a thumb), then the server's,
+    with a refusal or "couldn't confirm" said at that part
+    (`phone/edits.ts`). Put on waits while a change is unanswered, so the
+    sentence it names is not one the person is still changing. From the
+    press of Put on until its answer the sentence holds still (one line
+    under it says why). Nothing else is locked: the locks built for
+    reviews 1 and 2 are gone, since the server's check makes them
+    unnecessary. The Put-on state lives in `phone/putting.ts`, so Back
+    does not drop it; the cool bar says "Putting on…" or "Checking…".
   - *Tested as a rule* in `ui/e2e/sentence.test.mjs`: each part (look,
-    place, time, brightness) against a refused change, an unanswered
-    one, one pending at the press and one attempted while Put on is
-    pending; Put on done with the reply before the state, the state
-    before the reply, and refused; Put on pending, answered and with its
-    reply lost, against Back and another look, a link inside the app and
-    a second phone changing the house; an edit whose reply is lost after
-    it reached the server; Raise, answered and lost, against the place
-    changed by every route. What went on and which dimmers moved are read
-    from the server.
+    place, time, brightness) against a refused change, an unanswered one,
+    one pending at the press and one attempted while Put on is pending;
+    Put on with the reply before the state, the state before the reply,
+    and refused; Put on pending, answered and lost, against Back and
+    another look, an in-app link and a second source changing the house;
+    review 3's three reproductions (a first start landing after Put on is
+    pressed for a second; an edit whose answer is lost landing after Put
+    on is pressed; Undo with a lost answer and a stale label, and Undo
+    pending while another look is put on); the raise against the place
+    changed meanwhile. Each checks the command named what was on screen,
+    and that the house holds exactly that or nothing new, read from the
+    server.
 
 ### Output-relative indices
 
