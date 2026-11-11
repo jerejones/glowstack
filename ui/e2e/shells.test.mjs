@@ -44,7 +44,7 @@ const ROUTES = () => [
   [`place/${encodeURIComponent(longest().id)}`, longest().name, longest().name],
   ['looks', 'Looks', 'Looks'],
   ['looks?for=porch', 'Looks', 'Looks'],
-  ['try?look=1&on=porch', 'Not on the house yet', 'Trying on'],
+  ['try?look=hearth-glow&on=porch', 'Not on the house yet', 'Trying on'],
   ['look/1', 'Adjust', 'Adjust'],
   ['look/1/more', 'More settings', 'More settings'],
   ['look/1/eyes-up', 'Eyes up', 'Eyes up'],
