@@ -58,6 +58,15 @@ type command struct {
 	// data is set for commands that may write the places overlay
 	// (place.*, controller.mark_off, and undo, which may take one back).
 	data bool
+	// library is set for the library's commands, which write a file and
+	// reload, so they run outside the house transaction (library.go).
+	library bool
+	// direct, set instead of run, is a command on the calibration session
+	// (calibration.go): it writes anchors.yaml and reloads itself, so it
+	// runs outside the house transaction as a library command does, and
+	// checks the deadline itself (x.guard) just before it changes anything
+	// and at its write.
+	direct func(x *run, args any) (CommandReply, *ErrorDetail)
 }
 
 // commandTable is every command by name; set in init, since the commands
@@ -73,11 +82,26 @@ func init() {
 		"dimmer.raise":        {args: func() any { return &DimmerRaise{} }, run: dimmerRaise},
 		"undo":                {args: func() any { return &Undo{} }, run: undoRun, screen: true, data: true},
 		"conflict.settle":     {args: func() any { return &ConflictSettle{} }, run: conflictSettle, screen: true},
+		"tryon.start":         {args: func() any { return &TryOnLookSet{} }, run: tryOnStart, screen: true},
+		"tryon.add":           {args: func() any { return &TryOnLookSet{} }, run: tryOnAdd, screen: true},
+		"tryon.change":        {args: func() any { return &TryOnChange{} }, run: tryOnChange, screen: true},
+		"tryon.drop":          {args: func() any { return &TryOnItem{} }, run: tryOnDrop, screen: true},
+		"tryon.clear":         {args: func() any { return &struct{}{} }, run: tryOnClear, screen: true},
+		"tryon.put_on":        {args: func() any { return &TryOnPutOn{} }, run: tryOnPutOn, screen: true},
+		"looks.save":          {args: func() any { return &LooksSave{} }, run: looksSave, library: true},
+		"looks.rename":        {args: func() any { return &LooksRename{} }, run: looksRename, library: true},
+		"looks.duplicate":     {args: func() any { return &LooksDuplicate{} }, run: looksDuplicate, library: true},
+		"looks.delete":        {args: func() any { return &LookID{} }, run: looksDelete, library: true},
+		"looks.favorite":      {args: func() any { return &LooksFavorite{} }, run: looksFavorite, library: true},
+		"looks.restore":       {args: func() any { return &LookID{} }, run: looksRestore, library: true},
 		"place.rename":        {args: func() any { return &PlaceRename{} }, run: placeRename, data: true},
 		"place.move":          {args: func() any { return &PlaceMove{} }, run: placeMove, data: true},
 		"place.group":         {args: func() any { return &PlaceGroupSet{} }, run: placeGroup, data: true},
 		"place.ungroup":       {args: func() any { return &PlaceUngroup{} }, run: placeUngroup, data: true},
 		"controller.mark_off": {args: func() any { return &ControllerMarkOff{} }, run: controllerMarkOff, data: true},
+	}
+	for name, cmd := range calCommands() {
+		commandTable[name] = cmd
 	}
 }
 
@@ -115,6 +139,16 @@ type run struct {
 	// for the watch (touches).
 	placesThings []string
 	placesSaid   []string
+	// then, if set, is run once the command is done, before the hub
+	// publishes: what follows from it that is not state (the try-ons'
+	// drawers started or stopped). It must not fail the command.
+	then func()
+	// told, if set, is a library change's telling of the listeners, which
+	// is run after the command is recorded, as the house's is.
+	told func()
+	// calChanged is a calibration command's own report that it changed
+	// the session (calibrate.State.Changed).
+	calChanged bool
 }
 
 // errTooLate is a guard's refusal: the deadline passed before the change.
@@ -301,13 +335,34 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		life = l
 	}
 
+	// A library command, or the undo of one, writes the library and
+	// reloads: not inside the house transaction. Its own guard is checked
+	// just before each write.
+	run, library := cmd.run, cmd.library
+	if cmd.direct != nil {
+		run, library = cmd.direct, true // a calibration command
+	}
+	if name == "undo" {
+		if step := x.s.lastStep(); step != nil && step.library {
+			run, library = libraryUndo, true
+		}
+	}
+	if library {
+		x.group = ""
+		if name == "looks.save" && x.s == nil && args.(*LooksSave).Item != "" {
+			return nil, &ErrorDetail{Code: "needs_session", Text: "A try-on is one screen's own, so saving one of its looks needs that screen's session."}
+		}
+	}
+
 	// 2 and 3. Change the house as one, committed at the deadline or not
 	// at all. What is recorded afterwards is prepared inside, before the
 	// commit: a failure there changes nothing. A command that may write
 	// the places overlay holds off reloads and other data writes; the
 	// overlay it leaves is written at the commit, in one replace that is
-	// the commit's last step (decision E7.2).
-	if cmd.data {
+	// the commit's last step (decision E7.2). An undo of a library step
+	// writes the library itself, under the library's own lock: it holds
+	// off nothing here.
+	if cmd.data && !library {
 		defer u.app.LockData()()
 	}
 	var out CommandReply
@@ -317,42 +372,16 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	// commit with the house's locks held, never for a command that is
 	// not committed (S10).
 	var marksOff, marksOn []*itemMark
-	committed := false
-	guard := func() error {
-		if err := x.guard(); err != nil {
-			return err
-		}
-		if err := u.marks.commit(x.s, life, marksOff, marksOn); err != nil {
-			return err
-		}
-		committed = true
-		return nil
-	}
-	notify, err := u.app.Change(guard, func(h *app.House) (err error) {
-		defer func() {
-			if p := recover(); p != nil {
-				u.log.Error("a command failed before its change was made; nothing changed", "command", name, "panic", p)
-				err = errFailed
-			}
-		}()
-		x.h = h
-		out, said = cmd.run(x, args)
-		if said != nil {
-			return errRefused
-		}
-		if x.places != nil {
-			h.SetPlaces(*x.places, x.guard, x.by, x.placesText, x.placesIDs, x.placesThings, joinAnd(x.placesSaid))
-		}
-		if hold := committing.Load(); hold != nil {
-			(*hold)(name)
-		}
+	// prepare is what is recorded afterwards, made before the commit:
+	// the session's undo list, changed on a copy, its marks, and the reply.
+	prepare := func() {
 		if x.s != nil {
 			steps = cloneSteps(x.s.steps)
 			if x.after != nil {
 				steps = x.after(steps)
 			}
 			if !x.noUndo {
-				steps = u.addStep(x.mine, x.s, steps, req.Group, x.undo)
+				steps = u.addStep(x.mine, x.s, steps, x.group, x.undo)
 			}
 			out.Undo, out.UndoStep = u.stepsText(steps)
 			marksOff, marksOn = changedMarks(x.s.steps, steps)
@@ -360,14 +389,74 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		if out.IDs == nil {
 			out.IDs = []string{}
 		}
-		return nil
-	})
-	switch {
-	case err != nil && committed: // the stack refused after the guard: never so far
-		_ = u.marks.commit(x.s, life, marksOn, marksOff)
-	case err == nil && !committed: // nothing in the house changed: no guard
-		if u.marks.commit(x.s, life, marksOff, marksOn) != nil {
-			return nil, &errNoSession
+	}
+	var err error
+	notify := func() {}
+	if library {
+		// Its write is its commit (under the library's lock, at the
+		// deadline); nothing it records can fail after it.
+		func() {
+			defer func() {
+				if p := recover(); p != nil {
+					u.log.Error("a library command failed; nothing changed", "command", name, "panic", p)
+					err = errFailed
+				}
+			}()
+			out, said = run(x, args)
+		}()
+		if said == nil && err == nil {
+			prepare()
+			// The write is made: a session evicted since it began keeps
+			// no step of it (its undo starts again when it comes back),
+			// and the command is still done.
+			if u.marks.commit(x.s, life, marksOff, marksOn) != nil {
+				steps = nil
+				out.Undo, out.UndoStep = nil, nil
+			}
+			if x.told != nil {
+				notify = x.told
+			}
+		}
+	} else {
+		committed := false
+		guard := func() error {
+			if err := x.guard(); err != nil {
+				return err
+			}
+			if err := u.marks.commit(x.s, life, marksOff, marksOn); err != nil {
+				return err
+			}
+			committed = true
+			return nil
+		}
+		notify, err = u.app.Change(guard, func(h *app.House) (err error) {
+			defer func() {
+				if p := recover(); p != nil {
+					u.log.Error("a command failed before its change was made; nothing changed", "command", name, "panic", p)
+					err = errFailed
+				}
+			}()
+			x.h = h
+			out, said = run(x, args)
+			if said != nil {
+				return errRefused
+			}
+			if x.places != nil {
+				h.SetPlaces(*x.places, x.guard, x.by, x.placesText, x.placesIDs, x.placesThings, joinAnd(x.placesSaid))
+			}
+			if hold := committing.Load(); hold != nil {
+				(*hold)(name)
+			}
+			prepare()
+			return nil
+		})
+		switch {
+		case err != nil && committed: // the stack refused after the guard: never so far
+			_ = u.marks.commit(x.s, life, marksOn, marksOff)
+		case err == nil && !committed: // nothing in the house changed: no guard
+			if u.marks.commit(x.s, life, marksOff, marksOn) != nil {
+				return nil, &errNoSession
+			}
 		}
 	}
 	switch {
@@ -395,14 +484,23 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		}
 		x.s.steps = steps
 	}
-	if note := x.h.PlacesNote(); note != "" {
+	if x.h != nil && x.h.PlacesNote() != "" { // x.h is nil for a library or calibration command
 		// Committed all the same: the reply says what is not yet safe.
-		out.Text += ". It was saved, but " + note + ", so it may not survive a power cut"
+		out.Text += ". It was saved, but " + x.h.PlacesNote() + ", so it may not survive a power cut"
 	}
 	v0 := u.hub.version() // the version before the change is published
 	out.V = v0
 	kept, _ := json.Marshal(out)
-	rec := commandRecord{reply: kept, digest: digest, seq: req.Seq, out: out, before: v0, changed: x.h.Changed()}
+	// A library command changed the library; a try-on command, only what is
+	// this screen's own (its mine topic, published with the rest).
+	changed := library && x.told != nil // a library command that wrote
+	if cmd.direct != nil {
+		changed = x.calChanged // a calibration command says itself
+	}
+	if x.h != nil {
+		changed = x.h.Changed()
+	}
+	rec := commandRecord{reply: kept, digest: digest, seq: req.Seq, out: out, before: v0, changed: changed}
 	if req.ID != "" {
 		u.memory.keep(s, req.ID, rec)
 	}
@@ -410,6 +508,18 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	// Then the listeners (the history, the hub, the WLED devices), each
 	// contained, and the publication, which finalizes the reply.
 	u.afterCommit("told", notify)
+	// What is the screen's own (its undo, its try-on's drawing, in its mine
+	// topic) is marked before the hub publishes, so the reply's version
+	// holds every effect of the command.
+	if x.s != nil {
+		u.afterCommit("mine", func() {
+			u.publishUndo(x.s)
+			u.hub.markMine(x.s)
+		})
+	}
+	if x.then != nil {
+		u.afterCommit("then", x.then)
+	}
 	if final, ok := u.finalize(rec); ok {
 		if req.ID != "" {
 			u.memory.replace(s, req.ID, final)

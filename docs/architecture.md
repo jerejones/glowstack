@@ -1273,8 +1273,9 @@ Numbered by slice, so slices built side by side never collide.
 - **F3b.7. One house-frame capture per feed.** `frames.CaptureHouse` is
   the live map's old capture, moved; the new UI's socket has its own,
   wanted while a socket asks for frames, so a screen gets frames with no
-  old page open. Until try-ons (F5b), `show: "mine"` gets the house's
-  frames, not marked as the screen's own.
+  old page open. A screen's own frames (F5b.2) are a second stream of
+  the same feed; with nothing of its own drawn, `show: "mine"` gets the
+  house's frames, not marked as the screen's own.
 - **F3b.8. The link is live only on an answer to a question the screen
   asked.** Decided in `decisions.md`, section 8, after reviews 3 and 4
   found the client's judgment of a live link failing three ways (a clock
@@ -1602,8 +1603,11 @@ Numbered by slice, so slices built side by side never collide.
   | `conflict.settle` `mine` | the other change put back; `theirs` has none and is not undone |
   | `undo` | none: it removes the step |
 
-  Deleting a saved look (slice F5c) is the first command with no inverse:
-  it will ask first and not be undoable.
+  The library's commands (F5c.1) each have an inverse too, deleting a
+  saved look included: the look's entry as it was. So no command has to
+  ask first for want of an undo; a screen still asks before a delete
+  (P9a), and the try-on commands have no undo of their own (they change
+  nothing on the house; `tryon.put_on` is one step).
 - **F5a.6. The owner rule.** A look keeps its owner when a screen changes
   its settings, brightness or lifetime. A change of its place hands a WLED
   device's look to whoever changed it (`screen`, `cli` or `api`), and
@@ -1624,8 +1628,8 @@ Numbered by slice, so slices built side by side never collide.
   with `PutBack`. Sentences name places by `App.PlaceWord`, so a strip's
   own id reads as the strip and a zone's area as the zone.
 - **F5a.8. `dimmer.raise`.** For a look on the house, or (with a
-  session) this screen's try-on, which slice F5b makes; until then that
-  form answers `no_tryon`. It raises only the dimmers at 0% that keep any
+  session) this screen's try-on (F5b.1), leaving out the looks on the
+  house the try-on changes; with no try-on it answers `no_tryon`. It raises only the dimmers at 0% that keep any
   of the lights dark: each zone holding one, and the whole house (the
   plan's extension of the owner's decision), to the level it had before
   it was last set to 0 (`App.LastLit`, kept in `dimmers.json`), else
@@ -1765,6 +1769,206 @@ Numbered by slice, so slices built side by side never collide.
   (`WORDS.restartedUndo`, `restartedPending`; "Nothing to undo"), for
   the screens that send commands to show; a press made before the
   restart and fired after (a drag's held value) is dropped, not sent.
+
+- **F5b.1. A try-on is the screen's own stack.** Each session has an
+  ordered list of looks waiting to be put on (`tryon.go`), at most 12: new
+  looks (`t1`, `t2`, …) and changes to looks on the house (`e<id>`),
+  which the house never sees. A try-on is one immutable value
+  (`tryState`), replaced whole: a command builds the next value, each look
+  in it checked by the engine, inside the house transaction, and stages
+  it with `House.Also`, which puts it in place at the commit, after the
+  deadline is checked with the house's locks held, or not at all (review
+  1, R1 and R2). So a refused or late command leaves the try-on exactly
+  as it was, and the hub and the frames read a whole value without a lock
+  (R4). A change to a look on the house records which values the try-on
+  sets (undo.go's value keys); everything else follows the house as
+  others change it, by a re-anchored copy, so the pattern keeps its place
+  (a reader's catching up is kept only if no command replaced the value
+  meanwhile). A look
+  taken off the house leaves its change `gone`: not drawn, and Put on
+  refused (`gone`) until it is dropped. Lifetimes are kept beside the
+  looks, not on them, so a look that would end while tried is still
+  drawn. Its looks are drawn on the try-on's own clock (a
+  `clock.Preview` following the house, which E9a's rehearsal will move),
+  and a speed change made in a try-on is anchored at that clock's time,
+  as `stack.SetDrawnClock` does for a stack (E2b's report). `tryon.start`,
+  `add`, `change`, `drop` and `clear` never touch the house stack (its
+  version is unchanged; `TestATryOnIsThisScreensOwn`); they obey the
+  deadline (checked at their commit, since `House.Also` makes a private
+  change a change) and `seq` like any command, and have no undo. `tryon.put_on`
+  is one house transaction and one undo step: each change made in place
+  by look.change's rules (the owner rule included), each new look pushed
+  on top in order with the seed it was tried with, and, with `only`,
+  every other look taken off; the try-on is cleared in the same commit.
+  The try-on has a version (`mine.tryon.version`, an opaque string) that
+  covers everything Put on and a try-on Raise read: the try-on's own
+  counter (every command that changes it, and a look it changes leaving
+  the house), the house stack's version, the dimmers' version and the
+  config generation (WP1 reviews 6 and 7). They are read in the command's
+  transaction with the stack's and the dimmers' locks held, and a reload
+  publishes its new config holding the stack's lock too (WP1 review 8,
+  R12c), so nothing the version covers can change between the comparison
+  and the commit: every writer of the four comes wholly before or wholly
+  after. A change to
+  any of them, by anyone, makes a press naming the older version a
+  `changed` refusal: spurious at times (a fade ending, a dimmer Put on
+  doesn't read), never missed. The topic reads the four before what they
+  cover, so the version a screen is shown is never newer than what it is
+  shown, and every change to the house stack sends each screen its new
+  version. `tryon.put_on` and `dimmer.raise` with `tryon` carry
+  the version the screen showed (`expect`, required from a screen) and
+  are refused as `changed` inside the transaction, changing nothing, when
+  it is not the try-on's now (the build's decision 19): the server never
+  chooses, after the press, which try-on goes on. A reload drops the try-on looks the new config can't draw.
+  Nothing about a try-on is kept across a restart.
+- **F5b.2. A try-on's own frames.** A screen watching `show: "mine"`
+  while it has a try-on is sent frames drawn for it alone (`tryfeed.go`):
+  the house's live looks with its try-on applied (its changes in place,
+  its new looks on top), without the dimmers (decision O2), with flag bit
+  0. Each is drawn by a goroutine of its own, with its own engine and
+  compositor, at the screens' 20 frames a second, so the house's frame
+  loop never waits for one. Only the drawer a screen's stream belongs to
+  may publish it, checked under the lock that stops the drawer and drops
+  the stream, so a frame drawn while the try-on was cleared never comes
+  back after the house's frames took over (review 1, R3); it is a second stream of the socket's feed,
+  so the socket's pacing, acks and dropping are the house's. At most 8
+  are drawn at once (`maxTryFeeds`), kept in the order the screens
+  asked; the ninth is told in its mine topic (`tryon.too_many`) and sent
+  the house's frames, unflagged, until a place is free. A screen with no
+  try-on, no socket, or watching the house costs no drawing. Measured on
+  the large site with busy.sh's twelve looks and a moving look on
+  everything (`go test -run '^$' -bench Frame -count 5
+  ./internal/uiapi`, medians): the house's own frame 6.92 ms and 6
+  allocations; one try-on's frame 3.98 ms, 263 kB and 57 allocations
+  (mostly the captured frame); eight try-ons' frames 35.7 ms. At 20 a
+  second, eight try-ons cost about 0.7 of a core, on goroutines apart
+  from the frame loop.
+- **F5b.3. `mine`, the private topic.** One per screen with a socket,
+  sent to it alone (`hub.setPrivate`): its try-on (with its version) (each look with its
+  place and settings, the dimmers at 0% that would keep it dark with the
+  level `dimmer.raise` would set, the other looks raising them affects,
+  and the looks it goes on top of), its undo text and the id of the step it names (`undo_step`, which `undo` carries), and a conflict (an item of its newest step another hand has marked, decision F5a.12): a look
+  its newest step changed that another hand changed since. It is rebuilt
+  when the house, the dimmers or the library change and when its screen's
+  own command changes it; a change to it raises `v` like any topic, and
+  a command records the screen's own state before the hub publishes, so
+  the reply's `v` covers its effect on `mine` too. A new socket watches
+  it with the shared six; no other screen's messages ever hold it.
+
+- **F5c.1. The library's commands are one entry each.** `looks.save`
+  (from a try-on's look or a look on the house; a new look named, or one
+  replaced), `rename`, `duplicate`, `delete`, `favorite` and `restore`
+  each set one look's entry in the data folder's `presets.saved.yaml`
+  (its saved version and its pin) through `app.SetSavedLook`, one write
+  and reload, recorded in the history. So each one's inverse is that
+  entry as it was, which undo puts back, asking first (`needs_confirm`)
+  when someone else changed the look since. They write a file and
+  reload, so they run outside `App.Change`, in the same command
+  transaction (`ui.do`, its lock, admission and record), and they change
+  the library and nothing else (F5c.3). `app.SetSavedLook`: first
+  everything slow, with no lock on the house (the saved file read and
+  the new version checked under the library's lock, the new library made
+  with `config.WithSaved`, both files, `presets.saved.yaml` and
+  `library.json`, staged beside the old ones, written and synced by
+  `storage.Stage`; a store that can't stage is refused); then the
+  deadline, checked by the staged commit just before its rename; the
+  rename, the moment the change is made; and the new library put in use
+  in memory (`App.Config`), which every interface reads: the engine takes
+  a look nobody owns yet from it (`Engine.Catalog`), and `/api/v1` gives
+  a layer its base from it when it gives it a look, so a look saved here
+  is put on by `/api/v1`, `glowctl` and the WLED devices at once.
+  `library.json` is written so that it is right whenever the saved file
+  is: a hash it gains goes in before the saved file's rename (at the
+  deadline, and put back if that rename is refused), a hash it loses
+  only after it. A refusal before the
+  rename deletes the staged files and leaves nothing. A write that
+  reports an error once it is in place is a change made
+  (`storage.Landed`). The rename is the last check an application can
+  make: the system's rename is not promised never to stall.
+
+  Tests, and what they cover. `TestEveryNewCommandIsRefusedWhenLate`
+  holds each of the 14 new commands, in one world and with one successful
+  set of fields, past its deadline at each point it can block: after
+  admission, waiting for the house's locks or the library's (reached by
+  a pause, not observed at the lock), just before the house commit, at
+  the saved file's last read, inside the staging of each file, and at
+  the commit of the saved file just before its rename: 63 cases, each
+  refused and leaving the world as it was.
+  `TestEveryRefusalChangesNothing` and `TestARefusalLeavesNothingBehind`
+  run 57 refusals; the second runs each in one world and not in its twin
+  and then both through another screen's library change, a reconnect of
+  the same session, a Put on and a restart.
+  `TestNoLibraryCommandChangesWhatPlays` is F5c.3's property.
+- **F5c.2. A look from the config files** (decision O4). The config
+  files are never written. Changing such a look (save over it, rename)
+  saves the app's version in its place, which the `looks` topic marks
+  `shadows` ("Changed here"); the original's hash is kept then in the
+  data folder's `library.json` (a new file; `presets.saved.yaml` keeps
+  its schema), and `original_changed` says when the file's original no
+  longer matches it. It has no delete (`config_look`, with why);
+  `looks.restore` takes the app's version away so the original shows
+  again, and is undone like the rest.
+- **F5c.3. A look on the house owns its settings; the library never
+  changes the lights** (the build's decision 17, after the council; it
+  replaces the freeze at a save, its record and its recovery, which four
+  reviews found wanting). A layer that names a saved look carries a
+  hidden copy of it, its base (`stack.Layer.Base`: the look's id, name,
+  pattern and settings as they were when the layer took it), which the
+  layer's own `params` override. The stack fills it (`Stack.Fill`, from
+  the library as it is then) when a layer is put on or given another
+  look, never in validation; it is saved beside the layer in `state.json`
+  as `base` (no schema change; an older binary ignores it); and it is
+  carried through edits, undo (a change of look puts back its base),
+  transactions, previews, try-ons and the WLED devices' memory.
+  `Engine.Expand`, through which rendering, validation and re-anchoring
+  reach a look's settings, reads only the base. So a library command
+  takes no lock on the house, writes nothing to `state.json` and swaps no
+  engine, compositor or pattern state, and still nothing that plays, on
+  the house, fading out, in a preview or a try-on, changes; a look put on
+  afterwards is given the new version.
+  - **A start.** A layer plays its base. A `state.json` from before bases
+    is given them from the library loaded at that start, as every start
+    did, and is written so before any library command is accepted
+    (`App.migrateBases`). It fails closed: if the state file can't be
+    written, or is there but can't be read or understood, the library's
+    commands are refused with the reason, and the file is left as it is. One change for the owner: a look edited in the config files
+    while Glowstack is stopped no longer changes what was playing at the
+    next start; it applies to looks put on afterwards, or at once through
+    a reload while running.
+  - **What the old interfaces show** (`App.Shown`). A layer shows
+    `preset: X` only while the library's X is the version it owns (two
+    versions are compared as one canonical JSON encoding of their
+    settings, so the library's YAML ints and `state.json`'s floats are the
+    same look);
+    otherwise it is shown as the old program showed a look it kept as it
+    was: its pattern and settings written in, named as the look was.
+    `/api/v1`, `glowctl`, the WLED devices' `ps` and the live map show it
+    so, and an `/api/v1` edit of such a layer edits it as it is shown.
+  - **The old entry points keep today's behavior, explicitly.** A reload
+    (a hand edit, `/api/v1/reload`, and `/api/v1` saving or deleting a
+    look without the library flag, which reload) gives the layers that
+    showed a look it changed the new version, and drops those that showed
+    a look it removed, as its own work in `settle` (`followed`); a layer
+    the library had already moved away from is left as it is. Saving with
+    the library flag still writes the look into the layers that show it
+    (`FreezePreset`). `internal/compat` passes unchanged.
+
+  Tested by `TestNoLibraryCommandChangesWhatPlays`: a house with a config
+  look on the porch, a saved look with its own override on the shed and
+  in another screen's try-on, and a saved look fading out (each checked
+  to be there, `TestTheLookWorldIsWhole`), through twelve seeded runs of
+  six library commands, each starting with a save over one of the looks
+  that are on, with a stop copied at a step of that save, which passes
+  every step. After every command the fakes' frames, the try-on's own
+  frames and every look as the engine expands it are as before; started
+  again from the stop, the house plays what the same house plays started
+  from before any command. With the library's version planted back into
+  the live looks after each command, eight of the twelve runs fail (the
+  other four start on the look fading out, which that plant leaves).
+  `TestLooksPutOnDuringSavesKeepTheirVersion` puts looks on through
+  `/api/v1` during saves. A frame costs the same: `BenchmarkHouseFrame`
+  on the large site, the two trees run in turn, medians of ten, 7.80 ms
+  before and 7.68 ms after.
 
 ### Output-relative indices
 
@@ -2284,6 +2488,157 @@ power step of the light path. It is the `power` topic, built in
   stack, engine, compositor, observers and output stage): the operation
   to compare when a change touches the render path.
 
+### Calibration as a walk (slice E6)
+
+The session (`calibrate.Manager`, one per Glowstack, from `calibrate.For`)
+is shared by the old API (`/api/v1/calibration`, so `glowctl cal`) and
+the UI API's `cal.*` commands. The screens' wording is not the engine's;
+the state carries what a screen needs to say it (`calibrate.State`).
+
+- **E6.1. Its light is outside the dimmers.** A layer of an internal
+  effect owned by `calibration` is `render.Layer.Ungated`: where it covers
+  a light, the compositor's gain there is 1, not the whole-house dimmer
+  times the zones'. Only the power limit, after the compositor, still
+  scales it. The ruler, a gap's two lights, the flash and the photo
+  blocks show with every dimmer at 0%. Calibration writes no dimmer, so it
+  restores none: when its layers come off, the strip shows what its looks
+  and the dimmers give then. No code path sends a power command
+  (`TestCalibrationIsIdleUntilStartedAndLightsOnlyItsStrip` watches the
+  fakes).
+- **E6.2. Idle or lighting, and a lease.** `Aim` holds a target and
+  lights nothing; `Start` is the one call that turns the lights on for it
+  (the old API's `start`, `target` and `next` still light at once, as
+  glowctl expects). `Aim` with `if_idle` leaves a session that is lighting
+  alone, so a screen that joins never picks a new target. Every call that
+  succeeds is a touch; ten minutes after the last (`calibrate.Lease`) the
+  tick takes it back to idle, keeping the target; `stops_at` and
+  `stops_in` say when. `Stop` (the X) is the same at once.
+- **E6.3. The walk.** The corners not yet measured on strips that can
+  light (not `not_wired`, fed by a real controller) and the gaps still at
+  the config's figure, ordered as a nearest-neighbor tour from the
+  config's first point and shortened by 2-opt with that start fixed, so
+  it is never longer than the nearest-neighbor tour
+  (`TestTheWalkIsNoLongerThanNearestNeighbor`). Each step has the way to
+  the next (meters, and dx, dy, dz in the site's meters). A step skipped
+  once comes round after the rest; twice, or on a strip "left for now",
+  it is in `left`. The ruler's two sides name the nearest named place
+  along the strip that way, else the strip's end node (3.7's absent
+  landmarks).
+- **E6.4. Bounds with reasons; light numbers.** A corner stops one light
+  short of the measured corner either side, keeping a light for each
+  estimated corner between (`Cursor.Lo`, `Hi`: the light, what sets it,
+  the corner's number and a sentence). The far end ("strip ends early")
+  goes from past the last measured corner (with room for the estimated
+  ones after it) up to the config's last light, never into the next
+  strip. The old API's end keeps its reach over the whole controller,
+  which glowctl uses to extend a run, but only for the old API's own
+  calls: every call re-bounds the target for its caller, so a screen that
+  takes over a session the old API started is held to the config's last
+  light at once, and the mark is drawn past the strip only for the old
+  API (the effect's `beyond`). The old API's whole-controller targets (a
+  dead range, the band view) are refused to screens (`not_here`). Lights
+  are numbered for the screens from 1 where the strip's data comes in
+  (the lowest light the config gives it, in data order); stored indices do not
+  change, and `Cursor.Light` and `Index` carry both.
+- **E6.5. Measure all again is a held transaction.** `Pass` walks a
+  strip's corners in the order of their lights. Inside it a corner is
+  bounded by the strip's ends and the corners already held in the pass,
+  with room kept for those still to come, so no corner can leave the next
+  without a legal light. A confirm inside it is held (lit blue, no flash,
+  `done.saved` false); `Back` takes back the newest held one. After the
+  last corner every held one is saved at once, checked first, as one
+  step that Undo takes back whole. A skipped corner keeps its old light
+  only if it still lies between its new neighbors, else the pass names
+  it and saves nothing until it is measured. The X and "the whole strip
+  is dark" drop the pass; the lease keeps it, unsaved, and `Start` goes
+  on with it. Another strip, this strip's end, and "use the config's
+  again" on it are refused (`pass_pending`) while it is open; a light
+  recorded as out is its own step, saved at once, since it moves no
+  corner. `TestMeasureAllAgain` checks the file, the held corners, the
+  target, the lights and Undo after each transition.
+- **E6.6. Steps are the session's.** Every confirm, answer and skip is a
+  step of the session, shared by every screen, at most 20. A step that
+  saved keeps the measurements it changed, before and after; `Undo`
+  writes the before back (checked like any write) and returns the session
+  to where it was. A measurement changed since by another hand answers
+  `needs_confirm`. Saved steps and their undoing are history entries
+  (`journal.Calibrate`, the `calibration` topic). A screen's own `undo`
+  does not take calibration steps; `cal.undo` does, whoever made them.
+- **E6.7. Gaps by their real ends.** A gap's two points are the nodes the
+  config names, each resolved to its strip and light: a strip's end
+  (measured at the outer edge of its end light's cell, as the layout
+  places a run's end) or a corner inside a strip (at its light's center).
+  The engine stores the length between those points, so a length measured
+  as the screen says needs no conversion. `between: "lights"` (centers of
+  the two lit lights) is converted only where it can be: when each lit
+  light is its point, or lies on the line through the two points beyond
+  its own (within 2% sideways), the light's real distance from its point
+  (`correction`, from the positions) is taken off. Otherwise `gap.lights`
+  is false and the command is refused (`measure_points`) with what to
+  measure instead; a side-on or inside-a-strip gap is never converted by
+  assuming the lights are in line. An end light recorded as out lights
+  the nearest that works, `in` lights in, and the same rule applies. A measured gap stays in `gaps` and
+  can be measured again; `cal.restore` puts the config's figure back.
+- **E6.8. Wall photo mode** lights each strip in scope (the strip, a zone,
+  or Everything; only strips that can light) in blocks of 100 counted
+  from its own light 1, at a brightness of full (40% to begin with),
+  over the looks. Turning it off returns the session to what it was
+  lighting. The flash after a save (O8) is the five lights around the
+  saved one, white, for 0.4 s. After a save on the walk the walk is read
+  again before the next point is chosen, so the ruler moves on; after the
+  last point the session lights nothing and goes idle.
+- **E6.9. A refused or late call changes nothing.** `cal.*` commands go
+  through F5a's one command transaction; the session checks the deadline
+  just before its first change and again just before it writes. Any call
+  that is refused, at any point, puts the whole session back as it was
+  (`Op.do` saves and restores it), so neither the session nor the lights
+  move (`TestARefusedOrLateCallChangesNothing`,
+  `TestALateCalibrationCommandChangesNothing`).
+- **E6.10. Practice writes nothing.** In practice mode every write is
+  refused (`practice`): a light out, the config's figure again, Undo of a
+  saved step. A confirm and a pass walk on and say "practice, not saved"
+  (`TestPracticeWritesNothing` compares the file byte for byte across
+  every command).
+- **E6.11. A calibration lights only its own target, at every moment.**
+  Past its target the effect draws nothing (transparent, not black), so
+  every other light keeps what the house's looks give: an end's ruler on
+  its controller covers only the strip's configured span.
+  `TestACalibrationLightsOnlyItsTarget` walks a whole session from each
+  state the old API can leave (an end past its strip, a band view or dead
+  range stopped, timed out or still lighting, a corner taken over), with
+  the old API beside it, and checks every light of the fakes after every
+  step; after a stop or the lease, no light may differ from the looks.
+- **E6.12. Only a change of the calibration's state renews the lease.**
+  Every call runs through `Op.run`: the deadline is checked before the
+  first change, at the write, and, when nothing was written, once more at
+  the end, so a call that returns early is refused when late. Then the
+  session's state (`fingerprint`: lighting, target and cursors, side,
+  origin, a pass and what it holds, wall photo mode, a flash showing, the
+  walk's skips, the steps) is compared with what it was before the call.
+  A call that wrote nothing and changed none of it, whatever it was, puts
+  the session back, its sentence included, and is not a touch; there is
+  no list of exempt commands. The comparison is of what the call itself
+  wrote: the state before is read after the session has caught up with
+  what happened before the call (a reload by another writer), and
+  neither reading looks at the clock (the flash is compared as it was
+  set), so what time alone changes, a flash ending or the lease running
+  out, is the tick's and never a call's. The call reports the result
+  (`State.Changed`), and that is what the UI API records. What a refusal
+  or a no-op goes back to is read at the same point, after the catch-up,
+  with the config generation the plan was resolved against, so neither
+  ever undoes a reload it did not make. "Keep going" (`cal.keep`) is the one call
+  that renews without a change. The lease is renewed there and nowhere
+  else (`TestOnlyAChangeOfStateRenewsTheLease`,
+  `TestACommandThatChangesNothingKeepsNothingLit`).
+- **E6.13. A screen only ever holds a target a screen may have.** The old
+  API's band view and dead range light a whole controller; a screen's
+  call on one, stopped, timed out or lighting, is refused (`not_here`)
+  unless it replaces it (aim, start elsewhere, a pass) or stops it. A
+  screen's stop ends it, a screen's start never resumes it, and a
+  screen's undo never brings one back
+  (`TestAScreenNeverResumesTheOldAPIsControllerTargets`). A restart keeps
+  no session, so nothing is resumed after one.
+
 ### Health (slice E5)
 
 The `health` topic, built in `internal/uiapi/health.go`: what needs the
@@ -2291,10 +2646,10 @@ owner, each controller's state, frames, power against the limits and the
 strips by condition. `docs/design.md`, "Health in the interface", has the
 states.
 
-- **E5.1. Only a screen that asks gets it.** `health` is in `allTopics`
-  but not in `defaultTopics`, the set a new socket watches until its
-  `watch` says otherwise, so a screen that never names it is never sent
-  it; the client's `ALL_TOPICS` stays the default set and its test (every
+- **E5.1. Only a screen that asks gets it.** `health` is in
+  `knownTopics`, beside calibration's, but not in `watchable`, the set a
+  new socket watches until its `watch` says otherwise, so a screen that
+  never names it is never sent it; the client's `ALL_TOPICS` stays the default set and its test (every
   field of `Topics`) stays true, because the type is
   `WorkshopTopics`, beside `Topics` in a state message. It changes about
   once a second (frame rates), so a command's reply now carries the `v` of
@@ -2737,7 +3092,19 @@ second, and they lag a drag by about half a second. A screen that starts
 watching `power` gets the current figures at once, as for any topic. A client
 watches it and joins it to `house` by look id.
 
-**7b. The Workshop's `health` topic** (E5.1 to E5.7). Sent only to a
+**7b. The `calibration` topic** (E6). Sent only to a screen that
+watches it (`watch` with it in `topics`): the shared calibration session
+(`calibrate.State`) and the server's practice mode, in which a confirm
+saves nothing. Commands: `cal.aim`, `cal.start`, `cal.stop`, `cal.keep`,
+`cal.nudge`, `cal.set` (a light from 1), `cal.side`, `cal.confirm`,
+`cal.skip`, `cal.out` (a light out, or working after all), `cal.dark`,
+`cal.restore`, `cal.pass`, `cal.back`, `cal.undo` and `cal.photo`. They
+go through the command transaction (admitted, remembered by id, checked
+against the deadline just before the session changes anything) but run
+outside the house transaction, since the session writes `anchors.yaml`
+and reloads itself (`command.direct`).
+
+**7c. The Workshop's `health` topic** (E5.1 to E5.7). Sent only to a
 socket whose watch names it; its type is `WorkshopTopics.health`. Every
 controller the config has, in one of four states, never dark because it
 stopped answering; the needs-you cards; frames; power; strips by

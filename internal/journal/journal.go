@@ -132,6 +132,7 @@ const (
 	UnpinLook  What = "unpin_look"   // a look was unpinned
 	Place      What = "place"        // a place was renamed or moved, or a group made, changed or deleted
 	MarkOff    What = "mark_off"     // a controller was marked, or no longer marked, as expected to be off
+	Calibrate  What = "calibrate"    // calibration saved a measurement, or took one back (E6)
 )
 
 // Entry is one change in the history.

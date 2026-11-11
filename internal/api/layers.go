@@ -78,16 +78,19 @@ func (ls layerRoutes) path(id string) string {
 }
 
 // layers returns s's layers, top first, as the API shows them.
-func layers(s *stack.Stack, preview bool) []Layer {
+func (api *API) layers(s *stack.Stack, preview bool) []Layer {
 	list := s.List()
 	out := make([]Layer, len(list))
 	for i, l := range list {
-		out[i] = toLayer(l, i, preview)
+		out[i] = api.toLayer(l, i, preview)
 	}
 	return out
 }
 
-func toLayer(l stack.Layer, pos int, preview bool) Layer {
+// toLayer is l as the API shows it: as App.Shown says, naming its saved
+// look only while the library's version is the one it owns.
+func (api *API) toLayer(l stack.Layer, pos int, preview bool) Layer {
+	l = api.app.Shown(l)
 	out := Layer{Layer: l, Position: pos, Preview: preview}
 	if t, ok := l.Lifetime.Expires(l.Created); ok {
 		out.Expires = &t
@@ -96,11 +99,11 @@ func toLayer(l stack.Layer, pos int, preview bool) Layer {
 }
 
 func (ls layerRoutes) list(w http.ResponseWriter, r *http.Request) error {
-	return writeJSON(w, http.StatusOK, map[string]any{"layers": layers(ls.stack(), ls.preview)})
+	return writeJSON(w, http.StatusOK, map[string]any{"layers": ls.api.layers(ls.stack(), ls.preview)})
 }
 
 func (ls layerRoutes) find(id string) (Layer, error) {
-	for _, l := range layers(ls.stack(), ls.preview) {
+	for _, l := range ls.api.layers(ls.stack(), ls.preview) {
 		if l.ID == id {
 			return l, nil
 		}
@@ -158,7 +161,7 @@ func (ls layerRoutes) push(w http.ResponseWriter, r *http.Request) error {
 		return invalid(err)
 	}
 	w.Header().Set("Location", routes.path(pushed.ID))
-	return writeJSON(w, http.StatusCreated, toLayer(pushed, 0, preview))
+	return writeJSON(w, http.StatusCreated, ls.api.toLayer(pushed, 0, preview))
 }
 
 // pushTo pushes l (see App.PushPreview for preview ids).
@@ -183,6 +186,9 @@ func (ls layerRoutes) edit(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return errorf(http.StatusNotFound, "no layer %q", id)
 	}
+	// The layer is edited as it is shown: one the library has moved away
+	// from is a look written out (App.Shown), as the old program kept it.
+	old = ls.api.app.Shown(old)
 	next := old
 	next.Params = maps.Clone(old.Params)
 	if next.Params == nil || req.replace {
@@ -226,6 +232,7 @@ func (ls layerRoutes) edit(w http.ResponseWriter, r *http.Request) error {
 	edited, err := ls.stack().Edit(source(r), id, func(l *stack.Layer) {
 		// Merge into the current layer while the stack lock is held. The
 		// preflight snapshot may predate another successful PATCH.
+		*l = ls.api.app.Shown(*l)
 		if req.replace {
 			l.Params = map[string]any{}
 		}
@@ -234,7 +241,7 @@ func (ls layerRoutes) edit(w http.ResponseWriter, r *http.Request) error {
 		}
 		if req.effect != "" || req.preset != "" || req.use != "" {
 			changed := l.Effect != next.Effect || l.Preset != next.Preset
-			l.Effect, l.Preset = next.Effect, next.Preset
+			l.Effect, l.Preset, l.Base = next.Effect, next.Preset, next.Base
 			if !req.replace && changed {
 				clearEffectParams(l)
 			}
@@ -444,7 +451,14 @@ func (api *API) setLook(l *stack.Layer, req *request) error {
 			return errorf(http.StatusBadRequest, "no preset %q (presets: %s)", preset, quoteList(presetIDs(v)))
 		}
 	}
-	l.Effect, l.Preset, l.Name = effect, preset, ""
+	l.Effect, l.Preset, l.Name, l.Base = effect, preset, "", nil
+	// The layer owns the look it is given, as the library has it now
+	// (decision 17), and is checked, and changed, with that version.
+	if preset != "" {
+		if err := api.app.FillBase(l); err != nil {
+			return errorf(http.StatusBadRequest, "%v", err)
+		}
+	}
 	return nil
 }
 
@@ -461,7 +475,9 @@ func clearEffectParams(l *stack.Layer) {
 // layerEffect returns the effect a layer uses, through its preset.
 func (api *API) layerEffect(l *stack.Layer) *render.Def {
 	id := l.Effect
-	if l.Preset != "" {
+	if b := l.Base; l.Preset != "" && b != nil && b.Preset == l.Preset {
+		id = b.Effect // the look it owns
+	} else if l.Preset != "" {
 		p, ok := api.app.Current().Config.Preset(l.Preset)
 		if !ok {
 			return nil

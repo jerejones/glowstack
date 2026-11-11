@@ -214,15 +214,28 @@ func WriteFileAtomic(path string, data []byte, perm fs.FileMode) (err error) {
 		return err
 	}
 	// The rename is only durable once the directory entry is synced.
+	// An error from here on is a file in place (ErrNotDurable).
 	d, err := os.Open(dir)
 	if err != nil {
-		return fmt.Errorf("open directory for sync: %w", err)
+		return fmt.Errorf("%w: open directory for sync: %v", ErrNotDurable, err)
 	}
 	defer d.Close()
 	if err := d.Sync(); err != nil {
-		return fmt.Errorf("sync directory: %w", err)
+		return fmt.Errorf("%w: sync directory: %v", ErrNotDurable, err)
 	}
 	return nil
+}
+
+// Landed reports whether a write of data to name that returned err is in
+// place: when err says so (ErrNotDurable), or when the file now reads as
+// data. A store whose write failed partway may have put the file in
+// place, and what is in place is what the next reader finds.
+func Landed(st Store, name string, data []byte, err error) bool {
+	if err == nil || errors.Is(err, ErrNotDurable) {
+		return true
+	}
+	got, rerr := st.Read(name)
+	return rerr == nil && string(got) == string(data)
 }
 
 // Memory is an in-memory Store for tests.

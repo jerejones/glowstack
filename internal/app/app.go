@@ -34,7 +34,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
+	"maps"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -134,6 +136,8 @@ type App struct {
 
 	levels levels
 	stats  stats
+	// libraryBlocked, set at start, refuses library changes (migrateBases).
+	libraryBlocked error
 	// Frame-loop state: the reload generation and brightness version the
 	// outputs and gains were last set up for.
 	outGen, gainGen, gainLevels uint64
@@ -180,6 +184,7 @@ func New(opts Options) (*App, error) {
 		return nil, err
 	}
 	a.Engine = engine.New(a.Config, a.Layout, a.Mappings, a.Effects, a.Palettes)
+	a.Engine.Catalog = a.catalog
 	a.Engine.OnError = func(id string, err error) { a.Log.Error("layer can't be rendered", "layer", id, "err", err) }
 	a.presetWarnings = a.checkPresets(a.Current())
 
@@ -191,6 +196,8 @@ func New(opts Options) (*App, error) {
 	// Validate through Current so a reload's new engine takes over.
 	validate := func(l *stack.Layer) error { return a.Current().Engine.Check(l) }
 	a.Stack.Validate, a.Preview.Validate = validate, validate
+	// A layer given a saved look owns it from then on (decision 17).
+	a.Stack.Fill, a.Preview.Fill = a.FillBase, a.FillBase
 	// A change of speed keeps the pattern where it is.
 	reanchor := func(was stack.Layer, l *stack.Layer, now time.Time) { a.Current().Engine.Reanchor(was, l, now) }
 	a.Stack.Reanchor, a.Preview.Reanchor = reanchor, reanchor
@@ -207,6 +214,7 @@ func New(opts Options) (*App, error) {
 		}
 		a.Restored = append(a.Restored, restored...)
 	}
+	a.migrateBases()
 	a.saver = storage.NewSaver(SaveInterval, func() error { return a.Stack.Save(a.Store) },
 		func(err error) { a.Log.Error("saving the stack", "err", err) })
 	a.Stack.OnChange(a.saver.Trigger)
@@ -394,3 +402,72 @@ func (a *App) Summary(w io.Writer) {
 		}
 	}
 }
+
+// FillBase gives l the saved look it names, as the library has it now, as
+// its own (stack.Layer.Base). It is the stack's Fill: a layer is given its
+// base when it is put on or given a look, and never again.
+func (a *App) FillBase(l *stack.Layer) error {
+	p, ok := a.Current().Config.Preset(l.Preset)
+	if !ok {
+		return fmt.Errorf("no preset %q", l.Preset)
+	}
+	l.Base = baseOf(*p)
+	return nil
+}
+
+// baseOf is a saved look as a layer's base.
+func baseOf(p config.Preset) *stack.Base {
+	return &stack.Base{Preset: p.ID, Name: p.Name, Effect: p.Effect, Params: maps.Clone(p.Params)}
+}
+
+// migrateBases writes, at start, the bases a state.json from before them
+// was given as it was restored (from the library as it is at this start,
+// as every start did), so what plays is on disk as its own before any
+// library command can change the library. A boot that restores nothing
+// gives the file its bases all the same. If it can't be written, the
+// library's commands are refused (LibraryBlocked) rather than risk a
+// later start finding a changed library under a layer with no base. It
+// fails closed: a state file that is there but can't be read or
+// understood blocks the library's commands too, with the reason, and is
+// left as it is; only a state file that isn't there needs nothing.
+func (a *App) migrateBases() {
+	raw, err := a.Store.Read(stack.StateFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	if err != nil {
+		a.libraryBlocked = fmt.Errorf("the looks on the house (%s) can't be read, so the library can't be changed until they can: %w", stack.StateFile, err)
+		a.Log.Warn("reading the looks on the house at start", "err", err)
+		return
+	}
+	needs, err := stack.NeedsBases(raw)
+	if err != nil {
+		a.libraryBlocked = fmt.Errorf("the looks on the house (%s) can't be understood, so the library can't be changed until they can: %w", stack.StateFile, err)
+		a.Log.Warn("reading the looks on the house at start", "err", err)
+		return
+	}
+	if !needs {
+		return
+	}
+	st := a.Stack
+	if a.Config.Settings.Boot == BootDark {
+		s := a.Config.Settings
+		st = stack.New(a.Clock, stack.Fades{In: time.Duration(*s.Fade.In), Out: time.Duration(*s.Fade.Out)})
+		st.Validate, st.Fill = a.Stack.Validate, a.FillBase
+		if _, err := st.Load(a.Store); err != nil {
+			a.libraryBlocked = err
+			return
+		}
+	}
+	if err := st.Save(a.Store); err != nil {
+		a.libraryBlocked = fmt.Errorf("the looks on the house couldn't be written with their own settings: %w", err)
+		a.Log.Warn("writing the looks' own settings at start", "err", err)
+	}
+}
+
+// LibraryBlocked is why the library can't be changed now, or nil.
+func (a *App) LibraryBlocked() error { return a.libraryBlocked }
+
+// catalog is the library as it is now (App.Config): a library command
+// changes it without a new engine.
+func (a *App) catalog() *config.Config { return a.Current().Config }

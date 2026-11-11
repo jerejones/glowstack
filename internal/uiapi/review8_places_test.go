@@ -157,3 +157,17 @@ func TestReloadThatChangesAGroupMarksIt(t *testing.T) {
 		}
 	}
 }
+
+// A try-on (WP1) names a group as look.change does: as its places (E7.4).
+// It starts on a group made here and adds one; a name that is no place is
+// still refused.
+func TestATryOnTakesAGroupAsItsPlaces(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	sc := r.screen("A")
+	gid := sc.do("place.group", "", map[string]any{"name": "Entrance", "places": []string{"shed", "porch"}}).must(t).IDs[0]
+	on := func(ids ...string) map[string]any { return map[string]any{"targets": ids, "except": []string{}} }
+	start := sc.do("tryon.start", "", map[string]any{"look": "warm-white", "place": on(gid)}).must(t)
+	sc.do("tryon.change", "", map[string]any{"item": start.Item, "place": on("yard")}).must(t)
+	sc.do("tryon.change", "", map[string]any{"item": start.Item, "add": gid}).must(t)
+	sc.do("tryon.start", "", map[string]any{"look": "warm-white", "place": on("no-such")}).refused(t, "not_found")
+}

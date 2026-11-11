@@ -62,7 +62,11 @@ func TestEveryPlacesChangeIsWatched(t *testing.T) {
 
 // No writer of the overlay can bypass the watch: in this package, every
 // function that puts a config in place (a.Config = …) after New, or
-// replaces places.yaml, also tells the watch (placesChanged).
+// replaces places.yaml, also tells the watch (placesChanged). One kind is
+// not a writer of places: a library save (SetSavedLook), which puts in
+// place the current config with only its library changed
+// (Config.WithSaved), read and published under the data lock a places
+// write also takes, and replaces no file through a Replacer.
 func TestNoPlacesWriterBypassesTheWatch(t *testing.T) {
 	fset := token.NewFileSet()
 	files, err := filepath.Glob("*.go")
@@ -83,7 +87,7 @@ func TestNoPlacesWriterBypassesTheWatch(t *testing.T) {
 			if !ok || fn.Body == nil || fn.Name.Name == "New" {
 				continue
 			}
-			writes, tells := false, false
+			writes, replaces, tells, library := false, false, false, false
 			ast.Inspect(fn.Body, func(n ast.Node) bool {
 				switch n := n.(type) {
 				case *ast.AssignStmt:
@@ -96,14 +100,19 @@ func TestNoPlacesWriterBypassesTheWatch(t *testing.T) {
 					if sel, ok := n.Fun.(*ast.SelectorExpr); ok {
 						switch sel.Sel.Name {
 						case "Replace":
-							writes = true
+							writes, replaces = true, true
 						case "placesChanged":
 							tells = true
+						case "WithSaved":
+							library = true
 						}
 					}
 				}
 				return true
 			})
+			if writes && library && !replaces {
+				continue // the library's own: its places are the current config's
+			}
 			if writes {
 				checked++
 				if !tells {
@@ -112,7 +121,7 @@ func TestNoPlacesWriterBypassesTheWatch(t *testing.T) {
 			}
 		}
 	}
-	if checked < 2 { // writePlaces and reloadPreserving
+	if checked < 2 { // writePlaces and swap
 		t.Errorf("found %d writers; the check finds nothing", checked)
 	}
 }

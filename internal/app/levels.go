@@ -455,3 +455,11 @@ func zoneGains(cfg *config.Config, l *layout.Layout, zones map[string]float64, d
 	}
 	return dst
 }
+
+// LevelsVersion is the dimmers' version: it goes up with every level set,
+// at the one place a level is set.
+func (a *App) LevelsVersion() uint64 {
+	a.levels.mu.Lock()
+	defer a.levels.mu.Unlock()
+	return a.levels.version
+}

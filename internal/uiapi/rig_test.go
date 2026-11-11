@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -26,11 +27,15 @@ import (
 
 	"github.com/jerejones/glowstack/internal/api"
 	"github.com/jerejones/glowstack/internal/app"
+	"github.com/jerejones/glowstack/internal/calibrate"
+	"github.com/jerejones/glowstack/internal/effects"
 	"github.com/jerejones/glowstack/internal/fakewled"
 	"github.com/jerejones/glowstack/internal/httpserver"
 	"github.com/jerejones/glowstack/internal/mapview"
 	"github.com/jerejones/glowstack/internal/output"
 	"github.com/jerejones/glowstack/internal/output/ddp"
+	"github.com/jerejones/glowstack/internal/render"
+	"github.com/jerejones/glowstack/internal/storage"
 	"github.com/jerejones/glowstack/internal/wled"
 )
 
@@ -45,7 +50,7 @@ type rig struct {
 	wled  map[string]string           // zone → device address
 	log   *logRecorder
 	stop  func()
-	data  string // the data folder
+	data  string // its data folder, which a restart keeps
 
 	// shown is, by session, the undo_step its last reply told it: what an
 	// undo sent without a step names, as the page's Undo would.
@@ -55,8 +60,13 @@ type rig struct {
 
 type rigOptions struct {
 	site string // under examples/; "fictional" by default
-	data string // a data folder to use (a restart keeps it); a copy of the site's by default
-	wled bool
+	// config is a config folder to use instead of the site's (a copy a
+	// test changes).
+	config string
+	// store, if set, wraps the data folder's store before anything runs.
+	store func(storage.Store) storage.Store
+	data  string // a data folder to use (a restart keeps it); a copy of the site's by default
+	wled  bool
 	// fakes sends the frames to fake controllers on loopback, one per
 	// controller of examples/fictional (shed, yard), in rig.fakes.
 	fakes bool
@@ -64,8 +74,8 @@ type rigOptions struct {
 	// services run beside the app's own.
 	sink     func(*app.App) (output.Sink, error)
 	services []app.Service
-	// config, when set, is the config folder to use instead of the site's.
-	config string
+	// live runs with practice mode off, so calibration saves.
+	live bool
 }
 
 func newRig(t *testing.T, o rigOptions) *rig {
@@ -79,7 +89,7 @@ func newRig(t *testing.T, o rigOptions) *rig {
 		copyTree(t, filepath.Join(dir, "data"), o.data)
 	}
 	r := &rig{t: t, log: &logRecorder{}, wled: map[string]string{}, data: o.data}
-	srv := httpserver.New("127.0.0.1:0", api.Mount, mapview.Mount(mapview.Options{}), Mount(Options{Practice: true}))
+	srv := httpserver.New("127.0.0.1:0", api.Mount, mapview.Mount(mapview.Options{}), calibrate.Mount, Mount(Options{Practice: !o.live}))
 	services := append([]app.Service{srv.Service()}, o.services...)
 	if o.wled {
 		services = append(services, wled.New(wled.Options{Bind: "127.0.0.1:0"}).Service())
@@ -88,7 +98,8 @@ func newRig(t *testing.T, o rigOptions) *rig {
 	if o.config != "" {
 		cfgDir = o.config
 	}
-	opts := app.Options{ConfigDir: cfgDir, DataDir: o.data, Services: services, Log: slog.New(r.log)}
+	opts := app.Options{ConfigDir: cfgDir, DataDir: o.data, Services: services, Log: slog.New(r.log),
+		Effects: func(reg *render.Registry) error { return errors.Join(effects.Register(reg), calibrate.Register(reg)) }}
 	if o.fakes {
 		r.fakes = map[string]*fakewled.Device{}
 		var targets []ddp.Target
@@ -105,6 +116,9 @@ func newRig(t *testing.T, o rigOptions) *rig {
 	a, err := app.New(opts)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if o.store != nil {
+		a.Store = o.store(a.Store)
 	}
 	r.a = a
 	ctx, cancel := context.WithCancel(context.Background())
