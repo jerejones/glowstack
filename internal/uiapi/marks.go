@@ -165,6 +165,10 @@ func setBy(step *undoStep) []touch {
 // watchStack is stack.Stack.Watch: every change to the house stack marks
 // the items it overlaps.
 func (u *ui) watchStack(ev stack.Event) {
+	// Counted here, with the stack's lock held, before anyone else can
+	// change it: a transaction always reads the count of the house it sees
+	// (tryVersion).
+	u.houseChanges.Add(1)
 	for i, l := range ev.Layers {
 		if i < len(ev.Was) && ev.Was[i].ID != "" { // changed while on (an edit, a reinstate)
 			var things []string

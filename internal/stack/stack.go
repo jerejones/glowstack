@@ -224,6 +224,12 @@ type Stack struct {
 	// The UI's undo marks the steps a change overlaps here (decision F5a.12).
 	Watch func(Event)
 
+	// Rebased, if set, is told, with the stack's lock held, when Rebase
+	// changed a live layer (a reload re-anchored it, or gave it a new base):
+	// a change nobody made, so not an Event, that a reader of the layers
+	// may still need to count.
+	Rebased func()
+
 	// ListenerPanicked, if set, is told of a listener that panicked. The
 	// change it was told of is made all the same, and the other listeners
 	// are told.
@@ -480,6 +486,9 @@ func (s *Stack) Rebase(fn func(l *Layer, now time.Time) bool) {
 		}
 	}
 	if changed {
+		if s.Rebased != nil {
+			s.Rebased()
+		}
 		s.changed(nil)
 	}
 }

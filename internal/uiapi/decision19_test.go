@@ -6,6 +6,9 @@ package uiapi
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -194,4 +197,27 @@ func TestTheVersionCoversWhatPutOnReads(t *testing.T) {
 	} else {
 		a.refused(t, "changed")
 	}
+}
+
+// A reload after a hand edit gives a look on the house its look's new
+// version (an old entry point's own work, with no event): the try-on that
+// edits that look reads it, so its version changes too.
+func TestAReloadThatChangesTheEditedLookChangesTheVersion(t *testing.T) {
+	cfg := t.TempDir()
+	copyTree(t, "../../examples/fictional/config", cfg)
+	r := newRig(t, rigOptions{config: cfg})
+	var on struct{ ID string }
+	r.do("POST", r.url+"/api/v1/layers", map[string]any{"target": "porch", "preset": "warm-white"}, &on)
+	sc := r.screen("")
+	start := sc.do("tryon.start", "", map[string]any{"edit": on.ID, "settings": map[string]any{"brightness": 0.5}}).must(t)
+	v := sc.mineAt(start.V, "the try-on shown", func(m *Mine) bool { return m.TryOn != nil }).TryOn.Version
+	file := filepath.Join(cfg, "presets.yaml")
+	b, _ := os.ReadFile(file)
+	if err := os.WriteFile(file, []byte(strings.Replace(string(b), `color: "#ff9a40/c0"`, `color: "#ff8a30/c0"`, 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.a.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	sc.do("tryon.put_on", "", map[string]any{"expect": v}).refused(t, "changed")
 }

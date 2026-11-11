@@ -340,7 +340,7 @@ func (sc *screen) withTry(fields map[string]any) map[string]any {
 	}
 	u := sc.r.uiOf()
 	if t := u.sessions.get(sc.session.Session).try.Load(); t != nil {
-		out["expect"] = t.load().version
+		out["expect"] = u.tryVersion(t.load(), u.houseChanges.Load())
 	}
 	return out
 }
