@@ -291,6 +291,31 @@ func (j *Journal) Entries() []Entry {
 	return slices.Clone(j.entries)
 }
 
+// After returns the entries recorded at t or later, oldest first: the
+// recent end of the history, found from the newest back, without copying
+// the rest.
+func (j *Journal) After(t time.Time) []Entry {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	i := len(j.entries)
+	for i > 0 && !j.entries[i-1].At.Before(t) {
+		i--
+	}
+	return slices.Clone(j.entries[i:])
+}
+
+// Backward calls fn with each entry, newest first, until it returns false.
+// fn runs with the journal's lock held, so it must not use the journal.
+func (j *Journal) Backward(fn func(Entry) bool) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	for i := len(j.entries) - 1; i >= 0; i-- {
+		if !fn(j.entries[i]) {
+			return
+		}
+	}
+}
+
 // Since returns the entries after seq, oldest first.
 func (j *Journal) Since(seq uint64) []Entry {
 	j.mu.Lock()
