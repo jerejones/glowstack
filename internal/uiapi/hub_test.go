@@ -16,7 +16,7 @@ import (
 // order the app's listeners run in for one stack change.
 func TestChangeIsPublishedWithItsEffect(t *testing.T) {
 	content := map[string]string{}
-	for _, tp := range allTopics {
+	for _, tp := range knownTopics {
 		content[tp] = "0"
 	}
 	h := newHub(func(tp string) any { return content[tp] }, func() uint64 { return 0 }, func(b journal.By) Source { return Source{Kind: string(b.Kind), Label: b.Name()} })
@@ -26,9 +26,10 @@ func TestChangeIsPublishedWithItsEffect(t *testing.T) {
 	}{
 		{journal.PutOn, topicHouse}, {journal.Expire, topicHouse}, {journal.Reinstate, topicHouse},
 		{journal.Dimmer, topicDimmers}, {journal.SaveLook, topicLooks}, {journal.UnpinLook, topicLooks},
+		{journal.Calibrate, topicCalibration},
 	} {
 		st := sent{topics: map[string]uint64{}}
-		h.message(&st, allTopics, 1, &firstInfo{"x", "s1"})
+		h.message(&st, knownTopics, 1, &firstInfo{"x", "s1"})
 		content[c.topic] += "+" // the change is made
 		h.record(journal.Entry{Seq: 1, What: c.what, By: journal.API, Text: string(c.what)})
 		h.update() // before the topic's own listener has marked it
@@ -36,7 +37,7 @@ func TestChangeIsPublishedWithItsEffect(t *testing.T) {
 			Topics  map[string]json.RawMessage
 			Changes []Change
 		}
-		if err := json.Unmarshal(h.message(&st, allTopics, 1, nil), &m); err != nil {
+		if err := json.Unmarshal(h.message(&st, knownTopics, 1, nil), &m); err != nil {
 			t.Fatal(err)
 		}
 		raw, _ := json.Marshal(m.Topics)
@@ -45,7 +46,7 @@ func TestChangeIsPublishedWithItsEffect(t *testing.T) {
 		}
 		h.mark(c.topic) // the listener, late: nothing more to send
 		h.update()
-		if more := h.message(&st, allTopics, 1, nil); more != nil {
+		if more := h.message(&st, knownTopics, 1, nil); more != nil {
 			t.Errorf("%s: sent again: %s", c.what, more)
 		}
 	}
