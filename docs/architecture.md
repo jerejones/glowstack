@@ -2316,7 +2316,10 @@ states.
   calibration recorded as out (anchors.yaml's `dead`; lights the config
   files list as dead are known and not a card), then settings a check
   found wrong. Each names the tile whose detail it opens.
-- **E5.7. Rates.** Once a second the hub calls `health.sample`, which
+- **E5.7. Rates.** The health topic is read in the hub's once-a-second
+  reread only while a socket watches it (`hub.healthWatchers`), and at
+  once when one starts to, so its figures never raise the version the
+  screens that don't watch it share. Once a second the hub calls `health.sample`, which
   takes frames sent per controller over the second, the minute's late
   frames and rate (an hour kept, a point a minute), and each answering
   controller's figures as its last good ones. Rates are whole frames,
