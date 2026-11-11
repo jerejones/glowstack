@@ -147,8 +147,10 @@ func (u *ui) newShowID(name string) string {
 	}
 	cfg := u.app.Current().Config
 	all := showsByID(cfg.ShowsInEffect())
+	// Bounded: among one more candidate than there are shows, patterns
+	// and looks, one is free.
 	id := base
-	for n := 2; ; n++ {
+	for n := 2; n <= len(all)+len(cfg.Presets)+len(u.app.Effects.All())+2; n++ {
 		_, show := all[id]
 		_, pattern := u.app.Effects.Get(id)
 		_, look := cfg.Preset(id)
@@ -157,6 +159,7 @@ func (u *ui) newShowID(name string) string {
 		}
 		id = base + "-" + strconv.Itoa(n)
 	}
+	return id
 }
 
 // showSave is show.save: the screen's draft kept in the library.

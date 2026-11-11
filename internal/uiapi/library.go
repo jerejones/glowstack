@@ -351,13 +351,15 @@ func (u *ui) newLookID(name string) string {
 		base = strings.Trim(base[:40], "-")
 	}
 	cfg := u.app.Current().Config
+	// Bounded: among one more candidate than there are looks, one is free.
 	id := base
-	for n := 2; ; n++ {
+	for n := 2; n <= len(cfg.Presets)+2; n++ {
 		if _, taken := cfg.Preset(id); !taken {
 			return id
 		}
 		id = base + "-" + strconv.Itoa(n)
 	}
+	return id
 }
 
 // looksRename is looks.rename. A look on the house that shows it is then

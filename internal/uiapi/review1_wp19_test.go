@@ -1,0 +1,137 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package uiapi
+
+import (
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/jerejones/glowstack/internal/config"
+)
+
+// WP19 review 1's findings, each as the rule it broke.
+
+// R5: naming a cue is a bounded search. A base longer than a cue's name
+// can be is cut to leave room for a number; names taken up to the bound
+// are a refusal with a reason, never a loop. (Run with no timeout of its
+// own: before the fix it never returned.)
+func TestR5NamingACueIsBounded(t *testing.T) {
+	long := strings.Repeat("abcdefghij", 7) // 70 characters
+	name, bad := newCueName(config.Show{}, long)
+	if bad != nil || len(name) > maxLookName || cueName(config.Show{}, name, -1) != nil {
+		t.Fatalf("an overlong base: %q %+v", name, bad)
+	}
+	// Every name of the bound taken: refused, with a reason.
+	var spec config.Show
+	at60 := strings.Repeat("x", maxLookName)
+	first, bad := newCueName(spec, at60)
+	if bad != nil {
+		t.Fatal(bad)
+	}
+	spec.Cues = append(spec.Cues, config.ShowCue{Name: first, Effect: "solid"})
+	second, bad := newCueName(spec, at60)
+	if bad != nil || second == first || len(second) > maxLookName {
+		t.Fatalf("a second cue of a 60-character base: %q %+v", second, bad)
+	}
+	for n := 0; n < maxCueNameTries+1; n++ {
+		name, bad := newCueName(spec, "glow")
+		if bad != nil {
+			if bad.Code != "name_taken" || bad.Text == "" {
+				t.Fatalf("refused as %+v", bad)
+			}
+			return
+		}
+		spec.Cues = append(spec.Cues, config.ShowCue{Name: name, Effect: "solid"})
+	}
+	t.Fatal("never refused: the search isn't bounded")
+}
+
+// R5, through the command: a look whose id is longer than a cue's name
+// can be is added as a cue, with a name cut to fit.
+func TestR5ALookWithALongIDBecomesACue(t *testing.T) {
+	cfg := t.TempDir()
+	copyTree(t, "../../examples/fictional/config", cfg)
+	long := strings.Repeat("abcdefghij", 7)
+	appendFile(t, cfg+"/presets.yaml", "\n  - { id: "+long+", effect: solid, params: { color: \"#00ff00\" } }\n", "\npresets:\n")
+	r := newRig(t, rigOptions{config: cfg})
+	sc := r.screen("")
+	sc.do("show.open", "", map[string]any{"name": "Long"}).must(t)
+	sc.do("show.cue.add", "", map[string]any{"look": long}).must(t)
+	sc.do("show.cue.add", "", map[string]any{"look": long}).must(t)
+	if st := sc.draftNow(); len(st.spec.Cues) != 2 || st.spec.Cues[0].Name == st.spec.Cues[1].Name {
+		t.Fatalf("cues %+v", st.spec.Cues)
+	}
+	// A step of any size is a few steps' work: past the marks it goes
+	// no further.
+	sc.do("rehearse", "", map[string]any{"step": -(1 << 50)}).must(t)
+	sc.do("rehearse", "", map[string]any{"step": 1 << 50}).must(t)
+}
+
+// R4: the rehearsal's loop decides, both ways, whatever the show's own
+// loop says: off, a looping show is drawn held at its end; on, a show that
+// doesn't loop starts over. A looping show opens looping. The clock says
+// the same as what is drawn.
+func TestR4TheRehearsalsLoopDecides(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	sc := r.screen("")
+	u := r.uiOf()
+	sc.do("show.open", "", map[string]any{"name": "Loops"}).must(t)
+	sc.do("show.cue.add", "", map[string]any{"pattern": "solid", "for": 10.0}).must(t)
+	drawnLoop := func() bool {
+		t.Helper()
+		l := u.rehearsalLayer(sc.sessionDraft(), sc.draftNow())
+		v, err := r.a.Current().Engine.Inspect(&l)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.Params.Bool("loop")
+	}
+	at := func() float64 { return u.rehearsalAt(sc.sessionDraft(), sc.draftNow()).at }
+	for _, c := range []struct {
+		show, rehearsal bool
+	}{{true, false}, {false, true}, {true, true}, {false, false}} {
+		sc.do("show.set", "", map[string]any{"loop": c.show}).must(t)
+		sc.do("rehearse", "", map[string]any{"loop": c.rehearsal, "at": 9.0}).must(t)
+		// 6 s on: past the end.
+		sc.sessionDraft().clock.Seek(sc.sessionDraft().clock.Now().Add(6e9))
+		m := sc.mineAt(0, "the clock", func(m *Mine) bool { return m.Show != nil && m.Show.Clock.Loop == c.rehearsal })
+		if drawnLoop() != c.rehearsal || m.Show.Clock.Loop != c.rehearsal {
+			t.Errorf("show loop %v, rehearsal loop %v: drawn %v, clock %v", c.show, c.rehearsal, drawnLoop(), m.Show.Clock.Loop)
+		}
+		want := 10.0
+		if c.rehearsal {
+			want = 5
+		}
+		if got := at(); got < want-0.01 || got > want+0.01 {
+			t.Errorf("show loop %v, rehearsal loop %v: 6 s past 9 s is %v, want %v", c.show, c.rehearsal, got, want)
+		}
+	}
+	// A saved looping show opens looping.
+	sc.do("show.set", "", map[string]any{"loop": true}).must(t)
+	sc.do("show.save", "", map[string]any{"expect": sc.expect(), "name": "Loops"}).must(t)
+	sc.do("show.open", "", map[string]any{"show": "loops"}).must(t)
+	if !sc.sessionDraft().loop.Load() || !drawnLoop() {
+		t.Error("a looping show doesn't open looping")
+	}
+}
+
+// appendFile puts text into a file after the first after.
+func appendFile(t *testing.T, path, text, after string) {
+	t.Helper()
+	b := readOr(path)
+	s := strings.Replace(string(b), after, after+strings.TrimPrefix(text, "\n"), 1)
+	if s == string(b) {
+		t.Fatalf("%s has no %q", path, after)
+	}
+	writeFile(t, path, s)
+}
+
+func writeFile(t *testing.T, path, s string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(s), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}

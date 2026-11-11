@@ -191,6 +191,9 @@ func stepTo(st *draftState, t, length float64, n int) float64 {
 	marks = append(marks, 0)
 	slices.Sort(marks)
 	marks = slices.Compact(marks)
+	// More steps than marks go no further: bounded whatever n is (WP19
+	// review 1, R5).
+	n = max(-len(marks)-1, min(n, len(marks)+1))
 	for ; n > 0; n-- {
 		next := math.Inf(1)
 		for _, m := range marks {
@@ -220,17 +223,16 @@ func stepTo(st *draftState, t, length float64, n int) float64 {
 }
 
 // rehearsalLayer is what the rehearsal draws: the draft's layer, looping
-// while the rehearsal loops.
+// exactly when the rehearsal loops, whatever the show's own setting (WP19
+// review 1, R4): the clock's Loop and what is drawn never differ.
 func (u *ui) rehearsalLayer(d *showDraft, st *draftState) stack.Layer {
 	l := st.layer
-	if d.loop.Load() {
-		p := make(map[string]any, len(l.Params)+1)
-		for k, v := range l.Params {
-			p[k] = v
-		}
-		p["loop"] = true
-		l.Params = p
+	p := make(map[string]any, len(l.Params)+1)
+	for k, v := range l.Params {
+		p[k] = v
 	}
+	p["loop"] = d.loop.Load()
+	l.Params = p
 	return l
 }
 

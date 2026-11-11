@@ -168,17 +168,35 @@ func cueName(spec config.Show, name string, except int) *ErrorDetail {
 	return nil
 }
 
-// newCueName is a name for a cue of pattern that no cue of spec has.
-func newCueName(spec config.Show, base string) string {
+// maxCueNameTries bounds the search for a free cue name: base, then
+// base-2 up to this.
+const maxCueNameTries = 999
+
+// newCueName is a name for a cue of base (a look's or pattern's id) that
+// no cue of spec has: the id made a name, cut to leave room for a number,
+// then the first of base, base-2, base-3, … that is free. The search is
+// bounded; past it the name is refused with the reason (WP19 review 1,
+// R5).
+func newCueName(spec config.Show, base string) (string, *ErrorDetail) {
 	base = strings.Trim(idWord.ReplaceAllString(strings.ToLower(base), "-"), "-")
 	if base == "" || slices.Contains(reservedCueNames, base) {
 		base = "cue"
 	}
-	name := base
-	for n := 2; cueName(spec, name, -1) != nil; n++ {
-		name = base + "-" + strconv.Itoa(n)
+	room := maxLookName - len("-"+strconv.Itoa(maxCueNameTries))
+	if len(base) > room {
+		base = strings.Trim(base[:room], "-")
 	}
-	return name
+	for n := 1; n <= maxCueNameTries; n++ {
+		name := base
+		if n > 1 {
+			name = base + "-" + strconv.Itoa(n)
+		}
+		if cueName(spec, name, -1) == nil {
+			return name, nil
+		}
+	}
+	return "", &ErrorDetail{Code: "name_taken", Text: fmt.Sprintf("There are already %d cues called %s in this show.", maxCueNameTries, base),
+		Fix: "Give the cue a name of its own."}
 }
 
 // cloneShow is a copy of s that can be changed without changing s.
@@ -341,6 +359,10 @@ func showOpen(x *run, a any) (CommandReply, *ErrorDetail) {
 	if bad := u.drawDraft(d, &draftState{layer: st.layer}, st); bad != nil {
 		return CommandReply{}, bad
 	}
+	// The rehearsal loops as the show does, until the screen says
+	// otherwise (rehearse loop): what is drawn and what the clock says
+	// are the same from the start (WP19 review 1, R4).
+	d.loop.Store(st.spec.Loop)
 	s := x.s
 	x.h.Also(func() {
 		st.version = d.versions.Add(1)
@@ -388,7 +410,8 @@ func showSet(x *run, a any) (CommandReply, *ErrorDetail) {
 		spec.Length = durText(*c.Length)
 		said = append(said, "its length")
 	}
-	if c.Loop != nil && x.inOrder("show/loop") {
+	loop := c.Loop != nil && x.inOrder("show/loop")
+	if loop {
 		spec.Loop = *c.Loop
 		said = append(said, "what it does at its end")
 	}
@@ -419,6 +442,12 @@ func showSet(x *run, a any) (CommandReply, *ErrorDetail) {
 		return CommandReply{}, bad
 	}
 	x.commitDraft(d, next)
+	if loop {
+		// The rehearsal takes the show's new setting; rehearse can say
+		// otherwise again.
+		on := *c.Loop
+		x.h.Also(func() { d.loop.Store(on) })
+	}
 	return CommandReply{IDs: []string{}, Text: "Changed " + joinAnd(uniq(said))}, nil
 }
 
@@ -529,7 +558,10 @@ func showCueAdd(x *run, a any) (CommandReply, *ErrorDetail) {
 		if c.Look != "" {
 			base = c.Look
 		}
-		name = newCueName(spec, base)
+		var bad *ErrorDetail
+		if name, bad = newCueName(spec, base); bad != nil {
+			return CommandReply{}, bad
+		}
 	} else if bad := cueName(spec, name, -1); bad != nil {
 		return CommandReply{}, bad
 	}
