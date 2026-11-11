@@ -52,6 +52,7 @@ var fieldPolicy = map[string]string{
 }
 
 func TestEveryFieldIsClassified(t *testing.T) {
+	t.Parallel()
 	typ := reflect.TypeFor[Manager]()
 	for i := range typ.NumField() {
 		if _, ok := fieldPolicy[typ.Field(i).Name]; !ok {
@@ -252,6 +253,7 @@ func (f *fixture) audit() []string {
 // the whole session; a stale cache, or a view that is not the app's, is
 // found by the audit.
 func TestTheAuditSeesEveryRetainedField(t *testing.T) {
+	t.Parallel()
 	setup := func() *fixture {
 		f := newFixture(t, exampleDir+"/data", nil)
 		f.m.SetClock(f.clock.Now)
@@ -365,6 +367,7 @@ type auditCall struct {
 // cases do not), and every call is made at least once, refused at its
 // first check.
 func TestTheWholeSessionAroundEveryCall(t *testing.T) {
+	t.Parallel()
 	sw := Target{Kind: KindAnchor, Run: "shed-eave", Node: "shed-sw"}
 	end := Target{Kind: KindEnd, Run: "shed-eave", End: EndLast}
 	calls := []auditCall{
@@ -807,6 +810,7 @@ func diff(a, b string) string {
 // what restore puts back. The audit's calls never skip twice before a
 // refusal, so this is where an alias of the walk's maps shows.
 func TestARestoreUndoesChangesMadeInPlace(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, exampleDir+"/data", nil)
 	f.m.SetClock(f.clock.Now)
 	op := f.m.As(screenA)

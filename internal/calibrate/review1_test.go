@@ -35,6 +35,7 @@ var errLate = errors.New("late")
 // point, ruler and all, through the whole walk; after the last it lights
 // nothing and says so.
 func TestConfirmingMovesTheWalkOn(t *testing.T) {
+	t.Parallel()
 	f := newLarge(t)
 	op := f.m.As(screenA)
 	st := f.ok(op.Start(nil))
@@ -76,6 +77,7 @@ func TestConfirmingMovesTheWalkOn(t *testing.T) {
 // it is refused with what to measure instead. Checked against the named
 // points' own positions, not against the code's correction.
 func TestALengthBetweenTheLightsIsConvertedOnlyInLine(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, exampleDir+"/data", func(dir string) {
 		p := filepath.Join(dir, config.LayoutFileName)
 		b, _ := os.ReadFile(p)
@@ -158,6 +160,7 @@ func TestALengthBetweenTheLightsIsConvertedOnlyInLine(t *testing.T) {
 // started the same end with its controller-wide reach, a screen's nudge
 // stops at the config's last light.
 func TestTheUIsEndBoundsHoldAfterTheOldAPI(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, exampleDir+"/data", nil)
 	end := Target{Kind: KindEnd, Run: "shed-eave", End: EndLast}
 	f.ok(f.m.Start(&end))
@@ -179,6 +182,7 @@ func TestTheUIsEndBoundsHoldAfterTheOldAPI(t *testing.T) {
 // Practice saves nothing: a pass's last corner, a light out, the config's
 // figure again and Undo of a saved step leave the file as it was.
 func TestPracticeSavesNothing(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, exampleDir+"/data", nil)
 	f.ok(f.m.Start(&eaveMid))
 	f.ok(f.m.Confirm(ConfirmOptions{})) // a real step, saved by the old API
@@ -217,6 +221,7 @@ func TestPracticeSavesNothing(t *testing.T) {
 // out or still lighting; a screen's Stop still turns them off, and a
 // screen may aim elsewhere. Undo from a screen never brings one back.
 func TestAScreenNeverResumesTheOldAPIsControllerTargets(t *testing.T) {
+	t.Parallel()
 	for _, legacy := range []Target{
 		{Kind: KindBands, Controller: "shed"},
 		{Kind: KindDead, Controller: "shed", Indices: []int{10, 30}},
@@ -323,6 +328,7 @@ func (f *fixture) publicState() string {
 // other case here reaches, chosen by coverage from every call in every
 // state, which reached nothing they do not.
 func TestOnlyAChangeOfStateRenewsTheLease(t *testing.T) {
+	t.Parallel()
 	type call struct {
 		name string
 		do   func(f *fixture, op Op) (State, error)
@@ -642,6 +648,7 @@ func (f *fixture) dump() string {
 // the reload, the expiry stays, and a confirm saves the new light, not
 // the superseded one. The same with the reload during the call.
 func TestANoOpNeverUndoesAReload(t *testing.T) {
+	t.Parallel()
 	sw := Target{Kind: KindAnchor, Run: "shed-eave", Node: "shed-sw"}
 	noops := map[string]func(op Op) (State, error){
 		"side 0":                 func(op Op) (State, error) { return op.SetSide(0) },
