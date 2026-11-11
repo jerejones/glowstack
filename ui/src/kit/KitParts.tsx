@@ -59,3 +59,15 @@ export function Section({ id, title, intro, children }: { id: string; title: str
     </section>
   );
 }
+
+/**
+ * heard wraps every handler this page gives a control: the consumer's own
+ * callback. It dispatches 'kit-heard' before calling it, so the kit's
+ * tests observe what reached the consumer, outside the kit's guard.
+ */
+export function heard<A extends unknown[]>(fn: ((...a: A) => void) | undefined) {
+  return (...a: A) => {
+    document.dispatchEvent(new Event('kit-heard'));
+    fn?.(...a);
+  };
+}

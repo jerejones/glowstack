@@ -56,11 +56,11 @@ export interface PaletteListProps extends Gated {
 }
 
 export function PaletteList({ label, palettes, value, favorites, onChange, onFavorite, demo, ...gate }: PaletteListProps) {
-  const { isDisabled, reason, report } = useGated(gate);
+  const { isDisabled, reason, report, guard } = useGated(gate);
   const list = ordered(palettes, favorites);
   const chosen = list.find((p) => isPalette(p, value))?.id ?? '';
   return (
-    <Reasoned reason={reason} disabled={isDisabled} block>
+    <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
       {(describedBy) => (
         <div className={styles.grid} style={vars({ '--n': list.length })}>
           <ToggleButtonGroup
@@ -91,7 +91,7 @@ export function PaletteList({ label, palettes, value, favorites, onChange, onFav
           </ToggleButtonGroup>
           <div className={styles.stars}>
             {list.map((p) => (
-              <span key={p.id} className={cx(styles.star, p.id === chosen && styles.onChosen)}>
+              <span key={p.id} className={cx(styles.star, p.id === chosen && styles.onChosen)} data-stays-live>
                 <IconButton
                   icon="star"
                   label={`Favorite: ${p.name}`}

@@ -86,12 +86,12 @@ test('the catalog: every setting of every pattern and every look has one control
     const seen = watch(page);
     try {
       await page.goto(`${gs.url}/v2/kit`);
-      const gen = page.getByTestId('generated');
+      const gen = page.locator('[data-generated]');
       await gen.waitFor();
       for (const p of site.patterns) {
         await gen.getByRole('button', { name: /^Pattern/ }).click();
         await page.locator('dialog[open]').getByRole('radio', { name: p.name, exact: true }).click();
-        await page.waitForSelector(`[data-testid="generated"][data-pattern="${p.id}"]`);
+        await page.waitForSelector(`[data-generated][data-pattern="${p.id}"]`);
         const keys = await gen.locator('[data-setting]').evaluateAll((els) => els.map((e) => [e.getAttribute('data-setting'), !!e.querySelector('button, input, [role="slider"]')]));
         const want = sections(p.name, p.settings ?? [], common).flatMap((s) => s.rows.map((r) => r.key));
         assert.deepEqual(keys.map((k) => k[0]).sort(), [...want].sort(), p.id);
@@ -378,12 +378,16 @@ test('one undo takes back the whole settings visit, across More settings and the
     assert.deepEqual([p.color, p.brightness], ['#ff0000', 0.5]);
     // A new visit is a new step: leave, come back, change, undo: only that.
     await page.goto(`${gs.url}/v2/`);
+    const sent = changes(page);
     await page.goto(`${gs.url}/v2/look/${id}/more`);
     await page.getByRole('slider', { name: 'Brightness' }).focus();
     await page.keyboard.press('ArrowLeft');
     await until(async () => (await layer(id)).params.brightness === 0.49, 'brightness 49%');
-    assert.equal((await page.evaluate(() => window.glowstack.send('undo', {}))).kind, 'done');
-    await until(async () => (await layer(id)).params.brightness === 0.5, 'back to 50%');
+    await page.waitForTimeout(300);
+    assert.equal(sent.length, 1, 'one key, one change: its end is the same value and is not sent again (it could land after an undo)');
+    const second = await page.evaluate(() => window.glowstack.send('undo', {}));
+    assert.equal(second.kind, 'done', JSON.stringify(second));
+    await until(async () => (await layer(id)).params.brightness === 0.5, `back to 50% (undo said ${JSON.stringify(second)})`);
   } finally {
     await page.close();
   }

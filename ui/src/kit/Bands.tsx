@@ -38,7 +38,7 @@ import { Stepper } from './Settings.tsx';
 import { add, move, moveEdge, moveTo, MOST_BANDS, remove, setWidth, total, WORDS, type Band } from './bands.ts';
 import { colorWords, onScreen, parseLed, type RGB } from './ledColor.ts';
 import { lights as lightsWords, line, meters, feet } from './units.ts';
-import { defined, demoAttrs, Reasoned, useGated, type Demo, type Gated } from './control.tsx';
+import { defined, demoAttrs, Guarded, Reasoned, useGated, type Demo, type Gated } from './control.tsx';
 import { cssColor } from '../styles/color.ts';
 import { vars } from '../styles/vars.ts';
 import styles from './Bands.module.css';
@@ -80,7 +80,7 @@ interface StripProps extends Gated {
 }
 
 export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, onChange, demo, ...gate }: StripProps) {
-  const { isDisabled, reason, report } = useGated(gate);
+  const { isDisabled, reason, report, guard } = useGated(gate);
   const box = useRef<HTMLDivElement | null>(null);
   const n = bands.length;
   const sum = widths ? total(bands) : n;
@@ -173,9 +173,12 @@ export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, onC
     report(onChange)(moveEdge(bands, chosen, side, delta), chosen, true);
   };
 
-  const cb = c !== null ? bands[c] : undefined;
+  // The handles stay in the page while the strip is disabled (last known), unseen and out of reach,
+  // so the strip's values do not come and go with the link (F6.11's walks read them).
+  const h = chosen !== null && chosen < n ? chosen : null;
+  const cb = h !== null ? bands[h] : undefined;
   return (
-    <Reasoned reason={reason} disabled={isDisabled} block>
+    <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
       {(describedBy) => (
         <div ref={box} className={cx(styles.strip, isDisabled && styles.off)} {...demoAttrs(demo)}>
           <div
@@ -192,26 +195,27 @@ export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, onC
               return <span key={i} className={cx(styles.band, !rgb && styles.dark, i === c && styles.chosen)} style={vars({ '--grow': w(b), ...(rgb ? { '--c': cssColor(...rgb) } : {}) })} data-band={i} />;
             })}
           </div>
-          {c !== null &&
+          {h !== null &&
             cb &&
             widths &&
             n > 1 &&
             (['left', 'right'] as const).map((side) => {
-              const at = side === 'left' ? (starts[c] as number) : (starts[c] as number) + cb.width / sum;
+              const at = side === 'left' ? (starts[h] as number) : (starts[h] as number) + cb.width / sum;
               // Its box reaches away from the band, unless that would leave the strip.
-              const outward = side === 'left' ? c !== 0 : c !== n - 1;
+              const outward = side === 'left' ? h !== 0 : h !== n - 1;
               const reach = side === 'left' ? (outward ? 'before' : 'after') : outward ? 'after' : 'before';
-              const neighbor = bands[side === 'left' ? (c - 1 + n) % n : (c + 1) % n] as Band;
+              const neighbor = bands[side === 'left' ? (h - 1 + n) % n : (h + 1) % n] as Band;
               const d = side === 'left' ? left : right;
               return (
                 <span
                   key={side}
                   ref={d.ref}
                   role="slider"
-                  tabIndex={0}
-                  className={cx(styles.handle, styles[reach])}
+                  tabIndex={isDisabled ? -1 : 0}
+                  className={cx(styles.handle, styles[reach], isDisabled && styles.away)}
+                  {...(isDisabled ? { 'aria-hidden': true, 'aria-disabled': true } : {})}
                   style={vars({ '--at': at })}
-                  aria-label={`${side === 'left' ? 'Left' : 'Right'} edge of band ${c + 1}`}
+                  aria-label={`${side === 'left' ? 'Left' : 'Right'} edge of band ${h + 1}`}
                   aria-valuemin={1}
                   aria-valuemax={cb.width + neighbor.width - 1}
                   aria-valuenow={cb.width}
@@ -247,7 +251,7 @@ interface RowsProps extends Gated {
 
 /** The list in words, left to right: one row per band, one open. */
 export function BandRows({ bands, open, widths = true, perMeter, onOpen, onChange, onRecolor, ...gate }: RowsProps) {
-  const { report } = useGated(gate);
+  const { report, guard } = useGated(gate);
   const n = bands.length;
   const noun = widths ? 'band' : 'color';
   const rows = useRef<(HTMLDivElement | null)[]>([]);
@@ -264,6 +268,7 @@ export function BandRows({ bands, open, widths = true, perMeter, onOpen, onChang
     rows.current[open]?.scrollIntoView?.({ block: 'nearest', behavior: still ? 'auto' : 'smooth' });
   }, [open]);
   return (
+    <Guarded guard={guard}>
     <div className={styles.rows}>
       <h3 className={cx(text.cap, styles.count)}>
         {n} {n === 1 ? noun : `${noun}s`}, left to right
@@ -274,7 +279,7 @@ export function BandRows({ bands, open, widths = true, perMeter, onOpen, onChang
         const sub = isOpen ? `${widths ? 'Band' : 'Color'} ${i + 1} of ${n}` : widths ? line(b.width / perMeter, perMeter, 'lights') : undefined;
         return (
           <div key={i} ref={(el) => void (rows.current[i] = el)} className={cx(styles.row, isOpen && styles.open)}>
-            <AriaButton className={cx(styles.head)} aria-expanded={isOpen} onPress={() => onOpen?.(isOpen ? null : i)}>
+            <AriaButton className={cx(styles.head)} data-stays-live aria-expanded={isOpen} onPress={() => onOpen?.(isOpen ? null : i)}>
               <ColorDot color={b.color} />
               <span className={styles.words}>
                 <span className={cx(text.h, styles.name)}>{name}</span>
@@ -336,6 +341,7 @@ export function BandRows({ bands, open, widths = true, perMeter, onOpen, onChang
         {widths ? 'Add a band' : 'Add a color'}
       </AddRow>
     </div>
+    </Guarded>
   );
 }
 

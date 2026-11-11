@@ -40,23 +40,12 @@ import { lights as lightsWords, spokenSpeed, type Unit } from './units.ts';
 import type { Demo } from './control.tsx';
 import { Specimen } from '../styles/Specimen.tsx';
 import { Heading } from '../app/Screens.tsx';
-import { Section, States } from './KitParts.tsx';
+import { heard, Section, States } from './KitParts.tsx';
 import { ColorKinds, BandKinds, OtherKinds, SeeThroughKinds, GeneratedSettings } from './KitSettings.tsx';
 import s from './KitPage.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 
-/**
- * heard wraps every handler this page gives a control: the consumer's own
- * callback. It dispatches 'kit-heard' before calling it, so the kit's
- * tests observe what reached the consumer, outside the kit's guard.
- */
-function heard<A extends unknown[]>(fn: ((...a: A) => void) | undefined) {
-  return (...a: A) => {
-    document.dispatchEvent(new Event('kit-heard'));
-    fn?.(...a);
-  };
-}
 
 function Buttons() {
   const [count, setCount] = useState(0);

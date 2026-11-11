@@ -48,7 +48,7 @@ export function angleAt(dx: number, dy: number): number {
 const TICKS = Array.from({ length: 12 }, (_, i) => i * 30);
 
 export function Dial({ label, value, onChange, onChangeEnd, zero, demo, ...gate }: DialProps) {
-  const { isDisabled, reason, why, report } = useGated(gate);
+  const { isDisabled, reason, why, report, guard } = useGated(gate);
   const [typing, setTyping] = useState(false);
   const [dragging, setDragging] = useState(false);
   const face = useRef<HTMLDivElement>(null);
@@ -120,7 +120,7 @@ export function Dial({ label, value, onChange, onChangeEnd, zero, demo, ...gate 
 
   const rad = (deg * Math.PI) / 180;
   return (
-    <Reasoned reason={reason} disabled={isDisabled}>
+    <Reasoned reason={reason} disabled={isDisabled} guard={guard}>
       {(describedBy) => (
         <div className={cx(styles.field, isDisabled && styles.off)}>
           <div

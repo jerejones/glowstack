@@ -61,7 +61,7 @@ const wrap = (h: number) => ((h % 360) + 360) % 360;
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 
 export function Wheel({ value, onChange, onChangeEnd, size = 264, demo, ...gate }: WheelProps) {
-  const { isDisabled, reason, report } = useGated(gate);
+  const { isDisabled, reason, report, guard } = useGated(gate);
   const canvas = useRef<HTMLCanvasElement>(null);
   const disc = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -169,7 +169,7 @@ export function Wheel({ value, onChange, onChangeEnd, size = 264, demo, ...gate 
   const tx = Math.sin(rad) * value.sat;
   const ty = -Math.cos(rad) * value.sat;
   return (
-    <Reasoned reason={reason} disabled={isDisabled}>
+    <Reasoned reason={reason} disabled={isDisabled} guard={guard}>
       {(describedBy) => (
         <div
           ref={(node) => {

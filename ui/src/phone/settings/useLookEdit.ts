@@ -61,6 +61,8 @@ export function useLookEdit(id: string): LookEdit {
   const [pending, setPending] = useState<Record<string, Pending>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const senders = useRef(new Map<string, Paced<Values>>());
+  // The last value given to each sender, to know an end that repeats it.
+  const given = useRef(new Map<string, string>());
 
   useEffect(() => {
     const all = senders.current;
@@ -110,7 +112,17 @@ export function useLookEdit(id: string): LookEdit {
       send = paced(one);
       senders.current.set(key, send);
     }
-    // The end of a gesture goes at once, in place of any value held back (paced.ts).
+    // The end of a gesture goes at once, in place of any value held back
+    // (paced.ts). An end that repeats the value just given (a key's step,
+    // then its change event; a tap) is not sent again: a second copy could
+    // land after an undo and put the value back. If that value is still
+    // held, it goes now.
+    const json = JSON.stringify(values);
+    if (end && given.current.get(key) === json) {
+      send.flush();
+      return;
+    }
+    given.current.set(key, json);
     send(values, end);
   };
 

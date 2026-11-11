@@ -144,7 +144,11 @@
   outline-offset: calc(var(--focus-offset) * -1);
 }
 
-/* Disabled or last known: no color, no frame, no handles. */
+/* Disabled or last known: no color, no frame, no handles (they stay in the page, unseen and out of reach). */
+.away {
+  visibility: hidden;
+}
+
 .off .band {
   --c: var(--off-dot);
   box-shadow: none;
