@@ -919,14 +919,36 @@ Numbered by slice, so slices built side by side never collide.
       clean. On the GPU every page is measured in a browser of its own.
       Rows: `midAnimation`, `midTransition`, `repainted`, `layeredOver`,
       `cleanGallery`.
-  19. Text wholly clipped away by an ancestor's overflow (a chip scrolled
-      out of its row) is not on screen, and is treated exactly as text
-      scrolled out of the window: not measured, not a finding, and not
-      counted as a passed reading. Text partly inside the clip is
-      measured on the part that shows. An absolutely positioned box
-      escapes the clips inside its containing block, and a fixed one
-      escapes them all, as the browser draws them. Rows:
-      `scrollerHidden`, `scrollerShown`, `scrollerHalf`, `scrollerFine`.
+  19. Text none of whose words is painted is not on screen, and is
+      treated exactly as text scrolled out of the window: not measured,
+      not a finding, and not counted as a passed reading. A fragment of
+      its words (one of its text's client rects) is not painted only
+      when it is wholly outside the window, or when an ancestor that
+      really clips (its computed overflow on that axis is not visible)
+      leaves none of it inside the clip: the
+      padding box, grown by overflow-clip-margin where the overflow is
+      clip, placed through the transforms from the box the browser
+      reports. A clip that cannot be placed as a rectangle (under a
+      rotation, a skew, a flip or a 3-D transform) is not applied, so a
+      doubt keeps text measured. Inline and table-part boxes, the root,
+      and a body whose overflow goes to the window do not clip; an
+      absolutely positioned box escapes the clips inside its containing
+      block, and a fixed one escapes them all. Text partly painted is
+      measured on the part that shows. Anything else over or near the
+      words (a fixed strip one pixel across) changes nothing here. The
+      two copies of this test, for what is counted and for the pixels
+      read, are the same code (`ui/e2e/sweep/shown.test.mjs`). Each way
+      it is planted has a low-contrast row and a fine one: past a box
+      that does not clip, in a clipping box scaled twice, inside a grown
+      clip, crossed by a fixed strip, partly inside a scroller (all
+      measured), and wholly clipped by a scroller, a scaled box and a
+      grown clip (skipped). The text's own box is not one of its clips:
+      the visually-hidden label's one-pixel box would leave a pixel that
+      shows nothing (Tonight's sweep). Rows: `scrollerHidden`, `scrollerShown`,
+      `scrollerHalf`, `scrollerFine`, `paintedVisibleLow`,
+      `paintedVisibleFine`, `paintedScaledLow`, `paintedScaledFine`,
+      `paintedMarginLow`, `paintedMarginFine`, `overlappedLow`,
+      `overlappedFine`, `unpaintedScaled`, `unpaintedMargin`.
 
   Not in the table, so not guaranteed: a text color the browser gives in
   a form nothing here reads is reported as such (no color has been found
@@ -2528,14 +2550,18 @@ Numbered by slice, so slices built side by side never collide.
   until its answer is settled (P3b.3).
 - **P3b.3. One rule: what is shown at the press is what the command does,
   and the screen says on only what the house confirmed** (WP3 reviews 1
-  to 3; the build's decision 19).
+  to 4; the build's decision 19).
   - *Bound on the server.* `tryon.put_on` names the try-on's version on
     screen (`expect`, read from `mine.tryon.version` at the press);
     `undo` names the step its words describe (`step`, from
     `mine.undo_step`), the confirmation the same step. The server does
     exactly that or refuses with `changed` and changes nothing; the screen
-    then says "That changed. Here is what it is now." with the current
-    state, and the person presses again. "Try again" after no answer sends
+    then says "That changed." at once, and "That changed. Here is what it
+    is now." only once the state that carries the change has arrived (the
+    try-on's version, or the undo step, is no longer the one pressed),
+    never over what was pressed; the person presses again. An Undo whose
+    answer is lost says to check what is on, not that its label is what
+    it would take back now. "Try again" after no answer sends
     the same id with the same `expect`. Whatever happens between the press
     and the answer (an edit whose answer was lost and lands late, a start
     still on its way, Back and another look, a link, another command, a
@@ -2543,7 +2569,19 @@ Numbered by slice, so slices built side by side never collide.
     the screen did not show.
   - *The raise* carries its whole meaning: the zones at 0% and the levels
     its button names, read at the press, sent as `dimmer.set` in one undo
-    group (`phone/lock.ts`), so it needs no version.
+    group (`phone/lock.ts`), so it needs no version. Its words say what
+    it sets: "Raise Porch to 80%" for one dimmer; for more, "Raise 3
+    dimmers", with each dimmer and its level on a line of its own under
+    the button (and in the button's accessible name). The line above it
+    says which dimmers are at 0% (two named, more counted) and which other
+    looks are on them, from the try-on's `also` ("Also on Porch: Hearth
+    glow and Quiet blue on Shed."): where they are, never that they will
+    be lit (decision 20). After the raise, what is lit is what the house
+    measures. The words, then the button, then the list stack in one
+    column, so at 320 px and 130% text with every dimmer at 0% nothing
+    goes sideways and the button never covers its words (WP3 review 5,
+    R5.1; `tryon.test.mjs` checks it against the visible width, and the
+    sweep's dark pass sweeps a try-on on the whole house).
   - *Settled answers* (`api/settle.ts`). The screen acts on an answer
     only once it is settled: "done" means the store holds the state at the
     reply's version (or a new boot's first state). Tonight is entered on
@@ -2554,8 +2592,11 @@ Numbered by slice, so slices built side by side never collide.
     with a refusal or "couldn't confirm" said at that part
     (`phone/edits.ts`). Put on waits while a change is unanswered, so the
     sentence it names is not one the person is still changing. From the
-    press of Put on until its answer the sentence holds still (one line
-    under it says why). Nothing else is locked: the locks built for
+    press of Put on until its answer the sentence holds still: it shows
+    the try-on as it was pressed (`phone/putting.ts`, `useShownTryOn`),
+    whatever state arrives meanwhile, and the new state shows with the
+    answer (one line under it says why). The list of places, the time
+    sheet and the cool bar read the same. Nothing else is locked: the locks built for
     reviews 1 and 2 are gone, since the server's check makes them
     unnecessary. The Put-on state lives in `phone/putting.ts`, so Back
     does not drop it; the cool bar says "Putting on…" or "Checking…".
@@ -2568,8 +2609,10 @@ Numbered by slice, so slices built side by side never collide.
     review 3's three reproductions (a first start landing after Put on is
     pressed for a second; an edit whose answer is lost landing after Put
     on is pressed; Undo with a lost answer and a stale label, and Undo
-    pending while another look is put on); the raise against the place
-    changed meanwhile. Each checks the command named what was on screen,
+    pending while another look is put on); review 4's two (a state
+    arriving while Put on is unanswered leaves the sentence as pressed; a
+    `changed` refusal ahead of its state says only "That changed."); the
+    raise against the place changed meanwhile. Each checks the command named what was on screen,
     and that the house holds exactly that or nothing new, read from the
     server.
 

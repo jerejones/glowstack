@@ -1682,6 +1682,40 @@ type WhyFix struct {
 	Version string `json:"version,omitempty"`
 }
 
+// Light is GET /api/ui/v1/lights/{pixel}: one light, by its global id, for
+// the sheet that press and hold on the house opens (and the list's "Light"
+// field). Everything here is the site's and changes only on a reload; what
+// shows on the light is read from the house topic by its id.
+type Light struct {
+	// Gen is the site generation the ids are in.
+	Gen   uint64 `json:"gen"`
+	Pixel int    `json:"pixel"`
+	// Strip is the strip's index in the site document, or -1 for a light
+	// on no strip; StripID names it. Number is the light's place along the
+	// strip in its own direction, from 1 to Of.
+	Strip   int    `json:"strip"`
+	StripID string `json:"strip_id"`
+	Number  int    `json:"number"`
+	Of      int    `json:"of"`
+	// Place is the smallest named place that holds the light (a place made
+	// of part of a strip included), "" when none but Everything does.
+	Place string `json:"place"`
+	Zone  string `json:"zone"`
+	// Controller is the controller's id, Output WLED's number of the output
+	// it is on (0 when the config names none), Index its index on the
+	// controller.
+	Controller string `json:"controller"`
+	Output     int    `json:"output"`
+	Index      int    `json:"index"`
+	// OutputLight is the light's place on its output, from 1 at the
+	// output's start (0 when the config names no output).
+	OutputLight int `json:"output_light"`
+	// Position is how its place in space is known: "measured" between two
+	// measured points (or at one), "estimated" from the drawing, "none".
+	Position string `json:"position" ts:"'measured' | 'estimated' | 'none'"`
+	Dead     bool   `json:"dead"`
+}
+
 // CalibrationTopic is the calibration topic (slice E6), under the name
 // "calibration" in a state message's topics (it is not a field of Topics
 // until a screen of the front end watches it): the one
@@ -1762,38 +1796,4 @@ type CalPhoto struct {
 	Zone   string   `json:"zone,omitempty"`
 	Bright *float64 `json:"bright,omitempty"`
 	Off    bool     `json:"off,omitempty"`
-}
-
-// Light is GET /api/ui/v1/lights/{pixel}: one light, by its global id, for
-// the sheet that press and hold on the house opens (and the list's "Light"
-// field). Everything here is the site's and changes only on a reload; what
-// shows on the light is read from the house topic by its id.
-type Light struct {
-	// Gen is the site generation the ids are in.
-	Gen   uint64 `json:"gen"`
-	Pixel int    `json:"pixel"`
-	// Strip is the strip's index in the site document, or -1 for a light
-	// on no strip; StripID names it. Number is the light's place along the
-	// strip in its own direction, from 1 to Of.
-	Strip   int    `json:"strip"`
-	StripID string `json:"strip_id"`
-	Number  int    `json:"number"`
-	Of      int    `json:"of"`
-	// Place is the smallest named place that holds the light (a place made
-	// of part of a strip included), "" when none but Everything does.
-	Place string `json:"place"`
-	Zone  string `json:"zone"`
-	// Controller is the controller's id, Output WLED's number of the output
-	// it is on (0 when the config names none), Index its index on the
-	// controller.
-	Controller string `json:"controller"`
-	Output     int    `json:"output"`
-	Index      int    `json:"index"`
-	// OutputLight is the light's place on its output, from 1 at the
-	// output's start (0 when the config names no output).
-	OutputLight int `json:"output_light"`
-	// Position is how its place in space is known: "measured" between two
-	// measured points (or at one), "estimated" from the drawing, "none".
-	Position string `json:"position" ts:"'measured' | 'estimated' | 'none'"`
-	Dead     bool   `json:"dead"`
 }

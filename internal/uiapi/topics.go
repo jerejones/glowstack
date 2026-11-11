@@ -232,7 +232,6 @@ func (u *ui) lookFacts(v app.View, site *Site, l stack.Layer) facts {
 	f := facts{pattern: l.Effect, brightness: 1, values: l.Params,
 		where: Where{Targets: ref(l.Areas()), Except: ref(l.Except), Spans: [][2]int32{}, Name: u.app.PlaceName(l)}}
 	if pix, err := v.Engine.Pixels(&l); err == nil {
-		f.pixels = pix
 		for _, r := range frames.Ranges(pix) {
 			f.where.Spans = append(f.where.Spans, [2]int32(r))
 		}

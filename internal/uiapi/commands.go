@@ -455,17 +455,6 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 			if hold := committing.Load(); hold != nil {
 				(*hold)(name)
 			}
-			// What the command keeps outside the house (a file in the data
-			// folder) is written inside the transaction, so a refusal at the
-			// commit puts it back (below) and a command never fails after it.
-			if x.write != nil {
-				back, werr := x.write()
-				if werr != nil {
-					said = &ErrorDetail{Code: "not_saved", Text: "That couldn't be saved (" + werr.Error() + "), so nothing changed."}
-					return errRefused
-				}
-				unwrite = back
-			}
 			prepare()
 			if x.write != nil {
 				// Last in the transaction: a file outside the house (a

@@ -160,8 +160,39 @@
   padding: var(--space-20) var(--space-16) 0;
 }
 
+/* The amber line (kit's warn notice colors): its words, the raise on its own row, then what it sets. */
 .dark {
-  display: block;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  padding: var(--space-12) var(--space-16);
+  border-radius: var(--radius-14);
+  background: var(--warn-bg);
+  min-width: 0;
+}
+
+.darkWords {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-12);
+  margin: 0;
+  color: var(--t1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.darkIcon {
+  flex: none;
+  margin-top: -1px;
+  color: var(--warn);
+}
+
+.raiseList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--t1);
+  overflow-wrap: anywhere;
 }
 
 .buttons {

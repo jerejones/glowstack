@@ -11,7 +11,8 @@
 // control: Put [look] on [place] for [time] at [brightness]. One line says
 // what it goes on top of and which part cannot light; when a dimmer at 0%
 // would hide it, an amber line just above the button says so, with the one
-// press that raises it (and what else that lights). "Hold to see what's
+// press that raises it: what it sets, and which other looks are on those
+// dimmers (decision 20: where they are, not what will light). "Hold to see what's
 // on now" shows the house's own frames while held.
 //
 // The rule of this screen: what the sentence shows is exactly what Put on
@@ -57,11 +58,12 @@ import { IconButton } from '../kit/IconButton.tsx';
 import { ContextLine, Notice } from '../kit/Notes.tsx';
 import { Menu } from '../kit/Overlays.tsx';
 import { Token } from '../kit/Settings.tsx';
-import { clock, WORDS } from '../words.ts';
+import { clock } from '../words.ts';
+import { WORDS } from './tryWords.ts';
 import { clearEdits, refuse, track, useEdits } from './edits.ts';
 import { changeTryOn, leave as leaveTryOn, lockedFor, raise, useLock } from './lock.ts';
-import { forget, putOn, usePutting } from './putting.ts';
-import { alsoLine, conditionLine, darkLine, overLine, raiseWords, TIMES, timeKey, timeWords, unlit } from './tryon.ts';
+import { forget, putOn, refusedText, usePutting, useShownTryOn } from './putting.ts';
+import { alsoLine, conditionLine, darkLine, overLine, raiseList, raiseWords, TIMES, timeKey, timeWords, unlit } from './tryon.ts';
 import { useSite } from './useSite.ts';
 import styles from './TryOn.module.css';
 import text from '../styles/type.module.css';
@@ -108,7 +110,7 @@ function useSeed(query: Record<string, string>): { error: string | null; startin
 
 /** The time sheet's rows (a sheet over the try-on, /try/time): three, the chosen one filled. Choosing closes it. */
 export function TimeRows() {
-  const look = useMine()?.tryon?.looks?.[0] ?? null;
+  const look = useShownTryOn()?.looks?.[0] ?? null;
   const lock = useLock();
   if (!look) return <p className={cx(text.b, styles.sheetBody)}>{WORDS.nothingTriedOn}</p>;
   return (
@@ -208,7 +210,8 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
   const put = usePutting();
   const edits = useEdits();
   const [held, setHeld] = useState(false);
-  const tryon = mine?.tryon ?? null;
+  // The sentence's try-on: the server's, or, from the press of Put on until its answer, the one pressed.
+  const tryon = useShownTryOn() ?? null;
   const look = tryon?.looks?.[0] ?? null;
   const sprite = useSprite(look ? (look.look ? { look: look.look } : { pattern: look.pattern }) : null);
   const bright = useBrightness(look);
@@ -358,7 +361,7 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
         )}
         {put.kind === 'refused' && (
           <Notice tone="bad" live>
-            {put.text}
+            {refusedText(put, mine?.tryon)}
           </Notice>
         )}
         {put.kind === 'restarted' && (
@@ -367,28 +370,36 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
           </Notice>
         )}
         <PartLine error={edits.error('leave')} />
+        {/* The amber line: why it won't show, then the raise on its own row, then (for more than one dimmer) what it sets, one per line. Nothing sits beside the words, so nothing covers them at any width. */}
         {dark.length > 0 && (
-          <div className={styles.dark}>
-            <Notice
+          <div className={styles.dark} data-dark>
+            <p className={cx(text.b, styles.darkWords)}>
+              <Icon name="dimmer" className={cx(styles.darkIcon)} />
+              <span>
+                {darkLine(dark)} {alsoLine(dark, tryon.also)}
+              </span>
+            </p>
+            <Button
               tone="warn"
-              icon="dimmer"
-              action={
-                <Button
-                  tone="warn"
-                  size="sm"
-                  busy={edits.busy('raise')}
-                  error={edits.error('raise')}
-                  changesLights
-                  disabled={edits.busy('raise') ? null : lock}
-                  reasonElsewhere
-                  onPress={() => raise(dark)}
-                >
-                  {raiseWords(dark)}
-                </Button>
-              }
+              size="sm"
+              block
+              busy={edits.busy('raise')}
+              error={edits.error('raise')}
+              changesLights
+              disabled={edits.busy('raise') ? null : lock}
+              reasonElsewhere
+              {...(raiseList(dark).length > 0 ? { label: `${raiseWords(dark)}: ${raiseList(dark).join(', ')}` } : {})}
+              onPress={() => raise(dark)}
             >
-              {darkLine(dark)} {alsoLine(tryon.also)}
-            </Notice>
+              {raiseWords(dark)}
+            </Button>
+            {raiseList(dark).length > 0 && (
+              <ul className={cx(text.m, styles.raiseList)} aria-hidden="true">
+                {raiseList(dark).map((l) => (
+                  <li key={l}>{l}</li>
+                ))}
+              </ul>
+            )}
           </div>
         )}
         <div className={styles.buttons}>
@@ -401,7 +412,7 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
               changesLights
               disabled={wait}
               reasonElsewhere
-              onPress={() => (put.kind === 'notOn' ? putOn(look.name, put.only, put.expect, put.id) : putOn(look.name, false, tryon.version))}
+              onPress={() => (put.kind === 'notOn' ? putOn(put.held, put.only, put.id) : putOn(tryon, false))}
             >
               {main.words}
             </Button>
@@ -412,7 +423,7 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
               { id: 'top', label: WORDS.putOnTop, says: WORDS.putOnTopSays },
               { id: 'only', label: WORDS.putOnOnly, says: WORDS.putOnOnlySays },
             ].map((a) => (main.busy ? { ...a, disabled: WORDS.waitForIt } : wait ? { ...a, disabled: wait } : link.kind !== 'open' ? { ...a, disabled: WORDS.reconnecting } : a))}
-            onAction={(id) => putOn(look.name, id === 'only', tryon.version)}
+            onAction={(id) => putOn(tryon, id === 'only')}
           />
         </div>
       </div>
