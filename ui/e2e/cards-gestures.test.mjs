@@ -17,7 +17,8 @@
 // recorded.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { VIEWPORTS, busy, chrome, playwright, socketSwitch, startGlowstack, topics } from './harness.mjs';
+import { execFileSync } from 'node:child_process';
+import { VIEWPORTS, busy, chrome, glowctlBin, playwright, socketSwitch, startGlowstack, topics } from './harness.mjs';
 
 const pw = playwright();
 const skip = pw ? false : 'PLAYWRIGHT is not set';
@@ -198,6 +199,37 @@ test('M2: a swipe begun live and interrupted by a lost link takes nothing off, r
     // A fresh swipe, begun live, still takes it off.
     await finger.drag(x0, y, 30, y);
     await until(async () => !looks().some((l) => l.id === look.id), 'a fresh live swipe takes it off');
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('M3: a dimmer drag cut short by a lost link shows the server\'s value once it is back, and other hands\' tags show again', { skip }, async () => {
+  const { ctx, page, link, sent, finger } = await phone();
+  const ctl = (...args) => execFileSync(glowctlBin(), ['--server', gs.url, ...args], { stdio: ['ignore', 'ignore', 'inherit'] });
+  try {
+    ctl('bri', 'porch', '1');
+    await page.getByRole('button', { name: /^Dimmers/ }).click();
+    await page.waitForURL(/\/dimmers$/);
+    const porch = page.getByRole('slider', { name: 'Porch dimmer' });
+    await porch.waitFor();
+    await porch.scrollIntoViewIfNeeded();
+    const b = await porch.boundingBox();
+    const y = b.y + b.height / 2;
+    // Down and dragging to about half, held there.
+    await finger.drag(b.x + b.width * 0.96, y, b.x + b.width * 0.5, y, 12, true);
+    await until(async () => Number(await porch.inputValue()) < 70, 'the thumb follows the drag');
+    await lose(page, link);
+    await finger.up(); // lifted while disabled
+    ctl('bri', 'porch', '0');
+    await restore(page, link);
+    await until(async () => (await porch.inputValue()) === '0', `the row shows the server's 0%, not the drag's ${await porch.inputValue()}`);
+    const row = page.locator('li[data-zone="porch"]');
+    assert.match(await row.innerText(), /\b0%/);
+    // Others' changes are tagged again: nothing holds tags back for a drag that ended.
+    ctl('bri', 'porch', '0.3');
+    await row.getByText(/Command line · just now/).waitFor({ timeout: 10_000 });
+    assert.ok(sent.every((c) => c.name === 'dimmer.set'), JSON.stringify(sent));
   } finally {
     await ctx.close();
   }

@@ -39,8 +39,14 @@ export interface LiveControl {
   end(value: number): void;
 }
 
-/** useLive keeps a dragged value; press sends one value in an undo group. */
-export function useLive(server: number, press: (value: number, group: string) => Pressed): LiveControl {
+/**
+ * useLive keeps a dragged value; press sends one value in an undo group.
+ * active is whether the control may change the lights now: when it stops
+ * being so mid-drag (the link lost), the drag is cut short (live.cancel):
+ * nothing more is sent, the server's value shows at once, and other hands'
+ * tags are no longer held back for it (WP4 review 1, M3).
+ */
+export function useLive(server: number, press: (value: number, group: string) => Pressed, active: boolean): LiveControl {
   const [, tick] = useReducer((n: number) => n + 1, 0);
   const pressRef = useMemo(() => ({ current: press }), []);
   pressRef.current = press;
@@ -55,6 +61,11 @@ export function useLive(server: number, press: (value: number, group: string) =>
     [],
   );
   useEffect(() => store.subscribe(() => live.check()), [live]);
+  useEffect(() => {
+    if (active || !live.dragging()) return;
+    hold(-1);
+    live.cancel();
+  }, [active, live]);
   useEffect(
     () => () => {
       if (live.dragging()) hold(-1);

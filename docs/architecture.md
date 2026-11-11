@@ -2357,7 +2357,11 @@ Numbered by slice, so slices built side by side never collide.
   holds the last change sent; at most one change is in flight, the
   newest waiting (plan 3.2, "Order"), each pressed at its own moment. One
   drag is one undo group; a key's step is its own. A refusal or no answer
-  drops the local value at once and says why under the control. The
+  drops the local value at once and says why under the control. A drag
+  cut short (the control stops being live mid-drag: the link lost) ends
+  at once: nothing more is sent, a value waiting behind one in flight is
+  dropped, the server's value shows, and other hands' tags are no longer
+  held back for it (`live.cancel`; WP4 review 1, M3). The
   delivered figure is not shown as a number: the bolt says the power
   limit holds the look back, and its spoken value adds what the house
   shows, a sample up to half a second old.

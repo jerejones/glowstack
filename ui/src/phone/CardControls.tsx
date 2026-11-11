@@ -28,6 +28,7 @@ import { navigate } from '../app/router.ts';
 import { pathTo } from '../app/routes.ts';
 import { useSprite } from '../app/Thumb.tsx';
 import { useLive } from '../app/useLive.ts';
+import { useLights } from '../app/LightsGate.tsx';
 import { restColors, type ThumbOf } from '../api/thumbs.ts';
 import { BrightnessStrip } from '../kit/BrightnessStrip.tsx';
 import { ConfirmDialog, Menu, type MenuAction } from '../kit/Overlays.tsx';
@@ -58,7 +59,8 @@ export function CardStrip({ look, of }: { look: HouseLook; of: ThumbOf | null })
   const power = useTopic('power');
   const sprite = useSprite(of);
   const mine = power?.looks?.find((p) => p.id === look.id);
-  const live = useLive(Math.round(look.brightness * 100), (v, group) => press('look.change', { look: look.id, settings: { brightness: v / 100 } }, { group }));
+  const lights = useLights();
+  const live = useLive(Math.round(look.brightness * 100), (v, group) => press('look.change', { look: look.id, settings: { brightness: v / 100 } }, { group }), lights.live);
   return (
     <div className={cx(styles.stripRow)}>
       <BrightnessStrip
