@@ -76,7 +76,8 @@ composites:
       - { name: base, effect: gradient, params: { palette: meadow, span: 4 m, speed: 0.05 m/s } }
       - { name: sparks, effect: sparkle, blend: over, params: { density: 6 /m/s, color: "#e0ff60" } }
 
-# Each act is a show, and the whole show plays its acts as cues.
+# The night market's acts are shows, which it plays as cues; the
+# almanac's acts are spans of its own cues.
 shows:
   - id: night-market-act-1
     name: "Night market, act 1: Lanterns up"
@@ -101,6 +102,10 @@ shows:
   - id: night-market
     name: "Night market"
     length: 120 s
+    acts:
+      - { name: "Lanterns up", at: 0 s, for: 40 s }
+      - { name: "The stalls open", at: 40 s, for: 40 s }
+      - { name: "Closing bells", at: 80 s, for: 40 s }
     cues:
       - { name: act-1, effect: night-market-act-1, at: 0 s, for: 40 s }
       - { name: act-2, effect: night-market-act-2, at: 40 s, for: 40 s }
@@ -108,6 +113,37 @@ shows:
   - id: almanac
     name: "Almanac"
     length: 360 s
+    acts:
+      - { name: "Frost 1", at: 0 s, for: 12 s }
+      - { name: "Frost 2", at: 12 s, for: 12 s }
+      - { name: "Frost 3", at: 24 s, for: 12 s }
+      - { name: "Frost 4", at: 36 s, for: 12 s }
+      - { name: "Frost 5", at: 48 s, for: 12 s }
+      - { name: "Thaw 1", at: 60 s, for: 12 s }
+      - { name: "Thaw 2", at: 72 s, for: 12 s }
+      - { name: "Thaw 3", at: 84 s, for: 12 s }
+      - { name: "Thaw 4", at: 96 s, for: 12 s }
+      - { name: "Thaw 5", at: 108 s, for: 12 s }
+      - { name: "Rain 1", at: 120 s, for: 12 s }
+      - { name: "Rain 2", at: 132 s, for: 12 s }
+      - { name: "Rain 3", at: 144 s, for: 12 s }
+      - { name: "Rain 4", at: 156 s, for: 12 s }
+      - { name: "Rain 5", at: 168 s, for: 12 s }
+      - { name: "Bloom 1", at: 180 s, for: 12 s }
+      - { name: "Bloom 2", at: 192 s, for: 12 s }
+      - { name: "Bloom 3", at: 204 s, for: 12 s }
+      - { name: "Bloom 4", at: 216 s, for: 12 s }
+      - { name: "Bloom 5", at: 228 s, for: 12 s }
+      - { name: "Midsummer 1", at: 240 s, for: 12 s }
+      - { name: "Midsummer 2", at: 252 s, for: 12 s }
+      - { name: "Midsummer 3", at: 264 s, for: 12 s }
+      - { name: "Midsummer 4", at: 276 s, for: 12 s }
+      - { name: "Midsummer 5", at: 288 s, for: 12 s }
+      - { name: "Leaf fall 1", at: 300 s, for: 12 s }
+      - { name: "Leaf fall 2", at: 312 s, for: 12 s }
+      - { name: "Leaf fall 3", at: 324 s, for: 12 s }
+      - { name: "Leaf fall 4", at: 336 s, for: 12 s }
+      - { name: "Leaf fall 5", at: 348 s, for: 12 s }
     cues:
       - { name: act-01-ground, effect: solid, at: 0 s, for: 12 s, params: { color: "#201400" } }
       - { name: act-01-wave, effect: gradient, at: 1 s, for: 10 s, target: tower, params: { palette: dusk, span: 3 m, speed: 0.2 m/s } }

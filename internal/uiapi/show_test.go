@@ -865,3 +865,35 @@ func TestTheLibrarysRulesForShows(t *testing.T) {
 		t.Error("a draft whose show is gone isn't said to be changed")
 	}
 }
+
+// The large site's thirty-act show opens as a draft with its thirty acts
+// and every cue, draws, and steps through its acts on the rehearsal clock
+// one by one, forward and back.
+func TestTheThirtyActShowRehearses(t *testing.T) {
+	r := newRig(t, rigOptions{site: "fictional-large"})
+	sc := r.screen("")
+	sc.do("show.open", "", map[string]any{"show": "almanac"}).must(t)
+	st := sc.draftNow()
+	if len(st.spec.Acts) != 30 || !st.drawable {
+		t.Fatalf("almanac opened with %d acts, drawable %v (%s)", len(st.spec.Acts), st.drawable, st.problem)
+	}
+	u := r.uiOf()
+	for i := 1; i < 30; i++ {
+		sc.do("rehearse", "", map[string]any{"step": 1}).must(t)
+		if at := u.rehearsalAt(sc.sessionDraft(), sc.draftNow()).at; at != float64(i*12) {
+			t.Fatalf("step %d: at %v, want %d", i, at, i*12)
+		}
+	}
+	sc.do("rehearse", "", map[string]any{"step": 1}).must(t)
+	if at := u.rehearsalAt(sc.sessionDraft(), sc.draftNow()).at; at != 360 {
+		t.Fatalf("past the last act: at %v, want the end (360)", at)
+	}
+	sc.do("rehearse", "", map[string]any{"step": -2}).must(t)
+	if at := u.rehearsalAt(sc.sessionDraft(), sc.draftNow()).at; at != 336 {
+		t.Fatalf("two acts back from the end: at %v, want 336", at)
+	}
+	m := sc.mineAt(0, "the draft", func(m *Mine) bool { return m.Show != nil && len(m.Show.Acts) == 30 })
+	if m.Show.Length != 360 || m.Show.Acts[29].End != 360 || m.Show.Acts[0].Name == "" {
+		t.Errorf("as shown: length %v, last act %+v", m.Show.Length, m.Show.Acts[29])
+	}
+}
