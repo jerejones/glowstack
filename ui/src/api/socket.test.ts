@@ -317,7 +317,7 @@ test('a healthy 8 s pause: Checking, then open after one round trip, never Lost'
   const s = r.sockets[0]!;
   r.up(s);
   r.tick(8000);
-  r.watchdog().fn(); // the first check after the pause is late: an uncertainty
+  r.watchdog().fn(); // the first check after the pause: the evidence is 8 s old, and a ping goes
   assert.equal(r.store.getSnapshot().status.kind, 'checking');
   assert.equal(r.conn.stamp(), null);
   r.tick(40);
@@ -339,7 +339,8 @@ test('timers late on every tick: no false loss on a healthy link; a dead one is 
       if (!dead) r.answer(s);
       if (r.store.getSnapshot().status.kind === 'lost') { lostAt = i * 1500; break; }
     }
-    if (dead) assert.ok(lostAt > 0 && lostAt <= 3000, `dead: Lost after ${lostAt} ms`);
+    // dead: shut once the evidence is 3 s old, Lost 1.5 s later, each seen at the next late check
+    if (dead) assert.ok(lostAt > 0 && lostAt <= GATE_MS + CHECKING_MS + 1500, `dead: Lost after ${lostAt} ms`);
     else assert.equal(lostAt, 0, 'healthy: never Lost');
   }
 });
@@ -536,4 +537,81 @@ test('nudge tries again at once while lost, and does nothing while open', async 
   await r.settle();
   assert.equal(r.sockets.length, 2);
   assert.equal(r.posts.at(-1)!.resume, 'S1');
+});
+
+// A busy device, not a sleeping one (the late check is no uncertainty):
+// the monotonic clock ran through every late check, so the evidence's age
+// is exact, and only its age shuts the gate.
+
+test('a busy page, its checks 1.2 s late on a healthy link: the gate stays open and every press between them is stamped', async () => {
+  const r = rig();
+  await r.settle();
+  const s = r.sockets[0]!;
+  r.up(s);
+  for (let i = 0; i < 10; i++) {
+    r.tick(1200);
+    assert.ok(r.conn.stamp(), `a press as the stall ends, before the late check has run, ${i}`);
+    r.watchdog().fn(); // late, and it pings
+    r.tick(20);
+    r.answer(s);
+    r.tick(600);
+    assert.equal(r.store.getSnapshot().status.kind, 'open', `check ${i}`);
+    assert.ok(r.conn.stamp(), `a press between late checks, ${i}`);
+  }
+});
+
+test('a busy page on a link that died: a press is refused the moment the evidence is 3 s old, with no check between', async () => {
+  const r = rig();
+  await r.settle();
+  const s = r.sockets[0]!;
+  r.up(s);
+  const sent = s.pings.at(-1)!.at;
+  r.tick(GATE_MS - 100 - (r.now() - sent));
+  assert.ok(r.conn.stamp(), 'young evidence, no check run');
+  r.tick(200);
+  assert.equal(r.conn.stamp(), null, 'old evidence, still no check run');
+});
+
+test('a stall with the monotonic clock running: a pong to a ping sent before it counts with its true age', async () => {
+  const r = rig();
+  await r.settle();
+  const s = r.sockets[0]!;
+  r.up(s);
+  r.run(PING_MS); // a ping goes out
+  const before = s.pings.at(-1)!;
+  r.tick(2000); // the page stalls 2 s, the pong waits in the queue
+  s.onmessage!({ data: JSON.stringify({ type: 'pong', n: before.n, at: 1 }) });
+  assert.ok(r.conn.stamp(), 'its ping was sent 2 s ago: under 3 s, live');
+  r.tick(1100);
+  assert.equal(r.conn.stamp(), null, 'and 3.1 s after it was sent, not');
+  // with a stall long enough, the same pong never opens it
+  const q = rig();
+  await q.settle();
+  const t = q.sockets[0]!;
+  q.up(t);
+  q.run(PING_MS);
+  const old = t.pings.at(-1)!;
+  q.tick(GATE_MS + 500); // dead meanwhile; the pong was already on its way
+  q.watchdog().fn();
+  t.onmessage!({ data: JSON.stringify({ type: 'pong', n: old.n, at: 1 }) });
+  assert.notEqual(q.store.getSnapshot().status.kind, 'open');
+  assert.equal(q.conn.stamp(), null);
+});
+
+test('a sleep the monotonic clock did not count, and no resume: the tripwire raises the floor, and pongs from before it never count', async () => {
+  const r = rig();
+  await r.settle();
+  const s = r.sockets[0]!;
+  r.up(s);
+  r.run(PING_MS);
+  const before = s.pings.at(-1)!;
+  // asleep a minute: the wall clock ran, the monotonic clock barely moved, nothing told the page
+  r.jump(60_000);
+  r.tick(10);
+  r.watchdog().fn();
+  assert.equal(r.store.getSnapshot().status.kind, 'checking', 'an uncertainty');
+  s.onmessage!({ data: JSON.stringify({ type: 'pong', n: before.n, at: 1 }) });
+  assert.equal(r.conn.stamp(), null, 'a pong to a ping from before the sleep, young by the stopped clock, proves nothing');
+  r.answer(s);
+  assert.ok(r.conn.stamp(), 'the ping sent at the tripwire, answered, does');
 });

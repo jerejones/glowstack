@@ -1315,9 +1315,13 @@ Numbered by slice, so slices built side by side never collide.
   from when the ping was sent on the client's monotonic clock; the gate
   is open only while that ping was sent less than 3 s ago, and is checked
   again at every press. Any uncertainty (a new socket, a resume, the page
-  shown, a late check, or the wall clock running more than 2 s ahead of
-  the monotonic clock) shuts the gate and raises a floor below which no
-  pong counts. A backward clock jump is no uncertainty: the evidence
+  shown, or the wall clock running more than 2 s ahead of the monotonic
+  clock) shuts the gate and raises a floor below which no pong counts. A
+  check that runs late is no uncertainty (changed in the UI tests' second
+  pass): the monotonic clock ran meanwhile, so the evidence's age is exact
+  and the 3 s rule alone shuts the gate when it grows old; a busy device
+  keeps its presses. A sleep the monotonic clock did not count is the
+  tripwire's. A backward clock jump is no uncertainty: the evidence
   stays valid until it is 3 s old on the monotonic clock. A person sees Checking (controls off, at
   most 1.5 s) or Lost (the house grays, the bar says it is
   reconnecting). The timing model and its bounds are "The socket",
@@ -4034,9 +4038,11 @@ and as a tripwire that can only close the gate.
 
 *The protocol.* The client sends `{"type":"ping","n"}`, `n` counting up
 from 1 on each socket, every 0.5 s and at once on: a new socket, a
-resume (`pageshow`, `resume`), the page shown again, a late timer check
-(more than 1 s since the last), or the tripwire (the wall clock running
-2 s further than the monotonic clock between two checks). The hub answers
+resume (`pageshow`, `resume`), the page shown again, or the tripwire
+(the wall clock running 2 s further than the monotonic clock between two
+checks). A late timer check pings as the timed ping does, and is no
+uncertainty: the monotonic clock ran through it, so the evidence's age
+stays exact. The hub answers
 `{"type":"pong","n","at"}`, `at` being its monotonic clock in ms since it
 started, after any state that was pending and ahead of frames, and keeps
 the pongs it sent on that socket. Each of those events except the timed
@@ -4062,7 +4068,7 @@ uncertainty while Checking does not restart the 1.5 s.
 |---|---|---|---|---|---|---|
 | Evidence age: since the newest counted ping was sent | Client monotonic, from the moment the ping was sent | Not measured; resuming is an uncertainty, so the old evidence no longer counts | Exact at every press; the drawn gate closes up to D late | Unaffected. Only a wall clock running more than 2 s ahead of the monotonic clock trips the tripwire (an uncertainty); a backward jump changes nothing, and the evidence stays valid until it is 3 s old on the monotonic clock | Starts with no evidence (Checking) | Live at most **3 s** after the last ping that was answered was sent, **3.25 s** with the 0.25 s check: so a link that dies while the page runs shows live for at most 3.25 s |
 | Checking, until a counted pong | Client monotonic | – | Lost at the first check 1.5 s after Checking began | Unaffected | Checking from the start | At most 1.5 s, then Lost: the bar is up 4.75 s after a link dies on a running page, plus however late the page's timers run (measured 5.03 to 5.09 s with the machine's load average at 53) |
-| Floor | A ping number, not a time | A resume raises it: pongs to pings sent before the stop, still buffered, never count, so a page resumed onto a dead link opens no control at all | A late check raises it | The tripwire raises it | Set at the first ping | – |
+| Floor | A ping number, not a time | A resume raises it: pongs to pings sent before the stop, still buffered, never count, so a page resumed onto a dead link opens no control at all | A late check does not: a pong to a ping sent before it counts with its true age, on a clock that ran | The tripwire raises it | Set at the first ping | – |
 | `at` in a pong | Hub monotonic, ms since it started; the client only echoes it | Unaffected | Unaffected | Unaffected | The hub's record of pongs is per socket | – |
 | A command's stamp `{n, at, ago}` | The newest counted pong (`n`, `at`), and `ago`, client ms from sending that ping to the press | `stamp()` is null while Checking or Lost | Evaluated at the press | Unaffected | A pong from an older socket is not on the current socket's record | The hub refuses, on its own clock, unless `(n, at)` is a pong it sent on the session's current socket, `0 ≤ ago < 3000`, and `now − at ≤ 4000`. The deadline `at + 4000` is checked again at the moment a change is made (F5a). A press comes after its pong was answered, so `now − at` is never less than the time from the press, whatever the client's clocks did |
 | Asking for a session | A 5 s timer (`setTimeout`) | – | A late timer gives up later; nothing is sent meanwhile | Unaffected | – | A try fails within 5 s plus D |
