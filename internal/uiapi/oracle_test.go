@@ -30,7 +30,7 @@ func TestTheLogOracleCatchesBrokenUndos(t *testing.T) {
 		}, [][]mop{
 			{"A dim", "B dim", "A undo"},
 			{"A color L1", "B color L1", "A undo"},
-			{"A quick", "B bright Q", "A undo"}, // takes off a look holding B's value
+			{"A quick", "B bright Q", "A undo"},               // takes off a look holding B's value
 		}},
 		{"an undo that overwrites another screen's value", func() {
 			c := real

@@ -32,7 +32,7 @@ type Tx struct {
 	now     time.Time
 	entries []*entry
 	nextID  int
-	topKey  float64
+	keys    keyGen
 	events  []*Event
 	done    bool
 }
@@ -55,7 +55,7 @@ type Was struct {
 // Abort, so keep it short and never block in it.
 func (s *Stack) Begin() *Tx {
 	s.mu.Lock()
-	tx := &Tx{s: s, now: s.clock.Now(), nextID: s.nextID, topKey: s.topKey, entries: make([]*entry, len(s.entries))}
+	tx := &Tx{s: s, now: s.clock.Now(), nextID: s.nextID, keys: s.keys, entries: make([]*entry, len(s.entries))}
 	for i, e := range s.entries {
 		c := *e
 		tx.entries[i] = &c
@@ -94,7 +94,7 @@ func (tx *Tx) Commit(g Guard) (notify func(), err error) {
 		s.mu.Unlock()
 		return func() {}, nil
 	}
-	s.entries, s.nextID, s.topKey = tx.entries, tx.nextID, tx.topKey
+	s.entries, s.nextID, s.keys = tx.entries, tx.nextID, tx.keys
 	evs := tx.events
 	if s.Watch != nil {
 		for _, ev := range evs {
@@ -191,8 +191,7 @@ func (tx *Tx) Push(by journal.By, l Layer) (Layer, error) {
 	}
 	// Above every key given before, including those of layers taken off
 	// (which keep theirs, to go back by).
-	tx.topKey++
-	l.Key = tx.topKey
+	l.Key = tx.keys.above()
 	e := &entry{Layer: l, shown: now}
 	if err := s.setFades(e); err != nil {
 		return Layer{}, err
@@ -228,46 +227,44 @@ func (tx *Tx) PutBack(by journal.By, l Layer, p Place) (Layer, error) {
 	}
 	// The same layer still fading out gives way to it.
 	tx.entries = slices.DeleteFunc(tx.entries, func(x *entry) bool { return x.ID == l.ID })
-	var at int
-	if l.Key > 0 {
+	reordered := false
+	if !l.Key.IsZero() {
 		// By its key: above every live layer with a smaller key, below
 		// every one with a larger (and below the ephemeral ones).
-		at = len(tx.entries)
+		at := len(tx.entries)
 		for i, x := range tx.entries {
-			if x.removedAt.IsZero() && (x.Ephemeral || x.Key > l.Key) {
+			if x.removedAt.IsZero() && (x.Ephemeral || l.Key.Less(x.Key)) {
 				at = i
 				break
 			}
 		}
-		tx.topKey = max(tx.topKey, l.Key)
+		tx.keys.saw(l.Key)
+		e.Key = l.Key
+		tx.entries = slices.Insert(tx.entries, at, e)
 	} else {
-		// No key: where p says, with a key between its neighbors'.
-		at = insertAtIn(tx.entries, p)
-		lo, hi := 0.0, -1.0
-		for _, x := range tx.entries[:at] {
+		// No key: where p says, and the order given keys again around it.
+		e.Key = Key{}
+		tx.entries = slices.Insert(tx.entries, insertAtIn(tx.entries, p), e)
+		var live []*entry
+		on := map[string]*entry{}
+		for _, x := range tx.entries {
 			if x.removedAt.IsZero() && !x.Ephemeral {
-				lo = x.Key
+				live = append(live, x)
+				if x != e {
+					on[x.ID] = x
+				}
 			}
 		}
-		for _, x := range tx.entries[at:] {
-			if x.removedAt.IsZero() && !x.Ephemeral {
-				hi = x.Key
-				break
-			}
-		}
-		if hi < 0 {
-			tx.topKey = max(tx.topKey, lo) + 1
-			l.Key = tx.topKey
-		} else {
-			l.Key = (lo + hi) / 2
-		}
+		reordered = tx.keys.rekey(live, on)
+		l.Key = e.Key
 	}
-	e.Key = l.Key
-	tx.entries = slices.Insert(tx.entries, at, e)
+
 	if n, err := strconv.Atoi(l.ID); err == nil {
 		tx.nextID = max(tx.nextID, n+1)
 	}
-	tx.add(s.event(by, journal.PutBack, now, l))
+	ev := s.event(by, journal.PutBack, now, l)
+	ev.Reordered = reordered
+	tx.add(ev)
 	return l, nil
 }
 
