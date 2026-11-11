@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -403,17 +404,17 @@ func TestTheWholeSessionAroundEveryCall(t *testing.T) {
 	reloadPoint := func(f *fixture) {
 		b, _ := os.ReadFile(filepath.Join(f.data, config.AnchorsFileName))
 		if _, err := f.app.WriteDataConfig(config.AnchorsFileName, []byte(strings.Replace(string(b), "offset: 186,", "offset: 196,", 1))); err != nil {
-			t.Fatal(err)
+			f.t.Fatal(err)
 		}
 	}
 	removeGap := func(f *fixture) {
 		p := filepath.Join(f.config, config.LayoutFileName)
 		b, _ := os.ReadFile(p)
 		if err := os.WriteFile(p, []byte(strings.Replace(string(b), "  - { kind: gap,  from: gate-w, to: gate-e, length: 1.2 m }   # the gate\n", "", 1)), 0o644); err != nil {
-			t.Fatal(err)
+			f.t.Fatal(err)
 		}
 		if _, err := f.app.Reload(); err != nil {
-			t.Fatal(err)
+			f.t.Fatal(err)
 		}
 	}
 	states := map[string]state{
@@ -443,7 +444,7 @@ func TestTheWholeSessionAroundEveryCall(t *testing.T) {
 			f.ok(ui(f).Confirm(ConfirmOptions{}))
 			f.clock.Advance(Lease)
 			if err := f.m.Keep(); err != nil {
-				t.Fatal(err)
+				f.t.Fatal(err)
 			}
 		}},
 		"a gap":                 {setup: func(f *fixture) { f.ok(ui(f).Start(&gate)) }},
@@ -500,7 +501,7 @@ func TestTheWholeSessionAroundEveryCall(t *testing.T) {
 		lateFirst
 		lateSecond
 	)
-	build := func(st state) *fixture {
+	build := func(t *testing.T, st state) *fixture {
 		f := newFixture(t, exampleDir+"/data", nil)
 		f.m.SetClock(f.clock.Now)
 		st.setup(f)
@@ -526,67 +527,70 @@ func TestTheWholeSessionAroundEveryCall(t *testing.T) {
 		}
 		return b.String()
 	}
-	runs := 0
+	var runs atomic.Int64
 	for name, st := range states {
-		for _, c := range calls {
-			for _, md := range []mode{onTime, lateFirst, lateSecond} {
-				f := build(st)
-				before, savedFile, savedStack := f.whole(), file(f), stack(f)
-				if st.reload != nil {
-					// What the session is once it has caught up, and nothing
-					// else: a twin that only reads.
-					g := build(st)
-					g.m.State()
-					before, savedFile, savedStack = g.whole(), file(g), stack(g)
-				}
-				call := Call{By: screenB.By, Practice: st.practice}
-				if c.legacy {
-					call = api
-				}
-				checks := 0
-				switch md {
-				case lateFirst:
-					call.Check = func() error { checks++; return errLate }
-				case lateSecond:
-					call.Check = func() error {
-						checks++
-						if checks > 1 {
-							return errLate
+		t.Run(name, func(t *testing.T) {
+			t.Parallel() // each state's fixtures are its own
+			for _, c := range calls {
+				for _, md := range []mode{onTime, lateFirst, lateSecond} {
+					f := build(t, st)
+					before, savedFile, savedStack := f.whole(), file(f), stack(f)
+					if st.reload != nil {
+						// What the session is once it has caught up, and nothing
+						// else: a twin that only reads.
+						g := build(t, st)
+						g.m.State()
+						before, savedFile, savedStack = g.whole(), file(g), stack(g)
+					}
+					call := Call{By: screenB.By, Practice: st.practice}
+					if c.legacy {
+						call = api
+					}
+					checks := 0
+					switch md {
+					case lateFirst:
+						call.Check = func() error { checks++; return errLate }
+					case lateSecond:
+						call.Check = func() error {
+							checks++
+							if checks > 1 {
+								return errLate
+							}
+							return nil
 						}
-						return nil
 					}
-				}
-				res, err := c.do(f, f.m.As(call))
-				runs++
-				what := fmt.Sprintf("%s: %s (mode %d, err %v)", name, c.name, md, err)
-				wroteFile := file(f) != savedFile
-				// Every call meets its deadline at least once, and a call any
-				// of whose checks failed is refused.
-				failed := md == lateFirst && checks > 0 || md == lateSecond && checks > 1
-				switch {
-				case err == nil && failed:
-					t.Errorf("%s: answered though a deadline check failed", what)
-				case err == nil && md != onTime && checks == 0:
-					t.Errorf("%s: answered without checking its deadline", what)
-				}
-				unchanged := err != nil || !res.Changed
-				if unchanged {
-					if got := f.whole(); got != before {
-						t.Errorf("%s: the session changed:\n%s", what, diff(before, got))
+					res, err := c.do(f, f.m.As(call))
+					runs.Add(1)
+					what := fmt.Sprintf("%s: %s (mode %d, err %v)", name, c.name, md, err)
+					wroteFile := file(f) != savedFile
+					// Every call meets its deadline at least once, and a call any
+					// of whose checks failed is refused.
+					failed := md == lateFirst && checks > 0 || md == lateSecond && checks > 1
+					switch {
+					case err == nil && failed:
+						t.Errorf("%s: answered though a deadline check failed", what)
+					case err == nil && md != onTime && checks == 0:
+						t.Errorf("%s: answered without checking its deadline", what)
 					}
-					if wroteFile || stack(f) != savedStack {
-						t.Errorf("%s: the file or the stack changed\n%s", what, diff(savedFile+"\n"+strings.ReplaceAll(savedStack, "stack.Layer{", "\nstack.Layer{"), file(f)+"\n"+strings.ReplaceAll(stack(f), "stack.Layer{", "\nstack.Layer{")))
+					unchanged := err != nil || !res.Changed
+					if unchanged {
+						if got := f.whole(); got != before {
+							t.Errorf("%s: the session changed:\n%s", what, diff(before, got))
+						}
+						if wroteFile || stack(f) != savedStack {
+							t.Errorf("%s: the file or the stack changed\n%s", what, diff(savedFile+"\n"+strings.ReplaceAll(savedStack, "stack.Layer{", "\nstack.Layer{"), file(f)+"\n"+strings.ReplaceAll(stack(f), "stack.Layer{", "\nstack.Layer{")))
+						}
 					}
-				}
-				if bad := f.audit(); len(bad) > 0 {
-					t.Errorf("%s: %v", what, bad)
+					if bad := f.audit(); len(bad) > 0 {
+						t.Errorf("%s: %v", what, bad)
+					}
 				}
 			}
-		}
+		})
 	}
 	// End: the old API's own, never refused or late.
 	for name, st := range states {
-		f := build(st)
+		f := build(t, st)
 		f.m.End()
 		if s := f.m.State(); s.Lighting || s.Target != nil || len(f.app.Stack.ByOwner("calibration")) != 0 {
 			t.Errorf("%s: end left %+v", name, s.Target)
@@ -595,7 +599,7 @@ func TestTheWholeSessionAroundEveryCall(t *testing.T) {
 			t.Errorf("%s: end: %v", name, bad)
 		}
 	}
-	t.Logf("%d states × %d calls × 3 ways = %d calls", len(states), len(calls), runs)
+	t.Cleanup(func() { t.Logf("%d states × %d calls × 3 ways = %d calls", len(states), len(calls), runs.Load()) })
 }
 
 // diff is the lines of b that differ from a.
