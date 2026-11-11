@@ -6,6 +6,7 @@ package calibrate
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/layout"
@@ -59,6 +60,10 @@ type GapInfo struct {
 	Source string  `json:"source"`
 	// Instruction says what to measure between, in words.
 	Instruction string `json:"instruction"`
+	// Lights is set when a length between the centers of the two lit
+	// lights can be converted (they lie in line with the gap, beyond its
+	// points); otherwise only the points can be measured.
+	Lights bool `json:"lights"`
 }
 
 // gapPoint resolves node to its strip and light.
@@ -120,7 +125,60 @@ func gapPoint(l *layout.Layout, node string) GapPoint {
 	if g.Measure == "edge" {
 		g.Correction += cell / 2
 	}
+	// Where both are known, the correction is the real distance from the
+	// lit light's center to the point.
+	if lit, at := position(l, c.Controller, g.LitIndex), nodePosition(l, node); lit != nil && at != nil {
+		g.Correction = dist(lit, at)
+	}
 	return g
+}
+
+// nodePosition is a node's position, or nil when it is not known.
+func nodePosition(l *layout.Layout, node string) *Position {
+	i, ok := l.NodeIndex(node)
+	if !ok || math.IsNaN(l.Nodes[i].X) || math.IsNaN(l.Nodes[i].Y) {
+		return nil
+	}
+	z := l.Nodes[i].Z
+	if math.IsNaN(z) {
+		z = 0
+	}
+	return &Position{X: l.Nodes[i].X, Y: l.Nodes[i].Y, Z: z}
+}
+
+// inLine reports whether a length between the centers of the two lit
+// lights converts to the length between the gap's points by taking off
+// each light's distance from its point (decision E6.7): each lit light is
+// its point, or lies on the line through the two points, beyond its own.
+// Anything else (a light beside the gap, a light between the points, a
+// position not known) cannot be converted, and only the points can be
+// measured.
+func inLine(l *layout.Layout, a, b GapPoint) bool {
+	pa, pb := nodePosition(l, a.Node), nodePosition(l, b.Node)
+	la, lb := position(l, a.Controller, a.LitIndex), position(l, b.Controller, b.LitIndex)
+	one := func(p, q, lit *Position, at GapPoint) bool {
+		if at.In == 0 && at.Measure == "center" {
+			return true // the lit light is the point
+		}
+		if p == nil || q == nil || lit == nil {
+			return false
+		}
+		off := Position{X: lit.X - p.X, Y: lit.Y - p.Y, Z: lit.Z - p.Z}
+		n := math.Sqrt(off.X*off.X + off.Y*off.Y + off.Z*off.Z)
+		if n < 1e-9 {
+			return true
+		}
+		d := dist(p, q)
+		if d < 1e-9 {
+			return false
+		}
+		u := Position{X: (q.X - p.X) / d, Y: (q.Y - p.Y) / d, Z: (q.Z - p.Z) / d}
+		along := off.X*u.X + off.Y*u.Y + off.Z*u.Z
+		px, py, pz := off.X-along*u.X, off.Y-along*u.Y, off.Z-along*u.Z
+		perp := math.Sqrt(px*px + py*py + pz*pz)
+		return along < 0 && perp <= 0.02*n
+	}
+	return one(pa, pb, la, a) && one(pb, pa, lb, b)
 }
 
 func abs(x int) int {
@@ -152,6 +210,7 @@ func (m *Manager) gapInfo(t Target) *GapInfo {
 		g.Source = "measured"
 	}
 	g.Instruction = fmt.Sprintf("Measure from %s to %s.", where(a), where(b))
+	g.Lights = inLine(l, a, b)
 	return g
 }
 

@@ -158,6 +158,9 @@ func (m *Manager) lastStep() *step {
 // before it is written (Confirm still checks before it writes), recorded
 // in the history, and undone as one.
 func (m *Manager) saveStep(o Op, text string, fn func(*measurements) error) error {
+	if o.c.Practice {
+		return errPractice
+	}
 	s := m.mark(o, text, "")
 	before := flat(loaded(m.app.Current().Config))
 	var after map[string]any
@@ -213,6 +216,9 @@ func (o Op) Undo(opts UndoOptions) (State, error) {
 		s := m.lastStep()
 		if s == nil {
 			return refused("nothing_to_undo", "there is nothing of calibration's to undo")
+		}
+		if s.saved && o.c.Practice {
+			return errPractice
 		}
 		if s.saved {
 			cur := flat(loaded(m.app.Current().Config))
@@ -292,3 +298,8 @@ func lowerFirst(s string) string {
 }
 
 func cmpOr(a, b string) string { return cmp.Or(a, b) }
+
+// errPractice refuses a write in practice mode (decision E6.10): the real
+// lights are not connected, so nothing is saved, read back or reloaded.
+var errPractice = &Error{Status: StatusConflict, Code: "practice",
+	Message: "practice mode: the real lights are not connected, so nothing is saved"}

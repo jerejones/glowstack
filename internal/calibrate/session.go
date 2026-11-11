@@ -201,20 +201,98 @@ var api = Call{By: journal.API, legacy: true}
 func (o Op) do(fn func() error) (State, error) {
 	m := o.m
 	m.mu.Lock()
-	m.wide = o.c.legacy
+	was := m.save()
 	m.refresh()
+	m.wide = o.c.legacy
+	m.rebound()
 	err := fn()
-	if err == nil {
-		m.touched = m.now()
+	if err != nil {
+		// A refused or late call changes nothing (decision E6.9): the
+		// session goes back to what it was, so the lights stay as they were.
+		m.restore(was)
+		m.refresh()
+		m.mu.Unlock()
+		return State{}, err
 	}
+	m.touched = m.now()
 	serr := m.sync()
 	st := m.state()
 	m.mu.Unlock()
 	m.changed()
-	if err != nil {
-		return State{}, err
-	}
 	return st, serr
+}
+
+// session is what a call can change, to put back when it is refused.
+type session struct {
+	lighting, wide         bool
+	target, previous, back *Target
+	plan                   *plan
+	side                   int
+	message, origin        string
+	checks                 []string
+	touched                time.Time
+	pass                   *pass
+	photo                  *photoScope
+	flash                  *flashSpec
+	walk                   walkState
+	steps                  []*step
+	done                   *Done
+	doneN                  uint64
+}
+
+func (m *Manager) save() session {
+	s := session{lighting: m.lighting, wide: m.wide, target: m.target, previous: m.previous, back: m.back,
+		side: m.side, message: m.message, origin: m.origin, checks: slices.Clone(m.checks), touched: m.touched,
+		photo: m.photo, flash: m.flash, walk: m.walk.clone(), steps: slices.Clone(m.steps), done: m.done, doneN: m.doneN}
+	if m.plan != nil {
+		p := *m.plan
+		p.cursors = slices.Clone(p.cursors)
+		s.plan = &p
+	}
+	if m.pass != nil {
+		s.pass = m.pass.clone()
+	}
+	if m.photo != nil {
+		ph := *m.photo
+		s.photo = &ph
+	}
+	return s
+}
+
+func (m *Manager) restore(s session) {
+	m.lighting, m.wide, m.target, m.previous, m.back = s.lighting, s.wide, s.target, s.previous, s.back
+	m.plan, m.side, m.message, m.origin, m.checks, m.touched = s.plan, s.side, s.message, s.origin, s.checks, s.touched
+	m.pass, m.photo, m.flash, m.walk, m.steps, m.done, m.doneN = s.pass, s.photo, s.flash, s.walk, s.steps, s.done, s.doneN
+}
+
+// rebound sets the cursors' limits for the caller: the old API's run end
+// reaches its whole controller; for a screen every bound holds, whatever
+// the old API did before (decision E6.4).
+func (m *Manager) rebound() {
+	if m.target == nil || m.plan == nil {
+		return
+	}
+	if m.wide {
+		if m.target.Kind == KindEnd && len(m.plan.cursors) > 0 {
+			c := &m.plan.cursors[0]
+			if ctl, err := findController(m.view.Layout, c.Controller); err == nil {
+				c.Min, c.Max, c.Lo, c.Hi = 0, ctl.Pixels-1, nil, nil
+			}
+		}
+		return
+	}
+	m.bound(*m.target, m.plan)
+}
+
+// screenAllows refuses a screen the old API's whole-controller targets:
+// a dead range and the band view light a controller's every light, so
+// only the old API has them. A screen records a light out with Out and
+// lights blocks with Photo, each on its own strip.
+func (o Op) screenAllows(t Target) error {
+	if !o.c.legacy && (t.Kind == KindDead || t.Kind == KindBands) {
+		return refused("not_here", "%s lights a whole controller; use \"that light is out\" or wall photo mode", t.Kind)
+	}
+	return nil
 }
 
 // origin is where a target the caller picks counts as opened from: the
@@ -422,6 +500,9 @@ func (o Op) Start(t *Target) (State, error) {
 			}
 		}
 		if t != nil && (m.target == nil || !sameTarget(*t, *m.target)) {
+			if err := o.screenAllows(*t); err != nil {
+				return err
+			}
 			if err := m.passAllows(*t); err != nil {
 				return err
 			}
@@ -465,6 +546,9 @@ func (o Op) Aim(t Target, opts AimOptions) (State, error) {
 		if opts.IfIdle && m.lighting {
 			m.message = "already calibrating " + m.targetLabel() + "; kept it"
 			return nil
+		}
+		if err := o.screenAllows(t); err != nil {
+			return err
 		}
 		if err := m.passAllows(t); err != nil {
 			return err
@@ -722,8 +806,10 @@ func (m *Manager) cursor(side int) (*Cursor, error) {
 func (o Op) SetSide(side int) (State, error) {
 	m := o.m
 	return o.do(func() error {
-		_, err := m.cursor(side)
-		return err
+		if _, err := m.cursor(side); err != nil {
+			return err
+		}
+		return o.check()
 	})
 }
 
@@ -797,6 +883,10 @@ func (m *Manager) confirm(o Op, opts ConfirmOptions) error {
 			case "", "points":
 			case "lights":
 				g := m.gapInfo(t)
+				if !g.Lights {
+					return refused("measure_points", "those two lights don't lie in line with the gap, so a length between them can't be converted; %s",
+						lowerFirst(g.Instruction))
+				}
 				l -= g.From.Correction + g.To.Correction
 				if l <= 0 {
 					return invalidf("length: %s between the lights is shorter than the lights' own distance from the gap", opts.Length)
@@ -875,13 +965,24 @@ func (m *Manager) advance(t Target) {
 		}
 		m.reselect()
 	case "walk":
+		// The walk as the save left it: the point just measured is no
+		// longer in it.
+		m.refresh()
 		if next, ok := m.firstWalk(); ok {
 			if p, err := m.resolveTarget(next); err == nil {
 				m.setTarget(next, p, "walk")
 				return
 			}
 		}
-		m.reselect()
+		// The walk is done: nothing is left to light.
+		m.target, m.plan = nil, nil
+		m.idle()
+		m.message = "every point left is measured; nothing is lit"
+		if m.done != nil {
+			d := *m.done
+			d.Text += ". Everything left to do is measured"
+			m.done = &d
+		}
 	default:
 		m.reselect()
 	}
@@ -1116,6 +1217,11 @@ func (m *Manager) specs() []spec {
 	}
 	if m.target != nil && m.plan != nil {
 		specs := layers(l, *m.target, m.plan.cursors, m.side)
+		if m.wide && m.target.Kind == KindEnd {
+			for _, s := range specs {
+				s.params["beyond"] = 1 // the old API may extend a run
+			}
+		}
 		if m.pass != nil && m.target.Kind == KindAnchor && m.target.Run == m.pass.run && len(specs) == 1 {
 			specs[0].params["held"] = m.pass.heldList()
 		}

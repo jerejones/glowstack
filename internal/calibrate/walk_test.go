@@ -413,20 +413,14 @@ func TestGapsByTheirRealEnds(t *testing.T) {
 	fw, _ := findRun(l, "fence-west")
 	cell := fw.Length / float64(fw.Count)
 	if g.From.Measure != "edge" || g.To.Measure != "edge" || g.From.Run != "fence-west" || g.To.Run != "fence-east" ||
-		math.Abs(g.From.Correction-cell/2) > 1e-6 || g.Config != 1.2 || g.Source != "config" {
+		math.Abs(g.From.Correction-cell/2) > 1e-3 || g.Config != 1.2 || g.Source != "config" {
 		t.Fatalf("gap = %+v", g)
 	}
-	// 1.3 m between the outer edges is stored as 1.3 m; between the two
-	// lit lights' centers it is a cell less.
+	// 1.3 m between the outer edges is stored as 1.3 m. (Between the lit
+	// lights is TestALengthBetweenTheLightsIsConvertedOnlyInLine's.)
 	f.ok(op.Confirm(ConfirmOptions{Length: "1.3 m"}))
 	if gp := gapOf(f.m.State(), gate); gp.Length != 1.3 || gp.Source != "measured" {
 		t.Fatalf("saved: %+v", gp)
-	}
-	f.ok(op.Aim(gate, AimOptions{From: "progress"}))
-	between := 1.3 + g.From.Correction + g.To.Correction
-	f.ok(op.Confirm(ConfirmOptions{Length: formatMeters(between), Between: "lights"}))
-	if gp := gapOf(f.m.State(), gate); math.Abs(gp.Length-1.3) > 1e-6 {
-		t.Fatalf("converted: %+v", gp)
 	}
 	// Put the config's back, then Undo: the measured value and its source.
 	f.ok(op.Forget(&gate))
@@ -442,7 +436,7 @@ func TestGapsByTheirRealEnds(t *testing.T) {
 	f.ok(op.Aim(Target{Kind: KindEnd, Run: "fence-west", End: EndLast}, AimOptions{}))
 	f.ok(op.Out(false))
 	st = f.ok(op.Aim(gate, AimOptions{}))
-	if g := st.Gap.From; g.In != 1 || g.Lit != g.Light-1 || math.Abs(g.Correction-1.5*cell) > 1e-6 {
+	if g := st.Gap.From; g.In != 1 || g.Lit != g.Light-1 || math.Abs(g.Correction-1.5*cell) > 1e-3 {
 		t.Fatalf("with its end light out: %+v", g)
 	}
 }

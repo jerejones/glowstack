@@ -1,0 +1,308 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package calibrate
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/jerejones/glowstack/internal/config"
+	"github.com/jerejones/glowstack/internal/layout"
+)
+
+// snapshot is everything a call could change: the whole session state, the
+// stack's calibration layers, and the saved file.
+func (f *fixture) snapshot() string {
+	f.t.Helper()
+	st, _ := json.Marshal(f.m.State())
+	layers, _ := json.Marshal(f.app.Stack.List())
+	file, _ := os.ReadFile(filepath.Join(f.data, config.AnchorsFileName))
+	return string(st) + "\n" + string(layers) + "\n" + string(file)
+}
+
+var errLate = errors.New("late")
+
+// A refused or late call changes nothing: every call, made too late (its
+// deadline check refuses), and every call into each of its own refusals,
+// leaves the session, the lights and the file exactly as they were.
+func TestARefusedOrLateCallChangesNothing(t *testing.T) {
+	type call struct {
+		name string
+		do   func(op Op) (State, error)
+	}
+	every := []call{
+		{"aim", func(op Op) (State, error) { return op.Aim(Target{Kind: KindAnchor, Run: "shed-eave", Node: "shed-sw"}, AimOptions{}) }},
+		{"start", func(op Op) (State, error) { return op.Start(&Target{Kind: KindAnchor, Run: "shed-eave", Node: "shed-sw"}) }},
+		{"start here", func(op Op) (State, error) { return op.Start(nil) }},
+		{"stop", func(op Op) (State, error) { return op.Stop() }},
+		{"keep", func(op Op) (State, error) { return op.Touch() }},
+		{"select", func(op Op) (State, error) { return op.Select(Target{Kind: KindAnchor, Run: "shed-eave", Node: "shed-sw"}) }},
+		{"next", func(op Op) (State, error) { return op.Next(1) }},
+		{"nudge", func(op Op) (State, error) { return op.Nudge(-1, 3) }},
+		{"nudge side 1", func(op Op) (State, error) { return op.Nudge(1, 3) }},
+		{"set", func(op Op) (State, error) { return op.Set(-1, 400) }},
+		{"set light", func(op Op) (State, error) { return op.SetLight(420) }},
+		{"side", func(op Op) (State, error) { return op.SetSide(1) }},
+		{"confirm", func(op Op) (State, error) { return op.Confirm(ConfirmOptions{}) }},
+		{"confirm gap", func(op Op) (State, error) { return op.Confirm(ConfirmOptions{Length: "1.3 m"}) }},
+		{"restore", func(op Op) (State, error) { return op.Forget(nil) }},
+		{"skip", func(op Op) (State, error) { return op.Skip() }},
+		{"dark", func(op Op) (State, error) { return op.Dark() }},
+		{"out", func(op Op) (State, error) { return op.Out(false) }},
+		{"works", func(op Op) (State, error) { return op.Out(true) }},
+		{"pass", func(op Op) (State, error) { return op.Pass("shed-eave") }},
+		{"back", func(op Op) (State, error) { return op.Back() }},
+		{"undo", func(op Op) (State, error) { return op.Undo(UndoOptions{Confirm: true}) }},
+		{"photo", func(op Op) (State, error) { return op.Photo(PhotoOptions{Scope: "everything"}) }},
+		{"photo off", func(op Op) (State, error) { return op.Photo(PhotoOptions{Off: true}) }},
+	}
+	// The situations each call is made in, so each has something to do.
+	setups := map[string]func(f *fixture, op Op){
+		"lighting a corner, a step saved": func(f *fixture, op Op) {
+			f.ok(op.Start(&eaveMid))
+			f.ok(op.Confirm(ConfirmOptions{}))
+			f.ok(op.Aim(eaveMid, AimOptions{}))
+		},
+		"a light out": func(f *fixture, op Op) {
+			f.ok(op.Start(&eaveMid))
+			f.ok(op.Out(false))
+		},
+		"a pass with one held": func(f *fixture, op Op) {
+			f.ok(op.Start(nil))
+			f.ok(op.Pass("shed-eave"))
+			f.ok(op.Confirm(ConfirmOptions{}))
+		},
+		"a gap": func(f *fixture, op Op) { f.ok(op.Start(&gate)) },
+		"a dead range": func(f *fixture, op Op) {
+			f.ok(f.m.Start(&Target{Kind: KindDead, Controller: "shed", Indices: []int{10, 30}})) // the old API
+		},
+		"photo mode": func(f *fixture, op Op) {
+			f.ok(op.Start(&eaveMid))
+			f.ok(op.Photo(PhotoOptions{}))
+		},
+		"idle, nothing": func(f *fixture, op Op) {},
+	}
+	for name, setup := range setups {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, exampleDir+"/data", nil)
+			f.m.SetClock(f.clock.Now)
+			setup(f, f.m.As(screenA))
+			late := f.m.As(Call{By: screenB.By, Check: func() error { return errLate }})
+			for _, c := range every {
+				before := f.snapshot()
+				if _, err := c.do(late); err == nil {
+					// Some calls have nothing to do here and say so without
+					// a check (photo off with no photo); they must still
+					// change nothing.
+					if got := f.snapshot(); got != before {
+						t.Errorf("%s, late: answered and changed\n%s\nto\n%s", c.name, before, got)
+					}
+					continue
+				}
+				if got := f.snapshot(); got != before {
+					t.Errorf("%s, late: refused but changed\n%s\nto\n%s", c.name, before, got)
+				}
+				// The same call on time, into its own refusals.
+				before = f.snapshot()
+				if _, err := c.do(f.m.As(screenB)); err != nil {
+					if got := f.snapshot(); got != before {
+						t.Errorf("%s: refused (%v) but changed\n%s\nto\n%s", c.name, err, before, got)
+					}
+				}
+				// Put the situation back for the next call.
+				f = newFixture(t, exampleDir+"/data", nil)
+				f.m.SetClock(f.clock.Now)
+				setup(f, f.m.As(screenA))
+				late = f.m.As(Call{By: screenB.By, Check: func() error { return errLate }})
+			}
+		})
+	}
+}
+
+// Confirming a point of the walk moves the session to the walk's next
+// point, ruler and all, through the whole walk; after the last it lights
+// nothing and says so.
+func TestConfirmingMovesTheWalkOn(t *testing.T) {
+	f := newLarge(t)
+	op := f.m.As(screenA)
+	st := f.ok(op.Start(nil))
+	for n := 0; len(st.Walk) > 0; n++ {
+		if n > 40 {
+			t.Fatal("the walk never ends")
+		}
+		if st.Target == nil || !sameTarget(*st.Target, st.Walk[0].Target) {
+			t.Fatalf("step %d: target %v, the walk's next is %v", n, st.Target, st.Walk[0].Target)
+		}
+		if st.Target.Kind == KindAnchor {
+			layers := f.app.Stack.ByOwner("calibration")
+			ok := len(layers) > 0
+			for _, l := range layers {
+				// The flash is on the point just saved; the rest is the target.
+				ok = ok && (l.Params["mode"] == ModeFlash || l.Target == layout.AreaRunPrefix+st.Target.Run)
+			}
+			if !ok {
+				t.Fatalf("step %d: the lights are %v, the target is on %s", n, layers, st.Target.Run)
+			}
+		}
+		was := *st.Target
+		opts := ConfirmOptions{}
+		if was.Kind == KindGap {
+			opts.Length = "1.5 m"
+		}
+		st = f.ok(op.Confirm(opts))
+		if st.Target != nil && sameTarget(*st.Target, was) {
+			t.Fatalf("step %d: confirmed %v and stayed on it", n, was)
+		}
+	}
+	if st.Target != nil || st.Lighting || st.Done == nil || !strings.Contains(st.Done.Text, "measured") {
+		t.Errorf("after the last point: target %v, lighting %v, done %+v", st.Target, st.Lighting, st.Done)
+	}
+}
+
+// A length between the centers of the two lit lights is converted only
+// where the lights lie in line with the gap, beyond its points; otherwise
+// it is refused with what to measure instead. Checked against the named
+// points' own positions, not against the code's correction.
+func TestALengthBetweenTheLightsIsConvertedOnlyInLine(t *testing.T) {
+	f := newFixture(t, exampleDir+"/data", func(dir string) {
+		p := filepath.Join(dir, config.LayoutFileName)
+		b, _ := os.ReadFile(p)
+		_ = os.WriteFile(p, []byte(strings.Replace(string(b), "edges:\n", "edges:\n  - { kind: gap, from: shed-nw, to: porch-w, length: 3 m }\n", 1)), 0o644)
+	})
+	op := f.m.As(screenA)
+	l := f.app.Current().Layout
+	nodeAt := func(id string) *Position {
+		i, _ := l.NodeIndex(id)
+		return &Position{X: l.Nodes[i].X, Y: l.Nodes[i].Y, Z: l.Nodes[i].Z}
+	}
+	lights := func(st State) float64 {
+		g := st.Gap
+		return dist(position(l, g.From.Controller, g.From.LitIndex), position(l, g.To.Controller, g.To.LitIndex))
+	}
+
+	// shed-nw and porch-w are 2 m apart, and the porch's lit light is a
+	// half cell sideways from its point: not in line, so refused.
+	side := Target{Kind: KindGap, From: "shed-nw", To: "porch-w"}
+	st := f.ok(op.Aim(side, AimOptions{From: "progress"}))
+	if d := dist(nodeAt("shed-nw"), nodeAt("porch-w")); math.Abs(d-2) > 1e-6 {
+		t.Fatalf("the fixture's points are %.6f m apart", d)
+	}
+	if st.Gap.Lights {
+		t.Errorf("a side-on gap offers a length between the lights")
+	}
+	if _, err := op.Confirm(ConfirmOptions{Length: fmt.Sprintf("%.9f m", lights(st)), Between: "lights"}); !isCode(err, "measure_points") {
+		t.Fatalf("side-on: %v", err)
+	}
+	if gp := gapOf(f.m.State(), side); gp.Source != "config" {
+		t.Fatalf("side-on was saved: %+v", gp)
+	}
+
+	// The gate: fence-west comes up to it from the side, so its lit light
+	// is not in line either.
+	st = f.ok(op.Aim(gate, AimOptions{From: "progress"}))
+	if st.Gap.Lights {
+		t.Errorf("the gate (fence-west side-on) offers a length between the lights")
+	}
+
+	// The large site's porch steps: both rails run in line with the gap,
+	// so the distance between the lit lights converts to the distance
+	// between its points.
+	g := newLarge(t)
+	gop := g.m.As(screenA)
+	gl := g.app.Current().Layout
+	steps := Target{Kind: KindGap, From: "rail-steps-w", To: "rail-steps-e"}
+	nodeAtL := func(id string) *Position {
+		i, _ := gl.NodeIndex(id)
+		return &Position{X: gl.Nodes[i].X, Y: gl.Nodes[i].Y, Z: gl.Nodes[i].Z}
+	}
+	litApart := func(st State) float64 {
+		gp := st.Gap
+		return dist(position(gl, gp.From.Controller, gp.From.LitIndex), position(gl, gp.To.Controller, gp.To.LitIndex))
+	}
+	want := dist(nodeAtL("rail-steps-w"), nodeAtL("rail-steps-e"))
+	st = g.ok(gop.Aim(steps, AimOptions{From: "progress"}))
+	if !st.Gap.Lights {
+		t.Fatalf("the porch steps don't offer a length between the lights: %+v", st.Gap)
+	}
+	g.ok(gop.Confirm(ConfirmOptions{Length: fmt.Sprintf("%.9f m", litApart(st)), Between: "lights"}))
+	if got := gapOf(g.m.State(), steps).Length; math.Abs(got-want) > 1e-6 {
+		t.Errorf("porch steps: stored %.6f m, its points are %.6f m apart", got, want)
+	}
+	// The same with the first point's end light out: the green light is one
+	// in, further along the line.
+	st = g.ok(gop.Aim(steps, AimOptions{From: "progress"}))
+	g.ok(gop.Out(false))
+	st = g.ok(gop.Aim(steps, AimOptions{From: "progress"}))
+	if st.Gap.From.In != 1 || !st.Gap.Lights {
+		t.Fatalf("its end light out: %+v", st.Gap)
+	}
+	g.ok(gop.Confirm(ConfirmOptions{Length: fmt.Sprintf("%.9f m", litApart(st)), Between: "lights"}))
+	if got := gapOf(g.m.State(), steps).Length; math.Abs(got-want) > 1e-6 {
+		t.Errorf("porch steps, an end light out: stored %.6f m, its points are %.6f m apart", got, want)
+	}
+}
+
+// The UI's end bounds hold whatever the old API did first: after glowctl
+// started the same end with its controller-wide reach, a screen's nudge
+// stops at the config's last light.
+func TestTheUIsEndBoundsHoldAfterTheOldAPI(t *testing.T) {
+	f := newFixture(t, exampleDir+"/data", nil)
+	end := Target{Kind: KindEnd, Run: "shed-eave", End: EndLast}
+	f.ok(f.m.Start(&end))
+	st := f.ok(f.m.Set(-1, 483)) // the old API may reach past the config's end
+	if st.Cursors[0].Index != 483 {
+		t.Fatalf("old API: %d", st.Cursors[0].Index)
+	}
+	op := f.m.As(screenA)
+	st = f.ok(op.Start(&end))
+	if c := st.Cursors[0]; c.Index > 481 || c.Max > 481 {
+		t.Fatalf("a screen took over at %d (max %d)", c.Index, c.Max)
+	}
+	st = f.ok(op.Nudge(-1, 10))
+	if c := st.Cursors[0]; c.Index > 481 {
+		t.Fatalf("a screen's nudge reached %d", c.Index)
+	}
+}
+
+// Practice saves nothing: a pass's last corner, a light out, the config's
+// figure again and Undo of a saved step leave the file as it was.
+func TestPracticeSavesNothing(t *testing.T) {
+	f := newFixture(t, exampleDir+"/data", nil)
+	f.ok(f.m.Start(&eaveMid))
+	f.ok(f.m.Confirm(ConfirmOptions{})) // a real step, saved by the old API
+	before := f.file()
+	c := screenA
+	c.Practice = true
+	op := f.m.As(c)
+	steps := []func() (State, error){
+		func() (State, error) { return op.Undo(UndoOptions{Confirm: true}) },
+		func() (State, error) { return op.Aim(eaveMid, AimOptions{}) },
+		func() (State, error) { return op.Out(false) },
+		func() (State, error) { return op.Forget(&Target{Kind: KindAnchor, Run: "shed-eave", Node: "shed-sw"}) },
+		func() (State, error) { return op.Pass("shed-eave") },
+		func() (State, error) { return op.Confirm(ConfirmOptions{}) },
+		func() (State, error) { return op.Confirm(ConfirmOptions{}) },
+		func() (State, error) { return op.Confirm(ConfirmOptions{}) },
+	}
+	seq := f.m.DoneSeq()
+	for i, s := range steps {
+		st, err := s()
+		if st.Done != nil && st.Done.Seq <= seq {
+			st.Done = nil // an old line
+		}
+		if f.file() != before {
+			t.Fatalf("practice step %d wrote anchors.yaml", i)
+		}
+		if err == nil && st.Done != nil && st.Done.Saved {
+			t.Errorf("practice step %d says it saved: %+v", i, st.Done)
+		}
+	}
+}

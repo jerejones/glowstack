@@ -36,7 +36,10 @@ var (
 	colDim    = mustColor("#404040") // the rest of the strip
 	colBlockA = mustColor("#ff6000")
 	colBlockB = mustColor("#0050ff")
-	colOff    = color.Color{A: 1} // opaque black: covers the layers below
+	// colOff is no light at all: transparent, so what the house's looks
+	// give shows through. A calibration lights only its own target
+	// (decision E6.11); past the target it draws nothing.
+	colOff = color.Color{}
 )
 
 func mustColor(s string) color.Color {
@@ -62,7 +65,9 @@ func mustColor(s string) color.Color {
 //     ruler towards the strip's start is red, towards its end green
 //   - reach: how far the ruler's solid colors go either side
 //   - ruler: with ticks, a mark every `ruler` lights instead of solid color
-//   - lo, hi: lights outside lo–hi are black (-1: no limit), inside dim
+//   - lo, hi: outside lo–hi nothing is drawn (-1: no limit), inside dim
+//   - beyond: 1 lets the mark show outside lo–hi (the old API extending a
+//     run past its config); otherwise it is never drawn there
 //   - mark_lo, mark_hi: a range lit magenta (-1: none)
 //   - held: lights confirmed in a pass and not saved yet, lit blue
 //   - bright: the pattern's brightness, of full (bands: the photo's)
@@ -92,6 +97,7 @@ func Effect() *render.Def {
 			i("hi", -1, "last index lit dim"),
 			i("mark_lo", -1, "first index of a marked range"),
 			i("mark_hi", -1, "last index of a marked range"),
+			i("beyond", 0, "1: the mark may show outside lo–hi"),
 			{Name: "held", Type: render.TList, Default: []any{}, Fields: []render.Param{i("index", 0, "a held light")}},
 			{Name: "bright", Type: render.TFraction, Default: 1.0, Doc: "brightness, of full"},
 		},
@@ -144,16 +150,17 @@ func renderPattern(ctx *render.Context, out []color.Color) {
 	} else {
 		dir = 1
 	}
+	beyond := p.Int("beyond") == 1
 	for i, g := range ctx.Pixels {
 		idx := int(g) - base
 		d := (idx - focus) * dir
 		c := colDim
 		outside := lo >= 0 && idx < lo || hi >= 0 && idx > hi
 		if outside {
-			// Past the strip only the mark shows (a run end being
-			// extended), the rest black.
+			// Past the target nothing is drawn, so the looks show; only
+			// the old API's mark may go there, to extend a run.
 			c = colOff
-			if mode == ModeRuler && (idx == focus || idx == also) {
+			if beyond && mode == ModeRuler && (idx == focus || idx == also) {
 				c = colFocus
 			}
 			out[i] = c

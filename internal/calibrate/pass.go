@@ -288,6 +288,12 @@ func (m *Manager) passFinish(o Op) error {
 		return nil
 	}
 	run := p.run
+	if o.c.Practice {
+		// Practice walks the pass and saves nothing.
+		m.endPass()
+		m.setDone(o, fmt.Sprintf("%d corners of %s measured again (practice, not saved)", held, m.stripName(run)), false)
+		return nil
+	}
 	text := fmt.Sprintf("All %d corners of %s measured again", held, m.stripName(run))
 	if held < len(p.corners) {
 		text = fmt.Sprintf("%d of %d corners of %s measured again", held, len(p.corners), m.stripName(run))
