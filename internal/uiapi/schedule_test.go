@@ -637,3 +637,26 @@ func TestTheScheduleIsWrittenAtOnePoint(t *testing.T) {
 		t.Errorf("%d writes of the schedule, want 1", n)
 	}
 }
+
+// A tick with nothing to say (no start or minute passed, the same night)
+// raises no version, so the runner's ticks never resend the topics; one
+// past a start does.
+func TestAQuietTickRaisesNoVersion(t *testing.T) {
+	z := siteZone(t)
+	at := time.Date(2026, 11, 11, 14, 0, 0, 0, z)
+	s := newSchedRig(t, at, docOf(&fictionalSite, timed("t1", "aurora-drift", "porch", "18:00", "1 h")), rigOptions{})
+	s.u.hub.update()
+	v := s.u.hub.version()
+	for i := 1; i <= 5; i++ {
+		s.tick(at.Add(time.Duration(i) * 30 * time.Second))
+		s.u.hub.update()
+	}
+	if got := s.u.hub.version(); got != v {
+		t.Fatalf("v went from %d to %d with nothing changed", v, got)
+	}
+	s.tick(time.Date(2026, 11, 11, 18, 0, 0, 0, z))
+	s.u.hub.update()
+	if s.u.hub.version() == v {
+		t.Fatal("a start passed and nothing was published")
+	}
+}

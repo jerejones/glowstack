@@ -236,6 +236,10 @@ func (u *ui) schedTick(now time.Time) {
 		st.since = now
 	}
 	var due []dueRun
+	// Whether a status may have moved: a start, or the end of its
+	// minute, passed, or the night changed. Only then is the topic marked,
+	// so a tick with nothing to say raises no version.
+	moved := false
 	if st.err == nil && now.After(since) {
 		site, _ := u.site(st.doc)
 		// Runs further back than the history keeps are not looked for: a
@@ -250,6 +254,9 @@ func (u *ui) schedTick(now time.Time) {
 			}
 			for d := schedule.DateOf(from.In(site.Zone)).AddDays(-1); !schedule.DateOf(now.In(site.Zone)).AddDays(1).Before(d); d = d.AddDays(1) {
 				r, ok := e.RunOn(d, site)
+				if ok && !r.Start.IsZero() && r.Start.Add(schedGrace).After(from.Add(-schedGrace)) && !r.Start.After(now) {
+					moved = true
+				}
 				if !ok || !r.Runs || !r.Start.After(from) || r.Start.After(now) || r.Start.Before(e.Armed) {
 					continue
 				}
@@ -267,6 +274,7 @@ func (u *ui) schedTick(now time.Time) {
 				due = append(due, dueRun{index: i, entry: e, run: r})
 			}
 		}
+		moved = moved || schedule.NightOf(since, site.Zone).Date != schedule.NightOf(now, site.Zone).Date
 	}
 	st.mu.Unlock()
 	slices.SortStableFunc(due, func(a, b dueRun) int {
@@ -278,7 +286,9 @@ func (u *ui) schedTick(now time.Time) {
 	for _, d := range due {
 		u.fire(d)
 	}
-	u.hub.mark(topicSchedule) // a start passing changes a run's status
+	if moved {
+		u.hub.mark(topicSchedule) // a start passing changes a run's status
+	}
 }
 
 // schedFireArgs is what a run's command puts on.
