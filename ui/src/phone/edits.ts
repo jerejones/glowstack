@@ -18,7 +18,18 @@ import { useSyncExternalStore } from 'react';
 import type { Outcome } from '../api/commands.ts';
 import { WORDS } from './tryWords.ts';
 
-export type Part = 'look' | 'place' | 'time' | 'bright' | 'raise' | 'leave';
+/**
+ * A part of the try-on: a part of one sentence, named with its item
+ * (partOf: "place:3"), or one of the whole try-on's ('raise', 'leave',
+ * 'add', 'drop:3').
+ */
+export type Part = string;
+
+/** The four parts of one sentence. */
+export type SentencePart = 'look' | 'place' | 'time' | 'bright';
+
+/** partOf names a part of one sentence: its kind and its item. */
+export const partOf = (kind: SentencePart, item: string): Part => `${kind}:${item}`;
 
 interface PartState {
   pending: number;

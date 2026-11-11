@@ -44,7 +44,7 @@ import { TextField } from '../kit/TextField.tsx';
 import { thumbFor } from './Tonight.tsx';
 import { changeTryOn, useLock } from './lock.ts';
 import { useShownTryOn } from './putting.ts';
-import { useEdits } from './edits.ts';
+import { useEdits, partOf } from './edits.ts';
 import { WORDS } from './tryWords.ts';
 import { CONDITION_WORDS, placeRows, placeSub, type PlaceRow } from './places.ts';
 import { useSite } from './useSite.ts';
@@ -65,7 +65,7 @@ const SAY = {
   unconfirmed: "We couldn't confirm it moved. The house shows where it is now.",
 };
 
-export function PlacePicker({ form = 'try', look: lookId }: { form?: PickerForm; look?: string | undefined }) {
+export function PlacePicker({ form = 'try', look: lookId, item }: { form?: PickerForm; look?: string | undefined; item?: string | undefined }) {
   const mine = useMine();
   const site = useSite();
   const house = useTopic('house');
@@ -81,7 +81,9 @@ export function PlacePicker({ form = 'try', look: lookId }: { form?: PickerForm;
   const [moving, setMoving] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
   // The try-on as shown (WP3's putting.ts: the sentence at the press while Put on is answered).
   const shownTryOn = useShownTryOn();
-  const look = form === 'try' ? (shownTryOn?.looks?.[0] ?? null) : null;
+  // Which sentence of the try-on (?item=; the first without it).
+  const tried = shownTryOn?.looks ?? [];
+  const look = form === 'try' ? (tried.find((l) => l.item === item) ?? tried[0] ?? null) : null;
   const onHouse = form === 'look' ? (house?.looks?.find((l) => l.id === lookId) ?? null) : null;
   const subject = look ?? onHouse;
   const close = () => closeTo(form === 'try' ? pathTo('try') : '');
@@ -99,11 +101,11 @@ export function PlacePicker({ form = 'try', look: lookId }: { form?: PickerForm;
     if (parentOfChosen) setOpen(parentOfChosen);
     requestAnimationFrame(() => chosenRow.current?.scrollIntoView({ block: 'center' }));
   }, [subject, rows.length, parentOfChosen]);
-  const busy = form === 'try' ? edits.busy('place') : moving.busy;
+  const busy = form === 'try' ? edits.busy(partOf('place', look?.item ?? '')) : moving.busy;
   // The try-on's lock (phone/lock.ts) for its form. From Tonight a row only
   // opens a screen: it changes no lights, so it stays live.
   const why = form === 'tonight' ? null : !lights.live ? lights.reason : form === 'try' ? lock : null;
-  const error = form === 'try' ? edits.error('place') : moving.error;
+  const error = form === 'try' ? edits.error(partOf('place', look?.item ?? '')) : moving.error;
 
   const choose = (id: string) => {
     if (form === 'tonight') {
@@ -113,7 +115,7 @@ export function PlacePicker({ form = 'try', look: lookId }: { form?: PickerForm;
     if (!subject || id === chosen) return;
     setAsked(id);
     if (look) {
-      changeTryOn('place', { item: look.item, place: { targets: [id], except: [] } });
+      changeTryOn(partOf('place', look.item), { item: look.item, place: { targets: [id], except: [] } });
       return;
     }
     if (onHouse) {

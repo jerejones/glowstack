@@ -102,11 +102,17 @@ export interface ConfirmDialogProps {
   confirm: string;
   /** Amber: it cannot be undone. */
   warn?: boolean;
+  /** The way on sends a command: off with the gate's reason while the link is not live (it changes the house or the library). */
+  sends?: boolean;
+  /** The way on is waiting for its answer. */
+  busy?: boolean;
+  /** Its answer was not done: what went wrong, under the button. */
+  error?: string | null | undefined;
   onConfirm: () => void;
   onCancel: () => void;
 }
 
-export function ConfirmDialog({ open, title, children, confirm, warn = false, onConfirm, onCancel }: ConfirmDialogProps) {
+export function ConfirmDialog({ open, title, children, confirm, warn = false, sends = false, busy = false, error, onConfirm, onCancel }: ConfirmDialogProps) {
   return (
     <ModalOverlay className={cx(styles.overlay)} isOpen={open} isDismissable onOpenChange={(o) => !o && onCancel()}>
       <Modal className={cx(styles.modal)}>
@@ -120,7 +126,7 @@ export function ConfirmDialog({ open, title, children, confirm, warn = false, on
               <Button tone="quiet" size="md" onPress={onCancel}>
                 Cancel
               </Button>
-              <Button tone={warn ? 'warn' : 'gray'} size="md" onPress={onConfirm}>
+              <Button tone={warn ? 'warn' : 'gray'} size="md" changesLights={sends} busy={busy} error={error} onPress={onConfirm}>
                 {confirm}
               </Button>
             </ButtonRow>

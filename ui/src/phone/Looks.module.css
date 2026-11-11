@@ -18,6 +18,12 @@
   padding: var(--space-16) var(--space-16) var(--space-8) var(--space-20);
 }
 
+/* "Manage": quiet, 44 px, at the right of the header (the design's Manage looks). */
+.manage {
+  order: 3;
+  margin-left: auto;
+}
+
 /* "for Porch ×": the only "where" on the screen, a chosen fill; one tap clears it. */
 .for {
   display: inline-flex;
@@ -195,3 +201,18 @@
   margin: var(--space-20) 0 0;
   color: var(--t2);
 }
+
+/* "With Aurora ×": choosing a look to try with the one tried on; cool, this screen only. */
+.for.adding {
+  background: var(--screen-bg);
+  color: var(--screen);
+}
+
+.for.adding[data-hovered] {
+  background: var(--screen-hover);
+}
+
+.for.adding[data-pressed] {
+  background: var(--screen-press);
+}
+

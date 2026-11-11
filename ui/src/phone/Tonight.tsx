@@ -366,6 +366,12 @@ function Favorites({ looks, onHouse }: { looks: readonly LibraryLook[] | null | 
           <Icon name="looks" size={22} />
           {WORDS.seeAllLooks}
         </Link>
+        {row.choose && (
+          <Link to={pathTo('looks-manage')} className={cx(text.b, styles.seeAll)}>
+            <Icon name="star" size={22} />
+            {WORDS.chooseFavorites}
+          </Link>
+        )}
       </section>
     );
   }
@@ -382,6 +388,13 @@ function Favorites({ looks, onHouse }: { looks: readonly LibraryLook[] | null | 
             {l.name}
           </Link>
         ))}
+        {/* With no favorites the row is the first looks, and ends with the way to choose some (plan 3.7). */}
+        {row.choose && (
+          <Link to={pathTo('looks-manage')} className={cx(text.m, styles.fv, styles.fvAll)}>
+            <Icon name="star" size={18} />
+            {WORDS.chooseFavorites}
+          </Link>
+        )}
       </div>
     </section>
   );

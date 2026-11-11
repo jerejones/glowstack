@@ -18,7 +18,7 @@
 import { useSyncExternalStore } from 'react';
 import { act } from '../api/client.ts';
 import { randomID } from '../api/commands.ts';
-import type { RaisedDimmer, TryOnChange } from '../api/types.gen.ts';
+import type { RaisedDimmer, TryOnChange, TryOnLookSet } from '../api/types.gen.ts';
 import { WORDS } from './tryWords.ts';
 import { refuse, track, type Part } from './edits.ts';
 import { forget, frozen, putting, subscribePutting } from './putting.ts';
@@ -37,6 +37,30 @@ export function changeTryOn(part: Part, args: TryOnChange): boolean {
   }
   forget();
   void track(part, act('tryon.change', args).outcome);
+  return true;
+}
+
+/** addTryOn adds a sentence to the try-on ("Try another look with it"), unless a Put on is unanswered. */
+export function addTryOn(args: TryOnLookSet): boolean {
+  const why = lockedFor();
+  if (why) {
+    refuse('add', WORDS.notChanged(why));
+    return false;
+  }
+  forget();
+  void track('add', act('tryon.add', args).outcome);
+  return true;
+}
+
+/** dropTryOn takes one sentence out of the try-on (its X), unless a Put on is unanswered. */
+export function dropTryOn(item: string): boolean {
+  const why = lockedFor();
+  if (why) {
+    refuse(`drop:${item}`, WORDS.notChanged(why));
+    return false;
+  }
+  forget();
+  void track(`drop:${item}`, act('tryon.drop', { item }).outcome);
   return true;
 }
 

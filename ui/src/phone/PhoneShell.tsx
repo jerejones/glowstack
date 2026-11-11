@@ -41,6 +41,7 @@ const NotFound = later(() => import('../app/Pages.tsx').then((m) => m.NotFound),
 // the fonts); the other screens load when they are first opened, as their
 // own shapes in gray meanwhile.
 const Looks = later(() => import('./Looks.tsx').then((m) => m.Looks), NotLoaded);
+const ManageLooks = later(() => import('./ManageLooks.tsx').then((m) => m.ManageLooks), NotLoaded);
 const TryOnScreen = later(() => import('./TryOn.tsx').then((m) => m.TryOnScreen), NotLoaded);
 const TimeRows = later(() => import('./TryOn.tsx').then((m) => m.TimeRows), NotLoaded);
 const PlacePicker = later(() => import('./PlacePicker.tsx').then((m) => m.PlacePicker), NotLoaded);
@@ -110,7 +111,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
         if (m.route.name === 'looks') {
           screen = (
             <Suspense fallback={<Shape kind="looks" />}>
-              <Looks forPlace={m.query['for']} />
+              <Looks forPlace={m.query['for']} add={m.query['add'] === '1'} swap={m.query['swap']} />
             </Suspense>
           );
           break;
@@ -140,7 +141,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
             <Suspense fallback={null}>
               <Sheet title={page.heading} onClose={close}>
                 <Suspense fallback={<Shape kind="list" />}>
-                  <TimeRows />
+                  <TimeRows item={m.query['item']} />
                 </Suspense>
               </Sheet>
             </Suspense>
@@ -210,6 +211,14 @@ export function PhoneShell({ loc }: { loc: Location }) {
           );
           break;
         }
+        if (m.route.name === 'looks-manage') {
+          screen = (
+            <Suspense fallback={<Shape kind="list" />}>
+              <ManageLooks />
+            </Suspense>
+          );
+          break;
+        }
         if (m.route.name === 'try') {
           screen = (
             <Suspense fallback={<Shape kind="task" />}>
@@ -230,7 +239,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
           const form = m.route.name === 'try-place' ? 'try' : m.route.name === 'house-places' ? 'tonight' : 'look';
           screen = (
             <Suspense fallback={<Shape kind="list" />}>
-              <PlacePicker form={form} look={m.params['look']} />
+              <PlacePicker form={form} look={m.params['look']} item={m.query['item']} />
             </Suspense>
           );
           break;

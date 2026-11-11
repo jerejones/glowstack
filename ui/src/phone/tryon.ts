@@ -8,7 +8,7 @@
 import type { LifetimeSet, LookRef, RaisedDimmer, Strip } from '../api/types.gen.ts';
 import { joinNames } from '../app/placeLine.ts';
 
-/** The three lifetimes the time sheet offers (P9b adds "until a time"). */
+/** The three lengths the time sheet offers; its fourth row is a time of day (untilTime). */
 export const TIMES: readonly { key: string; label: string; lifetime: LifetimeSet | null }[] = [
   { key: '10m', label: '10 minutes', lifetime: { for: '10m' } },
   { key: '1h', label: '1 hour', lifetime: { for: '1h' } },
@@ -32,6 +32,43 @@ export function timeKey(l: LifetimeSet | null | undefined): string | null {
   if (s === 600) return '10m';
   if (s === 3600) return '1h';
   return null;
+}
+
+/** UNTIL_KEY is the time sheet's fourth row: until a time of day. */
+export const UNTIL_KEY = 'at';
+
+/**
+ * untilTime is the next moment the clock reads hh:mm, as the lifetime the
+ * server takes: later today, or tomorrow when that time has passed (or is
+ * now). Null for something that is not a time of day.
+ */
+export function untilTime(hhmm: string, now: Date): LifetimeSet | null {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm.trim());
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (h > 23 || min > 59) return null;
+  const at = new Date(now);
+  at.setHours(h, min, 0, 0);
+  if (at.getTime() <= now.getTime()) at.setDate(at.getDate() + 1);
+  return { until: at.toISOString() };
+}
+
+/** clockValue is a lifetime's time of day as a time field holds it ("23:30"), or "" for none. */
+export function clockValue(l: LifetimeSet | null | undefined): string {
+  if (!l?.until) return '';
+  const at = new Date(l.until);
+  if (Number.isNaN(at.getTime())) return '';
+  return `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+}
+
+/** tryOnName names a try-on in a line: "Aurora", "Aurora and Tide", "Aurora and 2 more". */
+export function tryOnName(looks: readonly { name: string }[] | null | undefined): string {
+  const l = looks ?? [];
+  if (l.length === 0) return '';
+  if (l.length === 1) return l[0]?.name ?? '';
+  if (l.length === 2) return `${l[0]?.name} and ${l[1]?.name}`;
+  return `${l[0]?.name} and ${l.length - 1} more`;
 }
 
 /** timeWords is the time token's words: "10 minutes", "until I take it off", "until 11:30 pm". */

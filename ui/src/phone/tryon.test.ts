@@ -78,3 +78,20 @@ test('dimmers at 0% that hide the try-on, and the raise', () => {
   assert.equal(alsoLine([porch], []), null);
   assert.equal(alsoLine([], [{ id: '1', name: 'Hearth glow', place: 'Shed' }]), null);
 });
+
+test('until a time: the next moment the clock reads it, today or tomorrow', async () => {
+  const { untilTime, clockValue, tryOnName } = await import('./tryon.ts');
+  const now = new Date(2026, 10, 11, 20, 15, 0);
+  const later = untilTime('23:30', now);
+  assert.equal(new Date(later?.until ?? '').getDate(), 11);
+  assert.equal(clockValue(later), '23:30');
+  const passed = untilTime('07:05', now);
+  assert.equal(new Date(passed?.until ?? '').getDate(), 12);
+  assert.equal(clockValue(passed), '07:05');
+  assert.equal(new Date(untilTime('20:15', now)?.until ?? '').getDate(), 12, 'now is not later');
+  assert.equal(untilTime('25:00', now), null);
+  assert.equal(untilTime('', now), null);
+  assert.equal(tryOnName([{ name: 'A' }]), 'A');
+  assert.equal(tryOnName([{ name: 'A' }, { name: 'B' }]), 'A and B');
+  assert.equal(tryOnName([{ name: 'A' }, { name: 'B' }, { name: 'C' }]), 'A and 2 more');
+});

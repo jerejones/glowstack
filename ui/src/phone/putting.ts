@@ -35,6 +35,7 @@ import { store } from '../api/store.ts';
 import type { TryOn } from '../api/types.gen.ts';
 import { navigate } from '../app/router.ts';
 import { WORDS } from '../words.ts';
+import { tryOnName } from './tryon.ts';
 
 export type Putting =
   | { kind: 'idle' }
@@ -99,7 +100,7 @@ export function frozen(p: Putting): p is Extract<Putting, { kind: 'putting' | 'c
 export function putOn(held: TryOn, only: boolean, id?: string): void {
   if (frozen(state)) return;
   const expect = held.version;
-  const name = held.looks?.[0]?.name ?? '';
+  const name = tryOnName(held.looks);
   const sent = act('tryon.put_on', only ? { only: true, expect } : { expect }, id ? { id } : {});
   set({ kind: 'putting', id: sent.id, only, name, expect, held });
   void sent.outcome.then((out) => {

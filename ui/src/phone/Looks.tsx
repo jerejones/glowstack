@@ -22,6 +22,7 @@ import { Heading } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
 import { LookThumb } from '../app/Thumb.tsx';
 import { pathTo } from '../app/routes.ts';
+import { navigate } from '../app/router.ts';
 import { Button } from '../kit/Button.tsx';
 import { Chip, ChipRow } from '../kit/Chip.tsx';
 import { Icon, type IconName } from '../kit/Icon.tsx';
@@ -42,9 +43,9 @@ function howItMoves(l: Described): { icon: IconName | null; words: string } {
   return { icon: l.moves || l.travel_kind === 'show' ? icon : null, words: l.line };
 }
 
-function LookTile({ look, on, swap }: { look: Described; on: string | undefined; swap: boolean }) {
+function LookTile({ look, on, swap }: { look: Described; on: string | undefined; swap: Record<string, string> }) {
   const line = howItMoves(look);
-  const to = pathTo('try', {}, { look: look.id, ...(on ? { on } : {}), ...(swap ? { swap: '1' } : {}) });
+  const to = pathTo('try', {}, { look: look.id, ...(on ? { on } : {}), ...swap });
   return (
     <li className={styles.cell}>
       <Link to={to} className={cx(styles.tile)} aria-label={`${WORDS.tryOnLook(look.name)}${look.favorite ? `, ${WORDS.favorite}` : ''}`}>
@@ -68,8 +69,8 @@ function LookTile({ look, on, swap }: { look: Described; on: string | undefined;
   );
 }
 
-function PatternTile({ pattern, on, swap }: { pattern: Pattern; on: string | undefined; swap: boolean }) {
-  const to = pathTo('try', {}, { pattern: pattern.id, ...(on ? { on } : {}), ...(swap ? { swap: '1' } : {}) });
+function PatternTile({ pattern, on, swap }: { pattern: Pattern; on: string | undefined; swap: Record<string, string> }) {
+  const to = pathTo('try', {}, { pattern: pattern.id, ...(on ? { on } : {}), ...swap });
   return (
     <li className={styles.cell}>
       <Link to={to} className={cx(styles.tile)} aria-label={WORDS.tryOnLook(pattern.name)}>
@@ -83,11 +84,18 @@ function PatternTile({ pattern, on, swap }: { pattern: Pattern; on: string | und
   );
 }
 
-export function Looks({ forPlace }: { forPlace: string | undefined }) {
+/**
+ * Looks. Opened from a try-on's look (?swap=: which sentence), the look
+ * tapped takes that sentence's look; from "Try another look with it"
+ * (?add=1), it is added as a sentence of its own. A try-on open and
+ * neither asked: the look tapped takes the first sentence's look.
+ */
+export function Looks({ forPlace, add = false, swap: swapItem }: { forPlace: string | undefined; add?: boolean; swap?: string | undefined }) {
   const library = useTopic('looks');
   const site = useSite();
-  // A try-on is open: the look tapped takes the place of the one in its sentence.
-  const swap = Boolean(useMine()?.tryon?.looks?.length);
+  const tried = useMine()?.tryon?.looks ?? [];
+  const adding = add && tried.length > 0;
+  const swap: Record<string, string> = adding ? { add: '1' } : tried.length > 0 ? { swap: swapItem ?? '1' } : {};
   const looks = useMemo(() => (library?.looks ?? []) as Described[], [library]);
   const patterns = useMemo(() => (site?.patterns ?? []).filter((p) => !p.show), [site]);
   const [chosen, setChosen] = useState<Filter | null>(null);
@@ -103,8 +111,19 @@ export function Looks({ forPlace }: { forPlace: string | undefined }) {
     <div className={styles.screen}>
       <header className={styles.head}>
         <Heading className={text.d1}>{WORDS.looks}</Heading>
+        <span className={styles.manage}>
+          <Button tone="quiet" size="sm" onPress={() => navigate(pathTo('looks-manage'))}>
+            {WORDS.manage}
+          </Button>
+        </span>
+        {adding && (
+          <Link to={pathTo('try')} className={cx(text.m, styles.for, styles.adding)} aria-label={WORDS.stopAdding}>
+            {WORDS.addingTo(tried[0]?.name ?? '')}
+            <Icon name="x" size={18} />
+          </Link>
+        )}
         {forPlace && (
-          <Link to={pathTo('looks')} className={cx(text.m, styles.for)} aria-label={WORDS.clearFor(place ?? forPlace)}>
+          <Link to={pathTo('looks', {}, adding ? { add: '1' } : {})} className={cx(text.m, styles.for)} aria-label={WORDS.clearFor(place ?? forPlace)}>
             {WORDS.forPlace(place ?? forPlace)}
             <Icon name="x" size={18} />
           </Link>

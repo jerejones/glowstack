@@ -20,6 +20,7 @@ const TABLE: [string, string][] = [
   ['places', 'house-places'],
   ['look/12/place', 'look-place'],
   ['looks', 'looks'],
+  ['looks/manage', 'looks-manage'],
   ['try', 'try'],
   ['try/place', 'try-place'],
   ['try/time', 'try-time'],
