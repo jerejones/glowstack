@@ -2442,9 +2442,12 @@ Numbered by slice, so slices built side by side never collide.
   its strip and number along it, the smallest named place that holds it
   (a place made of part of a strip included), its zone, controller,
   output and index, and whether its position is measured (between two
-  measured points, or at one) or estimated. Its screen is the place's
-  for its strip, titled "{strip} · light {n}", with the core sample of
-  that one light and a Details list. A strip's screen has a "Light"
+  measured points, or at one) or estimated. Its screen is titled
+  "{strip} · light {n}", with the core sample of that one light and a
+  Details list. It offers nothing that changes the lights: no command acts
+  on one light, and what a screen acts on is what its heading names (WP4
+  review 1, M4). White, Dark, Take off here and choosing a look are its
+  strip's, one explicit step away ("Go to {strip}"). A strip's screen has a "Light"
   field (1 to its count) that opens it, so the list reaches everything
   press and hold does.
 - **P5.6. The list of places in three forms** (`phone/PlacePicker.tsx`):

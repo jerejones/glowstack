@@ -82,6 +82,8 @@ const SAY = {
   noLightTitle: 'There’s no such light',
   noLight: 'This house has no light with that number, or it couldn’t be read just now.',
   dead: 'This light is out.',
+  wholePlace: (strip: string) => `White, Dark, Take off here and choosing a look act on a whole place. This light is on ${strip}.`,
+  goTo: (strip: string) => `Go to ${strip}`,
 };
 
 type For = '10 min' | '1 h' | 'until';
@@ -101,9 +103,9 @@ const words = (out: { kind: string; text?: string; fix?: string }) =>
 function useLight(pixel: number | null, gen: number | undefined): Light | string | null {
   const [got, setGot] = useState<Light | string | null>(null);
   useEffect(() => {
+    setGot(null); // a place, or another light: nothing of the last light stays
     if (pixel === null) return;
     let alive = true;
-    setGot(null);
     fetch(apiURL(pageAPIBase(document), `lights/${pixel}`))
       .then(async (r) => {
         if (!r.ok) throw new Error(await r.text()); // read, or the request stays open
@@ -117,7 +119,7 @@ function useLight(pixel: number | null, gen: number | undefined): Light | string
       alive = false;
     };
   }, [pixel, gen]);
-  return got;
+  return pixel === null ? null : got;
 }
 
 /** nameOf is a place's (or a strip's) name. */
@@ -270,7 +272,7 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
                   </span>
                 )}
               </span>
-              {r.here !== 'hidden' && (
+              {r.here !== 'hidden' && !lightInfo && (
                 <Button tone="quiet" size="sm" changesLights busy={offs.busy === r.id} label={SAY.takeOffHereOf(r.name, name)} onPress={() => takeOffHere(r.id)}>
                   {SAY.takeOffHere}
                 </Button>
@@ -296,6 +298,18 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
           </form>
         )}
 
+        {lightInfo ? (
+          // One light: nothing here changes more than it, so the actions are its strip's, one explicit step away
+          // (WP4 review 1, M4): what a screen acts on is what its heading names.
+          <div className={cx(styles.toStrip)}>
+            <p className={cx(text.b, styles.about)}>{SAY.wholePlace(name)}</p>
+            <Link to={pathTo('place', { place })} className={cx(text.b, styles.goStrip)}>
+              {SAY.goTo(name)}
+              <Icon name="right" size={18} />
+            </Link>
+          </div>
+        ) : (
+          <>
         <h2 className={cx(text.cap, styles.cap)}>{SAY.quickFor}</h2>
         <Choice
           label={SAY.quickFor}
@@ -324,6 +338,8 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
         <Button tone="primary" size="lg" block icon="looks" onPress={() => navigate(pathTo('looks', {}, { for: place }))}>
           {SAY.chooseFor(name)}
         </Button>
+          </>
+        )}
       </div>
     </div>
   );

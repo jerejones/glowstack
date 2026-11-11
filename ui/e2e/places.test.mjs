@@ -197,7 +197,16 @@ test('the list of places does by keyboard what the house does: a place, a strip 
     await page.getByText('Details').waitFor();
     const n5 = strip.reversed ? strip.last - 4 : strip.first + 4;
     assert.match(page.url(), new RegExp(`/light/${n5}$`));
-    // White, by keys, on the strip.
+    // One light offers nothing that would change more than that light (WP4 review 1, M4): what a
+    // screen acts on is what its heading names. Its strip is one explicit step away.
+    for (const name of [/^White on/, /^Dark on/, /^Take .* off/, /^Choose a look for/]) {
+      assert.equal(await page.getByRole('button', { name }).count(), 0, `the one-light screen offers ${name}`);
+    }
+    const toStrip = page.getByRole('link', { name: `Go to ${strip.name}` });
+    await toStrip.focus();
+    await page.keyboard.press('Enter');
+    await page.getByRole('heading', { level: 1, name: strip.name }).waitFor();
+    // White, by keys, on the strip, named as the strip.
     const w = page.getByRole('button', { name: `White on ${strip.name}` });
     await w.focus();
     await page.keyboard.press('Enter');
