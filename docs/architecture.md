@@ -1888,10 +1888,9 @@ Numbered by slice, so slices built side by side never collide.
   `ui/e2e/tonight.test.mjs` measures it). With no favorites the row is
   "Looks" and the first six (plan 3.7; "Choose favorites" comes with
   managing looks, P9a).
-- **P1.4. A card's brightness is a still picture until P4a** makes it the
-  strip a thumb drags: the look's dots at rest, lit to its level, and the
-  number. Nothing on a card is a control yet, so nothing links to Adjust
-  (a placeholder until P6a).
+- **P1.4. A card's brightness is a still picture until its controls
+  load** (P4a.1): the look's dots at rest, lit to its level, and the
+  number. Nothing links to Adjust (a placeholder until P6a).
 - **P2.1. Thumbnails are drawn from the sprite** (`api/thumbs.ts`,
   `app/Thumb.tsx`): a tile is a grid of dots, each row the strip one
   frame later, so the pattern's movement reads as it travels; one
@@ -1971,6 +1970,105 @@ Numbered by slice, so slices built side by side never collide.
     pending, and Put on done with the reply before the state, the state
     before the reply, and refused. In every case the sentence at the
     press equals the server's try-on and what went on the house.
+
+- **P4a.1. A card's controls load after the first paint**
+  (`phone/CardControls.tsx`, lazy). Tonight's first load draws each card
+  with its still picture (P1.4) and a "more" button that is disabled
+  ("Loading…") for that moment; the strip and the menu replace them in
+  place, the same size. The house's frame (`app/LazyHouse.tsx`) and the
+  sheet's frame load the same way. The first load was 199.0 kB of 200 kB
+  at WP4's tip: the next screen package has about 1 kB.
+- **P4a.2. A dragged value** (`api/live.ts`, `app/useLive.ts`). The
+  thumb's value is shown while it is down and until the store's version
+  holds the last change sent; at most one change is in flight, the
+  newest waiting (plan 3.2, "Order"), each pressed at its own moment. One
+  drag is one undo group; a key's step is its own. A refusal or no answer
+  drops the local value at once and says why under the control. The
+  delivered figure is not shown as a number: the bolt says the power
+  limit holds the look back, and its spoken value adds what the house
+  shows, a sample up to half a second old.
+- **P4a.3. A card's forms** (`phone/tonight.ts`, `cardForm`). From the
+  look's `not_showing`: covered and `showing: hidden` is one line,
+  "… · hidden under … · Take off"; strips not wired is one line with
+  "Why?"; any other cause (a dimmer, power, a controller) keeps the card
+  and puts one amber line, "Not showing: …", in place of its place,
+  which opens the light path. A look covered in part is a card. The
+  one-line forms count among the full cards when the fold is worked out;
+  the fold itself is P1.2's.
+- **P4a.4. Taking a look off from its card** is the menu's "Take off" or a
+  swipe to the left from anywhere on the card but its controls and the
+  screen's leftmost 24 px (the browser's Back). The card collapses at
+  once and stays collapsed until the house no longer has the look; a
+  refusal brings it back with the words at the card. "Change where it
+  is" opens the list of places in its second form (`/look/{id}/place`);
+  "Save as a look" is the kit dialog with one text field (`looks.save`).
+  The card's arrow to Adjust waits for P6a.
+- **P4b.1. Other hands** (`phone/others.ts`, `phone/useOthers.ts`). A
+  listed change by anyone but this screen (`by.screen`) marks each look
+  or dimmer it names: `change`, `put_on` and `put_back` mark looks,
+  `dimmer` marks dimmers ("" is the whole house). The card or row with
+  that id pulses once (`--dur-pulse`) and carries "{Source} · just now"
+  for one minute; with no such card nothing happens. A tag waits while
+  any control on the screen is being dragged (`app/touching.ts`), so
+  nothing moves under the thumb; the pulse moves nothing, so it plays.
+- **P4b.2. The dimmers sheet** (`phone/Dimmers.tsx`, `phone/dimmers.ts`)
+  says who set a dimmer at 0% and when, and "who set it is not known"
+  when the server does not know, never a guess. A zone says how many
+  looks show in it (`showing` all or part, whose lights reach the zone's
+  place). Its under-screen is always its parent: opened from Looks it
+  shows Tonight under it and closes back to Looks, as F4a's router does.
+- **P5.1. A place is a screen with the tab bar,** not a sheet (p-place
+  draws the tab bar and its own house). `/place/{place}?strip=` is a
+  place, reached from the strip named; `/light/{pixel}` is one light.
+  Both close to Tonight with the down arrow. The route is one screen
+  while it widens (`screenKey`), so focus stays on the ladder, and
+  widening replaces the history entry, so Back returns to where it was
+  opened.
+- **P5.2. Tapping the house** (`phone/place.ts`, `tapped`). A tap chooses
+  the strip (its first rung); a tap on the same strip widens one rung of
+  the site document's ladder, and Everything stays Everything; another
+  strip starts again. Press and hold opens the light. The ladder is the
+  strip's as the site document gives it, any number of rungs, in a
+  scrolling row. A place reached from the list shows the ladder of the
+  first of its strips that has it as a rung; a place made of part of a
+  strip has none.
+- **P5.3. What is on here** (`phone/place.ts`, `sample`) is worked out
+  from the looks' exact lights (`spans`) and see-through, top first: a
+  look shows where no look above that is not see-through reaches;
+  "Underneath, hidden for now" when nothing of it shows. Each look that
+  shows has "Take off here" (`look.take_off` with the place), which cuts
+  at once, as the engine does for part of a place, while taking a look
+  off entirely fades: this package keeps the engine's behavior (E0
+  review 1, S1). A refusal (a look put back inside a place it was taken
+  off) is said at the row.
+- **P5.4. Quick light** starts at 10 minutes and keeps the last time
+  chosen for the rest of the visit. White and Dark are `quick_light`.
+- **P5.5. One light** is `GET /lights/{pixel}` (`internal/uiapi/lights.go`):
+  its strip and number along it, the smallest named place that holds it
+  (a place made of part of a strip included), its zone, controller,
+  output and index, and whether its position is measured (between two
+  measured points, or at one) or estimated. Its screen is the place's
+  for its strip, titled "{strip} · light {n}", with the core sample of
+  that one light and a Details list. A strip's screen has a "Light"
+  field (1 to its count) that opens it, so the list reaches everything
+  press and hold does.
+- **P5.6. The list of places in three forms** (`phone/PlacePicker.tsx`):
+  `try` (P3a.2), `look` (from a card: "{look} is on", the live house and
+  the warm line, choosing moves the look at once) and `tonight` (from
+  "Places" at the right end of Tonight's key line: a row opens that
+  place and changes nothing, so it stays usable while the link is
+  checking). The key line keeps the key centered while both ends fit; a
+  key too wide for the line (the large site's six states) takes its own.
+- **P8.1. The light path** (`phone/Why.tsx`) is read from `GET /why` and
+  again whenever `house`, `dimmers`, `strips` or `power` changes, so after
+  its fix it turns warm without a reload. The warm line runs to the first
+  step that blocks and flows once (`--dur-path`); below, the path is
+  dashed. A blocking step's fix is `dimmer.raise` for the look the server
+  names, or words with no button. The last step ("The house") reports
+  what came of the others and is not drawn amber. Opened from a card's
+  amber line or "Why?", and from a strip's screen ("Why is this dark?")
+  when nothing shows there, it is not working, or its zone or the house
+  is at 0%. A look that has gone says so and leads to Tonight.
 
 ### Output-relative indices
 

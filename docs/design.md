@@ -2021,7 +2021,10 @@ relative, so the app works behind a proxy under any prefix.
 | Screen | Path | Phone | Desktop |
 |---|---|---|---|
 | Tonight / the studio | `/` | Tonight | the studio |
-| A place | `/place/{place}` | a sheet over Tonight | the studio, that place chosen |
+| A place | `/place/{place}` (`?strip=` the strip it was reached from) | a screen, with the tab bar | the studio, that place chosen |
+| One light | `/light/{pixel}` | the place's screen, for that light | the studio |
+| The list of places | `/places` | a task screen | the studio |
+| Where a look is | `/look/{id}/place` | the list of places, for that look | the studio, that row chosen |
 | Looks | `/looks`, `/looks?for={place}` | Looks | the studio, its panel filtered |
 | Trying on | `/try` (`?look=…` or `?pattern=…`, `&on=…`, `&swap=1`) | a task screen | the studio with the panel |
 | The list of places, for a try-on | `/try/place` | a task screen | the studio with the panel |
@@ -2067,8 +2070,20 @@ A view's path names it: `wiring`, `travel`, `stretch`, `measured`,
   a card ("Hearth glow on Shed and Porch steps", its time left, its
   brightness) joined by "on top of". Beyond three looks the newest two
   stay whole and the rest fold to one line each under "on top of N
-  more". Beside the heading, the whole house's dimmer level (the button
-  to the dimmers comes with them). With nothing
+  more". A card's brightness is its strip: a drag goes to the house as
+  it moves and is one step for Undo, and the thumb stays where it was
+  let go. An amber bolt says the power limit holds the look back. A
+  see-through look is tagged. A card's menu takes the look off, changes
+  where it is, or saves it as a look; a swipe to the left takes it off
+  too. A look that cannot show says so in one line ("… · not wired yet ·
+  Why?", "… · hidden under … · Take off"), or, for any other reason, its
+  card carries one amber line, "Not showing: Porch is at 0%", which opens
+  **Why is it dark?**. When someone else changes a look or a dimmer, its
+  card or row pulses once and says who for a minute ("Home Assistant ·
+  just now"). Beside the heading, **Dimmers** with the whole house's
+  level opens the dimmers: the whole house, then each zone, with who set
+  a dimmer at 0% and when. Under the house, **Places** opens the list of
+  places. With nothing
   on: "The house is dark" and the favorites. The favorites (or, with
   none, the first six looks) end the screen.
   Every change from anywhere (`glowctl`, a WLED device, another screen)
@@ -2091,6 +2106,29 @@ A view's path names it: `wiring`, `travel`, `stretch`, `measured`,
   moves to Tonight once Tonight can show it on.
   If the house does not answer, the screen says "We couldn't confirm …
   Checking…", then the truth, and "Try again" only when it did not go on.
+
+### A place, and why it is dark (the phone)
+
+- **Tap a strip** on the house: that strip is chosen and its screen opens.
+  Tap it again and the choice widens, rung by rung, to Everything; the
+  ladder under the house shows every rung, the current one filled.
+  **Press and hold** for the same screen on that one light, with its
+  details: strip and number, place, zone, controller and output, and
+  whether its position was measured or estimated.
+- **A place's screen** says what is showing there and what is underneath,
+  each look that shows with **Take off here** (it stays everywhere else,
+  and what was underneath shows); **Quick light** for 10 minutes, 1 hour
+  or until taken off, then White or Dark; and **Choose a look for
+  {place}**. A strip's screen has a "Light" number field, and, when the
+  strip is dark, **Why is this dark?**.
+- **The list of places** is the house in words: from Tonight a row opens
+  that place; from a card's "Change where it is" a row moves the look on
+  the house at once, under the warm line.
+- **Why is it dark?** is the light path's six steps, a warm line flowing
+  down to the step that blocks it. That step carries its one fix (raising
+  the dimmer) and what else it lights; steps below it are still checked.
+  After the fix the path turns warm with no reload. Nothing here is a
+  power command.
 
 ### Loading
 

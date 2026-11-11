@@ -49,8 +49,12 @@ const ROUTES = () => [
   ['look/1/more', 'More settings', 'More settings'],
   ['look/1/eyes-up', 'Eyes up', 'Eyes up'],
   ['dimmers', 'Dimmers', 'Dimmers'],
-  ['why/look/1', 'Why is it dark?', 'Why is it dark?'],
-  [`why/strip/${encodeURIComponent(strip().id)}`, 'Why is it dark?', 'Why is it dark?'],
+  // Look 1 is not on: the light path says so (P8). A strip's names it.
+  ['why/look/1', 'That look is no longer on', 'Why is it dark?'],
+  [`why/strip/${encodeURIComponent(strip().id)}`, `Why is ${strip().name} dark?`, 'Why is it dark?'],
+  [`light/${strip().first}`, `${strip().name} · light ${strip().reversed ? strip().lights : 1}`, 'A light'],
+  ['places', 'Places', 'Places'],
+  ['look/1/place', 'Choose a place', 'Change where it is'],
   ['shows/1', 'Show editor', 'Show editor'],
   ['workshop', 'Workshop', 'Workshop'],
   ['workshop/health/power', 'Health', 'Health'],
@@ -100,10 +104,11 @@ test('every path answers in both shells, with its own heading and title', { skip
           assert.deepEqual(seen.errors, []);
           assert.deepEqual(restFonts(seen.requests), [], 'a first load fetches no rest file');
           assert.equal(await page.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth), true, 'no sideways scroll');
-          // Nothing links to a screen that is not built: every link goes to Tonight, Looks, a try-on or the studio.
+          // Nothing links to a screen that is not built: every link goes to Tonight, Looks, a try-on, a
+          // place, a light, the list of places, the light path or the studio.
           // The skip link goes to this page's own #main, so it is left out.
           const links = await page.$$eval('a[href]', (as) => as.filter((a) => !a.hash).map((a) => new URL(a.href).pathname));
-          for (const href of links) assert.match(href, /^\/v2\/(looks|try)?$/, `a link to ${href}`);
+          for (const href of links) assert.match(href, /^\/v2\/((looks|try|places)|(place|light|why\/look|why\/strip)\/[^/]+|look\/[^/]+\/place)?$/, `a link to ${href}`);
           // Everything the route draws is inside the gate, and the gate is live: the screen and any open sheet.
           const gated = await page.evaluate(() =>
             [...document.querySelectorAll('main, dialog[open] h2')].map((e) => {
@@ -245,8 +250,7 @@ test('Back, Escape and the down arrow close a sheet', { skip }, async () => {
   const { ctx, page } = await open(PHONE, '');
   try {
     await page.locator('main h1').waitFor();
-    // Nothing links to the Dimmers sheet yet (P4b builds it), so the test
-    // moves the way the router's own links do: a history entry one deeper.
+    // The test moves the way the router's own links do: a history entry one deeper.
     const push = (path) =>
       page.evaluate((p) => {
         history.pushState({ glowstack: { idx: (history.state?.glowstack?.idx ?? 0) + 1, scroll: 0 } }, '', p);
@@ -285,7 +289,16 @@ test('Back, Escape and the down arrow close a sheet', { skip }, async () => {
 });
 
 test('a sheet or task screen opened from a link closes to its parent', { skip }, async () => {
-  const { ctx, page } = await open(PHONE, `place/${encodeURIComponent(longest().id)}`);
+  // A place is a screen of its own (P5): its down arrow goes to Tonight.
+  const place = await open(PHONE, `place/${encodeURIComponent(longest().id)}`);
+  try {
+    await place.page.getByRole('heading', { level: 1, name: longest().name }).waitFor();
+    await place.page.getByRole('button', { name: 'Close' }).click();
+    await place.page.waitForURL('**/v2/');
+  } finally {
+    await place.ctx.close();
+  }
+  const { ctx, page } = await open(PHONE, 'dimmers');
   try {
     await page.locator('dialog[open]').waitFor();
     await page.keyboard.press('Tab');
