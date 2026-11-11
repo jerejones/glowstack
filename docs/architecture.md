@@ -1521,8 +1521,9 @@ Numbered by slice, so slices built side by side never collide.
   its own is described by it, and so is the group, so one visible line
   still reaches assistive technology for every control (F6 review 1, M3).
   And every control takes its guard from `useGated` (F6.12): an action
-  needs a permit from its own gesture, and `report(fn)` is the one way a
-  control reports a change. A refused change is not kept to be sent
+  needs a permit from its own gesture, a busy or read-only control is
+  inert as a disabled one is, and `report(fn)` is the one way a control
+  reports a change. A refused change is not kept to be sent
   later. A control that
   changes the lights takes `changesLights` and is disabled with
   `useLights()`'s reason while the connection is not live; a screen's own
@@ -1698,15 +1699,19 @@ Numbered by slice, so slices built side by side never collide.
     the number is known). Composite controls get wide cells.
 
 - **F6.11. Two properties of the whole kit, held by walking it** (F6
-  reviews 4 and 5). Five test files share `ui/e2e/kitwalk.mjs` and run
+  reviews 4 to 6). Five test files share `ui/e2e/kitwalk.mjs` and run
   side by side.
 
   **What they walk.** They find the controls from the page, with the
-  sweep's own selector for a control, at their middle and inside their
-  edge. They reach every state an opener opens: an element with
-  `aria-haspopup` or `data-opens`, such as the sheet, the question, the
-  menu, and a typed number's editor. A control or a state added to
-  `/kit` is walked without anyone listing it.
+  sweep's own selector for a control. They reach every state an opener
+  opens: an element with `aria-haspopup` or `data-opens`, such as the
+  sheet, the question, the menu, and a typed number's editor. A control
+  or a state added to `/kit` is walked without anyone listing it. Each
+  part is touched at each of its hit regions: its middle (the words),
+  inside its edge (the padding) and its icon. A kind of part is its role
+  or tag, its first class, whether it submits, opens or waits, and
+  whether it is enabled; the first of each kind gets every gesture at
+  every region, the rest the basic ones at their middle.
 
   **What they watch.** Observation is outside the guard: `/kit`'s own
   handlers (`heard()` in `KitPage.tsx` dispatches `kit-heard`) and every
@@ -1717,64 +1722,100 @@ Numbered by slice, so slices built side by side never collide.
     (`kit-walk-scroll-a`, `-b` and `-states`). At 390 px a real touch
     begins on every part, on the page and in every opened state. The
     gestures: straight, a slow start, held then panned, sideways first,
-    diagonal. A straight one scrolls and changes nothing (inside a state
-    that locks scrolling, it changes nothing). Every other touch is a
-    scroll or an adjustment, never both. At 1440 px a mouse wheel turns
-    over every control.
+    diagonal, and a sideways swipe along a row that scrolls sideways (a
+    chip row). A straight one, and the swipe along a row, scrolls and
+    changes nothing (inside a state that locks scrolling, it changes
+    nothing). Every other touch is a scroll or an adjustment, never both.
+    At 1440 px a mouse wheel turns over every control, on the page and
+    in every opened state.
   - **A disabled control reports nothing, ever**
-    (`kit-walk-disabled-desk`, `-phone`):
-    - Which controls the cut must disable is settled before the cut:
-      every part inside `data-gated` and not inside `data-stays-live`.
-      One still enabled fails.
-    - Every disabled part, on the page and in every opened state (an
-      editor holding a valid number), is pressed with the link restored
-      while held and released in place; tapped with the link restored at
-      once, past React Aria's delayed click; dragged with the link
-      restored while held; and keyed and typed at, at the control itself.
-      This runs with a mouse at 1440 px and by touch at 390 px.
-    - A press begun on an enabled gated part and cut while held reports
-      nothing after the cut.
+    (`kit-walk-disabled-desk`, `-phone`, mouse and keys at 1440 px,
+    touch and keys at 390 px):
+    - **Which controls must be inert** is settled before the cut: every
+      part inside `data-gated` (the lights gate) or `data-pends` (`/kit`'s
+      form that waits, which the walks make wait with `kit-pending` as
+      they cut the link) and not inside `data-stays-live`. One still
+      enabled fails. So does any part that looks unavailable without
+      being natively disabled (`aria-disabled`, `data-pending`,
+      read-only) while its guard is not `data-inert`: the kit's one
+      predicate (F6.12) decides both.
+    - **Every disabled part**, on the page and in every opened state (an
+      editor holding a valid number), at each hit region: pressed with
+      the link restored while held and released in place; tapped with the
+      link restored at once, past React Aria's delayed click; pressed,
+      the link restored, Shift pressed on it, released in place (another
+      gesture between); dragged with the link restored while held; keyed
+      and typed at, where it takes focus.
+    - **A typed number's field**, which stays live while its Apply waits
+      for the link: typed in and Entered, Enter held across the link's
+      return, and Enter then Shift after it. Nothing applies.
+    - **An enabled gated part cut while held**, at each hit region:
+      released moved, released in place, and released in place after a
+      Shift on it; and a key's lifetime, Space or Enter held across the
+      cut and let go after the link is back. Nothing reports after the
+      cut.
 
-  Every kind of part gets every gesture; further parts of a kind get the
-  basic ones.
+  **What they do not walk.** A natively disabled control takes no focus,
+  so its keys are walked only as a key held across the cut. Pens, real
+  iPhones and states opened from inside an opened state (none on `/kit`)
+  are not walked.
 
   **The walks catch each defect the reviews found.** Each of M1, M5, M6,
-  M7, M8 and M9 put back turns a walk red (the slice's report has the
-  runs).
+  M7, M8, M9, M11 and M12 put back turns a walk red (the slice's report
+  has the runs).
 
   **The harness.** The harness's `socketSwitch` closes both ends of a cut
   socket, the server's first, passing close codes on. Before, the
   server's end stayed open, and after 16 cuts a page could not get back
   in.
 
-- **F6.12. An action needs a permit from its own gesture** (F6 review 5;
-  `kit/control.tsx`).
+- **F6.12. An action needs a permit from its own gesture** (F6 reviews 5
+  and 6; `kit/control.tsx`).
 
-  **The guard.** Every control takes its guard from `useGated`, as React
-  capture handlers on the element around it. They reach a menu's items
-  in their portal too.
-  - **Starting a gesture.** A gesture starts on the control with a
-    pointer going down, a key going down, or focus entering a text field.
-    It gets a permit if the control is enabled then, and is poisoned if
-    not.
-  - **Voiding.** The control's becoming disabled voids every permit: a
-    generation number goes up in the render that disables it.
+  **Gestures.** A gesture is one pointer's press, from its pointerdown to
+  its lift; one key, from its keydown (repeats included) to its keyup;
+  focus entering a text field; or an activation with no pointer or key
+  behind it (assistive technology). Each is numbered in the order it
+  started. Listeners on the document, in the capture phase, see every
+  event before any control does and record the gesture it belongs to:
+  - a pointer event, that pointer's (by `pointerId`);
+  - a key event, that key's;
+  - a click, the gesture that produced it: a pointer's click (`detail`
+    1 or more) is that pointer's; one with no pointer behind it is the
+    activation of the key that makes one (Enter going down, Space coming
+    up) when that was the last key event, and otherwise has no origin;
+    a library's synthetic click (React Aria's fallback) follows the last
+    pointer;
+  - a form submit, and every report made while an event is handled: the
+    gesture of that event.
 
-  **What needs a live permit:**
-  - **A report.** `report(fn)` calls `fn` only with the latest gesture's
-    live permit.
-  - **A click** belongs to the pointer sequence before it: the native
-    one, a form's implicit one, or a library's synthetic one, such as
-    React Aria's delayed fallback click after a press on a disabled
-    button. Without that sequence's live permit, it is stopped in the
-    capture phase, before the control or the browser's default (a form
-    submit).
-  - **A trusted click with no pointer behind it** (`detail` 0: a key, or
-    assistive technology) is a gesture of its own.
-  - **A form submit** needs a live permit.
+  **One predicate.** A control is **inert** when it is disabled for a
+  reason (the lost link included), busy (a button's `busy`), or
+  read-only (`inert()` in `control.tsx`). The guard writes it as
+  `data-inert`, and the walks read it (F6.11).
+
+  **The permit.** A gesture has a permit on a control when the control is
+  not inert, the gesture started after the control last became able to
+  act (so it has been able ever since), and, for a pointer, it went down
+  on the control. Becoming inert voids every permit; becoming able again
+  does not restore one: a new gesture is needed. A gesture with no origin
+  gets a permit only if no pointer gesture on the control is held, or was
+  refused since its last accepted action. So no gesture can lend its
+  permit to another: a Shift pressed while a refused finger is held
+  authorizes nothing that finger does.
+
+  **What needs the permit:**
+  - **A report.** `report(fn)` calls `fn` only if the gesture of the event
+    being handled has a permit. `take()` binds a report to the gesture of
+    the moment, for what it causes later: a held stepper's repeats.
+  - **A click** (native, a form's implicit one, a library's synthetic
+    one) is judged by its own gesture, and without a permit is stopped in
+    the capture phase, before the control or the browser's default (a
+    form submit).
+  - **A form submit** inside the control, the same way.
 
   There are no timers and no "is it disabled now?" checks. A part that
-  stays usable while its control is disabled is marked `data-stays-live`,
+  stays usable while its control is inert is marked `data-stays-live`,
   and its clicks are its own: a typed number's Cancel and the field
   holding its pending number. `data-gated` marks a control the lights
   gate disables, for the walks.
@@ -1791,6 +1832,8 @@ Numbered by slice, so slices built side by side never collide.
     even after the finger has left the button and React Aria has ended
     the press.
   - A touch the browser takes for a scroll is cancelled first.
+  - Every step reports with the permit of the press it belongs to,
+    taken when the press starts.
 
 ### Output-relative indices
 
