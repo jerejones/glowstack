@@ -449,7 +449,11 @@ func undoRun(x *run, _ any) (CommandReply, *ErrorDetail) {
 			if !live {
 				continue
 			}
-			if !sameLook(cur, *it.after) || it.contested {
+			// Taking it off undoes this screen's putting it on: ask if it
+			// is not as this screen left it, if someone changed it between
+			// the group's commands, or if someone else put it back or
+			// changed it last (and changed it back).
+			if !sameLook(cur, *it.after) || it.contested || !cur.ChangedBy.Is(mine) {
 				conflicts = append(conflicts, fmt.Sprintf("%s changed %s", x.u.otherHand(it.look, mine), x.u.app.LookName(cur)))
 			}
 			acts = append(acts, action{id: it.look, do: func() error { _, err := h.Stack.Remove(x.by, it.look); return err }})
@@ -650,7 +654,9 @@ func conflictSettle(x *run, a any) (CommandReply, *ErrorDetail) {
 			return CommandReply{}, x.refused(err)
 		}
 		now, _ := x.h.Stack.Get(c.Look)
-		x.undo = append(x.undo, edited(cur, now))
+		if it := edited(cur, now); len(it.fields) > 0 {
+			x.undo = append(x.undo, it)
+		}
 		return CommandReply{IDs: []string{c.Look}, Text: fmt.Sprintf("%s put %s back as it was", x.by.Name(), x.u.app.LookName(now))}, nil
 	}
 	return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: `Keep "theirs" or "mine", not "` + c.Keep + `".`}

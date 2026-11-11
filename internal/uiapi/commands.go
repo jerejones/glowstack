@@ -149,6 +149,9 @@ func (u *ui) doHandler(w http.ResponseWriter, r *http.Request) {
 	// that one value is what a command with no session is judged from, to
 	// the final guard at the write (F5a.3).
 	arrived := u.clock.ms()
+	if hold := arrivedAt.Load(); hold != nil {
+		(*hold)(arrived)
+	}
 	name := r.PathValue("command")
 	cmd, ok := commandTable[name]
 	if !ok {
@@ -362,6 +365,10 @@ func idSeq(id string) uint64 {
 
 // errRefused stops a house transaction whose command refused.
 var errRefused = errors.New("refused")
+
+// arrivedAt, when set (tests), is told each command's arrival as soon as
+// it is read.
+var arrivedAt atomic.Pointer[func(ms int64)]
 
 // admitted and committing, when set (tests), are told of each command
 // after the gate let it through, and inside its transaction just before
