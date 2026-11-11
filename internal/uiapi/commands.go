@@ -92,16 +92,17 @@ type run struct {
 	set []string
 	// undo is what takes back each change it made, in the order made.
 	undo []undoItem
-	// after, if set, changes the session's undo once the change is
-	// committed (undo and conflict.settle).
-	after func()
+	// after, if set, changes the session's undo steps, for undo and
+	// conflict.settle; it is run on a copy, before the commit.
+	after func([]*undoStep) []*undoStep
 	// noUndo is set by a command whose changes are not to be undone.
 	noUndo bool
 	// write, when set, saves what the command changes outside the house
-	// (a file in the data folder). It is called once the house
-	// transaction has committed, before the hub publishes, so a command
+	// (a file in the data folder). It runs inside the transaction, last,
+	// so nothing after the commit can fail (F5a); it returns what puts the
+	// file back, which runs if the commit is then refused, so a command
 	// refused late saves nothing.
-	write func() error
+	write func() (undo func(), err error)
 }
 
 // errTooLate is a guard's refusal: the deadline passed before the change.
@@ -155,6 +156,9 @@ func (u *ui) doHandler(w http.ResponseWriter, r *http.Request) {
 	// that one value is what a command with no session is judged from, to
 	// the final guard at the write (F5a.3).
 	arrived := u.clock.ms()
+	if hold := arrivedAt.Load(); hold != nil {
+		(*hold)(arrived)
+	}
 	name := r.PathValue("command")
 	cmd, ok := commandTable[name]
 	if !ok {
@@ -262,10 +266,19 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	}
 
 	// 2 and 3. Change the house as one, committed at the deadline or not
-	// at all.
+	// at all. What is recorded afterwards is prepared inside, before the
+	// commit: a failure there changes nothing.
 	var out CommandReply
 	var said *ErrorDetail
-	err := u.app.Change(x.guard, func(h *app.House) error {
+	var steps []*undoStep
+	var unwrite func()
+	err := u.app.Change(x.guard, func(h *app.House) (err error) {
+		defer func() {
+			if p := recover(); p != nil {
+				u.log.Error("a command failed before its change was made; nothing changed", "command", name, "panic", p)
+				err = errFailed
+			}
+		}()
 		x.h = h
 		out, said = cmd.run(x, args)
 		if said != nil {
@@ -274,41 +287,57 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		if hold := committing.Load(); hold != nil {
 			(*hold)(name)
 		}
+		if x.s != nil {
+			steps = cloneSteps(x.s.steps)
+			if x.after != nil {
+				steps = x.after(steps)
+			}
+			if !x.noUndo {
+				steps = addStep(steps, req.Group, x.undo)
+			}
+			out.Undo = u.stepsText(steps)
+		}
+		if out.IDs == nil {
+			out.IDs = []string{}
+		}
+		if x.write != nil {
+			back, err := x.write()
+			if err != nil {
+				said = &ErrorDetail{Code: "not_saved", Text: "That couldn't be saved (" + err.Error() + "), so nothing changed."}
+				return errRefused
+			}
+			unwrite = back
+		}
 		return nil
 	})
+	if err != nil && unwrite != nil {
+		unwrite() // refused at the commit: the file is put back
+	}
 	switch {
 	case said != nil:
 		return nil, said
 	case errors.Is(err, errTooLate):
 		return nil, &errLateAtChange
+	case errors.Is(err, errFailed):
+		return nil, &ErrorDetail{Code: "failed", Text: "Something went wrong in Glowstack, so that wasn't done and nothing changed."}
 	case err != nil:
 		return nil, &ErrorDetail{Code: "bad_request", Text: "That can't be done: " + err.Error() + "."}
 	}
 
-	if x.write != nil {
-		if err := x.write(); err != nil {
-			return nil, &ErrorDetail{Code: "not_saved", Text: "That couldn't be saved (" + err.Error() + "), so nothing changed."}
-		}
-	}
-
-	// 4. Record, from the same result.
-	u.hub.update()
-	out.V = u.hub.version()
-	if out.IDs == nil {
-		out.IDs = []string{}
-	}
+	// 4. Record, from the same result. The house has changed: from here
+	// nothing may fail the command or leave its id unrecorded, or the id
+	// could run again. Each stage is protected on its own, and the ones
+	// that record are plain assignments of what was prepared.
+	u.afterCommit("published", func() { u.hub.update() })
+	u.afterCommit("versioned", func() { out.V = u.hub.version() })
+	u.afterCommit("undo", func() {})
 	if x.s != nil {
 		for _, o := range x.set {
 			x.s.applied[o] = x.seq
 		}
-		if x.after != nil {
-			x.after()
-		}
-		if !x.noUndo {
-			x.s.addStep(req.Group, x.undo)
-		}
-		out.Undo = u.undoText(x.s)
+		x.s.steps = steps
 	}
+	u.afterCommit("reply", func() {})
 	kept, _ := json.Marshal(out)
 	if req.ID != "" {
 		u.memory.keep(s, req.ID, commandRecord{reply: kept, digest: digest, seq: req.Seq})
@@ -316,6 +345,29 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	// 5. Answer.
 	return kept, nil
 }
+
+// errFailed is a command that panicked before its change was made.
+var errFailed = errors.New("the command failed")
+
+// afterCommit runs one stage after a command's change was made, so that a
+// failure in it is logged and does not stop the stages after it: the
+// command is done, and its id must be recorded as done. failAfterCommit
+// (tests) fails a stage on purpose.
+func (u *ui) afterCommit(stage string, fn func()) {
+	defer func() {
+		if p := recover(); p != nil {
+			u.log.Error("a command was done, then failed while it was recorded; it is recorded as done", "stage", stage, "panic", p)
+		}
+	}()
+	if fail := failAfterCommit.Load(); fail != nil {
+		(*fail)(stage)
+	}
+	fn()
+}
+
+// failAfterCommit, when set (tests), is called at each stage after the
+// commit, and may panic there.
+var failAfterCommit atomic.Pointer[func(stage string)]
 
 // idSeq is the seq a screen's command id begins with, or 0.
 func idSeq(id string) uint64 {
@@ -332,6 +384,10 @@ func idSeq(id string) uint64 {
 
 // errRefused stops a house transaction whose command refused.
 var errRefused = errors.New("refused")
+
+// arrivedAt, when set (tests), is told each command's arrival as soon as
+// it is read.
+var arrivedAt atomic.Pointer[func(ms int64)]
 
 // admitted and committing, when set (tests), are told of each command
 // after the gate let it through, and inside its transaction just before

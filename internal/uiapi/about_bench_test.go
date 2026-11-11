@@ -19,23 +19,6 @@ func BenchmarkLibrary(b *testing.B) {
 	}
 }
 
-// BenchmarkHouseAfterAMove builds house when a look has just moved, so
-// coverage is worked out again: what putting a look on or taking one off
-// costs, on the busy large site.
-func BenchmarkHouseAfterAMove(b *testing.B) {
-	a, u, _ := powerApp(b, 2)
-	busy(b, a)
-	g := u.gens.get(a)
-	b.ReportAllocs()
-	b.ResetTimer()
-	for range b.N {
-		g.lights.mu.Lock()
-		g.lights.lastIn = nil
-		g.lights.mu.Unlock()
-		_ = u.house()
-	}
-}
-
 // BenchmarkWhy answers GET /why for the bottom look of the busy large
 // site, on Everything under eleven others.
 func BenchmarkWhy(b *testing.B) {
@@ -49,5 +32,22 @@ func BenchmarkWhy(b *testing.B) {
 		if _, ok := u.whyLook(g, id); !ok {
 			b.Fatal("no look")
 		}
+	}
+}
+
+// BenchmarkMeasure reads one sample of the busy large site light by light
+// (drawnSnap.measure): what the first house built after each sample pays,
+// off the frame loop, twice a second.
+func BenchmarkMeasure(b *testing.B) {
+	a, u, _ := powerApp(b, 2)
+	busy(b, a)
+	sample(b, a, u, later())
+	u.measured.mu.Lock()
+	s := u.measured.snap[0]
+	u.measured.mu.Unlock()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		_ = s.measure()
 	}
 }

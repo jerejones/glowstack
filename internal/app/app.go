@@ -121,6 +121,8 @@ type App struct {
 	// frame being observed was rendered with.
 	pactive  []stack.Active
 	observed Observed
+	// drawCovered asks the next frame to draw covered lights too.
+	drawCovered atomic.Bool
 
 	// mu guards the fields Reload replaces (see Current), gen and
 	// presetWarnings.
@@ -241,12 +243,21 @@ func (a *App) OnFrame(fn func(clock.Frame, *render.Buffer)) {
 	a.obsMu.Unlock()
 }
 
+// DrawCoveredNext has the next frame draw each look on every light it is
+// on, the ones a look above covers too (render.Compositor.DrawCovered),
+// for an observer that works out what each look did to each light. It
+// costs that one frame the drawing of what is covered.
+func (a *App) DrawCoveredNext() { a.drawCovered.Store(true) }
+
 // Observed is what a frame was rendered with.
 type Observed struct {
 	View
 	// Compositor rendered the frame; its Top says which layer shows at
 	// each pixel.
 	Compositor *render.Compositor
+	// Active is the house stack the frame was drawn from, top first,
+	// looks fading out included. It is the frame loop's: read it at once.
+	Active []stack.Active
 }
 
 // Observed returns what the frame being observed was rendered with. Call
@@ -291,8 +302,10 @@ func (a *App) RenderFrame(f clock.Frame) error {
 	// and free their ids. The live map renders them on its own clock.
 	a.pactive = a.Preview.Frame(f.Time, a.pactive[:0])
 	a.layers = eng.Resolve(a.active, a.layers[:0])
+	comp.DrawCovered = a.drawCovered.Swap(false)
 	comp.Render(f, a.layers, buf)
-	a.observed = Observed{View: View{Config: cfg, Layout: lay, Mappings: mappings, Palettes: palettes, Engine: eng, Gen: gen}, Compositor: comp}
+	comp.DrawCovered = false
+	a.observed = Observed{View: View{Config: cfg, Layout: lay, Mappings: mappings, Palettes: palettes, Engine: eng, Gen: gen}, Compositor: comp, Active: a.active}
 	a.obsMu.RLock()
 	for _, fn := range a.observers {
 		fn(f, buf)

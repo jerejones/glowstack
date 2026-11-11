@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/jerejones/glowstack/internal/app"
+	"github.com/jerejones/glowstack/internal/stack"
 )
 
 // The light path (slice E3c; decision E3c.1 in docs/architecture.md): why
@@ -85,9 +86,11 @@ const (
 	atCovered
 	atNoLight
 	atNoLook
+	// atUnmeasured: no sample has measured the look as it is now.
+	atUnmeasured
 )
 
-var lookCauses = [...]string{atCovered: "covered", atNoLight: "no_light", atNoLook: "no_look"}
+var lookCauses = [...]string{atCovered: "covered", atNoLight: "no_light", atNoLook: "no_look", atUnmeasured: ""}
 
 // pathInput is the lights to walk and what stops each at the look's step.
 type pathInput struct {
@@ -100,15 +103,20 @@ type pathInput struct {
 
 // pathResult counts what each step stops.
 type pathResult struct {
-	stopped   map[string]int            // step → lights it stops
-	causes    map[string]map[string]int // step → cause → lights
-	lit       int
-	stripSeen map[int32]int // strip → its lights here
-	stripLit  map[int32]int // strip → those that show
-	zonesDark map[string]bool
-	ctl       map[int]bool // controllers of its lights
-	ctlCause  map[int]string
-	stripsHit map[int32]string // strip → its condition, when not working
+	stopped map[string]int            // step → lights it stops
+	causes  map[string]map[string]int // step → cause → lights
+	lit     int
+	// unknown are the lights whose light is not known: a controller that
+	// does not answer, or is not sent to, keeps whatever it last showed;
+	// and a look not measured yet. They are neither lit nor dark.
+	unknown      int
+	stripUnknown map[int32]int
+	stripSeen    map[int32]int // strip → its lights here
+	stripLit     map[int32]int // strip → those that show
+	zonesDark    map[string]bool
+	ctl          map[int]bool // controllers of its lights
+	ctlCause     map[int]string
+	stripsHit    map[int32]string // strip → its condition, when not working
 }
 
 // stripVerdict is what the light path finds of one strip, the same for
@@ -120,7 +128,13 @@ type stripVerdict struct {
 	cond       string // its condition when not working, or ""
 }
 
-func (v stripVerdict) dark() bool { return v.power || v.ctl != "" || v.cond != "" }
+// dark reports whether the strip's lights are known to be dark: the power
+// limit lets none through, or the strip cannot light. A controller that
+// does not answer, or is not sent to, is not known to be dark (unknown).
+func (v stripVerdict) dark() bool { return v.power || v.cond != "" }
+
+// unknown reports whether what the strip's lights show is not known.
+func (v stripVerdict) unknown() bool { return v.ctl != "" }
 
 // verdict is strip s's verdict, worked out once per reading of the house.
 func (h *pathHouse) verdict(s int32) stripVerdict {
@@ -156,7 +170,7 @@ func (h *pathHouse) verdict(s int32) stripVerdict {
 // is not dark.
 func (h *pathHouse) walk(in pathInput, quick bool) pathResult {
 	r := pathResult{stopped: map[string]int{}, causes: map[string]map[string]int{},
-		stripSeen: map[int32]int{}, stripLit: map[int32]int{}, zonesDark: map[string]bool{},
+		stripSeen: map[int32]int{}, stripLit: map[int32]int{}, zonesDark: map[string]bool{}, stripUnknown: map[int32]int{},
 		ctl: map[int]bool{}, ctlCause: map[int]string{}, stripsHit: map[int32]string{}}
 	stop := func(step, cause string, n int) {
 		if n == 0 {
@@ -202,19 +216,23 @@ func (h *pathHouse) walk(in pathInput, quick bool) pathResult {
 		}
 		// The look's and the dimmers' steps, light by light, counted for
 		// the run.
-		stripDark := v.dark()
-		if quick && stripDark {
-			i = j // none of the run shows
+		stripDark, stripUnknown := v.dark(), v.unknown()
+		if quick && (stripDark || stripUnknown) {
+			i = j // none of the run is known to show
 			continue
 		}
 		var atLook [len(lookCauses)]int
-		zoned, lit := 0, 0
+		zoned, lit, unknown := 0, 0, 0
 		for k := i; k < j; k++ {
 			at := in.all
 			if at == atNothing && in.at != nil {
 				at = in.at[k]
 			}
 			atLook[at]++
+			if at == atUnmeasured {
+				unknown++
+				continue
+			}
 			dark := at != atNothing || h.master == 0
 			if h.master != 0 {
 				for _, z := range h.zones {
@@ -226,15 +244,25 @@ func (h *pathHouse) walk(in pathInput, quick bool) pathResult {
 					}
 				}
 			}
-			if !dark && !stripDark {
+			switch {
+			case stripUnknown:
+				unknown++
+			case !dark && !stripDark:
 				lit++
 				if quick {
 					break
 				}
 			}
+			if quick && lit > 0 {
+				break
+			}
 		}
-		for c := atCovered; int(c) < len(lookCauses); c++ {
+		for c := atCovered; c < atUnmeasured; c++ {
 			stop(stepLook, lookCauses[c], atLook[c])
+		}
+		r.unknown += unknown
+		if s >= 0 && unknown > 0 {
+			r.stripUnknown[s] += unknown
 		}
 		if h.master == 0 {
 			stop(stepDimmers, "house_dimmer", j-i)
@@ -252,12 +280,24 @@ func (h *pathHouse) walk(in pathInput, quick bool) pathResult {
 	return r
 }
 
-// darkStrips are the strips with lights here none of which shows, in the
-// site document's order.
+// darkStrips are the strips with lights here none of which shows or may
+// show, in the site document's order: known to be dark.
 func (h *pathHouse) darkStrips(r pathResult) []string {
 	out := []string{}
 	for i, s := range h.site.Strips {
-		if n := r.stripSeen[int32(i)]; n > 0 && r.stripLit[int32(i)] == 0 {
+		if n := r.stripSeen[int32(i)]; n > 0 && r.stripLit[int32(i)] == 0 && r.stripUnknown[int32(i)] == 0 {
+			out = append(out, s.ID)
+		}
+	}
+	return out
+}
+
+// unknownStrips are the strips with lights here none of which is known to
+// show and some of which may: what they show is not known.
+func (h *pathHouse) unknownStrips(r pathResult) []string {
+	out := []string{}
+	for i, s := range h.site.Strips {
+		if n := r.stripSeen[int32(i)]; n > 0 && r.stripLit[int32(i)] == 0 && r.stripUnknown[int32(i)] > 0 {
 			out = append(out, s.ID)
 		}
 	}
@@ -285,23 +325,22 @@ func (r pathResult) firstCause() (step, cause string) {
 type lookPath struct {
 	id, name, place string
 	lights          []int32
-	coveredAt       []uint8
-	hiddenBy        []string // names of the looks above that cover it
-	brightness      float64
-	strength        float64 // its See-through amount (the engine's opacity)
-	// covers is whether it hides what is under it (coverage, E3a.1).
-	covers bool
-	// black is whether every color it paints is black
-	// (describe.GivesNoLight).
-	black bool
+	// at is, per light, what the measurement says stops it at the look's
+	// step (measure.go): atNothing where the look lit it in some sample of
+	// the window, atCovered where a look above hid it in every sample,
+	// atNoLight where it sent no light there.
+	at []uint8
+	// measured is false while no sample has measured the look as it is.
+	measured   bool
+	hiddenBy   []string // names of the looks above that hide it, top first
+	brightness float64
+	strength   float64 // its See-through amount (the engine's opacity)
 }
 
-// emits reports whether the look sends any light of its own where it
-// shows: some brightness, some strength, and a color that is not black.
-func (l lookPath) emits() bool { return l.brightness > 0 && l.strength > 0 && !l.black }
-
-// noLight says why a look sends no light of its own: "is black", "is at
-// 0%" (its brightness) or "is applied at 0%" (its strength).
+// noLight says, in words, why a look the measurement found dark there
+// sent no light: "is at 0%" (its brightness), "is applied at 0%" (its
+// strength), else "sends no light here". The words follow the measurement
+// and never decide it.
 func (l lookPath) noLight() string {
 	switch {
 	case l.brightness <= 0:
@@ -309,24 +348,25 @@ func (l lookPath) noLight() string {
 	case l.strength <= 0:
 		return "is applied at 0%"
 	}
-	return "is black"
+	return "sends no light here"
 }
 
 // input is the look step's input for a look on the house.
 func (l lookPath) input() pathInput {
-	if !l.emits() {
-		return pathInput{lights: l.lights, all: atNoLight}
+	if !l.measured {
+		return pathInput{lights: l.lights, all: atUnmeasured}
 	}
-	return pathInput{lights: l.lights, at: l.coveredAt}
+	return pathInput{lights: l.lights, at: l.at}
 }
 
-// notShowing is a look's amber line: set when none of its lights shows.
+// notShowing is a look's amber line: set when none of its lights is known
+// to show. A look not measured yet has none.
 func (h *pathHouse) notShowing(l lookPath) *NotShowing {
-	if len(l.lights) == 0 {
+	if len(l.lights) == 0 || !l.measured {
 		return nil
 	}
-	if in := l.input(); in.all == atNothing && len(in.at) > 0 && !slices.Contains(in.at, atNothing) {
-		// Covered everywhere: the look's own step is the first cause.
+	if !slices.Contains(l.at, atNothing) && !slices.Contains(l.at, atNoLight) {
+		// Hidden everywhere: the look's own step is the first cause.
 		return &NotShowing{Step: stepLook, Cause: "covered", Text: "hidden under " + joinAnd(l.hiddenBy)}
 	}
 	if r := h.walk(l.input(), true); r.lit > 0 {
@@ -556,21 +596,38 @@ func (h *pathHouse) steps(r pathResult, lights int, lookStep WhyStep, lookID, lo
 	}
 	out = append(out, s)
 	// The house.
-	hs := WhyStep{Step: stepHouse, Status: "fine", Title: "The house", Lights: lights - r.lit}
+	// What the measurement and the strips' state say: lit, dark, or not
+	// known (a controller that does not answer, or is not sent to, keeps
+	// whatever it last showed; a look not measured yet).
+	hs := WhyStep{Step: stepHouse, Status: "fine", Title: "The house", Lights: lights - r.lit - r.unknown}
 	dark := h.darkStrips(r)
+	these := func(n int) string { return map[bool]string{true: "this", false: "these"}[n == 1] }
 	switch {
 	case lights == 0:
 		hs.Status, hs.Text = "not_applicable", "No lights."
 	case r.lit == lights:
 		hs.Text = fmt.Sprintf("Lit on %s.", plural(len(r.stripSeen), "strip", "strips"))
-	case r.lit == 0:
+	case r.lit+r.unknown == lights && r.lit == 0:
+		hs.Status, hs.Cause = "blocking", "unknown"
+		hs.Text = "What it shows is not known: Glowstack can't reach the controller or hasn't measured it yet."
+	case r.lit == 0 && r.unknown == 0:
 		hs.Status, hs.Cause = "blocking", "dark"
-		hs.Text = fmt.Sprintf("Dark on %s %s, outlined above.", map[bool]string{true: "this", false: "these"}[len(dark) == 1], plural(len(dark), "strip", "strips"))
+		hs.Text = fmt.Sprintf("Dark on %s %s, outlined above.", these(len(dark)), plural(len(dark), "strip", "strips"))
 	default:
 		hs.Status, hs.Cause = "blocking", "dark"
-		hs.Text = fmt.Sprintf("%d of %d lights are dark", lights-r.lit, lights)
+		if hs.Lights == 0 {
+			hs.Cause = "unknown"
+		}
+		var parts []string
+		if hs.Lights > 0 {
+			parts = append(parts, fmt.Sprintf("%d of %d lights are dark", hs.Lights, lights))
+		}
+		if r.unknown > 0 {
+			parts = append(parts, fmt.Sprintf("%d are not known", r.unknown))
+		}
+		hs.Text = capFirst(strings.Join(parts, "; "))
 		if len(dark) > 0 {
-			hs.Text += fmt.Sprintf(", and all of %s, outlined above", plural(len(dark), "strip", "strips"))
+			hs.Text += fmt.Sprintf(", all of %s %s, outlined above", these(len(dark)), plural(len(dark), "strip", "strips"))
 		}
 		hs.Text += "."
 	}
@@ -664,54 +721,78 @@ func (h *pathHouse) raiseFix(lights []int32, lookID, lookName string) *WhyFix {
 		}
 		return false
 	}
-	// lightsAfter: the raise lights some light of the look that a dimmer
-	// keeps dark now.
-	lightsAfter := func(id string) bool {
+	// after says what the raise does for a look, from the measurement:
+	// it lights the look when, on a light a dimmer keeps dark now and none
+	// will after, the look lit the light in the composition and the
+	// light's strip can light; it is not known when the only such lights
+	// are on a controller that does not answer or is not sent to.
+	const (
+		staysDark = iota
+		willLight
+		notKnown
+	)
+	after := func(id string) int {
 		i := slices.IndexFunc(h.looks, func(l lookPath) bool { return l.id == id })
-		if i < 0 {
-			return false
+		if i < 0 || !h.looks[i].measured {
+			return notKnown
 		}
-		l := h.looks[i]
-		if !l.emits() {
-			return false
-		}
+		l, out := h.looks[i], staysDark
 		for k, p := range l.lights {
-			if !darkNow(p) || darkAfter(p) {
+			if !darkNow(p) || darkAfter(p) || l.at[k] != atNothing {
 				continue
 			}
-			// Under a see-through look both send light: it lights here
-			// unless a look above covers it.
-			if l.coveredAt == nil || l.coveredAt[k] != atCovered {
-				return true
+			s := int32(-1)
+			if int(p) < len(h.x.strip) {
+				s = h.x.strip[p]
+			}
+			if s < 0 {
+				return willLight
+			}
+			switch v := h.verdict(s); {
+			case v.dark():
+			case v.unknown():
+				out = notKnown
+			default:
+				return willLight
 			}
 		}
-		return false
+		return out
 	}
-	var lit, dark []string
-	if lightsAfter(lookID) {
-		lit = append(lit, lookName)
-	} else {
-		dark = append(dark, lookName)
-	}
-	for _, l := range rs.also {
-		name := h.u.app.LookName(l)
-		if lightsAfter(l.ID) {
+	var lit, dark, unsure []string
+	add := func(id, name string, l *stack.Layer) {
+		switch after(id) {
+		case willLight:
 			lit = append(lit, name)
-			f.AlsoLooks = append(f.AlsoLooks, LookRef{ID: l.ID, Name: name, Place: h.u.app.PlaceName(l)})
-		} else {
+			if l != nil {
+				f.AlsoLooks = append(f.AlsoLooks, LookRef{ID: l.ID, Name: name, Place: h.u.app.PlaceName(*l)})
+			}
+		case notKnown:
+			unsure = append(unsure, name)
+		default:
 			dark = append(dark, name)
 		}
 	}
-	stay := map[bool]string{true: " stays dark", false: " stay dark"}[len(dark) == 1]
-	switch {
-	case len(dark) == 0 && len(lit) > 1:
-		f.Also = fmt.Sprintf("Lights everything on %s: %s.", joinAnd(parts), plural(len(lit), "look", "looks"))
-	case len(dark) == 0:
-		f.Also = "Lights only " + lookName + "."
-	case len(lit) == 0:
-		f.Also = "Lights nothing that shows: " + listOf(dark, "looks") + stay + "."
-	default:
-		f.Also = "Lights " + listOf(lit, "looks") + ". " + capFirst(listOf(dark, "looks")) + stay + "."
+	add(lookID, lookName, nil)
+	for _, l := range rs.also {
+		add(l.ID, h.u.app.LookName(l), &l)
 	}
+	var says []string
+	switch {
+	case len(dark) == 0 && len(unsure) == 0 && len(lit) > 1:
+		says = append(says, fmt.Sprintf("Lights everything on %s: %s.", joinAnd(parts), plural(len(lit), "look", "looks")))
+	case len(dark) == 0 && len(unsure) == 0:
+		says = append(says, "Lights only "+lookName+".")
+	case len(lit) > 0:
+		says = append(says, "Lights "+listOf(lit, "looks")+".")
+	default:
+		says = append(says, "Lights nothing that is known to show.")
+	}
+	if len(dark) > 0 {
+		says = append(says, capFirst(listOf(dark, "looks"))+map[bool]string{true: " stays dark.", false: " stay dark."}[len(dark) == 1])
+	}
+	if len(unsure) > 0 {
+		says = append(says, "Whether "+listOf(unsure, "looks")+" will show is not known: its controller isn't answering or isn't sent to.")
+	}
+	f.Also = strings.Join(says, " ")
 	return f
 }

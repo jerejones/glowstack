@@ -38,6 +38,9 @@ const rereadEvery = 500 * time.Millisecond
 type powerSampler struct {
 	app      *app.App
 	onSample func()
+	// measures, when set, keeps what each look did to each light, from
+	// the same sample (measure.go).
+	measures *measures
 	want     atomic.Bool
 	pending  *powerSample // the frame loop's alone
 
@@ -60,6 +63,10 @@ type powerSample struct {
 	// stage does not say.
 	scales output.LightScales
 	known  bool
+	// drawn is what the compositor drew in the frame, and gen its
+	// generation (measure.go).
+	drawn *drawnSnap
+	gen   uint64
 }
 
 // sampledLook is a look as it was drawn in the sampled frame.
@@ -75,8 +82,14 @@ func newPowerSampler(a *app.App, onSample func()) *powerSampler {
 	return s
 }
 
-// request asks for a sample at the next frame.
-func (s *powerSampler) request() { s.want.Store(true) }
+// request asks for a sample at the next frame. When it also measures what
+// each look did (measures), that frame draws covered lights too.
+func (s *powerSampler) request() {
+	if s.measures != nil {
+		s.app.DrawCoveredNext()
+	}
+	s.want.Store(true)
+}
 
 // onFrame runs on the frame loop. It copies a few slices, and only when a
 // sample is being taken.
@@ -94,6 +107,13 @@ func (s *powerSampler) onFrame(_ clock.Frame, _ *render.Buffer) {
 		s.seq++
 		s.latest, s.figs = p, nil
 		s.mu.Unlock()
+		if s.measures != nil && p.drawn != nil {
+			if p.known {
+				sc := p.scales
+				p.drawn.scale = func(g int32) float32 { return sc.Scale[sc.Class[g]] }
+			}
+			s.measures.add(p.drawn, p.gen)
+		}
 		if s.onSample != nil {
 			s.onSample()
 		}
@@ -112,6 +132,9 @@ func (s *powerSampler) onFrame(_ clock.Frame, _ *render.Buffer) {
 		p.looks = append(p.looks, sampledLook{id: L.ID, bright: float64(L.Common.Brightness), lights: lights})
 	}
 	o.Compositor.Gains(p.gain)
+	if s.measures != nil {
+		p.drawn, p.gen = snapDrawn(o, p.gain), o.Gen
+	}
 	s.pending = p
 }
 
