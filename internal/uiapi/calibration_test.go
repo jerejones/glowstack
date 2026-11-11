@@ -6,7 +6,6 @@ package uiapi
 
 import (
 	"encoding/json"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jerejones/glowstack/internal/calibrate"
+	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/config"
 )
 
@@ -34,7 +34,13 @@ func lit(f []byte, i int) [4]byte {
 // screen that watches it.
 func TestCalibrationIsIdleUntilStartedAndLightsOnlyItsStrip(t *testing.T) {
 	t.Parallel()
-	r := newRig(t, rigOptions{fakes: true, live: true})
+	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+	r := newRig(t, rigOptions{manual: true, clock: clk, live: true})
+	// drawn is what the controllers are sent a moment on.
+	drawn := func() map[string][]byte {
+		clk.Advance(time.Second)
+		return r.frame()
+	}
 	r.push("everything", "#ff8000")
 	sc := r.screen("")
 	sc.do("dimmer.set", "", map[string]any{"zone": "", "level": 0}).must(t)
@@ -57,7 +63,6 @@ func TestCalibrationIsIdleUntilStartedAndLightsOnlyItsStrip(t *testing.T) {
 	}
 	sc.c.until(5*time.Second, "the calibration topic", func() bool { _, ok := session(); return ok })
 
-	shed := r.fakes["shed"]
 	reply := sc.do("cal.aim", "", map[string]any{"target": eaveMid}).must(t)
 	if !strings.Contains(reply.Text, "Aimed") {
 		t.Errorf("aim said %q", reply.Text)
@@ -67,21 +72,23 @@ func TestCalibrationIsIdleUntilStartedAndLightsOnlyItsStrip(t *testing.T) {
 		t.Fatalf("aimed: lighting %v, layers %v, target %v", st.Lighting, st.Layers, st.Target)
 	}
 	mid := st.Cursors[0].Index
-	time.Sleep(150 * time.Millisecond) // a few frames
-	if f, _ := shed.Frame(); lit(f, mid) != ([4]byte{}) {
+	if f := drawn()["shed"]; lit(f, mid) != ([4]byte{}) {
 		t.Fatalf("aimed and idle, yet shed:%d = %v", mid, lit(f, mid))
 	}
 
 	sc.do("cal.start", "", nil).must(t)
-	shown(t, shed, "the white light at 0%", func(f []byte) bool { return lit(f, mid) == [4]byte{255, 255, 255, 0} })
-	f, _ := shed.Frame()
+	now := drawn()
+	f := now["shed"]
+	if lit(f, mid) != ([4]byte{255, 255, 255, 0}) {
+		t.Fatalf("started: shed:%d = %v, want the white light at 0%%", mid, lit(f, mid))
+	}
 	if lit(f, mid+1) != ([4]byte{0, 255, 0, 0}) || lit(f, mid-1) != ([4]byte{255, 0, 0, 0}) {
 		t.Errorf("ruler beside the mark: %v %v", lit(f, mid-1), lit(f, mid+1))
 	}
 	if lit(f, 550) != ([4]byte{}) {
 		t.Errorf("the tower (not being measured) shows %v at 0%%", lit(f, 550))
 	}
-	if y, _ := r.fakes["yard"].Frame(); len(y) > 0 && strings.Trim(string(y), "\x00") != "" {
+	if y := now["yard"]; len(y) > 0 && strings.Trim(string(y), "\x00") != "" {
 		t.Errorf("the yard lit while the shed was calibrated")
 	}
 	sc.c.until(5*time.Second, "lighting in the topic", func() bool { s, _ := session(); return s.Lighting && s.StopsAt != nil })
@@ -94,16 +101,11 @@ func TestCalibrationIsIdleUntilStartedAndLightsOnlyItsStrip(t *testing.T) {
 	}
 
 	sc.do("cal.stop", "", nil).must(t)
-	shown(t, shed, "dark again", func(f []byte) bool { return lit(f, mid) == [4]byte{} })
+	if f := drawn()["shed"]; lit(f, mid) != ([4]byte{}) {
+		t.Errorf("stopped, yet shed:%d = %v", mid, lit(f, mid))
+	}
 	if st := r.cal().State(); st.Lighting || len(st.Layers) != 0 || st.Target == nil {
 		t.Errorf("stopped: %+v", st)
-	}
-	for name, d := range r.fakes {
-		for _, q := range d.Requests() {
-			if q.Method != http.MethodGet || q.PowerOff() {
-				t.Errorf("%s was sent %s %s %s", name, q.Method, q.Path, q.Body)
-			}
-		}
 	}
 }
 

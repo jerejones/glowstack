@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/storage"
 )
@@ -123,21 +124,23 @@ func TestALibraryChangeHeldInItsWriteIsRefused(t *testing.T) {
 func TestAFailedSaveNeverReachesTheLights(t *testing.T) {
 	t.Parallel()
 	var fs *faultStore
-	r := newRig(t, rigOptions{fakes: true, store: func(s storage.Store) storage.Store { fs = &faultStore{Store: s}; return fs }})
+	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+	r := newRig(t, rigOptions{manual: true, clock: clk, store: func(s storage.Store) storage.Store { fs = &faultStore{Store: s}; return fs }})
 	a, b := r.screen("A"), r.screen("B")
 	a.do("tryon.start", "", map[string]any{"look": "warm-white", "place": map[string]any{"targets": []string{"porch"}, "except": []string{}}}).must(t)
 	a.do("tryon.put_on", "", a.withTry(nil)).must(t)
-	porch := func(ok func([]byte) bool) bool {
-		f, _ := r.fakes["yard"].Frame()
-		return len(f) >= 480*3 && ok(f[390*3:])
+	// What the porch is sent, its fades over.
+	porch := func() []byte {
+		clk.Advance(10 * time.Second)
+		return r.frame()["yard"][390*3:]
 	}
-	shown(t, r.fakes["yard"], "warm on the porch", func(f []byte) bool { return len(f) >= 480*3 && warm(f[390*3:]) })
+	if !warm(porch()) {
+		t.Fatal("the porch is not sent warm")
+	}
 	stillWarm := func(what string) {
 		t.Helper()
-		time.Sleep(200 * time.Millisecond) // frames after the change
-		if !porch(warm) {
-			f, _ := r.fakes["yard"].Frame()
-			t.Fatalf("%s: the porch shows %v", what, f[390*3:390*3+3])
+		if f := porch(); !warm(f) {
+			t.Fatalf("%s: the porch is sent %v", what, f[:3])
 		}
 	}
 	red := map[string]any{"pattern": "solid", "settings": map[string]any{"color": "#ff0000"}, "place": map[string]any{"targets": []string{"porch"}, "except": []string{}}}
