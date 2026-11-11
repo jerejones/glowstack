@@ -1730,7 +1730,7 @@ Numbered by slice, so slices built side by side never collide.
     the number is known). Composite controls get wide cells.
 
 - **F6.11. Two properties of the whole kit, held by walking it** (F6
-  reviews 4 to 6). Five test files share `ui/e2e/kitwalk.mjs` and run
+  reviews 4 to 7). Five test files share `ui/e2e/kitwalk.mjs` and run
   side by side.
 
   **What they walk.** They find the controls from the page, with the
@@ -1766,10 +1766,10 @@ Numbered by slice, so slices built side by side never collide.
       part inside `data-gated` (the lights gate) or `data-pends` (`/kit`'s
       form that waits, which the walks make wait with `kit-pending` as
       they cut the link) and not inside `data-stays-live`. One still
-      enabled fails. So does any part that looks unavailable without
-      being natively disabled (`aria-disabled`, `data-pending`,
-      read-only) while its guard is not `data-inert`: the kit's one
-      predicate (F6.12) decides both.
+      enabled fails. So does any part that looks unavailable (natively
+      disabled, `aria-disabled`, `data-pending`, read-only) while its
+      guard is not `data-inert`: the kit's one predicate (F6.12) decides
+      both. A stepper's minus at its least has an inert guard of its own.
     - **Every disabled part**, on the page and in every opened state (an
       editor holding a valid number), at each hit region: pressed with
       the link restored while held and released in place; tapped with the
@@ -1780,6 +1780,16 @@ Numbered by slice, so slices built side by side never collide.
     - **A typed number's field**, which stays live while its Apply waits
       for the link: typed in and Entered, Enter held across the link's
       return, and Enter then Shift after it. Nothing applies.
+    - **A part at its own limit** (a stepper's bound): pressed and held,
+      a sibling steps by keyboard and clears the limit, the held pointer
+      moves off and back, and is released. Nothing reports after the
+      sibling's step.
+    - **A refused Apply's delayed click** (React Aria's fallback): in
+      each typed-number editor, an invalid number, Apply tapped, the
+      number made valid, and at once another press held on Apply (the
+      right button; the left), then a script's click while it is held.
+      Nothing applies. Every disabled part also gets the script's click
+      while another button is held on it after the link is back.
     - **An enabled gated part cut while held**, at each hit region:
       released moved, released in place, and released in place after a
       Shift on it; and a key's lifetime, Space or Enter held across the
@@ -1792,7 +1802,7 @@ Numbered by slice, so slices built side by side never collide.
   are not walked.
 
   **The walks catch each defect the reviews found.** Each of M1, M5, M6,
-  M7, M8, M9, M11 and M12 put back turns a walk red (the slice's report
+  M7, M8, M9, M11, M12 and M13 put back turns a walk red (the slice's report
   has the runs).
 
   **The harness.** The harness's `socketSwitch` closes both ends of a cut
@@ -1801,7 +1811,8 @@ Numbered by slice, so slices built side by side never collide.
   in.
 
 - **F6.12. An action needs a permit from its own gesture** (F6 reviews 5
-  and 6; `kit/control.tsx`).
+  to 7; `kit/control.tsx`). Whether a gesture may act is decided when it
+  starts, for that gesture only, and never revised upward.
 
   **Gestures.** A gesture is one pointer's press, from its pointerdown to
   its lift; one key, from its keydown (repeats included) to its keyup;
@@ -1811,12 +1822,15 @@ Numbered by slice, so slices built side by side never collide.
   event before any control does and record the gesture it belongs to:
   - a pointer event, that pointer's (by `pointerId`);
   - a key event, that key's;
-  - a click, the gesture that produced it: a pointer's click (`detail`
-    1 or more) is that pointer's; one with no pointer behind it is the
+  - a trusted click with no pointer behind it (`detail` 0): the
     activation of the key that makes one (Enter going down, Space coming
-    up) when that was the last key event, and otherwise has no origin;
-    a library's synthetic click (React Aria's fallback) follows the last
-    pointer;
+    up) when that was the last key event, and otherwise no origin;
+  - a pointer's click, or a script's or a library's (React Aria's delayed
+    fallback): matched by the control it lands on to the one pointer
+    sequence that ended there last, with the main button. It is accepted
+    only if that sequence had a permit and has had no click accepted yet;
+    a newer pointer, there or elsewhere, lends it nothing, and one that
+    cannot be matched is dropped;
   - a form submit, and every report made while an event is handled: the
     gesture of that event.
 
@@ -1828,7 +1842,11 @@ Numbered by slice, so slices built side by side never collide.
   **The permit.** A gesture has a permit on a control when the control is
   not inert, the gesture started after the control last became able to
   act (so it has been able ever since), and, for a pointer, it went down
-  on the control. Becoming inert voids every permit; becoming able again
+  on the control, on a part that did not look unavailable (natively
+  disabled, `aria-disabled`, waiting, read-only). A press begun on a
+  stepper's minus at its least is refused for its whole life, whatever
+  the value becomes; each bound also has a guard of its own, inert at its
+  limit, so a press under way is voided when its bound is reached. Becoming inert voids every permit; becoming able again
   does not restore one: a new gesture is needed. A gesture with no origin
   gets a permit only if no pointer gesture on the control is held, or was
   refused since its last accepted action. So no gesture can lend its
