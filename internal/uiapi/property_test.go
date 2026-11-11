@@ -31,8 +31,9 @@ import (
 type lookWorld struct {
 	r     *rig
 	a, b  *screen
-	twin  string // the data folder as it was before any command
-	saved []string
+	twin   string // the data folder as it was before any command
+	saved  []string
+	fading string // the look fading out
 }
 
 func newLookWorld(t *testing.T) *lookWorld {
@@ -48,11 +49,18 @@ func newLookWorld(t *testing.T) *lookWorld {
 	c := w.r.screen("C")
 	c.do("tryon.start", "", map[string]any{"look": "warm-white", "place": map[string]any{"targets": []string{"porch"}, "except": []string{}}}).must(t)
 	c.do("tryon.put_on", "", nil).must(t)
-	w.r.do("POST", w.r.url+"/api/v1/layers", map[string]any{"target": "shed", "preset": "kept-red", "params": map[string]any{"brightness": 0.5}}, nil)
+	if code := w.r.do("POST", w.r.url+"/api/v1/layers", map[string]any{"target": "shed", "preset": "kept-red", "params": map[string]any{"brightness": 0.5}}, nil); code != 201 {
+		t.Fatalf("putting kept-red on through /api/v1: %d", code)
+	}
 	var fading struct{ ID string }
-	w.r.do("POST", w.r.url+"/api/v1/layers", map[string]any{"target": "shed-north", "preset": "kept-green", "params": map[string]any{"fade_out": "1 h"}}, &fading)
+	if code := w.r.do("POST", w.r.url+"/api/v1/layers", map[string]any{"target": "shed-north", "preset": "kept-green", "params": map[string]any{"fade_out": "1 h"}}, &fading); code != 201 || fading.ID == "" {
+		t.Fatalf("putting kept-green on through /api/v1: %d", code)
+	}
+	w.fading = fading.ID
 	time.Sleep(400 * time.Millisecond) // the fades in end
-	w.r.do("DELETE", w.r.url+"/api/v1/layers/"+fading.ID, nil, nil)
+	if code := w.r.do("DELETE", w.r.url+"/api/v1/layers/"+fading.ID, nil, nil); code/100 != 2 {
+		t.Fatalf("taking kept-green off: %d", code)
+	}
 	// What a start finds: the house as it is now (the look fading out is
 	// not kept), before any library command.
 	if err := w.r.a.Stack.Save(w.r.a.Store); err != nil {
