@@ -23,7 +23,9 @@
 // browser carries it as browser.gl, which the sweep's report and each set
 // of shots record. The browser is $CHROME, else /usr/bin/google-chrome if
 // it exists, else Playwright's own.
-import { existsSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 /**
  * The ANGLE backend gpu mode asks for, chosen by measuring a full sweep
@@ -105,7 +107,68 @@ export async function launch(pw, { gl = process.env.GLOWSTACK_GL || 'gpu', backe
     (fellBack ? `. gpu was asked for and is not available (${fellBack}), so this runs in software` : '');
   browser.gl = { mode, asked: gl, backend: mode === 'gpu' ? backend : null, renderer: found, fellBack, line };
   log(line);
+  if (process.env.GLOWSTACK_JS_COVERAGE) covered(browser, process.env.GLOWSTACK_JS_COVERAGE);
   return browser;
+}
+
+/**
+ * covered records the JavaScript coverage of every page the browser opens
+ * into dir, one file per page, when $GLOWSTACK_JS_COVERAGE names a folder
+ * (ui/tools/coverage.mjs reads them). It measures; it changes nothing a
+ * test sees.
+ */
+function covered(browser, dir) {
+  mkdirSync(dir, { recursive: true });
+  const live = new Set();
+  const start = async (page) => {
+    try {
+      await page.coverage.startJSCoverage({ resetOnNavigation: false, reportAnonymousScripts: false });
+      live.add(page);
+    } catch {}
+  };
+  const stop = async (page) => {
+    if (!live.delete(page)) return;
+    try {
+      const entries = (await page.coverage.stopJSCoverage()).filter((e) => /\/assets\/.*\.js(\?|$)/.test(e.url));
+      // Each script's source (with its inline source map) is written once, beside the counts.
+      for (const e of entries) {
+        const src = join(dir, `source-${createHash('sha1').update(e.url).digest('hex')}.js`);
+        if (!existsSync(src)) writeFileSync(src, e.source);
+        delete e.source;
+      }
+      if (entries.length) writeFileSync(join(dir, `${process.pid}-${randomUUID()}.json`), JSON.stringify(entries));
+    } catch {}
+  };
+  const wrapContext = (ctx) => {
+    const newPage = ctx.newPage.bind(ctx);
+    ctx.newPage = async (...a) => {
+      const page = await newPage(...a);
+      await start(page);
+      const close = page.close.bind(page);
+      page.close = async (...b) => { await stop(page); return close(...b); };
+      return page;
+    };
+    const close = ctx.close.bind(ctx);
+    ctx.close = async (...a) => {
+      await Promise.all(ctx.pages().map(stop));
+      return close(...a);
+    };
+    return ctx;
+  };
+  const newContext = browser.newContext.bind(browser);
+  browser.newContext = async (...a) => wrapContext(await newContext(...a));
+  browser.newPage = async (...a) => {
+    const ctx = await browser.newContext(...a);
+    const page = await ctx.newPage();
+    const close = page.close.bind(page);
+    page.close = async (...b) => { await close(...b); await ctx.close(); };
+    return page;
+  };
+  const close = browser.close.bind(browser);
+  browser.close = async (...a) => {
+    await Promise.all([...live].map(stop));
+    return close(...a);
+  };
 }
 
 /** webkit launches WebKit, or returns null when Playwright has none installed. It takes no GL flags; its line names the renderer it got. */
