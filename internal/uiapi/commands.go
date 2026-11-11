@@ -72,7 +72,7 @@ func init() {
 		"quick_light":     {args: func() any { return &QuickLight{} }, run: quickLight},
 		"dimmer.set":      {args: func() any { return &DimmerSet{} }, run: dimmerSet},
 		"dimmer.raise":    {args: func() any { return &DimmerRaise{} }, run: dimmerRaise},
-		"undo":            {args: func() any { return &struct{}{} }, run: undoRun, screen: true},
+		"undo":            {args: func() any { return &Undo{} }, run: undoRun, screen: true},
 		"conflict.settle": {args: func() any { return &ConflictSettle{} }, run: conflictSettle, screen: true},
 	}
 	for name, cmd := range calCommands() {
@@ -293,7 +293,7 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		}
 		if x.s != nil {
 			steps = cloneSteps(x.s.steps)
-			out.Undo = u.stepsText(steps)
+			out.Undo, out.UndoStep = u.stepsText(steps)
 		}
 		if out.IDs == nil {
 			out.IDs = []string{}
@@ -321,9 +321,9 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 				steps = x.after(steps)
 			}
 			if !x.noUndo {
-				steps = addStep(steps, req.Group, x.undo)
+				steps = u.addStep(x.mine, steps, req.Group, x.undo)
 			}
-			out.Undo = u.stepsText(steps)
+			out.Undo, out.UndoStep = u.stepsText(steps)
 		}
 		if out.IDs == nil {
 			out.IDs = []string{}
@@ -366,8 +366,12 @@ func (u *ui) record(x *run, req CommandRequest, s *session, digest string, out C
 		u.memory.keep(s, req.ID, rec)
 	}
 
-	// Then the listeners (the history, the hub, the WLED devices), each
-	// contained, and the publication, which finalizes the reply.
+	// Then the marks no step holds any more are let go, the listeners
+	// (the history, the hub, the WLED devices), each contained, and the
+	// publication, which finalizes the reply.
+	if x.s != nil {
+		u.afterCommit("marks", func() { u.marks.keepOnly(u.heldMarks()) })
+	}
 	u.afterCommit("told", notify)
 	if final, ok := u.finalize(rec); ok {
 		if req.ID != "" {

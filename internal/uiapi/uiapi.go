@@ -126,6 +126,10 @@ func Mount(opts Options) httpserver.Mount {
 			u.others.note(e)
 		}
 		a.Journal.OnRecord(u.others.note)
+		// Every change to the house, by anyone, marks the undo steps it
+		// touches, at the one point it passes with the lock held (marks.go).
+		a.Stack.Watch = u.watchStack
+		a.WatchDimmers(u.watchDimmer)
 		u.hub.listen(a)
 		u.register(s)
 		s.Go(u.hub.run)
@@ -158,7 +162,9 @@ type ui struct {
 	memory   commandMemory
 	power    *powerSampler // what the power limit lets through (E3b)
 	cal      *calibrate.Manager
-	others   others // who else changed something lately (presence)
+	others   others        // who else changed something lately (presence)
+	marks    marks         // the undo steps' marks (marks.go)
+	stepIDs  atomic.Uint64 // the last undo step id given (decision 19)
 }
 
 func (u *ui) register(s *httpserver.Server) {

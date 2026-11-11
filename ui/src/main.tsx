@@ -86,7 +86,7 @@ Object.defineProperty(window, 'glowstack', {
     session: () => store.getSnapshot().session,
     epoch: () => store.getSnapshot().epoch,
     restart: () => restart,
-    /** The ids of the looks on the house, sorted. */
+    /** The looks on the house, by id, as this screen's state has them. */
     looks: () => (store.getSnapshot().topics.house?.looks ?? []).map((l) => l.id).sort(),
     send: <N extends keyof CommandArgs>(name: N, args: CommandArgs[N], opts?: SendOptions) => {
       const sent = commands.send(name, args, opts);

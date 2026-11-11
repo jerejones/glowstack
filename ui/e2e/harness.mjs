@@ -95,7 +95,8 @@ async function freeBlock(n) {
  * a temporary directory (never the committed one), on a free loopback port.
  * bin is the binary to run (default: $GLOWSTACK_BIN, or one built here).
  * addr is the address to listen on (default a free loopback port), so a
- * test can start it again where the page expects it. With fakes, its
+ * test can start it again where the page expects it; data, a data folder
+ * to use again (a restart), which stop leaves. With fakes, its
  * output goes to fakewled on loopback, started with the site's
  * fake/fakewled.flags (on the large site three controllers never answer),
  * as scripts/dev.sh does; without, there is no output. It resolves to
@@ -103,7 +104,7 @@ async function freeBlock(n) {
  */
 export async function startGlowstack(site = SITE, { bin, addr = '127.0.0.1:0', fakes = false, data: reuse } = {}) {
   const tmp = mkdtempSync(join(tmpdir(), 'glowstack-e2e-'));
-  // data reuses a data folder (a restart: kill keeps it) instead of a copy.
+  // data reuses a data folder (a restart: it is kept by stop).
   const data = reuse ?? join(tmp, 'data');
   if (!reuse && existsSync(join(site, 'data'))) cpSync(join(site, 'data'), data, { recursive: true });
   let out = ['--output', 'none'];

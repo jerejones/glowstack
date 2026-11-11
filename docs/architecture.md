@@ -1558,14 +1558,17 @@ Numbered by slice, so slices built side by side never collide.
   left it. A session's commands with the same `group` are one step,
   however they interleave with others (the step then counts as the
   newest); a step keeps how each thing was before the group and how it is
-  now. A session keeps 20 steps (plan decision 9). `undo` takes back the
-  newest: the dimmers set back together, then each look made as it was
-  before, newest change first, changed back in place, put back where it
+  now. A session keeps 20 steps (plan decision 9). Each step has an id,
+  kept while it lives and never used twice within a boot; every reply
+  gives the newest step's text (`undo`) and id (`undo_step`). `undo
+  {step}` names the step the screen showed (decision 19): if the newest
+  step is not that one it is refused as `changed`, inside the
+  transaction, and nothing changes. It takes back the newest: the
+  dimmers set back, each look changed back in place, put back where it
   was with its id, seed and owner (`PutBack`), or taken off. Nothing the
-  step did not touch is changed. If someone other than this screen
-  changed a thing the step touched (it is neither as the step left it
-  nor as it was before), `undo` answers `needs_confirm` with who and what
-  and is sent again with `confirm`. Order is not compared: E1 doesn't
+  step did not touch is changed. If anyone else touched what the step
+  covers, `undo` answers `needs_confirm` with who and what and is sent
+  again with `confirm` (F5a.12). Order is not compared: E1 doesn't
   stamp a look that only moved (E1.6). `conflict.settle` answers "Changed
   on another screen": `theirs` takes the look out of this screen's undo,
   `mine` puts this screen's version back, as a step of its own.
@@ -1688,36 +1691,18 @@ Numbered by slice, so slices built side by side never collide.
   be taken back: …"), never reported as "nothing changed". The ids and
   replies are behind one small interface (`commandMemory`, `memory.go`),
   so where they are kept can change without touching the transaction.
-- **F5a.12. Undo takes back this screen's own values.** A step is a
-  list of independent inverses (for each look, its presence and each
-  value it set; for each dimmer, its level), each judged on its own
-  against the house as it is: already as it was, applicable, or a
-  conflict (asked first). A look's presence is judged by its presence
-  revision, which changes at every put-on and take-off and is kept while
-  the look is off: a presence inverse applies only while the revision is
-  the one this screen's own change left, so a later put-on or take-off by
-  someone else is theirs (asked about; confirmed, left as they made it).
-  A look this screen took off that someone else put back has its
-  presence inverse done, and its values are still taken back. The step is consumed only when every inverse is applied or
-  already done. A step records,
-  for each look, the values this screen set (each setting, the place,
-  the lifetime, the owner) as they were before the step and as the step
-  left them, and for a look it put on or took off, the whole look. Undo
-  puts back only those values. A value someone else changed since (it is
-  neither as the step left it nor as it was) is a conflict, judged by the
-  value alone, never by who changed the look last (this screen changing
-  another value later hides nothing); for a look the step put on, its
-  values as this screen left them, not another hand's in between; and a
-  look someone else put back on or changed last is a question before undo
-  takes it off. A group that took a look off and finds it on again (the
-  API's undo put it back) goes on from it as put back, contested. A
-  command that changed nothing adds no step. A
-  value someone else set between two of a group's commands is contested
-  (the group's next command finds it changed), and undo asks before
-  taking it back past their value, on a look that is on or one the group
-  then took off: `needs_confirm`, and confirmed, it is put back as it was. Anything else
-  another hand changed on the same look is left as they made it. A look
-  someone else took off is left off. Order is not compared.
+- **F5a.12. Undo asks if anyone else touched it** (decision 18). Each
+  undo item (a value, a look put on or taken off, a dimmer) has a
+  footprint (a value and its look's presence; a whole look; a zone) and
+  a sticky mark. Every change by any source passes one point with the
+  lock held (`Stack.Watch`, `App.WatchDimmers`) and marks, with who and
+  what, each other screen's item it overlaps; a command's own items are
+  registered before its commit lets go of the locks, and a group keeps
+  its marks. Undo asks (`needs_confirm`) if any item of the step is
+  marked; otherwise, or confirmed, it applies the inverses to whatever is
+  there, says what could not apply, and the step goes. Nothing is kept
+  outside the steps. The price: it asks even when the other change was
+  reverted, and a Home Assistant dimmer write makes a dimmer undo ask.
 - **F5a.13. What "never late" means.** It is the hub's own deadline at
   the moment the change is made to the stack or the dimmers (decision 8
   in the build's records, items 5 and 6): a command changes the house
@@ -2527,14 +2512,14 @@ map and `/api/v1/` unchanged.
   straight to the picture, and the frames the screen asks for, F4b.3).
   `main.tsx` starts the connection at boot and nudges it when the page
   is shown or the device is online.
+- **The house** is `ui/src/house/` (three.js, no React; F4b.1 to F4b.10)
+  and `app/HouseStage.tsx`, which puts it on a screen.
 - **Commands.** `POST /api/ui/v1/do/{command}` changes the house
   (decisions F5a.1 to F5a.10): `look.change`, `look.take_off`,
   `quick_light`, `dimmer.set`, `dimmer.raise`, `undo` and
   `conflict.settle` (`internal/uiapi`: `commands.go`, `house.go`,
   `raise.go`, `undo.go`). The client's side is `ui/src/api/commands.ts`,
   made in `main.tsx`; the screens that use it come in later slices.
-- **The house** is `ui/src/house/` (three.js, no React; F4b.1 to F4b.10)
-  and `app/HouseStage.tsx`, which puts it on a screen.
 - **Types.** Wire structs are Go, in `internal/uiapi/types.go`; `tsgen`
   writes them to `ui/src/api/types.gen.ts`, which is committed. Change the
   Go and run `go run ./internal/uiapi/tsgen`; never edit or hand-merge the
