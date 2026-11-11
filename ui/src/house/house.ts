@@ -1,0 +1,1248 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The house renderer (plan 3.4): the picture of the house every screen is
+// built around. Imperative, three.js, no React: frames go from the socket
+// straight here, never through React.
+//
+//   createHouse(canvas, options): House
+//   house.setSite(geometry, scene, site)  house.setFrame(rgb, ranges)  house.setStrips(states)
+//   house.prepare(geometry, scene, site) → prepared   house.commit(prepared)   house.release(prepared)
+//   house.setMode(live | tryOn | view)    house.setChosen(place)       house.setHighlight(place)
+//   house.setCamera(name | pose)          house.resetView()            house.resize()
+//   house.pick(x, y) → {strip, pixel}     house.project(points)        house.unproject(x, y, onto)
+//   house.on('pick' | 'hover' | 'camera' | 'key', fn)                 house.dispose()
+//   house.setLink(live | frozen | lost)   house.setReducedMotion(on)   house.stats()
+//   house.looks()  house.key()  house.colorAt(pixel)  house.moved
+//
+// The API is frozen once F4b lands: a later slice that needs more adds a
+// method and changes none (docs/architecture.md, F4b.1).
+//
+// What it draws (the design's "Night Glass"): every light a dot, in the
+// frame's own color, with a glow when lit and a small gray disc when off;
+// the six states of a strip as shapes (house/states.ts); a dead light as
+// a gap; strips behind the house faintly through it; the scene model's
+// surfaces and edges, or a plan drawing laid flat. Every color is a token
+// read from the page's computed style (decision F1b.2).
+//
+// What it costs: it draws only when something changed (a frame that
+// differs, a camera move, a new state) and never otherwise: no animation
+// frame is asked for while nothing changes. A frame identical to the last
+// is not drawn. A frame uploads the colors once (3 bytes a light). The
+// pixel ratio is capped at 2.
+
+import {
+  AdditiveBlending, BufferAttribute, BufferGeometry, CanvasTexture, DoubleSide, EdgesGeometry, GreaterDepth, Group,
+  LineSegments, Mesh, NormalBlending, PropertyBinding, OrthographicCamera, PerspectiveCamera, PlaneGeometry, Points, Scene, ShaderMaterial,
+  SRGBColorSpace, Vector3, WebGLRenderer, type Object3D,
+} from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { parseColor } from '../styles/color.ts';
+import { merge, planView, poseFor, thinning, type Pose, type SiteCamera, type Vec } from './camera.ts';
+import { applyFrame, litStrips, type Range } from './frame.ts';
+import { bounds, nextDead, NO_STRIP, placed, spacing, stripIndex, type Box, type Geometry } from './geometry.ts';
+import { nearest, press, HOLD_MS, TAP_SLOP } from './pick.ts';
+import * as S from './shaders.ts';
+import { keyOf, sameLooks, stripLook, type Condition, type KeyEntry, type Mode, type StripLook } from './states.ts';
+
+/** What the renderer needs of the site document (api/types.gen.ts Site). */
+export interface SiteInfo {
+  strips: readonly { id: string; place: string; first: number; last: number; condition: Condition }[];
+  places: readonly { id: string; spans: readonly (readonly [number, number])[] | null }[];
+  cameras: readonly ({ id: string } & SiteCamera)[];
+  /** The model's drawing layers and how the config shows them. */
+  layers: readonly { name: string; kind: 'lines' | 'surfaces'; visible?: boolean | undefined }[];
+}
+
+/** What GET /scene gave: the model, a plan drawing laid flat, or nothing to draw behind the lights. */
+export type SceneInput =
+  | { kind: 'model'; glb: ArrayBuffer }
+  | { kind: 'plan'; image: CanvasImageSource; viewBox: readonly [number, number, number, number]; scale: number; z: number }
+  | { kind: 'none' };
+
+/** A strip's state from the strips topic (api/types.gen.ts StripState). */
+export interface StripStateIn {
+  id: string;
+  condition: Condition;
+  answers: boolean | null;
+}
+
+/** live: frames draw. frozen: frames are ignored (Checking). lost: frozen and gray. */
+export type LinkState = 'live' | 'frozen' | 'lost';
+
+export interface Picked {
+  /** The strip's index in the site document, or null for a light on no strip. */
+  strip: number | null;
+  /** The light's global id. */
+  pixel: number;
+}
+
+export interface PickEvent extends Picked {
+  /** Pressed and held: the same sheet, on that exact light. */
+  hold: boolean;
+}
+
+export interface CameraEvent {
+  /** Whether the view has moved from where it starts (Reset view shows only then). */
+  moved: boolean;
+}
+
+export interface ScreenPoint {
+  x: number;
+  y: number;
+  /** In front of the camera and inside the canvas. */
+  visible: boolean;
+}
+
+export interface HouseOptions {
+  /** How far from a strip a tap still picks it, in CSS pixels (TOLERANCE_PHONE, TOLERANCE_DESK). */
+  tolerance: number;
+  /** The element the tokens are read from; the canvas by default. */
+  tokens?: Element;
+  /** Under reduced motion the house redraws slowly: at most this often, in ms. */
+  reducedMotion?: boolean;
+  /** For tests: a pixel ratio instead of the device's (capped at 2 either way). */
+  pixelRatio?: number;
+}
+
+/** What the renderer has done, counted: the cost of a frame as work, not time. */
+export interface HouseStats {
+  /** Times the scene was drawn, and draw calls in the last and in all. */
+  renders: number;
+  drawCalls: number;
+  drawCallsTotal: number;
+  /** Frames given, drawn, identical to the last, ignored (frozen or for another layout), held back (reduced motion). */
+  framesIn: number;
+  framesApplied: number;
+  framesSame: number;
+  framesIgnored: number;
+  framesHeld: number;
+  /** Lights whose colors were sent to the GPU, and bytes, in all. */
+  pointsUploaded: number;
+  bytesUploaded: number;
+  /** Times the WebGL context was restored after being lost (each redraws). */
+  restores: number;
+  /** Whether a draw is waiting for the next animation frame. */
+  pending: boolean;
+  /** Lights, and how many are drawn as dots at this zoom (one in every stride). */
+  lights: number;
+  stride: number;
+  /** The WebGL renderer's name, as the browser reports it. */
+  renderer: string;
+}
+
+type Events = {
+  pick: PickEvent;
+  hover: Picked | null;
+  camera: CameraEvent;
+  key: KeyEntry[];
+};
+
+/**
+ * A site made ready off screen (house.prepare): its model or plan built,
+ * its programs made, held by nothing the picture draws. Commit it to show
+ * it, or release it.
+ */
+export interface Prepared {
+  readonly kind: 'prepared';
+}
+
+export interface House {
+  setSite(geometry: Geometry, scene: SceneInput, site: SiteInfo): Promise<void>;
+  /** prepare builds a site off screen: nothing on screen changes until it is committed. */
+  prepare(geometry: Geometry, scene: SceneInput, site: SiteInfo): Promise<Prepared>;
+  /** commit puts a prepared site on screen, all at once (synchronously); it may be committed once. */
+  commit(prepared: Prepared): void;
+  /** release frees a prepared site that will not be shown. */
+  release(prepared: Prepared): void;
+  /**
+   * setFrame draws a frame. still, when given, is asked at the moment the
+   * frame is drawn (a frame held back under reduced motion is drawn
+   * later): if it says no, the frame is dropped.
+   */
+  setFrame(rgb: Uint8Array, ranges: readonly Range[], still?: () => boolean): void;
+  setStrips(states: readonly StripStateIn[] | null): void;
+  setMode(mode: Mode): void;
+  setChosen(place: string | null): void;
+  setHighlight(place: string | null): void;
+  setCamera(camera: string | Pose): void;
+  resetView(): void;
+  resize(): void;
+  pick(x: number, y: number): Picked | null;
+  project(points: readonly Vec[]): ScreenPoint[];
+  unproject(x: number, y: number, onto: number): Vec | null;
+  on<K extends keyof Events>(event: K, fn: (e: Events[K]) => void): () => void;
+  dispose(): void;
+  setLink(state: LinkState): void;
+  setReducedMotion(on: boolean): void;
+  stats(): HouseStats;
+  /** How each strip is drawn now, by its index in the site document. */
+  looks(): readonly StripLook[];
+  /** The key's entries: the states some strip shows. */
+  key(): readonly KeyEntry[];
+  /** The color drawn for a light now, 0 to 255 each, or null for no such light. */
+  colorAt(pixel: number): [number, number, number] | null;
+  /** Whether the view has moved from where it starts. */
+  readonly moved: boolean;
+}
+
+/** The size of a dot's core, in CSS pixels, and the least distance between kept dots. */
+const DOT_PX = 3;
+const DOT_GAP_PX = 6;
+/** One dash and its gap, in CSS pixels. */
+const DASH_PX = 9;
+/** Under reduced motion, the least time between two frames drawn. */
+const SLOW_MS = 500;
+/** How bright the strips seen through the house are. */
+const BEHIND = 0.24;
+/** Mark bits on a light: chosen, under the pointer. */
+const CHOSEN = 1;
+const HIGHLIGHT = 2;
+
+/** A frame that may always be drawn: setFrame without a check of its own. */
+const ALWAYS = () => true;
+
+/** WebGLUnavailable is thrown by createHouse when the browser makes no WebGL context. */
+export class WebGLUnavailable extends Error {}
+
+type RGB = [number, number, number];
+
+/** token reads a color token from computed style: [r, g, b] 0 to 1, and its alpha. */
+function token(el: Element, name: string): { rgb: RGB; a: number } {
+  const c = parseColor(getComputedStyle(el).getPropertyValue(name));
+  if (!c) throw new Error(`The house needs the token ${name}.`);
+  return { rgb: [c.r / 255, c.g / 255, c.b / 255], a: c.a };
+}
+
+/** createHouse makes the renderer on a canvas, or throws WebGLUnavailable. */
+export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): House {
+  let renderer: WebGLRenderer;
+  try {
+    renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, premultipliedAlpha: false, powerPreference: 'low-power' });
+  } catch {
+    throw new WebGLUnavailable('This browser made no WebGL context.');
+  }
+  renderer.outputColorSpace = SRGBColorSpace;
+  renderer.setClearAlpha(0);
+  renderer.info.autoReset = true;
+  const gl = renderer.getContext();
+  const debug = gl.getExtension('WEBGL_debug_renderer_info');
+  const rendererName = String(gl.getParameter(debug ? debug.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+
+  const tokensEl = options.tokens ?? canvas;
+  const T = {
+    off: token(tokensEl, '--off-dot'),
+    blueprint: token(tokensEl, '--blueprint'),
+    screen: token(tokensEl, '--screen'),
+    warn: token(tokensEl, '--warn'),
+    bad: token(tokensEl, '--bad'),
+    real: token(tokensEl, '--real'),
+    top: token(tokensEl, '--house-top'),
+    side: token(tokensEl, '--house-side'),
+    edge: token(tokensEl, '--house-edge'),
+  };
+
+  const scene = new Scene();
+  const world = new Group();
+  scene.add(world);
+  let camera: PerspectiveCamera | OrthographicCamera = new PerspectiveCamera(35, 1, 0.1, 2000);
+  camera.up.set(0, 0, 1);
+  let controls: OrbitControls<PerspectiveCamera | OrthographicCamera> = new OrbitControls(camera, canvas);
+
+  // State.
+  let geo: Geometry | null = null;
+  let site: SiteInfo | null = null;
+  let flat = false;
+  let box: Box | null = null;
+  let lightSpacing = 0;
+  let colors = new Uint8Array(0);
+  let lit = new Uint8Array(0);
+  let stripStates: readonly StripStateIn[] | null = null;
+  let mode: Mode = 'live';
+  let link: LinkState = 'live';
+  let reduced = options.reducedMotion ?? false;
+  let chosen: string | null = null;
+  let highlight: string | null = null;
+  let looks: StripLook[] = [];
+  let key: KeyEntry[] = [];
+  let startPose: Pose | null = null;
+  let moved = false;
+  let disposed = false;
+  let raf = 0;
+  let slowTimer: ReturnType<typeof setTimeout> | null = null;
+  let held: { rgb: Uint8Array; ranges: readonly Range[]; still: () => boolean } | null = null;
+  let lastApplied = -Infinity;
+  let projected: { xy: Float32Array; depth: Float32Array } | null = null;
+  let stride = 1;
+  let siteCalls = 0;
+  // Each dashed segment's start carries on from the one before (1) or starts afresh (0).
+  let dashCont = new Uint8Array(0);
+  // The dashes are measured on the screen, so they are measured again when the view moves.
+  let dashStale = true;
+  const stats = { restores: 0, renders: 0, drawCalls: 0, drawCallsTotal: 0, framesIn: 0, framesApplied: 0, framesSame: 0, framesIgnored: 0, framesHeld: 0, pointsUploaded: 0, bytesUploaded: 0 };
+  const listeners: { [K in keyof Events]: Set<(e: Events[K]) => void> } = { pick: new Set(), hover: new Set(), camera: new Set(), key: new Set() };
+  const emit = <K extends keyof Events>(k: K, e: Events[K]) => {
+    for (const fn of listeners[k]) fn(e);
+  };
+
+  // Materials. Each shares the uniforms it can, so one change reaches every pass.
+  const uGray = { value: 0 };
+  const uStride = { value: 1 };
+  const uSize = { value: DOT_PX };
+  const uTryOn = { value: 0 };
+  const uAnyChosen = { value: 0 };
+  const uDash = { value: 0.1 };
+  const dotsMaterial = (faint: number, behind: boolean) =>
+    new ShaderMaterial({
+      vertexShader: S.DOTS_VERTEX,
+      fragmentShader: S.DOTS_FRAGMENT,
+      uniforms: {
+        uSize, uStride, uTryOn, uAnyChosen, uGray, uMarkBit: { value: 0 },
+        uOff: { value: T.off.rgb }, uFaint: { value: faint }, uGlow: { value: behind ? 0.5 : 1 },
+      },
+      transparent: true, depthWrite: false, blending: AdditiveBlending,
+      ...(behind ? { depthFunc: GreaterDepth } : {}),
+    });
+  const haloMaterial = (bit: number, strength: number) =>
+    new ShaderMaterial({
+      vertexShader: S.DOTS_VERTEX.replace('gl_PointSize = uSize * 3.0;', 'gl_PointSize = uSize * 5.0;'),
+      fragmentShader: S.HALO_FRAGMENT,
+      uniforms: { uSize, uStride, uTryOn, uAnyChosen, uGray, uMarkBit: { value: bit }, uColor: { value: T.real.rgb }, uStrength: { value: strength } },
+      transparent: true, depthWrite: false, depthTest: false, blending: NormalBlending,
+    });
+  const dashMaterial = (faint: number, behind: boolean) =>
+    new ShaderMaterial({
+      vertexShader: S.DASH_VERTEX,
+      fragmentShader: S.DASH_FRAGMENT,
+      uniforms: { uDash, uGray, uFaint: { value: faint }, uAlpha: { value: T.blueprint.a } },
+      transparent: true, depthWrite: false,
+      ...(behind ? { depthFunc: GreaterDepth } : {}),
+    });
+  const markMaterial = (shape: number, size: number, faint: number, behind: boolean) =>
+    new ShaderMaterial({
+      vertexShader: S.MARK_VERTEX,
+      fragmentShader: S.MARK_FRAGMENT,
+      uniforms: { uSize: { value: size }, uStride: { value: 1 }, uShape: { value: shape }, uGray, uFaint: { value: faint } },
+      transparent: true, depthWrite: false,
+      ...(behind ? { depthFunc: GreaterDepth } : {}),
+    });
+  const faceMaterial = new ShaderMaterial({
+    vertexShader: S.FACE_VERTEX,
+    fragmentShader: S.FACE_FRAGMENT,
+    uniforms: { uTop: { value: T.top.rgb }, uSide: { value: T.side.rgb }, uGray },
+    side: DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
+  });
+  const edgeMaterial = new ShaderMaterial({
+    vertexShader: S.EDGE_VERTEX,
+    fragmentShader: S.EDGE_FRAGMENT,
+    uniforms: { uColor: { value: T.edge.rgb }, uAlpha: { value: T.edge.a } },
+    transparent: true, depthWrite: false,
+  });
+
+  // The lights: one geometry, drawn in front, through the house, and as halos.
+  const lightGeo = new BufferGeometry();
+  const dots = new Points(lightGeo, dotsMaterial(1, false));
+  const dotsBehind = new Points(lightGeo, dotsMaterial(BEHIND, true));
+  const chosenHalo = new Points(lightGeo, haloMaterial(CHOSEN, 0.2));
+  const hoverHalo = new Points(lightGeo, haloMaterial(HIGHLIGHT, 0.12));
+  const dashGeo = new BufferGeometry();
+  const dashes = new LineSegments(dashGeo, dashMaterial(1, false));
+  const dashesBehind = new LineSegments(dashGeo, dashMaterial(BEHIND, true));
+  const ringGeo = new BufferGeometry();
+  const ringMat = markMaterial(0, DOT_PX * 3.6, 1, false);
+  const rings = new Points(ringGeo, ringMat);
+  const tickGeo = new BufferGeometry();
+  const ticks = new Points(tickGeo, markMaterial(1, 16, 1, false));
+  const ticksBehind = new Points(tickGeo, markMaterial(1, 16, BEHIND * 1.5, true));
+  const model = new Group();
+  // Order: surfaces, then what is seen through them, then halos, lines, outline, dots and ticks.
+  model.renderOrder = 0;
+  dotsBehind.renderOrder = 1;
+  dashesBehind.renderOrder = 1;
+  ticksBehind.renderOrder = 1;
+  chosenHalo.renderOrder = 2;
+  hoverHalo.renderOrder = 2;
+  dashes.renderOrder = 3;
+  rings.renderOrder = 4;
+  dots.renderOrder = 5;
+  ticks.renderOrder = 6;
+  for (const o of [dots, dotsBehind, chosenHalo, hoverHalo, dashes, dashesBehind, rings, ticks, ticksBehind]) o.frustumCulled = false;
+  world.add(model, dotsBehind, dashesBehind, ticksBehind, chosenHalo, hoverHalo, dashes, rings, dots, ticks);
+
+  const pixelRatio = () => Math.min(2, options.pixelRatio ?? window.devicePixelRatio ?? 1);
+
+  // ---- drawing on demand ----
+
+  function invalidate() {
+    if (disposed || raf) return;
+    raf = requestAnimationFrame(draw);
+  }
+
+  /** pxPerMeter is how many device pixels a meter at the target spans now. */
+  function pxPerMeter(): number {
+    const h = renderer.domElement.height || 1;
+    if (camera instanceof OrthographicCamera) return (h * camera.zoom) / (camera.top - camera.bottom);
+    const d = camera.position.distanceTo(controls.target) || 1;
+    return h / 2 / (d * Math.tan(((camera.fov * Math.PI) / 180) / 2));
+  }
+
+  /**
+   * measureDashes gives every dashed segment's ends their distance along
+   * the strip on the screen, in device pixels, so a dash is the same length
+   * near and far. The shader undoes the perspective in between (DASH_VERTEX).
+   */
+  function measureDashes() {
+    dashStale = false;
+    const pos = dashGeo.getAttribute('position') as BufferAttribute | undefined;
+    const dist = dashGeo.getAttribute('aDist') as BufferAttribute | undefined;
+    if (!pos || !dist || pos.count === 0) return;
+    camera.updateMatrixWorld();
+    const m = camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse).elements;
+    const w = renderer.domElement.width / 2;
+    const h = renderer.domElement.height / 2;
+    const p = pos.array as Float32Array;
+    const out = dist.array as Float32Array;
+    const screen = (k: number): [number, number] | null => {
+      const x = p[k * 3]!, y = p[k * 3 + 1]!, z = p[k * 3 + 2]!;
+      const cw = m[3]! * x + m[7]! * y + m[11]! * z + m[15]!;
+      if (cw <= 1e-6) return null;
+      return [((m[0]! * x + m[4]! * y + m[8]! * z + m[12]!) / cw) * w, ((m[1]! * x + m[5]! * y + m[9]! * z + m[13]!) / cw) * h];
+    };
+    let run = 0;
+    for (let seg = 0; seg < pos.count / 2; seg++) {
+      if (!dashCont[seg]) run = 0;
+      const a = screen(seg * 2);
+      const b = screen(seg * 2 + 1);
+      out[seg * 2] = run;
+      if (a && b) run += Math.hypot(b[0] - a[0], b[1] - a[1]);
+      out[seg * 2 + 1] = run;
+    }
+    dist.needsUpdate = true;
+  }
+
+  /** draw renders what is in the scene and the buffers now; it carries nothing of its own from when it was asked for. */
+  function draw() {
+    raf = 0;
+    if (disposed) return;
+    const pr = pixelRatio();
+    const ppm = pxPerMeter();
+    stride = thinning(ppm * lightSpacing, DOT_GAP_PX * pr);
+    uStride.value = stride;
+    uSize.value = DOT_PX * pr;
+    uDash.value = DASH_PX * pr;
+    if (dashStale) measureDashes();
+    // The outline's rings sit about a ring apart.
+    ringMat.uniforms['uSize']!.value = DOT_PX * 3.6 * pr;
+    ringMat.uniforms['uStride']!.value = thinning(ppm * lightSpacing, DOT_PX * 2.4 * pr);
+    for (const t of [ticks, ticksBehind]) (t.material as ShaderMaterial).uniforms['uSize']!.value = 16 * pr;
+    renderer.render(scene, camera);
+    stats.renders++;
+    stats.drawCalls = renderer.info.render.calls;
+    stats.drawCallsTotal += stats.drawCalls;
+  }
+
+  // ---- the site ----
+
+  function buildLights(g: Geometry) {
+    const pos = new Float32Array(g.count * 3);
+    for (let i = 0; i < g.count; i++) {
+      if (!placed(g, i)) continue;
+      pos[i * 3] = g.positions[i * 3]!;
+      pos[i * 3 + 1] = g.positions[i * 3 + 1]!;
+      pos[i * 3 + 2] = g.positions[i * 3 + 2]!;
+    }
+    colors = new Uint8Array(g.count * 3);
+    lit = new Uint8Array(g.strips);
+    lightGeo.setAttribute('position', new BufferAttribute(pos, 3));
+    const color = new BufferAttribute(colors, 3, true);
+    lightGeo.setAttribute('aColor', color);
+    lightGeo.setAttribute('aIndex', new BufferAttribute(stripIndex(g), 1));
+    lightGeo.setAttribute('aNextDead', new BufferAttribute(new Float32Array(nextDead(g)), 1));
+    lightGeo.setAttribute('aKind', new BufferAttribute(new Uint8Array(g.count), 1));
+    lightGeo.setAttribute('aMark', new BufferAttribute(new Uint8Array(g.count), 1));
+  }
+
+  /** conditionOf is a strip's condition: the strips topic's, else the site document's. */
+  function conditionOf(i: number): Condition {
+    const s = site!.strips[i]!;
+    return stripStates?.find((x) => x.id === s.id)?.condition ?? s.condition;
+  }
+
+  /** rebuildStrips redraws what depends on the strips' conditions and controllers: kinds, lines, outline, ticks. */
+  function rebuildStrips() {
+    if (!geo || !site) return;
+    const g = geo;
+    const byId = new Map((stripStates ?? []).map((s) => [s.id, s]));
+    const kind = lightGeo.getAttribute('aKind') as BufferAttribute;
+    const k = kind.array as Uint8Array;
+    const cond: Condition[] = site.strips.map((_, i) => conditionOf(i));
+    for (let i = 0; i < g.count; i++) {
+      const s = g.strip[i]!;
+      if (!placed(g, i)) k[i] = 3;
+      else if (s === NO_STRIP || s >= cond.length) k[i] = 0;
+      else k[i] = cond[s] === 'working' ? 0 : cond[s] === 'not_wired' ? 1 : 2;
+    }
+    kind.needsUpdate = true;
+
+    // Dashed lines: every strip that is not working, its lights in order,
+    // with straight runs merged so a long eave is a few segments.
+    const dpos: number[] = [];
+    const dcont: number[] = [];
+    const dcol: number[] = [];
+    const rpos: number[] = [];
+    const ridx: number[] = [];
+    const rcol: number[] = [];
+    const tpos: number[] = [];
+    const tcol: number[] = [];
+    const tidx: number[] = [];
+    site.strips.forEach((st, si) => {
+      const c = cond[si]!;
+      const unanswered = byId.get(st.id)?.answers === false;
+      const pts: number[] = [];
+      for (let i = st.first; i <= st.last && i < g.count; i++) if (g.strip[i] === si && placed(g, i)) pts.push(i);
+      if (pts.length === 0) return;
+      const P = (i: number): Vec => [g.positions[i * 3]!, g.positions[i * 3 + 1]!, g.positions[i * 3 + 2]!];
+      if (c !== 'working') {
+        const col = T.blueprint.rgb;
+        let a = P(pts[0]!);
+        let last = a;
+        let dirA: Vec | null = null;
+        // cont: the segment carries on from the one before (its dashes run on).
+        let cont = 0;
+        const flush = (b: Vec) => {
+          dpos.push(...a, ...b);
+          dcont.push(cont);
+          dcol.push(...col, ...col);
+          cont = 1;
+        };
+        for (let j = 1; j < pts.length; j++) {
+          const b = P(pts[j]!);
+          const step = Math.hypot(b[0] - last[0], b[1] - last[1], b[2] - last[2]);
+          // A jump far longer than the pitch is a gap in the strip: no line across it.
+          if (lightSpacing > 0 && step > lightSpacing * 8) {
+            if (last !== a) flush(last);
+            cont = 0;
+            a = b;
+            last = b;
+            dirA = null;
+            continue;
+          }
+          const dir: Vec = step > 0 ? [(b[0] - last[0]) / step, (b[1] - last[1]) / step, (b[2] - last[2]) / step] : [0, 0, 0];
+          if (dirA && dir[0] * dirA[0] + dir[1] * dirA[1] + dir[2] * dirA[2] < 0.9995) {
+            flush(last);
+            a = last;
+            dirA = dir;
+          } else if (!dirA) dirA = dir;
+          last = b;
+        }
+        if (last !== a) flush(last);
+        if (c === 'repair' || c === 'replace') {
+          const mid = P(pts[Math.floor(pts.length / 2)]!);
+          tpos.push(...mid);
+          tcol.push(...(c === 'repair' ? T.warn.rgb : T.bad.rgb));
+          tidx.push(0);
+        }
+      }
+      if (unanswered) {
+        for (const i of pts) {
+          rpos.push(...P(i));
+          ridx.push(i - st.first);
+          rcol.push(...T.warn.rgb);
+        }
+      }
+    });
+    dashGeo.setAttribute('position', new BufferAttribute(new Float32Array(dpos), 3));
+    dashGeo.setAttribute('aDist', new BufferAttribute(new Float32Array(dpos.length / 3), 1));
+    dashCont = Uint8Array.from(dcont);
+    dashStale = true;
+    dashGeo.setAttribute('aColor', new BufferAttribute(new Float32Array(dcol), 3));
+    ringGeo.setAttribute('position', new BufferAttribute(new Float32Array(rpos), 3));
+    ringGeo.setAttribute('aIndex', new BufferAttribute(new Float32Array(ridx), 1));
+    ringGeo.setAttribute('aColor', new BufferAttribute(new Float32Array(rcol), 3));
+    tickGeo.setAttribute('position', new BufferAttribute(new Float32Array(tpos), 3));
+    tickGeo.setAttribute('aIndex', new BufferAttribute(new Float32Array(tidx), 1));
+    tickGeo.setAttribute('aColor', new BufferAttribute(new Float32Array(tcol), 3));
+    dashes.visible = dpos.length > 0;
+    rings.visible = rpos.length > 0;
+    ticks.visible = tpos.length > 0;
+    const behind = !flat;
+    dotsBehind.visible = behind;
+    dashesBehind.visible = behind && dashes.visible;
+    ticksBehind.visible = behind && ticks.visible;
+    updateLooks();
+  }
+
+  /** updateLooks works out each strip's state, and tells the key when the set changed. */
+  function updateLooks() {
+    if (!site) return;
+    const byId = new Map((stripStates ?? []).map((s) => [s.id, s]));
+    const next = site.strips.map((s, i) => stripLook(conditionOf(i), byId.get(s.id)?.answers ?? null, lit[i] === 1, mode));
+    if (!sameLooks(next, looks)) {
+      looks = next;
+      const k = keyOf(looks);
+      if (k.join() !== key.join()) {
+        key = k;
+        emit('key', key);
+      }
+    }
+  }
+
+  /** placeLights lists the lights of a place: a place's spans, or a strip's own id (run:…). */
+  function placeLights(id: string | null): [number, number][] {
+    if (!id || !site) return [];
+    const p = site.places.find((x) => x.id === id);
+    if (p?.spans) return p.spans.map(([a, b]) => [a, b]);
+    const s = site.strips.find((x) => x.place === id || x.id === id);
+    return s ? [[s.first, s.last]] : [];
+  }
+
+  function remark() {
+    if (!geo) return;
+    const attr = lightGeo.getAttribute('aMark') as BufferAttribute | undefined;
+    if (!attr) return;
+    const m = attr.array as Uint8Array;
+    m.fill(0);
+    for (const [a, b] of placeLights(chosen)) for (let i = Math.max(0, a); i <= b && i < m.length; i++) m[i]! |= CHOSEN;
+    for (const [a, b] of placeLights(highlight)) for (let i = Math.max(0, a); i <= b && i < m.length; i++) m[i]! |= HIGHLIGHT;
+    attr.needsUpdate = true;
+    uAnyChosen.value = chosen ? 1 : 0;
+    chosenHalo.visible = chosen !== null;
+    hoverHalo.visible = highlight !== null;
+    invalidate();
+  }
+
+  // ---- the model or the plan ----
+
+  /** release frees what a built model or plan holds on the GPU. */
+  function release(part: Object3D) {
+    part.traverse((o) => {
+      const g = (o as Mesh).geometry as BufferGeometry | undefined;
+      g?.dispose();
+      // A plan's material and texture are its own; the model's two materials are shared and kept.
+      const m = (o as Mesh).material as ShaderMaterial | undefined;
+      if (m && m !== faceMaterial && m !== edgeMaterial) {
+        (m.uniforms['uMap']?.value as CanvasTexture | undefined)?.dispose();
+        m.dispose();
+      }
+    });
+  }
+
+  function clearModel() {
+    for (const child of [...model.children]) {
+      model.remove(child);
+      release(child);
+    }
+  }
+
+  /** A model or plan built on the side: put into the scene only by commit. */
+  interface Built {
+    part: Object3D;
+    box: Box | null;
+  }
+  interface PreparedSite extends Prepared {
+    geometry: Geometry;
+    scene: SceneInput;
+    site: SiteInfo;
+    built: Built | null;
+    used: boolean;
+  }
+
+  async function loadModel(glb: ArrayBuffer, layers: SiteInfo['layers']): Promise<Built> {
+    const gltf = await new GLTFLoader().parseAsync(glb, '');
+    // The loader makes names safe for animation paths ("shed walls" becomes "shed_walls"); match them the same way.
+    const byName = new Map(layers.map((l) => [PropertyBinding.sanitizeNodeName(l.name), l]));
+    const keep: Object3D[] = [];
+    gltf.scene.updateMatrixWorld(true);
+    gltf.scene.traverse((o) => {
+      const layer = byName.get(o.name) ?? (o.parent ? byName.get(o.parent.name) : undefined);
+      if (!layer || layer.visible === false) return;
+      const m = o as Mesh;
+      if (!m.geometry) return;
+      const g = m.geometry.clone().applyMatrix4(m.matrixWorld);
+      if ((o as Mesh).isMesh && layer.kind === 'surfaces') {
+        g.computeVertexNormals();
+        keep.push(new Mesh(g, faceMaterial));
+        keep.push(new LineSegments(new EdgesGeometry(g, 25), edgeMaterial));
+      } else if ((o as LineSegments).isLineSegments || (o as Mesh).isMesh) {
+        keep.push(new LineSegments((o as Mesh).isMesh ? new EdgesGeometry(g, 25) : g, edgeMaterial));
+      }
+    });
+    // glTF is Y up and the site Z up: a glTF point (x, y, z) is the site's (x, -z, y).
+    const turn = new Group();
+    turn.rotation.x = Math.PI / 2;
+    turn.add(...keep);
+    // The model group adds no transform of its own, so its box is the turned part's.
+    turn.updateMatrixWorld(true);
+    let b: Box | null = null;
+    for (const o of keep) {
+      if (!(o as Mesh).isMesh) continue;
+      const g = (o as Mesh).geometry;
+      g.computeBoundingBox();
+      const bb = g.boundingBox!.clone().applyMatrix4(o.matrixWorld);
+      b = merge(b, [bb.min.x, bb.min.y, bb.min.z, bb.max.x, bb.max.y, bb.max.z]);
+    }
+    return { part: turn, box: b };
+  }
+
+  function loadPlan(s: Extract<SceneInput, { kind: 'plan' }>): Built {
+    const [vx, vy, vw, vh] = s.viewBox;
+    const w = vw * s.scale;
+    const h = vh * s.scale;
+    // Draw the drawing at a size that keeps its lines sharp, its own colors dropped in the shader.
+    const px = 2048;
+    const c = document.createElement('canvas');
+    c.width = vw >= vh ? px : Math.round((px * vw) / vh);
+    c.height = vw >= vh ? Math.round((px * vh) / vw) : px;
+    c.getContext('2d')!.drawImage(s.image, 0, 0, c.width, c.height);
+    const tex = new CanvasTexture(c);
+    const mat = new ShaderMaterial({
+      vertexShader: S.PLAN_VERTEX,
+      fragmentShader: S.PLAN_FRAGMENT,
+      uniforms: { uMap: { value: tex }, uColor: { value: T.edge.rgb }, uAlpha: { value: Math.min(1, T.edge.a * 3) } },
+      transparent: true, depthWrite: false, side: DoubleSide,
+    });
+    const plane = new Mesh(new PlaneGeometry(w, h), mat);
+    // The drawing is y down: its top edge is at the smallest y. A plane's
+    // texture is upright with y up, so it is turned over about x.
+    plane.position.set(vx * s.scale + w / 2, vy * s.scale + h / 2, s.z - 0.01);
+    plane.scale.y = -1;
+    return { part: plane, box: [vx * s.scale, vy * s.scale, s.z, (vx + vw) * s.scale, (vy + vh) * s.scale, s.z] };
+  }
+
+  // ---- the camera ----
+
+  function aspect() {
+    const c = renderer.domElement;
+    return (c.clientWidth || 1) / (c.clientHeight || 1);
+  }
+
+  function makeControls() {
+    controls.dispose();
+    controls = new OrbitControls(camera, canvas);
+    controls.enableDamping = false;
+    controls.screenSpacePanning = true;
+    controls.zoomToCursor = true;
+    if (flat) {
+      controls.enableRotate = false;
+    } else {
+      controls.minPolarAngle = 0.05;
+      controls.maxPolarAngle = Math.PI * 0.49;
+    }
+    controls.addEventListener('change', onControls);
+  }
+
+  // Set while the renderer moves the camera itself (fitting, starting
+  // again), so only a person's move counts as the view having moved.
+  let placing = false;
+
+  function onControls() {
+    projected = null;
+    dashStale = true;
+    if (placing) {
+      invalidate();
+      return;
+    }
+    if (!moved) moved = true;
+    emit('camera', { moved });
+    invalidate();
+  }
+
+  function applyPose(p: Pose) {
+    if (flat) return;
+    const cam = camera as PerspectiveCamera;
+    cam.fov = p.fov;
+    cam.position.set(...p.from);
+    controls.target.set(...p.to);
+    const d = cam.position.distanceTo(controls.target);
+    cam.near = Math.max(0.05, d / 500);
+    cam.far = d * 20;
+    controls.minDistance = d / 12;
+    controls.maxDistance = d * 4;
+    cam.updateProjectionMatrix();
+    placing = true;
+    controls.update();
+    placing = false;
+  }
+
+  function fitPlan() {
+    if (!box) return;
+    const cam = camera as OrthographicCamera;
+    const v = planView(box, aspect());
+    const a = aspect();
+    cam.left = (-v.height * a) / 2;
+    cam.right = (v.height * a) / 2;
+    cam.top = v.height / 2;
+    cam.bottom = -v.height / 2;
+    cam.zoom = 1;
+    cam.position.set(v.x, v.y, box[5] + 100);
+    controls.target.set(v.x, v.y, box[5]);
+    cam.near = 1;
+    cam.far = 400;
+    controls.minZoom = 0.5;
+    controls.maxZoom = 40;
+    cam.updateProjectionMatrix();
+    placing = true;
+    controls.update();
+    placing = false;
+  }
+
+  function startView() {
+    if (!box) return;
+    if (flat) fitPlan();
+    else {
+      startPose = poseFor(site?.cameras[0] ?? null, box, aspect());
+      applyPose(startPose);
+    }
+  }
+
+  // ---- pointer: taps, holds and hover ----
+
+  let down: { id: number; x: number; y: number; t: number; moved: number; timer: ReturnType<typeof setTimeout> | null } | null = null;
+  const local = (e: PointerEvent) => {
+    const r = canvas.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+  const onDown = (e: PointerEvent) => {
+    if (!e.isPrimary) return;
+    const p = local(e);
+    if (down?.timer) clearTimeout(down.timer);
+    down = { id: e.pointerId, x: p.x, y: p.y, t: performance.now(), moved: 0, timer: null };
+    const d = down;
+    d.timer = setTimeout(() => {
+      if (down !== d || d.moved >= TAP_SLOP) return;
+      d.timer = null;
+      const hit = pick(d.x, d.y);
+      down = null; // the hold is the gesture; its release picks nothing more
+      if (hit) emit('pick', { ...hit, hold: true });
+    }, HOLD_MS);
+  };
+  const onMove = (e: PointerEvent) => {
+    const p = local(e);
+    if (down && e.pointerId === down.id) {
+      down.moved = Math.max(down.moved, Math.hypot(p.x - down.x, p.y - down.y));
+      return;
+    }
+    if (e.pointerType === 'mouse' && listeners.hover.size > 0) emit('hover', pick(p.x, p.y));
+  };
+  const onUp = (e: PointerEvent) => {
+    const d = down;
+    if (!d || e.pointerId !== d.id) return;
+    down = null;
+    if (d.timer) clearTimeout(d.timer);
+    if (press(d.moved, performance.now() - d.t) !== 'tap') return;
+    const hit = pick(d.x, d.y);
+    if (hit) emit('pick', { ...hit, hold: false });
+  };
+  const onCancel = () => {
+    if (down?.timer) clearTimeout(down.timer);
+    down = null;
+  };
+  canvas.addEventListener('pointerdown', onDown);
+  canvas.addEventListener('pointermove', onMove);
+  canvas.addEventListener('pointerup', onUp);
+  canvas.addEventListener('pointercancel', onCancel);
+  // The pointer leaving the canvas is over no strip.
+  const onLeave = (e: PointerEvent) => {
+    if (e.pointerType === 'mouse' && listeners.hover.size > 0) emit('hover', null);
+  };
+  canvas.addEventListener('pointerleave', onLeave);
+
+  // A lost WebGL context loses the picture; three.js restores its own
+  // resources when the context comes back, but nothing would ask it to
+  // draw a picture that is not changing. Draw it again then, every pass
+  // measured afresh.
+  const onLost = () => {
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
+  };
+  const onRestored = () => {
+    dashStale = true;
+    projected = null;
+    stats.restores++;
+    invalidate();
+  };
+  canvas.addEventListener('webglcontextlost', onLost);
+  canvas.addEventListener('webglcontextrestored', onRestored);
+
+  // ---- keys on the canvas: turn, tilt, pan, zoom, start again ----
+
+  const onKey = (e: KeyboardEvent) => {
+    if (e.altKey || e.ctrlKey || e.metaKey || !box) return;
+    const target = controls.target.clone();
+    const offset = camera.position.clone().sub(target);
+    const step = Math.PI / 18;
+    let handled = true;
+    const zoom = (f: number) => {
+      if (camera instanceof OrthographicCamera) {
+        camera.zoom = Math.min(controls.maxZoom, Math.max(controls.minZoom, camera.zoom * f));
+        camera.updateProjectionMatrix();
+      } else {
+        const d = Math.min(controls.maxDistance, Math.max(controls.minDistance, offset.length() / f));
+        camera.position.copy(target.add(offset.setLength(d)));
+      }
+    };
+    const pan = (dx: number, dy: number) => {
+      const span = flat ? (camera as OrthographicCamera).top / (camera as OrthographicCamera).zoom : offset.length() * 0.4;
+      const right = new Vector3().setFromMatrixColumn(camera.matrix, 0).multiplyScalar(dx * span * 0.15);
+      const up = new Vector3().setFromMatrixColumn(camera.matrix, 1).multiplyScalar(dy * span * 0.15);
+      camera.position.add(right).add(up);
+      controls.target.add(right).add(up);
+    };
+    const turn = (az: number, pol: number) => {
+      if (flat) return pan(-az / step, pol / step);
+      const r = offset.length();
+      const theta = Math.atan2(offset.y, offset.x) + az;
+      let phi = Math.acos(Math.min(1, Math.max(-1, offset.z / r))) + pol;
+      phi = Math.min(controls.maxPolarAngle, Math.max(controls.minPolarAngle, phi));
+      camera.position.set(target.x + r * Math.sin(phi) * Math.cos(theta), target.y + r * Math.sin(phi) * Math.sin(theta), target.z + r * Math.cos(phi));
+    };
+    switch (e.key) {
+      case 'ArrowLeft':
+        if (e.shiftKey) pan(-1, 0);
+        else turn(-step, 0);
+        break;
+      case 'ArrowRight':
+        if (e.shiftKey) pan(1, 0);
+        else turn(step, 0);
+        break;
+      case 'ArrowUp':
+        if (e.shiftKey) pan(0, 1);
+        else turn(0, -step / 2);
+        break;
+      case 'ArrowDown':
+        if (e.shiftKey) pan(0, -1);
+        else turn(0, step / 2);
+        break;
+      case '+':
+      case '=':
+        zoom(1.25);
+        break;
+      case '-':
+      case '_':
+        zoom(0.8);
+        break;
+      case '0':
+      case 'Home':
+        api.resetView();
+        e.preventDefault();
+        return;
+      default:
+        handled = false;
+    }
+    if (!handled) return;
+    e.preventDefault();
+    camera.lookAt(controls.target);
+    controls.update();
+    onControls();
+  };
+  canvas.addEventListener('keydown', onKey);
+
+  // ---- picking ----
+
+  function project(): { xy: Float32Array; depth: Float32Array } {
+    if (projected) return projected;
+    const g = geo!;
+    const xy = new Float32Array(g.count * 2).fill(NaN);
+    const depth = new Float32Array(g.count);
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    camera.updateMatrixWorld();
+    const m = camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse).elements;
+    const kind = (lightGeo.getAttribute('aKind') as BufferAttribute).array as Uint8Array;
+    for (let i = 0; i < g.count; i++) {
+      if (kind[i] === 3) continue;
+      const x = g.positions[i * 3]!;
+      const y = g.positions[i * 3 + 1]!;
+      const z = g.positions[i * 3 + 2]!;
+      const cw = m[3]! * x + m[7]! * y + m[11]! * z + m[15]!;
+      if (cw <= 0) continue;
+      const cx = (m[0]! * x + m[4]! * y + m[8]! * z + m[12]!) / cw;
+      const cy = (m[1]! * x + m[5]! * y + m[9]! * z + m[13]!) / cw;
+      const cz = (m[2]! * x + m[6]! * y + m[10]! * z + m[14]!) / cw;
+      if (cz < -1 || cz > 1) continue;
+      xy[i * 2] = ((cx + 1) / 2) * w;
+      xy[i * 2 + 1] = ((1 - cy) / 2) * h;
+      depth[i] = cz;
+    }
+    projected = { xy, depth };
+    return projected;
+  }
+
+  function pick(x: number, y: number): Picked | null {
+    if (!geo) return null;
+    const p = project();
+    const i = nearest(p.xy, p.depth, x, y, options.tolerance);
+    if (i < 0) return null;
+    const s = geo.strip[i]!;
+    return { strip: s === NO_STRIP ? null : s, pixel: i };
+  }
+
+  // ---- frames ----
+
+  /**
+   * apply writes a frame's colors into the light buffers: the only writer
+   * of them. It asks still (the stage's answer: the picture the frame was
+   * taken for is the one on screen) when it writes, so a frame held back
+   * under reduced motion is dropped if that has changed. Colors already
+   * written are drawn by the next animation frame (draw), even if a newer
+   * load has begun meanwhile: a frame taken before then may be drawn once,
+   * on the picture it was taken for. A commit replaces the buffers.
+   */
+  function apply(rgb: Uint8Array, ranges: readonly Range[], still: () => boolean) {
+    if (disposed || link !== 'live' || !still()) {
+      stats.framesIgnored++;
+      return;
+    }
+    if (!geo) return;
+    if (!applyFrame(colors, rgb, ranges)) {
+      // Refused (another layout's) or the same as the last: not drawn.
+      if (rgb.length === ranges.reduce((n, [a, b]) => n + b - a + 1, 0) * 3) stats.framesSame++;
+      else stats.framesIgnored++;
+      return;
+    }
+    lastApplied = performance.now();
+    stats.framesApplied++;
+    const attr = lightGeo.getAttribute('aColor') as BufferAttribute;
+    attr.clearUpdateRanges();
+    for (const [a, b] of ranges) attr.addUpdateRange(a * 3, (b - a + 1) * 3);
+    attr.needsUpdate = true;
+    stats.pointsUploaded += rgb.length / 3;
+    stats.bytesUploaded += rgb.length;
+    litStrips(colors, geo.strip, geo.strips, lit);
+    updateLooks();
+    invalidate();
+  }
+
+  const api: House = {
+    async setSite(g, sc, s) {
+      // prepare, then commit unless a newer call or dispose came first.
+      const mine = ++siteCalls;
+      const p = await api.prepare(g, sc, s);
+      if (disposed || mine !== siteCalls) api.release(p);
+      else api.commit(p);
+    },
+    async prepare(g, sc, s) {
+      // Built off screen: the model group is not in the scene, and nothing
+      // the picture draws (lights, camera, strips) is touched here.
+      let built: Built | null = null;
+      if (sc.kind === 'model') built = await loadModel(sc.glb, s.layers);
+      else if (sc.kind === 'plan') built = loadPlan(sc);
+      if (built && !disposed) {
+        // Its programs are made now, off screen, so its first draw has every pass.
+        const off = new Scene();
+        off.add(built.part);
+        renderer.compile(off, camera);
+        off.remove(built.part);
+      }
+      const p: PreparedSite = { kind: 'prepared', geometry: g, scene: sc, site: s, built, used: false };
+      return p;
+    },
+    commit(prepared) {
+      // The one place a site is put on screen, in one synchronous step.
+      const p = prepared as PreparedSite;
+      if (p.used) throw new Error('A prepared site is committed or released once.');
+      p.used = true;
+      if (disposed) {
+        if (p.built) release(p.built.part);
+        return;
+      }
+      const { geometry: g, scene: sc, site: s, built } = p;
+      siteCalls++; // a setSite still preparing is older than this
+      // A frame held back for the site that was on screen is not this one's.
+      held = null;
+      if (slowTimer) clearTimeout(slowTimer);
+      slowTimer = null;
+      geo = g;
+      site = s;
+      projected = null;
+      clearModel();
+      if (built) model.add(built.part);
+      flat = sc.kind === 'plan';
+      lightSpacing = spacing(g);
+      buildLights(g);
+      const around = built?.box ?? null;
+      const lights = bounds(g);
+      box = merge(lights, around) ?? [0, 0, 0, 1, 1, 1];
+      const next = flat ? new OrthographicCamera(-1, 1, 1, -1, 1, 400) : new PerspectiveCamera(35, aspect(), 0.1, 2000);
+      next.up.set(...(flat ? ([0, -1, 0] as Vec) : ([0, 0, 1] as Vec)));
+      camera = next;
+      makeControls();
+      rebuildStrips();
+      remark();
+      api.resize();
+      startView();
+      moved = false;
+      // Every program the picture uses is made before its first draw.
+      renderer.compile(scene, camera);
+      emit('camera', { moved });
+      invalidate();
+    },
+    release(prepared) {
+      const p = prepared as PreparedSite;
+      if (p.used) return;
+      p.used = true;
+      if (p.built) release(p.built.part);
+    },
+    setFrame(rgb, ranges, still = ALWAYS) {
+      stats.framesIn++;
+      if (reduced) {
+        // Slowly: at most one frame every SLOW_MS, always the newest.
+        const wait = lastApplied + SLOW_MS - performance.now();
+        if (wait > 0) {
+          if (held) stats.framesHeld++;
+          held = { rgb: rgb.slice(), ranges, still };
+          slowTimer ??= setTimeout(() => {
+            slowTimer = null;
+            const h = held;
+            held = null;
+            if (h) apply(h.rgb, h.ranges, h.still);
+          }, wait);
+          return;
+        }
+      }
+      apply(rgb, ranges, still);
+    },
+    setStrips(states) {
+      stripStates = states;
+      rebuildStrips();
+      invalidate();
+    },
+    setMode(m) {
+      if (m === mode) return;
+      mode = m;
+      uTryOn.value = m === 'tryOn' ? 1 : 0;
+      updateLooks();
+      invalidate();
+    },
+    setChosen(place) {
+      if (place === chosen) return;
+      chosen = place;
+      remark();
+    },
+    setHighlight(place) {
+      if (place === highlight) return;
+      highlight = place;
+      remark();
+    },
+    setCamera(c) {
+      if (!box) return;
+      if (typeof c === 'string') {
+        const cam = site?.cameras.find((x) => x.id === c);
+        if (!cam) return;
+        applyPose(poseFor(cam, box, aspect()));
+      } else applyPose(c);
+      onControls();
+    },
+    resetView() {
+      startView();
+      projected = null;
+      dashStale = true;
+      moved = false;
+      emit('camera', { moved });
+      invalidate();
+    },
+    resize() {
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      if (w === 0 || h === 0) return;
+      renderer.setPixelRatio(pixelRatio());
+      renderer.setSize(w, h, false);
+      if (camera instanceof PerspectiveCamera) {
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+      } else if (box) {
+        const a = w / h;
+        const half = (camera.top - camera.bottom) / 2;
+        camera.left = -half * a;
+        camera.right = half * a;
+        camera.updateProjectionMatrix();
+      }
+      // Until the view is moved, it stays fitted to the screen.
+      if (!moved && box) startView();
+      projected = null;
+      dashStale = true;
+      emit('camera', { moved });
+      invalidate();
+    },
+    pick,
+    project(points) {
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      camera.updateMatrixWorld();
+      return points.map((p) => {
+        const v = new Vector3(...p).project(camera);
+        const x = ((v.x + 1) / 2) * w;
+        const y = ((1 - v.y) / 2) * h;
+        return { x, y, visible: v.z >= -1 && v.z <= 1 && x >= 0 && y >= 0 && x <= w && y <= h };
+      });
+    },
+    unproject(x, y, onto) {
+      const w = canvas.clientWidth || 1;
+      const h = canvas.clientHeight || 1;
+      camera.updateMatrixWorld();
+      const a = new Vector3((x / w) * 2 - 1, 1 - (y / h) * 2, -1).unproject(camera);
+      const b = new Vector3((x / w) * 2 - 1, 1 - (y / h) * 2, 1).unproject(camera);
+      const dz = b.z - a.z;
+      if (Math.abs(dz) < 1e-9) return null;
+      const t = (onto - a.z) / dz;
+      if (t < 0) return null;
+      return [a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, onto];
+    },
+    on(event, fn) {
+      listeners[event].add(fn);
+      return () => listeners[event].delete(fn);
+    },
+    dispose() {
+      disposed = true;
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+      if (slowTimer) clearTimeout(slowTimer);
+      if (down?.timer) clearTimeout(down.timer);
+      canvas.removeEventListener('pointerdown', onDown);
+      canvas.removeEventListener('pointermove', onMove);
+      canvas.removeEventListener('pointerup', onUp);
+      canvas.removeEventListener('pointercancel', onCancel);
+      canvas.removeEventListener('pointerleave', onLeave);
+      canvas.removeEventListener('webglcontextlost', onLost);
+      canvas.removeEventListener('webglcontextrestored', onRestored);
+      canvas.removeEventListener('keydown', onKey);
+      controls.dispose();
+      clearModel();
+      for (const g of [lightGeo, dashGeo, ringGeo, tickGeo]) g.dispose();
+      scene.traverse((o) => {
+        const mat = (o as Mesh).material as ShaderMaterial | undefined;
+        mat?.dispose();
+      });
+      renderer.dispose();
+    },
+    setLink(state) {
+      if (state === link) return;
+      link = state;
+      uGray.value = state === 'lost' ? 1 : 0;
+      if (state !== 'live') {
+        held = null;
+        if (slowTimer) clearTimeout(slowTimer);
+        slowTimer = null;
+      }
+      invalidate();
+    },
+    setReducedMotion(on) {
+      reduced = on;
+    },
+    stats() {
+      return { ...stats, pending: raf !== 0, lights: geo?.count ?? 0, stride, renderer: rendererName };
+    },
+    looks: () => looks,
+    key: () => key,
+    colorAt(i) {
+      if (!geo || i < 0 || i >= geo.count) return null;
+      return [colors[i * 3]!, colors[i * 3 + 1]!, colors[i * 3 + 2]!];
+    },
+    get moved() {
+      return moved;
+    },
+  };
+  return api;
+}

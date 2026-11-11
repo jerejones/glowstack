@@ -1,0 +1,132 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The light table, GET /api/ui/v1/geometry (docs/architecture.md, "The
+// new UI"; uiapi geometry.go). Little-endian: "GSG1", u32 generation, u32
+// light count, u32 strip count, then 16 bytes a light in global-id order:
+// x, y, z as f32 meters (Z up; NaN where the position is not known), the
+// strip's index in the site document as u16 (0xffff for a light on no
+// strip), flags as u16 (bit 0: dead). Pure, so node --test runs it.
+
+export const MAGIC = 'GSG1';
+export const HEADER = 16;
+export const STRIDE = 16;
+/** The strip index of a light on no strip. */
+export const NO_STRIP = 0xffff;
+/** Flag bit: the light is dead, drawn as a gap. */
+export const DEAD = 1;
+
+export interface Geometry {
+  /** The config generation the table is for (its low 32 bits). */
+  gen: number;
+  /** How many lights, and how many strips the site document lists. */
+  count: number;
+  strips: number;
+  /** x, y, z per light; NaN where not known. */
+  positions: Float32Array;
+  /** The strip each light is on, NO_STRIP for none. */
+  strip: Uint16Array;
+  /** Flags per light (DEAD). */
+  flags: Uint16Array;
+}
+
+/** parseGeometry reads the table, or throws saying what is wrong with it. */
+export function parseGeometry(buf: ArrayBuffer): Geometry {
+  if (buf.byteLength < HEADER) throw new Error('The light table is too short.');
+  const view = new DataView(buf);
+  const magic = String.fromCharCode(view.getUint8(0), view.getUint8(1), view.getUint8(2), view.getUint8(3));
+  if (magic !== MAGIC) throw new Error(`The light table starts ${JSON.stringify(magic)}, not ${MAGIC}.`);
+  const gen = view.getUint32(4, true);
+  const count = view.getUint32(8, true);
+  const strips = view.getUint32(12, true);
+  if (buf.byteLength !== HEADER + STRIDE * count) throw new Error(`The light table says ${count} lights but holds ${(buf.byteLength - HEADER) / STRIDE}.`);
+  const positions = new Float32Array(count * 3);
+  const strip = new Uint16Array(count);
+  const flags = new Uint16Array(count);
+  for (let i = 0, o = HEADER; i < count; i++, o += STRIDE) {
+    positions[i * 3] = view.getFloat32(o, true);
+    positions[i * 3 + 1] = view.getFloat32(o + 4, true);
+    positions[i * 3 + 2] = view.getFloat32(o + 8, true);
+    strip[i] = view.getUint16(o + 12, true);
+    flags[i] = view.getUint16(o + 14, true);
+  }
+  return { gen, count, strips, positions, strip, flags };
+}
+
+/** placed says whether light i has a position to draw. */
+export function placed(g: Geometry, i: number): boolean {
+  const p = g.positions;
+  return Number.isFinite(p[i * 3]!) && Number.isFinite(p[i * 3 + 1]!) && Number.isFinite(p[i * 3 + 2]!);
+}
+
+/** Box is an axis-aligned box: min x, y, z then max x, y, z. */
+export type Box = [number, number, number, number, number, number];
+
+/** bounds is the box around every placed light, or null when none is placed. */
+export function bounds(g: Geometry): Box | null {
+  const b: Box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+  let any = false;
+  for (let i = 0; i < g.count; i++) {
+    if (!placed(g, i)) continue;
+    any = true;
+    for (let k = 0; k < 3; k++) {
+      const v = g.positions[i * 3 + k]!;
+      if (v < b[k]!) b[k] = v;
+      if (v > b[k + 3]!) b[k + 3] = v;
+    }
+  }
+  return any ? b : null;
+}
+
+/**
+ * spacing is the typical distance between neighboring lights of a strip,
+ * in meters: the median over a sample of neighbors. The renderer keeps
+ * dots apart on the screen with it. 0 when there are no neighbors.
+ */
+export function spacing(g: Geometry): number {
+  const ds: number[] = [];
+  const step = Math.max(1, Math.floor(g.count / 4000));
+  for (let i = 0; i + 1 < g.count; i += step) {
+    if (g.strip[i] === NO_STRIP || g.strip[i] !== g.strip[i + 1] || !placed(g, i) || !placed(g, i + 1)) continue;
+    const p = g.positions;
+    const d = Math.hypot(p[i * 3]! - p[i * 3 + 3]!, p[i * 3 + 1]! - p[i * 3 + 4]!, p[i * 3 + 2]! - p[i * 3 + 5]!);
+    if (d > 0) ds.push(d);
+  }
+  if (ds.length === 0) return 0;
+  ds.sort((a, b) => a - b);
+  return ds[Math.floor(ds.length / 2)]!;
+}
+
+/**
+ * nextDead gives each light how many lights on from it, along its strip,
+ * the next dead one is (0 for a dead light; 65535 for none). With dots
+ * thinned to one in every s, the dot for a light stands for it and the
+ * s - 1 after it, so it is left out when nextDead < s: a dead light is
+ * always a gap, at any zoom.
+ */
+export function nextDead(g: Geometry): Uint16Array {
+  const out = new Uint16Array(g.count);
+  for (let i = g.count - 1; i >= 0; i--) {
+    if ((g.flags[i]! & DEAD) !== 0) out[i] = 0;
+    else if (i + 1 < g.count && g.strip[i] === g.strip[i + 1] && out[i + 1]! < 65534) out[i] = out[i + 1]! + 1;
+    else out[i] = 65535;
+  }
+  return out;
+}
+
+/**
+ * stripIndex gives each light its place along its strip, counted from the
+ * strip's start (a light on no strip counts on its own): the dots
+ * kept when they are thinned are those whose place is a multiple of the
+ * step, so each strip keeps the dot at its start.
+ */
+export function stripIndex(g: Geometry): Float32Array {
+  const out = new Float32Array(g.count);
+  let start = 0;
+  for (let i = 0; i < g.count; i++) {
+    if (i === 0 || g.strip[i] !== g.strip[i - 1] || g.strip[i] === NO_STRIP) start = i;
+    out[i] = i - start;
+  }
+  return out;
+}

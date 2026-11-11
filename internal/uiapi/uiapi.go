@@ -125,6 +125,9 @@ func Mount(opts Options) httpserver.Mount {
 			u.others.note(e)
 		}
 		a.Journal.OnRecord(u.others.note)
+		// An off look's presence revision lives as long as an undo step
+		// refers to it (pins).
+		a.Stack.KeepPresence = u.pinned
 		u.hub.listen(a)
 		u.register(s)
 		s.Go(u.hub.run)
@@ -157,6 +160,7 @@ type ui struct {
 	memory   commandMemory
 	power    *powerSampler // what the power limit lets through (E3b)
 	others   others        // who else changed something lately (presence)
+	pins     atomic.Pointer[pinSet]
 	// described are the looks' descriptions saved here (looks.describe).
 	described descriptions
 	// measured is what each look did to each light in the last samples.

@@ -141,6 +141,7 @@ func TestATransactionTakesOffAnEmptiedLayer(t *testing.T) {
 // take-off. A transaction says the revision its commit will give.
 func TestPresenceRevisions(t *testing.T) {
 	s, _ := newStack()
+	s.KeepPresence = func(string, uint64) bool { return true } // as if a step referred to every look
 	a, _ := s.Push(journal.API, Layer{Target: "fence", Effect: "solid"})
 	on := s.Presence(a.ID)
 	_ = s.Remove(journal.API, a.ID)
@@ -163,5 +164,21 @@ func TestPresenceRevisions(t *testing.T) {
 	b, _ := s.Push(journal.API, Layer{Target: "shed", Effect: "solid"})
 	if s.Presence(a.ID) != again || s.Presence(b.ID) == 0 || s.Presence("never") != 0 {
 		t.Error("another look's change moved this one's revision")
+	}
+}
+
+// An off look's revision is kept only while KeepPresence says something
+// refers to it.
+func TestPresenceOfAnOffLookIsKeptOnlyWhenReferredTo(t *testing.T) {
+	s, _ := newStack()
+	keep := map[string]bool{}
+	s.KeepPresence = func(id string, _ uint64) bool { return keep[id] }
+	a, _ := s.Push(journal.API, Layer{Target: "fence", Effect: "solid"})
+	b, _ := s.Push(journal.API, Layer{Target: "shed", Effect: "solid"})
+	keep[a.ID] = true
+	_ = s.Remove(journal.API, a.ID)
+	_ = s.Remove(journal.API, b.ID)
+	if s.Presence(a.ID) == 0 || s.Presence(b.ID) != 0 || s.PresenceBy(a.ID) != journal.API {
+		t.Errorf("a %d by %+v (kept), b %d (not)", s.Presence(a.ID), s.PresenceBy(a.ID), s.Presence(b.ID))
 	}
 }
