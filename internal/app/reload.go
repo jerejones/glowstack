@@ -7,6 +7,7 @@ package app
 import (
 	"cmp"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/jerejones/glowstack/internal/config"
@@ -96,7 +97,30 @@ func (a *App) reload() (*ReloadResult, error) { return a.reloadPreserving(journa
 func (a *App) reloadPreserving(by journal.By, preserve []string) (*ReloadResult, error) {
 	a.reloadMu.Lock()
 	defer a.reloadMu.Unlock()
-	cfg, err := config.Load(a.opts.ConfigDir, a.opts.DataDir)
+	p, err := a.prepareReload(nil)
+	if err != nil {
+		return nil, err
+	}
+	return p.publish(by, preserve), nil
+}
+
+// preparedReload is a reload whose new config, layout, mappings and
+// engine are built and checked, and not yet in use.
+type preparedReload struct {
+	a   *App
+	cfg *config.Config
+	lay *layout.Layout
+	ms  *layout.Mappings
+	pal *palette.Registry
+	eng *engine.Engine
+	pw  []string
+}
+
+// prepareReload does everything of a reload that reads files or can fail,
+// with the data folder's files in over read from there instead. reloadMu
+// is held, until publish.
+func (a *App) prepareReload(over map[string][]byte) (*preparedReload, error) {
+	cfg, err := config.LoadOver(a.opts.ConfigDir, a.opts.DataDir, over)
 	if err != nil {
 		return nil, err
 	}
@@ -111,9 +135,22 @@ func (a *App) reloadPreserving(by journal.By, preserve []string) (*ReloadResult,
 	pal := palette.NewRegistry(cfg.Palettes)
 	eng := engine.New(cfg, lay, ms, a.Effects, pal)
 	eng.OnError = a.Engine.OnError
-	n := len(lay.Pixels)
-
 	pw := a.checkPresets(View{Config: cfg, Layout: lay, Mappings: ms, Palettes: pal, Engine: eng})
+	if hook := ReloadPrepared.Load(); hook != nil {
+		(*hook)()
+	}
+	return &preparedReload{a: a, cfg: cfg, lay: lay, ms: ms, pal: pal, eng: eng, pw: pw}, nil
+}
+
+// ReloadPrepared, when set (tests), is told each time a reload has read
+// and built its new config, before it is used.
+var ReloadPrepared atomic.Pointer[func()]
+
+// publish puts a prepared reload in use. It reads no file and cannot fail.
+func (p *preparedReload) publish(by journal.By, preserve []string) *ReloadResult {
+	a := p.a
+	cfg, lay, ms, pal, eng, pw := p.cfg, p.lay, p.ms, p.pal, p.eng, p.pw
+	n := len(lay.Pixels)
 
 	// Freeze only looks affected by a library edit, using the old engine.
 	// All config validation above has succeeded; a failed reload leaves stacks alone.
@@ -168,7 +205,7 @@ func (a *App) reloadPreserving(by journal.By, preserve []string) (*ReloadResult,
 	for _, fn := range fns {
 		fn()
 	}
-	return res, nil
+	return res
 }
 
 // rebuildOutputs tells a custom stage and the sink about a new layout. It
