@@ -635,6 +635,7 @@ func (h *pathHouse) raiseFix(lights []int32, lookID, lookName string) *WhyFix {
 	for _, ch := range rs.changes {
 		parts = append(parts, h.u.dimmerName(ch.Zone))
 		raised[ch.Zone] = true
+		f.Raises = append(f.Raises, RaisedDimmer{Zone: ch.Zone, Name: h.u.dimmerName(ch.Zone), From: liveView{h.u.app}.Level(ch.Zone), To: ch.Level})
 	}
 	if len(rs.changes) == 1 {
 		f.Text = "Turn " + parts[0] + " up to " + percentText(rs.changes[0].Level)

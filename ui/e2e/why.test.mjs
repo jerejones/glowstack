@@ -86,8 +86,10 @@ test('E9: a zone at 0%: the amber line opens the path, its button raises the dim
     await page.waitForFunction(() => document.querySelector('[data-first]')?.getAttribute('data-first') === '-1', null, { timeout: 10_000 });
     await path.locator('[data-step="dimmers"][data-status="fine"]').waitFor();
     assert.equal(await page.evaluate(() => window.__sameDocument), true, 'no reload');
+    // The press sent exactly what the step showed: the porch's dimmer to 100%, built at the press.
     const commands = asked.filter((r) => r.startsWith('POST') && r.includes('/do/'));
-    assert.ok(commands.length >= 1 && commands.every((r) => /\/do\/dimmer\.raise /.test(r)), `only dimmer.raise was sent: ${commands}`);
+    assert.equal(commands.length, 1, `one command: ${commands}`);
+    assert.match(commands[0], /\/do\/dimmer\.set .*"zone":"porch".*"level":1[,}]/);
     assert.ok(!asked.some((r) => /"on":\s*false|power/i.test(r)), 'nothing that powers anything off');
   } finally {
     await ctx.close();

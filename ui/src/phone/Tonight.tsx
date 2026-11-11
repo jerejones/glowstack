@@ -43,6 +43,7 @@ import { useSite } from './useSite.ts';
 import { cardForm, favoritesRow, fold, onTheHouse, percent, timeLeft } from './tonight.ts';
 import { tagText } from './others.ts';
 import { useMark } from './useOthers.ts';
+import { held, track, useHeld } from '../app/inflight.ts';
 import { vars } from '../styles/vars.ts';
 import styles from './Tonight.module.css';
 import text from '../styles/type.module.css';
@@ -221,6 +222,7 @@ function LookCard({ look, of, place, now, stale, acts, leaving }: { look: HouseL
 
 /** A look in one line: folded under "on top of N more", or one that cannot show (not wired yet, hidden under newer looks). */
 function LookLine({ look, of, place, now, stale, acts, leaving }: { look: HouseLook; of: ThumbOf | null; place: string; now: number; stale: boolean; acts: Acts; leaving: boolean }) {
+  const waiting = useHeld();
   const left = timeLeft(look.until, now, clock);
   const form = cardForm(look);
   const mark = useMark('look', look.id);
@@ -248,7 +250,7 @@ function LookLine({ look, of, place, now, stale, acts, leaving }: { look: HouseL
             {WORDS.why}
           </Link>
         ) : form.kind === 'hidden' ? (
-          <Button tone="quiet" size="sm" changesLights onPress={takeOff}>
+          <Button tone="quiet" size="sm" changesLights disabled={waiting ? WORDS.waitForIt : null} onPress={takeOff}>
             {WORDS.takeOff}
           </Button>
         ) : (
@@ -420,6 +422,8 @@ function useTakeOff(looks: readonly HouseLook[] | null) {
       return n;
     });
   const takeOff = (id: string) => {
+    // Built from the card pressed, and not while something else from here is unanswered.
+    if (held()) return;
     const all = looksRef.current ?? [];
     const index = all.findIndex((l) => l.id === id);
     const look = all[index];
@@ -431,7 +435,9 @@ function useTakeOff(looks: readonly HouseLook[] | null) {
     });
     setLeaving((m) => new Map(m).set(id, { look, index }));
     const at = Date.now();
-    void act('look.take_off', { look: id }).outcome.then((out) => {
+    const sent = act('look.take_off', { look: id });
+    track(sent.outcome, `off:${id}`);
+    void sent.outcome.then((out) => {
       if (out.kind === 'done') {
         setTimeout(() => drop(id), Math.max(0, collapseMs() - (Date.now() - at)));
         return;

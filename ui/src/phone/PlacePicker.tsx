@@ -32,6 +32,7 @@ import { LazyHouse as HouseStage } from '../app/LazyHouse.tsx';
 import { useLights } from '../app/LightsGate.tsx';
 import { closeTo, navigate } from '../app/router.ts';
 import { act } from '../api/client.ts';
+import { track, useHeld } from '../app/inflight.ts';
 import { pathTo } from '../app/routes.ts';
 import { Heading, useTitle } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
@@ -84,7 +85,8 @@ export function PlacePicker({ form = 'try', look: lookId }: { form?: PickerForm;
   const rows = site ? placeRows(site, house?.looks, query) : [];
   const busy = form === 'try' ? edits.busy('place') : moving.busy;
   // From Tonight a row only opens a screen: it changes no lights, so it stays live.
-  const why = form === 'tonight' ? null : !lights.live ? lights.reason : form === 'try' && frozen(put) ? WORDS.waitForIt : null;
+  const waiting = useHeld();
+  const why = form === 'tonight' ? null : !lights.live ? lights.reason : form === 'try' && frozen(put) ? WORDS.waitForIt : form === 'look' && waiting ? WORDS.waitForIt : null;
   const error = form === 'try' ? edits.error('place') : moving.error;
 
   const choose = (id: string) => {
@@ -100,7 +102,9 @@ export function PlacePicker({ form = 'try', look: lookId }: { form?: PickerForm;
     }
     if (onHouse) {
       setMoving({ busy: true, error: null });
-      void act('look.change', { look: onHouse.id, place: { targets: [id], except: [] } }).outcome.then((out) => {
+      const sent = act('look.change', { look: onHouse.id, place: { targets: [id], except: [] } });
+      track(sent.outcome, 'move');
+      void sent.outcome.then((out) => {
         const words = out.kind === 'done' ? null : out.kind === 'refused' ? (out.fix ? `${out.text} ${out.fix}` : out.text) : SAY.unconfirmed;
         setMoving({ busy: false, error: words });
       });

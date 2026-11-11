@@ -516,6 +516,7 @@ export interface WhyFix {
   look?: string;
   also?: string;
   also_looks: LookRef[] | null;
+  raises?: RaisedDimmer[];
 }
 
 export interface HouseLook {

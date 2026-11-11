@@ -16,7 +16,7 @@ import { useLive } from '../app/useLive.ts';
 import { BrightnessStrip } from '../kit/BrightnessStrip.tsx';
 import { Tag } from '../kit/Notes.tsx';
 import { Shape } from '../app/Shape.tsx';
-import { clock } from '../words.ts';
+import { clock, WORDS } from '../words.ts';
 import { dimmerRows, type DimmerRow } from './dimmers.ts';
 import { tagText } from './others.ts';
 import { useMark } from './useOthers.ts';
@@ -32,7 +32,7 @@ const SAY = {
 
 function Row({ row }: { row: DimmerRow }) {
   const mark = useMark('dimmer', row.zone);
-  const live = useLive(Math.round(row.level * 100), (v, group) => press('dimmer.set', { zone: row.zone, level: v / 100 }, { group }));
+  const live = useLive(Math.round(row.level * 100), (v, group) => press('dimmer.set', { zone: row.zone, level: v / 100 }, { group }), `dimmer:${row.zone}`);
   return (
     <li className={cx(styles.row, mark.pulse && styles.pulse)} data-zone={row.zone} data-pulse={mark.pulse || undefined}>
       <div className={cx(styles.head)}>
@@ -55,7 +55,7 @@ function Row({ row }: { row: DimmerRow }) {
           {live.value}%
         </span>
       </div>
-      <BrightnessStrip label={SAY.label(row.name)} value={live.value} noSun noNumber changesLights reasonElsewhere onChange={live.set} onChangeEnd={live.end} />
+      <BrightnessStrip label={SAY.label(row.name)} value={live.value} noSun noNumber changesLights reasonElsewhere disabled={live.waiting ? WORDS.waitForIt : null} onChange={live.set} onChangeEnd={live.end} />
       {live.error && (
         <p className={cx(text.m, styles.error)} role="alert">
           {live.error}

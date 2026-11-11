@@ -117,6 +117,26 @@ test('E7: a look comes off from its card\'s menu, and by a swipe; Undo puts it b
     await page.getByRole('button', { name: /^Undo: / }).click();
     await until(async () => Boolean(await layer(id)), 'Undo puts it back');
 
+    // While a take-off is unanswered, nothing else on the screen that changes the lights can be used.
+    ({ id, name } = await top());
+    let release;
+    const gate = new Promise((ok) => (release = ok));
+    await page.route('**/api/ui/v1/do/look.take_off', async (route) => {
+      await gate;
+      await route.continue();
+    });
+    await page.getByRole('button', { name: `More for ${name}` }).first().click();
+    await page.getByRole('menuitem', { name: /^Take off/ }).click();
+    const other = page.getByRole('slider', { name: /^Brightness of / }).last();
+    await page.waitForFunction(() => [...document.querySelectorAll('input[type=range]')].every((i) => i.disabled), null, { timeout: 5000 });
+    release();
+    await until(async () => !(await layer(id)), 'the held take-off went through');
+    await page.unroute('**/api/ui/v1/do/look.take_off');
+    await page.waitForFunction(() => [...document.querySelectorAll('input[type=range]')].some((i) => !i.disabled), null, { timeout: 5000 });
+    assert.equal(await other.isDisabled(), false, 'answered: the strips are back');
+    await page.getByRole('button', { name: /^Undo: / }).click();
+    await until(async () => Boolean(await layer(id)), 'Undo puts it back');
+
     // A swipe to the left, by touch, from the middle of the card's name.
     ({ id, name } = await top());
     const card = page.locator(`li[data-look="${id}"]`);

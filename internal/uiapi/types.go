@@ -1304,6 +1304,11 @@ type WhyFix struct {
 	// Porch: 3 looks"); AlsoLooks are those looks.
 	Also      string    `json:"also,omitempty"`
 	AlsoLooks []LookRef `json:"also_looks"`
+	// Raises are exactly the dimmers the press raises, each from its level
+	// now to the level it goes to, as the house is when the path is read.
+	// A screen that shows the button sends these as dimmer.set at the
+	// press, so what changes is what was shown, whatever changes after.
+	Raises []RaisedDimmer `json:"raises,omitempty"`
 }
 
 // Light is GET /api/ui/v1/lights/{pixel}: one light, by its global id, for

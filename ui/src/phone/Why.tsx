@@ -17,7 +17,11 @@
 // the fix it turns warm without a reload.
 
 import { useEffect, useState } from 'react';
-import { act } from '../api/client.ts';
+import { press } from '../api/client.ts';
+import { randomID } from '../api/commands.ts';
+import { settled } from '../api/settle.ts';
+import { store } from '../api/store.ts';
+import { track, useHeld } from '../app/inflight.ts';
 import { apiURL, pageAPIBase } from '../api/base.ts';
 import type { Why, WhyStep } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
@@ -116,14 +120,24 @@ function Step({ step, at, first }: { step: WhyStep; at: number; first: number })
   // The warm line flows down to the first break; below it, the path is dashed.
   const lit = first < 0 || at < first;
   const fix = blocking ? step.fix : null;
+  const waiting = useHeld();
+  // The press sends exactly the raises shown, as dimmer.set, one undo step:
+  // built at the press from this answer, so nothing that changes after can
+  // change what it does (WP3 review 2, R3).
   const raise = () => {
-    if (!fix?.command) return;
+    const raises = fix?.raises ?? [];
+    if (raises.length === 0 || waiting) return;
     setBusy(true);
     setError(null);
-    void act('dimmer.raise', fix.look ? { look: fix.look } : {}).outcome.then((out) => {
+    const group = randomID();
+    const presses = raises.map((r) => press('dimmer.set', { zone: r.zone, level: r.to }, { group }));
+    const outs = presses.map((p) => settled(store, p.fire()).outcome);
+    for (const o of outs) track(o, 'why');
+    void Promise.all(outs).then((all) => {
       setBusy(false);
-      if (out.kind === 'refused') setError(out.fix ? `${out.text} ${out.fix}` : out.text);
-      else if (out.kind !== 'done') setError(SAY.unconfirmed);
+      const bad = all.find((out) => out.kind !== 'done');
+      if (bad?.kind === 'refused') setError(bad.fix ? `${bad.text} ${bad.fix}` : bad.text);
+      else if (bad) setError(SAY.unconfirmed);
     });
   };
   return (
@@ -144,9 +158,9 @@ function Step({ step, at, first }: { step: WhyStep; at: number; first: number })
         </div>
         {step.text && <p className={cx(text.b, styles.text)}>{step.text}</p>}
         {fix &&
-          (fix.command ? (
+          ((fix.raises ?? []).length > 0 ? (
             <div className={cx(styles.fix)}>
-              <Button tone="warn" size="md" icon="sun" changesLights busy={busy} error={error} onPress={raise}>
+              <Button tone="warn" size="md" icon="sun" changesLights disabled={!busy && waiting ? WORDS.waitForIt : null} busy={busy} error={error} onPress={raise}>
                 {fix.text}
               </Button>
               {fix.also && <p className={cx(text.b, styles.also)}>{fix.also}</p>}
