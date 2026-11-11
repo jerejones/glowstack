@@ -6,7 +6,6 @@ package uiapi
 
 import (
 	"encoding/json"
-	"github.com/jerejones/glowstack/internal/uiapi/claim"
 	"net/url"
 	"slices"
 	"strings"
@@ -23,6 +22,7 @@ import (
 	"github.com/jerejones/glowstack/internal/preset"
 	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/stack"
+	"github.com/jerejones/glowstack/internal/uiapi/claim"
 )
 
 // The topics, in the order a first message lists them. Every one is
@@ -35,6 +35,7 @@ const (
 	topicLooks    = "looks"
 	topicPresence = "presence"
 	topicPower    = "power"
+	topicHealth   = "health"
 	// topicMine is private: each screen is sent its own (mine.go).
 	topicMine = "mine"
 )
@@ -42,9 +43,14 @@ const (
 // allTopics are the topics every screen shares.
 var allTopics = []string{topicServer, topicHouse, topicStrips, topicDimmers, topicLooks, topicPresence, topicPower}
 
+// knownTopics are every topic: allTopics, which a socket watches unless it
+// says otherwise, and the Workshop's (calibration, and health, decision
+// E5.1), which it watches only when it asks.
+var knownTopics = append(slices.Clone(allTopics), topicCalibration, topicHealth)
+
 // eventTopics are the topics an event can change: all but power, which
 // only a power sample changes (decision E3b.2).
-var eventTopics = allTopics[:len(allTopics)-1]
+var eventTopics = []string{topicServer, topicHouse, topicStrips, topicDimmers, topicLooks, topicPresence, topicHealth}
 
 // watchable are the topics a screen can watch: the shared ones and its
 // own. A new socket watches them all.
@@ -73,6 +79,10 @@ func (u *ui) buildTopic(name string) any {
 		return u.presence()
 	case topicPower:
 		return u.powerTopic()
+	case topicHealth:
+		return u.healthTopic()
+	case topicCalibration:
+		return u.calibration()
 	}
 	return nil
 }
@@ -118,15 +128,16 @@ func (u *ui) houseDetail() (House, []lookPath) {
 			src, at := u.sessions.source(l.ChangedBy), l.ChangedAt
 			hl.ChangedBy, hl.ChangedAt = &src, &at
 		}
-		pix := f.pixels
+		var pix []int32
+		if p, err := v.Engine.Pixels(&l); err == nil {
+			pix = p
+		}
 		L, err := v.Engine.Inspect(&l)
 		if err != nil {
 			L = nil
 		}
 		named, kind := travelOf(v, L, &l)
 		hl.About = about(L, hl.Name, named, kind, describedAs(v.Config, saved, l.Preset, hl.Pattern)...)
-		// It hides what is under it when its See-through is Off, or when it
-		// tints at full strength with black, which leaves nothing.
 		cover = append(cover, coverLook{id: l.ID, name: hl.Name, lights: pix})
 		h.Looks = append(h.Looks, hl)
 	}
@@ -192,8 +203,6 @@ type facts struct {
 	pattern    string
 	brightness float64
 	travel     string
-	// pixels are its lights, in order (nil when they can't be read).
-	pixels []int32
 }
 
 // lookFacts reads a look's facts on the view v, naming its places as the
@@ -211,7 +220,6 @@ func (u *ui) lookFacts(v app.View, site *Site, l stack.Layer) facts {
 	f := facts{pattern: l.Effect, brightness: 1,
 		where: Where{Targets: ref(l.Areas()), Except: ref(l.Except), Spans: [][2]int32{}, Name: u.app.PlaceName(l)}}
 	if pix, err := v.Engine.Pixels(&l); err == nil {
-		f.pixels = pix
 		for _, r := range frames.Ranges(pix) {
 			f.where.Spans = append(f.where.Spans, [2]int32(r))
 		}
@@ -280,8 +288,11 @@ func (u *ui) dimmers() Dimmers {
 		return out
 	}
 	out := Dimmers{House: dimmer(d.Master), Zones: make([]ZoneDimmer, 0, len(cfg.Zones))}
-	for _, z := range cfg.Zones {
-		out.Zones = append(out.Zones, ZoneDimmer{Zone: z.ID, Name: names.Zone(z.ID, z.Device.Name), Dimmer: dimmer(d.Zones[z.ID])})
+	zones := slices.Clone(cfg.Zones)
+	rank := func(z config.Zone) int { return config.Rank(cfg.Places.Order.Zones, z.ID) } // the order given in the app (E7)
+	slices.SortStableFunc(zones, func(x, y config.Zone) int { return rank(x) - rank(y) })
+	for _, z := range zones {
+		out.Zones = append(out.Zones, ZoneDimmer{Zone: z.ID, Name: u.app.ZoneName(z.ID), Dimmer: dimmer(d.Zones[z.ID])})
 	}
 	return out
 }
@@ -291,10 +302,10 @@ func (u *ui) dimmers() Dimmers {
 // described (slice E2).
 func (u *ui) library() Library {
 	g := u.gens.get(u.app)
-	v := g.view
 	// The library changes without a reload (a library command): it is read
 	// as it is now, not from the generation's copy.
-	cfg := u.app.Current().Config
+	v := u.app.Current()
+	cfg := v.Config
 	shows := map[string]bool{}
 	for _, p := range g.site.Patterns {
 		shows[p.ID] = p.Show

@@ -84,13 +84,13 @@ func (p Power) Text() string {
 			r = NoSample
 		}
 		return "Whether the power limit is holding these lights back is not known: " + r.Text()
-	case p.black > 0 && p.black >= p.of:
+	case DegreeOf(p.black, p.of) == All:
 		return "The power limit lets no light through to these lights."
-	case p.black > 0:
+	case DegreeOf(p.black, p.of) == Part:
 		return fmt.Sprintf("The power limit has %d of these %d lights at 0%%.", p.black, p.of)
-	case p.held == 0:
+	case DegreeOf(p.held, p.of) == None:
 		return "The power limit isn't holding these lights back."
-	case p.held >= p.of:
+	case DegreeOf(p.held, p.of) == All:
 		return "The power limit is holding these lights back."
 	default:
 		return fmt.Sprintf("The power limit is holding back %d of these %d lights.", p.held, p.of)
@@ -103,7 +103,7 @@ func (p Power) Title() string {
 	switch {
 	case !p.Black():
 		return ""
-	case p.black >= p.of:
+	case DegreeOf(p.black, p.of) == All:
 		return "Power: the limit lets no light through"
 	}
 	return fmt.Sprintf("Power: the limit has %d of %d lights at 0%%", p.black, p.of)
@@ -115,7 +115,7 @@ func (p Power) Short() string {
 	switch {
 	case !p.Black():
 		return ""
-	case p.black >= p.of:
+	case DegreeOf(p.black, p.of) == All:
 		return "the power limit lets no light through"
 	}
 	return fmt.Sprintf("the power limit has %d of %d lights at 0%%", p.black, p.of)

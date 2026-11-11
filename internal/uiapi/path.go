@@ -406,8 +406,13 @@ func (h *pathHouse) at(paths []lookPath) []lookPath {
 func (l lookPath) measured() bool { return l.rec.OK() }
 
 // noLight says, in words, why a look the record found dark there sent no
-// light (claim.NoLightShort).
-func (l lookPath) noLight() string { return claim.NoLightShort(l.rec, l.brightness, l.strength) }
+// light, over all of its lights (claim.NoLightShort).
+func (l lookPath) noLight() string { return l.noLightOn(l.rec.All()) }
+
+// noLightOn is noLight over a selection of its lights (a strip's).
+func (l lookPath) noLightOn(sel []int) string {
+	return claim.NoLightShort(l.rec.Contribution(sel), l.brightness, l.strength)
+}
 
 // input is the look step's input for a look on the house.
 func (l lookPath) input() pathInput {

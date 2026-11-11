@@ -84,9 +84,11 @@ func (u *ui) raiseFor(hv houseView, lights []int32, skip ...string) raise {
 		zoneLights[z.ID] = in
 	}
 	var r raise
+	// Each to its last level above 0, else full, offered on the grid its
+	// words name exactly (offerLevel).
 	to := func(zone string) float64 {
 		if v, ok := hv.LastLit(zone); ok {
-			return v
+			return offerLevel(v)
 		}
 		return 1
 	}
@@ -192,7 +194,6 @@ func dimmerRaise(x *run, a any) (CommandReply, *ErrorDetail) {
 		return CommandReply{}, &ErrorDetail{Code: "nothing_to_raise", Text: "No dimmer at 0% is keeping " + what + " dark."}
 	}
 	out := CommandReply{Raised: []RaisedDimmer{}, Also: []LookRef{}}
-	var parts []string
 	for _, ch := range r.changes {
 		from, err := x.h.SetDimmer(x.by, ch.Zone, ch.Level)
 		if err != nil {
@@ -200,7 +201,6 @@ func dimmerRaise(x *run, a any) (CommandReply, *ErrorDetail) {
 		}
 		out.IDs = append(out.IDs, ch.Zone)
 		out.Raised = append(out.Raised, RaisedDimmer{Zone: ch.Zone, Name: x.u.dimmerName(ch.Zone), From: from, To: ch.Level})
-		parts = append(parts, x.u.dimmerName(ch.Zone)+" to "+percentText(ch.Level))
 		x.undo = append(x.undo, undoItem{dimmer: &dimmerItem{zone: ch.Zone, before: from, after: ch.Level}})
 	}
 	for _, l := range r.also {
@@ -257,10 +257,61 @@ func (u *ui) raiseWords(r raise) (sets, alsoOn string, refs []LookRef) {
 	return joinAnd(parts), strings.Join(says, " "), refs
 }
 
-// levelWords is a dimmer level as the fix and the reply say it: exactly
-// the value the command sets, in percent with as many decimals as it has,
-// up to six ("40%", "40.4%", "0.2%"), so a level above 0 never reads as 0%
-// (review 8 of WP2, M2). It is the one formatter for what a raise sets.
+// A level in words, and the levels a raise offers (review 9 of WP2, M2).
+// Words name a level to a tenth of a percent: a whole percent reads "40%",
+// another "39.6%". A positive level that would read 0.0% reads "under
+// 0.1%", and a level under full that would read 100.0% reads "over
+// 99.9%": a level above 0 never reads 0%, and one below full never reads
+// 100%. On the grid of tenths every level reads differently, and its words
+// read back as it (levelOf). A raise offers only levels on that grid
+// (offerLevel), so what it says is what it sets. levelWords is the one
+// formatter of a level: every sentence, reply and fix uses it
+// (percentText).
+
+// levelWords is level v in words.
 func levelWords(v float64) string {
-	return strconv.FormatFloat(math.Round(v*100*1e6)/1e6, 'f', -1, 64) + "%"
+	t := math.Round(v * 1000) // tenths of a percent
+	switch {
+	case v <= 0:
+		return "0%"
+	case v >= 1:
+		return "100%"
+	case t <= 0:
+		return "under 0.1%"
+	case t >= 1000:
+		return "over 99.9%"
+	case int(t)%10 == 0:
+		return strconv.Itoa(int(t)/10) + "%"
+	}
+	return strconv.Itoa(int(t)/10) + "." + strconv.Itoa(int(t)%10) + "%"
+}
+
+// levelOf is the level words name, and false for words that name none
+// exactly ("under 0.1%", "over 99.9%").
+func levelOf(words string) (float64, bool) {
+	n, ok := strings.CutSuffix(words, "%")
+	if !ok {
+		return 0, false
+	}
+	f, err := strconv.ParseFloat(n, 64)
+	if err != nil {
+		return 0, false
+	}
+	return math.Round(f*10) / 1000, true
+}
+
+// offerLevel is the level a raise sets for a dimmer last at v: v on the
+// grid of tenths of a percent, never 0 for a positive v, never full for one
+// below full.
+func offerLevel(v float64) float64 {
+	t := math.Round(v * 1000)
+	switch {
+	case v >= 1:
+		return 1
+	case v > 0 && t < 1:
+		t = 1
+	case v < 1 && t > 999:
+		t = 999
+	}
+	return t / 1000
 }

@@ -9,3 +9,6 @@ package uiapi
 // raceShorter is how much shorter the enumerated undo sequences are under
 // the race detector.
 const raceShorter = 0
+
+// raceDetector is set when the tests run under the race detector.
+const raceDetector = false

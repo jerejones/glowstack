@@ -1,0 +1,164 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package uiapi
+
+import (
+	"encoding/json"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jerejones/glowstack/internal/calibrate"
+	"github.com/jerejones/glowstack/internal/config"
+)
+
+var eaveMid = map[string]any{"kind": "anchor", "run": "shed-eave", "node": "shed-eave-mid"}
+
+// lit is the shed fake's light i, as RGBW.
+func lit(f []byte, i int) [4]byte {
+	if len(f) < i*4+4 {
+		return [4]byte{}
+	}
+	return [4]byte(f[i*4 : i*4+4])
+}
+
+// A session is idle until started: aiming lights nothing. Started with
+// every dimmer at 0%, it lights its own strip and nothing else, outside
+// the dimmers; stopped, the house is dark again. Nothing but frames ever
+// reaches a controller (no power command). The topic is sent only to a
+// screen that watches it.
+func TestCalibrationIsIdleUntilStartedAndLightsOnlyItsStrip(t *testing.T) {
+	r := newRig(t, rigOptions{fakes: true, live: true})
+	r.push("everything", "#ff8000")
+	sc := r.screen("")
+	sc.do("dimmer.set", "", map[string]any{"zone": "", "level": 0}).must(t)
+	// The topic goes only to a screen that watches it.
+	h := mounted[r.a].hub
+	if b := h.message(&sent{topics: map[string]uint64{}}, allTopics, 1, &firstInfo{"x", "s"}); strings.Contains(string(b), `"calibration":{`) {
+		t.Errorf("the calibration topic went to a screen that didn't ask for it")
+	}
+	session := func() (calibrate.State, bool) {
+		var m struct {
+			Topics struct {
+				Calibration *CalibrationTopic `json:"calibration"`
+			} `json:"topics"`
+		}
+		b := h.message(&sent{topics: map[string]uint64{}}, []string{topicCalibration}, 1, &firstInfo{"x", "s"})
+		if err := json.Unmarshal(b, &m); err != nil || m.Topics.Calibration == nil {
+			return calibrate.State{}, false
+		}
+		return m.Topics.Calibration.Session, true
+	}
+	sc.c.until(5*time.Second, "the calibration topic", func() bool { _, ok := session(); return ok })
+
+	shed := r.fakes["shed"]
+	reply := sc.do("cal.aim", "", map[string]any{"target": eaveMid}).must(t)
+	if !strings.Contains(reply.Text, "Aimed") {
+		t.Errorf("aim said %q", reply.Text)
+	}
+	st := r.cal().State()
+	if st.Lighting || len(st.Layers) != 0 || st.Target == nil {
+		t.Fatalf("aimed: lighting %v, layers %v, target %v", st.Lighting, st.Layers, st.Target)
+	}
+	mid := st.Cursors[0].Index
+	time.Sleep(150 * time.Millisecond) // a few frames
+	if f, _ := shed.Frame(); lit(f, mid) != ([4]byte{}) {
+		t.Fatalf("aimed and idle, yet shed:%d = %v", mid, lit(f, mid))
+	}
+
+	sc.do("cal.start", "", nil).must(t)
+	shown(t, shed, "the white light at 0%", func(f []byte) bool { return lit(f, mid) == [4]byte{255, 255, 255, 0} })
+	f, _ := shed.Frame()
+	if lit(f, mid+1) != ([4]byte{0, 255, 0, 0}) || lit(f, mid-1) != ([4]byte{255, 0, 0, 0}) {
+		t.Errorf("ruler beside the mark: %v %v", lit(f, mid-1), lit(f, mid+1))
+	}
+	if lit(f, 550) != ([4]byte{}) {
+		t.Errorf("the tower (not being measured) shows %v at 0%%", lit(f, 550))
+	}
+	if y, _ := r.fakes["yard"].Frame(); len(y) > 0 && strings.Trim(string(y), "\x00") != "" {
+		t.Errorf("the yard lit while the shed was calibrated")
+	}
+	sc.c.until(5*time.Second, "lighting in the topic", func() bool { s, _ := session(); return s.Lighting && s.StopsAt != nil })
+
+	// Another screen joining does not move the target.
+	other := r.screen("Laptop")
+	other.do("cal.aim", "", map[string]any{"target": map[string]any{"kind": "anchor", "run": "shed-eave", "node": "shed-sw"}, "if_idle": true}).must(t)
+	if got := r.cal().State().Target.Node; got != "shed-eave-mid" {
+		t.Errorf("a joining screen moved the target to %s", got)
+	}
+
+	sc.do("cal.stop", "", nil).must(t)
+	shown(t, shed, "dark again", func(f []byte) bool { return lit(f, mid) == [4]byte{} })
+	if st := r.cal().State(); st.Lighting || len(st.Layers) != 0 || st.Target == nil {
+		t.Errorf("stopped: %+v", st)
+	}
+	for name, d := range r.fakes {
+		for _, q := range d.Requests() {
+			if q.Method != http.MethodGet || q.PowerOff() {
+				t.Errorf("%s was sent %s %s %s", name, q.Method, q.Path, q.Body)
+			}
+		}
+	}
+}
+
+func (r *rig) cal() *calibrate.Manager { return calibrate.For(r.a) }
+
+// A confirm through the UI is saved, recorded in the history, and taken
+// back by cal.undo from another screen: the session's last step, whoever
+// made it. The old API (glowctl cal) sees the same session. In practice
+// mode nothing is saved.
+func TestCalibrationStepsAreTheSessions(t *testing.T) {
+	r := newRig(t, rigOptions{live: true})
+	file := filepath.Join(r.a.Config.DataDir, config.AnchorsFileName)
+	before, _ := os.ReadFile(file)
+	a, b := r.screen("Phone"), r.screen("Laptop")
+	a.do("cal.aim", "", map[string]any{"target": eaveMid}).must(t)
+	a.do("cal.start", "", nil).must(t)
+	a.do("cal.nudge", "", map[string]any{"by": 3}).must(t)
+	reply := a.do("cal.confirm", "", nil).must(t)
+	if !strings.Contains(reply.Text, "measured at light") {
+		t.Errorf("confirm said %q %s", reply.Text, r.cal().State().Message)
+	}
+	after, _ := os.ReadFile(file)
+	if string(after) == string(before) || !strings.Contains(string(after), "shed-eave-mid") {
+		t.Fatalf("anchors.yaml:\n%s", after)
+	}
+	found := false
+	for _, e := range r.history() {
+		found = found || e.What == "calibrate" && strings.Contains(e.Text, "Phone")
+	}
+	if !found {
+		t.Errorf("the history has no calibration entry")
+	}
+	var old struct {
+		Target *calibrate.Target `json:"target"`
+		Undo   string            `json:"undo"`
+	}
+	r.do("GET", r.url+calibrate.Prefix, nil, &old)
+	if old.Undo == "" {
+		t.Errorf("the old API doesn't see the session's undo")
+	}
+	b.do("cal.undo", "", nil).must(t)
+	if got, _ := os.ReadFile(file); strings.Contains(string(got), "shed-eave-mid") || !strings.Contains(string(got), "shed-sw") {
+		t.Errorf("after undo from another screen:\n%s\nwant the measurements of\n%s", got, before)
+	}
+	b.do("cal.undo", "", nil).refused(t, "nothing_to_undo")
+	a.do("cal.stop", "", nil).must(t)
+
+	p := newRig(t, rigOptions{})
+	pfile := filepath.Join(p.a.Config.DataDir, config.AnchorsFileName)
+	pbefore, _ := os.ReadFile(pfile)
+	ps := p.screen("")
+	ps.do("cal.start", "", map[string]any{"target": eaveMid}).must(t)
+	if got := ps.do("cal.confirm", "", nil).must(t); !strings.Contains(got.Text, "practice") {
+		t.Errorf("practice confirm said %q", got.Text)
+	}
+	if got, _ := os.ReadFile(pfile); string(got) != string(pbefore) {
+		t.Errorf("practice mode saved:\n%s", got)
+	}
+}
