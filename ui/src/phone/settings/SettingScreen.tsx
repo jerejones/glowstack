@@ -19,20 +19,11 @@
 //
 // Changes go to the house as they are made (useLookEdit).
 
-import { DARK } from '../../kit/ledColor.ts';
-import { HeldValue } from '../../kit/useHeldValue.ts';
-import { useState } from 'react';
 import { navigate } from '../../app/router.ts';
 import { pathTo, settingTitle } from '../../app/routes.ts';
-import { Bands } from '../../kit/Bands.tsx';
-import { ChoiceList } from '../../kit/ChoiceList.tsx';
-import { ColorEditor, onScreenColor } from '../../kit/ColorEditor.tsx';
-import { PaletteList, loadFavorites, saveFavorites } from '../../kit/PaletteList.tsx';
-import { Ribbon } from '../../kit/Ribbon.tsx';
-import { SeeThrough } from '../../kit/SeeThrough.tsx';
-import { ListEditor, SettingRow, errorFor } from '../../kit/SettingsColumn.tsx';
-import { fromColors, readBands, setColor, writeBands } from '../../kit/bands.ts';
-import { read, sections, type Row } from '../../kit/settings.ts';
+import { errorFor } from '../../kit/SettingsColumn.tsx';
+import { SettingEditor } from '../../app/SettingEditor.tsx';
+import { sections, type Row } from '../../kit/settings.ts';
 import { Frame, Gone, Waiting } from './Frame.tsx';
 import { useLookScreen } from './useLookScreen.ts';
 import styles from './SettingScreen.module.css';
@@ -42,7 +33,6 @@ import { cx } from '../../styles/cx.ts';
 
 export default function SettingScreen({ id, name, band }: { id: string; name: string; band?: string | undefined }) {
   const d = useLookScreen(id);
-  const [favorites, setFavorites] = useState(loadFavorites);
   if (d.look === null) return <Gone />;
   const more = pathTo('look-more', { look: id });
   const bandAt = band === undefined ? null : Number(band);
@@ -63,145 +53,22 @@ export default function SettingScreen({ id, name, band }: { id: string; name: st
         <p className={cx(text.b, styles.line)}>{d.look.name} has no setting by that name.</p>
       </Frame>
     );
-  const v = read(row, d.values, d.schema, perMeter);
   const error = errorFor(d.errors, row);
-  const set = (value: unknown, end: boolean) => d.set({ [row.key]: value }, end);
-  const common = { changesLights: true as const };
 
-  let body;
-  switch (row.kind) {
-    case 'color': {
-      body = (
-        <HeldValue server={v.kind === 'text' ? v.value : DARK}>
-          {(h) => (
-            <ColorEditor
-              value={h.value}
-              strip={<Ribbon colors={[onScreenColor(h.value)]} height={30} fill />}
-              onChange={(c) => {
-                h.move(c);
-                set(c, false);
-              }}
-              onChangeEnd={(c) => {
-                h.end();
-                set(c, true);
-              }}
-              {...common}
-            />
-          )}
-        </HeldValue>
-      );
-      break;
-    }
-    case 'bands':
-    case 'colors': {
-      const raw = v.kind === 'list' ? v.value : [];
-      const widths = row.kind === 'bands';
-      const r = widths ? readBands(raw, perMeter) : null;
-      const bands = r?.bands ?? fromColors(raw) ?? [];
-      const write = (b: typeof bands) => (widths && r ? writeBands(b, perMeter, r.form) : b.map((x) => x.color));
-      if (bandAt !== null && bands[bandAt]) {
-        body = (
-          <HeldValue server={bands[bandAt].color}>
-            {(h) => (
-              <ColorEditor
-                value={h.value}
-                strip={<Ribbon colors={[onScreenColor(h.value)]} height={30} fill />}
-                onChange={(c) => {
-                  h.move(c);
-                  set(write(setColor(bands, bandAt, c)), false);
-                }}
-                onChangeEnd={(c) => {
-                  h.end();
-                  set(write(setColor(bands, bandAt, c)), true);
-                }}
-                {...common}
-              />
-            )}
-          </HeldValue>
-        );
-        break;
-      }
-      body = (
-        <HeldValue server={bands}>
-          {(h) => (
-            <Bands
-              bands={h.value}
-              widths={widths}
-              perMeter={perMeter}
-              onChange={(b, end) => {
-                if (end) h.end();
-                else h.move(b);
-                set(write(b), end);
-              }}
-              onRecolor={(i) => navigate(pathTo('look-setting', { look: id }, { name, band: String(i) }))}
-              {...common}
-            />
-          )}
-        </HeldValue>
-      );
-      break;
-    }
-    case 'palette':
-      body = (
-        <PaletteList
-          label={row.label}
-          palettes={d.site.palettes ?? []}
-          value={v.kind === 'text' ? v.value : ''}
-          favorites={favorites}
-          onChange={(p) => set(p, true)}
-          onFavorite={(p, on) => {
-            const f = new Set(favorites);
-            if (on) f.add(p);
-            else f.delete(p);
-            setFavorites(f);
-            saveFavorites(f);
-          }}
-          {...common}
-        />
-      );
-      break;
-    case 'choices':
-      body = <ChoiceList label={row.label} rows={(row.options ?? []).map((o) => ({ id: o.id, name: o.label, says: o.says }))} value={v.kind === 'text' ? v.value : ''} onChange={(x) => set(x, true)} {...common} />;
-      break;
-    case 'travel':
-      body = (
-        <ChoiceList
-          label={row.label}
-          rows={[{ id: '', name: "The place's own", says: 'The travel set for where the look is' }, ...(d.site.travels ?? []).map((t) => ({ id: t.id, name: t.name }))]}
-          value={v.kind === 'text' ? v.value : ''}
-          onChange={(x) => set(x === '' ? null : x, true)}
-          {...common}
-        />
-      );
-      break;
-    case 'seeThrough': {
-      const prefix = row.key.slice(0, -'see-through'.length);
-      body =
-        v.kind === 'seeThrough' ? (
-          <HeldValue server={{ blend: v.blend, opacity: v.opacity }}>
-            {(h) => (
-              <SeeThrough
-                blend={h.value.blend}
-                opacity={h.value.opacity}
-                reading={d.reading(prefix)}
-                onChange={(w, end) => {
-                  if (end) h.end();
-                  else h.move(w);
-                  d.set({ [prefix + 'blend']: w.blend, [prefix + 'opacity']: w.opacity }, end);
-                }}
-                {...common}
-              />
-            )}
-          </HeldValue>
-        ) : null;
-      break;
-    }
-    case 'list':
-      body = <ListEditor row={row} raw={v.kind === 'list' ? v.value : []} palettes={d.site.palettes ?? []} travels={d.site.travels ?? []} perMeter={perMeter} onSet={d.set} {...common} />;
-      break;
-    default:
-      body = <SettingRow row={row} values={d.values} schema={d.schema} perMeter={perMeter} palettes={d.site.palettes ?? []} travels={d.site.travels ?? []} onSet={d.set} {...common} />;
-  }
+  const body = (
+    <SettingEditor
+      row={row}
+      values={d.values}
+      schema={d.schema}
+      perMeter={perMeter}
+      palettes={d.site.palettes ?? []}
+      travels={d.site.travels ?? []}
+      reading={d.reading}
+      band={bandAt}
+      set={d.set}
+      onRecolor={(i) => navigate(pathTo('look-setting', { look: id }, { name, band: String(i) }))}
+    />
+  );
   return (
     <Frame title={title} look={d.look.name} back={back}>
       {body}

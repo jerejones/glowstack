@@ -1,0 +1,268 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The studio (d-studio, d-studio-1024, d-travel): at a desk the on-screen
+// house is the only feedback, so it gets the room. Looks on the left, the
+// stack along the bottom, and, while a look is being tried on or a row is
+// chosen, its settings on the right, where Looks gives way.
+//
+// The same house, the same looks and the same commands as the phone, laid
+// out for a pointer and a keyboard: a try-on is this screen's own until
+// Put on (app/putting.ts), Undo takes back this screen's newest step
+// (app/UndoButton.tsx), and an edit to a look that is on is tried on
+// first (useTryEdit.ts). Keys go through one dispatcher (useKeys.ts) and
+// one table (keys.ts).
+//
+// What it decides here (WP8):
+//   - A pointer that starts a try-on (a click on a look, a look dropped
+//     on the house) puts the keyboard on Put on, so "click it, Enter"
+//     presses that button; holding Space there presses it too (rule 2),
+//     so the hold chip shows no Space cap then (rule 4).
+//   - The panel's look: the chosen row's (/look/{id}), its edit if one is
+//     waiting; otherwise the newest look being tried on.
+
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { Button as AriaButton } from 'react-aria-components';
+import { act } from '../api/client.ts';
+import { useMine } from '../api/mine.ts';
+import type { LibraryLook, Site } from '../api/types.gen.ts';
+import { useTopic } from '../api/useTopic.ts';
+import { pressUndo } from '../app/UndoButton.tsx';
+import { clearEdits, useEdits } from '../app/edits.ts';
+import { HouseStage, type StageAPI } from '../app/HouseStage.tsx';
+import { useLights } from '../app/LightsGate.tsx';
+import { leave, useLock } from '../app/lock.ts';
+import { forget, putOn, usePutting, useShownTryOn } from '../app/putting.ts';
+import { navigate } from '../app/router.ts';
+import { pathTo, type Match } from '../app/routes.ts';
+import { Heading } from '../app/Screens.tsx';
+import { useSeed } from '../app/useSeed.ts';
+import { useSite } from '../app/useSite.ts';
+import { Notice } from '../kit/Notes.tsx';
+import { Icon } from '../kit/Icon.tsx';
+import { holdHint } from './keys.ts';
+import { litCount, litWords } from './lit.ts';
+import { LOOK_DRAG, LooksPanel } from './LooksPanel.tsx';
+import { Panel } from './Panel.tsx';
+import { Stack } from './Stack.tsx';
+import { columnOfStrip, model as stackModel } from './stack.ts';
+import { studio, useStudio } from './state.ts';
+import { useKeys } from './useKeys.ts';
+import type { Subject } from './useTryEdit.ts';
+import { WORDS } from './words.ts';
+import styles from './Studio.module.css';
+import text from '../styles/type.module.css';
+import { cx } from '../styles/cx.ts';
+
+/** The routes that choose a look's row: its settings open in the panel. */
+const ROW_ROUTES = new Set(['look', 'look-more', 'look-setting', 'eyes-up']);
+
+/** placeFor is where a look dropped on a strip goes: the smallest named place that holds all of the strip. */
+function placeFor(site: Site, strip: number | null): string | null {
+  if (strip === null) return null;
+  const s = site.strips?.[strip];
+  if (!s) return null;
+  return s.ladder?.find((r) => !r.strip)?.place ?? s.place ?? null;
+}
+
+/** The chip on the house: hold to see what is on now. Its Space cap shows only while Space held does that (rule 4). */
+function HoldChip({ cap }: { cap: boolean }) {
+  return (
+    <AriaButton
+      className={cx(text.m, styles.hold)}
+      onPressStart={() => studio.setHolding(true)}
+      onPressEnd={() => studio.setHolding(false)}
+      data-hold
+    >
+      {cap ? (
+        <kbd className={cx(text.m, styles.kbd)} data-cap="space">
+          {WORDS.space}
+        </kbd>
+      ) : (
+        <Icon name="hand" size={18} />
+      )}
+      {WORDS.holdToSee}
+    </AriaButton>
+  );
+}
+
+export default function Studio({ match, title }: { match: Match; title: string }) {
+  const mine = useMine();
+  const house = useTopic('house');
+  const library = useTopic('looks');
+  const strips = useTopic('strips');
+  const site = useSite();
+  const lights = useLights();
+  const put = usePutting();
+  const edits = useEdits();
+  const lock = useLock();
+  const st = useStudio();
+  const shown = useShownTryOn() ?? null;
+  const seed = useSeed(match.route.name === 'try' ? match.query : {});
+  const [hot, setHot] = useState<number | null>(null);
+  const [highlight, setHighlight] = useState<string | null>(null);
+  const [startError, setStartError] = useState<string | null>(null);
+  const [lit, setLit] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const stage = useRef<StageAPI | null>(null);
+  const putOnRef = useRef<HTMLButtonElement>(null);
+  const wantPutOn = useRef(false);
+
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, []);
+
+  const items = (shown?.looks ?? []).filter((l) => !l.gone);
+  const waiting = items.length > 0;
+  const chosenID = ROW_ROUTES.has(match.route.name) ? (match.params['look'] ?? null) : null;
+  const chosen = chosenID ? (house?.looks?.find((l) => l.id === chosenID) ?? null) : null;
+  let subject: Subject | null = null;
+  if (chosen) {
+    const e = items.find((l) => l.edit === chosen.id);
+    subject = e ? { kind: 'item', item: e } : { kind: 'house', look: chosen };
+  } else if (waiting) {
+    subject = { kind: 'item', item: items.find((l) => !l.edit) ?? (items[items.length - 1] as (typeof items)[number]) };
+  }
+  const onHouse = subject?.kind === 'house' ? subject.look : subject?.kind === 'item' && subject.item.edit ? (house?.looks?.find((l) => l.id === (subject.kind === 'item' ? subject.item.edit : '')) ?? null) : null;
+  const forPlace = match.route.name === 'looks' ? (match.query['for'] ?? null) : null;
+  const forName = forPlace ? (site?.places?.find((p) => p.id === forPlace)?.name ?? forPlace) : null;
+
+  const model = useMemo(
+    () => (site && house ? stackModel({ site, strips: strips?.strips, house: house.looks ?? [], tryon: shown, library: library?.looks, now }) : null),
+    [site, house, strips, shown, library, now],
+  );
+
+  // A setting open in the panel belongs to its look: another look, and it closes.
+  const subjectKey = subject?.kind === 'item' ? subject.item.item : (subject?.look.id ?? null);
+  useEffect(() => {
+    studio.open(null);
+  }, [subjectKey]);
+
+  // The keyboard goes to Put on once the try-on a pointer started is in the panel.
+  useEffect(() => {
+    if (wantPutOn.current && waiting && putOnRef.current) {
+      wantPutOn.current = false;
+      putOnRef.current.focus();
+    }
+  });
+
+  const canPutOn = waiting && lights.live && !edits.pending && lock === null && put.kind !== 'putting' && put.kind !== 'checking';
+  const context = { waiting, canPutOn, sub: st.sub !== null, chosen: chosenID !== null };
+
+  const onTry = useCallback(
+    (look: LibraryLook, place: string | null = forPlace, pointer = true) => {
+      if (!lights.live) return;
+      forget();
+      clearEdits();
+      setStartError(null);
+      wantPutOn.current = pointer;
+      void act('tryon.start', { look: look.id, ...(place ? { place: { targets: [place], except: [] } } : {}) }).outcome.then((out) => {
+        if (out.kind === 'refused') setStartError(out.fix ? `${out.text} ${out.fix}` : out.text);
+        else if (out.kind !== 'done') setStartError(WORDS.tryOnNotStarted);
+        if (out.kind === 'done' && match.route.name !== 'try') navigate(pathTo('try'));
+        if (out.kind !== 'done') wantPutOn.current = false;
+      });
+    },
+    [forPlace, lights.live, match.route.name],
+  );
+
+  const onHot = useCallback((col: number | null, place: string | null) => {
+    setHot(col);
+    setHighlight(place);
+  }, []);
+  const onChoose = useCallback((r: { id: string | null }) => {
+    if (r.id) navigate(pathTo('look', { look: r.id }));
+  }, []);
+  const onTryLook = useCallback((l: LibraryLook) => onTry(l), [onTry]);
+
+  const discard = useCallback(() => {
+    studio.setHolding(false);
+    leave(() => {
+      if (match.route.name === 'try') navigate('', { replace: true });
+    });
+  }, [match.route.name]);
+
+  useKeys(context, {
+    putOn: () => shown && putOn(shown, false),
+    undo: () => void pressUndo(),
+    discard,
+    closeSub: () => studio.open(null),
+    unchoose: () => navigate(''),
+  });
+
+  const onDrop = (e: DragEvent) => {
+    const id = e.dataTransfer.getData(LOOK_DRAG);
+    const look = library?.looks?.find((l) => l.id === id);
+    if (!look || !site || waiting) return;
+    e.preventDefault();
+    const picked = stage.current?.pickAt(e.clientX, e.clientY) ?? null;
+    onTry(look, placeFor(site, picked?.strip ?? null) ?? forPlace, true);
+  };
+  const onDragOver = (e: DragEvent) => {
+    if (!waiting && e.dataTransfer.types.includes(LOOK_DRAG)) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+    }
+  };
+
+  const holding = st.holding && waiting;
+  const show = waiting && !holding ? 'mine' : 'house';
+  const cap = holdHint(st.where, { ...context, holding: st.holding });
+  const panelOpen = subject !== null && site !== null;
+  const heading = waiting ? WORDS.tryingOnHere : title;
+
+  return (
+    <div className={styles.studio} data-studio data-trying={waiting || undefined} data-panel={panelOpen ? 'settings' : 'looks'}>
+      <Heading className={styles.hide}>{heading}</Heading>
+      <div className={styles.upper}>
+        {!panelOpen && (
+          <div className={styles.left}>
+            <LooksPanel forName={forName} onTry={onTryLook} disabled={lights.live ? null : lights.reason} />
+          </div>
+        )}
+        <div className={styles.houseArea} data-try-frame={waiting || undefined} onDrop={onDrop} onDragOver={onDragOver}>
+          {waiting && (
+            <p className={cx(text.m, holding ? styles.nowLabel : styles.coolLabel)} data-house-label>
+              <Icon name={holding ? 'home' : 'eye'} size={18} />
+              {holding ? WORDS.whatsOnNow : WORDS.tryingOnHere}
+            </p>
+          )}
+          <HouseStage
+            shell="desktop"
+            fill
+            show={show}
+            onFrame={waiting ? undefined : (rgb, ranges, s) => setLit(litWords(litCount(rgb, ranges, s, strips?.strips)))}
+            keyExtra={!waiting && lit ? <span className={cx(text.m, styles.count)} data-lit-count>{lit}</span> : null}
+            highlight={highlight}
+            onHoverStrip={(s) => setHot(s === null || !model ? null : columnOfStrip(model.cols, s))}
+            onReady={(api) => {
+              stage.current = api;
+            }}
+          />
+          {waiting && (
+            <div className={styles.holdRow}>
+              <HoldChip cap={cap} />
+            </div>
+          )}
+          {(startError || seed.error) && (
+            <div className={styles.startError}>
+              <Notice tone="bad" live>
+                {startError ?? seed.error}
+              </Notice>
+            </div>
+          )}
+        </div>
+        {panelOpen && subject && site && (
+          <div className={styles.right}>
+            <Panel subject={subject} site={site} tryon={shown} onHouse={onHouse} context={context} onDiscard={discard} onClose={() => navigate('')} putOnRef={putOnRef} />
+          </div>
+        )}
+      </div>
+      {model && mine !== undefined && (
+        <Stack model={model} chosen={chosenID} hot={hot} onHot={onHot} onChoose={onChoose} />
+      )}
+    </div>
+  );
+}

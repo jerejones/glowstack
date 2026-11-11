@@ -18,7 +18,7 @@ import { useSyncExternalStore } from 'react';
 import type { Outcome } from '../api/commands.ts';
 import { WORDS } from './tryWords.ts';
 
-export type Part = 'look' | 'place' | 'time' | 'bright' | 'raise' | 'leave';
+export type Part = 'look' | 'place' | 'time' | 'bright' | 'raise' | 'leave' | 'settings';
 
 interface PartState {
   pending: number;

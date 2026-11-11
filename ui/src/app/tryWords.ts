@@ -42,6 +42,7 @@ export const WORDS = {
   tryAgainWhy: 'Your try-on is still here. Try again puts it on once.',
   tryOnNotStarted: "We couldn't confirm the try-on started. Pick the look again.",
   nothingTriedOn: 'Nothing is being tried on',
+  tryOnGone: 'That look is no longer being tried on here.',
   nothingTriedOnWhy: 'Pick a look to see it on this screen before it goes on the house.',
 
   places: 'Places',

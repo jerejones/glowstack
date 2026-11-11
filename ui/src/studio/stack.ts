@@ -196,13 +196,13 @@ export function minutesLeft(until: string | null, now: number): string | null {
 
 export interface Inputs {
   site: Pick<Site, 'columns' | 'zones' | 'strips' | 'places'>;
-  strips?: readonly StripState[] | null;
+  strips?: readonly StripState[] | null | undefined;
   /** The looks on the house, top first. */
   house: readonly HouseLook[];
   /** This screen's try-on, or null. */
   tryon: TryOn | null;
   /** The library, for a new look's See-through. */
-  library?: readonly LibraryLook[] | null;
+  library?: readonly LibraryLook[] | null | undefined;
   now: number;
 }
 

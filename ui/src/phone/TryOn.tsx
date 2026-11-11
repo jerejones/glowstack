@@ -63,6 +63,7 @@ import { WORDS } from '../app/tryWords.ts';
 import { clearEdits, refuse, track, useEdits } from '../app/edits.ts';
 import { changeTryOn, leave as leaveTryOn, lockedFor, raise, useLock } from '../app/lock.ts';
 import { useBrightness } from '../app/useBrightness.ts';
+import { useSeed } from '../app/useSeed.ts';
 import { forget, putOn, refusedText, usePutting, useShownTryOn } from '../app/putting.ts';
 import { alsoLine, conditionLine, darkLine, overLine, raiseList, raiseWords, TIMES, timeKey, timeWords, unlit } from '../app/tryon.ts';
 import { useSite } from '../app/useSite.ts';
@@ -70,44 +71,8 @@ import styles from './TryOn.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 
-/** placeSet is a try-on's place as one place id. */
-const onPlace = (id: string) => ({ targets: [id], except: [] });
-
 // changeTryOn is the lock's (app/lock.ts); kept here too for the screens that import it from here.
 export { changeTryOn } from '../app/lock.ts';
-
-/** useSeed starts the try-on a link asks for (?look= or ?pattern=, ?on=), only when this screen has none (plan decision 8). */
-function useSeed(query: Record<string, string>): { error: string | null; starting: boolean } {
-  const mine = useMine();
-  const lights = useLights();
-  // Each link is followed once: a new link arriving while this screen is open is a new request.
-  const key = JSON.stringify(query);
-  const done = useRef<string | null>(null);
-  const [state, setState] = useState<{ error: string | null; starting: boolean }>({ error: null, starting: false });
-  const wants = Boolean(query['look'] || query['pattern']);
-  useEffect(() => {
-    if (done.current === key || !wants || mine === undefined || !lights.live) return;
-    done.current = key;
-    const item = mine.tryon?.looks?.[0];
-    const what = query['look'] ? { look: query['look'] } : { pattern: query['pattern'] ?? '' };
-    const place = query['on'] ? { place: onPlace(query['on']) } : {};
-    // A try-on is open: a look chosen with ?swap=1 (the look in the sentence) takes its place, through
-    // the lock, which refuses it while anything is unresolved; any other link leaves the try-on as it is.
-    if (item) {
-      if (query['swap'] === '1') changeTryOn('look', { item: item.item, ...what });
-      navigate(pathTo('try'), { replace: true });
-      return;
-    }
-    setState({ error: null, starting: true });
-    forget();
-    clearEdits();
-    void act('tryon.start', { ...what, ...place }).outcome.then((out) => {
-      setState({ error: out.kind === 'refused' ? out.text : out.kind === 'done' ? null : WORDS.tryOnNotStarted, starting: false });
-      if (out.kind === 'done') navigate(pathTo('try'), { replace: true });
-    });
-  }, [key, wants, mine, lights.live, query]);
-  return { ...state, starting: state.starting || (wants && done.current !== key) };
-}
 
 /** The time sheet's rows (a sheet over the try-on, /try/time): three, the chosen one filled. Choosing closes it. */
 export function TimeRows() {

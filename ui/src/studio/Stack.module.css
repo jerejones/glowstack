@@ -1,0 +1,511 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* The stack (desk.css .dock and .sgrid): a band along the bottom of the
+ * studio, its title line, then one scroller holding a grid whose name
+ * column, place names and result row stay in view (sticky) while the
+ * looks' rows and the columns scroll. */
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--s1);
+  border-top: 1px solid var(--line2); /* not text: the stack's top edge */
+}
+
+.title {
+  flex: none;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  column-gap: var(--space-12);
+  row-gap: var(--space-4);
+  min-height: 38px;
+  padding: var(--space-4) var(--space-20);
+}
+
+.heading {
+  margin: 0;
+  color: var(--t1);
+  white-space: nowrap;
+}
+
+.explain {
+  flex: 1 1 220px;
+  margin: 0;
+  min-width: 0;
+  color: var(--t2);
+}
+
+.grow {
+  flex: 0 0 0;
+}
+
+/* The key: the marks the stack shows now, in the design's order. At the
+ * narrow width it wraps to a second line under the title when it does
+ * not fit, and Dimmers stays on the first line (order). */
+.key {
+  flex: 0 1 auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--space-4) var(--space-16);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.keyEntry {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  color: var(--t2);
+  white-space: nowrap;
+}
+
+.swatch {
+  flex: none;
+  display: block;
+  width: 22px;
+  height: 12px;
+  border-radius: var(--radius-4);
+  overflow: hidden;
+}
+
+.swatch.covered > * {
+  opacity: var(--pic-covered-opacity); /* not text: the covered mark, faded as a covered cell is */
+}
+
+.swatch.hatch {
+  background: repeating-linear-gradient(135deg, var(--bg-clear) 0 4px, var(--hatch) 4px 5.5px);
+  outline: 1px dashed var(--hatch-line);
+  outline-offset: -1px;
+}
+
+.swatch.tried {
+  overflow: visible;
+  box-shadow: 0 0 0 1.5px var(--screen);
+}
+
+.swatch.bridgeMark {
+  height: 2px;
+  border-radius: 1px;
+  background: var(--idle);
+}
+
+.dimmers {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  margin: 0;
+  min-height: 30px;
+  padding: 0 var(--space-12);
+  border-radius: var(--radius-pill);
+  box-shadow: inset 0 0 0 1px var(--edge);
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+}
+
+/* The narrow arrangement: the title loses its sentence; the key wraps under it while Dimmers stays on the first line. */
+@media (max-width: 1279.98px) {
+  .title {
+    flex-wrap: wrap;
+  }
+
+  .explain {
+    display: none;
+  }
+
+  .grow {
+    flex: 1 1 0;
+    order: 1;
+  }
+
+  .dimmers {
+    order: 2;
+  }
+
+  .key {
+    order: 3;
+  }
+}
+
+.frame {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+}
+
+.scroller {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.grid {
+  --zone-row: 22px;
+  --name-row: 40px;
+  display: grid;
+  grid-template-columns: var(--template);
+  column-gap: 3px;
+  align-items: stretch;
+  width: max-content;
+  min-width: 100%;
+  padding-right: var(--space-20);
+}
+
+/* A cell's column in the grid, from the model's columns (vars --gc). */
+.zone,
+.colName,
+.slot,
+.resSlot {
+  grid-column: var(--gc);
+}
+
+/* Sticky parts: the names at the left, the place names at the top, the result at the bottom. Each has the stack's surface under it. */
+.corner,
+.zone,
+.colName,
+.nameCell,
+.section,
+.resName,
+.resSlot {
+  background: var(--s1);
+}
+
+.corner {
+  grid-column: 1;
+  position: sticky;
+  left: 0;
+  z-index: 4;
+}
+
+.zoneRow {
+  top: 0;
+  height: var(--zone-row);
+}
+
+.colRow {
+  top: var(--zone-row);
+  height: var(--name-row);
+}
+
+.zone {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  height: var(--zone-row);
+  display: flex;
+  align-items: flex-end;
+  min-width: 0;
+}
+
+.zoneName {
+  flex: 1;
+  min-width: 0;
+  padding: 0 0 2px 2px;
+  border-bottom: 1px solid var(--line2); /* not text: the zone's rule over its columns */
+  color: var(--t2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A place's name: two lines, then cut, with the whole name on hover. At least 8 px between names (standing difference 3). */
+.colName {
+  position: sticky;
+  top: var(--zone-row);
+  z-index: 3;
+  height: var(--name-row);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 4px 4px;
+  min-width: 0;
+}
+
+.colWords {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  text-align: center;
+  color: var(--t1);
+  overflow-wrap: anywhere;
+}
+
+.nameCell {
+  grid-column: 1;
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  display: flex;
+  min-width: 0;
+  padding: 1px var(--space-8) 1px var(--space-8);
+}
+
+/* The row's button: name and percent, then its place. A long name wraps and the row grows; the percent stays on the first line. */
+.name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 36px;
+  padding: var(--space-2) var(--space-6) var(--space-2) var(--space-12);
+  border-radius: 9px;
+  color: var(--t1);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-step);
+}
+
+.name[data-hovered] {
+  background: var(--s2);
+}
+
+.name[data-pressed] {
+  background: var(--s3);
+}
+
+.name[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: calc(0px - var(--focus-width));
+}
+
+/* The chosen row: where I am, a quiet band with a hairline and no check. */
+.name.chosen {
+  background: var(--s3);
+  box-shadow: inset 0 0 0 1px var(--line2);
+}
+
+.line1 {
+  display: flex;
+  align-items: flex-start;
+  gap: 0 var(--space-6);
+}
+
+.lookName {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.pct {
+  margin-left: auto;
+  padding-left: var(--space-8);
+  font-family: var(--display);
+  font-weight: var(--weight-bold);
+}
+
+.place {
+  color: var(--t2);
+  overflow-wrap: anywhere;
+}
+
+.cool,
+.place.cool {
+  color: var(--screen);
+}
+
+.note {
+  color: var(--screen);
+  font-weight: var(--weight-semibold);
+}
+
+.section {
+  grid-column: 1 / -1;
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  height: 24px;
+  padding-left: var(--space-20);
+  color: var(--t2);
+}
+
+.sectionWords {
+  position: sticky;
+  left: var(--space-20);
+}
+
+.section.cool {
+  color: var(--screen);
+}
+
+.slot {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.slot.hot,
+.colName.hot,
+.resSlot.hot {
+  box-shadow: inset 0 0 0 100px var(--wash); /* not text: the column under the pointer, lit as on the house */
+}
+
+.empty {
+  display: block;
+  width: 100%;
+}
+
+.cell {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 24px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--trough);
+}
+
+.cell.sheer {
+  height: 12px;
+}
+
+/* Part of the place: half the cell, from its left. */
+.cell.part {
+  width: 50%;
+}
+
+.covered > * {
+  opacity: var(--pic-covered-opacity); /* not text: a cell a newer look covers, faded */
+}
+
+.hatched {
+  background: repeating-linear-gradient(135deg, var(--trough) 0 4px, var(--hatch) 4px 5.5px);
+  outline: 1px dashed var(--hatch-line);
+  outline-offset: -1px;
+}
+
+/* A look being tried on, on a place not wired yet: shown faintly, as it will look. */
+.ghost {
+  outline: 1px dashed var(--screen-line);
+  outline-offset: -1px;
+}
+
+.ghost > * {
+  opacity: var(--pic-unwired-opacity); /* not text: a try-on on a place not wired yet, drawn faintly */
+}
+
+.tryCell {
+  overflow: visible;
+  box-shadow: 0 0 0 1.5px var(--screen);
+}
+
+/* A look is one bar: a place it skips between two it is on is joined by a thin line. */
+.bridge {
+  display: block;
+  width: calc(100% + 6px);
+  height: 2px;
+  margin: 0 -3px;
+  border-radius: 1px;
+  background: var(--idle);
+}
+
+.nothing {
+  grid-column: 1 / -1;
+  position: sticky;
+  left: 0;
+  margin: 0;
+  padding: var(--space-12) var(--space-20);
+  color: var(--t2);
+}
+
+/* The result row: the strongest in the stack, taller, on its own band, titled in display type. */
+.resName,
+.resSlot {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  margin-top: var(--space-6);
+  border-top: 1px solid var(--line2); /* not text: the result row's top edge */
+  background: linear-gradient(var(--wash), var(--wash)), var(--s1);
+}
+
+.resName {
+  grid-column: 1;
+  left: 0;
+  z-index: 4;
+  padding-left: var(--space-20);
+}
+
+.resWords {
+  font-family: var(--display);
+  font-weight: var(--weight-bold);
+  font-size: var(--type-b-size);
+  line-height: var(--type-b-line);
+  color: var(--t1);
+}
+
+.resSlot {
+  margin-left: -3px;
+  padding-left: 3px;
+}
+
+.res {
+  height: 36px;
+}
+
+.resEmpty {
+  display: block;
+  width: 100%;
+}
+
+/* The fades at the scrolled edges, and the pill on each: the fade reaches the background 8 px before the pill. */
+.edge {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  align-items: flex-start;
+  padding-top: calc(var(--space-20) + 2px);
+  pointer-events: none;
+}
+
+.edge > * {
+  pointer-events: auto;
+}
+
+.after {
+  right: 0;
+  padding-left: 48px;
+  padding-right: var(--space-8);
+  background: linear-gradient(to right, var(--bg-clear), var(--s1) 40px); /* not text: the columns fading out under the pill */
+}
+
+.before {
+  left: 250px;
+  padding-right: 48px;
+  padding-left: var(--space-8);
+  background: linear-gradient(to left, var(--bg-clear), var(--s1) 40px); /* not text: the columns fading out under the pill */
+}
+
+/* More rows below: a fade over the lowest row in view, just above the result row. */
+.below {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 62px;
+  height: 28px;
+  z-index: 3;
+  background: linear-gradient(to bottom, var(--bg-clear), var(--s1) 85%); /* not text: rows scrolled out of view under the result row */
+  pointer-events: none;
+}

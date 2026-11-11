@@ -24,7 +24,7 @@
 // place without pointing is the list of places, a named control (later
 // screens); the canvas's label says what it is.
 
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Button } from 'react-aria-components';
 import { useLink } from '../api/connection.ts';
 import { feed } from '../api/feed.ts';
@@ -32,7 +32,7 @@ import { GenChanged, loadGeometry, loadScene, loadSite } from '../api/site.ts';
 import { store } from '../api/store.ts';
 import type { Site } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
-import type { House, LinkState, Prepared, SceneInput, SiteInfo } from '../house/house.ts';
+import type { House, LinkState, Picked, Prepared, SceneInput, SiteInfo } from '../house/house.ts';
 import type { KeyEntry } from '../house/states.ts';
 import { TOLERANCE_DESK, TOLERANCE_PHONE } from '../house/pick.ts';
 import { WORDS } from '../words.ts';
@@ -152,12 +152,36 @@ function Fallback({ why, site }: { why: string; site: Site | null }) {
   );
 }
 
+/** What a screen may ask of the picture besides drawing it. */
+export interface StageAPI {
+  /** The strip and light at a point in the window, or null. */
+  pickAt(clientX: number, clientY: number): Picked | null;
+}
+
+export interface HouseStageProps {
+  shell: Shell;
+  show?: 'mine' | 'house';
+  className?: string | undefined;
+  /** A place lit as the pointer is over it elsewhere (the stack's column), or null. */
+  highlight?: string | null;
+  /** Told the strip under the pointer, or null. */
+  onHoverStrip?: (strip: number | null) => void;
+  /** Given what the screen may ask of the picture, once it can answer (null when it no longer can). */
+  onReady?: (api: StageAPI | null) => void;
+  /** Told each frame drawn with the site it was drawn on, at most twice a second (the studio counts what is lit). */
+  onFrame?: ((rgb: Uint8Array, ranges: readonly (readonly [number, number])[], site: Site) => void) | undefined;
+  /** More words at the key's end. */
+  keyExtra?: ReactNode;
+  /** The studio's: the picture fills its box, and from 1280 px the key sits over its top right corner (d-studio). */
+  fill?: boolean;
+}
+
 /**
  * HouseStage draws the house on a screen. show "mine" draws this screen's
  * own feed (its try-on) in the renderer's tried-on form; "house" (the
  * default) draws what is on the house.
  */
-export function HouseStage({ shell, show = 'house', className }: { shell: Shell; show?: 'mine' | 'house'; className?: string | undefined }) {
+export function HouseStage({ shell, show = 'house', className, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false }: HouseStageProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const houseRef = useRef<House | null>(null);
   const sceneKind = useRef<'model' | 'plan' | 'none' | null>(null);
@@ -218,6 +242,12 @@ export function HouseStage({ shell, show = 'house', className }: { shell: Shell;
   const showRef = useRef(show);
   showRef.current = show;
   const feedOff = useRef<(() => void) | null>(null);
+  const hoverRef = useRef(onHoverStrip);
+  hoverRef.current = onHoverStrip;
+  const readyRef = useRef(onReady);
+  readyRef.current = onReady;
+  const frameRef = useRef(onFrame);
+  frameRef.current = onFrame;
 
   // Make the renderer once the page has drawn, and give it frames.
   useEffect(() => {
@@ -270,6 +300,16 @@ export function HouseStage({ shell, show = 'house', className }: { shell: Shell;
       houseRef.current = h;
       offs.push(h.on('camera', (e) => setMoved(e.moved)));
       offs.push(h.on('key', (k) => setKey(k)));
+      offs.push(h.on('hover', (p) => hoverRef.current?.(p?.strip ?? null)));
+      readyRef.current?.({
+        pickAt: (x, y) => {
+          const r = canvas.getBoundingClientRect();
+          return h.pick(x - r.left, y - r.top);
+        },
+      });
+      offs.push(() => readyRef.current?.(null));
+      // A screen that reads the frames is told at most twice a second.
+      let told = 0;
       offs.push(
         h.on('pick', (e) => {
           picks.push({ strip: e.strip, pixel: e.pixel, hold: e.hold });
@@ -280,6 +320,11 @@ export function HouseStage({ shell, show = 'house', className }: { shell: Shell;
         FPS,
         (frame, watching) => {
           if (!drawFrame(h, frame.rgb, watching.ranges ?? [], watching.gen)) return;
+          const v = viewRef.current;
+          if (frameRef.current && v.kind === 'drawn' && performance.now() - told > 500) {
+            told = performance.now();
+            frameRef.current(frame.rgb, watching.ranges ?? [], v.site);
+          }
           log.push({ seq: frame.seq, time: frame.time, probe: probeIn(frame.rgb, watching.ranges ?? [], probe) });
           if (log.length > 128) log.shift();
         },
@@ -377,6 +422,10 @@ export function HouseStage({ shell, show = 'house', className }: { shell: Shell;
     houseRef.current?.setStrips(strips?.strips ?? null);
   }, [strips, renderer]);
 
+  useEffect(() => {
+    houseRef.current?.setHighlight(highlight);
+  }, [highlight, renderer, view]);
+
   // The try-on's own frames, or (held) the house's.
   useEffect(() => {
     if (feedOff.current) feed.show(feedOff.current, show);
@@ -397,7 +446,7 @@ export function HouseStage({ shell, show = 'house', className }: { shell: Shell;
   const label = [WORDS.houseLabel, link.kind === 'lost' && link.since !== null ? WORDS.houseAsOf(link.since) : '', WORDS.houseKeys].filter(Boolean).join(' ');
 
   return (
-    <section className={cx(styles.house, className)} data-show={show} data-shell={shell} data-house={view.kind} data-link={linkState} aria-label={WORDS.house}>
+    <section className={cx(styles.house, className)} data-show={show} data-shell={shell} data-fill={fill || undefined} data-house={view.kind} data-link={linkState} aria-label={WORDS.house}>
       {view.kind === 'fallback' && <Fallback why={WHY[view.why]} site={view.site} />}
       {/* The stage stays in the page under the list, so the renderer keeps
           its canvas and draws there again once a later site loads. */}
@@ -426,7 +475,9 @@ export function HouseStage({ shell, show = 'house', className }: { shell: Shell;
               </li>
             ))}
           </ul>
-          <div className={styles.end} />
+          <div className={styles.end}>
+            {keyExtra}
+          </div>
         </div>
       )}
     </section>

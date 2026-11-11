@@ -36,7 +36,7 @@ import type { ThumbOf } from '../api/thumbs.ts';
 import { pathTo } from '../app/routes.ts';
 import { clock, WORDS } from '../words.ts';
 import { useSite } from '../app/useSite.ts';
-import { favoritesRow, fold, onTheHouse, percent, timeLeft } from './tonight.ts';
+import { favoritesRow, fold, onTheHouse, percent, timeLeft } from '../app/tonight.ts';
 import { vars } from '../styles/vars.ts';
 import styles from './Tonight.module.css';
 import text from '../styles/type.module.css';

@@ -12,7 +12,7 @@
 // comes after the screen in reading order, so the screen is the first
 // thing the keyboard and a screen reader reach.
 
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense, useEffect, type ReactNode } from 'react';
 import { later, preload } from '../app/later.ts';
 import { Button } from 'react-aria-components';
 import { ConnectionBar, GateRegion } from '../app/LightsGate.tsx';
@@ -26,12 +26,16 @@ import { Icon } from '../kit/Icon.tsx';
 import { WORDS } from '../words.ts';
 import styles from './PhoneShell.module.css';
 import text from '../styles/type.module.css';
-import { Sheet } from '../kit/Sheet.tsx';
 import { TabBar } from './TabBar.tsx';
 import { Tonight } from './Tonight.tsx';
-import { TryOnBar } from './TryOnBar.tsx';
 import { cx } from '../styles/cx.ts';
 import { leftFor } from './settings/visit.ts';
+
+// A sheet's frame and the try-on's bar are drawn only once there is a
+// sheet or a try-on: they load after the first paint too (the first-load
+// budget), and are fetched when the page is idle like the rest.
+const Sheet = later(() => import('../kit/Sheet.tsx').then((m) => m.Sheet), NotLoadedSheet);
+const TryOnBar = later(() => import('./TryOnBar.tsx').then((m) => m.TryOnBar), () => null);
 
 // The settings screens of a look that is on (WP5), lazy: none is in the first load.
 const MoreSettings = lazy(() => import('./settings/MoreSettings.tsx'));
@@ -57,6 +61,11 @@ function parentMatch(m: Match): Match | null {
 /** NotLoaded is a screen whose code could not be fetched: it says so, and the tabs still work. */
 function NotLoaded() {
   return <p className={cx(text.b, styles.sheetLine)}>{WORDS.notLoaded}</p>;
+}
+
+/** A sheet whose frame could not be loaded: what it would have said, in the screen's place. */
+function NotLoadedSheet(_: { title: string; onClose: () => void; children: ReactNode }) {
+  return <NotLoaded />;
 }
 
 export function PhoneShell({ loc }: { loc: Location }) {
@@ -179,9 +188,13 @@ export function PhoneShell({ loc }: { loc: Location }) {
           {screen}
         </main>
       </GateRegion>
-      {tabs && <TryOnBar />}
+      {tabs && (
+        <Suspense fallback={null}>
+          <TryOnBar />
+        </Suspense>
+      )}
       {tabs && <TabBar current={tab} />}
-      {sheet}
+      <Suspense fallback={null}>{sheet}</Suspense>
     </div>
   );
 }

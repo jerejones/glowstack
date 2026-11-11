@@ -1,0 +1,116 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Looks, on the left of the studio (d-studio): the chips, then the looks,
+// each a still ribbon of its colors, its name and one line ("On the house
+// now" for a look that is), the list scrolling inside the panel and
+// ending above its footer under a fade. Click a look to try it on; drag
+// one onto the house to choose where as you drop it. Nothing here changes
+// the lights: trying on is this screen's own.
+
+import { memo, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import type { LibraryLook } from '../api/types.gen.ts';
+import { useTopic } from '../api/useTopic.ts';
+import { chips, defaultFilter, filterKey, pick, type Filter } from '../app/looks.ts';
+import { LookRibbon } from '../app/Thumb.tsx';
+import { Ribbon } from '../kit/Ribbon.tsx';
+import { Button } from '../kit/Button.tsx';
+import { Chip, ChipRow } from '../kit/Chip.tsx';
+import { ListRow } from '../kit/ListRow.tsx';
+import { Shape } from '../app/Shape.tsx';
+import { WORDS } from './words.ts';
+import styles from './LooksPanel.module.css';
+import text from '../styles/type.module.css';
+import { cx } from '../styles/cx.ts';
+
+/** The type a look carries while it is dragged onto the house. */
+export const LOOK_DRAG = 'application/x-glowstack-look';
+
+/**
+ * Seen is a look's picture once its row has come into view: a library of
+ * hundreds of looks fetches and reads only the pictures someone can see.
+ */
+function Seen({ url }: { url: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [seen, setSeen] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || seen) return;
+    const io = new IntersectionObserver((es) => {
+      if (es.some((e) => e.isIntersecting)) {
+        setSeen(true);
+        io.disconnect();
+      }
+    });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [seen]);
+  return <span ref={ref}>{seen ? <LookRibbon of={{ url }} width={64} height={34} round={false} /> : <Ribbon colors={[[255, 217, 168]]} width={64} height={34} round={false} off />}</span>;
+}
+
+const Item = memo(function Item({ look, on, disabled, onTry }: { look: LibraryLook; on: boolean; disabled: string | null; onTry: (l: LibraryLook) => void }) {
+  const drag = (e: DragEvent) => {
+    e.dataTransfer.setData(LOOK_DRAG, look.id);
+    e.dataTransfer.setData('text/plain', look.name);
+    e.dataTransfer.effectAllowed = 'copy';
+  };
+  return (
+    <li className={styles.item} draggable={disabled === null} onDragStart={drag} data-look={look.id}>
+      <ListRow name={look.name} sub={on ? WORDS.onTheHouseNow : look.line} picture={<Seen url={look.thumb} />} arrow={false} disabled={disabled} reasonElsewhere onPress={() => onTry(look)} />
+    </li>
+  );
+});
+
+export const LooksPanel = memo(function LooksPanel({ forName, onTry, disabled }: { forName: string | null; onTry: (look: LibraryLook) => void; disabled: string | null }) {
+  const library = useTopic('looks');
+  const house = useTopic('house');
+  const looks = useMemo(() => library?.looks ?? [], [library]);
+  const [chosen, setChosen] = useState<Filter | null>(null);
+  const filter = chosen ?? defaultFilter(looks);
+  const on = new Set((house?.looks ?? []).map((l) => l.look).filter(Boolean));
+  const list = pick(looks, filter, '');
+  // The studio's chips: Build your own is the phone's Looks tab's until the desk has a way to name a new look.
+  const row = chips(looks, 0).map((c) => (c.key === 'all' ? { ...c, label: WORDS.allN(looks.length) } : c));
+
+  return (
+    <section className={styles.panel} aria-labelledby="looks-title" data-panel="looks">
+      <div className={styles.head}>
+        <h2 id="looks-title" className={cx(text.d2, styles.title)}>
+          {forName ? WORDS.looksFor(forName) : WORDS.looks}
+        </h2>
+      </div>
+      {library === undefined ? (
+        <Shape kind="list" />
+      ) : (
+        <>
+          <div className={styles.chips}>
+            <ChipRow label={WORDS.showLooks}>
+              {row.map((c) => (
+                <Chip key={c.key} chosen={c.key === filterKey(filter)} onChange={() => setChosen(c.filter)}>
+                  {c.label}
+                </Chip>
+              ))}
+            </ChipRow>
+          </div>
+          <div className={styles.listWrap}>
+            <ul className={styles.list} aria-label={WORDS.looks}>
+              {list.map((l) => (
+                <Item key={l.id} look={l} on={on.has(l.id)} disabled={disabled} onTry={onTry} />
+              ))}
+            </ul>
+            <div className={styles.fade} aria-hidden="true" />
+          </div>
+          <div className={styles.foot}>
+            <span className={cx(text.m, styles.hint)}>{disabled ?? WORDS.clickToTry}</span>
+            {filter.kind !== 'all' && (
+              <Button tone="quiet" size="sm" trail="right" className={styles.all} onPress={() => setChosen({ kind: 'all' })}>
+                {WORDS.allN(looks.length)}
+              </Button>
+            )}
+          </div>
+        </>
+      )}
+    </section>
+  );
+});
