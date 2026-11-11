@@ -46,9 +46,11 @@ export interface BrightnessStripProps extends RangeProps {
   shows?: string | undefined;
   /** Leave out the sun (where the row's own label says brightness). */
   noSun?: boolean;
+  /** Leave out the number (where the row shows it above the strip: a dimmer's). */
+  noNumber?: boolean;
 }
 
-export function BrightnessStrip({ label, value, min = 0, max = 100, step = 1, colors, size = 'card', heading, limited = false, shows, noSun = false, onChange, onChangeEnd, demo, ...gate }: BrightnessStripProps) {
+export function BrightnessStrip({ label, value, min = 0, max = 100, step = 1, colors, size = 'card', heading, limited = false, shows, noSun = false, noNumber = false, onChange, onChangeEnd, demo, ...gate }: BrightnessStripProps) {
   const { isDisabled, reason, report } = useGated(gate);
   const { inputRef, gripProps, dragging } = useRangeInput({ min, max, step, report, onChange, onChangeEnd });
   const pct = Math.round(value);
@@ -99,7 +101,7 @@ export function BrightnessStrip({ label, value, min = 0, max = 100, step = 1, co
           <div className={cx(styles.row, styles[size], isDisabled && styles.off)}>
             {sun}
             {strip(describedBy)}
-            {number}
+            {!noNumber && number}
           </div>
         )
       }

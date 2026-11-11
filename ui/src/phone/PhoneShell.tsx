@@ -36,6 +36,7 @@ import { cx } from '../styles/cx.ts';
 // own shapes in gray meanwhile.
 const Looks = lazy(() => import('./Looks.tsx').then((m) => ({ default: m.Looks })));
 const TryOnScreen = lazy(() => import('./TryOn.tsx').then((m) => ({ default: m.TryOnScreen })));
+const Dimmers = lazy(() => import('./Dimmers.tsx').then((m) => ({ default: m.Dimmers })));
 const PlacePicker = lazy(() => import('./PlacePicker.tsx').then((m) => ({ default: m.PlacePicker })));
 
 /** parentMatch is the route a sheet sits over, with the sheet's parameters. */
@@ -86,8 +87,16 @@ export function PhoneShell({ loc }: { loc: Location }) {
         );
         sheet = (
           <Sheet title={page.heading} onClose={close}>
-            <p className={cx(text.m, styles.sheetLine)}>{WORDS.notBuilt}</p>
-            <Shape kind={m.route.phoneShape} />
+            {m.route.name === 'dimmers' ? (
+              <Suspense fallback={<Shape kind="list" />}>
+                <Dimmers />
+              </Suspense>
+            ) : (
+              <>
+                <p className={cx(text.m, styles.sheetLine)}>{WORDS.notBuilt}</p>
+                <Shape kind={m.route.phoneShape} />
+              </>
+            )}
           </Sheet>
         );
         break;

@@ -1,0 +1,83 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* The dimmers sheet (p-dimmers): a line, then one row per dimmer with a
+ * hairline between, the name and its line at the left, the number at the
+ * right, the strip the whole width under them. */
+.sheet {
+  padding: 0 var(--space-20) var(--space-24);
+}
+
+.lead {
+  margin: 0 0 var(--space-12);
+  color: var(--t2);
+}
+
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  padding: var(--space-12) 0;
+  border-bottom: 1px solid var(--line); /* not text: the hairline between dimmers */
+}
+
+.row:last-child {
+  border-bottom: 0;
+}
+
+.pulse {
+  animation: pulse var(--dur-pulse) var(--ease-out) 1;
+}
+
+@keyframes pulse {
+  40% {
+    background: var(--s2);
+  }
+}
+
+.head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-12);
+}
+
+.words {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.name {
+  color: var(--t1);
+}
+
+.sub {
+  color: var(--t2);
+}
+
+/* At 0%: who set it, in amber. */
+.off {
+  color: var(--warn);
+}
+
+/* The number keeps one width, so nothing beside it moves as it changes. */
+.pct {
+  flex: none;
+  min-width: 4ch;
+  text-align: right;
+  color: var(--t1);
+  font-variant-numeric: tabular-nums;
+}
+
+.error {
+  margin: 0;
+  color: var(--bad);
+}

@@ -1,0 +1,51 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { dimmerRows, offLine } from './dimmers.ts';
+
+const clock = () => '10:00 pm';
+
+test('a dimmer at 0% says who set it and when, or that it is not known', () => {
+  assert.equal(offLine({ by: { kind: 'automation', label: 'Home Assistant' }, at: '2026-11-10T22:00:00Z' }, clock), 'Off · by Home Assistant, 10:00 pm');
+  assert.equal(offLine({ by: null, at: null }, clock), 'Off · who set it is not known');
+  assert.equal(offLine({ by: { kind: 'cli', label: 'Command line' }, at: null }, clock), 'Off · by Command line');
+});
+
+test('rows: the whole house, then each zone with the looks showing in it', () => {
+  const rows = dimmerRows(
+    {
+      house: { level: 1, by: null, at: null },
+      zones: [
+        { zone: 'porch', name: 'Porch', level: 0.7, by: null, at: null },
+        { zone: 'shed', name: 'Shed', level: 0, by: null, at: null },
+      ],
+    },
+    {
+      zones: [
+        { id: 'porch', name: 'Porch', place: 'porch', strips: [], columns: [] },
+        { id: 'shed', name: 'Shed', place: 'shed', strips: [], columns: [] },
+      ],
+      places: [
+        { id: 'porch', name: 'Porch', lights: 10, spans: [[0, 9]], strips: [], partial: [], zones: [] },
+        { id: 'shed', name: 'Shed', lights: 10, spans: [[10, 19]], strips: [], partial: [], zones: [] },
+      ],
+    },
+    [
+      { showing: 'all', place: { spans: [[0, 4]], targets: [], except: [], name: '', lights: 5 } },
+      { showing: 'part', place: { spans: [[0, 19]], targets: [], except: [], name: '', lights: 20 } },
+      { showing: 'hidden', place: { spans: [[5, 9]], targets: [], except: [], name: '', lights: 5 } },
+    ],
+    clock,
+  );
+  assert.deepEqual(
+    rows.map((r) => [r.zone, r.name, r.sub, r.off]),
+    [
+      ['', 'Whole house', '', false],
+      ['porch', 'Porch', '2 looks showing', false],
+      ['shed', 'Shed', 'Off · who set it is not known', true],
+    ],
+  );
+});
