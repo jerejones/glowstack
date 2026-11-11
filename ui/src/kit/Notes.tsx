@@ -17,7 +17,6 @@
 //                practice bar. An action may sit at its end.
 
 import type { ReactNode } from 'react';
-import { useTopic } from '../api/useTopic.ts';
 import { Icon, type IconName } from './Icon.tsx';
 import styles from './Notes.module.css';
 import { cx } from '../styles/cx.ts';
@@ -26,22 +25,7 @@ export function Tag({ tone = 'plain', children }: { tone?: 'plain' | 'real' | 'c
   return <span className={cx(styles.tag, styles[tone])}>{children}</span>;
 }
 
-/**
- * ContextLine says at the top of a screen where its changes go: warm, "on
- * the house as you make them"; cool, "this screen only" (a try-on). In
- * practice mode nothing reaches the real lights, so the warm line is cool
- * and says so.
- */
 export function ContextLine({ cool = false }: { cool?: boolean }) {
-  const practice = useTopic('server')?.practice ?? false;
-  if (practice && !cool) {
-    return (
-      <p className={cx(styles.context, styles.coolLine)} data-practice>
-        <Icon name="eye" size={18} />
-        Practice mode · changes show on this screen only
-      </p>
-    );
-  }
   return cool ? (
     <p className={cx(styles.context, styles.coolLine)}>
       <Icon name="eye" size={18} />

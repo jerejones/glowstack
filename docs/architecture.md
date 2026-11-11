@@ -2928,9 +2928,8 @@ Numbered by slice, so slices built side by side never collide.
   next moment the clock reads it (today, or tomorrow once it has passed).
 - **P10a.1. Practice mode** (`app/PracticeBar.tsx`): the cool bar,
   "Practice mode: the real lights are not connected", at the top of the
-  phone's column on every route and under the card's first line; the
-  warm context line reads "Practice mode · changes show on this screen
-  only". The sweep and the end-to-end tests run Glowstack with no output,
+  phone's column on every route and under the card's first line; Eyes
+  up, which covers the column, says it in its own night palette. The sweep and the end-to-end tests run Glowstack with no output,
   so every route is swept in practice mode, with and without reduced
   motion (`ui/e2e/finished.test.mjs` checks the bar on every phone route).
 - **P10a.2. Every topic from the first socket.** The client sends a
