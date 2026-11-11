@@ -13,6 +13,15 @@ import (
 )
 
 // churn puts n other looks on and takes them off, through the stack.
+//
+// R12 was a bound: the stack kept off looks' presence for the last 8,192
+// changes, so an undo after more lost its look. That record is gone
+// (undo now reads marks, which other activity sets only on what an undo
+// step covers), and nothing in the stack or the undo counts other
+// activity, so a few changes take every path many would: 8,193 of them
+// reached nothing in undo, stack or uiapi that three do not, only the
+// background work of the seconds they took (the hub's rereads, power and
+// health samples).
 func churn(t *testing.T, r *rig, n int) {
 	t.Helper()
 	for range n {
@@ -41,7 +50,7 @@ func TestUndoOutlivesOtherActivity(t *testing.T) {
 			r.do("POST", r.url+"/api/v1/undo", map[string]any{"id": mark.ID}, nil)
 			b.do("look.take_off", "", map[string]any{"look": id}).must(t)
 		}
-		churn(t, r, 8193)
+		churn(t, r, 3)
 		if !bTakesOffAgain {
 			a.do("undo", "", nil).must(t)
 			if _, on := r.a.Stack.Get(id); !on {
