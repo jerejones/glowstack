@@ -194,7 +194,11 @@ func TestWhyControllersAndStrips(t *testing.T) {
 		t.Errorf("not wired: %s %q", got, steps[4].Title)
 	}
 	_, steps = path(func(h *pathHouse) {
-		h.scale = map[string]float64{g.site.Controllers[g.site.Strips[west].Controller].ID: 0}
+		// The record says the power limit made the west fence black.
+		h.powerDark = make([]bool, len(h.x.strip))
+		for p := g.site.Strips[west].First; p <= g.site.Strips[west].Last; p++ {
+			h.powerDark[p] = true
+		}
 	})
 	if got := firstOf(steps); got != "power/power" {
 		t.Errorf("the power limit at 0: %s", got)

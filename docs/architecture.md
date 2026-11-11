@@ -1974,42 +1974,18 @@ Numbered by slice, so slices built side by side never collide.
   be taken back: …"), never reported as "nothing changed". The ids and
   replies are behind one small interface (`commandMemory`, `memory.go`),
   so where they are kept can change without touching the transaction.
-- **F5a.12. Undo takes back this screen's own values.** A step is a
-  list of independent inverses (for each look, its presence and each
-  value it set; for each dimmer, its level), each judged on its own
-  against the house as it is: already as it was, applicable, or a
-  conflict (asked first). A look's presence is judged by its presence
-  revision, which changes at every put-on and take-off, with who made the
-  change. While a look is off its revision is kept exactly as long as some
-  screen's undo step refers to the look (the UI's pin set, recomputed as
-  undo lists change; nothing else bounds it), so no amount of other
-  activity can change an undo's answer. A presence inverse applies only
-  while the revision is the one this screen's own change left, so a later
-  put-on or take-off by someone else is theirs (asked about, naming who;
-  confirmed, left as they made it). A screen's undo of its own change
-  gives its older steps on that look the new revision: the look is back
-  as they left it, by this screen.
-  A look this screen took off that someone else put back has its
-  presence inverse done, and its values are still taken back. The step is consumed only when every inverse is applied or
-  already done. A step records,
-  for each look, the values this screen set (each setting, the place,
-  the lifetime, the owner) as they were before the step and as the step
-  left them, and for a look it put on or took off, the whole look. Undo
-  puts back only those values. A value someone else changed since (it is
-  neither as the step left it nor as it was) is a conflict, judged by the
-  value alone, never by who changed the look last (this screen changing
-  another value later hides nothing); for a look the step put on, its
-  values as this screen left them, not another hand's in between; and a
-  look someone else put back on or changed last is a question before undo
-  takes it off. A group that took a look off and finds it on again (the
-  API's undo put it back) goes on from it as put back, contested. A
-  command that changed nothing adds no step. A
-  value someone else set between two of a group's commands is contested
-  (the group's next command finds it changed), and undo asks before
-  taking it back past their value, on a look that is on or one the group
-  then took off: `needs_confirm`, and confirmed, it is put back as it was. Anything else
-  another hand changed on the same look is left as they made it. A look
-  someone else took off is left off. Order is not compared.
+- **F5a.12. Undo asks if anyone else touched it** (decision 18). Each
+  undo item (a value, a look put on or taken off, a dimmer) has a
+  footprint (a value and its look's presence; a whole look; a zone) and
+  a sticky mark. Every change by any source passes one point with the
+  lock held (`Stack.Watch`, `App.WatchDimmers`) and marks, with who and
+  what, each other screen's item it overlaps; a command's own items are
+  registered before its commit lets go of the locks, and a group keeps
+  its marks. Undo asks (`needs_confirm`) if any item of the step is
+  marked; otherwise, or confirmed, it applies the inverses to whatever is
+  there, says what could not apply, and the step goes. Nothing is kept
+  outside the steps. The price: it asks even when the other change was
+  reverted, and a Home Assistant dimmer write makes a dimmer undo ask.
 - **F5a.13. What "never late" means.** It is the hub's own deadline at
   the moment the change is made to the stack or the dimmers (decision 8
   in the build's records, items 5 and 6): a command changes the house
@@ -2748,7 +2724,7 @@ and on the house: `About` in `house` and `looks`, built by
   only for the instant a sparkle is at its height, so the solid one reads
   as showing: no light is covered in every sample.
 - **E3a.2. Cost.** On the busy large site, medians of five (`go test
-  -bench`, CPU per operation): building `house` costs about 0.8 ms (0.38
+  -bench`, CPU per operation): building `house` costs about 0.9 ms (0.38
   ms before the measurement, 0.17 ms before E2 and E3a); `GET /why` for
   the bottom look about 0.47 ms (`BenchmarkWhy`); the `looks` topic of
   the large site's config about 0.95 ms (`BenchmarkLibrary`), built only
@@ -2841,7 +2817,15 @@ and on the house: `About` in `house` and `looks`, built by
   on the busy large site with dithering and its limits at a quarter.
   `TestASampleIsAWholeFrame` asks for a sample in the middle of a frame.
   `TestWhyAgreesWithTheFakes` and `TestWhyAnOfflineController` keep the
-  reviews' reproductions.
+  reviews' reproductions; `TestPowerIsReadFromWhatIsSent` (a scale under
+  half a percent; one output at its limit) and
+  `TestTheRaiseIsReadAtItsLevels` (another dimmer left low; a low level
+  remembered) review 4's, against the fakes. The generated test runs a
+  second configuration with one output limited below its idle current,
+  and generates dimmer cases with another zone at 0.1% and a low
+  remembered level, where it checks the fix's promise against frames
+  composed at the command's own levels. Its instants and seeds are fixed,
+  so every run draws the same frames.
   A look on the house whose lights all stop somewhere has `not_showing`
   in `house`: the first step, its cause and the amber line ("Porch is at
   0%", "hidden under Northern veil", "Gable east south isn't wired yet");
@@ -2891,16 +2875,44 @@ and on the house: `About` in `house` and `looks`, built by
     be named in `hidden_by`. A sample also marks `house`, which is
     published only when it changed.
   - **What is not known.** A controller that does not answer or is not
-    sent to keeps whatever it last showed: its lights are `unknown`,
-    never dark and never "will light", in the house step, `dark_strips`,
-    the amber line and the dimmer fix, whatever the composition says.
+    sent to keeps whatever it last showed, and a strip the scene records
+    as not working (not wired, to be repaired or replaced) may light
+    nothing of what is sent to it: their lights are `unknown`, never dark
+    and never "will light", in the house step, `dark_strips`, the amber
+    line and the dimmer fix, whatever the composition says. The sentences
+    name the cause ("Gable east south isn't wired yet").
+  - **The power limit** is read per light from the record: a light whose
+    bytes are 0 though they would not be without the limit (the capture's
+    conversion with and without its scale) was made black by the limit,
+    and the power step names it. It is never decided from a controller's
+    summary scale (E3b's, rounded, the lowest of the controller), which a
+    light on another output, or with a scale under half a percent, would
+    not share (review 4 of WP2, M1). A light the limit made black in no
+    sample that sent it lit, and in some sample, is stopped by power.
+  - **Read as if a dimmer were up.** A light under a dimmer at 0% is read
+    with that dimmer, and only that dimmer, at 100%, every other dimmer
+    as it is (`App.GainsFor`, the frame loop's own calculation).
+  - **The dimmer fix's promise** is composed at exactly the gains the
+    command will leave: its changes (each zone to its remembered level
+    or 100%, from `raiseFor`, which the command runs) made on a copy of
+    the dimmers' levels, through `App.GainsFor`, then each light composed
+    from each sample of the window at that gain and put through that
+    frame's conversion (`measureSample.lightsAt`). Another dimmer left
+    low, or a low level remembered, gives no light, and the fix says the
+    look stays dark (review 4 of WP2, M2).
+  - **One definition held.** A counterfactual (a look removed, white or
+    black under it, a raise) keeps the frame's own power-limit scale; in
+    a real frame a different content would change what the limit needs.
+    Where the limit is decided by the content, a claim of contribution is
+    exact for the frame as it was limited.
   - **Cost** (busy large site, medians of five, `BenchmarkFrames`: two
     whole frames through the app). A sample costs the frame loop about
-    1.58 ms over its two frames (1.54 ms before the capture; 0.81 ms
-    before E3c.3), and 2.0 MB of copies, twice a second; other frames are
-    unchanged within the benchmark's noise. Reading a sample costs about
-    7.4 ms off the frame loop, once per sample (`BenchmarkMeasure`).
-    Building `house` costs about 0.8 ms, `GET /why` about 0.47 ms.
+    1.6 ms over its two frames (0.81 ms before E3c.3), and 2.0 MB of
+    copies, twice a second; other frames are unchanged within the
+    benchmark's noise. Reading a sample costs about 12 ms off the frame
+    loop, once per sample (`BenchmarkMeasure`, its limits at half, so
+    many lights are also read without the limit). Building `house` costs
+    about 0.9 ms, `GET /why` about 0.47 ms.
 
 ## Live map
 

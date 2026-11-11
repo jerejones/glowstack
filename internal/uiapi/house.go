@@ -139,7 +139,7 @@ func lookTakeOff(x *run, a any) (CommandReply, *ErrorDetail) {
 		if err != nil {
 			return CommandReply{}, x.refused(err)
 		}
-		x.undo = append(x.undo, tookOff(was, x.h.Stack.Presence(was.Layer.ID)))
+		x.undo = append(x.undo, tookOff(was))
 		return CommandReply{IDs: []string{c.Look}, Text: x.u.app.StackText(x.by, journal.TakeOff, was.Layer)}, nil
 	}
 	// "Take it off, just here": the place joins except, so what is
@@ -182,7 +182,7 @@ func quickLight(x *run, a any) (CommandReply, *ErrorDetail) {
 	if err != nil {
 		return CommandReply{}, x.refused(err)
 	}
-	x.undo = append(x.undo, putOn(put, x.h.Stack.Presence(put.ID)))
+	x.undo = append(x.undo, putOn(put))
 	return CommandReply{IDs: []string{put.ID}, Text: x.u.app.StackText(x.by, journal.PutOn, put)}, nil
 }
 
@@ -205,7 +205,7 @@ func (x *run) edit(cur stack.Layer, place bool, fn func(*stack.Layer)) (CommandR
 	ids := []string{cur.ID}
 	switch {
 	case errors.Is(err, stack.ErrTakenOff):
-		x.undo = append(x.undo, tookOff(was, x.h.Stack.Presence(was.Layer.ID)))
+		x.undo = append(x.undo, tookOff(was))
 		return CommandReply{IDs: ids, Text: x.u.app.StackText(x.by, journal.TakeOff, was.Layer)}, nil
 	case err != nil:
 		return CommandReply{}, x.refused(err)

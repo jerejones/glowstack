@@ -84,7 +84,7 @@ func TestPowerIsReadFromWhatIsSent(t *testing.T) {
 			r := newAgreeRigWith(t, c.edits...)
 			r.put(t, "everything", "#ffffff", nil)
 			seq := uint64(0)
-			sent := r.samples(t, &seq, time.Now())
+			sent := r.samples(t, &seq, r.clock.Now())
 			lit := r.litIn(sent, c.strip)
 			w := r.why(c.strip)
 			if w.Lit != lit || lit == 0 {
@@ -127,7 +127,7 @@ func TestTheRaiseIsReadAtItsLevels(t *testing.T) {
 			setLevels(t, a, 1, map[string]float64{"front": c.front, "porch": 0})
 			id := r.put(t, "porch", "#ffffff", map[string]any{"brightness": c.brightness})
 			seq := uint64(0)
-			start := time.Now()
+			start := r.clock.Now()
 			r.samples(t, &seq, start)
 			w, _ := u.whyLook(u.gens.get(a), id)
 			fix := w.Steps[1].Fix

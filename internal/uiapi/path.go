@@ -40,14 +40,21 @@ const (
 // dimmers, each strip's controller and condition, and the power limit's
 // scale per controller.
 type pathHouse struct {
-	u        *ui
-	v        app.View
-	site     *Site
-	x        *lightIndex
-	master   float64
-	zones    []zoneAt // the zones at 0%
-	strips   []StripState
-	scale    map[string]float64 // controller id → the limit's scale; nil when not known
+	u      *ui
+	v      app.View
+	site   *Site
+	x      *lightIndex
+	master float64
+	zones  []zoneAt // the zones at 0%
+	strips []StripState
+	// sample is the newest sample of what was sent (measure.go); nil when
+	// there is none yet. powerDark marks the lights no sample of the window
+	// sent lit and some sample shows the power limit made black.
+	sample    *measureSample
+	powerDark []bool
+	// use are the samples the window reads: those that drew the stack as
+	// it is, else the newest.
+	use      measureWin
 	practice bool
 	verdicts []stripVerdict // per strip, worked out when first asked
 	// looks are the looks on the house as the light path reads them, top
@@ -71,11 +78,17 @@ func (u *ui) pathNow(g *genData) *pathHouse {
 		}
 	}
 	h.strips = u.strips().Strips
-	if figs := u.power.figures(g.view, g.site); figs != nil {
-		h.scale = map[string]float64{}
-		for _, c := range figs.controllers {
-			h.scale[c.Controller] = c.Scale
+	if win := u.measured.window(g.view.Gen); len(win) > 0 {
+		h.sample = win[0]
+		use := win.exact(u.app.Stack.List())
+		if len(use) == 0 {
+			use = win[:1]
 		}
+		// Per light over the window: lit if some sample sent it lit;
+		// otherwise stopped by the power limit if some sample shows the
+		// limit made it black.
+		h.use = use
+		h.powerDark = u.measured.powerDarkOf(use)
 	}
 	return h
 }
@@ -123,18 +136,21 @@ type pathResult struct {
 // every light on it.
 type stripVerdict struct {
 	controller int    // index in Site.Controllers; -1 for none to speak of
-	power      bool   // the power limit lets none through
 	ctl        string // not_answering, not_sent or ""
 	cond       string // its condition when not working, or ""
 }
 
-// dark reports whether the strip's lights are known to be dark: the power
-// limit lets none through, or the strip cannot light. A controller that
-// does not answer, or is not sent to, is not known to be dark (unknown).
-func (v stripVerdict) dark() bool { return v.power || v.cond != "" }
+// dark reports whether the strip's lights are known to be dark from the
+// strip alone: never. Whether a light is lit is the record of what was
+// sent; a strip's own state can only make it not known (unknown).
+func (v stripVerdict) dark() bool { return false }
 
-// unknown reports whether what the strip's lights show is not known.
-func (v stripVerdict) unknown() bool { return v.ctl != "" }
+// unknown reports whether what the strip's lights show is not known: its
+// controller does not answer or is not sent to, which keeps whatever it
+// last showed; or the scene records the strip as not working (not wired,
+// to be repaired or replaced), so what was sent to it says nothing of
+// what its lights do.
+func (v stripVerdict) unknown() bool { return v.ctl != "" || v.cond != "" }
 
 // verdict is strip s's verdict, worked out once per reading of the house.
 func (h *pathHouse) verdict(s int32) stripVerdict {
@@ -144,9 +160,6 @@ func (h *pathHouse) verdict(s int32) stripVerdict {
 			v := stripVerdict{controller: -1}
 			if ci := st.Controller; ci >= 0 && ci < len(h.site.Controllers) && !h.site.Controllers[ci].Unassigned {
 				v.controller = ci
-				if sc, ok := h.scale[h.site.Controllers[ci].ID]; ok && sc <= 0 {
-					v.power = true
-				}
 				if i < len(h.strips) {
 					switch ss := h.strips[i]; {
 					case ss.Answers != nil && !*ss.Answers:
@@ -201,9 +214,6 @@ func (h *pathHouse) walk(in pathInput, quick bool) pathResult {
 			r.stripSeen[s] += n
 			if v.controller >= 0 {
 				r.ctl[v.controller] = true
-				if v.power {
-					stop(stepPower, "power", n)
-				}
 				if v.ctl != "" {
 					stop(stepControllers, v.ctl, n)
 					r.ctlCause[v.controller] = v.ctl
@@ -222,7 +232,7 @@ func (h *pathHouse) walk(in pathInput, quick bool) pathResult {
 			continue
 		}
 		var atLook [len(lookCauses)]int
-		zoned, lit, unknown := 0, 0, 0
+		zoned, lit, unknown, powered := 0, 0, 0, 0
 		for k := i; k < j; k++ {
 			at := in.all
 			if at == atNothing && in.at != nil {
@@ -234,6 +244,12 @@ func (h *pathHouse) walk(in pathInput, quick bool) pathResult {
 				continue
 			}
 			dark := at != atNothing || h.master == 0
+			// The power limit's scale made this light black in what was sent
+			// (the record, per light: never a controller's summary).
+			if int(lights[k]) < len(h.powerDark) && h.powerDark[lights[k]] {
+				powered++
+				dark = true
+			}
 			if h.master != 0 {
 				for _, z := range h.zones {
 					if _, on := slices.BinarySearch(z.lights, lights[k]); on {
@@ -267,6 +283,7 @@ func (h *pathHouse) walk(in pathInput, quick bool) pathResult {
 		if h.master == 0 {
 			stop(stepDimmers, "house_dimmer", j-i)
 		}
+		stop(stepPower, "power", powered)
 		stop(stepDimmers, "zone_dimmer", zoned)
 		r.lit += lit
 		if s >= 0 {
@@ -379,7 +396,7 @@ func (h *pathHouse) notShowing(l lookPath) *NotShowing {
 		return nil
 	}
 	r := h.walk(l.input(), false)
-	if r.unknown > 0 {
+	if r.unknown > 0 && r.stopped[stepControllers] > 0 {
 		// Some of its lights are on a controller that does not answer or
 		// is not sent to: whether it shows is not known, and the line says
 		// that, not that it is dark (review 3 of WP2, M4).
@@ -390,6 +407,8 @@ func (h *pathHouse) notShowing(l lookPath) *NotShowing {
 		return &NotShowing{Step: stepControllers, Cause: cause, Text: h.controllerList(r, cause) + " " +
 			map[string]string{"not_answering": "isn't answering", "not_sent": "isn't sent to"}[cause] + ", so whether it shows is not known"}
 	}
+	// Otherwise the first cause names it: a strip not working says so
+	// ("isn't wired yet"), never that the light is dark.
 	step, cause := r.firstCause()
 	return &NotShowing{Step: step, Cause: cause, Text: h.shortText(l, r, step, cause)}
 }
@@ -535,7 +554,7 @@ func (h *pathHouse) steps(r pathResult, lights int, lookStep WhyStep, lookID, lo
 		p.Title = "Power: the limit lets no light through"
 		p.Text = "The power limit has these lights at 0%."
 		p.Fix = &WhyFix{Text: "Turn down other looks on the same power supply, or raise its limit in the config files.", AlsoLooks: []LookRef{}}
-	case h.scale == nil:
+	case h.sample == nil:
 		p.Text = "Not known yet."
 	default:
 		p.Text = "The power limit isn't holding it back."
@@ -626,7 +645,14 @@ func (h *pathHouse) steps(r pathResult, lights int, lookStep WhyStep, lookID, lo
 		hs.Text = fmt.Sprintf("Lit on %s.", plural(len(r.stripSeen), "strip", "strips"))
 	case r.lit+r.unknown == lights && r.lit == 0:
 		hs.Status, hs.Cause = "blocking", "unknown"
-		hs.Text = "What it shows is not known: Glowstack can't reach the controller or hasn't measured it yet."
+		switch {
+		case r.stopped[stepControllers] > 0:
+			hs.Text = "What it shows is not known: Glowstack can't reach the controller."
+		case r.stopped[stepStrips] > 0:
+			hs.Text = "What it shows is not known: the strip isn't working (above)."
+		default:
+			hs.Text = "What it shows is not known: it hasn't been measured yet."
+		}
 	case r.lit == 0 && r.unknown == 0:
 		hs.Status, hs.Cause = "blocking", "dark"
 		hs.Text = fmt.Sprintf("Dark on %s %s, outlined above.", these(len(dark)), plural(len(dark), "strip", "strips"))
@@ -640,7 +666,7 @@ func (h *pathHouse) steps(r pathResult, lights int, lookStep WhyStep, lookID, lo
 			parts = append(parts, fmt.Sprintf("%d of %d lights are dark", hs.Lights, lights))
 		}
 		if r.unknown > 0 {
-			parts = append(parts, fmt.Sprintf("%d are not known", r.unknown))
+			parts = append(parts, fmt.Sprintf("%d of %d are not known", r.unknown, lights))
 		}
 		hs.Text = capFirst(strings.Join(parts, "; "))
 		if len(dark) > 0 {
@@ -738,43 +764,73 @@ func (h *pathHouse) raiseFix(lights []int32, lookID, lookName string) *WhyFix {
 		}
 		return false
 	}
-	// after says what the raise does for a look, from the measurement:
-	// it lights the look when, on a light a dimmer keeps dark now and none
-	// will after, the look lit the light in the composition and the
-	// light's strip can light; it is not known when the only such lights
-	// are on a controller that does not answer or is not sent to.
+	// The gains the command will leave: its changes, made on a copy of the
+	// dimmers' levels, through the frame loop's own calculation
+	// (App.GainsFor), every other dimmer as it is (review 4 of WP2, M2).
+	b := h.u.app.Brightness()
+	master, zones := b.Master, map[string]float64{}
+	for _, ch := range rs.changes {
+		if ch.Zone == "" {
+			master = ch.Level
+		} else {
+			zones[ch.Zone] = ch.Level
+		}
+	}
+	gMaster, gZones := h.u.app.GainsFor(master, zones)
+	gainAfter := func(p int32) float32 {
+		if gZones == nil {
+			return gMaster
+		}
+		return gMaster * gZones[p]
+	}
+	// after says what the raise does for a look. On each light a dimmer
+	// keeps dark now and none will after: on a controller that does not
+	// answer or is not sent to, or a strip the scene records as not
+	// working, what it shows is not known; otherwise the light is composed
+	// from each sample of the window at the gain the command will leave
+	// and put through the stage's conversion of that frame
+	// (measureSample.lightsAt): the look lights it if removing the look
+	// would change the bytes and the bytes are lit.
 	const (
 		staysDark = iota
 		willLight
 		notKnown
 	)
 	after := func(id string) int {
-		i := slices.IndexFunc(h.looks, func(l lookPath) bool { return l.id == id })
-		if i < 0 || !h.looks[i].measured {
+		sl, ok := h.u.app.Stack.Get(id)
+		if !ok || len(h.use) == 0 {
 			return notKnown
 		}
-		// A light on a controller that does not answer, or is not sent to,
-		// is not known whatever the look does there: its state is checked
-		// first (review 3 of WP2, M4).
-		l, out := h.looks[i], staysDark
-		for k, p := range l.lights {
+		// The samples of the window that drew this look as it is.
+		var use []*measureSample
+		var looks []int16
+		for _, m := range h.use {
+			if i := m.indexOf(sl); i >= 0 {
+				use, looks = append(use, m), append(looks, i)
+			}
+		}
+		if len(use) == 0 {
+			return notKnown
+		}
+		out := staysDark
+		pix, err := h.v.Engine.Pixels(&sl)
+		if err != nil {
+			return notKnown
+		}
+		for _, p := range pix {
 			if !darkNow(p) || darkAfter(p) {
 				continue
 			}
-			s := int32(-1)
-			if int(p) < len(h.x.strip) {
-				s = h.x.strip[p]
-			}
-			if s >= 0 {
+			if s := h.stripOf(p); s >= 0 {
 				if v := h.verdict(s); v.unknown() {
 					out = notKnown
 					continue
-				} else if v.dark() {
-					continue
 				}
 			}
-			if l.at[k] == atNothing {
-				return willLight
+			for k, m := range use {
+				if m.lightsAt(p, looks[k], gainAfter(p)) {
+					return willLight
+				}
 			}
 		}
 		return out
@@ -815,7 +871,7 @@ func (h *pathHouse) raiseFix(lights []int32, lookID, lookName string) *WhyFix {
 		says[0] = "Lights nothing that is known to show."
 	}
 	if len(unsure) > 0 {
-		says = append(says, "Whether "+listOf(unsure, "looks")+" will show is not known: its controller isn't answering or isn't sent to.")
+		says = append(says, "Whether "+listOf(unsure, "looks")+" will show is not known: its controller can't be reached, or its strip isn't working.")
 	}
 	f.Also = strings.Join(says, " ")
 	return f
@@ -830,4 +886,12 @@ func (h *pathHouse) anyStripUnknown() bool {
 		}
 	}
 	return false
+}
+
+// stripOf is light p's strip, or -1.
+func (h *pathHouse) stripOf(p int32) int32 {
+	if p < 0 || int(p) >= len(h.x.strip) {
+		return -1
+	}
+	return h.x.strip[p]
 }
