@@ -34,6 +34,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"maps"
 	"strconv"
@@ -181,6 +182,7 @@ func New(opts Options) (*App, error) {
 		return nil, err
 	}
 	a.Engine = engine.New(a.Config, a.Layout, a.Mappings, a.Effects, a.Palettes)
+	a.Engine.Catalog = a.catalog
 	a.Engine.OnError = func(id string, err error) { a.Log.Error("layer can't be rendered", "layer", id, "err", err) }
 	a.presetWarnings = a.checkPresets(a.Current())
 
@@ -448,10 +450,27 @@ func baseOf(p config.Preset) *stack.Base {
 // library command can change the library. A boot that restores nothing
 // gives the file its bases all the same. If it can't be written, the
 // library's commands are refused (LibraryBlocked) rather than risk a
-// later start finding a changed library under a layer with no base.
+// later start finding a changed library under a layer with no base. It
+// fails closed: a state file that is there but can't be read or
+// understood blocks the library's commands too, with the reason, and is
+// left as it is; only a state file that isn't there needs nothing.
 func (a *App) migrateBases() {
 	raw, err := a.Store.Read(stack.StateFile)
-	if err != nil || !stack.NeedsBases(raw) {
+	if errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	if err != nil {
+		a.libraryBlocked = fmt.Errorf("the looks on the house (%s) can't be read, so the library can't be changed until they can: %w", stack.StateFile, err)
+		a.Log.Warn("reading the looks on the house at start", "err", err)
+		return
+	}
+	needs, err := stack.NeedsBases(raw)
+	if err != nil {
+		a.libraryBlocked = fmt.Errorf("the looks on the house (%s) can't be understood, so the library can't be changed until they can: %w", stack.StateFile, err)
+		a.Log.Warn("reading the looks on the house at start", "err", err)
+		return
+	}
+	if !needs {
 		return
 	}
 	st := a.Stack
@@ -472,3 +491,7 @@ func (a *App) migrateBases() {
 
 // LibraryBlocked is why the library can't be changed now, or nil.
 func (a *App) LibraryBlocked() error { return a.libraryBlocked }
+
+// catalog is the library as it is now (App.Config): a library command
+// changes it without a new engine.
+func (a *App) catalog() *config.Config { return a.Current().Config }

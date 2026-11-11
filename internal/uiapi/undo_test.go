@@ -27,7 +27,9 @@ func (r *rig) snapshot() []stack.Layer {
 }
 
 func sameSnapshot(a, b []stack.Layer) bool {
-	return slices.EqualFunc(a, b, func(x, y stack.Layer) bool { return sameLook(x, y) && x.Seed == y.Seed && x.Created.Equal(y.Created) })
+	return slices.EqualFunc(a, b, func(x, y stack.Layer) bool {
+		return x.ID == y.ID && len(fieldKeys(x, y)) == 0 && x.Seed == y.Seed && x.Created.Equal(y.Created)
+	})
 }
 
 // Every command, and undo takes back exactly it: the house is as it was

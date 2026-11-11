@@ -11,7 +11,8 @@ import (
 
 // R11. A takes a look off (after changing its color, or not); the API's
 // undo puts it back; B takes it off. A's undo asks first, changes
-// nothing; confirmed, it leaves B's take-off standing and is done.
+// nothing; confirmed, it applies A's inverse to what is there: the look
+// goes back on as it was before A's step.
 func TestUndoLeavesALaterTakeOff(t *testing.T) {
 	for _, colorFirst := range []bool{false, true} {
 		r := newRig(t, rigOptions{})
@@ -39,25 +40,9 @@ func TestUndoLeavesALaterTakeOff(t *testing.T) {
 		req := a.req("")
 		req.Confirm = true
 		done := r.send("undo", req, nil).must(t)
-		if _, on := r.a.Stack.Get(id); on || !strings.Contains(done.Text, "taken off again since, so it was left off") {
+		if l, on := r.a.Stack.Get(id); !on || l.Params["color"] != "#ff0000" {
 			t.Errorf("color first %v: confirmed: %q, look on %v", colorFirst, done.Text, on)
 		}
 		a.do("undo", "", nil).refused(t, "nothing_to_undo")
-	}
-}
-
-// R11's two sequences, through the enumeration's model: the minimal one
-// and the review's mixed one, grouped and not.
-func TestUndoTakenOffAgainSequences(t *testing.T) {
-	w := newUndoWorld(t)
-	for _, seq := range [][]op{
-		{{"A", "off"}, {"B", "api undo"}, {"B", "off"}},
-		{{"A", "brightness"}, {"A", "except"}, {"B", "api undo"}, {"B", "off"}},
-	} {
-		for _, grouped := range []bool{true, false} {
-			if f, _ := w.run(seq, grouped); f != "" {
-				t.Errorf("%s (grouped %v): %s", describeOps(seq), grouped, f)
-			}
-		}
 	}
 }

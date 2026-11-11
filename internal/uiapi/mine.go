@@ -6,7 +6,6 @@ package uiapi
 
 import (
 	"slices"
-	"time"
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/stack"
@@ -18,20 +17,21 @@ import (
 // try-on or undo does (decision F5b.3).
 
 // undoView is what the mine topic shows of a screen's undo: what its
-// button would say, and the newest step's looks, to see whether another
-// hand changed one since. It is a copy, made under the command lock, so
-// the hub reads it without that lock.
+// button would say, and the newest step's looks with their marks, to see
+// whether another hand has touched one since (decision F5a.12). It is a
+// copy, made under the command lock, so the hub reads it without that
+// lock; the marks are read under their own.
 type undoView struct {
 	text  *string
 	looks []undoLook
 }
 
-// undoLook is a look the newest step changed, as the step left it.
+// undoLook is a look the newest step changed, as the step left it, and
+// its item's mark.
 type undoLook struct {
 	id    string
-	name  string
-	at    time.Time // when the step last changed it
 	after stack.Layer
+	mark  *itemMark
 }
 
 // publishUndo copies the session's undo for its mine topic. The command
@@ -40,8 +40,8 @@ func (u *ui) publishUndo(s *session) {
 	v := &undoView{text: u.stepsText(s.steps)}
 	if step := s.lastStep(); step != nil {
 		for _, it := range step.items {
-			if it.dimmer == nil && it.after != nil {
-				v.looks = append(v.looks, undoLook{id: it.look, name: u.app.LookName(*it.after), at: it.after.ChangedAt, after: *it.after})
+			if it.dimmer == nil && it.after != nil && it.mark != nil {
+				v.looks = append(v.looks, undoLook{id: it.look, after: *it.after, mark: it.mark})
 			}
 		}
 	}
@@ -54,7 +54,7 @@ func (u *ui) mine(s *session) Mine {
 	house := u.app.Stack.List()
 	if v := s.undo.Load(); v != nil {
 		m.Undo = v.text
-		m.Conflict = u.conflict(s, v, house)
+		m.Conflict = u.conflict(v, house)
 	}
 	if t := s.try.Load(); t.has() {
 		m.TryOn = u.tryOnTopic(s, t, house)
@@ -63,24 +63,23 @@ func (u *ui) mine(s *session) Mine {
 }
 
 // conflict is a look this screen's newest step changed that another hand
-// changed since, the latest such; nil when there is none.
-func (u *ui) conflict(s *session, v *undoView, house []stack.Layer) *Conflict {
-	mine := u.sessions.byOf(s)
-	var out *Conflict
+// has touched since (its item's mark is set), the first such; nil when
+// there is none.
+func (u *ui) conflict(v *undoView, house []stack.Layer) *Conflict {
 	for _, l := range v.looks {
-		i := slices.IndexFunc(house, func(h stack.Layer) bool { return h.ID == l.id })
-		if i < 0 {
+		markMu.Lock()
+		set, by := l.mark.set, slices.Clone(l.mark.by)
+		markMu.Unlock()
+		if !set || len(by) == 0 {
 			continue
 		}
-		cur := house[i]
-		if cur.ChangedBy.IsZero() || cur.ChangedBy.Is(mine) || !cur.ChangedAt.After(l.at) || sameLook(cur, l.after) {
-			continue
+		look := l.after
+		if i := slices.IndexFunc(house, func(h stack.Layer) bool { return h.ID == l.id }); i >= 0 {
+			look = house[i]
 		}
-		if out == nil || cur.ChangedAt.After(out.At) {
-			out = &Conflict{Look: cur.ID, Name: u.app.LookName(cur), By: u.sessions.source(cur.ChangedBy), At: cur.ChangedAt}
-		}
+		return &Conflict{Look: l.id, Name: u.app.LookName(look), By: u.sessions.source(by[0].by), At: look.ChangedAt}
 	}
-	return out
+	return nil
 }
 
 // tryOnTopic is the mine topic's try-on.

@@ -1973,42 +1973,18 @@ Numbered by slice, so slices built side by side never collide.
   be taken back: …"), never reported as "nothing changed". The ids and
   replies are behind one small interface (`commandMemory`, `memory.go`),
   so where they are kept can change without touching the transaction.
-- **F5a.12. Undo takes back this screen's own values.** A step is a
-  list of independent inverses (for each look, its presence and each
-  value it set; for each dimmer, its level), each judged on its own
-  against the house as it is: already as it was, applicable, or a
-  conflict (asked first). A look's presence is judged by its presence
-  revision, which changes at every put-on and take-off, with who made the
-  change. While a look is off its revision is kept exactly as long as some
-  screen's undo step refers to the look (the UI's pin set, recomputed as
-  undo lists change; nothing else bounds it), so no amount of other
-  activity can change an undo's answer. A presence inverse applies only
-  while the revision is the one this screen's own change left, so a later
-  put-on or take-off by someone else is theirs (asked about, naming who;
-  confirmed, left as they made it). A screen's undo of its own change
-  gives its older steps on that look the new revision: the look is back
-  as they left it, by this screen.
-  A look this screen took off that someone else put back has its
-  presence inverse done, and its values are still taken back. The step is consumed only when every inverse is applied or
-  already done. A step records,
-  for each look, the values this screen set (each setting, the place,
-  the lifetime, the owner) as they were before the step and as the step
-  left them, and for a look it put on or took off, the whole look. Undo
-  puts back only those values. A value someone else changed since (it is
-  neither as the step left it nor as it was) is a conflict, judged by the
-  value alone, never by who changed the look last (this screen changing
-  another value later hides nothing); for a look the step put on, its
-  values as this screen left them, not another hand's in between; and a
-  look someone else put back on or changed last is a question before undo
-  takes it off. A group that took a look off and finds it on again (the
-  API's undo put it back) goes on from it as put back, contested. A
-  command that changed nothing adds no step. A
-  value someone else set between two of a group's commands is contested
-  (the group's next command finds it changed), and undo asks before
-  taking it back past their value, on a look that is on or one the group
-  then took off: `needs_confirm`, and confirmed, it is put back as it was. Anything else
-  another hand changed on the same look is left as they made it. A look
-  someone else took off is left off. Order is not compared.
+- **F5a.12. Undo asks if anyone else touched it** (decision 18). Each
+  undo item (a value, a look put on or taken off, a dimmer) has a
+  footprint (a value and its look's presence; a whole look; a zone) and
+  a sticky mark. Every change by any source passes one point with the
+  lock held (`Stack.Watch`, `App.WatchDimmers`) and marks, with who and
+  what, each other screen's item it overlaps; a command's own items are
+  registered before its commit lets go of the locks, and a group keeps
+  its marks. Undo asks (`needs_confirm`) if any item of the step is
+  marked; otherwise, or confirmed, it applies the inverses to whatever is
+  there, says what could not apply, and the step goes. Nothing is kept
+  outside the steps. The price: it asks even when the other change was
+  reverted, and a Home Assistant dimmer write makes a dimmer undo ask.
 - **F5a.13. What "never late" means.** It is the hub's own deadline at
   the moment the change is made to the stack or the dimmers (decision 8
   in the build's records, items 5 and 6): a command changes the house
@@ -2130,8 +2106,15 @@ Numbered by slice, so slices built side by side never collide.
   `library.json`, staged beside the old ones, written and synced by
   `storage.Stage`; a store that can't stage is refused); then the
   deadline, checked by the staged commit just before its rename; the
-  rename, the moment the change is made; `library.json`'s rename; and the
-  new library put in use in memory (`App.Config`). A refusal before the
+  rename, the moment the change is made; and the new library put in use
+  in memory (`App.Config`), which every interface reads: the engine takes
+  a look nobody owns yet from it (`Engine.Catalog`), and `/api/v1` gives
+  a layer its base from it when it gives it a look, so a look saved here
+  is put on by `/api/v1`, `glowctl` and the WLED devices at once.
+  `library.json` is written so that it is right whenever the saved file
+  is: a hash it gains goes in before the saved file's rename (at the
+  deadline, and put back if that rename is refused), a hash it loses
+  only after it. A refusal before the
   rename deletes the staged files and leaves nothing. A write that
   reports an error once it is in place is a change made
   (`storage.Landed`). The rename is the last check an application can
@@ -2180,13 +2163,17 @@ Numbered by slice, so slices built side by side never collide.
   - **A start.** A layer plays its base. A `state.json` from before bases
     is given them from the library loaded at that start, as every start
     did, and is written so before any library command is accepted
-    (`App.migrateBases`; if it can't be, the library's commands are
-    refused). One change for the owner: a look edited in the config files
+    (`App.migrateBases`). It fails closed: if the state file can't be
+    written, or is there but can't be read or understood, the library's
+    commands are refused with the reason, and the file is left as it is. One change for the owner: a look edited in the config files
     while Glowstack is stopped no longer changes what was playing at the
     next start; it applies to looks put on afterwards, or at once through
     a reload while running.
   - **What the old interfaces show** (`App.Shown`). A layer shows
-    `preset: X` only while the library's X is the version it owns;
+    `preset: X` only while the library's X is the version it owns (two
+    versions are compared as one canonical JSON encoding of their
+    settings, so the library's YAML ints and `state.json`'s floats are the
+    same look);
     otherwise it is shown as the old program showed a look it kept as it
     was: its pattern and settings written in, named as the look was.
     `/api/v1`, `glowctl`, the WLED devices' `ps` and the live map show it
@@ -2202,10 +2189,11 @@ Numbered by slice, so slices built side by side never collide.
 
   Tested by `TestNoLibraryCommandChangesWhatPlays`: a house with a config
   look on the porch, a saved look with its own override on the shed and
-  in another screen's try-on, and a saved look fading out, through
-  twelve seeded runs of six library commands (each starting with a save
-  over one of the looks that are on), with a stop copied at a step of
-  one of them. After every command the fakes' frames, the try-on's own
+  in another screen's try-on, and a saved look fading out (each checked
+  to be there, `TestTheLookWorldIsWhole`), through twelve seeded runs of
+  six library commands, each starting with a save over one of the looks
+  that are on, with a stop copied at a step of that save, which passes
+  every step. After every command the fakes' frames, the try-on's own
   frames and every look as the engine expands it are as before; started
   again from the stop, the house plays what the same house plays started
   from before any command. With the library's version planted back into

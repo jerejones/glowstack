@@ -7,6 +7,7 @@ package app
 import (
 	"errors"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -121,5 +122,30 @@ func TestAChangeIsTheStackAndTheDimmersTogether(t *testing.T) {
 	<-other
 	if a.Stack.Len() != 1 || a.Brightness().Zones[zone] != 0.9 {
 		t.Errorf("after: %d looks, zone %v; want 1 and the later writer's 0.9", a.Stack.Len(), a.Brightness().Zones[zone])
+	}
+}
+
+// Every way a dimmer is set reaches the watch, with the dimmers' lock
+// held: SetMaster, SetZoneBrightness, SetDimmers and a Change. Setting a
+// dimmer to the level it has is not a change.
+func TestEveryDimmerChangeIsWatched(t *testing.T) {
+	a := newFramer(t, clock.NewManual(levelsT0))
+	zone := a.Config.Zones[0].ID
+	var seen []string
+	a.WatchDimmers(func(ev BrightnessEvent) {
+		if a.levels.mu.TryLock() {
+			a.levels.mu.Unlock()
+			t.Error("watched without the lock held")
+		}
+		seen = append(seen, ev.Zone)
+	})
+	_ = a.SetMaster(journal.API, 0.5)
+	_ = a.SetZoneBrightness(journal.API, zone, 0.5)
+	_, _ = a.SetDimmers(journal.API, []DimmerChange{{Zone: zone, Level: 0.2}, {Level: 0.2}}, nil)
+	notify, _ := a.Change(nil, func(h *House) error { _, err := h.SetDimmer(journal.API, zone, 0.9); return err })
+	notify()
+	_ = a.SetZoneBrightness(journal.API, zone, 0.9) // no change
+	if got := strings.Join(seen, ","); got != ","+zone+","+zone+",,"+zone {
+		t.Errorf("watched %q", got)
 	}
 }

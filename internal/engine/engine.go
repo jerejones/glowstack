@@ -57,6 +57,12 @@ type Engine struct {
 	// OnError is told about layers that fail to resolve at render time
 	// (which validation should have prevented). They're skipped.
 	OnError func(id string, err error)
+
+	// Catalog, if set, is the library as it is now, which a layer that
+	// doesn't own its look yet (one being put on, before the stack gives it
+	// its base) takes its look from. The library changes without a new
+	// engine (a new-UI library command), so this is not cfg's.
+	Catalog func() *config.Config
 }
 
 type cached struct {
@@ -230,7 +236,11 @@ func (e *Engine) Expand(l *stack.Layer) (effect string, params map[string]any, e
 		maps.Copy(params, l.Params)
 		return b.Effect, params, nil
 	}
-	p, ok := e.cfg.Preset(l.Preset)
+	cfg := e.cfg
+	if e.Catalog != nil {
+		cfg = e.Catalog()
+	}
+	p, ok := cfg.Preset(l.Preset)
 	if !ok {
 		return "", nil, fmt.Errorf("no preset %q", l.Preset)
 	}
