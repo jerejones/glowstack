@@ -2434,26 +2434,34 @@ it (`internal/uiapi/place_commands.go`; the document's side is
 - **E7.7. Undo by marks, as F5a's** (F5a.12; the build's decision 18,
   item 8, and its addendum). Each value a command sets is an undo item
   (`values.go`): a place's name, a group's existence and places, a
-  controller's mark, and an order, whole: the zones', the groups', or one
-  zone's places'. Each has a footprint of things and F5a's sticky mark
+  controller's mark, and an order, whole: the overlay's own list for the
+  zones, the groups, or one zone's places. Each has a footprint of things and F5a's sticky mark
   (`marks.go`). The things: `name:<id>`; `group:<id>` (its existence),
   `group:<id>/name`, `group:<id>/places`, `group:<id>/*`; `order:zone`,
   `order:group`, `order:place/<zones>`; `mark:<controller>`. Making or
   deleting a group touches the group, all of it and the groups' order, so
   it marks every item on that id.
-  - **Orders, as the stack's order key** (review 6, M1). A step keeps an
-    order as it was before its first change of it; its inverse puts that
-    order back whole (each place still there, in that order, then any
-    that came since). An undo of a group of moves, unasked, therefore
-    leaves the order exactly as it was before the step; confirmed, it is
-    put back over what is there.
+  - **Orders, as the stack's order key** (reviews 6 and 7, M1). The order
+    displayed is the config's (zones, groups and places in the config
+    files' order, groups made in the app first in their records' order)
+    with the overlay's list applied: those listed first, in its order. A
+    move lists its kind whole. A step keeps the overlay's list as it was
+    before its first change of it, and its inverse puts that list back
+    whole. An undo of a group of moves, unasked, therefore leaves the
+    order exactly as it was before the step, unless the config's own
+    order changed meanwhile where nothing displayed it (under a whole
+    list): then that change shows through, not pinned over by the undo.
+    Confirmed, the list is put back over what is there.
   - **The marking point** is `App.WatchPlaces`, told with the data lock
     held by every writer of the overlay: a command's write at its commit,
-    and a reload that reads a different `places.yaml` (a hand edit is a
-    source). What changed is found by comparing the old and new overlay
-    as whole values (`placesView`): every name, every group's places,
-    every order as the sequence a screen sees (the order of the `groups`
-    records counts for the groups' order, review 6, M2), and the marks.
+    and every reload (a hand edit of `places.yaml` or of the config files
+    is a source). What changed is found by comparing the places as
+    displayed before and after (`placesView`), each side from its own
+    config and overlay together: every name, every group's places, every
+    order as the sequence a screen sees (the order of the `groups` records
+    counts for the groups' order, review 6, M2; the config's own order of
+    its groups and places, review 7, M1), and the marks. A change to the
+    config's sequence, to the overlay, or to both is one case.
     `TestEveryPlacesChangeIsWatched` and
     `TestNoPlacesWriterBypassesTheWatch` hold the point.
   - **Undo** asks if and only if an item of its step is marked;
@@ -2462,16 +2470,20 @@ it (`internal/uiapi/place_commands.go`; the document's side is
     revision. It names its step (`undo {step}`). While `places.yaml`
     doesn't load, an undo with a places value in its step is refused
     whole.
-  - **The model test** (`TestUndoOfPlacesAgreesWithTheModel`) runs three
+  - **The model test** (`TestUndoOfPlacesAgreesWithTheModel`) runs four
     sets: groups made, deleted, moved and reordered by hand; names of a
-    place and of a group; the zones' and a zone's places' orders. Every
-    sequence of each set's eight operations (screens A, B and C, and hand
-    edits) runs to length 3, each then A undo, A undo!, A undo, with A
-    grouped and not, through real HTTP and a reference model, which must
-    agree after every operation, and past an oracle that reads only who
-    wrote which value and compares each order whole: 3,297 sequences.
-    `TestUndoOfPlacesCounterexamples` keeps reviews 1 to 6's undo cases
-    by name, with the zones and places of the large site.
+    place and of a group; the zones' and a zone's places' orders; and, on
+    the large site with a copy of its config, the config's groups and a
+    zone's places reordered in `areas.yaml`, the overlay's list set by
+    hand, and a config group moved by another screen. Every sequence of
+    each set's operations (screens A, B and C, hand edits and config
+    edits) runs to length 3 (the fourth set, of six, to length 2), each
+    then A undo, A undo!, A undo, with A grouped and not, through real
+    HTTP and a reference model, which must agree after every operation
+    on the places displayed and the overlay's lists, and past an oracle
+    that reads only who wrote which value: 3,361 sequences.
+    `TestUndoOfPlacesCounterexamples` keeps reviews 1 to 7's undo cases
+    by name, with the zones, places and config of the large site.
 
 ## Live map
 
