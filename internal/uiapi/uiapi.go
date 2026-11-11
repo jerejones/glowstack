@@ -116,6 +116,12 @@ func Mount(opts Options) httpserver.Mount {
 		u.hub = newHub(u.buildTopic, func() uint64 { return a.Current().Gen }, u.sessions.source)
 		u.hub.reread = u.power.request
 		u.power.request()
+		// What presence lists: the history's recent sources, then each
+		// change as it is recorded.
+		for _, e := range a.Journal.After(a.Clock.Now().Add(-presenceFor)) {
+			u.others.note(e)
+		}
+		a.Journal.OnRecord(u.others.note)
 		u.hub.listen(a)
 		u.register(s)
 		s.Go(u.hub.run)
@@ -147,6 +153,7 @@ type ui struct {
 	commands sync.Mutex
 	memory   commandMemory
 	power    *powerSampler // what the power limit lets through (E3b)
+	others   others        // who else changed something lately (presence)
 }
 
 func (u *ui) register(s *httpserver.Server) {
