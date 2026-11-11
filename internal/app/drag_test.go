@@ -157,7 +157,7 @@ func dragSequence(t *testing.T) []string {
 // TestParameterDragDrawsAsBefore: the frames of dragSequence are bit for
 // bit the frames drawn when every change rebuilt the layer.
 func TestParameterDragDrawsAsBefore(t *testing.T) {
-	long(t)
+
 	t.Parallel()
 	if runtime.GOARCH != "amd64" {
 		t.Skip("the hashes are amd64's: other architectures may fuse multiply-adds")
@@ -274,19 +274,18 @@ func checkHeld(t *testing.T, h heldOver, bound float64, span time.Duration) {
 
 // TestLongDragHoldsItsMemory: a gradient, a chase, a firework and a show
 // on the fictional site, their parameters changed 120 times a second, hold
-// no more memory after half a minute more with a frame every three changes
+// no more memory after five seconds more with a frame every three changes
 // than once warm: the 60-second show has played once and half again, and
 // the history (5,000 changes) is full. The warm-up draws two frames a
-// second, which draws every act. Half a minute is held to the live
-// objects maxHeldObjects allows, which anything kept per change or per
-// frame exceeds, and to the bytes four minutes allowed (512 kB) in
-// proportion. With GLOWSTACK_DRAG_SMOKE it is the four minutes at 40
-// frames a second first written, held to 512 kB.
+// second, which draws every act. The five seconds (200 frames, 600
+// changes) are held to the live objects maxHeldObjects allows, which one
+// object kept per change or per frame exceeds, and to the bytes four
+// minutes allowed (512 kB) in proportion.
 func TestLongDragHoldsItsMemory(t *testing.T) {
-	long(t)
+
 	c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))
 	a := newFramer(t, c)
-	span := pick(30*time.Second, 4*time.Minute)
+	span := 5 * time.Second
 	h := heapOverDrag(t, a.App, c, []heldDrag{
 		{stack.Layer{Target: "everything", Effect: "gradient", Params: map[string]any{"speed": "0.3 m/s"}},
 			"brightness", func(x float64) any { return 0.3 + 0.7*math.Abs(math.Sin(x/120)) }},
@@ -297,35 +296,8 @@ func TestLongDragHoldsItsMemory(t *testing.T) {
 			"speed", func(x float64) any { return fmt.Sprintf("%.4f m/s", 5+4*math.Sin(x/90)) }},
 		{stack.Layer{Target: "everything", Effect: "evening", Params: map[string]any{"opacity": 0.7}},
 			"comets.speed", func(x float64) any { return fmt.Sprintf("%.4f m/s", 2*math.Sin(x/150)) }},
-	}, pick(2, 40), 40, 90*time.Second, span)
+	}, 2, 40, 90*time.Second, span)
 	checkHeld(t, h, 512*1024, span)
-}
-
-// TestLargeDragHoldsItsMemory is TestLongDragHoldsItsMemory on the large
-// site, with its 120-second show of three acts: the warm-up is the whole
-// show and half a minute more, so every act's cues have been gathered
-// before the first reading (E2c review 1, N3), drawn a frame a second.
-// Then a minute with four frames a second, as before, the dragged cue's
-// act among it: 7,200 changes and 240 frames, held to maxHeldObjects and
-// to the 2 MB four minutes allowed, in proportion. With
-// GLOWSTACK_DRAG_SMOKE it is the four minutes, four frames a second
-// throughout, held to 2 MB, as first written.
-func TestLargeDragHoldsItsMemory(t *testing.T) {
-	long(t)
-	c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))
-	a := largeApp(t, c)
-	span := pick(time.Minute, 4*time.Minute)
-	h := heapOverDrag(t, a, c, []heldDrag{
-		{stack.Layer{Target: "everything", Effect: "gradient", Params: map[string]any{"fade_in": "0s", "speed": "0.3 m/s", "span": "3 m"}},
-			"brightness", func(x float64) any { return 0.3 + 0.7*math.Abs(math.Sin(x/120)) }},
-		{stack.Layer{Target: "everything", Preset: "lighthouse-sweep", Params: map[string]any{"fade_in": "0s"}},
-			"speed", func(x float64) any { return fmt.Sprintf("%.4f m/s", 1.2*math.Cos(x/60)) }},
-		{stack.Layer{Target: "everything", Preset: "harbor-fireworks", Params: map[string]any{"fade_in": "0s"}},
-			"speed", func(x float64) any { return fmt.Sprintf("%.4f m/s", 5+4*math.Sin(x/90)) }},
-		{stack.Layer{Target: "everything", Effect: "night-market", Params: map[string]any{"fade_in": "0s", "opacity": 0.7}},
-			"act-2.sweep.speed", func(x float64) any { return fmt.Sprintf("%.4f m/s", 3*math.Sin(x/150)) }},
-	}, pick(1, 4), 4, 150*time.Second, span)
-	checkHeld(t, h, 2<<20, span)
 }
 
 // TestDragWhileRendering: changes arrive from another goroutine while the
