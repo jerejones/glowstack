@@ -309,3 +309,46 @@ test('/kit: the wheel, the dial, a band handle, the palette list and See-through
     await page.close();
   }
 });
+
+test('lights are the renderer\'s: 60 lights typed on Porch, of mixed pitches, is what the engine reads as 60 (review 1, M6)', { skip }, async () => {
+  await clear();
+  const { id } = await put({ effect: 'solid', target: 'porch', params: { color: '#ffffff' } });
+  const sock = await watchSocket('porch');
+  const pitch = await until(() => sock.got.house?.looks?.find((l) => l.id === id)?.pitch, 'the house says its pitch');
+  sock.close();
+  assert.equal(pitch, 1 / 96, "Porch's longest strips are 96 a meter");
+  const page = await browser.newPage(PHONE);
+  try {
+    await page.goto(`${gs.url}/v2/look/${id}/more`);
+    const offset = page.locator('[data-setting="offset"]');
+    await offset.getByRole('radio', { name: /lights$/ }).tap();
+    await offset.getByRole('button', { name: 'Type it in lights' }).tap();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('60');
+    await page.keyboard.press('Enter');
+    await until(async () => (await layer(id)).params.offset !== undefined, 'the offset is written');
+    const written = (await layer(id)).params.offset;
+    const m = /^([\d.]+) (m|px)/.exec(written);
+    const meters = m[2] === 'px' ? Number(m[1]) * pitch : Number(m[1]);
+    assert.ok(Math.abs(meters - 60 * pitch) < 1e-3, `wrote ${written}: ${meters} m, want ${60 * pitch} m (60 lights at the engine's pitch)`);
+    await offset.getByText('60 lights', { exact: false }).first().waitFor();
+  } finally {
+    await page.close();
+  }
+});
+
+test('a site document that cannot be read says so, with Try again, and the screen comes when it is back (review 1, S2)', { skip }, async () => {
+  await clear();
+  const { id } = await put({ effect: 'solid', target: 'porch', params: { color: '#ffffff' } });
+  const page = await browser.newPage(PHONE);
+  try {
+    await page.route('**/api/ui/v1/site*', (r) => r.fulfill({ status: 503, body: 'down' }));
+    await page.goto(`${gs.url}/v2/look/${id}/more`);
+    await page.getByText("The house's settings could not be read").waitFor({ timeout: 5000 });
+    await page.unroute('**/api/ui/v1/site*');
+    await page.getByRole('button', { name: 'Try again' }).tap();
+    await page.locator('[data-setting="offset"]').waitFor({ timeout: 5000 });
+  } finally {
+    await page.close();
+  }
+});

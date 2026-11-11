@@ -154,6 +154,9 @@ func (u *ui) houseDetail() (House, []lookPath) {
 		if err != nil {
 			L = nil
 		}
+		if L != nil {
+			hl.Pitch = L.Pitch
+		}
 		named, kind := travelOf(v, L, &l)
 		hl.About = about(L, hl.Name, named, kind, describedAs(v.Config, saved, l.Preset, hl.Pattern)...)
 		// It hides what is under it when its See-through is Off, or when it

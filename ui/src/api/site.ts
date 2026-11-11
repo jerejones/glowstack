@@ -24,3 +24,8 @@ export function loadSite(): Promise<Site> {
     });
   return pending;
 }
+
+/** forgetSite drops the document held, so the next loadSite fetches it again (the config was reloaded). */
+export function forgetSite(): void {
+  pending = null;
+}

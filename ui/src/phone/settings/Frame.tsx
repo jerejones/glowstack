@@ -9,6 +9,8 @@
 // try-on, comes with the try-on's settings (WP3's screens pass `cool`).
 
 import { useEffect, type ReactNode } from 'react';
+import { Button } from '../../kit/Button.tsx';
+import { Shape } from '../../app/Shape.tsx';
 import { documentTitle } from '../../app/routes.ts';
 import { closeTo } from '../../app/router.ts';
 import { Heading, Message } from '../../app/Screens.tsx';
@@ -41,4 +43,17 @@ export function Gone() {
     queueMicrotask(() => (document.title = documentTitle(GONE)));
   }, []);
   return <Message title={GONE} line="It ended, or it was taken off, so there is nothing here to change." to="" action="Back to Tonight" shell="phone" />;
+}
+
+/** Waiting is a settings screen's body until it can be drawn: its loading shape, or what failed and Try again. */
+export function Waiting({ failed, retry }: { failed: string | null; retry: () => void }) {
+  if (!failed) return <Shape kind="list" />;
+  return (
+    <div className={styles.failed} role="alert">
+      <p className={text.b}>The house's settings could not be read. {failed}</p>
+      <Button size="md" onPress={retry}>
+        Try again
+      </Button>
+    </div>
+  );
 }

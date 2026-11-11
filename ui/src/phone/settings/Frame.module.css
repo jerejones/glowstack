@@ -28,3 +28,11 @@
   min-width: 0;
   padding-top: var(--space-12);
 }
+
+.failed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-12);
+  color: var(--t1);
+}

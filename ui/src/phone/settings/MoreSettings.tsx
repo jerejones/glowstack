@@ -16,20 +16,19 @@
 
 import { navigate } from '../../app/router.ts';
 import { pathTo } from '../../app/routes.ts';
-import { Shape } from '../../app/Shape.tsx';
 import { SettingsColumn } from '../../kit/SettingsColumn.tsx';
 import { sections } from '../../kit/settings.ts';
-import { Frame, Gone } from './Frame.tsx';
+import { Frame, Gone, Waiting } from './Frame.tsx';
 import { useLookScreen } from './useLookScreen.ts';
 
 export default function MoreSettings({ id }: { id: string }) {
   const d = useLookScreen(id);
   if (d.look === null) return <Gone />;
   const back = pathTo('look', { look: id });
-  if (d.look === undefined || !d.site || !d.pattern)
+  if (d.look === undefined || !d.site || !d.pattern || d.perMeter === null)
     return (
       <Frame title="More settings" look={d.look?.name ?? ''} back={back}>
-        <Shape kind="list" />
+        <Waiting failed={d.siteFailed} retry={d.retry} />
       </Frame>
     );
   const secs = sections(d.look.name, d.pattern.settings ?? [], d.site.common_settings ?? []);

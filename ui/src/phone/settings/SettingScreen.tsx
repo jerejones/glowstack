@@ -23,7 +23,6 @@ import { DARK } from '../../kit/ledColor.ts';
 import { useState } from 'react';
 import { navigate } from '../../app/router.ts';
 import { pathTo, settingTitle } from '../../app/routes.ts';
-import { Shape } from '../../app/Shape.tsx';
 import { Bands } from '../../kit/Bands.tsx';
 import { ChoiceList } from '../../kit/ChoiceList.tsx';
 import { ColorEditor, onScreenColor } from '../../kit/ColorEditor.tsx';
@@ -33,7 +32,7 @@ import { SeeThrough } from '../../kit/SeeThrough.tsx';
 import { ListEditor, SettingRow, errorFor } from '../../kit/SettingsColumn.tsx';
 import { fromColors, readBands, setColor, writeBands } from '../../kit/bands.ts';
 import { read, sections, type Row } from '../../kit/settings.ts';
-import { Frame, Gone } from './Frame.tsx';
+import { Frame, Gone, Waiting } from './Frame.tsx';
 import { useLookScreen } from './useLookScreen.ts';
 import styles from './SettingScreen.module.css';
 import text from '../../styles/type.module.css';
@@ -48,12 +47,13 @@ export default function SettingScreen({ id, name, band }: { id: string; name: st
   const bandAt = band === undefined ? null : Number(band);
   const title = settingTitle(name, band);
   const back = bandAt !== null ? pathTo('look-setting', { look: id }, { name }) : more;
-  if (d.look === undefined || !d.site || !d.pattern)
+  if (d.look === undefined || !d.site || !d.pattern || d.perMeter === null)
     return (
       <Frame title={title} look={d.look?.name ?? ''} back={back}>
-        <Shape kind="list" />
+        <Waiting failed={d.siteFailed} retry={d.retry} />
       </Frame>
     );
+  const perMeter = d.perMeter;
   const rows = sections(d.look.name, d.pattern.settings ?? [], d.site.common_settings ?? []).flatMap((s) => s.rows);
   const row: Row | undefined = rows.find((r) => r.key === name);
   if (!row)
@@ -62,7 +62,7 @@ export default function SettingScreen({ id, name, band }: { id: string; name: st
         <p className={cx(text.b, styles.line)}>{d.look.name} has no setting by that name.</p>
       </Frame>
     );
-  const v = read(row, d.values, d.schema, d.perMeter);
+  const v = read(row, d.values, d.schema, perMeter);
   const error = errorFor(d.errors, row);
   const set = (value: unknown, end: boolean) => d.set({ [row.key]: value }, end);
   const common = { changesLights: true as const };
@@ -78,9 +78,9 @@ export default function SettingScreen({ id, name, band }: { id: string; name: st
     case 'colors': {
       const raw = v.kind === 'list' ? v.value : [];
       const widths = row.kind === 'bands';
-      const r = widths ? readBands(raw, d.perMeter) : null;
+      const r = widths ? readBands(raw, perMeter) : null;
       const bands = r?.bands ?? fromColors(raw) ?? [];
-      const write = (b: typeof bands) => (widths && r ? writeBands(b, d.perMeter, r.form) : b.map((x) => x.color));
+      const write = (b: typeof bands) => (widths && r ? writeBands(b, perMeter, r.form) : b.map((x) => x.color));
       if (bandAt !== null && bands[bandAt]) {
         const value = bands[bandAt].color;
         body = (
@@ -98,7 +98,7 @@ export default function SettingScreen({ id, name, band }: { id: string; name: st
         <Bands
           bands={bands}
           widths={widths}
-          perMeter={d.perMeter}
+          perMeter={perMeter}
           onChange={(b, end) => set(write(b), end)}
           onRecolor={(i) => navigate(pathTo('look-setting', { look: id }, { name, band: String(i) }))}
           {...common}
@@ -154,10 +154,10 @@ export default function SettingScreen({ id, name, band }: { id: string; name: st
       break;
     }
     case 'list':
-      body = <ListEditor row={row} raw={v.kind === 'list' ? v.value : []} palettes={d.site.palettes ?? []} travels={d.site.travels ?? []} perMeter={d.perMeter} onSet={d.set} {...common} />;
+      body = <ListEditor row={row} raw={v.kind === 'list' ? v.value : []} palettes={d.site.palettes ?? []} travels={d.site.travels ?? []} perMeter={perMeter} onSet={d.set} {...common} />;
       break;
     default:
-      body = <SettingRow row={row} values={d.values} schema={d.schema} perMeter={d.perMeter} palettes={d.site.palettes ?? []} travels={d.site.travels ?? []} onSet={d.set} {...common} />;
+      body = <SettingRow row={row} values={d.values} schema={d.schema} perMeter={perMeter} palettes={d.site.palettes ?? []} travels={d.site.travels ?? []} onSet={d.set} {...common} />;
   }
   return (
     <Frame title={title} look={d.look.name} back={back}>
