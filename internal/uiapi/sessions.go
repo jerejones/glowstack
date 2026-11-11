@@ -72,6 +72,9 @@ type session struct {
 	// dropped is set when the session is evicted (its marks let go), for
 	// its next command to drop its steps. The lock's.
 	dropped bool
+	// retired is set, under markMu, when the session is evicted: no mark
+	// of its is registered after (marks.go).
+	retired bool
 }
 
 // by is who the session is, for journal entries. Its label can change (a
@@ -93,7 +96,7 @@ type sessions struct {
 	screens map[string]*session // by public name
 	// onDrop is told of each session evicted, by its tag, with the lock
 	// held (the UI lets go of its undo marks).
-	onDrop func(tag string)
+	onDrop func(*session)
 	next   int // the last screen number given
 	open   int // sockets open
 	// instance tells this server's screen names from an earlier run's,
@@ -210,7 +213,7 @@ func (t *sessions) dropLocked(s *session) {
 	delete(t.screens, s.screen)
 	s.dropped = true
 	if t.onDrop != nil {
-		t.onDrop(s.tag)
+		t.onDrop(s)
 	}
 }
 

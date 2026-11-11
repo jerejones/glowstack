@@ -75,6 +75,15 @@ type Layer struct {
 	Updated  time.Time      `json:"updated"`
 	// Revision identifies a mutation independently of clock precision.
 	Revision uint64 `json:"-"`
+	// Key is the layer's place in the order, a key it keeps (the build's
+	// decision 18, addendum): the stack's live layers are always in
+	// increasing Key, bottom first. A layer pushed gets a key above every
+	// key given before; one Reinstate moves gets a new key between its new
+	// neighbors; one put back with its key (PutBack) goes above every live
+	// layer with a smaller key and below every one with a larger. The
+	// stack sets it; it is not saved (a restart numbers the layers in
+	// order) and is not in the layer's JSON.
+	Key float64 `json:"-"`
 	// Ephemeral layers are never written to state.json, so they don't
 	// survive a restart (calibration's layers).
 	Ephemeral bool `json:"ephemeral,omitempty"`
@@ -149,6 +158,9 @@ type Event struct {
 	// first), and Places says where each one was, so it can be put back.
 	Off    []Layer
 	Places []Place
+	// Reordered is set when the change moved a layer that stayed on, or
+	// was put back, out of its key's place: it was given a new Key.
+	Reordered bool
 }
 
 // Place is where a live layer is in the stack, for putting it back there
@@ -179,6 +191,7 @@ type Stack struct {
 	fades    Fades
 	entries  []*entry // bottom first
 	nextID   int
+	topKey   float64 // the highest Key given
 	version  uint64
 	onChange []func()
 	onEvent  []func(Event)
@@ -820,6 +833,9 @@ func (s *Stack) Restore(data []byte) (warnings []string, err error) {
 			continue
 		}
 		seen[l.ID] = true
+		s.topKey++
+		e.Key = s.topKey
+		l.Key = e.Key
 		s.entries = append(s.entries, e)
 		restored = append(restored, l)
 		if n, err := strconv.Atoi(l.ID); err == nil {
@@ -891,6 +907,9 @@ func (s *Stack) Reinstate(by journal.By, layers []Layer) (warnings []string) {
 			kept = append(kept, old)
 			continue
 		}
+		if old, ok := live[l.ID]; ok {
+			l.Key = old.Key // still on: its own key, wherever the snapshot has it
+		}
 		l.Params = cloneParams(l.Params)
 		l.Targets, l.Except = slices.Clone(l.Targets), slices.Clone(l.Except)
 		if err := s.check(&l, now); err != nil {
@@ -938,9 +957,74 @@ func (s *Stack) Reinstate(by journal.By, layers []Layer) (warnings []string) {
 		}
 	}
 	// Layers on their way out draw beneath what is live, as they fade.
+	ev.Reordered = s.rekey(kept, live)
+	for i := range ev.Layers {
+		for _, e := range kept {
+			if e.ID == ev.Layers[i].ID {
+				ev.Layers[i].Key = e.Key
+			}
+		}
+	}
 	s.entries = append(append(fading, kept...), ephemeral...)
 	s.changed(ev)
 	return warnings
+}
+
+// rekey keeps as many of the layers' keys as can stay in increasing order
+// (the longest run of them in order), and gives each of the others a new
+// key between its neighbors'. It reports whether a layer that was on
+// (live) was given a new key: it was moved.
+func (s *Stack) rekey(entries []*entry, live map[string]*entry) (moved bool) {
+	n := len(entries)
+	// The longest increasing subsequence of the positive keys.
+	best, prev := make([]int, n), make([]int, n)
+	end := -1
+	for i, e := range entries {
+		best[i], prev[i] = 0, -1
+		if e.Key <= 0 {
+			continue
+		}
+		best[i] = 1
+		for j := range i {
+			if entries[j].Key > 0 && entries[j].Key < e.Key && best[j]+1 > best[i] {
+				best[i], prev[i] = best[j]+1, j
+			}
+		}
+		if end < 0 || best[i] > best[end] {
+			end = i
+		}
+	}
+	keep := make([]bool, n)
+	for i := end; i >= 0; i = prev[i] {
+		keep[i] = true
+	}
+	for i, e := range entries {
+		if keep[i] {
+			s.topKey = max(s.topKey, e.Key)
+			continue
+		}
+		if _, on := live[e.ID]; on && e.Key > 0 {
+			moved = true
+		}
+		lo := 0.0
+		if i > 0 {
+			lo = entries[i-1].Key
+		}
+		next := -1.0
+		for j := i + 1; j < n; j++ {
+			if keep[j] {
+				next = entries[j].Key
+				break
+			}
+		}
+		if next < 0 {
+			s.topKey = max(s.topKey, lo) + 1
+			e.Key = s.topKey
+		} else {
+			e.Key = (lo + next) / 2
+		}
+	}
+	return moved
 }
 
 // sameLayer reports whether a live layer is already as a snapshot has it:

@@ -5,7 +5,6 @@
 package uiapi
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -41,10 +40,7 @@ const maxSteps = 20
 type undoStep struct {
 	id    string // stable while the step lives, never reused within a boot (decision 19)
 	group string
-	// before is the looks on before the step's first command, bottom
-	// first: where a look the step takes off goes back (R14).
-	before []string
-	items  []undoItem
+	items []undoItem
 }
 
 // undoItem is one thing a step changed: a look, or a dimmer (dimmer set).
@@ -52,16 +48,12 @@ type undoItem struct {
 	look string
 	// putOn is set when the step put the look on.
 	putOn bool
-	// off, when the step took the look off, is it as it was then, and
-	// where.
+	// off, when the step took the look off, is it as it was then, with
+	// its order key (stack.Layer.Key): undo puts it back by that key, so
+	// it goes back where it was among the looks on, however many others
+	// were taken off and put back meanwhile, in whatever order (the
+	// build's decision 18, addendum; R14, N10).
 	off *stack.Was
-	// offAt orders the step's take-offs, and beneath is the looks that
-	// were under it then, bottom first: undo puts the looks back newest
-	// take-off first, each just above the highest of those still on (at
-	// the bottom if none is), so the stack ends as it was before the step,
-	// order included (R14).
-	offAt   uint64
-	beneath []string
 	// fields are the values the step set while the look was on, by key
 	// (see value), each as before the step and as the step left it.
 	fields map[string]fieldChange
@@ -196,19 +188,7 @@ func edited(was, now stack.Layer) undoItem {
 }
 
 // tookOff is the undo item for a look taken off.
-func (x *run) tookOff(was stack.Was) undoItem {
-	var beneath []string
-	for _, l := range slices.Backward(x.h.Stack.List()) { // bottom first, without it
-		if len(beneath) == was.Place.Index {
-			break
-		}
-		beneath = append(beneath, l.ID)
-	}
-	return undoItem{look: was.Layer.ID, off: &was, offAt: takeOffs.Add(1), beneath: beneath}
-}
-
-// takeOffs counts take-offs, for offAt.
-var takeOffs atomic.Uint64
+func (x *run) tookOff(was stack.Was) undoItem { return undoItem{look: was.Layer.ID, off: &was} }
 
 // putOn is the undo item for a look put on.
 func putOn(l stack.Layer) undoItem { return undoItem{look: l.ID, putOn: true, after: &l} }
@@ -223,7 +203,7 @@ func (i *undoItem) merge(later undoItem) {
 	}
 	switch {
 	case later.off != nil:
-		i.off, i.after, i.offAt, i.beneath = later.off, nil, later.offAt, later.beneath
+		i.off, i.after = later.off, nil
 		return
 	case later.putOn:
 		// Put on again within the group: what is on now is a change from
@@ -277,9 +257,7 @@ func (i undoItem) restored(l stack.Layer) stack.Layer {
 // mark. An item a group's command joins gets a new mark, its old one's
 // state and footprint with the new command's added, so a command that
 // is not committed leaves the stored step's mark as it was.
-//
-// order is the looks on before this command, bottom first.
-func (u *ui) addStep(owner journal.By, steps []*undoStep, group string, items []undoItem, order []string) []*undoStep {
+func (u *ui) addStep(owner journal.By, s *session, steps []*undoStep, group string, items []undoItem) []*undoStep {
 	m := &u.marks
 	if len(items) == 0 {
 		return steps
@@ -289,23 +267,21 @@ func (u *ui) addStep(owner journal.By, steps []*undoStep, group string, items []
 			step := steps[i]
 			steps = append(slices.Delete(steps, i, i+1), step)
 			for _, it := range items {
-				step.under(&it)
 				if j := slices.IndexFunc(step.items, func(x undoItem) bool { return x.key() == it.key() }); j >= 0 {
 					x := &step.items[j]
 					x.merge(it)
 					x.mark = m.extend(x.mark, footprint(it))
 				} else {
-					m.mark(owner, &it)
+					m.mark(owner, s, &it)
 					step.items = append(step.items, it)
 				}
 			}
 			return steps
 		}
 	}
-	step := &undoStep{id: strconv.FormatUint(u.stepIDs.Add(1), 10), group: group, items: items, before: order}
+	step := &undoStep{id: strconv.FormatUint(u.stepIDs.Add(1), 10), group: group, items: items}
 	for n := range items {
-		step.under(&items[n])
-		m.mark(owner, &items[n])
+		m.mark(owner, s, &items[n])
 	}
 	steps = append(steps, step)
 	if len(steps) > maxSteps {
@@ -314,24 +290,13 @@ func (u *ui) addStep(owner journal.By, steps []*undoStep, group string, items []
 	return steps
 }
 
-// under gives a take-off the looks that were beneath it before the step,
-// if it was on then; otherwise it keeps those beneath it at the take-off.
-func (st *undoStep) under(it *undoItem) {
-	if it.off == nil {
-		return
-	}
-	if i := slices.Index(st.before, it.look); i >= 0 {
-		it.beneath = st.before[:i:i]
-	}
-}
-
 // cloneSteps is a copy of an undo list that can be changed without
 // changing the original: each step, its items, their values and dimmers.
 // (The looks they point to are never changed; the marks are shared.)
 func cloneSteps(steps []*undoStep) []*undoStep {
 	out := make([]*undoStep, len(steps))
 	for i, st := range steps {
-		c := &undoStep{id: st.id, group: st.group, before: st.before, items: slices.Clone(st.items)}
+		c := &undoStep{id: st.id, group: st.group, items: slices.Clone(st.items)}
 		for j := range c.items {
 			it := &c.items[j]
 			it.fields = maps.Clone(it.fields)
@@ -458,14 +423,7 @@ func undoRun(x *run, a any) (CommandReply, *ErrorDetail) {
 		ids = append(ids, id)
 		return nil
 	}
-	// Looks are put back last, newest take-off first: each goes back
-	// where it sat when it was taken off, so taking the step's take-offs
-	// back in reverse rebuilds the stack's order as it was (R14).
-	items := slices.Clone(step.items)
-	slices.SortStableFunc(items, func(a, b undoItem) int {
-		return cmp.Compare(putBackOrder(b), putBackOrder(a))
-	})
-	for _, it := range items {
+	for _, it := range step.items {
 		var err error
 		if d := it.dimmer; d != nil {
 			if h.Level(d.zone) != d.before {
@@ -495,18 +453,9 @@ func undoRun(x *run, a any) (CommandReply, *ErrorDetail) {
 	return out, nil
 }
 
-// putBackOrder sorts an item's inverse: first those that put nothing
-// back, then take-offs, newest first.
-func putBackOrder(it undoItem) int64 {
-	if it.off == nil || it.putOn || putBackAsTakenOff.Load() {
-		return math.MaxInt64
-	}
-	return int64(it.offAt)
-}
-
-// putBackAsTakenOff, set only by a test, brings back R14: each look put
-// back where the stack said it was at its take-off, in the step's order.
-var putBackAsTakenOff atomic.Bool
+// putBackByPosition, set only by a test, brings back R14: each look put
+// back by its position at the take-off, not by its key.
+var putBackByPosition atomic.Bool
 
 // undoLook applies one look's inverses to the look as it is: a put-on
 // takes it off; a take-off puts it back with the values as they were
@@ -524,16 +473,10 @@ func (x *run) undoLook(it undoItem, apply func(id, failed string, do func() erro
 		}
 		return apply(it.look, "", func() error { _, err := h.Stack.Remove(x.by, it.look); return err })
 	case it.off != nil && !live:
-		back := it.restored(it.off.Layer)
-		place := stack.Place{} // the bottom, unless one of the looks beneath it is on
-		for _, id := range slices.Backward(it.beneath) {
-			if _, on := h.Stack.Get(id); on {
-				place = stack.Place{Over: id, Index: 1}
-				break
-			}
-		}
-		if putBackAsTakenOff.Load() {
-			place = it.off.Place
+		back := it.restored(it.off.Layer) // with its key
+		place := it.off.Place
+		if putBackByPosition.Load() {
+			back.Key = 0
 		}
 		return apply(it.look, fmt.Sprintf("%s could not be put back on %s", x.u.app.LookName(back), x.u.app.PlaceName(back)),
 			func() error { _, err := h.Stack.PutBack(x.by, back, place); return err })

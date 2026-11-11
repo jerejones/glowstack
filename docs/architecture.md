@@ -1565,9 +1565,14 @@ Numbered by slice, so slices built side by side never collide.
   step is not that one it is refused as `changed`, inside the
   transaction, and nothing changes. It takes back the newest: the
   dimmers set back, each look changed back in place, taken off, or put
-  back with its id, seed and owner (`PutBack`), newest take-off first,
-  each just above the highest look still on of those beneath it before
-  the step, so the stack ends in the order it had (review 9, R14).
+  back with its id, seed, owner and order key (`PutBack`). A look's
+  place in the stack is a key it keeps (decision 18, addendum): a look
+  put on gets a key above every key given before, one someone reorders
+  gets a new one (`Event.Reordered`), and a look put back goes above
+  every look on with a smaller key and below every one with a larger, so
+  removals undone in any order, by one screen or several, come back in
+  their original order (reviews 9 and 10, R14 and N10). A reorder while a
+  look is off marks the take-off's item.
   Nothing the step did not touch is changed. If anyone else touched
   what the step covers, `undo` answers `needs_confirm` with who and what
   and is sent again with `confirm` (F5a.12). Another source's mere
@@ -1702,8 +1707,9 @@ Numbered by slice, so slices built side by side never collide.
   what, each other screen's item it overlaps; a command's marks are
   registered at its commit, inside its guard with the locks held (none
   for a command not committed), and let go with their items (a step
-  undone, dropped or past 20, a session evicted); a group keeps its
-  marks. Undo asks (`needs_confirm`) if any item of the step is
+  undone, dropped or past 20, a session evicted: eviction and commit
+  share the marks' lock, so an evicted session keeps none, whichever
+  comes first); a group keeps its marks. Undo asks (`needs_confirm`) if any item of the step is
   marked; otherwise, or confirmed, it applies the inverses to whatever is
   there, says what could not apply, and the step goes. Nothing is kept
   outside the steps. The price: it asks even when the other change was
