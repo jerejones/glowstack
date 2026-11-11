@@ -91,6 +91,33 @@ export const THRESHOLDS = Object.freeze({
  * data-sweep-behind for sweep.mjs's judgeContrast).
  */
 export function inspect({ minTarget, viewport, T }) {
+  // The part of a box its ancestors' overflow clips leave on screen, or
+  // null when they clip it away whole (the visible window is not one of
+  // them: it is checked on its own). An ancestor clips in an axis where its
+  // overflow is not visible, to its padding box. An absolutely positioned
+  // box escapes the clips of ancestors inside its containing block, and a
+  // fixed one escapes them all, as the browser draws them.
+  const shownOf = (e, r) => {
+    let l = r.left, t = r.top, rt = r.right, b = r.bottom;
+    let escapeTo = null;
+    for (let n = e; n && n.nodeType === 1; n = n.parentElement) {
+      const cs = getComputedStyle(n);
+      if (n !== e && (!escapeTo || n === escapeTo)) {
+        escapeTo = null;
+        const cx = cs.overflowX !== 'visible', cy = cs.overflowY !== 'visible';
+        if (cx || cy) {
+          const q = n.getBoundingClientRect();
+          const x0 = q.left + n.clientLeft, y0 = q.top + n.clientTop;
+          if (cx) { l = Math.max(l, x0); rt = Math.min(rt, x0 + n.clientWidth); }
+          if (cy) { t = Math.max(t, y0); b = Math.min(b, y0 + n.clientHeight); }
+          if (rt <= l || b <= t) return null;
+        }
+      }
+      if (cs.position === 'fixed') break;
+      if (cs.position === 'absolute' && !escapeTo) escapeTo = n.offsetParent;
+    }
+    return { left: l, top: t, right: rt, bottom: b, width: rt - l, height: b - t };
+  };
   const visible = (e) => {
     const r = e.getBoundingClientRect();
     if (r.width < T.minBox || r.height < T.minBox) return false;
@@ -100,7 +127,10 @@ export function inspect({ minTarget, viewport, T }) {
       const cs = getComputedStyle(n);
       if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) return false;
     }
-    return r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
+    if (!(r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth)) return false;
+    // Wholly clipped away by an ancestor's overflow (a chip scrolled out of
+    // its row): not on screen, the same as scrolled out of the window.
+    return shownOf(e, r) !== null;
   };
   const describe = (e) => {
     const cls = typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\s+/).slice(0, 2).join('.') : '';
@@ -505,6 +535,34 @@ export function focusState() {
  */
 export function markTexts() {
   if (window.visualViewport && visualViewport.scale < 1) return { shrunk: true };
+  // The part of a box its ancestors' overflow clips leave on screen, or
+  // null when they clip it away whole (the visible window is not one of
+  // them: it is checked on its own). An ancestor clips in an axis where its
+  // overflow is not visible, to its padding box. An absolutely positioned
+  // box escapes the clips of ancestors inside its containing block, and a
+  // fixed one escapes them all, as the browser draws them.
+  const shownOf = (e, r) => {
+    let l = r.left, t = r.top, rt = r.right, b = r.bottom;
+    let escapeTo = null;
+    for (let n = e; n && n.nodeType === 1; n = n.parentElement) {
+      const cs = getComputedStyle(n);
+      if (n !== e && (!escapeTo || n === escapeTo)) {
+        escapeTo = null;
+        const cx = cs.overflowX !== 'visible', cy = cs.overflowY !== 'visible';
+        if (cx || cy) {
+          const q = n.getBoundingClientRect();
+          const x0 = q.left + n.clientLeft, y0 = q.top + n.clientTop;
+          if (cx) { l = Math.max(l, x0); rt = Math.min(rt, x0 + n.clientWidth); }
+          if (cy) { t = Math.max(t, y0); b = Math.min(b, y0 + n.clientHeight); }
+          if (rt <= l || b <= t) return null;
+        }
+      }
+      if (cs.position === 'fixed') break;
+      if (cs.position === 'absolute' && !escapeTo) escapeTo = n.offsetParent;
+    }
+    return { left: l, top: t, right: rt, bottom: b, width: rt - l, height: b - t };
+  };
+
   const hiding = /^(all|color|-webkit-text-fill-color|text-shadow|-webkit-text-stroke(-color|-width)?)$/;
   const marked = (e) => !!e && e.nodeType === 1 && !!e.closest('[data-sweep-behind]');
   const moving = [];
@@ -563,21 +621,6 @@ export function markTexts() {
   const bars = [...document.querySelectorAll('body *')]
     .filter((n) => /fixed|sticky/.test(getComputedStyle(n).position) && !inScroller(n) && drawn(n))
     .map((n) => ({ n, r: n.getBoundingClientRect() }));
-  // What an ancestor clips (a row that scrolls sideways, a box with
-  // overflow hidden) is not on the window either: a fragment is cut to
-  // every clipping ancestor's box first.
-  const clipped = (f, e) => {
-    let x0 = f.x, y0 = f.y, x1 = f.x + f.width, y1 = f.y + f.height;
-    for (let p = e.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
-      const cs = getComputedStyle(p);
-      if (!/auto|scroll|hidden|clip/.test(cs.overflowX + cs.overflowY)) continue;
-      const r = p.getBoundingClientRect();
-      if (/auto|scroll|hidden|clip/.test(cs.overflowX)) { x0 = Math.max(x0, Math.ceil(r.left - vv.offsetLeft)); x1 = Math.min(x1, Math.floor(r.right - vv.offsetLeft)); }
-      if (/auto|scroll|hidden|clip/.test(cs.overflowY)) { y0 = Math.max(y0, Math.ceil(r.top - vv.offsetTop)); y1 = Math.min(y1, Math.floor(r.bottom - vv.offsetTop)); }
-    }
-    // Anything else the fragment carries (whether the window cuts it) stays.
-    return x1 > x0 && y1 > y0 ? { ...f, x: x0, y: y0, width: x1 - x0, height: y1 - y0 } : null;
-  };
   // above says whether a bar is drawn above the words where it meets them.
   const above = (n, e, cx, cy) => {
     for (const hit of document.elementsFromPoint(cx + vv.offsetLeft, cy + vv.offsetTop)) {
@@ -596,9 +639,7 @@ export function markTexts() {
     if (c.x1 < f.x + f.width) out.push({ ...f, x: c.x1, y: top, height: bottom - top, width: f.x + f.width - c.x1 });
     return out;
   };
-  const outside = (f0, e) => {
-    const f = clipped(f0, e);
-    if (!f) return [];
+  const outside = (f, e) => {
     let pieces = [f];
     for (const { n, r } of bars) {
       if (n.contains(e) || r.width === 0 || r.height === 0) continue;
@@ -621,7 +662,9 @@ export function markTexts() {
       const range = document.createRange();
       range.selectNodeContents(n);
       for (const q of range.getClientRects()) {
-        const f = inward(q);
+        // Only the part its ancestors' overflow leaves on screen is read (shownOf), less what a bar covers (outside).
+        const shown = shownOf(e, q);
+        const f = shown && inward(shown);
         if (f) frags.push(...outside(f, e));
       }
     }

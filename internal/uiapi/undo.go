@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jerejones/glowstack/internal/journal"
@@ -49,8 +50,11 @@ type undoItem struct {
 	look string
 	// putOn is set when the step put the look on.
 	putOn bool
-	// off, when the step took the look off, is it as it was then, and
-	// where.
+	// off, when the step took the look off, is it as it was then, with
+	// its order key (stack.Layer.Key): undo puts it back by that key, so
+	// it goes back where it was among the looks on, however many others
+	// were taken off and put back meanwhile, in whatever order (the
+	// build's decision 18, addendum; R14, N10).
 	off *stack.Was
 	// fields are the values the step set while the look was on, by key
 	// (see value), each as before the step and as the step left it.
@@ -198,7 +202,7 @@ func edited(was, now stack.Layer) undoItem {
 }
 
 // tookOff is the undo item for a look taken off.
-func tookOff(was stack.Was) undoItem { return undoItem{look: was.Layer.ID, off: &was} }
+func (x *run) tookOff(was stack.Was) undoItem { return undoItem{look: was.Layer.ID, off: &was} }
 
 // putOn is the undo item for a look put on.
 func putOn(l stack.Layer) undoItem { return undoItem{look: l.ID, putOn: true, after: &l} }
@@ -267,7 +271,7 @@ func (i undoItem) restored(l stack.Layer) stack.Layer {
 // mark. An item a group's command joins gets a new mark, its old one's
 // state and footprint with the new command's added, so a command that
 // is not committed leaves the stored step's mark as it was.
-func (u *ui) addStep(owner journal.By, steps []*undoStep, group string, items []undoItem) []*undoStep {
+func (u *ui) addStep(owner journal.By, s *session, steps []*undoStep, group string, items []undoItem) []*undoStep {
 	m := &u.marks
 	if len(items) == 0 {
 		return steps
@@ -282,17 +286,18 @@ func (u *ui) addStep(owner journal.By, steps []*undoStep, group string, items []
 					x.merge(it)
 					x.mark = m.extend(x.mark, footprint(it))
 				} else {
-					m.mark(owner, &it)
+					m.mark(owner, s, &it)
 					step.items = append(step.items, it)
 				}
 			}
 			return steps
 		}
 	}
+	step := &undoStep{id: strconv.FormatUint(u.stepIDs.Add(1), 10), group: group, items: items, library: items[0].lib != nil}
 	for n := range items {
-		m.mark(owner, &items[n])
+		m.mark(owner, s, &items[n])
 	}
-	steps = append(steps, &undoStep{id: strconv.FormatUint(u.stepIDs.Add(1), 10), group: group, items: items, library: items[0].lib != nil})
+	steps = append(steps, step)
 	if len(steps) > maxSteps {
 		steps = steps[len(steps)-maxSteps:]
 	}
@@ -368,10 +373,12 @@ func (u *ui) itemText(it undoItem) string {
 		return fmt.Sprintf("Set %s back to %s", u.dimmerName(d.zone), percentText(d.before))
 	}
 	switch {
-	case it.putOn && it.off != nil:
-		return ""
 	case it.putOn:
-		return fmt.Sprintf("Take %s off %s", u.app.LookName(*it.after), u.app.PlaceName(*it.after))
+		l := it.after
+		if l == nil {
+			l = &it.off.Layer // put on and taken off again: off, if it is on
+		}
+		return fmt.Sprintf("Take %s off %s", u.app.LookName(*l), u.app.PlaceName(*l))
 	case it.off != nil:
 		l := it.restored(it.off.Layer)
 		return fmt.Sprintf("Put %s back on %s", u.app.LookName(l), u.app.PlaceName(l))
@@ -463,6 +470,10 @@ func undoRun(x *run, a any) (CommandReply, *ErrorDetail) {
 	return out, nil
 }
 
+// putBackByPosition, set only by a test, brings back R14: each look put
+// back by its position at the take-off, not by its key.
+var putBackByPosition atomic.Bool
+
 // undoLook applies one look's inverses to the look as it is: a put-on
 // takes it off; a take-off puts it back with the values as they were
 // before the step (or, when it is on again, sets those values); a change
@@ -471,16 +482,19 @@ func (x *run) undoLook(it undoItem, apply func(id, failed string, do func() erro
 	h := x.h
 	cur, live := h.Stack.Get(it.look)
 	switch {
-	case it.putOn && it.off != nil:
-		return nil // put on and taken off: nothing of it is left to undo
 	case it.putOn:
+		// Put on (and perhaps taken off again) by the step: before it, the
+		// look was not on, so if it is on now it is taken off.
 		if !live {
 			return nil // already off
 		}
 		return apply(it.look, "", func() error { _, err := h.Stack.Remove(x.by, it.look); return err })
 	case it.off != nil && !live:
-		back := it.restored(it.off.Layer)
+		back := it.restored(it.off.Layer) // with its key
 		place := it.off.Place
+		if putBackByPosition.Load() {
+			back.Key = 0
+		}
 		return apply(it.look, fmt.Sprintf("%s could not be put back on %s", x.u.app.LookName(back), x.u.app.PlaceName(back)),
 			func() error { _, err := h.Stack.PutBack(x.by, back, place); return err })
 	case !live:

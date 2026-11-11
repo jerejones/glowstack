@@ -77,6 +77,15 @@ func (h *hub) setPrivate(build func(*session) any, screens func() []*session) {
 	h.mu.Unlock()
 }
 
+// markAllMine notes that every screen's private topic may have changed,
+// and wakes the hub.
+func (h *hub) markAllMine() {
+	h.mu.Lock()
+	h.allMine = true
+	h.mu.Unlock()
+	h.poke()
+}
+
 // markMine notes that these screens' private topic may have changed.
 // The caller updates (or pokes) the hub.
 func (h *hub) markMine(ss ...*session) {

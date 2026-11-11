@@ -4,12 +4,16 @@
 
 // The controls kit's second property, for the whole kit (F6 reviews 4 and 5;
 // kitwalk.mjs), with mouse and keys, 1440 px: a disabled control reports nothing,
-// ever. Which controls the lost link must disable is settled before it is
-// cut (every gated part), and one still enabled fails. Every disabled part
-// on /kit and in every state an opener opens is pressed, tapped, dragged,
-// keyed and typed at, with the link restored while it is held, or at once
-// after; nothing may reach a handler. A press begun on an enabled gated
-// part and cut while held reports nothing after the cut.
+// ever. Which controls the lost link (and a wait) must make inert is settled
+// before it is cut, and one still enabled fails; so does one that looks
+// unavailable while its guard is not inert. Every disabled part on /kit and
+// in every state an opener opens is pressed, tapped, dragged, keyed and
+// typed at, at each hit region, with the link restored while it is held
+// (and a Shift pressed on it before release), or at once after; a typed
+// number's live field is typed in and Entered while its Apply waits;
+// nothing may reach a handler. A press or a key begun on an enabled gated
+// part and cut while held reports nothing after the cut, released moved or
+// in place, with or without a Shift between.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { playwright } from './harness.mjs';

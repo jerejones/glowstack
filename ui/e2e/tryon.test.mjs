@@ -65,6 +65,21 @@ async function phone() {
 const live = (page) => page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true', null, { timeout: 20_000 });
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 
+/**
+ * reach presses until the page is at the route matching url: a condition,
+ * not a moment. On a loaded machine the gate can go to Checking between
+ * the wait for live and the press, and the press is dropped, as it should
+ * be; a person would press again, and so does this.
+ */
+async function reach(page, press, url) {
+  await until(async () => {
+    if (url.test(new URL(page.url()).pathname)) return true;
+    await live(page);
+    await press().catch(() => {});
+    return await page.waitForURL(url, { timeout: 2_000 }).then(() => true, () => false);
+  }, `the page reaches ${url}`, 30_000);
+}
+
 /** tryOn opens Looks, taps the look, and chooses the place from the list of places; or (byLink) opens the try-on's link. */
 async function tryOn(page, byLink = false) {
   if (byLink) {
@@ -77,11 +92,10 @@ async function tryOn(page, byLink = false) {
   await live(page);
   await page.getByRole('link', { name: 'Try on Quiet blue' }).click();
   await page.getByText('Not on the house yet').waitFor();
-  await page.getByRole('button', { name: /^Everything/ }).first().click();
-  await page.waitForURL(/\/try\/place$/);
+  await reach(page, () => page.getByRole('button', { name: /^Everything/ }).first().click({ timeout: 2_000 }), /\/try\/place$/);
+  await live(page);
   await page.getByRole('button', { name: /^Shed ridge/ }).click();
-  await page.getByRole('button', { name: 'Close' }).first().click();
-  await page.waitForURL(/\/try$/);
+  await reach(page, () => page.getByRole('button', { name: 'Close' }).first().click({ timeout: 2_000 }), /\/try$/);
   await page.getByRole('button', { name: /^Shed ridge/ }).waitFor();
 }
 
@@ -122,6 +136,8 @@ test('from a lit house: a try-on reaches nothing; Put on reaches the fakes; Undo
 test('from a dark house: the amber line raises the zone, and Put on lights it', { skip }, async () => {
   ctl('rm', '--all');
   for (const z of site.zones) ctl('bri', z.id, '0');
+  await until(async () => (await layers()).length === 0, 'the house is dark');
+  await new Promise((ok) => setTimeout(ok, 1000)); // the fades end: each is a change of the house (decision 19)
   const { ctx, page } = await phone();
   try {
     await tryOn(page, true);
@@ -141,6 +157,7 @@ for (const reaches of [true, false]) {
     ctl('rm', '--all');
     for (const z of site.zones) ctl('bri', z.id, '1');
     await until(async () => (await layers()).length === 0, 'the house is dark');
+    await new Promise((ok) => setTimeout(ok, 1000)); // the fades end: each is a change of the house (decision 19)
     const { ctx, page } = await phone();
     try {
       await tryOn(page, true);
