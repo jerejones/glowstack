@@ -80,7 +80,7 @@ func TestAContestedDimmerIsSaidTruly(t *testing.T) {
 func TestAFailureAfterTheCommitKeepsTheID(t *testing.T) {
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
-	for _, stage := range []string{"published", "versioned", "undo", "reply"} {
+	for _, stage := range []string{"told", "published", "versioned"} {
 		fail := func(at string) {
 			if at == stage {
 				panic("failing at " + at)

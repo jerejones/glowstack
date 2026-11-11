@@ -247,24 +247,41 @@ func (a *App) setLevelLocked(by journal.By, zone string, to float64) (float64, *
 
 // levelsSet unlocks lv.mu after changes made with it held, saves, and
 // tells the listeners of each change.
-func (a *App) levelsSet(evs ...*BrightnessEvent) {
+func (a *App) levelsSet(evs ...*BrightnessEvent) { a.levelsDone(evs...)() }
+
+// levelsDone unlocks lv.mu after changes made with it held, and returns
+// what tells of them: the saves, and each listener, each contained so one
+// that panics neither undoes the change nor stops the others.
+func (a *App) levelsDone(evs ...*BrightnessEvent) func() {
 	lv := &a.levels
 	fns := slices.Clone(lv.onChange)
 	lv.mu.Unlock()
-	lv.saver.Trigger()
-	changed := false
-	for _, ev := range evs {
-		if ev == nil {
-			continue
+	return func() {
+		lv.saver.Trigger()
+		changed := false
+		for _, ev := range evs {
+			if ev == nil {
+				continue
+			}
+			changed = true
+			for _, fn := range fns {
+				a.tell(func() { fn(*ev) })
+			}
 		}
-		changed = true
-		for _, fn := range fns {
-			fn(*ev)
+		if changed {
+			lv.setterSaver.Trigger()
 		}
 	}
-	if changed {
-		lv.setterSaver.Trigger()
-	}
+}
+
+// tell runs one listener, contained.
+func (a *App) tell(fn func()) {
+	defer func() {
+		if p := recover(); p != nil {
+			a.listenerPanicked(p)
+		}
+	}()
+	fn()
 }
 
 // Dimmers returns each dimmer's level and who set it last.

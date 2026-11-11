@@ -285,7 +285,7 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	var out CommandReply
 	var said *ErrorDetail
 	var steps []*undoStep
-	err := u.app.Change(x.guard, func(h *app.House) (err error) {
+	notify, err := u.app.Change(x.guard, func(h *app.House) (err error) {
 		defer func() {
 			if p := recover(); p != nil {
 				u.log.Error("a command failed before its change was made; nothing changed", "command", name, "panic", p)
@@ -331,28 +331,39 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		return nil, &ErrorDetail{Code: "bad_request", Text: "That can't be done: " + err.Error() + "."}
 	}
 
-	// 4. Record, from the same result. The house has changed: from here
-	// nothing may fail the command or leave its id unrecorded, or the id
-	// could run again. Each stage is protected on its own, and the ones
-	// that record are plain assignments of what was prepared.
-	// The v of the update that published this command's effect: one a
-	// screen not watching health might never be sent is never awaited
-	// (E5.1).
-	var v uint64
-	u.afterCommit("published", func() { v = u.hub.update() })
-	u.afterCommit("versioned", func() { out.V = v })
-	u.afterCommit("undo", func() {})
+	// 4. Record, from the same result, before anything else runs. The
+	// house has changed: the outcome is kept first, by assignments of what
+	// was prepared, so nothing that runs after (the listeners, the
+	// publication) can leave the id unknown and let it run again.
 	if x.s != nil {
 		for _, o := range x.set {
 			x.s.applied[o] = x.seq
 		}
 		x.s.steps = steps
 	}
-	u.afterCommit("reply", func() {})
+	out.V = u.hub.version() // until the change is published, below
 	kept, _ := json.Marshal(out)
 	if req.ID != "" {
 		u.memory.keep(s, req.ID, commandRecord{reply: kept, digest: digest, seq: req.Seq})
 	}
+
+	// Then the listeners (the history, the hub, the WLED devices), each
+	// contained, and the publication; the reply then names the version
+	// that holds the change. A failure here is logged and changes
+	// nothing recorded.
+	u.afterCommit("told", notify)
+	// The v of the update that published this command's effect: one a
+	// screen not watching health might never be sent is never awaited
+	// (E5.1).
+	var v uint64
+	u.afterCommit("published", func() { v = u.hub.update() })
+	u.afterCommit("versioned", func() {
+		out.V = max(v, out.V)
+		kept, _ = json.Marshal(out)
+		if req.ID != "" {
+			u.memory.replace(s, req.ID, commandRecord{reply: kept, digest: digest, seq: req.Seq})
+		}
+	})
 	// 5. Answer.
 	return kept, nil
 }

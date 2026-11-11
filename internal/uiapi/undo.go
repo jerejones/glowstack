@@ -437,15 +437,22 @@ func undoRun(x *run, _ any) (CommandReply, *ErrorDetail) {
 	text := x.u.stepText(step)
 	mine := x.mine
 	h := x.h
+	// A step is a list of independent inverses: for each look, its
+	// presence (put on, taken off) and each value it set; for each dimmer,
+	// its level. Each is judged on its own against the house as it is:
+	// already as it was (nothing to do), applicable, or a conflict (asked
+	// about first; confirmed, applied). Everything is judged first, then
+	// changed.
 	type action struct {
+		item   int
 		id     string
 		do     func() error
-		failed string // what to say if it can't be done; "" stops the undo
+		failed string // what to say if it can't be done
 	}
 	var acts []action
 	var conflicts, left []string
-	// First everything is read and judged, then changed.
-	for _, it := range step.items {
+	ask := func(sentence string) { conflicts = append(conflicts, sentence) }
+	for n, it := range step.items {
 		if v := it.value; v != nil {
 			// A value kept in the data folder, as a look's: put back only
 			// if it is still this step's, else ask first.
@@ -454,9 +461,9 @@ func undoRun(x *run, _ any) (CommandReply, *ErrorDetail) {
 				continue
 			}
 			if !sameValue(cur, v.after) || v.contested {
-				conflicts = append(conflicts, x.u.valueConflict(v))
+				ask(x.u.valueConflict(v))
 			}
-			act := action{id: valueID(v), do: func() error { x.setValueOf(v.key, v.before); return nil }}
+			act := action{item: n, id: valueID(v), do: func() error { x.setValueOf(v.key, v.before); return nil }}
 			if strings.HasPrefix(v.key, "order/") {
 				// Places put back where they were, newest move first: the
 				// inverses of a step's moves, in reverse.
@@ -469,88 +476,89 @@ func undoRun(x *run, _ any) (CommandReply, *ErrorDetail) {
 		if d := it.dimmer; d != nil {
 			cur := h.Level(d.zone)
 			if cur == d.before {
-				continue
+				continue // already as it was
 			}
 			// Say only what is known: who set the level it has now, or,
 			// when it is as this screen left it, that someone changed it
 			// between this screen's changes.
 			if setter := h.Dimmer(d.zone).By; cur != d.after && !setter.Is(mine) {
-				conflicts = append(conflicts, fmt.Sprintf("%s set %s to %s", whoName(setter), x.u.dimmerName(d.zone), percentText(cur)))
+				ask(fmt.Sprintf("%s set %s to %s", whoName(setter), x.u.dimmerName(d.zone), percentText(cur)))
 			} else if cur != d.after || d.contested {
-				conflicts = append(conflicts, fmt.Sprintf("%s changed %s between your changes", x.u.otherHand(d.zone, mine), x.u.dimmerName(d.zone)))
+				ask(fmt.Sprintf("%s changed %s between your changes", x.u.otherHand(d.zone, mine), x.u.dimmerName(d.zone)))
 			}
-			acts = append(acts, action{id: d.zone, do: func() error { _, err := h.SetDimmer(x.by, d.zone, d.before); return err }})
+			acts = append(acts, action{item: n, id: d.zone, do: func() error { _, err := h.SetDimmer(x.by, d.zone, d.before); return err }})
 			continue
 		}
 		cur, live := h.Stack.Get(it.look)
+		// The presence inverse.
+		var base stack.Layer // the look the value inverses are judged on
+		putBack := false
 		switch {
 		case it.putOn && it.off != nil:
+			continue // put on and taken off: nothing of it is left to undo
 		case it.putOn:
 			if !live {
-				continue
+				continue // already off: as it was
 			}
-			// Taking it off undoes this screen's putting it on: ask if it
-			// is not as this screen left it, if someone changed it between
-			// the group's commands, or if someone else put it back or
-			// changed it last (and changed it back).
+			// Taking it off undoes this screen's putting it on (its values
+			// go with it): ask if it is not as this screen left it, if
+			// someone changed it between the group's commands, or if
+			// someone else put it back or changed it last.
 			if !sameLook(cur, *it.after) || it.contested || !cur.ChangedBy.Is(mine) {
-				conflicts = append(conflicts, fmt.Sprintf("%s changed %s", x.u.otherHand(it.look, mine), x.u.app.LookName(cur)))
+				ask(fmt.Sprintf("%s changed %s", x.u.otherHand(it.look, mine), x.u.app.LookName(cur)))
 			}
-			acts = append(acts, action{id: it.look, do: func() error { _, err := h.Stack.Remove(x.by, it.look); return err }})
+			acts = append(acts, action{item: n, id: it.look, do: func() error { _, err := h.Stack.Remove(x.by, it.look); return err }})
+			continue
 		case it.off != nil && !live:
-			// Put back as it was taken off, with this screen's earlier
-			// values in the group taken back only where they are still
-			// this screen's: a value another hand set is a conflict, as on
-			// a look that is on (R5).
-			back, place := it.off.Layer, it.off.Place
+			base, putBack = it.off.Layer, true // to put back, with the values below
+		case it.off != nil:
+			base = cur // someone else put it back: that inverse is already done
+		case !live:
+			// Someone else took it off since: ask; confirmed, it stays off,
+			// and its values go with it.
+			if it.after != nil {
+				ask(fmt.Sprintf("%s took %s off", x.u.takenOffBy(it.look), x.u.app.LookName(*it.after)))
+				left = append(left, x.u.app.LookName(*it.after)+" is no longer on, so it was left off")
+			}
+			continue
+		default:
+			base = cur
+		}
+		// The value inverses, each on its own.
+		revert := map[string]any{}
+		for _, k := range slices.Sorted(maps.Keys(it.fields)) {
+			c := it.fields[k]
+			v := value(base, k)
+			if reflect.DeepEqual(v, c.before) {
+				continue // already as it was
+			}
+			if !reflect.DeepEqual(v, c.after) || c.contested {
+				// Neither this screen's nor what it was, or someone set it
+				// between the group's commands: whoever changed the look
+				// last (this screen may have, in another value).
+				ask(fmt.Sprintf("%s changed %s", x.u.otherHand(it.look, mine), x.u.app.LookName(base)))
+			}
+			revert[k] = c.before
+		}
+		switch {
+		case putBack:
+			back, place := base, it.off.Place
 			back.Params = maps.Clone(back.Params)
 			if back.Params == nil {
 				back.Params = map[string]any{}
 			}
-			for k, c := range it.fields {
-				v := value(back, k)
-				if reflect.DeepEqual(v, c.before) {
-					continue
-				}
-				if !reflect.DeepEqual(v, c.after) || c.contested {
-					conflicts = append(conflicts, fmt.Sprintf("%s changed %s", x.u.otherHand(it.look, mine), x.u.app.LookName(back)))
-				}
+			for k, v := range revert {
 				if k == "owner" {
-					back.Owner = c.before.(string)
+					back.Owner = v.(string)
 				} else {
-					setValue(&back, k, c.before)
+					setValue(&back, k, v)
 				}
 			}
-			acts = append(acts, action{id: it.look, failed: fmt.Sprintf("%s could not be put back on %s", x.u.app.LookName(back), x.u.app.PlaceName(back)),
+			acts = append(acts, action{item: n, id: it.look, failed: fmt.Sprintf("%s could not be put back on %s", x.u.app.LookName(back), x.u.app.PlaceName(back)),
 				do: func() error { _, err := h.Stack.PutBack(x.by, back, place); return err }})
-		case it.off != nil:
-			if !cur.ChangedBy.Is(mine) {
-				conflicts = append(conflicts, fmt.Sprintf("%s put %s back on", whoName(cur.ChangedBy), x.u.app.LookName(cur)))
-			}
-		case !live:
-			if it.after != nil {
-				conflicts = append(conflicts, fmt.Sprintf("%s took %s off", x.u.takenOffBy(it.look), x.u.app.LookName(*it.after)))
-				left = append(left, x.u.app.LookName(*it.after)+" is no longer on, so it was left off")
-			}
-		default:
-			revert := map[string]any{}
-			for k, c := range it.fields {
-				v := value(cur, k)
-				if reflect.DeepEqual(v, c.before) {
-					continue
-				}
-				revert[k] = c.before
-				// The value is neither this screen's nor what it was:
-				// someone else set it, whoever changed the look last (this
-				// screen may have, in another value).
-				if !reflect.DeepEqual(v, c.after) || c.contested {
-					conflicts = append(conflicts, fmt.Sprintf("%s changed %s", x.u.otherHand(it.look, mine), x.u.app.LookName(cur)))
-				}
-			}
-			if len(revert) > 0 {
-				acts = append(acts, action{id: it.look, failed: fmt.Sprintf("%s could not be put back as it was", x.u.app.LookName(cur)),
-					do: func() error { return x.setValues(cur, revert) }})
-			}
+		case len(revert) > 0:
+			acts = append(acts, action{item: n, id: it.look, failed: fmt.Sprintf("%s could not be put back as it was", x.u.app.LookName(base)),
+				do: func() error { return x.setValues(base, revert) }})
 		}
 	}
 	if conflicts = uniq(conflicts); len(conflicts) > 0 && !x.confirm {
@@ -559,13 +567,14 @@ func undoRun(x *run, _ any) (CommandReply, *ErrorDetail) {
 			Fix:  text + " anyway?"}
 	}
 	var ids, couldNot []string
+	var failed []undoItem // what could not be done stays in the step
 	for _, a := range acts {
 		if err := a.do(); err != nil {
-			if a.failed == "" {
-				// Nothing is made: the transaction is refused whole.
-				return CommandReply{}, refusal(err, "cannot_undo", "That can't be taken back ("+err.Error()+"), so nothing changed.")
+			if errors.Is(err, errTooLate) {
+				return CommandReply{}, &errLateAtChange
 			}
 			couldNot = append(couldNot, a.failed+" ("+err.Error()+")")
+			failed = append(failed, step.items[a.item])
 			continue
 		}
 		ids = append(ids, a.id)
@@ -573,8 +582,15 @@ func undoRun(x *run, _ any) (CommandReply, *ErrorDetail) {
 	if len(ids) == 0 && len(couldNot) > 0 {
 		return CommandReply{}, &ErrorDetail{Code: "cannot_undo", Text: "None of that could be taken back, so nothing changed: " + joinAnd(couldNot) + "."}
 	}
-	// The newest step is the one undone.
-	x.after = func(st []*undoStep) []*undoStep { return st[:len(st)-1] }
+	// The newest step is consumed when every inverse in it was applied or
+	// already done; what could not be applied stays as the step.
+	x.after = func(st []*undoStep) []*undoStep {
+		if len(failed) > 0 {
+			st[len(st)-1].items = failed
+			return st
+		}
+		return st[:len(st)-1]
+	}
 	out := CommandReply{IDs: ids, Text: x.by.Name() + " undid: " + lowerFirst(text)}
 	x.placesText = out.Text
 	rest := append(couldNot, left...)
