@@ -713,6 +713,9 @@ func (v *validator) show(s *Show, targets map[string]bool) {
 			v.errorf(s.Pos, "show %q: length: want a duration like \"3 min\"", s.ID)
 		}
 	}
+	if s.Speed != nil && (*s.Speed < 0 || *s.Speed > 100) {
+		v.errorf(s.Pos, "show %q: speed %v is outside 0–100", s.ID, *s.Speed)
+	}
 	acts := map[string]bool{}
 	for j := range s.Acts {
 		a := &s.Acts[j]

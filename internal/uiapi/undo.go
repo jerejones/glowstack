@@ -42,7 +42,8 @@ type undoStep struct {
 	id    string // stable while the step lives, never reused within a boot (decision 19)
 	group string
 	items []undoItem
-	// library is set on a step of library changes (lib items only).
+	// library is set on a step of library changes (lib or show items
+	// only).
 	library bool
 }
 
@@ -69,6 +70,8 @@ type undoItem struct {
 	value *valueItem
 	// lib is a change to the library (library.go).
 	lib *libItem
+	// show is a change to a show kept in the app (showlib.go).
+	show *showItem
 
 	// mark is the item's footprint and whether anyone else has changed
 	// it since (marks.go); shared by copies of the step.
@@ -96,6 +99,9 @@ func (i undoItem) key() string {
 	}
 	if i.lib != nil {
 		return "library/" + i.lib.id
+	}
+	if i.show != nil {
+		return "show/" + i.show.id
 	}
 	return "look/" + i.look
 }
@@ -325,7 +331,7 @@ func (u *ui) addStep(owner journal.By, s *session, steps []*undoStep, group stri
 			return steps
 		}
 	}
-	step := &undoStep{id: strconv.FormatUint(u.stepIDs.Add(1), 10), group: group, items: items, library: items[0].lib != nil}
+	step := &undoStep{id: strconv.FormatUint(u.stepIDs.Add(1), 10), group: group, items: items, library: items[0].lib != nil || items[0].show != nil}
 	for n := range items {
 		m.mark(owner, s, &items[n])
 	}
@@ -403,6 +409,9 @@ func (u *ui) itemText(it undoItem) string {
 	}
 	if it.lib != nil {
 		return libText(it.lib)
+	}
+	if it.show != nil {
+		return showText(it.show)
 	}
 	if d := it.dimmer; d != nil {
 		return fmt.Sprintf("Set %s back to %s", u.dimmerName(d.zone), percentText(d.before))

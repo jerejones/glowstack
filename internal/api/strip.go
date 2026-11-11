@@ -434,3 +434,26 @@ func presetDef(api *API, p *config.Preset) *render.Def {
 	d, _ := api.app.Effects.Get(p.Effect)
 	return d
 }
+
+// StripLight is n colors (#rrggbb) of def's strip sprite with raw
+// parameters, evenly across its resting row: the colors a look shows, as
+// its thumbnail draws them, for a cue's own light on a show's timeline
+// (slice E9a). An effect with no strip (a show) is ErrNoStrip.
+func (s *Strips) StripLight(def *render.Def, raw map[string]any, env render.Env, n int) ([]string, error) {
+	b, _, err := s.Sprite(def, raw, env)
+	if err != nil {
+		return nil, err
+	}
+	img, err := png.Decode(bytes.NewReader(b))
+	if err != nil {
+		return nil, err
+	}
+	w := img.Bounds().Dx()
+	out := make([]string, 0, n)
+	for i := range n {
+		x := (2*i + 1) * w / (2 * n)
+		r, g, b, _ := img.At(x, StripRest).RGBA()
+		out = append(out, fmt.Sprintf("#%02x%02x%02x", r>>8, g>>8, b>>8))
+	}
+	return out, nil
+}

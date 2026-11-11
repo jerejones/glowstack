@@ -43,7 +43,9 @@ type ShowSpec struct {
 	Loop   bool
 	// End, for a show that doesn't loop, lets it end at its end (its cues
 	// go out, the background is left) instead of holding its last frame.
-	End  bool
+	End bool
+	// Rate is the show's own speed; nil is 1 (as written).
+	Rate *float64
 	Cues []Cue // bottom first
 }
 
@@ -77,7 +79,7 @@ func Show(id, name string, spec ShowSpec) (*render.Def, error) {
 	d.Params = []render.Param{
 		{Name: "length", Type: render.TDuration, Default: dur(spec.Length), Doc: "the show's length; 0 means the end of the last cue"},
 		{Name: "loop", Type: render.TBool, Default: spec.Loop, Doc: "start over at the end instead of holding the last frame"},
-		{Name: "rate", Type: render.TNumber, Default: 1.0, Min: ptr(0.0), Doc: "playback speed; 1 is real time", Moves: true},
+		{Name: "rate", Type: render.TNumber, Default: rateOf(spec), Min: ptr(0.0), Doc: "playback speed; 1 is real time", Moves: true},
 		{Name: "background", Type: render.TColor, Default: "#000000", Doc: "under the cues"},
 		{Name: "overlay", Type: render.TBool, Default: false, Doc: "leave uncovered pixels transparent instead of painting background"},
 		{Name: "hold", Type: render.TBool, Default: !spec.End, Doc: "at the end, hold the last frame (when it doesn't loop); off lets the cues end"},
@@ -192,6 +194,13 @@ func Show(id, name string, spec ShowSpec) (*render.Def, error) {
 		return s
 	}
 	return d, nil
+}
+
+func rateOf(spec ShowSpec) float64 {
+	if spec.Rate == nil {
+		return 1
+	}
+	return *spec.Rate
 }
 
 func dur(sec float64) string { return fmt.Sprintf("%g s", sec) }
@@ -549,6 +558,7 @@ func BuildShows(get func(string) (*render.Def, bool), shows []config.Show) (defs
 func buildShow(get func(string) (*render.Def, bool), s *config.Show) (*render.Def, config.Errors) {
 	var errs config.Errors
 	spec := ShowSpec{Loop: s.Loop, End: !s.Holds()}
+	spec.Rate = s.Speed
 	if s.Length != "" {
 		d, err := units.ParseDuration(s.Length)
 		if err != nil {
@@ -639,4 +649,17 @@ func ClosureVersion(closure []config.Show) string {
 		h.Write([]byte{0})
 	}
 	return hex.EncodeToString(h.Sum(nil)[:12])
+}
+
+// ShowTime is the time a show whose top-level cues are named cues shows
+// when its layer is age seconds old, with its resolved values v, and its
+// length (+Inf for one that never ends): what a screen's rehearsal clock
+// says (slice E9a).
+func ShowTime(v *render.Values, cues []string, age float64) (t, length float64) {
+	timing := make([]cueTiming, len(cues))
+	for i, c := range cues {
+		timing[i] = timingOf(v, c)
+	}
+	t, length, _ = showClock(v, timing, age)
+	return t, length
 }

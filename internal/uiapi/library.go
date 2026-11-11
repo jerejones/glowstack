@@ -495,6 +495,9 @@ func libraryUndo(x *run, a any) (CommandReply, *ErrorDetail) {
 			Fix: "Check what Undo says now."}
 	}
 	text := x.u.stepText(step)
+	if step.items[0].show != nil {
+		return showUndoStep(x, step, text)
+	}
 	var conflicts []string
 	for _, it := range step.items {
 		now, err := x.u.libNow(it.lib.id)

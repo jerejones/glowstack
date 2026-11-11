@@ -235,7 +235,7 @@ func (u *ui) library() Library {
 		shows[p.ID] = p.Show
 	}
 	list := preset.New(cfg.Presets).List()
-	out := Library{Looks: make([]LibraryLook, 0, len(list))}
+	out := Library{Looks: make([]LibraryLook, 0, len(list)), Shows: u.libraryShows(cfg)}
 	for _, p := range list {
 		l := LibraryLook{ID: p.ID, Name: cmpOr(p.Name, names.Humanize(p.ID)), Pattern: p.Effect, Show: shows[p.Effect],
 			Favorite: cfg.PresetPins[p.ID], Source: api.SourceConfig}

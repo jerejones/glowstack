@@ -68,6 +68,9 @@ func footprint(it undoItem) []string {
 	if it.dimmer != nil {
 		return []string{"dimmer:" + it.dimmer.zone}
 	}
+	if it.show != nil {
+		return []string{"show:" + it.show.id}
+	}
 	look := "look:" + it.look
 	if it.off != nil && !it.putOn {
 		// Put back by its key: a reorder while it is off moves the looks
@@ -351,6 +354,8 @@ func (u *ui) sayTouch(t touch) string {
 		return who + " " + t.words
 	case "reloaded":
 		return "the config was reloaded"
+	case "show":
+		return who + " changed " + t.words
 	case "reordered":
 		return who + " changed the order of the looks"
 	case "ended":

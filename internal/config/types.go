@@ -751,6 +751,9 @@ type Show struct {
 	// cues go out and only the background is left. Unset (the default)
 	// holds the last frame, as shows always have.
 	Hold *bool `yaml:"hold,omitempty" json:"hold,omitempty"`
+	// Speed is the show's own playback speed (its rate); unset is 1, as
+	// written. Optional (slice E9a).
+	Speed *float64 `yaml:"speed,omitempty" json:"speed,omitempty"`
 	// Acts are named spans of the show's time, for the show editor's
 	// ruler and its "step by act". They change nothing the show draws.
 	// Optional (slice E9a).

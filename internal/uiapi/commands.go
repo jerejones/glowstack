@@ -99,6 +99,22 @@ func init() {
 		"place.group":         {args: func() any { return &PlaceGroupSet{} }, run: placeGroup, data: true},
 		"place.ungroup":       {args: func() any { return &PlaceUngroup{} }, run: placeUngroup, data: true},
 		"controller.mark_off": {args: func() any { return &ControllerMarkOff{} }, run: controllerMarkOff, data: true},
+		"show.open":           {args: func() any { return &ShowOpen{} }, run: showOpen, screen: true},
+		"show.close":          {args: func() any { return &struct{}{} }, run: showClose, screen: true},
+		"show.set":            {args: func() any { return &ShowSet{} }, run: showSet, screen: true},
+		"show.cue.add":        {args: func() any { return &ShowCueAdd{} }, run: showCueAdd, screen: true},
+		"show.cue.change":     {args: func() any { return &ShowCueChange{} }, run: showCueChange, screen: true},
+		"show.cue.move":       {args: func() any { return &ShowCueMove{} }, run: showCueMove, screen: true},
+		"show.cue.remove":     {args: func() any { return &ShowPart{} }, run: showPartRemove, screen: true},
+		"show.act.add":        {args: func() any { return &ShowActAdd{} }, run: showActAdd, screen: true},
+		"show.act.change":     {args: func() any { return &ShowActChange{} }, run: showActChange, screen: true},
+		"show.act.remove":     {args: func() any { return &ShowPart{} }, run: showPartRemove, screen: true},
+		"show.undo":           {args: func() any { return &ShowExpect{} }, run: showUndo, screen: true},
+		"show.save":           {args: func() any { return &ShowSave{} }, run: showSave, screen: true, library: true},
+		"show.restore":        {args: func() any { return &ShowID{} }, run: showRestore, library: true},
+		"show.delete":         {args: func() any { return &ShowID{} }, run: showDelete, library: true},
+		"show.put_on":         {args: func() any { return &ShowPutOn{} }, run: showPutOn},
+		"rehearse":            {args: func() any { return &Rehearse{} }, run: rehearse, screen: true},
 	}
 	for name, cmd := range calCommands() {
 		commandTable[name] = cmd
