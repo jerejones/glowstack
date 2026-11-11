@@ -1775,7 +1775,14 @@ Numbered by slice, so slices built side by side never collide.
   is one house transaction and one undo step: each change made in place
   by look.change's rules (the owner rule included), each new look pushed
   on top in order with the seed it was tried with, and, with `only`,
-  every other look taken off; the try-on is cleared in the same commit. A reload drops the try-on looks the new config can't draw.
+  every other look taken off; the try-on is cleared in the same commit.
+  The try-on has a version (`mine.tryon.version`) that changes with
+  every change to it: a command that changes it, and a look it changes
+  leaving the house. `tryon.put_on` and `dimmer.raise` with `tryon` carry
+  the version the screen showed (`expect`, required from a screen) and
+  are refused as `changed` inside the transaction, changing nothing, when
+  it is not the try-on's now (the build's decision 19): the server never
+  chooses, after the press, which try-on goes on. A reload drops the try-on looks the new config can't draw.
   Nothing about a try-on is kept across a restart.
 - **F5b.2. A try-on's own frames.** A screen watching `show: "mine"`
   while it has a try-on is sent frames drawn for it alone (`tryfeed.go`):
@@ -1800,10 +1807,10 @@ Numbered by slice, so slices built side by side never collide.
   second, eight try-ons cost about 0.7 of a core, on goroutines apart
   from the frame loop.
 - **F5b.3. `mine`, the private topic.** One per screen with a socket,
-  sent to it alone (`hub.setPrivate`): its try-on (each look with its
+  sent to it alone (`hub.setPrivate`): its try-on (with its version) (each look with its
   place and settings, the dimmers at 0% that would keep it dark with the
   level `dimmer.raise` would set, the other looks raising them affects,
-  and the looks it goes on top of), its undo text, and a conflict: a look
+  and the looks it goes on top of), its undo text and the id of the step it names (`undo_step`, which `undo` carries), and a conflict (an item of its newest step another hand has marked, decision F5a.12): a look
   its newest step changed that another hand changed since. It is rebuilt
   when the house, the dimmers or the library change and when its screen's
   own command changes it; a change to it raises `v` like any topic, and
