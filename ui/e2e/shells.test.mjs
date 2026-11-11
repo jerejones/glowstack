@@ -296,9 +296,13 @@ test('a sheet or task screen opened from a link closes to its parent', { skip },
     assert.equal(await page.locator('dialog[open]').count(), 0);
     assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Tonight', 'focus goes to the screen');
 
-    await page.goto(gs.url + '/v2/look/1/more');
+    // A look that is on, so More settings is drawn (with no look, it says the look is no longer on).
+    const r = await fetch(gs.url + '/api/v1/layers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ effect: 'solid', target: 'porch' }) });
+    const { id } = await r.json();
+    await page.goto(`${gs.url}/v2/look/${id}/more`);
     await page.getByRole('button', { name: 'Close' }).click();
-    await page.waitForURL('**/v2/look/1');
+    await page.waitForURL(`**/v2/look/${id}`);
+    await fetch(`${gs.url}/api/v1/layers/${id}`, { method: 'DELETE' });
     assert.equal(await page.locator('main h1').innerText(), 'Adjust');
   } finally {
     await ctx.close();

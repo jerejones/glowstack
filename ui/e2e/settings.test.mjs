@@ -259,3 +259,53 @@ test('See-through: each row writes what it says, and the house, its row and the 
     });
   }
 });
+
+test('/kit: the wheel, the dial, a band handle, the palette list and See-through, by keyboard alone', { skip }, async () => {
+  const page = await browser.newPage(PHONE);
+  const seen = watch(page);
+  try {
+    await page.goto(`${gs.url}/v2/kit`);
+    const color = page.locator('section[aria-labelledby="kit-color"]');
+    // The wheel is one stop: left and right go around, up and down go out and in, spoken as the color's name.
+    const wheel = color.getByRole('slider', { name: 'Color wheel' }).first();
+    await wheel.focus();
+    assert.equal(await wheel.getAttribute('aria-valuetext'), 'Red');
+    for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowRight');
+    assert.equal(await wheel.getAttribute('aria-valuetext'), 'Orange');
+    for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowDown');
+    assert.equal(await wheel.getAttribute('aria-valuetext'), 'Orange, a little pale');
+    await color.getByText('Orange, a little pale + 10% warm white').waitFor();
+    // The palette list: the arrows move among the rows; a star is its own stop after them.
+    const rows = color.getByRole('radiogroup', { name: 'Palette', exact: true });
+    await rows.getByRole('radio', { name: 'Rainbow' }).focus();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Space');
+    assert.equal(await rows.getByRole('radio', { name: 'Autumn' }).getAttribute('aria-checked'), 'true');
+    const star = color.getByRole('button', { name: 'Favorite: Autumn' }).first();
+    await star.focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await star.getAttribute('aria-pressed'), 'true');
+    // The dial: the arrows step by a degree.
+    const dial = page.getByRole('slider', { name: 'Direction', exact: true });
+    await dial.focus();
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await dial.getAttribute('aria-valuenow'), '41');
+    // A band handle: the arrows move its edge a light at a time.
+    const bands = page.locator('section[aria-labelledby="kit-bands"]');
+    await bands.getByRole('button', { name: /^Orange/ }).first().focus();
+    await page.keyboard.press('Enter');
+    const right = bands.getByRole('slider', { name: 'Right edge of band 1' }).first();
+    await right.focus();
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await right.getAttribute('aria-valuenow'), '25');
+    // See-through: the arrows choose; Off hides the slider.
+    const see = page.locator('section[aria-labelledby="kit-see-through"]');
+    await see.getByRole('radio', { name: /^Mixes with it/ }).first().focus();
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('Space');
+    await see.getByTestId('see-through-written').getByText('Writes blend replace, opacity 1').waitFor();
+    assert.deepEqual(seen.errors, []);
+  } finally {
+    await page.close();
+  }
+});

@@ -93,6 +93,7 @@
   left: calc(var(--at) * 100%);
   width: var(--hit-phone);
   z-index: 1;
+  border-radius: var(--radius-14);
   cursor: ew-resize;
   touch-action: none;
   outline: none;
@@ -134,11 +135,13 @@
   background: var(--real-press);
 }
 
-/* Keyboard focus: the warm ring 3 px outside the bar, not its 44 px box. */
-.handle:focus-visible .grip,
-.handle[data-demo='focus'] .grip {
+/* Keyboard focus: the warm ring on the handle's own box, which is what
+ * takes the keyboard (a ring drawn on the bar alone would be on an element
+ * that has no focus, which assistive technology and the checks cannot see). */
+.handle:focus-visible,
+.handle[data-demo='focus'] {
   outline: var(--focus-width) solid var(--focus);
-  outline-offset: var(--focus-offset);
+  outline-offset: calc(var(--focus-offset) * -1);
 }
 
 /* Disabled or last known: no color, no frame, no handles. */
