@@ -1,0 +1,116 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The client's one store of server state. The server pushes whole topics
+// over the socket and the store keeps the latest of each; nothing else in
+// the client holds server state. React reads it with useTopic (through
+// useSyncExternalStore); anything else subscribes.
+//
+// The store also says whether the connection is open. While it is not,
+// every control that changes the lights is disabled (LightsGate): a change
+// is never queued and sent late.
+
+import type { Change, StateMessage, Topics } from './types.gen.ts';
+
+/** Where the connection is. */
+export type Status =
+  /** Before the first state arrives. */
+  | { kind: 'connecting' }
+  | { kind: 'open' }
+  /**
+   * Checking: the socket is open but has no answer to a ping sent since
+   * its last uncertainty (a new socket, a resume, the page shown, a late
+   * check, a clock jump), or the newest is 3 s old. Controls are off and
+   * nothing may be sent; nothing else changes. At most 1.5 s, then Lost.
+   */
+  | { kind: 'checking' }
+  /**
+   * Lost: the screen freezes and says "Reconnecting…". since is the time
+   * of day it was lost (ms since the Unix epoch, for display only), kept
+   * across the tries. tooMany is set when the server is serving as many
+   * screens as it can, with its words.
+   */
+  | { kind: 'lost'; since: number; tooMany?: string };
+
+/** Everything the store holds. It is replaced, never changed, on each update. */
+export interface Snapshot {
+  status: Status;
+  /** The state version: it only goes up while one socket is open. */
+  v: number;
+  /** The config generation the topics describe. */
+  gen: number;
+  /** The open socket's epoch; commands carry it. 0 before the first. */
+  epoch: number;
+  /** This screen's session (secret) and public name. */
+  session: string;
+  screen: string;
+  topics: Topics;
+  /**
+   * Set when the server forgot this screen's session (it restarted):
+   * its try-on and undo are gone, and the screen says so once.
+   */
+  sessionLost: boolean;
+}
+
+export interface Store {
+  getSnapshot(): Snapshot;
+  subscribe(listener: () => void): () => void;
+  /**
+   * onChanges is told of every change as it arrives, oldest first: this
+   * screen's own too, which carry its public name in by.screen.
+   */
+  onChanges(listener: (changes: Change[]) => void): () => void;
+  /** apply takes one state message from the socket. */
+  apply(msg: StateMessage): void;
+  setStatus(status: Status): void;
+  setSessionLost(lost: boolean): void;
+}
+
+export function createStore(): Store {
+  let snap: Snapshot = {
+    status: { kind: 'connecting' }, v: 0, gen: 0, epoch: 0, session: '', screen: '', topics: {}, sessionLost: false,
+  };
+  const listeners = new Set<() => void>();
+  const changeListeners = new Set<(changes: Change[]) => void>();
+  const set = (next: Snapshot) => {
+    snap = next;
+    for (const fn of listeners) fn();
+  };
+  return {
+    getSnapshot: () => snap,
+    subscribe(fn) {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+    onChanges(fn) {
+      changeListeners.add(fn);
+      return () => changeListeners.delete(fn);
+    },
+    apply(msg) {
+      if (msg.first) {
+        // A new socket: every watched topic, whole. What the old socket
+        // left is dropped, so nothing stale survives a reconnect. It is
+        // Checking until the socket counts a pong (api/socket.ts).
+        set({
+          ...snap, status: { kind: 'checking' }, v: msg.v, gen: msg.gen, epoch: msg.epoch,
+          session: msg.session ?? snap.session, screen: msg.screen ?? snap.screen, topics: { ...msg.topics },
+        });
+        return;
+      }
+      if (msg.epoch !== snap.epoch || msg.v < snap.v) return; // from a socket that is gone
+      set({ ...snap, v: msg.v, gen: msg.gen, topics: { ...snap.topics, ...msg.topics } });
+      const changes = msg.changes ?? [];
+      if (changes.length > 0) for (const fn of changeListeners) fn(changes);
+    },
+    setStatus(status) {
+      if (status.kind !== snap.status.kind || status.kind === 'lost') set({ ...snap, status });
+    },
+    setSessionLost(lost) {
+      if (lost !== snap.sessionLost) set({ ...snap, sessionLost: lost });
+    },
+  };
+}
+
+/** The app's store. */
+export const store: Store = createStore();

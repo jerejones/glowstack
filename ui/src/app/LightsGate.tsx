@@ -14,7 +14,9 @@
 //
 // ConnectionBar is the one bar that says so: "Reconnecting to Glowstack…"
 // in the red line style, in a live region that is always on the page so a
-// screen reader hears it arrive.
+// screen reader hears it arrive. It says how the house looked only to a
+// screen that has had the house, and when the server is serving as many
+// screens as it can, it says so in the server's words.
 
 import { createContext, useContext, type ReactNode } from 'react';
 import { useLink } from '../api/connection.ts';
@@ -54,7 +56,7 @@ export function LightsGate({ shell, children }: { shell: Shell; children: ReactN
   const value: Lights =
     link.kind === 'open'
       ? { live: true, stale: false, reason: null }
-      : { live: false, stale: link.kind === 'lost', reason: link.kind === 'lost' ? `${WORDS.reconnecting} ${WORDS.reconnectingWhy(shell)}` : WORDS.connecting };
+      : { live: false, stale: link.kind === 'lost', reason: link.kind === 'lost' ? `${WORDS.reconnecting} ${link.tooMany ?? WORDS.reconnectingWhy(shell)}` : WORDS.connecting };
   return <Gate.Provider value={value}>{children}</Gate.Provider>;
 }
 
@@ -87,8 +89,8 @@ export function ConnectionBar({ shell }: { shell: Shell }) {
         <p className={cx(text.b, styles.bar)}>
           <Icon name="retry" className={cx(styles.spin)} />
           <span>
-            <strong>{WORDS.reconnecting}</strong> {link.since !== null && `${WORDS.lookedAt(link.since)} `}
-            {WORDS.reconnectingWhy(shell)}
+            <strong>{WORDS.reconnecting}</strong> {link.seen && link.since !== null && `${WORDS.lookedAt(link.since)} `}
+            {link.tooMany ?? WORDS.reconnectingWhy(shell)}
           </span>
         </p>
       )}

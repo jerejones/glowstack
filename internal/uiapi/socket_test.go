@@ -1,0 +1,1003 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package uiapi
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/jerejones/glowstack/internal/ctl"
+	"github.com/jerejones/glowstack/internal/frames"
+	"github.com/jerejones/glowstack/internal/journal"
+	"github.com/jerejones/glowstack/internal/stack"
+)
+
+func errorsAs(err error, target any) bool { return errors.As(err, target) }
+
+// push puts a solid look on through /api/v1 and returns its id.
+func (r *rig) push(target, color string) string {
+	r.t.Helper()
+	var l struct{ ID string }
+	if code := r.do("POST", r.url+"/api/v1/layers", map[string]any{"target": target, "effect": "solid", "params": map[string]any{"color": color}}, &l); code/100 != 2 {
+		r.t.Fatalf("push %s: %d", target, code)
+	}
+	return l.ID
+}
+
+// clear takes every look off through /api/v1.
+func (r *rig) clear() {
+	r.t.Helper()
+	r.do("DELETE", r.url+"/api/v1/layers", nil, nil)
+}
+
+// latest is last, under the client's lock, for reading outside until.
+func latest[T any](c *client, pick func(Topics) *T) (*T, uint64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return last(c, pick)
+}
+
+// isClosed reads why the client's socket closed, under its lock.
+func (c *client) isClosed() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.closed
+}
+
+// last is the newest copy of a topic the client holds, and the v it came
+// at. The caller holds c.mu (until's condition does); use latest otherwise.
+func last[T any](c *client, pick func(Topics) *T) (*T, uint64) {
+	for _, s := range slices.Backward(c.states) {
+		if t := pick(s.msg.Topics); t != nil {
+			return t, s.msg.V
+		}
+	}
+	return nil, 0
+}
+
+func house(t Topics) *House { return t.House }
+
+func TestSessionAndFirstState(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	s := r.session(SessionRequest{Device: "phone"})
+	if s.Session == "" || s.Screen == "" || s.Resumed || s.Boot == "" {
+		t.Fatalf("new session %+v", s)
+	}
+	again := r.session(SessionRequest{Device: "phone", Resume: s.Session})
+	if again.Session != s.Session || !again.Resumed || again.Boot != s.Boot {
+		t.Errorf("resume: %+v, want %+v resumed", again, s)
+	}
+	other := r.session(SessionRequest{Device: "phone", Resume: "nobody-has-this"})
+	if other.Session == s.Session || other.Resumed {
+		t.Errorf("an unknown session resumed: %+v", other)
+	}
+
+	c := r.dial(s.Session)
+	m := c.first()
+	if m.Type != "state" || !m.First || m.Session != s.Session || m.Screen != s.Screen || m.Epoch != 1 || m.V == 0 {
+		t.Errorf("first message %+v", m)
+	}
+	tp := m.Topics
+	if tp.Server == nil || tp.House == nil || tp.Strips == nil || tp.Dimmers == nil || tp.Looks == nil || tp.Presence == nil {
+		t.Fatalf("first message lacks a topic: %+v", tp)
+	}
+	if tp.Server.Boot != s.Boot || m.Gen != tp.Server.Gen || len(m.Changes) != 0 {
+		t.Errorf("server %+v, gen %d, changes %v", tp.Server, m.Gen, m.Changes)
+	}
+	if len(tp.Strips.Strips) != len(siteOf(t, r.a).Strips) || len(tp.Dimmers.Zones) != 2 || len(tp.Looks.Looks) == 0 {
+		t.Errorf("strips %d, zones %d, looks %d", len(tp.Strips.Strips), len(tp.Dimmers.Zones), len(tp.Looks.Looks))
+	}
+	if !slices.ContainsFunc(tp.Presence.Screens, func(x ScreenInfo) bool { return x.Screen == s.Screen && x.Label == "Phone "+s.Screen[1:] }) {
+		t.Errorf("presence %+v lacks this screen", tp.Presence)
+	}
+
+	// A reconnect: the same session, a new epoch, every topic again.
+	c.ws.CloseNow()
+	c.closeStatus()
+	c2 := r.dial(s.Session)
+	m2 := c2.first()
+	if m2.Session != s.Session || m2.Epoch != 2 || m2.Topics.House == nil || m2.Topics.Looks == nil || m2.V < m.V || len(m2.Changes) != 0 {
+		t.Errorf("reconnect: session %s epoch %d v %d (was %d), house %v", m2.Session, m2.Epoch, m2.V, m.V, m2.Topics.House != nil)
+	}
+
+	// A socket for a session nobody has is told to ask for one.
+	bad := r.dial("nobody-has-this")
+	if code, _ := bad.closeStatus(); code != CloseNoSession {
+		t.Errorf("unknown session closed with %d", code)
+	}
+}
+
+// Two screens see the same versions of the house, in order, however fast
+// the changes come.
+func TestTwoScreensSeeTheSameHouse(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	r.clear()
+	a := r.dial(r.session(SessionRequest{}).Session)
+	b := r.dial(r.session(SessionRequest{}).Session)
+	a.first()
+	b.first()
+	const n = 8
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Go(func() { r.push([]string{"shed", "yard", "porch"}[i%3], fmt.Sprintf("#%02x0000", 20*i)) })
+	}
+	wg.Wait()
+	// Wait for every look and every change: a topic is read whole, so the
+	// house can hold all the looks a message before the last of their
+	// changes is listed (decision F3b.2).
+	for _, c := range []*client{a, b} {
+		c.until(5*time.Second, "every look on, and every change listed", func() bool {
+			h, _ := last(c, house)
+			puts := 0
+			for _, s := range c.states {
+				for _, ch := range s.msg.Changes {
+					if ch.What == "put_on" {
+						puts++
+					}
+				}
+			}
+			return h != nil && len(h.Looks) == n && puts >= n
+		})
+	}
+	byV := func(c *client) map[uint64]string {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		out := map[uint64]string{}
+		var prev uint64
+		for _, s := range c.states {
+			if s.msg.V < prev {
+				t.Errorf("v went down: %d after %d", s.msg.V, prev)
+			}
+			prev = s.msg.V
+			if s.msg.Topics.House != nil {
+				raw, _ := json.Marshal(s.msg.Topics.House)
+				out[s.msg.V] = string(raw)
+			}
+		}
+		return out
+	}
+	va, vb := byV(a), byV(b)
+	shared := 0
+	for v, h := range va {
+		if hb, ok := vb[v]; ok {
+			shared++
+			if hb != h {
+				t.Errorf("v %d: the two screens hold different houses", v)
+			}
+		}
+	}
+	if shared == 0 {
+		t.Error("the screens share no version")
+	}
+	// Every change is reported once, in order, with the v that carried it.
+	for _, c := range []*client{a, b} {
+		c.mu.Lock()
+		var puts []Change
+		prev := c.states[0].msg.V
+		for _, s := range c.states[1:] {
+			for _, ch := range s.msg.Changes {
+				// A socket that was busy gets several versions in one
+				// message, with each change's own v.
+				if ch.V > s.msg.V || ch.V <= prev {
+					t.Errorf("change at v %d in message v %d after v %d", ch.V, s.msg.V, prev)
+				}
+				if ch.What == "put_on" {
+					puts = append(puts, ch)
+				}
+			}
+			prev = s.msg.V
+		}
+		c.mu.Unlock()
+		if len(puts) != n {
+			t.Errorf("%d put_on changes, want %d", len(puts), n)
+		}
+		for _, p := range puts {
+			if p.By.Kind != "api" || p.By.Label != "API" || !strings.HasPrefix(p.Text, "API put Solid on ") || len(p.IDs) != 1 {
+				t.Errorf("change %+v", p)
+			}
+		}
+	}
+}
+
+// Other hands' changes arrive within 100 ms, with who made them: the
+// control API, the command line, a WLED device (a look and a dimmer).
+func TestOtherHandsArriveQuickly(t *testing.T) {
+	r := newRig(t, rigOptions{wled: true})
+	c := r.dial(r.session(SessionRequest{}).Session)
+	c.first()
+	cases := []struct {
+		name string
+		do   func()
+		by   Source
+		what string
+	}{
+		{"control API", func() { r.push("porch", "#00ff00") }, Source{Kind: "api", Label: "API"}, "put_on"},
+		{"control API dimmer", func() {
+			r.do("PATCH", r.url+"/api/v1/brightness", map[string]any{"zones": map[string]any{"porch": 0.4}}, nil)
+		}, Source{Kind: "api", Label: "API"}, "dimmer"},
+		{"glowctl", func() {
+			if code := ctl.Main([]string{"--server", r.url, "push", "shed", "solid", "color=#0000ff"}, io.Discard, io.Discard); code != 0 {
+				t.Fatalf("glowctl push: %d", code)
+			}
+		}, Source{Kind: "cli", Label: "Command line"}, "put_on"},
+		{"glowctl dimmer", func() {
+			if code := ctl.Main([]string{"--server", r.url, "bri", "0.5"}, io.Discard, io.Discard); code != 0 {
+				t.Fatalf("glowctl bri: %d", code)
+			}
+		}, Source{Kind: "cli", Label: "Command line"}, "dimmer"},
+		{"WLED device look", func() {
+			r.do("POST", "http://"+r.wled["porch"]+"/json/state", map[string]any{"on": true, "seg": []any{map[string]any{"id": 0, "on": true, "fx": 0, "col": []any{[]int{255, 0, 0}}}}}, nil)
+		}, Source{Kind: "automation", Label: "Home Assistant"}, ""},
+		{"WLED device dimmer", func() {
+			r.do("POST", "http://"+r.wled["front"]+"/json/state", map[string]any{"bri": 77}, nil)
+		}, Source{Kind: "automation", Label: "Home Assistant"}, "dimmer"},
+	}
+	for _, tc := range cases {
+		c.mu.Lock()
+		from := len(c.states)
+		c.mu.Unlock()
+		tc.do()
+		done := time.Now()
+		var at time.Time
+		c.until(5*time.Second, tc.name+"'s change", func() bool {
+			for _, s := range c.states[from:] {
+				for _, ch := range s.msg.Changes {
+					if ch.By == tc.by && (tc.what == "" || ch.What == tc.what) {
+						at = s.at
+						return true
+					}
+				}
+			}
+			return false
+		})
+		if lag := at.Sub(done); lag > 100*time.Millisecond {
+			t.Errorf("%s: the change arrived %v after the request returned", tc.name, lag)
+		}
+	}
+	// The dimmers say who set them.
+	d, _ := latest(c, func(t Topics) *Dimmers { return t.Dimmers })
+	if d.House.By == nil || d.House.By.Kind != "cli" || d.House.Level != 0.5 {
+		t.Errorf("house dimmer %+v", d.House)
+	}
+	for _, z := range d.Zones {
+		if z.By == nil || z.At == nil {
+			t.Errorf("zone %s dimmer has no setter: %+v", z.Zone, z)
+		}
+	}
+	// Presence lists the other hands, the latest first.
+	p, _ := latest(c, func(t Topics) *Presence { return t.Presence })
+	var labels []string
+	for _, o := range p.Others {
+		labels = append(labels, o.By.Label)
+	}
+	if !slices.Equal(labels, []string{"Home Assistant", "Command line", "API"}) {
+		t.Errorf("others %v", labels)
+	}
+}
+
+// A second tab with the same session gets its own: the first answers the
+// ping.
+func TestDuplicatedTabGetsItsOwnSession(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	s := r.session(SessionRequest{Device: "phone", Name: "Kitchen tablet"})
+	a := r.dial(s.Session)
+	a.first()
+	b := r.dial(s.Session)
+	m := b.first()
+	if m.Session == s.Session || m.Screen == s.Screen || m.Session == "" || m.Epoch != 1 {
+		t.Errorf("the duplicate got session %q screen %q epoch %d", m.Session, m.Screen, m.Epoch)
+	}
+	// The first tab is still open and still its session's.
+	r.push("porch", "#ffffff")
+	a.until(5*time.Second, "the first tab to hear of the change", func() bool { return len(a.states) > 1 })
+	if err := a.isClosed(); err != nil {
+		t.Errorf("the first tab was closed: %v", err)
+	}
+	p, _ := latest(b, func(t Topics) *Presence { return t.Presence })
+	if p == nil || len(p.Screens) != 2 || p.Screens[1].Label != "Kitchen tablet" {
+		t.Errorf("presence %+v", p)
+	}
+}
+
+// A socket cut without a close (a phone off the Wi-Fi) does not answer the
+// ping, so the reconnecting screen keeps its session, with a new epoch.
+func TestCutSocketKeepsItsSession(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	s := r.session(SessionRequest{})
+	px := newProxy(t, strings.TrimPrefix(r.url, "http://"))
+	a := r.dial(s.Session, "http://"+px.addr)
+	if a.first().Epoch != 1 {
+		t.Fatal("epoch")
+	}
+	px.freeze() // nothing passes either way, and nothing is closed
+	start := time.Now()
+	b := r.dial(s.Session)
+	m := b.first()
+	if m.Session != s.Session || m.Screen != s.Screen || m.Epoch != 2 {
+		t.Errorf("reconnect: session %q (want %q), epoch %d", m.Session, s.Session, m.Epoch)
+	}
+	if d := time.Since(start); d < takeoverWait || d > 3*takeoverWait {
+		t.Errorf("took over after %v", d)
+	}
+	// The gate: a command from the cut socket's epoch is stale, and the
+	// same id under the new epoch goes through.
+	sess := r.uiOf().sessions.get(s.Session)
+	now := r.uiOf().clock.ms()
+	if _, _, refused := r.uiOf().sessions.admit(sess, 1, "c1", stampOn(sess.conn, now), now); refused == nil || refused.Code != "stale" {
+		t.Errorf("old epoch: %+v", refused)
+	}
+	if reply, _, refused := r.uiOf().sessions.admit(sess, 2, "c1", stampOn(sess.conn, now), now); reply != nil || refused != nil {
+		t.Errorf("new epoch: %s %+v", reply, refused)
+	}
+}
+
+// uiOf finds the rig's ui through its socket handler's session table.
+func (r *rig) uiOf() *ui { mountedMu.Lock(); defer mountedMu.Unlock(); return mounted[r.a] }
+
+// The server restarted: the old session is gone, and the screen is told.
+func TestNewBootMakesANewSession(t *testing.T) {
+	data := t.TempDir()
+	copyTree(t, "../../examples/fictional/data", data)
+	r := newRig(t, rigOptions{data: data})
+	s := r.session(SessionRequest{})
+	r.stop()
+	r2 := newRig(t, rigOptions{data: data})
+	s2 := r2.session(SessionRequest{Resume: s.Session})
+	if s2.Resumed || s2.Session == s.Session || s2.Boot == s.Boot {
+		t.Errorf("after a restart: %+v (was %+v)", s2, s)
+	}
+	c := r2.dial(s.Session)
+	if code, _ := c.closeStatus(); code != CloseNoSession {
+		t.Errorf("the old session's socket closed with %d", code)
+	}
+}
+
+// watchAll subscribes c to every light at fps.
+func watchAll(c *client, fps float64) WatchingMessage {
+	c.t.Helper()
+	c.mu.Lock()
+	n := len(c.watch)
+	c.mu.Unlock()
+	if err := c.send(WatchMessage{Type: "watch", Topics: allTopics, Frames: &FrameWatch{FPS: fps, Show: "house"}}); err != nil {
+		c.t.Fatal(err)
+	}
+	c.until(5*time.Second, "watching", func() bool { return len(c.watch) > n })
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.watch[n]
+}
+
+// Frames are the live map's message, for the subscribed lights, and a frame
+// the same as the last is not sent again.
+func TestFrames(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	r.clear()
+	r.push("everything", "#204060")
+	c := r.dial(r.session(SessionRequest{}).Session)
+	c.first()
+	w := watchAll(c, 20)
+	n := len(r.a.Layout.Pixels)
+	if w.Count != n || len(w.Ranges) != 1 || w.Ranges[0] != [2]int32{0, int32(n - 1)} || w.FPS != 20 || w.Show != "house" {
+		t.Fatalf("watching %+v", w)
+	}
+	// Wait for the fade in to end and the frames to settle.
+	time.Sleep(1500 * time.Millisecond)
+	c.mu.Lock()
+	settled := len(c.frames)
+	c.mu.Unlock()
+	time.Sleep(time.Second)
+	c.mu.Lock()
+	more := len(c.frames) - settled
+	fr := c.frames[len(c.frames)-1].msg
+	c.mu.Unlock()
+	if settled == 0 || more != 0 {
+		t.Errorf("%d frames, then %d more of a still house in a second", settled, more)
+	}
+	if len(fr) != frames.HeaderSize+3*n || fr[0] != frames.Version || fr[1]&frames.FlagOwn != 0 {
+		t.Errorf("frame: %d bytes, version %d, flags %d", len(fr), fr[0], fr[1])
+	}
+	if !bytes.Equal(fr[frames.HeaderSize:frames.HeaderSize+3], []byte{0x20, 0x40, 0x60}) {
+		t.Errorf("light 0 shows %x", fr[frames.HeaderSize:frames.HeaderSize+3])
+	}
+	// A change sends frames again.
+	r.push("everything", "#ff0000")
+	c.until(5*time.Second, "a red frame", func() bool {
+		f := c.frames[len(c.frames)-1].msg
+		return f[frames.HeaderSize] == 0xff && f[frames.HeaderSize+1] == 0
+	})
+	// One area, then none at 0 fps.
+	if err := c.send(WatchMessage{Type: "watch", Frames: &FrameWatch{FPS: 5, Areas: []string{"porch", "nowhere"}}}); err != nil {
+		t.Fatal(err)
+	}
+	c.until(5*time.Second, "watching porch", func() bool { return len(c.watch) == 2 })
+	c.mu.Lock()
+	w = c.watch[1]
+	c.mu.Unlock()
+	porch, _ := r.a.Layout.Area("porch")
+	if w.Count != len(porch.Pixels) || !slices.Equal(w.Unknown, []string{"nowhere"}) || w.FPS != 5 || !slices.Equal(w.Topics, allTopics) {
+		t.Errorf("watching porch %+v", w)
+	}
+	c.until(5*time.Second, "a porch frame", func() bool {
+		return len(c.frames[len(c.frames)-1].msg) == frames.HeaderSize+3*len(porch.Pixels)
+	})
+	watchAll(c, 0)
+	if r.uiOf().feed.watchers.Load() != 0 {
+		t.Error("a screen at 0 fps still counts as wanting frames")
+	}
+}
+
+// State goes ahead of frames: on a link too slow for the frames, a change
+// still arrives at once. At most one frame is ever on its way, and frames
+// that would wait are dropped.
+func TestStateAheadOfFramesOnASlowLink(t *testing.T) {
+	r := newRig(t, rigOptions{site: "fictional-large"})
+	s := r.session(SessionRequest{})
+	n := len(r.a.Layout.Pixels)
+	frameBytes := frames.HeaderSize + 3*n
+	// About two frames a second get through where twenty are asked for.
+	px := newProxy(t, strings.TrimPrefix(r.url, "http://"))
+	px.throttle(2 * frameBytes)
+	c := r.dial(s.Session, "http://"+px.addr)
+	c.first()
+	if err := c.send(WatchMessage{Type: "watch", Frames: &FrameWatch{FPS: 20, Show: "house"}}); err != nil {
+		t.Fatal(err)
+	}
+	// Something moving, so every frame is new.
+	r.do("POST", r.url+"/api/v1/layers", map[string]any{"target": "all", "effect": "chase"}, nil)
+	c.until(10*time.Second, "frames", func() bool { return len(c.frames) >= 2 })
+	// The rule: a state message or a pong waits behind at most the one
+	// frame already on its way (the client acknowledges each frame, and the
+	// hub sends state, then pongs, before its next frame). So at most one
+	// frame arrives between the change (or the ping) and its arrival; a
+	// queue of frames would put several there. That is checked by counting
+	// frames, which no scheduler can stretch. The time is checked too, with
+	// honest slack: two frame times (one on its way, one being read) and
+	// 2 s for a busy machine's scheduling and the test proxy's sleeps. A
+	// queue of frames on this link adds half a second per frame, without
+	// limit, so it still fails the count first.
+	frameTime := time.Second / 2
+	slack := 2*frameTime + 2*time.Second
+	framesNow := func() int {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return len(c.frames)
+	}
+	for i := range 5 {
+		time.Sleep(700 * time.Millisecond)
+		c.mu.Lock()
+		from := len(c.states)
+		c.mu.Unlock()
+		color := fmt.Sprintf("#%02x%02x00", 40*i, 255-40*i)
+		before := framesNow()
+		start := time.Now()
+		r.push("porch", color)
+		var at time.Time
+		var ahead int
+		c.until(10*time.Second, "the change", func() bool {
+			for _, st := range c.states[from:] {
+				if st.msg.Topics.House != nil && len(st.msg.Changes) > 0 {
+					at = st.at
+					for _, f := range c.frames {
+						if !f.at.After(st.at) {
+							ahead++
+						}
+					}
+					return true
+				}
+			}
+			return false
+		})
+		if ahead-before > 1 {
+			t.Errorf("change %d came behind %d frames; at most the one on its way", i, ahead-before)
+		}
+		if lag := at.Sub(start); lag > slack {
+			t.Errorf("change %d took %v; a frame takes %v here, and the slack is %v", i, lag, frameTime, slack)
+		}
+		// A pong too goes ahead of frames: behind at most the one on its way.
+		before = framesNow()
+		start = time.Now()
+		_ = c.send(PingMessage{Type: "ping", N: uint64(10 + i)})
+		c.pongFor(uint64(10 + i))
+		lag := time.Since(start)
+		c.mu.Lock()
+		ahead = -1
+		for k, p := range c.pongs {
+			if p.N == uint64(10+i) {
+				ahead = c.pongFrames[k]
+			}
+		}
+		c.mu.Unlock()
+		if ahead-before > 1 {
+			t.Errorf("pong %d came behind %d frames; at most the one on its way", i, ahead-before)
+		}
+		if lag > slack {
+			t.Errorf("pong %d took %v; a frame takes %v here, and the slack is %v", i, lag, frameTime, slack)
+		}
+	}
+	c.mu.Lock()
+	got := len(c.frames)
+	c.mu.Unlock()
+	if got > 20 {
+		t.Errorf("%d frames got through a link that carries two a second", got)
+	}
+}
+
+// Nothing routine is logged at error level: sockets dropped, cut, refused
+// or over the limit.
+func TestRoutineSocketsLogNoErrors(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	s := r.session(SessionRequest{})
+	a := r.dial(s.Session)
+	a.first()
+	watchAll(a, 20)
+	a.ws.CloseNow()
+	r.dial("nobody-has-this").closeStatus()
+	px := newProxy(t, strings.TrimPrefix(r.url, "http://"))
+	b := r.dial(s.Session, "http://"+px.addr)
+	b.first()
+	px.freeze()
+	d := r.dial(s.Session)
+	d.first()
+	px.close()
+	d.ws.Close(websocket.StatusNormalClosure, "")
+	d.closeStatus()
+	time.Sleep(100 * time.Millisecond)
+	var open []*client
+	for range maxScreens {
+		c := r.dial(r.session(SessionRequest{}).Session)
+		c.first()
+		open = append(open, c)
+	}
+	over := r.dial(r.session(SessionRequest{}).Session)
+	code, reason := over.closeStatus()
+	if code != CloseTooMany || reason != tooManyText {
+		t.Errorf("over the limit: %d %q", code, reason)
+	}
+	for _, c := range open {
+		c.ws.Close(websocket.StatusNormalClosure, "")
+	}
+	time.Sleep(200 * time.Millisecond)
+	for _, rec := range r.log.all() {
+		if strings.Contains(rec, "level=ERROR") || strings.Contains(rec, "level=WARN") {
+			t.Errorf("logged: %s", rec)
+		}
+	}
+}
+
+// A screen over the limit is told so and keeps its session: it gets in when
+// another screen leaves.
+func TestTooManyScreens(t *testing.T) {
+	if !strings.Contains(tooManyText, "16 screens") {
+		t.Errorf("text %q", tooManyText)
+	}
+	r := newRig(t, rigOptions{})
+	var open []*client
+	for range maxScreens {
+		c := r.dial(r.session(SessionRequest{}).Session)
+		c.first()
+		open = append(open, c)
+	}
+	s := r.session(SessionRequest{})
+	if code, _ := r.dial(s.Session).closeStatus(); code != CloseTooMany {
+		t.Fatalf("closed with %d", code)
+	}
+	open[0].ws.Close(websocket.StatusNormalClosure, "")
+	open[0].closeStatus()
+	time.Sleep(100 * time.Millisecond)
+	if m := r.dial(s.Session).first(); m.Session != s.Session || m.Epoch != 1 {
+		t.Errorf("after one left: %+v", m)
+	}
+}
+
+// A look on an id with no place in the site document still has a place:
+// named from the id or its strip, marked unlisted, with its exact lights.
+func TestLookOnAnUnlistedPlace(t *testing.T) {
+	cfg := t.TempDir()
+	copyTree(t, "../../examples/fictional/config", cfg)
+	areas, _ := os.ReadFile(filepath.Join(cfg, "areas.yaml"))
+	areas = bytes.Replace(areas, []byte("  - id: shed-north\n"), []byte("  - id: status-inop\n    include: [fence-east]\n  - id: shed-north\n"), 1)
+	if err := os.WriteFile(filepath.Join(cfg, "areas.yaml"), areas, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a := newSiteAppAt(t, cfg)
+	srv := serve(t, a, Options{})
+	_ = srv
+	u := (&rig{a: a}).uiOf()
+	site := siteOf(t, a)
+	var tower, fenceEast Strip
+	for _, st := range site.Strips {
+		switch st.ID {
+		case "tower":
+			tower = st
+		case "fence-east":
+			fenceEast = st
+		}
+	}
+	if tower.Place != "run:tower" || placeByID(site, "run:tower") != nil || placeByID(site, "status-inop") != nil {
+		t.Fatalf("the site lists them: tower %q", tower.Place)
+	}
+	put := func(targets, except []string) {
+		l := stack.Layer{Effect: "solid", Params: map[string]any{"color": "#ffffff"}}
+		l.SetPlace(targets, except)
+		if _, err := a.Stack.Push(journal.API, l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put([]string{site.Everything}, nil)
+	put([]string{"run:tower"}, nil)
+	put([]string{"status-inop", "porch"}, nil)
+	put([]string{"shed"}, []string{"run:tower"})
+	h := u.house()
+	if len(h.Looks) != 4 {
+		t.Fatalf("%d looks", len(h.Looks))
+	}
+	want := []struct {
+		targets, except []PlaceRef
+		spans           [][2]int32
+		name            string
+	}{
+		{[]PlaceRef{{"shed", "Shed", true}}, []PlaceRef{{"run:tower", "Tower", false}}, nil, "Shed, except Tower"},
+		{[]PlaceRef{{"status-inop", "Status inop", false}, {"porch", "Porch", true}}, []PlaceRef{}, nil, "Status inop and Porch"},
+		{[]PlaceRef{{"run:tower", "Tower", false}}, []PlaceRef{}, [][2]int32{{tower.First, tower.Last}}, "Tower"},
+		// The whole house reads as the site document names it.
+		{[]PlaceRef{{site.Everything, "Everything", true}}, []PlaceRef{}, nil, "Everything"},
+	}
+	for i, w := range want {
+		p := h.Looks[i].Place
+		if !slices.Equal(p.Targets, w.targets) || !slices.Equal(p.Except, w.except) {
+			t.Errorf("look %d: %+v less %+v", i, p.Targets, p.Except)
+		}
+		if w.spans != nil && !slices.Equal(p.Spans, w.spans) {
+			t.Errorf("look %d: spans %v, want %v", i, p.Spans, w.spans)
+		}
+		lights := 0
+		for _, sp := range p.Spans {
+			lights += int(sp[1]-sp[0]) + 1
+		}
+		if lights != p.Lights || lights == 0 || p.Name != w.name {
+			t.Errorf("look %d: %d lights in spans, %d said, name %q (want %q)", i, lights, p.Lights, p.Name, w.name)
+		}
+	}
+	// The bookkeeping area's lights are fence-east's, with the porch's.
+	porch := placeByID(site, "porch")
+	if got := h.Looks[1].Place.Lights; got != fenceEast.Lights+porch.Lights {
+		t.Errorf("status-inop and porch: %d lights, want %d", got, fenceEast.Lights+porch.Lights)
+	}
+	shed := placeByID(site, "shed")
+	if got := h.Looks[0].Place.Lights; got != shed.Lights-tower.Lights {
+		t.Errorf("shed less tower: %d lights", got)
+	}
+}
+
+// An undo that only reorders makes a reinstate event with nothing in it; the
+// house still changes, so v goes up.
+func TestReorderOnlyUndoRaisesV(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	r.clear()
+	r.push("porch", "#ff0000")
+	r.push("shed", "#00ff00")
+	c := r.dial(r.session(SessionRequest{}).Session)
+	first := c.first()
+	var evs []stack.Event
+	var mu sync.Mutex
+	r.a.Stack.OnEvent(func(e stack.Event) { mu.Lock(); evs = append(evs, e); mu.Unlock() })
+	ls := r.a.Stack.List() // top first; Reinstate takes bottom first, so this swaps them
+	r.a.Stack.Reinstate(journal.API, ls)
+	c.until(5*time.Second, "the reordered house", func() bool {
+		h, v := last(c, house)
+		return v > first.V && len(h.Looks) == 2 && h.Looks[0].ID == ls[1].ID
+	})
+	mu.Lock()
+	defer mu.Unlock()
+	if len(evs) != 1 || evs[0].What != journal.Reinstate || len(evs[0].Layers)+len(evs[0].Off) != 0 {
+		t.Errorf("events %+v", evs)
+	}
+}
+
+// A dimmer nobody set here, or whose setter was lost, says so: by null.
+func TestDimmerSetterUnknown(t *testing.T) {
+	data := t.TempDir()
+	copyTree(t, "../../examples/fictional/data", data)
+	// brightness.json moved on without dimmers.json, as after a hard stop.
+	os.WriteFile(filepath.Join(data, "brightness.json"), []byte(`{"schema":1,"master":0.8,"zones":{"porch":0.3}}`), 0o644)
+	os.WriteFile(filepath.Join(data, "dimmers.json"), []byte(`{"schema":1,"master":{"by":{"kind":"cli","label":"Command line"},"at":"2026-01-01T00:00:00Z","level":0.5}}`), 0o644)
+	r := newRig(t, rigOptions{data: data})
+	m := r.dial(r.session(SessionRequest{}).Session).first()
+	d := m.Topics.Dimmers
+	if d.House.Level != 0.8 || d.House.By != nil || d.House.At != nil {
+		t.Errorf("house %+v", d.House)
+	}
+	for _, z := range d.Zones {
+		if z.By != nil || z.At != nil {
+			t.Errorf("zone %+v", z)
+		}
+		if z.Zone == "porch" && z.Level != 0.3 {
+			t.Errorf("porch %v", z.Level)
+		}
+	}
+}
+
+// The first state is read from the stack, whatever happened at start.
+func TestFirstStateIsTheStack(t *testing.T) {
+	data := t.TempDir()
+	copyTree(t, "../../examples/fictional/data", data)
+	r := newRig(t, rigOptions{data: data})
+	r.clear()
+	r.push("porch", "#ff0000")
+	ctx := r.do("POST", r.url+"/api/v1/layers", map[string]any{"target": "shed", "effect": "solid", "params": map[string]any{"color": "#00ff00"}, "lifetime": map[string]any{"for": "50ms"}}, nil)
+	_ = ctx
+	r.stop()
+	time.Sleep(100 * time.Millisecond)
+	r2 := newRig(t, rigOptions{data: data}) // drops the expired look at start
+	m := r2.dial(r2.session(SessionRequest{}).Session).first()
+	var ids []string
+	for _, l := range m.Topics.House.Looks {
+		ids = append(ids, l.ID)
+	}
+	var want []string
+	for _, l := range r2.a.Stack.List() {
+		want = append(want, l.ID)
+	}
+	if !slices.Equal(ids, want) || len(ids) != 1 {
+		t.Errorf("first house %v, stack %v", ids, want)
+	}
+	if l := m.Topics.House.Looks[0]; l.ChangedBy == nil || l.ChangedBy.Kind != "api" || l.Place.Name != "Porch" || l.Pattern != "solid" || l.Brightness != 1 {
+		t.Errorf("look %+v", l)
+	}
+}
+
+// proxy is a TCP proxy that can stop passing bytes without closing, or
+// pass them slowly one way (server to client).
+type proxy struct {
+	t      *testing.T
+	addr   string
+	ln     net.Listener
+	frozen atomic.Bool
+	rate   atomic.Int64 // bytes a second from the server, 0 for no limit
+	mu     sync.Mutex
+	conns  []net.Conn
+}
+
+func newProxy(t *testing.T, target string) *proxy {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &proxy{t: t, addr: ln.Addr().String(), ln: ln}
+	t.Cleanup(p.close)
+	go func() {
+		for {
+			in, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			out, err := net.Dial("tcp", target)
+			if err != nil {
+				in.Close()
+				continue
+			}
+			p.mu.Lock()
+			p.conns = append(p.conns, in, out)
+			p.mu.Unlock()
+			go p.pipe(out, in, false)
+			go p.pipe(in, out, true)
+		}
+	}()
+	return p
+}
+
+func (p *proxy) pipe(dst, src net.Conn, slow bool) {
+	buf := make([]byte, 4096)
+	for {
+		n, err := src.Read(buf)
+		if err != nil {
+			dst.Close()
+			return
+		}
+		for p.frozen.Load() {
+			time.Sleep(10 * time.Millisecond)
+		}
+		if r := p.rate.Load(); slow && r > 0 {
+			time.Sleep(time.Duration(float64(time.Second) * float64(n) / float64(r)))
+		}
+		if _, err := dst.Write(buf[:n]); err != nil {
+			src.Close()
+			return
+		}
+	}
+}
+
+func (p *proxy) freeze()          { p.frozen.Store(true) }
+func (p *proxy) throttle(bps int) { p.rate.Store(int64(bps)) }
+func (p *proxy) close() {
+	p.ln.Close()
+	p.frozen.Store(false)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, c := range p.conns {
+		c.Close()
+	}
+}
+
+// The hub answers a ping with a pong: the newest ping only, with its own
+// clock, after the first state.
+func TestPingPong(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	c := r.dial(r.session(SessionRequest{}).Session)
+	c.first()
+	before := r.uiOf().clock.ms()
+	if err := c.send(PingMessage{Type: "ping", N: 1}); err != nil {
+		t.Fatal(err)
+	}
+	p := c.pongFor(1)
+	if p.At < before || p.At > r.uiOf().clock.ms() {
+		t.Errorf("pong at %d, the hub's clock between %d and %d", p.At, before, r.uiOf().clock.ms())
+	}
+	c.mu.Lock()
+	gotState := len(c.states) > 0
+	c.mu.Unlock()
+	if !gotState {
+		t.Error("a pong before the first state")
+	}
+	// Several pings at once: the newest is answered.
+	for _, n := range []uint64{5, 3, 4} {
+		_ = c.send(PingMessage{Type: "ping", N: n})
+	}
+	if p := c.pongFor(5); p.N != 5 {
+		t.Errorf("pong %+v", p)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, p := range c.pongs {
+		if p.N == 3 || p.N == 4 {
+			t.Errorf("an older ping answered after a newer: %+v", p)
+		}
+	}
+}
+
+// A duplicated tab retrying over the limit is refused before it is made a
+// session, so it evicts nobody's session (a sleeping phone's).
+func TestDuplicateOverTheLimitEvictsNobody(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	idle := r.session(SessionRequest{Device: "phone"})
+	var open []*client
+	for range maxScreens {
+		c := r.dial(r.session(SessionRequest{}).Session)
+		c.first()
+		open = append(open, c)
+	}
+	live := open[0].first().Session
+	before := len(r.uiOf().sessions.byID)
+	for range maxSessions + 10 {
+		// Refused (4429) when the live socket answers the ping, as it
+		// does on an idle machine. On a busy one it may miss the second
+		// it has, and then the newcomer takes that session over, as the
+		// contract says. Neither makes a session, so neither evicts one.
+		c := r.dial(live)
+		c.until(15*time.Second, "a refusal or a takeover", func() bool { return c.closed != nil || len(c.states) > 0 })
+		c.mu.Lock()
+		closed, took := c.closed, len(c.states) > 0
+		c.mu.Unlock()
+		if took {
+			if m := c.first(); m.Session != live {
+				t.Fatalf("a newcomer over the limit was given a session of its own: %+v", m)
+			}
+			continue
+		}
+		var ce websocket.CloseError
+		if !errorsAs(closed, &ce) || ce.Code != CloseTooMany {
+			t.Fatalf("closed with %v", closed)
+		}
+	}
+	if n := len(r.uiOf().sessions.byID); n != before {
+		t.Errorf("%d sessions, was %d", n, before)
+	}
+	if s := r.session(SessionRequest{Device: "phone", Resume: idle.Session}); !s.Resumed {
+		t.Error("the idle session was evicted")
+	}
+}
+
+// A live tab on a slow link answers the ping once its frame is through:
+// the duplicate gets its own session, and the live tab keeps its own.
+func TestLiveTabOnASlowLinkKeepsItsSession(t *testing.T) {
+	r := newRig(t, rigOptions{site: "fictional-large"})
+	r.do("POST", r.url+"/api/v1/layers", map[string]any{"target": "all", "effect": "chase"}, nil)
+	s := r.session(SessionRequest{})
+	px := newProxy(t, strings.TrimPrefix(r.url, "http://"))
+	px.throttle(60_000) // a whole-house frame (83 kB) takes 1.4 s, longer than the ping's second
+	a := r.dial(s.Session, "http://"+px.addr)
+	a.first()
+	if err := a.send(WatchMessage{Type: "watch", Frames: &FrameWatch{FPS: 20, Show: "house"}}); err != nil {
+		t.Fatal(err)
+	}
+	a.until(10*time.Second, "frames", func() bool { return len(a.frames) >= 2 })
+	for i := range 3 {
+		b := r.dial(s.Session)
+		m := b.first()
+		if m.Session == s.Session {
+			t.Fatalf("try %d: the duplicate took the live tab's session", i)
+		}
+		b.ws.Close(websocket.StatusNormalClosure, "")
+	}
+	a.mu.Lock()
+	closed := a.closed
+	a.mu.Unlock()
+	if closed != nil {
+		t.Errorf("the live tab was closed: %v", closed)
+	}
+}
+
+// An unnamed screen takes the lowest number free among its kind.
+func TestScreenNumbersAreReused(t *testing.T) {
+	tb := newSessions(time.Now)
+	p1, p2 := tb.create("phone", ""), tb.create("phone", "")
+	d1 := tb.create("desktop", "")
+	named := tb.create("phone", "Hall phone")
+	if p1.label != "Phone 1" || p2.label != "Phone 2" || d1.label != "Desktop 1" || named.label != "Hall phone" {
+		t.Fatalf("%q %q %q %q", p1.label, p2.label, d1.label, named.label)
+	}
+	tb.forget(p1)
+	if p3 := tb.create("phone", ""); p3.label != "Phone 1" || p3.screen == p1.screen {
+		t.Errorf("after one went: %q, screen %s (the gone one's was %s)", p3.label, p3.screen, p1.screen)
+	}
+	if p4 := tb.create("phone", ""); p4.label != "Phone 3" {
+		t.Errorf("next: %q", p4.label)
+	}
+}
+
+// Every text message carries the server's clock, and a heartbeat comes
+// POST /do/check is the gate and nothing else: a fresh stamp under the
+// socket's epoch passes; an old epoch, a stale view, a time the server has
+// not reached, or an unknown session is refused; nothing is changed.
+func TestCheckEndpoint(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	s := r.session(SessionRequest{})
+	c := r.dial(s.Session)
+	m := c.first()
+	_ = c.send(PingMessage{Type: "ping", N: 1})
+	p := c.pongFor(1)
+	version := r.a.Stack.Version()
+	post := func(req CheckRequest) (int, ErrorReply) {
+		var rep ErrorReply
+		code := r.do("POST", r.url+APIPath+"do/check", req, &rep)
+		return code, rep
+	}
+	if code, rep := post(CheckRequest{Session: s.Session, Epoch: m.Epoch, Fresh: Freshness{N: 1, At: p.At, Ago: 50}}); code != 200 {
+		t.Errorf("fresh: %d %+v", code, rep)
+	}
+	for _, bad := range []struct {
+		name string
+		req  CheckRequest
+		code int
+		err  string
+	}{
+		{"old epoch", CheckRequest{Session: s.Session, Epoch: m.Epoch + 1, Fresh: Freshness{N: 1, At: p.At, Ago: 50}}, 409, "stale"},
+		{"its ping sent 3 s before the press", CheckRequest{Session: s.Session, Epoch: m.Epoch, Fresh: Freshness{N: 1, At: p.At, Ago: 3000}}, 409, "stale"},
+		{"a time not reached", CheckRequest{Session: s.Session, Epoch: m.Epoch, Fresh: Freshness{N: 1, At: p.At + 60_000, Ago: 0}}, 409, "stale"},
+		{"no stamp", CheckRequest{Session: s.Session, Epoch: m.Epoch}, 409, "stale"},
+		{"unknown session", CheckRequest{Session: "nobody", Epoch: 1, Fresh: Freshness{N: 1, At: p.At, Ago: 1}}, 404, "no_session"},
+	} {
+		if code, rep := post(bad.req); code != bad.code || rep.Error.Code != bad.err {
+			t.Errorf("%s: %d %+v", bad.name, code, rep)
+		}
+	}
+	if r.a.Stack.Version() != version {
+		t.Error("the check changed the stack")
+	}
+}

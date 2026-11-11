@@ -212,6 +212,13 @@ var halfFilled = []any{
 		CommonSettings: []uiapi.Setting{{}}, Palettes: []uiapi.Palette{{Stops: []uiapi.Stop{{}}}}, Cameras: []uiapi.Camera{{}},
 		Scene: uiapi.Scene{Layers: []uiapi.SceneLayer{{}}, Plans: []uiapi.Plan{{}}},
 	},
+	uiapi.StateMessage{Changes: []uiapi.Change{{}}, Topics: uiapi.Topics{
+		Server: &uiapi.ServerInfo{}, House: &uiapi.House{Looks: []uiapi.HouseLook{{ChangedBy: &uiapi.Source{},
+			Place: uiapi.Where{Targets: []uiapi.PlaceRef{{}}, Except: []uiapi.PlaceRef{{}}}}}},
+		Strips: &uiapi.Strips{Strips: []uiapi.StripState{{}}}, Dimmers: &uiapi.Dimmers{Zones: []uiapi.ZoneDimmer{{}}},
+		Looks: &uiapi.Library{Looks: []uiapi.LibraryLook{{}}}, Presence: &uiapi.Presence{Screens: []uiapi.ScreenInfo{{}}, Others: []uiapi.Active{{}}},
+	}},
+	uiapi.WatchMessage{Frames: &uiapi.FrameWatch{}},
 }
 
 // TestNullsMatchTheEncoder marshals the zero value of every wire type (and
