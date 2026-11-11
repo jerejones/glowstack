@@ -91,6 +91,11 @@ func Derive(l Look) Description {
 	}
 	d.Tags = append(d.Tags, colorTags(m.colors, m.palette)...)
 	d.Tags = append(d.Tags, holidays(l.Name)...)
+	if len(d.Tags) == 0 {
+		// Every look has a mood: one moving at a middling speed with no
+		// color to speak of reads as lively.
+		d.Tags = append(d.Tags, map[bool]string{true: "Lively", false: "Calm"}[m.moves])
+	}
 	return d
 }
 

@@ -75,6 +75,13 @@ func (u *ui) serverInfo() ServerInfo {
 
 // house is the looks on the house, top first.
 func (u *ui) house() House {
+	h, _ := u.houseDetail()
+	return h
+}
+
+// houseDetail is the house topic, and for each look (in its order) what
+// the light path reads of it.
+func (u *ui) houseDetail() (House, []lookPath) {
 	v := u.app.Current()
 	site := u.gens.get(u.app).site
 	listed := map[string]bool{}
@@ -151,6 +158,7 @@ func (u *ui) house() House {
 	g := u.gens.get(u.app)
 	cov := g.lights.cover(cover)
 	path := u.pathNow(g)
+	paths := make([]lookPath, len(h.Looks))
 	for i := range h.Looks {
 		hl, c := &h.Looks[i], cov[i]
 		hl.Showing = showing(len(cover[i].lights), c.covered)
@@ -161,10 +169,11 @@ func (u *ui) house() House {
 			by = append(by, cover[j].name)
 		}
 		hl.Cells, hl.Covered = c.cells, c.shades
-		hl.NotShowing = path.notShowing(lookPath{id: hl.ID, name: hl.Name, place: hl.Place.Name, lights: cover[i].lights,
-			coveredAt: c.coveredAt, hiddenBy: by, brightness: hl.Brightness, strength: hl.SeeThrough.Amount})
+		paths[i] = lookPath{id: hl.ID, name: hl.Name, place: hl.Place.Name, lights: cover[i].lights,
+			coveredAt: c.coveredAt, hiddenBy: by, brightness: hl.Brightness, strength: hl.SeeThrough.Amount}
+		hl.NotShowing = path.notShowing(paths[i])
 	}
-	return h
+	return h, paths
 }
 
 // describedAs are the descriptions given for a look, most binding first:

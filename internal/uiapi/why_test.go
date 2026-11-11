@@ -1,0 +1,256 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package uiapi
+
+import (
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/jerejones/glowstack/internal/journal"
+	"github.com/jerejones/glowstack/internal/stack"
+)
+
+// whyOf asks the running program why a look (or a strip) is dark.
+func (r *rig) whyOf(query string) Why {
+	r.t.Helper()
+	var w Why
+	if code := r.do("GET", r.url+APIPath+"why?"+query, nil, &w); code != http.StatusOK {
+		r.t.Fatalf("why?%s: %d", query, code)
+	}
+	if len(w.Steps) != 6 {
+		r.t.Fatalf("why?%s: %d steps", query, len(w.Steps))
+	}
+	for i, s := range w.Steps {
+		if want := []string{"look", "dimmers", "power", "controllers", "strips", "house"}[i]; s.Step != want {
+			r.t.Errorf("step %d is %s, want %s", i, s.Step, want)
+		}
+		checkFix(r.t, s)
+	}
+	return w
+}
+
+// checkFix fails a fix that would be a power command: a fix is a
+// dimmer.raise or words.
+func checkFix(t *testing.T, s WhyStep) {
+	t.Helper()
+	if s.Fix == nil {
+		if s.Status == "blocking" && s.Step != "house" {
+			t.Errorf("%s blocks with no fix", s.Step)
+		}
+		return
+	}
+	if s.Fix.Command != "" && s.Fix.Command != "dimmer.raise" {
+		t.Errorf("%s: fix %q", s.Step, s.Fix.Command)
+	}
+	if low := strings.ToLower(s.Fix.Text); strings.Contains(low, "power off") || strings.Contains(low, "switch off") || strings.Contains(low, "turn off") {
+		t.Errorf("%s: fix %q", s.Step, s.Fix.Text)
+	}
+}
+
+// first is the first blocking step's step and cause.
+func (w Why) first() (string, string) {
+	if w.First < 0 {
+		return "", ""
+	}
+	return w.Steps[w.First].Step, w.Steps[w.First].Cause
+}
+
+func TestWhyEachCauseAlone(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	sc := r.screen("Hall phone")
+
+	// Nothing stops it.
+	lit := r.pushLook("porch", "solid", map[string]any{"color": "#ff0000"})
+	w := r.whyOf("look=" + lit)
+	if w.First != -1 || w.Lit != w.Lights || w.Lights == 0 || len(w.DarkStrips) != 0 {
+		t.Errorf("a lit look: first %d, %d of %d lit, dark %v", w.First, w.Lit, w.Lights, w.DarkStrips)
+	}
+	for _, s := range w.Steps {
+		if s.Status != "fine" {
+			t.Errorf("a lit look: %s is %s: %s", s.Step, s.Status, s.Text)
+		}
+	}
+	if r.houseLook(lit).NotShowing != nil {
+		t.Error("a lit look has an amber line")
+	}
+
+	// A zone at 0%: the fix raises it, and says what else it lights.
+	sc.do("dimmer.set", "d1", map[string]any{"zone": "porch", "level": 0}).must(t)
+	w = r.whyOf("look=" + lit)
+	if step, cause := w.first(); step != "dimmers" || cause != "zone_dimmer" || w.Lit != 0 {
+		t.Errorf("a zone at 0%%: %s %s, %d lit", step, cause, w.Lit)
+	}
+	d := w.Steps[1]
+	if d.Title != "Dimmers: Porch is at 0%" || d.Fix == nil || d.Fix.Command != "dimmer.raise" || d.Fix.Look != lit || d.Fix.Text != "Turn Porch up to 100%" {
+		t.Errorf("the dimmer step: %+v %+v", d, d.Fix)
+	}
+	if !slices.Equal(w.DarkStrips, []string{"porch"}) {
+		t.Errorf("dark strips %v", w.DarkStrips)
+	}
+	if ns := r.houseLook(lit).NotShowing; ns == nil || ns.Step != "dimmers" || ns.Text != "Porch is at 0%" {
+		t.Errorf("amber line %+v", ns)
+	}
+	// Pressing the fix lights it.
+	sc.do(d.Fix.Command, "d2", map[string]any{"look": d.Fix.Look}).must(t)
+	if w := r.whyOf("look=" + lit); w.First != -1 {
+		t.Errorf("after the fix: first %d", w.First)
+	}
+
+	// The whole house at 0%.
+	sc.do("dimmer.set", "d3", map[string]any{"zone": "", "level": 0}).must(t)
+	w = r.whyOf("look=" + lit)
+	if step, cause := w.first(); step != "dimmers" || cause != "house_dimmer" || w.Steps[1].Title != "Dimmers: the whole house is at 0%" {
+		t.Errorf("the house at 0%%: %s %s %q", step, cause, w.Steps[1].Title)
+	}
+	if ns := r.houseLook(lit).NotShowing; ns == nil || ns.Text != "the whole house is at 0%" {
+		t.Errorf("amber line %+v", ns)
+	}
+	sc.do("dimmer.set", "d4", map[string]any{"zone": "", "level": 1}).must(t)
+
+	// The look's own brightness at 0.
+	off := r.pushLook("yard", "solid", map[string]any{"color": "#ff0000", "brightness": 0})
+	w = r.whyOf("look=" + off)
+	if step, cause := w.first(); step != "look" || cause != "no_light" || w.Steps[0].Fix == nil {
+		t.Errorf("brightness 0: %s %s", step, cause)
+	}
+	if ns := r.houseLook(off).NotShowing; ns == nil || ns.Cause != "no_light" {
+		t.Errorf("amber line %+v", ns)
+	}
+
+	// Fully covered.
+	under := r.pushLook("porch", "solid", map[string]any{"color": "#00ff00"})
+	r.pushLook("porch", "solid", map[string]any{"color": "#0000ff"})
+	w = r.whyOf("look=" + under)
+	if step, cause := w.first(); step != "look" || cause != "covered" || !strings.HasPrefix(w.Steps[0].Title, "The look: hidden under") {
+		t.Errorf("covered: %s %s %q", step, cause, w.Steps[0].Title)
+	}
+
+	// No look covers a strip.
+	r.clear()
+	w = r.whyOf("strip=fence-east")
+	if step, cause := w.first(); step != "look" || cause != "no_look" || w.Steps[0].Title != "No look covers this" || w.Kind != "strip" {
+		t.Errorf("an empty strip: %s %s %+v", step, cause, w.Steps[0])
+	}
+	// … and one that a look covers, under a zone at 0%: the fix raises it
+	// for that look.
+	yard := r.pushLook("yard", "solid", map[string]any{"color": "#ff0000"})
+	sc.do("dimmer.set", "d5", map[string]any{"zone": "front", "level": 0}).must(t)
+	w = r.whyOf("strip=fence-east")
+	if step, _ := w.first(); step != "dimmers" || w.Steps[1].Fix.Look != yard {
+		t.Errorf("a strip under a zone at 0%%: %s %+v", step, w.Steps[1].Fix)
+	}
+}
+
+// Causes the example sites cannot show running in practice (a controller
+// not answering, nothing sent to it, a strip not wired) are checked on the
+// light path's reading of the house, one at a time and together.
+func TestWhyControllersAndStrips(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	u := r.uiOf()
+	g := u.gens.get(r.a)
+	id := r.pushLook("yard", "solid", map[string]any{"color": "#ff0000"})
+	_, paths := u.houseDetail()
+	lp := paths[0]
+	if lp.id != id {
+		t.Fatal("the look is not first")
+	}
+	west := slices.IndexFunc(g.site.Strips, func(s Strip) bool { return s.ID == "fence-west" })
+	no, yes := false, true
+	path := func(change func(h *pathHouse)) (pathResult, []WhyStep) {
+		h := u.pathNow(g)
+		site := *g.site
+		site.Strips = slices.Clone(g.site.Strips)
+		h.site = &site
+		change(h)
+		res := h.walk(lp.input())
+		steps := h.steps(res, len(lp.lights), WhyStep{Step: "look", Status: "fine"}, lp.id, lp.name, 1, lp.lights)
+		for _, s := range steps {
+			checkFix(t, s)
+		}
+		return res, steps
+	}
+	firstOf := func(steps []WhyStep) string {
+		if i := firstBlocking(steps); i >= 0 {
+			return steps[i].Step + "/" + steps[i].Cause
+		}
+		return ""
+	}
+	_, steps := path(func(h *pathHouse) { h.strips[west].Answers = &no })
+	if got := firstOf(steps); got != "controllers/not_answering" || !strings.Contains(steps[3].Title, "isn't answering") {
+		t.Errorf("not answering: %s %q", got, steps[3].Title)
+	}
+	_, steps = path(func(h *pathHouse) { h.practice = false; h.strips[west].Answers = &yes; h.strips[west].Sending = false })
+	if got := firstOf(steps); got != "controllers/not_sent" {
+		t.Errorf("not sent: %s", got)
+	}
+	_, steps = path(func(h *pathHouse) { h.site.Strips[west].Condition = ConditionNotWired })
+	if got := firstOf(steps); got != "strips/not_wired" || steps[4].Title != "Strips: "+g.site.Strips[west].Name+" isn't wired yet" {
+		t.Errorf("not wired: %s %q", got, steps[4].Title)
+	}
+	_, steps = path(func(h *pathHouse) { h.scale = map[string]float64{g.site.Controllers[g.site.Strips[west].Controller].ID: 0} })
+	if got := firstOf(steps); got != "power/power" {
+		t.Errorf("the power limit at 0: %s", got)
+	}
+	// Together: the first in the path's order is reported, and the steps
+	// below it are still checked.
+	res, steps := path(func(h *pathHouse) {
+		h.master = 0
+		h.site.Strips[west].Condition = ConditionRepair
+		h.strips[west].Answers = &no
+	})
+	if got := firstOf(steps); got != "dimmers/house_dimmer" || steps[3].Status != "blocking" || steps[4].Status != "blocking" || steps[4].Cause != "repair" {
+		t.Errorf("together: %s; %s %s", got, steps[3].Status, steps[4].Status)
+	}
+	if res.lit != 0 || steps[5].Status != "blocking" {
+		t.Errorf("together: %d lit, house %s", res.lit, steps[5].Status)
+	}
+	// Only part of it dark: the house says how much, and it is not a
+	// look that shows nothing.
+	res, steps = path(func(h *pathHouse) { h.site.Strips[west].Condition = ConditionReplace })
+	if res.lit == 0 || res.lit == len(lp.lights) || steps[5].Status != "blocking" || !strings.Contains(steps[5].Text, "of") {
+		t.Errorf("part dark: %d of %d lit; %q", res.lit, len(lp.lights), steps[5].Text)
+	}
+}
+
+// A look on strips that are not wired yet, on the large site: its amber
+// line says so.
+func TestNotWiredOnTheLargeSite(t *testing.T) {
+	a := newSiteApp(t, "fictional-large")
+	u := mountedUI(t, a)
+	site := siteOf(t, a)
+	i := slices.IndexFunc(site.Strips, func(s Strip) bool { return s.Condition == ConditionNotWired })
+	if i < 0 {
+		t.Fatal("the large site has no strip that is not wired")
+	}
+	if _, err := a.Stack.Push(journal.API, stack.Layer{Target: site.Strips[i].Place, Effect: "solid", Params: map[string]any{"color": "#ff0000"}}); err != nil {
+		t.Fatal(err)
+	}
+	h := u.house()
+	ns := h.Looks[0].NotShowing
+	if ns == nil || ns.Step != "strips" || ns.Cause != "not_wired" || ns.Text != site.Strips[i].Name+" isn't wired yet" {
+		t.Errorf("amber line %+v", ns)
+	}
+}
+
+func TestWhyRequests(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	for _, c := range []struct {
+		q    string
+		code int
+	}{
+		{"", http.StatusBadRequest},
+		{"look=1&strip=porch", http.StatusBadRequest},
+		{"look=999", http.StatusNotFound},
+		{"strip=nowhere", http.StatusNotFound},
+		{"strip=run:porch", http.StatusOK},
+		{"strip=porch&gen=999", http.StatusConflict},
+	} {
+		if code := r.do("GET", r.url+APIPath+"why?"+c.q, nil, nil); code != c.code {
+			t.Errorf("why?%s: %d, want %d", c.q, code, c.code)
+		}
+	}
+}
