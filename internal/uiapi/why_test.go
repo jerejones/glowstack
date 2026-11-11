@@ -191,7 +191,9 @@ func TestWhyControllersAndStrips(t *testing.T) {
 	if got := firstOf(steps); got != "strips/not_wired" || steps[4].Title != "Strips: "+g.site.Strips[west].Name+" isn't wired yet" {
 		t.Errorf("not wired: %s %q", got, steps[4].Title)
 	}
-	_, steps = path(func(h *pathHouse) { h.scale = map[string]float64{g.site.Controllers[g.site.Strips[west].Controller].ID: 0} })
+	_, steps = path(func(h *pathHouse) {
+		h.scale = map[string]float64{g.site.Controllers[g.site.Strips[west].Controller].ID: 0}
+	})
 	if got := firstOf(steps); got != "power/power" {
 		t.Errorf("the power limit at 0: %s", got)
 	}
