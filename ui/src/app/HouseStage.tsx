@@ -160,6 +160,10 @@ export function HouseStage({ shell }: { shell: Shell }) {
   const [renderer, setRenderer] = useState<Renderer>({ kind: 'pending' });
   const [view, setView] = useState<View<Site>>({ kind: 'loading' });
   const viewRef = useRef(view);
+  // What is on screen: the view once React has shown it and the renderer
+  // has been sized and asked to draw it. The diagnostics read this, so a
+  // test never samples a decision that is not drawn yet.
+  const onScreen = useRef<View<Site>>(view);
   // The one place the loading path changes what is shown (app/loads.ts):
   // every outcome of every load comes here with its token, and only the
   // newest load's are taken. Putting a loaded site into the renderer is
@@ -206,10 +210,10 @@ export function HouseStage({ shell }: { shell: Shell }) {
     let probe: number | null = null;
     setHouseDiag({
       get state() {
-        return viewRef.current.kind;
+        return onScreen.current.kind;
       },
       get why() {
-        const v = viewRef.current;
+        const v = onScreen.current;
         return v.kind === 'fallback' ? WHY[v.why] : null;
       },
       stats: () => house?.stats() ?? null,
@@ -327,12 +331,16 @@ export function HouseStage({ shell }: { shell: Shell }) {
   // the newest frame, at once.
   useEffect(() => {
     const h = houseRef.current;
-    if (!h || view.kind !== 'drawn' || view.frames === null) return;
+    if (!h || view.kind !== 'drawn' || view.frames === null) {
+      onScreen.current = view;
+      return;
+    }
     // The canvas may only now be on screen (it was hidden under the list): size it to what it is shown at.
     h.resize();
     h.setStrips(store.getSnapshot().topics.strips?.strips ?? null);
     const last = feed.last();
     if (last && accepts(view, last.watching.gen) && linkRef.current === 'live') h.setFrame(last.frame.rgb, last.watching.ranges ?? []);
+    onScreen.current = view;
   }, [view]);
 
   useEffect(() => {
