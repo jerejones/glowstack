@@ -139,7 +139,10 @@ test('E7: a look comes off from its card\'s menu, and by a swipe; Undo puts it b
 test('E4: the dimmers sheet sets a zone; a WLED device\'s change pulses the right card and row once, and waits while a thumb is down', { skip }, async () => {
   const { ctx, page } = await phone();
   try {
+    // The house drawn first: its key line can grow as it draws, moving what is under it.
+    await page.waitForFunction(() => window.glowstack?.house()?.state === 'drawn', null, { timeout: 30_000 });
     await page.getByRole('button', { name: /^Dimmers/ }).click();
+    await page.waitForURL(/\/dimmers$/);
     const porch = page.getByRole('slider', { name: 'Porch dimmer' });
     await porch.waitFor();
     await drag(page, porch, 0.5);
