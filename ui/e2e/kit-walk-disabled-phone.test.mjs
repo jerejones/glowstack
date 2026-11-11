@@ -41,7 +41,7 @@ test('a disabled control reports nothing, ever (touch and keys, 390 px): every g
     const onPage = await parts(page, 'main');
     // a press begun on a part at its own limit, which a sibling then clears (M13)
     let walked = await walkLimits(page, kit, finger, onPage, problems);
-    assert.ok(walked >= 2, `pressed ${walked} parts at their limits`);
+    const limits = walked;
     walked += await walkDisabled(page, server, kit, finger, onPage, problems, full, null);
     let fallbacks = 0;
     let next = onPage.length;
@@ -60,10 +60,12 @@ test('a disabled control reports nothing, ever (touch and keys, 390 px): every g
       walked += n + (await walkDisabled(page, server, kit, finger, opened, problems, full, again));
       await close();
     }
+    // what went wrong first: an editor that applied ends its walk early, which the counts below would report instead
+    assert.deepEqual(problems, []);
     assert.ok(walked > 60, `walked ${walked} gestures`);
     assert.ok(states >= 3, `in the page and ${states} opened states`);
     assert.ok(fallbacks >= 6, `${fallbacks} delayed clicks, in both editors`);
-    assert.deepEqual(problems, []);
+    assert.ok(limits >= 2, `pressed ${limits} parts at their limits`);
   } finally {
     await ctx.close();
   }
