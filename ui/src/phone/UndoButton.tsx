@@ -7,7 +7,7 @@
 // and is busy until its answer is settled. Loaded only when there is
 // something to undo (phone/Tonight.tsx).
 
-import { Suspense, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { later } from './later.ts';
 import { act, useUndo } from '../api/client.ts';
 import { Button } from '../kit/Button.tsx';
@@ -28,13 +28,23 @@ const ConfirmDialog = later(() => import('../kit/Overlays.tsx').then((m) => m.Co
  * confirmation names the same step.
  */
 /** `short`: the one word "Undo", what it takes back said to assistive technology (Eyes up); `className` is the button's. */
-export function UndoButton({ short = false, className }: { short?: boolean; className?: string | undefined } = {}) {
+/**
+ * `onAsking` is told when its question opens and closes, so the screen can
+ * stop taking gestures meanwhile (Eyes up); `armAfter` arms the question's
+ * confirm only that long after it opens (ConfirmDialog).
+ */
+export function UndoButton({ short = false, className, onAsking, armAfter = 0 }: { short?: boolean; className?: string | undefined; onAsking?: (open: boolean) => void; armAfter?: number } = {}) {
   const undo = useUndo();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The step a "changed" refusal named: its words wait for another step to arrive.
   const [changed, setChanged] = useState<string | null>(null);
   const [ask, setAsk] = useState<{ text: string; fix: string; step: string } | null>(null);
+  const asking = ask !== null;
+  useEffect(() => {
+    onAsking?.(asking);
+  }, [asking, onAsking]);
+  useEffect(() => () => onAsking?.(false), [onAsking]);
   if (!undo.text && !undo.restarted) return null;
   const go = (step: string | null, confirm: boolean) => {
     if (!step) return;
@@ -75,6 +85,8 @@ export function UndoButton({ short = false, className }: { short?: boolean; clas
         confirm={ask?.fix ?? WORDS.undoAnyway}
         onConfirm={() => go(ask?.step ?? null, true)}
         onCancel={() => setAsk(null)}
+        changesLights
+        armAfter={armAfter}
       >
         {ask?.text}
           </ConfirmDialog>

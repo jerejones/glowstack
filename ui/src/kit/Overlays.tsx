@@ -22,7 +22,7 @@
 // Each draws its content inside the gate (GateRegion), so it takes the
 // stale treatment like the screen it opened over.
 
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   Dialog,
   Heading,
@@ -110,9 +110,32 @@ export interface ConfirmDialogProps {
   error?: string | null | undefined;
   onConfirm: () => void;
   onCancel: () => void;
+  /**
+   * The confirm changes the lights: inert, with the gate's reason, while the
+   * link is not live.
+   */
+  changesLights?: boolean;
+  /**
+   * For a dialog that may appear while the person is not looking at the
+   * screen (Eyes up): the confirm is inert for this many milliseconds after
+   * it opens, saying so, so neither the touch already under way nor a stray
+   * one can confirm it; by the guard's rule (F6.12) only a press begun after
+   * it is able can act.
+   */
+  armAfter?: number;
 }
 
-export function ConfirmDialog({ open, title, children, confirm, warn = false, sends = false, busy = false, error, onConfirm, onCancel }: ConfirmDialogProps) {
+/** The confirm's reason while a dialog that must be read first is arming. */
+const ARMING = 'Read this first: it can be pressed in a moment.';
+
+export function ConfirmDialog({ open, title, children, confirm, warn = false, sends = false, busy = false, error, onConfirm, onCancel, changesLights = false, armAfter = 0 }: ConfirmDialogProps) {
+  const [armed, setArmed] = useState(armAfter === 0);
+  useEffect(() => {
+    if (!open || armAfter === 0) return;
+    setArmed(false);
+    const t = setTimeout(() => setArmed(true), armAfter);
+    return () => clearTimeout(t);
+  }, [open, armAfter]);
   return (
     <ModalOverlay className={cx(styles.overlay)} isOpen={open} isDismissable onOpenChange={(o) => !o && onCancel()}>
       <Modal className={cx(styles.modal)}>
@@ -126,7 +149,7 @@ export function ConfirmDialog({ open, title, children, confirm, warn = false, se
               <Button tone="quiet" size="md" onPress={onCancel}>
                 Cancel
               </Button>
-              <Button tone={warn ? 'warn' : 'gray'} size="md" changesLights={sends} busy={busy} error={error} onPress={onConfirm}>
+              <Button tone={warn ? 'warn' : 'gray'} size="md" changesLights={changesLights || sends} busy={busy} error={error} disabled={armed ? null : ARMING} onPress={onConfirm}>
                 {confirm}
               </Button>
             </ButtonRow>

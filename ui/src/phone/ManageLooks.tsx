@@ -38,7 +38,7 @@ import { Icon } from '../kit/Icon.tsx';
 import { IconButton } from '../kit/IconButton.tsx';
 import { ConfirmDialog, TaskTop } from '../kit/Overlays.tsx';
 import { TextField } from '../kit/TextField.tsx';
-import { WORDS } from '../words.ts';
+import { WORDS } from './tryWords.ts';
 import { UndoButton } from './UndoButton.tsx';
 import { countLine, deleteLine, facts, order, reasonLine, restoreLine, starLabel, wherePlaces } from './manage.ts';
 import styles from './ManageLooks.module.css';

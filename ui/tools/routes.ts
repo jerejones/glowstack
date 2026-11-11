@@ -100,10 +100,9 @@ function queryValue(route: Route, key: string, src: Sources): string | undefined
   if (key === 'for' || key === 'on') return need(longest(src.places), 'place').id;
   if (key === 'look') return longest(src.saved)?.id;
   if (key === 'tools') return 'off';
-  if (INSTEAD.has(key)) return undefined;
   // A look's own screen for one setting: See-through, which every look has.
   if (key === 'name') return 'see-through';
-  if (route.optional?.includes(key)) return undefined;
+  if (INSTEAD.has(key) || route.optional?.includes(key)) return undefined;
   throw new Error(`routes: no value for ?${key}= in route "${route.name}"; add one to ui/tools/routes.ts`);
 }
 

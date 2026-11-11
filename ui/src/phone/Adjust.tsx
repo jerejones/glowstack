@@ -49,12 +49,12 @@ import { Swatches, TravelTiles } from '../kit/Settings.tsx';
 import { errorFor, SettingRow } from '../kit/SettingsColumn.tsx';
 import { read, rowFor, sections, type Row } from '../kit/settings.ts';
 import { rowOf, rowWords } from '../kit/seeThrough.ts';
-import { WORDS } from '../words.ts';
+import { WORDS } from './tryWords.ts';
 import { ChoiceList } from '../kit/ChoiceList.tsx';
 import { TIMES } from './tryon.ts';
 import { mainSettings, moreWords, shownOnAdjust, stayWords, TRAVEL_ICON, travelTiles } from './adjust.ts';
 import { SaveDialog } from './CardControls.tsx';
-import { Gone } from './settings/Frame.tsx';
+import { Gone, Waiting } from './settings/Frame.tsx';
 import { useLookScreen, type LookScreen } from './settings/useLookScreen.ts';
 import { visitGroup } from './settings/visit.ts';
 import { thumbFor } from './Tonight.tsx';
@@ -82,6 +82,7 @@ const SAY = {
   seeThrough: 'See-through',
   staysOn: 'Stays on',
   moreSettings: 'More settings',
+  settings: "The look's settings",
   nothingMore: 'Nothing else to set',
   save: 'Save as a look',
   takeOff: 'Take off',
@@ -120,8 +121,18 @@ function AdjustLook({ d, look }: { d: LookScreen; look: HouseLook }) {
       <Conflict id={id} />
       <div className={styles.body}>
         <Brightness d={d} look={look} />
-        <Main d={d} look={look} />
-        <Travels d={d} look={look} />
+        {/* The look's main controls and travels come from the site document: until it is in, its loading
+            shape; if it could not be read, that, why, and Try again (WP6 review 1, S2). Never just absent. */}
+        {d.site ? (
+          <>
+            <Main d={d} look={look} />
+            <Travels d={d} look={look} />
+          </>
+        ) : (
+          <section className={styles.section} aria-label={SAY.settings}>
+            <Waiting failed={d.siteFailed} retry={d.retry} />
+          </section>
+        )}
         <Rows d={d} look={look} />
       </div>
       <Footer look={look} />
