@@ -32,6 +32,7 @@ import { ContextLine } from '../kit/Notes.tsx';
 import { TextField } from '../kit/TextField.tsx';
 import { thumbFor } from './Tonight.tsx';
 import { changeTryOn, useLock } from './lock.ts';
+import { useShownTryOn } from './putting.ts';
 import { useEdits } from './edits.ts';
 import { WORDS } from '../words.ts';
 import { CONDITION_WORDS, placeRows, placeSub, type PlaceRow } from './places.ts';
@@ -57,7 +58,7 @@ export function PlacePicker() {
   const opened = useRef(false);
   const chosenRow = useRef<HTMLLIElement | null>(null);
   const [asked, setAsked] = useState<string | null>(null);
-  const look = mine?.tryon?.looks?.[0] ?? null;
+  const look = useShownTryOn()?.looks?.[0] ?? null;
   const close = () => closeTo(pathTo('try'));
   const chosen = look && (look.place.targets?.length ?? 0) === 1 && (look.place.except?.length ?? 0) === 0 ? look.place.targets?.[0]?.id : null;
   const rows = site ? placeRows(site, house?.looks, query) : [];

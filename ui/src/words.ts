@@ -135,8 +135,9 @@ export const WORDS = {
   undoAskTitle: 'Someone else changed it since',
   undoAnyway: 'Undo anyway',
   /** A command that named what was on screen, refused because it changed before the press arrived (decision 19). */
+  changed: 'That changed.',
   changedNow: 'That changed. Here is what it is now.',
-  undoUnconfirmed: "We couldn't confirm the undo. Undo says what it would take back now.",
+  undoUnconfirmed: "We couldn't confirm the undo. Check what is on before you undo again.",
 
   /** The picture of the house (app/HouseStage.tsx). */
   house: 'The house',

@@ -60,7 +60,7 @@ import { Token } from '../kit/Settings.tsx';
 import { clock, WORDS } from '../words.ts';
 import { clearEdits, refuse, track, useEdits } from './edits.ts';
 import { changeTryOn, leave as leaveTryOn, lockedFor, raise, useLock } from './lock.ts';
-import { forget, putOn, usePutting } from './putting.ts';
+import { forget, putOn, refusedText, usePutting, useShownTryOn } from './putting.ts';
 import { alsoLine, conditionLine, darkLine, overLine, raiseWords, TIMES, timeKey, timeWords, unlit } from './tryon.ts';
 import { useSite } from './useSite.ts';
 import styles from './TryOn.module.css';
@@ -108,7 +108,7 @@ function useSeed(query: Record<string, string>): { error: string | null; startin
 
 /** The time sheet's rows (a sheet over the try-on, /try/time): three, the chosen one filled. Choosing closes it. */
 export function TimeRows() {
-  const look = useMine()?.tryon?.looks?.[0] ?? null;
+  const look = useShownTryOn()?.looks?.[0] ?? null;
   const lock = useLock();
   if (!look) return <p className={cx(text.b, styles.sheetBody)}>{WORDS.nothingTriedOn}</p>;
   return (
@@ -208,7 +208,8 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
   const put = usePutting();
   const edits = useEdits();
   const [held, setHeld] = useState(false);
-  const tryon = mine?.tryon ?? null;
+  // The sentence's try-on: the server's, or, from the press of Put on until its answer, the one pressed.
+  const tryon = useShownTryOn() ?? null;
   const look = tryon?.looks?.[0] ?? null;
   const sprite = useSprite(look ? (look.look ? { look: look.look } : { pattern: look.pattern }) : null);
   const bright = useBrightness(look);
@@ -358,7 +359,7 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
         )}
         {put.kind === 'refused' && (
           <Notice tone="bad" live>
-            {put.text}
+            {refusedText(put, mine?.tryon)}
           </Notice>
         )}
         {put.kind === 'restarted' && (
@@ -401,7 +402,7 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
               changesLights
               disabled={wait}
               reasonElsewhere
-              onPress={() => (put.kind === 'notOn' ? putOn(look.name, put.only, put.expect, put.id) : putOn(look.name, false, tryon.version))}
+              onPress={() => (put.kind === 'notOn' ? putOn(put.held, put.only, put.id) : putOn(tryon, false))}
             >
               {main.words}
             </Button>
@@ -412,7 +413,7 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
               { id: 'top', label: WORDS.putOnTop, says: WORDS.putOnTopSays },
               { id: 'only', label: WORDS.putOnOnly, says: WORDS.putOnOnlySays },
             ].map((a) => (main.busy ? { ...a, disabled: WORDS.waitForIt } : wait ? { ...a, disabled: wait } : link.kind !== 'open' ? { ...a, disabled: WORDS.reconnecting } : a))}
-            onAction={(id) => putOn(look.name, id === 'only', tryon.version)}
+            onAction={(id) => putOn(tryon, id === 'only')}
           />
         </div>
       </div>

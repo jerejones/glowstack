@@ -10,7 +10,7 @@
 // with the session (a restart) is said here, by name, until dismissed.
 
 import { useLostTryOn, useMine } from '../api/mine.ts';
-import { usePutting } from './putting.ts';
+import { usePutting, useShownTryOn } from './putting.ts';
 import { IconButton } from '../kit/IconButton.tsx';
 import { Link } from '../app/Link.tsx';
 import { pathTo } from '../app/routes.ts';
@@ -21,10 +21,9 @@ import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 
 export function TryOnBar() {
-  const mine = useMine();
   const lost = useLostTryOn();
   const put = usePutting();
-  const looks = mine?.tryon?.looks ?? [];
+  const looks = useShownTryOn()?.looks ?? [];
   const first = looks[0];
   if (!first && lost.name) {
     return (
