@@ -36,7 +36,10 @@ test('percent', () => {
   assert.equal(percent(2), '100%');
 });
 
-const look = (id: string, favorite: boolean): LibraryLook => ({ id, name: id, pattern: 'solid', favorite, source: 'config', travel: 'flow', thumb: '1' });
+const look = (id: string, favorite: boolean): LibraryLook => ({
+  id, name: id, pattern: 'solid', favorite, source: 'config', travel: 'flow', thumb: '1',
+  line: '', tags: [], main: [], travel_kind: 'flow', moves: false, see_through: { mode: 'off', amount: 1, gaps: false }, described: false,
+});
 
 test('the favorites row: the favorites, or the first six looks with "Choose favorites"', () => {
   assert.deepEqual(favoritesRow([look('a', false), look('b', true)]), { title: 'Favorites', looks: [look('b', true)], choose: false });

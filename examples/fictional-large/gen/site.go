@@ -347,8 +347,8 @@ func build() *site {
 		posts++
 		s.posts = append(s.posts, at(d))
 	}
-	// Four sections are one long strip, fed from both ends of its
-	// controller's outputs 3 and 4.
+	// Four sections are one long strip, fed from both ends: its
+	// controller's output 3 at one end and output 4 at the other.
 	var pts []pt
 	var labels []string
 	for i, id := range []string{"fence-w3", "fence-w4", "fence-w5", "fence-w6"} {

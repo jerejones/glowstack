@@ -14,7 +14,7 @@
 // screen changes the lights, so nothing here waits for the connection.
 
 import { useMemo, useState } from 'react';
-import type { Pattern, Site } from '../api/types.gen.ts';
+import type { Pattern } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { useMine } from '../api/mine.ts';
 import { Link } from '../app/Link.tsx';
@@ -46,17 +46,14 @@ const TRAVEL_ICON: Record<string, IconName> = {
   local: 'travel-each',
 };
 
-/** howItMoves is a look's line: the one the house gives it, else the name of the way it travels. */
-function howItMoves(l: Described, site: Site | null): { icon: IconName | null; words: string } {
-  const travel = site?.travels?.find((t) => t.id === (l.travel || site.default_travel));
-  const icon = l.show ? 'play' : travel ? (TRAVEL_ICON[travel.kind] ?? null) : null;
-  if (l.line) return { icon, words: l.line };
-  if (l.show) return { icon, words: WORDS.aShow };
-  return { icon, words: travel ? WORDS.travels(travel.name) : '' };
+/** howItMoves is a look's line, led by the pictogram for the way it travels (a show's is play). */
+function howItMoves(l: Described): { icon: IconName | null; words: string } {
+  const icon = l.travel_kind === 'show' ? 'play' : (TRAVEL_ICON[l.travel_kind] ?? null);
+  return { icon: l.moves || l.travel_kind === 'show' ? icon : null, words: l.line };
 }
 
-function LookTile({ look, site, on, swap }: { look: Described; site: Site | null; on: string | undefined; swap: boolean }) {
-  const line = howItMoves(look, site);
+function LookTile({ look, on, swap }: { look: Described; on: string | undefined; swap: boolean }) {
+  const line = howItMoves(look);
   const to = pathTo('try', {}, { look: look.id, ...(on ? { on } : {}), ...(swap ? { swap: '1' } : {}) });
   return (
     <li className={styles.cell}>
@@ -144,7 +141,7 @@ export function Looks({ forPlace }: { forPlace: string | undefined }) {
             <NoMatch filter={filter} query={query} total={looks.length} onWider={() => setChosen({ kind: 'all' })} onClear={() => setQuery('')} onBuild={() => setChosen({ kind: 'build' })} />
           ) : (
             <ul className={styles.grid} aria-label={WORDS.looks}>
-              {filter.kind === 'build' ? pats.map((p) => <PatternTile key={p.id} pattern={p} on={forPlace} swap={swap} />) : list.map((l) => <LookTile key={l.id} look={l} site={site} on={forPlace} swap={swap} />)}
+              {filter.kind === 'build' ? pats.map((p) => <PatternTile key={p.id} pattern={p} on={forPlace} swap={swap} />) : list.map((l) => <LookTile key={l.id} look={l} on={forPlace} swap={swap} />)}
             </ul>
           )}
         </>

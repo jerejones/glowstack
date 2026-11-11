@@ -18,7 +18,7 @@
 // and follows them live, whoever made the change. While the topics have
 // not come, the screen is its own shape in gray.
 
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useLink } from '../api/connection.ts';
 import { send, useUndo } from '../api/client.ts';
 import type { HouseLook, LibraryLook } from '../api/types.gen.ts';
@@ -32,10 +32,8 @@ import { LookRibbon, LookThumb } from '../app/Thumb.tsx';
 import { placeLine } from '../app/placeLine.ts';
 import { Button } from '../kit/Button.tsx';
 import { Card } from '../kit/Card.tsx';
-import { ChipRow } from '../kit/Chip.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { Tag } from '../kit/Notes.tsx';
-import { ConfirmDialog } from '../kit/Overlays.tsx';
 import type { ThumbOf } from '../api/thumbs.ts';
 import { pathTo } from '../app/routes.ts';
 import { clock, WORDS } from '../words.ts';
@@ -45,6 +43,9 @@ import { vars } from '../styles/vars.ts';
 import styles from './Tonight.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
+
+// The dialog Undo asks with loads only when it is needed: Tonight is the first load.
+const ConfirmDialog = lazy(() => import('../kit/Overlays.tsx').then((m) => ({ default: m.ConfirmDialog })));
 
 /** useNow is the time of day, again every 15 s: enough for "9 min left". */
 function useNow(): number {
@@ -167,7 +168,9 @@ function UndoButton() {
       >
         {undo.text ? WORDS.undoWhat(undo.text) : WORDS.nothingToUndo}
       </Button>
-      <ConfirmDialog
+      {ask && (
+        <Suspense fallback={null}>
+          <ConfirmDialog
         open={ask !== null}
         title={WORDS.undoAskTitle}
         confirm={ask?.fix ?? WORDS.undoAnyway}
@@ -175,7 +178,9 @@ function UndoButton() {
         onCancel={() => setAsk(null)}
       >
         {ask?.text}
-      </ConfirmDialog>
+          </ConfirmDialog>
+        </Suspense>
+      )}
     </div>
   );
 }
@@ -211,7 +216,7 @@ function Favorites({ looks, onHouse }: { looks: readonly LibraryLook[] | null | 
   }
   return (
     <section className={cx(styles.favs)} aria-label={row.title}>
-      <ChipRow label={row.title}>
+      <div className={styles.favRow} role="group" aria-label={row.title}>
         <Link to={pathTo('looks')} className={cx(text.m, styles.fv, styles.fvAll)}>
           <Icon name="plus" size={18} />
           {WORDS.putOnChip}
@@ -228,7 +233,7 @@ function Favorites({ looks, onHouse }: { looks: readonly LibraryLook[] | null | 
             {WORDS.chooseFavorites}
           </Link>
         )}
-      </ChipRow>
+      </div>
     </section>
   );
 }

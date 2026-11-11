@@ -161,6 +161,8 @@ type ui struct {
 	tries *tryFeeds
 	// lib is what the app keeps about its library (library.go).
 	lib *library
+	// described are the looks' descriptions saved here (looks.describe).
+	described descriptions
 }
 
 func (u *ui) register(s *httpserver.Server) {
@@ -188,6 +190,7 @@ func (u *ui) register(s *httpserver.Server) {
 	get("scene", u.scene)
 	get("looks/{id}/thumb.png", u.lookThumb)
 	get("patterns/{id}/thumb.png", u.patternThumb)
+	get("why", u.why)
 	s.HandleFunc(APIPath, func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, ErrorDetail{Code: "not_found", Text: "There is no " + r.Method + " " + r.URL.Path + " in the UI API."})
 	})

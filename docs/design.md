@@ -1106,6 +1106,29 @@ glowstack ctl save-preset blue-porch --from-layer p1 --name "Blue porch"
 glowstack ctl rm-preset blue-porch
 ```
 
+**How a look describes itself.** A preset or a show may say how it is
+described to a person, with an optional `describe`: one `line` about how
+it moves, `tags` for mood and occasion, and its `main` settings (at most
+three, by name). Each part is optional, and a part left out is worked out
+from the look's pattern, settings and travel ("Drifts along Front
+sweep"; Calm, Warm; its color and speed). The new UI's `looks.describe`
+saves a description in the data folder (`descriptions.json`), which wins
+over the config's. Whether a look **leaves gaps** (lights it leaves
+transparent, so what is under it shows with blend `over`) is asked of the
+look, from its pattern and settings: Sparkle and Burst always, Chase and a
+show with `overlay` on, a composite unless one of its parts lights every
+light. A look that leaves gaps reads See-through "Mixes with it" unless
+its blend is `replace`; `replace` below full strength mixes too
+(architecture.md, E2.1).
+
+```yaml
+presets:
+  - id: warm-white
+    effect: solid
+    params: { color: "#ff9a40/c0" }
+    describe: { line: Like a lantern, tags: [Calm, Cozy], main: [color] }
+```
+
 ### WLED compatibility
 
 HA's WLED integration speaks in fx ids, palette ids, `sx`/`ix` sliders
@@ -2000,7 +2023,8 @@ relative, so the app works behind a proxy under any prefix.
 | Tonight / the studio | `/` | Tonight | the studio |
 | A place | `/place/{place}` | a sheet over Tonight | the studio, that place chosen |
 | Looks | `/looks`, `/looks?for={place}` | Looks | the studio, its panel filtered |
-| Trying on | `/try` (`?look=…&on=…`) | a task screen | the studio with the panel |
+| Trying on | `/try` (`?look=…` or `?pattern=…`, `&on=…`, `&swap=1`) | a task screen | the studio with the panel |
+| The list of places, for a try-on | `/try/place` | a task screen | the studio with the panel |
 | A look that is on | `/look/{id}`, `/look/{id}/more`, `/look/{id}/eyes-up` | Adjust, More settings, Eyes up | the studio, that row chosen |
 | Dimmers | `/dimmers` | a sheet over Tonight | a popover |
 | Why is it dark? | `/why/look/{id}`, `/why/strip/{id}` | a task screen | a panel |
@@ -2035,6 +2059,31 @@ A view's path names it: `wiring`, `travel`, `stretch`, `measured`,
   built." and its own shape in gray. Nothing links to it.
 - **The page's title** is the screen's name, then the product's: "Looks ·
   Glowstack". A place's sheet is titled with the place's name.
+
+### Tonight, Looks and trying on (the phone)
+
+- **Tonight** shows the house, then what is on, newest on top, each look
+  a card ("Hearth glow on Shed and Porch steps", its time left, its
+  brightness) joined by "on top of". Beyond three looks the newest two
+  stay whole and the rest fold to one line each under "on top of N
+  more". The Dimmers button shows the whole house's level. With nothing
+  on: "The house is dark" and the favorites. The favorites (or, with
+  none, the first six looks and "Choose favorites") end the screen.
+  Every change from anywhere (`glowctl`, a WLED device, another screen)
+  shows at once. **Undo** says what it takes back ("Undo: Take Quiet
+  blue off Shed ridge") and asks first if someone else changed it since.
+- **Looks** is the wall of moving thumbnails, with a search (by name and
+  tag), chips by mood and occasion, Shows, and Build your own (the raw
+  patterns). "Looks for {place}" carries the place into the try-on.
+- **Trying on** is on this screen only: the cool frame, "Trying on · this
+  screen only" and "Not on the house yet". The sentence "Put {look} on
+  {place} for {time} at {brightness}" is made of controls; a line says
+  what it goes on top of and what cannot light; an amber line says when a
+  dimmer at 0% would hide it, with the raise. **Put on the house** puts
+  it on top; its menu also offers "Put on, and take everything else off".
+  Left by Back or a tab, the try-on waits in a cool bar above the tabs.
+  If the house does not answer, the screen says "We couldn't confirm …
+  Checking…", then the truth, and "Try again" only when it did not go on.
 
 ### Loading
 

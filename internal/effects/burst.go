@@ -50,7 +50,8 @@ func Burst() *render.Def {
 			colorsParam("the colors for the palettes marked *"),
 			{Name: "seed", Type: render.TSeed, Default: 0, Doc: "mixed with the layer's seed"},
 		},
-		New: func() render.Effect { return &burst{} },
+		New:  func() render.Effect { return &burst{} },
+		Gaps: render.Gaps{Always: true}, // it paints only the bursts
 	}
 }
 

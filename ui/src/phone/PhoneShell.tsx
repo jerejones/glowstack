@@ -12,6 +12,7 @@
 // comes after the screen in reading order, so the screen is the first
 // thing the keyboard and a screen reader reach.
 
+import { lazy, Suspense } from 'react';
 import { Button } from 'react-aria-components';
 import { ConnectionBar, GateRegion } from '../app/LightsGate.tsx';
 import { closeTo, type Location } from '../app/router.ts';
@@ -27,11 +28,15 @@ import text from '../styles/type.module.css';
 import { Sheet } from '../kit/Sheet.tsx';
 import { TabBar } from './TabBar.tsx';
 import { Tonight } from './Tonight.tsx';
-import { Looks } from './Looks.tsx';
-import { TryOnScreen } from './TryOn.tsx';
-import { PlacePicker } from './PlacePicker.tsx';
 import { TryOnBar } from './TryOnBar.tsx';
 import { cx } from '../styles/cx.ts';
+
+// Tonight and the shell are the first load (plan 3.4: at most 200 kB with
+// the fonts); the other screens load when they are first opened, as their
+// own shapes in gray meanwhile.
+const Looks = lazy(() => import('./Looks.tsx').then((m) => ({ default: m.Looks })));
+const TryOnScreen = lazy(() => import('./TryOn.tsx').then((m) => ({ default: m.TryOnScreen })));
+const PlacePicker = lazy(() => import('./PlacePicker.tsx').then((m) => ({ default: m.PlacePicker })));
 
 /** parentMatch is the route a sheet sits over, with the sheet's parameters. */
 /** The live picture of the house, on the screens whose shape has it: Tonight, and Tonight under its sheets. */
@@ -65,7 +70,11 @@ export function PhoneShell({ loc }: { loc: Location }) {
           break;
         }
         if (m.route.name === 'looks') {
-          screen = <Looks forPlace={m.query['for']} />;
+          screen = (
+            <Suspense fallback={<Shape kind="looks" />}>
+              <Looks forPlace={m.query['for']} />
+            </Suspense>
+          );
           break;
         }
         screen = <Placeholder title={page.heading} shape={m.route.phoneShape} shell="phone" picture={pictureFor(m.route.phoneShape)} />;
@@ -86,11 +95,19 @@ export function PhoneShell({ loc }: { loc: Location }) {
       case 'task':
         tabs = false;
         if (m.route.name === 'try') {
-          screen = <TryOnScreen query={m.query} />;
+          screen = (
+            <Suspense fallback={<Shape kind="task" />}>
+              <TryOnScreen query={m.query} />
+            </Suspense>
+          );
           break;
         }
         if (m.route.name === 'try-place') {
-          screen = <PlacePicker />;
+          screen = (
+            <Suspense fallback={<Shape kind="list" />}>
+              <PlacePicker />
+            </Suspense>
+          );
           break;
         }
         screen = (

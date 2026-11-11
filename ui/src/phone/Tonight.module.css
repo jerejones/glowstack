@@ -211,6 +211,19 @@
   padding: var(--space-24) 0 var(--space-8) var(--space-16);
 }
 
+/* The row scrolls sideways and fades at its right edge, where there are
+ * more: the mask dims only the favorite cut at the edge, and the row ends
+ * with room for the last one to scroll clear of it. */
+.favRow {
+  display: flex;
+  gap: var(--space-8);
+  overflow-x: auto;
+  padding: var(--space-4) var(--space-32) var(--space-4) var(--space-4);
+  margin: calc(var(--space-4) * -1) 0;
+  scrollbar-width: none;
+  mask-image: linear-gradient(to right, var(--bg) calc(100% - 44px), var(--bg-clear)); /* not text: fades the favorite cut at the row's right edge */
+}
+
 /* A favorite: ui.css's .fv, 44 px, the look's dots and its name. */
 .fv {
   flex: none;

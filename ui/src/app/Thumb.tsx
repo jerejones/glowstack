@@ -19,7 +19,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { colorAt, loadSprite, restColors, thumbKey, type Sprite, type ThumbOf } from '../api/thumbs.ts';
 import { Ribbon } from '../kit/Ribbon.tsx';
-import type { RGB } from '../kit/BrightnessStrip.tsx';
+import type { RGB } from '../kit/Ribbon.tsx';
 import { cx } from '../styles/cx.ts';
 import { cssColor } from '../styles/color.ts';
 import styles from './Thumb.module.css';

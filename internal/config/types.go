@@ -721,7 +721,22 @@ type Preset struct {
 	Name   string         `yaml:"name" json:"name,omitempty"`
 	Effect string         `yaml:"effect" json:"effect"`
 	Params map[string]any `yaml:"params" json:"params,omitempty"`
-	Saved  bool           `yaml:"-" json:"-"` // came from presets.saved.yaml
+	// Describe is how the look is described to a person, optional: what
+	// is set replaces what is worked out from its pattern.
+	Describe *Describe `yaml:"describe" json:"describe,omitempty"`
+	Saved    bool      `yaml:"-" json:"-"` // came from presets.saved.yaml
+}
+
+// Describe is how a look or a show is described to a person (slice E2):
+// one line about how it moves, tags for mood and occasion, and its main
+// settings. Each part is optional; a part left out is worked out from the
+// look (internal/describe).
+type Describe struct {
+	Line string   `yaml:"line" json:"line,omitempty"`
+	Tags []string `yaml:"tags" json:"tags,omitempty"`
+	// Main are at most three of its settings, by name ("color", "speed",
+	// "sparkle.density" for a composite's part).
+	Main []string `yaml:"main" json:"main,omitempty"`
 }
 
 // Composite is a named stack of effects sharing one target and mapping,
@@ -748,6 +763,8 @@ type Show struct {
 	Length string    `yaml:"length" json:"length,omitempty"` // duration; default: the end of the last cue
 	Loop   bool      `yaml:"loop" json:"loop,omitempty"`     // start over at the end instead of holding the last frame
 	Cues   []ShowCue `yaml:"cues" json:"cues"`
+	// Describe is how the show is described to a person, optional.
+	Describe *Describe `yaml:"describe" json:"describe,omitempty"`
 }
 
 // ShowCue is one cue of a show.

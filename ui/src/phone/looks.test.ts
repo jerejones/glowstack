@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import { chips, defaultFilter, matches, noMatch, pick, type Described } from './looks.ts';
 
 const look = (id: string, more: Partial<Described> = {}): Described => ({
-  id, name: id.replace(/-/g, ' '), pattern: 'solid', favorite: false, source: 'config', travel: 'flow', thumb: '', ...more,
+  id, name: id.replace(/-/g, ' '), pattern: 'solid', favorite: false, source: 'config', travel: 'flow', thumb: '',
+  line: '', tags: [], main: [], travel_kind: 'flow', moves: false, see_through: { mode: 'off', amount: 1, gaps: false }, described: false, ...more,
 });
 
 const LOOKS = [

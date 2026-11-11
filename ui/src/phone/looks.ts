@@ -12,8 +12,8 @@
 
 import type { LibraryLook } from '../api/types.gen.ts';
 
-/** A look as Looks reads it: with the line and tags the house gives it, where it gives them. */
-export type Described = LibraryLook & { line?: string | null; tags?: readonly string[] | null };
+/** A look as Looks reads it: the library's, with its line and tags. */
+export type Described = LibraryLook;
 
 export type Filter = { kind: 'favorites' } | { kind: 'all' } | { kind: 'tag'; tag: string } | { kind: 'shows' } | { kind: 'build' };
 

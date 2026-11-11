@@ -84,6 +84,7 @@ func init() {
 		"looks.delete":    {args: func() any { return &LookID{} }, run: looksDelete, library: true},
 		"looks.favorite":  {args: func() any { return &LooksFavorite{} }, run: looksFavorite, library: true},
 		"looks.restore":   {args: func() any { return &LookID{} }, run: looksRestore, library: true},
+		"looks.describe":  {args: func() any { return &LooksDescribe{} }, run: lookDescribe},
 	}
 }
 
@@ -111,6 +112,11 @@ type run struct {
 	after func()
 	// noUndo is set by a command whose changes are not to be undone.
 	noUndo bool
+	// write, when set, saves what the command changes outside the house
+	// (a file in the data folder). It is called once the house
+	// transaction has committed, before the hub publishes, so a command
+	// refused late saves nothing.
+	write func() error
 }
 
 // errTooLate is a guard's refusal: the deadline passed before the change.
@@ -313,6 +319,12 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		return nil, &errLateAtChange
 	case err != nil:
 		return nil, &ErrorDetail{Code: "bad_request", Text: "That can't be done: " + err.Error() + "."}
+	}
+
+	if x.write != nil {
+		if err := x.write(); err != nil {
+			return nil, &ErrorDetail{Code: "not_saved", Text: "That couldn't be saved (" + err.Error() + "), so nothing changed."}
+		}
 	}
 
 	// 4. Record, from the same result: first what is the screen's own (its

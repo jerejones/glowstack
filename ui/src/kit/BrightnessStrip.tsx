@@ -25,12 +25,12 @@ import type { RangeProps } from './Slider.tsx';
 import { useRangeInput } from './rangeInput.ts';
 import { demoAttrs, Reasoned, useGated } from './control.tsx';
 import { fraction } from './range.ts';
-import { cssColor } from '../styles/color.ts';
 import { vars } from '../styles/vars.ts';
 import styles from './BrightnessStrip.module.css';
 import { cx } from '../styles/cx.ts';
 
-export type RGB = readonly [number, number, number];
+export type { RGB } from './Ribbon.tsx';
+import { lookGradient, type RGB } from './Ribbon.tsx';
 
 export interface BrightnessStripProps extends RangeProps {
   /** The spoken name: "Brightness of Hearth glow". */
@@ -44,15 +44,6 @@ export interface BrightnessStripProps extends RangeProps {
   limited?: boolean;
   /** Leave out the sun (where the row's own label says brightness). */
   noSun?: boolean;
-}
-
-/** lookGradient is the strip's paint for a look's colors, built from data with cssColor(). */
-export function lookGradient(colors: readonly RGB[]): string {
-  if (colors.length === 1) {
-    const c = cssColor(...(colors[0] as RGB));
-    return `linear-gradient(${c}, ${c})`;
-  }
-  return `linear-gradient(90deg, ${colors.map((c) => cssColor(...c)).join(', ')})`;
 }
 
 export function BrightnessStrip({ label, value, min = 0, max = 100, step = 1, colors, size = 'card', heading, limited = false, noSun = false, onChange, onChangeEnd, demo, ...gate }: BrightnessStripProps) {

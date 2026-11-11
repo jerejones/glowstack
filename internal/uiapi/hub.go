@@ -107,7 +107,8 @@ func newHub(build func(string) any, gen func() uint64, src func(journal.By) Sour
 // listen marks the topics each of the app's changes touches.
 func (h *hub) listen(a *app.App) {
 	a.Stack.OnEvent(func(stack.Event) { h.mark(topicHouse) })
-	a.OnBrightness(func(app.BrightnessEvent) { h.mark(topicDimmers) })
+	// A dimmer changes what shows, so a look's amber line (E3c).
+	a.OnBrightness(func(app.BrightnessEvent) { h.mark(topicDimmers, topicHouse) })
 	a.OnReload(func() { h.mark(eventTopics...) }) // power waits for its next sample
 	a.Journal.OnRecord(h.record)
 }
@@ -189,10 +190,13 @@ func (h *hub) run(ctx context.Context) error {
 }
 
 // rereadTopics are the topics the n-th reread marks: the strips and
-// presence once a second. The power topic is marked by its sample instead.
+// presence once a second, and the house with them, whose amber lines
+// follow the controllers' health and the power limit (E3c). Each is
+// published only when it changed. The power topic is marked by its
+// sample instead.
 func rereadTopics(n int) []string {
 	if n%int(time.Second/rereadEvery) == 0 {
-		return []string{topicStrips, topicPresence}
+		return []string{topicStrips, topicPresence, topicHouse}
 	}
 	return nil
 }

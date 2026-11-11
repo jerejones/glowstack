@@ -6,6 +6,7 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -118,6 +119,19 @@ func (s *Strips) Sprite(def *render.Def, raw map[string]any, env render.Env) ([]
 // it can't: an effect that reads the site's own mappings and areas (a show)
 // has no meaning on a strip.
 func renderStrip(def *render.Def, raw map[string]any, env render.Env) ([]byte, error) {
+	img, err := stripImage(def, raw, env)
+	if err != nil {
+		return nil, err
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// stripImage draws def with raw parameters as a sprite's picture.
+func stripImage(def *render.Def, raw map[string]any, env render.Env) (*image.NRGBA, error) {
 	if def.Extra != nil {
 		return nil, noStrip{def.ID}
 	}
@@ -147,11 +161,72 @@ func renderStrip(def *render.Def, raw map[string]any, env render.Env) ([]byte, e
 		}
 	}
 	restFrame(img)
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, img); err != nil {
-		return nil, err
+	return img, nil
+}
+
+// SpritePart is one part of a sequence: a pattern and its settings.
+type SpritePart struct {
+	Def *render.Def
+	Raw map[string]any
+}
+
+// Sequence returns a sprite of parts one after another (a show's
+// thumbnail: its cues' strips in the order they start), and a key that
+// changes when it does. The frames are shared out in order: frame k shows
+// part k·len(parts)/StripFrames, drawn at that frame's time, so each part
+// plays for its share and a show of more parts than frames shows an even
+// sample of them. A part that cannot be drawn on a strip is left out.
+func (s *Strips) Sequence(parts []SpritePart, env render.Env) ([]byte, string, error) {
+	type keyed struct {
+		ID  string
+		Raw map[string]any
 	}
-	return buf.Bytes(), nil
+	ks := make([]keyed, len(parts))
+	for i, p := range parts {
+		ks[i] = keyed{p.Def.ID, p.Raw}
+	}
+	keyBytes, _ := json.Marshal(ks)
+	sum := sha256.Sum256(append([]byte("sequence\x00"), keyBytes...))
+	key := hex.EncodeToString(sum[:8])
+	s.mu.Lock()
+	b, ok := s.pngs[key]
+	s.mu.Unlock()
+	if ok {
+		return b, key, nil
+	}
+	var imgs []*image.NRGBA
+	var firstErr error
+	for _, p := range parts {
+		img, err := stripImage(p.Def, p.Raw, env)
+		if err != nil {
+			firstErr = cmp.Or(firstErr, err)
+			continue
+		}
+		imgs = append(imgs, img)
+	}
+	if len(imgs) == 0 {
+		if firstErr == nil {
+			firstErr = noStrip{"sequence"}
+		}
+		return nil, "", firstErr
+	}
+	out := image.NewNRGBA(image.Rect(0, 0, StripPixels, StripFrames))
+	for k := 0; k < StripFrames; k++ {
+		src := imgs[k*len(imgs)/StripFrames]
+		copy(out.Pix[out.PixOffset(0, k):out.PixOffset(0, k+1)], src.Pix[src.PixOffset(0, k):src.PixOffset(0, k+1)])
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, out); err != nil {
+		return nil, "", err
+	}
+	b = buf.Bytes()
+	s.mu.Lock()
+	if s.pngs == nil {
+		s.pngs = map[string][]byte{}
+	}
+	s.pngs[key] = b
+	s.mu.Unlock()
+	return b, key, nil
 }
 
 // drawStrip renders def with raw effect parameters on the virtual strip

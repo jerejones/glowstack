@@ -13,6 +13,8 @@ import (
 
 	"github.com/jerejones/glowstack/internal/api"
 	"github.com/jerejones/glowstack/internal/app"
+	"github.com/jerejones/glowstack/internal/config"
+	"github.com/jerejones/glowstack/internal/describe"
 	"github.com/jerejones/glowstack/internal/frames"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/names"
@@ -80,10 +82,19 @@ func (u *ui) serverInfo() ServerInfo {
 
 // house is the looks on the house, top first.
 func (u *ui) house() House {
+	h, _ := u.houseDetail()
+	return h
+}
+
+// houseDetail is the house topic, and for each look (in its order) what
+// the light path reads of it.
+func (u *ui) houseDetail() (House, []lookPath) {
 	v := u.app.Current()
 	site := u.gens.get(u.app).site
 	layers := u.app.Stack.List()
 	h := House{Looks: make([]HouseLook, 0, len(layers))}
+	saved := u.described.all(u.app.Store)
+	cover := make([]coverLook, 0, len(layers))
 	for _, l := range layers {
 		f := u.lookFacts(v, site, l)
 		hl := HouseLook{
@@ -104,9 +115,57 @@ func (u *ui) house() House {
 			src, at := u.sessions.source(l.ChangedBy), l.ChangedAt
 			hl.ChangedBy, hl.ChangedAt = &src, &at
 		}
+		pix := f.pixels
+		L, err := v.Engine.Inspect(&l)
+		if err != nil {
+			L = nil
+		}
+		named, kind := travelOf(v, L, &l)
+		hl.About = about(L, hl.Name, named, kind, describedAs(v.Config, saved, l.Preset, hl.Pattern)...)
+		cover = append(cover, coverLook{id: l.ID, name: hl.Name, lights: pix, covers: hl.SeeThrough.Mode == describe.SeeOff})
 		h.Looks = append(h.Looks, hl)
 	}
-	return h
+	// Coverage, the cells and the amber line (E3a, E3c).
+	g := u.gens.get(u.app)
+	cov := g.lights.cover(cover)
+	path := u.pathNow(g)
+	paths := make([]lookPath, len(h.Looks))
+	for i := range h.Looks {
+		hl, c := &h.Looks[i], cov[i]
+		hl.Showing = showing(len(cover[i].lights), c.covered)
+		hl.HiddenBy = make([]LookName, 0, len(c.hiddenBy))
+		var by []string
+		for _, j := range c.hiddenBy {
+			hl.HiddenBy = append(hl.HiddenBy, LookName{ID: cover[j].id, Name: cover[j].name})
+			by = append(by, cover[j].name)
+		}
+		hl.Cells, hl.Covered = c.cells, c.shades
+		paths[i] = lookPath{id: hl.ID, name: hl.Name, place: hl.Place.Name, lights: cover[i].lights,
+			coveredAt: c.coveredAt, hiddenBy: by, brightness: hl.Brightness, strength: hl.SeeThrough.Amount}
+		hl.NotShowing = path.notShowing(paths[i])
+	}
+	return h, paths
+}
+
+// describedAs are the descriptions given for a look, most binding first:
+// what looks.describe saved for its look (or show), the look's describe
+// in the config, and its show's.
+func describedAs(cfg *config.Config, saved map[string]config.Describe, look, pattern string) []*config.Describe {
+	var out []*config.Describe
+	for _, id := range []string{look, pattern} {
+		if d, ok := saved[id]; ok && id != "" {
+			out = append(out, &d)
+		}
+	}
+	if p, ok := cfg.Preset(look); ok && look != "" {
+		out = append(out, p.Describe)
+	}
+	for i := range cfg.Shows {
+		if cfg.Shows[i].ID == pattern {
+			out = append(out, cfg.Shows[i].Describe)
+		}
+	}
+	return out
 }
 
 // facts are what the house topic and a try-on say about a look: where it
@@ -116,6 +175,8 @@ type facts struct {
 	pattern    string
 	brightness float64
 	travel     string
+	// pixels are its lights, in order (nil when they can't be read).
+	pixels []int32
 }
 
 // lookFacts reads a look's facts on the view v, naming its places as the
@@ -133,6 +194,7 @@ func (u *ui) lookFacts(v app.View, site *Site, l stack.Layer) facts {
 	f := facts{pattern: l.Effect, brightness: 1,
 		where: Where{Targets: ref(l.Areas()), Except: ref(l.Except), Spans: [][2]int32{}, Name: u.app.PlaceName(l)}}
 	if pix, err := v.Engine.Pixels(&l); err == nil {
+		f.pixels = pix
 		for _, r := range frames.Ranges(pix) {
 			f.where.Spans = append(f.where.Spans, [2]int32(r))
 		}
@@ -207,16 +269,34 @@ func (u *ui) dimmers() Dimmers {
 	return out
 }
 
-// library is the saved looks and shows.
+// library is the saved looks and shows: every look (preset), then every
+// show of the config that no look of the same id stands for, each
+// described (slice E2).
 func (u *ui) library() Library {
 	g := u.gens.get(u.app)
-	cfg := g.view.Config
+	v := g.view
+	cfg := v.Config
 	shows := map[string]bool{}
 	for _, p := range g.site.Patterns {
 		shows[p.ID] = p.Show
 	}
+	saved := u.described.all(u.app.Store)
+	// A look is described as it would be put on Everything.
+	describeLook := func(l stack.Layer, name string) About {
+		l.Target = g.site.Everything
+		L, err := v.Engine.Inspect(&l)
+		if err != nil {
+			L = nil
+		}
+		named, kind := travelOf(v, L, &l)
+		effect := l.Effect
+		if p, ok := cfg.Preset(l.Preset); ok {
+			effect = p.Effect
+		}
+		return about(L, name, named, kind, describedAs(cfg, saved, l.Preset, effect)...)
+	}
 	list := preset.New(cfg.Presets).List()
-	out := Library{Looks: make([]LibraryLook, 0, len(list))}
+	out := Library{Looks: make([]LibraryLook, 0, len(list)+len(cfg.Shows))}
 	for _, p := range list {
 		l := LibraryLook{ID: p.ID, Name: cmpOr(p.Name, names.Humanize(p.ID)), Pattern: p.Effect, Show: shows[p.Effect],
 			Favorite: cfg.PresetPins[p.ID], Source: api.SourceConfig}
@@ -236,6 +316,17 @@ func (u *ui) library() Library {
 			P map[string]any
 		}{p.Effect, p.Params})
 		l.Thumb = "looks/" + url.PathEscape(p.ID) + "/thumb.png?v=" + version(def)
+		l.About = describeLook(stack.Layer{Preset: p.ID}, l.Name)
+		out.Looks = append(out.Looks, l)
+	}
+	for _, s := range cfg.Shows {
+		if slices.ContainsFunc(list, func(p config.Preset) bool { return p.ID == s.ID }) {
+			continue
+		}
+		def, _ := json.Marshal(s)
+		l := LibraryLook{ID: s.ID, Name: cmpOr(s.Name, names.Humanize(s.ID)), Pattern: s.ID, Show: true, Source: api.SourceConfig,
+			Thumb: "looks/" + url.PathEscape(s.ID) + "/thumb.png?v=" + version(def)}
+		l.About = describeLook(stack.Layer{Effect: s.ID}, l.Name)
 		out.Looks = append(out.Looks, l)
 	}
 	return out

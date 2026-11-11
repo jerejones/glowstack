@@ -1802,6 +1802,68 @@ Numbered by slice, so slices built side by side never collide.
   no look on the house shows, leaves the house stack's version as it
   was. A rename is not frozen: a look on the house that shows it is named
   anew, and shows the same.
+- **P1.1. One function writes where a look is** (`ui/src/app/placeLine.ts`).
+  It arranges the names the server sends and makes none: a set whose
+  lights are exactly one listed place's is that place; a group the owner
+  made (none until the places overlay) stands for its members; the phone
+  joins with "and" ("Shed and Porch steps", "Fence, except Cart gate and
+  Loft eave"), the stack with commas. P4a and D1b use it.
+- **P1.2. Tonight's fold.** Up to three looks are full cards (p-tonight
+  draws three); beyond that the newest two stay whole and the rest fold
+  to one line each, under "on top of N more". Nothing is cut with an
+  ellipsis: a long name or place wraps.
+- **P1.3. The favorites are at the end of Tonight, in the flow,** not
+  pinned over the cards: on a short screen they sit above the tabs (the
+  screen fills the column), on a long one after the last card, which ends
+  at least 16 px above them at every count (standing difference 2;
+  `ui/e2e/tonight.test.mjs` measures it). With no favorites the row is
+  "Looks", the first six, and "Choose favorites" (plan 3.7).
+- **P1.4. A card's brightness is a still picture until P4a** makes it the
+  strip a thumb drags: the look's dots at rest, lit to its level, and the
+  number. Nothing on a card is a control yet, so nothing links to Adjust
+  (a placeholder until P6a).
+- **P2.1. Thumbnails are drawn from the sprite** (`api/thumbs.ts`,
+  `app/Thumb.tsx`): a tile is a grid of dots, each row the strip one
+  frame later, so the pattern's movement reads as it travels; one
+  animation loop draws every thumbnail on screen at the sprite's rate,
+  none off screen or hidden, and the resting row under reduced motion. A
+  still picture (a favorite, a folded card, the try-on's strip) takes the
+  resting row's colors. Tiles off screen are not laid out
+  (`content-visibility`), so 200 looks scroll as lightly as 20.
+- **P3a.1. A try-on is seeded by its link** (`/try?look=` or `?pattern=`,
+  `&on=`) only when the screen has none (plan decision 8); with `&swap=1`
+  (Looks adds it while a try-on is open) the look tapped takes the place
+  of the one in the sentence. The link is then replaced by plain `/try`,
+  so a reload does not start it again.
+- **P3a.2. The place list is a task screen of its own,** `/try/place`
+  (the first form of the list of places): it has a URL like every sheet,
+  and closing it with the down arrow goes back to the try-on. The time
+  sheet (three rows) is a sheet drawn by the try-on screen, with no URL.
+- **P3a.3. Leaving keeps the try-on; the X drops it.** Back, a tab or a
+  link leaves the try-on on the server, and every screen with the tab
+  bar shows the cool bar above the tabs, which opens it again. The X
+  sends `tryon.clear`.
+- **P3a.4. Put on, and what Back does after.** Done, the screen goes to
+  Tonight in the try-on's own history entry (a replace), so Back from
+  Tonight never returns to a try-on that is gone, and Tonight's Undo
+  takes it back. "Put on, and take everything else off" is in the menu
+  beside the button; holding the button for it is not built.
+- **P3b.1. Could not confirm, then the truth.** With no reply (5 s, or an
+  answer that says nothing), the red line says "We couldn't confirm
+  {look} went on. Checking…" under the alert icon from the start (the
+  first moment is already a failure of the reply, if not of the look),
+  the button waits, and the try-on's own controls stay live. The screen
+  knows the truth once the hub has answered a ping sent after the
+  command gave up (`api/client.ts`, `heardSince`): the hub sends pending
+  state ahead of that answer, and refuses any command older than its
+  deadline, so the try-on still there means it did not go on. Then "Try
+  again" sends the same id once; gone means it went on. A restart gives
+  `restarted` and the restart's line, never "Try again".
+- **P3b.2. Undo's words are the server's** (`mine.undo`), so a reload
+  keeps them. After a restart the button reads "Nothing to undo",
+  disabled with the restart's line, until the next change. A try-on lost
+  with the session is said once, by name, in the bar above the tabs
+  until dismissed (`api/mine.ts`, `useLostTryOn`).
 
 ### Output-relative indices
 
@@ -2317,6 +2379,134 @@ power step of the light path. It is the `power` topic, built in
   stack, engine, compositor, observers and output stage): the operation
   to compare when a change touches the render path.
 
+### Looks describe themselves (slice E2)
+
+What a look is like in a person's words, for every look in the library
+and on the house: `About` in `house` and `looks`, built by
+`internal/describe` and `internal/uiapi/describe.go`.
+
+- **E2.1. Gaps are asked of the look; See-through is read by the
+  engine's rule.** A pattern declares whether it leaves some lights
+  transparent (`render.Def.Gaps`): never (most), always (Sparkle, and
+  Burst, which has no `overlay` setting and paints only its bursts), when
+  one setting is on (Chase's `overlay`), or by a function of the look's
+  values: a composite unless a part at full opacity lights every light
+  (blend replace, or a part that leaves no gaps); a show with `overlay`
+  on unless cues on its whole place, at full opacity with no fades, that
+  leave no gaps (or replace) play from its start to its end.
+  `Def.LeavesGaps(values)` answers for a look; `Def.GapsRule` is what the
+  site document's `Pattern.gaps` and `gaps_when` say ("never", "always",
+  "setting", "depends"). `TestGapsAnswerIsWhatTheEngineDraws` renders
+  every pattern of both example sites, and Chase and the shows with
+  `overlay` on and off, and checks the answer against the lights the
+  compositor found left transparent.
+  The See-through reading (`describe.ReadSeeThrough`): `replace` at full
+  strength is Off; `over` at full strength is Off when the look leaves no
+  gaps and Mixes with it when it does; `add`, `max` and `multiply` are
+  Adds its light, Keeps the brighter and Tints it. **`replace` below full
+  strength reads Mixes with it**: the engine draws it as the look's color
+  blended with what is under it by the amount (`render.Blend`:
+  `Lerp(under, look, opacity)`), so what is under it shows. The interface
+  never writes it.
+- **E2.2. Each part comes from the first that sets it**: what
+  `looks.describe` saved in the data folder (`descriptions.json`, a new
+  file, so `presets.saved.yaml` keeps its schema), the config's optional
+  `describe` on a preset or a show (`line`, `tags`, `main`; at most three
+  main settings, checked by the loader), else what `internal/describe`
+  works out. A main setting given that is not the pattern's is left out.
+  `described` is set when any part was given.
+- **E2.3. What is worked out** (section 3.7 of the plan, "a look's
+  description"). The line is about how it moves: "Still warm white",
+  "Drifts along Yard sweep" (the verb from the travel's kind and the
+  fastest speed: drifts under 0.1 m/s, races from 1 m/s, sweeps on an
+  axis, spreads from a point, turns around one), "Sparkles in blue",
+  "Sparkle on rainbow" (a composite: its top part on its bottom one's
+  colors), "Show · 6 min". Tags are moods and occasions: Calm or Lively
+  (from its speed, and sparkle or not), Sparkly, Warm, Cool, White or
+  Colorful (from its colors and palette), and a holiday named in its name
+  with Holidays. Every look has one. A tag is never a pattern or a kind of
+  travel (tested on `examples/fictional`). The main settings are the ones
+  Home Assistant's WLED controls reach (color, speed, intensity, palette,
+  in that order; never a background), then its colors and speed; a
+  show's are its playback rate and loop. The travel kind is the kind of
+  the travel it names (by id or inline), else its place's
+  (`Engine.Mapping`); a show's is `show`. A library look is described as
+  it would be put on Everything.
+- **E2.4. Shows in the library, and their thumbnail.** The `looks` topic
+  lists every look, then every show of the config that no look of the
+  same id stands for (`show: true`, `pattern` its id). A show's thumbnail
+  (`looks/{id}/thumb.png`, the same headers) is its cues' strips in the
+  order they start, the frames shared out among them
+  (`api.Strips.Sequence`); a show inside a show stands for its own cues,
+  and the look's settings for a cue (`<cue>.<setting>`) apply to it.
+- **`looks.describe`** (`{look, line?, tags?, main?}`) saves how a look or
+  a show is described; with none of the three it removes what was saved.
+  It changes no light and is not in the history. The file is written once
+  the command's transaction commits (`run.write`), so a command refused
+  late saves nothing. It has no undo step.
+
+### Covered, and the cells (slice E3a)
+
+- **E3a.1. Coverage is structural.** A look covers a light when the light
+  is in its place set and its See-through is Off (E2.1). Walking the
+  stack from the top down (in `lightIndex.cover`), a look's light is covered when a
+  look above covers it; `showing` is `all`, `part`, `hidden` or `none` (no
+  lights), and `hidden_by` lists the topmost covering look of each
+  covered light. It is recomputed whenever `house` is built, never from a
+  frame, so a Sparkle over a solid look reads the same every time. A
+  look's lights are its place set's (`Engine.Pixels`), never its
+  `target`, so a look on a strip's own id, on an area the site document
+  does not list, or with places taken off is counted exactly. Per column
+  of the site document's `columns`, `cells` is `on` (its place holds all
+  the column's lights), `part` or `off`, and `covered` says how much of
+  what it is on there is covered (`none`, `part`, `all`). A look taken
+  off one place has an `off` cell there; a look on part of a strip has a
+  `part` cell. Fading in or out is not coverage: a look is counted at its
+  settings, as the stack has it.
+- **E3a.2. Cost.** Coverage is worked out again only when a look's lights
+  or whether it covers change (`lightIndex.cover` keeps the last), so a
+  drag of a brightness or a speed reuses it. On the busy large site,
+  medians of five (`go test -bench`, CPU per operation): building `house`
+  costs about 0.35 ms (0.17 ms before E2 and E3a), 0.70 ms just after a
+  look moved (`BenchmarkHouseAfterAMove`); `GET /why` for the bottom look
+  about 0.55 ms (`BenchmarkWhy`); the `looks` topic of the large site's
+  config about 0.95 ms (`BenchmarkLibrary`), built only when the library
+  changes. A look's amber line stops at the first of its lights that shows; only
+  a dark look is walked whole.
+
+### Why is this dark (slice E3c)
+
+- **E3c.1. The light path** (`internal/uiapi/path.go`, `GET /why`). Six
+  steps in the design's order, each checked over every light of the look
+  or the strip, whether or not a step above stopped it:
+  1. **The look**: covered by looks above (`covered`), its own
+     brightness or strength at 0 (`no_light`); for a strip, a light with
+     no look on it (`no_look`, "No look covers this"); on a strip the
+     look asked about on each light is the topmost one on it.
+  2. **Dimmers**: the whole house at 0% (`house_dimmer`), or a zone at
+     0% holding the light (`zone_dimmer`). The text multiplies them out
+     ("Look 80% × Porch 0% × Whole house 100%.").
+  3. **Power**: the power limit's latest scale (E3b) at 0 for the light's
+     controller (`power`); otherwise its line from `power`.
+  4. **Controllers**: the controller has not answered its last check
+     (`not_answering`), or answers and is not sent to (`not_sent`). In
+     practice mode nothing is sent and this step is fine and says so.
+     Not checked yet is not a cause.
+  5. **Strips**: a strip not `working` (`not_wired`, `repair`,
+     `replace`).
+  6. **The house**: how many lights show through every step;
+     `dark_strips` are the strips none of whose lights show.
+  `first` is the first step that stops any light. A step that stops some
+  is `blocking` with a `cause`, a `title` ("Dimmers: Porch is at 0%") and
+  its `fix`: for a dimmer at 0% a `dimmer.raise` for the look (on a strip,
+  the look that shows most of it), with the button's words ("Turn Porch
+  up to 100%") and what else it lights, from the same `raiseFor` the
+  command runs; for everything else, words saying what a person has to
+  do. A fix is never a power command.
+  A look on the house whose lights all stop somewhere has `not_showing`
+  in `house`: the first step, its cause and the amber line ("Porch is at
+  0%", "hidden under Northern veil", "Gable east south isn't wired yet").
+
 ## Live map
 
 `internal/mapview`, at `/map/`. The routes are listed in its package doc.
@@ -2407,8 +2597,9 @@ map and `/api/v1/` unchanged.
   /api/ui/v1/looks/{id}/thumb.png` and `patterns/{id}/thumb.png` are a
   look's and a raw pattern's moving thumbnails: the control API's strip
   sprite (`api.Strips`, shared, not copied), with `X-Strip-Frames`,
-  `X-Strip-FPS` and `X-Strip-Rest`. A show answers 404 `no_thumbnail`
-  until shows get a picture of their own.
+  `X-Strip-FPS` and `X-Strip-Rest`. A show's is its cues' strips in
+  sequence (E2.4). `GET /api/ui/v1/why?look=ID` or `?strip=ID` is the
+  light path (E3c.1).
 - **Sessions and the socket.** A screen's session and its one socket
   (decisions F3b.1 to F3b.11; the contract is "The socket" below). The
   client's side is `ui/src/api/`: `socket.ts` (the session, the socket,
@@ -2426,7 +2617,13 @@ map and `/api/v1/` unchanged.
   `quick_light`, `dimmer.set`, `dimmer.raise`, `undo` and
   `conflict.settle` (`internal/uiapi`: `commands.go`, `house.go`,
   `raise.go`, `undo.go`). The client's side is `ui/src/api/commands.ts`,
-  made in `main.tsx`; the screens that use it come in later slices.
+  made in `main.tsx` and handed to the screens by `api/client.ts`.
+- **The phone's screens** are `ui/src/phone/`: Tonight (`Tonight.tsx`,
+  P1), Looks (`Looks.tsx`, P2), trying on and the list of places
+  (`TryOn.tsx`, `PlacePicker.tsx`, P3a and P3b) and the cool bar
+  (`TryOnBar.tsx`); their pure parts (`tonight.ts`, `looks.ts`,
+  `tryon.ts`, `places.ts`) have `node --test` tests. Decisions P1.1 to
+  P3b.2.
 - **Types.** Wire structs are Go, in `internal/uiapi/types.go`; `tsgen`
   writes them to `ui/src/api/types.gen.ts`, which is committed. Change the
   Go and run `go run ./internal/uiapi/tsgen`; never edit or hand-merge the
@@ -2546,6 +2743,16 @@ or the id, and the look's `spans` are always the exact lights of the
 whole set, from the engine, so the client draws any look the same way.
 The place's `name` is said with those same names ("Shed, except Tower",
 "Everything"), never an id.
+
+**7b. What `house` and `looks` say about each look** (E2.2, E3a.1,
+E3c.1). Each look in both carries its `About`: `line`, `tags`, `main`,
+`travel_kind`, `moves`, `see_through` and `described`. Each look in
+`house` also carries `showing`, `hidden_by`, `cells` and `covered` (one
+each per column of the site document's `columns`) and `not_showing`.
+`house` is rebuilt on every change to the stack, on every dimmer change
+and once a second (the controllers' health and the power limit change
+with no event), and published only when it changed, so it is not resent
+while nothing changes.
 
 **7a. Delivered brightness: the `power` topic** (E3b.1, E3b.2). A
 seventh topic. `power.looks` lists, by id, each look the latest sample
