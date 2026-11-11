@@ -17,28 +17,17 @@
 }
 
 /* The screen's heading, for assistive technology and the document's
- * title: visually hidden as the phone hides its labels (a box a pixel
- * across, which screen readers read), inside a box of no size that clips
- * it wholly, so no part of it is painted anywhere, at the top left of the
- * band above the stack. */
-.hideBox {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 0;
-  height: 0;
-  overflow: hidden;
-}
-
+ * title: the studio draws no title (d-studio), so its box, a pixel
+ * across, lies outside the window, where it is never painted. It is not a
+ * control: nothing is hidden this way that can be pressed. */
 .hide {
   position: absolute;
-  left: 0;
+  left: -10000px;
   top: 0;
   width: 1px;
   height: 1px;
   margin: 0;
   overflow: hidden;
-  clip-path: inset(50%);
   white-space: nowrap;
 }
 

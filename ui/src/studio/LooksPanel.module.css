@@ -48,7 +48,7 @@
   flex: 1;
   min-height: 0;
   margin: 0;
-  padding: 0 var(--space-8) var(--space-24);
+  padding: 0 var(--space-8);
   list-style: none;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -56,6 +56,11 @@
 
 .item {
   display: block;
+}
+
+/* Room under the last row, to scroll it clear of the fade (in the list, so the list can still shrink to nothing). */
+.item:last-child {
+  padding-bottom: var(--space-24);
 }
 
 /* The fade over the list's last rows, ending at the footer's line. */

@@ -337,7 +337,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot }
         </p>
         <span className={styles.grow} data-grow />
         {key.length > 0 && (
-          <ul className={styles.key} aria-label={WORDS.key} data-stack-key>
+          <ul className={styles.key} aria-label={WORDS.stackKey} data-stack-key>
             {key.map((k) => (
               <li key={k} className={cx(text.m, styles.keyEntry)} data-key={k}>
                 <KeySwatch mark={k} />

@@ -32,6 +32,7 @@ export const WORDS = {
   houseShows: 'The house shows',
   afterPutOn: 'After you put it on',
   nothingOnStack: 'Nothing is on the house. Click a look to try it on.',
+  stackKey: 'Key to the stack',
   keyCovered: 'Covered by a newer look',
   keyNotWired: 'Not wired yet, stays dark',
   keyTrying: 'Trying on',
