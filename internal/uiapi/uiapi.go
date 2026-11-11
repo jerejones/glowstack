@@ -134,7 +134,11 @@ func Mount(opts Options) httpserver.Mount {
 		// Every change to the house, by anyone, marks the undo steps it
 		// touches, at the one point it passes with the lock held (marks.go).
 		a.Stack.Watch = u.watchStack
+		// Any change to the house stack, a fade ending included, changes a
+		// try-on's version (tryVersion): its screen is sent the new one.
+		a.Stack.OnChange(func() { u.hub.markAllMine() })
 		a.WatchDimmers(u.watchDimmer)
+		u.sessions.onDrop = u.marks.retire
 		u.hub.listen(a)
 		a.OnReload(u.pruneTryOns)
 		u.register(s)

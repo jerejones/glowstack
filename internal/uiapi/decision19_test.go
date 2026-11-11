@@ -6,7 +6,11 @@ package uiapi
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 // Decision 19: tryon.put_on and dimmer.raise (tryon) name the version of
@@ -15,7 +19,7 @@ import (
 // the house and the try-on as it is; the version shown works.
 
 // shown is the try-on's version as this screen was last sent it.
-func (sc *screen) shown(t *testing.T) uint64 {
+func (sc *screen) shown(t *testing.T) string {
 	t.Helper()
 	m, _ := latest(sc.c, mine)
 	if m == nil || m.TryOn == nil {
@@ -125,5 +129,248 @@ func TestLibraryUndoNamesTheStepItShowed(t *testing.T) {
 	sc.do("undo", "", map[string]any{"step": *second.UndoStep}).must(t)
 	if p, _ := r.a.Current().Config.Preset("glitter"); p.Name != "Glitter" {
 		t.Fatalf("the undo of the step shown: %q", p.Name)
+	}
+}
+
+// R12 (WP1 review 6). The try-on's version covers what Put on would do,
+// not only what the try-on stores: a change on the house that the try-on
+// reads, landing between the shown state and the Put on, is refused; a
+// change it doesn't read may or may not be, and is never wrong.
+func TestTheVersionCoversWhatPutOnReads(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		only   bool
+		change func(r *rig, other *screen, edited, beside string)
+	}{
+		{"another hand changes a value of the look it edits", false, func(r *rig, o *screen, edited, _ string) {
+			o.do("look.change", "", map[string]any{"look": edited, "settings": map[string]any{"color": "#00ff00"}}).must(r.t)
+		}},
+		{"the look it edits leaves the house", false, func(r *rig, o *screen, edited, _ string) {
+			o.do("look.take_off", "", map[string]any{"look": edited}).must(r.t)
+		}},
+		{"a look goes on that only would take off", true, func(r *rig, _ *screen, _, _ string) { r.push("yard", "#0000ff") }},
+		{"a look that only would take off changes", true, func(r *rig, o *screen, _, beside string) {
+			o.do("look.change", "", map[string]any{"look": beside, "settings": map[string]any{"color": "#ffffff"}}).must(r.t)
+		}},
+		{"a look that only would take off leaves", true, func(r *rig, o *screen, _, beside string) {
+			o.do("look.take_off", "", map[string]any{"look": beside}).must(r.t)
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRig(t, rigOptions{})
+			edited := r.push("porch", "#ff0000")
+			beside := r.push("shed", "#ff8800")
+			sc, other := r.screen(""), r.screen("")
+			start := sc.do("tryon.start", "", map[string]any{"edit": edited, "settings": map[string]any{"brightness": 0.5}}).must(t)
+			m := sc.mineAt(start.V, "the try-on shown", func(m *Mine) bool { return m.TryOn != nil })
+			v := m.TryOn.Version
+			c.change(r, other, edited, beside)
+			before := houseLights(t, r)
+			fields := map[string]any{"expect": v}
+			if c.only {
+				fields["only"] = true
+			}
+			sc.do("tryon.put_on", "", fields).refused(t, "changed")
+			if houseLights(t, r) != before {
+				t.Fatal("a refused Put on changed the house")
+			}
+			// The screen is sent the new version with the change, and Put
+			// on naming it works.
+			now := sc.mineAt(0, "the new version", func(m *Mine) bool { return m.TryOn != nil && m.TryOn.Version != v })
+			if c.name == "the look it edits leaves the house" {
+				return // it is gone: Put on is refused for that, rightly
+			}
+			fields["expect"] = now.TryOn.Version
+			sc.do("tryon.put_on", "", fields).must(t)
+		})
+	}
+	// A change the try-on doesn't read (a dimmer) may leave the version as
+	// it is; Put on then puts on exactly what was shown.
+	r := newRig(t, rigOptions{})
+	sc := r.screen("")
+	start := sc.do("tryon.start", "", map[string]any{"look": "warm-white"}).must(t)
+	v := sc.mineAt(start.V, "the try-on shown", func(m *Mine) bool { return m.TryOn != nil }).TryOn.Version
+	sc.do("dimmer.set", "", map[string]any{"zone": "porch", "level": 0.5}).must(t)
+	if a := sc.do("tryon.put_on", "", map[string]any{"expect": v}); a.status == 200 {
+		if l := r.a.Stack.List(); len(l) != 1 || l[0].Preset != "warm-white" {
+			t.Fatalf("put on: %+v", l)
+		}
+	} else {
+		a.refused(t, "changed")
+	}
+}
+
+// A reload after a hand edit gives a look on the house its look's new
+// version (an old entry point's own work, with no event): the try-on that
+// edits that look reads it, so its version changes too.
+func TestAReloadThatChangesTheEditedLookChangesTheVersion(t *testing.T) {
+	cfg := t.TempDir()
+	copyTree(t, "../../examples/fictional/config", cfg)
+	r := newRig(t, rigOptions{config: cfg})
+	var on struct{ ID string }
+	r.do("POST", r.url+"/api/v1/layers", map[string]any{"target": "porch", "preset": "warm-white"}, &on)
+	sc := r.screen("")
+	start := sc.do("tryon.start", "", map[string]any{"edit": on.ID, "settings": map[string]any{"brightness": 0.5}}).must(t)
+	v := sc.mineAt(start.V, "the try-on shown", func(m *Mine) bool { return m.TryOn != nil }).TryOn.Version
+	file := filepath.Join(cfg, "presets.yaml")
+	b, _ := os.ReadFile(file)
+	if err := os.WriteFile(file, []byte(strings.Replace(string(b), `color: "#ff9a40/c0"`, `color: "#ff8a30/c0"`, 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.a.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	sc.do("tryon.put_on", "", map[string]any{"expect": v}).refused(t, "changed")
+}
+
+// WP1 review 7 (R12a, R12b). The version a screen names covers everything
+// Put on and a try-on Raise read: the try-on, the house stack, the
+// dimmers and the config. A change to any of them, landing between the
+// shown state and the press, is refused, for both commands.
+func TestTheVersionCoversEverythingPutOnAndRaiseRead(t *testing.T) {
+	for _, change := range []struct {
+		name string
+		do   func(r *rig, sc *screen, item string)
+	}{
+		{"the try-on", func(r *rig, sc *screen, item string) {
+			sc.do("tryon.change", "", map[string]any{"item": item, "settings": map[string]any{"brightness": 0.4}}).must(r.t)
+		}},
+		{"the house", func(r *rig, _ *screen, _ string) { r.push("shed", "#00ff00") }},
+		{"a dimmer", func(r *rig, _ *screen, _ string) {
+			r.screen("").do("dimmer.set", "", map[string]any{"zone": "", "level": 0.7}).must(r.t)
+		}},
+		{"the config", func(r *rig, _ *screen, _ string) {
+			if _, err := r.a.Reload(); err != nil {
+				r.t.Fatal(err)
+			}
+		}},
+	} {
+		for _, cmd := range []string{"tryon.put_on", "dimmer.raise"} {
+			t.Run(change.name+" before "+cmd, func(t *testing.T) {
+				r := newRig(t, rigOptions{})
+				sc := r.screen("")
+				r.screen("").do("dimmer.set", "", map[string]any{"zone": "porch", "level": 0}).must(t)
+				start := sc.do("tryon.start", "", map[string]any{"look": "warm-white", "place": map[string]any{"targets": []string{"porch"}, "except": []string{}}}).must(t)
+				m := sc.mineAt(start.V, "the try-on shown", func(m *Mine) bool { return m.TryOn != nil })
+				v := m.TryOn.Version
+				change.do(r, sc, start.Item)
+				house, levels := houseLights(t, r), r.a.Brightness()
+				fields := map[string]any{"expect": v}
+				if cmd == "dimmer.raise" {
+					fields["tryon"] = true
+				}
+				sc.do(cmd, "", fields).refused(t, "changed")
+				if houseLights(t, r) != house || fmt.Sprint(r.a.Brightness()) != fmt.Sprint(levels) {
+					t.Fatal("a refused command changed the house or a dimmer")
+				}
+				// The new version is pushed with the change, and works.
+				now := sc.mineAt(0, "the new version", func(m *Mine) bool { return m.TryOn != nil && m.TryOn.Version != v })
+				fields["expect"] = now.TryOn.Version
+				sc.do(cmd, "", fields).must(t)
+			})
+		}
+	}
+}
+
+// WP1 review 8 (R12c). A change to any of the four things the version
+// covers can't land between a Put on's (or a try-on Raise's) comparison
+// and its commit: the command holds, from the first to the last, what
+// each of their writers takes (a reload's publication included), so the
+// change comes wholly before (and the press is refused) or wholly after.
+// Here each change is started while the command is held inside its
+// transaction, after its comparison: it waits, the command commits on
+// what it compared, and the change follows.
+func TestNothingTheVersionCoversLandsBetweenCompareAndCommit(t *testing.T) {
+	for _, change := range []string{"a reload", "the try-on", "the house", "a dimmer"} {
+		for _, cmd := range []string{"tryon.put_on", "dimmer.raise"} {
+			t.Run(change+" during "+cmd, func(t *testing.T) {
+				cfg := t.TempDir()
+				copyTree(t, "../../examples/fictional/config", cfg)
+				r := newRig(t, rigOptions{config: cfg})
+				sc := r.screen("")
+				r.screen("").do("dimmer.set", "", map[string]any{"zone": "porch", "level": 0}).must(t)
+				start := sc.do("tryon.start", "", map[string]any{"pattern": "solid", "settings": map[string]any{"color": "#ff0000"},
+					"place": map[string]any{"targets": []string{"porch"}, "except": []string{}}}).must(t)
+				v := sc.mineAt(start.V, "the try-on shown", func(m *Mine) bool { return m.TryOn != nil }).TryOn.Version
+				porch, _ := r.a.Current().Layout.Area("porch")
+				shown := len(porch.Pixels)
+				if change == "a reload" {
+					// Porch is redefined in the file: a reload would make it
+					// other lights.
+					areas := filepath.Join(cfg, "areas.yaml")
+					b, _ := os.ReadFile(areas)
+					if err := os.WriteFile(areas, []byte(strings.Replace(string(b), "  - id: porch\n    include: [porch]", "  - id: porch\n    include: [shed-eave]", 1)), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+				u := r.uiOf()
+				gen := r.a.Current().Gen
+				try := u.sessions.get(sc.session.Session).try.Load().load()
+				landed := make(chan struct{})
+				held := false
+				hold := func(name string) {
+					if name != cmd || held {
+						return
+					}
+					held = true
+					go func() {
+						defer close(landed)
+						switch change {
+						case "a reload":
+							if _, err := r.a.Reload(); err != nil {
+								t.Errorf("the reload: %v", err)
+							}
+						case "the try-on":
+							r.send("tryon.change", sc.req(""), map[string]any{"item": start.Item, "settings": map[string]any{"brightness": 0.2}})
+						case "the house":
+							r.push("shed", "#00ff00")
+						case "a dimmer":
+							r.do("PUT", r.url+"/api/v1/brightness", map[string]any{"master": 0.6}, nil)
+						}
+					}()
+					time.Sleep(150 * time.Millisecond) // the change waits
+					// Nothing it covers changed while the command is in (the
+					// stack's and the dimmers' locks are this command's: the
+					// history's order says those, below).
+					if r.a.Current().Gen != gen || u.sessions.get(sc.session.Session).try.Load().load() != try {
+						t.Errorf("%s landed inside %s", change, cmd)
+					}
+				}
+				committing.Store(&hold)
+				fields := map[string]any{"expect": v}
+				if cmd == "dimmer.raise" {
+					fields["tryon"] = true
+				}
+				a := sc.do(cmd, "", fields)
+				committing.Store(nil)
+				<-landed
+				a.must(t)
+				// The change came wholly after: the command succeeded on the
+				// versions it compared, and the change is there too, not
+				// lost or overwritten (the stack's and dimmers' writers wait
+				// for the command's locks).
+				switch change {
+				case "a dimmer":
+					if r.level("") != 0.6 {
+						t.Errorf("the dimmer change is lost: %v", r.level(""))
+					}
+				case "the house":
+					if l := r.a.Stack.List(); l[0].Target != "shed" {
+						t.Errorf("the look put on during the command isn't on top: %+v", l[0])
+					}
+				}
+				if cmd == "tryon.put_on" {
+					// It went on where it was shown: the place as it was then.
+					l := r.a.Stack.List()
+					if len(l) == 0 {
+						t.Fatal("nothing put on")
+					}
+					if p := l[len(l)-1]; p.Effect != "solid" {
+						t.Fatalf("put on %+v", p)
+					}
+					_ = shown
+				}
+			})
+		}
 	}
 }

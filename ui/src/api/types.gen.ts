@@ -157,7 +157,7 @@ export interface Undo {
 export interface DimmerRaise {
   look?: string;
   tryon?: boolean;
-  expect?: number;
+  expect?: string;
   version?: string;
 }
 
@@ -186,7 +186,7 @@ export interface TryOnItem {
 
 export interface TryOnPutOn {
   only?: boolean;
-  expect?: number;
+  expect?: string;
 }
 
 export interface LooksSave {
@@ -248,6 +248,7 @@ export interface Light {
   controller: string;
   output: number;
   index: number;
+  output_light: number;
   position: 'measured' | 'estimated' | 'none';
   dead: boolean;
 }
@@ -627,7 +628,7 @@ export interface ControllerPower {
 }
 
 export interface TryOn {
-  version: number;
+  version: string;
   looks: TryOnLook[] | null;
   dark: RaisedDimmer[] | null;
   also: LookRef[] | null;

@@ -83,3 +83,19 @@ test('each drag, and each key step, is its own undo group', async () => {
   await done(2, 13);
   assert.deepEqual(sent.map((s) => s.group), ['g1', 'g2', 'g3']);
 });
+
+test('a drag cut short (the link lost) ends at once: nothing more is sent, the server\'s value shows, and the next drag is a new step', async () => {
+  const { live, sent, done } = rig();
+  live.set(30);
+  live.set(40); // waits behind 30
+  assert.equal(live.value(), 40);
+  live.cancel();
+  assert.equal(live.dragging(), false, 'the drag is over');
+  assert.equal(live.value(), null, "the server's value shows at once");
+  await done(0, 11); // the change already in flight is answered
+  assert.deepEqual(sent.map((s) => s.value), [30], 'the waiting value is dropped, never sent');
+  assert.equal(live.value(), null);
+  live.set(60);
+  live.end(60);
+  assert.notEqual(sent.at(-1)!.group, sent[0]!.group, 'a new drag after it is a new undo step');
+});

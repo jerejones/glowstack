@@ -50,6 +50,21 @@ const until = async (fn, what, ms = 15_000) => {
   assert.fail(`timed out: ${what}`);
 };
 const later = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+/**
+ * reach presses until the page is at the route matching url: a condition,
+ * not a moment. On a loaded machine the gate can go to Checking between
+ * the wait for live and the press, and the press is dropped, as it should
+ * be (see live, below); a person would press again, and so does this.
+ */
+async function reach(page, press, url) {
+  await until(async () => {
+    if (url.test(new URL(page.url()).pathname)) return true;
+    await live(page);
+    await press().catch(() => {});
+    return await page.waitForURL(url, { timeout: 2_000 }).then(() => true, () => false);
+  }, `the page reaches ${url}`, 30_000);
+}
 /**
  * live waits until the page's link is live. On a loaded machine the link
  * can go to Checking for a moment, which disables every control that
@@ -62,6 +77,11 @@ const live = (page) => page.waitForFunction(() => document.querySelector('[data-
 async function clean() {
   ctl('rm', '--all');
   await until(async () => (await layers()).length === 0, 'the house is empty');
+  // A look taken off fades (500 ms on this site) and leaves the list at
+  // once; the end of its fade is a change of the house, which moves the
+  // try-on's version (decision 19), so a Put on pressed before it would be
+  // refused as changed. Wait it out, so each case starts on a still house.
+  await later(1000);
 }
 
 /**
@@ -149,7 +169,11 @@ async function pressPutOn(page) {
   return atPress;
 }
 
-const onTonight = (page) => page.waitForURL((u) => u.pathname.endsWith('/v2/'), { timeout: 15_000 });
+const onTonight = (page) =>
+  page.waitForURL((u) => u.pathname.endsWith('/v2/'), { timeout: 15_000 }).catch(async (err) => {
+    const said = await page.locator('main').innerText().catch(() => '');
+    throw new Error(`${err.message}\nThe screen said: ${said.replace(/\s+/g, ' ').slice(0, 600)}`);
+  });
 
 /** The parts of the sentence: how to change each, and what the change sets. */
 const PARTS = {
@@ -165,36 +189,26 @@ const PARTS = {
   time: {
     control: (page) => page.getByRole('button', { name: /until I take it off/ }),
     change: async (page) => {
-      await live(page);
-      await page.getByRole('button', { name: /until I take it off/ }).click();
-      await page.waitForURL(/\/try\/time$/);
-      await live(page);
-      await page.getByRole('radio', { name: /^10 minutes/ }).or(page.getByRole('button', { name: /^10 minutes/ })).first().click();
-      await page.waitForURL(/\/try$/);
+      await reach(page, () => page.getByRole('button', { name: /until I take it off/ }).click({ timeout: 2_000 }), /\/try\/time$/);
+      await reach(page, () => page.getByRole('radio', { name: /^10 minutes/ }).or(page.getByRole('button', { name: /^10 minutes/ })).first().click({ timeout: 2_000 }), /\/try$/);
     },
     want: { time: '10m' },
   },
   place: {
     control: (page) => page.getByRole('button', { name: /^Shed ridge/ }),
     change: async (page) => {
-      await live(page);
-      await page.getByRole('button', { name: /^Shed ridge/ }).click();
-      await page.waitForURL(/\/try\/place$/);
+      await reach(page, () => page.getByRole('button', { name: /^Shed ridge/ }).click({ timeout: 2_000 }), /\/try\/place$/);
       await live(page);
       await page.getByRole('button', { name: /^Tower\b/ }).first().click();
-      await page.getByRole('button', { name: 'Close' }).first().click();
-      await page.waitForURL(/\/try$/);
+      await reach(page, () => page.getByRole('button', { name: 'Close' }).first().click({ timeout: 2_000 }), /\/try$/);
     },
     want: { place: 'tower' },
   },
   look: {
     control: (page) => page.getByRole('button', { name: /^Quiet blue/ }),
     change: async (page) => {
-      await live(page);
-      await page.getByRole('button', { name: /^Quiet blue/ }).click();
-      await page.waitForURL(/\/looks$/);
-      await page.getByRole('link', { name: /^Try on Signal amber/ }).click();
-      await page.waitForURL(/\/try$/);
+      await reach(page, () => page.getByRole('button', { name: /^Quiet blue/ }).click({ timeout: 2_000 }), /\/looks$/);
+      await reach(page, () => page.getByRole('link', { name: /^Try on Signal amber/ }).click({ timeout: 2_000 }), /\/try$/);
     },
     want: { look: 'signal-amber' },
   },
@@ -347,8 +361,7 @@ test('the time sheet has its own address: Back closes it to the try-on, which is
   const o = await open();
   try {
     const before = await shown(o.page);
-    await PARTS.time.control(o.page).click();
-    await o.page.waitForURL(/\/try\/time$/);
+    await reach(o.page, () => PARTS.time.control(o.page).click({ timeout: 2_000 }), /\/try\/time$/);
     await o.page.locator('dialog[open]').waitFor();
     await o.page.goBack();
     await o.page.waitForURL(/\/try$/);
@@ -634,9 +647,7 @@ test('the list of places reopened on a chosen strip opens its place and shows it
   await clean();
   const o = await open();
   try {
-    await live(o.page);
-    await PARTS.place.control(o.page).click();
-    await o.page.waitForURL(/\/try\/place$/);
+    await reach(o.page, () => PARTS.place.control(o.page).click({ timeout: 2_000 }), /\/try\/place$/);
     await live(o.page);
     await o.page.getByRole('button', { name: /^Show the strips of Shed$/ }).click();
     await o.page.getByRole('button', { name: /^Shed eave south/ }).click();

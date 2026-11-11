@@ -35,7 +35,7 @@ import { Choice } from './Choice.tsx';
 import { Icon, TRAVELS, type IconName } from './Icon.tsx';
 import { Slider } from './Slider.tsx';
 import { TextField } from './TextField.tsx';
-import { defined, demoAttrs, Guarded, Reasoned, useGated, type Demo, type Gated, type GuardProps } from './control.tsx';
+import { defined, demoAttrs, Guarded, Reasoned, useGated, type Demo, type Gated, type GuardProps, type Report } from './control.tsx';
 import { inUnits, parse, spoken, UNITS, type Unit } from './units.ts';
 import type { RGB } from './BrightnessStrip.tsx';
 import { cssColor } from '../styles/color.ts';
@@ -164,15 +164,21 @@ export function Swatches({ swatches, value, onChange, onMore, demo, ...gate }: G
  * A mouse cannot scroll the page by pressing, so it steps at once and
  * repeats while held. Keys step on each press, and a held key repeats by
  * itself. A hold also ends when the control is disabled: the button may
- * never see its press end then. Every step goes through the control's
- * report(), which needs the permit of the press it belongs to (useGated).
+ * never see its press end then. Every step reports with the permit of the
+ * press it belongs to, taken when the press starts (useGated's take): a
+ * step never borrows a later gesture's permit.
  */
-function usePressRepeat(step: () => void, disabled: boolean) {
+function usePressRepeat(step: (report: Report) => void, disabled: boolean, take: () => Report) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stepped = useRef(false);
   const claimed = useRef(false);
   const latest = useRef(step);
   latest.current = step;
+  // Every step of a press reports with that press's own permit, taken when it starts.
+  const held = useRef<Report | null>(null);
+  const go = () => {
+    if (held.current) latest.current(held.current);
+  };
   const stop = () => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
@@ -206,7 +212,7 @@ function usePressRepeat(step: () => void, disabled: boolean) {
     timer.current = setTimeout(() => {
       claimed.current = true;
       stepped.current = true;
-      latest.current();
+      go();
       hold(80);
     }, wait);
   };
@@ -216,17 +222,18 @@ function usePressRepeat(step: () => void, disabled: boolean) {
       stop();
       claimed.current = false;
       stepped.current = false;
+      held.current = take();
       if (e.pointerType === 'keyboard' || e.pointerType === 'virtual') return; // keys step on press, and repeat by themselves
       if (e.pointerType === 'mouse') {
         stepped.current = true;
-        latest.current();
+        go();
       }
       hold(450);
     },
     onPressEnd: stop,
     // A completed press: a key, or a tap that did not become a hold or a scroll.
     onPress: () => {
-      if (!stepped.current) latest.current();
+      if (!stepped.current) go();
     },
   };
 }
@@ -312,11 +319,11 @@ function useReturnFocus(open: boolean) {
 
 /** `demo` (/kit only) draws pointer-over and pressed on the one-more button, and focus on the number. */
 export function Stepper({ label, value, min = 1, max = Infinity, words, minReason, maxReason, onChange, demo, ...gate }: Gated & { label: string; value: number; min?: number; max?: number; words: (n: number) => string; minReason?: string; maxReason?: string; onChange?: (n: number) => void; demo?: Demo | undefined }) {
-  const { isDisabled, reason, why, report, guard } = useGated(gate);
+  const { isDisabled, reason, why, report, take, guard } = useGated(gate);
   const [typing, setTyping] = useState(false);
   const trigger = useReturnFocus(typing);
-  const less = usePressRepeat(() => report(onChange)(Math.max(min, value - 1)), isDisabled || value <= min);
-  const more = usePressRepeat(() => report(onChange)(Math.min(max, value + 1)), isDisabled || value >= max);
+  const less = usePressRepeat((r) => r(onChange)(Math.max(min, value - 1)), isDisabled || value <= min, take);
+  const more = usePressRepeat((r) => r(onChange)(Math.min(max, value + 1)), isDisabled || value >= max, take);
   const atMin = value <= min;
   const atMax = value >= max;
   const line = reason ?? (atMin ? (minReason ?? null) : atMax ? (maxReason ?? null) : null);

@@ -560,3 +560,16 @@
   outline: var(--focus-width) solid var(--focus);
   outline-offset: var(--focus-offset);
 }
+
+/* A part of a card that owns its touches (its strip, its menu): no box of its own. */
+.own {
+  display: contents;
+}
+
+/* The Dimmers pill, and who changed the whole house beside it. */
+.pillWith {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}

@@ -197,7 +197,16 @@ test('the list of places does by keyboard what the house does: a place, a strip 
     await page.getByText('Details').waitFor();
     const n5 = strip.reversed ? strip.last - 4 : strip.first + 4;
     assert.match(page.url(), new RegExp(`/light/${n5}$`));
-    // White, by keys, on the strip.
+    // One light offers nothing that would change more than that light (WP4 review 1, M4): what a
+    // screen acts on is what its heading names. Its strip is one explicit step away.
+    for (const name of [/^White on/, /^Dark on/, /^Take .* off/, /^Choose a look for/]) {
+      assert.equal(await page.getByRole('button', { name }).count(), 0, `the one-light screen offers ${name}`);
+    }
+    const toStrip = page.getByRole('link', { name: `Go to ${strip.name}` });
+    await toStrip.focus();
+    await page.keyboard.press('Enter');
+    await page.getByRole('heading', { level: 1, name: strip.name }).waitFor();
+    // White, by keys, on the strip, named as the strip.
     const w = page.getByRole('button', { name: `White on ${strip.name}` });
     await w.focus();
     await page.keyboard.press('Enter');
@@ -205,5 +214,47 @@ test('the list of places does by keyboard what the house does: a place, a strip 
   } finally {
     await ctx.close();
     ctl('rm', '--all');
+  }
+});
+
+test('M5: a dark place never says its looks are showing; it says why, and leads to the light path (a named place, a strip, unwired, part dark)', { skip }, async () => {
+  ctl('rm', '--all');
+  ctl('bri', 'porch', '1');
+  ctl('push', 'porch', 'solid', 'color="#ff8000"', 'fade_in=0');
+  const rail = site.strips.find((s) => s.id === 'porch-rail-west');
+  await until(async () => (await shown(rail)).some((v) => v > 20), 'the porch rail is lit');
+  ctl('bri', 'porch', '0');
+  await until(async () => (await shown(rail)).every((v) => v === 0), 'the porch rail is dark');
+  const { ctx, page } = await phone();
+  try {
+    for (const [path, name] of [['place/porch-rail', 'Porch rail'], [`place/${encodeURIComponent(rail.place)}`, rail.name]]) {
+      await page.goto(`${gs.url}/v2/${path}`);
+      await page.getByRole('heading', { level: 1, name }).waitFor();
+      const rows = page.getByRole('list', { name: 'What is on here, top first' });
+      await rows.getByText(/^On here, dark/).first().waitFor();
+      assert.equal(await rows.getByText(/^Showing/).count(), 0, `${name} at 0% says a look is showing`);
+      await page.getByText(/Dark here: .*Porch is at 0%/).waitFor();
+      await page.getByRole('link', { name: 'Why is this dark?' }).waitFor();
+    }
+    // Lit again: the looks show again, and the place says nothing about darkness.
+    ctl('bri', 'porch', '1');
+    await page.goto(`${gs.url}/v2/place/porch-rail`);
+    const rows = page.getByRole('list', { name: 'What is on here, top first' });
+    await rows.getByText('Showing here', { exact: true }).waitFor();
+    assert.equal(await page.getByText(/^Dark here/).count(), 0);
+    // Not wired: the steps are dark however the dimmers are set.
+    await page.goto(`${gs.url}/v2/place/porch-steps`);
+    await page.getByRole('heading', { level: 1, name: 'Porch steps' }).waitFor();
+    await page.getByText(/^Dark here: /).waitFor();
+    assert.equal(await page.getByRole('list', { name: 'What is on here, top first' }).getByText(/^Showing/).count(), 0);
+    // Part dark: the porch, whose rail lights and whose steps are not wired.
+    await page.goto(`${gs.url}/v2/place/porch`);
+    await page.getByRole('heading', { level: 1, name: 'Porch' }).waitFor();
+    await page.getByText(/^Part of this place is dark: /).waitFor();
+    await page.getByRole('link', { name: 'Why is this dark?' }).waitFor();
+  } finally {
+    await ctx.close();
+    ctl('rm', '--all');
+    ctl('bri', 'porch', '1');
   }
 });

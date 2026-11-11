@@ -20,10 +20,19 @@
 // checked or pressed state, a slider's spoken value, a stepper's number, a
 // live line, the address, what is open.
 //
-// Every distinct kind of control (its role or tag and its first class,
-// enabled or not) gets every gesture, and is touched at its middle and
-// inside its edge; further instances of a kind get the basic gesture at
-// their middle. The three test files that use this run side by side.
+// Which controls must be inert is read before anything is cut: a control
+// inside data-gated (the lights gate) or data-pends (a form that waits,
+// /kit's 'kit-pending') must be inert while the link is lost, and every
+// control that looks unavailable without being natively disabled
+// (aria-disabled, data-pending, read-only) must sit in a guard that says
+// data-inert: the kit's one predicate (control.tsx, inert). A control that
+// looks disabled and still issues permits fails.
+//
+// Every distinct kind of control (its role or tag, its first class, whether
+// it submits, opens or waits, enabled or not) gets every gesture at each of
+// its hit regions: its middle (the words), inside its edge (the padding),
+// and its icon; further instances of a kind get the basic gestures at their
+// middle. The five test files that use this run side by side.
 
 import { chrome, playwright, socketSwitch, startGlowstack, watch } from './harness.mjs';
 
@@ -55,15 +64,20 @@ export async function kitServer() {
       return { ctx, page };
     },
     /** lose cuts the page's link (the harness's socketSwitch) and waits for the gate to close. */
+    // and makes /kit's waiting form wait ('kit-pending'), so the walks treat waiting as they treat the gate.
     async lose(page) {
       await links.get(page).down();
-      await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'false');
+      await page.evaluate(() => dispatchEvent(new CustomEvent('kit-pending', { detail: true })));
+      await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'false' && [...document.querySelectorAll('[data-pends] button')].every((b) => b.hasAttribute('data-pending')));
     },
-    /** back restores it and waits for the gate to open. */
+    /** back restores it, ends the wait, and waits for the gate to open. */
     async back(page) {
       links.get(page).up();
-      await page.evaluate(() => dispatchEvent(new Event('online')));
-      await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true');
+      await page.evaluate(() => {
+        dispatchEvent(new CustomEvent('kit-pending', { detail: false }));
+        dispatchEvent(new Event('online'));
+      });
+      await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true' && ![...document.querySelectorAll('[data-pends] button')].some((b) => b.hasAttribute('data-pending')));
     },
     async stop() {
       await browser.close();
@@ -84,6 +98,7 @@ export async function watchKit(page) {
     window.__values = () => {
       const out = [location.href, document.querySelectorAll('dialog[open], [role=menu], form').length];
       for (const e of document.querySelectorAll('input, textarea, [role=switch], [role=radio], [aria-pressed], [aria-valuetext], [data-opens], [aria-live], [data-testid]')) {
+        if (e.closest('[data-live-announcer]')) continue; // React Aria's announcer (a button that starts waiting says so), not a value
         out.push([e.value, e.getAttribute('aria-checked'), e.getAttribute('aria-pressed'), e.getAttribute('aria-valuetext'), e.hasAttribute('data-opens') ? e.getAttribute('aria-label') ?? e.textContent : '', e.hasAttribute('aria-live') || e.hasAttribute('data-testid') ? e.textContent : ''].join('~'));
       }
       return out.join('|');
@@ -115,10 +130,15 @@ export async function parts(page, root, from = 0, freshOnly = false) {
         e.dataset.walk = String(i);
         const classes = (typeof e.className === 'string' ? e.className : '').split(/\s+/).filter(Boolean)[0] ?? '';
         const off = e.disabled === true || e.getAttribute('aria-disabled') === 'true';
+        // shared button CSS does not make a submit, an opener or a waiting button an ordinary one
+        const does = [e.type === 'submit' && 'submit', (e.hasAttribute('data-opens') || e.hasAttribute('aria-haspopup')) && 'opens', e.hasAttribute('data-pending') && 'waits'].filter(Boolean).join('+');
+        const stays = !!e.closest('[data-stays-live]');
         out.push({
           i,
-          kind: `${e.getAttribute('role') ?? e.tagName.toLowerCase()}.${classes}.${off ? 'off' : 'on'}`,
-          gated: !!e.closest('[data-gated]') && !e.closest('[data-stays-live]'),
+          kind: `${e.getAttribute('role') ?? e.tagName.toLowerCase()}.${classes}.${does}.${off ? 'off' : 'on'}`,
+          gated: (!!e.closest('[data-gated]') || !!e.closest('[data-pends]')) && !stays,
+          // a typed number's field: it stays live while its Apply waits for the link
+          field: stays && e.matches('input:not([type=range]), textarea') && !!e.closest('[data-gated]'),
           off,
           what: `${e.getAttribute('role') ?? e.tagName.toLowerCase()} "${(e.getAttribute('aria-label') || e.textContent || e.id).trim().replace(/\s+/g, ' ').slice(0, 40)}"`,
         });
@@ -175,12 +195,46 @@ export async function part(page, c, again) {
   return (await el.count()) ? el : null;
 }
 
-/** The points a part is touched at: its middle, and inside its edge (a button's padding, a slider's end). */
+/**
+ * The hit regions a part is touched at: its middle (a button's words), inside
+ * its edge (its padding, a slider's end), and its icon if it has one away
+ * from the middle; null where it has none.
+ */
 export async function pointsOf(el) {
-  const b = await el.boundingBox();
-  if (!b) return [];
-  const y = b.y + b.height / 2;
-  return [[b.x + b.width / 2, y], [b.x + Math.min(10, b.width / 4), y]];
+  return el.evaluate((e) => {
+    const b = e.getBoundingClientRect();
+    const y = b.top + b.height / 2;
+    const out = [[b.left + b.width / 2, y], [b.left + Math.min(10, b.width / 4), y], null];
+    const icon = e.querySelector('svg');
+    if (icon) {
+      const r = icon.getBoundingClientRect();
+      const at = [r.left + r.width / 2, r.top + r.height / 2];
+      if (r.width >= 2 && Math.abs(at[0] - out[0][0]) > 8) out[2] = at;
+    }
+    return out;
+  });
+}
+
+/** REGIONS names pointsOf's hit regions. */
+export const REGIONS = ['', ', at its edge', ', on its icon'];
+
+/**
+ * unagreed lists the parts that look unavailable without being natively
+ * disabled (aria-disabled, data-pending, read-only) but sit in a guard that
+ * still issues permits (no data-inert). A disabled menu item is the menu's
+ * own (React Aria leaves it out, and the walk presses it all the same).
+ */
+export function unagreed(page) {
+  return page.evaluate(() => {
+    const out = [];
+    for (const e of document.querySelectorAll('[data-walk]')) {
+      if (!e.isConnected || e.disabled === true || e.getAttribute('role') === 'menuitem') continue;
+      const looks = e.getAttribute('aria-disabled') === 'true' || e.hasAttribute('data-pending') || e.getAttribute('aria-readonly') === 'true' || e.readOnly === true;
+      const guard = e.closest('[data-guard]');
+      if (looks && !guard?.hasAttribute('data-inert')) out.push(`${e.getAttribute('role') ?? e.tagName.toLowerCase()} "${(e.getAttribute('aria-label') || e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40)}": looks unavailable, and its guard is not inert`);
+    }
+    return out;
+  });
 }
 
 /** fingerOf drives real touch input through CDP. */
@@ -215,83 +269,123 @@ export const SCROLLS = [
   ['diagonal', [[9, 8, 16], [18, 20, 16], [40, 70, 16], [60, 140, 16]]],
 ];
 
+// A swipe along a row that scrolls sideways (a chip row): [dx, dy, ms]; dx is away from its nearer end.
+export const SIDEWAYS = ['a sideways swipe along its row', [[20, 0, 16], [60, 1, 16], [100, 1, 16], [140, 2, 16]]];
+
 /**
  * prepScrolls puts two helpers in the page: __prep(i, at) centers part i,
- * finds the element a touch on it scrolls (the nearest that can, or the
- * page) and gives the point to touch (its middle, or inside its edge) and
- * the state before; __after() gives the state after. One round trip each.
+ * finds the element a touch on it scrolls up and down (the nearest that
+ * can, or the page) and the row it scrolls sideways (if any), and gives the
+ * point to touch (pointsOf's region `at`, or null where it has none) and the
+ * state before; __after() gives the state after. One round trip each.
  */
 async function prepScrolls(page) {
   await page.evaluate(() => {
-    window.__prep = (i, at) => {
-      const e = document.querySelector(`[data-walk="${i}"]`);
-      if (!e) return null;
-      e.scrollIntoView({ block: 'center', inline: 'nearest' });
-      let sc = document.scrollingElement;
+    const scroller = (e, axis) => {
       for (let n = e.parentElement; n; n = n.parentElement) {
         const st = getComputedStyle(n);
-        if (/(auto|scroll)/.test(st.overflowY) && n.scrollHeight > n.clientHeight + 1) {
-          sc = n;
-          break;
-        }
+        if (axis === 'y' && /(auto|scroll)/.test(st.overflowY) && n.scrollHeight > n.clientHeight + 1) return n;
+        if (axis === 'x' && /(auto|scroll)/.test(st.overflowX) && n.scrollWidth > n.clientWidth + 1) return n;
       }
+      return axis === 'y' ? document.scrollingElement : null;
+    };
+    window.__prep = (i, at, sideways) => {
+      const e = document.querySelector(`[data-walk="${i}"]`);
+      if (!e) return null;
+      // a sideways swipe needs room on both sides of the part in its row; the others keep the row as it is
+      e.scrollIntoView({ block: 'center', inline: sideways ? 'center' : 'nearest' });
+      const sc = scroller(e, 'y');
+      const row = scroller(e, 'x');
       window.__sc = sc;
+      window.__row = row;
       const r = e.getBoundingClientRect();
+      let point = [[r.left + r.width / 2, r.top + r.height / 2], [r.left + Math.min(10, r.width / 4), r.top + r.height / 2], null][at];
+      const icon = e.querySelector('svg');
+      if (at === 2 && icon) {
+        const b = icon.getBoundingClientRect();
+        if (b.width >= 2 && Math.abs(b.left + b.width / 2 - (r.left + r.width / 2)) > 8) point = [b.left + b.width / 2, b.top + b.height / 2];
+      }
       return {
-        x: at ? r.left + Math.min(10, r.width / 4) : r.left + r.width / 2,
-        y: r.top + r.height / 2,
+        point,
         top: sc.scrollTop,
         below: sc.scrollHeight - sc.clientHeight - sc.scrollTop,
+        row: row ? { left: row.scrollLeft, right: row.scrollWidth - row.clientWidth - row.scrollLeft } : null,
+        width: innerWidth,
         heard: window.__heard,
         values: window.__values(),
       };
     };
-    window.__after = () => ({ top: window.__sc.scrollTop, heard: window.__heard, values: window.__values() });
+    window.__after = () => ({ top: window.__sc.scrollTop, left: window.__row?.scrollLeft ?? 0, heard: window.__heard, values: window.__values() });
+    // a fling goes on after the finger lifts: the next touch waits until nothing has moved for five frames (at most 2 s)
+    window.__settle = () => new Promise((done) => {
+      const at = () => [window.__sc.scrollTop, window.__row?.scrollLeft ?? 0, document.scrollingElement.scrollTop].join();
+      let last = at();
+      let still = 0;
+      const t0 = performance.now();
+      const frame = () => {
+        const now = at();
+        still = now === last ? still + 1 : 0;
+        last = now;
+        if (still >= 5 || performance.now() - t0 > 2000) done();
+        else requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+    });
   });
 }
 
 /**
- * walkScrolls touches every part in list with the SCROLLS (all of them on
- * the first part of each kind, at its middle and inside its edge; the
- * straight one, at its middle, on the rest) and pushes what went wrong onto
- * problems. A straight scroll must scroll and nothing else (in a state
- * that locks scrolling, mustScroll is false: it changes nothing); every
- * other touch is a scroll or an adjustment, never both.
+ * walkScrolls touches every part in list with the SCROLLS (all of them, at
+ * each of its hit regions, on the first part of each kind; the straight
+ * one, at its middle, on the rest), and a part in a row that scrolls
+ * sideways also with a sideways swipe; it pushes what went wrong onto
+ * problems. A straight scroll, or the sideways swipe, must scroll and
+ * nothing else (in a state that locks scrolling, mustScroll is false: it
+ * changes nothing); every other touch is a scroll or an adjustment, never
+ * both.
  */
 export async function walkScrolls(page, kit, finger, list, problems, full, again, mustScroll = true, within = '') {
   await prepScrolls(page);
   let walked = 0;
   for (const c of list) {
     const first = !full.has(c.kind);
-    const gestures = first ? SCROLLS : SCROLLS.slice(0, 1);
     full.add(c.kind);
-    for (const [name, steps] of gestures) {
-      for (const at of name === SCROLLS[0][0] && first ? [0, 1] : [0]) {
-        let before = await page.evaluate(([i, at]) => window.__prep(i, at), [c.i, at]);
+    for (const [name, steps] of first ? [...SCROLLS, SIDEWAYS] : [SCROLLS[0], SIDEWAYS]) {
+      const sideways = name === SIDEWAYS[0];
+      const plain = name === SCROLLS[0][0] || sideways;
+      for (const at of first ? [0, 1, 2] : [0]) {
+        let before = await page.evaluate(([i, at, sw]) => window.__prep(i, at, sw), [c.i, at, sideways]);
         if (!before && again) {
           await again();
           await prepScrolls(page);
-          before = await page.evaluate(([i, at]) => window.__prep(i, at), [c.i, at]);
+          before = await page.evaluate(([i, at, sw]) => window.__prep(i, at, sw), [c.i, at, sideways]);
         }
         if (!before) {
           problems.push(`${within}${c.what}: gone, and not found again`);
           break;
         }
-        const { x, y } = before;
+        if (!before.point || (sideways && !before.row)) continue;
+        const [x, y] = before.point;
         const dir = before.below >= before.top ? -1 : 1;
+        const across = before.row && before.row.right >= before.row.left ? -1 : 1;
+        // a swipe stays on the screen: from a chip near its edge it is shorter
+        const reach = sideways ? Math.min(1, (across < 0 ? x - 4 : before.width - 4 - x) / 140) : 1;
         await finger.down(x, y);
         for (const [dx, dy, wait] of steps) {
           if (wait > 16) await page.waitForTimeout(wait);
-          await finger.move(x + dx, y + dir * dy);
+          await finger.move(sideways ? x + across * dx * reach : x + dx, sideways ? y + dy : y + dir * dy);
         }
+        // the finger rests before it lifts, so the scroll does not fling on into the next touch
+        await page.waitForTimeout(100);
         await finger.up();
         await page.waitForTimeout(40);
         const after = await page.evaluate(() => window.__after());
-        const scrolled = after.top !== before.top;
+        await page.evaluate(() => window.__settle());
+        const scrolled = sideways ? after.left !== before.row.left : after.top !== before.top;
         const heard = after.heard - before.heard;
         const changed = after.values !== before.values;
-        const where = `${within}${c.what}, ${name}${at ? ', at its edge' : ''}`;
-        if (name === SCROLLS[0][0]) {
+        const where = `${within}${c.what}, ${name}${REGIONS[at]}`;
+        if (plain) {
           if (!scrolled && mustScroll) problems.push(`${where}: no scroll`);
           if (heard || changed) problems.push(`${where}: ${heard} handler calls, values ${changed ? 'changed' : 'kept'}`);
         } else if (scrolled && (heard || changed)) problems.push(`${where}: scrolled and also ${heard} handler calls, values ${changed ? 'changed' : 'kept'}`);
@@ -302,7 +396,50 @@ export async function walkScrolls(page, kit, finger, list, problems, full, again
   return walked;
 }
 
-/** What is done to a disabled control: [name, (x, y, recover, el) => …]. recover() restores the link at the point that matters. */
+/**
+ * walkWheel turns a mouse wheel over every part in list (1440 px) and
+ * pushes what went wrong onto problems: the wheel never changes a value or
+ * reaches a handler. On the page it must scroll; in an opened state, it
+ * must when the part's own scroller (a sheet's body) can. A state the
+ * wheel closes (a menu) is opened again for the next part.
+ */
+export async function walkWheel(page, kit, list, problems, again, within = '') {
+  const kept = (v) => v.split('|').slice(2).join('|'); // not what is open: a wheel may close a menu
+  let walked = 0;
+  for (const c of list) {
+    const el = await part(page, c, again);
+    if (!el) continue;
+    const before = await el.evaluate((e) => {
+      e.scrollIntoView({ block: 'center' });
+      let sc = null;
+      for (let n = e.parentElement; n; n = n.parentElement) {
+        const st = getComputedStyle(n);
+        if (/(auto|scroll)/.test(st.overflowY) && n.scrollHeight > n.clientHeight + 1) {
+          sc = n;
+          break;
+        }
+      }
+      window.__wsc = sc ?? document.scrollingElement;
+      const r = e.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2, own: !!sc, top: window.__wsc.scrollTop, room: window.__wsc.scrollHeight - window.__wsc.clientHeight };
+    });
+    await page.mouse.move(before.x, before.y);
+    const was = { heard: await kit.heard(), values: kept(await kit.values()) };
+    await page.mouse.wheel(0, before.top > before.room / 2 ? -240 : 240);
+    // the wheel scrolls smoothly: wait for it to start, at most a second
+    const moved = await page.waitForFunction((top) => window.__wsc.scrollTop !== top, before.top, { timeout: 1000 }).then(() => true, () => false);
+    if (!moved && (!within || before.own)) problems.push(`${within}${c.what}: the wheel did not scroll`);
+    if ((await kit.heard()) !== was.heard || kept(await kit.values()) !== was.values) problems.push(`${within}${c.what}: the wheel changed a value`);
+    walked++;
+  }
+  return walked;
+}
+
+/**
+ * What is done to a disabled control: [name, (x, y, recover, el) => …, at
+ * every hit region]. recover() restores the link (and ends the wait) at the
+ * point that matters.
+ */
 export function disabledGestures(page, finger) {
   const down = (x, y) => (finger ? finger.down(x, y) : page.mouse.move(x, y).then(() => page.mouse.down()));
   const move = (x, y) => (finger ? finger.move(x, y) : page.mouse.move(x, y));
@@ -312,13 +449,22 @@ export function disabledGestures(page, finger) {
       await down(x, y);
       await recover();
       await up();
-    }],
+    }, true],
     ['tapped, then the link back at once', async (x, y, recover) => {
       await down(x, y);
       await up();
       await recover();
       await page.waitForTimeout(250); // past React Aria's delayed fallback click
-    }],
+    }, true],
+    // Another gesture comes between: the keys reach the control, now enabled, and press Shift on it.
+    // It is a gesture of its own, and lends nothing to the press still held.
+    ['pressed, the link back while held, Shift on it, released in place', async (x, y, recover, el) => {
+      await down(x, y);
+      await recover();
+      await el.focus().catch(() => {});
+      await page.keyboard.press('Shift');
+      await up();
+    }, true],
     ['dragged, the link back while held, dragged on and released', async (x, y, recover) => {
       await down(x, y);
       await move(x + 30, y + 1);
@@ -326,82 +472,184 @@ export function disabledGestures(page, finger) {
       await recover();
       await move(x - 40, y + 1);
       await up();
-    }],
+    }, false],
     ['keys and typing, then the link back', async (x, y, recover, el) => {
       // Only at the control itself: an arrow can move focus to an enabled neighbor in a group,
-      // and a key there is that neighbor's. A control that cannot take focus gets no keys.
+      // and a key there is that neighbor's. A natively disabled control takes no focus, so no
+      // keys: its keys are walked by a key held across the loss, below.
       const at = () => el.evaluate((e) => {
         e.focus();
         return document.activeElement === e;
       });
       for (const key of ['Enter', 'Space', 'ArrowRight', 'ArrowUp', 'Home', 'PageUp', '5']) if (await at()) await page.keyboard.press(key);
       await recover();
+    }, false],
+  ];
+}
+
+/** What is done, while its action waits for the link, to a typed number's field that stays live. */
+function fieldGestures(page) {
+  return [
+    ['typed in and Enter, then the link back', async (el, recover) => {
+      await el.focus();
+      await page.keyboard.press('End');
+      await page.keyboard.type('0');
+      await page.keyboard.press('Backspace');
+      await page.keyboard.press('Enter');
+      await recover();
+      await page.waitForTimeout(250);
+    }],
+    ['Enter held, the link back, Enter let go', async (el, recover) => {
+      await el.focus();
+      await page.keyboard.down('Enter');
+      await recover();
+      await page.keyboard.up('Enter');
+    }],
+    ['Enter, the link back, Shift', async (el, recover) => {
+      await el.focus();
+      await page.keyboard.press('Enter');
+      await recover();
+      await page.keyboard.press('Shift');
     }],
   ];
 }
 
+/** What is done to an enabled control that becomes inert while it is held: [name, (x, y, lose, back, el) => …]. */
+function interruptions(page, finger) {
+  const down = (x, y) => (finger ? finger.down(x, y) : page.mouse.move(x, y).then(() => page.mouse.down()));
+  const move = (x, y) => (finger ? finger.move(x, y) : page.mouse.move(x, y));
+  const up = () => (finger ? finger.up() : page.mouse.up());
+  return [
+    ['begun enabled, cut while held, moved, the link back, released', async (x, y, lose, back) => {
+      await down(x, y);
+      await lose();
+      await move(x + 40, y + 1);
+      await back();
+      await up();
+    }, true],
+    ['begun enabled, cut while held, the link back, released in place', async (x, y, lose, back) => {
+      await down(x, y);
+      await lose();
+      await back();
+      await up();
+    }, true],
+    ['begun enabled, cut while held, the link back, Shift on it, released in place', async (x, y, lose, back, el) => {
+      await down(x, y);
+      await lose();
+      await back();
+      await el.focus().catch(() => {});
+      await page.keyboard.press('Shift');
+      await up();
+    }, true],
+    // A key's lifetime: it went down while the control was enabled, and comes up after the link is back.
+    ['Space held, cut, the link back, Space let go', async (x, y, lose, back, el) => {
+      if (!(await el.evaluate((e) => { e.focus(); return document.activeElement === e; }))) return 'no focus';
+      await page.keyboard.down(' ');
+      await lose();
+      await back();
+      await page.keyboard.up(' ');
+    }, false],
+    ['Enter held, cut, the link back, Enter let go', async (x, y, lose, back, el) => {
+      if (!(await el.evaluate((e) => { e.focus(); return document.activeElement === e; }))) return 'no focus';
+      await page.keyboard.down('Enter');
+      await lose();
+      await back();
+      await page.keyboard.up('Enter');
+    }, false],
+  ];
+}
+
 /**
- * walkDisabled cuts the link and, for every part in list: a gated part
- * that is not disabled is a problem; each disabled part gets the disabled
- * gestures (all on the first of its kind, the first two on the rest), each
- * with the link restored where it matters, and nothing may reach a handler
- * or change a value. Then a press begun on each kind of enabled gated part
- * is cut while held, and must report nothing after the cut.
+ * walkDisabled reads which parts look unavailable without being inert,
+ * cuts the link (and makes the waiting form wait), and, for every part in
+ * list: a gated part that is not disabled is a problem; each disabled part
+ * gets the disabled gestures (all, at each hit region, on the first of its
+ * kind; the first two at its middle on the rest), each with the link
+ * restored where it matters, and nothing may reach a handler or change a
+ * value. A typed number's live field is typed in and its Enter pressed
+ * while its Apply waits. Then each kind of enabled gated part is pressed,
+ * or keyed, and cut while held, and must report nothing after the cut.
  */
 export async function walkDisabled(page, server, kit, finger, list, problems, full, again) {
   const gestures = disabledGestures(page, finger);
+  const blur = () => page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
   let walked = 0;
+  problems.push(...(await unagreed(page)));
   await server.lose(page);
+  problems.push(...(await unagreed(page)).map((p) => `${p}, the link lost`));
   for (const c of list) {
     let el = await part(page, c, again);
     if (!el) continue;
     const off = await el.evaluate((e) => e.disabled === true || e.getAttribute('aria-disabled') === 'true');
     if (c.gated && !off) problems.push(`${c.what}: still enabled while the link is lost`);
+    if (c.field) {
+      for (const [name, act] of fieldGestures(page)) {
+        el = await part(page, c, again);
+        if (!el) break;
+        const before = { heard: await kit.heard() };
+        await act(el, () => server.back(page));
+        await page.waitForTimeout(120);
+        const heard = (await kit.heard()) - before.heard;
+        if (heard) problems.push(`${c.what}, ${name}: ${heard} handler calls`);
+        if (!(await el.count())) problems.push(`${c.what}, ${name}: its editor closed (it applied)`);
+        walked++;
+        await blur();
+        await server.lose(page);
+      }
+      continue;
+    }
     if (!off) continue;
-    const mine = full.has(c.kind) ? gestures.slice(0, 2) : gestures;
+    const first = !full.has(c.kind);
     full.add(c.kind);
-    for (const [name, act] of mine) {
-      el = await part(page, c, again);
-      if (!el) break;
-      await el.evaluate((e) => e.scrollIntoView({ block: 'center', inline: 'nearest' }));
-      const [[x, y]] = await pointsOf(el);
-      await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
-      const before = { heard: await kit.heard(), values: await kit.values() };
-      await act(x, y, () => server.back(page), el);
-      await page.waitForTimeout(120);
-      const heard = (await kit.heard()) - before.heard;
-      const changed = (await kit.values()) !== before.values;
-      if (heard || changed) problems.push(`${c.what}, ${name}: ${heard} handler calls, values ${changed ? 'changed' : 'kept'}`);
-      walked++;
-      await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
-      await server.lose(page);
+    for (const [name, act, everywhere] of first ? gestures : gestures.slice(0, 2)) {
+      for (const at of first && everywhere ? [0, 1, 2] : [0]) {
+        el = await part(page, c, again);
+        if (!el) break;
+        await el.evaluate((e) => e.scrollIntoView({ block: 'center', inline: 'nearest' }));
+        const point = (await pointsOf(el))[at];
+        if (!point) continue;
+        await blur();
+        const before = { heard: await kit.heard(), values: await kit.values() };
+        await act(point[0], point[1], () => server.back(page), el);
+        await page.waitForTimeout(120);
+        const heard = (await kit.heard()) - before.heard;
+        const changed = (await kit.values()) !== before.values;
+        if (heard || changed) problems.push(`${c.what}, ${name}${REGIONS[at]}: ${heard} handler calls, values ${changed ? 'changed' : 'kept'}`);
+        walked++;
+        await blur();
+        await server.lose(page);
+      }
     }
   }
   await server.back(page);
-  // a press begun on an enabled gated part, cut while held: nothing after the cut
+  // a press or a key begun on an enabled gated part, cut while held: nothing after the cut
   for (const c of list.filter((p) => p.gated && !p.off)) {
     if (full.has(`interrupted ${c.kind}`)) continue;
     full.add(`interrupted ${c.kind}`);
-    const el = await part(page, c, again);
-    if (!el) continue;
-    await el.evaluate((e) => e.scrollIntoView({ block: 'center', inline: 'nearest' }));
-    const [[x, y]] = await pointsOf(el);
-    if (finger) await finger.down(x, y);
-    else {
-      await page.mouse.move(x, y);
-      await page.mouse.down();
+    for (const [name, act, everywhere] of interruptions(page, finger)) {
+      for (const at of everywhere ? [0, 1, 2] : [0]) {
+        const el = await part(page, c, again);
+        if (!el) break;
+        await el.evaluate((e) => e.scrollIntoView({ block: 'center', inline: 'nearest' }));
+        const point = (await pointsOf(el))[at];
+        if (!point) continue;
+        await blur();
+        let before = null;
+        // what the gesture did before the cut is its own: counted from the cut
+        const lose = async () => {
+          await server.lose(page);
+          before = { heard: await kit.heard() };
+        };
+        const skipped = await act(point[0], point[1], lose, () => server.back(page), el);
+        if (skipped) continue;
+        await page.waitForTimeout(250);
+        const heard = (await kit.heard()) - before.heard;
+        if (heard) problems.push(`${c.what}, ${name}${REGIONS[at]}: ${heard} handler calls after the cut`);
+        walked++;
+        await blur();
+        await page.keyboard.press('Escape'); // a press let through may have opened something
+      }
     }
-    await server.lose(page);
-    const before = { heard: await kit.heard() };
-    if (finger) await finger.move(x + 40, y + 1);
-    else await page.mouse.move(x + 40, y + 1);
-    await server.back(page);
-    if (finger) await finger.up();
-    else await page.mouse.up();
-    await page.waitForTimeout(250);
-    const heard = (await kit.heard()) - before.heard;
-    if (heard) problems.push(`${c.what}, begun enabled and cut while held: ${heard} handler calls after the cut`);
-    walked++;
   }
   return walked;
 }

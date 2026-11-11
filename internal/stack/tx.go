@@ -32,6 +32,7 @@ type Tx struct {
 	now     time.Time
 	entries []*entry
 	nextID  int
+	topKey  float64
 	events  []*Event
 	done    bool
 }
@@ -54,7 +55,7 @@ type Was struct {
 // Abort, so keep it short and never block in it.
 func (s *Stack) Begin() *Tx {
 	s.mu.Lock()
-	tx := &Tx{s: s, now: s.clock.Now(), nextID: s.nextID, entries: make([]*entry, len(s.entries))}
+	tx := &Tx{s: s, now: s.clock.Now(), nextID: s.nextID, topKey: s.topKey, entries: make([]*entry, len(s.entries))}
 	for i, e := range s.entries {
 		c := *e
 		tx.entries[i] = &c
@@ -93,7 +94,7 @@ func (tx *Tx) Commit(g Guard) (notify func(), err error) {
 		s.mu.Unlock()
 		return func() {}, nil
 	}
-	s.entries, s.nextID = tx.entries, tx.nextID
+	s.entries, s.nextID, s.topKey = tx.entries, tx.nextID, tx.topKey
 	evs := tx.events
 	if s.Watch != nil {
 		for _, ev := range evs {
@@ -188,6 +189,10 @@ func (tx *Tx) Push(by journal.By, l Layer) (Layer, error) {
 	if err := s.check(&l, now); err != nil {
 		return Layer{}, err
 	}
+	// Above every key given before, including those of layers taken off
+	// (which keep theirs, to go back by).
+	tx.topKey++
+	l.Key = tx.topKey
 	e := &entry{Layer: l, shown: now}
 	if err := s.setFades(e); err != nil {
 		return Layer{}, err
@@ -223,7 +228,42 @@ func (tx *Tx) PutBack(by journal.By, l Layer, p Place) (Layer, error) {
 	}
 	// The same layer still fading out gives way to it.
 	tx.entries = slices.DeleteFunc(tx.entries, func(x *entry) bool { return x.ID == l.ID })
-	tx.entries = slices.Insert(tx.entries, insertAtIn(tx.entries, p), e)
+	var at int
+	if l.Key > 0 {
+		// By its key: above every live layer with a smaller key, below
+		// every one with a larger (and below the ephemeral ones).
+		at = len(tx.entries)
+		for i, x := range tx.entries {
+			if x.removedAt.IsZero() && (x.Ephemeral || x.Key > l.Key) {
+				at = i
+				break
+			}
+		}
+		tx.topKey = max(tx.topKey, l.Key)
+	} else {
+		// No key: where p says, with a key between its neighbors'.
+		at = insertAtIn(tx.entries, p)
+		lo, hi := 0.0, -1.0
+		for _, x := range tx.entries[:at] {
+			if x.removedAt.IsZero() && !x.Ephemeral {
+				lo = x.Key
+			}
+		}
+		for _, x := range tx.entries[at:] {
+			if x.removedAt.IsZero() && !x.Ephemeral {
+				hi = x.Key
+				break
+			}
+		}
+		if hi < 0 {
+			tx.topKey = max(tx.topKey, lo) + 1
+			l.Key = tx.topKey
+		} else {
+			l.Key = (lo + hi) / 2
+		}
+	}
+	e.Key = l.Key
+	tx.entries = slices.Insert(tx.entries, at, e)
 	if n, err := strconv.Atoi(l.ID); err == nil {
 		tx.nextID = max(tx.nextID, n+1)
 	}
@@ -282,7 +322,7 @@ func (tx *Tx) edit(by journal.By, id string, owner *string, fn func(*Layer)) (La
 		l.Params = map[string]any{}
 	}
 	fn(&l)
-	l.ID, l.Owner, l.Seed, l.Created = e.ID, e.Owner, e.Seed, e.Created
+	l.ID, l.Owner, l.Seed, l.Created, l.Key = e.ID, e.Owner, e.Seed, e.Created, e.Key
 	if owner != nil {
 		l.Owner = *owner
 	}
@@ -337,5 +377,5 @@ func (tx *Tx) Remove(by journal.By, id string) (Was, error) {
 	return was, nil
 }
 
-// Version is the stack's version as the transaction found it.
+// Version is the stack's version as the transaction found it (Stack.Version).
 func (tx *Tx) Version() uint64 { return tx.s.version }

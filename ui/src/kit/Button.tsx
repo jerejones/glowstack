@@ -44,7 +44,7 @@ export interface ButtonProps extends Gated {
   /** An icon after the words: the pill's arrow. */
   trail?: IconName | undefined;
   /** Waiting for the house: the turning ring, no glow. */
-  busy?: boolean;
+  busy?: boolean | undefined;
   /** The pill's amber form: something here needs you. */
   warn?: boolean;
   /** What went wrong and what to do, under the button. */
@@ -83,7 +83,8 @@ export function Button({
   children,
   ...gate
 }: ButtonProps) {
-  const { isDisabled, reason, report, guard } = useGated(gate);
+  // Busy is inert: a press begun while it waits, or held when it starts waiting, never acts (F6 review 6, M12).
+  const { isDisabled, reason, report, guard } = useGated({ ...gate, busy });
   return (
     <Reasoned reason={reason} disabled={isDisabled} guard={guard} error={error} block={block}>
       {(describedBy) => (

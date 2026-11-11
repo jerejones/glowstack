@@ -31,9 +31,9 @@ import { WORDS } from '../words.ts';
 
 export type Putting =
   | { kind: 'idle' }
-  | { kind: 'putting'; id: string; only: boolean; name: string; expect: number }
-  | { kind: 'checking'; id: string; only: boolean; name: string; expect: number; since: number }
-  | { kind: 'notOn'; id: string; only: boolean; name: string; expect: number }
+  | { kind: 'putting'; id: string; only: boolean; name: string; expect: string }
+  | { kind: 'checking'; id: string; only: boolean; name: string; expect: string; since: number }
+  | { kind: 'notOn'; id: string; only: boolean; name: string; expect: string }
   | { kind: 'refused'; text: string }
   | { kind: 'restarted' };
 
@@ -87,7 +87,7 @@ export function frozen(p: Putting): boolean {
  * and shows what the try-on is now. "Try again" (id) sends the same id with
  * the same version.
  */
-export function putOn(name: string, only: boolean, expect: number, id?: string): void {
+export function putOn(name: string, only: boolean, expect: string, id?: string): void {
   if (frozen(state)) return;
   const sent = act('tryon.put_on', only ? { only: true, expect } : { expect }, id ? { id } : {});
   set({ kind: 'putting', id: sent.id, only, name, expect });

@@ -243,13 +243,27 @@ func (x *run) stage(t *tryOn, next *tryState) {
 var errTryOnChanged = ErrorDetail{Code: "changed", Text: "The try-on changed since this screen showed it, so nothing was put on.",
 	Fix: "Look at it again, and press again if you still want it."}
 
+// tryVersion is the version of the try-on st that a screen is shown and
+// names (decision 19; WP1 reviews 6 and 7): everything Put on and a
+// try-on Raise read, as one opaque string. The try-on's own counter, the
+// house stack's version, the dimmers' version and the config generation:
+// a change to any of them, by anyone, makes a press naming the older
+// value a "changed" refusal. That refuses more often than strictly needed
+// (a fade ending, a dimmer Put on doesn't read), which decision 19
+// accepts; it can't miss, since a Put on or a Raise reads nothing else.
+func tryVersion(st *tryState, house, dimmers, gen uint64) string {
+	return fmt.Sprintf("t%d.h%d.d%d.g%d", st.version, house, dimmers, gen)
+}
+
 // expected checks the version of the try-on a screen named against the
-// one there is. A screen must name one.
-func expected(st *tryState, expect *uint64) *ErrorDetail {
-	if expect == nil {
+// one there is, inside the command's transaction. A screen must name one.
+func (x *run) expected(st *tryState, expect string) *ErrorDetail {
+	if expect == "" {
 		return &ErrorDetail{Code: "bad_request", Text: "Say which version of the try-on this is for (expect), as the screen showed it."}
 	}
-	if *expect != st.version {
+	// Read in the transaction, with the stack's and the dimmers' locks
+	// held: the house and the dimmers as this command finds them.
+	if expect != tryVersion(st, x.h.Stack.Version(), x.h.LevelsVersion(), x.u.app.Current().Gen) {
 		return &errTryOnChanged
 	}
 	return nil
@@ -547,7 +561,7 @@ func tryOnPutOn(x *run, a any) (CommandReply, *ErrorDetail) {
 	// The version the screen showed first: a try-on cleared since is
 	// changed, not one it never had.
 	st := u.synced(t, t.load(), x.h.Stack.List())
-	if bad := expected(st, c.Expect); bad != nil {
+	if bad := x.expected(st, c.Expect); bad != nil {
 		return CommandReply{}, bad
 	}
 	if len(st.items) == 0 {
@@ -575,7 +589,7 @@ func tryOnPutOn(x *run, a any) (CommandReply, *ErrorDetail) {
 			if err != nil {
 				return CommandReply{}, x.refused(err)
 			}
-			x.undo = append(x.undo, tookOff(was))
+			x.undo = append(x.undo, x.tookOff(was))
 			ids = append(ids, l.ID)
 		}
 	}

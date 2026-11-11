@@ -18,7 +18,9 @@
 // When the last answer is not "done" (refused, unconfirmed, restarted),
 // the local value is dropped at once, so the control shows what the
 // server says, and the answer is kept for the screen to say at the
-// control. Pure, so node --test runs it (live.test.ts).
+// control. A drag cut short (cancel: the control stopped being live) ends
+// at once the same way, and sends nothing more. Pure, so node --test runs
+// it (live.test.ts).
 
 import type { Outcome, Pressed } from './commands.ts';
 
@@ -46,6 +48,12 @@ export interface Live {
   end(value: number): void;
   /** The store moved: drop the local value once it holds the last one sent. */
   check(): void;
+  /**
+   * The drag is cut short (the control stopped being live mid-drag): it
+   * ends now, sends nothing more (a value waiting behind one in flight is
+   * dropped), and the server's value shows at once (WP4 review 1, M3).
+   */
+  cancel(): void;
 }
 
 export function createLive(o: LiveOptions): Live {
@@ -118,5 +126,12 @@ export function createLive(o: LiveOptions): Live {
       o.changed();
     },
     check: settle,
+    cancel() {
+      down = false;
+      group = null;
+      waiting = null;
+      local = null;
+      o.changed();
+    },
   };
 }

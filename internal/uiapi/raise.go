@@ -178,7 +178,7 @@ func dimmerRaise(x *run, a any) (CommandReply, *ErrorDetail) {
 			return CommandReply{}, &errNoTryOn // never had one: no version to name
 		}
 		st := x.u.synced(t, t.load(), x.h.Stack.List())
-		if bad := expected(st, c.Expect); bad != nil {
+		if bad := x.expected(st, c.Expect); bad != nil {
 			return CommandReply{}, bad
 		}
 		pix, edits, name, ok := x.u.tryOnLights(st)

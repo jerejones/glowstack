@@ -61,6 +61,34 @@ func TestLightAtEveryEnd(t *testing.T) {
 			}
 		}
 	}
+	// A light's number on its output counts from that output's start,
+	// not from the controller's (WP4 review 1, S1): the lowest light of
+	// every output after the first is number 1 on it.
+	checked := 0
+	for _, c := range r.a.Current().Config.Controllers {
+		var base int32 = -1
+		for _, lc := range site.Controllers {
+			if lc.ID == c.ID {
+				base = lc.First
+			}
+		}
+		for k, o := range c.Outputs {
+			if k == 0 || base < 0 || o.Count == 0 {
+				continue
+			}
+			var l Light
+			if code := r.do("GET", r.url+APIPath+"lights/"+strconv.Itoa(int(base)+o.Start), nil, &l); code != http.StatusOK {
+				t.Fatalf("light at %s output %d: %d", c.ID, o.Number, code)
+			}
+			if l.Output != o.Number || l.OutputLight != 1 {
+				t.Errorf("%s output %d's lowest light: output %d, light %d on it", c.ID, o.Number, l.Output, l.OutputLight)
+			}
+			checked++
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no controller with a second output to check")
+	}
 	for _, bad := range []string{"-1", strconv.Itoa(site.Lights), "x"} {
 		if code := r.do("GET", r.url+APIPath+"lights/"+bad, nil, nil); code != http.StatusNotFound {
 			t.Errorf("light %s: %d, want 404", bad, code)

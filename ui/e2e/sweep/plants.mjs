@@ -103,7 +103,36 @@ const SHRINK_AT_320 = '<style>@media (max-width: 320px) { body { min-width: 1000
  * at, exactly; errors and restFonts are found per load (LOADS). A row with
  * bare: true is its HTML alone, without the clean page around it.
  */
+/**
+ * scroller is a row 160 px wide that scrolls sideways, dark, in a white
+ * box: light words first, a gap of `gap` px, then words in `color`; with
+ * `end` the row is scrolled to its end, so the first words are the ones
+ * out of view. With a gap of 200 the second words lie wholly past the
+ * row's edge (still inside the window); with 100 they straddle it.
+ */
+const scroller = (color, gap, end) =>
+  `<div class="w"><div class="${end ? 'sc end' : 'sc'}" style="width: 160px; overflow-x: auto; white-space: nowrap; background: #101010; scrollbar-width: none"><span>First</span><i style="display: inline-block; width: ${gap}px"></i><span style="color: ${color}">Words</span></div></div>` +
+  (end ? '<script>for (const r of document.querySelectorAll(".sc.end")) r.scrollLeft = r.scrollWidth;</script>' : '');
+
 export const PLANTS = {
+  // Text in a row that scrolls sideways (a chip row), inside a white box so a
+  // reading of a part that does not show would read white: wholly clipped
+  // away by the row it is not on screen (not measured, no finding, not a
+  // pass either); scrolled into view, or half inside, it is measured on the
+  // part that shows.
+  scrollerHidden: { // dark words wholly outside the row's clip, inside the window: not measured
+    expect: {}, html: scroller('#333', 200, false),
+  },
+  scrollerShown: { // the same words scrolled into view: a finding
+    expect: { contrast: EVERYWHERE }, html: scroller('#333', 200, true),
+  },
+  scrollerHalf: { // dark words half inside the row: measured on the half that shows, a finding
+    expect: { contrast: EVERYWHERE }, html: scroller('#333', 100, false),
+  },
+  scrollerFine: { // light words in each of the three places: no finding; read whole, the hidden parts would read white
+    expect: {}, html: scroller('#f0f0f0', 200, false) + scroller('#f0f0f0', 200, true) + scroller('#f0f0f0', 100, false),
+  },
+
   // Sound pages: nothing to report anywhere.
   clean: { expect: {} },
   cleanCanvas: { // r2, M1: black words over a white canvas, in a black box; styles alone say 1 to 1
@@ -185,6 +214,14 @@ export const PLANTS = {
   covered: { // a panel drawn over words; their contrast is not read from the panel's pixels
     expect: { occluded: EVERYWHERE },
     html: '<div style="position: relative"><p style="color: #fff; background: linear-gradient(#fff, #fff)">Words under a cover</p><div style="position: absolute; inset: 0; background: #101010"></div></div>',
+  },
+  narrowOver: { // WP4 review 1, M6: a fixed element one pixel wide over the start of low-contrast words; the words beside it are read, and fail
+    bare: true, expect: { contrast: EVERYWHERE },
+    html: '<body style="margin: 0; background: #000"><p style="margin: 0; font: 20px sans-serif; color: #ddd; background: linear-gradient(#fff, #fff)">Visible low contrast words</p><i id="narrow" style="position: fixed; left: 0; top: 0; width: 1px; height: 30px; background: #000"></i><script>const r = document.querySelector("p").getBoundingClientRect(); const n = document.getElementById("narrow"); n.style.left = r.left + "px"; n.style.top = r.top - 2 + "px"; n.style.height = r.height + 4 + "px";</script></body>',
+  },
+  cleanFootUnderBar: { // WP4 review 1, M6: dark words on white whose foot runs under a full-width bar at the bottom; what the bar covers is not read as their backdrop, the rest reads well
+    expect: {},
+    html: '<div style="height: 3000px"></div><p style="position: fixed; left: 0; right: 0; bottom: 50px; margin: 0; padding: 0 8px; font-size: 20px; line-height: 24px; background: #fff; color: #000">Dark words on white, their foot under a bar</p><div style="position: fixed; left: 0; right: 0; bottom: 0; height: 60px; background: #000"></div>',
   },
   overlap: { expect: { overlap: EVERYWHERE, occluded: EVERYWHERE }, html: '<div><p style="margin: 0">First words here</p><p style="margin: -1.2em 0 0">Second words here</p></div>' }, // r1
 

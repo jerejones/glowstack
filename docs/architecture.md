@@ -832,6 +832,11 @@ Numbered by slice, so slices built side by side never collide.
      at the top of the window, a panel, another text. Rows: `stickyTop`,
      `covered`, `overlap`.
   6. Sibling texts that overlap are reported. Rows: `overlap`.
+     A fixed or sticky bar drawn above words removes from their reading
+     exactly the region it covers; what it does not cover is still read,
+     so a narrow element over low-contrast words leaves them reported,
+     and words whose foot runs under a tab bar are read from the rest
+     (WP4 review 1, M6). Rows: `narrowOver`, `cleanFootUnderBar`.
   7. Text under 4.5 to 1, or 3 to 1 when large, is reported, judged
      against the pixels painted under its words with every text hidden,
      whatever painted them: a solid color, a color set by a script, a
@@ -914,6 +919,14 @@ Numbered by slice, so slices built side by side never collide.
       clean. On the GPU every page is measured in a browser of its own.
       Rows: `midAnimation`, `midTransition`, `repainted`, `layeredOver`,
       `cleanGallery`.
+  19. Text wholly clipped away by an ancestor's overflow (a chip scrolled
+      out of its row) is not on screen, and is treated exactly as text
+      scrolled out of the window: not measured, not a finding, and not
+      counted as a passed reading. Text partly inside the clip is
+      measured on the part that shows. An absolutely positioned box
+      escapes the clips inside its containing block, and a fixed one
+      escapes them all, as the browser draws them. Rows:
+      `scrollerHidden`, `scrollerShown`, `scrollerHalf`, `scrollerFine`.
 
   Not in the table, so not guaranteed: a text color the browser gives in
   a form nothing here reads is reported as such (no color has been found
@@ -1522,8 +1535,9 @@ Numbered by slice, so slices built side by side never collide.
   its own is described by it, and so is the group, so one visible line
   still reaches assistive technology for every control (F6 review 1, M3).
   And every control takes its guard from `useGated` (F6.12): an action
-  needs a permit from its own gesture, and `report(fn)` is the one way a
-  control reports a change. A refused change is not kept to be sent
+  needs a permit from its own gesture, a busy or read-only control is
+  inert as a disabled one is, and `report(fn)` is the one way a control
+  reports a change. A refused change is not kept to be sent
   later. A control that
   changes the lights takes `changesLights` and is disabled with
   `useLights()`'s reason while the connection is not live; a screen's own
@@ -1699,15 +1713,19 @@ Numbered by slice, so slices built side by side never collide.
     the number is known). Composite controls get wide cells.
 
 - **F6.11. Two properties of the whole kit, held by walking it** (F6
-  reviews 4 and 5). Five test files share `ui/e2e/kitwalk.mjs` and run
+  reviews 4 to 6). Five test files share `ui/e2e/kitwalk.mjs` and run
   side by side.
 
   **What they walk.** They find the controls from the page, with the
-  sweep's own selector for a control, at their middle and inside their
-  edge. They reach every state an opener opens: an element with
-  `aria-haspopup` or `data-opens`, such as the sheet, the question, the
-  menu, and a typed number's editor. A control or a state added to
-  `/kit` is walked without anyone listing it.
+  sweep's own selector for a control. They reach every state an opener
+  opens: an element with `aria-haspopup` or `data-opens`, such as the
+  sheet, the question, the menu, and a typed number's editor. A control
+  or a state added to `/kit` is walked without anyone listing it. Each
+  part is touched at each of its hit regions: its middle (the words),
+  inside its edge (the padding) and its icon. A kind of part is its role
+  or tag, its first class, whether it submits, opens or waits, and
+  whether it is enabled; the first of each kind gets every gesture at
+  every region, the rest the basic ones at their middle.
 
   **What they watch.** Observation is outside the guard: `/kit`'s own
   handlers (`heard()` in `KitPage.tsx` dispatches `kit-heard`) and every
@@ -1718,64 +1736,100 @@ Numbered by slice, so slices built side by side never collide.
     (`kit-walk-scroll-a`, `-b` and `-states`). At 390 px a real touch
     begins on every part, on the page and in every opened state. The
     gestures: straight, a slow start, held then panned, sideways first,
-    diagonal. A straight one scrolls and changes nothing (inside a state
-    that locks scrolling, it changes nothing). Every other touch is a
-    scroll or an adjustment, never both. At 1440 px a mouse wheel turns
-    over every control.
+    diagonal, and a sideways swipe along a row that scrolls sideways (a
+    chip row). A straight one, and the swipe along a row, scrolls and
+    changes nothing (inside a state that locks scrolling, it changes
+    nothing). Every other touch is a scroll or an adjustment, never both.
+    At 1440 px a mouse wheel turns over every control, on the page and
+    in every opened state.
   - **A disabled control reports nothing, ever**
-    (`kit-walk-disabled-desk`, `-phone`):
-    - Which controls the cut must disable is settled before the cut:
-      every part inside `data-gated` and not inside `data-stays-live`.
-      One still enabled fails.
-    - Every disabled part, on the page and in every opened state (an
-      editor holding a valid number), is pressed with the link restored
-      while held and released in place; tapped with the link restored at
-      once, past React Aria's delayed click; dragged with the link
-      restored while held; and keyed and typed at, at the control itself.
-      This runs with a mouse at 1440 px and by touch at 390 px.
-    - A press begun on an enabled gated part and cut while held reports
-      nothing after the cut.
+    (`kit-walk-disabled-desk`, `-phone`, mouse and keys at 1440 px,
+    touch and keys at 390 px):
+    - **Which controls must be inert** is settled before the cut: every
+      part inside `data-gated` (the lights gate) or `data-pends` (`/kit`'s
+      form that waits, which the walks make wait with `kit-pending` as
+      they cut the link) and not inside `data-stays-live`. One still
+      enabled fails. So does any part that looks unavailable without
+      being natively disabled (`aria-disabled`, `data-pending`,
+      read-only) while its guard is not `data-inert`: the kit's one
+      predicate (F6.12) decides both.
+    - **Every disabled part**, on the page and in every opened state (an
+      editor holding a valid number), at each hit region: pressed with
+      the link restored while held and released in place; tapped with the
+      link restored at once, past React Aria's delayed click; pressed,
+      the link restored, Shift pressed on it, released in place (another
+      gesture between); dragged with the link restored while held; keyed
+      and typed at, where it takes focus.
+    - **A typed number's field**, which stays live while its Apply waits
+      for the link: typed in and Entered, Enter held across the link's
+      return, and Enter then Shift after it. Nothing applies.
+    - **An enabled gated part cut while held**, at each hit region:
+      released moved, released in place, and released in place after a
+      Shift on it; and a key's lifetime, Space or Enter held across the
+      cut and let go after the link is back. Nothing reports after the
+      cut.
 
-  Every kind of part gets every gesture; further parts of a kind get the
-  basic ones.
+  **What they do not walk.** A natively disabled control takes no focus,
+  so its keys are walked only as a key held across the cut. Pens, real
+  iPhones and states opened from inside an opened state (none on `/kit`)
+  are not walked.
 
   **The walks catch each defect the reviews found.** Each of M1, M5, M6,
-  M7, M8 and M9 put back turns a walk red (the slice's report has the
-  runs).
+  M7, M8, M9, M11 and M12 put back turns a walk red (the slice's report
+  has the runs).
 
   **The harness.** The harness's `socketSwitch` closes both ends of a cut
   socket, the server's first, passing close codes on. Before, the
   server's end stayed open, and after 16 cuts a page could not get back
   in.
 
-- **F6.12. An action needs a permit from its own gesture** (F6 review 5;
-  `kit/control.tsx`).
+- **F6.12. An action needs a permit from its own gesture** (F6 reviews 5
+  and 6; `kit/control.tsx`).
 
-  **The guard.** Every control takes its guard from `useGated`, as React
-  capture handlers on the element around it. They reach a menu's items
-  in their portal too.
-  - **Starting a gesture.** A gesture starts on the control with a
-    pointer going down, a key going down, or focus entering a text field.
-    It gets a permit if the control is enabled then, and is poisoned if
-    not.
-  - **Voiding.** The control's becoming disabled voids every permit: a
-    generation number goes up in the render that disables it.
+  **Gestures.** A gesture is one pointer's press, from its pointerdown to
+  its lift; one key, from its keydown (repeats included) to its keyup;
+  focus entering a text field; or an activation with no pointer or key
+  behind it (assistive technology). Each is numbered in the order it
+  started. Listeners on the document, in the capture phase, see every
+  event before any control does and record the gesture it belongs to:
+  - a pointer event, that pointer's (by `pointerId`);
+  - a key event, that key's;
+  - a click, the gesture that produced it: a pointer's click (`detail`
+    1 or more) is that pointer's; one with no pointer behind it is the
+    activation of the key that makes one (Enter going down, Space coming
+    up) when that was the last key event, and otherwise has no origin;
+    a library's synthetic click (React Aria's fallback) follows the last
+    pointer;
+  - a form submit, and every report made while an event is handled: the
+    gesture of that event.
 
-  **What needs a live permit:**
-  - **A report.** `report(fn)` calls `fn` only with the latest gesture's
-    live permit.
-  - **A click** belongs to the pointer sequence before it: the native
-    one, a form's implicit one, or a library's synthetic one, such as
-    React Aria's delayed fallback click after a press on a disabled
-    button. Without that sequence's live permit, it is stopped in the
-    capture phase, before the control or the browser's default (a form
-    submit).
-  - **A trusted click with no pointer behind it** (`detail` 0: a key, or
-    assistive technology) is a gesture of its own.
-  - **A form submit** needs a live permit.
+  **One predicate.** A control is **inert** when it is disabled for a
+  reason (the lost link included), busy (a button's `busy`), or
+  read-only (`inert()` in `control.tsx`). The guard writes it as
+  `data-inert`, and the walks read it (F6.11).
+
+  **The permit.** A gesture has a permit on a control when the control is
+  not inert, the gesture started after the control last became able to
+  act (so it has been able ever since), and, for a pointer, it went down
+  on the control. Becoming inert voids every permit; becoming able again
+  does not restore one: a new gesture is needed. A gesture with no origin
+  gets a permit only if no pointer gesture on the control is held, or was
+  refused since its last accepted action. So no gesture can lend its
+  permit to another: a Shift pressed while a refused finger is held
+  authorizes nothing that finger does.
+
+  **What needs the permit:**
+  - **A report.** `report(fn)` calls `fn` only if the gesture of the event
+    being handled has a permit. `take()` binds a report to the gesture of
+    the moment, for what it causes later: a held stepper's repeats.
+  - **A click** (native, a form's implicit one, a library's synthetic
+    one) is judged by its own gesture, and without a permit is stopped in
+    the capture phase, before the control or the browser's default (a
+    form submit).
+  - **A form submit** inside the control, the same way.
 
   There are no timers and no "is it disabled now?" checks. A part that
-  stays usable while its control is disabled is marked `data-stays-live`,
+  stays usable while its control is inert is marked `data-stays-live`,
   and its clicks are its own: a typed number's Cancel and the field
   holding its pending number. `data-gated` marks a control the lights
   gate disables, for the walks.
@@ -1792,6 +1846,8 @@ Numbered by slice, so slices built side by side never collide.
     even after the finger has left the button and React Aria has ended
     the press.
   - A touch the browser takes for a scroll is cancelled first.
+  - Every step reports with the permit of the press it belongs to,
+    taken when the press starts.
 
 - **WP5.1. Every kind of setting has its one control, and the settings
   screen is generated.** `kit/settings.ts` turns a pattern's schema and
@@ -2202,12 +2258,20 @@ Numbered by slice, so slices built side by side never collide.
   {step}` names the step the screen showed (decision 19): if the newest
   step is not that one it is refused as `changed`, inside the
   transaction, and nothing changes. It takes back the newest: the
-  dimmers set back, each look changed back in place, put back where it
-  was with its id, seed and owner (`PutBack`), or taken off. Nothing the
-  step did not touch is changed. If anyone else touched what the step
-  covers, `undo` answers `needs_confirm` with who and what and is sent
-  again with `confirm` (F5a.12). Order is not compared: E1 doesn't
-  stamp a look that only moved (E1.6). `conflict.settle` answers "Changed
+  dimmers set back, each look changed back in place, taken off, or put
+  back with its id, seed, owner and order key (`PutBack`). A look's
+  place in the stack is a key it keeps (decision 18, addendum): a look
+  put on gets a key above every key given before, one someone reorders
+  gets a new one (`Event.Reordered`), and a look put back goes above
+  every look on with a smaller key and below every one with a larger, so
+  removals undone in any order, by one screen or several, come back in
+  their original order (reviews 9 and 10, R14 and N10). A reorder while a
+  look is off marks the take-off's item.
+  Nothing the step did not touch is changed. If anyone else touched
+  what the step covers, `undo` answers `needs_confirm` with who and what
+  and is sent again with `confirm` (F5a.12). Another source's mere
+  reorder is not a touch: E1 doesn't stamp a look that only moved
+  (E1.6). `conflict.settle` answers "Changed
   on another screen": `theirs` takes the look out of this screen's undo,
   `mine` puts this screen's version back, as a step of its own.
 
@@ -2337,9 +2401,12 @@ Numbered by slice, so slices built side by side never collide.
   footprint (a value and its look's presence; a whole look; a zone) and
   a sticky mark. Every change by any source passes one point with the
   lock held (`Stack.Watch`, `App.WatchDimmers`) and marks, with who and
-  what, each other screen's item it overlaps; a command's own items are
-  registered before its commit lets go of the locks, and a group keeps
-  its marks. Undo asks (`needs_confirm`) if any item of the step is
+  what, each other screen's item it overlaps; a command's marks are
+  registered at its commit, inside its guard with the locks held (none
+  for a command not committed), and let go with their items (a step
+  undone, dropped or past 20, a session evicted: eviction and commit
+  share the marks' lock, so an evicted session keeps none, whichever
+  comes first); a group keeps its marks. Undo asks (`needs_confirm`) if any item of the step is
   marked; otherwise, or confirmed, it applies the inverses to whatever is
   there, says what could not apply, and the step goes. Nothing is kept
   outside the steps. The price: it asks even when the other change was
@@ -2413,9 +2480,22 @@ Numbered by slice, so slices built side by side never collide.
   by look.change's rules (the owner rule included), each new look pushed
   on top in order with the seed it was tried with, and, with `only`,
   every other look taken off; the try-on is cleared in the same commit.
-  The try-on has a version (`mine.tryon.version`) that changes with
-  every change to it: a command that changes it, and a look it changes
-  leaving the house. `tryon.put_on` and `dimmer.raise` with `tryon` carry
+  The try-on has a version (`mine.tryon.version`, an opaque string) that
+  covers everything Put on and a try-on Raise read: the try-on's own
+  counter (every command that changes it, and a look it changes leaving
+  the house), the house stack's version, the dimmers' version and the
+  config generation (WP1 reviews 6 and 7). They are read in the command's
+  transaction with the stack's and the dimmers' locks held, and a reload
+  publishes its new config holding the stack's lock too (WP1 review 8,
+  R12c), so nothing the version covers can change between the comparison
+  and the commit: every writer of the four comes wholly before or wholly
+  after. A change to
+  any of them, by anyone, makes a press naming the older version a
+  `changed` refusal: spurious at times (a fade ending, a dimmer Put on
+  doesn't read), never missed. The topic reads the four before what they
+  cover, so the version a screen is shown is never newer than what it is
+  shown, and every change to the house stack sends each screen its new
+  version. `tryon.put_on` and `dimmer.raise` with `tryon` carry
   the version the screen showed (`expect`, required from a screen) and
   are refused as `changed` inside the transaction, changing nothing, when
   it is not the try-on's now (the build's decision 19): the server never
@@ -2708,7 +2788,11 @@ Numbered by slice, so slices built side by side never collide.
   holds the last change sent; at most one change is in flight, the
   newest waiting (plan 3.2, "Order"), each pressed at its own moment. One
   drag is one undo group; a key's step is its own. A refusal or no answer
-  drops the local value at once and says why under the control. The
+  drops the local value at once and says why under the control. A drag
+  cut short (the control stops being live mid-drag: the link lost) ends
+  at once: nothing more is sent, a value waiting behind one in flight is
+  dropped, the server's value shows, and other hands' tags are no longer
+  held back for it (`live.cancel`; WP4 review 1, M3). The
   delivered figure is not shown as a number: the bolt says the power
   limit holds the look back, and its spoken value adds what the house
   shows, a sample up to half a second old.
@@ -2722,7 +2806,15 @@ Numbered by slice, so slices built side by side never collide.
   the fold itself is P1.2's.
 - **P4a.4. Taking a look off from its card** is the menu's "Take off" or a
   swipe to the left from anywhere on the card but its controls and the
-  screen's leftmost 24 px (the browser's Back). The card collapses at
+  screen's leftmost 24 px (the browser's Back). The swipe is a gesture as
+  the kit's are (F6.11, F6.12; WP4 review 1, M1 and M2): one touch is one
+  thing, decided once (a touch that starts on the card's brightness strip,
+  its menu or any control, all marked `data-own-touch`, is never a swipe;
+  one that goes up or down is a scroll for good), and it needs a permit
+  from its own gesture through the kit's `useGated`: none for a touch that
+  starts while the link is not live, and losing the link voids a swipe
+  under way, so lifting after the link is back takes nothing off
+  (`ui/e2e/cards-gestures.test.mjs`). The card collapses at
   once and stays collapsed until the house no longer has the look; a
   refusal brings it back with the words at the card. "Change where it
   is" opens the list of places in its second form (`/look/{id}/place`);
@@ -2740,7 +2832,9 @@ Numbered by slice, so slices built side by side never collide.
 - **P4b.1. Other hands** (`phone/others.ts`, `phone/useOthers.ts`). A
   listed change by anyone but this screen (`by.screen`) marks each look
   or dimmer it names: `change`, `put_on` and `put_back` mark looks,
-  `dimmer` marks dimmers ("" is the whole house). The card or row with
+  `dimmer` marks dimmers ("" is the whole house, whose change names no
+  zone). The whole house's mark tags the Dimmers pill on Tonight as well
+  as its row in the sheet (WP4 review 1, S2). The card or row with
   that id pulses once (`--dur-pulse`) and carries "{Source} · just now"
   for one minute; with no such card nothing happens. A tag waits while
   any control on the screen is being dragged (`app/touching.ts`), so
@@ -2769,7 +2863,18 @@ Numbered by slice, so slices built side by side never collide.
 - **P5.3. What is on here** (`phone/place.ts`, `sample`) is worked out
   from the looks' exact lights (`spans`) and see-through, top first: a
   look shows where no look above that is not see-through reaches;
-  "Underneath, hidden for now" when nothing of it shows. Each look that
+  "Underneath, hidden for now" when nothing of it shows. That is
+  coverage, which says only which looks are on the place. Whether the
+  place gives light is measured (WP4 review 1, M5; decision 20): the
+  screen reads WP2's light path for each of its strips (`GET /why?strip=`,
+  lit and unknown from what is sent, and the first step that stops it)
+  and adds them up (`place.ts`, `placeLight`). Dark: its looks read "On
+  here, dark", never "Showing", and the place says "Dark here: {the first
+  blocking step}" with "Why is this dark?" on that strip's path. Part
+  dark: "Part of this place is dark: …" and the same link. Not known yet
+  (no frame since the change): said as such, and read again a second
+  later, a few times. A strip with a blocking step and nothing lit is
+  dark though its lights cannot be measured (one not wired). Each look that
   shows has "Take off here" (`look.take_off` with the place), which cuts
   at once, as the engine does for part of a place, while taking a look
   off entirely fades: this package keeps the engine's behavior (E0
@@ -2780,10 +2885,14 @@ Numbered by slice, so slices built side by side never collide.
 - **P5.5. One light** is `GET /lights/{pixel}` (`internal/uiapi/lights.go`):
   its strip and number along it, the smallest named place that holds it
   (a place made of part of a strip included), its zone, controller,
-  output and index, and whether its position is measured (between two
-  measured points, or at one) or estimated. Its screen is the place's
-  for its strip, titled "{strip} · light {n}", with the core sample of
-  that one light and a Details list. A strip's screen has a "Light"
+  output, its number on that output (`output_light`, from 1 at the
+  output's start; WP4 review 1, S1) and its index on the controller, and whether its position is measured (between two
+  measured points, or at one) or estimated. Its screen is titled
+  "{strip} · light {n}", with the core sample of that one light and a
+  Details list. It offers nothing that changes the lights: no command acts
+  on one light, and what a screen acts on is what its heading names (WP4
+  review 1, M4). White, Dark, Take off here and choosing a look are its
+  strip's, one explicit step away ("Go to {strip}"). A strip's screen has a "Light"
   field (1 to its count) that opens it, so the list reaches everything
   press and hold does.
 - **P5.6. The list of places in three forms** (`phone/PlacePicker.tsx`):
@@ -2793,22 +2902,28 @@ Numbered by slice, so slices built side by side never collide.
   place and changes nothing, so it stays usable while the link is
   checking). The key line keeps the key centered while both ends fit; a
   key too wide for the line (the large site's six states) takes its own.
-- **P8.1. The light path** (`phone/Why.tsx`) is read from `GET /why` and
-  again whenever `house`, `dimmers`, `strips` or `power` changes, so after
-  its fix it turns warm without a reload. The warm line runs to the first
-  step that blocks and flows once (`--dur-path`); below, the path is
-  dashed. A blocking step's fix is `dimmer.raise` for the look the server
-  names, or words with no button. The last step ("The house") reports
-  what came of the others and is not drawn amber. Opened from a card's
-  amber line or "Why?", and from a strip's screen ("Why is this dark?")
-  when nothing shows there, it is not working, or its zone or the house
-  is at 0%. A look that has gone says so and leads to Tonight.
+- **P8.1. The light path** (`phone/Why.tsx`) is read from `GET /why`
+  once the first state is in, and again whenever a look, a dimmer or a
+  strip changes (not on every power sample), so after its fix it turns
+  warm without a reload. The warm line runs to the first step that
+  blocks and flows once (`--dur-path`); below, the path is dashed. A
+  blocking step's fix sends exactly the `dimmer.set` of each dimmer it
+  shows (`WhyFix.raises`; decision 19, item 4), in one undo step, or is
+  words with no button. The last step ("The house") reports what came of
+  the others and is not drawn amber. Opened from a card's amber line or
+  "Why?", and from a place's screen ("Why is this dark?") when it is dark
+  or part dark as measured (P5.3). A look that has gone says so and leads
+  to Tonight.
 - **P8.2. What the sweep reads, as these screens needed it**
   (`ui/e2e/sweep/inspect.mjs`, `sweep.mjs`; C3's check unchanged). A
-  text's fragments are cut to every ancestor that clips its overflow (a
-  ladder's rungs scrolled out of their row are not on the window) and to
-  what no fixed or sticky bar pinned to the window covers (words scrolling
-  under the tab bar); a fragment a bar leaves 3 px or less of is not read,
+  text's fragments are cut to what its ancestors' overflow leaves on
+  screen (WP3's `shownOf`, which this package first did its own way and
+  now uses), and a fixed or sticky bar pinned to the window, drawn above
+  the words,
+  removes exactly the region it covers, in both dimensions (words
+  scrolling under the tab bar; after WP4 review 1, M6, an element over
+  one pixel no longer drops the whole fragment); a piece a bar leaves 3 px
+  or less of is not read,
   and a fragment keeps C3's mark that the window cuts it. `settle` also
   waits for the fonts a new text size asks for, and `ready` waits while
   anything says `aria-busy="true"` (the light path until its answer and
