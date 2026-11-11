@@ -523,7 +523,7 @@ func tryOnPutOn(x *run, a any) (CommandReply, *ErrorDetail) {
 			if err != nil {
 				return CommandReply{}, x.refused(err)
 			}
-			x.undo = append(x.undo, tookOff(was))
+			x.undo = append(x.undo, tookOff(was, x.h.Stack.Presence(was.Layer.ID)))
 			ids = append(ids, l.ID)
 		}
 	}
@@ -579,9 +579,16 @@ func tryOnPutOn(x *run, a any) (CommandReply, *ErrorDetail) {
 		if err != nil {
 			return CommandReply{}, x.refused(err)
 		}
-		x.undo = append(x.undo, putOn(put))
+		x.undo = append(x.undo, putOn(put, x.h.Stack.Presence(put.ID)))
 		ids = append(ids, put.ID)
 		said = append(said, u.app.LookName(put)+" on "+u.app.PlaceName(put))
+	}
+	// A look's presence revision is the transaction's as a whole, so it is
+	// read once every look is on or off.
+	for i := range x.undo {
+		if it := &x.undo[i]; it.putOn || it.off != nil {
+			it.presence = x.h.Stack.Presence(it.look)
+		}
 	}
 	// Cleared in the same commit as the house gets it.
 	x.stage(t, st.with(nil))
