@@ -2422,11 +2422,18 @@ Numbered by slice, so slices built side by side never collide.
   - *The raise* carries its whole meaning: the zones at 0% and the levels
     its button names, read at the press, sent as `dimmer.set` in one undo
     group (`phone/lock.ts`), so it needs no version. Its words say what
-    it sets ("Raise Porch to 80%", every level when there are more), and
-    the line beside it which other looks are on those dimmers, from the
-    try-on's `also` ("Also on Porch: Hearth glow and Quiet blue on
-    Shed."): where they are, never that they will be lit (decision 20).
-    After the raise, what is lit is what the house measures.
+    it sets: "Raise Porch to 80%" for one dimmer; for more, "Raise 3
+    dimmers", with each dimmer and its level on a line of its own under
+    the button (and in the button's accessible name). The line above it
+    says which dimmers are at 0% (two named, more counted) and which other
+    looks are on them, from the try-on's `also` ("Also on Porch: Hearth
+    glow and Quiet blue on Shed."): where they are, never that they will
+    be lit (decision 20). After the raise, what is lit is what the house
+    measures. The words, then the button, then the list stack in one
+    column, so at 320 px and 130% text with every dimmer at 0% nothing
+    goes sideways and the button never covers its words (WP3 review 5,
+    R5.1; `tryon.test.mjs` checks it against the visible width, and the
+    sweep's dark pass sweeps a try-on on the whole house).
   - *Settled answers* (`api/settle.ts`). The screen acts on an answer
     only once it is settled: "done" means the store holds the state at the
     reply's version (or a new boot's first state). Tonight is entered on

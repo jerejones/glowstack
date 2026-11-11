@@ -63,7 +63,7 @@ import { WORDS } from './tryWords.ts';
 import { clearEdits, refuse, track, useEdits } from './edits.ts';
 import { changeTryOn, leave as leaveTryOn, lockedFor, raise, useLock } from './lock.ts';
 import { forget, putOn, refusedText, usePutting, useShownTryOn } from './putting.ts';
-import { alsoLine, conditionLine, darkLine, overLine, raiseWords, TIMES, timeKey, timeWords, unlit } from './tryon.ts';
+import { alsoLine, conditionLine, darkLine, overLine, raiseList, raiseWords, TIMES, timeKey, timeWords, unlit } from './tryon.ts';
 import { useSite } from './useSite.ts';
 import styles from './TryOn.module.css';
 import text from '../styles/type.module.css';
@@ -370,28 +370,36 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
           </Notice>
         )}
         <PartLine error={edits.error('leave')} />
+        {/* The amber line: why it won't show, then the raise on its own row, then (for more than one dimmer) what it sets, one per line. Nothing sits beside the words, so nothing covers them at any width. */}
         {dark.length > 0 && (
-          <div className={styles.dark}>
-            <Notice
+          <div className={styles.dark} data-dark>
+            <p className={cx(text.b, styles.darkWords)}>
+              <Icon name="dimmer" className={cx(styles.darkIcon)} />
+              <span>
+                {darkLine(dark)} {alsoLine(dark, tryon.also)}
+              </span>
+            </p>
+            <Button
               tone="warn"
-              icon="dimmer"
-              action={
-                <Button
-                  tone="warn"
-                  size="sm"
-                  busy={edits.busy('raise')}
-                  error={edits.error('raise')}
-                  changesLights
-                  disabled={edits.busy('raise') ? null : lock}
-                  reasonElsewhere
-                  onPress={() => raise(dark)}
-                >
-                  {raiseWords(dark)}
-                </Button>
-              }
+              size="sm"
+              block
+              busy={edits.busy('raise')}
+              error={edits.error('raise')}
+              changesLights
+              disabled={edits.busy('raise') ? null : lock}
+              reasonElsewhere
+              {...(raiseList(dark).length > 0 ? { label: `${raiseWords(dark)}: ${raiseList(dark).join(', ')}` } : {})}
+              onPress={() => raise(dark)}
             >
-              {darkLine(dark)} {alsoLine(dark, tryon.also)}
-            </Notice>
+              {raiseWords(dark)}
+            </Button>
+            {raiseList(dark).length > 0 && (
+              <ul className={cx(text.m, styles.raiseList)} aria-hidden="true">
+                {raiseList(dark).map((l) => (
+                  <li key={l}>{l}</li>
+                ))}
+              </ul>
+            )}
           </div>
         )}
         <div className={styles.buttons}>

@@ -111,19 +111,37 @@ export function conditionLine(list: readonly Unlit[]): string | null {
   return `${joinNames(clauses)}, so ${list.length === 1 ? 'it stays' : 'they stay'} dark.`;
 }
 
-/** darkLine: "Porch is at 0% now, so this won't show", for the dimmers at 0% that hide the try-on. */
+/**
+ * darkLine: "Porch is at 0% now, so this won't show", for the dimmers at
+ * 0% that hide the try-on; two are named, more are counted ("3 dimmers
+ * are at 0% now …"), and named with their levels under the raise
+ * (raiseList), so the line fits a phone.
+ */
 export function darkLine(dark: readonly RaisedDimmer[] | null | undefined): string | null {
-  const names = (dark ?? []).map((d) => (d.zone === '' ? 'the whole house' : d.name));
+  const names = (dark ?? []).map((d) => dimmerName(d));
   if (names.length === 0) return null;
-  const text = `${joinNames(names)} ${names.length === 1 ? 'is' : 'are'} at 0% now, so this won't show.`;
+  const who = names.length > 2 ? `${names.length} dimmers` : joinNames(names);
+  const text = `${who} ${names.length === 1 ? 'is' : 'are'} at 0% now, so this won't show.`;
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-const dimmerName = (d: RaisedDimmer) => (d.zone === '' ? 'the whole house' : d.name);
+function dimmerName(d: RaisedDimmer): string {
+  return d.zone === '' ? 'the whole house' : d.name;
+}
+const setTo = (d: RaisedDimmer) => `${dimmerName(d)} to ${Math.round(d.to * 100)}%`;
 
-/** raiseWords is the raise button's words: what it sets, "Raise Porch to 80%" or "Raise Porch to 80% and Fence to 100%". */
+/**
+ * raiseWords is the raise button's words: what it sets, "Raise Porch to
+ * 80%" for one dimmer; for more, they are counted ("Raise 3 dimmers") and
+ * what each is set to is listed under the button (raiseList).
+ */
 export function raiseWords(dark: readonly RaisedDimmer[]): string {
-  return `Raise ${joinNames(dark.map((d) => `${dimmerName(d)} to ${Math.round(d.to * 100)}%`))}`;
+  return dark.length === 1 && dark[0] ? `Raise ${setTo(dark[0])}` : `Raise ${dark.length} dimmers`;
+}
+
+/** raiseList is what a raise of more than one dimmer sets, one line each ("Porch to 80%", "The whole house to 100%"); empty for one. */
+export function raiseList(dark: readonly RaisedDimmer[]): string[] {
+  return dark.length > 1 ? dark.map((d) => setTo(d).replace(/^./, (c) => c.toUpperCase())) : [];
 }
 
 /**
@@ -134,8 +152,8 @@ export function raiseWords(dark: readonly RaisedDimmer[]): string {
  * 20): after the raise, what is lit is what the house measures.
  */
 export function alsoLine(dark: readonly RaisedDimmer[] | null | undefined, also: readonly LookRef[] | null | undefined): string | null {
-  const zones = (dark ?? []).map(dimmerName);
+  const zones = (dark ?? []).map((d) => dimmerName(d));
   if (zones.length === 0 || !also?.length) return null;
   const names = also.map((l) => (zones.length === 1 && l.place === zones[0] ? l.name : `${l.name} on ${l.place}`));
-  return `Also on ${joinNames(zones)}: ${joinNames(names)}.`;
+  return `Also on ${zones.length > 2 ? 'those dimmers' : joinNames(zones)}: ${joinNames(names)}.`;
 }
