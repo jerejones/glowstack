@@ -2844,7 +2844,8 @@ it (`internal/uiapi/place_commands.go`; the document's side is
     real HTTP and a reference model, which must agree after every
     operation on the places displayed and the overlay's lists, and past
     an oracle that reads only who wrote which value: 3,297 sequences.
-    `TestUndoOfPlacesCounterexamples` keeps the reviews' undo cases by
+    Under the race detector (the check) every operation runs once, the
+    named cases once each with A grouped. `TestUndoOfPlacesCounterexamples` keeps the reviews' undo cases by
     name, with the zones and places of the large site.
     `TestAReloadMarksEveryPlacesItem` holds the reload's rule for two
     screens, with a reload that changes nothing (a look's item stays
