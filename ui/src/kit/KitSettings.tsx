@@ -9,7 +9,8 @@
 // Names are the fictional installation's.
 
 import { led, DARK } from './ledColor.ts';
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { Wheel } from './Wheel.tsx';
 import type { Palette, Setting, Site } from '../api/types.gen.ts';
 import { loadSite } from '../api/site.ts';
 import { Bands, BandsStrip, BandRows } from './Bands.tsx';
@@ -35,7 +36,7 @@ import text from '../styles/type.module.css';
 
 const LOST = 'Lost touch with Glowstack';
 
-const Wheel = lazy(() => import('./Wheel.tsx'));
+
 
 /** A few palettes, as the site document gives them. */
 const PALETTES: Palette[] = [
@@ -80,7 +81,7 @@ export function ColorKinds() {
           { state: 'focus', children: <WheelOnly demo="focus" /> },
           { state: 'disabled', children: <WheelOnly disabled="This look has no color of its own" /> },
           { state: 'last', children: <WheelOnly disabled={LOST} /> },
-          { state: 'loading', note: 'Its code loads after the screen: the disc, in gray', children: <Skeleton shape="disc" width={140} /> },
+          { state: 'loading', note: 'Before its screen is drawn: the disc, in gray', children: <Skeleton shape="disc" width={140} /> },
         ]}
       />
       <div className={s.example}>
@@ -105,9 +106,9 @@ export function ColorKinds() {
         sub="The chosen row, and its star"
         wide
         cells={[
-          { state: 'focus', children: <PaletteList label="Palette, focused" palettes={PALETTES.slice(0, 2)} value="rainbow" favorites={new Set(['rainbow'])} demo={{ id: 'rainbow', state: 'focus' }} /> },
-          { state: 'hover', children: <PaletteList label="Palette, pointer over" palettes={PALETTES.slice(0, 2)} value="rainbow" favorites={new Set()} demo={{ id: 'autumn', state: 'hover' }} /> },
-          { state: 'disabled', children: <PaletteList label="Palette, while reconnecting" palettes={PALETTES.slice(0, 2)} value="rainbow" favorites={new Set(['rainbow'])} disabled={LOST} /> },
+          { state: 'focus', children: <PaletteList label="Palette, focused" palettes={PALETTES.slice(0, 2)} value="rainbow" favorites={new Set(['rainbow'])} demo={{ id: 'rainbow', state: 'focus' }} changesLights /> },
+          { state: 'hover', children: <PaletteList label="Palette, pointer over" palettes={PALETTES.slice(0, 2)} value="rainbow" favorites={new Set()} demo={{ id: 'autumn', state: 'hover' }} changesLights /> },
+          { state: 'disabled', children: <PaletteList label="Palette, while reconnecting" palettes={PALETTES.slice(0, 2)} value="rainbow" favorites={new Set(['rainbow'])} disabled={LOST} changesLights /> },
           { state: 'loading', note: 'Loading', children: <span className={s.line}><Skeleton shape="row" width={120} /><Skeleton shape="line" /></span> },
         ]}
       />
@@ -118,9 +119,7 @@ export function ColorKinds() {
 /** The wheel alone, small, in one state. */
 function WheelOnly({ demo, disabled }: { demo?: 'hover' | 'pressed' | 'focus'; disabled?: string }) {
   return (
-    <Suspense fallback={<Skeleton shape="disc" width={140} />}>
-      <Wheel size={140} value={{ hue: 0, sat: 1 }} demo={demo} disabled={disabled ?? null} />
-    </Suspense>
+    <Wheel size={140} value={{ hue: 0, sat: 1 }} demo={demo} disabled={disabled ?? null} changesLights />
   );
 }
 
@@ -144,11 +143,11 @@ export function BandKinds() {
         sub="A handle, in each state"
         wide
         cells={[
-          { state: 'hover', children: <BandsStrip bands={FIVE} chosen={2} demo="hover" /> },
-          { state: 'pressed', children: <BandsStrip bands={FIVE} chosen={2} demo="pressed" /> },
-          { state: 'focus', children: <BandsStrip bands={FIVE} chosen={2} demo="focus" /> },
-          { state: 'rest', note: 'The first band chosen: its left handle reaches inward', children: <BandsStrip bands={FIVE} chosen={0} /> },
-          { state: 'last', note: 'No ring, no handles, no color', children: <BandsStrip bands={FIVE} chosen={2} disabled={LOST} /> },
+          { state: 'hover', children: <BandsStrip bands={FIVE} chosen={2} demo="hover" changesLights /> },
+          { state: 'pressed', children: <BandsStrip bands={FIVE} chosen={2} demo="pressed" changesLights /> },
+          { state: 'focus', children: <BandsStrip bands={FIVE} chosen={2} demo="focus" changesLights /> },
+          { state: 'rest', note: 'The first band chosen: its left handle reaches inward', children: <BandsStrip bands={FIVE} chosen={0} changesLights /> },
+          { state: 'last', note: 'No ring, no handles, no color', children: <BandsStrip bands={FIVE} chosen={2} disabled={LOST} changesLights /> },
         ]}
       />
       <States
@@ -156,9 +155,9 @@ export function BandKinds() {
         sub="What cannot be done says why"
         wide
         cells={[
-          { state: 'disabled', note: 'One band left', children: <BandRows bands={[{ color: led(255, 96, 0), width: 30 }]} open={0} perMeter={60} /> },
-          { state: 'disabled', note: 'Twelve bands', children: <BandRows bands={TWELVE} open={null} perMeter={60} /> },
-          { state: 'rest', note: 'A list of colors with no widths', children: <BandRows bands={FIVE.slice(0, 3).map((b) => ({ ...b, width: 1 }))} open={1} widths={false} perMeter={60} /> },
+          { state: 'disabled', note: 'One band left', children: <BandRows bands={[{ color: led(255, 96, 0), width: 30 }]} open={0} perMeter={60} changesLights /> },
+          { state: 'disabled', note: 'Twelve bands', children: <BandRows bands={TWELVE} open={null} perMeter={60} changesLights /> },
+          { state: 'rest', note: 'A list of colors with no widths', children: <BandRows bands={FIVE.slice(0, 3).map((b) => ({ ...b, width: 1 }))} open={1} widths={false} perMeter={60} changesLights /> },
         ]}
       />
     </Section>
@@ -202,11 +201,11 @@ export function OtherKinds() {
         sub="Its thumb takes the keyboard"
         wide
         cells={[
-          { state: 'hover', children: <Dial label="Direction, pointer over" value={40} demo="hover" /> },
-          { state: 'pressed', children: <Dial label="Direction, pressed" value={40} demo="pressed" /> },
-          { state: 'focus', children: <Dial label="Direction, focused" value={40} demo="focus" /> },
-          { state: 'disabled', children: <Dial label="Direction, disabled" value={40} disabled="This look does not point anywhere" /> },
-          { state: 'last', children: <Dial label="Direction, last known" value={40} disabled={LOST} /> },
+          { state: 'hover', children: <Dial label="Direction, pointer over" value={40} demo="hover" changesLights /> },
+          { state: 'pressed', children: <Dial label="Direction, pressed" value={40} demo="pressed" changesLights /> },
+          { state: 'focus', children: <Dial label="Direction, focused" value={40} demo="focus" changesLights /> },
+          { state: 'disabled', children: <Dial label="Direction, disabled" value={40} disabled="This look does not point anywhere" changesLights /> },
+          { state: 'last', children: <Dial label="Direction, last known" value={40} disabled={LOST} changesLights /> },
           { state: 'loading', note: 'Typing it, out of range', children: <NumberEditor label="Direction, in degrees" initial="400" decimal={false} autoFocus={false} read={() => ({ error: 'From 0 to 359' })} onApply={() => {}} onCancel={() => {}} /> },
         ]}
       />
@@ -214,8 +213,8 @@ export function OtherKinds() {
         name="Slider with its unit"
         wide
         cells={[
-          { state: 'rest', children: <Slider label="Each burst lasts" valueText="2.5 seconds" value={2.5} min={0.2} max={10} step={0.1} /> },
-          { state: 'last', children: <Slider label="Each burst lasts" valueText="2.5 seconds" value={2.5} min={0.2} max={10} step={0.1} disabled={LOST} /> },
+          { state: 'rest', children: <Slider label="Each burst lasts" valueText="2.5 seconds" value={2.5} min={0.2} max={10} step={0.1} changesLights /> },
+          { state: 'last', children: <Slider label="Each burst lasts" valueText="2.5 seconds" value={2.5} min={0.2} max={10} step={0.1} disabled={LOST} changesLights /> },
         ]}
       />
     </Section>
@@ -236,8 +235,8 @@ export function SeeThroughKinds() {
         name="See-through"
         wide
         cells={[
-          { state: 'focus', children: <SeeThrough blend="add" opacity={1} reading={{ leavesGaps: false }} demo={{ id: 'add', state: 'focus' }} label="See-through, focused" /> },
-          { state: 'last', children: <SeeThrough blend="over" opacity={0.5} reading={{ leavesGaps: false }} disabled={LOST} label="See-through, last known" /> },
+          { state: 'focus', children: <SeeThrough blend="add" opacity={1} reading={{ leavesGaps: false }} demo={{ id: 'add', state: 'focus' }} label="See-through, focused" changesLights /> },
+          { state: 'last', children: <SeeThrough blend="over" opacity={0.5} reading={{ leavesGaps: false }} disabled={LOST} label="See-through, last known" changesLights /> },
         ]}
       />
     </Section>

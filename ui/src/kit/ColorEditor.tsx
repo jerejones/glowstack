@@ -11,7 +11,9 @@
 //     color matches no swatch, none is ringed. Choosing a swatch keeps
 //     the warm white; choosing Warm white is the white LED alone.
 //   - The wheel sets the red, green and blue at full value and keeps the
-//     warm white. It is lazy: it is never in the phone's first load.
+//     warm white. It is never in the phone's first load: the screens that
+//     draw this editor (the settings screens, /kit) are lazy themselves, and
+//     it is drawn with them, so nothing moves when it arrives.
 //   - A W marks every color that uses the white LED: the swatch, the name,
 //     the strip; one line says what it means. At 0% both the W by the name
 //     and that line are gone.
@@ -20,17 +22,16 @@
 // every movement (a drag of the wheel or the strip), onChangeEnd once at
 // the end of each change; a press of a swatch is both.
 
-import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Wheel } from './Wheel.tsx';
 import { BrightnessStrip } from './BrightnessStrip.tsx';
 import { Swatches, WMark, type Swatch } from './Settings.tsx';
 import { colorWords, formatLed, fromWheel, onScreen, parseLed, toWheel, usesWhite, WARM, warmPercent, withWarm, type LedColor, type RGB, type WheelPoint, led } from './ledColor.ts';
 import type { Demo, Gated } from './control.tsx';
-import { Skeleton } from './Parts.tsx';
 import styles from './ColorEditor.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 
-const Wheel = lazy(() => import('./Wheel.tsx'));
 
 /** A swatch, with the engine's value for it. */
 export interface ColorSwatch extends Swatch {
@@ -118,22 +119,20 @@ export function ColorEditor({ value, onChange, onChangeEnd, strip, wheelSize = 2
         }}
         {...gate}
       />
-      <Suspense fallback={<Skeleton shape="disc" width={wheelSize} />}>
         <Wheel
-          size={wheelSize}
-          value={point}
-          demo={demo}
-          onChange={(p, rgb) => {
-            setPoint(p);
-            send({ rgb, w: c.w }, false);
-          }}
-          onChangeEnd={(p, rgb) => {
-            setPoint(p);
-            send({ rgb, w: c.w }, true);
-          }}
-          {...gate}
-        />
-      </Suspense>
+        size={wheelSize}
+        value={point}
+        demo={demo}
+        onChange={(p, rgb) => {
+          setPoint(p);
+          send({ rgb, w: c.w }, false);
+        }}
+        onChangeEnd={(p, rgb) => {
+          setPoint(p);
+          send({ rgb, w: c.w }, true);
+        }}
+        {...gate}
+      />
       <div className={styles.warm}>
         <div className={styles.warmHead}>
           <h3 className={cx(text.h, styles.warmName)}>Warm white</h3>

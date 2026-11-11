@@ -251,10 +251,17 @@ export function BandRows({ bands, open, widths = true, perMeter, onOpen, onChang
   const n = bands.length;
   const noun = widths ? 'band' : 'color';
   const rows = useRef<(HTMLDivElement | null)[]>([]);
-  // A band chosen on the strip opens its row and scrolls to it.
+  // A band chosen on the strip opens its row and scrolls to it. Not when
+  // the rows are first drawn: a screen never scrolls by itself as it
+  // loads, under a finger or a reader (review 1's walks found the page
+  // moving under a touch). Smooth only where motion is wanted.
+  const shown = useRef(open);
   useEffect(() => {
+    if (open === shown.current) return;
+    shown.current = open;
     if (open === null) return;
-    rows.current[open]?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    rows.current[open]?.scrollIntoView?.({ block: 'nearest', behavior: still ? 'auto' : 'smooth' });
   }, [open]);
   return (
     <div className={styles.rows}>
