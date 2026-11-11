@@ -267,6 +267,13 @@ export async function proxy(target, prefix) {
       queue.forEach(([to, b], i) => setTimeout(() => { if (!to.destroyed) to.write(b); }, (i + 1) * intervalMs));
       return queue.length;
     },
+    /** unhold passes on what hold kept, in order, and passes everything from now on. */
+    unhold: () => {
+      holding = false;
+      const queue = held;
+      held = [];
+      for (const [to, b] of queue) if (!to.destroyed) to.write(b);
+    },
     /** delay passes every chunk ms later, each way. */
     delay: (ms) => { delayMs = ms; },
     /** cut drops every socket through the proxy at once, with no close frame. */
