@@ -537,6 +537,12 @@ func TestTheWholeSessionAroundEveryCall(t *testing.T) {
 		f.m.SetClock(f.clock.Now)
 		st.setup(f)
 		f.clock.Advance(time.Minute)
+		// What the minute ended (a flash) is the tick's: it runs now, so
+		// the flash's own timer, firing in real time, finds nothing left to
+		// do while a call is under test.
+		if err := f.m.Keep(); err != nil {
+			t.Fatal(err)
+		}
 		if st.reload != nil {
 			st.reload(f)
 		}
