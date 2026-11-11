@@ -17,7 +17,7 @@ import http from 'node:http';
 import { join } from 'node:path';
 import { chrome, playwright, ROOT } from './harness.mjs';
 import { CLEAN, PLANTS, STYLE } from './sweep/plants.mjs';
-import { findings, sweep } from './sweep/sweep.mjs';
+import { findings, parallel, sweep } from './sweep/sweep.mjs';
 
 const pw = playwright();
 const skip = pw ? false : 'PLAYWRIGHT is not set';
@@ -57,7 +57,8 @@ after(async () => {
 
 let rows;
 async function swept() {
-  rows ??= findings(await sweep(browser, base, RUN.map(([n]) => '/' + n), { settleMs: 100 }));
+  // a static page holds no screen of a Glowstack's sixteen: as many at once as four servers would take
+  rows ??= findings(await sweep(browser, base, RUN.map(([n]) => '/' + n), { settleMs: 100, jobs: parallel(4) }));
   return rows;
 }
 

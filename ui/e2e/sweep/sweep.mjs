@@ -151,9 +151,11 @@ export async function judgeContrast(page, texts) {
     }
     const items = texts.map((t, id) => ({ t, rect: t.read ? marked.rects[id] : null })).filter((x) => x.rect);
     const seen = new Map();
+    // The window as the browser draws it, the caret as it is (hiding it costs a frame, and no
+    // text is drawn here anyway), encoded for speed: a PNG either way, the same pixels.
+    const cdp = await page.context().newCDPSession(page);
     try {
-      // Hiding the caret costs a frame, and no text is drawn here anyway.
-      const shot = async () => (await page.screenshot({ caret: 'initial', scale: 'css' })).toString('base64');
+      const shot = async () => (await cdp.send('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true })).data;
       await page.evaluate(hideTexts, true);
       let before = await shot();
       let pending = items;
@@ -182,6 +184,7 @@ export async function judgeContrast(page, texts) {
       for (const x of pending) inconsistent.push({ el: x.t.el, text: x.t.text });
     } finally {
       await page.evaluate(showTexts);
+      await cdp.detach().catch(() => {});
     }
     for (const t of texts) {
       const r = seen.get(t);
@@ -363,11 +366,11 @@ async function lanes(browser, n) {
   const more = [];
   const close = () => Promise.all(more.map((b) => b.close().catch(() => {})));
   try {
-    for (let i = 1; i < n; i++) {
-      const b = await launch(pw, { gl: browser.gl.mode, ...(browser.gl.backend ? { backend: browser.gl.backend } : {}), log: () => {} });
-      more.push(b);
-      if (b.gl.line !== browser.gl.line) throw new Error(`sweep: a browser came up unlike the first (${b.gl.line}; the first: ${browser.gl.line})`);
-    }
+    // started together: each takes a second to come up, and they wait on nothing of each other's
+    const started = await Promise.allSettled(Array.from({ length: n - 1 }, () => launch(pw, { gl: browser.gl.mode, ...(browser.gl.backend ? { backend: browser.gl.backend } : {}), log: () => {} })));
+    for (const r of started) if (r.status === 'fulfilled') more.push(r.value);
+    for (const r of started) if (r.status === 'rejected') throw r.reason;
+    for (const b of more) if (b.gl.line !== browser.gl.line) throw new Error(`sweep: a browser came up unlike the first (${b.gl.line}; the first: ${browser.gl.line})`);
   } catch (e) {
     await close();
     throw e;
@@ -384,25 +387,35 @@ async function lanes(browser, n) {
  */
 export const MAX_PAGES = 8;
 
-/** The pages measured at once: half the machine's threads, at least 2, never more than MAX_PAGES, or $SWEEP_JOBS within the same bounds. */
-export function parallel() {
+/**
+ * The pages measured at once: half the machine's threads, at least 2,
+ * never more than MAX_PAGES on each server measured (servers, default 1),
+ * or $SWEEP_JOBS within the same bounds.
+ */
+export function parallel(servers = 1) {
   const n = Number(process.env.SWEEP_JOBS) || Math.floor(availableParallelism() / 2);
-  return Math.max(2, Math.min(MAX_PAGES, n));
+  return Math.max(2, Math.min(MAX_PAGES * servers, n));
 }
 
 /**
  * sweep measures every route at every width. Routes are paths with the
- * mount ("/v2/looks"); base is the server. browser is one the launch
- * helper started; the sweep starts jobs - 1 more like it and closes them
- * after, so each page is measured in a browser of its own. Resolves to
- * { loads, ms, browser }.
+ * mount ("/v2/looks"); base is the server, or a list of servers showing
+ * the same site, among which the pages are spread, at most MAX_PAGES on
+ * each (a page is one of a server's sixteen screens). browser is one the
+ * launch helper started; the sweep starts jobs - 1 more like it and closes
+ * them after, so each page is measured in a browser of its own. Resolves
+ * to { loads, ms, browser }.
  */
-export async function sweep(browser, base, routes, { widths = WIDTHS, settings = SETTINGS, jobs = parallel(), settleMs = T.settleMs, edges = true, boots = BOOT } = {}) {
+export async function sweep(browser, base, routes, { widths = WIDTHS, settings = SETTINGS, jobs, settleMs = T.settleMs, edges = true, boots = BOOT } = {}) {
   if (!routes.length) throw new Error('sweep: no routes to measure');
+  const bases = [base].flat();
+  jobs ??= parallel(bases.length);
+  // lane i measures on server i mod n, so no server holds more than its share
+  const at = (lane) => bases[lane % bases.length];
   const start = Date.now();
   const tasks = routes.flatMap((route) => [
-    ...widths.map((w) => (lane) => measureLoad(open.all[lane], base, route, w, { settings, settleMs, edges })),
-    ...boots.map((b) => (lane) => measureLoad(open.all[lane], base, route, WIDTHS.find((w) => w.width === b.width), { settleMs, boot: b.setting })),
+    ...widths.map((w) => (lane) => measureLoad(open.all[lane], at(lane), route, w, { settings, settleMs, edges })),
+    ...boots.map((b) => (lane) => measureLoad(open.all[lane], at(lane), route, WIDTHS.find((w) => w.width === b.width), { settleMs, boot: b.setting })),
   ]);
   const open = await lanes(browser, Math.min(jobs, tasks.length));
   let loads;

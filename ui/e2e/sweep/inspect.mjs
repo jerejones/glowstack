@@ -831,7 +831,10 @@ export async function checkBehind({ before, shown, after, width, height, items }
   for (const p of [b, s, a]) if (Math.abs(p.width / width - p.height / height) > 0.02 || p.width !== a.width || p.height !== a.height) return { wrong: `${p.width} x ${p.height} for a ${Math.round(width)} x ${Math.round(height)} window` };
   const k = a.width / width; // device pixels per CSS pixel
   const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+  // f of each whole channel value, worked out once: a picture's pixels are whole values
+  const F = Float64Array.from({ length: 256 }, (_, v) => f(v));
   const lum = (r, gg, bb) => 0.2126 * f(r) + 0.7152 * f(gg) + 0.0722 * f(bb);
+  const lumPx = (d, i) => 0.2126 * F[d[i]] + 0.7152 * F[d[i + 1]] + 0.0722 * F[d[i + 2]];
   const hex = (v) => Math.round(v).toString(16).padStart(2, '0');
   const differ = (p, q, i) => p[i] !== q[i] || p[i + 1] !== q[i + 1] || p[i + 2] !== q[i + 2];
   return { seen: items.map(({ rect: frags, fg }) => {
@@ -840,11 +843,13 @@ export async function checkBehind({ before, shown, after, width, height, items }
       const x = Math.floor(rect.x * k), y = Math.floor(rect.y * k);
       const w = Math.max(1, Math.min(a.width - x, Math.round(rect.width * k))), h = Math.max(1, Math.min(a.height - y, Math.round(rect.height * k)));
       const [db, ds, d] = [b, s, a].map((p) => p.g.getImageData(x, y, w, h).data);
+      // opaque words are one color over every pixel: their luminance once
+      const solid = fg.a === 1 ? lum(fg.r, fg.g, fg.b) : null;
       for (let i = 0; i < d.length; i += 4) {
         if (differ(db, ds, i)) appeared = true;
         if (differ(ds, d, i)) went = true;
-        const r = fg.r * fg.a + d[i] * (1 - fg.a), gg = fg.g * fg.a + d[i + 1] * (1 - fg.a), bb = fg.b * fg.a + d[i + 2] * (1 - fg.a);
-        const l1 = lum(r, gg, bb), l2 = lum(d[i], d[i + 1], d[i + 2]);
+        const l1 = solid ?? lum(fg.r * fg.a + d[i] * (1 - fg.a), fg.g * fg.a + d[i + 1] * (1 - fg.a), fg.b * fg.a + d[i + 2] * (1 - fg.a));
+        const l2 = lumPx(d, i);
         const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
         if (ratio < worst) { worst = ratio; at = [d[i], d[i + 1], d[i + 2]]; }
       }

@@ -13,40 +13,43 @@
 //   SWEEP_ROUTES=look/*,looks   only these routes (scripts/routes.sh's paths,
 //                               exact or a prefix ending in *), for the inner loop
 //   SWEEP_OUT=path/sweep        also write path/sweep.md and .json
-//   SWEEP_JOBS=n                pages measured at once (default: half the threads, 2 to 8)
+//   SWEEP_JOBS=n                pages measured at once (default: half the threads, 2 to 8 a server)
 //
 // It runs on Chromium only; scripts/check.sh's last line says WebKit was
-// not run when Playwright has none.
+// not run when Playwright has none. The pages are spread across SERVERS
+// identical servers: a server serves sixteen screens, and the sweep's
+// pages spend most of their time in measure.js's wait after a load, so
+// more of them at once is what makes it quick.
 //
-// Then a second pass, on a dark house (every dimmer, the whole house's
-// too, at 0%, as scripts/dev.sh --dark): the try-on routes, among them a
-// try-on on the whole house, whose amber line names every dimmer.
+// The second pass, on a dark house, is sweep-dark.test.mjs.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { listRoutes } from '../tools/routes.ts';
-import { execFileSync } from 'node:child_process';
-import { busy, chrome, glowctlBin, playwright, startGlowstack } from './harness.mjs';
+import { busy, chrome, playwright, startGlowstack } from './harness.mjs';
 import { filterRoutes, findings, markdown, report, sweep } from './sweep/sweep.mjs';
 
 const pw = playwright();
 const skip = pw ? false : 'PLAYWRIGHT is not set';
 
-let gs, browser;
+const SERVERS = 3;
+let gs, all = [], browser;
 before(async () => {
   if (skip) return;
-  gs = await startGlowstack();
-  busy(gs.url);
+  all = await Promise.all(Array.from({ length: SERVERS }, () => startGlowstack()));
+  for (const s of all) busy(s.url);
+  gs = all[0];
   browser = await chrome(pw);
 });
 after(async () => {
   await browser?.close();
-  await gs?.stop();
+  await Promise.all(all.map((s) => s.stop()));
 });
 
 test('every route passes the sweep at every width and setting', { skip, timeout: 15 * 60_000 }, async () => {
   const routes = filterRoutes(await listRoutes(gs.url), process.env.SWEEP_ROUTES);
-  const result = await sweep(browser, gs.url, routes);
+  for (const s of all) assert.deepEqual(filterRoutes(await listRoutes(s.url), process.env.SWEEP_ROUTES), routes, 'every server shows the same site');
+  const result = await sweep(browser, all.map((s) => s.url), routes);
   if (process.env.SWEEP_OUT) {
     writeFileSync(process.env.SWEEP_OUT + '.md', markdown(result));
     writeFileSync(process.env.SWEEP_OUT + '.json', JSON.stringify(result, null, 2));
@@ -55,33 +58,4 @@ test('every route passes the sweep at every width and setting', { skip, timeout:
   const text = report(result);
   console.log(text);
   assert.equal(findings(result).length, 0, '\n' + text);
-});
-
-test('on a dark house, the try-on routes pass the sweep, the amber line with every dimmer among them', { skip, timeout: 15 * 60_000 }, async () => {
-  const ctl = (...args) => execFileSync(glowctlBin(), ['--server', gs.url, ...args], { stdio: ['ignore', 'ignore', 'inherit'] });
-  const site = await (await fetch(gs.url + '/api/ui/v1/site')).json();
-  ctl('bri', '0');
-  for (const z of site.zones) ctl('bri', z.id, '0');
-  try {
-    const routes = (await listRoutes(gs.url)).filter((r) => /\/try\?/.test(r));
-    const all = routes.find((r) => r.includes('on=' + encodeURIComponent(site.everything)));
-    assert.ok(all, `a try-on on the whole house is among the routes (${routes.join(', ')})`);
-    // The state is there: the amber line lists every dimmer, the whole house's with the zones'.
-    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-    try {
-      const page = await ctx.newPage();
-      await page.goto(gs.url + all, { waitUntil: 'load' });
-      await page.locator('[data-dark] li').nth(site.zones.length).waitFor({ timeout: 20_000 });
-      assert.equal(await page.locator('[data-dark] li').count(), site.zones.length + 1, 'every dimmer is named under the raise');
-    } finally {
-      await ctx.close();
-    }
-    const result = await sweep(browser, gs.url, routes);
-    const text = report(result);
-    console.log(text);
-    assert.equal(findings(result).length, 0, '\n' + text);
-  } finally {
-    ctl('bri', '1');
-    for (const z of site.zones) ctl('bri', z.id, '1');
-  }
 });
