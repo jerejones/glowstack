@@ -1608,6 +1608,7 @@ large site (about 28,000 lights) that cost 16 ms a frame during a drag.
   `app.TestLargeDragHoldsItsMemory` (large site, after every act of its
   120-second show has played) check that the heap does not grow over
   minutes of changes.
+
 ### Delivered brightness (slice E3b)
 
 What the power limit lets through, for the screens that say so: the bolt
