@@ -78,11 +78,20 @@ type Config struct {
 // Load reads and validates the config folder dir and the data folder
 // dataDir (which may be "" or not exist yet). Errors are an Errors value
 // listing every problem found with its file and line.
-func Load(dir, dataDir string) (*Config, error) {
+func Load(dir, dataDir string) (*Config, error) { return LoadOver(dir, dataDir, nil) }
+
+// LoadOver is Load with some of the data folder's files read from over
+// instead of the folder: a write staged and not yet made, to be checked
+// before it is.
+func LoadOver(dir, dataDir string, over map[string][]byte) (*Config, error) {
 	c := &Config{Dir: dir, DataDir: dataDir}
 	var errs Errors
 	load := func(base, name string, required bool, out any) {
 		if base == "" {
+			return
+		}
+		if data, ok := over[name]; ok && base == dataDir {
+			errs = append(errs, decodeFile(name, data, out)...)
 			return
 		}
 		path := filepath.Join(base, name)

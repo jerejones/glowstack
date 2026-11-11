@@ -114,6 +114,8 @@ func Mount(opts Options) httpserver.Mount {
 		u.memory = sessionMemory{u.sessions}
 		u.clock = serverClock{start: time.Now(), skew: new(atomic.Int64)}
 		u.power = newPowerSampler(a, func() { u.hub.mark(topicPower) })
+		// Before the hub, which builds the library topic at once.
+		u.loadLibrary()
 		u.hub = newHub(u.buildTopic, func() uint64 { return a.Current().Gen }, u.sessions.source)
 		u.hub.reread = u.power.request
 		u.power.request()
@@ -124,7 +126,6 @@ func Mount(opts Options) httpserver.Mount {
 		}
 		a.Journal.OnRecord(u.others.note)
 		u.tries = newTryFeeds(u)
-		u.loadLibrary()
 		u.hub.setPrivate(func(s *session) any { return u.mine(s) }, u.sessions.withSockets)
 		u.hub.listen(a)
 		a.OnReload(u.pruneTryOns)

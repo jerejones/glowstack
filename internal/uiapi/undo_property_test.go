@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"sort"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,34 +19,104 @@ import (
 	"github.com/jerejones/glowstack/internal/stack"
 )
 
-// Undo never silently discards another screen's change (decision F5a.12),
-// held by test rather than case by case: every sequence of up to five
-// commands from two screens, A and B, on one look L (and the quick light Q
-// A may put on, and the porch's dimmer), with A's commands in one undo
-// group or each its own step, then A's undo without confirmation. Either
-// the undo asks first and nothing changes, or every value B set is left as
-// it was before the undo or put back to what B set.
+// Undo, held by test rather than case by case (decision F5a.12). Every
+// sequence of commands from two or three screens (A, B, C) up to a small
+// length, in sets that each fit a few seconds, with A's commands in one
+// undo group and, when there are two or more, each its own step. Then A's
+// undo without confirmation, a confirmed undo if it asked, and a second
+// undo. After each:
+//
+//   - a refused undo changes nothing;
+//   - safety: an undo that is done leaves every value another screen set
+//     as it was before the undo or back to what one of them set, and never
+//     takes off a look another screen changed;
+//   - completeness: an undo that is done takes back each of A's own values
+//     in the undone step that no one else touched since: refusing, or doing
+//     nothing, cannot pass. A confirmed undo takes back all of them.
+//
+// What can be read is each look's presence, settings and place, and the
+// dimmers; after each command, what changed in it is that command's.
 
-// step is one command of a sequence.
-type step struct {
-	name string
-	a    bool // A's; B's otherwise
+// op is one command of a sequence: who sends it and what it is.
+type op struct {
+	who  string // "A", "B" or "C"
+	what string
 }
 
-// The kinds of command, in two sets that never touch each other's values:
-// on the look (and A's quick light), up to four in a row (6,000 or so
-// sequences); on the dimmer, with a look's value beside it, up to five.
-// Every sequence with at least one of A's is tried, with A's commands in
-// one group and, when there are two or more, each its own step. Under the
-// race detector, which makes each command about eight times slower, the
-// sequences are one shorter (raceShorter).
+// undoSets are the sets of commands enumerated, each up to its depth (one
+// less under the race detector, which makes each command about eight
+// times slower). Each set runs on its own rig, side by side.
 var undoSets = []struct {
-	steps []step
-	max   int
+	name  string
+	ops   []op
+	depth int
 }{
-	{[]step{{"brightness", true}, {"color", true}, {"off", true}, {"quick", true},
-		{"brightness", false}, {"off", false}, {"reorder", false}, {"quick brightness", false}}, 4},
-	{[]step{{"dimmer", true}, {"brightness", true}, {"dimmer", false}, {"brightness", false}}, 5},
+	{"values", []op{{"A", "brightness"}, {"A", "color"}, {"A", "off"}, {"A", "quick"},
+		{"B", "brightness"}, {"B", "color"}, {"B", "off"}, {"B", "quick brightness"}}, 4},
+	{"restored", []op{{"A", "quick"}, {"A", "quick off"}, {"A", "quick brightness"}, {"B", "api undo"}, {"B", "quick brightness"}, {"B", "reorder"}}, 4},
+	{"places", []op{{"A", "add"}, {"A", "except"}, {"A", "brightness"}, {"B", "brightness"}, {"B", "color"}, {"B", "off"}}, 3},
+	{"dimmers", []op{{"A", "dimmer"}, {"A", "raise"}, {"A", "brightness"}, {"B", "dimmer"}, {"B", "brightness"}}, 4},
+	{"settle", []op{{"A", "brightness"}, {"A", "color"}, {"A", "settle mine"}, {"A", "settle theirs"}, {"B", "brightness"}, {"B", "color"}}, 3},
+	{"three", []op{{"A", "brightness"}, {"A", "color"}, {"A", "off"}, {"B", "brightness"}, {"C", "brightness"}, {"C", "color"}}, 3},
+}
+
+func TestUndoNeverSilentlyDiscardsAnotherScreensChange(t *testing.T) {
+	var total, asked atomic.Int64
+	start := time.Now()
+	for _, set := range undoSets {
+		t.Run(set.name, func(t *testing.T) {
+			t.Parallel()
+			w := newUndoWorld(t)
+			var seqs [][]op
+			var grow func(prefix []op)
+			grow = func(prefix []op) {
+				if slices.ContainsFunc(prefix, func(o op) bool { return o.who == "A" }) {
+					seqs = append(seqs, slices.Clone(prefix))
+				}
+				if len(prefix) == set.depth-raceShorter {
+					return
+				}
+				for _, o := range set.ops {
+					grow(append(prefix, o))
+				}
+			}
+			grow(nil)
+			for _, seq := range seqs {
+				for _, grouped := range []bool{true, false} {
+					if !grouped && countOf(seq, "A") < 2 {
+						continue // the same as grouped
+					}
+					total.Add(1)
+					if failure, didAsk := w.run(seq, grouped); failure != "" {
+						t.Fatalf("%s (A grouped: %v): %s", describeOps(seq), grouped, failure)
+					} else if didAsk {
+						asked.Add(1)
+					}
+				}
+			}
+		})
+	}
+	t.Cleanup(func() {
+		t.Logf("%d sequences, %d asked first, in %v", total.Load(), asked.Load(), time.Since(start).Round(time.Millisecond))
+	})
+}
+
+func countOf(seq []op, who string) int {
+	n := 0
+	for _, o := range seq {
+		if o.who == who {
+			n++
+		}
+	}
+	return n
+}
+
+func describeOps(seq []op) string {
+	var parts []string
+	for _, o := range seq {
+		parts = append(parts, o.who+" "+o.what)
+	}
+	return strings.Join(parts, ", ")
 }
 
 // direct sends a command through ui.do, as the handler does, without HTTP.
@@ -79,210 +151,380 @@ func (d *direct) send(name string, fields map[string]any, group string, confirm 
 	return out, nil
 }
 
-func TestUndoNeverSilentlyDiscardsAnotherScreensChange(t *testing.T) {
+// undoWorld is one rig and its three screens.
+type undoWorld struct {
+	t       *testing.T
+	r       *rig
+	screens map[string]*direct
+	a       *session
+}
+
+func newUndoWorld(t *testing.T) *undoWorld {
 	r := newRig(t, rigOptions{})
 	u := r.uiOf()
 	r.a.Stack.SetFades(stack.Fades{}) // looks taken off go at once
-	a := &direct{t: t, u: u, sc: r.screen("A")}
-	b := &direct{t: t, u: u, sc: r.screen("B")}
-	sa := u.sessions.get(a.sc.session.Session)
-	for _, d := range []*direct{a, b} { // no state messages to read: only pongs
+	w := &undoWorld{t: t, r: r, screens: map[string]*direct{}}
+	for _, who := range []string{"A", "B", "C"} {
+		d := &direct{t: t, u: u, sc: r.screen(who)}
+		// No state to read: only pongs.
 		if err := d.sc.c.send(WatchMessage{Type: "watch", Topics: []string{}}); err != nil {
 			t.Fatal(err)
 		}
+		w.screens[who] = d
 	}
-
-	var seqs [][]step
-	for _, set := range undoSets {
-		var grow func(prefix []step)
-		grow = func(prefix []step) {
-			if len(prefix) > 0 && slices.ContainsFunc(prefix, func(s step) bool { return s.a }) {
-				seqs = append(seqs, slices.Clone(prefix))
-			}
-			if len(prefix) == set.max-raceShorter {
-				return
-			}
-			for _, s := range set.steps {
-				grow(append(prefix, s))
-			}
-		}
-		grow(nil)
-	}
-	start := time.Now()
-	tried, asked := 0, 0
-	for _, seq := range seqs {
-		for _, grouped := range []bool{true, false} {
-			if !grouped && countA(seq) < 2 {
-				continue // the same as grouped
-			}
-			tried++
-			if failure, ok := runUndoSequence(t, r, a, b, sa, seq, grouped); !ok {
-				t.Fatalf("%s (A grouped: %v): %s", describe(seq), grouped, failure)
-			} else if failure == "asked" {
-				asked++
-			}
-		}
-	}
-	t.Logf("%d sequences, %d asked first, in %v", tried, asked, time.Since(start).Round(time.Millisecond))
+	w.a = u.sessions.get(w.screens["A"].sc.session.Session)
+	return w
 }
 
-func countA(seq []step) int {
-	n := 0
-	for _, s := range seq {
-		if s.a {
-			n++
-		}
-	}
-	return n
+// write is one value a command changed. ofA marks one that only takes
+// back its writer's own earlier change (the API's undo of B's change): it
+// leaves its writer nothing of its own to keep.
+type write struct {
+	who   string
+	at    int // the command's place in the sequence
+	key   string
+	value any
+	ofA   bool
 }
 
-func describe(seq []step) string {
-	var parts []string
-	for _, s := range seq {
-		who := "B"
-		if s.a {
-			who = "A"
+// mine is another screen's own change: not A's, and not A's value put
+// back.
+func (wr write) mine() bool { return wr.who != "A" && !wr.ofA }
+
+// lastOf is, for each screen other than A, its last write of key.
+func lastOf(writes []write, key string) []write {
+	last := map[string]write{}
+	for _, wr := range writes {
+		if wr.who != "A" && wr.key == key {
+			last[wr.who] = wr
 		}
-		parts = append(parts, who+" "+s.name)
 	}
-	return strings.Join(parts, ", ")
+	var out []write
+	for _, who := range []string{"B", "C"} {
+		if wr, ok := last[who]; ok && !wr.ofA {
+			out = append(out, wr)
+		}
+	}
+	return out
 }
 
-// runUndoSequence runs one sequence from a fresh house and judges A's undo.
-// It returns "asked" when the undo asked first, and false with what went
-// wrong when the property fails.
-func runUndoSequence(t *testing.T, r *rig, a, b *direct, sa *session, seq []step, grouped bool) (string, bool) {
-	t.Helper()
-	// A fresh house: M under L on the porch, the porch at 100%, no undo.
+// run runs one sequence from a fresh house, and judges A's undos. It says
+// what failed, if anything, and whether the first undo asked first.
+func (w *undoWorld) run(seq []op, grouped bool) (failure string, asked bool) {
+	r, u := w.r, w.r.uiOf()
+	// A fresh house: M under L on the porch, the dimmers at 100%, nobody's
+	// undo.
 	r.a.Stack.Clear(journal.API)
-	m, _ := r.a.Stack.Push(journal.API, stack.Layer{Target: "everything", Effect: "solid", Params: map[string]any{"color": "#111111"}})
+	_, _ = r.a.Stack.Push(journal.API, stack.Layer{Target: "everything", Effect: "solid", Params: map[string]any{"color": "#111111"}})
 	l, _ := r.a.Stack.Push(journal.API, stack.Layer{Target: "porch", Effect: "solid", Params: map[string]any{"color": "#ff0000"}})
 	_ = r.a.SetZoneBrightness(journal.API, "porch", 1)
-	a.u.commands.Lock()
-	sa.steps = nil
-	a.u.commands.Unlock()
-	q := ""                  // the newest quick light A put on
-	var qs []string          // every one, in order
-	bSet := map[string]any{} // what B set last, by value
-	// seen is each look's settings the last time it was on, so a look that
-	// is off is read as it went off (undo puts it back so).
-	seen := map[string]map[string]any{}
-	note := func() {
-		for _, id := range append([]string{l.ID}, qs...) {
-			if cur, on := r.a.Stack.Get(id); on {
-				seen[id] = cur.Params
+	_ = r.a.SetZoneBrightness(journal.API, "front", 1)
+	_ = r.a.SetMaster(journal.API, 1)
+	u.commands.Lock()
+	for _, d := range w.screens {
+		u.sessions.get(d.sc.session.Session).steps = nil
+	}
+	u.commands.Unlock()
+
+	looks := []string{l.ID} // L, then A's quick lights
+	seen := map[string]stack.Layer{}
+	read := func() map[string]any {
+		out := map[string]any{"house": r.level("")}
+		out["zone porch"] = r.level("porch")
+		out["zone everything"] = r.level("front")
+		for i, id := range looks {
+			name := "L"
+			if i > 0 {
+				name = "Q" + id
+			}
+			cur, on := r.a.Stack.Get(id)
+			if on {
+				seen[id] = cur
+			} else {
+				cur = seen[id] // an off look is read as it went off: undo puts it back so
+			}
+			out[name+" on"] = on
+			out[name+" brightness"] = cur.Params["brightness"]
+			out[name+" color"] = cur.Params["color"]
+			out[name+" place"] = fmt.Sprint(cur.Areas(), cur.Except)
+		}
+		return out
+	}
+	var writes []write
+	var steps [][]int // A's undo steps, oldest first: the commands in each
+	snapshots := []([]stack.Layer){r.a.Stack.Snapshot()}
+	state := read()
+	initial := state
+	for i, o := range seq {
+		d := w.screens[o.who]
+		group := ""
+		if o.who == "A" {
+			group = "G"
+			if !grouped {
+				group = fmt.Sprintf("A%d", i)
 			}
 		}
-	}
-	for i, s := range seq {
-		d, group := b, ""
-		if s.a {
-			d = a
-			if grouped {
-				group = "G"
-			} else {
-				group = fmt.Sprintf("solo-%d", i)
-			}
+		q := ""
+		if len(looks) > 1 {
+			q = looks[len(looks)-1]
 		}
 		var reply CommandReply
 		var refused *ErrorDetail
-		switch s.name {
+		look := func(fields map[string]any) { reply, refused = d.send("look.change", fields, group, false) }
+		switch o.what {
 		case "brightness":
-			v := 0.5
-			if !s.a {
-				v = 0.8
-			}
-			reply, refused = d.send("look.change", map[string]any{"look": l.ID, "settings": map[string]any{"brightness": v}}, group, false)
-			if refused == nil && !s.a {
-				bSet["L brightness"] = v
-			}
+			look(map[string]any{"look": l.ID, "settings": map[string]any{"brightness": map[string]float64{"A": 0.5, "B": 0.8, "C": 0.6}[o.who]}})
 		case "color":
-			v := "#00ff00"
-			if !s.a {
-				v = "#0000ff"
-			}
-			reply, refused = d.send("look.change", map[string]any{"look": l.ID, "settings": map[string]any{"color": v}}, group, false)
-			if refused == nil && !s.a {
-				bSet["L color"] = v
-			}
+			look(map[string]any{"look": l.ID, "settings": map[string]any{"color": map[string]string{"A": "#00ff00", "B": "#0000ff", "C": "#ffff00"}[o.who]}})
+		case "add":
+			look(map[string]any{"look": l.ID, "add": "yard"})
+		case "except":
+			reply, refused = d.send("look.take_off", map[string]any{"look": l.ID, "place": "porch"}, group, false)
 		case "off":
 			reply, refused = d.send("look.take_off", map[string]any{"look": l.ID}, group, false)
-			if refused == nil && !s.a {
-				bSet["L on"] = false
-			}
-		case "dimmer":
-			v := 0.3
-			if !s.a {
-				v = 0.7
-			}
-			reply, refused = d.send("dimmer.set", map[string]any{"zone": "porch", "level": v}, group, false)
-			if refused == nil && !s.a {
-				bSet["porch"] = v
-			}
 		case "quick":
-			reply, refused = d.send("quick_light", map[string]any{"place": "porch", "color": "dark"}, group, false)
-			if refused == nil {
-				q = reply.IDs[0]
-				qs = append(qs, q)
+			if reply, refused = d.send("quick_light", map[string]any{"place": "porch", "color": "dark"}, group, false); refused == nil {
+				looks = append(looks, reply.IDs[0])
 			}
 		case "quick brightness":
-			if q == "" {
-				continue
+			if q != "" {
+				look(map[string]any{"look": q, "settings": map[string]any{"brightness": map[string]float64{"A": 0.45, "B": 0.4}[o.who]}})
 			}
-			if _, refused = d.send("look.change", map[string]any{"look": q, "settings": map[string]any{"brightness": 0.4}}, group, false); refused == nil {
-				bSet["Q"+q+" brightness"] = 0.4
+		case "quick off":
+			if q != "" {
+				reply, refused = d.send("look.take_off", map[string]any{"look": q}, group, false)
 			}
+		case "dimmer":
+			reply, refused = d.send("dimmer.set", map[string]any{"zone": "porch", "level": map[string]float64{"A": 0.3, "B": 0}[o.who]}, group, false)
+		case "raise":
+			reply, refused = d.send("dimmer.raise", map[string]any{"look": l.ID}, group, false)
+		case "settle mine", "settle theirs":
+			reply, refused = d.send("conflict.settle", map[string]any{"look": l.ID, "keep": strings.TrimPrefix(o.what, "settle ")}, group, false)
 		case "reorder":
 			snap := r.a.Stack.Snapshot()
 			slices.Reverse(snap)
 			r.a.Stack.Reinstate(journal.API, snap)
-		}
-		_ = refused
-		note()
-	}
-	_ = m
-	read := func() map[string]any {
-		out := map[string]any{"porch": r.level("porch")}
-		looks := []struct{ name, id string }{{"L", l.ID}}
-		for _, id := range qs {
-			looks = append(looks, struct{ name, id string }{"Q" + id, id})
-		}
-		for _, look := range looks {
-			cur, on := r.a.Stack.Get(look.id)
-			out[look.name+" on"] = on
-			p := seen[look.id]
-			if on {
-				p = cur.Params
+		case "api undo": // the API's own undo of the change before this one
+			if len(snapshots) > 1 {
+				r.a.Stack.Reinstate(journal.API, snapshots[len(snapshots)-2])
 			}
-			out[look.name+" brightness"] = p["brightness"]
-			out[look.name+" color"] = p["color"]
 		}
-		return out
+		_ = reply
+		next := read()
+		changed := false
+		for k, v := range next {
+			if reflect.DeepEqual(v, state[k]) {
+				continue
+			}
+			changed = true
+			// The API's undo of B's own change only takes B's change back:
+			// B keeps nothing of its own by it. Undoing someone else's
+			// change is B's own decision.
+			ofA := o.what == "api undo" && i > 0 && seq[i-1].who != "A"
+			writes = append(writes, write{who: o.who, at: i, key: k, value: v, ofA: ofA})
+		}
+		if o.who == "A" && o.what == "settle theirs" && refused == nil {
+			// Keeping theirs takes the look out of A's undo: A's earlier
+			// values on it are no longer A's to take back.
+			for j := range writes {
+				if writes[j].who == "A" && strings.HasPrefix(writes[j].key, "L ") {
+					writes[j].at = -1
+				}
+			}
+		}
+		if o.who == "A" && refused == nil && changed {
+			if grouped && len(steps) > 0 {
+				steps[0] = append(steps[0], i)
+			} else {
+				steps = append(steps, []int{i})
+			}
+		}
+		state = next
+		snapshots = append(snapshots, r.a.Stack.Snapshot())
 	}
-	before, house := read(), r.snapshot()
-	_, refused := a.send("undo", nil, "", false)
-	after := read()
-	if refused != nil {
-		if !sameSnapshot(house, r.snapshot()) || !reflect.DeepEqual(before, after) {
-			return fmt.Sprintf("undo refused (%s) but changed the house: %v → %v", refused.Code, before, after), false
+
+	a := w.screens["A"]
+	undos := len(seq)
+	// record keeps an undo's own changes, once it is judged, as A's, in no
+	// step.
+	record := func(before, after map[string]any) {
+		undos++
+		for k, v := range after {
+			if !reflect.DeepEqual(v, before[k]) {
+				writes = append(writes, write{who: "A", at: undos, key: k, value: v})
+			}
 		}
-		if refused.Code == "needs_confirm" {
-			return "asked", true
-		}
-		return "", true
 	}
-	for k, bv := range bSet {
-		if reflect.DeepEqual(after[k], before[k]) || reflect.DeepEqual(after[k], bv) {
+	undo := func(confirm bool) (map[string]any, map[string]any, *ErrorDetail, string) {
+		before, house := read(), r.snapshot()
+		_, refused := a.send("undo", nil, "", confirm)
+		after := read()
+		if refused != nil && (!sameSnapshot(house, r.snapshot()) || !reflect.DeepEqual(before, after)) {
+			return before, after, refused, fmt.Sprintf("undo refused (%s) but changed the house: %v → %v", refused.Code, before, after)
+		}
+		return before, after, refused, ""
+	}
+	newest := func() []int {
+		if len(steps) == 0 {
+			return nil
+		}
+		return steps[len(steps)-1]
+	}
+	undone := newest()
+	before, after, refused, failure := undo(false)
+	if failure != "" {
+		return failure, false
+	}
+	if refused == nil {
+		if f := safe(writes, undone, before, after); f != "" {
+			return "the undo: " + f, false
+		}
+		if f := complete(initial, writes, undone, before, after, false); f != "" {
+			return "the undo: " + f, false
+		}
+		record(before, after)
+	} else if refused.Code == "needs_confirm" {
+		asked = true
+		_, after2, refused2, failure := undo(true)
+		if failure != "" {
+			return "confirmed: " + failure, true
+		}
+		if refused2 != nil {
+			return "a confirmed undo was refused: " + refused2.Text, true
+		}
+		if f := complete(initial, writes, undone, before, after2, true); f != "" {
+			return "the confirmed undo: " + f, true
+		}
+		record(before, after2)
+	}
+	// A second undo: the step before, if the first took one back.
+	if len(steps) > 0 && (refused == nil || asked) {
+		steps = steps[:len(steps)-1]
+	}
+	undone = newest()
+	before, after, refused, failure = undo(false)
+	if failure != "" {
+		return "the second undo: " + failure, asked
+	}
+	if refused == nil {
+		if f := safe(writes, undone, before, after); f != "" {
+			return "the second undo: " + f, asked
+		}
+	}
+	return "", asked
+}
+
+// safe checks an undo that was done. A value someone else set last is as
+// it was. A value A set last is not taken back past a change someone else
+// made to it after A's first change of it in the undone step. No look
+// another screen changed is taken off.
+func safe(writes []write, undone []int, before, after map[string]any) string {
+	inStep := map[int]bool{}
+	for _, i := range undone {
+		inStep[i] = true
+	}
+	last := map[string]write{}
+	first := map[string]int{}
+	for _, wr := range writes {
+		last[wr.key] = wr
+		if _, ok := first[wr.key]; !ok && wr.who == "A" && inStep[wr.at] {
+			first[wr.key] = wr.at
+		}
+	}
+	for _, k := range slices.Sorted(mapKeys(last)) {
+		if reflect.DeepEqual(after[k], before[k]) {
 			continue
 		}
-		return fmt.Sprintf("undo did not ask and changed %s, which B set to %v: %v → %v", k, bv, before[k], after[k]), false
-	}
-	// A value B set on a look also goes if the look goes.
-	for k := range bSet {
-		look, _, _ := strings.Cut(k, " ")
-		if k != look+" on" && before[look+" on"] == true && after[look+" on"] == false {
-			return fmt.Sprintf("undo did not ask and took %s off, which B changed (%s)", look, k), false
+		if wr := last[k]; wr.mine() {
+			return fmt.Sprintf("it did not ask and changed %s, which %s set last: %v → %v", k, wr.who, before[k], after[k])
+		}
+		// Past a change someone else made that A then wrote over: that is
+		// what undo must ask about (unless it lands on their value).
+		f, ok := first[k]
+		if !ok {
+			continue
+		}
+		for _, other := range lastOf(writes, k) {
+			if other.at <= f {
+				continue
+			}
+			overwritten := slices.ContainsFunc(writes, func(wr write) bool { return wr.who == "A" && wr.key == k && wr.at > other.at })
+			if overwritten && !reflect.DeepEqual(after[k], other.value) {
+				return fmt.Sprintf("it did not ask and took %s back past %s's change: %v → %v", k, other.who, before[k], after[k])
+			}
 		}
 	}
-	return "", true
+	for _, k := range slices.Sorted(mapKeys(last)) {
+		look, field, _ := strings.Cut(k, " ")
+		// A change of another screen's still standing (not written over by
+		// A since) on a look undo took off.
+		standing := slices.ContainsFunc(lastOf(writes, k), func(wr write) bool {
+			return !slices.ContainsFunc(writes, func(a write) bool { return a.who == "A" && a.key == k && a.at > wr.at })
+		})
+		if field != "on" && before[look+" on"] == true && after[look+" on"] == false && standing {
+			return fmt.Sprintf("it did not ask and took %s off, which another screen changed (%s)", look, k)
+		}
+	}
+	return ""
+}
+
+// complete checks that an undo that was done took back A's own values in
+// the undone step: each value A set there is back to what it was before
+// A's first change of it, unless (when not confirmed) someone else set it
+// since, or someone else took its look off, or the look is off after.
+func complete(initial map[string]any, writes []write, undone []int, before, after map[string]any, confirmed bool) string {
+	inStep := map[int]bool{}
+	for _, i := range undone {
+		inStep[i] = true
+	}
+	first := map[string]int{} // A's first change of each value in the step
+	prior := map[string]any{}
+	values := map[string]any{} // the value just before each write
+	for k, v := range initial {
+		values[k] = v
+	}
+	for _, wr := range writes {
+		if wr.who == "A" && inStep[wr.at] {
+			if _, ok := first[wr.key]; !ok {
+				first[wr.key] = wr.at
+				prior[wr.key] = values[wr.key]
+			}
+		}
+		values[wr.key] = wr.value
+	}
+	for _, k := range slices.Sorted(mapKeys(first)) {
+		look, field, _ := strings.Cut(k, " ")
+		touched := func(key string) bool {
+			return slices.ContainsFunc(writes, func(wr write) bool { return wr.mine() && wr.key == key && wr.at > first[k] })
+		}
+		if touched(look+" on") || (field != "on" && field != "" && after[look+" on"] == false) {
+			continue // the look is someone else's to have taken off, or is off
+		}
+		if !confirmed && touched(k) {
+			continue
+		}
+		want, isOn := prior[k], field == "on"
+		if want == nil && isOn {
+			want = false // a quick light not yet put on
+		}
+		if !reflect.DeepEqual(after[k], want) {
+			return fmt.Sprintf("A's %s was not taken back: %v before the undo, %v after, wanted %v", k, before[k], after[k], want)
+		}
+	}
+	return ""
+}
+
+func mapKeys[V any](m map[string]V) func(func(string) bool) {
+	return func(yield func(string) bool) {
+		keys := make([]string, 0, len(m))
+		for k := range m {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			if !yield(k) {
+				return
+			}
+		}
+	}
 }

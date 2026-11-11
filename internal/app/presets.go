@@ -8,12 +8,14 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"regexp"
 	"slices"
 
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/preset"
+	"github.com/jerejones/glowstack/internal/storage"
 )
 
 // Errors from SavePreset and DeletePreset.
@@ -227,25 +229,50 @@ func (a *App) SavedLookOf(id string) (SavedLook, error) {
 	return s, nil
 }
 
-// SetSavedLook makes presets.saved.yaml hold exactly s for id, as one
-// write and reload, and records it in the history as what, with text. It
-// is the one change the new UI's library commands make (and their undo):
-// a saved version set or taken away, a pin set or cleared. A config look
-// hidden by an older delete is shown again when a version is saved. With
-// freeze, the looks on the house and in previews that show id keep
-// showing it as it was (App.FreezePreset), so the change never alters the
-// lights; without, they follow it (a new name). Nothing is written when
-// the new version doesn't check out, or when guard (nil for none) refuses:
-// it is checked with the library's lock held, after the file is read and
-// the new version checked, just before the write, so a change that
-// waited too long for any of that is not made.
-func (a *App) SetSavedLook(by journal.By, id string, s SavedLook, freeze bool, what journal.What, text string, guard func() error) (*ReloadResult, error) {
+// LibraryChange is one change to the library that SetSavedLook makes:
+// look ID's entry in presets.saved.yaml becomes Look.
+type LibraryChange struct {
+	ID   string
+	Look SavedLook
+	// Freeze keeps the looks on the house and in previews that show ID
+	// showing it as it was (FreezePreset), so the change never alters the
+	// lights; without it they follow it (a new name).
+	Freeze bool
+	// What and Text are the history's entry for it.
+	What journal.What
+	Text string
+	// Guard, if set, is the last check before the change is made (a
+	// command's deadline). A refusal makes nothing.
+	Guard func() error
+	// Also are other data-folder files written with it (the UI's
+	// library.json), in place just after presets.saved.yaml.
+	Also map[string][]byte
+}
+
+// SetSavedLook makes one change to the library (LibraryChange): it is the
+// one change the new UI's library commands make, and their undo. A saved
+// version set or taken away, a pin set or cleared; a config look hidden
+// by an older delete is shown again when a version is saved.
+//
+// Everything that reads a file, waits or can fail is done first: the
+// saved file read, the new version checked, the whole reload built from
+// the new file without using it, and the new files staged beside the old
+// (written, synced, closed). Then Guard is checked, with the library's
+// lock held. Then only the change is left: one rename puts
+// presets.saved.yaml in place (the moment the change is made), the Also
+// files follow, and the reload is put in use, which reads nothing and
+// cannot fail. Until that rename nothing has changed, and a refusal, a
+// failed check or a failed write leave nothing behind for a later reload
+// to find. A rename that is in place but whose folder could not be synced
+// (storage.ErrNotDurable) is a change made: it is published and logged.
+func (a *App) SetSavedLook(by journal.By, c LibraryChange) (*ReloadResult, error) {
+	id, s := c.ID, c.Look
 	if !presetID.MatchString(id) {
 		return nil, fmt.Errorf("%w: id %q: use letters, digits, '.', '_' and '-'", ErrBadPreset, id)
 	}
 	a.presetMu.Lock()
 	defer a.presetMu.Unlock()
-	f, old, err := a.readSaved()
+	f, _, err := a.readSaved()
 	if err != nil {
 		return nil, err
 	}
@@ -274,18 +301,54 @@ func (a *App) SetSavedLook(by journal.By, id string, s SavedLook, freeze bool, w
 	} else {
 		delete(f.Pins, id)
 	}
-	var keep []string
-	if freeze {
-		keep = []string{id}
+	data, err := config.EncodePresetsFile(f)
+	if err != nil {
+		return nil, err
 	}
-	if guard != nil {
-		if err := guard(); err != nil {
+	a.reloadMu.Lock()
+	defer a.reloadMu.Unlock()
+	prepared, err := a.prepareReload(map[string][]byte{config.SavedPresetsFileName: data})
+	if err != nil {
+		return nil, err
+	}
+	staged, err := storage.Stage(a.Store, config.SavedPresetsFileName, data)
+	if err != nil {
+		return nil, err
+	}
+	defer staged.Discard()
+	var also []storage.Staged
+	for _, name := range slices.Sorted(maps.Keys(c.Also)) {
+		st, err := storage.Stage(a.Store, name, c.Also[name])
+		if err != nil {
+			return nil, err
+		}
+		defer st.Discard()
+		also = append(also, st)
+	}
+	if c.Guard != nil {
+		if err := c.Guard(); err != nil {
 			return nil, err
 		}
 	}
-	res, err := a.writeSaved(by, f, old, keep...)
-	if err == nil {
-		a.Journal.Record(journal.Entry{By: by, What: what, IDs: []string{id}, Text: text})
+	// The change is made here, or not at all. A write that failed but is
+	// in place is a change made: it is published, so the looks on the
+	// house are kept as they were, and nothing later finds it unrecorded.
+	if err := staged.Commit(); err != nil {
+		if !storage.Landed(a.Store, config.SavedPresetsFileName, data, err) {
+			return nil, err
+		}
+		a.Log.Warn("saved a look, but the write reported an error", "file", config.SavedPresetsFileName, "err", err)
 	}
-	return res, err
+	for _, st := range also {
+		if err := st.Commit(); err != nil {
+			a.Log.Warn("saved a look, but not what goes with it", "err", err)
+		}
+	}
+	var keep []string
+	if c.Freeze {
+		keep = []string{id}
+	}
+	res := prepared.publish(by, keep)
+	a.Journal.Record(journal.Entry{By: by, What: c.What, IDs: []string{id}, Text: c.Text})
+	return res, nil
 }
