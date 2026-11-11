@@ -220,22 +220,15 @@ func (x *run) changeDraft(d *showDraft, st *draftState, spec config.Show, cues, 
 	return next, nil
 }
 
-// trimDraft is st with at most keep earlier drafts behind it.
+// trimDraft is st with at most keep earlier drafts behind it, as copies.
 func trimDraft(st *draftState, keep int) *draftState {
-	if st == nil {
-		return nil
-	}
-	if keep <= 0 {
-		c := *st
+	c := *st
+	if keep <= 0 || st.prev == nil {
 		c.prev, c.depth = nil, 0
 		return &c
 	}
-	c := *st
 	c.prev = trimDraft(st.prev, keep-1)
-	c.depth = keep
-	if c.prev == nil {
-		c.depth = 0
-	}
+	c.depth = c.prev.depth + 1
 	return &c
 }
 
@@ -918,6 +911,9 @@ func showUndo(x *run, a any) (CommandReply, *ErrorDetail) {
 	back := *st.prev
 	// It saves where it was saved: what the draft is about now stays.
 	back.from, back.source, back.opened, back.spec.ID = st.from, st.source, st.opened, st.spec.ID
+	// A key is a cue's or act's for good: one given since is never given
+	// again, to a cue the undo takes out or to any other.
+	back.next = st.next
 	// The earlier draft, drawn again from here: its anchors carried on
 	// from the draft as it is, so nothing jumps.
 	if bad := x.u.drawDraft(d, st, &back); bad != nil {
