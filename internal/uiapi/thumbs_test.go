@@ -71,8 +71,8 @@ func TestThumbnails(t *testing.T) {
 		}
 	}
 	for path, code := range map[string]string{
-		"looks/nothing/thumb.png":         "not_found",
-		"patterns/nothing/thumb.png":      "not_found",
+		"looks/nothing/thumb.png":    "not_found",
+		"patterns/nothing/thumb.png": "not_found",
 	} {
 		if res, body := get(t, srv.URL+"/api/ui/v1/"+path); res.StatusCode != http.StatusNotFound || !strings.Contains(body, `"code":"`+code+`"`) {
 			t.Errorf("%s: %d %s", path, res.StatusCode, body)
