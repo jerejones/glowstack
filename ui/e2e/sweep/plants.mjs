@@ -28,6 +28,8 @@ export const EVERYWHERE = SCREENS;
 const AT_130 = where((l) => l.includes('130%'));
 const REDUCED = where((l) => l.includes('reduced motion'));
 const FROM_LOAD = where((l) => l.includes('from load'));
+/** The first screen measured on each load: each width at 100% with motion, and each load made under settings from the start. */
+const FIRST_OF_LOAD = [...WIDTHS.map((w) => label(w.width, SETTINGS[0])), ...BOOT.map((b) => label(b.width, b.setting))];
 const atWidths = (...ws) => where((l) => ws.includes(widthOf(l)));
 const notAtWidths = (...ws) => where((l) => !ws.includes(widthOf(l)));
 
@@ -191,6 +193,10 @@ export const PLANTS = {
   delayed: { // everything arrives 1.5 s after the load; the defect in it must still be found
     bare: true, expect: { smallText: EVERYWHERE },
     html: '<main id="late"></main><script>setTimeout(() => { document.getElementById("late").innerHTML = "<h1>Late</h1><p style=\\"font-size: 11px\\">Small words that came late</p>"; }, 1500)</script>',
+  },
+  unsettled: { // r4: content shown, but an element is added every 50 ms, so its structure never holds still; the first screen of each load is incomplete
+    bare: true, expect: { incomplete: FIRST_OF_LOAD },
+    html: '<main><h1>Never still</h1><p>Words beside something that keeps changing</p></main><script>setInterval(() => document.body.append(document.createElement("i")), 50)</script>',
   },
   empty: { // nothing ever arrives: the screen is incomplete, not clean
     bare: true, expect: { incomplete: EVERYWHERE }, html: '<main></main>',

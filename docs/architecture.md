@@ -871,8 +871,10 @@ Numbered by slice, so slices built side by side never collide.
       first measured, the sweep waits, at most 8 s, until the page shows a
       text or a control and its structure has held still for 300 ms. A
       page whose content arrives late is measured with it; a screen with
-      no text and no control, or that has not settled in time, is
-      reported incomplete, which fails the run. Rows: `delayed`, `empty`.
+      no text and no control, and the first screen of a load whose page
+      shows content but has not held still in time, are reported
+      incomplete, which fails the run. Rows: `delayed`, `empty`,
+      `unsettled`.
 
   Not in the table, so not guaranteed: a text color the browser gives in
   a form nothing here reads is reported as such (no color has been found

@@ -76,17 +76,17 @@ for (const [name, plant] of RUN) {
   });
 }
 
-test('the faded text is judged at the contrast it ends up with', { skip: skip || (ONLY && !ONLY.includes('faded')) }, async () => {
+test('the faded text is judged at the contrast it ends up with', { skip: skip || (ONLY ? !ONLY.includes('faded') : false) }, async () => {
   const row = (await swept()).find((r) => r.route === '/faded');
   assert.match(row.detail, /at opacity 0\.4, ends at [\d.]+ to 1 \(#\w+ on #101010\), needs 4\.5/);
 });
 
-test('contrast over a canvas is read from its pixels, not from the box around it', { skip: skip || (ONLY && !ONLY.includes('canvas')) }, async () => {
+test('contrast over a canvas is read from its pixels, not from the box around it', { skip: skip || (ONLY ? !ONLY.includes('canvas') : false) }, async () => {
   const row = (await swept()).find((r) => r.route === '/canvas');
   assert.match(row.detail, /1\.13 to 1 at its worst pixel, needs 4\.5 \(#f0f0f0 on #ffffff/);
 });
 
-test('in a paragraph with a word on its own background, only the paragraph\'s own words are judged against the paragraph', { skip: skip || (ONLY && !ONLY.includes('inline')) }, async () => {
+test('in a paragraph with a word on its own background, only the paragraph\'s own words are judged against the paragraph', { skip: skip || (ONLY ? !ONLY.includes('inline') : false) }, async () => {
   const found = (await swept()).filter((r) => r.route === '/inline');
   assert.deepEqual(found.map((r) => r.detail.split(' ')[0]), ['`p`'], JSON.stringify(found));
   assert.match(found[0].detail, /2\.3\d to 1 at its worst pixel, needs 4\.5 \(#aaaaaa on #ffffff/);
