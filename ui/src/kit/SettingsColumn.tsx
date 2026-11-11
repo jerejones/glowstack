@@ -42,7 +42,7 @@ import { rowOf, rowWords, type Reading } from './seeThrough.ts';
 import { writeAngle, writeDensity, writeDuration, writeLength, writeRate, writeSpeed } from './quantity.ts';
 import { onScreen, parseLed, type RGB, DARK } from './ledColor.ts';
 import { spokenSpeed, type Unit } from './units.ts';
-import type { Gated } from './control.tsx';
+import { defined, type Gated } from './control.tsx';
 import styles from './SettingsColumn.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
@@ -121,7 +121,7 @@ export function SettingRow({ row, values, schema, perMeter, palettes, travels, r
       <div className={styles.unreadable}>
         <p className={cx(text.h, styles.name)}>{row.label}</p>
         <p className={cx(text.m, styles.says)}>This screen cannot show how this is set ({JSON.stringify(v.raw)}).</p>
-        <Button size="md" tone="quiet" onPress={() => set(null, true)} {...g}>
+        <Button size="md" tone="quiet" onPress={() => set(null, true)} {...defined(g)}>
           Use the look's own
         </Button>
       </div>
