@@ -5,16 +5,22 @@
 package app
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
 	"regexp"
 	"slices"
+	"sync/atomic"
+	"time"
 
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/preset"
+	"github.com/jerejones/glowstack/internal/stack"
 	"github.com/jerejones/glowstack/internal/storage"
 )
 
@@ -325,30 +331,242 @@ func (a *App) SetSavedLook(by journal.By, c LibraryChange) (*ReloadResult, error
 		defer st.Discard()
 		also = append(also, st)
 	}
-	if c.Guard != nil {
-		if err := c.Guard(); err != nil {
+	old := v.Config
+	// The looks on the house that show the look as it is now are kept so
+	// across a restart at any moment: a record of them, and of the look
+	// as it is, is on disk before the change is (pendingFile), and a
+	// start finishes keeping them before anything plays (recoverLibrary).
+	var pending *pendingSave
+	for range 3 {
+		if c.Freeze {
+			if pending, err = a.recordPending(id, old, data); err != nil {
+				return nil, err
+			}
+		}
+		saveStep("recorded")
+		res, retry, err := a.decide(by, c, id, data, staged, also, prepared, pending)
+		if retry {
+			continue // a look showing it went on as the record was written
+		}
+		if err != nil {
+			a.clearPending(pending)
 			return nil, err
 		}
+		saveStep("decided")
+		if pending != nil {
+			// The kept looks are on disk as kept; the record is spent.
+			if err := a.Stack.Save(a.Store); err != nil {
+				a.Log.Warn("saving the stack after a look was saved", "err", err)
+			} else {
+				saveStep("kept")
+				a.clearPending(pending)
+			}
+		}
+		a.Journal.Record(journal.Entry{By: by, What: c.What, IDs: []string{id}, Text: c.Text})
+		return res, nil
 	}
-	// The change is made here, or not at all. A write that failed but is
-	// in place is a change made: it is published, so the looks on the
-	// house are kept as they were, and nothing later finds it unrecorded.
-	if err := staged.Commit(); err != nil {
-		if !storage.Landed(a.Store, config.SavedPresetsFileName, data, err) {
-			return nil, err
+	a.clearPending(pending)
+	return nil, errors.New("looks showing it kept going on as it was saved; try again")
+}
+
+// decide makes the library change, or not, as one decision under the
+// locks every writer of the house and the previews takes: the guard, then
+// the rename, then the looks that show the look kept as they are and the
+// new config put in use, with nothing else between. retry is set, and
+// nothing is changed, when a look that shows it is on that the record of
+// kept looks (pending) doesn't have.
+func (a *App) decide(by journal.By, c LibraryChange, id string, data []byte, staged storage.Staged, also []storage.Staged,
+	prepared *preparedReload, pending *pendingSave) (res *ReloadResult, retry bool, err error) {
+	old := a.Current()
+	house, preview := a.Stack.Begin(), a.Preview.Begin()
+	done := false
+	defer func() {
+		if !done {
+			preview.Abort()
+			house.Abort()
+		}
+	}()
+	if c.Freeze {
+		for _, l := range house.List() {
+			if l.Preset == id && !pending.has(l) {
+				return nil, true, nil
+			}
+		}
+	}
+	// The guard is checked by the commit, just before the rename.
+	var refused error
+	guard := func() error {
+		if c.Guard != nil {
+			refused = c.Guard()
+		}
+		return refused
+	}
+	if err := staged.Commit(guard); err != nil {
+		if refused != nil || !storage.Landed(a.Store, config.SavedPresetsFileName, data, err) {
+			return nil, false, err
 		}
 		a.Log.Warn("saved a look, but the write reported an error", "file", config.SavedPresetsFileName, "err", err)
 	}
+	saveStep("renamed")
 	for _, st := range also {
-		if err := st.Commit(); err != nil {
+		if err := st.Commit(nil); err != nil {
 			a.Log.Warn("saved a look, but not what goes with it", "err", err)
 		}
 	}
-	var keep []string
 	if c.Freeze {
-		keep = []string{id}
+		name := id
+		if p, ok := old.Config.Preset(id); ok && p.Name != "" {
+			name = p.Name
+		}
+		match := func(l *stack.Layer) bool { return l.Preset == id }
+		expand := func(l *stack.Layer) (string, map[string]any, string, bool) {
+			effect, params, err := old.Engine.Expand(l)
+			return effect, params, name, err == nil
+		}
+		house.Freeze(by, match, expand)
+		preview.Freeze(by, match, expand)
 	}
-	res := prepared.publish(by, keep)
-	a.Journal.Record(journal.Entry{By: by, What: c.What, IDs: []string{id}, Text: c.Text})
-	return res, nil
+	res = prepared.swap()
+	saveStep("swapped")
+	done = true
+	notifyPreview, _ := preview.Commit(nil)
+	notifyHouse, _ := house.Commit(nil)
+	notifyHouse()
+	notifyPreview()
+	prepared.settle(by, old, res)
+	return res, false, nil
+}
+
+// pendingFile is the data folder's record of a library change about to
+// be made that keeps looks on the house as they are (pendingSave).
+const pendingFile = "library.pending.json"
+
+// pendingSave is a library change that keeps the looks showing a look as
+// they are, recorded before the change is made: the look, the saved file
+// it makes (by its hash), the look as it was, and the looks on the house
+// that showed it. If Glowstack stops at any moment after the change is
+// made and before the looks kept are on disk as kept, the next start
+// keeps them (recoverLibrary), so nothing on the house ever depends on
+// the change having happened.
+type pendingSave struct {
+	Look   string         `json:"look"`
+	After  string         `json:"after"`
+	Old    config.Preset  `json:"old"`
+	Layers []pendingLayer `json:"layers"`
+}
+
+type pendingLayer struct {
+	ID      string    `json:"id"`
+	Created time.Time `json:"created"`
+}
+
+// has reports whether the record has l (a nil one has none).
+func (p *pendingSave) has(l stack.Layer) bool {
+	if p == nil {
+		return false
+	}
+	return slices.ContainsFunc(p.Layers, func(x pendingLayer) bool { return x.ID == l.ID && x.Created.Equal(l.Created) })
+}
+
+func fileHash(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// recordPending writes, durably, the record of the change to id that
+// makes the saved file data, with the looks on the house that show id now
+// (nil when none does). old is the config before the change.
+func (a *App) recordPending(id string, old *config.Config, data []byte) (*pendingSave, error) {
+	p := &pendingSave{Look: id, After: fileHash(data)}
+	if q, ok := old.Preset(id); ok {
+		p.Old = *q
+		p.Old.Pos = config.Pos{}
+	}
+	for _, l := range a.Stack.List() {
+		if l.Preset == id {
+			p.Layers = append(p.Layers, pendingLayer{ID: l.ID, Created: l.Created})
+		}
+	}
+	if len(p.Layers) == 0 {
+		return nil, nil
+	}
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return nil, err
+	}
+	if err := a.Store.Write(pendingFile, append(raw, '\n')); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+// clearPending forgets a record that is spent, or whose change was not
+// made.
+func (a *App) clearPending(p *pendingSave) {
+	if p == nil {
+		return
+	}
+	if err := a.Store.Write(pendingFile, []byte("{}\n")); err != nil {
+		a.Log.Warn("clearing "+pendingFile, "err", err)
+	}
+}
+
+// recoverLibrary finishes a library change that Glowstack stopped in the
+// middle of, before the stack is restored and anything plays: if the
+// change was made (the saved file is the one recorded), the looks it
+// recorded are kept in state.json as they were, the look written into
+// each; if it wasn't, there is nothing to do. Either way the record goes.
+func (a *App) recoverLibrary() error {
+	raw, err := a.Store.Read(pendingFile)
+	if err != nil {
+		return nil // none
+	}
+	var p pendingSave
+	if json.Unmarshal(raw, &p) != nil || p.Look == "" {
+		return nil
+	}
+	saved, err := a.Store.Read(config.SavedPresetsFileName)
+	if err == nil && fileHash(saved) == p.After {
+		s := a.Config.Settings
+		tmp := stack.New(a.Clock, stack.Fades{In: time.Duration(*s.Fade.In), Out: time.Duration(*s.Fade.Out)})
+		tmp.Validate = a.Stack.Validate
+		if _, err := tmp.Load(a.Store); err != nil {
+			return err
+		}
+		name := cmpName(p.Old.Name, p.Look)
+		tx := tmp.Begin()
+		kept := tx.Freeze(journal.Start, func(l *stack.Layer) bool { return l.Preset == p.Look && p.has(*l) },
+			func(l *stack.Layer) (string, map[string]any, string, bool) {
+				params := maps.Clone(p.Old.Params)
+				if params == nil {
+					params = map[string]any{}
+				}
+				maps.Copy(params, l.Params)
+				return p.Old.Effect, params, name, p.Old.Effect != ""
+			})
+		if _, err := tx.Commit(nil); err != nil {
+			return err
+		}
+		if len(kept) > 0 {
+			if err := tmp.Save(a.Store); err != nil {
+				return err
+			}
+			a.Log.Info("kept looks on the house as they were, after a look was saved as Glowstack stopped", "look", p.Look, "looks", len(kept))
+		}
+	}
+	return a.Store.Write(pendingFile, []byte("{}\n"))
+}
+
+// SaveStep, when set (tests), is told each step of SetSavedLook as it is
+// passed: "recorded" (the record of kept looks is on disk), "renamed" (the
+// saved file is in place), "swapped" (the new config is in use, the house
+// locks still held), "decided" (they are let go), "kept" (the kept looks
+// are on disk as kept). A test stops Glowstack there by copying its data
+// folder.
+var SaveStep atomic.Pointer[func(step string)]
+
+func saveStep(step string) {
+	if hook := SaveStep.Load(); hook != nil {
+		(*hook)(step)
+	}
 }

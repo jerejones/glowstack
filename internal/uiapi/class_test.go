@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -51,6 +52,7 @@ type opStore struct {
 	// failStage fails it with nothing written.
 	onStage   map[string]func()
 	failStage map[string]bool
+	onCommit  map[string]func()
 }
 
 // Stage records a staged write ("s:<file>", then "c:<file>" at its
@@ -81,11 +83,27 @@ type opStaged struct {
 	name string
 }
 
-func (o *opStaged) Commit() error {
+func (o *opStaged) Commit(guard func() error) error {
 	o.s.mu.Lock()
 	o.s.ops = append(o.s.ops, "c:"+o.name)
+	fire := o.s.onCommit[o.name]
+	delete(o.s.onCommit, o.name)
 	o.s.mu.Unlock()
-	return o.Staged.Commit()
+	if fire != nil {
+		fire()
+	}
+	return o.Staged.Commit(guard)
+}
+
+// commitHook sets what happens as file's staged write is about to be put
+// in place.
+func (s *opStore) commitHook(file string, fn func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.onCommit == nil {
+		s.onCommit = map[string]func(){}
+	}
+	s.onCommit[file] = fn
 }
 
 // stageHook sets what happens as file's staged write starts.
@@ -282,7 +300,7 @@ func TestEveryNewCommandIsRefusedWhenLate(t *testing.T) {
 		points := []string{"admitted", "the house's locks", "committing"}
 		if c.library {
 			points = []string{"admitted", "the library's lock", "the write's read", "staging the saved file",
-				"staging " + libraryFile, "building the reload"}
+				"staging " + libraryFile, "building the reload", "putting the saved file in place"}
 		}
 		for _, point := range points {
 			t.Run(c.name+" at "+point, func(t *testing.T) {
@@ -342,6 +360,9 @@ func TestEveryNewCommandIsRefusedWhenLate(t *testing.T) {
 					send()
 				case "staging " + libraryFile:
 					w.store.stageHook(libraryFile, late)
+					send()
+				case "putting the saved file in place":
+					w.store.commitHook(config.SavedPresetsFileName, late)
 					send()
 				case "building the reload":
 					hook := func() { late() }
@@ -440,7 +461,7 @@ func refusals() []refusalCase {
 		{"tryon.put_on", nil, "bad_request", func(w *world) {
 			// The third look ends before it can go on: Put on fails partway,
 			// after the first two were staged.
-			w.sc.do("tryon.add", "", map[string]any{"look": "glitter", "lifetime": map[string]any{"until": time.Now().Add(-time.Hour)}}).must(w.t)
+			w.sc.do("tryon.add", "", map[string]any{"look": "glitter", "lifetime": map[string]any{"until": pastUntil}}).must(w.t)
 		}},
 		{"looks.save", map[string]any{"item": "t1", "name": "Kept"}, "bad_request", func(w *world) { w.store.failStaging(config.SavedPresetsFileName) }},
 		{"looks.rename", map[string]any{"look": "glitter", "name": "Sparkles"}, "bad_request", func(w *world) { w.store.failStaging(libraryFile) }},
@@ -514,20 +535,36 @@ func afterwards(t *testing.T, w *world) string {
 	say("1 house", houseText(t, w.r))
 	say("1 library", w.r.a.Current().Config.Presets)
 
+	// A reconnect: the old socket goes first, as a phone that lost its
+	// link does, so the same session is taken up again, try-on and all.
+	s := w.u.sessions.get(w.sc.session.Session)
+	trying := s.try.Load().has()
+	w.sc.c.cancel()
+	w.sc.c.ws.CloseNow()
+	w.sc.c.until(5*time.Second, "the old socket gone", func() bool { return w.u.sessions.current(s) == nil })
 	c := w.r.dial(w.sc.session.Session)
-	m := c.first().Topics.Mine
+	first := c.first()
+	if first.Session != w.sc.session.Session {
+		t.Fatalf("the reconnect got session %q, not its own", first.Session)
+	}
+	m := first.Topics.Mine
 	if m == nil {
 		t.Fatal("no mine on a reconnect")
 	}
+	if (m.TryOn != nil) != trying {
+		t.Fatalf("the reconnect's own topic has a try-on: %v; the session has one: %v", m.TryOn != nil, trying)
+	}
+	say("2 trying at all", trying)
 	if m.TryOn != nil {
 		for _, l := range m.TryOn.Looks {
 			say("2 trying", []any{l.Item, l.Edit, l.Name, l.Look, l.Pattern, l.Place.Name, l.Settings, l.Lifetime, l.Gone})
 		}
 	}
 	say("2 undo", m.Undo)
-	w.sc.c, w.sc.epoch = c, c.first().Epoch
+	w.sc.c, w.sc.epoch = c, first.Epoch
 
-	if m.TryOn != nil {
+	if trying {
+		putOns.Add(1)
 		a := w.sc.do("tryon.put_on", "", nil)
 		say("3 put on", []any{a.status, a.err.Code})
 		say("3 house", houseText(t, w.r))
@@ -556,6 +593,15 @@ func afterwards(t *testing.T, w *world) string {
 // this screen's own topic and every other screen never see the refused
 // work.
 func TestARefusalLeavesNothingBehind(t *testing.T) {
+	putOns.Store(0)
+	defer func() {
+		// Every world starts with a try-on; only the refusals whose prep
+		// clears it, or whose Put on is refused, have nothing to put on.
+		t.Logf("Put on ran in %d of %d worlds", putOns.Load(), 2*len(refusals()))
+		if n := putOns.Load(); n < int64(len(refusals())) {
+			t.Errorf("Put on ran %d times for %d refusals' worlds (twice each)", n, len(refusals()))
+		}
+	}()
 	for _, rf := range refusals() {
 		t.Run(rf.name+" "+rf.code, func(t *testing.T) {
 			run := func(refuse bool) string {
@@ -586,3 +632,9 @@ func TestARefusalLeavesNothingBehind(t *testing.T) {
 		})
 	}
 }
+
+// pastUntil is a time already past, the same in a world and its twin.
+var pastUntil = time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+
+// putOns counts the Puts on afterwards ran.
+var putOns atomic.Int64

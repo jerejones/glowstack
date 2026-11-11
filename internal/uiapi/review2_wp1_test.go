@@ -84,8 +84,8 @@ type faultStaged struct {
 	after bool
 }
 
-func (s *faultStaged) Commit() error {
-	if err := s.Staged.Commit(); err != nil {
+func (s *faultStaged) Commit(guard func() error) error {
+	if err := s.Staged.Commit(guard); err != nil {
 		return err
 	}
 	if s.after {

@@ -195,6 +195,11 @@ func New(opts Options) (*App, error) {
 		a.Store = &storage.Memory{}
 	}
 	a.openJournal()
+	// A look saved as Glowstack stopped: keep the looks that showed it as
+	// they were, before anything is restored or plays.
+	if err := a.recoverLibrary(); err != nil {
+		return nil, fmt.Errorf("finishing a look saved as Glowstack stopped: %w", err)
+	}
 	if s.Boot != BootDark {
 		var restored []string
 		if restored, err = a.Stack.Load(a.Store); err != nil {

@@ -53,6 +53,10 @@ func (d *delayedReads) Read(name string) ([]byte, error) {
 	return d.Store.Read(name)
 }
 
+func (d *delayedReads) Stage(name string, data []byte) (storage.Staged, error) {
+	return storage.Stage(d.Store, name, data)
+}
+
 func (d *delayedReads) arm(file string, n int, late func()) {
 	d.mu.Lock()
 	d.file, d.n, d.late, d.armed = file, n, late, true

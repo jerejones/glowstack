@@ -320,3 +320,35 @@ func (tx *Tx) Remove(by journal.By, id string) (Was, error) {
 	tx.add(ev)
 	return was, nil
 }
+
+// Freeze stages, for every live layer that match picks, its look written
+// into it: expand gives the pattern, settings and name it shows now, and
+// the layer then names no preset, so a later change to that preset can't
+// change it (Stack.FreezePreset, in a transaction). It returns the layers
+// as they were. A layer expand can't resolve is left as it is.
+func (tx *Tx) Freeze(by journal.By, match func(*Layer) bool, expand func(*Layer) (effect string, params map[string]any, name string, ok bool)) []Layer {
+	var was []Layer
+	var ev *Event
+	for i, e := range tx.entries {
+		if !e.removedAt.IsZero() || !match(&e.Layer) {
+			continue
+		}
+		effect, params, name, ok := expand(&e.Layer)
+		if !ok {
+			continue
+		}
+		next := *e
+		next.Effect, next.Params, next.Preset, next.Name = effect, cloneParams(params), "", name
+		next.Revision = tx.revision()
+		tx.entries[i] = &next
+		was = append(was, e.Layer)
+		if ev == nil {
+			ev = tx.s.event(by, journal.Change, tx.now)
+		}
+		ev.Layers = append(ev.Layers, next.Layer)
+	}
+	if ev != nil {
+		tx.add(ev)
+	}
+	return was
+}

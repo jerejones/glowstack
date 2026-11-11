@@ -149,9 +149,6 @@ var ReloadPrepared atomic.Pointer[func()]
 // publish puts a prepared reload in use. It reads no file and cannot fail.
 func (p *preparedReload) publish(by journal.By, preserve []string) *ReloadResult {
 	a := p.a
-	cfg, lay, ms, pal, eng, pw := p.cfg, p.lay, p.ms, p.pal, p.eng, p.pw
-	n := len(lay.Pixels)
-
 	// Freeze only looks affected by a library edit, using the old engine.
 	// All config validation above has succeeded; a failed reload leaves stacks alone.
 	old := a.Current()
@@ -163,16 +160,34 @@ func (p *preparedReload) publish(by journal.By, preserve []string) *ReloadResult
 		a.Stack.FreezePreset(by, id, name, old.Engine.Expand)
 		a.Preview.FreezePreset(by, id, name, old.Engine.Expand)
 	}
+	res := p.swap()
+	p.settle(by, old, res)
+	return res
+}
+
+// swap makes the prepared config the one in use: what a reader of
+// Current sees from now on.
+func (p *preparedReload) swap() *ReloadResult {
+	a := p.a
+	n := len(p.lay.Pixels)
 	a.mu.Lock()
-	res := &ReloadResult{Config: cfg, Pixels: n, PixelsWere: len(a.Layout.Pixels)}
-	a.Config, a.Layout, a.Mappings, a.Palettes, a.Engine = cfg, lay, ms, pal, eng
-	a.presetWarnings = pw
+	defer a.mu.Unlock()
+	res := &ReloadResult{Config: p.cfg, Pixels: n, PixelsWere: len(a.Layout.Pixels)}
+	a.Config, a.Layout, a.Mappings, a.Palettes, a.Engine = p.cfg, p.lay, p.ms, p.pal, p.eng
+	a.presetWarnings = p.pw
 	a.Compositor = render.NewCompositor(n)
 	a.buf = render.NewBuffer(n)
-	a.frames = output.Frames(lay)
+	a.frames = output.Frames(p.lay)
 	a.gen++
-	a.mu.Unlock()
+	return res
+}
 
+// settle does what follows a swap from old: the looks' anchors, the
+// looks the new config can't show, fades, the frame rate, and the
+// listeners.
+func (p *preparedReload) settle(by journal.By, old View, res *ReloadResult) {
+	a := p.a
+	cfg, lay, ms, eng, pw := p.cfg, p.lay, p.ms, p.eng, p.pw
 	// A look whose speed the reload changed (a library edit) carries on
 	// from where it was, as an edit of the layer would.
 	rebase := func(l *stack.Layer, now time.Time) bool { return eng.ReanchorFrom(old.Engine, l, now) }
@@ -197,7 +212,7 @@ func (p *preparedReload) publish(by journal.By, preserve []string) *ReloadResult
 	for _, d := range res.Dropped {
 		a.Log.Warn("reload dropped a layer", "detail", d)
 	}
-	a.Log.Info("config reloaded", "pixels", n, "dropped", len(res.Dropped), "warnings", len(res.Warnings))
+	a.Log.Info("config reloaded", "pixels", len(lay.Pixels), "dropped", len(res.Dropped), "warnings", len(res.Warnings))
 
 	a.obsMu.RLock()
 	fns := append([]func(){}, a.onReload...)
@@ -205,7 +220,6 @@ func (p *preparedReload) publish(by journal.By, preserve []string) *ReloadResult
 	for _, fn := range fns {
 		fn()
 	}
-	return res
 }
 
 // rebuildOutputs tells a custom stage and the sink about a new layout. It
