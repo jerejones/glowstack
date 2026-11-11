@@ -112,7 +112,10 @@ func Mount(opts Options) httpserver.Mount {
 		u.feed = newFeed(a)
 		u.memory = sessionMemory{u.sessions}
 		u.clock = serverClock{start: time.Now(), skew: new(atomic.Int64)}
+		u.power = newPowerSampler(a, func() { u.hub.mark(topicPower) })
 		u.hub = newHub(u.buildTopic, func() uint64 { return a.Current().Gen }, u.sessions.source)
+		u.hub.reread = u.power.request
+		u.power.request()
 		u.hub.listen(a)
 		u.register(s)
 		s.Go(u.hub.run)
@@ -143,6 +146,7 @@ type ui struct {
 	// (commands.go). memory keeps what each id answered.
 	commands sync.Mutex
 	memory   commandMemory
+	power    *powerSampler // what the power limit lets through (E3b)
 }
 
 func (u *ui) register(s *httpserver.Server) {

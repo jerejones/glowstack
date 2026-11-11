@@ -55,6 +55,7 @@ type Pipeline struct {
 
 	mu     sync.Mutex
 	report PowerReport
+	scales LightScales // Scale and Need rewritten each frame, under mu
 }
 
 // pipe is the Pipeline state only the frame goroutine touches.
@@ -125,6 +126,46 @@ type PowerReporter interface {
 	Power() PowerReport
 }
 
+// LightScales is what the power limit did to each light in the latest
+// frame: the scale each light's brightness was multiplied by, and which
+// limits set it. Screens use it to say how much of a look's brightness
+// reaches the house (slice E3b). Lights that share the same limits share
+// a class, so it is small: a few classes, and one class number per light.
+type LightScales struct {
+	// Layout is the layout the stage was built for. Class has one entry
+	// per light of it, in global-id order.
+	Layout *layout.Layout
+	// Class is each light's class; Scale is each class's scale in the
+	// latest frame (1: not held back).
+	Class []uint16
+	Scale []float32
+	// Limits are, per class, the limits that apply to its lights, as
+	// indexes into Meters. A class's scale is the lowest Need among them.
+	Limits [][]int32
+	// Meters are every limit there is: one per output and one per
+	// controller total, limited or not. Need is the scale each asked for
+	// in the latest frame, smoothed as the stage smooths it (1: not at
+	// its limit, and always 1 for a limit of 0, which is none).
+	Meters []Limit
+	Need   []float32
+}
+
+// Limit names one current limit.
+type Limit struct {
+	Controller string
+	// Output is the WLED output number, or 0 for the controller's own
+	// supply (power.max_ma).
+	Output int
+	// MaxMA is the limit; 0 means none.
+	MaxMA float64
+}
+
+// LightScaler is implemented by stages that can say what the power limit
+// did to each light.
+type LightScaler interface {
+	LightScales() LightScales
+}
+
 // NewPipeline builds the stage for l with the settings and zones in cfg.
 func NewPipeline(l *layout.Layout, cfg *config.Config) (*Pipeline, error) {
 	s := cfg.Settings
@@ -185,6 +226,15 @@ func NewPipeline(l *layout.Layout, cfg *config.Config) (*Pipeline, error) {
 	}
 	p.classK = make([]float32, len(p.classes))
 	p.report = PowerReport{Group: p.group}
+	p.scales = LightScales{Layout: l, Class: p.pixClass, Scale: make([]float32, len(p.classes)),
+		Limits: p.classes, Meters: make([]Limit, len(p.meters)), Need: make([]float32, len(p.meters))}
+	for i, m := range p.meters {
+		p.scales.Meters[i] = Limit{Controller: l.Controllers[m.ctl].ID, Output: m.output, MaxMA: m.maxMA}
+		p.scales.Need[i] = 1
+	}
+	for i := range p.scales.Scale {
+		p.scales.Scale[i] = 1
+	}
 	for _, m := range p.meters {
 		c := l.Controllers[m.ctl]
 		r := MeterReport{Controller: c.ID, Output: m.output, MaxMA: m.maxMA, Known: c.Config.Power.KnowsCurrent()}
@@ -207,6 +257,7 @@ func (p *Pipeline) Rebuild(cfg *config.Config, l *layout.Layout) error {
 	p.pipe = q.pipe
 	p.mu.Lock()
 	p.report = q.report
+	p.scales = q.scales
 	p.mu.Unlock()
 	return nil
 }
@@ -426,6 +477,10 @@ func (p *Pipeline) publish(when time.Time, lowest float64) {
 		r.RequestedMA, r.DrawnMA = m.idle+m.varMA, m.idle+m.drawn
 		r.Need, r.Applied = m.scale, m.minApp
 	}
+	copy(p.scales.Scale, p.classK)
+	for i, m := range p.meters {
+		p.scales.Need[i] = float32(m.scale)
+	}
 }
 
 // Power implements PowerReporter: the latest frame's estimates.
@@ -436,6 +491,18 @@ func (p *Pipeline) Power() PowerReport {
 	r.Outputs = slices.Clone(r.Outputs)
 	r.Controllers = slices.Clone(r.Controllers)
 	return r
+}
+
+// LightScales implements LightScaler: the latest frame's scales. Scale
+// and Need are copies; Class, Limits and Meters are shared and never
+// change (a rebuild replaces them whole).
+func (p *Pipeline) LightScales() LightScales {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	s := p.scales
+	s.Scale = slices.Clone(s.Scale)
+	s.Need = slices.Clone(s.Need)
+	return s
 }
 
 func clamp01(v float32) float32 {
