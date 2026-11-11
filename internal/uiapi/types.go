@@ -957,8 +957,8 @@ type LibraryShow struct {
 	// inside itself.
 	Contains []string `json:"contains"`
 	In       []string `json:"in"`
-	// Pattern is false when the show can't be played (it doesn't build):
-	// Problem says why.
+	// Problem, when set, says why the show can't be played (it doesn't
+	// build as it is): it can't be put on.
 	Problem string `json:"problem,omitempty"`
 }
 

@@ -381,7 +381,7 @@ list, numbered in the order they were made.
     dropped by the reload and listed in the reply. Preset ids are letters,
     digits, `.`, `_` and `-`. Composites in the file are kept, but the API
     doesn't save them, and composites added to the file take a restart
-    (the effect registry doesn't reload).
+    (composites aren't registered again at a reload; shows are: E9b.3).
 
 ### Calibration
 
@@ -2131,7 +2131,7 @@ Numbered by slice, so slices built side by side never collide.
   refused (`gone`) until it is dropped. Lifetimes are kept beside the
   looks, not on them, so a look that would end while tried is still
   drawn. Its looks are drawn on the try-on's own clock (a
-  `clock.Preview` following the house, which E9a's rehearsal will move),
+  `clock.Preview` following the house; a draft show has a clock of its own, E9a.2),
   and a speed change made in a try-on is anchored at that clock's time,
   as `stack.SetDrawnClock` does for a stack (E2b's report). `tryon.start`,
   `add`, `change`, `drop` and `clear` never touch the house stack (its
@@ -3193,6 +3193,101 @@ it (`internal/uiapi/place_commands.go`; the document's side is
     screens, with a reload that changes nothing (a look's item stays
     unmarked), and `TestReloadThatChangesAGroupMarksIt` is review 8's
     case.
+
+### Shows drafted, rehearsed and saved (slices E9a, E9b)
+
+A screen's draft show and its rehearsal clock (`internal/uiapi/show.go`,
+`rehearse.go`), shows kept in the app (`showlib.go`,
+`internal/app/shows.go`, `config/shows.go`), and the copy of a show each
+layer owns.
+
+- **E9a.1. A draft is one screen's, drawn in its own frames.** `show.open`
+  gives a session a draft: a copy of a saved show, or a new one. The
+  `show.*` commands change it (`set`, `cue.add`, `cue.change`,
+  `cue.move`, `cue.remove`, `act.add`, `act.change`, `act.remove`,
+  `undo`, `close`); `rehearse` moves its clock. A draft is an immutable
+  `draftState` replaced whole and staged with `House.Also`, so a draft
+  command is a house transaction that changes nothing on the house: its
+  deadline is checked at its commit and a refusal leaves nothing
+  (`TestEveryShowCommandIsRefusedWhenLate`,
+  `TestEveryShowCommandLeavesTheHouseAlone`). While a draft is open the
+  screen's own frames (`tryDraw`, flagged as its own, and paused when the
+  rehearsal is) are the draft by itself, never the try-on and never the
+  house; it counts toward the eight screens drawn at once. A draft is
+  never registered: its layer owns a copy of it (E9b.2), which the
+  engine plays. It is not a step of the screen's undo: it keeps up to 50
+  earlier drafts for `show.undo`, which names the version shown
+  (decision 19). Cues and acts keep a key (`c3`, `a7`) for good, never
+  given again even after an undo; order is the draft's list, and an undo
+  puts back the whole earlier draft, so a cue comes back where it was.
+  Only its own screen changes a draft, so nothing else can move a cue.
+- **E9a.2. The rehearsal clock.** A `clock.Preview` of the house's clock
+  per draft, paused at 0:00 when opened. The draft's layer was made at
+  the clock's origin, so the show's time is the show clock of its age.
+  A change of a speed (the show's own, or a cue's) is anchored at the
+  rehearsal clock's time, as the try-on's are at its clock
+  (`stack.SetDrawnClock`'s rule): `TestARehearsalSeeksAcrossASpeedChange`
+  seeks back across a turn and a change 0.3 s after it, then forward, and
+  draws the same frame. A seek is to a moment of the show: the clock is
+  set on the line the show's time follows since its latest change of
+  speed (before that line, the look is drawn as it is now, with no turn,
+  as `clock.Slack` says). Loop on the rehearsal loops the drawn show;
+  turning it off stays where it was. Nothing on the house runs on this
+  clock: a look on the house ends on the house's clock alone
+  (`TestATwoCueShowIsMadeChangedAndRehearsedHere` moves the rehearsal
+  two hours on beside a look with an hour left).
+- **E9a.3. Step by act.** `rehearse {step: n}` goes to the next act's
+  start, or this act's (the one before within a second of its start); a
+  show with no acts steps by its cues' starts. Never past the end.
+- **E9a.4. A cue's own light** is six colors of its pattern's thumbnail
+  picture (`api.Strips.StripLight`), cached; a show inside the show, the
+  first color of each of its cues. It is in the mine topic beside the
+  cue.
+- **E9b.1. Kept in a file of its own.** `shows.saved.yaml` in the data
+  folder, loaded strictly as `places.yaml` is (E7.1) and written as it is
+  (E7.2, decision 16): one replace, whose last steps are the command's
+  deadline, the comparison with the file as read, and the rename, with
+  the previous generation kept. A config show changed here is the app's
+  version in its place, with the original's hash kept in the same file,
+  so "Changed here" and "the original changed" are known; it has
+  `show.restore` and no delete. A show can't be deleted while another
+  contains it, and can't go inside one that contains it. Each write is
+  one undo item whose footprint is `show:<id>`; every change of the shows
+  in effect (any screen's write or undo, a reload that changed a show)
+  marks the items on those shows at its one marking point
+  (`app.WatchShows`, with the shows' lock held), so undo asks exactly
+  when someone else changed the show since, comparing nothing
+  (`TestShowUndoAsksIffSomeoneElseChangedTheShow`).
+- **E9b.2. A layer owns its show** (decision 17, for shows).
+  `stack.Layer.Show` is a copy of the show the layer plays, its pattern's
+  or its look's, and of every show inside it, with its version
+  (`effects.ShowVersion`); `stack.Stack.Pin` (`app.PinShow`) gives it
+  when the layer is given its look or pattern, and it is saved beside the
+  layer in `state.json` (as `show`; older programs ignore it). The engine
+  plays the registered show while its version is the copy's and one
+  built from the copy (`effects.BuildShows`, cached by version)
+  otherwise, including when the show is no longer registered. So saving,
+  restoring or deleting a show, a reload after a hand edit, and a restart
+  never change what is on; `show.put_on` (naming the version shown) and
+  any other put-on give the show as it is now. A layer restored from a
+  `state.json` written before this is given the show as it is at start.
+- **E9b.3. Registered without a restart.** The effects registry is safe
+  to change while running (`Replace`, `Remove`). The shows in effect
+  (`Config.ShowsInEffect`: the config's, in the app's version where
+  changed here, then the ones made here) are registered at start, at
+  every reload (a reload now also registers shows added to
+  `presets.yaml` by hand, with no restart), and at once by a save. A show
+  replaced keeps its WLED fx id; a new one takes the next free one; one
+  that doesn't build is left out with a warning (a config show that
+  doesn't build still fails the start, as before).
+- **E9b.4. Sixteen WLED ids.** `nextFX` returns −1 when 240 to 255 are
+  taken; a Def bound to a negative id now has no binding (it was bound
+  to −1, so the 18th failed as "WLED fx −1 already bound").
+  `TestAConfigWithTwentyShowsLoads`.
+- **Cost.** One rehearsal frame of the thirty-act show on the large site,
+  at a moment where its cues overlap: 12.07 ms/op, 80 allocs/op (median
+  of 5, `go test -bench RehearsalFrame -count 5 ./internal/uiapi`), beside
+  the house's own frame at 10.48 ms/op on the same run.
 
 ## Live map
 
