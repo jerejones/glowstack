@@ -44,7 +44,7 @@ health checks); the HTTP server carries the control API and the live map.
 | `internal/stack` | The layer stack: push, edit (a layer's place included) in place, remove with fades, lifetimes, owners, `Prune` and `SetFades` for reloads, `PutBack`, who changed each layer last, `OnEvent`, `state.json`. A layer's place (`place.go`): one area, or a set of areas less some. |
 | `internal/engine` | Stack layers to render layers: presets, places resolved to pixels (sets cached by content), mapping precedence, params at the place's pitch, geometry, caching (an edit of a parameter's value keeps the geometry: E2c.1). |
 | `internal/storage` | `Store` (atomic file writes in the data folder, or memory) and the debounced `Saver`. |
-| `internal/output` | `Stage` and `Sink`, the controller `Frame`, `Pipeline` (the production stage: white handling, power limiting, dithering, quantising; `Power()` reports current estimates; `Rebuild` after a reload), `Quantize` (a minimal stage), `Discard`, `Multi`, `Check` (wire-time and power-config warnings), `Select` (`--output`). |
+| `internal/output` | `Stage` and `Sink`, the controller `Frame`, `Pipeline` (the production stage: white handling, power limiting, dithering, quantising; `Power()` reports current estimates, `LightScales()` the scale each light got (E3b.1); `Rebuild` after a reload), `Quantize` (a minimal stage), `Discard`, `Multi`, `Check` (wire-time and power-config warnings), `Select` (`--output`). |
 | `internal/output/ddp` | DDP packets (`Packets`, `Parse`) and `Sink`: one sender goroutine per controller over UDP, newest frame wins, `max_fps` pacing, `Stats`. |
 | `internal/output/health` | Read-only controller checks: polls `/json/info`, reads `/json/cfg`, reports reboots, firmware changes and realtime-setting mismatches. `SetTargets` after a reload. |
 | `internal/output/wire` | The program's link to its controllers: `Outputs` is the DDP sink plus the health monitor for the `--output` selection (and `--loopback`), rebuilt on reload, reporting health and DDP counters to the API. |
@@ -1613,6 +1613,109 @@ large site (about 28,000 lights) that cost 16 ms a frame during a drag.
   per frame fails, however small) and no more bytes than four minutes
   allowed, in proportion (the four minutes with `GLOWSTACK_DRAG_SMOKE=1`).
 
+### Delivered brightness (slice E3b)
+
+What the power limit lets through, for the screens that say so: the bolt
+before a look's number, the line under its brightness ("You asked for
+80%. The house shows 66%: the power supply is at its limit.") and the
+power step of the light path. It is the `power` topic, built in
+`internal/uiapi/power.go`.
+
+- **E3b.1. Every figure is true of the light the controllers are sent.**
+  A look's light is only stated where the look alone sets it:
+  `render.Compositor.Sole` names, per light, the topmost layer that showed
+  there when it also covered it, opaque at full opacity and fade, so
+  nothing under it mixed in. There the light sent is exactly the look's
+  color times its brightness, the dimmers' gain (`Compositor.Gains`:
+  master times zones) and the power limit's scale
+  (`output.Pipeline.LightScales`, the stage's own per-light figures, never
+  recomputed). So:
+  - `power.looks` lists, by id and top first, each look the sample has a
+    figure for. Its `delivered` is brightness × gain × scale on the
+    dimmest light the look alone sets, in whole percent. A look is not
+    listed where it sets none: covered, mixing with another look (a
+    see-through one, or one under it showing through), fading in or out,
+    at part opacity, or put on since the sample. A zero dimmer gives 0,
+    with no `held`.
+  - `held` is set when the power limit visibly lowers some of those lights
+    (brightness × gain × scale below brightness × gain in whole percent).
+    `held.shows` is the figure on the dimmest of them, which can differ
+    from `delivered` (the dimmest light of all, perhaps lowered by a
+    dimmer alone: a look half on a zone at 2% and half held back by a
+    supply has `delivered` 0.02 and `held.shows` 0.09). A screen that
+    states the power limit uses `held`, and keeps "Part of it"; `held.by` is the
+    limits at their limit that set their scale (another controller's
+    when the power group shares one); `held.reason` is `supply` when a
+    power supply is one of them.
+  - `held.text` is exact in every case. When the dimmers lower the light
+    there it names them, "You asked for 80% and the dimmers leave 40%.
+    The house shows 34%: …", so the power supply is never blamed for what
+    a dimmer does. It begins "Part of it shows" unless every light of the
+    look is held back to the same figure, so a covered or mixing part is
+    never described.
+  - `power.controllers` is each controller's lowest scale and its own limits
+    at their limit. It is the stage's calculation from the frame, not a
+    measurement: a controller that does not answer still has one, and
+    `at_limit` is the smoothed need, not a measured current. A screen
+    combines it with the `strips` topic and the light path's order.
+  A stage that does not report, or no sample yet, leaves `looks` empty
+  and `controllers` null.
+  (`TestTheLineIsTrueOfTheLight` checks each case against the bytes sent,
+  within the figure's rounding and one 8-bit step of dithering.)
+- **E3b.2. Their own topic: new figures at most twice a second.** The figures are not in `house`. A `house`
+  message is sent for every change to the house (a drag sends one per
+  change), so a figure carried in it would be sent as often, even
+  unchanged; the ruling (decisions, section 10 in the records) is that
+  the delivered figure changes on a screen at most twice a second, with
+  no exception for a drag. So they are the seventh topic, `power`, and the
+  only thing that marks it is a completed sample:
+  - At every reread (`rereadEvery`, 0.5 s) the hub asks for a sample. A
+    frame observer reads the compositor in the frame it is asked in, and
+    the stage's scales for that same frame at the next (the stage runs
+    after observers); then it marks `power`.
+  - The hub publishes a topic only when it was marked and its encoding
+    changed (F3b.2), so new figures are published only after a sample
+    that moved one: at most one publication per reread, so at most twice
+    a second. A reload marks every other topic, not `power`, which waits
+    for its next sample.
+  - A screen that starts watching `power` (its socket's first message,
+    or a `watch` that adds it) is sent the current figures at once, as
+    for any topic. That snapshot carries nothing new and is not counted
+    against the limit, which is on how often the figures change.
+  - Within F3b's contract: topics, one `v`, no second channel. `power`
+    has no changes of its own in `changes`.
+  - **What a client does:** watch `power` (a new socket watches every
+    topic; the page's client lists it in `ALL_TOPICS`), and join it to
+    `house` by look id. A look in `house` that `power` does not list has
+    no figure; an id in `power` that `house` no longer has is a look taken
+    off since the sample, and is ignored.
+  - **Its age.** The figures are of the sampled frame. While a person
+    drags, `delivered`, `held` and the "You asked for" in its line lag
+    the `brightness` in `house` by up to the reread (0.5 s), plus up to
+    two frames for the sample and the time to send it: about 550 ms at
+    40 frames a second. There is no fixed bound when the frame loop
+    stalls. A screen shows the thumb from `brightness` at once, the
+    delivered figure when it comes, and never presents the line as in
+    step with a thumb just moved or a look just put over it.
+  `TestADragSendsDeliveredAtMostTwiceASecond` drags at frame rate for 20
+  seconds of simulated time and counts every message two screens are sent
+  (800 `house` messages each, 40 carrying a delivered figure, never more
+  than 2 in a second). `TestADragOnTheSocket` does it on the running
+  program: two screens, a drag through `/api/v1`, a WLED device's
+  slider and a reload.
+- **E3b.3. Cost.** A sample costs the frame loop about 140 µs twice a
+  second and one atomic load on every other frame
+  (`BenchmarkSampleOnTheFrameLoop`, 230 kB in 10 allocations for the two
+  per-light slices). Computing the figures from it costs about 270 µs,
+  once per sample (`BenchmarkPowerFigures`). A `house` built between
+  samples costs what it did without them (`BenchmarkHouse`). Handing the
+  scales over costs the stage one copy of a few dozen numbers a frame and
+  no allocation (`BenchmarkPipeline`). The busy large site, CPU per
+  operation, medians of five. `app.BenchmarkLargeFrame` is a whole frame
+  of the large site (twelve overlapping half-opacity looks through the
+  stack, engine, compositor, observers and output stage): the operation
+  to compare when a change touches the render path.
+
 ## Live map
 
 `internal/mapview`, at `/map/`. The routes are listed in its package doc.
@@ -1777,7 +1880,7 @@ the page's `Origin`, and refuses the socket (403) when they differ.
 | binary | a new frame, at most `fps` a second, after the last was acknowledged | the live map's frame message (`internal/frames`) for `ranges` |
 | `pong` | answering a `ping`, after any pending state and ahead of frames | `n`, the ping's number, and `at`, the hub's monotonic clock in ms (section 8) |
 
-Topics are `server`, `house`, `strips`, `dimmers`, `looks`, `presence`; a
+Topics are `server`, `house`, `strips`, `dimmers`, `looks`, `presence`, `power`; a
 socket watches all of them until it says otherwise. `v` is one counter for
 the whole server: two screens holding the same `v` hold the same topics.
 On one socket `v` never goes down. A state message is never held behind
@@ -1831,6 +1934,18 @@ or the id, and the look's `spans` are always the exact lights of the
 whole set, from the engine, so the client draws any look the same way.
 The place's `name` is said with those same names ("Shed, except Tower",
 "Everything"), never an id.
+
+**7a. Delivered brightness: the `power` topic** (E3b.1, E3b.2). A
+seventh topic. `power.looks` lists, by id, each look the latest sample
+has a figure for: `delivered`, how bright the house shows it where it
+alone sets the light (brightness, dimmers and power limit), and `held`,
+null unless the power limit lowers that, with a line true of the light
+sent. `power.controllers` is each controller's scale. All are whole
+percent, as 0 to 1. New figures are published only when a sample, every
+0.5 s, changes them, never because `house` changed, so at most twice a
+second, and they lag a drag by about half a second. A screen that starts
+watching `power` gets the current figures at once, as for any topic. A client
+watches it and joins it to `house` by look id.
 
 **8. Time, and what proves the link is live** (`decisions.md`, section
 8, in the records). The only evidence that the link is live is the

@@ -369,6 +369,9 @@ func TestPipelineRebuild(t *testing.T) {
 	if r := p.Power(); len(r.Outputs) != 1 || len(r.Controllers) != 1 {
 		t.Fatalf("report not rebuilt: %+v", r)
 	}
+	if s := p.LightScales(); s.Layout != l2 || len(s.Class) != 20 || len(s.Meters) != 2 {
+		t.Fatalf("light scales not rebuilt: %+v", s)
+	}
 	buf = render.NewBuffer(len(l2.Pixels))
 	fill(buf, red)
 	out := run(t, p, l2, buf, 2, 100.025)
@@ -392,5 +395,63 @@ func TestDitherPreservesNearStepFractions(t *testing.T) {
 		if math.Abs(float64(sum)-want) > 1 {
 			t.Errorf("level %.9g: sum %d, want %.4f (within one byte)", v, sum, want)
 		}
+	}
+}
+
+// LightScales gives each light the scale its bytes were sent at, and the
+// limits that set it, for every limit group.
+func TestLightScales(t *testing.T) {
+	red := color.Color{R: 1, A: 1}
+	for _, tc := range []struct {
+		group              string
+		shed1, shed2, yard float32
+	}{
+		{GroupGlobal, 0.5, 0.5, 0.5},
+		{GroupController, 0.5, 0.5, 1},
+		{GroupOutput, 0.5, 1, 1},
+	} {
+		t.Run(tc.group, func(t *testing.T) {
+			l := twoControllers()
+			l.Controllers[0].Config.Outputs[0].MaxMA = 50
+			p, err := NewPipeline(l, settings(tc.group, 0, false))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if s := p.LightScales(); s.Layout != l || len(s.Class) != len(l.Pixels) || s.Scale[s.Class[0]] != 1 {
+				t.Fatalf("before a frame: %+v", s)
+			}
+			buf := render.NewBuffer(len(l.Pixels))
+			fill(buf, red)
+			out := run(t, p, l, buf, 1, 100)
+			s := p.LightScales()
+			for px, want := range map[int]float32{0: tc.shed1, 15: tc.shed2, 25: tc.yard} {
+				got := s.Scale[s.Class[px]]
+				if got != want {
+					t.Errorf("light %d: scale %v, want %v", px, got, want)
+				}
+				// The bytes sent are the scale's.
+				c, k := l.Pixels[px].Controller, l.Pixels[px].Index
+				if b := out[c].Data[k*3]; b != byte8(got) {
+					t.Errorf("light %d: sent %d at scale %v", px, b, got)
+				}
+				// The class's scale is the lowest need among its limits,
+				// and shed output 1 is the one at its limit.
+				low, by := float32(1), Limit{}
+				for _, mi := range s.Limits[s.Class[px]] {
+					if s.Need[mi] < low {
+						low, by = s.Need[mi], s.Meters[mi]
+					}
+				}
+				if low != got || (got < 1 && (by.Controller != "shed" || by.Output != 1 || by.MaxMA != 50)) {
+					t.Errorf("light %d: lowest need %v from %+v", px, low, by)
+				}
+			}
+			// A copy: the next frame does not change what was read.
+			fill(buf, color.Color{A: 1})
+			run(t, p, l, buf, 2, 101)
+			if s.Scale[s.Class[0]] != 0.5 || p.LightScales().Scale[s.Class[0]] != 1 {
+				t.Errorf("not a copy, or not the latest frame")
+			}
+		})
 	}
 }

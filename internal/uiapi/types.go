@@ -430,6 +430,7 @@ type Topics struct {
 	Dimmers  *Dimmers    `json:"dimmers,omitempty"`
 	Looks    *Library    `json:"looks,omitempty"`
 	Presence *Presence   `json:"presence,omitempty"`
+	Power    *Power      `json:"power,omitempty"`
 }
 
 // Change is one change someone made: to the house, a dimmer or the
@@ -470,6 +471,89 @@ type House struct {
 	Looks []HouseLook `json:"looks"`
 }
 
+// Power is the power topic: what the power limit lets through, from one
+// sample of a frame taken every half second (decisions E3b.1 and E3b.2).
+// It is its own topic so that it is sent only when a sample changed it:
+// never with a house message built for another reason, so at most twice
+// a second whatever else changes. A look's brightness is in house, at
+// once; its figures here lag it by a sample.
+type Power struct {
+	// Looks are the looks on the house the sample has figures for, top
+	// first. A look that is not listed has none: covered, mixing with
+	// another look, fading, at part opacity, put on since the sample, or
+	// nothing is known.
+	Looks []LookPower `json:"looks"`
+	// Controllers are the power limit's scale per controller, in the site
+	// document's controller order (stand-ins left out); null when not
+	// known.
+	Controllers []ControllerPower `json:"controllers"`
+}
+
+// LookPower is one look's figures.
+type LookPower struct {
+	// ID is the look's id in house.
+	ID string `json:"id"`
+	// Delivered is how bright the house shows it, 0 to 1 in whole
+	// percent: on the dimmest light it alone set in the sampled frame, its
+	// brightness then times the dimmers' gain and the power limit's scale
+	// there. Only lights it alone sets count, at full opacity and not
+	// fading, so it is exact for that frame.
+	Delivered float64 `json:"delivered"`
+	// Held is set when the power limit holds back some of those lights:
+	// which limits, and the line that says so. Null otherwise.
+	Held *Held `json:"held"`
+}
+
+// ControllerPower is what the power limit is doing on one controller. It
+// is the output stage's calculation from the frame, not a measurement:
+// it says nothing of whether the controller answers or its lights are on
+// (the strips topic says that).
+type ControllerPower struct {
+	Controller string `json:"controller"`
+	// Scale is the lowest scale the power limit gave any of its lights in
+	// the sampled frame, 0 to 1 in whole percent: 1 when nothing is held
+	// back.
+	Scale float64 `json:"scale"`
+	// AtLimit are its own limits that are at their limit: 0 for its power
+	// supply (the controller's total), any other number for that output.
+	// It can be empty while Scale is below 1, when the power group shares
+	// another controller's limit with it.
+	AtLimit []int `json:"at_limit"`
+}
+
+// Held says how the power limit holds a look back, on the lights the look
+// alone set in the sampled frame.
+type Held struct {
+	// Lights is how many of its lights the limit holds back. Fewer than
+	// the look's Place.Lights when only part of it is, or when part of it
+	// is covered or mixes with another look.
+	Lights int `json:"lights"`
+	// Shows is what the house shows of it on the dimmest of those lights,
+	// 0 to 1 in whole percent: its brightness times the dimmers' gain
+	// times the limit's scale there.
+	Shows float64 `json:"shows"`
+	// By are the limits at their limit that hold them back, in the
+	// config's order.
+	By []PowerLimit `json:"by"`
+	// Reason is "supply" when a controller's power supply is among them,
+	// otherwise "output".
+	Reason string `json:"reason" ts:"'supply' | 'output'"`
+	// Text is the line a look's own screen shows under its brightness, true
+	// of the light the house is sent: "You asked for 80%. The house shows
+	// 66%: the power supply is at its limit." It says "and the dimmers
+	// leave 40%" when the dimmers lower it there, and "Part of it shows"
+	// when the figure is not every light's.
+	Text string `json:"text"`
+}
+
+// PowerLimit is one current limit.
+type PowerLimit struct {
+	Controller string `json:"controller"`
+	// Output is the WLED output number, or 0 for the controller's power
+	// supply.
+	Output int `json:"output"`
+}
+
 // HouseLook is one look on the house.
 type HouseLook struct {
 	ID   string `json:"id"`
@@ -483,6 +567,8 @@ type HouseLook struct {
 	Travel string `json:"travel"`
 	// Brightness is the brightness it asks for, 0 to 1.
 	Brightness float64 `json:"brightness"`
+	// Its delivered brightness, through the power limit, is in the power
+	// topic.
 	// Settings are the settings it sets itself, over its look's.
 	Settings map[string]any `json:"settings"`
 	// Until is when it takes itself off; null if it stays on.
