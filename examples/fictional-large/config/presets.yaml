@@ -9,6 +9,7 @@ presets:
     name: "Hearth glow"
     effect: solid
     params: { color: "#ff9a40/c0" }
+    describe: { line: A steady glow like a banked fire, tags: [Calm, Warm, Cozy], main: [color] }
   - id: signal-amber
     name: "Signal amber"
     effect: solid
@@ -25,6 +26,7 @@ presets:
     name: "Peppermint twist"
     effect: bands
     params: { bands: [{ color: "#ff0000", width: 25 cm physical }, { color: "#ffffff/80", width: 25 cm physical }], edge: soft, speed: -0.05 m/s }
+    describe: { line: Red and white stripes that creep along }
   - id: lane-markers
     name: "Lane markers"
     effect: bands
@@ -45,6 +47,7 @@ presets:
     name: "Lighthouse sweep"
     effect: chase
     params: { width: 10 cm, spacing: 3 m, speed: 1.5 m/s, tail: 1 m, colors: ["#80c0ff", "#ffffff"], overlay: true }
+    describe: { main: [speed, colors, spacing] }
   - id: northern-veil
     name: "Northern veil"
     effect: noise
@@ -64,6 +67,7 @@ presets:
     name: "Harbor fireworks"
     effect: burst
     params: { centers: [{ x: 20 m, y: 4 m, z: 12 m }, { x: 6 m, y: -2 m, z: 6 m }], scatter: 1 m, rate: 0.8 /s, speed: 5 m/s }
+    describe: { tags: [Lively, Celebration, New Year, Holidays] }
   - id: meadow-crawl
     name: "Meadow crawl"
     effect: bands
@@ -81,6 +85,7 @@ shows:
   - id: night-market-act-1
     name: "Night market, act 1: Lanterns up"
     length: 40 s
+    describe: { tags: [Calm, Warm] }
     cues:
       - { name: dusk, effect: solid, for: 40 s, params: { color: "#1a0800" } }
       - { name: lanterns, effect: gradient, at: 5 s, for: 35 s, target: porch, params: { palette: ember, span: 3 m, speed: 0.1 m/s } }
@@ -101,6 +106,7 @@ shows:
   - id: night-market
     name: "Night market"
     length: 120 s
+    describe: { line: Three acts from dusk to closing, tags: [Lively, Party] }
     cues:
       - { name: act-1, effect: night-market-act-1, at: 0 s, for: 40 s }
       - { name: act-2, effect: night-market-act-2, at: 40 s, for: 40 s }
@@ -108,6 +114,7 @@ shows:
   - id: almanac
     name: "Almanac"
     length: 360 s
+    describe: { line: A year in thirty short acts, tags: [Colorful, Party] }
     cues:
       - { name: act-01-ground, effect: solid, at: 0 s, for: 12 s, params: { color: "#201400" } }
       - { name: act-01-wave, effect: gradient, at: 1 s, for: 10 s, target: tower, params: { palette: dusk, span: 3 m, speed: 0.2 m/s } }

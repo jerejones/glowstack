@@ -92,6 +92,18 @@ func TestEveryLookDescribesItself(t *testing.T) {
 			if shows == 0 {
 				t.Error("the library lists no shows")
 			}
+			if site == "fictional-large" {
+				// The generator describes some looks in the config.
+				if l := find(t, lib.Looks, "hearth-glow"); l.Line != "A steady glow like a banked fire" || !l.Described {
+					t.Errorf("hearth-glow: %+v", l.About)
+				}
+				if l := find(t, lib.Looks, "lighthouse-sweep"); !slices.Equal(l.Main, []string{"speed", "colors", "spacing"}) {
+					t.Errorf("lighthouse-sweep: %+v", l.About)
+				}
+				if l := find(t, lib.Looks, "almanac"); l.Line != "A year in thirty short acts" || !l.Show {
+					t.Errorf("almanac: %+v", l.About)
+				}
+			}
 			// On the house: each look of the library, the shows included.
 			everything := siteOf(t, a).Everything
 			for i, l := range lib.Looks {

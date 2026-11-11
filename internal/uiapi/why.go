@@ -57,7 +57,7 @@ func (u *ui) whyLook(g *genData, id string) (Why, bool) {
 	}
 	hl, lp := h.Looks[i], paths[i]
 	path := u.pathNow(g)
-	res := path.walk(lp.input())
+	res := path.walk(lp.input(), false)
 	step := WhyStep{Step: stepLook, Status: "fine", Title: "The look", Lights: res.stopped[stepLook]}
 	step.Text = hl.Name + " is on " + hl.Place.Name + "."
 	switch _, cause := topCause(res, stepLook); {
@@ -102,11 +102,11 @@ func (u *ui) whyStrip(g *genData, id string) (Why, bool) {
 	}
 	st := g.site.Strips[si]
 	h, paths := u.houseDetail()
-	in := pathInput{atLook: []string{}}
+	var in pathInput
 	for p := st.First; p <= st.Last; p++ {
 		in.lights = append(in.lights, p)
 	}
-	in.atLook = make([]string, len(in.lights))
+	in.at = make([]uint8, len(in.lights))
 	tops := map[int]int{} // look index → lights it is the top look on
 	for k, p := range in.lights {
 		top := -1
@@ -118,9 +118,9 @@ func (u *ui) whyStrip(g *genData, id string) (Why, bool) {
 		}
 		switch {
 		case top < 0:
-			in.atLook[k] = "no_look"
+			in.at[k] = atNoLook
 		case paths[top].brightness <= 0 || paths[top].strength <= 0:
-			in.atLook[k] = "no_light"
+			in.at[k] = atNoLight
 			tops[top]++
 		default:
 			tops[top]++
@@ -134,7 +134,7 @@ func (u *ui) whyStrip(g *genData, id string) (Why, bool) {
 		}
 	}
 	path := u.pathNow(g)
-	res := path.walk(in)
+	res := path.walk(in, false)
 	step := WhyStep{Step: stepLook, Status: "fine", Title: "The look", Lights: res.stopped[stepLook]}
 	var on []string
 	for i := range paths {

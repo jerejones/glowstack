@@ -166,7 +166,7 @@ func TestWhyControllersAndStrips(t *testing.T) {
 		site.Strips = slices.Clone(g.site.Strips)
 		h.site = &site
 		change(h)
-		res := h.walk(lp.input())
+		res := h.walk(lp.input(), false)
 		steps := h.steps(res, len(lp.lights), WhyStep{Step: "look", Status: "fine"}, lp.id, lp.name, 1, lp.lights)
 		for _, s := range steps {
 			checkFix(t, s)

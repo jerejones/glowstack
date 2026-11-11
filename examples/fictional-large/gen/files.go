@@ -291,6 +291,9 @@ func presetsYAML(o options) []byte {
 		if l.params != "" {
 			t.f("    params: %s", l.params)
 		}
+		if d, ok := describes[l.id]; ok && !o.bare {
+			t.f("    describe: %s", d)
+		}
 	}
 	t.f("")
 	t.f("composites:")
@@ -309,6 +312,9 @@ func presetsYAML(o options) []byte {
 		t.f("  - id: %s", sh.id)
 		t.f("    name: %s", q(sh.name))
 		t.f("    length: %s", sh.length)
+		if d, ok := describes[sh.id]; ok && !o.bare {
+			t.f("    describe: %s", d)
+		}
 		t.f("    cues:")
 		for _, c := range sh.cues {
 			line := "{ name: " + c.name + ", effect: " + c.effect

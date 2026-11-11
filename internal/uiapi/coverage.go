@@ -5,6 +5,7 @@
 package uiapi
 
 import (
+	"slices"
 	"sync"
 
 	"github.com/jerejones/glowstack/internal/app"
@@ -30,6 +31,22 @@ type lightIndex struct {
 	zoneLights  map[string][]int32
 	lights      int
 	scratchPool sync.Pool // []int32 of len lights, for coverage
+
+	// The last coverage worked out, and what from: a drag of a look's
+	// brightness or speed changes neither its lights nor whether it
+	// covers, so the next house built reuses it.
+	mu      sync.Mutex
+	lastIn  []coverKey
+	lastOut []coverage
+}
+
+// coverKey is what a look's coverage depends on: its lights (the
+// engine's shared slice for its place, compared by identity and length)
+// and whether it covers.
+type coverKey struct {
+	first  *int32
+	n      int
+	covers bool
 }
 
 func newLightIndex(v app.View, site *Site) *lightIndex {
@@ -80,13 +97,36 @@ type coverage struct {
 	hiddenBy []int    // indexes of the looks above that do, top first
 	cells    []string // per column: on, part, off
 	shades   []string // per column: none, part, all
-	// coveredAt marks which of its lights are covered (aligned with
-	// coverLook.lights), for the light path.
-	coveredAt []bool
+	// coveredAt marks which of its lights are covered (atCovered, aligned
+	// with coverLook.lights), for the light path; nil when none is.
+	coveredAt []uint8
 }
 
-// cover works out coverage for looks, top first.
+// cover works out coverage for looks, top first. The result is shared:
+// it is not to be changed.
 func (x *lightIndex) cover(looks []coverLook) []coverage {
+	keys := make([]coverKey, len(looks))
+	for i, l := range looks {
+		keys[i] = coverKey{n: len(l.lights), covers: l.covers}
+		if len(l.lights) > 0 {
+			keys[i].first = &l.lights[0]
+		}
+	}
+	x.mu.Lock()
+	if slices.Equal(keys, x.lastIn) {
+		out := x.lastOut
+		x.mu.Unlock()
+		return out
+	}
+	x.mu.Unlock()
+	out := x.coverNow(looks)
+	x.mu.Lock()
+	x.lastIn, x.lastOut = keys, out
+	x.mu.Unlock()
+	return out
+}
+
+func (x *lightIndex) coverNow(looks []coverLook) []coverage {
 	top := x.scratchPool.Get().([]int32)
 	defer x.scratchPool.Put(top)
 	for i := range top {
@@ -99,8 +139,7 @@ func (x *lightIndex) cover(looks []coverLook) []coverage {
 		c := &out[i]
 		clear(inCol)
 		clear(covCol)
-		by := map[int32]bool{}
-		c.coveredAt = make([]bool, len(l.lights))
+		by := make([]bool, i)
 		for k, p := range l.lights {
 			if int(p) >= x.lights || p < 0 {
 				continue
@@ -114,7 +153,10 @@ func (x *lightIndex) cover(looks []coverLook) []coverage {
 			}
 			if t := top[p]; t >= 0 {
 				c.covered++
-				c.coveredAt[k] = true
+				if c.coveredAt == nil {
+					c.coveredAt = make([]uint8, len(l.lights))
+				}
+				c.coveredAt[k] = atCovered
 				by[t] = true
 				if col >= 0 {
 					covCol[col]++
@@ -122,7 +164,7 @@ func (x *lightIndex) cover(looks []coverLook) []coverage {
 			}
 		}
 		for j := range i {
-			if by[int32(j)] {
+			if by[j] {
 				c.hiddenBy = append(c.hiddenBy, j)
 			}
 		}

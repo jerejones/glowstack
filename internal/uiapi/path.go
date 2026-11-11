@@ -7,6 +7,7 @@ package uiapi
 import (
 	"fmt"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -47,6 +48,7 @@ type pathHouse struct {
 	strips   []StripState
 	scale    map[string]float64 // controller id → the limit's scale; nil when not known
 	practice bool
+	verdicts []stripVerdict // per strip, worked out when first asked
 }
 
 type zoneAt struct {
@@ -74,13 +76,23 @@ func (u *ui) pathNow(g *genData) *pathHouse {
 	return h
 }
 
-// pathLight is what stops one light at the look's step: "" when nothing
-// does, else the cause (covered, no_light, no_look).
+// What stops a light at the look's step.
+const (
+	atNothing uint8 = iota
+	atCovered
+	atNoLight
+	atNoLook
+)
+
+var lookCauses = [...]string{atCovered: "covered", atNoLight: "no_light", atNoLook: "no_look"}
+
+// pathInput is the lights to walk and what stops each at the look's step.
 type pathInput struct {
 	lights []int32
-	// atLook is the look step's cause per light, aligned with lights; nil
-	// when it stops none.
-	atLook []string
+	// at is the look step's cause per light (atCovered, …), aligned with
+	// lights; nil when none. all, when set, stops every light.
+	at  []uint8
+	all uint8
 }
 
 // pathResult counts what each step stops.
@@ -96,79 +108,143 @@ type pathResult struct {
 	stripsHit map[int32]string // strip → its condition, when not working
 }
 
-// walk checks every light of in through every step.
-func (h *pathHouse) walk(in pathInput) pathResult {
-	r := pathResult{stopped: map[string]int{}, causes: map[string]map[string]int{},
-		stripSeen: map[int32]int{}, stripLit: map[int32]int{}, zonesDark: map[string]bool{},
-		ctl: map[int]bool{}, ctlCause: map[int]string{}, stripsHit: map[int32]string{}}
-	stop := func(step, cause string) {
-		r.stopped[step]++
-		if r.causes[step] == nil {
-			r.causes[step] = map[string]int{}
-		}
-		r.causes[step][cause]++
-	}
-	for k, p := range in.lights {
-		dark := false
-		if in.atLook != nil && in.atLook[k] != "" {
-			stop(stepLook, in.atLook[k])
-			dark = true
-		}
-		switch {
-		case h.master == 0:
-			stop(stepDimmers, "house_dimmer")
-			dark = true
-		default:
-			for _, z := range h.zones {
-				if _, in := slices.BinarySearch(z.lights, p); in {
-					stop(stepDimmers, "zone_dimmer")
-					r.zonesDark[z.id] = true
-					dark = true
-					break
+// stripVerdict is what the light path finds of one strip, the same for
+// every light on it.
+type stripVerdict struct {
+	controller int    // index in Site.Controllers; -1 for none to speak of
+	power      bool   // the power limit lets none through
+	ctl        string // not_answering, not_sent or ""
+	cond       string // its condition when not working, or ""
+}
+
+func (v stripVerdict) dark() bool { return v.power || v.ctl != "" || v.cond != "" }
+
+// verdict is strip s's verdict, worked out once per reading of the house.
+func (h *pathHouse) verdict(s int32) stripVerdict {
+	if h.verdicts == nil {
+		h.verdicts = make([]stripVerdict, len(h.site.Strips))
+		for i, st := range h.site.Strips {
+			v := stripVerdict{controller: -1}
+			if ci := st.Controller; ci >= 0 && ci < len(h.site.Controllers) && !h.site.Controllers[ci].Unassigned {
+				v.controller = ci
+				if sc, ok := h.scale[h.site.Controllers[ci].ID]; ok && sc <= 0 {
+					v.power = true
 				}
-			}
-		}
-		s := int32(-1)
-		if int(p) < len(h.x.strip) && p >= 0 {
-			s = h.x.strip[p]
-		}
-		if s >= 0 && int(s) < len(h.site.Strips) {
-			r.stripSeen[s]++
-			st := h.site.Strips[s]
-			ci := st.Controller
-			if ci >= 0 && ci < len(h.site.Controllers) && !h.site.Controllers[ci].Unassigned {
-				c := h.site.Controllers[ci]
-				r.ctl[ci] = true
-				if sc, ok := h.scale[c.ID]; ok && sc <= 0 {
-					stop(stepPower, "power")
-					dark = true
-				}
-				if int(s) < len(h.strips) {
-					ss := h.strips[s]
-					switch {
+				if i < len(h.strips) {
+					switch ss := h.strips[i]; {
 					case ss.Answers != nil && !*ss.Answers:
-						stop(stepControllers, "not_answering")
-						r.ctlCause[ci] = "not_answering"
-						dark = true
+						v.ctl = "not_answering"
 					case !ss.Sending && !h.practice && ss.Answers != nil:
-						stop(stepControllers, "not_sent")
-						r.ctlCause[ci] = "not_sent"
-						dark = true
+						v.ctl = "not_sent"
 					}
 				}
 			}
 			if st.Condition != ConditionWorking {
-				stop(stepStrips, st.Condition)
-				r.stripsHit[s] = st.Condition
-				dark = true
+				v.cond = st.Condition
+			}
+			h.verdicts[i] = v
+		}
+	}
+	return h.verdicts[s]
+}
+
+// walk checks every light of in through every step. With quick it stops
+// at the first of its lights that shows (r.lit is then 1): enough to know a look
+// is not dark.
+func (h *pathHouse) walk(in pathInput, quick bool) pathResult {
+	r := pathResult{stopped: map[string]int{}, causes: map[string]map[string]int{},
+		stripSeen: map[int32]int{}, stripLit: map[int32]int{}, zonesDark: map[string]bool{},
+		ctl: map[int]bool{}, ctlCause: map[int]string{}, stripsHit: map[int32]string{}}
+	stop := func(step, cause string, n int) {
+		if n == 0 {
+			return
+		}
+		r.stopped[step] += n
+		if r.causes[step] == nil {
+			r.causes[step] = map[string]int{}
+		}
+		r.causes[step][cause] += n
+	}
+	lights := in.lights
+	for i := 0; i < len(lights); {
+		// The run of lights on one strip: the strip's steps are the same
+		// for all of them.
+		p := lights[i]
+		s := int32(-1)
+		if int(p) < len(h.x.strip) && p >= 0 {
+			s = h.x.strip[p]
+		}
+		j := i + 1
+		var v stripVerdict
+		if s >= 0 {
+			last := h.site.Strips[s].Last
+			j = i + sort.Search(len(lights)-i, func(k int) bool { return lights[i+k] > last })
+			v = h.verdict(s)
+			n := j - i
+			r.stripSeen[s] += n
+			if v.controller >= 0 {
+				r.ctl[v.controller] = true
+				if v.power {
+					stop(stepPower, "power", n)
+				}
+				if v.ctl != "" {
+					stop(stepControllers, v.ctl, n)
+					r.ctlCause[v.controller] = v.ctl
+				}
+			}
+			if v.cond != "" {
+				stop(stepStrips, v.cond, n)
+				r.stripsHit[s] = v.cond
 			}
 		}
-		if !dark {
-			r.lit++
-			if s >= 0 {
-				r.stripLit[s]++
+		// The look's and the dimmers' steps, light by light, counted for
+		// the run.
+		stripDark := v.dark()
+		if quick && stripDark {
+			i = j // none of the run shows
+			continue
+		}
+		var atLook [len(lookCauses)]int
+		zoned, lit := 0, 0
+		for k := i; k < j; k++ {
+			at := in.all
+			if at == atNothing && in.at != nil {
+				at = in.at[k]
+			}
+			atLook[at]++
+			dark := at != atNothing || h.master == 0
+			if h.master != 0 {
+				for _, z := range h.zones {
+					if _, on := slices.BinarySearch(z.lights, lights[k]); on {
+						zoned++
+						r.zonesDark[z.id] = true
+						dark = true
+						break
+					}
+				}
+			}
+			if !dark && !stripDark {
+				lit++
+				if quick {
+					break
+				}
 			}
 		}
+		for c := atCovered; int(c) < len(lookCauses); c++ {
+			stop(stepLook, lookCauses[c], atLook[c])
+		}
+		if h.master == 0 {
+			stop(stepDimmers, "house_dimmer", j-i)
+		}
+		stop(stepDimmers, "zone_dimmer", zoned)
+		r.lit += lit
+		if s >= 0 {
+			r.stripLit[s] += lit
+		}
+		if quick && lit > 0 {
+			return r
+		}
+		i = j
 	}
 	return r
 }
@@ -206,31 +282,18 @@ func (r pathResult) firstCause() (step, cause string) {
 type lookPath struct {
 	id, name, place string
 	lights          []int32
-	coveredAt       []bool
+	coveredAt       []uint8
 	hiddenBy        []string // names of the looks above that cover it
 	brightness      float64
 	strength        float64 // its See-through amount (the engine's opacity)
 }
 
-// lookInput is the look step's input for a look on the house.
+// input is the look step's input for a look on the house.
 func (l lookPath) input() pathInput {
-	in := pathInput{lights: l.lights}
 	if l.brightness <= 0 || l.strength <= 0 {
-		in.atLook = make([]string, len(l.lights))
-		for k := range in.atLook {
-			in.atLook[k] = "no_light"
-		}
-		return in
+		return pathInput{lights: l.lights, all: atNoLight}
 	}
-	for k, c := range l.coveredAt {
-		if c {
-			if in.atLook == nil {
-				in.atLook = make([]string, len(l.lights))
-			}
-			in.atLook[k] = "covered"
-		}
-	}
-	return in
+	return pathInput{lights: l.lights, at: l.coveredAt}
 }
 
 // notShowing is a look's amber line: set when none of its lights shows.
@@ -238,10 +301,14 @@ func (h *pathHouse) notShowing(l lookPath) *NotShowing {
 	if len(l.lights) == 0 {
 		return nil
 	}
-	r := h.walk(l.input())
-	if r.lit > 0 {
+	if in := l.input(); in.all == atNothing && len(in.at) > 0 && !slices.Contains(in.at, atNothing) {
+		// Covered everywhere: the look's own step is the first cause.
+		return &NotShowing{Step: stepLook, Cause: "covered", Text: "hidden under " + joinAnd(l.hiddenBy)}
+	}
+	if r := h.walk(l.input(), true); r.lit > 0 {
 		return nil
 	}
+	r := h.walk(l.input(), false)
 	step, cause := r.firstCause()
 	return &NotShowing{Step: step, Cause: cause, Text: h.shortText(l, r, step, cause)}
 }
