@@ -306,7 +306,7 @@ func (x *run) tryOnAdd(c *TryOnLookSet, start bool) (CommandReply, *ErrorDetail)
 	}
 	it.layer = l
 	x.stage(t, &tryState{items: append(items, it), next: next})
-	x.after = func() { u.tries.assign() }
+	x.then = func() { u.tries.assign() }
 	verb := "is trying on"
 	if !start {
 		verb = "is also trying on"
@@ -466,7 +466,7 @@ func tryOnDrop(x *run, a any) (CommandReply, *ErrorDetail) {
 	}
 	name := x.u.app.LookName(st.items[i].layer)
 	x.stage(t, st.with(slices.Delete(slices.Clone(st.items), i, i+1)))
-	x.after = func() { x.u.tries.assign() }
+	x.then = func() { x.u.tries.assign() }
 	return CommandReply{IDs: []string{c.Item}, Text: fmt.Sprintf("%s stopped trying on %s", x.by.Name(), name)}, nil
 }
 
@@ -483,7 +483,7 @@ func tryOnClear(x *run, _ any) (CommandReply, *ErrorDetail) {
 		ids = append(ids, it.key)
 	}
 	x.stage(t, st.with(nil))
-	x.after = func() { x.u.tries.assign() }
+	x.then = func() { x.u.tries.assign() }
 	return CommandReply{IDs: ids, Text: x.by.Name() + " stopped trying looks on"}, nil
 }
 
@@ -585,7 +585,7 @@ func tryOnPutOn(x *run, a any) (CommandReply, *ErrorDetail) {
 	}
 	// Cleared in the same commit as the house gets it.
 	x.stage(t, st.with(nil))
-	x.after = func() { u.tries.assign() }
+	x.then = func() { u.tries.assign() }
 	text := x.by.Name() + " put " + joinAnd(said)
 	if c.Only {
 		text += ", and took everything else off"

@@ -106,11 +106,15 @@ type run struct {
 	set []string
 	// undo is what takes back each change it made, in the order made.
 	undo []undoItem
-	// after, if set, changes the session's undo once the change is
-	// committed (undo and conflict.settle).
-	after func()
+	// after, if set, changes the session's undo steps, for undo and
+	// conflict.settle; it is run on a copy, before the commit.
+	after func([]*undoStep) []*undoStep
 	// noUndo is set by a command whose changes are not to be undone.
 	noUndo bool
+	// then, if set, is run once the command is done, before the hub
+	// publishes: what follows from it that is not state (the try-ons'
+	// drawers started or stopped). It must not fail the command.
+	then func()
 }
 
 // errTooLate is a guard's refusal: the deadline passed before the change.
@@ -164,6 +168,9 @@ func (u *ui) doHandler(w http.ResponseWriter, r *http.Request) {
 	// that one value is what a command with no session is judged from, to
 	// the final guard at the write (F5a.3).
 	arrived := u.clock.ms()
+	if hold := arrivedAt.Load(); hold != nil {
+		(*hold)(arrived)
+	}
 	name := r.PathValue("command")
 	cmd, ok := commandTable[name]
 	if !ok {
@@ -287,14 +294,52 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	}
 
 	// 2 and 3. Change the house as one, committed at the deadline or not
-	// at all.
+	// at all. What is recorded afterwards is prepared inside, before the
+	// commit: a failure there changes nothing.
 	var out CommandReply
 	var said *ErrorDetail
+	var steps []*undoStep
+	// prepare is what is recorded afterwards, made before the commit:
+	// the session's undo list, changed on a copy, and the reply.
+	prepare := func() {
+		if x.s != nil {
+			steps = cloneSteps(x.s.steps)
+			if x.after != nil {
+				steps = x.after(steps)
+			}
+			if !x.noUndo {
+				steps = addStep(steps, x.group, x.undo)
+			}
+			out.Undo = u.stepsText(steps)
+		}
+		if out.IDs == nil {
+			out.IDs = []string{}
+		}
+	}
 	var err error
 	if library {
-		out, said = run(x, args)
+		// Its write is its commit (under the library's lock, at the
+		// deadline); nothing it records can fail after it.
+		func() {
+			defer func() {
+				if p := recover(); p != nil {
+					u.log.Error("a library command failed; nothing changed", "command", name, "panic", p)
+					err = errFailed
+				}
+			}()
+			out, said = run(x, args)
+		}()
+		if said == nil && err == nil {
+			prepare()
+		}
 	} else {
-		err = u.app.Change(x.guard, func(h *app.House) error {
+		err = u.app.Change(x.guard, func(h *app.House) (err error) {
+			defer func() {
+				if p := recover(); p != nil {
+					u.log.Error("a command failed before its change was made; nothing changed", "command", name, "panic", p)
+					err = errFailed
+				}
+			}()
 			x.h = h
 			out, said = run(x, args)
 			if said != nil {
@@ -303,6 +348,7 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 			if hold := committing.Load(); hold != nil {
 				(*hold)(name)
 			}
+			prepare()
 			return nil
 		})
 	}
@@ -311,32 +357,36 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		return nil, said
 	case errors.Is(err, errTooLate):
 		return nil, &errLateAtChange
+	case errors.Is(err, errFailed):
+		return nil, &ErrorDetail{Code: "failed", Text: "Something went wrong in Glowstack, so that wasn't done and nothing changed."}
 	case err != nil:
 		return nil, &ErrorDetail{Code: "bad_request", Text: "That can't be done: " + err.Error() + "."}
 	}
 
-	// 4. Record, from the same result: first what is the screen's own (its
-	// undo and try-on, in its mine topic), so the version the hub then
-	// publishes holds every effect of the command.
+	// 4. Record, from the same result. The house has changed: from here
+	// nothing may fail the command or leave its id unrecorded, or the id
+	// could run again. Each stage is protected on its own, and the ones
+	// that record are plain assignments of what was prepared. What is the
+	// screen's own (its undo, its try-on's drawing, in its mine topic) is
+	// recorded before the hub publishes, so the reply's version holds
+	// every effect of the command.
 	if x.s != nil {
 		for _, o := range x.set {
 			x.s.applied[o] = x.seq
 		}
-		if x.after != nil {
-			x.after()
-		}
-		if !x.noUndo {
-			x.s.addStep(x.group, x.undo)
-		}
-		out.Undo = u.undoText(x.s)
-		u.publishUndo(x.s)
-		u.hub.markMine(x.s)
+		x.s.steps = steps
+		u.afterCommit("mine", func() {
+			u.publishUndo(x.s)
+			u.hub.markMine(x.s)
+		})
 	}
-	u.hub.update()
-	out.V = u.hub.version()
-	if out.IDs == nil {
-		out.IDs = []string{}
+	if x.then != nil {
+		u.afterCommit("then", x.then)
 	}
+	u.afterCommit("published", func() { u.hub.update() })
+	u.afterCommit("versioned", func() { out.V = u.hub.version() })
+	u.afterCommit("undo", func() {})
+	u.afterCommit("reply", func() {})
 	kept, _ := json.Marshal(out)
 	if req.ID != "" {
 		u.memory.keep(s, req.ID, commandRecord{reply: kept, digest: digest, seq: req.Seq})
@@ -344,6 +394,29 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	// 5. Answer.
 	return kept, nil
 }
+
+// errFailed is a command that panicked before its change was made.
+var errFailed = errors.New("the command failed")
+
+// afterCommit runs one stage after a command's change was made, so that a
+// failure in it is logged and does not stop the stages after it: the
+// command is done, and its id must be recorded as done. failAfterCommit
+// (tests) fails a stage on purpose.
+func (u *ui) afterCommit(stage string, fn func()) {
+	defer func() {
+		if p := recover(); p != nil {
+			u.log.Error("a command was done, then failed while it was recorded; it is recorded as done", "stage", stage, "panic", p)
+		}
+	}()
+	if fail := failAfterCommit.Load(); fail != nil {
+		(*fail)(stage)
+	}
+	fn()
+}
+
+// failAfterCommit, when set (tests), is called at each stage after the
+// commit, and may panic there.
+var failAfterCommit atomic.Pointer[func(stage string)]
 
 // idSeq is the seq a screen's command id begins with, or 0.
 func idSeq(id string) uint64 {
@@ -360,6 +433,10 @@ func idSeq(id string) uint64 {
 
 // errRefused stops a house transaction whose command refused.
 var errRefused = errors.New("refused")
+
+// arrivedAt, when set (tests), is told each command's arrival as soon as
+// it is read.
+var arrivedAt atomic.Pointer[func(ms int64)]
 
 // admitted and committing, when set (tests), are told of each command
 // after the gate let it through, and inside its transaction just before

@@ -482,7 +482,8 @@ func libraryUndo(x *run, _ any) (CommandReply, *ErrorDetail) {
 		x.u.setOriginal(it.id, it.before.orig)
 		ids = append(ids, it.id)
 	}
-	x.after = func() { x.s.dropStep(step) }
+	// The newest step is the one undone.
+	x.after = func(st []*undoStep) []*undoStep { return st[:len(st)-1] }
 	return CommandReply{IDs: ids, Text: x.by.Name() + " undid: " + lowerFirst(text)}, nil
 }
 
