@@ -2154,8 +2154,13 @@ Numbered by slice, so slices built side by side never collide.
   with its still picture (P1.4) and a "more" button that is disabled
   ("Loading…") for that moment; the strip and the menu replace them in
   place, the same size. The house's frame (`app/LazyHouse.tsx`) and the
-  sheet's frame load the same way. The first load was 199.0 kB of 200 kB
-  at WP4's tip: the next screen package has about 1 kB.
+  sheet's frame load the same way. The first load was 199.1 kB of 200 kB
+  at WP4's tip: the next screen package has about 1 kB. Every lazy part
+  of the phone loads through `app/lazyRetry.ts`: a load that fails (the
+  server restarting, the link lost) is tried again, 1 s to 10 s apart,
+  with its fallback in place, and never reaches React, where a failed
+  lazy load would take the whole screen down (a restart's first state can
+  bring a card whose controls were never loaded).
 - **P4a.2. A dragged value** (`api/live.ts`, `app/useLive.ts`). The
   thumb's value is shown while it is down and until the store's version
   holds the last change sent; at most one change is in flight, the

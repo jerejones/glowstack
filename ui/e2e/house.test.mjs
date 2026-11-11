@@ -356,7 +356,10 @@ test('nothing changes, nothing is drawn: no draws and no animation frame asked f
 });
 
 test('tapping where house.project() puts ten strips picks each, at 390 px; a hold picks too', { skip }, async () => {
-  const { ctx, page } = await open(quiet, PHONE);
+  // On a place's screen: a tap there chooses another place on the same
+  // screen, so its house (and the picks it counts) stays; on Tonight the
+  // first tap opens a place (P5).
+  const { ctx, page } = await open(quiet, PHONE, 'place/everything');
   try {
     const canvas = page.locator('canvas[role="img"]');
     const box = await canvas.boundingBox();

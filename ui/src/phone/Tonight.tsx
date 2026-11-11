@@ -19,6 +19,7 @@
 // not come, the screen is its own shape in gray.
 
 import { lazy, Suspense, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { lazyRetry } from '../app/lazyRetry.ts';
 import { useLink } from '../api/connection.ts';
 import { act, useUndo } from '../api/client.ts';
 import type { HouseLook, LibraryLook } from '../api/types.gen.ts';
@@ -49,9 +50,9 @@ import { cx } from '../styles/cx.ts';
 
 // The dialog Undo asks with loads only when it is needed: Tonight is the first load.
 // A card's strip and menu load after the first paint; meanwhile the card shows its still picture.
-const CardStrip = lazy(() => import('./CardControls.tsx').then((m) => ({ default: m.CardStrip })));
-const CardMenu = lazy(() => import('./CardControls.tsx').then((m) => ({ default: m.CardMenu })));
-const ConfirmDialog = lazy(() => import('../kit/Overlays.tsx').then((m) => ({ default: m.ConfirmDialog })));
+const CardStrip = lazyRetry(() => import('./CardControls.tsx').then((m) => ({ default: m.CardStrip })));
+const CardMenu = lazyRetry(() => import('./CardControls.tsx').then((m) => ({ default: m.CardMenu })));
+const ConfirmDialog = lazyRetry(() => import('../kit/Overlays.tsx').then((m) => ({ default: m.ConfirmDialog })));
 
 /** useNow is the time of day, again every 15 s: enough for "9 min left". */
 function useNow(): number {

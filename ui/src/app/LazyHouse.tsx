@@ -9,10 +9,11 @@
 // loads later still, behind the same outline (HouseStage.tsx).
 
 import { lazy, Suspense } from 'react';
+import { lazyRetry } from './lazyRetry.ts';
 import type { HouseStageProps } from './HouseStage.tsx';
 import { HouseLoading } from './Shape.tsx';
 
-const Stage = lazy(() => import('./HouseStage.tsx').then((m) => ({ default: m.HouseStage })));
+const Stage = lazyRetry(() => import('./HouseStage.tsx').then((m) => ({ default: m.HouseStage })));
 
 export function LazyHouse(props: HouseStageProps) {
   return (

@@ -13,6 +13,7 @@
 // thing the keyboard and a screen reader reach.
 
 import { lazy, Suspense } from 'react';
+import { lazyRetry } from '../app/lazyRetry.ts';
 import { Button } from 'react-aria-components';
 import { ConnectionBar, GateRegion } from '../app/LightsGate.tsx';
 import { closeTo, type Location } from '../app/router.ts';
@@ -33,15 +34,15 @@ import { cx } from '../styles/cx.ts';
 // Tonight and the shell are the first load (plan 3.4: at most 200 kB with
 // the fonts); the other screens load when they are first opened, as their
 // own shapes in gray meanwhile.
-const Looks = lazy(() => import('./Looks.tsx').then((m) => ({ default: m.Looks })));
-const TryOnScreen = lazy(() => import('./TryOn.tsx').then((m) => ({ default: m.TryOnScreen })));
-const PlaceScreen = lazy(() => import('./Place.tsx').then((m) => ({ default: m.PlaceScreen })));
-const WhyScreen = lazy(() => import('./Why.tsx').then((m) => ({ default: m.WhyScreen })));
+const Looks = lazyRetry(() => import('./Looks.tsx').then((m) => ({ default: m.Looks })));
+const TryOnScreen = lazyRetry(() => import('./TryOn.tsx').then((m) => ({ default: m.TryOnScreen })));
+const PlaceScreen = lazyRetry(() => import('./Place.tsx').then((m) => ({ default: m.PlaceScreen })));
+const WhyScreen = lazyRetry(() => import('./Why.tsx').then((m) => ({ default: m.WhyScreen })));
 // A sheet's frame loads with the first sheet opened.
-const Sheet = lazy(() => import('../kit/Sheet.tsx').then((m) => ({ default: m.Sheet })));
-const Dimmers = lazy(() => import('./Dimmers.tsx').then((m) => ({ default: m.Dimmers })));
-const TimeRows = lazy(() => import('./TryOn.tsx').then((m) => ({ default: m.TimeRows })));
-const PlacePicker = lazy(() => import('./PlacePicker.tsx').then((m) => ({ default: m.PlacePicker })));
+const Sheet = lazyRetry(() => import('../kit/Sheet.tsx').then((m) => ({ default: m.Sheet })));
+const Dimmers = lazyRetry(() => import('./Dimmers.tsx').then((m) => ({ default: m.Dimmers })));
+const TimeRows = lazyRetry(() => import('./TryOn.tsx').then((m) => ({ default: m.TimeRows })));
+const PlacePicker = lazyRetry(() => import('./PlacePicker.tsx').then((m) => ({ default: m.PlacePicker })));
 
 /** parentMatch is the route a sheet sits over, with the sheet's parameters. */
 /** The live picture of the house, on the screens whose shape has it: Tonight, and Tonight under its sheets. */
@@ -86,7 +87,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
           const pixel = m.route.name === 'light' ? Number(m.params['pixel']) : null;
           screen = (
             <Suspense fallback={<Shape kind="list" />}>
-              {pixel !== null ? <PlaceScreen key="light" pixel={Number.isInteger(pixel) && pixel >= 0 ? pixel : -1} /> : <PlaceScreen place={m.params['place'] ?? ''} strip={m.query['strip']} />}
+              {pixel !== null ? <PlaceScreen pixel={Number.isInteger(pixel) && pixel >= 0 ? pixel : -1} /> : <PlaceScreen place={m.params['place'] ?? ''} strip={m.query['strip']} />}
             </Suspense>
           );
           break;

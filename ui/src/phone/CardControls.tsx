@@ -68,6 +68,8 @@ export function CardStrip({ look, of }: { look: HouseLook; of: ThumbOf | null })
         limited={Boolean(mine?.held)}
         shows={mine ? SAY.shows(Math.round(mine.delivered * 100)) : undefined}
         changesLights
+        // Off while the link is not live; the reconnecting bar says why once, not on every card.
+        reasonElsewhere
         onChange={live.set}
         onChangeEnd={live.end}
       />

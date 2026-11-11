@@ -145,7 +145,22 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
   })();
   useTitle(typeof light === 'string' ? SAY.noLightTitle : lightTitle);
 
-  if (!site || (pixel !== null && light === null)) return <Shape kind="list" />;
+  if (!site) return <Shape kind="list" />;
+  // A light's details are on their way: the house stays (it was just pressed), the rest is its shape in gray.
+  if (pixel !== null && light === null) {
+    return (
+      <div className={cx(styles.screen)}>
+        <div className={cx(styles.top)}>
+          <IconButton icon="down" label={WORDS.close} filled onPress={() => closeTo('')} />
+          <UndoButton />
+        </div>
+        <HouseStage shell="phone" chosen={[[pixel, pixel]]} />
+        <div aria-busy="true">
+          <Shape kind="list" />
+        </div>
+      </div>
+    );
+  }
   if (typeof light === 'string') {
     return (
       <div className={cx(styles.screen)}>
