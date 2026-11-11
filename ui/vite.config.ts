@@ -27,6 +27,8 @@ export default defineConfig(({ command }) => ({
     outDir: '../internal/uiapi/static/app',
     emptyOutDir: true,
     assetsDir: 'assets',
+    // three.js is one lazy chunk of about 170 kB gzipped, loaded after first paint (the house).
+    chunkSizeWarningLimit: 700,
   },
   server: {
     proxy: { '/api/': process.env.GLOWSTACK_URL ?? 'http://127.0.0.1:8080' },
