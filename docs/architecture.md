@@ -1348,9 +1348,7 @@ Numbered by slice, so slices built side by side never collide.
   "Type it in …" types the number in that unit) and the try-on
   sentence's token. A control in a group whose one line says why takes
   `reasonElsewhere`. The color wheel, the angle dial, the bands strip and
-  the palette list are not built here: they are slices P7a to P7c's
-  (plan, F6's entry), built with the screens that first use them, and go
-  on `/kit` then.
+  the palette list are WP5's (WP5.1 to WP5.7), and are on `/kit`.
 
 - **F6.9. What review 1 changed.**
   - A typed number is `NumberEditor`. The field takes focus with its
@@ -1387,6 +1385,66 @@ Numbered by slice, so slices built side by side never collide.
     focus. It says where a state has no form of its own (a stepper or a
     length has no loading form: its screen shows the loading shape until
     the number is known). Composite controls get wide cells.
+
+- **WP5.1. Every kind of setting has its one control, and the settings
+  screen is generated.** `kit/settings.ts` turns a pattern's schema and
+  the settings every look has into sections of rows (the look's own, a
+  part's by the prefix before a setting's last dot, then "Every look"),
+  one row per setting, a kind per type (docs/design.md, "Every kind of
+  setting"); a look's or a part's `blend` and `opacity` are one
+  See-through row. `read` reads a row's value from a look's settings over
+  the pattern's defaults, in plain units (`kit/quantity.ts`, a port of
+  `internal/units`, which keeps the form a value came in: lights stay
+  lights, a flow or physical mark is kept). `kit/SettingsColumn.tsx`
+  draws the rows. `settings.test.ts` and `e2e/settings.test.mjs` walk the
+  catalog: every setting of every pattern is covered by exactly one row,
+  every saved look's every value reads, and `/kit` draws a control for
+  each row of every pattern of the running site.
+- **WP5.2. A row that opens something opens a screen with an address.**
+  `look/{id}/setting?name=…` (`&band=N` for a band's color) is Color,
+  Bands, the palette list, a long choice, the travels, See-through or a
+  list of parts, named for the setting (`routes.ts`, `settingTitle`;
+  the names are `kit/labels.ts`, small, because the route table is in
+  the first load). Its parent is More settings. `scripts/routes.sh`
+  lists it with `name=see-through`, which every look has; a band's color
+  (`band`, an optional query key) is not listed. Both screens are lazy.
+- **WP5.3. A setting changed on a look that is on.**
+  `phone/settings/useLookEdit.ts` sends `look.change` with the settings
+  changed (See-through's two together), all in one undo group per visit;
+  one command in flight per setting with only the newest waiting
+  (`commands.ts`'s `newest`), and at most one every 34 ms while a
+  control is dragged, the last always sent (`api/paced.ts`). The value
+  being changed is shown until the house topic's `v` reaches the reply's;
+  a refusal or no answer drops it and says why under the row. The
+  screens reach the commands through `api/live.ts`, which `main.tsx`
+  fills. Lengths changed by their slider are sent as they move (the
+  length control has no separate end).
+- **WP5.4. A look on the house says the settings it plays with.**
+  `house`'s `HouseLook.values` is its saved look's settings with its own
+  (`settings`) over them (`Engine.Expand`); a setting not there plays at
+  its pattern's default. A screen reads values, never `settings`, to
+  show what is playing.
+- **WP5.5. See-through, as the list writes and reads it.**
+  `kit/seeThrough.ts` is decision 3 of the build's records with its
+  addendum: Off writes `replace` at 1; Mixes with it from Off writes
+  `over` at 0.5; the other three keep 1; changing among the four keeps the
+  amount; `replace` below 1 is never written and reads as Mixes with it
+  (E2.1, `internal/describe/seethrough.go`). A look reads by the house
+  topic's own answer (`see_through.gaps`); a part of a pattern has none,
+  and reads as painting every light. The list keeps the row chosen while
+  it is open, so dragging Mixes with it to 100% leaves it chosen.
+- **WP5.6. Thumbs a finger can hit, rings round what is drawn.** The
+  wheel's and the dial's thumbs are a 44 px box (32 px at a desk for the
+  dial) that takes the keyboard, with the drawn circle inside it, and the
+  ring drawn 3 px outside the circle, as the switch does it. A band
+  handle's 44 px box reaches away from its band, and its ring is on that
+  box: a ring on the drawn bar alone would be on an element with no
+  focus. The wheel draws its dots on a canvas from `ledColor.ts`, reading
+  `--off-dot` for its gray; it is lazy and never in the first load.
+- **WP5.7. Palette favorites are this device's.** No command keeps a
+  palette favorite yet, so the star is kept in `localStorage`
+  (`glowstack.palettes.favorites`); it changes no light and stays live
+  while the link is lost.
 
 - **F5a.1. A command is gated, guarded, then published.** `POST
   /api/ui/v1/do/{command}` takes the command's fields and

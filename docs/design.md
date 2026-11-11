@@ -2038,8 +2038,75 @@ one control, used wherever that kind appears.
   folds away. A sheet slides up. Under reduced motion none of these move:
   the card simply changes or goes.
 
-The color wheel, the angle dial, the bands strip and the palette list are
-built with the screens that first use them.
+### Every kind of setting
+
+A look's settings are drawn from its pattern's schema (the site
+document's `patterns[].settings` and `common_settings`): one control per
+kind, in one column, the look's own settings under its name, a part's
+under the part's name ("Gradient", "Act 1 · Dusk"), and the ones every
+look has under "Every look". The setting names are the design's words
+(`ui/src/kit/labels.ts`: "Fades in over", "Sparkles", "White LED"),
+else the setting's own name made readable.
+
+| Kind | Control |
+|---|---|
+| `color` | A row with the color's dot and name, opening **Color** |
+| `colors`, a `list` of `{color, width}` | A row with the colors' strip, opening **Bands** (a list of colors is the same screen with no widths) |
+| any other `list` | A row opening the list's parts, each with its own settings, with Remove and "Add one more" |
+| `palette` | A row with the palette's strip and name, opening the palette list |
+| `mapping` | "Travel": a row opening the site's travels |
+| `blend` and `opacity` | One row, **See-through**, opening the See-through list (a part of a pattern has its own) |
+| `brightness` | The brightness strip |
+| `length` | A slider and all three units |
+| `speed` | The signed slider, "Backward", "Stopped", "Forward" |
+| `duration`, `rate`, `density`, `fraction`, `number`, `int` | A slider with the unit in words ("2 seconds", "6 per meter, each second", "15%") |
+| `angle` | The dial, with what 0° points at |
+| `bool` | A switch with the word beside it |
+| `enum` | Segments up to four; more than four is a row opening the list |
+| `seed` | The number and Shuffle |
+
+A row that opens a list, a color or the bands opens it as a screen of its
+own (`look/{id}/setting?name=…`), titled with the setting's name and
+closed with the down arrow, so a list never scrolls inside a screen that
+scrolls. A value this screen cannot read is said as it is, with "Use the
+look's own", which removes the look's own value.
+
+- **Color** is the color in words with its W, the swatches (Red, Orange,
+  Yellow, Green, Blue, Purple, Warm white), the wheel, and **Warm white**,
+  an amount of the white LED, as its own strip. The wheel is made of dots:
+  around is the hue, from red at the top going clockwise; toward the
+  middle is paler; it has no brightness. It is one stop for the keyboard:
+  left and right go around, up goes out and down goes in. Choosing a
+  swatch keeps the warm white; Warm white is the white LED alone. 0% warm
+  white leaves the white LED to the look's White LED setting.
+- **Naming a color.** A color matching a swatch's red, green and blue is
+  called by the swatch ("Red"). Otherwise: no light is "Dark"; equal
+  red, green and blue is "White" ("Gray" when dim); else the hue's name
+  (red, orange, amber, yellow, lime, green, teal, cyan, sky blue, blue,
+  purple, magenta, pink), then how strong it is: 80% and over is the name
+  alone, 45% to 80% is "Orange, a little pale", 12% to 45% "Pale orange",
+  under 12% "White"; a color under 35% of full value is "Dark …". The
+  white LED is said after: "Red + 10% warm white"; the white LED alone is
+  "Warm white", or "60% warm white". The wheel is spoken by the same name.
+- **Bands.** One repeat as a strip, its length in all three units, pinned
+  while the rows scroll. Only the chosen band has its two handles; a
+  handle moves the edge between two bands (one grows, its neighbor
+  shrinks, never below one light), and is a slider for the keyboard. The
+  rows below do everything by pressing: the stepper (this band only, so
+  the repeat changes), Change color, Move left and Move right (they wrap),
+  Remove (not the last band) and "Add a band" (after the open one, like
+  it; else after the last, 6 lights, in its color; 12 is the most).
+- **The palette list** puts favorites first, the chosen one filled. The
+  star beside each row is this device's.
+- **The dial** turns to a finger on it; the arrows step one degree;
+  tapping the number types it.
+- **See-through** is the five rows (Off, Mixes with it, Adds its light,
+  Keeps the brighter, Tints it) and, for all but Off, the slider "This
+  look", 5% to 100%. Off writes `replace` at full strength; Mixes with it
+  from Off sets 50%; the other three keep 100%; changing among the four
+  keeps the amount. The row chosen is the person's while the list is open.
+- **More settings** edits a look that is on: changes go to the house as
+  they are made, and the whole visit is one step for Undo.
 
 ### Lost connection
 
