@@ -68,3 +68,45 @@ func TestAFailureAtEveryBoundaryAfterTheCommit(t *testing.T) {
 		}
 	}
 }
+
+// R10. A changes an existing look in group G and takes it off; the API's
+// undo puts it back as A changed it. The presence inverse is already
+// done; A's change of color is still A's to take back, and undo takes it
+// back, consuming the step only then. With B's change of another value
+// after the restore, B's value stays; with B's change of the color, undo
+// asks, and confirmed takes A's change back.
+func TestUndoAfterTheAPIPutALookBack(t *testing.T) {
+	for _, then := range []string{"", "B brightness", "B color"} {
+		r := newRig(t, rigOptions{})
+		id := r.push("porch", "#ff0000")
+		a, b := r.screen("A"), r.screen("B")
+		inG := func(name string, fields map[string]any) {
+			req := a.req("")
+			req.Group = "G"
+			r.send(name, req, fields).must(t)
+		}
+		inG("look.change", map[string]any{"look": id, "settings": map[string]any{"color": "#00ff00"}})
+		var mark struct{ ID string }
+		r.do("PUT", r.url+"/api/v1/undo", nil, &mark)
+		inG("look.take_off", map[string]any{"look": id})
+		r.do("POST", r.url+"/api/v1/undo", map[string]any{"id": mark.ID}, nil)
+		switch then {
+		case "B brightness":
+			b.do("look.change", "", map[string]any{"look": id, "settings": map[string]any{"brightness": 0.8}}).must(t)
+		case "B color":
+			b.do("look.change", "", map[string]any{"look": id, "settings": map[string]any{"color": "#0000ff"}}).must(t)
+			a.do("undo", "", nil).refused(t, "needs_confirm")
+			if r.layer(id).Params["color"] != "#0000ff" {
+				t.Fatal("a refused undo changed B's color")
+			}
+		}
+		req := a.req("")
+		req.Confirm = then == "B color"
+		u := r.send("undo", req, nil).must(t)
+		p := r.layer(id).Params
+		if p["color"] != "#ff0000" || (then == "B brightness" && p["brightness"] != 0.8) || len(u.IDs) != 1 {
+			t.Errorf("then %q: %v, reply %+v", then, p, u)
+		}
+		a.do("undo", "", nil).refused(t, "nothing_to_undo")
+	}
+}
