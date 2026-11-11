@@ -18,7 +18,7 @@
 //     only its generation's.
 //
 // This proves the rule's transitions, not pixels: that only these calls
-// touch the screen is ui/tools/loads-rule.test.ts's, and the browser
+// touch the screen is ui/tools/house-rule.ts's, and the browser
 // tests in ui/e2e/house.test.mjs check what is drawn.
 
 import test from 'node:test';

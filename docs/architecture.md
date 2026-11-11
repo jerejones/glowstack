@@ -1468,12 +1468,31 @@ Numbered by slice, so slices built side by side never collide.
     positions, answered from a later generation), in every order, with
     generations rising or reset to 0 across new boots, with and without
     a cancel: 882 and 41,160 orders. It proves the rule's transitions,
-    not pixels. `ui/tools/loads-rule.test.ts` checks in the source that
-    only `commit` attaches a site to the scene, only the loads' show
-    callback sets what is shown, the stage never calls `setSite`, and
-    every frame drawn is first checked with `accepts`. The browser tests
-    check the pixels, including a real parse held past a newer load's
-    start (the served renderer gated after `parseAsync`).
+    not pixels. `ui/tools/house-rule.ts` checks a constrained structure
+    in the source (named functions and the identifiers they use, with
+    comments and strings blanked; an alias by computed name or `eval`
+    is outside it): `commit` is referred to only by `setSite`; the
+    scene's model is touched only by `commit`, `clearModel` and
+    `dispose`, and the site's state assigned only in `commit`; nothing
+    reachable from `prepare`, through local calls, refers to `commit`,
+    the model or that state; `apply`, the one writer of frame colors,
+    first asks the frame's check, and every call passes one; in the
+    stage, the view is set only in the loads' show callback, `commit`
+    and `release` are called only in the loads' renderer, `setSite`
+    never, and frames reach the renderer only through `drawFrame`,
+    which returns unless `accepts` and hands over its check. Its test
+    applies review 5's patch (a commit from `prepare`) and eleven others
+    of the same kinds, and each is caught. The browser tests check the
+    pixels, including a real parse held past a newer load's start (the
+    served renderer gated after `parseAsync`) and a frame held back
+    under reduced motion past a newer load's start.
+  - *Deferred work.* A frame carries the check it was accepted under (the
+    view it was accepted for is still the one shown), asked when the
+    frame is drawn, a frame held back under reduced motion included;
+    `commit` drops a held frame. The other deferred work carries no
+    picture of its own: an animation frame draws what is committed when
+    it runs, a resize or a restored context fits and draws the current
+    site, and the page shown again only asks for frames again.
 
   The site cache hands an in-flight request only to a caller asking for
   its own generation and boot, and asks for the site at its generation

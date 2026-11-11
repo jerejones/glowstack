@@ -22,9 +22,10 @@
 // and an older load's is released, never shown. While a newer load is on
 // its way, the picture already on screen stays, but no frames are drawn
 // into it until the newest load is in (they may be another generation's,
-// or another server's). ui/tools/loads-rule.test.ts fails if anything
-// else attaches a site, or changes what is shown. Pure, so node --test
-// runs it (loads.test.ts) over every order of outcomes.
+// or another server's), and a frame queued earlier is dropped when it
+// comes to be drawn (the stage's drawFrame). ui/tools/house-rule.ts checks
+// that structure in the source. Pure, so node --test runs it
+// (loads.test.ts) over every order of outcomes.
 
 /** The generation and server boot a load was asked for, and its number. */
 export interface Token {
