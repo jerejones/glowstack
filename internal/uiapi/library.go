@@ -1,0 +1,557 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package uiapi
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+
+	"github.com/jerejones/glowstack/internal/app"
+	"github.com/jerejones/glowstack/internal/config"
+	"github.com/jerejones/glowstack/internal/journal"
+	"github.com/jerejones/glowstack/internal/names"
+	"github.com/jerejones/glowstack/internal/stack"
+)
+
+// The library's commands (plan 3.2, the library family; decision F5c.1 in
+// docs/architecture.md): looks.save, rename, duplicate, delete, favorite
+// and restore. Each one is a change to one look's entry in the data
+// folder's presets.saved.yaml (app.SetSavedLook), so each one's inverse
+// is the entry as it was, which undo puts back. The config files are
+// never written (decision O4): changing a look from them saves the app's
+// version in its place ("Changed here", LibraryLook.Shadows), with the
+// original's hash kept beside it in libraryFile, so the library can say
+// when the original changed underneath. A look from the config files has
+// no delete; "Changed here" has looks.restore instead. Nothing here
+// changes the lights: a look on the house that shows a look saved over,
+// deleted or restored keeps showing it as it was (app.FreezePreset).
+//
+// These commands write a file and reload the config, so they run outside
+// the house transaction (a reload takes the stack's lock); the command
+// lock still holds them in line with every other command.
+
+// libraryFile is the data folder's file of what the app keeps about its
+// library beyond presets.saved.yaml, which the old program reads and
+// whose schema stays as it is.
+const libraryFile = "library.json"
+
+// library is libraryFile: for each config look changed here, the hash of
+// its original as it was when first changed.
+type library struct {
+	mu        sync.Mutex
+	Schema    int               `json:"schema"`
+	Originals map[string]string `json:"originals"`
+}
+
+// loadLibrary reads libraryFile; a missing or unreadable one is empty (it
+// says only whether an original changed).
+func (u *ui) loadLibrary() {
+	u.lib = &library{Schema: 1, Originals: map[string]string{}}
+	b, err := u.app.Store.Read(libraryFile)
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			u.log.Warn("reading "+libraryFile, "err", err)
+		}
+		return
+	}
+	if err := json.Unmarshal(b, u.lib); err != nil {
+		u.log.Warn(libraryFile+" doesn't read; what it said about changed originals is forgotten", "err", err)
+	}
+	if u.lib.Originals == nil {
+		u.lib.Originals = map[string]string{}
+	}
+}
+
+// original is the hash kept for id ("" for none).
+func (l *library) original(id string) string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.Originals[id]
+}
+
+// withOriginal is libraryFile's content with id's hash set (forgotten,
+// with ""), to be written with the change it goes with.
+func (u *ui) withOriginal(id, hash string) []byte {
+	l := u.lib
+	l.mu.Lock()
+	next := maps.Clone(l.Originals)
+	l.mu.Unlock()
+	if hash == "" {
+		delete(next, id)
+	} else {
+		next[id] = hash
+	}
+	b, _ := json.MarshalIndent(struct {
+		Schema    int               `json:"schema"`
+		Originals map[string]string `json:"originals"`
+	}{1, next}, "", "  ")
+	return append(b, '\n')
+}
+
+// setOriginal keeps (or with "", forgets) id's hash, once the change it
+// goes with is made (its file is written with it).
+func (u *ui) setOriginal(id, hash string) {
+	l := u.lib
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if hash == "" {
+		delete(l.Originals, id)
+	} else {
+		l.Originals[id] = hash
+	}
+}
+
+// presetHash names a look's definition: its name, pattern and settings.
+func presetHash(p config.Preset) string {
+	b, _ := json.Marshal(struct {
+		N, E string
+		P    map[string]any
+	}{p.Name, p.Effect, p.Params})
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// configOriginal is the look id as the config files have it.
+func configOriginal(cfg *config.Config, id string) (config.Preset, bool) {
+	for _, p := range cfg.Presets {
+		if p.ID == id && !p.Saved {
+			return p, true
+		}
+	}
+	return config.Preset{}, false
+}
+
+// libState is one look's entry in the library as a command finds or
+// leaves it: its saved version and pin, and its original's hash.
+type libState struct {
+	saved  *config.Preset
+	pinned bool
+	orig   string
+}
+
+func (s libState) same(o libState) bool {
+	if (s.saved == nil) != (o.saved == nil) || s.pinned != o.pinned {
+		return false
+	}
+	return s.saved == nil || presetHash(*s.saved) == presetHash(*o.saved)
+}
+
+// libItem is a library change a step made: the look's entry before and
+// after.
+type libItem struct {
+	id            string
+	before, after libState
+}
+
+// libNow is the look id's entry now.
+func (u *ui) libNow(id string) (libState, error) {
+	s, err := u.app.SavedLookOf(id)
+	if err != nil {
+		return libState{}, err
+	}
+	return libState{saved: s.Preset, pinned: s.Pinned, orig: u.lib.original(id)}, nil
+}
+
+// errNoData refuses a library command on a server with no data folder.
+var errNoData = ErrorDetail{Code: "no_data", Text: "Glowstack was started without a data folder, so looks can't be kept.",
+	Fix: "Start it with --data."}
+
+// libSet makes the look's entry s, at the deadline or not at all, and
+// records its inverse. The looks on the house are left as they are: each
+// owns the look it was given (decision 17).
+func (x *run) libSet(id string, before, s libState, what journal.What, text string) *ErrorDetail {
+	if err := x.u.libChange(x, id, s, what, text); err != nil {
+		if errors.Is(err, errTooLate) {
+			return &errLateAtChange
+		}
+		if errors.Is(err, app.ErrNoDataDir) {
+			return &errNoData
+		}
+		return &ErrorDetail{Code: "bad_request", Text: "That look can't be kept: " + err.Error() + "."}
+	}
+	x.undo = append(x.undo, undoItem{lib: &libItem{id: id, before: before, after: s}})
+	return nil
+}
+
+// libChange makes the look id's entry s, with libraryFile written with
+// it, at the command's deadline or not at all (app.SetSavedLook). What
+// it tells the listeners is left to the command (x.told), which runs it
+// once the command is recorded as done.
+func (u *ui) libChange(x *run, id string, s libState, what journal.What, text string) error {
+	// A hash kept goes in before the saved file changes, so it is there
+	// whenever the saved entry is; one forgotten goes only after.
+	meta := map[string][]byte{libraryFile: u.withOriginal(id, s.orig)}
+	change := app.LibraryChange{ID: id, Look: app.SavedLook{Preset: s.saved, Pinned: s.pinned}, What: what, Text: text, Guard: x.guard}
+	if s.orig != "" {
+		change.Before = meta
+	} else {
+		change.After = meta
+	}
+	told, err := u.app.SetSavedLook(x.by, change)
+	if err == nil {
+		u.setOriginal(id, s.orig)
+		x.told = told
+	}
+	return err
+}
+
+// libLook is the look id in the library now, and its entry: false when
+// there is no such look.
+func (x *run) libLook(id string) (config.Preset, libState, *ErrorDetail) {
+	p, ok := x.u.app.Current().Config.Preset(id)
+	if !ok {
+		return config.Preset{}, libState{}, &ErrorDetail{Code: "not_found", Text: "There is no look " + id + " in the library."}
+	}
+	st, err := x.u.libNow(id)
+	if errors.Is(err, app.ErrNoDataDir) {
+		return config.Preset{}, libState{}, &errNoData
+	}
+	if err != nil {
+		return config.Preset{}, libState{}, &ErrorDetail{Code: "bad_request", Text: err.Error()}
+	}
+	return *p, st, nil
+}
+
+// changedHere is st with p as the saved version, keeping the original's
+// hash the first time a config look is changed here.
+func (x *run) changedHere(id string, st libState, p config.Preset) libState {
+	out := st
+	p.ID, p.Saved = id, false
+	out.saved = &p
+	if orig, ok := configOriginal(x.u.app.Current().Config, id); ok && st.saved == nil {
+		out.orig = presetHash(orig)
+	}
+	return out
+}
+
+// kept are the looks on the house that show the saved look id: a change
+// to it leaves them as they were.
+func (u *ui) kept(id string) []LookRef {
+	var out []LookRef
+	for _, l := range u.app.Stack.List() {
+		if l.Preset == id {
+			out = append(out, LookRef{ID: l.ID, Name: u.app.LookName(l), Place: u.app.PlaceName(l)})
+		}
+	}
+	return out
+}
+
+// keptText says that the looks on the house keep the old version.
+func keptText(kept []LookRef) string {
+	if len(kept) == 0 {
+		return ""
+	}
+	var on []string
+	for _, k := range kept {
+		on = append(on, k.Place)
+	}
+	return ". It stays as it was on " + joinAnd(uniq(on)) + " until it is put on again"
+}
+
+// looksSave is looks.save.
+func looksSave(x *run, a any) (CommandReply, *ErrorDetail) {
+	c := a.(*LooksSave)
+	u := x.u
+	var from stack.Layer
+	switch {
+	case (c.Item == "") == (c.Look == ""):
+		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "Save a look of this screen's try-on (item) or one on the house (look)."}
+	case c.Item != "":
+		t := x.s.try.Load()
+		if !t.has() {
+			return CommandReply{}, &errNoTryOn
+		}
+		st := t.load()
+		i := st.find(c.Item)
+		if i < 0 {
+			return CommandReply{}, &errNoItem
+		}
+		from = st.items[i].layer
+	default:
+		l, ok := u.app.Stack.Get(c.Look)
+		if !ok {
+			return CommandReply{}, &errGone
+		}
+		from = l
+	}
+	effect, params, err := u.app.Current().Engine.Expand(&from)
+	if err != nil {
+		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "That look can't be kept: " + err.Error() + "."}
+	}
+	name := strings.TrimSpace(c.Name)
+	id := c.Replace
+	var st libState
+	var kept []LookRef
+	if id != "" {
+		p, s, bad := x.libLook(id)
+		if bad != nil {
+			return CommandReply{}, bad
+		}
+		st = s
+		if name == "" {
+			name = p.Name
+		}
+		kept = u.kept(id)
+	} else {
+		if name == "" {
+			return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "A new look needs a name."}
+		}
+		if len([]rune(name)) > maxLookName {
+			return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: fmt.Sprintf("A look's name is at most %d characters.", maxLookName)}
+		}
+		id = u.newLookID(name)
+		var bad *ErrorDetail
+		if _, st, bad = x.libLookOrNone(id); bad != nil {
+			return CommandReply{}, bad
+		}
+	}
+	next := x.changedHere(id, st, config.Preset{Name: name, Effect: effect, Params: params})
+	text := fmt.Sprintf("%s saved %s", x.by.Name(), name)
+	if bad := x.libSet(id, st, next, journal.SaveLook, text); bad != nil {
+		return CommandReply{}, bad
+	}
+	return CommandReply{IDs: []string{id}, Look: id, Kept: kept, Text: text + keptText(kept)}, nil
+}
+
+// libLookOrNone is libLook for an id that may not be in the library yet.
+func (x *run) libLookOrNone(id string) (config.Preset, libState, *ErrorDetail) {
+	if _, ok := x.u.app.Current().Config.Preset(id); ok {
+		return x.libLook(id)
+	}
+	st, err := x.u.libNow(id)
+	if errors.Is(err, app.ErrNoDataDir) {
+		return config.Preset{}, libState{}, &errNoData
+	}
+	return config.Preset{}, st, nil
+}
+
+// maxLookName is the longest name a look is given here.
+const maxLookName = 60
+
+var idWord = regexp.MustCompile(`[^a-z0-9]+`)
+
+// newLookID is an id made from name that no look has.
+func (u *ui) newLookID(name string) string {
+	base := strings.Trim(idWord.ReplaceAllString(strings.ToLower(name), "-"), "-")
+	if base == "" {
+		base = "look"
+	}
+	if len(base) > 40 {
+		base = strings.Trim(base[:40], "-")
+	}
+	cfg := u.app.Current().Config
+	id := base
+	for n := 2; ; n++ {
+		if _, taken := cfg.Preset(id); !taken {
+			return id
+		}
+		id = base + "-" + strconv.Itoa(n)
+	}
+}
+
+// looksRename is looks.rename. A look on the house that shows it is then
+// named so too: nothing it shows changes.
+func looksRename(x *run, a any) (CommandReply, *ErrorDetail) {
+	c := a.(*LooksRename)
+	name := strings.TrimSpace(c.Name)
+	if name == "" || len([]rune(name)) > maxLookName {
+		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: fmt.Sprintf("A look's name is 1 to %d characters.", maxLookName)}
+	}
+	p, st, bad := x.libLook(c.Look)
+	if bad != nil {
+		return CommandReply{}, bad
+	}
+	old := cmpOr(p.Name, names.Humanize(p.ID))
+	p.Name = name
+	text := fmt.Sprintf("%s renamed %s %s", x.by.Name(), old, name)
+	if bad := x.libSet(c.Look, st, x.changedHere(c.Look, st, p), journal.SaveLook, text); bad != nil {
+		return CommandReply{}, bad
+	}
+	return CommandReply{IDs: []string{c.Look}, Look: c.Look, Text: text}, nil
+}
+
+// looksDuplicate is looks.duplicate.
+func looksDuplicate(x *run, a any) (CommandReply, *ErrorDetail) {
+	c := a.(*LooksDuplicate)
+	p, _, bad := x.libLook(c.Look)
+	if bad != nil {
+		return CommandReply{}, bad
+	}
+	name := strings.TrimSpace(c.Name)
+	if name == "" {
+		name = cmpOr(p.Name, names.Humanize(p.ID)) + " copy"
+	}
+	if len([]rune(name)) > maxLookName {
+		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: fmt.Sprintf("A look's name is at most %d characters.", maxLookName)}
+	}
+	id := x.u.newLookID(name)
+	_, st, bad := x.libLookOrNone(id)
+	if bad != nil {
+		return CommandReply{}, bad
+	}
+	dup := config.Preset{ID: id, Name: name, Effect: p.Effect, Params: p.Params}
+	next := st
+	next.saved = &dup
+	text := fmt.Sprintf("%s made %s, a copy of %s", x.by.Name(), name, cmpOr(p.Name, names.Humanize(p.ID)))
+	if bad := x.libSet(id, st, next, journal.SaveLook, text); bad != nil {
+		return CommandReply{}, bad
+	}
+	return CommandReply{IDs: []string{id}, Look: id, Text: text}, nil
+}
+
+// looksDelete is looks.delete: a saved look. One from the config files
+// can't be deleted here; one changed here can be restored instead.
+// Deleting a look doesn't take it off the house.
+func looksDelete(x *run, a any) (CommandReply, *ErrorDetail) {
+	c := a.(*LookID)
+	p, st, bad := x.libLook(c.Look)
+	if bad != nil {
+		return CommandReply{}, bad
+	}
+	name := cmpOr(p.Name, names.Humanize(p.ID))
+	if _, fromConfig := configOriginal(x.u.app.Current().Config, c.Look); fromConfig {
+		if st.saved != nil {
+			return CommandReply{}, &ErrorDetail{Code: "config_look", Text: name + " comes from the config files, so it can't be deleted here.",
+				Fix: "Restore the original to undo the changes made here."}
+		}
+		return CommandReply{}, &ErrorDetail{Code: "config_look", Text: name + " comes from the config files, so it can't be deleted here."}
+	}
+	kept := x.u.kept(c.Look)
+	text := fmt.Sprintf("%s deleted %s", x.by.Name(), name)
+	if bad := x.libSet(c.Look, st, libState{}, journal.DeleteLook, text); bad != nil {
+		return CommandReply{}, bad
+	}
+	return CommandReply{IDs: []string{c.Look}, Look: c.Look, Kept: kept, Text: text + keptText(kept)}, nil
+}
+
+// looksFavorite is looks.favorite.
+func looksFavorite(x *run, a any) (CommandReply, *ErrorDetail) {
+	c := a.(*LooksFavorite)
+	p, st, bad := x.libLook(c.Look)
+	if bad != nil {
+		return CommandReply{}, bad
+	}
+	name := cmpOr(p.Name, names.Humanize(p.ID))
+	if st.pinned == c.Favorite {
+		return CommandReply{IDs: []string{c.Look}, Look: c.Look, Text: name + " was already so"}, nil
+	}
+	next := st
+	next.pinned = c.Favorite
+	what, text := journal.PinLook, fmt.Sprintf("%s made %s a favorite", x.by.Name(), name)
+	if !c.Favorite {
+		what, text = journal.UnpinLook, fmt.Sprintf("%s took %s out of the favorites", x.by.Name(), name)
+	}
+	if bad := x.libSet(c.Look, st, next, what, text); bad != nil {
+		return CommandReply{}, bad
+	}
+	return CommandReply{IDs: []string{c.Look}, Look: c.Look, Text: text}, nil
+}
+
+// looksRestore is looks.restore: a config look changed here gets its
+// original back. Looks on the house keep showing it as it was.
+func looksRestore(x *run, a any) (CommandReply, *ErrorDetail) {
+	c := a.(*LookID)
+	p, st, bad := x.libLook(c.Look)
+	if bad != nil {
+		return CommandReply{}, bad
+	}
+	orig, fromConfig := configOriginal(x.u.app.Current().Config, c.Look)
+	if !fromConfig || st.saved == nil {
+		return CommandReply{}, &ErrorDetail{Code: "not_changed", Text: cmpOr(p.Name, names.Humanize(p.ID)) + " hasn't been changed here, so there is no original to restore."}
+	}
+	kept := x.u.kept(c.Look)
+	text := fmt.Sprintf("%s restored the original %s", x.by.Name(), cmpOr(orig.Name, names.Humanize(orig.ID)))
+	if bad := x.libSet(c.Look, st, libState{pinned: st.pinned}, journal.SaveLook, text); bad != nil {
+		return CommandReply{}, bad
+	}
+	return CommandReply{IDs: []string{c.Look}, Look: c.Look, Kept: kept, Text: text + keptText(kept)}, nil
+}
+
+// libraryUndo takes back a step of library changes: each look's entry put
+// back as it was, newest first. When someone else changed one since, it
+// asks first (needs_confirm), as undo does on the house. Looks on the
+// house keep showing what they show.
+func libraryUndo(x *run, a any) (CommandReply, *ErrorDetail) {
+	x.noUndo = true
+	step := x.s.lastStep()
+	// The step the screen showed, as undo on the house judges it
+	// (decision 19).
+	switch want := a.(*Undo).Step; {
+	case want == "":
+		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "Undo must say which step it means (step: the undo_step this screen was showing)."}
+	case step.id != want:
+		return CommandReply{}, &ErrorDetail{Code: "changed", Text: "What Undo would take back changed before your press arrived, so nothing was undone.",
+			Fix: "Check what Undo says now."}
+	}
+	text := x.u.stepText(step)
+	var conflicts []string
+	for _, it := range step.items {
+		now, err := x.u.libNow(it.lib.id)
+		if err != nil {
+			return CommandReply{}, &errNoData
+		}
+		if !now.same(it.lib.after) && !now.same(it.lib.before) {
+			conflicts = append(conflicts, libName(it.lib)+" was changed since")
+		}
+	}
+	if len(conflicts) > 0 && !x.confirm {
+		return CommandReply{}, &ErrorDetail{Code: "needs_confirm", Text: joinAnd(uniq(conflicts)) + ". Undo puts it back as it was before your change.",
+			Fix: text + " anyway?"}
+	}
+	// A library step is one command's one entry (libSet), so undoing it is
+	// one change, made whole or not at all.
+	it := step.items[0].lib
+	if err := x.u.libChange(x, it.id, it.before, journal.SaveLook, x.by.Name()+" undid: "+lowerFirst(x.u.itemText(step.items[0]))); err != nil {
+		if errors.Is(err, errTooLate) {
+			return CommandReply{}, &errLateAtChange
+		}
+		return CommandReply{}, &ErrorDetail{Code: "cannot_undo", Text: "That can't be taken back (" + err.Error() + "), so nothing changed."}
+	}
+	ids := []string{it.id}
+	// The newest step is the one undone.
+	x.after = func(st []*undoStep) []*undoStep { return st[:len(st)-1] }
+	return CommandReply{IDs: ids, Text: x.by.Name() + " undid: " + lowerFirst(text)}, nil
+}
+
+// libName is the look a library change is about, by name.
+func libName(it *libItem) string {
+	for _, s := range []libState{it.after, it.before} {
+		if s.saved != nil && s.saved.Name != "" {
+			return s.saved.Name
+		}
+	}
+	return names.Humanize(it.id)
+}
+
+// libText says what undoing a library change does.
+func libText(it *libItem) string {
+	name := libName(it)
+	switch {
+	case it.before.saved == nil && it.after.saved != nil && it.before.orig == "" && it.after.orig == "":
+		return "Take " + name + " out of the looks"
+	case it.before.saved != nil && it.after.saved == nil && it.after.orig == "" && it.before.orig == "":
+		return "Bring " + name + " back to the looks"
+	case it.before.pinned != it.after.pinned && it.before.saved == it.after.saved:
+		if it.before.pinned {
+			return "Make " + name + " a favorite again"
+		}
+		return "Take " + name + " out of the favorites"
+	case it.before.saved == nil:
+		return "Put the original " + name + " back"
+	}
+	if it.after.saved != nil && it.before.saved.Name != it.after.saved.Name {
+		return "Name " + it.after.saved.Name + " " + it.before.saved.Name + " again"
+	}
+	return "Put " + name + " back as it was"
+}

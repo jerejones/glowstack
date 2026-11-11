@@ -41,6 +41,8 @@ type undoStep struct {
 	id    string // stable while the step lives, never reused within a boot (decision 19)
 	group string
 	items []undoItem
+	// library is set on a step of library changes (lib items only).
+	library bool
 }
 
 // undoItem is one thing a step changed: a look, or a dimmer (dimmer set).
@@ -61,6 +63,8 @@ type undoItem struct {
 	after *stack.Layer
 
 	dimmer *dimmerItem
+	// lib is a change to the library (library.go).
+	lib *libItem
 
 	// mark is the item's footprint and whether anyone else has changed
 	// it since (marks.go); shared by copies of the step.
@@ -83,6 +87,9 @@ func (i undoItem) key() string {
 	if i.dimmer != nil {
 		return "dimmer/" + i.dimmer.zone
 	}
+	if i.lib != nil {
+		return "library/" + i.lib.id
+	}
 	return "look/" + i.look
 }
 
@@ -94,6 +101,13 @@ func (i undoItem) key() string {
 type absent struct{}
 
 type placeValue struct{ targets, except []string }
+
+// lookValue is which look a layer shows: its pattern, or the saved look
+// and the version of it the layer owns (stack.Layer.Base).
+type lookValue struct {
+	effect, preset string
+	base           *stack.Base
+}
 
 type lifeValue struct {
 	For   time.Duration
@@ -130,7 +144,7 @@ func value(l stack.Layer, key string) any {
 	case "owner":
 		return l.Owner
 	case "look":
-		return [2]string{l.Effect, l.Preset}
+		return lookValue{l.Effect, l.Preset, l.Base}
 	case "name":
 		return l.Name
 	case "place":
@@ -155,8 +169,8 @@ func value(l stack.Layer, key string) any {
 func setValue(l *stack.Layer, key string, v any) {
 	switch key {
 	case "look":
-		lk := v.([2]string)
-		l.Effect, l.Preset = lk[0], lk[1]
+		lk := v.(lookValue)
+		l.Effect, l.Preset, l.Base = lk.effect, lk.preset, lk.base
 	case "name":
 		l.Name = v.(string)
 	case "place":
@@ -193,40 +207,54 @@ func (x *run) tookOff(was stack.Was) undoItem { return undoItem{look: was.Layer.
 // putOn is the undo item for a look put on.
 func putOn(l stack.Layer) undoItem { return undoItem{look: l.ID, putOn: true, after: &l} }
 
-// merge adds a later change of the same group to the item: what it was
-// before the group stays, and what it is now follows. Whether anyone else
-// changed it in between is the mark's to know, not merge's.
+// merge adds a later change of the same group to the item. A group keeps
+// the earliest "before" of each thing it touches, and nothing a later
+// command does removes it (review 12, R17):
+//
+//   - the look's presence: put on by the group stays put on; taken off by
+//     the group keeps its first take-off's snapshot and order key, however
+//     often it is put back (by someone else) and taken off again;
+//   - each value: its before is the one from the group's first change of
+//     it, or, for a value first set after the group took the look off,
+//     the value in that take-off's snapshot (how it was before the group);
+//   - a dimmer: its level before the group's first change.
+//
+// Only what the group has done since (after) follows the later command.
+// Whether anyone else changed the thing in between is the mark's to know.
 func (i *undoItem) merge(later undoItem) {
 	if i.dimmer != nil {
 		i.dimmer.after = later.dimmer.after
 		return
 	}
-	switch {
-	case later.off != nil:
-		i.off, i.after = later.off, nil
-		return
-	case later.putOn:
-		// Put on again within the group: what is on now is a change from
-		// how the group found the look.
-		if i.off != nil && !i.putOn {
-			was := i.restored(i.off.Layer)
-			*i = undoItem{look: i.look, after: later.after, fields: edited(was, *later.after).fields, mark: i.mark}
-		} else {
-			i.after, i.off = later.after, nil
+	if later.off != nil {
+		if i.off == nil {
+			i.off = later.off
 		}
+		i.after = nil
 		return
 	}
-	// A change: the look is on, so it is on again if the group took it
-	// off (someone else put it back; that marked the item).
-	i.off, i.after = nil, later.after
+	i.after = later.after
 	if i.fields == nil {
 		i.fields = map[string]fieldChange{}
 	}
 	for k, c := range later.fields {
-		if old, ok := i.fields[k]; ok {
+		switch old, ok := i.fields[k]; {
+		case ok:
 			c.before = old.before
+		case i.off != nil:
+			c.before = value(i.off.Layer, k)
 		}
 		i.fields[k] = c
+	}
+	if later.putOn && i.off != nil && !i.putOn {
+		// Put on again by the group (never yet: no command puts an id on
+		// again): what differs from how it was before is a change.
+		was := i.restored(i.off.Layer)
+		for _, k := range fieldKeys(was, *later.after) {
+			if _, ok := i.fields[k]; !ok {
+				i.fields[k] = fieldChange{before: value(was, k), after: value(*later.after, k)}
+			}
+		}
 	}
 }
 
@@ -279,7 +307,7 @@ func (u *ui) addStep(owner journal.By, s *session, steps []*undoStep, group stri
 			return steps
 		}
 	}
-	step := &undoStep{id: strconv.FormatUint(u.stepIDs.Add(1), 10), group: group, items: items}
+	step := &undoStep{id: strconv.FormatUint(u.stepIDs.Add(1), 10), group: group, items: items, library: items[0].lib != nil}
 	for n := range items {
 		m.mark(owner, s, &items[n])
 	}
@@ -296,7 +324,7 @@ func (u *ui) addStep(owner journal.By, s *session, steps []*undoStep, group stri
 func cloneSteps(steps []*undoStep) []*undoStep {
 	out := make([]*undoStep, len(steps))
 	for i, st := range steps {
-		c := &undoStep{id: st.id, group: st.group, items: slices.Clone(st.items)}
+		c := &undoStep{id: st.id, group: st.group, items: slices.Clone(st.items), library: st.library}
 		for j := range c.items {
 			it := &c.items[j]
 			it.fields = maps.Clone(it.fields)
@@ -352,6 +380,9 @@ func (u *ui) stepText(step *undoStep) string {
 }
 
 func (u *ui) itemText(it undoItem) string {
+	if it.lib != nil {
+		return libText(it.lib)
+	}
 	if d := it.dimmer; d != nil {
 		return fmt.Sprintf("Set %s back to %s", u.dimmerName(d.zone), percentText(d.before))
 	}

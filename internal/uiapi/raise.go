@@ -64,9 +64,9 @@ func (l liveView) LastLit(zone string) (float64, bool) { return l.a.LastLit(zone
 func (l liveView) Looks() []stack.Layer                { return l.a.Stack.List() }
 
 // raiseFor is what raising the dimmers at 0% that hide any of lights would
-// do, leaving out the look skip (the one being raised for), on the house
+// do, leaving out the looks skip (the ones being raised for), on the house
 // as hv has it.
-func (u *ui) raiseFor(hv houseView, lights []int32, skip string) raise {
+func (u *ui) raiseFor(hv houseView, lights []int32, skip ...string) raise {
 	v := u.app.Current()
 	master := hv.Level("")
 	// Each zone's lights, for the zones at 0%.
@@ -126,7 +126,7 @@ func (u *ui) raiseFor(hv houseView, lights []int32, skip string) raise {
 		return false
 	}
 	for _, l := range hv.Looks() {
-		if l.ID == skip {
+		if slices.Contains(skip, l.ID) {
 			continue
 		}
 		pix, err := v.Engine.Pixels(&l)
@@ -144,7 +144,8 @@ func (u *ui) raiseFor(hv houseView, lights []int32, skip string) raise {
 func dimmerRaise(x *run, a any) (CommandReply, *ErrorDetail) {
 	c := a.(*DimmerRaise)
 	var lights []int32
-	var what, skip string
+	var what string
+	var skip []string
 	switch {
 	case c.Look != "" && c.TryOn:
 		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "Raise the dimmers for a look or for this screen's try-on, not both."}
@@ -163,22 +164,30 @@ func dimmerRaise(x *run, a any) (CommandReply, *ErrorDetail) {
 		if err != nil {
 			return CommandReply{}, x.refused(err)
 		}
-		lights, what, skip = pix, x.u.app.LookName(l), l.ID
+		lights, what, skip = pix, x.u.app.LookName(l), []string{l.ID}
 	case c.TryOn:
 		if x.s == nil {
 			return CommandReply{}, &ErrorDetail{Code: "needs_session", Text: "A try-on is one screen's own, so raising the dimmers for it needs that screen's session."}
 		}
-		pix, name, ok := x.u.tryOnLights(x.s)
-		if !ok {
-			return CommandReply{}, &ErrorDetail{Code: "no_tryon", Text: "This screen isn't trying anything on."}
+		t := x.s.try.Load()
+		if t == nil {
+			return CommandReply{}, &errNoTryOn // never had one: no version to name
 		}
-		lights, what = pix, name
+		st := x.u.synced(t, t.load(), x.h.Stack.List())
+		if bad := x.expected(st, c.Expect); bad != nil {
+			return CommandReply{}, bad
+		}
+		pix, edits, name, ok := x.u.tryOnLights(st)
+		if !ok {
+			return CommandReply{}, &errNoTryOn
+		}
+		lights, what, skip = pix, name, edits
 	default:
 		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "Say which look to raise the dimmers for, or the try-on."}
 	}
 	// Chosen and raised in the one transaction: a dimmer someone else
 	// moved off 0% a moment ago is not at 0% here, and is left alone.
-	r := x.u.raiseFor(txView{x.h}, lights, skip)
+	r := x.u.raiseFor(txView{x.h}, lights, skip...)
 	if len(r.changes) == 0 {
 		return CommandReply{}, &ErrorDetail{Code: "nothing_to_raise", Text: "No dimmer at 0% is keeping " + what + " dark."}
 	}
@@ -255,23 +264,3 @@ func (u *ui) raiseWords(r raise) (sets, alsoOn string, refs []LookRef) {
 func levelWords(v float64) string {
 	return strconv.FormatFloat(math.Round(v*100*1e6)/1e6, 'f', -1, 64) + "%"
 }
-
-// overlap reports whether two sorted sets of lights share one.
-func overlap(a, b []int32) bool {
-	for i, j := 0, 0; i < len(a) && j < len(b); {
-		switch {
-		case a[i] == b[j]:
-			return true
-		case a[i] < b[j]:
-			i++
-		default:
-			j++
-		}
-	}
-	return false
-}
-
-// tryOnLights is the lights of the session's try-on and its name, and false
-// when it has none. Slice F5b gives a session its try-on; until then no
-// session has one.
-func (u *ui) tryOnLights(*session) ([]int32, string, bool) { return nil, "", false }

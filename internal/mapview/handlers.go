@@ -302,12 +302,14 @@ func (m *Map) inspect(v app.View, p int32, show string) *PixelJSON {
 func (m *Map) showing(id string, preview bool) *ShowingJSON {
 	if pid, ok := strings.CutPrefix(id, previewIDPrefix); preview && ok {
 		l, _ := m.app.Preview.Get(pid)
+		l = m.app.Shown(l)
 		return &ShowingJSON{Layer: pid, Preview: true, Effect: l.Effect, Preset: l.Preset, Target: l.Target, Owner: l.Owner}
 	}
 	if preview {
 		id = strings.TrimPrefix(id, houseIDPrefix)
 	}
 	if l, ok := m.app.Stack.Get(id); ok {
+		l = m.app.Shown(l)
 		return &ShowingJSON{Layer: id, Effect: l.Effect, Preset: l.Preset, Target: l.Target, Owner: l.Owner}
 	}
 	// Fading out: gone from the stack, still on the map.

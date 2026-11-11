@@ -57,6 +57,12 @@ type Engine struct {
 	// OnError is told about layers that fail to resolve at render time
 	// (which validation should have prevented). They're skipped.
 	OnError func(id string, err error)
+
+	// Catalog, if set, is the library as it is now, which a layer that
+	// doesn't own its look yet (one being put on, before the stack gives it
+	// its base) takes its look from. The library changes without a new
+	// engine (a new-UI library command), so this is not cfg's.
+	Catalog func() *config.Config
 }
 
 type cached struct {
@@ -220,7 +226,21 @@ func (e *Engine) Expand(l *stack.Layer) (effect string, params map[string]any, e
 	if l.Preset == "" {
 		return l.Effect, l.Params, nil
 	}
-	p, ok := e.cfg.Preset(l.Preset)
+	// A layer owns the look it was given (stack.Layer.Base): it shows that,
+	// whatever the library holds now.
+	if b := l.Base; b != nil && b.Preset == l.Preset {
+		params = maps.Clone(b.Params)
+		if params == nil {
+			params = map[string]any{}
+		}
+		maps.Copy(params, l.Params)
+		return b.Effect, params, nil
+	}
+	cfg := e.cfg
+	if e.Catalog != nil {
+		cfg = e.Catalog()
+	}
+	p, ok := cfg.Preset(l.Preset)
 	if !ok {
 		return "", nil, fmt.Errorf("no preset %q", l.Preset)
 	}
@@ -323,6 +343,9 @@ func (e *Engine) build(l *stack.Layer, prev *cached, full bool) (*render.Layer, 
 	L := &render.Layer{
 		ID: l.ID, Def: def, Params: values, Common: common, Seed: l.Seed,
 		Created: clock.Seconds(l.Created), Pitch: env.Pitch,
+		// Calibration's own light is outside the dimmers (decision E6.1):
+		// only a calibration session's layers of an internal effect.
+		Ungated: l.Owner == stack.OwnerCalibration && def.Internal,
 	}
 	// Extra mappings and areas (shows): check them always, solve them
 	// when building geometry.

@@ -383,7 +383,7 @@ func (d *Devices) commit(v *view, sv segView, l *stack.Layer, e *edit, on bool, 
 	case on && l != nil:
 		if e.changed {
 			_, err = d.a.Stack.Edit(v.by(), l.ID, func(x *stack.Layer) {
-				x.Effect, x.Preset, x.Params = e.lk.Effect, e.lk.Preset, withFades(e.lk.Params, x.Params)
+				x.Effect, x.Preset, x.Params, x.Base = e.lk.Effect, e.lk.Preset, withFades(e.lk.Params, x.Params), e.lk.Base
 			})
 		}
 	case on:
@@ -391,7 +391,7 @@ func (d *Devices) commit(v *view, sv segView, l *stack.Layer, e *edit, on bool, 
 		if fade >= 0 {
 			params[render.ParamFadeIn] = fadeValue(fade)
 		}
-		_, err = d.a.Stack.Push(v.by(), stack.Layer{Owner: sv.owner, Target: sv.area, Effect: e.lk.Effect, Preset: e.lk.Preset, Params: params})
+		_, err = d.a.Stack.Push(v.by(), stack.Layer{Owner: sv.owner, Target: sv.area, Effect: e.lk.Effect, Preset: e.lk.Preset, Params: params, Base: e.lk.Base})
 	case l != nil:
 		for _, x := range d.a.Stack.ByOwner(sv.owner) {
 			if fade >= 0 {
