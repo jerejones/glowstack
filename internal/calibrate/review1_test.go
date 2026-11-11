@@ -550,4 +550,100 @@ func TestOnlyAChangeOfStateRenewsTheLease(t *testing.T) {
 			}
 		}
 	}
+
+	// A no-op that spans a transition the clock or another writer makes is
+	// not a touch: the transition is the tick's (or the writer's), never
+	// the call's. Each no-op runs while, inside its own deadline check,
+	// the save flash ends, the lease runs out, or anchors.yaml is changed
+	// and reloaded underneath; its expiry stays what the last change set,
+	// and the session goes idle then.
+	noops := []call{
+		{"side 0", func(_ *fixture, op Op) (State, error) { return op.SetSide(0) }},
+		{"nudge by 0", func(_ *fixture, op Op) (State, error) { return op.Nudge(-1, 0) }},
+		{"set the light it is on", func(f *fixture, op Op) (State, error) {
+			st := f.m.State()
+			return op.SetLight(st.Cursors[st.Side].Light)
+		}},
+		{"start", func(_ *fixture, op Op) (State, error) { return op.Start(nil) }},
+		{"aim at the target it has", func(f *fixture, op Op) (State, error) {
+			st := f.m.State()
+			return op.Aim(*st.Target, AimOptions{From: st.Origin})
+		}},
+		{"photo off with none on", func(_ *fixture, op Op) (State, error) { return op.Photo(PhotoOptions{Off: true}) }},
+		{"aim if idle", func(_ *fixture, op Op) (State, error) { return op.Aim(sw, AimOptions{IfIdle: true}) }},
+	}
+	transitions := map[string]func(f *fixture) func() error{
+		// The reviewer's case: a point saved, its flash showing, and the
+		// call's checks cross the flash's end, a millisecond each.
+		"the flash ends": func(f *fixture) func() error {
+			f.m.mu.Lock()
+			until := f.m.flash.until
+			f.m.mu.Unlock()
+			f.clock.Advance(until.Sub(f.clock.Now()) - time.Millisecond)
+			return func() error { f.clock.Advance(time.Millisecond); return nil }
+		},
+		"the lease runs out": func(f *fixture) func() error {
+			f.clock.Advance(f.expiry().Sub(f.clock.Now()) - time.Millisecond)
+			return func() error { f.clock.Advance(time.Millisecond); return nil }
+		},
+		"anchors.yaml changes underneath": func(f *fixture) func() error {
+			f.clock.Advance(time.Minute)
+			once := false
+			return func() error {
+				if !once {
+					once = true
+					b, _ := os.ReadFile(filepath.Join(f.data, config.AnchorsFileName))
+					changed := strings.Replace(string(b), "offset: 186,", "offset: 190,", 1)
+					if _, err := f.app.WriteDataConfig(config.AnchorsFileName, []byte(changed)); err != nil {
+						f.t.Fatal(err)
+					}
+				}
+				return nil
+			}
+		},
+	}
+	// And a reload by another writer just before the call, which marks
+	// the light the session is on as out: the target is resolved again
+	// (its cursor now on a dark light) before the call, and that is not the
+	// call's either.
+	transitions["the light it is on recorded out, by another writer"] = func(f *fixture) func() error {
+		f.clock.Advance(time.Minute)
+		st := f.m.State()
+		c := st.Cursors[st.Side]
+		b, _ := os.ReadFile(filepath.Join(f.data, config.AnchorsFileName))
+		r, _ := findRun(f.app.Current().Layout, c.Run)
+		more := fmt.Sprintf("dead:\n  - { run: %s, offsets: [%d, %d], pixels: %d }\n", c.Run, c.Light-1, c.Light-1, configLights(r))
+		if _, err := f.app.WriteDataConfig(config.AnchorsFileName, append(b, more...)); err != nil {
+			f.t.Fatal(err)
+		}
+		return nil
+	}
+	for name, transition := range transitions {
+		for _, c := range noops {
+			f := newFixture(t, exampleDir+"/data", nil)
+			f.m.SetClock(f.clock.Now)
+			op := f.m.As(screenA)
+			f.ok(op.Start(&eaveMid))
+			f.ok(op.Confirm(ConfirmOptions{})) // the last change: a save, with its flash
+			if f.m.State().Target == nil {
+				t.Fatalf("%s: the walk ended", name)
+			}
+			deadline := f.expiry()
+			check := transition(f)
+			_, err := c.do(f, f.m.As(Call{By: screenB.By, Check: check}))
+			what := fmt.Sprintf("%s, %s (err %v)", name, c.name, err)
+			if got := f.expiry(); !got.Equal(deadline) {
+				t.Errorf("%s: the expiry moved by %v", what, got.Sub(deadline))
+			}
+			if now := f.clock.Now(); now.Before(deadline) {
+				f.clock.Advance(deadline.Sub(now))
+			}
+			if err := f.m.Keep(); err != nil {
+				t.Fatal(err)
+			}
+			if f.m.State().Lighting {
+				t.Errorf("%s: still lighting at the last change's time", what)
+			}
+		}
+	}
 }

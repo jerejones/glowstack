@@ -229,7 +229,7 @@ func (o Op) doFree(fn func() error) (State, error) { return o.run(false, fn) }
 func (o Op) run(guarded bool, fn func() error) (st State, err error) {
 	m := o.m
 	m.mu.Lock()
-	was, print := m.save(), m.fingerprint()
+	was := m.save()
 	m.checked, m.wrote, m.keep = false, false, false
 	defer func() {
 		if p := recover(); p != nil {
@@ -238,7 +238,11 @@ func (o Op) run(guarded bool, fn func() error) (st State, err error) {
 			panic(p)
 		}
 	}()
+	// What happened before this call, by the clock or another writer (a
+	// reload re-resolving the target), is not the call's: the state the
+	// call is judged against is read after it.
 	m.refresh()
+	print := m.fingerprint()
 	m.wide = o.c.legacy
 	if guarded && !o.c.legacy && forbidden(m.target) {
 		err = o.screenAllows(*m.target)
@@ -253,7 +257,11 @@ func (o Op) run(guarded bool, fn func() error) (st State, err error) {
 	if err == nil && !o.c.legacy && forbidden(m.target) {
 		err = o.screenAllows(*m.target)
 	}
-	if err != nil || !m.wrote && !m.keep && m.fingerprint() == print {
+	// What the call wrote: anchors.yaml, keep going, or the session's own
+	// fields. The comparison reads no clock, so a flash ending or the
+	// lease running out while the call runs is never taken for it.
+	changed := m.wrote || m.keep || m.fingerprint() != print
+	if err != nil || !changed {
 		// A refused or late call changes nothing (decision E6.9), and a
 		// call that changed nothing leaves nothing changed: the session
 		// goes back to what it was, so the lights and the lease stay as
@@ -278,14 +286,25 @@ func (o Op) run(guarded bool, fn func() error) (st State, err error) {
 // fingerprint is the session's state, everything a call can change but
 // its sentence and the lease: lighting, the target and its cursors, the
 // side, where it was opened from, a pass and what it holds, wall photo
-// mode, a flash still showing, the walk's skips, and the steps.
+// mode, the flash as it was set, the walk's skips, and the steps. It reads
+// no clock: what time alone changes (a flash ending, the lease) is the
+// tick's (Keep), never a call's.
 // (Measurements are the file's; a call that writes is a change by
 // itself.)
 func (m *Manager) fingerprint() string {
 	left, done := slices.Sorted(maps.Keys(m.walk.left)), slices.Sorted(maps.Keys(m.walk.done))
-	flash := m.flash != nil && m.now().Before(m.flash.until)
 	return fmt.Sprint(m.lighting, deref(m.target), planText(m.plan), m.side, deref(m.previous), m.origin, deref(m.back),
-		passText(m.passState()), photoText(m.photo), flash, m.walk.skips, left, done, m.steps)
+		passText(m.passState()), photoText(m.photo), flashText(m.flash), m.walk.skips, left, done, m.steps)
+}
+
+// flashText is a flash as it was set: where and until when, never whether
+// it is still showing now.
+func flashText(f *flashSpec) string {
+	if f == nil {
+		return "-"
+	}
+	b, _ := json.Marshal(f.spec.params)
+	return f.spec.target + string(b) + f.until.String()
 }
 
 func deref(t *Target) any {
@@ -885,7 +904,7 @@ func (o Op) move(side int, to func(*Manager, *Cursor) int) (State, error) {
 		if err := o.check(); err != nil {
 			return err
 		}
-		idx := max(c.Min, min(c.Max, to(m, c)))
+		from, idx := c.Index, max(c.Min, min(c.Max, to(m, c)))
 		c.Index, c.Moved = idx, idx != c.Estimate
 		c.Light = lightOf(m.view.Layout, c.Run, idx)
 		c.Dead = deadAt(m.view.Layout, c.Controller, idx)
@@ -896,7 +915,9 @@ func (o Op) move(side int, to func(*Manager, *Cursor) int) (State, error) {
 			m.side = 1 - m.side
 		}
 		m.message = fmt.Sprintf("%s at %s:%d (%+d from the layout's %d)", c.Label, c.Controller, idx, (idx-c.Estimate)*m.step(c), c.Estimate)
-		m.flash = nil
+		if idx != from {
+			m.flash = nil // the mark moved: the ruler shows at once
+		}
 		return nil
 	})
 }
