@@ -5,6 +5,7 @@
 package uiapi
 
 import (
+	"bytes"
 	"context"
 	"strconv"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jerejones/glowstack/internal/ctl"
 	"github.com/jerejones/glowstack/internal/journal"
 )
 
@@ -318,12 +320,26 @@ func TestACommandFromBeforeARestartNeverRuns(t *testing.T) {
 	r.send("quick_light", old, map[string]any{"place": "porch", "color": "white"}).must(t)
 	anon := CommandRequest{Boot: sc.session.Boot, ID: "script-1"}
 	r.send("quick_light", anon, map[string]any{"place": "shed", "color": "white"}).must(t)
+	glowctl := func(url string, args ...string) (int, string) {
+		var out, errb bytes.Buffer
+		code := ctl.Main(append([]string{"--server", url, "do"}, args...), &out, &errb)
+		return code, out.String() + errb.String()
+	}
+	if code, out := glowctl(r.url, "--id", "cli-1", "quick_light", "place=yard", "color=dark"); code != 0 || !strings.Contains(out, "Command line put Dark on Yard") {
+		t.Fatalf("glowctl do: %d %s", code, out)
+	}
+	if code, _ := glowctl(r.url, "--id", "cli-1", "quick_light", "place=yard", "color=dark"); code != 0 || r.a.Stack.Len() != 3 {
+		t.Errorf("glowctl do again: %d, %d looks", code, r.a.Stack.Len())
+	}
 	r.stop()
 
 	r2 := newRig(t, rigOptions{data: data})
 	n := r2.a.Stack.Len()
 	r2.send("quick_light", old, map[string]any{"place": "porch", "color": "white"}).refused(t, "restarted")
 	r2.send("quick_light", anon, map[string]any{"place": "shed", "color": "white"}).refused(t, "restarted")
+	if code, out := glowctl(r2.url, "--boot", sc.session.Boot, "--id", "cli-1", "quick_light", "place=yard", "color=dark"); code == 0 || !strings.Contains(out, "(restarted)") {
+		t.Errorf("glowctl with the old boot: %d %s", code, out)
+	}
 	// A drag's next step from before the restart lands nowhere.
 	late := old
 	late.ID, late.Seq = "drag-6", 6
