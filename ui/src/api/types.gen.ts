@@ -247,6 +247,7 @@ export interface Light {
   controller: string;
   output: number;
   index: number;
+  output_light: number;
   position: 'measured' | 'estimated' | 'none';
   dead: boolean;
 }

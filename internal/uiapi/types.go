@@ -1382,6 +1382,9 @@ type Light struct {
 	Controller string `json:"controller"`
 	Output     int    `json:"output"`
 	Index      int    `json:"index"`
+	// OutputLight is the light's place on its output, from 1 at the
+	// output's start (0 when the config names no output).
+	OutputLight int `json:"output_light"`
 	// Position is how its place in space is known: "measured" between two
 	// measured points (or at one), "estimated" from the drawing, "none".
 	Position string `json:"position" ts:"'measured' | 'estimated' | 'none'"`

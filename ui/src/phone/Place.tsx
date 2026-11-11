@@ -80,7 +80,8 @@ const SAY = {
   controller: 'Controller and output',
   position: 'Where it is',
   positions: { measured: 'Measured', estimated: 'Estimated from the drawing', none: 'Not known' } as const,
-  output: (c: string, o: number, i: number) => (o > 0 ? `${c}, output ${o}, light ${i + 1}` : `${c}, light ${i + 1}`),
+  // The light's number on its output; with no output named, its number on the controller.
+  output: (c: string, o: number, onOutput: number, i: number) => (o > 0 ? `${c}, output ${o}, light ${onOutput.toLocaleString('en-US')}` : `${c}, light ${(i + 1).toLocaleString('en-US')}`),
   unconfirmed: "We couldn't confirm it. The house shows what is on now.",
   noLightTitle: 'There’s no such light',
   noLight: 'This house has no light with that number, or it couldn’t be read just now.',
@@ -422,7 +423,7 @@ function Details({ light, site }: { light: Light; site: Site }) {
     [SAY.strip, strip ? `${strip.name}, light ${light.number.toLocaleString('en-US')} of ${light.of.toLocaleString('en-US')}` : '—'],
     [SAY.place, light.place ? nameOf(site, light.place) : 'Everything'],
     [SAY.zone, site.zones?.find((z) => z.id === light.zone)?.name ?? '—'],
-    [SAY.controller, SAY.output(ctl?.name ?? light.controller, light.output, light.index)],
+    [SAY.controller, SAY.output(ctl?.name ?? light.controller, light.output, light.output_light, light.index)],
     [SAY.position, SAY.positions[light.position]],
   ];
   return (

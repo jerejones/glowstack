@@ -47,6 +47,7 @@ func lightAt(g *genData, p int) Light {
 			for _, o := range c.Outputs {
 				if int(px.Index) >= o.Start && int(px.Index) < o.Start+o.Count {
 					out.Output = o.Number
+					out.OutputLight = int(px.Index) - o.Start + 1
 				}
 			}
 		}

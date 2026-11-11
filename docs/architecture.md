@@ -2452,7 +2452,8 @@ Numbered by slice, so slices built side by side never collide.
 - **P5.5. One light** is `GET /lights/{pixel}` (`internal/uiapi/lights.go`):
   its strip and number along it, the smallest named place that holds it
   (a place made of part of a strip included), its zone, controller,
-  output and index, and whether its position is measured (between two
+  output, its number on that output (`output_light`, from 1 at the
+  output's start; WP4 review 1, S1) and its index on the controller, and whether its position is measured (between two
   measured points, or at one) or estimated. Its screen is titled
   "{strip} · light {n}", with the core sample of that one light and a
   Details list. It offers nothing that changes the lights: no command acts
