@@ -742,29 +742,52 @@ type Composite struct {
 // the layer's age, so a show starts when it's pushed, scrubs in the
 // preview and continues across a restart.
 type Show struct {
-	Pos    `json:"-"`
-	ID     string    `yaml:"id" json:"id"`
-	Name   string    `yaml:"name" json:"name,omitempty"`
-	Length string    `yaml:"length" json:"length,omitempty"` // duration; default: the end of the last cue
-	Loop   bool      `yaml:"loop" json:"loop,omitempty"`     // start over at the end instead of holding the last frame
-	Cues   []ShowCue `yaml:"cues" json:"cues"`
+	Pos    `yaml:",inline" json:"-"`
+	ID     string `yaml:"id" json:"id"`
+	Name   string `yaml:"name,omitempty" json:"name,omitempty"`
+	Length string `yaml:"length,omitempty" json:"length,omitempty"` // duration; default: the end of the last cue
+	Loop   bool   `yaml:"loop,omitempty" json:"loop,omitempty"`     // start over at the end instead of holding the last frame
+	// Hold, when false, lets a show that doesn't loop end at its end: its
+	// cues go out and only the background is left. Unset (the default)
+	// holds the last frame, as shows always have.
+	Hold *bool `yaml:"hold,omitempty" json:"hold,omitempty"`
+	// Acts are named spans of the show's time, for the show editor's
+	// ruler and its "step by act". They change nothing the show draws.
+	// Optional (slice E9a).
+	Acts []ShowAct `yaml:"acts,omitempty" json:"acts,omitempty"`
+	Cues []ShowCue `yaml:"cues" json:"cues"`
+	// Saved is set for a show from the data folder's shows.saved.yaml
+	// (slice E9b): made or changed in the app.
+	Saved bool `yaml:"-" json:"-"`
 }
+
+// ShowAct is one act of a show: a name for a span of its time.
+type ShowAct struct {
+	Pos  `yaml:",inline" json:"-"`
+	Name string `yaml:"name,omitempty" json:"name"`
+	At   string `yaml:"at,omitempty" json:"at,omitempty"`   // duration from the show's start; default 0 s
+	For  string `yaml:"for,omitempty" json:"for,omitempty"` // duration; default: to the next act, or the end
+}
+
+// Holds reports whether the show holds its last frame at the end (when
+// it doesn't loop).
+func (s *Show) Holds() bool { return s.Hold == nil || *s.Hold }
 
 // ShowCue is one cue of a show.
 type ShowCue struct {
-	Pos     `json:"-"`
-	Name    string         `yaml:"name" json:"name,omitempty"`         // parameter prefix; default the effect id
-	Effect  string         `yaml:"effect" json:"effect"`               // effect, composite or show id
-	At      string         `yaml:"at" json:"at,omitempty"`             // duration from the show's start; default 0 s
-	For     string         `yaml:"for" json:"for,omitempty"`           // duration; default: to the end of the show
-	FadeIn  string         `yaml:"fade_in" json:"fade_in,omitempty"`   // duration; default 0 s
-	FadeOut string         `yaml:"fade_out" json:"fade_out,omitempty"` // duration; default 0 s
-	Mapping any            `yaml:"mapping" json:"mapping,omitempty"`   // mapping id or inline mapping; default the layer's
-	Target  string         `yaml:"target" json:"target,omitempty"`     // area id; default the layer's target
-	Reverse bool           `yaml:"reverse" json:"reverse,omitempty"`   // flip the cue's u
-	Blend   string         `yaml:"blend" json:"blend,omitempty"`       // onto the cues below; default over
-	Opacity *float64       `yaml:"opacity" json:"opacity,omitempty"`   // default 1
-	Params  map[string]any `yaml:"params" json:"params,omitempty"`     // the cue's default params
+	Pos     `yaml:",inline" json:"-"`
+	Name    string         `yaml:"name,omitempty" json:"name,omitempty"`         // parameter prefix; default the effect id
+	Effect  string         `yaml:"effect,omitempty" json:"effect"`               // effect, composite or show id
+	At      string         `yaml:"at,omitempty" json:"at,omitempty"`             // duration from the show's start; default 0 s
+	For     string         `yaml:"for,omitempty" json:"for,omitempty"`           // duration; default: to the end of the show
+	FadeIn  string         `yaml:"fade_in,omitempty" json:"fade_in,omitempty"`   // duration; default 0 s
+	FadeOut string         `yaml:"fade_out,omitempty" json:"fade_out,omitempty"` // duration; default 0 s
+	Mapping any            `yaml:"mapping,omitempty" json:"mapping,omitempty"`   // mapping id or inline mapping; default the layer's
+	Target  string         `yaml:"target,omitempty" json:"target,omitempty"`     // area id; default the layer's target
+	Reverse bool           `yaml:"reverse,omitempty" json:"reverse,omitempty"`   // flip the cue's u
+	Blend   string         `yaml:"blend,omitempty" json:"blend,omitempty"`       // onto the cues below; default over
+	Opacity *float64       `yaml:"opacity,omitempty" json:"opacity,omitempty"`   // default 1
+	Params  map[string]any `yaml:"params,omitempty" json:"params,omitempty"`     // the cue's default params
 }
 
 // CompositeLayer is one part of a composite.

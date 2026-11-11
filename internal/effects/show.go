@@ -5,7 +5,11 @@
 package effects
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -37,7 +41,10 @@ type Cue struct {
 type ShowSpec struct {
 	Length float64 // seconds; 0 means the end of the last cue
 	Loop   bool
-	Cues   []Cue // bottom first
+	// End, for a show that doesn't loop, lets it end at its end (its cues
+	// go out, the background is left) instead of holding its last frame.
+	End  bool
+	Cues []Cue // bottom first
 }
 
 // Show makes a timed sequence of cues into a single effect: a whole light
@@ -73,6 +80,7 @@ func Show(id, name string, spec ShowSpec) (*render.Def, error) {
 		{Name: "rate", Type: render.TNumber, Default: 1.0, Min: ptr(0.0), Doc: "playback speed; 1 is real time", Moves: true},
 		{Name: "background", Type: render.TColor, Default: "#000000", Doc: "under the cues"},
 		{Name: "overlay", Type: render.TBool, Default: false, Doc: "leave uncovered pixels transparent instead of painting background"},
+		{Name: "hold", Type: render.TBool, Default: !spec.End, Doc: "at the end, hold the last frame (when it doesn't loop); off lets the cues end"},
 	}
 	blendParam := render.CommonParams[slices.IndexFunc(render.CommonParams, func(c render.Param) bool { return c.Name == render.ParamBlend })]
 	names := map[string]bool{}
@@ -316,10 +324,11 @@ func showClock(v *render.Values, timing []cueTiming, age float64) (t, length flo
 	}
 	age = math.Max(0, age)
 	t = v.Travel("rate", age, age)
-	if v.Bool("loop") && !math.IsInf(length, 1) {
+	switch {
+	case v.Bool("loop") && !math.IsInf(length, 1):
 		lap = int64(math.Floor(t / length))
 		t = wrap(t, length)
-	} else {
+	case v.Bool("hold"):
 		t = math.Min(t, length) // hold the last frame
 	}
 	return t, length, lap
@@ -424,18 +433,75 @@ func envelope(t, start, end, in, out float64) float64 {
 	return math.Max(0, math.Min(1, level))
 }
 
-// RegisterShows adds shows defined in config (presets.yaml `shows:`) to r.
-// A cue may use any registered effect, including composites and shows
-// registered earlier (so RegisterComposites comes first), and shows may
-// use each other in any order; a cycle is an error. Each gets a WLED fx
-// id from FXCustom upwards and automatic slider bindings.
+// RegisterShows adds shows (presets.yaml `shows:`, then the app's in
+// shows.saved.yaml) to r. A cue may use any registered effect, including
+// composites and shows registered earlier (so RegisterComposites comes
+// first), and shows may use each other in any order; a cycle is an error.
+// Each gets a WLED fx id from FXCustom upwards while there are any (an
+// effect past the sixteenth has no WLED binding) and automatic slider
+// bindings. A show that can't be built is reported and the rest are
+// registered.
 func RegisterShows(r *render.Registry, shows []config.Show) error {
+	defs, order, errs := BuildShows(r.Get, shows)
+	for _, id := range order {
+		def := defs[id]
+		if _, taken := r.Get(id); taken {
+			s := showByID(shows, id)
+			errs = append(errs, config.Errorf(s.Pos, "show %s: an effect with that id already exists", id))
+			continue
+		}
+		BindWLED(r, def)
+		if err := r.Register(def); err != nil {
+			errs = append(errs, config.Errorf(showByID(shows, id).Pos, "%v", err))
+		}
+	}
+	return errs.Err()
+}
+
+// BindWLED gives def a WLED fx id from FXCustom upwards, if one is free,
+// and the automatic slider bindings; with none free it has no binding.
+func BindWLED(r *render.Registry, def *render.Def) {
+	def.WLED = nil
+	if fx := nextFX(r); fx >= 0 {
+		def.WLED = &render.WLED{FX: fx, Name: def.Name, Bindings: autoBindings(def)}
+	}
+}
+
+func showByID(shows []config.Show, id string) *config.Show {
+	for i := range shows {
+		if shows[i].ID == id {
+			return &shows[i]
+		}
+	}
+	return &config.Show{ID: id}
+}
+
+// BuildShows makes the Defs of shows, which may contain each other in any
+// order, taking every other effect a cue names from get. It registers
+// nothing: the registry, a layer's own copy of a show (stack.Layer.Show)
+// and a screen's draft (slice E9a) are all built with it. order is the
+// order they were built in, each after the shows it contains. Each Def's
+// Version is ShowVersion over shows.
+func BuildShows(get func(string) (*render.Def, bool), shows []config.Show) (defs map[string]*render.Def, order []string, errs config.Errors) {
 	byID := map[string]*config.Show{}
 	for i := range shows {
 		byID[shows[i].ID] = &shows[i]
 	}
-	var errs config.Errors
+	all := map[string]config.Show{}
+	for _, s := range shows {
+		all[s.ID] = s
+	}
+	defs = map[string]*render.Def{}
 	state := map[string]int{} // 1 = in progress, 2 = done
+	lookup := func(id string) (*render.Def, bool) {
+		if d, ok := defs[id]; ok {
+			return d, true
+		}
+		if _, mine := byID[id]; mine {
+			return nil, false // one of these that didn't build
+		}
+		return get(id)
+	}
 	var visit func(s *config.Show, path []string) bool
 	visit = func(s *config.Show, path []string) bool {
 		switch state[s.ID] {
@@ -443,76 +509,128 @@ func RegisterShows(r *render.Registry, shows []config.Show) error {
 			errs = append(errs, config.Errorf(s.Pos, "show %s is part of itself: %s", s.ID, strings.Join(append(path, s.ID), " → ")))
 			return false
 		case 2:
-			return true
-		}
-		if _, taken := r.Get(s.ID); taken {
-			errs = append(errs, config.Errorf(s.Pos, "show %s: an effect with that id already exists", s.ID))
-			state[s.ID] = 2
-			return false
+			_, ok := defs[s.ID]
+			return ok
 		}
 		state[s.ID] = 1
-		spec := ShowSpec{Loop: s.Loop}
 		ok := true
-		if s.Length != "" {
-			d, err := units.ParseDuration(s.Length)
-			if err != nil {
-				errs = append(errs, config.Errorf(s.Pos, "show %s: length: %v", s.ID, err))
-				ok = false
-			}
-			spec.Length = d.Seconds()
-		}
 		for _, c := range s.Cues {
-			if dep, isShow := byID[c.Effect]; isShow {
-				if _, done := r.Get(c.Effect); !done && !visit(dep, append(path, s.ID)) {
-					ok = false
-					continue
-				}
-			}
-			def, found := r.Get(c.Effect)
-			if !found {
-				errs = append(errs, config.Errorf(c.Pos, "show %s: no effect %q", s.ID, c.Effect))
+			if dep, isShow := byID[c.Effect]; isShow && !visit(dep, append(path, s.ID)) {
 				ok = false
-				continue
 			}
-			cue := Cue{Name: c.Name, Effect: def, Mapping: c.Mapping, Target: c.Target, Reverse: c.Reverse, Blend: c.Blend, Opacity: 1, Params: c.Params}
-			if c.Opacity != nil {
-				cue.Opacity = *c.Opacity
-			}
-			for _, f := range []struct {
-				name string
-				raw  string
-				dst  *float64
-			}{{"at", c.At, &cue.At}, {"for", c.For, &cue.For}, {"fade_in", c.FadeIn, &cue.FadeIn}, {"fade_out", c.FadeOut, &cue.FadeOut}} {
-				if f.raw == "" {
-					continue
-				}
-				d, err := units.ParseDuration(f.raw)
-				if err != nil {
-					errs = append(errs, config.Errorf(c.Pos, "show %s: %s: %v", s.ID, f.name, err))
-					ok = false
-					continue
-				}
-				*f.dst = d.Seconds()
-			}
-			spec.Cues = append(spec.Cues, cue)
 		}
 		state[s.ID] = 2
 		if !ok {
 			return false
 		}
-		def, err := Show(s.ID, cmpOr(s.Name, s.ID), spec)
-		if err == nil {
-			def.WLED = &render.WLED{FX: nextFX(r), Name: def.Name, Bindings: autoBindings(def)}
-			err = r.Register(def)
-		}
+		def, err := buildShow(lookup, s)
 		if err != nil {
-			errs = append(errs, config.Errorf(s.Pos, "%v", err))
+			errs = append(errs, err...)
 			return false
 		}
+		def.Version = ShowVersion(all, s.ID)
+		defs[s.ID] = def
+		order = append(order, s.ID)
 		return true
 	}
 	for i := range shows {
 		visit(&shows[i], nil)
 	}
-	return errs.Err()
+	return defs, order, errs
+}
+
+// buildShow makes one show's Def, its cues' effects from get.
+func buildShow(get func(string) (*render.Def, bool), s *config.Show) (*render.Def, config.Errors) {
+	var errs config.Errors
+	spec := ShowSpec{Loop: s.Loop, End: !s.Holds()}
+	if s.Length != "" {
+		d, err := units.ParseDuration(s.Length)
+		if err != nil {
+			errs = append(errs, config.Errorf(s.Pos, "show %s: length: %v", s.ID, err))
+		}
+		spec.Length = d.Seconds()
+	}
+	for _, c := range s.Cues {
+		def, found := get(c.Effect)
+		if !found {
+			errs = append(errs, config.Errorf(c.Pos, "show %s: no effect %q", s.ID, c.Effect))
+			continue
+		}
+		cue := Cue{Name: c.Name, Effect: def, Mapping: c.Mapping, Target: c.Target, Reverse: c.Reverse, Blend: c.Blend, Opacity: 1, Params: c.Params}
+		if c.Opacity != nil {
+			cue.Opacity = *c.Opacity
+		}
+		for _, f := range []struct {
+			name string
+			raw  string
+			dst  *float64
+		}{{"at", c.At, &cue.At}, {"for", c.For, &cue.For}, {"fade_in", c.FadeIn, &cue.FadeIn}, {"fade_out", c.FadeOut, &cue.FadeOut}} {
+			if f.raw == "" {
+				continue
+			}
+			d, err := units.ParseDuration(f.raw)
+			if err != nil {
+				errs = append(errs, config.Errorf(c.Pos, "show %s: %s: %v", s.ID, f.name, err))
+				continue
+			}
+			*f.dst = d.Seconds()
+		}
+		spec.Cues = append(spec.Cues, cue)
+	}
+	if len(errs) > 0 {
+		return nil, errs
+	}
+	def, err := Show(s.ID, cmpOr(s.Name, s.ID), spec)
+	if err != nil {
+		return nil, config.Errors{config.Errorf(s.Pos, "%v", err)}
+	}
+	return def, nil
+}
+
+// ShowClosure is show id and every show it contains, at any depth, from
+// shows by id, ordered by id: what a copy of the show must hold to be
+// built again as it is.
+func ShowClosure(shows map[string]config.Show, id string) []config.Show {
+	seen := map[string]bool{}
+	var walk func(id string)
+	walk = func(id string) {
+		s, ok := shows[id]
+		if !ok || seen[id] {
+			return
+		}
+		seen[id] = true
+		for _, c := range s.Cues {
+			walk(c.Effect)
+		}
+	}
+	walk(id)
+	out := make([]config.Show, 0, len(seen))
+	for _, k := range slices.Sorted(maps.Keys(seen)) {
+		out = append(out, shows[k])
+	}
+	return out
+}
+
+// ShowVersion names show id as shows have it, with every show it
+// contains: two shows with the same version draw the same.
+func ShowVersion(shows map[string]config.Show, id string) string {
+	return ClosureVersion(ShowClosure(shows, id))
+}
+
+// ClosureVersion names a closure (ShowClosure): a hash of its shows as
+// they are written, positions and where each came from left out.
+func ClosureVersion(closure []config.Show) string {
+	h := sha256.New()
+	for _, s := range closure {
+		s.Pos, s.Saved = config.Pos{}, false
+		s.Acts = nil // they draw nothing
+		s.Cues = slices.Clone(s.Cues)
+		for i := range s.Cues {
+			s.Cues[i].Pos = config.Pos{}
+		}
+		b, _ := json.Marshal(s)
+		h.Write(b)
+		h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil)[:12])
 }
