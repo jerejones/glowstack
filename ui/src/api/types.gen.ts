@@ -112,6 +112,8 @@ export interface CommandReply {
   ids: string[] | null;
   skipped?: boolean;
   undo: string | null;
+  raised?: RaisedDimmer[];
+  also?: LookRef[];
 }
 
 export interface DimmerSet {
@@ -141,6 +143,11 @@ export interface QuickLight {
 export interface ConflictSettle {
   look: string;
   keep: 'theirs' | 'mine';
+}
+
+export interface DimmerRaise {
+  look?: string;
+  tryon?: boolean;
 }
 
 export interface WatchMessage {
@@ -284,6 +291,19 @@ export interface Change {
   what: string;
   ids: string[] | null;
   text: string;
+}
+
+export interface RaisedDimmer {
+  zone: string;
+  name: string;
+  from: number;
+  to: number;
+}
+
+export interface LookRef {
+  id: string;
+  name: string;
+  place: string;
 }
 
 export interface PlaceSet {

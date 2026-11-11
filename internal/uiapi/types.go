@@ -33,6 +33,7 @@ var Wire = []any{
 	LookTakeOff{},
 	QuickLight{},
 	ConflictSettle{},
+	DimmerRaise{},
 	WatchMessage{},
 	AckMessage{},
 }
@@ -737,6 +738,26 @@ type CommandReply struct {
 	// says it ("Set Porch back to 60%"); null when there is nothing, and
 	// always without a session.
 	Undo *string `json:"undo"`
+	// Raised and Also are dimmer.raise's: the dimmers it raised, and the
+	// other looks that raising them lit too.
+	Raised []RaisedDimmer `json:"raised,omitempty"`
+	Also   []LookRef      `json:"also,omitempty"`
+}
+
+// RaisedDimmer is a dimmer dimmer.raise raised: a zone, or the whole house
+// (Zone ""), from 0 to its last level above zero, else 1.
+type RaisedDimmer struct {
+	Zone string  `json:"zone"`
+	Name string  `json:"name"`
+	From float64 `json:"from"`
+	To   float64 `json:"to"`
+}
+
+// LookRef names a look on the house and where it is, in words.
+type LookRef struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Place string `json:"place"`
 }
 
 // DimmerSet is dimmer.set: set the whole house's dimmer (Zone "") or a
@@ -801,6 +822,15 @@ type QuickLight struct {
 type ConflictSettle struct {
 	Look string `json:"look"`
 	Keep string `json:"keep" ts:"'theirs' | 'mine'"`
+}
+
+// DimmerRaise is dimmer.raise: one press that raises only the dimmers at
+// 0% that keep a look dark (Look, on the house) or this screen's try-on
+// (TryOn), each to its last level above zero, else 100%; the reply says
+// what else that lights. It never sends a power command.
+type DimmerRaise struct {
+	Look  string `json:"look,omitempty"`
+	TryOn bool   `json:"tryon,omitempty"`
 }
 
 // WatchMessage is what the client sends to choose its topics and frames.
