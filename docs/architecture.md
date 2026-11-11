@@ -2136,19 +2136,39 @@ Numbered by slice, so slices built side by side never collide.
     unsettled (`phone/edits.ts`, the brightness under a thumb), then the
     server's again, with the refusal or "couldn't confirm" said at that
     part. A swap, a place, a time and leaving are tracked the same way.
-  - *Put on waits, then freezes.* Put on and its menu are disabled while
-    any change to the sentence is unsettled, so the server's try-on is
-    the sentence shown at the press (`tryon.put_on` names no sentence:
-    the session's try-on is it). From the press until the truth is known
-    every part, the X and the time sheet are disabled. The state lives in
-    `phone/putting.ts`, not in the screen, so Back cannot drop it; the
-    cool bar says "Putting on…" or "Checking…" meanwhile.
+  - *One lock, every route* (`phone/lock.ts`, WP3 review 2). Every
+    command about the try-on goes through it: a change of any part, a
+    swap from Looks or from a link to `/try?look=…&swap=1`, the list of
+    places, the time sheet, the raise, leaving; Put on checks the same
+    (`phone/putting.ts`). While anything this screen sent about its
+    try-on is unresolved, nothing can change it, by any route: the part
+    says why and nothing is sent; one line under the sentence says why
+    for all of it. A brightness drag is one change, its newest value
+    sent when the one in flight is resolved. So `tryon.put_on`, which
+    names no sentence and puts on the session's try-on, puts on the
+    sentence shown and confirmed at the press. The state lives outside
+    the screens, so Back cannot drop it; the cool bar says "Putting on…"
+    or "Checking…".
+  - *A lost answer is resolved by the state* (`api/client.ts`,
+    `whenCurrent`): a change whose reply was lost stays unresolved until
+    the server has answered a ping sent after the loss, which it does only
+    after sending every pending state. Only then does the part say "We
+    couldn't confirm that change, so the sentence shows what Glowstack
+    has", and only then may Put on be pressed.
+  - *Built at the press.* The raise sends `dimmer.set` for each zone at 0%
+    the button names, at the level it names, in one undo group, rather
+    than `dimmer.raise {tryon}`, whose meaning the server reads from the
+    try-on when the command arrives.
   - *Tested as a rule* in `ui/e2e/sentence.test.mjs`: each part (look,
     place, time, brightness) against a refused change, an unanswered
     one, one pending at the press and one attempted while Put on is
-    pending, and Put on done with the reply before the state, the state
-    before the reply, and refused. In every case the sentence at the
-    press equals the server's try-on and what went on the house.
+    pending; Put on done with the reply before the state, the state
+    before the reply, and refused; Put on pending, answered and with its
+    reply lost, against Back and another look, a link inside the app and
+    a second phone changing the house; an edit whose reply is lost after
+    it reached the server; Raise, answered and lost, against the place
+    changed by every route. What went on and which dimmers moved are read
+    from the server.
 
 ### Output-relative indices
 
