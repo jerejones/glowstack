@@ -40,9 +40,9 @@ export interface ChoiceListProps extends Gated {
 }
 
 export function ChoiceList({ label, rows, value, onChange, demo, ...gate }: ChoiceListProps) {
-  const { isDisabled, reason, report } = useGated(gate);
+  const { isDisabled, reason, report, guard } = useGated(gate);
   return (
-    <Reasoned reason={reason} disabled={isDisabled} block>
+    <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
       {(describedBy) => (
         <ToggleButtonGroup
           className={cx(styles.list)}

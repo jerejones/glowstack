@@ -38,11 +38,11 @@ export interface TextFieldProps extends Gated {
 }
 
 export function TextField({ label, showLabel = false, value, onChange, placeholder, icon, error, invalid = false, numeric = false, decimal = false, inputRef, demo, ...gate }: TextFieldProps) {
-  const { isDisabled, reason, report } = useGated(gate);
+  const { isDisabled, reason, report, guard } = useGated(gate);
   const id = useId();
   const shared = useSharedReason();
   return (
-    <Reasoned reason={reason} disabled={isDisabled} error={error} block>
+    <Reasoned reason={reason} disabled={isDisabled} guard={guard} error={error} block>
       {(describedBy) => (
         <span className={cx(styles.field)}>
           {showLabel && (

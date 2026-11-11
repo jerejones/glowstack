@@ -47,7 +47,7 @@ export interface BrightnessStripProps extends RangeProps {
 }
 
 export function BrightnessStrip({ label, value, min = 0, max = 100, step = 1, colors, size = 'card', heading, limited = false, noSun = false, onChange, onChangeEnd, demo, ...gate }: BrightnessStripProps) {
-  const { isDisabled, reason, report } = useGated(gate);
+  const { isDisabled, reason, report, guard } = useGated(gate);
   const { inputRef, gripProps, dragging } = useRangeInput({ min, max, step, report, disabled: isDisabled, onChange, onChangeEnd });
   const pct = Math.round(value);
   const spoken = limited ? `${pct} percent, held back by the power supply` : `${pct} percent`;
@@ -81,7 +81,7 @@ export function BrightnessStrip({ label, value, min = 0, max = 100, step = 1, co
     </span>
   );
   return (
-    <Reasoned reason={reason} disabled={isDisabled} block>
+    <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
       {(describedBy) =>
         heading ? (
           // Adjust's form: the sun, the word and the number on one line, the strip the whole width under them.

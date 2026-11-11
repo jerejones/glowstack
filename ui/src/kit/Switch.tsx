@@ -28,10 +28,10 @@ export interface SwitchProps extends Gated {
 }
 
 export function Switch({ label, on, onChange, words = ['Off', 'On'], demo, ...gate }: SwitchProps) {
-  const { isDisabled, reason, report } = useGated(gate);
+  const { isDisabled, reason, report, guard } = useGated(gate);
   const id = useId();
   return (
-    <Reasoned reason={reason} disabled={isDisabled} block>
+    <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
       {(describedBy) => (
         <div className={cx(styles.row, isDisabled && styles.off)}>
           <span id={id} className={cx(styles.name)}>

@@ -37,9 +37,9 @@ export interface ChoiceProps<K extends string> extends Gated {
 }
 
 export function Choice<K extends string>({ label, options, value, onChange, demo, equal = false, ...gate }: ChoiceProps<K>) {
-  const { isDisabled, reason, report } = useGated(gate);
+  const { isDisabled, reason, report, guard } = useGated(gate);
   return (
-    <Reasoned reason={reason} disabled={isDisabled} block>
+    <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
       {(describedBy) => (
         <ToggleButtonGroup
           className={cx(styles.group, equal && styles.equal)}

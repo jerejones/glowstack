@@ -309,7 +309,11 @@ export function watch(page) {
  * socketSwitch puts the page's socket under the test's hand, for a context
  * (call it before the page loads): while up, the socket goes through to
  * Glowstack unchanged; down() closes every open one and refuses new ones,
- * as a lost link does; up() lets them through again. It also records what
+ * as a lost link does; up() lets them through again. Both ends close,
+ * the server's first, and each end's close closes the other: a routed
+ * socket left open at the server counts against the 16 it serves, so a
+ * page cut 16 times could never get back in (found by the controls kit's
+ * walks, which cut the link once per control). It also records what
  * the server's first state message said on each socket (session, screen,
  * epoch) and every text message the page sent.
  */
@@ -324,8 +328,20 @@ export async function socketSwitch(ctx) {
       return;
     }
     const server = ws.connectToServer();
-    open.add(ws);
-    ws.onClose(() => open.delete(ws));
+    const pair = { ws, server };
+    open.add(pair);
+    // Setting onClose turns off Playwright's own forwarding of a close, so each side passes the
+    // other's on, with its code and reason (the page acts on 4404, 4409 and 4429).
+    // A close with no status (1005) or none at all (1006) may not be sent on: those close plain.
+    const as = (code, reason) => (code === 1000 || (code >= 3000 && code <= 4999) ? { code, reason: reason ?? '' } : undefined);
+    ws.onClose((code, reason) => {
+      open.delete(pair);
+      server.close(as(code, reason)).catch(() => {});
+    });
+    server.onClose((code, reason) => {
+      open.delete(pair);
+      ws.close(as(code, reason)).catch(() => {});
+    });
     ws.onMessage((m) => {
       if (typeof m === 'string') sent.push(JSON.parse(m));
       server.send(m);
@@ -343,7 +359,12 @@ export async function socketSwitch(ctx) {
     sent,
     down: async () => {
       isUp = false;
-      await Promise.all([...open].map((ws) => ws.close({ code: 1001, reason: 'down' })));
+      const pairs = [...open];
+      open.clear();
+      for (const { ws, server } of pairs) {
+        await server.close({ code: 1001, reason: 'down' });
+        await ws.close({ code: 1001, reason: 'down' });
+      }
     },
     up: () => { isUp = true; },
   };
