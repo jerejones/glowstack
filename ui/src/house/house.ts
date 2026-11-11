@@ -8,6 +8,7 @@
 //
 //   createHouse(canvas, options): House
 //   house.setSite(geometry, scene, site)  house.setFrame(rgb, ranges)  house.setStrips(states)
+//   house.prepare(geometry, scene, site) → prepared   house.commit(prepared)   house.release(prepared)
 //   house.setMode(live | tryOn | view)    house.setChosen(place)       house.setHighlight(place)
 //   house.setCamera(name | pose)          house.resetView()            house.resize()
 //   house.pick(x, y) → {strip, pixel}     house.project(points)        house.unproject(x, y, onto)
@@ -139,9 +140,29 @@ type Events = {
   key: KeyEntry[];
 };
 
+/**
+ * A site made ready off screen (house.prepare): its model or plan built,
+ * its programs made, held by nothing the picture draws. Commit it to show
+ * it, or release it.
+ */
+export interface Prepared {
+  readonly kind: 'prepared';
+}
+
 export interface House {
   setSite(geometry: Geometry, scene: SceneInput, site: SiteInfo): Promise<void>;
-  setFrame(rgb: Uint8Array, ranges: readonly Range[]): void;
+  /** prepare builds a site off screen: nothing on screen changes until it is committed. */
+  prepare(geometry: Geometry, scene: SceneInput, site: SiteInfo): Promise<Prepared>;
+  /** commit puts a prepared site on screen, all at once (synchronously); it may be committed once. */
+  commit(prepared: Prepared): void;
+  /** release frees a prepared site that will not be shown. */
+  release(prepared: Prepared): void;
+  /**
+   * setFrame draws a frame. still, when given, is asked at the moment the
+   * frame is drawn (a frame held back under reduced motion is drawn
+   * later): if it says no, the frame is dropped.
+   */
+  setFrame(rgb: Uint8Array, ranges: readonly Range[], still?: () => boolean): void;
   setStrips(states: readonly StripStateIn[] | null): void;
   setMode(mode: Mode): void;
   setChosen(place: string | null): void;
@@ -179,6 +200,9 @@ const BEHIND = 0.24;
 /** Mark bits on a light: chosen, under the pointer. */
 const CHOSEN = 1;
 const HIGHLIGHT = 2;
+
+/** A frame that may always be drawn: setFrame without a check of its own. */
+const ALWAYS = () => true;
 
 /** WebGLUnavailable is thrown by createHouse when the browser makes no WebGL context. */
 export class WebGLUnavailable extends Error {}
@@ -248,7 +272,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   let disposed = false;
   let raf = 0;
   let slowTimer: ReturnType<typeof setTimeout> | null = null;
-  let held: { rgb: Uint8Array; ranges: readonly Range[] } | null = null;
+  let held: { rgb: Uint8Array; ranges: readonly Range[]; still: () => boolean } | null = null;
   let lastApplied = -Infinity;
   let projected: { xy: Float32Array; depth: Float32Array } | null = null;
   let stride = 1;
@@ -398,6 +422,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     dist.needsUpdate = true;
   }
 
+  /** draw renders what is in the scene and the buffers now; it carries nothing of its own from when it was asked for. */
   function draw() {
     raf = 0;
     if (disposed) return;
@@ -611,10 +636,17 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     }
   }
 
-  /** A model or plan built on the side: put into the scene only by the setSite call that is still the newest. */
+  /** A model or plan built on the side: put into the scene only by commit. */
   interface Built {
     part: Object3D;
     box: Box | null;
+  }
+  interface PreparedSite extends Prepared {
+    geometry: Geometry;
+    scene: SceneInput;
+    site: SiteInfo;
+    built: Built | null;
+    used: boolean;
   }
 
   async function loadModel(glb: ArrayBuffer, layers: SiteInfo['layers']): Promise<Built> {
@@ -949,7 +981,20 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
 
   // ---- frames ----
 
-  function apply(rgb: Uint8Array, ranges: readonly Range[]) {
+  /**
+   * apply writes a frame's colors into the light buffers: the only writer
+   * of them. It asks still (the stage's answer: the picture the frame was
+   * taken for is the one on screen) when it writes, so a frame held back
+   * under reduced motion is dropped if that has changed. Colors already
+   * written are drawn by the next animation frame (draw), even if a newer
+   * load has begun meanwhile: a frame taken before then may be drawn once,
+   * on the picture it was taken for. A commit replaces the buffers.
+   */
+  function apply(rgb: Uint8Array, ranges: readonly Range[], still: () => boolean) {
+    if (disposed || link !== 'live' || !still()) {
+      stats.framesIgnored++;
+      return;
+    }
     if (!geo) return;
     if (!applyFrame(colors, rgb, ranges)) {
       // Refused (another layout's) or the same as the last: not drawn.
@@ -972,18 +1017,43 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
 
   const api: House = {
     async setSite(g, sc, s) {
-      // The model is built on the side. Only the newest call (a reload
-      // while a large model loads makes a newer one) puts it into the
-      // scene and changes anything else; an older one, or one finishing
-      // after dispose, frees what it built and stops.
+      // prepare, then commit unless a newer call or dispose came first.
       const mine = ++siteCalls;
+      const p = await api.prepare(g, sc, s);
+      if (disposed || mine !== siteCalls) api.release(p);
+      else api.commit(p);
+    },
+    async prepare(g, sc, s) {
+      // Built off screen: the model group is not in the scene, and nothing
+      // the picture draws (lights, camera, strips) is touched here.
       let built: Built | null = null;
       if (sc.kind === 'model') built = await loadModel(sc.glb, s.layers);
       else if (sc.kind === 'plan') built = loadPlan(sc);
-      if (disposed || mine !== siteCalls) {
-        if (built) release(built.part);
+      if (built && !disposed) {
+        // Its programs are made now, off screen, so its first draw has every pass.
+        const off = new Scene();
+        off.add(built.part);
+        renderer.compile(off, camera);
+        off.remove(built.part);
+      }
+      const p: PreparedSite = { kind: 'prepared', geometry: g, scene: sc, site: s, built, used: false };
+      return p;
+    },
+    commit(prepared) {
+      // The one place a site is put on screen, in one synchronous step.
+      const p = prepared as PreparedSite;
+      if (p.used) throw new Error('A prepared site is committed or released once.');
+      p.used = true;
+      if (disposed) {
+        if (p.built) release(p.built.part);
         return;
       }
+      const { geometry: g, scene: sc, site: s, built } = p;
+      siteCalls++; // a setSite still preparing is older than this
+      // A frame held back for the site that was on screen is not this one's.
+      held = null;
+      if (slowTimer) clearTimeout(slowTimer);
+      slowTimer = null;
       geo = g;
       site = s;
       projected = null;
@@ -1004,34 +1074,35 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       api.resize();
       startView();
       moved = false;
-      // Every program the picture uses is made now, before its first draw,
-      // so no pass is missing from it.
+      // Every program the picture uses is made before its first draw.
       renderer.compile(scene, camera);
       emit('camera', { moved });
       invalidate();
     },
-    setFrame(rgb, ranges) {
+    release(prepared) {
+      const p = prepared as PreparedSite;
+      if (p.used) return;
+      p.used = true;
+      if (p.built) release(p.built.part);
+    },
+    setFrame(rgb, ranges, still = ALWAYS) {
       stats.framesIn++;
-      if (link !== 'live') {
-        stats.framesIgnored++;
-        return;
-      }
       if (reduced) {
         // Slowly: at most one frame every SLOW_MS, always the newest.
         const wait = lastApplied + SLOW_MS - performance.now();
         if (wait > 0) {
           if (held) stats.framesHeld++;
-          held = { rgb: rgb.slice(), ranges };
+          held = { rgb: rgb.slice(), ranges, still };
           slowTimer ??= setTimeout(() => {
             slowTimer = null;
             const h = held;
             held = null;
-            if (h && link === 'live' && !disposed) apply(h.rgb, h.ranges);
+            if (h) apply(h.rgb, h.ranges, h.still);
           }, wait);
           return;
         }
       }
-      apply(rgb, ranges);
+      apply(rgb, ranges, still);
     },
     setStrips(states) {
       stripStates = states;
