@@ -245,8 +245,7 @@ func noDarkClaim(t *testing.T, h Health) {
 // its true state on the fakes, and the needs-you list empty.
 func TestHealthWithNothingWrong(t *testing.T) {
 	data := t.TempDir()
-	copyTree(t, "../../examples/fictional-large/data", data)
-	_ = os.Remove(filepath.Join(data, MarksFile)) // the marks are the next test's
+	copyTree(t, "../../examples/fictional-large/data", data) // the east fence's controller carries the mark
 	r, _ := healthRig(t, data)
 	h := r.waitHealth("checked every controller", func(h Health) bool {
 		n := 0
@@ -279,6 +278,10 @@ func TestHealthWithNothingWrong(t *testing.T) {
 	}
 	if len(h.Needs) != 0 {
 		t.Errorf("needs with nothing wrong: %+v", h.Needs)
+	}
+	// Marked as expected to be off, and answering: its real state, noted.
+	if fe := h.controller(t, "fence-east"); !fe.Expected || !fe.CanMark || !slices.Contains(fe.Notes, "expected_off") {
+		t.Errorf("the marked controller %+v", fe)
 	}
 	// Ordered: lighting, then idle, then powered off, config order inside.
 	var order []string

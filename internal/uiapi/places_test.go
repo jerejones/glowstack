@@ -348,3 +348,22 @@ func TestNoOverlayLoadsUnchanged(t *testing.T) {
 		}
 	}
 }
+
+// The large site's overlay (generated): a group made in the app, listed
+// and usable as a place.
+func TestLargeSiteOverlay(t *testing.T) {
+	data := t.TempDir()
+	copyTree(t, "../../examples/fictional-large/data", data)
+	a, err := app.New(app.Options{ConfigDir: "../../examples/fictional-large/config", DataDir: data, Log: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = a.Close() })
+	s := siteOf(t, a)
+	if len(s.Groups) == 0 || s.Groups[0].ID != "group:way-in" || s.Groups[0].Name != "Way in" || s.Groups[0].Config {
+		t.Fatalf("groups %+v", s.Groups)
+	}
+	if p := s.place(t, "group:way-in"); !p.Group || p.Lights != s.place(t, "porch-steps").Lights+s.place(t, "awning-west").Lights {
+		t.Errorf("the group as a place %+v", p)
+	}
+}
