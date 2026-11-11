@@ -24,7 +24,7 @@
 // the house the same way.
 
 import { useEffect, useState } from 'react';
-import { act, press } from '../api/client.ts';
+import { act } from '../api/client.ts';
 import { useMine } from '../api/mine.ts';
 import type { HouseLook, Setting } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
@@ -32,7 +32,7 @@ import { closeTo, navigate } from '../app/router.ts';
 import { pathTo } from '../app/routes.ts';
 import { Heading } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
-import { useLive } from '../app/useLive.ts';
+import { useHeldValue } from '../kit/useHeldValue.ts';
 import { useSprite } from '../app/Thumb.tsx';
 import { restColors } from '../api/thumbs.ts';
 import { BrightnessStrip } from '../kit/BrightnessStrip.tsx';
@@ -121,7 +121,7 @@ function AdjustLook({ d, look }: { d: LookScreen; look: HouseLook }) {
       </div>
       <Conflict id={id} />
       <div className={styles.body}>
-        <Brightness look={look} />
+        <Brightness d={d} look={look} />
         <Main d={d} look={look} />
         <Travels d={d} look={look} />
         <Rows d={d} look={look} />
@@ -210,35 +210,49 @@ function Conflict({ id }: { id: string }) {
   );
 }
 
-/** Brightness, the largest control, and the power limit's line under it when the supply holds the look back. */
-function Brightness({ look }: { look: HouseLook }) {
+/**
+ * Brightness, the largest control, and the power limit's line under it
+ * when the supply holds the look back. It shows the server's value except
+ * during its own gesture (useHeldValue, WP5.11), and sends as every
+ * setting here does (useLookEdit: paced, the end at once, in the visit's
+ * step).
+ */
+function Brightness({ d, look }: { d: LookScreen; look: HouseLook }) {
   const power = useTopic('power');
   const library = useTopic('looks');
   const sprite = useSprite(thumbFor(look, library?.looks));
   const mine = power?.looks?.find((p) => p.id === look.id);
-  const live = useLive(Math.round(look.brightness * 100), (v) => press('look.change', { look: look.id, settings: { brightness: v / 100 } }, { group: visitGroup(look.id) }));
+  const now = Number(d.values['brightness'] ?? look.brightness);
+  const h = useHeldValue(Math.round((Number.isFinite(now) ? now : look.brightness) * 100));
+  const error = d.errors['brightness'];
   return (
     <section className={styles.section} aria-label={WORDS.brightnessOf(look.name)}>
       <BrightnessStrip
         label={WORDS.brightnessOf(look.name)}
         heading="Brightness"
         size="big"
-        value={live.value}
+        value={h.value}
         colors={sprite ? restColors(sprite, 12) : undefined}
         limited={Boolean(mine?.held)}
         shows={mine?.held ? `the house shows ${Math.round(mine.delivered * 100)}%` : undefined}
         changesLights
-        onChange={live.set}
-        onChangeEnd={live.end}
+        onChange={(v) => {
+          h.move(v);
+          d.set({ brightness: v / 100 }, false);
+        }}
+        onChangeEnd={(v) => {
+          d.set({ brightness: v / 100 }, true);
+          h.end();
+        }}
         action={
           <Button tone="pill" size="sm" icon="sun" label={SAY.eyesUpLabel(look.name)} onPress={() => navigate(pathTo('eyes-up', { look: look.id }))}>
             {SAY.eyesUp}
           </Button>
         }
       />
-      {live.error && (
+      {error && (
         <p className={cx(text.m, styles.error)} role="alert">
-          {live.error}
+          {error}
         </p>
       )}
       {/* A sample up to half a second old (E3b): said as what the house shows, never as a number that moves with the thumb. */}

@@ -100,7 +100,8 @@ async function back(page, link) {
  * and say the server's value in the same terms.
  */
 const SLIDERS = [
-  { name: 'Brightness', look: { effect: 'solid', params: { color: '#ff0000', brightness: 0.5 } }, read: (s) => s.inputValue().then(Number), server: (p) => Math.round((p.brightness ?? 1) * 100), other: { brightness: 0.2 } },
+  // Brightness is Adjust's (WP6), named for the look there.
+  { name: 'Brightness', label: /^Brightness of/, look: { effect: 'solid', params: { color: '#ff0000', brightness: 0.5 } }, read: (s) => s.inputValue().then(Number), server: (p) => Math.round((p.brightness ?? 1) * 100), other: { brightness: 0.2 } },
   { name: 'Speed', look: { effect: 'chase', params: { speed: '0.2 m/s' } }, read: (s) => s.inputValue().then(Number), server: (p) => num(p.speed), other: { speed: '-0.3 m/s' } },
   { name: 'Width', look: { effect: 'chase', params: { width: '0.5 m' } }, read: (s) => s.inputValue().then(Number), server: (p) => num(p.width), other: { width: '1.5 m' } },
   { name: 'Bursts', release: true, look: { effect: 'burst', params: { rate: '1.95 /s' } }, read: (s) => s.inputValue().then(Number), server: (p) => num(p.rate), other: { rate: '0.5 /s' } },
@@ -110,9 +111,13 @@ for (const k of SLIDERS) {
   test(`${k.name}: shows the server's value except during its own gesture, by every route (review 2, R1, R3)`, { skip }, async () => {
     await clear();
     const { id } = await api('POST', '/api/v1/layers', { ...k.look, target: 'porch' });
-    const { ctx, page, link } = await open(`look/${id}/more`);
+    // A look's main settings and its brightness are on Adjust (WP6); the rest on More settings.
+    const { ctx, page, link } = await open(`look/${id}`);
     try {
-      const slider = page.getByRole('slider', { name: k.name, exact: true });
+      const slider = k.label ? page.getByRole('slider', { name: k.label }) : page.getByRole('slider', { name: k.name, exact: true });
+      await page.getByRole('slider', { name: /^Brightness of/ }).waitFor();
+      await page.waitForTimeout(300);
+      if ((await slider.count()) === 0) await page.goto(`${gs.url}/v2/look/${id}/more`);
       await slider.scrollIntoViewIfNeeded();
       const server = async () => k.server(await params(id));
       const read = () => k.read(slider);

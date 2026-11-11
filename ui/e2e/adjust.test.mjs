@@ -87,11 +87,15 @@ test('E3 and E6: a visit to Adjust changes the look on the house, and one Undo t
     await page.getByRole('slider', { name: /^Brightness of/ }).waitFor();
     await page.getByText('Changes show on the house as you make them').waitFor();
 
-    // Brightness, by keyboard: 50% to 55%.
+    // Brightness, by keyboard: 50% to 55%. Each key is a gesture: once it ends the strip shows the
+    // house's value (WP5.11), so each step waits for the one before to land.
     const strip = page.getByRole('slider', { name: /^Brightness of/ });
     await strip.focus();
-    for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight');
-    await until(async () => (await layer(id)).params.brightness === 0.55, 'brightness 55%');
+    for (let i = 1; i <= 5; i++) {
+      await page.keyboard.press('ArrowRight');
+      await until(async () => Math.round((await layer(id)).params.brightness * 100) === 50 + i, `brightness ${50 + i}%`);
+      await until(async () => Number(await strip.inputValue()) === 50 + i, `the strip shows ${50 + i}%`);
+    }
 
     // A main control: Speed, one key.
     await page.getByRole('slider', { name: 'Speed' }).focus();
@@ -243,6 +247,10 @@ test('Eyes up: up is brighter, a speed goes through zero with no jump, the keys 
     await until(async () => Math.abs((await layer(id)).params.brightness - 0.7) <= 0.02, 'about 70%');
     assert.ok(sent.every((c) => !('speed' in (c.settings ?? {}))), 'an up-and-down drag changes brightness only');
 
+    // The up drag's last value is on the house, and its request has been seen, before the next drag is counted.
+    const lastBright = () => sent.filter((c) => 'brightness' in (c.settings ?? {})).at(-1)?.settings.brightness;
+    await until(async () => (await layer(id)).params.brightness === lastBright(), 'the up drag settled');
+    await page.waitForTimeout(300);
     // Left across most of the screen: 0.6 m/s down through zero, in small steps, never a jump.
     sent.length = 0;
     const left = await drag(page, 330, 500, 30, 520, 30);
