@@ -81,6 +81,11 @@ export function subscribeEdits(fn: () => void): () => void {
   return () => listeners.delete(fn);
 }
 
+/** editOf is a part's state now, outside React: whether a change is unresolved, and the last answer's line. */
+export function editOf(part: Part): { busy: boolean; error: string | null } {
+  return { busy: (parts[part]?.pending ?? 0) > 0, error: parts[part]?.error ?? null };
+}
+
 export interface Edits {
   /** Any change to the try-on unresolved. */
   pending: boolean;

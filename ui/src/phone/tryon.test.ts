@@ -78,3 +78,12 @@ test('dimmers at 0% that hide the try-on, and the raise', () => {
   assert.equal(alsoLine([porch], []), null);
   assert.equal(alsoLine([], [{ id: '1', name: 'Hearth glow', place: 'Shed' }]), null);
 });
+
+test('the time token\'s other branches: a time of day it cannot read, another length, a duration it cannot read', () => {
+  assert.equal(timeKey({ until: '2026-11-10T23:30:00Z' }), null);
+  assert.equal(timeWords({ until: 'whenever' }, clock), 'until a time');
+  assert.equal(timeWords({ for: '20m' }, clock), '20 minutes');
+  assert.equal(timeWords({ for: 'soon' }, clock), 'a while');
+  assert.equal(seconds('1.5h'), 5400);
+  assert.equal(seconds('2 min'), 120);
+});

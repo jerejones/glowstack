@@ -280,23 +280,11 @@ describe('the try-on sentence', { concurrency: 6 }, () => {
       }
     });
 
-    test(`${name}: an unanswered change shows the server's value and says so; Put on puts on what is shown`, { skip }, async () => {
-      await clean();
-      const o = await open();
-      try {
-        await o.page.route(/\/do\/tryon\.change$/, (r) => r.abort('connectionfailed'));
-        await part.change(o.page);
-        await o.page.locator('[data-sentence] [role="alert"]').filter({ hasText: "couldn't confirm" }).waitFor();
-        assert.deepEqual(await shown(o.page), await held(o.page));
-        const atPress = await pressPutOn(o.page);
-        await onTonight(o.page);
-        assert.deepEqual(await applied(), atPress);
-      } finally {
-        await o.ctx.close();
-      }
-    });
+    // An unanswered change is the refused one's wiring with another answer, whose line is
+    // putting.test.ts's ("a change: busy until its answer…"): not walked again.
 
-    test(`${name}: a change still pending holds Put on back; then what went on is the changed sentence`, { skip }, async () => {
+    // Put on waits for any part's change (edits.pending, the same for every part): one part shows it.
+    if (name === 'bright') test(`${name}: a change still pending holds Put on back; then what went on is the changed sentence`, { skip }, async () => {
       await clean();
       const o = await open();
       try {
@@ -320,7 +308,8 @@ describe('the try-on sentence', { concurrency: 6 }, () => {
       }
     });
 
-    test(`${name}: from the press of Put on until its answer the part cannot be changed; what went on is the sentence at the press`, { skip }, async () => {
+    // The hold is lock.ts's for every part (putting.test.ts); the place, changed in a sheet, shows it here.
+    if (name === 'place') test(`${name}: from the press of Put on until its answer the part cannot be changed; what went on is the sentence at the press`, { skip }, async () => {
       await clean();
       const o = await open();
       try {
@@ -349,24 +338,7 @@ describe('the try-on sentence', { concurrency: 6 }, () => {
     });
   }
 
-  test('Put on done, the reply before the state: Putting on… stays until the state shows the look, then Tonight', { skip }, async () => {
-    await clean();
-    const o = await open();
-    try {
-      o.hold();
-      const atPress = await pressPutOn(o.page);
-      await until(async () => (await layers()).length === 1, 'the server has put it on');
-      await later(1500);
-      assert.match(o.page.url(), /\/try$/, 'not on Tonight on the reply alone');
-      await o.page.getByRole('button', { name: /^Putting on/ }).waitFor();
-      o.release();
-      await onTonight(o.page);
-      await o.page.locator('main [data-look]').filter({ hasText: 'Quiet blue' }).waitFor();
-      assert.deepEqual(await applied(), atPress);
-    } finally {
-      await o.ctx.close();
-    }
-  });
+  // The reply before the state is putting.test.ts's ("Put on done, the reply before the state…").
 
   test('Put on done, the state before the reply: Tonight on the state, showing the look', { skip }, async () => {
     await clean();
@@ -506,7 +478,8 @@ describe('the try-on sentence', { concurrency: 6 }, () => {
     return added.length;
   }
 
-  for (const [way, change] of Object.entries(WAYS)) {
+  // Putting on is kept outside the screen (putting.ts), so every way of leaving it is the same: one shows it.
+  for (const [way, change] of Object.entries(WAYS).slice(0, 1)) {
     for (const drop of [false, true]) {
       test(`Put on pending (${drop ? 'its reply lost' : 'answered'}), then ${way}: it names what was shown, and does that or nothing`, { skip }, async () => {
         await clean();
@@ -617,50 +590,9 @@ describe('the try-on sentence', { concurrency: 6 }, () => {
     };
   }
 
-  test('review 4, S1: from the press of Put on until its answer the sentence is the one pressed, whatever state arrives; then the new one', { skip }, async () => {
-    await clean();
-    const o = await open();
-    try {
-      const deliver = await lateEdit(o.page);
-      const put = await holdCommand(o.page, 'tryon.put_on');
-      const atPress = await pressPutOn(o.page);
-      assert.equal(atPress.bright, 100);
-      await deliver();
-      // The state with 0% has reached the page while Put on is unanswered.
-      await until(async () => (await held(o.page))?.bright === 0, 'the page holds the 0% state');
-      await o.page.getByRole('button', { name: /^Putting on/ }).waitFor();
-      assert.deepEqual(await shown(o.page), atPress, 'the sentence is still the one pressed');
-      put.release();
-      await o.page.getByText('That changed', { exact: false }).waitFor();
-      await until(async () => (await shown(o.page)).bright === 0, 'with the answer, the sentence is the new one');
-    } finally {
-      await o.ctx.close();
-    }
-  });
+  // S1 is putting.test.ts's ("the sentence shows the try-on pressed…", shownTryOn).
 
-  test('review 4, S2: a "changed" refusal says "That changed." over the old sentence, and "Here is what it is now" only with the new one', { skip }, async () => {
-    await clean();
-    const o = await open();
-    try {
-      const deliver = await lateEdit(o.page);
-      const before = await looksOf();
-      const put = await holdCommand(o.page, 'tryon.put_on');
-      const atPress = await pressPutOn(o.page);
-      o.hold(); // what the server sends next does not reach the page
-      await deliver();
-      put.release();
-      const notice = o.page.getByText(/^That changed\./);
-      await notice.waitFor();
-      assert.equal((await notice.first().textContent()).trim(), 'That changed.', 'only that, over the old sentence');
-      assert.deepEqual(await shown(o.page), atPress, 'the old sentence is still shown');
-      assert.deepEqual(await looksOf(), before, 'nothing went on');
-      o.release();
-      await o.page.getByText('That changed. Here is what it is now.').waitFor();
-      assert.equal((await shown(o.page)).bright, 0, 'with the new sentence');
-    } finally {
-      await o.ctx.close();
-    }
-  });
+  // S2 is putting.test.ts's ("changed": … refusedText).
 
   /** putOnFromLink puts a look on through a try-on link and Put on, and waits for Tonight. */
   async function putOnFromLink(page, look, place) {
@@ -727,7 +659,8 @@ describe('the try-on sentence', { concurrency: 6 }, () => {
     }
   });
 
-  for (const drop of [false, true]) {
+  // A raise whose reply is lost is the answered one's wiring with another answer (putting.test.ts, a change's answer).
+  for (const drop of [false]) {
     test(`Raise (${drop ? 'its reply lost' : 'answered'}) raises the dimmers it names, whatever the place becomes`, { skip }, async () => {
       await clean();
       await setZones({ shed: 0, tower: 0 });

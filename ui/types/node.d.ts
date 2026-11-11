@@ -11,7 +11,18 @@ declare module 'node:test' {
   type Fn = () => void | Promise<void>;
   export function test(name: string, fn: Fn): Promise<void>;
   export default test;
+  /** Node's fake timers: setInterval and Date under the test's hand. */
+  export const mock: {
+    timers: {
+      enable(options: { apis: ('setInterval' | 'setTimeout' | 'Date')[]; now?: number }): void;
+      tick(ms: number): void;
+      reset(): void;
+    };
+  };
 }
+
+/** The event loop's next turn, after every promise settled now. */
+declare function setImmediate(fn: () => void): unknown;
 
 declare module 'node:assert/strict' {
   interface Assert {
