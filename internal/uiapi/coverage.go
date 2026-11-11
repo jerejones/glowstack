@@ -89,6 +89,7 @@ type coverLook struct {
 	id, name string
 	lights   []int32 // its place set's lights, sorted
 	covers   bool
+	black    bool // it sends no light of its own (describe.GivesNoLight)
 }
 
 // coverage is what coverage found for one look.
