@@ -73,6 +73,19 @@ function changes(page) {
   return out;
 }
 
+/** onAdjust waits for Adjust itself: its URL and the Eyes up pill only it has (Tonight's cards have brightness strips too). */
+async function onAdjust(page, id) {
+  await page.waitForURL(new RegExp(`/v2/look/${id}$`));
+  await page.getByRole('button', { name: /^Eyes up:/ }).waitFor();
+}
+
+/** openFromTonight taps a card's arrow once Tonight has drawn that card's controls. */
+async function openFromTonight(page, id) {
+  await page.getByRole('slider', { name: /^Brightness of/ }).first().waitFor();
+  await page.locator(`a[href$="look/${id}"]`).first().tap();
+  await onAdjust(page, id);
+}
+
 const heading = (page, name) => page.locator('main h1', { hasText: name }).waitFor();
 const placeOf = (l) => [...(l.targets ?? [l.target])].join(',');
 
@@ -83,8 +96,7 @@ test('E3 and E6: a visit to Adjust changes the look on the house, and one Undo t
   try {
     await page.goto(`${gs.url}/v2/`);
     // The card's arrow, "Adjust {look}".
-    await page.locator(`a[href$="look/${id}"]`).first().tap();
-    await page.getByRole('slider', { name: /^Brightness of/ }).waitFor();
+    await openFromTonight(page, id);
     await page.getByText('Changes show on the house as you make them').waitFor();
 
     // Brightness, by keyboard: 50% to 55%. Each key is a gesture: once it ends the strip shows the
@@ -143,8 +155,7 @@ test('Adjust opens from Tonight and from a pasted link, and closes both ways', {
   try {
     // From Tonight: the down arrow goes Back.
     await page.goto(`${gs.url}/v2/`);
-    await page.locator(`a[href$="look/${id}"]`).first().tap();
-    await page.getByRole('slider', { name: /^Brightness of/ }).waitFor();
+    await openFromTonight(page, id);
     await page.getByRole('button', { name: 'Close' }).first().tap();
     await heading(page, 'Tonight');
     assert.ok(page.url().endsWith('/v2/'), page.url());
@@ -156,7 +167,7 @@ test('Adjust opens from Tonight and from a pasted link, and closes both ways', {
     // Escape-free keyboard way in: the card's menu has Adjust.
     await page.getByRole('button', { name: /^More for/ }).first().tap();
     await page.getByRole('menuitem', { name: /^Adjust/ }).tap();
-    await page.getByRole('slider', { name: /^Brightness of/ }).waitFor();
+    await onAdjust(page, id);
   } finally {
     await page.close();
   }
