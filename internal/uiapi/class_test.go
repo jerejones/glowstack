@@ -1,0 +1,379 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package uiapi
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jerejones/glowstack/internal/config"
+	"github.com/jerejones/glowstack/internal/journal"
+	"github.com/jerejones/glowstack/internal/storage"
+)
+
+// Two tests that close WP1 review 1's classes of finding, for every
+// command this package added (the try-on's, dimmer.raise for a try-on,
+// the library's, and undo of a library step):
+//
+//   - TestEveryNewCommandIsRefusedWhenLate: a command held up past its
+//     deadline at any point where it can block is refused, and changes
+//     nothing. Each change it makes is made in F5a's one transaction
+//     (the house, the dimmers and a try-on, through App.Change and
+//     House.Also) or, for the library, under the library's lock, with the
+//     deadline checked at the moment of the write.
+//   - TestEveryRefusalChangesNothing: a command refused for any of its
+//     reasons leaves the session, its try-on and undo, the house, the
+//     dimmers, the library's files and the history exactly as they were.
+
+// opStore is a store that records the data folder's reads and writes, and
+// can hold up a read or a write.
+type opStore struct {
+	storage.Store
+	mu  sync.Mutex
+	ops []string // "r:<file>" or "w:<file>"
+	// onRead, when set, is called on the nth read of file (counting from
+	// when it was set); hold blocks a write of file until released.
+	file   string
+	n      int
+	onRead func()
+	hold   string
+	held   chan struct{}
+	freed  chan struct{}
+}
+
+func (s *opStore) Read(name string) ([]byte, error) {
+	s.mu.Lock()
+	s.ops = append(s.ops, "r:"+name)
+	var fire func()
+	if s.onRead != nil && name == s.file {
+		if s.n--; s.n == 0 {
+			fire, s.onRead = s.onRead, nil
+		}
+	}
+	s.mu.Unlock()
+	if fire != nil {
+		fire()
+	}
+	return s.Store.Read(name)
+}
+
+func (s *opStore) Write(name string, data []byte) error {
+	s.mu.Lock()
+	s.ops = append(s.ops, "w:"+name)
+	block := name == s.hold
+	held, freed := s.held, s.freed
+	s.mu.Unlock()
+	if block {
+		close(held)
+		<-freed
+	}
+	return s.Store.Write(name, data)
+}
+
+// world is a screen with a try-on of two looks (a new one, t1, and a
+// change to a look on the house), the porch's dimmer at 0%, a config
+// look changed here (warm-white) and a saved one (glitter-copy), whose
+// duplicate is this screen's newest step.
+type world struct {
+	t     *testing.T
+	r     *rig
+	sc    *screen
+	u     *ui
+	store *opStore
+	look  string // the look on the house
+}
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	w := &world{t: t}
+	w.r = newRig(t, rigOptions{store: func(s storage.Store) storage.Store { w.store = &opStore{Store: s}; return w.store }})
+	w.look = w.r.push("porch", "#ff0000")
+	w.sc = w.r.screen("")
+	w.u = w.r.uiOf()
+	w.sc.do("dimmer.set", "", map[string]any{"zone": "porch", "level": 0}).must(t)
+	w.sc.do("tryon.start", "", map[string]any{"look": "warm-white", "place": map[string]any{"targets": []string{"porch"}, "except": []string{}}}).must(t)
+	w.sc.do("tryon.add", "", map[string]any{"edit": w.look, "settings": map[string]any{"brightness": 0.5}}).must(t)
+	w.sc.do("looks.rename", "", map[string]any{"look": "warm-white", "name": "Warm"}).must(t)
+	w.sc.do("looks.duplicate", "", map[string]any{"look": "glitter"}).must(t)
+	return w
+}
+
+// snapshot is everything a command could change, as text.
+func (w *world) snapshot() string {
+	w.t.Helper()
+	s := w.u.sessions.get(w.sc.session.Session)
+	var b strings.Builder
+	enc := func(what string, v any) {
+		raw, err := json.Marshal(v)
+		if err != nil {
+			w.t.Fatal(err)
+		}
+		fmt.Fprintf(&b, "%s: %s\n", what, raw)
+	}
+	for _, l := range w.r.a.Stack.List() {
+		enc("look", []any{l.ID, l.Owner, l.Target, l.Targets, l.Except, l.Effect, l.Preset, l.Params, l.Lifetime, l.Seed})
+	}
+	enc("dimmers", w.r.a.Brightness())
+	if t := s.try.Load(); t != nil {
+		st := t.load()
+		enc("next", st.next)
+		for _, it := range st.items {
+			l := it.layer
+			enc("try", []any{it.key, it.edit, it.set, it.life, it.gone, l.Targets, l.Except, l.Target, l.Effect, l.Preset, l.Params})
+		}
+	}
+	w.u.commands.Lock()
+	for _, st := range s.steps {
+		enc("step", []any{st.group, st.library, w.u.stepText(st)})
+	}
+	enc("applied", s.applied)
+	w.u.commands.Unlock()
+	if v := s.undo.Load(); v != nil && v.text != nil {
+		enc("undo", *v.text)
+	}
+	for _, f := range []string{config.SavedPresetsFileName, libraryFile} {
+		raw, _ := w.store.Store.Read(f)
+		enc(f, string(raw))
+	}
+	for _, e := range w.r.a.Journal.Entries() {
+		if e.By.Kind != journal.KindSystem {
+			enc("entry", []any{e.What, e.IDs, e.Text})
+		}
+	}
+	enc("saved", w.r.a.Current().Config.Presets)
+	return b.String()
+}
+
+// same fails the test unless the world is as before.
+func (w *world) same(what, before string) {
+	w.t.Helper()
+	if after := w.snapshot(); after != before {
+		w.t.Fatalf("%s changed something:\nbefore:\n%s\nafter:\n%s", what, before, after)
+	}
+}
+
+// newCommand is one command this package added, with fields that make it
+// succeed in a new world.
+type newCommand struct {
+	name    string
+	fields  map[string]any
+	library bool // writes the library: blocks on its lock and its file
+}
+
+var newCommands = []newCommand{
+	{name: "tryon.start", fields: map[string]any{"look": "glitter"}},
+	{name: "tryon.add", fields: map[string]any{"look": "glitter"}},
+	{name: "tryon.change", fields: map[string]any{"item": "t1", "settings": map[string]any{"brightness": 0.3}}},
+	{name: "tryon.drop", fields: map[string]any{"item": "t1"}},
+	{name: "tryon.clear"},
+	{name: "tryon.put_on"},
+	{name: "dimmer.raise", fields: map[string]any{"tryon": true}},
+	{name: "looks.save", fields: map[string]any{"item": "t1", "name": "Kept look"}, library: true},
+	{name: "looks.rename", fields: map[string]any{"look": "glitter", "name": "Sparkles"}, library: true},
+	{name: "looks.duplicate", fields: map[string]any{"look": "glitter"}, library: true},
+	{name: "looks.delete", fields: map[string]any{"look": "glitter-copy"}, library: true},
+	{name: "looks.favorite", fields: map[string]any{"look": "glitter", "favorite": true}, library: true},
+	{name: "looks.restore", fields: map[string]any{"look": "warm-white"}, library: true},
+	{name: "undo", library: true}, // the world's newest step is a duplicate
+}
+
+// lastReadBeforeWrite is which read of the saved-looks file the command
+// makes last before its write, found by running it in a world of its own.
+func lastReadBeforeWrite(t *testing.T, c newCommand) int {
+	w := newWorld(t)
+	w.store.mu.Lock()
+	start := len(w.store.ops)
+	w.store.mu.Unlock()
+	w.sc.do(c.name, "", c.fields).must(t)
+	w.store.mu.Lock()
+	defer w.store.mu.Unlock()
+	n := 0
+	for _, op := range w.store.ops[start:] {
+		switch op {
+		case "r:" + config.SavedPresetsFileName:
+			n++
+		case "w:" + config.SavedPresetsFileName:
+			return n
+		}
+	}
+	t.Fatalf("%s never wrote %s", c.name, config.SavedPresetsFileName)
+	return 0
+}
+
+func TestEveryNewCommandIsRefusedWhenLate(t *testing.T) {
+	for _, c := range newCommands {
+		points := []string{"admitted", "the house's locks", "committing"}
+		if c.library {
+			points = []string{"admitted", "the library's lock", "the write's read"}
+		}
+		for _, point := range points {
+			t.Run(c.name+" at "+point, func(t *testing.T) {
+				var readN int
+				if point == "the write's read" {
+					readN = lastReadBeforeWrite(t, c)
+				}
+				w := newWorld(t)
+				late := func() { w.u.clock.skew.Add(commandMaxAge.Milliseconds() + 100) }
+				before := w.snapshot()
+				// The request is stamped before the hold, as a press is.
+				w.sc.seq++
+				req := w.sc.req("")
+				var a answer
+				send := func() { a = w.r.send(c.name, req, c.fields) }
+				switch point {
+				case "admitted", "committing":
+					hook := func(string) { late() }
+					if point == "admitted" {
+						admitted.Store(&hook)
+						defer admitted.Store(nil)
+					} else {
+						committing.Store(&hook)
+						defer committing.Store(nil)
+					}
+					send()
+				case "the house's locks":
+					tx := w.r.a.Stack.Begin()
+					done := make(chan struct{})
+					go func() { send(); close(done) }()
+					time.Sleep(50 * time.Millisecond) // it waits for the lock
+					late()
+					tx.Abort()
+					<-done
+				case "the library's lock":
+					w.store.mu.Lock()
+					w.store.hold, w.store.held, w.store.freed = "held.yaml", make(chan struct{}), make(chan struct{})
+					held, freed := w.store.held, w.store.freed
+					w.store.mu.Unlock()
+					wrote := make(chan struct{})
+					go func() { _, _ = w.r.a.WriteDataConfig("held.yaml", []byte("x\n")); close(wrote) }()
+					<-held // the library's lock is held
+					done := make(chan struct{})
+					go func() { send(); close(done) }()
+					time.Sleep(50 * time.Millisecond) // it waits for the lock
+					late()
+					close(freed)
+					<-done
+					<-wrote
+				case "the write's read":
+					w.store.mu.Lock()
+					w.store.file, w.store.n, w.store.onRead = config.SavedPresetsFileName, readN, late
+					w.store.mu.Unlock()
+					send()
+				}
+				w.u.clock.skew.Store(0)
+				a.refused(t, "stale")
+				w.same(c.name+" held at "+point, before)
+			})
+		}
+	}
+}
+
+// refusalCase is a command run into one of its refusals; prep, if set, makes
+// the world ready for it first.
+type refusalCase struct {
+	name   string
+	fields map[string]any
+	code   string
+	prep   func(*world)
+}
+
+func TestEveryRefusalChangesNothing(t *testing.T) {
+	long := strings.Repeat("x", maxLookName+1)
+	place := func(targets ...string) map[string]any {
+		return map[string]any{"targets": append([]string{}, targets...), "except": []string{}}
+	}
+	refusals := []refusalCase{
+		{"tryon.start", map[string]any{}, "bad_request", nil},
+		{"tryon.start", map[string]any{"look": "glitter", "pattern": "solid"}, "bad_request", nil},
+		{"tryon.start", map[string]any{"look": "nope"}, "not_found", nil},
+		{"tryon.start", map[string]any{"pattern": "nope"}, "not_found", nil},
+		{"tryon.start", map[string]any{"edit": "nope"}, "not_found", nil},
+		{"tryon.start", map[string]any{"look": "glitter", "place": place()}, "bad_request", nil},
+		{"tryon.start", map[string]any{"look": "glitter", "place": place("nowhere")}, "not_found", nil},
+		{"tryon.start", map[string]any{"pattern": "solid", "settings": map[string]any{"color": "not-a-color"}}, "bad_request", nil},
+		{"tryon.start", map[string]any{"look": "glitter", "lifetime": map[string]any{"for": "soon"}}, "bad_request", nil},
+		{"tryon.start", map[string]any{"look": "glitter", "lifetime": map[string]any{"for": "1 h", "until": time.Now().Add(time.Hour)}}, "bad_request", nil},
+		{"tryon.add", map[string]any{"look": "nope"}, "not_found", nil},
+		{"tryon.add", map[string]any{"edit": "LOOK"}, "already", nil},
+		{"tryon.add", map[string]any{"look": "glitter"}, "too_many", func(w *world) {
+			for range maxTryLooks - 2 {
+				w.sc.do("tryon.add", "", map[string]any{"look": "glitter"}).must(w.t)
+			}
+		}},
+		{"tryon.change", map[string]any{"item": "nope", "settings": map[string]any{"brightness": 0.2}}, "not_found", nil},
+		{"tryon.change", map[string]any{"item": "t1"}, "bad_request", nil},
+		{"tryon.change", map[string]any{"item": "eLOOK", "look": "glitter"}, "bad_request", nil},
+		{"tryon.change", map[string]any{"item": "t1", "look": "glitter", "pattern": "solid"}, "bad_request", nil},
+		{"tryon.change", map[string]any{"item": "t1", "look": "nope"}, "not_found", nil},
+		{"tryon.change", map[string]any{"item": "t1", "settings": map[string]any{"color": "not-a-color"}}, "bad_request", nil},
+		{"tryon.change", map[string]any{"item": "t1", "place": place("porch"), "add": "shed"}, "bad_request", nil},
+		{"tryon.change", map[string]any{"item": "t1", "place": place("nowhere")}, "not_found", nil},
+		{"tryon.change", map[string]any{"item": "t1", "lifetime": map[string]any{"for": "soon"}}, "bad_request", nil},
+		{"tryon.drop", map[string]any{"item": "nope"}, "not_found", nil},
+		{"tryon.clear", nil, "no_tryon", func(w *world) { w.sc.do("tryon.clear", "", nil).must(w.t) }},
+		{"tryon.drop", map[string]any{"item": "t1"}, "no_tryon", func(w *world) { w.sc.do("tryon.clear", "", nil).must(w.t) }},
+		{"tryon.change", map[string]any{"item": "t1", "settings": map[string]any{"brightness": 0.2}}, "no_tryon", func(w *world) { w.sc.do("tryon.clear", "", nil).must(w.t) }},
+		{"tryon.put_on", nil, "no_tryon", func(w *world) { w.sc.do("tryon.clear", "", nil).must(w.t) }},
+		{"tryon.put_on", nil, "gone", func(w *world) {
+			w.r.do("DELETE", w.r.url+"/api/v1/layers/"+w.look, nil, nil)
+			w.sc.mineAt(0, "gone", func(m *Mine) bool { return m.TryOn != nil && m.TryOn.Looks[1].Gone })
+		}},
+		{"dimmer.raise", map[string]any{"tryon": true}, "no_tryon", func(w *world) { w.sc.do("tryon.clear", "", nil).must(w.t) }},
+		{"dimmer.raise", map[string]any{"tryon": true}, "nothing_to_raise", func(w *world) {
+			w.sc.do("dimmer.set", "", map[string]any{"zone": "porch", "level": 1}).must(w.t)
+		}},
+		{"looks.save", map[string]any{}, "bad_request", nil},
+		{"looks.save", map[string]any{"item": "t1", "look": "LOOK", "name": "Two"}, "bad_request", nil},
+		{"looks.save", map[string]any{"item": "nope", "name": "Kept"}, "not_found", nil},
+		{"looks.save", map[string]any{"look": "nope", "name": "Kept"}, "not_found", nil},
+		{"looks.save", map[string]any{"item": "t1"}, "bad_request", nil},
+		{"looks.save", map[string]any{"item": "t1", "name": long}, "bad_request", nil},
+		{"looks.save", map[string]any{"item": "t1", "replace": "nope"}, "not_found", nil},
+		{"looks.save", map[string]any{"item": "t1", "name": "Kept"}, "no_tryon", func(w *world) { w.sc.do("tryon.clear", "", nil).must(w.t) }},
+		{"looks.rename", map[string]any{"look": "glitter", "name": " "}, "bad_request", nil},
+		{"looks.rename", map[string]any{"look": "glitter", "name": long}, "bad_request", nil},
+		{"looks.rename", map[string]any{"look": "nope", "name": "Sparkles"}, "not_found", nil},
+		{"looks.duplicate", map[string]any{"look": "nope"}, "not_found", nil},
+		{"looks.duplicate", map[string]any{"look": "glitter", "name": long}, "bad_request", nil},
+		{"looks.delete", map[string]any{"look": "glitter"}, "config_look", nil},
+		{"looks.delete", map[string]any{"look": "warm-white"}, "config_look", nil},
+		{"looks.delete", map[string]any{"look": "nope"}, "not_found", nil},
+		{"looks.favorite", map[string]any{"look": "nope", "favorite": true}, "not_found", nil},
+		{"looks.restore", map[string]any{"look": "glitter"}, "not_changed", nil},
+		{"looks.restore", map[string]any{"look": "nope"}, "not_found", nil},
+		{"undo", nil, "needs_confirm", func(w *world) {
+			w.r.screen("Other").do("looks.rename", "", map[string]any{"look": "glitter-copy", "name": "Theirs"}).must(w.t)
+		}},
+	}
+	// Every new command has a refusal here.
+	for _, c := range newCommands {
+		if !slices.ContainsFunc(refusals, func(r refusalCase) bool { return r.name == c.name }) {
+			t.Errorf("no refusal of %s is tested", c.name)
+		}
+	}
+	for _, rf := range refusals {
+		t.Run(rf.name+" "+rf.code, func(t *testing.T) {
+			w := newWorld(t)
+			fields := map[string]any{}
+			for k, v := range rf.fields {
+				if s, ok := v.(string); ok {
+					v = strings.ReplaceAll(s, "LOOK", w.look)
+				}
+				fields[k] = v
+			}
+			if rf.prep != nil {
+				rf.prep(w)
+			}
+			before := w.snapshot()
+			w.sc.do(rf.name, "", fields).refused(t, rf.code)
+			w.same(rf.name+" refused as "+rf.code, before)
+		})
+	}
+}
