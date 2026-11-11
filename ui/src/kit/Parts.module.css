@@ -1,0 +1,211 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* A dashed row that adds one more (ui.css's .addrow): an outline at 3 to 1. */
+.add {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  width: 100%;
+  min-height: 48px;
+  padding: var(--space-6) var(--space-14);
+  border: 1px dashed var(--edge); /* not text: the add row's dashed outline, 3 to 1 */
+  border-radius: var(--radius-14);
+  font-family: var(--text);
+  font-weight: var(--weight-regular);
+  font-size: var(--type-b-size);
+  line-height: var(--type-b-line);
+  color: var(--t2);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-step);
+}
+
+.add[data-hovered],
+.add[data-demo='hover'] {
+  background: var(--s2);
+  color: var(--t1);
+}
+
+.add[data-pressed],
+.add[data-demo='pressed'] {
+  background: var(--s1);
+}
+
+.add[data-focus-visible],
+.add[data-demo='focus'] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.add[data-disabled] {
+  border-color: var(--dis-edge);
+  color: var(--dis-text);
+  background: transparent;
+  cursor: default;
+}
+
+/* Loading: the control's shape in gray, still. */
+.sk {
+  display: block;
+  flex: none;
+  background: linear-gradient(90deg, var(--s2), var(--s3) 50%, var(--s2));
+  border-radius: var(--radius-8);
+}
+
+.sk_chip {
+  width: var(--w, 72px);
+  height: var(--hit-phone);
+  border-radius: var(--radius-pill);
+}
+
+:global(html[data-shell='desktop']) .sk_chip {
+  height: var(--h-chip);
+}
+
+.sk_pill {
+  width: var(--w, 160px);
+  height: var(--h-btn-md);
+  border-radius: var(--radius-pill);
+}
+
+.sk_choice {
+  width: var(--w, 192px);
+  height: 52px;
+  border-radius: var(--radius-pill);
+}
+
+:global(html[data-shell='desktop']) .sk_choice {
+  height: var(--h-btn-sm);
+}
+
+.sk_row {
+  width: var(--w, 48px);
+  height: 30px;
+}
+
+.sk_line {
+  width: var(--w, 110px);
+  height: 12px;
+  border-radius: var(--radius-6);
+}
+
+.sk_tile {
+  width: var(--w, 192px);
+  height: 62px;
+  border-radius: var(--radius-14);
+}
+
+.sk_strip {
+  width: var(--w, 160px);
+  height: 14px;
+  border-radius: var(--radius-pill);
+}
+
+/* A tile: a number with its name (d-states's Tile). It opens its detail. */
+.tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 176px;
+  min-height: 62px;
+  padding: var(--space-8) var(--space-12);
+  background: var(--s1);
+  border: 1px solid var(--line); /* not text: the tile's hairline */
+  border-radius: var(--radius-14);
+  color: var(--t1);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-step);
+}
+
+.tileName {
+  font-family: var(--text);
+  font-weight: var(--weight-regular);
+  font-size: var(--type-m-size);
+  line-height: var(--type-m-line);
+  color: var(--t2);
+}
+
+.tileValue {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-4);
+}
+
+/* The number: display, d2 (the mockup's 20 px). */
+.tileNum {
+  font-family: var(--display);
+  font-weight: var(--weight-bold);
+  font-size: var(--type-d2-size);
+  line-height: var(--type-d2-line);
+  font-feature-settings: var(--numbers);
+}
+
+.tileOf {
+  font-family: var(--text);
+  font-weight: var(--weight-regular);
+  font-size: var(--type-m-size);
+  line-height: var(--type-m-line);
+  color: var(--t2);
+}
+
+.tile[data-hovered],
+.tile[data-demo='hover'] {
+  background: var(--s2);
+}
+
+.tile[data-pressed],
+.tile[data-demo='pressed'] {
+  background: var(--bg);
+}
+
+.tile[data-focus-visible],
+.tile[data-demo='focus'] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+/* Last known: the number is kept, its words step down a tone. */
+.tile[data-disabled] {
+  background: var(--dis-fill);
+  color: var(--step-t1);
+  cursor: default;
+}
+
+.tile[data-disabled] .tileName,
+.tile[data-disabled] .tileOf {
+  color: var(--step-t2);
+}
+
+/* It cannot be read: a red edge, the name in red, "?". */
+.tileBad {
+  border-color: var(--bad-line);
+}
+
+.tileBad .tileName {
+  font-weight: var(--weight-semibold);
+  color: var(--bad);
+}
+
+.tileBad .tileNum {
+  color: var(--t2);
+}
+
+/* The ring: --v percent of it warm, the rest a dark surface. */
+.ring {
+  --hole: var(--bg);
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-pill);
+  background:
+    radial-gradient(closest-side, var(--hole) 70%, transparent 72%),
+    conic-gradient(var(--real) 0 calc(var(--v) * 1%), var(--s3) calc(var(--v) * 1%) 100%);
+}
+
+.ringOnS2 {
+  --hole: var(--s2);
+}

@@ -2014,6 +2014,59 @@ spinner. The desktop's shell and its heavier pages (the show editor, the
 Workshop's pages) load only when they are used, and show their own
 shape while they do.
 
+### The controls
+
+Every screen is built from one set of controls (`ui/src/kit/`), shown at
+`/kit` in every state: resting, pointer over it, pressed, keyboard focus,
+disabled with its reason, and loading or error. Each kind of setting has
+one control, used wherever that kind appears.
+
+- **Buttons** are pills. One warm button per screen makes real light
+  (**Put on the house**); the others are gray, quiet (an outline), cool
+  (this screen only) or amber (it needs you). Buttons on one line take
+  their widths from their words.
+- **Chosen** is a fill with a check: a chip, a segment, a rung of the
+  place ladder, a travel tile, a row you choose, a swatch (a check on a
+  dark disc and a ring inside its edge). **Focus** is the warm ring 3 px
+  out from the control, and both can show at once. **Where I am** (the
+  current tab, the selected row) is neither: a firmer surface and a
+  hairline.
+- **Disabled** keeps the control's shape on a quieter surface, with a line
+  under it saying why. Where a group shares one line (a row of chips, a
+  setting with a field and a button), that line describes every control
+  in it to a screen reader. A tab is never disabled.
+- **Sliders** (a setting, speed, a brightness strip) move with a sideways
+  drag or a tap on the row. A finger moving up or down scrolls the screen
+  and leaves the slider alone: the phone decides which a touch is, once,
+  and the slider never moves during a scroll. The arrow keys step, Page Up and Down take
+  bigger steps, and Home and End go to the ends. Speed has a zero mark
+  and its ends say real directions. Each is spoken in words, as a
+  person would say it: "80 percent", "0.6 meters a second, toward the
+  shed", "3 meters, 10 feet, 180 lights". Keyboard focus rings the whole
+  slider, its track and its thumb together.
+- **The brightness strip** is a strip of lights lit to the level in the
+  look's own colors, with the sun and the number. A dimmer's strip is warm
+  white. On Adjust the word, the sun and the number are on one line and
+  the strip takes the whole width under them. An amber bolt says the power
+  supply is holding the lights back.
+- **A number that can be typed** (a band's width, a length in one of its
+  three units) opens a field in its place, with **Apply** and **Cancel**.
+  While the connection is lost, Apply waits with the reason under it, and
+  nothing typed is applied later.
+  Escape cancels it. Either way the keyboard goes back where it was.
+  A stepper's least and most each say why when reached.
+- **Words that are not controls:** tags ("Changed here", "On the house",
+  "Trying on", "Needs you"); the line at the top of a screen that says
+  where its changes go (warm: "Changes show on the house as you make
+  them"; cool: "Trying on · this screen only"); and notices (the red
+  line, the amber power note, the practice bar).
+- **Motion.** A card someone else changed pulses once; a card taken off
+  folds away. A sheet slides up. Under reduced motion none of these move:
+  the card simply changes or goes.
+
+The color wheel, the angle dial, the bands strip and the palette list are
+built with the screens that first use them.
+
 ### Lost connection
 
 When the screen cannot reach Glowstack, a bar in the red line style says

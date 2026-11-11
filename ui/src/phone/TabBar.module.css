@@ -57,11 +57,39 @@
   stroke-width: 2;
 }
 
-.tab[data-hovered] {
+.tab[data-hovered],
+.tab[data-demo='hover'] {
   background: var(--s1);
 }
 
-.tab[data-pressed] {
+.tab[data-pressed],
+.tab[data-demo='pressed'] {
   background: var(--s2);
+}
+
+.tab[data-pressed] {
   transform: scale(var(--press-scale));
+}
+
+.tab[data-focus-visible],
+.tab[data-demo='focus'] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.iconBox {
+  position: relative;
+  display: flex;
+}
+
+/* Something behind the tab needs you: a small amber dot by its icon. */
+.dot {
+  position: absolute;
+  top: -2px;
+  right: -6px;
+  width: 9px;
+  height: 9px;
+  border-radius: var(--radius-pill);
+  background: var(--warn);
+  border: 2px solid var(--bg); /* not text: lifts the dot off the icon */
 }

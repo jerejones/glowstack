@@ -10,6 +10,7 @@
 
 import { Link } from '../app/Link.tsx';
 import { Icon, type IconName } from '../kit/Icon.tsx';
+import { demoAttrs, type Demo } from '../kit/control.tsx';
 import { WORDS } from '../words.ts';
 import styles from './TabBar.module.css';
 import { cx } from '../styles/cx.ts';
@@ -23,11 +24,21 @@ export function TabBar({ current }: { current: 'tonight' | 'looks' | undefined }
   return (
     <nav className={styles.bar} aria-label={WORDS.tabs}>
       {TABS.map((t) => (
-        <Link key={t.id} to={t.to} className={cx(styles.tab)} current={current === t.id}>
-          <Icon name={t.icon} />
-          <span className={styles.label}>{t.label}</span>
-        </Link>
+        <Tab key={t.id} to={t.to} label={t.label} icon={t.icon} current={current === t.id} />
       ))}
     </nav>
+  );
+}
+
+/** One tab. /kit draws its states with `demo`; `dot` says something behind it needs you. */
+export function Tab({ to, label, icon, current, dot = false, demo }: { to: string; label: string; icon: IconName; current: boolean; dot?: boolean; demo?: Demo | undefined }) {
+  return (
+    <Link to={to} className={cx(styles.tab)} current={current} {...demoAttrs(demo)}>
+      <span className={styles.iconBox}>
+        <Icon name={icon} />
+        {dot && <span className={styles.dot} aria-hidden="true" />}
+      </span>
+      <span className={styles.label}>{label}</span>
+    </Link>
   );
 }

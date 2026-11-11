@@ -1,0 +1,29 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* Dots in the look's colors: a grid of holes in --trough over --look. */
+.ribbon {
+  --pitch: 6px;
+  flex: none;
+  display: block;
+  width: var(--w);
+  height: var(--hgt);
+  border-radius: var(--radius-10);
+  background:
+    radial-gradient(circle at center, transparent calc(var(--pitch) * 0.27), var(--trough) calc(var(--pitch) * 0.36)) 0 0 / var(--pitch) var(--pitch),
+    var(--look),
+    var(--trough);
+  box-shadow: 0 0 10px -2px var(--real-glow); /* not text: a faint glow around the lit picture */
+}
+
+.round {
+  border-radius: var(--radius-pill);
+}
+
+/* Disabled or stale: no color and no glow (F1b.7's picture treatment). */
+.off {
+  filter: var(--pic-off-filter); /* not text: a picture of light, losing its color */
+  opacity: var(--pic-off-opacity); /* not text: a picture of light, at half */
+  box-shadow: none;
+}

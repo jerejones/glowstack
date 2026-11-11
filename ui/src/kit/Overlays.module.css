@@ -1,0 +1,196 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* A menu (desk.css's .menu): a raised panel of lines. */
+.popover {
+  min-width: 264px;
+  max-width: min(360px, calc(100vw - 32px));
+  padding: var(--space-6);
+  border-radius: var(--radius-14);
+  background: var(--s2);
+  border: 1px solid var(--line2); /* not text: the menu's edge */
+  box-shadow: 0 14px 36px var(--shadow); /* not text: the menu's shadow */
+  color: var(--t1);
+}
+
+.menuTitle {
+  padding: 5px var(--space-10) 7px;
+  font-family: var(--text);
+  font-weight: var(--weight-regular);
+  font-size: var(--type-m-size);
+  line-height: var(--type-m-line);
+  color: var(--t2);
+}
+
+.menu {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6); /* room for the ring, 3 px out, between two lines */
+  outline: none;
+}
+
+/* An action: 36 px at a desk, 44 on the phone. */
+.item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  min-height: var(--hit-phone);
+  padding: var(--space-6) var(--space-10);
+  border-radius: var(--radius-8);
+  color: var(--t1);
+  cursor: pointer;
+  outline: none;
+}
+
+:global(html[data-shell='desktop']) .item {
+  min-height: var(--h-btn-sm);
+}
+
+.itemIcon {
+  color: var(--t2);
+}
+
+.itemWords {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.itemName {
+  font-family: var(--text);
+  font-weight: var(--weight-semibold);
+  font-size: var(--type-m-size);
+  line-height: var(--type-m-line);
+}
+
+.itemSays {
+  font-family: var(--text);
+  font-weight: var(--weight-regular);
+  font-size: var(--type-m-size);
+  line-height: var(--type-m-line);
+  color: var(--t2);
+}
+
+/* The pointer or the keyboard is on it: a lighter surface; the keyboard also rings it. */
+.item[data-hovered],
+.item[data-focused] {
+  background: var(--s3);
+}
+
+.item[data-focus-visible] {
+  position: relative;
+  z-index: 1;
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.item[data-pressed] {
+  background: var(--s1);
+}
+
+.item[data-disabled] {
+  color: var(--dis-text);
+  cursor: default;
+}
+
+.item[data-disabled] .itemIcon,
+.item[data-disabled] .itemSays {
+  color: var(--t2);
+}
+
+/* A tip: a small panel of words. */
+.tip {
+  max-width: 280px;
+  padding: 7px var(--space-12) var(--space-8);
+  border-radius: var(--radius-12);
+  background: var(--s1);
+  border: 1px solid var(--line2); /* not text: the tip's edge */
+  box-shadow: 0 8px 24px var(--shadow); /* not text: the tip's shadow */
+  font-family: var(--text);
+  font-weight: var(--weight-semibold);
+  font-size: var(--type-m-size);
+  line-height: var(--type-m-line);
+  color: var(--t1);
+}
+
+/* The confirmation: the page dims under a panel in the middle. */
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: var(--space-16);
+  background: var(--shadow); /* not text: dims the screen under the question, which is inert */
+}
+
+.modal {
+  width: min(100%, 420px);
+  outline: none;
+}
+
+.dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  padding: var(--space-20);
+  border-radius: var(--radius-20);
+  background: var(--s1);
+  border: 1px solid var(--line2); /* not text: the question's edge */
+  outline: none;
+}
+
+.dialogTitle {
+  font-family: var(--display);
+  font-weight: var(--weight-bold);
+  font-size: var(--type-d2-size);
+  line-height: var(--type-d2-line);
+  letter-spacing: var(--type-d2-tracking);
+  color: var(--t1);
+}
+
+.dialogBody {
+  margin-bottom: var(--space-8);
+  font-family: var(--text);
+  font-weight: var(--weight-regular);
+  font-size: var(--type-b-size);
+  line-height: var(--type-b-line);
+  color: var(--t2);
+}
+
+/* A task screen's top (ui.css's .hd): leave, the title in the middle, room at the right. */
+.taskTop {
+  display: grid;
+  grid-template-columns: var(--hit-phone) minmax(0, 1fr) minmax(var(--hit-phone), auto);
+  align-items: center;
+  gap: var(--space-8);
+  min-height: 64px;
+}
+
+.taskTitle {
+  text-align: center;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.taskName {
+  font-family: var(--text);
+  font-weight: var(--weight-semibold);
+  font-size: var(--type-h-size);
+  line-height: var(--type-h-line);
+  color: var(--t1);
+}
+
+.taskSub {
+  font-family: var(--text);
+  font-weight: var(--weight-regular);
+  font-size: var(--type-b-size);
+  line-height: var(--type-b-line);
+  color: var(--t2);
+}
+
+.taskEnd {
+  display: flex;
+  justify-content: flex-end;
+}

@@ -1312,6 +1312,194 @@ Numbered by slice, so slices built side by side never collide.
   places with WebGL off. The page's read-only window onto the picture
   for these tests is `window.glowstack.house()` (`app/houseDiag.ts`).
 
+- **F6.1. Disabled is a reason.** A kit control is disabled by giving
+  it the words that say why (`disabled="Nothing is on here"`), never a
+  bare flag; the reason is drawn under it in `--t2` and linked with
+  `aria-describedby` (`kit/control.tsx`, `Reasoned`). A line drawn for a
+  group (a chip row, a seed's field and its button, a length's parts, a
+  typed number's field and Apply) shares its id through context
+  (`useSharedReason`). Each disabled control in the group with no line of
+  its own is described by it, and so is the group, so one visible line
+  still reaches assistive technology for every control (F6 review 1, M3).
+  And `useGated` returns `report`, the one way a kit control reports a
+  change (F6 review 2, M5). Every callback with a new value goes through
+  `report(fn)`, which checks at the moment of the call whether the
+  control is disabled now, the gate included. That covers a press, a
+  key, a held stepper, a drag under way, and a typed number's Apply or
+  Enter. A refused change is not kept to be sent later. A control that
+  changes the lights takes `changesLights` and is disabled with
+  `useLights()`'s reason while the connection is not live; a screen's own
+  reason wins. Without a reason the wrapper is `display: contents`, so a
+  control keeps its place, and its focus, when a reason comes and goes.
+- **F6.2. Sizes follow the shell.** `App.tsx` writes the shell to
+  `<html data-shell>`, and a kit control drawn smaller than 44 px in a
+  desktop mockup (a 36 px pill or small button, a 32 px chip) takes its
+  phone form under `data-shell="phone"`: the newer phone mockups' 44 px
+  forms (ui.css's `.lg`), so on the phone what is drawn is what is hit.
+  The rule is the shell's, not a media query, so `?shell=phone` in a wide
+  window still gets thumb sizes.
+- **F6.3. Pointer-over and pressed are fills, and /kit draws them.**
+  Each steps the control's surface one tone (`--s4`, `--real-hover`,
+  `--real-press`, `--chosen-hover`, …, each with its words at 4.5 to 1 in
+  `tokens.test.ts`), not a `filter`, so the words keep their color. A
+  control's `demo` prop sets `data-demo` to draw a transient state
+  (pointer over it, pressed, keyboard focus) beside React Aria's own data
+  attributes; only `/kit` passes it. Pressed also shrinks to
+  `--press-scale` on the phone while a finger is down; `/kit`'s pressed
+  cells are drawn without the shrink, which the sweep would read as text
+  drawn small.
+- **F6.4. One sheet.** The sheet is `kit/Sheet.tsx`, the shell's frame
+  moved into the kit unchanged in behavior; its down arrow is the kit's
+  icon button, and its panel, a scroller Chrome makes a Tab stop, shows
+  the ring inside its edge. `SheetFrame` draws the panel in place for
+  `/kit`. Nothing builds a second sheet. The other things that open over
+  a screen are `kit/Overlays.tsx`: a menu (React Aria's `MenuTrigger`;
+  an action that cannot be done is disabled with its reason as its
+  second line), a tip on pointer-over and focus, the confirmation that
+  asks first (a modal; Escape is the way out) and a task screen's top.
+  Each draws inside a `GateRegion`, so it goes stale with the screen.
+
+- **F6.5. Sliders are native ranges; the ring goes around the whole
+  slider.** The slider, the speed slider and the brightness strip are each
+  an `<input type="range">` the height of their row (44 px on the phone),
+  so the element with focus is the control and the keys are the
+  browser's. Their track and thumb are drawn on the range's
+  pseudo-elements. The painted part is inset from the row by the same
+  `--p` on every side (the input's padding at its ends equals the room
+  above and below the thumb), so an outline at `3px - --p` sits 3 px
+  outside the slider as painted, track and thumb together, and never
+  around the hit box. By the orchestrator's decision on F6 review 1, N1
+  (`decisions.md`, section 10): the ring goes around the whole slider
+  control, as for every other control. It does not follow the thumb.
+  The outline is on the visible range input, where `measure.js` reads
+  it. The fill and the lit LEDs are painted to the thumb's center from a
+  fraction the component sets (`--hi`, `--at`), and the dots are a grid
+  of holes over the look's own colors (`--look`, built with
+  `cssColor()`).
+
+  *A pointer moves it through the row, not the input* (F6 reviews 1 and
+  2, M1; `kit/rangeInput.ts`). A native range jumps to a touch the moment
+  it lands and commits it even when the touch turns into a scroll, so the
+  input takes no pointer events and the row around it (`touch-action:
+  pan-y`) takes them.
+  - **Mouse:** down sets the value under it, then drags.
+  - **Touch:** who owns the touch is the browser's decision, not the
+    kit's. Chrome sends no `touchmove` until the finger leaves its own
+    slop, and decides once, on that first `touchmove`: it takes the touch
+    for a vertical scroll, saying so with `pointercancel`, or it declines
+    it for the rest of the touch, however the finger moves afterwards.
+    This was measured: a touch that starts sideways then goes up does not
+    scroll; one that goes up inside the slop does.
+  - **What the slider does with the decision:** it reports nothing until
+    the browser has decided. A `pointermove` after the first `touchmove`
+    with no `pointercancel` means declined, so the touch is the slider's,
+    captured, and the value follows. A `pointercancel` means taken, and
+    nothing was reported. A lift with no `touchmove` is a tap, and sets
+    the value under it.
+
+  There is no direction threshold of the kit's own, and no undo: a
+  gesture is a scroll or a drag, never both.
+
+  *Reporting.* A slider reports every movement (`onChange`) and once more
+  when a drag ends or a key's step ends (`onChangeEnd`, which is the
+  change event for keys); it holds no value of its own. A slider's
+  `aria-valuetext` is words a person would say (`spoken`, `units.ts`).
+
+  *What a screen sends.* A screen whose slider moves real lights shows
+  the dragged value at once and sends with three limits together:
+  - at most one command in flight per object and setting;
+  - commands at most 30 a second (E2b's limit), a new one only when
+    both the reply has come back and 1/30 s has passed since the last
+    send, carrying the newest value at that moment, and none for a value
+    already sent;
+  - on `onChangeEnd`, the last value, in order after the one in flight.
+
+  So a drag sends throughout, never more than 30 a second, and always
+  ends on the value let go. The network code is F5a's and P6a's. This is
+  the contract the kit's reports are made for.
+
+- **F6.6. Choices are buttons in a ToggleButtonGroup; the switch is a
+  Button.** The choice of a few, the place ladder and a row you choose are
+  React Aria `ToggleButton`s in a `ToggleButtonGroup` with one selection
+  (a radio group to assistive technology; arrows move, Space chooses); a
+  filter chip is a lone `ToggleButton`. Chosen is a fill with a check;
+  focus is the ring and both show at once. The switch is React Aria's
+  `Button` through its `render` prop, which adds `role="switch"` and
+  `aria-checked`; its box is 64 × 44 and the switch is drawn 6 px in from
+  every side, so its ring at −3 px follows what is drawn. `ChipRow` is the
+  one row that scrolls sideways (standing difference 6): where there is
+  more, a mask fades that edge and cuts the last chip; at a desk an arrow
+  scrolls it. The sweep does not see masks (F4c.6), so the cut chip at
+  the edge is the reviewer's to look at; it is reachable by scrolling and
+  by Tab, which scrolls it into view. A chip draws no reason of its own:
+  its row's one line says why.
+
+- **F6.7. What is not a control, and what is drawn in gray.** A tag,
+  the two context lines (warm: changes show on the house as you make
+  them; cool: trying on, this screen only) and a notice (the red line,
+  the amber power note, the practice bar) are words, never controls, and
+  `kit/Notes.tsx` draws each. Loading keeps the shape: `Skeleton` draws a
+  control's shape in a still gray gradient (nothing moves while
+  loading, so reduced motion has nothing to stop). A ribbon is a look's
+  still picture in dots; disabled or stale it takes `--pic-off-filter`
+  and `--pic-off-opacity` with its `not text:` comment. The tab's states
+  are drawn by the phone's own `Tab` (`phone/TabBar.tsx`); a tab is never
+  disabled. The kit test measures 3 to 1 for opaque outlines and tracks;
+  a translucent border is a filled control's hairline (a card, a tile),
+  which is known by its fill and words.
+
+- **F6.8. The kinds of setting, and what is left for their screens.**
+  `kit/Settings.tsx` holds the travel tiles (the six pictograms with their
+  words, three to a line, the check in the chosen tile's corner), the
+  swatches (a 44 px circle in a color from data; chosen is a ring inside
+  the edge and a check on a dark disc; the W on a color that uses the
+  white LED; the last swatch, `--hue-wheel`, opens the wheel), the
+  stepper (holding a button repeats; at its least the minus is disabled
+  with the reason), seed (the number and Shuffle), length (a slider and
+  all three units at once, `kit/units.ts`; the chosen unit is filled, and
+  "Type it in …" types the number in that unit) and the try-on
+  sentence's token. A control in a group whose one line says why takes
+  `reasonElsewhere`. The color wheel, the angle dial, the bands strip and
+  the palette list are not built here: they are slices P7a to P7c's
+  (plan, F6's entry), built with the screens that first use them, and go
+  on `/kit` then.
+
+- **F6.9. What review 1 changed.**
+  - A typed number is `NumberEditor`. The field takes focus with its
+    number selected. **Apply** (or Enter) sets the number when it reads,
+    and **Cancel** (or Escape) leaves it. Escape is stopped there, so it
+    never also closes the sheet around it. Focus goes back to what
+    opened the editor. Fractional units use the decimal keyboard and
+    whole numbers the numeric one.
+  - The stepper's number is the button that opens the editor, and its
+    least and most each say why when reached.
+  - The check of a chosen chip, segment, rung, tile or swatch is the
+    icon family's one size exception: `--icon-xs`, 14 px with a 2.5
+    stroke, as the state sheet draws it. It replaces four local
+    overrides.
+  - A menu line's ring is 3 px outside it, with room between lines for
+    it.
+  - A disabled token is a flat fill with no ring. A token is filled
+    when enabled.
+  - A disabled row's picture is dimmed once, by the row.
+  - The sheet ignores a `close` event that arrives while it is open
+    again. React's development mode mounts each effect twice, and the
+    first mount's queued close used to shut it as it opened. Production
+    was not affected.
+
+- **F6.10. What review 2 changed.**
+  - A slider's touch is the browser's to decide (F6.5).
+  - Every change a control reports passes `report` (F6.1). A typed
+    number's editor takes its parent's reason: while it is set, Apply is
+    disabled with that reason and Enter applies nothing; Cancel and
+    Escape still leave.
+  - A held stepper stops when the stepper is disabled, and does not
+    start again.
+  - `/kit` draws the stepper's and the length's pointer-over, pressed and
+    focus. It says where a state has no form of its own (a stepper or a
+    length has no loading form: its screen shows the loading shape until
+    the number is known). Composite controls get wide cells.
+
 ### Output-relative indices
 
 62. **Nothing on disk is a controller index.** Outputs are numbered as in
@@ -1870,13 +2058,14 @@ map and `/api/v1/` unchanged.
 - **The front end** is `ui/`: `src/` is the app (`main.tsx` boots it;
   `app/` holds the route table, the router, the shell choice, LightsGate,
   the placeholder, desk-job and not-found screens and the loading shapes;
-  `phone/` the phone shell, its tab bar and its sheet; `studio/` the
+  `phone/` the phone shell and its tab bar; `studio/` the
   desktop shell, loaded only on a desktop; `show/` and `workshop/` their
-  lazy pages; `kit/` the shared controls; `words.ts` the shared
+  lazy pages; `kit/` the shared controls, one component per kind, and
+  `/v2/kit`, which draws each in every state (F6.1 to F6.10); `words.ts` the shared
   sentences; `api/` talks to the server, and `connection.ts` there is
   where the socket's state will arrive; `styles/` holds the tokens, the
-  base styles, the six type styles and, at `/v2/kit` until the controls
-  kit arrives, a specimen of them), `tools/` holds build checks, `e2e/` the
+  base styles, the six type styles and a specimen of them, drawn at the
+  foot of `/v2/kit`), `tools/` holds build checks, `e2e/` the
   browser tests, `types/` the few Node declarations the tests and tools
   use, `third_party/fonts/` the shipped fonts, `icons/` the app icon's
   sources (`tools/icons.mjs` draws the PNGs in `public/`). Runtime dependencies are exactly `react`, `react-dom`,

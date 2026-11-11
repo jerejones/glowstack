@@ -1,0 +1,115 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The brightness strip: a strip of LEDs lit up to the level, in the look's
+// own colors, with a round thumb, a sun at its left and the number at its
+// right, the same everywhere (Night Glass, "Every picture of light is made
+// of dots"). A dimmer's strip, with no look behind it, is drawn in
+// --lit-warm.
+//
+// Like the slider it is a native <input type="range">, the whole row, with
+// the ring 3 px outside the painted strip; it reports the same way
+// (Slider.tsx says how a screen should throttle what it sends). `size`:
+//
+//   card  a look's card and a dimmer's row: a 20 px strip in a 44 px row
+//         on the phone, 14 px in a 24 px row at a desk (d-states)
+//   big   Adjust and the try-on sentence: a 44 px strip, the number large
+//
+// Disabled or last known, the picture loses its color (gray dots up to the
+// level) and the thumb goes flat. `limited` puts the amber bolt before the
+// number: the power supply is holding the lights back.
+
+import { Icon } from './Icon.tsx';
+import type { RangeProps } from './Slider.tsx';
+import { useRangeInput } from './rangeInput.ts';
+import { demoAttrs, Reasoned, useGated } from './control.tsx';
+import { fraction } from './range.ts';
+import { cssColor } from '../styles/color.ts';
+import { vars } from '../styles/vars.ts';
+import styles from './BrightnessStrip.module.css';
+import { cx } from '../styles/cx.ts';
+
+export type RGB = readonly [number, number, number];
+
+export interface BrightnessStripProps extends RangeProps {
+  /** The spoken name: "Brightness of Hearth glow". */
+  label: string;
+  /** The look's colors, left to right; none for a dimmer (warm white). */
+  colors?: readonly RGB[] | undefined;
+  size?: 'card' | 'big';
+  /** Adjust's form: this word ("Brightness") with the sun and the number on a line of their own, the strip the whole width below. */
+  heading?: string | undefined;
+  /** The power supply is holding the lights back: the amber bolt beside the number. */
+  limited?: boolean;
+  /** Leave out the sun (where the row's own label says brightness). */
+  noSun?: boolean;
+}
+
+/** lookGradient is the strip's paint for a look's colors, built from data with cssColor(). */
+export function lookGradient(colors: readonly RGB[]): string {
+  if (colors.length === 1) {
+    const c = cssColor(...(colors[0] as RGB));
+    return `linear-gradient(${c}, ${c})`;
+  }
+  return `linear-gradient(90deg, ${colors.map((c) => cssColor(...c)).join(', ')})`;
+}
+
+export function BrightnessStrip({ label, value, min = 0, max = 100, step = 1, colors, size = 'card', heading, limited = false, noSun = false, onChange, onChangeEnd, demo, ...gate }: BrightnessStripProps) {
+  const { isDisabled, reason, report } = useGated(gate);
+  const { inputRef, gripProps, dragging } = useRangeInput({ min, max, step, report, onChange, onChangeEnd });
+  const pct = Math.round(value);
+  const spoken = limited ? `${pct} percent, held back by the power supply` : `${pct} percent`;
+  const number = (
+    <span className={cx(styles.pct)} aria-hidden="true">
+      {limited && <Icon name="bolt" size={18} className={cx(styles.bolt)} />}
+      {pct}%
+    </span>
+  );
+  const sun = !noSun && <Icon name="sun" size={size === 'big' ? 22 : 18} className={cx(styles.sun)} />;
+  const strip = (describedBy: string | undefined) => (
+    <span className={cx(styles.grip)} {...gripProps}>
+      <input
+        ref={inputRef}
+        type="range"
+        className={cx(styles.strip)}
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        disabled={isDisabled}
+        aria-label={label}
+        aria-valuetext={spoken}
+        data-track="strip"
+        style={vars({ '--at': fraction(value, min, max), ...(colors?.length ? { '--look': lookGradient(colors) } : {}) })}
+        onChange={(e) => report(onChange)(Number(e.currentTarget.value))}
+        {...(describedBy ? { 'aria-describedby': describedBy } : {})}
+        {...(dragging ? { 'data-dragging': '' } : {})}
+        {...demoAttrs(demo)}
+      />
+    </span>
+  );
+  return (
+    <Reasoned reason={reason} disabled={isDisabled} block>
+      {(describedBy) =>
+        heading ? (
+          // Adjust's form: the sun, the word and the number on one line, the strip the whole width under them.
+          <div className={cx(styles.stack, styles[size], isDisabled && styles.off)}>
+            <div className={cx(styles.headLine)}>
+              {sun}
+              <span className={cx(styles.heading)}>{heading}</span>
+              {number}
+            </div>
+            {strip(describedBy)}
+          </div>
+        ) : (
+          <div className={cx(styles.row, styles[size], isDisabled && styles.off)}>
+            {sun}
+            {strip(describedBy)}
+            {number}
+          </div>
+        )
+      }
+    </Reasoned>
+  );
+}

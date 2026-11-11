@@ -1,0 +1,87 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+.ladder {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border-radius: var(--radius-pill);
+  background: var(--s2);
+}
+
+.arrow {
+  color: var(--t3); /* not text: the arrow between two rungs */
+}
+
+.rung {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: var(--hit-phone);
+  padding: 0 var(--space-12);
+  border-radius: var(--radius-pill);
+  font-family: var(--text);
+  font-weight: var(--weight-semibold);
+  font-size: var(--type-b-size);
+  line-height: var(--type-b-line);
+  color: var(--t2);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--dur-step);
+}
+
+:global(html[data-shell='desktop']) .rung {
+  min-height: var(--h-chip);
+  font-size: var(--type-m-size);
+  line-height: var(--type-m-line);
+}
+
+.rung[data-hovered],
+.rung[data-demo='hover'] {
+  background: var(--s3);
+  color: var(--t1);
+}
+
+.rung[data-pressed],
+.rung[data-demo='pressed'] {
+  background: var(--s1);
+}
+
+.rung[data-selected] {
+  background: var(--t1);
+  color: var(--on-chosen);
+}
+
+.rung[data-selected][data-hovered],
+.rung[data-selected][data-demo='hover'] {
+  background: var(--chosen-hover);
+}
+
+.rung[data-selected][data-pressed],
+.rung[data-selected][data-demo='pressed'] {
+  background: var(--chosen-press);
+}
+
+.rung[data-focus-visible],
+.rung[data-demo='focus'] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.ladder[data-disabled] {
+  background: var(--dis-fill);
+}
+
+.rung[data-disabled] {
+  color: var(--dis-text);
+  cursor: default;
+}
+
+.rung[data-disabled][data-selected] {
+  background: var(--dis-chosen-fill);
+  color: var(--dis-chosen-text);
+}

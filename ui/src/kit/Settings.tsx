@@ -1,0 +1,386 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The kinds of setting beyond the slider, the switch and the choices
+// (the design's table under "Adjusting a look that is on"), one component
+// each:
+//
+//   TravelTiles  how a pattern travels: the six pictograms with their
+//                words in one grid, nothing off the edge; chosen carries
+//                its check in the tile's corner
+//   Swatches     a color: round swatches, the chosen one ringed inside its
+//                edge with a check on a dark disc (so it reads on yellow
+//                and on white); a W on a color that uses the white LED;
+//                the last swatch opens the wheel. No swatch is ringed when
+//                the color matches none. The color's name in words is the
+//                screen's ("Red + 10% warm white").
+//   Stepper      one less, the number, one more; holding a button repeats.
+//                At its least the minus is disabled with the reason.
+//   Seed         the number, and Shuffle for a new one.
+//   Length       a slider and the length in all three units at once; the
+//                chosen unit is filled, and choosing it again types the
+//                number in that unit.
+//   Token        a word of the try-on sentence that opens a list ("Put
+//                [Plum dusk] on [Porch]"): an outlined button in display
+//                type with an arrow.
+//   WMark        the W: this color uses the white LED, which a screen can
+//                only approximate.
+
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { Key } from 'react-aria-components';
+import { Button as AriaButton, ToggleButton, ToggleButtonGroup } from 'react-aria-components';
+import { Button, ButtonRow } from './Button.tsx';
+import { Choice } from './Choice.tsx';
+import { Icon, TRAVELS, type IconName } from './Icon.tsx';
+import { Slider } from './Slider.tsx';
+import { TextField } from './TextField.tsx';
+import { defined, demoAttrs, Reasoned, useGated, type Demo, type Gated } from './control.tsx';
+import { inUnits, parse, spoken, UNITS, type Unit } from './units.ts';
+import type { RGB } from './BrightnessStrip.tsx';
+import { cssColor } from '../styles/color.ts';
+import { vars } from '../styles/vars.ts';
+import styles from './Settings.module.css';
+import { cx } from '../styles/cx.ts';
+
+function single(onChange: ((id: string) => void) | undefined) {
+  return (keys: Set<Key>) => {
+    const [k] = keys;
+    if (k !== undefined) onChange?.(String(k));
+  };
+}
+
+export function TravelTiles({ value, onChange, demo, ...gate }: Gated & { value: IconName; onChange?: (travel: IconName) => void; demo?: Demo | undefined }) {
+  const { isDisabled, reason, report } = useGated(gate);
+  return (
+    <Reasoned reason={reason} disabled={isDisabled} block>
+      {(describedBy) => (
+        <ToggleButtonGroup
+          className={cx(styles.tiles)}
+          aria-label="Travels"
+          selectionMode="single"
+          disallowEmptySelection
+          selectedKeys={[value]}
+          isDisabled={isDisabled}
+          onSelectionChange={single(report(onChange as (id: string) => void))}
+          {...defined({ 'aria-describedby': describedBy })}
+        >
+          {TRAVELS.map((t) => (
+            <ToggleButton key={t.icon} id={t.icon} className={cx(styles.tile)} {...defined({ 'aria-describedby': isDisabled ? describedBy : undefined })} {...demoAttrs(t.icon === value ? demo : undefined)}>
+              <Icon name={t.icon} size={18} />
+              <span>{t.word}</span>
+              {t.icon === value && <Icon name="check" size={14} className={cx(styles.cornerCheck)} />}
+            </ToggleButton>
+          ))}
+        </ToggleButtonGroup>
+      )}
+    </Reasoned>
+  );
+}
+
+export function WMark() {
+  return (
+    <span className={cx(styles.w)} aria-hidden="true">
+      W
+    </span>
+  );
+}
+
+export interface Swatch {
+  id: string;
+  /** Its spoken name: "Red". */
+  name: string;
+  rgb: RGB;
+  /** It uses the white LED: the W. */
+  white?: boolean;
+}
+
+export function Swatches({ swatches, value, onChange, onMore, demo, ...gate }: Gated & { swatches: readonly Swatch[]; value: string | null; onChange?: (id: string) => void; onMore?: () => void; demo?: Demo | undefined }) {
+  const { isDisabled, reason, report } = useGated(gate);
+  return (
+    <Reasoned reason={reason} disabled={isDisabled} block>
+      {(describedBy) => (
+        <div className={cx(styles.swatchRow)}>
+          <ToggleButtonGroup
+            className={cx(styles.swatches)}
+            aria-label="Color"
+            selectionMode="single"
+            selectedKeys={value === null ? [] : [value]}
+            isDisabled={isDisabled}
+            onSelectionChange={single(report(onChange))}
+            {...defined({ 'aria-describedby': describedBy })}
+          >
+            {swatches.map((sw) => (
+              <ToggleButton
+                key={sw.id}
+                id={sw.id}
+                className={cx(styles.swatch)}
+                aria-label={sw.white ? `${sw.name}, with the white LED` : sw.name}
+                {...defined({ 'aria-describedby': isDisabled ? describedBy : undefined })}
+                style={vars({ '--c': cssColor(...sw.rgb) })}
+                {...demoAttrs(sw.id === value ? demo : undefined)}
+              >
+                {sw.id === value && (
+                  <span className={cx(styles.disc)}>
+                    <Icon name="check" size={14} />
+                  </span>
+                )}
+                {sw.white && <WMark />}
+              </ToggleButton>
+            ))}
+          </ToggleButtonGroup>
+          {onMore && <AriaButton className={cx(styles.swatch, styles.more)} aria-label="Any color: the wheel" isDisabled={isDisabled} onPress={report(onMore)} {...defined({ 'aria-describedby': describedBy })} />}
+        </div>
+      )}
+    </Reasoned>
+  );
+}
+
+/**
+ * usePressRepeat: a press steps once, and holding it steps again and again,
+ * faster than tapping. A hold ends when the control is disabled (the link
+ * lost, a limit reached): the button may never see its press end then, and
+ * a hold must not start stepping again when the link comes back.
+ */
+function usePressRepeat(step: () => void, disabled: boolean) {
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latest = useRef(step);
+  latest.current = step;
+  const stop = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+  };
+  useEffect(() => stop, []);
+  useEffect(() => {
+    if (disabled) stop();
+  }, [disabled]);
+  return {
+    onPressStart: (e: { pointerType: string }) => {
+      if (e.pointerType === 'keyboard' || e.pointerType === 'virtual') return; // keys repeat by themselves
+      latest.current();
+      const again = (wait: number) => {
+        timer.current = setTimeout(() => {
+          latest.current();
+          again(80);
+        }, wait);
+      };
+      again(450);
+    },
+    onPressEnd: stop,
+    onPress: (e: { pointerType: string }) => {
+      if (e.pointerType === 'keyboard' || e.pointerType === 'virtual') latest.current();
+    },
+  };
+}
+
+/**
+ * NumberEditor types a number in place of a control (the stepper's
+ * number, a length in one unit): the field takes focus with its number
+ * selected, Apply (or Enter) sets it when it reads, Cancel (or Escape)
+ * leaves it. Escape stops here, so it never also closes the sheet around
+ * it. When it closes, focus goes back to what opened it.
+ *
+ * `disabled` is its parent's reason, gate included (F6 review 2, M5): while
+ * it is set, Apply is disabled with that reason and Enter applies nothing;
+ * Cancel and Escape still leave. The parent also passes onApply through its
+ * own report(), so nothing reaches the screen while it is disabled, and a
+ * refused number is not kept to be applied when the link is back.
+ */
+export function NumberEditor({ label, initial, decimal, read, onApply, onCancel, disabled = null, autoFocus = true }: { label: string; initial: string; decimal: boolean; disabled?: string | null; autoFocus?: boolean; read: (typed: string) => { value: number } | { error: string }; onApply: (value: number) => void; onCancel: () => void }) {
+  const [typed, setTyped] = useState(initial);
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!autoFocus) return; // /kit draws one open without taking the page's focus
+    field.current?.focus();
+    field.current?.select();
+  }, [autoFocus]);
+  const got = read(typed);
+  const error = 'error' in got ? got.error : null;
+  // One line says what is wrong with the number, or why it cannot be applied now; it describes the field and Apply.
+  return (
+    <Reasoned reason={disabled} error={disabled ? null : error} block>
+      {() => (
+    <form
+      className={cx(styles.typing)}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!disabled && 'value' in got) onApply(got.value);
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape') return;
+        e.preventDefault(); // not the sheet's close request too
+        e.stopPropagation();
+        onCancel();
+      }}
+    >
+      <TextField label={label} value={typed} invalid={error !== null} numeric={!decimal} decimal={decimal} inputRef={field} onChange={setTyped} />
+      <ButtonRow>
+        <Button tone="quiet" size="md" onPress={onCancel}>
+          Cancel
+        </Button>
+        <Button size="md" disabled={disabled ?? error} reasonElsewhere submit>
+          Apply
+        </Button>
+      </ButtonRow>
+    </form>
+      )}
+    </Reasoned>
+  );
+}
+
+/** useReturnFocus puts focus back on a trigger after the editor it opened closes. */
+function useReturnFocus(open: boolean) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const was = useRef(open);
+  useEffect(() => {
+    if (was.current && !open) trigger.current?.focus();
+    was.current = open;
+  }, [open]);
+  return trigger;
+}
+
+/** `demo` (/kit only) draws pointer-over and pressed on the one-more button, and focus on the number. */
+export function Stepper({ label, value, min = 1, max = Infinity, words, minReason, maxReason, onChange, demo, ...gate }: Gated & { label: string; value: number; min?: number; max?: number; words: (n: number) => string; minReason?: string; maxReason?: string; onChange?: (n: number) => void; demo?: Demo | undefined }) {
+  const { isDisabled, reason, why, report } = useGated(gate);
+  const [typing, setTyping] = useState(false);
+  const trigger = useReturnFocus(typing);
+  const less = usePressRepeat(() => report(onChange)(Math.max(min, value - 1)), isDisabled || value <= min);
+  const more = usePressRepeat(() => report(onChange)(Math.min(max, value + 1)), isDisabled || value >= max);
+  const atMin = value <= min;
+  const atMax = value >= max;
+  const line = reason ?? (atMin ? (minReason ?? null) : atMax ? (maxReason ?? null) : null);
+  if (typing)
+    return (
+      <NumberEditor
+        label={`${label}, typed`}
+        initial={String(value)}
+        decimal={false}
+        disabled={why}
+        read={(t) => {
+          const n = Number(t.trim());
+          if (!/^\d+$/.test(t.trim())) return { error: 'Type a whole number' };
+          if (n < min || n > max) return { error: Number.isFinite(max) ? `From ${min} to ${max}` : `${min} or more` };
+          return { value: n };
+        }}
+        onApply={report((n: number) => {
+          onChange?.(n);
+          setTyping(false);
+        })}
+        onCancel={() => setTyping(false)}
+      />
+    );
+  return (
+    <Reasoned reason={line} disabled={isDisabled} block>
+      {(describedBy) => (
+        <div className={cx(styles.stepper, isDisabled && styles.off)} role="group" aria-label={label} {...defined({ 'aria-describedby': describedBy })}>
+          <AriaButton className={cx(styles.step)} aria-label={`One less: ${words(value - 1)}`} isDisabled={isDisabled || atMin} {...defined({ 'aria-describedby': atMin || isDisabled ? describedBy : undefined })} {...less}>
+            <Icon name="minus" />
+          </AriaButton>
+          <AriaButton ref={trigger} className={cx(styles.stepValue)} aria-label={`${words(value)}. Type a number`} isDisabled={isDisabled} {...defined({ 'aria-describedby': isDisabled ? describedBy : undefined })} {...demoAttrs(demo === 'focus' ? demo : undefined)} onPress={() => setTyping(true)}>
+            {words(value)}
+          </AriaButton>
+          <AriaButton className={cx(styles.step)} aria-label={`One more: ${words(value + 1)}`} isDisabled={isDisabled || atMax} {...defined({ 'aria-describedby': atMax || isDisabled ? describedBy : undefined })} {...demoAttrs(demo !== 'focus' ? demo : undefined)} {...more}>
+            <Icon name="plus" />
+          </AriaButton>
+        </div>
+      )}
+    </Reasoned>
+  );
+}
+
+export function Seed({ value, onChange, ...gate }: Gated & { value: number; onChange?: (seed: number) => void }) {
+  const { isDisabled, reason, report } = useGated(gate);
+  const [typed, setTyped] = useState(String(value));
+  useEffect(() => setTyped(String(value)), [value]);
+  const n = Number(typed);
+  const error = /^\d{1,5}$/.test(typed.trim()) && n <= 65535 ? null : 'Use a number up to 65535';
+  // One line says why both are disabled, and describes both.
+  return (
+    <Reasoned reason={reason} disabled={isDisabled} block>
+      {() => (
+        <div className={cx(styles.seed)}>
+          <TextField
+            label="Seed"
+            showLabel
+            numeric
+            value={typed}
+            error={error}
+            disabled={reason}
+            reasonElsewhere
+            onChange={(t) => {
+              setTyped(t);
+              const v = Number(t);
+              if (/^\d{1,5}$/.test(t.trim()) && v <= 65535) report(onChange)(v);
+            }}
+          />
+          <Button size="md" icon="shuffle" block disabled={reason} reasonElsewhere onPress={() => report(onChange)(Math.floor(Math.random() * 65536))}>
+            Shuffle
+          </Button>
+        </div>
+      )}
+    </Reasoned>
+  );
+}
+
+const UNIT_WORD: Record<Unit, string> = { m: 'meters', ft: 'feet', lights: 'lights' };
+
+/** `demo` (/kit only) draws a state on the slider. */
+export function Length({ label, meters, min, max, perMeter, unit, onUnit, onChange, demo, ...gate }: Gated & { label: string; meters: number; min: number; max: number; perMeter: number; unit: Unit; onUnit?: (u: Unit) => void; onChange?: (m: number) => void; demo?: Demo | undefined }) {
+  const { isDisabled, reason, why, report } = useGated(gate);
+  const [typing, setTyping] = useState(false);
+  const trigger = useReturnFocus(typing);
+  const all = inUnits(meters, perMeter);
+  const asNumber = (u: Unit) => (u === 'm' ? String(Math.round(meters * 100) / 100) : u === 'ft' ? String(Math.round((meters / 0.3048) * 10) / 10) : String(Math.round(meters * perMeter)));
+  const shared = { disabled: reason, reasonElsewhere: true };
+  return (
+    // One line under the whole setting says why it is disabled, and describes each part.
+    <Reasoned reason={reason} disabled={isDisabled} block>
+      {() => (
+        <div className={cx(styles.length)}>
+          <Slider label={label} valueText={`${all.m} · ${all.ft} · ${all.lights}`} spoken={spoken(meters, perMeter, unit)} value={meters} min={min} max={max} step={0.1} onChange={report(onChange)} demo={demo} {...shared} />
+          {typing ? (
+            <NumberEditor
+              label={`${label}, in ${UNIT_WORD[unit]}`}
+              initial={asNumber(unit)}
+              decimal={unit !== 'lights'}
+              disabled={why}
+              read={(t) => {
+                const m = parse(t, unit, perMeter);
+                if (m === null) return { error: `Type a length in ${UNIT_WORD[unit]}` };
+                if (m < min || m > max) return { error: `Between ${inUnits(min, perMeter)[unit]} and ${inUnits(max, perMeter)[unit]}` };
+                return { value: m };
+              }}
+              onApply={report((m: number) => {
+                onChange?.(m);
+                setTyping(false);
+              })}
+              onCancel={() => setTyping(false)}
+            />
+          ) : (
+            <Choice label={`${label}, typed in`} equal options={UNITS.map((u) => ({ id: u, label: all[u] }))} value={unit} onChange={report(onUnit)} {...shared} />
+          )}
+          {!typing && (
+            <Button tone="quiet" size="sm" buttonRef={trigger} onPress={() => setTyping(true)} {...shared}>
+              Type it in {UNIT_WORD[unit]}
+            </Button>
+          )}
+        </div>
+      )}
+    </Reasoned>
+  );
+}
+
+export function Token({ children, picture, onPress, demo, ...gate }: Gated & { children: ReactNode; picture?: ReactNode; onPress?: () => void; demo?: Demo | undefined }) {
+  const { isDisabled, reason, report } = useGated(gate);
+  return (
+    <Reasoned reason={reason} disabled={isDisabled}>
+      {(describedBy) => (
+        <AriaButton className={cx(styles.token)} isDisabled={isDisabled} {...defined({ 'aria-describedby': describedBy, onPress: onPress && report(onPress) })} {...demoAttrs(demo)}>
+          {picture}
+          <span className={cx(styles.tokenWords)}>{children}</span>
+          <Icon name="down" size={18} className={cx(styles.tokenArrow)} />
+        </AriaButton>
+      )}
+    </Reasoned>
+  );
+}

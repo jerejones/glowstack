@@ -1,0 +1,128 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* A tag (ui.css's .badge): 13 px, so it reads at a desk too. */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: 1px var(--space-8);
+  border-radius: var(--radius-6);
+  font-family: var(--text);
+  font-weight: var(--weight-semibold);
+  font-size: var(--type-m-size);
+  line-height: var(--type-m-line);
+  white-space: nowrap;
+}
+
+.plain {
+  background: var(--s3);
+  color: var(--t2);
+}
+
+.real {
+  background: var(--real-bg);
+  color: var(--real);
+}
+
+.cool {
+  background: var(--screen-bg);
+  color: var(--screen);
+}
+
+.warn {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+/* Where a change goes (ui.css's .ctx). Not a control. */
+.context {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: 32px;
+  padding: var(--space-6) var(--space-12);
+  border-radius: var(--radius-16);
+  background: var(--real-bg);
+  color: var(--real);
+  font-family: var(--text);
+  font-weight: var(--weight-semibold);
+  font-size: var(--type-m-size);
+  line-height: var(--type-m-line);
+}
+
+.coolLine {
+  background: var(--screen-bg);
+  color: var(--screen);
+}
+
+/* The warm dot: a light, so it glows. */
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--real);
+  box-shadow: 0 0 10px var(--real); /* not text: the dot's glow */
+}
+
+/* A notice: the red line, the amber note, the practice bar. */
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-12);
+  padding: var(--space-12) var(--space-16);
+  border-radius: var(--radius-14);
+  color: var(--t1);
+}
+
+.noticeIcon {
+  margin-top: -1px;
+}
+
+.noticeWords {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--text);
+  font-weight: var(--weight-regular);
+  font-size: var(--type-b-size);
+  line-height: var(--type-b-line);
+  color: var(--t1);
+}
+
+.noticeWords strong,
+.noticeWords b {
+  font-weight: var(--weight-semibold);
+}
+
+.action {
+  flex: none;
+  align-self: center;
+}
+
+.n_bad {
+  background: var(--bad-bg);
+  border: 1px solid var(--bad-line); /* not text: the red line's edge, under words in --t1 */
+}
+
+.n_bad .noticeIcon {
+  color: var(--bad);
+}
+
+.n_warn {
+  background: var(--warn-bg);
+}
+
+.n_warn .noticeIcon {
+  color: var(--warn);
+}
+
+.n_cool {
+  background: var(--screen-bg);
+}
+
+.n_cool .noticeIcon,
+.n_cool .noticeWords {
+  color: var(--screen);
+}
