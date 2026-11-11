@@ -352,3 +352,24 @@ func (sc *screen) withTryFor(name string, fields map[string]any) map[string]any 
 	}
 	return fields
 }
+
+// A try-on says the settings it plays with and its pitch, as the house
+// says them for a look that is on, so a settings panel shows every
+// setting of a try-on (WP8: the studio's settings panel). An edit of a
+// look that is on starts from the house's values, with its own change
+// over them.
+func TestATryOnSaysItsValues(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	under := r.push("shed", "#00ff00")
+	sc := r.screen("")
+	sc.do("tryon.start", "", map[string]any{"edit": under, "settings": map[string]any{"brightness": 0.4}}).must(t)
+	m := sc.mineAt(0, "the try-on", func(m *Mine) bool { return m.TryOn != nil && len(m.TryOn.Looks) == 1 })
+	got := m.TryOn.Looks[0]
+	house := r.uiOf().house().Looks[0]
+	if got.Values["color"] != house.Values["color"] || got.Values["brightness"] != 0.4 {
+		t.Errorf("the edit's values: %v; the house's: %v", got.Values, house.Values)
+	}
+	if got.Pitch <= 0 || got.Pitch != house.Pitch {
+		t.Errorf("the edit's pitch %v, the house's %v", got.Pitch, house.Pitch)
+	}
+}

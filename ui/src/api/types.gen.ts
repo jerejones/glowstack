@@ -1083,6 +1083,8 @@ export interface TryOnLook {
   pattern: string;
   place: Where;
   settings: Record<string, unknown> | null;
+  values: Record<string, unknown> | null;
+  pitch: number;
   brightness: number;
   lifetime: LifetimeSet | null;
   gone?: boolean;

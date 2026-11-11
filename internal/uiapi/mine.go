@@ -102,6 +102,13 @@ func (u *ui) tryOnTopic(s *session, t *tryOn, house []stack.Layer, version func(
 		if l.Params != nil {
 			tl.Settings = l.Params
 		}
+		tl.Values = f.values
+		if tl.Values == nil {
+			tl.Values = map[string]any{}
+		}
+		if L, err := v.Engine.Inspect(&l); err == nil && L != nil {
+			tl.Pitch = L.Pitch
+		}
 		if it.life != nil {
 			life := *it.life
 			tl.Lifetime = &life

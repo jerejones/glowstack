@@ -1517,8 +1517,14 @@ type TryOnLook struct {
 	Pattern string `json:"pattern"`
 	Place   Where  `json:"place"`
 	// Settings are the settings it sets itself, over its look's.
-	Settings   map[string]any `json:"settings"`
-	Brightness float64        `json:"brightness"`
+	Settings map[string]any `json:"settings"`
+	// Values are the settings it plays with: its look's, with its own
+	// over them (as HouseLook.Values), for a settings panel to show.
+	Values map[string]any `json:"values"`
+	// Pitch is the meters a light of it takes, as HouseLook.Pitch; 0 when
+	// it cannot be inspected.
+	Pitch      float64 `json:"pitch"`
+	Brightness float64 `json:"brightness"`
 	// Lifetime is how long it stays on once put on: For ("10 min") or
 	// Until; neither for until taken off. For an edit, null keeps the
 	// look's own.
