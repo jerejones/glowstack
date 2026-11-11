@@ -338,6 +338,8 @@ func ownerOf(by journal.By) string {
 		return stack.OwnerScreen
 	case journal.KindCLI:
 		return stack.OwnerCLI
+	case journal.KindSchedule:
+		return stack.OwnerSchedule
 	}
 	return stack.OwnerAPI
 }

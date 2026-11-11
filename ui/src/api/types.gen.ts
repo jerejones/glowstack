@@ -60,6 +60,7 @@ export interface StateMessage {
 
 export interface WorkshopTopics {
   health?: Health;
+  schedule?: ScheduleTopic;
 }
 
 export interface WatchingMessage {
@@ -264,6 +265,48 @@ export interface LookID {
 export interface LooksFavorite {
   look: string;
   favorite: boolean;
+}
+
+export interface ScheduleSave {
+  timed?: string;
+  expect?: string;
+  draft: TimedLookDraft;
+  on?: boolean;
+}
+
+export interface ScheduleSwitch {
+  timed: string;
+  on: boolean;
+  expect?: string;
+}
+
+export interface ScheduleRemove {
+  timed: string;
+  expect?: string;
+}
+
+export interface ScheduleLocate {
+  location: SiteLocation | null;
+}
+
+export interface ScheduleCheck {
+  timed?: string;
+  draft: TimedLookDraft;
+}
+
+export interface ScheduleCheckReply {
+  problems: string[] | null;
+  text: string;
+  first: TimedRun | null;
+  skips: TimedSkip[] | null;
+}
+
+export interface ScheduleNight {
+  date: string;
+  from: string;
+  to: string;
+  sunset: string | null;
+  runs: TimedRun[] | null;
 }
 
 export interface WatchMessage {
@@ -488,6 +531,16 @@ export interface Health {
   frames: HouseFrames;
 }
 
+export interface ScheduleTopic {
+  location: SiteLocation | null;
+  location_from: 'here' | 'config' | '';
+  time_zone: string;
+  problem: ErrorDetail | null;
+  timed: TimedLook[] | null;
+  night: ScheduleNight;
+  record_from: string | null;
+}
+
 export interface RaisedDimmer {
   zone: string;
   name: string;
@@ -519,6 +572,38 @@ export interface WhyStep {
   text: string;
   lights: number;
   fix: WhyFix | null;
+}
+
+export interface TimedLookDraft {
+  look: string;
+  place: string;
+  start: TimedStart;
+  end: TimedEnd;
+  days: string[] | null;
+  brightness: number | null;
+}
+
+export interface SiteLocation {
+  latitude: number;
+  longitude: number;
+  time_zone?: string;
+}
+
+export interface TimedRun {
+  timed: string;
+  date: string;
+  start: string | null;
+  end: string | null;
+  status: 'upcoming' | 'on' | 'off' | 'missed' | 'does_not_run' | 'waiting' | 'switched_off' | 'unknown';
+  look?: string;
+  off?: TimedOff;
+  why?: string;
+}
+
+export interface TimedSkip {
+  from: string;
+  to: string;
+  why: string;
 }
 
 export interface FrameWatch {
@@ -653,6 +738,7 @@ export interface Source {
   kind: 'screen' | 'automation' | 'cli' | 'api' | 'schedule' | 'timer' | 'calibration' | 'system';
   label: string;
   screen?: string;
+  timed?: string;
 }
 
 export interface Need {
@@ -708,6 +794,24 @@ export interface HouseFrames {
   hour: MinuteFrames[] | null;
 }
 
+export interface TimedLook {
+  id: string;
+  rev: string;
+  look: string;
+  place: string;
+  start: TimedStart;
+  end: TimedEnd;
+  days: string[] | null;
+  brightness: number | null;
+  on: boolean;
+  armed: string;
+  look_name: string;
+  place_name: string;
+  text: string;
+  problem?: string;
+  next: TimedRun | null;
+}
+
 export interface WhyFix {
   text: string;
   command?: 'dimmer.raise';
@@ -715,6 +819,23 @@ export interface WhyFix {
   also?: string;
   also_looks: LookRef[] | null;
   version?: string;
+}
+
+export interface TimedStart {
+  at?: string;
+  sunset?: number;
+}
+
+export interface TimedEnd {
+  at?: string;
+  for?: string;
+}
+
+export interface TimedOff {
+  at: string;
+  by: Source;
+  what: string;
+  text: string;
 }
 
 export interface Cursor {

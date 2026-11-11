@@ -28,6 +28,7 @@ import (
 	"github.com/jerejones/glowstack/internal/api"
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/calibrate"
+	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/effects"
 	"github.com/jerejones/glowstack/internal/fakewled"
 	"github.com/jerejones/glowstack/internal/httpserver"
@@ -76,6 +77,8 @@ type rigOptions struct {
 	services []app.Service
 	// live runs with practice mode off, so calibration saves.
 	live bool
+	// clock, when set, is the app's clock (a test's manual clock).
+	clock clock.Source
 }
 
 func newRig(t *testing.T, o rigOptions) *rig {
@@ -99,7 +102,8 @@ func newRig(t *testing.T, o rigOptions) *rig {
 		cfgDir = o.config
 	}
 	opts := app.Options{ConfigDir: cfgDir, DataDir: o.data, Services: services, Log: slog.New(r.log),
-		Effects: func(reg *render.Registry) error { return errors.Join(effects.Register(reg), calibrate.Register(reg)) }}
+		Effects: func(reg *render.Registry) error { return errors.Join(effects.Register(reg), calibrate.Register(reg)) },
+		Clock:   o.clock}
 	if o.fakes {
 		r.fakes = map[string]*fakewled.Device{}
 		var targets []ddp.Target

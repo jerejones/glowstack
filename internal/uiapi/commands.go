@@ -61,6 +61,9 @@ type command struct {
 	// library is set for the library's commands, which write a file and
 	// reload, so they run outside the house transaction (library.go).
 	library bool
+	// sched is set for the schedule's commands (schedule.go), which write
+	// schedule.json, outside the house transaction as the library's do.
+	sched bool
 	// direct, set instead of run, is a command on the calibration session
 	// (calibration.go): it writes anchors.yaml and reloads itself, so it
 	// runs outside the house transaction as a library command does, and
@@ -102,6 +105,9 @@ func init() {
 		"controller.mark_off": {args: func() any { return &ControllerMarkOff{} }, run: controllerMarkOff, data: true},
 	}
 	for name, cmd := range calCommands() {
+		commandTable[name] = cmd
+	}
+	for name, cmd := range schedCommands() {
 		commandTable[name] = cmd
 	}
 }
@@ -345,13 +351,15 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	// A library command, or the undo of one, writes the library and
 	// reloads: not inside the house transaction. Its own guard is checked
 	// just before each write.
-	run, library := cmd.run, cmd.library
+	run, library := cmd.run, cmd.library || cmd.sched
 	if cmd.direct != nil {
 		run, library = cmd.direct, true // a calibration command
 	}
 	if name == "undo" {
 		if step := x.s.lastStep(); step != nil && step.library {
 			run, library = libraryUndo, true
+		} else if step != nil && step.schedule {
+			run, library = scheduleUndo, true
 		}
 	}
 	if library {

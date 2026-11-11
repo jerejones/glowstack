@@ -43,6 +43,8 @@ type undoStep struct {
 	items []undoItem
 	// library is set on a step of library changes (lib items only).
 	library bool
+	// schedule is set on a step of schedule changes (timed items only).
+	schedule bool
 }
 
 // undoItem is one thing a step changed: a look, or a dimmer (dimmer set).
@@ -68,6 +70,8 @@ type undoItem struct {
 	value *valueItem
 	// lib is a change to the library (library.go).
 	lib *libItem
+	// timed is a change to the schedule (schedule.go).
+	timed *timedItem
 
 	// mark is the item's footprint and whether anyone else has changed
 	// it since (marks.go); shared by copies of the step.
@@ -95,6 +99,9 @@ func (i undoItem) key() string {
 	}
 	if i.lib != nil {
 		return "library/" + i.lib.id
+	}
+	if i.timed != nil {
+		return "schedule/" + i.timed.key
 	}
 	return "look/" + i.look
 }
@@ -324,7 +331,8 @@ func (u *ui) addStep(owner journal.By, s *session, steps []*undoStep, group stri
 			return steps
 		}
 	}
-	step := &undoStep{id: strconv.FormatUint(u.stepIDs.Add(1), 10), group: group, items: items, library: items[0].lib != nil}
+	step := &undoStep{id: strconv.FormatUint(u.stepIDs.Add(1), 10), group: group, items: items, library: items[0].lib != nil,
+		schedule: items[0].timed != nil}
 	for n := range items {
 		m.mark(owner, s, &items[n])
 	}
@@ -341,7 +349,7 @@ func (u *ui) addStep(owner journal.By, s *session, steps []*undoStep, group stri
 func cloneSteps(steps []*undoStep) []*undoStep {
 	out := make([]*undoStep, len(steps))
 	for i, st := range steps {
-		c := &undoStep{id: st.id, group: st.group, items: slices.Clone(st.items), library: st.library}
+		c := &undoStep{id: st.id, group: st.group, items: slices.Clone(st.items), library: st.library, schedule: st.schedule}
 		for j := range c.items {
 			it := &c.items[j]
 			it.fields = maps.Clone(it.fields)
@@ -402,6 +410,9 @@ func (u *ui) itemText(it undoItem) string {
 	}
 	if it.lib != nil {
 		return libText(it.lib)
+	}
+	if it.timed != nil {
+		return it.timed.text
 	}
 	if d := it.dimmer; d != nil {
 		return fmt.Sprintf("Set %s back to %s", u.dimmerName(d.zone), percentText(d.before))

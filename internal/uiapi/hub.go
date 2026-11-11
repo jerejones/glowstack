@@ -143,6 +143,9 @@ func (h *hub) record(e journal.Entry) {
 	if t := entryTopic(e.What); t != "" {
 		h.dirty[t] = true
 	}
+	if e.By.Kind == journal.KindSchedule {
+		h.dirty[topicSchedule] = true // a run put on or ended: its status
+	}
 	h.mu.Unlock()
 	h.poke()
 }
@@ -154,6 +157,8 @@ func entryTopic(what journal.What) string {
 		return topicDimmers
 	case journal.Calibrate:
 		return topicCalibration
+	case journal.Timed:
+		return topicSchedule
 	case journal.SaveLook, journal.DeleteLook, journal.PinLook, journal.UnpinLook:
 		return topicLooks
 	case journal.MarkOff:

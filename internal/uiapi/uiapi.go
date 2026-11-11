@@ -130,6 +130,8 @@ func Mount(opts Options) httpserver.Mount {
 		u.power.request()
 		u.cal.OnChange(func() { u.hub.mark(topicCalibration) })
 		s.Go(u.cal.Run)
+		u.startSchedule()
+		s.Go(u.schedRun)
 		// What presence lists: the history's recent sources, then each
 		// change as it is recorded.
 		for _, e := range a.Journal.After(a.Clock.Now().Add(-presenceFor)) {
@@ -196,6 +198,8 @@ type ui struct {
 	described descriptions
 	// measured is what each look did to each light in the last samples.
 	measured claim.Store
+	// sched is the schedule and its runner (schedule.go).
+	sched schedState
 }
 
 func (u *ui) register(s *httpserver.Server) {
@@ -224,6 +228,8 @@ func (u *ui) register(s *httpserver.Server) {
 	get("looks/{id}/thumb.png", u.lookThumb)
 	get("patterns/{id}/thumb.png", u.patternThumb)
 	get("why", u.why)
+	get("schedule/night", u.scheduleNight)
+	s.HandleFunc("POST "+APIPath+"schedule/check", u.scheduleCheck)
 	s.HandleFunc(APIPath, func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, ErrorDetail{Code: "not_found", Text: "There is no " + r.Method + " " + r.URL.Path + " in the UI API."})
 	})

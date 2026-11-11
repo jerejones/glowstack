@@ -199,8 +199,8 @@ func (e Entry) Check() []string {
 		switch {
 		case err != nil:
 			bad = append(bad, "How long is "+e.End.For+"? Say, for example, 3 h or 90 min")
-		case d <= 0:
-			bad = append(bad, "Its length must be more than nothing")
+		case time.Duration(d) < time.Minute:
+			bad = append(bad, "A length is at least 1 min")
 		case time.Duration(d) >= MaxLength:
 			bad = append(bad, "A length is under 24 hours")
 		}

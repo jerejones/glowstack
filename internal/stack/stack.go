@@ -38,6 +38,7 @@ const (
 	OwnerCLI         = "cli"
 	OwnerScreen      = "screen" // a screen of the new interface
 	OwnerCalibration = "calibration"
+	OwnerSchedule    = "schedule" // a timed look (slice E8)
 	OwnerWLEDPrefix  = "wled-device:"
 )
 
