@@ -245,9 +245,9 @@ test('See-through: each row writes what it says, and the house, its row and the 
           await until(() => sock.got.house?.looks?.find((l) => l.id === id)?.see_through?.mode === MODE[r], `the house reads ${MODE[r]}`);
           await until(async () => /Off$/.test((await row.innerText()).trim()) === (r === 'off'), `More settings reads ${r === 'off' ? 'Off' : 'On'}`);
           // The frame: after Off nothing underneath shows; mixing, adding or keeping the brighter shows the red.
-          const red = await sock.red();
-          if (r === 'off') assert.ok(red < 8, `${kind}, Off: nothing underneath shows (red ${red})`);
-          else if (r !== 'multiply') assert.ok(red > 20, `${kind}, ${ROW[r]}: the red underneath shows (red ${red})`);
+          // The change reaches the frames a frame or two after the house has it, so the check waits for it.
+          if (r === 'off') await until(async () => (await sock.red()) < 8, `${kind}, Off: nothing underneath shows`, 3000);
+          else if (r !== 'multiply') await until(async () => (await sock.red()) > 20, `${kind}, ${ROW[r]}: the red underneath shows`, 3000);
           from = r;
         }
         for (const s of seen) assert.deepEqual(s.errors, []);
