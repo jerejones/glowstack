@@ -153,8 +153,12 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.getByRole('button', { name: /^Raise Shed to \d+%$/ }).waitFor();
       await page.getByText(/Also on Shed: Signal amber\b/).waitFor();
       assert.equal(await page.getByText(/also lights/i).count(), 0, 'nothing says what will light');
-      await page.getByRole('button', { name: /^Raise Shed/ }).click();
-      await page.getByText("Shed is at 0% now", { exact: false }).waitFor({ state: 'detached', timeout: 10_000 });
+      // pressed until it takes, as a person would: a press while the gate is shut for a moment does nothing, by design
+      await until(async () => {
+        const raise = page.getByRole('button', { name: /^Raise Shed/ });
+        if ((await raise.count()) && (await raise.isEnabled())) await raise.click().catch(() => {});
+        return (await page.getByText('Shed is at 0% now', { exact: false }).count()) === 0;
+      }, 'the raise took');
       await page.getByRole('button', { name: 'Put on the house', exact: true }).click();
       await page.waitForURL((u) => u.pathname.endsWith('/v2/'), { timeout: 15_000 });
       await until(async () => blue(await ridge()), 'the ridge turns blue on the fake');

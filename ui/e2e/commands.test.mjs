@@ -62,16 +62,26 @@ describe('the commands', { concurrency: 16 }, () => {
   }
 
   const send = (page, name, args, opts) => page.evaluate(([n, a, o]) => window.glowstack.send(n, a, o), [name, args, opts]);
+  /**
+   * press is a press made while the gate is open, as a person makes it on
+   * an enabled control: it waits in the page for a stamp and sends in the
+   * same turn, so the gate cannot shut in between (on a loaded machine a
+   * late check shuts it for a moment, by design: F3b.8).
+   */
+  const press = (page, name, args, opts) => page.evaluate(async ([n, a, o]) => {
+    while (window.glowstack.stamp() === null) await new Promise((ok) => setTimeout(ok, 20));
+    return window.glowstack.send(n, a, o);
+  }, [name, args, opts]);
 
   test('a command from the page is done once, and its id done again answers the same', { skip }, async () => {
     await setMaster(1);
     const o = await open();
     try {
-      const a = await send(o.page, 'dimmer.set', { zone: '', level: 0.6 });
+      const a = await press(o.page, 'dimmer.set', { zone: '', level: 0.6 });
       assert.equal(a.kind, 'done', JSON.stringify(a));
       assert.equal(await master(), 0.6);
       await setMaster(0.9);
-      const b = await send(o.page, 'dimmer.set', { zone: '', level: 0.6 }, { id: a.id });
+      const b = await press(o.page, 'dimmer.set', { zone: '', level: 0.6 }, { id: a.id });
       assert.equal(b.kind, 'done');
       assert.equal(b.reply.v, a.reply.v, 'the first reply');
       assert.equal(await master(), 0.9, 'nothing done twice');
@@ -119,10 +129,10 @@ describe('the commands', { concurrency: 16 }, () => {
       assert.equal(await master(), 1);
 
       // "Try again": the same id, a new stamp. Done once.
-      const again = await send(o.page, 'dimmer.set', { zone: '', level: 0.2 }, { id: held.id });
+      const again = await press(o.page, 'dimmer.set', { zone: '', level: 0.2 }, { id: held.id });
       assert.equal(again.kind, 'done', JSON.stringify(again));
       assert.equal(await master(), 0.2);
-      const twice = await send(o.page, 'dimmer.set', { zone: '', level: 0.2 }, { id: held.id });
+      const twice = await press(o.page, 'dimmer.set', { zone: '', level: 0.2 }, { id: held.id });
       assert.equal(twice.reply.v, again.reply.v);
     } finally {
       await o.close();
@@ -154,14 +164,14 @@ describe('the commands', { concurrency: 16 }, () => {
     await setMaster(1);
     const o = await open();
     try {
-      for (const level of [0.8, 0.6]) assert.equal((await send(o.page, 'dimmer.set', { zone: '', level })).kind, 'done');
+      for (const level of [0.8, 0.6]) assert.equal((await press(o.page, 'dimmer.set', { zone: '', level })).kind, 'done');
       const before = await o.page.evaluate(() => ({ session: window.glowstack.session(), epoch: window.glowstack.epoch() }));
       await o.page.reload({ waitUntil: 'load' });
       await live(o.page);
       const after = await o.page.evaluate(() => ({ session: window.glowstack.session(), epoch: window.glowstack.epoch() }));
       assert.equal(after.session, before.session, 'the same session');
       assert.ok(after.epoch > before.epoch);
-      const out = await send(o.page, 'dimmer.set', { zone: '', level: 0 });
+      const out = await press(o.page, 'dimmer.set', { zone: '', level: 0 });
       assert.equal(out.kind, 'done', JSON.stringify(out));
       assert.ok(!out.reply.skipped, 'not taken for an older value');
       assert.equal(await master(), 0);
@@ -189,7 +199,7 @@ describe('the commands', { concurrency: 16 }, () => {
       const page = await ctx.newPage();
       await page.goto(px.url + '/prefix/v2/', { waitUntil: 'load' });
       await live(page);
-      const lost = await send(page, 'quick_light', { place: 'porch', color: 'white' });
+      const lost = await press(page, 'quick_light', { place: 'porch', color: 'white' });
       assert.equal(lost.kind, 'unconfirmed', JSON.stringify(lost));
       g = await startGlowstack(undefined, { data: first.data, addr: new URL(first.url).host });
       await live(page, 30_000);
@@ -207,7 +217,7 @@ describe('the commands', { concurrency: 16 }, () => {
         return JSON.stringify(window.glowstack.looksOn()) === JSON.stringify(ids);
       }, server, { timeout: 5000 });
       // A new press is a new command, done under the new boot.
-      const fresh = await send(page, 'quick_light', { place: 'porch', color: 'dark' });
+      const fresh = await press(page, 'quick_light', { place: 'porch', color: 'dark' });
       assert.equal(fresh.kind, 'done', JSON.stringify(fresh));
     } finally {
       await ctx.close();

@@ -109,15 +109,15 @@ describe('the shells', { concurrency: 16 }, () => {
             // The skip link goes to this page's own #main, so it is left out.
             const links = await page.$$eval('a[href]', (as) => as.filter((a) => !a.hash).map((a) => new URL(a.href).pathname));
             for (const href of links) assert.match(href, /^\/v2\/(looks|try)?$/, `a link to ${href}`);
-            // Everything the route draws is inside the gate, and the gate is live: the screen and any open sheet.
+            // Everything the route draws is inside the gate (the screen and any open sheet), and the
+            // gate opens once the server answers. Whether it is open at one instant is the socket's
+            // timing (on a loaded machine a late check shuts it for a moment, by design: F3b.8).
             const gated = await page.evaluate(() =>
-              [...document.querySelectorAll('main, dialog[open] h2')].map((e) => {
-                const g = e.closest('[data-gate]');
-                return `${e.tagName}: ${g ? 'live=' + g.getAttribute('data-live') : 'outside the gate'}`;
-              }),
+              [...document.querySelectorAll('main, dialog[open] h2')].map((e) => `${e.tagName}: ${e.closest('[data-gate]') ? 'inside the gate' : 'outside the gate'}`),
             );
             assert.ok(gated.length > 0);
-            for (const g of gated) assert.match(g, /: live=true$/);
+            for (const g of gated) assert.match(g, /: inside the gate$/);
+            await page.waitForFunction(() => [...document.querySelectorAll('main, dialog[open] h2')].every((e) => e.closest('[data-gate]')?.getAttribute('data-live') === 'true'));
           } finally {
             await ctx.close();
           }
