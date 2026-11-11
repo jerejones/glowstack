@@ -587,17 +587,30 @@ func afterwards(t *testing.T, w *world) string {
 // events (afterwards), and must end the same: the lights, the library,
 // this screen's own topic and every other screen never see the refused
 // work.
+//
+// Only a refusal that comes once the world is in a state for it (its
+// prep: a store that fails staging, a try-on cleared, a look gone, a
+// step another screen touched, a try-on full) can come after the command
+// began to change something. The others are refused while their request
+// is checked, before any change, and TestEveryRefusalChangesNothing holds
+// each of them to the whole world as it was.
 func TestARefusalLeavesNothingBehind(t *testing.T) {
+	var behind []refusalCase
+	for _, rf := range refusals() {
+		if rf.prep != nil {
+			behind = append(behind, rf)
+		}
+	}
 	putOns.Store(0)
 	defer func() {
 		// Every world starts with a try-on; only the refusals whose prep
 		// clears it, or whose Put on is refused, have nothing to put on.
-		t.Logf("Put on ran in %d of %d worlds", putOns.Load(), 2*len(refusals()))
-		if n := putOns.Load(); n < int64(len(refusals())) {
-			t.Errorf("Put on ran %d times for %d refusals' worlds (twice each)", n, len(refusals()))
+		t.Logf("Put on ran in %d of %d worlds", putOns.Load(), 2*len(behind))
+		if n := putOns.Load(); n < int64(len(behind)) {
+			t.Errorf("Put on ran %d times for %d refusals' worlds (twice each)", n, len(behind))
 		}
 	}()
-	for _, rf := range refusals() {
+	for _, rf := range behind {
 		t.Run(rf.name+" "+rf.code, func(t *testing.T) {
 			run := func(refuse bool) string {
 				w := newWorld(t)
