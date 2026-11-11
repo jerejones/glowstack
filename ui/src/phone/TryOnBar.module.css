@@ -1,0 +1,67 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* The kit's cool bar, above the tabs and with them at the bottom of the column. */
+.slot {
+  position: sticky;
+  bottom: calc(80px + max(0px, env(safe-area-inset-bottom) - 22px));
+  z-index: 2;
+  padding: var(--space-8) var(--space-16);
+  background: var(--bg);
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  min-height: var(--hit-phone);
+  padding: var(--space-6) var(--space-16);
+  border-radius: var(--radius-pill);
+  border: 1px dashed var(--screen-line); /* not text: the try-on's cool edge */
+  background: linear-gradient(var(--screen-bg), var(--screen-bg)), var(--bg);
+  color: var(--screen);
+  text-decoration: none;
+  transition: background-color var(--dur-step);
+}
+
+.bar[data-hovered] {
+  background: linear-gradient(var(--screen-hover), var(--screen-hover)), var(--bg);
+}
+
+.bar[data-pressed] {
+  background: linear-gradient(var(--screen-press), var(--screen-press)), var(--bg);
+}
+
+.bar[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.words {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: var(--weight-semibold);
+}
+
+.put {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  font-weight: var(--weight-semibold);
+}
+
+/* A try-on lost with the session: the red line, with a way to dismiss it. */
+.lost {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  margin: 0;
+  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-16);
+  border-radius: var(--radius-14);
+  border: 1px solid var(--bad-line); /* not text: the red line's edge */
+  background: linear-gradient(var(--bad-bg), var(--bad-bg)), var(--bg);
+  color: var(--t1);
+}

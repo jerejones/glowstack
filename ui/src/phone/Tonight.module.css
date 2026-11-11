@@ -1,0 +1,386 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* Tonight (p-tonight, p-tonight-busy, p-tonight-empty). The screen fills
+ * the column above the tab bar, so the favorites sit at its end, in thumb
+ * reach on a short screen and after the last card on a long one: nothing
+ * runs under them, and the last card ends at least 16 px above them
+ * (standing difference 2). */
+.screen {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  padding-bottom: var(--space-8);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8) var(--space-12);
+  padding: var(--space-16) var(--space-16) var(--space-8) var(--space-20);
+}
+
+/* Undo keeps to the right of the title, and takes a line of its own when its words need it. */
+.undo {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  margin-left: auto;
+}
+
+.cap {
+  color: var(--t3);
+}
+
+.stack {
+  padding: 0 var(--space-16);
+}
+
+/* The heading and the Dimmers button, on one line. */
+.between {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  padding: var(--space-2) 0 var(--space-8) var(--space-4);
+}
+
+.cards {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* "on top of": the stack's order, said between two cards, with a short tick each side. */
+.over {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-8);
+  min-height: 20px;
+  margin: var(--space-2) 0;
+  color: var(--t2);
+}
+
+.over::before,
+.over::after {
+  content: '';
+  width: 1px;
+  height: 8px;
+  background: var(--line2); /* not text: the ticks either side of "on top of" */
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+/* The name, where it is and the time left, wrapping as words do: a long place goes to its own line. */
+.title {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.name {
+  color: var(--t1);
+}
+
+.on {
+  color: var(--t2);
+}
+
+.bright {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  margin: 0;
+}
+
+.level {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+}
+
+.sun {
+  flex: none;
+  color: var(--t2);
+}
+
+/* The level as a still picture: the trough the whole width, the look's dots lit up to it. */
+.trough {
+  flex: 1;
+  min-width: 0;
+  height: 20px;
+  border-radius: var(--radius-pill);
+  background:
+    radial-gradient(circle at center, var(--unlit) 1.6px, transparent 2.2px) 0 0 / 6px 6px,
+    var(--trough);
+  border: 1px solid var(--line2); /* not text: the strip's edge */
+  overflow: hidden;
+}
+
+.fill {
+  display: block;
+  width: calc(var(--at) * 100%);
+  height: 100%;
+  overflow: hidden;
+}
+
+/* The number keeps one width, so the strip beside it does not move as it changes. */
+.pct {
+  flex: none;
+  min-width: 4ch;
+  text-align: right;
+  color: var(--t1);
+  font-family: var(--display);
+  font-weight: var(--weight-bold);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Words for assistive technology only. */
+.hide {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A look folded to one line: ui.css's .lk1, growing when its words wrap. */
+.line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--h-row-sm);
+  margin-top: var(--space-4);
+  padding: var(--space-6) var(--space-12) var(--space-6) var(--space-10);
+  border-radius: var(--radius-14);
+  background: var(--s1);
+  border: 1px solid var(--line); /* not text: the line's hairline */
+}
+
+.lineWords {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--t2);
+  overflow-wrap: anywhere;
+}
+
+.lineName {
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+}
+
+.linePct {
+  flex: none;
+  min-width: 4ch;
+  text-align: right;
+  color: var(--t1);
+  font-family: var(--display);
+  font-weight: var(--weight-bold);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Nothing on. */
+.empty {
+  padding: var(--space-16) var(--space-20) 0;
+}
+
+.darkTitle {
+  margin: 0;
+}
+
+.darkLine {
+  margin: var(--space-6) 0 0;
+  color: var(--t2);
+}
+
+/* The favorites at the end: in thumb reach on a short screen, after the last card on a long one. */
+.favs {
+  margin-top: auto;
+  padding: var(--space-24) 0 var(--space-8) var(--space-16);
+}
+
+/* The row scrolls sideways and fades at its right edge, where there are
+ * more: the mask dims only the favorite cut at the edge, and the row ends
+ * with room for the last one to scroll clear of it. */
+.favRow {
+  display: flex;
+  gap: var(--space-8);
+  overflow-x: auto;
+  padding: var(--space-4) var(--space-32) var(--space-4) var(--space-4);
+  margin: calc(var(--space-4) * -1) 0;
+  scrollbar-width: none;
+  mask-image: linear-gradient(to right, var(--bg) calc(100% - 44px), var(--bg-clear)); /* not text: fades the favorite cut at the row's right edge */
+}
+
+/* A favorite: ui.css's .fv, 44 px, the look's dots and its name. */
+.fv {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--hit-phone);
+  padding: 0 var(--space-14) 0 var(--space-6);
+  border-radius: var(--radius-pill);
+  background: var(--s2);
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+  text-decoration: none;
+  transition:
+    background-color var(--dur-step),
+    transform var(--dur-step);
+}
+
+.fvAll {
+  padding: 0 var(--space-16);
+  background: var(--s3);
+}
+
+.fv[data-hovered] {
+  background: var(--s3);
+}
+
+.fvAll[data-hovered] {
+  background: var(--s4);
+}
+
+.fv[data-pressed] {
+  background: var(--s1);
+  transform: scale(var(--press-scale));
+}
+
+.fv[data-focus-visible],
+.tile[data-focus-visible],
+.seeAll[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+/* Nothing on: the favorites large, three across, then "See all looks". */
+.dark {
+  margin-top: auto;
+  padding: var(--space-24) var(--space-16) var(--space-8);
+}
+
+.dark .cap {
+  display: block;
+  margin: 0 0 var(--space-12) var(--space-4);
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-10);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  height: 100%;
+  padding: var(--space-8) var(--space-8) var(--space-12);
+  border-radius: var(--radius-20);
+  background: var(--s1);
+  border: 1px solid var(--line); /* not text: the tile's hairline */
+  color: var(--t1);
+  text-decoration: none;
+  transition:
+    background-color var(--dur-step),
+    transform var(--dur-step);
+}
+
+.tile[data-hovered] {
+  background: var(--s2);
+}
+
+.tile[data-pressed] {
+  transform: scale(var(--press-scale));
+}
+
+.tileThumb {
+  display: block;
+  aspect-ratio: 11 / 9;
+  border-radius: var(--radius-14);
+  overflow: hidden;
+}
+
+.tileName {
+  padding: 0 var(--space-4);
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+/* "See all looks": the gray 52 px button, as a link. */
+.seeAll {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-10);
+  min-height: var(--h-btn);
+  margin-top: var(--space-16);
+  border-radius: var(--radius-pill);
+  background: var(--s3);
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+  text-decoration: none;
+  transition:
+    background-color var(--dur-step),
+    transform var(--dur-step);
+}
+
+.seeAll[data-hovered] {
+  background: var(--s4);
+}
+
+.seeAll[data-pressed] {
+  transform: scale(var(--press-scale));
+}
+
+/* The dimmers' level: the pill's shape and words, not a control (P4b makes it the button). */
+.dimmers {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-height: var(--h-btn-sm);
+  margin: 0;
+  padding: 0 var(--space-12);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line2); /* not text: the level's quiet outline */
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+}
+
+.dimmers svg {
+  color: var(--t2);
+}
+
+.dimmers[data-warn] {
+  color: var(--warn);
+}
+
+/* The time a look has left: the kit's plain tag, drawn here so Tonight's first load does not carry every note's style. */
+.left {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px var(--space-8);
+  border-radius: var(--radius-6);
+  background: var(--s3);
+  color: var(--t2);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+}

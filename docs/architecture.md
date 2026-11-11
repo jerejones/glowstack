@@ -914,6 +914,36 @@ Numbered by slice, so slices built side by side never collide.
       clean. On the GPU every page is measured in a browser of its own.
       Rows: `midAnimation`, `midTransition`, `repainted`, `layeredOver`,
       `cleanGallery`.
+  19. Text none of whose words is painted is not on screen, and is
+      treated exactly as text scrolled out of the window: not measured,
+      not a finding, and not counted as a passed reading. A fragment of
+      its words (one of its text's client rects) is not painted only
+      when it is wholly outside the window, or when an ancestor that
+      really clips (its computed overflow on that axis is not visible)
+      leaves none of it inside the clip: the
+      padding box, grown by overflow-clip-margin where the overflow is
+      clip, placed through the transforms from the box the browser
+      reports. A clip that cannot be placed as a rectangle (under a
+      rotation, a skew, a flip or a 3-D transform) is not applied, so a
+      doubt keeps text measured. Inline and table-part boxes, the root,
+      and a body whose overflow goes to the window do not clip; an
+      absolutely positioned box escapes the clips inside its containing
+      block, and a fixed one escapes them all. Text partly painted is
+      measured on the part that shows. Anything else over or near the
+      words (a fixed strip one pixel across) changes nothing here. The
+      two copies of this test, for what is counted and for the pixels
+      read, are the same code (`ui/e2e/sweep/shown.test.mjs`). Each way
+      it is planted has a low-contrast row and a fine one: past a box
+      that does not clip, in a clipping box scaled twice, inside a grown
+      clip, crossed by a fixed strip, partly inside a scroller (all
+      measured), and wholly clipped by a scroller, a scaled box and a
+      grown clip (skipped). The text's own box is not one of its clips:
+      the visually-hidden label's one-pixel box would leave a pixel that
+      shows nothing (Tonight's sweep). Rows: `scrollerHidden`, `scrollerShown`,
+      `scrollerHalf`, `scrollerFine`, `paintedVisibleLow`,
+      `paintedVisibleFine`, `paintedScaledLow`, `paintedScaledFine`,
+      `paintedMarginLow`, `paintedMarginFine`, `overlappedLow`,
+      `overlappedFine`, `unpaintedScaled`, `unpaintedMargin`.
 
   Not in the table, so not guaranteed: a text color the browser gives in
   a form nothing here reads is reported as such (no color has been found
@@ -2436,6 +2466,150 @@ Numbered by slice, so slices built side by side never collide.
   `/api/v1` during saves. A frame costs the same: `BenchmarkHouseFrame`
   on the large site, the two trees run in turn, medians of ten, 7.80 ms
   before and 7.68 ms after.
+- **P1.1. One function writes where a look is** (`ui/src/app/placeLine.ts`).
+  It arranges the names the server sends and makes none: a set whose
+  lights are exactly one listed place's is that place; a group the owner
+  made (none until the places overlay) stands for its members; the phone
+  joins with "and" ("Shed and Porch steps", "Fence, except Cart gate and
+  Loft eave"), the stack with commas. P4a and D1b use it.
+- **P1.2. Tonight's fold.** Up to three looks are full cards (p-tonight
+  draws three); beyond that the newest two stay whole and the rest fold
+  to one line each, under "on top of N more". Nothing is cut with an
+  ellipsis: a long name or place wraps.
+- **P1.3. The favorites are at the end of Tonight, in the flow,** not
+  pinned over the cards: on a short screen they sit above the tabs (the
+  screen fills the column), on a long one after the last card, which ends
+  at least 16 px above them at every count (standing difference 2;
+  `ui/e2e/tonight.test.mjs` measures it). With no favorites the row is
+  "Looks" and the first six (plan 3.7; "Choose favorites" comes with
+  managing looks, P9a).
+- **P1.4. A card's brightness is a still picture until P4a** makes it the
+  strip a thumb drags: the look's dots at rest, lit to its level, and the
+  number. Nothing on a card is a control yet, so nothing links to Adjust
+  (a placeholder until P6a).
+- **P2.1. Thumbnails are drawn from the sprite** (`api/thumbs.ts`,
+  `app/Thumb.tsx`): a tile is a grid of dots, each row the strip one
+  frame later, so the pattern's movement reads as it travels; one
+  animation loop draws every thumbnail on screen at the sprite's rate,
+  none off screen or hidden, and the resting row under reduced motion. A
+  still picture (a favorite, a folded card, the try-on's strip) takes the
+  resting row's colors. Tiles are laid out whole from the start: a
+  guessed height (`content-visibility`) grew the list as cells first
+  drew, moving the page under a reader; off screen a thumbnail draws
+  nothing.
+- **P3a.1. A try-on is seeded by its link** (`/try?look=` or `?pattern=`,
+  `&on=`) only when the screen has none (plan decision 8); with `&swap=1`
+  (Looks adds it while a try-on is open) the look tapped takes the place
+  of the one in the sentence. The link is then replaced by plain `/try`,
+  so a reload does not start it again.
+- **P3a.2. The place list is a task screen of its own,** `/try/place`
+  (the first form of the list of places): it has a URL like every sheet,
+  and closing it with the down arrow goes back to the try-on. Everything
+  first, then each zone with its places (a place that names no zone sits
+  under the zone whose lights hold its own), and a place of more than one
+  strip opens to its strips, each choosable (`run:{strip}`). Each row
+  says why it cannot light by its strips' own condition ("Not wired
+  yet", "Needs repair", "To be replaced"), never all as not wired.
+  Choosing on the picture is P5's (the ladder), and the list does not
+  offer it. The time sheet is a sheet over the try-on at `/try/time`, so
+  Back closes it to the sentence.
+- **P3a.3. Leaving keeps the try-on; the X drops it.** Back, a tab or a
+  link leaves the try-on on the server, and every screen with the tab
+  bar shows the cool bar above the tabs, which opens it again. The X
+  sends `tryon.clear` and leaves once that is settled; refused, it stays
+  and says why.
+- **P3a.4. Put on, and what Back does after.** Done and settled (P3b.3),
+  the screen goes to Tonight in the try-on's own history entry (a
+  replace), so Back from
+  Tonight never returns to a try-on that is gone, and Tonight's Undo
+  takes it back. "Put on, and take everything else off" is in the menu
+  beside the button; holding the button for it is not built.
+- **P3b.1. Could not confirm, then the truth.** With no reply (5 s, or an
+  answer that says nothing), the red line says "We couldn't confirm
+  {look} went on. Checking…" under the alert icon from the start (the
+  first moment is already a failure of the reply, if not of the look),
+  the button waits, and the sentence stays frozen (P3b.3: the plan let
+  the try-on's controls stay live while checking; the review's rule,
+  that what is shown is what Put on does, keeps them still). The screen
+  knows the truth once the hub has answered a ping sent after the
+  command gave up (`api/client.ts`, `heardSince`): the hub sends pending
+  state ahead of that answer, and refuses any command older than its
+  deadline, so the try-on still there means it did not go on. Then "Try
+  again" sends the same id once; gone means it went on. A restart gives
+  `restarted` and the restart's line, never "Try again".
+- **P3b.2. Undo's words are the server's** (`mine.undo`), so a reload
+  keeps them. After a restart the button reads "Nothing to undo",
+  disabled with the restart's line, until the next change. A try-on lost
+  with the session is said once, by name, in the bar above the tabs
+  until dismissed (`api/mine.ts`, `useLostTryOn`). Undo's button is busy
+  until its answer is settled (P3b.3).
+- **P3b.3. One rule: what is shown at the press is what the command does,
+  and the screen says on only what the house confirmed** (WP3 reviews 1
+  to 4; the build's decision 19).
+  - *Bound on the server.* `tryon.put_on` names the try-on's version on
+    screen (`expect`, read from `mine.tryon.version` at the press);
+    `undo` names the step its words describe (`step`, from
+    `mine.undo_step`), the confirmation the same step. The server does
+    exactly that or refuses with `changed` and changes nothing; the screen
+    then says "That changed." at once, and "That changed. Here is what it
+    is now." only once the state that carries the change has arrived (the
+    try-on's version, or the undo step, is no longer the one pressed),
+    never over what was pressed; the person presses again. An Undo whose
+    answer is lost says to check what is on, not that its label is what
+    it would take back now. "Try again" after no answer sends
+    the same id with the same `expect`. Whatever happens between the press
+    and the answer (an edit whose answer was lost and lands late, a start
+    still on its way, Back and another look, a link, another command, a
+    second screen) can only make the server refuse, never act on something
+    the screen did not show.
+  - *The raise* carries its whole meaning: the zones at 0% and the levels
+    its button names, read at the press, sent as `dimmer.set` in one undo
+    group (`phone/lock.ts`), so it needs no version. Its words say what
+    it sets: "Raise Porch to 80%" for one dimmer; for more, "Raise 3
+    dimmers", with each dimmer and its level on a line of its own under
+    the button (and in the button's accessible name). The line above it
+    says which dimmers are at 0% (two named, more counted) and which other
+    looks are on them, from the try-on's `also` ("Also on Porch: Hearth
+    glow and Quiet blue on Shed."): where they are, never that they will
+    be lit (decision 20). After the raise, what is lit is what the house
+    measures. The words, then the button, then the list stack in one
+    column, so at 320 px and 130% text with every dimmer at 0% nothing
+    goes sideways and the button never covers its words (WP3 review 5,
+    R5.1; `tryon.test.mjs` checks it against the visible width, and the
+    sweep's dark pass sweeps a try-on on the whole house).
+  - *Settled answers* (`api/settle.ts`). The screen acts on an answer
+    only once it is settled: "done" means the store holds the state at the
+    reply's version (or a new boot's first state). Tonight is entered on
+    that, never on the reply alone; Undo and the raise wait the same way.
+  - *What the screen keeps, to read well.* The sentence shows `mine`'s
+    try-on; a part being changed shows the person's value only while its
+    change is unanswered (the brightness under a thumb), then the server's,
+    with a refusal or "couldn't confirm" said at that part
+    (`phone/edits.ts`). Put on waits while a change is unanswered, so the
+    sentence it names is not one the person is still changing. From the
+    press of Put on until its answer the sentence holds still: it shows
+    the try-on as it was pressed (`phone/putting.ts`, `useShownTryOn`),
+    whatever state arrives meanwhile, and the new state shows with the
+    answer (one line under it says why). The list of places, the time
+    sheet and the cool bar read the same. Nothing else is locked: the locks built for
+    reviews 1 and 2 are gone, since the server's check makes them
+    unnecessary. The Put-on state lives in `phone/putting.ts`, so Back
+    does not drop it; the cool bar says "Putting on…" or "Checking…".
+  - *Tested as a rule* in `ui/e2e/sentence.test.mjs`: each part (look,
+    place, time, brightness) against a refused change, an unanswered one,
+    one pending at the press and one attempted while Put on is pending;
+    Put on with the reply before the state, the state before the reply,
+    and refused; Put on pending, answered and lost, against Back and
+    another look, an in-app link and a second source changing the house;
+    review 3's three reproductions (a first start landing after Put on is
+    pressed for a second; an edit whose answer is lost landing after Put
+    on is pressed; Undo with a lost answer and a stale label, and Undo
+    pending while another look is put on); review 4's two (a state
+    arriving while Put on is unanswered leaves the sentence as pressed; a
+    `changed` refusal ahead of its state says only "That changed."); the
+    raise against the place changed meanwhile. Each checks the command named what was on screen,
+    and that the house holds exactly that or nothing new, read from the
+    server.
 
 ### Output-relative indices
 
@@ -3780,7 +3954,13 @@ map and `/api/v1/` unchanged.
   `quick_light`, `dimmer.set`, `dimmer.raise`, `undo` and
   `conflict.settle` (`internal/uiapi`: `commands.go`, `house.go`,
   `raise.go`, `undo.go`). The client's side is `ui/src/api/commands.ts`,
-  made in `main.tsx`; the screens that use it come in later slices.
+  made in `main.tsx` and handed to the screens by `api/client.ts`.
+- **The phone's screens** are `ui/src/phone/`: Tonight (`Tonight.tsx`,
+  P1), Looks (`Looks.tsx`, P2), trying on and the list of places
+  (`TryOn.tsx`, `PlacePicker.tsx`, P3a and P3b) and the cool bar
+  (`TryOnBar.tsx`); their pure parts (`tonight.ts`, `looks.ts`,
+  `tryon.ts`, `places.ts`) have `node --test` tests. Decisions P1.1 to
+  P3b.2.
 - **Types.** Wire structs are Go, in `internal/uiapi/types.go`; `tsgen`
   writes them to `ui/src/api/types.gen.ts`, which is committed. Change the
   Go and run `go run ./internal/uiapi/tsgen`; never edit or hand-merge the
