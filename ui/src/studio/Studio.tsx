@@ -211,7 +211,9 @@ export default function Studio({ match, title }: { match: Match; title: string }
   if (house === undefined || mine === undefined || site === null) {
     return (
       <div className={styles.studio} data-studio data-loading>
-        <Heading className={styles.hide}>{heading}</Heading>
+        <div className={styles.hideBox}>
+          <Heading className={styles.hide}>{heading}</Heading>
+        </div>
         <Shape kind="studio" />
       </div>
     );
@@ -220,7 +222,9 @@ export default function Studio({ match, title }: { match: Match; title: string }
   return (
     <div className={styles.studio} data-studio data-trying={waiting || undefined} data-side={panelOpen ? 'settings' : 'looks'}>
       <div className={styles.upper}>
-        <Heading className={styles.hide}>{heading}</Heading>
+        <div className={styles.hideBox}>
+          <Heading className={styles.hide}>{heading}</Heading>
+        </div>
         {!panelOpen && (
           <div className={styles.left}>
             <LooksPanel forName={forName} onTry={onTryLook} disabled={lights.live ? null : lights.reason} />

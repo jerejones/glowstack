@@ -16,6 +16,7 @@
 }
 
 .title {
+  position: relative;
   flex: none;
   display: flex;
   flex-wrap: nowrap;

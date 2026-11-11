@@ -189,8 +189,10 @@
 }
 
 .putWords {
-  white-space: nowrap;
   display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  row-gap: var(--space-2);
   align-items: center;
   gap: var(--space-8);
 }

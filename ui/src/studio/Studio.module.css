@@ -17,8 +17,19 @@
 }
 
 /* The screen's heading, for assistive technology and the document's
- * title: visually hidden as the phone hides its labels, at the top
- * left of the band above the stack, in its padding, beside no words. */
+ * title: visually hidden as the phone hides its labels (a box a pixel
+ * across, which screen readers read), inside a box of no size that clips
+ * it wholly, so no part of it is painted anywhere, at the top left of the
+ * band above the stack. */
+.hideBox {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
 .hide {
   position: absolute;
   left: 0;

@@ -196,7 +196,8 @@ export function inspect({ minTarget, viewport, T }) {
       range.selectNodeContents(n);
       for (const q of range.getClientRects()) {
         const s = shownOf(e, q);
-        if (s && s.bottom > 0 && s.right > 0 && s.top < innerHeight && s.left < innerWidth) return true;
+        // A sliver of two pixels or less at a clip's edge is not words on screen (T.clipMinBox, as overlap and cover take it).
+        if (s && s.width > T.clipMinBox && s.height > T.clipMinBox && s.bottom > 0 && s.right > 0 && s.top < innerHeight && s.left < innerWidth) return true;
       }
     }
     return false;
@@ -346,7 +347,8 @@ export function inspect({ minTarget, viewport, T }) {
   const coverOf = (e) => {
     // Only the part of its box its overflow clips leave painted: what lies past a scroller's edge is not on screen to be covered.
     const r = shownOf(e, e.getBoundingClientRect());
-    if (!r) return null;
+    // A sliver a pixel or two tall or wide at a scroller's edge is not words to cover (the threshold overlap uses).
+    if (!r || r.width <= T.clipMinBox || r.height <= T.clipMinBox) return null;
     for (const [x, y] of T.behindPoints) {
       const top = document.elementFromPoint(r.left + r.width * x, r.top + r.height * y);
       if (top && !e.contains(top) && !top.contains(e)) return top;
@@ -763,7 +765,8 @@ export function markTexts() {
       for (const q of range.getClientRects()) {
         // Only the part its ancestors' overflow leaves on screen is read.
         const shown = shownOf(e, q);
-        const f = shown && inward(shown);
+        // A sliver of two pixels or less at a clip's edge is not read: it is not on screen (inspect's painted, THRESHOLDS.clipMinBox).
+        const f = shown && shown.width > 2 && shown.height > 2 && inward(shown);
         if (f) frags.push(f);
       }
     }

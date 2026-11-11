@@ -265,6 +265,11 @@ export const PLANTS = {
     expect: {},
     html: '<div><div style="height: 40px; overflow-y: auto; scrollbar-width: none"><p style="margin: 0">First line</p><p style="margin: 0">Second line</p><p style="margin: 0">Third line</p><p style="margin: 0">Fourth line</p></div><p style="margin: 0">Words under the panel</p></div>',
   },
+  // A line scrolled so that only its top pixel shows above the words under the panel: a sliver, not covered words.
+  scrolledSliver: {
+    expect: {},
+    html: '<div><div style="height: 37px; overflow-y: auto; scrollbar-width: none; line-height: 18px"><p style="margin: 0">First line</p><p style="margin: 0">Second line</p><p style="margin: 0">Third line</p></div><p style="margin: 0">Words under the panel</p></div>',
+  },
   // The same words pulled up over the panel's painted part: an overlap, and words covered.
   scrolledAboveCrossed: {
     expect: { overlap: EVERYWHERE, occluded: EVERYWHERE },

@@ -831,8 +831,10 @@ Numbered by slice, so slices built side by side never collide.
   5. Text something is drawn over as the page loads is reported: a bar
      at the top of the window, a panel, another text. Only the part of
      it its overflow clips leave painted is looked at (as in 19): words
-     scrolled out of a panel are not covered by what lies beyond it.
-     Rows: `stickyTop`, `covered`, `overlap`, `scrolledAboveCrossed`.
+     scrolled out of a panel are not covered by what lies beyond it, nor
+     is a sliver of two pixels or less left at a scroller's edge.
+     Rows: `stickyTop`, `covered`, `overlap`, `scrolledAboveCrossed`,
+     `scrolledSliver`.
   6. Sibling texts that overlap are reported, each text by the part its
      overflow clips leave painted (WP8: a panel or the stack scrolls
      beside other text). Rows: `overlap`, `scrolledAbove`,
@@ -944,11 +946,12 @@ Numbered by slice, so slices built side by side never collide.
       measured), and wholly clipped by a scroller, a scaled box and a
       grown clip (skipped). The text's own box is not one of its clips:
       the visually-hidden label's one-pixel box would leave a pixel that
-      shows nothing (Tonight's sweep). Rows: `scrollerHidden`, `scrollerShown`,
+      shows nothing (Tonight's sweep). A fragment painted two pixels or less across or tall (a sliver at a
+      clip's edge) counts as not painted. Rows: `scrollerHidden`, `scrollerShown`,
       `scrollerHalf`, `scrollerFine`, `paintedVisibleLow`,
       `paintedVisibleFine`, `paintedScaledLow`, `paintedScaledFine`,
       `paintedMarginLow`, `paintedMarginFine`, `overlappedLow`,
-      `overlappedFine`, `unpaintedScaled`, `unpaintedMargin`.
+      `overlappedFine`, `unpaintedScaled`, `unpaintedMargin`, `scrolledSliver`.
 
   Not in the table, so not guaranteed: a text color the browser gives in
   a form nothing here reads is reported as such (no color has been found
