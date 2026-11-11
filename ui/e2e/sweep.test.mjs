@@ -27,7 +27,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { listRoutes } from '../tools/routes.ts';
 import { busy, chrome, playwright, startGlowstack } from './harness.mjs';
-import { filterRoutes, findings, markdown, report, sweep } from './sweep/sweep.mjs';
+import { NO_BOOT, filterRoutes, findings, markdown, report, sweep } from './sweep/sweep.mjs';
 
 const pw = playwright();
 const skip = pw ? false : 'PLAYWRIGHT is not set';
@@ -49,7 +49,7 @@ after(async () => {
 test('every route passes the sweep at every width and setting', { skip, timeout: 15 * 60_000 }, async () => {
   const routes = filterRoutes(await listRoutes(gs.url), process.env.SWEEP_ROUTES);
   for (const s of all) assert.deepEqual(filterRoutes(await listRoutes(s.url), process.env.SWEEP_ROUTES), routes, 'every server shows the same site');
-  const result = await sweep(browser, all.map((s) => s.url), routes);
+  const result = await sweep(browser, all.map((s) => s.url), routes, { boots: NO_BOOT }); // sweep.mjs, BOOT: why none
   if (process.env.SWEEP_OUT) {
     writeFileSync(process.env.SWEEP_OUT + '.md', markdown(result));
     writeFileSync(process.env.SWEEP_OUT + '.json', JSON.stringify(result, null, 2));

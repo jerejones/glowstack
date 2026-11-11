@@ -268,6 +268,22 @@ export function hexColor(str: string): boolean {
   return CSS_VALUE.test(s) && new RegExp(`(?:^|\\s)${hex}`, 'i').test(s);
 }
 
+/** The one file that asks for reduced motion (styles/motion.ts): what reads it follows it as it changes. */
+export const MOTION_FILE = 'src/styles/motion.ts';
+
+/**
+ * Files that read layout (a box's size, the root's font size) without a
+ * ResizeObserver of their own, and why each still follows the text size
+ * and the width as they change: a screen measured with a setting changed
+ * in place is then the screen loaded under it (the sweep loads each route
+ * once per width, and changes the text size and reduced motion in place).
+ */
+export const LAYOUT_READS: Record<string, string> = {
+  'src/house/house.ts': 'it reads its canvas at each draw and pick; HouseStage observes the canvas and calls resize()',
+  'src/kit/rangeInput.ts': 'it reads the track at the pointer event it handles',
+};
+const LAYOUT_READ = /\.(?:getBoundingClientRect|getClientRects)\(|\.(?:client|offset|scroll)(?:Width|Height)\b|\bfontSize\b/;
+
 /** tsProblems checks a TypeScript file: no color written as a value, and no inline style but custom properties through vars(). */
 export function tsProblems(file: string, source: string): string[] {
   const problems: string[] = [];
@@ -276,6 +292,16 @@ export function tsProblems(file: string, source: string): string[] {
   const lineOf = (index: number) => code.slice(0, index).split('\n').length;
   const at = (index: number, text: string) => problems.push(`${file}:${lineOf(index)}: ${text}`);
   const isColorFile = file === COLOR_FILE;
+
+  // Reduced motion is asked in one place, whose only answers follow it as it changes.
+  if (file !== MOTION_FILE) {
+    for (const m of code.matchAll(/prefers-reduced-motion/g)) at(m.index, `reads reduced motion itself; use ${MOTION_FILE} (onReducedMotion), which follows it as it changes`);
+  }
+  // A file that reads layout follows it as it changes: a ResizeObserver, or a reason in LAYOUT_READS.
+  const layout = LAYOUT_READ.exec(code);
+  if (layout && !/\bResizeObserver\b/.test(code) && !(file in LAYOUT_READS) && !/\.test\.tsx?$/.test(file)) {
+    at(layout.index, `reads layout (${layout[0].replace(/[.(]/g, '')}) with no ResizeObserver: read it where it changes, or say in LAYOUT_READS (tools/style.ts) why it follows the text size and the width`);
+  }
 
   // colors written as values: in strings, and as 0xrrggbb numbers
   for (const m of code.matchAll(/(['"`])((?:\\.|(?!\1)[^\n])*)\1/g)) {

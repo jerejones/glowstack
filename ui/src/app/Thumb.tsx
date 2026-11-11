@@ -23,6 +23,7 @@ import type { RGB } from '../kit/Ribbon.tsx';
 import { cx } from '../styles/cx.ts';
 import { cssColor } from '../styles/color.ts';
 import styles from './Thumb.module.css';
+import { onReducedMotion } from '../styles/motion.ts';
 
 /** useSprite is a look's sprite: undefined while it loads, null when it has none. */
 export function useSprite(of: ThumbOf | null): Sprite | null | undefined {
@@ -67,7 +68,6 @@ function animate(d: Drawer): () => void {
   };
 }
 
-const REDUCED = '(prefers-reduced-motion: reduce)';
 
 /** cssVar reads a token's color for a canvas, which never writes a hex number of its own. */
 function cssVar(el: Element, name: string): string {
@@ -127,11 +127,11 @@ export function LookThumb({ of, still = false, className }: { of: ThumbOf; still
     };
     // Reduced motion is followed as it changes, not read once: a thumbnail
     // already moving stops when it is asked for, and moves again when not.
-    const motion = matchMedia(REDUCED);
+    let reduced = false;
     size();
     const ro = new ResizeObserver(() => {
       size();
-      draw(still || motion.matches ? sprite.rest : 0);
+      draw(still || reduced ? sprite.rest : 0);
     });
     ro.observe(canvas);
     const io = new IntersectionObserver((e) => {
@@ -142,7 +142,7 @@ export function LookThumb({ of, still = false, className }: { of: ThumbOf; still
     let stop: () => void = () => undefined;
     const run = () => {
       stop();
-      if (still || motion.matches) {
+      if (still || reduced) {
         stop = () => undefined;
         draw(sprite.rest);
         return;
@@ -152,11 +152,13 @@ export function LookThumb({ of, still = false, className }: { of: ThumbOf; still
         draw(Math.floor((now / 1000) * sprite.fps) % sprite.frames);
       });
     };
-    run();
-    motion.addEventListener('change', run);
+    const unfollow = onReducedMotion((on) => {
+      reduced = on;
+      run();
+    });
     return () => {
       stop();
-      motion.removeEventListener('change', run);
+      unfollow();
       ro.disconnect();
       io.disconnect();
     };

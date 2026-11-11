@@ -43,6 +43,7 @@ import { HouseOutline } from './Shape.tsx';
 import styles from './HouseStage.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
+import { onReducedMotion, reducedMotion } from '../styles/motion.ts';
 
 /** What the renderer is: still being made, ready, or not to be had (and why). */
 type Renderer = { kind: 'pending' } | { kind: 'ready'; house: House } | { kind: 'none'; why: Why };
@@ -56,7 +57,6 @@ interface Ready {
 const WHY: Record<Why, string> = { webgl: WORDS.needsWebGL, positions: WORDS.noPositions, failed: WORDS.houseFailed };
 
 const FPS = 20;
-const reducedQuery = () => matchMedia('(prefers-reduced-motion: reduce)');
 
 function siteInfo(s: Site): SiteInfo {
   return {
@@ -261,7 +261,7 @@ export function HouseStage({ shell, show = 'house', className }: { shell: Shell;
       }
       if (!alive) return;
       try {
-        house = mod.createHouse(canvas, { tolerance: shell === 'phone' ? TOLERANCE_PHONE : TOLERANCE_DESK, reducedMotion: reducedQuery().matches });
+        house = mod.createHouse(canvas, { tolerance: shell === 'phone' ? TOLERANCE_PHONE : TOLERANCE_DESK, reducedMotion: reducedMotion() });
       } catch (err) {
         if (alive) setRenderer({ kind: 'none', why: err instanceof mod.WebGLUnavailable ? 'webgl' : 'failed' });
         return;
@@ -291,10 +291,7 @@ export function HouseStage({ shell, show = 'house', className }: { shell: Shell;
         feedOff.current = null;
         off();
       });
-      const rm = reducedQuery();
-      const onMotion = () => h.setReducedMotion(rm.matches);
-      rm.addEventListener('change', onMotion);
-      offs.push(() => rm.removeEventListener('change', onMotion));
+      offs.push(onReducedMotion((on) => h.setReducedMotion(on)));
       const ro = new ResizeObserver(() => h.resize());
       ro.observe(canvas);
       offs.push(() => ro.disconnect());

@@ -22,6 +22,7 @@ import { defined, demoAttrs, Guarded, Reasoned, useGated, useSharedReason, type 
 import { vars } from '../styles/vars.ts';
 import styles from './Chip.module.css';
 import { cx } from '../styles/cx.ts';
+import { reducedMotion } from '../styles/motion.ts';
 
 export interface ChipProps extends Gated {
   children: ReactNode;
@@ -70,7 +71,7 @@ export function ChipRow({ label, reason, children }: { label: string; reason?: s
   }, [measure]);
   const step = (dir: 1 | -1) => {
     const el = scroller.current;
-    if (el) el.scrollBy({ left: dir * el.clientWidth * 0.8, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    if (el) el.scrollBy({ left: dir * el.clientWidth * 0.8, behavior: reducedMotion() ? 'auto' : 'smooth' });
   };
   return (
     <Reasoned reason={reason ?? null} block>

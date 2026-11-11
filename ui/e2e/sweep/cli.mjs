@@ -19,7 +19,7 @@
 import { writeFileSync } from 'node:fs';
 import { listRoutes } from '../../tools/routes.ts';
 import { chrome, playwright } from '../harness.mjs';
-import { filterRoutes, markdown, report, sweep } from './sweep.mjs';
+import { NO_BOOT, filterRoutes, markdown, report, sweep } from './sweep.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => {
@@ -46,7 +46,7 @@ try {
 }
 const browser = await chrome(pw);
 try {
-  const result = await sweep(browser, url, routes);
+  const result = await sweep(browser, url, routes, { boots: NO_BOOT }); // sweep.mjs, BOOT: why none
   console.log(report(result));
   const out = opt('out');
   if (out) {

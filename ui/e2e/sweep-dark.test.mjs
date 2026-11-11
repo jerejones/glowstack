@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { listRoutes } from '../tools/routes.ts';
 import { busy, chrome, glowctlBin, playwright, startGlowstack } from './harness.mjs';
-import { findings, report, sweep } from './sweep/sweep.mjs';
+import { NO_BOOT, findings, report, sweep } from './sweep/sweep.mjs';
 
 const pw = playwright();
 const skip = pw ? false : 'PLAYWRIGHT is not set';
@@ -47,7 +47,7 @@ test('on a dark house, the try-on routes pass the sweep, the amber line with eve
     } finally {
       await ctx.close();
     }
-    const result = await sweep(browser, gs.url, routes);
+    const result = await sweep(browser, gs.url, routes, { boots: NO_BOOT }); // sweep.mjs, BOOT: why none
     const text = report(result);
     console.log(text);
     assert.equal(findings(result).length, 0, '\n' + text);

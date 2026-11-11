@@ -53,11 +53,21 @@ export const EDGE_SETTINGS = Object.freeze([
  * The settings a route is also loaded under from the start, at measure.js's
  * two widths: a screen that reads reduced motion or the text size once,
  * as it starts, is seen this way and not by a setting changed in place.
+ * The planted rows prove the sweep can (plants.mjs). Glowstack's own
+ * screens cannot be such a screen: they ask for reduced motion only
+ * through styles/motion.ts, whose answers follow it as it changes, and
+ * read layout only where they follow it (a ResizeObserver, or a reason in
+ * LAYOUT_READS); tools/style.ts holds both. So the sweep of Glowstack's
+ * routes makes none of these loads (NO_BOOT), and a route loaded under
+ * 130% and reduced motion is the same route with both set in place.
  */
 export const BOOT = Object.freeze([
   { width: 390, setting: { text: 1.3, motion: 'reduce', fromLoad: true } },
   { width: 1440, setting: { text: 1.3, motion: 'reduce', fromLoad: true } },
 ]);
+
+/** Glowstack's own routes need no loads under a setting from the start (BOOT, above). */
+export const NO_BOOT = Object.freeze([]);
 
 /** The checks that fail the sweep, in the order the report lists them. contrastUnknown is information. */
 export const CHECKS = Object.freeze([

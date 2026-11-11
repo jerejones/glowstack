@@ -6,7 +6,7 @@
 // The faults planted by F1b's reviews have their own tests, by finding.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FONTS_FILE, cssProblems, declarations, pageProblems, tsProblems } from './style.ts';
+import { FONTS_FILE, MOTION_FILE, cssProblems, declarations, pageProblems, tsProblems } from './style.ts';
 
 const tokens = new Map([
   ['--bg', '#0a0908'],
@@ -307,4 +307,18 @@ test('review 3, S5: every var() names a token, a local property, or one TypeScri
   assert.deepEqual(cssProblems('a.module.css', `.a { --w: 40%; width: var(--w); }`, tokens), []);
   assert.deepEqual(cssProblems('a.module.css', `.a { width: var(--pct); }`, tokens, new Set(['--pct'])), []);
   assert.equal(cssProblems('a.module.css', `.a { width: var(--pct); }`, tokens).length, 1);
+});
+
+test('reduced motion is asked only through styles/motion.ts, which follows it as it changes', () => {
+  const ask = `const q = matchMedia('(prefers-reduced-motion: reduce)');`;
+  assert.match(tsProblems('src/app/Thumb.tsx', ask)[0] ?? '', /reads reduced motion itself/);
+  assert.deepEqual(tsProblems(MOTION_FILE, ask), []);
+});
+
+test('a file that reads layout follows it: a ResizeObserver, or a reason on the list', () => {
+  const read = 'const w = el.clientWidth;';
+  assert.match(tsProblems('src/kit/X.tsx', read)[0] ?? '', /reads layout/);
+  assert.deepEqual(tsProblems('src/kit/X.tsx', read + ' new ResizeObserver(f);'), []);
+  assert.deepEqual(tsProblems('src/kit/rangeInput.ts', read), []);
+  assert.match(tsProblems('src/kit/X.tsx', 'const r = el.getBoundingClientRect();')[0] ?? '', /reads layout/);
 });

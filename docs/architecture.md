@@ -972,8 +972,14 @@ Numbered by slice, so slices built side by side never collide.
   resized to the edges near its width (320 from 390, 899 from 768, 900
   and 1279 from 1024, 1280 and 1920 from 1440), which needs no new wait;
   the shell does not change across any of those resizes. A screen that
-  reads reduced motion or the text size only as it starts is caught by
-  the two extra loads made under 130% and reduced motion from the start.
+  reads reduced motion or the text size only as it starts would be caught
+  by two extra loads under 130% and reduced motion from the start (the
+  planted rows prove the sweep can); Glowstack's screens cannot be one:
+  they ask for reduced motion only through `ui/src/styles/motion.ts`,
+  whose answers follow it as it changes, and read layout only where they
+  follow it, both held by `ui/tools/style.ts`. So the sweep of Glowstack's
+  routes makes no such loads (since the UI tests' second pass; before,
+  all 68 were measured and each equalled its in-place twin).
   The focus walk runs in every setting at every width: the first, at
   100% with motion, is `measure.js`'s own (its count is the Tab stops
   reported); each later one starts from the top of the page or of the
