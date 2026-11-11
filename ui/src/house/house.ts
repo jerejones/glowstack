@@ -590,23 +590,34 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
 
   // ---- the model or the plan ----
 
+  /** release frees what a built model or plan holds on the GPU. */
+  function release(part: Object3D) {
+    part.traverse((o) => {
+      const g = (o as Mesh).geometry as BufferGeometry | undefined;
+      g?.dispose();
+      // A plan's material and texture are its own; the model's two materials are shared and kept.
+      const m = (o as Mesh).material as ShaderMaterial | undefined;
+      if (m && m !== faceMaterial && m !== edgeMaterial) {
+        (m.uniforms['uMap']?.value as CanvasTexture | undefined)?.dispose();
+        m.dispose();
+      }
+    });
+  }
+
   function clearModel() {
     for (const child of [...model.children]) {
       model.remove(child);
-      child.traverse((o) => {
-        const g = (o as Mesh).geometry as BufferGeometry | undefined;
-        g?.dispose();
-        // A plan's material and texture are its own; the model's two materials are shared and kept.
-        const m = (o as Mesh).material as ShaderMaterial | undefined;
-        if (m && m !== faceMaterial && m !== edgeMaterial) {
-          (m.uniforms['uMap']?.value as CanvasTexture | undefined)?.dispose();
-          m.dispose();
-        }
-      });
+      release(child);
     }
   }
 
-  async function loadModel(glb: ArrayBuffer, layers: SiteInfo['layers']): Promise<Box | null> {
+  /** A model or plan built on the side: put into the scene only by the setSite call that is still the newest. */
+  interface Built {
+    part: Object3D;
+    box: Box | null;
+  }
+
+  async function loadModel(glb: ArrayBuffer, layers: SiteInfo['layers']): Promise<Built> {
     const gltf = await new GLTFLoader().parseAsync(glb, '');
     // The loader makes names safe for animation paths ("shed walls" becomes "shed_walls"); match them the same way.
     const byName = new Map(layers.map((l) => [PropertyBinding.sanitizeNodeName(l.name), l]));
@@ -630,8 +641,8 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     const turn = new Group();
     turn.rotation.x = Math.PI / 2;
     turn.add(...keep);
-    model.add(turn);
-    model.updateMatrixWorld(true);
+    // The model group adds no transform of its own, so its box is the turned part's.
+    turn.updateMatrixWorld(true);
     let b: Box | null = null;
     for (const o of keep) {
       if (!(o as Mesh).isMesh) continue;
@@ -640,10 +651,10 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       const bb = g.boundingBox!.clone().applyMatrix4(o.matrixWorld);
       b = merge(b, [bb.min.x, bb.min.y, bb.min.z, bb.max.x, bb.max.y, bb.max.z]);
     }
-    return b;
+    return { part: turn, box: b };
   }
 
-  function loadPlan(s: Extract<SceneInput, { kind: 'plan' }>): Box {
+  function loadPlan(s: Extract<SceneInput, { kind: 'plan' }>): Built {
     const [vx, vy, vw, vh] = s.viewBox;
     const w = vw * s.scale;
     const h = vh * s.scale;
@@ -665,8 +676,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     // texture is upright with y up, so it is turned over about x.
     plane.position.set(vx * s.scale + w / 2, vy * s.scale + h / 2, s.z - 0.01);
     plane.scale.y = -1;
-    model.add(plane);
-    return [vx * s.scale, vy * s.scale, s.z, (vx + vw) * s.scale, (vy + vh) * s.scale, s.z];
+    return { part: plane, box: [vx * s.scale, vy * s.scale, s.z, (vx + vw) * s.scale, (vy + vh) * s.scale, s.z] };
   }
 
   // ---- the camera ----
@@ -962,20 +972,27 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
 
   const api: House = {
     async setSite(g, sc, s) {
-      // A newer call (a reload while this one loads its model) wins: this
-      // one stops before it changes anything after its wait.
+      // The model is built on the side. Only the newest call (a reload
+      // while a large model loads makes a newer one) puts it into the
+      // scene and changes anything else; an older one, or one finishing
+      // after dispose, frees what it built and stops.
       const mine = ++siteCalls;
+      let built: Built | null = null;
+      if (sc.kind === 'model') built = await loadModel(sc.glb, s.layers);
+      else if (sc.kind === 'plan') built = loadPlan(sc);
+      if (disposed || mine !== siteCalls) {
+        if (built) release(built.part);
+        return;
+      }
       geo = g;
       site = s;
       projected = null;
       clearModel();
+      if (built) model.add(built.part);
       flat = sc.kind === 'plan';
       lightSpacing = spacing(g);
       buildLights(g);
-      let around: Box | null = null;
-      if (sc.kind === 'model') around = await loadModel(sc.glb, s.layers);
-      else if (sc.kind === 'plan') around = loadPlan(sc);
-      if (disposed || mine !== siteCalls) return;
+      const around = built?.box ?? null;
       const lights = bounds(g);
       box = merge(lights, around) ?? [0, 0, 0, 1, 1, 1];
       const next = flat ? new OrthographicCamera(-1, 1, 1, -1, 1, 400) : new PerspectiveCamera(35, aspect(), 0.1, 2000);
