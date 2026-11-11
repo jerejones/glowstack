@@ -1219,7 +1219,7 @@ layer:
 ```
 
 - **Who changed what.** Every change to the stack, a dimmer or the saved
-  looks names its source: `screen` (with its session), `automation` (any
+  looks names its source: `screen` (by its public name), `automation` (any
   WLED device, recorded as "Home Assistant", which can't be told from
   other WLED clients), `cli` (glowctl, which says so in its
   User-Agent), `api` (any other API client), `schedule`, `timer` (a
@@ -1230,7 +1230,7 @@ layer:
   owner and seed, which is what undo needs.
 
 - **Screens.** Each screen of the new UI is a session: what is private to
-  it (later its try-on and its undo) lives there, and it has one socket
+  it (its undo, later its try-on) lives there, and it has one socket
   that carries the state and the house's frames. Its changes carry its
   name ("Kitchen tablet", or "Phone 3" for one with none), and the others
   see them arrive, with who made them, as they happen. When the socket
@@ -1241,6 +1241,17 @@ layer:
   until it is back; a change is never sent late. A screen keeps its session across a dropped
   connection; a duplicated tab gets its own; a restart of Glowstack ends
   them all. At most 16 screens are connected at once.
+
+- **Commands and undo.** A screen changes the house through commands:
+  change a look that is on, take it off (everywhere, or just here, so
+  what is underneath shows), a quick light, set a dimmer, raise the
+  dimmers that keep a look dark. A command is done only if it can be
+  done within 4 seconds of the press; one that would be late changes
+  nothing and says so, and a screen never sends one again by itself.
+  Undo takes back this screen's own last change and nothing else; a
+  drag is one step. If someone else changed the same look or dimmer
+  since, it says so first. Changing where a WLED device's look is makes
+  it the screen's.
 
 - **Where a look is.** A layer's place is one area, or a set: the union
   of `targets` less the union of `except`. One area with nothing taken
