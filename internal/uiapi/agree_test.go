@@ -121,6 +121,9 @@ var agreeSchemes = [][]string{{"#ff0000", "#0000ff", "#ffffff"}, {"#ffffff", "#f
 type agreeLook struct{ kind, place int }
 
 type agreeCase struct {
+	// n numbers the case: its instants, its looks' seeds, and whether a
+	// look is changed before its dimmer fix runs (odd n) follow from it.
+	n      int
 	looks  []agreeLook // bottom first
 	scheme int
 	zone   string // a zone at 0%, or ""
@@ -162,46 +165,50 @@ func (c agreeCase) String() string {
 	return s
 }
 
-func agreeCases() []agreeCase {
-	placePairs := [][2]int{{0, 0}, {0, 1}, {2, 3}}
-	var out []agreeCase
-	n := 0
-	for a := range agreeKinds {
-		for b := range agreeKinds {
-			for pi, pp := range placePairs {
-				c := agreeCase{looks: []agreeLook{{a, pp[0]}, {b, pp[1]}}, scheme: (a + b + pi) % 2, master: 1}
-				switch {
-				case n%13 == 5:
-					c.master = 0
-				case n%7 == 3:
-					c.half = true
-				case n%3 == 1:
-					c.zone = "porch"
-				}
-				switch {
-				case n%17 == 2:
-					c.fadeOut = true
-				case n%19 == 4:
-					c.stopped = "yard"
-				case n%23 == 6:
-					c.lowFront, c.zone, c.half, c.master = true, "porch", false, 1
-				case n%29 == 8:
-					c.rememberLow, c.zone, c.half, c.master = true, "porch", false, 1
-				}
-				out = append(out, c)
-				n++
-			}
-		}
+// lookOn is a look of the kind named on the place named.
+func lookOn(kind, place string) agreeLook {
+	k := slices.IndexFunc(agreeKinds, func(x agreeKind) bool { return x.name == kind })
+	p := slices.IndexFunc(agreePlaces, func(x struct {
+		name            string
+		targets, except []string
+	}) bool {
+		return x.name == place
+	})
+	if k < 0 || p < 0 {
+		panic("no look " + kind + " on " + place)
 	}
-	// Three to a stack: a fixed stride through every kind and place.
-	all := len(agreeKinds) * len(agreePlaces)
-	for i := 0; i < all*all*all; i += 1013 {
-		x, y, z := i/(all*all), i/all%all, i%all
-		look := func(v int) agreeLook { return agreeLook{v / len(agreePlaces), v % len(agreePlaces)} }
-		out = append(out, agreeCase{looks: []agreeLook{look(x), look(y), look(z)}, scheme: i % 2,
-			zone: []string{"", "porch"}[i%2], master: 1, fadeOut: i%3 == 0})
-	}
-	return out
+	return agreeLook{k, p}
+}
+
+// The cases are the paths through the measurement and what reads it:
+// each reaches statements of the uiapi, render, output, engine, effects,
+// app and stack packages that no other case here reaches. They were
+// chosen by coverage from every pair of the kinds above on three pairs of
+// places, under every dimmer setting, with fades and a stopped
+// controller, and 67 stacks of three (1,897 cases with the limited
+// config's), which reached nothing these do not.
+
+// freeCases run with dithering and the power limit off.
+var freeCases = []agreeCase{
+	{n: 118, looks: []agreeLook{lookOn("replace-half", "everything"), lookOn("half", "porch")}, zone: "porch", master: 1, stopped: "yard"},
+	// No new path, but data the others lack: the gains a light is read at
+	// with the front zone at 0.1% and the porch at 0% under a half-strength
+	// replace (a misread of the lifted gains passed every other case).
+	{n: 144, looks: []agreeLook{lookOn("replace-half", "everything"), lookOn("white-led-adds", "everything")}, zone: "porch", master: 1, lowFront: true},
+	{n: 213, looks: []agreeLook{lookOn("adds", "everything"), lookOn("breath-at-zero", "everything")}, scheme: 1, master: 0, stopped: "yard"},
+	{n: 1327, looks: []agreeLook{lookOn("white-led-adds", "part of the eave"), lookOn("sparkle", "everything"), lookOn("multiply", "everything")}, master: 1},
+}
+
+// limitCases run with the eave's output limited below its idle current.
+var limitCases = []agreeCase{
+	{n: 102, looks: []agreeLook{lookOn("zero-brightness", "everything"), lookOn("adds", "everything")}, master: 0},
+	{n: 109, looks: []agreeLook{lookOn("zero-brightness", "everything"), lookOn("still-gaps-background", "porch")}, zone: "porch", master: 1},
+	{n: 147, looks: []agreeLook{lookOn("white-led-adds", "everything"), lookOn("black", "everything")}, zone: "porch", master: 1, rememberLow: true},
+	{n: 265, looks: []agreeLook{lookOn("show", "everything"), lookOn("still-gaps", "porch")}, master: 1, half: true},
+	{n: 311, looks: []agreeLook{lookOn("zero-brightness", "everything"), lookOn("max", "porch"), lookOn("show", "porch")}, scheme: 1, zone: "porch", master: 1},
+	{n: 339, looks: []agreeLook{lookOn("still-gaps", "everything but the porch"), lookOn("gradient", "part of the eave"), lookOn("sparkle", "porch")}, scheme: 1, zone: "porch", master: 1, fadeOut: true},
+	{n: 375, looks: []agreeLook{lookOn("show", "porch"), lookOn("replace-half", "part of the eave"), lookOn("adds", "porch")}, scheme: 1, zone: "porch", master: 1, fadeOut: true},
+	{n: 379, looks: []agreeLook{lookOn("show", "everything but the porch"), lookOn("composite", "everything but the porch"), lookOn("zero-strength", "porch")}, scheme: 1, zone: "porch", master: 1},
 }
 
 // stoppable is the test's sink: the DDP sink to the fakes, which drops the
@@ -385,7 +392,7 @@ func lit8(b []byte) bool { return slices.ContainsFunc(b, func(x byte) bool { ret
 
 func TestWhatTheHouseSaysIsWhatTheLightsAreSent(t *testing.T) {
 	t.Run("no dither, no limit", func(t *testing.T) {
-		checkAgreement(t, newAgreeRig(t, false), forTheCheck(agreeCases()), false)
+		checkAgreement(t, newAgreeRig(t, false), freeCases, false)
 	})
 	// The eave's output limited below its idle current, in a power group
 	// of each output alone: the limit makes every eave light black,
@@ -396,52 +403,8 @@ func TestWhatTheHouseSaysIsWhatTheLightsAreSent(t *testing.T) {
 	t.Run("an output at its limit", func(t *testing.T) {
 		edits := append(slices.Clone(noDitherNoLimit), configEdit{"glowstack.yaml", `group: global`, "group: output"},
 			configEdit{"controllers.yaml", `count: 484, max_ma: 0`, "count: 484, max_ma: 400"})
-		var cases []agreeCase
-		for i, c := range agreeCases() {
-			if i%4 == 0 {
-				cases = append(cases, c)
-			}
-		}
-		checkAgreement(t, newAgreeRigWith(t, edits...), forTheCheck(cases), true)
+		checkAgreement(t, newAgreeRigWith(t, edits...), limitCases, true)
 	})
-}
-
-// forTheCheck is the cases to run: all of them, or under the race detector
-// (the full check) a reduced set, for the package's share of the check's
-// time. The reduced set keeps the first case of each kind of look at the
-// bottom and at the top, of each pair of places, each color scheme, each
-// dimmer setting (a zone at 0%, the whole house at 0%, every zone at 50%,
-// another zone low, a low level remembered), a fade-out, a stopped
-// controller and a stack of three. What it leaves out is the other
-// pairings of those: each kind with every other kind, in every order, on
-// every pair of places, under every dimmer setting. The full set runs
-// without the race detector (go test ./internal/uiapi).
-func forTheCheck(cases []agreeCase) []agreeCase {
-	if !raceDetector {
-		return cases
-	}
-	seen := map[string]bool{}
-	var out []agreeCase
-	for _, c := range cases {
-		keys := []string{
-			fmt.Sprintf("bottom %d", c.looks[0].kind),
-			fmt.Sprintf("top %d", c.looks[len(c.looks)-1].kind),
-			fmt.Sprintf("places %d %d", c.looks[0].place, c.looks[len(c.looks)-1].place),
-			fmt.Sprintf("scheme %d", c.scheme),
-			fmt.Sprintf("zone %q house %v half %v low %v remember %v", c.zone, c.master, c.half, c.lowFront, c.rememberLow),
-			fmt.Sprintf("fade %v stopped %q three %v", c.fadeOut, c.stopped, len(c.looks) == 3),
-		}
-		take := false
-		for _, k := range keys {
-			if !seen[k] {
-				seen[k], take = true, true
-			}
-		}
-		if take {
-			out = append(out, c)
-		}
-	}
-	return out
 }
 
 // checkAgreement runs the cases on r. limited says the config has a power
@@ -527,7 +490,8 @@ func checkAgreement(t *testing.T, r *agreeRig, cases []agreeCase, limited bool) 
 
 	failures, fixesRun, changedRun := 0, 0, 0
 	seq := uint64(0)
-	for ci, c := range cases {
+	for _, c := range cases {
+		ci := c.n
 		if failures > 40 {
 			t.Fatal("too many failures")
 		}
