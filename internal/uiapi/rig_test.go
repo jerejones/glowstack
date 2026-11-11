@@ -172,17 +172,17 @@ func newRig(t *testing.T, o rigOptions) *rig {
 	}
 	r.url = "http://" + addr.String()
 	if o.wled {
-		deadline := time.Now().Add(10 * time.Second)
-		for len(r.wled) < len(a.Config.Zones) && time.Now().Before(deadline) {
+		// Each device logs that it listens: read the log at each record.
+		for len(r.wled) < len(a.Config.Zones) {
+			more := r.log.logged() // before reading, so no record is missed
 			for _, rec := range r.log.all() {
 				if m := wledRE.FindStringSubmatch(rec); m != nil {
 					r.wled[m[1]] = m[2]
 				}
 			}
-			time.Sleep(10 * time.Millisecond)
-		}
-		if len(r.wled) < len(a.Config.Zones) {
-			t.Fatalf("WLED devices %v did not all start:\n%s", r.wled, strings.Join(r.log.all(), "\n"))
+			if len(r.wled) < len(a.Config.Zones) {
+				<-more
+			}
 		}
 	}
 	return r
@@ -437,6 +437,17 @@ func (c *client) closeStatus() (websocket.StatusCode, string) {
 type logRecorder struct {
 	mu   sync.Mutex
 	recs []string
+	more chan struct{} // closed at the next record (logged)
+}
+
+// logged is closed when the next record is kept.
+func (l *logRecorder) logged() <-chan struct{} {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.more == nil {
+		l.more = make(chan struct{})
+	}
+	return l.more
 }
 
 func (l *logRecorder) Enabled(context.Context, slog.Level) bool { return true }
@@ -446,6 +457,10 @@ func (l *logRecorder) Handle(_ context.Context, r slog.Record) error {
 	_ = h.Handle(context.Background(), r)
 	l.mu.Lock()
 	l.recs = append(l.recs, strings.TrimSpace(b.String()))
+	if l.more != nil {
+		close(l.more)
+		l.more = nil
+	}
 	l.mu.Unlock()
 	return nil
 }
