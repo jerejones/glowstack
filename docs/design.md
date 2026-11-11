@@ -2018,9 +2018,12 @@ one control, used wherever that kind appears.
   nothing typed is applied later.
   Escape cancels it. Either way the keyboard goes back where it was.
   A stepper's least and most each say why when reached. A stepper's
-  button steps on a tap, or repeats while a finger rests on it; a finger
-  that starts scrolling on it steps nothing. No scroll that begins on any
-  control changes a value.
+  button steps on a tap, or repeats while a finger rests on it; once it
+  repeats, that finger cannot scroll the screen, and a finger that starts
+  scrolling on it steps nothing. No scroll that begins on any control
+  changes a value. A press that began while a control was disabled does
+  nothing, even if the connection comes back before the finger lifts:
+  press again.
 - **Words that are not controls:** tags ("Changed here", "On the house",
   "Trying on", "Needs you"); the line at the top of a screen that says
   where its changes go (warm: "Changes show on the house as you make
