@@ -62,6 +62,11 @@ const live = (page) => page.waitForFunction(() => document.querySelector('[data-
 async function clean() {
   ctl('rm', '--all');
   await until(async () => (await layers()).length === 0, 'the house is empty');
+  // A look taken off fades (500 ms on this site) and leaves the list at
+  // once; the end of its fade is a change of the house, which moves the
+  // try-on's version (decision 19), so a Put on pressed before it would be
+  // refused as changed. Wait it out, so each case starts on a still house.
+  await later(1000);
 }
 
 /**
@@ -149,7 +154,11 @@ async function pressPutOn(page) {
   return atPress;
 }
 
-const onTonight = (page) => page.waitForURL((u) => u.pathname.endsWith('/v2/'), { timeout: 15_000 });
+const onTonight = (page) =>
+  page.waitForURL((u) => u.pathname.endsWith('/v2/'), { timeout: 15_000 }).catch(async (err) => {
+    const said = await page.locator('main').innerText().catch(() => '');
+    throw new Error(`${err.message}\nThe screen said: ${said.replace(/\s+/g, ' ').slice(0, 600)}`);
+  });
 
 /** The parts of the sentence: how to change each, and what the change sets. */
 const PARTS = {

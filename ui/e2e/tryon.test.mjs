@@ -122,6 +122,8 @@ test('from a lit house: a try-on reaches nothing; Put on reaches the fakes; Undo
 test('from a dark house: the amber line raises the zone, and Put on lights it', { skip }, async () => {
   ctl('rm', '--all');
   for (const z of site.zones) ctl('bri', z.id, '0');
+  await until(async () => (await layers()).length === 0, 'the house is dark');
+  await new Promise((ok) => setTimeout(ok, 1000)); // the fades end: each is a change of the house (decision 19)
   const { ctx, page } = await phone();
   try {
     await tryOn(page, true);
@@ -141,6 +143,7 @@ for (const reaches of [true, false]) {
     ctl('rm', '--all');
     for (const z of site.zones) ctl('bri', z.id, '1');
     await until(async () => (await layers()).length === 0, 'the house is dark');
+    await new Promise((ok) => setTimeout(ok, 1000)); // the fades end: each is a change of the house (decision 19)
     const { ctx, page } = await phone();
     try {
       await tryOn(page, true);
