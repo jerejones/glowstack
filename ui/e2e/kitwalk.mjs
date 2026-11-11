@@ -29,7 +29,7 @@
 // looks disabled and still issues permits fails.
 //
 // Every distinct kind of control (its role or tag, its first class, whether
-// it submits, opens or waits, enabled or not) gets every gesture at each of
+// it submits (and a form with a field), opens or waits, enabled or not) gets every gesture at each of
 // its hit regions: its middle (the words), inside its edge (the padding),
 // and its icon; further instances of a kind get the basic gestures at their
 // middle. The five test files that use this run side by side.
@@ -131,7 +131,7 @@ export async function parts(page, root, from = 0, freshOnly = false) {
         const classes = (typeof e.className === 'string' ? e.className : '').split(/\s+/).filter(Boolean)[0] ?? '';
         const off = e.disabled === true || e.getAttribute('aria-disabled') === 'true';
         // shared button CSS does not make a submit, an opener or a waiting button an ordinary one
-        const does = [e.type === 'submit' && 'submit', (e.hasAttribute('data-opens') || e.hasAttribute('aria-haspopup')) && 'opens', e.hasAttribute('data-pending') && 'waits'].filter(Boolean).join('+');
+        const does = [e.type === 'submit' && 'submit', e.form?.querySelector('input:not([type=range]), textarea') && 'with a field', (e.hasAttribute('data-opens') || e.hasAttribute('aria-haspopup')) && 'opens', e.hasAttribute('data-pending') && 'waits'].filter(Boolean).join('+');
         const stays = !!e.closest('[data-stays-live]');
         out.push({
           i,
