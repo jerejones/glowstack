@@ -20,8 +20,11 @@ import { Shape } from './Shape.tsx';
 import { chooseShell, DESKTOP_MIN, DESKTOP_QUERY, readOverride, type Override } from './shell.ts';
 import styles from './App.module.css';
 
-// Each arrives with the rest of the icon family (kit/Icon.tsx, loadIcons).
-const withIcons = <M,>(load: Promise<M>): Promise<M> => Promise.all([load, loadIcons()]).then(([m]) => m);
+// Each asks for the rest of the icon family too, and waits for nothing but itself (kit/Icon.tsx, loadIcons).
+const withIcons = <M,>(load: Promise<M>): Promise<M> => {
+  void loadIcons().catch(() => undefined);
+  return load;
+};
 const DesktopShell = lazy(() => withIcons(import('../studio/DesktopShell.tsx')));
 const KitPage = lazy(() => withIcons(import('../kit/KitPage.tsx')));
 // The dashboard card's placeholder: the fallback screens load apart from the first load (app/Pages.tsx).

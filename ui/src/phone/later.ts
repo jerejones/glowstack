@@ -30,16 +30,13 @@ export function later<P extends object>(load: () => Promise<ComponentType<P>>, f
   loads.push(get);
   // A part registered after the preload began (one later part inside another) is fetched at once.
   if (started) void get().catch(() => undefined);
-  // A part arrives with the rest of the icon family, so nothing it draws waits for a shape.
-  return lazy(() =>
-    get().then(
-      async (c) => {
-        await loadIcons().catch(() => undefined);
-        return { default: c };
-      },
-      () => ({ default: failed }),
-    ),
-  );
+  // The rest of the icon family is asked for with each part, but nothing waits for it: an icon drawn
+  // before its shape is in is drawn when it arrives (kit/Icon.tsx). A part never waits on decoration,
+  // as the picture of the house must not when Glowstack stops mid-fetch.
+  return lazy(() => {
+    void loadIcons().catch(() => undefined);
+    return get().then((c) => ({ default: c }), () => ({ default: failed }));
+  });
 }
 
 /** preload fetches every later part once, when the page is idle after its first paint. */
