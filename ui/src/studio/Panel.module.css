@@ -12,7 +12,9 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-20);
   background: var(--panel);
-  overflow: hidden;
+  /* Too short for its parts (large text, a short window), the panel scrolls as a whole. */
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 .hide {
@@ -26,10 +28,6 @@
 
 /* The sentence: Put [look] on [place] for [time], each part a control. */
 .sentence {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--s1);
   flex: none;
   display: flex;
   flex-wrap: wrap;
@@ -72,7 +70,7 @@
 
 .scroll {
   flex: 1 1 auto;
-  min-height: 0;
+  min-height: 120px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -142,10 +140,6 @@
 }
 
 .foot {
-  position: sticky;
-  bottom: 0;
-  z-index: 1;
-  background: var(--s1);
   flex: none;
   display: flex;
   flex-direction: column;

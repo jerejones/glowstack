@@ -50,7 +50,7 @@
 }
 
 @media (min-width: 1280px) {
-  .house[data-fill] .keyline {
+  .house[data-fill]:not([data-key-below]) .keyline {
     position: absolute;
     top: 0;
     right: 0;
@@ -59,7 +59,7 @@
     padding: var(--space-4) var(--space-8);
   }
 
-  .house[data-fill] .key {
+  .house[data-fill]:not([data-key-below]) .key {
     justify-content: flex-end;
   }
 }
@@ -111,6 +111,8 @@
 
 .start {
   display: flex;
+  align-items: center;
+  gap: var(--space-8);
   justify-content: flex-start;
 }
 

@@ -156,6 +156,7 @@
 }
 
 .line {
+  position: relative;
   display: grid;
   grid-template-columns: var(--names) var(--pb) minmax(0, 1fr) var(--pa);
   align-items: stretch;
@@ -189,6 +190,12 @@
 
 .head {
   grid-template-rows: 22px auto;
+}
+
+/* The place names are above the fades: cut at the window's edge, never faded, so they read whole where they show. */
+.frame > .line:first-child {
+  z-index: 2;
+  background: var(--s1);
 }
 
 /* A cell's column in the grid, from the model's columns (vars --gc). */
@@ -401,6 +408,7 @@
 /* The fades at a window's edge where there is more: over pictures only, the words are clipped by their windows. They end at the window's edge, 8 px before the pill. */
 .fade {
   position: absolute;
+  z-index: 1;
   top: 0;
   bottom: 0;
   width: 40px;

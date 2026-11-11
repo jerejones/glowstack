@@ -25,6 +25,7 @@ import { restColors } from '../api/thumbs.ts';
 import type { HouseLook, Site, TryOn } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { useEdits } from '../app/edits.ts';
+import { useLights } from '../app/LightsGate.tsx';
 import { raise, useLock } from '../app/lock.ts';
 import { placeRows } from '../app/places.ts';
 import { putOn, refusedText, usePutting } from '../app/putting.ts';
@@ -90,6 +91,7 @@ export function Panel({ subject, site, tryon, onHouse, context, onDiscard, onClo
   const house = useTopic('house');
   const server = useTopic('server');
   const st = useStudio();
+  const lights = useLights();
   const look = subject.kind === 'item' ? subject.item : subject.look;
   const sprite = useSprite(look.look ? { look: look.look } : { pattern: look.pattern });
   const colors = sprite ? restColors(sprite, 8) : undefined;
@@ -124,7 +126,7 @@ export function Panel({ subject, site, tryon, onHouse, context, onDiscard, onClo
   };
   // The Enter cap: only where Enter presses this button (keys.ts), or with the keyboard on it.
   const focusedHere = st.where === 'button' && document.activeElement?.closest('[data-put-on]') !== null;
-  const cap = !main.busy && wait === null && (enterHint(st.where, { ...context, holding: st.holding }) || focusedHere);
+  const cap = lights.live && !main.busy && wait === null && (enterHint(st.where, { ...context, holding: st.holding }) || focusedHere);
   const dark = tryon?.dark ?? [];
   const cannot = conditionLine(unlit(look.place.spans, site.strips));
 

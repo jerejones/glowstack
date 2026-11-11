@@ -70,9 +70,6 @@
 }
 
 .foot {
-  position: sticky;
-  bottom: 0;
-  background: var(--s1);
   flex: none;
   display: flex;
   align-items: center;

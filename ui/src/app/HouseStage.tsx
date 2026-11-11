@@ -174,6 +174,10 @@ export interface HouseStageProps {
   keyExtra?: ReactNode;
   /** The studio's: the picture fills its box, and from 1280 px the key sits over its top right corner (d-studio). */
   fill?: boolean;
+  /** The key stays on its line under the picture at every width (a try-on, whose label and chip are on the picture). */
+  keyBelow?: boolean;
+  /** At the key line's start, before Reset view (the studio's hold chip). */
+  keyStart?: ReactNode;
 }
 
 /**
@@ -181,7 +185,7 @@ export interface HouseStageProps {
  * own feed (its try-on) in the renderer's tried-on form; "house" (the
  * default) draws what is on the house.
  */
-export function HouseStage({ shell, show = 'house', className, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false }: HouseStageProps) {
+export function HouseStage({ shell, show = 'house', className, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart }: HouseStageProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const houseRef = useRef<House | null>(null);
   const sceneKind = useRef<'model' | 'plan' | 'none' | null>(null);
@@ -449,7 +453,7 @@ export function HouseStage({ shell, show = 'house', className, highlight = null,
   const label = [WORDS.houseLabel, link.kind === 'lost' && link.since !== null ? WORDS.houseAsOf(link.since) : '', WORDS.houseKeys].filter(Boolean).join(' ');
 
   return (
-    <section className={cx(styles.house, className)} data-show={show} data-shell={shell} data-fill={fill || undefined} data-house={view.kind} data-link={linkState} aria-label={WORDS.house}>
+    <section className={cx(styles.house, className)} data-show={show} data-shell={shell} data-fill={fill || undefined} data-key-below={keyBelow || undefined} data-house={view.kind} data-link={linkState} aria-label={WORDS.house}>
       {view.kind === 'fallback' && <Fallback why={WHY[view.why]} site={view.site} />}
       {/* The stage stays in the page under the list, so the renderer keeps
           its canvas and draws there again once a later site loads. */}
@@ -464,6 +468,7 @@ export function HouseStage({ shell, show = 'house', className, highlight = null,
       {drawn && (
         <div className={styles.keyline}>
           <div className={styles.start}>
+            {keyStart}
             {moved && (
               <Button className={cx(text.m, styles.reset)} onPress={() => houseRef.current?.resetView()}>
                 {WORDS.resetView}

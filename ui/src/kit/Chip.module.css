@@ -80,7 +80,7 @@
 .rowWrap {
   display: flex;
   align-items: center;
-  gap: var(--space-4);
+  gap: var(--space-8); /* clear of the scroller's 6 px of room for the ring, so a cut chip is never under an arrow */
   min-width: 0;
 }
 

@@ -237,6 +237,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
             shell="desktop"
             fill
             show={show}
+            keyBelow={waiting}
+            keyStart={waiting ? <HoldChip cap={cap} onHold={(on) => studio.setHolding(on)} /> : null}
             onFrame={waiting ? undefined : (rgb, ranges, s) => setLit(litWords(litCount(rgb, ranges, s, strips?.strips)))}
             keyExtra={!waiting && lit ? <span className={cx(text.m, styles.count)} data-lit-count>{lit}</span> : null}
             highlight={highlight}
@@ -245,11 +247,6 @@ export default function Studio({ match, title }: { match: Match; title: string }
               stage.current = api;
             }}
           />
-          {waiting && (
-            <div className={styles.holdRow}>
-              <HoldChip cap={cap} onHold={(on) => studio.setHolding(on)} />
-            </div>
-          )}
           {(startError || seed.error || gone) && (
             <div className={styles.startError}>
               <Notice tone="bad" live>
