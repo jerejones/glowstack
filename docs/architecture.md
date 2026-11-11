@@ -1608,9 +1608,10 @@ large site (about 28,000 lights) that cost 16 ms a frame during a drag.
   informational, since wall-clock time on a shared machine follows the
   load. `app.TestLongDragHoldsItsMemory` (fictional site) and
   `app.TestLargeDragHoldsItsMemory` (large site, after every act of its
-  120-second show has played) check that the heap a change leaves behind
-  stays within what four minutes of changes allowed, in a run of thousands
-  of changes (minutes of them with `GLOWSTACK_DRAG_SMOKE=1`).
+  120-second show has played) check that a drag of thousands of changes
+  leaves no more live objects than a few dozen (so one kept per change or
+  per frame fails, however small) and no more bytes than four minutes
+  allowed, in proportion (the four minutes with `GLOWSTACK_DRAG_SMOKE=1`).
 
 ## Live map
 

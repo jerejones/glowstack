@@ -726,8 +726,10 @@ func TestSlowSwings(t *testing.T) {
 // fixed window (12, 20 and 30 s) keeps every shell's size at each change
 // of a drag that outlasts a shell (E2b review 2, S1): the anchor's track
 // reaches as far back as the burst's own life. The drag lasts the life
-// and two seconds, at 2 and 20 changes a second: a shell that goes off as
-// it starts has the whole drag behind it before it dies. With
+// and two seconds, at 2 and 20 changes a second, so the drag outlasts a
+// shell: before it ends, shells in flight went off a whole life ago with
+// changes all through their flight, and a track shorter than the life
+// misses some of them. With
 // GLOWSTACK_DRAG_SMOKE it is S1's own, 40 s at 20 and 60 a second.
 func TestLongLivedFireworks(t *testing.T) {
 	long(t)

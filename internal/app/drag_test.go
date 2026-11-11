@@ -183,14 +183,23 @@ type heldDrag struct {
 	v     func(x float64) any
 }
 
+// heldOver is what a drag left on the heap between two settled readings
+// (settledHeap): bytes and live objects, and the changes and frames made
+// between them.
+type heldOver struct {
+	bytes0, bytes1 uint64
+	objs0, objs1   uint64
+	changes        int
+	frames         int
+	alloc          uint64 // bytes allocated between the readings
+}
+
 // heapOverDrag puts drags on a and changes their parameters in turn 120
 // times a second. It warms up for warm, drawing warmFPS frames a second
 // (enough that every act of a show is drawn; the history fills with
-// changes, not frames), takes the heap with nothing in flight
-// (settledHeap), goes on for span drawing fps frames a second, and takes it
-// again. It returns the two readings, the changes made over span, and the
-// bytes allocated over span.
-func heapOverDrag(t *testing.T, a *App, c *clock.Manual, drags []heldDrag, warmFPS, fps int, warm, span time.Duration) (first, last uint64, changes int, alloc uint64) {
+// changes, not frames), takes the heap with nothing in flight, goes on for
+// span drawing fps frames a second, and takes it again.
+func heapOverDrag(t *testing.T, a *App, c *clock.Manual, drags []heldDrag, warmFPS, fps int, warm, span time.Duration) heldOver {
 	t.Helper()
 	ids := make([]string, len(drags))
 	for i, d := range drags {
@@ -200,8 +209,7 @@ func heapOverDrag(t *testing.T, a *App, c *clock.Manual, drags []heldDrag, warmF
 		}
 		ids[i] = got.ID
 	}
-	heap := func() uint64 { return settledHeap(t, a) }
-	k := 0
+	k, frames := 0, 0
 	run := func(fps int, d time.Duration) {
 		per := 120 / fps // changes between frames
 		for range int(d.Seconds()) * fps {
@@ -217,30 +225,50 @@ func heapOverDrag(t *testing.T, a *App, c *clock.Manual, drags []heldDrag, warmF
 			if err := a.RenderFrame(clock.Frame{Seq: uint64(k), Time: c.Now(), T: clock.Seconds(c.Now()), Dt: 1 / float64(fps)}); err != nil {
 				t.Fatal(err)
 			}
+			frames++
 		}
 	}
 	run(warmFPS, warm)
-	first = heap()
-	var m0, m1 runtime.MemStats
-	runtime.ReadMemStats(&m0)
-	k0 := k
+	var h heldOver
+	m0 := settledHeap(t, a)
+	h.bytes0, h.objs0 = m0.HeapAlloc, m0.HeapObjects
+	k0, f0 := k, frames
 	run(fps, span)
-	runtime.ReadMemStats(&m1)
-	return first, heap(), k - k0, m1.TotalAlloc - m0.TotalAlloc
+	m1 := settledHeap(t, a)
+	h.bytes1, h.objs1 = m1.HeapAlloc, m1.HeapObjects
+	h.changes, h.frames = k-k0, frames-f0
+	h.alloc = m1.TotalAlloc - m0.TotalAlloc
+	return h
 }
 
-// heldPerChange checks the heap the drag added between heapOverDrag's
-// readings: at most perChange bytes a change on average, and at most
-// slack in all for what moves the heap from one reading to the next
-// whatever the drag does.
-func heldPerChange(t *testing.T, first, last uint64, changes int, alloc uint64, perChange, slack float64) {
+// maxHeldObjects is how many more live objects a drag's span may leave
+// than it found, in all, however long the span: what moves the count from
+// one settled reading to the next whatever the drag does (from -59 to +66
+// in ten clean runs of each test). One object kept per change is
+// thousands over a span, one per frame 240 (large site) or 1,200, however
+// small the object.
+const maxHeldObjects = 160
+
+// checkHeld fails if the drag kept memory: more live objects than
+// maxHeldObjects, or more bytes than bound, which is the bound the drag
+// had over four minutes (at the same changes and frames a second) in
+// proportion to span, so a constant leak a change or a frame is allowed no
+// more here than it was over the four minutes.
+func checkHeld(t *testing.T, h heldOver, bound float64, span time.Duration) {
 	t.Helper()
-	grew := float64(last) - float64(first)
-	t.Logf("heap once warm: %d kB; after %d more changes: %d kB (%+.1f B a change); %.0f B allocated a change",
-		first/1024, changes, last/1024, grew/float64(changes), float64(alloc)/float64(changes))
-	if grew > perChange*float64(changes)+slack {
-		t.Errorf("the heap grew from %d kB to %d kB over %d changes, %.1f B a change: more than %g B a change and %g kB",
-			first/1024, last/1024, changes, grew/float64(changes), perChange, slack/1024)
+	grew := float64(h.bytes1) - float64(h.bytes0)
+	objs := int64(h.objs1) - int64(h.objs0)
+	allowed := bound * span.Seconds() / (4 * time.Minute).Seconds()
+	t.Logf("over %d changes and %d frames: heap %d kB to %d kB (%+.1f B a change, at most %.1f), %+d live objects (at most %d); %.0f B allocated a change",
+		h.changes, h.frames, h.bytes0/1024, h.bytes1/1024, grew/float64(h.changes), allowed/float64(h.changes), objs, maxHeldObjects,
+		float64(h.alloc)/float64(h.changes))
+	if objs > maxHeldObjects {
+		t.Errorf("the drag left %d more live objects than it found (%.2f a change, %.2f a frame), more than %d",
+			objs, float64(objs)/float64(h.changes), float64(objs)/float64(h.frames), maxHeldObjects)
+	}
+	if grew > allowed {
+		t.Errorf("the heap grew from %d kB to %d kB, more than the %.0f kB four minutes allowed for %s",
+			h.bytes0/1024, h.bytes1/1024, allowed/1024, span)
 	}
 }
 
@@ -249,15 +277,17 @@ func heldPerChange(t *testing.T, first, last uint64, changes int, alloc uint64, 
 // no more memory after half a minute more with a frame every three changes
 // than once warm: the 60-second show has played once and half again, and
 // the history (5,000 changes) is full. The warm-up draws two frames a
-// second, which draws every act; what is measured is the heap a change
-// leaves behind, on average, which a leak makes grow with every change
-// however short the run. With GLOWSTACK_DRAG_SMOKE it is the four minutes
-// at 40 frames a second first written.
+// second, which draws every act. Half a minute is held to the live
+// objects maxHeldObjects allows, which anything kept per change or per
+// frame exceeds, and to the bytes four minutes allowed (512 kB) in
+// proportion. With GLOWSTACK_DRAG_SMOKE it is the four minutes at 40
+// frames a second first written, held to 512 kB.
 func TestLongDragHoldsItsMemory(t *testing.T) {
 	long(t)
 	c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))
 	a := newFramer(t, c)
-	first, last, k, alloc := heapOverDrag(t, a.App, c, []heldDrag{
+	span := pick(30*time.Second, 4*time.Minute)
+	h := heapOverDrag(t, a.App, c, []heldDrag{
 		{stack.Layer{Target: "everything", Effect: "gradient", Params: map[string]any{"speed": "0.3 m/s"}},
 			"brightness", func(x float64) any { return 0.3 + 0.7*math.Abs(math.Sin(x/120)) }},
 		{stack.Layer{Target: "shed", Effect: "chase", Params: map[string]any{"tail": "1 m", "overlay": true}},
@@ -267,27 +297,25 @@ func TestLongDragHoldsItsMemory(t *testing.T) {
 			"speed", func(x float64) any { return fmt.Sprintf("%.4f m/s", 5+4*math.Sin(x/90)) }},
 		{stack.Layer{Target: "everything", Effect: "evening", Params: map[string]any{"opacity": 0.7}},
 			"comets.speed", func(x float64) any { return fmt.Sprintf("%.4f m/s", 2*math.Sin(x/150)) }},
-	}, pick(2, 40), 40, 90*time.Second, pick(30*time.Second, 4*time.Minute))
-	// The bound four minutes had: 512 kB over 28,800 changes.
-	heldPerChange(t, first, last, k, alloc, 512*1024/28800., 64*1024)
+	}, pick(2, 40), 40, 90*time.Second, span)
+	checkHeld(t, h, 512*1024, span)
 }
 
 // TestLargeDragHoldsItsMemory is TestLongDragHoldsItsMemory on the large
 // site, with its 120-second show of three acts: the warm-up is the whole
 // show and half a minute more, so every act's cues have been gathered
 // before the first reading (E2c review 1, N3), drawn a frame a second.
-// Then a minute with two frames a second, the dragged cue's act among it;
-// changes still come 120 a second, 7,200 of them. The bound per change is
-// the one four minutes had (2 MB over 28,800 changes), with 256 kB for
-// what moves the heap from one reading to the next whatever the drag does
-// (two readings of a settled heap differ by a few kB). With
-// GLOWSTACK_DRAG_SMOKE it is the four minutes, and four frames a second
-// throughout, as first written.
+// Then a minute with four frames a second, as before, the dragged cue's
+// act among it: 7,200 changes and 240 frames, held to maxHeldObjects and
+// to the 2 MB four minutes allowed, in proportion. With
+// GLOWSTACK_DRAG_SMOKE it is the four minutes, four frames a second
+// throughout, held to 2 MB, as first written.
 func TestLargeDragHoldsItsMemory(t *testing.T) {
 	long(t)
 	c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))
 	a := largeApp(t, c)
-	first, last, k, alloc := heapOverDrag(t, a, c, []heldDrag{
+	span := pick(time.Minute, 4*time.Minute)
+	h := heapOverDrag(t, a, c, []heldDrag{
 		{stack.Layer{Target: "everything", Effect: "gradient", Params: map[string]any{"fade_in": "0s", "speed": "0.3 m/s", "span": "3 m"}},
 			"brightness", func(x float64) any { return 0.3 + 0.7*math.Abs(math.Sin(x/120)) }},
 		{stack.Layer{Target: "everything", Preset: "lighthouse-sweep", Params: map[string]any{"fade_in": "0s"}},
@@ -296,8 +324,8 @@ func TestLargeDragHoldsItsMemory(t *testing.T) {
 			"speed", func(x float64) any { return fmt.Sprintf("%.4f m/s", 5+4*math.Sin(x/90)) }},
 		{stack.Layer{Target: "everything", Effect: "night-market", Params: map[string]any{"fade_in": "0s", "opacity": 0.7}},
 			"act-2.sweep.speed", func(x float64) any { return fmt.Sprintf("%.4f m/s", 3*math.Sin(x/150)) }},
-	}, pick(1, 4), pick(2, 4), 150*time.Second, pick(time.Minute, 4*time.Minute))
-	heldPerChange(t, first, last, k, alloc, float64(2<<20)/28800, 256*1024)
+	}, pick(1, 4), 4, 150*time.Second, span)
+	checkHeld(t, h, 2<<20, span)
 }
 
 // TestDragWhileRendering: changes arrive from another goroutine while the
@@ -352,7 +380,7 @@ func TestDragWhileRendering(t *testing.T) {
 // middle holds the history's whole encoding (about 1 MB at 5,000
 // entries), so both are flushed first, which waits for a save under way.
 // Then two collections, so sync.Pool's second-chance cache is empty too.
-func settledHeap(t *testing.T, a *App) uint64 {
+func settledHeap(t *testing.T, a *App) runtime.MemStats {
 	t.Helper()
 	if err := a.saver.Flush(); err != nil {
 		t.Fatal(err)
@@ -364,5 +392,5 @@ func settledHeap(t *testing.T, a *App) uint64 {
 	runtime.GC()
 	var m runtime.MemStats
 	runtime.ReadMemStats(&m)
-	return m.HeapAlloc
+	return m
 }
