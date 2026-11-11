@@ -26,6 +26,7 @@ import styles from './PhoneShell.module.css';
 import text from '../styles/type.module.css';
 import { Sheet } from '../kit/Sheet.tsx';
 import { TabBar } from './TabBar.tsx';
+import { Tonight } from './Tonight.tsx';
 import { cx } from '../styles/cx.ts';
 
 /** parentMatch is the route a sheet sits over, with the sheet's parameters. */
@@ -55,11 +56,15 @@ export function PhoneShell({ loc }: { loc: Location }) {
     switch (m.route.phone) {
       case 'tab':
       case 'screen':
+        if (m.route.name === 'tonight') {
+          screen = <Tonight />;
+          break;
+        }
         screen = <Placeholder title={page.heading} shape={m.route.phoneShape} shell="phone" picture={pictureFor(m.route.phoneShape)} />;
         break;
       case 'sheet': {
         const under = parentMatch(m);
-        screen = under && (
+        screen = under?.route.name === 'tonight' ? <Tonight /> : under && (
           <Placeholder title={heading(under, 'phone')} shape={under.route.phoneShape} shell="phone" picture={pictureFor(under.route.phoneShape)} />
         );
         sheet = (

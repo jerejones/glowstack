@@ -12,7 +12,8 @@ import './styles/base.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { pageAPIBase } from './api/base.ts';
-import { createCommands, type CommandArgs, type Restart, type SendOptions } from './api/commands.ts';
+import { createCommands, type CommandArgs, type SendOptions } from './api/commands.ts';
+import { booted, forgetUndo, provideCommands, restart, send } from './api/client.ts';
 import { feed } from './api/feed.ts';
 import { connect } from './api/socket.ts';
 import { store } from './api/store.ts';
@@ -68,13 +69,17 @@ const commands = createCommands({
   },
 });
 
+provideCommands(commands);
+
 // A restart of the server ends every command still waiting and every id
 // from before; what the screen was left with is what it says
-// (WORDS.restartedUndo, restartedPending), shown by the screens that send.
-let restart: Restart | null = null;
+// (WORDS.restartedUndo, restartedPending), shown by the screens that send
+// (api/client.ts). A session taken over has no undo either.
 store.subscribe(() => {
-  const boot = store.getSnapshot().topics.server?.boot;
-  if (boot) restart = commands.booted(boot) ?? restart;
+  const s = store.getSnapshot();
+  const boot = s.topics.server?.boot;
+  if (boot) booted(boot);
+  if (s.sessionLost) forgetUndo();
 });
 
 // For diagnostics and the end-to-end tests: what a command would be
@@ -89,11 +94,11 @@ Object.defineProperty(window, 'glowstack', {
     house: () => houseDiag(),
     /** The frames this screen asked for: null for none. */
     frames: () => feed.asked(),
-    restart: () => restart,
+    restart: () => restart(),
     /** The ids of the looks on the house, sorted. */
     looksOn: () => (store.getSnapshot().topics.house?.looks ?? []).map((l) => l.id).sort(),
     send: <N extends keyof CommandArgs>(name: N, args: CommandArgs[N], opts?: SendOptions) => {
-      const sent = commands.send(name, args, opts);
+      const sent = send(name, args, opts);
       return sent.outcome.then((outcome) => ({ id: sent.id, ...outcome }));
     },
   }),

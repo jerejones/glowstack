@@ -54,6 +54,22 @@ export const WORDS = {
   noView: 'There’s no such view',
   noViewWhy: (id: string) => `The Workshop has no view called “${id}”.`,
 
+  /** Tonight (phone/Tonight.tsx). */
+  tonight: 'Tonight',
+  topFirst: 'On the house, newest on top',
+  houseDark: 'The house is dark',
+  nothingOn: 'Nothing is on. Pick a look to try it on.',
+  dimmersPill: (level: string) => `Dimmers · ${level}`,
+  putOnChip: 'Put on',
+  seeAllLooks: 'See all looks',
+  chooseFavorites: 'Choose favorites',
+  tryOnLook: (name: string) => `Try on ${name}`,
+  /** Undo (the build's plan, P3b): the kit's quiet button, "Undo: {what}". */
+  undoWhat: (what: string) => `Undo: ${what}`,
+  undoAskTitle: 'Someone else changed it since',
+  undoAnyway: 'Undo anyway',
+  undoUnconfirmed: "We couldn't confirm the undo. The house shows what is on now.",
+
   /** The picture of the house (app/HouseStage.tsx). */
   house: 'The house',
   houseLabel: 'The house, drawn from its lights.',
