@@ -256,11 +256,11 @@ func placeMove(x *run, a any) (CommandReply, *ErrorDetail) {
 		where = "before " + x.u.app.PlaceWord(c.Before)
 	}
 	text := fmt.Sprintf("%s moved %s %s", x.by.Name(), name, where)
-	pos := orderValue{Rest: slices.DeleteFunc(slices.Clone(order), func(v string) bool { return v == c.Place })}
+	succ := ""
 	if i := slices.Index(order, c.Place); i+1 < len(order) {
-		pos.Succ = order[i+1]
+		succ = order[i+1]
 	}
-	x.change(orderKey(kind, c.Place), pos, "Move "+name+" back")
+	x.change(orderKey(kind, c.Place), succ, "Move "+name+" back")
 	x.placesText = text
 	return CommandReply{IDs: []string{c.Place}, Text: text}, nil
 }
@@ -296,9 +296,9 @@ func placeGroup(x *run, a any) (CommandReply, *ErrorDetail) {
 	gone := x.valueOf(orderKey(kindGroup, id))
 	changed := x.change("group/"+id, places, undo)
 	if made {
-		// Its place among the groups is a value it set: undoing the making
-		// deletes it only where it still is, and asks first if another
-		// screen moved it or the groups around it changed (review 3, M3).
+		// Its place among the groups is a value it set, so its footprint
+		// covers the groups' order: undoing the making asks first if
+		// another screen moved it or the groups around it (marks.go).
 		x.recordValue(orderKey(kindGroup, id), gone, x.valueOf(orderKey(kindGroup, id)), "")
 	}
 	if x.change("name/"+id, name, cmpIf(!changed, undo)) || changed {
@@ -409,9 +409,7 @@ func placeUngroup(x *run, a any) (CommandReply, *ErrorDetail) {
 	if g.Config {
 		return CommandReply{}, &ErrorDetail{Code: "from_config", Text: "It comes from the config files, so it is deleted there."}
 	}
-	at := x.valueOf(orderKey(kindGroup, c.Group)).(orderValue) // where it was, while it is there
-	at.Succ = orderGone
-	x.change(orderKey(kindGroup, c.Group), at, "")
+	x.change(orderKey(kindGroup, c.Group), orderGone, "") // where it was, while it is there
 	x.change("group/"+c.Group, []string(nil), "Bring back the group "+g.Name)
 	x.change("name/"+c.Group, "", "")
 	x.placesText = fmt.Sprintf("%s deleted the group %s", x.by.Name(), g.Name)

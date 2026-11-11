@@ -1,0 +1,241 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package uiapi
+
+import (
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/jerejones/glowstack/internal/app"
+	"github.com/jerejones/glowstack/internal/journal"
+	"github.com/jerejones/glowstack/internal/stack"
+)
+
+// Undo asks if anyone else has touched it since (decision F5a.12; the
+// build's decisions, 18). Each retained undo item has a footprint, the
+// things its inverse depends on or could overwrite, and a sticky mark. At
+// the one point every change to the stack or the dimmers passes, with the
+// lock held (stack.Stack.Watch, app.App.WatchDimmers), every change by any
+// source marks each item of another screen whose footprint it overlaps,
+// with who and what. A mark is never cleared while its item lives, and
+// nothing is kept outside the steps.
+//
+// Things are named: "look:<id>" (the look's existence), "look:<id>/<key>"
+// (one of its values, keys as in value), "look:<id>/*" (all of them), and
+// "dimmer:<zone>"; and the places overlay's, named in values.go.
+
+// markMu guards every mark: their footprints, whether they are set, and
+// what set them. It is taken inside the stack's or the dimmers' lock (the
+// watch), never the other way.
+var markMu sync.Mutex
+
+// itemMark is an undo item's footprint and mark. Copies of a step
+// (cloneSteps) share it.
+type itemMark struct {
+	owner  journal.By // the screen whose item it is; its own changes never mark it
+	things []string
+	set    bool
+	by     []touch // what set it, in order (the first few)
+}
+
+// touch is a change that marked an item: who, and what to say of it.
+type touch struct {
+	by    journal.By
+	what  string // "put on", "put back on", "took off", "ended", "changed", "set"
+	look  stack.Layer
+	zone  string
+	level float64
+	words string // for "places": what changed, "renamed Porch"
+}
+
+// marks is every retained item's mark, for the watch to find.
+type marks struct {
+	all map[*itemMark]bool
+}
+
+// footprint is what an item's inverse depends on or could overwrite: a
+// value's covers that value and the look's existence; a put-on's or a
+// take-off's, the look and everything in it; a dimmer's, its zone.
+func footprint(it undoItem) []string {
+	if it.value != nil {
+		return it.value.things // a places value's (values.go)
+	}
+	if it.dimmer != nil {
+		return []string{"dimmer:" + it.dimmer.zone}
+	}
+	look := "look:" + it.look
+	if it.putOn || it.off != nil {
+		return []string{look, look + "/*"}
+	}
+	out := []string{look}
+	for k := range it.fields {
+		out = append(out, look+"/"+k)
+	}
+	return out
+}
+
+// covers reports whether a change of thing c touches thing f of a
+// footprint: the same thing, or anything of a look (or a group, WP12) and
+// all of it. A look's existence ("look:<id>") is touched only by a put-on
+// or take-off, which changes all of it too; a group's, by its making or
+// deleting.
+func covers(c, f string) bool {
+	if c == f {
+		return true
+	}
+	cl, ck, _ := strings.Cut(c, "/")
+	fl, fk, _ := strings.Cut(f, "/")
+	return cl == fl && (strings.HasPrefix(cl, "look:") || strings.HasPrefix(cl, "group:")) && (ck == "*" && fk != "" || fk == "*" && ck != "")
+}
+
+// mark gives a command's new item its mark, registered at once (the
+// command is still in its transaction, so no change can fall between).
+func (m *marks) mark(owner journal.By, it *undoItem) {
+	markMu.Lock()
+	defer markMu.Unlock()
+	if m.all == nil {
+		m.all = map[*itemMark]bool{}
+	}
+	it.mark = &itemMark{owner: owner, things: footprint(*it)}
+	m.all[it.mark] = true
+}
+
+// extend is the mark of an item a group's later command joins: the old
+// mark as it is, set or not, with the command's footprint added. It is a
+// new mark, registered at once, so the stored step's keeps its footprint
+// until the command's step replaces it.
+func (m *marks) extend(old *itemMark, things []string) *itemMark {
+	markMu.Lock()
+	defer markMu.Unlock()
+	mk := &itemMark{owner: old.owner, things: append(slices.Clone(old.things), things...), set: old.set, by: slices.Clone(old.by)}
+	m.all[mk] = true
+	return mk
+}
+
+// touched marks every item of another owner whose footprint the change of
+// things overlaps. Called by the watches, with the stack's or the dimmers'
+// lock held.
+func (m *marks) touched(t touch, things []string) {
+	markMu.Lock()
+	defer markMu.Unlock()
+	for mk := range m.all {
+		if mk.owner.Is(t.by) {
+			continue
+		}
+		if !anyOverlap(things, mk.things) {
+			continue
+		}
+		mk.set = true
+		if len(mk.by) < 4 {
+			mk.by = append(mk.by, t)
+		}
+	}
+}
+
+func anyOverlap(changed, footprint []string) bool {
+	for _, c := range changed {
+		for _, f := range footprint {
+			if covers(c, f) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// keepOnly lets go of the marks no retained step holds (a step dropped,
+// consumed or forgotten, a session gone).
+func (m *marks) keepOnly(held map[*itemMark]bool) {
+	markMu.Lock()
+	defer markMu.Unlock()
+	m.all = held
+}
+
+// setBy is what marked the step's items, in order; nil when none is.
+func setBy(step *undoStep) []touch {
+	markMu.Lock()
+	defer markMu.Unlock()
+	var out []touch
+	for _, it := range step.items {
+		if it.mark != nil && it.mark.set {
+			out = append(out, it.mark.by...)
+		}
+	}
+	return out
+}
+
+// watchStack is stack.Stack.Watch: every change to the house stack marks
+// the items it overlaps.
+func (u *ui) watchStack(ev stack.Event) {
+	for i, l := range ev.Layers {
+		if i < len(ev.Was) && ev.Was[i].ID != "" { // changed while on (an edit, a reinstate)
+			var things []string
+			for _, k := range fieldKeys(ev.Was[i], l) {
+				things = append(things, "look:"+l.ID+"/"+k)
+			}
+			if len(things) > 0 {
+				u.marks.touched(touch{by: ev.By, what: "changed", look: l}, things)
+			}
+			continue
+		}
+		what := "put on"
+		if ev.What != journal.PutOn {
+			what = "put back on" // put back, reinstated, restored
+		}
+		u.marks.touched(touch{by: ev.By, what: what, look: l}, []string{"look:" + l.ID, "look:" + l.ID + "/*"})
+	}
+	for _, l := range ev.Off {
+		what := "took off"
+		if ev.What == journal.Expire {
+			what = "ended"
+		}
+		u.marks.touched(touch{by: ev.By, what: what, look: l}, []string{"look:" + l.ID, "look:" + l.ID + "/*"})
+	}
+}
+
+// watchDimmer is app.App.WatchDimmers: every change of a dimmer marks the
+// items on it.
+func (u *ui) watchDimmer(ev app.BrightnessEvent) {
+	u.marks.touched(touch{by: ev.By, what: "set", zone: ev.Zone, level: ev.To}, []string{"dimmer:" + ev.Zone})
+}
+
+// heldMarks is every mark the sessions' steps hold. The command lock is
+// held, so no step changes meanwhile.
+func (u *ui) heldMarks() map[*itemMark]bool {
+	held := map[*itemMark]bool{}
+	u.sessions.mu.Lock()
+	defer u.sessions.mu.Unlock()
+	for _, s := range u.sessions.byID {
+		for _, st := range s.steps {
+			for _, it := range st.items {
+				if it.mark != nil {
+					held[it.mark] = true
+				}
+			}
+		}
+	}
+	return held
+}
+
+// sayTouch is a change that marked an item, as a sentence.
+func (u *ui) sayTouch(t touch) string {
+	who := whoName(t.by)
+	switch t.what {
+	case "set":
+		return who + " set " + u.dimmerName(t.zone) + " to " + percentText(t.level)
+	case "put on":
+		return who + " put " + u.app.LookName(t.look) + " on"
+	case "put back on":
+		return who + " put " + u.app.LookName(t.look) + " back on"
+	case "places":
+		return who + " " + t.words
+	case "ended":
+		return u.app.LookName(t.look) + " ended"
+	case "took off":
+		return who + " took " + u.app.LookName(t.look) + " off"
+	}
+	return who + " changed " + u.app.LookName(t.look)
+}

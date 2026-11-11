@@ -5,6 +5,7 @@
 package app
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"slices"
@@ -156,7 +157,34 @@ func (a *App) writePlaces(w *pendingPlaces) error {
 	a.Config = &next
 	a.gen++
 	a.mu.Unlock()
+	a.placesChanged(w.by, cur.Config.Places, w.p)
 	return nil
+}
+
+// WatchPlaces sets fn to be told of every change of the places overlay
+// (names, order, groups, marks), by whom, with the data lock held, at the
+// one point each passes, before anyone else can change it: a command's
+// write at its commit (inside the house's change) and a reload that reads
+// a different places.yaml (a hand edit counts as a source). It is the
+// overlay's equivalent of stack.Stack.Watch and WatchDimmers, for undo's
+// marks (the build's decision 18). fn must be quick.
+func (a *App) WatchPlaces(fn func(by journal.By, was, now config.Places)) {
+	a.placesWatch.Store(&fn)
+}
+
+// placesChanged tells the watch of a change of the overlay from was to
+// now, if anything in it changed. Every writer of the overlay calls it
+// with the data lock held (TestEveryPlacesChangeIsWatched).
+func (a *App) placesChanged(by journal.By, was, now config.Places) {
+	fn := a.placesWatch.Load()
+	if fn == nil {
+		return
+	}
+	x, _ := config.EncodePlacesFile(was)
+	y, _ := config.EncodePlacesFile(now)
+	if !bytes.Equal(x, y) {
+		(*fn)(by, was, now)
+	}
 }
 
 // placesWritten tells the history and the reload listeners, once the

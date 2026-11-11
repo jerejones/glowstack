@@ -64,12 +64,6 @@ func newHealthModel(a *app.App) *healthModel {
 	return m
 }
 
-// marked reports whether controller id carries the mark, as the places
-// overlay (places.yaml) keeps it.
-func (m *healthModel) marked(id string) bool {
-	return slices.Contains(m.a.Current().Config.Places.ExpectedOff, id)
-}
-
 // healthOf is the sink's or stage's controller health, if it has one.
 func healthOf(a *app.App) map[string]output.ControllerHealth {
 	for _, x := range []any{a.Sink(), a.Stage()} {

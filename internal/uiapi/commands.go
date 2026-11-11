@@ -71,7 +71,7 @@ func init() {
 		"quick_light":         {args: func() any { return &QuickLight{} }, run: quickLight},
 		"dimmer.set":          {args: func() any { return &DimmerSet{} }, run: dimmerSet},
 		"dimmer.raise":        {args: func() any { return &DimmerRaise{} }, run: dimmerRaise},
-		"undo":                {args: func() any { return &struct{}{} }, run: undoRun, screen: true, data: true},
+		"undo":                {args: func() any { return &Undo{} }, run: undoRun, screen: true, data: true},
 		"conflict.settle":     {args: func() any { return &ConflictSettle{} }, run: conflictSettle, screen: true},
 		"place.rename":        {args: func() any { return &PlaceRename{} }, run: placeRename, data: true},
 		"place.move":          {args: func() any { return &PlaceMove{} }, run: placeMove, data: true},
@@ -111,9 +111,6 @@ type run struct {
 	places     *config.Places
 	placesText string
 	placesIDs  []string
-	// groupFlips are the groups this command makes or deletes, in order:
-	// each a new presence revision once it is committed (group_life.go).
-	groupFlips []string
 }
 
 // errTooLate is a guard's refusal: the deadline passed before the change.
@@ -321,9 +318,9 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 				steps = x.after(steps)
 			}
 			if !x.noUndo {
-				steps = addStep(steps, req.Group, x.undo)
+				steps = u.addStep(x.mine, steps, req.Group, x.undo)
 			}
-			out.Undo = u.stepsText(steps)
+			out.Undo, out.UndoStep = u.stepsText(steps)
 		}
 		if out.IDs == nil {
 			out.IDs = []string{}
@@ -342,10 +339,6 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	case err != nil:
 		return nil, &ErrorDetail{Code: "bad_request", Text: "That can't be done: " + err.Error() + "."}
 	}
-
-	// Committed: the groups it made or deleted begin their new lifetimes,
-	// before the reload listeners (which find nothing more to sync).
-	u.groups.commit(x.groupFlips)
 
 	// 4. Record, from the same result, before anything else runs. The
 	// house has changed: the outcome is kept first, by assignments of what
@@ -369,11 +362,11 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		u.memory.keep(s, req.ID, rec)
 	}
 
-	// Then the pins of the looks undo steps refer to, the listeners (the
-	// history, the hub, the WLED devices), each contained, and the
+	// Then the marks no step holds any more are let go, the listeners
+	// (the history, the hub, the WLED devices), each contained, and the
 	// publication, which finalizes the reply.
 	if x.s != nil {
-		u.afterCommit("pinned", u.repin)
+		u.afterCommit("marks", func() { u.marks.keepOnly(u.heldMarks()) })
 	}
 	u.afterCommit("told", notify)
 	if final, ok := u.finalize(rec); ok {

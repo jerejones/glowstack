@@ -1558,14 +1558,17 @@ Numbered by slice, so slices built side by side never collide.
   left it. A session's commands with the same `group` are one step,
   however they interleave with others (the step then counts as the
   newest); a step keeps how each thing was before the group and how it is
-  now. A session keeps 20 steps (plan decision 9). `undo` takes back the
-  newest: the dimmers set back together, then each look made as it was
-  before, newest change first, changed back in place, put back where it
+  now. A session keeps 20 steps (plan decision 9). Each step has an id,
+  kept while it lives and never used twice within a boot; every reply
+  gives the newest step's text (`undo`) and id (`undo_step`). `undo
+  {step}` names the step the screen showed (decision 19): if the newest
+  step is not that one it is refused as `changed`, inside the
+  transaction, and nothing changes. It takes back the newest: the
+  dimmers set back, each look changed back in place, put back where it
   was with its id, seed and owner (`PutBack`), or taken off. Nothing the
-  step did not touch is changed. If someone other than this screen
-  changed a thing the step touched (it is neither as the step left it
-  nor as it was before), `undo` answers `needs_confirm` with who and what
-  and is sent again with `confirm`. Order is not compared: E1 doesn't
+  step did not touch is changed. If anyone else touched what the step
+  covers, `undo` answers `needs_confirm` with who and what and is sent
+  again with `confirm` (F5a.12). Order is not compared: E1 doesn't
   stamp a look that only moved (E1.6). `conflict.settle` answers "Changed
   on another screen": `theirs` takes the look out of this screen's undo,
   `mine` puts this screen's version back, as a step of its own.
@@ -1688,42 +1691,18 @@ Numbered by slice, so slices built side by side never collide.
   be taken back: …"), never reported as "nothing changed". The ids and
   replies are behind one small interface (`commandMemory`, `memory.go`),
   so where they are kept can change without touching the transaction.
-- **F5a.12. Undo takes back this screen's own values.** A step is a
-  list of independent inverses (for each look, its presence and each
-  value it set; for each dimmer, its level), each judged on its own
-  against the house as it is: already as it was, applicable, or a
-  conflict (asked first). A look's presence is judged by its presence
-  revision, which changes at every put-on and take-off, with who made the
-  change. While a look is off its revision is kept exactly as long as some
-  screen's undo step refers to the look (the UI's pin set, recomputed as
-  undo lists change; nothing else bounds it), so no amount of other
-  activity can change an undo's answer. A presence inverse applies only
-  while the revision is the one this screen's own change left, so a later
-  put-on or take-off by someone else is theirs (asked about, naming who;
-  confirmed, left as they made it). A screen's undo of its own change
-  gives its older steps on that look the new revision: the look is back
-  as they left it, by this screen.
-  A look this screen took off that someone else put back has its
-  presence inverse done, and its values are still taken back. The step is consumed only when every inverse is applied or
-  already done. A step records,
-  for each look, the values this screen set (each setting, the place,
-  the lifetime, the owner) as they were before the step and as the step
-  left them, and for a look it put on or took off, the whole look. Undo
-  puts back only those values. A value someone else changed since (it is
-  neither as the step left it nor as it was) is a conflict, judged by the
-  value alone, never by who changed the look last (this screen changing
-  another value later hides nothing); for a look the step put on, its
-  values as this screen left them, not another hand's in between; and a
-  look someone else put back on or changed last is a question before undo
-  takes it off. A group that took a look off and finds it on again (the
-  API's undo put it back) goes on from it as put back, contested. A
-  command that changed nothing adds no step. A
-  value someone else set between two of a group's commands is contested
-  (the group's next command finds it changed), and undo asks before
-  taking it back past their value, on a look that is on or one the group
-  then took off: `needs_confirm`, and confirmed, it is put back as it was. Anything else
-  another hand changed on the same look is left as they made it. A look
-  someone else took off is left off. Order is not compared.
+- **F5a.12. Undo asks if anyone else touched it** (decision 18). Each
+  undo item (a value, a look put on or taken off, a dimmer) has a
+  footprint (a value and its look's presence; a whole look; a zone) and
+  a sticky mark. Every change by any source passes one point with the
+  lock held (`Stack.Watch`, `App.WatchDimmers`) and marks, with who and
+  what, each other screen's item it overlaps; a command's own items are
+  registered before its commit lets go of the locks, and a group keeps
+  its marks. Undo asks (`needs_confirm`) if any item of the step is
+  marked; otherwise, or confirmed, it applies the inverses to whatever is
+  there, says what could not apply, and the step goes. Nothing is kept
+  outside the steps. The price: it asks even when the other change was
+  reverted, and a Home Assistant dimmer write makes a dimmer undo ask.
 - **F5a.13. What "never late" means.** It is the hub's own deadline at
   the moment the change is made to the stack or the dimmers (decision 8
   in the build's records, items 5 and 6): a command changes the house
@@ -2322,7 +2301,8 @@ states.
 - **E5.5. The mark.** `controller.mark_off {controller, off}` keeps the
   mark in the places overlay (`expected_off` in `places.yaml`), so
   everything a command keeps is one file, written once at the commit as
-  E7.2 says, and records a `mark_off` change; no reload. Its undo is per value (E7.7). It is offered (`can_mark`) on a controller that is
+  E7.2 says, and records a `mark_off` change; no reload. Its undo is by
+  marks, as places' are (E7.7). It is offered (`can_mark`) on a controller that is
   not answering and on one that carries it, and refused elsewhere
   (`not_offered`). One undo step. A marked controller that answers keeps
   its state with the note `expected_off`.
@@ -2430,35 +2410,37 @@ it (`internal/uiapi/place_commands.go`; the document's side is
   "Everything"; strips may, and are numbered in the house's order when a
   name given here is shared. Everything is not renamed. An empty name
   gives back the config's.
-- **E7.7. Undo, value by value, as F5a's** (`values.go`). Each value a
-  command sets is an independent inverse in F5a's undo: a place's name, a
-  group's places, a controller's mark, and a place's position among its
-  kind (a zone among the zones, a group among the groups, a place among
-  its zone's). A position is the place it comes just before and the
-  order of the rest of its kind: putting it back moves that place alone,
-  and undo asks first (`needs_confirm`) unless the place is where the
-  step left it and nothing else in its kind moved, came or went since,
-  so another screen's order is never disturbed silently (review 2, M3).
-  Making a group sets its position too, so undoing the making deletes the
-  group only where it is as this screen left it (its places, name and
-  position, and the groups around it), and asks first otherwise (review
-  3, M3). A group's existence has a presence revision (`group_life.go`,
-  as the stack's looks have since F5a's review 6): it changes each time
-  its id comes or goes, by a command or a reload of a hand edit. A
-  group's value is its places with that revision, so a group deleted and
-  made again is a different group even with the same id, name and places,
-  and undoing the first making asks before removing it (review 4, M2).
-  While `places.yaml` doesn't load, an undo with a places value in its
-  step is refused whole, lights included: the value can't be judged. Positions are put back last, once groups and names are back,
-  newest first by when each was last set. A group's next command marks a
-  value another hand set in between as contested.
-  `TestUndoOfPlacesNeverDiscardsAnotherScreensChange` holds it on F5a's
-  enumeration helpers: every sequence of up to three commands from three
-  screens over names, the zones' and the groups' orders, and groups made
-  and deleted, by A and by the others (a group A made deleted and made
-  again by others among them), moved, renamed and changed between a
-  change and its undo, A's grouped and not (1,452 sequences, about thirty
-  seconds).
+- **E7.7. Undo by marks, as F5a's** (F5a.12; the build's decision 18,
+  item 8). Each value a command sets is an undo item (`values.go`): a
+  place's name, a group's existence and places, a place's position among
+  its kind (a zone among the zones, a group among the groups, a place
+  among its zone's), a controller's mark. Each has a footprint of things
+  and F5a's sticky mark (`marks.go`). The things: `name:<id>`;
+  `group:<id>` (its existence), `group:<id>/name`, `group:<id>/places`,
+  `group:<id>/*`; `order:zone`, `order:group`, `order:place/<zones>`;
+  `mark:<controller>`. Making or deleting a group touches the group, all
+  of it and the groups' order, so it marks every item on that id, and a
+  group deleted and made again is never taken for the one a step made,
+  named or moved. The marking point is `App.WatchPlaces`, called with the
+  data lock held by every writer of the overlay: a command's write at its
+  commit, and a reload that reads a different `places.yaml` (a hand edit
+  is a source, the config files', and marks what differs).
+  `TestEveryPlacesChangeIsWatched` and `TestNoPlacesWriterBypassesTheWatch`
+  (every function in `internal/app` that puts a config or the file in
+  place tells the watch) hold it. Undo asks if and only if an item of its
+  step is marked; otherwise, or confirmed, it puts back each value,
+  skipping one already as it was, positions last and newest first (the
+  inverses of moves, in reverse). Nothing judges by value or revision. It
+  names its step (`undo {step}`, decision 19). While `places.yaml`
+  doesn't load, an undo with a places value in its step is refused whole,
+  lights included. `TestUndoOfPlacesAgreesWithTheModel` runs every
+  sequence of three sets' operations (screens A, B and C, and a hand edit:
+  names, making, deleting, changing and moving groups, the zones' order)
+  up to length 4, each followed by A undo, A undo!, A undo, with A
+  grouped and not, through real HTTP and a reference model, which must
+  agree after every operation, and past an oracle that reads only who
+  wrote which value; `TestUndoOfPlacesCounterexamples` keeps reviews 1 to
+  5's undo cases by name.
 
 ## Live map
 

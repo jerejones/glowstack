@@ -114,8 +114,7 @@ func Mount(opts Options) httpserver.Mount {
 		u.clock = serverClock{start: time.Now(), skew: new(atomic.Int64)}
 		u.power = newPowerSampler(a, func() { u.hub.mark(topicPower) })
 		u.health = newHealthModel(a)
-		u.groups = newGroupLife(a.Current().Config.Places)
-		a.OnReload(func() { u.groups.sync(a.Current().Config.Places) })
+		a.WatchPlaces(u.watchPlaces)
 		u.hub = newHub(u.buildTopic, func() uint64 { return a.Current().Gen }, u.sessions.source)
 		u.hub.reread = u.power.request
 		u.hub.everySecond = u.health.sample
@@ -126,9 +125,10 @@ func Mount(opts Options) httpserver.Mount {
 			u.others.note(e)
 		}
 		a.Journal.OnRecord(u.others.note)
-		// An off look's presence revision lives as long as an undo step
-		// refers to it (pins).
-		a.Stack.KeepPresence = u.pinned
+		// Every change to the house, by anyone, marks the undo steps it
+		// touches, at the one point it passes with the lock held (marks.go).
+		a.Stack.Watch = u.watchStack
+		a.WatchDimmers(u.watchDimmer)
 		u.hub.listen(a)
 		u.register(s)
 		s.Go(u.hub.run)
@@ -161,9 +161,9 @@ type ui struct {
 	memory   commandMemory
 	power    *powerSampler // what the power limit lets through (E3b)
 	health   *healthModel  // the health topic's readings and the marks (E5)
-	groups   *groupLife    // each group's presence revision (E7.7)
 	others   others        // who else changed something lately (presence)
-	pins     atomic.Pointer[pinSet]
+	marks    marks         // the undo steps' marks (marks.go)
+	stepIDs  atomic.Uint64 // the last undo step id given (decision 19)
 }
 
 func (u *ui) register(s *httpserver.Server) {

@@ -141,6 +141,9 @@ type App struct {
 	obsMu     sync.RWMutex
 	observers []func(clock.Frame, *render.Buffer)
 	onReload  []func()
+	// placesWatch is told of each change of the places overlay with the
+	// data lock held (WatchPlaces).
+	placesWatch atomic.Pointer[func(by journal.By, was, now config.Places)]
 }
 
 // New loads the config and data folders, solves the layout and mappings,
