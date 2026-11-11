@@ -69,6 +69,24 @@ async function until(fn, what, ms = 8000) {
   throw new Error(`${what}: never true (last ${JSON.stringify(last)})`);
 }
 
+/**
+ * pressUntil presses a control until what it opens is there: a press that
+ * falls in a moment of Checking (the link's gate, under load) does nothing,
+ * by design, and the person presses again.
+ */
+async function pressUntil(control, there, tries = 6) {
+  for (let i = 0; i < tries; i++) {
+    await control.click();
+    try {
+      await there.waitFor({ timeout: 3000 });
+      return;
+    } catch {
+      // not there yet: press again
+    }
+  }
+  await there.waitFor({ timeout: 1000 });
+}
+
 /** phone opens a page on the phone shell at a path. */
 async function phone(path) {
   const ctx = await browser.newContext(PHONE);
@@ -172,8 +190,7 @@ test('three looks put on with one press are one undo step; until a time puts one
   try {
     await page.locator('[data-part="look"][data-look="hearth-glow"]').waitFor();
     for (const look of ['tide-breath', 'signal-amber']) {
-      await page.getByRole('button', { name: 'Try another look with it' }).click();
-      await page.getByRole('link', { name: 'Back to the try-on, adding nothing' }).waitFor();
+      await pressUntil(page.getByRole('button', { name: 'Try another look with it' }), page.getByRole('link', { name: 'Back to the try-on, adding nothing' }));
       await page.getByRole('textbox', { name: 'Search looks' }).fill(look.replace('-', ' '));
       await page.locator(`a[href*="look=${look}"]`).first().click();
       await page.locator(`[data-part="look"][data-look="${look}"]`).waitFor();

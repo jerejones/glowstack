@@ -115,12 +115,6 @@ export function useDevice(): DeviceSettings {
   );
 }
 
-/** applyAddress takes ?tools= from the address the app was opened at (main.tsx, once). */
-export function applyAddress(search: string): void {
-  const t = toolsAsked(search);
-  if (t !== undefined && t !== current.tools) setDevice({ tools: t });
-}
-
 /**
  * renameScreen keeps the name and tells the server, for this screen's
  * session (POST sessions with rename: the server gives the session the
@@ -145,9 +139,4 @@ export async function renameScreen(name: string): Promise<boolean> {
   } catch {
     return false;
   }
-}
-
-/** tabsFor lists the tabs a phone shows: the Workshop's only with the owner's tools on (slice W1 adds that tab and calls this). */
-export function tabsFor<T extends { id: string }>(tabs: readonly T[], tools: boolean): T[] {
-  return tabs.filter((t) => t.id !== 'workshop' || tools);
 }

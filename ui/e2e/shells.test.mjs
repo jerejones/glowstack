@@ -107,11 +107,11 @@ test('every path answers in both shells, with its own heading and title', { skip
           assert.deepEqual(seen.errors, []);
           assert.deepEqual(restFonts(seen.requests), [], 'a first load fetches no rest file');
           assert.equal(await page.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth), true, 'no sideways scroll');
-          // Nothing links to a screen that is not built: every link goes to Tonight, Looks, a try-on, a
-          // place, a light, the list of places, the light path, a look's Adjust or the studio.
+          // Nothing links to a screen that is not built: every link goes to Tonight, Looks, Manage looks, a
+          // try-on, a place, a light, the list of places, the light path, a look's Adjust, This phone or the studio.
           // The skip link goes to this page's own #main, so it is left out.
           const links = await page.$$eval('a[href]', (as) => as.filter((a) => !a.hash).map((a) => new URL(a.href).pathname));
-          for (const href of links) assert.match(href, /^\/v2\/((looks|try|places)|(place|light|why\/look|why\/strip|look)\/[^/]+|look\/[^/]+\/place)?$/, `a link to ${href}`);
+          for (const href of links) assert.match(href, /^\/v2\/((looks|looks\/manage|try|places|device)|(place|light|why\/look|why\/strip|look)\/[^/]+|look\/[^/]+\/place)?$/, `a link to ${href}`);
           // Everything the route draws is inside the gate, and the gate is live: the screen and any open sheet.
           const gated = await page.evaluate(() =>
             [...document.querySelectorAll('main, dialog[open] h2')].map((e) => {
