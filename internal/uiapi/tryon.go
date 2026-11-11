@@ -243,13 +243,29 @@ func (x *run) stage(t *tryOn, next *tryState) {
 var errTryOnChanged = ErrorDetail{Code: "changed", Text: "The try-on changed since this screen showed it, so nothing was put on.",
 	Fix: "Look at it again, and press again if you still want it."}
 
+// tryVersion is the version of the try-on st with the house as it is, as
+// a screen is shown it and names it (decision 19; WP1 review 6, R12). It
+// covers what Put on would do, not only what the try-on stores: the
+// try-on's own counter, which changes with every change to it, plus the
+// count of changes made to the house stack, which changes with every
+// change Put on could read (a look it edits changed or gone, any look
+// "only" would take off). Both only go up, so the sum changes whenever
+// either does. A change on the house that Put on doesn't read changes it
+// too: a refusal then is spurious, never wrong. The count is read under
+// the stack's lock inside a command's transaction, and before the house
+// is read when the screen's topic is built, so a screen is never shown a
+// version newer than the house it was shown.
+func (u *ui) tryVersion(st *tryState, houseChanges uint64) uint64 {
+	return st.version + houseChanges
+}
+
 // expected checks the version of the try-on a screen named against the
-// one there is. A screen must name one.
-func expected(st *tryState, expect *uint64) *ErrorDetail {
+// one there is, inside the command's transaction. A screen must name one.
+func (x *run) expected(st *tryState, expect *uint64) *ErrorDetail {
 	if expect == nil {
 		return &ErrorDetail{Code: "bad_request", Text: "Say which version of the try-on this is for (expect), as the screen showed it."}
 	}
-	if *expect != st.version {
+	if *expect != x.u.tryVersion(st, x.u.houseChanges.Load()) {
 		return &errTryOnChanged
 	}
 	return nil
@@ -547,7 +563,7 @@ func tryOnPutOn(x *run, a any) (CommandReply, *ErrorDetail) {
 	// The version the screen showed first: a try-on cleared since is
 	// changed, not one it never had.
 	st := u.synced(t, t.load(), x.h.Stack.List())
-	if bad := expected(st, c.Expect); bad != nil {
+	if bad := x.expected(st, c.Expect); bad != nil {
 		return CommandReply{}, bad
 	}
 	if len(st.items) == 0 {
