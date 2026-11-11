@@ -118,6 +118,10 @@ func (u *ui) houseDetail() (House, []lookPath) {
 		if hl.Settings == nil {
 			hl.Settings = map[string]any{}
 		}
+		hl.Values = f.values
+		if hl.Values == nil {
+			hl.Values = map[string]any{}
+		}
 		if zone, ok := strings.CutPrefix(l.Owner, stack.OwnerWLEDPrefix); ok {
 			hl.Device, _, _ = strings.Cut(zone, "/")
 		}
@@ -207,8 +211,7 @@ type facts struct {
 	pattern    string
 	brightness float64
 	travel     string
-	// values are the settings it plays with, as expanded (nil when they
-	// can't be read).
+	// values are the settings it plays with: its saved look's, with its own over them.
 	values map[string]any
 	// pixels are its lights, in order (nil when they can't be read).
 	pixels []int32
@@ -226,7 +229,7 @@ func (u *ui) lookFacts(v app.View, site *Site, l stack.Layer) facts {
 		}
 		return out
 	}
-	f := facts{pattern: l.Effect, brightness: 1,
+	f := facts{pattern: l.Effect, brightness: 1, values: l.Params,
 		where: Where{Targets: ref(l.Areas()), Except: ref(l.Except), Spans: [][2]int32{}, Name: u.app.PlaceName(l)}}
 	if pix, err := v.Engine.Pixels(&l); err == nil {
 		f.pixels = pix
@@ -237,7 +240,9 @@ func (u *ui) lookFacts(v app.View, site *Site, l stack.Layer) facts {
 	}
 	if effect, params, err := v.Engine.Expand(&l); err == nil {
 		f.pattern = effect
-		f.values = params
+		if params != nil {
+			f.values = params
+		}
 		common, _ := render.SplitParams(params)
 		if c, err := render.ResolveCommon(common, render.Env{Pitch: 1, Palettes: v.Palettes}); err == nil {
 			f.brightness = float64(c.Brightness)

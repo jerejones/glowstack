@@ -313,7 +313,7 @@ export function BandRows({ bands, open, widths = true, perMeter, onOpen, onChang
                   </>
                 )}
                 <ButtonRow>
-                  <Button size="md" tone="gray" opens={recolorOpens} onPress={() => onRecolor?.(i)} {...gate}>
+                  <Button size="md" tone="gray" opens={recolorOpens} onPress={() => onRecolor?.(i)} {...defined(gate)}>
                     <span className={styles.withDot}>
                       <ColorDot color={b.color} size={20} />
                       Change color
@@ -330,13 +330,13 @@ export function BandRows({ bands, open, widths = true, perMeter, onOpen, onChang
                   <Button size="md" icon="left" label={`Move ${name} left`} onPress={() => {
                     const r = move(bands, i, -1);
                     report(onChange)(r.bands, r.at);
-                  }} {...gate}>
+                  }} {...defined(gate)}>
                     Move left
                   </Button>
                   <Button size="md" trail="right" label={`Move ${name} right`} onPress={() => {
                     const r = move(bands, i, 1);
                     report(onChange)(r.bands, r.at);
-                  }} {...gate}>
+                  }} {...defined(gate)}>
                     Move right
                   </Button>
                 </ButtonRow>

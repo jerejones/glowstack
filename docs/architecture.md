@@ -1672,9 +1672,7 @@ Numbered by slice, so slices built side by side never collide.
   "Type it in …" types the number in that unit) and the try-on
   sentence's token. A control in a group whose one line says why takes
   `reasonElsewhere`. The color wheel, the angle dial, the bands strip and
-  the palette list are not built here: they are slices P7a to P7c's
-  (plan, F6's entry), built with the screens that first use them, and go
-  on `/kit` then.
+  the palette list are WP5's (WP5.1 to WP5.12), and are on `/kit`.
 
 - **F6.9. What review 1 changed.**
   - A typed number is `NumberEditor`. The field takes focus with its

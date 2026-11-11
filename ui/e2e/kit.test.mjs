@@ -1113,7 +1113,7 @@ test('M11: a refused or voided press on Apply borrows no permit from a later key
         const release = async () => (cdp ? finger('touchEnd') : page.mouse.up());
         const editors = [
           ['the stepper', () => page.getByRole('group', { name: 'Band width', exact: true }).getByRole('button', { name: /Type a number/ }), 'Band width, typed', ['24', '27'], () => page.getByRole('group', { name: 'Band width', exact: true }).getByRole('button', { name: /Type a number/ }).getAttribute('aria-label')],
-          ['the length', () => page.getByRole('button', { name: 'Type it in meters' }), 'Palette repeats every, in meters', ['4.5', '5.5'], () => page.getByRole('slider', { name: 'Palette repeats every' }).getAttribute('aria-valuetext')],
+          ['the length', () => page.getByRole('button', { name: 'Type it in meters' }).first(), 'Palette repeats every, in meters', ['4.5', '5.5'], () => page.getByRole('slider', { name: 'Palette repeats every' }).getAttribute('aria-valuetext')],
         ];
         for (const [what, opener, fieldName, numbers, read] of editors) {
           for (const [round, how] of ['pressed while disabled', 'pressed enabled, voided by the loss'].entries()) {
