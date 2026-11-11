@@ -21,6 +21,7 @@ import (
 	"github.com/jerejones/glowstack/internal/frames"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/stack"
+	"github.com/jerejones/glowstack/internal/storage"
 	"github.com/jerejones/glowstack/internal/units"
 )
 
@@ -147,7 +148,6 @@ func (sc *screen) sessionDraft() *showDraft {
 	return sc.r.uiOf().sessions.get(sc.session.Session).draftOf()
 }
 
-
 // Done means, 2: a saved show is registered at once, with no restart, and
 // can be put on; saving it again doesn't change it where it is on; it
 // survives a restart, still playing as it was put on, and put on again
@@ -214,6 +214,12 @@ func twoFrames(t *testing.T, d *fakewled.Device) {
 // libraryShow is show id in the looks topic, as the screen was sent it.
 func (sc *screen) libraryShow(id string) LibraryShow {
 	sc.r.t.Helper()
+	return sc.libraryShowWhere(id, func(LibraryShow) bool { return true })
+}
+
+// libraryShowWhere waits for show id in the newest looks topic to hold ok.
+func (sc *screen) libraryShowWhere(id string, ok func(LibraryShow) bool) LibraryShow {
+	sc.r.t.Helper()
 	var out LibraryShow
 	sc.c.until(5*time.Second, "show "+id+" in the library", func() bool {
 		l, _ := last(sc.c, func(t Topics) *Library { return t.Looks })
@@ -223,7 +229,7 @@ func (sc *screen) libraryShow(id string) LibraryShow {
 		for _, s := range l.Shows {
 			if s.ID == id {
 				out = s
-				return true
+				return ok(s)
 			}
 		}
 		return false
@@ -270,7 +276,9 @@ func TestEveryShowCommandLeavesTheHouseAlone(t *testing.T) {
 		name   string
 		fields func() map[string]any
 	}{
-		{"show.set", func() map[string]any { return map[string]any{"loop": true, "hold": false, "speed": 0.5, "length": 30.0} }},
+		{"show.set", func() map[string]any {
+			return map[string]any{"loop": true, "hold": false, "speed": 0.5, "length": 30.0}
+		}},
 		{"show.cue.add", func() map[string]any { return map[string]any{"pattern": "sparkle", "at": 1.0, "for": 3.0} }},
 		{"show.cue.change", func() map[string]any {
 			return map[string]any{"cue": cueKey(), "at": 1.5, "fade_out": 0.5, "opacity": 0.5, "blend": "add"}
@@ -619,5 +627,241 @@ func TestARehearsalSeeksAcrossASpeedChange(t *testing.T) {
 	}
 	if st := sc.draftNow(); len(st.layer.Phase) == 0 {
 		t.Error("the changes of speed weren't anchored")
+	}
+}
+
+// Undo of a show change asks first if and only if anyone else changed
+// that show since (the build's decision 18): every sequence of up to two
+// changes by others after screen A saves show X (another screen saving X,
+// or Y, or a new show; X or Y edited by hand, then a reload; a reload
+// that changed nothing), then A's undo of its
+// save of X: needs_confirm exactly when one of them changed X; confirmed,
+// it puts X back as it was before A's save. Nothing is compared: B
+// saving X back exactly as it was still makes A's undo ask.
+func TestShowUndoAsksIffSomeoneElseChangedTheShow(t *testing.T) {
+	type op struct {
+		name    string
+		touches bool // changes X, by someone other than A
+		do      func(r *rig, a, b *screen)
+	}
+	saveAs := func(sc *screen, show, color string) {
+		sc.do("show.open", "", map[string]any{"show": show}).must(t)
+		st := sc.draftNow()
+		sc.do("show.cue.change", "", map[string]any{"cue": st.cues[0], "settings": map[string]any{"color": color}}).must(t)
+		sc.do("show.save", "", map[string]any{"expect": sc.expect()}).must(t)
+	}
+	handEdit := func(r *rig, show, color string) {
+		path := filepath.Join(r.data, config.SavedShowsFileName)
+		f, err := config.DecodeShowsFile(readOr(path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range f.Shows {
+			if f.Shows[i].ID == show {
+				f.Shows[i].Cues[0].Params = map[string]any{"color": color}
+			}
+		}
+		b, _ := config.EncodeShowsFile(*f)
+		if err := os.WriteFile(path, b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.a.Reload(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ops := []op{
+		{"B saves X", true, func(r *rig, a, b *screen) { saveAs(b, "x", "#00ff00") }},
+		{"B saves X as it was", true, func(r *rig, a, b *screen) { saveAs(b, "x", "#ff0000") }},
+		{"B saves Y", false, func(r *rig, a, b *screen) { saveAs(b, "y", "#00ff00") }},
+		{"a reload that changes nothing", false, func(r *rig, a, b *screen) {
+			if _, err := r.a.Reload(); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"X edited by hand, then a reload", true, func(r *rig, a, b *screen) { handEdit(r, "x", "#ffffff") }},
+		{"Y edited by hand, then a reload", false, func(r *rig, a, b *screen) { handEdit(r, "y", "#ffffff") }},
+		{"B makes a new show", false, func(r *rig, a, b *screen) {
+			b.do("show.open", "", map[string]any{"name": "Zed"}).must(t)
+			b.do("show.cue.add", "", map[string]any{"pattern": "solid"}).must(t)
+			b.do("show.save", "", map[string]any{"expect": b.expect(), "name": "Zed"}).must(t)
+		}},
+	}
+	var seqs [][]op
+	for _, o := range ops {
+		seqs = append(seqs, []op{o})
+		for _, p := range ops {
+			seqs = append(seqs, []op{o, p})
+		}
+	}
+	if raceShorter == 1 {
+		seqs = seqs[:len(ops)] // every op once, alone
+	}
+	for _, seq := range append([][]op{nil}, seqs...) {
+		var names []string
+		touched := false
+		for _, o := range seq {
+			names = append(names, o.name)
+			touched = touched || o.touches
+		}
+		t.Run(fmt.Sprint(names), func(t *testing.T) {
+			r := newRig(t, rigOptions{})
+			a, b := r.screen("A"), r.screen("B")
+			for _, id := range []string{"x", "y"} {
+				a.do("show.open", "", map[string]any{"name": id}).must(t)
+				a.do("show.cue.add", "", map[string]any{"pattern": "solid", "settings": map[string]any{"color": "#ff0000"}}).must(t)
+				a.do("show.save", "", map[string]any{"expect": a.expect(), "name": id}).must(t)
+			}
+			// A's step: X saved blue. Then the others; then A undoes it.
+			b.do("show.open", "", map[string]any{"show": "x"}).must(t)
+			saveAs(a, "x", "#0000ff")
+			for _, o := range seq {
+				o.do(r, a, b)
+			}
+			ans := a.do("undo", "", nil)
+			if touched {
+				ans.refused(t, "needs_confirm")
+				a.do("undo", "", map[string]any{"confirm": true}).must(t)
+			} else if ans.status != http.StatusOK {
+				t.Fatalf("undo asked or failed with nobody else changing X: %s", ans.raw)
+			}
+			s, ok := r.a.Current().Config.SavedShow("x")
+			if !ok || s.Cues[0].Params["color"] != "#ff0000" {
+				t.Errorf("X after the undo: %+v", s)
+			}
+		})
+	}
+}
+
+// Every show command held up past its deadline at the last moment before
+// its change is refused as stale and changes nothing: a draft command or
+// rehearse at its commit (the house transaction's), show.put_on at its
+// commit, and show.save, show.restore and show.delete at the replace of
+// shows.saved.yaml, after its file is written and before the rename.
+func TestEveryShowCommandIsRefusedWhenLate(t *testing.T) {
+	type late struct {
+		name   string
+		write  bool // made at the replace of shows.saved.yaml
+		fields func(sc *screen) map[string]any
+	}
+	cue := func(sc *screen) string { return sc.draftNow().cues[0] }
+	cases := []late{
+		{"show.open", false, func(*screen) map[string]any { return map[string]any{"show": "evening"} }},
+		{"show.close", false, func(*screen) map[string]any { return nil }},
+		{"show.set", false, func(*screen) map[string]any { return map[string]any{"loop": true} }},
+		{"show.cue.add", false, func(*screen) map[string]any { return map[string]any{"pattern": "solid"} }},
+		{"show.cue.change", false, func(sc *screen) map[string]any { return map[string]any{"cue": cue(sc), "at": 2.0} }},
+		{"show.cue.move", false, func(sc *screen) map[string]any { return map[string]any{"cue": cue(sc)} }},
+		{"show.cue.remove", false, func(sc *screen) map[string]any { return map[string]any{"cue": cue(sc)} }},
+		{"show.act.add", false, func(*screen) map[string]any { return map[string]any{"name": "Late", "at": 1.0} }},
+		{"show.undo", false, func(sc *screen) map[string]any { return map[string]any{"expect": sc.expect()} }},
+		{"rehearse", false, func(*screen) map[string]any { return map[string]any{"play": true, "at": 3.0} }},
+		{"show.put_on", false, func(sc *screen) map[string]any {
+			return map[string]any{"show": "evening", "expect": sc.libraryShow("evening").Version}
+		}},
+		{"show.save", true, func(sc *screen) map[string]any { return map[string]any{"expect": sc.expect()} }},
+		{"show.restore", true, func(*screen) map[string]any { return map[string]any{"show": "evening"} }},
+		{"show.delete", true, func(*screen) map[string]any { return map[string]any{"show": "kept"} }},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRig(t, rigOptions{})
+			sc := r.screen("")
+			u := r.uiOf()
+			// A show made here (kept), evening changed here, and evening open
+			// with a change of its own: every command has something to do.
+			sc.do("show.open", "", map[string]any{"name": "Kept"}).must(t)
+			sc.do("show.cue.add", "", map[string]any{"pattern": "solid"}).must(t)
+			sc.do("show.save", "", map[string]any{"expect": sc.expect(), "name": "Kept"}).must(t)
+			sc.do("show.open", "", map[string]any{"show": "evening"}).must(t)
+			sc.do("show.set", "", map[string]any{"speed": 1.5}).must(t)
+			sc.do("show.save", "", map[string]any{"expect": sc.expect()}).must(t)
+			sc.do("show.set", "", map[string]any{"speed": 2.0}).must(t)
+			fields := c.fields(sc)
+			path := filepath.Join(r.data, config.SavedShowsFileName)
+			draft, file, version := sc.expect(), readOr(path), r.a.Stack.Version()
+			registered := map[string]string{}
+			for _, d := range r.a.Effects.All() {
+				registered[d.ID] = d.Version
+			}
+			makeLate := func() { u.clock.skew.Add(commandMaxAge.Milliseconds() + 100) }
+			if c.write {
+				hold := func(string) { makeLate() }
+				storage.Replacing.Store(&hold)
+				defer storage.Replacing.Store(nil)
+			} else {
+				hook := func(string) { makeLate() }
+				committing.Store(&hook)
+				defer committing.Store(nil)
+			}
+			a := sc.do(c.name, "", fields)
+			storage.Replacing.Store(nil)
+			a.refused(t, "stale")
+			u.clock.skew.Store(0)
+			if sc.expect() != draft {
+				t.Error("the draft changed")
+			}
+			if !bytes.Equal(readOr(path), file) {
+				t.Errorf("%s changed", config.SavedShowsFileName)
+			}
+			if r.a.Stack.Version() != version {
+				t.Error("the house changed")
+			}
+			for _, d := range r.a.Effects.All() {
+				if v, ok := registered[d.ID]; !ok || v != d.Version {
+					t.Errorf("%s was registered anew", d.ID)
+				}
+			}
+		})
+	}
+}
+
+// The library's rules for shows (decision O4, for shows): a config show
+// changed here reads "Changed here", can be restored (and that undone),
+// and can't be deleted; a show made here can be deleted, unless another
+// show contains it; a show can't go inside itself or a show it is in.
+// The looks topic lists every show with what it contains and is in.
+func TestTheLibrarysRulesForShows(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	sc := r.screen("")
+	sc.do("show.open", "", map[string]any{"show": "evening"}).must(t)
+	sc.do("show.set", "", map[string]any{"loop": true}).must(t)
+	sc.do("show.save", "", map[string]any{"expect": sc.expect()}).must(t)
+	sc.libraryShowWhere("evening", func(s LibraryShow) bool { return s.Shadows && s.Source == "config" && s.Loop })
+	sc.do("show.delete", "", map[string]any{"show": "evening"}).refused(t, "config_show")
+	sc.do("show.restore", "", map[string]any{"show": "evening"}).must(t)
+	sc.c.until(5*time.Second, "evening restored", func() bool {
+		l, _ := last(sc.c, func(t Topics) *Library { return t.Looks })
+		return l != nil && slices.ContainsFunc(l.Shows, func(s LibraryShow) bool { return s.ID == "evening" && !s.Shadows && !s.Loop })
+	})
+	sc.do("show.restore", "", map[string]any{"show": "evening"}).refused(t, "not_changed")
+	sc.do("undo", "", nil).must(t) // the restore undone: changed here again
+	if s, ok := r.a.Current().Config.SavedShow("evening"); !ok || !s.Loop {
+		t.Fatalf("the restore undone: %+v %v", s, ok)
+	}
+
+	// A show made here, inside another made here.
+	sc.do("show.open", "", map[string]any{"name": "Inner"}).must(t)
+	sc.do("show.cue.add", "", map[string]any{"pattern": "solid"}).must(t)
+	inner := sc.do("show.save", "", map[string]any{"expect": sc.expect(), "name": "Inner"}).must(t).Look
+	sc.do("show.open", "", map[string]any{"name": "Outer"}).must(t)
+	sc.do("show.cue.add", "", map[string]any{"pattern": inner, "for": 5.0}).must(t)
+	outer := sc.do("show.save", "", map[string]any{"expect": sc.expect(), "name": "Outer"}).must(t).Look
+	sc.libraryShowWhere(inner, func(s LibraryShow) bool { return slices.Contains(s.In, outer) })
+	sc.libraryShowWhere(outer, func(s LibraryShow) bool { return slices.Contains(s.Contains, inner) })
+	sc.do("show.delete", "", map[string]any{"show": inner}).refused(t, "bad_request")
+	// Inner, opened, can't take Outer (which contains it) or itself.
+	sc.do("show.open", "", map[string]any{"show": inner}).must(t)
+	sc.do("show.cue.add", "", map[string]any{"pattern": outer}).refused(t, "contains")
+	sc.do("show.cue.add", "", map[string]any{"pattern": inner}).refused(t, "contains")
+	// Outer can be deleted, then Inner.
+	sc.do("show.delete", "", map[string]any{"show": outer}).must(t)
+	sc.do("show.delete", "", map[string]any{"show": inner}).must(t)
+	if _, ok := r.a.Effects.Get(inner); ok {
+		t.Error("a deleted show is still a pattern")
+	}
+	// The draft that was opened from Inner says its show is gone.
+	m := sc.mineAt(0, "the show gone", func(m *Mine) bool { return m.Show != nil && m.Show.Gone })
+	if !m.Show.Changed {
+		t.Error("a draft whose show is gone isn't said to be changed")
 	}
 }
