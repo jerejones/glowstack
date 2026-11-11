@@ -17,12 +17,12 @@
 }
 
 /* The screen's heading, for assistive technology and the document's
- * title: visually hidden as the phone hides its labels, at the bottom
+ * title: visually hidden as the phone hides its labels, at the top
  * left of the band above the stack, in its padding, beside no words. */
 .hide {
   position: absolute;
   left: 0;
-  bottom: 0;
+  top: 0;
   width: 1px;
   height: 1px;
   margin: 0;

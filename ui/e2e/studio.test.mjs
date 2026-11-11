@@ -53,6 +53,8 @@ after(async () => {
 async function desk(width = 1440, height = 900) {
   const ctx = await browser.newContext({ viewport: { width, height } });
   const page = await ctx.newPage();
+  // Each wait is for a condition; on a machine at a load of 100 or more a condition can take longer than 30 s to arrive.
+  page.setDefaultTimeout(90_000);
   const sent = [];
   page.on('request', (r) => {
     const m = /\/api\/ui\/v1\/do\/([^?]+)/.exec(r.url());
