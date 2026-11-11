@@ -34,7 +34,7 @@ import { thumbFor } from './Tonight.tsx';
 import { changeTryOn, useLock } from './lock.ts';
 import { useShownTryOn } from './putting.ts';
 import { useEdits } from './edits.ts';
-import { WORDS } from '../words.ts';
+import { WORDS } from './tryWords.ts';
 import { CONDITION_WORDS, placeRows, placeSub, type PlaceRow } from './places.ts';
 import { useSite } from './useSite.ts';
 import styles from './PlacePicker.module.css';

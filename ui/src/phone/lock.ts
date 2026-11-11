@@ -19,7 +19,7 @@ import { useSyncExternalStore } from 'react';
 import { act } from '../api/client.ts';
 import { randomID } from '../api/commands.ts';
 import type { RaisedDimmer, TryOnChange } from '../api/types.gen.ts';
-import { WORDS } from '../words.ts';
+import { WORDS } from './tryWords.ts';
 import { refuse, track, type Part } from './edits.ts';
 import { forget, frozen, putting, subscribePutting } from './putting.ts';
 

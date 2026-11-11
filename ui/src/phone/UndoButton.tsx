@@ -11,7 +11,7 @@ import { Suspense, useState } from 'react';
 import { later } from './later.ts';
 import { act, useUndo } from '../api/client.ts';
 import { Button } from '../kit/Button.tsx';
-import { WORDS } from '../words.ts';
+import { WORDS } from './tryWords.ts';
 import styles from './Tonight.module.css';
 import { cx } from '../styles/cx.ts';
 
