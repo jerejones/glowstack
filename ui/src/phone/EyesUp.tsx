@@ -98,6 +98,7 @@ function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
   const [asking, setAsking] = useState(false);
   const gate = useGated({ changesLights: true, disabled: asking ? SAY.answerFirst : null });
   const library = useTopic('looks');
+  const practice = useTopic('server')?.practice ?? false;
   const sprite = useSprite(thumbFor(look, library?.looks));
   const rate = d.site ? mainRate(look.main, d.schema) : null;
   // What each shows: the server's value, except during its own gesture (useHeldValue, WP5.11); the
@@ -225,6 +226,12 @@ function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
         <Heading className={cx(text.cap, styles.title)}>
           {look.name} · {look.place.name}
         </Heading>
+        {/* Practice mode, in the night palette: this screen covers the column's cool bar (P10a.1). */}
+        {practice && (
+          <p className={cx(text.m, styles.title)} data-practice>
+            Practice mode: the real lights are not connected
+          </p>
+        )}
         {/* The mode's own large line: how it works, or, where the person is looking, what did not take
             (WP6 review 1, S1). A refusal, a change not confirmed or a restart is said here, in words. */}
         {problem ? (

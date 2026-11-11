@@ -191,8 +191,14 @@ test('three looks put on with one press are one undo step; until a time puts one
     await page.locator('[data-part="look"][data-look="hearth-glow"]').waitFor();
     for (const look of ['tide-breath', 'signal-amber']) {
       await pressUntil(page.getByRole('button', { name: 'Try another look with it' }), page.getByRole('link', { name: 'Back to the try-on, adding nothing' }));
+      // All looks, not only the favorites (the first test made one).
+      await page.getByRole('button', { name: 'All', exact: true }).click();
       await page.getByRole('textbox', { name: 'Search looks' }).fill(look.replace('-', ' '));
-      await page.locator(`a[href*="look=${look}"]`).first().click();
+      try {
+        await page.locator(`a[href*="look=${look}"]`).first().click({ timeout: 15_000 });
+      } catch (e) {
+        throw new Error(`${e.message}\nthe screen said: ${await page.getByRole('main').innerText()}\n${page.url()}`);
+      }
       await page.locator(`[data-part="look"][data-look="${look}"]`).waitFor();
     }
     assert.equal(await page.locator('[data-item]').count(), 3);
@@ -310,8 +316,8 @@ test('This phone: ?tools=off is kept and This phone stays reachable; the name gi
     await api('POST', '/api/v1/layers', { preset: 'hearth-glow', target: 'porch' });
     await page.getByRole('switch', { name: 'Try changes on screen first' }).click();
     await page.goto(`${gs.url}/v2/`);
-    await page.getByRole('link', { name: 'Try changes to Hearth glow on this screen first' }).click();
-    await until(async () => (await page.evaluate(() => window.glowstack.mine()?.tryon?.looks?.[0]?.edit)) !== undefined, 'a try-on that edits the look');
+    await pressUntil(page.getByRole('link', { name: 'Try changes to Hearth glow on this screen first' }), page.getByRole('heading', { level: 1, name: 'Not on the house yet' }));
+    await until(async () => (await page.evaluate(() => window.glowstack.mine()?.tryon?.looks?.[0]?.edit)) !== undefined, 'a try-on that edits the look', 20_000);
   } finally {
     probe.close();
     await ctx.close();

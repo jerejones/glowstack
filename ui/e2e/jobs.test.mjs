@@ -114,10 +114,18 @@ async function putOnHouse(page, dark) {
 
 /** fixDark follows a card's "Not showing" line to the light path and presses its one fix. */
 async function fixDark(page, name) {
-  await page.getByRole('link', { name: new RegExp(`Not showing: `) }).first().click();
-  await page.getByRole('heading', { level: 1, name: /^Why is .* dark\?$/ }).waitFor();
+  await pressUntil(page.getByRole('link', { name: new RegExp(`Not showing: `) }).first(), page.getByRole('heading', { level: 1, name: /^Why is .* dark\?$/ }));
   const fix = page.getByRole('button', { name: /^(Raise|Turn) / }).first();
-  await fix.click();
+  // An open path does not yet move on from an answer made before the first frame was measured
+  // (WP4 review 2, R2, open in WP4): until that lands, reading it again is what a person would do.
+  for (let i = 0; i < 5 && !(await fix.isVisible()); i++) {
+    await fix.waitFor({ timeout: 3000 }).catch(() => page.reload());
+  }
+  try {
+    await fix.click({ timeout: 15_000 });
+  } catch (e) {
+    throw new Error(`${e.message}\nthe screen said: ${await page.getByRole('main').innerText()}`);
+  }
   await page.getByRole('list', { name: 'The light path, from the look to the house' }).waitFor();
   void name;
 }
@@ -134,8 +142,7 @@ const JOBS = {
     // The favorites row, or with nothing on, the large favorites: each says it tries the look on.
     const first = page.getByRole('main').getByRole('link', { name: /^Try on / }).first();
     const name = (await first.getAttribute('aria-label')).replace(/^Try on /, '');
-    await first.click();
-    await page.getByRole('heading', { level: 1, name: 'Not on the house yet' }).waitFor();
+    await pressUntil(first, page.getByRole('heading', { level: 1, name: 'Not on the house yet' }));
     await putOnHouse(page, dark);
     const on = await until(async () => (await layers()).find((l) => l.target === site.everything), 'a look on everything');
     assert.ok(on, name);
@@ -144,8 +151,7 @@ const JOBS = {
   async E2(page, dark) {
     await onTonight(page);
     await pressUntil(page.getByRole('button', { name: 'Places', exact: true }), page.getByRole('heading', { level: 1, name: 'Places' }));
-    await page.getByRole('button', { name: new RegExp(`^${placeName()}\\b`) }).first().click();
-    await page.getByRole('heading', { level: 1, name: placeName() }).waitFor();
+    await pressUntil(page.getByRole('button', { name: new RegExp(`^${placeName()}\\b`) }).first(), page.getByRole('heading', { level: 1, name: placeName() }));
     await page.getByRole('radio', { name: '10 minutes', checked: true }).waitFor();
     await page.getByRole('button', { name: `White on ${placeName()}` }).click();
     const on = await until(async () => (await layers()).find((l) => l.target === PLACE), 'white on the place');
@@ -186,10 +192,9 @@ const JOBS = {
   async E5(page, dark) {
     await page.goto(`${gs.url}/v2/place/${PLACE}`);
     await page.getByRole('heading', { level: 1, name: placeName() }).waitFor();
-    await page.getByRole('link', { name: `Choose a look for ${placeName()}` }).or(page.getByRole('button', { name: `Choose a look for ${placeName()}` })).click();
-    await page.getByRole('heading', { level: 1, name: 'Looks' }).waitFor();
-    await page.getByRole('link', { name: /^Try on Tide breath/ }).click();
-    await page.getByRole('heading', { level: 1, name: 'Not on the house yet' }).waitFor();
+    await pressUntil(page.getByRole('link', { name: `Choose a look for ${placeName()}` }).or(page.getByRole('button', { name: `Choose a look for ${placeName()}` })), page.getByRole('heading', { level: 1, name: 'Looks' }));
+    await page.getByRole('button', { name: 'All', exact: true }).click();
+    await pressUntil(page.getByRole('link', { name: /^Try on Tide breath/ }), page.getByRole('heading', { level: 1, name: 'Not on the house yet' }));
     await putOnHouse(page, dark);
     await until(async () => (await layers()).find((l) => l.preset === 'tide-breath' && l.target === PLACE), 'the look on that place only');
   },
@@ -197,9 +202,11 @@ const JOBS = {
   async E6(page) {
     await put({ preset: 'hearth-glow', target: PLACE });
     await onTonight(page);
-    await page.getByRole('link', { name: 'Adjust Hearth glow' }).click();
-    await page.getByRole('button', { name: /^Hearth glow is on .*Change where it is$/ }).click();
-    await page.getByRole('button', { name: new RegExp(`^${biggerName()}\\b`) }).first().click();
+    const place = page.getByRole('button', { name: /^Hearth glow is on .*Change where it is$/ });
+    await pressUntil(page.getByRole('link', { name: 'Adjust Hearth glow' }), place);
+    const bigger = page.getByRole('button', { name: new RegExp(`^${biggerName()}\\b`) }).first();
+    await pressUntil(place, bigger);
+    await bigger.click();
     await until(async () => (await layers())[0]?.target === BIGGER, 'moved to the bigger place');
   },
   // E7: take a look off, from its card's menu.

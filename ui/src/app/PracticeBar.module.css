@@ -21,3 +21,8 @@
 .notice strong {
   font-weight: var(--weight-semibold);
 }
+
+/* Eyes up's surface covers the column and says it in its own night palette. */
+:global([data-column]:has([data-eyes-surface])) .bar {
+  display: none;
+}
