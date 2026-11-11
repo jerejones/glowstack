@@ -1,0 +1,251 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* Eyes up (p-eyesup): the whole window, nearly black, dim and warm. Its
+   colors are the night tokens (tokens.css), used nowhere else; its number
+   is the named type exception for it (--type-eyes-…). */
+
+/* The page does not scroll while it is open: a drag is the dimmer. */
+:global(html[data-eyes-up]),
+:global(html[data-eyes-up]) body {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+.screen {
+  position: fixed;
+  inset: 0;
+  z-index: 2; /* under the reconnecting bar, which stays readable over it */
+  background: var(--night);
+  color: var(--night-t2);
+}
+
+/* The surface: everything on the screen is one drag. Nothing scrolls, nothing zooms. */
+.surface {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+  max-width: var(--phone-column);
+  margin: 0 auto;
+  padding: var(--space-48) var(--space-16) var(--space-24);
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: grab;
+}
+
+.surface:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: calc(-1 * var(--space-8));
+}
+
+.title {
+  margin: 0;
+  text-align: center;
+  color: var(--night-t2);
+  overflow-wrap: anywhere;
+}
+
+.how {
+  margin: var(--space-20) 0 0;
+  text-align: center;
+  color: var(--night-t2);
+}
+
+.how b {
+  color: var(--night-t1);
+  font-weight: var(--weight-semibold);
+}
+
+/* The column of light in the middle, with brightness at its left and speed at its right. */
+.middle {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-8);
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-24) 0 var(--space-16);
+}
+
+.axis {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 0;
+  text-align: center;
+}
+
+.gap {
+  height: var(--space-32);
+}
+
+.pair {
+  display: flex;
+  gap: var(--space-8);
+}
+
+/* An arrow: a button with its word, big enough for a thumb, quiet as the rest. */
+.arrow {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: var(--hit-phone);
+  min-height: var(--hit-phone);
+  padding: var(--space-4) var(--space-8);
+  border-radius: var(--radius-14);
+  color: var(--night-t2);
+  cursor: pointer;
+}
+
+.arrow svg {
+  color: var(--night-t1);
+}
+
+.arrow[data-hovered] {
+  background: var(--night-s);
+}
+
+.arrow[data-pressed] {
+  background: var(--night-s);
+  transform: scale(var(--press-scale));
+}
+
+.arrow[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.arrow[data-disabled] {
+  cursor: default;
+}
+
+.arrow[data-disabled] svg {
+  color: var(--night-off); /* not text: an arrow that cannot go further */
+}
+
+.bare {
+  padding: var(--space-4);
+}
+
+.word {
+  color: var(--night-t2);
+}
+
+.speed {
+  color: var(--night-t1);
+  font-family: var(--display);
+  font-weight: var(--weight-bold);
+  overflow-wrap: anywhere;
+}
+
+/* The column: dots of light lit up to the level, from the bottom, in the look's colors. */
+.column {
+  position: relative;
+  justify-self: center;
+  width: 96px;
+  height: 100%;
+  max-height: 420px;
+  min-height: 160px;
+  border-radius: var(--radius-24);
+  background: radial-gradient(circle at center, var(--night-off) 2.6px, transparent 3.4px) 0 0 / 12px 12px;
+}
+
+.lit {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--at);
+  border-radius: 0 0 var(--radius-24) var(--radius-24);
+  background:
+    radial-gradient(circle at center, transparent 3.2px, var(--night) 4.2px) 0 100% / 12px 12px,
+    var(--look);
+}
+
+.edge {
+  position: absolute;
+  left: -22px;
+  right: -22px;
+  bottom: var(--at);
+  height: 4px;
+  margin-bottom: -2px;
+  border-radius: 2px;
+  background: var(--night-t1);
+}
+
+/* The one number, at arm's length. */
+.number {
+  margin: 0;
+  font-family: var(--display);
+  font-weight: var(--weight-bold);
+  font-size: var(--type-eyes-size);
+  line-height: var(--type-eyes-line);
+  letter-spacing: -0.02em;
+  color: var(--night-t1);
+}
+
+.pct {
+  font-size: var(--type-eyespct-size);
+  line-height: var(--type-eyespct-line);
+  color: var(--night-t2);
+}
+
+/* What the number says, for a screen reader (the number itself is a picture of it). */
+.said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.reason {
+  margin: 0 0 var(--space-8);
+  text-align: center;
+  color: var(--night-t1);
+}
+
+.buttons {
+  display: flex;
+  gap: var(--space-8);
+  width: 100%;
+}
+
+.buttons > :first-child:not(:only-child) {
+  flex: 0 0 auto;
+}
+
+.button {
+  min-height: 52px;
+  border-radius: 26px;
+  background: var(--night-s);
+  color: var(--night-t1);
+}
+
+.done {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.done[data-pressed] {
+  transform: scale(var(--press-scale));
+}
+
+.done[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.off .column {
+  filter: grayscale(1); /* not text: the picture goes gray while nothing can be changed */
+}

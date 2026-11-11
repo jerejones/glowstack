@@ -50,10 +50,17 @@ function single(onChange: ((id: string) => void) | undefined) {
   };
 }
 
-export function TravelTiles({ value, onChange, demo, ...gate }: Gated & { value: IconName; onChange?: (travel: IconName) => void; demo?: Demo | undefined }) {
+/**
+ * TravelTiles: `missing` are the ways this house has no travel for. Their
+ * tiles are disabled, and one line under the grid says why (F6.1: disabled
+ * is a reason), naming them.
+ */
+export function TravelTiles({ value, onChange, missing = [], demo, ...gate }: Gated & { value: IconName; onChange?: (travel: IconName) => void; missing?: readonly IconName[]; demo?: Demo | undefined }) {
   const { isDisabled, reason, report, guard } = useGated(gate);
+  const words = TRAVELS.filter((t) => missing.includes(t.icon)).map((t) => t.word);
+  const none = words.length ? `This house has no travel for ${words.length === 1 ? words[0] : `${words.slice(0, -1).join(', ')} or ${words.at(-1)}`} yet.` : null;
   return (
-    <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
+    <Reasoned reason={reason ?? none} disabled={isDisabled} guard={guard} block>
       {(describedBy) => (
         <ToggleButtonGroup
           className={cx(styles.tiles)}
@@ -63,10 +70,10 @@ export function TravelTiles({ value, onChange, demo, ...gate }: Gated & { value:
           selectedKeys={[value]}
           isDisabled={isDisabled}
           onSelectionChange={single(report(onChange as (id: string) => void))}
-          {...defined({ 'aria-describedby': describedBy })}
+          {...defined({ 'aria-describedby': isDisabled ? describedBy : undefined })}
         >
           {TRAVELS.map((t) => (
-            <ToggleButton key={t.icon} id={t.icon} className={cx(styles.tile)} {...defined({ 'aria-describedby': isDisabled ? describedBy : undefined })} {...demoAttrs(t.icon === value ? demo : undefined)}>
+            <ToggleButton key={t.icon} id={t.icon} className={cx(styles.tile)} isDisabled={isDisabled || missing.includes(t.icon)} {...defined({ 'aria-describedby': isDisabled || missing.includes(t.icon) ? describedBy : undefined })} {...demoAttrs(t.icon === value ? demo : undefined)}>
               <Icon name={t.icon} size={18} />
               <span>{t.word}</span>
               {t.icon === value && <Icon name="check" size={14} className={cx(styles.cornerCheck)} />}

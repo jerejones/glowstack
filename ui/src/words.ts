@@ -35,6 +35,8 @@ export const WORDS = {
   restartedUndo: "Glowstack restarted. Undo can't take back changes made before that.",
   restartedPending: "Glowstack restarted before it answered. This is what's on now.",
   nothingToUndo: 'Nothing to undo',
+  undo: 'Undo',
+  adjust: (look: string) => `Adjust ${look}`,
   reconnectingWhy: (shell: Shell) => `Nothing can be changed from this ${shell === 'phone' ? 'phone' : 'screen'} until it is back.`,
   connecting: 'Connecting to Glowstack…',
   /** "This is how the house looked at 9:38 pm.": what a stale screen shows. */

@@ -195,6 +195,7 @@ function LookCard({ look, of, place, now, stale, acts, leaving }: { look: HouseL
           <Suspense fallback={<MoreLoading name={look.name} />}>
             <CardMenu look={look} onTakeOff={takeOff} />
           </Suspense>
+          <ToAdjust look={look} />
         </div>
         {mark.tag && (
           <p className={cx(styles.tagLine)}>
@@ -217,6 +218,15 @@ function LookCard({ look, of, place, now, stale, acts, leaving }: { look: HouseL
         )}
       </Card>
     </Swipeable>
+  );
+}
+
+/** ToAdjust is the card's arrow: the look's own screen, Adjust (p-tonight's ">"). */
+function ToAdjust({ look }: { look: HouseLook }) {
+  return (
+    <Link to={pathTo('look', { look: look.id })} className={cx(styles.toAdjust)} aria-label={WORDS.adjust(look.name)}>
+      <Icon name="right" size={22} />
+    </Link>
   );
 }
 
@@ -260,6 +270,7 @@ function LookLine({ look, of, place, now, stale, acts, leaving }: { look: HouseL
         <Suspense fallback={<MoreLoading name={look.name} />}>
           <CardMenu look={look} onTakeOff={takeOff} />
         </Suspense>
+        <ToAdjust look={look} />
       </div>
       {error && (
         <p className={cx(text.m, styles.error)} role="alert">

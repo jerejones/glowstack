@@ -20,6 +20,7 @@
 // level) and the thumb goes flat. `limited` puts the amber bolt before the
 // number: the power supply is holding the lights back.
 
+import type { ReactNode } from 'react';
 import { Icon } from './Icon.tsx';
 import type { RangeProps } from './Slider.tsx';
 import { useRangeInput } from './rangeInput.ts';
@@ -48,9 +49,11 @@ export interface BrightnessStripProps extends RangeProps {
   noSun?: boolean;
   /** Leave out the number (where the row shows it above the strip: a dimmer's). */
   noNumber?: boolean;
+  /** Adjust's form: a control on the heading's line, after the word (Adjust's "Eyes up"). */
+  action?: ReactNode;
 }
 
-export function BrightnessStrip({ label, value, min = 0, max = 100, step = 1, colors, size = 'card', heading, limited = false, shows, noSun = false, noNumber = false, onChange, onChangeEnd, demo, ...gate }: BrightnessStripProps) {
+export function BrightnessStrip({ label, value, min = 0, max = 100, step = 1, colors, size = 'card', heading, limited = false, shows, noSun = false, noNumber = false, action, onChange, onChangeEnd, demo, ...gate }: BrightnessStripProps) {
   const { isDisabled, reason, report, guard } = useGated(gate);
   const { inputRef, gripProps, dragging } = useRangeInput({ min, max, step, report, disabled: isDisabled, onChange, onChangeEnd });
   const pct = Math.round(value);
@@ -93,6 +96,7 @@ export function BrightnessStrip({ label, value, min = 0, max = 100, step = 1, co
             <div className={cx(styles.headLine)}>
               {sun}
               <span className={cx(styles.heading)}>{heading}</span>
+              {action}
               {number}
             </div>
             {strip(describedBy)}

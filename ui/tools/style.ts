@@ -93,7 +93,7 @@ const COLOR_LITERAL = /(?<![\w&%-])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})\b|
 const COLOR_PROPERTY = /^(?:--.*|color|background(?:-color|-image)?|border(?:-[\w-]+)?|outline(?:-color)?|(?:box|text)-shadow|fill|stroke|stop-color|flood-color|lighting-color|caret-color|accent-color|text-decoration(?:-color)?|column-rule(?:-color)?|scrollbar-color|-webkit-text-fill-color|-webkit-text-stroke(?:-color)?|filter)$/i;
 
 /** The text tokens. One of these may be redefined in a scope only as another text or meaning token. */
-export const TEXT = ['--t1', '--t2', '--t3', '--step-t1', '--step-t2', '--dis-text', '--dis-chosen-text', '--on-real', '--on-chosen', '--on-warn'];
+export const TEXT = ['--t1', '--t2', '--t3', '--step-t1', '--step-t2', '--dis-text', '--dis-chosen-text', '--on-real', '--on-chosen', '--on-warn', '--night-t1', '--night-t2'];
 
 /** The meaning colors, which are also drawn as text. */
 export const MEANING = ['--real', '--screen', '--warn', '--bad', '--ok'];

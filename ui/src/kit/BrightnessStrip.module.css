@@ -203,8 +203,13 @@
   gap: var(--space-10);
 }
 
+/* The number keeps to the right end, with or without a control after the word. */
+.headLine > .pct {
+  margin-left: auto;
+}
+
 .heading {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   font-family: var(--text);
   font-weight: var(--weight-semibold);

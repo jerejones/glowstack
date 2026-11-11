@@ -1,0 +1,148 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* Adjust (p-adjust): the top, the warm line, then one column; the two
+   buttons at the foot stay in reach while the column scrolls. */
+.screen {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 100dvh;
+  padding: var(--space-8) var(--space-16) 0;
+}
+
+.name {
+  overflow-wrap: anywhere;
+}
+
+/* The place in the title: the list of places opens from it. */
+.place {
+  min-height: var(--hit-phone);
+  padding: 0 var(--space-8);
+  border-radius: var(--radius-10);
+  color: var(--t2);
+  text-decoration: underline;
+  text-decoration-color: var(--edge);
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.place:hover {
+  color: var(--t1);
+}
+
+.place:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.context {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-4) 0 var(--space-12);
+}
+
+.conflict {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  padding-bottom: var(--space-12);
+}
+
+.body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-20);
+  min-width: 0;
+  padding-bottom: var(--space-24);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+/* A control's name at the left, its value in words at the right (p-adjust's .lab). */
+.label {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  column-gap: var(--space-12);
+  row-gap: var(--space-2);
+}
+
+.label h2 {
+  margin: 0;
+}
+
+.value {
+  font-family: var(--display);
+  font-weight: var(--weight-bold);
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.limit {
+  padding-top: var(--space-4);
+}
+
+/* See-through, Stays on, More settings: full-bleed rows with hairlines between. */
+.rows {
+  display: flex;
+  flex-direction: column;
+  margin: 0 calc(-1 * var(--space-16));
+}
+
+.rows > * + * {
+  border-top: 1px solid var(--line);
+}
+
+.footer {
+  position: sticky;
+  bottom: 0;
+  padding: var(--space-12) 0 var(--space-24);
+  background: linear-gradient(var(--bg-clear), var(--bg) var(--space-12));
+}
+
+.error {
+  color: var(--bad);
+  margin: 0;
+}
+
+.rowError {
+  padding: 0 var(--space-16) var(--space-8);
+}
+
+.menuError {
+  position: absolute;
+  right: var(--space-16);
+  max-width: 260px;
+  color: var(--bad);
+  background: var(--s1);
+  padding: var(--space-8);
+  border-radius: var(--radius-10);
+}
+
+.sheetBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  padding: 0 var(--space-16) var(--space-24);
+}
+
+.sheetLine {
+  margin: 0;
+  color: var(--t2);
+}

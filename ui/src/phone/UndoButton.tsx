@@ -25,7 +25,8 @@ const ConfirmDialog = later(() => import('../kit/Overlays.tsx').then((m) => m.Co
  * first when someone else changed what the step covers, and the
  * confirmation names the same step.
  */
-export function UndoButton() {
+/** `short`: the one word "Undo", what it takes back said to assistive technology (Eyes up); `className` is the button's. */
+export function UndoButton({ short = false, className }: { short?: boolean; className?: string | undefined } = {}) {
   const undo = useUndo();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -49,7 +50,9 @@ export function UndoButton() {
     <div className={cx(styles.undo)}>
       <Button
         tone="quiet"
-        size="sm"
+        size={short ? 'lg' : 'sm'}
+        className={className}
+        label={short && undo.text ? WORDS.undoWhat(undo.text) : undefined}
         icon="undo"
         busy={busy}
         error={error}
@@ -57,7 +60,7 @@ export function UndoButton() {
         disabled={undo.text && undo.step ? null : WORDS.restartedUndo}
         onPress={() => go(undo.step, false)}
       >
-        {undo.text ? WORDS.undoWhat(undo.text) : WORDS.nothingToUndo}
+        {short ? WORDS.undo : undo.text ? WORDS.undoWhat(undo.text) : WORDS.nothingToUndo}
       </Button>
       {ask && (
         <Suspense fallback={null}>

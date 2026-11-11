@@ -50,6 +50,13 @@
   /* meaning */
   --warn: #ffb224; /* needs you; the bolt of a look held back by the power limit */
   --warn-bg: rgba(255, 178, 36, 0.1);
+  /* Eyes up (P6b): the screen for standing in the street, nearly black and dim and warm so
+     night vision survives. Its own surfaces and its two text colors, used nowhere else. */
+  --night: #050404; /* the screen */
+  --night-s: #1c1815; /* its two buttons */
+  --night-off: #2e2a25; /* a dot of the column that is not lit */
+  --night-t1: #f2dcc0; /* the number, the bold words: 14.3 to 1 on --night, 11.6 on --night-s */
+  --night-t2: #c9b9a2; /* the other words: 10.4 to 1 on --night, 8.5 on --night-s */
   --bad: #ff6f61; /* something failed */
   --bad-bg: rgba(255, 111, 97, 0.1); /* the red line's fill */
   --bad-line: rgba(255, 111, 97, 0.4); /* and its edge */
@@ -177,6 +184,12 @@
   --type-cap-size: 0.75rem; /* 12 px: a capital label */
   --type-cap-line: 1rem; /* 16 px */
   --type-cap-tracking: 0.07em;
+  /* The named exception to the six (P6b, decided in that slice): Eyes up's one number, read at
+     arm's length in the street, and its percent sign. Nothing else uses them. */
+  --type-eyes-size: 6rem; /* 96 px */
+  --type-eyes-line: 6.25rem; /* 100 px */
+  --type-eyespct-size: 2.75rem; /* 44 px */
+  --type-eyespct-line: 2.75rem; /* 44 px */
 
   /* spacing, in px: the scale, with nothing in between. Named by size. */
   --space-2: 2px;

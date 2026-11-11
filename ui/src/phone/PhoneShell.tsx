@@ -42,6 +42,10 @@ const PlacePicker = later(() => import('./PlacePicker.tsx').then((m) => m.PlaceP
 const PlaceScreen = later(() => import('./Place.tsx').then((m) => m.PlaceScreen), NotLoaded);
 const WhyScreen = later(() => import('./Why.tsx').then((m) => m.WhyScreen), NotLoaded);
 const Dimmers = later(() => import('./Dimmers.tsx').then((m) => m.Dimmers), NotLoaded);
+// A look that is on: Adjust, its Stays on sheet and Eyes up (WP6).
+const Adjust = later(() => import('./Adjust.tsx').then((m) => m.Adjust), NotLoaded);
+const StaysOnRows = later(() => import('./Adjust.tsx').then((m) => m.StaysOnRows), NotLoaded);
+const EyesUp = later(() => import('./EyesUp.tsx').then((m) => m.EyesUp), NotLoaded);
 // The settings screens of a look that is on (WP5).
 const MoreSettings = later(() => import('./settings/MoreSettings.tsx').then((m) => m.default), NotLoaded);
 const SettingScreen = later(() => import('./settings/SettingScreen.tsx').then((m) => m.default), NotLoaded);
@@ -128,6 +132,26 @@ export function PhoneShell({ loc }: { loc: Location }) {
           );
           break;
         }
+        if (under?.route.name === 'look') {
+          // A sheet over Adjust (Stays on): Adjust stays under it, with no tab bar.
+          tabs = false;
+          const id = m.params['look'] ?? '';
+          screen = (
+            <Suspense fallback={<Shape kind="task" />}>
+              <Adjust id={id} />
+            </Suspense>
+          );
+          sheet = (
+            <Suspense fallback={null}>
+              <Sheet title={page.heading} onClose={close}>
+                <Suspense fallback={<Shape kind="list" />}>
+                  <StaysOnRows id={id} />
+                </Suspense>
+              </Sheet>
+            </Suspense>
+          );
+          break;
+        }
         screen = under?.route.name === 'tonight' ? <Tonight /> : under && (
           <Placeholder title={heading(under, 'phone')} shape={under.route.phoneShape} shell="phone" picture={pictureFor(under.route.phoneShape)} />
         );
@@ -151,6 +175,15 @@ export function PhoneShell({ loc }: { loc: Location }) {
       }
       case 'task':
         tabs = false;
+        if (m.route.name === 'look' || m.route.name === 'eyes-up') {
+          const id = m.params['look'] ?? '';
+          screen = (
+            <Suspense fallback={<Shape kind="task" />}>
+              {m.route.name === 'look' ? <Adjust id={id} /> : <EyesUp id={id} />}
+            </Suspense>
+          );
+          break;
+        }
         if (m.route.name === 'look-more' || m.route.name === 'look-setting') {
           const id = m.params['look'] ?? '';
           screen = (

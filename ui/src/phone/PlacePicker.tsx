@@ -29,6 +29,7 @@ import { Button as AriaButton } from 'react-aria-components';
 import { useMine } from '../api/mine.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { LazyHouse as HouseStage } from './LazyHouse.tsx';
+import { visitGroup } from './settings/visit.ts';
 import { useLights } from '../app/LightsGate.tsx';
 import { closeTo, navigate } from '../app/router.ts';
 import { act } from '../api/client.ts';
@@ -114,7 +115,8 @@ export function PlacePicker({ form = 'try', look: lookId }: { form?: PickerForm;
     }
     if (onHouse) {
       setMoving({ busy: true, error: null });
-      const sent = act('look.change', { look: onHouse.id, place: { targets: [id], except: [] } });
+      // Part of the visit to the look's screens: one step for Undo with Adjust's other changes (settings/visit.ts).
+      const sent = act('look.change', { look: onHouse.id, place: { targets: [id], except: [] } }, { group: visitGroup(onHouse.id) });
       void sent.outcome.then((out) => {
         const words = out.kind === 'done' ? null : out.kind === 'refused' ? (out.fix ? `${out.text} ${out.fix}` : out.text) : SAY.unconfirmed;
         setMoving({ busy: false, error: words });
