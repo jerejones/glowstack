@@ -191,3 +191,17 @@ func TestAStepIsOneEntry(t *testing.T) {
 		t.Error("two steps of one screen are not the same source")
 	}
 }
+
+// After is the recent end of the history.
+func TestAfter(t *testing.T) {
+	j, clk := newTest(nil)
+	j.Record(Entry{By: API, What: Change, Text: "old"})
+	clk.t = clk.t.Add(time.Hour)
+	j.Record(Entry{By: API, What: Change, Text: "new"})
+	if got := j.After(clk.t.Add(-time.Minute)); len(got) != 1 || got[0].Text != "new" {
+		t.Errorf("After = %+v", got)
+	}
+	if got := j.After(clk.t.Add(time.Minute)); len(got) != 0 {
+		t.Errorf("After the newest = %+v", got)
+	}
+}

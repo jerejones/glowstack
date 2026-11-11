@@ -161,10 +161,10 @@ var errNoData = ErrorDetail{Code: "no_data", Text: "Glowstack was started withou
 // libSet makes the look's entry s, at the deadline or not at all, and
 // records its inverse. freeze keeps the looks on the house as they are.
 func (x *run) libSet(id string, before, s libState, freeze bool, what journal.What, text string) *ErrorDetail {
-	if err := x.guard(); err != nil {
-		return &errLateAtChange
-	}
-	if _, err := x.u.app.SetSavedLook(x.by, id, app.SavedLook{Preset: s.saved, Pinned: s.pinned}, freeze, what, text); err != nil {
+	if _, err := x.u.app.SetSavedLook(x.by, id, app.SavedLook{Preset: s.saved, Pinned: s.pinned}, freeze, what, text, x.guard); err != nil {
+		if errors.Is(err, errTooLate) {
+			return &errLateAtChange
+		}
 		if errors.Is(err, app.ErrNoDataDir) {
 			return &errNoData
 		}
@@ -238,17 +238,15 @@ func looksSave(x *run, a any) (CommandReply, *ErrorDetail) {
 		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "Save a look of this screen's try-on (item) or one on the house (look)."}
 	case c.Item != "":
 		t := x.s.try.Load()
-		if t == nil {
+		if !t.has() {
 			return CommandReply{}, &errNoTryOn
 		}
-		t.mu.Lock()
-		it := t.item(c.Item)
-		t.mu.Unlock()
-		l, ok := t.stack.Get(c.Item)
-		if it == nil || !ok {
-			return CommandReply{}, &ErrorDetail{Code: "not_found", Text: "That look isn't in this screen's try-on any more."}
+		st := t.load()
+		i := st.find(c.Item)
+		if i < 0 {
+			return CommandReply{}, &errNoItem
 		}
-		from = l
+		from = st.items[i].layer
 	default:
 		l, ok := u.app.Stack.Get(c.Look)
 		if !ok {
@@ -474,11 +472,11 @@ func libraryUndo(x *run, _ any) (CommandReply, *ErrorDetail) {
 	var ids []string
 	for i := len(step.items) - 1; i >= 0; i-- {
 		it := step.items[i].lib
-		if err := x.guard(); err != nil {
-			return CommandReply{}, &errLateAtChange
-		}
 		if _, err := x.u.app.SetSavedLook(x.by, it.id, app.SavedLook{Preset: it.before.saved, Pinned: it.before.pinned}, true,
-			journal.SaveLook, x.by.Name()+" undid: "+lowerFirst(x.u.itemText(step.items[i]))); err != nil {
+			journal.SaveLook, x.by.Name()+" undid: "+lowerFirst(x.u.itemText(step.items[i])), x.guard); err != nil {
+			if errors.Is(err, errTooLate) {
+				return CommandReply{}, &errLateAtChange
+			}
 			return CommandReply{}, &ErrorDetail{Code: "cannot_undo", Text: "That can't be taken back (" + err.Error() + "), so nothing changed."}
 		}
 		x.u.setOriginal(it.id, it.before.orig)

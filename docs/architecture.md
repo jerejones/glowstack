@@ -1723,8 +1723,11 @@ Numbered by slice, so slices built side by side never collide.
   neither as the step left it nor as it was) is a conflict, judged by the
   value alone, never by who changed the look last (this screen changing
   another value later hides nothing); for a look the step put on, its
-  values as this screen left them, not another hand's in between:
-  `needs_confirm`, and confirmed, it is put back as it was. Anything else
+  values as this screen left them, not another hand's in between. A
+  value someone else set between two of a group's commands is contested
+  (the group's next command finds it changed), and undo asks before
+  taking it back past their value, on a look that is on or one the group
+  then took off: `needs_confirm`, and confirmed, it is put back as it was. Anything else
   another hand changed on the same look is left as they made it. A look
   someone else took off is left off. Order is not compared.
 - **F5a.13. What "never late" means.** It is the hub's own deadline at
@@ -1768,26 +1771,34 @@ Numbered by slice, so slices built side by side never collide.
 
 - **F5b.1. A try-on is the screen's own stack.** Each session has an
   ordered list of looks waiting to be put on (`tryon.go`), at most 12: new
-  looks (`t1`, `t2`, …) and changes to looks on the house (`e<id>`), on
-  a `stack.Stack` of its own that the house never sees. A change to a
-  look on the house records which values the try-on sets (undo.go's value
-  keys); everything else follows the house as others change it, by an
-  edit of the copy, so the stack keeps the pattern where it is. A look
+  looks (`t1`, `t2`, …) and changes to looks on the house (`e<id>`),
+  which the house never sees. A try-on is one immutable value
+  (`tryState`), replaced whole: a command builds the next value, each look
+  in it checked by the engine, inside the house transaction, and stages
+  it with `House.Also`, which puts it in place at the commit, after the
+  deadline is checked with the house's locks held, or not at all (review
+  1, R1 and R2). So a refused or late command leaves the try-on exactly
+  as it was, and the hub and the frames read a whole value without a lock
+  (R4). A change to a look on the house records which values the try-on
+  sets (undo.go's value keys); everything else follows the house as
+  others change it, by a re-anchored copy, so the pattern keeps its place
+  (a reader's catching up is kept only if no command replaced the value
+  meanwhile). A look
   taken off the house leaves its change `gone`: not drawn, and Put on
   refused (`gone`) until it is dropped. Lifetimes are kept beside the
   looks, not on them, so a look that would end while tried is still
-  drawn. The stack is drawn on the try-on's own clock (a
+  drawn. Its looks are drawn on the try-on's own clock (a
   `clock.Preview` following the house, which E9a's rehearsal will move),
-  set with `SetDrawnClock` before any change, so a speed change made in a
-  try-on is anchored where it is drawn (E2b's report). `tryon.start`,
+  and a speed change made in a try-on is anchored at that clock's time,
+  as `stack.SetDrawnClock` does for a stack (E2b's report). `tryon.start`,
   `add`, `change`, `drop` and `clear` never touch the house stack (its
   version is unchanged; `TestATryOnIsThisScreensOwn`); they obey the
-  deadline and `seq` like any command and have no undo. `tryon.put_on`
+  deadline (checked at their commit, since `House.Also` makes a private
+  change a change) and `seq` like any command, and have no undo. `tryon.put_on`
   is one house transaction and one undo step: each change made in place
   by look.change's rules (the owner rule included), each new look pushed
   on top in order with the seed it was tried with, and, with `only`,
-  every other look taken off; the try-on is cleared only once that has
-  committed. A reload drops the try-on looks the new config can't draw.
+  every other look taken off; the try-on is cleared in the same commit. A reload drops the try-on looks the new config can't draw.
   Nothing about a try-on is kept across a restart.
 - **F5b.2. A try-on's own frames.** A screen watching `show: "mine"`
   while it has a try-on is sent frames drawn for it alone (`tryfeed.go`):
@@ -1795,7 +1806,10 @@ Numbered by slice, so slices built side by side never collide.
   its new looks on top), without the dimmers (decision O2), with flag bit
   0. Each is drawn by a goroutine of its own, with its own engine and
   compositor, at the screens' 20 frames a second, so the house's frame
-  loop never waits for one; it is a second stream of the socket's feed,
+  loop never waits for one. Only the drawer a screen's stream belongs to
+  may publish it, checked under the lock that stops the drawer and drops
+  the stream, so a frame drawn while the try-on was cleared never comes
+  back after the house's frames took over (review 1, R3); it is a second stream of the socket's feed,
   so the socket's pacing, acks and dropping are the house's. At most 8
   are drawn at once (`maxTryFeeds`), kept in the order the screens
   asked; the ninth is told in its mine topic (`tryon.too_many`) and sent
@@ -1828,8 +1842,16 @@ Numbered by slice, so slices built side by side never collide.
   and reload, recorded in the history. So each one's inverse is that
   entry as it was, which undo puts back, asking first (`needs_confirm`)
   when someone else changed the look since. They write a file and
-  reload, so they run outside the house transaction, under the command
-  lock, with the deadline checked just before the write. With no data
+  reload, and a reload takes the stack's lock, so they are the one
+  change made outside `App.Change`: they run in the same command
+  transaction (`ui.do`, its lock, admission and record), and
+  `SetSavedLook` checks the command's deadline under the library's lock,
+  after the file is read and the new version checked, just before the
+  write (review 1, R2). A refused or late one writes nothing and records
+  nothing. `TestEveryNewCommandIsRefusedWhenLate` holds every new command
+  past its deadline at each point it can block, and
+  `TestEveryRefusalChangesNothing` runs each into each of its refusals,
+  comparing the whole session, house, library files and history. With no data
   folder they answer `no_data`.
 - **F5c.2. A look from the config files** (decision O4). The config
   files are never written. Changing such a look (save over it, rename)

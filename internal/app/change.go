@@ -26,7 +26,17 @@ type House struct {
 	zones   map[string]float64
 	changes []DimmerChange
 	by      []journal.By
+	// also are changes to state beyond the house (a screen's try-on),
+	// made at the commit with the house's (Also).
+	also []func()
 }
+
+// Also stages a change to something beyond the house that is made with
+// the house's changes or not at all: commit runs after the guard has
+// passed, with both locks still held, before anything is told. It must
+// not block (a pointer swap). Staging one makes the change a change, so
+// the guard is checked even if the house itself is left as it was.
+func (h *House) Also(commit func()) { h.also = append(h.also, commit) }
 
 // Change runs fn on the house as one change. If fn returns an error, or
 // guard (nil for none) refuses at the moment of the commit, nothing
@@ -37,13 +47,16 @@ func (a *App) Change(guard func() error, fn func(*House) error) error {
 	lv.mu.Lock()
 	h := &House{a: a, Stack: a.Stack.Begin(), master: lv.master, zones: maps.Clone(lv.zones)}
 	err := fn(h)
-	if err == nil && guard != nil && (h.Stack.Changed() || len(h.changes) > 0) {
+	if err == nil && guard != nil && (h.Stack.Changed() || len(h.changes) > 0 || len(h.also) > 0) {
 		err = guard()
 	}
 	if err != nil {
 		h.Stack.Abort()
 		lv.mu.Unlock()
 		return err
+	}
+	for _, commit := range h.also {
+		commit()
 	}
 	notify, err := h.Stack.Commit(nil)
 	if err != nil {

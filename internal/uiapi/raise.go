@@ -167,7 +167,8 @@ func dimmerRaise(x *run, a any) (CommandReply, *ErrorDetail) {
 		if x.s == nil {
 			return CommandReply{}, &ErrorDetail{Code: "needs_session", Text: "A try-on is one screen's own, so raising the dimmers for it needs that screen's session."}
 		}
-		pix, edits, name, ok := x.u.tryOnLights(x.s, x.h.Stack.List())
+		t := x.s.try.Load()
+		pix, edits, name, ok := x.u.tryOnLights(x.u.synced(t, t.load(), x.h.Stack.List()))
 		if !ok {
 			return CommandReply{}, &errNoTryOn
 		}

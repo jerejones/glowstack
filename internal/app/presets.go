@@ -235,8 +235,11 @@ func (a *App) SavedLookOf(id string) (SavedLook, error) {
 // freeze, the looks on the house and in previews that show id keep
 // showing it as it was (App.FreezePreset), so the change never alters the
 // lights; without, they follow it (a new name). Nothing is written when
-// the new version doesn't check out.
-func (a *App) SetSavedLook(by journal.By, id string, s SavedLook, freeze bool, what journal.What, text string) (*ReloadResult, error) {
+// the new version doesn't check out, or when guard (nil for none) refuses:
+// it is checked with the library's lock held, after the file is read and
+// the new version checked, just before the write, so a change that
+// waited too long for any of that is not made.
+func (a *App) SetSavedLook(by journal.By, id string, s SavedLook, freeze bool, what journal.What, text string, guard func() error) (*ReloadResult, error) {
 	if !presetID.MatchString(id) {
 		return nil, fmt.Errorf("%w: id %q: use letters, digits, '.', '_' and '-'", ErrBadPreset, id)
 	}
@@ -274,6 +277,11 @@ func (a *App) SetSavedLook(by journal.By, id string, s SavedLook, freeze bool, w
 	var keep []string
 	if freeze {
 		keep = []string{id}
+	}
+	if guard != nil {
+		if err := guard(); err != nil {
+			return nil, err
+		}
 	}
 	res, err := a.writeSaved(by, f, old, keep...)
 	if err == nil {
