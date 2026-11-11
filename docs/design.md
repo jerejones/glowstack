@@ -1270,7 +1270,10 @@ layer:
   in the data folder and reads "Changed here", has no delete, and can be
   restored to the original, and the app notices when the original in the
   file changed since. None of these changes the lights: a look on the
-  house keeps showing what it showed until it is put on again.
+  house owns the look it was put on with, kept beside it, and keeps
+  showing that until it is put on again, across restarts too. A look
+  edited in the config files while Glowstack is stopped applies to looks
+  put on after the next start, not to what was playing.
 
 - **Where a look is.** A layer's place is one area, or a set: the union
   of `targets` less the union of `except`. One area with nothing taken
