@@ -21,6 +21,9 @@
 // then last until the page is reloaded.
 
 import { useSyncExternalStore } from 'react';
+import { apiURL, pageAPIBase } from '../api/base.ts';
+import { store } from '../api/store.ts';
+import { DEVICE_KEY } from './deviceStore.ts';
 
 export interface DeviceSettings {
   tools: boolean;
@@ -30,7 +33,7 @@ export interface DeviceSettings {
 
 export const DEFAULTS: DeviceSettings = { tools: true, name: '', tryFirst: false };
 
-const KEY = 'glowstack.device';
+const KEY = DEVICE_KEY;
 
 /** The longest name the server keeps for a screen. */
 export const MAX_NAME = 40;
@@ -118,16 +121,33 @@ export function applyAddress(search: string): void {
   if (t !== undefined && t !== current.tools) setDevice({ tools: t });
 }
 
-let renamer: ((name: string) => Promise<boolean>) | null = null;
-
-/** provideRename hands the connection's rename to This phone (main.tsx, once). */
-export function provideRename(fn: (name: string) => Promise<boolean>): void {
-  renamer = fn;
-}
-
-/** renameScreen keeps the name and tells the server; it resolves to whether the server took it now. */
-export function renameScreen(name: string): Promise<boolean> {
+/**
+ * renameScreen keeps the name and tells the server, for this screen's
+ * session (POST sessions with rename: the server gives the session the
+ * name, or with "" calls it by its kind and a number again). Later
+ * sessions carry it from storage (main.tsx). It resolves to whether the
+ * server took it now.
+ */
+export async function renameScreen(name: string): Promise<boolean> {
   const n = name.trim().slice(0, MAX_NAME);
   setDevice({ name: n });
-  return renamer ? renamer(n) : Promise.resolve(false);
+  const session = store.getSnapshot().session;
+  if (!session) return false;
+  try {
+    const res = await fetch(apiURL(pageAPIBase(document), 'sessions'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ device: document.documentElement.dataset['shell'] ?? 'phone', name: n, resume: session, rename: true }),
+    });
+    if (!res.ok) return false;
+    const reply = (await res.json()) as { session?: string; resumed?: boolean };
+    return reply.resumed === true && reply.session === session;
+  } catch {
+    return false;
+  }
+}
+
+/** tabsFor lists the tabs a phone shows: the Workshop's only with the owner's tools on (slice W1 adds that tab and calls this). */
+export function tabsFor<T extends { id: string }>(tabs: readonly T[], tools: boolean): T[] {
+  return tabs.filter((t) => t.id !== 'workshop' || tools);
 }

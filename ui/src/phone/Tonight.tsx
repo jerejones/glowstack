@@ -38,7 +38,7 @@ import { IconButton } from '../kit/IconButton.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import type { ThumbOf } from '../api/thumbs.ts';
 import { pathTo } from '../app/routes.ts';
-import { useDevice } from '../app/device.ts';
+import { storedTryFirst } from '../app/deviceStore.ts';
 import { clock, WORDS } from '../words.ts';
 import { useSite } from './useSite.ts';
 import { cardForm, favoritesRow, fold, onTheHouse, percent, timeLeft } from './tonight.ts';
@@ -272,7 +272,8 @@ export function LookCard({ look, of, place, now, stale, acts, leaving }: { look:
  * to try changes on screen first (This phone), a try-on of the look.
  */
 function ToAdjust({ look }: { look: HouseLook }) {
-  const first = useDevice().tryFirst;
+  // Read as the arrow is drawn: This phone is another screen, and Tonight is drawn anew on coming back.
+  const first = storedTryFirst();
   if (useContext(InCard)) {
     return (
       <Link to={pathTo('look', { look: look.id })} className={cx(styles.toAdjust)} aria-label={WORDS.openInGlowstack(look.name)} {...outward}>

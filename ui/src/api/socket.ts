@@ -89,9 +89,9 @@ export interface ConnectOptions {
   /** The API's root URL (apiBase). */
   base: string;
   store: Store;
-  /** The kind of screen, and the name its person gave it. */
+  /** The kind of screen, and the name its person gave it (read again for each session asked for). */
   device: string;
-  name: string;
+  name: string | (() => string);
   /** sessionStorage, or null where there is none. */
   storage: Pick<Storage, 'getItem' | 'setItem'> | null;
   onFrame?: (frame: Frame) => void;
@@ -134,12 +134,6 @@ export interface Connection {
    * null unless the gate is open, checked now: then nothing may be sent.
    */
   stamp(): Freshness | null;
-  /**
-   * rename gives this screen a name other screens see ("Changed on …"), or
-   * none ("" : called by its kind and a number again). Later sessions this
-   * tab asks for carry it. It resolves to whether the server took it now.
-   */
-  rename(name: string): Promise<boolean>;
   /** close ends the connection for good. */
   close(): void;
 }
@@ -309,7 +303,7 @@ export function connect(o: ConnectOptions): Connection {
       const res = await doFetch(apiURL(o.base, 'sessions'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ device: o.device, name: o.name, ...(saved ? { resume: saved.session } : {}) }),
+        body: JSON.stringify({ device: o.device, name: typeof o.name === 'function' ? o.name() : o.name, ...(saved ? { resume: saved.session } : {}) }),
         signal: mine.signal,
       });
       if (!res.ok) throw new Error(`sessions answered ${res.status}`);
@@ -477,23 +471,6 @@ export function connect(o: ConnectOptions): Connection {
       nudge();
     },
     nudge,
-    async rename(name) {
-      o.name = name;
-      if (!saved || closed) return false;
-      try {
-        const res = await doFetch(apiURL(o.base, 'sessions'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ device: o.device, name, resume: saved.session, rename: true }),
-          signal: new AbortController().signal,
-        });
-        if (!res.ok) return false;
-        const reply = (await res.json()) as SessionReply;
-        return reply.resumed && reply.session === saved?.session;
-      } catch {
-        return false;
-      }
-    },
     close() {
       closed = true;
       asking?.abort();

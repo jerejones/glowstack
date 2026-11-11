@@ -62,14 +62,7 @@ export function clockValue(l: LifetimeSet | null | undefined): string {
   return `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
 }
 
-/** tryOnName names a try-on in a line: "Aurora", "Aurora and Tide", "Aurora and 2 more". */
-export function tryOnName(looks: readonly { name: string }[] | null | undefined): string {
-  const l = looks ?? [];
-  if (l.length === 0) return '';
-  if (l.length === 1) return l[0]?.name ?? '';
-  if (l.length === 2) return `${l[0]?.name} and ${l[1]?.name}`;
-  return `${l[0]?.name} and ${l.length - 1} more`;
-}
+export { tryOnName } from './tryName.ts';
 
 /** timeWords is the time token's words: "10 minutes", "until I take it off", "until 11:30 pm". */
 export function timeWords(l: LifetimeSet | null | undefined, clock: (ms: number) => string): string {

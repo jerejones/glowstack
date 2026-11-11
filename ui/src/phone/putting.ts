@@ -35,7 +35,7 @@ import { store } from '../api/store.ts';
 import type { TryOn } from '../api/types.gen.ts';
 import { navigate } from '../app/router.ts';
 import { WORDS } from '../words.ts';
-import { tryOnName } from './tryon.ts';
+import { tryOnName } from './tryName.ts';
 
 export type Putting =
   | { kind: 'idle' }
