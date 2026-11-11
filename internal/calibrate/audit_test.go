@@ -6,6 +6,7 @@ package calibrate
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -355,6 +356,11 @@ type auditCall struct {
 // with a reload waiting is compared with a twin that only caught up.
 // End is the old API's own and is never refused or late: it runs on time
 // only, and must leave nothing lit.
+//
+// Under the race detector it runs the reduced matrix (see matrix): every
+// call once, in one state (call i in state i mod 22), all three ways, and
+// every state with at least two calls; it leaves out the other 21 states
+// for each call. The full 22 × 47 × 3 runs without the race detector.
 func TestTheWholeSessionAroundEveryCall(t *testing.T) {
 	sw := Target{Kind: KindAnchor, Run: "shed-eave", Node: "shed-sw"}
 	end := Target{Kind: KindEnd, Run: "shed-eave", End: EndLast}
@@ -565,10 +571,12 @@ func TestTheWholeSessionAroundEveryCall(t *testing.T) {
 		return b.String()
 	}
 	var runs atomic.Int64
+	run := matrix(slices.Sorted(maps.Keys(states)), len(calls))
 	for name, st := range states {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel() // each state's fixtures are its own
-			for _, c := range calls {
+			for _, ci := range run[name] {
+				c := calls[ci]
 				for _, md := range []mode{onTime, lateFirst, lateSecond} {
 					f := build(t, st)
 					before, savedFile, savedStack := f.whole(), file(f), stack(f)
@@ -637,6 +645,27 @@ func TestTheWholeSessionAroundEveryCall(t *testing.T) {
 		}
 	}
 	t.Cleanup(func() { t.Logf("%d states × %d calls × 3 ways = %d calls", len(states), len(calls), runs.Load()) })
+}
+
+// matrix is the (state, call) pairs a call × state matrix runs, by the
+// states' names in order and the calls' indices. Without the race
+// detector, every call in every state. Under it, a reduced matrix that
+// still makes every call once and puts every state to use at least once
+// (with at least as many calls as states): call i runs only in state
+// i mod (number of states). What it leaves out is every other pairing of
+// a call with a state; the full matrix runs in every check without the
+// race detector, which is where it finds what it finds, and the race
+// detector still sees every call and every state's code.
+func matrix(states []string, calls int) map[string][]int {
+	out := map[string][]int{}
+	for si, name := range states {
+		for ci := range calls {
+			if !underRace || ci%len(states) == si {
+				out[name] = append(out[name], ci)
+			}
+		}
+	}
+	return out
 }
 
 // diff is the lines of b that differ from a.

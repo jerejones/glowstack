@@ -8,9 +8,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -34,6 +36,9 @@ var errLate = errors.New("late")
 // A refused or late call changes nothing: every call, made too late (its
 // deadline check refuses), and every call into each of its own refusals,
 // leaves the session, the lights and the file exactly as they were.
+//
+// Under the race detector, the reduced matrix (see matrix): every call in
+// one of the seven situations, every situation with at least three calls.
 func TestARefusedOrLateCallChangesNothing(t *testing.T) {
 	type call struct {
 		name string
@@ -97,13 +102,15 @@ func TestARefusedOrLateCallChangesNothing(t *testing.T) {
 		},
 		"idle, nothing": func(f *fixture, op Op) {},
 	}
+	run := matrix(slices.Sorted(maps.Keys(setups)), len(every))
 	for name, setup := range setups {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t, exampleDir+"/data", nil)
 			f.m.SetClock(f.clock.Now)
 			setup(f, f.m.As(screenA))
 			late := f.m.As(Call{By: screenB.By, Check: func() error { return errLate }})
-			for _, c := range every {
+			for _, ci := range run[name] {
+				c := every[ci]
 				before, whole := f.snapshot(), f.dump()
 				if _, err := c.do(late); err == nil {
 					// Some calls have nothing to do here and say so without
@@ -426,6 +433,10 @@ func (f *fixture) publicState() string {
 // "keep going", renews by itself); and with the clock run on, the session
 // is still lighting a moment before the time the last change set and idle
 // at it.
+//
+// Under the race detector, the reduced matrix (see matrix): every call in
+// one of the nine states, both ways, every state with at least three
+// calls; the clock and reload transitions run in full.
 func TestOnlyAChangeOfStateRenewsTheLease(t *testing.T) {
 	type call struct {
 		name string
@@ -509,8 +520,10 @@ func TestOnlyAChangeOfStateRenewsTheLease(t *testing.T) {
 			f.ok(op.Stop())
 		},
 	}
+	run := matrix(slices.Sorted(maps.Keys(states)), len(calls))
 	for name, setup := range states {
-		for _, c := range calls {
+		for _, ci := range run[name] {
+			c := calls[ci]
 			for _, late := range []bool{false, true} {
 				f := newFixture(t, exampleDir+"/data", nil)
 				f.m.SetClock(f.clock.Now)
