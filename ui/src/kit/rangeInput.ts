@@ -36,9 +36,12 @@
 // under it on press and drags at once.
 //
 // onChange is called on every movement of a drag; onChangeEnd once, when
-// it ends, with the last value. Neither is called while the slider is
-// disabled (F6.1's gate included), checked at the moment of the call: a
-// drag under way when the link is lost reports nothing more.
+// it ends, with the last value. A gesture belongs to an enabled slider
+// (F6 review 3, M6): one that starts while the slider is disabled (F6.1's
+// gate included) is refused, and one under way when the slider becomes
+// disabled is cancelled there, with its pending value dropped. Nothing it
+// does afterwards reports, even once the link is back: a fresh press is
+// needed. report() also checks each call as it is made.
 
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { valueAt } from './range.ts';
@@ -49,13 +52,15 @@ export interface RangeInputOptions {
   step: number;
   /** Whether the slider may report now (useGated's report). */
   report: <A extends unknown[]>(fn: ((...a: A) => void) | undefined) => (...a: A) => void;
+  /** Disabled now: no gesture starts, and one under way is cancelled. */
+  disabled: boolean;
   onChange?: ((value: number) => void) | undefined;
   onChangeEnd?: ((value: number) => void) | undefined;
 }
 
 type Touch = { id: number; decided: 'no' | 'pending' | 'slider' };
 
-export function useRangeInput({ min, max, step, report, onChange, onChangeEnd }: RangeInputOptions) {
+export function useRangeInput({ min, max, step, report, disabled, onChange, onChangeEnd }: RangeInputOptions) {
   const inputRef = useRef<HTMLInputElement>(null);
   const gripRef = useRef<HTMLSpanElement>(null);
   const opts = useRef({ min, max, step, change: report(onChange), end: report(onChangeEnd) });
@@ -63,6 +68,19 @@ export function useRangeInput({ min, max, step, report, onChange, onChangeEnd }:
   const touch = useRef<Touch | null>(null);
   const last = useRef<number | null>(null);
   const [dragging, setDragging] = useState(false);
+  // The pointer whose gesture this slider owns now: null when there is none, or it was cancelled.
+  const owner = useRef<number | null>(null);
+  const off = useRef(disabled);
+  off.current = disabled;
+
+  // Disabled while a gesture is under way: the gesture is over, and it reports nothing more.
+  useEffect(() => {
+    if (!disabled) return;
+    owner.current = null;
+    touch.current = null;
+    last.current = null;
+    setDragging(false);
+  }, [disabled]);
 
   // A key's step ends with the native change event.
   useEffect(() => {
@@ -94,6 +112,7 @@ export function useRangeInput({ min, max, step, report, onChange, onChangeEnd }:
     return valueAt(x, { left: r.left, width: r.width, pad: parseFloat(cs.paddingLeft) || 0, thumb: parseFloat(cs.getPropertyValue('--k')) || 0 }, min, max, step);
   };
   const move = (x: number) => {
+    if (off.current) return;
     const v = at(x);
     if (v === null || v === last.current) return;
     last.current = v;
@@ -101,14 +120,16 @@ export function useRangeInput({ min, max, step, report, onChange, onChangeEnd }:
   };
   const end = () => {
     setDragging(false);
-    if (last.current !== null) opts.current.end(last.current);
+    owner.current = null;
+    if (last.current !== null && !off.current) opts.current.end(last.current);
     last.current = null;
   };
 
   const gripProps = {
     ref: gripRef,
     onPointerDown: (e: PointerEvent<HTMLElement>) => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || off.current) return; // a press on a disabled slider is no gesture at all
+      owner.current = e.pointerId;
       if (e.pointerType === 'mouse') {
         inputRef.current?.focus({ preventScroll: true });
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -122,6 +143,7 @@ export function useRangeInput({ min, max, step, report, onChange, onChangeEnd }:
       touch.current = { id: e.pointerId, decided: 'no' };
     },
     onPointerMove: (e: PointerEvent<HTMLElement>) => {
+      if (owner.current !== e.pointerId) return; // not this slider's gesture, or one that was cancelled
       if (e.pointerType === 'mouse') {
         if (dragging) move(e.clientX);
         return;
@@ -138,6 +160,10 @@ export function useRangeInput({ min, max, step, report, onChange, onChangeEnd }:
       move(e.clientX);
     },
     onPointerUp: (e: PointerEvent<HTMLElement>) => {
+      if (owner.current !== e.pointerId) {
+        touch.current = null;
+        return; // a gesture refused or cancelled: its lift reports nothing
+      }
       if (e.pointerType === 'mouse') {
         if (dragging) end();
         return;
@@ -155,6 +181,7 @@ export function useRangeInput({ min, max, step, report, onChange, onChangeEnd }:
     onPointerCancel: (e: PointerEvent<HTMLElement>) => {
       const t = touch.current;
       touch.current = null;
+      if (owner.current !== e.pointerId) return;
       if (e.pointerType === 'mouse' || t?.decided === 'slider') {
         if (dragging || t) end();
         return;

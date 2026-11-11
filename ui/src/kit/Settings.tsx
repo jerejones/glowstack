@@ -185,8 +185,10 @@ function usePressRepeat(step: () => void, disabled: boolean) {
  * Cancel and Escape still leave. The parent also passes onApply through its
  * own report(), so nothing reaches the screen while it is disabled, and a
  * refused number is not kept to be applied when the link is back.
+ * `lineElsewhere`: its parent already draws that reason (Length), so the
+ * editor draws no second line; Apply is described by the parent's.
  */
-export function NumberEditor({ label, initial, decimal, read, onApply, onCancel, disabled = null, autoFocus = true }: { label: string; initial: string; decimal: boolean; disabled?: string | null; autoFocus?: boolean; read: (typed: string) => { value: number } | { error: string }; onApply: (value: number) => void; onCancel: () => void }) {
+export function NumberEditor({ label, initial, decimal, read, onApply, onCancel, disabled = null, lineElsewhere = false, autoFocus = true }: { label: string; initial: string; decimal: boolean; disabled?: string | null; lineElsewhere?: boolean; autoFocus?: boolean; read: (typed: string) => { value: number } | { error: string }; onApply: (value: number) => void; onCancel: () => void }) {
   const [typed, setTyped] = useState(initial);
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -198,7 +200,7 @@ export function NumberEditor({ label, initial, decimal, read, onApply, onCancel,
   const error = 'error' in got ? got.error : null;
   // One line says what is wrong with the number, or why it cannot be applied now; it describes the field and Apply.
   return (
-    <Reasoned reason={disabled} error={disabled ? null : error} block>
+    <Reasoned reason={lineElsewhere ? null : disabled} error={disabled ? null : error} block>
       {() => (
     <form
       className={cx(styles.typing)}
@@ -344,6 +346,7 @@ export function Length({ label, meters, min, max, perMeter, unit, onUnit, onChan
               initial={asNumber(unit)}
               decimal={unit !== 'lights'}
               disabled={why}
+              lineElsewhere
               read={(t) => {
                 const m = parse(t, unit, perMeter);
                 if (m === null) return { error: `Type a length in ${UNIT_WORD[unit]}` };

@@ -58,7 +58,7 @@ export interface SliderProps extends RangeProps {
 export function Slider({ label, valueText, spoken, value, min = 0, max = 100, step = 1, signed = false, ends, aside, onChange, onChangeEnd, demo, ...gate }: SliderProps) {
   const { isDisabled, reason, report } = useGated(gate);
   const id = useId();
-  const { inputRef, gripProps, dragging } = useRangeInput({ min, max, step, report, onChange, onChangeEnd });
+  const { inputRef, gripProps, dragging } = useRangeInput({ min, max, step, report, disabled: isDisabled, onChange, onChangeEnd });
   const fill = filled(value, min, max, signed);
   return (
     <Reasoned reason={reason} disabled={isDisabled} block>
