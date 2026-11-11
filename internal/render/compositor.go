@@ -95,6 +95,46 @@ func (c *Compositor) Top(top []int32, ids []string) []string {
 	return ids
 }
 
+// Sole reports which layer alone set each pixel in the last Render: the
+// topmost layer that showed there, when it also covered the pixel (opaque,
+// at full opacity and fade), so nothing under it mixed in. Such a pixel is
+// that layer's color, its brightness included, times Gain. It writes into
+// sole (len n) each pixel's index into the returned layers, or -1 where no
+// layer alone set it (nothing showed, or layers mixed), and returns the
+// layers that drew anything, top first. Call it from the goroutine that
+// renders, between Renders; the layers are the frame loop's, so read what
+// is needed at once.
+func (c *Compositor) Sole(sole []int32) []*Layer {
+	sole = sole[:min(len(sole), c.n)]
+	for p := range sole {
+		sole[p] = -1
+	}
+	layers := make([]*Layer, len(c.evals))
+	for i := range c.evals {
+		e := &c.evals[i]
+		layers[i] = e.layer
+		for j, p := range e.pix {
+			if int(p) < len(sole) && c.top[p] == int32(i) && covers(e.layer.Common.Blend, e.col[j].A, e.op) {
+				sole[p] = int32(i)
+			}
+		}
+	}
+	return layers
+}
+
+// Gains writes into dst (len n) each pixel's gain in the last Render:
+// Master times the zone gain, what every layer's color there was
+// multiplied by.
+func (c *Compositor) Gains(dst []float32) {
+	for p := range dst[:min(len(dst), c.n)] {
+		k := c.Master
+		if c.Gain != nil {
+			k *= c.Gain[p]
+		}
+		dst[p] = k
+	}
+}
+
 // Render draws layers (top first) at frame f into buf.
 func (c *Compositor) Render(f clock.Frame, layers []*Layer, buf *Buffer) {
 	clear(c.covered)
