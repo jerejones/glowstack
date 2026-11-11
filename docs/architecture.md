@@ -2853,6 +2853,70 @@ Numbered by slice, so slices built side by side never collide.
   screens moved to `app/Pages.tsx`, loaded after the first paint; a
   setting screen's design word (`kit/labels.ts`) comes with the screen,
   and the route table names it plainly.
+- **P9a.1. Manage looks** (`/looks/manage`, `phone/ManageLooks.tsx`,
+  `phone/manage.ts`) opens from "Manage" at the right of Looks' header.
+  One row per look: the looks on the house first in Tonight's order (a
+  look's topmost layer decides), then the rest from A to Z; a search
+  keeps that order. A tap anywhere on a row opens it and closes the one
+  open. A saved look has Rename, Duplicate, Edit in a try-on and Delete;
+  a config look has no Delete and says why; changed here (`shadows`) it
+  is tagged "Changed here" and has Restore original. Delete and Restore
+  original ask first; each says what stays on the house (decision 17:
+  the library never changes the lights). Every command names the look
+  by id and carries its whole meaning (decision 19, item 4). Undo sits
+  at the screen's foot. The star is "Favorite, on/off: {name}".
+- **P9a.2. Saving a try-on's look.** Each sentence of a try-on has a
+  menu: "Save as a look" (`looks.save {item, name}`), and for a look from
+  the library "Save the changes to {name}" (`looks.save {item, replace}`).
+  "Edit in a try-on" on Manage looks starts the try-on of that look (or,
+  with one open, puts it in the first sentence, as Looks does).
+- **P9b.1. Several looks in one try-on.** Each item of `mine.tryon` is a
+  sentence block, numbered from two up, with an X (`tryon.drop`). "Try
+  another look with it" opens Looks with `?add=1`; the look tapped is
+  `tryon.add`. Looks with `?swap={item}` replaces that sentence's look.
+  The list of places and the time sheet take `?item=` (the first without
+  it). From three sentences the house stays pinned at the top while they
+  scroll under it. Put on names the try-on's version (decision 19) and
+  puts every sentence on as one step. The edits of `phone/edits.ts` are
+  keyed by part and item (`partOf`).
+- **P9b.2. Until a time.** The time sheet's fourth row is a time of day:
+  a native time field and "Until then", sending `lifetime.until` at the
+  next moment the clock reads it (today, or tomorrow once it has passed).
+- **P10a.1. Practice mode** (`app/PracticeBar.tsx`): the cool bar,
+  "Practice mode: the real lights are not connected", at the top of the
+  phone's column on every route and under the card's first line; the
+  warm context line reads "Practice mode · changes show on this screen
+  only". The sweep and the end-to-end tests run Glowstack with no output,
+  so every route is swept in practice mode, with and without reduced
+  motion (`ui/e2e/finished.test.mjs` checks the bar on every phone route).
+- **P10a.2. Every topic from the first socket.** The client sends a
+  `watch` for every topic (no frames) as it starts, so a screen that
+  draws no house (the dashboard card, Manage looks opened by a link)
+  still gets `mine` and `power`; a picture of the house adds frames.
+- **P10b.1. The dashboard card** (`/card`, `phone/DashCard.tsx`): Tonight's
+  cards and lines (`InCard` in `phone/Tonight.tsx` turns their arrows
+  into ↗ links that open Glowstack in a window of its own, and the card
+  menu into Take off and Open in Glowstack), Undo, Open, the Dimmers pill
+  and the favorites, each ↗. No house and no three.js. Reconnecting, it
+  says so on its own line; its strips and Undo are off and Open stays.
+- **P10b.2. This phone** (`/device`, `phone/ThisPhone.tsx`,
+  `app/device.ts`, `app/deviceStore.ts`): owner tools (on for a new
+  phone; `?tools=off` or `on` on any address is kept), this screen's name
+  (POST sessions with `rename`: an empty name is the kind and a number
+  again; every later session carries it), and "Try changes on screen
+  first" (a card's arrow on Tonight then starts a try-on of the look as an
+  edit). It is reached from the round button at the right of Tonight's
+  header. The Workshop's tab arrives with W1, which shows it only with
+  owner tools on.
+- **P10b.3. The ten jobs, by role and name** (`ui/e2e/jobs.test.mjs`):
+  E1 to E10 on a phone against the fakes, from a lit house and from a
+  dark one, each step found as a screen reader finds it.
+- **P10.1. The first load** is 199.6 kB: the practice bar is drawn
+  without the kit's notice; the try-on's bar loads after the first paint
+  and takes the app's Link from the shell (imported in a lazy module,
+  Link was split out of the first load with more beside it); This
+  phone's settings are read in the first load through
+  `app/deviceStore.ts` alone.
 
 ### Output-relative indices
 
