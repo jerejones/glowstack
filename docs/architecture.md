@@ -1319,6 +1319,65 @@ Numbered by slice, so slices built side by side never collide.
   No state or data-fetching library; `crypto.getRandomValues` for ids,
   since `randomUUID` needs a secure page.
 
+- **F5a.11. A command is one transaction** (after review 1; it replaces
+  the parts of F5a.1, F5a.2, F5a.4 and F5a.5 that say otherwise). One
+  place, `ui.do` in `commands.go`, runs every command, `undo` included,
+  in this order, holding the UI's one command lock (`ui.commands`) from
+  the first step to the last:
+
+  1. **Admit.** The session's gate (`admit`: an id already remembered
+     answers with its first reply; a gone socket or a late stamp is
+     `stale`), or, with no session, the arrival deadline (F5a.3).
+  2. **Change, as one.** The command reads and changes the house inside
+     one house transaction (`App.Change`): the dimmers' lock and the
+     stack's lock are held together, the command works on a staged copy
+     of both, and every read it makes (what a look is now, which dimmers
+     are at 0%, whether someone else changed what an undo would take
+     back) is of the house as it is at the write. Sequence order
+     (`seq`) is checked here, against what this session last applied to
+     each value.
+  3. **Commit, or nothing.** With both locks still held, the deadline is
+     checked once more, at the moment of the write; then the staged
+     stack and dimmers replace the live ones together. If the deadline
+     has passed, or the command refuses, nothing changes: not a dimmer,
+     not a look. Another hand (the API, a WLED device, a timer) writes
+     either before the transaction or after it, never inside it.
+  4. **Record.** The hub publishes; then, still under the command lock,
+     the session records the command's id with its reply, the seq of
+     each value it set, and its inverses in its undo, all from the same
+     result. Listeners (the history, the hub, the WLED devices) are told
+     after the locks are let go.
+  5. **Answer.** The reply is written after the lock is let go; it is
+     exactly what was recorded.
+
+  So a command is either all done and recorded, or not done and not
+  recorded: an id cannot run twice (a duplicate waits for the lock and
+  finds the reply), a value set out of order cannot land after a newer
+  one, and undo never sees a step half-changed. `undo` changes back
+  what it can all at once; a part it cannot take back (a place a reload
+  removed) is left out and named in its reply ("…; Porch north could not
+  be put back: …"), never reported as "nothing changed". The ids and
+  replies are behind one small interface (`commandMemory`), so where
+  they are kept can change without touching the transaction.
+- **F5a.12. Undo takes back this screen's own values.** A step records,
+  for each look, the values this screen set (each setting, the place,
+  the lifetime, the owner) as they were before the step and as the step
+  left them, and for a look it put on or took off, the whole look. Undo
+  puts back only those values. A value someone else changed since (it is
+  neither as the step left it nor as it was) is a conflict:
+  `needs_confirm`, and confirmed, it is put back as it was. Anything else
+  another hand changed on the same look is left as they made it. A look
+  someone else took off is left off. Order is not compared.
+- **F5a.13. What "never late" means.** It is the hub's own deadline at
+  the moment the change is made to the stack or the dimmers (decision 8
+  in the build's records, items 5 and 6): a command changes the house
+  only if, on the hub's monotonic clock at that moment, it is no more
+  than 4 s since the pong its stamp names. It is not a promise about when
+  a frame reaches a controller: the frame loop draws the changed stack on
+  its next frame, and the output stage has no command deadlines. A
+  command with no session has only a deadline from its arrival (F5a.3),
+  as the plan allows.
+
 ### Output-relative indices
 
 62. **Nothing on disk is a controller index.** Outputs are numbered as in
