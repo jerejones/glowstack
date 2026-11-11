@@ -42,6 +42,8 @@
   --pitch: 9px;
   --hgt: 64px;
   position: relative;
+  width: 100%;
+  min-width: min(300px, 100%);
   margin-block: var(--space-12);
   touch-action: pan-y;
   -webkit-user-select: none;

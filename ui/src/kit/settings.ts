@@ -19,7 +19,7 @@
 // "Spill tail") and its doc line says what it does.
 
 import type { Setting } from '../api/types.gen.ts';
-import { readAngle, readDensity, readDuration, readFraction, readLength, readNumber, readRate, readSpeed, type LengthValue } from './quantity.ts';
+import { readAngle, readDensity, readDuration, readFraction, readLength, readNumber, readRate, readSpeed, round, type LengthValue } from './quantity.ts';
 
 /** The control a row draws. */
 export type Kind =
@@ -332,4 +332,105 @@ export function read(row: Row, values: Readonly<Record<string, unknown>>, schema
       return Array.isArray(raw) ? { kind: 'list', value: raw } : { kind: 'unreadable', raw };
   }
   return { kind: 'unreadable', raw };
+}
+
+/** A slider's range and its words: the setting's own limits where it has them, else ones that fit the kind and the value. */
+export interface Scale {
+  min: number;
+  max: number;
+  step: number;
+  /** The value as shown ("2 seconds", "6 per meter, each second"). */
+  words: (v: number) => string;
+  /** As a person would say it, where the shown words do not. */
+  spoken?: (v: number) => string;
+}
+
+const nice = (n: number) => {
+  const p = 10 ** Math.floor(Math.log10(n));
+  for (const k of [1, 2, 5, 10]) if (k * p >= n) return k * p;
+  return 10 * p;
+};
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** seconds says a duration: "250 ms", "2 seconds", "1 min 30 s". */
+export function seconds(s: number): string {
+  if (s <= 0) return '0 seconds';
+  if (s < 1) return `${Math.round(s * 1000)} ms`;
+  if (s < 60) return plural(round(s, 1), 'second', 'seconds');
+  const m = Math.floor(s / 60);
+  const r = Math.round(s - m * 60);
+  return r ? `${m} min ${r} s` : plural(m, 'minute', 'minutes');
+}
+
+/** perSecond says a rate: "2 each second", "1 every 4 seconds". */
+export function perSecond(r: number): string {
+  if (r <= 0) return 'None';
+  if (r >= 1) return `${round(r, 1)} each second`;
+  return `1 every ${seconds(1 / r)}`;
+}
+
+/** Each slider's least and most where the setting gives none: by its name, else by its kind. */
+const RANGES: Readonly<Record<string, readonly [number, number]>> = {
+  fade_in: [0, 30],
+  fade_out: [0, 30],
+  lifetime: [0, 2],
+  decay: [0, 5],
+  period: [0.5, 30],
+  life: [0.2, 10],
+  evolve: [0, 2],
+  density: [0, 30],
+  at: [0, 600],
+  for: [0, 600],
+  length: [1, 1800],
+};
+
+/** scale gives a slider row its range and words, from the setting and its value now. */
+export function scale(row: Row, value: number): Scale {
+  const s = row.setting;
+  const last = row.key.slice(row.key.lastIndexOf('.') + 1);
+  const fixed = RANGES[last];
+  const fit = (lo: number, least: number) => ({ min: s.min ?? fixed?.[0] ?? lo, max: s.max ?? fixed?.[1] ?? nice(Math.max(least, Math.abs(value) * 2)) });
+  switch (row.measure) {
+    case 'duration': {
+      const r = fit(0, 10);
+      return { ...r, step: r.max <= 2 ? 0.01 : r.max <= 30 ? 0.1 : 1, words: seconds };
+    }
+    case 'rate': {
+      const r = fit(0, 4);
+      return { ...r, step: r.max <= 5 ? 0.05 : 0.5, words: last === 'rate' && row.label === 'Bursts' ? perSecond : (v) => `${round(v, 2)} each second` };
+    }
+    case 'density': {
+      const r = fit(0, 20);
+      return { ...r, step: 0.1, words: (v) => `${round(v, 1)} per meter, each second` };
+    }
+    case 'fraction': {
+      const min = Math.max(0, (s.min ?? 0) * 100);
+      const max = Math.min(100, (s.max ?? 1) * 100);
+      return { min, max, step: 1, words: (v) => `${Math.round(v)}%`, spoken: (v) => `${Math.round(v)} percent` };
+    }
+    case 'int': {
+      const r = fit(0, 10);
+      return { ...r, step: 1, words: (v) => String(Math.round(v)) };
+    }
+    default: {
+      const signed = value < 0 || (s.min !== undefined && s.min < 0);
+      const r = fit(signed ? -nice(Math.max(1, Math.abs(value) * 2)) : 0, 4);
+      return { ...r, step: r.max - r.min <= 4 ? 0.01 : 0.1, words: (v) => String(round(v, 2)) };
+    }
+  }
+}
+
+/** speedScale is a speed slider's range: either way, at least 1 m/s and twice the speed now; a firework's more. */
+export function speedScale(value: number): { max: number; step: number } {
+  const max = nice(Math.max(1, Math.abs(value) * 2));
+  return { max, step: max <= 2 ? 0.01 : max <= 20 ? 0.1 : 1 };
+}
+
+/** lengthScale is a length slider's range in meters. */
+export function lengthScale(row: Row, meters: number): { min: number; max: number } {
+  const last = row.key.slice(row.key.lastIndexOf('.') + 1);
+  const fixed: Record<string, [number, number]> = { tail: [0, 10], width: [0.05, 5], spacing: [0.1, 20], span: [0.1, 30], scale: [0.1, 20], offset: [0, 20], scatter: [0, 10] };
+  const [min, max] = fixed[last] ?? [0, 10];
+  return { min, max: Math.max(max, nice(meters * 1.5)) };
 }

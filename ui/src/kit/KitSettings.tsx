@@ -1,0 +1,369 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// /kit's sections for the kinds of setting built with the screens that
+// first use them (WP5): color and palette, bands, the dial and the other
+// kinds, See-through, and the generated settings screen for every pattern
+// of the site this page is served by. The "Resting" controls are live.
+// Names are the fictional installation's.
+
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import type { Palette, Setting, Site } from '../api/types.gen.ts';
+import { loadSite } from '../api/site.ts';
+import { Bands, BandsStrip, BandRows } from './Bands.tsx';
+import { Choice } from './Choice.tsx';
+import { ChoiceList } from './ChoiceList.tsx';
+import { ColorEditor, onScreenColor } from './ColorEditor.tsx';
+import { Dial } from './Dial.tsx';
+import { ListRow } from './ListRow.tsx';
+import { PaletteList, loadFavorites, saveFavorites } from './PaletteList.tsx';
+import { Ribbon } from './Ribbon.tsx';
+import { SeeThrough } from './SeeThrough.tsx';
+import { NumberEditor } from './Settings.tsx';
+import { ListEditor, SettingsColumn } from './SettingsColumn.tsx';
+import { Sheet } from './Sheet.tsx';
+import { Slider } from './Slider.tsx';
+import { Skeleton } from './Parts.tsx';
+import { Switch } from './Switch.tsx';
+import { Section, States } from './KitParts.tsx';
+import { fromColors, readBands, writeBands, type Band } from './bands.ts';
+import { read, seconds, sections, type Row } from './settings.ts';
+import s from './KitPage.module.css';
+import text from '../styles/type.module.css';
+
+const LOST = 'Lost touch with Glowstack';
+
+const Wheel = lazy(() => import('./Wheel.tsx'));
+
+/** A few palettes, as the site document gives them. */
+const PALETTES: Palette[] = [
+  { id: 'rainbow', name: 'Rainbow', stops: [{ at: 0, color: '#ff0000' }, { at: 0.2, color: '#ffd000' }, { at: 0.4, color: '#00ff40' }, { at: 0.6, color: '#00c0ff' }, { at: 0.8, color: '#4000ff' }, { at: 1, color: '#ff00c0' }] },
+  { id: 'autumn', name: 'Autumn', stops: [{ at: 0, color: '#ff8000' }, { at: 0.5, color: '#c02000' }, { at: 1, color: '#ffb000' }] },
+  { id: 'ember', name: 'Ember', stops: [{ at: 0, color: '#300000' }, { at: 0.5, color: '#ff3000' }, { at: 1, color: '#ffb040' }] },
+  { id: 'lagoon', name: 'Lagoon', stops: [{ at: 0, color: '#003040' }, { at: 0.5, color: '#00c0a0' }, { at: 1, color: '#a0ffe0' }] },
+  { id: 'dusk', name: 'Dusk', stops: [{ at: 0, color: '#200040' }, { at: 0.4, color: '#a02060' }, { at: 0.8, color: '#ff8030' }] },
+];
+
+const FIVE: Band[] = [
+  { color: '#ff6000', width: 24 },
+  { color: '#000000', width: 6 },
+  { color: '#ffb000', width: 18 },
+  { color: '#000000', width: 6 },
+  { color: '#7000ff', width: 12 },
+];
+
+const TWELVE: Band[] = Array.from({ length: 12 }, (_, i) => ({ color: i % 2 ? '#000000' : '#ff6000', width: 4 }));
+
+/** The color in a still strip of dots: the look playing in this color is a screen's. */
+function ColorStrip({ value }: { value: string }) {
+  return <Ribbon colors={[onScreenColor(value)]} width={340} height={30} />;
+}
+
+export function ColorKinds() {
+  const [color, setColor] = useState('#ff0000/1a');
+  const [palette, setPalette] = useState('rainbow');
+  const [favorites, setFavorites] = useState<Set<string>>(() => new Set(['rainbow']));
+  return (
+    <Section id="kit-color" title="Color and palette" intro="The swatches, the wheel behind them and warm white, with the color in words. Around the wheel is the hue; toward the middle is paler. It is one stop for the keyboard: left and right go around, up and down go out and in. A palette list puts favorites first; its stars are beside the rows, not in them.">
+      <div className={s.example}>
+        <h3 className={s.name}>Color</h3>
+        <ColorEditor value={color} onChange={setColor} strip={<ColorStrip value={color} />} />
+      </div>
+      <States
+        name="The wheel"
+        sub="Its thumb takes the keyboard"
+        cells={[
+          { state: 'hover', children: <WheelOnly demo="hover" /> },
+          { state: 'pressed', children: <WheelOnly demo="pressed" /> },
+          { state: 'focus', children: <WheelOnly demo="focus" /> },
+          { state: 'disabled', children: <WheelOnly disabled="This look has no color of its own" /> },
+          { state: 'last', children: <WheelOnly disabled={LOST} /> },
+          { state: 'loading', note: 'Its code loads after the screen: the disc, in gray', children: <Skeleton shape="disc" width={140} /> },
+        ]}
+      />
+      <div className={s.example}>
+        <h3 className={s.name}>Palette</h3>
+        <PaletteList
+          label="Palette"
+          palettes={PALETTES}
+          value={palette}
+          favorites={favorites}
+          onChange={setPalette}
+          onFavorite={(id, on) => {
+            const next = new Set(favorites);
+            if (on) next.add(id);
+            else next.delete(id);
+            setFavorites(next);
+          }}
+        />
+      </div>
+      <States
+        name="Palette list"
+        sub="The chosen row, and its star"
+        wide
+        cells={[
+          { state: 'focus', children: <PaletteList label="Palette, focused" palettes={PALETTES.slice(0, 2)} value="rainbow" favorites={new Set(['rainbow'])} demo={{ id: 'rainbow', state: 'focus' }} /> },
+          { state: 'hover', children: <PaletteList label="Palette, pointer over" palettes={PALETTES.slice(0, 2)} value="rainbow" favorites={new Set()} demo={{ id: 'autumn', state: 'hover' }} /> },
+          { state: 'disabled', children: <PaletteList label="Palette, while reconnecting" palettes={PALETTES.slice(0, 2)} value="rainbow" favorites={new Set(['rainbow'])} disabled={LOST} /> },
+          { state: 'loading', note: 'Loading', children: <span className={s.line}><Skeleton shape="row" width={120} /><Skeleton shape="line" /></span> },
+        ]}
+      />
+    </Section>
+  );
+}
+
+/** The wheel alone, small, in one state. */
+function WheelOnly({ demo, disabled }: { demo?: 'hover' | 'pressed' | 'focus'; disabled?: string }) {
+  return (
+    <Suspense fallback={<Skeleton shape="disc" width={140} />}>
+      <Wheel size={140} value={{ hue: 0, sat: 1 }} demo={demo} disabled={disabled ?? null} />
+    </Suspense>
+  );
+}
+
+export function BandKinds() {
+  const [bands, setBands] = useState<Band[]>(FIVE);
+  const [recolor, setRecolor] = useState<number | null>(null);
+  return (
+    <Section id="kit-bands" title="Bands" intro="One repeat as a strip. Only the band being edited shows its two handles, and each handle's 44 px box reaches away from the band. A tap chooses a band; a tap on the chosen band opens its color; dragging its middle moves it. The rows below do everything the strip does, by pressing.">
+      <div className={s.example}>
+        <Bands bands={bands} perMeter={60} initialOpen={2} onChange={(b) => setBands(b)} onRecolor={setRecolor} />
+      </div>
+      {recolor !== null && bands[recolor] && (
+        <Sheet title="Color" onClose={() => setRecolor(null)}>
+          <div className={s.sheetBody}>
+            <ColorEditor value={bands[recolor].color} wheelSize={240} onChange={(c) => setBands(bands.map((b, i) => (i === recolor ? { ...b, color: c } : b)))} />
+          </div>
+        </Sheet>
+      )}
+      <States
+        name="Bands strip"
+        sub="A handle, in each state"
+        wide
+        cells={[
+          { state: 'hover', children: <BandsStrip bands={FIVE} chosen={2} demo="hover" /> },
+          { state: 'pressed', children: <BandsStrip bands={FIVE} chosen={2} demo="pressed" /> },
+          { state: 'focus', children: <BandsStrip bands={FIVE} chosen={2} demo="focus" /> },
+          { state: 'rest', note: 'The first band chosen: its left handle reaches inward', children: <BandsStrip bands={FIVE} chosen={0} /> },
+          { state: 'last', note: 'No ring, no handles, no color', children: <BandsStrip bands={FIVE} chosen={2} disabled={LOST} /> },
+        ]}
+      />
+      <States
+        name="Band rows"
+        sub="What cannot be done says why"
+        wide
+        cells={[
+          { state: 'disabled', note: 'One band left', children: <BandRows bands={[FIVE[0] as Band]} open={0} perMeter={60} /> },
+          { state: 'disabled', note: 'Twelve bands', children: <BandRows bands={TWELVE} open={null} perMeter={60} /> },
+          { state: 'rest', note: 'A list of colors with no widths', children: <BandRows bands={FIVE.slice(0, 3).map((b) => ({ ...b, width: 1 }))} open={1} widths={false} perMeter={60} /> },
+        ]}
+      />
+    </Section>
+  );
+}
+
+export function OtherKinds() {
+  const [angle, setAngle] = useState(40);
+  const [life, setLife] = useState(2);
+  const [rate, setRate] = useState(6);
+  const [glow, setGlow] = useState(15);
+  const [count, setCount] = useState(2);
+  const [edge, setEdge] = useState<'hard' | 'soft'>('hard');
+  const [mode, setMode] = useState('trace');
+  const [listOpen, setListOpen] = useState(false);
+  const [bounce, setBounce] = useState(false);
+  const MODES = ['trace', 'tide', 'aurora', 'orbit', 'weave', 'nova', 'ember'].map((m) => ({ id: m, name: m.charAt(0).toUpperCase() + m.slice(1) }));
+  return (
+    <Section id="kit-other-kinds" title="Angle, durations, rates, numbers, one of several" intro="An angle is a dial, with what 0° points at; tapping its number types it. A duration, a rate or a density is a slider with the unit spelled out. One of up to four is segments; more than four is a row that opens the list.">
+      <div className={s.example}>
+        <h3 className={s.name}>Direction</h3>
+        <Dial label="Direction" value={angle} zero="0° points at the shed" onChange={setAngle} />
+        <Slider label="Fades in over" valueText={seconds(life)} value={life} min={0} max={30} step={0.1} onChange={setLife} />
+        <Slider label="Sparkles" valueText={`${rate} per meter, each second`} value={rate} min={0} max={30} step={1} onChange={setRate} />
+        <Slider label="Glow inside" valueText={`${glow}%`} spoken={`${glow} percent`} value={glow} min={0} max={100} onChange={setGlow} />
+        <Slider label="Comets" valueText={String(count)} value={count} min={0} max={10} onChange={setCount} />
+        <Switch label="Bounces at the ends" on={bounce} onChange={setBounce} />
+        <p className={text.h}>Edges</p>
+        <Choice label="Edges" options={[{ id: 'hard', label: 'Hard' }, { id: 'soft', label: 'Soft' }]} value={edge} onChange={setEdge} />
+        <ListRow name="Kind" value={MODES.find((m) => m.id === mode)?.name} onPress={() => setListOpen(true)} />
+      </div>
+      {listOpen && (
+        <Sheet title="Kind" onClose={() => setListOpen(false)}>
+          <div className={s.sheetBody}>
+            <ChoiceList label="Kind" rows={MODES} value={mode} onChange={setMode} />
+          </div>
+        </Sheet>
+      )}
+      <States
+        name="Dial"
+        sub="Its thumb takes the keyboard"
+        wide
+        cells={[
+          { state: 'hover', children: <Dial label="Direction, pointer over" value={40} demo="hover" /> },
+          { state: 'pressed', children: <Dial label="Direction, pressed" value={40} demo="pressed" /> },
+          { state: 'focus', children: <Dial label="Direction, focused" value={40} demo="focus" /> },
+          { state: 'disabled', children: <Dial label="Direction, disabled" value={40} disabled="This look does not point anywhere" /> },
+          { state: 'last', children: <Dial label="Direction, last known" value={40} disabled={LOST} /> },
+          { state: 'loading', note: 'Typing it, out of range', children: <NumberEditor label="Direction, in degrees" initial="400" decimal={false} autoFocus={false} read={() => ({ error: 'From 0 to 359' })} onApply={() => {}} onCancel={() => {}} /> },
+        ]}
+      />
+      <States
+        name="Slider with its unit"
+        wide
+        cells={[
+          { state: 'rest', children: <Slider label="Each burst lasts" valueText="2.5 seconds" value={2.5} min={0.2} max={10} step={0.1} /> },
+          { state: 'last', children: <Slider label="Each burst lasts" valueText="2.5 seconds" value={2.5} min={0.2} max={10} step={0.1} disabled={LOST} /> },
+        ]}
+      />
+    </Section>
+  );
+}
+
+export function SeeThroughKinds() {
+  const [w, setW] = useState({ blend: 'over', opacity: 0.5 });
+  return (
+    <Section id="kit-see-through" title="See-through" intro="How a look combines with what is underneath: the only control for it. Off covers what is underneath for every pattern. Under the list, for every choice but Off, one slider sets how strongly this look is applied.">
+      <div className={s.example}>
+        <SeeThrough blend={w.blend} opacity={w.opacity} reading={{ leavesGaps: true }} onChange={(x) => setW(x)} />
+        <p className={text.m} data-testid="see-through-written">
+          Writes blend {w.blend}, opacity {w.opacity}
+        </p>
+      </div>
+      <States
+        name="See-through"
+        wide
+        cells={[
+          { state: 'focus', children: <SeeThrough blend="add" opacity={1} reading={{ leavesGaps: false }} demo={{ id: 'add', state: 'focus' }} label="See-through, focused" /> },
+          { state: 'last', children: <SeeThrough blend="over" opacity={0.5} reading={{ leavesGaps: false }} disabled={LOST} label="See-through, last known" /> },
+        ]}
+      />
+    </Section>
+  );
+}
+
+/** A pattern from the site, and its settings at their defaults, edited here only. */
+export function GeneratedSettings() {
+  const [site, setSite] = useState<Site | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [pattern, setPattern] = useState('');
+  const [values, setValues] = useState<Record<string, unknown>>({});
+  const [opened, setOpened] = useState<Row | null>(null);
+  const [favorites, setFavorites] = useState(loadFavorites);
+  useEffect(() => {
+    loadSite().then(setSite, () => setFailed(true));
+  }, []);
+  const patterns = site?.patterns ?? [];
+  const p = patterns.find((x) => x.id === pattern) ?? patterns[0];
+  const schema: Setting[] = useMemo(() => [...(p?.settings ?? []), ...(site?.common_settings ?? [])], [p, site]);
+  const secs = useMemo(() => (p && site ? sections(p.name, p.settings ?? [], site.common_settings ?? []) : []), [p, site]);
+  const set = (v: Record<string, unknown>) => setValues((old) => ({ ...old, ...v }));
+  return (
+    <Section id="kit-generated" title="The generated settings screen" intro="A control for every setting of a pattern, from its schema: the pattern's own, its parts', then every look's. Choose a pattern of this site; the changes stay on this page.">
+      {failed && <p className={text.m}>The site could not be read, so there is no pattern to show.</p>}
+      {!site && !failed && <Skeleton shape="row" width={200} />}
+      {site && p && (
+        <div className={s.example} data-testid="generated" data-pattern={p.id}>
+          <ListRow name="Pattern" value={p.name} onPress={() => setOpened({ key: '#pattern', kind: 'choices', label: 'Pattern', covers: [], setting: { name: '#pattern', type: 'enum' } })} />
+          <SettingsColumn
+            sections={secs}
+            values={values}
+            schema={schema}
+            perMeter={60}
+            palettes={site.palettes ?? []}
+            travels={site.travels ?? []}
+            reading={() => ({ leavesGaps: null })}
+            underneath="Hearth glow"
+            zero="0° points at the shed"
+            changesLights={false}
+            onSet={set}
+            onOpen={setOpened}
+          />
+        </div>
+      )}
+      {opened && site && (
+        <Sheet title={opened.label} onClose={() => setOpened(null)}>
+          <div className={s.sheetBody}>
+            <Opened
+              row={opened}
+              site={site}
+              patternID={p?.id ?? ''}
+              values={values}
+              schema={schema}
+              favorites={favorites}
+              onFavorites={(f) => {
+                setFavorites(f);
+                saveFavorites(f);
+              }}
+              onPattern={(id) => {
+                setPattern(id);
+                setValues({});
+                setOpened(null);
+              }}
+              onSet={set}
+            />
+          </div>
+        </Sheet>
+      )}
+    </Section>
+  );
+}
+
+/** What a row of the generated screen opens, in a sheet. */
+function Opened({ row, site, patternID, values, schema, favorites, onFavorites, onPattern, onSet }: { row: Row; site: Site; patternID: string; values: Record<string, unknown>; schema: Setting[]; favorites: Set<string>; onFavorites: (f: Set<string>) => void; onPattern: (id: string) => void; onSet: (v: Record<string, unknown>) => void }) {
+  if (row.key === '#pattern') return <ChoiceList label="Pattern" rows={(site.patterns ?? []).map((x) => ({ id: x.id, name: x.name }))} value={patternID} onChange={onPattern} />;
+  const v = read(row, values, schema, 60);
+  switch (row.kind) {
+    case 'color':
+      return <ColorEditor value={v.kind === 'text' ? v.value : '#000000'} wheelSize={240} onChange={(c) => onSet({ [row.key]: c })} />;
+    case 'palette':
+      return (
+        <PaletteList
+          label={row.label}
+          palettes={site.palettes ?? []}
+          value={v.kind === 'text' ? v.value : ''}
+          favorites={favorites}
+          onChange={(id) => onSet({ [row.key]: id })}
+          onFavorite={(id, on) => {
+            const f = new Set(favorites);
+            if (on) f.add(id);
+            else f.delete(id);
+            onFavorites(f);
+          }}
+        />
+      );
+    case 'bands':
+    case 'colors': {
+      const raw = v.kind === 'list' ? v.value : [];
+      const widths = row.kind === 'bands';
+      const r = widths ? readBands(raw, 60) : null;
+      const bands = r?.bands ?? fromColors(raw) ?? [];
+      return (
+        <Bands
+          bands={bands}
+          widths={widths}
+          perMeter={60}
+          onChange={(b) => onSet({ [row.key]: widths && r ? writeBands(b, 60, r.form) : b.map((x) => x.color) })}
+        />
+      );
+    }
+    case 'seeThrough': {
+      const prefix = row.key.slice(0, -'see-through'.length);
+      return v.kind === 'seeThrough' ? <SeeThrough blend={v.blend} opacity={v.opacity} reading={{ leavesGaps: null }} onChange={(w) => onSet({ [prefix + 'blend']: w.blend, [prefix + 'opacity']: w.opacity })} /> : null;
+    }
+    case 'choices':
+      return <ChoiceList label={row.label} rows={(row.options ?? []).map((o) => ({ id: o.id, name: o.label, says: o.says }))} value={v.kind === 'text' ? v.value : ''} onChange={(id) => onSet({ [row.key]: id })} />;
+    case 'travel':
+      return (
+        <ChoiceList
+          label={row.label}
+          rows={[{ id: '', name: "The place's own" }, ...(site.travels ?? []).map((t) => ({ id: t.id, name: t.name }))]}
+          value={v.kind === 'text' ? v.value : ''}
+          onChange={(id) => onSet({ [row.key]: id })}
+        />
+      );
+    case 'list':
+      return <ListEditor row={row} raw={v.kind === 'list' ? v.value : []} palettes={site.palettes ?? []} travels={site.travels ?? []} perMeter={60} onSet={onSet} />;
+  }
+  return null;
+}
