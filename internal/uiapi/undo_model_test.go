@@ -515,7 +515,10 @@ func (w *modelWorld) run(seq []mop, grouped bool) (failure string, replies []str
 	r, u := w.r, w.u
 	u.commands.Lock()
 	for _, sc := range w.screens {
-		u.sessions.get(sc.session.Session).steps = nil
+		ss := u.sessions.get(sc.session.Session)
+		off, _ := changedMarks(ss.steps, nil)
+		u.marks.commit(off, nil)
+		ss.steps = nil
 	}
 	u.commands.Unlock()
 	r.a.Stack.Clear(journal.API)
@@ -655,6 +658,10 @@ func (w *modelWorld) run(seq []mop, grouped bool) (failure string, replies []str
 		if f := w.oracle(seq, i, grouped, got); f != "" {
 			return fmt.Sprintf("after %s: %s", o, f), replies
 		}
+	}
+	// Exactly the retained items' marks are registered (S10).
+	if reg, held := w.u.registered(), w.u.held(); reg != held {
+		return fmt.Sprintf("at the end: %d marks registered, %d items held", reg, held), replies
 	}
 	return "", replies
 }

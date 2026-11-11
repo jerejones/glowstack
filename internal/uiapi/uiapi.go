@@ -129,6 +129,7 @@ func Mount(opts Options) httpserver.Mount {
 		// touches, at the one point it passes with the lock held (marks.go).
 		a.Stack.Watch = u.watchStack
 		a.WatchDimmers(u.watchDimmer)
+		u.sessions.onDrop = u.marks.dropOwner
 		u.hub.listen(a)
 		u.register(s)
 		s.Go(u.hub.run)
