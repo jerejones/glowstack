@@ -379,11 +379,27 @@ type lookPath struct {
 	id, name, place string
 	lights          []int32
 	// rec is the record's entry for the look (claim.LookRecord): per
-	// light, whether it lit it, a look above hid it, or it sent no light.
+	// light, whether it lit it, a look above hid it, or it sent no light;
+	// ver the house version it was read at.
 	rec        claim.LookRecord
+	ver        app.HouseVersion
 	hiddenBy   []string // names of the looks above that hide it, top first
 	brightness float64
 	strength   float64 // its See-through amount (the engine's opacity)
+}
+
+// at is the looks as an answer made at the house version of h may use
+// them: one read at another version (the house changed between the two
+// readings) has its record set aside, so it is not known, for every part
+// of the answer (review 8 of WP2, M1: one decision per answer).
+func (h *pathHouse) at(paths []lookPath) []lookPath {
+	out := slices.Clone(paths)
+	for i := range out {
+		if out[i].ver != h.ver {
+			out[i].rec, out[i].hiddenBy, out[i].ver = claim.LookRecord{}, nil, h.ver
+		}
+	}
+	return out
 }
 
 // measured reports whether a sample has measured the look as it is.
@@ -402,7 +418,17 @@ func (l lookPath) input() pathInput {
 }
 
 // lit is the record's claim of what the look lit.
-func (h *pathHouse) lit(l lookPath) claim.Lights { return claim.Measured(l.rec, h.ver, h.reasonOf) }
+func (h *pathHouse) lit(l lookPath) claim.Lights {
+	if !l.rec.OK() {
+		// Not measured at this version: every light of it not known.
+		r := claim.NoSample
+		if h.win.Newest() != nil {
+			r = claim.Changed
+		}
+		return claim.Unknown(r, len(l.lights))
+	}
+	return claim.Measured(l.rec, h.ver, h.reasonOf)
+}
 
 // notShowing is a look's amber line: set when none of its lights is known
 // to show. A look not measured yet has none.

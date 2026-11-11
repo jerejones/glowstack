@@ -63,8 +63,9 @@ func (u *ui) whyLookIn(g *genData, h House, paths []lookPath, id string) (Why, b
 	if i < 0 {
 		return Why{}, false
 	}
-	hl, lp := h.Looks[i], paths[i]
 	path := u.pathNow(g)
+	paths = path.at(paths)
+	hl, lp := h.Looks[i], paths[i]
 	path.looks = paths
 	res := path.walk(lp.input(), false)
 	step := WhyStep{Step: stepLook, Status: "fine", Title: "The look", Lights: res.stopped[stepLook]}
@@ -125,6 +126,7 @@ func (u *ui) whyStripIn(g *genData, h House, paths []lookPath, si int) (Why, boo
 	// tops counts, per look, the lights it lit (on a dark light, the
 	// topmost look on it that nothing hid).
 	path := u.pathNow(g)
+	paths = path.at(paths)
 	rec := u.measured.Window(g.view.Gen).Strip(path.ver, in.lights)
 	measured := rec.OK()
 	tops := map[int]int{}

@@ -6,7 +6,9 @@ package uiapi
 
 import (
 	"fmt"
+	"math"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/jerejones/glowstack/internal/app"
@@ -28,9 +30,9 @@ import (
 type raise struct {
 	// changes are the dimmers to raise, with their levels now (from).
 	changes []app.DimmerChange
-	// also are the other looks on the house it affects: looks with a light
-	// that is dark now only because of a dimmer raised. (Whether one shows
-	// there, a Dark look or a covered one, is not said here.)
+	// also are the other looks on the dimmers it raises: a look with a
+	// light under one of them (decision 20: where they are; whether one
+	// shows is not said here).
 	also []stack.Layer
 }
 
@@ -108,22 +110,16 @@ func (u *ui) raiseFor(hv houseView, lights []int32, skip ...string) raise {
 	if len(r.changes) == 0 {
 		return r
 	}
-	// A light is dark when the house or any zone holding it is at 0%; the
-	// raise lights it when that is so now and not after.
-	darkNow := func(p int32) bool {
+	// The other looks on the dimmers it raises, by where they are: a look
+	// with a light in a zone raised, or any look when the whole house is
+	// raised (review 8 of WP2, S1; decision 20). Nothing about whether it
+	// would show.
+	onRaised := func(p int32) bool {
 		if master == 0 {
 			return true
 		}
-		for _, in := range zoneLights {
-			if in[p] {
-				return true
-			}
-		}
-		return false
-	}
-	darkAfter := func(p int32) bool {
-		for z, in := range zoneLights {
-			if !raised[z] && in[p] {
+		for z := range raised {
+			if zoneLights[z][p] {
 				return true
 			}
 		}
@@ -137,11 +133,8 @@ func (u *ui) raiseFor(hv houseView, lights []int32, skip ...string) raise {
 		if err != nil {
 			continue
 		}
-		for _, p := range pix {
-			if darkNow(p) && !darkAfter(p) {
-				r.also = append(r.also, l)
-				break
-			}
+		if slices.ContainsFunc(pix, onRaised) {
+			r.also = append(r.also, l)
 		}
 	}
 	return r
@@ -240,7 +233,7 @@ func (u *ui) raiseWords(r raise) (sets, alsoOn string, refs []LookRef) {
 	var parts, says []string
 	listed := map[string]bool{}
 	for _, ch := range r.changes {
-		parts = append(parts, u.dimmerName(ch.Zone)+" to "+percentText(ch.Level))
+		parts = append(parts, u.dimmerName(ch.Zone)+" to "+levelWords(ch.Level))
 		var on []string
 		for i, l := range r.also {
 			if ch.Zone != "" && !overlap(pix[i], g.lights.zoneLights[ch.Zone]) {
@@ -262,4 +255,12 @@ func (u *ui) raiseWords(r raise) (sets, alsoOn string, refs []LookRef) {
 		}
 	}
 	return joinAnd(parts), strings.Join(says, " "), refs
+}
+
+// levelWords is a dimmer level as the fix and the reply say it: exactly
+// the value the command sets, in percent with as many decimals as it has,
+// up to six ("40%", "40.4%", "0.2%"), so a level above 0 never reads as 0%
+// (review 8 of WP2, M2). It is the one formatter for what a raise sets.
+func levelWords(v float64) string {
+	return strconv.FormatFloat(math.Round(v*100*1e6)/1e6, 'f', -1, 64) + "%"
 }
