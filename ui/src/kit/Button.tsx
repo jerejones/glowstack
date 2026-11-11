@@ -53,6 +53,8 @@ export interface ButtonProps extends Gated {
   block?: boolean;
   /** It submits the form it is in (a typed number's Apply). */
   submit?: boolean;
+  /** It opens something: a dialog (a sheet, a question; aria-haspopup) or an editor in its place. */
+  opens?: 'dialog' | 'editor' | undefined;
   /** The spoken name, when the words alone do not say it. */
   label?: string | undefined;
   onPress?: () => void;
@@ -73,6 +75,7 @@ export function Button({
   block = false,
   label,
   submit = false,
+  opens,
   onPress,
   demo,
   className,
@@ -80,15 +83,16 @@ export function Button({
   children,
   ...gate
 }: ButtonProps) {
-  const { isDisabled, reason, report } = useGated(gate);
+  const { isDisabled, reason, report, guard } = useGated(gate);
   return (
-    <Reasoned reason={reason} disabled={isDisabled} error={error} block={block}>
+    <Reasoned reason={reason} disabled={isDisabled} guard={guard} error={error} block={block}>
       {(describedBy) => (
         <AriaButton
           className={cx(styles.btn, styles[tone], styles[size], block && styles.block, busy && styles.busy, warn && styles.warn, error && styles.error, className)}
           isDisabled={isDisabled}
           isPending={busy}
           {...(submit ? { type: 'submit' as const } : {})}
+          {...(opens === 'dialog' ? { 'aria-haspopup': 'dialog' as const } : opens === 'editor' ? { 'data-opens': 'editor' } : {})}
           {...defined({ ref: buttonRef, 'aria-label': label, 'aria-describedby': describedBy, onPress: onPress && report(onPress) })}
           {...demoAttrs(demo)}
         >

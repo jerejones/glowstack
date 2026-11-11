@@ -18,7 +18,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ToggleButton } from 'react-aria-components';
 import { Icon } from './Icon.tsx';
 import { IconButton } from './IconButton.tsx';
-import { defined, demoAttrs, Reasoned, useGated, useSharedReason, type Demo, type Gated } from './control.tsx';
+import { defined, demoAttrs, Guarded, Reasoned, useGated, useSharedReason, type Demo, type Gated } from './control.tsx';
 import { vars } from '../styles/vars.ts';
 import styles from './Chip.module.css';
 import { cx } from '../styles/cx.ts';
@@ -32,13 +32,15 @@ export interface ChipProps extends Gated {
 
 /** A chip draws no reason of its own: it is always in a ChipRow, whose one line says why and describes it. */
 export function Chip({ children, chosen, onChange, demo, ...gate }: ChipProps) {
-  const { isDisabled, report } = useGated(gate);
+  const { isDisabled, report, guard } = useGated(gate);
   const why = useSharedReason();
   return (
+    <Guarded guard={guard}>
     <ToggleButton className={cx(styles.chip)} isSelected={chosen} isDisabled={isDisabled} {...defined({ onChange: onChange && report(onChange), 'aria-describedby': isDisabled ? why : undefined })} {...demoAttrs(demo)}>
       {chosen && <Icon name="check" size={14} />}
       <span>{children}</span>
     </ToggleButton>
+    </Guarded>
   );
 }
 

@@ -27,7 +27,7 @@
 //   WMark        the W: this color uses the white LED, which a screen can
 //                only approximate.
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Key } from 'react-aria-components';
 import { Button as AriaButton, ToggleButton, ToggleButtonGroup } from 'react-aria-components';
 import { Button, ButtonRow } from './Button.tsx';
@@ -35,7 +35,7 @@ import { Choice } from './Choice.tsx';
 import { Icon, TRAVELS, type IconName } from './Icon.tsx';
 import { Slider } from './Slider.tsx';
 import { TextField } from './TextField.tsx';
-import { defined, demoAttrs, Reasoned, useGated, type Demo, type Gated } from './control.tsx';
+import { defined, demoAttrs, Guarded, Reasoned, useGated, type Demo, type Gated, type GuardProps } from './control.tsx';
 import { inUnits, parse, spoken, UNITS, type Unit } from './units.ts';
 import type { RGB } from './BrightnessStrip.tsx';
 import { cssColor } from '../styles/color.ts';
@@ -51,9 +51,9 @@ function single(onChange: ((id: string) => void) | undefined) {
 }
 
 export function TravelTiles({ value, onChange, demo, ...gate }: Gated & { value: IconName; onChange?: (travel: IconName) => void; demo?: Demo | undefined }) {
-  const { isDisabled, reason, report } = useGated(gate);
+  const { isDisabled, reason, report, guard } = useGated(gate);
   return (
-    <Reasoned reason={reason} disabled={isDisabled} block>
+    <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
       {(describedBy) => (
         <ToggleButtonGroup
           className={cx(styles.tiles)}
@@ -96,9 +96,9 @@ export interface Swatch {
 }
 
 export function Swatches({ swatches, value, onChange, onMore, demo, ...gate }: Gated & { swatches: readonly Swatch[]; value: string | null; onChange?: (id: string) => void; onMore?: () => void; demo?: Demo | undefined }) {
-  const { isDisabled, reason, report } = useGated(gate);
+  const { isDisabled, reason, report, guard } = useGated(gate);
   return (
-    <Reasoned reason={reason} disabled={isDisabled} block>
+    <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
       {(describedBy) => (
         <div className={cx(styles.swatchRow)}>
           <ToggleButtonGroup
@@ -138,24 +138,32 @@ export function Swatches({ swatches, value, onChange, onMore, demo, ...gate }: G
 
 /**
  * usePressRepeat: a press steps once, and holding it steps again and again,
- * faster than tapping.
+ * faster than tapping ("Holding a button repeats", the design's Bands).
  *
- * A finger (or a pen) steps nothing when it lands (F6 review 4, M7): it
- * may be the start of a scroll, which the browser decides only once the
- * finger moves. A completed tap steps once. A finger held still for 450 ms
- * has claimed the hold, which then steps and repeats. A touch the browser
- * takes for its scroll ends the press (pointercancel) before either, so it
- * reports nothing. A mouse cannot scroll the page by pressing, so it steps
- * at once and repeats while held; keys step on each press, and a held key
- * repeats by itself.
+ * A touch is an adjustment or a scroll, decided once (F6 reviews 4 and 5):
  *
- * A hold ends when the control is disabled (the link lost, a limit
- * reached): the button may never see its press end then, and a hold must
- * not start stepping again when the link comes back.
+ *   - A finger (or a pen) steps nothing when it lands: it may be the start
+ *     of a scroll, which the browser decides when the finger moves. If the
+ *     browser takes it for a scroll, the press ends (pointercancel), and
+ *     nothing was reported.
+ *   - A completed tap steps once.
+ *   - A finger held still for 450 ms has claimed the hold. From then on the
+ *     hold owns the touch until the finger lifts: a non-passive touchmove on
+ *     the button prevents the browser's pan for the rest of that touch, even
+ *     after the finger has left the button and the press has ended, so a
+ *     claimed hold never becomes a scroll. It steps and repeats while the
+ *     press lasts.
+ *
+ * A mouse cannot scroll the page by pressing, so it steps at once and
+ * repeats while held. Keys step on each press, and a held key repeats by
+ * itself. A hold also ends when the control is disabled: the button may
+ * never see its press end then. Every step goes through the control's
+ * report(), which needs the permit of the press it belongs to (useGated).
  */
 function usePressRepeat(step: () => void, disabled: boolean) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stepped = useRef(false);
+  const claimed = useRef(false);
   const latest = useRef(step);
   latest.current = step;
   const stop = () => {
@@ -166,16 +174,40 @@ function usePressRepeat(step: () => void, disabled: boolean) {
   useEffect(() => {
     if (disabled) stop();
   }, [disabled]);
+  // Once a hold is claimed, the touch is the hold's until it lifts: the browser may not pan
+  // it, even after the finger has left the button and React Aria has ended the press (the
+  // button still receives that touch's moves and its end). A callback ref, since the button
+  // comes and goes (the stepper draws the editor in its place).
+  const button = useCallback((el: HTMLButtonElement | null) => {
+    if (!el) return;
+    const own = (e: TouchEvent) => {
+      if (claimed.current && e.cancelable) e.preventDefault();
+    };
+    const lifted = () => {
+      claimed.current = false;
+    };
+    el.addEventListener('touchmove', own, { passive: false });
+    el.addEventListener('touchend', lifted);
+    el.addEventListener('touchcancel', lifted);
+    return () => {
+      el.removeEventListener('touchmove', own);
+      el.removeEventListener('touchend', lifted);
+      el.removeEventListener('touchcancel', lifted);
+    };
+  }, []);
   const hold = (wait: number) => {
     timer.current = setTimeout(() => {
+      claimed.current = true;
       stepped.current = true;
       latest.current();
       hold(80);
     }, wait);
   };
   return {
+    ref: button,
     onPressStart: (e: { pointerType: string }) => {
       stop();
+      claimed.current = false;
       stepped.current = false;
       if (e.pointerType === 'keyboard' || e.pointerType === 'virtual') return; // keys step on press, and repeat by themselves
       if (e.pointerType === 'mouse') {
@@ -199,17 +231,21 @@ function usePressRepeat(step: () => void, disabled: boolean) {
  * leaves it. Escape stops here, so it never also closes the sheet around
  * it. When it closes, focus goes back to what opened it.
  *
- * `disabled` is its parent's reason, gate included (F6 review 2, M5): while
- * it is set, Apply is disabled with that reason and Enter applies nothing;
- * Cancel and Escape still leave. The parent also passes onApply through its
- * own report(), so nothing reaches the screen while it is disabled, and a
- * refused number is not kept to be applied when the link is back.
- * `lineElsewhere`: its parent already draws that reason (Length), so the
- * editor draws no second line; Apply is described by the parent's.
+ * `disabled` is its parent's reason, gate included: while it is set, Apply
+ * is disabled with that reason. Applying is an action with a permit
+ * (useGated): Apply's press, or the Enter that submits, must have begun
+ * while the editor was enabled and not been voided since, so a press on a
+ * disabled Apply never applies, even when the link comes back before it is
+ * released or before React Aria's delayed click. Cancel and Escape stay
+ * usable while disabled, and so is the field with the pending number (both
+ * are `data-stays-live`); a refused number is
+ * not kept to be applied later. `lineElsewhere`: its parent already draws
+ * that reason (Length), so the editor draws no second line.
  */
 export function NumberEditor({ label, initial, decimal, read, onApply, onCancel, disabled = null, lineElsewhere = false, autoFocus = true }: { label: string; initial: string; decimal: boolean; disabled?: string | null; lineElsewhere?: boolean; autoFocus?: boolean; read: (typed: string) => { value: number } | { error: string }; onApply: (value: number) => void; onCancel: () => void }) {
   const [typed, setTyped] = useState(initial);
   const field = useRef<HTMLInputElement>(null);
+  const { report, guard } = useGated({ disabled });
   useEffect(() => {
     if (!autoFocus) return; // /kit draws one open without taking the page's focus
     field.current?.focus();
@@ -217,33 +253,40 @@ export function NumberEditor({ label, initial, decimal, read, onApply, onCancel,
   }, [autoFocus]);
   const got = read(typed);
   const error = 'error' in got ? got.error : null;
+  // The editor's own guard judges its form's submit; Apply's clicks are judged by Apply's guard.
+  const { onClickCapture: _clicks, ...submitGuard } = guard;
   // One line says what is wrong with the number, or why it cannot be applied now; it describes the field and Apply.
   return (
-    <Reasoned reason={lineElsewhere ? null : disabled} error={disabled ? null : error} block>
+    <Reasoned reason={lineElsewhere ? null : disabled} error={disabled ? null : error} block guard={submitGuard as GuardProps}>
       {() => (
-    <form
-      className={cx(styles.typing)}
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!disabled && 'value' in got) onApply(got.value);
-      }}
-      onKeyDown={(e) => {
-        if (e.key !== 'Escape') return;
-        e.preventDefault(); // not the sheet's close request too
-        e.stopPropagation();
-        onCancel();
-      }}
-    >
-      <TextField label={label} value={typed} invalid={error !== null} numeric={!decimal} decimal={decimal} inputRef={field} onChange={setTyped} />
-      <ButtonRow>
-        <Button tone="quiet" size="md" onPress={onCancel}>
-          Cancel
-        </Button>
-        <Button size="md" disabled={disabled ?? error} reasonElsewhere submit>
-          Apply
-        </Button>
-      </ButtonRow>
-    </form>
+        <form
+          className={cx(styles.typing)}
+          onSubmit={(e) => {
+            e.preventDefault();
+            if ('value' in got) report(onApply)(got.value);
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== 'Escape') return;
+            e.preventDefault(); // not the sheet's close request too
+            e.stopPropagation();
+            onCancel();
+          }}
+        >
+          {/* The pending number stays editable while the editor is disabled: only Apply waits. */}
+          <span className={cx(styles.contents)} data-stays-live>
+            <TextField label={label} value={typed} invalid={error !== null} numeric={!decimal} decimal={decimal} inputRef={field} onChange={setTyped} />
+          </span>
+          <ButtonRow>
+            <span className={cx(styles.staysLive)} data-stays-live>
+              <Button tone="quiet" size="md" block onPress={onCancel}>
+                Cancel
+              </Button>
+            </span>
+            <Button size="md" disabled={disabled ?? error} reasonElsewhere submit>
+              Apply
+            </Button>
+          </ButtonRow>
+        </form>
       )}
     </Reasoned>
   );
@@ -262,7 +305,7 @@ function useReturnFocus(open: boolean) {
 
 /** `demo` (/kit only) draws pointer-over and pressed on the one-more button, and focus on the number. */
 export function Stepper({ label, value, min = 1, max = Infinity, words, minReason, maxReason, onChange, demo, ...gate }: Gated & { label: string; value: number; min?: number; max?: number; words: (n: number) => string; minReason?: string; maxReason?: string; onChange?: (n: number) => void; demo?: Demo | undefined }) {
-  const { isDisabled, reason, why, report } = useGated(gate);
+  const { isDisabled, reason, why, report, guard } = useGated(gate);
   const [typing, setTyping] = useState(false);
   const trigger = useReturnFocus(typing);
   const less = usePressRepeat(() => report(onChange)(Math.max(min, value - 1)), isDisabled || value <= min);
@@ -272,6 +315,7 @@ export function Stepper({ label, value, min = 1, max = Infinity, words, minReaso
   const line = reason ?? (atMin ? (minReason ?? null) : atMax ? (maxReason ?? null) : null);
   if (typing)
     return (
+      <Guarded guard={guard}>
       <NumberEditor
         label={`${label}, typed`}
         initial={String(value)}
@@ -289,15 +333,16 @@ export function Stepper({ label, value, min = 1, max = Infinity, words, minReaso
         })}
         onCancel={() => setTyping(false)}
       />
+      </Guarded>
     );
   return (
-    <Reasoned reason={line} disabled={isDisabled} block>
+    <Reasoned reason={line} disabled={isDisabled} block guard={guard}>
       {(describedBy) => (
         <div className={cx(styles.stepper, isDisabled && styles.off)} role="group" aria-label={label} {...defined({ 'aria-describedby': describedBy })}>
           <AriaButton className={cx(styles.step)} aria-label={`One less: ${words(value - 1)}`} isDisabled={isDisabled || atMin} {...defined({ 'aria-describedby': atMin || isDisabled ? describedBy : undefined })} {...less}>
             <Icon name="minus" />
           </AriaButton>
-          <AriaButton ref={trigger} className={cx(styles.stepValue)} aria-label={`${words(value)}. Type a number`} isDisabled={isDisabled} {...defined({ 'aria-describedby': isDisabled ? describedBy : undefined })} {...demoAttrs(demo === 'focus' ? demo : undefined)} onPress={() => setTyping(true)}>
+          <AriaButton ref={trigger} className={cx(styles.stepValue)} aria-label={`${words(value)}. Type a number`} data-opens="editor" isDisabled={isDisabled} {...defined({ 'aria-describedby': isDisabled ? describedBy : undefined })} {...demoAttrs(demo === 'focus' ? demo : undefined)} onPress={() => setTyping(true)}>
             {words(value)}
           </AriaButton>
           <AriaButton className={cx(styles.step)} aria-label={`One more: ${words(value + 1)}`} isDisabled={isDisabled || atMax} {...defined({ 'aria-describedby': atMax || isDisabled ? describedBy : undefined })} {...demoAttrs(demo !== 'focus' ? demo : undefined)} {...more}>
@@ -310,14 +355,14 @@ export function Stepper({ label, value, min = 1, max = Infinity, words, minReaso
 }
 
 export function Seed({ value, onChange, ...gate }: Gated & { value: number; onChange?: (seed: number) => void }) {
-  const { isDisabled, reason, report } = useGated(gate);
+  const { isDisabled, reason, report, guard } = useGated(gate);
   const [typed, setTyped] = useState(String(value));
   useEffect(() => setTyped(String(value)), [value]);
   const n = Number(typed);
   const error = /^\d{1,5}$/.test(typed.trim()) && n <= 65535 ? null : 'Use a number up to 65535';
   // One line says why both are disabled, and describes both.
   return (
-    <Reasoned reason={reason} disabled={isDisabled} block>
+    <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
       {() => (
         <div className={cx(styles.seed)}>
           <TextField
@@ -348,7 +393,7 @@ const UNIT_WORD: Record<Unit, string> = { m: 'meters', ft: 'feet', lights: 'ligh
 /** `demo` (/kit only) draws a state on the slider. */
 /** `onChangeEnd` is once at the end of each change: a drag let go, a key's step, a typed length applied. */
 export function Length({ label, meters, min, max, perMeter, unit, onUnit, onChange, onChangeEnd, demo, ...gate }: Gated & { label: string; meters: number; min: number; max: number; perMeter: number; unit: Unit; onUnit?: (u: Unit) => void; onChange?: (m: number) => void; onChangeEnd?: ((m: number) => void) | undefined; demo?: Demo | undefined }) {
-  const { isDisabled, reason, why, report } = useGated(gate);
+  const { isDisabled, reason, why, report, guard } = useGated(gate);
   const [typing, setTyping] = useState(false);
   const trigger = useReturnFocus(typing);
   const all = inUnits(meters, perMeter);
@@ -356,7 +401,7 @@ export function Length({ label, meters, min, max, perMeter, unit, onUnit, onChan
   const shared = { disabled: reason, reasonElsewhere: true };
   return (
     // One line under the whole setting says why it is disabled, and describes each part.
-    <Reasoned reason={reason} disabled={isDisabled} block>
+    <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
       {() => (
         <div className={cx(styles.length)}>
           <Slider label={label} valueText={`${all.m} · ${all.ft} · ${all.lights}`} spoken={spoken(meters, perMeter, unit)} value={meters} min={min} max={max} step={0.1} onChange={report(onChange)} onChangeEnd={report(onChangeEnd)} demo={demo} {...shared} />
@@ -384,7 +429,7 @@ export function Length({ label, meters, min, max, perMeter, unit, onUnit, onChan
             <Choice label={`${label}, typed in`} equal options={UNITS.map((u) => ({ id: u, label: all[u] }))} value={unit} onChange={report(onUnit)} {...shared} />
           )}
           {!typing && (
-            <Button tone="quiet" size="sm" buttonRef={trigger} onPress={() => setTyping(true)} {...shared}>
+            <Button tone="quiet" size="sm" buttonRef={trigger} opens="editor" onPress={() => setTyping(true)} {...shared}>
               Type it in {UNIT_WORD[unit]}
             </Button>
           )}
@@ -395,9 +440,9 @@ export function Length({ label, meters, min, max, perMeter, unit, onUnit, onChan
 }
 
 export function Token({ children, picture, onPress, demo, ...gate }: Gated & { children: ReactNode; picture?: ReactNode; onPress?: () => void; demo?: Demo | undefined }) {
-  const { isDisabled, reason, report } = useGated(gate);
+  const { isDisabled, reason, report, guard } = useGated(gate);
   return (
-    <Reasoned reason={reason} disabled={isDisabled}>
+    <Reasoned reason={reason} disabled={isDisabled} guard={guard}>
       {(describedBy) => (
         <AriaButton className={cx(styles.token)} isDisabled={isDisabled} {...defined({ 'aria-describedby': describedBy, onPress: onPress && report(onPress) })} {...demoAttrs(demo)}>
           {picture}

@@ -46,6 +46,18 @@ import s from './KitPage.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 
+/**
+ * heard wraps every handler this page gives a control: the consumer's own
+ * callback. It dispatches 'kit-heard' before calling it, so the kit's
+ * tests observe what reached the consumer, outside the kit's guard.
+ */
+function heard<A extends unknown[]>(fn: ((...a: A) => void) | undefined) {
+  return (...a: A) => {
+    document.dispatchEvent(new Event('kit-heard'));
+    fn?.(...a);
+  };
+}
+
 function Buttons() {
   const [count, setCount] = useState(0);
   return (
@@ -54,7 +66,7 @@ function Buttons() {
         name="Main button"
         sub="One per screen"
         cells={[
-          { state: 'rest', children: <Button tone="primary" size="md" icon="arrowup" changesLights onPress={() => setCount(count + 1)}>Put on the house</Button> },
+          { state: 'rest', children: <Button tone="primary" size="md" icon="arrowup" changesLights onPress={heard(() => setCount(count + 1))}>Put on the house</Button> },
           { state: 'hover', children: <Button tone="primary" size="md" icon="arrowup" demo="hover">Put on the house</Button> },
           { state: 'pressed', children: <Button tone="primary" size="md" icon="arrowup" demo="pressed">Put on the house</Button> },
           { state: 'focus', children: <Button tone="primary" size="md" icon="arrowup" demo="focus">Put on the house</Button> },
@@ -134,7 +146,7 @@ function Buttons() {
         </ButtonRow>
         <ButtonRow>
           <Button size="md" icon="sliders">Adjust</Button>
-          <Button tone="primary" size="md" icon="arrowup" changesLights onPress={() => setCount(count + 1)}>
+          <Button tone="primary" size="md" icon="arrowup" changesLights onPress={heard(() => setCount(count + 1))}>
             Put on the house
           </Button>
         </ButtonRow>
@@ -154,7 +166,7 @@ function IconButtons() {
         name="Icon button"
         sub="Close, more, a favorite"
         cells={[
-          { state: 'rest', children: <span className={s.line}><IconButton icon="down" label="Close" filled /><IconButton icon="more" label="More for this look" filled /><IconButton icon="star" label="Favorite" on={star} onPress={() => setStar(!star)} /></span> },
+          { state: 'rest', children: <span className={s.line}><IconButton icon="down" label="Close" filled /><IconButton icon="more" label="More for this look" filled /><IconButton icon="star" label="Favorite" on={star} onPress={heard(() => setStar(!star))} /></span> },
           { state: 'hover', children: <IconButton icon="down" label="Close" filled demo="hover" /> },
           { state: 'pressed', children: <IconButton icon="down" label="Close" filled demo="pressed" /> },
           { state: 'focus', children: <IconButton icon="x" label="Leave" filled demo="focus" /> },
@@ -206,7 +218,7 @@ function Sliders() {
         name="Brightness strip"
         sub="A look card"
         cells={[
-          { state: 'rest', children: <LookCard value={card} onChange={setCard} /> },
+          { state: 'rest', children: <LookCard value={card} onChange={heard(setCard)} /> },
           { state: 'hover', children: <LookCard value={80} demo="hover" /> },
           { state: 'pressed', note: 'Dragging: the number follows', children: <LookCard value={64} demo="pressed" /> },
           { state: 'focus', children: <LookCard value={80} demo="focus" /> },
@@ -217,8 +229,8 @@ function Sliders() {
       <div className={s.example}>
         <h3 className={s.name}>The large strip, and a dimmer’s</h3>
         <p className={text.m}>Adjust’s strip is 44 px tall with the number large. A dimmer has no look behind it, so its strip is warm white. The bolt says the power supply is holding the lights back.</p>
-        <BrightnessStrip label="Brightness of Plum dusk" heading="Brightness" size="big" value={big} colors={LAGOON} limited={big > 66} changesLights onChange={setBig} onChangeEnd={(v) => setEnded(`Let go at ${v}%.`)} />
-        <BrightnessStrip label="The whole house dimmer" value={dimmer} changesLights onChange={setDimmer} />
+        <BrightnessStrip label="Brightness of Plum dusk" heading="Brightness" size="big" value={big} colors={LAGOON} limited={big > 66} changesLights onChange={heard(setBig)} onChangeEnd={heard((v) => setEnded(`Let go at ${v}%.`))} />
+        <BrightnessStrip label="The whole house dimmer" value={dimmer} changesLights onChange={heard(setDimmer)} />
         <p className={text.m} aria-live="polite">
           {ended ?? 'Each strip reports every movement as it is dragged, and once more when it is let go.'}
         </p>
@@ -227,7 +239,7 @@ function Sliders() {
         name="Slider"
         sub="Fraction, number, duration"
         cells={[
-          { state: 'rest', children: <Slider label="Fades in over" valueText={`${fade} ${fade === 1 ? 'second' : 'seconds'}`} value={fade} min={0} max={10} step={0.5} changesLights onChange={setFade} /> },
+          { state: 'rest', children: <Slider label="Fades in over" valueText={`${fade} ${fade === 1 ? 'second' : 'seconds'}`} value={fade} min={0} max={10} step={0.5} changesLights onChange={heard(setFade)} /> },
           { state: 'hover', children: <Slider label="Fades in over" valueText="2 seconds" value={2} max={10} demo="hover" /> },
           { state: 'pressed', children: <Slider label="Fades in over" valueText="2 seconds" value={2} max={10} demo="pressed" /> },
           { state: 'focus', children: <Slider label="Fades in over" valueText="2 seconds" value={2} max={10} demo="focus" /> },
@@ -237,8 +249,8 @@ function Sliders() {
       <div className={s.example}>
         <h3 className={s.name}>Speed, and rate</h3>
         <p className={text.m}>Speed has a zero mark in the middle and is filled from zero to the thumb; its ends are real directions. A rate puts its unit in the value.</p>
-        <Slider label="Speed" valueText={toward(speed)} spoken={spokenSpeed(speed, ['toward the gate', 'toward the shed'])} value={speed} min={-2} max={2} step={0.1} signed ends={['Toward the gate', 'Stopped', 'Toward the shed']} changesLights onChange={setSpeed} />
-        <Slider label="Sparkles" valueText={`${sparkles} per meter, each second`} value={sparkles} min={1} max={20} changesLights onChange={setSparkles} />
+        <Slider label="Speed" valueText={toward(speed)} spoken={spokenSpeed(speed, ['toward the gate', 'toward the shed'])} value={speed} min={-2} max={2} step={0.1} signed ends={['Toward the gate', 'Stopped', 'Toward the shed']} changesLights onChange={heard(setSpeed)} />
+        <Slider label="Sparkles" valueText={`${sparkles} per meter, each second`} value={sparkles} min={1} max={20} changesLights onChange={heard(setSparkles)} />
       </div>
     </Section>
   );
@@ -290,8 +302,8 @@ function Choices() {
         name="Switch"
         sub="On or off"
         cells={[
-          { state: 'rest', children: <Switch label="Bounces at the ends" on={bounce} changesLights onChange={setBounce} /> },
-          { state: 'rest', children: <Switch label="White LED" on={white} changesLights onChange={setWhite} /> },
+          { state: 'rest', children: <Switch label="Bounces at the ends" on={bounce} changesLights onChange={heard(setBounce)} /> },
+          { state: 'rest', children: <Switch label="White LED" on={white} changesLights onChange={heard(setWhite)} /> },
           { state: 'hover', children: sw(false, { demo: 'hover' }) },
           { state: 'pressed', children: sw(true, { demo: 'pressed' }) },
           { state: 'focus', children: sw(true, { demo: 'focus' }) },
@@ -303,7 +315,7 @@ function Choices() {
         name="Choice of a few"
         sub="Chosen has a check"
         cells={[
-          { state: 'rest', children: <Choice label="Stays on for" options={FOR} value={span} changesLights onChange={setSpan} /> },
+          { state: 'rest', children: <Choice label="Stays on for" options={FOR} value={span} changesLights onChange={heard(setSpan)} /> },
           { state: 'hover', children: <Choice label="Stays on for" options={FOR} value="10m" demo="hover" /> },
           { state: 'pressed', children: <Choice label="Stays on for" options={FOR} value="10m" demo="pressed" /> },
           { state: 'focus', note: 'Chosen and focused at once', children: <Choice label="Stays on for" options={FOR} value="10m" demo="focus" /> },
@@ -314,13 +326,13 @@ function Choices() {
       <div className={s.example}>
         <h3 className={s.name}>Unequal segments</h3>
         <p className={text.m}>Each segment takes its width from its words and keeps a slot for the check, so nothing moves when the choice does.</p>
-        <Choice label="Quick light, for" options={QUICK} value={quick} changesLights onChange={setQuick} />
+        <Choice label="Quick light, for" options={QUICK} value={quick} changesLights onChange={heard(setQuick)} />
       </div>
       <States
         name="Filter chip"
         sub="Chosen has a check"
         cells={[
-          { state: 'rest', children: <span className={s.line}><Chip chosen={chips.has('Favorites')} onChange={() => flip('Favorites')}>Favorites</Chip><Chip chosen={chips.has('Calm')} onChange={() => flip('Calm')}>Calm</Chip></span> },
+          { state: 'rest', children: <span className={s.line}><Chip chosen={chips.has('Favorites')} onChange={heard(() => flip('Favorites'))}>Favorites</Chip><Chip chosen={chips.has('Calm')} onChange={heard(() => flip('Calm'))}>Calm</Chip></span> },
           { state: 'hover', children: <span className={s.line}><Chip chosen demo="hover">Favorites</Chip><Chip chosen={false} demo="hover">Calm</Chip></span> },
           { state: 'pressed', children: <span className={s.line}><Chip chosen demo="pressed">Favorites</Chip><Chip chosen={false} demo="pressed">Calm</Chip></span> },
           { state: 'focus', note: 'Chosen, beside focused', children: <span className={s.line}><Chip chosen>Favorites</Chip><Chip chosen={false} demo="focus">Calm</Chip></span> },
@@ -333,7 +345,7 @@ function Choices() {
         <p className={text.m}>Where there is more, the row fades and the last chip is cut; at a desk an arrow scrolls it.</p>
         <ChipRow label="Filters">
           {FILTERS.map((c) => (
-            <Chip key={c} chosen={chips.has(c)} onChange={() => flip(c)}>
+            <Chip key={c} chosen={chips.has(c)} onChange={heard(() => flip(c))}>
               {c}
             </Chip>
           ))}
@@ -349,7 +361,7 @@ function Choices() {
       <div className={s.example}>
         <h3 className={s.name}>The place ladder</h3>
         <p className={text.m}>A strip’s places, smallest first; tapping again widens the choice.</p>
-        <Ladder label="Where" rungs={RUNGS} value={rung} onChange={setRung} />
+        <Ladder label="Where" rungs={RUNGS} value={rung} onChange={heard(setRung)} />
       </div>
       <States
         name="Ladder"
@@ -366,7 +378,7 @@ function Choices() {
         name="A row you choose"
         sub="One of several, as a list"
         cells={[
-          { state: 'rest', children: <ChoiceList label="See-through" rows={SEE} value={see} changesLights onChange={setSee} /> },
+          { state: 'rest', children: <ChoiceList label="See-through" rows={SEE} value={see} changesLights onChange={heard(setSee)} /> },
           { state: 'hover', children: <ChoiceList label="See-through, pointer over" rows={SEE.slice(0, 2)} value="mix" demo={{ id: 'off', state: 'hover' }} /> },
           { state: 'pressed', children: <ChoiceList label="See-through, pressed" rows={SEE.slice(0, 2)} value="mix" demo={{ id: 'off', state: 'pressed' }} /> },
           { state: 'focus', note: 'Focus beside chosen, and both at once', children: <ChoiceList label="See-through, focused" rows={SEE.slice(0, 3)} value="mix" demo={{ id: 'off', state: 'focus' }} /> },
@@ -398,7 +410,7 @@ function Rows() {
         name="Row in a list"
         sub="Looks, tools"
         cells={[
-          { state: 'rest', children: <ListRow name="Hearth glow" sub="Drifts along the eaves" picture={harvest()} arrow={false} onPress={() => {}} /> },
+          { state: 'rest', children: <ListRow name="Hearth glow" sub="Drifts along the eaves" picture={harvest()} arrow={false} onPress={heard(() => {})} /> },
           { state: 'hover', children: <ListRow name="Hearth glow" sub="Drifts along the eaves" picture={harvest()} arrow={false} demo="hover" /> },
           { state: 'pressed', children: <ListRow name="Hearth glow" sub="Drifts along the eaves" picture={harvest()} arrow={false} demo="pressed" /> },
           { state: 'focus', children: <ListRow name="Hearth glow" sub="Drifts along the eaves" picture={harvest()} arrow={false} demo="focus" /> },
@@ -409,15 +421,15 @@ function Rows() {
       <div className={s.example}>
         <h3 className={s.name}>Where I am, and a row that opens a setting</h3>
         <p className={text.m}>The selected row is a firmer surface with a hairline: no check, and never the warm ring.</p>
-        <ListRow name="Lighthouse sweep" sub="Selected" picture={<Ribbon colors={LAGOON} />} current arrow={false} onPress={() => {}} />
-        <ListRow name="Stays on" value="Until I take it off" picture={<Icon name="clock" />} onPress={() => {}} />
-        <ListRow name="See-through" sub="Plum dusk shows through it" value="On" picture={<Icon name="layers" />} onPress={() => {}} />
+        <ListRow name="Lighthouse sweep" sub="Selected" picture={<Ribbon colors={LAGOON} />} current arrow={false} onPress={heard(() => {})} />
+        <ListRow name="Stays on" value="Until I take it off" picture={<Icon name="clock" />} onPress={heard(() => {})} />
+        <ListRow name="See-through" sub="Plum dusk shows through it" value="On" picture={<Icon name="layers" />} onPress={heard(() => {})} />
       </div>
       <States
         name="Text field"
         sub="Search, a number"
         cells={[
-          { state: 'rest', children: <TextField label="Search looks" placeholder="Search looks" icon="search" value={search} onChange={setSearch} /> },
+          { state: 'rest', children: <TextField label="Search looks" placeholder="Search looks" icon="search" value={search} onChange={heard(setSearch)} /> },
           { state: 'hover', children: <TextField label="Search looks" placeholder="Search looks" icon="search" value="" demo="hover" /> },
           { state: 'pressed', note: 'Typing', children: <TextField label="Search looks, typing" icon="search" value="porch whi" /> },
           { state: 'focus', children: <TextField label="Search looks, focused" placeholder="Search looks" icon="search" value="" demo="focus" /> },
@@ -427,7 +439,7 @@ function Rows() {
       />
       <div className={s.example}>
         <h3 className={s.name}>A setting’s field</h3>
-        <TextField label="Seed" showLabel numeric value={seed} onChange={setSeed} error={seedError} />
+        <TextField label="Seed" showLabel numeric value={seed} onChange={heard(setSeed)} error={seedError} />
         <TextField label="Seed, for a pattern with none" value="4271" numeric disabled="This pattern has no seed" />
       </div>
       <States
@@ -446,7 +458,7 @@ function Rows() {
         name="Tile"
         sub="Health numbers"
         cells={[
-          { state: 'rest', children: <Tile name="Controllers" value="2" of="of 6 lighting" onPress={() => {}} /> },
+          { state: 'rest', children: <Tile name="Controllers" value="2" of="of 6 lighting" onPress={heard(() => {})} /> },
           { state: 'hover', children: <Tile name="Controllers" value="2" of="of 6 lighting" demo="hover" /> },
           { state: 'pressed', children: <Tile name="Controllers" value="2" of="of 6 lighting" demo="pressed" /> },
           { state: 'focus', children: <Tile name="Controllers" value="2" of="of 6 lighting" demo="focus" /> },
@@ -458,7 +470,7 @@ function Rows() {
         name="Add one more"
         sub="A dashed row"
         cells={[
-          { state: 'rest', children: <AddRow disabled={bands >= 12 ? '12 bands is the most' : null} onPress={() => setBands(bands + 1)}>Add a band ({bands} now)</AddRow> },
+          { state: 'rest', children: <AddRow disabled={bands >= 12 ? '12 bands is the most' : null} onPress={heard(() => setBands(bands + 1))}>Add a band ({bands} now)</AddRow> },
           { state: 'hover', children: <AddRow demo="hover">Add a band</AddRow> },
           { state: 'focus', children: <AddRow demo="focus">Add a band</AddRow> },
           { state: 'disabled', children: <AddRow disabled="12 bands is the most">Add a band</AddRow> },
@@ -516,14 +528,14 @@ function Overlays() {
             { id: 'top', label: 'Move to the top', icon: 'layers', says: 'It goes on top of everything' },
             { id: 'off', label: 'Take off', icon: 'x', disabled: 'Nothing is on here' },
           ]}
-          onAction={(id) => setDid(id === 'save' ? 'Chose “Save as a look”.' : 'Chose “Move to the top”.')}
+          onAction={heard((id) => setDid(id === 'save' ? 'Chose “Save as a look”.' : 'Chose “Move to the top”.'))}
         />
         <Tip tip="Lanterns drifting past the far cart gate">
           <Button tone="quiet" size="sm">
             Lanterns drifting…
           </Button>
         </Tip>
-        <Button tone="quiet" size="md" onPress={() => setAsking(true)}>
+        <Button opens="dialog" tone="quiet" size="md" onPress={heard(() => setAsking(true))}>
           Restore original
         </Button>
       </div>
@@ -535,10 +547,10 @@ function Overlays() {
         title="Restore the original?"
         confirm="Restore original"
         onCancel={() => setAsking(false)}
-        onConfirm={() => {
+        onConfirm={heard(() => {
           setAsking(false);
           setDid('Restored. Undo takes it back.');
-        }}
+        })}
       >
         Hearth glow goes back to how the config file has it. The version changed here is kept, so Undo takes it back.
       </ConfirmDialog>
@@ -572,7 +584,7 @@ function Kinds() {
     <Section id="kit-kinds" title="The kinds of setting" intro="Each kind of setting has one control, used wherever that kind appears. Color, bands, the dial, the other kinds and See-through follow in their own sections.">
       <div className={s.example}>
         <h3 className={s.name}>Travels</h3>
-        <TravelTiles value={travel} changesLights onChange={setTravel} />
+        <TravelTiles value={travel} changesLights onChange={heard(setTravel)} />
       </div>
       <States
         name="Travel tiles"
@@ -591,7 +603,7 @@ function Kinds() {
         <p className={cx(text.b, s.colorName)}>
           {name ? name.name : 'A color of your own'} {name?.white && <WMark />}
         </p>
-        <Swatches swatches={SWATCHES} value={color} changesLights onChange={setColor} onMore={() => setNote('The wheel opens here (P7a).')} />
+        <Swatches swatches={SWATCHES} value={color} changesLights onChange={heard(setColor)} onMore={heard(() => setNote('The wheel opens here (P7a).'))} />
       </div>
       <States
         name="Swatches"
@@ -600,7 +612,7 @@ function Kinds() {
           { state: 'hover', children: <Swatches swatches={SWATCHES.slice(0, 3)} value="yellow" demo="hover" /> },
           { state: 'pressed', children: <Swatches swatches={SWATCHES.slice(0, 3)} value="yellow" demo="pressed" /> },
           { state: 'focus', children: <Swatches swatches={SWATCHES.slice(0, 3)} value="yellow" demo="focus" /> },
-          { state: 'disabled', children: <Swatches swatches={SWATCHES.slice(0, 3)} value="red" disabled="Lost touch with Glowstack" onMore={() => {}} /> },
+          { state: 'disabled', children: <Swatches swatches={SWATCHES.slice(0, 3)} value="red" disabled="Lost touch with Glowstack" onMore={heard(() => {})} /> },
           { state: 'loading', note: 'Loading', children: <span className={s.line}><Skeleton shape="chip" width={44} /><Skeleton shape="chip" width={44} /><Skeleton shape="chip" width={44} /></span> },
         ]}
       />
@@ -612,8 +624,8 @@ function Kinds() {
       </div>
       <div className={s.example}>
         <h3 className={s.name}>Stepper and seed</h3>
-        <Stepper label="Band width" value={band} words={lightsWords} minReason="A band is at least 1 light" changesLights onChange={setBand} />
-        <Seed value={seed} changesLights onChange={setSeed} />
+        <Stepper label="Band width" value={band} words={lightsWords} minReason="A band is at least 1 light" changesLights onChange={heard(setBand)} />
+        <Seed value={seed} changesLights onChange={heard(setSeed)} />
       </div>
       <States
         name="Stepper"
@@ -626,13 +638,13 @@ function Kinds() {
           { state: 'disabled', children: <Stepper label="Band width, at its least" value={1} words={lightsWords} minReason="A band is at least 1 light" /> },
           { state: 'disabled', children: <Stepper label="Bands, at the most" value={12} max={12} words={(n) => `${n} ${n === 1 ? 'band' : 'bands'}`} maxReason="12 bands is the most" /> },
           { state: 'disabled', children: <Stepper label="Band width, while reconnecting" value={6} words={lightsWords} disabled="Lost touch with Glowstack" /> },
-          { state: 'loading', note: 'Typing it, with an error. A stepper has no loading form of its own: it is drawn once its number is known, and its screen shows the loading shape until then.', children: <NumberEditor label="Band width, typed" initial="0" decimal={false} autoFocus={false} read={() => ({ error: 'A band is at least 1 light' })} onApply={() => {}} onCancel={() => {}} /> },
-          { state: 'disabled', note: 'Typing it when the link is lost: Apply waits, and nothing is applied later', children: <NumberEditor label="Band width, typed while reconnecting" initial="24" decimal={false} autoFocus={false} disabled="Lost touch with Glowstack" read={(t) => ({ value: Number(t) })} onApply={() => {}} onCancel={() => {}} /> },
+          { state: 'loading', note: 'Typing it, with an error. A stepper has no loading form of its own: it is drawn once its number is known, and its screen shows the loading shape until then.', children: <NumberEditor label="Band width, typed" initial="0" decimal={false} autoFocus={false} read={() => ({ error: 'A band is at least 1 light' })} onApply={heard(() => {})} onCancel={() => {}} /> },
+          { state: 'disabled', note: 'Typing it when the link is lost: Apply waits, and nothing is applied later', children: <NumberEditor label="Band width, typed while reconnecting" initial="24" decimal={false} autoFocus={false} disabled="Lost touch with Glowstack" read={(t) => ({ value: Number(t) })} onApply={heard(() => {})} onCancel={() => {}} /> },
         ]}
       />
       <div className={s.example}>
         <h3 className={s.name}>Length, in three units</h3>
-        <Length label="Palette repeats every" meters={span} min={0.5} max={20} perMeter={60} unit={unit} onUnit={setUnit} changesLights onChange={setSpan} />
+        <Length label="Palette repeats every" meters={span} min={0.5} max={20} perMeter={60} unit={unit} onUnit={heard(setUnit)} changesLights onChange={heard(setSpan)} />
       </div>
       <States
         name="Length"
@@ -643,7 +655,7 @@ function Kinds() {
           { state: 'pressed', note: 'Dragging the slider', children: <Length label="Tail, pressed" meters={3} min={0.5} max={20} perMeter={60} unit="ft" demo="pressed" /> },
           { state: 'focus', note: 'On the slider', children: <Length label="Tail, focused" meters={3} min={0.5} max={20} perMeter={60} unit="ft" demo="focus" /> },
           { state: 'disabled', children: <Length label="Tail" meters={3} min={0.5} max={20} perMeter={60} unit="ft" disabled="This pattern has no tail" /> },
-          { state: 'loading', note: 'Typing it, out of range. Like the stepper, a length has no loading form of its own.', children: <NumberEditor label="Tail, in feet" initial="90" decimal autoFocus={false} read={() => ({ error: 'Between 1 ft 8 in and 66 ft' })} onApply={() => {}} onCancel={() => {}} /> },
+          { state: 'loading', note: 'Typing it, out of range. Like the stepper, a length has no loading form of its own.', children: <NumberEditor label="Tail, in feet" initial="90" decimal autoFocus={false} read={() => ({ error: 'Between 1 ft 8 in and 66 ft' })} onApply={heard(() => {})} onCancel={() => {}} /> },
         ]}
       />
       <States
@@ -700,7 +712,7 @@ function Sheets() {
           <p className={cx(text.m, s.sheetBody)}>These turn whole parts of the house up and down, on top of each look’s own brightness.</p>
         </SheetFrame>
       </div>
-      <Button tone="quiet" size="md" icon="up" onPress={() => setOpen(true)}>
+      <Button opens="dialog" tone="quiet" size="md" icon="up" onPress={heard(() => setOpen(true))}>
         Open a sheet
       </Button>
       {open && (
@@ -720,11 +732,11 @@ function Sheets() {
               step={0.1}
               signed
               ends={['Toward the gate', 'Stopped', 'Toward the shed']}
-              onChange={(v) => {
+              onChange={heard((v) => {
                 setSpeed(v);
                 setMoved((n) => n + 1);
-              }}
-              onChangeEnd={() => setLetGo((n) => n + 1)}
+              })}
+              onChangeEnd={heard(() => setLetGo((n) => n + 1))}
             />
             <BrightnessStrip
               label="Brightness of Hearth glow, in the sheet"
@@ -732,26 +744,26 @@ function Sheets() {
               size="big"
               value={level}
               colors={EMBER}
-              onChange={(v) => {
+              onChange={heard((v) => {
                 setLevel(v);
                 setMoved((n) => n + 1);
-              }}
-              onChangeEnd={() => setLetGo((n) => n + 1)}
+              })}
+              onChangeEnd={heard(() => setLetGo((n) => n + 1))}
             />
             <Stepper
               label="Band width, in the sheet"
               value={band}
               words={lightsWords}
               minReason="A band is at least 1 light"
-              onChange={(n) => {
+              onChange={heard((n) => {
                 setBand(n);
                 setMoved((m) => m + 1);
-              }}
+              })}
             />
-            <Switch label="Bounces at the ends" on={bounce} onChange={setBounce} />
-            <Choice label="Quick light, for" options={QUICK} value={quick} onChange={setQuick} />
+            <Switch label="Bounces at the ends" on={bounce} onChange={heard(setBounce)} />
+            <Choice label="Quick light, for" options={QUICK} value={quick} onChange={heard(setQuick)} />
             {SEE.map((r) => (
-              <ListRow key={r.id} name={r.name} sub={r.says} onPress={() => {}} />
+              <ListRow key={r.id} name={r.name} sub={r.says} onPress={heard(() => {})} />
             ))}
           </div>
         </Sheet>
@@ -778,15 +790,15 @@ function Cards() {
           </Card>
         )}
         <ButtonRow>
-          <Button size="md" onPress={() => setPulse(pulse + 1)} disabled={gone ? 'Put it back first' : null}>
+          <Button size="md" onPress={heard(() => setPulse(pulse + 1))} disabled={gone ? 'Put it back first' : null}>
             Someone else changed it
           </Button>
           {gone ? (
-            <Button tone="quiet" size="md" onPress={() => { setGone(false); setLeaving(false); }}>
+            <Button tone="quiet" size="md" onPress={heard(() => { setGone(false); setLeaving(false); })}>
               Put it back
             </Button>
           ) : (
-            <Button tone="quiet" size="md" onPress={() => { setLeaving(true); setTimeout(() => setGone(true), collapseMs()); }}>
+            <Button tone="quiet" size="md" onPress={heard(() => { setLeaving(true); setTimeout(() => setGone(true), collapseMs()); })}>
               Take off
             </Button>
           )}
