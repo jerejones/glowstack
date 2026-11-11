@@ -584,6 +584,7 @@ function Kinds() {
           { state: 'pressed', children: <TravelTiles value="travel-sweep" demo="pressed" /> },
           { state: 'focus', children: <TravelTiles value="travel-sweep" demo="focus" /> },
           { state: 'disabled', children: <TravelTiles value="travel-sweep" disabled="This pattern does not travel" /> },
+          { state: 'disabled', note: 'A house with no travel of two kinds: those tiles say so', children: <TravelTiles value="travel-sweep" missing={['travel-around', 'travel-route']} changesLights onChange={heard(() => undefined)} /> },
           { state: 'loading', note: 'Loading', children: <Skeleton shape="tile" /> },
         ]}
       />
