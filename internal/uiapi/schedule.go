@@ -958,13 +958,14 @@ func (u *ui) runStatus(e schedule.Entry, r schedule.Run, site schedule.Site, now
 		return TimedRun{}
 	case !r.Runs:
 		return runOf(e, r, "does_not_run", site)
-	case !r.Start.Before(now):
-		return runOf(e, r, "upcoming", site)
 	}
 	out := runOf(e, r, "missed", site)
-	switch why, ok := missed[runKey(e.ID, r.Start)]; {
+	why, ok := missed[runKey(e.ID, r.Start)]
+	switch {
 	case ok:
 		out.Why = why
+	case !r.Start.Before(now):
+		out.Status = "upcoming"
 	case r.Start.Before(now.Add(-journal.MaxAge)) || len(entries) >= journal.MaxEntries && r.Start.Before(oldest):
 		// The history has let go of that time: whether it went on is
 		// not known.

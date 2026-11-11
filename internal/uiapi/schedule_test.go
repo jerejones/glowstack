@@ -587,3 +587,53 @@ func TestScheduleCheck(t *testing.T) {
 		t.Fatalf("the spring night: %d %+v", code, night)
 	}
 }
+
+// A run whose command can't be made by its deadline is refused at the
+// write, like any command, and is missed with why; nothing goes on.
+func TestALateRunIsMissed(t *testing.T) {
+	z := siteZone(t)
+	start := time.Date(2026, 11, 11, 18, 0, 0, 0, z)
+	s := newSchedRig(t, start.Add(-time.Minute), docOf(&fictionalSite, timed("t1", "aurora-drift", "porch", "18:00", "1 h")), rigOptions{})
+	late := func(name string) {
+		if name == "schedule.fire" {
+			s.u.clock.skew.Add(commandMaxAge.Milliseconds() + 100)
+		}
+	}
+	committing.Store(&late)
+	defer committing.Store(nil)
+	s.tick(start)
+	if on := s.timedOn(); len(on) != 0 {
+		t.Fatalf("on late: %+v", on)
+	}
+	if r := s.runs()["t1"]; len(r) != 1 || r[0].Status != "missed" || r[0].Why != errLateAtChange.Text {
+		t.Fatalf("%+v", r)
+	}
+}
+
+// schedule.json is written at one point, schedChange, where every other
+// screen's undo items it overlaps are marked (decision 18): no other code
+// in the package replaces or writes it.
+func TestTheScheduleIsWrittenAtOnePoint(t *testing.T) {
+	files, _ := filepath.Glob("*.go")
+	n := 0
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, line := range strings.Split(string(b), "\n") {
+			if strings.Contains(line, "schedule.File") && (strings.Contains(line, "Replace(") || strings.Contains(line, "Write(")) {
+				n++
+				if f != "schedule.go" || !strings.Contains(line, "r.Replace(schedule.File, data, st.read") {
+					t.Errorf("%s writes the schedule: %s", f, strings.TrimSpace(line))
+				}
+			}
+		}
+	}
+	if n != 1 {
+		t.Errorf("%d writes of the schedule, want 1", n)
+	}
+}
