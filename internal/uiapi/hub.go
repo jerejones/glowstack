@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jerejones/glowstack/internal/app"
@@ -48,6 +49,9 @@ type hub struct {
 	// nothing tells the hub about are marked: it takes the health
 	// readings.
 	everySecond func()
+	// healthWatchers counts the sockets watching health (E5.1): the reread
+	// reads it only while one does.
+	healthWatchers atomic.Int64
 
 	updating sync.Mutex // one update at a time
 
@@ -159,6 +163,11 @@ func (h *hub) run(ctx context.Context) error {
 			if ts := rereadTopics(n); len(ts) > 0 {
 				if h.everySecond != nil {
 					h.everySecond()
+				}
+				if h.healthWatchers.Load() == 0 {
+					// Nobody watches health: its figures, new every second,
+					// must not raise the version every screen shares.
+					ts = slices.DeleteFunc(ts, func(t string) bool { return t == topicHealth })
 				}
 				h.mark(ts...)
 				<-h.wake // mark's own wake
