@@ -627,7 +627,11 @@ func TestLaterLapsDrawTheLookAsItIs(t *testing.T) {
 			var last, lastTwin []color.Color
 			worst := 0
 			lap := func() int64 { return int64(c.Now().Sub(l.Created) / lapLen) }
-			for range 3 * int(lapLen.Seconds()) * 60 { // three laps, at 60 frames a second
+			// To the end of the first whole lap after the change, at 60
+			// frames a second: across its start, which starts the cues
+			// again, and through it. A lap after it takes the same paths
+			// (nothing carries from lap to lap since E2b.6).
+			for lap() < 2 {
 				was := lap()
 				c.Advance(time.Second / 60)
 				f, tw := slices.Clone(a.frame(t, c.Now())), slices.Clone(twin.frame(t, c.Now()))
