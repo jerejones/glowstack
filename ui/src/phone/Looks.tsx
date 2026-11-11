@@ -16,6 +16,7 @@
 import { useMemo, useState } from 'react';
 import type { Pattern, Site } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
+import { useMine } from '../api/mine.ts';
 import { Link } from '../app/Link.tsx';
 import { Heading } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
@@ -54,9 +55,9 @@ function howItMoves(l: Described, site: Site | null): { icon: IconName | null; w
   return { icon, words: travel ? WORDS.travels(travel.name) : '' };
 }
 
-function LookTile({ look, site, on }: { look: Described; site: Site | null; on: string | undefined }) {
+function LookTile({ look, site, on, swap }: { look: Described; site: Site | null; on: string | undefined; swap: boolean }) {
   const line = howItMoves(look, site);
-  const to = pathTo('try', {}, on ? { look: look.id, on } : { look: look.id });
+  const to = pathTo('try', {}, { look: look.id, ...(on ? { on } : {}), ...(swap ? { swap: '1' } : {}) });
   return (
     <li className={styles.cell}>
       <Link to={to} className={cx(styles.tile)} aria-label={`${WORDS.tryOnLook(look.name)}${look.favorite ? `, ${WORDS.favorite}` : ''}`}>
@@ -80,8 +81,8 @@ function LookTile({ look, site, on }: { look: Described; site: Site | null; on: 
   );
 }
 
-function PatternTile({ pattern, on }: { pattern: Pattern; on: string | undefined }) {
-  const to = pathTo('try', {}, on ? { pattern: pattern.id, on } : { pattern: pattern.id });
+function PatternTile({ pattern, on, swap }: { pattern: Pattern; on: string | undefined; swap: boolean }) {
+  const to = pathTo('try', {}, { pattern: pattern.id, ...(on ? { on } : {}), ...(swap ? { swap: '1' } : {}) });
   return (
     <li className={styles.cell}>
       <Link to={to} className={cx(styles.tile)} aria-label={WORDS.tryOnLook(pattern.name)}>
@@ -98,6 +99,8 @@ function PatternTile({ pattern, on }: { pattern: Pattern; on: string | undefined
 export function Looks({ forPlace }: { forPlace: string | undefined }) {
   const library = useTopic('looks');
   const site = useSite();
+  // A try-on is open: the look tapped takes the place of the one in its sentence.
+  const swap = Boolean(useMine()?.tryon?.looks?.length);
   const looks = useMemo(() => (library?.looks ?? []) as Described[], [library]);
   const patterns = useMemo(() => (site?.patterns ?? []).filter((p) => !p.show), [site]);
   const [chosen, setChosen] = useState<Filter | null>(null);
@@ -141,7 +144,7 @@ export function Looks({ forPlace }: { forPlace: string | undefined }) {
             <NoMatch filter={filter} query={query} total={looks.length} onWider={() => setChosen({ kind: 'all' })} onClear={() => setQuery('')} onBuild={() => setChosen({ kind: 'build' })} />
           ) : (
             <ul className={styles.grid} aria-label={WORDS.looks}>
-              {filter.kind === 'build' ? pats.map((p) => <PatternTile key={p.id} pattern={p} on={forPlace} />) : list.map((l) => <LookTile key={l.id} look={l} site={site} on={forPlace} />)}
+              {filter.kind === 'build' ? pats.map((p) => <PatternTile key={p.id} pattern={p} on={forPlace} swap={swap} />) : list.map((l) => <LookTile key={l.id} look={l} site={site} on={forPlace} swap={swap} />)}
             </ul>
           )}
         </>

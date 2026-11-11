@@ -28,6 +28,9 @@ import { Sheet } from '../kit/Sheet.tsx';
 import { TabBar } from './TabBar.tsx';
 import { Tonight } from './Tonight.tsx';
 import { Looks } from './Looks.tsx';
+import { TryOnScreen } from './TryOn.tsx';
+import { PlacePicker } from './PlacePicker.tsx';
+import { TryOnBar } from './TryOnBar.tsx';
 import { cx } from '../styles/cx.ts';
 
 /** parentMatch is the route a sheet sits over, with the sheet's parameters. */
@@ -82,6 +85,14 @@ export function PhoneShell({ loc }: { loc: Location }) {
       }
       case 'task':
         tabs = false;
+        if (m.route.name === 'try') {
+          screen = <TryOnScreen query={m.query} />;
+          break;
+        }
+        if (m.route.name === 'try-place') {
+          screen = <PlacePicker />;
+          break;
+        }
         screen = (
           <Placeholder
             title={page.heading}
@@ -109,6 +120,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
           {screen}
         </main>
       </GateRegion>
+      {tabs && <TryOnBar />}
       {tabs && <TabBar current={tab} />}
       {sheet}
     </div>

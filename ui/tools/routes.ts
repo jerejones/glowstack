@@ -81,7 +81,7 @@ function paramValues(route: Route, name: string, src: Sources): string[] {
 }
 
 /** Query keys that stand instead of another (a try-on of a raw pattern instead of a look): not filled, and not needed. */
-const INSTEAD = new Set(['pattern']);
+const INSTEAD = new Set(['pattern', 'swap']);
 
 /** queryValue fills one query parameter, or gives undefined when the site has nothing for it (no saved look). */
 function queryValue(route: Route, key: string, src: Sources): string | undefined {

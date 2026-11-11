@@ -14,7 +14,7 @@
 // (the build's decisions, section 11, item 5).
 
 import { useSyncExternalStore } from 'react';
-import type { CommandArgs, Commands, Restart, SendOptions, Sent } from './commands.ts';
+import type { CommandArgs, Commands, Pressed, Restart, SendOptions, Sent } from './commands.ts';
 import type { Freshness } from './types.gen.ts';
 import { useMine } from './mine.ts';
 
@@ -71,6 +71,12 @@ export function send<N extends keyof CommandArgs>(name: N, args: CommandArgs[N],
     }
   });
   return sent;
+}
+
+/** press reads the stamp now and sends when fired: for a value held back while another is in flight (api/commands.ts, newest). */
+export function press<N extends keyof CommandArgs>(name: N, args: CommandArgs[N], opts?: SendOptions): Pressed {
+  if (!cmds) throw new Error('press() before provideCommands()');
+  return cmds.press(name, args, opts);
 }
 
 /** UndoState is what this screen's Undo button says. */

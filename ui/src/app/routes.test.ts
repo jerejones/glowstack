@@ -17,6 +17,7 @@ const TABLE: [string, string][] = [
   ['place/porch', 'place'],
   ['looks', 'looks'],
   ['try', 'try'],
+  ['try/place', 'try-place'],
   ['look/12', 'look'],
   ['look/12/more', 'look-more'],
   ['look/12/eyes-up', 'eyes-up'],

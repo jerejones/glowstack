@@ -57,7 +57,7 @@ function useNow(): number {
 }
 
 /** thumbFor is the picture of a look on the house: its saved look's thumbnail when it has one. */
-export function thumbFor(l: HouseLook, library: readonly LibraryLook[] | null | undefined): ThumbOf | null {
+export function thumbFor(l: Pick<HouseLook, 'look'>, library: readonly LibraryLook[] | null | undefined): ThumbOf | null {
   const saved = l.look ? library?.find((x) => x.id === l.look) : undefined;
   if (saved) return { url: saved.thumb };
   return l.look ? { look: l.look } : null;

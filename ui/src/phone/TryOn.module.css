@@ -1,0 +1,220 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* Trying on (p-tryon, p-tryon-putting, p-tryon-failed): a task screen, no tab bar. */
+.screen {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  padding-bottom: var(--space-16);
+}
+
+/* The X at the left, "Not on the house yet" centered in cool capitals. */
+.top {
+  display: grid;
+  grid-template-columns: 44px 1fr 44px;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-12) var(--space-16) var(--space-8);
+}
+
+.heading {
+  margin: 0;
+  text-align: center;
+  color: var(--screen);
+}
+
+.topEnd {
+  width: 44px;
+}
+
+/* The cool dashed frame: this is the try-on, on this screen only. */
+.frame {
+  position: relative;
+  margin: 0 var(--space-8);
+  padding: var(--space-8) var(--space-4) var(--space-4);
+  border: 1.5px dashed var(--screen-line); /* not text: the try-on's frame */
+  border-radius: var(--radius-24);
+  background: linear-gradient(var(--screen-wash), var(--screen-wash-end));
+}
+
+/* Held: the frame steps aside, the house shows what is on now. */
+.frame[data-held] {
+  border-color: var(--line2);
+  background: none;
+}
+
+.label {
+  padding: var(--space-4) var(--space-8) 0;
+}
+
+.nowLabel {
+  margin: 0;
+  padding: var(--space-6) var(--space-12);
+  color: var(--t2);
+}
+
+.tooMany {
+  margin: var(--space-4) var(--space-12) 0;
+  color: var(--t2);
+}
+
+.house {
+  min-width: 0;
+}
+
+.holdRow {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 var(--space-6) var(--space-6);
+}
+
+.hold {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--hit-phone);
+  padding: 0 var(--space-16);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--edge); /* not text: the button's outline */
+  background: var(--on-picture);
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+  touch-action: none;
+  user-select: none;
+  transition:
+    background-color var(--dur-step),
+    transform var(--dur-step);
+}
+
+.hold[data-hovered] {
+  background: var(--s2);
+}
+
+.hold[data-pressed] {
+  background: var(--s3);
+  transform: scale(var(--press-scale));
+}
+
+.hold[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+/* The sentence, set large: each part a control. */
+.sentence {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  padding: var(--space-20) var(--space-16) 0 var(--space-20);
+}
+
+/* While it goes on, the sentence is held: one step quieter, its colors kept. */
+.sentence[data-held] {
+  --t1: var(--step-t1);
+  --t2: var(--step-t2);
+}
+
+.part {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8) var(--space-12);
+  margin: 0;
+  min-width: 0;
+}
+
+.word {
+  color: var(--t2);
+}
+
+.strip {
+  flex: 1;
+  min-width: 200px;
+}
+
+.what {
+  display: flex;
+  gap: var(--space-12);
+  margin-top: var(--space-6);
+  color: var(--t2);
+}
+
+.whatIcon {
+  flex: none;
+  color: var(--t2);
+}
+
+.whatWords {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The lines and buttons at the end, in thumb reach. */
+.end {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  margin-top: auto;
+  padding: var(--space-20) var(--space-16) 0;
+}
+
+.dark {
+  display: block;
+}
+
+.buttons {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-8);
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+}
+
+.sheetBody {
+  padding: 0 var(--space-16) var(--space-24);
+}
+
+/* Nothing tried on. */
+.nothing {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-24) var(--space-20);
+}
+
+.nothingTitle {
+  margin: var(--space-8) 0 0;
+}
+
+.nothingLine {
+  margin: 0;
+  color: var(--t2);
+}
+
+.seeAll {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-10);
+  min-height: var(--h-btn);
+  margin-top: var(--space-16);
+  border-radius: var(--radius-pill);
+  background: var(--s3);
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+  text-decoration: none;
+}
+
+.seeAll[data-hovered] {
+  background: var(--s4);
+}
+
+.seeAll[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}

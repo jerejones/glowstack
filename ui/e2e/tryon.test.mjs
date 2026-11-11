@@ -1,0 +1,177 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Job E1 on the phone (slices P3a, P3b): tap a look, see it on this screen
+// only, press "Put on the house", and it is on the fake controllers; from
+// a lit house and from a dark one (every zone at 0%, raised from the
+// try-on's amber line). Undo takes it back (job E10). A try-on changes
+// nothing on the fakes or on a second screen. With the reply to Put on
+// dropped, the screen says it could not confirm, then the truth: on if it
+// went on, "Try again" (once) if it did not.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { VIEWPORTS, busy, chrome, glowctlBin, playwright, startGlowstack } from './harness.mjs';
+
+const pw = playwright();
+const skip = pw ? false : 'PLAYWRIGHT is not set';
+
+// Quiet blue (solid #1e3cff) on the shed's ridge: a working strip on a controller the fakes start.
+const LOOK = 'quiet-blue';
+const PLACE = 'shed-ridge';
+
+let gs, browser, site;
+const ctl = (...args) => execFileSync(glowctlBin(), ['--server', gs.url, ...args], { stdio: ['ignore', 'ignore', 'inherit'] });
+const layers = async () => (await (await fetch(gs.url + '/api/v1/layers')).json()).layers;
+
+before(async () => {
+  if (skip) return;
+  gs = await startGlowstack(undefined, { fakes: true });
+  browser = await chrome(pw);
+  site = await (await fetch(gs.url + '/api/ui/v1/site')).json();
+});
+after(async () => {
+  await browser?.close();
+  await gs?.stop();
+});
+
+/** ridge is the color the fake shows at the middle of the shed's ridge. */
+async function ridge() {
+  const strip = site.strips.find((s) => s.id === PLACE);
+  const c = site.controllers[strip.controller];
+  const res = await fetch(`http://127.0.0.1:${gs.fakeBase + strip.controller}/frame`);
+  const ch = Number(res.headers.get('X-Channels')) || 3;
+  const b = new Uint8Array(await res.arrayBuffer());
+  const o = (Math.floor((strip.first + strip.last) / 2) - c.first) * ch;
+  return [b[o] ?? 0, b[o + 1] ?? 0, b[o + 2] ?? 0];
+}
+// Blue by hue, not by level: the power limit may hold the lights back on a busy house.
+const blue = ([r, g, b]) => b > 30 && b > 2 * r && b > 1.5 * g;
+const until = async (fn, what, ms = 15_000) => {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (await fn()) return;
+    await new Promise((ok) => setTimeout(ok, 200));
+  }
+  assert.fail(`timed out: ${what}`);
+};
+
+async function phone() {
+  const ctx = await browser.newContext(VIEWPORTS[0]);
+  const page = await ctx.newPage();
+  return { ctx, page };
+}
+const live = (page) => page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true', null, { timeout: 20_000 });
+const button = (page, name) => page.getByRole('button', { name, exact: true });
+
+/** tryOn opens Looks, taps the look, and chooses the place from the list of places; or (byLink) opens the try-on's link. */
+async function tryOn(page, byLink = false) {
+  if (byLink) {
+    await page.goto(`${gs.url}/v2/try?look=${LOOK}&on=${PLACE}`, { waitUntil: 'load' });
+    await live(page);
+    await page.getByRole('button', { name: /^Shed ridge/ }).waitFor();
+    return;
+  }
+  await page.goto(gs.url + '/v2/looks', { waitUntil: 'load' });
+  await live(page);
+  await page.getByRole('link', { name: 'Try on Quiet blue' }).click();
+  await page.getByText('Not on the house yet').waitFor();
+  await page.getByRole('button', { name: /^Everything/ }).first().click();
+  await page.waitForURL(/\/try\/place$/);
+  await page.getByRole('button', { name: /^Shed ridge/ }).click();
+  await page.getByRole('button', { name: 'Close' }).first().click();
+  await page.waitForURL(/\/try$/);
+  await page.getByRole('button', { name: /^Shed ridge/ }).waitFor();
+}
+
+test('from a lit house: a try-on reaches nothing; Put on reaches the fakes; Undo takes it back', { skip }, async () => {
+  busy(gs.url);
+  const { ctx, page } = await phone();
+  const other = await phone();
+  try {
+    await other.page.goto(gs.url + '/v2/', { waitUntil: 'load' });
+    await live(other.page);
+    const before = await ridge();
+    const stackBefore = (await layers()).map((l) => l.id).sort();
+    await tryOn(page);
+    // This screen only: the fakes, the house and the other screen are as they were.
+    await new Promise((ok) => setTimeout(ok, 1500));
+    assert.ok(!blue(await ridge()), `the ridge shows ${await ridge()} while only trying on`);
+    assert.deepEqual((await layers()).map((l) => l.id).sort(), stackBefore);
+    assert.equal(await other.page.locator('text=Trying on').count(), 0);
+    assert.ok(!blue(before));
+
+    await page.getByRole('button', { name: 'Put on the house', exact: true }).click();
+    await page.waitForURL((u) => u.pathname.endsWith('/v2/'), { timeout: 15_000 });
+    await until(async () => blue(await ridge()), 'the ridge turns blue on the fake');
+    assert.equal((await layers()).length, stackBefore.length + 1);
+    // The other screen sees it; Undo says what it takes back.
+    await other.page.getByText('Quiet blue on Shed ridge').waitFor({ timeout: 10_000 });
+    const undo = page.getByRole('button', { name: /^Undo: Take Quiet blue off Shed ridge/ });
+    await undo.waitFor();
+    await undo.click();
+    await until(async () => (await layers()).length === stackBefore.length, 'the look is taken off');
+    await until(async () => !blue(await ridge()), 'the ridge is no longer blue');
+  } finally {
+    await ctx.close();
+    await other.ctx.close();
+  }
+});
+
+test('from a dark house: the amber line raises the zone, and Put on lights it', { skip }, async () => {
+  ctl('rm', '--all');
+  for (const z of site.zones) ctl('bri', z.id, '0');
+  const { ctx, page } = await phone();
+  try {
+    await tryOn(page, true);
+    await page.getByText("Shed is at 0% now, so this won't show.", { exact: false }).waitFor();
+    await page.getByRole('button', { name: /^Raise Shed/ }).click();
+    await page.getByText("Shed is at 0% now", { exact: false }).waitFor({ state: 'detached', timeout: 10_000 });
+    await page.getByRole('button', { name: 'Put on the house', exact: true }).click();
+    await page.waitForURL((u) => u.pathname.endsWith('/v2/'), { timeout: 15_000 });
+    await until(async () => blue(await ridge()), 'the ridge turns blue on the fake');
+  } finally {
+    await ctx.close();
+  }
+});
+
+for (const reaches of [true, false]) {
+  test(`the reply to Put on is lost (the command ${reaches ? 'arrived' : 'never arrived'}): Checking…, then the truth${reaches ? '' : ', and Try again puts it on once'}`, { skip }, async () => {
+    ctl('rm', '--all');
+    for (const z of site.zones) ctl('bri', z.id, '1');
+    await until(async () => (await layers()).length === 0, 'the house is dark');
+    const { ctx, page } = await phone();
+    try {
+      await tryOn(page, true);
+      let drop = true;
+      const ids = [];
+      await page.route(/\/api\/ui\/v1\/do\/tryon\.put_on$/, async (route) => {
+        ids.push(route.request().postDataJSON().id);
+        if (!drop) return route.continue();
+        // The reply never comes: the request reaches the server (or not), and the page hears nothing.
+        if (reaches) await route.fetch().catch(() => {});
+        await route.abort('connectionfailed');
+      });
+      await page.getByRole('button', { name: 'Put on the house', exact: true }).click();
+      if (reaches) {
+        // It went on: the screen goes on to Tonight as if nothing had happened.
+        await page.waitForURL((u) => u.pathname.endsWith('/v2/'), { timeout: 15_000 });
+        assert.equal((await layers()).length, 1);
+      } else {
+        await page.getByText("We couldn't confirm Quiet blue went on.", { exact: false }).waitFor();
+        await page.getByText('Quiet blue did not go on.', { exact: false }).waitFor({ timeout: 15_000 });
+        assert.equal((await layers()).length, 0, 'nothing went on');
+        drop = false;
+        await button(page, 'Try again').click();
+        await page.waitForURL((u) => u.pathname.endsWith('/v2/'), { timeout: 15_000 });
+        assert.equal((await layers()).length, 1, 'on once');
+        assert.equal(ids.length, 2);
+        assert.equal(ids[0], ids[1], 'Try again sends the same id');
+      }
+      await until(async () => blue(await ridge()), 'the ridge turns blue on the fake');
+    } finally {
+      await ctx.close();
+    }
+  });
+}

@@ -110,8 +110,9 @@ export async function startGlowstack(site = SITE, opts = {}) {
   if (!opts.data && existsSync(join(site, 'data'))) cpSync(join(site, 'data'), data, { recursive: true });
   let out = ['--output', 'none'];
   let fake = null;
+  let base = null;
   if (fakes) {
-    const base = await freeBlock(64);
+    base = await freeBlock(64);
     const flagsFile = join(site, 'fake', 'fakewled.flags');
     const flags = existsSync(flagsFile) ? readFileSync(flagsFile, 'utf8').trim().split(/\s+/).filter(Boolean) : [];
     fake = spawn(fakeBinary(), ['--from-config', join(site, 'config'), '--base-port', String(base), '--stats', '0', ...flags], { stdio: 'ignore' });
@@ -158,7 +159,8 @@ export async function startGlowstack(site = SITE, opts = {}) {
     }
     process.off('exit', orphan);
   };
-  return { url, stop, kill, data, log: () => log, pid: child.pid };
+  // fakeBase: controller i's fake answers HTTP on 127.0.0.1:fakeBase+i (GET /frame is what it shows).
+  return { url, stop, kill, data, log: () => log, pid: child.pid, fakeBase: base };
 }
 
 let builtCtl;
