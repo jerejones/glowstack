@@ -222,7 +222,7 @@ func showSave(x *run, a any) (CommandReply, *ErrorDetail) {
 		// copy it draws is the same show.
 		saved.layer = st.layer
 	}
-	saved.version = d.versions.Add(1)
+	saved.version = draftSerials.Add(1)
 	d.state.Store(&saved)
 	return CommandReply{IDs: []string{id}, Look: id, Kept: kept, Text: text + keptText(kept)}, nil
 }

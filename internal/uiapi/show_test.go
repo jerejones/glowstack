@@ -391,7 +391,6 @@ func TestTheDraftAgainstAModel(t *testing.T) {
 	rng := rand.New(rand.NewPCG(19, 9))
 	var m draftModel
 	m.speed = 1
-	keyN := 0
 	pick := func(xs []modelCue) (int, modelCue) {
 		if len(xs) == 0 || rng.IntN(8) == 0 {
 			return -1, modelCue{key: "c999", name: "nobody"}
@@ -428,8 +427,7 @@ func TestTheDraftAgainstAModel(t *testing.T) {
 				ok = false
 			}
 			if ok {
-				keyN++
-				c := modelCue{key: fmt.Sprintf("c%d", keyN), name: n, at: at}
+				c := modelCue{key: "new", name: n, at: at} // its key is the reply's
 				if fields["before"] == nil {
 					next.cues = append(next.cues, c)
 				} else {
@@ -510,8 +508,7 @@ func TestTheDraftAgainstAModel(t *testing.T) {
 			}
 			fields, name = map[string]any{"name": n, "at": at}, "show.act.add"
 			if ok {
-				keyN++
-				next.acts = append(next.acts, modelCue{key: fmt.Sprintf("a%d", keyN), name: n, at: at})
+				next.acts = append(next.acts, modelCue{key: "new", name: n, at: at}) // its key is the reply's
 				slices.SortStableFunc(next.acts, func(x, y modelCue) int { return int(x.at - y.at) })
 			}
 		case 6: // take an act out
@@ -550,6 +547,18 @@ func TestTheDraftAgainstAModel(t *testing.T) {
 		}
 		if a.reply.Skipped {
 			continue
+		}
+		for _, xs := range [][]modelCue{next.cues, next.acts} {
+			for i := range xs {
+				if xs[i].key == "new" {
+					for _, o := range append(slices.Clone(m.cues), m.acts...) {
+						if o.key == a.reply.Item {
+							t.Fatalf("step %d: key %s given again", step, o.key)
+						}
+					}
+					xs[i].key = a.reply.Item
+				}
+			}
 		}
 		m = next
 		st := sc.draftNow()

@@ -135,3 +135,57 @@ func writeFile(t *testing.T, path, s string) {
 		t.Fatal(err)
 	}
 }
+
+// R1: a version a screen names (decision 19) is never given twice in one
+// start of the server, across drafts, opens, closes and screens; and a
+// cue's or act's key is never given twice either, so a press made on one
+// draft can't save, undo or change another. Every press here names what
+// the screen showed of a draft that has since been replaced.
+func TestR1ADraftsVersionsAndKeysAreNeverReused(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	a, b := r.screen("A"), r.screen("B")
+	seen := map[string]string{}
+	note := func(sc *screen, what string) string {
+		t.Helper()
+		v := sc.expect()
+		if was, ok := seen[v]; ok {
+			t.Fatalf("version %s given to %s and to %s", v, was, what)
+		}
+		seen[v] = what
+		return v
+	}
+	type shown struct{ version, cue, act string }
+	draft := func(sc *screen, name string) shown {
+		t.Helper()
+		sc.do("show.open", "", map[string]any{"name": name}).must(t)
+		note(sc, name+" opened")
+		cue := sc.do("show.cue.add", "", map[string]any{"pattern": "solid", "settings": map[string]any{"color": "#ff0000"}}).must(t).Item
+		note(sc, name+" with a cue")
+		act := sc.do("show.act.add", "", map[string]any{"name": "One", "at": 0.0}).must(t).Item
+		return shown{note(sc, name+" with an act"), cue, act}
+	}
+	first := draft(a, "First")
+	draft(b, "Elsewhere") // another screen's drafts share no version
+	for _, replace := range []string{"open", "close then open"} {
+		if replace == "close then open" {
+			a.do("show.close", "", nil).must(t)
+		}
+		second := draft(a, "Second "+replace)
+		if second.cue == first.cue || second.act == first.act {
+			t.Fatalf("%s: keys given again: %v and %v", replace, first, second)
+		}
+		// Presses made on the first draft, arriving now.
+		a.do("show.save", "", map[string]any{"expect": first.version, "name": "Stale"}).refused(t, "changed")
+		a.do("show.undo", "", map[string]any{"expect": first.version}).refused(t, "changed")
+		a.do("show.cue.change", "", map[string]any{"cue": first.cue, "at": 3.0}).refused(t, "not_found")
+		a.do("show.cue.remove", "", map[string]any{"cue": first.cue}).refused(t, "not_found")
+		a.do("show.act.remove", "", map[string]any{"act": first.act}).refused(t, "not_found")
+		if st := a.draftNow(); len(st.spec.Cues) != 1 || secs(st.spec.Cues[0].At) != 0 {
+			t.Fatalf("%s: the second draft was changed by presses on the first", replace)
+		}
+		first = second
+	}
+	// An undo back to an earlier state is a new version too.
+	a.do("show.undo", "", map[string]any{"expect": a.expect()}).must(t)
+	note(a, "after an undo")
+}

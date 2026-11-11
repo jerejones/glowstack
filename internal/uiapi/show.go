@@ -59,8 +59,6 @@ type showDraft struct {
 	origin time.Time
 	// loop loops the rehearsal, whatever the show's own setting.
 	loop atomic.Bool
-	// versions numbers the draft's versions.
-	versions atomic.Uint64
 }
 
 // draftState is a draft as it stands. It is never changed once made.
@@ -74,7 +72,6 @@ type draftState struct {
 	spec                 config.Show // the show as drafted; ID is from, or draftID
 	cues                 []string    // each cue's key, with spec.Cues
 	acts                 []string    // each act's key, with spec.Acts
-	next                 int         // the last key's number
 	// layer is what the rehearsal draws: the draft as a show, with its own
 	// copy of it and its anchors. drawable is false while it can't be drawn
 	// (no cues yet): problem says why.
@@ -87,6 +84,17 @@ type draftState struct {
 	undo  string
 	depth int
 }
+
+// draftSerials numbers every version of every draft, and partKeys every
+// cue's and act's key, for the whole of one start of the server: they
+// only go up, so a version or a key a screen names is never given again,
+// to another draft or another screen's (decision 19; WP19 review 1, R1).
+// A press made on a draft since replaced is refused, never applied to
+// the draft there is now.
+var draftSerials, partKeys, draftRevisions atomic.Uint64
+
+// newPartKey is a new cue's ("c") or act's ("a") key.
+func newPartKey(kind string) string { return kind + strconv.FormatUint(partKeys.Add(1), 10) }
 
 // draftID is the id a new show is drawn under until it is saved: no saved
 // show or pattern can have it (a colon is not allowed in one made here).
@@ -225,7 +233,7 @@ func (st *draftState) effectID() string { return cmpOr(st.spec.ID, draftID) }
 // what taking the change back does. A spec that can't be drawn for a
 // reason other than having no cues is refused.
 func (x *run) changeDraft(d *showDraft, st *draftState, spec config.Show, cues, acts []string, undo string) (*draftState, *ErrorDetail) {
-	next := &draftState{from: st.from, source: st.source, opened: st.opened, spec: spec, cues: cues, acts: acts, next: st.next,
+	next := &draftState{from: st.from, source: st.source, opened: st.opened, spec: spec, cues: cues, acts: acts,
 		prev: st, undo: undo, depth: st.depth + 1}
 	if next.depth > maxDraftUndo {
 		// Forget the oldest: copy the chain up to the limit.
@@ -273,7 +281,7 @@ func (u *ui) drawDraft(d *showDraft, was, next *draftState) *ErrorDetail {
 	l := was.layer
 	l.Effect, l.Preset, l.Base, l.Show = id, "", nil, cp
 	l.Params = map[string]any{"fade_in": "0s", "fade_out": "0s"}
-	l.Revision = d.versions.Load() + 1
+	l.Revision = draftRevisions.Add(1) // a new one for every draft drawn, for the engines' caches
 	if err := v.Engine.Check(&l); err != nil {
 		return &ErrorDetail{Code: "bad_request", Text: "That can't be drawn: " + err.Error() + "."}
 	}
@@ -298,7 +306,7 @@ func showsByID(shows []config.Show) map[string]config.Show {
 // commit stages next as the draft, at the command's commit.
 func (x *run) commitDraft(d *showDraft, next *draftState) {
 	x.h.Also(func() {
-		next.version = d.versions.Add(1)
+		next.version = draftSerials.Add(1)
 		d.state.Store(next)
 	})
 }
@@ -347,12 +355,10 @@ func showOpen(x *run, a any) (CommandReply, *ErrorDetail) {
 		st.spec = config.Show{Name: name}
 	}
 	for range st.spec.Cues {
-		st.next++
-		st.cues = append(st.cues, "c"+strconv.Itoa(st.next))
+		st.cues = append(st.cues, newPartKey("c"))
 	}
 	for range st.spec.Acts {
-		st.next++
-		st.acts = append(st.acts, "a"+strconv.Itoa(st.next))
+		st.acts = append(st.acts, newPartKey("a"))
 	}
 	st.layer = stack.Layer{ID: "rehearsal", Owner: stack.OwnerScreen, Target: u.gens.get(u.app).site.Everything,
 		Seed: rand.Uint64() | 1, Created: d.origin, Updated: d.origin}
@@ -365,7 +371,7 @@ func showOpen(x *run, a any) (CommandReply, *ErrorDetail) {
 	d.loop.Store(st.spec.Loop)
 	s := x.s
 	x.h.Also(func() {
-		st.version = d.versions.Add(1)
+		st.version = draftSerials.Add(1)
 		d.state.Store(st)
 		s.show.Store(d)
 	})
@@ -585,14 +591,13 @@ func showCueAdd(x *run, a any) (CommandReply, *ErrorDetail) {
 		}
 		at = i
 	}
-	key := "c" + strconv.Itoa(st.next+1)
+	key := newPartKey("c")
 	spec.Cues = slices.Insert(spec.Cues, at, cue)
 	cues := slices.Insert(slices.Clone(st.cues), at, key)
 	next, bad := x.changeDraft(d, st, spec, cues, st.acts, "Take "+name+" out")
 	if bad != nil {
 		return CommandReply{}, bad
 	}
-	next.next = st.next + 1
 	x.commitDraft(d, next)
 	return CommandReply{IDs: []string{}, Item: key, Text: "Added " + name}, nil
 }
@@ -859,7 +864,7 @@ func showActAdd(x *run, a any) (CommandReply, *ErrorDetail) {
 	if bad := checkTime("The length", c.For); bad != nil {
 		return CommandReply{}, bad
 	}
-	key := "a" + strconv.Itoa(st.next+1)
+	key := newPartKey("a")
 	spec.Acts = append(spec.Acts, config.ShowAct{Name: name, At: durText(c.At), For: durText(c.For)})
 	acts := append(slices.Clone(st.acts), key)
 	sortActs(spec.Acts, acts)
@@ -867,7 +872,6 @@ func showActAdd(x *run, a any) (CommandReply, *ErrorDetail) {
 	if bad != nil {
 		return CommandReply{}, bad
 	}
-	next.next = st.next + 1
 	x.commitDraft(d, next)
 	return CommandReply{IDs: []string{}, Item: key, Text: "Added the act " + name}, nil
 }
@@ -943,9 +947,6 @@ func showUndo(x *run, a any) (CommandReply, *ErrorDetail) {
 	back := *st.prev
 	// It saves where it was saved: what the draft is about now stays.
 	back.from, back.source, back.opened, back.spec.ID = st.from, st.source, st.opened, st.spec.ID
-	// A key is a cue's or act's for good: one given since is never given
-	// again, to a cue the undo takes out or to any other.
-	back.next = st.next
 	// The earlier draft, drawn again from here: its anchors carried on
 	// from the draft as it is, so nothing jumps.
 	if bad := x.u.drawDraft(d, st, &back); bad != nil {
