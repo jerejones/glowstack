@@ -56,6 +56,10 @@ type Pipeline struct {
 	mu     sync.Mutex
 	report PowerReport
 	scales LightScales // Scale and Need rewritten each frame, under mu
+	// captured is the last frame kept for a Capturer, under mu; capNext
+	// asks Process to keep the next (frame goroutine only).
+	captured *Capture
+	capNext  bool
 }
 
 // pipe is the Pipeline state only the frame goroutine touches.
@@ -417,6 +421,11 @@ func (p *Pipeline) Process(f clock.Frame, buf *render.Buffer, out []Frame) {
 	}
 
 	// 3. Scale, dither and quantise.
+	var capture *Capture
+	if p.capNext {
+		p.capNext = false
+		capture = p.startCapture(f.Seq)
+	}
 	when := time.Unix(0, int64(f.T*1e9))
 	lowest := 1.0
 	for i := range out {
@@ -458,6 +467,9 @@ func (p *Pipeline) Process(f clock.Frame, buf *render.Buffer, out []Frame) {
 		}
 	}
 	p.publish(when, lowest)
+	if capture != nil {
+		p.finishCapture(capture, out)
+	}
 }
 
 func (p *Pipeline) publish(when time.Time, lowest float64) {

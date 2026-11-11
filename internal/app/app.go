@@ -122,6 +122,8 @@ type App struct {
 	// frame being observed was rendered with.
 	pactive  []stack.Active
 	observed Observed
+	// sampleNext asks the next frame to be a sample (RequestSample).
+	sampleNext atomic.Bool
 
 	// mu guards the fields Reload replaces (see Current), gen and
 	// presetWarnings.
@@ -248,12 +250,27 @@ func (a *App) OnFrame(fn func(clock.Frame, *render.Buffer)) {
 	a.obsMu.Unlock()
 }
 
+// RequestSample asks for the next frame to be a sample, whole: drawn with
+// covered lights too (render.Compositor.DrawCovered), seen by the
+// observers as Sampled, and kept by the stage when it is an
+// output.Capturer. It costs that one frame the drawing of what is covered
+// and the copies.
+func (a *App) RequestSample() { a.sampleNext.Store(true) }
+
 // Observed is what a frame was rendered with.
 type Observed struct {
 	View
 	// Compositor rendered the frame; its Top says which layer shows at
 	// each pixel.
 	Compositor *render.Compositor
+	// Active is the house stack the frame was drawn from, top first,
+	// looks fading out included. It is the frame loop's: read it at once.
+	Active []stack.Active
+	// Sampled is set for a frame taken as a sample (RequestSample): its
+	// covered lights were drawn, and the stage keeps its Capture of frame
+	// Seq.
+	Sampled bool
+	Seq     uint64
 }
 
 // Observed returns what the frame being observed was rendered with. Call
@@ -298,13 +315,24 @@ func (a *App) RenderFrame(f clock.Frame) error {
 	// and free their ids. The live map renders them on its own clock.
 	a.pactive = a.Preview.Frame(f.Time, a.pactive[:0])
 	a.layers = eng.Resolve(a.active, a.layers[:0])
+	// A sample asked for is taken from this frame, whole: it is consumed
+	// here, at the frame's start, so the compositor draws covered lights,
+	// the observers see Sampled and the stage keeps its Capture, all for
+	// this one frame.
+	sampled := a.sampleNext.Swap(false)
+	comp.DrawCovered = sampled
 	comp.Render(f, a.layers, buf)
-	a.observed = Observed{View: View{Config: cfg, Layout: lay, Mappings: mappings, Palettes: palettes, Engine: eng, Gen: gen}, Compositor: comp}
+	comp.DrawCovered = false
+	a.observed = Observed{View: View{Config: cfg, Layout: lay, Mappings: mappings, Palettes: palettes, Engine: eng, Gen: gen},
+		Compositor: comp, Active: a.active, Sampled: sampled, Seq: f.Seq}
 	a.obsMu.RLock()
 	for _, fn := range a.observers {
 		fn(f, buf)
 	}
 	a.obsMu.RUnlock()
+	if c, ok := stage.(output.Capturer); ok && sampled {
+		c.CaptureFrame()
+	}
 	stage.Process(f, buf, frames)
 	var errs []error
 	for i := range frames {

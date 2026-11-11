@@ -17,6 +17,7 @@ import (
 // whyOf asks the running program why a look (or a strip) is dark.
 func (r *rig) whyOf(query string) Why {
 	r.t.Helper()
+	r.measured(1)
 	var w Why
 	if code := r.do("GET", r.url+APIPath+"why?"+query, nil, &w); code != http.StatusOK {
 		r.t.Fatalf("why?%s: %d", query, code)
@@ -153,6 +154,7 @@ func TestWhyControllersAndStrips(t *testing.T) {
 	u := r.uiOf()
 	g := u.gens.get(r.a)
 	id := r.pushLook("yard", "solid", map[string]any{"color": "#ff0000"})
+	r.measured(1)
 	_, paths := u.houseDetail()
 	lp := paths[0]
 	if lp.id != id {
@@ -192,7 +194,11 @@ func TestWhyControllersAndStrips(t *testing.T) {
 		t.Errorf("not wired: %s %q", got, steps[4].Title)
 	}
 	_, steps = path(func(h *pathHouse) {
-		h.scale = map[string]float64{g.site.Controllers[g.site.Strips[west].Controller].ID: 0}
+		// The record says the power limit made the west fence black.
+		h.powerDark = make([]bool, len(h.x.strip))
+		for p := g.site.Strips[west].First; p <= g.site.Strips[west].Last; p++ {
+			h.powerDark[p] = true
+		}
 	})
 	if got := firstOf(steps); got != "power/power" {
 		t.Errorf("the power limit at 0: %s", got)
@@ -218,6 +224,72 @@ func TestWhyControllersAndStrips(t *testing.T) {
 	}
 }
 
+// A controller known not to answer (review 2 of WP2, M3): what its lights
+// show is not known, never dark, and the dimmer fix never promises to
+// light what it alone feeds.
+func TestWhyAnOfflineController(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	u := r.uiOf()
+	g := u.gens.get(r.a)
+	id := r.pushLook("yard", "solid", map[string]any{"color": "#ff0000"})
+	sc := r.screen("")
+	sc.do("dimmer.set", "d1", map[string]any{"zone": "front", "level": 0}).must(t)
+	r.measured(1)
+	_, paths := u.houseDetail()
+	lp := paths[0]
+	if lp.id != id {
+		t.Fatal("the look is not first")
+	}
+	strip := func(name string) int {
+		return slices.IndexFunc(g.site.Strips, func(s Strip) bool { return s.ID == name })
+	}
+	west, east := strip("fence-west"), strip("fence-east")
+	no := false
+	read := func(offline ...int) (pathResult, []WhyStep, *pathHouse) {
+		h := u.pathNow(g)
+		h.strips = slices.Clone(h.strips)
+		for _, s := range offline {
+			h.strips[s].Answers = &no
+		}
+		h.looks = paths
+		res := h.walk(lp.input(), false)
+		steps := h.steps(res, len(lp.lights), WhyStep{Step: "look", Status: "fine"}, lp.id, lp.name, 1, lp.lights)
+		for _, s := range steps {
+			checkFix(t, s)
+		}
+		return res, steps, h
+	}
+	// One strip of the two does not answer: the other lights when the
+	// dimmer is raised; the one that does not is not known, not dark.
+	res, steps, h := read(west)
+	fix := steps[1].Fix
+	if fix == nil || fix.Command != "dimmer.raise" || fix.Also != "Lights only Solid." {
+		t.Errorf("one strip offline: fix %+v", fix)
+	}
+	if res.unknown != g.site.Strips[west].Lights || slices.Contains(h.darkStrips(res), "fence-west") || !slices.Contains(h.unknownStrips(res), "fence-west") {
+		t.Errorf("one strip offline: %d unknown, dark %v, unknown %v", res.unknown, h.darkStrips(res), h.unknownStrips(res))
+	}
+	// Both: nothing is promised.
+	res, steps, h = read(west, east)
+	fix = steps[1].Fix
+	if fix == nil || !strings.Contains(fix.Also, "is not known") || strings.HasPrefix(fix.Also, "Lights only") || len(fix.AlsoLooks) != 0 {
+		t.Errorf("both offline: fix %+v", fix)
+	}
+	if res.lit != 0 || res.unknown != len(lp.lights) || len(h.darkStrips(res)) != 0 || steps[5].Cause != "unknown" || strings.Contains(steps[5].Text, "Dark") {
+		t.Errorf("both offline: %d lit, %d unknown, dark %v, house %q %q", res.lit, res.unknown, h.darkStrips(res), steps[5].Cause, steps[5].Text)
+	}
+	// A black look on both: the composition is dark, but what the yard
+	// shows is not known, and nothing says it stays dark (review 3, M4).
+	sc.do("look.change", "c1", map[string]any{"look": id, "settings": map[string]any{"color": "#000000"}}).must(t)
+	r.measured(1)
+	_, paths = u.houseDetail()
+	lp = paths[0]
+	_, steps, _ = read(west, east)
+	if fix := steps[1].Fix; fix == nil || strings.Contains(fix.Also, "stays dark") || !strings.Contains(fix.Also, "is not known") {
+		t.Errorf("a black look, both offline: fix %+v", fix)
+	}
+}
+
 // A look on strips that are not wired yet, on the large site: its amber
 // line says so.
 func TestNotWiredOnTheLargeSite(t *testing.T) {
@@ -231,6 +303,7 @@ func TestNotWiredOnTheLargeSite(t *testing.T) {
 	if _, err := a.Stack.Push(journal.API, stack.Layer{Target: site.Strips[i].Place, Effect: "solid", Params: map[string]any{"color": "#ff0000"}}); err != nil {
 		t.Fatal(err)
 	}
+	measureNow(t, a, u)
 	h := u.house()
 	ns := h.Looks[0].NotShowing
 	if ns == nil || ns.Step != "strips" || ns.Cause != "not_wired" || ns.Text != site.Strips[i].Name+" isn't wired yet" {

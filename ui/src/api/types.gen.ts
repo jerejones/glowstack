@@ -221,9 +221,11 @@ export interface Why {
   name: string;
   lights: number;
   lit: number;
+  unknown: number;
   first: number;
   steps: WhyStep[] | null;
   dark_strips: string[] | null;
+  unknown_strips: string[] | null;
 }
 
 export interface WatchMessage {
@@ -524,10 +526,10 @@ export interface HouseLook {
   moves: boolean;
   see_through: SeeThrough;
   described: boolean;
-  showing: 'all' | 'part' | 'hidden' | 'none';
+  showing: 'all' | 'part' | 'hidden' | 'none' | 'unknown';
   hidden_by: LookName[] | null;
   cells: ('on' | 'part' | 'off')[] | null;
-  covered: ('none' | 'part' | 'all')[] | null;
+  covered: ('none' | 'part' | 'all' | 'unknown')[] | null;
   not_showing: NotShowing | null;
 }
 

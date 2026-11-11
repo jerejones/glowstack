@@ -113,7 +113,10 @@ func Mount(opts Options) httpserver.Mount {
 		u.feed = newFeed(a)
 		u.memory = sessionMemory{u.sessions}
 		u.clock = serverClock{start: time.Now(), skew: new(atomic.Int64)}
-		u.power = newPowerSampler(a, func() { u.hub.mark(topicPower) })
+		// A sample also measures what each look did to each light, which
+		// house reads (E3c.3).
+		u.power = newPowerSampler(a, func() { u.hub.mark(topicPower, topicHouse) })
+		u.power.measures = &u.measured
 		// Before the hub, which builds the library topic at once.
 		u.loadLibrary()
 		u.hub = newHub(u.buildTopic, func() uint64 { return a.Current().Gen }, u.sessions.source)
@@ -175,6 +178,8 @@ type ui struct {
 	pins atomic.Pointer[pinSet]
 	// described are the looks' descriptions saved here (looks.describe).
 	described descriptions
+	// measured is what each look did to each light in the last samples.
+	measured measures
 }
 
 func (u *ui) register(s *httpserver.Server) {

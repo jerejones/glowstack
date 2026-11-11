@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"slices"
 	"testing"
+	"time"
 )
 
 // A sparkle look over a solid one: with blend over the sparkle leaves
@@ -19,6 +20,14 @@ func TestSparkleOverSolidCoverage(t *testing.T) {
 	u := r.uiOf()
 	solid := r.pushLook("everything", "solid", map[string]any{"color": "#ff0000"})
 	sparkle := r.pushLook("everything", "sparkle", map[string]any{"blend": "over"})
+	// Four samples, further apart than a sparkle lasts (as the reread's
+	// half second is): a sparkle at its height covers a light for a
+	// moment, and only a light covered in every sample of the window is
+	// covered.
+	for n := 1; n <= measureWindow; n++ {
+		time.Sleep(150 * time.Millisecond)
+		r.measured(n)
+	}
 	first, _ := json.Marshal(u.house())
 	for range 5 {
 		if again, _ := json.Marshal(u.house()); string(again) != string(first) {

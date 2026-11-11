@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/jerejones/glowstack/internal/app"
@@ -38,7 +37,9 @@ const rereadEvery = 500 * time.Millisecond
 type powerSampler struct {
 	app      *app.App
 	onSample func()
-	want     atomic.Bool
+	// measures, when set, keeps what each look did to each light, from
+	// the same sample (measure.go).
+	measures *measures
 	pending  *powerSample // the frame loop's alone
 
 	mu     sync.Mutex
@@ -60,6 +61,11 @@ type powerSample struct {
 	// stage does not say.
 	scales output.LightScales
 	known  bool
+	// drawn is what the compositor drew in the frame, and gen its
+	// generation (measure.go).
+	drawn *drawnSnap
+	gen   uint64
+	seq   uint64 // the frame's number
 }
 
 // sampledLook is a look as it was drawn in the sampled frame.
@@ -75,8 +81,14 @@ func newPowerSampler(a *app.App, onSample func()) *powerSampler {
 	return s
 }
 
-// request asks for a sample at the next frame.
-func (s *powerSampler) request() { s.want.Store(true) }
+// request asks for a sample at the next frame. When it also measures what
+// each look did (measures), that frame draws covered lights too.
+//
+// The request is the app's (App.RequestSample), consumed at the start of
+// a frame, so the sample is taken whole from one frame: drawn with its
+// covered lights, and kept by the stage (output.Capture) under the same
+// frame number (review 3 of WP2, M2).
+func (s *powerSampler) request() { s.app.RequestSample() }
 
 // onFrame runs on the frame loop. It copies a few slices, and only when a
 // sample is being taken.
@@ -94,16 +106,27 @@ func (s *powerSampler) onFrame(_ clock.Frame, _ *render.Buffer) {
 		s.seq++
 		s.latest, s.figs = p, nil
 		s.mu.Unlock()
+		if s.measures != nil && p.drawn != nil {
+			// What the stage did to that frame, by its number: what each
+			// light was sent, and the conversion to work out what it would
+			// have been sent otherwise.
+			if c, ok := s.app.Stage().(output.Capturer); ok {
+				if cp := c.Captured(); cp != nil && cp.Seq == p.seq && cp.Layout == p.layout {
+					p.drawn.capture = cp
+				}
+			}
+			s.measures.add(p.drawn, p.gen)
+		}
 		if s.onSample != nil {
 			s.onSample()
 		}
 	}
-	if !s.want.CompareAndSwap(true, false) {
+	o := s.app.Observed()
+	if !o.Sampled {
 		return
 	}
-	o := s.app.Observed()
 	n := len(o.Layout.Pixels)
-	p := &powerSample{layout: o.Layout, sole: make([]int32, n), gain: make([]float32, n)}
+	p := &powerSample{layout: o.Layout, sole: make([]int32, n), gain: make([]float32, n), seq: o.Seq}
 	for _, L := range o.Compositor.Sole(p.sole) {
 		lights := 0
 		if g := L.Geometry; g != nil {
@@ -112,6 +135,32 @@ func (s *powerSampler) onFrame(_ clock.Frame, _ *render.Buffer) {
 		p.looks = append(p.looks, sampledLook{id: L.ID, bright: float64(L.Common.Brightness), lights: lights})
 	}
 	o.Compositor.Gains(p.gain)
+	if s.measures != nil {
+		p.drawn, p.gen = snapDrawn(o, p.gain), o.Gen
+		// The gains with every dimmer at 0% lifted to 100%, the others as
+		// they are: what a light under a dimmer at 0% is read at.
+		b := s.app.Brightness()
+		lift, zones := b.Master == 0, map[string]float64{}
+		for id, lv := range b.Zones {
+			if lv == 0 {
+				zones[id], lift = 1, true
+			}
+		}
+		if lift {
+			master := b.Master
+			if master == 0 {
+				master = 1
+			}
+			gm, gz := s.app.GainsFor(master, zones)
+			p.drawn.lifted = make([]float32, n)
+			for g := range p.drawn.lifted {
+				p.drawn.lifted[g] = gm
+				if gz != nil {
+					p.drawn.lifted[g] *= gz[g]
+				}
+			}
+		}
+	}
 	s.pending = p
 }
 

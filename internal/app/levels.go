@@ -439,3 +439,22 @@ func zoneGains(cfg *config.Config, l *layout.Layout, zones map[string]float64, d
 	}
 	return dst
 }
+
+// GainsFor is what the frame loop would set the compositor's gains to
+// with the whole-house level master and the zone levels zones (each zone
+// not in zones at its level now): Master, and the per-light Gain
+// (nil for 1), by the same calculation applyLevels makes. It changes
+// nothing: a caller works out what a change of dimmers would do to the
+// lights before making it.
+func (a *App) GainsFor(master float64, zones map[string]float64) (float32, []float32) {
+	v := a.Current()
+	b := a.Brightness()
+	all := make(map[string]float64, len(b.Zones))
+	for id, lv := range b.Zones {
+		all[id] = lv
+	}
+	for id, lv := range zones {
+		all[id] = lv
+	}
+	return float32(master), zoneGains(v.Config, v.Layout, all, nil)
+}

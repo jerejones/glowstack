@@ -211,12 +211,13 @@ func lookDescribe(x *run, a any) (CommandReply, *ErrorDetail) {
 	}
 	// Saved when the house transaction commits (run.write), so a command
 	// refused late saves nothing.
-	x.write = func() error {
-		if _, err := x.u.described.set(x.u.app.Store, c.Look, to); err != nil {
-			return err
+	x.write = func() (func(), error) {
+		was, err := x.u.described.set(x.u.app.Store, c.Look, to)
+		if err != nil {
+			return nil, err
 		}
 		x.u.hub.mark(topicLooks, topicHouse)
-		return nil
+		return func() { _, _ = x.u.described.set(x.u.app.Store, c.Look, was) }, nil
 	}
 	text := x.by.Name() + " described " + name
 	if to == nil {

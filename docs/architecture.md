@@ -2770,9 +2770,9 @@ power step of the light path. It is the `power` topic, built in
   program: two screens, a drag through `/api/v1`, a WLED device's
   slider and a reload.
 - **E3b.3. Cost.** A sample costs the frame loop about 140 µs twice a
-  second and one atomic load on every other frame
-  (`BenchmarkSampleOnTheFrameLoop`, 230 kB in 10 allocations for the two
-  per-light slices). Computing the figures from it costs about 270 µs,
+  second and one atomic load on every other frame (230 kB in 10
+  allocations for the two per-light slices; since E3c.3 a sample's frames
+  carry more, measured by `BenchmarkFrames`). Computing the figures from it costs about 270 µs,
   once per sample (`BenchmarkPowerFigures`). A `house` built between
   samples costs what it did without them (`BenchmarkHouse`). Handing the
   scales over costs the stage one copy of a few dozen numbers a frame and
@@ -2850,96 +2850,213 @@ and on the house: `About` in `house` and `looks`, built by
 
 ### Covered, and the cells (slice E3a)
 
-- **E3a.1. Coverage is structural.** A look covers a light when the light
-  is in its place set and its See-through is Off (E2.1), or when it
-  tints at full strength with black, which leaves nothing of what is
-  under it. A look that covers with black, or at brightness 0, hides
-  what is under it just the same: the compositor blends by strength, not
-  by brightness. Walking the
-  stack from the top down (in `lightIndex.cover`), a look's light is covered when a
-  look above covers it; `showing` is `all`, `part`, `hidden` or `none` (no
-  lights), and `hidden_by` lists the topmost covering look of each
-  covered light. It is recomputed whenever `house` is built, never from a
-  frame, so a Sparkle over a solid look reads the same every time. A
-  look's lights are its place set's (`Engine.Pixels`), never its
-  `target`, so a look on a strip's own id, on an area the site document
-  does not list, or with places taken off is counted exactly. Per column
-  of the site document's `columns`, `cells` is `on` (its place holds all
-  the column's lights), `part` or `off`, and `covered` says how much of
-  what it is on there is covered (`none`, `part`, `all`). A look taken
-  off one place has an `off` cell there; a look on part of a strip has a
-  `part` cell. Fading in or out is not coverage: a look is counted at its
-  settings, as the stack has it.
-- **E3a.2. Cost.** Coverage is worked out again only when a look's lights
-  or whether it covers change (`lightIndex.cover` keeps the last), so a
-  drag of a brightness or a speed reuses it. On the busy large site,
-  medians of five (`go test -bench`, CPU per operation): building `house`
-  costs about 0.35 ms (0.17 ms before E2 and E3a), 0.70 ms just after a
-  look moved (`BenchmarkHouseAfterAMove`); `GET /why` for the bottom look
-  about 0.55 ms (`BenchmarkWhy`); the `looks` topic of the large site's
-  config about 0.95 ms (`BenchmarkLibrary`), built only when the library
-  changes. A look's amber line stops at the first of its lights that shows; only
-  a dark look is walked whole.
+- **E3a.1. Coverage is measured** (since review 2 of WP2; E3c.3). A
+  look's light is covered when, in every sample of the window, something
+  above it hid it: whatever its colors, the light would be sent the same.
+  `showing` is `all`, `part`, `hidden`, `none` (no lights) or `unknown`
+  (put on or changed since the last sample, at most half a second ago),
+  and `hidden_by` lists, top first, the looks that hid its covered lights
+  in the newest sample (each light's hider: the topmost look below which
+  the light no longer depends on what is under it). A look's lights are
+  its place set's (`Engine.Pixels`), never its `target`, so a look on a
+  strip's own id, on an area the site document does not list, or with
+  places taken off is counted exactly. Per column of the site document's
+  `columns`, `cells` is `on` (its place holds all the column's lights),
+  `part` or `off`, from its place set; and `covered` says how much of
+  what it is on there was hidden (`none`, `part`, `all`, or `unknown`
+  while it is not measured). A Sparkle over a solid look covers a light
+  only for the instant a sparkle is at its height, so the solid one reads
+  as showing: no light is covered in every sample.
+- **E3a.2. Cost.** On the busy large site, medians of five (`go test
+  -bench`, CPU per operation): building `house` costs about 0.9 ms (0.38
+  ms before the measurement, 0.17 ms before E2 and E3a); `GET /why` for
+  the bottom look about 0.47 ms (`BenchmarkWhy`); the `looks` topic of
+  the large site's config about 0.95 ms (`BenchmarkLibrary`), built only
+  when the library changes. A look's amber line stops at the first of its
+  lights that shows; only a dark look is walked whole.
 
 ### Why is this dark (slice E3c)
 
 - **E3c.1. The light path** (`internal/uiapi/path.go`, `GET /why`). Six
   steps in the design's order, each checked over every light of the look
   or the strip, whether or not a step above stopped it:
-  1. **The look**: covered by looks above (`covered`), or it sends no
-     light of its own (`no_light`): brightness 0, strength 0, or every
-     color it paints black (`describe.GivesNoLight`), so a look put on
-     to darken a place reads dark, never lit. For a strip each light is
-     read down the stack as the compositor blends it (`lightOf`): a look
-     at no strength is passed over, a look that mixes, adds its light or
-     keeps the brighter lets what is under it through, a look that covers
-     is the last one reached; the light shows when a look reached sends
-     light. A light with no look on it is `no_look` ("No look covers
-     this"); one whose looks reached send none is `no_light`, naming the
-     topmost of them ("The look: Solid is black").
+  1. **The look**, as measured (E3c.3): a light is `covered` when looks
+     above hid it in every sample of the window, `no_light` when the look
+     lit it in none (removing the look would change nothing sent there,
+     or what is sent there is black: a black look, one at brightness 0,
+     a tint that leaves nothing, a pattern's gaps, a dark moment of its
+     animation). The words ("is at 0%", "sends no light here") follow the
+     measurement and never decide it. For a strip, a light with no look on
+     it is `no_look` ("No look covers this"); a light no sample lit is
+     `no_light`, naming the topmost look nothing hid there.
   2. **Dimmers**: the whole house at 0% (`house_dimmer`), or a zone at
      0% holding the light (`zone_dimmer`). The text multiplies them out
      ("Look 80% × Porch 0% × Whole house 100%.").
   3. **Power**: the power limit's latest scale (E3b) at 0 for the light's
      controller (`power`); otherwise its line from `power`.
   4. **Controllers**: the controller has not answered its last check
-     (`not_answering`), or answers and is not sent to (`not_sent`). In
-     practice mode nothing is sent and this step is fine and says so.
-     Not checked yet is not a cause.
+     (`not_answering`), or answers and is not sent to (`not_sent`). What
+     its lights show is then not known, never dark: it keeps whatever it
+     last showed. Those lights are counted in `unknown`, and a strip with
+     no light known to show and some not known is in `unknown_strips`,
+     not `dark_strips`. In practice mode nothing is sent and this step is
+     fine and says so. Not checked yet is not a cause.
   5. **Strips**: a strip not `working` (`not_wired`, `repair`,
      `replace`).
-  6. **The house**: how many lights show through every step;
-     `dark_strips` are the strips none of whose lights show.
+  6. **The house**: how many lights show through every step (`lit`), how
+     many are not known (`unknown`), and the rest dark; `dark_strips` are
+     the strips none of whose lights shows or may show. Its cause is
+     `dark`, or `unknown` when no light is known to be dark.
   `first` is the first step that stops any light. A step that stops some
   is `blocking` with a `cause`, a `title` ("Dimmers: Porch is at 0%") and
   its `fix`: for a dimmer at 0% a `dimmer.raise` for the look (on a strip,
   the look that shows most of it), with the button's words ("Turn Porch
   up to 100%") and what it lights, from the same `raiseFor` the
   command runs. A look is said to be lit by the raise only where a light
-  of its that a dimmer keeps dark now is under no 0% dimmer after it, is
-  not covered, and the look sends light; a look the raise reaches that
-  stays covered or black is named as staying dark ("Lights Solid. Porch
-  white stays dark."), and `also_looks` lists only the looks it lights.
+  of its that a dimmer keeps dark now is under no 0% dimmer after it,
+  the look lit it in the measurement, and the light's strip can light
+  (no power limit at 0, its condition working) on a controller that
+  answers and is sent to; a look the raise reaches that stays covered or
+  dark is named as staying dark ("Lights Solid. Porch white stays
+  dark."), one whose only such lights are on a controller that does not
+  answer or is not sent to as not known ("Whether Solid will show is not
+  known: …"); `also_looks` lists only the looks it lights.
   For everything else the fix is words saying what a person has to do. A
   fix is never a power command.
 - **E3c.2. What the house says is what the lights are sent.**
-  `TestWhatTheHouseSaysIsWhatTheLightsAreSent` puts on 2,949 generated
-  stacks of two or three solid looks on `examples/fictional` (opaque, at
-  half strength, adding its light, black, at brightness 0, at strength
-  0; on the whole house, a zone, a strip, part of a strip, the whole
-  house but one place; every order), with the dimmers at 100%, one zone
-  at 0% and the whole house at 0%. For each it renders the frame with the
-  engine and the compositor and asserts, light by light: a look's light
-  is covered in `house` exactly when the look, made bright and opaque,
-  cannot change that light; a look lights a light (`/why?look`'s `lit`
-  and `dark_strips`, `house`'s `not_showing`) exactly when blackening it
-  changes the light; a strip's `lit` is the frame's lit lights; and the
-  dimmer fix names exactly the looks a raise lights more.
-  `TestWhyAgreesWithTheFakes` checks the same against the bytes the fake
-  controllers receive.
+  `TestWhatTheHouseSaysIsWhatTheLightsAreSent` holds the measurement to
+  the bytes the fake controllers receive: the app's own frame loop sends
+  through its output stage and a DDP sink to fakes on loopback, and the
+  test reads their frames. What would have been sent otherwise comes
+  from an oracle that shares none of the measurement's code: frames
+  rendered again by the engine and the compositor at the sampled
+  instants, with each look removed in turn and with each look replaced
+  by opaque white (white LED included) and by opaque black, put through
+  a fresh production output stage (`output.Pipeline`), which is first
+  checked to send what the fakes received. Dithering and the power
+  limit are off in this test, so a frame rendered again is sent exactly
+  as the app sent it. 1,517 enumerated stacks on `examples/fictional`
+  (an RGBW controller with explicit white and an RGB one that folds it):
+  solids in every blend (over at full and half strength, replace at
+  half, add, max, multiply), black, at brightness 0, at strength 0, near
+  the last step of 8 bits, the white LED alone adding; a still chase
+  with gaps (over nothing and over its black background), a chase dark
+  at times, a breath whose top is 0, Sparkle, a gradient, a composite and
+  a show; on three pairs of places, every pair of kinds in every order
+  and a fixed sample of three; dimmers at 100%, at 50%, a zone at 0% and
+  the whole house at 0%; some cases taking the top look off with a slow
+  fade and measured while it fades out, some with a fake controller
+  stopped (its frames dropped, its health not answering). It asserts for
+  every look and light what the measurement says (lit, covered or
+  neither), `showing`, `hidden_by`, the covered cells, the amber line,
+  `/why?look`'s `lit`, `unknown` and `dark_strips`; for every strip its
+  `lit` and `unknown` lights against the fakes, `dark_strips` and
+  whether a step blocks; and that the dimmer fix names exactly the looks
+  a raise lights more and calls none dark that a stopped controller
+  alone shows. `TestLitIsWhatTheFakesShow` keeps the site's dithering and
+  power limit and holds lit claims to the fakes' bytes (a light near the
+  last step, a house dimmer of 1%, a white base under the white LED on
+  an RGB controller, Sparkle). `TestTheCaptureSendsWhatTheStageSent`
+  checks that the stage's capture works out exactly the bytes it sent,
+  on the busy large site with dithering and its limits at a quarter.
+  `TestASampleIsAWholeFrame` asks for a sample in the middle of a frame.
+  `TestWhyAgreesWithTheFakes` and `TestWhyAnOfflineController` keep the
+  reviews' reproductions; `TestPowerIsReadFromWhatIsSent` (a scale under
+  half a percent; one output at its limit) and
+  `TestTheRaiseIsReadAtItsLevels` (another dimmer left low; a low level
+  remembered) review 4's, against the fakes. The generated test runs a
+  second configuration with one output limited below its idle current,
+  and generates dimmer cases with another zone at 0.1% and a low
+  remembered level, where it checks the fix's promise against frames
+  composed at the command's own levels. Its instants and seeds are fixed,
+  so every run draws the same frames.
   A look on the house whose lights all stop somewhere has `not_showing`
   in `house`: the first step, its cause and the amber line ("Porch is at
-  0%", "hidden under Northern veil", "Gable east south isn't wired yet").
+  0%", "hidden under Northern veil", "Gable east south isn't wired yet");
+  when some of its lights are on a controller that does not answer or is
+  not sent to, the line says so ("Yard isn't answering, so whether it
+  shows is not known") and never that it is dark.
+- **E3c.3. Measured from what is sent.** What `house` and `/why` say
+  about light is read from the frame handed to the sink, after every
+  output transformation, sampled by E3b's sampler twice a second
+  (`internal/uiapi/measure.go`); nothing is inferred from a look's
+  settings or blend.
+  - **One frame, whole.** `App.RequestSample` is consumed at the start
+    of a frame. That frame is rendered with `Compositor.DrawCovered`
+    (each look also drawn on the lights a look above covers, those
+    colors kept apart and never blended, so the frame sent is the same:
+    `TestDrawCoveredLeavesTheFrame`), its observers see `Sampled`, and
+    the output stage keeps an `output.Capture` of it under the frame's
+    number: the white handling of each controller, each light's power
+    class and that frame's scales, the dither error each channel started
+    the frame with, and the bytes sent. The sampler copies what the
+    compositor drew and the stack (looks fading out included) in that
+    frame, and takes the capture at the next frame only if its number is
+    that frame's. A sample asked for during a frame is taken from the
+    next.
+  - **Off the frame loop**, once per sample when first read, each light
+    is composed again from the drawn colors with `render.Blend` and the
+    compositor's covering rule (`render.Covers`): with every look,
+    without each look in turn, and with white and with black under each
+    depth; each result times the dimmers' gain is put through the
+    capture (`Capture.Bytes`: the same white handling, power scale and
+    dithering the stage applied to that frame). A look changed a light
+    when the bytes differ without it; the light is lit when the bytes it
+    was sent are not all 0; its hider is the topmost look below which
+    the bytes no longer depend on what is under it. A look that darkens
+    a light (black, a tint) changes it; the light path says so ("The
+    look: Solid darkens these lights"). Under a dimmer at 0% a light is
+    read as if that dimmer were up, and the dimmer is named as the
+    cause. The power limit's scale is the frame's: a counterfactual is
+    read with the limits as they were.
+  - **The window.** Answers are read over the last four samples (two
+    seconds) that drew the stack as it is now (looks fading out aside);
+    a light is lit if some sample lit it and covered if every sample
+    covered it. While no sample matches (a look being dragged), a look
+    is read from the newest sample that drew it as it is; a look put on
+    or changed since reads `unknown`. A look taken off and fading out
+    still lights what it lights: a strip it lights reads lit, and it can
+    be named in `hidden_by`. A sample also marks `house`, which is
+    published only when it changed.
+  - **What is not known.** A controller that does not answer or is not
+    sent to keeps whatever it last showed, and a strip the scene records
+    as not working (not wired, to be repaired or replaced) may light
+    nothing of what is sent to it: their lights are `unknown`, never dark
+    and never "will light", in the house step, `dark_strips`, the amber
+    line and the dimmer fix, whatever the composition says. The sentences
+    name the cause ("Gable east south isn't wired yet").
+  - **The power limit** is read per light from the record: a light whose
+    bytes are 0 though they would not be without the limit (the capture's
+    conversion with and without its scale) was made black by the limit,
+    and the power step names it. It is never decided from a controller's
+    summary scale (E3b's, rounded, the lowest of the controller), which a
+    light on another output, or with a scale under half a percent, would
+    not share (review 4 of WP2, M1). A light the limit made black in no
+    sample that sent it lit, and in some sample, is stopped by power.
+  - **Read as if a dimmer were up.** A light under a dimmer at 0% is read
+    with that dimmer, and only that dimmer, at 100%, every other dimmer
+    as it is (`App.GainsFor`, the frame loop's own calculation).
+  - **The dimmer fix's promise** is composed at exactly the gains the
+    command will leave: its changes (each zone to its remembered level
+    or 100%, from `raiseFor`, which the command runs) made on a copy of
+    the dimmers' levels, through `App.GainsFor`, then each light composed
+    from each sample of the window at that gain and put through that
+    frame's conversion (`measureSample.lightsAt`). Another dimmer left
+    low, or a low level remembered, gives no light, and the fix says the
+    look stays dark (review 4 of WP2, M2).
+  - **One definition held.** A counterfactual (a look removed, white or
+    black under it, a raise) keeps the frame's own power-limit scale; in
+    a real frame a different content would change what the limit needs.
+    Where the limit is decided by the content, a claim of contribution is
+    exact for the frame as it was limited.
+  - **Cost** (busy large site, medians of five, `BenchmarkFrames`: two
+    whole frames through the app). A sample costs the frame loop about
+    1.6 ms over its two frames (0.81 ms before E3c.3), and 2.0 MB of
+    copies, twice a second; other frames are unchanged within the
+    benchmark's noise. Reading a sample costs about 12 ms off the frame
+    loop, once per sample (`BenchmarkMeasure`, its limits at half, so
+    many lights are also read without the limit). Building `house` costs
+    about 0.9 ms, `GET /why` about 0.47 ms.
 
 ## Live map
 
@@ -3183,10 +3300,10 @@ E3c.1). Each look in both carries its `About`: `line`, `tags`, `main`,
 `travel_kind`, `moves`, `see_through` and `described`. Each look in
 `house` also carries `showing`, `hidden_by`, `cells` and `covered` (one
 each per column of the site document's `columns`) and `not_showing`.
-`house` is rebuilt on every change to the stack, on every dimmer change
-and once a second (the controllers' health and the power limit change
-with no event), and published only when it changed, so it is not resent
-while nothing changes.
+`house` is rebuilt on every change to the stack, on every dimmer change,
+once a second (the controllers' health changes with no event) and when a
+sample of the composition lands (twice a second, E3c.3), and published
+only when it changed, so it is not resent while nothing changes.
 
 **7a. Delivered brightness: the `power` topic** (E3b.1, E3b.2). A
 seventh topic. `power.looks` lists, by id, each look the latest sample
