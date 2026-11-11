@@ -151,6 +151,12 @@ dependencies when needed, and its last line says what it skipped:
 PLAYWRIGHT=/path/to/node_modules/playwright scripts/check.sh
 ```
 
+Every browser the checks and tools start draws WebGL on the GPU when
+there is one, and says which renderer it got in a line beginning `GL:`.
+Without a GPU it falls back to software rendering by itself;
+`GLOWSTACK_GL=software` asks for software outright. The launch helper
+is `ui/e2e/launch.mjs` (`docs/architecture.md`, C2.1).
+
 ## Home Assistant
 
 Each zone with a `device:` block in `areas.yaml` is a WLED device of its

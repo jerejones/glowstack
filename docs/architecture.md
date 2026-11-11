@@ -999,6 +999,62 @@ Numbered by slice, so slices built side by side never collide.
     attributes and text, not read from the accessibility tree; any
     outline or box shadow counts as a focus ring.
   - **WebKit and real devices.** Chromium only.
+- **C2.1. Every browser starts through one helper, on the GPU.**
+  `ui/e2e/launch.mjs` starts Chromium for the end-to-end harness, the
+  sweep, `scripts/shots.sh`, `scripts/keyboard-check.js` and
+  `ui/tools/icons.mjs`, and is the only file that names Chrome's GL
+  flags (`ui/tools/gl-flags.test.ts` fails on a copy anywhere else, docs
+  included). `GLOWSTACK_GL=gpu`, the default, asks ANGLE for hardware
+  WebGL, then reads the unmasked renderer of a WebGL context: if none is
+  made, or the renderer is a CPU one (SwiftShader, llvmpipe and the
+  like), it closes the browser, starts it again in software and says
+  why. `GLOWSTACK_GL=software` asks for SwiftShader outright. Every
+  launch prints one line on standard error naming the mode and the
+  renderer (`GL: gpu (gl-egl); renderer ANGLE (…)`); the sweep's report
+  prints it under its summary, and each set of shots records it. A
+  machine with no GPU, such as CI, needs no setting: it falls back. The
+  review skill's `measure.js` and the mockup check in the private repo
+  carry the same flags and switch in a copy of their own, since
+  `measure.js` must run against any commit of this repo. Software WebGL
+  was the rule before this; it cost the CPU every browser's drawing, and
+  nothing needed it.
+- **C2.2. gl-egl, by measurement.** Both ANGLE backends give hardware
+  WebGL headless on an NVIDIA card (`GLOWSTACK_GL_BACKEND=gl-egl|vulkan`
+  picks one). One full sweep in each mode, each alone, 31 routes and 930
+  screens, on a machine with a load average near 50 from other work:
+
+  | Mode | Wall | CPU, all | CPU, browser | Browser memory (PSS, peak) |
+  |---|---|---|---|---|
+  | software | 138 s | 912 s | 827 s | 1,161 MB |
+  | gpu, gl-egl | 86 s | 209 s | 153 s | 804 MB |
+  | gpu, vulkan | 97 s | 262 s | 194 s | 903 MB |
+
+  gl-egl took a fifth of software's CPU and a fifth less than Vulkan's,
+  with the least memory, so it is the default. The findings were the
+  same in all three, fact for fact, the contrast read from pixels
+  included. Two sweeps started at the same moment on gl-egl both passed
+  with the same facts as one alone, in 97 s for the pair and 531 s of
+  CPU between them (two alone: 172 s and 418 s).
+- **C2.3. The one forced-software test.** `ui/e2e/gl.test.mjs` is the
+  only place that renders in software on purpose: under
+  `GLOWSTACK_GL=software` a WebGL canvas draws, read back from the
+  screen (a context that drew nothing fails); with WebGL disabled
+  outright, a page that needs it shows its fallback rather than a blank
+  frame; and gpu mode on a machine with no GPU (the GPU process off, or
+  Mesa's CPU renderer as the only GL) falls back and says so. Until the
+  house renderer exists the page is a fixture, in one marked block that
+  F4b points at the house.
+- **C2.4. Screenshots compared with each other come from one mode.**
+  Software and GPU rendering differ in antialiasing and rounding, so
+  `shots.sh --compare` refuses two sets taken in different modes, or a
+  set that does not record its mode; two renderers in one mode are
+  compared, with a warning at the top of `changes.md`. Review evidence is
+  taken in the default mode.
+- **C2.5. Browsers may run side by side.** One tool holds one browser
+  and opens a fresh context per page, at most eight at once (F4c.3); the
+  end-to-end files each start their own. Nothing serializes sweeps
+  across checkouts: on the GPU two at once finish together in about the
+  time of one, for about a quarter more CPU than two alone (C2.2).
 
 ### Output-relative indices
 
@@ -1443,7 +1499,8 @@ map and `/api/v1/` unchanged.
   binaries itself, so Go's test cache can't see a change), the live
   map's Node tests and the end-to-end tests
   (`ui/e2e/*.test.mjs`, Playwright from `$PLAYWRIGHT`), which include the
-  sweep (F4c.1 to F4c.3; what it guarantees is F4c.2). Its last line says
+  sweep (F4c.1 to F4c.3; what it guarantees is F4c.2); their browsers
+  draw on the GPU, and one test in software (C2.1, C2.3). Its last line says
   what it skipped and what is not installed. `scripts/check-each.sh BASE`
   runs it on every commit after BASE, each in a clean checkout.
 - **Review tools.** `scripts/routes.sh URL` prints every screen's path

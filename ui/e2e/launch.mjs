@@ -25,7 +25,11 @@
 // it exists, else Playwright's own.
 import { existsSync } from 'node:fs';
 
-/** The ANGLE backend gpu mode asks for (docs/architecture.md, C2.2). */
+/**
+ * The ANGLE backend gpu mode asks for, chosen by measuring a full sweep
+ * in each (docs/architecture.md, C2.2): the same findings, and gl-egl
+ * used a fifth less CPU than Vulkan and the least memory.
+ */
 export const BACKEND = 'gl-egl';
 
 const FLAGS = {
