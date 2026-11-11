@@ -10,7 +10,7 @@
 // a row changes the try-on's place, on this screen only: nothing reaches
 // the house. The chosen place is the server's, filled with a check; a row
 // being chosen says so until the server holds it, and a refusal is said
-// under the list (phone/edits.ts). The down arrow closes it.
+// under the list (app/edits.ts). The down arrow closes it.
 //
 // Choosing by tapping the house is P5's (the ladder); until then the
 // list is the way, and the screen does not offer the picture.
@@ -31,12 +31,12 @@ import { IconButton } from '../kit/IconButton.tsx';
 import { ContextLine } from '../kit/Notes.tsx';
 import { TextField } from '../kit/TextField.tsx';
 import { thumbFor } from './Tonight.tsx';
-import { changeTryOn, useLock } from './lock.ts';
-import { useShownTryOn } from './putting.ts';
-import { useEdits } from './edits.ts';
-import { WORDS } from './tryWords.ts';
-import { CONDITION_WORDS, placeRows, placeSub, type PlaceRow } from './places.ts';
-import { useSite } from './useSite.ts';
+import { changeTryOn, useLock } from '../app/lock.ts';
+import { useShownTryOn } from '../app/putting.ts';
+import { useEdits } from '../app/edits.ts';
+import { WORDS } from '../app/tryWords.ts';
+import { CONDITION_WORDS, placeRows, placeSub, type PlaceRow } from '../app/places.ts';
+import { useSite } from '../app/useSite.ts';
 import styles from './PlacePicker.module.css';
 import tryStyles from './TryOn.module.css';
 import text from '../styles/type.module.css';

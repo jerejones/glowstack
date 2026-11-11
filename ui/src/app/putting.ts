@@ -33,7 +33,7 @@ import { act, heardSince } from '../api/client.ts';
 import { useMine } from '../api/mine.ts';
 import { store } from '../api/store.ts';
 import type { TryOn } from '../api/types.gen.ts';
-import { navigate } from '../app/router.ts';
+import { navigate } from './router.ts';
 import { WORDS } from '../words.ts';
 
 export type Putting =

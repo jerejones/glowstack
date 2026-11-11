@@ -6,7 +6,7 @@
 // Pure, so node --test runs it (tryon.test.ts).
 
 import type { LifetimeSet, LookRef, RaisedDimmer, Strip } from '../api/types.gen.ts';
-import { joinNames } from '../app/placeLine.ts';
+import { joinNames } from './placeLine.ts';
 
 /** The three lifetimes the time sheet offers (P9b adds "until a time"). */
 export const TIMES: readonly { key: string; label: string; lifetime: LifetimeSet | null }[] = [

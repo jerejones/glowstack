@@ -19,7 +19,7 @@
 // not come, the screen is its own shape in gray.
 
 import { Suspense, useEffect, useState } from 'react';
-import { later } from './later.ts';
+import { later } from '../app/later.ts';
 import { useLink } from '../api/connection.ts';
 import { useUndo } from '../api/client.ts';
 import type { HouseLook, LibraryLook } from '../api/types.gen.ts';
@@ -35,7 +35,7 @@ import { Icon } from '../kit/Icon.tsx';
 import type { ThumbOf } from '../api/thumbs.ts';
 import { pathTo } from '../app/routes.ts';
 import { clock, WORDS } from '../words.ts';
-import { useSite } from './useSite.ts';
+import { useSite } from '../app/useSite.ts';
 import { favoritesRow, fold, onTheHouse, percent, timeLeft } from './tonight.ts';
 import { vars } from '../styles/vars.ts';
 import styles from './Tonight.module.css';
@@ -44,7 +44,7 @@ import { cx } from '../styles/cx.ts';
 
 // The dialog Undo asks with loads only when it is needed: Tonight is the first load.
 // Undo is drawn only once there is something to undo, so it loads then: Tonight is the first load.
-const UndoButton = later(() => import('./UndoButton.tsx').then((m) => m.UndoButton), () => null);
+const UndoButton = later(() => import('../app/UndoButton.tsx').then((m) => m.UndoButton), () => null);
 
 /** useNow is the time of day, again every 15 s: enough for "9 min left". */
 function useNow(): number {
@@ -243,7 +243,7 @@ export function Tonight() {
         <Heading className={text.d1}>{WORDS.tonight}</Heading>
         {undo.text || undo.restarted ? (
           <Suspense fallback={null}>
-            <UndoButton />
+            <UndoButton className={styles.undo} />
           </Suspense>
         ) : null}
       </header>

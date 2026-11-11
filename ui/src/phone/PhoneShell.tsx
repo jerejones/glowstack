@@ -13,7 +13,7 @@
 // thing the keyboard and a screen reader reach.
 
 import { lazy, Suspense, useEffect } from 'react';
-import { later, preload } from './later.ts';
+import { later, preload } from '../app/later.ts';
 import { Button } from 'react-aria-components';
 import { ConnectionBar, GateRegion } from '../app/LightsGate.tsx';
 import { closeTo, type Location } from '../app/router.ts';

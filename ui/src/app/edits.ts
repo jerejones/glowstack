@@ -6,7 +6,7 @@
 // part (look, place, time, brightness, the raise, leaving), and the last
 // answer of each when it was not done. Kept outside any one screen, so
 // every route reads the same: the trying-on screen, the list of places,
-// the time sheet, Looks, and a link that arrives at /try (phone/lock.ts).
+// the time sheet, Looks, and a link that arrives at /try (app/lock.ts).
 //
 // A change is resolved when its answer is settled (api/settle.ts). A lost
 // answer leaves the sentence showing what the server has said so far; if

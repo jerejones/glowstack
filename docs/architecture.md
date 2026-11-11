@@ -2564,7 +2564,7 @@ Numbered by slice, so slices built side by side never collide.
     the screen did not show.
   - *The raise* carries its whole meaning: the zones at 0% and the levels
     its button names, read at the press, sent as `dimmer.set` in one undo
-    group (`phone/lock.ts`), so it needs no version. Its words say what
+    group (`app/lock.ts`), so it needs no version. Its words say what
     it sets: "Raise Porch to 80%" for one dimmer; for more, "Raise 3
     dimmers", with each dimmer and its level on a line of its own under
     the button (and in the button's accessible name). The line above it
@@ -2585,15 +2585,15 @@ Numbered by slice, so slices built side by side never collide.
     try-on; a part being changed shows the person's value only while its
     change is unanswered (the brightness under a thumb), then the server's,
     with a refusal or "couldn't confirm" said at that part
-    (`phone/edits.ts`). Put on waits while a change is unanswered, so the
+    (`app/edits.ts`). Put on waits while a change is unanswered, so the
     sentence it names is not one the person is still changing. From the
     press of Put on until its answer the sentence holds still: it shows
-    the try-on as it was pressed (`phone/putting.ts`, `useShownTryOn`),
+    the try-on as it was pressed (`app/putting.ts`, `useShownTryOn`),
     whatever state arrives meanwhile, and the new state shows with the
     answer (one line under it says why). The list of places, the time
     sheet and the cool bar read the same. Nothing else is locked: the locks built for
     reviews 1 and 2 are gone, since the server's check makes them
-    unnecessary. The Put-on state lives in `phone/putting.ts`, so Back
+    unnecessary. The Put-on state lives in `app/putting.ts`, so Back
     does not drop it; the cool bar says "Putting on…" or "Checking…".
   - *Tested as a rule* in `ui/e2e/sentence.test.mjs`: each part (look,
     place, time, brightness) against a refused change, an unanswered one,

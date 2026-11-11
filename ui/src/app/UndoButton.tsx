@@ -2,17 +2,16 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Tonight's Undo: the kit's quiet button, "Undo: {what}", taking back this
+// Undo, on Tonight and in the studio's top bar: the kit's quiet button, "Undo: {what}", taking back this
 // screen's newest change; it asks first when someone else changed it since,
 // and is busy until its answer is settled. Loaded only when there is
 // something to undo (phone/Tonight.tsx).
 
 import { Suspense, useState } from 'react';
-import { later } from './later.ts';
+import { later } from '../app/later.ts';
 import { act, useUndo } from '../api/client.ts';
 import { Button } from '../kit/Button.tsx';
-import { WORDS } from './tryWords.ts';
-import styles from './Tonight.module.css';
+import { WORDS } from '../app/tryWords.ts';
 import { cx } from '../styles/cx.ts';
 
 const ConfirmDialog = later(() => import('../kit/Overlays.tsx').then((m) => m.ConfirmDialog), () => null);
@@ -27,7 +26,7 @@ const ConfirmDialog = later(() => import('../kit/Overlays.tsx').then((m) => m.Co
  * first when someone else changed what the step covers, and the
  * confirmation names the same step.
  */
-export function UndoButton() {
+export function UndoButton({ className, size = 'sm' }: { className?: string | undefined; size?: 'sm' | 'md' }) {
   const undo = useUndo();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -51,10 +50,10 @@ export function UndoButton() {
     });
   };
   return (
-    <div className={cx(styles.undo)}>
+    <div className={cx(className)}>
       <Button
         tone="quiet"
-        size="sm"
+        size={size}
         icon="undo"
         busy={busy}
         error={changed !== null ? (undo.step !== changed ? WORDS.changedNow : WORDS.changed) : error}

@@ -22,11 +22,11 @@
 //     shows the person's value only while its change is unsettled (the
 //     brightness under a thumb); once settled it is the server's again,
 //     with the answer under it when the change was refused or not
-//     confirmed (phone/edits.ts).
+//     confirmed (app/edits.ts).
 //   - Put on waits while any change is unsettled, so the server's try-on
 //     is the sentence shown when it is pressed; from the press until the
 //     truth is known the sentence is frozen: every part of it, and
-//     leaving, are disabled (phone/putting.ts).
+//     leaving, are disabled (app/putting.ts).
 //   - Every answer is settled before the screen acts on it (api/settle.ts):
 //     Tonight is entered once the store holds the state the reply names,
 //     and a raise or a change is shown done only then.
@@ -59,12 +59,13 @@ import { ContextLine, Notice } from '../kit/Notes.tsx';
 import { Menu } from '../kit/Overlays.tsx';
 import { Token } from '../kit/Settings.tsx';
 import { clock } from '../words.ts';
-import { WORDS } from './tryWords.ts';
-import { clearEdits, refuse, track, useEdits } from './edits.ts';
-import { changeTryOn, leave as leaveTryOn, lockedFor, raise, useLock } from './lock.ts';
-import { forget, putOn, refusedText, usePutting, useShownTryOn } from './putting.ts';
-import { alsoLine, conditionLine, darkLine, overLine, raiseList, raiseWords, TIMES, timeKey, timeWords, unlit } from './tryon.ts';
-import { useSite } from './useSite.ts';
+import { WORDS } from '../app/tryWords.ts';
+import { clearEdits, refuse, track, useEdits } from '../app/edits.ts';
+import { changeTryOn, leave as leaveTryOn, lockedFor, raise, useLock } from '../app/lock.ts';
+import { useBrightness } from '../app/useBrightness.ts';
+import { forget, putOn, refusedText, usePutting, useShownTryOn } from '../app/putting.ts';
+import { alsoLine, conditionLine, darkLine, overLine, raiseList, raiseWords, TIMES, timeKey, timeWords, unlit } from '../app/tryon.ts';
+import { useSite } from '../app/useSite.ts';
 import styles from './TryOn.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
@@ -72,8 +73,8 @@ import { cx } from '../styles/cx.ts';
 /** placeSet is a try-on's place as one place id. */
 const onPlace = (id: string) => ({ targets: [id], except: [] });
 
-// changeTryOn is the lock's (phone/lock.ts); kept here too for the screens that import it from here.
-export { changeTryOn } from './lock.ts';
+// changeTryOn is the lock's (app/lock.ts); kept here too for the screens that import it from here.
+export { changeTryOn } from '../app/lock.ts';
 
 /** useSeed starts the try-on a link asks for (?look= or ?pattern=, ?on=), only when this screen has none (plan decision 8). */
 function useSeed(query: Record<string, string>): { error: string | null; starting: boolean } {
@@ -149,55 +150,6 @@ function PartLine({ error }: { error: string | null }) {
       {error}
     </p>
   );
-}
-
-/** useBrightness is the brightness strip's value and its sender: the person's value while unsettled, the server's after. */
-function useBrightness(look: TryOnLook | null): { value: number; set: (v: number) => void } {
-  const item = look?.item;
-  const [local, setLocal] = useState<number | null>(null);
-  const last = useRef<number | null>(null);
-  const sender = useRef<((v: number) => void) | null>(null);
-  useEffect(() => {
-    sender.current = item
-      ? newest(
-          (v: number): Pressed => {
-            const p = pressAct('tryon.change', { item, settings: { brightness: v / 100 } });
-            return {
-              id: p.id,
-              // The next value waits until this one is resolved, a lost answer by the state.
-              fire: () => {
-                const s = p.fire();
-                return { id: s.id, outcome: track('bright', s.outcome) };
-              },
-            };
-          },
-          (v) => {
-            // The newest value settled, done or not: the strip shows the server's value again.
-            if (v === last.current) {
-              last.current = null;
-              setLocal(null);
-            }
-          },
-        )
-      : null;
-    setLocal(null);
-    last.current = null;
-  }, [item]);
-  return {
-    value: local ?? Math.round((look?.brightness ?? 1) * 100),
-    set: (v) => {
-      // The common path: anything else unresolved about the try-on, and nothing is sent.
-      const why = lockedFor('bright');
-      if (why) {
-        refuse('bright', WORDS.notChanged(why));
-        return;
-      }
-      forget();
-      last.current = v;
-      setLocal(v);
-      sender.current?.(v);
-    },
-  };
 }
 
 export function TryOnScreen({ query }: { query: Record<string, string> }) {

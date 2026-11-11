@@ -6,7 +6,7 @@
 //
 // What Put on does is bound on the server (decision 19): the press names
 // the try-on's version on screen, and the server puts on exactly that
-// try-on or refuses with "changed" (phone/putting.ts). So nothing here
+// try-on or refuses with "changed" (app/putting.ts). So nothing here
 // guards against a change landing between a press and its answer; a
 // change that lands refuses the Put on instead. What stays is for the
 // screen to read well: from the press of Put on until its answer the
