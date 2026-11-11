@@ -195,7 +195,26 @@ func (i *undoItem) merge(later undoItem) {
 		i.off, i.after = later.off, nil
 		return
 	}
-	i.after = later.after
+	if i.putOn {
+		// The look as this screen put it on, with the values this screen
+		// set since: not another hand's values in between, so undo can
+		// tell they were changed.
+		l := *i.after
+		l.Params = maps.Clone(l.Params)
+		if l.Params == nil {
+			l.Params = map[string]any{}
+		}
+		for k, c := range later.fields {
+			if k == "owner" {
+				l.Owner = c.after.(string)
+			} else {
+				setValue(&l, k, c.after)
+			}
+		}
+		i.after = &l
+	} else {
+		i.after = later.after
+	}
 	if i.fields == nil {
 		i.fields = map[string]fieldChange{}
 	}
@@ -333,7 +352,7 @@ func undoRun(x *run, _ any) (CommandReply, *ErrorDetail) {
 		return CommandReply{}, &ErrorDetail{Code: "nothing_to_undo", Text: "There is nothing of this screen's to undo."}
 	}
 	text := x.u.stepText(step)
-	mine := x.s.by()
+	mine := x.mine
 	h := x.h
 	type action struct {
 		id     string
@@ -349,8 +368,8 @@ func undoRun(x *run, _ any) (CommandReply, *ErrorDetail) {
 			if cur == d.before {
 				continue
 			}
-			if who := h.Dimmer(d.zone).By; cur != d.after && !who.Is(mine) {
-				conflicts = append(conflicts, fmt.Sprintf("%s set %s to %s", whoName(who), x.u.dimmerName(d.zone), percentText(cur)))
+			if cur != d.after {
+				conflicts = append(conflicts, fmt.Sprintf("%s set %s to %s", whoName(h.Dimmer(d.zone).By), x.u.dimmerName(d.zone), percentText(cur)))
 			}
 			acts = append(acts, action{id: d.zone, do: func() error { _, err := h.SetDimmer(x.by, d.zone, d.before); return err }})
 			continue
@@ -362,8 +381,8 @@ func undoRun(x *run, _ any) (CommandReply, *ErrorDetail) {
 			if !live {
 				continue
 			}
-			if !sameLook(cur, *it.after) && !cur.ChangedBy.Is(mine) {
-				conflicts = append(conflicts, fmt.Sprintf("%s changed %s", whoName(cur.ChangedBy), x.u.app.LookName(cur)))
+			if !sameLook(cur, *it.after) {
+				conflicts = append(conflicts, fmt.Sprintf("%s changed %s", x.u.otherHand(it.look, mine), x.u.app.LookName(cur)))
 			}
 			acts = append(acts, action{id: it.look, do: func() error { _, err := h.Stack.Remove(x.by, it.look); return err }})
 		case it.off != nil && !live:
@@ -387,8 +406,11 @@ func undoRun(x *run, _ any) (CommandReply, *ErrorDetail) {
 					continue
 				}
 				revert[k] = c.before
-				if !reflect.DeepEqual(v, c.after) && !cur.ChangedBy.Is(mine) {
-					conflicts = append(conflicts, fmt.Sprintf("%s changed %s", whoName(cur.ChangedBy), x.u.app.LookName(cur)))
+				// The value is neither this screen's nor what it was:
+				// someone else set it, whoever changed the look last (this
+				// screen may have, in another value).
+				if !reflect.DeepEqual(v, c.after) {
+					conflicts = append(conflicts, fmt.Sprintf("%s changed %s", x.u.otherHand(it.look, mine), x.u.app.LookName(cur)))
 				}
 			}
 			if len(revert) > 0 {
@@ -464,6 +486,18 @@ func (u *ui) takenOffBy(id string) string {
 		}
 	}
 	return "Someone"
+}
+
+// otherHand is who last changed the look id other than mine, from the
+// history; "Someone else" when it is not known.
+func (u *ui) otherHand(id string, mine journal.By) string {
+	entries := u.app.Journal.Entries()
+	for i := len(entries) - 1; i >= 0; i-- {
+		if e := entries[i]; slices.Contains(e.IDs, id) && !e.By.Is(mine) {
+			return whoName(e.By)
+		}
+	}
+	return "Someone else"
 }
 
 // whoName is a source as the start of a sentence; "Someone" when it is not
