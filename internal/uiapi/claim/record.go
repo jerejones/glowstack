@@ -726,10 +726,11 @@ type Store struct {
 	pdFrom []*Sample
 	pdVal  []bool
 
-	mu   sync.Mutex
-	snap []*Snap // newest first, at most WindowSize
-	done []*Sample
-	gen  uint64
+	mu      sync.Mutex
+	waiters []chan struct{} // closed at the next Add (Added)
+	snap    []*Snap         // newest first, at most WindowSize
+	done    []*Sample
+	gen     uint64
 }
 
 // Add keeps a new snapshot; a reload (another generation) drops the old.
@@ -743,11 +744,25 @@ func (ms *Store) Add(s *Snap) {
 	if gen != ms.gen {
 		ms.snap, ms.done, ms.gen = nil, nil, gen
 	}
+	for _, w := range ms.waiters {
+		close(w)
+	}
+	ms.waiters = ms.waiters[:0]
 	ms.snap = append([]*Snap{s}, ms.snap...)
 	ms.done = append([]*Sample{nil}, ms.done...)
 	if len(ms.snap) > WindowSize {
 		ms.snap, ms.done = ms.snap[:WindowSize], ms.done[:WindowSize]
 	}
+}
+
+// Added returns a channel closed when the next sample is added: what a
+// test waits on for a sample, never the clock.
+func (ms *Store) Added() <-chan struct{} {
+	ms.mu.Lock()
+	defer ms.mu.Unlock()
+	c := make(chan struct{})
+	ms.waiters = append(ms.waiters, c)
+	return c
 }
 
 // Window is the samples of generation gen, newest first, each measured
