@@ -55,6 +55,45 @@ export const STYLE = `
   .spin { width: 8px; height: 8px; background: #333; animation: slide 1s infinite alternate; }
   @font-face { font-family: Rest; src: url(/fonts/Inter-Regular-rest.woff2); }`;
 
+/**
+ * A tall gallery of ordinary controls, every text easy to read: headings,
+ * captions and notes on the page, words on warm, cool, amber and gray
+ * fills with icons, disabled words on a quieter surface, a spinner that
+ * turns, buttons whose fills change with a transition and a chip whose
+ * color pulses under its words, at sizes in rem, so every setting lays it
+ * out again. On the GPU, with other pages measured in the same browser,
+ * this is where the sweep read stale tiles before C3
+ * (docs/architecture.md, C3.1).
+ */
+const GALLERY = (() => {
+  const icon = '<svg class="g-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19.5V5M5.5 11.5L12 5l6.5 6.5"/></svg>';
+  const state = (cap, cls, words, spin) => `<div class="g-state"><p class="g-cap">${cap}</p><button class="g-b ${cls}">${spin ? '<i class="g-spin" aria-hidden="true"></i>' : icon}<span>${words}</span></button></div>`;
+  const kinds = [['Main button', 'One per screen', 'g-warm', 'Put on the house'], ['Cool button', 'This screen only', 'g-cool', 'Try it here'], ['Amber button', 'It needs you', 'g-amber', 'Raise the dimmers'], ['Gray button', 'Filled, not the main one', 'g-gray', 'Save as a look']];
+  const section = (n) => kinds.map(([name, note, cls, words]) => `<section class="g-sec"><h3 class="g-name">${name} ${n}</h3><p class="g-note">${note}</p><div class="g-row">${
+    state('Resting', cls, words) + state('Pointer over it', cls + ' g-over', words) + state('Pressed', cls + ' g-press', words) + state('Loading', cls, 'Working…', true)
+  }<div class="g-state"><p class="g-cap">Disabled</p><button class="g-b g-dis" disabled>${icon}<span>${words}</span></button><p class="g-why">Nothing is on here</p></div><p class="g-live">Live now</p></div></section>`).join('');
+  return `<style>
+    .g-sec { border-top: 1px solid #333; padding: 1rem 0; }
+    .g-name { margin: 0; font-size: 1rem; color: #f4eee6; }
+    .g-note { margin: 0; font-size: 0.875rem; color: #b5ab9e; }
+    .g-row { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; margin-top: 0.5rem; }
+    .g-cap { margin: 0 0 0.25rem; font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; color: #968d82; }
+    .g-why { margin: 0.25rem 0 0; font-size: 0.8125rem; color: #b5ab9e; }
+    .g-b { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 44px; padding: 0 1.25rem; border: 0; border-radius: 22px; font: 600 1.0625rem/1.2 sans-serif; transition: background-color 200ms; }
+    .g-live { align-self: center; margin: 0; padding: 0.25rem 0.75rem; border-radius: 1rem; font-size: 0.875rem; color: #f4eee6; background: #24405e; animation: g-pulse 1.4s ease-in-out infinite alternate; }
+    @keyframes g-pulse { to { background: #34587e; } }
+    .g-warm { background: #fbe9cf; color: #17120b; } .g-warm.g-over { background: #fff4e3; } .g-warm.g-press { background: #e8d6bc; }
+    .g-cool { background: #24405e; color: #f4eee6; } .g-cool.g-over { background: #2c4c6e; } .g-cool.g-press { background: #1e3650; }
+    .g-amber { background: #f0a020; color: #1c1200; } .g-amber.g-over { background: #f6b040; } .g-amber.g-press { background: #dd8f10; }
+    .g-gray { background: #2e2a26; color: #f4eee6; } .g-gray.g-over { background: #3a3530; } .g-gray.g-press { background: #26221f; }
+    .g-dis { background: #1c1a18; color: #b5ab9e; }
+    .g-icon { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .g-spin { width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: g-turn 900ms linear infinite; }
+    @keyframes g-turn { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { .g-spin, .g-live { animation: none; } }
+  </style><h2 style="font-size: 1.5rem; margin: 1rem 0 0">Every control, in every state</h2>${Array.from({ length: 6 }, (_, i) => section(i + 1)).join('')}`;
+})();
+
 const paint = (cls, color) => `<script>for (const c of document.querySelectorAll("canvas.${cls}")) { const g = c.getContext("2d"); g.fillStyle = "${color}"; g.fillRect(0, 0, c.width, c.height); }</script>`;
 const whiteSvg = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="#fff"/></svg>');
 const SHRINK_AT_320 = '<style>@media (max-width: 320px) { body { min-width: 1000px; } }</style>';
@@ -90,6 +129,25 @@ export const PLANTS = {
   },
   cleanInline: { // r3, M1: a word with its own background inside a paragraph; every word reads well
     expect: {}, html: '<p style="background: white; color: black">Read <span style="background: black; color: white">this</span> now</p>',
+  },
+  cleanGallery: { // C3: a tall gallery of controls in every state, measured beside the other rows; on the GPU its stale tiles read as low contrast before C3
+    expect: {}, html: GALLERY,
+  },
+  repainted: { // C3: words on a backdrop a script repaints every frame, always dark; nothing is held still, so it is read as it was when pictured, and reads well (C3.2)
+    expect: {},
+    html: '<p id="paint" style="color: #f0f0f0">Words on a backdrop that never holds still</p><script>let n = 0; (function step() { document.getElementById("paint").style.background = `rgb(0 0 ${n++ % 64})`; requestAnimationFrame(step); })()</script>',
+  },
+  midTransition: { // C3 reviews 1 and 2, M1: white words on a backdrop a transition is taking from white to black over ten minutes; at every screen it is still light, and it is read from the pixels as it stands, the transition left running (C3.2; every other state is ui/e2e/sweep-motion.test.mjs)
+    expect: { contrast: EVERYWHERE, motion: REDUCED },
+    html: '<style>.dusk { background: #fff; transition: background-color 600s linear; padding: 8px; } .dusk p { margin: 0; color: #fff; }</style><div class="dusk" id="dusk"><p>White words on a backdrop that darkens slowly</p></div><script>setTimeout(() => { document.getElementById("dusk").style.backgroundColor = "#000"; }, 50)</script>',
+  },
+  midAnimation: { // C3 review 1, M1: the same, by an animation, left running and read from the pixels as it stands
+    expect: { contrast: EVERYWHERE, motion: REDUCED },
+    html: '<style>@keyframes dusk { from { background: #fff; } to { background: #000; } } .dusk2 { animation: dusk 600s linear forwards; padding: 8px; } .dusk2 p { margin: 0; color: #fff; }</style><div class="dusk2"><p>White words on a backdrop an animation darkens slowly</p></div>',
+  },
+  layeredOver: { // C3: white words wholly under a black layer that takes no pointer events; they show in no picture and what is read reads well, so they are not read, and the screen is incomplete
+    expect: { incomplete: EVERYWHERE },
+    html: '<div style="position: relative"><p style="margin: 0; color: #fff">Words a layer hides</p><div style="position: absolute; inset: 0; background: #000; pointer-events: none"></div></div>',
   },
   calm: { // motion that stops under reduced motion, and light that does not
     expect: {}, html: '<p class="calm">Moving words that stop under reduced motion.</p><div data-light><div class="spin" aria-hidden="true"></div></div>',

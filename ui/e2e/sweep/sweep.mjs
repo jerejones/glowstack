@@ -17,7 +17,8 @@
 // cli.mjs (a running instance, some routes, for the inner loop).
 
 import { availableParallelism } from 'node:os';
-import { focusState, hideTexts, inspect, ready, showTexts, THRESHOLDS as T, worstBehind } from './inspect.mjs';
+import { launch } from '../launch.mjs';
+import { checkBehind, focusState, hideTexts, inspect, markTexts, ready, showTexts, THRESHOLDS as T } from './inspect.mjs';
 
 /**
  * The widths, as plan 3.5 names them, each a fresh load. The phone widths
@@ -109,54 +110,90 @@ async function settle(page) {
 
 /**
  * judgeContrast decides every text's contrast from what is painted under
- * its words. All the texts inspect() marked are made transparent together,
- * the visible window is screenshotted once, and each text's color is
- * checked against every pixel its words cover, unrounded. A text that is
- * not read (under an open modal sheet, covered, off the window, or on a
- * page a touch browser shrank to fit) keeps measure.js's style estimate,
- * when it has one. A screenshot of the wrong shape or a failed read is a
- * finding, and the style estimates stand for that screen.
+ * its words. It changes nothing on the page but the words, and whatever
+ * is drawn in their color, which it misreads (C3.2, and the limit above
+ * hideTexts in inspect.mjs): all the
+ * texts inspect() marked are hidden together and the visible window is
+ * pictured, then shown and pictured, then hidden and pictured again. A
+ * text is read from the last picture only where the three followed both
+ * changes (checkBehind, a consistency check: it catches a picture that
+ * lags behind the words, not a fault that keeps the same wrong tile under
+ * them, C3.1); one where they did not is tried again, up to T.checkRounds
+ * rounds, and then makes the screen incomplete and keeps its style
+ * estimate. Nothing is held still: a backdrop that is moving is read as it
+ * was at that moment. Each consistent text's color is checked against
+ * every pixel its words cover, unrounded. A text that is not read (under
+ * an open modal sheet, covered, off the window, or on a page a touch
+ * browser shrank to fit) keeps measure.js's style estimate, when it has
+ * one. A screenshot of the wrong shape or a failed read is a finding, and
+ * the style estimates stand for that screen. Where a transition on the
+ * words' own color would be ended by hiding them, nothing is changed, the
+ * screen is incomplete and keeps its style estimates (markTexts).
+ * Resolves to { low, inconsistent, moving? }.
  */
-async function judgeContrast(page, texts) {
+export async function judgeContrast(page, texts) {
   const low = [];
+  const inconsistent = [];
   const byStyle = (t, why) => {
     if (t.style && t.style.ratio < t.need) low.push({ el: t.el, text: t.text, need: t.need, px: t.px, from: why, ...t.style, ratio: Math.floor(t.style.ratio * 100) / 100 });
   };
   if (!texts.some((t) => t.read)) {
+    await page.evaluate(showTexts);
     for (const t of texts) byStyle(t, 'styles');
-    return low;
+    return { low, inconsistent };
   }
   try {
-    const hidden = await page.evaluate(hideTexts);
-    if (hidden.shrunk || !hidden.any) {
+    const marked = await page.evaluate(markTexts);
+    if (marked.moving || marked.shrunk || !marked.any) {
       await page.evaluate(showTexts);
       for (const t of texts) byStyle(t, 'styles');
-      return low;
+      return { low, inconsistent, ...(marked.moving ? { moving: marked.moving } : {}) };
     }
-    let png;
+    const items = texts.map((t, id) => ({ t, rect: t.read ? marked.rects[id] : null })).filter((x) => x.rect);
+    const seen = new Map();
     try {
       // Hiding the caret costs a frame, and no text is drawn here anyway.
-      png = await page.screenshot({ caret: 'initial', scale: 'css' });
+      const shot = async () => (await page.screenshot({ caret: 'initial', scale: 'css' })).toString('base64');
+      await page.evaluate(hideTexts, true);
+      let before = await shot();
+      let pending = items;
+      for (let round = 0; round < T.checkRounds && pending.length; round++) {
+        await page.evaluate(hideTexts, false);
+        const shown = await shot();
+        await page.evaluate(hideTexts, true);
+        const after = await shot();
+        const read = await page.evaluate(checkBehind, { before, shown, after, width: marked.width, height: marked.height, items: pending.map((x) => ({ rect: x.rect, fg: x.t.fg })) });
+        if (read.wrong) throw new Error('the screenshot was ' + read.wrong);
+        const left = [];
+        pending.forEach((x, i) => {
+          const r = read.seen[i];
+          // Words that never showed are read only to be reported low: a
+          // stuck picture can then only make a false alarm, never a pass.
+          if (r && r.unseen && r.ratio < x.t.need) seen.set(x.t, r);
+          // Words the window's edge cuts off may show in no picture: they
+          // are off the window, and keep their style estimate.
+          else if (r && r.unseen && x.rect.every((f) => f.cut)) seen.set(x.t, null);
+          else if (r && !r.consistent) left.push(x);
+          else seen.set(x.t, r);
+        });
+        pending = left;
+        before = after;
+      }
+      for (const x of pending) inconsistent.push({ el: x.t.el, text: x.t.text });
     } finally {
       await page.evaluate(showTexts);
     }
-    const items = texts.map((t, id) => ({ t, rect: t.read ? hidden.rects[id] : null })).filter((x) => x.rect);
-    const read = await page.evaluate(worstBehind, { png: png.toString('base64'), width: hidden.width, height: hidden.height, items: items.map((x) => ({ rect: x.rect, fg: x.t.fg })) });
-    if (read.wrong) throw new Error('the screenshot was ' + read.wrong);
-    const seen = new Set();
-    items.forEach(({ t }, i) => {
-      const r = read.seen[i];
-      if (!r) return;
-      seen.add(t);
-      if (r.ratio < t.need) low.push({ el: t.el, text: t.text, need: t.need, px: t.px, from: 'pixels', ...r, ratio: Math.floor(r.ratio * 100) / 100 });
-    });
-    for (const t of texts) if (!seen.has(t)) byStyle(t, 'styles');
+    for (const t of texts) {
+      const r = seen.get(t);
+      if (!r) { byStyle(t, 'styles'); continue; }
+      if (r.ratio < t.need) low.push({ el: t.el, text: t.text, need: t.need, px: t.px, from: 'pixels', ratio: Math.floor(r.ratio * 100) / 100, on: r.on, color: r.color });
+    }
   } catch (e) {
     await page.evaluate(showTexts).catch(() => {});
     low.push({ el: 'the page', text: '', need: null, px: null, ratio: null, unread: String(e.message).split('\n')[0].slice(0, 120) });
     for (const t of texts) byStyle(t, 'styles');
   }
-  return low;
+  return { low, inconsistent };
 }
 
 /** Runs in the page: puts focus nowhere, before the start of the page or of an open modal sheet, so the next Tab is the first stop. */
@@ -256,7 +293,18 @@ export async function measureLoad(browser, base, route, w, { settings = SETTINGS
       // measure.js's own contrast list stays as its facts; the verdict replaces it.
       screen.styleContrast = screen.contrast;
       screen.textsRead = screen.texts.filter((t) => t.read).length;
-      screen.contrast = await judgeContrast(page, screen.texts);
+      const judged = await judgeContrast(page, screen.texts);
+      screen.contrast = judged.low;
+      // Pixels whose pictures did not follow the words are never read;
+      // the screen says so, as one that never rendered does.
+      if (judged.moving) {
+        const n = judged.moving.length;
+        screen.incomplete.push({ why: `${n} transition${n === 1 ? '' : 's'} of the words' own color (${judged.moving.slice(0, 3).join(', ')}${n > 3 ? ', …' : ''}) would end if the words were hidden, so the pixels under them were not read; contrast judged from styles` });
+      }
+      if (judged.inconsistent.length) {
+        const names = judged.inconsistent.slice(0, 3).map((u) => `\`${u.el}\`${u.text ? ' "' + u.text + '"' : ''}`).join(', ');
+        screen.incomplete.push({ why: `the pixels under ${judged.inconsistent.length} text${judged.inconsistent.length === 1 ? '' : 's'} were not read: the pictures did not follow the words shown and hidden, after ${T.checkRounds} tries (${names}${judged.inconsistent.length > 3 ? ', …' : ''})` });
+      }
       delete screen.texts;
       const stops = await walk();
       if (walks === 1) entry.tabStops = stops.length;
@@ -285,21 +333,54 @@ export async function measureLoad(browser, base, route, w, { settings = SETTINGS
 async function pool(jobs, n) {
   const out = new Array(jobs.length);
   let next = 0;
-  const worker = async () => {
+  const worker = async (lane) => {
     while (next < jobs.length) {
       const i = next++;
-      out[i] = await jobs[i]();
+      out[i] = await jobs[i](lane);
     }
   };
-  await Promise.all(Array.from({ length: Math.min(n, jobs.length) }, worker));
+  await Promise.all(Array.from({ length: Math.min(n, jobs.length) }, (_, lane) => worker(lane)));
   return out;
+}
+
+/**
+ * lanes gives the sweep n browsers, each to measure one page at a time:
+ * on the GPU, the one it was given and n - 1 more started through the
+ * launch helper in the same mode, each checked to have the same WebGL
+ * renderer. Pages measured at once in one browser share its GPU process,
+ * and there a screenshot can show tiles the page drew several changes
+ * earlier, the same in every picture, so no sequence of pictures can
+ * catch it (docs/architecture.md, C3.1). One page per browser never
+ * showed it.
+ * close() closes the ones it started.
+ */
+async function lanes(browser, n) {
+  // Software rendering has no GPU raster, and CPU-bound browsers are not
+  // multiplied: there the pages share the one browser, as before C3.
+  if (n <= 1 || browser.gl?.mode === 'software' || browser.gl?.mode === 'off') return { all: Array(n).fill(browser), close: async () => {} };
+  if (!browser.gl) throw new Error('sweep: the browser was not started by ui/e2e/launch.mjs, so no more like it can be started');
+  const pw = { chromium: browser.browserType() };
+  const more = [];
+  const close = () => Promise.all(more.map((b) => b.close().catch(() => {})));
+  try {
+    for (let i = 1; i < n; i++) {
+      const b = await launch(pw, { gl: browser.gl.mode, ...(browser.gl.backend ? { backend: browser.gl.backend } : {}), log: () => {} });
+      more.push(b);
+      if (b.gl.line !== browser.gl.line) throw new Error(`sweep: a browser came up unlike the first (${b.gl.line}; the first: ${browser.gl.line})`);
+    }
+  } catch (e) {
+    await close();
+    throw e;
+  }
+  return { all: [browser, ...more], close };
 }
 
 /**
  * The most pages the sweep, or a set of shots, holds open at once. A page
  * is a session to the server once the client holds a socket; F3b allows
  * sixteen, and eight leaves room for a developer's and a reviewer's own
- * browsers (docs/architecture.md, F4c.3).
+ * browsers (docs/architecture.md, F4c.3). The sweep holds each in a
+ * browser of its own (C3.1).
  */
 export const MAX_PAGES = 8;
 
@@ -311,16 +392,25 @@ export function parallel() {
 
 /**
  * sweep measures every route at every width. Routes are paths with the
- * mount ("/v2/looks"); base is the server. Resolves to { loads, ms, browser }.
+ * mount ("/v2/looks"); base is the server. browser is one the launch
+ * helper started; the sweep starts jobs - 1 more like it and closes them
+ * after, so each page is measured in a browser of its own. Resolves to
+ * { loads, ms, browser }.
  */
 export async function sweep(browser, base, routes, { widths = WIDTHS, settings = SETTINGS, jobs = parallel(), settleMs = T.settleMs, edges = true, boots = BOOT } = {}) {
   if (!routes.length) throw new Error('sweep: no routes to measure');
   const start = Date.now();
   const tasks = routes.flatMap((route) => [
-    ...widths.map((w) => () => measureLoad(browser, base, route, w, { settings, settleMs, edges })),
-    ...boots.map((b) => () => measureLoad(browser, base, route, WIDTHS.find((w) => w.width === b.width), { settleMs, boot: b.setting })),
+    ...widths.map((w) => (lane) => measureLoad(open.all[lane], base, route, w, { settings, settleMs, edges })),
+    ...boots.map((b) => (lane) => measureLoad(open.all[lane], base, route, WIDTHS.find((w) => w.width === b.width), { settleMs, boot: b.setting })),
   ]);
-  const loads = await pool(tasks, jobs);
+  const open = await lanes(browser, Math.min(jobs, tasks.length));
+  let loads;
+  try {
+    loads = await pool(tasks, open.all.length);
+  } finally {
+    await open.close();
+  }
   // gl is the launch helper's line: the mode and the WebGL renderer (ui/e2e/launch.mjs).
   return { loads, ms: Date.now() - start, browser: 'Chromium ' + browser.version(), gl: browser.gl ?? null, routes, widths: widths.map((w) => w.width), settings };
 }
