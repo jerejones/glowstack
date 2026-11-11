@@ -208,7 +208,7 @@
 /* The favorites at the end: in thumb reach on a short screen, after the last card on a long one. */
 .favs {
   margin-top: auto;
-  padding: var(--space-16) 0 var(--space-8) var(--space-16);
+  padding: var(--space-24) 0 var(--space-8) var(--space-16);
 }
 
 /* A favorite: ui.css's .fv, 44 px, the look's dots and its name. */

@@ -18,7 +18,7 @@ test('the time a look has left', () => {
   const at = (ms: number) => new Date(now + ms).toISOString();
   const clock = () => '9:00 am';
   assert.equal(timeLeft(null, now, clock), null);
-  assert.equal(timeLeft(at(30_000), now, clock), 'ending now');
+  assert.equal(timeLeft(at(20_000), now, clock), 'ending now');
   assert.equal(timeLeft(at(9 * 60_000 - 1000), now, clock), '9 min left');
   assert.equal(timeLeft(at(60 * 60_000), now, clock), '1 h left');
   assert.equal(timeLeft(at(80 * 60_000), now, clock), '1 h 20 min left');

@@ -24,8 +24,8 @@ export function timeLeft(until: string | null, now: number, clock: (ms: number) 
   if (!until) return null;
   const end = Date.parse(until);
   if (Number.isNaN(end)) return null;
-  const min = Math.ceil((end - now) / 60000);
-  if (min <= 1) return 'ending now';
+  const min = Math.round((end - now) / 60000);
+  if (min < 1) return 'ending now';
   if (min < 60) return `${min} min left`;
   if (min < 12 * 60) {
     const h = Math.floor(min / 60);

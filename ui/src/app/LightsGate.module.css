@@ -30,12 +30,28 @@
   padding: 0 var(--space-20);
 }
 
+/* Holding the bar, the slot is opaque up to its top edge, so nothing that
+ * scrolls under it shows above the bar (F4a review 2, S1): the page color
+ * in the column and at a desk, the sheet's color in a sheet, whose top is
+ * never under a notch. The gap above the bar is the slot's, not the bar's. */
+.slot:has(.bar) {
+  padding-top: var(--space-8);
+  background: var(--bg);
+}
+
+:global(dialog) .slot {
+  top: 0;
+}
+
+:global(dialog) .slot:has(.bar) {
+  background: var(--s1);
+}
+
 /* The red line: what failed and what happens now. */
 .bar {
   display: flex;
   align-items: flex-start;
   gap: var(--space-12);
-  margin-top: var(--space-8);
   padding: var(--space-12) var(--space-16);
   border-radius: var(--radius-14);
   border: 1px solid var(--bad-line); /* not text: the red line's edge, under words in --t1 */
