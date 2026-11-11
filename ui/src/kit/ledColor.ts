@@ -116,7 +116,8 @@ export function toWheel(rgb: RGB): WheelPoint {
 const HUES: readonly [number, string][] = [
   [0, 'red'],
   [12, 'orange'],
-  [42, 'yellow'],
+  [35, 'amber'],
+  [48, 'yellow'],
   [68, 'lime'],
   [90, 'green'],
   [150, 'teal'],

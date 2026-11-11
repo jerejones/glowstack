@@ -109,6 +109,7 @@ const LABELS: Readonly<Record<string, string>> = {
   at: 'Starts at',
   for: 'Plays for',
   reverse: 'Runs the other way',
+  'see-through': 'See-through',
   // every look's
   mapping: 'Travel',
   offset: 'Shifted along by',
@@ -161,7 +162,8 @@ const BANDS_FIELDS = (s: Setting) => {
 /** rowFor gives the one row for a setting (blend and opacity are handled by rows()). */
 export function rowFor(s: Setting): Row {
   const label = labelFor(s.name);
-  const says = s.doc && !/^(the color|none)$/i.test(s.doc) ? s.doc.charAt(0).toUpperCase() + s.doc.slice(1) : undefined;
+  // Every look's settings are named in words that say it; their docs are the engine's.
+  const says = s.doc && !LOOK_WIDE.has(s.name) && !/^(the color|none)$/i.test(s.doc) ? s.doc.charAt(0).toUpperCase() + s.doc.slice(1) : undefined;
   const base = { key: s.name, label, says, covers: [s.name], setting: s };
   const last = s.name.slice(s.name.lastIndexOf('.') + 1);
   switch (s.type) {

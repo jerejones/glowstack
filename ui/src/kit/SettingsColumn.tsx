@@ -64,11 +64,19 @@ export interface SettingsColumnProps extends Gated {
   zero?: string | undefined;
   onSet?: (values: Record<string, unknown>, end: boolean) => void;
   onOpen?: (row: Row) => void;
+  /** A change that did not take, by the settings it was for ("blend+opacity"): said under the row that made it. */
+  errors?: Readonly<Record<string, string>>;
+}
+
+/** errorFor finds the line for a row: the error whose settings include one of the row's. */
+export function errorFor(errors: Readonly<Record<string, string>> | undefined, row: Row): string | null {
+  for (const [k, text] of Object.entries(errors ?? {})) if (k.split('+').some((x) => row.covers.includes(x))) return text;
+  return null;
 }
 
 const DIRECTIONS: readonly [string, string] = ['backward', 'forward'];
 
-export function SettingsColumn({ sections, ...rest }: SettingsColumnProps) {
+export function SettingsColumn({ sections, errors, ...rest }: SettingsColumnProps) {
   return (
     <div className={styles.column}>
       {sections.map((s) => (
@@ -77,6 +85,11 @@ export function SettingsColumn({ sections, ...rest }: SettingsColumnProps) {
           {s.rows.map((row) => (
             <div key={row.key} className={styles.row} data-setting={row.key} data-kind={row.kind}>
               <SettingRow row={row} {...rest} />
+              {errorFor(errors, row) && (
+                <p className={cx(text.m, styles.error)} role="alert">
+                  {errorFor(errors, row)}
+                </p>
+              )}
             </div>
           ))}
         </section>
@@ -96,7 +109,7 @@ function colorsOf(raw: readonly unknown[], perMeter: number): RGB[] {
 }
 
 /** SettingRow draws one row's control. */
-export function SettingRow({ row, values, schema, perMeter, palettes, travels, reading, underneath = null, zero, onSet, onOpen, ...gate }: Omit<SettingsColumnProps, 'sections'> & { row: Row }) {
+export function SettingRow({ row, values, schema, perMeter, palettes, travels, reading, underneath = null, zero, onSet, onOpen, ...gate }: Omit<SettingsColumnProps, 'sections' | 'errors'> & { row: Row }) {
   const [unit, setUnit] = useState<Unit>('m');
   const v = read(row, values, schema, perMeter);
   const set = (value: unknown, end: boolean) => onSet?.({ [row.key]: value }, end);

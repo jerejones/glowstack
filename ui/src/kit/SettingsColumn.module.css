@@ -69,3 +69,13 @@
   padding-bottom: var(--space-16);
   border-bottom: 1px solid var(--line);
 }
+
+/* A change that did not take, at the control that made it: the red line. */
+.error {
+  margin: var(--space-8) 0 0;
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-14);
+  background: var(--bad-bg);
+  border: 1px solid var(--bad-line); /* not text: the red line's edge */
+  color: var(--t1);
+}

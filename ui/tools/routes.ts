@@ -32,6 +32,8 @@
 //   :view                 every view, one path each
 //   :tile                 power, until the health topic lists the tiles (W slices)
 //   ?tools=               off
+//   ?name=                see-through (a look's own setting screen; every look has it)
+//   (optional keys)       left out: a band's color (&band=) is not listed
 //
 // Beside the table's rows: /?tools=off and /device?tools=off (the hidden
 // owner tools, decision O1), and one unknown path (the not-found screen).
@@ -85,6 +87,9 @@ function queryValue(route: Route, key: string, src: Sources): string | undefined
   if (key === 'for' || key === 'on') return need(longest(src.places), 'place').id;
   if (key === 'look') return longest(src.saved)?.id;
   if (key === 'tools') return 'off';
+  // A look's own screen for one setting: See-through, which every look has.
+  if (key === 'name') return 'see-through';
+  if (route.optional?.includes(key)) return undefined;
   throw new Error(`routes: no value for ?${key}= in route "${route.name}"; add one to ui/tools/routes.ts`);
 }
 
@@ -114,8 +119,8 @@ export function concretePaths(src: Sources): string[] {
           const v = queryValue(route, k, src);
           return v === undefined ? [] : [[k, v]];
         });
-        // Only with every key filled: a try-on names both a look and a place.
-        if (pairs.length === route.query.length) out.push(path + '?' + new URLSearchParams(pairs).toString());
+        // Only with every key filled that is not optional: a try-on names both a look and a place.
+        if (pairs.length === route.query.filter((k) => !route.optional?.includes(k)).length) out.push(path + '?' + new URLSearchParams(pairs).toString());
       }
     }
   }

@@ -46,7 +46,9 @@ const ROUTES = () => [
   ['looks?for=porch', 'Looks', 'Looks'],
   ['try?look=1&on=porch', 'Trying on', 'Trying on'],
   ['look/1', 'Adjust', 'Adjust'],
-  ['look/1/more', 'More settings', 'More settings'],
+  // No look 1 is on: the phone's settings screens say so; the studio's are placeholders.
+  ['look/1/more', 'That look is no longer on', 'More settings'],
+  ['look/1/setting?name=see-through', 'That look is no longer on', 'See-through'],
   ['look/1/eyes-up', 'Eyes up', 'Eyes up'],
   ['dimmers', 'Dimmers', 'Dimmers'],
   ['why/look/1', 'Why is it dark?', 'Why is it dark?'],

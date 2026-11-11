@@ -25,6 +25,11 @@ import text from '../styles/type.module.css';
 import { Sheet } from '../kit/Sheet.tsx';
 import { TabBar } from './TabBar.tsx';
 import { cx } from '../styles/cx.ts';
+import { lazy, Suspense } from 'react';
+
+// The settings screens of a look that is on (WP5), lazy: none is in the first load.
+const MoreSettings = lazy(() => import('./settings/MoreSettings.tsx'));
+const SettingScreen = lazy(() => import('./settings/SettingScreen.tsx'));
 
 /** parentMatch is the route a sheet sits over, with the sheet's parameters. */
 function parentMatch(m: Match): Match | null {
@@ -65,6 +70,15 @@ export function PhoneShell({ loc }: { loc: Location }) {
       }
       case 'task':
         tabs = false;
+        if (m.route.name === 'look-more' || m.route.name === 'look-setting') {
+          const id = m.params['look'] ?? '';
+          screen = (
+            <Suspense fallback={<Shape kind={m.route.phoneShape} />}>
+              {m.route.name === 'look-more' ? <MoreSettings id={id} /> : <SettingScreen key={loc.search} id={id} name={m.query['name'] ?? ''} band={m.query['band']} />}
+            </Suspense>
+          );
+          break;
+        }
         screen = (
           <Placeholder
             title={page.heading}

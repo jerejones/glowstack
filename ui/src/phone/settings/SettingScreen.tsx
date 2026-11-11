@@ -1,0 +1,171 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// One setting of a look that is on, on a screen of its own
+// (look/{id}/setting?name=…): what a row of More settings opens. Each
+// opens over the screen it came from and closes with the down arrow.
+//
+//   a color             Color (p-color): the color as the lights will make
+//                       it, its name, the swatches, the wheel, warm white
+//   a list of bands     Bands (p-bands); a band's Change color opens Color
+//                       for that band (&band=2)
+//   a list of colors    the same screen without widths
+//   a palette           the palette list, favorites first, as its own sheet
+//   one of more than    the list of rows, each with what it does
+//   four, a travel
+//   See-through         the list and "This look" under it
+//   a list of parts     each part's settings (a firework's centers)
+//
+// Changes go to the house as they are made (useLookEdit).
+
+import { useState } from 'react';
+import { navigate } from '../../app/router.ts';
+import { pathTo, settingTitle } from '../../app/routes.ts';
+import { Shape } from '../../app/Shape.tsx';
+import { Bands } from '../../kit/Bands.tsx';
+import { ChoiceList } from '../../kit/ChoiceList.tsx';
+import { ColorEditor, onScreenColor } from '../../kit/ColorEditor.tsx';
+import { PaletteList, loadFavorites, saveFavorites } from '../../kit/PaletteList.tsx';
+import { Ribbon } from '../../kit/Ribbon.tsx';
+import { SeeThrough } from '../../kit/SeeThrough.tsx';
+import { ListEditor, SettingRow, errorFor } from '../../kit/SettingsColumn.tsx';
+import { fromColors, readBands, setColor, writeBands } from '../../kit/bands.ts';
+import { read, sections, type Row } from '../../kit/settings.ts';
+import { Frame, Gone } from './Frame.tsx';
+import { useLookScreen } from './useLookScreen.ts';
+import styles from './SettingScreen.module.css';
+import text from '../../styles/type.module.css';
+import { cx } from '../../styles/cx.ts';
+
+
+export default function SettingScreen({ id, name, band }: { id: string; name: string; band?: string | undefined }) {
+  const d = useLookScreen(id);
+  const [favorites, setFavorites] = useState(loadFavorites);
+  if (d.look === null) return <Gone />;
+  const more = pathTo('look-more', { look: id });
+  const bandAt = band === undefined ? null : Number(band);
+  const title = settingTitle(name, band);
+  const back = bandAt !== null ? pathTo('look-setting', { look: id }, { name }) : more;
+  if (d.look === undefined || !d.site || !d.pattern)
+    return (
+      <Frame title={title} look={d.look?.name ?? ''} back={back}>
+        <Shape kind="list" />
+      </Frame>
+    );
+  const rows = sections(d.look.name, d.pattern.settings ?? [], d.site.common_settings ?? []).flatMap((s) => s.rows);
+  const row: Row | undefined = rows.find((r) => r.key === name);
+  if (!row)
+    return (
+      <Frame title={title} look={d.look.name} back={more}>
+        <p className={cx(text.b, styles.line)}>{d.look.name} has no setting by that name.</p>
+      </Frame>
+    );
+  const v = read(row, d.values, d.schema, d.perMeter);
+  const error = errorFor(d.errors, row);
+  const set = (value: unknown, end: boolean) => d.set({ [row.key]: value }, end);
+  const common = { changesLights: true as const };
+
+  let body;
+  switch (row.kind) {
+    case 'color': {
+      const value = v.kind === 'text' ? v.value : '#000000';
+      body = <ColorEditor value={value} strip={<Ribbon colors={[onScreenColor(value)]} width={448} height={30} />} onChange={(c) => set(c, false)} onChangeEnd={(c) => set(c, true)} {...common} />;
+      break;
+    }
+    case 'bands':
+    case 'colors': {
+      const raw = v.kind === 'list' ? v.value : [];
+      const widths = row.kind === 'bands';
+      const r = widths ? readBands(raw, d.perMeter) : null;
+      const bands = r?.bands ?? fromColors(raw) ?? [];
+      const write = (b: typeof bands) => (widths && r ? writeBands(b, d.perMeter, r.form) : b.map((x) => x.color));
+      if (bandAt !== null && bands[bandAt]) {
+        const value = bands[bandAt].color;
+        body = (
+          <ColorEditor
+            value={value}
+            strip={<Ribbon colors={[onScreenColor(value)]} width={448} height={30} />}
+            onChange={(c) => set(write(setColor(bands, bandAt, c)), false)}
+            onChangeEnd={(c) => set(write(setColor(bands, bandAt, c)), true)}
+            {...common}
+          />
+        );
+        break;
+      }
+      body = (
+        <Bands
+          bands={bands}
+          widths={widths}
+          perMeter={d.perMeter}
+          onChange={(b, end) => set(write(b), end)}
+          onRecolor={(i) => navigate(pathTo('look-setting', { look: id }, { name, band: String(i) }))}
+          {...common}
+        />
+      );
+      break;
+    }
+    case 'palette':
+      body = (
+        <PaletteList
+          label={row.label}
+          palettes={d.site.palettes ?? []}
+          value={v.kind === 'text' ? v.value : ''}
+          favorites={favorites}
+          onChange={(p) => set(p, true)}
+          onFavorite={(p, on) => {
+            const f = new Set(favorites);
+            if (on) f.add(p);
+            else f.delete(p);
+            setFavorites(f);
+            saveFavorites(f);
+          }}
+          {...common}
+        />
+      );
+      break;
+    case 'choices':
+      body = <ChoiceList label={row.label} rows={(row.options ?? []).map((o) => ({ id: o.id, name: o.label, says: o.says }))} value={v.kind === 'text' ? v.value : ''} onChange={(x) => set(x, true)} {...common} />;
+      break;
+    case 'travel':
+      body = (
+        <ChoiceList
+          label={row.label}
+          rows={[{ id: '', name: "The place's own", says: 'The travel set for where the look is' }, ...(d.site.travels ?? []).map((t) => ({ id: t.id, name: t.name }))]}
+          value={v.kind === 'text' ? v.value : ''}
+          onChange={(x) => set(x === '' ? null : x, true)}
+          {...common}
+        />
+      );
+      break;
+    case 'seeThrough': {
+      const prefix = row.key.slice(0, -'see-through'.length);
+      body =
+        v.kind === 'seeThrough' ? (
+          <SeeThrough
+            blend={v.blend}
+            opacity={v.opacity}
+            reading={d.reading(prefix)}
+            onChange={(w, end) => d.set({ [prefix + 'blend']: w.blend, [prefix + 'opacity']: w.opacity }, end)}
+            {...common}
+          />
+        ) : null;
+      break;
+    }
+    case 'list':
+      body = <ListEditor row={row} raw={v.kind === 'list' ? v.value : []} palettes={d.site.palettes ?? []} travels={d.site.travels ?? []} perMeter={d.perMeter} onSet={d.set} {...common} />;
+      break;
+    default:
+      body = <SettingRow row={row} values={d.values} schema={d.schema} perMeter={d.perMeter} palettes={d.site.palettes ?? []} travels={d.site.travels ?? []} onSet={d.set} {...common} />;
+  }
+  return (
+    <Frame title={title} look={d.look.name} back={back}>
+      {body}
+      {error && (
+        <p className={cx(text.m, styles.error)} role="alert">
+          {error}
+        </p>
+      )}
+    </Frame>
+  );
+}

@@ -13,6 +13,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { pageAPIBase } from './api/base.ts';
 import { createCommands, type CommandArgs, type Restart, type SendOptions } from './api/commands.ts';
+import { setCommands } from './api/live.ts';
 import { connect } from './api/socket.ts';
 import { store } from './api/store.ts';
 import { App, bootShell } from './app/App.tsx';
@@ -58,6 +59,7 @@ const commands = createCommands({
     return { session: s.session, epoch: s.epoch, boot: s.topics.server?.boot ?? '' };
   },
 });
+setCommands(commands);
 
 // A restart of the server ends every command still waiting and every id
 // from before; what the screen was left with is what it says
