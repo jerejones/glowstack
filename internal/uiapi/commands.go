@@ -111,6 +111,10 @@ type run struct {
 	places     *config.Places
 	placesText string
 	placesIDs  []string
+	// placesThings and placesSaid are what staging the overlay changed,
+	// for the watch (touches).
+	placesThings []string
+	placesSaid   []string
 }
 
 // errTooLate is a guard's refusal: the deadline passed before the change.
@@ -337,7 +341,7 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 			return errRefused
 		}
 		if x.places != nil {
-			h.SetPlaces(*x.places, x.guard, x.by, x.placesText, x.placesIDs)
+			h.SetPlaces(*x.places, x.guard, x.by, x.placesText, x.placesIDs, x.placesThings, joinAnd(x.placesSaid))
 		}
 		if hold := committing.Load(); hold != nil {
 			(*hold)(name)

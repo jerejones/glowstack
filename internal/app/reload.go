@@ -136,10 +136,10 @@ func (a *App) reloadPreserving(by journal.By, preserve []string) (*ReloadResult,
 	a.frames = output.Frames(lay)
 	a.gen++
 	a.mu.Unlock()
-	// The places as the reload read them, config and overlay: a hand edit
-	// is a change by the config files' source, marked like any other
-	// (decision 18).
-	a.placesChanged(by, old, a.Current())
+	// Every reload is told to the places' watch, whatever it changed: a
+	// hand edit of places.yaml or of the config files is a change nobody
+	// compares (decision 18; WP12 review 8).
+	a.placesChanged(PlacesChange{By: by, Reload: true})
 
 	// A look whose speed the reload changed (a library edit) carries on
 	// from where it was, as an edit of the layer would.

@@ -64,6 +64,9 @@ type pendingPlaces struct {
 	by   journal.By
 	text string
 	ids  []string
+	// things and words are what the writer changed, for the watch.
+	things []string
+	words  string
 	// note is what the replace could not do after it was made (keep the
 	// previous file, sync the folder), or "".
 	note string
@@ -90,10 +93,11 @@ func (h *House) PlacesNote() string {
 // change (what could not be done then is PlacesNote). Once it is written the overlay is
 // the config's at once, with a new generation so every screen reads the
 // site again; nothing in it changes a light, so the layout is not solved
-// again. by, text and ids are its change for the history. Call it with
-// LockData held.
-func (h *House) SetPlaces(p config.Places, last func() error, by journal.By, text string, ids []string) {
-	h.places = &pendingPlaces{p: p.Clone(), last: last, by: by, text: text, ids: ids}
+// again. by, text and ids are its change for the history; things and
+// words are what the writer says it changed, for the watch (WatchPlaces),
+// which the app does not read. Call it with LockData held.
+func (h *House) SetPlaces(p config.Places, last func() error, by journal.By, text string, ids, things []string, words string) {
+	h.places = &pendingPlaces{p: p.Clone(), last: last, by: by, text: text, ids: ids, things: things, words: words}
 }
 
 // errLast wraps the refusal of a write's last check, to tell it apart.
@@ -156,30 +160,41 @@ func (a *App) writePlaces(w *pendingPlaces) error {
 	a.Config = &next
 	a.gen++
 	a.mu.Unlock()
-	a.placesChanged(w.by, cur, a.Current())
+	a.placesChanged(PlacesChange{By: w.by, Things: w.things, Words: w.words})
 	return nil
 }
 
+// PlacesChange is a change of the places the watch is told of: a
+// command's write of the overlay, with what it says it changed, or a
+// reload, with nothing said of what it changed.
+type PlacesChange struct {
+	By journal.By
+	// Reload is set for every reload, whatever it changed, nothing
+	// included: the config files, places.yaml or both may have changed,
+	// and nothing compares them (the build's decision 18; WP12 review 8).
+	Reload bool
+	// Things and Words are a command's write's, as it gave them to
+	// SetPlaces.
+	Things []string
+	Words  string
+}
+
 // WatchPlaces sets fn to be told of every change of what places are, how
-// they are named and grouped and in what order, by whom, with the data
-// lock held, at the one point each passes, before anyone else can change
-// it: a command's write of the overlay at its commit (inside the house's
-// change) and every reload (a hand edit of places.yaml or of the config
-// files counts as a source). It is given the view before and after,
-// config and overlay together, since what a person sees is the config's
-// places with the overlay applied (the build's decision 18; WP12 review
-// 7). It is the equivalent of stack.Stack.Watch and WatchDimmers, for
-// undo's marks. fn must be quick.
-func (a *App) WatchPlaces(fn func(by journal.By, was, now View)) {
+// they are named and grouped and in what order, with the data lock held,
+// at the one point each passes, before anyone else can change it: a
+// command's write of the overlay at its commit (inside the house's
+// change) and every reload. It is the equivalent of stack.Stack.Watch and
+// WatchDimmers, for undo's marks. fn must be quick.
+func (a *App) WatchPlaces(fn func(PlacesChange)) {
 	a.placesWatch.Store(&fn)
 }
 
-// placesChanged tells the watch of a change from the view was to now.
-// Every writer of the overlay, and every reload, calls it with the data
-// lock held (TestEveryPlacesChangeIsWatched).
-func (a *App) placesChanged(by journal.By, was, now View) {
+// placesChanged tells the watch of a change. Every writer of the overlay,
+// and every reload, calls it with the data lock held
+// (TestEveryPlacesChangeIsWatched).
+func (a *App) placesChanged(c PlacesChange) {
 	if fn := a.placesWatch.Load(); fn != nil {
-		(*fn)(by, was, now)
+		(*fn)(c)
 	}
 }
 

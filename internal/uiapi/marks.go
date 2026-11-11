@@ -246,6 +246,35 @@ func (m *marks) touched(t touch, things []string) {
 	}
 }
 
+// reloaded marks every item of every screen, its own source's included,
+// whose footprint is a place's, a group's, an order's or a controller
+// mark's (all kept in places.yaml or read from the config): a reload
+// marks them whatever it changed (WP12 review 8).
+func (m *marks) reloaded(t touch) {
+	markMu.Lock()
+	defer markMu.Unlock()
+	for mk := range m.all {
+		if !slices.ContainsFunc(mk.things, isPlacesThing) {
+			continue
+		}
+		mk.set = true
+		if len(mk.by) < 4 {
+			mk.by = append(mk.by, t)
+		}
+	}
+}
+
+// isPlacesThing reports whether a thing is a place's, a group's, an
+// order's or a mark's (values.go).
+func isPlacesThing(f string) bool {
+	for _, p := range []string{"name:", "group:", "order:", "mark:"} {
+		if strings.HasPrefix(f, p) {
+			return true
+		}
+	}
+	return false
+}
+
 func anyOverlap(changed, footprint []string) bool {
 	for _, c := range changed {
 		for _, f := range footprint {
@@ -320,6 +349,8 @@ func (u *ui) sayTouch(t touch) string {
 		return who + " put " + u.app.LookName(t.look) + " back on"
 	case "places":
 		return who + " " + t.words
+	case "reloaded":
+		return "the config was reloaded"
 	case "reordered":
 		return who + " changed the order of the looks"
 	case "ended":

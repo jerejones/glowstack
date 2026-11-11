@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -24,8 +23,8 @@ import (
 // looks (the build's decision 18, item 8, and its addendum). The things:
 // Porch's name; the group "third" (its existence, places and name); the
 // groups' order; the zones' order; one zone's places' order. The sources:
-// screens A, B and C; hand edits of places.yaml and edits of the config
-// files, each read by a reload. Every sequence of a set's operations up to
+// screens A, B and C; hand edits of places.yaml, each read by a reload.
+// Every sequence of a set's operations up to
 // its length runs through real HTTP and through a reference model, and
 // after every operation the two agree on the class of reply and on the
 // places as displayed. A second oracle reads only the values each
@@ -38,9 +37,9 @@ import (
 
 // The model. An order displayed is the config's order with the overlay's
 // list applied (those listed first, in its order); a step's order item is
-// the overlay's list, whole, and undo puts it back (values.go). What is
-// marked is what is displayed differently after an operation, compared
-// whole, as placesThings compares it.
+// the overlay's list, whole, and undo puts it back (values.go). A
+// command, or an undo, marks other screens' items that what it set
+// covers; a reload marks every item of every screen (WP12 review 8).
 
 type pItem struct {
 	key    string
@@ -118,28 +117,21 @@ func (m *pModel) shown() map[string]any {
 		"list:group": slices.Clone(m.listed["group"]), "list:zone": slices.Clone(m.listed["zone"]), "list:place": slices.Clone(m.listed["place"])}
 }
 
-// touchDiff marks, as who, every other screen's items whose footprints
-// cover what is displayed differently than before.
-func (m *pModel) touchDiff(who string, before map[string]any) {
-	now := m.shown()
+// touch marks every other screen's items whose footprints cover what
+// setting key from before to after touches, as values.go's touches says
+// it.
+func (m *pModel) touch(who, key string, before, after any) {
 	var things []string
-	for _, k := range []string{"name:porch", "name:group:third"} {
-		if !sameValue(before[k], now[k]) {
-			id := strings.TrimPrefix(k, "name:")
-			things = append(things, "name:"+id, "group:"+id+"/name")
-		}
-	}
-	a, b := before["group:third"].([]string), now["group:third"].([]string)
 	switch {
-	case (a == nil) != (b == nil):
-		things = append(things, "group:group:third", "group:group:third/*", "order:group")
-	case !slices.Equal(a, b):
-		things = append(things, "group:group:third/places")
-	}
-	for _, k := range []string{"order:group", "order:zone", "order:place"} {
-		if !sameValue(before[k], now[k]) {
-			things = append(things, k)
-		}
+	case strings.HasPrefix(key, "order/"):
+		things = []string{"order:" + strings.TrimPrefix(key, "order/")}
+	case key == "group/group:third" && (before.([]string) == nil || after.([]string) == nil):
+		things = []string{"group:group:third", "group:group:third/*", "order:group"}
+	case key == "group/group:third":
+		things = []string{"group:group:third/places"}
+	default:
+		id := strings.TrimPrefix(key, "name/")
+		things = []string{"name:" + id, "group:" + id + "/name"}
 	}
 	for screen, steps := range m.steps {
 		if screen == who {
@@ -157,6 +149,29 @@ func (m *pModel) touchDiff(who string, before map[string]any) {
 			}
 		}
 	}
+}
+
+// reloaded marks every item of every screen.
+func (m *pModel) reloaded() {
+	for _, steps := range m.steps {
+		for _, st := range steps {
+			for _, it := range st.items {
+				it.marked = true
+			}
+		}
+	}
+}
+
+// put is who setting key to v, marking what it touches; it returns the
+// value before, and whether it changed.
+func (m *pModel) put(who, key string, v any) (any, bool) {
+	before := m.value(key)
+	if sameValue(before, v) {
+		return before, false
+	}
+	m.set(key, v)
+	m.touch(who, key, before, v)
+	return before, true
 }
 
 // foot is an item's footprint, as values.go's footprint says it.
@@ -205,18 +220,13 @@ func (m *pModel) record(who, group string, items []*pItem) {
 // command is who's command setting each key to its value, in order, as
 // one change.
 func (m *pModel) command(who, group string, kv ...any) {
-	shown := m.shown()
 	var items []*pItem
 	for i := 0; i+1 < len(kv); i += 2 {
 		key, v := kv[i].(string), kv[i+1]
-		before := m.value(key)
-		if sameValue(before, v) {
-			continue
+		if before, ok := m.put(who, key, v); ok {
+			items = append(items, &pItem{key: key, before: before, foot: foot(key, before, v)})
 		}
-		m.set(key, v)
-		items = append(items, &pItem{key: key, before: before, foot: foot(key, before, v)})
 	}
-	m.touchDiff(who, shown)
 	m.record(who, group, items)
 }
 
@@ -224,19 +234,16 @@ func (m *pModel) command(who, group string, kv ...any) {
 // its places, its name, and the overlay's list of groups it changes.
 func (m *pModel) groupComes(who, group string, places []string, name string) {
 	listed := m.value("order/group")
-	shown := m.shown()
 	var items []*pItem
 	for _, kv := range [][2]any{{"group/group:third", places}, {"name/group:third", name}} {
-		key, before := kv[0].(string), m.value(kv[0].(string))
-		if !sameValue(before, kv[1]) {
-			m.set(key, kv[1])
+		key := kv[0].(string)
+		if before, ok := m.put(who, key, kv[1]); ok {
 			items = append(items, &pItem{key: key, before: before, foot: foot(key, before, kv[1])})
 		}
 	}
 	if now := m.value("order/group"); !sameValue(listed, now) {
 		items = append(items, &pItem{key: "order/group", before: listed, foot: foot("order/group", listed, now)})
 	}
-	m.touchDiff(who, shown)
 	m.record(who, group, items)
 }
 
@@ -250,18 +257,16 @@ func (m *pModel) undo(who string, confirm bool) string {
 		return "needs_confirm"
 	}
 	m.steps[who] = steps[:len(steps)-1]
-	shown := m.shown()
 	for _, it := range st.items { // the orders last
 		if !strings.HasPrefix(it.key, "order/") {
-			m.set(it.key, it.before)
+			m.put(who, it.key, it.before)
 		}
 	}
 	for _, it := range st.items {
 		if strings.HasPrefix(it.key, "order/") {
-			m.set(it.key, it.before)
+			m.put(who, it.key, it.before)
 		}
 	}
-	m.touchDiff(who, shown)
 	return "done"
 }
 
@@ -282,15 +287,12 @@ var (
 	pLarge = pSite{"fictional-large", []string{"porch-rail", "tower"}, []string{"porch-posts", "tower"}, []string{"porch-hoops", "tower"}, []string{"porch-steps", "tower"}, "porch-rail"}
 )
 
-// pWorld is one rig and its three screens, on a copy of the site's
-// config (operations edit it).
+// pWorld is one rig and its three screens.
 type pWorld struct {
 	t       *testing.T
 	r       *rig
 	u       *ui
 	s       pSite
-	cfgDir  string
-	areas   []byte // areas.yaml as the site has it
 	screens map[string]*screen
 	stamps  map[string]*Freshness
 	stamped map[string]time.Time
@@ -298,16 +300,8 @@ type pWorld struct {
 }
 
 func newPWorld(t *testing.T, s pSite) *pWorld {
-	cfg := t.TempDir()
-	if err := os.CopyFS(cfg, os.DirFS(filepath.Join("../../examples", s.site, "config"))); err != nil {
-		t.Fatal(err)
-	}
-	r := newRig(t, rigOptions{site: s.site, config: cfg})
-	w := &pWorld{t: t, r: r, u: r.uiOf(), s: s, cfgDir: cfg, screens: map[string]*screen{}, stamps: map[string]*Freshness{}, stamped: map[string]time.Time{}}
-	var err error
-	if w.areas, err = os.ReadFile(filepath.Join(cfg, "areas.yaml")); err != nil {
-		t.Fatal(err)
-	}
+	r := newRig(t, rigOptions{site: s.site})
+	w := &pWorld{t: t, r: r, u: r.uiOf(), s: s, screens: map[string]*screen{}, stamps: map[string]*Freshness{}, stamped: map[string]time.Time{}}
 	for _, who := range []string{"A", "B", "C"} {
 		sc := r.screen(who)
 		if err := sc.c.send(WatchMessage{Type: "watch", Topics: []string{}}); err != nil {
@@ -346,39 +340,6 @@ func (w *pWorld) edit(fn func(*config.Places)) {
 		w.t.Fatal(err)
 	}
 	if err := os.WriteFile(w.r.placesFile(), data, 0o644); err != nil {
-		w.t.Fatal(err)
-	}
-	if _, err := w.r.a.Reload(); err != nil {
-		w.t.Fatal(err)
-	}
-}
-
-// swapAreas swaps two areas' entries in the config's areas.yaml, and
-// reloads: the config files' own order changes.
-func (w *pWorld) swapAreas(a, b string) {
-	file, err := os.ReadFile(filepath.Join(w.cfgDir, "areas.yaml"))
-	if err != nil {
-		w.t.Fatal(err)
-	}
-	lines := strings.SplitAfter(string(file), "\n")
-	entry := func(id string) (int, int) {
-		start := slices.Index(lines, "  - id: "+id+"\n")
-		end := start + 1
-		for end < len(lines) && !strings.HasPrefix(lines[end], "  - id: ") && strings.HasPrefix(lines[end], "    ") {
-			end++
-		}
-		return start, end
-	}
-	as, ae := entry(a)
-	bs, be := entry(b)
-	if as < 0 || bs < 0 {
-		w.t.Fatalf("no areas %s, %s", a, b)
-	}
-	if as > bs {
-		as, ae, bs, be = bs, be, as, ae
-	}
-	out := slices.Concat(lines[:as], lines[bs:be], lines[ae:bs], lines[as:ae], lines[be:])
-	if err := os.WriteFile(filepath.Join(w.cfgDir, "areas.yaml"), []byte(strings.Join(out, "")), 0o644); err != nil {
 		w.t.Fatal(err)
 	}
 	if _, err := w.r.a.Reload(); err != nil {
@@ -429,7 +390,7 @@ func sameRead(a, b map[string]any) bool {
 	return true
 }
 
-// The operations, each "<who> <what>" with who A, B, C, hand or config:
+// The operations, each "<who> <what>" with who A, B, C or hand:
 //
 //	name                  Porch is named for who
 //	rename third          the group third is named for who ("Third A")
@@ -440,16 +401,9 @@ func sameRead(a, b map[string]any) bool {
 //	<id> before <id2>     any group moves before another
 //	zone <p> first|last   a zone (by its place) moves
 //	place <p> first|last  a place moves among its zone's
-//	hand name, hand delete, hand reorder, hand swap groups, hand list first
+//	hand name, hand delete, hand reorder
 //	                      places.yaml edited by hand (Porch's name; third
-//	                      deleted; third's record put first; the config's
-//	                      groups loft-and-ridge and shed-gables swapped in
-//	                      the listed order; the listed order only First),
-//	                      then reloaded
-//	config swap groups, config swap places
-//	                      the config files' own order changed (those two
-//	                      groups' areas; porch-rail and porch-steps), then
-//	                      reloaded
+//	                      deleted; third's record put first), then reloaded
 //	undo, undo!           (confirmed)
 //
 // A last word "@g" puts the command in group g.
@@ -504,18 +458,10 @@ func (w *pWorld) run(seq []pop, grouped bool) (string, []string) {
 		delete(r.shown, sc.session.Session)
 	}
 	r.shownMu.Unlock()
-	if now, _ := os.ReadFile(filepath.Join(w.cfgDir, "areas.yaml")); string(now) != string(w.areas) {
-		if err := os.WriteFile(filepath.Join(w.cfgDir, "areas.yaml"), w.areas, 0o644); err != nil {
-			w.t.Fatal(err)
-		}
-		if _, err := r.a.Reload(); err != nil {
-			w.t.Fatal(err)
-		}
-	}
 	// The base overlay, written as a command writes it.
 	unlock := r.a.LockData()
 	notify, err := r.a.Change(nil, func(h *app.House) error {
-		h.SetPlaces(w.base(), nil, journal.API, "reset", nil)
+		h.SetPlaces(w.base(), nil, journal.API, "reset", nil, nil, "")
 		return nil
 	})
 	unlock()
@@ -539,7 +485,7 @@ func (w *pWorld) run(seq []pop, grouped bool) (string, []string) {
 	skip := func() { replies = append(replies, "") }
 	for i, o := range seq {
 		who, what := o.parts()
-		if who == "hand" || who == "config" {
+		if who == "hand" {
 			what = who + " " + what
 		}
 		group := pGroupOf(seq, i, grouped)
@@ -653,29 +599,6 @@ func (w *pWorld) run(seq []pop, grouped bool) (string, []string) {
 			})
 			got, want = "done", "done"
 			m.byHand(func() { m.made = moved(m.made, "group:third", m.made[0]) })
-		case what == "hand swap groups": // the listed order: the groups as shown, loft-and-ridge before shed-gables
-			to := moved(m.order("group"), "loft-and-ridge", "shed-gables")
-			w.edit(func(p *config.Places) { p.Order.Groups = to })
-			got, want = "done", "done"
-			m.byHand(func() { m.listed["group"] = to })
-		case what == "hand list first":
-			w.edit(func(p *config.Places) { p.Order.Groups = []string{"group:first"} })
-			got, want = "done", "done"
-			m.byHand(func() { m.listed["group"] = []string{"group:first"} })
-		case what == "config swap groups":
-			w.swapAreas("shed-gables", "loft-and-ridge")
-			got, want = "done", "done"
-			m.byHand(func() {
-				a, b := slices.Index(m.config, "shed-gables"), slices.Index(m.config, "loft-and-ridge")
-				m.config[a], m.config[b] = m.config[b], m.config[a]
-			})
-		case what == "config swap places":
-			w.swapAreas("porch-rail", "porch-steps")
-			got, want = "done", "done"
-			m.byHand(func() {
-				a, b := slices.Index(m.places, "porch-rail"), slices.Index(m.places, "porch-steps")
-				m.places[a], m.places[b] = m.places[b], m.places[a]
-			})
 		case strings.HasPrefix(what, "undo"):
 			got = class(w.send(who, "undo", nil, "", what == "undo!"))
 			want = m.undo(who, what == "undo!")
@@ -702,12 +625,11 @@ func (w *pWorld) run(seq []pop, grouped bool) (string, []string) {
 	return "", replies
 }
 
-// byHand is a change by the files' source (a hand edit or the config):
-// it marks what it changes displayed.
+// byHand is a hand edit read by a reload: it marks every item of every
+// screen, whatever it changed.
 func (m *pModel) byHand(fn func()) {
-	shown := m.shown()
 	fn()
-	m.touchDiff("files", shown)
+	m.reloaded()
 }
 
 // pOracle judges operation i, if it is an undo done without asking, from
@@ -802,9 +724,6 @@ var pSets = []struct {
 	{"groups", pSmall, []pop{"A first last", "A second last", "A make", "A third first", "B delete", "C make", "B third first", "hand reorder"}, 3},
 	{"names", pSmall, []pop{"A name", "A rename third", "A make", "B rename third", "C make", "B delete", "hand name", "C rename third A"}, 3},
 	{"orders", pSmall, []pop{"A zone porch first", "A place yard first", "A place shed first", "B place yard first", "B zone everything first", "A make", "hand delete", "A delete"}, 3},
-	// Review 7: the config's own order, and the overlay's list partial or
-	// whole, changed by hand, by the config files and by another screen.
-	{"config", pLarge, []pop{"A make", "A place porch-posts first", "B loft-and-ridge before shed-gables", "hand swap groups", "config swap groups", "config swap places"}, 2},
 }
 
 var pTail = []pop{"A undo", "A undo!", "A undo"}
@@ -890,17 +809,11 @@ func TestUndoOfPlacesCounterexamples(t *testing.T) {
 		{"r6 M1 places", pLarge, []pop{"A place porch-rail last @s", "A place porch-steps last @s", "A place porch-rail last @s", "A undo"}, "done"},
 		// Review 6, M2: the groups' records reordered by hand.
 		{"r6 M2", pSmall, []pop{"A make", "hand reorder", "A undo"}, "needs_confirm"},
-		// Review 7, M1: the config's groups reordered in the listed order by
-		// hand (with no listed order, and with one listing only First), or
-		// by another screen; refused, then confirmed. And the config files
-		// reordering the groups, or a zone's places, themselves.
-		{"r7 M1", pLarge, []pop{"A make", "hand swap groups", "A undo"}, "needs_confirm"},
-		{"r7 M1 confirmed", pLarge, []pop{"A make", "hand swap groups", "A undo", "A undo!"}, "done"},
-		{"r7 M1 partial", pLarge, []pop{"hand list first", "A make", "hand swap groups", "A undo"}, "needs_confirm"},
+		// Review 7, M1: another screen moves a config group.
 		{"r7 M1 screen", pLarge, []pop{"A make", "B loft-and-ridge before shed-gables", "A undo"}, "needs_confirm"},
-		{"r7 config groups", pLarge, []pop{"A make", "config swap groups", "A undo"}, "needs_confirm"},
-		{"r7 config places", pLarge, []pop{"A zone shed last", "config swap places", "A undo"}, "done"},
-		{"r7 config places moved", pLarge, []pop{"A place porch-posts first", "config swap places", "A undo"}, "done"},
+		// A reload marks every places item, whatever it changed (review 8):
+		// a hand edit of another name.
+		{"r8 reload", pSmall, []pop{"A zone porch first", "hand name", "A undo"}, "needs_confirm"},
 		// A hand edit is a source; one's own changes never mark one's own.
 		{"hand", pSmall, []pop{"A name", "hand name", "A undo"}, "needs_confirm"},
 		{"hand delete", pSmall, []pop{"A make", "hand delete", "A undo"}, "needs_confirm"},

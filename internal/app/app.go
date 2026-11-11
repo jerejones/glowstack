@@ -143,7 +143,7 @@ type App struct {
 	onReload  []func()
 	// placesWatch is told of each change of the places overlay with the
 	// data lock held (WatchPlaces).
-	placesWatch atomic.Pointer[func(by journal.By, was, now View)]
+	placesWatch atomic.Pointer[func(PlacesChange)]
 }
 
 // New loads the config and data folders, solves the layout and mappings,

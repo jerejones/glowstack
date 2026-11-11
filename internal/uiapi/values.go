@@ -5,14 +5,12 @@
 package uiapi
 
 import (
-	"maps"
 	"reflect"
 	"slices"
 	"strings"
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
-	"github.com/jerejones/glowstack/internal/journal"
 )
 
 // Values kept in the data folder, each an undo item of its own, as a
@@ -43,7 +41,10 @@ import (
 //	                     shows as the config has it then (review 7).
 //	mark/<controller>    the "expected to be off" mark
 //
-// The things (footprints, and what a change touches; placesThings):
+// A reload marks every one of these items of every screen, whatever it
+// changed (watchPlaces).
+//
+// The things (footprints, and what a change touches; touches):
 //
 //	name:<id>               a place's name
 //	group:<id>              a group's existence; group:<id>/* all of it,
@@ -196,6 +197,7 @@ func (x *run) listedAfter(key, kind string, order []string) []string {
 
 // setValueOf stages a value, to be written inside the transaction.
 func (x *run) setValueOf(key string, v any) {
+	defer x.touches(key, x.valueOf(key), v)
 	kind, id, _ := strings.Cut(key, "/")
 	p := x.overlay().Clone()
 	switch kind {
@@ -352,187 +354,54 @@ func valueID(v *valueItem) string {
 	return id
 }
 
-// watchPlaces is app.App.WatchPlaces: every change of what places are,
-// how they are named and grouped and in what order (by a command, an
-// undo, or a hand edit of places.yaml or the config files read by a
-// reload) marks the items of other screens whose footprints cover what
-// changed. The two sides are compared as displayed: each from its own
-// config and overlay (WP12 review 7).
-func (u *ui) watchPlaces(by journal.By, was, now app.View) {
-	nowSite := u.gens.get(u.app).site // now is current
-	wasSite := nowSite
-	if was.Layout != now.Layout || was.Config.Dir != now.Config.Dir || !sameConfigPlaces(was.Config, now.Config) {
-		wasSite = buildSite(was, u.app.Effects)
+// watchPlaces is app.App.WatchPlaces. A command's write (a command of a
+// screen, or an undo) marks the items of other screens whose footprints
+// cover the things it staged (touches). A reload marks every places item
+// of every screen, whatever it changed, nothing included: what a person
+// sees is the config's places with the overlay applied, and nothing
+// compares the two sides (the build's decision 18; WP12 review 8).
+func (u *ui) watchPlaces(c app.PlacesChange) {
+	if c.Reload {
+		u.marks.reloaded(touch{by: c.By, what: "reloaded"})
+		return
 	}
-	things, words := u.placesThings(u.placesView(was.Config, wasSite), u.placesView(now.Config, nowSite))
-	if len(things) > 0 {
-		u.marks.touched(touch{by: by, what: "places", words: words}, things)
+	if len(c.Things) > 0 {
+		u.marks.touched(touch{by: c.By, what: "places", words: c.Words}, c.Things)
 	}
 }
 
-// sameConfigPlaces reports whether two configs define the same places in
-// the same order (areas and zones), so one site serves both views.
-func sameConfigPlaces(a, b *config.Config) bool {
-	if len(a.Areas) != len(b.Areas) || len(a.Zones) != len(b.Zones) {
-		return false
+// touches notes, for the watch, what staging a value changes: the things
+// and, in words, what was done.
+func (x *run) touches(key string, before, after any) {
+	if sameValue(before, after) {
+		return
 	}
-	for i := range a.Areas {
-		if a.Areas[i].ID != b.Areas[i].ID {
-			return false
-		}
-	}
-	for i := range a.Zones {
-		if a.Zones[i].ID != b.Zones[i].ID || a.Zones[i].Area != b.Zones[i].Area {
-			return false
-		}
-	}
-	return true
-}
-
-// placesView is an overlay as whole values: each place's name, each
-// group's places, each order as the sequence a screen sees (the zones',
-// the groups', each zone's places'), and the marks. Two overlays differ
-// in a thing exactly when their views do, whatever in the file made the
-// difference (the order of the groups' records counts for the groups'
-// order).
-type placesView struct {
-	names  map[string]string
-	groups map[string][]string
-	orders map[string][]string // by thing: order:zone, order:group, order:place/<zones>
-	marks  map[string]bool
-}
-
-func (u *ui) placesView(cfg *config.Config, s *Site) placesView {
-	p := cfg.Places
-	v := placesView{names: map[string]string{}, groups: map[string][]string{}, orders: map[string][]string{}, marks: map[string]bool{}}
-	// The names displayed: the config's, or the one given here.
-	configName := func(name, given string, renamed bool) string {
-		if renamed {
-			return given
-		}
-		return name
-	}
-	for _, pl := range s.Places {
-		v.names[pl.ID] = configName(pl.Name, pl.ConfigName, pl.Renamed)
-	}
-	for _, g := range s.Groups {
-		if g.Config {
-			v.names[g.ID] = configName(g.Name, g.ConfigName, g.Renamed)
-			v.groups[g.ID] = slices.Clone(g.Places)
-		}
-	}
-	for id, n := range p.Names {
-		v.names[id] = n
-	}
-	for _, g := range p.Groups {
-		v.groups[g.ID] = slices.Clone(g.Places)
-	}
-	for _, c := range p.ExpectedOff {
-		v.marks[c] = true
-	}
-	sorted := func(ids []string, list []string) []string {
-		out := slices.Clone(ids)
-		slices.SortStableFunc(out, func(a, b string) int { return config.Rank(list, a) - config.Rank(list, b) })
-		return out
-	}
-	areaAt := map[string]int{}
-	for i, a := range cfg.Areas {
-		areaAt[a.ID] = i
-	}
-	// The zones: the config's order, then the overlay's.
-	var zones []string
-	for _, z := range cfg.Zones {
-		zones = append(zones, z.ID)
-	}
-	v.orders["order:zone"] = sorted(zones, p.Order.Zones)
-	// The groups: made here, in the records' order, then the config's in
-	// the order its areas have (never as a site sorted them); then the
-	// overlay's order.
-	var groups, fromConfig []string
-	for _, g := range p.Groups {
-		groups = append(groups, g.ID)
-	}
-	for _, g := range s.Groups {
-		if g.Config {
-			fromConfig = append(fromConfig, g.ID)
-		}
-	}
-	slices.SortStableFunc(fromConfig, func(a, b string) int { return areaAt[a] - areaAt[b] })
-	v.orders["order:group"] = sorted(append(groups, fromConfig...), p.Order.Groups)
-	// Each zone's places: the config's order, then the overlay's.
-	byScope := map[string][]string{}
-	for _, a := range cfg.Areas {
-		if _, bad := siblingIDs(s, a.ID); bad != nil {
-			continue
-		}
-		if pl, _, _ := findPlace(s, a.ID); pl == nil || pl.Zone != "" || pl.Everything {
-			continue
-		}
-		scope := u.orderThing(s, kindPlace, a.ID)
-		byScope[scope] = append(byScope[scope], a.ID)
-	}
-	for scope, ids := range byScope {
-		v.orders[scope] = sorted(ids, p.Order.Places)
-	}
-	return v
-}
-
-// placesThings are the things that differ between two overlays, compared
-// as whole values (placesView), and what to say of them.
-func (u *ui) placesThings(a, b placesView) ([]string, string) {
+	kind, id, _ := strings.Cut(key, "/")
 	var things []string
-	said := map[string]bool{}
-	keys := func(x, y map[string][]string) []string {
-		out := slices.Collect(maps.Keys(x))
-		for k := range y {
-			out = append(out, k)
-		}
-		slices.Sort(out)
-		return slices.Compact(out)
-	}
-	names := slices.Collect(maps.Keys(a.names))
-	for k := range b.names {
-		names = append(names, k)
-	}
-	slices.Sort(names)
-	for _, id := range slices.Compact(names) {
-		if a.names[id] != b.names[id] {
-			things = append(things, "name:"+id, "group:"+id+"/name")
-			said["renamed "+u.app.PlaceWord(id)] = true
-		}
-	}
-	for _, id := range keys(a.groups, b.groups) {
-		x, inA := a.groups[id]
-		y, inB := b.groups[id]
+	var said string
+	switch kind {
+	case "name":
+		things, said = []string{"name:" + id, "group:" + id + "/name"}, "renamed "+x.u.app.PlaceWord(id)
+	case "group":
 		switch {
-		case inA != inB:
-			things = append(things, "group:"+id, "group:"+id+"/*", "order:group")
-			if inB {
-				said["made a group"] = true
-			} else {
-				said["deleted a group"] = true
-			}
-		case !slices.Equal(x, y):
-			things = append(things, "group:"+id+"/places")
-			said["changed a group"] = true
+		case after.([]string) == nil:
+			things, said = []string{"group:" + id, "group:" + id + "/*", "order:group"}, "deleted a group"
+		case before.([]string) == nil:
+			things, said = []string{"group:" + id, "group:" + id + "/*", "order:group"}, "made a group"
+		default:
+			things, said = []string{"group:" + id + "/places"}, "changed a group"
+		}
+	case "order":
+		things, said = []string{"order:" + id}, "changed an order"
+	case "mark":
+		things, said = []string{"mark:" + id}, "changed the mark on "+x.u.controllerName(id)
+	}
+	for _, t := range things {
+		if !slices.Contains(x.placesThings, t) {
+			x.placesThings = append(x.placesThings, t)
 		}
 	}
-	for _, thing := range keys(a.orders, b.orders) {
-		if !slices.Equal(a.orders[thing], b.orders[thing]) {
-			things = append(things, thing)
-			said["changed an order"] = true
-		}
+	if !slices.Contains(x.placesSaid, said) {
+		x.placesSaid = append(x.placesSaid, said)
 	}
-	marks := slices.Collect(maps.Keys(a.marks))
-	for c := range b.marks {
-		marks = append(marks, c)
-	}
-	slices.Sort(marks)
-	for _, c := range slices.Compact(marks) {
-		if a.marks[c] != b.marks[c] {
-			things = append(things, "mark:"+c)
-			said["changed the mark on "+u.controllerName(c)] = true
-		}
-	}
-	return things, joinAnd(slices.Sorted(maps.Keys(said)))
 }

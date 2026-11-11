@@ -5,6 +5,7 @@
 package app
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -19,24 +20,23 @@ import (
 )
 
 // Every change of the places is watched, with the data lock held (the
-// build's decision 18), and given the view before and after: a command's
-// write at its commit, and every reload (a hand edit of places.yaml or of
-// the config files; one that changed nothing is for the watch to find
-// so).
+// build's decision 18): a command's write at its commit, with what it
+// said it changed, and every reload, as a reload, whatever it changed
+// (nothing included; WP12 review 8).
 func TestEveryPlacesChangeIsWatched(t *testing.T) {
 	a := newFramer(t, clock.NewManual(levelsT0))
 	var seen []string
-	a.WatchPlaces(func(by journal.By, was, now View) {
+	a.WatchPlaces(func(c PlacesChange) {
 		if a.reloadMu.TryLock() {
 			a.reloadMu.Unlock()
 			t.Error("watched without the data lock held")
 		}
-		seen = append(seen, string(by.Kind)+":"+was.Config.Places.Names["yard"]+">"+now.Config.Places.Names["yard"])
+		seen = append(seen, fmt.Sprint(c.By.Kind, ":", c.Reload, c.Things, c.Words, ":", a.Config.Places.Names["yard"]))
 	})
 	// A command's write.
 	unlock := a.LockData()
 	notify, err := a.Change(nil, func(h *House) error {
-		h.SetPlaces(config.Places{Names: map[string]string{"yard": "Garden"}}, nil, journal.API, "API renamed Yard", []string{"yard"})
+		h.SetPlaces(config.Places{Names: map[string]string{"yard": "Garden"}}, nil, journal.API, "API renamed Yard", []string{"yard"}, []string{"name:yard"}, "renamed Yard")
 		return nil
 	})
 	if err != nil {
@@ -55,7 +55,7 @@ func TestEveryPlacesChangeIsWatched(t *testing.T) {
 	if _, err := a.Reload(); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(seen, ","); got != "api:>Garden,system:Garden>Garden,system:Garden>Lawn" {
+	if got := strings.Join(seen, ","); got != "api:false [name:yard]renamed Yard:Garden,system:true []:Garden,system:true []:Lawn" {
 		t.Errorf("watched %q", got)
 	}
 }
