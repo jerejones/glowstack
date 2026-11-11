@@ -104,7 +104,7 @@ func TestARefusedOrLateCallChangesNothing(t *testing.T) {
 			setup(f, f.m.As(screenA))
 			late := f.m.As(Call{By: screenB.By, Check: func() error { return errLate }})
 			for _, c := range every {
-				before := f.snapshot()
+				before, whole := f.snapshot(), f.dump()
 				if _, err := c.do(late); err == nil {
 					// Some calls have nothing to do here and say so without
 					// a check (photo off with no photo); they must still
@@ -117,11 +117,17 @@ func TestARefusedOrLateCallChangesNothing(t *testing.T) {
 				if got := f.snapshot(); got != before {
 					t.Errorf("%s, late: refused but changed\n%s\nto\n%s", c.name, before, got)
 				}
+				if got := f.dump(); got != whole {
+					t.Errorf("%s, late: refused but the session changed\n%s\nto\n%s", c.name, whole, got)
+				}
 				// The same call on time, into its own refusals.
-				before = f.snapshot()
+				before, whole = f.snapshot(), f.dump()
 				if _, err := c.do(f.m.As(screenB)); err != nil {
 					if got := f.snapshot(); got != before {
 						t.Errorf("%s: refused (%v) but changed\n%s\nto\n%s", c.name, err, before, got)
+					}
+					if got := f.dump(); got != whole {
+						t.Errorf("%s: refused (%v) but the session changed\n%s\nto\n%s", c.name, err, whole, got)
 					}
 				}
 				// Put the situation back for the next call.
@@ -510,7 +516,7 @@ func TestOnlyAChangeOfStateRenewsTheLease(t *testing.T) {
 				f.m.SetClock(f.clock.Now)
 				setup(f, f.m.As(screenA))
 				f.clock.Advance(9 * time.Minute)
-				before, expiry := f.publicState(), f.expiry()
+				before, expiry, whole := f.publicState(), f.expiry(), f.dump()
 				op := f.m.As(screenB)
 				if late {
 					op = f.m.As(Call{By: screenB.By, Check: func() error { return errLate }})
@@ -527,6 +533,11 @@ func TestOnlyAChangeOfStateRenewsTheLease(t *testing.T) {
 					}
 				case changed != moved:
 					t.Errorf("%s: state changed %v, expiry moved %v", what, changed, moved)
+				}
+				// A refusal, a late call or a no-op leaves the whole session as
+				// it was: every field, and the config generation it holds.
+				if (err != nil || !changed && c.name != "keep going") && f.dump() != whole {
+					t.Errorf("%s: the session changed\n%s\nto\n%s", what, whole, f.dump())
 				}
 				// Run the clock on to the time the last change set.
 				want := f.expiry()
@@ -643,6 +654,82 @@ func TestOnlyAChangeOfStateRenewsTheLease(t *testing.T) {
 			}
 			if f.m.State().Lighting {
 				t.Errorf("%s: still lighting at the last change's time", what)
+			}
+		}
+	}
+}
+
+// dump is the whole session, every field, and the config generation it
+// holds: what a no-op, a refusal or a late call must leave as it was.
+func (f *fixture) dump() string {
+	m := f.m
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := m.save()
+	return fmt.Sprintf("gen=%d reloaded=%v wide=%v %s touched=%v message=%q checks=%v done=%+v n=%d steps=%v",
+		m.view.Gen, m.reloaded.Load(), s.wide, m.fingerprint(), s.touched, s.message, s.checks, s.done, s.doneN, s.steps)
+}
+
+// A no-op never undoes a reload it did not make (review 5, R8): another
+// writer saves the point the session is on at a new light, and before
+// anything reads the session a screen's no-op arrives. The cursor follows
+// the reload, the expiry stays, and a confirm saves the new light, not
+// the superseded one. The same with the reload during the call.
+func TestANoOpNeverUndoesAReload(t *testing.T) {
+	sw := Target{Kind: KindAnchor, Run: "shed-eave", Node: "shed-sw"}
+	noops := map[string]func(op Op) (State, error){
+		"side 0":                 func(op Op) (State, error) { return op.SetSide(0) },
+		"start":                  func(op Op) (State, error) { return op.Start(nil) },
+		"photo off with none on": func(op Op) (State, error) { return op.Photo(PhotoOptions{Off: true}) },
+		"aim if idle":            func(op Op) (State, error) { return op.Aim(eaveMid, AimOptions{IfIdle: true}) },
+	}
+	for _, during := range []bool{false, true} {
+		for name, noop := range noops {
+			what := fmt.Sprintf("%s (reload during the call %v)", name, during)
+			f := newFixture(t, exampleDir+"/data", nil)
+			f.m.SetClock(f.clock.Now)
+			f.ok(f.m.As(screenA).Start(&sw))
+			if c := f.m.State().Cursors[0]; c.Index != 186 || c.Moved {
+				t.Fatalf("shed-sw at %d", c.Index)
+			}
+			f.clock.Advance(time.Minute)
+			deadline := f.expiry()
+			reload := func() {
+				b, _ := os.ReadFile(filepath.Join(f.data, config.AnchorsFileName))
+				moved := strings.Replace(string(b), "offset: 186,", "offset: 196,", 1)
+				if _, err := f.app.WriteDataConfig(config.AnchorsFileName, []byte(moved)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			call := Call{By: screenB.By}
+			if during {
+				once := false
+				call.Check = func() error {
+					if !once {
+						once = true
+						reload()
+					}
+					return nil
+				}
+			} else {
+				reload() // nothing reads the session before the no-op
+			}
+			st, err := noop(f.m.As(call))
+			if err != nil {
+				t.Fatalf("%s: %v", what, err)
+			}
+			if st.Changed || !f.expiry().Equal(deadline) {
+				t.Errorf("%s: changed %v, expiry moved %v", what, st.Changed, f.expiry().Sub(deadline))
+			}
+			if c := f.m.State().Cursors[0]; c.Index != 196 {
+				t.Errorf("%s: the cursor is at %d, the reload put it at 196", what, c.Index)
+			}
+			if err := f.m.Keep(); err != nil {
+				t.Fatal(err)
+			}
+			f.ok(f.m.As(screenA).Confirm(ConfirmOptions{}))
+			if !strings.Contains(f.file(), "node: shed-sw, offset: 196,") {
+				t.Errorf("%s: a confirm saved\n%s", what, f.file())
 			}
 		}
 	}

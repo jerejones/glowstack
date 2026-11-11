@@ -229,7 +229,13 @@ func (o Op) doFree(fn func() error) (State, error) { return o.run(false, fn) }
 func (o Op) run(guarded bool, fn func() error) (st State, err error) {
 	m := o.m
 	m.mu.Lock()
-	was := m.save()
+	// What happened before this call, by another writer (a reload
+	// re-resolving the target), is not the call's: the session first
+	// catches up with it, and both the state the call is judged against
+	// and the state a refusal or a no-op goes back to are read after that
+	// (review 5, R8), so neither undoes the reload.
+	m.refresh()
+	was, print := m.save(), m.fingerprint()
 	m.checked, m.wrote, m.keep = false, false, false
 	defer func() {
 		if p := recover(); p != nil {
@@ -238,11 +244,6 @@ func (o Op) run(guarded bool, fn func() error) (st State, err error) {
 			panic(p)
 		}
 	}()
-	// What happened before this call, by the clock or another writer (a
-	// reload re-resolving the target), is not the call's: the state the
-	// call is judged against is read after it.
-	m.refresh()
-	print := m.fingerprint()
 	m.wide = o.c.legacy
 	if guarded && !o.c.legacy && forbidden(m.target) {
 		err = o.screenAllows(*m.target)
@@ -356,12 +357,14 @@ type session struct {
 	steps                  []*step
 	done                   *Done
 	doneN                  uint64
+	view                   app.View
 }
 
 func (m *Manager) save() session {
 	s := session{lighting: m.lighting, wide: m.wide, target: m.target, previous: m.previous, back: m.back,
 		side: m.side, message: m.message, origin: m.origin, checks: slices.Clone(m.checks), touched: m.touched,
-		photo: m.photo, flash: m.flash, walk: m.walk.clone(), steps: slices.Clone(m.steps), done: m.done, doneN: m.doneN}
+		photo: m.photo, flash: m.flash, walk: m.walk.clone(), steps: slices.Clone(m.steps), done: m.done, doneN: m.doneN,
+		view: m.view}
 	if m.plan != nil {
 		p := *m.plan
 		p.cursors = slices.Clone(p.cursors)
@@ -381,6 +384,13 @@ func (m *Manager) restore(s session) {
 	m.lighting, m.wide, m.target, m.previous, m.back = s.lighting, s.wide, s.target, s.previous, s.back
 	m.plan, m.side, m.message, m.origin, m.checks, m.touched = s.plan, s.side, s.message, s.origin, s.checks, s.touched
 	m.pass, m.photo, m.flash, m.walk, m.steps, m.done, m.doneN = s.pass, s.photo, s.flash, s.walk, s.steps, s.done, s.doneN
+	// The generation goes back with the plan resolved against it; a
+	// reload since (during the call) is still marked, so the next refresh
+	// resolves the target on it.
+	if m.view.Gen != s.view.Gen {
+		m.reloaded.Store(true)
+	}
+	m.view = s.view
 }
 
 // rebound sets the cursors' limits for the caller: the old API's run end
