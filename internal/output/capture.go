@@ -31,6 +31,43 @@ type Capture struct {
 	scale    []float32 // per class: this frame's scale
 	residual []float32 // per wire channel: the dither error before this frame
 	sent     []byte    // per wire channel: what was sent
+	// before is the stage's state as the frame found it (Stage).
+	before *pipe
+}
+
+// Stage is a copy of the output stage as it stood before the captured
+// frame: its limits' smoothed scales, the time of the frame before and
+// the dither error. Processing the captured frame's buffer with it sends
+// what the stage sent; processing another buffer sends what the stage
+// would have sent for it instead, the power limit and dithering worked out
+// afresh. Each call returns a new copy; it never touches the live stage.
+func (c *Capture) Stage() Stage {
+	if c.before == nil {
+		return nil
+	}
+	q := &Pipeline{pipe: *c.before.copy()}
+	for _, m := range q.meters {
+		if m.output == 0 {
+			q.report.Controllers = append(q.report.Controllers, MeterReport{})
+		} else {
+			q.report.Outputs = append(q.report.Outputs, MeterReport{})
+		}
+	}
+	q.scales = LightScales{Layout: q.l, Class: q.pixClass, Scale: make([]float32, len(q.classes)), Need: make([]float32, len(q.meters))}
+	return q
+}
+
+// copy is p with its own copies of what Process changes: the meters, the
+// scales, the dither error and the working buffers. What only a rebuild
+// changes (the layout, the classes) is shared.
+func (p *pipe) copy() *pipe {
+	q := *p
+	q.meters = slices.Clone(p.meters)
+	q.classK = slices.Clone(p.classK)
+	q.wire = slices.Clone(p.wire)
+	q.residual = slices.Clone(p.residual)
+	q.pixMA = slices.Clone(p.pixMA)
+	return &q
 }
 
 type captureCtl struct {

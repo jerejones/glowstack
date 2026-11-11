@@ -75,10 +75,11 @@
   list-style: none;
 }
 
-/* Off screen, a tile is not laid out or painted: 200 looks scroll as lightly as 20. */
+/* A cell is laid out whole from the start (no content-visibility): a guessed
+ * height grew the list as cells first drew, so the page moved under a reader
+ * (and under the sweep). Thumbnails off screen draw nothing (app/Thumb.tsx). */
 .cell {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 240px;
+  min-width: 0;
 }
 
 .tile {

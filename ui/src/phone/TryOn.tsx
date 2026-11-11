@@ -401,7 +401,7 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
               changesLights
               disabled={wait}
               reasonElsewhere
-              onPress={() => putOn(look.name, put.kind === 'notOn' ? put.only : false, put.kind === 'notOn' ? put.id : undefined)}
+              onPress={() => (put.kind === 'notOn' ? putOn(look.name, put.only, put.expect, put.id) : putOn(look.name, false, tryon.version))}
             >
               {main.words}
             </Button>
@@ -412,7 +412,7 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
               { id: 'top', label: WORDS.putOnTop, says: WORDS.putOnTopSays },
               { id: 'only', label: WORDS.putOnOnly, says: WORDS.putOnOnlySays },
             ].map((a) => (main.busy ? { ...a, disabled: WORDS.waitForIt } : wait ? { ...a, disabled: wait } : link.kind !== 'open' ? { ...a, disabled: WORDS.reconnecting } : a))}
-            onAction={(id) => putOn(look.name, id === 'only')}
+            onAction={(id) => putOn(look.name, id === 'only', tryon.version)}
           />
         </div>
       </div>

@@ -17,21 +17,30 @@ import { cx } from '../styles/cx.ts';
 
 const ConfirmDialog = later(() => import('../kit/Overlays.tsx').then((m) => m.ConfirmDialog), () => null);
 
-export /** UndoButton takes back this screen's newest change; it asks first when someone else changed it since. */
-function UndoButton() {
+/**
+ * UndoButton takes back the step its words describe: the press names that
+ * step (decision 19), so the server undoes exactly it or nothing. When the
+ * screen's newest step is no longer it ("changed"), the button says so and
+ * shows what Undo would take back now; the person presses again. It asks
+ * first when someone else changed what the step covers, and the
+ * confirmation names the same step.
+ */
+export function UndoButton() {
   const undo = useUndo();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [ask, setAsk] = useState<{ text: string; fix: string } | null>(null);
+  const [ask, setAsk] = useState<{ text: string; fix: string; step: string } | null>(null);
   if (!undo.text && !undo.restarted) return null;
-  const go = (confirm: boolean) => {
+  const go = (step: string | null, confirm: boolean) => {
+    if (!step) return;
     setBusy(true);
     setError(null);
     setAsk(null);
     // Settled: the button is busy until the state shows what the undo did.
-    void act('undo', {}, confirm ? { confirm: true } : {}).outcome.then((out) => {
+    void act('undo', { step }, confirm ? { confirm: true } : {}).outcome.then((out) => {
       setBusy(false);
-      if (out.kind === 'refused' && out.code === 'needs_confirm') setAsk({ text: out.text, fix: out.fix ?? WORDS.undoAnyway });
+      if (out.kind === 'refused' && out.code === 'needs_confirm') setAsk({ text: out.text, fix: out.fix ?? WORDS.undoAnyway, step });
+      else if (out.kind === 'refused' && out.code === 'changed') setError(WORDS.changedNow);
       else if (out.kind === 'refused' && out.code !== 'nothing_to_undo') setError(out.fix ? `${out.text} ${out.fix}` : out.text);
       else if (out.kind === 'unconfirmed') setError(WORDS.undoUnconfirmed);
     });
@@ -45,8 +54,8 @@ function UndoButton() {
         busy={busy}
         error={error}
         changesLights
-        disabled={undo.text ? null : WORDS.restartedUndo}
-        onPress={() => go(false)}
+        disabled={undo.text && undo.step ? null : WORDS.restartedUndo}
+        onPress={() => go(undo.step, false)}
       >
         {undo.text ? WORDS.undoWhat(undo.text) : WORDS.nothingToUndo}
       </Button>
@@ -56,7 +65,7 @@ function UndoButton() {
         open={ask !== null}
         title={WORDS.undoAskTitle}
         confirm={ask?.fix ?? WORDS.undoAnyway}
-        onConfirm={() => go(true)}
+        onConfirm={() => go(ask?.step ?? null, true)}
         onCancel={() => setAsk(null)}
       >
         {ask?.text}

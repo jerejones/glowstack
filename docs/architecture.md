@@ -1840,14 +1840,17 @@ Numbered by slice, so slices built side by side never collide.
   left it. A session's commands with the same `group` are one step,
   however they interleave with others (the step then counts as the
   newest); a step keeps how each thing was before the group and how it is
-  now. A session keeps 20 steps (plan decision 9). `undo` takes back the
-  newest: the dimmers set back together, then each look made as it was
-  before, newest change first, changed back in place, put back where it
+  now. A session keeps 20 steps (plan decision 9). Each step has an id,
+  kept while it lives and never used twice within a boot; every reply
+  gives the newest step's text (`undo`) and id (`undo_step`). `undo
+  {step}` names the step the screen showed (decision 19): if the newest
+  step is not that one it is refused as `changed`, inside the
+  transaction, and nothing changes. It takes back the newest: the
+  dimmers set back, each look changed back in place, put back where it
   was with its id, seed and owner (`PutBack`), or taken off. Nothing the
-  step did not touch is changed. If someone other than this screen
-  changed a thing the step touched (it is neither as the step left it
-  nor as it was before), `undo` answers `needs_confirm` with who and what
-  and is sent again with `confirm`. Order is not compared: E1 doesn't
+  step did not touch is changed. If anyone else touched what the step
+  covers, `undo` answers `needs_confirm` with who and what and is sent
+  again with `confirm` (F5a.12). Order is not compared: E1 doesn't
   stamp a look that only moved (E1.6). `conflict.settle` answers "Changed
   on another screen": `theirs` takes the look out of this screen's undo,
   `mine` puts this screen's version back, as a step of its own.
@@ -2053,7 +2056,14 @@ Numbered by slice, so slices built side by side never collide.
   is one house transaction and one undo step: each change made in place
   by look.change's rules (the owner rule included), each new look pushed
   on top in order with the seed it was tried with, and, with `only`,
-  every other look taken off; the try-on is cleared in the same commit. A reload drops the try-on looks the new config can't draw.
+  every other look taken off; the try-on is cleared in the same commit.
+  The try-on has a version (`mine.tryon.version`) that changes with
+  every change to it: a command that changes it, and a look it changes
+  leaving the house. `tryon.put_on` and `dimmer.raise` with `tryon` carry
+  the version the screen showed (`expect`, required from a screen) and
+  are refused as `changed` inside the transaction, changing nothing, when
+  it is not the try-on's now (the build's decision 19): the server never
+  chooses, after the press, which try-on goes on. A reload drops the try-on looks the new config can't draw.
   Nothing about a try-on is kept across a restart.
 - **F5b.2. A try-on's own frames.** A screen watching `show: "mine"`
   while it has a try-on is sent frames drawn for it alone (`tryfeed.go`):
@@ -2078,10 +2088,10 @@ Numbered by slice, so slices built side by side never collide.
   second, eight try-ons cost about 0.7 of a core, on goroutines apart
   from the frame loop.
 - **F5b.3. `mine`, the private topic.** One per screen with a socket,
-  sent to it alone (`hub.setPrivate`): its try-on (each look with its
+  sent to it alone (`hub.setPrivate`): its try-on (with its version) (each look with its
   place and settings, the dimmers at 0% that would keep it dark with the
   level `dimmer.raise` would set, the other looks raising them affects,
-  and the looks it goes on top of), its undo text, and a conflict: a look
+  and the looks it goes on top of), its undo text and the id of the step it names (`undo_step`, which `undo` carries), and a conflict (an item of its newest step another hand has marked, decision F5a.12): a look
   its newest step changed that another hand changed since. It is rebuilt
   when the house, the dimmers or the library change and when its screen's
   own command changes it; a change to it raises `v` like any topic, and
@@ -2229,8 +2239,10 @@ Numbered by slice, so slices built side by side never collide.
   animation loop draws every thumbnail on screen at the sprite's rate,
   none off screen or hidden, and the resting row under reduced motion. A
   still picture (a favorite, a folded card, the try-on's strip) takes the
-  resting row's colors. Tiles off screen are not laid out
-  (`content-visibility`), so 200 looks scroll as lightly as 20.
+  resting row's colors. Tiles are laid out whole from the start: a
+  guessed height (`content-visibility`) grew the list as cells first
+  drew, moving the page under a reader; off screen a thumbnail draws
+  nothing.
 - **P3a.1. A try-on is seeded by its link** (`/try?look=` or `?pattern=`,
   `&on=`) only when the screen has none (plan decision 8); with `&swap=1`
   (Looks adds it while a try-on is open) the look tapped takes the place
@@ -2277,51 +2289,52 @@ Numbered by slice, so slices built side by side never collide.
   with the session is said once, by name, in the bar above the tabs
   until dismissed (`api/mine.ts`, `useLostTryOn`). Undo's button is busy
   until its answer is settled (P3b.3).
-- **P3b.3. One rule: the sentence shows what Put on does, and the screen
-  says on only what the house confirmed** (WP3 review 1, M1 to M3).
-  - *Settled answers* (`api/settle.ts`). A screen acts on a command's
-    answer only once it is settled: "done" means the store holds the
-    state at the reply's version (or the server has a new boot, whose
-    first state is the truth). `act` and `pressAct` in `api/client.ts`
-    send that way. Tonight is entered on the state, never on the reply.
-  - *The sentence is the server's.* It shows `mine`'s try-on; a part
-    being changed shows the person's value only while its change is
-    unsettled (`phone/edits.ts`, the brightness under a thumb), then the
-    server's again, with the refusal or "couldn't confirm" said at that
-    part. A swap, a place, a time and leaving are tracked the same way.
-  - *One lock, every route* (`phone/lock.ts`, WP3 review 2). Every
-    command about the try-on goes through it: a change of any part, a
-    swap from Looks or from a link to `/try?look=…&swap=1`, the list of
-    places, the time sheet, the raise, leaving; Put on checks the same
-    (`phone/putting.ts`). While anything this screen sent about its
-    try-on is unresolved, nothing can change it, by any route: the part
-    says why and nothing is sent; one line under the sentence says why
-    for all of it. A brightness drag is one change, its newest value
-    sent when the one in flight is resolved. So `tryon.put_on`, which
-    names no sentence and puts on the session's try-on, puts on the
-    sentence shown and confirmed at the press. The state lives outside
-    the screens, so Back cannot drop it; the cool bar says "Putting on…"
-    or "Checking…".
-  - *A lost answer is resolved by the state* (`api/client.ts`,
-    `whenCurrent`): a change whose reply was lost stays unresolved until
-    the server has answered a ping sent after the loss, which it does only
-    after sending every pending state. Only then does the part say "We
-    couldn't confirm that change, so the sentence shows what Glowstack
-    has", and only then may Put on be pressed.
-  - *Built at the press.* The raise sends `dimmer.set` for each zone at 0%
-    the button names, at the level it names, in one undo group, rather
-    than `dimmer.raise {tryon}`, whose meaning the server reads from the
-    try-on when the command arrives.
+- **P3b.3. One rule: what is shown at the press is what the command does,
+  and the screen says on only what the house confirmed** (WP3 reviews 1
+  to 3; the build's decision 19).
+  - *Bound on the server.* `tryon.put_on` names the try-on's version on
+    screen (`expect`, read from `mine.tryon.version` at the press);
+    `undo` names the step its words describe (`step`, from
+    `mine.undo_step`), the confirmation the same step. The server does
+    exactly that or refuses with `changed` and changes nothing; the screen
+    then says "That changed. Here is what it is now." with the current
+    state, and the person presses again. "Try again" after no answer sends
+    the same id with the same `expect`. Whatever happens between the press
+    and the answer (an edit whose answer was lost and lands late, a start
+    still on its way, Back and another look, a link, another command, a
+    second screen) can only make the server refuse, never act on something
+    the screen did not show.
+  - *The raise* carries its whole meaning: the zones at 0% and the levels
+    its button names, read at the press, sent as `dimmer.set` in one undo
+    group (`phone/lock.ts`), so it needs no version.
+  - *Settled answers* (`api/settle.ts`). The screen acts on an answer
+    only once it is settled: "done" means the store holds the state at the
+    reply's version (or a new boot's first state). Tonight is entered on
+    that, never on the reply alone; Undo and the raise wait the same way.
+  - *What the screen keeps, to read well.* The sentence shows `mine`'s
+    try-on; a part being changed shows the person's value only while its
+    change is unanswered (the brightness under a thumb), then the server's,
+    with a refusal or "couldn't confirm" said at that part
+    (`phone/edits.ts`). Put on waits while a change is unanswered, so the
+    sentence it names is not one the person is still changing. From the
+    press of Put on until its answer the sentence holds still (one line
+    under it says why). Nothing else is locked: the locks built for
+    reviews 1 and 2 are gone, since the server's check makes them
+    unnecessary. The Put-on state lives in `phone/putting.ts`, so Back
+    does not drop it; the cool bar says "Putting on…" or "Checking…".
   - *Tested as a rule* in `ui/e2e/sentence.test.mjs`: each part (look,
-    place, time, brightness) against a refused change, an unanswered
-    one, one pending at the press and one attempted while Put on is
-    pending; Put on done with the reply before the state, the state
-    before the reply, and refused; Put on pending, answered and with its
-    reply lost, against Back and another look, a link inside the app and
-    a second phone changing the house; an edit whose reply is lost after
-    it reached the server; Raise, answered and lost, against the place
-    changed by every route. What went on and which dimmers moved are read
-    from the server.
+    place, time, brightness) against a refused change, an unanswered one,
+    one pending at the press and one attempted while Put on is pending;
+    Put on with the reply before the state, the state before the reply,
+    and refused; Put on pending, answered and lost, against Back and
+    another look, an in-app link and a second source changing the house;
+    review 3's three reproductions (a first start landing after Put on is
+    pressed for a second; an edit whose answer is lost landing after Put
+    on is pressed; Undo with a lost answer and a stale label, and Undo
+    pending while another look is put on); the raise against the place
+    changed meanwhile. Each checks the command named what was on screen,
+    and that the house holds exactly that or nothing new, read from the
+    server.
 
 - **P4a.1. A card's controls load after the first paint**
   (`phone/CardControls.tsx`, lazy). Tonight's first load draws each card
@@ -3218,19 +3231,15 @@ and on the house: `About` in `house` and `looks`, built by
   - **Read as if a dimmer were up.** A light under a dimmer at 0% is read
     with that dimmer, and only that dimmer, at 100%, every other dimmer
     as it is (`App.GainsFor`, the frame loop's own calculation).
-  - **The dimmer fix's promise** is composed at exactly the gains the
-    command will leave: its changes (each zone to its remembered level
-    or 100%, from `raiseFor`, which the command runs) made on a copy of
-    the dimmers' levels, through `App.GainsFor`, then each light composed
-    from each sample of the window at that gain and put through that
-    frame's conversion (`measureSample.lightsAt`). Another dimmer left
-    low, or a low level remembered, gives no light, and the fix says the
-    look stays dark (review 4 of WP2, M2).
-  - **One definition held.** A counterfactual (a look removed, white or
-    black under it, a raise) keeps the frame's own power-limit scale; in
-    a real frame a different content would change what the limit needs.
-    Where the limit is decided by the content, a claim of contribution is
-    exact for the frame as it was limited.
+  - **The dimmer fix's promise** is simulated, not read from the old
+    frame (E3c.4).
+  - **One definition held.** An attribution counterfactual (a look
+    removed, white or black under it, a dimmer read as if up) keeps the
+    frame's own power-limit scale; in a real frame a different content
+    would change what the limit needs. Where the limit is decided by the
+    content, a claim of contribution is exact for the frame as it was
+    limited. A promise of what a command will do is never read this way
+    (E3c.4).
   - **Cost** (busy large site, medians of five, `BenchmarkFrames`: two
     whole frames through the app). A sample costs the frame loop about
     1.6 ms over its two frames (0.81 ms before E3c.3), and 2.0 MB of
@@ -3239,6 +3248,76 @@ and on the house: `About` in `house` and `looks`, built by
     loop, once per sample (`BenchmarkMeasure`, its limits at half, so
     many lights are also read without the limit). Building `house` costs
     about 0.9 ms, `GET /why` about 0.47 ms.
+
+- **E3c.4. One function is the lights; every claim carries its
+  evidence** (review 5 of WP2).
+  - **`sent`.** `outputPath` (`internal/app/sent.go`) is the output
+    path: the stack's looks resolved, composed with the dimmers' gains
+    and put through the output stage, every transformation and the power
+    limit, into the frames per controller. `RenderFrame` sends what it
+    makes; there is no other way a frame's bytes are made. `App.Sent`
+    runs it on copies: an engine, a compositor and a buffer of its own
+    (per generation, serialized), the stack and instant given, the
+    dimmers at the levels given (`App.GainsFor`, every other dimmer as
+    it is), through a copy of the output stage as a sampled frame found
+    it (`output.Capture.Stage`: the limits' smoothed scales, the time of
+    the frame before, the dither error). On a sample's own stack, levels
+    and instant it sends what the frame sent, byte for byte, with
+    dithering and a limit recovering (`TestSentIsWhatTheFrameSent`).
+  - **Promises.** The dimmer fix's promise (`promise.go`) calls `Sent`
+    on each sample of the window with exactly what the command sets (its
+    changes, from `raiseFor`, which the command runs), and once more per
+    sample for each look named whose lights that frame lit, without the
+    look: the look lights a light the raise affects when taking it off
+    changes the bytes and the bytes are lit. The power limit is worked
+    out afresh for the new demand, so a raise the limit swallows promises
+    nothing ("Solid stays dark: the last frames measured, sent again with
+    the dimmers turned up, light none of it"). A copy started afresh does
+    not have what an effect that keeps state drew before (Sparkle's
+    sparkles), so lights such a look is drawn on are not known
+    (`SentFrames.DependsOnHistory`), as are lights on a controller not
+    answering or not sent to, or a strip not working. The promise is for
+    the frames measured, sent again: limiting is instant and recovery
+    only raises the scale, so later frames send at least as much.
+  - **Claims** (`internal/uiapi/claim`). Every sentence about what the
+    lights do is made there from evidence that only a capture
+    (`claim.Measured`), a `Sent` result (`claim.Simulated`) or a reason
+    (`claim.Unknown`: no sample yet, not answering, not sent to, a strip
+    not working, an effect's history) can make: the look step's "shows"
+    (one look, and only on a record with lights lit; otherwise "is on"),
+    the power step, the controllers' "may stay as they were", the house
+    step, the no-light reasons and the promise. Without evidence a claim
+    is unknown, never a negative: the power step says the limit is not
+    holding lights back only on a record of no light of theirs with a
+    scale below 1, says it holds back so many when the record has it so
+    (review 5, M2), and is not known without a record. A strip's fix is
+    an instruction ("Wire Gable east south.", "Repair …", "Replace …"),
+    never a promise that it lights (review 5, M3).
+    `TestEveryLightSentenceIsAClaim` reads every string literal of the
+    package and fails on one with a light word ("shows", "will light",
+    "stays dark", "holding", "is sent", …) outside package `claim`, but
+    for a short list of exemptions with their reasons (field names,
+    command errors, Glowstack's own not-sending state, E3b's held line,
+    F5a's place check).
+  - **Run the fix.** The generated test runs the first dimmer fix of
+    each case (569 and 191 of them): the command's changes, then the
+    sampled instants again; the fakes receive, byte for byte, the frames
+    the promise was worked out from and what the oracle sends at those
+    levels, so the looks it says it lights are the looks it lights.
+    `TestTheRaiseIsPromisedThroughTheLimit` raises the whole house under
+    a supply limit just above idle (nothing promised, nothing lit) and
+    under the site's (lit, as promised); `TestThePowerStepIsTheRecord`
+    mixes two looks under a limit that holds them back short of black;
+    `TestAStripFixIsAnInstruction` the large site's broken strips.
+  - **Cost** (busy large site, medians of five). One `Sent` costs
+    5.3 ms and 1.2 MB, the stage's copy included (`BenchmarkSent`). A
+    `/why` reply that shows a dimmer fix calls it 20 times over a full
+    window (`BenchmarkPromise`: one per sample, and one per sample for
+    each of four looks lit) and costs 112 ms; it is worked out only when
+    that reply is asked for, never for `house` or on the frame loop.
+    `/why` without a fix is unchanged (0.51 ms). The frame loop pays for
+    the stage's copy in a sampled frame only: two frames with a sample
+    11.3 ms against 8.7 ms plain (`BenchmarkFrames`).
 
 ## Live map
 

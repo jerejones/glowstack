@@ -48,7 +48,7 @@ func newLookWorld(t *testing.T) *lookWorld {
 	// library steps: undoing a Put on rightly changes the lights.
 	c := w.r.screen("C")
 	c.do("tryon.start", "", map[string]any{"look": "warm-white", "place": map[string]any{"targets": []string{"porch"}, "except": []string{}}}).must(t)
-	c.do("tryon.put_on", "", nil).must(t)
+	c.do("tryon.put_on", "", c.withTry(nil)).must(t)
 	if code := w.r.do("POST", w.r.url+"/api/v1/layers", map[string]any{"target": "shed", "preset": "kept-red", "params": map[string]any{"brightness": 0.5}}, nil); code != 201 {
 		t.Fatalf("putting kept-red on through /api/v1: %d", code)
 	}

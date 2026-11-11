@@ -124,7 +124,7 @@ func TestAFailedSaveNeverReachesTheLights(t *testing.T) {
 	r := newRig(t, rigOptions{fakes: true, store: func(s storage.Store) storage.Store { fs = &faultStore{Store: s}; return fs }})
 	a, b := r.screen("A"), r.screen("B")
 	a.do("tryon.start", "", map[string]any{"look": "warm-white", "place": map[string]any{"targets": []string{"porch"}, "except": []string{}}}).must(t)
-	a.do("tryon.put_on", "", nil).must(t)
+	a.do("tryon.put_on", "", a.withTry(nil)).must(t)
 	porch := func(ok func([]byte) bool) bool {
 		f, _ := r.fakes["yard"].Frame()
 		return len(f) >= 480*3 && ok(f[390*3:])

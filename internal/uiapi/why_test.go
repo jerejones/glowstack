@@ -173,7 +173,7 @@ func TestWhyControllersAndStrips(t *testing.T) {
 		h.site = &site
 		change(h)
 		res := h.walk(lp.input(), false)
-		steps := h.steps(res, len(lp.lights), WhyStep{Step: "look", Status: "fine"}, lp.id, lp.name, 1, lp.lights)
+		steps := h.steps(res, lp.lights, WhyStep{Step: "look", Status: "fine"}, lp.id, lp.name, 1, lp.lights)
 		for _, s := range steps {
 			checkFix(t, s)
 		}
@@ -257,7 +257,7 @@ func TestWhyAnOfflineController(t *testing.T) {
 		}
 		h.looks = paths
 		res := h.walk(lp.input(), false)
-		steps := h.steps(res, len(lp.lights), WhyStep{Step: "look", Status: "fine"}, lp.id, lp.name, 1, lp.lights)
+		steps := h.steps(res, lp.lights, WhyStep{Step: "look", Status: "fine"}, lp.id, lp.name, 1, lp.lights)
 		for _, s := range steps {
 			checkFix(t, s)
 		}

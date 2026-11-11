@@ -47,6 +47,11 @@ type rig struct {
 	log   *logRecorder
 	stop  func()
 	data  string // its data folder, which a restart keeps
+
+	// shown is, by session, the undo_step its last reply told it: what an
+	// undo sent without a step names, as the page's Undo would.
+	shownMu sync.Mutex
+	shown   map[string]string
 }
 
 type rigOptions struct {

@@ -423,28 +423,46 @@ async function openFromLooks() {
   return o;
 }
 
+/**
+ * The rule as the server keeps it (decision 19): Put on names the try-on's
+ * version on screen, Undo names the step its words describe, and the
+ * server does exactly that or refuses with "changed". So these cases let
+ * the screen's context change between the press and the answer, and check
+ * that the command received named what was on screen and that the house
+ * then holds exactly that, or nothing new.
+ */
+
+/** version is the try-on's version the screen holds. */
+const version = (page) => page.evaluate(() => window.glowstack.mine()?.tryon?.version ?? null);
+
+/** looksOf lists the looks on the house by preset, with place and brightness. */
+const looksOf = async () =>
+  (await layers()).filter((l) => l.id !== 'other-phone').map((l) => ({ look: l.preset, place: (l.targets ?? [l.target]).join(','), bright: Math.round((l.params?.brightness ?? 1) * 100) }));
+
+/** onlyWhatWasShown checks that the house holds the sentence shown at the press, or nothing from this press. */
+async function onlyWhatWasShown(page, atPress, before) {
+  await until(async () => (await looksOf()).length !== before.length || (await page.getByText('That changed', { exact: false }).count()) > 0 || (await page.getByText('too late', { exact: false }).count()) > 0 || (await putOnButton(page).filter({ hasText: 'Try again' }).count()) > 0, 'an answer');
+  const added = (await looksOf()).filter((l) => !before.some((b) => b.look === l.look && b.place === l.place && b.bright === l.bright));
+  for (const l of added) assert.deepEqual({ look: l.look, place: l.place, bright: l.bright }, { look: atPress.look, place: atPress.place, bright: atPress.bright }, 'what went on is what was shown');
+  return added.length;
+}
+
 for (const [way, change] of Object.entries(WAYS)) {
   for (const drop of [false, true]) {
-    test(`Put on pending (${drop ? 'its reply lost' : 'answered'}), then ${way}: what went on is the sentence at the press`, { skip }, async () => {
+    test(`Put on pending (${drop ? 'its reply lost' : 'answered'}), then ${way}: it names what was shown, and does that or nothing`, { skip }, async () => {
       await clean();
       const o = await openFromLooks();
       try {
+        const before = await looksOf();
+        const v = await version(o.page);
         const put = await holdCommand(o.page, 'tryon.put_on', { drop });
         const atPress = await pressPutOn(o.page);
         await change(o.page);
         await later(300);
-        assert.deepEqual(o.changes, [], 'no change to the try-on was sent while Put on was pending');
         put.release();
-        // It went on as pressed, or (held past the server's deadline on a loaded machine) it was
-        // refused and nothing went on: never late, and never another look.
-        await until(async () => (await layers()).some((l) => l.preset === 'quiet-blue') || (await o.page.getByRole('button', { name: 'Try again' }).count()) > 0 || (await o.page.getByText('too late', { exact: false }).count()) > 0, 'the truth');
-        const mine = (await layers()).find((l) => l.preset === 'quiet-blue');
-        if (mine) {
-          assert.equal((mine.targets ?? [mine.target]).join(','), atPress.place);
-          assert.equal(Math.round((mine.params?.brightness ?? 1) * 100), atPress.bright);
-        }
-        assert.equal((await layers()).filter((l) => l.preset === 'signal-amber' && l.id !== 'other-phone').length, 0, 'the other look was not put on');
-        assert.equal(put.sent.length, 1, 'Put on was sent once');
+        assert.equal(put.sent[0]?.expect, v, 'Put on named the version on screen');
+        await onlyWhatWasShown(o.page, atPress, before);
+        assert.equal((await looksOf()).filter((l) => l.look === 'signal-amber' && l.place !== 'shed-ridge').length, 0, 'the other look was not put on by that press');
       } finally {
         await o.ctx.close();
       }
@@ -452,22 +470,138 @@ for (const [way, change] of Object.entries(WAYS)) {
   }
 }
 
-test('an edit whose reply is lost after it reached the server: Put on waits for the state, then puts on what the state says', { skip }, async () => {
+test('review 3, R1: a first start unanswered across Back and a second start; Put on names the second, and is refused when the first lands', { skip }, async () => {
+  await clean();
+  const ctx = await browser.newContext(VIEWPORTS[0]);
+  try {
+    const page = await ctx.newPage();
+    await page.goto(`${gs.url}/v2/looks`, { waitUntil: 'load' });
+    await live(page);
+    let firstSeen = false;
+    let letFirst;
+    const firstGate = new Promise((ok) => (letFirst = ok));
+    await page.route(/\/do\/tryon\.start$/, async (r) => {
+      if (firstSeen) return r.continue();
+      firstSeen = true;
+      await firstGate;
+      await r.continue();
+    });
+    await page.getByRole('link', { name: /^Try on Quiet blue/ }).click();
+    await until(async () => firstSeen, 'the first start is on its way');
+    await page.goBack();
+    await page.waitForURL(/\/looks$/);
+    await live(page);
+    await page.getByRole('link', { name: /^Try on Signal amber/ }).click();
+    await page.locator('[data-part="look"][data-look="signal-amber"]').waitFor();
+    const before = await looksOf();
+    const v = await version(page);
+    const put = await holdCommand(page, 'tryon.put_on');
+    const atPress = await pressPutOn(page);
+    assert.equal(atPress.look, 'signal-amber');
+    letFirst(); // the first start lands: the try-on is now Quiet blue, another version
+    await later(500);
+    put.release();
+    assert.equal(put.sent[0]?.expect, v);
+    await onlyWhatWasShown(page, atPress, before);
+    assert.equal((await looksOf()).filter((l) => l.look === 'quiet-blue').length, 0, 'Quiet blue, never shown at the press, did not go on');
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('review 3, R2: an edit whose answer is lost lands after Put on is pressed; Put on is refused, then puts on what is shown', { skip }, async () => {
   await clean();
   const o = await open();
   try {
-    const edit = await holdCommand(o.page, 'tryon.change', { drop: true });
-    o.hold(); // nothing from the server reaches the page: neither the state nor the answers to its pings
+    // The edit reaches the page as a failure at once, and reaches Glowstack only later.
+    let kept = null;
+    await o.page.route(/\/do\/tryon\.change$/, async (r) => {
+      kept = { url: r.request().url(), body: r.request().postData() };
+      await r.fulfill({ status: 502, body: 'bad gateway' });
+    });
     await PARTS.bright.change(o.page);
-    edit.release();
-    await later(1500);
-    assert.equal(await putOnButton(o.page).isDisabled(), true, 'Put on waits while the change is unresolved');
-    o.release();
-    await until(async () => (await shown(o.page)).bright === 0 && (await putOnButton(o.page).isEnabled()), 'the state resolves the change');
+    await o.page.locator('[data-sentence] [role="alert"]').filter({ hasText: "couldn't confirm" }).waitFor();
+    assert.equal((await shown(o.page)).bright, 100, 'the sentence shows what Glowstack has said');
+    const before = await looksOf();
+    const put = await holdCommand(o.page, 'tryon.put_on');
     const atPress = await pressPutOn(o.page);
-    assert.equal(atPress.bright, 0);
+    const late = await fetch(kept.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: kept.body });
+    assert.equal(late.status, 200, 'the late edit was done');
+    put.release();
+    await onlyWhatWasShown(o.page, atPress, before);
+    assert.equal((await looksOf()).filter((l) => l.bright === 0).length, 0, 'the unseen 0% did not go on');
+    await o.page.getByText('That changed', { exact: false }).waitFor();
+    // The screen now shows what is there, and a new press puts that on.
+    await until(async () => (await shown(o.page)).bright === 0, 'the sentence shows the edit that landed');
+    await o.page.unroute(/\/do\/tryon\.put_on$/);
+    const again = await pressPutOn(o.page);
     await onTonight(o.page);
-    assert.deepEqual(await applied(), atPress);
+    assert.deepEqual(await applied(), again);
+  } finally {
+    await o.ctx.close();
+  }
+});
+
+/** putOnFromLink puts a look on through a try-on link and Put on, and waits for Tonight. */
+async function putOnFromLink(page, look, place) {
+  // swap=1: a try-on already open takes the look (on its place); with none, the link starts one on place.
+  await page.goto(`${gs.url}/v2/try?look=${look}&on=${place}&swap=1`, { waitUntil: 'load' });
+  await live(page);
+  await page.locator(`[data-part="look"][data-look="${look}"]`).waitFor();
+  await pressPutOn(page);
+  await onTonight(page);
+}
+
+test('review 3, R3: Undo with its answer lost and its label stale names the step it showed, and a stale press undoes nothing else', { skip }, async () => {
+  await clean();
+  const o = await open();
+  try {
+    await putOnFromLink(o.page, 'signal-amber', 'shed-ridge');
+    await putOnFromLink(o.page, 'quiet-blue', 'shed-ridge');
+    const button = o.page.getByRole('button', { name: /^Undo: Take Quiet blue off/ });
+    await button.waitFor();
+    const step = await o.page.evaluate(() => window.glowstack.mine()?.undo_step);
+    const undo = await holdCommand(o.page, 'undo', { drop: true });
+    o.hold(); // the state that would update the label is held
+    await button.click();
+    undo.release();
+    await o.page.getByText("We couldn't confirm the undo", { exact: false }).waitFor();
+    await until(async () => (await looksOf()).every((l) => l.look !== 'quiet-blue'), 'the first undo took Quiet blue off');
+    await o.page.unroute(/\/do\/undo$/);
+    const sent = [];
+    o.page.on('request', (r) => r.url().endsWith('/do/undo') && sent.push(r.postDataJSON()));
+    await until(async () => await button.isEnabled(), 'the stale label can be pressed');
+    await button.click();
+    await o.page.getByText('That changed', { exact: false }).waitFor();
+    assert.deepEqual([undo.sent[0]?.step, sent[0]?.step], [step, step], 'both presses named the step the label described');
+    assert.deepEqual((await looksOf()).map((l) => l.look), ['signal-amber'], 'Signal amber, never named, is still on');
+    o.release();
+    await o.page.getByRole('button', { name: /^Undo: Take Signal amber off/ }).waitFor();
+  } finally {
+    await o.ctx.close();
+  }
+});
+
+test('review 3, R3: Undo pending while another look is put on names its own step, and undoes nothing else', { skip }, async () => {
+  await clean();
+  const o = await open();
+  try {
+    await putOnFromLink(o.page, 'quiet-blue', 'shed-ridge');
+    const undo = await holdCommand(o.page, 'undo');
+    await o.page.getByRole('button', { name: /^Undo: Take Quiet blue off/ }).click();
+    // Another command meanwhile, in the app: Looks, Signal amber, Put on.
+    await o.page.getByRole('link', { name: 'Looks', exact: true }).last().click();
+    await o.page.waitForURL(/\/looks$/);
+    await live(o.page);
+    await o.page.getByRole('link', { name: /^Try on Signal amber/ }).click();
+    await o.page.locator('[data-part="look"][data-look="signal-amber"]').waitFor();
+    await pressPutOn(o.page);
+    await onTonight(o.page);
+    undo.release();
+    await later(1500);
+    const looks = (await looksOf()).map((l) => l.look).sort();
+    assert.ok(looks.includes('signal-amber'), 'the undo did not take back the newer step');
+    assert.ok(looks.includes('quiet-blue') || looks.length === 1, 'it undid Quiet blue or nothing');
   } finally {
     await o.ctx.close();
   }
@@ -483,16 +617,10 @@ for (const drop of [false, true]) {
       await button.waitFor();
       const raise = await holdCommand(o.page, 'dimmer.set', { drop });
       await button.click();
-      // The other command, and every route to the place: none can change the try-on now.
-      assert.equal(await PARTS.place.control(o.page).isDisabled(), true, 'the place is locked while Raise is pending');
-      await inAppLink(o.page, 'try/place');
-      await o.page.waitForURL(/\/try\/place$/);
-      await o.page.getByRole('button', { name: /^Tower\b/ }).first().click({ force: true, timeout: 1000 }).catch(() => {});
-      await o.page.goBack();
-      await later(300);
-      assert.deepEqual(o.changes, [], 'no change to the try-on was sent while Raise was pending');
-      assert.deepEqual(raise.sent.map((c) => [c.zone, c.level]), [['shed', 1]], 'Raise sent exactly what its button named');
+      // The place changed meanwhile, through the list.
+      await PARTS.place.change(o.page);
       raise.release();
+      assert.deepEqual(raise.sent.map((c) => [c.zone, c.level]), [['shed', 1]], 'Raise sent exactly what its button named');
       await until(async () => (await zones()).shed > 0, 'Shed is raised');
       assert.equal((await zones()).tower, 0, 'Tower was not');
     } finally {

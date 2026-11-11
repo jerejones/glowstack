@@ -22,8 +22,8 @@ import (
 // copy, made under the command lock, so the hub reads it without that
 // lock; the marks are read under their own.
 type undoView struct {
-	text  *string
-	looks []undoLook
+	text, step *string
+	looks      []undoLook
 }
 
 // undoLook is a look the newest step changed, as the step left it, and
@@ -37,7 +37,8 @@ type undoLook struct {
 // publishUndo copies the session's undo for its mine topic. The command
 // lock is held.
 func (u *ui) publishUndo(s *session) {
-	v := &undoView{text: u.stepsText(s.steps)}
+	v := &undoView{}
+	v.text, v.step = u.stepsText(s.steps)
 	if step := s.lastStep(); step != nil {
 		for _, it := range step.items {
 			if it.dimmer == nil && it.after != nil && it.mark != nil {
@@ -53,7 +54,7 @@ func (u *ui) mine(s *session) Mine {
 	var m Mine
 	house := u.app.Stack.List()
 	if v := s.undo.Load(); v != nil {
-		m.Undo = v.text
+		m.Undo, m.UndoStep = v.text, v.step
 		m.Conflict = u.conflict(v, house)
 	}
 	if t := s.try.Load(); t.has() {
@@ -88,7 +89,7 @@ func (u *ui) tryOnTopic(s *session, t *tryOn, house []stack.Layer) *TryOn {
 	st := u.view(t, house)
 	v := u.app.Current()
 	site := u.gens.get(u.app).site
-	out := &TryOn{Looks: []TryOnLook{}, Dark: []RaisedDimmer{}, Also: []LookRef{}, Over: []LookRef{}}
+	out := &TryOn{Version: st.version, Looks: []TryOnLook{}, Dark: []RaisedDimmer{}, Also: []LookRef{}, Over: []LookRef{}}
 	for _, it := range st.items {
 		l := it.layer
 		f := u.lookFacts(v, site, l)

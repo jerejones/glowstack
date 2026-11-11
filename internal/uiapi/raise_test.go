@@ -72,7 +72,7 @@ func TestDimmerRaise(t *testing.T) {
 	}
 
 	// The try-on form: this screen has none (slice F5b makes them).
-	sc.do("dimmer.raise", "", map[string]any{"tryon": true}).refused(t, "no_tryon")
+	sc.do("dimmer.raise", "", sc.withTry(map[string]any{"tryon": true})).refused(t, "no_tryon")
 	r.send("dimmer.raise", CommandRequest{}, map[string]any{"tryon": true}).refused(t, "needs_session")
 	sc.do("dimmer.raise", "", map[string]any{}).refused(t, "bad_request")
 	sc.do("dimmer.raise", "", map[string]any{"look": "999"}).refused(t, "not_found")

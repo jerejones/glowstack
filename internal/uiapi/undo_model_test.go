@@ -248,7 +248,9 @@ func (m *model) restore() string {
 // The real side.
 
 // mop is one operation of a sequence: "A color L1", "B bright L2", "A off
-// Q2", "A quick", "A dim", "A undo", "A undo!" (confirmed), "API mark",
+// Q2", "A quick", "A dim", "A undo", "A undo!" (confirmed), "A undo
+// stale" (naming a step the screen was shown before, not its newest),
+// "API mark",
 // "API restore", "timer expire" (L2's lifetime ends). A last word "@g"
 // puts the command in group g.
 type mop string
@@ -303,7 +305,8 @@ type modelWorld struct {
 	stamped map[string]time.Time
 	who     map[string]string // session → "A", "B"
 
-	replies []string // the sequence's so far, for the oracle
+	replies []string            // the sequence's so far, for the oracle
+	seen    map[string][]string // by screen, every undo step id it was shown
 
 	mu  sync.Mutex
 	ids map[string]int // look id → index
@@ -401,13 +404,43 @@ func (w *modelWorld) send(who, name string, fields map[string]any, group string,
 	return w.r.send(name, req, fields)
 }
 
+// saw notes the undo step the screen was last told, after each of its
+// operations.
+func (w *modelWorld) saw(who string) {
+	sc := w.screens[who]
+	if sc == nil {
+		return
+	}
+	w.r.shownMu.Lock()
+	id := w.r.shown[sc.session.Session]
+	w.r.shownMu.Unlock()
+	if id != "" && !slices.Contains(w.seen[who], id) {
+		w.seen[who] = append(w.seen[who], id)
+	}
+}
+
+// stale is a step id the screen was shown that is not the one it shows
+// now (the newest such), or "0", which no step ever has.
+func (w *modelWorld) stale(who string) string {
+	sc := w.screens[who]
+	w.r.shownMu.Lock()
+	now := w.r.shown[sc.session.Session]
+	w.r.shownMu.Unlock()
+	for i := len(w.seen[who]) - 1; i >= 0; i-- {
+		if w.seen[who][i] != now {
+			return w.seen[who][i]
+		}
+	}
+	return "0"
+}
+
 // class is a reply as the model says it: done, or the refusal's code;
 // any other refusal of a look that is not on is "refused".
 func class(a answer) string {
 	switch {
 	case a.status == 200:
 		return "done"
-	case a.err.Code == "needs_confirm" || a.err.Code == "nothing_to_undo":
+	case a.err.Code == "needs_confirm" || a.err.Code == "nothing_to_undo" || a.err.Code == "changed":
 		return a.err.Code
 	}
 	return "refused"
@@ -431,6 +464,12 @@ func (w *modelWorld) run(seq []mop, grouped bool) (failure string, replies []str
 	w.ids, w.log, w.at = map[string]int{l1.ID: 0, l2.ID: 1}, nil, 0
 	w.mu.Unlock()
 	m := &model{looks: []mLook{mLookOf(l1, true), mLookOf(l2, true)}, level: 1, steps: map[string][]*mStep{}}
+	w.seen = map[string][]string{}
+	w.r.shownMu.Lock()
+	for _, sc := range w.screens {
+		delete(w.r.shown, sc.session.Session) // the steps were cleared
+	}
+	w.r.shownMu.Unlock()
 	mark := ""
 
 	read := func() (out []mLook, level float64) {
@@ -483,6 +522,14 @@ func (w *modelWorld) run(seq []mop, grouped bool) (failure string, replies []str
 				want = m.quick(who, group, mLookOf(l, true))
 			}
 		case "undo", "undo!":
+			if name == "stale" {
+				got = class(w.send(who, "undo", map[string]any{"step": w.stale(who)}, "", false))
+				want = "changed"
+				if len(m.steps[who]) == 0 {
+					want = "nothing_to_undo"
+				}
+				break
+			}
 			got = class(w.send(who, "undo", nil, "", what == "undo!"))
 			want = m.undo(who, what == "undo!")
 		case "mark":
@@ -508,6 +555,7 @@ func (w *modelWorld) run(seq []mop, grouped bool) (failure string, replies []str
 		default:
 			w.t.Fatalf("unknown operation %q", o)
 		}
+		w.saw(who)
 		replies = append(replies, got)
 		if got != want {
 			return fmt.Sprintf("after %s: %s, the model says %s", o, got, want), replies
@@ -649,13 +697,13 @@ var modelSets = []struct {
 	ops   []mop
 	depth int
 }{
-	{"values", []mop{"A color L1", "A bright L1", "A off L1", "B color L1", "B bright L1", "B off L1", "B undo"}, 4},
+	{"values", []mop{"A color L1", "A bright L1", "A off L1", "A undo stale", "B color L1", "B bright L1", "B off L1", "B undo"}, 4},
 	{"two looks", []mop{"A color L1", "A off L2", "B color L2", "B off L1", "A undo", "B undo!", "timer expire"}, 4},
 	{"old api", []mop{"A color L1", "A off L1", "API mark", "API restore", "B bright L1", "timer expire", "A undo"}, 4},
 	{"quick lights", []mop{"A quick", "A bright Q", "A off Q", "A undo", "B off Q", "B undo", "API mark", "API restore"}, 4},
 	{"dimmer", []mop{"A dim", "A bright L1", "B dim", "B undo", "A undo", "A undo!", "B color L1"}, 4},
 	{"everything", []mop{"A color L1", "A bright L2", "A off L1", "A dim", "A quick", "A undo", "A undo!",
-		"B color L1", "B bright L2", "B off L2", "B dim", "B undo", "API mark", "API restore", "timer expire"}, 3},
+		"B color L1", "B bright L2", "B off L2", "B dim", "B undo", "B undo stale", "API mark", "API restore", "timer expire"}, 3},
 }
 
 var modelTail = []mop{"A undo", "A undo!", "A undo"}
@@ -749,6 +797,10 @@ func TestUndoCounterexamples(t *testing.T) {
 		// Review 8, S8: two looks taken off in one group, undone, then each
 		// put-on undone: none of it is anyone else's.
 		{"S8", []mop{"A quick", "A quick", "A off Q2 @g", "A off Q1 @g", "A undo", "A undo", "A undo"}},
+		// Decision 19: an undo naming a step that is no longer the newest
+		// is refused as changed and changes nothing; the newest is then
+		// undone, and the stale one in its turn.
+		{"step", []mop{"A color L1", "A bright L1 @b", "A undo stale", "A undo", "A undo stale", "A undo"}},
 		// Expiry: a lifetime ending touches what A took off and put back.
 		{"expiry", []mop{"A off L2", "A undo", "timer expire", "A undo"}},
 	} {

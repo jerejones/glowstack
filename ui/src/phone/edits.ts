@@ -8,15 +8,13 @@
 // every route reads the same: the trying-on screen, the list of places,
 // the time sheet, Looks, and a link that arrives at /try (phone/lock.ts).
 //
-// A change is resolved when its answer is settled (api/settle.ts) and,
-// when the answer was lost, once the screen holds the state as of the
-// moment it was lost (api/client.ts, whenCurrent): until then the server
-// may or may not have made it, and what the screen shows is not yet the
-// server's sentence. Only then is the part's line "We couldn't confirm
-// that change, so the sentence shows what Glowstack has" true.
+// A change is resolved when its answer is settled (api/settle.ts). A lost
+// answer leaves the sentence showing what the server has said so far; if
+// the change lands later, the try-on's version moves and a Put on naming
+// the version on screen is refused as "changed" (decision 19), so nothing
+// the screen did not show can go on.
 
 import { useSyncExternalStore } from 'react';
-import { whenCurrent } from '../api/client.ts';
 import type { Outcome } from '../api/commands.ts';
 import { WORDS } from '../words.ts';
 
@@ -48,19 +46,12 @@ export function says(out: Outcome): string | null {
   }
 }
 
-/** resolved is an outcome once the screen holds the truth about it: a lost answer waits for the state. */
-async function resolved(outcome: Promise<Outcome>): Promise<Outcome> {
-  const out = await outcome;
-  if (out.kind === 'unconfirmed') await whenCurrent(Date.now());
-  return out;
-}
-
 /** track counts a change of a part until it is resolved, keeps its answer, and resolves with it. */
 export function track(part: Part, outcome: Promise<Outcome>): Promise<Outcome> {
   const was = parts[part] ?? { pending: 0, error: null };
   parts[part] = { pending: was.pending + 1, error: null };
   emit();
-  return resolved(outcome).then((out) => {
+  return outcome.then((out) => {
     const now = parts[part] ?? { pending: 1, error: null };
     parts[part] = { pending: Math.max(0, now.pending - 1), error: says(out) };
     emit();

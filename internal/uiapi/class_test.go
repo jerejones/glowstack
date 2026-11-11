@@ -314,7 +314,8 @@ func TestEveryNewCommandIsRefusedWhenLate(t *testing.T) {
 				w.sc.seq++
 				req := w.sc.req("")
 				var a answer
-				send := func() { a = w.r.send(c.name, req, c.fields) }
+				fields := w.sc.withTryFor(c.name, c.fields)
+				send := func() { a = w.r.send(c.name, req, fields) }
 				switch point {
 				case "admitted", "committing":
 					hook := func(string) { late() }
@@ -486,7 +487,7 @@ func TestEveryRefusalChangesNothing(t *testing.T) {
 				rf.prep(w)
 			}
 			before := w.snapshot()
-			w.sc.do(rf.name, "", fields).refused(t, rf.code)
+			w.sc.do(rf.name, "", w.sc.withTryFor(rf.name, fields)).refused(t, rf.code)
 			w.same(rf.name+" refused as "+rf.code, before)
 		})
 	}
@@ -559,7 +560,7 @@ func afterwards(t *testing.T, w *world) string {
 
 	if trying {
 		putOns.Add(1)
-		a := w.sc.do("tryon.put_on", "", nil)
+		a := w.sc.do("tryon.put_on", "", w.sc.withTry(nil))
 		say("3 put on", []any{a.status, a.err.Code})
 		say("3 house", houseText(t, w.r))
 	}
@@ -611,7 +612,7 @@ func TestARefusalLeavesNothingBehind(t *testing.T) {
 						}
 						fields[k] = v
 					}
-					w.sc.do(rf.name, "", fields).refused(t, rf.code)
+					w.sc.do(rf.name, "", w.sc.withTryFor(rf.name, fields)).refused(t, rf.code)
 				}
 				// A fault armed for the refusal is spent either way.
 				w.store.mu.Lock()
