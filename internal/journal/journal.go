@@ -54,6 +54,10 @@ type By struct {
 	Label   string `json:"label,omitempty"`
 	Session string `json:"session,omitempty"`
 	Step    string `json:"step,omitempty"`
+	// Timed, for the schedule only, is the timed look that made the
+	// change (its id in schedule.json): the history says which run put a
+	// look on and which ended it. Is does not compare it.
+	Timed string `json:"timed,omitempty"`
 }
 
 // IsZero reports whether b names no source.
@@ -101,6 +105,13 @@ var (
 	// people know it by. The zone is in the change's sentence.
 	HomeAutomation = By{Kind: KindAutomation, Label: "Home Assistant"}
 )
+
+// Schedule is the schedule's label: what a person reads for a change a
+// timed look made ("Schedule put Aurora on Porch").
+const Schedule = "Schedule"
+
+// ScheduleOf is the timed look id as the source of a change.
+func ScheduleOf(timed string) By { return By{Kind: KindSchedule, Label: Schedule, Timed: timed} }
 
 // CLIUserAgent starts the User-Agent glowctl sends, so the API records its
 // changes as the command line's (CLI) rather than the API's.

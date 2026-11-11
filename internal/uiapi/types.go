@@ -741,6 +741,9 @@ type Source struct {
 	// Screen is set for a screen that is still known: its public name
 	// (SessionReply.Screen), so a screen can tell its own changes.
 	Screen string `json:"screen,omitempty"`
+	// Timed, for the schedule, is the timed look that made the change
+	// (TimedLook.ID): which run put a look on, and which ended it.
+	Timed string `json:"timed,omitempty"`
 }
 
 // House is the house topic: the looks on the house, top first.

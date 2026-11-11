@@ -108,6 +108,28 @@ type Layer struct {
 	// ChangedBy it is saved beside the layer in state.json (as base), not
 	// in its own JSON. Treat it as immutable.
 	Base *Base `json:"-"`
+	// Timed, on a layer a timed look put on (slice E8), says which and
+	// the end the schedule gave it. When the layer's lifetime ends at
+	// that moment, the end is the schedule's (journal.Schedule); a
+	// lifetime someone has changed since ends as the timer's. Like Base it
+	// is saved beside the layer in state.json (as timed), not in its own
+	// JSON.
+	Timed *Timed `json:"-"`
+}
+
+// Timed is a timed look's mark on the layer it put on (Layer.Timed).
+type Timed struct {
+	Entry string    `json:"entry"`
+	Ends  time.Time `json:"ends"`
+}
+
+// endedBy is who a layer's lifetime ending at t is recorded as: the
+// schedule that set that end, or the timer.
+func endedBy(l Layer, t time.Time) journal.By {
+	if l.Timed != nil && l.Timed.Ends.Equal(t) {
+		return journal.ScheduleOf(l.Timed.Entry)
+	}
+	return journal.Timer
 }
 
 // Base is a saved look as a layer was given it (Layer.Base).
@@ -565,15 +587,20 @@ func (s *Stack) FrameVersion(now time.Time, dst []Active) ([]Active, uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	changed := false
-	var expired *Event
+	// One event per source: the timer's, and each timed look's
+	// (endedBy), in the order their first layer is found.
+	var expired []*Event
 	for i, e := range s.entries {
 		if e.removedAt.IsZero() {
 			if t, ok := e.Lifetime.Expires(e.Created); ok && !now.Before(t) {
-				if expired == nil {
-					expired = s.event(journal.Timer, journal.Expire, now)
+				by := endedBy(e.Layer, t)
+				j := slices.IndexFunc(expired, func(ev *Event) bool { return ev.By == by })
+				if j < 0 {
+					expired = append(expired, s.event(by, journal.Expire, now))
+					j = len(expired) - 1
 				}
-				expired.Off = append(expired.Off, e.Layer)
-				expired.Places = append(expired.Places, s.placeOf(i))
+				expired[j].Off = append(expired[j].Off, e.Layer)
+				expired[j].Places = append(expired[j].Places, s.placeOf(i))
 			}
 		}
 	}
@@ -598,8 +625,16 @@ func (s *Stack) FrameVersion(now time.Time, dst []Active) ([]Active, uint64) {
 	}
 	ver := s.version
 	if changed {
-		ver++ // what changed bumps it by one
-		s.changed(expired)
+		// What changed bumps it by one per event (one when only a fade
+		// ended).
+		if len(expired) == 0 {
+			ver++
+			s.changed(nil)
+		}
+		for _, ev := range expired {
+			ver++
+			s.changed(ev)
+		}
 	}
 	return dst, ver
 }
@@ -765,10 +800,11 @@ type savedLayer struct {
 	ChangedAt *time.Time    `json:"changed_at,omitempty"`
 	Phase     clock.Anchors `json:"phase,omitempty"`
 	Base      *Base         `json:"base,omitempty"`
+	Timed     *Timed        `json:"timed,omitempty"`
 }
 
 func toSaved(l Layer) savedLayer {
-	out := savedLayer{Layer: l, Phase: l.Phase, Base: l.Base}
+	out := savedLayer{Layer: l, Phase: l.Phase, Base: l.Base, Timed: l.Timed}
 	if !l.ChangedBy.IsZero() {
 		by := l.ChangedBy
 		out.ChangedBy = &by
@@ -783,7 +819,7 @@ func toSaved(l Layer) savedLayer {
 func (sl savedLayer) layer() Layer {
 	l := sl.Layer
 	l.ChangedBy, l.ChangedAt = journal.By{}, time.Time{}
-	l.Phase, l.Base = sl.Phase, sl.Base
+	l.Phase, l.Base, l.Timed = sl.Phase, sl.Base, sl.Timed
 	if sl.ChangedBy != nil {
 		l.ChangedBy = *sl.ChangedBy
 	}
@@ -1005,7 +1041,7 @@ func sameLayer(a, b Layer) bool {
 		a.Effect == b.Effect && a.Preset == b.Preset && a.Seed == b.Seed &&
 		a.Lifetime.For == b.Lifetime.For && a.Lifetime.Until.Equal(b.Lifetime.Until) &&
 		a.Created.Equal(b.Created) && a.Updated.Equal(b.Updated) && reflect.DeepEqual(a.Params, b.Params) &&
-		reflect.DeepEqual(a.Base, b.Base)
+		reflect.DeepEqual(a.Base, b.Base) && reflect.DeepEqual(a.Timed, b.Timed)
 }
 
 // Save writes state.json to st.

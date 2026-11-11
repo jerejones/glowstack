@@ -404,8 +404,10 @@ func (o *others) note(e journal.Entry) {
 	if o.last == nil {
 		o.last = map[journal.By]time.Time{}
 	}
-	if e.At.After(o.last[e.By]) {
-		o.last[e.By] = e.At
+	by := e.By
+	by.Timed = "" // the schedule is one source, whichever timed look
+	if e.At.After(o.last[by]) {
+		o.last[by] = e.At
 	}
 }
 

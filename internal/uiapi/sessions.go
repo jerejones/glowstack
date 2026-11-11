@@ -326,7 +326,7 @@ func (t *sessions) connected() []ScreenInfo {
 // public name, if it is a screen of this server's run that is still known;
 // its session id is never recorded or sent.
 func (t *sessions) source(b journal.By) Source {
-	out := Source{Kind: string(b.Kind), Label: b.Name()}
+	out := Source{Kind: string(b.Kind), Label: b.Name(), Timed: b.Timed}
 	if screen, instance, ok := strings.Cut(b.Session, "@"); b.Kind == journal.KindScreen && ok && instance == t.instance {
 		t.mu.Lock()
 		if s := t.screens[screen]; s != nil {
