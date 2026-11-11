@@ -282,3 +282,37 @@ func TestLateCommandIsRefused(t *testing.T) {
 		t.Errorf("a repeat of one that took effect: %s", reply)
 	}
 }
+
+// A screen brought up to date is sent nothing more until something
+// changes: its own topic (mine) included, which goes only when its
+// version moved past what the screen was sent.
+func TestAScreenUpToDateIsSentNothingMore(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{manual: true, clock: clock.NewManual(time.Unix(1_790_000_000, 0))})
+	sc := r.screen("A")
+	u := r.uiOf()
+	s := u.sessions.get(sc.session.Session)
+	u.hub.markMine(s)
+	u.hub.update()
+	watched := append(slices.Clone(allTopics), topicMine)
+	st := sent{topics: map[string]uint64{}, sess: s}
+	var first StateMessage
+	if err := json.Unmarshal(u.hub.message(&st, watched, 1, &firstInfo{s.id, s.screen}), &first); err != nil {
+		t.Fatal(err)
+	}
+	if first.Topics.Mine == nil {
+		t.Fatal("the first message has no mine")
+	}
+	if more := u.hub.message(&st, watched, 1, nil); more != nil {
+		t.Errorf("sent again with nothing changed: %s", more)
+	}
+	// Its own topic changed: it is sent, and then nothing more.
+	sc.do("tryon.start", "", map[string]any{"look": "warm-white"}).must(t)
+	var next StateMessage
+	if err := json.Unmarshal(u.hub.message(&st, watched, 1, nil), &next); err != nil || next.Topics.Mine == nil {
+		t.Fatalf("after its try-on began: %v, %+v", err, next.Topics)
+	}
+	if more := u.hub.message(&st, watched, 1, nil); more != nil {
+		t.Errorf("sent again with nothing changed: %s", more)
+	}
+}
