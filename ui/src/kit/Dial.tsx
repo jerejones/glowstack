@@ -139,6 +139,10 @@ export function Dial({ label, value, onChange, onChangeEnd, zero, demo, ...gate 
               drag.onPointerUp(e);
               setDragging(false);
             }}
+            onLostPointerCapture={(e) => {
+            drag.onLostPointerCapture(e);
+            setDragging(false);
+          }}
             onPointerCancel={(e) => {
               drag.onPointerCancel(e);
               setDragging(false);
