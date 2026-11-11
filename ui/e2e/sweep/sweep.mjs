@@ -110,7 +110,9 @@ async function settle(page) {
 
 /**
  * judgeContrast decides every text's contrast from what is painted under
- * its words. It changes nothing on the page but the words (C3.2): all the
+ * its words. It changes nothing on the page but the words, and whatever
+ * is drawn in their color, which it misreads (C3.2, and the limit above
+ * hideTexts in inspect.mjs): all the
  * texts inspect() marked are hidden together and the visible window is
  * pictured, then shown and pictured, then hidden and pictured again. A
  * text is read from the last picture only where the three followed both

@@ -884,7 +884,8 @@ Numbered by slice, so slices built side by side never collide.
       incomplete, which fails the run. Rows: `delayed`, `empty`,
       `unsettled`.
   18. Measuring contrast changes nothing a page shows but its words
-      (C3.2): no transition or animation is started, ended, paused,
+      and whatever is drawn in their `color`, whose reading is therefore
+      not evidence (C3.2, its limit): no transition or animation is started, ended, paused,
       resumed or restarted, whatever state it is in, and each is read as
       it stands at that moment. The words are hidden and the window is
       pictured; shown and pictured; hidden and pictured again. A text is
@@ -1167,7 +1168,9 @@ Numbered by slice, so slices built side by side never collide.
   delayed, finished, endless, or stopped by reduced motion. C3's first
   answer paused animations and turned transitions off for its pictures,
   which ended a transition the page was showing midway and read the
-  backdrop it was heading for (reviews 1 and 2). Now:
+  backdrop it was heading for (reviews 1 and 2). Hiding the words does
+  change one more thing: whatever the page draws in their `color` (the
+  limit below). Now:
   - The words' color is overridden (`!important`), which hides an
     animation of it without touching the animation.
   - While the texts are marked, their elements' transition durations
@@ -1189,6 +1192,16 @@ Numbered by slice, so slices built side by side never collide.
   page must be the same object, in the same state, before and after (a
   paused one at the same time, a running one with the same start). It
   fails on C3's first answer.
+
+  **The limit (C3 review 3).** The words are hidden by making their
+  `color` transparent (F4c's way, unchanged by C3). That changes anything
+  else drawn in the words' `color`: a background, border, outline, fill or
+  stroke set to `currentColor` on the marked element or inside it. So a
+  backdrop that depends on `currentColor` is misread: it is read with
+  that part gone, so a screen can pass with real low contrast. For such an
+  element the sweep's contrast reading is not evidence; the reviewer
+  judges it by eye or from styles. "Changes nothing but the words" means
+  nothing but the words' `color` and what is drawn in it.
 - **F3b.1. One socket per screen, state and frames on it.** A screen's
   connection is its session (`POST /api/ui/v1/sessions`) and one
   WebSocket (`/api/ui/v1/ws?session=S`): state as text, frames as binary,

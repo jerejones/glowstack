@@ -481,6 +481,13 @@ export function focusState() {
  * starts no transition; a duration changes no transition already running.
  * A transition running or paused on the words' own color cannot be hidden
  * without ending it: then nothing is changed (markTexts says so).
+ *
+ * The limit (C3 review 3): the words are hidden by making their color
+ * transparent, which also changes anything drawn in that color, such as a
+ * background, border, fill or stroke set to currentColor on the marked
+ * element or inside it. A backdrop that depends on currentColor is read
+ * as it is with the words hidden, not as it is shown, so it is misread,
+ * and the contrast reading is not evidence for such an element.
  */
 /**
  * markTexts runs in the page, after inspect() marked the texts. It returns
