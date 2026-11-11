@@ -14,18 +14,18 @@ import (
 	"github.com/jerejones/glowstack/internal/stack"
 )
 
-// A promise holds at the house version it was worked out at (review 6 of
-// WP2, M1): a look edited after the samples (white to black, black to
-// white, or another look on the same lights) leaves no sample of the
-// house as it is, so nothing is promised until one comes; the fix
-// worked out before the edit is refused as "changed" and raises nothing;
-// and the fix worked out after a new sample does what it says.
-func TestAPromiseHoldsAtItsVersion(t *testing.T) {
+// A fix holds at the house version it was given at (decision 19): a
+// look edited after it (white to black, black to white, or another look
+// over it) moves the house, and the fix is refused as "changed", raising
+// nothing. Until a frame of the house as it is now is sampled, what its
+// lights do is not known (decision 20); after one, and the fix given
+// then, the record says what is lit, as the fakes show.
+func TestAFixHoldsAtItsVersion(t *testing.T) {
 	for _, c := range []struct {
-		name         string
-		from, to     string
-		other        bool // edit another look over it instead
-		litAfterEdit bool
+		name     string
+		from, to string
+		other    bool // edit another look over it instead
+		lit      bool
 	}{
 		{"white to black", "#ffffff", "#000000", false, false},
 		{"black to white", "#000000", "#ffffff", false, true},
@@ -45,7 +45,7 @@ func TestAPromiseHoldsAtItsVersion(t *testing.T) {
 			r.samples(t, &seq, start)
 			before, _ := r.u.whyLook(r.u.gens.get(r.a), id)
 			fix1 := before.Steps[1].Fix
-			if fix1 == nil || fix1.Version != r.a.HouseVersion().String() {
+			if fix1 == nil || fix1.Version != r.a.HouseVersion().String() || fix1.Text != "Raise the whole house to 100%" {
 				t.Fatalf("fix %+v at %s", fix1, r.a.HouseVersion())
 			}
 			edit, color := id, c.to
@@ -60,14 +60,10 @@ func TestAPromiseHoldsAtItsVersion(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			// Before a sample of the house as it is: nothing promised.
+			// Before a frame of the house as it is: not known.
 			w, _ := r.u.whyLook(r.u.gens.get(r.a), id)
-			f := w.Steps[1].Fix
-			if f == nil || len(f.promise.IDs("lit")) != 0 || len(f.promise.IDs("dark")) != 0 || !strings.Contains(f.Also, "not known") {
-				t.Errorf("before a sample: %+v", f)
-			}
-			if w.Lit != 0 || w.Unknown != w.Lights {
-				t.Errorf("before a sample: %d lit, %d unknown of %d", w.Lit, w.Unknown, w.Lights)
+			if w.Lit != 0 || w.Unknown != w.Lights || !strings.Contains(w.Steps[5].Text, "has changed") {
+				t.Errorf("before a sample: %d lit, %d unknown of %d, %q", w.Lit, w.Unknown, w.Lights, w.Steps[5].Text)
 			}
 			// The fix from before the edit is refused, raising nothing.
 			if refused := r.raise(fix1.Look, fix1.Version); refused == nil || refused.Code != "changed" {
@@ -76,20 +72,21 @@ func TestAPromiseHoldsAtItsVersion(t *testing.T) {
 			if r.a.Brightness().Master != 0 {
 				t.Fatal("the refused fix raised the house")
 			}
-			// Sampled, the fix says what it does, and does it.
+			// Sampled, the fix given now is accepted and sets what it says;
+			// then the record says what is lit.
 			r.samples(t, &seq, start.Add(3*time.Second))
 			w, _ = r.u.whyLook(r.u.gens.get(r.a), id)
-			f = w.Steps[1].Fix
-			promised := len(f.promise.IDs("lit")) > 0
-			if promised != c.litAfterEdit {
-				t.Errorf("after a sample: %q", f.Also)
-			}
+			f := w.Steps[1].Fix
 			if refused := r.raise(f.Look, f.Version); refused != nil {
 				t.Fatalf("the new fix: %+v", refused)
 			}
 			sent := r.samples(t, &seq, start.Add(6*time.Second))
-			if lit := r.litIn(sent, "porch"); (lit > 0) != promised {
-				t.Errorf("promised %v (%q); the fakes' porch has %d lit", promised, f.Also, lit)
+			lit := r.litIn(sent, "porch")
+			if (lit > 0) != c.lit {
+				t.Errorf("the fakes' porch has %d lit", lit)
+			}
+			if after := r.why("porch"); after.Lit != lit {
+				t.Errorf("why says %d lit; the fakes %d", after.Lit, lit)
 			}
 		})
 	}

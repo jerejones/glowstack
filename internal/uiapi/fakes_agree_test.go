@@ -25,45 +25,47 @@ import (
 // are sent: a look at no strength, and one adding no light, over a lit
 // one leave the strip lit; an opaque black look over it leaves it dark, and
 // so does a black look over part of a strip, on that part only. /why says
-// as many lights are lit as the fake shows.
+// as many lights are lit as the fake shows. The frames are driven by the
+// test at its own instants, and each is read from the fakes once they have
+// shown it (agreeRig.frame).
 func TestWhyAgreesWithTheFakes(t *testing.T) {
-	r := newRig(t, rigOptions{fakes: true})
-	site := siteOf(t, r.a)
-	// litOn counts the strip's lights its controller's fake shows lit.
-	litOn := func(strip string) (int, bool) {
-		s := site.Strips[slices.IndexFunc(site.Strips, func(x Strip) bool { return x.ID == strip })]
-		c := site.Controllers[s.Controller]
-		d := r.fakes[c.ID]
-		ch := len(d.Config().Channels)
-		b, _ := d.Frame()
-		if len(b) < int(s.Last-c.First+1)*ch {
-			return 0, false
-		}
-		n := 0
-		for p := s.First; p <= s.Last; p++ {
-			o := int(p-c.First) * ch
-			if slices.ContainsFunc(b[o:o+ch], func(v byte) bool { return v > 0 }) {
-				n++
-			}
-		}
-		return n, true
+	r := newAgreeRig(t, true)
+	a, u := r.a, r.u
+	g := u.gens.get(a)
+	seq := uint64(0)
+	// sample takes a window of samples from now, moves the clock past it,
+	// and returns what each light was sent in each.
+	sample := func() [][][]byte {
+		start := r.clock.Now()
+		sent := r.samples(t, &seq, start)
+		r.clock.Set(start.Add(3 * time.Second))
+		return sent
 	}
-	settle := func(strip string, want int) {
+	push := func(target, effect string, params map[string]any) string {
 		t.Helper()
-		deadline := time.Now().Add(10 * time.Second)
-		for {
-			if n, ok := litOn(strip); ok && n == want {
-				return
-			}
-			if time.Now().After(deadline) {
-				n, _ := litOn(strip)
-				t.Fatalf("%s: the fake shows %d lit, want %d", strip, n, want)
-			}
-			time.Sleep(20 * time.Millisecond)
+		params = maps.Clone(params)
+		params["fade_in"], params["fade_out"] = "0 s", "0 s"
+		l, err := a.Stack.Push(journal.API, stack.Layer{Effect: effect, Target: target, Params: params})
+		if err != nil {
+			t.Fatal(err)
 		}
+		return l.ID
 	}
-	base := r.pushLook("porch", "solid", map[string]any{"color": "#ff0000", "fade_in": "0 s", "fade_out": "0 s"})
-	settle("porch", 90)
+	look := func(id string) (Why, HouseLook) {
+		h, paths := u.houseDetail()
+		w, _ := u.whyLookIn(g, h, paths, id)
+		for _, l := range h.Looks {
+			if l.ID == id {
+				return w, l
+			}
+		}
+		t.Fatalf("no look %s", id)
+		return w, HouseLook{}
+	}
+	base := push("porch", "solid", map[string]any{"color": "#ff0000"})
+	if n := r.litIn(sample(), "porch"); n != 90 {
+		t.Fatalf("the base lights %d of 90", n)
+	}
 	for _, c := range []struct {
 		name   string
 		params map[string]any
@@ -73,31 +75,33 @@ func TestWhyAgreesWithTheFakes(t *testing.T) {
 		{"adding no light", map[string]any{"color": "#0000ff", "blend": "add", "brightness": 0}, 90},
 		{"black", map[string]any{"color": "#000000"}, 0},
 	} {
-		c.params["fade_in"], c.params["fade_out"] = "0 s", "0 s"
-		top := r.pushLook("porch", "solid", c.params)
-		settle("porch", c.lit)
-		w := r.whyOf("strip=porch")
-		if w.Lit != c.lit || (c.lit == 0) != (len(w.DarkStrips) == 1) {
-			t.Errorf("%s: why says %d lit, dark %v; the fake shows %d", c.name, w.Lit, w.DarkStrips, c.lit)
+		top := push("porch", "solid", c.params)
+		n := r.litIn(sample(), "porch")
+		if n != c.lit {
+			t.Errorf("%s: the fake shows %d lit, want %d", c.name, n, c.lit)
 		}
-		if c.lit == 0 {
+		w := r.why("porch")
+		if w.Lit != n || (n == 0) != (len(w.DarkStrips) == 1) {
+			t.Errorf("%s: why says %d lit, dark %v; the fake shows %d", c.name, w.Lit, w.DarkStrips, n)
+		}
+		if n == 0 {
 			if step, cause := w.first(); step != "look" || cause != "no_light" || w.Steps[0].Title != "The look: Solid darkens these lights" {
 				t.Errorf("%s: %s %s %q", c.name, step, cause, w.Steps[0].Title)
 			}
-			if wt := r.whyOf("look=" + top); wt.Lit != 0 || r.houseLook(top).NotShowing == nil {
+			if wt, hl := look(top); wt.Lit != 0 || hl.NotShowing == nil {
 				t.Errorf("%s: the top look reads lit: %d", c.name, wt.Lit)
 			}
-			if wb := r.whyOf("look=" + base); wb.Lit != 0 || r.houseLook(base).Showing != "hidden" {
+			if wb, hl := look(base); wb.Lit != 0 || hl.Showing != "hidden" {
 				t.Errorf("%s: the look under it reads lit: %d", c.name, wb.Lit)
 			}
-		} else if wb := r.whyOf("look=" + base); wb.Lit != 90 || r.houseLook(base).NotShowing != nil {
+		} else if wb, hl := look(base); wb.Lit != 90 || hl.NotShowing != nil {
 			t.Errorf("%s: the look under it reads %d lit", c.name, wb.Lit)
 		}
-		r.do("DELETE", r.url+"/api/v1/layers/"+top, nil, nil)
-		settle("porch", 90)
+		if err := a.Stack.Remove(journal.API, top); err != nil {
+			t.Fatal(err)
+		}
 	}
-	r.clear()
-	settle("porch", 0)
+	a.Stack.Clear(journal.API)
 	// Review 2's: multiply over red, and alone; a breath whose top is 0; a
 	// still chase that lights some lights. /why counts what the fake shows.
 	for _, c := range []struct {
@@ -114,44 +118,36 @@ func TestWhyAgreesWithTheFakes(t *testing.T) {
 			l = maps.Clone(l)
 			effect := l["effect"].(string)
 			delete(l, "effect")
-			ids = append(ids, r.pushLook("porch", effect, l))
+			ids = append(ids, push("porch", effect, l))
 		}
-		// Let the frames settle, then read what the fake shows.
-		time.Sleep(200 * time.Millisecond)
-		n, _ := litOn("porch")
-		w := r.whyOf("strip=porch")
+		n := r.litIn(sample(), "porch")
+		w := r.why("porch")
 		if w.Lit != n || (n == 0) != (len(w.DarkStrips) == 1) {
 			t.Errorf("%s: why says %d lit, dark %v; the fake shows %d", c.name, w.Lit, w.DarkStrips, n)
 		}
 		lit := 0
 		for _, id := range ids {
-			lit = max(lit, r.whyOf("look="+id).Lit)
+			wl, hl := look(id)
+			lit = max(lit, wl.Lit)
+			if n == 0 && hl.NotShowing == nil {
+				t.Errorf("%s: look %s has no amber line on a dark porch", c.name, id)
+			}
 		}
 		if lit > n {
 			t.Errorf("%s: a look reads %d lit; the fake shows %d", c.name, lit, n)
 		}
-		if n == 0 {
-			for _, id := range ids {
-				if r.houseLook(id).NotShowing == nil {
-					t.Errorf("%s: look %s has no amber line on a dark porch", c.name, id)
-				}
-			}
-		}
 		t.Logf("%s: %d of 90 lit", c.name, n)
-		r.clear()
-		settle("porch", 0)
+		a.Stack.Clear(journal.API)
 	}
 	// Part of a strip: a lit look on the whole eave, black over part of it.
-	r.pushLook("shed", "solid", map[string]any{"color": "#00ff00", "fade_in": "0 s"})
-	eave := site.Strips[slices.IndexFunc(site.Strips, func(x Strip) bool { return x.ID == "shed-eave" })]
-	settle("shed-eave", eave.Lights)
-	r.pushLook("shed-north", "solid", map[string]any{"color": "#000000", "fade_in": "0 s"})
-	deadline := time.Now().Add(10 * time.Second)
-	for n, _ := litOn("shed-eave"); n == eave.Lights && time.Now().Before(deadline); n, _ = litOn("shed-eave") {
-		time.Sleep(20 * time.Millisecond)
+	push("shed", "solid", map[string]any{"color": "#00ff00"})
+	eave := g.site.Strips[slices.IndexFunc(g.site.Strips, func(x Strip) bool { return x.ID == "shed-eave" })]
+	if n := r.litIn(sample(), "shed-eave"); n != eave.Lights {
+		t.Fatalf("the eave: %d of %d lit", n, eave.Lights)
 	}
-	n, _ := litOn("shed-eave")
-	if w := r.whyOf("strip=shed-eave"); w.Lit != n || n == 0 || n == eave.Lights || len(w.DarkStrips) != 0 {
+	push("shed-north", "solid", map[string]any{"color": "#000000"})
+	n := r.litIn(sample(), "shed-eave")
+	if w := r.why("shed-eave"); w.Lit != n || n == 0 || n == eave.Lights || len(w.DarkStrips) != 0 {
 		t.Errorf("part of the eave: why says %d lit, dark %v; the fake shows %d of %d", w.Lit, w.DarkStrips, n, eave.Lights)
 	}
 }
@@ -161,21 +157,20 @@ func TestWhyAgreesWithTheFakes(t *testing.T) {
 func (r *rig) measured(n int) {
 	r.t.Helper()
 	u := r.uiOf()
-	deadline := time.Now().Add(10 * time.Second)
+	timeout := time.After(time.Minute)
 	for {
-		u.power.request()
-		time.Sleep(15 * time.Millisecond)
+		added := u.measured.Added()
 		win := u.measured.Window(r.a.Current().Gen)
-		ver, at := r.a.HouseVersion(), 0
-		for _, m := range win.Exact(r.a.Stack.List()) {
-			if m.Version() == ver {
-				at++
-			}
-		}
+		at := len(win.At(r.a.HouseVersion()))
 		if at >= n {
 			return
 		}
-		if time.Now().After(deadline) {
+		// Ask for one, and wait for it to land: woken by the sample, never
+		// by the clock.
+		u.power.request()
+		select {
+		case <-added:
+		case <-timeout:
 			r.t.Fatalf("no %d samples of the house as it is", n)
 		}
 	}

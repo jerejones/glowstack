@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"math"
 	"reflect"
 	"slices"
 	"strconv"
@@ -16,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/stack"
 	"github.com/jerejones/glowstack/internal/units"
@@ -63,6 +63,9 @@ type undoItem struct {
 	after *stack.Layer
 
 	dimmer *dimmerItem
+	// value is a value of the places overlay (E7) or a controller's mark
+	// (E5), kept in places.yaml (values.go). Its footprint is its things.
+	value *valueItem
 	// lib is a change to the library (library.go).
 	lib *libItem
 
@@ -86,6 +89,9 @@ type dimmerItem struct {
 func (i undoItem) key() string {
 	if i.dimmer != nil {
 		return "dimmer/" + i.dimmer.zone
+	}
+	if i.value != nil {
+		return "value/" + i.value.key
 	}
 	if i.lib != nil {
 		return "library/" + i.lib.id
@@ -207,40 +213,65 @@ func (x *run) tookOff(was stack.Was) undoItem { return undoItem{look: was.Layer.
 // putOn is the undo item for a look put on.
 func putOn(l stack.Layer) undoItem { return undoItem{look: l.ID, putOn: true, after: &l} }
 
-// merge adds a later change of the same group to the item: what it was
-// before the group stays, and what it is now follows. Whether anyone else
-// changed it in between is the mark's to know, not merge's.
+// merge adds a later change of the same group to the item. A group keeps
+// the earliest "before" of each thing it touches, and nothing a later
+// command does removes it (review 12, R17):
+//
+//   - the look's presence: put on by the group stays put on; taken off by
+//     the group keeps its first take-off's snapshot and order key, however
+//     often it is put back (by someone else) and taken off again;
+//   - each value: its before is the one from the group's first change of
+//     it, or, for a value first set after the group took the look off,
+//     the value in that take-off's snapshot (how it was before the group);
+//   - a dimmer: its level before the group's first change.
+//
+// Only what the group has done since (after) follows the later command.
+// Whether anyone else changed the thing in between is the mark's to know.
 func (i *undoItem) merge(later undoItem) {
 	if i.dimmer != nil {
 		i.dimmer.after = later.dimmer.after
 		return
 	}
-	switch {
-	case later.off != nil:
-		i.off, i.after = later.off, nil
-		return
-	case later.putOn:
-		// Put on again within the group: what is on now is a change from
-		// how the group found the look.
-		if i.off != nil && !i.putOn {
-			was := i.restored(i.off.Layer)
-			*i = undoItem{look: i.look, after: later.after, fields: edited(was, *later.after).fields, mark: i.mark}
-		} else {
-			i.after, i.off = later.after, nil
+	if i.value != nil {
+		// What it was before the group stays; the footprint grows by the
+		// later command's (the mark's to know about anyone else).
+		v := *i.value
+		v.after = later.value.after
+		if v.text == "" {
+			v.text = later.value.text
 		}
+		i.value = &v
 		return
 	}
-	// A change: the look is on, so it is on again if the group took it
-	// off (someone else put it back; that marked the item).
-	i.off, i.after = nil, later.after
+	if later.off != nil {
+		if i.off == nil {
+			i.off = later.off
+		}
+		i.after = nil
+		return
+	}
+	i.after = later.after
 	if i.fields == nil {
 		i.fields = map[string]fieldChange{}
 	}
 	for k, c := range later.fields {
-		if old, ok := i.fields[k]; ok {
+		switch old, ok := i.fields[k]; {
+		case ok:
 			c.before = old.before
+		case i.off != nil:
+			c.before = value(i.off.Layer, k)
 		}
 		i.fields[k] = c
+	}
+	if later.putOn && i.off != nil && !i.putOn {
+		// Put on again by the group (never yet: no command puts an id on
+		// again): what differs from how it was before is a change.
+		was := i.restored(i.off.Layer)
+		for _, k := range fieldKeys(was, *later.after) {
+			if _, ok := i.fields[k]; !ok {
+				i.fields[k] = fieldChange{before: value(was, k), after: value(*later.after, k)}
+			}
+		}
 	}
 }
 
@@ -366,6 +397,9 @@ func (u *ui) stepText(step *undoStep) string {
 }
 
 func (u *ui) itemText(it undoItem) string {
+	if v := it.value; v != nil {
+		return v.text
+	}
 	if it.lib != nil {
 		return libText(it.lib)
 	}
@@ -440,8 +474,25 @@ func undoRun(x *run, a any) (CommandReply, *ErrorDetail) {
 		ids = append(ids, id)
 		return nil
 	}
+	// A places value can't be put back while places.yaml doesn't load
+	// (the app runs without it): the whole undo is refused, lights
+	// included, until the owner fixes the file.
+	if err := x.u.app.Current().Config.PlacesErr; err != nil && slices.ContainsFunc(step.items, func(it undoItem) bool { return it.value != nil }) {
+		return CommandReply{}, notSaved(fmt.Errorf("%w (%v), so nothing was taken back", app.ErrPlacesUnreadable, err))
+	}
+	// Orders go back last, once the groups and names are.
+	var positions []*valueItem
 	for _, it := range step.items {
 		var err error
+		if v := it.value; v != nil {
+			if strings.HasPrefix(v.key, "order/") {
+				positions = append(positions, v)
+			} else if !sameValue(x.valueOf(v.key), v.before) {
+				x.setValueOf(v.key, v.before)
+				ids = append(ids, valueID(v))
+			}
+			continue
+		}
 		if d := it.dimmer; d != nil {
 			if h.Level(d.zone) != d.before {
 				err = apply(d.zone, "", func() error { _, err := h.SetDimmer(x.by, d.zone, d.before); return err })
@@ -453,6 +504,13 @@ func undoRun(x *run, a any) (CommandReply, *ErrorDetail) {
 			return CommandReply{}, &errLateAtChange
 		}
 	}
+	for _, v := range positions {
+		if !sameValue(x.valueOf(v.key), v.before) {
+			x.setValueOf(v.key, v.before)
+			ids = append(ids, valueID(v))
+		}
+	}
+	x.placesText = x.by.Name() + " undid: " + lowerFirst(text)
 	if len(ids) == 0 && len(couldNot) > 0 {
 		return CommandReply{}, &ErrorDetail{Code: "cannot_undo", Text: "None of that could be taken back, so nothing changed: " + joinAnd(couldNot) + "."}
 	}
@@ -493,7 +551,7 @@ func (x *run) undoLook(it undoItem, apply func(id, failed string, do func() erro
 		back := it.restored(it.off.Layer) // with its key
 		place := it.off.Place
 		if putBackByPosition.Load() {
-			back.Key = 0
+			back.Key = stack.Key{}
 		}
 		return apply(it.look, fmt.Sprintf("%s could not be put back on %s", x.u.app.LookName(back), x.u.app.PlaceName(back)),
 			func() error { _, err := h.Stack.PutBack(x.by, back, place); return err })
@@ -631,7 +689,8 @@ func (u *ui) dimmerName(zone string) string {
 	return u.app.PlaceWord(zone)
 }
 
-func percentText(v float64) string { return strconv.Itoa(int(math.Round(v*100))) + "%" }
+// percentText is a dimmer level in words: levelWords, the one formatter.
+func percentText(v float64) string { return levelWords(v) }
 
 func lowerFirst(s string) string {
 	if s == "" {

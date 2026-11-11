@@ -29,7 +29,7 @@ func MeasuredPower(use Window, ver app.HouseVersion, lights []int32) Power {
 	if len(use.valid()) == 0 {
 		return UnknownPower(NoSample, len(lights))
 	}
-	if use = use.at(ver); len(use) == 0 {
+	if use = use.At(ver); len(use) == 0 {
 		return UnknownPower(Changed, len(lights))
 	}
 	var newest *Sample
@@ -69,6 +69,12 @@ func UnknownPower(r Reason, n int) Power { return Power{r: r, of: n} }
 // Black reports whether the record has the limit making some light black.
 func (p Power) Black() bool { return p.known && p.black > 0 }
 
+// The power step's words follow the measured counts (review 8 of WP2,
+// M3): "no light through" only when the limit has every one of the lights
+// at 0% (black == of); "N of these M" when it has some (0 < black < of);
+// otherwise how many it holds back (held 0, some, all). They never say
+// more than the counts.
+
 // Text is the power step's sentence.
 func (p Power) Text() string {
 	switch {
@@ -78,11 +84,13 @@ func (p Power) Text() string {
 			r = NoSample
 		}
 		return "Whether the power limit is holding these lights back is not known: " + r.Text()
-	case p.black > 0:
-		return "The power limit has these lights at 0%."
-	case p.held == 0:
+	case DegreeOf(p.black, p.of) == All:
+		return "The power limit lets no light through to these lights."
+	case DegreeOf(p.black, p.of) == Part:
+		return fmt.Sprintf("The power limit has %d of these %d lights at 0%%.", p.black, p.of)
+	case DegreeOf(p.held, p.of) == None:
 		return "The power limit isn't holding these lights back."
-	case p.held == p.of:
+	case DegreeOf(p.held, p.of) == All:
 		return "The power limit is holding these lights back."
 	default:
 		return fmt.Sprintf("The power limit is holding back %d of these %d lights.", p.held, p.of)
@@ -92,17 +100,23 @@ func (p Power) Text() string {
 // Title is the power step's title; empty unless the limit made lights
 // black.
 func (p Power) Title() string {
-	if !p.Black() {
+	switch {
+	case !p.Black():
 		return ""
+	case DegreeOf(p.black, p.of) == All:
+		return "Power: the limit lets no light through"
 	}
-	return "Power: the limit lets no light through"
+	return fmt.Sprintf("Power: the limit has %d of %d lights at 0%%", p.black, p.of)
 }
 
 // Short is the amber line's words for it; empty unless the limit made
 // lights black.
 func (p Power) Short() string {
-	if !p.Black() {
+	switch {
+	case !p.Black():
 		return ""
+	case DegreeOf(p.black, p.of) == All:
+		return "the power limit lets no light through"
 	}
-	return "the power limit lets no light through"
+	return fmt.Sprintf("the power limit has %d of %d lights at 0%%", p.black, p.of)
 }

@@ -6,44 +6,62 @@ package uiapi
 
 import (
 	"encoding/json"
-	"github.com/jerejones/glowstack/internal/uiapi/claim"
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/jerejones/glowstack/internal/journal"
+	"github.com/jerejones/glowstack/internal/stack"
 )
 
 // A sparkle look over a solid one: with blend over the sparkle leaves
 // gaps, so the solid one shows, and reads the same every time the house is
-// built (coverage is structural, never from a frame); with replace the
-// sparkle covers it, and the solid one is hidden under it.
+// built; with replace the sparkle covers it, and the solid one is hidden
+// under it. The samples are the test's: four, half a second apart on its
+// clock (further apart than a sparkle lasts, as the reread's are), so a
+// light a sparkle covers for a moment is not covered in every one.
 func TestSparkleOverSolidCoverage(t *testing.T) {
-	r := newRig(t, rigOptions{})
-	u := r.uiOf()
-	solid := r.pushLook("everything", "solid", map[string]any{"color": "#ff0000"})
-	sparkle := r.pushLook("everything", "sparkle", map[string]any{"blend": "over"})
-	// Four samples, further apart than a sparkle lasts (as the reread's
-	// half second is): a sparkle at its height covers a light for a
-	// moment, and only a light covered in every sample of the window is
-	// covered.
-	for n := 1; n <= claim.WindowSize; n++ {
-		time.Sleep(150 * time.Millisecond)
-		r.measured(n)
+	r := newAgreeRig(t, true)
+	a, u := r.a, r.u
+	seq := uint64(0)
+	push := func(effect string, params map[string]any) string {
+		t.Helper()
+		l, err := a.Stack.Push(journal.API, stack.Layer{Effect: effect, Target: "everything", Params: params})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l.ID
 	}
+	houseLook := func(id string) HouseLook {
+		h, _ := u.houseDetail()
+		i := slices.IndexFunc(h.Looks, func(l HouseLook) bool { return l.ID == id })
+		if i < 0 {
+			t.Fatalf("no look %s", id)
+		}
+		return h.Looks[i]
+	}
+	solid := push("solid", map[string]any{"color": "#ff0000", "fade_in": "0 s"})
+	sparkle := push("sparkle", map[string]any{"blend": "over", "fade_in": "0 s"})
+	start := r.clock.Now()
+	r.samples(t, &seq, start)
 	first, _ := json.Marshal(u.house())
 	for range 5 {
 		if again, _ := json.Marshal(u.house()); string(again) != string(first) {
 			t.Fatal("the house reads differently with nothing changed")
 		}
 	}
-	if l := r.houseLook(solid); l.Showing != "all" || len(l.HiddenBy) != 0 || l.NotShowing != nil {
+	if l := houseLook(solid); l.Showing != "all" || len(l.HiddenBy) != 0 || l.NotShowing != nil {
 		t.Errorf("under a sparkle with over: %s, %+v, %+v", l.Showing, l.HiddenBy, l.NotShowing)
 	}
-	if l := r.houseLook(sparkle); l.Showing != "all" {
+	if l := houseLook(sparkle); l.Showing != "all" {
 		t.Errorf("the sparkle: %s", l.Showing)
 	}
-	sc := r.screen("")
-	sc.do("look.change", "c1", map[string]any{"look": sparkle, "settings": map[string]any{"blend": "replace"}}).must(t)
-	l := r.houseLook(solid)
+	r.clock.Set(start.Add(3 * time.Second))
+	if _, err := a.Stack.Edit(journal.API, sparkle, func(l *stack.Layer) { l.Params["blend"] = "replace" }); err != nil {
+		t.Fatal(err)
+	}
+	r.samples(t, &seq, r.clock.Now())
+	l := houseLook(solid)
 	if l.Showing != "hidden" || len(l.HiddenBy) != 1 || l.HiddenBy[0].ID != sparkle {
 		t.Errorf("under a sparkle with replace: %s, %+v", l.Showing, l.HiddenBy)
 	}

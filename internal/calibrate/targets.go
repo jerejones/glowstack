@@ -82,6 +82,52 @@ type Cursor struct {
 	Min   int  `json:"min"` // bounds for Index
 	Max   int  `json:"max"`
 	Moved bool `json:"moved,omitempty"` // nudged away from Estimate
+
+	// Light is Index as the screens number it: from 1 along its strip,
+	// from where the strip's data comes in (the config's lowest light in
+	// data order); 0 off a strip. Stored indices never change.
+	Light int `json:"light"`
+	// Dead is set when the light is recorded as out: it shows nothing on
+	// the house, so a screen draws the mark as a dark spot.
+	Dead bool `json:"dead,omitempty"`
+	// Lo and Hi say why the cursor stops where it does (Min and Max), so
+	// a screen gives the reason before the press.
+	Lo *Bound `json:"lo,omitempty"`
+	Hi *Bound `json:"hi,omitempty"`
+}
+
+// lightOf is controller index idx as light n along run, from 1.
+func lightOf(l *layout.Layout, run string, idx int) int {
+	r, err := findRun(l, run)
+	if err != nil || idx < 0 {
+		return 0
+	}
+	return idx - dataStart(r) + 1
+}
+
+// dataStart is the controller index of a run's light 1: the config's
+// lowest light in data order, which a measured end does not move.
+func dataStart(r *layout.Run) int {
+	if r.Config != nil {
+		lo, _ := r.Config.Span()
+		return lo
+	}
+	return min(r.First, r.Last)
+}
+
+// configLights is how many lights the config gives a run, before any
+// measured end.
+func configLights(r *layout.Run) int {
+	if r.Config != nil {
+		return r.Config.Count()
+	}
+	return r.Count
+}
+
+// deadAt reports whether controller index idx is recorded as out.
+func deadAt(l *layout.Layout, controller string, idx int) bool {
+	g, ok := l.PixelID(controller, idx)
+	return ok && l.Pixels[g].Dead
 }
 
 // plan is a target resolved against the current layout.
@@ -116,6 +162,8 @@ func resolve(l *layout.Layout, cfg *config.Config, t Target) (*plan, error) {
 		idx := r.First
 		switch t.End {
 		case EndFirst:
+		case "":
+			return nil, invalidf("end: want %q or %q", EndFirst, EndLast)
 		case EndLast:
 			idx = r.Last
 		default:
@@ -127,7 +175,7 @@ func resolve(l *layout.Layout, cfg *config.Config, t Target) (*plan, error) {
 			source = config.SourceMeasured
 		}
 		p.cursors = []Cursor{{Label: t.End, Run: r.ID, Controller: c.ID, Index: idx, Estimate: idx,
-			Source: source, Min: 0, Max: c.Pixels - 1}}
+			Source: source, Min: 0, Max: c.Pixels - 1, Light: idx - dataStart(r) + 1, Dead: deadAt(l, c.ID, idx)}}
 	case KindLink, KindGap:
 		var edge *layout.Edge
 		want := layout.Link
@@ -221,8 +269,10 @@ func anchorOn(l *layout.Layout, r *layout.Run, node string) (layout.Anchor, bool
 }
 
 func runCursor(l *layout.Layout, r *layout.Run, node string, index int, source string) Cursor {
-	return Cursor{Label: node, Run: r.ID, Node: node, Controller: l.Controllers[r.Controller].ID,
-		Index: index, Estimate: index, Source: source, Min: min(r.First, r.Last), Max: max(r.First, r.Last)}
+	ctl := l.Controllers[r.Controller].ID
+	return Cursor{Label: node, Run: r.ID, Node: node, Controller: ctl,
+		Index: index, Estimate: index, Source: source, Min: min(r.First, r.Last), Max: max(r.First, r.Last),
+		Light: index - dataStart(r) + 1, Dead: deadAt(l, ctl, index)}
 }
 
 // nodeCursor places a link's or gap's node: at its anchor on the run whose
@@ -285,11 +335,18 @@ func layers(l *layout.Layout, t Target, cs []Cursor, side int) []spec {
 		r, _ := findRun(l, cs[0].Run)
 		return []spec{{layout.AreaRunPrefix + r.ID, ruler(r, cs[0].Index)}}
 	case KindEnd:
-		// Over the whole controller, so the ruler reaches past the run's
-		// configured end; pixels outside the run are black.
+		// Over the whole controller, so the ruler reaches past a measured
+		// end up to the config's; lights outside the config's span are
+		// black.
 		r, _ := findRun(l, cs[0].Run)
-		return []spec{{layout.AreaControllerPrefix + cs[0].Controller, ruler(r, cs[0].Index)}}
-	case KindLink, KindGap:
+		p := ruler(r, cs[0].Index)
+		if r.Config != nil {
+			p["lo"], p["hi"] = r.Config.Span()
+		}
+		return []spec{{layout.AreaControllerPrefix + cs[0].Controller, p}}
+	case KindGap:
+		return gapSpecs(l, cs)
+	case KindLink:
 		// One layer per run involved. The active side gets the ruler; the
 		// other is a plain white pixel (a second focus if they share a run).
 		var out []spec
@@ -310,7 +367,7 @@ func layers(l *layout.Layout, t Target, cs []Cursor, side int) []spec {
 			}
 			r, _ := findRun(l, c.Run)
 			p := ruler(r, c.Index)
-			if i != side || t.Kind == KindGap {
+			if i != side {
 				p["reach"] = 0
 			}
 			out = append(out, spec{layout.AreaRunPrefix + r.ID, p})

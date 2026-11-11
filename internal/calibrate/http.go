@@ -10,15 +10,40 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/httpserver"
+	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/render"
 )
 
 // Prefix is where the calibration API lives, under the control API.
 const Prefix = "/api/v1/calibration"
+
+// Run keeps the session's layers in step every half second (Keep) until
+// ctx ends, then ends the session. Only one Run works at a time: the old
+// API's mount and the UI API's both start one, and the second returns.
+func (m *Manager) Run(ctx context.Context) error {
+	if !m.running.CompareAndSwap(false, true) {
+		return nil
+	}
+	defer m.running.Store(false)
+	t := time.NewTicker(500 * time.Millisecond)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			m.End()
+			return nil
+		case <-t.C:
+			if err := m.Keep(); err != nil {
+				m.app.Log.Warn("calibration", "err", err)
+			}
+		}
+	}
+}
 
 // Register adds the calibration effect to r. Do it with the other effects
 // (app.Options.Effects), before the frame loop starts.
@@ -30,23 +55,9 @@ func Mount(a *app.App, s *httpserver.Server) error {
 	if _, ok := a.Effects.Get(EffectID); !ok {
 		return errors.New("calibrate: the calibration effect isn't registered (calibrate.Register)")
 	}
-	m := New(a)
+	m := For(a)
 	m.Routes(s)
-	s.Go(func(ctx context.Context) error {
-		t := time.NewTicker(500 * time.Millisecond)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				m.End()
-				return nil
-			case <-t.C:
-				if err := m.Keep(); err != nil {
-					a.Log.Warn("calibration", "err", err)
-				}
-			}
-		}
-	})
+	s.Go(m.Run)
 	return nil
 }
 
@@ -70,6 +81,13 @@ func Mount(a *app.App, s *httpserver.Server) error {
 // node or controller, 409 nothing to do (no session, nothing measured), 422
 // a measurement that doesn't fit the layout (nothing is written).
 func (m *Manager) Routes(s *httpserver.Server) {
+	as := func(r *http.Request) Op {
+		c := api
+		if strings.HasPrefix(r.UserAgent(), journal.CLIUserAgent) {
+			c.By = journal.CLI
+		}
+		return m.As(c)
+	}
 	h := func(pattern string, fn func(r *http.Request) (State, error)) {
 		s.Handle(pattern, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			r.Body = http.MaxBytesReader(w, r.Body, 1<<16)
@@ -89,9 +107,9 @@ func (m *Manager) Routes(s *httpserver.Server) {
 		if err := decode(r, &b); err != nil {
 			return State{}, err
 		}
-		return m.Start(b.Target)
+		return as(r).Start(b.Target)
 	})
-	h("POST "+Prefix+"/end", func(*http.Request) (State, error) { return m.End(), nil })
+	h("POST "+Prefix+"/end", func(r *http.Request) (State, error) { return as(r).End(), nil })
 	h("POST "+Prefix+"/target", func(r *http.Request) (State, error) {
 		var t Target
 		if err := decode(r, &t); err != nil {
@@ -100,7 +118,7 @@ func (m *Manager) Routes(s *httpserver.Server) {
 		if t.Kind == "" {
 			return State{}, invalidf("target: missing kind")
 		}
-		return m.Select(t)
+		return as(r).Select(t)
 	})
 	h("POST "+Prefix+"/next", func(r *http.Request) (State, error) {
 		var b struct {
@@ -110,9 +128,9 @@ func (m *Manager) Routes(s *httpserver.Server) {
 			return State{}, err
 		}
 		if b.Back {
-			return m.Next(-1)
+			return as(r).Next(-1)
 		}
-		return m.Next(1)
+		return as(r).Next(1)
 	})
 	h("POST "+Prefix+"/nudge", func(r *http.Request) (State, error) {
 		b := struct {
@@ -125,7 +143,7 @@ func (m *Manager) Routes(s *httpserver.Server) {
 		if b.By == nil {
 			return State{}, invalidf("nudge: give \"by\", e.g. 1, -1, 10 or -10")
 		}
-		return m.Nudge(side(b.Side), *b.By)
+		return as(r).Nudge(side(b.Side), *b.By)
 	})
 	h("POST "+Prefix+"/set", func(r *http.Request) (State, error) {
 		b := struct {
@@ -138,7 +156,7 @@ func (m *Manager) Routes(s *httpserver.Server) {
 		if b.Index == nil {
 			return State{}, invalidf("set: give \"index\", a controller pixel index")
 		}
-		return m.Set(side(b.Side), *b.Index)
+		return as(r).Set(side(b.Side), *b.Index)
 	})
 	h("POST "+Prefix+"/side", func(r *http.Request) (State, error) {
 		b := struct {
@@ -150,14 +168,14 @@ func (m *Manager) Routes(s *httpserver.Server) {
 		if b.Side == nil {
 			return State{}, invalidf("side: give \"side\", 0 or 1")
 		}
-		return m.SetSide(*b.Side)
+		return as(r).SetSide(*b.Side)
 	})
 	h("POST "+Prefix+"/confirm", func(r *http.Request) (State, error) {
 		var b ConfirmOptions
 		if err := decode(r, &b); err != nil {
 			return State{}, err
 		}
-		return m.Confirm(b)
+		return as(r).Confirm(b)
 	})
 	h("POST "+Prefix+"/forget", func(r *http.Request) (State, error) {
 		var b struct {
@@ -166,7 +184,7 @@ func (m *Manager) Routes(s *httpserver.Server) {
 		if err := decode(r, &b); err != nil {
 			return State{}, err
 		}
-		return m.Forget(b.Target)
+		return as(r).Forget(b.Target)
 	})
 	s.Handle(Prefix+"/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, &Error{Status: http.StatusNotFound, Message: "no such endpoint: " + r.Method + " " + r.URL.Path})

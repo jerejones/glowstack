@@ -74,12 +74,12 @@ type session struct {
 	undo atomic.Pointer[undoView]
 	// try is its try-on, once it has tried something on (tryon.go).
 	try atomic.Pointer[tryOn]
-	// dropped is set when the session is evicted (its marks let go), for
-	// its next command to drop its steps. The lock's.
-	dropped bool
-	// retired is set, under markMu, when the session is evicted: no mark
-	// of its is registered after (marks.go).
-	retired bool
+	// state, life and stale are markMu's (marks.go): live, dropped or
+	// gone; how many times it was evicted; and whether it came back since
+	// its last command, whose undo then starts again.
+	state sessState
+	life  uint64
+	stale bool
 }
 
 // by is who the session is, for journal entries. Its label can change (a
@@ -99,9 +99,11 @@ type sessions struct {
 	now     func() time.Time
 	byID    map[string]*session
 	screens map[string]*session // by public name
-	// onDrop is told of each session evicted, by its tag, with the lock
-	// held (the UI lets go of its undo marks).
-	onDrop func(*session)
+	// onDrop is told of each session evicted (gone: it never had a
+	// socket), and onBack of each that comes back, with the lock held:
+	// the UI's undo marks follow (marks.go).
+	onDrop func(s *session, gone bool)
+	onBack func(s *session)
 	next   int // the last screen number given
 	open   int // sockets open
 	// instance tells this server's screen names from an earlier run's,
@@ -216,20 +218,9 @@ func (t *sessions) evictLocked() {
 func (t *sessions) dropLocked(s *session) {
 	delete(t.byID, s.id)
 	delete(t.screens, s.screen)
-	s.dropped = true
 	if t.onDrop != nil {
-		t.onDrop(s)
+		t.onDrop(s, s.conn == nil && s.epoch == 0)
 	}
-}
-
-// takeDropped reports whether s was evicted since it was last asked, and
-// forgets that it was.
-func (t *sessions) takeDropped(s *session) bool {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	d := s.dropped
-	s.dropped = false
-	return d
 }
 
 // attach binds c to s as its socket, with a new epoch. It refuses when
@@ -246,6 +237,9 @@ func (t *sessions) attach(s *session, c *conn) (epoch uint64, ok bool) {
 	if t.byID[s.id] == nil { // evicted while it waited for its turn
 		t.byID[s.id] = s
 		t.screens[s.screen] = s
+		if t.onBack != nil {
+			t.onBack(s)
+		}
 	}
 	s.conn = c
 	s.epoch++

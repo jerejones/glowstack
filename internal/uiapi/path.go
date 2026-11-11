@@ -7,7 +7,6 @@ package uiapi
 import (
 	"cmp"
 	"fmt"
-	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -78,7 +77,7 @@ type zoneAt struct {
 func (u *ui) pathNow(g *genData) *pathHouse {
 	h := &pathHouse{u: u, v: g.view, site: g.site, x: g.lights, practice: u.practice}
 	// The version first: everything read after it is of that version or
-	// later, and a promise checks it again when done.
+	// later; the record is read at it, and a fix carries it.
 	h.ver = u.app.HouseVersion()
 	b := u.app.Brightness()
 	h.levels, h.now = b, u.app.Stack.List()
@@ -90,15 +89,14 @@ func (u *ui) pathNow(g *genData) *pathHouse {
 	}
 	h.strips = u.strips().Strips
 	h.win = u.measured.Window(g.view.Gen)
-	if n := h.win.Newest(); n != nil {
-		use := h.win.Exact(h.now)
-		if len(use) == 0 {
-			use = claim.Window{n}
-		}
+	// The samples drawn at this version, and only those: before the first
+	// after a change there are none, and what the lights do is not known
+	// (decision 20).
+	h.use = h.win.At(h.ver)
+	if len(h.use) > 0 {
 		// Per light over the window: stopped by the power limit if no
 		// sample sent it lit and some sample shows the limit made it black.
-		h.use = use
-		h.powerDark = u.measured.PowerDark(use)
+		h.powerDark = u.measured.PowerDark(h.use)
 	}
 	return h
 }
@@ -381,19 +379,40 @@ type lookPath struct {
 	id, name, place string
 	lights          []int32
 	// rec is the record's entry for the look (claim.LookRecord): per
-	// light, whether it lit it, a look above hid it, or it sent no light.
+	// light, whether it lit it, a look above hid it, or it sent no light;
+	// ver the house version it was read at.
 	rec        claim.LookRecord
+	ver        app.HouseVersion
 	hiddenBy   []string // names of the looks above that hide it, top first
 	brightness float64
 	strength   float64 // its See-through amount (the engine's opacity)
+}
+
+// at is the looks as an answer made at the house version of h may use
+// them: one read at another version (the house changed between the two
+// readings) has its record set aside, so it is not known, for every part
+// of the answer (review 8 of WP2, M1: one decision per answer).
+func (h *pathHouse) at(paths []lookPath) []lookPath {
+	out := slices.Clone(paths)
+	for i := range out {
+		if out[i].ver != h.ver {
+			out[i].rec, out[i].hiddenBy, out[i].ver = claim.LookRecord{}, nil, h.ver
+		}
+	}
+	return out
 }
 
 // measured reports whether a sample has measured the look as it is.
 func (l lookPath) measured() bool { return l.rec.OK() }
 
 // noLight says, in words, why a look the record found dark there sent no
-// light (claim.NoLightShort).
-func (l lookPath) noLight() string { return claim.NoLightShort(l.rec, l.brightness, l.strength) }
+// light, over all of its lights (claim.NoLightShort).
+func (l lookPath) noLight() string { return l.noLightOn(l.rec.All()) }
+
+// noLightOn is noLight over a selection of its lights (a strip's).
+func (l lookPath) noLightOn(sel []int) string {
+	return claim.NoLightShort(l.rec.Contribution(sel), l.brightness, l.strength)
+}
 
 // input is the look step's input for a look on the house.
 func (l lookPath) input() pathInput {
@@ -404,7 +423,17 @@ func (l lookPath) input() pathInput {
 }
 
 // lit is the record's claim of what the look lit.
-func (h *pathHouse) lit(l lookPath) claim.Lights { return claim.Measured(l.rec, h.ver, h.reasonOf) }
+func (h *pathHouse) lit(l lookPath) claim.Lights {
+	if !l.rec.OK() {
+		// Not measured at this version: every light of it not known.
+		r := claim.NoSample
+		if h.win.Newest() != nil {
+			r = claim.Changed
+		}
+		return claim.Unknown(r, len(l.lights))
+	}
+	return claim.Measured(l.rec, h.ver, h.reasonOf)
+}
 
 // notShowing is a look's amber line: set when none of its lights is known
 // to show. A look not measured yet has none.
@@ -577,7 +606,7 @@ func (h *pathHouse) steps(r pathResult, walked []int32, lit claim.Lights, lookSt
 		} else {
 			d.Title = "Dimmers: " + h.zoneList(r) + " " + isAre(len(r.zonesDark)) + " at 0%"
 		}
-		d.Fix = h.raiseFix(raiseLights, lookID, lookName)
+		d.Fix = h.raiseFix(raiseLights, lookID)
 	}
 	out = append(out, d)
 	// Power: what the record says the limit did to these lights (review 5
@@ -737,112 +766,30 @@ func topCause(r pathResult, step string) (int, string) {
 	return best, cause
 }
 
-// raiseFix is the dimmer step's fix: dimmer.raise for the look, with what
-// it lights. What it lights is simulated (promise.go): the window's frames
-// sent again through the whole output path with the levels the command
-// leaves, the power limit worked out afresh (review 5 of WP2, M1). A look
-// lights a light the raise affects when, in some of those frames, taking
-// it off changes what the light is sent and what it is sent is lit; a
-// look that stays hidden, black or limited to 0 is named as staying dark,
-// never as lit (review 1 of WP2, S1), and one on lights that are not known
-// as not known. Without a look (a strip with none on it) it says what to
+// raiseFix is the dimmer step's fix: dimmer.raise for the look, in words
+// that say exactly what it sets ("Raise Porch to 40%") and which other
+// looks are on the dimmers it raises ("Also on Porch: Hearth glow."), as
+// a fact about where they are, never a claim that they will be lit
+// (decision 20). After the fix the light path reads what is lit from the
+// record, and names the next step that blocks. The fix carries the
+// house's version, and the command refuses if the house has moved since
+// (decision 19). Without a look (a strip with none on it) it says what to
 // do instead.
-func (h *pathHouse) raiseFix(lights []int32, lookID, lookName string) *WhyFix {
+func (h *pathHouse) raiseFix(lights []int32, lookID string) *WhyFix {
 	if lookID == "" {
 		return &WhyFix{Text: "Raise the dimmer that is at 0%.", AlsoLooks: []LookRef{}}
 	}
 	rs := h.u.raiseFor(liveView{h.u.app}, lights, lookID)
-	f := &WhyFix{Command: "dimmer.raise", Look: lookID, AlsoLooks: []LookRef{}}
-	var parts []string
-	raised := map[string]bool{}
+	f := &WhyFix{Command: "dimmer.raise", Look: lookID, Version: h.ver.String()}
+	f.Text, f.Also, f.AlsoLooks = h.u.raiseWords(rs)
+	f.Text = "Raise " + f.Text
+	// What the press sets, exactly, each dimmer from its level now (WP4's
+	// raises): the phone sends these as dimmer.set, so what changes is what
+	// was shown. A fact about the dimmers, not a claim about light (decision 20).
 	for _, ch := range rs.changes {
-		parts = append(parts, h.u.dimmerName(ch.Zone))
-		raised[ch.Zone] = true
 		f.Raises = append(f.Raises, RaisedDimmer{Zone: ch.Zone, Name: h.u.dimmerName(ch.Zone), From: liveView{h.u.app}.Level(ch.Zone), To: ch.Level})
 	}
-	if len(rs.changes) == 1 {
-		f.Text = "Turn " + parts[0] + " up to " + percentText(rs.changes[0].Level)
-	} else {
-		f.Text = "Turn " + joinAnd(parts) + " up"
-	}
-	// darkAfter: a light still under a dimmer at 0% after the raise.
-	darkAfter := func(p int32) bool {
-		if h.master == 0 && !raised[""] {
-			return true
-		}
-		for _, z := range h.zones {
-			if _, in := slices.BinarySearch(z.lights, p); in && !raised[z.id] {
-				return true
-			}
-		}
-		return false
-	}
-	darkNow := h.dimmedOff
-	// The promise (review 6 of WP2, M1): worked out for the house at the
-	// version this reading began at, from its stack and dimmers then, with
-	// the command's changes, on copies made for that version and the
-	// samples that drew that very stack (claim.Simulated). If the house
-	// moves while it is worked out, nothing is promised. The fix carries
-	// the version, and the command refuses if the house has moved since.
-	master, zones := h.levels.Master, maps.Clone(h.levels.Zones)
-	for _, ch := range rs.changes {
-		if ch.Zone == "" {
-			master = ch.Level
-		} else {
-			zones[ch.Zone] = ch.Level
-		}
-	}
-	type named struct {
-		id, name string
-		layer    *stack.Layer
-		pix      []int32
-	}
-	var looks []named
-	for i, id := range append([]string{lookID}, ids(rs.also)...) {
-		n := named{id: id, name: lookName}
-		if i > 0 {
-			l := rs.also[i-1]
-			n.name, n.layer = h.u.app.LookName(l), &l
-		}
-		if sl, ok := h.u.app.Stack.Get(id); ok {
-			if pix, err := h.v.Engine.Pixels(&sl); err == nil {
-				// The lights the raise affects: a dimmer keeps them dark
-				// now, and none will after.
-				n.pix = slices.DeleteFunc(slices.Clone(pix), func(p int32) bool { return !darkNow(p) || darkAfter(p) })
-			}
-		}
-		looks = append(looks, n)
-	}
-	promise := claim.Simulated(h.u.app.NewSim(h.ver), h.win, h.now, master, zones)
-	if h.u.app.HouseVersion() != h.ver {
-		promise = claim.NoPromise(claim.Changed)
-	}
-	for _, n := range looks {
-		promise.Look(n.id, n.name, n.pix, h.reasonOf)
-	}
-	if h.u.app.HouseVersion() != h.ver {
-		promise = claim.NoPromise(claim.Changed)
-		for _, n := range looks {
-			promise.Look(n.id, n.name, n.pix, h.reasonOf)
-		}
-	}
-	for _, n := range looks[1:] {
-		if slices.Contains(promise.IDs("lit"), n.id) {
-			f.AlsoLooks = append(f.AlsoLooks, LookRef{ID: n.id, Name: n.name, Place: h.u.app.PlaceName(*n.layer)})
-		}
-	}
-	f.Version = h.ver.String()
-	f.promise = promise
-	f.Also = promise.Text(parts, lookName)
 	return f
-}
-
-func ids(ls []stack.Layer) []string {
-	out := make([]string, len(ls))
-	for i, l := range ls {
-		out[i] = l.ID
-	}
-	return out
 }
 
 // power is the record's claim on what the power limit did to lights

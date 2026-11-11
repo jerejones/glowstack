@@ -63,8 +63,9 @@ func (u *ui) whyLookIn(g *genData, h House, paths []lookPath, id string) (Why, b
 	if i < 0 {
 		return Why{}, false
 	}
-	hl, lp := h.Looks[i], paths[i]
 	path := u.pathNow(g)
+	paths = path.at(paths)
+	hl, lp := h.Looks[i], paths[i]
 	path.looks = paths
 	res := path.walk(lp.input(), false)
 	step := WhyStep{Step: stepLook, Status: "fine", Title: "The look", Lights: res.stopped[stepLook]}
@@ -80,7 +81,7 @@ func (u *ui) whyLookIn(g *genData, h House, paths []lookPath, id string) (Why, b
 	case cause == "no_light":
 		step.Status, step.Cause = "blocking", cause
 		step.Title = "The look: " + hl.Name + " " + lp.noLight()
-		step.Text += " " + claim.NoLight(lp.rec)
+		step.Text += " " + claim.NoLight(lp.rec.Contribution(lp.rec.All()))
 		step.Fix = &WhyFix{Text: noLightFix(lp), AlsoLooks: []LookRef{}}
 	default:
 		step.Status, step.Cause = "blocking", "covered"
@@ -120,11 +121,13 @@ func (u *ui) whyStripIn(g *genData, h House, paths []lookPath, si int) (Why, boo
 		in.lights = append(in.lights, p)
 	}
 	in.at = make([]uint8, len(in.lights))
-	// Each light is read from the measurement (claim/record.go): it is lit when
-	// some sample of the window drew it lit with the stack as it is now;
+	// Each light is read from the record (claim/record.go): it is lit when
+	// some sample of the house at this version drew it lit;
 	// tops counts, per look, the lights it lit (on a dark light, the
 	// topmost look on it that nothing hid).
-	rec := u.measured.Window(g.view.Gen).Strip(u.app.Stack.List(), in.lights)
+	path := u.pathNow(g)
+	paths = path.at(paths)
+	rec := u.measured.Window(g.view.Gen).Strip(path.ver, in.lights)
 	measured := rec.OK()
 	tops := map[int]int{}
 	onLook := func(i int, p int32) (int, bool) { return slices.BinarySearch(paths[i].lights, p) }
@@ -170,7 +173,6 @@ func (u *ui) whyStripIn(g *genData, h House, paths []lookPath, si int) (Why, boo
 			main = i
 		}
 	}
-	path := u.pathNow(g)
 	path.looks = paths
 	res := path.walk(in, false)
 	// The strip's lights lit, dark and not known: the record's claim.
@@ -215,9 +217,11 @@ func (u *ui) whyStripIn(g *genData, h House, paths []lookPath, si int) (Why, boo
 			}
 			break
 		}
+		// Over the look's lights on this strip, and those alone.
 		lp := paths[dark]
-		step.Title = "The look: " + lp.name + " " + lp.noLight()
-		step.Text = lp.name + " is on top of " + st.Name + ". " + claim.NoLight(lp.rec)
+		sel := lp.rec.Within(st.First, st.Last)
+		step.Title = "The look: " + lp.name + " " + lp.noLightOn(sel)
+		step.Text = lp.name + " is on top of " + st.Name + ". " + claim.NoLight(lp.rec.Contribution(sel))
 		step.Fix = &WhyFix{Text: noLightFix(lp), AlsoLooks: []LookRef{}}
 	}
 	out := Why{Gen: g.view.Gen, Kind: "strip", ID: st.ID, Name: st.Name, Lights: len(in.lights), Lit: lit.Lit()}

@@ -147,6 +147,9 @@ type App struct {
 	obsMu     sync.RWMutex
 	observers []func(clock.Frame, *render.Buffer)
 	onReload  []func()
+	// placesWatch is told of each change of the places overlay with the
+	// data lock held (WatchPlaces).
+	placesWatch atomic.Pointer[func(PlacesChange)]
 }
 
 // New loads the config and data folders, solves the layout and mappings,
@@ -163,6 +166,7 @@ func New(opts Options) (*App, error) {
 	if a.Layout, err = layout.Build(a.Config); err != nil {
 		return nil, err
 	}
+	checkPlaces(a.Config, a.Layout, a.Log.Warn)
 	if a.Mappings, err = layout.SolveMappings(a.Layout, a.Config); err != nil {
 		return nil, err
 	}
@@ -273,8 +277,6 @@ type Observed struct {
 	// Seq.
 	Sampled bool
 	Seq     uint64
-	// Frame is the frame itself (its time).
-	Frame clock.Frame
 	// Version is the house version the frame was drawn at: its config,
 	// stack and dimmers.
 	Version HouseVersion
@@ -332,7 +334,7 @@ func (a *App) RenderFrame(f clock.Frame) error {
 	a.layers = outputPath(f, eng, a.active, a.layers, comp, buf, stage, frames, func() {
 		comp.DrawCovered = false
 		a.observed = Observed{View: View{Config: cfg, Layout: lay, Mappings: mappings, Palettes: palettes, Engine: eng, Gen: gen},
-			Compositor: comp, Active: a.active, Sampled: sampled, Seq: f.Seq, Frame: f, Version: ver}
+			Compositor: comp, Active: a.active, Sampled: sampled, Seq: f.Seq, Version: ver}
 		a.obsMu.RLock()
 		for _, fn := range a.observers {
 			fn(f, buf)

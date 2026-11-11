@@ -6,7 +6,10 @@ package uiapi
 
 import (
 	"fmt"
+	"math"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/stack"
@@ -14,7 +17,9 @@ import (
 
 // dimmer.raise (plan 3.2; plan review 2, B3): one press that raises only
 // the dimmers at 0% that keep a look dark, each to its last level above
-// zero (app.LastLit), else 100%, and says what else that lights. Its first
+// zero (app.LastLit), else 100%, and says what it set and which other looks
+// are on the dimmers it raised (decision 20: where they are, never that
+// they will be lit). Its first
 // form is for a look on the house; its second for this screen's try-on,
 // which a try-on ignores the dimmers to show (decision O2), so it can be
 // raised before Put on. Raising a whole-house dimmer at 0% the same way is
@@ -25,9 +30,9 @@ import (
 type raise struct {
 	// changes are the dimmers to raise, with their levels now (from).
 	changes []app.DimmerChange
-	// also are the other looks on the house it affects: looks with a light
-	// that is dark now only because of a dimmer raised. (Whether one shows
-	// there, a Dark look or a covered one, is not said here.)
+	// also are the other looks on the dimmers it raises: a look with a
+	// light under one of them (decision 20: where they are; whether one
+	// shows is not said here).
 	also []stack.Layer
 }
 
@@ -79,9 +84,11 @@ func (u *ui) raiseFor(hv houseView, lights []int32, skip ...string) raise {
 		zoneLights[z.ID] = in
 	}
 	var r raise
+	// Each to its last level above 0, else full, offered on the grid its
+	// words name exactly (offerLevel).
 	to := func(zone string) float64 {
 		if v, ok := hv.LastLit(zone); ok {
-			return v
+			return offerLevel(v)
 		}
 		return 1
 	}
@@ -105,22 +112,16 @@ func (u *ui) raiseFor(hv houseView, lights []int32, skip ...string) raise {
 	if len(r.changes) == 0 {
 		return r
 	}
-	// A light is dark when the house or any zone holding it is at 0%; the
-	// raise lights it when that is so now and not after.
-	darkNow := func(p int32) bool {
+	// The other looks on the dimmers it raises, by where they are: a look
+	// with a light in a zone raised, or any look when the whole house is
+	// raised (review 8 of WP2, S1; decision 20). Nothing about whether it
+	// would show.
+	onRaised := func(p int32) bool {
 		if master == 0 {
 			return true
 		}
-		for _, in := range zoneLights {
-			if in[p] {
-				return true
-			}
-		}
-		return false
-	}
-	darkAfter := func(p int32) bool {
-		for z, in := range zoneLights {
-			if !raised[z] && in[p] {
+		for z := range raised {
+			if zoneLights[z][p] {
 				return true
 			}
 		}
@@ -134,11 +135,8 @@ func (u *ui) raiseFor(hv houseView, lights []int32, skip ...string) raise {
 		if err != nil {
 			continue
 		}
-		for _, p := range pix {
-			if darkNow(p) && !darkAfter(p) {
-				r.also = append(r.also, l)
-				break
-			}
+		if slices.ContainsFunc(pix, onRaised) {
+			r.also = append(r.also, l)
 		}
 	}
 	return r
@@ -196,7 +194,6 @@ func dimmerRaise(x *run, a any) (CommandReply, *ErrorDetail) {
 		return CommandReply{}, &ErrorDetail{Code: "nothing_to_raise", Text: "No dimmer at 0% is keeping " + what + " dark."}
 	}
 	out := CommandReply{Raised: []RaisedDimmer{}, Also: []LookRef{}}
-	var parts []string
 	for _, ch := range r.changes {
 		from, err := x.h.SetDimmer(x.by, ch.Zone, ch.Level)
 		if err != nil {
@@ -204,21 +201,117 @@ func dimmerRaise(x *run, a any) (CommandReply, *ErrorDetail) {
 		}
 		out.IDs = append(out.IDs, ch.Zone)
 		out.Raised = append(out.Raised, RaisedDimmer{Zone: ch.Zone, Name: x.u.dimmerName(ch.Zone), From: from, To: ch.Level})
-		parts = append(parts, x.u.dimmerName(ch.Zone)+" to "+percentText(ch.Level))
 		x.undo = append(x.undo, undoItem{dimmer: &dimmerItem{zone: ch.Zone, before: from, after: ch.Level}})
 	}
 	for _, l := range r.also {
 		out.Also = append(out.Also, LookRef{ID: l.ID, Name: x.u.app.LookName(l), Place: x.u.app.PlaceName(l)})
 	}
-	out.Text = fmt.Sprintf("%s raised %s", x.by.Name(), joinAnd(parts))
-	if len(r.also) > 0 {
-		var also []string
-		for _, l := range out.Also {
-			also = append(also, l.Name+" on "+l.Place)
-		}
-		// They are under the dimmers raised; whether each shows is for the
-		// light path (E3c) to say, so this says only that it is affected.
-		out.Text += ", which also affects " + joinAnd(also)
+	sets, alsoOn, _ := x.u.raiseWords(r)
+	out.Text = fmt.Sprintf("%s raised %s.", x.by.Name(), sets)
+	if alsoOn != "" {
+		// They are on the dimmers raised; whether each shows is for the
+		// light path (E3c) to say from what is then sent.
+		out.Text += " " + alsoOn
 	}
 	return out, nil
+}
+
+// raiseWords says what the raise r sets ("Porch to 40% and the whole
+// house to 100%") and, for each dimmer it raises, which other looks are on
+// it ("Also on Porch: Hearth glow and Quiet blue."; a look named once,
+// under the first dimmer it is on, with its place where that is not the
+// dimmer's), with those looks: a fact about where they are, never a claim
+// that they will be lit (decision 20).
+func (u *ui) raiseWords(r raise) (sets, alsoOn string, refs []LookRef) {
+	refs = []LookRef{}
+	g := u.gens.get(u.app)
+	eng := u.app.Current().Engine
+	pix := make([][]int32, len(r.also))
+	for i := range r.also {
+		pix[i], _ = eng.Pixels(&r.also[i])
+	}
+	var parts, says []string
+	listed := map[string]bool{}
+	for _, ch := range r.changes {
+		parts = append(parts, u.dimmerName(ch.Zone)+" to "+levelWords(ch.Level))
+		var on []string
+		for i, l := range r.also {
+			if ch.Zone != "" && !overlap(pix[i], g.lights.zoneLights[ch.Zone]) {
+				continue
+			}
+			if listed[l.ID] {
+				continue // named under the first dimmer it is on
+			}
+			listed[l.ID] = true
+			name, place := u.app.LookName(l), u.app.PlaceName(l)
+			refs = append(refs, LookRef{ID: l.ID, Name: name, Place: place})
+			if place != u.dimmerName(ch.Zone) {
+				name += " on " + place
+			}
+			on = append(on, name)
+		}
+		if len(on) > 0 {
+			says = append(says, "Also on "+u.dimmerName(ch.Zone)+": "+joinAnd(on)+".")
+		}
+	}
+	return joinAnd(parts), strings.Join(says, " "), refs
+}
+
+// A level in words, and the levels a raise offers (review 9 of WP2, M2).
+// Words name a level to a tenth of a percent: a whole percent reads "40%",
+// another "39.6%". A positive level that would read 0.0% reads "under
+// 0.1%", and a level under full that would read 100.0% reads "over
+// 99.9%": a level above 0 never reads 0%, and one below full never reads
+// 100%. On the grid of tenths every level reads differently, and its words
+// read back as it (levelOf). A raise offers only levels on that grid
+// (offerLevel), so what it says is what it sets. levelWords is the one
+// formatter of a level: every sentence, reply and fix uses it
+// (percentText).
+
+// levelWords is level v in words.
+func levelWords(v float64) string {
+	t := math.Round(v * 1000) // tenths of a percent
+	switch {
+	case v <= 0:
+		return "0%"
+	case v >= 1:
+		return "100%"
+	case t <= 0:
+		return "under 0.1%"
+	case t >= 1000:
+		return "over 99.9%"
+	case int(t)%10 == 0:
+		return strconv.Itoa(int(t)/10) + "%"
+	}
+	return strconv.Itoa(int(t)/10) + "." + strconv.Itoa(int(t)%10) + "%"
+}
+
+// levelOf is the level words name, and false for words that name none
+// exactly ("under 0.1%", "over 99.9%").
+func levelOf(words string) (float64, bool) {
+	n, ok := strings.CutSuffix(words, "%")
+	if !ok {
+		return 0, false
+	}
+	f, err := strconv.ParseFloat(n, 64)
+	if err != nil {
+		return 0, false
+	}
+	return math.Round(f*10) / 1000, true
+}
+
+// offerLevel is the level a raise sets for a dimmer last at v: v on the
+// grid of tenths of a percent, never 0 for a positive v, never full for one
+// below full.
+func offerLevel(v float64) float64 {
+	t := math.Round(v * 1000)
+	switch {
+	case v >= 1:
+		return 1
+	case v > 0 && t < 1:
+		t = 1
+	case v < 1 && t > 999:
+		t = 999
+	}
+	return t / 1000
 }

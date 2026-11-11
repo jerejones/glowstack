@@ -54,11 +54,6 @@ type Engine struct {
 	placeMu sync.Mutex
 	places  map[string]*place
 
-	// Keep keeps the layers of looks a Resolve did not have, for one that
-	// resolves stacks with and without some look in turn (Sim.Sent): they
-	// are not built again each time. The frame loop's engine drops them.
-	Keep bool
-
 	// OnError is told about layers that fail to resolve at render time
 	// (which validation should have prevented). They're skipped.
 	OnError func(id string, err error)
@@ -168,7 +163,7 @@ func (e *Engine) Resolve(active []stack.Active, dst []*render.Layer) []*render.L
 		dst = append(dst, c.layer)
 	}
 	for id := range e.cache {
-		if !e.seen[id] && !e.Keep {
+		if !e.seen[id] {
 			delete(e.cache, id)
 		}
 	}
@@ -348,6 +343,9 @@ func (e *Engine) build(l *stack.Layer, prev *cached, full bool) (*render.Layer, 
 	L := &render.Layer{
 		ID: l.ID, Def: def, Params: values, Common: common, Seed: l.Seed,
 		Created: clock.Seconds(l.Created), Pitch: env.Pitch,
+		// Calibration's own light is outside the dimmers (decision E6.1):
+		// only a calibration session's layers of an internal effect.
+		Ungated: l.Owner == stack.OwnerCalibration && def.Internal,
 	}
 	// Extra mappings and areas (shows): check them always, solve them
 	// when building geometry.

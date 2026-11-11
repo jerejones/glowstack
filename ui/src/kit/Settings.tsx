@@ -319,13 +319,17 @@ function useReturnFocus(open: boolean) {
 
 /** `demo` (/kit only) draws pointer-over and pressed on the one-more button, and focus on the number. */
 export function Stepper({ label, value, min = 1, max = Infinity, words, minReason, maxReason, onChange, demo, ...gate }: Gated & { label: string; value: number; min?: number; max?: number; words: (n: number) => string; minReason?: string; maxReason?: string; onChange?: (n: number) => void; demo?: Demo | undefined }) {
-  const { isDisabled, reason, why, report, take, guard } = useGated(gate);
+  const { isDisabled, reason, why, report, guard } = useGated(gate);
   const [typing, setTyping] = useState(false);
   const trigger = useReturnFocus(typing);
-  const less = usePressRepeat((r) => r(onChange)(Math.max(min, value - 1)), isDisabled || value <= min, take);
-  const more = usePressRepeat((r) => r(onChange)(Math.min(max, value + 1)), isDisabled || value >= max, take);
   const atMin = value <= min;
   const atMax = value >= max;
+  // Each bound is a control of its own to the guard (F6 review 7, M13): inert at its limit as when the
+  // stepper is, so a press begun on a minus at its least never steps, whatever the value becomes before it ends.
+  const lessGate = useGated({ disabled: why ?? (atMin ? (minReason ?? 'At the least') : null) });
+  const moreGate = useGated({ disabled: why ?? (atMax ? (maxReason ?? 'At the most') : null) });
+  const less = usePressRepeat((r) => r(onChange)(Math.max(min, value - 1)), lessGate.inert, lessGate.take);
+  const more = usePressRepeat((r) => r(onChange)(Math.min(max, value + 1)), moreGate.inert, moreGate.take);
   const line = reason ?? (atMin ? (minReason ?? null) : atMax ? (maxReason ?? null) : null);
   if (typing)
     return (
@@ -353,15 +357,19 @@ export function Stepper({ label, value, min = 1, max = Infinity, words, minReaso
     <Reasoned reason={line} disabled={isDisabled} block guard={guard}>
       {(describedBy) => (
         <div className={cx(styles.stepper, isDisabled && styles.off)} role="group" aria-label={label} {...defined({ 'aria-describedby': describedBy })}>
-          <AriaButton className={cx(styles.step)} aria-label={`One less: ${words(value - 1)}`} isDisabled={isDisabled || atMin} {...defined({ 'aria-describedby': atMin || isDisabled ? describedBy : undefined })} {...less}>
-            <Icon name="minus" />
-          </AriaButton>
+          <Guarded guard={lessGate.guard}>
+            <AriaButton className={cx(styles.step)} aria-label={`One less: ${words(value - 1)}`} isDisabled={isDisabled || atMin} {...defined({ 'aria-describedby': atMin || isDisabled ? describedBy : undefined })} {...less}>
+              <Icon name="minus" />
+            </AriaButton>
+          </Guarded>
           <AriaButton ref={trigger} className={cx(styles.stepValue)} aria-label={`${words(value)}. Type a number`} data-opens="editor" isDisabled={isDisabled} {...defined({ 'aria-describedby': isDisabled ? describedBy : undefined })} {...demoAttrs(demo === 'focus' ? demo : undefined)} onPress={() => setTyping(true)}>
             {words(value)}
           </AriaButton>
-          <AriaButton className={cx(styles.step)} aria-label={`One more: ${words(value + 1)}`} isDisabled={isDisabled || atMax} {...defined({ 'aria-describedby': atMax || isDisabled ? describedBy : undefined })} {...demoAttrs(demo !== 'focus' ? demo : undefined)} {...more}>
-            <Icon name="plus" />
-          </AriaButton>
+          <Guarded guard={moreGate.guard}>
+            <AriaButton className={cx(styles.step)} aria-label={`One more: ${words(value + 1)}`} isDisabled={isDisabled || atMax} {...defined({ 'aria-describedby': atMax || isDisabled ? describedBy : undefined })} {...demoAttrs(demo !== 'focus' ? demo : undefined)} {...more}>
+              <Icon name="plus" />
+            </AriaButton>
+          </Guarded>
         </div>
       )}
     </Reasoned>

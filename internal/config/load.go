@@ -73,6 +73,16 @@ type Config struct {
 	Ends         []EndOverride
 	Gaps         []GapOverride
 	MeasuredDead []Dead
+	// Places is places.yaml from the data dir: names, order and groups
+	// kept by the app (slice E7). Load does not check it against the
+	// areas; a reader skips an id that no longer names a place.
+	Places Places
+	// PlacesRead is places.yaml's bytes as Load read them (nil: there was
+	// no file), so a write can tell that the file changed on disk since.
+	// PlacesErr is why it does not load: the overlay is then empty, the
+	// file is never written over, and the config loads all the same.
+	PlacesRead []byte
+	PlacesErr  error
 	// Warnings are problems that don't stop the config loading, e.g.
 	// anchors measured when a run had a different length. The layout
 	// solver passes them on in Layout.Warnings.
@@ -142,6 +152,7 @@ func LoadOver(dir, dataDir string, over map[string][]byte) (*Config, error) {
 	c.Shows = presets.Shows
 	c.Anchors = anchors.Anchors
 	c.Ends, c.Gaps, c.MeasuredDead = anchors.Ends, anchors.Gaps, anchors.Dead
+	c.loadPlaces()
 	if err := c.resolve(); err != nil {
 		return nil, err
 	}

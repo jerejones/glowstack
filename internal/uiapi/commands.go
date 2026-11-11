@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 
 	"github.com/jerejones/glowstack/internal/app"
+	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/journal"
 )
 
@@ -54,9 +55,18 @@ type command struct {
 	// screen is set for commands that need a session: undo, and the ones
 	// about this screen's own try-on.
 	screen bool
+	// data is set for commands that may write the places overlay
+	// (place.*, controller.mark_off, and undo, which may take one back).
+	data bool
 	// library is set for the library's commands, which write a file and
 	// reload, so they run outside the house transaction (library.go).
 	library bool
+	// direct, set instead of run, is a command on the calibration session
+	// (calibration.go): it writes anchors.yaml and reloads itself, so it
+	// runs outside the house transaction as a library command does, and
+	// checks the deadline itself (x.guard) just before it changes anything
+	// and at its write.
+	direct func(x *run, args any) (CommandReply, *ErrorDetail)
 }
 
 // commandTable is every command by name; set in init, since the commands
@@ -65,26 +75,34 @@ var commandTable map[string]command
 
 func init() {
 	commandTable = map[string]command{
-		"look.change":     {args: func() any { return &LookChange{} }, run: lookChange},
-		"look.take_off":   {args: func() any { return &LookTakeOff{} }, run: lookTakeOff},
-		"quick_light":     {args: func() any { return &QuickLight{} }, run: quickLight},
-		"dimmer.set":      {args: func() any { return &DimmerSet{} }, run: dimmerSet},
-		"dimmer.raise":    {args: func() any { return &DimmerRaise{} }, run: dimmerRaise},
-		"undo":            {args: func() any { return &Undo{} }, run: undoRun, screen: true},
-		"conflict.settle": {args: func() any { return &ConflictSettle{} }, run: conflictSettle, screen: true},
-		"tryon.start":     {args: func() any { return &TryOnLookSet{} }, run: tryOnStart, screen: true},
-		"tryon.add":       {args: func() any { return &TryOnLookSet{} }, run: tryOnAdd, screen: true},
-		"tryon.change":    {args: func() any { return &TryOnChange{} }, run: tryOnChange, screen: true},
-		"tryon.drop":      {args: func() any { return &TryOnItem{} }, run: tryOnDrop, screen: true},
-		"tryon.clear":     {args: func() any { return &struct{}{} }, run: tryOnClear, screen: true},
-		"tryon.put_on":    {args: func() any { return &TryOnPutOn{} }, run: tryOnPutOn, screen: true},
-		"looks.save":      {args: func() any { return &LooksSave{} }, run: looksSave, library: true},
-		"looks.rename":    {args: func() any { return &LooksRename{} }, run: looksRename, library: true},
-		"looks.duplicate": {args: func() any { return &LooksDuplicate{} }, run: looksDuplicate, library: true},
-		"looks.delete":    {args: func() any { return &LookID{} }, run: looksDelete, library: true},
-		"looks.favorite":  {args: func() any { return &LooksFavorite{} }, run: looksFavorite, library: true},
-		"looks.restore":   {args: func() any { return &LookID{} }, run: looksRestore, library: true},
-		"looks.describe":  {args: func() any { return &LooksDescribe{} }, run: lookDescribe},
+		"look.change":         {args: func() any { return &LookChange{} }, run: lookChange},
+		"look.take_off":       {args: func() any { return &LookTakeOff{} }, run: lookTakeOff},
+		"quick_light":         {args: func() any { return &QuickLight{} }, run: quickLight},
+		"dimmer.set":          {args: func() any { return &DimmerSet{} }, run: dimmerSet},
+		"dimmer.raise":        {args: func() any { return &DimmerRaise{} }, run: dimmerRaise},
+		"undo":                {args: func() any { return &Undo{} }, run: undoRun, screen: true, data: true},
+		"conflict.settle":     {args: func() any { return &ConflictSettle{} }, run: conflictSettle, screen: true},
+		"looks.describe":      {args: func() any { return &LooksDescribe{} }, run: lookDescribe},
+		"tryon.start":         {args: func() any { return &TryOnLookSet{} }, run: tryOnStart, screen: true},
+		"tryon.add":           {args: func() any { return &TryOnLookSet{} }, run: tryOnAdd, screen: true},
+		"tryon.change":        {args: func() any { return &TryOnChange{} }, run: tryOnChange, screen: true},
+		"tryon.drop":          {args: func() any { return &TryOnItem{} }, run: tryOnDrop, screen: true},
+		"tryon.clear":         {args: func() any { return &struct{}{} }, run: tryOnClear, screen: true},
+		"tryon.put_on":        {args: func() any { return &TryOnPutOn{} }, run: tryOnPutOn, screen: true},
+		"looks.save":          {args: func() any { return &LooksSave{} }, run: looksSave, library: true},
+		"looks.rename":        {args: func() any { return &LooksRename{} }, run: looksRename, library: true},
+		"looks.duplicate":     {args: func() any { return &LooksDuplicate{} }, run: looksDuplicate, library: true},
+		"looks.delete":        {args: func() any { return &LookID{} }, run: looksDelete, library: true},
+		"looks.favorite":      {args: func() any { return &LooksFavorite{} }, run: looksFavorite, library: true},
+		"looks.restore":       {args: func() any { return &LookID{} }, run: looksRestore, library: true},
+		"place.rename":        {args: func() any { return &PlaceRename{} }, run: placeRename, data: true},
+		"place.move":          {args: func() any { return &PlaceMove{} }, run: placeMove, data: true},
+		"place.group":         {args: func() any { return &PlaceGroupSet{} }, run: placeGroup, data: true},
+		"place.ungroup":       {args: func() any { return &PlaceUngroup{} }, run: placeUngroup, data: true},
+		"controller.mark_off": {args: func() any { return &ControllerMarkOff{} }, run: controllerMarkOff, data: true},
+	}
+	for name, cmd := range calCommands() {
+		commandTable[name] = cmd
 	}
 }
 
@@ -118,6 +136,16 @@ type run struct {
 	// file back, which runs if the commit is then refused, so a command
 	// refused late saves nothing.
 	write func() (undo func(), err error)
+	// places, when set, is the places overlay this command leaves (E7,
+	// and E5's marks, which it holds), with its sentence and the ids it
+	// names: written at the commit, as one file, or not at all.
+	places     *config.Places
+	placesText string
+	placesIDs  []string
+	// placesThings and placesSaid are what staging the overlay changed,
+	// for the watch (touches).
+	placesThings []string
+	placesSaid   []string
 	// then, if set, is run once the command is done, before the hub
 	// publishes: what follows from it that is not state (the try-ons'
 	// drawers started or stopped). It must not fail the command.
@@ -125,6 +153,9 @@ type run struct {
 	// told, if set, is a library change's telling of the listeners, which
 	// is run after the command is recorded, as the house's is.
 	told func()
+	// calChanged is a calibration command's own report that it changed
+	// the session (calibrate.State.Changed).
+	calChanged bool
 }
 
 // errTooLate is a guard's refusal: the deadline passed before the change.
@@ -286,13 +317,6 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		// Who it is, read once: a rename while it runs can't change it.
 		x.s, x.by, x.group, x.deadline = s, u.sessions.byOf(s), req.Group, deadline
 		x.mine = x.by
-		if u.sessions.takeDropped(s) {
-			// Evicted and back: its marks were let go, so its steps can no
-			// longer tell what changed since; they go too, and its new
-			// ones are marked again.
-			s.steps = nil
-			u.marks.revive(s)
-		}
 		if req.Group != "" {
 			x.by.Step = req.Group
 		}
@@ -302,11 +326,29 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	if hold := admitted.Load(); hold != nil {
 		(*hold)(name)
 	}
+	// The session's state, read once (marks.go): a session evicted since
+	// its admission is refused as having ended, and one that was evicted
+	// and has come back starts its undo again. The commit checks that it
+	// was not evicted in between.
+	var life uint64
+	if x.s != nil {
+		l, fresh, live := u.marks.begin(x.s)
+		if !live {
+			return nil, &errNoSession
+		}
+		if fresh {
+			x.s.steps = nil
+		}
+		life = l
+	}
 
 	// A library command, or the undo of one, writes the library and
 	// reloads: not inside the house transaction. Its own guard is checked
 	// just before each write.
 	run, library := cmd.run, cmd.library
+	if cmd.direct != nil {
+		run, library = cmd.direct, true // a calibration command
+	}
 	if name == "undo" {
 		if step := x.s.lastStep(); step != nil && step.library {
 			run, library = libraryUndo, true
@@ -321,7 +363,15 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 
 	// 2 and 3. Change the house as one, committed at the deadline or not
 	// at all. What is recorded afterwards is prepared inside, before the
-	// commit: a failure there changes nothing.
+	// commit: a failure there changes nothing. A command that may write
+	// the places overlay holds off reloads and other data writes; the
+	// overlay it leaves is written at the commit, in one replace that is
+	// the commit's last step (decision E7.2). An undo of a library step
+	// writes the library itself, under the library's own lock: it holds
+	// off nothing here.
+	if cmd.data && !library {
+		defer u.app.LockData()()
+	}
 	var out CommandReply
 	var said *ErrorDetail
 	var steps []*undoStep
@@ -364,7 +414,13 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		}()
 		if said == nil && err == nil {
 			prepare()
-			u.marks.commit(marksOff, marksOn)
+			// The write is made: a session evicted since it began keeps
+			// no step of it (its undo starts again when it comes back),
+			// and the command is still done.
+			if u.marks.commit(x.s, life, marksOff, marksOn) != nil {
+				steps = nil
+				out.Undo, out.UndoStep = nil, nil
+			}
 			if x.told != nil {
 				notify = x.told
 			}
@@ -375,7 +431,9 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 			if err := x.guard(); err != nil {
 				return err
 			}
-			u.marks.commit(marksOff, marksOn)
+			if err := u.marks.commit(x.s, life, marksOff, marksOn); err != nil {
+				return err
+			}
 			committed = true
 			return nil
 		}
@@ -390,6 +448,9 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 			out, said = run(x, args)
 			if said != nil {
 				return errRefused
+			}
+			if x.places != nil {
+				h.SetPlaces(*x.places, x.guard, x.by, x.placesText, x.placesIDs, x.placesThings, joinAnd(x.placesSaid))
 			}
 			if hold := committing.Load(); hold != nil {
 				(*hold)(name)
@@ -406,23 +467,39 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 				unwrite = back
 			}
 			prepare()
+			if x.write != nil {
+				// Last in the transaction: a file outside the house (a
+				// description); put back if the commit is then refused.
+				back, err := x.write()
+				if err != nil {
+					said = &ErrorDetail{Code: "not_saved", Text: "That couldn't be saved (" + err.Error() + "), so nothing changed."}
+					return errRefused
+				}
+				unwrite = back
+			}
 			return nil
 		})
+		if err != nil && unwrite != nil {
+			unwrite() // refused at the commit: the file is put back
+		}
 		switch {
 		case err != nil && committed: // the stack refused after the guard: never so far
-			u.marks.commit(marksOn, marksOff)
+			_ = u.marks.commit(x.s, life, marksOn, marksOff)
 		case err == nil && !committed: // nothing in the house changed: no guard
-			u.marks.commit(marksOff, marksOn)
+			if u.marks.commit(x.s, life, marksOff, marksOn) != nil {
+				return nil, &errNoSession
+			}
 		}
-	}
-	if err != nil && unwrite != nil {
-		unwrite() // refused at the commit: the file is put back
 	}
 	switch {
 	case said != nil:
 		return nil, said
 	case errors.Is(err, errTooLate):
 		return nil, &errLateAtChange
+	case isPlacesErr(err):
+		return nil, notSaved(err)
+	case errors.Is(err, errSessionEnded):
+		return nil, &errNoSession
 	case errors.Is(err, errFailed):
 		return nil, &ErrorDetail{Code: "failed", Text: "Something went wrong in Glowstack, so that wasn't done and nothing changed."}
 	case err != nil:
@@ -439,12 +516,19 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		}
 		x.s.steps = steps
 	}
+	if x.h != nil && x.h.PlacesNote() != "" { // x.h is nil for a library or calibration command
+		// Committed all the same: the reply says what is not yet safe.
+		out.Text += ". It was saved, but " + x.h.PlacesNote() + ", so it may not survive a power cut"
+	}
 	v0 := u.hub.version() // the version before the change is published
 	out.V = v0
 	kept, _ := json.Marshal(out)
 	// A library command changed the library; a try-on command, only what is
 	// this screen's own (its mine topic, published with the rest).
 	changed := library && x.told != nil // a library command that wrote
+	if cmd.direct != nil {
+		changed = x.calChanged // a calibration command says itself
+	}
 	if x.h != nil {
 		changed = x.h.Changed()
 	}
@@ -491,8 +575,9 @@ var errUnconfirmed = ErrorDetail{Code: "unconfirmed", Text: "That was done, but 
 func (u *ui) finalize(rec commandRecord) (commandRecord, bool) {
 	ok := u.afterCommit("published", func() {
 		u.hub.mark(allTopics...) // whatever the listeners managed to mark
-		u.hub.update()
-		v := u.hub.version()
+		// The v of the update that published it: one a screen not
+		// watching health might never be sent is never awaited (E5.1).
+		v := u.hub.update()
 		if rec.changed && v <= rec.before {
 			panic("the change was not published")
 		}
@@ -552,6 +637,29 @@ var arrivedAt atomic.Pointer[func(ms int64)]
 // after the gate let it through, and inside its transaction just before
 // the commit: a test holds a command there, as a slow server would.
 var admitted, committing atomic.Pointer[func(command string)]
+
+// isPlacesErr reports whether a change was refused at the overlay's write.
+func isPlacesErr(err error) bool {
+	return errors.Is(err, app.ErrPlacesChanged) || errors.Is(err, app.ErrPlacesUnreadable) ||
+		errors.Is(err, app.ErrPlacesShadow) || errors.Is(err, app.ErrPlacesWrite)
+}
+
+// notSaved is the refusal for an overlay write that was not made.
+func notSaved(err error) *ErrorDetail {
+	if errors.Is(err, errTooLate) {
+		return &errLateAtChange
+	}
+	e := &ErrorDetail{Code: "not_saved", Text: "That couldn't be saved (" + err.Error() + "), so nothing changed."}
+	switch {
+	case errors.Is(err, app.ErrPlacesChanged):
+		e.Code, e.Fix = "places_changed", "Reload the config to read places.yaml again, then try again."
+	case errors.Is(err, app.ErrPlacesUnreadable):
+		e.Code, e.Fix = "places_unreadable", "Fix places.yaml in the data folder, then reload the config."
+	case errors.Is(err, app.ErrPlacesShadow):
+		e.Code = "id_taken"
+	}
+	return e
+}
 
 // decodeStrict decodes fields into v, refusing a field v has none for.
 func decodeStrict(fields map[string]json.RawMessage, v any) error {

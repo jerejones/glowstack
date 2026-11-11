@@ -3,37 +3,32 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // Package claim is what the UI API knows about the lights, and the only
-// way it says anything about them (reviews 5 and 6 of WP2; decision E3c.4
-// in docs/architecture.md).
+// way it says anything about them (reviews 5 to 7 of WP2; decisions E3c.4
+// in docs/architecture.md and 20 in the build's decisions).
 //
 // It holds the record: what the sampler copied of a sampled frame (Snap)
 // with the output stage's capture of that very frame, measured light by
 // light (Sample, Window, LookRecord, StripRecord; record.go). Only this
-// package makes those, from the frame loop's own observation of a frame;
-// their fields are unexported, and a zero or forged one holds nothing and
-// reads as not measured.
+// package makes those, and only from a frame the output stage processed:
+// a snapshot enters the record only with its frame's capture. Their fields
+// are unexported, and a zero or forged one holds nothing and reads as not
+// measured.
 //
-// Every claim about light is made from evidence, by one of three
-// constructors, each of which takes the evidence itself and works out
-// the facts from it:
-//
-//   - Measured takes a record's entry for some lights (a look's or a
-//     strip's) and reads from it which lights were sent lit;
-//     MeasuredPower reads the power limit's scales and what it made
-//     black;
-//   - Simulated takes a simulation (app.Sim, copies of the output path
-//     for the house at one version) and the record's samples of that
-//     stack, runs it with what a command sets, and reads the promise
-//     from what it would send;
-//   - Unknown, UnknownPower and NoPromise take a reason.
+// A claim about light is measured or unknown, nothing else. Measured and
+// MeasuredPower take the record's entry for some lights, at the house
+// version the answer is for, and work the facts out from the samples drawn
+// at that version; with none, the answer is not known, never a value
+// carried from before. Unknown and UnknownPower take a reason. Nothing
+// here predicts what a change will light: a fix says what it sets
+// (decision 20).
 //
 // The sentences, levels and fields about light (a look "shows", the house
 // step, lit and unknown counts, dark strips, the power step, what a look
-// does that sends no light, what covers it, its showing, the promise) are
-// made here from those values. Without evidence a claim is not known,
-// never a negative. TestAClaimNeedsItsEvidence checks that a claim cannot
-// be built without its evidence; TestEveryLightSentenceIsAClaim (package
-// uiapi) is a supplementary lint that no other string says such things.
+// does that sends no light, what covers it, its showing) are made here
+// from those values. TestAClaimNeedsItsEvidence and
+// TestAClaimCannotBeForged check that a claim cannot be built without its
+// evidence; TestEveryLightSentenceIsAClaim (package uiapi) is a
+// supplementary lint that no other string says such things.
 package claim
 
 import (
@@ -57,11 +52,7 @@ const (
 	NotSent
 	// StripNotWorking: the strip is recorded as not working.
 	StripNotWorking
-	// History: an effect on the light keeps state from frame to frame, so
-	// a copy started afresh does not send what the frame loop would.
-	History
-	// Changed: the house changed since it was last measured, or while a
-	// promise was being worked out.
+	// Changed: the house changed since it was last measured.
 	Changed
 )
 
@@ -74,8 +65,6 @@ func (r Reason) Text() string {
 		return "Glowstack isn't sending to the controller."
 	case StripNotWorking:
 		return "the strip isn't working (above)."
-	case History:
-		return "what its effect draws next depends on what it drew before."
 	case Changed:
 		return "the house has changed since it was last measured."
 	default:
@@ -87,15 +76,15 @@ func (r Reason) Text() string {
 // look lit) or a StripRecord (the lights lit, whichever look). Only this
 // package makes one.
 type Entry interface {
-	entry() (lights []int32, litBy func(k int) bool, use Window, ok bool)
+	entry() (lights []int32, litBy func(k int) bool, use Window, ok, changed bool)
 }
 
-func (r LookRecord) entry() ([]int32, func(int) bool, Window, bool) {
-	return r.lights, func(k int) bool { return r.at[k] == AtLit }, r.use, r.ok
+func (r LookRecord) entry() ([]int32, func(int) bool, Window, bool, bool) {
+	return r.lights, func(k int) bool { return r.at[k] == AtLit }, r.use, r.ok, r.stale
 }
 
-func (r StripRecord) entry() ([]int32, func(int) bool, Window, bool) {
-	return r.lights, func(int) bool { return true }, r.use, r.OK()
+func (r StripRecord) entry() ([]int32, func(int) bool, Window, bool, bool) {
+	return r.lights, func(int) bool { return true }, r.use, r.OK(), r.stale
 }
 
 // Lights is a claim of what some lights did: each lit, dark or not known.
@@ -119,11 +108,14 @@ func Measured(e Entry, ver app.HouseVersion, unknown func(p int32) Reason) Light
 	if e == nil {
 		return Unknown(NoSample, 0)
 	}
-	lights, litBy, use, ok := e.entry()
+	lights, litBy, use, ok, changed := e.entry()
+	if changed {
+		return Unknown(Changed, len(lights))
+	}
 	if !ok || len(use.valid()) == 0 {
 		return Unknown(NoSample, len(lights))
 	}
-	if use = use.at(ver); len(use) == 0 {
+	if use = use.At(ver); len(use) == 0 {
 		return Unknown(Changed, len(lights))
 	}
 	out := Lights{known: true, lit: make([]bool, len(lights)), why: make([]Reason, len(lights)), n: len(lights)}
@@ -201,14 +193,52 @@ func (l Lights) Reason() Reason {
 	return l.r
 }
 
+// Degree is how much of a selection of lights something holds.
+type Degree uint8
+
+const (
+	// None of them.
+	None Degree = iota
+	// Part: some, not all.
+	Part
+	// All of them (a selection of none is not all).
+	All
+)
+
+// DegreeOf is the one rule for degree words (review 9 of WP2, M1): n of
+// of is None at 0, All at of (of > 0), and Part between. Every sentence
+// that says "no light", "these lights", "all" or "part" of a selection
+// takes its degree from it, with the measured counts.
+func DegreeOf(n, of int) Degree {
+	switch {
+	case n <= 0 || of <= 0:
+		return None
+	case n >= of:
+		return All
+	}
+	return Part
+}
+
+// Contribution is what the record says a look did over a selection of its
+// lights (LookRecord.Contribution): how many it sent no light to, and of
+// those how many are sent black because of it.
+type Contribution struct {
+	ok                 bool
+	noLight, black, of int
+}
+
 // LooksOn is the look step's opening sentence: the looks (names) are on
 // place; a single look shows there only when the record has lights of the
 // place lit.
 func LooksOn(names []string, place string, l Lights) string {
 	one := len(names) == 1
 	list := List(names, "looks")
-	if one && l.Lit() > 0 {
+	switch {
+	case !one:
+	case DegreeOf(l.Lit(), l.Of()) == All && l.Known():
 		return list + " shows on " + place + "."
+	case DegreeOf(l.Lit(), l.Of()) == Part:
+		return fmt.Sprintf("%s shows on %d of %s's %d lights.", list, l.Lit(), place, l.Of())
 	}
 	return list + map[bool]string{true: " is", false: " are"}[one] + " on " + place + "."
 }
@@ -248,15 +278,16 @@ func House(l Lights, strips, dark int, why Reason) string {
 // Showing is the house topic's showing for a look: "unknown" while it is
 // not measured, else how much of it looks above hide.
 func Showing(r LookRecord) string {
-	covered := r.Covered()
 	switch {
 	case !r.ok:
 		return "unknown"
 	case len(r.at) == 0:
 		return "none"
-	case covered == 0:
+	}
+	switch DegreeOf(r.Covered(), len(r.at)) {
+	case None:
 		return "all"
-	case covered >= len(r.at):
+	case All:
 		return "hidden"
 	}
 	return "part"
@@ -288,34 +319,46 @@ func CoveredShort(r LookRecord, over string) string {
 	return "nothing is over it"
 }
 
-// NoLight is why the record has a look sending no light: with it, what
-// is sent is black (it darkens them), or taking it off changes nothing
-// sent.
-func NoLight(r LookRecord) string {
+// NoLight is why the record has a look sending no light over a
+// selection (c): with it, what is sent is black (it darkens them), or
+// taking it off changes nothing sent. "These lights" only when it is so
+// for all of the selection (DegreeOf); for part, how many.
+func NoLight(c Contribution) string {
 	switch {
-	case !r.ok:
+	case !c.ok:
 		return "Whether it changes what is sent is not known: " + NoSample.Text()
-	case r.Darkens():
+	case DegreeOf(c.black, c.of) == All:
 		return "With it, what is sent to these lights is black: it darkens them."
+	case DegreeOf(c.black, c.of) == Part:
+		return fmt.Sprintf("With it, %d of these %d lights are sent black: it darkens them.", c.black, c.of)
+	case DegreeOf(c.noLight, c.of) == All:
+		return "Taking it off would not have changed what was sent to these lights over the last two seconds."
+	case DegreeOf(c.noLight, c.of) == Part:
+		return fmt.Sprintf("Taking it off would not have changed what was sent to %d of these %d lights over the last two seconds.", c.noLight, c.of)
 	}
-	return "Taking it off would not have changed what was sent to these lights over the last two seconds."
+	return ""
 }
 
 // NoLightShort is the same, short, for a title or the amber line, after
 // the look's name: its settings when they say why (brightness or strength
-// at 0), else what the record shows.
-func NoLightShort(r LookRecord, brightness, strength float64) string {
+// at 0, which hold for every light), else what the record shows over the
+// selection, by DegreeOf.
+func NoLightShort(c Contribution, brightness, strength float64) string {
 	switch {
 	case brightness <= 0:
 		return "is at 0%"
 	case strength <= 0:
 		return "is applied at 0%"
-	case !r.ok:
+	case !c.ok:
 		return "has not been measured yet"
-	case r.Darkens():
+	case DegreeOf(c.black, c.of) == All:
 		return "darkens these lights"
+	case DegreeOf(c.black, c.of) == Part:
+		return fmt.Sprintf("darkens %d of these %d lights", c.black, c.of)
+	case DegreeOf(c.noLight, c.of) == All:
+		return "sends no light here"
 	}
-	return "sends no light here"
+	return fmt.Sprintf("sends no light to %d of these %d lights", c.noLight, c.of)
 }
 
 // Unreached is the controller step's sentence for controllers (list) that

@@ -69,6 +69,11 @@ type Layer struct {
 	Created  float64 // creation time on Frame.T's scale
 	Pitch    float64
 	Geometry *Geometry
+	// Ungated is set for calibration's own light (decision E6.1): where
+	// the layer alone sets a pixel, neither the whole-house dimmer nor a
+	// zone's (Compositor.Master, Gain) scales it. Only the power limit,
+	// after the compositor, still does.
+	Ungated bool
 }
 
 // Geometry is a layer's target in its mapping, precomputed when the layer's

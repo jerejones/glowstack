@@ -185,6 +185,16 @@ function Waiting() {
   );
 }
 
+/**
+ * AtLimit is a stepper that starts at a limit, its minus (or plus)
+ * disabled with the reason, and steps: the walks press the disabled bound,
+ * step away with the other, and hold that the first press never acts.
+ */
+function AtLimit({ start, ...props }: { start: number; label: string; words: (n: number) => string; max?: number; minReason?: string; maxReason?: string }) {
+  const [n, setN] = useState(start);
+  return <Stepper value={n} onChange={heard(setN)} {...props} />;
+}
+
 function IconButtons() {
   const [star, setStar] = useState(true);
   return (
@@ -663,8 +673,8 @@ function Kinds() {
           { state: 'hover', note: 'Over one more', children: <Stepper label="Band width, pointer over" value={9} words={lightsWords} demo="hover" /> },
           { state: 'pressed', note: 'One more, held: it repeats', children: <Stepper label="Band width, pressed" value={9} words={lightsWords} demo="pressed" /> },
           { state: 'focus', note: 'On the number, which types it', children: <Stepper label="Band width, focused" value={9} words={lightsWords} demo="focus" /> },
-          { state: 'disabled', children: <Stepper label="Band width, at its least" value={1} words={lightsWords} minReason="A band is at least 1 light" /> },
-          { state: 'disabled', children: <Stepper label="Bands, at the most" value={12} max={12} words={(n) => `${n} ${n === 1 ? 'band' : 'bands'}`} maxReason="12 bands is the most" /> },
+          { state: 'disabled', children: <AtLimit start={1} label="Band width, at its least" words={lightsWords} minReason="A band is at least 1 light" /> },
+          { state: 'disabled', children: <AtLimit start={12} max={12} label="Bands, at the most" words={(n) => `${n} ${n === 1 ? 'band' : 'bands'}`} maxReason="12 bands is the most" /> },
           { state: 'disabled', children: <Stepper label="Band width, while reconnecting" value={6} words={lightsWords} disabled="Lost touch with Glowstack" /> },
           { state: 'loading', note: 'Typing it, with an error. A stepper has no loading form of its own: it is drawn once its number is known, and its screen shows the loading shape until then.', children: <NumberEditor label="Band width, typed" initial="0" decimal={false} autoFocus={false} read={() => ({ error: 'A band is at least 1 light' })} onApply={heard(() => {})} onCancel={() => {}} /> },
           { state: 'disabled', note: 'Typing it when the link is lost: Apply waits, and nothing is applied later', children: <NumberEditor label="Band width, typed while reconnecting" initial="24" decimal={false} autoFocus={false} disabled="Lost touch with Glowstack" read={(t) => ({ value: Number(t) })} onApply={heard(() => {})} onCancel={() => {}} /> },

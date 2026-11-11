@@ -282,6 +282,9 @@ func tryOnAdd(x *run, a any) (CommandReply, *ErrorDetail) {
 func (x *run) tryOnAdd(c *TryOnLookSet, start bool) (CommandReply, *ErrorDetail) {
 	x.noUndo = true
 	u := x.u
+	if c.Place != nil { // a group is its places (E7.4)
+		c.Place = &PlaceSet{Targets: u.expand(c.Place.Targets), Except: u.expand(c.Place.Except)}
+	}
 	asked := 0
 	for _, s := range []string{c.Look, c.Pattern, c.Edit} {
 		if s != "" {
@@ -317,7 +320,7 @@ func (x *run) tryOnAdd(c *TryOnLookSet, start bool) (CommandReply, *ErrorDetail)
 		}
 	}
 	if c.Place != nil {
-		if bad := x.checkTryPlace(l, c.Place, ""); bad != nil {
+		if bad := x.checkTryPlace(l, c.Place, nil); bad != nil {
 			return CommandReply{}, bad
 		}
 		l.SetPlace(c.Place.Targets, c.Place.Except)
@@ -381,7 +384,7 @@ const maxTryLooks = 12
 
 // checkTryPlace refuses a place that names no place, or a target that
 // would light nothing, as look.change does.
-func (x *run) checkTryPlace(cur stack.Layer, set *PlaceSet, add string) *ErrorDetail {
+func (x *run) checkTryPlace(cur stack.Layer, set *PlaceSet, adds []string) *ErrorDetail {
 	next := cur
 	if set != nil {
 		if len(set.Targets) == 0 {
@@ -389,9 +392,11 @@ func (x *run) checkTryPlace(cur stack.Layer, set *PlaceSet, add string) *ErrorDe
 		}
 		next.SetPlace(set.Targets, set.Except)
 	} else {
-		next.AddArea(add)
+		for _, id := range adds {
+			next.AddArea(id)
+		}
 	}
-	return x.u.checkPlace(x.u.app.Current().Engine, cur, next, set, add)
+	return x.u.checkPlace(x.u.app.Current().Engine, cur, next, set, adds)
 }
 
 // errNoTryOn refuses a command about a try-on the screen doesn't have.
@@ -405,6 +410,10 @@ func tryOnChange(x *run, a any) (CommandReply, *ErrorDetail) {
 	x.noUndo = true
 	c := a.(*TryOnChange)
 	u := x.u
+	if c.Place != nil { // a group is its places (E7.4)
+		c.Place = &PlaceSet{Targets: u.expand(c.Place.Targets), Except: u.expand(c.Place.Except)}
+	}
+	adds := u.expand([]string{c.Add})
 	t := x.s.try.Load()
 	if !t.has() {
 		return CommandReply{}, &errNoTryOn
@@ -454,7 +463,7 @@ func tryOnChange(x *run, a any) (CommandReply, *ErrorDetail) {
 		}
 	}
 	if place {
-		if bad := x.checkTryPlace(cur, c.Place, c.Add); bad != nil {
+		if bad := x.checkTryPlace(cur, c.Place, adds); bad != nil {
 			return CommandReply{}, bad
 		}
 	}
@@ -479,7 +488,9 @@ func tryOnChange(x *run, a any) (CommandReply, *ErrorDetail) {
 			if c.Place != nil {
 				l.SetPlace(c.Place.Targets, c.Place.Except)
 			} else {
-				l.AddArea(c.Add)
+				for _, id := range adds {
+					l.AddArea(id)
+				}
 			}
 			litFirst(eng, l)
 		}
