@@ -78,6 +78,9 @@ export const THRESHOLDS = Object.freeze({
   readyStableMs: 300, //     ms a page's structure must hold still before it is first measured
   readyCapMs: 8000, //       ms the sweep waits for that before reporting the screen incomplete
   checkRounds: 3, //         rounds of pictures before a text's pixels count as inconsistent and its screen incomplete
+  solidAlpha: 0.999, //      a background's alpha at or over this is opaque: it hides words under it (WP4 review 2, R3)
+  sliverPx: 3, //            px; a piece of words a cover leaves this narrow or narrower is not read
+  sliverLine: 0.4, //        and one under this share of its line's height (the tops of glyphs above a bar) is not read
   // where across a text's box to look for something painted behind it
   behindPoints: Object.freeze([Object.freeze([0.5, 0.5]), Object.freeze([0.1, 0.5]), Object.freeze([0.9, 0.5])]),
 });
@@ -350,7 +353,7 @@ export function inspect({ minTarget, viewport, T }) {
   // for markTexts, which leaves out exactly the regions they cover.
   const solidColor = (str) => {
     const c = resolve(str);
-    return !!c && c.a >= 0.999;
+    return !!c && c.a >= T.solidAlpha;
   };
   const solidImage = (cs) => {
     const img = cs.backgroundImage;
@@ -687,9 +690,10 @@ export function focusState() {
  * { shrunk: true } instead. Where a transition is running, paused or
  * waiting on a property hiding the words changes (their color, fill,
  * shadow or stroke), it changes nothing and returns { moving: [what, …] }:
- * the screen is reported incomplete (C3.2).
+ * the screen is reported incomplete (C3.2). T is THRESHOLDS (its sliver
+ * numbers), passed in, as the page has no import.
  */
-export function markTexts() {
+export function markTexts(T) {
   if (window.visualViewport && visualViewport.scale < 1) return { shrunk: true };
   // shownOf: the part of a box (a text's own fragment, or an element's
   // box) that its overflow clips leave painted, or null only when one of
@@ -863,7 +867,7 @@ export function markTexts() {
     // them by: a piece is read only when it is more than 3 px across and
     // holds at least 40% of the line's height (the tops of the glyphs above
     // a tab bar are not the words).
-    return pieces.filter((p) => p === f || (p.width > 3 && p.height > 3 && p.height >= f.height * 0.4));
+    return pieces.filter((p) => p === f || (p.width > T.sliverPx && p.height > T.sliverPx && p.height >= f.height * T.sliverLine));
   };
   const rects = {};
   for (const e of document.querySelectorAll('[data-sweep-behind]')) {

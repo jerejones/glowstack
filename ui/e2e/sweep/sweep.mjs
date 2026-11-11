@@ -150,7 +150,7 @@ export async function judgeContrast(page, texts) {
     return { low, inconsistent };
   }
   try {
-    const marked = await page.evaluate(markTexts);
+    const marked = await page.evaluate(markTexts, T);
     if (marked.moving || marked.shrunk || !marked.any) {
       await page.evaluate(showTexts);
       for (const t of texts) byStyle(t, 'styles');
