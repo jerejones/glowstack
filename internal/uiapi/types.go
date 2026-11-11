@@ -965,7 +965,7 @@ type DimmerRaise struct {
 	// Expect is, with TryOn, the version of the try-on the screen showed
 	// (TryOn.Version), which must be given; another is refused as
 	// "changed" (decision 19).
-	Expect *uint64 `json:"expect,omitempty"`
+	Expect string `json:"expect,omitempty"`
 }
 
 // TryOnLookSet is tryon.start (this screen's try-on is then this one
@@ -1018,7 +1018,7 @@ type TryOnPutOn struct {
 	// Expect is the version of the try-on the screen showed at the press
 	// (TryOn.Version). It must be given; if the try-on is no longer that
 	// version, nothing is put on and the reply is "changed" (decision 19).
-	Expect *uint64 `json:"expect,omitempty"`
+	Expect string `json:"expect,omitempty"`
 }
 
 // LooksSave is looks.save: keep a look in the library. From is a look of
@@ -1082,10 +1082,11 @@ type Mine struct {
 // TryOn is a screen's try-on: looks waiting to be put on, drawn in this
 // screen's own frames without the dimmers (decision O2).
 type TryOn struct {
-	// Version changes with every change to the try-on: a command that
-	// changes it, and a look it changes leaving the house. tryon.put_on and
-	// dimmer.raise (tryon) name the version the screen showed (expect).
-	Version uint64 `json:"version"`
+	// Version is opaque: it changes with every change to anything Put on
+	// or a try-on Raise reads (the try-on, the house, the dimmers, the
+	// config). tryon.put_on and dimmer.raise (tryon) name the version the
+	// screen showed (expect), and are refused as "changed" for another.
+	Version string `json:"version"`
 	// Looks are its sentences, in order: the first goes on first.
 	Looks []TryOnLook `json:"looks"`
 	// Dark are the dimmers at 0% that would keep it dark once put on,

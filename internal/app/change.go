@@ -140,3 +140,7 @@ func (h *House) SetDimmer(by journal.By, zone string, v float64) (float64, error
 	h.by = append(h.by, by)
 	return from, nil
 }
+
+// LevelsVersion is the dimmers' version as the change found them
+// (App.LevelsVersion).
+func (h *House) LevelsVersion() uint64 { return h.a.levels.version }

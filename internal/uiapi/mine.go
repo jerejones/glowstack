@@ -52,17 +52,17 @@ func (u *ui) publishUndo(s *session) {
 // mine is a screen's own topic now.
 func (u *ui) mine(s *session) Mine {
 	var m Mine
-	// The count of house changes before the house is read: a change
-	// between the two makes the version shown older, never newer, than
-	// the house shown, so a Put on naming it is refused, never wrong.
-	changes := u.houseChanges.Load()
+	// The versions before what they cover is read: a change between the
+	// two makes the version shown older, never newer, than what is shown,
+	// so a press naming it is refused, never wrong.
+	houseV, dimmersV, gen := u.app.Stack.Version(), u.app.LevelsVersion(), u.app.Current().Gen
 	house := u.app.Stack.List()
 	if v := s.undo.Load(); v != nil {
 		m.Undo, m.UndoStep = v.text, v.step
 		m.Conflict = u.conflict(v, house)
 	}
 	if t := s.try.Load(); t.has() {
-		m.TryOn = u.tryOnTopic(s, t, house, changes)
+		m.TryOn = u.tryOnTopic(s, t, house, func(st *tryState) string { return tryVersion(st, houseV, dimmersV, gen) })
 	}
 	return m
 }
@@ -88,12 +88,12 @@ func (u *ui) conflict(v *undoView, house []stack.Layer) *Conflict {
 }
 
 // tryOnTopic is the mine topic's try-on.
-func (u *ui) tryOnTopic(s *session, t *tryOn, house []stack.Layer, changes uint64) *TryOn {
+func (u *ui) tryOnTopic(s *session, t *tryOn, house []stack.Layer, version func(*tryState) string) *TryOn {
 	// One whole value, never changed once made: read without a lock.
 	st := u.view(t, house)
 	v := u.app.Current()
 	site := u.gens.get(u.app).site
-	out := &TryOn{Version: u.tryVersion(st, changes), Looks: []TryOnLook{}, Dark: []RaisedDimmer{}, Also: []LookRef{}, Over: []LookRef{}}
+	out := &TryOn{Version: version(st), Looks: []TryOnLook{}, Dark: []RaisedDimmer{}, Also: []LookRef{}, Over: []LookRef{}}
 	for _, it := range st.items {
 		l := it.layer
 		f := u.lookFacts(v, site, l)
