@@ -80,11 +80,15 @@ function paramValues(route: Route, name: string, src: Sources): string[] {
   throw new Error(`routes: no source for :${name} (${kind ?? 'no kind'}) in route "${route.name}"; add one to ui/tools/routes.ts`);
 }
 
+/** Query keys that stand instead of another (a try-on of a raw pattern instead of a look): not filled, and not needed. */
+const INSTEAD = new Set(['pattern']);
+
 /** queryValue fills one query parameter, or gives undefined when the site has nothing for it (no saved look). */
 function queryValue(route: Route, key: string, src: Sources): string | undefined {
   if (key === 'for' || key === 'on') return need(longest(src.places), 'place').id;
   if (key === 'look') return longest(src.saved)?.id;
   if (key === 'tools') return 'off';
+  if (INSTEAD.has(key)) return undefined;
   throw new Error(`routes: no value for ?${key}= in route "${route.name}"; add one to ui/tools/routes.ts`);
 }
 
@@ -115,7 +119,7 @@ export function concretePaths(src: Sources): string[] {
           return v === undefined ? [] : [[k, v]];
         });
         // Only with every key filled: a try-on names both a look and a place.
-        if (pairs.length === route.query.length) out.push(path + '?' + new URLSearchParams(pairs).toString());
+        if (pairs.length === route.query.filter((k) => !INSTEAD.has(k)).length) out.push(path + '?' + new URLSearchParams(pairs).toString());
       }
     }
   }
