@@ -70,6 +70,28 @@ export function heardSince(at: number): boolean {
   return s !== null && Date.now() - s.ago > at;
 }
 
+/**
+ * whenCurrent resolves once what the screen holds is the server's state as
+ * of `since` (Date.now()): the link is open and the server has answered a
+ * ping sent after it, which it does only after sending every state that
+ * was pending. A command whose answer was lost is resolved this way, by
+ * the state, as Put on's own "Checking…" is.
+ */
+export function whenCurrent(since: number): Promise<void> {
+  return new Promise((resolve) => {
+    const ready = () => store.getSnapshot().status.kind === 'open' && heardSince(since);
+    if (ready()) {
+      resolve();
+      return;
+    }
+    const t = setInterval(() => {
+      if (!ready()) return;
+      clearInterval(t);
+      resolve();
+    }, 200);
+  });
+}
+
 /** send sends a command as a control does: stamped at the press, sent once. */
 export function send<N extends keyof CommandArgs>(name: N, args: CommandArgs[N], opts?: SendOptions): Sent {
   if (!cmds) throw new Error('send() before provideCommands()');

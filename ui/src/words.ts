@@ -103,6 +103,7 @@ export const WORDS = {
   putOnOnlySays: 'Undo puts everything back.',
   waitForIt: 'Wait for the house to answer.',
   waitForChange: 'Wait for your last change to reach Glowstack.',
+  notChanged: (why: string) => `That wasn't changed. ${why}`,
   editUnconfirmed: "We couldn't confirm that change, so the sentence shows what Glowstack has.",
   couldNotConfirm: (name: string) => `We couldn't confirm ${name} went on.`,
   checkingKept: 'Checking… Your try-on is still here.',

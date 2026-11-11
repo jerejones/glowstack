@@ -25,6 +25,7 @@ import { useSyncExternalStore } from 'react';
 import { act, heardSince } from '../api/client.ts';
 import { store } from '../api/store.ts';
 import { navigate } from '../app/router.ts';
+import { pendingParts } from './edits.ts';
 
 export type Putting =
   | { kind: 'idle' }
@@ -83,7 +84,8 @@ export function frozen(p: Putting): boolean {
  * server's try-on is the sentence shown. With id, it is "Try again".
  */
 export function putOn(name: string, only: boolean, id?: string): void {
-  if (frozen(state)) return;
+  // The common path: nothing is put on while anything this screen sent about its try-on is unresolved.
+  if (frozen(state) || pendingParts().length > 0) return;
   const sent = act('tryon.put_on', only ? { only: true } : {}, id ? { id } : {});
   set({ kind: 'putting', id: sent.id, only, name });
   void sent.outcome.then((out) => {
@@ -98,6 +100,17 @@ export function putOn(name: string, only: boolean, id?: string): void {
 /** forget clears a refusal or a restart's line once the person moves on (a new try-on, a change). */
 export function forget(): void {
   if (state.kind === 'refused' || state.kind === 'restarted' || state.kind === 'notOn') set({ kind: 'idle' });
+}
+
+/** putting is where putting on is now, outside React. */
+export function putting(): Putting {
+  return state;
+}
+
+/** subscribePutting is told when putting on moves. */
+export function subscribePutting(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
 }
 
 /** usePutting is where putting on is now. */

@@ -33,11 +33,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { act, pressAct } from '../api/client.ts';
+import { Reasoned } from '../kit/control.tsx';
 import { newest, type Pressed } from '../api/commands.ts';
 import { useLink } from '../api/connection.ts';
 import { useLostTryOn, useMine } from '../api/mine.ts';
 import { restColors } from '../api/thumbs.ts';
-import type { TryOnChange, TryOnLook } from '../api/types.gen.ts';
+import type { TryOnLook } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { HouseStage } from '../app/HouseStage.tsx';
 import { useLights } from '../app/LightsGate.tsx';
@@ -57,8 +58,9 @@ import { ContextLine, Notice } from '../kit/Notes.tsx';
 import { Menu } from '../kit/Overlays.tsx';
 import { Token } from '../kit/Settings.tsx';
 import { clock, WORDS } from '../words.ts';
-import { clearEdits, track, useEdits, type Part } from './edits.ts';
-import { forget, frozen, putOn, usePutting } from './putting.ts';
+import { clearEdits, refuse, track, useEdits } from './edits.ts';
+import { changeTryOn, leave as leaveTryOn, lockedFor, raise, useLock } from './lock.ts';
+import { forget, putOn, usePutting } from './putting.ts';
 import { alsoLine, conditionLine, darkLine, overLine, raiseWords, TIMES, timeKey, timeWords, unlit } from './tryon.ts';
 import { useSite } from './useSite.ts';
 import styles from './TryOn.module.css';
@@ -68,26 +70,26 @@ import { cx } from '../styles/cx.ts';
 /** placeSet is a try-on's place as one place id. */
 const onPlace = (id: string) => ({ targets: [id], except: [] });
 
-/** changeTryOn sends a change to one part of the try-on and tracks it until settled; a new change ends a refusal's line. */
-export function changeTryOn(part: Part, args: TryOnChange): void {
-  forget();
-  void track(part, act('tryon.change', args).outcome);
-}
+// changeTryOn is the lock's (phone/lock.ts); kept here too for the screens that import it from here.
+export { changeTryOn } from './lock.ts';
 
 /** useSeed starts the try-on a link asks for (?look= or ?pattern=, ?on=), only when this screen has none (plan decision 8). */
 function useSeed(query: Record<string, string>): { error: string | null; starting: boolean } {
   const mine = useMine();
   const lights = useLights();
-  const done = useRef(false);
+  // Each link is followed once: a new link arriving while this screen is open is a new request.
+  const key = JSON.stringify(query);
+  const done = useRef<string | null>(null);
   const [state, setState] = useState<{ error: string | null; starting: boolean }>({ error: null, starting: false });
   const wants = Boolean(query['look'] || query['pattern']);
   useEffect(() => {
-    if (done.current || !wants || mine === undefined || !lights.live) return;
-    done.current = true;
+    if (done.current === key || !wants || mine === undefined || !lights.live) return;
+    done.current = key;
     const item = mine.tryon?.looks?.[0];
     const what = query['look'] ? { look: query['look'] } : { pattern: query['pattern'] ?? '' };
     const place = query['on'] ? { place: onPlace(query['on']) } : {};
-    // A try-on is open: a look chosen with ?swap=1 (the look in the sentence) takes its place; any other link leaves it.
+    // A try-on is open: a look chosen with ?swap=1 (the look in the sentence) takes its place, through
+    // the lock, which refuses it while anything is unresolved; any other link leaves the try-on as it is.
     if (item) {
       if (query['swap'] === '1') changeTryOn('look', { item: item.item, ...what });
       navigate(pathTo('try'), { replace: true });
@@ -100,14 +102,14 @@ function useSeed(query: Record<string, string>): { error: string | null; startin
       setState({ error: out.kind === 'refused' ? out.text : out.kind === 'done' ? null : WORDS.tryOnNotStarted, starting: false });
       if (out.kind === 'done') navigate(pathTo('try'), { replace: true });
     });
-  }, [wants, mine, lights.live, query]);
-  return { ...state, starting: state.starting || (wants && !done.current) };
+  }, [key, wants, mine, lights.live, query]);
+  return { ...state, starting: state.starting || (wants && done.current !== key) };
 }
 
 /** The time sheet's rows (a sheet over the try-on, /try/time): three, the chosen one filled. Choosing closes it. */
 export function TimeRows() {
   const look = useMine()?.tryon?.looks?.[0] ?? null;
-  const put = usePutting();
+  const lock = useLock();
   if (!look) return <p className={cx(text.b, styles.sheetBody)}>{WORDS.nothingTriedOn}</p>;
   return (
     <div className={styles.sheetBody}>
@@ -116,7 +118,7 @@ export function TimeRows() {
         rows={TIMES.map((t) => ({ id: t.key, name: t.label }))}
         value={timeKey(look.lifetime) ?? ''}
         changesLights
-        disabled={frozen(put) ? WORDS.waitForIt : null}
+        disabled={lock}
         onChange={(k) => {
           const t = TIMES.find((x) => x.key === k);
           changeTryOn('time', { item: look.item, lifetime: t?.lifetime ?? {} });
@@ -160,10 +162,10 @@ function useBrightness(look: TryOnLook | null): { value: number; set: (v: number
             const p = pressAct('tryon.change', { item, settings: { brightness: v / 100 } });
             return {
               id: p.id,
+              // The next value waits until this one is resolved, a lost answer by the state.
               fire: () => {
                 const s = p.fire();
-                void track('bright', s.outcome);
-                return s;
+                return { id: s.id, outcome: track('bright', s.outcome) };
               },
             };
           },
@@ -182,6 +184,12 @@ function useBrightness(look: TryOnLook | null): { value: number; set: (v: number
   return {
     value: local ?? Math.round((look?.brightness ?? 1) * 100),
     set: (v) => {
+      // The common path: anything else unresolved about the try-on, and nothing is sent.
+      const why = lockedFor('bright');
+      if (why) {
+        refuse('bright', WORDS.notChanged(why));
+        return;
+      }
       forget();
       last.current = v;
       setLocal(v);
@@ -200,28 +208,23 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
   const put = usePutting();
   const edits = useEdits();
   const [held, setHeld] = useState(false);
-  const [raise, setRaise] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
   const tryon = mine?.tryon ?? null;
   const look = tryon?.looks?.[0] ?? null;
   const sprite = useSprite(look ? (look.look ? { look: look.look } : { pattern: look.pattern }) : null);
   const bright = useBrightness(look);
-  const still = frozen(put);
-  const hold = still ? WORDS.waitForIt : null;
+  const lock = useLock();
+  const brightLock = useLock('bright');
+  const still = lock !== null;
 
   const leave = () => {
     // The X drops the try-on: it is a task left, not a sheet closed. It leaves once the server has dropped it.
-    if (!tryon) {
-      closeTo(pathTo('looks'));
-      return;
-    }
-    void track('leave', act('tryon.clear', {}).outcome).then((out) => {
-      if (out.kind === 'done') closeTo(pathTo('looks'));
-    });
+    if (!tryon) closeTo(pathTo('looks'));
+    else leaveTryOn(() => closeTo(pathTo('looks')));
   };
 
   const top = (
     <div className={styles.top}>
-      <IconButton icon="x" label={WORDS.leaveTryOn} filled disabled={hold ?? (edits.busy('leave') ? WORDS.waitForIt : null)} onPress={leave} />
+      <IconButton icon="x" label={WORDS.leaveTryOn} filled disabled={lock} reasonElsewhere onPress={leave} />
       <Heading className={cx(text.cap, styles.heading)}>{WORDS.notOnYet}</Heading>
       <span className={styles.topEnd} />
     </div>
@@ -267,7 +270,7 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
   else if (put.kind === 'putting') main = { words: WORDS.puttingOn, busy: true };
   else if (put.kind === 'notOn') main = { words: WORDS.tryAgain, busy: false };
   else main = { words: practice ? WORDS.putOnPractice : WORDS.putOnHouse, busy: false };
-  const wait = !main.busy && edits.pending ? WORDS.waitForChange : null;
+  const wait = !main.busy && (edits.pending || lock) ? (lock ?? WORDS.waitForChange) : null;
 
   return (
     <div className={styles.screen}>
@@ -281,12 +284,16 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
         </div>
       </div>
 
+      {/* One line says why the sentence cannot be changed now, for every part of it (each part is described by it). */}
+      <Reasoned reason={lock} block className={cx(styles.lockWrap)}>
+        {() => (
       <div className={styles.sentence} data-held={still || undefined} data-sentence>
         <div className={styles.part}>
           <span className={cx(text.d2, styles.word)}>{WORDS.sPut}</span>
           <Token
             changesLights
-            disabled={hold}
+            disabled={lock}
+            reasonElsewhere
             onPress={() => navigate(pathTo('looks'))}
             picture={<LookRibbon of={look.look ? { look: look.look } : look.pattern ? { pattern: look.pattern } : null} width={28} height={28} />}
           >
@@ -298,7 +305,7 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
         </div>
         <div className={styles.part}>
           <span className={cx(text.d2, styles.word)}>{WORDS.sOn}</span>
-          <Token changesLights disabled={hold} onPress={() => navigate(pathTo('try-place'))}>
+          <Token changesLights disabled={lock} reasonElsewhere onPress={() => navigate(pathTo('try-place'))}>
             <span data-part="place" data-place={look.place.targets?.map((t) => t.id).join(',') ?? ''}>
               {where}
             </span>
@@ -307,7 +314,7 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
         </div>
         <div className={styles.part}>
           <span className={cx(text.d2, styles.word)}>{WORDS.sFor}</span>
-          <Token changesLights disabled={hold} onPress={() => navigate(pathTo('try-time'))}>
+          <Token changesLights disabled={lock} reasonElsewhere onPress={() => navigate(pathTo('try-time'))}>
             <span data-part="time" data-time={timeKey(look.lifetime) ?? ''}>
               {timeWords(look.lifetime, clock)}
             </span>
@@ -317,7 +324,7 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
         <div className={styles.part}>
           <span className={cx(text.d2, styles.word)}>{WORDS.sAt}</span>
           <span className={styles.strip} data-part="bright" data-value={bright.value}>
-            <BrightnessStrip label={WORDS.brightnessOf(look.name)} value={bright.value} colors={colors} changesLights disabled={hold} onChange={bright.set} />
+            <BrightnessStrip label={WORDS.brightnessOf(look.name)} value={bright.value} colors={colors} changesLights disabled={brightLock} reasonElsewhere onChange={bright.set} />
           </span>
           <PartLine error={edits.error('bright')} />
         </div>
@@ -334,6 +341,9 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
           </p>
         </div>
       </div>
+
+        )}
+      </Reasoned>
 
       <div className={styles.end}>
         {put.kind === 'checking' && (
@@ -366,16 +376,12 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
                 <Button
                   tone="warn"
                   size="sm"
-                  busy={raise.busy}
-                  error={raise.error}
+                  busy={edits.busy('raise')}
+                  error={edits.error('raise')}
                   changesLights
-                  disabled={hold}
-                  onPress={() => {
-                    setRaise({ busy: true, error: null });
-                    void act('dimmer.raise', { tryon: true }).outcome.then((out) =>
-                      setRaise({ busy: false, error: out.kind === 'refused' ? out.text : out.kind === 'unconfirmed' ? WORDS.raiseUnconfirmed : null }),
-                    );
-                  }}
+                  disabled={edits.busy('raise') ? null : lock}
+                  reasonElsewhere
+                  onPress={() => raise(dark)}
                 >
                   {raiseWords(dark)}
                 </Button>
@@ -394,6 +400,7 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
               block
               changesLights
               disabled={wait}
+              reasonElsewhere
               onPress={() => putOn(look.name, put.kind === 'notOn' ? put.only : false, put.kind === 'notOn' ? put.id : undefined)}
             >
               {main.words}

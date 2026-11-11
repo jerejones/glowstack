@@ -15,7 +15,7 @@
 // Choosing by tapping the house is P5's (the ladder); until then the
 // list is the way, and the screen does not offer the picture.
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { useMine } from '../api/mine.ts';
 import { useTopic } from '../api/useTopic.ts';
@@ -31,9 +31,8 @@ import { IconButton } from '../kit/IconButton.tsx';
 import { ContextLine } from '../kit/Notes.tsx';
 import { TextField } from '../kit/TextField.tsx';
 import { thumbFor } from './Tonight.tsx';
-import { changeTryOn } from './TryOn.tsx';
+import { changeTryOn, useLock } from './lock.ts';
 import { useEdits } from './edits.ts';
-import { frozen, usePutting } from './putting.ts';
 import { WORDS } from '../words.ts';
 import { CONDITION_WORDS, placeRows, placeSub, type PlaceRow } from './places.ts';
 import { useSite } from './useSite.ts';
@@ -51,17 +50,31 @@ export function PlacePicker() {
   const house = useTopic('house');
   const library = useTopic('looks');
   const lights = useLights();
-  const put = usePutting();
+  const lock = useLock();
   const edits = useEdits();
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState<string | null>(null);
+  const opened = useRef(false);
+  const chosenRow = useRef<HTMLLIElement | null>(null);
   const [asked, setAsked] = useState<string | null>(null);
   const look = mine?.tryon?.looks?.[0] ?? null;
   const close = () => closeTo(pathTo('try'));
   const chosen = look && (look.place.targets?.length ?? 0) === 1 && (look.place.except?.length ?? 0) === 0 ? look.place.targets?.[0]?.id : null;
   const rows = site ? placeRows(site, house?.looks, query) : [];
+
+  // Reopened on a strip: its place opens and the list scrolls to it, once, on arrival (never on a later update).
+  // The place that holds it with the fewest strips: the nearest, not Everything.
+  const parentOfChosen = chosen?.startsWith('run:')
+    ? (rows.filter((r) => r.strips.some((st) => `run:${st.id}` === chosen)).sort((a, b) => a.strips.length - b.strips.length)[0]?.id ?? null)
+    : null;
+  useEffect(() => {
+    if (opened.current || !look || rows.length === 0) return;
+    opened.current = true;
+    if (parentOfChosen) setOpen(parentOfChosen);
+    requestAnimationFrame(() => chosenRow.current?.scrollIntoView({ block: 'center' }));
+  }, [look, rows.length, parentOfChosen]);
   const busy = edits.busy('place');
-  const why = !lights.live ? lights.reason : frozen(put) ? WORDS.waitForIt : null;
+  const why = !lights.live ? lights.reason : lock;
 
   const choose = (id: string) => {
     if (!look || id === chosen) return;
@@ -139,14 +152,18 @@ export function PlacePicker() {
       ) : (
         <ul className={styles.list} aria-label={WORDS.places}>
           {rows.map((r) => (
-            <li key={r.id}>
+            <li key={r.id} ref={r.id === chosen ? chosenRow : undefined}>
               {row(r.id, r.name, placeSub(r, query.trim() !== ''), r.depth, { r })}
               {open === r.id && (
                 <ul className={styles.strips} aria-label={WORDS.stripsOf(r.name)}>
                   {r.strips.map((s) => {
                     const cond = STRIP_WORDS[s.condition];
                     const sub = cond ? `${cond} · ${WORDS.lights(s.lights)}` : WORDS.lights(s.lights);
-                    return <li key={s.id}>{row(`run:${s.id}`, s.name, sub, 2)}</li>;
+                    return (
+                      <li key={s.id} ref={`run:${s.id}` === chosen ? chosenRow : undefined}>
+                        {row(`run:${s.id}`, s.name, sub, 2)}
+                      </li>
+                    );
                   })}
                 </ul>
               )}

@@ -358,3 +358,165 @@ test('the time sheet has its own address: Back closes it to the try-on, which is
     await o.ctx.close();
   }
 });
+
+// ---------------------------------------------------------------------
+// The rule as a structure (WP3 review 2): every command that changes the
+// lights does what was shown at its press, whatever changes the screen's
+// context between the press and the answer: a control, Back and another
+// look, a link inside the app, the other command, a second phone. What
+// went on, and which dimmers moved, are read from the server, not from
+// the page.
+
+const zones = async () => (await (await fetch(gs.url + '/api/v1/brightness')).json()).zones ?? {};
+const setZones = (z) => fetch(gs.url + '/api/v1/brightness', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ zones: z }) });
+
+/** hold keeps one command's requests at the network until let go; sent counts them, and reached says whether one got to the server. */
+async function holdCommand(page, name, { drop = false } = {}) {
+  let let_go;
+  const gate = new Promise((ok) => (let_go = ok));
+  const sent = [];
+  await page.route(new RegExp(`/do/${name.replace('.', '\\.')}$`), async (r) => {
+    sent.push(r.request().postDataJSON());
+    await gate;
+    if (drop) {
+      await r.fetch().catch(() => {});
+      await r.abort('connectionfailed');
+    } else await r.continue();
+  });
+  return { sent, release: () => let_go() };
+}
+
+/** inAppLink follows a link inside the app (no reload): the router reads the address on popstate. */
+const inAppLink = (page, path) =>
+  page.evaluate((p) => {
+    history.pushState(history.state, '', new URL(p, document.baseURI).href);
+    dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
+  }, path);
+
+const WAYS = {
+  'Back, then another look in Looks': async (page) => {
+    await page.goBack();
+    await page.waitForURL(/\/looks$/);
+    await live(page);
+    await page.getByRole('link', { name: /^Try on Signal amber/ }).click();
+    await page.waitForURL(/\/try$/);
+  },
+  'a link inside the app to another look': async (page) => {
+    await inAppLink(page, 'try?look=signal-amber&swap=1');
+    await page.waitForURL(/\/try$/);
+  },
+  'a second phone changes the house': async () => {
+    ctl('push', '--id', 'other-phone', 'shed-ridge', 'signal-amber');
+  },
+};
+
+/** openFromLooks opens the try-on the way a person does, so Back goes to Looks. */
+async function openFromLooks() {
+  const o = await open();
+  await o.page.goto(`${gs.url}/v2/looks`, { waitUntil: 'load' });
+  await live(o.page);
+  await o.page.getByRole('link', { name: /^Try on Quiet blue/ }).click();
+  await o.page.waitForURL(/\/try$/);
+  await o.page.locator('[data-part="look"][data-look="quiet-blue"]').waitFor();
+  await until(async () => await putOnButton(o.page).isEnabled(), 'the swap from Looks is resolved');
+  o.changes.length = 0; // count only what is sent from the press on
+  return o;
+}
+
+for (const [way, change] of Object.entries(WAYS)) {
+  for (const drop of [false, true]) {
+    test(`Put on pending (${drop ? 'its reply lost' : 'answered'}), then ${way}: what went on is the sentence at the press`, { skip }, async () => {
+      await clean();
+      const o = await openFromLooks();
+      try {
+        const put = await holdCommand(o.page, 'tryon.put_on', { drop });
+        const atPress = await pressPutOn(o.page);
+        await change(o.page);
+        await later(300);
+        assert.deepEqual(o.changes, [], 'no change to the try-on was sent while Put on was pending');
+        put.release();
+        await until(async () => (await layers()).some((l) => l.preset === 'quiet-blue'), 'it went on');
+        const mine = (await layers()).find((l) => l.preset === 'quiet-blue');
+        assert.equal((mine.targets ?? [mine.target]).join(','), atPress.place);
+        assert.equal(Math.round((mine.params?.brightness ?? 1) * 100), atPress.bright);
+        assert.equal((await layers()).filter((l) => l.preset === 'signal-amber' && l.id !== 'other-phone').length, 0, 'the other look was not put on');
+        assert.equal(put.sent.length, 1, 'Put on was sent once');
+      } finally {
+        await o.ctx.close();
+      }
+    });
+  }
+}
+
+test('an edit whose reply is lost after it reached the server: Put on waits for the state, then puts on what the state says', { skip }, async () => {
+  await clean();
+  const o = await open();
+  try {
+    const edit = await holdCommand(o.page, 'tryon.change', { drop: true });
+    o.hold(); // nothing from the server reaches the page: neither the state nor the answers to its pings
+    await PARTS.bright.change(o.page);
+    edit.release();
+    await later(1500);
+    assert.equal(await putOnButton(o.page).isDisabled(), true, 'Put on waits while the change is unresolved');
+    o.release();
+    await until(async () => (await shown(o.page)).bright === 0 && (await putOnButton(o.page).isEnabled()), 'the state resolves the change');
+    const atPress = await pressPutOn(o.page);
+    assert.equal(atPress.bright, 0);
+    await onTonight(o.page);
+    assert.deepEqual(await applied(), atPress);
+  } finally {
+    await o.ctx.close();
+  }
+});
+
+for (const drop of [false, true]) {
+  test(`Raise (${drop ? 'its reply lost' : 'answered'}) raises the dimmers it names, whatever the place becomes`, { skip }, async () => {
+    await clean();
+    await setZones({ shed: 0, tower: 0 });
+    const o = await open();
+    try {
+      const button = o.page.getByRole('button', { name: /^Raise Shed/ });
+      await button.waitFor();
+      const raise = await holdCommand(o.page, 'dimmer.set', { drop });
+      await button.click();
+      // The other command, and every route to the place: none can change the try-on now.
+      assert.equal(await PARTS.place.control(o.page).isDisabled(), true, 'the place is locked while Raise is pending');
+      await inAppLink(o.page, 'try/place');
+      await o.page.waitForURL(/\/try\/place$/);
+      await o.page.getByRole('button', { name: /^Tower\b/ }).first().click({ force: true, timeout: 1000 }).catch(() => {});
+      await o.page.goBack();
+      await later(300);
+      assert.deepEqual(o.changes, [], 'no change to the try-on was sent while Raise was pending');
+      assert.deepEqual(raise.sent.map((c) => [c.zone, c.level]), [['shed', 1]], 'Raise sent exactly what its button named');
+      raise.release();
+      await until(async () => (await zones()).shed > 0, 'Shed is raised');
+      assert.equal((await zones()).tower, 0, 'Tower was not');
+    } finally {
+      await o.ctx.close();
+      await setZones({ shed: 1, tower: 1 });
+    }
+  });
+}
+
+test('the list of places reopened on a chosen strip opens its place and shows it chosen', { skip }, async () => {
+  await clean();
+  const o = await open();
+  try {
+    await PARTS.place.control(o.page).click();
+    await o.page.waitForURL(/\/try\/place$/);
+    await live(o.page);
+    await o.page.getByRole('button', { name: /^Show the strips of Shed$/ }).click();
+    await o.page.getByRole('button', { name: /^Shed eave south/ }).click();
+    await o.page.getByRole('button', { name: /^Shed eave south/ }).and(o.page.locator('[aria-pressed="true"]')).waitFor();
+    await o.page.getByRole('button', { name: 'Close' }).first().click();
+    await o.page.waitForURL(/\/try$/);
+    await o.page.getByRole('button', { name: /^Shed eave south/ }).click();
+    await o.page.waitForURL(/\/try\/place$/);
+    const chosen = o.page.locator('[aria-pressed="true"]').filter({ hasText: 'Shed eave south' });
+    await chosen.waitFor();
+    assert.notEqual(await o.page.locator('ul[aria-label^="The strips of"]').getAttribute('aria-label'), 'The strips of Everything', 'the nearest place opens, not Everything');
+    assert.ok(await chosen.isVisible(), 'the chosen strip is on screen');
+  } finally {
+    await o.ctx.close();
+  }
+});

@@ -2,22 +2,25 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The changes to a try-on's sentence that have been sent and not yet
-// settled, by part (look, place, time, brightness), and the last one's
-// answer when it was not done. The trying-on screen and the list of places
-// share them, so Put on knows whether the server's try-on is yet the
-// sentence shown: it waits while any change is unsettled.
+// What this screen has sent about its try-on and not yet resolved, by
+// part (look, place, time, brightness, the raise, leaving), and the last
+// answer of each when it was not done. Kept outside any one screen, so
+// every route reads the same: the trying-on screen, the list of places,
+// the time sheet, Looks, and a link that arrives at /try (phone/lock.ts).
 //
-// The sentence shows the server's try-on. A part being changed shows the
-// person's value only while its change is unsettled (the brightness being
-// dragged); once settled it is the server's again, with the answer beside
-// it when it was a refusal or no answer at all.
+// A change is resolved when its answer is settled (api/settle.ts) and,
+// when the answer was lost, once the screen holds the state as of the
+// moment it was lost (api/client.ts, whenCurrent): until then the server
+// may or may not have made it, and what the screen shows is not yet the
+// server's sentence. Only then is the part's line "We couldn't confirm
+// that change, so the sentence shows what Glowstack has" true.
 
 import { useSyncExternalStore } from 'react';
+import { whenCurrent } from '../api/client.ts';
 import type { Outcome } from '../api/commands.ts';
 import { WORDS } from '../words.ts';
 
-export type Part = 'look' | 'place' | 'time' | 'bright' | 'leave';
+export type Part = 'look' | 'place' | 'time' | 'bright' | 'raise' | 'leave';
 
 interface PartState {
   pending: number;
@@ -45,17 +48,30 @@ export function says(out: Outcome): string | null {
   }
 }
 
-/** track counts a settled change of a part while it is unsettled, and keeps its answer. */
+/** resolved is an outcome once the screen holds the truth about it: a lost answer waits for the state. */
+async function resolved(outcome: Promise<Outcome>): Promise<Outcome> {
+  const out = await outcome;
+  if (out.kind === 'unconfirmed') await whenCurrent(Date.now());
+  return out;
+}
+
+/** track counts a change of a part until it is resolved, keeps its answer, and resolves with it. */
 export function track(part: Part, outcome: Promise<Outcome>): Promise<Outcome> {
   const was = parts[part] ?? { pending: 0, error: null };
   parts[part] = { pending: was.pending + 1, error: null };
   emit();
-  return outcome.then((out) => {
+  return resolved(outcome).then((out) => {
     const now = parts[part] ?? { pending: 1, error: null };
     parts[part] = { pending: Math.max(0, now.pending - 1), error: says(out) };
     emit();
     return out;
   });
+}
+
+/** refuse says at a part that a change was not sent, and why (the try-on is locked). */
+export function refuse(part: Part, why: string): void {
+  parts[part] = { pending: parts[part]?.pending ?? 0, error: why };
+  emit();
 }
 
 /** clearEdits forgets the answers (a new try-on). */
@@ -64,23 +80,27 @@ export function clearEdits(): void {
   emit();
 }
 
+/** pendingParts lists the parts with something unresolved. */
+export function pendingParts(): Part[] {
+  return (Object.keys(parts) as Part[]).filter((k) => (parts[k]?.pending ?? 0) > 0);
+}
+
+export function subscribeEdits(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
 export interface Edits {
-  /** Any change to the sentence unsettled. */
+  /** Any change to the try-on unresolved. */
   pending: boolean;
   busy(part: Part): boolean;
   error(part: Part): string | null;
 }
 
 export function useEdits(): Edits {
-  const p = useSyncExternalStore(
-    (fn) => {
-      listeners.add(fn);
-      return () => listeners.delete(fn);
-    },
-    () => parts,
-  );
+  const p = useSyncExternalStore(subscribeEdits, () => parts);
   return {
-    pending: Object.entries(p).some(([k, s]) => k !== 'leave' && s.pending > 0),
+    pending: Object.values(p).some((s) => s.pending > 0),
     busy: (part) => (p[part]?.pending ?? 0) > 0,
     error: (part) => p[part]?.error ?? null,
   };
