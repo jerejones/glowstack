@@ -49,6 +49,15 @@ export function inert({ why, busy, readOnly }: { why: string | null; busy?: bool
   return why !== null || !!busy || !!readOnly;
 }
 
+/**
+ * reasonOff is why a control is disabled now, or null: its own reason
+ * (disabled), else, for a control that changes the lights, the lost
+ * link's while the lights are not live.
+ */
+export function reasonOff(disabled: string | null | undefined, changesLights: boolean | undefined, lights: { live: boolean; reason: string | null }): string | null {
+  return disabled || (changesLights && !lights.live ? lights.reason : null) || null;
+}
+
 export interface Gesture {
   readonly n: number;
   readonly kind: 'pointer' | 'key' | 'focus' | 'none' | 'unmatched';

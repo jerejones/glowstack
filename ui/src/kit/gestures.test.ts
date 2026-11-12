@@ -10,7 +10,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createGestures, inert, type Gestures, type Seen } from './gestures.ts';
+import { createGestures, inert, reasonOff, type Gestures, type Seen } from './gestures.ts';
 
 /** rig: the page's gestures and one control, able to act unless said. */
 function rig(off = false) {
@@ -35,6 +35,16 @@ const clicked = (g: Gestures, c: Seen, by: 'browser' | 'script' = 'browser') => 
 };
 /** reports: a report made now, by the gesture of the event being handled. */
 const reports = (g: Gestures, c: Seen) => g.judge(g.current, c);
+
+test('reasonOff: its own reason first; a control that changes the lights takes the lost link\'s while they are not live', () => {
+  const live = { live: true, reason: 'Reconnecting to Glowstack…' };
+  const lost = { live: false, reason: 'Reconnecting to Glowstack…' };
+  assert.equal(reasonOff(null, true, live), null);
+  assert.equal(reasonOff(null, true, lost), 'Reconnecting to Glowstack…');
+  assert.equal(reasonOff(undefined, false, lost), null, 'a control that changes no light stays');
+  assert.equal(reasonOff('12 bands is the most', true, lost), '12 bands is the most');
+  assert.equal(reasonOff('', true, live), null);
+});
 
 test('inert: disabled for a reason, busy or read-only', () => {
   assert.equal(inert({ why: null }), false);

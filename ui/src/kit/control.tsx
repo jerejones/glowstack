@@ -22,7 +22,7 @@ import { createContext, useCallback, useContext, useId, useMemo, useRef, type Re
 import { useLights } from '../app/LightsGate.tsx';
 import styles from './control.module.css';
 import { cx } from '../styles/cx.ts';
-import { createGestures, inert, type Seen } from './gestures.ts';
+import { createGestures, inert, reasonOff, type Seen } from './gestures.ts';
 
 /** A state /kit draws on purpose. */
 export type Demo = 'hover' | 'pressed' | 'focus';
@@ -132,7 +132,7 @@ function listen() {
 export function useGated({ disabled, changesLights, reasonElsewhere, busy, readOnly }: Gated): { isDisabled: boolean; inert: boolean; reason: string | null; why: string | null; report: Report; take: () => Report; guard: GuardProps } {
   listen();
   const lights = useLights();
-  const why = disabled || (changesLights && !lights.live ? lights.reason : null) || null;
+  const why = reasonOff(disabled, changesLights, lights);
   const off = inert({ why, busy, readOnly });
   const seen = useRef<Seen | null>(null);
   if (!seen.current) seen.current = gestures.seen(off);
