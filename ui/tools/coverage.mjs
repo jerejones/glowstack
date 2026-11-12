@@ -15,11 +15,24 @@
 //                inline source maps (vite build --sourcemap inline)
 //
 // It writes OUT/coverage-summary.json (istanbul's json-summary, one entry
-// per file under ui/src) and prints the totals. Compare two summaries
-// with --compare BEFORE.json AFTER.json: every file whose statement
-// coverage went down is listed, and the exit code is 1 if any did.
+// per file under ui/src), and each instrument's own statements under
+// OUT/node and OUT/browser, and prints the totals.
+//
+//   node ui/tools/coverage.mjs --compare BEFORE_OUT AFTER_OUT [--since REV]
+//
+// lists every statement either instrument ran in BEFORE_OUT that neither
+// runs in AFTER_OUT, and exits 1 if there is one. The two instruments see a
+// file through different statement maps (Node's from the file itself, the
+// page's through the bundle's source map, with fewer statements), so their
+// percentages cannot be compared when a file moves from one to the other;
+// a statement is matched by where it starts instead (by its line, where
+// no statement starts at its column now). --since REV is the
+// commit BEFORE_OUT was measured at: its files' lines are matched to the
+// working tree's by a line diff, and a statement on a line changed since
+// is not compared.
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { stripTypeScriptTypes } from 'node:module';
 import { createHash } from 'node:crypto';
@@ -110,37 +123,103 @@ function browserEntries(dir) {
 }
 
 function args(argv) {
-  const out = { node: [], browser: [], compare: null, dest: null };
+  const out = { node: [], browser: [], compare: null, since: null, dest: null };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--node') out.node.push(argv[++i]);
     else if (argv[i] === '--browser') out.browser.push(argv[++i]);
     else if (argv[i] === '--compare') out.compare = [argv[++i], argv[++i]];
+    else if (argv[i] === '--since') out.since = argv[++i];
     else out.dest = argv[i];
   }
   return out;
 }
 
-/** compare lists the files whose statement coverage went down from before to after. */
-export function compare(before, after) {
-  const down = [];
-  for (const [file, b] of Object.entries(before)) {
-    if (file === 'total') continue;
-    const a = after[file];
-    const was = b.statements.covered / (b.statements.total || 1);
-    const now = a ? a.statements.covered / (a.statements.total || 1) : 0;
-    if (now + 1e-9 < was) down.push(`${file}: ${(was * 100).toFixed(1)}% → ${(now * 100).toFixed(1)}%`);
+/** ran reads an OUT folder's statements, per file under ui/src: where each starts ("line:column"), and whether either instrument ran it. */
+function ran(out) {
+  const files = new Map();
+  for (const part of ['node', 'browser']) {
+    let r;
+    try {
+      r = JSON.parse(readFileSync(join(out, part, 'coverage-final.json'), 'utf8'));
+    } catch {
+      continue; // that instrument was not measured
+    }
+    for (const [path, d] of Object.entries(r)) {
+      const name = (/(ui\/src\/.*)$/.exec(path) ?? [path, path])[1];
+      const seen = files.get(name) ?? new Map();
+      files.set(name, seen);
+      for (const [id, loc] of Object.entries(d.statementMap)) {
+        const key = `${loc.start.line}:${loc.start.column}`;
+        seen.set(key, (seen.get(key) ?? false) || d.s[id] > 0);
+      }
+    }
   }
-  return down;
+  return files;
+}
+
+/** lineMap matches the lines of before to those of now that a longest common subsequence keeps (1-based; a line changed has none). */
+export function lineMap(before, now) {
+  const a = before.split('\n');
+  const b = now.split('\n');
+  const L = Array.from({ length: a.length + 1 }, () => new Uint32Array(b.length + 1));
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) L[i][j] = a[i] === b[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const map = new Map();
+  for (let i = 0, j = 0; i < a.length && j < b.length; ) {
+    if (a[i] === b[j]) map.set(++i, ++j);
+    else if (L[i + 1][j] >= L[i][j + 1]) i++;
+    else j++;
+  }
+  return map;
+}
+
+/**
+ * compare lists the statements reached before that nothing reaches after:
+ * before and after are ran()'s, source(file) gives a file's text then and
+ * now ({ before, now }, null for a file that is gone or unchanged).
+ */
+export function compare(before, after, source = () => null) {
+  const lost = [];
+  for (const [file, seen] of before) {
+    const now = after.get(file) ?? new Map();
+    const text = source(file);
+    const map = text ? lineMap(text.before, text.now) : null;
+    if (text?.now === null) {
+      if ([...seen.values()].some(Boolean)) lost.push(`${file}: gone`);
+      continue;
+    }
+    for (const [key, hit] of seen) {
+      if (!hit) continue;
+      const [line, col] = key.split(':').map(Number);
+      const to = map ? map.get(line) : line;
+      if (to === undefined) continue; // the line changed since: not comparable
+      // The same start, or (where the map now starts no statement there: a rewritten file maps its
+      // build differently) any statement starting on that line.
+      const reached = now.has(`${to}:${col}`) ? now.get(`${to}:${col}`) : [...now].some(([k, h]) => h && k.startsWith(`${to}:`));
+      if (!reached) lost.push(`${file}:${to}:${col}${text ? ' | ' + text.now.split('\n')[to - 1].trim() : ''}`);
+    }
+  }
+  return lost;
 }
 
 async function main() {
   const a = args(process.argv.slice(2));
   if (a.compare) {
-    const [b, n] = a.compare.map((f) => JSON.parse(readFileSync(f, 'utf8')));
-    const down = compare(b, n);
-    for (const d of down) console.log('down: ' + d);
-    console.log(`statements: ${b.total.statements.pct}% before, ${n.total.statements.pct}% after; ${down.length} files down`);
-    return down.length ? 1 : 0;
+    const [b, n] = a.compare.map(ran);
+    const root = resolve(UI, '..');
+    const source = (file) => {
+      let now = null;
+      try {
+        now = readFileSync(join(root, file), 'utf8');
+      } catch {}
+      if (!a.since) return now === null ? { before: '', now } : { before: now, now };
+      const before = execFileSync('git', ['show', `${a.since}:${file}`], { cwd: root, encoding: 'utf8' });
+      return { before, now };
+    };
+    const lost = compare(b, n, source);
+    for (const l of lost) console.log('not reached now: ' + l);
+    const total = (m) => [...m.values()].reduce((t, s) => t + [...s.values()].filter(Boolean).length, 0);
+    console.log(`statements reached: ${total(b)} before, ${total(n)} after (each instrument's map); ${lost.length} reached before and not now`);
+    return lost.length ? 1 : 0;
   }
   if (!a.dest) throw new Error('usage: coverage.mjs OUT [--node DIR]… [--browser DIR]…');
   // Each instrument is reported on its own, then united per statement:
