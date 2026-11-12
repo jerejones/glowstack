@@ -323,9 +323,9 @@ describe('the shells', { concurrency: 16 }, () => {
     const cases = [
       ['nope/at/all', 'There’s no page here', /no page at “\/nope\/at\/all”/],
       ['place/no-such-place', 'There’s no such place', /“no-such-place” isn’t a place on this house/],
-      ['why/strip/no-such-strip', 'There’s no such strip', /“no-such-strip” isn’t a strip/],
       ['workshop/views/lens', 'There’s no such view', /no view called “lens”/],
-      ['workshop/views/constructor', 'There’s no such view', /no view called “constructor”/],
+      // A strip that does not exist, and a view named what every object has ("constructor"),
+      // are check.test.ts's; the screen draws them as it draws the place and the view.
     ];
     for (const [options, way] of [[PHONE, 'Go to Tonight'], [DESK, 'Go to the studio']]) {
       for (const [path, title, line] of cases) {
