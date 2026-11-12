@@ -28,11 +28,14 @@
 // data-inert: the kit's one predicate (control.tsx, inert). A control that
 // looks disabled and still issues permits fails.
 //
-// Every distinct kind of control (its role or tag, its first class, whether
-// it submits (and a form with a field), opens or waits, enabled or not) gets every gesture at each of
-// its hit regions: its middle (the words), inside its edge (the padding),
-// and its icon; further instances of a kind get the basic gestures at their
-// middle. The five test files that use this run side by side.
+// Whether a control reports through its guard, and sits in one, is
+// tools/style.ts's (guardProblems), read from every control as written;
+// the guard's rule for every order of events is gestures.test.ts's. The
+// walks are the wiring's backstop: one press per kind of control (its
+// role or tag, its first class, whether it submits, opens or waits,
+// enabled or not), and one straight scroll (and a sideways swipe along a
+// row) per scroll signature (parts()). The test files that use this run
+// side by side.
 
 import { chrome, playwright, startGlowstack, watch } from './harness.mjs';
 
@@ -108,9 +111,9 @@ export async function kitServer() {
 
 /**
  * shard has a page walk one shard of /kit's parts: every n-th
- * representative, from the k-th (parts() marks the others skip). Call it
- * before the page's parts are read. A walk split across n pages at once
- * presses each part once, the first of each kind with every gesture, as
+ * representative of each walk, from the k-th (parts() marks the others
+ * kindSkip and scrollSkip). Call it before the page's parts are read. A
+ * walk split across n pages at once presses each representative once, as
  * one page would.
  */
 export function shard(page, k, n) {
@@ -187,28 +190,38 @@ export async function watchKit(page) {
  * parts marks every control part drawn inside root that is not yet marked,
  * in page order, with data-walk (numbering on from `from`), and gives each
  * its kind, whether it is gated (inside data-gated and not data-stays-live),
- * whether it is disabled now, its name, and whether it is the first of its
- * signature on the page (rep), and the hit regions it is pressed at.
+ * whether it is disabled now, its name, the hit regions it is touched at,
+ * and whether it represents others for each walk:
  *
- * A part's signature is everything that decides what a gesture on it
- * does: its kind (the code that handles it), whether it is gated or a
- * typed number's live field, how many guards it sits in, the layer it is
- * drawn in (a sheet, a menu, the page), whether it has an
- * icon away from its middle, and, for the browser's own choice between a
- * scroll and a press, the touch-action of it, its ancestors and its
- * descendants, and whether it sits in a scroller of its own or a row that
- * scrolls sideways. Two parts with one signature take the same paths
- * through the guard, React Aria and the browser; the walks press the first
- * of each (the coverage of every case, recorded per case, showed the
- * others reach nothing more), and check every part for what needs no
- * gesture: that it disables, and that a part that looks unavailable sits
- * in an inert guard.
+ * - kindRep: the first of its kind of control (the code that handles it:
+ *   role or tag, its component's class, a submit, an opener, a waiting
+ *   button), with whether it is gated or a typed number's live field.
+ *   The disabled walk presses one of each: whether a control reports
+ *   through its guard, and sits in one, is tools/style.ts's (guardProblems)
+ *   for every control as written; the guard's rule for every order of
+ *   events is gestures.test.ts's. One press per kind is the wiring's
+ *   backstop, for a control the static rule cannot read.
+ * - scrollRep: the first of its scroll signature, everything the browser
+ *   reads to choose between a scroll and a press: the touch-action of the
+ *   part, its ancestors and its descendants (tools/kitcss.test.ts: only a
+ *   range's grip declares one), the scroller it sits in, the row that
+ *   scrolls sideways, the layer it is drawn in (a sheet, a modal question
+ *   or a menu, which may lock the page's scrolling), and its hit regions.
+ *   Which control is under the
+ *   finger is not among them (the browser does not read it), so two parts
+ *   with one scroll signature take the one path: one straight scroll, and
+ *   the sideways swipe along a row, each at every hit region.
+ *
+ * Every part, representative or not, is still checked for what needs no
+ * gesture: that it disables, and that one that looks unavailable sits in
+ * an inert guard.
  */
 export async function parts(page, root, from = 0, freshOnly = false) {
   return page.evaluate(([root, sel, from, freshOnly]) => {
     const out = [];
     let i = from;
-    const seen = (window.__signatures ??= new Set());
+    const kinds = (window.__kinds ??= new Set());
+    const scrolls = (window.__scrolls ??= new Set());
     const touch = (e) => {
       const out = [];
       for (let n = e; n; n = n.parentElement) {
@@ -240,23 +253,22 @@ export async function parts(page, root, from = 0, freshOnly = false) {
         const kind = `${e.getAttribute('role') ?? e.tagName.toLowerCase()}.${classes}.${does}.${off ? 'off' : 'on'}`;
         const gated = (!!e.closest('[data-gated]') || !!e.closest('[data-pends]')) && !stays;
         const field = stays && e.matches('input:not([type=range]), textarea') && !!e.closest('[data-gated]');
-        let guards = 0;
-        for (let n = e.closest('[data-guard]'); n; n = n.parentElement?.closest('[data-guard]')) guards++;
-        const icon = e.querySelector('svg');
-        const ir = icon?.getBoundingClientRect();
-        const layer = e.closest('dialog, [role=dialog], [role=menu], [role=listbox]');
-        const signature = [kind, gated, field, guards, layer ? layer.getAttribute('role') ?? layer.tagName : '', !!ir && ir.width >= 2 && Math.abs(ir.left + ir.width / 2 - (r.left + r.width / 2)) > 8,
-          touch(e), [...e.querySelectorAll('*')].map(touch).filter(Boolean).join(','), scroller(e, 'y'), scroller(e, 'x')].join('|');
         // Its hit regions differ only where the part under the finger does: a native range (its thumb
         // or its track), a part with another inside it, or a descendant with a touch-action of its own.
         // Elsewhere the middle, the edge and the icon are the one part to the guard, React Aria and the
         // browser alike (the guard judges e.target.closest(PART)).
         const regions = e.matches('input[type=range], [role=slider]') || e.querySelector(sel) || [...e.querySelectorAll('*')].some((d) => getComputedStyle(d).touchAction !== 'auto') ? [0, 1, 2] : [0];
-        const rep = !seen.has(signature);
-        seen.add(signature);
-        // a page that walks one shard of the parts (shard()) presses every n-th representative
+        const kindKey = [kind, gated, field].join('|');
+        const layer = e.closest('dialog, [role=dialog], [role=menu], [role=listbox]');
+        const scrollKey = [touch(e), [...e.querySelectorAll('*')].map(touch).filter(Boolean).join(','), scroller(e, 'y'), scroller(e, 'x'), regions.length, layer ? layer.getAttribute('role') ?? layer.tagName : ''].join('|');
+        const kindRep = !kinds.has(kindKey);
+        kinds.add(kindKey);
+        const scrollRep = !scrolls.has(scrollKey);
+        scrolls.add(scrollKey);
+        // a page that walks one shard of the parts (shard()) takes every n-th representative of each walk
         const [k, n] = window.__shard ?? [0, 1];
-        const skip = rep && (window.__reps = (window.__reps ?? -1) + 1) % n !== k;
+        const kindSkip = kindRep && (window.__kindReps = (window.__kindReps ?? -1) + 1) % n !== k;
+        const scrollSkip = scrollRep && (window.__scrollReps = (window.__scrollReps ?? -1) + 1) % n !== k;
         out.push({
           i,
           kind,
@@ -265,9 +277,11 @@ export async function parts(page, root, from = 0, freshOnly = false) {
           // a typed number's field: it stays live while its Apply waits for the link
           field,
           off,
-          rep,
+          kindRep,
+          kindSkip,
+          scrollRep,
+          scrollSkip,
           regions,
-          skip,
           what: `${e.getAttribute('role') ?? e.tagName.toLowerCase()} "${(e.getAttribute('aria-label') || e.textContent || e.id).trim().replace(/\s+/g, ' ').slice(0, 40)}"`,
         });
         i++;
@@ -352,22 +366,19 @@ export async function pointsOf(el) {
  * What the walks press, now that gestures.test.ts holds the guard's rule
  * for every order of events (a press begun inert, a press cut while held,
  * the link back in between, a Shift or another button between, a script's
- * click, a key held across the cut): the wiring. Each kind of control is
- * shown to reach the guard by a pointer (a tap, with React Aria's delayed
- * click) and by its keys; its other parts by the tap; each kind of enabled
- * gated control to be cut while held by a pointer and by a key; a typed
- * number's live field by typing and Enter; each editor's refused Apply by
- * a newer press with a script's click. A scroll is the browser's choice,
- * made from the touch's path and the touch-action around the part (in its
- * signature), never from which control is under it: one straight scroll a
- * signature (and the swipe along a row that scrolls sideways) shows the
- * browser takes it and the control changes nothing. The slow, held and
- * diagonal paths are kit.test.mjs's, on the two kinds that can claim a
- * touch: the slider (M1) and the stepper's hold (M7).
+ * click, a key held across the cut), and tools/style.ts that every control
+ * reports through its guard and sits in it: the wiring, once per kind.
+ * Each kind of control is tapped while disabled (with React Aria's delayed
+ * click), at its middle; each kind of enabled gated control is pressed and
+ * cut while held; a typed number's live field is typed in and its Enter
+ * pressed; each editor's refused Apply gets a newer press with a script's
+ * click. The other gestures below stay for a walk run by hand. A key's
+ * path is the guard's (keyDown and keyUp, gestures.test.ts) and reaches
+ * the same report() as a tap; a press at a part's edge or on its icon is
+ * judged by the part it lands in (e.target.closest(PART)), as at its middle.
  */
-export const WIRED = ['tapped, then the link back at once', 'keys and typing, then the link back'];
-export const WIRED_REST = ['tapped, then the link back at once'];
-export const INTERRUPTED = ['begun enabled, cut while held, the link back, released in place', 'Space held, cut, the link back, Space let go'];
+export const WIRED = ['tapped, then the link back at once'];
+export const INTERRUPTED = ['begun enabled, cut while held, the link back, released in place'];
 export const FIELD = ['typed in and Enter, then the link back'];
 export const FALLBACK = ['the left button held on it, and a script\'s click'];
 
@@ -493,27 +504,23 @@ async function prepScrolls(page) {
 }
 
 /**
- * walkScrolls touches every part in list with the SCROLLS (all of them, at
- * each of its hit regions, on the first part of each kind; the straight
- * one, at its middle, on the rest), and a part in a row that scrolls
- * sideways also with a sideways swipe; it pushes what went wrong onto
- * problems. A straight scroll, or the sideways swipe, must scroll and
- * nothing else (in a state that locks scrolling, mustScroll is false: it
- * changes nothing); every other touch is a scroll or an adjustment, never
- * both.
+ * walkScrolls touches the first part of each scroll signature in list
+ * (parts(), scrollRep) with a straight scroll at each of its hit regions,
+ * and a part in a row that scrolls sideways also with a sideways swipe; it
+ * pushes what went wrong onto problems. Each must scroll and nothing else
+ * (in a state that locks scrolling, mustScroll is false: it changes
+ * nothing). The other paths of SCROLLS (a slow start, held, diagonal) are
+ * kit.test.mjs's M1 and M7, on the two kinds that can claim a touch.
  */
 export async function walkScrolls(page, kit, finger, list, problems, full, again, mustScroll = true, within = '') {
   await prepScrolls(page);
   let walked = 0;
   for (const c of list) {
-    if (!c.rep) continue;
-    const first = !full.has(c.kind);
-    full.add(c.kind);
-    if (c.skip) continue;
+    if (!c.scrollRep || c.scrollSkip) continue;
     for (const [name, steps] of [SCROLLS[0], SIDEWAYS]) {
       const sideways = name === SIDEWAYS[0];
       const plain = name === SCROLLS[0][0] || sideways;
-      for (const at of first ? c.regions : [0]) {
+      for (const at of c.regions) {
         let before = await page.evaluate(([i, at, sw]) => window.__prep(i, at, sw), [c.i, at, sideways]);
         if (!before && again) {
           await again();
@@ -554,50 +561,6 @@ export async function walkScrolls(page, kit, finger, list, problems, full, again
         walked++;
       }
     }
-  }
-  return walked;
-}
-
-/**
- * walkWheel turns a mouse wheel over every part in list (1440 px) and
- * pushes what went wrong onto problems: the wheel never changes a value or
- * reaches a handler. On the page it must scroll; in an opened state, it
- * must when the part's own scroller (a sheet's body) can. A state the
- * wheel closes (a menu) is opened again for the next part.
- */
-export async function walkWheel(page, kit, list, problems, again, within = '') {
-  const kept = (v) => v.split('|').slice(2).join('|'); // not what is open: a wheel may close a menu
-  let walked = 0;
-  for (const c of list) {
-    // Nothing of Glowstack's listens to a wheel, and no control is one a wheel steps (tools/style.ts
-    // holds both): what is left is the browser's native range, which must ignore it.
-    if (!c.rep || c.skip || !c.range) continue;
-    const el = await part(page, c, again);
-    if (!el) continue;
-    const before = await el.evaluate((e) => {
-      e.scrollIntoView({ block: 'center' });
-      let sc = null;
-      for (let n = e.parentElement; n; n = n.parentElement) {
-        const st = getComputedStyle(n);
-        if (/(auto|scroll)/.test(st.overflowY) && n.scrollHeight > n.clientHeight + 1) {
-          sc = n;
-          break;
-        }
-      }
-      window.__wsc = sc ?? document.scrollingElement;
-      const r = e.getBoundingClientRect();
-      return { x: r.left + r.width / 2, y: r.top + r.height / 2, own: !!sc, top: window.__wsc.scrollTop, room: window.__wsc.scrollHeight - window.__wsc.clientHeight };
-    });
-    await probe.start(`wheel ${c.kind} ${c.what}`);
-    await page.mouse.move(before.x, before.y);
-    const was = { heard: await kit.heard(), values: kept(await kit.values()) };
-    await page.mouse.wheel(0, before.top > before.room / 2 ? -240 : 240);
-    // the wheel scrolls smoothly: wait for it to start, at most a second
-    const moved = await page.waitForFunction((top) => window.__wsc.scrollTop !== top, before.top, { timeout: 1000 }).then(() => true, () => false);
-    if (!moved && (!within || before.own)) problems.push(`${within}${c.what}: the wheel did not scroll`);
-    if ((await kit.heard()) !== was.heard || kept(await kit.values()) !== was.values) problems.push(`${within}${c.what}: the wheel changed a value`);
-    await probe.end();
-    walked++;
   }
   return walked;
 }
@@ -741,13 +704,12 @@ function interruptions(page, finger) {
 /**
  * walkDisabled reads which parts look unavailable without being inert,
  * cuts the link (and makes the waiting form wait), and, for every part in
- * list: a gated part that is not disabled is a problem; each disabled part
- * gets the disabled gestures (all, at each hit region, on the first of its
- * kind; the first two at its middle on the rest), each with the link
- * restored where it matters, and nothing may reach a handler or change a
- * value. A typed number's live field is typed in and its Enter pressed
- * while its Apply waits. Then each kind of enabled gated part is pressed,
- * or keyed, and cut while held, and must report nothing after the cut.
+ * list: a gated part that is not disabled is a problem; the first disabled
+ * part of each kind is tapped (WIRED), with the link restored where it
+ * matters, and nothing may reach a handler or change a value. A typed
+ * number's live field is typed in and its Enter pressed while its Apply
+ * waits. Then each kind of enabled gated part is pressed and cut while
+ * held, and must report nothing after the cut.
  */
 export async function walkDisabled(page, server, kit, finger, list, problems, full, again) {
   const gestures = disabledGestures(page, finger);
@@ -767,9 +729,8 @@ export async function walkDisabled(page, server, kit, finger, list, problems, fu
     }, c.i);
     if (off === null) continue;
     if (c.gated && !off) problems.push(`${c.what}: still enabled while the link is lost`);
-    if (!c.rep) continue;
+    if (!c.kindRep || c.kindSkip) continue;
     if (c.field) {
-      if (c.skip) continue;
       for (const [name, act] of fieldGestures(page).filter(([n]) => FIELD.includes(n))) {
         el = await part(page, c, again);
         if (!el) break;
@@ -788,11 +749,8 @@ export async function walkDisabled(page, server, kit, finger, list, problems, fu
       continue;
     }
     if (!off) continue;
-    const first = !full.has(c.kind);
-    full.add(c.kind);
-    if (c.skip) continue;
-    for (const [name, act, everywhere] of gestures.filter(([n]) => (first ? WIRED : WIRED_REST).includes(n))) {
-      for (const at of first && everywhere ? c.regions : [0]) {
+    for (const [name, act] of gestures.filter(([n]) => WIRED.includes(n))) {
+      for (const at of [0]) {
         el = await part(page, c, again);
         if (!el) break;
         await el.evaluate((e) => e.scrollIntoView({ block: 'center', inline: 'nearest' }));
@@ -821,8 +779,8 @@ export async function walkDisabled(page, server, kit, finger, list, problems, fu
     if (full.has(`interrupted ${c.kind}`)) continue;
     full.add(`interrupted ${c.kind}`);
     if (kinds++ % n !== k) continue;
-    for (const [name, act, everywhere] of interruptions(page, finger).filter(([n]) => INTERRUPTED.includes(n))) {
-      for (const at of everywhere ? c.regions : [0]) {
+    for (const [name, act] of interruptions(page, finger).filter(([n]) => INTERRUPTED.includes(n))) {
+      for (const at of [0]) {
         const el = await part(page, c, again);
         if (!el) break;
         await el.evaluate((e) => e.scrollIntoView({ block: 'center', inline: 'nearest' }));
@@ -1019,7 +977,7 @@ export async function walkKitScrolls(server) {
     const problems = [];
     const onPage = await parts(page, 'main');
     const walked = await walkScrolls(page, kit, finger, onPage, problems, new Set(), null);
-    return { problems, walked, parts: onPage.length, reps: onPage.filter((c) => c.rep && !c.skip).length };
+    return { problems, walked, parts: onPage.length, reps: onPage.filter((c) => c.scrollRep && !c.scrollSkip).length };
   });
   return {
     problems: shards.flatMap((s) => s.problems),
@@ -1030,18 +988,17 @@ export async function walkKitScrolls(server) {
 }
 
 /**
- * walkKitStates walks the controls in every state an opener on /kit opens,
- * split across SHARDS pages: touch scrolls at 390 px (wheel false), or a
- * mouse wheel over the page and the states at 1440 px (wheel true).
+ * walkKitStates walks touch scrolls over the controls in every state an
+ * opener on /kit opens, at 390 px, split across SHARDS pages.
  */
-export async function walkKitStates(server, wheel) {
-  const shards = await sharded(server, wheel ? DESK : PHONE, SHARDS, async ({ page }) => {
+export async function walkKitStates(server) {
+  const shards = await sharded(server, PHONE, SHARDS, async ({ page }) => {
     const kit = await watchKit(page);
-    const finger = wheel ? null : await fingerOf(page);
+    const finger = await fingerOf(page);
     const problems = [];
     const full = new Set();
     const onPage = await parts(page, 'main');
-    let walked = wheel ? await walkWheel(page, kit, onPage, problems, null) : 0;
+    let walked = 0;
     let next = onPage.length;
     let states = 0;
     for (const w of await openersOf(page)) {
@@ -1050,11 +1007,8 @@ export async function walkKitStates(server, wheel) {
       next += opened.length;
       if (!opened.length) continue;
       states++;
-      if (wheel) walked += await walkWheel(page, kit, opened, problems, again, `in what "${label}" opens: `);
-      else {
-        const locked = await page.evaluate(() => !!document.querySelector('[role=menu], [data-rac][role=dialog]') && !document.querySelector('dialog[open]'));
-        walked += await walkScrolls(page, kit, finger, opened, problems, full, again, !locked, `in what "${label}" opens: `);
-      }
+      const locked = await page.evaluate(() => !!document.querySelector('[role=menu], [data-rac][role=dialog]') && !document.querySelector('dialog[open]'));
+      walked += await walkScrolls(page, kit, finger, opened, problems, full, again, !locked, `in what "${label}" opens: `);
       await close();
     }
     return { problems, walked, states };

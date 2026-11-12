@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // The controls kit's first property (kitwalk.mjs), in the states an opener
-// on /kit opens: a touch scroll on the first control part of each
+// on /kit opens: a touch scroll on the first control part of each scroll
 // signature in every one, at 390 px, split across pages that run side by
 // side.
 import { after, before, test } from 'node:test';
@@ -20,10 +20,11 @@ after(async () => {
   await server?.stop();
 });
 
-test('a scroll never changes a value: a touch scroll begun on every kind of control part in every state an opener on /kit opens, at 390 px', { skip }, async () => {
-  const { problems, walked, states } = await walkKitStates(server, false);
+test('a scroll never changes a value: a touch scroll begun on every kind of control part in every state an opener on /kit opens, at 390 px', { skip }, async (t) => {
+  const { problems, walked, states } = await walkKitStates(server);
+  t.diagnostic(`walked ${walked}: ${JSON.stringify({ walked, states })}`);
   assert.ok(states >= 4, `the controls of ${states} opened states (the sheet, the question, the menu, the editors)`);
-  assert.ok(walked > 20, `${walked} touches`);
+  assert.ok(walked >= 8, `${walked} touches over ${states} states`);
   assert.deepEqual(problems, []);
 });
 
