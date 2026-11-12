@@ -61,8 +61,8 @@ export const STYLE = `
  * fills with icons, disabled words on a quieter surface, a spinner that
  * turns, buttons whose fills change with a transition and a chip whose
  * color pulses under its words, at sizes in rem, so every setting lays it
- * out again. On the GPU, with other pages measured in the same browser,
- * this is where the sweep read stale tiles before C3
+ * out again. Rasterized on the GPU, with other pages measured in the same
+ * browser, this is where the sweep read stale tiles before C3
  * (docs/architecture.md, C3.1).
  */
 const GALLERY = (() => {

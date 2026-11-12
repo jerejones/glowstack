@@ -34,6 +34,19 @@ import { join } from 'node:path';
  */
 export const BACKEND = 'gl-egl';
 
+/**
+ * In gpu mode WebGL (the house) draws on the GPU, and the page itself is
+ * rasterized and composited on the CPU (docs/architecture.md, C2.6). The
+ * card held each page's tiles and each screenshot's buffers otherwise: one
+ * /kit at desk size held 128 MiB and holds 11; eight pages in eight browsers
+ * 1,159 and 88; a full end-to-end run, every file at once, rose 3.1 GB over
+ * the desktop's own and rises about 1. Several work packages check at once
+ * on one card, and three such runs once exhausted it. A full run's CPU is
+ * about the same. With no GPU raster, C3.1's stale tiles have no ground,
+ * and the sweep's pages share browsers again (sweep.mjs, lanes).
+ */
+const RASTER = ['--disable-gpu-rasterization', '--disable-gpu-compositing'];
+
 const FLAGS = {
   'gl-egl': ['--use-angle=gl-egl', '--ignore-gpu-blocklist'],
   vulkan: ['--use-angle=vulkan', '--enable-features=Vulkan', '--ignore-gpu-blocklist'],
@@ -76,8 +89,10 @@ export function executable() {
 /**
  * launch starts Chromium in the GL mode asked for and resolves to the
  * browser, with browser.gl = { mode, asked, backend, renderer, fellBack,
- * line }. mode is what it runs in ('gpu', 'software' or 'off'), asked what
- * was asked for, fellBack why gpu was not kept (or null).
+ * raster, line }. mode is what it runs in ('gpu', 'software' or 'off'),
+ * asked what was asked for, fellBack why gpu was not kept (or null), raster
+ * where the page is rasterized and composited ('cpu' in every mode now;
+ * screenshots differ by it as by mode, C2.4).
  *
  * gl is 'gpu', 'software' or 'off' (default $GLOWSTACK_GL, else 'gpu').
  * simulate: 'no-gpu' starts gpu mode as on a machine with no GPU (tests).
@@ -90,7 +105,7 @@ export async function launch(pw, { gl = process.env.GLOWSTACK_GL || 'gpu', backe
   const start = (flags) => pw.chromium.launch({ headless: true, executablePath, args: [...flags, ...args], ...(env ? { env } : {}) });
   let browser, found, fellBack = null, mode = gl;
   if (gl === 'gpu') {
-    browser = await start([...FLAGS[backend], ...(simulate === 'no-gpu' ? FLAGS['no-gpu'] : [])]);
+    browser = await start([...FLAGS[backend], ...RASTER, ...(simulate === 'no-gpu' ? FLAGS['no-gpu'] : [])]);
     found = await renderer(browser);
     if (found === null || SOFTWARE_RENDERER.test(found)) {
       fellBack = found === null ? 'no WebGL context was made' : `the renderer was a software one, ${found}`;
@@ -102,10 +117,10 @@ export async function launch(pw, { gl = process.env.GLOWSTACK_GL || 'gpu', backe
     browser = await start(FLAGS[mode]);
     found = await renderer(browser);
   }
-  const what = mode === 'gpu' ? `gpu (${backend})` : mode === 'off' ? 'off (WebGL disabled)' : 'software';
+  const what = mode === 'gpu' ? `gpu (${backend}), pages drawn on the CPU` : mode === 'off' ? 'off (WebGL disabled)' : 'software';
   const line = `GL: ${what}; renderer ${found ?? 'none (no WebGL context)'}` +
     (fellBack ? `. gpu was asked for and is not available (${fellBack}), so this runs in software` : '');
-  browser.gl = { mode, asked: gl, backend: mode === 'gpu' ? backend : null, renderer: found, fellBack, line };
+  browser.gl = { mode, asked: gl, backend: mode === 'gpu' ? backend : null, renderer: found, fellBack, raster: 'cpu', line };
   log(line);
   if (process.env.GLOWSTACK_JS_COVERAGE) covered(browser, process.env.GLOWSTACK_JS_COVERAGE);
   return browser;

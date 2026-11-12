@@ -401,27 +401,42 @@ async function pool(jobs, n) {
 }
 
 /**
- * lanes gives the sweep n browsers, each to measure one page at a time:
- * on the GPU, the one it was given and n - 1 more started through the
- * launch helper in the same mode, each checked to have the same WebGL
- * renderer. Pages measured at once in one browser share its GPU process,
- * and there a screenshot can show tiles the page drew several changes
- * earlier, the same in every picture, so no sequence of pictures can
- * catch it (docs/architecture.md, C3.1). One page per browser never
- * showed it.
- * close() closes the ones it started.
+ * PAGES_PER_BROWSER is how many of the sweep's pages one browser holds at
+ * once when its pages are rasterized and composited on the CPU (C2.6): its
+ * compositor is one thread for all of them. Measured alone, eight pages on
+ * the planted pages (wall, CPU): in one browser 129 s, 173 s; in two 101 s,
+ * 180 s; in four 92 s, 189 s; in eight 91 s, 203 s. Two to a browser is as
+ * fast as one, for less CPU and half the browsers' memory on the card.
+ */
+export const PAGES_PER_BROWSER = 2;
+
+/**
+ * lanes gives the sweep a browser for each of n lanes, each lane measuring
+ * one page at a time, and close() closes the browsers it started.
+ *
+ * Where the pages are rasterized on the CPU (raster 'cpu', every mode the
+ * launch helper starts now), the lanes share browsers, PAGES_PER_BROWSER to
+ * each: the one it was given and more started through the launch helper in
+ * the same mode, each checked to have the same WebGL renderer. In software
+ * and with WebGL off, which are CPU-bound, all share the one, as before C3.
+ *
+ * A browser that rasterizes on the GPU (none the helper starts) gets a
+ * browser for each lane: with several pages measured at once in one such
+ * browser, a screenshot can show tiles a page drew several changes
+ * earlier, the same in every picture, so no sequence of pictures can catch
+ * it (docs/architecture.md, C3.1); one page per browser never showed it.
  */
 async function lanes(browser, n) {
-  // Software rendering has no GPU raster, and CPU-bound browsers are not
-  // multiplied: there the pages share the one browser, as before C3.
   if (n <= 1 || browser.gl?.mode === 'software' || browser.gl?.mode === 'off') return { all: Array(n).fill(browser), close: async () => {} };
   if (!browser.gl) throw new Error('sweep: the browser was not started by ui/e2e/launch.mjs, so no more like it can be started');
+  const per = browser.gl.raster === 'cpu' ? PAGES_PER_BROWSER : 1;
+  const count = Math.ceil(n / per);
   const pw = { chromium: browser.browserType() };
   const more = [];
   const close = () => Promise.all(more.map((b) => b.close().catch(() => {})));
   try {
     // started together: each takes a second to come up, and they wait on nothing of each other's
-    const started = await Promise.allSettled(Array.from({ length: n - 1 }, () => launch(pw, { gl: browser.gl.mode, ...(browser.gl.backend ? { backend: browser.gl.backend } : {}), log: () => {} })));
+    const started = await Promise.allSettled(Array.from({ length: count - 1 }, () => launch(pw, { gl: browser.gl.mode, ...(browser.gl.backend ? { backend: browser.gl.backend } : {}), log: () => {} })));
     for (const r of started) if (r.status === 'fulfilled') more.push(r.value);
     for (const r of started) if (r.status === 'rejected') throw r.reason;
     for (const b of more) if (b.gl.line !== browser.gl.line) throw new Error(`sweep: a browser came up unlike the first (${b.gl.line}; the first: ${browser.gl.line})`);
@@ -429,15 +444,16 @@ async function lanes(browser, n) {
     await close();
     throw e;
   }
-  return { all: [browser, ...more], close };
+  const all = [browser, ...more];
+  return { all: Array.from({ length: n }, (_, i) => all[Math.floor(i / per)]), close };
 }
 
 /**
  * The most pages the sweep, or a set of shots, holds open at once. A page
  * is a session to the server once the client holds a socket; F3b allows
  * sixteen, and eight leaves room for a developer's and a reviewer's own
- * browsers (docs/architecture.md, F4c.3). The sweep holds each in a
- * browser of its own (C3.1).
+ * browsers (docs/architecture.md, F4c.3). The sweep holds them
+ * PAGES_PER_BROWSER to a browser (lanes; C2.6, C3.1).
  */
 export const MAX_PAGES = 8;
 
@@ -456,8 +472,8 @@ export function parallel(servers = 1) {
  * mount ("/v2/looks"); base is the server, or a list of servers showing
  * the same site, among which the pages are spread, at most MAX_PAGES on
  * each (a page is one of a server's sixteen screens). browser is one the
- * launch helper started; the sweep starts jobs - 1 more like it and closes
- * them after, so each page is measured in a browser of its own. Resolves
+ * launch helper started; the sweep starts more like it as its lanes need
+ * (lanes) and closes them after. Resolves
  * to { loads, ms, browser }.
  */
 export async function sweep(browser, base, routes, { widths = WIDTHS, settings = SETTINGS, jobs, edges = true, boots = BOOT } = {}) {

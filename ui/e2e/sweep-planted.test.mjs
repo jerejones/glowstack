@@ -57,7 +57,7 @@ after(async () => {
 
 let rows;
 async function swept() {
-  // eight at once, each in a browser of its own, as the sweep holds them
+  // eight at once, two to a browser, as the sweep holds them
   rows ??= findings(await sweep(browser, base, RUN.map(([n]) => '/' + n)));
   return rows;
 }

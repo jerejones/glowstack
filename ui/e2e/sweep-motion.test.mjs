@@ -20,7 +20,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { chrome, playwright } from './harness.mjs';
 import { inspect, ready, THRESHOLDS as T } from './sweep/inspect.mjs';
-import { judgeContrast } from './sweep/sweep.mjs';
+import { judgeContrast, PAGES_PER_BROWSER } from './sweep/sweep.mjs';
 
 // Every text's pixels are read here, those whose styles alone decide them
 // too (sweep.mjs, SWEEP_VERIFY_STYLES): what is proved is that reading them
@@ -120,9 +120,10 @@ function changes() {
   return out;
 }
 
-// Pages measured at once, each in a browser of its own, as the sweep holds them (C3.1).
+// Pages measured at once, PAGES_PER_BROWSER to a browser, as the sweep holds them (its pages
+// are rasterized on the CPU, so they share browsers: C2.6, C3.1).
 const LANES = 8;
-let server, base, browsers = [];
+let server, base, started = [], browsers = [];
 before(async () => {
   if (skip) return;
   server = http.createServer((req, res) => {
@@ -133,10 +134,11 @@ before(async () => {
   });
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
   base = `http://127.0.0.1:${server.address().port}`;
-  browsers = await Promise.all(Array.from({ length: LANES }, () => chrome(pw, { log: () => {} })));
+  started = await Promise.all(Array.from({ length: Math.ceil(LANES / PAGES_PER_BROWSER) }, () => chrome(pw, { log: () => {} })));
+  browsers = Array.from({ length: LANES }, (_, i) => started[Math.floor(i / PAGES_PER_BROWSER)]);
 });
 after(async () => {
-  await Promise.all(browsers.map((b) => b.close()));
+  await Promise.all(started.map((b) => b.close()));
   await new Promise((ok) => (server ? server.close(ok) : ok()));
 });
 

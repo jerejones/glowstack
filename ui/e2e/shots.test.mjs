@@ -72,16 +72,21 @@ test('a set compared with itself is all the same; one changed screen is reported
 });
 
 // C2: each set records the GL mode and renderer it was taken in, and two
-// sets taken in different modes are not compared.
-test('a set records its GL mode and renderer, and sets from two modes are refused', { skip }, async () => {
+// sets taken in different modes are not compared; nor two whose pages were
+// rasterized in different places (C2.6: a gpu set from before it records none).
+test('a set records its GL mode, renderer and raster, and sets from two modes or rasters are refused', { skip }, async () => {
   const a = join(tmp, 'a');
   const set = JSON.parse(readFileSync(join(a, 'shots.json'), 'utf8'));
   assert.equal(set.gl.mode, browser.gl.mode);
   assert.equal(set.gl.renderer, browser.gl.renderer);
   assert.match(set.gl.line, /^GL: /);
-  const other = join(tmp, 'other-mode'), old = join(tmp, 'no-mode'), out = join(tmp, 'out-modes');
+  assert.equal(set.gl.raster, 'cpu');
+  const other = join(tmp, 'other-mode'), old = join(tmp, 'no-mode'), gpuRaster = join(tmp, 'gpu-raster'), out = join(tmp, 'out-modes');
   cpSync(a, other, { recursive: true });
   cpSync(a, old, { recursive: true });
+  cpSync(a, gpuRaster, { recursive: true });
+  const { raster: _, ...before } = set.gl;
+  writeFileSync(join(gpuRaster, 'shots.json'), JSON.stringify({ ...set, gl: { ...before, mode: 'gpu' } }));
   const mode = set.gl.mode === 'software' ? 'gpu' : 'software';
   writeFileSync(join(other, 'shots.json'), JSON.stringify({ ...set, gl: { ...set.gl, mode, renderer: 'another renderer' } }));
   writeFileSync(join(old, 'shots.json'), JSON.stringify({ ...set, gl: undefined }));
@@ -91,6 +96,7 @@ test('a set records its GL mode and renderer, and sets from two modes are refuse
   assert.match(r.stderr, /will not compare sets taken in different GL modes/);
   assert.ok(!existsSync(join(out, 'changes.md')), 'nothing is written');
   assert.match(run(old, a).stderr, /does not record the GL mode/);
+  if (set.gl.mode === 'gpu') assert.match(run(gpuRaster, a).stderr, /will not compare sets whose pages were drawn differently: .* on the GPU, .* on the CPU/);
   const same = run(a, a);
   assert.equal(same.status, 0, same.stderr);
   assert.match(readFileSync(join(out, 'changes.md'), 'utf8'), /Both taken in GL mode /);

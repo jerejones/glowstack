@@ -101,7 +101,7 @@ export async function takeShots(browser, base, routes, out, { mount = '/v2/', la
   }));
   const shots = await pool(jobs, parallel());
   mkdirSync(out, { recursive: true });
-  const gl = browser.gl ? { mode: browser.gl.mode, backend: browser.gl.backend, renderer: browser.gl.renderer, line: browser.gl.line } : null;
+  const gl = browser.gl ? { mode: browser.gl.mode, backend: browser.gl.backend, renderer: browser.gl.renderer, raster: browser.gl.raster, line: browser.gl.line } : null;
   writeFileSync(join(out, 'shots.json'), JSON.stringify({ label, browser: 'Chromium ' + browser.version(), gl, taken: new Date().toISOString(), shots }, null, 2));
   return shots;
 }
@@ -187,6 +187,11 @@ export function modeProblem(before, after, beforeDir = 'before', afterDir = 'aft
   }
   if (before.gl.mode !== after.gl.mode) {
     return `shots: will not compare sets taken in different GL modes: ${beforeDir} in ${before.gl.mode} (${before.gl.renderer}), ${afterDir} in ${after.gl.mode} (${after.gl.renderer}). Take both in one mode (GLOWSTACK_GL).`;
+  }
+  // A gpu set that does not say was rasterized on the GPU (taken before C2.6), which rounds otherwise.
+  const raster = (set) => set.gl.raster ?? (set.gl.mode === 'gpu' ? 'gpu' : 'cpu');
+  if (raster(before) !== raster(after)) {
+    return `shots: will not compare sets whose pages were drawn differently: ${beforeDir} rasterized on the ${raster(before).toUpperCase()}, ${afterDir} on the ${raster(after).toUpperCase()}. Take both again with this checkout's scripts/shots.sh.`;
   }
   return null;
 }

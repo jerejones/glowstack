@@ -988,12 +988,11 @@ Numbered by slice, so slices built side by side never collide.
   reported); each later one starts from the top of the page or of the
   open modal sheet, and every scroll is put back after it. Eight pages
   are measured at once (half the machine's threads, 2 to 8;
-  `SWEEP_JOBS`), on the GPU each in a browser of its own (C3.1): the
-  sweep is given one browser and starts the others through the launch
-  helper in the same mode, checks that each names the same renderer, and
-  closes them after. In software mode, which has no GPU raster and whose
-  browsers are not multiplied, they share the one browser. Each page has
-  its own context, closed before the next starts.
+  `SWEEP_JOBS`), two to a browser (C2.6, C3.1): the sweep is given one
+  browser and starts the others through the launch helper in the same
+  mode, checks that each names the same renderer, and closes them after.
+  In software mode, which is CPU-bound, they share the one browser. Each
+  page has its own context, closed before the next starts.
   Every screen is screenshotted three times for its contrast (sentence
   18), and twice more for each further round of the check it needs. On the 31 paths
   of F4c's tip (930 screens) it took about 97 s on Chromium alone, about
@@ -1077,9 +1076,10 @@ Numbered by slice, so slices built side by side never collide.
     consistency check (sentence 18) catches a picture that lags behind
     the words, but not a compositor that keeps the same wrong tile under
     them while they come and go. That was
-    seen only with several pages measured at once in one browser, which
-    the sweep no longer does (C3.1); a browser given to the sweep from
-    elsewhere is not checked for other pages.
+    seen only with several pages measured at once in one browser
+    rasterizing on the GPU, which the sweep's browsers no longer do
+    (C2.6, C3.1); a browser given to the sweep from elsewhere is not
+    checked for other pages.
   - **A layer drawn over the words that takes no pointer events:** the
     test for something drawn over text hit-tests, so such a layer is not
     seen as a cover. Where it hides the words wholly they show in no
@@ -1101,7 +1101,7 @@ Numbered by slice, so slices built side by side never collide.
     attributes and text, not read from the accessibility tree; any
     outline or box shadow counts as a focus ring.
   - **WebKit and real devices.** Chromium only.
-- **C2.1. Every browser starts through one helper, on the GPU.**
+- **C2.1. Every browser starts through one helper, with WebGL on the GPU.**
   `ui/e2e/launch.mjs` starts Chromium for the end-to-end harness, the
   sweep, `scripts/shots.sh`, `scripts/keyboard-check.js` and
   `ui/tools/icons.mjs`, and is the only file that names Chrome's GL
@@ -1155,11 +1155,34 @@ Numbered by slice, so slices built side by side never collide.
   taken in the default mode.
 - **C2.5. Browsers may run side by side.** One tool holds one browser
   and opens a fresh context per page, at most eight at once (F4c.3); the
-  sweep, on the GPU, holds up to eight browsers with one page each
-  instead (C3.1); the
+  sweep, on the GPU, holds up to four browsers with two pages each
+  instead (C2.6, C3.1); the
   end-to-end files each start their own. Nothing serializes sweeps
   across checkouts: on the GPU two at once finish together in about the
   time of one, for about a quarter more CPU than two alone (C2.2).
+- **C2.6. On the GPU, WebGL only: the page is drawn on the CPU.** In gpu
+  mode the launch helper turns GPU rasterization and GPU compositing off:
+  the house's WebGL draws on the card, the rest of the page is
+  rasterized and composited on the CPU, and each launch's line says so
+  (`gpu (gl-egl), pages drawn on the CPU`). The card's memory was the
+  reason. Several work packages run their checks at once on one machine,
+  and three full end-to-end runs at once exhausted the NVIDIA driver's
+  memory and froze the desktop on it. GPU raster held every page's tiles
+  and every screenshot's buffers on the card. Measured per browser
+  (its GPU process): `/kit` at 1440 px held 128 MiB, and holds 11; full-page
+  screenshots of it 310, now 11; the house at 390 px 29, now 15; eight
+  pages in eight browsers 1,159, now 88. A full run, every file at once,
+  rose 3.1 GB over the desktop's own and now rises about 1 GB (the
+  sweep's pages two to a browser, C3.1), for about as much CPU.
+  The sweep's facts are the same as on GPU raster, fact for fact on all
+  952 screens and 136 loads. `SWEEP_VERIFY_STYLES=1` finds one
+  disagreement it did not on GPU raster: a cool button pressed on
+  `/kit`, whose wash (`--screen-press`, 6% over the surface) the CPU
+  blends one step darker in green and blue than the styles compute
+  (pixels 10.03 to 1, styles 9.98; the check allows 0.05). The normal
+  sweep judges that text from its styles, the lower of the two. Sets of
+  shots record where their pages were rasterized, and two sets that
+  differ in it are not compared (C2.4).
 - **C3.1. The sweep's pixels: one page per browser, and a consistency
   check.**
   On the GPU, F4c's sweep reported low contrast on honest screens, a
@@ -1197,7 +1220,7 @@ Numbered by slice, so slices built side by side never collide.
   consistency check (F4c.2, sentence 18), so a picture that lags or
   keeps an older state is reported incomplete, not read; a fault that
   repeats the same wrong tile in every picture passes the check, and the
-  separate browsers are what keeps that one away. Over a backdrop that moves
+  separate browsers kept that one away. Over a backdrop that moves
   (the house behind a try-on) every picture differs from the next, so
   opaque words are also judged by the pixels of their own color: they
   came and went only if the picture of them shown has more of it than
@@ -1210,6 +1233,18 @@ Numbered by slice, so slices built side by side never collide.
   the check is the same in both modes. Not changed here: `shots.sh` still takes several
   pages at once in one browser, and its pictures may show the same stale
   tiles on the GPU.
+
+  Since C2.6 no browser the launch helper starts rasterizes on the GPU,
+  so the condition the fault was seen under is gone, and the sweep's
+  pages share browsers again, two to a browser (`PAGES_PER_BROWSER`, for
+  speed: one browser's compositor is one thread). The evidence for
+  sharing, on CPU raster: three runs of the full sweep with every page in
+  one browser and `SWEEP_VERIFY_STYLES=1` (every text read from its
+  pixels), each the same, fact for fact on all 952 screens and 136 loads,
+  as the same run with a browser per page; and the normal sweep shared,
+  the same as before C2.6 with a browser per page on GPU raster. A
+  browser started otherwise that rasterizes on the GPU still gets a
+  browser per page (`lanes`).
 - **C3.2. The sweep never changes what a page is showing in order to
   measure it.** Hiding the words to read what is behind them is the one
   change allowed, and it starts, ends, pauses, resumes or restarts no

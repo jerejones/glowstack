@@ -26,7 +26,9 @@ import { ROOT, SITE_FPS, chrome, glowctlBin, playwright, startGlowstack, stopClo
 // Its tests share the browser and two servers that nothing changes (one
 // lit, one quiet); a test that changes a house starts its own. They run
 // one at a time: several read the canvas's pixels, and pages pictured at
-// once in one browser can show stale tiles (docs/architecture.md, C3.1).
+// once in one browser showed stale tiles when pages were rasterized on
+// the GPU (docs/architecture.md, C3.1; they no longer are, C2.6, and
+// whether they may now run side by side is untested).
 describe('the house', { concurrency: 1 }, () => {
   const pw = playwright();
   const skip = pw ? false : 'PLAYWRIGHT is not set';
