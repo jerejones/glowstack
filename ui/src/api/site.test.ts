@@ -61,6 +61,18 @@ test('the site document: one request per generation and boot, shared while it is
   assert.equal(asked.length, 3);
 });
 
+test('a restart with no reload between: the same generation 0, another boot, asks again', async () => {
+  const a = loadSite(0, 'B4');
+  const n = asked.length;
+  const b = loadSite(0, 'B5');
+  assert.notEqual(b, a, 'another boot at the same generation: another request');
+  assert.equal(asked.length, n + 1);
+  asked[n - 1]!.answer(200, site(0));
+  last().answer(200, { ...site(0), version: 'after the restart' });
+  assert.equal(((await b) as unknown as { version: string }).version, 'after the restart', 'the old boot\'s answer does not answer it');
+  await a;
+});
+
 test('a site request that failed is forgotten: the next caller asks again', async () => {
   const a = loadSite(5, 'B3');
   const n = asked.length;
