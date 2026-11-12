@@ -83,11 +83,19 @@ describe('the shells', { concurrency: 16 }, () => {
     return page.locator('main h1').first().textContent();
   }
 
-  test('every path answers in both shells, with its own heading and title', { skip, concurrency: 8 }, async (t) => {
+  // One path for each way a shell draws a page (PhoneShell: a tab, a screen, a sheet over Tonight,
+  // a task, a desk job; DesktopShell: the studio, the editor, the Workshop; and a page with no
+  // shell). The others take a branch one of these takes, with a heading from the same table
+  // (routes.test.ts: "each page has a name in each shell, and the document title says it"): Looks
+  // for someone, a look's more and eyes up, why a strip is dark, the Workshop's health, calibrate,
+  // travel and schedule, this device. Every route, these included, is loaded at every width by the
+  // sweep, which fails on an error, a rest font and a sideways scroll.
+  const BRANCHES = new Set(['', 'looks', 'try?look=hearth-glow&on=porch', 'look/1', 'dimmers', 'why/look/1', 'shows/1', 'workshop', 'workshop/views/wiring', 'workshop/places', 'card']);
+  test('every way a shell draws a page answers in both shells, with its own heading and title', { skip, concurrency: 8 }, async (t) => {
     // eight pages at once, each one of the server's sixteen screens
     const all = [];
     for (const [shell, options, col] of [['phone', PHONE, 1], ['desktop', DESK, 2]]) {
-      for (const row of ROUTES()) {
+      for (const row of ROUTES().filter((r) => BRANCHES.has(r[0]) || r[0].startsWith('place/'))) {
         const path = row[0];
         const name = row[col];
         all.push(t.test(`${shell}: /${path}`, async () => {
@@ -432,19 +440,8 @@ describe('the shells', { concurrency: 16 }, () => {
     }
   });
 
-  test('at 130% text and from 320 px up, nothing scrolls sideways and headings wrap', { skip }, async () => {
-    for (const [width, path] of [[320, ''], [320, `place/${encodeURIComponent(longest().id)}`], [320, 'nope/at/all'], [320, 'shows/1'], [768, 'looks'], [900, 'workshop/places'], [1024, ''], [1440, 'shows/1']]) {
-      const { ctx, page } = await open({ viewport: { width, height: 800 } }, path);
-      try {
-        await page.locator('main h1').first().waitFor();
-        await page.addStyleTag({ content: 'html { font-size: 130% }' });
-        const wide = await page.evaluate(() => document.scrollingElement.scrollWidth - innerWidth);
-        assert.ok(wide <= 0, `${width} px /${path}: scrolls ${wide} px sideways`);
-      } finally {
-        await ctx.close();
-      }
-    }
-  });
+  // Nothing scrolls sideways at 130% and from 320 px: the sweep's check, on every route at
+  // 320 (and every other width and edge), at 100% and 130%, the unknown path among them.
 
   test('the desktop, the show editor and the Workshop load only when used; three.js only with the house, after the first load', { skip }, async () => {
     const scripts = (seen) => seen.requests.filter((u) => u.endsWith('.js')).map((u) => u.split('/').pop());
