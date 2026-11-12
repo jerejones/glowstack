@@ -4,9 +4,9 @@
 
 // The tokens, the type and the fonts as Chrome draws them (slice F1b): text
 // is drawn in the shipped fonts and no request leaves the host; a first load
-// fetches only the Latin font files; at 130% root size every type style
-// scales and nothing scrolls sideways; reduced motion zeroes the durations;
-// the manifest and its icons load from wherever the page is mounted.
+// fetches only the Latin font files; thumbnails follow reduced motion as it
+// changes; the manifest and its icons load from wherever the page is
+// mounted; bare elements draw on the type scale.
 import { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { VIEWPORTS, busy, chrome, ownServers, playwright, prefixed, restFonts, startGlowstack, stopClock, watch } from './harness.mjs';
@@ -15,9 +15,6 @@ import { VIEWPORTS, busy, chrome, ownServers, playwright, prefixed, restFonts, s
 describe('the styles tests', { concurrency: 16 }, () => {
   const pw = playwright();
   const skip = pw ? false : 'PLAYWRIGHT is not set';
-
-  // The six styles, in px at the browser's default 16 px root.
-  const SIZES = { d1: [30, 34], d2: [22, 28], h: [17, 22], b: [15, 20], m: [13, 18], cap: [12, 16] };
 
   // Each test has a server of its own, with a proxy under /prefix (gs.px): they run side by side.
   const { gs, test } = ownServers(async () => prefixed(await startGlowstack()));
@@ -109,54 +106,12 @@ describe('the styles tests', { concurrency: 16 }, () => {
     }
   });
 
-  test('at 130% root size every type style scales, and nothing scrolls sideways', { skip }, async (t) => {
-    for (const vp of VIEWPORTS) {
-      await t.test(vp.name, async () => {
-        const { ctx, page, seen } = await open(vp, gs.url + '/v2/kit');
-        try {
-          await page.getByText('d1, display: 30 px').waitFor();
-          for (const scale of [1, 1.3]) {
-            await page.evaluate((s) => { document.documentElement.style.fontSize = `${s * 100}%`; }, scale);
-            const got = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-type]')].map((e) => {
-              const st = getComputedStyle(e);
-              return [e.dataset.type, [parseFloat(st.fontSize), parseFloat(st.lineHeight)]];
-            })));
-            for (const [name, [size, line]] of Object.entries(SIZES)) {
-              assert.deepEqual(got[name].map((n) => Math.round(n * 10) / 10), [size * scale, line * scale].map((n) => Math.round(n * 10) / 10), `${name} at ${scale * 100}%`);
-            }
-            // the readout follows the new size
-            await page.getByText(`d1, display: ${30 * scale} px`).waitFor();
-            const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-            assert.equal(wide, 0, `scrolls sideways at ${scale * 100}%`);
-          }
-          assert.deepEqual(seen.errors, []);
-        } finally {
-          await ctx.close();
-        }
-      });
-    }
-  });
-
-  test('reduced motion makes every chrome transition instant', { skip }, async () => {
-    const read = async (reducedMotion) => {
-      const { ctx, page } = await open({ ...VIEWPORTS[0], reducedMotion }, gs.url + '/v2/kit');
-      try {
-        return await page.evaluate(() => {
-          const st = getComputedStyle(document.documentElement);
-          // The build's minifier writes 240ms as .24s, so read each as a number of ms.
-          const ms = (v) => (v.endsWith('ms') ? parseFloat(v) : parseFloat(v) * 1000);
-          return [
-            ...['--dur-sheet', '--dur-pulse', '--dur-collapse', '--dur-step', '--dur-path'].map((k) => ms(st.getPropertyValue(k).trim())),
-            parseFloat(st.getPropertyValue('--press-scale')),
-          ];
-        });
-      } finally {
-        await ctx.close();
-      }
-    };
-    assert.deepEqual(await read('no-preference'), [240, 600, 200, 80, 500, 0.98]);
-    assert.deepEqual(await read('reduce'), [0, 0, 0, 0, 0, 1]);
-  });
+  // At 130% every type style scales: the six styles are in rem (tokens.test.ts, "six type styles, in
+  // rem…"), and nothing else sets a size (tools/style.ts, rule 2); nothing scrolls sideways at 130% is
+  // the sweep's, on every route. Reduced motion makes every chrome transition instant: every motion
+  // token is 0s under it (tokens.test.ts), and every transition and animation names one or is set to
+  // none under it (tools/style.ts, rule 4). A type token in px, and a motion token left moving, were
+  // each red here and in tokens.test.ts.
 
   // A thumbnail decided once, as it was drawn, whether to move: reduced
   // motion asked for while the page was open left it moving until a reload.
