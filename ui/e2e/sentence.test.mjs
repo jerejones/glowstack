@@ -75,6 +75,12 @@ describe('the try-on sentence', { concurrency: 6 }, () => {
    */
   const live = (page) => page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true', null, { timeout: 30_000 });
 
+  /** heard waits until the page has heard a pong to a ping sent from now on (client.ts heardSince). */
+  async function heard(page) {
+    const since = await page.evaluate(() => Date.now());
+    await page.waitForFunction((at) => { const s = window.glowstack.stamp(); return s !== null && Date.now() - s.ago > at; }, since);
+  }
+
   /** clean takes every look off and waits until none is left and its fade is over; on an empty house it has nothing to wait for. */
   async function clean() {
     if (!(await layers()).length) return; // a new server's house: nothing on it, nothing fading
@@ -307,15 +313,20 @@ describe('the try-on sentence', { concurrency: 6 }, () => {
       try {
         let let_go;
         const gate = new Promise((ok) => (let_go = ok));
+        let answered;
+        const answer = new Promise((ok) => (answered = ok));
         // the change reaches the hub at once and its answer waits: a request held there would be stale by the
         // hub's clock once it arrived, 4 s after its pong (F3b.10), which a busy machine reaches
         await o.page.route(/\/do\/tryon\.change$/, async (r) => {
           const res = await r.fetch();
+          answered(res);
           await gate;
           await r.fulfill({ response: res });
         });
         // A change unanswered for 5 s of the page's time is unconfirmed, and Put on is free again: the page's
-        // time stands still while the change is pending, so a busy machine's slow looks stay inside it.
+        // time stands still from just before the change until it is let go, so a busy machine's slow looks stay
+        // inside it. A page whose time stands still sends no pings, so it is stopped just after a pong.
+        await heard(o.page);
         await stopClock(o.page);
         await part.change(o.page);
         await until(async () => await putOnButton(o.page).isDisabled(), 'Put on waits for the change');
@@ -324,11 +335,15 @@ describe('the try-on sentence', { concurrency: 6 }, () => {
         let_go();
         await o.page.clock.resume();
         // Nor did it ping: its last pong is old by the hub's clock, which refuses a press stamped with it as
-        // too late (F3b.10). Press once the page has heard a pong to a ping sent since (client.ts heardSince).
-        const since = await o.page.evaluate(() => Date.now());
-        await o.page.waitForFunction((at) => { const s = window.glowstack.stamp(); return s !== null && Date.now() - s.ago > at; }, since);
+        // too late (F3b.10). Press once it has heard a pong since.
+        await heard(o.page);
+        // On a busy machine the change can reach the hub over 4 s after its pong, and the hub refuses it as too
+        // late (F3b.10), rightly: then the screen says so, and what goes on is the sentence it shows.
+        const res = await answer;
+        const late = res.status() === 409 && (await res.json()).error?.code === 'stale';
+        if (late) await o.page.locator('[data-sentence] [role="alert"]').filter({ hasText: 'too late' }).waitFor();
         const atPress = await pressPutOn(o.page);
-        for (const [k, v] of Object.entries(part.want)) assert.equal(atPress[k], v, `the change is in the sentence (${k})`);
+        if (!late) for (const [k, v] of Object.entries(part.want)) assert.equal(atPress[k], v, `the change is in the sentence (${k})`);
         await onTonight(o.page);
         assert.deepEqual(await applied(), atPress);
       } finally {
