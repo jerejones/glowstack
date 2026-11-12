@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // The phone's one chain to the fake controllers (C1; slices P3a, P3b, F3b,
-// F4a, F1a): two phones behind a proxy under /prefix. One loads at a deep
+// F4a, F1a), on the small site: two phones behind a proxy under /prefix. One loads at a deep
 // path, its session says it is a phone, and the page's events reach its
 // link; the other moves by its tabs without a reload, and tries a look on,
 // changing every part of the sentence through its own control (one change
@@ -16,47 +16,57 @@
 import { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { VIEWPORTS, busy, chrome, glowctlBin, ownServers, playwright, prefixed, startGlowstack, watch } from './harness.mjs';
+import { join } from 'node:path';
+import { ROOT, VIEWPORTS, chrome, glowctlBin, ownServers, playwright, prefixed, startGlowstack, watch } from './harness.mjs';
 
 // Its tests share the browser, each with a server of its own: they run side by side.
 describe('the try-on', { concurrency: 16 }, () => {
   const pw = playwright();
   const skip = pw ? false : 'PLAYWRIGHT is not set';
 
-  // Quiet blue (solid #1e3cff) on the shed's ridge: a working strip on a controller the fakes start.
-  const LOOK = 'quiet-blue';
-  const PLACE = 'shed-ridge';
+  // C1 runs on the small site (examples/fictional): nothing in the chain needs size. Warm white (solid
+  // #ff9a40) on the shed's eave: a working strip on a controller the fakes start.
+  const SMALL = join(ROOT, 'examples/fictional');
+  const LOOK = 'warm-white';
+  const PLACE = 'shed-eave';
+  // The amber line's try-on, on the large site: Quiet blue on the shed's ridge.
+  const DARK_LOOK = 'quiet-blue';
+  const DARK_ON = 'shed-ridge';
 
-  // Each test has a server (and fake controllers) of its own, with a proxy under /prefix (gs.px): they run side by side.
-  const { gs, test } = ownServers(async () => prefixed(await startGlowstack(undefined, { fakes: true })));
-  let browser, site;
+  // Each test has a server of its own: C1 the small site's, with fake controllers and a proxy under
+  // /prefix (gs.px); the amber line the large site's, whose list of dimmers is the longest. gs is the
+  // server of the test running now.
+  const c1 = ownServers(async () => prefixed(await startGlowstack(SMALL, { fakes: true })));
+  const y2 = ownServers(() => startGlowstack());
+  const gs = new Proxy({}, { get: (_, key) => { try { return c1.gs[key]; } catch { return y2.gs[key]; } } });
+  let browser, site, small;
   const ctl = (...args) => execFileSync(glowctlBin(), ['--server', gs.url, ...args], { stdio: ['ignore', 'ignore', 'inherit'] });
   const layers = async () => (await (await fetch(gs.url + '/api/v1/layers')).json()).layers;
 
   before(async () => {
     if (skip) return;
     browser = await chrome(pw);
-    // the site's document, the same on every server of this site
-    const one = await startGlowstack();
-    site = await (await fetch(one.url + '/api/ui/v1/site')).json();
-    await one.stop();
+    // each site's document, the same on every server of that site
+    const [one, two] = await Promise.all([startGlowstack(), startGlowstack(SMALL)]);
+    [site, small] = await Promise.all([one, two].map(async (s) => (await fetch(s.url + '/api/ui/v1/site')).json()));
+    await Promise.all([one.stop(), two.stop()]);
   });
   after(async () => {
     await browser?.close();
   });
 
-  /** ridge is the color the fake shows at the middle of the shed's ridge. */
+  /** ridge is the color the fake shows at the middle of the shed's eave. */
   async function ridge() {
-    const strip = site.strips.find((s) => s.id === PLACE);
-    const c = site.controllers[strip.controller];
+    const strip = small.strips.find((s) => s.id === PLACE);
+    const c = small.controllers[strip.controller];
     const res = await fetch(`http://127.0.0.1:${gs.fakeBase + strip.controller}/frame`);
     const ch = Number(res.headers.get('X-Channels')) || 3;
     const b = new Uint8Array(await res.arrayBuffer());
     const o = (Math.floor((strip.first + strip.last) / 2) - c.first) * ch;
     return [b[o] ?? 0, b[o + 1] ?? 0, b[o + 2] ?? 0];
   }
-  // Blue by hue, not by level: the power limit may hold the lights back on a busy house.
-  const blue = ([r, g, b]) => b > 30 && b > 2 * r && b > 1.5 * g;
+  // Warm by hue, not by level: the power limit may hold the lights back.
+  const warm = ([r, g, b]) => r > 30 && r > 2.5 * b && g > b;
   const until = async (fn, what, ms = 15_000) => {
     const end = Date.now() + ms;
     while (Date.now() < end) {
@@ -126,8 +136,7 @@ describe('the try-on', { concurrency: 16 }, () => {
     }, what, 30_000);
   };
 
-  test('two phones under a prefix: a try-on built part by part reaches nothing; Put on reaches the fakes and the other phone; Undo takes it back', { skip }, async () => {
-    busy(gs.url);
+  c1.test('two phones under a prefix: a try-on built part by part reaches nothing; Put on reaches the fakes and the other phone; Undo takes it back', { skip }, async () => {
     const base = gs.px.url + '/prefix/v2/';
     const { ctx, page } = await phone();
     const other = await phone();
@@ -135,7 +144,7 @@ describe('the try-on', { concurrency: 16 }, () => {
     const otherSeen = watch(other.page);
     try {
       // The other phone loads at a deep path behind the proxy (a sheet over Tonight), and asks for a phone's session.
-      const place = site.places.find((p) => p.id === 'porch') ?? site.places[1];
+      const place = small.places.find((p) => p.id === 'porch') ?? small.places[1];
       const session = other.page.waitForRequest((r) => r.url().endsWith('/api/ui/v1/sessions'));
       await other.page.goto(`${base}place/${encodeURIComponent(place.id)}`, { waitUntil: 'load' });
       assert.equal(JSON.parse((await session).postData()).device, 'phone', 'the session says the shell the page shows');
@@ -156,7 +165,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await live(other.page);
       const before = await ridge();
       const stackBefore = (await layers()).map((l) => l.id).sort();
-      assert.ok(!blue(before));
+      assert.ok(!warm(before));
 
       // This phone moves by its tabs: no reload, the title and aria-current follow, focus on the new heading, Back and Forward.
       await page.goto(base, { waitUntil: 'load' });
@@ -180,24 +189,24 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.waitForURL(base + 'looks');
       assert.equal(await page.evaluate(() => window.__stayed), true, 'no reload');
 
-      // A try-on of Signal amber, then every part changed through its own control.
+      // A try-on of Candy stripes, then every part changed through its own control.
       await live(page);
-      await page.getByRole('link', { name: 'Try on Signal amber' }).click();
+      await page.getByRole('link', { name: 'Try on Candy stripes' }).click();
       await page.getByText('Not on the house yet').waitFor();
       assert.equal(await page.getByRole('navigation').count(), 0, 'a task screen has the column to itself');
       // the place, from the list of places: a strip first, then the list reopened on it opens the place
-      // that holds it, not Everything, and shows it chosen (PlacePicker); then the shed's ridge
+      // that holds it, not Everything, and shows it chosen (PlacePicker); then the shed's eave
       await reach(page, () => page.getByRole('button', { name: /^Everything/ }).first().click({ timeout: 2_000 }), /\/try\/place$/);
       await live(page);
       await page.getByRole('button', { name: /^Show the strips of Shed$/ }).click();
-      await sends(page, () => page.getByRole('button', { name: /^Shed eave south/ }).click({ timeout: 2_000 }), 'a strip was sent');
+      await sends(page, () => page.getByRole('button', { name: /^Tower/ }).click({ timeout: 2_000 }), 'a strip was sent');
       await reach(page, () => page.getByRole('button', { name: 'Close' }).first().click({ timeout: 2_000 }), /\/try$/);
-      await reach(page, () => page.getByRole('button', { name: /^Shed eave south/ }).first().click({ timeout: 2_000 }), /\/try\/place$/);
-      const chosenStrip = page.locator('[aria-pressed="true"]').filter({ hasText: 'Shed eave south' });
+      await reach(page, () => page.getByRole('button', { name: /^Tower/ }).first().click({ timeout: 2_000 }), /\/try\/place$/);
+      const chosenStrip = page.locator('[aria-pressed="true"]').filter({ hasText: 'Tower' });
       await chosenStrip.waitFor();
       assert.notEqual(await page.locator('ul[aria-label^="The strips of"]').getAttribute('aria-label'), 'The strips of Everything', 'the nearest place opens, not Everything');
       assert.ok(await chosenStrip.isVisible(), 'the chosen strip is on screen');
-      await sends(page, () => page.getByRole('button', { name: /^Shed ridge/ }).click({ timeout: 2_000 }), 'the place was sent');
+      await sends(page, () => page.getByRole('button', { name: /^Shed eave/ }).click({ timeout: 2_000 }), 'the place was sent');
       await reach(page, () => page.getByRole('button', { name: 'Close' }).first().click({ timeout: 2_000 }), /\/try$/);
       // the time, refused once: the refusal is shown and the sentence is the server's; then taken
       const refuse = (route) => route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'stale', text: 'That change came too late, so nothing changed.', fix: 'Try again.' } }) });
@@ -212,8 +221,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       await sends(page, () => page.getByRole('radio', { name: /^10 minutes/ }).or(page.getByRole('button', { name: /^10 minutes/ })).first().click({ timeout: 2_000 }), 'the time was sent again');
       if (!/\/try$/.test(page.url())) await reach(page, () => page.getByRole('button', { name: 'Close' }).first().click({ timeout: 2_000 }), /\/try$/);
       // the look, from its token (a new look starts at its own brightness): Looks, and another
-      await reach(page, () => page.getByRole('button', { name: /^Signal amber/ }).click({ timeout: 2_000 }), /\/looks$/);
-      await reach(page, () => page.getByRole('link', { name: /^Try on Quiet blue/ }).click({ timeout: 2_000 }), /\/try$/);
+      await reach(page, () => page.getByRole('button', { name: /^Candy stripes/ }).click({ timeout: 2_000 }), /\/looks$/);
+      await reach(page, () => page.getByRole('link', { name: /^Try on Warm white/ }).click({ timeout: 2_000 }), /\/try$/);
       await until(async () => (await held(page))?.look === LOOK && (await shown(page)).look === LOOK, 'the look was changed');
       // the brightness, a step down by its key, last
       const slider = page.getByRole('slider', { name: /^Brightness of/ });
@@ -221,27 +230,28 @@ describe('the try-on', { concurrency: 16 }, () => {
 
       // This screen only: the fakes, the house and the other screen are as they were.
       await new Promise((ok) => setTimeout(ok, 1500));
-      assert.ok(!blue(await ridge()), `the ridge shows ${await ridge()} while only trying on`);
+      assert.ok(!warm(await ridge()), `the eave shows ${await ridge()} while only trying on`);
       assert.deepEqual((await layers()).map((l) => l.id).sort(), stackBefore);
       assert.equal(await other.page.locator('text=Trying on').count(), 0);
 
       // Put on puts on the sentence shown, every part.
       await until(async () => JSON.stringify(await shown(page)) === JSON.stringify(await held(page)), 'the sentence is the server\'s');
       const atPress = await shown(page);
-      assert.deepEqual({ ...atPress, bright: atPress.bright < 100 }, { look: LOOK, place: PLACE, time: '10m', bright: true }, 'every part was changed');
+      assert.deepEqual({ ...atPress, bright: atPress.bright < 100 }, { look: LOOK, place: `run:${PLACE}`, time: '10m', bright: true }, 'every part was changed');
       await page.getByRole('button', { name: 'Put on the house', exact: true }).click();
       await page.waitForURL(base, { timeout: 15_000 });
-      await until(async () => blue(await ridge()), 'the ridge turns blue on the fake');
+      await until(async () => warm(await ridge()), 'the eave turns warm white on the fake');
       assert.deepEqual(await applied(stackBefore), atPress, 'what went on is the sentence shown at the press');
       // The other phone follows; Undo says what it takes back.
-      await other.page.getByText('Quiet blue on Shed ridge').waitFor({ timeout: 10_000 });
-      const undo = page.getByRole('button', { name: /^Undo: Take Quiet blue off Shed ridge/ });
+      await other.page.getByText('Warm white on Shed eave').waitFor({ timeout: 10_000 });
+      const undo = page.getByRole('button', { name: /^Undo: Take Warm white off Shed eave/ });
       await undo.waitFor();
       await undo.click();
       await until(async () => (await layers()).length === stackBefore.length, 'the look is taken off');
-      await until(async () => !blue(await ridge()), 'the ridge is no longer blue');
+      await until(async () => !warm(await ridge()), 'the eave is no longer lit');
       for (const [who, w] of [['this phone', seen], ['the other phone', otherSeen]]) {
-        assert.deepEqual(w.requests.filter((u) => !u.startsWith(gs.px.url + '/prefix/')), [], `${who}: every request stays under the prefix`);
+        // (a blob: or data: URL is the page's own, made from what it fetched: the plan drawing's picture)
+        assert.deepEqual(w.requests.filter((u) => !u.startsWith(gs.px.url + '/prefix/') && !/^(blob|data):/.test(u)), [], `${who}: every request stays under the prefix`);
         assert.deepEqual(w.errors.filter((e) => !/http 409: .*tryon\.change$|status of 409 \(Conflict\)/.test(e)), [], `${who}: no error but the refusal`);
       }
     } finally {
@@ -255,13 +265,13 @@ describe('the try-on', { concurrency: 16 }, () => {
   // putting.test.ts's, what the server says is on those zones internal/uiapi's; Put on reaching the
   // fakes is the lit house's case above. Each planted defect was red there.
 
-  test('on a dark house, the amber line and its raise fit the phone at 320, 390 and 430 px and 130% text, for one dimmer, two, and every one', { skip }, async () => {
+  y2.test('on a dark house, the amber line and its raise fit the phone at 320, 390 and 430 px and 130% text, for one dimmer, two, and every one', { skip }, async () => {
     ctl('rm', '--all');
     try {
       // One dimmer (the shed's), two (and the whole house's), and every one, the whole house's too: a try-on on the whole house.
       const cases = [
-        { name: 'one', dark: [site.zones.find((z) => z.id === 'shed')?.id ?? site.zones[0].id], master: false, on: PLACE },
-        { name: 'two', dark: [site.zones.find((z) => z.id === 'shed')?.id ?? site.zones[0].id], master: true, on: PLACE },
+        { name: 'one', dark: [site.zones.find((z) => z.id === 'shed')?.id ?? site.zones[0].id], master: false, on: DARK_ON },
+        { name: 'two', dark: [site.zones.find((z) => z.id === 'shed')?.id ?? site.zones[0].id], master: true, on: DARK_ON },
         { name: 'every', dark: site.zones.map((z) => z.id), master: true, on: site.everything },
       ];
       for (const c of cases) {
@@ -272,7 +282,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         const ctx = await browser.newContext({ viewport: { width: 320, height: 844 }, hasTouch: true, isMobile: true });
         try {
           const page = await ctx.newPage();
-          await page.goto(`${gs.url}/v2/try?look=${LOOK}&on=${encodeURIComponent(c.on)}`, { waitUntil: 'load' });
+          await page.goto(`${gs.url}/v2/try?look=${DARK_LOOK}&on=${encodeURIComponent(c.on)}`, { waitUntil: 'load' });
           await live(page);
           const raise = page.locator('[data-dark] button');
           await raise.waitFor();
