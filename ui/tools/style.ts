@@ -423,7 +423,7 @@ export function tsProblems(file: string, source: string): string[] {
   }
 
   // A wheel never changes a value: nothing here listens to one, and no control is one a wheel
-  // steps (a number input, React Aria's NumberField). The native range ignores it (kit-walk-scroll-states).
+  // steps (a number input, React Aria's NumberField). The native range ignores it.
   for (const m of code.matchAll(/\bonWheel\b|['"]wheel['"]|\bNumberField\b|\buseScrollWheel\b|type\s*[=:]\s*['"]number['"]/g)) {
     at(m.index, `${m[0]}: a wheel would change a value here; a scroll never changes one (F6.11)`);
   }

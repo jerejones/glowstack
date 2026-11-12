@@ -696,12 +696,10 @@ describe('the controls kit', { concurrency: 7 }, () => {
   // Review 6, M12 (busy is inert: a press on a waiting submit button, begun or held while it waited,
   // never sends its form) is the guard's rule: gestures.test.ts ("a press begun while the control is
   // inert never acts…", "inert: disabled for a reason, busy or read-only"). The permit's age check
-  // dropped, and busy not counted as inert, were each red here and there. A waiting form's button is
-  // pressed by the kit's disabled walk (data-pends), with its press when it is not waiting.
+  // dropped, and busy not counted as inert, were each red here and there.
   // M5, M6, M9 and M11 (a press begun disabled or cut while held, by any path, a typed number's
   // Apply or Enter while the link is lost, a refused Apply's delayed click) are the guard's rule too:
-  // gestures.test.ts holds it for every order of events, and the kit walks press every kind of
-  // control on /kit with it (kit-walk-disabled-*); the mouse's wiring the walks do not reach is the
-  // M5, M6, M9 test above. M1's "a scroll reports nothing at all" is the scroll walks' property, on
-  // every kind of part, in the page and in every opened state.
+  // gestures.test.ts holds it for every order of events; that every control on /kit reports through
+  // its guard is tools/style.ts's guardProblems (F6.11). M1's "a scroll reports nothing at all" is
+  // the touch-action and passive-listener rules' (F6.11) and M1's case above.
 });

@@ -4,8 +4,7 @@
 
 // The guard's rules (F6 reviews 2 to 7), with no DOM and no React:
 // control.tsx feeds them the document's events and a control's own, and
-// gestures.test.ts drives them through every sequence the walks of /kit
-// press in a browser.
+// gestures.test.ts drives them through every sequence of events (F6.11).
 //
 // A gesture is one pointer's press, from its pointerdown to its lift; one
 // key, from its keydown (repeats included) to its keyup; focus entering a

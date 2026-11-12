@@ -207,8 +207,7 @@ test('every opaque edge, outline and track names a token held at 3 to 1', () => 
 });
 
 // A scroll is the browser's choice, from the touch-action around a part
-// (kit-walk-scroll*.test.mjs walk one straight scroll per touch-action and
-// scroller): so which parts declare one is fixed here. A range's grip
+// (F6.11): so which parts declare one is fixed here. A range's grip
 // (rangeInput.ts, gripProps) is pan-y: up and down scroll, sideways drags;
 // nothing else in the kit declares one, so every other control part is the
 // browser's default and scrolls as the page does. Outside the kit, the

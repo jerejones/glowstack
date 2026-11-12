@@ -3,8 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // The guard's rules (gestures.ts), each by the sequence of events that
-// tests it: what the walks of /kit press in a browser (kitwalk.mjs), as the
-// document and the control see it. A press is a pointer's down and lift on
+// tests it, as the document and the control see it. A press is a pointer's down and lift on
 // the control; its click comes as the browser makes one (trusted, detail
 // 1) or as a script or React Aria's fallback does (not trusted).
 
