@@ -406,20 +406,31 @@ describe('the try-on sentence', { concurrency: 6 }, () => {
   const zones = async () => (await (await fetch(gs.url + '/api/v1/brightness')).json()).zones ?? {};
   const setZones = (z) => fetch(gs.url + '/api/v1/brightness', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ zones: z }) });
 
-  /** hold keeps one command's requests at the network until let go; sent counts them, and reached says whether one got to the server. */
-  async function holdCommand(page, name, { drop = false } = {}) {
-    let let_go;
+  /**
+   * holdCommand keeps one command at the network until let go. By default
+   * its request waits there: it reaches the server only on release. With
+   * drop, it reaches the server on release and its reply is lost. With
+   * reply, it reaches the server at once and its reply waits: the server
+   * has done it, the page does not know yet (the hub refuses a press that
+   * arrives over 4 s after its pong, F3b.10, so a request held longer is
+   * stale by the hub's clock, which a test cannot hold). sent is what was
+   * pressed; landed resolves once the server has answered the first.
+   */
+  async function holdCommand(page, name, { drop = false, reply = false } = {}) {
+    let let_go, answered;
     const gate = new Promise((ok) => (let_go = ok));
+    const landed = new Promise((ok) => (answered = ok));
     const sent = [];
     await page.route(new RegExp(`/do/${name.replace('.', '\\.')}$`), async (r) => {
       sent.push(r.request().postDataJSON());
-      await gate;
-      if (drop) {
-        await r.fetch().catch(() => {});
-        await r.abort('connectionfailed');
-      } else await r.continue();
+      if (!reply) await gate;
+      const res = await r.fetch().catch(() => null);
+      answered(res?.status() ?? null);
+      if (reply) await gate;
+      if (drop || !res) await r.abort('connectionfailed');
+      else await r.fulfill({ response: res });
     });
-    return { sent, release: () => let_go() };
+    return { sent, landed, release: () => let_go() };
   }
 
   /** inAppLink follows a link inside the app (no reload): the router reads the address on popstate. */
@@ -517,11 +528,15 @@ describe('the try-on sentence', { concurrency: 6 }, () => {
       let firstSeen = false;
       let letFirst;
       const firstGate = new Promise((ok) => (letFirst = ok));
+      let firstLanded;
+      const firstDone = new Promise((ok) => (firstLanded = ok));
       await page.route(/\/do\/tryon\.start$/, async (r) => {
         if (firstSeen) return r.continue();
         firstSeen = true;
         await firstGate;
-        await r.continue();
+        const res = await r.fetch();
+        firstLanded();
+        await r.fulfill({ response: res });
       });
       await page.getByRole('link', { name: /^Try on Quiet blue/ }).click();
       await until(async () => firstSeen, 'the first start is on its way');
@@ -536,7 +551,7 @@ describe('the try-on sentence', { concurrency: 6 }, () => {
       const atPress = await pressPutOn(page);
       assert.equal(atPress.look, 'signal-amber');
       letFirst(); // the first start lands: the try-on is now Quiet blue, another version
-      await later(500);
+      await firstDone;
       put.release();
       assert.equal(put.sent[0]?.expect, v);
       await onlyWhatWasShown(page, atPress, before);
@@ -655,7 +670,7 @@ describe('the try-on sentence', { concurrency: 6 }, () => {
       await pressPutOn(o.page);
       await onTonight(o.page);
       undo.release();
-      await later(1500);
+      await undo.landed;
       const looks = (await looksOf()).map((l) => l.look).sort();
       assert.ok(looks.includes('signal-amber'), 'the undo did not take back the newer step');
       assert.ok(looks.includes('quiet-blue') || looks.length === 1, 'it undid Quiet blue or nothing');
@@ -673,7 +688,7 @@ describe('the try-on sentence', { concurrency: 6 }, () => {
       try {
         const button = o.page.getByRole('button', { name: /^Raise Shed/ });
         await button.waitFor();
-        const raise = await holdCommand(o.page, 'dimmer.set', { drop });
+        const raise = await holdCommand(o.page, 'dimmer.set', { drop, reply: true });
         await button.click();
         // The place changed meanwhile, through the list.
         await PARTS.place.change(o.page);
