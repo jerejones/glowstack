@@ -10,7 +10,10 @@
 // the bar says it is reconnecting and stays in view when the screen is
 // scrolled, no control that changes the lights can be used (Undo says
 // the gate's reason), and the tabs still move, to a screen loaded after
-// the first paint too. After the restart the house is in color again
+// the first paint too. Widened to a desk's width while the server answers,
+// a Workshop page has the top bar, its skip link first, and its last
+// button where the mockup puts it (what the shells file held; every other
+// way a shell draws a page is the sweep's). After the restart the house is in color again
 // without a reload, nothing that changes the lights is sent, Undo reads
 // "Nothing to undo" with the restart's line, and the try-on says it was
 // lost.
@@ -114,6 +117,27 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     // The window widened to a desk's once, and back: the desktop's screens are fetched while the server answers.
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.locator('[data-shell="desktop"]').first().waitFor();
+    // At a desk, on a Workshop page: the top bar and no tab bar; the skip link is the first Tab stop, on
+    // screen while it has the keyboard, and Enter puts the keyboard on the screen; the last button leads
+    // home, 156 px at the right edge (real Tab order and flex layout).
+    // (the desk's top bar has no way there: moved as Forward would move it, in the same document)
+    await page.evaluate(() => { history.pushState(null, '', 'workshop'); dispatchEvent(new PopStateEvent('popstate')); });
+    await page.locator('main h1').filter({ hasText: 'Workshop' }).waitFor();
+    assert.equal(await page.getByRole('banner').count(), 1);
+    assert.equal(await page.getByRole('navigation', { name: 'Tabs' }).count(), 0);
+    await page.evaluate(() => { document.activeElement?.blur(); window.getSelection()?.removeAllRanges(); });
+    await page.keyboard.press('Tab');
+    const skipLink = page.getByRole('link', { name: 'Skip to the screen' });
+    assert.equal(await skipLink.evaluate((a) => a === document.activeElement), true, 'the skip link is the first Tab stop');
+    assert.ok((await skipLink.boundingBox()).y >= 0, 'and it is on screen while it has the keyboard');
+    await page.keyboard.press('Enter');
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Workshop', 'Enter puts the keyboard on the screen');
+    const last = page.getByRole('link', { name: 'The house' });
+    assert.equal(await last.count(), 1, 'the last button leads home from a Workshop page');
+    const lb = await last.boundingBox();
+    assert.deepEqual([Math.round(lb.width), Math.round(lb.height), Math.round(lb.x + lb.width)], [156, 36, 1420], 'the last button is 156 px, at the right edge');
+    await page.goBack();
+    await page.waitForURL((u) => u.pathname.endsWith('/v2/'));
     await page.setViewportSize(VIEWPORTS[0].viewport);
     await page.locator('[data-shell="phone"]').first().waitFor();
     await undo.waitFor();
