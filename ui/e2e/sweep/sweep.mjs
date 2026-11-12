@@ -130,7 +130,8 @@ async function settle(page) {
  * lags behind the words, not a fault that keeps the same wrong tile under
  * them, C3.1); one where they did not is tried again, up to T.checkRounds
  * rounds, and then makes the screen incomplete and keeps its style
- * estimate. Nothing is held still: a backdrop that is moving is read as it
+ * estimate. Words seen in none of the pictures are tried again too, and
+ * reported low only if they are still unseen in the last round. Nothing is held still: a backdrop that is moving is read as it
  * was at that moment. Each consistent text's color is checked against
  * every pixel its words cover, unrounded. A text that is not read (under
  * an open modal sheet, covered, off the window, or on a page a touch
@@ -173,6 +174,7 @@ export async function judgeContrast(page, texts) {
       await page.evaluate(hideTexts, true);
       let before = await shot();
       let pending = items;
+      const unseen = new Map(); // a text unseen and low in its latest round
       for (let round = 0; round < T.checkRounds && pending.length; round++) {
         await page.evaluate(hideTexts, false);
         const shown = await shot();
@@ -185,17 +187,31 @@ export async function judgeContrast(page, texts) {
           const r = read.seen[i];
           // Words that never showed are read only to be reported low: a
           // stuck picture can then only make a false alarm, never a pass.
-          if (r && r.unseen && r.ratio < x.t.need) seen.set(x.t, r);
+          // They are pictured again like any others first: words drawn in
+          // their backdrop's color stay unseen every round; a picture stuck
+          // for a moment (a busy GPU) is not stuck in the next.
+          if (r && r.unseen && r.ratio < x.t.need) {
+            unseen.set(x.t, r);
+            left.push(x);
+          }
           // Words the window's edge cuts off may show in no picture: they
           // are off the window, and keep their style estimate.
           else if (r && r.unseen && x.rect.every((f) => f.cut)) seen.set(x.t, null);
-          else if (r && !r.consistent) left.push(x);
-          else seen.set(x.t, r);
+          else if (r && !r.consistent) {
+            unseen.delete(x.t);
+            left.push(x);
+          } else {
+            unseen.delete(x.t);
+            seen.set(x.t, r);
+          }
         });
         pending = left;
         before = after;
       }
-      for (const x of pending) inconsistent.push({ el: x.t.el, text: x.t.text });
+      for (const x of pending) {
+        if (unseen.has(x.t)) seen.set(x.t, unseen.get(x.t)); // unseen to the last round: reported low
+        else inconsistent.push({ el: x.t.el, text: x.t.text });
+      }
     } finally {
       await page.evaluate(showTexts);
       await cdp.detach().catch(() => {});
