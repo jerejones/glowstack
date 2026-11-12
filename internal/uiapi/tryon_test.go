@@ -191,6 +191,26 @@ func TestPutOnInOrderAndOneUndo(t *testing.T) {
 	}
 }
 
+// The try-on's amber line says which other looks are on the dimmers its
+// raise would set (decision 20: where the looks are, never what will
+// light): the screen's mine topic carries them as also, and none when the
+// zone holds no other look.
+func TestATryOnSaysWhatElseIsOnItsDarkZones(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	sc := r.screen("")
+	sc.do("dimmer.set", "", map[string]any{"zone": "porch", "level": 0}).must(t)
+	sc.do("tryon.start", "", map[string]any{"look": "warm-white", "place": map[string]any{"targets": []string{"porch"}, "except": []string{}}}).must(t)
+	m := sc.mineAt(0, "the porch at 0% in the try-on", func(m *Mine) bool { return m.TryOn != nil && len(m.TryOn.Dark) == 1 })
+	if len(m.TryOn.Also) != 0 {
+		t.Fatalf("nothing else is on the porch, yet also: %+v", m.TryOn.Also)
+	}
+	other := r.push("porch", "#00ff00")
+	m = sc.mineAt(0, "the other look on the porch", func(m *Mine) bool { return m.TryOn != nil && len(m.TryOn.Also) > 0 })
+	if len(m.TryOn.Dark) != 1 || m.TryOn.Dark[0].Zone != "porch" || !slices.Equal(lookIDs(m.TryOn.Also), []string{other}) {
+		t.Fatalf("dark %+v, also %+v: want the porch, and the look on it", m.TryOn.Dark, m.TryOn.Also)
+	}
+}
+
 // A try-on ignores the dimmers (decision O2) and says which at 0% would
 // keep it dark; dimmer.raise for the try-on raises just those.
 func TestDimmerRaiseForATryOn(t *testing.T) {

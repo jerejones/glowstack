@@ -256,6 +256,31 @@ func TestACommandPastItsDeadlineChangesNothing(t *testing.T) {
 	}
 }
 
+// F3b.10's figures, not the constant's: a command reaching the hub more
+// than 4 s after the pong it was stamped with is refused as stale, and
+// one under 4 s is done. (The other tests move the clock by
+// commandMaxAge itself, so a deadline changed in the code would move
+// them with it; ui/e2e's commands test was the only one that held 4 s.)
+func TestTheHubsDeadlineIsFourSecondsFromThePong(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	sc := r.screen("")
+	u := r.uiOf()
+	late := sc.req("late-4s")
+	u.clock.skew.Add(4100)
+	r.send("dimmer.set", late, map[string]any{"zone": "porch", "level": 0.3}).refused(t, "stale")
+	if r.level("porch") != 1 {
+		t.Fatalf("a command 4.1 s after its pong changed the porch to %v", r.level("porch"))
+	}
+	u.clock.skew.Add(-4100)
+	inTime := sc.req("in-time-4s")
+	u.clock.skew.Add(3900)
+	r.send("dimmer.set", inTime, map[string]any{"zone": "porch", "level": 0.3}).must(t)
+	if r.level("porch") != 0.3 {
+		t.Fatalf("a command 3.9 s after its pong: the porch at %v", r.level("porch"))
+	}
+	u.clock.skew.Add(-3900)
+}
+
 // Every way a command can be refused before it runs.
 func TestCommandRefusals(t *testing.T) {
 	r := newRig(t, rigOptions{})
