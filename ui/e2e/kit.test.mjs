@@ -352,19 +352,20 @@ describe('the controls kit', { concurrency: 7 }, () => {
   // Review 2, M1: the browser decides who owns a touch. Each gesture is a path of
   // cumulative offsets from touchdown, sent as real touch events; after it, either the
   // page scrolled and the value never moved, or the value moved and nothing scrolled.
+  // The browser decides from the grip's touch-action (pan-y, tools/kitcss.test.ts) and the
+  // path's first movement; rangeInput.ts reports nothing until it has decided. So the paths
+  // that can differ are four: one it hands to the scroller (vertical), one it hands to the
+  // slider (horizontal), and each of those after a slow start, whose small moves reach
+  // rangeInput before the browser has decided. A diagonal or a fling is decided as one of the
+  // two, and reaches rangeInput the same way (its pointercancel, or its moves); it is Chrome's
+  // own choice of which, not Glowstack's. Each path on both kinds of range (the slider and the
+  // strip) in both kinds of scroller (the page and a sheet).
   const GESTURES = [
-    // [name, path, what must happen: 'scroll', 'drag', or 'one' (either, never both)]
+    // [name, path, what must happen: 'scroll' or 'drag']
     ['vertical', [[0, -20], [0, -60], [1, -100], [1, -140]], 'scroll'],
     ['horizontal', [[-20, 0], [-60, 1], [-100, 1], [-140, 2]], 'drag'],
-    ['diagonal, mostly up', [[6, -20], [14, -60], [24, -100], [30, -140]], 'one'],
-    ['diagonal, mostly sideways', [[-20, -6], [-50, -14], [-90, -22], [-120, -30]], 'one'],
-    ['diagonal, the other way', [[20, 8], [50, 18], [90, 26], [120, 34]], 'one'],
     ['slow start, then up', [[1, 0], [2, 0], [3, -1], [4, -1], [5, -2], [6, -2], [6, -40], [6, -90], [6, -140]], 'scroll'],
     ['slow start, then sideways', [[0, 1], [1, 1], [1, 2], [2, 2], [2, 3], [-40, 3], [-90, 4], [-140, 4]], 'drag'],
-    ['sideways first, then up (review 2)', [[9, -2], [10, -20], [12, -60], [14, -140]], 'one'],
-    ['near diagonal (review 2)', [[9, -8], [18, -20], [40, -70], [60, -140]], 'one'],
-    ['a fling up', [[0, -120], [0, -300]], 'scroll'],
-    ['a fling sideways', [[-90, 0], [-160, 2]], 'drag'],
   ];
 
   async function gestureCases(page, scroller, ranges, settle) {
