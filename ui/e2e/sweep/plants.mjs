@@ -105,13 +105,18 @@ const SHRINK_AT_320 = '<style>@media (max-width: 320px) { body { min-width: 1000
  * page is inside a gate that is open (data-gate on its body), as the
  * app's screens are, but a row with ungated: true. The sweep is told
  * (plantExpect) that each page's title is "Planted", its heading the
- * clean page's (not checked on a bare row), and that no link may leave it.
+ * clean page's (not checked on a bare row), and that no link may leave it
+ * but to the paths a row needs (needs), which it must link to.
  */
-export const plantExpect = (plants) => (route) => ({
-  title: 'Planted',
-  heading: plants[route.slice(1)]?.bare ? null : 'A clean page',
-  link: () => false,
-});
+export const plantExpect = (plants) => (route) => {
+  const needs = plants[route.slice(1)]?.needs ?? [];
+  return {
+    title: 'Planted',
+    heading: plants[route.slice(1)]?.bare ? null : 'A clean page',
+    link: (path) => needs.includes(path),
+    needs,
+  };
+};
 /**
  * scroller is a row 160 px wide that scrolls sideways, dark, in a white
  * box: light words first, a gap of `gap` px, then words in `color`; with
@@ -342,6 +347,8 @@ export const PLANTS = {
   misheaded: { expect: { heading: EVERYWHERE }, html: '<script>document.querySelector("main h1").textContent = "Another heading"</script>' },
   deadLink: { expect: { deadLinks: EVERYWHERE }, html: '<a class="c" href="/not-built">Not built</a>' },
   ungated: { ungated: true, expect: { outsideGate: EVERYWHERE } },
+  noWayOn: { needs: ['/way-on'], expect: { noWayOn: EVERYWHERE } },
+  wayOn: { needs: ['/way-on'], expect: {}, html: '<a class="c" href="/way-on">On</a>' },
   unnamedLink: { expect: { unnamed: EVERYWHERE }, html: '<a class="c" href="#x"><svg width="20" height="20"><circle cx="10" cy="10" r="8" fill="currentColor"/></svg></a>' }, // r1
   ring: { expect: { noFocusRing: EVERYWHERE }, html: '<a class="c" href="#x" style="outline: none">No ring</a>' }, // r1
   ring130: { expect: { noFocusRing: AT_130 }, html: '<style>html[style*="130%"] .r130:focus-visible { outline: none; }</style><a class="c r130" href="#x">A ring at 100% only</a>' }, // r1, S2

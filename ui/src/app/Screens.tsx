@@ -14,7 +14,7 @@ import { WORDS } from '../words.ts';
 import { needsSite } from './check.ts';
 import { Link } from './Link.tsx';
 import type { Location } from './router.ts';
-import { pageOf, type Page } from './page.ts';
+import { deskJob, notFound, pageOf, type Message as MessageWords, type Page } from './page.ts';
 import { documentTitle, match, type Shape as Kind, type Shell } from './routes.ts';
 import { Shape } from './Shape.tsx';
 import styles from './Screens.module.css';
@@ -108,7 +108,7 @@ export function Placeholder({ title, shape, shell, lead, picture }: { title: str
 }
 
 /** Message is one screen with a name, a line and one way on: "a desk job" and "not found". */
-function Message({ title, line, to, action, shell }: { title: string; line: string; to: string; action: string; shell: Shell }) {
+function Message({ title, line, to, action, shell }: MessageWords & { shell: Shell }) {
   return (
     <div className={cx(styles.screen, styles.message)} data-shell={shell}>
       <Heading className={text.d1}>{title}</Heading>
@@ -120,18 +120,12 @@ function Message({ title, line, to, action, shell }: { title: string; line: stri
   );
 }
 
-/** DeskJob is a page the phone does not do: its name, that it is done at a desk, and the way back. */
+/** DeskJob is a page the phone does not do: its name, that it is done at a desk, and the way back (page.ts, deskJob). */
 export function DeskJob({ title }: { title: string }) {
-  return <Message title={title} line={WORDS.deskJob} to="" action={WORDS.backToTonight} shell="phone" />;
+  return <Message {...deskJob(title)} shell="phone" />;
 }
 
-/** NotFound is an unknown path, or an id that no longer exists: what happened, and a way to Tonight. */
+/** NotFound is a page that is not there: what is missing, and the way back (page.ts, notFound). */
 export function NotFound({ page, shell }: { page: Exclude<Page, { kind: 'page' }>; shell: Shell }) {
-  let title: string = WORDS.noPage;
-  let line = '';
-  if (page.kind === 'unknown') line = WORDS.noPageWhy(page.path);
-  else if (page.param === 'place') [title, line] = [WORDS.noPlace, WORDS.noPlaceWhy(page.id)];
-  else if (page.param === 'strip') [title, line] = [WORDS.noStrip, WORDS.noStripWhy(page.id)];
-  else if (page.param === 'view') [title, line] = [WORDS.noView, WORDS.noViewWhy(page.id)];
-  return <Message title={title} line={line} to="" action={WORDS.goTo(shell)} shell={shell} />;
+  return <Message {...notFound(page, shell)} shell={shell} />;
 }

@@ -10,6 +10,7 @@
 import { check, type Named } from './check.ts';
 import { heading, screenKey, type Match, type Param, type Shell } from './routes.ts';
 import type { Location } from './router.ts';
+import { WORDS } from '../words.ts';
 
 export type Page =
   | { kind: 'page'; match: Match; heading: string }
@@ -38,4 +39,29 @@ export function pageKey(page: Page, loc: Location): string {
 export function pageTitle(page: Page): string {
   if (page.kind === 'page') return page.heading;
   return 'Not found';
+}
+
+/** What a screen with one way on says: its name, one line, and the link back. */
+export interface Message {
+  title: string;
+  line: string;
+  /** Where the link goes, relative to the mount ('' is Tonight, or the studio). */
+  to: string;
+  action: string;
+}
+
+/** notFound is what a page that is not there says, by what is missing, with the way back for the shell. */
+export function notFound(page: Exclude<Page, { kind: 'page' }>, shell: Shell): Message {
+  let title: string = WORDS.noPage;
+  let line = '';
+  if (page.kind === 'unknown') line = WORDS.noPageWhy(page.path);
+  else if (page.param === 'place') [title, line] = [WORDS.noPlace, WORDS.noPlaceWhy(page.id)];
+  else if (page.param === 'strip') [title, line] = [WORDS.noStrip, WORDS.noStripWhy(page.id)];
+  else if (page.param === 'view') [title, line] = [WORDS.noView, WORDS.noViewWhy(page.id)];
+  return { title, line, to: '', action: WORDS.goTo(shell) };
+}
+
+/** deskJob is what a page the phone does not do says: its name, that it is done at a desk, and the way back. */
+export function deskJob(title: string): Message {
+  return { title, line: WORDS.deskJob, to: '', action: WORDS.backToTonight };
 }

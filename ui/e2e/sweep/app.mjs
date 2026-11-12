@@ -8,7 +8,7 @@
 // shell each width gets (shell.ts), with the site's names for the routes
 // that name a place.
 import { segments } from '../../src/app/paths.ts';
-import { pageOf, pageTitle } from '../../src/app/page.ts';
+import { deskJob, notFound, pageOf, pageTitle } from '../../src/app/page.ts';
 import { documentTitle, match } from '../../src/app/routes.ts';
 import { chooseShell } from '../../src/app/shell.ts';
 
@@ -28,20 +28,23 @@ const KIT = { heading: 'Every control, in every state', links: /^workshop$/ };
 
 /**
  * appExpect says, for a route ("/v2/looks?for=porch") at a width, what
- * its screen should show: its title, the heading shown (null where the
- * screen is a not-found one: its words are its own), and which links may
- * leave it. site is the server's site document; mount, where the page is.
+ * its screen should show: its title, the heading shown, which links may
+ * leave it, and which it must have: a screen that is not there, or a desk
+ * job on the phone, leads back to the mount. site is the server's site document; mount, where the page is.
  */
 export function appExpect(site, mount = '/v2/') {
   return (route, width) => {
     const url = new URL(route, 'http://h');
     const parts = segments(url.href, 'http://h' + mount) ?? [];
     const m = match(parts, url.search.replace(/^\?/, ''));
-    const page = pageOf(m, parts.join('/'), site, chooseShell(width, null));
+    const shell = chooseShell(width, null);
+    const page = pageOf(m, parts.join('/'), site, shell);
     const kit = m?.route.name === 'kit';
+    const message = page.kind !== 'page' ? notFound(page, shell) : shell === 'phone' && m?.route.phone === 'deskJob' ? deskJob(page.heading) : null;
     return {
       title: documentTitle(pageTitle(page)),
-      heading: kit ? KIT.heading : page.kind === 'page' ? page.heading : null,
+      heading: kit ? KIT.heading : message ? message.title : page.heading,
+      needs: message ? [mount + message.to] : [],
       link: (path) => path.startsWith(mount) && (BUILT.test(path.slice(mount.length)) || (kit && KIT.links.test(path.slice(mount.length)))),
     };
   };

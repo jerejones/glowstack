@@ -92,6 +92,7 @@ export const CHECKS = Object.freeze([
   ['title', "Titles that are not the route's name"],
   ['heading', "Headings that are not the route's name"],
   ['deadLinks', 'Links to a screen that is not built'],
+  ['noWayOn', 'Screens without the way on they need'],
   ['outsideGate', 'Outside the gate'],
   ['motion', 'Moving under reduced motion'],
   ['restFonts', 'Font files outside the Latin set'],
@@ -396,18 +397,20 @@ export async function measureLoad(browser, base, route, w, { settings = SETTINGS
 /**
  * judgePage holds what a page says it is (inspect's page: its title, the
  * heading shown, the links that leave it) against what its route should
- * show (want, from the caller's expect: { title, heading, link }): the
- * title exactly; the heading exactly, unless want.heading is null; and
- * every link's path, which link(path) must accept.
+ * show (want, from the caller's expect: { title, heading, link, needs }):
+ * the title exactly; the heading exactly, unless want.heading is null;
+ * every link's path, which link(path) must accept; and each path in
+ * want.needs among the links.
  */
 export function judgePage(page, want) {
-  if (!want || typeof want.title !== 'string' || typeof want.link !== 'function' || !('heading' in want)) {
-    throw new Error(`sweep: expect gave ${JSON.stringify(want)}; it must give { title, heading, link } for every screen`);
+  if (!want || typeof want.title !== 'string' || typeof want.link !== 'function' || !('heading' in want) || !Array.isArray(want.needs)) {
+    throw new Error(`sweep: expect gave ${JSON.stringify(want)}; it must give { title, heading, link, needs } for every screen`);
   }
   return {
     title: page.title === want.title ? [] : [{ el: 'title', text: page.title, want: want.title }],
     heading: want.heading === null || page.heading === want.heading ? [] : [{ el: 'heading', text: page.heading ?? '(none)', want: want.heading }],
     deadLinks: page.links.filter((l) => !want.link(l)).map((l) => ({ el: 'a', text: l })),
+    noWayOn: want.needs.filter((n) => !page.links.includes(n)).map((n) => ({ el: 'a', text: n })),
   };
 }
 
@@ -568,6 +571,7 @@ const DETAIL = {
   title: (i) => `"${i.text}", not "${i.want}"`,
   heading: (i) => `"${i.text}", not "${i.want}"`,
   deadLinks: (i) => `to ${i.text}`,
+  noWayOn: (i) => `no link to ${i.text}`,
   outsideGate: (i) => who(i),
   restFonts: (i) => i.text,
 };

@@ -973,7 +973,9 @@ Numbered by slice, so slices built side by side never collide.
       without it. Rows: `untitled`, `misheaded`.
   23. Every link that leaves the page (a link to a place in the page is
       not) goes where the caller allows: for the app, only to the screens
-      built so far. Rows: `deadLink`.
+      built so far. A screen that must lead on has the link it needs: for
+      the app, a screen that is not there, and a desk job on the phone,
+      lead back to the mount. Rows: `deadLink`, `noWayOn`, `wayOn`.
   24. The screen (`main`) and an open sheet's heading are inside the
       gate (`[data-gate]`); that the gate opens is the readiness wait's
       (guarantee 17). Rows: `ungated`.

@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pageOf, pageTitle } from './page.ts';
+import { deskJob, notFound, pageOf, pageTitle } from './page.ts';
 import { match } from './routes.ts';
 
 const SITE = { places: [{ id: 'porch', name: 'Porch' }], strips: [{ id: 'porch-rail', name: 'Porch rail' }] };
@@ -23,4 +23,28 @@ test('a path nothing matches, or an id the site does not have, is not found', ()
   assert.equal(at('place/gone').kind, 'missing');
   assert.equal(pageTitle(at('place/gone')), 'Not found');
   assert.equal(at('workshop/views/nothing').kind, 'missing', 'a view with no name');
+});
+
+test('not found says what is missing, by what the path named, and leads back for the shell', () => {
+  const words = (path: string, shell: 'phone' | 'desktop' = 'phone') => {
+    const p = at(path, SITE, shell);
+    assert.notEqual(p.kind, 'page', path);
+    return notFound(p as Exclude<typeof p, { kind: 'page' }>, shell);
+  };
+  const unknown = words('nope/at/all');
+  assert.equal(unknown.title, 'There’s no page here');
+  assert.match(unknown.line, /no page at “\/nope\/at\/all”/);
+  assert.deepEqual([unknown.to, unknown.action], ['', 'Go to Tonight']);
+  const place = words('place/no-such-place', 'desktop');
+  assert.equal(place.title, 'There’s no such place');
+  assert.match(place.line, /“no-such-place” isn’t a place on this house/);
+  assert.equal(place.action, 'Go to the studio');
+  const view = words('workshop/views/lens');
+  assert.equal(view.title, 'There’s no such view');
+  assert.match(view.line, /no view called “lens”/);
+  assert.equal(words('why/strip/gone').title, 'There’s no such strip');
+});
+
+test('a desk job on the phone says so and leads back to Tonight', () => {
+  assert.deepEqual(deskJob('Show editor'), { title: 'Show editor', line: 'This is done at a desk.', to: '', action: 'Back to Tonight' });
 });
