@@ -14,7 +14,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawn, execFileSync } from 'node:child_process';
 import { test as nodeTest } from 'node:test';
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import dgram from 'node:dgram';
 import http from 'node:http';
 import net from 'node:net';
@@ -85,15 +85,87 @@ async function free(port) {
   });
 }
 
-/** freeBlock finds n consecutive loopback ports free for TCP and UDP, as scripts/dev.sh does. */
+/**
+ * The ports the kernel hands out for a connection or a listen on port 0
+ * (every browser's and server's in a run): a fake's block is kept below
+ * them, so none of those can take a fake's port between its check and its
+ * bind.
+ */
+function ephemeralLow() {
+  try {
+    return Number(readFileSync('/proc/sys/net/ipv4/ip_local_port_range', 'utf8').trim().split(/\s+/)[0]) || 32768;
+  } catch {
+    return 32768;
+  }
+}
+
+/** Where a test process claims a block of fake ports, one file per block holding its pid, so two never pick the same one. */
+const CLAIMS = join(tmpdir(), 'glowstack-e2e-ports');
+
+/** claim takes block b for this process, or says it is another live process's. */
+function claim(b) {
+  mkdirSync(CLAIMS, { recursive: true });
+  const f = join(CLAIMS, String(b));
+  try {
+    writeFileSync(f, String(process.pid), { flag: 'wx' });
+    return true;
+  } catch {
+    const pid = Number(readFileSync(f, 'utf8'));
+    try {
+      if (pid) process.kill(pid, 0);
+      return false; // its process is alive
+    } catch {
+      rmSync(f, { force: true }); // left by a process that is gone
+      return claim(b);
+    }
+  }
+}
+const unclaim = (b) => rmSync(join(CLAIMS, String(b)), { force: true });
+
+/**
+ * freeBlock claims n consecutive loopback ports free for TCP and UDP, as
+ * scripts/dev.sh finds them: in whole blocks of n from 20000 up to the
+ * ephemeral range, claimed (claim) before they are checked. Resolves to
+ * the first port; release(port) gives the block back.
+ */
 async function freeBlock(n) {
+  const blocks = Math.floor((ephemeralLow() - 20000) / n);
   for (let tries = 0; tries < 200; tries++) {
-    const p = 20000 + Math.floor(Math.random() * 40000);
+    const b = Math.floor(Math.random() * blocks);
+    if (!claim(b)) continue;
+    const p = 20000 + b * n;
     let ok = true;
     for (let i = 0; i < n && ok; i++) ok = await free(p + i);
     if (ok) return p;
+    unclaim(b);
   }
   throw new Error('no free block of ports on loopback');
+}
+const release = (port, n) => unclaim((port - 20000) / n);
+
+/**
+ * fakesUp resolves once every fake the site starts answers on its port:
+ * the site's controllers (stand-ins have none), less those the flags
+ * skip, each named in a "fake WLED" line and taking connections there. It
+ * fails if fakewled exits first.
+ */
+async function fakesUp(url, fake, flags, said) {
+  const skip = new Set(flags.filter((f) => f.startsWith('--skip=')).flatMap((f) => f.slice(7).split(',')));
+  const site = await (await fetch(url + '/api/ui/v1/site')).json();
+  const want = site.controllers.filter((c) => !c.unassigned && !skip.has(c.id)).map((c) => c.id);
+  const exited = new Promise((_, fail) => fake.once('exit', (code) => fail(new Error(`fakewled exited ${code}:\n${said()}`))));
+  exited.catch(() => {});
+  const listens = async (port) => new Promise((ok) => {
+    const s = net.connect(port, '127.0.0.1').once('connect', () => { s.destroy(); ok(true); }).once('error', () => ok(false));
+  });
+  const up = (async () => {
+    for (;;) {
+      const at = new Map([...said().matchAll(/msg="fake WLED" name=(\S+) listen=127\.0\.0\.1:(\d+)/g)].map((m) => [m[1], Number(m[2])]));
+      if (want.every((id) => at.has(id)) && (await Promise.all(want.map((id) => listens(at.get(id))))).every(Boolean)) return;
+      await new Promise((ok) => setTimeout(ok, 20));
+    }
+  })();
+  await Promise.race([up, exited]);
 }
 
 /**
@@ -122,12 +194,17 @@ export async function startGlowstack(site = SITE, opts = {}) {
   let out = ['--output', 'none'];
   let fake = null;
   let base = null;
+  let fakeLog = '';
+  let fakeFlags = [];
   if (fakes) {
     base = await freeBlock(64);
     const flagsFile = join(site, 'fake', 'fakewled.flags');
     const flags = existsSync(flagsFile) ? readFileSync(flagsFile, 'utf8').trim().split(/\s+/).filter(Boolean) : [];
-    fake = spawn(fakeBinary(), ['--from-config', join(site, 'config'), '--base-port', String(base), '--stats', '0', ...flags], { stdio: 'ignore' });
-    process.once('exit', () => fake.kill('SIGKILL'));
+    fakeFlags = flags;
+    fake = spawn(fakeBinary(), ['--from-config', join(site, 'config'), '--base-port', String(base), '--stats', '0', ...flags], { stdio: ['ignore', 'ignore', 'pipe'] });
+    fake.stderr.on('data', (chunk) => (fakeLog += chunk));
+    const b = base;
+    process.once('exit', () => { fake.kill('SIGKILL'); release(b, 64); });
     out = ['--loopback', String(base)];
   }
   const child = spawn(bin ?? binary(tmp), [
@@ -147,6 +224,8 @@ export async function startGlowstack(site = SITE, opts = {}) {
     });
     child.on('exit', (code) => { clearTimeout(timer); fail(new Error(`glowstack exited ${code}:\n${log}`)); });
   });
+  // The server sends to the fakes from its first frame, and a test reads them: neither before they listen.
+  if (fake) await fakesUp(url, fake, fakeFlags, () => fakeLog);
   const stop = async () => {
     if (child.exitCode === null && child.signalCode === null) {
       const done = new Promise((ok) => child.once('exit', ok));
@@ -158,6 +237,7 @@ export async function startGlowstack(site = SITE, opts = {}) {
       fake.kill('SIGTERM');
       await done;
     }
+    if (base !== null) release(base, 64);
     process.off('exit', orphan);
     rmSync(tmp, { recursive: true, force: true });
   };
