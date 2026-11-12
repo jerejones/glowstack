@@ -157,9 +157,14 @@ test('the wall clock set forward 2.8 s: Checking until a new ping is answered', 
   const o = await open();
   try {
     o.px.hold(); // no answer may come between the jump and the press
-    await o.page.clock.setSystemTime(Date.now() + 2800);
+    // 2.8 s past the page's own time, held still while it is set: a jump counted from the test's
+    // clock is short by however long the call takes to reach a busy page
+    await stopClock(o.page);
+    const now = await o.page.evaluate(() => Date.now());
+    await o.page.clock.setSystemTime(now + 2800);
     assert.equal(await stamp(o.page), null, 'a forward jump is an uncertainty');
     o.px.unhold();
+    await o.page.clock.resume();
     await live(o.page);
     assert.ok(await stamp(o.page), 'and the hub\'s answer opens it');
   } finally {
