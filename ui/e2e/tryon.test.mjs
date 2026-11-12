@@ -2,15 +2,21 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Job E1 on the phone (slices P3a, P3b): tap a look, see it on this screen
-// only, press "Put on the house", and it is on the fake controllers. Undo
-// takes it back (job E10). A try-on changes nothing on the fakes or on a
-// second screen. The rules behind it (the dark house's amber line, a lost
-// reply's Checking…) are unit tests' (see below).
+// The phone's one chain to the fake controllers (C1; slices P3a, P3b, F3b,
+// F4a, F1a): two phones behind a proxy under /prefix. One loads at a deep
+// path, its session says it is a phone, and the page's events reach its
+// link; the other moves by its tabs without a reload, and tries a look on,
+// changing every part of the sentence through its own control (one change
+// refused, and shown so), while nothing reaches the fakes, the house or the
+// first phone. Put on puts on exactly the sentence shown, the fakes show it,
+// the first phone follows, and Undo takes it back. Every request of both
+// stays under the prefix. The rules behind each step are unit and Go tests'
+// (putting.test.ts, router, shell.test.ts, pageEvents.test.ts,
+// internal/uiapi); this holds that the page wires them, once.
 import { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { VIEWPORTS, busy, chrome, glowctlBin, ownServers, playwright, startGlowstack } from './harness.mjs';
+import { VIEWPORTS, busy, chrome, glowctlBin, ownServers, playwright, prefixed, startGlowstack, watch } from './harness.mjs';
 
 // Its tests share the browser, each with a server of its own: they run side by side.
 describe('the try-on', { concurrency: 16 }, () => {
@@ -21,8 +27,8 @@ describe('the try-on', { concurrency: 16 }, () => {
   const LOOK = 'quiet-blue';
   const PLACE = 'shed-ridge';
 
-  // Each test has a server (and fake controllers) of its own: they run side by side.
-  const { gs, test } = ownServers(() => startGlowstack(undefined, { fakes: true }));
+  // Each test has a server (and fake controllers) of its own, with a proxy under /prefix (gs.px): they run side by side.
+  const { gs, test } = ownServers(async () => prefixed(await startGlowstack(undefined, { fakes: true })));
   let browser, site;
   const ctl = (...args) => execFileSync(glowctlBin(), ['--server', gs.url, ...args], { stdio: ['ignore', 'ignore', 'inherit'] });
   const layers = async () => (await (await fetch(gs.url + '/api/v1/layers')).json()).layers;
@@ -82,53 +88,144 @@ describe('the try-on', { concurrency: 16 }, () => {
     }, `the page reaches ${url}`, 30_000);
   }
 
-  /** tryOn opens Looks, taps the look, and chooses the place from the list of places; or (byLink) opens the try-on's link. */
-  async function tryOn(page, byLink = false) {
-    if (byLink) {
-      await page.goto(`${gs.url}/v2/try?look=${LOOK}&on=${PLACE}`, { waitUntil: 'load' });
-      await live(page);
-      await page.getByRole('button', { name: /^Shed ridge/ }).waitFor();
-      return;
+  /** shown is the sentence as the screen shows it; held, the server's try-on as the page's store holds it, in the same terms. */
+  const shown = (page) => page.evaluate(() => {
+    const at = (p) => document.querySelector(`[data-part="${p}"]`);
+    return { look: at('look')?.getAttribute('data-look') ?? null, place: at('place')?.getAttribute('data-place') ?? null, time: at('time')?.getAttribute('data-time') ?? null, bright: Number(at('bright')?.getAttribute('data-value')) };
+  });
+  const held = (page) => page.evaluate(() => {
+    const l = window.glowstack.mine()?.tryon?.looks?.[0];
+    if (!l) return null;
+    const s = /^\s*(\d+)\s*(h|m|min|s)?/.exec(l.lifetime?.for ?? '');
+    const secs = s ? Number(s[1]) * (s[2] === 'h' ? 3600 : s[2]?.startsWith('m') ? 60 : 1) : 0;
+    return { look: l.look, place: (l.place.targets ?? []).map((t) => t.id).join(','), time: !l.lifetime || (!l.lifetime.for && !l.lifetime.until) ? 'off' : secs === 600 ? '10m' : secs === 3600 ? '1h' : '', bright: Math.round(l.brightness * 100) };
+  });
+  /** applied is the look Put on put on the house, in the same terms. */
+  const applied = async (before) => {
+    const l = (await layers()).find((x) => !before.includes(x.id));
+    const secs = Number(/(\d+)/.exec(l?.lifetime?.for ?? '')?.[1] ?? 0);
+    return l && { look: l.preset, place: (l.targets ?? [l.target]).join(','), time: !l.lifetime ? 'off' : secs === 600 ? '10m' : secs === 3600 ? '1h' : '', bright: Math.round((l.params?.brightness ?? 1) * 100) };
+  };
+  /** changes counts the try-on changes that left the page. */
+  const changes = (page) => {
+    if (!page.changes) {
+      page.changes = { n: 0 };
+      page.on('request', (r) => { if (/\/do\/tryon\.change$/.test(r.url())) page.changes.n++; });
     }
-    await page.goto(gs.url + '/v2/looks', { waitUntil: 'load' });
-    await live(page);
-    await page.getByRole('link', { name: 'Try on Quiet blue' }).click();
-    await page.getByText('Not on the house yet').waitFor();
-    await reach(page, () => page.getByRole('button', { name: /^Everything/ }).first().click({ timeout: 2_000 }), /\/try\/place$/);
-    await live(page);
-    await page.getByRole('button', { name: /^Shed ridge/ }).click();
-    await reach(page, () => page.getByRole('button', { name: 'Close' }).first().click({ timeout: 2_000 }), /\/try$/);
-    await page.getByRole('button', { name: /^Shed ridge/ }).waitFor();
-  }
+    return page.changes;
+  };
+  /** until it has sent a change: press (again, as a person would, if a moment of Checking dropped it). */
+  const sends = async (page, press, what) => {
+    const n = changes(page).n;
+    await until(async () => {
+      if (page.changes.n > n) return true;
+      await live(page);
+      await press().catch(() => {});
+      await page.evaluate(() => 0);
+      return page.changes.n > n;
+    }, what, 30_000);
+  };
 
-  test('from a lit house: a try-on reaches nothing; Put on reaches the fakes; Undo takes it back', { skip }, async () => {
+  test('two phones under a prefix: a try-on built part by part reaches nothing; Put on reaches the fakes and the other phone; Undo takes it back', { skip }, async () => {
     busy(gs.url);
+    const base = gs.px.url + '/prefix/v2/';
     const { ctx, page } = await phone();
     const other = await phone();
+    const seen = watch(page);
+    const otherSeen = watch(other.page);
     try {
-      await other.page.goto(gs.url + '/v2/', { waitUntil: 'load' });
+      // The other phone loads at a deep path behind the proxy (a sheet over Tonight), and asks for a phone's session.
+      const place = site.places.find((p) => p.id === 'porch') ?? site.places[1];
+      const session = other.page.waitForRequest((r) => r.url().endsWith('/api/ui/v1/sessions'));
+      await other.page.goto(`${base}place/${encodeURIComponent(place.id)}`, { waitUntil: 'load' });
+      assert.equal(JSON.parse((await session).postData()).device, 'phone', 'the session says the shell the page shows');
+      await other.page.locator('dialog[open] h2').filter({ hasText: place.name }).waitFor();
+      // main.tsx hands the page's events to the link: pageshow makes it unsure until the hub answers again.
+      const woke = await other.page.evaluate(async () => {
+        while (window.glowstack.stamp() === null) await new Promise((ok) => setTimeout(ok, 20));
+        dispatchEvent(new Event('pageshow'));
+        return window.glowstack.stamp();
+      });
+      assert.equal(woke, null, 'pageshow woke the link');
+      await other.page.waitForFunction(() => window.glowstack.stamp() !== null);
+      await reach(other.page, () => other.page.getByRole('button', { name: 'Close' }).first().click({ timeout: 2_000 }), /\/prefix\/v2\/$/);
       await live(other.page);
       const before = await ridge();
       const stackBefore = (await layers()).map((l) => l.id).sort();
-      await tryOn(page);
+      assert.ok(!blue(before));
+
+      // This phone moves by its tabs: no reload, the title and aria-current follow, focus on the new heading, Back and Forward.
+      await page.goto(base, { waitUntil: 'load' });
+      await live(page);
+      await page.evaluate(() => (window.__stayed = true));
+      const tabs = page.getByRole('navigation', { name: 'Tabs' });
+      const tab = await tabs.getByRole('link', { name: 'Tonight' }).boundingBox();
+      assert.equal(Math.round(tab.width), 96, 'a tab is 96 px wide, as the mockup places it');
+      await reach(page, () => tabs.getByRole('link', { name: 'Looks', exact: true }).click({ timeout: 2_000 }), /\/prefix\/v2\/looks$/);
+      assert.equal(await page.title(), 'Looks · Glowstack');
+      assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Looks', 'focus is on the new heading');
+      assert.equal(await tabs.getByRole('link', { name: 'Looks', exact: true }).getAttribute('aria-current'), 'page');
+      await page.goBack();
+      await page.waitForURL(base);
+      assert.equal(await page.title(), 'Tonight · Glowstack');
+      assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Tonight');
+      await page.goForward();
+      await page.waitForURL(base + 'looks');
+      assert.equal(await page.evaluate(() => window.__stayed), true, 'no reload');
+
+      // A try-on of Signal amber, then every part changed through its own control.
+      await live(page);
+      await page.getByRole('link', { name: 'Try on Signal amber' }).click();
+      await page.getByText('Not on the house yet').waitFor();
+      // the place, from the list of places
+      await reach(page, () => page.getByRole('button', { name: /^Everything/ }).first().click({ timeout: 2_000 }), /\/try\/place$/);
+      await sends(page, () => page.getByRole('button', { name: /^Shed ridge/ }).click({ timeout: 2_000 }), 'the place was sent');
+      await reach(page, () => page.getByRole('button', { name: 'Close' }).first().click({ timeout: 2_000 }), /\/try$/);
+      // the time, refused once: the refusal is shown and the sentence is the server's; then taken
+      const refuse = (route) => route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'stale', text: 'That change came too late, so nothing changed.', fix: 'Try again.' } }) });
+      await page.route(/\/do\/tryon\.change$/, refuse, { times: 1 });
+      const time = () => page.getByRole('button', { name: /until I take it off/ });
+      await reach(page, () => time().click({ timeout: 2_000 }), /\/try\/time$/);
+      await sends(page, () => page.getByRole('radio', { name: /^10 minutes/ }).or(page.getByRole('button', { name: /^10 minutes/ })).first().click({ timeout: 2_000 }), 'the time was sent');
+      await page.locator('[data-sentence] [role="alert"]').filter({ hasText: 'came too late' }).waitFor();
+      await until(async () => JSON.stringify(await shown(page)) === JSON.stringify(await held(page)), 'the refused sentence is the server\'s');
+      assert.equal((await shown(page)).time, 'off');
+      if (!/\/try\/time$/.test(page.url())) await reach(page, () => time().click({ timeout: 2_000 }), /\/try\/time$/);
+      await sends(page, () => page.getByRole('radio', { name: /^10 minutes/ }).or(page.getByRole('button', { name: /^10 minutes/ })).first().click({ timeout: 2_000 }), 'the time was sent again');
+      if (!/\/try$/.test(page.url())) await reach(page, () => page.getByRole('button', { name: 'Close' }).first().click({ timeout: 2_000 }), /\/try$/);
+      // the look, from its token (a new look starts at its own brightness): Looks, and another
+      await reach(page, () => page.getByRole('button', { name: /^Signal amber/ }).click({ timeout: 2_000 }), /\/looks$/);
+      await reach(page, () => page.getByRole('link', { name: /^Try on Quiet blue/ }).click({ timeout: 2_000 }), /\/try$/);
+      await until(async () => (await held(page))?.look === LOOK && (await shown(page)).look === LOOK, 'the look was changed');
+      // the brightness, a step down by its key, last
+      const slider = page.getByRole('slider', { name: /^Brightness of/ });
+      await sends(page, async () => { await slider.focus(); await page.keyboard.press('ArrowLeft'); }, 'the brightness was sent');
+
       // This screen only: the fakes, the house and the other screen are as they were.
       await new Promise((ok) => setTimeout(ok, 1500));
       assert.ok(!blue(await ridge()), `the ridge shows ${await ridge()} while only trying on`);
       assert.deepEqual((await layers()).map((l) => l.id).sort(), stackBefore);
       assert.equal(await other.page.locator('text=Trying on').count(), 0);
-      assert.ok(!blue(before));
 
+      // Put on puts on the sentence shown, every part.
+      await until(async () => JSON.stringify(await shown(page)) === JSON.stringify(await held(page)), 'the sentence is the server\'s');
+      const atPress = await shown(page);
+      assert.deepEqual({ ...atPress, bright: atPress.bright < 100 }, { look: LOOK, place: PLACE, time: '10m', bright: true }, 'every part was changed');
       await page.getByRole('button', { name: 'Put on the house', exact: true }).click();
-      await page.waitForURL((u) => u.pathname.endsWith('/v2/'), { timeout: 15_000 });
+      await page.waitForURL(base, { timeout: 15_000 });
       await until(async () => blue(await ridge()), 'the ridge turns blue on the fake');
-      assert.equal((await layers()).length, stackBefore.length + 1);
-      // The other screen sees it; Undo says what it takes back.
+      assert.deepEqual(await applied(stackBefore), atPress, 'what went on is the sentence shown at the press');
+      // The other phone follows; Undo says what it takes back.
       await other.page.getByText('Quiet blue on Shed ridge').waitFor({ timeout: 10_000 });
       const undo = page.getByRole('button', { name: /^Undo: Take Quiet blue off Shed ridge/ });
       await undo.waitFor();
       await undo.click();
       await until(async () => (await layers()).length === stackBefore.length, 'the look is taken off');
       await until(async () => !blue(await ridge()), 'the ridge is no longer blue');
+      for (const [who, w] of [['this phone', seen], ['the other phone', otherSeen]]) {
+        assert.deepEqual(w.requests.filter((u) => !u.startsWith(gs.px.url + '/prefix/')), [], `${who}: every request stays under the prefix`);
+        assert.deepEqual(w.errors.filter((e) => !/http 409: .*tryon\.change$|status of 409 \(Conflict\)/.test(e)), [], `${who}: no error but the refusal`);
+      }
     } finally {
       await ctx.close();
       await other.ctx.close();
