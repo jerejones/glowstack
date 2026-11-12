@@ -934,6 +934,13 @@ export async function checkBehind({ before, shown, after, width, height, items }
   const differ = (p, q, i) => p[i] !== q[i] || p[i + 1] !== q[i + 1] || p[i + 2] !== q[i + 2];
   return { seen: items.map(({ rect: frags, fg }) => {
     let worst = Infinity, at = null, appeared = false, went = false;
+    // Opaque words are also judged by their own color: pixels of it (to a
+    // rounding step) under the words, in each picture. Over a backdrop that
+    // moves, every picture differs from the next whether the words came
+    // and went or not, so a picture that lags behind the words would pass
+    // on differences alone; the words' own pixels say whether they did.
+    const own = fg.a === 1 ? (d, i) => Math.abs(d[i] - fg.r) <= 2 && Math.abs(d[i + 1] - fg.g) <= 2 && Math.abs(d[i + 2] - fg.b) <= 2 : null;
+    let ownB = 0, ownS = 0, ownA = 0;
     for (const rect of frags) {
       const x = Math.floor(rect.x * k), y = Math.floor(rect.y * k);
       const w = Math.max(1, Math.min(a.width - x, Math.round(rect.width * k))), h = Math.max(1, Math.min(a.height - y, Math.round(rect.height * k)));
@@ -943,6 +950,7 @@ export async function checkBehind({ before, shown, after, width, height, items }
       for (let i = 0; i < d.length; i += 4) {
         if (differ(db, ds, i)) appeared = true;
         if (differ(ds, d, i)) went = true;
+        if (own) { if (own(db, i)) ownB++; if (own(ds, i)) ownS++; if (own(d, i)) ownA++; }
         const l1 = solid ?? lum(fg.r * fg.a + d[i] * (1 - fg.a), fg.g * fg.a + d[i + 1] * (1 - fg.a), fg.b * fg.a + d[i + 2] * (1 - fg.a));
         const l2 = lumPx(d, i);
         const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
@@ -950,6 +958,13 @@ export async function checkBehind({ before, shown, after, width, height, items }
       }
     }
     if (!at) return null;
+    // words of their own color in the picture of them shown: they appeared only if that picture has more of it
+    // than the one before, and went only if more than the one after (with none at all, as thin words may draw,
+    // the differences stand alone)
+    if (own && ownS > 0) {
+      appeared &&= ownS > ownB;
+      went &&= ownS > ownA;
+    }
     // The ratio is returned whole: the caller compares, then rounds to show it.
     const read = { ratio: worst, on: '#' + at.map(hex).join(''), color: '#' + [fg.r, fg.g, fg.b].map(hex).join('') };
     if (appeared && went) return { consistent: true, ...read };

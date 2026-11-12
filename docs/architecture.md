@@ -1194,7 +1194,12 @@ Numbered by slice, so slices built side by side never collide.
   consistency check (F4c.2, sentence 18), so a picture that lags or
   keeps an older state is reported incomplete, not read; a fault that
   repeats the same wrong tile in every picture passes the check, and the
-  separate browsers are what keeps that one away. The check uses the
+  separate browsers are what keeps that one away. Over a backdrop that moves
+  (the house behind a try-on) every picture differs from the next, so
+  opaque words are also judged by the pixels of their own color: they
+  came and went only if the picture of them shown has more of it than
+  either hidden one. A picture that lagged behind the hide on a busy GPU
+  passed on differences alone and read the words as their own backdrop. The check uses the
   words themselves, shown and hidden, since C3.2 allows no other change.
   The GL flags and the
   backend are C2's and unchanged. In software mode, which has no GPU
