@@ -539,3 +539,13 @@ test('the guard rule fails closed: a control in ui/src/kit it cannot read is a p
   // a listing names the element: another control in a listed component is still a problem
   one('export function Sheet() { return <dialog onCancel={() => {}}><button>Go</button></dialog>; }', /Sheet: <button> is a control with no guard/);
 });
+
+test('a kit timer\'s delay is a name or a call that reads a motion token, never a number written in', () => {
+  assert.match(tsProblems('src/kit/KitPage.tsx', 'setTimeout(() => setGone(true), 600);')[0] ?? '', /never a number written in/);
+  assert.match(tsProblems('src/kit/X.tsx', 'setInterval(tick, 2 * 80);')[0] ?? '', /never a number written in/);
+  assert.match(tsProblems('src/kit/X.tsx', 'setTimeout(go);')[0] ?? '', /no delay/);
+  assert.deepEqual(tsProblems('src/kit/KitPage.tsx', 'setTimeout(() => setGone(true), collapseMs());'), []);
+  assert.deepEqual(tsProblems('src/kit/X.ts', 'clock.setTimeout(() => { go(); hold(REPEAT_MS); }, wait);'), []);
+  assert.deepEqual(tsProblems('src/kit/X.ts', 'interface C { setTimeout(fn: () => void, ms: number): unknown }'), [], 'a declaration is not a call');
+  assert.deepEqual(tsProblems('src/phone/X.tsx', 'setTimeout(go, 1500);'), [], 'the rule is the kit\'s');
+});

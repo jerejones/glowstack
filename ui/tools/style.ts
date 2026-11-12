@@ -428,6 +428,26 @@ export function tsProblems(file: string, source: string): string[] {
     else if (/^touch(start|move)$/.test(kind) && !/\bpassive:\s*true\b/.test(args) && HOLDS_TOUCH[file] === undefined) at(m.index ?? 0, `addEventListener('${kind}'): pass { passive: true }, so no script can take a scroll from the browser, or say in HOLDS_TOUCH (tools/style.ts) why this one may`);
   }
 
+  // A kit timer never waits a number written in (kit M4): what it waits for is drawn by a stylesheet
+  // from a motion token, which reduced motion sets to 0s, so its delay is a name or a call that reads
+  // one (collapseMs(), styles/motion.ts), never a value that keeps waiting under reduced motion.
+  if (file.startsWith('src/kit/')) {
+    for (const m of code.matchAll(/\b(?:setTimeout|setInterval)\(/g)) {
+      const args = argsAt(code, (m.index ?? 0) + m[0].length - 1);
+      let depth = 0;
+      let comma = -1;
+      for (let i = 0; i < args.length && comma < 0; i++) {
+        const ch = args[i]!;
+        if ('([{'.includes(ch)) depth++;
+        else if (')]}'.includes(ch)) depth--;
+        else if (ch === ',' && depth === 0) comma = i;
+      }
+      const delay = comma < 0 ? '' : args.slice(comma + 1).trim();
+      if (/^[\w$]+\??\s*:/.test(delay)) continue; // a declaration's parameter (a clock's type), not a call
+      if (!/^[A-Za-z_$][\w$.]*(?:\(\))?$/.test(delay)) at(m.index ?? 0, `${m[0]}…, ${delay || 'no delay'}): a kit timer's delay is a name or a call that reads a motion token (collapseMs()), never a number written in`);
+    }
+  }
+
   // A wheel never changes a value: nothing here listens to one, and no control is one a wheel
   // steps (a number input, React Aria's NumberField). The native range ignores it.
   for (const m of code.matchAll(/\bonWheel\b|['"]wheel['"]|\bNumberField\b|\buseScrollWheel\b|type\s*[=:]\s*['"]number['"]/g)) {

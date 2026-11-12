@@ -27,3 +27,13 @@ export function onReducedMotion(fn: (reduced: boolean) => void): () => void {
   on();
   return () => q.removeEventListener('change', on);
 }
+
+/**
+ * collapseMs is how long a card takes to collapse here: --dur-collapse as
+ * computed now, so 0 under reduced motion, and nothing waits for a
+ * transitionend that never comes (Card.tsx).
+ */
+export function collapseMs(): number {
+  const v = getComputedStyle(document.documentElement).getPropertyValue('--dur-collapse').trim();
+  return v.endsWith('ms') ? parseFloat(v) : parseFloat(v) * 1000 || 0;
+}
