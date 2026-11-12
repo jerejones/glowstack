@@ -210,6 +210,10 @@ export const PLANTS = {
     expect: {},
     html: '<p id="paint" style="color: #f0f0f0">Words on a backdrop that never holds still</p><script>let n = 0; (function step() { document.getElementById("paint").style.background = `rgb(0 0 ${n++ % 64})`; requestAnimationFrame(step); })()</script>',
   },
+  reflowed: { // light words on dark, a row on a backdrop only its pixels decide that reflows while the sweep reads it, between the picture of the words shown and the one after (as the house's key grows when the try-on's frames arrive): a light block comes in where they were and they move on. Read where they now are, it reads well
+    expect: {},
+    html: '<div id="row" style="display: flex; gap: 6px; background: linear-gradient(#111, #161616); padding: 8px"><p style="margin: 0; color: #ddd">Words that move on as they are read</p></div><script>let hides = 0; new MutationObserver(() => { if (!document.getElementById("sweep-hide") || ++hides !== 2) return; const b = document.createElement("span"); b.style.cssText = "flex: none; width: 30%; height: 1.2em; background: #c8c8c8"; document.getElementById("row").prepend(b); }).observe(document.head, { childList: true })</script>',
+  },
   midTransition: { // C3 reviews 1 and 2, M1: white words on a backdrop a transition is taking from white to black over ten minutes; at every screen it is still light, and it is read from the pixels as it stands, the transition left running (C3.2; every other state is ui/e2e/sweep-motion.test.mjs)
     expect: { contrast: EVERYWHERE, motion: REDUCED },
     html: '<style>.dusk { background: #fff; transition: background-color 600s linear; padding: 8px; } .dusk p { margin: 0; color: #fff; }</style><div class="dusk" id="dusk"><p>White words on a backdrop that darkens slowly</p></div><script>setTimeout(() => { document.getElementById("dusk").style.backgroundColor = "#000"; }, 50)</script>',

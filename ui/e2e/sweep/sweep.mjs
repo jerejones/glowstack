@@ -18,7 +18,7 @@
 
 import { availableParallelism } from 'node:os';
 import { launch } from '../launch.mjs';
-import { atRest, checkBehind, focusState, hideTexts, inspect, markTexts, ready, showTexts, THRESHOLDS as T } from './inspect.mjs';
+import { atRest, checkBehind, focusState, hideTexts, inspect, markTexts, ready, showTexts, textPlaces, THRESHOLDS as T } from './inspect.mjs';
 
 /**
  * The widths, as plan 3.5 names them, each a fresh load. The phone widths
@@ -131,7 +131,9 @@ async function settle(page) {
  * them, C3.1); one where they did not is tried again, up to T.checkRounds
  * rounds, and then makes the screen incomplete and keeps its style
  * estimate. Words seen in none of the pictures are tried again too, and
- * reported low only if they are still unseen in the last round. Nothing is held still: a backdrop that is moving is read as it
+ * reported low only if they are still unseen in the last round. A text
+ * whose words moved between being measured and the last picture (the page
+ * reflowed) is measured again where it is and pictured again. Nothing is held still: a backdrop that is moving is read as it
  * was at that moment. Each consistent text's color is checked against
  * every pixel its words cover, unrounded. A text that is not read (under
  * an open modal sheet, covered, off the window, or on a page a touch
@@ -164,7 +166,8 @@ export async function judgeContrast(page, texts) {
       for (const t of texts) byStyle(t, 'styles');
       return { low, inconsistent, ...(marked.moving ? { moving: marked.moving } : {}) };
     }
-    const items = texts.map((t, id) => ({ t, rect: pictured(t) ? marked.rects[id] : null })).filter((x) => x.rect);
+    const items = texts.map((t, id) => ({ t, id, rect: pictured(t) ? marked.rects[id] : null })).filter((x) => x.rect);
+    let places = await page.evaluate(textPlaces);
     const seen = new Map();
     // The window as the browser draws it, the caret as it is (hiding it costs a frame, and no
     // text is drawn here anyway), encoded for speed: a PNG either way, the same pixels.
@@ -182,8 +185,17 @@ export async function judgeContrast(page, texts) {
         const after = await shot();
         const read = await page.evaluate(checkBehind, { before, shown, after, width: marked.width, height: marked.height, items: pending.map((x) => ({ rect: x.rect, fg: x.t.fg })) });
         if (read.wrong) throw new Error('the screenshot was ' + read.wrong);
+        // A text whose words moved since they were measured was not read where it is: it is measured again and
+        // pictured again in the next round (the pictures do not say when, between the three, it moved).
+        const now = await page.evaluate(textPlaces);
+        const moved = new Set(pending.filter((x) => now[x.id] !== places[x.id]).map((x) => x.id));
         const left = [];
         pending.forEach((x, i) => {
+          if (moved.has(x.id)) {
+            unseen.delete(x.t);
+            left.push(x);
+            return;
+          }
           const r = read.seen[i];
           // Words that never showed are read only to be reported low: a
           // stuck picture can then only make a false alarm, never a pass.
@@ -207,6 +219,14 @@ export async function judgeContrast(page, texts) {
         });
         pending = left;
         before = after;
+        if (moved.size) {
+          const again = await page.evaluate(markTexts, true);
+          if (!again.rects) break; // moving or shrunk now: those left are incomplete
+          for (const x of pending) if (moved.has(x.id)) x.rect = again.rects[x.id];
+          pending = pending.filter((x) => x.rect);
+          places = await page.evaluate(textPlaces);
+          before = await shot(); // the words still hidden, where they are now
+        }
       }
       for (const x of pending) {
         if (unseen.has(x.t)) seen.set(x.t, unseen.get(x.t)); // unseen to the last round: reported low
