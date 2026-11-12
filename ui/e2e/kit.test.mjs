@@ -584,6 +584,13 @@ describe('the controls kit', { concurrency: 7 }, () => {
   test('M5, M6, M9: with a mouse, a drag reports at its release, and one under way when the link goes moves nothing after; Apply pressed while lost and released once it is back applies nothing', { skip }, async () => {
     const { ctx, page } = await open(DESK);
     try {
+      // A chip row wider than its room shows its arrows (on the desktop): a click on one moves the row on (Chip.tsx, step).
+      const more = await page.getByRole('button', { name: 'More filters', exact: true }).elementHandle();
+      await more.scrollIntoViewIfNeeded();
+      const along = (b) => b.closest('div:has(> [role=group])')?.querySelector(':scope > [role=group]')?.scrollLeft ?? -1;
+      const at = await more.evaluate(along);
+      await more.click();
+      await page.waitForFunction(([b, a, f]) => (0, eval)(f)(b) > a, [more, at, along.toString()]);
       await page.waitForLoadState('networkidle');
       const kit = await watchKit(page);
       for (const name of ['Speed', 'Brightness of Plum dusk']) {

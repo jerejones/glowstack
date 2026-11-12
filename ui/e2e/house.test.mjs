@@ -402,6 +402,12 @@ describe('the house', { concurrency: 1 }, () => {
       await reset.waitFor();
       // Drawn at the next animation frame.
       await page.waitForFunction((n) => window.glowstack.house().stats().renders > n, before.renders, { timeout: 5000 });
+      // Every other key the label names turns, tilts, pans or zooms it: each is drawn.
+      for (const key of ['ArrowLeft', 'ArrowUp', 'ArrowDown', 'Shift+ArrowLeft', 'Shift+ArrowRight', 'Shift+ArrowUp', 'Shift+ArrowDown', '+', '-']) {
+        const n = (await stats(page)).renders;
+        await page.keyboard.press(key);
+        await page.waitForFunction((n) => window.glowstack.house().stats().renders > n, n, { timeout: 5000 });
+      }
       await page.keyboard.press('Tab');
       assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'BUTTON', 'Tab goes on from the canvas');
       await reset.click();
@@ -759,10 +765,21 @@ describe('the house', { concurrency: 1 }, () => {
         a.commit(await a.prepare(parseGeometry(bytes), { kind: 'model', glb: glb.slice(0) }, info));
         await wait(700);
         const commitCase = { applied: a.stats().framesApplied - held1, color: a.colorAt(0) };
+        // A prepared site is committed or released once; one released is never shown.
+        const p = await a.prepare(parseGeometry(bytes), { kind: 'model', glb: glb.slice(0) }, info);
+        a.release(p);
+        a.release(p); // again: nothing
+        let twice = null;
+        try { a.commit(p); } catch (e) { twice = e.message; }
         a.dispose();
-        return { commitCase };
+        // A house drawn where the tokens are not (a canvas outside the page) says which it needs.
+        let tokens = null;
+        try { house.createHouse(document.createElement('canvas'), { tolerance: 8 }); } catch (e) { tokens = e.message; }
+        return { commitCase, twice, tokens };
       });
       assert.deepEqual(r.commitCase, { applied: 0, color: [0, 0, 0] }, 'held frame drawn into the newer site');
+      assert.equal(r.twice, 'A prepared site is committed or released once.');
+      assert.match(r.tokens ?? '', /^The house needs the token --/);
     } finally {
       await ctx.close();
     }
