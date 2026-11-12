@@ -260,6 +260,7 @@ export async function parts(page, root, from = 0, freshOnly = false) {
         out.push({
           i,
           kind,
+          range: e.matches('input[type=range]'),
           gated,
           // a typed number's field: it stays live while its Apply waits for the link
           field,
@@ -568,7 +569,9 @@ export async function walkWheel(page, kit, list, problems, again, within = '') {
   const kept = (v) => v.split('|').slice(2).join('|'); // not what is open: a wheel may close a menu
   let walked = 0;
   for (const c of list) {
-    if (!c.rep || c.skip) continue;
+    // Nothing of Glowstack's listens to a wheel, and no control is one a wheel steps (tools/style.ts
+    // holds both): what is left is the browser's native range, which must ignore it.
+    if (!c.rep || c.skip || !c.range) continue;
     const el = await part(page, c, again);
     if (!el) continue;
     const before = await el.evaluate((e) => {

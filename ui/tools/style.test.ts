@@ -322,3 +322,10 @@ test('a file that reads layout follows it: a ResizeObserver, or a reason on the 
   assert.deepEqual(tsProblems('src/kit/rangeInput.ts', read), []);
   assert.match(tsProblems('src/kit/X.tsx', 'const r = el.getBoundingClientRect();')[0] ?? '', /reads layout/);
 });
+
+test('a wheel never changes a value: no wheel handler, no number input, no NumberField', () => {
+  for (const src of ['<div onWheel={f} />', "el.addEventListener('wheel', f);", "import { NumberField } from 'react-aria-components';", '<input type="number" />']) {
+    assert.match(tsProblems('src/kit/X.tsx', src)[0] ?? '', /a wheel would change a value/, src);
+  }
+  assert.deepEqual(tsProblems('src/kit/X.tsx', '<input type="range" />'), []);
+});

@@ -4,8 +4,9 @@
 
 // The controls kit's first property (kitwalk.mjs), in the states an opener
 // on /kit opens: a touch scroll on the first control part of each
-// signature in every one, at 390 px, and a mouse wheel over the page's and
-// the states' at 1440 px, each split across pages that run side by side.
+// signature in every one, at 390 px, and a mouse wheel over the native
+// ranges, the page's and the states', at 1440 px (nothing else can take a
+// wheel: tools/style.ts), each split across pages that run side by side.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { playwright } from './harness.mjs';
@@ -27,9 +28,9 @@ test('a scroll never changes a value: a touch scroll begun on every kind of cont
   assert.deepEqual(problems, []);
 });
 
-test('a scroll never changes a value: a mouse wheel over every kind of control on /kit and in every state an opener opens, at 1440 px', { skip }, async () => {
+test('a scroll never changes a value: a mouse wheel over every native range on /kit and in every state an opener opens, at 1440 px', { skip }, async () => {
   const { problems, walked, states } = await walkKitStates(server, true);
   assert.ok(states >= 4, `the controls of ${states} opened states`);
-  assert.ok(walked > 40, `${walked} turns of the wheel`);
+  assert.ok(walked >= 2, `${walked} turns of the wheel`);
   assert.deepEqual(problems, []);
 });
