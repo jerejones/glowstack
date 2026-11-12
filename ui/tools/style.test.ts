@@ -126,7 +126,7 @@ test('TypeScript: colors as values, and inline style only through vars()', () =>
   tsPasses(`const look = { color: data.color };`); // data, not a style
   tsPasses(`document.getElementById('root');`);
   tsPasses(`// '#fff' in a comment`);
-  tsPasses(`const u = 'https://example.com/#top';`);
+  tsPasses(`const u = 'help.html#top';`);
   tsPasses(`const s = 'Look #123 is on'; const t = 'Use #add to add one';`);
   tsPasses(`const tag = 'red';`); // a word, not a CSS value: a look's tag may be "red"
 });
@@ -370,6 +370,19 @@ test('a native range says its value in words: aria-valuetext names the control\'
   tsFails('<input\n  type="range"\n  onChange={(e) => report(onChange)(Number(e.currentTarget.value))}\n  aria-valuetext={valueText}\n/>', /says its value in words/);
   tsPasses('<input\n  type="range"\n  onChange={(e) => report(onChange)(Number(e.currentTarget.value))}\n  aria-valuetext={spoken ?? valueText}\n/>');
   tsFails('<input type="range" aria-valuetext="50" />', /says its value in words/);
+});
+
+test('every URL the page writes is relative: none from the host\'s root, none of a host', () => {
+  tsPasses("const r = await fetch(apiURL(base, 'site'));");
+  tsPasses("const parts = path.split('/');");
+  tsPasses("const re = /^\\/v2\\//;");
+  tsFails("fetch('/api/ui/v1/site');", /from the host's root or of a host/);
+  tsFails("new URL(`/v2/${path}`, location.href);", /from the host's root or of a host/);
+  tsFails("const u = 'https://example.com/x';", /from the host's root or of a host/);
+  const tok = new Map([['--bg', '#000000']]);
+  assert.match(pageProblems('<link rel="manifest" href="/manifest.webmanifest">', null, tok).join(''), /from the host's root/);
+  assert.deepEqual(pageProblems('<link rel="manifest" href="manifest.webmanifest">', null, tok), []);
+  assert.match(pageProblems('', JSON.stringify({ background_color: '#000000', theme_color: '#000000', start_url: '/v2/', icons: [{ src: 'icons/a.png' }] }), tok).join(''), /\/v2\/ is from the host's root/);
 });
 
 test('a touch listener is passive, unless its file says why, and every listener names its event', () => {

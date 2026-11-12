@@ -411,6 +411,12 @@ export function tsProblems(file: string, source: string): string[] {
   const lineOf = (index: number) => code.slice(0, index).split('\n').length;
   const at = (index: number, text: string) => problems.push(`${file}:${lineOf(index)}: ${text}`);
   const isColorFile = file === COLOR_FILE;
+  // Every URL the page uses is relative, so it works wherever the page is mounted, behind any
+  // proxy (uiapi sets <base>, F1a): no path from the host's root, and no address of a host.
+  for (const m of code.matchAll(/(['"`])(\/(?![/*])[^'"`\s]*|https?:\/\/[^'"`\s]*)/g)) {
+    if (m[2] === '/') continue; // a lone slash: a separator, not a URL
+    at(m.index ?? 0, `${m[2]}: a URL from the host's root or of a host; write it relative (the page's <base> is the mount)`);
+  }
   // A listener names its event, and one for a touch is passive: the browser's choice of a scroll
   // stands (touch-action decides it, kitcss.test.ts), and no script cancels it, but where
   // HOLDS_TOUCH says why (a wheel is never listened to, below).
@@ -771,8 +777,13 @@ export function pageProblems(html: string, manifest: string | null, tokens: Map<
   const theme = /<meta\s+name="theme-color"\s+content="([^"]+)"/.exec(html)?.[1];
   if (theme !== undefined && theme !== bg) problems.push(`index.html: theme-color ${theme} is not --bg (${bg})`);
   if (/\sstyle=|<style\b/i.test(html)) problems.push('index.html: no inline style; style the page from src/styles');
+  // Every URL relative, so the page and its manifest work wherever they are mounted (F1a).
+  for (const m of html.matchAll(/\s(?:href|src|content)="(\/[^"]*|https?:\/\/[^"]*)"/g)) problems.push(`index.html: ${m[1]} is from the host's root or of a host; write it relative`);
   if (manifest !== null) {
-    const m = JSON.parse(manifest) as { background_color?: string; theme_color?: string };
+    const m = JSON.parse(manifest) as { background_color?: string; theme_color?: string; start_url?: string; scope?: string; icons?: { src?: string }[] };
+    for (const u of [m.start_url, m.scope, ...(m.icons ?? []).map((i) => i.src)]) {
+      if (u !== undefined && /^(\/|[a-z]+:)/i.test(u)) problems.push(`public/manifest.webmanifest: ${u} is from the host's root or of a host; write it relative`);
+    }
     for (const k of ['background_color', 'theme_color'] as const) {
       if (m[k] !== bg) problems.push(`public/manifest.webmanifest: ${k} ${m[k]} is not --bg (${bg})`);
     }
