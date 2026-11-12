@@ -19,7 +19,11 @@
 // lost.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { VIEWPORTS, chrome, playwright, socketSwitch, startGlowstack } from './harness.mjs';
+import { join } from 'node:path';
+import { ROOT, VIEWPORTS, chrome, playwright, socketSwitch, startGlowstack } from './harness.mjs';
+
+// On the small site (examples/fictional): the house must draw (its plan does), and nothing else needs size.
+const SMALL = join(ROOT, 'examples/fictional');
 
 const pw = playwright();
 const skip = pw ? false : 'PLAYWRIGHT is not set';
@@ -81,7 +85,7 @@ async function colored(page) {
 }
 
 test('a try-on kept across screens; the server stopped and started again', { skip }, async () => {
-  let gs = await startGlowstack();
+  let gs = await startGlowstack(SMALL);
   const first = gs;
   const ctx = await browser.newContext(VIEWPORTS[0]);
   const link = await socketSwitch(ctx); // what the page sends on its socket
@@ -90,22 +94,22 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     const sent = [];
     page.on('request', (r) => { if (r.method() !== 'GET') sent.push(new URL(r.url()).pathname); });
     // Put one look on, so Undo has a step.
-    await page.goto(gs.url + '/v2/try?look=hearth-glow&on=porch', { waitUntil: 'load' });
+    await page.goto(gs.url + '/v2/try?look=warm-white&on=porch', { waitUntil: 'load' });
     await live(page);
     await page.getByRole('button', { name: /^Porch/ }).waitFor();
     await reach(page, () => page.getByRole('button', { name: /^Put on (the house|\(practice\))$/ }).click({ timeout: 2_000 }), tonight);
-    const undo = page.getByRole('button', { name: /^Undo: Take Hearth glow off Porch/ });
+    const undo = page.getByRole('button', { name: /^Undo: Take Warm white off Porch/ });
     await undo.waitFor();
 
     // Try another on, leave it for Tonight: the cool bar keeps it, and brings it back.
-    await page.goto(gs.url + '/v2/try?look=signal-amber&on=shed', { waitUntil: 'load' });
+    await page.goto(gs.url + '/v2/try?look=candy-stripes&on=shed', { waitUntil: 'load' });
     await page.getByRole('button', { name: /^Shed/ }).waitFor();
     await page.getByRole('button', { name: 'Leave, and drop the try-on' }).waitFor();
     await page.goBack(); // to Tonight, keeping the try-on
-    const bar = page.getByRole('link', { name: /^Trying on Signal amber/ });
+    const bar = page.getByRole('link', { name: /^Trying on Candy stripes/ });
     await bar.waitFor();
     await reach(page, () => bar.click({ timeout: 2_000 }), /\/try$/);
-    await page.getByRole('button', { name: /^Signal amber/ }).waitFor();
+    await page.getByRole('button', { name: /^Candy stripes/ }).waitFor();
     await page.goBack();
     await page.waitForURL((u) => u.pathname.endsWith('/v2/'));
     await undo.waitFor();
@@ -180,7 +184,7 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     // Started again: the restart's lines.
     const said = link.sent.length;
     const posted = sent.length;
-    gs = await startGlowstack(undefined, { data: first.data, addr: new URL(first.url).host });
+    gs = await startGlowstack(SMALL, { data: first.data, addr: new URL(first.url).host });
     await live(page, 40_000);
     // In color again, drawn again, without a reload, and nothing stale.
     await page.waitForFunction((n) => window.glowstack.house().stats().renders > n && window.glowstack.house().stats().framesApplied > 0, rendersLost, { timeout: 30_000 });
@@ -191,9 +195,9 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     assert.equal(await nothing.isDisabled(), true);
     await page.getByText("Glowstack restarted. Undo can't take back changes made before that.").waitFor();
     // The look that was put on is still on (the stack survives a restart); the try-on does not.
-    await page.getByText('Hearth glow on Porch').waitFor();
+    await page.getByText('Warm white on Porch').waitFor();
     assert.equal(await page.getByRole('link', { name: /^Trying on/ }).count(), 0);
-    await page.getByText('Your try-on of Signal amber was lost', { exact: false }).waitFor({ timeout: 10_000 });
+    await page.getByText('Your try-on of Candy stripes was lost', { exact: false }).waitFor({ timeout: 10_000 });
     await until(async () => (await colored(page)) > 20, 'the house is in color again');
     // On the way back the page asked for its session, said what it watches and pinged; nothing that changes the lights.
     assert.deepEqual(sent.slice(posted).filter((u) => !u.endsWith('/api/ui/v1/sessions')), [], 'nothing posted');
