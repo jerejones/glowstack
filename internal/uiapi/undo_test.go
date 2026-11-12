@@ -293,8 +293,11 @@ func (r *rig) deviceBri(zone string) int {
 	return st.Bri
 }
 
-// Every command and its undo against fake controllers: frames, and
-// nothing else, reach them; no power-off, ever.
+// Every command and its undo against fake controllers: frames reach them.
+// Their requests are checked too, but nothing here could send one: the
+// rig gives the sink only their UDP addresses, and the one request
+// Glowstack makes of a controller is the health monitor's GET (held by
+// output/health's tests and TestHealthWhenAControllerStopsAnswering's).
 func TestEveryCommandSendsOnlyFrames(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, rigOptions{fakes: true, wled: true})

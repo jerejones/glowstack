@@ -30,9 +30,11 @@ func lit(f []byte, i int) [4]byte {
 
 // A session is idle until started: aiming lights nothing. Started with
 // every dimmer at 0%, it lights its own strip and nothing else, outside
-// the dimmers; stopped, the house is dark again. Nothing but frames ever
-// reaches a controller (no power command). The topic is sent only to a
-// screen that watches it.
+// the dimmers; stopped, the house is dark again. The topic is sent only
+// to a screen that watches it. (That no command sends a controller
+// anything but frames is by construction: the one request Glowstack makes
+// of a controller is the health monitor's GET, held by output/health's
+// tests and TestHealthWhenAControllerStopsAnswering's.)
 func TestCalibrationIsIdleUntilStartedAndLightsOnlyItsStrip(t *testing.T) {
 	t.Parallel()
 	clk := clock.NewManual(time.Unix(1_790_000_000, 0))

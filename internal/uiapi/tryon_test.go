@@ -62,7 +62,8 @@ func red(rgb []byte) bool  { return rgb[0] > 200 && rgb[1] < 30 && rgb[2] < 30 }
 func warm(rgb []byte) bool { return rgb[0] > 200 && rgb[1] > 80 }
 
 // A try-on is drawn in its own screen's frames and state only: never in
-// another screen's, never on the fakes, and never in the house stack's
+// another screen's, never in the frames the controllers are sent, and
+// never in the house stack's
 // version, whatever the try-on commands do. Only Put on changes the
 // house.
 func TestATryOnIsThisScreensOwn(t *testing.T) {

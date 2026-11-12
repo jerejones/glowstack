@@ -219,9 +219,8 @@ func (r *rig) segmentOn(zone string, seg int) bool {
 
 // A change never reaches the lights late. A command is admitted, then
 // waits for the stack's lock, which is held past its deadline; let go, the
-// change is refused, and no frame the fake controllers show ever had it.
-// A fresh command afterwards goes through. Nothing but frames reaches the
-// fakes.
+// change is refused, and no frame the controllers are sent ever had it.
+// A fresh command afterwards goes through.
 func TestALateChangeNeverReachesTheLights(t *testing.T) {
 	t.Parallel()
 	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
@@ -248,7 +247,8 @@ func TestALateChangeNeverReachesTheLights(t *testing.T) {
 	locked, release := make(chan struct{}), make(chan struct{})
 	go r.a.Stack.Rebase(func(*stack.Layer, time.Time) bool { close(locked); <-release; return false })
 	<-locked
-	waits := contended(func(fn func()) { r.a.Stack.Contended.Store(&fn) })
+	// The command waits, not the hub or a socket.
+	waits := contendedIn("uiapi.(*ui).do", func(fn func()) { r.a.Stack.Contended.Store(&fn) })
 	through := make(chan struct{})
 	hold := func(string) { close(through) }
 	r.uiOf().hooks.admitted.Store(&hold)
