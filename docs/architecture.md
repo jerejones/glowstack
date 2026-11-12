@@ -3932,8 +3932,21 @@ map and `/api/v1/` unchanged.
   map's Node tests and the end-to-end tests
   (`ui/e2e/*.test.mjs`, Playwright from `$PLAYWRIGHT`), which include the
   sweep (F4c.1 to F4c.3; what it guarantees is F4c.2); their browsers
-  draw on the GPU, and one test in software (C2.1, C2.3). Its last line says
-  what it skipped and what is not installed. `scripts/check-each.sh BASE`
+  draw on the GPU, and one test in software (C2.1, C2.3). The end-to-end
+  step (`ui/e2e/select/run.mjs`) runs only what a change can reach: each
+  browser file, and each route of the sweep, is skipped while every input
+  it used when it last passed is as it was. Its inputs are recorded when
+  it passes: the files its processes loaded, read or ran, the Go programs
+  it started (as their sources), the app's sources its pages ran or
+  loaded (V8's coverage, mapped through a twin build's source maps), the
+  CSS modules whose classes were on its pages, the environment its code
+  reads, and node's, Chrome's and Playwright's versions. The record is
+  kept in the repository's git folder, never committed.
+  `GLOWSTACK_E2E_ALL=1` runs everything, for the run before a branch
+  lands; `run.mjs --plan` says what would run and why;
+  `ui/e2e/select/holes.mjs` checks the records against a coverage of each
+  file. The last line says what ran, what was skipped as unchanged, what
+  else it skipped and what is not installed. `scripts/check-each.sh BASE`
   runs it on every commit after BASE, each in a clean checkout.
 - **Review tools.** `scripts/routes.sh URL` prints every screen's path
   for a running instance (F4c.4); `scripts/shots.sh BASE..TIP OUT`
