@@ -26,7 +26,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { recordPages, recordUnwatched } from './select/pages.mjs';
+import { recordPages, recordTool, recordUnwatched } from './select/pages.mjs';
 
 /**
  * The ANGLE backend gpu mode asks for, chosen by measuring a full sweep
@@ -201,6 +201,8 @@ function covered(browser, dir) {
 
 /** webkit launches WebKit, or returns null when Playwright has none installed. It takes no GL flags; its line names the renderer it got. */
 export async function webkit(pw, { log = (line) => console.error(line) } = {}) {
+  // Whether WebKit is installed decides what runs: a recorded run notes that this file asked.
+  if (recording()) recordTool(recording(), 'webkit');
   if (!existsSync(pw.webkit.executablePath())) return null;
   const browser = await pw.webkit.launch({ headless: true });
   // Its pages are not recorded (pages.mjs reads Chrome's coverage), so a recorded run counts the whole app.

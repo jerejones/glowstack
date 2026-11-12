@@ -19,7 +19,8 @@
 //                   the pages' own inputs hold that), go.mod, go.sum, the
 //                   toolchain, and the environment its code reads
 //   env:NAME        an environment variable's value
-//   tool:NAME       node, chrome, playwright: the version
+//   tool:NAME       node, chrome, playwright: the version; webkit: whether
+//                   and which is installed
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
@@ -273,6 +274,10 @@ export function toolDigest(name, env = process.env) {
       const pw = createRequire(join(ROOT, 'ui', 'package.json'))(env.PLAYWRIGHT);
       v = pw.chromium.executablePath() + ' ' + JSON.parse(readFileSync(join(env.PLAYWRIGHT, 'package.json'), 'utf8')).version;
     }
+  } else if (name === 'webkit') {
+    const pw = createRequire(join(ROOT, 'ui', 'package.json'))(env.PLAYWRIGHT);
+    const exe = pw.webkit.executablePath();
+    v = existsSync(exe) ? exe + ' ' + statSync(exe).mtimeMs : 'not installed';
   } else throw new Error('no tool ' + name);
   const d = sha(v);
   toolCache.set(name, d);

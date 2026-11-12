@@ -167,6 +167,10 @@ export async function plan(files, { all, digests, root }) {
     out.routes = routes;
     if (routes.run.length) { out.run.push(file); out.why[file] = `${routes.run.length} of ${routes.all.length} routes changed`; } else out.skip.push(file);
   }
+  // Longest first, by each file's last recorded pass, so the long ones do not start last.
+  const ms = (f) => passes(join(root, slot('files', f)))[0]?.ms ?? Infinity;
+  const order = new Map(out.run.map((f) => [f, ms(f)]));
+  out.run.sort((a, b) => order.get(b) - order.get(a));
   return out;
 }
 
@@ -234,6 +238,7 @@ export async function inputsOf(trace, pages, { bins, sources, skipEnv = new Set(
   for (const e of env) if (!RUN_ENV.has(e) && !skipEnv.has(e)) inputs.add('env:' + e);
   if (pages.length || [...scripts].some((s) => s === 'ui/e2e/launch.mjs')) { inputs.add('tool:chrome'); inputs.add('tool:playwright'); }
   for (const page of pages) {
+    for (const t of page.tools ?? []) inputs.add('tool:' + t);
     const u = await pageInputs(page, sources);
     if (u.whole) { for (const f of WHOLE_APP) inputs.add('file:' + f); continue; }
     for (const f of [...u.ran, ...u.used, ...u.files]) inputs.add('file:' + f);
@@ -391,14 +396,16 @@ async function main() {
       if (broken.has(f)) { console.log(`end-to-end: ${short(f)} passed, but a process or page of it left no trace; not recorded`); continue; }
       const t = byFile.get(f) ?? { nodes: [], pages: [] };
       if (!t.nodes.length) { console.log(`end-to-end: ${short(f)} passed with no trace; not recorded`); continue; }
+      // How long its test process took, for the order of the next run.
+      const ms = Math.max(...t.nodes.filter((n) => n.argv[0] && relative(ROOT, n.argv[0]) === f).map((n) => n.ms ?? 0), 0);
       if (f !== SWEEP) {
-        keep(join(root, slot('files', f)), await recDigests.record(await inputsOf(t, t.pages, { bins, sources }), { file: f }));
+        keep(join(root, slot('files', f)), await recDigests.record(await inputsOf(t, t.pages, { bins, sources }), { file: f, ms }));
         recorded++;
         continue;
       }
       // The sweep: its own inputs (no page), then each route's (its pages, plus those).
       const skipEnv = CHOOSING;
-      const own = await recDigests.record(await inputsOf(t, [], { bins, sources, skipEnv }), { file: f });
+      const own = await recDigests.record(await inputsOf(t, [], { bins, sources, skipEnv }), { file: f, ms });
       const byRoute = new Map();
       const loose = [];
       for (const page of t.pages) {

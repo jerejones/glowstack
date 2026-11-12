@@ -226,3 +226,8 @@ export function recordPages(browser, { dir, file }) {
 export function recordUnwatched({ dir, file }) {
   writeFileSync(join(dir, `page-${process.pid}-${randomUUID()}.json`), JSON.stringify({ file, complete: false, urls: [], requests: [], scripts: {}, classes: [] }));
 }
+
+/** recordTool notes that file asked for a browser outside the repo by name (webkit): whether and which one is installed is an input. */
+export function recordTool({ dir, file }, tool) {
+  writeFileSync(join(dir, `page-${process.pid}-${randomUUID()}.json`), JSON.stringify({ file, complete: true, tools: [tool], urls: [], requests: [], scripts: {}, classes: [] }));
+}
