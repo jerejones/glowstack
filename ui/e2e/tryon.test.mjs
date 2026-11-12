@@ -226,7 +226,10 @@ describe('the try-on', { concurrency: 16 }, () => {
     }
   });
 
-  for (const reaches of [true, false]) {
+  // Checking's two ends (the state shows it gone; a ping answered with it still there, then Try
+  // again with the same id) are putting.test.ts's ("no answer: Checking…"). The command that never
+  // arrived shows both screens' wiring here, Try again on the real server and its fakes included.
+  for (const reaches of [false]) {
     test(`the reply to Put on is lost (the command ${reaches ? 'arrived' : 'never arrived'}): Checking…, then the truth${reaches ? '' : ', and Try again puts it on once'}`, { skip }, async () => {
       ctl('rm', '--all');
       for (const z of site.zones) ctl('bri', z.id, '1');
