@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { feet, inUnits, lights, line, meters, parse, spoken, spokenSpeed } from './units.ts';
+import { spokenPercent } from './range.ts';
 
 test('the three units, as the design writes them', () => {
   assert.deepEqual(inUnits(3, 60), { m: '3 m', ft: '10 ft', lights: '180 lights' });
@@ -45,4 +46,7 @@ test('lengths and speeds as a person would say them', () => {
   assert.equal(spokenSpeed(-2, ['toward the gate', 'toward the shed']), '2 meters a second, toward the gate');
   assert.equal(spokenSpeed(1, ['back', 'on']), '1 meter a second, on');
   assert.equal(spokenSpeed(0, ['back', 'on']), 'Stopped');
+  assert.equal(spokenPercent(0), '0 percent');
+  assert.equal(spokenPercent(100, true), '100 percent, held back by the power supply');
+  assert.equal(spokenPercent(60, false), '60 percent');
 });
