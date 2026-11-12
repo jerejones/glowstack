@@ -1115,13 +1115,21 @@ func TestATakeoverWaitsForTheFrameOnItsWay(t *testing.T) {
 		go func() { got <- c.answers(ctx) }()
 		clk.BlockUntil(1) // its wait is armed
 		// An acknowledgment of an older frame is not the one on its way.
+		// acks holds one, so the third goes in only once it has taken the
+		// second: it went on waiting after the first. Had it stopped, its
+		// answer would come first.
 		c.acked.Store(4)
-		c.acks <- struct{}{}
+		for range 3 {
+			select {
+			case c.acks <- struct{}{}:
+			case ok := <-got:
+				t.Fatalf("it answered %v on an acknowledgment of an older frame", ok)
+			}
+		}
+		// Its wait is the clock's one timer, gone from it once reached.
 		clk.Advance(frameClearWait - time.Millisecond)
-		select {
-		case <-got:
+		if clk.Waiting() != 1 {
 			t.Fatal("it gave up before frameClearWait")
-		default:
 		}
 		if !c.quiet.Load() {
 			t.Error("frames are not held back while it waits")
