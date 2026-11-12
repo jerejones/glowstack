@@ -42,6 +42,7 @@ import { cssColor } from '../styles/color.ts';
 import { vars } from '../styles/vars.ts';
 import styles from './Settings.module.css';
 import { cx } from '../styles/cx.ts';
+import { createPressRepeat, type PressRepeat } from './pressRepeat.ts';
 
 function single(onChange: ((id: string) => void) | undefined) {
   return (keys: Set<Key>) => {
@@ -137,97 +138,48 @@ export function Swatches({ swatches, value, onChange, onMore, demo, ...gate }: G
 }
 
 /**
- * usePressRepeat: a press steps once, and holding it steps again and again,
- * faster than tapping ("Holding a button repeats", the design's Bands).
- *
- * A touch is an adjustment or a scroll, decided once (F6 reviews 4 and 5):
- *
- *   - A finger (or a pen) steps nothing when it lands: it may be the start
- *     of a scroll, which the browser decides when the finger moves. If the
- *     browser takes it for a scroll, the press ends (pointercancel), and
- *     nothing was reported.
- *   - A completed tap steps once.
- *   - A finger held still for 450 ms has claimed the hold. From then on the
- *     hold owns the touch until the finger lifts: a non-passive touchmove on
- *     the button prevents the browser's pan for the rest of that touch, even
- *     after the finger has left the button and the press has ended, so a
- *     claimed hold never becomes a scroll. It steps and repeats while the
- *     press lasts.
- *
- * A mouse cannot scroll the page by pressing, so it steps at once and
- * repeats while held. Keys step on each press, and a held key repeats by
- * itself. A hold also ends when the control is disabled: the button may
- * never see its press end then. Every step reports with the permit of the
- * press it belongs to, taken when the press starts (useGated's take): a
- * step never borrows a later gesture's permit.
+ * usePressRepeat: a press steps once, and holding it steps again and
+ * again. The rule is pressRepeat.ts's; this hands it React Aria's press
+ * events and the button's own touch events, on the page's clock.
  */
 function usePressRepeat(step: (report: Report) => void, disabled: boolean, take: () => Report) {
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const stepped = useRef(false);
-  const claimed = useRef(false);
   const latest = useRef(step);
   latest.current = step;
-  // Every step of a press reports with that press's own permit, taken when it starts.
-  const held = useRef<Report | null>(null);
-  const go = () => {
-    if (held.current) latest.current(held.current);
-  };
-  const stop = () => {
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = null;
-  };
-  useEffect(() => stop, []);
+  const machine = useRef<PressRepeat<Report> | null>(null);
+  machine.current ??= createPressRepeat<Report>((r) => latest.current(r), take, { setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (t) => clearTimeout(t as ReturnType<typeof setTimeout>) });
+  const m = machine.current;
+  useEffect(() => () => m.disabled(), [m]);
   useEffect(() => {
-    if (disabled) stop();
-  }, [disabled]);
+    if (disabled) m.disabled();
+  }, [disabled, m]);
   // Once a hold is claimed, the touch is the hold's until it lifts: the browser may not pan
   // it, even after the finger has left the button and React Aria has ended the press (the
   // button still receives that touch's moves and its end). A callback ref, since the button
   // comes and goes (the stepper draws the editor in its place).
-  const button = useCallback((el: HTMLButtonElement | null) => {
-    if (!el) return;
-    const own = (e: TouchEvent) => {
-      if (claimed.current && e.cancelable) e.preventDefault();
-    };
-    const lifted = () => {
-      claimed.current = false;
-    };
-    el.addEventListener('touchmove', own, { passive: false });
-    el.addEventListener('touchend', lifted);
-    el.addEventListener('touchcancel', lifted);
-    return () => {
-      el.removeEventListener('touchmove', own);
-      el.removeEventListener('touchend', lifted);
-      el.removeEventListener('touchcancel', lifted);
-    };
-  }, []);
-  const hold = (wait: number) => {
-    timer.current = setTimeout(() => {
-      claimed.current = true;
-      stepped.current = true;
-      go();
-      hold(80);
-    }, wait);
-  };
+  const button = useCallback(
+    (el: HTMLButtonElement | null) => {
+      if (!el) return;
+      const own = (e: TouchEvent) => {
+        if (m.touchMove() && e.cancelable) e.preventDefault();
+      };
+      const lifted = () => m.lifted();
+      el.addEventListener('touchmove', own, { passive: false });
+      el.addEventListener('touchend', lifted);
+      el.addEventListener('touchcancel', lifted);
+      return () => {
+        el.removeEventListener('touchmove', own);
+        el.removeEventListener('touchend', lifted);
+        el.removeEventListener('touchcancel', lifted);
+      };
+    },
+    [m],
+  );
   return {
     ref: button,
-    onPressStart: (e: { pointerType: string }) => {
-      stop();
-      claimed.current = false;
-      stepped.current = false;
-      held.current = take();
-      if (e.pointerType === 'keyboard' || e.pointerType === 'virtual') return; // keys step on press, and repeat by themselves
-      if (e.pointerType === 'mouse') {
-        stepped.current = true;
-        go();
-      }
-      hold(450);
-    },
-    onPressEnd: stop,
+    onPressStart: (e: { pointerType: string }) => m.pressStart(e.pointerType),
+    onPressEnd: () => m.pressEnd(),
     // A completed press: a key, or a tap that did not become a hold or a scroll.
-    onPress: () => {
-      if (!stepped.current) go();
-    },
+    onPress: () => m.press(),
   };
 }
 
