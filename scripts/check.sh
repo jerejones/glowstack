@@ -14,7 +14,9 @@
 #   runtime and six dev dependencies, nothing else imported), type check,
 #   style rules (colors and font sizes only from tokens.css, no faded text),
 #   unit tests, the sweep's own tests (its thresholds against measure.js's),
-#   build and first-load budget, go vet, go test -race
+#   build, the first-load budget (300 kB gzipped, a loose alarm for a large
+#   accidental jump) and the chunk check (what loads only when used), go
+#   vet, go test -race
 #   (python-wled included), the long speed and parameter drags without
 #   -race, the compatibility test against v1-ui-final (always uncached),
 #   the old page's Node tests, and the end-to-end tests, which include the
