@@ -2891,11 +2891,24 @@ large site (about 28,000 lights) that cost 16 ms a frame during a drag.
   These are CPU costs, but on a shared machine the medians still move by
   up to about 1 ms between one `-count 5` and the next.
   `app.TestLongDragHoldsItsMemory` (fictional site, once its show has
-  played and the history is full) checks that a drag of 600 changes and
-  200 frames leaves no more than 160 more live objects (`maxHeldObjects`,
-  what a settled reading moves by whatever the drag does; so one kept per
-  change or per frame fails, however small) and no more bytes than four
-  minutes allowed, in proportion.
+  played and the history is full) checks that a drag of 240 changes and
+  80 frames leaves what the App reaches through its fields (bytes, and
+  slices' and maps' entries), the goroutines Glowstack started, and the
+  live objects Glowstack's code allocated (by allocation site, from the
+  memory profile) as they were. It never reads the process's heap as a
+  whole: the runtime's own caches (an OS thread's `m`, goroutines' `g`s,
+  sudogs) grow to a high-water mark under load and are never freed,
+  which moved a settled reading by 13 kB in a span that held nothing
+  more. Each reading is deterministic, so its bounds are set by the
+  smallest leak it must see. The structures a drag passes through are
+  held one by one as well: the stack's entries
+  (`stack.TestALongDragKeepsTheStackItsSize`), the engine's render
+  layers and places (`engine.TestALongDragKeepsTheEngineItsSize`), the
+  history's capacity (`journal.TestAFullHistoryKeepsItsSize`), an
+  anchor's track (`clock.TestAnchorHoldsUpOverTensOfThousandsOfChanges`)
+  and, on the ui's side, a session's records, its undo and its marks'
+  footprints, the hub's changes and the socket's pongs
+  (`uiapi.TestALongDragHoldsNothingPerChange`).
 
 ### Delivered brightness (slice E3b)
 
