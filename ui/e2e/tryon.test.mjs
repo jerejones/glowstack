@@ -148,7 +148,11 @@ describe('the try-on', { concurrency: 16 }, () => {
       });
       assert.equal(woke, null, 'pageshow woke the link');
       await other.page.waitForFunction(() => window.glowstack.stamp() !== null);
-      await reach(other.page, () => other.page.getByRole('button', { name: 'Close' }).first().click({ timeout: 2_000 }), /\/prefix\/v2\/$/);
+      // The sheet has focus on its title; Escape closes its route, and with no opener focus goes to the screen's heading.
+      assert.equal(await other.page.evaluate(() => document.activeElement?.closest('dialog[open]') && document.activeElement.tagName), 'H2', 'focus on the sheet\'s title');
+      await other.page.keyboard.press('Escape');
+      await other.page.waitForURL(base);
+      await other.page.waitForFunction(() => document.activeElement?.hasAttribute('data-heading') && document.activeElement.textContent === 'Tonight');
       await live(other.page);
       const before = await ridge();
       const stackBefore = (await layers()).map((l) => l.id).sort();
