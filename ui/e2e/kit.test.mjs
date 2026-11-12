@@ -943,59 +943,15 @@ describe('the controls kit', { concurrency: 7 }, () => {
     }
   });
 
-
-  // Review 6, M12: busy is inert. A press on a submit button that began while it waited,
-  // or was held when it started waiting, never sends its form when the wait is over.
+  // Review 6, M12 (busy is inert: a press on a waiting submit button, begun or held while it waited,
+  // never sends its form) is the guard's rule: gestures.test.ts ("a press begun while the control is
+  // inert never acts…", "inert: disabled for a reason, busy or read-only"). The permit's age check
+  // dropped, and busy not counted as inert, were each red here and there. A waiting form's button is
+  // pressed by the kit's disabled walk (data-pends), with its press when it is not waiting.
   // M5, M6, M9 and M11 (a press begun disabled or cut while held, by any path, a typed number's
-  // Apply or Enter while the link is lost, a refused Apply's delayed click) are the guard's rule:
-  // ui/src/kit/gestures.test.ts holds it for every order of events, and the kit walks press every
-  // kind of control on /kit with it (kit-walk-disabled-*); the mouse's wiring the walks do not
-  // reach is the M5, M6, M9 test above. M1's "a scroll reports nothing at all"
-  // is the scroll walks' property, on every kind of part, in the page and in every opened state.
-  test('M12: a waiting submit button sends nothing from a press begun or held while it waited; a fresh press and Enter send', { skip }, async (t) => {
-    for (const vp of [PHONE, DESK]) {
-      await t.test(vp === PHONE ? 'touch, 390 px' : 'mouse, 1440 px', async () => {
-        const { ctx, page } = await open(vp, { stopped: true });
-        try {
-          await page.waitForLoadState('networkidle');
-          const kit = await watchKit(page);
-          const cdp = vp === PHONE ? await page.context().newCDPSession(page) : null;
-          const finger = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
-          const press = async (x, y) => (cdp ? finger('touchStart', x, y) : page.mouse.move(x, y).then(() => page.mouse.down()));
-          const release = async () => (cdp ? finger('touchEnd') : page.mouse.up());
-          const form = page.locator('form[data-pends]');
-          const send = form.getByRole('button');
-          const wait = async (on) => {
-            await page.evaluate((on) => dispatchEvent(new CustomEvent('kit-pending', { detail: on })), on);
-            await page.waitForFunction((on) => document.querySelector('form[data-pends] button')?.hasAttribute('data-pending') === on, on);
-          };
-          await send.evaluate((e) => e.scrollIntoView({ block: 'center' }));
-          const b = await send.boundingBox();
-          const cases = [
-            ['pressed while waiting, released when it is over', async () => { await wait(true); await press(b.x + b.width / 2, b.y + b.height / 2); await wait(false); await release(); }],
-            ['pressed, then waiting while held, released when it is over', async () => { await press(b.x + b.width / 2, b.y + b.height / 2); await wait(true); await wait(false); await release(); }],
-            ['tapped while waiting, over at once', async () => { await wait(true); await press(b.x + 8, b.y + b.height / 2); await release(); await wait(false); }],
-          ];
-          for (const [how, act] of cases) {
-            await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
-            const heard = await kit.heard();
-            await act();
-            await page.clock.runFor(300);
-            assert.equal(await kit.heard(), heard, `${how}: the form was not sent`);
-          }
-          assert.equal(await send.getAttribute('aria-disabled'), null, 'not waiting now');
-          let heard = await kit.heard();
-          await press(b.x + b.width / 2, b.y + b.height / 2);
-          await release();
-          await page.waitForFunction((n) => window.__heard > n, heard);
-          heard = await kit.heard();
-          await send.focus();
-          await page.keyboard.press('Enter');
-          await page.waitForFunction((n) => window.__heard > n, heard);
-        } finally {
-          await ctx.close();
-        }
-      });
-    }
-  });
+  // Apply or Enter while the link is lost, a refused Apply's delayed click) are the guard's rule too:
+  // gestures.test.ts holds it for every order of events, and the kit walks press every kind of
+  // control on /kit with it (kit-walk-disabled-*); the mouse's wiring the walks do not reach is the
+  // M5, M6, M9 test above. M1's "a scroll reports nothing at all" is the scroll walks' property, on
+  // every kind of part, in the page and in every opened state.
 });
