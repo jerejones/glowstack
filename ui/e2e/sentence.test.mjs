@@ -10,8 +10,6 @@
 //   - each part's control sends its change, and a refusal is shown at the
 //     part with the server's value; Put on then puts on what is shown;
 //   - a change still pending holds Put on back (TryOn.tsx);
-//   - Undo with its answer lost and its label stale names the step it
-//     showed (UndoButton.tsx);
 //   - the list of places reopened on a chosen strip opens its place.
 import { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -92,7 +90,7 @@ describe('the try-on sentence', { concurrency: 6 }, () => {
    * 100%, with the page's socket under the test's hand: hold() keeps what
    * the server sends from reaching the page, release() lets it through.
    * Its pongs pass while held: the link stays live however long the test
-   * takes (what a held pong does is timing.test's), and only the state the
+   * takes (what a held pong does is socket.test.ts's), and only the state the
    * page has not heard is late.
    */
   const isPong = (m) => typeof m === 'string' && m.startsWith('{"type":"pong"');
@@ -358,79 +356,14 @@ describe('the try-on sentence', { concurrency: 6 }, () => {
   //   - Undo pending while another look goes on: internal/uiapi's TestUndoNamesItsStep;
   //   - the raise sends what its button names: putting.test.ts ("the raise sends what its button names…").
 
-  /**
-   * holdCommand keeps one command at the network until let go. By default
-   * its request waits there: it reaches the server only on release. With
-   * drop, it reaches the server on release and its reply is lost. With
-   * reply, it reaches the server at once and its reply waits: the server
-   * has done it, the page does not know yet (the hub refuses a press that
-   * arrives over 4 s after its pong, F3b.10, so a request held longer is
-   * stale by the hub's clock, which a test cannot hold). sent is what was
-   * pressed; landed resolves once the server has answered the first.
-   */
-  async function holdCommand(page, name, { drop = false, reply = false } = {}) {
-    let let_go, answered;
-    const gate = new Promise((ok) => (let_go = ok));
-    const landed = new Promise((ok) => (answered = ok));
-    const sent = [];
-    await page.route(new RegExp(`/do/${name.replace('.', '\\.')}$`), async (r) => {
-      sent.push(r.request().postDataJSON());
-      if (!reply) await gate;
-      const res = await r.fetch().catch(() => null);
-      answered(res?.status() ?? null);
-      if (reply) await gate;
-      if (drop || !res) await r.abort('connectionfailed');
-      else await r.fulfill({ response: res });
-    });
-    return { sent, landed, release: () => let_go() };
-  }
-
-  /** looksOf lists the looks on the house by preset, with place and brightness. */
-  const looksOf = async () =>
-    (await layers()).filter((l) => l.id !== 'other-phone').map((l) => ({ look: l.preset, place: (l.targets ?? [l.target]).join(','), bright: Math.round((l.params?.brightness ?? 1) * 100) }));
-
   // S1 is putting.test.ts's ("the sentence shows the try-on pressed…", shownTryOn).
   // S2 is putting.test.ts's ("changed": … refusedText).
 
-  /** putOnFromLink puts a look on through a try-on link and Put on, and waits for Tonight. */
-  async function putOnFromLink(page, look, place) {
-    // swap=1: a try-on already open takes the look (on its place); with none, the link starts one on place.
-    await page.goto(`${gs.url}/v2/try?look=${look}&on=${place}&swap=1`, { waitUntil: 'load' });
-    await live(page);
-    await page.locator(`[data-part="look"][data-look="${look}"]`).waitFor();
-    await pressPutOn(page);
-    await onTonight(page);
-  }
-
-  test('review 3, R3: Undo with its answer lost and its label stale names the step it showed, and a stale press undoes nothing else', { skip }, async () => {
-    await clean();
-    const o = await open();
-    try {
-      await putOnFromLink(o.page, 'signal-amber', 'shed-ridge');
-      await putOnFromLink(o.page, 'quiet-blue', 'shed-ridge');
-      const button = o.page.getByRole('button', { name: /^Undo: Take Quiet blue off/ });
-      await button.waitFor();
-      const step = await o.page.evaluate(() => window.glowstack.mine()?.undo_step);
-      const undo = await holdCommand(o.page, 'undo', { drop: true });
-      o.hold(); // the state that would update the label is held
-      await button.click();
-      undo.release();
-      await o.page.getByText("We couldn't confirm the undo", { exact: false }).waitFor();
-      await until(async () => (await looksOf()).every((l) => l.look !== 'quiet-blue'), 'the first undo took Quiet blue off');
-      await o.page.unroute(/\/do\/undo$/);
-      const sent = [];
-      o.page.on('request', (r) => r.url().endsWith('/do/undo') && sent.push(r.postDataJSON()));
-      await until(async () => await button.isEnabled(), 'the stale label can be pressed');
-      await button.click();
-      await o.page.getByText('That changed', { exact: false }).waitFor();
-      assert.deepEqual([undo.sent[0]?.step, sent[0]?.step], [step, step], 'both presses named the step the label described');
-      assert.deepEqual((await looksOf()).map((l) => l.look), ['signal-amber'], 'Signal amber, never named, is still on');
-      o.release();
-      await o.page.getByRole('button', { name: /^Undo: Take Signal amber off/ }).waitFor();
-    } finally {
-      await o.ctx.close();
-    }
-  });
+  // Review 3, R3: Undo with its answer lost and its label stale names the step it showed, and a
+  // stale press undoes nothing else. What it sends and what each answer says are undoing.test.ts's
+  // (the "changed" line over the step pressed was red there, and green here: its text matched both
+  // lines); the server undoing that step or none is TestUndoNamesItsStep's; the press reaching the
+  // server, tryon.test.mjs's lit house, which presses Undo (a wrong step sent was red there and here).
 
   test('the list of places reopened on a chosen strip opens its place and shows it chosen', { skip }, async () => {
     await clean();

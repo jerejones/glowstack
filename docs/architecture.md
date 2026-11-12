@@ -1990,8 +1990,8 @@ Numbered by slice, so slices built side by side never collide.
   reply is `stale`. `TestALateChangeNeverReachesTheLights` holds the
   stack's lock past a command's deadline with fake controllers on
   loopback: the change is refused and no frame ever shows it;
-  `ui/e2e/commands.test.mjs` holds a page's request past its deadline on
-  a silenced link. A guarded change also returns the layer as it was and
+  `TestTheHubsDeadlineIsFourSecondsFromThePong` holds the 4 s itself, a
+  command refused 4.1 s after its pong and done 3.9 s after. A guarded change also returns the layer as it was and
   its place (`stack.Was`), read in the same step, which is what its
   inverse needs.
 - **F5a.3. Without a session.** A call with no session (a script,
