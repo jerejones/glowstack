@@ -122,71 +122,9 @@ describe('the controls kit', { concurrency: 7 }, () => {
 
   // An outline a control is known by, and a slider's track, against the
   // surface under it: 3 to 1, computed from what the browser draws.
-  test('outlines and tracks reach 3 to 1 against what they sit on', { skip }, async (t) => {
-    for (const vp of [PHONE, DESK]) {
-      await t.test(`${vp.viewport.width} px`, async () => {
-        const { ctx, page } = await open(vp);
-        try {
-          const report = await page.evaluate(() => {
-            const parse = (c) => {
-              const m = /rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)/.exec(c);
-              return m ? { r: +m[1], g: +m[2], b: +m[3], a: m[4] === undefined ? 1 : +m[4] } : null;
-            };
-            const over = (top, under) => ({ r: top.r * top.a + under.r * (1 - top.a), g: top.g * top.a + under.g * (1 - top.a), b: top.b * top.a + under.b * (1 - top.a), a: 1 });
-            const lum = (c) => {
-              const f = (v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
-              return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
-            };
-            const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
-            // the opaque color behind an element, from its ancestors' backgrounds
-            const behind = (el) => {
-              const layers = [];
-              for (let e = el; e; e = e.parentElement) {
-                const c = parse(getComputedStyle(e).backgroundColor);
-                if (c && c.a > 0) layers.push(c);
-                if (c?.a === 1) break;
-              }
-              let out = parse(getComputedStyle(document.body).backgroundColor);
-              for (const c of layers.reverse()) out = over(c, out);
-              return out;
-            };
-            const out = [];
-            // every enabled control known by its outline: the outline against the surface outside it. Such an
-            // outline is an opaque token (--edge, --warn-line, --bad); a translucent border is a card's or a
-            // tile's hairline on a filled control, which is known by its fill and words, not its edge
-            // (Night Glass, "Edges and tracks").
-            for (const e of document.querySelectorAll('main button:not([disabled]), main input:not([disabled]), main [role=switch]')) {
-              const st = getComputedStyle(e);
-              const edge = parse(st.borderTopColor);
-              if (st.borderTopStyle === 'none' || parseFloat(st.borderTopWidth) === 0 || !edge || edge.a < 1) continue;
-              if (e.dataset.demo === 'focus') continue; // the ring is the focus ring, measured as --focus
-              const bg = behind(e.parentElement);
-              out.push({ what: `${e.tagName.toLowerCase()} "${(e.getAttribute('aria-label') || e.textContent || '').trim().slice(0, 24)}"`, ratio: ratio(over(edge, bg), bg) });
-            }
-            // a slider's track, which a control marks with data-track: its color against the surface outside it
-            const probe = document.createElement('span');
-            document.body.append(probe);
-            for (const e of document.querySelectorAll('main [data-track]')) {
-              if (e.disabled) continue; // a disabled strip keeps only a hairline, as a disabled outline does
-              probe.style.setProperty('color', getComputedStyle(e).getPropertyValue('--track-color').trim());
-              const c = parse(getComputedStyle(probe).color);
-              if (!c) continue;
-              const bg = behind(e.parentElement);
-              out.push({ what: `track ${e.dataset.track}`, ratio: ratio(over(c, bg), bg) });
-            }
-            probe.remove();
-            return out;
-          });
-          assert.ok(report.some((r) => r.what.startsWith('track slider')) && report.some((r) => r.what.startsWith('track strip')), 'sliders and strips measured');
-          assert.ok(report.length >= 6, `measured ${report.length} outlines and tracks`);
-          const low = report.filter((r) => r.ratio < 3).map((r) => `${r.what}: ${r.ratio.toFixed(2)} to 1`);
-          assert.deepEqual(low, []);
-        } finally {
-          await ctx.close();
-        }
-      });
-    }
-  });
+  // Outlines and tracks reach 3 to 1: tokens.test.ts holds the edge tokens at 3 to 1 on every surface,
+  // and tools/kitcss.test.ts that every opaque edge, outline and track names one of them. A quiet
+  // button's edge in a surface color, and a slider's track in one, were red there and here.
 
   test('the first control that changes the lights: disabled with the gate\'s reason while lost, and nothing sent when it is back', { skip }, async () => {
     const { ctx, page } = await open(PHONE);
@@ -231,22 +169,9 @@ describe('the controls kit', { concurrency: 7 }, () => {
     }
   });
 
-  test('three buttons on one line at 390 px take unequal widths from their words, none touching its edge', { skip }, async () => {
-    const { ctx, page } = await open(PHONE);
-    try {
-      const boxes = await Promise.all(['Skip', 'Strip ends early', 'Can’t see it'].map(async (name) => {
-        const b = page.getByRole('button', { name, exact: true });
-        const box = await b.boundingBox();
-        const words = await b.locator('span').last().boundingBox();
-        return { name, box, inset: Math.min(words.x - box.x, box.x + box.width - (words.x + words.width)) };
-      }));
-      assert.equal(new Set(boxes.map((b) => Math.round(b.box.y))).size, 1, 'one line');
-      assert.equal(new Set(boxes.map((b) => Math.round(b.box.width))).size, 3, 'three widths');
-      for (const b of boxes) assert.ok(b.inset >= 12, `${b.name}: ${b.inset} px from its edge`);
-    } finally {
-      await ctx.close();
-    }
-  });
+  // Three buttons on one line take unequal widths from their words, none touching its edge:
+  // tools/kitcss.test.ts (grown from their words, 12 px inside their ends). Equal shares were red
+  // there and here.
 
   test('the sheet takes focus on its title and gives it back to its opener', { skip }, async () => {
     const { ctx, page } = await open({ ...DESK });
@@ -329,31 +254,8 @@ describe('the controls kit', { concurrency: 7 }, () => {
     }
   });
 
-  test('chosen and focused look different side by side, and both show at once', { skip }, async () => {
-    const { ctx, page } = await open(DESK);
-    try {
-      // the chip cell "Chosen, beside focused": a chosen chip and a focused one
-      const look = (loc) => loc.evaluate((e) => {
-        const st = getComputedStyle(e);
-        return { fill: st.backgroundColor, ring: st.outlineStyle !== 'none' && parseFloat(st.outlineWidth) > 0, check: !!e.querySelector('svg') };
-      });
-      const calm = page.locator('[data-demo="focus"]', { hasText: 'Calm' }).first();
-      // each chip sits in its guard's wrapper (control.tsx), so its neighbor is the wrapper's
-      const chosen = await look(calm.locator('xpath=../preceding-sibling::*[1]').locator('button'));
-      const focused = await look(calm);
-      assert.equal(chosen.check, true, 'chosen has a check');
-      assert.equal(chosen.ring, false, 'chosen has no ring');
-      assert.equal(focused.check, false, 'focused has no check');
-      assert.equal(focused.ring, true, 'focused has the ring');
-      assert.notEqual(chosen.fill, focused.fill, 'chosen is a fill; focus is not');
-      // both at once: the chosen segment that is focused keeps its fill and check, and has the ring
-      const both = await look(page.locator('[data-demo="focus"][data-selected]').first());
-      assert.deepEqual([both.check, both.ring], [true, true]);
-      assert.equal(both.fill, chosen.fill);
-    } finally {
-      await ctx.close();
-    }
-  });
+  // Chosen and focused look different, and both show at once: tools/kitcss.test.ts (chosen a fill,
+  // focus the ring, neither touching the other's). A focus ring that also fills was red there and here.
 
   test('a menu, a tip and a question each open from the keyboard and give focus back', { skip }, async () => {
     const { ctx, page } = await open(DESK);
@@ -424,35 +326,9 @@ describe('the controls kit', { concurrency: 7 }, () => {
   // measure.js and the sweep stop after 60 Tab stops; /kit has more, so this
   // walks every one of them and checks each shows its ring (an outline on the
   // focused element, as measure.js reads it).
-  test('every Tab stop on the whole page shows the warm ring', { skip }, async (t) => {
-    for (const vp of [PHONE, DESK]) {
-      await t.test(`${vp.viewport.width} px`, async () => {
-        const { ctx, page } = await open(vp);
-        try {
-          const seen = new Set();
-          const bare = [];
-          for (let i = 0; i < 400; i++) {
-            await page.keyboard.press('Tab');
-            const f = await page.evaluate(() => {
-              const e = document.activeElement;
-              if (!e || e === document.body) return null;
-              const st = getComputedStyle(e);
-              const r = e.getBoundingClientRect();
-              const key = e.tagName + '|' + (e.getAttribute('aria-label') || e.textContent || '').trim().slice(0, 40) + '|' + Math.round(r.left + scrollX) + ',' + Math.round(r.top + scrollY);
-              return { key, ring: st.outlineStyle !== 'none' && parseFloat(st.outlineWidth) >= 2 && st.outlineColor !== 'rgba(0, 0, 0, 0)', what: e.tagName.toLowerCase() + ' ' + key.split('|')[1] };
-            });
-            if (!f || seen.has(f.key)) break; // back at the top
-            seen.add(f.key);
-            if (!f.ring) bare.push(f.what);
-          }
-          assert.ok(seen.size > 60, `walked ${seen.size} Tab stops`);
-          assert.deepEqual(bare, []);
-        } finally {
-          await ctx.close();
-        }
-      });
-    }
-  });
+  // Every Tab stop shows the warm ring: base.css's :focus-visible draws it, and only an element that
+  // says where focus shows instead draws none (tools/kitcss.test.ts); the sweep walks every Tab stop of
+  // every route for the ring as drawn. A button's ring taken off was red there and here.
 
   // ---- Review 1 of F6 ----
 
@@ -633,45 +509,11 @@ describe('the controls kit', { concurrency: 7 }, () => {
     }
   });
 
-  test('M4: the pointer and the keyboard draw what /kit draws with demo; reduced motion stills the card', { skip }, async () => {
-    const { ctx, page } = await open(DESK);
-    try {
-      const fill = (loc) => loc.evaluate((e) => getComputedStyle(e).backgroundColor);
-      // a gray button: pointer over it, then pressed, as the demo cells draw them
-      const live = page.getByRole('button', { name: 'Save as a look' }).first();
-      const hoverDemo = page.locator('[data-demo="hover"]', { hasText: 'Save as a look' });
-      const pressDemo = page.locator('[data-demo="pressed"]', { hasText: 'Save as a look' });
-      const settles = async (loc, want) => {
-        const goal = await fill(want);
-        await loc.evaluate((e, g) => new Promise((done) => {
-          const t0 = performance.now();
-          const t = () => (getComputedStyle(e).backgroundColor === g || performance.now() - t0 > 3000 ? done() : requestAnimationFrame(t));
-          t();
-        }), goal);
-        assert.equal(await fill(loc), goal);
-      };
-      await live.hover();
-      await settles(live, hoverDemo);
-      const b = await live.boundingBox();
-      await page.mouse.down();
-      await settles(live, pressDemo);
-      await page.mouse.up();
-      await page.mouse.move(b.x - 40, b.y - 40);
-      // keyboard focus: the same ring as the demo's
-      const ring = (loc) => loc.evaluate((e) => { const s = getComputedStyle(e); return [s.outlineStyle, s.outlineWidth, s.outlineOffset, s.outlineColor].join(' '); });
-      await live.focus();
-      await page.keyboard.press('Shift+Tab');
-      await page.keyboard.press('Tab');
-      assert.equal(await ring(live), await ring(page.locator('[data-demo="focus"]', { hasText: 'Save as a look' })));
-      // a chip pressed by the pointer
-      const calm = page.getByRole('button', { name: 'Calm', exact: true }).first();
-      await calm.hover();
-      await page.mouse.down();
-      await settles(calm, page.locator('[data-demo="pressed"]', { hasText: 'Calm' }));
-      await page.mouse.up();
-    } finally {
-      await ctx.close();
-    }
+  // M4's first half, the pointer and the keyboard drawing what /kit draws with demo, is
+  // tools/kitcss.test.ts's: each control's real state is listed with its demo in one rule. A gray
+  // button's hover drawn apart from its demo was red there and here. The card waits in script
+  // (collapseMs) for what the stylesheet draws, so it stays here.
+  test('M4: reduced motion stills the card, and nothing waits for its collapse', { skip }, async () => {
     // the card: a pulse, and taken off, with and without motion
     for (const reducedMotion of ['no-preference', 'reduce']) {
       const { ctx: c2, page: p2 } = await open({ ...DESK, reducedMotion });
@@ -715,50 +557,13 @@ describe('the controls kit', { concurrency: 7 }, () => {
     }
   });
 
-  test('S5: sliders speak their values as words', { skip }, async () => {
-    const { ctx, page } = await open(DESK);
-    try {
-      const text = (name) => page.getByRole('slider', { name, exact: true }).first().getAttribute('aria-valuetext');
-      const strip = page.getByRole('slider', { name: 'Brightness of Plum dusk' });
-      await strip.focus();
-      await page.keyboard.press('Home');
-      assert.equal(await text('Brightness of Plum dusk'), '0 percent');
-      await page.keyboard.press('End');
-      assert.equal(await text('Brightness of Plum dusk'), '100 percent, held back by the power supply');
-      const speed = page.getByRole('slider', { name: 'Speed', exact: true }).first();
-      await speed.focus();
-      await page.keyboard.press('Home');
-      assert.equal(await text('Speed'), '2 meters a second, toward the gate');
-      await page.keyboard.press('End');
-      assert.equal(await text('Speed'), '2 meters a second, toward the shed');
-      for (let i = 0; i < 20; i++) await page.keyboard.press('ArrowLeft');
-      assert.equal(await text('Speed'), 'Stopped');
-      assert.equal(await text('Palette repeats every'), '3 meters, 10 feet, 180 lights');
-    } finally {
-      await ctx.close();
-    }
-  });
+  // S5, sliders speak their values as words: the words are units.test.ts's
+  // (spoken, spokenSpeed, spokenPercent), and a native range's aria-valuetext names them
+  // (tools/style.ts). Each, planted, was red there and here.
 
-  test('S3, S8: a disabled token is a flat fill with no ring; a menu line\'s ring is 3 px outside it', { skip }, async () => {
-    const { ctx, page } = await open(DESK);
-    try {
-      const token = page.getByRole('button', { name: 'Porch' }).last();
-      const st = await token.evaluate((e) => { const s = getComputedStyle(e); return { disabled: e.disabled, bg: s.backgroundColor, border: s.borderTopColor }; });
-      assert.equal(st.disabled, true);
-      const disFill = await page.evaluate(() => { const p = document.createElement('i'); p.style.setProperty('background-color', 'var(--dis-fill)'); document.body.append(p); const c = getComputedStyle(p).backgroundColor; p.remove(); return c; });
-      assert.equal(st.bg, disFill);
-      assert.equal(st.border, 'rgba(0, 0, 0, 0)');
-      const more = page.getByRole('button', { name: 'More for Hearth glow' });
-      await more.focus();
-      await page.keyboard.press('Enter');
-      await page.getByRole('menu').waitFor();
-      await page.keyboard.press('ArrowDown');
-      const item = page.getByRole('menuitem', { name: /Move to the top/ });
-      assert.equal(await item.evaluate((e) => getComputedStyle(e).outlineOffset), '3px');
-    } finally {
-      await ctx.close();
-    }
-  });
+  // S3, S8: a disabled token is a flat fill with no ring, and a menu line's ring is 3 px outside it:
+  // tools/kitcss.test.ts and tokens.test.ts (--focus-offset). A disabled token keeping its outline, and
+  // the menu's ring 1 px out, were red there and here.
 
   /** lose cuts the link the way the kit's gate test does, and waits for the gate to close; back reopens it. */
   async function lose(page) {

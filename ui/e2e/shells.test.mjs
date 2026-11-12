@@ -4,11 +4,9 @@
 
 // The routes, the two shells and the gate (slice F4a): every path in the
 // route table answers in both shells with its own heading and title; the
-// phone is a centered column at 768 px and the desktop starts at 900; the
 // router moves without reloading, under a proxy's prefix too, and puts
 // focus on the new screen; Back, Escape and the down arrow close a sheet;
-// losing the link shows "Reconnecting…" and leaves the tabs live; the
-// desktop and the show editor load only when used, and three.js only with the house.
+// losing the link shows "Reconnecting…" and leaves the tabs live.
 import { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { chrome, ownServers, playwright, prefixed, restFonts, socketSwitch, startGlowstack, watch } from './harness.mjs';
@@ -186,33 +184,9 @@ describe('the shells', { concurrency: 16 }, () => {
     }
   });
 
-  test('widths: a centered phone column to 899 px, the desktop from 900, its brand name from 1280', { skip }, async () => {
-    const at = async (width, path = '') => {
-      const { ctx, page } = await open({ viewport: { width, height: 800 } }, path);
-      await page.locator('main h1').first().waitFor();
-      return { ctx, page };
-    };
-    for (const width of [320, 768, 899]) {
-      const { ctx, page } = await at(width);
-      try {
-        assert.equal(await page.getByRole('navigation', { name: 'Tabs' }).count(), 1, `${width} px is the phone`);
-        const col = await page.locator('[data-column]').evaluate((c) => c.getBoundingClientRect().toJSON());
-        assert.equal(Math.round(col.width), Math.min(width, 480), `${width} px: the column is at most 480 px`);
-        assert.equal(Math.round(col.left), Math.round((width - Math.min(width, 480)) / 2), `${width} px: centered`);
-      } finally {
-        await ctx.close();
-      }
-    }
-    for (const [width, word] of [[900, false], [1279, false], [1280, true]]) {
-      const { ctx, page } = await at(width);
-      try {
-        assert.equal(await page.getByRole('banner').count(), 1, `${width} px is the desktop`);
-        assert.equal(await page.getByText('Glowstack', { exact: true }).isVisible(), word, `${width} px: the brand's name ${word ? 'shows' : 'is the mark alone'}`);
-      } finally {
-        await ctx.close();
-      }
-    }
-  });
+  // Widths: a centered phone column at most 480 px to 899 px, the desktop from 900, its brand's name
+  // from 1280: shell.test.ts holds the 900 px switch, tools/kitcss.test.ts the column and the name's
+  // media query. A 520 px column, and the name hidden to 1439 px, were red there and here.
 
   // ?shell= for the session (read, kept across moves and a reload, forgotten by auto) is
   // shell.test.ts's (readOverride, keepOverride): each planted defect was red there.
@@ -426,35 +400,9 @@ describe('the shells', { concurrency: 16 }, () => {
   // Nothing scrolls sideways at 130% and from 320 px: the sweep's check, on every route at
   // 320 (and every other width and edge), at 100% and 130%, the unknown path among them.
 
-  test('the desktop, the show editor and the Workshop load only when used; three.js only with the house, after the first load', { skip }, async () => {
-    const scripts = (seen) => seen.requests.filter((u) => u.endsWith('.js')).map((u) => u.split('/').pop());
-    const has = (list, name) => list.some((f) => f.startsWith(name + '-'));
-    const phone = await open(PHONE, '');
-    const desk = await open(DESK, '');
-    const editor = await open(DESK, 'shows/1');
-    try {
-      for (const o of [phone, desk, editor]) {
-        await o.page.locator('main h1').first().waitFor();
-        await o.page.waitForLoadState('networkidle');
-      }
-      assert.equal(has(scripts(phone.seen), 'DesktopShell'), false, 'the phone never loads the desktop');
-      assert.equal(has(scripts(desk.seen), 'DesktopShell'), true);
-      assert.equal(has(scripts(desk.seen), 'ShowEditor'), false, 'the studio does not load the show editor');
-      assert.equal(has(scripts(editor.seen), 'ShowEditor'), true);
-      // three.js comes in the house's own chunk, which the picture of the
-      // house imports once the page has drawn; never in the first load, and
-      // not on a screen with no house.
-      for (const o of [phone, desk, editor]) {
-        const js = o.seen.requests.filter((u) => u.endsWith('.js'));
-        const bodies = await o.page.evaluate(async (urls) => Promise.all(urls.map(async (u) => (await fetch(u)).text())), js);
-        const withThree = js.filter((_, i) => /isWebGLRenderer|isBufferGeometry/.test(bodies[i])).map((u) => u.split('/').pop());
-        if (o === editor) assert.deepEqual(withThree, [], 'no three.js without the house');
-        else assert.deepEqual(withThree.map((f) => f.replace(/-[\w-]+\.js$/, '')), ['house'], 'three.js only in the house chunk');
-      }
-    } finally {
-      await phone.ctx.close();
-      await desk.ctx.close();
-      await editor.ctx.close();
-    }
-  });
+  // The desktop, the show editor, the Workshop, /kit and the house load only when used, and three.js
+  // only in the house's chunk: tools/chunks.ts reads the build's chunk graph (run by first-load.ts), and
+  // tools/style.ts holds that an import() runs only from a function. The desktop imported statically, an
+  // import() run as App.tsx loads, the show editor imported by the desktop, and three.js imported by
+  // HouseStage were each red there and here.
 });
