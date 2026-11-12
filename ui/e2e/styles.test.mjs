@@ -47,9 +47,11 @@ describe('the styles tests', { concurrency: 16 }, () => {
     return fonts.map((f) => `${f.familyName}${f.isCustomFont ? '' : ' (installed)'}`);
   }
 
+  // One page: /kit, which shows every type style, at one width (nothing in the type styles asks for one:
+  // tools/kitcss.test.ts). That no other first load fetches a rest file is the sweep's, on every route.
   test('text is drawn in the shipped fonts, fetched from this host only', { skip }, async (t) => {
-    for (const vp of VIEWPORTS) {
-      for (const path of ['/v2/', '/v2/kit']) {
+    for (const vp of [VIEWPORTS[1]]) {
+      for (const path of ['/v2/kit']) {
         await t.test(`${vp.name}: ${path}`, async () => {
           const { ctx, page, seen } = await open(vp, gs.url + path);
           try {
@@ -204,8 +206,9 @@ describe('the styles tests', { concurrency: 16 }, () => {
   // Chrome computes is checked: one of the six sizes, a shipped family and
   // weight, upright, a text or meaning token's color, fully opaque, and
   // (review 3, S4) a background, border and accent color from the tokens.
+  // At one width: base.css has no width rule (tools/kitcss.test.ts).
   test('bare elements draw on the type scale, in the tokens', { skip }, async (t) => {
-    for (const vp of VIEWPORTS) {
+    for (const vp of [VIEWPORTS[1]]) {
       await t.test(vp.name, async () => {
         const { ctx, page, seen } = await open(vp, gs.url + '/v2/kit');
         try {

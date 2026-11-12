@@ -291,3 +291,12 @@ test('a switch is a button with role="switch" and aria-checked from its state; a
   assert.match(read('src/kit/Switch.tsx'), /render=\{\(props\) => <button \{\.\.\.props\} role="switch" aria-checked=\{on\} \/>\}/);
   for (const f of ['src/kit/Slider.tsx', 'src/kit/BrightnessStrip.tsx']) assert.match(read(f), /<input[^>]*\btype="range"/, f);
 });
+
+// The bare elements' and the type scale's styles do not depend on the width (styles.test.mjs reads
+// them at one width): base.css, the type styles, the tokens and the font faces ask only for reduced
+// motion.
+test('the page\'s own styles and the type scale ask nothing of the width', () => {
+  for (const f of ['src/styles/base.css', 'src/styles/type.module.css', 'src/styles/tokens.css', 'src/styles/fonts.css']) {
+    for (const m of read(f).matchAll(/@media\s*([^{]*)\{/g)) assert.match(m[1] ?? '', /^\(prefers-reduced-motion: reduce\)\s*$/, `${f}: @media ${m[1]}`);
+  }
+});
