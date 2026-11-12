@@ -154,7 +154,7 @@ export async function judgeContrast(page, texts) {
   const low = [];
   const inconsistent = [];
   const byStyle = (t, why) => {
-    if (t.style && t.style.ratio < t.need) low.push({ el: t.el, text: t.text, need: t.need, px: t.px, from: why, ...t.style, ratio: Math.floor(t.style.ratio * 100) / 100 });
+    if (t.style && t.style.ratio < t.need) low.push({ el: t.el, text: t.text, box: t.box, need: t.need, px: t.px, from: why, ...t.style, ratio: Math.floor(t.style.ratio * 100) / 100 });
   };
   // A text whose backdrop its styles decide exactly (inspect.mjs, exactBackdrop) is judged from
   // them; SWEEP_VERIFY_STYLES=1 reads its pixels too, and any disagreement is a finding.
@@ -245,9 +245,9 @@ export async function judgeContrast(page, texts) {
       const r = seen.get(t);
       if (t.exact && !verify) { byStyle(t, 'styles'); continue; }
       // verifying: the pixels decide, and must agree with the styles to a rounding step
-      if (t.exact && r && Math.abs(r.ratio - t.style.ratio) > 0.05) low.push({ el: t.el, text: t.text, need: null, px: t.px, ratio: null, unread: `styles say ${t.style.ratio.toFixed(2)} to 1 on ${t.style.on}, pixels ${r.ratio.toFixed(2)} on ${r.on}` });
+      if (t.exact && r && Math.abs(r.ratio - t.style.ratio) > 0.05) low.push({ el: t.el, text: t.text, box: t.box, need: null, px: t.px, ratio: null, unread: `styles say ${t.style.ratio.toFixed(2)} to 1 on ${t.style.on}, pixels ${r.ratio.toFixed(2)} on ${r.on}` });
       if (!r) { byStyle(t, 'styles'); continue; }
-      if (r.ratio < t.need) low.push({ el: t.el, text: t.text, need: t.need, px: t.px, from: 'pixels', ratio: Math.floor(r.ratio * 100) / 100, on: r.on, color: r.color });
+      if (r.ratio < t.need) low.push({ el: t.el, text: t.text, box: t.box, need: t.need, px: t.px, from: 'pixels', ratio: Math.floor(r.ratio * 100) / 100, on: r.on, color: r.color });
     }
   } catch (e) {
     await page.evaluate(showTexts).catch(() => {});
