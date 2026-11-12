@@ -10,7 +10,12 @@
 // words; the sheet takes focus and gives it back.
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chrome, playwright, socketSwitch, startGlowstack, stopClock, watch } from './harness.mjs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { ROOT, chrome, playwright, socketSwitch, startGlowstack, stopClock, watch } from './harness.mjs';
+
+/** Every touch path's events as Chrome sent them to a slider's grip: rangeGesture.ts's input. */
+const TRACES = join(ROOT, 'ui/src/kit/touchTraces.json');
 
 /**
  * still waits until no finite animation is running (a sheet sliding up),
@@ -625,6 +630,73 @@ describe('the controls kit', { concurrency: 7 }, () => {
       await sheet.waitFor();
       await still(page); // the sheet slides up
       await check('a sheet', sheet.getByRole('group', { name: 'Band width, in the sheet' }), await page.evaluateHandle(() => document.querySelector('dialog[open] > div')));
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  /**
+   * shape is a recorded trace's events by type, each run of one type once: Chrome's order, without
+   * how many moves it sent. The kept case compares its own with the fixture's, so a Chrome that
+   * orders a touch's events otherwise fails here, where the unit tests replaying the fixture cannot see it.
+   */
+  const shape = (events) => events.map((e) => e[0]).filter((t, i, a) => t !== a[i - 1]).join(' ');
+
+  // The one touch case kept in a browser (review 2, M1): who owns a touch is Chrome's decision, and
+  // rangeGesture.ts reads it from the order of the events Chrome sends the grip. Two paths on one
+  // range: a slow start then up (the page's scroll) and a slow start then sideways (the slider's
+  // drag), where small moves reach the grip before the browser has decided. Every path's trace, as
+  // recorded from Chrome, is replayed against the rule in touchTraces.test.ts; this case holds that
+  // the recording is still Chrome's order (GLOWSTACK_RECORD_TOUCH=1 records them again, every path,
+  // into ui/src/kit/touchTraces.json). A key's step reports as a whole change (the input's change event).
+  test('a touch is the page\'s scroll or the slider\'s drag, as Chrome orders its events; a key\'s step is a whole change', { skip }, async () => {
+    const record = !!process.env.GLOWSTACK_RECORD_TOUCH;
+    const { ctx, page } = await open(PHONE);
+    try {
+      const range = page.getByRole('slider', { name: 'Brightness of Plum dusk' });
+      await range.focus();
+      await page.keyboard.press('ArrowLeft');
+      await page.getByText('Let go at 79%.').waitFor(); // the change event: a key's step is a whole change
+      const fixture = JSON.parse(readFileSync(TRACES, 'utf8'));
+      const cdp = await page.context().newCDPSession(page);
+      const send = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+      const paths = record ? GESTURES : GESTURES.filter(([name]) => name.startsWith('slow start'));
+      const problems = [];
+      const traces = {};
+      for (const [name, path, want] of paths) {
+        await range.focus();
+        await page.keyboard.press(path.at(-1)[0] > 0 ? 'Home' : 'End');
+        await range.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+        await presented(page);
+        const before = await range.inputValue();
+        const top = await page.evaluate(() => scrollY);
+        const b = await range.boundingBox();
+        const x = b.x + b.width * 0.6;
+        const y = b.y + b.height / 2;
+        // what reaches the grip: each pointer event with its pointer, button and x from the touchdown, and each touch event
+        await range.evaluate((e, x0) => {
+          window.__trace = [];
+          window.__traceStop?.abort();
+          window.__traceStop = new AbortController();
+          for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'touchmove', 'touchend']) {
+            e.parentElement.addEventListener(type, (ev) => window.__trace.push(type.startsWith('touch') ? [type] : [type, ev.pointerType, ev.pointerId, ev.button, type === 'pointercancel' ? 0 : Math.round((ev.clientX - x0) * 10) / 10]), { passive: true, signal: window.__traceStop.signal });
+          }
+        }, x);
+        await send('touchStart', x, y);
+        for (const [dx, dy] of path) await send('touchMove', x + dx, y + dy);
+        await send('touchEnd');
+        await presented(page); // the browser's scroll, drawn
+        const events = await page.evaluate(() => { window.__traceStop.abort(); return window.__trace; });
+        traces[name] = { want, events };
+        const scrolled = (await page.evaluate(() => scrollY)) !== top;
+        const changed = (await range.inputValue()) !== before;
+        const what = scrolled && changed ? 'both' : scrolled ? 'scroll' : changed ? 'drag' : 'neither';
+        if (what !== want) problems.push(`${name}: ${what} (wanted ${want})`);
+        const recorded = fixture.traces[name];
+        if (!record && shape(events) !== shape(recorded.events)) problems.push(`${name}: Chrome ${browser.version()} sent ${shape(events)}; touchTraces.json (Chrome ${fixture.chrome}) has ${shape(recorded.events)}: record it again (GLOWSTACK_RECORD_TOUCH=1)`);
+      }
+      if (record) writeFileSync(TRACES, JSON.stringify({ chrome: browser.version(), recorded: 'kit.test.mjs with GLOWSTACK_RECORD_TOUCH=1: CDP touch events on the page\'s "Brightness of Plum dusk" at 390 px; each event as it reached the grip', traces }, null, 1) + '\n');
+      assert.deepEqual(problems, []);
     } finally {
       await ctx.close();
     }
