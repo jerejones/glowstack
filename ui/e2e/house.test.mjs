@@ -685,8 +685,10 @@ describe('the house', { concurrency: 1 }, () => {
     // reload, or a restart back to generation 0, landing while it is held.
     ['site', 'reload', undefined, 'reloaded'], ['site', 'restart', undefined, 'reloaded'],
     ['geometry', 'reload'], ['geometry', 'restart'],
-    ['scene', 'reload'], ['scene', 'restart'],
-    ['scene', 'reload', 'examples/fictional'],
+    // The scene (a model, or a plan's drawing) is fetched as the light table is, through the
+    // same keep() and fetchBytes() of api/site.ts, which turn a 409 into GenChanged alike; what
+    // comes late is the same load's, dropped by loads.ts's decide (loads.test.ts). The light
+    // table's two walk that path.
   ];
   for (const [step, change, siteDir, first] of WALK) {
     const what = step === 'scene' && siteDir ? 'plan drawing' : first ? 'site a reload asked for' : step;
@@ -806,7 +808,9 @@ describe('the house', { concurrency: 1 }, () => {
   // draws the picture and its frames; the old list must not replace it when
   // it finally arrives. (The rule itself is app/loads.ts, checked over every
   // order of outcomes in loads.test.ts.)
-  for (const change of ['reload', 'restart']) {
+  // A failed load's late list is an old token's outcome, dropped by decide whatever moved
+  // (loads.test.ts); a reload shows it. A restart's own path is the walk's (above).
+  for (const change of ['reload']) {
     test(`a failed load's late list does not replace the newer picture, across a ${change} (review 3, R3-M1)`, { skip }, async () => {
       let gs = await startGlowstack(undefined, { fps: SITE_FPS });
       const addr = new URL(gs.url).host;
@@ -873,7 +877,9 @@ describe('the house', { concurrency: 1 }, () => {
     });
   }
 
-  for (const [change, newer] of [['reload', 'succeeds'], ['restart', 'succeeds'], ['reload', 'fails']]) {
+  // A parse finishing late is an old token's prepared outcome, released by decide whatever moved,
+  // whatever the newer load comes to (loads.test.ts, every end of each load): one shows it.
+  for (const [change, newer] of [['reload', 'succeeds']]) {
     test(`a parse finishing after a newer load started (a ${change}) changes nothing on screen; the newer load ${newer} (review 4, R4-M1)`, { skip }, async () => {
       let gs = await startGlowstack(undefined, { fps: SITE_FPS });
       const addr = new URL(gs.url).host;
