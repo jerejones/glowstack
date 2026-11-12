@@ -8,20 +8,13 @@
 // proven case by case on an injected clock in socket.test.ts (a backlog
 // of pongs from before a pause, the floor, a server stopped without a
 // close, a healthy pause, a tab hidden for minutes, a link delaying 1 s and
-// 2 s each way, clock jumps either way); the hub's refusal of a stale
-// stamp is internal/uiapi's TestCheckEndpoint. This file holds what only
-// the browser can: that main.tsx hands the socket the page's own clocks
-// (durations on performance.now, the wall on Date.now) and its own events
-// (shown, pageshow, resume, online), and that the real hub's answers open
-// the gate again.
+// 2 s each way, clock jumps either way, and the page's own clocks when
+// none is injected); the hub's refusal of a stale stamp is internal/uiapi's
+// TestCheckEndpoint. This file holds what only the browser can: that
+// main.tsx hands the socket the page's own events (shown, pageshow,
+// resume, online), and that the real hub's answers open the gate again.
 //
-// Time is drawn, not waited for: each page runs on Playwright's clock.
-// runFor is time passing with the page's timers running (a dead link's
-// seconds); fastForward is time passing while they could not run (the
-// debugger's pause, a hidden tab's throttled timers): each due timer fires
-// once at the end; setSystemTime moves the wall clock alone. In every
-// Checking or Lost case a press would send nothing (stamp() is null) and
-// no command goes out.
+// Time is drawn, not waited for: the page runs on Playwright's clock.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { VIEWPORTS, chrome, playwright, proxy, startGlowstack, stopClock } from './harness.mjs';
@@ -62,27 +55,8 @@ async function open() {
   return { px, ctx, page, commands, close: async () => { await ctx.close(); await px.close(); } };
 }
 
-const gate = (page) => page.evaluate(() => document.querySelector('[data-gate]')?.getAttribute('data-live'));
 /** live waits for the gate to open: the hub's answer to a ping, in real time (the hub is quick). */
 const live = (page) => page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true', null, { timeout: 10_000 });
-const lostBar = (page) => page.getByRole('status').filter({ hasText: 'Reconnecting to Glowstack…' }).first();
-const stamp = (page) => page.evaluate(() => window.glowstack.stamp());
-
-/** nothingSent checks a press now would send nothing: stamp() is null and no command went out. */
-async function nothingSent(o) {
-  assert.equal(await stamp(o.page), null, 'a press finds no stamp');
-  assert.deepEqual(o.commands, [], 'no command went out');
-}
-
-/** shutBy runs the page's timers for ms in steps and returns when the gate shut, in ms, or null. */
-async function shutBy(page, ms, step = 250) {
-  for (let t = step; t <= ms; t += step) {
-    await page.clock.runFor(step);
-    if ((await gate(page)) !== 'true') return t;
-  }
-  return null;
-}
-
 // A healthy pause and a tab hidden for minutes are socket.ts's rule with no wiring of their own
 // beyond the page's events (the first test): socket.test.ts holds both on its fake clock
 // ("a healthy 8 s pause…", "hidden for minutes, timers a minute apart…").
@@ -116,58 +90,8 @@ test('the page hands the socket its events: shown, pageshow and resume are uncer
   }
 });
 
-test('the server stopped without a close: the gate shuts within 3.25 s of its time, then Lost; nothing is sent; started, it comes back', { skip }, async () => {
-  const o = await open();
-  try {
-    process.kill(gs.pid, 'SIGSTOP');
-    let shut, lost;
-    try {
-      shut = await shutBy(o.page, 4000);
-      assert.ok(shut !== null && shut <= 3250, `live ${shut} ms after the server stopped`);
-      await nothingSent(o);
-      for (lost = shut; lost <= shut + 2000 && !(await lostBar(o.page).count()); lost += 250) await o.page.clock.runFor(250);
-      assert.ok(lost - shut <= 1500, `Lost ${lost - shut} ms after the gate shut`);
-      assert.equal(await gate(o.page), 'false', 'every control that changes the lights is off');
-      await nothingSent(o);
-    } finally {
-      process.kill(gs.pid, 'SIGCONT');
-    }
-    // the socket is given up 5 s into Lost and tried again within 1 s more
-    await o.page.clock.runFor(7000);
-    await live(o.page);
-  } finally {
-    await o.close();
-  }
-});
-
-test('durations are on the monotonic clock: the wall clock set back a minute, a dead link still shuts within 3.25 s', { skip }, async () => {
-  const o = await open();
-  try {
-    await o.page.clock.setSystemTime(Date.now() - 60_000);
-    o.px.release(0); // dead from now
-    const shut = await shutBy(o.page, 4000);
-    assert.ok(shut !== null && shut <= 3250, `live ${shut} ms after the link died`);
-    await nothingSent(o);
-  } finally {
-    await o.close();
-  }
-});
-
-test('the wall clock set forward 2.8 s: Checking until a new ping is answered', { skip }, async () => {
-  const o = await open();
-  try {
-    o.px.hold(); // no answer may come between the jump and the press
-    // 2.8 s past the page's own time, held still while it is set: a jump counted from the test's
-    // clock is short by however long the call takes to reach a busy page
-    await stopClock(o.page);
-    const now = await o.page.evaluate(() => Date.now());
-    await o.page.clock.setSystemTime(now + 2800);
-    assert.equal(await stamp(o.page), null, 'a forward jump is an uncertainty');
-    o.px.unhold();
-    await o.page.clock.resume();
-    await live(o.page);
-    assert.ok(await stamp(o.page), 'and the hub\'s answer opens it');
-  } finally {
-    await o.close();
-  }
-});
+// The gate shutting within 3.25 s of a silent link and Lost 1.5 s later, and the clocks the page
+// gives the socket (durations on performance.now, the time of day on Date.now: the wall clock set
+// back a minute, or forward 2.8 s), are socket.test.ts's: "the link dies on a running page…" (on the
+// contract's figures) and "with no clocks given…" (connect() with the page's own clocks). Each was
+// shown by a planted defect red there before the browser cases were deleted.
