@@ -295,9 +295,12 @@ describe('the try-on sentence', { concurrency: 6 }, () => {
       try {
         let let_go;
         const gate = new Promise((ok) => (let_go = ok));
+        // the change reaches the hub at once and its answer waits: a request held there would be stale by the
+        // hub's clock once it arrived, 4 s after its pong (F3b.10), which a busy machine reaches
         await o.page.route(/\/do\/tryon\.change$/, async (r) => {
+          const res = await r.fetch();
           await gate;
-          await r.continue();
+          await r.fulfill({ response: res });
         });
         await part.change(o.page);
         await until(async () => await putOnButton(o.page).isDisabled(), 'Put on waits for the change');
@@ -318,12 +321,11 @@ describe('the try-on sentence', { concurrency: 6 }, () => {
       await clean();
       const o = await open();
       try {
-        let let_go;
-        const gate = new Promise((ok) => (let_go = ok));
-        await o.page.route(/\/do\/tryon\.put_on$/, async (r) => {
-          await gate;
-          await r.continue();
-        });
+        // Put on's request waits at the network: its answer is the state as well as the reply, and the page
+        // follows the state (the state before the reply, below), so only a request held back keeps it pending.
+        const before = await looksOf();
+        const v = await version(o.page);
+        const put = await holdCommand(o.page, 'tryon.put_on');
         const atPress = await pressPutOn(o.page);
         await o.page.getByRole('button', { name: /^Putting on/ }).waitFor();
         assert.equal(await part.control(o.page).isDisabled(), true, 'the part is frozen');
@@ -334,9 +336,11 @@ describe('the try-on sentence', { concurrency: 6 }, () => {
         assert.match(o.page.url(), /\/try$/, 'nothing opened');
         assert.deepEqual(o.changes, [], 'no change was sent');
         assert.deepEqual(await shown(o.page), atPress, 'the sentence is as it was pressed');
-        let_go();
-        await onTonight(o.page);
-        assert.deepEqual(await applied(), atPress);
+        put.release();
+        // Put on named the try-on as shown at the press, and the hub puts on that version or nothing. Held
+        // past 4 s from its pong (a busy machine), the hub refuses it as too late (F3b.10): nothing goes on.
+        assert.equal(put.sent[0]?.expect, v, 'Put on named the version on screen');
+        if (await onlyWhatWasShown(o.page, atPress, before)) assert.deepEqual(await applied(), atPress);
       } finally {
         await o.ctx.close();
       }
