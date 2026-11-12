@@ -44,6 +44,7 @@ import { merge, planView, poseFor, thinning, type Pose, type SiteCamera, type Ve
 import { applyFrame, litStrips, type Range } from './frame.ts';
 import { bounds, nextDead, NO_STRIP, placed, spacing, stripIndex, type Box, type Geometry } from './geometry.ts';
 import { nearest, press, HOLD_MS, TAP_SLOP } from './pick.ts';
+import { createPacer } from './pacer.ts';
 import * as S from './shaders.ts';
 import { keyOf, sameLooks, stripLook, type Condition, type KeyEntry, type Mode, type StripLook } from './states.ts';
 
@@ -193,8 +194,6 @@ const DOT_PX = 3;
 const DOT_GAP_PX = 6;
 /** One dash and its gap, in CSS pixels. */
 const DASH_PX = 9;
-/** Under reduced motion, the least time between two frames drawn. */
-const SLOW_MS = 500;
 /** How bright the strips seen through the house are. */
 const BEHIND = 0.24;
 /** Mark bits on a light: chosen, under the pointer. */
@@ -271,9 +270,12 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   let moved = false;
   let disposed = false;
   let raf = 0;
-  let slowTimer: ReturnType<typeof setTimeout> | null = null;
-  let held: { rgb: Uint8Array; ranges: readonly Range[]; still: () => boolean } | null = null;
-  let lastApplied = -Infinity;
+  // Under reduced motion a frame is drawn at most every SLOW_MS, the newest (pacer.ts).
+  const pacer = createPacer<{ rgb: Uint8Array; ranges: readonly Range[]; still: () => boolean }>(
+    (f) => apply(f.rgb, f.ranges, f.still),
+    (f) => ({ ...f, rgb: f.rgb.slice() }),
+    { now: () => performance.now(), setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (t) => clearTimeout(t as ReturnType<typeof setTimeout>) },
+  );
   let projected: { xy: Float32Array; depth: Float32Array } | null = null;
   let stride = 1;
   let siteCalls = 0;
@@ -988,21 +990,21 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
    * under reduced motion is dropped if that has changed. Colors already
    * written are drawn by the next animation frame (draw), even if a newer
    * load has begun meanwhile: a frame taken before then may be drawn once,
-   * on the picture it was taken for. A commit replaces the buffers.
+   * on the picture it was taken for. A commit replaces the buffers. It
+   * says whether it wrote the frame (the pacer's next wait starts then).
    */
-  function apply(rgb: Uint8Array, ranges: readonly Range[], still: () => boolean) {
+  function apply(rgb: Uint8Array, ranges: readonly Range[], still: () => boolean): boolean {
     if (disposed || link !== 'live' || !still()) {
       stats.framesIgnored++;
-      return;
+      return false;
     }
-    if (!geo) return;
+    if (!geo) return false;
     if (!applyFrame(colors, rgb, ranges)) {
       // Refused (another layout's) or the same as the last: not drawn.
       if (rgb.length === ranges.reduce((n, [a, b]) => n + b - a + 1, 0) * 3) stats.framesSame++;
       else stats.framesIgnored++;
-      return;
+      return false;
     }
-    lastApplied = performance.now();
     stats.framesApplied++;
     const attr = lightGeo.getAttribute('aColor') as BufferAttribute;
     attr.clearUpdateRanges();
@@ -1013,6 +1015,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     litStrips(colors, geo.strip, geo.strips, lit);
     updateLooks();
     invalidate();
+    return true;
   }
 
   const api: House = {
@@ -1051,9 +1054,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       const { geometry: g, scene: sc, site: s, built } = p;
       siteCalls++; // a setSite still preparing is older than this
       // A frame held back for the site that was on screen is not this one's.
-      held = null;
-      if (slowTimer) clearTimeout(slowTimer);
-      slowTimer = null;
+      pacer.drop();
       geo = g;
       site = s;
       projected = null;
@@ -1087,22 +1088,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     },
     setFrame(rgb, ranges, still = ALWAYS) {
       stats.framesIn++;
-      if (reduced) {
-        // Slowly: at most one frame every SLOW_MS, always the newest.
-        const wait = lastApplied + SLOW_MS - performance.now();
-        if (wait > 0) {
-          if (held) stats.framesHeld++;
-          held = { rgb: rgb.slice(), ranges, still };
-          slowTimer ??= setTimeout(() => {
-            slowTimer = null;
-            const h = held;
-            held = null;
-            if (h) apply(h.rgb, h.ranges, h.still);
-          }, wait);
-          return;
-        }
-      }
-      apply(rgb, ranges, still);
+      if (pacer.frame({ rgb, ranges, still }, reduced) === 'replaced') stats.framesHeld++;
     },
     setStrips(states) {
       stripStates = states;
@@ -1198,7 +1184,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       disposed = true;
       if (raf) cancelAnimationFrame(raf);
       raf = 0;
-      if (slowTimer) clearTimeout(slowTimer);
+      pacer.drop();
       if (down?.timer) clearTimeout(down.timer);
       canvas.removeEventListener('pointerdown', onDown);
       canvas.removeEventListener('pointermove', onMove);
@@ -1221,11 +1207,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       if (state === link) return;
       link = state;
       uGray.value = state === 'lost' ? 1 : 0;
-      if (state !== 'live') {
-        held = null;
-        if (slowTimer) clearTimeout(slowTimer);
-        slowTimer = null;
-      }
+      if (state !== 'live') pacer.drop();
       invalidate();
     },
     setReducedMotion(on) {
