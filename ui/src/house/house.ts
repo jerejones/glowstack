@@ -207,6 +207,11 @@ const ALWAYS = () => true;
 /** WebGLUnavailable is thrown by createHouse when the browser makes no WebGL context. */
 export class WebGLUnavailable extends Error {}
 
+/** whyNoHouse says why createHouse threw: the browser made no WebGL context, or something else failed. */
+export function whyNoHouse(err: unknown): 'webgl' | 'failed' {
+  return err instanceof WebGLUnavailable ? 'webgl' : 'failed';
+}
+
 type RGB = [number, number, number];
 
 /** token reads a color token from computed style: [r, g, b] 0 to 1, and its alpha. */

@@ -37,7 +37,7 @@ import type { KeyEntry } from '../house/states.ts';
 import { TOLERANCE_DESK, TOLERANCE_PHONE } from '../house/pick.ts';
 import { WORDS } from '../words.ts';
 import { setHouseDiag, type FrameNote } from './houseDiag.ts';
-import { accepts, createLoads, type Outcome, type Token, type View, type Why } from './loads.ts';
+import { accepts, createLoads, WHY_WORDS, type Outcome, type Token, type View, type Why } from './loads.ts';
 import type { Shell } from './routes.ts';
 import { HouseOutline } from './Shape.tsx';
 import styles from './HouseStage.module.css';
@@ -53,8 +53,6 @@ interface Ready {
   prepared: Prepared;
   scene: SceneInput['kind'];
 }
-
-const WHY: Record<Why, string> = { webgl: WORDS.needsWebGL, positions: WORDS.noPositions, failed: WORDS.houseFailed };
 
 const FPS = 20;
 
@@ -235,7 +233,7 @@ export function HouseStage({ shell, show = 'house', className }: { shell: Shell;
       },
       get why() {
         const v = onScreen.current;
-        return v.kind === 'fallback' ? WHY[v.why] : null;
+        return v.kind === 'fallback' ? WHY_WORDS[v.why] : null;
       },
       stats: () => house?.stats() ?? null,
       looks: () => house?.looks() ?? [],
@@ -263,7 +261,7 @@ export function HouseStage({ shell, show = 'house', className }: { shell: Shell;
       try {
         house = mod.createHouse(canvas, { tolerance: shell === 'phone' ? TOLERANCE_PHONE : TOLERANCE_DESK, reducedMotion: reducedMotion() });
       } catch (err) {
-        if (alive) setRenderer({ kind: 'none', why: err instanceof mod.WebGLUnavailable ? 'webgl' : 'failed' });
+        if (alive) setRenderer({ kind: 'none', why: mod.whyNoHouse(err) });
         return;
       }
       const h = house;
@@ -395,7 +393,7 @@ export function HouseStage({ shell, show = 'house', className }: { shell: Shell;
 
   return (
     <section className={cx(styles.house, className)} data-show={show} data-shell={shell} data-house={view.kind} data-link={linkState} aria-label={WORDS.house}>
-      {view.kind === 'fallback' && <Fallback why={WHY[view.why]} site={view.site} />}
+      {view.kind === 'fallback' && <Fallback why={WHY_WORDS[view.why]} site={view.site} />}
       {/* The stage stays in the page under the list, so the renderer keeps
           its canvas and draws there again once a later site loads. */}
       <div className={styles.stage} hidden={view.kind === 'fallback'}>

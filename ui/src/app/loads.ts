@@ -28,6 +28,8 @@
 // the newer load's commit. Pure, so node --test runs it (loads.test.ts)
 // over every order of outcomes.
 
+import { WORDS } from '../words.ts';
+
 /** The generation and server boot a load was asked for, and its number. */
 export interface Token {
   n: number;
@@ -37,6 +39,9 @@ export interface Token {
 
 /** Why the list of places stands in for the picture. */
 export type Why = 'webgl' | 'positions' | 'failed';
+
+/** The line above the list of places, for each reason it stands in for the picture. */
+export const WHY_WORDS: Record<Why, string> = { webgl: WORDS.needsWebGL, positions: WORDS.noPositions, failed: WORDS.houseFailed };
 
 /** What a load can come to. S is the site document, P a site prepared off screen. */
 export type Outcome<S, P> =
