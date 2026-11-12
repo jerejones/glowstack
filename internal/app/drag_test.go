@@ -75,12 +75,13 @@ func (d *dragger) run(fps int, span time.Duration, per int) {
 // Bounds on what a drag's span may add to what the App holds (dragHeld),
 // each well below the smallest leak it must see over
 // TestLongDragHoldsItsMemory's span (240 changes, 80 frames). Every
-// reading is of a deterministic run (a manual clock, fixed seeds, the
-// savers flushed): over the span the App reaches 0 bytes more and 18
-// entries fewer (a firework's track moves within its array), Glowstack
-// starts no goroutine, and its live heap moves by 0 objects and 0 bytes,
-// the same in every run with and without the race detector. So the bounds
-// are set by the leaks, not by noise.
+// reading is of a deterministic run (a manual clock, fixed seeds, a short
+// history filled under the profile, the savers flushed): over the span
+// the App reaches 2 bytes and 0 entries more, Glowstack starts no
+// goroutine, and its live heap moves by 0 objects and 0 bytes, the same
+// in each run so far with and without the race detector. So the bounds
+// are set by the leaks, not by noise. That rests on the profile's
+// attribution and the runtime's frame names (ownHeap), not on a proof.
 const (
 	// One entry kept per change is 240, per frame 80.
 	maxHeldEntries = 8
@@ -92,13 +93,16 @@ const (
 	// A value of 8 B kept per change, in an array only a closure
 	// reaches (no object of its own), is 1.9 kB.
 	maxHeldHeap = 1 << 10
+	// The history's length in TestLongDragHoldsItsMemory: fewer than the
+	// 30 changes made under the profile's rate 1 before the first reading.
+	heldHistory = 24
 )
 
 // TestLongDragHoldsItsMemory: a gradient, a chase, a firework and a show
 // on the fictional site, their parameters changed 120 times a second,
 // hold nothing more after two seconds more with a frame every three
 // changes (240 changes, 80 frames) than once warm: the 60-second show has
-// played once and half again, the history (5,000 changes) is full, and
+// played once and half again, the history (kept to heldHistory) is full, and
 // four seconds at the span's 120 changes a second have filled the
 // firework's track. The warm-up draws two frames a second, which draws
 // every act. What the App reaches (reachOf), the goroutines Glowstack
@@ -113,6 +117,11 @@ const (
 func TestLongDragHoldsItsMemory(t *testing.T) {
 	c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))
 	a := newFramer(t, c)
+	// The history is kept short, so that the changes made under the
+	// profile's rate 1 (below) replace all of it before the first reading:
+	// then each entry a change records is matched by the free of one the
+	// profile has. Its full length is held by the history's own tests.
+	a.Journal.SetMaxEntries(heldHistory)
 	d := newDragger(t, a.App, c, []heldDrag{
 		{stack.Layer{Target: "everything", Effect: "gradient", Seed: 1, Params: map[string]any{"speed": "0.3 m/s"}},
 			"brightness", func(x float64) any { return 0.3 + 0.7*math.Abs(math.Sin(x/120)) }},
@@ -124,16 +133,14 @@ func TestLongDragHoldsItsMemory(t *testing.T) {
 		{stack.Layer{Target: "everything", Effect: "evening", Seed: 4, Params: map[string]any{"opacity": 0.7}},
 			"comets.speed", func(x float64) any { return fmt.Sprintf("%.4f m/s", 2*math.Sin(x/150)) }},
 	})
-	// The history full over the warm-up's frames, then four seconds at the
+	// The show played once and half again, then four seconds at the
 	// span's rate, which fill the firework's track (its last 3.5 s).
-	warm := 90 * 2
-	d.run(2, 90*time.Second, (journal.MaxEntries+warm)/warm+1)
+	d.run(2, 90*time.Second, 3)
 	d.run(4, 4*time.Second, 30)
-	// From here every allocation is in the profile (ownHeap). What was
-	// made before is not, nor are its frees, so what the span replaces is
-	// made again under it first: the looks' values, anchors and render
-	// layers, by a few frames' changes. (The history's entries, made
-	// over its 5,000 changes, ownHeap leaves out.)
+	// From here every allocation is in the profile (ownHeap). What the
+	// span replaces is made again under it first, by a few frames'
+	// changes: the looks' values, anchors and render layers, and every
+	// entry of the history (more changes than heldHistory).
 	rate := runtime.MemProfileRate
 	runtime.MemProfileRate = 1
 	t.Cleanup(func() { runtime.MemProfileRate = rate })

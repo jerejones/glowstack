@@ -14,6 +14,7 @@
 package journal
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -176,6 +177,7 @@ type Journal struct {
 	mu       sync.Mutex
 	now      func() time.Time
 	entries  []Entry // oldest first
+	max      int     // the most entries kept; 0 is MaxEntries
 	next     uint64
 	store    storage.Store
 	saver    *storage.Saver
@@ -287,9 +289,19 @@ func (j *Journal) tell(fn func(Entry), e Entry) {
 	fn(e)
 }
 
+// SetMaxEntries keeps at most n entries from now on (MaxEntries until it
+// is called), dropping the oldest past it. Tests use it to hold a smaller
+// history full.
+func (j *Journal) SetMaxEntries(n int) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.max = n
+	j.trim()
+}
+
 // trim drops entries past the bounds. Called with mu held.
 func (j *Journal) trim() {
-	cut := max(0, len(j.entries)-MaxEntries)
+	cut := max(0, len(j.entries)-cmp.Or(j.max, MaxEntries))
 	oldest := j.now().Add(-MaxAge)
 	for cut < len(j.entries) && j.entries[cut].At.Before(oldest) {
 		cut++

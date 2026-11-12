@@ -143,17 +143,19 @@ func ownGoroutines() int {
 }
 
 // ownHeap is the live objects, and their bytes, that Glowstack's code
-// allocated since runtime.MemProfileRate was set to 1 (every allocation
-// recorded), as of the last collection: those whose allocation stack
-// has a frame of Glowstack's. Left out are the runtime's own caches
-// that a call from Glowstack can grow and that are never freed (a sudog
-// for a wait on a lock, a P's heap of timers), the testing package's (a
-// log line's buffer), and the history's entries (made in Journal.Record
-// and App.recordStack). What was made before the rate was set is not in
-// the profile, nor are its frees, so what a span replaces must be made
-// under it first; the history turns over across 5,000 changes, too many
-// to make again. Its own tests hold its size, and reachOf what the App
-// reaches through it.
+// allocated, as the memory profile has them as of the last collection:
+// those whose allocation stack has a frame of Glowstack's. Left out are
+// the runtime's own caches that a call from Glowstack can grow and that
+// are never freed (a sudog for a wait on a lock, a P's heap of timers),
+// and the testing package's (a log line's buffer).
+//
+// The profile is cumulative: setting runtime.MemProfileRate to 1 records
+// every allocation from then on, but what was made before was sampled at
+// the old rate and stays in it, a few of its allocations recorded and
+// most not, and so with their frees. So a reading counts a free only if
+// the object was made under rate 1: what a span replaces must be made
+// again under it before the first reading, the history's entries
+// included (TestLongDragHoldsItsMemory keeps a short history for that).
 func ownHeap() (objects, bytes int64) {
 	var p []runtime.MemProfileRecord
 	n, _ := runtime.MemProfile(nil, true)
@@ -180,8 +182,7 @@ func ownHeap() (objects, bytes int64) {
 		mine := false
 		for _, pc := range r.Stack() {
 			s := name(pc)
-			if s == "runtime.acquireSudog" || s == "runtime.(*timers).addHeap" || strings.HasPrefix(s, "testing.(*common)") ||
-				s == own+"internal/journal.(*Journal).Record" || s == own+"internal/app.(*App).recordStack" {
+			if s == "runtime.acquireSudog" || s == "runtime.(*timers).addHeap" || strings.HasPrefix(s, "testing.(*common)") {
 				mine = false
 				break
 			}
