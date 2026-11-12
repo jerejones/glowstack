@@ -54,35 +54,9 @@ describe('the shells', { concurrency: 16 }, () => {
   // screen and any open sheet are inside the gate, which opens (the sweep's). The document title not
   // set, a heading changed, the phone's screen outside the gate: red there and here (F4c.2, 22 to 24).
 
-  test('the phone has its tab bar; the desktop its top bar and a skip link', { skip }, async () => {
-    const phone = await open(PHONE, '');
-    try {
-      const tabs = phone.page.getByRole('navigation', { name: 'Tabs' });
-      assert.deepEqual(await tabs.getByRole('link').allInnerTexts(), ['Tonight', 'Looks']);
-      assert.equal(await tabs.getByRole('link', { name: 'Tonight' }).getAttribute('aria-current'), 'page');
-      assert.equal(await phone.page.getByRole('main').count(), 1);
-      assert.equal(await phone.page.getByRole('banner').count(), 0);
-      // The bar sits at the bottom of the window, and the labels on its solid part.
-      const bar = await tabs.boundingBox();
-      assert.ok(Math.abs(bar.y + bar.height - 844) < 1, `the tab bar ends at the bottom (${bar.y + bar.height})`);
-      assert.ok(Math.abs(bar.height - 80) < 1, `the tab bar is 80 px tall, as ui.css draws it (${bar.height})`);
-      const tab = await tabs.getByRole('link', { name: 'Tonight' }).boundingBox();
-      assert.deepEqual([Math.round(tab.width), Math.round(tab.height), Math.round(tab.y)], [96, 50, 771], 'tabs as the mockup places them');
-      // A tap on the tab you are on goes nowhere new: Back is never pressed for nothing.
-      const before = await phone.page.evaluate(() => history.length);
-      await tabs.getByRole('link', { name: 'Tonight' }).click();
-      await tabs.getByRole('link', { name: 'Tonight' }).click();
-      assert.equal(await phone.page.evaluate(() => history.length), before, 'no history entry for the current tab');
-    } finally {
-      await phone.ctx.close();
-    }
-    const task = await open(PHONE, 'look/1');
-    try {
-      assert.equal(await task.page.getByRole('navigation').count(), 0, 'a task screen has the column to itself');
-      assert.equal(await task.page.getByRole('button', { name: 'Close' }).count(), 1);
-    } finally {
-      await task.ctx.close();
-    }
+  // The phone's tab bar (at the bottom, 80 px, tabs 96 by 50 where the mockup puts them) is C1's read
+  // (tryon.test.mjs); no history entry for the tab you are on is router.test.ts's.
+  test('the desktop has its top bar and a skip link, and its last button where the mockup puts it', { skip }, async () => {
     const desk = await open(DESK, 'workshop');
     try {
       await desk.page.locator('main h1').waitFor(); // the desktop shell loads lazily

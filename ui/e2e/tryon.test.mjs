@@ -163,8 +163,11 @@ describe('the try-on', { concurrency: 16 }, () => {
       await live(page);
       await page.evaluate(() => (window.__stayed = true));
       const tabs = page.getByRole('navigation', { name: 'Tabs' });
+      // The tab bar as the mockup places it: at the bottom of the window, 80 px tall, each tab 96 by 50.
+      const bar = await tabs.boundingBox();
+      assert.ok(Math.abs(bar.y + bar.height - 844) < 1 && Math.abs(bar.height - 80) < 1, `the tab bar is 80 px at the bottom (${bar.y} + ${bar.height})`);
       const tab = await tabs.getByRole('link', { name: 'Tonight' }).boundingBox();
-      assert.equal(Math.round(tab.width), 96, 'a tab is 96 px wide, as the mockup places it');
+      assert.deepEqual([Math.round(tab.width), Math.round(tab.height), Math.round(tab.y)], [96, 50, 771], 'tabs as the mockup places them');
       await reach(page, () => tabs.getByRole('link', { name: 'Looks', exact: true }).click({ timeout: 2_000 }), /\/prefix\/v2\/looks$/);
       assert.equal(await page.title(), 'Looks · Glowstack');
       assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Looks', 'focus is on the new heading');
@@ -181,6 +184,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await live(page);
       await page.getByRole('link', { name: 'Try on Signal amber' }).click();
       await page.getByText('Not on the house yet').waitFor();
+      assert.equal(await page.getByRole('navigation').count(), 0, 'a task screen has the column to itself');
       // the place, from the list of places
       await reach(page, () => page.getByRole('button', { name: /^Everything/ }).first().click({ timeout: 2_000 }), /\/try\/place$/);
       await sends(page, () => page.getByRole('button', { name: /^Shed ridge/ }).click({ timeout: 2_000 }), 'the place was sent');
