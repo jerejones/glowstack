@@ -12,6 +12,8 @@
 
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Commands, Outcome, Sent } from '../api/commands.ts';
 import type { TryOn } from '../api/types.gen.ts';
 
@@ -284,20 +286,30 @@ test('the raise sends what its button names: each dimmer at 0% set to the level 
 });
 
 test('Put on waits while a change to the sentence is unsettled or the sentence is locked; never while it is busy itself', () => {
-  assert.equal(putOnHeld(false, false, null), null, 'nothing unsettled: it may be pressed');
-  assert.equal(putOnHeld(false, true, null), TRY.waitForChange, 'a change on its way');
-  assert.equal(putOnHeld(false, false, TRY.waitForIt), TRY.waitForIt, 'locked: the lock says why');
-  assert.equal(putOnHeld(false, true, TRY.waitForIt), TRY.waitForIt, 'both: the lock\'s words');
+  assert.equal(putOnHeld(false, { pending: false }, null), null, 'nothing unsettled: it may be pressed');
+  assert.equal(putOnHeld(false, { pending: true }, null), TRY.waitForChange, 'a change on its way');
+  assert.equal(putOnHeld(false, { pending: false }, TRY.waitForIt), TRY.waitForIt, 'locked: the lock says why');
+  assert.equal(putOnHeld(false, { pending: true }, TRY.waitForIt), TRY.waitForIt, 'both: the lock\'s words');
   for (const [pending, lock] of [[false, null], [true, null], [false, TRY.waitForIt], [true, TRY.waitForIt]] as const) {
-    assert.equal(putOnHeld(true, pending, lock), null, 'putting or checking: it says so itself, and is not also held');
+    assert.equal(putOnHeld(true, { pending }, lock), null, 'putting or checking: it says so itself, and is not also held');
   }
   // and from the edits' own state: a change tracked holds it until its answer
   let answer!: (o: Outcome) => void;
   const answered = track('bright', new Promise<Outcome>((ok) => (answer = ok)));
-  assert.equal(putOnHeld(false, editOf('bright').busy, lockedFor()), TRY.waitForChange);
+  assert.equal(putOnHeld(false, { pending: editOf('bright').busy }, lockedFor()), TRY.waitForChange);
   answer(done(0));
   return answered.then(() => {
-    assert.equal(putOnHeld(false, editOf('bright').busy, lockedFor()), null);
+    assert.equal(putOnHeld(false, { pending: editOf('bright').busy }, lockedFor()), null);
     clearEdits();
   });
+});
+
+// TryOn asks putOnHeld with the edits whole, as useEdits gives them: no field is picked at the call
+// (a pending change dropped there was red only in a browser case before), and nothing is written in.
+test('TryOn asks putOnHeld with the edits useEdits gives, whole', () => {
+  const src = readFileSync(join(import.meta.dirname, 'TryOn.tsx'), 'utf8');
+  const calls = [...src.matchAll(/\bputOnHeld\(([^)]*)\)/g)].map((m) => m[1]);
+  assert.deepEqual(calls, ['main.busy, edits, lock']);
+  assert.equal([...src.matchAll(/\bconst edits = useEdits\(\);/g)].length, 1, 'edits are useEdits()\'s');
+  assert.equal([...src.matchAll(/\bedits = /g)].length, 1, 'and nothing else is');
 });

@@ -273,7 +273,7 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
   else if (put.kind === 'putting') main = { words: WORDS.puttingOn, busy: true };
   else if (put.kind === 'notOn') main = { words: WORDS.tryAgain, busy: false };
   else main = { words: practice ? WORDS.putOnPractice : WORDS.putOnHouse, busy: false };
-  const wait = putOnHeld(main.busy, edits.pending, lock);
+  const wait = putOnHeld(main.busy, edits, lock);
 
   return (
     <div className={styles.screen}>

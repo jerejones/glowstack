@@ -88,12 +88,15 @@ export function editOf(part: Part): { busy: boolean; error: string | null } {
 
 /**
  * putOnHeld says why Put on waits, or null when it may be pressed: while
- * any change to the sentence is unsettled (pending), or the sentence is
- * locked (lock: a Put on unanswered), never while Put on is itself busy
- * (putting or checking: it says so in its own words).
+ * any change to the sentence is unsettled (the edits pending), or the
+ * sentence is locked (lock: a Put on unanswered), never while Put on is
+ * itself busy (putting or checking: it says so in its own words). It
+ * takes the edits whole, as useEdits gives them, not a field picked at
+ * the call: a change still pending held Put on back only through the
+ * argument TryOn passed, and a browser case alone saw it dropped.
  */
-export function putOnHeld(busy: boolean, pending: boolean, lock: string | null): string | null {
-  if (busy || (!pending && !lock)) return null;
+export function putOnHeld(busy: boolean, edits: Pick<Edits, 'pending'>, lock: string | null): string | null {
+  if (busy || (!edits.pending && !lock)) return null;
   return lock ?? WORDS.waitForChange;
 }
 
