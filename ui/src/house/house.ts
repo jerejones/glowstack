@@ -45,6 +45,7 @@ import { applyFrame, litStrips, type Range } from './frame.ts';
 import { bounds, nextDead, NO_STRIP, placed, spacing, stripIndex, type Box, type Geometry } from './geometry.ts';
 import { nearest, press, HOLD_MS, TAP_SLOP } from './pick.ts';
 import { createPacer } from './pacer.ts';
+import { createSites } from './newest.ts';
 import * as S from './shaders.ts';
 import { keyOf, sameLooks, stripLook, type Condition, type KeyEntry, type Mode, type StripLook } from './states.ts';
 
@@ -278,7 +279,6 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   );
   let projected: { xy: Float32Array; depth: Float32Array } | null = null;
   let stride = 1;
-  let siteCalls = 0;
   // Each dashed segment's start carries on from the one before (1) or starts afresh (0).
   let dashCont = new Uint8Array(0);
   // The dashes are measured on the screen, so they are measured again when the view moves.
@@ -1018,13 +1018,18 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     return true;
   }
 
+  // setSite's rule: the newest call's site goes on screen, an overtaken one is released (newest.ts).
+  const sites = createSites<[Geometry, SceneInput, SiteInfo], Prepared>({
+    prepare: ([g, sc, s]) => api.prepare(g, sc, s),
+    commit: (p) => api.commit(p),
+    release: (p) => api.release(p),
+    gone: () => disposed,
+  });
+
   const api: House = {
-    async setSite(g, sc, s) {
-      // prepare, then commit unless a newer call or dispose came first.
-      const mine = ++siteCalls;
-      const p = await api.prepare(g, sc, s);
-      if (disposed || mine !== siteCalls) api.release(p);
-      else api.commit(p);
+    setSite(g, sc, s) {
+      // prepare, then commit unless a newer call, a commit or dispose came first (newest.ts).
+      return sites.set([g, sc, s]);
     },
     async prepare(g, sc, s) {
       // Built off screen: the model group is not in the scene, and nothing
@@ -1052,7 +1057,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
         return;
       }
       const { geometry: g, scene: sc, site: s, built } = p;
-      siteCalls++; // a setSite still preparing is older than this
+      sites.superseded(); // a setSite still preparing is older than this
       // A frame held back for the site that was on screen is not this one's.
       pacer.drop();
       geo = g;
