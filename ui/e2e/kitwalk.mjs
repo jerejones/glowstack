@@ -759,7 +759,13 @@ export async function walkDisabled(page, server, kit, finger, list, problems, fu
   for (const c of list) {
     let el = await part(page, c, again);
     if (!el) continue;
-    const off = await el.evaluate((e) => e.disabled === true || e.getAttribute('aria-disabled') === 'true');
+    // found and read in one look: a part the page draws only for a while (a row's "More" arrow, there while
+    // the row can scroll on) may be gone a moment after it was found, and then it is gone, as part() says
+    const off = await page.evaluate((i) => {
+      const e = document.querySelector(`[data-walk="${i}"]`);
+      return e ? e.disabled === true || e.getAttribute('aria-disabled') === 'true' : null;
+    }, c.i);
+    if (off === null) continue;
     if (c.gated && !off) problems.push(`${c.what}: still enabled while the link is lost`);
     if (!c.rep) continue;
     if (c.field) {
