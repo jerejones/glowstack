@@ -9,18 +9,24 @@
 // every state below there is a page whose white words are low in contrast
 // only because of what the transition or animation is showing at that
 // moment, which must be reported, and one where they read well, which
-// must not. Each is measured as the sweep measures a screen (inspect and
-// judgeContrast), at 390 and 1440 px, with and without reduced motion,
-// and every animation on the page is compared before and after: the same
-// ones, in the same state, a paused one at the same time, a running one
-// with the same start (so never paused and played again) and not sent
-// back. The pages are static and served from here.
+// must not. The twenty pages are boxes on one board, each its own row
+// (data-plant, isolated: its ids, keyframes and rules its own), measured
+// as the sweep measures a screen (inspect and judgeContrast) on a window
+// tall enough to hold the board, with and without reduced motion in
+// place; each low text is the box it was found in, and every animation on
+// the page is compared before and after, by its box: the same ones, in
+// the same state, a paused one at the same time, a running one with the
+// same start (so never paused and played again) and not sent back. One
+// width: what a measurement does to an animation has nothing to do with
+// the width (the sweep's own widths are its matrix's). The words' own
+// color in transition makes the whole screen incomplete, so it is a page
+// of its own. The pages are static and served from here.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { chrome, playwright } from './harness.mjs';
 import { inspect, ready, THRESHOLDS as T } from './sweep/inspect.mjs';
-import { judgeContrast, PAGES_PER_BROWSER } from './sweep/sweep.mjs';
+import { judgeContrast } from './sweep/sweep.mjs';
 
 // Every text's pixels are read here, those whose styles alone decide them
 // too (sweep.mjs, SWEEP_VERIFY_STYLES): what is proved is that reading them
@@ -80,50 +86,59 @@ const CASES = {
 
 const page = (body) => `<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Motion</title>
-<style>body { margin: 0; padding: 16px; background: #000; color: #fff; font: 16px/1.4 sans-serif; } .bg { padding: 8px; } .w { margin: 0; padding: 8px; color: #fff; }</style>
+<style>body { margin: 0; padding: 16px; background: #000; color: #fff; font: 16px/1.4 sans-serif; } .bg { padding: 8px; } .w { margin: 0; padding: 8px; color: #fff; }
+[data-plant] { position: relative; isolation: isolate; margin: 0 0 24px; }</style>
 <main>${body}</main>`;
 
-const PAGES = {};
-for (const [name, html] of Object.entries(CASES)) {
-  PAGES[name + ': low'] = page(html(LOW));
-  PAGES[name + ': fine'] = page(html(FINE));
-}
-// The one state hiding cannot leave alone: a transition of the words' own
-// color. The screen is reported incomplete, and the transition is untouched.
-PAGES['transition of the words\' color'] = page(`
+/**
+ * box is a case's markup in a box of its own on the board: its ids, its keyframes and its class
+ * rules made its own (n), so no box's script, animation or reduced-motion rule reaches another.
+ */
+const box = (name, html, n) => `<section data-plant="${name}">${html
+  .replaceAll("id=\"bg\"", `id="bg${n}"`).replaceAll("id=\"w\"", `id="w${n}"`)
+  .replaceAll("getElementById('bg')", `getElementById('bg${n}')`).replaceAll("getElementById('w')", `getElementById('w${n}')`)
+  .replaceAll('@keyframes swing', `@keyframes swing${n}`).replaceAll('animation: swing ', `animation: swing${n} `)
+  .replaceAll('.bg {', `.bg${n} {`).replaceAll('class="bg"', `class="bg bg${n}"`)}</section>`;
+
+const BOXES = Object.entries(CASES).flatMap(([name, html]) => [[name + ': low', html(LOW)], [name + ': fine', html(FINE)]]);
+const PAGES = {
+  board: page(BOXES.map(([name, html], n) => box(name, html, n)).join('\n')),
+  // The one state hiding cannot leave alone: a transition of the words' own
+  // color. The screen is reported incomplete, and the transition is untouched.
+  'transition of the words\' color': page(`
   <p id="w" class="w" style="color: #fff; transition: color ${SLOW} linear">Words whose own color is fading</p>
-  <script>requestAnimationFrame(() => requestAnimationFrame(() => { document.getElementById('w').style.color = '#000'; }));</script>`);
+  <script>requestAnimationFrame(() => requestAnimationFrame(() => { document.getElementById('w').style.color = '#000'; }));</script>`),
+};
 
 const ROUTES = Object.keys(PAGES).map((name, i) => ({ name, path: '/' + i }));
 
 /** Runs in the page: every animation and transition on it, as it stands. Kept, so the same objects can be found again. */
 function snapshot() {
-  window.__motion = document.getAnimations().map((a) => ({ a, state: a.playState, time: a.currentTime, start: a.startTime }));
-  return window.__motion.map((x) => ({ state: x.state, time: x.time, kind: x.a.constructor.name }));
+  const boxOf = (a) => a.effect?.target?.closest?.('[data-plant]')?.getAttribute('data-plant') ?? null;
+  window.__motion = document.getAnimations().map((a) => ({ a, box: boxOf(a), state: a.playState, time: a.currentTime, start: a.startTime }));
+  return window.__motion.map((x) => ({ box: x.box, state: x.state, time: x.time, kind: x.a.constructor.name }));
 }
 
-/** Runs in the page: what changed since snapshot(), in words; empty when nothing did. */
+/** Runs in the page: what changed since snapshot(), in words, each with the box of its animation's target; empty when nothing did. */
 function changes() {
   const before = window.__motion;
   const now = document.getAnimations();
   const out = [];
+  const say = (box, what) => out.push({ box, what });
   for (const x of before) {
     const i = now.indexOf(x.a);
-    if (i < 0) { if (x.state !== 'finished') out.push(`a ${x.state} ${x.a.constructor.name} is gone`); continue; }
-    if (x.a.playState !== x.state) out.push(`a ${x.a.constructor.name} went from ${x.state} to ${x.a.playState}`);
-    else if (x.state === 'paused' && x.a.currentTime !== x.time) out.push(`a paused ${x.a.constructor.name} moved from ${x.time} to ${x.a.currentTime}`);
-    else if (x.state === 'running' && x.a.currentTime < x.time) out.push(`a running ${x.a.constructor.name} went back from ${x.time} to ${x.a.currentTime}`);
+    if (i < 0) { if (x.state !== 'finished') say(x.box, `a ${x.state} ${x.a.constructor.name} is gone`); continue; }
+    if (x.a.playState !== x.state) say(x.box, `a ${x.a.constructor.name} went from ${x.state} to ${x.a.playState}`);
+    else if (x.state === 'paused' && x.a.currentTime !== x.time) say(x.box, `a paused ${x.a.constructor.name} moved from ${x.time} to ${x.a.currentTime}`);
+    else if (x.state === 'running' && x.a.currentTime < x.time) say(x.box, `a running ${x.a.constructor.name} went back from ${x.time} to ${x.a.currentTime}`);
     // A pause and a play leave it running, later than it was: its start moves.
-    else if (x.state === 'running' && x.a.startTime !== x.start) out.push(`a running ${x.a.constructor.name} was paused or restarted (it started at ${x.start}, now ${x.a.startTime})`);
+    else if (x.state === 'running' && x.a.startTime !== x.start) say(x.box, `a running ${x.a.constructor.name} was paused or restarted (it started at ${x.start}, now ${x.a.startTime})`);
   }
-  for (const a of now) if (!before.some((x) => x.a === a)) out.push(`a ${a.constructor.name} started (${a.playState})`);
+  for (const a of now) if (!before.some((x) => x.a === a)) say(a.effect?.target?.closest?.('[data-plant]')?.getAttribute('data-plant') ?? null, `a ${a.constructor.name} started (${a.playState})`);
   return out;
 }
 
-// Pages measured at once, PAGES_PER_BROWSER to a browser, as the sweep holds them (its pages
-// are rasterized on the CPU, so they share browsers: C2.6, C3.1).
-const LANES = 8;
-let server, base, started = [], browsers = [];
+let server, base, browser;
 before(async () => {
   if (skip) return;
   server = http.createServer((req, res) => {
@@ -134,18 +149,16 @@ before(async () => {
   });
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
   base = `http://127.0.0.1:${server.address().port}`;
-  started = await Promise.all(Array.from({ length: Math.ceil(LANES / PAGES_PER_BROWSER) }, () => chrome(pw, { log: () => {} })));
-  browsers = Array.from({ length: LANES }, (_, i) => started[Math.floor(i / PAGES_PER_BROWSER)]);
+  browser = await chrome(pw, { log: () => {} });
 });
 after(async () => {
-  await Promise.all(started.map((b) => b.close()));
+  await browser?.close();
   await new Promise((ok) => (server ? server.close(ok) : ok()));
 });
 
-const SCREENS = [
-  { width: 390, height: 844, touch: true, minTarget: T.phoneTarget },
-  { width: 1440, height: 900, touch: false, minTarget: T.deskTarget },
-];
+/** The board's one screen: a phone, tall enough to hold every box in its window, so every text is read from its pixels. */
+const TALL = 2400;
+const SCREEN = { width: 390, height: TALL, touch: true, minTarget: T.phoneTarget };
 
 /** measure loads one case at one width and measures it with and without reduced motion, as the sweep would; returns one result per setting. */
 async function measure(browser, path, w) {
@@ -172,39 +185,48 @@ async function measure(browser, path, w) {
 test('measuring contrast changes no transition or animation, and reads each as it stands', { skip, timeout: 10 * 60_000 }, async () => {
   const problems = [];
   let low = 0, fine = 0;
-  const jobs = ROUTES.flatMap((r) => SCREENS.map((w) => ({ r, w })));
-  const results = new Array(jobs.length);
-  let next = 0;
-  await Promise.all(browsers.map(async (b) => {
-    while (next < jobs.length) {
-      const i = next++;
-      results[i] = await measure(b, jobs[i].r.path, jobs[i].w);
+  const [board, alone] = await Promise.all(ROUTES.map((r) => measure(browser, r.path, SCREEN)));
+  const height = await (async () => {
+    const ctx = await browser.newContext({ viewport: { width: SCREEN.width, height: TALL } });
+    try {
+      const p = await ctx.newPage();
+      await p.goto(base + ROUTES[0].path);
+      return await p.evaluate(() => document.documentElement.scrollHeight);
+    } finally {
+      await ctx.close();
     }
-  }));
-  for (const [i, { r, w }] of jobs.entries()) {
-    for (const m of results[i]) {
-      const at = `${r.name}, at ${w.width} ${m.motion === 'reduce' ? 'with reduced motion' : 'with motion'}`;
-      if (m.changed.length) problems.push(`${at}: measuring changed the page: ${m.changed.join('; ')}`);
-      const words = m.low.filter((x) => x.text.startsWith('Words'));
-      if (r.name === 'transition of the words\' color') {
-        if (!m.moving) problems.push(`${at}: not reported incomplete`);
-        if (!m.states.some((s) => s.kind === 'CSSTransition' && s.state === 'running')) problems.push(`${at}: the transition was not running when measured`);
-        continue;
-      }
-      if (m.moving || m.inconsistent.length) problems.push(`${at}: not read (${m.moving ? 'moving' : 'inconsistent'})`);
+  })();
+  assert.ok(height <= TALL, `the board is ${height} px tall, more than its window's ${TALL}: a box off the window would be read from its styles`);
+  for (const m of board) {
+    const how = m.motion === 'reduce' ? 'with reduced motion' : 'with motion';
+    if (m.moving || m.inconsistent.length) problems.push(`the board ${how}: not read (${m.moving ? 'moving' : 'inconsistent'})`);
+    for (const c of m.changed) problems.push(`${c.box ?? 'outside every box'}, ${how}: measuring changed the page: ${c.what}`);
+    for (const x of m.low) if (!BOXES.some(([name]) => name === x.box)) problems.push(`reported outside every box, ${how}: ${JSON.stringify(x)}`);
+    const boxes = new Set(m.states.map((s) => s.box));
+    for (const [name] of BOXES) {
+      const at = `${name}, ${how}`;
+      const words = m.low.filter((x) => x.box === name && x.text.startsWith('Words'));
       // The reduced-motion case is light only where reduced motion stops its animation.
-      const isLow = r.name.endsWith(': low') && (!r.name.startsWith('animation that reduced motion stops') || m.motion === 'reduce');
+      const isLow = name.endsWith(': low') && (!name.startsWith('animation that reduced motion stops') || m.motion === 'reduce');
       if (isLow) {
         low++;
-        if (!words.some((x) => x.from === 'pixels')) problems.push(`${at}: low contrast not reported from the pixels (${JSON.stringify(m.low)})`);
+        if (!words.some((x) => x.from === 'pixels')) problems.push(`${at}: low contrast not reported from the pixels (${JSON.stringify(m.low.filter((x) => x.box === name))})`);
       } else {
         fine++;
-        if (m.low.length) problems.push(`${at}: reported, but reads well: ${JSON.stringify(m.low)}`);
+        if (m.low.some((x) => x.box === name)) problems.push(`${at}: reported, but reads well: ${JSON.stringify(m.low.filter((x) => x.box === name))}`);
       }
+      // Each moving state had its animation there when measured, in its own box.
+      if (!/^finished|reduced motion stops/.test(name) && !boxes.has(name)) problems.push(`${at}: no animation in its box when measured`);
     }
   }
+  for (const m of alone) {
+    const at = `transition of the words' color, ${m.motion === 'reduce' ? 'with reduced motion' : 'with motion'}`;
+    for (const c of m.changed) problems.push(`${at}: measuring changed the page: ${c.what}`);
+    if (!m.moving) problems.push(`${at}: not reported incomplete`);
+    if (!m.states.some((s) => s.kind === 'CSSTransition' && s.state === 'running')) problems.push(`${at}: the transition was not running when measured`);
+  }
   assert.deepEqual(problems, []);
-  // Every state was measured both ways: 10 states, 2 widths, 2 settings, 2 variants, less the 2 screens the reduced-motion case is fine at.
-  assert.equal(low, 38);
-  assert.equal(fine, 42);
+  // Every box was judged both ways: 10 states, 2 variants, 2 settings, less the one screen the reduced-motion case is fine at.
+  assert.equal(low, 19);
+  assert.equal(fine, 21);
 });
