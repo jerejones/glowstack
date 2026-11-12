@@ -83,6 +83,27 @@ func TestEveryCatchesUpInOneStep(t *testing.T) {
 	<-e.C()
 }
 
+// Catching up over periods whose count times the period would overflow a
+// time.Duration still sets the next tick after now: no second tick
+// without the clock moving.
+func TestEveryCatchesUpWithoutOverflow(t *testing.T) {
+	t.Parallel()
+	start := time.Unix(0, 0)
+	m := NewManual(start)
+	d := time.Duration(1 << 62)
+	e := m.Every(d)
+	m.Set(start.Add(d).Add(d)) // two periods: the product of three overflows
+	<-e.C()
+	m.Advance(0)
+	select {
+	case <-e.C():
+		t.Fatal("a second tick without the clock moving")
+	default:
+	}
+	m.Set(start.Add(d).Add(d).Add(d))
+	<-e.C()
+}
+
 // An Every with no period is a mistake, not a busy loop.
 func TestEveryNeedsAPeriod(t *testing.T) {
 	t.Parallel()

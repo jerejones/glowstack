@@ -125,8 +125,13 @@ func (m *Manual) fire() {
 	slices.SortStableFunc(due, func(a, b *manualTimer) int { return a.at.Compare(b.at) })
 	now := m.t
 	for _, t := range due {
-		if t.ch != nil { // its next period after now, however many passed
-			t.at = t.at.Add((now.Sub(t.at)/t.period + 1) * t.period)
+		if t.ch != nil {
+			// Its next period after now, however many passed: now less
+			// how far into the current period now is, plus a period, so
+			// no product of periods can overflow. A gap past
+			// time.Duration's range (Sub saturates) loses the phase, but
+			// the next tick is still after now, at most a period on.
+			t.at = now.Add(t.period - now.Sub(t.at)%t.period)
 		}
 	}
 	m.armed()
