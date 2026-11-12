@@ -20,8 +20,8 @@ import (
 // that held nothing more, at the level of what the old byte check
 // allowed.
 //
-//   - reached: everything the App reaches through its fields, read
-//     exactly (reachOf);
+//   - reached: a structural estimate of what the App reaches through
+//     its fields (reachOf);
 //   - ownGoroutines: the goroutines running Glowstack's code, or started
 //     by it, timers' callbacks included;
 //   - ownHeap: the live objects Glowstack's code allocated, by the
@@ -43,6 +43,14 @@ type reached struct {
 // that slices of different lengths share (a frame's active looks, and
 // what the frame observed) counts its longest, whichever the walk meets
 // first: maps are walked in no fixed order.
+//
+// It is an estimate of structure, not an exact size of the heap: it skips
+// closures' state and channels' contents and package variables, counts a
+// string's length each time it is reached (shared storage is not
+// deduplicated), counts a map by its entries rather than its buckets, and
+// counts slices into one array from different starting pointers as
+// different arrays. What it measures is the same from reading to
+// reading, which is what a difference needs.
 func reachOf(v any) reached {
 	var r reached
 	type arrayKey struct{ p, n uintptr }
