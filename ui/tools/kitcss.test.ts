@@ -205,3 +205,32 @@ test('every opaque edge, outline and track names a token held at 3 to 1', () => 
   assert.deepEqual(bad, []);
   for (const t of EDGE) assert.equal(parseColor(resolve(tokens, `var(${t})`) ?? '')?.a, 1, `${t} is opaque`);
 });
+
+// A scroll is the browser's choice, from the touch-action around a part
+// (kit-walk-scroll*.test.mjs walk one straight scroll per touch-action and
+// scroller): so which parts declare one is fixed here. A range's grip
+// (rangeInput.ts, gripProps) is pan-y: up and down scroll, sideways drags;
+// nothing else in the kit declares one, so every other control part is the
+// browser's default and scrolls as the page does. Outside the kit, the
+// house's canvas and the try-on's hold button take every touch, each for
+// its reason.
+test('every control part\'s touch-action: a range\'s grip is pan-y, and nothing else in the kit declares one', () => {
+  const declared: string[] = [];
+  for (const [f] of sheets) {
+    for (const r of ruleSets(f)) {
+      const t = decl(r, 'touch-action');
+      if (t) declared.push(`${f} ${r.selector}: ${t}`);
+    }
+  }
+  assert.deepEqual(declared.sort(), [
+    'src/app/HouseStage.module.css .canvas: none', // the house's own pan, pinch and pick (house.ts)
+    'src/kit/BrightnessStrip.module.css .grip: pan-y',
+    'src/kit/Slider.module.css .grip: pan-y',
+    'src/phone/TryOn.module.css .hold: none', // held to see the house without the try-on: a hold, not a scroll
+  ]);
+  // every element given a range's pointer handling (gripProps) is a .grip, whose pan-y is above
+  const tsx = readdirSync(join(UI, 'src'), { recursive: true }).map((f) => 'src/' + f.replaceAll('\\', '/')).filter((f) => f.endsWith('.tsx'));
+  const spread = tsx.flatMap((f) => [...read(f).matchAll(/<(\w+)([^<>]*?)\{\.\.\.gripProps\}/g)].map((m) => `${f}: <${m[1]}${m[2]}`));
+  assert.equal(spread.length, 2, spread.join('\n'));
+  for (const g of spread) assert.match(g, /className=\{cx\(styles\.grip\)\}\s*$/, `${g}: a range's grip is a .grip`);
+});
