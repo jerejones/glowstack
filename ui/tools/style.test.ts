@@ -6,7 +6,7 @@
 // The faults planted by F1b's reviews have their own tests, by finding.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FONTS_FILE, MOTION_FILE, cssProblems, declarations, pageProblems, tsProblems } from './style.ts';
+import { FONTS_FILE, MOTION_FILE, cssProblems, declarations, motionProblems, pageProblems, rules, tsProblems } from './style.ts';
 
 const tokens = new Map([
   ['--bg', '#0a0908'],
@@ -329,3 +329,35 @@ test('a wheel never changes a value: no wheel handler, no number input, no Numbe
   }
   assert.deepEqual(tsProblems('src/kit/X.tsx', '<input type="range" />'), []);
 });
+
+test('rules lists each style rule with its selector, the at-rules around it and its declarations; keyframes\' steps are not rules', () => {
+  const r = rules('.a, .b:hover { color: var(--t1); }\n@media (min-width: 900px) {\n  .a[data-x] {\n    padding: 0 12px;\n  }\n}\n@keyframes spin { to { transform: rotate(1turn); } }\n');
+  assert.deepEqual(r.map((x) => [x.selector, x.within, x.decls.map((d) => [d.prop, d.value, d.line])]), [
+    ['.a, .b:hover', [], [['color', 'var(--t1)', 1]]],
+    ['.a[data-x]', ['@media (min-width: 900px)'], [['padding', '0 12px', 4]]],
+  ]);
+});
+
+test('reduced motion stills every transition and animation: a duration names a --dur- token, or the stylesheet sets it to none under reduced motion', () => {
+  const ok = (css: string) => assert.deepEqual(motionProblems('a.module.css', css), [], css);
+  const bad = (css: string, why: RegExp) => {
+    const p = motionProblems('a.module.css', css);
+    assert.equal(p.length, 1, `${css}: ${p.join('; ') || 'passed'}`);
+    assert.match(p[0] ?? '', why);
+  };
+  ok('.s { transition: transform var(--dur-sheet) var(--ease-out); }');
+  ok('.s { transition:\n    background-color var(--dur-step),\n    color var(--dur-step); }');
+  ok('.s { transition: none; animation: none; transition-duration: 0s; }');
+  ok('.spin { animation: spin 1.2s linear infinite; }\n@media (prefers-reduced-motion: reduce) {\n  .spin {\n    animation: none;\n  }\n}');
+  // the sheet sliding in a written duration: it would still slide under reduced motion
+  bad('.s { transition: transform 240ms var(--ease-out); }', /240ms: a duration written as a value/);
+  bad('.s { transition-duration: .2s; }', /\.2s: a duration written as a value/);
+  bad('.s { animation: pulse 600ms 1; }', /600ms/);
+  // stilled for another selector, or the other kind, or outside the media query: not stilled
+  bad('.spin { animation: spin 1.2s linear infinite; }\n@media (prefers-reduced-motion: reduce) {\n  .other { animation: none; }\n}', /1\.2s/);
+  bad('.spin { animation: spin 1.2s linear infinite; }\n@media (prefers-reduced-motion: reduce) {\n  .spin { transition: none; }\n}', /1\.2s/);
+  bad('.spin { animation: spin 1.2s linear infinite; }\n.spin { animation: none; }', /1\.2s/);
+  // a duration through a property of the stylesheet's own is a value too
+  bad('.s { --t: 240ms; transition: transform var(--t); }', /var\(--t\): a duration is a motion token/);
+});
+

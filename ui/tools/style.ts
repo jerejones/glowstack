@@ -37,6 +37,11 @@
 //         points at another token, never a value; a text or meaning token
 //         is redefined only as another of them, which is opaque;
 //       - a data: URL is allowed only in a mask, whose colors never show.
+//  4. Reduced motion stills every transition and animation a stylesheet
+//     draws: a duration names a --dur-… token (0s under reduced motion,
+//     which tokens.test.ts holds), or the stylesheet sets that selector's
+//     animation or transition to none under prefers-reduced-motion
+//     (motionProblems).
 //
 // TypeScript has one way to set an inline style, `style={vars({ '--x': v })}`
 // (src/styles/vars.ts), which sets custom properties only; a stylesheet
@@ -140,6 +145,81 @@ export function declarations(css: string): Decl[] {
     start = i + 1;
   }
   return out;
+}
+
+/** A style rule: its selector, the at-rules it sits in (outermost first, as written), and its declarations. */
+export interface Rule {
+  selector: string;
+  within: string[];
+  decls: Decl[];
+}
+
+/** rules lists a stylesheet's style rules, each with its declarations. At-rules are not rules; @keyframes' steps are left out. */
+export function rules(css: string): Rule[] {
+  const raw = css.split('\n');
+  const text = stripComments(css);
+  const out: Rule[] = [];
+  const stack: { prelude: string; rule: Rule | null }[] = [];
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c !== '{' && c !== ';' && c !== '}') continue;
+    const seg = text.slice(start, i);
+    if (c === '{') {
+      const prelude = seg.trim().replace(/\s+/g, ' ');
+      const at = stack.filter((s) => s.prelude.startsWith('@')).map((s) => s.prelude);
+      const inKeyframes = at.some((a) => /^@(?:-webkit-)?keyframes\b/.test(a));
+      const rule = prelude.startsWith('@') || inKeyframes ? null : { selector: prelude, within: at, decls: [] };
+      if (rule) out.push(rule);
+      stack.push({ prelude, rule });
+    } else {
+      const m = /^\s*([-\w]+)\s*:\s*([\s\S]*?)\s*$/.exec(seg);
+      const rule = stack.at(-1)?.rule;
+      if (rule && m?.[1] && m[2] !== undefined) {
+        const lead = seg.length - seg.trimStart().length;
+        const line = text.slice(0, start + lead).split('\n').length;
+        const end = text.slice(0, i).split('\n').length;
+        rule.decls.push({ prop: m[1].toLowerCase(), value: m[2], line, source: raw.slice(line - 1, end).join('\n') });
+      }
+      if (c === '}') stack.pop();
+    }
+    start = i + 1;
+  }
+  return out;
+}
+
+/** REDUCED is the at-rule a stylesheet stills its own motion in. */
+const REDUCED = /^@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)$/;
+
+/**
+ * motionProblems: every transition and animation is still under reduced
+ * motion. Its durations name a motion token (--dur-…, which tokens.css sets
+ * to 0s under reduced motion; tokens.test.ts holds that), or are 0; a
+ * duration written as a value is allowed only where the same stylesheet,
+ * under @media (prefers-reduced-motion: reduce), sets that selector's
+ * animation or transition to none (a spinner that turns).
+ */
+export function motionProblems(file: string, css: string): string[] {
+  const problems: string[] = [];
+  const all = rules(css);
+  const stilled = (selector: string, kind: string) =>
+    all.some((r) => r.selector === selector && r.within.some((w) => REDUCED.test(w)) &&
+      r.decls.some((d) => (d.prop === kind && /^none$/i.test(d.value)) || (d.prop === `${kind}-duration` && /^0m?s$/.test(d.value))));
+  for (const r of all) {
+    if (r.within.some((w) => REDUCED.test(w))) continue;
+    for (const d of r.decls) {
+      const kind = /^(transition|animation)(?:-duration)?$/.exec(d.prop)?.[1];
+      if (!kind) continue;
+      for (const [, name] of d.value.matchAll(/var\(\s*(--[\w-]+)/g)) {
+        if (name && !/^--(?:dur|ease)-/.test(name)) problems.push(`${file}:${d.line}: ${d.prop}: var(${name}): a duration is a motion token (--dur-…), which reduced motion sets to 0s`);
+      }
+      const literal = [...d.value.replace(/var\([^)]*\)/g, ' ').matchAll(/(?<![\w.-])(\d*\.?\d+)(ms|s)\b/gi)].find((m) => Number(m[1]) !== 0);
+      if (literal && !stilled(r.selector, kind)) {
+        problems.push(`${file}:${d.line}: ${d.prop}: ${literal[0]}: a duration written as a value still moves under reduced motion; name a --dur-… token, or set ${kind}: none for ${r.selector} under @media (prefers-reduced-motion: reduce)`);
+      }
+    }
+  }
+  return problems;
 }
 
 const marked = (source: string) => /(?:\/\*|\/\/|\{\/\*)\s*not text:\s*\S/i.test(source);
@@ -409,7 +489,7 @@ function main(ui: string): number {
     if (f.endsWith('.css')) continue;
     for (const m of text.matchAll(/(['"`])(--[\w-]+)\1/g)) if (m[2]) fromTS.add(m[2]);
   }
-  for (const [f, text] of texts) problems.push(...(f.endsWith('.css') ? cssProblems(f, text, tokens, fromTS) : tsProblems(f, text)));
+  for (const [f, text] of texts) problems.push(...(f.endsWith('.css') ? [...cssProblems(f, text, tokens, fromTS), ...motionProblems(f, text)] : tsProblems(f, text)));
   let manifest: string | null = null;
   try {
     manifest = readFileSync(join(ui, 'public/manifest.webmanifest'), 'utf8');
