@@ -11,21 +11,19 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { loadSite } from '../api/site.ts';
 import type { Site } from '../api/types.gen.ts';
 import { WORDS } from '../words.ts';
-import { check, needsSite } from './check.ts';
+import { needsSite } from './check.ts';
 import { Link } from './Link.tsx';
 import type { Location } from './router.ts';
-import { documentTitle, heading, match, screenKey, type Match, type Param, type Shape as Kind, type Shell } from './routes.ts';
+import { pageOf, type Page } from './page.ts';
+import { documentTitle, match, type Shape as Kind, type Shell } from './routes.ts';
 import { Shape } from './Shape.tsx';
 import styles from './Screens.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 
-export type Page =
-  | { kind: 'page'; match: Match; heading: string }
-  | { kind: 'missing'; match: Match; param: Param; id: string }
-  | { kind: 'unknown'; path: string };
+export { pageKey, pageTitle, type Page } from './page.ts';
 
-/** usePage says which page a location is, looking up the ids it names. */
+/** usePage says which page a location is, looking up the ids it names (pageOf). */
 export function usePage(loc: Location, shell: Shell): Page {
   const m = useMemo(() => match(loc.parts, loc.search), [loc.parts, loc.search]);
   const wantSite = m !== null && needsSite(m);
@@ -39,23 +37,7 @@ export function usePage(loc: Location, shell: Shell): Page {
       live = false;
     };
   }, [wantSite, site]);
-
-  if (m === null) return { kind: 'unknown', path: loc.parts.join('/') };
-  const c = check(m, site);
-  if (!c.ok) return { kind: 'missing', match: m, param: c.param, id: c.id };
-  const name = m.route.name === 'place' && c.names['place'] ? c.names['place'] : heading(m, shell);
-  return { kind: 'page', match: m, heading: name };
-}
-
-/** pageKey names the screen a page shows (a sheet's is its parent's). */
-export function pageKey(page: Page, loc: Location): string {
-  return page.kind === 'page' ? screenKey(page.match, loc.path) : 'not-found:' + loc.path;
-}
-
-/** pageTitle is the page's name for the document title. */
-export function pageTitle(page: Page): string {
-  if (page.kind === 'page') return page.heading;
-  return 'Not found';
+  return pageOf(m, loc.parts.join('/'), site, shell);
 }
 
 // Focus moves to the new screen's heading when the screen changes, never
