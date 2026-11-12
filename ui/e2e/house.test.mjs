@@ -22,6 +22,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { ROOT, SITE_FPS, chrome, glowctlBin, playwright, startGlowstack, stopClock } from './harness.mjs';
+import { BUILT } from './sweep/app.mjs';
 
 // Its tests share the browser and two servers that nothing changes (one
 // lit, one quiet); a test that changes a house starts its own. They run
@@ -569,6 +570,12 @@ describe('the house', { concurrency: 1 }, () => {
         // The canvas's drawing buffer is the size it is shown at.
         const size = await page.evaluate(() => { const c = document.querySelector('canvas[role="img"]'); return [c.width, c.height, Math.round(c.clientWidth * devicePixelRatio), Math.round(c.clientHeight * devicePixelRatio)]; });
         assert.deepEqual(size.slice(0, 2), size.slice(2), 'drawing buffer and display size');
+        // Tonight with nothing on, a state the sweep's busy site never shows: its links lead only to
+        // built screens (the sweep's rule, app.mjs). The favorites' "See all" planted to lead to the
+        // Workshop was red here and in no sweep.
+        const links = await page.$$eval('a[href]', (as) => [...new Set(as.filter((a) => !a.hash).map((a) => new URL(a.href).pathname))]);
+        assert.ok(links.length > 0);
+        for (const href of links) assert.ok(href.startsWith('/v2/') && BUILT.test(href.slice(4)), `a link to ${href}`);
       } finally {
         await ctx.close();
       }
