@@ -1,0 +1,207 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// What the controls kit's stylesheets promise, read from them as written
+// (rules(), tools/style.ts): properties of a component's CSS and of the
+// tokens, which kit.test.mjs and shells.test.mjs used to measure in a
+// browser. What each cannot see is said beside it; the sweep still walks
+// every Tab stop and measures every target in every route at every width.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { rules, type Rule } from './style.ts';
+import { parseColor, resolve, rootTokens } from './tokens.ts';
+
+const UI = join(import.meta.dirname, '..');
+const read = (f: string) => readFileSync(join(UI, f), 'utf8');
+const tokens = rootTokens(read('src/styles/tokens.css'));
+/** Every stylesheet under src/ but the tokens, by path. */
+const sheets = new Map(
+  readdirSync(join(UI, 'src'), { recursive: true })
+    .map((f) => 'src/' + f.replaceAll('\\', '/'))
+    .filter((f) => f.endsWith('.css') && f !== 'src/styles/tokens.css')
+    .map((f) => [f, read(f)]),
+);
+const ruleSets = (f: string): Rule[] => rules(sheets.get(f) ?? '');
+/** selectors splits a rule's selector list. */
+const selectors = (r: Rule) => r.selector.split(',').map((s) => s.trim());
+const decl = (r: Rule, prop: string) => r.decls.find((d) => d.prop === prop)?.value;
+const px = (v: string | undefined) => Number(/^([\d.]+)px$/.exec(resolve(tokens, v ?? '') ?? '')?.[1] ?? NaN);
+
+/**
+ * pairProblems: a control that offers a demo of a transient state (pointer
+ * over, pressed, keyboard focus) lists its real state beside it in the
+ * same rule, so the demo cannot draw otherwise. A class with no demo of a
+ * state (a menu's line, a stepper's number) is not held to one.
+ */
+export function pairProblems(file: string, list: Rule[]): string[] {
+  const out: string[] = [];
+  const twins: Record<string, string> = { '[data-hovered]': "[data-demo='hover']", '[data-pressed]': "[data-demo='pressed']", '[data-focus-visible]': "[data-demo='focus']" };
+  const all = list.flatMap(selectors);
+  for (const r of list) {
+    const sels = selectors(r);
+    for (const s of sels) {
+      for (const [state, demo] of Object.entries(twins)) {
+        const base = new RegExp(`^(\\.[\\w-]+)${state.replace(/[[\]]/g, '\\$&')}$`).exec(s)?.[1];
+        if (!base || !all.includes(base + demo)) continue; // a compound state, or no demo of it offered
+        if (!sels.includes(base + demo)) out.push(`${file}: ${s} is drawn apart from its demo, ${base + demo}`);
+      }
+    }
+  }
+  return out;
+}
+
+// M4: the pointer and the keyboard draw what /kit draws with demo. A demo
+// cell is the same selector list, so it cannot draw otherwise. (The card's
+// motion under reduced motion is tools/style.ts's rule 4.)
+test('every pointer-over, pressed and keyboard-focus look in the kit has its demo twin in the same rule', () => {
+  const kit = [...sheets.keys()].filter((f) => f.startsWith('src/kit/'));
+  assert.ok(kit.length > 10);
+  assert.deepEqual(kit.flatMap((f) => pairProblems(f, ruleSets(f))), []);
+});
+
+test('pairProblems: a state drawn on its own, or its twin in another rule, is caught', () => {
+  assert.deepEqual(pairProblems('a.css', rules(".b[data-hovered], .b[data-demo='hover'] { background: var(--s4); }")), []);
+  assert.equal(pairProblems('a.css', rules(".b[data-pressed] { background: var(--s4); }\n.b[data-demo='pressed'] { background: var(--s4); }")).length, 1);
+  assert.equal(pairProblems('a.css', rules(".b[data-pressed] { background: var(--s4); }\n.b[data-demo='pressed'] { background: var(--s3); }")).length, 1);
+  assert.deepEqual(pairProblems('a.css', rules('.item[data-hovered] { background: var(--s4); }')), [], 'no demo offered');
+});
+
+// Chosen and focused look different, and both show at once: chosen is a
+// fill (and the check, drawn by the component), focus is the ring; neither
+// rule touches the other's property, and no rule draws the two together
+// otherwise. What it cannot see: the check's icon itself (Chip.tsx draws it
+// when chosen, read below as written).
+test('chosen is a fill and focus a ring, in the chips and the segments, and a chosen focused one is both', () => {
+  for (const f of ['src/kit/Chip.module.css', 'src/kit/Choice.module.css']) {
+    const list = ruleSets(f).filter((r) => r.within.length === 0);
+    const chosen = list.filter((r) => selectors(r).some((s) => /^\.[\w-]+\[data-selected\]$/.test(s)));
+    const focus = list.filter((r) => selectors(r).some((s) => s.includes('[data-focus-visible]')));
+    assert.ok(chosen.length >= 1 && focus.length >= 1, f);
+    for (const r of chosen) {
+      assert.ok(decl(r, 'background'), `${f}: ${r.selector} is a fill`);
+      assert.ok(!r.decls.some((d) => d.prop.startsWith('outline')), `${f}: ${r.selector} draws no ring`);
+    }
+    for (const r of focus) {
+      assert.equal(decl(r, 'outline'), 'var(--focus-width) solid var(--focus)', `${f}: ${r.selector} is the ring`);
+      assert.ok(!r.decls.some((d) => d.prop.startsWith('background')), `${f}: ${r.selector} leaves the fill alone`);
+    }
+    const both = list.filter((r) => selectors(r).some((s) => s.includes('[data-selected]') && /data-focus-visible|data-demo='focus'/.test(s)));
+    assert.deepEqual(both.map((r) => r.selector), [], `${f}: nothing draws chosen-and-focused otherwise`);
+  }
+  assert.match(read('src/kit/Chip.tsx'), /chosen\s*&&\s*<Icon\s+name="check"/, 'a chosen chip has the check');
+});
+
+// Every Tab stop shows the warm ring: the page's own :focus-visible draws
+// it, and an element that takes it away says where focus shows instead.
+// The sweep walks every Tab stop of every route for the ring as drawn.
+test('every Tab stop shows the warm ring: base.css draws it, and only an element that says why draws none', () => {
+  const base = ruleSets('src/styles/base.css');
+  const ring = base.find((r) => r.selector === ':focus-visible' && r.within.length === 0);
+  assert.equal(decl(ring as Rule, 'outline'), 'var(--focus-width) solid var(--focus)');
+  assert.equal(decl(ring as Rule, 'outline-offset'), 'var(--focus-offset)');
+  const why: Record<string, string> = {
+    'src/styles/base.css :focus:not(:focus-visible)': 'a mouse or touch focus: no ring',
+    'src/kit/Overlays.module.css .menu': 'the menu is the container; its items draw the ring',
+    'src/kit/Overlays.module.css .item': 'the item draws its ring on [data-focus-visible] below',
+    'src/kit/Overlays.module.css .modal': 'the dialog is the container; its title and buttons take focus',
+    'src/kit/Overlays.module.css .dialog': 'the dialog is the container; its title and buttons take focus',
+    'src/kit/Sheet.module.css .title:focus': 'the sheet\'s title takes focus as it opens; it is not a control',
+    'src/app/Screens.module.css .heading:focus': 'a screen\'s heading takes focus when the screen changes; it is not a control',
+    'src/studio/DesktopShell.module.css .main:focus': 'the skip link\'s fallback target; the heading inside shows focus',
+  };
+  const none: string[] = [];
+  for (const [f] of sheets) {
+    for (const r of ruleSets(f)) {
+      if (r.decls.some((d) => (d.prop === 'outline' || d.prop === 'outline-style') && /^(?:none|0)$/.test(d.value))) none.push(`${f} ${r.selector}`);
+    }
+  }
+  assert.deepEqual(none.filter((n) => !why[n]), [], 'an element that draws no ring says where focus shows instead');
+  // what draws the ring draws the warm one
+  for (const [f] of sheets) {
+    for (const r of ruleSets(f)) {
+      const o = decl(r, 'outline');
+      if (o && !/^(?:none|0)$/.test(o) && selectors(r).some((s) => /focus/.test(s))) assert.equal(o, 'var(--focus-width) solid var(--focus)', `${f} ${r.selector}`);
+    }
+  }
+});
+
+// S3, S8: a disabled token is a flat fill with no ring; a menu line's ring
+// sits 3 px outside it.
+test('a disabled token is a flat fill with no ring; so is a disabled chip; a menu line\'s ring is 3 px outside it', () => {
+  const token = ruleSets('src/kit/Settings.module.css').filter((x) => selectors(x).includes('.token[data-disabled]'));
+  assert.equal(token.length, 1);
+  for (const r of token) {
+    assert.equal(decl(r, 'background'), 'var(--dis-fill)');
+    assert.equal(decl(r, 'border-color'), 'transparent', 'its outline goes');
+    assert.ok(!r.decls.some((d) => d.prop.startsWith('outline') || d.prop === 'box-shadow'), 'no ring');
+  }
+  for (const r of ruleSets('src/kit/Chip.module.css').filter((x) => selectors(x).includes('.chip[data-disabled]'))) {
+    assert.equal(decl(r, 'background'), 'var(--dis-fill)');
+    assert.ok(!r.decls.some((d) => /^(?:border(?!-radius)|outline)/.test(d.prop)), 'no edge of its own');
+  }
+  const item = ruleSets('src/kit/Overlays.module.css').find((r) => r.selector.includes('.item[data-focus-visible]'));
+  assert.equal(decl(item as Rule, 'outline-offset'), 'var(--focus-offset)');
+  assert.equal(px('var(--focus-offset)'), 3);
+});
+
+// Three buttons on one line take their widths from their words, and none
+// has its words at its edge. What it cannot see: that three given words
+// fit one line at 390 px (the sweep checks clipping and overlap).
+test('buttons in a row take their widths from their words, each with at least 12 px inside its ends', () => {
+  const list = ruleSets('src/kit/Button.module.css');
+  const share = list.find((r) => selectors(r).includes('.row > *'));
+  assert.equal(decl(share as Rule, 'flex'), '1 1 auto', 'grown from its words, not shared equally');
+  for (const r of list) assert.ok(!r.decls.some((d) => d.prop === 'width' && r.selector.startsWith('.btn')), `${r.selector} has no fixed width`);
+  const inside = list.filter((r) => /\.row/.test(r.selector) && decl(r, 'padding-inline'));
+  assert.ok(inside.length >= 1);
+  for (const r of inside) assert.ok(px(decl(r, 'padding-inline')) >= 12, `${r.selector}: ${decl(r, 'padding-inline')}`);
+  for (const sel of ['.btn', '.md', '.sm']) {
+    const r = list.find((x) => x.selector === sel && x.within.length === 0);
+    const pad = decl(r as Rule, 'padding-inline') ?? decl(r as Rule, 'padding')?.split(/\s+/)[1];
+    assert.ok(px(pad) >= 12, `${sel}: ${pad}`);
+  }
+});
+
+// The phone is a centered column at most 480 px wide; the desktop shows
+// its brand's name from 1280 px. The 900 px switch is shell.test.ts's.
+test('widths: the phone column at most 480 px and centered; the brand\'s name from 1280 px', () => {
+  const column = ruleSets('src/phone/PhoneShell.module.css').find((r) => r.selector === '.column' && r.within.length === 0) as Rule;
+  assert.equal(px(decl(column, 'max-width')), 480);
+  assert.equal(decl(column, 'margin'), '0 auto');
+  const word = ruleSets('src/studio/DesktopShell.module.css').filter((r) => r.selector === '.word' && decl(r, 'display'));
+  assert.deepEqual(word.map((r) => [r.within, decl(r, 'display')]), [[['@media (max-width: 1279.98px)'], 'none']]);
+});
+
+// Outlines and tracks reach 3 to 1 against what they sit on: tokens.test.ts
+// holds the edge tokens at 3 to 1 on every surface, and the text and
+// meaning tokens at 4.5; here, every opaque border, outline and track a
+// stylesheet draws names one of them. A translucent line is a hairline on
+// a filled control, known by its fill and words, not its edge. What it
+// cannot see: a surface outside the tokens' list (a picture), which the
+// sweep's contrast reads.
+test('every opaque edge, outline and track names a token held at 3 to 1', () => {
+  const EDGE = ['--edge', '--track', '--focus', '--warn-line'];
+  const STRONG = ['--t1', '--t2', '--t3', '--real', '--screen', '--warn', '--bad', '--ok'];
+  // a ring in the page's own color, cutting a dot out of the icon under it: not an edge
+  const CUT = ['--bg'];
+  const bad: string[] = [];
+  for (const [f] of sheets) {
+    for (const r of ruleSets(f)) {
+      for (const d of r.decls) {
+        if (!/^(?:border(?:-(?:top|right|bottom|left))?(?:-color)?|outline(?:-color)?|--track-color)$/.test(d.prop)) continue;
+        for (const [, name] of d.value.matchAll(/var\((--[\w-]+)\)/g)) {
+          const c = parseColor(resolve(tokens, `var(${name})`) ?? '');
+          if (!c || c.a < 1 || !name) continue; // not a color, or a hairline
+          if (EDGE.includes(name) || STRONG.includes(name) || CUT.includes(name)) continue;
+          if (/data-disabled|:disabled|\[disabled\]/.test(r.selector) && name.startsWith('--dis-')) continue;
+          bad.push(`${f}:${d.line}: ${r.selector} { ${d.prop}: ${d.value} }`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(bad, []);
+  for (const t of EDGE) assert.equal(parseColor(resolve(tokens, `var(${t})`) ?? '')?.a, 1, `${t} is opaque`);
+});
