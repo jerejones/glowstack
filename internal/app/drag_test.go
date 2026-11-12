@@ -5,9 +5,11 @@
 package app
 
 import (
+	"bytes"
 	"fmt"
 	"math"
 	"runtime"
+	"runtime/debug"
 	"testing"
 	"time"
 
@@ -150,8 +152,10 @@ func TestLongDragHoldsItsMemory(t *testing.T) {
 // stack is changed only under its lock, the frame loop takes the active
 // looks from it under that lock (Stack.Frame), and the engine is used only
 // on the frame loop's goroutine. The test gives the race detector the two
-// at once: a hundred changes, and frames drawn until they are done; no
-// clock, no count of frames.
+// at once, and makes them meet: each change is held in its transaction
+// until a frame finds the stack's lock held (Stack.Contended), so a frame
+// is under way during every change and draws it next, while the next
+// change is made.
 func TestDragWhileRendering(t *testing.T) {
 	t.Parallel()
 	a := newFramer(t, nil)
@@ -163,17 +167,55 @@ func TestDragWhileRendering(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// waits is told when a frame finds a stack's lock held: met for the
+	// stack's, read for the preview's, which a frame takes just after the
+	// stack's. Only frames are told of: the stack's saver takes its lock
+	// too.
+	waits := func(c chan struct{}) *func() {
+		fn := func() {
+			if bytes.Contains(debug.Stack(), []byte("app.(*App).RenderFrame")) {
+				select {
+				case c <- struct{}{}:
+				default:
+				}
+			}
+		}
+		return &fn
+	}
+	met, read := make(chan struct{}, 1), make(chan struct{}, 1)
+	a.Stack.Contended.Store(waits(met))
+	a.Preview.Contended.Store(waits(read))
+	// edit makes a change held in its transaction until a frame waits for
+	// it, and lets that frame go on to draw it only once it has read the
+	// stack (it waits for the preview's lock, held meanwhile). So no
+	// frame already waiting is passed by the next change, and the frame
+	// draws while the next change is made.
+	edit := func(id string, change func(*stack.Layer)) error {
+		var preview *stack.Tx
+		_, err := a.Stack.Edit(journal.API, id, func(l *stack.Layer) {
+			change(l)
+			<-met
+			// The frame waits for the stack's lock: the preview's is free.
+			preview = a.Preview.Begin()
+		})
+		if preview != nil {
+			<-read
+			preview.Abort()
+		}
+		return err
+	}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		for k := range 100 {
-			v := fmt.Sprintf("%.3f m/s", math.Cos(float64(k)/30))
-			if _, err := a.Stack.Edit(journal.API, chase.ID, func(l *stack.Layer) { setParam(l, "speed", v) }); err != nil {
+		for k := range 30 {
+			v := fmt.Sprintf("%.3f m/s", math.Cos(float64(k)/10))
+			// In place: the stack gives a change a copy of the values.
+			if err := edit(chase.ID, func(l *stack.Layer) { l.Params["speed"] = v }); err != nil {
 				t.Error(err)
 				return
 			}
 			place := []string{"shed", "yard", "porch"}[k%3]
-			if _, err := a.Stack.Edit(journal.API, show.ID, func(l *stack.Layer) { l.SetTarget(place) }); err != nil {
+			if err := edit(show.ID, func(l *stack.Layer) { l.SetTarget(place) }); err != nil {
 				t.Error(err)
 				return
 			}
