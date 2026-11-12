@@ -49,6 +49,13 @@ describe('the controls kit', { concurrency: 7 }, () => {
     const ctx = await browser.newContext(options);
     await ctx.clock.install();
     await ctx.addInitScript(() => addEventListener('pointerdown', () => { window.__downs = (window.__downs ?? 0) + 1; }, true));
+    // what is scrolling: each target from its scroll until the browser says that scroll ended (a fling's too)
+    await ctx.addInitScript(() => {
+      const moving = new Set();
+      addEventListener('scroll', (e) => moving.add(e.target), true);
+      addEventListener('scrollend', (e) => moving.delete(e.target), true);
+      window.__scrolling = () => moving.size;
+    });
     const link = await socketSwitch(ctx);
     const page = await ctx.newPage();
     links.set(page, link);
@@ -66,17 +73,20 @@ describe('the controls kit', { concurrency: 7 }, () => {
 
   /**
    * presented waits until what the browser draws on its own has come to
-   * rest: every scroll position on the page (a swipe's fling goes on after
-   * the finger lifts) the same in three reads in a row. The browser's own
-   * frames, not the page's clock, which may be stopped.
+   * rest: no scroll the browser has not said has ended (scrollend: a
+   * swipe's fling goes on after the finger lifts), and every scroll
+   * position on the page the same in three reads in a row. The browser's
+   * own events, not the page's clock, which may be stopped. Positions alone
+   * are not enough: on a busy machine a fling can miss the browser's frames
+   * for longer than three reads and go on into the next gesture.
    */
   async function presented(page) {
-    const at = () => page.evaluate(() => [document.scrollingElement, ...document.querySelectorAll('body *')].filter((e) => e.scrollTop || e.scrollLeft).map((e) => `${e.scrollTop},${e.scrollLeft}`).join('|'));
+    const at = () => page.evaluate(() => (window.__scrolling() ? null : [document.scrollingElement, ...document.querySelectorAll('body *')].filter((e) => e.scrollTop || e.scrollLeft).map((e) => `${e.scrollTop},${e.scrollLeft}`).join('|')));
     let last = await at();
     for (let same = 0; same < 3; ) {
       await page.waitForTimeout(30);
       const now = await at();
-      same = now === last ? same + 1 : 0;
+      same = now !== null && now === last ? same + 1 : 0;
       last = now;
     }
   }
