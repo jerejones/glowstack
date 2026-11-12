@@ -23,6 +23,7 @@ import { vars } from '../styles/vars.ts';
 import styles from './Chip.module.css';
 import { cx } from '../styles/cx.ts';
 import { reducedMotion } from '../styles/motion.ts';
+import { moreOf, stepOf } from './chipRow.ts';
 
 export interface ChipProps extends Gated {
   children: ReactNode;
@@ -56,8 +57,7 @@ export function ChipRow({ label, reason, children }: { label: string; reason?: s
   const measure = useCallback(() => {
     const el = scroller.current;
     if (!el) return;
-    const left = el.scrollLeft > 1;
-    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+    const { left, right } = moreOf({ at: el.scrollLeft, shown: el.clientWidth, whole: el.scrollWidth });
     setMore((m) => (m.left === left && m.right === right ? m : { left, right }));
   }, []);
   useEffect(() => {
@@ -71,7 +71,7 @@ export function ChipRow({ label, reason, children }: { label: string; reason?: s
   }, [measure]);
   const step = (dir: 1 | -1) => {
     const el = scroller.current;
-    if (el) el.scrollBy({ left: dir * el.clientWidth * 0.8, behavior: reducedMotion() ? 'auto' : 'smooth' });
+    if (el) el.scrollBy({ left: stepOf(el.clientWidth, dir), behavior: reducedMotion() ? 'auto' : 'smooth' });
   };
   return (
     <Reasoned reason={reason ?? null} block>
