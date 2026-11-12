@@ -194,7 +194,15 @@ describe('the controls kit', { concurrency: 7 }, () => {
         if (r.method() !== 'GET') sent.push(r.url());
       });
       const warm = page.getByRole('button', { name: 'Put on the house' }).first();
-      assert.equal(await warm.isEnabled(), true, 'live while connected');
+      await warm.evaluate((e) => { e.dataset.first = ''; });
+      // live while connected: read with the gate, in one look (on a busy machine the link can be
+      // coming up, or blink, as the test starts)
+      const live = await page.waitForFunction(() => {
+        if (document.querySelector('[data-gate]')?.getAttribute('data-live') !== 'true') return null;
+        const b = document.querySelector('[data-first]');
+        return { disabled: b.disabled || b.getAttribute('aria-disabled') === 'true' };
+      });
+      assert.deepEqual(await live.jsonValue(), { disabled: false }, 'live while connected');
       assert.equal(await page.getByRole('status').filter({ hasText: 'Reconnecting' }).count(), 0, '/kit has no reconnecting bar');
 
       await lose(page);
