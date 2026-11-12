@@ -249,3 +249,19 @@ test('Tonight: the favorites start at least 16 px below the last card', () => {
     assert.ok(!/^-/.test(resolve(tokens, b) ?? b), `${s} has no negative bottom margin`);
   }
 });
+
+// A sheet is inside the gate (shells' sheet case): with the link lost its connection bar is in the
+// sheet, above the backdrop, and its words step down as the screen's do. That its title is inside a
+// gate is the sweep's (outsideGate, on every sheet route); the rest is here.
+test('a sheet draws its connection bar and its gate inside the dialog, and the stale gate steps its words down', () => {
+  const stale = ruleSets('src/app/LightsGate.module.css').find((r) => selectors(r).includes('.gate[data-stale]'));
+  assert.ok(stale, 'a rule for the stale gate');
+  assert.equal(decl(stale, '--t1'), 'var(--step-t1)');
+  assert.equal(decl(stale, '--t2'), 'var(--step-t2)');
+  assert.equal(decl(stale, 'color'), 'var(--t1)');
+  // the title takes its color from the gate around it: nothing between sets one of its own
+  for (const r of ruleSets('src/kit/Sheet.module.css').filter((x) => selectors(x).some((s) => /^\.title\b/.test(s)))) assert.equal(decl(r, 'color'), undefined, `${r.selector} sets no color`);
+  const sheet = read('src/kit/Sheet.tsx');
+  const dialog = sheet.slice(sheet.indexOf('<dialog'), sheet.indexOf('</dialog>'));
+  assert.match(dialog, /<ConnectionBar\b[\s\S]*<GateRegion>[\s\S]*<h2\b[\s\S]*<\/GateRegion>/, 'the bar, then the gate around the title, inside the dialog');
+});
