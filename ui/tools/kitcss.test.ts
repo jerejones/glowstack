@@ -300,3 +300,23 @@ test('the page\'s own styles and the type scale ask nothing of the width', () =>
     for (const m of read(f).matchAll(/@media\s*([^{]*)\{/g)) assert.match(m[1] ?? '', /^\(prefers-reduced-motion: reduce\)\s*$/, `${f}: @media ${m[1]}`);
   }
 });
+
+// The kinds of setting (kit's kinds case): six ways a pattern travels, each with its word; the
+// travels and the swatches are one choice each (React Aria's ToggleButtonGroup with one selection
+// is a radio group: pressing and arrowing it are the library's), and a travel is always chosen.
+test('six travels, each with its word; travels and swatches are one choice each', () => {
+  const icon = read('src/kit/Icon.tsx');
+  const travels = /export const TRAVELS[^=]*=\s*\[([\s\S]*?)\];/.exec(icon)?.[1] ?? '';
+  const each = [...travels.matchAll(/\{\s*icon:\s*'(travel-[\w-]+)',\s*word:\s*'([^']+)'\s*\}/g)];
+  assert.equal(each.length, 6, 'six travels');
+  assert.equal(new Set(each.map((m) => m[1])).size, 6, 'six pictograms');
+  assert.equal(travels.replace(/\{[^}]*\}/g, '').replace(/[\s,]/g, ''), '', 'nothing in TRAVELS but the six');
+  const settings = read('src/kit/Settings.tsx');
+  for (const name of ['TravelTiles', 'Swatches']) {
+    const body = new RegExp(`export function ${name}\\b[\\s\\S]*?\\n}\\n`).exec(settings)?.[0] ?? '';
+    const groups = [...body.matchAll(/<ToggleButtonGroup\b[\s\S]*?\n\s*>\n/g)].map((m) => m[0]); // its props, to the line that closes the tag
+    assert.equal(groups.length, 1, `${name}: one group`);
+    assert.match(groups[0] ?? '', /selectionMode="single"/, `${name}: one choice`);
+    if (name === 'TravelTiles') assert.match(groups[0] ?? '', /\bdisallowEmptySelection\b/, 'a travel is always chosen');
+  }
+});
