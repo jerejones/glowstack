@@ -9,7 +9,7 @@
 // losing the link shows "Reconnecting…" and leaves the tabs live.
 import { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { chrome, ownServers, playwright, prefixed, restFonts, socketSwitch, startGlowstack, watch } from './harness.mjs';
+import { chrome, ownServers, playwright, prefixed, socketSwitch, startGlowstack, watch } from './harness.mjs';
 
 // Its tests share the browser, each with a server of its own: they run side by side.
 describe('the shells', { concurrency: 16 }, () => {
@@ -34,35 +34,9 @@ describe('the shells', { concurrency: 16 }, () => {
     await browser?.close();
   });
 
-  // The longest place name on the large site, and a strip: real ids, so the
-  // pages that look them up find them.
+  // The longest place name on the large site: a real id, so the
+  // page that looks it up finds it.
   const longest = () => site.places.reduce((a, p) => (p.name.length > a.name.length ? p : a));
-  const strip = () => site.strips[0];
-
-  // Every path in plan 3.4's table, with the heading each shell gives it.
-  const ROUTES = () => [
-    ['', 'Tonight', 'Studio'],
-    [`place/${encodeURIComponent(longest().id)}`, longest().name, longest().name],
-    ['looks', 'Looks', 'Looks'],
-    ['looks?for=porch', 'Looks', 'Looks'],
-    ['try?look=hearth-glow&on=porch', 'Not on the house yet', 'Trying on'],
-    ['look/1', 'Adjust', 'Adjust'],
-    ['look/1/more', 'More settings', 'More settings'],
-    ['look/1/eyes-up', 'Eyes up', 'Eyes up'],
-    ['dimmers', 'Dimmers', 'Dimmers'],
-    ['why/look/1', 'Why is it dark?', 'Why is it dark?'],
-    [`why/strip/${encodeURIComponent(strip().id)}`, 'Why is it dark?', 'Why is it dark?'],
-    ['shows/1', 'Show editor', 'Show editor'],
-    ['workshop', 'Workshop', 'Workshop'],
-    ['workshop/health/power', 'Health', 'Health'],
-    ['workshop/calibrate', 'Calibrate', 'Calibrate'],
-    ['workshop/views/wiring', 'The Wiring view', 'The Wiring view'],
-    ['workshop/places', 'Places', 'Places'],
-    ['workshop/travel', 'Travel paths', 'Travel paths'],
-    ['workshop/schedule', 'Schedule', 'Schedule'],
-    ['device', 'This phone', 'This device'],
-    ['card', 'Glowstack', 'Glowstack'],
-  ];
 
   async function open(options, path, { base = gs.url } = {}) {
     const ctx = await browser.newContext(options);
@@ -73,66 +47,12 @@ describe('the shells', { concurrency: 16 }, () => {
     return { ctx, page, seen, link };
   }
 
-  /** visibleHeading is the text of the heading the screen shows: a sheet's when one is open. */
-  async function visibleHeading(page) {
-    const sheet = page.locator('dialog[open] h2');
-    // Its words as read, not as cased: a heading set in capitals is still its words.
-    if (await sheet.count()) return sheet.textContent();
-    return page.locator('main h1').first().textContent();
-  }
-
-  // One path for each way a shell draws a page (PhoneShell: a tab, a screen, a sheet over Tonight,
-  // a task, a desk job; DesktopShell: the studio, the editor, the Workshop; and a page with no
-  // shell). The others take a branch one of these takes, with a heading from the same table
-  // (routes.test.ts: "each page has a name in each shell, and the document title says it"): Looks
-  // for someone, a look's more and eyes up, why a strip is dark, the Workshop's health, calibrate,
-  // travel and schedule, this device. Every route, these included, is loaded at every width by the
-  // sweep, which fails on an error, a rest font and a sideways scroll.
-  const BRANCHES = new Set(['', 'looks', 'try?look=hearth-glow&on=porch', 'look/1', 'dimmers', 'why/look/1', 'shows/1', 'workshop', 'workshop/views/wiring', 'workshop/places', 'card']);
-  test('every way a shell draws a page answers in both shells, with its own heading and title', { skip, concurrency: 8 }, async (t) => {
-    // eight pages at once, each one of the server's sixteen screens
-    const all = [];
-    for (const [shell, options, col] of [['phone', PHONE, 1], ['desktop', DESK, 2]]) {
-      for (const row of ROUTES().filter((r) => BRANCHES.has(r[0]) || r[0].startsWith('place/'))) {
-        const path = row[0];
-        const name = row[col];
-        all.push(t.test(`${shell}: /${path}`, async () => {
-          const { ctx, page, seen } = await open(options, path);
-          try {
-            await page.locator('main h1').first().waitFor();
-            // A page that looks up an id shows its name once the site document arrives; the fonts it
-            // fetches are all asked for once they are ready.
-            await page.waitForFunction((want) => {
-              const h = document.querySelector('dialog[open] h2') ?? document.querySelector('main h1');
-              return h?.textContent === want;
-            }, name);
-            await page.evaluate(() => document.fonts.ready);
-            assert.equal(await visibleHeading(page), name);
-            assert.equal(await page.title(), name === 'Glowstack' ? 'Glowstack' : `${name} · Glowstack`);
-            assert.deepEqual(seen.errors, []);
-            assert.deepEqual(restFonts(seen.requests), [], 'a first load fetches no rest file');
-            assert.equal(await page.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth), true, 'no sideways scroll');
-            // Nothing links to a screen that is not built: every link goes to Tonight, Looks, a try-on or the studio.
-            // The skip link goes to this page's own #main, so it is left out.
-            const links = await page.$$eval('a[href]', (as) => as.filter((a) => !a.hash).map((a) => new URL(a.href).pathname));
-            for (const href of links) assert.match(href, /^\/v2\/(looks|try)?$/, `a link to ${href}`);
-            // Everything the route draws is inside the gate (the screen and any open sheet), and the
-            // gate opens once the server answers. Whether it is open at one instant is the socket's
-            // timing (on a loaded machine a late check shuts it for a moment, by design: F3b.8).
-            const gated = await page.evaluate(() =>
-              [...document.querySelectorAll('main, dialog[open] h2')].map((e) => `${e.tagName}: ${e.closest('[data-gate]') ? 'inside the gate' : 'outside the gate'}`),
-            );
-            assert.ok(gated.length > 0);
-            for (const g of gated) assert.match(g, /: inside the gate$/);
-            await page.waitForFunction(() => [...document.querySelectorAll('main, dialog[open] h2')].every((e) => e.closest('[data-gate]')?.getAttribute('data-live') === 'true'));
-          } finally {
-            await ctx.close();
-          }
-        }));
-      }
-    }
-    await Promise.all(all);
-  });
+  // Every way a shell draws a page, in both shells: its heading and title are the route's (the
+  // sweep's title and heading checks, from the app's route table, on every route at every width), it
+  // loads with no error, no rest font and no sideways scroll (the sweep's), its links lead only to
+  // built screens (the sweep's; Tonight with nothing on is the house file's dark first load), and the
+  // screen and any open sheet are inside the gate, which opens (the sweep's). The document title not
+  // set, a heading changed, the phone's screen outside the gate: red there and here (F4c.2, 22 to 24).
 
   test('the phone has its tab bar; the desktop its top bar and a skip link', { skip }, async () => {
     const phone = await open(PHONE, '');

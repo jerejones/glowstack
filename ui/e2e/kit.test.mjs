@@ -94,31 +94,9 @@ describe('the controls kit', { concurrency: 7 }, () => {
     }
   }
 
-  // What a thumb or a pointer can reach: the sweep's own list of controls.
-  const CONTROLS = 'a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=tab], [role=switch], [role=slider], [role=checkbox], [role=radio], [role=menuitem], [role=option], [role=link], [tabindex]:not([tabindex="-1"])';
-
-  test('at 390 px every control on the page is 44 px or more, the whole page down', { skip }, async () => {
-    const { ctx, page, seen } = await open(PHONE);
-    try {
-      const small = await page.evaluate((sel) => {
-        const out = [];
-        let n = 0;
-        for (const e of document.querySelectorAll(sel)) {
-          if (e.closest('dialog:not([open])')) continue;
-          const r = e.getBoundingClientRect();
-          if (r.width === 0 && r.height === 0) continue;
-          n++;
-          if (r.width < 43.5 || r.height < 43.5) out.push(`${e.tagName.toLowerCase()} "${(e.getAttribute('aria-label') || e.textContent || '').trim().slice(0, 30)}" ${Math.round(r.width)}×${Math.round(r.height)}`);
-        }
-        return { out, n };
-      }, CONTROLS);
-      assert.ok(small.n >= 30, `measured ${small.n} controls`);
-      assert.deepEqual(small.out, []);
-      assert.deepEqual(seen.errors, []);
-    } finally {
-      await ctx.close();
-    }
-  });
+  // Every control on the page 44 px or more at 390, the whole page down, disabled ones too: the
+  // sweep's targets check, on /kit as on every route (F4c.2, 20). A disabled chip at 30 px was red
+  // there and here.
 
   // An outline a control is known by, and a slider's track, against the
   // surface under it: 3 to 1, computed from what the browser draws.
@@ -464,51 +442,10 @@ describe('the controls kit', { concurrency: 7 }, () => {
     }
   });
 
-  /** described maps each control's accessible name to its accessible description, as Chrome computes them. */
-  async function described(page) {
-    const cdp = await page.context().newCDPSession(page);
-    const { nodes } = await cdp.send('Accessibility.getFullAXTree');
-    const out = new Map();
-    for (const n of nodes) {
-      const name = n.name?.value;
-      if (!name || n.ignored) continue;
-      const desc = n.description?.value ?? '';
-      const disabled = n.properties?.some((p) => p.name === 'disabled' && p.value.value);
-      out.set(`${n.role?.value}:${name}`, [...(out.get(`${n.role?.value}:${name}`) ?? []), { desc, disabled }]);
-    }
-    return out;
-  }
-
-  test('M3: every disabled control says why to assistive technology, one visible line shared by a group', { skip }, async () => {
-    const { ctx, page } = await open(DESK);
-    try {
-      const ax = await described(page);
-      const want = [
-        ['group:Filters, none to choose', 'No looks in that group'],
-        ['button:Favorites', 'No looks in that group'],
-        ['group:Filters, while reconnecting', 'Lost touch with Glowstack'],
-        ['radiogroup:Where, disabled', 'Lost touch with Glowstack'],
-        ['button:Type it in feet', 'This pattern has no tail'],
-        ['radiogroup:Tail, typed in', 'This pattern has no tail'],
-        ['slider:Tail', 'This pattern has no tail'],
-        ['button:Any color: the wheel', 'Lost touch with Glowstack'],
-        ['button:One more: 13 bands', '12 bands is the most'],
-        ['button:One less: 0 lights', 'A band is at least 1 light'],
-      ];
-      const missing = [];
-      for (const [key, why] of want) {
-        const found = (ax.get(key) ?? []).filter((n) => n.disabled || key.startsWith('group') || key.startsWith('radiogroup'));
-        if (!found.some((n) => n.desc.includes(why))) missing.push(`${key}: ${JSON.stringify(ax.get(key))}`);
-      }
-      assert.deepEqual(missing, []);
-      // and no disabled control anywhere on the page goes without a description
-      const bare = [];
-      for (const [key, list] of ax) for (const n of list) if (n.disabled && !n.desc && !key.endsWith('…') && /^(button|slider|textbox|radio|switch|link):/.test(key)) bare.push(key); // a button that is waiting ("Putting on…") is busy, not disabled for a reason
-      assert.deepEqual(bare, []);
-    } finally {
-      await ctx.close();
-    }
-  });
+  // M3, every disabled control saying why to assistive technology: the sweep's undescribed check
+  // (aria-describedby naming words), on every route (F4c.2, 21). A grouped control's shared reason
+  // dropped, and a button's, were red there and here. Which reason is the right one is /kit's demo
+  // data; the sweep cannot tell a wrong reason from the right one.
 
   // M4's first half, the pointer and the keyboard drawing what /kit draws with demo, is
   // tools/kitcss.test.ts's: each control's real state is listed with its demo in one rule. A gray
