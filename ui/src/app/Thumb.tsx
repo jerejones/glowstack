@@ -24,6 +24,7 @@ import { cx } from '../styles/cx.ts';
 import { cssColor } from '../styles/color.ts';
 import styles from './Thumb.module.css';
 import { onReducedMotion } from '../styles/motion.ts';
+import { followMotion } from './thumbMotion.ts';
 
 /** useSprite is a look's sprite: undefined while it loads, null when it has none. */
 export function useSprite(of: ThumbOf | null): Sprite | null | undefined {
@@ -125,40 +126,25 @@ export function LookThumb({ of, still = false, className }: { of: ThumbOf; still
         }
       }
     };
-    // Reduced motion is followed as it changes, not read once: a thumbnail
-    // already moving stops when it is asked for, and moves again when not.
-    let reduced = false;
     size();
+    // Moving or at rest, as still and reduced motion say (thumbMotion.ts), on the page's one loop.
+    const motion = followMotion(sprite, still, {
+      draw,
+      animate,
+      follow: onReducedMotion,
+      shown: () => visible && !document.hidden,
+    });
     const ro = new ResizeObserver(() => {
       size();
-      draw(still || reduced ? sprite.rest : 0);
+      draw(motion.atRest() ? sprite.rest : 0);
     });
     ro.observe(canvas);
     const io = new IntersectionObserver((e) => {
       visible = e.some((x) => x.isIntersecting);
     });
     io.observe(canvas);
-    draw(sprite.rest);
-    let stop: () => void = () => undefined;
-    const run = () => {
-      stop();
-      if (still || reduced) {
-        stop = () => undefined;
-        draw(sprite.rest);
-        return;
-      }
-      stop = animate((now) => {
-        if (!visible || document.hidden) return;
-        draw(Math.floor((now / 1000) * sprite.fps) % sprite.frames);
-      });
-    };
-    const unfollow = onReducedMotion((on) => {
-      reduced = on;
-      run();
-    });
     return () => {
-      stop();
-      unfollow();
+      motion.stop();
       ro.disconnect();
       io.disconnect();
     };
