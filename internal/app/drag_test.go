@@ -25,125 +25,141 @@ type heldDrag struct {
 	v     func(x float64) any
 }
 
-// heldOver is what a drag left on the heap between two settled readings
-// (settledHeap): bytes and live objects, and the changes and frames made
-// between them.
-type heldOver struct {
-	bytes0, bytes1 uint64
-	objs0, objs1   uint64
-	changes        int
-	frames         int
-	alloc          uint64 // bytes allocated between the readings
+// dragger changes the parameters of the drags on an App in turn, and
+// draws frames, on a manual clock.
+type dragger struct {
+	t      *testing.T
+	a      *App
+	c      *clock.Manual
+	drags  []heldDrag
+	ids    []string
+	k      int // changes made
+	frames int
 }
 
-// heapOverDrag puts drags on a and changes their parameters in turn. It
-// warms up for warm, drawing warmFPS frames a second (enough that every
-// act of a show is drawn) with as many changes as fill the history,
-// takes the heap with nothing in flight, goes on for span drawing fps
-// frames a second with changes 120 times a second, and takes it again.
-func heapOverDrag(t *testing.T, a *App, c *clock.Manual, drags []heldDrag, warmFPS, fps int, warm, span time.Duration) heldOver {
+// newDragger puts the drags' looks on a.
+func newDragger(t *testing.T, a *App, c *clock.Manual, drags []heldDrag) *dragger {
 	t.Helper()
-	ids := make([]string, len(drags))
-	for i, d := range drags {
-		got, err := a.Stack.Push(journal.API, d.layer)
+	d := &dragger{t: t, a: a, c: c, drags: drags}
+	for _, dr := range drags {
+		got, err := a.Stack.Push(journal.API, dr.layer)
 		if err != nil {
 			t.Fatal(err)
 		}
-		ids[i] = got.ID
+		d.ids = append(d.ids, got.ID)
 	}
-	k, frames := 0, 0
-	run := func(fps int, d time.Duration, per int) { // per: changes between frames
-		for range int(d.Seconds()) * fps {
-			for range per {
-				dr := drags[k%len(drags)]
-				v := dr.v(float64(k))
-				if _, err := a.Stack.Edit(journal.API, ids[k%len(drags)], func(l *stack.Layer) { setParam(l, dr.path, v) }); err != nil {
-					t.Fatal(err)
-				}
-				k++
-				c.Advance(time.Second / time.Duration(fps*per)) // per changes a frame, fps frames a second
+	return d
+}
+
+// run draws fps frames a second for span, with per changes before each,
+// spread evenly between the frames.
+func (d *dragger) run(fps int, span time.Duration, per int) {
+	d.t.Helper()
+	for range int(span.Seconds() * float64(fps)) {
+		for range per {
+			dr := d.drags[d.k%len(d.drags)]
+			v := dr.v(float64(d.k))
+			if _, err := d.a.Stack.Edit(journal.API, d.ids[d.k%len(d.drags)], func(l *stack.Layer) { setParam(l, dr.path, v) }); err != nil {
+				d.t.Fatal(err)
 			}
-			if err := a.RenderFrame(clock.Frame{Seq: uint64(k), Time: c.Now(), T: clock.Seconds(c.Now()), Dt: 1 / float64(fps)}); err != nil {
-				t.Fatal(err)
-			}
-			frames++
+			d.k++
+			d.c.Advance(time.Second / time.Duration(fps*per))
 		}
-	}
-	// The warm-up makes just enough changes to fill the history (beyond
-	// it, entries are let go of as they come) over its frames.
-	warmFrames := int(warm.Seconds()) * warmFPS
-	run(warmFPS, warm, (journal.MaxEntries+warmFrames)/warmFrames+1)
-	var h heldOver
-	m0 := settledHeap(t, a)
-	h.bytes0, h.objs0 = m0.HeapAlloc, m0.HeapObjects
-	k0, f0 := k, frames
-	run(fps, span, 120/fps)
-	m1 := settledHeap(t, a)
-	h.bytes1, h.objs1 = m1.HeapAlloc, m1.HeapObjects
-	h.changes, h.frames = k-k0, frames-f0
-	h.alloc = m1.TotalAlloc - m0.TotalAlloc
-	return h
-}
-
-// maxHeldObjects is how many more live objects a drag's span may leave
-// than it found, in all, however long the span: what moves the count from
-// one settled reading to the next whatever the drag does (from -59 to +66
-// in ten clean runs of each test). One object kept per change is 600 over
-// TestLongDragHoldsItsMemory's span, and one per frame 200, however small
-// the object.
-const maxHeldObjects = 160
-
-// checkHeld fails if the drag kept memory: more live objects than
-// maxHeldObjects, or more bytes than bound, which is the bound the drag
-// had over four minutes (at the same changes and frames a second) in
-// proportion to span, so a constant leak a change or a frame is allowed no
-// more here than it was over the four minutes.
-func checkHeld(t *testing.T, h heldOver, bound float64, span time.Duration) {
-	t.Helper()
-	grew := float64(h.bytes1) - float64(h.bytes0)
-	objs := int64(h.objs1) - int64(h.objs0)
-	allowed := bound * span.Seconds() / (4 * time.Minute).Seconds()
-	t.Logf("over %d changes and %d frames: heap %d kB to %d kB (%+.1f B a change, at most %.1f), %+d live objects (at most %d); %.0f B allocated a change",
-		h.changes, h.frames, h.bytes0/1024, h.bytes1/1024, grew/float64(h.changes), allowed/float64(h.changes), objs, maxHeldObjects,
-		float64(h.alloc)/float64(h.changes))
-	if objs > maxHeldObjects {
-		t.Errorf("the drag left %d more live objects than it found (%.2f a change, %.2f a frame), more than %d",
-			objs, float64(objs)/float64(h.changes), float64(objs)/float64(h.frames), maxHeldObjects)
-	}
-	if grew > allowed {
-		t.Errorf("the heap grew from %d kB to %d kB, more than the %.0f kB four minutes allowed for %s",
-			h.bytes0/1024, h.bytes1/1024, allowed/1024, span)
+		if err := d.a.RenderFrame(clock.Frame{Seq: uint64(d.k), Time: d.c.Now(), T: clock.Seconds(d.c.Now()), Dt: 1 / float64(fps)}); err != nil {
+			d.t.Fatal(err)
+		}
+		d.frames++
 	}
 }
+
+// Bounds on what a drag's span may add to what the App holds (dragHeld),
+// each well below the smallest leak it must see over
+// TestLongDragHoldsItsMemory's span (240 changes, 80 frames). Every
+// reading is of a deterministic run (a manual clock, fixed seeds, the
+// savers flushed): over the span the App reaches 0 bytes more and 18
+// entries fewer (a firework's track moves within its array), Glowstack
+// starts no goroutine, and its live heap moves by 0 objects and 0 bytes,
+// the same in every run with and without the race detector. So the bounds
+// are set by the leaks, not by noise.
+const (
+	// One entry kept per change is 240, per frame 80.
+	maxHeldEntries = 8
+	// One pointer's array slot kept per change is 1.9 kB, per frame 640 B.
+	maxHeldBytes = 256
+	// One object kept per change is 240, per frame 80: a timer armed, a
+	// goroutine started, what a closure keeps.
+	maxHeldObjects = 16
+	// A value of 8 B kept per change, in an array only a closure
+	// reaches (no object of its own), is 1.9 kB.
+	maxHeldHeap = 1 << 10
+)
 
 // TestLongDragHoldsItsMemory: a gradient, a chase, a firework and a show
-// on the fictional site, their parameters changed 120 times a second, hold
-// no more memory after five seconds more with a frame every three changes
-// than once warm: the 60-second show has played once and half again, and
-// the history (5,000 changes) is full. The warm-up draws two frames a
-// second, which draws every act. The five seconds (200 frames, 600
-// changes) are held to the live objects maxHeldObjects allows, which one
-// object kept per change or per frame exceeds, and to the bytes four
-// minutes allowed (512 kB) in proportion.
+// on the fictional site, their parameters changed 120 times a second,
+// hold nothing more after two seconds more with a frame every three
+// changes (240 changes, 80 frames) than once warm: the 60-second show has
+// played once and half again, the history (5,000 changes) is full, and
+// four seconds at the span's 120 changes a second have filled the
+// firework's track. The warm-up draws two frames a second, which draws
+// every act. What the App reaches (reachOf), the goroutines Glowstack
+// started and the live objects Glowstack's code allocated (ownHeap) are
+// held to the bounds above. None of them is the process's heap as a
+// whole, whose total the runtime's own caches move (see heldBy). The
+// structures a drag passes through are held one by one too, by the
+// stack's, the engine's, the history's, the anchors' and the ui's tests.
 //
-// Not parallel: it reads the process's heap, which other tests would move.
+// Not parallel: it sets runtime.MemProfileRate, and its readings of the
+// heap must see no other test's allocations.
 func TestLongDragHoldsItsMemory(t *testing.T) {
-
 	c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))
 	a := newFramer(t, c)
-	span := 5 * time.Second
-	h := heapOverDrag(t, a.App, c, []heldDrag{
-		{stack.Layer{Target: "everything", Effect: "gradient", Params: map[string]any{"speed": "0.3 m/s"}},
+	d := newDragger(t, a.App, c, []heldDrag{
+		{stack.Layer{Target: "everything", Effect: "gradient", Seed: 1, Params: map[string]any{"speed": "0.3 m/s"}},
 			"brightness", func(x float64) any { return 0.3 + 0.7*math.Abs(math.Sin(x/120)) }},
-		{stack.Layer{Target: "shed", Effect: "chase", Params: map[string]any{"tail": "1 m", "overlay": true}},
+		{stack.Layer{Target: "shed", Effect: "chase", Seed: 2, Params: map[string]any{"tail": "1 m", "overlay": true}},
 			"speed", func(x float64) any { return fmt.Sprintf("%.4f m/s", 1.2*math.Cos(x/60)) }},
-		{stack.Layer{Target: "everything", Effect: "burst", Params: map[string]any{"life": "2.5 s", "rate": "3 /s",
+		{stack.Layer{Target: "everything", Effect: "burst", Seed: 3, Params: map[string]any{"life": "2.5 s", "rate": "3 /s",
 			"centers": []any{map[string]any{"x": "6 m", "y": "4 m", "z": "0 m"}}}},
 			"speed", func(x float64) any { return fmt.Sprintf("%.4f m/s", 5+4*math.Sin(x/90)) }},
-		{stack.Layer{Target: "everything", Effect: "evening", Params: map[string]any{"opacity": 0.7}},
+		{stack.Layer{Target: "everything", Effect: "evening", Seed: 4, Params: map[string]any{"opacity": 0.7}},
 			"comets.speed", func(x float64) any { return fmt.Sprintf("%.4f m/s", 2*math.Sin(x/150)) }},
-	}, 2, 40, 90*time.Second, span)
-	checkHeld(t, h, 512*1024, span)
+	})
+	// The history full over the warm-up's frames, then four seconds at the
+	// span's rate, which fill the firework's track (its last 3.5 s).
+	warm := 90 * 2
+	d.run(2, 90*time.Second, (journal.MaxEntries+warm)/warm+1)
+	d.run(4, 4*time.Second, 30)
+	// From here every allocation is in the profile (ownHeap). What was
+	// made before is not, nor are its frees, so what the span replaces is
+	// made again under it first: the looks' values, anchors and render
+	// layers, by a few frames' changes. (The history's entries, made
+	// over its 5,000 changes, ownHeap leaves out.)
+	rate := runtime.MemProfileRate
+	runtime.MemProfileRate = 1
+	t.Cleanup(func() { runtime.MemProfileRate = rate })
+	d.run(40, time.Second/4, 3)
+	before := heldBy(t, a.App)
+	k, frames := d.k, d.frames
+	d.run(40, 2*time.Second, 3)
+	after := heldBy(t, a.App)
+	t.Logf("over %d changes and %d frames: reached %+d B and %+d entries (of %d B), %+d goroutines, Glowstack's heap %+d objects and %+d B (of %d)",
+		d.k-k, d.frames-frames, after.bytes-before.bytes, after.entries-before.entries, after.reached.bytes,
+		after.goroutines-before.goroutines, after.objects-before.objects, after.heap-before.heap, after.heap)
+	if n := after.entries - before.entries; n > maxHeldEntries {
+		t.Errorf("the App reaches %d more entries (slices' and maps'), more than %d", n, maxHeldEntries)
+	}
+	if n := after.reached.bytes - before.reached.bytes; n > maxHeldBytes {
+		t.Errorf("the App reaches %d more bytes, more than %d", n, maxHeldBytes)
+	}
+	if n := after.goroutines - before.goroutines; n > 0 {
+		t.Errorf("%d more goroutines started by Glowstack", n)
+	}
+	if n := after.objects - before.objects; n > maxHeldObjects {
+		t.Errorf("%d more live objects allocated by Glowstack, more than %d", n, maxHeldObjects)
+	}
+	if n := after.heap - before.heap; n > maxHeldHeap {
+		t.Errorf("%d more live bytes allocated by Glowstack, more than %d", n, maxHeldHeap)
+	}
 }
 
 // TestDragWhileRendering: changes arrive from another goroutine while the
@@ -231,24 +247,4 @@ func TestDragWhileRendering(t *testing.T) {
 		default:
 		}
 	}
-}
-
-// settledHeap is the heap in use with nothing in flight: the stack's and
-// the history's saves run on timers of their own, and one caught in the
-// middle holds the history's whole encoding (about 1 MB at 5,000
-// entries), so both are flushed first, which waits for a save under way.
-// Then two collections, so sync.Pool's second-chance cache is empty too.
-func settledHeap(t *testing.T, a *App) runtime.MemStats {
-	t.Helper()
-	if err := a.saver.Flush(); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.Journal.Flush(); err != nil {
-		t.Fatal(err)
-	}
-	runtime.GC()
-	runtime.GC()
-	var m runtime.MemStats
-	runtime.ReadMemStats(&m)
-	return m
 }
