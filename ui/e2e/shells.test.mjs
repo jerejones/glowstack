@@ -121,68 +121,19 @@ describe('the shells', { concurrency: 16 }, () => {
   // planted (cancel ignored, the browser's close ignored, no heading fallback, popstate not followed)
   // was red there and here.
 
-  test('not found: an unknown path, a place that does not exist, a view with no name', { skip }, async () => {
-    const cases = [
-      [PHONE, 'Go to Tonight', 'nope/at/all', 'There’s no page here', /no page at “\/nope\/at\/all”/],
-      [DESK, 'Go to the studio', 'place/no-such-place', 'There’s no such place', /“no-such-place” isn’t a place on this house/],
-      [PHONE, 'Go to Tonight', 'workshop/views/lens', 'There’s no such view', /no view called “lens”/],
-      // A strip that does not exist, and a view named what every object has ("constructor"),
-      // are check.test.ts's; the screen draws them as it draws the place and the view.
-    ];
-    for (const [options, way, path, title, line] of cases) {
-      const { ctx, page, seen } = await open(options, path);
-      try {
-        await page.getByRole('heading', { level: 1, name: title }).waitFor();
-        assert.match(await page.locator('main').innerText(), line);
-        assert.equal(await page.title(), 'Not found · Glowstack');
-        await page.getByRole('link', { name: way }).click();
-        await page.waitForURL('**/v2/');
-        assert.deepEqual(seen.errors, []);
-      } finally {
-        await ctx.close();
-      }
-    }
-  });
-
-  // Which pages are desk jobs is the route table's (routes.test.ts): every one draws the one DeskJob.
-  test('a desk job on the phone says so and leads back to Tonight', { skip }, async () => {
-    for (const [path, title] of [['shows/1', 'Show editor']]) {
-      const { ctx, page } = await open(PHONE, path);
-      try {
-        await page.getByRole('heading', { level: 1, name: title }).waitFor();
-        assert.match(await page.locator('main').innerText(), /This is done at a desk\./);
-        await page.getByRole('link', { name: 'Back to Tonight' }).click();
-        await page.waitForURL('**/v2/');
-      } finally {
-        await ctx.close();
-      }
-    }
-  });
+  // Not found (an unknown path, a place that does not exist, a view with no name) and a desk job on the
+  // phone: their words are app/page.ts's (notFound, deskJob; page.test.ts), their title, heading and way
+  // back the sweep's (title, heading, noWayOn, on no-such-page and every desk job at phone widths). The
+  // view's words dropped, the title "Missing", the link gone and the phone's words at a desk were red
+  // there and here.
 
   // Losing the link (Reconnecting…, the screen stale, the tabs live, nothing sent on recovery) and the bar
   // staying in view on a scrolled screen, phone and desk: restart.test.mjs (R1), with the server really
   // gone. The stale mark dropped, and an overflow on either shell's ancestors, were red there and here.
 
-  test('a sheet is inside the gate: with the server gone it says so and goes stale', { skip }, async () => {
-    const { ctx, page, link } = await open(PHONE, 'dimmers');
-    try {
-      const sheet = page.locator('dialog[open]');
-      await sheet.waitFor();
-      await page.waitForFunction(() => document.querySelector('dialog[open] [data-gate]')?.getAttribute('data-live') === 'true');
-      const title = sheet.locator('h2');
-      const color = () => title.evaluate((h) => getComputedStyle(h).color);
-      assert.equal(await color(), 'rgb(244, 238, 230)', '--t1 while connected');
-      await link.down();
-      const line = sheet.getByRole('status').filter({ hasText: 'Reconnecting to Glowstack…' });
-      await line.waitFor();
-      assert.ok(await line.isVisible(), 'the line is in the sheet, above the backdrop');
-      assert.match(await line.innerText(), /This is how the house looked at \d{1,2}:\d\d [ap]m\. Nothing can be changed from this phone until it is back\./);
-      assert.equal(await sheet.locator('[data-gate]').getAttribute('data-live'), 'false');
-      assert.equal(await color(), 'rgb(181, 171, 158)', 'the sheet steps down to --step-t1');
-    } finally {
-      await ctx.close();
-    }
-  });
+  // A sheet inside the gate: its title inside [data-gate] is the sweep's (outsideGate, every sheet route);
+  // its connection bar in the dialog and the stale step-down are tools/kitcss.test.ts's. The title outside
+  // the gate, no bar in the sheet and the stale rule not stepping down were red there and here.
 
   // Reduced motion stills the sheet and the reconnecting mark: every transition and animation names a
   // motion token or is set to none under reduced motion (tools/style.ts, rule 4), and every motion
