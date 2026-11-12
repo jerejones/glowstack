@@ -1184,3 +1184,56 @@ func TestStoppingStopsTheTryOnsDrawn(t *testing.T) {
 		t.Errorf("%d try-ons still drawn after the stop", n)
 	}
 }
+
+// pacingTimers are a manual clock's timers that keep each AfterFunc of
+// at most a frame's time (the writer's wait for its next frame; a
+// socket's other waits are seconds) and tell paced of it.
+type pacingTimers struct {
+	*clock.Manual
+	mu    sync.Mutex
+	made  []clock.Timer
+	paced chan struct{}
+}
+
+func (p *pacingTimers) AfterFunc(d time.Duration, f func()) clock.Timer {
+	tm := p.Manual.AfterFunc(d, f)
+	if d <= time.Second/5 {
+		p.mu.Lock()
+		p.made = append(p.made, tm)
+		p.mu.Unlock()
+		select {
+		case p.paced <- struct{}{}:
+		default:
+		}
+	}
+	return tm
+}
+
+// A socket that ends while its writer waits for the next frame's time
+// stops that wait's timer: none is left armed for a socket that is gone.
+func TestAClosedSocketLeavesNoPacingTimer(t *testing.T) {
+	t.Parallel()
+	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+	r := newRig(t, rigOptions{manual: true, clock: clk})
+	timers := &pacingTimers{Manual: clk, paced: make(chan struct{}, 1)}
+	r.uiOf().timers = timers
+	r.push("everything", "#ff0000")
+	c := r.dial(r.session(SessionRequest{}).Session)
+	sess := c.first().Session
+	watchAll(c, 5) // a frame each 200 ms
+	r.frame()
+	c.until(5*time.Second, "a frame", func() bool { return len(c.frames) > 0 })
+	clk.Advance(100 * time.Millisecond)
+	r.frame() // due in 100 ms: the writer waits for it
+	<-timers.paced
+	gone := detachedFrom(r.uiOf(), sess)
+	c.ws.CloseNow()
+	<-gone
+	timers.mu.Lock()
+	defer timers.mu.Unlock()
+	for _, tm := range timers.made {
+		if tm.Stop() {
+			t.Error("the socket ended with its wait for the next frame still armed")
+		}
+	}
+}

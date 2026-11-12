@@ -489,9 +489,10 @@ func (c *conn) write(ctx context.Context) error {
 			w := make(chan struct{})
 			wake, timer = w, u.timers.AfterFunc(wait, func() { close(w) })
 		}
+		var done error
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			done = ctx.Err()
 		case <-ready:
 		case <-feedReady:
 		case <-wake:
@@ -499,8 +500,11 @@ func (c *conn) write(ctx context.Context) error {
 		case w := <-c.watch:
 			pending = &w // acted on at the top, after any state
 		}
-		if timer != nil {
+		if timer != nil { // on every way out, the socket's end included
 			timer.Stop()
+		}
+		if done != nil {
+			return done
 		}
 	}
 }
