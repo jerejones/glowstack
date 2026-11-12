@@ -247,14 +247,22 @@ describe('the try-on', { concurrency: 16 }, () => {
           if (reaches) await route.fetch().catch(() => {});
           await route.abort('connectionfailed');
         });
+        // Checking… lasts only until a ping is answered: what the screen said is recorded as it changes,
+        // so a look that comes after it has gone still sees it.
+        const unconfirmed = "We couldn't confirm Quiet blue went on.";
+        await page.evaluate((text) => {
+          window.__said = false;
+          const look = () => { const t = document.body.textContent; if (t.includes(text) && !t.includes('did not go on')) window.__said = true; };
+          new MutationObserver(look).observe(document.body, { subtree: true, childList: true, characterData: true });
+        }, unconfirmed);
         await page.getByRole('button', { name: 'Put on the house', exact: true }).click();
         if (reaches) {
           // It went on: the screen goes on to Tonight as if nothing had happened.
           await page.waitForURL((u) => u.pathname.endsWith('/v2/'), { timeout: 15_000 });
           assert.equal((await layers()).length, 1);
         } else {
-          await page.getByText("We couldn't confirm Quiet blue went on.", { exact: false }).waitFor();
           await page.getByText('Quiet blue did not go on.', { exact: false }).waitFor({ timeout: 15_000 });
+          assert.equal(await page.evaluate(() => window.__said), true, `"${unconfirmed}" was said before the truth`);
           assert.equal((await layers()).length, 0, 'nothing went on');
           drop = false;
           await button(page, 'Try again').click();
