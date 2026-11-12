@@ -2,16 +2,21 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The phone with the server stopped and started again (package WP3; the
-// build's decisions, section 11, item 5). A try-on left for Tonight stays
+// The phone with the server stopped and started again (R1; package WP3,
+// the build's decisions, section 11, item 5; slices F3b, F4b): the one
+// chain for "the server gone and back". A try-on left for Tonight stays
 // as the cool bar above the tabs and comes back whole. With the server
-// stopped the house grays, the bar says it is reconnecting and no control
-// that changes the lights can be used. After the restart, Undo reads
+// stopped the house freezes and is painted gray, the screen goes stale,
+// the bar says it is reconnecting and stays in view when the screen is
+// scrolled, no control that changes the lights can be used (Undo says
+// the gate's reason), and the tabs still move, to a screen loaded after
+// the first paint too. After the restart the house is in color again
+// without a reload, nothing that changes the lights is sent, Undo reads
 // "Nothing to undo" with the restart's line, and the try-on says it was
 // lost.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { VIEWPORTS, chrome, playwright, startGlowstack } from './harness.mjs';
+import { VIEWPORTS, chrome, playwright, socketSwitch, startGlowstack } from './harness.mjs';
 
 const pw = playwright();
 const skip = pw ? false : 'PLAYWRIGHT is not set';
@@ -25,6 +30,14 @@ after(async () => {
   await browser?.close();
 });
 
+const until = async (fn, what, ms = 15_000) => {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (await fn()) return;
+    await new Promise((ok) => setTimeout(ok, 200));
+  }
+  assert.fail(`timed out: ${what}`);
+};
 const live = (page, timeout = 20_000) =>
   page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true', null, { timeout });
 
@@ -48,12 +61,31 @@ async function reach(page, press, url, { needsLive = true } = {}) {
 }
 const tonight = (u) => u.pathname.endsWith('/v2/');
 
+/** colored counts the pixels of the house's picture that are not gray: lit light, as a person sees it. */
+async function colored(page) {
+  const png = (await page.locator('canvas[role="img"]').screenshot()).toString('base64');
+  return page.evaluate(async (src) => {
+    const img = new Image();
+    await new Promise((ok) => { img.onload = ok; img.src = 'data:image/png;base64,' + src; });
+    const c = new OffscreenCanvas(img.width, img.height);
+    const g = c.getContext('2d');
+    g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, img.width, img.height).data;
+    let n = 0;
+    for (let k = 0; k < d.length; k += 4) if (Math.max(d[k], d[k + 1], d[k + 2]) - Math.min(d[k], d[k + 1], d[k + 2]) > 40) n++;
+    return n;
+  }, png);
+}
+
 test('a try-on kept across screens; the server stopped and started again', { skip }, async () => {
   let gs = await startGlowstack();
   const first = gs;
   const ctx = await browser.newContext(VIEWPORTS[0]);
+  const link = await socketSwitch(ctx); // what the page sends on its socket
   try {
     const page = await ctx.newPage();
+    const sent = [];
+    page.on('request', (r) => { if (r.method() !== 'GET') sent.push(new URL(r.url()).pathname); });
     // Put one look on, so Undo has a step.
     await page.goto(gs.url + '/v2/try?look=hearth-glow&on=porch', { waitUntil: 'load' });
     await live(page);
@@ -74,12 +106,47 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     await page.goBack();
     await page.waitForURL((u) => u.pathname.endsWith('/v2/'));
     await undo.waitFor();
+    await page.waitForFunction(() => window.glowstack.house()?.state === 'drawn' && window.glowstack.house().stats().framesApplied > 0, null, { timeout: 30_000 });
+    const lit = await colored(page);
+    assert.ok(lit > 20, `the house is lit in color: ${lit} pixels`);
+    await page.evaluate(() => { window.__sameDocument = true; });
+
+    // The window widened to a desk's once, and back: the desktop's screens are fetched while the server answers.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.locator('[data-shell="desktop"]').first().waitFor();
+    await page.setViewportSize(VIEWPORTS[0].viewport);
+    await page.locator('[data-shell="phone"]').first().waitFor();
+    await undo.waitFor();
 
     // Stopped: the house grays, the bar says so, and Undo cannot be used.
     await gs.kill();
     await page.getByText('Reconnecting to Glowstack…', { exact: false }).first().waitFor({ timeout: 15_000 });
     await page.waitForSelector('[data-house][data-link="lost"]');
     assert.equal(await undo.isDisabled(), true, 'Undo is off while the server is gone');
+    // and says why: the gate's reason, linked to it
+    const why = await undo.getAttribute('aria-describedby');
+    assert.ok(why, 'the reason is linked to Undo');
+    assert.match(await page.locator(`[id="${why}"]`).innerText(), /Reconnecting to Glowstack…/);
+    // The house is frozen and painted gray, and says when it was as shown.
+    assert.equal(await colored(page), 0, 'nothing but gray while the server is gone');
+    assert.match(await page.locator('canvas[role="img"]').getAttribute('aria-label'), /As it looked at \d{1,2}:\d\d [ap]m\./);
+    const rendersLost = (await page.evaluate(() => window.glowstack.house().stats())).renders;
+    // The screen is stale; the tabs are never disabled.
+    assert.equal(await page.locator('[data-stale]').count(), 1, 'the screen takes the stale treatment');
+    assert.equal(await page.getByRole('link', { name: 'Looks', exact: true }).last().getAttribute('aria-disabled'), null, 'a tab is never disabled');
+    // The bar stays in view on a screen scrolled down (its ancestors leave sticky to work), in each
+    // shell: the desktop's chain of ancestors is its own (an overflow planted there was red only there).
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 500 });
+      await page.locator(`[data-shell="${width < 900 ? 'phone' : 'desktop'}"]`).first().waitFor();
+      await page.evaluate(() => window.scrollTo(0, 400));
+      assert.ok(await page.evaluate(() => scrollY > 0), `${width} px: the screen scrolled`);
+      const top = await page.getByRole('status').filter({ hasText: 'Reconnecting' }).first().boundingBox();
+      assert.ok(top.y >= 0 && top.y < 20, `${width} px: the bar is at the top of the window after scrolling (${top.y})`);
+      await page.evaluate(() => window.scrollTo(0, 0));
+    }
+    await page.setViewportSize(VIEWPORTS[0].viewport);
+    await page.locator('[data-shell="phone"]').first().waitFor();
     // Moving between screens still works, a screen loaded after the first paint included: it was
     // fetched while the server answered, so opening it now does not wait on one that cannot.
     await reach(page, () => page.getByRole('link', { name: 'Looks', exact: true }).last().click({ timeout: 2_000 }), /\/looks$/, { needsLive: false });
@@ -87,8 +154,14 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     await reach(page, () => page.getByRole('link', { name: 'Tonight' }).last().click({ timeout: 2_000 }), tonight, { needsLive: false });
 
     // Started again: the restart's lines.
+    const said = link.sent.length;
+    const posted = sent.length;
     gs = await startGlowstack(undefined, { data: first.data, addr: new URL(first.url).host });
     await live(page, 40_000);
+    // In color again, drawn again, without a reload, and nothing stale.
+    await page.waitForFunction((n) => window.glowstack.house().stats().renders > n && window.glowstack.house().stats().framesApplied > 0, rendersLost, { timeout: 30_000 });
+    await page.waitForFunction(() => !document.querySelector('[data-stale]'));
+    assert.equal(await page.evaluate(() => window.__sameDocument), true, 'no reload');
     const nothing = page.getByRole('button', { name: /^Nothing to undo/ });
     await nothing.waitFor({ timeout: 10_000 });
     assert.equal(await nothing.isDisabled(), true);
@@ -97,6 +170,10 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     await page.getByText('Hearth glow on Porch').waitFor();
     assert.equal(await page.getByRole('link', { name: /^Trying on/ }).count(), 0);
     await page.getByText('Your try-on of Signal amber was lost', { exact: false }).waitFor({ timeout: 10_000 });
+    await until(async () => (await colored(page)) > 20, 'the house is in color again');
+    // On the way back the page asked for its session, said what it watches and pinged; nothing that changes the lights.
+    assert.deepEqual(sent.slice(posted).filter((u) => !u.endsWith('/api/ui/v1/sessions')), [], 'nothing posted');
+    assert.deepEqual([...new Set(link.sent.slice(said).map((m) => m.type))].filter((t) => !['watch', 'ack', 'ping'].includes(t)), [], 'nothing on the socket either');
   } finally {
     await ctx.close();
     await gs.stop();
