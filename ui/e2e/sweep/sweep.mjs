@@ -131,7 +131,7 @@ async function settle(page) {
  * them, C3.1); one where they did not is tried again, up to T.checkRounds
  * rounds, and then makes the screen incomplete and keeps its style
  * estimate. Words seen in none of the pictures are tried again too, and
- * reported low only if they are still unseen in the last round. A text
+ * reported low unless a later round reads them consistently. A text
  * whose words moved between being measured and the last picture (the page
  * reflowed) is measured again where it is and pictured again. Nothing is held still: a backdrop that is moving is read as it
  * was at that moment. Each consistent text's color is checked against
@@ -177,7 +177,7 @@ export async function judgeContrast(page, texts) {
       await page.evaluate(hideTexts, true);
       let before = await shot();
       let pending = items;
-      const unseen = new Map(); // a text unseen and low in its latest round
+      const unseen = new Map(); // a text read unseen and low, and not read consistently since
       for (let round = 0; round < T.checkRounds && pending.length; round++) {
         await page.evaluate(hideTexts, false);
         const shown = await shot();
@@ -192,7 +192,7 @@ export async function judgeContrast(page, texts) {
         const left = [];
         pending.forEach((x, i) => {
           if (moved.has(x.id)) {
-            unseen.delete(x.t);
+            unseen.delete(x.t); // read where it no longer is: that reading is void
             left.push(x);
             return;
           }
@@ -209,10 +209,8 @@ export async function judgeContrast(page, texts) {
           // Words the window's edge cuts off may show in no picture: they
           // are off the window, and keep their style estimate.
           else if (r && r.unseen && x.rect.every((f) => f.cut)) seen.set(x.t, null);
-          else if (r && !r.consistent) {
-            unseen.delete(x.t);
-            left.push(x);
-          } else {
+          else if (r && !r.consistent) left.push(x); // no evidence either way: an earlier unseen reading stands
+          else {
             unseen.delete(x.t);
             seen.set(x.t, r);
           }
@@ -229,7 +227,7 @@ export async function judgeContrast(page, texts) {
         }
       }
       for (const x of pending) {
-        if (unseen.has(x.t)) seen.set(x.t, unseen.get(x.t)); // unseen to the last round: reported low
+        if (unseen.has(x.t)) seen.set(x.t, unseen.get(x.t)); // unseen, and never read consistently since: reported low
         else inconsistent.push({ el: x.t.el, text: x.t.text });
       }
     } finally {
