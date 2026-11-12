@@ -49,6 +49,11 @@ func (lv *levels) lock() {
 // app's locks held and waits for it: "dimmers" (the levels, which a
 // change of the house takes first) or "library" (the data folder's
 // config, which a reload and a library write take). nil stops it.
+//
+// fn runs on the waiting caller's goroutine, before it waits, and that
+// caller may already hold other locks (a change of the house holds the
+// dimmers' when it waits for the stack's). So fn must only take note:
+// never block, call back into the app, or panic.
 func (a *App) OnContended(fn func(lock string)) {
 	if fn == nil {
 		a.levels.contended.Store(nil)

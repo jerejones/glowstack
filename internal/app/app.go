@@ -114,6 +114,8 @@ type App struct {
 	// is passed: "staged" (everything is ready; nothing has changed),
 	// "renamed" (the saved file is in place), "published" (the new library
 	// is in use). A test stops Glowstack there by copying its data folder.
+	// It runs with the library's lock held: it must not call back into
+	// the app's library.
 	SaveStep atomic.Pointer[func(step string)]
 
 	opts   Options

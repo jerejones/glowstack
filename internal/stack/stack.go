@@ -210,7 +210,10 @@ func (s *Stack) lock() {
 // Stack is the layer stack. It's safe for concurrent use.
 type Stack struct {
 	// Contended, when set (tests), is told each time a caller finds the
-	// stack locked (a transaction, another writer) and waits for it.
+	// stack locked (a transaction, another writer) and waits for it. It
+	// runs on the caller's goroutine, which may hold other locks (the
+	// app's dimmers), so it must only take note: never block, use the
+	// stack, or panic.
 	Contended atomic.Pointer[func()]
 
 	mu       sync.Mutex

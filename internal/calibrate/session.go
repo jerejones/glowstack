@@ -155,7 +155,10 @@ func New(a *app.App) *Manager {
 	return m
 }
 
-// SetClock replaces the session's clock and its timers (tests).
+// SetClock replaces the session's clock and its timers (tests), for what
+// is timed from then on. A timer already armed (a flash's end) stays on
+// the clock it was armed on, and so does the ticker of a Run already
+// started: set it before the session's timed work starts.
 func (m *Manager) SetClock(c clock.Source) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

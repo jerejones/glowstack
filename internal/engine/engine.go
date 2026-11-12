@@ -65,7 +65,9 @@ type Engine struct {
 	Catalog func() *config.Config
 	// RebuildGeometry, when set (tests), builds a layer's geometry afresh
 	// at every change, as before an edit of a value kept it (E2c.1): a
-	// test holds the kept geometry to the one built again.
+	// test holds the kept geometry to the one built again. Set it before
+	// the engine first draws: it is read unlocked on the frame loop. A
+	// reload makes a new engine, without it.
 	RebuildGeometry bool
 }
 

@@ -631,7 +631,11 @@ func (u *ui) lockCommands() {
 }
 
 // hooks are a ui's test hooks: set only by tests, each on its own ui, so
-// tests that set them can run side by side.
+// tests that set them can run side by side. admitted, committing and
+// failAfterCommit run inside a command and may hold it there, as a slow
+// server would; the others only take note, and must not block or call
+// back into the ui (commandsContended runs before its caller waits for
+// the command lock, and detached as a socket ends).
 type hooks struct {
 	// arrivedAt is told each command's arrival as soon as it is read.
 	arrivedAt atomic.Pointer[func(ms int64)]
