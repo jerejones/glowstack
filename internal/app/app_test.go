@@ -106,6 +106,11 @@ func TestEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		if err := b.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	if ls := b.Stack.List(); len(ls) != 1 || ls[0].Target != "porch" || len(b.Restored) != 0 {
 		t.Errorf("restored %+v %v", ls, b.Restored)
 	}

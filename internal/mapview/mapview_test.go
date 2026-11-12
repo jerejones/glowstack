@@ -63,6 +63,14 @@ func newFixtureIn(t *testing.T, configDir string) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Close stops the savers and waits for a save in progress. Cleanups
+	// run last first, so this runs after the server's and before data's
+	// removal.
+	t.Cleanup(func() {
+		if err := a.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	m, err := New(a, Options{})
 	if err != nil {
 		t.Fatal(err)
