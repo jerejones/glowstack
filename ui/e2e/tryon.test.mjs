@@ -185,8 +185,18 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.getByRole('link', { name: 'Try on Signal amber' }).click();
       await page.getByText('Not on the house yet').waitFor();
       assert.equal(await page.getByRole('navigation').count(), 0, 'a task screen has the column to itself');
-      // the place, from the list of places
+      // the place, from the list of places: a strip first, then the list reopened on it opens the place
+      // that holds it, not Everything, and shows it chosen (PlacePicker); then the shed's ridge
       await reach(page, () => page.getByRole('button', { name: /^Everything/ }).first().click({ timeout: 2_000 }), /\/try\/place$/);
+      await live(page);
+      await page.getByRole('button', { name: /^Show the strips of Shed$/ }).click();
+      await sends(page, () => page.getByRole('button', { name: /^Shed eave south/ }).click({ timeout: 2_000 }), 'a strip was sent');
+      await reach(page, () => page.getByRole('button', { name: 'Close' }).first().click({ timeout: 2_000 }), /\/try$/);
+      await reach(page, () => page.getByRole('button', { name: /^Shed eave south/ }).first().click({ timeout: 2_000 }), /\/try\/place$/);
+      const chosenStrip = page.locator('[aria-pressed="true"]').filter({ hasText: 'Shed eave south' });
+      await chosenStrip.waitFor();
+      assert.notEqual(await page.locator('ul[aria-label^="The strips of"]').getAttribute('aria-label'), 'The strips of Everything', 'the nearest place opens, not Everything');
+      assert.ok(await chosenStrip.isVisible(), 'the chosen strip is on screen');
       await sends(page, () => page.getByRole('button', { name: /^Shed ridge/ }).click({ timeout: 2_000 }), 'the place was sent');
       await reach(page, () => page.getByRole('button', { name: 'Close' }).first().click({ timeout: 2_000 }), /\/try$/);
       // the time, refused once: the refusal is shown and the sentence is the server's; then taken
