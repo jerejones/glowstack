@@ -438,7 +438,7 @@ test('every kit control reports through its guard, and acts inside it', () => {
     </Reasoned>
   );
 }`);
-  // a component with no useGated is not a control's
+  // A part (PARTS) draws its control with no guard of its own; drawn, it sits inside one.
   ok('export function Rungs({ onChange }: { onChange?: (id: string) => void }) { return <Group onSelectionChange={(k) => onChange?.(String(k))} />; }');
   // The wiring gap's five plants: a control's callback around the guard.
   bad(sw('() => onChange?.(!on)'), /Switch: onChange reaches the caller without the guard/);
@@ -464,4 +464,54 @@ test('every kit control reports through its guard, and acts inside it', () => {
     </span>
   );
 }`, /Chip: <ToggleButton> acts outside the guard/);
+});
+
+test('the guard rule fails closed: a control in ui/src/kit it cannot read is a problem until it is given a guard or listed', () => {
+  const kit = (src: string) => guardProblems('src/kit/X.tsx', src);
+  const one = (src: string, why: RegExp) => {
+    const p = kit(src);
+    assert.equal(p.length, 1, `${src}\n${p.join('\n') || 'passed'}`);
+    assert.match(p[0] ?? '', why);
+  };
+  const aria = "import { Button as Press, Dialog } from 'react-aria-components';\n";
+  // a control in a component with no guard: by handler, natively, or React Aria's under another name
+  one('export function Rows({ onChange }: { onChange?: (id: string) => void }) { return <Group onSelectionChange={(k) => onChange?.(String(k))} />; }', /Rows: <Group> is a control with no guard/);
+  one('export function Plain() { return <button type="button">Go</button>; }', /Plain: <button> is a control with no guard/);
+  one(aria + 'export function Plain() { return <Press>Go</Press>; }', /Plain: <Press> is a control with no guard/);
+  assert.deepEqual(kit(aria + 'export function Words() { return <Dialog><p>Only words</p></Dialog>; }'), [], 'a passive React Aria part is no control');
+  // outside ui/src/kit, a component with no guard is not read
+  assert.deepEqual(guardProblems('src/app/X.tsx', 'export function Plain() { return <button>Go</button>; }'), []);
+  // a const component is not read, so it may not take a guard
+  one('export const Quick = ({ onPress, ...gate }: P) => { const { guard } = useGated(gate); return null; };', /Quick: a control that calls useGated is a function declaration/);
+  // a callback renamed, props not destructured
+  one(`export function Chip({ chosen, onChange: change, ...gate }: ChipProps) {
+  const { report, guard } = useGated(gate);
+  return <Guarded guard={guard}><ToggleButton isSelected={chosen} onChange={change} /></Guarded>;
+}`, /Chip: onChange is renamed to change/);
+  one(`export function Chip(props: ChipProps) {
+  const { report, guard } = useGated(props);
+  return <Guarded guard={guard}><ToggleButton onChange={report(props.onChange)} /></Guarded>;
+}`, /Chip: a control's props are destructured/);
+  // the guard handed to another component, or spread
+  const handed = kit(`export function Switch({ on, onChange, ...gate }: SwitchProps) {
+  const { report, guard } = useGated(gate);
+  return <Holder guard={guard}><Guarded guard={guard}><AriaSwitch onPress={() => report(onChange)(!on)} /></Guarded></Holder>;
+}`);
+  assert.equal(handed.length, 1, handed.join('\n'));
+  assert.match(handed[0] ?? '', /Switch: the guard is handed to <Holder>/);
+  one(`export function Switch({ on, onChange, ...gate }: SwitchProps) {
+  const { report, guard } = useGated(gate);
+  return <Reasoned reason={null} guard={guard}><span {...guard}><AriaSwitch onPress={() => report(onChange)(!on)} /></span></Reasoned>;
+}`, /Switch: the guard is spread onto an element/);
+  // what is left of the guard after taking a handler out, on a Reasoned, is placed
+  assert.deepEqual(kit(`export function Editor({ onApply, ...gate }: EditorProps) {
+  const { report, guard } = useGated(gate);
+  const { onClickCapture: _c, ...submitGuard } = guard;
+  return <Reasoned reason={null} guard={submitGuard as GuardProps}><form onSubmit={() => report(onApply)(1)} /></Reasoned>;
+}`), []);
+  // a part drawn where no guard holds it
+  one('export function Page() { return <Rungs onChange={() => {}} />; }', /Page: <Rungs> is drawn with no guard/);
+  // the lists stay true
+  one('export function Rungs() { return <p>No control</p>; }', /Rungs is listed in UNGUARDED or PARTS but draws no control of its own/);
+  one('export function Sheet({ onPress, ...gate }: P) { const { report, guard } = useGated(gate); return <Guarded guard={guard}><Press onPress={report(onPress)} /></Guarded>; }', /Sheet is listed in UNGUARDED or PARTS but calls useGated/);
 });

@@ -532,58 +532,158 @@ function callsAround(code: string, from: number, index: number): { name: string;
 }
 
 /**
+ * Kit components with a control in them that take no guard (useGated),
+ * and why each changes no light whatever its state (kitControlProblems).
+ * Anything else that draws a control in ui/src/kit is a problem until it
+ * is listed here or takes a guard.
+ */
+export const UNGUARDED: Record<string, string> = {
+  ChipRow: "its row's onScroll only measures where the fades go; its arrows only scroll the row",
+  ConfirmDialog: 'Escape and a press outside only close it; its answers are Buttons, each with its own guard',
+  Sheet: "the sheet's dialog: its cancel and close events (Escape, a phone's Back) only close it",
+  Waiting: "/kit's demo of a form: its submit counts what reached the page, behind its Button's own guard",
+};
+
+/**
+ * Kit components that draw a control with no guard of their own, because
+ * whoever draws them puts them inside a guard, and why. Each is drawn
+ * only inside a Reasoned or Guarded that carries a guard, in a component
+ * that calls useGated (kitControlProblems).
+ */
+export const PARTS: Record<string, string> = {
+  Rungs: "the Ladder's rungs: the Ladder draws them inside its Guarded",
+};
+
+/** Components of react-aria-components that draw no control of their own: containers, overlays and words. */
+export const ARIA_PASSIVE = new Set(['Dialog', 'DialogTrigger', 'Heading', 'Modal', 'ModalOverlay', 'Popover', 'OverlayArrow', 'Tooltip', 'TooltipTrigger', 'MenuTrigger', 'Menu', 'Group', 'Label', 'Text', 'ToggleButtonGroup', 'RouterProvider', 'I18nProvider']);
+
+/** The native elements that are controls whatever their attributes. */
+const NATIVE_CONTROLS = new Set(['button', 'input', 'select', 'textarea']);
+
+/** A top-level declaration: a function, or a const, let or class, by name, from where it starts to where the next one does. */
+function topLevel(code: string): { name: string; kind: string; start: number; head: number; end: number }[] {
+  const starts = [...code.matchAll(/^(?:export\s+)?(?:default\s+)?(?:async\s+)?(function|const|let|class)\s+(\w+)/gm)];
+  return starts.map((m, k) => ({ name: m[2] ?? '', kind: m[1] ?? '', start: m.index ?? 0, head: (m.index ?? 0) + m[0].length, end: starts[k + 1]?.index ?? code.length }));
+}
+
+/** kitComponents names every top-level function, const and class in source: drawn elsewhere, each is checked where it is defined. */
+export function kitComponents(source: string): Set<string> {
+  return new Set(topLevel(source).map((d) => d.name));
+}
+
+/** gatedComponents names the components in source that call useGated: each holds its own guard, wherever it is drawn. */
+export function gatedComponents(source: string): Set<string> {
+  return new Set(topLevel(source).filter((d) => d.kind === 'function' && /\buseGated\(/.test(source.slice(d.head, d.end))).map((d) => d.name));
+}
+
+/**
  * guardProblems: every kit control reports through its guard (F6, the
- * "wiring gap" no walk could see). In each component that calls
- * useGated:
- *  - each callback it takes (a prop named on…) is only tested for being
- *    there, or reaches the caller through report(…) (or a take()'s report,
- *    or useRangeInput given the report), or is called inside a function
- *    that report(…) wraps; a callback that may run while the control is
- *    inert is in STAYS_LIVE, with its reason;
- *  - each guard useGated gives is placed (guard={…} on Reasoned or
- *    Guarded), and every element that acts (one with an on… handler, or a
- *    native range) sits inside a guarded Reasoned or Guarded.
+ * "wiring gap" no walk could see), and nothing in ui/src/kit draws a
+ * control any other way. It fails closed: a control it does not
+ * recognize is a problem until it is given a guard or listed.
+ *
+ * A control is a JSX element that is a native button, input, select or
+ * textarea, a component of react-aria-components that draws one (any but
+ * ARIA_PASSIVE, under whatever name it is imported), or any element with
+ * an on… handler or type="range". Each must be one of:
+ *  - one of the kit's own gated components (gated: those that call
+ *    useGated, in any kit file), which hold their own guard;
+ *  - in a component with no guard, one of the kit's own components (own:
+ *    every top-level name in a kit file), checked where it is defined;
+ *  - inside a Reasoned or Guarded that carries guard={…}, in a component
+ *    that calls useGated;
+ *  - in a component listed in UNGUARDED, with why it changes no light;
+ *  - in a part listed in PARTS, which is itself drawn only inside a
+ *    placed guard in a component that calls useGated.
+ * A listed component that takes a guard, or draws no control, is a
+ * problem too, so the lists stay true.
+ * In each component that calls useGated:
+ *  - its props are destructured, and each callback (on…) is taken by its
+ *    own name, never renamed;
+ *  - each callback is only tested for being there, or reaches the caller
+ *    through report(…) (or a take()'s report, or useRangeInput given the
+ *    report), or is called inside a function that report(…) wraps; a
+ *    callback that may run while the control is inert is in STAYS_LIVE,
+ *    with its reason;
+ *  - each guard useGated gives is placed on a Reasoned or Guarded
+ *    (guard={…}: the guard, or what is left of it after taking a handler
+ *    out by destructuring), and nowhere else.
  * React Aria's own refusal and the guard's capture handlers then hold
  * every way an event reaches the control; gestures.test.ts holds the
- * guard's rule, and the kit's disabled walk presses one control of each
- * kind as the wiring's backstop.
+ * guard's rule.
  */
-export function guardProblems(file: string, source: string): string[] {
+export function guardProblems(file: string, source: string, gated: ReadonlySet<string> = gatedComponents(source), own: ReadonlySet<string> = kitComponents(source)): string[] {
   const problems: string[] = [];
   const code = source.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' ')).replace(/(^|[^:])\/\/.*$/gm, (m, a: string) => a + m.slice(a.length).replace(/[^\n]/g, ' '));
   const lineOf = (index: number) => code.slice(0, index).split('\n').length;
   const at = (index: number, text: string) => problems.push(`${file}:${lineOf(index)}: ${text}`);
-  const starts = [...code.matchAll(/^(?:export\s+)?function\s+(\w+)\s*(?:<[^(]*>)?\s*\(/gm)];
-  starts.forEach((m, k) => {
-    const name = m[1] ?? '';
-    const open = (m.index ?? 0) + m[0].length - 1;
-    const paramsEnd = closeOf(code, open);
-    const end = starts[k + 1]?.index ?? code.length;
+  const kit = /(^|\/)src\/kit\//.test(file) && file.endsWith('.tsx');
+  // what each name imported from react-aria-components is there (Button as AriaButton: AriaButton is Button)
+  const aria = new Map<string, string>();
+  for (const imp of code.matchAll(/^import\s+(?!type\b)\{([^}]*)\}\s+from\s+'react-aria-components'/gm)) {
+    for (const part of (imp[1] ?? '').split(',')) {
+      const m = /^\s*(?:type\s+)?(\w+)(?:\s+as\s+(\w+))?\s*$/.exec(part);
+      if (m && !/^\s*type\s/.test(part)) aria.set(m[2] ?? m[1] ?? '', m[1] ?? '');
+    }
+  }
+  /** isControl says whether an element (its tag and its attributes' text) draws a control. */
+  const isControl = (tag: string, attrs: string) =>
+    /\bon[A-Z]\w*\s*[=:]|type="range"/.test(attrs) || NATIVE_CONTROLS.has(tag) || (aria.has(tag) && !ARIA_PASSIVE.has(aria.get(tag) ?? ''));
+  const listedUsed = new Set<string>();
+  for (const d of topLevel(code)) {
+    const name = d.name;
+    const isFn = d.kind === 'function';
+    const open = isFn ? code.indexOf('(', d.head) : d.head;
+    const paramsEnd = isFn ? closeOf(code, open) : d.head;
+    const end = d.end;
     const body = code.slice(paramsEnd, end);
-    if (!/\buseGated\(/.test(body)) return;
-    // the callbacks it takes: on… names in its destructured props
-    const params = code.slice(open + 1, paramsEnd - 1);
-    const destructured = /^\s*\{([\s\S]*?)\}\s*:/.exec(params)?.[1] ?? '';
-    const callbacks = [...destructured.matchAll(/(?:^|,)\s*(on[A-Z]\w*)\b/g)].map((x) => x[1] ?? '');
-    for (const cb of callbacks) {
-      if (STAYS_LIVE[`${name}.${cb}`]) continue;
-      for (const use of code.slice(paramsEnd, end).matchAll(new RegExp(`(?<![\\w$.])${cb}(?![\\w$])`, 'g'))) {
-        const i = paramsEnd + (use.index ?? 0);
-        const after = code.slice(i + cb.length, i + cb.length + 6);
-        if (/^\s*(?:=(?![=>])|:)/.test(after)) continue; // a JSX attribute's or an object's key, not the callback
-        if (/^\s*(?:&&|\?(?!\.)|!==|===)/.test(after)) continue; // only tested for being there
-        if (/(?:typeof|\bif\s*\()\s*$/.test(code.slice(Math.max(paramsEnd, i - 12), i)) && !/^\s*\??\.?\(/.test(after)) continue;
-        const reported = callsAround(code, paramsEnd, i).some((c) =>
-          c.name === 'report' || c.name === 'take()' || c.name === 'r' || (c.name === 'useRangeInput' && /\breport\b/.test(c.args)));
-        if (!reported) at(i, `${name}: ${cb} reaches the caller without the guard: pass it through report(${cb}) (useGated), so an inert control reports nothing`);
+    const usesGate = /\buseGated\(/.test(body);
+    if (usesGate && !isFn) {
+      at(d.start, `${name}: a control that calls useGated is a function declaration, so this rule can read it`);
+      continue;
+    }
+    if (usesGate) {
+      // the callbacks it takes: on… names in its destructured props, each by its own name
+      const params = code.slice(open + 1, paramsEnd - 1);
+      const dm = /^\s*\{([\s\S]*?)\}\s*:/.exec(params);
+      if (!dm) at(open, `${name}: a control's props are destructured ({ onChange, … }: Props), so this rule can follow each callback`);
+      const destructured = dm?.[1] ?? '';
+      for (const r of destructured.matchAll(/(?:^|,)\s*(on[A-Z]\w*)\s*:\s*(\w+)/g)) at(open, `${name}: ${r[1]} is renamed to ${r[2]}: take a callback by its own name, so this rule can follow it`);
+      const callbacks = [...destructured.matchAll(/(?:^|,)\s*(on[A-Z]\w*)\b/g)].map((x) => x[1] ?? '');
+      for (const cb of callbacks) {
+        if (STAYS_LIVE[`${name}.${cb}`]) continue;
+        for (const use of code.slice(paramsEnd, end).matchAll(new RegExp(`(?<![\\w$.])${cb}(?![\\w$])`, 'g'))) {
+          const i = paramsEnd + (use.index ?? 0);
+          const after = code.slice(i + cb.length, i + cb.length + 6);
+          if (/^\s*(?:=(?![=>])|:)/.test(after)) continue; // a JSX attribute's or an object's key, not the callback
+          if (/^\s*(?:&&|\?(?!\.)|!==|===)/.test(after)) continue; // only tested for being there
+          if (/(?:typeof|\bif\s*\()\s*$/.test(code.slice(Math.max(paramsEnd, i - 12), i)) && !/^\s*\??\.?\(/.test(after)) continue;
+          const reported = callsAround(code, paramsEnd, i).some((c) =>
+            c.name === 'report' || c.name === 'take()' || c.name === 'r' || (c.name === 'useRangeInput' && /\breport\b/.test(c.args)));
+          if (!reported) at(i, `${name}: ${cb} reaches the caller without the guard: pass it through report(${cb}) (useGated), so an inert control reports nothing`);
+        }
       }
+      // each guard placed on a Reasoned or Guarded, and nowhere else
+      const gates = [...body.matchAll(/(?:const|let)\s+(?:\{[^}]*\bguard\b[^}]*\}|(\w+))\s*=\s*useGated\(/g)];
+      const refs = gates.map((g) => (g[1] ? `${g[1]}.guard` : 'guard'));
+      // what is left of a guard after a handler is taken out of it: const { onClickCapture: _c, ...rest } = guard;
+      for (const r of [...refs]) for (const x of body.matchAll(new RegExp(`\\.\\.\\.(\\w+)\\s*\\}\\s*=\\s*${r.replace('.', '\\.')}\\s*;`, 'g'))) refs.push(x[1] ?? '');
+      const esc = (r: string) => r.replace('.', '\\.');
+      const placedOn = (r: string) => [...body.matchAll(new RegExp(`\\bguard=\\{\\s*${esc(r)}\\b`, 'g'))].map((u) => {
+        const tagStart = body.lastIndexOf('<', u.index ?? 0);
+        return /^<(\w+)/.exec(body.slice(tagStart))?.[1] ?? '';
+      });
+      gates.forEach((g, k) => {
+        const r = refs[k] ?? 'guard';
+        const derived = refs.slice(gates.length);
+        const places = [r, ...derived].flatMap(placedOn);
+        if (!places.some((t) => t === 'Reasoned' || t === 'Guarded')) at(paramsEnd + (g.index ?? 0), `${name}: the guard useGated gives is not placed: put it on the Reasoned or Guarded around the control (guard={${r}})`);
+        for (const t of places) if (t !== 'Reasoned' && t !== 'Guarded') at(paramsEnd + (g.index ?? 0), `${name}: the guard is handed to <${t}>: place it on a Reasoned or Guarded only, so this rule can see what it holds`);
+      });
+      for (const u of body.matchAll(/\{\.\.\.(\w+(?:\.guard)?)\}/g)) if (refs.includes(u[1] ?? '')) at(paramsEnd + (u.index ?? 0), `${name}: the guard is spread onto an element: place it on a Reasoned or Guarded (guard={…})`);
     }
-    // each guard placed; every element that acts inside a guarded element
-    const gated = [...body.matchAll(/(?:const|let)\s+(?:\{[^}]*\bguard\b[^}]*\}|(\w+))\s*=\s*useGated\(/g)];
-    for (const g of gated) {
-      const ref = g[1] ? `${g[1]}\\.guard` : 'guard';
-      if (!new RegExp(`\\bguard=\\{\\s*${ref}\\b|\\{\\.\\.\\.${ref}\\}|=\\s*${ref}\\s*;`).test(body)) at(paramsEnd + (g.index ?? 0), `${name}: the guard useGated gives is not placed: put it on the Reasoned or Guarded around the control (guard={${g[1] ? g[1] + '.guard' : 'guard'}})`);
-    }
+    if (!usesGate && !kit) continue;
+    // every control: one of the kit's own gated components, inside a placed guard, or in a listed component
     const spans: [number, number][] = [];
     for (const t of body.matchAll(/<(Reasoned|Guarded)\b/g)) {
       const s0 = t.index ?? 0;
@@ -601,23 +701,46 @@ export function guardProblems(file: string, source: string): string[] {
       }
       spans.push([s0, close]);
     }
+    const inside = (i: number) => spans.some(([a, b]) => i > a && i < b);
     for (const t of body.matchAll(/<([A-Za-z][\w.]*)\b/g)) {
       const s0 = t.index ?? 0;
-      if (t[1] === 'Reasoned' || t[1] === 'Guarded') continue;
+      const tag = t[1] ?? '';
+      if (tag === 'Reasoned' || tag === 'Guarded') continue;
       const attrs = body.slice(s0, tagEnd(body, s0));
-      if (!/\bon[A-Z]\w*\s*[=:]|type="range"/.test(attrs)) continue;
-      const inside = (i: number) => spans.some(([a, b]) => i > a && i < b);
+      if (!isControl(tag, attrs)) continue;
+      if (!aria.has(tag) && gated.has(tag)) continue; // the kit's own gated control: its guard is inside it
+      const part = !aria.has(tag) && !NATIVE_CONTROLS.has(tag) && PARTS[tag] !== undefined;
+      if (!part && !usesGate && !aria.has(tag) && !NATIVE_CONTROLS.has(tag) && own.has(tag)) continue; // the kit's own component: checked where it is defined
+      if (!usesGate) {
+        if (part) {
+          at(paramsEnd + s0, `${name}: <${tag}> is drawn with no guard: it has none of its own (PARTS), so draw it inside a Reasoned or Guarded with guard={…} in a component that calls useGated`);
+          continue;
+        }
+        if (UNGUARDED[name] || PARTS[name]) {
+          listedUsed.add(name);
+          continue;
+        }
+        at(paramsEnd + s0, `${name}: <${tag}> is a control with no guard: give ${name} useGated and put the control inside its guard, or list ${name} in UNGUARDED (tools/style.ts) with why it changes no light`);
+        continue;
+      }
       // built in a const of the component's (const strip = (…) => <…>) that is drawn inside a guarded element
-      const holder = [...body.slice(0, s0).matchAll(/\bconst\s+(\w+)\s*=\s*/g)].reverse().find((d) => {
-        const from = (d.index ?? 0) + d[0].length;
+      const holder = [...body.slice(0, s0).matchAll(/\bconst\s+(\w+)\s*=\s*/g)].reverse().find((h) => {
+        const from = (h.index ?? 0) + h[0].length;
         let i = from;
         while (i < body.length && body[i] !== ';') i = /[({[]/.test(body[i] as string) ? closeOf(body, i) : i + 1;
         return s0 < i;
       });
       const drawnInside = holder?.[1] !== undefined && [...body.matchAll(new RegExp(`\\b${holder[1]}\\b`, 'g'))].some((u) => (u.index ?? 0) !== holder.index && inside(u.index ?? 0));
-      if (!inside(s0) && !drawnInside) at(paramsEnd + s0, `${name}: <${t[1]}> acts outside the guard: put it inside the Reasoned or Guarded that carries guard={…}`);
+      if (!inside(s0) && !drawnInside) at(paramsEnd + s0, `${name}: <${tag}> acts outside the guard: put it inside the Reasoned or Guarded that carries guard={…}`);
     }
-  });
+  }
+  // the lists stay true: a listed component defined here draws a control of its own and takes no guard
+  for (const listed of [...Object.keys(UNGUARDED), ...Object.keys(PARTS)]) {
+    const d = topLevel(code).find((x) => x.name === listed);
+    if (!kit || !d) continue;
+    if (gatedComponents(source).has(listed)) at(d.start, `${listed} is listed in UNGUARDED or PARTS but calls useGated: take it off the list`);
+    else if (!listedUsed.has(listed)) at(d.start, `${listed} is listed in UNGUARDED or PARTS but draws no control of its own: take it off the list`);
+  }
   return problems;
 }
 
@@ -651,7 +774,11 @@ function main(ui: string): number {
     if (f.endsWith('.css')) continue;
     for (const m of text.matchAll(/(['"`])(--[\w-]+)\1/g)) if (m[2]) fromTS.add(m[2]);
   }
-  for (const [f, text] of texts) problems.push(...(f.endsWith('.css') ? [...cssProblems(f, text, tokens, fromTS), ...motionProblems(f, text)] : [...tsProblems(f, text), ...guardProblems(f, text)]));
+  // the kit's own gated controls, in every kit file: each holds its own guard wherever it is drawn
+  const kitFiles = [...texts].filter(([f]) => f.startsWith('src/kit/') && f.endsWith('.tsx'));
+  const gated = new Set(kitFiles.flatMap(([, t]) => [...gatedComponents(t)]));
+  const own = new Set(kitFiles.flatMap(([, t]) => [...kitComponents(t)]));
+  for (const [f, text] of texts) problems.push(...(f.endsWith('.css') ? [...cssProblems(f, text, tokens, fromTS), ...motionProblems(f, text)] : [...tsProblems(f, text), ...guardProblems(f, text, gated, own)]));
   let manifest: string | null = null;
   try {
     manifest = readFileSync(join(ui, 'public/manifest.webmanifest'), 'utf8');
