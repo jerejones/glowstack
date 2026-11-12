@@ -32,7 +32,7 @@ test('a frame message', () => {
 });
 
 /** A stand-in for the server: sessions it knows, sockets it opened, timers. */
-function rig(opts: { boot?: string; known?: string[]; hang?: () => boolean } = {}) {
+function rig(opts: { boot?: string; known?: string[]; hang?: () => boolean; pageClocks?: boolean } = {}) {
   const boot = opts.boot ?? 'B1';
   const known = new Set(opts.known ?? []);
   const posts: Record<string, unknown>[] = [];
@@ -51,8 +51,8 @@ function rig(opts: { boot?: string; known?: string[]; hang?: () => boolean } = {
     device: 'phone',
     name: '',
     storage: { getItem: (k) => stored.get(k) ?? null, setItem: (k, v) => void stored.set(k, v) },
-    mono: () => t,
-    wall: () => t + wallOffset,
+    // pageClocks: none given, so the socket reads the page's own (performance.now, Date.now), which the test sets
+    ...(opts.pageClocks ? {} : { mono: () => t, wall: () => t + wallOffset }),
     fetch: async (url, init) => {
       assert.equal(url, 'https://h/p/api/ui/v1/sessions');
       const body = JSON.parse(init.body) as { resume?: string };
@@ -116,6 +116,7 @@ function rig(opts: { boot?: string; known?: string[]; hang?: () => boolean } = {
   return {
     store, conn, posts, sockets, timers, stored, settle, retry, watchdog, limit, run, answer, up,
     now: () => t,
+    wallNow: () => t + wallOffset,
     tick: (ms: number) => { t += ms; },
     jump: (ms: number) => { wallOffset += ms; },
   };
@@ -258,10 +259,12 @@ test('the link dies on a running page: the gate shuts within 3.25 s, Lost 1.5 s 
   r.up(s);
   r.run(2000, () => (r.answer(s), false));
   // Dead from now: nothing more is answered.
+  // The contract's figures (docs/architecture.md, "The socket"), not the constants: a constant changed
+  // would move the test with it.
   const shut = r.run(10_000, () => r.store.getSnapshot().status.kind !== 'open');
-  assert.ok(shut <= GATE_MS + WATCHDOG_MS, `live for ${shut} ms after the link died`);
+  assert.ok(shut <= 3250, `live for ${shut} ms after the link died`);
   const lost = r.run(10_000, () => r.store.getSnapshot().status.kind === 'lost');
-  assert.ok(lost <= CHECKING_MS + WATCHDOG_MS, `Lost ${lost} ms after Checking began`);
+  assert.ok(lost <= 1500, `Lost ${lost} ms after Checking began`);
 });
 
 test('a resume onto a dead link, with pongs to older pings buffered: the gate never opens', async () => {
@@ -429,6 +432,34 @@ test('the wall clock set forward: an uncertainty; stamp null until a new ping is
   const sent = s.pings.at(-1)!;
   r.tick(100);
   assert.deepEqual(r.conn.stamp(), { n: sent.n, at: 1_000_000 + sent.at + 40, ago: 140 }, 'ago runs from the ping, on the monotonic clock');
+});
+
+test('with no clocks given, durations are performance.now\'s and the time of day Date.now\'s: the wall set back a minute, a dead link still shuts within 3.25 s; set forward, an uncertainty', async () => {
+  const [perfNow, dateNow] = [performance.now, Date.now];
+  try {
+    for (const way of ['back', 'forward']) {
+      const r = rig({ pageClocks: true });
+      performance.now = () => r.now();
+      Date.now = () => r.wallNow();
+      await r.settle();
+      const s = r.sockets[0]!;
+      r.up(s);
+      r.tick(100);
+      if (way === 'back') {
+        r.jump(-60_000);
+        const shut = r.run(10_000, () => r.store.getSnapshot().status.kind !== 'open');
+        assert.ok(shut <= GATE_MS + WATCHDOG_MS, `live for ${shut} ms`);
+      } else {
+        r.jump(2800);
+        assert.equal(r.conn.stamp(), null, 'a forward jump of the wall is an uncertainty');
+        r.tick(40);
+        r.answer(s);
+        assert.ok(r.conn.stamp(), 'and an answer opens it');
+      }
+    }
+  } finally {
+    [performance.now, Date.now] = [perfNow, dateNow];
+  }
 });
 
 test('stamp: the newest counted pong and the ping\'s age; null from GATE_MS on', async () => {
