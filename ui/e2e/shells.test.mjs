@@ -379,8 +379,11 @@ describe('the shells', { concurrency: 16 }, () => {
       page.on('request', (r) => { if (r.method() !== 'GET') posts.push(r.url()); });
       link.up();
       await page.evaluate(() => dispatchEvent(new Event('online'))); // try now rather than at the end of the wait
-      await page.waitForFunction(() => document.querySelector('[role=status]')?.textContent === '');
-      assert.equal(await page.locator('[data-stale]').count(), 0, 'back to live');
+      // back: the bar says nothing, the gate is open and nothing is stale, in one look at the page. Asked one
+      // at a time they are about different moments: on a machine busy enough for a pong to take 4.5 s the link
+      // is lost again between them, which is the gate at work. A screen left stale never passes.
+      await page.waitForFunction(() => document.querySelector('[role=status]')?.textContent === ''
+        && document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true' && !document.querySelector('[data-stale]'));
       // On the way back the page asks for its session, says what it
       // watches and pings to see the link is live; nothing that changes the
       // lights.
