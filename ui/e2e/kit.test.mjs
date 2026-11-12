@@ -141,48 +141,9 @@ describe('the controls kit', { concurrency: 7 }, () => {
   // and tools/kitcss.test.ts that every opaque edge, outline and track names one of them. A quiet
   // button's edge in a surface color, and a slider's track in one, were red there and here.
 
-  test('the first control that changes the lights: disabled with the gate\'s reason while lost, and nothing sent when it is back', { skip }, async () => {
-    const { ctx, page } = await open(PHONE);
-    try {
-      await page.waitForLoadState('networkidle');
-      const sent = [];
-      page.on('request', (r) => {
-        if (r.method() !== 'GET') sent.push(r.url());
-      });
-      const warm = page.getByRole('button', { name: 'Put on the house' }).first();
-      await warm.evaluate((e) => { e.dataset.first = ''; });
-      // live while connected: read with the gate, in one look (on a busy machine the link can be
-      // coming up, or blink, as the test starts)
-      const live = await page.waitForFunction(() => {
-        if (document.querySelector('[data-gate]')?.getAttribute('data-live') !== 'true') return null;
-        const b = document.querySelector('[data-first]');
-        return { disabled: b.disabled || b.getAttribute('aria-disabled') === 'true' };
-      });
-      assert.deepEqual(await live.jsonValue(), { disabled: false }, 'live while connected');
-      assert.equal(await page.getByRole('status').filter({ hasText: 'Reconnecting' }).count(), 0, '/kit has no reconnecting bar');
-
-      await lose(page);
-      assert.equal(await warm.isDisabled(), true, 'disabled while lost');
-      const why = await warm.getAttribute('aria-describedby');
-      assert.ok(why, 'the reason is linked to the button');
-      assert.match(await page.locator(`[id="${why}"]`).innerText(), /Reconnecting to Glowstack…/);
-      await warm.click({ force: true }).catch(() => {});
-      await warm.press('Enter').catch(() => {});
-
-      const link = links.get(page);
-      const said = link.sent.length;
-      await back(page);
-      await page.clock.runFor(300);
-      assert.equal(await warm.isEnabled(), true, 'live again');
-      assert.equal(await warm.getAttribute('aria-describedby'), null, 'no reason left under it');
-      await page.getByText('The warm buttons on this page change nothing').waitFor();
-      // On the way back the page asks for its session and says what it watches (shells.test.mjs); nothing else.
-      assert.deepEqual(sent.filter((u) => !u.endsWith('/api/ui/v1/sessions')), [], 'nothing was sent');
-      assert.deepEqual([...new Set(link.sent.slice(said).map((m) => m.type))].filter((t) => !['watch', 'ack', 'ping'].includes(t)), [], 'nothing on the socket either');
-    } finally {
-      await ctx.close();
-    }
-  });
+  // A control that changes the lights, disabled with the gate's reason linked to it while the link is lost,
+  // and nothing sent when it is back: restart.test.mjs (R1, Undo with the server gone). useGated ignoring
+  // the lost link, and a button's reason not linked, were red there and here.
 
   // Three buttons on one line take unequal widths from their words, none touching its edge:
   // tools/kitcss.test.ts (grown from their words, 12 px inside their ends). Equal shares were red

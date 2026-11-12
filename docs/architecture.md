@@ -2400,7 +2400,7 @@ Numbered by slice, so slices built side by side never collide.
   pinned over the cards: on a short screen they sit above the tabs (the
   screen fills the column), on a long one after the last card, which ends
   at least 16 px above them at every count (standing difference 2;
-  `ui/e2e/tonight.test.mjs` measures it). With no favorites the row is
+  `ui/tools/kitcss.test.ts` holds it: the favorites' own top padding). With no favorites the row is
   "Looks" and the first six (plan 3.7; "Choose favorites" comes with
   managing looks, P9a).
 - **P1.4. A card's brightness is a still picture until P4a** makes it the

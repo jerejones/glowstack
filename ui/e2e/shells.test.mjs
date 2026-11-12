@@ -111,29 +111,9 @@ describe('the shells', { concurrency: 16 }, () => {
   // ?shell= for the session (read, kept across moves and a reload, forgotten by auto) is
   // shell.test.ts's (readOverride, keepOverride): each planted defect was red there.
 
-  test('the tabs move without a reload, under a prefix, and put focus on the new screen', { skip }, async () => {
-    const { ctx, page, seen } = await open(PHONE, '', { base: gs.px.url + '/prefix' });
-    try {
-      await page.locator('main h1').waitFor();
-      await page.evaluate(() => (window.__stayed = true));
-      await page.getByRole('link', { name: 'Looks', exact: true }).click();
-      await page.waitForURL(gs.px.url + '/prefix/v2/looks');
-      assert.equal(await page.evaluate(() => window.__stayed), true, 'no reload');
-      assert.equal(await page.title(), 'Looks · Glowstack');
-      assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Looks', 'focus is on the new heading');
-      assert.equal(await page.getByRole('link', { name: 'Looks', exact: true }).getAttribute('aria-current'), 'page');
-      await page.goBack();
-      await page.waitForURL(gs.px.url + '/prefix/v2/');
-      assert.equal(await page.title(), 'Tonight · Glowstack');
-      assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Tonight');
-      await page.goForward();
-      await page.waitForURL(gs.px.url + '/prefix/v2/looks');
-      assert.deepEqual(seen.requests.filter((u) => !u.startsWith(gs.px.url + '/prefix/')), [], 'every request stays under the prefix');
-      assert.deepEqual(seen.errors, []);
-    } finally {
-      await ctx.close();
-    }
-  });
+  // The tabs moving without a reload under a prefix, the title, aria-current and focus following, Back
+  // and Forward, every request under the prefix: the phone's chain (tryon.test.mjs, C1). A reload on
+  // each move, focus left behind and aria-current dropped were red there and here.
 
   test('Back, Escape and the down arrow close a sheet', { skip }, async () => {
     const { ctx, page } = await open(PHONE, '');
@@ -239,41 +219,9 @@ describe('the shells', { concurrency: 16 }, () => {
     }
   });
 
-  test('losing the link: "Reconnecting…", the screen goes stale, the tabs stay live, nothing is sent on recovery', { skip }, async () => {
-    const { ctx, page, link } = await open(PHONE, '');
-    try {
-      await page.locator('main h1').waitFor();
-      const bar = page.getByRole('status');
-      await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true');
-      assert.equal(await bar.innerText(), '', 'nothing to say while connected');
-      await link.down();
-      await bar.filter({ hasText: 'Reconnecting to Glowstack…' }).waitFor();
-      assert.match(await bar.innerText(), /Nothing can be changed from this phone until it is back\./);
-      assert.equal(await page.locator('[data-stale]').count(), 1, 'the screen takes the stale treatment');
-      assert.equal(await page.locator('[data-gate]').first().getAttribute('data-live'), 'false', 'controls that change the lights are off');
-      const looks = page.getByRole('link', { name: 'Looks', exact: true });
-      assert.equal(await looks.getAttribute('aria-disabled'), null, 'a tab is never disabled');
-      await looks.click();
-      await page.waitForURL('**/v2/looks');
-      const before = link.sent.length;
-      const posts = [];
-      page.on('request', (r) => { if (r.method() !== 'GET') posts.push(r.url()); });
-      link.up();
-      await page.evaluate(() => dispatchEvent(new Event('online'))); // try now rather than at the end of the wait
-      // back: the bar says nothing, the gate is open and nothing is stale, in one look at the page. Asked one
-      // at a time they are about different moments: on a machine busy enough for a pong to take 4.5 s the link
-      // is lost again between them, which is the gate at work. A screen left stale never passes.
-      await page.waitForFunction(() => document.querySelector('[role=status]')?.textContent === ''
-        && document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true' && !document.querySelector('[data-stale]'));
-      // On the way back the page asks for its session, says what it
-      // watches and pings to see the link is live; nothing that changes the
-      // lights.
-      assert.deepEqual(posts.filter((u) => !u.endsWith('/api/ui/v1/sessions')), []);
-      assert.deepEqual([...new Set(link.sent.slice(before).map((m) => m.type))].filter((t) => !['watch', 'ack', 'ping'].includes(t)), []);
-    } finally {
-      await ctx.close();
-    }
-  });
+  // Losing the link (Reconnecting…, the screen stale, the tabs live, nothing sent on recovery) and the bar
+  // staying in view on a scrolled screen, phone and desk: restart.test.mjs (R1), with the server really
+  // gone. The stale mark dropped, and an overflow on either shell's ancestors, were red there and here.
 
   test('a sheet is inside the gate: with the server gone it says so and goes stale', { skip }, async () => {
     const { ctx, page, link } = await open(PHONE, 'dimmers');
@@ -293,23 +241,6 @@ describe('the shells', { concurrency: 16 }, () => {
       assert.equal(await color(), 'rgb(181, 171, 158)', 'the sheet steps down to --step-t1');
     } finally {
       await ctx.close();
-    }
-  });
-
-  test('the reconnecting bar stays in view on a scrolled screen', { skip }, async () => {
-    for (const [options, path] of [[{ viewport: { width: 390, height: 500 }, hasTouch: true, isMobile: true }, ''], [{ viewport: { width: 1440, height: 500 } }, '']]) {
-      const { ctx, page, link } = await open(options, path);
-      try {
-        await page.locator('main h1').waitFor();
-        await link.down();
-        const bar = page.getByRole('status').filter({ hasText: 'Reconnecting' });
-        await bar.waitFor();
-        await page.evaluate(() => window.scrollTo(0, 400));
-        const box = await bar.boundingBox();
-        assert.ok(box.y >= 0 && box.y < 20, `the bar is at the top of the window after scrolling (${box.y})`);
-      } finally {
-        await ctx.close();
-      }
     }
   });
 

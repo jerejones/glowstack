@@ -275,28 +275,11 @@ describe('the try-on sentence', { concurrency: 6 }, () => {
     },
   };
 
-  const refuse = (route) =>
-    route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'stale', text: 'That change came too late, so nothing changed.', fix: 'Try again.' } }) });
-
   for (const [name, part] of Object.entries(PARTS)) {
-    test(`${name}: a refused change shows the refusal and the server's value; Put on puts on what is shown`, { skip }, async () => {
-      await clean();
-      const o = await open();
-      try {
-        await o.page.route(/\/do\/tryon\.change$/, refuse);
-        await part.change(o.page);
-        await o.page.locator('[data-sentence] [role="alert"]').filter({ hasText: 'came too late' }).waitFor();
-        assert.deepEqual(await shown(o.page), await held(o.page), 'the sentence is the server\'s, not the refused value');
-        const atPress = await pressPutOn(o.page);
-        await onTonight(o.page);
-        assert.deepEqual(await applied(), atPress);
-      } finally {
-        await o.ctx.close();
-      }
-    });
-
-    // An unanswered change is the refused one's wiring with another answer, whose line is
-    // putting.test.ts's ("a change: busy until its answer…"): not walked again.
+    // Each part's control sending its change, a refusal shown at its part with the server's value,
+    // and Put on putting on what is shown: the phone's chain (tryon.test.mjs, C1) changes every part
+    // through its control, one refused, and checks what went on. Each part's change not sent, and the
+    // refusal not shown, were red there and here; the rule is putting.test.ts's.
 
     // Put on waits for any part's change (edits.pending, the same for every part): one part shows it.
     if (name === 'bright') test(`${name}: a change still pending holds Put on back; then what went on is the changed sentence`, { skip }, async () => {

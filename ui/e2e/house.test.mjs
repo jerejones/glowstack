@@ -453,57 +453,9 @@ describe('the house', { concurrency: 1 }, () => {
     }
   });
 
-  test('the server stopped: the house freezes and grays and the bar says so; started again, it recovers without a reload', { skip }, async () => {
-    let gs = await startGlowstack(undefined, { fps: SITE_FPS });
-    const addr = new URL(gs.url).host;
-    glowctl(gs.url, 'push', 'everything', 'solid', 'color="#ff8000"', 'fade_in=0');
-    const ctx = await browser.newContext(PHONE);
-    const page = await ctx.newPage();
-    try {
-      await page.goto(`${gs.url}/v2/`);
-      await page.waitForFunction(() => window.glowstack.house()?.state === 'drawn' && window.glowstack.house().key().includes('lit'), null, { timeout: 30_000 });
-      await page.evaluate(() => { window.__sameDocument = true; });
-      const { clearance } = await onScreen(page);
-      const strip = site.strips.reduce((best, s, i) => (s.condition === 'working' && (!best || clearance(i) > clearance(site.strips.indexOf(best))) ? s : best), null);
-      const [p] = await diag(page, (d, a) => d.project([a]), await lightAt(page, mid(strip)));
-      const box = await page.locator('canvas[role="img"]').boundingBox();
-      const sample = async () => {
-        const png = await page.screenshot({ clip: { x: box.x + p.x - 4, y: box.y + p.y - 4, width: 8, height: 8 } });
-        return page.evaluate(async (src) => {
-          const img = new Image();
-          await new Promise((ok) => { img.onload = ok; img.src = 'data:image/png;base64,' + src; });
-          const c = new OffscreenCanvas(img.width, img.height);
-          const g = c.getContext('2d');
-          g.drawImage(img, 0, 0);
-          const d = g.getImageData(0, 0, img.width, img.height).data;
-          let best = [0, 0, 0];
-          for (let k = 0; k < d.length; k += 4) if (d[k] + d[k + 1] + d[k + 2] > best[0] + best[1] + best[2]) best = [d[k], d[k + 1], d[k + 2]];
-          return best;
-        }, png.toString('base64'));
-      };
-      const warm = await sample();
-      assert.ok(warm[0] - warm[2] > 60, `lit in its color: ${warm}`);
-      await gs.stop();
-      await page.locator('section[data-link="lost"]').waitFor({ timeout: 15_000 });
-      await page.getByText('Reconnecting to Glowstack…').waitFor();
-      const s0 = await stats(page);
-      const gray = await sample();
-      assert.ok(Math.max(...gray) - Math.min(...gray) <= 12, `gray while lost: ${gray}`);
-      assert.match(await page.locator('canvas[role="img"]').getAttribute('aria-label'), /As it looked at \d{1,2}:\d\d [ap]m\./);
-      gs = await startGlowstack(undefined, { fps: SITE_FPS, addr });
-      glowctl(gs.url, 'push', 'everything', 'solid', 'color="#ff8000"', 'fade_in=0');
-      await page.locator('section[data-link="live"]').waitFor({ timeout: 30_000 });
-      await page.waitForFunction(() => window.glowstack.house().stats().framesApplied > 0 && window.glowstack.house().key().includes('lit'), null, { timeout: 15_000 });
-      assert.equal(await page.evaluate(() => window.__sameDocument), true, 'no reload');
-      assert.ok((await stats(page)).renders > s0.renders, 'drawn again');
-      const back = await sample();
-      assert.ok(back[0] - back[2] > 60, `in color again: ${back}`);
-      assert.equal(await page.getByText('Reconnecting to Glowstack…').count(), 0);
-    } finally {
-      await ctx.close();
-      await gs.stop();
-    }
-  });
+  // The server stopped: the house frozen and painted gray, saying when it was as shown, and in color
+  // again without a reload once it is back: restart.test.mjs (R1) reads the whole picture. The gray not
+  // set was red there and green here (this case sampled one strip).
 
   test('examples/fictional, with a plan and no model, draws flat with the same renderer', { skip }, async () => {
     const gs = await startGlowstack(join(ROOT, 'examples/fictional'), { fps: SITE_FPS });

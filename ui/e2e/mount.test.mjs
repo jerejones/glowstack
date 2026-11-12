@@ -2,25 +2,24 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The page loads at /v2/, at a deep path and behind a proxy under
-// /prefix/, at both viewports, and every request it makes stays under the
-// path it was served from (slice F1a). Since the router (slice F4a)
-// pins <base> at boot, this also proves moving around keeps to the mount
-// (ui/e2e/shells.test.mjs), and the socket stays under it too (F3b).
-// Where Playwright has WebKit, the same runs there once.
-import { after, before, test } from 'node:test';
+// The page in a second engine (slice F1a): where Playwright has WebKit,
+// it loads behind a proxy under /prefix/ and every request it makes stays
+// under the path it was served from. Our code against another engine's
+// APIs, not the browser's own promise; where WebKit is not installed it
+// starts nothing and is skipped.
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { VIEWPORTS, chrome, playwright, proxy, startGlowstack, watch, webkit } from './harness.mjs';
+import { VIEWPORTS, playwright, proxy, startGlowstack, watch, webkit } from './harness.mjs';
 
 const pw = playwright();
 const skip = pw ? false : 'PLAYWRIGHT is not set';
 
 let gs, px;
-before(async () => {
-  if (skip) return;
+/** serve starts the server and its proxy, once a browser is there to load them. */
+async function serve() {
   gs = await startGlowstack();
   px = await proxy(gs.url, '/prefix');
-});
+}
 after(async () => {
   await px?.close();
   await gs?.stop();
@@ -57,18 +56,10 @@ async function check(browser, ctxOptions, c) {
   }
 }
 
-test('the page loads in Chrome wherever it is mounted', { skip }, async (t) => {
-  const browser = await chrome(pw);
-  try {
-    for (const vp of VIEWPORTS) {
-      for (const c of cases()) {
-        await t.test(`${vp.name}: ${c.name}`, () => check(browser, vp, c));
-      }
-    }
-  } finally {
-    await browser.close();
-  }
-});
+// In Chrome: the phone's chain (tryon.test.mjs, C1) loads at a deep path behind the proxy and keeps
+// every request under it; every URL the page writes is relative (tools/style.ts); <base> is uiapi's
+// (TestBaseFor, TestBehindProxy). <base> always ./ was red in all three; an API path written from the
+// host's root, in the style rule, C1 and here.
 
 test('the page loads in WebKit behind a proxy', { skip }, async (t) => {
   const browser = await webkit(pw);
@@ -77,6 +68,7 @@ test('the page loads in WebKit behind a proxy', { skip }, async (t) => {
     return;
   }
   try {
+    await serve();
     await check(browser, VIEWPORTS[0], cases().find((c) => c.name === 'behind a proxy'));
   } finally {
     await browser.close();
