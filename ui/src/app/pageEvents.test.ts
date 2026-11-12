@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // The page's events handed to the link and the frames (pageEvents.ts):
-// what timing.test.mjs fired at a page in a browser, at stand-ins.
+// what timing.test.mjs (deleted) fired at a page in a browser, at stand-ins.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { followPage } from './pageEvents.ts';
