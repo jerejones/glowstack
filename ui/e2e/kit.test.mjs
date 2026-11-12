@@ -760,6 +760,75 @@ describe('the controls kit', { concurrency: 7 }, () => {
     await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true');
   }
 
+  // The guard's rule is gestures.test.ts's; these are its wiring for a mouse, which the walks do not
+  // reach: a slider's mouse drag to its release, its moves after the slider went off, and a click on a form's submit that the guard
+  // refuses (the browser's own default, a form submit, is what it holds back). Nothing happening is
+  // read by order: what an enabled key or Enter does next shows what the refused gesture left.
+  test('M5, M6, M9: with a mouse, a drag reports at its release, and one under way when the link goes moves nothing after; Apply pressed while lost and released once it is back applies nothing', { skip }, async () => {
+    const { ctx, page } = await open(DESK);
+    try {
+      await page.waitForLoadState('networkidle');
+      const kit = await watchKit(page);
+      for (const name of ['Speed', 'Brightness of Plum dusk']) {
+        const range = page.getByRole('slider', { name, exact: true }).first();
+        await range.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+        const b = await range.boundingBox();
+        const to = (f) => page.mouse.move(b.x + b.width * f, b.y + b.height / 2);
+        // a whole drag, live: it moves the value and its release reports it
+        const done = await kit.heard();
+        await to(0.2);
+        await page.mouse.down();
+        await to(0.5);
+        await page.mouse.up();
+        await page.waitForFunction((n) => window.__heard > n, done);
+        // a drag cut by the link
+        await to(0.3);
+        await page.mouse.down();
+        const start = await range.inputValue();
+        await to(0.6);
+        await range.evaluate((e, start) => new Promise((ok) => { const t = () => (e.value !== start ? ok() : requestAnimationFrame(t)); t(); }), start);
+        await lose(page);
+        const v = await range.inputValue();
+        await to(0.9);
+        await page.mouse.up();
+        await back(page);
+        const heard = await kit.heard();
+        await range.focus();
+        await page.keyboard.press('ArrowLeft');
+        await page.waitForFunction((n) => window.__heard > n, heard);
+        const step = Number(await range.getAttribute('step')) || 1;
+        const now = Number(await range.inputValue());
+        assert.ok(Math.abs(now - (Number(v) - step)) < step / 2, `${name}: the key stepped from where the drag was when the link went (${v}), to ${now}`);
+      }
+
+      const stepper = page.getByRole('group', { name: 'Band width', exact: true });
+      const number = () => stepper.getByRole('button', { name: /Type a number/ }).getAttribute('aria-label');
+      const was = await number();
+      await stepper.getByRole('button', { name: /Type a number/ }).click();
+      await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Band width, typed');
+      await page.evaluate(() => { document.activeElement.dataset.m9 = ''; });
+      const field = page.locator('[data-m9]');
+      await field.fill('24');
+      const apply = field.locator('xpath=ancestor::form').getByRole('button', { name: 'Apply' });
+      await lose(page);
+      const a = await apply.boundingBox();
+      await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+      await page.mouse.down();
+      await back(page);
+      await page.mouse.up();
+      assert.equal(await field.count(), 1, 'the editor is still open');
+      // Applying closes the editor and reports once: Enter, enabled now, must find it open and be the one report.
+      const heard = await kit.heard();
+      await field.press('Enter');
+      await field.waitFor({ state: 'detached' });
+      await page.waitForFunction((n) => window.__heard > n, heard);
+      assert.equal(await kit.heard(), heard + 1, 'one report: Enter\'s');
+      assert.notEqual(await number(), was, 'Enter applied');
+    } finally {
+      await ctx.close();
+    }
+  });
+
   test('M7: a scroll that begins on a stepper button steps nothing, in the page and in a sheet; a tap steps once, a hold repeats', { skip }, async () => {
     const { ctx, page } = await open(PHONE, { stopped: true });
     try {
@@ -869,7 +938,8 @@ describe('the controls kit', { concurrency: 7 }, () => {
   // M5, M6, M9 and M11 (a press begun disabled or cut while held, by any path, a typed number's
   // Apply or Enter while the link is lost, a refused Apply's delayed click) are the guard's rule:
   // ui/src/kit/gestures.test.ts holds it for every order of events, and the kit walks press every
-  // kind of control on /kit with it (kit-walk-disabled-*). M1's "a scroll reports nothing at all"
+  // kind of control on /kit with it (kit-walk-disabled-*); the mouse's wiring the walks do not
+  // reach is the M5, M6, M9 test above. M1's "a scroll reports nothing at all"
   // is the scroll walks' property, on every kind of part, in the page and in every opened state.
   test('M12: a waiting submit button sends nothing from a press begun or held while it waited; a fresh press and Enter send', { skip }, async (t) => {
     for (const vp of [PHONE, DESK]) {
