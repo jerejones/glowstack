@@ -94,6 +94,34 @@ describe('the house', { concurrency: 1 }, () => {
     }
   });
 
+  // What the renderer does with no context, and which line that is, are house.test.ts's (createHouse,
+  // whyNoHouse, WHY_WORDS). This holds HouseStage passing that on: the call site, planted to say
+  // "failed", was red only here. The browser is the session's; WebGL is taken from this page alone, as
+  // a browser with WebGL turned off answers (getContext gives null).
+  test('with no WebGL context, the house is the list of places and a line saying the picture needs WebGL, never a blank frame', { skip }, async () => {
+    const ctx = await browser.newContext(PHONE);
+    await ctx.addInitScript(() => {
+      const get = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
+        return /webgl/i.test(kind) ? null : get.call(this, kind, ...rest);
+      };
+    });
+    const page = await ctx.newPage();
+    try {
+      await page.goto(`${quiet.url}/v2/`);
+      await page.waitForFunction(() => window.glowstack.house()?.state === 'fallback', null, { timeout: 30_000 });
+      const fallback = page.locator('[data-house-fallback]');
+      assert.equal(await fallback.isVisible(), true, 'the fallback is shown');
+      assert.match(await fallback.innerText(), /needs WebGL/);
+      const places = await fallback.locator('li').allInnerTexts();
+      assert.equal(places.length, site.places.length, 'every place is listed');
+      assert.match(places[0], /^Everything\s+27,711 lights$/);
+      assert.equal(await page.locator('[data-house] canvas:visible').count(), 0, 'no empty canvas where the picture would be');
+    } finally {
+      await ctx.close();
+    }
+  });
+
   // Every strip drawn in its state (lit, off, not wired, repair, replace, the outline where its
   // controller does not answer) and the key's words are states.test.ts's (stripLook, keyOf) and the
   // server's health (internal/uiapi's TestHealthWhenAControllerStopsAnswering); the outline dropped

@@ -2,118 +2,85 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The one forced-software test (docs/architecture.md, C2.3). Every other
-// browser in the repo asks for the GPU; this is the only place that
-// renders in software on purpose, so the software path cannot rot:
+// The one forced-software test (docs/architecture.md, C2.3): it tests
+// launch.mjs, the only place that names WebGL flags. Every other browser
+// in the repo asks for the GPU; this is the only place that renders in
+// software on purpose, so the software path cannot rot:
 //
 //   - under GLOWSTACK_GL=software a WebGL context is made on SwiftShader
-//     and the house draws its light, read back from the screen's pixels (a
-//     house drawn with nothing lit fails the same check);
-//   - with WebGL disabled outright, the house is the list of places and a
-//     line saying the picture needs WebGL, not a blank frame;
+//     and a canvas cleared to a known color shows that color in the
+//     screen's pixels (a canvas left blank fails the same check);
 //   - gpu mode on a machine with no GPU (hidden with flags, and with the
 //     system's EGL pointed at Mesa's CPU renderer) falls back to software
 //     and says so.
 //
-// The page is Tonight on the large fictional site (slice F4b).
-import { after, before, describe, test } from 'node:test';
-import { execFileSync } from 'node:child_process';
+// The page is a static one written here, not the app, so this runs only
+// when launch.mjs or this file changes. That the app draws the house is
+// house.test.mjs's; that it lists its places when the browser makes no
+// WebGL context is house.test.ts's (createHouse) and the house file's
+// fallback case.
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { SITE_FPS, glowctlBin, playwright, startGlowstack } from './harness.mjs';
+import { playwright } from './harness.mjs';
 import { launch, SOFTWARE_RENDERER } from './launch.mjs';
 
-// Its tests share two servers that nothing changes, each starting its own browser: they run side by side.
-describe('the GL modes', { concurrency: 4 }, () => {
+/** A page with two WebGL canvases: one cleared to orange, one left as it was made. */
+const PAGE = `<!doctype html><body style="margin:0;background:#000">
+<canvas id="lit" width="64" height="64"></canvas><canvas id="blank" width="64" height="64"></canvas>
+<script>
+  const g = document.getElementById('lit').getContext('webgl2', { preserveDrawingBuffer: true });
+  g.clearColor(1, 0.5, 0, 1);
+  g.clear(g.COLOR_BUFFER_BIT);
+  document.getElementById('blank').getContext('webgl2', { preserveDrawingBuffer: true });
+</script>`;
+
+// Its tests each start their own browser and share nothing: they run side by side.
+describe('the GL modes', { concurrency: 3 }, () => {
   const pw = playwright();
   const skip = pw ? false : 'PLAYWRIGHT is not set';
   const quiet = () => {};
 
-  // ---- The house (F4b): the page these checks open. ----
-  // The large fictional site with the whole house lit orange, and a second
-  // one with nothing on: a house drawn with no light is what the check must
-  // tell apart from a house drawn.
-  let lit, dark;
-  before(async () => {
-    if (skip) return;
-    [lit, dark] = await Promise.all([startGlowstack(undefined, { fps: SITE_FPS }), startGlowstack(undefined, { fps: SITE_FPS })]);
-    execFileSync(glowctlBin(), ['--server', lit.url, 'push', 'everything', 'solid', 'color="#ff8000"', 'fade_in=0']);
-  });
-  after(async () => {
-    await lit?.stop();
-    await dark?.stop();
-  });
-
-  /** open loads Tonight at 390 px and waits until the house is drawn, or its places are listed instead. */
-  async function open(browser, server = lit) {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-    await page.goto(server.url + '/v2/');
-    await page.waitForFunction(() => {
-      const d = window.glowstack.house();
-      return d && d.state !== 'loading' && (d.state !== 'drawn' || d.stats().renders > 0);
-    }, null, { timeout: 60_000 });
-    if (server === lit && (await page.evaluate(() => window.glowstack.house().state)) === 'drawn') {
-      await page.waitForFunction(() => window.glowstack.house().key().includes('lit'), null, { timeout: 60_000 });
-    }
-    return page;
-  }
-
   /**
-   * drawn reads the canvas back from a screenshot, as a person would see
-   * it, and counts the pixels of lit orange light on it.
+   * drawn opens the page and reads each canvas back from a screenshot, as
+   * a person would see it, counting the pixels of orange on it.
    */
-  async function drawn(page) {
-    const png = (await page.locator('canvas[role="img"]').screenshot()).toString('base64');
-    return page.evaluate(async (src) => {
-      const img = new Image();
-      await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = 'data:image/png;base64,' + src; });
-      const c = new OffscreenCanvas(img.width, img.height);
-      const g = c.getContext('2d');
-      g.drawImage(img, 0, 0);
-      const d = g.getImageData(0, 0, img.width, img.height).data;
-      let orange = 0;
-      for (let k = 0; k < d.length; k += 4) if (d[k] > 180 && d[k + 1] > 70 && d[k + 1] < 170 && d[k + 2] < 90) orange++;
-      return { square: orange >= 30, orange };
-    }, png);
+  async function drawn(browser) {
+    const page = await browser.newPage({ viewport: { width: 200, height: 100 } });
+    try {
+      await page.setContent(PAGE);
+      const count = async (id) => {
+        const png = (await page.locator('#' + id).screenshot()).toString('base64');
+        return page.evaluate(async (src) => {
+          const img = new Image();
+          await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = 'data:image/png;base64,' + src; });
+          const c = new OffscreenCanvas(img.width, img.height);
+          const g = c.getContext('2d');
+          g.drawImage(img, 0, 0);
+          const d = g.getImageData(0, 0, img.width, img.height).data;
+          let orange = 0;
+          for (let k = 0; k < d.length; k += 4) if (d[k] > 180 && d[k + 1] > 70 && d[k + 1] < 170 && d[k + 2] < 90) orange++;
+          return orange;
+        }, png);
+      };
+      return { lit: await count('lit'), blank: await count('blank') };
+    } finally {
+      await page.close();
+    }
   }
-  // ---- end of the house's part ----
+  /** shows says the lit canvas is on screen whole and the blank one shows none of it. */
+  const shows = (d) => d.lit >= 64 * 64 * 0.9 && d.blank === 0;
 
-  test('software mode makes a WebGL context on SwiftShader, and the house draws', { skip }, async () => {
+  test('software mode makes a WebGL context on SwiftShader, and what it draws is on screen', { skip }, async () => {
     const software = await launch(pw, { gl: 'software', log: quiet });
     try {
       assert.equal(software.gl.mode, 'software');
       assert.match(software.gl.renderer ?? '', /SwiftShader/, software.gl.line);
       console.error(software.gl.line);
-      const page = await open(software);
-      assert.equal(await page.evaluate(() => window.glowstack.house().state), 'drawn');
-      assert.match(await page.evaluate(() => window.glowstack.house().stats().renderer), /SwiftShader/);
-      const d = await drawn(page);
-      assert.ok(d.square, `the house did not draw its light: ${d.orange} orange pixels`);
-      assert.equal(await page.locator('[data-house-fallback]').count(), 0, 'no fallback when WebGL works');
-      // The check is not fooled by a house drawn with no light on it.
-      const blank = await drawn(await open(software, dark));
-      assert.ok(!blank.square, `a house with nothing on passed: ${JSON.stringify(blank)}`);
+      const d = await drawn(software);
+      assert.ok(shows(d), `the canvas did not show what was drawn, or the blank one passed: ${JSON.stringify(d)}`);
     } finally {
       await software.close();
-    }
-  });
-
-  test('with WebGL disabled, the house is the list of places and a line saying the picture needs WebGL, never a blank frame', { skip }, async () => {
-    const off = await launch(pw, { gl: 'off', log: quiet });
-    try {
-      assert.equal(off.gl.renderer, null, off.gl.line);
-      const page = await open(off);
-      assert.equal(await page.evaluate(() => window.glowstack.house().state), 'fallback');
-      const fallback = page.locator('[data-house-fallback]');
-      assert.equal(await fallback.isVisible(), true, 'the fallback is shown');
-      assert.match(await fallback.innerText(), /needs WebGL/);
-      const site = await (await fetch(lit.url + '/api/ui/v1/site')).json();
-      const places = await fallback.locator('li').allInnerTexts();
-      assert.equal(places.length, site.places.length, 'every place is listed');
-      assert.match(places[0], /^Everything\s+27,711 lights$/);
-      assert.equal(await page.locator('canvas:visible').count(), 0, 'no empty canvas');
-    } finally {
-      await off.close();
     }
   });
 
@@ -126,8 +93,8 @@ describe('the GL modes', { concurrency: 4 }, () => {
       assert.ok(b.gl.fellBack, 'it says why');
       assert.deepEqual(lines, [b.gl.line]);
       assert.match(lines[0], /^GL: software; renderer .*SwiftShader.*gpu was asked for and is not available/);
-      const d = await drawn(await open(b));
-      assert.ok(d.square, 'and the house draws in the software it fell back to');
+      const d = await drawn(b);
+      assert.ok(shows(d), `and it draws in the software it fell back to: ${JSON.stringify(d)}`);
     } finally {
       await b.close();
     }
