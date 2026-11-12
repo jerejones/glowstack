@@ -125,10 +125,8 @@ func (m *Manual) fire() {
 	slices.SortStableFunc(due, func(a, b *manualTimer) int { return a.at.Compare(b.at) })
 	now := m.t
 	for _, t := range due {
-		if t.ch != nil {
-			for !t.at.After(now) {
-				t.at = t.at.Add(t.period)
-			}
+		if t.ch != nil { // its next period after now, however many passed
+			t.at = t.at.Add((now.Sub(t.at)/t.period + 1) * t.period)
 		}
 	}
 	m.armed()

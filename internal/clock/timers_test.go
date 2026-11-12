@@ -64,6 +64,25 @@ func TestManualTimersFireAsTheClockMoves(t *testing.T) {
 	}
 }
 
+// A move of the clock past many periods of an Every gives one tick and
+// keeps its phase: the next is at the next period after it, found at
+// once, not period by period.
+func TestEveryCatchesUpInOneStep(t *testing.T) {
+	t.Parallel()
+	m := NewManual(time.Unix(1_790_000_000, 0))
+	e := m.Every(time.Nanosecond * 3)
+	m.Advance(time.Hour + time.Nanosecond) // 1.2e12 periods
+	<-e.C()
+	m.Advance(time.Nanosecond)
+	select {
+	case <-e.C():
+		t.Fatal("a tick before the next period")
+	default:
+	}
+	m.Advance(time.Nanosecond) // an hour and three nanoseconds: 1.2e12+1 periods
+	<-e.C()
+}
+
 // An Every with no period is a mistake, not a busy loop.
 func TestEveryNeedsAPeriod(t *testing.T) {
 	t.Parallel()
