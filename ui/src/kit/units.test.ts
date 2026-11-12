@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { feet, inUnits, lights, line, meters, parse, spoken, spokenSpeed } from './units.ts';
+import { feet, inUnits, lights, line, meters, parse, seedOf, spoken, spokenSpeed } from './units.ts';
 import { spokenPercent } from './range.ts';
 
 test('the three units, as the design writes them', () => {
@@ -49,4 +49,9 @@ test('lengths and speeds as a person would say them', () => {
   assert.equal(spokenPercent(0), '0 percent');
   assert.equal(spokenPercent(100, true), '100 percent, held back by the power supply');
   assert.equal(spokenPercent(60, false), '60 percent');
+});
+
+test('a typed seed: a whole number from 0 to 65535, in up to five digits; anything else is none yet', () => {
+  for (const [t, v] of [['0', 0], ['7', 7], [' 42 ', 42], ['65535', 65535], ['00012', 12]] as const) assert.equal(seedOf(t), v, t);
+  for (const t of ['', ' ', '65536', '99999', '123456', '-1', '1.5', '1e3', '0x10', 'seed', '4 2']) assert.equal(seedOf(t), null, t);
 });

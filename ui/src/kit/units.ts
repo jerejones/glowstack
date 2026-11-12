@@ -81,3 +81,11 @@ export function spokenSpeed(v: number, toward: readonly [string, string]): strin
   const n = Math.abs(v);
   return `${n} ${n === 1 ? 'meter' : 'meters'} a second, ${v < 0 ? toward[0] : toward[1]}`;
 }
+
+/** seedOf reads a typed seed: a whole number from 0 to 65535, written in up to five digits; anything else is none yet. */
+export function seedOf(typed: string): number | null {
+  const t = typed.trim();
+  if (!/^\d{1,5}$/.test(t)) return null;
+  const v = Number(t);
+  return v <= 65535 ? v : null;
+}

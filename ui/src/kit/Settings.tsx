@@ -36,7 +36,7 @@ import { Icon, TRAVELS, type IconName } from './Icon.tsx';
 import { Slider } from './Slider.tsx';
 import { TextField } from './TextField.tsx';
 import { defined, demoAttrs, Guarded, Reasoned, useGated, type Demo, type Gated, type GuardProps, type Report } from './control.tsx';
-import { inUnits, parse, spoken, UNITS, type Unit } from './units.ts';
+import { inUnits, parse, seedOf, spoken, UNITS, type Unit } from './units.ts';
 import type { RGB } from './BrightnessStrip.tsx';
 import { cssColor } from '../styles/color.ts';
 import { vars } from '../styles/vars.ts';
@@ -390,8 +390,8 @@ export function Seed({ value, onChange, ...gate }: Gated & { value: number; onCh
             reasonElsewhere
             onChange={(t) => {
               setTyped(t);
-              const v = Number(t);
-              if (/^\d{1,5}$/.test(t.trim()) && v <= 65535) report(onChange)(v);
+              const v = seedOf(t);
+              if (v !== null) report(onChange)(v);
             }}
           />
           <Button size="md" icon="shuffle" block disabled={reason} reasonElsewhere onPress={() => report(onChange)(Math.floor(Math.random() * 65536))}>
