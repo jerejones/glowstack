@@ -3,10 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // Tonight on a phone (slice P1): the looks on the house as cards, read top
-// down, following changes made from elsewhere (glowctl), with 0, 1, 2, 5
-// and 12 looks on. Nothing is wider than the screen (the sweep checks clipping), the last card ends at least 16 px
-// above the favorites (standing difference 2), and a 40-character name and
-// a long place wrap instead of being cut.
+// down, following changes made from elsewhere (glowctl), with 12, 5, 2, 1
+// and 0 looks on, the last card at least 16 px above the favorites
+// (standing difference 2).
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -49,21 +48,12 @@ const layout = () =>
     };
   });
 
-test('twelve looks: the newest two whole, ten folded, nothing wider than the screen, 16 px above the favorites', { skip }, async () => {
+// Twelve looks (the newest two whole, ten folded, the heading's count) are tonight.test.ts's
+// ("up to three looks are full cards…", "the heading counts…"): FULL changed is red there. Nothing
+// wider than the screen, and long names wrapped, not cut, are the sweep's (every route, every width,
+// 130%). The 16 px above the favorites is measured below, with five cards and two.
+test('cards follow glowctl: twelve, five, two, one, none, and back', { skip }, async () => {
   busy(gs.url);
-  await cards(12);
-  const l = await layout();
-  assert.equal(l.heading, 'On the house · 12 looks');
-  assert.deepEqual(l.over, ['on top of', 'on top of 10 more']);
-  assert.ok(l.gap !== null && l.gap >= 16, `the last card ends ${l.gap} px above the favorites`);
-  assert.equal(l.wide, false, 'no sideways scroll');
-  // The 40-character name and a place of two: wrapped, never cut.
-  assert.match(l.text, /Lanterns drifting past the far cart gate on Everything/);
-  assert.match(l.text, /Hearth glow on Shed and Porch steps/);
-});
-
-// Goes on from the twelve above (a look taken off fades, so busy.sh cannot run again at once).
-test('cards follow glowctl: five, two, one, none, and back', { skip }, async () => {
   await cards(12);
   for (const id of ['busy-01', 'busy-02', 'busy-03', 'busy-04', 'busy-05', 'busy-06', 'busy-07']) ctl('rm', id);
   await cards(5);
@@ -87,10 +77,7 @@ test('cards follow glowctl: five, two, one, none, and back', { skip }, async () 
   assert.match((await layout()).text, /Hearth glow on Porch\s*(9|10|11) min left/);
 });
 
-test('a look a WLED device or anyone else changes shows the change', { skip }, async () => {
-  ctl('rm', '--all');
-  ctl('push', '--id', 'e2e-b', 'porch', 'hearth-glow');
-  await cards(1);
-  ctl('edit', 'e2e-b', 'brightness=0.4');
-  await page.waitForFunction(() => document.querySelector('main [data-look="e2e-b"]')?.textContent?.includes('40%'), null, { timeout: 15_000 });
-});
+// A look changed by anyone else (glowctl edit) reaches the page the way a look put on or taken off
+// does: the house topic, whole (store.ts), marked on every stack event and every power sample
+// (internal/uiapi/hub.go). A plant that stopped marking the house on an edit stayed green here,
+// because the next power sample sends it anyway: the case could not differ from the one above.
