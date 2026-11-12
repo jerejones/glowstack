@@ -15,8 +15,9 @@
 // change in them can reach it:
 //
 //   ran      code of the file ran: a stretch V8 says ran maps (through the
-//            source map) into one of its functions' bodies or parameters.
-//            Any change to the file can matter.
+//            source map) into one of its functions' bodies or parameters;
+//            or a file that ran imports it, directly or not (its code can
+//            be called at any later moment). Any change to it can matter.
 //   loaded   the file's chunk was loaded, or it is imported by a file that
 //            was, but none of its functions ran: only its top level ran,
 //            so only a change outside its function bodies can matter
@@ -312,6 +313,17 @@ export async function pageInputs(page, sources) {
     if (seen.has(m)) continue;
     seen.add(m);
     for (const i of graph.imports[m] ?? []) todo.push(i);
+  }
+  // A file whose code ran can call into anything it imports, at any later moment: what arrives
+  // after a page closed (a thumbnail's sprite, a frame from the server) runs code its importer
+  // already holds. So what a file that ran imports, and so on, counts as ran.
+  const grow = [...out.ran].map((r) => join(ROOT, r));
+  while (grow.length) {
+    for (const i of graph.imports[grow.pop()] ?? []) {
+      if (!inSource(i) || /\.css$/.test(i)) continue;
+      const r = rel(i);
+      if (!out.ran.has(r)) { out.ran.add(r); grow.push(i); }
+    }
   }
   const pageClasses = new Set(page.classes);
   for (const abs of seen) {

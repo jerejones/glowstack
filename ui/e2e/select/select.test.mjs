@@ -221,3 +221,18 @@ test('a pass keeps what the last pass of the same test file reached, the stronge
   assert.deepEqual(merged(now, { inputs: { 'file:ui/src/b.ts': '2' } }, 'ui/e2e/t.test.mjs'), now, 'another test file: afresh');
   assert.deepEqual(merged(now, undefined, 'ui/e2e/t.test.mjs'), now);
 });
+
+test('what a file that ran imports counts as ran, however deep; what it only loads does not', async () => {
+  const { pageInputs, ROOT } = await import('./frontend.mjs');
+  const at = (f) => join(ROOT, 'ui/src', f);
+  const graph = {
+    chunks: { 'assets/c.js': { modules: [at('a.tsx'), at('b.ts'), at('c.ts'), at('d.tsx'), at('a.module.css')], css: [] } },
+    imports: { [at('a.tsx')]: [at('b.ts'), at('a.module.css')], [at('b.ts')]: [at('c.ts')], [at('d.tsx')]: [at('b.ts')] },
+    assets: {},
+  };
+  const sources = { build: { graph, classes: {} }, publicFiles: new Set(), ran: async () => new Map([[at('a.tsx'), true], [at('d.tsx'), false]]) };
+  const u = await pageInputs({ complete: true, scripts: { '/v2/assets/c.js': [[0, 1]] }, requests: [], classes: [] }, sources);
+  assert.deepEqual([...u.ran].sort(), ['ui/src/a.tsx', 'ui/src/b.ts', 'ui/src/c.ts']);
+  assert.deepEqual([...u.loaded], ['ui/src/d.tsx']);
+  assert.deepEqual([...u.present], ['ui/src/a.module.css']);
+});

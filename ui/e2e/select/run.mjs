@@ -436,6 +436,7 @@ async function main() {
     }
     const ok = passed(existsSync(results) ? readFileSync(results, 'utf8') : '', p.run);
     if (process.env.GLOWSTACK_E2E_KEEP_RESULTS) writeFileSync(process.env.GLOWSTACK_E2E_KEEP_RESULTS, readFileSync(results));
+    if (process.env.GLOWSTACK_E2E_KEEP_TRACE) execFileSync('cp', ['-r', trace, process.env.GLOWSTACK_E2E_KEEP_TRACE]);
     if (fingerprint() !== before) {
       done(`end-to-end: the working tree changed while the tests ran; nothing recorded. ${line(p, { all: a.all })}`);
       process.exitCode = code;
