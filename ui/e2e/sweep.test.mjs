@@ -16,10 +16,10 @@
 //   SWEEP_JOBS=n                pages measured at once (default: half the threads, 2 to 8 a server)
 //
 // It runs on Chromium only; scripts/check.sh's last line says WebKit was
-// not run when Playwright has none. The pages are spread across SERVERS
-// identical servers: a server serves sixteen screens, and the sweep's
-// pages spend most of their time in measure.js's wait after a load, so
-// more of them at once is what makes it quick.
+// not run when Playwright has none. One server, so at most eight pages at
+// once (MAX_PAGES), each in a browser of its own (C3.1): every browser is a
+// GPU process and a share of the driver's memory, and a step with dozens of
+// them alive at once froze the desktop of the machine it ran on.
 //
 // The second pass, on a dark house, is sweep-dark.test.mjs.
 import { after, before, test } from 'node:test';
@@ -32,7 +32,7 @@ import { NO_BOOT, filterRoutes, findings, markdown, report, sweep } from './swee
 const pw = playwright();
 const skip = pw ? false : 'PLAYWRIGHT is not set';
 
-const SERVERS = 3;
+const SERVERS = 1;
 let gs, all = [], browser;
 before(async () => {
   if (skip) return;
