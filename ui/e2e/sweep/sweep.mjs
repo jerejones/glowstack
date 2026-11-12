@@ -18,7 +18,7 @@
 
 import { availableParallelism } from 'node:os';
 import { launch } from '../launch.mjs';
-import { atRest, checkBehind, focusState, hideTexts, inspect, markTexts, ready, showTexts, textPlaces, THRESHOLDS as T } from './inspect.mjs';
+import { atRest, checkBehind, focusState, hideTexts, inspect, markTexts, ready, showTexts, THRESHOLDS as T } from './inspect.mjs';
 
 /**
  * The widths, as plan 3.5 names them, each a fresh load. The phone widths
@@ -167,7 +167,8 @@ export async function judgeContrast(page, texts) {
       return { low, inconsistent, ...(marked.moving ? { moving: marked.moving } : {}) };
     }
     const items = texts.map((t, id) => ({ t, id, rect: pictured(t) ? marked.rects[id] : null })).filter((x) => x.rect);
-    let places = await page.evaluate(textPlaces);
+    let places = marked.places; // in the same look as the rects
+    const placesNow = async () => (await page.evaluate(markTexts, 'places')).places;
     const seen = new Map();
     // The window as the browser draws it, the caret as it is (hiding it costs a frame, and no
     // text is drawn here anyway), encoded for speed: a PNG either way, the same pixels.
@@ -187,7 +188,7 @@ export async function judgeContrast(page, texts) {
         if (read.wrong) throw new Error('the screenshot was ' + read.wrong);
         // A text whose words moved since they were measured was not read where it is: it is measured again and
         // pictured again in the next round (the pictures do not say when, between the three, it moved).
-        const now = await page.evaluate(textPlaces);
+        const now = await placesNow();
         const moved = new Set(pending.filter((x) => now[x.id] !== places[x.id]).map((x) => x.id));
         const left = [];
         pending.forEach((x, i) => {
@@ -218,11 +219,11 @@ export async function judgeContrast(page, texts) {
         pending = left;
         before = after;
         if (moved.size) {
-          const again = await page.evaluate(markTexts, true);
+          const again = await page.evaluate(markTexts, 'again');
           if (!again.rects) break; // moving or shrunk now: those left are incomplete
           for (const x of pending) if (moved.has(x.id)) x.rect = again.rects[x.id];
           pending = pending.filter((x) => x.rect);
-          places = await page.evaluate(textPlaces);
+          places = again.places;
           before = await shot(); // the words still hidden, where they are now
         }
       }

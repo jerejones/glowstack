@@ -908,14 +908,15 @@ Numbered by slice, so slices built side by side never collide.
       element) is `ui/e2e/sweep-motion.test.mjs`'s, which also checks that
       every animation on the page is the same before and after. A
       backdrop a script repaints every frame is read as it was pictured;
-      words that move while they are read (the page reflows) are read
-      again where they then are;
+      words that move while they are read (the page reflows), from the
+      moment they are measured to the last picture, are read again where
+      they then are;
       words wholly under a layer that takes no pointer events show in no
       picture, read well, and make the screen incomplete; and the
       gallery, with its transitions, spinners and pulsing chip, is read
       clean. On the GPU every page is measured in a browser of its own.
       Rows: `midAnimation`, `midTransition`, `repainted`, `reflowed`,
-      `layeredOver`, `cleanGallery`.
+      `reflowedOnMeasure`, `layeredOver`, `cleanGallery`.
   19. Text none of whose words is painted is not on screen, and is
       treated exactly as text scrolled out of the window: not measured,
       not a finding, and not counted as a passed reading. A fragment of

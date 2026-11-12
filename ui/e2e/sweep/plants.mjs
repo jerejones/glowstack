@@ -214,6 +214,10 @@ export const PLANTS = {
     expect: {},
     html: '<div id="row" style="display: flex; gap: 6px; background: linear-gradient(#111, #161616); padding: 8px"><p style="margin: 0; color: #ddd">Words that move on as they are read</p></div><script>let hides = 0; new MutationObserver(() => { if (!document.getElementById("sweep-hide") || ++hides !== 2) return; const b = document.createElement("span"); b.style.cssText = "flex: none; width: 30%; height: 1.2em; background: #c8c8c8"; document.getElementById("row").prepend(b); }).observe(document.head, { childList: true })</script>',
   },
+  reflowedOnMeasure: { // the same row, reflowing the moment the sweep has measured where its words are, before anything else is asked of the page
+    expect: {},
+    html: '<div id="row2" style="display: flex; gap: 6px; background: linear-gradient(#111, #161616); padding: 8px"><p style="margin: 0; color: #ddd">Words that move on once measured</p></div><script>new MutationObserver((_, o) => { if (!document.getElementById("sweep-still")) return; o.disconnect(); const b = document.createElement("span"); b.style.cssText = "flex: none; width: 30%; height: 1.2em; background: #c8c8c8"; document.getElementById("row2").prepend(b); }).observe(document.head, { childList: true })</script>',
+  },
   midTransition: { // C3 reviews 1 and 2, M1: white words on a backdrop a transition is taking from white to black over ten minutes; at every screen it is still light, and it is read from the pixels as it stands, the transition left running (C3.2; every other state is ui/e2e/sweep-motion.test.mjs)
     expect: { contrast: EVERYWHERE, motion: REDUCED },
     html: '<style>.dusk { background: #fff; transition: background-color 600s linear; padding: 8px; } .dusk p { margin: 0; color: #fff; }</style><div class="dusk" id="dusk"><p>White words on a backdrop that darkens slowly</p></div><script>setTimeout(() => { document.getElementById("dusk").style.backgroundColor = "#000"; }, 50)</script>',

@@ -708,10 +708,40 @@ export function focusState() {
  * { shrunk: true } instead. Where a transition is running, paused or
  * waiting on a property hiding the words changes (their color, fill,
  * shadow or stroke), it changes nothing and returns { moving: [what, …] }:
- * the screen is reported incomplete (C3.2). again measures the marked texts
- * once more, as they stand now, keeping their marks.
+ * the screen is reported incomplete (C3.2). With every result it returns
+ * where the words were as they were measured (places). Mode 'again'
+ * measures the marked texts once more, as they stand now, keeping their
+ * marks; mode 'places' only says where their words are now.
  */
-export function markTexts(again = false) {
+export function markTexts(mode) {
+  // placesNow: where each marked text's words are, as the rectangles of its
+  // own text nodes to the half pixel; words an animation carries (on them or
+  // a box around them) move all the time and are read as they were pictured
+  // (C3.2), so theirs is 'carried'. Measured with the fragments, in the same
+  // look, and again after the pictures (mode 'places'): the sweep reads a
+  // text's pixels only from pictures taken while its words were where they
+  // were measured (judgeContrast).
+  const placesNow = () => {
+    const out = {};
+    const h = (v) => Math.round(v * 2) / 2;
+    const carried = new Set(document.getAnimations().filter((a) => a.playState === 'running').map((a) => a.effect?.target).filter(Boolean));
+    for (const e of document.querySelectorAll('[data-sweep-behind]')) {
+      let by = e;
+      while (by && !carried.has(by)) by = by.parentElement;
+      const at = [];
+      if (!by) {
+        for (const n of e.childNodes) {
+          if (n.nodeType !== 3 || !n.textContent.trim()) continue;
+          const range = document.createRange();
+          range.selectNodeContents(n);
+          for (const q of range.getClientRects()) at.push([h(q.left), h(q.top), h(q.width), h(q.height)].join(','));
+        }
+      }
+      out[e.getAttribute('data-sweep-behind')] = by ? 'carried' : at.join(' ');
+    }
+    return out;
+  };
+  if (mode === 'places') return { places: placesNow() };
   if (window.visualViewport && visualViewport.scale < 1) return { shrunk: true };
   // shownOf: the part of a box (a text's own fragment, or an element's
   // box) that its overflow clips leave painted, or null only when one of
@@ -819,7 +849,7 @@ export function markTexts(again = false) {
     moving.push(`${target.tagName.toLowerCase()}${target.id ? '#' + target.id : ''}${cls} (${a.transitionProperty}, ${a.playState})`);
   }
   if (moving.length) return { moving };
-  const still = again && document.getElementById('sweep-still') || document.createElement('style');
+  const still = (mode === 'again' && document.getElementById('sweep-still')) || document.createElement('style');
   still.id = 'sweep-still';
   still.textContent = '[data-sweep-behind], [data-sweep-behind] *, [data-sweep-behind]::before, [data-sweep-behind]::after, [data-sweep-behind] *::before, [data-sweep-behind] *::after { transition-duration: 0s !important; transition-delay: 0s !important; }';
   document.head.append(still);
@@ -859,40 +889,7 @@ export function markTexts(again = false) {
   }
   // The screenshot is of the whole visible window: a clipped one came back
   // the wrong size after a touch browser's window was resized.
-  return { rects, any: Object.values(rects).some(Boolean), width: vv.width, height: vv.height };
-}
-
-/**
- * textPlaces runs in the page: where each marked text's words are, as the
- * rectangles of its own text nodes, to the half pixel. The sweep reads a
- * text's pixels only from pictures taken while its words were where they
- * were measured (judgeContrast): a page that reflows after it is at rest
- * (a key that grows once the house's frames arrive) moves them. Words an
- * animation carries are 'carried', wherever they are.
- */
-export function textPlaces() {
-  const out = {};
-  const h = (v) => Math.round(v * 2) / 2;
-  // Words an animation carries (on them or a box around them) move all the time and are read as they
-  // were pictured (C3.2): their place is not compared.
-  const carried = new Set(document.getAnimations().filter((a) => a.playState === 'running').map((a) => a.effect?.target).filter(Boolean));
-  for (const e of document.querySelectorAll('[data-sweep-behind]')) {
-    let by = e;
-    while (by && !carried.has(by)) by = by.parentElement;
-    if (by) {
-      out[e.getAttribute('data-sweep-behind')] = 'carried';
-      continue;
-    }
-    const at = [];
-    for (const n of e.childNodes) {
-      if (n.nodeType !== 3 || !n.textContent.trim()) continue;
-      const range = document.createRange();
-      range.selectNodeContents(n);
-      for (const q of range.getClientRects()) at.push([h(q.left), h(q.top), h(q.width), h(q.height)].join(','));
-    }
-    out[e.getAttribute('data-sweep-behind')] = at.join(' ');
-  }
-  return out;
+  return { rects, places: placesNow(), any: Object.values(rects).some(Boolean), width: vv.width, height: vv.height };
 }
 
 /**
