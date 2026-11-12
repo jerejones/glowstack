@@ -372,6 +372,15 @@ test('a native range says its value in words: aria-valuetext names the control\'
   tsFails('<input type="range" aria-valuetext="50" />', /says its value in words/);
 });
 
+test('a touch listener is passive, unless its file says why, and every listener names its event', () => {
+  tsPasses("grip.addEventListener('touchmove', moved, { passive: true });");
+  tsPasses("document.addEventListener('keydown', (e) => gestures.keyDown(e.key, e.repeat), capture);");
+  tsFails("grip.addEventListener('touchmove', (e) => { e.preventDefault(); moved(); }, { passive: false });", /pass \{ passive: true \}/);
+  tsFails("grip.addEventListener('touchstart', moved);", /pass \{ passive: true \}/);
+  assert.deepEqual(tsProblems('src/kit/Settings.tsx', "el.addEventListener('touchmove', own, { passive: false });"), [], 'the stepper\'s hold');
+  tsFails("el.addEventListener(kind, moved, { passive: true });", /name the event in quotes/);
+});
+
 test('an import() loads its chunk only when used: returned or awaited by a function, never run as the module loads', () => {
   tsPasses("const DesktopShell = lazy(() => import('../studio/DesktopShell.tsx'));");
   tsPasses("const L = later(() => import('./Looks.tsx').then((m) => m.Looks), NotLoaded);");

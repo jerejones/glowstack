@@ -379,6 +379,14 @@ function tagEnd(code: string, at: number): number {
   return code.length;
 }
 
+/**
+ * Files whose touch listener may cancel the browser's scroll, and why
+ * (tsProblems). Every other touch listener is passive.
+ */
+export const HOLDS_TOUCH: Record<string, string> = {
+  'src/kit/Settings.tsx': "the stepper's hold: once a hold is claimed, the touch is the hold's until it lifts (F6, M8)",
+};
+
 /** The one file that asks for reduced motion (styles/motion.ts): what reads it follows it as it changes. */
 export const MOTION_FILE = 'src/styles/motion.ts';
 
@@ -403,6 +411,16 @@ export function tsProblems(file: string, source: string): string[] {
   const lineOf = (index: number) => code.slice(0, index).split('\n').length;
   const at = (index: number, text: string) => problems.push(`${file}:${lineOf(index)}: ${text}`);
   const isColorFile = file === COLOR_FILE;
+  // A listener names its event, and one for a touch is passive: the browser's choice of a scroll
+  // stands (touch-action decides it, kitcss.test.ts), and no script cancels it, but where
+  // HOLDS_TOUCH says why (a wheel is never listened to, below).
+  for (const m of code.matchAll(/\.addEventListener\(/g)) {
+    const open = (m.index ?? 0) + m[0].length - 1;
+    const args = code.slice(open, closeOf(code, open));
+    const kind = /^\(\s*(['"`])([\w-]+)\1/.exec(args)?.[2];
+    if (kind === undefined) at(m.index ?? 0, 'addEventListener: name the event in quotes, so the touch rule can read it');
+    else if (/^touch(start|move)$/.test(kind) && !/\bpassive:\s*true\b/.test(args) && HOLDS_TOUCH[file] === undefined) at(m.index ?? 0, `addEventListener('${kind}'): pass { passive: true }, so no script can take a scroll from the browser, or say in HOLDS_TOUCH (tools/style.ts) why this one may`);
+  }
 
   // A wheel never changes a value: nothing here listens to one, and no control is one a wheel
   // steps (a number input, React Aria's NumberField). The native range ignores it (kit-walk-scroll-states).
