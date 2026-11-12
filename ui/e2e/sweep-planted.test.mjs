@@ -16,10 +16,14 @@
 //     box nothing; and anything reported outside a box fails, so a row
 //     that leaks into the page shows.
 //   - the matrix: a row whose findings depend on the screen (a width, a
-//     setting, a load under settings from the start) is alone on its page
-//     through the full sweep, every width, setting, edge and boot load,
-//     which proves the driver measures each screen with its own
-//     parameters.
+//     setting, a load under settings from the start) goes through the full
+//     sweep, every width, setting, edge and boot load, which proves the
+//     driver measures each screen with its own parameters. Those whose
+//     finding is in their own subtree share a page, two matrix boards (the
+//     layout and boot rows, the motion rows), each row in a box, held to
+//     the board's rules and to the smallest window at 130%; those about
+//     the page as a whole (sideways, readiness, what a load collects) are
+//     alone on theirs.
 //   - alone, one screen: a row about the page as a whole (sideways, a
 //     fixed strip, readiness, the title, the links, the focus walk), or
 //     whose script reaches past its own box, is alone on its page at one
@@ -55,7 +59,20 @@ const ONLY = process.env.PLANTS_ONLY ? process.env.PLANTS_ONLY.split(',') : null
 const RUN = Object.entries(PLANTS).filter(([n]) => !ONLY || ONLY.includes(n));
 const BOARD = RUN.filter(([n, p]) => way(n, p) === 'board');
 const ALONE_RUN = RUN.filter(([n, p]) => way(n, p) === 'alone');
-const MATRIX = RUN.filter(([n, p]) => way(n, p) === 'matrix');
+const ALL_MATRIX = RUN.filter(([n, p]) => way(n, p) === 'matrix');
+/**
+ * Matrix rows whose finding is in their own subtree share a page through the matrix too, each in a
+ * box of its own: one board of rows found by layout and by a load under settings, one of rows found
+ * by motion. Rows about the page as a whole (sideways, readiness, what a load collects) stay alone.
+ */
+const MATRIX_BOARDS = [
+  ['clipped130', 'targetMid', 'targetPhone', 'ring130', 'smallAtBoot'],
+  ['midTransition', 'midAnimation', 'moving', 'movingCanvas'],
+].map((names) => names.filter((n) => ALL_MATRIX.some(([m]) => m === n))).filter((names) => names.length);
+const ON_MATRIX_BOARD = new Set(MATRIX_BOARDS.flat());
+const MATRIX = ALL_MATRIX.filter(([n]) => !ON_MATRIX_BOARD.has(n));
+const MATRIX_ON_BOARDS = ALL_MATRIX.filter(([n]) => ON_MATRIX_BOARD.has(n));
+const mboardOf = (name) => '/mboard' + MATRIX_BOARDS.findIndex((names) => names.includes(name));
 
 /** The board's screens: a phone and a desk, each tall enough to hold the whole board in its window. */
 const TALL = 9000;
@@ -72,7 +89,10 @@ const head = `<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Planted</title><style>${STYLE}
   [data-plant] { position: relative; isolation: isolate; background: #101010; margin: 24px 0; }</style>`;
 const page = (plant) => `${head}<body${plant.ungated ? '' : ' data-gate data-live="true"'}>${plant.bare ? plant.html : `<main id="top">${CLEAN}${plant.html ?? ''}</main>`}`;
-const board = () => `${head}<body data-gate data-live="true"><main id="top">${CLEAN}${BOARD.map(([n, p]) => `<section data-plant="${n}">${p.html ?? ''}</section>`).join('')}</main>`;
+const boxes = (rows) => `${head}<body data-gate data-live="true"><main id="top">${CLEAN}${rows.map(([n, p]) => `<section data-plant="${n}">${p.html ?? ''}</section>`).join('')}</main>`;
+const board = () => boxes(BOARD);
+// A matrix board must fit the smallest window (320 by 568) at 130%, so its boxes sit closer.
+const mboard = (i) => boxes(MATRIX_BOARDS[i].map((n) => [n, PLANTS[n]])).replace('</style>', '  [data-plant] { margin: 12px 0; }</style>');
 
 let server, base, browser;
 before(async () => {
@@ -85,6 +105,8 @@ before(async () => {
     }
     if (req.url === '/favicon.ico') { res.writeHead(204).end(); return; }
     if (req.url === '/board') { res.writeHead(200, { 'content-type': 'text/html' }).end(board()); return; }
+    const m = /^\/mboard(\d+)$/.exec(req.url);
+    if (m && MATRIX_BOARDS[Number(m[1])]) { res.writeHead(200, { 'content-type': 'text/html' }).end(mboard(Number(m[1]))); return; }
     const plant = PLANTS[req.url.slice(1)];
     if (!plant) { res.writeHead(404).end(); return; }
     res.writeHead(200, { 'content-type': 'text/html' });
@@ -101,7 +123,7 @@ after(async () => {
 
 const expect = plantExpect(PLANTS);
 /** The board's expectations: its own title and heading, no link but none, no way on needed. */
-const boardExpect = (route) => (route === '/board' ? { title: 'Planted', heading: 'A clean page', link: () => false, needs: [] } : expect(route));
+const boardExpect = (route) => (route === '/board' || route.startsWith('/mboard') ? { title: 'Planted', heading: 'A clean page', link: () => false, needs: [] } : expect(route));
 
 /** found maps each check reported on a route to the sorted labels it was seen at. */
 function found(route, all) {
@@ -132,7 +154,9 @@ function byBox(result, box) {
 
 let boardResult, matrixRows, aloneRows;
 const boardSwept = async () => (boardResult ??= BOARD.length ? await sweep(browser, base, ['/board'], { widths: BOARD_WIDTHS, settings: SETTINGS, edges: false, boots: [], expect: boardExpect }) : null);
-const matrixSwept = async () => (matrixRows ??= MATRIX.length ? findings(await sweep(browser, base, MATRIX.map(([n]) => '/' + n), { expect })) : []);
+let matrixResult;
+const matrixSweep = async () => (matrixResult ??= await sweep(browser, base, [...MATRIX.map(([n]) => '/' + n), ...MATRIX_BOARDS.map((_, i) => '/mboard' + i)], { expect: boardExpect }));
+const matrixSwept = async () => (matrixRows ??= ALL_MATRIX.length ? findings(await matrixSweep()) : []);
 const aloneSwept = async () => (aloneRows ??= ALONE_RUN.length ? findings(await sweep(browser, base, ALONE_RUN.map(([n]) => '/' + n), { widths: ONE, settings: [SETTINGS[0]], edges: false, boots: [], expect })) : []);
 
 const sorted = (o) => Object.fromEntries(Object.entries(o).map(([c, at]) => [c, [...at].sort()]));
@@ -177,6 +201,27 @@ for (const [name, plant] of MATRIX) {
   const checks = Object.keys(plant.expect);
   test(`matrix, ${name}: ${checks.join(' and ')}, at exactly the listed screens, and nothing else`, { skip }, async () => {
     assert.deepEqual(found('/' + name, await matrixSwept()), sorted(plant.expect));
+  });
+}
+for (const [name, plant] of MATRIX_ON_BOARDS) {
+  const checks = Object.keys(plant.expect);
+  test(`matrix board, ${name}: ${checks.join(' and ')}, at exactly the listed screens, and nothing else`, { skip }, async () => {
+    assert.deepEqual(found(mboardOf(name), findings(byBox(await matrixSweep(), name))), sorted(plant.expect));
+  });
+}
+for (const [i, names] of MATRIX_BOARDS.entries()) {
+  test(`matrix board ${i} (${names.join(', ')}): nothing is reported outside a box, and it fits the smallest window at 130%`, { skip }, async () => {
+    assert.deepEqual(found('/mboard' + i, findings(byBox(await matrixSweep(), null))), {});
+    const ctx = await browser.newContext({ viewport: { width: 320, height: 568 } });
+    try {
+      const p = await ctx.newPage();
+      await p.goto(base + '/mboard' + i, { waitUntil: 'load' });
+      await p.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
+      const h = await p.evaluate(() => document.scrollingElement.scrollHeight);
+      assert.ok(h <= 568, `the board is ${h} px tall at 320 px and 130%, more than the smallest window's 568: a box below it would be measured off the window`);
+    } finally {
+      await ctx.close();
+    }
   });
 }
 
