@@ -75,7 +75,7 @@ function paint(map, functions) {
  * given back with its own never-run stretches, outside the functions
  * nested in it.
  */
-function browserEntries(dir) {
+export function browserEntries(dir) {
   const sources = new Map();
   const scripts = new Map(); // key → { map, fns: Map<"s-e", {s, e, hit}> }
   const sourceOf = (e) => e.source ?? readFileSync(join(dir, `source-${createHash('sha1').update(e.url).digest('hex')}.js`), 'utf8');
@@ -236,7 +236,7 @@ async function main() {
 }
 
 /** istanbul reports a set of V8 entries as istanbul's per-file data (coverage-final.json). */
-async function istanbul(out, sets) {
+export async function istanbul(out, sets) {
   const mcr = new CoverageReport({
     name: 'ui/src',
     outputDir: out,

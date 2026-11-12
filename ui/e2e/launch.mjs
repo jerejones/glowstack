@@ -148,7 +148,9 @@ function recording() {
 function covered(browser, dir) {
   mkdirSync(dir, { recursive: true });
   const live = new Set();
+  const first = new WeakMap(); // each page's first address: the route it was opened at
   const start = async (page) => {
+    page.on('framenavigated', (f) => { if (f === page.mainFrame() && !first.has(page)) first.set(page, f.url()); });
     try {
       await page.coverage.startJSCoverage({ resetOnNavigation: false, reportAnonymousScripts: false });
       live.add(page);
@@ -157,12 +159,14 @@ function covered(browser, dir) {
   const stop = async (page) => {
     if (!live.delete(page)) return;
     try {
+      const at = first.get(page) ?? page.url();
       const entries = (await page.coverage.stopJSCoverage()).filter((e) => /\/assets\/.*\.js(\?|$)/.test(e.url));
       // Each script's source (with its inline source map) is written once, beside the counts.
       for (const e of entries) {
         const src = join(dir, `source-${createHash('sha1').update(e.url).digest('hex')}.js`);
         if (!existsSync(src)) writeFileSync(src, e.source);
         delete e.source;
+        e.page = at; // where the page was opened, for a coverage of one route (ui/e2e/select/holes.mjs)
       }
       if (entries.length) writeFileSync(join(dir, `${process.pid}-${randomUUID()}.json`), JSON.stringify(entries));
     } catch {}
