@@ -798,10 +798,18 @@ Numbered by slice, so slices built side by side never collide.
   without reduced motion; at the edges 320, 899, 900, 1279, 1280 and
   1920, at 100% and 130%; and loaded under 130% and reduced motion from
   the start, at 390 and 1440. Its test table is
-  `ui/e2e/sweep/plants.mjs`: each row is a page with one thing planted
-  (or nothing), and the exact screens, by width and setting, where each
-  check must report it. `ui/e2e/sweep-planted.test.mjs` fails if a check
-  is reported anywhere else, or missing from any listed screen, and
+  `ui/e2e/sweep/plants.mjs`: each row is one thing planted (or nothing),
+  and the exact screens, by width and setting, where each check must
+  report it. `ui/e2e/sweep-planted.test.mjs` fails if a check is reported
+  anywhere else, or missing from any listed screen. A row found
+  everywhere whose defect stays in its own subtree is measured in a box
+  of its own on one tall board, at 390 and 1440 in all four settings,
+  each finding attributed to its box, nothing allowed outside a box; a
+  row whose findings depend on the screen goes through every width,
+  setting, edge and load from the start, alone on its page; a row about
+  the page as a whole is alone at one screen. Each row's verdict agreed
+  with the one-page-per-row test it replaced, and the sideways and faded
+  checks taken out turned the same rows red in both. And
   `ui/e2e/sweep/guarantees.test.mjs` fails if a sentence below names a
   row that does not exist or a row is named by no sentence. Each
   sentence below holds wherever its rows say, and nowhere is more

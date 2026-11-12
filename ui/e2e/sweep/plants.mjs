@@ -2,9 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The sweep's own test table (docs/architecture.md, F4c.2): one page per
-// row, the row's HTML alone on a clean page, and every check the row must
-// trip with the exact widths and settings it must be found at. A row
+// The sweep's own test table (docs/architecture.md, F4c.2): each row's
+// HTML (on a clean page, or in a box of its own on a board of rows), and
+// every check the row must trip with the exact widths and settings it must
+// be found at. A row
 // with no checks must report nothing anywhere. sweep-planted.test.mjs
 // runs it; guarantees.test.mjs checks that every guarantee in the docs
 // names rows that exist here, and that every row is named.
