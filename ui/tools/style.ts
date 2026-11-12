@@ -409,6 +409,13 @@ export function tsProblems(file: string, source: string): string[] {
   for (const m of code.matchAll(/\bonWheel\b|['"]wheel['"]|\bNumberField\b|\buseScrollWheel\b|type\s*[=:]\s*['"]number['"]/g)) {
     at(m.index, `${m[0]}: a wheel would change a value here; a scroll never changes one (F6.11)`);
   }
+  // A chunk loads only when used (tools/chunks.ts reads the build): an import() is what a function
+  // returns (lazy(() => import(…)), later(…)) or awaits, never a statement run as the module loads.
+  for (const m of code.matchAll(/\bimport\(/g)) {
+    const before = code.slice(0, m.index).trimEnd();
+    if (/\btypeof$/.test(before)) continue; // a type
+    if (!/(?:=>|\bawait)$/.test(before)) at(m.index, 'import(): load a chunk only when used, from a function: lazy(() => import(…)), or await import(…) inside one');
+  }
   // A native range says its value as a person would (kit S5): aria-valuetext is the control's spoken
   // words (units.ts: spoken, spokenSpeed, spokenPercent), never left to the bare number.
   for (const m of code.matchAll(/<input\b/g)) {

@@ -11,7 +11,9 @@
 // (WOFF2 is compressed already). That is every face an English page can
 // fetch; a face for other scripts is fetched only for a character in it.
 // Chunks loaded with import() (the studio, the show editor, three.js) are
-// not in index.html and do not count.
+// not in index.html and do not count; that they stay out of the first
+// load, and three.js in the house's own chunk, is tools/chunks.ts's,
+// checked here too.
 //
 //   node tools/first-load.ts [path/to/index.html]
 //
@@ -19,6 +21,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
+import { chunkProblems, readChunks } from './chunks.ts';
 
 /** The budget, in gzipped bytes. */
 export const BUDGET = 200_000;
@@ -87,12 +90,13 @@ function main(index: string): number {
   }
   const kb = (n: number) => (n / 1000).toFixed(1) + ' kB';
   const line = `first load: ${kb(total)} gzipped of ${kb(BUDGET)} (index.html, ${files.length} file${files.length === 1 ? '' : 's'} and ${fonts} font${fonts === 1 ? '' : 's'})`;
-  if (total > BUDGET) {
-    console.error(line + ': over budget. Load more of it with lazy() or import().');
-    return 1;
-  }
-  console.log(line);
-  return 0;
+  const over = total > BUDGET;
+  if (over) console.error(line + ': over budget. Load more of it with lazy() or import().');
+  else console.log(line);
+  const chunks = chunkProblems(readChunks(index), html);
+  if (chunks.length) console.error('chunks:\n  ' + chunks.join('\n  '));
+  else console.log('chunks: the desktop, the show editor, the Workshop, /kit and the house load only when used; three.js only in the house\'s chunk');
+  return over || chunks.length ? 1 : 0;
 }
 
 if (import.meta.main) {

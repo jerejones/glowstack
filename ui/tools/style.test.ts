@@ -372,3 +372,12 @@ test('a native range says its value in words: aria-valuetext names the control\'
   tsFails('<input type="range" aria-valuetext="50" />', /says its value in words/);
 });
 
+test('an import() loads its chunk only when used: returned or awaited by a function, never run as the module loads', () => {
+  tsPasses("const DesktopShell = lazy(() => import('../studio/DesktopShell.tsx'));");
+  tsPasses("const L = later(() => import('./Looks.tsx').then((m) => m.Looks), NotLoaded);");
+  tsPasses("async function f() { mod = await import('../house/house.ts'); }");
+  tsPasses("let mod: typeof import('../house/house.ts');");
+  tsFails("void import('../studio/DesktopShell.tsx');", /load a chunk only when used/);
+  tsFails("const p = import('../studio/DesktopShell.tsx');", /load a chunk only when used/);
+});
+
