@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -282,6 +281,26 @@ func TestTheVersionCoversEverythingPutOnAndRaiseRead(t *testing.T) {
 	}
 }
 
+// changeWaits is told when change, started while a command holds the
+// house, next waits for the lock it needs: a reload and a look put on
+// through /api/v1 the stack's, a try-on change the command lock, a dimmer
+// set through /api/v1 the dimmers'. Only that caller is told of: the hub
+// and the sockets take the same locks.
+func changeWaits(r *rig, change string) (waits <-chan struct{}, stop func()) {
+	switch change {
+	case "a reload":
+		return contendedIn("app.(*App).Reload", func(fn func()) { r.a.Stack.Contended.Store(&fn) }), func() { r.a.Stack.Contended.Store(nil) }
+	case "the try-on":
+		// Only commands take the command lock, and the one held has it.
+		return contended(func(fn func()) { r.uiOf().hooks.commandsContended.Store(&fn) }), func() { r.uiOf().hooks.commandsContended.Store(nil) }
+	case "the house":
+		return contendedIn("stack.(*Stack).Push", func(fn func()) { r.a.Stack.Contended.Store(&fn) }), func() { r.a.Stack.Contended.Store(nil) }
+	default: // a dimmer
+		return contendedIn("app.(*App).SetDimmers", func(fn func()) { r.a.OnContended(func(lock string) { onlyIf(lock == "dimmers", fn) }) }),
+			func() { r.a.OnContended(nil) }
+	}
+}
+
 // WP1 review 8 (R12c). A change to any of the four things the version
 // covers can't land between a Put on's (or a try-on Raise's) comparison
 // and its commit: the command holds, from the first to the last, what
@@ -290,25 +309,6 @@ func TestTheVersionCoversEverythingPutOnAndRaiseRead(t *testing.T) {
 // Here each change is started while the command is held inside its
 // transaction, after its comparison: it waits, the command commits on
 // what it compared, and the change follows.
-// anyWait is told when a caller next waits for any lock a command can
-// hold: the command lock, the stack's, the dimmers' or the library's.
-func anyWait(r *rig) <-chan struct{} {
-	got := make(chan struct{})
-	var once sync.Once
-	fn := func() { once.Do(func() { close(got) }) }
-	r.uiOf().hooks.commandsContended.Store(&fn)
-	r.a.Stack.Contended.Store(&fn)
-	r.a.OnContended(func(string) { fn() })
-	return got
-}
-
-// stopWaiting undoes anyWait.
-func stopWaiting(r *rig) {
-	r.uiOf().hooks.commandsContended.Store(nil)
-	r.a.Stack.Contended.Store(nil)
-	r.a.OnContended(nil)
-}
-
 func TestNothingTheVersionCoversLandsBetweenCompareAndCommit(t *testing.T) {
 	t.Parallel()
 	for _, change := range []string{"a reload", "the try-on", "the house", "a dimmer"} {
@@ -343,7 +343,7 @@ func TestNothingTheVersionCoversLandsBetweenCompareAndCommit(t *testing.T) {
 						return
 					}
 					held = true
-					waits := anyWait(r)
+					waits, stop := changeWaits(r, change)
 					go func() {
 						defer close(landed)
 						switch change {
@@ -360,7 +360,7 @@ func TestNothingTheVersionCoversLandsBetweenCompareAndCommit(t *testing.T) {
 						}
 					}()
 					<-waits // the change waits for a lock this command holds
-					stopWaiting(r)
+					stop()
 					// Nothing it covers changed while the command is in (the
 					// stack's and the dimmers' locks are this command's: the
 					// history's order says those, below).

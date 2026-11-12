@@ -6,6 +6,7 @@ package uiapi
 
 import (
 	"bytes"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -38,17 +39,6 @@ func holdAt(t *testing.T, hook *atomic.Pointer[func(string)]) (reached <-chan st
 	return got, stop
 }
 
-// arrival is told when the next command arrives at u (hooks.arrivedAt).
-func arrival(t *testing.T, u *ui) <-chan struct{} {
-	t.Helper()
-	got := make(chan struct{})
-	var once sync.Once
-	fn := func(int64) { once.Do(func() { close(got) }) }
-	u.hooks.arrivedAt.Store(&fn)
-	t.Cleanup(func() { u.hooks.arrivedAt.Store(nil) })
-	return got
-}
-
 // contended is told when a caller next finds the lock it is given held
 // and waits for it (Stack.Contended, App.OnContended,
 // hooks.commandsContended).
@@ -57,6 +47,20 @@ func contended(set func(func())) <-chan struct{} {
 	var once sync.Once
 	set(func() { once.Do(func() { close(got) }) })
 	return got
+}
+
+// contendedIn is contended, told only of a caller running fn, a function
+// as a stack trace names it ("app.(*App).RenderFrame"). A lock's hook
+// doesn't say who waits, and others take the same locks: the hub, a
+// socket, a try-on's drawer.
+func contendedIn(fn string, set func(func())) <-chan struct{} {
+	return contended(func(told func()) {
+		set(func() {
+			if bytes.Contains(debug.Stack(), []byte(fn)) {
+				told()
+			}
+		})
+	})
 }
 
 // onlyIf calls fn when ok.
@@ -99,9 +103,24 @@ func TestAnUndoIsOneChange(t *testing.T) {
 	during := make(chan map[string][]byte, 1)
 	skew := func(string) {
 		u.clock.skew.Add(commandMaxAge.Milliseconds() + 100)
-		// A frame drawn while the undo is in its transaction, on the frame
-		// loop's own goroutine as it would be: it may wait for the stack.
+		// A frame drawn while the undo is in its transaction, on a
+		// goroutine of its own as the frame loop's is. The undo goes on
+		// only once the frame waits for a lock the undo holds (the
+		// dimmers', taken first, or the stack's), or, were it to wait for
+		// neither, once it is drawn.
+		house := func(fn func()) {
+			r.a.OnContended(func(lock string) { onlyIf(lock == "dimmers", fn) })
+			r.a.Stack.Contended.Store(&fn)
+		}
+		waits := contendedIn("app.(*App).RenderFrame", house)
 		go func() { clk.Advance(25 * time.Millisecond); during <- r.frame() }()
+		select {
+		case <-waits:
+		case f := <-during:
+			during <- f
+		}
+		r.a.OnContended(nil)
+		r.a.Stack.Contended.Store(nil)
 	}
 	u.hooks.committing.Store(&skew)
 	a := sc.do("undo", "", nil)
@@ -135,10 +154,11 @@ func TestOneIDRunsOnceThroughItsCommit(t *testing.T) {
 	first := make(chan answer)
 	go func() { first <- r.send("quick_light", req, map[string]any{"place": "porch", "color": "white"}) }()
 	<-reached
-	arrived := arrival(t, r.uiOf())
+	waits := contended(func(fn func()) { r.uiOf().hooks.commandsContended.Store(&fn) })
 	second := make(chan answer)
 	go func() { second <- r.send("quick_light", req, map[string]any{"place": "porch", "color": "white"}) }()
-	<-arrived // the second has arrived, the first still in its transaction
+	<-waits // the second waits for the command lock, the first in its transaction
+	r.uiOf().hooks.commandsContended.Store(nil)
 	release()
 	a, b := (<-first).must(t), (<-second).must(t)
 	if a.IDs[0] != b.IDs[0] || a.V != b.V || r.a.Stack.Len() != 1 {
@@ -259,10 +279,11 @@ func TestOrderIsCheckedAtTheWrite(t *testing.T) {
 	first := make(chan answer)
 	go func() { first <- r.send("dimmer.set", one, map[string]any{"zone": "porch", "level": 0.2}) }()
 	<-reached
-	arrived := arrival(t, r.uiOf())
+	waits := contended(func(fn func()) { r.uiOf().hooks.commandsContended.Store(&fn) })
 	second := make(chan answer)
 	go func() { second <- r.send("dimmer.set", two, map[string]any{"zone": "porch", "level": 0.8}) }()
-	<-arrived // seq 2 has arrived, seq 1 still in its transaction
+	<-waits // seq 2 waits for the command lock, seq 1 in its transaction
+	r.uiOf().hooks.commandsContended.Store(nil)
 	release()
 	(<-first).must(t)
 	(<-second).must(t)
