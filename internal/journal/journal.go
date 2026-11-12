@@ -401,6 +401,15 @@ func (j *Journal) Flush() error {
 	return j.saver.Flush()
 }
 
+// Settle waits until no save of the history's is armed or running (see
+// storage.Saver.Settle). Tests call it after Flush to read a settled
+// state.
+func (j *Journal) Settle() {
+	if j.saver != nil {
+		j.saver.Settle()
+	}
+}
+
 // Close writes pending changes.
 func (j *Journal) Close() error {
 	if j.saver == nil {

@@ -5,7 +5,6 @@
 package app
 
 import (
-	"bytes"
 	"reflect"
 	"runtime"
 	"strings"
@@ -23,7 +22,8 @@ import (
 //
 //   - reached: everything the App reaches through its fields, read
 //     exactly (reachOf);
-//   - ownGoroutines: the goroutines Glowstack's code started;
+//   - ownGoroutines: the goroutines running Glowstack's code, or started
+//     by it, timers' callbacks included;
 //   - ownHeap: the live objects Glowstack's code allocated, by the
 //     allocation sites the memory profile records.
 
@@ -125,10 +125,11 @@ func reachOf(v any) reached {
 // own is Glowstack's code: a frame of it in a stack.
 const own = "github.com/jerejones/glowstack/"
 
-// ownGoroutines is how many goroutines Glowstack's code started that are
-// still there. The savers' saves run on goroutines the timers start
-// (created by time.goFunc), which come and go on the real clock; those
-// aren't counted.
+// ownGoroutines is how many goroutines are running Glowstack's code, or
+// were started by it, however they were started: a go statement, or a
+// timer's callback (created by time.goFunc). The savers' callbacks are
+// counted too, so heldBy settles them first; the test's own goroutine
+// and the paused parallel tests are the same in every reading.
 func ownGoroutines() int {
 	buf := make([]byte, 1<<20)
 	for {
@@ -139,7 +140,17 @@ func ownGoroutines() int {
 		}
 		buf = make([]byte, 2*len(buf))
 	}
-	return bytes.Count(buf, []byte("\ncreated by "+own))
+	n := 0
+	for g := range strings.SplitSeq(string(buf), "\n\n") {
+		for line := range strings.SplitSeq(g, "\n") {
+			// A function's line; its file's is indented.
+			if strings.HasPrefix(line, own) || strings.HasPrefix(line, "created by "+own) {
+				n++
+				break
+			}
+		}
+	}
+	return n
 }
 
 // ownHeap is the live objects, and their bytes, that Glowstack's code
@@ -208,15 +219,19 @@ type dragHeld struct {
 // heldBy reads what a holds once its saves are done: the stack's, the
 // history's and the dimmers' savers run on timers of their own, and one
 // caught in the middle holds its file's encoding, so they are flushed
-// first, which waits for a save under way. Then two collections, so the
-// profile is of what is live (sync.Pool's second-chance cache empty
-// too).
+// first, which waits for a save under way, and then settled, which waits
+// for a callback that fired before the flush to return. Then two
+// collections, so the profile is of what is live (sync.Pool's
+// second-chance cache empty too).
 func heldBy(t *testing.T, a *App) dragHeld {
 	t.Helper()
 	for _, flush := range []func() error{a.saver.Flush, a.Journal.Flush, a.levels.saver.Flush, a.levels.setterSaver.Flush} {
 		if err := flush(); err != nil {
 			t.Fatal(err)
 		}
+	}
+	for _, settle := range []func(){a.saver.Settle, a.Journal.Settle, a.levels.saver.Settle, a.levels.setterSaver.Settle} {
+		settle()
 	}
 	h := dragHeld{reached: reachOf(a), goroutines: ownGoroutines()}
 	runtime.GC()

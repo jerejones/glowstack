@@ -97,6 +97,37 @@ func TestSaverDebounces(t *testing.T) {
 	}
 }
 
+// Settle returns only once no timer of the saver's is armed and each one
+// that fired has run its callback to the end: a save due at once, a timer
+// Flush stopped, and one the clock reached.
+func TestSaverSettles(t *testing.T) {
+	t.Parallel()
+	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+	var saves atomic.Int32
+	s := NewSaver(time.Hour, func() error { saves.Add(1); return nil }, nil).On(clk)
+	s.Settle() // nothing armed
+	for _, step := range []struct {
+		what string
+		do   func()
+	}{
+		{"a save due at once", func() {}},
+		{"a timer Flush stopped", func() {
+			if err := s.Flush(); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"a timer the clock reached", func() { clk.Advance(time.Hour) }},
+	} {
+		n := saves.Load()
+		s.Trigger()
+		step.do()
+		s.Settle()
+		if saves.Load() != n+1 || clk.Waiting() != 0 {
+			t.Fatalf("%s: settled with %d saves of %d, %d timers armed", step.what, saves.Load(), n+1, clk.Waiting())
+		}
+	}
+}
+
 func TestSaverFlushNothingToDo(t *testing.T) {
 	var saves atomic.Int32
 	s := NewSaver(time.Hour, func() error { saves.Add(1); return nil }, nil)

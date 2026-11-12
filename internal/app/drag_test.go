@@ -159,7 +159,7 @@ func TestLongDragHoldsItsMemory(t *testing.T) {
 		t.Errorf("the App reaches %d more bytes, more than %d", n, maxHeldBytes)
 	}
 	if n := after.goroutines - before.goroutines; n > 0 {
-		t.Errorf("%d more goroutines started by Glowstack", n)
+		t.Errorf("%d more goroutines running or started by Glowstack's code", n)
 	}
 	if n := after.objects - before.objects; n > maxHeldObjects {
 		t.Errorf("%d more live objects allocated by Glowstack, more than %d", n, maxHeldObjects)

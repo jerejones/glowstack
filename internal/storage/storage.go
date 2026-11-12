@@ -286,12 +286,18 @@ type Saver struct {
 	closed     bool
 	generation uint64     // identifies the currently scheduled callback
 	saving     sync.Mutex // serializes save calls
+	// pending counts the timers armed whose callback has neither been
+	// stopped nor returned; idle is signalled when it falls to zero.
+	pending int
+	idle    *sync.Cond
 }
 
 // NewSaver returns a Saver calling save at most once per interval. Errors
 // from background saves go to onError (which may be nil).
 func NewSaver(interval time.Duration, save func() error, onError func(error)) *Saver {
-	return &Saver{interval: interval, save: save, onError: onError, now: time.Now, timers: clock.Real{}}
+	s := &Saver{interval: interval, save: save, onError: onError, now: time.Now, timers: clock.Real{}}
+	s.idle = sync.NewCond(&s.mu)
+	return s
 }
 
 // On has s keep time by c: its interval and its timer are c's. Call it
@@ -316,11 +322,49 @@ func (s *Saver) Trigger() {
 	wait := max(0, s.interval-s.now().Sub(s.last))
 	s.generation++
 	generation := s.generation
+	s.pending++
 	s.timer = s.timers.AfterFunc(wait, func() {
+		defer func() {
+			s.mu.Lock()
+			s.settled()
+			s.mu.Unlock()
+		}()
 		if err := s.runPending(generation); err != nil && s.onError != nil {
 			s.onError(err)
 		}
 	})
+}
+
+// stopTimer stops the armed timer, if any. Called with mu held.
+func (s *Saver) stopTimer() {
+	if s.timer == nil {
+		return
+	}
+	if s.timer.Stop() {
+		s.settled() // its callback will never run
+	}
+	s.timer = nil
+}
+
+// settled notes that one armed timer is done with: stopped, or its
+// callback returned. Called with mu held.
+func (s *Saver) settled() {
+	s.pending--
+	if s.pending == 0 {
+		s.idle.Broadcast()
+	}
+}
+
+// Settle waits until no timer of the saver's is armed and no callback of
+// one is still running, so that nothing of the saver's runs until the
+// next Trigger. Tests call it, after Flush and with nothing triggering a
+// save, to read a settled state.
+func (s *Saver) Settle() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for s.pending > 0 {
+		s.idle.Wait()
+	}
 }
 
 // run saves if dirty.
@@ -336,10 +380,7 @@ func (s *Saver) runPending(generation uint64) error {
 		s.mu.Unlock()
 		return nil
 	}
-	if s.timer != nil {
-		s.timer.Stop()
-		s.timer = nil
-	}
+	s.stopTimer()
 	dirty := s.dirty
 	s.dirty = false
 	if dirty {
@@ -361,10 +402,7 @@ func (s *Saver) runPending(generation uint64) error {
 // Flush saves now if anything changed since the last save.
 func (s *Saver) Flush() error {
 	s.mu.Lock()
-	if s.timer != nil {
-		s.timer.Stop()
-		s.timer = nil
-	}
+	s.stopTimer()
 	s.mu.Unlock()
 	return s.run()
 }
