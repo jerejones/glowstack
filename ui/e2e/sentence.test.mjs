@@ -91,7 +91,12 @@ describe('the try-on sentence', { concurrency: 6 }, () => {
    * open starts a phone on a try-on of Quiet blue on the shed's ridge at
    * 100%, with the page's socket under the test's hand: hold() keeps what
    * the server sends from reaching the page, release() lets it through.
+   * Its pongs pass while held: the link stays live however long the test
+   * takes (what a held pong does is timing.test's), and only the state the
+   * page has not heard is late.
    */
+  const isPong = (m) => typeof m === 'string' && m.startsWith('{"type":"pong"');
+
   async function open() {
     const ctx = await browser.newContext(VIEWPORTS[0]);
     let holding = false;
@@ -99,7 +104,7 @@ describe('the try-on sentence', { concurrency: 6 }, () => {
     await ctx.routeWebSocket(/\/api\/ui\/v1\/ws\?/, (ws) => {
       const server = ws.connectToServer();
       ws.onMessage((m) => server.send(m));
-      server.onMessage((m) => (holding ? queue.push([ws, m]) : ws.send(m)));
+      server.onMessage((m) => (holding && !isPong(m) ? queue.push([ws, m]) : ws.send(m)));
     });
     const page = await ctx.newPage();
     const changes = [];
