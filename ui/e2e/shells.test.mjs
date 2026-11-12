@@ -214,23 +214,8 @@ describe('the shells', { concurrency: 16 }, () => {
     }
   });
 
-  test('?shell= overrides the width for the session', { skip }, async () => {
-    const ctx = await browser.newContext(DESK);
-    try {
-      const page = await ctx.newPage();
-      await page.goto(gs.url + '/v2/?shell=phone');
-      await page.getByRole('navigation', { name: 'Tabs' }).waitFor();
-      await page.getByRole('link', { name: 'Looks', exact: true }).click();
-      await page.waitForURL('**/v2/looks');
-      assert.equal(await page.getByRole('navigation', { name: 'Tabs' }).count(), 1, 'still the phone after moving');
-      await page.reload();
-      await page.getByRole('navigation', { name: 'Tabs' }).waitFor();
-      await page.goto(gs.url + '/v2/?shell=auto');
-      await page.getByRole('banner').waitFor();
-    } finally {
-      await ctx.close();
-    }
-  });
+  // ?shell= for the session (read, kept across moves and a reload, forgotten by auto) is
+  // shell.test.ts's (readOverride, keepOverride): each planted defect was red there.
 
   test('the tabs move without a reload, under a prefix, and put focus on the new screen', { skip }, async () => {
     const { ctx, page, seen } = await open(PHONE, '', { base: gs.px.url + '/prefix' });
@@ -319,33 +304,35 @@ describe('the shells', { concurrency: 16 }, () => {
     }
   });
 
-  test('not found: an unknown path, a place or strip that does not exist, a view with no name', { skip }, async () => {
+  // Which paths are no page, and which ids do not exist, are routes.test.ts's and check.test.ts's.
+  // Here, the not-found screen as each shell draws it: each of NotFound's branches (an unknown path,
+  // a place, a view), its title, and each shell's way back, once.
+  test('not found: an unknown path, a place that does not exist, a view with no name', { skip }, async () => {
     const cases = [
-      ['nope/at/all', 'There’s no page here', /no page at “\/nope\/at\/all”/],
-      ['place/no-such-place', 'There’s no such place', /“no-such-place” isn’t a place on this house/],
-      ['workshop/views/lens', 'There’s no such view', /no view called “lens”/],
+      [PHONE, 'Go to Tonight', 'nope/at/all', 'There’s no page here', /no page at “\/nope\/at\/all”/],
+      [DESK, 'Go to the studio', 'place/no-such-place', 'There’s no such place', /“no-such-place” isn’t a place on this house/],
+      [PHONE, 'Go to Tonight', 'workshop/views/lens', 'There’s no such view', /no view called “lens”/],
       // A strip that does not exist, and a view named what every object has ("constructor"),
       // are check.test.ts's; the screen draws them as it draws the place and the view.
     ];
-    for (const [options, way] of [[PHONE, 'Go to Tonight'], [DESK, 'Go to the studio']]) {
-      for (const [path, title, line] of cases) {
-        const { ctx, page, seen } = await open(options, path);
-        try {
-          await page.getByRole('heading', { level: 1, name: title }).waitFor();
-          assert.match(await page.locator('main').innerText(), line);
-          assert.equal(await page.title(), 'Not found · Glowstack');
-          await page.getByRole('link', { name: way }).click();
-          await page.waitForURL('**/v2/');
-          assert.deepEqual(seen.errors, []);
-        } finally {
-          await ctx.close();
-        }
+    for (const [options, way, path, title, line] of cases) {
+      const { ctx, page, seen } = await open(options, path);
+      try {
+        await page.getByRole('heading', { level: 1, name: title }).waitFor();
+        assert.match(await page.locator('main').innerText(), line);
+        assert.equal(await page.title(), 'Not found · Glowstack');
+        await page.getByRole('link', { name: way }).click();
+        await page.waitForURL('**/v2/');
+        assert.deepEqual(seen.errors, []);
+      } finally {
+        await ctx.close();
       }
     }
   });
 
+  // Which pages are desk jobs is the route table's (routes.test.ts): every one draws the one DeskJob.
   test('a desk job on the phone says so and leads back to Tonight', { skip }, async () => {
-    for (const [path, title] of [['shows/1', 'Show editor'], ['workshop/places', 'Places'], ['workshop/travel', 'Travel paths'], ['workshop/schedule', 'Schedule']]) {
+    for (const [path, title] of [['shows/1', 'Show editor']]) {
       const { ctx, page } = await open(PHONE, path);
       try {
         await page.getByRole('heading', { level: 1, name: title }).waitFor();
@@ -432,16 +419,9 @@ describe('the shells', { concurrency: 16 }, () => {
     }
   });
 
-  test('reduced motion stills the sheet and the reconnecting mark', { skip }, async () => {
-    const { ctx, page } = await open({ ...PHONE, reducedMotion: 'reduce' }, 'dimmers');
-    try {
-      await page.locator('dialog[open]').waitFor();
-      const dur = await page.locator('dialog[open] > div').evaluate((d) => getComputedStyle(d).transitionDuration);
-      assert.equal(dur, '0s');
-    } finally {
-      await ctx.close();
-    }
-  });
+  // Reduced motion stills the sheet and the reconnecting mark: every transition and animation names a
+  // motion token or is set to none under reduced motion (tools/style.ts, rule 4), and every motion
+  // token is 0s then (tokens.test.ts). The sheet's slide written as 240ms was red here and there.
 
   // Nothing scrolls sideways at 130% and from 320 px: the sweep's check, on every route at
   // 320 (and every other width and edge), at 100% and 130%, the unknown path among them.
