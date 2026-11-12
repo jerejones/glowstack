@@ -15,14 +15,30 @@ import assert from 'node:assert/strict';
 import type { Commands, Outcome, Sent } from '../api/commands.ts';
 import type { TryOn } from '../api/types.gen.ts';
 
-// The page this runs on is not the try-on, so "it went on" leaves the
-// screen where it is (the browser test follows it to Tonight).
-(globalThis as { location?: unknown }).location = { pathname: '/v2/looks', href: 'http://h/v2/looks', search: '' };
+// The page's address and history, as the router reads and moves them: the
+// page starts on Looks, which is not the try-on, so "it went on" leaves the
+// screen where it is until a test goes to the try-on (go).
+const page = new URL('http://h/v2/looks');
+const moves: string[] = [];
+/** go puts the page at a path, as a load would. */
+const go = (path: string) => { page.href = new URL(path, page).href; };
+const g = globalThis as Record<string, unknown>;
+g.location = { get href() { return page.href; }, get pathname() { return page.pathname; }, get search() { return page.search; } };
+const fakeHistory = {
+  state: null as unknown,
+  scrollRestoration: 'auto',
+  replaceState(s: unknown, _: string, url?: string) { fakeHistory.state = s; if (url) { moves.push('replace'); go(url); } },
+  pushState(s: unknown, _: string, url: string) { fakeHistory.state = s; moves.push('push'); go(url); },
+};
+g.history = fakeHistory;
+g.addEventListener = () => {};
+const { startRouter } = await import('../app/router.ts');
+startRouter({ baseURI: 'http://h/v2/', querySelector: () => null } as unknown as Document);
 
 const { provideCommands } = await import('../api/client.ts');
 const { store } = await import('../api/store.ts');
 const { frozen, forget, putOn, putting, refusedText, shownTryOn } = await import('./putting.ts');
-const { changeTryOn, lockedFor } = await import('./lock.ts');
+const { changeTryOn, lockedFor, raise } = await import('./lock.ts');
 const { clearEdits, editOf, refuse, track } = await import('./edits.ts');
 const { WORDS } = await import('../words.ts');
 const { WORDS: TRY } = await import('./tryWords.ts');
@@ -217,4 +233,52 @@ test('the sentence shows the try-on pressed from the press until the answer, wha
   assert.equal(shownTryOn(putting(), mine(null)), null);
   assert.equal(shownTryOn(putting(), undefined), undefined, 'not known yet');
   forget();
+});
+
+test('it went on while the try-on or one of its sheets is on screen: Tonight, in the try-on\'s own history entry; on another screen, the screen stays', async () => {
+  for (const [at, want] of [['/v2/try', '/v2/'], ['/v2/try/place', '/v2/'], ['/v2/try/time', '/v2/'], ['/v2/looks', '/v2/looks'], ['/v2/look/1', '/v2/look/1']] as [string, string][]) {
+    for (const first of ['state', 'reply']) {
+      go(at);
+      moves.length = 0;
+      state(tryon('t12'));
+      putOn(tryon('t12'), false);
+      if (first === 'state') {
+        state(null); // the state before the reply: it went on
+        assert.equal(location.pathname, want, `${at}, the state first`);
+        sent.at(-1)!.answer(done(v));
+        await tick();
+      } else {
+        sent.at(-1)!.answer(done(v + 1));
+        await tick();
+        assert.equal(location.pathname, at, `${at}: the reply alone moves nothing`);
+        state(null);
+        await tick();
+      }
+      assert.equal(location.pathname, want, `${at}, the ${first} first`);
+      assert.deepEqual(moves, want === at ? [] : ['replace'], `${at}: the try-on's entry is replaced, so Back does not return to it`);
+      assert.equal(putting().kind, 'idle');
+    }
+  }
+  go('/v2/looks');
+});
+
+test('the raise sends what its button names: each dimmer at 0% set to the level shown, one undo group, tracked as the raise', async () => {
+  const count = sent.length;
+  assert.equal(raise([{ zone: 'shed', name: 'Shed', from: 0, to: 1 }, { zone: '', name: '', from: 0, to: 0.8 }] as never), true);
+  const mine = sent.slice(count);
+  assert.deepEqual(mine.map((c) => [c.name, c.args]), [['dimmer.set', { zone: 'shed', level: 1 }], ['dimmer.set', { zone: '', level: 0.8 }]]);
+  const groups = mine.map((c) => (c.opts as { group?: string }).group);
+  assert.ok(groups[0] && groups[0] === groups[1], 'one undo group');
+  assert.equal(editOf('raise').busy, true);
+  mine[0]!.answer(done(v));
+  mine[1]!.answer({ kind: 'refused', code: 'stale', text: 'No.' });
+  await tick();
+  await tick();
+  assert.deepEqual(editOf('raise'), { busy: false, error: 'No.' });
+  // a second raise has a group of its own
+  raise([{ zone: 'tower', name: 'Tower', from: 0, to: 1 }] as never);
+  assert.notEqual((sent.at(-1)!.opts as { group?: string }).group, groups[0]);
+  sent.at(-1)!.answer(done(v));
+  await tick();
+  clearEdits();
 });
