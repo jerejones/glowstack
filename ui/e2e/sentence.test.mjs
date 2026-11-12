@@ -22,7 +22,7 @@
 import { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { VIEWPORTS, chrome, glowctlBin, ownServers, playwright, startGlowstack } from './harness.mjs';
+import { VIEWPORTS, chrome, glowctlBin, ownServers, playwright, startGlowstack, stopClock } from './harness.mjs';
 
 // Its tests share the browser, each with a server of its own: they run side by side, six at once.
 describe('the try-on sentence', { concurrency: 6 }, () => {
@@ -97,8 +97,10 @@ describe('the try-on sentence', { concurrency: 6 }, () => {
    */
   const isPong = (m) => typeof m === 'string' && m.startsWith('{"type":"pong"');
 
-  async function open() {
+  /** open opens the try-on on a phone. clock: the page's time is Playwright's, to be stopped (stopClock). */
+  async function open({ clock = false } = {}) {
     const ctx = await browser.newContext(VIEWPORTS[0]);
+    if (clock) await ctx.clock.install();
     let holding = false;
     const queue = [];
     await ctx.routeWebSocket(/\/api\/ui\/v1\/ws\?/, (ws) => {
@@ -301,7 +303,7 @@ describe('the try-on sentence', { concurrency: 6 }, () => {
     // Put on waits for any part's change (edits.pending, the same for every part): one part shows it.
     if (name === 'bright') test(`${name}: a change still pending holds Put on back; then what went on is the changed sentence`, { skip }, async () => {
       await clean();
-      const o = await open();
+      const o = await open({ clock: true });
       try {
         let let_go;
         const gate = new Promise((ok) => (let_go = ok));
@@ -312,11 +314,19 @@ describe('the try-on sentence', { concurrency: 6 }, () => {
           await gate;
           await r.fulfill({ response: res });
         });
+        // A change unanswered for 5 s of the page's time is unconfirmed, and Put on is free again: the page's
+        // time stands still while the change is pending, so a busy machine's slow looks stay inside it.
+        await stopClock(o.page);
         await part.change(o.page);
         await until(async () => await putOnButton(o.page).isDisabled(), 'Put on waits for the change');
         await later(300);
         assert.equal(await putOnButton(o.page).isDisabled(), true, 'still waiting while the change is pending');
         let_go();
+        await o.page.clock.resume();
+        // Nor did it ping: its last pong is old by the hub's clock, which refuses a press stamped with it as
+        // too late (F3b.10). Press once the page has heard a pong to a ping sent since (client.ts heardSince).
+        const since = await o.page.evaluate(() => Date.now());
+        await o.page.waitForFunction((at) => { const s = window.glowstack.stamp(); return s !== null && Date.now() - s.ago > at; }, since);
         const atPress = await pressPutOn(o.page);
         for (const [k, v] of Object.entries(part.want)) assert.equal(atPress[k], v, `the change is in the sentence (${k})`);
         await onTonight(o.page);
