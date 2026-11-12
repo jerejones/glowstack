@@ -49,7 +49,7 @@ describe('the try-on sentence', { concurrency: 6 }, () => {
       if (await fn()) return;
       await new Promise((ok) => setTimeout(ok, 100));
     }
-    assert.fail(`timed out: ${what}`);
+    assert.fail(`timed out: ${typeof what === 'function' ? await what() : what}`);
   };
   const later = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
@@ -202,7 +202,12 @@ describe('the try-on sentence', { concurrency: 6 }, () => {
       await c.click();
       await page.evaluate(() => 0); // the request, if it went, is seen by now
       return page.asked[kind] > n;
-    }, `the ${kind} was taken`);
+    }, async () => {
+      const c = control();
+      const one = (await c.count()) ? c.first() : null;
+      const said = (await page.locator('main').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 400);
+      return `the ${kind} was taken (sent ${page.asked[kind] - n}; the control: ${one ? `"${await one.innerText().catch(() => '?')}", busy ${await one.getAttribute('aria-busy').catch(() => '?')}, enabled ${await one.isEnabled().catch(() => '?')}` : 'none'}; live ${await page.evaluate(() => document.querySelector('[data-gate]')?.getAttribute('data-live'))}; the screen said: ${said})`;
+    });
   }
 
   /** pressPutOn presses Put on and returns the sentence shown at that moment. */
@@ -226,15 +231,20 @@ describe('the try-on sentence', { concurrency: 6 }, () => {
   const PARTS = {
     bright: {
       control: (page) => page.getByRole('slider', { name: /^Brightness of/ }),
-      // pressed until it takes: a key while the gate is shut for a moment does nothing, by design
+      // pressed until it takes: a key while the gate is shut for a moment does nothing, by design. Taken is
+      // the change leaving the page, as for a press (pressed()): a refusal puts the slider back to the
+      // server's value, which can come before the slider is read.
       change: async (page) => {
         const slider = page.getByRole('slider', { name: /^Brightness of/ });
+        const n = asked(page).change;
         await until(async () => {
+          if (page.asked.change > n) return true;
           await live(page);
           await slider.focus();
           await page.keyboard.press('Home');
-          return (await slider.inputValue()) === '0';
-        }, 'the brightness went to 0');
+          await page.evaluate(() => 0); // the request, if it went, is seen by now
+          return page.asked.change > n;
+        }, 'the brightness change was sent');
       },
       want: { bright: 0 },
     },
