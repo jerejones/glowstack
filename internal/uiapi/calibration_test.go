@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -164,5 +165,39 @@ func TestCalibrationStepsAreTheSessions(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(pfile); string(got) != string(pbefore) {
 		t.Errorf("practice mode saved:\n%s", got)
+	}
+}
+
+// A calibration command tells its listeners itself, so the hub can
+// publish its change before the command returns. Its reply is still
+// done, at a version that holds the change, never "couldn't confirm it":
+// the version before the change is read before the command runs. Here
+// cal.start publishes before it returns, every time. It is sent with no
+// session, so no screen's own topic is published after it either.
+func TestACalibrationPublishedBeforeItReturnsIsConfirmed(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{manual: true, clock: clock.NewManual(time.Unix(1_790_000_000, 0)), live: true})
+	u := r.uiOf()
+	cmd := u.commandTable["cal.start"]
+	start := cmd.direct
+	var pub atomic.Uint64
+	cmd.direct = func(x *run, args any) (CommandReply, *ErrorDetail) {
+		out, said := start(x, args)
+		u.hub.mark(topicCalibration)
+		pub.Store(u.hub.update())
+		return out, said
+	}
+	u.commandTable["cal.start"] = cmd // before any request reads the table
+	before := u.hub.version()
+	reply := r.send("cal.start", CommandRequest{ID: "c1"}, map[string]any{"target": eaveMid}).must(t)
+	published := pub.Load()
+	if published <= before {
+		t.Fatalf("the calibration was not published as it ran: version %d, %d before", published, before)
+	}
+	if reply.V < published {
+		t.Errorf("the reply's version is %d, before the calibration was published at %d", reply.V, published)
+	}
+	if !r.cal().State().Lighting {
+		t.Error("the calibration did not start")
 	}
 }
