@@ -50,8 +50,15 @@ import { join, relative, resolve } from 'node:path';
 import { BUILD_CONFIG, ROOT, Sources, WHOLE_APP, pageInputs, twin } from './frontend.mjs';
 import { GO_PROGRAMS, RUN_ENV, digest, goInputs, jsEnvNames, shEnvNames } from './digest.mjs';
 
-/** Test files run at once by default (see the commit that set it for the measurement). */
-export const JOBS = 4;
+/**
+ * Test files run at once by default. Measured on one change to a kit
+ * control's stylesheet (12 files and 3 sweep routes run), CPU-s and wall
+ * from a cgroup: 1 at once 306 and 113 s, 2 322 and 59 s, 3 343 and 43 s,
+ * 4 361 and 35 s, 8 505 and 27 s. Every file: 2 at once 974 and 148 s, 4
+ * 1,098 and 105 s, 8 1,377 and 111 s. Past 3, each second saved costs
+ * two CPU-seconds or more, all of it contention.
+ */
+export const JOBS = 3;
 /** Recorded passes kept per file or route: enough to go back and forth between a few branches. */
 const KEEP = 8;
 /** The sweep: recorded per route. */
