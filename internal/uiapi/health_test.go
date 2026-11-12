@@ -342,10 +342,10 @@ func TestHealthWhenAControllerStopsAnswering(t *testing.T) {
 	}
 	noDarkClaim(t, h)
 	// The porch's frames still arrive: it is only its checks that fail.
-	_, before := f.devs["porch"].Frame()
-	time.Sleep(200 * time.Millisecond)
-	if _, after := f.devs["porch"].Frame(); after.Frames <= before.Frames {
-		t.Errorf("the porch's frames stopped: %d then %d", before.Frames, after.Frames)
+	select {
+	case <-f.devs["porch"].Shown():
+	case <-time.After(5 * time.Second):
+		t.Error("the porch's frames stopped: none shown in 5 s once its checks failed")
 	}
 
 	sc := r.screen("Hall phone")
