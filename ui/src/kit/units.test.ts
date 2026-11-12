@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { feet, inUnits, lights, line, meters, parse, seedOf, spoken, spokenSpeed } from './units.ts';
+import { feet, inUnits, lights, line, meters, parse, seedOf, spoken, spokenSpeed, readLength, readWhole, stepLimits, typedDecimal } from './units.ts';
 import { spokenPercent } from './range.ts';
 
 test('the three units, as the design writes them', () => {
@@ -54,4 +54,33 @@ test('lengths and speeds as a person would say them', () => {
 test('a typed seed: a whole number from 0 to 65535, in up to five digits; anything else is none yet', () => {
   for (const [t, v] of [['0', 0], ['7', 7], [' 42 ', 42], ['65535', 65535], ['00012', 12]] as const) assert.equal(seedOf(t), v, t);
   for (const t of ['', ' ', '65536', '99999', '123456', '-1', '1.5', '1e3', '0x10', 'seed', '4 2']) assert.equal(seedOf(t), null, t);
+});
+
+// The stepper's and the length's editors (kit S1 and M2): what a typed number reads as, and each
+// limit's line. That the line is linked to the disabled control is the sweep's (undescribed).
+test('a stepper\'s typed number: a whole number within its least and most, or what is wrong', () => {
+  assert.deepEqual(readWhole(' 24 ', 1, Infinity), { value: 24 });
+  assert.deepEqual(readWhole('0', 1, Infinity), { error: '1 or more' });
+  assert.deepEqual(readWhole('13', 1, 12), { error: 'From 1 to 12' });
+  assert.deepEqual(readWhole('12', 1, 12), { value: 12 });
+  for (const t of ['', '2.5', '-3', '1e2', 'ten']) assert.deepEqual(readWhole(t, 1, 12), { error: 'Type a whole number' }, t);
+});
+
+test('a stepper at a limit: that button off, the line says why; its own reason first', () => {
+  assert.deepEqual(stepLimits(1, 1, Infinity, null, 'A band is at least 1 light'), { atMin: true, atMax: false, lessWhy: 'A band is at least 1 light', moreWhy: null, line: 'A band is at least 1 light' });
+  assert.deepEqual(stepLimits(12, 1, 12, null, undefined, '12 bands is the most'), { atMin: false, atMax: true, lessWhy: null, moreWhy: '12 bands is the most', line: '12 bands is the most' });
+  assert.deepEqual(stepLimits(5, 1, 12, null), { atMin: false, atMax: false, lessWhy: null, moreWhy: null, line: null });
+  assert.equal(stepLimits(1, 1, 12, 'Lost touch with Glowstack', 'At least 1').line, 'Lost touch with Glowstack');
+  assert.equal(stepLimits(0, 1, 12, null).lessWhy, 'At the least', 'a limit with no words of its own still says one');
+  assert.equal(stepLimits(13, 1, 12, null).moreWhy, 'At the most');
+});
+
+test('a length typed in a unit: read in that unit, within its least and most, the error in that unit\'s words; lights are whole', () => {
+  assert.deepEqual(readLength('4.5', 'm', 60, 0.5, 20), { value: 4.5 });
+  assert.deepEqual(readLength('900', 'm', 60, 0.5, 20), { error: 'Between 50 cm and 20 m' });
+  assert.deepEqual(readLength('90', 'ft', 60, 0.5, 20), { error: 'Between 1 ft 8 in and 66 ft' });
+  assert.deepEqual(readLength('x', 'ft', 60, 0.5, 20), { error: 'Type a length in feet' });
+  const twenty = readLength('20', 'ft', 60, 0.5, 20);
+  assert.ok('value' in twenty && Math.abs(twenty.value - 6.096) < 1e-9, JSON.stringify(twenty));
+  assert.deepEqual([typedDecimal('m'), typedDecimal('ft'), typedDecimal('lights')], [true, true, false], 'the phone\'s keyboard: decimal for meters and feet, whole for lights');
 });

@@ -36,7 +36,7 @@ import { Icon, TRAVELS, type IconName } from './Icon.tsx';
 import { Slider } from './Slider.tsx';
 import { TextField } from './TextField.tsx';
 import { defined, demoAttrs, Guarded, Reasoned, useGated, type Demo, type Gated, type GuardProps, type Report } from './control.tsx';
-import { inUnits, parse, seedOf, spoken, UNITS, type Unit } from './units.ts';
+import { inUnits, readLength, readWhole, seedOf, spoken, stepLimits, typedDecimal, UNIT_WORD, UNITS, type Unit } from './units.ts';
 import type { RGB } from './BrightnessStrip.tsx';
 import { cssColor } from '../styles/color.ts';
 import { vars } from '../styles/vars.ts';
@@ -267,15 +267,13 @@ export function Stepper({ label, value, min = 1, max = Infinity, words, minReaso
   const { isDisabled, reason, why, report, guard } = useGated(gate);
   const [typing, setTyping] = useState(false);
   const trigger = useReturnFocus(typing);
-  const atMin = value <= min;
-  const atMax = value >= max;
+  const { atMin, atMax, lessWhy, moreWhy, line } = stepLimits(value, min, max, reason, minReason, maxReason);
   // Each bound is a control of its own to the guard (F6 review 7, M13): inert at its limit as when the
   // stepper is, so a press begun on a minus at its least never steps, whatever the value becomes before it ends.
-  const lessGate = useGated({ disabled: why ?? (atMin ? (minReason ?? 'At the least') : null) });
-  const moreGate = useGated({ disabled: why ?? (atMax ? (maxReason ?? 'At the most') : null) });
+  const lessGate = useGated({ disabled: why ?? lessWhy });
+  const moreGate = useGated({ disabled: why ?? moreWhy });
   const less = usePressRepeat((r) => r(onChange)(Math.max(min, value - 1)), lessGate.inert, lessGate.take);
   const more = usePressRepeat((r) => r(onChange)(Math.min(max, value + 1)), moreGate.inert, moreGate.take);
-  const line = reason ?? (atMin ? (minReason ?? null) : atMax ? (maxReason ?? null) : null);
   if (typing)
     return (
       <Guarded guard={guard}>
@@ -284,12 +282,7 @@ export function Stepper({ label, value, min = 1, max = Infinity, words, minReaso
         initial={String(value)}
         decimal={false}
         disabled={why}
-        read={(t) => {
-          const n = Number(t.trim());
-          if (!/^\d+$/.test(t.trim())) return { error: 'Type a whole number' };
-          if (n < min || n > max) return { error: Number.isFinite(max) ? `From ${min} to ${max}` : `${min} or more` };
-          return { value: n };
-        }}
+        read={(t) => readWhole(t, min, max)}
         onApply={report((n: number) => {
           onChange?.(n);
           setTyping(false);
@@ -355,8 +348,6 @@ export function Seed({ value, onChange, ...gate }: Gated & { value: number; onCh
   );
 }
 
-const UNIT_WORD: Record<Unit, string> = { m: 'meters', ft: 'feet', lights: 'lights' };
-
 /** `demo` (/kit only) draws a state on the slider. */
 export function Length({ label, meters, min, max, perMeter, unit, onUnit, onChange, demo, ...gate }: Gated & { label: string; meters: number; min: number; max: number; perMeter: number; unit: Unit; onUnit?: (u: Unit) => void; onChange?: (m: number) => void; demo?: Demo | undefined }) {
   const { isDisabled, reason, why, report, guard } = useGated(gate);
@@ -375,15 +366,10 @@ export function Length({ label, meters, min, max, perMeter, unit, onUnit, onChan
             <NumberEditor
               label={`${label}, in ${UNIT_WORD[unit]}`}
               initial={asNumber(unit)}
-              decimal={unit !== 'lights'}
+              decimal={typedDecimal(unit)}
               disabled={why}
               lineElsewhere
-              read={(t) => {
-                const m = parse(t, unit, perMeter);
-                if (m === null) return { error: `Type a length in ${UNIT_WORD[unit]}` };
-                if (m < min || m > max) return { error: `Between ${inUnits(min, perMeter)[unit]} and ${inUnits(max, perMeter)[unit]}` };
-                return { value: m };
-              }}
+              read={(t) => readLength(t, unit, perMeter, min, max)}
               onApply={report((m: number) => {
                 onChange?.(m);
                 setTyping(false);
