@@ -11,7 +11,44 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chrome, playwright, socketSwitch, startGlowstack, stopClock, watch } from './harness.mjs';
-import { still, watchKit } from './kitwalk.mjs';
+
+/**
+ * still waits until no finite animation is running (a sheet sliding up),
+ * however long it lasts: none in two reads in a row, a frame apart. It reads
+ * from here, never on the page's frames, which stop with a stopped clock.
+ */
+export async function still(page) {
+  const moving = () => page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running' && a.effect?.getComputedTiming().endTime !== Infinity).length);
+  for (let quiet = 0; quiet < 2; ) {
+    await page.waitForTimeout(16);
+    quiet = (await moving()) ? 0 : quiet + 1;
+  }
+}
+
+/**
+ * watchKit counts what reached /kit's handlers and reads every committed
+ * value; state(scroller) gives both and the scroller's position, in one
+ * round trip to the page.
+ */
+export async function watchKit(page) {
+  await page.evaluate(() => {
+    window.__heard = 0;
+    document.addEventListener('kit-heard', () => { window.__heard++; });
+    window.__values = () => {
+      const out = [location.href, document.querySelectorAll('dialog[open], [role=menu], form').length];
+      for (const e of document.querySelectorAll('input, textarea, [role=switch], [role=radio], [aria-pressed], [aria-valuetext], [data-opens], [aria-live], [data-testid]')) {
+        if (e.closest('[data-live-announcer]')) continue; // React Aria's announcer (a button that starts waiting says so), not a value
+        out.push([e.value, e.getAttribute('aria-checked'), e.getAttribute('aria-pressed'), e.getAttribute('aria-valuetext'), e.hasAttribute('data-opens') ? e.getAttribute('aria-label') ?? e.textContent : '', e.hasAttribute('aria-live') || e.hasAttribute('data-testid') ? e.textContent : ''].join('~'));
+      }
+      return out.join('|');
+    };
+  });
+  return {
+    heard: () => page.evaluate(() => window.__heard),
+    values: () => page.evaluate(() => window.__values()),
+    state: (scroller) => scroller.evaluate((s) => ({ heard: window.__heard, values: window.__values(), top: s.scrollTop, below: s.scrollHeight - s.clientHeight - s.scrollTop })),
+  };
+}
 
 // Its tests share the server and the browser, and nothing else: they run side by side, seven at once (each holds one or two of the server's sixteen screens).
 describe('the controls kit', { concurrency: 7 }, () => {

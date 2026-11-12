@@ -42,7 +42,7 @@
  * inert is the one test of whether a control may act now: disabled for a
  * reason (the lost link included), busy, or read-only. The guard issues no
  * permit while it holds and voids every permit when it starts to hold, and
- * writes it as data-inert, where the walks read it (kitwalk.mjs).
+ * writes it as data-inert.
  */
 export function inert({ why, busy, readOnly }: { why: string | null; busy?: boolean | undefined; readOnly?: boolean | undefined }): boolean {
   return why !== null || !!busy || !!readOnly;

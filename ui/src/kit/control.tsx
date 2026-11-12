@@ -68,7 +68,7 @@ export interface GuardProps {
 /**
  * The parts a press can land on (the sweep's selector for a control), and
  * whether one looks unavailable: natively disabled, aria-disabled, waiting
- * (data-pending) or read-only. The walks use the same test (kitwalk.mjs).
+ * (data-pending) or read-only.
  */
 const PART = 'button, input, select, textarea, summary, [role=button], [role=tab], [role=switch], [role=slider], [role=checkbox], [role=radio], [role=menuitem], [role=option], [role=link], [tabindex]';
 function looksUnavailable(e: Element): boolean {
