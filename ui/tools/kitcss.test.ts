@@ -233,3 +233,19 @@ test('every control part\'s touch-action: a range\'s grip is pan-y, and nothing 
   assert.equal(spread.length, 2, spread.join('\n'));
   for (const g of spread) assert.match(g, /className=\{cx\(styles\.grip\)\}\s*$/, `${g}: a range's grip is a .grip`);
 });
+
+// Tonight (slice P1, standing difference 2): the favorites sit at least 16 px below the last card.
+// The gap is the favorites' own top padding, pushed down by margin-top: auto, never pulled up.
+test('Tonight: the favorites start at least 16 px below the last card', () => {
+  const favs = ruleSets('src/phone/Tonight.module.css').filter((r) => selectors(r).includes('.favs'));
+  assert.equal(favs.length, 1, 'one rule for .favs');
+  const r = favs[0] as Rule;
+  const top = decl(r, 'padding-top') ?? decl(r, 'padding')?.split(/\s+/)[0];
+  assert.ok(px(top) >= 16, `.favs's top padding is ${top} (${px(top)} px)`);
+  const margin = decl(r, 'margin-top') ?? decl(r, 'margin')?.split(/\s+/)[0] ?? '0';
+  assert.ok(margin === 'auto' || px(margin) >= 0, `.favs's top margin ${margin} never pulls it up`);
+  for (const s of ['.cards', '.card']) for (const c of ruleSets('src/phone/Tonight.module.css').filter((x) => selectors(x).includes(s))) {
+    const b = decl(c, 'margin-bottom') ?? decl(c, 'margin')?.split(/\s+/)[2] ?? '0';
+    assert.ok(!/^-/.test(resolve(tokens, b) ?? b), `${s} has no negative bottom margin`);
+  }
+});
