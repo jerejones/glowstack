@@ -70,7 +70,9 @@ const MATRIX_BOARDS = [
   ['midTransition', 'midAnimation', 'moving', 'movingCanvas'],
 ].map((names) => names.filter((n) => ALL_MATRIX.some(([m]) => m === n))).filter((names) => names.length);
 const ON_MATRIX_BOARD = new Set(MATRIX_BOARDS.flat());
-const MATRIX = ALL_MATRIX.filter(([n]) => !ON_MATRIX_BOARD.has(n));
+/** Rows collected per load by checks of their own, so they cannot be confused: one page, through the matrix. */
+const SHARED_PAGE = ['rest', 'error'].filter((n) => ALL_MATRIX.some(([m]) => m === n));
+const MATRIX = ALL_MATRIX.filter(([n]) => !ON_MATRIX_BOARD.has(n) && !(SHARED_PAGE.length > 1 && SHARED_PAGE.includes(n)));
 const MATRIX_ON_BOARDS = ALL_MATRIX.filter(([n]) => ON_MATRIX_BOARD.has(n));
 const mboardOf = (name) => '/mboard' + MATRIX_BOARDS.findIndex((names) => names.includes(name));
 
@@ -105,6 +107,7 @@ before(async () => {
     }
     if (req.url === '/favicon.ico') { res.writeHead(204).end(); return; }
     if (req.url === '/board') { res.writeHead(200, { 'content-type': 'text/html' }).end(board()); return; }
+    if (req.url === '/shared') { res.writeHead(200, { 'content-type': 'text/html' }).end(`${head}<body data-gate data-live="true"><main id="top">${CLEAN}${SHARED_PAGE.map((n) => PLANTS[n].html ?? '').join('')}</main>`); return; }
     const m = /^\/mboard(\d+)$/.exec(req.url);
     if (m && MATRIX_BOARDS[Number(m[1])]) { res.writeHead(200, { 'content-type': 'text/html' }).end(mboard(Number(m[1]))); return; }
     const plant = PLANTS[req.url.slice(1)];
@@ -123,7 +126,7 @@ after(async () => {
 
 const expect = plantExpect(PLANTS);
 /** The board's expectations: its own title and heading, no link but none, no way on needed. */
-const boardExpect = (route) => (route === '/board' || route.startsWith('/mboard') ? { title: 'Planted', heading: 'A clean page', link: () => false, needs: [] } : expect(route));
+const boardExpect = (route) => (route === '/board' || route === '/shared' || route.startsWith('/mboard') ? { title: 'Planted', heading: 'A clean page', link: () => false, needs: [] } : expect(route));
 
 /** found maps each check reported on a route to the sorted labels it was seen at. */
 function found(route, all) {
@@ -155,7 +158,7 @@ function byBox(result, box) {
 let boardResult, matrixRows, aloneRows;
 const boardSwept = async () => (boardResult ??= BOARD.length ? await sweep(browser, base, ['/board'], { widths: BOARD_WIDTHS, settings: SETTINGS, edges: false, boots: [], expect: boardExpect }) : null);
 let matrixResult;
-const matrixSweep = async () => (matrixResult ??= await sweep(browser, base, [...MATRIX.map(([n]) => '/' + n), ...MATRIX_BOARDS.map((_, i) => '/mboard' + i)], { expect: boardExpect }));
+const matrixSweep = async () => (matrixResult ??= await sweep(browser, base, [...MATRIX.map(([n]) => '/' + n), ...MATRIX_BOARDS.map((_, i) => '/mboard' + i), ...(SHARED_PAGE.length > 1 ? ['/shared'] : [])], { expect: boardExpect }));
 const matrixSwept = async () => (matrixRows ??= ALL_MATRIX.length ? findings(await matrixSweep()) : []);
 const aloneSwept = async () => (aloneRows ??= ALONE_RUN.length ? findings(await sweep(browser, base, ALONE_RUN.map(([n]) => '/' + n), { widths: ONE, settings: [SETTINGS[0]], edges: false, boots: [], expect })) : []);
 
@@ -207,6 +210,14 @@ for (const [name, plant] of MATRIX_ON_BOARDS) {
   const checks = Object.keys(plant.expect);
   test(`matrix board, ${name}: ${checks.join(' and ')}, at exactly the listed screens, and nothing else`, { skip }, async () => {
     assert.deepEqual(found(mboardOf(name), findings(byBox(await matrixSweep(), name))), sorted(plant.expect));
+  });
+}
+if (SHARED_PAGE.length > 1) {
+  test(`matrix, ${SHARED_PAGE.join(' and ')} on one page: each its own check at exactly its listed loads, and nothing else`, { skip }, async () => {
+    const want = {};
+    for (const n of SHARED_PAGE) Object.assign(want, PLANTS[n].expect);
+    assert.equal(Object.keys(want).length, SHARED_PAGE.length, 'one check each, none shared');
+    assert.deepEqual(found('/shared', await matrixSwept()), sorted(want));
   });
 }
 for (const [i, names] of MATRIX_BOARDS.entries()) {
