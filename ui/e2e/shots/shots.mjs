@@ -60,6 +60,16 @@ async function pool(jobs, n) {
   return out;
 }
 
+/** restState runs in the page: each part atRest (inspect.mjs) waits for, as it stands, for a shot that never got there. */
+function restState() {
+  return {
+    fonts: document.fonts.status,
+    gates: [...document.querySelectorAll('[data-gate]')].map((g) => g.getAttribute('data-live')),
+    house: document.querySelector('[data-house]')?.getAttribute('data-house') ?? null,
+    stats: window.glowstack?.house?.()?.stats?.() ?? null,
+  };
+}
+
 /**
  * takeShots writes a set: every route at every width into out, and
  * out/shots.json. label says what was shot (a commit). Resolves to the
@@ -80,6 +90,7 @@ export async function takeShots(browser, base, routes, out, { mount = '/v2/', la
       await page.screenshot({ path: join(out, file), fullPage: true, animations: 'disabled', caret: 'hide', mask: [page.locator(VOLATILE)], maskColor: '#808080' });
     } catch (e) {
       shot.failed = String(e.message).split('\n')[0].slice(0, 200);
+      shot.state = await page.evaluate(restState).catch((x) => String(x).split('\n')[0]);
       delete shot.file;
     }
     await ctx.close();
