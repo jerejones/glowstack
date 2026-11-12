@@ -490,29 +490,10 @@ describe('the house', { concurrency: 1 }, () => {
     }
   });
 
-  test('under reduced motion the house redraws slowly', { skip }, async () => {
-    // The page's time is the test's (Playwright's clock); the server's frames come as they come.
-    const { ctx, page } = await open(lit, { ...PHONE, reducedMotion: 'reduce' }, '', { clock: true });
-    try {
-      await stopClock(page);
-      // frames arrive while the page's time stands still: none is drawn but the one on its timer
-      const a = await stats(page);
-      await page.waitForFunction((n) => window.glowstack.house().stats().framesIn >= n, a.framesIn + 10);
-      const b = await stats(page);
-      assert.ok(b.framesApplied - a.framesApplied <= 1, `held while no time passed (${b.framesApplied - a.framesApplied} of ${b.framesIn - a.framesIn} drawn)`);
-      // then half a second of the page's time at a time: one frame drawn each, the newest
-      for (let i = 0; i < 4; i++) {
-        const before = await stats(page);
-        await page.waitForFunction((n) => window.glowstack.house().stats().framesIn >= n, before.framesIn + 2);
-        await page.clock.runFor(500);
-        const after = await stats(page);
-        assert.ok(after.framesApplied - before.framesApplied <= 1, `at most one drawn in 500 ms (${after.framesApplied - before.framesApplied} of ${after.framesIn - before.framesIn})`);
-        assert.ok(after.framesApplied - before.framesApplied >= 1, 'and the newest held is drawn: the slow frames keep coming');
-      }
-    } finally {
-      await ctx.close();
-    }
-  });
+  // Under reduced motion the house redraws slowly: at most one frame every 500 ms, the newest, is
+  // pacer.ts's rule (pacer.test.ts: SLOW_MS made 100 was red there and here). That the stage hands
+  // the house reduced motion is the held-frame case's below (its frames are held only under it:
+  // HouseStage's onReducedMotion removed was red there).
 
   /**
    * surfaces counts the canvas's pixels in exactly the roof and wall tokens
@@ -689,61 +670,10 @@ describe('the house', { concurrency: 1 }, () => {
     });
   }
 
-  // Review 2, R2-S1: setSite builds its model on the side and only the
-  // newest call puts it in the scene; one overtaken, or one finishing after
-  // dispose, leaves nothing behind. Driven through the built renderer module
-  // on canvases of its own, with the large site's own files.
-  test('two setSite calls at once leave one model in the scene; a setSite finishing after dispose leaves nothing (review 2, R2-S1)', { skip }, async () => {
-    const { ctx, page } = await open(quiet, DESK);
-    try {
-      await settled(page);
-      const r = await page.evaluate(async () => {
-        const chunk = (name) => performance.getEntriesByType('resource').map((e) => e.name).find((n) => new RegExp(`/assets/${name}-[\\w-]+\\.js$`).test(n));
-        const house = await import(chunk('house'));
-        const { parseGeometry } = await import(chunk('geometry'));
-        const api = new URL(document.querySelector('meta[name="glowstack-api"]').content, document.baseURI);
-        const site = await (await fetch(new URL('site', api))).json();
-        const bytes = await (await fetch(new URL('geometry', api))).arrayBuffer();
-        const glb = await (await fetch(new URL('scene', api))).arrayBuffer();
-        const info = { strips: site.strips, places: site.places, cameras: site.cameras, layers: site.scene.layers };
-        const canvas = () => {
-          const c = document.createElement('canvas');
-          c.style.cssText = 'position:fixed;left:0;top:0;width:400px;height:300px';
-          document.body.append(c);
-          return c;
-        };
-        const drawn = (h) => new Promise((ok) => {
-          const check = () => (h.stats().renders > 0 && !h.stats().pending ? ok(h.stats()) : requestAnimationFrame(check));
-          requestAnimationFrame(check);
-        });
-        const one = house.createHouse(canvas(), { tolerance: 8 });
-        await one.setSite(parseGeometry(bytes), { kind: 'model', glb }, info);
-        const single = (await drawn(one)).drawCalls;
-        const two = house.createHouse(canvas(), { tolerance: 8 });
-        await Promise.all([
-          two.setSite(parseGeometry(bytes), { kind: 'model', glb: glb.slice(0) }, info),
-          two.setSite(parseGeometry(bytes), { kind: 'model', glb: glb.slice(0) }, info),
-        ]);
-        const overlapped = (await drawn(two)).drawCalls;
-        const three = house.createHouse(canvas(), { tolerance: 8 });
-        const late = three.setSite(parseGeometry(bytes), { kind: 'model', glb: glb.slice(0) }, info);
-        three.dispose();
-        let error = null;
-        await late.catch((e) => { error = String(e); });
-        await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
-        const after = three.stats();
-        one.dispose();
-        two.dispose();
-        return { single, overlapped, error, renders: after.renders, lights: after.lights };
-      });
-      assert.ok(r.single > 0);
-      assert.equal(r.overlapped, r.single, `draw calls with two overlapping calls ${r.overlapped}, with one ${r.single}`);
-      assert.equal(r.error, null, 'a setSite finishing after dispose throws nothing');
-      assert.deepEqual([r.renders, r.lights], [0, 0], 'and draws nothing, set nothing up');
-    } finally {
-      await ctx.close();
-    }
-  });
+  // Review 2, R2-S1: setSite builds its model on the side and only the newest call puts it in the
+  // scene; one overtaken, or one finishing after dispose, leaves nothing behind. newest.ts's rule,
+  // newest.test.ts's every order: the newest-call check dropped is red there, and was green in the
+  // browser case this file had, whose draw count could not tell two commits from one.
 
   // Review 1's M2 (reloaded, then restarted at generation 0), review 3's R3-M1 (a failed load's
   // late list) and review 4's R4-M1 (a parse finishing after a newer load) are an old load's outcome
@@ -793,7 +723,10 @@ describe('the house', { concurrency: 1 }, () => {
     }
   });
 
-  test('the renderer drops a held frame when another site is committed, or when its check says no (review 5, R5-M1)', { skip }, async () => {
+  // A held frame whose check says no is dropped, and one whose check says yes is drawn at the slow
+  // rate: pacer.test.ts. house.ts asking the check when it draws is the case above's (its check
+  // ignored was red there). Here, house.ts dropping a held frame when another site is committed.
+  test('the renderer drops a held frame when another site is committed (review 5, R5-M1)', { skip }, async () => {
     const { ctx, page } = await open(quiet, DESK);
     try {
       await settled(page);
@@ -826,27 +759,10 @@ describe('the house', { concurrency: 1 }, () => {
         a.commit(await a.prepare(parseGeometry(bytes), { kind: 'model', glb: glb.slice(0) }, info));
         await wait(700);
         const commitCase = { applied: a.stats().framesApplied - held1, color: a.colorAt(0) };
-        // A held frame whose check says no when its time comes is dropped.
-        const b = await make();
-        let ok = true;
-        b.setFrame(frame(200), ranges, () => ok);
-        b.setFrame(frame(90), ranges, () => ok);
-        const held2 = b.stats().framesApplied;
-        ok = false;
-        await wait(700);
-        const checkCase = { applied: b.stats().framesApplied - held2, color: b.colorAt(0) };
-        // And when it says yes, it is drawn, at the slow rate.
-        const c = await make();
-        c.setFrame(frame(200), ranges, () => true);
-        c.setFrame(frame(90), ranges, () => true);
-        await wait(700);
-        const drawnCase = { color: c.colorAt(0) };
-        a.dispose(); b.dispose(); c.dispose();
-        return { commitCase, checkCase, drawnCase };
+        a.dispose();
+        return { commitCase };
       });
       assert.deepEqual(r.commitCase, { applied: 0, color: [0, 0, 0] }, 'held frame drawn into the newer site');
-      assert.deepEqual(r.checkCase, { applied: 0, color: [200, 200, 200] }, 'held frame drawn though its check said no');
-      assert.deepEqual(r.drawnCase, { color: [90, 90, 90] }, 'a held frame whose check says yes is drawn');
     } finally {
       await ctx.close();
     }
