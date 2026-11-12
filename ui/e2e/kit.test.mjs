@@ -149,22 +149,9 @@ describe('the controls kit', { concurrency: 7 }, () => {
   // tools/kitcss.test.ts (grown from their words, 12 px inside their ends). Equal shares were red
   // there and here.
 
-  test('the sheet takes focus on its title and gives it back to its opener', { skip }, async () => {
-    const { ctx, page } = await open({ ...DESK });
-    try {
-      const opener = page.getByRole('button', { name: 'Open a sheet' });
-      await opener.focus();
-      await page.keyboard.press('Enter');
-      const sheet = page.locator('dialog[open]');
-      await sheet.waitFor();
-      assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'A sheet');
-      await page.keyboard.press('Escape');
-      await sheet.waitFor({ state: 'detached' });
-      assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Open a sheet');
-    } finally {
-      await ctx.close();
-    }
-  });
+  // The sheet's focus (its title as it opens, back to its opener or the screen's heading as it closes):
+  // kit/dialog.test.ts (followDialog); Sheet's call to it, C1's sheet loaded on its own (tryon.test.mjs).
+  // The title not focused, and the undoing dropped, were red there and here.
 
   test('a slider is a native range: the keys step it, it reports, and its ring is the painted part\'s, not the row\'s', { skip }, async (t) => {
     for (const vp of [PHONE, DESK]) {

@@ -115,72 +115,12 @@ describe('the shells', { concurrency: 16 }, () => {
   // and Forward, every request under the prefix: the phone's chain (tryon.test.mjs, C1). A reload on
   // each move, focus left behind and aria-current dropped were red there and here.
 
-  test('Back, Escape and the down arrow close a sheet', { skip }, async () => {
-    const { ctx, page } = await open(PHONE, '');
-    try {
-      await page.locator('main h1').waitFor();
-      // Nothing links to the Dimmers sheet yet (P4b builds it), so the test
-      // moves the way the router's own links do: a history entry one deeper.
-      const push = (path) =>
-        page.evaluate((p) => {
-          history.pushState({ glowstack: { idx: (history.state?.glowstack?.idx ?? 0) + 1, scroll: 0 } }, '', p);
-          dispatchEvent(new PopStateEvent('popstate'));
-        }, path);
-      await push('dimmers');
-      const sheet = page.locator('dialog[open]');
-      await sheet.waitFor();
-      assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Dimmers', 'focus is on the sheet');
-      assert.equal(await page.locator('main h1').innerText(), 'Tonight', 'the screen stays under it');
-      await page.goBack();
-      await page.waitForURL('**/v2/');
-      assert.equal(await sheet.count(), 0, 'Back closed it');
+  // Closing a sheet: Escape, a phone's Back and the browser's own close are kit/dialog.test.ts's, Back
+  // in the app's history router.test.ts's, the down arrow (Close) C1's; a sheet from a link closing to
+  // its parent is routes.test.ts's, its focus to the screen's heading dialog.test.ts's and C1's. Each
+  // planted (cancel ignored, the browser's close ignored, no heading fallback, popstate not followed)
+  // was red there and here.
 
-      await push('dimmers');
-      await sheet.waitFor();
-      await page.keyboard.press('Escape');
-      await page.waitForURL('**/v2/');
-      assert.equal(await sheet.count(), 0, 'Escape closed it');
-
-      await push('dimmers');
-      await sheet.waitFor();
-      await page.getByRole('button', { name: 'Close' }).click();
-      await page.waitForURL('**/v2/');
-      assert.equal(await sheet.count(), 0, 'the down arrow closed it');
-
-      // The browser may close a dialog itself, with no cancel event; the route follows.
-      await push('dimmers');
-      await sheet.waitFor();
-      await page.evaluate(() => document.querySelector('dialog[open]').close());
-      await page.waitForURL('**/v2/');
-      assert.equal(await page.locator('dialog').count(), 0, 'a dialog the browser closed closes the route');
-    } finally {
-      await ctx.close();
-    }
-  });
-
-  test('a sheet or task screen opened from a link closes to its parent', { skip }, async () => {
-    const { ctx, page } = await open(PHONE, `place/${encodeURIComponent(longest().id)}`);
-    try {
-      await page.locator('dialog[open]').waitFor();
-      await page.keyboard.press('Tab');
-      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Close', 'Tab reaches the down arrow');
-      await page.keyboard.press('Enter');
-      await page.waitForURL('**/v2/');
-      assert.equal(await page.locator('dialog[open]').count(), 0);
-      assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Tonight', 'focus goes to the screen');
-
-      await page.goto(gs.url + '/v2/look/1/more');
-      await page.getByRole('button', { name: 'Close' }).click();
-      await page.waitForURL('**/v2/look/1');
-      assert.equal(await page.locator('main h1').innerText(), 'Adjust');
-    } finally {
-      await ctx.close();
-    }
-  });
-
-  // Which paths are no page, and which ids do not exist, are routes.test.ts's and check.test.ts's.
-  // Here, the not-found screen as each shell draws it: each of NotFound's branches (an unknown path,
-  // a place, a view), its title, and each shell's way back, once.
   test('not found: an unknown path, a place that does not exist, a view with no name', { skip }, async () => {
     const cases = [
       [PHONE, 'Go to Tonight', 'nope/at/all', 'There’s no page here', /no page at “\/nope\/at\/all”/],
