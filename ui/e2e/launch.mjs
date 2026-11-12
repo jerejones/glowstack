@@ -26,6 +26,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { recordPages, recordUnwatched } from './select/pages.mjs';
 
 /**
  * The ANGLE backend gpu mode asks for, chosen by measuring a full sweep
@@ -123,7 +124,19 @@ export async function launch(pw, { gl = process.env.GLOWSTACK_GL || 'gpu', backe
   browser.gl = { mode, asked: gl, backend: mode === 'gpu' ? backend : null, renderer: found, fellBack, raster: 'cpu', line };
   log(line);
   if (process.env.GLOWSTACK_JS_COVERAGE) covered(browser, process.env.GLOWSTACK_JS_COVERAGE);
+  else if (recording()) recordPages(browser, recording());
   return browser;
+}
+
+/**
+ * recording is where this process records what its pages used, for
+ * ui/e2e/select/run.mjs ($GLOWSTACK_E2E_TRACE, under a test file the run
+ * started), or null.
+ */
+function recording() {
+  const dir = process.env.GLOWSTACK_E2E_TRACE;
+  const file = process.env.GLOWSTACK_E2E_FILE;
+  return dir && file ? { dir, file } : null;
 }
 
 /**
@@ -190,6 +203,8 @@ function covered(browser, dir) {
 export async function webkit(pw, { log = (line) => console.error(line) } = {}) {
   if (!existsSync(pw.webkit.executablePath())) return null;
   const browser = await pw.webkit.launch({ headless: true });
+  // Its pages are not recorded (pages.mjs reads Chrome's coverage), so a recorded run counts the whole app.
+  if (recording()) recordUnwatched(recording());
   const found = await renderer(browser);
   const line = `GL: WebKit's own; renderer ${found ?? 'none (no WebGL context)'}`;
   browser.gl = { mode: 'webkit', asked: null, backend: null, renderer: found, fellBack: null, line };
