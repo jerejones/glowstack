@@ -771,7 +771,10 @@ describe('the house', { concurrency: 1 }, () => {
         a.release(p); // again: nothing
         let twice = null;
         try { a.commit(p); } catch (e) { twice = e.message; }
+        // One prepared before dispose and committed after it shows nothing, and its model is let go.
+        const late = await a.prepare(parseGeometry(bytes), { kind: 'model', glb: glb.slice(0) }, info);
         a.dispose();
+        a.commit(late); // nothing thrown, nothing drawn
         // A house drawn where the tokens are not (a canvas outside the page) says which it needs.
         let tokens = null;
         try { house.createHouse(document.createElement('canvas'), { tolerance: 8 }); } catch (e) { tokens = e.message; }
