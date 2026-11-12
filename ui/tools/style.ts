@@ -532,16 +532,16 @@ function callsAround(code: string, from: number, index: number): { name: string;
 }
 
 /**
- * Kit components with a control in them that take no guard (useGated),
- * and why each changes no light whatever its state (kitControlProblems).
- * Anything else that draws a control in ui/src/kit is a problem until it
- * is listed here or takes a guard.
+ * Controls in kit components that take no guard (useGated), by component
+ * and element, and why each changes no light whatever its state
+ * (guardProblems). Anything else that draws a control in ui/src/kit is a
+ * problem until it is listed here or takes a guard.
  */
 export const UNGUARDED: Record<string, string> = {
-  ChipRow: "its row's onScroll only measures where the fades go; its arrows only scroll the row",
-  ConfirmDialog: 'Escape and a press outside only close it; its answers are Buttons, each with its own guard',
-  Sheet: "the sheet's dialog: its cancel and close events (Escape, a phone's Back) only close it",
-  Waiting: "/kit's demo of a form: its submit counts what reached the page, behind its Button's own guard",
+  'ChipRow.div': "the row's onScroll only measures where the fades go",
+  'ConfirmDialog.ModalOverlay': 'Escape and a press outside only close it; its answers are Buttons, each with its own guard',
+  'Sheet.dialog': "its cancel and close events (Escape, a phone's Back) only close the sheet",
+  'Waiting.form': "/kit's demo of a form: its submit counts what reached the page, behind its Button's own guard",
 };
 
 /**
@@ -592,7 +592,8 @@ export function gatedComponents(source: string): Set<string> {
  *    every top-level name in a kit file), checked where it is defined;
  *  - inside a Reasoned or Guarded that carries guard={…}, in a component
  *    that calls useGated;
- *  - in a component listed in UNGUARDED, with why it changes no light;
+ *  - listed in UNGUARDED by its component and element, with why it
+ *    changes no light;
  *  - in a part listed in PARTS, which is itself drawn only inside a
  *    placed guard in a component that calls useGated.
  * A listed component that takes a guard, or draws no control, is a
@@ -716,11 +717,11 @@ export function guardProblems(file: string, source: string, gated: ReadonlySet<s
           at(paramsEnd + s0, `${name}: <${tag}> is drawn with no guard: it has none of its own (PARTS), so draw it inside a Reasoned or Guarded with guard={…} in a component that calls useGated`);
           continue;
         }
-        if (UNGUARDED[name] || PARTS[name]) {
-          listedUsed.add(name);
+        if (UNGUARDED[`${name}.${tag}`] !== undefined || PARTS[name] !== undefined) {
+          listedUsed.add(PARTS[name] !== undefined ? name : `${name}.${tag}`);
           continue;
         }
-        at(paramsEnd + s0, `${name}: <${tag}> is a control with no guard: give ${name} useGated and put the control inside its guard, or list ${name} in UNGUARDED (tools/style.ts) with why it changes no light`);
+        at(paramsEnd + s0, `${name}: <${tag}> is a control with no guard: give ${name} useGated and put the control inside its guard, or list ${name}.${tag} in UNGUARDED (tools/style.ts) with why it changes no light`);
         continue;
       }
       // built in a const of the component's (const strip = (…) => <…>) that is drawn inside a guarded element
@@ -736,10 +737,11 @@ export function guardProblems(file: string, source: string, gated: ReadonlySet<s
   }
   // the lists stay true: a listed component defined here draws a control of its own and takes no guard
   for (const listed of [...Object.keys(UNGUARDED), ...Object.keys(PARTS)]) {
-    const d = topLevel(code).find((x) => x.name === listed);
+    const component = listed.split('.')[0] ?? '';
+    const d = topLevel(code).find((x) => x.name === component);
     if (!kit || !d) continue;
-    if (gatedComponents(source).has(listed)) at(d.start, `${listed} is listed in UNGUARDED or PARTS but calls useGated: take it off the list`);
-    else if (!listedUsed.has(listed)) at(d.start, `${listed} is listed in UNGUARDED or PARTS but draws no control of its own: take it off the list`);
+    if (gatedComponents(source).has(component)) at(d.start, `${listed} is listed in UNGUARDED or PARTS but ${component} calls useGated: take it off the list`);
+    else if (!listedUsed.has(listed)) at(d.start, `${listed} is listed in UNGUARDED or PARTS but draws no such control: take it off the list`);
   }
   return problems;
 }

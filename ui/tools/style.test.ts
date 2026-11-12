@@ -512,6 +512,8 @@ test('the guard rule fails closed: a control in ui/src/kit it cannot read is a p
   // a part drawn where no guard holds it
   one('export function Page() { return <Rungs onChange={() => {}} />; }', /Page: <Rungs> is drawn with no guard/);
   // the lists stay true
-  one('export function Rungs() { return <p>No control</p>; }', /Rungs is listed in UNGUARDED or PARTS but draws no control of its own/);
-  one('export function Sheet({ onPress, ...gate }: P) { const { report, guard } = useGated(gate); return <Guarded guard={guard}><Press onPress={report(onPress)} /></Guarded>; }', /Sheet is listed in UNGUARDED or PARTS but calls useGated/);
+  one('export function Rungs() { return <p>No control</p>; }', /Rungs is listed in UNGUARDED or PARTS but draws no such control/);
+  one('export function Sheet({ onPress, ...gate }: P) { const { report, guard } = useGated(gate); return <Guarded guard={guard}><Press onPress={report(onPress)} /></Guarded>; }', /Sheet.dialog is listed in UNGUARDED or PARTS but Sheet calls useGated/);
+  // a listing names the element: another control in a listed component is still a problem
+  one('export function Sheet() { return <dialog onCancel={() => {}}><button>Go</button></dialog>; }', /Sheet: <button> is a control with no guard/);
 });
