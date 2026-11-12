@@ -390,7 +390,7 @@ test('a touch listener is passive, unless its file says why, and every listener 
   tsPasses("document.addEventListener('keydown', (e) => gestures.keyDown(e.key, e.repeat), capture);");
   tsFails("grip.addEventListener('touchmove', (e) => { e.preventDefault(); moved(); }, { passive: false });", /pass \{ passive: true \}/);
   tsFails("grip.addEventListener('touchstart', moved);", /pass \{ passive: true \}/);
-  assert.deepEqual(tsProblems('src/kit/Settings.tsx', "el.addEventListener('touchmove', own, { passive: false });"), [], 'the stepper\'s hold');
+  assert.deepEqual(tsProblems('src/kit/Settings.tsx', "el.addEventListener('touchmove', own, { passive: false }); el.addEventListener('touchend', f); el.addEventListener('touchcancel', f);"), [], 'the stepper\'s hold');
   tsFails("el.addEventListener(kind, moved, { passive: true });", /name the event in quotes/);
 });
 
@@ -548,4 +548,12 @@ test('a kit timer\'s delay is a name or a call that reads a motion token, never 
   assert.deepEqual(tsProblems('src/kit/X.ts', 'clock.setTimeout(() => { go(); hold(REPEAT_MS); }, wait);'), []);
   assert.deepEqual(tsProblems('src/kit/X.ts', 'interface C { setTimeout(fn: () => void, ms: number): unknown }'), [], 'a declaration is not a call');
   assert.deepEqual(tsProblems('src/phone/X.tsx', 'setTimeout(go, 1500);'), [], 'the rule is the kit\'s');
+});
+
+test('a file listed as holding a touch holds one, and hears it end and be cancelled', () => {
+  const held = "el.addEventListener('touchmove', own, { passive: false }); el.addEventListener('touchend', lifted); el.addEventListener('touchcancel', lifted);";
+  assert.deepEqual(tsProblems('src/kit/Settings.tsx', held), []);
+  assert.match(tsProblems('src/kit/Settings.tsx', held.replace('passive: false', 'passive: true'))[0] ?? '', /holds no touch/);
+  assert.match(tsProblems('src/kit/Settings.tsx', held.replace("el.addEventListener('touchcancel', lifted);", ''))[0] ?? '', /never hears its touchcancel/);
+  assert.match(tsProblems('src/kit/X.tsx', held)[0] ?? '', /pass \{ passive: true \}/, 'an unlisted file may not hold one');
 });

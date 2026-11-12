@@ -52,6 +52,11 @@ function button() {
   return { m, clock, steps };
 }
 
+test('the design\'s figures: a hold is claimed at 450 ms, and repeats every 80 ms', () => {
+  assert.equal(HOLD_MS, 450);
+  assert.equal(REPEAT_MS, 80);
+});
+
 test('a scroll begun on the button steps nothing: the press ends (the browser took it) before the hold', () => {
   const { m, clock, steps } = button();
   m.pressStart('touch');

@@ -420,12 +420,22 @@ export function tsProblems(file: string, source: string): string[] {
   // A listener names its event, and one for a touch is passive: the browser's choice of a scroll
   // stands (touch-action decides it, kitcss.test.ts), and no script cancels it, but where
   // HOLDS_TOUCH says why (a wheel is never listened to, below).
+  const heard = new Map<string, string[]>(); // each event listened to, with its options as written
   for (const m of code.matchAll(/\.addEventListener\(/g)) {
     const open = (m.index ?? 0) + m[0].length - 1;
     const args = code.slice(open, closeOf(code, open));
     const kind = /^\(\s*(['"`])([\w-]+)\1/.exec(args)?.[2];
     if (kind === undefined) at(m.index ?? 0, 'addEventListener: name the event in quotes, so the touch rule can read it');
-    else if (/^touch(start|move)$/.test(kind) && !/\bpassive:\s*true\b/.test(args) && HOLDS_TOUCH[file] === undefined) at(m.index ?? 0, `addEventListener('${kind}'): pass { passive: true }, so no script can take a scroll from the browser, or say in HOLDS_TOUCH (tools/style.ts) why this one may`);
+    else {
+      heard.set(kind, [...(heard.get(kind) ?? []), args]);
+      if (/^touch(start|move)$/.test(kind) && !/\bpassive:\s*true\b/.test(args) && HOLDS_TOUCH[file] === undefined) at(m.index ?? 0, `addEventListener('${kind}'): pass { passive: true }, so no script can take a scroll from the browser, or say in HOLDS_TOUCH (tools/style.ts) why this one may`);
+    }
+  }
+  // A file listed as holding a touch does hold one, and lets it go: a touchmove it may cancel
+  // ({ passive: false }), and the touch's end and cancel heard. A listing it no longer needs is a problem.
+  if (HOLDS_TOUCH[file] !== undefined) {
+    if (!(heard.get('touchmove') ?? []).some((a) => /\bpassive:\s*false\b/.test(a))) at(0, `HOLDS_TOUCH lists ${file}, but it holds no touch: no touchmove listener with { passive: false }`);
+    for (const end of ['touchend', 'touchcancel']) if (!heard.has(end)) at(0, `${file} holds a touch and never hears its ${end}: the hold would outlive the finger`);
   }
 
   // A kit timer never waits a number written in (kit M4): what it waits for is drawn by a stylesheet
