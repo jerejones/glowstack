@@ -293,7 +293,11 @@ describe('the controls kit', { concurrency: 7 }, () => {
       await sw.focus();
       await page.keyboard.press('Space');
       assert.equal(await sw.getAttribute('aria-checked'), 'true');
-      // the ring is 3 px outside the drawn switch, which is 6 px in from the box
+      // the ring is 3 px outside the drawn switch, which is 6 px in from the box. It is read with the switch
+      // live and focused (the modality still the keys'): on a busy machine the gate can shut for a moment,
+      // and a focused button that is disabled loses its focus.
+      await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true');
+      await sw.focus();
       const ring = await sw.evaluate((e) => [getComputedStyle(e).outlineStyle, parseFloat(getComputedStyle(e).outlineOffset)]);
       assert.deepEqual(ring, ['solid', -3]);
       const off = page.getByRole('switch', { name: 'Bounces at the ends' }).nth(4);
