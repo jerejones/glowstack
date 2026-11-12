@@ -371,7 +371,7 @@ describe('the house', { concurrency: 1 }, () => {
     }
   });
 
-  test('tapping where house.project() puts ten strips picks each, at 390 px; a hold picks too', { skip }, async () => {
+  test('tapping where house.project() puts two strips picks each, at 390 px; a hold picks too', { skip }, async () => {
     const { ctx, page } = await open(quiet, PHONE);
     try {
       const canvas = page.locator('canvas[role="img"]');
@@ -387,8 +387,11 @@ describe('the house', { concurrency: 1 }, () => {
         const p = screen[mid(s)];
         candidates.push({ i, x: p.x, y: p.y });
       }
-      assert.ok(candidates.length >= 10, `only ${candidates.length} strips stand clear at 390 px`);
-      const ten = candidates.filter((_, k) => k % Math.floor(candidates.length / 10) === 0).slice(0, 10);
+      // Which light is nearest, the front one winning, and a tap against a hold are pick.test.ts's;
+      // a tap reaching that pick where project() puts a strip is one path for every strip. Two,
+      // far apart, so the pick cannot be a constant.
+      assert.ok(candidates.length >= 2, `only ${candidates.length} strips stand clear at 390 px`);
+      const ten = [candidates[0], candidates.at(-1)];
       for (const c of ten) {
         await page.touchscreen.tap(box.x + c.x, box.y + c.y);
         const last = await page.waitForFunction((n) => {
