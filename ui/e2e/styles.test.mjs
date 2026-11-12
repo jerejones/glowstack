@@ -168,6 +168,13 @@ describe('the styles tests', { concurrency: 16 }, () => {
       const page = await ctx.newPage();
       await page.goto(gs.url + '/v2/looks', { waitUntil: 'load' });
       await page.locator('main canvas').first().waitFor();
+      // A thumbnail's canvas is on the page before its sprite: wait until every one has drawn its first
+      // picture (on the sprite's arrival, not on the page's clock), or a slow sprite reads as no movement.
+      await page.waitForFunction(() => [...document.querySelectorAll('main canvas')].every((c) => {
+        const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+        for (let i = 3; i < d.length; i += 4) if (d[i]) return true;
+        return false;
+      }));
       await stopClock(page);
       // what every thumbnail shows now, then after a second of the page's time
       const shown = () => page.evaluate(() => [...document.querySelectorAll('main canvas')].map((c) => c.toDataURL()).join());
