@@ -5,8 +5,10 @@
 package uiapi
 
 import (
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // R7. A group puts a look on (or changes one) and takes it off; the API's
@@ -108,13 +110,24 @@ func TestAFailureAfterTheCommitKeepsTheID(t *testing.T) {
 			t.Errorf("%s: again %+v, %d looks then %d", stage, again, n, r.a.Stack.Len())
 		}
 		// The reply's version holds the change: the house topic as of it
-		// has the look.
-		u := r.uiOf()
-		u.hub.mu.Lock()
-		houseAt := u.hub.topics[topicHouse].v
-		u.hub.mu.Unlock()
-		if again.V < houseAt {
-			t.Errorf("%s: the reply names v%d, but the house with the look is v%d", stage, again.V, houseAt)
+		// has the look. Read as the screen has it, the newest house sent at
+		// or before that version, once the screen has been sent it. (The
+		// hub's latest house can be newer: the house holds what sampled
+		// frames measured, which the frame loop goes on sampling as the
+		// look fades in.)
+		look := again.IDs[0]
+		sc.c.until(5*time.Second, "the reply's version", func() bool { return sc.c.v() >= again.V })
+		sc.c.mu.Lock()
+		var held *House
+		for _, s := range slices.Backward(sc.c.states) {
+			if s.msg.V <= again.V && s.msg.Topics.House != nil {
+				held = s.msg.Topics.House
+				break
+			}
+		}
+		sc.c.mu.Unlock()
+		if held == nil || !slices.ContainsFunc(held.Looks, func(l HouseLook) bool { return l.ID == look }) {
+			t.Errorf("%s: the house as of the reply's v%d has no look %s", stage, again.V, look)
 		}
 	}
 	before := r.a.Stack.Len()
