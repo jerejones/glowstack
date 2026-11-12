@@ -48,7 +48,10 @@ after(async () => {
 });
 
 test('every route passes the sweep at every width and setting', { skip, timeout: 15 * 60_000 }, async () => {
-  const routes = filterRoutes(await listRoutes(gs.url), process.env.SWEEP_ROUTES);
+  // The lister reads this server's documents as they are: the look on with the longest name, and the owner tools hidden.
+  const listed = await listRoutes(gs.url);
+  for (const r of ['/v2/look/busy-01', '/v2/?tools=off', '/v2/device?tools=off']) assert.ok(listed.includes(r), `routes.sh lists ${r}`);
+  const routes = filterRoutes(listed, process.env.SWEEP_ROUTES);
   for (const s of all) assert.deepEqual(filterRoutes(await listRoutes(s.url), process.env.SWEEP_ROUTES), routes, 'every server shows the same site');
   const result = await sweep(browser, all.map((s) => s.url), routes, { boots: NO_BOOT }); // sweep.mjs, BOOT: why none
   if (process.env.SWEEP_OUT) {
