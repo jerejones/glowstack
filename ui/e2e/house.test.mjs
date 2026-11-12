@@ -746,8 +746,8 @@ describe('the house', { concurrency: 1 }, () => {
         };
         // A newer site committed while a frame is held: the frame is not drawn into it.
         const a = await make();
-        a.setFrame(frame(200), ranges); // drawn now
-        a.setFrame(frame(90), ranges); // held back for 500 ms
+        a.setFrame(frame(200), ranges, () => true); // drawn now
+        a.setFrame(frame(90), ranges, () => true); // held back for 500 ms
         const held1 = a.stats().framesApplied;
         a.commit(await a.prepare(parseGeometry(bytes), { kind: 'model', glb: glb.slice(0) }, info));
         await wait(700);

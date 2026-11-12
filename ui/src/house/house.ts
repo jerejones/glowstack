@@ -7,7 +7,7 @@
 // straight here, never through React.
 //
 //   createHouse(canvas, options): House
-//   house.setSite(geometry, scene, site)  house.setFrame(rgb, ranges)  house.setStrips(states)
+//   house.setSite(geometry, scene, site)  house.setFrame(rgb, ranges, still)  house.setStrips(states)
 //   house.prepare(geometry, scene, site) → prepared   house.commit(prepared)   house.release(prepared)
 //   house.setMode(live | tryOn | view)    house.setChosen(place)       house.setHighlight(place)
 //   house.setCamera(name | pose)          house.resetView()            house.resize()
@@ -107,6 +107,8 @@ export interface HouseOptions {
   reducedMotion?: boolean;
   /** For tests: a pixel ratio instead of the device's (capped at 2 either way). */
   pixelRatio?: number;
+  /** For tests: what draws, instead of a WebGLRenderer on the canvas (house.test.ts counts its draws in Node). */
+  renderer?: (canvas: HTMLCanvasElement) => WebGLRenderer;
 }
 
 /** What the renderer has done, counted: the cost of a frame as work, not time. */
@@ -133,6 +135,8 @@ export interface HouseStats {
   stride: number;
   /** The WebGL renderer's name, as the browser reports it. */
   renderer: string;
+  /** Whether it was told reduced motion is asked for (at creation, or since by setReducedMotion): it then draws at most a frame every SLOW_MS. */
+  reducedMotion: boolean;
 }
 
 type Events = {
@@ -160,11 +164,12 @@ export interface House {
   /** release frees a prepared site that will not be shown. */
   release(prepared: Prepared): void;
   /**
-   * setFrame draws a frame. still, when given, is asked at the moment the
-   * frame is drawn (a frame held back under reduced motion is drawn
-   * later): if it says no, the frame is dropped.
+   * setFrame draws a frame. still is asked at the moment the frame is
+   * drawn (a frame held back under reduced motion is drawn later): if it
+   * says no, the frame is dropped. It is required: a caller says which
+   * picture its frame was taken for.
    */
-  setFrame(rgb: Uint8Array, ranges: readonly Range[], still?: () => boolean): void;
+  setFrame(rgb: Uint8Array, ranges: readonly Range[], still: () => boolean): void;
   setStrips(states: readonly StripStateIn[] | null): void;
   setMode(mode: Mode): void;
   setChosen(place: string | null): void;
@@ -201,9 +206,6 @@ const BEHIND = 0.24;
 const CHOSEN = 1;
 const HIGHLIGHT = 2;
 
-/** A frame that may always be drawn: setFrame without a check of its own. */
-const ALWAYS = () => true;
-
 /** WebGLUnavailable is thrown by createHouse when the browser makes no WebGL context. */
 export class WebGLUnavailable extends Error {}
 
@@ -225,7 +227,7 @@ function token(el: Element, name: string): { rgb: RGB; a: number } {
 export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): House {
   let renderer: WebGLRenderer;
   try {
-    renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, premultipliedAlpha: false, powerPreference: 'low-power' });
+    renderer = options.renderer?.(canvas) ?? new WebGLRenderer({ canvas, antialias: true, alpha: true, premultipliedAlpha: false, powerPreference: 'low-power' });
   } catch {
     throw new WebGLUnavailable('This browser made no WebGL context.');
   }
@@ -1096,7 +1098,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       p.used = true;
       if (p.built) release(p.built.part);
     },
-    setFrame(rgb, ranges, still = ALWAYS) {
+    setFrame(rgb, ranges, still) {
       stats.framesIn++;
       if (pacer.frame({ rgb, ranges, still }, reduced) === 'replaced') stats.framesHeld++;
     },
@@ -1224,7 +1226,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       reduced = on;
     },
     stats() {
-      return { ...stats, pending: raf !== 0, lights: geo?.count ?? 0, stride, renderer: rendererName };
+      return { ...stats, pending: raf !== 0, lights: geo?.count ?? 0, stride, renderer: rendererName, reducedMotion: reduced };
     },
     looks: () => looks,
     key: () => key,
