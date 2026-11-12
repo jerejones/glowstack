@@ -505,6 +505,122 @@ export function tsProblems(file: string, source: string): string[] {
   return problems;
 }
 
+/**
+ * Callbacks a control may run while it is inert, by component, and why
+ * (guardProblems): a way out that changes no light.
+ */
+export const STAYS_LIVE: Record<string, string> = {
+  'NumberEditor.onCancel': 'Cancel stays usable while the editor waits (data-stays-live): it leaves the editor and changes nothing',
+};
+
+/** callsAround lists the calls whose parentheses enclose index, innermost first: each callee's name and its arguments' text. */
+function callsAround(code: string, from: number, index: number): { name: string; args: string }[] {
+  const out: { name: string; args: string }[] = [];
+  let depth = 0;
+  for (let i = index - 1; i >= from; i--) {
+    const c = code[i];
+    if (c === ')' || c === '}' || c === ']') depth++;
+    else if (c === '(' || c === '{' || c === '[') {
+      if (depth > 0) depth--;
+      else if (c === '(') {
+        const name = /([\w$]+(?:\(\))?)\s*$/.exec(code.slice(Math.max(from, i - 40), i))?.[1] ?? '';
+        out.push({ name, args: code.slice(i, closeOf(code, i)) });
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * guardProblems: every kit control reports through its guard (F6, the
+ * "wiring gap" no walk could see). In each component that calls
+ * useGated:
+ *  - each callback it takes (a prop named on…) is only tested for being
+ *    there, or reaches the caller through report(…) (or a take()'s report,
+ *    or useRangeInput given the report), or is called inside a function
+ *    that report(…) wraps; a callback that may run while the control is
+ *    inert is in STAYS_LIVE, with its reason;
+ *  - each guard useGated gives is placed (guard={…} on Reasoned or
+ *    Guarded), and every element that acts (one with an on… handler, or a
+ *    native range) sits inside a guarded Reasoned or Guarded.
+ * React Aria's own refusal and the guard's capture handlers then hold
+ * every way an event reaches the control; gestures.test.ts holds the
+ * guard's rule, and the kit's disabled walk presses one control of each
+ * kind as the wiring's backstop.
+ */
+export function guardProblems(file: string, source: string): string[] {
+  const problems: string[] = [];
+  const code = source.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' ')).replace(/(^|[^:])\/\/.*$/gm, (m, a: string) => a + m.slice(a.length).replace(/[^\n]/g, ' '));
+  const lineOf = (index: number) => code.slice(0, index).split('\n').length;
+  const at = (index: number, text: string) => problems.push(`${file}:${lineOf(index)}: ${text}`);
+  const starts = [...code.matchAll(/^(?:export\s+)?function\s+(\w+)\s*(?:<[^(]*>)?\s*\(/gm)];
+  starts.forEach((m, k) => {
+    const name = m[1] ?? '';
+    const open = (m.index ?? 0) + m[0].length - 1;
+    const paramsEnd = closeOf(code, open);
+    const end = starts[k + 1]?.index ?? code.length;
+    const body = code.slice(paramsEnd, end);
+    if (!/\buseGated\(/.test(body)) return;
+    // the callbacks it takes: on… names in its destructured props
+    const params = code.slice(open + 1, paramsEnd - 1);
+    const destructured = /^\s*\{([\s\S]*?)\}\s*:/.exec(params)?.[1] ?? '';
+    const callbacks = [...destructured.matchAll(/(?:^|,)\s*(on[A-Z]\w*)\b/g)].map((x) => x[1] ?? '');
+    for (const cb of callbacks) {
+      if (STAYS_LIVE[`${name}.${cb}`]) continue;
+      for (const use of code.slice(paramsEnd, end).matchAll(new RegExp(`(?<![\\w$.])${cb}(?![\\w$])`, 'g'))) {
+        const i = paramsEnd + (use.index ?? 0);
+        const after = code.slice(i + cb.length, i + cb.length + 6);
+        if (/^\s*(?:=(?![=>])|:)/.test(after)) continue; // a JSX attribute's or an object's key, not the callback
+        if (/^\s*(?:&&|\?(?!\.)|!==|===)/.test(after)) continue; // only tested for being there
+        if (/(?:typeof|\bif\s*\()\s*$/.test(code.slice(Math.max(paramsEnd, i - 12), i)) && !/^\s*\??\.?\(/.test(after)) continue;
+        const reported = callsAround(code, paramsEnd, i).some((c) =>
+          c.name === 'report' || c.name === 'take()' || c.name === 'r' || (c.name === 'useRangeInput' && /\breport\b/.test(c.args)));
+        if (!reported) at(i, `${name}: ${cb} reaches the caller without the guard: pass it through report(${cb}) (useGated), so an inert control reports nothing`);
+      }
+    }
+    // each guard placed; every element that acts inside a guarded element
+    const gated = [...body.matchAll(/(?:const|let)\s+(?:\{[^}]*\bguard\b[^}]*\}|(\w+))\s*=\s*useGated\(/g)];
+    for (const g of gated) {
+      const ref = g[1] ? `${g[1]}\\.guard` : 'guard';
+      if (!new RegExp(`\\bguard=\\{\\s*${ref}\\b|\\{\\.\\.\\.${ref}\\}|=\\s*${ref}\\s*;`).test(body)) at(paramsEnd + (g.index ?? 0), `${name}: the guard useGated gives is not placed: put it on the Reasoned or Guarded around the control (guard={${g[1] ? g[1] + '.guard' : 'guard'}})`);
+    }
+    const spans: [number, number][] = [];
+    for (const t of body.matchAll(/<(Reasoned|Guarded)\b/g)) {
+      const s0 = t.index ?? 0;
+      const e0 = tagEnd(body, s0);
+      if (!/\bguard=\{/.test(body.slice(s0, e0))) continue;
+      let depth = 1;
+      let close = body.length;
+      for (const x of body.slice(e0).matchAll(new RegExp(`<(/?)${t[1]}\\b`, 'g'))) {
+        if (x[1]) depth--;
+        else if (!/\/>\s*$/.test(body.slice(e0 + (x.index ?? 0), tagEnd(body, e0 + (x.index ?? 0))))) depth++;
+        if (depth === 0) {
+          close = e0 + (x.index ?? 0);
+          break;
+        }
+      }
+      spans.push([s0, close]);
+    }
+    for (const t of body.matchAll(/<([A-Za-z][\w.]*)\b/g)) {
+      const s0 = t.index ?? 0;
+      if (t[1] === 'Reasoned' || t[1] === 'Guarded') continue;
+      const attrs = body.slice(s0, tagEnd(body, s0));
+      if (!/\bon[A-Z]\w*\s*[=:]|type="range"/.test(attrs)) continue;
+      const inside = (i: number) => spans.some(([a, b]) => i > a && i < b);
+      // built in a const of the component's (const strip = (…) => <…>) that is drawn inside a guarded element
+      const holder = [...body.slice(0, s0).matchAll(/\bconst\s+(\w+)\s*=\s*/g)].reverse().find((d) => {
+        const from = (d.index ?? 0) + d[0].length;
+        let i = from;
+        while (i < body.length && body[i] !== ';') i = /[({[]/.test(body[i] as string) ? closeOf(body, i) : i + 1;
+        return s0 < i;
+      });
+      const drawnInside = holder?.[1] !== undefined && [...body.matchAll(new RegExp(`\\b${holder[1]}\\b`, 'g'))].some((u) => (u.index ?? 0) !== holder.index && inside(u.index ?? 0));
+      if (!inside(s0) && !drawnInside) at(paramsEnd + s0, `${name}: <${t[1]}> acts outside the guard: put it inside the Reasoned or Guarded that carries guard={…}`);
+    }
+  });
+  return problems;
+}
+
 /** pageProblems checks that the page's theme color and the manifest's colors are --bg. */
 export function pageProblems(html: string, manifest: string | null, tokens: Map<string, string>): string[] {
   const bg = tokens.get('--bg');
@@ -535,7 +651,7 @@ function main(ui: string): number {
     if (f.endsWith('.css')) continue;
     for (const m of text.matchAll(/(['"`])(--[\w-]+)\1/g)) if (m[2]) fromTS.add(m[2]);
   }
-  for (const [f, text] of texts) problems.push(...(f.endsWith('.css') ? [...cssProblems(f, text, tokens, fromTS), ...motionProblems(f, text)] : tsProblems(f, text)));
+  for (const [f, text] of texts) problems.push(...(f.endsWith('.css') ? [...cssProblems(f, text, tokens, fromTS), ...motionProblems(f, text)] : [...tsProblems(f, text), ...guardProblems(f, text)]));
   let manifest: string | null = null;
   try {
     manifest = readFileSync(join(ui, 'public/manifest.webmanifest'), 'utf8');

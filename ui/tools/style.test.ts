@@ -6,7 +6,7 @@
 // The faults planted by F1b's reviews have their own tests, by finding.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FONTS_FILE, MOTION_FILE, cssProblems, declarations, motionProblems, pageProblems, rules, tsProblems } from './style.ts';
+import { FONTS_FILE, MOTION_FILE, cssProblems, declarations, guardProblems, motionProblems, pageProblems, rules, tsProblems } from './style.ts';
 
 const tokens = new Map([
   ['--bg', '#0a0908'],
@@ -381,3 +381,87 @@ test('an import() loads its chunk only when used: returned or awaited by a funct
   tsFails("const p = import('../studio/DesktopShell.tsx');", /load a chunk only when used/);
 });
 
+test('every kit control reports through its guard, and acts inside it', () => {
+  const ok = (src: string) => assert.deepEqual(guardProblems('src/kit/X.tsx', src), [], src);
+  const bad = (src: string, why: RegExp) => {
+    const p = guardProblems('src/kit/X.tsx', src);
+    assert.equal(p.length, 1, `${src}\n${p.join('\n') || 'passed'}`);
+    assert.match(p[0] ?? '', why);
+  };
+  // The kit's own ways, each passing.
+  const sw = (press: string, open = '<Reasoned reason={reason} disabled={isDisabled} guard={guard} block>') => `export function Switch({ label, on, onChange, ...gate }: SwitchProps) {
+  const { isDisabled, reason, report, guard } = useGated(gate);
+  return (
+    ${open}
+      {() => <AriaSwitch isSelected={on} onPress={${press}}>{label}</AriaSwitch>}
+    </Reasoned>
+  );
+}`;
+  ok(sw('() => report(onChange)(!on)'));
+  ok(`export function Button({ onPress, ...gate }: ButtonProps) {
+  const { report, guard } = useGated(gate);
+  return (
+    <Reasoned reason={null} guard={guard}>
+      {() => <AriaButton {...defined({ onPress: onPress && report(onPress) })} />}
+    </Reasoned>
+  );
+}`);
+  ok(`export function Slider({ value, onChange, onChangeEnd, ...gate }: SliderProps) {
+  const { isDisabled, reason, report, guard } = useGated(gate);
+  const { inputRef } = useRangeInput({ report, disabled: isDisabled, onChange, onChangeEnd });
+  const strip = (d: string) => <input type="range" aria-valuetext={spoken} onChange={(e) => report(onChange)(Number(e.currentTarget.value))} />;
+  return (
+    <Reasoned reason={reason} guard={guard}>
+      {(d) => strip(d)}
+    </Reasoned>
+  );
+}`);
+  ok(`export function Stepper({ onChange, ...gate }: StepperProps) {
+  const { report, guard } = useGated(gate);
+  const lessGate = useGated({ disabled: null });
+  const less = usePressRepeat((r) => r(onChange)(1), lessGate.inert, lessGate.take);
+  return (
+    <Reasoned reason={null} guard={guard}>
+      {() => (
+        <Guarded guard={lessGate.guard}>
+          <NumberEditor onApply={report((n: number) => { onChange?.(n); })} />
+        </Guarded>
+      )}
+    </Reasoned>
+  );
+}`);
+  ok(`export function NumberEditor({ onApply, onCancel }: { onApply: (n: number) => void; onCancel: () => void }) {
+  const { report, guard } = useGated({ disabled: null });
+  return (
+    <Reasoned reason={null} guard={guard}>
+      {() => <form onSubmit={() => report(onApply)(1)}><Button onPress={onCancel} /></form>}
+    </Reasoned>
+  );
+}`);
+  // a component with no useGated is not a control's
+  ok('export function Rungs({ onChange }: { onChange?: (id: string) => void }) { return <Group onSelectionChange={(k) => onChange?.(String(k))} />; }');
+  // The wiring gap's five plants: a control's callback around the guard.
+  bad(sw('() => onChange?.(!on)'), /Switch: onChange reaches the caller without the guard/);
+  bad(sw('onChange'), /Switch: onChange reaches the caller without the guard/);
+  bad(`export function Button({ onPress, ...gate }: ButtonProps) {
+  const { report, guard } = useGated(gate);
+  return (
+    <Reasoned reason={null} guard={guard}>
+      {() => <AriaButton {...defined({ onPress: onPress })} />}
+    </Reasoned>
+  );
+}`, /Button: onPress reaches the caller without the guard/);
+  // the guard not placed, or the control outside it
+  const unplaced = guardProblems('src/kit/X.tsx', sw('() => report(onChange)(!on)', '<Reasoned reason={reason} disabled={isDisabled} block>')).join('\n');
+  assert.match(unplaced, /Switch: the guard useGated gives is not placed/);
+  assert.match(unplaced, /Switch: <AriaSwitch> acts outside the guard/);
+  bad(`export function Chip({ chosen, onChange, ...gate }: ChipProps) {
+  const { report, guard } = useGated(gate);
+  return (
+    <span>
+      <Guarded guard={guard}>{null}</Guarded>
+      <ToggleButton isSelected={chosen} onChange={report(onChange)} />
+    </span>
+  );
+}`, /Chip: <ToggleButton> acts outside the guard/);
+});
