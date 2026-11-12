@@ -42,7 +42,7 @@ declare module 'node:fs' {
   export function readFileSync(path: string, encoding: 'utf8'): string;
   export function readFileSync(path: string): Uint8Array;
   export function existsSync(path: string): boolean;
-  export function readdirSync(path: string, options: { recursive: true }): string[];
+  export function readdirSync(path: string, options?: { recursive: true }): string[];
   export function statSync(path: string): { size: number };
 }
 
@@ -53,6 +53,10 @@ declare module 'node:path' {
 
 declare module 'node:child_process' {
   export function execFileSync(file: string, args: string[], options: { cwd?: string; encoding: 'utf8' }): string;
+}
+
+declare module 'node:crypto' {
+  export function createHash(algorithm: 'sha256'): { update(data: Uint8Array | string): { digest(encoding: 'hex'): string } };
 }
 
 declare module 'node:zlib' {
