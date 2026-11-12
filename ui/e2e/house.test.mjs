@@ -94,38 +94,10 @@ describe('the house', { concurrency: 1 }, () => {
     }
   });
 
-  test('every strip is drawn in its state: lit, off, not wired, repair, replace, and the outline where its controller does not answer', { skip }, async () => {
-    const { ctx, page } = await open(lit, DESK);
-    try {
-      // The fakes answer their first check within a few seconds.
-      await page.waitForFunction(() => window.glowstack.house().key().includes('unanswered'), null, { timeout: 30_000 });
-      await page.waitForFunction(() => window.glowstack.house().key().includes('lit'), null, { timeout: 15_000 });
-      const looks = await diag(page, (d) => d.looks());
-      const unstarted = new Set(['shed-side', 'tower-top', 'hoops']); // examples/fictional-large/fake/fakewled.flags
-      const silent = new Set(site.controllers.flatMap((c) => (unstarted.has(c.id) ? c.strips : [])));
-      const states = new Map();
-      for (const [i, s] of site.strips.entries()) {
-        const lightOn = await diag(page, (d, s) => {
-          for (let p = s.first; p <= s.last; p++) {
-            const c = d.colorAt(p);
-            if (c && Math.max(...c) >= 8) return true;
-          }
-          return false;
-        }, s);
-        const want = s.condition === 'working' ? (lightOn ? 'lit' : 'off') : s.condition;
-        assert.equal(looks[i].state, want, `${s.id}: drawn ${looks[i].state}, is ${want}`);
-        assert.equal(looks[i].unanswered, silent.has(i), `${s.id}: the outline`);
-        if (!states.has(want)) states.set(want, i);
-      }
-      assert.deepEqual([...states.keys()].sort(), ['lit', 'not_wired', 'off', 'repair', 'replace']);
-      assert.deepEqual(await diag(page, (d) => d.key()), ['lit', 'off', 'not_wired', 'repair', 'replace', 'unanswered']);
-      // The key under the house says the same in words.
-      const words = await page.locator('ul[aria-label="Key"] li').allInnerTexts();
-      assert.deepEqual(words, ['Lit', 'Off', 'Not wired yet', 'Needs repair', 'To be replaced', 'Not answering']);
-    } finally {
-      await ctx.close();
-    }
-  });
+  // Every strip drawn in its state (lit, off, not wired, repair, replace, the outline where its
+  // controller does not answer) and the key's words are states.test.ts's (stripLook, keyOf) and the
+  // server's health (internal/uiapi's TestHealthWhenAControllerStopsAnswering); the outline dropped
+  // was red there and here. The states as drawn, told apart, are the grayscale case's below.
 
   test('the states are told apart in a grayscale screenshot', { skip }, async () => {
     const { ctx, page } = await open(lit, DESK);
@@ -618,38 +590,6 @@ describe('the house', { concurrency: 1 }, () => {
     }
   });
 
-  test('reloaded, then restarted at generation 0: the new server\'s frames are drawn, without reloading the page (review 1, M2)', { skip }, async () => {
-    let gs = await startGlowstack(undefined, { fps: SITE_FPS });
-    const addr = new URL(gs.url).host;
-    const ctx = await browser.newContext(PHONE);
-    const page = await ctx.newPage();
-    try {
-      await page.goto(`${gs.url}/v2/`);
-      await page.waitForFunction(() => window.glowstack.house()?.state === 'drawn', null, { timeout: 30_000 });
-      await page.evaluate(() => { window.__sameDocument = true; });
-      const isSite = (r) => /\/api\/ui\/v1\/site(\?|$)/.test(r.url());
-      // The reload: generation 1, and the site document fetched again.
-      const reloaded = page.waitForRequest(isSite, { timeout: 15_000 });
-      glowctl(gs.url, 'reload');
-      await reloaded;
-      await gs.stop();
-      await page.locator('section[data-link="lost"]').waitFor({ timeout: 15_000 });
-      // The restart: generation 0 again, a new boot.
-      const refetched = page.waitForRequest(isSite, { timeout: 30_000 });
-      gs = await startGlowstack(undefined, { fps: SITE_FPS, addr });
-      const strip = site.strips.find((s) => s.zone === 'shed' && s.condition === 'working');
-      glowctl(gs.url, 'push', 'shed', 'solid', 'color="#ff8000"', 'fade_in=0');
-      await page.locator('section[data-link="live"]').waitFor({ timeout: 30_000 });
-      await page.waitForFunction((p) => Math.max(...(window.glowstack.house().colorAt(p) ?? [0])) > 100, mid(strip), { timeout: 15_000 });
-      assert.ok((await stats(page)).framesApplied > 0, 'the new server\'s frames are drawn');
-      await refetched; // the site document, from the restarted server
-      assert.equal(await page.evaluate(() => window.__sameDocument), true, 'no reload');
-    } finally {
-      await ctx.close();
-      await gs.stop();
-    }
-  });
-
   test('the list of places shown when the picture failed to load gives way to the picture after a reload (review 1, M3)', { skip }, async () => {
     const gs = await startGlowstack(undefined, { fps: SITE_FPS });
     const ctx = await browser.newContext(PHONE);
@@ -678,22 +618,19 @@ describe('the house', { concurrency: 1 }, () => {
 
   // Review 2, R2-M1: every result the picture waits for while it loads was
   // asked for at one generation of one running server, and is dropped if
-  // either has moved when it arrives. The walk holds each request of the
-  // loading path in turn (the site document, the light table, the scene;
-  // on a plan site the drawing), lands a reload (a new generation) or a
-  // restart (a new boot, the generation back at 0) while it is held, then
-  // lets the old answer through: the picture must load the current site and
-  // draw the live frames, without the page being reloaded.
+  // either has moved when it arrives. The rule is held below the browser:
+  // which request answers which caller across a reload and a restart is
+  // site.test.ts's; which load's outcome is drawn, in every order of every
+  // end of two overlapping loads, rising and reset generations, is
+  // loads.test.ts's. The walk keeps the wiring: the site document held
+  // while a reload lands, and while a restart does (a new boot at the same
+  // generation 0, which only HouseStage's dependency on the boot notices:
+  // a plant dropping it is red in the restart case alone). The site a
+  // reload asked for, and the light table, take the same keep() and
+  // loadSite() and decide() as these; each planted defect there was red in
+  // site.test.ts or loads.test.ts (the fourth pass's table).
   const WALK = [
     ['site', 'reload'], ['site', 'restart'],
-    // The site document asked for by a reload (generation 1), with a second
-    // reload, or a restart back to generation 0, landing while it is held.
-    ['site', 'reload', undefined, 'reloaded'], ['site', 'restart', undefined, 'reloaded'],
-    ['geometry', 'reload'], ['geometry', 'restart'],
-    // The scene (a model, or a plan's drawing) is fetched as the light table is, through the
-    // same keep() and fetchBytes() of api/site.ts, which turn a 409 into GenChanged alike; what
-    // comes late is the same load's, dropped by loads.ts's decide (loads.test.ts). The light
-    // table's two walk that path.
   ];
   for (const [step, change, siteDir, first] of WALK) {
     const what = step === 'scene' && siteDir ? 'plan drawing' : first ? 'site a reload asked for' : step;
@@ -808,148 +745,10 @@ describe('the house', { concurrency: 1 }, () => {
     }
   });
 
-  // Review 3, R3-M1: a load that failed fetches the places for its list;
-  // a reload (or a restart) lands while that is on its way, the newer load
-  // draws the picture and its frames; the old list must not replace it when
-  // it finally arrives. (The rule itself is app/loads.ts, checked over every
-  // order of outcomes in loads.test.ts.)
-  // A failed load's late list is an old token's outcome, dropped by decide whatever moved
-  // (loads.test.ts); a reload shows it. A restart's own path is the walk's (above).
-  for (const change of ['reload']) {
-    test(`a failed load's late list does not replace the newer picture, across a ${change} (review 3, R3-M1)`, { skip }, async () => {
-      let gs = await startGlowstack(undefined, { fps: SITE_FPS });
-      const addr = new URL(gs.url).host;
-      const ctx = await browser.newContext(PHONE);
-      const page = await ctx.newPage();
-      try {
-        let seen = 0;
-        let held = null;
-        let caught;
-        const isCaught = new Promise((ok) => { caught = ok; });
-        await page.route(/\/api\/ui\/v1\/site(\?|$)/, async (route) => {
-          seen++;
-          if (seen === 1) return route.fulfill({ status: 503, body: 'down for the test' }); // the load fails
-          if (seen === 2) { // the failed load's own fetch of the places: answered now, handed over later
-            held = { route, response: await route.fetch() };
-            caught();
-            return;
-          }
-          return route.continue();
-        });
-        await page.goto(`${gs.url}/v2/`);
-        await isCaught;
-        await page.evaluate(() => { window.__sameDocument = true; });
-        if (change === 'reload') glowctl(gs.url, 'reload');
-        else {
-          await gs.stop();
-          await page.locator('section[data-link="lost"]').waitFor({ timeout: 15_000 });
-          gs = await startGlowstack(undefined, { fps: SITE_FPS, addr });
-        }
-        await page.waitForFunction(() => window.glowstack.house()?.state === 'drawn', null, { timeout: 30_000 });
-        glowctl(gs.url, 'push', 'shed', 'solid', 'color="#ff8000"', 'fade_in=0');
-        const strip = site.strips.find((s) => s.zone === 'shed' && s.condition === 'working');
-        const lit = (p) => Math.max(...(window.glowstack.house().colorAt(p) ?? [0])) > 100;
-        await page.waitForFunction(lit, mid(strip), { timeout: 20_000 });
-        await held.route.fulfill({ response: held.response });
-        // The old answer lands; give it time to do whatever it would.
-        await page.waitForTimeout(500);
-        await settled(page);
-        assert.equal(await diag(page, (d) => d.state), 'drawn', 'still the picture');
-        assert.equal(await page.locator('canvas[role="img"]').isVisible(), true);
-        assert.equal(await page.locator('[data-house-fallback]').count(), 0, 'no list');
-        const before = (await stats(page)).framesApplied;
-        glowctl(gs.url, 'push', 'tower', 'solid', 'color="#ff8000"', 'fade_in=0');
-        await page.waitForFunction((n) => window.glowstack.house().stats().framesApplied > n, before, { timeout: 15_000 });
-        assert.equal(await page.evaluate(() => window.__sameDocument), true, 'no reload');
-      } finally {
-        await ctx.close();
-        await gs.stop();
-      }
-    });
-  }
-
-  // Review 4, R4-M1: a model parse that finishes after a newer load has
-  // started must not change the picture. The served renderer is given a
-  // gate right after GLTFLoader's parse (its result unchanged), so the
-  // parse of one load can be held while a newer one starts.
-  async function gateParses(page) {
-    await page.route(/\/assets\/house-[\w-]+\.js$/, async (route) => {
-      const res = await route.fetch();
-      const body = (await res.text()).replace(/await new ([\w$]+)\(\)\.parseAsync\(([^)]*)\)/, (_, cls, args) =>
-        `await (async () => { const r = await new ${cls}().parseAsync(${args}); await (window.__parseGate ? window.__parseGate() : 0); return r; })()`);
-      assert.match(body, /__parseGate/, 'the parse is gated');
-      await route.fulfill({ response: res, body });
-    });
-  }
-
-  // A parse finishing late is an old token's prepared outcome, released by decide whatever moved,
-  // whatever the newer load comes to (loads.test.ts, every end of each load): one shows it.
-  for (const [change, newer] of [['reload', 'succeeds']]) {
-    test(`a parse finishing after a newer load started (a ${change}) changes nothing on screen; the newer load ${newer} (review 4, R4-M1)`, { skip }, async () => {
-      let gs = await startGlowstack(undefined, { fps: SITE_FPS });
-      const addr = new URL(gs.url).host;
-      const ctx = await browser.newContext(PHONE);
-      const page = await ctx.newPage();
-      try {
-        await gateParses(page);
-        await page.goto(`${gs.url}/v2/`);
-        await page.waitForFunction(() => window.glowstack.house()?.state === 'drawn', null, { timeout: 30_000 });
-        glowctl(gs.url, 'push', 'shed', 'solid', 'color="#ff8000"', 'fade_in=0');
-        const strip = site.strips.find((s) => s.zone === 'shed' && s.condition === 'working');
-        const p = mid(strip);
-        await page.waitForFunction((p) => Math.max(...window.glowstack.house().colorAt(p)) > 100, p, { timeout: 15_000 });
-        await settled(page);
-        // The next parse waits at the gate until released.
-        await page.evaluate(() => {
-          window.__parsed = new Promise((ok) => { window.__parsedOk = ok; });
-          window.__parseGate = () => { window.__parseGate = null; window.__parsedOk(); return new Promise((ok) => { window.__releaseParse = ok; }); };
-        });
-        glowctl(gs.url, 'reload'); // load A: generation 1, its model now parsing
-        await page.evaluate(() => window.__parsed);
-        // Load B: its site held (or refused), so it is still on its way when A's parse finishes.
-        let heldB = null;
-        let caughtB;
-        const isCaughtB = new Promise((ok) => { caughtB = ok; });
-        await page.route(/\/api\/ui\/v1\/site\?gen=/, async (route) => {
-          if (heldB) return route.continue();
-          heldB = { route, response: newer === 'fails' ? null : await route.fetch() };
-          caughtB();
-        });
-        if (change === 'reload') glowctl(gs.url, 'reload');
-        else {
-          await gs.stop();
-          await page.locator('section[data-link="lost"]').waitFor({ timeout: 15_000 });
-          gs = await startGlowstack(undefined, { fps: SITE_FPS, addr });
-          await page.locator('section[data-link="live"]').waitFor({ timeout: 30_000 });
-        }
-        await isCaughtB;
-        await settled(page);
-        const before = await diag(page, (d, p) => ({ color: d.colorAt(p), key: d.key(), renders: d.stats().renders, state: d.state }), p);
-        const shotBefore = await surfaces(page);
-        // A's parse finishes now: it must change nothing on screen.
-        await page.evaluate(() => window.__releaseParse());
-        await page.waitForTimeout(300);
-        await settled(page);
-        const after = await diag(page, (d, p) => ({ color: d.colorAt(p), key: d.key(), renders: d.stats().renders, state: d.state }), p);
-        assert.deepEqual(after, before, 'the older load\'s parse changed what is drawn');
-        assert.deepEqual(await surfaces(page), shotBefore, 'the pixels changed');
-        // Then B: drawn, and its frames taken; or, refused, the list.
-        if (newer === 'fails') {
-          await heldB.route.fulfill({ status: 503, body: 'down for the test' });
-          await page.waitForFunction(() => window.glowstack.house()?.state === 'fallback', null, { timeout: 15_000 });
-        } else {
-          await heldB.route.fulfill({ response: heldB.response });
-          await page.waitForFunction(() => window.glowstack.house()?.state === 'drawn' && window.glowstack.house().stats().renders > 0, null, { timeout: 15_000 });
-          glowctl(gs.url, 'push', 'tower', 'solid', 'color="#ff8000"', 'fade_in=0');
-          const tower = site.strips.find((s) => s.zone === 'tower' && s.condition === 'working');
-          await page.waitForFunction((t) => Math.max(...(window.glowstack.house().colorAt(t) ?? [0])) > 100, mid(tower), { timeout: 20_000 });
-        }
-      } finally {
-        await ctx.close();
-        await gs.stop();
-      }
-    });
-  }
+  // Review 1's M2 (reloaded, then restarted at generation 0), review 3's R3-M1 (a failed load's
+  // late list) and review 4's R4-M1 (a parse finishing after a newer load) are an old load's outcome
+  // arriving late: loads.test.ts holds decide over every order (its first line dropped is red there,
+  // and in R4-M1's case here); which request answers which generation and boot is site.test.ts's.
 
   // Review 5, R5-M1: under reduced motion a frame can be held back and
   // drawn later. Whether it may still be drawn is asked when it is drawn:
