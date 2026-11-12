@@ -2891,10 +2891,11 @@ large site (about 28,000 lights) that cost 16 ms a frame during a drag.
   These are CPU costs, but on a shared machine the medians still move by
   up to about 1 ms between one `-count 5` and the next.
   `app.TestLongDragHoldsItsMemory` (fictional site, once its show has
-  played) checks that a drag of hundreds of changes and frames leaves no
-  more live objects than a few dozen (so one kept per change or per
-  frame fails, however small) and no more bytes than four minutes
-  allowed, in proportion.
+  played and the history is full) checks that a drag of 600 changes and
+  200 frames leaves no more than 160 more live objects (`maxHeldObjects`,
+  what a settled reading moves by whatever the drag does; so one kept per
+  change or per frame fails, however small) and no more bytes than four
+  minutes allowed, in proportion.
 
 ### Delivered brightness (slice E3b)
 

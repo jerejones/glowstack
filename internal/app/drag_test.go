@@ -88,9 +88,9 @@ func heapOverDrag(t *testing.T, a *App, c *clock.Manual, drags []heldDrag, warmF
 // maxHeldObjects is how many more live objects a drag's span may leave
 // than it found, in all, however long the span: what moves the count from
 // one settled reading to the next whatever the drag does (from -59 to +66
-// in ten clean runs of each test). One object kept per change is
-// thousands over a span, one per frame 240 (large site) or 1,200, however
-// small the object.
+// in ten clean runs of each test). One object kept per change is 600 over
+// TestLongDragHoldsItsMemory's span, and one per frame 200, however small
+// the object.
 const maxHeldObjects = 160
 
 // checkHeld fails if the drag kept memory: more live objects than
