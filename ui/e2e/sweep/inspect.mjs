@@ -725,7 +725,8 @@ export function focusState() {
   const shown = (cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) > 0) || (cs.boxShadow && cs.boxShadow !== 'none');
   const cls = typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\s+/).slice(0, 2).join('.') : '';
   const text = (e.getAttribute('aria-label') || e.innerText || e.getAttribute('title') || '').replace(/\s+/g, ' ').trim().slice(0, 50);
-  return { el: e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + cls, text, shown: !!shown };
+  // box: the planted row it is in, on a board of rows (sweep-planted.test.mjs), else null
+  return { el: e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + cls, text, box: e.closest('[data-plant]')?.getAttribute('data-plant') ?? null, shown: !!shown };
 }
 
 /**

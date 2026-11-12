@@ -373,7 +373,7 @@ export async function measureLoad(browser, base, route, w, { settings = SETTINGS
       delete screen.texts;
       const stops = await walk();
       if (walks === 1) entry.tabStops = stops.length;
-      screen.noFocusRing = stops.filter((x) => !x.shown).map(({ el, text }) => ({ el, text }));
+      screen.noFocusRing = stops.filter((x) => !x.shown).map(({ el, text, box }) => ({ el, text, box }));
       entry.screens.push(screen);
     };
     if (boot) await measure(w.width, w.minTarget, boot);
