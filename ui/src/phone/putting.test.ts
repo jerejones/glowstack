@@ -6,9 +6,9 @@
 // (putting.ts, lock.ts, edits.ts), with the commands and the state the
 // server would send played by the test: every answer Put on can get, in
 // each order with the state; the sentence frozen from the press until the
-// answer; a change's answer at its part. What sentence.test.mjs and
-// tryon.test.mjs checked case by case in a browser, against a server, the
-// rule here; they keep a case for each wiring.
+// answer; a change's answer at its part. What the browser files checked
+// case by case against a server is the rule here; tryon.test.mjs's chain
+// (C1) keeps the wiring, once.
 
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';

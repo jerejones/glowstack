@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // Tonight's Undo (undoing.ts): what a press sends and what each answer
-// says, which sentence.test.mjs's review 3, R3 case read from a page.
+// says, which a browser case of review 3, R3 once read from a page.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Outcome } from '../api/commands.ts';
