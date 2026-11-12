@@ -39,7 +39,7 @@ const { provideCommands } = await import('../api/client.ts');
 const { store } = await import('../api/store.ts');
 const { frozen, forget, putOn, putting, refusedText, shownTryOn } = await import('./putting.ts');
 const { changeTryOn, lockedFor, raise } = await import('./lock.ts');
-const { clearEdits, editOf, refuse, track } = await import('./edits.ts');
+const { clearEdits, editOf, putOnHeld, refuse, track } = await import('./edits.ts');
 const { WORDS } = await import('../words.ts');
 const { WORDS: TRY } = await import('./tryWords.ts');
 
@@ -281,4 +281,23 @@ test('the raise sends what its button names: each dimmer at 0% set to the level 
   sent.at(-1)!.answer(done(v));
   await tick();
   clearEdits();
+});
+
+test('Put on waits while a change to the sentence is unsettled or the sentence is locked; never while it is busy itself', () => {
+  assert.equal(putOnHeld(false, false, null), null, 'nothing unsettled: it may be pressed');
+  assert.equal(putOnHeld(false, true, null), TRY.waitForChange, 'a change on its way');
+  assert.equal(putOnHeld(false, false, TRY.waitForIt), TRY.waitForIt, 'locked: the lock says why');
+  assert.equal(putOnHeld(false, true, TRY.waitForIt), TRY.waitForIt, 'both: the lock\'s words');
+  for (const [pending, lock] of [[false, null], [true, null], [false, TRY.waitForIt], [true, TRY.waitForIt]] as const) {
+    assert.equal(putOnHeld(true, pending, lock), null, 'putting or checking: it says so itself, and is not also held');
+  }
+  // and from the edits' own state: a change tracked holds it until its answer
+  let answer!: (o: Outcome) => void;
+  const answered = track('bright', new Promise<Outcome>((ok) => (answer = ok)));
+  assert.equal(putOnHeld(false, editOf('bright').busy, lockedFor()), TRY.waitForChange);
+  answer(done(0));
+  return answered.then(() => {
+    assert.equal(putOnHeld(false, editOf('bright').busy, lockedFor()), null);
+    clearEdits();
+  });
 });

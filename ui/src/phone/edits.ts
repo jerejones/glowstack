@@ -86,6 +86,17 @@ export function editOf(part: Part): { busy: boolean; error: string | null } {
   return { busy: (parts[part]?.pending ?? 0) > 0, error: parts[part]?.error ?? null };
 }
 
+/**
+ * putOnHeld says why Put on waits, or null when it may be pressed: while
+ * any change to the sentence is unsettled (pending), or the sentence is
+ * locked (lock: a Put on unanswered), never while Put on is itself busy
+ * (putting or checking: it says so in its own words).
+ */
+export function putOnHeld(busy: boolean, pending: boolean, lock: string | null): string | null {
+  if (busy || (!pending && !lock)) return null;
+  return lock ?? WORDS.waitForChange;
+}
+
 export interface Edits {
   /** Any change to the try-on unresolved. */
   pending: boolean;
