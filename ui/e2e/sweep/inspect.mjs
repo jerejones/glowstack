@@ -587,6 +587,8 @@ export function inspect({ minTarget, viewport, T }) {
     title: document.title,
     heading: headingEl ? headingEl.textContent : null,
     links: [...new Set([...document.querySelectorAll('a[href]')].filter((a) => !a.hash).map((a) => new URL(a.href).pathname))],
+    // the links a person can follow: shown, with the words they say
+    ways: [...document.querySelectorAll('a[href]')].filter((a) => !a.hash && shown(a)).map((a) => ({ path: new URL(a.href).pathname, words: a.innerText.replace(/\s+/g, ' ').trim() })),
   };
   for (const e of document.querySelectorAll('main, dialog[open] h2')) if (!e.closest('[data-gate]')) out.outsideGate.push(describe(e));
 

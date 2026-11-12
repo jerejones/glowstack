@@ -114,7 +114,7 @@ export const plantExpect = (plants) => (route) => {
     title: 'Planted',
     heading: plants[route.slice(1)]?.bare ? null : 'A clean page',
     link: (path) => needs.includes(path),
-    needs,
+    needs: needs.map((path) => ({ path, words: 'On' })),
   };
 };
 /**
@@ -349,6 +349,8 @@ export const PLANTS = {
   ungated: { ungated: true, expect: { outsideGate: EVERYWHERE } },
   noWayOn: { needs: ['/way-on'], expect: { noWayOn: EVERYWHERE } },
   wayOn: { needs: ['/way-on'], expect: {}, html: '<a class="c" href="/way-on">On</a>' },
+  wayOnHidden: { needs: ['/way-on'], expect: { noWayOn: EVERYWHERE }, html: '<a class="c" href="/way-on" style="display: none">On</a>' },
+  wayOnWords: { needs: ['/way-on'], expect: { noWayOn: EVERYWHERE }, html: '<a class="c" href="/way-on">Elsewhere</a>' },
   unnamedLink: { expect: { unnamed: EVERYWHERE }, html: '<a class="c" href="#x"><svg width="20" height="20"><circle cx="10" cy="10" r="8" fill="currentColor"/></svg></a>' }, // r1
   ring: { expect: { noFocusRing: EVERYWHERE }, html: '<a class="c" href="#x" style="outline: none">No ring</a>' }, // r1
   ring130: { expect: { noFocusRing: AT_130 }, html: '<style>html[style*="130%"] .r130:focus-visible { outline: none; }</style><a class="c r130" href="#x">A ring at 100% only</a>' }, // r1, S2

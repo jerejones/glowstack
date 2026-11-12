@@ -399,8 +399,9 @@ export async function measureLoad(browser, base, route, w, { settings = SETTINGS
  * heading shown, the links that leave it) against what its route should
  * show (want, from the caller's expect: { title, heading, link, needs }):
  * the title exactly; the heading exactly, unless want.heading is null;
- * every link's path, which link(path) must accept; and each path in
- * want.needs among the links.
+ * every link's path, which link(path) must accept; and for each of
+ * want.needs ({ path, words? }) a link shown on the page to that path,
+ * saying those words.
  */
 export function judgePage(page, want) {
   if (!want || typeof want.title !== 'string' || typeof want.link !== 'function' || !('heading' in want) || !Array.isArray(want.needs)) {
@@ -410,7 +411,7 @@ export function judgePage(page, want) {
     title: page.title === want.title ? [] : [{ el: 'title', text: page.title, want: want.title }],
     heading: want.heading === null || page.heading === want.heading ? [] : [{ el: 'heading', text: page.heading ?? '(none)', want: want.heading }],
     deadLinks: page.links.filter((l) => !want.link(l)).map((l) => ({ el: 'a', text: l })),
-    noWayOn: want.needs.filter((n) => !page.links.includes(n)).map((n) => ({ el: 'a', text: n })),
+    noWayOn: want.needs.filter((n) => !page.ways.some((w) => w.path === n.path && (n.words === undefined || w.words === n.words))).map((n) => ({ el: 'a', text: n.words ? `${n.path} saying "${n.words}"` : n.path })),
   };
 }
 

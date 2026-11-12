@@ -44,7 +44,7 @@ export function appExpect(site, mount = '/v2/') {
     return {
       title: documentTitle(pageTitle(page)),
       heading: kit ? KIT.heading : message ? message.title : page.heading,
-      needs: message ? [mount + message.to] : [],
+      needs: message ? [{ path: mount + message.to, words: message.action }] : [],
       link: (path) => path.startsWith(mount) && (BUILT.test(path.slice(mount.length)) || (kit && KIT.links.test(path.slice(mount.length)))),
     };
   };
