@@ -265,3 +265,29 @@ test('a sheet draws its connection bar and its gate inside the dialog, and the s
   const dialog = sheet.slice(sheet.indexOf('<dialog'), sheet.indexOf('</dialog>'));
   assert.match(dialog, /<ConnectionBar\b[\s\S]*<GateRegion>[\s\S]*<h2\b[\s\S]*<\/GateRegion>/, 'the bar, then the gate around the title, inside the dialog');
 });
+
+// A ring follows the drawn part, 3 px outside it (kit's slider and switch cases read it computed): a
+// native range is inset from its row by its padding (--p) at each end, so its ring's offset is
+// --focus-offset less --p; the switch's track is inset 6 px from its box, so its ring's is less 6 px.
+test('a range\'s and a switch\'s ring is 3 px outside the part drawn, not the box', () => {
+  const calc = (r: Rule) => /^calc\(var\(--focus-offset\) - (.+)\)$/.exec(decl(r, 'outline-offset') ?? '')?.[1];
+  for (const [f, cls] of [['src/kit/Slider.module.css', '.range'], ['src/kit/BrightnessStrip.module.css', '.strip']] as const) {
+    const range = ruleSets(f).find((r) => selectors(r).includes(cls) && decl(r, 'padding'));
+    assert.equal(decl(range as Rule, 'padding'), '0 var(--p)', `${f}: the range is inset by --p at its ends`);
+    const ring = ruleSets(f).find((r) => selectors(r).includes(`${cls}:focus-visible`));
+    assert.equal(calc(ring as Rule), 'var(--p)', `${f}: its ring is 3 px outside the painted part`);
+  }
+  const f = 'src/kit/Switch.module.css';
+  const track = ruleSets(f).find((r) => selectors(r).includes('.switch::before'));
+  const ring = ruleSets(f).find((r) => selectors(r).includes('.switch[data-focus-visible]'));
+  assert.equal(calc(ring as Rule), decl(track as Rule, 'inset'), 'the switch\'s ring is 3 px outside its track');
+  assert.equal(px('var(--focus-offset)'), 3);
+});
+
+// What a switch and a slider are to assistive technology (kit's switch and slider cases): a <button>
+// with role="switch" saying whether it is on; a native range. Pressing them is React Aria's and the
+// browser's; the words a range says are units.test.ts's, and every range says some (tools/style.ts).
+test('a switch is a button with role="switch" and aria-checked from its state; a slider is a native range', () => {
+  assert.match(read('src/kit/Switch.tsx'), /render=\{\(props\) => <button \{\.\.\.props\} role="switch" aria-checked=\{on\} \/>\}/);
+  for (const f of ['src/kit/Slider.tsx', 'src/kit/BrightnessStrip.tsx']) assert.match(read(f), /<input[^>]*\btype="range"/, f);
+});
