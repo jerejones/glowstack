@@ -4,36 +4,39 @@
 
 // The tokens, the type and the fonts as Chrome draws them (slice F1b): text
 // is drawn in the shipped fonts and no request leaves the host; a first load
-// fetches only the Latin font files; thumbnails follow reduced motion as it
-// changes; the manifest and its icons load from wherever the page is
-// mounted; bare elements draw on the type scale.
-import { after, before, describe } from 'node:test';
+// fetches only the Latin font files; bare elements draw on the type scale.
+import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { VIEWPORTS, busy, chrome, ownServers, playwright, prefixed, restFonts, startGlowstack, stopClock, watch } from './harness.mjs';
+import { VIEWPORTS, chrome, playwright, restFonts, startGlowstack, watch } from './harness.mjs';
 
-// Its tests share the browser, each with a server of its own: they run side by side.
-describe('the styles tests', { concurrency: 16 }, () => {
+// Its two tests read one page: /kit at a desk, which shows every type style (nothing in the type
+// styles asks for a width: tools/kitcss.test.ts), loaded once; the fonts first, as the first load
+// fetched them, then the bare elements put on it.
+describe('the styles tests', { concurrency: 1 }, () => {
   const pw = playwright();
   const skip = pw ? false : 'PLAYWRIGHT is not set';
 
-  // Each test has a server of its own, with a proxy under /prefix (gs.px): they run side by side.
-  const { gs, test } = ownServers(async () => prefixed(await startGlowstack()));
-  let browser;
+  let gs, browser, kit;
   before(async () => {
     if (skip) return;
-    browser = await chrome(pw);
+    [gs, browser] = await Promise.all([startGlowstack(), chrome(pw)]);
   });
   after(async () => {
+    await kit?.ctx.close();
     await browser?.close();
+    await gs?.stop();
   });
 
+  /** open loads /kit once, and gives the same page to each test. */
   async function open(options, url) {
+    if (kit) return kit;
     const ctx = await browser.newContext(options);
     const page = await ctx.newPage();
     const seen = watch(page);
     await page.goto(url, { waitUntil: 'load' });
     await page.evaluate(() => document.fonts.ready);
-    return { ctx, page, seen };
+    kit = { ctx, page, seen };
+    return kit;
   }
 
   /** rendered names the font faces Chrome actually drew an element's text with. */
@@ -72,41 +75,17 @@ describe('the styles tests', { concurrency: 16 }, () => {
             const features = await page.evaluate(() => getComputedStyle(document.querySelector('p')).fontFeatureSettings);
             assert.match(features, /"tnum"/, 'tabular numbers survive the type styles');
           } finally {
-            await ctx.close();
+            void ctx; // the page is the file's (after)
           }
         });
       }
     }
   });
 
-  test('the design\'s symbols are in the Latin file; a character outside it fetches the rest file, from this host', { skip }, async () => {
-    const { ctx, page, seen } = await open(VIEWPORTS[1], gs.url + '/v2/kit');
-    try {
-      await page.evaluate(async () => {
-        const p = document.createElement('p');
-        p.id = 'symbols';
-        p.innerHTML = '✓ ✗ ⚠ ★ ☆ ⌘K ⇧ ⌥ ⌃ ⏎ ↵ ⌫ ⎋ ▲ ▼ ▶ ◀ ● ○ <b>✓ ⚠ ⌘K</b>';
-        document.body.append(p);
-        await document.fonts.ready;
-      });
-      assert.deepEqual((await rendered(page, '#symbols')).sort(), ['Inter', 'Inter SemiBold']);
-      assert.deepEqual(restFonts(seen.requests), [], 'the symbols come from the Latin files');
-      const fetched = page.waitForRequest(/\/Inter-Regular-rest-[\w-]+\.woff2$/);
-      await page.evaluate(() => {
-        const p = document.createElement('p');
-        p.id = 'greek';
-        p.textContent = 'Ωραία φώτα';
-        document.body.append(p);
-      });
-      await fetched;
-      await page.evaluate(() => document.fonts.ready);
-      assert.deepEqual(await rendered(page, '#greek'), ['Inter']);
-      assert.ok(seen.requests.some((u) => /\/Inter-Regular-rest-[\w-]+\.woff2$/.test(u)));
-      assert.deepEqual(seen.requests.filter((u) => !u.startsWith(gs.url + '/')), []);
-    } finally {
-      await ctx.close();
-    }
-  });
+  // The design's symbols in the latin files, a character outside them in the rest files, and each
+  // face's unicode-range what its file holds: tools/fonts.test.ts, from the files' recorded code points
+  // and digests (fonts.py). That Chrome fetches a rest file only for a character in its range is the
+  // browser's. The command key left out of the latin range was red there and here.
 
   // At 130% every type style scales: the six styles are in rem (tokens.test.ts, "six type styles, in
   // rem…"), and nothing else sets a size (tools/style.ts, rule 2); nothing scrolls sideways at 130% is
@@ -115,91 +94,14 @@ describe('the styles tests', { concurrency: 16 }, () => {
   // none under it (tools/style.ts, rule 4). A type token in px, and a motion token left moving, were
   // each red here and in tokens.test.ts.
 
-  // A thumbnail decided once, as it was drawn, whether to move: reduced
-  // motion asked for while the page was open left it moving until a reload.
-  test('reduced motion asked for while a page is open stills its thumbnails; asked off, they move again', { skip }, async () => {
-    busy(gs.url);
-    const ctx = await browser.newContext(VIEWPORTS[0]);
-    await ctx.clock.install();
-    try {
-      const page = await ctx.newPage();
-      await page.goto(gs.url + '/v2/looks', { waitUntil: 'load' });
-      await page.locator('main canvas').first().waitFor();
-      // A thumbnail's canvas is on the page before its sprite: wait until every one has drawn its first
-      // picture (on the sprite's arrival, not on the page's clock), or a slow sprite reads as no movement.
-      await page.waitForFunction(() => [...document.querySelectorAll('main canvas')].every((c) => {
-        const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
-        for (let i = 3; i < d.length; i += 4) if (d[i]) return true;
-        return false;
-      }));
-      await stopClock(page);
-      // what every thumbnail shows now, then at each quarter of a second of the page's time: one
-      // moving through its loop can be back on the picture it started from as the second ends (under
-      // load it was, on 7 of 18 runs, the rest picture), so it moves if any quarter shows another,
-      // and is still only if none does
-      const shown = () => page.evaluate(() => [...document.querySelectorAll('main canvas')].map((c) => c.toDataURL()).join());
-      const moves = async () => {
-        const a = await shown();
-        let moved = false;
-        for (let i = 0; i < 4; i++) {
-          await page.clock.runFor(250);
-          if ((await shown()) !== a) moved = true;
-        }
-        return moved;
-      };
-      // the page hears a change of the setting a moment after it is made: wait for that, with a listener
-      // added after the page's own, so the page's has run when it fires
-      const set = async (reducedMotion) => {
-        await page.evaluate(() => { window.__heard = new Promise((ok) => matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', ok, { once: true })); });
-        await page.emulateMedia({ reducedMotion });
-        await page.evaluate(() => window.__heard);
-      };
-      assert.equal(await moves(), true, 'the thumbnails move');
-      await set('reduce');
-      assert.equal(await moves(), false, 'reduced motion stills them');
-      await set('no-preference');
-      assert.equal(await moves(), true, 'and they move again');
-    } finally {
-      await ctx.close();
-    }
-  });
+  // Thumbnails follow reduced motion as it changes: thumbMotion.ts follows the page's setting itself
+  // (thumbMotion.test.ts, with a matchMedia stand-in), and Thumb gives it nothing of its own (the same
+  // test reads Thumb.tsx). The setting read once, and a follow of Thumb's own, were red there and here.
 
-  test('the manifest and its icons load from wherever the page is mounted', { skip }, async (t) => {
-    for (const base of [gs.url + '/v2/look/12', gs.px.url + '/prefix/v2/look/12/more']) {
-      await t.test(base, async () => {
-        const { ctx, page } = await open(VIEWPORTS[0], base);
-        try {
-          const found = await page.evaluate(async () => {
-            const link = document.querySelector('link[rel="manifest"]');
-            const res = await fetch(link.href);
-            const manifest = await res.json();
-            const icons = await Promise.all(manifest.icons.map(async (i) => {
-              const url = new URL(i.src, res.url).href;
-              const r = await fetch(url);
-              if (i.type !== 'image/png') return [url, r.status, i.sizes];
-              const img = await createImageBitmap(await r.blob());
-              return [url, r.status, `${img.width}x${img.height}`];
-            }));
-            const touch = await fetch(document.querySelector('link[rel="apple-touch-icon"]').href);
-            return { url: res.url, type: res.headers.get('content-type'), manifest, icons, touch: touch.status };
-          });
-          const mount = base.replace(/\/look\/.*$/, '/');
-          assert.equal(found.url, mount + 'manifest.webmanifest');
-          assert.equal(found.type, 'application/manifest+json');
-          assert.equal(new URL(found.manifest.start_url, found.url).href, mount);
-          for (const [url, status, size] of found.icons) {
-            assert.ok(url.startsWith(mount), url);
-            assert.equal(status, 200, url);
-            assert.match(size, /^(any|192x192|512x512)$/);
-          }
-          assert.equal(found.icons.find(([u]) => u.endsWith('icon-512.png'))?.[2], '512x512');
-          assert.equal(found.touch, 200);
-        } finally {
-          await ctx.close();
-        }
-      });
-    }
-  });
+  // The manifest and its icons from wherever the page is mounted: every URL relative (tools/style.ts),
+  // every icon shipped and each PNG the size the manifest says (tools/manifest.test.ts), the page and its
+  // files under a proxy's prefix Go's TestBehindProxy; an icon from the host's root, one not shipped and
+  // one said to be 256 px were red there (the last was green here, which read the PNG, not the manifest).
 
   // Review 2 of F1b, M1: an element no component has styled yet still draws on
   // the type scale and in the tokens. Each is put on the page bare, and what
@@ -309,7 +211,7 @@ describe('the styles tests', { concurrency: 16 }, () => {
           assert.deepEqual(restFonts(seen.requests), [], 'the bare elements draw from the Latin files');
           assert.deepEqual(seen.errors, []);
         } finally {
-          await ctx.close();
+          void ctx; // the page is the file's (after)
         }
       });
     }
