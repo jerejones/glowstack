@@ -55,7 +55,8 @@ test('moving pushes an entry; a tap where the app already is adds none; Back fol
 });
 
 test('a sheet loaded on its own closes straight to its parent, in its own entry', () => {
-  while (currentLocation().idx > 0) closeTo('');
+  for (let i = 0; i < 5 && currentLocation().idx > 0; i++) closeTo('');
+  assert.equal(currentLocation().idx, 0, 'Back to the first entry');
   navigate('dimmers', { replace: true });
   const n = entries.length;
   closeTo('');
