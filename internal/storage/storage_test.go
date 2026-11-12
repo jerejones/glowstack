@@ -54,17 +54,20 @@ func TestWriteFileAtomicFailureKeepsOld(t *testing.T) {
 // A saver saves at once, then at most once an interval: triggers in
 // between are one save, when the interval has passed on its clock. Close
 // saves what is pending, and nothing is saved after it.
+//
+// When a save is due is read off the clock's timers, not off the saves:
+// a timer the clock has reached is gone from it when Advance returns,
+// while its save runs in a goroutine of its own, so the absence of a save
+// a moment later would prove nothing.
 func TestSaverDebounces(t *testing.T) {
 	t.Parallel()
 	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
 	saved := make(chan struct{}, 4)
 	s := NewSaver(50*time.Millisecond, func() error { saved <- struct{}{}; return nil }, nil).On(clk)
-	none := func(what string) {
+	waiting := func(want int, what string) {
 		t.Helper()
-		select {
-		case <-saved:
-			t.Fatalf("saved %s", what)
-		default:
+		if n := clk.Waiting(); n != want {
+			t.Fatalf("%s: %d saves waiting, want %d", what, n, want)
 		}
 	}
 	s.Trigger()
@@ -72,19 +75,26 @@ func TestSaverDebounces(t *testing.T) {
 	for range 19 {
 		s.Trigger()
 	}
+	waiting(1, "19 triggers within the interval")
 	clk.Advance(49 * time.Millisecond)
-	none("before the interval had passed")
+	waiting(1, "a moment before the interval had passed")
 	clk.Advance(time.Millisecond)
+	waiting(0, "the interval passed")
 	<-saved // the other 19, as one
-	none("twice for one interval")
 	s.Trigger()
+	waiting(1, "a trigger within the next interval")
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	<-saved     // close saved the pending change
-	s.Trigger() // after close: ignored
-	clk.Advance(time.Hour)
-	none("after close")
+	waiting(0, "closed")
+	<-saved // close saved the pending change
+	s.Trigger()
+	waiting(0, "a trigger after close")
+	select {
+	case <-saved:
+		t.Fatal("saved after close")
+	default:
+	}
 }
 
 func TestSaverFlushNothingToDo(t *testing.T) {
