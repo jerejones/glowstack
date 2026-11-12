@@ -11,8 +11,8 @@
 //   --all      run every file and every route, whatever passed before
 //              (also GLOWSTACK_E2E_ALL=1): the run before a branch lands
 //   --plan     say what would run and why, and run nothing
-//   --jobs N   test files run at once (node --test's --test-concurrency;
-//              default JOBS, or GLOWSTACK_E2E_JOBS)
+//   --jobs N   test files run at once, longest first (by each one's last
+//              pass); default JOBS, or GLOWSTACK_E2E_JOBS
 //   --summary  also write the last line to FILE (check.sh's last line)
 //   FILE…      only these test files (default: ui/e2e/*.test.mjs)
 //
@@ -122,6 +122,27 @@ function keep(dir, record) {
   renameSync(tmp, join(dir, record.key + '.json'));
   const all = readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => ({ f, t: statSync(join(dir, f)).mtimeMs })).sort((a, b) => b.t - a.t);
   for (const { f } of all.slice(KEEP)) rmSync(join(dir, f), { force: true });
+}
+
+/**
+ * merged adds to a new pass's inputs those of the slot's newest pass, while
+ * the test file is the same: what a file reaches can depend on timing (a
+ * frame from the server arriving before a page closes runs the code that
+ * draws it), and a pass that happened not to reach something must not
+ * forget that an earlier one did. A whole file outranks its top level or
+ * its scoped rules. A changed test file starts afresh.
+ */
+export function merged(inputs, previous, self) {
+  if (!previous) return inputs;
+  const out = new Set(inputs);
+  const same = (i) => previous.inputs[i] !== undefined;
+  if (!same('file:' + self)) return inputs;
+  for (const i of Object.keys(previous.inputs)) out.add(i);
+  for (const i of [...out]) {
+    const m = /^(top|css):(.*)$/.exec(i);
+    if (m && out.has('file:' + m[2])) out.delete(i);
+  }
+  return [...out];
 }
 
 /** unchanged finds a recorded pass whose every input is the same now; else says why none is. */
@@ -260,7 +281,7 @@ export function passed(lines, files) {
   for (const line of lines.split('\n').filter(Boolean)) {
     const e = JSON.parse(line);
     const f = e.file && relative(ROOT, e.file);
-    if (!f) continue;
+    if (!f || (e.type !== 'test:pass' && e.type !== 'test:fail')) continue;
     (e.type === 'test:pass' ? pass : fail).add(f);
   }
   return files.filter((f) => pass.has(f) && !fail.has(f));
@@ -280,6 +301,39 @@ export function fingerprint() {
     try { h.update(readFileSync(join(ROOT, f))); } catch { h.update('gone'); }
   }
   return h.digest('hex');
+}
+
+/**
+ * lanes runs files jobs at a time, in the order given (node --test sorts
+ * the files it is handed, so it would start the longest last): each file
+ * in a node --test of its own, its output printed whole when it ends, its
+ * results appended to results. Resolves to the worst exit code (128 for a
+ * signal).
+ */
+export async function lanes(files, jobs, envOf, results) {
+  const queue = [...files];
+  let worst = 0;
+  const one = (f, i) => new Promise((ok) => {
+    const out = join(results + `.${i}`);
+    const env = envOf(f);
+    for (const k of Object.keys(env)) if (env[k] === undefined) delete env[k];
+    const child = spawn(process.execPath, ['--test', '--test-reporter=spec', '--test-reporter-destination=stdout',
+      `--test-reporter=${join(import.meta.dirname, 'results.mjs')}`, `--test-reporter-destination=${out}`, f], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const chunks = [];
+    child.stdout.on('data', (c) => chunks.push(c));
+    child.stderr.on('data', (c) => chunks.push(c));
+    child.on('close', (c, sig) => {
+      process.stdout.write(Buffer.concat(chunks));
+      try { writeFileSync(results, existsSync(out) ? readFileSync(out) : '', { flag: 'a' }); } catch {}
+      worst = Math.max(worst, sig ? 128 : c ?? 128);
+      ok();
+    });
+  });
+  let n = 0;
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(jobs, files.length)) }, async () => {
+    while (queue.length) await one(queue.shift(), n++);
+  }));
+  return worst;
 }
 
 /** timer notes how long each phase took. */
@@ -336,6 +390,7 @@ async function main() {
   if (process.env.GLOWSTACK_JS_COVERAGE) throw new Error('run.mjs: GLOWSTACK_JS_COVERAGE is set; a coverage run is measured with node --test directly, and records nothing');
   const files = a.files.length ? a.files : readdirSync(join(ROOT, 'ui/e2e')).filter((f) => f.endsWith('.test.mjs')).sort().map((f) => 'ui/e2e/' + f);
   const root = store();
+  const userFilter = process.env.SWEEP_ROUTES !== undefined;
   const digests = new Digests();
   const p = await plan(files, { all: a.all, digests, root });
   for (const f of p.run) console.log(`end-to-end: runs ${short(f)}: ${p.why[f]}`);
@@ -370,12 +425,9 @@ async function main() {
     };
     delete env.GLOWSTACK_E2E_FILE;
     if (p.routes && p.run.includes(SWEEP)) env.SWEEP_ROUTES = p.routes.run.join(',');
+    // (lanes hands SWEEP_ROUTES to the sweep only)
     const results = join(work, 'results.jsonl');
-    const code = await new Promise((ok) => {
-      const child = spawn(process.execPath, ['--test', `--test-concurrency=${a.jobs}`, '--test-reporter=spec', '--test-reporter-destination=stdout',
-        `--test-reporter=${join(import.meta.dirname, 'results.mjs')}`, `--test-reporter-destination=${results}`, ...p.run], { cwd: ROOT, env, stdio: 'inherit' });
-      child.on('exit', (c, sig) => ok(sig ? 128 : c));
-    });
+    const code = await lanes(p.run, a.jobs, (f) => ({ ...env, ...(f === SWEEP ? {} : { SWEEP_ROUTES: undefined }) }), results);
     clock('tests');
     if (interrupted || code > 1) {
       done(`end-to-end: did not finish (exit ${code}); nothing recorded`);
@@ -383,6 +435,7 @@ async function main() {
       return;
     }
     const ok = passed(existsSync(results) ? readFileSync(results, 'utf8') : '', p.run);
+    if (process.env.GLOWSTACK_E2E_KEEP_RESULTS) writeFileSync(process.env.GLOWSTACK_E2E_KEEP_RESULTS, readFileSync(results));
     if (fingerprint() !== before) {
       done(`end-to-end: the working tree changed while the tests ran; nothing recorded. ${line(p, { all: a.all })}`);
       process.exitCode = code;
@@ -399,7 +452,11 @@ async function main() {
       // How long its test process took, for the order of the next run.
       const ms = Math.max(...t.nodes.filter((n) => n.argv[0] && relative(ROOT, n.argv[0]) === f).map((n) => n.ms ?? 0), 0);
       if (f !== SWEEP) {
-        keep(join(root, slot('files', f)), await recDigests.record(await inputsOf(t, t.pages, { bins, sources }), { file: f, ms }));
+        const dir = join(root, slot('files', f));
+        const mine = await inputsOf(t, t.pages, { bins, sources });
+        const prev = passes(dir)[0];
+        const rec = await recDigests.record(mine, { file: f, ms });
+        keep(dir, prev && prev.inputs['file:' + f] === rec.inputs['file:' + f] ? await recDigests.record(merged(mine, prev, f), { file: f, ms }) : rec);
         recorded++;
         continue;
       }
@@ -414,20 +471,27 @@ async function main() {
         else byRoute.set(r, [...(byRoute.get(r) ?? []), page]);
       }
       const swept = [...byRoute.keys()];
-      const routes = p.routes && p.routes.run.length < p.routes.all.length ? p.routes.all : swept;
+      // The whole route list is known from a sweep with no filter, or from the pass this run's filter came from.
+      const ownFilter = p.routes && p.routes.run.length < p.routes.all.length;
+      const routes = ownFilter ? p.routes.all : userFilter ? (passes(join(root, slot('files', f))).find((x) => x.key === own.key)?.routes ?? null) : swept;
       own.routes = routes;
       // The route list holds only while the sweep's own inputs do: its routes' records name its key.
       for (const [r, pages] of byRoute) {
-        keep(join(root, slot('routes', r)), await recDigests.record(await inputsOf(t, [...pages, ...loose], { bins, sources, skipEnv }), { route: r, sweep: own.key }));
+        const dir = join(root, slot('routes', r));
+        const mine = await inputsOf(t, [...pages, ...loose], { bins, sources, skipEnv });
+        const prev = passes(dir)[0];
+        const rec = await recDigests.record(mine, { route: r, sweep: own.key });
+        keep(dir, prev && prev.inputs['file:' + f] === rec.inputs['file:' + f] ? await recDigests.record(merged(mine, prev, f), { route: r, sweep: own.key }) : rec);
       }
       // A filtered run keeps the routes it did not sweep: their records name the same key.
-      if (routes !== swept && p.routes) {
+      if (ownFilter) {
         for (const r of p.routes.skip) {
           const old = passes(join(root, slot('routes', r))).find((x) => x.sweep === p.routes.key);
           if (old && old.sweep !== own.key) keep(join(root, slot('routes', r)), { ...old, sweep: own.key });
         }
       }
-      keep(join(root, slot('files', f)), own);
+      if (routes) keep(join(root, slot('files', f)), own);
+      else console.log('end-to-end: the sweep ran under your SWEEP_ROUTES, so its route list is not known; its routes are recorded, not the list');
       recorded++;
     }
     clock('recording');

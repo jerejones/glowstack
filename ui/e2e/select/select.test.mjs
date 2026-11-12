@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { goEnvNames, jsEnvNames, shEnvNames, topLevel, unscoped } from './digest.mjs';
 import { decode, functions, lineStarts, Sources } from './frontend.mjs';
 import { executed, union } from './pages.mjs';
-import { line, passed, plan, SWEEP } from './run.mjs';
+import { line, merged, passed, plan, SWEEP } from './run.mjs';
 
 const top = (text) => topLevel(text, 'tsx');
 
@@ -212,4 +212,12 @@ test('the sweep runs the routes whose pages changed, and all of them when its ow
   } finally {
     f.done();
   }
+});
+
+test('a pass keeps what the last pass of the same test file reached, the stronger kind winning', () => {
+  const prev = { inputs: { 'file:ui/e2e/t.test.mjs': '1', 'file:ui/src/b.ts': '2', 'css:ui/src/c.module.css': 'scoped', 'top:ui/src/d.ts': '3' } };
+  const now = ['file:ui/e2e/t.test.mjs', 'top:ui/src/b.ts', 'file:ui/src/d.ts', 'file:ui/src/e.ts'];
+  assert.deepEqual(merged(now, prev, 'ui/e2e/t.test.mjs').sort(), ['css:ui/src/c.module.css', 'file:ui/e2e/t.test.mjs', 'file:ui/src/b.ts', 'file:ui/src/d.ts', 'file:ui/src/e.ts']);
+  assert.deepEqual(merged(now, { inputs: { 'file:ui/src/b.ts': '2' } }, 'ui/e2e/t.test.mjs'), now, 'another test file: afresh');
+  assert.deepEqual(merged(now, undefined, 'ui/e2e/t.test.mjs'), now);
 });

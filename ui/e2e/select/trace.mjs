@@ -128,7 +128,7 @@ function trace(file) {
 
   process.on('exit', () => {
     try {
-      fs.writeFileSync(join(dir, `node-${process.pid}.json`), JSON.stringify({ ...own, ms: Math.round(performance.now()), modules: [...modules], reads: [...reads], runs: [...runs] }));
+      fs.writeFileSync(join(dir, `node-${process.pid}.json`), JSON.stringify({ ...own, began: Math.round(performance.timeOrigin), ms: Math.round(performance.now()), modules: [...modules], reads: [...reads], runs: [...runs] }));
     } catch {}
   });
 }
