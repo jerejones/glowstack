@@ -327,7 +327,7 @@ test('a wheel never changes a value: no wheel handler, no number input, no Numbe
   for (const src of ['<div onWheel={f} />', "el.addEventListener('wheel', f);", "import { NumberField } from 'react-aria-components';", '<input type="number" />']) {
     assert.match(tsProblems('src/kit/X.tsx', src)[0] ?? '', /a wheel would change a value/, src);
   }
-  assert.deepEqual(tsProblems('src/kit/X.tsx', '<input type="range" />'), []);
+  assert.deepEqual(tsProblems('src/kit/X.tsx', '<input type="range" aria-valuetext={spoken} />'), []);
 });
 
 test('rules lists each style rule with its selector, the at-rules around it and its declarations; keyframes\' steps are not rules', () => {
@@ -359,5 +359,16 @@ test('reduced motion stills every transition and animation: a duration names a -
   bad('.spin { animation: spin 1.2s linear infinite; }\n.spin { animation: none; }', /1\.2s/);
   // a duration through a property of the stylesheet's own is a value too
   bad('.s { --t: 240ms; transition: transform var(--t); }', /var\(--t\): a duration is a motion token/);
+});
+
+test('a native range says its value in words: aria-valuetext names the control\'s spoken words', () => {
+  tsPasses('<input\n  type="range"\n  value={value}\n  aria-valuetext={spoken ?? valueText}\n/>');
+  tsPasses('<input type="range" aria-valuetext={spoken} />');
+  tsFails('<input type="range" value={value} />', /says its value in words/);
+  tsFails('<input type="range" aria-valuetext={valueText} />', /says its value in words/);
+  // a tag whose handlers hold arrows (=>) is read to its end
+  tsFails('<input\n  type="range"\n  onChange={(e) => report(onChange)(Number(e.currentTarget.value))}\n  aria-valuetext={valueText}\n/>', /says its value in words/);
+  tsPasses('<input\n  type="range"\n  onChange={(e) => report(onChange)(Number(e.currentTarget.value))}\n  aria-valuetext={spoken ?? valueText}\n/>');
+  tsFails('<input type="range" aria-valuetext="50" />', /says its value in words/);
 });
 

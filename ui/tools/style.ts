@@ -348,6 +348,37 @@ export function hexColor(str: string): boolean {
   return CSS_VALUE.test(s) && new RegExp(`(?:^|\\s)${hex}`, 'i').test(s);
 }
 
+/** closeOf is the index just past the bracket that closes the one at open. */
+function closeOf(code: string, open: number): number {
+  const pairs: Record<string, string> = { '(': ')', '{': '}', '[': ']' };
+  const stack: string[] = [];
+  for (let i = open; i < code.length; i++) {
+    const c = code[i] as string;
+    if (c === '"' || c === "'" || c === '`') {
+      const q = c;
+      for (i++; i < code.length && code[i] !== q; i++) if (code[i] === '\\') i++;
+      continue;
+    }
+    if (pairs[c]) stack.push(pairs[c] as string);
+    else if (c === stack.at(-1)) {
+      stack.pop();
+      if (!stack.length) return i + 1;
+    }
+  }
+  return code.length;
+}
+
+/** tagEnd is the index just past the '>' that ends the JSX opening tag starting at at ('<'), braces skipped. */
+function tagEnd(code: string, at: number): number {
+  for (let i = at + 1; i < code.length; i++) {
+    const c = code[i];
+    if (c === '{') i = closeOf(code, i) - 1;
+    else if (c === '"' || c === "'") i = code.indexOf(c, i + 1);
+    else if (c === '>') return i + 1;
+  }
+  return code.length;
+}
+
 /** The one file that asks for reduced motion (styles/motion.ts): what reads it follows it as it changes. */
 export const MOTION_FILE = 'src/styles/motion.ts';
 
@@ -377,6 +408,14 @@ export function tsProblems(file: string, source: string): string[] {
   // steps (a number input, React Aria's NumberField). The native range ignores it (kit-walk-scroll-states).
   for (const m of code.matchAll(/\bonWheel\b|['"]wheel['"]|\bNumberField\b|\buseScrollWheel\b|type\s*[=:]\s*['"]number['"]/g)) {
     at(m.index, `${m[0]}: a wheel would change a value here; a scroll never changes one (F6.11)`);
+  }
+  // A native range says its value as a person would (kit S5): aria-valuetext is the control's spoken
+  // words (units.ts: spoken, spokenSpeed, spokenPercent), never left to the bare number.
+  for (const m of code.matchAll(/<input\b/g)) {
+    const tag = code.slice(m.index, tagEnd(code, m.index));
+    if (!/\btype="range"/.test(tag)) continue;
+    const words = /\baria-valuetext=\{([^}]*)\}/.exec(tag)?.[1];
+    if (!words || !/\bspoken\b/.test(words)) at(m.index, 'a native range says its value in words: aria-valuetext={spoken…}, from the control\'s spoken words (units.ts, range.ts)');
   }
   // Reduced motion is asked in one place, whose only answers follow it as it changes.
   if (file !== MOTION_FILE) {
