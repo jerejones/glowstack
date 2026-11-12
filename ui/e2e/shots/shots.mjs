@@ -16,7 +16,7 @@
 
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { atRest, THRESHOLDS as T } from '../sweep/inspect.mjs';
+import { atRest } from '../sweep/inspect.mjs';
 import { WIDTHS, parallel } from '../sweep/sweep.mjs';
 
 /**
@@ -84,8 +84,11 @@ export async function takeShots(browser, base, routes, out, { mount = '/v2/', la
     const shot = { route, width: w.width, file };
     try {
       await page.goto(base + route, { waitUntil: 'load', timeout: 20_000 });
-      // once the page says it is ready, as the sweep waits (inspect.mjs, atRest); its clock is fixed, so not on its frames
-      await page.waitForFunction(atRest, null, { timeout: T.readyCapMs, polling: 50 });
+      // once the page says it is ready, as the sweep waits (inspect.mjs, atRest); its clock is fixed, so not on its frames.
+      // The wait is Playwright's own, as every other wait in these tests: it only stops a page that never gets there.
+      // The sweep's readyCapMs is a judgment (a screen not settled by then is a finding), not a shot's: alone /v2/ is
+      // at rest 0.2 to 1.3 s after load, but beside the whole step, the GPU at its peak, a shot took over 8 s.
+      await page.waitForFunction(atRest, null, { polling: 50 });
       mkdirSync(dirname(join(out, file)), { recursive: true });
       await page.screenshot({ path: join(out, file), fullPage: true, animations: 'disabled', caret: 'hide', mask: [page.locator(VOLATILE)], maskColor: '#808080' });
     } catch (e) {
