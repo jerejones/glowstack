@@ -23,7 +23,6 @@ import type { RGB } from '../kit/Ribbon.tsx';
 import { cx } from '../styles/cx.ts';
 import { cssColor } from '../styles/color.ts';
 import styles from './Thumb.module.css';
-import { onReducedMotion } from '../styles/motion.ts';
 import { followMotion } from './thumbMotion.ts';
 
 /** useSprite is a look's sprite: undefined while it loads, null when it has none. */
@@ -131,7 +130,6 @@ export function LookThumb({ of, still = false, className }: { of: ThumbOf; still
     const motion = followMotion(sprite, still, {
       draw,
       animate,
-      follow: onReducedMotion,
       shown: () => visible && !document.hidden,
     });
     const ro = new ResizeObserver(() => {

@@ -10,8 +10,11 @@
 // asked for, and moves again when it is not. While off screen or while
 // the page is hidden it draws nothing (and so costs nothing).
 //
-// Pure: the page's animation loop, its reduced-motion setting and what
-// is on screen are given, so thumbMotion.test.ts can drive them.
+// The page's animation loop and what is on screen are given, and the
+// reduced-motion setting is the page's own unless a test gives one, so
+// thumbMotion.test.ts can drive them all.
+
+import { onReducedMotion } from '../styles/motion.ts';
 
 /** What a thumbnail's sprite says of its motion. */
 export interface SpriteMotion {
@@ -28,8 +31,13 @@ export interface ThumbWorld {
   draw(frame: number): void;
   /** animate runs fn on every animation frame, with its time in ms, until the returned stop. */
   animate(fn: (now: number) => void): () => void;
-  /** follow calls fn with reduced motion now and on every change, until the returned stop (styles/motion.ts, onReducedMotion). */
-  follow(fn: (reduced: boolean) => void): () => void;
+  /**
+   * follow calls fn with reduced motion now and on every change, until the
+   * returned stop. The page's own (styles/motion.ts, onReducedMotion) when
+   * not given: a thumbnail has no say in it, so nothing between it and the
+   * setting can stop it following (tests give their own).
+   */
+  follow?: (fn: (reduced: boolean) => void) => () => void;
   /** shown says whether the thumbnail is on screen and the page shown: only then is a frame drawn. */
   shown(): boolean;
 }
@@ -61,7 +69,7 @@ export function followMotion(sprite: SpriteMotion, still: boolean, world: ThumbW
       if (world.shown()) world.draw(frameAt(sprite, now));
     });
   };
-  const unfollow = world.follow(run);
+  const unfollow = (world.follow ?? onReducedMotion)(run);
   return {
     stop: () => {
       stop();

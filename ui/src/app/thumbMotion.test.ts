@@ -8,6 +8,8 @@
 // second of a page's time.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { followMotion, frameAt, type ThumbWorld } from './thumbMotion.ts';
 
 const sprite = { frames: 40, fps: 20, rest: 7 };
@@ -123,4 +125,43 @@ test('stop ends the loop and stops following the setting', () => {
   m.stop();
   assert.equal(r.running(), false);
   assert.equal(r.following(), false);
+});
+
+// Thumb.tsx gives no follow: the page's own setting (styles/motion.ts) is followed, as it changes,
+// with nothing of the thumbnail's between (a follow that read the setting once was red only in a
+// browser case before). matchMedia here is a stand-in: an EventTarget whose matches the test sets.
+test('with no follow given, a thumbnail follows the page\'s reduced-motion setting as it changes', () => {
+  const g = globalThis as unknown as Record<string, unknown>;
+  const was = g['matchMedia'];
+  const query = Object.assign(new EventTarget(), { matches: false });
+  g['matchMedia'] = (q: string) => {
+    assert.equal(q, '(prefers-reduced-motion: reduce)');
+    return query;
+  };
+  try {
+    const r = world();
+    const { follow: _given, ...page } = r.w;
+    const m = followMotion(sprite, false, page);
+    assert.equal(r.running(), true, 'it moves');
+    query.matches = true;
+    query.dispatchEvent(new Event('change'));
+    assert.equal(r.running(), false, 'reduced motion asked for: still');
+    assert.equal(m.atRest(), true);
+    query.matches = false;
+    query.dispatchEvent(new Event('change'));
+    assert.equal(r.running(), true, 'and given up: it moves again');
+    m.stop();
+    query.matches = true;
+    query.dispatchEvent(new Event('change'));
+    assert.equal(r.running(), false);
+  } finally {
+    g['matchMedia'] = was;
+  }
+});
+
+test('Thumb gives followMotion no follow of its own: the page\'s setting is followed, whatever the thumbnail', () => {
+  const src = readFileSync(join(import.meta.dirname, 'Thumb.tsx'), 'utf8');
+  const calls = [...src.matchAll(/followMotion\(([\s\S]*?)\n {4}\}\);/g)];
+  assert.equal(calls.length, 1, 'one call');
+  assert.ok(!/\bfollow\s*[:,}]/.test(calls[0]![1] ?? ''), `no follow given: ${calls[0]![1]}`);
 });
