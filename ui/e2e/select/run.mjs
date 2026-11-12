@@ -1,0 +1,443 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The end-to-end step of scripts/check.sh: runs each browser test file,
+// and each route of the sweep, only when something it used when it last
+// passed has changed since.
+//
+//   node ui/e2e/select/run.mjs [--all] [--plan] [--jobs N] [--summary FILE] [FILE…]
+//
+//   --all      run every file and every route, whatever passed before
+//              (also GLOWSTACK_E2E_ALL=1): the run before a branch lands
+//   --plan     say what would run and why, and run nothing
+//   --jobs N   test files run at once (node --test's --test-concurrency;
+//              default JOBS, or GLOWSTACK_E2E_JOBS)
+//   --summary  also write the last line to FILE (check.sh's last line)
+//   FILE…      only these test files (default: ui/e2e/*.test.mjs)
+//
+// How a pass is recorded. Every file runs under a trace (trace.mjs for
+// its Node processes, pages.mjs for its pages). When a file passes, the
+// inputs it used are written down with each one's digest (digest.mjs),
+// in the store: $GLOWSTACK_E2E_CACHE, else glowstack-e2e in the repo's
+// git folder (shared by its worktrees, never committed). Its inputs are:
+//
+//   - every file of the repo its processes loaded, read, listed, copied
+//     or ran (the test file, its helpers, launch.mjs, the example site,
+//     busy.sh, the fonts the planted pages serve…);
+//   - each Go program it started (glowstack, glowctl, fakewled), as the
+//     sources it is built from;
+//   - the app's source files its pages used, each as far as a change to
+//     it could reach them (frontend.mjs: code that ran, top levels that
+//     ran, CSS modules whose classes were on the page, stylesheets, fonts
+//     and public files fetched), and the build's own configuration;
+//   - the environment variables its scripts and programs read, node's,
+//     Chrome's and Playwright's versions.
+//
+// A file is skipped when one of its recorded passes has every input's
+// digest the same now. Anything else runs: no pass recorded, an input
+// changed, a page whose use could not be read (that counts the whole
+// app). Only a pass is recorded: a failure, or a run that did not finish,
+// records nothing. The sweep (sweep.test.mjs) is recorded per route: a
+// route is swept again when the sweep's own inputs changed, or that
+// route's pages' did; the rest run under SWEEP_ROUTES.
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, relative, resolve } from 'node:path';
+import { BUILD_CONFIG, ROOT, Sources, WHOLE_APP, pageInputs, twin } from './frontend.mjs';
+import { GO_PROGRAMS, RUN_ENV, digest, goInputs, jsEnvNames, shEnvNames } from './digest.mjs';
+
+/** Test files run at once by default (see the commit that set it for the measurement). */
+export const JOBS = 4;
+/** Recorded passes kept per file or route: enough to go back and forth between a few branches. */
+const KEEP = 8;
+/** The sweep: recorded per route. */
+export const SWEEP = 'ui/e2e/sweep.test.mjs';
+/** Variables the run sets to choose what runs: not inputs of a result. */
+const CHOOSING = new Set(['SWEEP_ROUTES']);
+
+const sha = (x) => createHash('sha256').update(x).digest('hex').slice(0, 20);
+const short = (f) => f.replace(/^ui\/e2e\//, '').replace(/\.test\.mjs$/, '');
+
+/** store is the folder passes are recorded in. */
+export function store() {
+  if (process.env.GLOWSTACK_E2E_CACHE) return resolve(process.env.GLOWSTACK_E2E_CACHE);
+  const git = execFileSync('git', ['rev-parse', '--git-common-dir'], { cwd: ROOT, encoding: 'utf8' }).trim();
+  return join(resolve(ROOT, git), 'glowstack-e2e');
+}
+
+/** Digests, each worked out once per run. */
+export class Digests {
+  constructor(env = process.env) {
+    this.env = env;
+    this.memo = new Map();
+  }
+
+  get(input) {
+    let d = this.memo.get(input);
+    if (!d) {
+      d = digest(input, this.env);
+      this.memo.set(input, d);
+    }
+    return d;
+  }
+
+  /** changed is the first input of a record whose digest is not the same now, or null when none. */
+  async changed(record) {
+    for (const [input, was] of Object.entries(record.inputs)) {
+      if ((await this.get(input)) !== was) return input;
+    }
+    return null;
+  }
+
+  /** record digests a list of inputs into a record. */
+  async record(inputs, extra = {}) {
+    const sorted = [...new Set(inputs)].sort();
+    const out = {};
+    for (const i of sorted) out[i] = await this.get(i);
+    return { ...extra, key: sha(JSON.stringify(out)), inputs: out };
+  }
+}
+
+const slot = (kind, name) => join(kind, name.replace(/[^\w.-]+/g, '_') + '-' + sha(name).slice(0, 8));
+
+/** passes lists the recorded passes in a slot, newest first. */
+function passes(dir) {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).filter((f) => f.endsWith('.json'))
+    .map((f) => ({ f: join(dir, f), t: statSync(join(dir, f)).mtimeMs }))
+    .sort((a, b) => b.t - a.t)
+    .map(({ f }) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return null; } })
+    .filter(Boolean);
+}
+
+/** keep writes a record into a slot (atomically) and drops all but the newest KEEP. */
+function keep(dir, record) {
+  mkdirSync(dir, { recursive: true });
+  const tmp = join(dir, `.${process.pid}-${record.key}.tmp`);
+  writeFileSync(tmp, JSON.stringify(record));
+  renameSync(tmp, join(dir, record.key + '.json'));
+  const all = readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => ({ f, t: statSync(join(dir, f)).mtimeMs })).sort((a, b) => b.t - a.t);
+  for (const { f } of all.slice(KEEP)) rmSync(join(dir, f), { force: true });
+}
+
+/** unchanged finds a recorded pass whose every input is the same now; else says why none is. */
+async function unchanged(digests, records) {
+  if (!records.length) return { pass: null, why: 'no pass recorded' };
+  let why = null;
+  for (const r of records) {
+    const c = await digests.changed(r);
+    if (!c) return { pass: r, why: null };
+    why ??= c;
+  }
+  return { pass: null, why: why + ' changed' };
+}
+
+/**
+ * plan decides what runs: each file, and for the sweep each route. It
+ * returns { run: [file], skip: [file], why: {file: reason}, routes: null |
+ * { run: [route], skip: [route], all: [route] } } (routes null: the whole
+ * sweep, when it runs).
+ */
+export async function plan(files, { all, digests, root }) {
+  const out = { run: [], skip: [], why: {}, routes: null };
+  for (const file of files) {
+    if (all) { out.run.push(file); out.why[file] = 'everything asked for'; continue; }
+    const { pass, why } = await unchanged(digests, passes(join(root, slot('files', file))));
+    if (file !== SWEEP) {
+      (pass ? out.skip : out.run).push(file);
+      if (!pass) out.why[file] = why;
+      continue;
+    }
+    if (!pass || !pass.routes) {
+      out.run.push(file);
+      out.why[file] = why ?? 'no route list recorded';
+      continue;
+    }
+    // The sweep's own inputs are as they were, so its routes are too: each by its pages.
+    const routes = { run: [], skip: [], all: pass.routes, why: {}, key: pass.key };
+    for (const r of pass.routes) {
+      const u = await unchanged(digests, passes(join(root, slot('routes', r))).filter((x) => x.sweep === pass.key));
+      (u.pass ? routes.skip : routes.run).push(r);
+      if (!u.pass) routes.why[r] = u.why;
+    }
+    out.routes = routes;
+    if (routes.run.length) { out.run.push(file); out.why[file] = `${routes.run.length} of ${routes.all.length} routes changed`; } else out.skip.push(file);
+  }
+  return out;
+}
+
+/** traces reads a run's trace folder: each file's Node processes and pages, and the files with a process or page that did not finish. */
+export function traces(dir) {
+  const byFile = new Map();
+  const broken = new Set();
+  const of = (f) => {
+    let t = byFile.get(f);
+    if (!t) byFile.set(f, (t = { nodes: [], pages: [] }));
+    return t;
+  };
+  const names = readdirSync(dir);
+  for (const n of names) {
+    const m = /^(node|page)-(.+)\.(start|json)$/.exec(n);
+    if (!m) continue;
+    if (m[3] === 'start') {
+      if (!names.includes(`${m[1]}-${m[2]}.json`)) {
+        const text = readFileSync(join(dir, n), 'utf8');
+        broken.add(m[1] === 'node' ? JSON.parse(text).file : text);
+      }
+      continue;
+    }
+    const r = JSON.parse(readFileSync(join(dir, n), 'utf8'));
+    (m[1] === 'node' ? of(r.file).nodes : of(r.file).pages).push(r);
+  }
+  return { byFile, broken };
+}
+
+/** firstUrl is a page's first address in the app, as the sweep names a route (path and query). */
+const firstUrl = (page) => page.urls.find((u) => u && u !== '/') ?? null;
+
+/**
+ * inputsOf lists one file's inputs from its trace (see the top of this
+ * file). bins maps a program's path to its name. pages: the page records
+ * to count (all of the file's, or one route's).
+ */
+export async function inputsOf(trace, pages, { bins, sources, skipEnv = new Set() }) {
+  const inputs = new Set(['tool:node']);
+  const scripts = new Set();
+  const go = new Set();
+  for (const n of trace.nodes) {
+    for (const m of n.modules) { inputs.add('file:' + m); scripts.add(m); }
+    for (const r of n.reads) inputs.add('file:' + r);
+    for (const run of n.runs) {
+      if (bins.has(run)) go.add(bins.get(run));
+      if (run === 'go' || /\/go$/.test(run)) for (const p of GO_PROGRAMS) go.add(p);
+    }
+    for (const r of n.reads) if (existsSync(join(ROOT, r)) && statSync(join(ROOT, r)).isFile()) scripts.add(r);
+  }
+  const env = new Set();
+  for (const s of scripts) {
+    if (!existsSync(join(ROOT, s)) || !statSync(join(ROOT, s)).isFile()) continue;
+    const text = readFileSync(join(ROOT, s), 'utf8');
+    if (/\.(m?js|ts)$/.test(s)) for (const e of jsEnvNames(text)) env.add(e);
+    else if (/^#!.*\b(ba)?sh\b/.test(text)) for (const e of shEnvNames(text)) env.add(e);
+  }
+  for (const p of go) {
+    inputs.add('go:' + p);
+    const gi = goInputs(p);
+    for (const e of gi.env) env.add(e);
+    if (gi.anyEnv) env.add('*');
+    if (p === 'glowstack') for (const f of BUILD_CONFIG) inputs.add('file:' + f);
+  }
+  for (const e of env) if (!RUN_ENV.has(e) && !skipEnv.has(e)) inputs.add('env:' + e);
+  if (pages.length || [...scripts].some((s) => s === 'ui/e2e/launch.mjs')) { inputs.add('tool:chrome'); inputs.add('tool:playwright'); }
+  for (const page of pages) {
+    const u = await pageInputs(page, sources);
+    if (u.whole) { for (const f of WHOLE_APP) inputs.add('file:' + f); continue; }
+    for (const f of [...u.ran, ...u.used, ...u.files]) inputs.add('file:' + f);
+    for (const f of u.loaded) inputs.add('top:' + f);
+    for (const f of u.present) inputs.add('css:' + f);
+  }
+  // The strongest kind of a path wins: a whole file holds its top level and its scoped rules.
+  for (const i of [...inputs]) {
+    const m = /^(top|css):(.*)$/.exec(i);
+    if (m && inputs.has('file:' + m[2])) inputs.delete(i);
+  }
+  return [...inputs];
+}
+
+/** results reads the reporter's lines: the files with a test that passed and none that failed. */
+export function passed(lines, files) {
+  const pass = new Set();
+  const fail = new Set();
+  for (const line of lines.split('\n').filter(Boolean)) {
+    const e = JSON.parse(line);
+    const f = e.file && relative(ROOT, e.file);
+    if (!f) continue;
+    (e.type === 'test:pass' ? pass : fail).add(f);
+  }
+  return files.filter((f) => pass.has(f) && !fail.has(f));
+}
+
+/**
+ * fingerprint stands for the working tree as it is: HEAD, every change to
+ * a tracked file and every untracked file's contents. A pass is recorded
+ * only if it is the same after the tests as before them, since the
+ * digests are taken after.
+ */
+export function fingerprint() {
+  const git = (...a) => execFileSync('git', a, { cwd: ROOT, encoding: 'buffer', maxBuffer: 1 << 30 });
+  const h = createHash('sha256').update(git('rev-parse', 'HEAD')).update(git('diff', 'HEAD', '--binary'));
+  for (const f of git('ls-files', '-o', '--exclude-standard', '-z').toString().split('\0').filter(Boolean)) {
+    h.update(f + '\0');
+    try { h.update(readFileSync(join(ROOT, f))); } catch { h.update('gone'); }
+  }
+  return h.digest('hex');
+}
+
+/** timer notes how long each phase took. */
+function timer() {
+  let t = performance.now();
+  const parts = [];
+  const lap = (name) => {
+    const now = performance.now();
+    parts.push(`${name} ${((now - t) / 1000).toFixed(1)} s`);
+    t = now;
+  };
+  lap.all = () => parts.join(', ');
+  return lap;
+}
+
+/** buildBins builds the three Go programs into dir; returns path → name. */
+function buildBins(dir) {
+  const bins = new Map();
+  for (const p of GO_PROGRAMS) {
+    execFileSync('go', ['build', '-o', join(dir, p), './cmd/' + p], { cwd: ROOT, stdio: 'inherit' });
+    bins.set(join(dir, p), p);
+  }
+  return bins;
+}
+
+function args(argv) {
+  const a = { all: process.env.GLOWSTACK_E2E_ALL === '1', plan: false, jobs: Number(process.env.GLOWSTACK_E2E_JOBS) || JOBS, summary: null, files: [] };
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--all') a.all = true;
+    else if (argv[i] === '--plan') a.plan = true;
+    else if (argv[i] === '--jobs') a.jobs = Number(argv[++i]);
+    else if (argv[i] === '--summary') a.summary = argv[++i];
+    else a.files.push(relative(ROOT, resolve(argv[i])));
+  }
+  return a;
+}
+
+/** line is the step's last line: what ran, what was skipped as unchanged, how to run it all. */
+export function line(p, { all, ran = true }) {
+  const list = (xs) => xs.map(short).join(', ');
+  const total = p.run.length + p.skip.length;
+  if (all) return `end-to-end: ran all ${total} files and every sweep route (everything asked for)`;
+  const verb = ran ? 'ran' : 'would run';
+  let s = `end-to-end: ${verb} ${p.run.length} of ${total} files${p.run.length ? ` (${list(p.run)})` : ''}`;
+  if (p.routes && p.run.includes(SWEEP)) s += `, the sweep on ${p.routes.run.length} of ${p.routes.all.length} routes`;
+  s += `; unchanged since they passed: ${p.skip.length ? `${p.skip.length} files (${list(p.skip)})` : 'no files'}`;
+  if (p.routes?.skip.length) s += ` and ${p.routes.skip.length} sweep routes`;
+  return s + '; GLOWSTACK_E2E_ALL=1 runs them all';
+}
+
+async function main() {
+  const a = args(process.argv.slice(2));
+  if (!process.env.PLAYWRIGHT) throw new Error('run.mjs: set PLAYWRIGHT (see scripts/check.sh)');
+  if (process.env.GLOWSTACK_JS_COVERAGE) throw new Error('run.mjs: GLOWSTACK_JS_COVERAGE is set; a coverage run is measured with node --test directly, and records nothing');
+  const files = a.files.length ? a.files : readdirSync(join(ROOT, 'ui/e2e')).filter((f) => f.endsWith('.test.mjs')).sort().map((f) => 'ui/e2e/' + f);
+  const root = store();
+  const digests = new Digests();
+  const p = await plan(files, { all: a.all, digests, root });
+  for (const f of p.run) console.log(`end-to-end: runs ${short(f)}: ${p.why[f]}`);
+  if (p.routes?.run.length) for (const r of p.routes.run) console.log(`end-to-end: sweeps ${r}: ${p.routes.why[r]}`);
+  const done = (text) => {
+    console.log(text);
+    if (a.summary) writeFileSync(a.summary, text + '\n');
+  };
+  if (a.plan || !p.run.length) return done(line(p, { all: a.all, ran: !a.plan }));
+
+  const work = mkdtempSync(join(tmpdir(), 'glowstack-e2e-'));
+  let interrupted = false;
+  const onSignal = (sig) => { interrupted = true; process.exitCode = 130; console.error(`end-to-end: ${sig}: nothing is recorded`); };
+  process.on('SIGINT', onSignal);
+  process.on('SIGTERM', onSignal);
+  try {
+    const clock = timer();
+    const before = fingerprint();
+    // The page as shipped is this tree's (twin throws otherwise), and the programs embed it.
+    const build = await twin(join(work, 'twin'));
+    clock('twin build');
+    const bins = buildBins(join(work, 'bin'));
+    clock('Go programs');
+    const trace = join(work, 'trace');
+    mkdirSync(trace);
+    const env = {
+      ...process.env,
+      GLOWSTACK_BIN: join(work, 'bin/glowstack'),
+      GLOWCTL_BIN: join(work, 'bin/glowctl'),
+      GLOWSTACK_E2E_TRACE: trace,
+      NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import=${join(import.meta.dirname, 'trace.mjs')}`.trim(),
+    };
+    delete env.GLOWSTACK_E2E_FILE;
+    if (p.routes && p.run.includes(SWEEP)) env.SWEEP_ROUTES = p.routes.run.join(',');
+    const results = join(work, 'results.jsonl');
+    const code = await new Promise((ok) => {
+      const child = spawn(process.execPath, ['--test', `--test-concurrency=${a.jobs}`, '--test-reporter=spec', '--test-reporter-destination=stdout',
+        `--test-reporter=${join(import.meta.dirname, 'results.mjs')}`, `--test-reporter-destination=${results}`, ...p.run], { cwd: ROOT, env, stdio: 'inherit' });
+      child.on('exit', (c, sig) => ok(sig ? 128 : c));
+    });
+    clock('tests');
+    if (interrupted || code > 1) {
+      done(`end-to-end: did not finish (exit ${code}); nothing recorded`);
+      process.exitCode = code || 1;
+      return;
+    }
+    const ok = passed(existsSync(results) ? readFileSync(results, 'utf8') : '', p.run);
+    if (fingerprint() !== before) {
+      done(`end-to-end: the working tree changed while the tests ran; nothing recorded. ${line(p, { all: a.all })}`);
+      process.exitCode = code;
+      return;
+    }
+    const { byFile, broken } = traces(trace);
+    const sources = new Sources(build);
+    const recDigests = new Digests(); // fresh: the tree may have changed while the tests ran, and a record is of now
+    let recorded = 0;
+    for (const f of ok) {
+      if (broken.has(f)) { console.log(`end-to-end: ${short(f)} passed, but a process or page of it left no trace; not recorded`); continue; }
+      const t = byFile.get(f) ?? { nodes: [], pages: [] };
+      if (!t.nodes.length) { console.log(`end-to-end: ${short(f)} passed with no trace; not recorded`); continue; }
+      if (f !== SWEEP) {
+        keep(join(root, slot('files', f)), await recDigests.record(await inputsOf(t, t.pages, { bins, sources }), { file: f }));
+        recorded++;
+        continue;
+      }
+      // The sweep: its own inputs (no page), then each route's (its pages, plus those).
+      const skipEnv = CHOOSING;
+      const own = await recDigests.record(await inputsOf(t, [], { bins, sources, skipEnv }), { file: f });
+      const byRoute = new Map();
+      const loose = [];
+      for (const page of t.pages) {
+        const r = firstUrl(page);
+        if (r === null) loose.push(page);
+        else byRoute.set(r, [...(byRoute.get(r) ?? []), page]);
+      }
+      const swept = [...byRoute.keys()];
+      const routes = p.routes && p.routes.run.length < p.routes.all.length ? p.routes.all : swept;
+      own.routes = routes;
+      // The route list holds only while the sweep's own inputs do: its routes' records name its key.
+      for (const [r, pages] of byRoute) {
+        keep(join(root, slot('routes', r)), await recDigests.record(await inputsOf(t, [...pages, ...loose], { bins, sources, skipEnv }), { route: r, sweep: own.key }));
+      }
+      // A filtered run keeps the routes it did not sweep: their records name the same key.
+      if (routes !== swept && p.routes) {
+        for (const r of p.routes.skip) {
+          const old = passes(join(root, slot('routes', r))).find((x) => x.sweep === p.routes.key);
+          if (old && old.sweep !== own.key) keep(join(root, slot('routes', r)), { ...old, sweep: own.key });
+        }
+      }
+      keep(join(root, slot('files', f)), own);
+      recorded++;
+    }
+    clock('recording');
+    console.log(`end-to-end: took ${clock.all()}`);
+    const failed = p.run.filter((f) => !ok.includes(f));
+    if (failed.length) console.log(`end-to-end: failed: ${failed.map(short).join(', ')}`);
+    console.log(`end-to-end: recorded ${recorded} passes in ${root}`);
+    done(line(p, { all: a.all }));
+    process.exitCode = code;
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+if (import.meta.main) {
+  main().catch((e) => {
+    console.error(e?.stack ?? e);
+    process.exitCode = 1;
+  });
+}

@@ -22,6 +22,14 @@
 #   four widths, two text sizes, with and without reduced motion) and the
 #   tests of scripts/routes.sh and scripts/shots.sh.
 #
+# The end-to-end tests run only where something changed
+# (ui/e2e/select/run.mjs): each file, and each route of the sweep, is
+# skipped while everything it used when it last passed is as it was. The
+# last line says what ran and what was skipped. Before a branch lands, run
+# them all:
+#
+#   GLOWSTACK_E2E_ALL=1 scripts/check.sh
+#
 # For the inner loop, the sweep runs on some routes alone:
 #
 #   SWEEP_ROUTES=looks,look/* PLAYWRIGHT=… GLOWSTACK_BIN=… node --test ui/e2e/sweep.test.mjs
@@ -46,6 +54,7 @@ cd "$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
 
 skipped=()
 missing=()
+e2e=''
 step=''
 trap 'echo "check.sh: FAILED at: $step" >&2' ERR
 run() {
@@ -83,7 +92,7 @@ run 'front end: dependency limit' node ui/tools/deps.ts
 run 'front end: type check' npm --prefix ui run --silent typecheck
 run 'front end: style rules' node ui/tools/style.ts
 run 'front end: unit tests' npm --prefix ui run --silent test
-run "the sweep's own tests" node --test ui/e2e/sweep/*.test.mjs
+run "the sweep's own tests, and the end-to-end step's" node --test ui/e2e/sweep/*.test.mjs ui/e2e/select/*.test.mjs
 run 'front end: build' npm --prefix ui run --silent build -- --logLevel warn
 run 'front end: first-load budget' node ui/tools/first-load.ts
 run 'go vet' go vet ./...
@@ -112,12 +121,12 @@ else
   if ! node -e 'process.exit(require("fs").existsSync(require(process.env.PLAYWRIGHT).webkit.executablePath()) ? 0 : 1)'; then
     missing+=('WebKit (Playwright has none, so the WebKit smoke test did not run)')
   fi
-  bin=$(mktemp -d)
-  trap 'rm -rf "$bin"' EXIT
-  run 'end-to-end: build' go build -o "$bin/glowstack" ./cmd/glowstack
-  run 'end-to-end: build glowctl' go build -o "$bin/glowctl" ./cmd/glowctl
-  run 'end-to-end: build fakewled' go build -o "$bin/fakewled" ./cmd/fakewled
-  run 'end-to-end tests and the sweep' env GLOWSTACK_BIN="$bin/glowstack" GLOWCTL_BIN="$bin/glowctl" node --test ui/e2e/*.test.mjs
+  summary=$(mktemp)
+  trap 'rm -f "$summary"' EXIT
+  # It builds glowstack, glowctl and fakewled itself, after checking that
+  # the page they embed is this tree's.
+  run 'end-to-end tests and the sweep' node ui/e2e/select/run.mjs --summary "$summary"
+  e2e=$(<"$summary")
 fi
 
 # join lists its arguments with "; ", or says "none".
@@ -128,4 +137,4 @@ join() {
   for x in "$@"; do out+="; $x"; done
   echo "$out"
 }
-echo "check.sh: passed. Skipped: $(join "${skipped[@]}"). Not installed: $(join "${missing[@]}")."
+echo "check.sh: passed. ${e2e:+${e2e^}. }Skipped: $(join "${skipped[@]}"). Not installed: $(join "${missing[@]}")."

@@ -1,0 +1,215 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The end-to-end step's choice of what to run (run.mjs): each piece that
+// decides whether a change can reach a recorded pass. A wrong answer here
+// skips a test that would have failed, so each rule is held in both
+// directions: what must count as a change, and what may not. Runs without
+// a browser, from scripts/check.sh.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { goEnvNames, jsEnvNames, shEnvNames, topLevel, unscoped } from './digest.mjs';
+import { decode, functions, lineStarts, Sources } from './frontend.mjs';
+import { executed, union } from './pages.mjs';
+import { line, passed, plan, SWEEP } from './run.mjs';
+
+const top = (text) => topLevel(text, 'tsx');
+
+test('a change inside a function leaves the top level as it was; any other change does not', async () => {
+  const base = `import { a } from './a.ts';\nconst N = 3;\nexport function f(x = 1) { return x + N; }\nexport const g = () => a(N);\nclass C { m() { return 1; } k = 2; }\n`;
+  const same = [
+    base.replace('return x + N', 'return x * N'),
+    base.replace('(x = 1)', '(x = 2)'),
+    base.replace('a(N)', 'a(N + 1)'),
+    base.replace('return 1;', 'return 2;'),
+  ];
+  for (const s of same) assert.equal(await top(s), await top(base), s);
+  const differ = [
+    base.replace("'./a.ts'", "'./b.ts'"),
+    base.replace('N = 3', 'N = 4'),
+    base.replace('function f', 'function h'),
+    base.replace('k = 2', 'k = 3'),
+    base.replace('const g = () => a(N)', 'const g = a(N)'),
+    base + 'f();\n',
+  ];
+  for (const s of differ) assert.notEqual(await top(s), await top(base), s);
+});
+
+test('a function knows its body and parameters from its head', async () => {
+  const text = 'export function named(a = 1) { return a; }\nconst arrow = (b) => b + 1;\n';
+  const [f, g] = await functions(text, 'ts');
+  const at = (s) => text.indexOf(s);
+  const inside = (fn, pos) => fn.inside.some(([s, e]) => pos >= s && pos < e);
+  assert.ok(!inside(f, at('named')), 'the name is the head');
+  assert.ok(inside(f, at('a = 1')) && inside(f, at('return a')));
+  assert.ok(inside(g, at('(b)') + 1), 'parameters are inside');
+  assert.ok(inside(g, at('b + 1')));
+});
+
+test('a CSS module rule needs one of its classes unless it names none outside parentheses', () => {
+  const scoped = [
+    '.a { color: red; }',
+    '.a:hover, .a[data-x] > .b { color: red; }',
+    ":global(html[data-shell='desktop']) .a { color: red; }",
+    '.a:has(.b) { color: red; }',
+    '@media (min-width: 900px) { .a { color: red; } }',
+    '@keyframes spin { from { opacity: 0; } to { opacity: 1; } }',
+    '.a { & .b { color: red; } &:hover { color: blue; } .c & { color: green; } }',
+    '/* button { } */ .a { content: "button {"; }',
+  ];
+  for (const css of scoped) assert.deepEqual(unscoped(css), [], css);
+  const not = [
+    ['button { color: red; }', 'button'],
+    ['.a, button { color: red; }', '.a, button'],
+    [':not(.a) { color: red; }', ':not(.a)'],
+    [':global(.a) { color: red; }', ':global(.a)'],
+    [':root { --x: 1; }', ':root'],
+    ['@font-face { font-family: X; }', '@font-face'],
+    ['@import url(x.css);', '@import url(x.css)'],
+    ['@media (min-width: 1px) { [data-x] { color: red; } }', '[data-x]'],
+    ['.a { :not(&) { color: red; } }', ':not(&)'],
+    ['button { .a { color: red; } }', 'button'],
+  ];
+  for (const [css, rule] of not) assert.ok(unscoped(css).includes(rule), `${css}: ${JSON.stringify(unscoped(css))}`);
+});
+
+test('the environment a script reads is named; a name not written out reads everything', () => {
+  assert.deepEqual(jsEnvNames("process.env.A; process.env['B']; const { C, D: d } = process.env; spawn(x, { env: { ...process.env } });").sort(), ['A', 'B', 'C', 'D']);
+  assert.deepEqual(jsEnvNames('process.env[name]'), ['*']);
+  assert.deepEqual(shEnvNames('#!/bin/bash\necho "$GLOWCTL ${GLOWSTACK_URL:-x}" $lower'), ['GLOWCTL', 'GLOWSTACK_URL']);
+  assert.deepEqual(goEnvNames('os.Getenv("A"); os.LookupEnv("B"); os.Getenv(name)'), ['A', 'B', null]);
+});
+
+test('what ran: a function that did not run is out of its parent, wherever it sits', () => {
+  // the script's top level ran; f (10-40) ran; g inside f (20-30) did not; h (50-60) did not
+  const fns = [
+    { ranges: [{ startOffset: 0, endOffset: 70, count: 1 }] },
+    { ranges: [{ startOffset: 10, endOffset: 40, count: 1 }] },
+    { ranges: [{ startOffset: 20, endOffset: 30, count: 0 }] },
+    { ranges: [{ startOffset: 50, endOffset: 60, count: 0 }] },
+  ];
+  assert.deepEqual(executed(fns), [[0, 20], [30, 50], [60, 70]]);
+  assert.deepEqual(union([[0, 5], [10, 20]], [[3, 12], [30, 31]]), [[0, 20], [30, 31]]);
+});
+
+/** vlq writes one source map number. */
+function vlq(n) {
+  let v = n < 0 ? (-n << 1) | 1 : n << 1;
+  let out = '';
+  do {
+    let d = v & 31;
+    v >>>= 5;
+    if (v) d |= 32;
+    out += 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'[d];
+  } while (v);
+  return out;
+}
+
+test('source maps are read as written', () => {
+  const segs = [[0, 0, 0, 0], [5, 0, 1, 2], [9, 1, 3, 0]];
+  let prev = [0, 0, 0, 0];
+  const text = segs.map((s) => { const d = s.map((x, i) => x - prev[i]); prev = s; return d.map(vlq).join(''); }).join(',');
+  assert.deepEqual(decode(text + ';;' + vlq(1) + vlq(0) + vlq(0) + vlq(0)), [segs, [], [[1, 1, 3, 0]]]);
+  assert.deepEqual(lineStarts('ab\ncd\n'), [0, 3, 6]);
+});
+
+test('a stretch that ran counts against the source function it maps into, not the module around it', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'select-test-'));
+  try {
+    // Two sources: in m.ts only the top level ran; in n.ts, a function's body did.
+    const m = 'export const A = 1;\nexport function f() { return A; }\n';
+    const n = 'export function g() { return 2; }\n';
+    const chunk = 'const A=1;function f(){return A}function g(){return 2}g();';
+    const at = (s) => chunk.indexOf(s);
+    // generated column → [source, line, column]
+    const marks = [[at('const A'), 0, 0, 0], [at('function f'), 0, 1, 0], [at('return A'), 0, 1, 22], [at('function g'), 1, 0, 0], [at('return 2'), 1, 0, 22], [at('g();'), 1, 0, 16]];
+    let prev = [0, 0, 0, 0];
+    const mappings = marks.map((s) => { const d = s.map((x, i) => x - prev[i]); prev = s; return d.map(vlq).join(''); }).join(',');
+    mkdirSync(join(dir, 'assets'));
+    writeFileSync(join(dir, 'assets/c.js'), chunk);
+    const src = join(import.meta.dirname, '../../src/zz');
+    writeFileSync(join(dir, 'assets/c.js.map'), JSON.stringify({ version: 3, sources: [join(src, 'm.ts'), join(src, 'n.ts')], sourcesContent: [m, n], mappings }));
+    const sources = new Sources({ out: dir });
+    // the top level ran, and g's body; f's did not
+    const ran = await sources.ran('assets/c.js', [[0, at('function f')], [at('function g') + 10, chunk.length]]);
+    assert.deepEqual(Object.fromEntries([...ran].map(([k, v]) => [k.slice(src.length + 1), v])), { 'm.ts': false, 'n.ts': true });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a file passes when a test of it passed and none failed', () => {
+  const root = join(import.meta.dirname, '../../..');
+  const ev = (type, f) => JSON.stringify({ type, file: join(root, f) });
+  const lines = [ev('test:pass', 'ui/e2e/a.test.mjs'), ev('test:pass', 'ui/e2e/b.test.mjs'), ev('test:fail', 'ui/e2e/b.test.mjs'), ev('test:fail', 'ui/e2e/c.test.mjs')].join('\n');
+  assert.deepEqual(passed(lines, ['ui/e2e/a.test.mjs', 'ui/e2e/b.test.mjs', 'ui/e2e/c.test.mjs', 'ui/e2e/d.test.mjs']), ['ui/e2e/a.test.mjs']);
+});
+
+/** A store with recorded passes, and digests the test sets. */
+function fixture() {
+  const root = mkdtempSync(join(tmpdir(), 'select-store-'));
+  const now = new Map();
+  const digests = {
+    async changed(r) {
+      for (const [i, d] of Object.entries(r.inputs)) if ((now.get(i) ?? 'x') !== d) return i;
+      return null;
+    },
+  };
+  const put = (kind, name, record) => {
+    const slug = name.replace(/[^\w.-]+/g, '_');
+    const dir = join(root, kind, slug + '-' + require8(name));
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, record.key + '.json'), JSON.stringify(record));
+  };
+  return { root, now, digests, put, done: () => rmSync(root, { recursive: true, force: true }) };
+}
+import { createHash } from 'node:crypto';
+const require8 = (name) => createHash('sha256').update(name).digest('hex').slice(0, 8);
+
+test('a file is skipped only when a recorded pass has every input the same now', async () => {
+  const f = fixture();
+  try {
+    f.put('files', 'ui/e2e/a.test.mjs', { key: 'k1', inputs: { 'file:x': '1', 'top:y': '2' } });
+    f.put('files', 'ui/e2e/b.test.mjs', { key: 'k2', inputs: { 'file:x': '1', 'go:glowstack': '3' } });
+    f.now.set('file:x', '1').set('top:y', '2').set('go:glowstack', '4');
+    const p = await plan(['ui/e2e/a.test.mjs', 'ui/e2e/b.test.mjs', 'ui/e2e/c.test.mjs'], { all: false, digests: f.digests, root: f.root });
+    assert.deepEqual(p.skip, ['ui/e2e/a.test.mjs']);
+    assert.deepEqual(p.run, ['ui/e2e/b.test.mjs', 'ui/e2e/c.test.mjs']);
+    assert.equal(p.why['ui/e2e/b.test.mjs'], 'go:glowstack changed');
+    assert.equal(p.why['ui/e2e/c.test.mjs'], 'no pass recorded');
+    const every = await plan(['ui/e2e/a.test.mjs'], { all: true, digests: f.digests, root: f.root });
+    assert.deepEqual(every.run, ['ui/e2e/a.test.mjs']);
+    assert.match(line(p, { all: false }), /ran 2 of 3 files \(b, c\); unchanged since they passed: 1 files \(a\); GLOWSTACK_E2E_ALL=1 runs them all/);
+  } finally {
+    f.done();
+  }
+});
+
+test('the sweep runs the routes whose pages changed, and all of them when its own inputs did', async () => {
+  const f = fixture();
+  try {
+    f.put('files', SWEEP, { key: 's1', inputs: { 'file:sweep': '1' }, routes: ['/v2/a', '/v2/b', '/v2/c'] });
+    f.put('routes', '/v2/a', { key: 'r1', sweep: 's1', inputs: { 'file:sweep': '1', 'file:A': '1' } });
+    f.put('routes', '/v2/b', { key: 'r2', sweep: 's1', inputs: { 'file:sweep': '1', 'file:B': '1' } });
+    // /v2/c has no pass of its own
+    f.now.set('file:sweep', '1').set('file:A', '1').set('file:B', '2');
+    const p = await plan([SWEEP], { all: false, digests: f.digests, root: f.root });
+    assert.deepEqual(p.run, [SWEEP]);
+    assert.deepEqual(p.routes.run, ['/v2/b', '/v2/c']);
+    assert.deepEqual(p.routes.skip, ['/v2/a']);
+    f.now.set('file:B', '1');
+    f.put('routes', '/v2/c', { key: 'r3', sweep: 's1', inputs: { 'file:sweep': '1' } });
+    const none = await plan([SWEEP], { all: false, digests: f.digests, root: f.root });
+    assert.deepEqual(none.skip, [SWEEP]);
+    f.now.set('file:sweep', '2');
+    const whole = await plan([SWEEP], { all: false, digests: f.digests, root: f.root });
+    assert.deepEqual(whole.run, [SWEEP]);
+    assert.equal(whole.routes, null, 'the whole sweep');
+  } finally {
+    f.done();
+  }
+});
