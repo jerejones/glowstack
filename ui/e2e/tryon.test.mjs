@@ -258,19 +258,19 @@ describe('the try-on', { concurrency: 16 }, () => {
         ctl('bri', c.master ? '0' : '1');
         for (const z of site.zones) ctl('bri', z.id, c.dark.includes(z.id) ? '0' : '1');
         const count = c.dark.length + (c.master ? 1 : 0);
-        for (const width of [320, 390, 430]) {
-          for (const text of [1, 1.3]) {
-            const ctx = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: true, isMobile: true });
-            try {
-              const page = await ctx.newPage();
-              await page.addInitScript((s) => {
-                const set = () => document.documentElement && (document.documentElement.style.fontSize = `${s * 100}%`);
-                if (!set()) new MutationObserver((_, o) => { if (set()) o.disconnect(); }).observe(document, { childList: true });
-              }, text);
-              await page.goto(`${gs.url}/v2/try?look=${LOOK}&on=${encodeURIComponent(c.on)}`, { waitUntil: 'load' });
-              await live(page);
-              const raise = page.locator('[data-dark] button');
-              await raise.waitFor();
+        // One load a case; the width and the text size are changed in place, as the sweep's edges are.
+        const ctx = await browser.newContext({ viewport: { width: 320, height: 844 }, hasTouch: true, isMobile: true });
+        try {
+          const page = await ctx.newPage();
+          await page.goto(`${gs.url}/v2/try?look=${LOOK}&on=${encodeURIComponent(c.on)}`, { waitUntil: 'load' });
+          await live(page);
+          const raise = page.locator('[data-dark] button');
+          await raise.waitFor();
+          for (const width of [320, 390, 430]) {
+            for (const text of [1, 1.3]) {
+              await page.setViewportSize({ width, height: 844 });
+              await page.evaluate((s) => { document.documentElement.style.fontSize = s === 1 ? '' : `${s * 100}%`; }, text);
+              await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
               const at = `${c.name} at ${width} px, ${text * 100}%`;
               if (count > 1) assert.equal(await page.locator('[data-dark] li').count(), count, `${at}: each dimmer named under the raise`);
               const g = await page.evaluate(() => {
@@ -292,10 +292,10 @@ describe('the try-on', { concurrency: 16 }, () => {
               assert.ok(g.scroll <= g.width + 0.5, `${at}: nothing goes sideways (${g.scroll} px of ${g.width})`);
               assert.ok(g.button.top >= g.words.bottom - 0.5, `${at}: the raise is below its words, not over them`);
               if (g.list) assert.ok(g.list.top >= g.button.bottom - 0.5, `${at}: what it sets is below the raise`);
-            } finally {
-              await ctx.close();
             }
           }
+        } finally {
+          await ctx.close();
         }
       }
     } finally {
