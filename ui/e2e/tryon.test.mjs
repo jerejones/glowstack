@@ -3,12 +3,10 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // Job E1 on the phone (slices P3a, P3b): tap a look, see it on this screen
-// only, press "Put on the house", and it is on the fake controllers; from
-// a lit house and from a dark one (every zone at 0%, raised from the
-// try-on's amber line). Undo takes it back (job E10). A try-on changes
-// nothing on the fakes or on a second screen. With the reply to Put on
-// dropped, the screen says it could not confirm, then the truth: on if it
-// went on, "Try again" (once) if it did not.
+// only, press "Put on the house", and it is on the fake controllers. Undo
+// takes it back (job E10). A try-on changes nothing on the fakes or on a
+// second screen. The rules behind it (the dark house's amber line, a lost
+// reply's Checking…) are unit tests' (see below).
 import { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -68,7 +66,6 @@ describe('the try-on', { concurrency: 16 }, () => {
     return { ctx, page };
   }
   const live = (page) => page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true', null, { timeout: 20_000 });
-  const button = (page, name) => page.getByRole('button', { name, exact: true });
 
   /**
    * reach presses until the page is at the route matching url: a condition,
@@ -138,34 +135,10 @@ describe('the try-on', { concurrency: 16 }, () => {
     }
   });
 
-  test('from a dark house: the amber line says what the raise sets and what else is on that zone; Put on lights it', { skip }, async () => {
-    ctl('rm', '--all');
-    for (const z of site.zones) ctl('bri', z.id, '0');
-    await until(async () => (await layers()).length === 0, 'the house is dark');
-    ctl('push', '--id', 'eave-amber', 'shed-eave', 'signal-amber'); // another look on the Shed zone, kept dark by it
-    await until(async () => (await layers()).length === 1, 'the other look is on');
-    await new Promise((ok) => setTimeout(ok, 1000)); // the fades end: each is a change of the house (decision 19)
-    const { ctx, page } = await phone();
-    try {
-      await tryOn(page, true);
-      await page.getByText("Shed is at 0% now, so this won't show.", { exact: false }).waitFor();
-      // What the raise sets, and where the other look is: never that it will be lit (decision 20).
-      await page.getByRole('button', { name: /^Raise Shed to \d+%$/ }).waitFor();
-      await page.getByText(/Also on Shed: Signal amber\b/).waitFor();
-      assert.equal(await page.getByText(/also lights/i).count(), 0, 'nothing says what will light');
-      // pressed until it takes, as a person would: a press while the gate is shut for a moment does nothing, by design
-      await until(async () => {
-        const raise = page.getByRole('button', { name: /^Raise Shed/ });
-        if ((await raise.count()) && (await raise.isEnabled())) await raise.click().catch(() => {});
-        return (await page.getByText('Shed is at 0% now', { exact: false }).count()) === 0;
-      }, 'the raise took');
-      await page.getByRole('button', { name: 'Put on the house', exact: true }).click();
-      await page.waitForURL((u) => u.pathname.endsWith('/v2/'), { timeout: 15_000 });
-      await until(async () => blue(await ridge()), 'the ridge turns blue on the fake');
-    } finally {
-      await ctx.close();
-    }
-  });
+  // From a dark house (the amber line's words, Also on, the raise, then Put on): the words are
+  // tryon.test.ts's ("dimmers at 0% that hide the try-on, and the raise"), what the raise sends is
+  // putting.test.ts's, what the server says is on those zones internal/uiapi's; Put on reaching the
+  // fakes is the lit house's case above. Each planted defect was red there.
 
   test('on a dark house, the amber line and its raise fit the phone at 320, 390 and 430 px and 130% text, for one dimmer, two, and every one', { skip }, async () => {
     ctl('rm', '--all');
@@ -226,55 +199,7 @@ describe('the try-on', { concurrency: 16 }, () => {
     }
   });
 
-  // Checking's two ends (the state shows it gone; a ping answered with it still there, then Try
-  // again with the same id) are putting.test.ts's ("no answer: Checking…"). The command that never
-  // arrived shows both screens' wiring here, Try again on the real server and its fakes included.
-  for (const reaches of [false]) {
-    test(`the reply to Put on is lost (the command ${reaches ? 'arrived' : 'never arrived'}): Checking…, then the truth${reaches ? '' : ', and Try again puts it on once'}`, { skip }, async () => {
-      ctl('rm', '--all');
-      for (const z of site.zones) ctl('bri', z.id, '1');
-      await until(async () => (await layers()).length === 0, 'the house is dark');
-      await new Promise((ok) => setTimeout(ok, 1000)); // the fades end: each is a change of the house (decision 19)
-      const { ctx, page } = await phone();
-      try {
-        await tryOn(page, true);
-        let drop = true;
-        const ids = [];
-        await page.route(/\/api\/ui\/v1\/do\/tryon\.put_on$/, async (route) => {
-          ids.push(route.request().postDataJSON().id);
-          if (!drop) return route.continue();
-          // The reply never comes: the request reaches the server (or not), and the page hears nothing.
-          if (reaches) await route.fetch().catch(() => {});
-          await route.abort('connectionfailed');
-        });
-        // Checking… lasts only until a ping is answered: what the screen said is recorded as it changes,
-        // so a look that comes after it has gone still sees it.
-        const unconfirmed = "We couldn't confirm Quiet blue went on.";
-        await page.evaluate((text) => {
-          window.__said = false;
-          const look = () => { const t = document.body.textContent; if (t.includes(text) && !t.includes('did not go on')) window.__said = true; };
-          new MutationObserver(look).observe(document.body, { subtree: true, childList: true, characterData: true });
-        }, unconfirmed);
-        await page.getByRole('button', { name: 'Put on the house', exact: true }).click();
-        if (reaches) {
-          // It went on: the screen goes on to Tonight as if nothing had happened.
-          await page.waitForURL((u) => u.pathname.endsWith('/v2/'), { timeout: 15_000 });
-          assert.equal((await layers()).length, 1);
-        } else {
-          await page.getByText('Quiet blue did not go on.', { exact: false }).waitFor({ timeout: 15_000 });
-          assert.equal(await page.evaluate(() => window.__said), true, `"${unconfirmed}" was said before the truth`);
-          assert.equal((await layers()).length, 0, 'nothing went on');
-          drop = false;
-          await button(page, 'Try again').click();
-          await page.waitForURL((u) => u.pathname.endsWith('/v2/'), { timeout: 15_000 });
-          assert.equal((await layers()).length, 1, 'on once');
-          assert.equal(ids.length, 2);
-          assert.equal(ids[0], ids[1], 'Try again sends the same id');
-        }
-        await until(async () => blue(await ridge()), 'the ridge turns blue on the fake');
-      } finally {
-        await ctx.close();
-      }
-    });
-  }
+  // The reply to Put on lost (Checking…, then the truth, and Try again with the same id, once) is
+  // putting.test.ts's ("no answer: Checking…"): going straight to "did not go on", and Try again
+  // with a new id, are each red there.
 });
