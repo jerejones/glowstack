@@ -37,7 +37,7 @@ import type { KeyEntry } from '../house/states.ts';
 import { TOLERANCE_DESK, TOLERANCE_PHONE } from '../house/pick.ts';
 import { WORDS } from '../words.ts';
 import { setHouseDiag, type FrameNote } from './houseDiag.ts';
-import { accepts, createLoads, WHY_WORDS, type Outcome, type Token, type View, type Why } from './loads.ts';
+import { accepts, createLoads, fromKey, loadKey, WHY_WORDS, type Outcome, type Token, type View, type Why } from './loads.ts';
 import type { Shell } from './routes.ts';
 import { HouseOutline } from './Shape.tsx';
 import styles from './HouseStage.module.css';
@@ -210,6 +210,8 @@ export function HouseStage({ shell, show = 'house', className }: { shell: Shell;
   // A restarted server starts its generations again at 0, and its config
   // may have changed at the same number: its boot says it is another.
   const boot = useTopic('server')?.boot;
+  // What the site is loaded for: a new generation, or the same under a new boot, is a new key (loads.ts).
+  const loadFor = loadKey(gen, boot);
   const linkState: LinkState = link.kind === 'open' ? 'live' : link.kind === 'lost' ? 'lost' : 'frozen';
   const linkRef = useRef(linkState);
   linkRef.current = linkState;
@@ -313,6 +315,7 @@ export function HouseStage({ shell, show = 'house', className }: { shell: Shell;
   // restart starts a newer load, and so makes this one's outcomes old.
   useEffect(() => {
     const L = loads.current!;
+    const { gen, boot } = fromKey(loadFor);
     if (renderer.kind === 'pending') return;
     if (renderer.kind === 'none') {
       // No picture to be had: the places, as far as they can be fetched, and why.
@@ -327,7 +330,7 @@ export function HouseStage({ shell, show = 'house', className }: { shell: Shell;
     if (boot === undefined) return;
     const token: Token = L.start(gen, boot);
     void load(token, renderer.house).then((o) => L.deliver(token, o));
-  }, [renderer, gen, boot]);
+  }, [renderer, loadFor]);
 
   /**
    * load fetches what the site at token's generation and boot needs and

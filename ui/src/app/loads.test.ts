@@ -22,7 +22,9 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { accepts, createLoads, type Outcome, type View } from './loads.ts';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { accepts, createLoads, fromKey, loadKey, type Outcome, type View } from './loads.ts';
 
 type Site = string;
 type Prep = string;
@@ -192,4 +194,31 @@ test('a direct case: frames none before a load is in, its own after, none while 
   loads.deliver(t2, { kind: 'prepared', site: 's2', gen: 0, prepared: 'p2' });
   loads.deliver(t1, { kind: 'failed', why: 'failed', site: 's1' });
   assert.deepEqual(loads.view(), { kind: 'drawn', site: 's2', frames: 0 });
+});
+
+// HouseStage's load: the site is loaded again after every reload and every restart of the server.
+// A restart at the same generation is told only by its boot (a restart while the site was on its
+// way, review 2, R2-M1: the boot dropped from the effect's dependencies was red only in a browser
+// case). So the generation and the boot are one key, and the effect depends on that key alone.
+test('a load\'s key: a new generation, or the same generation under a new boot, is a new key; it reads back', () => {
+  assert.notEqual(loadKey(3, 'a'), loadKey(4, 'a'));
+  assert.notEqual(loadKey(0, 'a'), loadKey(0, 'b'), 'a restart at generation 0');
+  assert.notEqual(loadKey(0, undefined), loadKey(0, 'a'), 'the first state, which says the boot');
+  assert.equal(loadKey(5, 'b'), loadKey(5, 'b'));
+  assert.deepEqual(fromKey(loadKey(5, 'b')), { gen: 5, boot: 'b' });
+  assert.deepEqual(fromKey(loadKey(0, undefined)), { gen: 0, boot: undefined });
+});
+
+test('HouseStage\'s load effect depends on the load\'s key alone, made from the generation and the server\'s boot, and reads them from it', () => {
+  const src = readFileSync(join(import.meta.dirname, 'HouseStage.tsx'), 'utf8');
+  // Every effect that starts a load (L.start), with its body and its dependencies.
+  const effects = [...src.matchAll(/useEffect\(\(\) => \{([\s\S]*?)\n {2}\}, \[([^\]]*)\]\);/g)].filter((m) => /\bL\.start\(/.test(m[1] ?? ''));
+  assert.equal(effects.length, 1, 'one effect starts the loads');
+  const [, body, deps] = effects[0]!;
+  assert.equal(deps, 'renderer, loadFor', 'it depends on the renderer and the key, nothing else');
+  assert.match(body ?? '', /^\s*const L = loads\.current!;\n\s*const \{ gen, boot \} = fromKey\(loadFor\);\n/, 'it reads the generation and the boot from the key, first');
+  assert.equal([...src.matchAll(/\bconst loadFor = /g)].length, 1);
+  assert.match(src, /\n {2}const loadFor = loadKey\(gen, boot\);\n/, 'the key is the generation\'s and the boot\'s');
+  assert.match(src, /\n {2}const gen = useSyncExternalStore\(store\.subscribe, \(\) => store\.getSnapshot\(\)\.gen\);\n/, 'the generation is the store\'s');
+  assert.match(src, /\n {2}const boot = useTopic\('server'\)\?\.boot;\n/, 'the boot is the server\'s');
 });

@@ -37,6 +37,24 @@ export interface Token {
   boot: string | undefined;
 }
 
+/**
+ * loadKey names what the site must be loaded for: a generation of one
+ * running server. A restarted server starts its generations again at 0,
+ * and its config may have changed at the same number: its boot says it is
+ * another, so the same generation under a new boot is a new key.
+ * HouseStage's load effect depends on this key alone (loads.test.ts reads
+ * that it does), and reads the generation and boot back with fromKey.
+ */
+export function loadKey(gen: number, boot: string | undefined): string {
+  return JSON.stringify([gen, boot ?? null]);
+}
+
+/** fromKey is the generation and boot a key names. */
+export function fromKey(key: string): { gen: number; boot: string | undefined } {
+  const [gen, boot] = JSON.parse(key) as [number, string | null];
+  return { gen, boot: boot ?? undefined };
+}
+
 /** Why the list of places stands in for the picture. */
 export type Why = 'webgl' | 'positions' | 'failed';
 
