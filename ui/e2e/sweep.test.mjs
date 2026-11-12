@@ -28,6 +28,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { listRoutes } from '../tools/routes.ts';
 import { busy, chrome, playwright, startGlowstack } from './harness.mjs';
+import { appExpect } from './sweep/app.mjs';
 import { NO_BOOT, filterRoutes, findings, markdown, report, sweep } from './sweep/sweep.mjs';
 
 const pw = playwright();
@@ -53,7 +54,8 @@ test('every route passes the sweep at every width and setting', { skip, timeout:
   for (const r of ['/v2/look/busy-01', '/v2/?tools=off', '/v2/device?tools=off']) assert.ok(listed.includes(r), `routes.sh lists ${r}`);
   const routes = filterRoutes(listed, process.env.SWEEP_ROUTES);
   for (const s of all) assert.deepEqual(filterRoutes(await listRoutes(s.url), process.env.SWEEP_ROUTES), routes, 'every server shows the same site');
-  const result = await sweep(browser, all.map((s) => s.url), routes, { boots: NO_BOOT }); // sweep.mjs, BOOT: why none
+  const site = await (await fetch(gs.url + '/api/ui/v1/site')).json();
+  const result = await sweep(browser, all.map((s) => s.url), routes, { boots: NO_BOOT, expect: appExpect(site) }); // sweep.mjs, BOOT: why none
   if (process.env.SWEEP_OUT) {
     writeFileSync(process.env.SWEEP_OUT + '.md', markdown(result));
     writeFileSync(process.env.SWEEP_OUT + '.json', JSON.stringify(result, null, 2));

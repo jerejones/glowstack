@@ -88,6 +88,11 @@ export const CHECKS = Object.freeze([
   ['targets', 'Small controls'],
   ['unnamed', 'Controls with no accessible name'],
   ['noFocusRing', 'Tab stops with no visible focus'],
+  ['undescribed', 'Disabled controls that do not say why'],
+  ['title', "Titles that are not the route's name"],
+  ['heading', "Headings that are not the route's name"],
+  ['deadLinks', 'Links to a screen that is not built'],
+  ['outsideGate', 'Outside the gate'],
   ['motion', 'Moving under reduced motion'],
   ['restFonts', 'Font files outside the Latin set'],
 ]);
@@ -285,7 +290,7 @@ function scrolls() {
  * noFocusRing }], errors, restFonts, tabStops, failed? }; tabStops is the
  * first walk's, at 100% with motion, as measure.js counts them.
  */
-export async function measureLoad(browser, base, route, w, { settings = SETTINGS, edges = true, boot = null } = {}) {
+export async function measureLoad(browser, base, route, w, { settings = SETTINGS, edges = true, boot = null, expect }) {
   const ctx = await browser.newContext({
     viewport: { width: w.width, height: w.height }, hasTouch: w.touch, isMobile: w.touch,
     ...(boot ? { reducedMotion: boot.motion } : {}),
@@ -344,6 +349,8 @@ export async function measureLoad(browser, base, route, w, { settings = SETTINGS
       await page.evaluate((s) => { document.documentElement.style.fontSize = s === 1 ? '' : `${s * 100}%`; }, setting.text);
       await settle(page);
       const screen = { width, setting, ...(await page.evaluate(inspect, { minTarget, viewport: width, T })) };
+      Object.assign(screen, judgePage(screen.page, expect(route, width)));
+      delete screen.page;
       screen.incomplete = [];
       if (!entry.screens.length && !shown.ready) screen.incomplete.push({ why: shown.why });
       else if (screen.textChecked + screen.contrastUnknown === 0 && screen.controls === 0) screen.incomplete.push({ why: 'no text and no control to measure' });
@@ -384,6 +391,24 @@ export async function measureLoad(browser, base, route, w, { settings = SETTINGS
   await ctx.close();
   entry.ms = Date.now() - started;
   return entry;
+}
+
+/**
+ * judgePage holds what a page says it is (inspect's page: its title, the
+ * heading shown, the links that leave it) against what its route should
+ * show (want, from the caller's expect: { title, heading, link }): the
+ * title exactly; the heading exactly, unless want.heading is null; and
+ * every link's path, which link(path) must accept.
+ */
+export function judgePage(page, want) {
+  if (!want || typeof want.title !== 'string' || typeof want.link !== 'function' || !('heading' in want)) {
+    throw new Error(`sweep: expect gave ${JSON.stringify(want)}; it must give { title, heading, link } for every screen`);
+  }
+  return {
+    title: page.title === want.title ? [] : [{ el: 'title', text: page.title, want: want.title }],
+    heading: want.heading === null || page.heading === want.heading ? [] : [{ el: 'heading', text: page.heading ?? '(none)', want: want.heading }],
+    deadLinks: page.links.filter((l) => !want.link(l)).map((l) => ({ el: 'a', text: l })),
+  };
 }
 
 /** pool runs jobs with at most n at once, keeping their order. */
@@ -476,16 +501,18 @@ export function parallel(servers = 1) {
  * (lanes) and closes them after. Resolves
  * to { loads, ms, browser }.
  */
-export async function sweep(browser, base, routes, { widths = WIDTHS, settings = SETTINGS, jobs, edges = true, boots = BOOT } = {}) {
+export async function sweep(browser, base, routes, { widths = WIDTHS, settings = SETTINGS, jobs, edges = true, boots = BOOT, expect } = {}) {
   if (!routes.length) throw new Error('sweep: no routes to measure');
+  // What each screen should say it is: never left out, so a sweep cannot skip these checks unasked.
+  if (typeof expect !== 'function') throw new Error('sweep: expect(route, width) must say what each screen should show (title, heading, links)');
   const bases = [base].flat();
   jobs ??= parallel(bases.length);
   // lane i measures on server i mod n, so no server holds more than its share
   const at = (lane) => bases[lane % bases.length];
   const start = Date.now();
   const tasks = routes.flatMap((route) => [
-    ...widths.map((w) => (lane) => measureLoad(open.all[lane], at(lane), route, w, { settings, edges })),
-    ...boots.map((b) => (lane) => measureLoad(open.all[lane], at(lane), route, WIDTHS.find((w) => w.width === b.width), { boot: b.setting })),
+    ...widths.map((w) => (lane) => measureLoad(open.all[lane], at(lane), route, w, { settings, edges, expect })),
+    ...boots.map((b) => (lane) => measureLoad(open.all[lane], at(lane), route, WIDTHS.find((w) => w.width === b.width), { boot: b.setting, expect })),
   ]);
   const open = await lanes(browser, Math.min(jobs, tasks.length));
   let loads;
@@ -537,6 +564,11 @@ const DETAIL = {
   targets: (i) => `${who(i)} ${i.w} x ${i.h} px`,
   unnamed: (i) => who(i),
   noFocusRing: (i) => who(i),
+  undescribed: (i) => `${who(i)} is disabled and says no reason (aria-describedby): ${i.html}`,
+  title: (i) => `"${i.text}", not "${i.want}"`,
+  heading: (i) => `"${i.text}", not "${i.want}"`,
+  deadLinks: (i) => `to ${i.text}`,
+  outsideGate: (i) => who(i),
   restFonts: (i) => i.text,
 };
 /** The key a finding is grouped by across widths and settings: what and where, without the numbers that move with the text size. */

@@ -69,9 +69,9 @@ const GALLERY = (() => {
   const icon = '<svg class="g-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19.5V5M5.5 11.5L12 5l6.5 6.5"/></svg>';
   const state = (cap, cls, words, spin) => `<div class="g-state"><p class="g-cap">${cap}</p><button class="g-b ${cls}">${spin ? '<i class="g-spin" aria-hidden="true"></i>' : icon}<span>${words}</span></button></div>`;
   const kinds = [['Main button', 'One per screen', 'g-warm', 'Put on the house'], ['Cool button', 'This screen only', 'g-cool', 'Try it here'], ['Amber button', 'It needs you', 'g-amber', 'Raise the dimmers'], ['Gray button', 'Filled, not the main one', 'g-gray', 'Save as a look']];
-  const section = (n) => kinds.map(([name, note, cls, words]) => `<section class="g-sec"><h3 class="g-name">${name} ${n}</h3><p class="g-note">${note}</p><div class="g-row">${
+  const section = (n) => kinds.map(([name, note, cls, words], k) => `<section class="g-sec"><h3 class="g-name">${name} ${n}</h3><p class="g-note">${note}</p><div class="g-row">${
     state('Resting', cls, words) + state('Pointer over it', cls + ' g-over', words) + state('Pressed', cls + ' g-press', words) + state('Loading', cls, 'Working…', true)
-  }<div class="g-state"><p class="g-cap">Disabled</p><button class="g-b g-dis" disabled>${icon}<span>${words}</span></button><p class="g-why">Nothing is on here</p></div><p class="g-live">Live now</p></div></section>`).join('');
+  }<div class="g-state"><p class="g-cap">Disabled</p><button class="g-b g-dis" disabled aria-describedby="g-why-${n}-${k}">${icon}<span>${words}</span></button><p class="g-why" id="g-why-${n}-${k}">Nothing is on here</p></div><p class="g-live">Live now</p></div></section>`).join('');
   return `<style>
     .g-sec { border-top: 1px solid #333; padding: 1rem 0; }
     .g-name { margin: 0; font-size: 1rem; color: #f4eee6; }
@@ -101,8 +101,17 @@ const SHRINK_AT_320 = '<style>@media (max-width: 320px) { body { min-width: 1000
 /**
  * The rows. expect maps each check to the screen labels it must be found
  * at, exactly; errors and restFonts are found per load (LOADS). A row with
- * bare: true is its HTML alone, without the clean page around it.
+ * bare: true is its HTML alone, without the clean page around it. Every
+ * page is inside a gate that is open (data-gate on its body), as the
+ * app's screens are, but a row with ungated: true. The sweep is told
+ * (plantExpect) that each page's title is "Planted", its heading the
+ * clean page's (not checked on a bare row), and that no link may leave it.
  */
+export const plantExpect = (plants) => (route) => ({
+  title: 'Planted',
+  heading: plants[route.slice(1)]?.bare ? null : 'A clean page',
+  link: () => false,
+});
 /**
  * scroller is a row 160 px wide that scrolls sideways, dark, in a white
  * box: light words first, a gap of `gap` px, then words in `color`; with
@@ -318,6 +327,21 @@ export const PLANTS = {
     html: '<style>@media (max-width: 899px) { .t30 { min-width: 0; min-height: 0; width: 30px; height: 30px; } }</style><button class="c t30">x</button>',
   },
   unnamed: { expect: { unnamed: EVERYWHERE }, html: '<button class="c"><svg width="20" height="20"><circle cx="10" cy="10" r="8" fill="currentColor"/></svg></button>' }, // r1
+  // The app's frame (F4c.2, 20 to 24): every control measured the whole page down, disabled ones
+  // too; a disabled control says why; the page's title, heading and links; the gate.
+  targetDisabled: { expect: { targets: EVERYWHERE }, html: '<button class="c" disabled aria-describedby="why-d" style="min-width: 0; min-height: 0; width: 20px; height: 20px">x</button><p id="why-d">Nothing to do here</p>' },
+  targetBelow: { expect: { targets: EVERYWHERE }, html: '<div style="height: 3000px"></div><button class="c" style="min-width: 0; min-height: 0; width: 20px; height: 20px">y</button>' },
+  undescribed: { expect: { undescribed: EVERYWHERE }, html: '<button class="c" disabled>Off</button>' },
+  undescribedGroup: { expect: { undescribed: EVERYWHERE }, html: '<div role="radiogroup" aria-label="Where" aria-disabled="true"><span>Porch</span></div>' },
+  undescribedEmpty: { expect: { undescribed: EVERYWHERE }, html: '<button class="c" aria-disabled="true" aria-describedby="why-e">Off</button><p id="why-e"></p>' },
+  cleanDisabled: { // described, or busy: nothing
+    expect: {},
+    html: '<button class="c" disabled aria-describedby="why-c">Off</button><p id="why-c">Nothing is on here</p><button class="c" disabled data-pending>Putting on…</button>',
+  },
+  untitled: { expect: { title: EVERYWHERE }, html: '<script>document.title = "Another page"</script>' },
+  misheaded: { expect: { heading: EVERYWHERE }, html: '<script>document.querySelector("main h1").textContent = "Another heading"</script>' },
+  deadLink: { expect: { deadLinks: EVERYWHERE }, html: '<a class="c" href="/not-built">Not built</a>' },
+  ungated: { ungated: true, expect: { outsideGate: EVERYWHERE } },
   unnamedLink: { expect: { unnamed: EVERYWHERE }, html: '<a class="c" href="#x"><svg width="20" height="20"><circle cx="10" cy="10" r="8" fill="currentColor"/></svg></a>' }, // r1
   ring: { expect: { noFocusRing: EVERYWHERE }, html: '<a class="c" href="#x" style="outline: none">No ring</a>' }, // r1
   ring130: { expect: { noFocusRing: AT_130 }, html: '<style>html[style*="130%"] .r130:focus-visible { outline: none; }</style><a class="c r130" href="#x">A ring at 100% only</a>' }, // r1, S2

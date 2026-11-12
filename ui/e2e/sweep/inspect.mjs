@@ -41,6 +41,14 @@
 //   unreadColor text in a color the browser gives in a form nothing here reads
 //   motion      under reduced motion, an animation still running outside
 //               [data-light]
+//   undescribed a disabled control with no reason given by aria-describedby
+//   outsideGate the screen (main) or an open sheet's heading outside [data-gate]
+//   page        the document's title, the heading shown and every link
+//               that leaves the page, judged in sweep.mjs (title, heading,
+//               deadLinks) against what the route should show
+//
+// targets is stricter than measure.js's: it measures every control the
+// whole page down, disabled ones too.
 //
 // These say what each check looks at. What the sweep guarantees is
 // docs/architecture.md, F4c.2, each sentence with the rows of plants.mjs
@@ -440,6 +448,7 @@ export function inspect({ minTarget, viewport, T }) {
   const out = {
     clipped: [], contrast: [], contrastUnknown: 0, textChecked: 0, smallText: [], targets: [], unnamed: [], controls: 0,
     faded: [], filtered: [], scaled: [], overlap: [], texts: [], unreadColor: [], motion: [], occluded: [], clipPath: [],
+    undescribed: [], outsideGate: [],
   };
   for (const e of document.querySelectorAll('body *')) {
     if (!ownText(e) || !visible(e, true)) continue;
@@ -542,11 +551,48 @@ export function inspect({ minTarget, viewport, T }) {
   }
 
   const controls = 'a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=tab], [role=switch], [role=slider], [role=checkbox], [role=radio], [role=menuitem], [role=option], [role=link], [tabindex]:not([tabindex="-1"])';
+  // shown is visible without the window: drawn anywhere on the page, in no closed dialog.
+  const shown = (e) => {
+    if (e.closest('dialog:not([open])')) return false;
+    const r = e.getBoundingClientRect();
+    if (r.width < T.minBox || r.height < T.minBox) return false;
+    if (e.checkVisibility && !e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
+    return true;
+  };
+  const disabled = (e) => e.disabled === true || e.getAttribute('aria-disabled') === 'true';
+  // The sweep's own, stricter than measure.js's: a control's size is measured the whole page
+  // down, and disabled ones too (a control is as large whether or not it is enabled, and the
+  // window is only where the page starts).
+  for (const e of document.querySelectorAll(controls)) {
+    if (!shown(e)) continue;
+    const r = e.getBoundingClientRect();
+    if (r.width < minTarget - T.targetSlack || r.height < minTarget - T.targetSlack) out.targets.push({ ...describe(e), w: Math.round(r.width), h: Math.round(r.height) });
+  }
+  // The sweep's own: a disabled control says why to assistive technology, through
+  // aria-describedby naming elements with words in them. Any disabled control on the page
+  // counts, a visually hidden native input among them, and a disabled group; a control
+  // waiting for what it asked (data-pending, aria-busy) is busy, not disabled for a reason.
+  for (const e of document.querySelectorAll(controls + ', [aria-disabled="true"]')) {
+    if (!disabled(e) || e.closest('dialog:not([open])') || e.closest('[data-pending], [aria-busy="true"]')) continue;
+    if (e.checkVisibility && !e.checkVisibility({ checkVisibilityCSS: true })) continue;
+    const why = (e.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)?.textContent?.trim() ?? '').join(' ').trim();
+    if (!why) out.undescribed.push({ ...describe(e), html: e.outerHTML.replace(/\s+/g, ' ').slice(0, 160) });
+  }
+  // The sweep's own: what the page says it is, for sweep.mjs to judge against what its route
+  // should say (the document's title, the heading shown: an open sheet's, else the screen's),
+  // every link that leaves the page, and what the gate leaves out: the screen (main) and an
+  // open sheet's heading are inside [data-gate].
+  const headingEl = document.querySelector('dialog[open] h2') ?? document.querySelector('main h1');
+  out.page = {
+    title: document.title,
+    heading: headingEl ? headingEl.textContent : null,
+    links: [...new Set([...document.querySelectorAll('a[href]')].filter((a) => !a.hash).map((a) => new URL(a.href).pathname))],
+  };
+  for (const e of document.querySelectorAll('main, dialog[open] h2')) if (!e.closest('[data-gate]')) out.outsideGate.push(describe(e));
+
   for (const e of document.querySelectorAll(controls)) {
     if (!visible(e) || e.disabled) continue;
     out.controls++;
-    const r = e.getBoundingClientRect();
-    if (r.width < minTarget - T.targetSlack || r.height < minTarget - T.targetSlack) out.targets.push({ ...describe(e), w: Math.round(r.width), h: Math.round(r.height) });
     const labelled = e.getAttribute('aria-label') || e.getAttribute('aria-labelledby') || e.getAttribute('title') ||
       e.getAttribute('alt') || e.getAttribute('placeholder') || (e.innerText || '').trim() ||
       (e.id && document.querySelector(`label[for="${CSS.escape(e.id)}"]`)) || e.closest('label') ||

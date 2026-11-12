@@ -16,7 +16,7 @@ import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import { join } from 'node:path';
 import { chrome, playwright, ROOT } from './harness.mjs';
-import { CLEAN, PLANTS, STYLE } from './sweep/plants.mjs';
+import { CLEAN, PLANTS, STYLE, plantExpect } from './sweep/plants.mjs';
 import { findings, sweep } from './sweep/sweep.mjs';
 
 const pw = playwright();
@@ -24,7 +24,7 @@ const skip = pw ? false : 'PLAYWRIGHT is not set';
 
 const page = (plant) => `<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Planted</title>
-<style>${STYLE}</style>${plant.bare ? plant.html : `<main id="top">${CLEAN}${plant.html ?? ''}</main>`}`;
+<style>${STYLE}</style><body${plant.ungated ? '' : ' data-gate data-live="true"'}>${plant.bare ? plant.html : `<main id="top">${CLEAN}${plant.html ?? ''}</main>`}`;
 
 // PLANTS_ONLY=a,b runs those rows alone: for proving that a change to the
 // sweep turns a row red, in seconds. scripts/check.sh runs them all.
@@ -58,7 +58,7 @@ after(async () => {
 let rows;
 async function swept() {
   // eight at once, two to a browser, as the sweep holds them
-  rows ??= findings(await sweep(browser, base, RUN.map(([n]) => '/' + n)));
+  rows ??= findings(await sweep(browser, base, RUN.map(([n]) => '/' + n), { expect: plantExpect(PLANTS) }));
   return rows;
 }
 

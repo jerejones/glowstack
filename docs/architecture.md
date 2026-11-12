@@ -953,6 +953,30 @@ Numbered by slice, so slices built side by side never collide.
       `paintedVisibleFine`, `paintedScaledLow`, `paintedScaledFine`,
       `paintedMarginLow`, `paintedMarginFine`, `overlappedLow`,
       `overlappedFine`, `unpaintedScaled`, `unpaintedMargin`.
+  20. Every control is measured for size the whole page down, not only
+      in the window, and a disabled one too: a control is as large
+      whether or not it is enabled. Stricter than `measure.js`, which
+      measures the enabled controls in the window. Rows: `targetDisabled`,
+      `targetBelow`.
+  21. A disabled control, anywhere on the page, says why: its
+      `aria-describedby` names elements with words in them. A disabled
+      group (`aria-disabled`) and a visually hidden native input count; a
+      control waiting for what it asked (`data-pending`, `aria-busy`) is
+      busy, not disabled for a reason. It cannot tell a wrong reason from
+      the right one. Rows: `undescribed`, `undescribedGroup`,
+      `undescribedEmpty`, `cleanDisabled`.
+  22. The document's title is the one the route should have, exactly,
+      and so is the heading shown (an open sheet's, else the screen's
+      first `h1`), where the caller names one: the sweep is told what
+      each screen should say by `expect` (for the app, `ui/e2e/sweep/app.mjs`,
+      from the app's own route table and page rule), and refuses to run
+      without it. Rows: `untitled`, `misheaded`.
+  23. Every link that leaves the page (a link to a place in the page is
+      not) goes where the caller allows: for the app, only to the screens
+      built so far. Rows: `deadLink`.
+  24. The screen (`main`) and an open sheet's heading are inside the
+      gate (`[data-gate]`); that the gate opens is the readiness wait's
+      (guarantee 17). Rows: `ungated`.
 
   Not in the table, so not guaranteed: a text color the browser gives in
   a form nothing here reads is reported as such (no color has been found
