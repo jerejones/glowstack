@@ -63,6 +63,9 @@ describe('the controls kit', { concurrency: 7 }, () => {
     await page.goto(gs.url + '/v2/kit', { waitUntil: 'load' });
     await page.locator('main h1').waitFor();
     await page.getByText('Loaded fonts, all from this server: Inter').waitFor();
+    // Every test begins with the link up: until it is, a control that changes the lights refuses its keys
+    // and presses, and a busy machine can bring it up after the test's first one.
+    await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true');
     if (stopped) await stopClock(page);
     return { ctx, page, seen };
   }
