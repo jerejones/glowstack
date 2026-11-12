@@ -5,8 +5,10 @@
 package uiapi
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -85,6 +87,25 @@ func TestAFailureAfterTheCommitKeepsTheID(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
+	// Every house the hub publishes, with the v it was published at: the
+	// only place a version and its content stand together. A socket is
+	// sent the current state, so a socket that falls behind can skip v's.
+	var (
+		pubMu  sync.Mutex
+		houses = map[uint64]json.RawMessage{}
+	)
+	note := func(v uint64, topics map[string]json.RawMessage) {
+		if raw, ok := topics[topicHouse]; ok {
+			pubMu.Lock()
+			houses[v] = raw
+			pubMu.Unlock()
+		}
+	}
+	r.uiOf().hub.published.Store(&note)
+	defer r.uiOf().hub.published.Store(nil)
+	hasLook := func(h *House, look string) bool {
+		return h != nil && slices.ContainsFunc(h.Looks, func(l HouseLook) bool { return l.ID == look })
+	}
 	for _, stage := range []string{"told", "published"} {
 		fail := func(at string) {
 			if at == stage {
@@ -109,25 +130,49 @@ func TestAFailureAfterTheCommitKeepsTheID(t *testing.T) {
 		if r.a.Stack.Len() != n || (first.status == 200 && again.IDs[0] != first.reply.IDs[0]) {
 			t.Errorf("%s: again %+v, %d looks then %d", stage, again, n, r.a.Stack.Len())
 		}
-		// The reply's version holds the change: the house topic as of it
-		// has the look. Read as the screen has it, the newest house sent at
-		// or before that version, once the screen has been sent it. (The
-		// hub's latest house can be newer: the house holds what sampled
-		// frames measured, which the frame loop goes on sampling as the
-		// look fades in.)
+		// The reply's version holds the change: the house as published at
+		// the newest v at or before the reply's has the look. (The hub's
+		// latest house can be newer: the house holds what sampled frames
+		// measured, which the frame loop goes on sampling as the look
+		// fades in.)
 		look := again.IDs[0]
+		pubMu.Lock()
+		var at uint64
+		for v := range houses {
+			if v <= again.V && v > at {
+				at = v
+			}
+		}
+		var held House
+		raw, ok := houses[at]
+		pubMu.Unlock()
+		if ok {
+			if err := json.Unmarshal(raw, &held); err != nil {
+				t.Fatal(err)
+			}
+		}
+		switch {
+		case !ok:
+			t.Errorf("%s: no house was published at or before the reply's v%d", stage, again.V)
+		case !hasLook(&held, look):
+			t.Errorf("%s: the house as of the reply's v%d (published at v%d) has no look %s", stage, again.V, at, look)
+		}
+		// And the screen, however far behind its socket falls, is sent the
+		// look at a version at least as new as the reply's: its newest
+		// house, once it has been sent that version.
 		sc.c.until(5*time.Second, "the reply's version", func() bool { return sc.c.v() >= again.V })
 		sc.c.mu.Lock()
-		var held *House
+		var seen *House
+		sent := sc.c.v()
 		for _, s := range slices.Backward(sc.c.states) {
-			if s.msg.V <= again.V && s.msg.Topics.House != nil {
-				held = s.msg.Topics.House
+			if s.msg.Topics.House != nil {
+				seen = s.msg.Topics.House
 				break
 			}
 		}
 		sc.c.mu.Unlock()
-		if held == nil || !slices.ContainsFunc(held.Looks, func(l HouseLook) bool { return l.ID == look }) {
-			t.Errorf("%s: the house as of the reply's v%d has no look %s", stage, again.V, look)
+		if !hasLook(seen, look) {
+			t.Errorf("%s: the screen, sent v%d, has no look %s", stage, sent, look)
 		}
 	}
 	before := r.a.Stack.Len()
