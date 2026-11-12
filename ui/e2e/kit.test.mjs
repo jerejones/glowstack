@@ -193,65 +193,17 @@ describe('the controls kit', { concurrency: 7 }, () => {
     }
   });
 
-  test('a switch is a button with role="switch" that says whether it is on, and Space flips it', { skip }, async () => {
-    const { ctx, page } = await open(DESK);
-    try {
-      const sw = page.getByRole('switch', { name: 'Bounces at the ends' }).first();
-      assert.equal(await sw.evaluate((e) => e.tagName), 'BUTTON');
-      assert.equal(await sw.getAttribute('aria-checked'), 'false');
-      await sw.focus();
-      await page.keyboard.press('Space');
-      assert.equal(await sw.getAttribute('aria-checked'), 'true');
-      // the ring is 3 px outside the drawn switch, which is 6 px in from the box. It is read with the switch
-      // live and focused (the modality still the keys'): on a busy machine the gate can shut for a moment,
-      // and a focused button that is disabled loses its focus.
-      await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true');
-      await sw.focus();
-      const ring = await sw.evaluate((e) => [getComputedStyle(e).outlineStyle, parseFloat(getComputedStyle(e).outlineOffset)]);
-      assert.deepEqual(ring, ['solid', -3]);
-      const off = page.getByRole('switch', { name: 'Bounces at the ends' }).nth(4);
-      assert.equal(await off.isDisabled(), true);
-      assert.match(await page.locator(`[id="${await off.getAttribute('aria-describedby')}"]`).innerText(), /This pattern does not bounce/);
-    } finally {
-      await ctx.close();
-    }
-  });
+  // A switch: a <button> with role="switch" and aria-checked, its ring 3 px outside its track
+  // (tools/kitcss.test.ts); Space pressing it is React Aria's Button; a disabled one saying why is the
+  // sweep's (undescribed). The role dropped and the ring off its track were red there and here.
 
   // Chosen and focused look different, and both show at once: tools/kitcss.test.ts (chosen a fill,
   // focus the ring, neither touching the other's). A focus ring that also fills was red there and here.
 
-  test('a menu, a tip and a question each open from the keyboard and give focus back', { skip }, async () => {
-    const { ctx, page } = await open(DESK);
-    try {
-      const more = page.getByRole('button', { name: 'More for Hearth glow' });
-      await more.focus();
-      await page.keyboard.press('Enter');
-      const menu = page.getByRole('menu', { name: 'More for Hearth glow' });
-      await menu.waitFor();
-      const off = page.getByRole('menuitem', { name: /Take off/ });
-      assert.equal(await off.getAttribute('aria-disabled'), 'true', 'an action that cannot be done now is disabled');
-      assert.match(await off.innerText(), /Nothing is on here/, 'and says why');
-      await page.keyboard.press('Escape');
-      await menu.waitFor({ state: 'detached' });
-      await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'More for Hearth glow', null, { timeout: 2000 });
-
-      await page.keyboard.press('Tab'); // to the button with a tip
-      const tip = page.getByRole('tooltip');
-      await tip.waitFor();
-      assert.equal(await tip.innerText(), 'Lanterns drifting past the far cart gate');
-
-      const restore = page.getByRole('button', { name: 'Restore original' });
-      await restore.focus();
-      await page.keyboard.press('Enter');
-      const dialog = page.getByRole('dialog', { name: 'Restore the original?' });
-      await dialog.waitFor();
-      await page.keyboard.press('Escape');
-      await dialog.waitFor({ state: 'detached' });
-      await page.waitForFunction(() => document.activeElement?.textContent === 'Restore original', null, { timeout: 2000 });
-    } finally {
-      await ctx.close();
-    }
-  });
+  // A menu, a tip and a question opening from the keyboard and giving focus back are React Aria's
+  // (MenuTrigger, TooltipTrigger, Dialog). Ours, which actions are disabled and the line each says, is
+  // kit/menu.ts's (menu.test.ts): a disabled action left enabled and its reason not shown were red there
+  // and here.
 
   test('the kinds of setting: travels and swatches are one choice each, the stepper stops at its least and says why', { skip }, async () => {
     const { ctx, page } = await open(PHONE);
