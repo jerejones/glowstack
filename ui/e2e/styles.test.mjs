@@ -131,12 +131,19 @@ describe('the styles tests', { concurrency: 16 }, () => {
         return false;
       }));
       await stopClock(page);
-      // what every thumbnail shows now, then after a second of the page's time
+      // what every thumbnail shows now, then at each quarter of a second of the page's time: one
+      // moving through its loop can be back on the picture it started from as the second ends (under
+      // load it was, on 7 of 18 runs, the rest picture), so it moves if any quarter shows another,
+      // and is still only if none does
       const shown = () => page.evaluate(() => [...document.querySelectorAll('main canvas')].map((c) => c.toDataURL()).join());
       const moves = async () => {
         const a = await shown();
-        await page.clock.runFor(1000);
-        return (await shown()) !== a;
+        let moved = false;
+        for (let i = 0; i < 4; i++) {
+          await page.clock.runFor(250);
+          if ((await shown()) !== a) moved = true;
+        }
+        return moved;
       };
       // the page hears a change of the setting a moment after it is made: wait for that, with a listener
       // added after the page's own, so the page's has run when it fires
