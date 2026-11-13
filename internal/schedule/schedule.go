@@ -32,11 +32,13 @@ package schedule
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strconv"
 	"strings"
@@ -86,6 +88,12 @@ type Location struct {
 type Entry struct {
 	// ID names it, unique in the schedule.
 	ID string `json:"id"`
+	// Order is its place in the schedule, a key it keeps: the file lists
+	// the timed looks by it, and of two that start in the same minute the
+	// one with the larger key goes on later, so it is on top. A new one
+	// takes a key larger than any; one brought back by Undo takes its
+	// own, so it goes back between the same neighbors.
+	Order int64 `json:"order"`
 	// Look is the saved look's id; Place a place, group or zone, or
 	// Everything.
 	Look  string `json:"look"`
@@ -272,8 +280,8 @@ func Decode(data []byte) (Doc, error) {
 	if err := dec.Decode(&d); err != nil {
 		return Doc{}, fmt.Errorf("%s: %w", File, err)
 	}
-	if dec.More() {
-		return Doc{}, fmt.Errorf("%s: more than one JSON value", File)
+	if _, err := dec.Token(); err != io.EOF {
+		return Doc{}, fmt.Errorf("%s: something after the end of the schedule", File)
 	}
 	if d.Schema != SchemaVersion {
 		return Doc{}, fmt.Errorf("%s: schema %d, want %d", File, d.Schema, SchemaVersion)
@@ -295,6 +303,9 @@ func Decode(data []byte) (Doc, error) {
 			return Doc{}, fmt.Errorf("%s: two timed looks are %s", File, e.ID)
 		}
 		ids[e.ID] = true
+		if e.Order < 1 || i > 0 && e.Order <= d.Entries[i-1].Order {
+			return Doc{}, fmt.Errorf("%s: timed look %s: its order must be a whole number above the one before it", File, e.ID)
+		}
 		if bad := e.Check(); len(bad) > 0 {
 			return Doc{}, fmt.Errorf("%s: timed look %s: %s", File, e.ID, strings.Join(bad, "; "))
 		}
@@ -340,6 +351,21 @@ func (e Entry) Clone() Entry {
 		e.Brightness = &b
 	}
 	return e
+}
+
+// NextOrder is a key larger than any timed look's.
+func (d Doc) NextOrder() int64 {
+	var n int64
+	for _, e := range d.Entries {
+		n = max(n, e.Order)
+	}
+	return n + 1
+}
+
+// Insert puts e in the schedule at its order key.
+func (d *Doc) Insert(e Entry) {
+	i, _ := slices.BinarySearchFunc(d.Entries, e.Order, func(x Entry, o int64) int { return cmp.Compare(x.Order, o) })
+	d.Entries = slices.Insert(d.Entries, i, e)
 }
 
 // Find is the entry id and its index, or -1.

@@ -75,14 +75,14 @@ func scheduleJSON() []byte {
 	at := func(o int) *int { return &o }
 	half := 0.5
 	doc := schedule.Doc{Schema: schedule.SchemaVersion, Entries: []schedule.Entry{
-		{ID: "t1", Look: "hearth-glow", Place: "everything", Start: schedule.Start{Sunset: at(0)}, End: schedule.End{At: "23:00"}, Days: every, On: true, Armed: armed},
-		{ID: "t2", Look: "lanterns-past-the-far-cart-gate", Place: "far-west-fence-sections-past-the-cart-gate", Start: schedule.Start{Sunset: at(-30)},
+		{ID: "t1", Order: 1, Look: "hearth-glow", Place: "everything", Start: schedule.Start{Sunset: at(0)}, End: schedule.End{At: "23:00"}, Days: every, On: true, Armed: armed},
+		{ID: "t2", Order: 2, Look: "lanterns-past-the-far-cart-gate", Place: "far-west-fence-sections-past-the-cart-gate", Start: schedule.Start{Sunset: at(-30)},
 			End: schedule.End{At: "06:30"}, Days: []string{"fri", "sat"}, On: true, Armed: armed},
-		{ID: "t3", Look: "quiet-blue", Place: "porch-steps", Start: schedule.Start{At: "22:00"}, End: schedule.End{At: "06:00"}, Days: every, On: true, Armed: armed},
-		{ID: "t4", Look: "signal-amber", Place: "tower", Start: schedule.Start{At: "18:00"}, End: schedule.End{For: "3 min"}, Days: every, On: true, Armed: armed},
-		{ID: "t5", Look: "plum-dusk", Place: "group:way-in", Start: schedule.Start{Sunset: at(15)}, End: schedule.End{At: "20:00"}, Days: every, Brightness: &half, On: true, Armed: armed},
-		{ID: "t6", Look: "peppermint-twist", Place: "porch", Start: schedule.Start{At: "09:00"}, End: schedule.End{At: "23:00"}, Days: []string{"sat", "sun"}, On: false, Armed: armed},
-		{ID: "t7", Look: "cinder-walk", Place: "shed", Start: schedule.Start{At: "02:00"}, End: schedule.End{For: "1 h"}, Days: []string{"wed"}, On: true, Armed: armed},
+		{ID: "t3", Order: 3, Look: "quiet-blue", Place: "porch-steps", Start: schedule.Start{At: "22:00"}, End: schedule.End{At: "06:00"}, Days: every, On: true, Armed: armed},
+		{ID: "t4", Order: 4, Look: "signal-amber", Place: "tower", Start: schedule.Start{At: "18:00"}, End: schedule.End{For: "3 min"}, Days: every, On: true, Armed: armed},
+		{ID: "t5", Order: 5, Look: "plum-dusk", Place: "group:way-in", Start: schedule.Start{Sunset: at(15)}, End: schedule.End{At: "20:00"}, Days: every, Brightness: &half, On: true, Armed: armed},
+		{ID: "t6", Order: 6, Look: "peppermint-twist", Place: "porch", Start: schedule.Start{At: "09:00"}, End: schedule.End{At: "23:00"}, Days: []string{"sat", "sun"}, On: false, Armed: armed},
+		{ID: "t7", Order: 7, Look: "cinder-walk", Place: "shed", Start: schedule.Start{At: "02:00"}, End: schedule.End{For: "1 h"}, Days: []string{"wed"}, On: true, Armed: armed},
 	}}
 	return schedule.Encode(doc)
 }

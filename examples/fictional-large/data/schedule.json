@@ -3,6 +3,7 @@
   "entries": [
     {
       "id": "t1",
+      "order": 1,
       "look": "hearth-glow",
       "place": "everything",
       "start": {
@@ -25,6 +26,7 @@
     },
     {
       "id": "t2",
+      "order": 2,
       "look": "lanterns-past-the-far-cart-gate",
       "place": "far-west-fence-sections-past-the-cart-gate",
       "start": {
@@ -42,6 +44,7 @@
     },
     {
       "id": "t3",
+      "order": 3,
       "look": "quiet-blue",
       "place": "porch-steps",
       "start": {
@@ -64,6 +67,7 @@
     },
     {
       "id": "t4",
+      "order": 4,
       "look": "signal-amber",
       "place": "tower",
       "start": {
@@ -86,6 +90,7 @@
     },
     {
       "id": "t5",
+      "order": 5,
       "look": "plum-dusk",
       "place": "group:way-in",
       "start": {
@@ -109,6 +114,7 @@
     },
     {
       "id": "t6",
+      "order": 6,
       "look": "peppermint-twist",
       "place": "porch",
       "start": {
@@ -126,6 +132,7 @@
     },
     {
       "id": "t7",
+      "order": 7,
       "look": "cinder-walk",
       "place": "shed",
       "start": {
