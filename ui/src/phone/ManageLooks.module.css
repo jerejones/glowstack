@@ -36,6 +36,7 @@
 }
 
 .list {
+  container-type: inline-size;
   list-style: none;
   margin: 0;
   padding: 0;
@@ -63,6 +64,33 @@
   gap: var(--space-12);
   padding: var(--space-12) var(--space-4) var(--space-12) var(--space-12);
   cursor: pointer;
+}
+
+/* Large text (the list under 20 rem across): the name takes the row's whole width under the picture, the star
+ * and the arrow, so no word breaks (review 2, S1). rem here is the page's root size, which the text size sets. */
+@container (max-width: 20rem) {
+  .head {
+    grid-template-columns: 56px minmax(0, 1fr) var(--hit-phone) var(--hit-phone);
+    grid-template-areas:
+      'thumb . star arrow'
+      'words words words words';
+  }
+
+  .thumb {
+    grid-area: thumb;
+  }
+
+  .opener {
+    grid-area: words;
+  }
+
+  .star {
+    grid-area: star;
+  }
+
+  .arrow {
+    grid-area: arrow;
+  }
 }
 
 .thumb {

@@ -103,3 +103,21 @@
   filter: var(--pic-off-filter); /* not text: the row's picture of light, losing its color */
   opacity: var(--pic-off-opacity); /* not text: the row's picture of light, at half */
 }
+
+/* Large text, where a row is in a column under 20 rem across (a container: the settings screens' body): the
+ * name keeps a line of its own and the value goes under it, so no word breaks (WP7 review 2, S1). rem here is
+ * the page's root size, which the text size sets. Rows in no container are as above. */
+@container (max-width: 20rem) {
+  .row {
+    flex-wrap: wrap;
+  }
+
+  .words {
+    flex-basis: 9rem;
+  }
+
+  .value {
+    max-width: none;
+    margin-left: auto;
+  }
+}

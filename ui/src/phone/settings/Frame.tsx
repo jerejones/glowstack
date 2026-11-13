@@ -18,12 +18,11 @@ import { Heading, Message } from '../../app/Screens.tsx';
 import { Link } from '../../app/Link.tsx';
 import { cx } from '../../styles/cx.ts';
 import { ContextLine } from '../../kit/Notes.tsx';
-import { HouseStage } from '../../app/HouseStage.tsx';
 import { TaskTop } from '../../kit/Overlays.tsx';
 import styles from './Frame.module.css';
 import text from '../../styles/type.module.css';
 
-export function Frame({ title, look, back, cool = false, children }: { title: string; look: string; back: string; cool?: boolean; children: ReactNode }) {
+export function Frame({ title, look, back, cool = false, strip, children }: { title: string; look: string; back: string; cool?: boolean; strip?: ReactNode; children: ReactNode }) {
   return (
     <div className={styles.screen}>
       <div className={styles.top} data-cool={cool || undefined}>
@@ -31,13 +30,10 @@ export function Frame({ title, look, back, cool = false, children }: { title: st
         <div className={styles.context}>
           <ContextLine cool={cool} />
         </div>
-        {/* In the cool context the result is on the screen: the try-on, as this screen alone sees it, kept in view
-            under the cool line while the settings scroll (the design's "In the cool context the result has to be on the sheet"). */}
-        {cool && (
-          <div className={styles.picture}>
-            <HouseStage shell="phone" show="mine" keyLine={false} />
-          </div>
-        )}
+        {/* In the cool context the result is on the screen: the try-on's look, playing, as a strip kept in view
+            under the cool line while the settings scroll (the design's "In the cool context the result has to be
+            on the sheet"); a screen that draws the look itself (Color, Bands) passes none. */}
+        {cool && strip}
       </div>
       <div className={styles.body}>{children}</div>
     </div>

@@ -31,6 +31,8 @@ export interface TriedLook {
   name: string;
   pattern: string;
   main: string[] | null;
+  /** Its lights, as inclusive ranges of global ids: the strip's (TryStrip). */
+  spans: [number, number][];
 }
 
 export interface TryScreen {
@@ -100,7 +102,7 @@ export function useTryScreen(named: string | undefined): TryScreen {
     sender.current.set(values, phase);
   };
 
-  const look: TriedLook | null | undefined = tried === undefined ? undefined : tried && !tried.gone ? { name: tried.name, pattern: tried.pattern, main: null } : null;
+  const look: TriedLook | null | undefined = tried === undefined ? undefined : tried && !tried.gone ? { name: tried.name, pattern: tried.pattern, main: null, spans: tried.place.spans ?? [] } : null;
   const pattern = site?.patterns?.find((p) => p.id === tried?.pattern);
   const schema = useMemo(() => [...(pattern?.settings ?? []), ...(site?.common_settings ?? [])], [pattern, site]);
   const perMeter = tried?.pitch ? 1 / tried.pitch : null;

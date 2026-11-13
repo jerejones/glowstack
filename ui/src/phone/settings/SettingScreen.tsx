@@ -34,6 +34,7 @@ import { ListEditor, SettingRow, errorFor } from '../../kit/SettingsColumn.tsx';
 import { fromColors, readBands, setColor, writeBands } from '../../kit/bands.ts';
 import { read, sections, type Row } from '../../kit/settings.ts';
 import { Frame, Gone, TryGone, Waiting } from './Frame.tsx';
+import { TryStrip } from './TryStrip.tsx';
 import { useLookScreen, type LookScreen } from './useLookScreen.ts';
 import { useTryScreen, type TryScreen } from './useTryScreen.ts';
 import { placesOf, type Subject } from './subject.ts';
@@ -180,8 +181,10 @@ function SettingBody({ d, subject, name, band }: { d: LookScreen | TryScreen; su
     default:
       body = <SettingRow row={row} values={d.values} schema={d.schema} perMeter={perMeter} palettes={d.site.palettes ?? []} travels={d.site.travels ?? []} onSet={d.set} {...common} />;
   }
+  // Color and Bands draw the look themselves, at the top: a sheet never has two strips.
+  const strip = 'spans' in d.look && !['color', 'bands', 'colors'].includes(row.kind) ? <TryStrip spans={d.look.spans} /> : null;
   return (
-    <Frame title={title} look={d.look.name} back={back} cool={cool}>
+    <Frame title={title} look={d.look.name} back={back} cool={cool} strip={strip}>
       {body}
       {error && (
         <p className={cx(text.m, styles.error)} role="alert">
