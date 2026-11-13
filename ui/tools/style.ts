@@ -715,6 +715,9 @@ export function nonRelative(url: string): boolean {
   return /^(?:https?|wss?|ftp|file|javascript|vbscript):/i.test(u); // a special scheme, with or without slashes
 }
 
+/** A string's methods, whose argument a lone slash may be: a separator, never a URL. */
+const STRING_METHODS = new Set(['split', 'join', 'indexOf', 'lastIndexOf', 'startsWith', 'endsWith', 'includes', 'replace', 'replaceAll', 'at', 'concat']);
+
 /** trimURL is a URL as a browser reads it: leading and trailing C0 controls and spaces gone, tabs and newlines inside gone. */
 const trimURL = (url: string) => url.replace(/^[\u0000- ]+|[\u0000- ]+$/g, '').replace(/[\t\n\r]/g, '');
 
@@ -800,6 +803,20 @@ export function sourceProblems(file: string, t: Tree): string[] {
     if (p && (p.kind === K.ImportDeclaration || p.kind === K.ExportDeclaration || p.kind === K.ExternalModuleReference || p.kind === K.LiteralType)) continue; // a module's name, or a type
     if (p?.kind === K.CallExpression && field(p, 'expression')?.kind === K.ImportKeyword) continue; // import('…')
     if (nonRelative(text)) at(n, `${text.trim()}: a URL from the host's root or of a host; write it relative (the page's <base> is the mount)`);
+    // A lone slash is a separator only where it plainly is one: an argument of a string's method
+    // (split('/'), join('/'), endsWith('/')), a piece after the first of + or +=, or compared.
+    // Anywhere else (a const, an argument, the first piece) it can become the host's root.
+    else if (/^[\\/]$/.test(trimURL(text)) && n.kind !== K.TemplateHead) {
+      const q = up(n);
+      const op = q?.kind === K.BinaryExpression ? field(q, 'operatorToken')?.kind : undefined;
+      const callee = q?.kind === K.CallExpression ? unwrap(field(q, 'expression')) : undefined;
+      const separator =
+        (callee?.kind === K.PropertyAccessExpression && STRING_METHODS.has(idText(field(callee, 'name')) ?? '') && list(q, 'arguments').some((a) => unwrap(a) === n)) ||
+        ((op === K.PlusToken || op === K.PlusEqualsToken) && unwrap(field(q!, 'right')) === n) ||
+        (op !== undefined && [K.EqualsEqualsEqualsToken, K.ExclamationEqualsEqualsToken].includes(op)) ||
+        q?.kind === K.CaseClause;
+      if (!separator) at(n, `'${text}': a lone slash where it is not plainly a separator (a string's method, a later piece of +, a comparison) can become the host's root; write the URL relative`);
+    } else if (n.kind === K.TemplateHead && /^[\\/]$/.test(trimURL(text))) at(n, `\`${text}\${…}\`: a URL from the host's root; write it relative`);
   }
   // URLs where they are used: every sink (URL_CALLS, URL_NEWS, an href, src or action set, assigned
   // or written, in JSX too), each URL there one of: a string written whole and relative; text and

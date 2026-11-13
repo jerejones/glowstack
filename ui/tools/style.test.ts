@@ -384,7 +384,7 @@ test('every URL the page writes is relative: none from the host\'s root, none of
   // review 1, finding 6: a protocol-relative URL passed (a comment to the old rule)
   for (const url of ["fetch('//example.invalid/api')", "fetch(' //example.invalid/api')", "fetch('\\t//example.invalid')", "fetch('\\\\example.invalid')", "fetch('/\\example.invalid')", "fetch(`//example.invalid/${x}`)", "fetch('http:example.invalid')", "fetch('HTTPS://example.invalid')", "location.assign('javascript:void 0')", "const u = { href: '//cdn.example.invalid' };", "<a href='/root'>x</a>", "<img src=\"//example.invalid/i.png\" />"]) tsFails(url, /from the host's root or of a host/);
   tsPasses("u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:';");
-  tsPasses("const sep = '/'; fetch('site'); fetch('./site'); fetch(`site?gen=${g}`);");
+  tsPasses("fetch('site'); fetch('./site'); fetch(`site?gen=${g}`); const p = parts.join('/'); if (x === '/') y += '/';");
   for (const built of ['fetch(url)', 'fetch(`${base}/api`)', 'new WebSocket(where)', "new URL(x + '/y')", 'img.src = url;', 'location.href = to;', '<a href={to}>x</a>', "el.setAttribute('href', to);", 'navigator.sendBeacon(u, b);']) tsFails(built, /a URL built from pieces/);
   // Review 2, finding 9: fetch('/'), fetch('' + root + 'api') and location.replace(url) passed in an
   // unlisted file. At a sink a lone slash is the root, a leading '' makes nothing relative, and
@@ -417,6 +417,8 @@ test('every URL the page writes is relative: none from the host\'s root, none of
     ['window.location.search = q;', /built from pieces/],
     ["location.pathname = '/';", /from the host's root/],
   ] as const) tsFails(src, why);
+  // found checking this fix: const root = '/' in a listed file, then fetch(root + x), passed
+  for (const src of ["const root = '/';", "go('/');", "const u = '/' + x;", 'const u = `/${x}`;', "return '/';"]) tsFails(src, /lone slash|host's root/);
   for (const src of ["fetch('api/' + path);", 'fetch(`./${path}`);', 'fetch(`site?gen=${g}`);', "fetch('?q=' + q);", "Object.assign(target, extra);", "Object.assign(el.dataset, { kind });", "s.replace('/', '-');", "parts.join('/');", "text.split('/');", "location.replace('./');"]) tsPasses(src);
   assert.match(tsProblems('src/api/site.ts', 'const x = 1;').join(''), /BUILT_URLS lists src\/api\/site.ts, but it builds no URL/, 'the list stays true');
   const tok = new Map([['--bg', '#000000']]);
