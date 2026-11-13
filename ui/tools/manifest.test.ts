@@ -40,6 +40,15 @@ test('every icon the manifest names is shipped, each PNG the size it says; it st
   assert.ok(manifest.icons.some((i) => i.sizes === '512x512') && manifest.icons.some((i) => i.sizes === '192x192'), 'the two sizes an install asks for');
 });
 
+test('the manifest names icons of the install sizes only, and icon-512.png is 512 px (the deleted styles case)', () => {
+  // Each icon's own size: a PNG's from its header, a vector's as declared.
+  const size = (i: { src: string; type: string; sizes: string }) => (i.type === 'image/png' ? pngSize(join(PUBLIC, i.src)) : i.sizes);
+  for (const i of manifest.icons) assert.match(size(i), /^(any|192x192|512x512)$/, `${i.src}: ${size(i)}`);
+  const big = manifest.icons.find((i) => i.src === 'icon-512.png');
+  assert.ok(big, 'the manifest names icon-512.png');
+  assert.equal(size(big), '512x512', 'icon-512.png');
+});
+
 test('every icon and the manifest index.html links to is shipped; the touch icon is 180 px', () => {
   const html = readFileSync(join(UI, 'index.html'), 'utf8');
   const links = [...html.matchAll(/<link rel="(icon|apple-touch-icon|manifest)" href="\.\/([^"]+)"/g)].map((m) => [m[1]!, m[2]!] as const);
