@@ -14,12 +14,12 @@
 // states, below: touch-action, ring offsets, the disabled fill, chosen and
 // focused, edges and tracks at 3 to 1, a row of buttons, the pointer's and
 // the keyboard's states against their demos, a menu line's ring, reduced
-// motion's card and sheet).
+// motion's card and sheet, a sheet's title with the link lost).
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ROOT, chrome, playwright, startGlowstack, touchActions, watch } from './harness.mjs';
+import { ROOT, chrome, playwright, socketSwitch, startGlowstack, touchActions, watch } from './harness.mjs';
 
 /** Every touch path's events as Chrome sent them to a slider's grip: rangeGesture.ts's input. */
 const TRACES = join(ROOT, 'ui/src/kit/touchTraces.json');
@@ -41,9 +41,14 @@ describe('the controls kit', () => {
     await gs?.stop();
   });
 
-  /** open loads /kit, and waits for its fonts and for the link to be up (until it is, a control that changes the lights refuses its keys). */
+  /**
+   * open loads /kit, and waits for its fonts and for the link to be up (until it is, a control that
+   * changes the lights refuses its keys). Its socket runs through socketSwitch, so a case can cut
+   * the link and give it back (link.down(), link.up()).
+   */
   async function open(options) {
     const ctx = await browser.newContext(options);
+    const link = await socketSwitch(ctx);
     // what is scrolling: each target from its scroll until the browser says that scroll ended (a fling's too)
     await ctx.addInitScript(() => {
       const moving = new Set();
@@ -57,7 +62,7 @@ describe('the controls kit', () => {
     await page.locator('main h1').waitFor();
     await page.getByText('Loaded fonts, all from this server: Inter').waitFor();
     await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true');
-    return { ctx, page, seen };
+    return { ctx, page, seen, link };
   }
 
   /**
@@ -246,10 +251,12 @@ describe('the controls kit', () => {
    *     then pressed, then focused from the keyboard, against its demo cells; a chip pressed;
    *   - S8, a menu line's ring 3 px outside it: a menu opened from the keyboard, a line arrowed to;
    *   - reduced motion stills the card's pulse and the sheet's slide: under reduced motion, the
-   *     card's animation and the sheet's transition are 0 s as computed (still() off for these).
+   *     card's animation and the sheet's transition are 0 s as computed (still() off for these);
+   *   - a sheet is inside the gate: its title is --t1 while the link is up and steps down to
+   *     --step-t1 while it is lost (the deleted shells sheet case), the link cut and given back.
    * Returns the problems found.
    */
-  async function states(page) {
+  async function states(page, link) {
     const problems = [];
     const handle = (loc) => loc.elementHandle({ timeout: 5000 });
     const when = async (loc, test) => page.waitForFunction(test, await handle(loc));
@@ -311,6 +318,20 @@ describe('the controls kit', () => {
       await panel.waitFor();
       const slide = await panel.evaluate((e) => getComputedStyle(e).transitionDuration);
       if (slide !== '0s') problems.push(`under reduced motion the sheet slides for ${slide}`);
+      // The sheet's title as the link goes and comes back: --t1, then --step-t1 (each as the root resolves it).
+      const title = () => page.evaluate(() => {
+        const as = (v) => { const p = document.createElement('span'); p.style.color = v; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c; };
+        return { title: getComputedStyle(document.querySelector('dialog[open] h2')).color, t1: as('var(--t1)'), step: as('var(--step-t1)') };
+      });
+      const up = await title();
+      if (up.title !== up.t1) problems.push(`the sheet's title while the link is up: ${up.title}, not --t1 (${up.t1})`);
+      await link.down();
+      await page.waitForFunction(() => document.querySelector('dialog[open] [data-gate]')?.hasAttribute('data-stale'));
+      const lost = await title();
+      if (lost.title !== lost.step) problems.push(`the sheet's title while the link is lost: ${lost.title}, not --step-t1 (${lost.step})`);
+      link.up();
+      await page.evaluate(() => dispatchEvent(new Event('online'))); // try now rather than at the end of the wait
+      await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true' && !document.querySelector('dialog[open] [data-gate][data-stale]'));
       await page.keyboard.press('Escape');
       await page.locator('dialog[open]').waitFor({ state: 'detached' });
     } finally {
@@ -360,7 +381,7 @@ describe('the controls kit', () => {
   // into ui/src/kit/touchTraces.json). A key's step reports as a whole change (the input's change event).
   test('a touch is the page\'s scroll or the slider\'s drag, as Chrome orders its events; a key\'s step is a whole change; a number editor\'s focus and keys; the swatches on one line; a chip row\'s arrow', { skip }, async () => {
     const record = !!process.env.GLOWSTACK_RECORD_TOUCH;
-    const { ctx, page } = await open(PHONE);
+    const { ctx, page, link } = await open(PHONE);
     try {
       await still(page, true);
       const range = page.getByRole('slider', { name: 'Brightness of Plum dusk' });
@@ -467,7 +488,7 @@ describe('the controls kit', () => {
       await page.keyboard.press('Shift+Tab');
       await page.keyboard.press('Tab');
       problems.push(...(await computed(page, { liveSwitch: true })));
-      problems.push(...(await states(page)));
+      problems.push(...(await states(page, link)));
       const more = page.getByRole('button', { name: 'More filters', exact: true });
       await more.scrollIntoViewIfNeeded();
       const row = await more.evaluateHandle((b) => b.closest('div:has(> [role=group])').querySelector(':scope > [role=group]'));

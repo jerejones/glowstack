@@ -12,8 +12,9 @@
 // on /kit, as computed, touch-action, the rings of a range, a switch (its
 // demo and the live one) and a menu line, the disabled token and chip,
 // chosen and focused, edges and tracks at 3 to 1, a row of buttons, the
-// pointer's and the keyboard's states against their demos, and reduced
-// motion's card and sheet; tryon.test.mjs reads the try-on's touch-action;
+// pointer's and the keyboard's states against their demos, reduced
+// motion's card and sheet, and the sheet's title with the link lost;
+// tryon.test.mjs reads the try-on's touch-action;
 // restart.test.mjs the phone column, the brand's name, Tonight's gap and
 // the stale gate's words. Each test here named "lint" is a reading of the
 // source only, with the limit just said, for what no loaded page shows;
@@ -279,12 +280,10 @@ export function gripClass(t: Tree, el: Node): boolean {
 
 // A sheet is inside the gate (shells' sheet case): with the link lost its connection bar is in the
 // sheet, above the backdrop, and its words step down as the screen's do. That its title is inside a
-// gate is the sweep's (outsideGate, on every sheet route); that a stale gate's words step down, as
-// computed, is restart.test.mjs's (the screen's gate, with the server stopped). Here: the order of
-// the bar and the gate in the dialog, and a lint that the sheet's title takes its color from the
-// gate around it (no sheet is open in a case while the link is lost).
-test('a sheet draws its connection bar and its gate inside the dialog; lint: its title sets no color of its own', () => {
-  for (const r of ruleSets('src/kit/Sheet.module.css').filter((x) => selectors(x).some((s) => /^\.title\b/.test(s)))) assert.equal(decl(r, 'color'), undefined, `${r.selector} sets no color`);
+// gate is the sweep's (outsideGate, on every sheet route); that its title is --t1, and --step-t1
+// with the link lost, as computed, is kit.test.mjs's (states, the kit's sheet, the link cut); a
+// stale screen's gate is restart.test.mjs's. Here: the order of the bar and the gate in the dialog.
+test('a sheet draws its connection bar, then its gate around the title, inside the dialog', () => {
   assert.equal(sheetOrder(tree('src/kit/Sheet.tsx')), true, 'the bar, then the gate around the title, inside the dialog');
 });
 
