@@ -35,9 +35,11 @@
 //
 // Every other form that can bring in a file is a problem here, with why,
 // and is not used in this project: ICSS's :import("x.css") and :export
-// blocks, and url(), image-set() and the like in any other declaration
-// (Vite inlines a small asset into the CSS, so no page ever fetches it).
-// A data: URL or a #fragment brings in nothing and is allowed.
+// blocks, and url(), image-set() and the like naming a file in any other
+// declaration (Vite inlines a small asset into the CSS, so no page ever
+// fetches it). A data: URL, a #fragment, an image-set() or cross-fade()
+// of gradients, and a string that only spells a function bring in
+// nothing and are allowed (FILE_FUNCTIONS says how each is read).
 //
 // It does not know what a property means; the readers built on it do.
 
@@ -200,15 +202,47 @@ export function parseCss(css: string): Sheet {
   return { items: top, problems };
 }
 
-/** The functions that can name a file in a declaration's value. */
-const FILE_FUNCTION = /(?:^|[^\w-])((?:-webkit-)?image-set|url|src|image|cross-fade)\(\s*(['"]?)([^'")\s]*)/gi;
+/**
+ * The functions that can name a file in a declaration's value: url() and
+ * src() by their argument, quoted or not; image(), image-set() and
+ * cross-fade() by a string directly among their arguments (a string there
+ * is a URL). A url() nested in any of them is read as a url(). A gradient
+ * brings in nothing, so an image-set() or cross-fade() of gradients is
+ * allowed; so is text that only spells a function, in a string elsewhere
+ * (content: "url(x.svg)").
+ */
+const FILE_FUNCTIONS = new Set(['url', 'src', 'image', 'image-set', '-webkit-image-set', 'cross-fade']);
+const NAMES_NOTHING = /^(?:data:|#)/i;
 
 /** bringsIn says why a declaration's value may bring in a file, or nothing when it cannot (see the top of this file). */
 function bringsIn(value: string): string | undefined {
-  for (const m of value.matchAll(FILE_FUNCTION)) {
-    const name = m[1]!.toLowerCase();
-    if (name === 'url' && /^(?:data:|#)/i.test(m[3]!)) continue;
-    return `${name}(…) brings in a file the selector does not follow (Vite may inline it, and no page then fetches it), and nothing here uses one outside @font-face's src; draw it in markup, or ask for a followed form`;
+  const why = (name: string) => `${name}(…) brings in a file the selector does not follow (Vite may inline it, and no page then fetches it), and nothing here uses one outside @font-face's src; draw it in markup, or ask for a followed form`;
+  // The function each open parenthesis belongs to ('' for none), read outside strings: the grammar has no escapes.
+  const open: string[] = [];
+  for (let i = 0; i < value.length; i++) {
+    const c = value[i]!;
+    if (c === '"' || c === "'") {
+      const j = value.indexOf(c, i + 1);
+      const text = value.slice(i + 1, j < 0 ? value.length : j);
+      const fn = open.at(-1);
+      if (fn && FILE_FUNCTIONS.has(fn) && !NAMES_NOTHING.test(text)) return why(fn);
+      i = j < 0 ? value.length : j;
+      continue;
+    }
+    if (c === '(') {
+      const name = (/(-?[A-Za-z][\w-]*)$/.exec(value.slice(0, i))?.[1] ?? '').toLowerCase();
+      if (name === 'url' || name === 'src') {
+        const rest = value.slice(i + 1);
+        const arg = rest.trimStart();
+        if (arg[0] !== '"' && arg[0] !== "'") {
+          const text = arg.slice(0, Math.max(0, arg.indexOf(')'))).trim();
+          if (!NAMES_NOTHING.test(text)) return why(name);
+        }
+      }
+      open.push(name);
+      continue;
+    }
+    if (c === ')') open.pop();
   }
   return undefined;
 }

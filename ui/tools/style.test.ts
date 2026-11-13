@@ -712,6 +712,12 @@ test('a stylesheet brings in a file only in a followed form; every other form is
     "@font-face { font-family: X; src: url('./x.woff2') format('woff2'); }",
     '.a { mask-image: url("data:image/svg+xml,%3Csvg/%3E"); }',
     '.a { filter: url(#blur); }',
+    // Review 4, finding 7: text that spells a function, and image functions of gradients, bring in nothing.
+    '.a::after { content: "url(example.svg)"; }',
+    ".a { --label: 'image-set(\"x.png\" 1x)'; }",
+    '.a { background-image: image-set(linear-gradient(var(--bg), var(--s1)) 1x); }',
+    '.a { background-image: cross-fade(linear-gradient(var(--bg), var(--s1)), radial-gradient(var(--s2), var(--s3)) 50%); }',
+    '.a { background: url( data:image/png;base64,AAAA ); }',
   ];
   for (const css of ok) assert.deepEqual(grammarProblems('a.css', css), [], css);
   const bad: [string, RegExp][] = [
@@ -724,6 +730,11 @@ test('a stylesheet brings in a file only in a followed form; every other form is
     ['.a { --icon: url(./x.svg); }', /url\(…\) brings in a file/],
     ['.a { @media (min-width: 1px) { cursor: url(./c.png), auto; } }', /url\(…\) brings in a file/],
     ['@font-face { font-family: X; font-display: url(./x.woff2); }', /url\(…\) brings in a file/],
+    ['.a { background-image: cross-fade(url(./x.png), linear-gradient(var(--bg), var(--s1)) 50%); }', /url\(…\) brings in a file/],
+    ['.a { background-image: cross-fade("./x.png", linear-gradient(var(--bg), var(--s1))); }', /cross-fade\(…\) brings in a file/],
+    ['.a { background-image: image("./x.png"); }', /image\(…\) brings in a file/],
+    ['.a { background-image: image-set(linear-gradient(var(--bg), var(--s1)) 1x, "./x.png" 2x); }', /image-set\(…\) brings in a file/],
+    ['.a { background: URL(./x.svg); }', /url\(…\) brings in a file/],
   ];
   for (const [css, why] of bad) {
     assert.match(grammarProblems('a.css', css).join('\n'), why, css);
