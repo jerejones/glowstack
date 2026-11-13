@@ -85,6 +85,13 @@ type rigOptions struct {
 	// each frame it wants (rig.frame) at the time it chooses, on clock.
 	manual bool
 	clock  clock.Source
+	// keepAlive, with manual, runs the sockets' keep-alive on the clock the
+	// test advances. Without it a manual rig's sockets have none: a test
+	// that moves its clock on in steps would otherwise expire a ping
+	// whose pong is still on the network, and end a socket that is
+	// fine. Only a test about the keep-alive itself sets it, and then
+	// synchronizes each pong with the steps it takes. (None does yet.)
+	keepAlive bool
 }
 
 func newRig(t *testing.T, o rigOptions) *rig {
@@ -176,6 +183,9 @@ func newRig(t *testing.T, o rigOptions) *rig {
 		t.Fatal(err)
 	}
 	r.url = "http://" + addr.String()
+	if o.manual && !o.keepAlive {
+		r.uiOf().hooks.noKeepAlive.Store(true) // before any socket is opened
+	}
 	if o.wled {
 		// Each device logs that it listens: read the log at each record.
 		for len(r.wled) < len(a.Config.Zones) {

@@ -94,7 +94,7 @@ func (f *tryFeeds) assign() {
 	var told []*session
 	var want []*session
 	for s := range f.wants {
-		if s.try.Load().has() {
+		if s.try.Load().has() || s.draftOf().load() != nil {
 			want = append(want, s)
 		}
 	}
@@ -235,10 +235,13 @@ func (d *tryDraw) run(ctx context.Context) {
 	}
 }
 
-// frame draws the try-on now: nil when it has none any more.
+// frame draws the screen's own frame now: its rehearsal while it has a
+// draft show open (slice E9a), else its try-on; nil when it has neither
+// any more.
 func (d *tryDraw) frame() *frames.Frame {
 	t := d.s.try.Load()
-	if t == nil {
+	show := d.s.draftOf()
+	if t == nil && show == nil {
 		return nil
 	}
 	v := d.u.app.Current()
@@ -250,22 +253,34 @@ func (d *tryDraw) frame() *frames.Frame {
 		d.comp = render.NewCompositor(len(v.Layout.Pixels))
 		d.buf = render.NewBuffer(len(v.Layout.Pixels))
 	}
-	now := t.clock.Now()
+	var now time.Time
+	if show != nil {
+		// The rehearsal: the draft by itself, on its own clock. Nothing on
+		// the house is drawn, and the house's looks keep their own time.
+		now = show.clock.Now()
+		d.active = d.u.rehearsalActive(show, d.active[:0])
+	} else {
+		now = t.clock.Now()
+		var ok bool
+		d.active, ok = tryActive(d.u, d.s, t, now, d.active[:0])
+		if !ok {
+			return nil
+		}
+	}
 	f := clock.Frame{Seq: d.seq, Time: now, T: clock.Seconds(now)}
 	if d.seq > 0 {
 		f.Dt = max(now.Sub(d.prev).Seconds(), 0)
 	}
 	d.seq++
 	d.prev = now
-	var ok bool
-	d.active, ok = tryActive(d.u, d.s, t, now, d.active[:0])
-	if !ok {
-		return nil
-	}
 	d.layers = d.eng.Resolve(d.active, d.layers[:0])
 	d.comp.Render(f, d.layers, d.buf)
-	return frames.Capture(f, app.View{Config: v.Config, Layout: v.Layout, Mappings: v.Mappings, Palettes: v.Palettes, Engine: d.eng, Gen: v.Gen},
+	fr := frames.Capture(f, app.View{Config: v.Config, Layout: v.Layout, Mappings: v.Mappings, Palettes: v.Palettes, Engine: d.eng, Gen: v.Gen},
 		d.buf, d.comp, true)
+	if show != nil {
+		fr.Paused = show.clock.Paused()
+	}
+	return fr
 }
 
 // tryActive is what a try-on's frame draws at now, top first: its new

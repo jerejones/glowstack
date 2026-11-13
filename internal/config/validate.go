@@ -733,49 +733,83 @@ func (v *validator) shows(c *Config) {
 	targets := targetIDs(c)
 	unique(v, "show", ss, func(s *Show) (string, Pos) { return s.ID, s.Pos })
 	for i := range ss {
-		s := &ss[i]
-		if len(s.Cues) == 0 {
-			v.errorf(s.Pos, "show %q has no cues", s.ID)
+		v.show(&ss[i], targets)
+	}
+}
+
+// show checks one show against the areas (targets).
+func (v *validator) show(s *Show, targets map[string]bool) {
+	if len(s.Cues) == 0 {
+		v.errorf(s.Pos, "show %q has no cues", s.ID)
+	}
+	if s.Length != "" {
+		if d, err := units.ParseDuration(s.Length); err != nil || d < 0 {
+			v.errorf(s.Pos, "show %q: length: want a duration like \"3 min\"", s.ID)
 		}
-		v.describe(s.Pos, "show "+s.ID, s.Describe)
-		if s.Length != "" {
-			if d, err := units.ParseDuration(s.Length); err != nil || d < 0 {
-				v.errorf(s.Pos, "show %q: length: want a duration like \"3 min\"", s.ID)
-			}
+	}
+	v.describe(s.Pos, "show "+s.ID, s.Describe)
+	if s.Speed != nil && (*s.Speed < 0 || *s.Speed > 100) {
+		v.errorf(s.Pos, "show %q: speed %v is outside 0–100", s.ID, *s.Speed)
+	}
+	acts := map[string]bool{}
+	for j := range s.Acts {
+		a := &s.Acts[j]
+		if strings.TrimSpace(a.Name) == "" {
+			v.errorf(a.Pos, "show %q: an act needs a name", s.ID)
+		} else if acts[a.Name] {
+			v.errorf(a.Pos, "show %q: there are two acts named %q", s.ID, a.Name)
 		}
-		for j := range s.Cues {
-			c := &s.Cues[j]
-			v.required(c.Pos, "effect", c.Effect)
-			if c.Target != "" && !targets[c.Target] {
-				v.errorf(c.Pos, "show %q: unknown area %q", s.ID, c.Target)
+		acts[a.Name] = true
+		for _, f := range []struct{ name, val string }{{"at", a.At}, {"for", a.For}} {
+			if f.val == "" {
+				continue
 			}
-			for _, f := range []struct{ name, val string }{{"at", c.At}, {"for", c.For}, {"fade_in", c.FadeIn}, {"fade_out", c.FadeOut}} {
-				if f.val == "" {
-					continue
-				}
-				if d, err := units.ParseDuration(f.val); err != nil || d < 0 {
-					v.errorf(c.Pos, "show %q: %s: want a duration like \"12 s\"", s.ID, f.name)
-				}
-			}
-			if c.Mapping != nil {
-				switch m := c.Mapping.(type) {
-				case string:
-				case map[string]any:
-					if _, err := ParseInlineMapping(m); err != nil {
-						v.errorf(c.Pos, "show %q: %v", s.ID, err)
-					}
-				default:
-					v.errorf(c.Pos, "show %q: mapping: want a mapping id or an inline mapping", s.ID)
-				}
-			}
-			if c.Blend != "" {
-				v.oneOf(c.Pos, "blend", &c.Blend, "over", "replace", "add", "max", "multiply")
-			}
-			if c.Opacity != nil && (*c.Opacity < 0 || *c.Opacity > 1) {
-				v.errorf(c.Pos, "opacity %v is outside 0–1", *c.Opacity)
+			if d, err := units.ParseDuration(f.val); err != nil || d < 0 {
+				v.errorf(a.Pos, "show %q: act %q: %s: want a duration like \"12 s\"", s.ID, a.Name, f.name)
 			}
 		}
 	}
+	for j := range s.Cues {
+		c := &s.Cues[j]
+		v.required(c.Pos, "effect", c.Effect)
+		if c.Target != "" && !targets[c.Target] {
+			v.errorf(c.Pos, "show %q: unknown area %q", s.ID, c.Target)
+		}
+		for _, f := range []struct{ name, val string }{{"at", c.At}, {"for", c.For}, {"fade_in", c.FadeIn}, {"fade_out", c.FadeOut}} {
+			if f.val == "" {
+				continue
+			}
+			if d, err := units.ParseDuration(f.val); err != nil || d < 0 {
+				v.errorf(c.Pos, "show %q: %s: want a duration like \"12 s\"", s.ID, f.name)
+			}
+		}
+		if c.Mapping != nil {
+			switch m := c.Mapping.(type) {
+			case string:
+			case map[string]any:
+				if _, err := ParseInlineMapping(m); err != nil {
+					v.errorf(c.Pos, "show %q: %v", s.ID, err)
+				}
+			default:
+				v.errorf(c.Pos, "show %q: mapping: want a mapping id or an inline mapping", s.ID)
+			}
+		}
+		if c.Blend != "" {
+			v.oneOf(c.Pos, "blend", &c.Blend, "over", "replace", "add", "max", "multiply")
+		}
+		if c.Opacity != nil && (*c.Opacity < 0 || *c.Opacity > 1) {
+			v.errorf(c.Pos, "opacity %v is outside 0–1", *c.Opacity)
+		}
+	}
+}
+
+// CheckShow checks a show made or changed in the app (shows.saved.yaml)
+// as Load checks one in presets.yaml: its times, acts, blends and areas.
+// Whether its cues' patterns exist is the effects registry's to say.
+func (c *Config) CheckShow(s *Show) error {
+	v := &validator{}
+	v.show(s, targetIDs(c))
+	return v.errs.Err()
 }
 
 // Preset returns the preset with the given id; a saved preset shadows a

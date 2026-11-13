@@ -126,6 +126,7 @@ func Mount(opts Options) httpserver.Mount {
 		u.power.measures = &u.measured
 		u.health = newHealthModel(a)
 		a.WatchPlaces(u.watchPlaces)
+		a.WatchShows(u.watchShows)
 		// Before the hub, which builds the library and schedule topics at
 		// once.
 		u.loadLibrary()

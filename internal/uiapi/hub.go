@@ -166,7 +166,7 @@ func entryTopic(what journal.What) string {
 		return topicCalibration
 	case journal.Timed:
 		return topicSchedule
-	case journal.SaveLook, journal.DeleteLook, journal.PinLook, journal.UnpinLook:
+	case journal.SaveLook, journal.DeleteLook, journal.PinLook, journal.UnpinLook, journal.SaveShow, journal.DeleteShow:
 		return topicLooks
 	case journal.MarkOff:
 		return topicHealth

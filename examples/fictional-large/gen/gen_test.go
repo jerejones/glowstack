@@ -280,7 +280,14 @@ func TestWorstCase(t *testing.T) {
 		acts[c.Name[:len("act-00")]] = true
 	}
 	if len(acts) != 30 {
-		t.Errorf("almanac has %d acts, want 30", len(acts))
+		t.Errorf("almanac's cues are named for %d acts, want 30", len(acts))
+	}
+	// And the acts are real (E9a): spans that follow each other.
+	if a := shows["almanac"].Acts; len(a) != 30 || a[29].At != "348 s" {
+		t.Errorf("almanac has %d acts, want 30 back to back", len(a))
+	}
+	if a := shows["night-market"].Acts; len(a) != 3 {
+		t.Errorf("night-market has %d acts, want 3", len(a))
 	}
 
 	// Travels: a flow and every other kind.

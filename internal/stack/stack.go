@@ -117,6 +117,26 @@ type Layer struct {
 	// is saved beside the layer in state.json (as timed), not in its own
 	// JSON.
 	Timed *Timed `json:"-"`
+	// Show is, for a layer that plays a show (its pattern, or its look's),
+	// the show as the layer was given it: the show and every show it
+	// contains (slice E9b). The layer owns it as it owns its Base: saving,
+	// changing or deleting the show in the app, or a reload, never changes
+	// what a layer that is on plays; only a layer given the show anew (put
+	// on, or given another look or pattern) is given the show as it is now
+	// (Pin). Saved beside the layer in state.json (as show). Treat it as
+	// immutable.
+	Show *ShowCopy `json:"-"`
+}
+
+// ShowCopy is a show as a layer was given it (Layer.Show).
+type ShowCopy struct {
+	// Effect is the show's id, and Version its version
+	// (effects.ShowVersion): the layer plays the registered show of that
+	// id while it has this version, and a show built from Shows otherwise.
+	Effect  string `json:"effect"`
+	Version string `json:"version"`
+	// Shows are the show and every show it contains.
+	Shows []config.Show `json:"shows"`
 }
 
 // Timed is a timed look's mark on the layer it put on (Layer.Timed).
@@ -267,6 +287,12 @@ type Stack struct {
 	// library as it is now. It runs before Validate. A layer that names no
 	// look has none.
 	Fill func(*Layer) error
+
+	// Pin, if set, gives a layer that plays a show its own copy of it
+	// (Layer.Show), after Fill, on every check. fresh says the layer was
+	// just given its look; a layer that keeps its look and its pattern
+	// keeps its copy.
+	Pin func(l *Layer, fresh bool) error
 
 	// Watch, if set, is told of every change someone made (each Event),
 	// with the stack's lock held, at the one point every change passes
@@ -702,6 +728,7 @@ func (s *Stack) check(l *Layer, now time.Time) error {
 	if (l.Effect == "") == (l.Preset == "") {
 		return errors.New("layer needs exactly one of effect or preset")
 	}
+	fresh := false
 	switch {
 	case l.Preset == "":
 		l.Base = nil
@@ -710,6 +737,12 @@ func (s *Stack) check(l *Layer, now time.Time) error {
 			if err := s.Fill(l); err != nil {
 				return err
 			}
+		}
+		fresh = true
+	}
+	if s.Pin != nil {
+		if err := s.Pin(l, fresh); err != nil {
+			return err
 		}
 	}
 	if l.Lifetime.For < 0 {
@@ -822,10 +855,11 @@ type savedLayer struct {
 	Phase     clock.Anchors `json:"phase,omitempty"`
 	Base      *Base         `json:"base,omitempty"`
 	Timed     *Timed        `json:"timed,omitempty"`
+	Show      *ShowCopy     `json:"show,omitempty"`
 }
 
 func toSaved(l Layer) savedLayer {
-	out := savedLayer{Layer: l, Phase: l.Phase, Base: l.Base, Timed: l.Timed}
+	out := savedLayer{Layer: l, Phase: l.Phase, Base: l.Base, Timed: l.Timed, Show: l.Show}
 	if !l.ChangedBy.IsZero() {
 		by := l.ChangedBy
 		out.ChangedBy = &by
@@ -840,7 +874,7 @@ func toSaved(l Layer) savedLayer {
 func (sl savedLayer) layer() Layer {
 	l := sl.Layer
 	l.ChangedBy, l.ChangedAt = journal.By{}, time.Time{}
-	l.Phase, l.Base, l.Timed = sl.Phase, sl.Base, sl.Timed
+	l.Phase, l.Base, l.Timed, l.Show = sl.Phase, sl.Base, sl.Timed, sl.Show
 	if sl.ChangedBy != nil {
 		l.ChangedBy = *sl.ChangedBy
 	}
@@ -1062,7 +1096,16 @@ func sameLayer(a, b Layer) bool {
 		a.Effect == b.Effect && a.Preset == b.Preset && a.Seed == b.Seed &&
 		a.Lifetime.For == b.Lifetime.For && a.Lifetime.Until.Equal(b.Lifetime.Until) &&
 		a.Created.Equal(b.Created) && a.Updated.Equal(b.Updated) && reflect.DeepEqual(a.Params, b.Params) &&
-		reflect.DeepEqual(a.Base, b.Base) && reflect.DeepEqual(a.Timed, b.Timed)
+		reflect.DeepEqual(a.Base, b.Base) && reflect.DeepEqual(a.Timed, b.Timed) && a.Show.same(b.Show)
+}
+
+// same reports whether two copies are of the same show at the same
+// version (or both none).
+func (c *ShowCopy) same(o *ShowCopy) bool {
+	if c == nil || o == nil {
+		return c == o
+	}
+	return c.Effect == o.Effect && c.Version == o.Version
 }
 
 // Save writes state.json to st.

@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/jerejones/glowstack/internal/app"
@@ -103,6 +104,22 @@ func init() {
 		"place.group":         {args: func() any { return &PlaceGroupSet{} }, run: placeGroup, data: true},
 		"place.ungroup":       {args: func() any { return &PlaceUngroup{} }, run: placeUngroup, data: true},
 		"controller.mark_off": {args: func() any { return &ControllerMarkOff{} }, run: controllerMarkOff, data: true},
+		"show.open":           {args: func() any { return &ShowOpen{} }, run: showOpen, screen: true},
+		"show.close":          {args: func() any { return &ShowClose{} }, run: showClose, screen: true},
+		"show.set":            {args: func() any { return &ShowSet{} }, run: showSet, screen: true},
+		"show.cue.add":        {args: func() any { return &ShowCueAdd{} }, run: showCueAdd, screen: true},
+		"show.cue.change":     {args: func() any { return &ShowCueChange{} }, run: showCueChange, screen: true},
+		"show.cue.move":       {args: func() any { return &ShowCueMove{} }, run: showCueMove, screen: true},
+		"show.cue.remove":     {args: func() any { return &ShowPart{} }, run: showPartRemove, screen: true},
+		"show.act.add":        {args: func() any { return &ShowActAdd{} }, run: showActAdd, screen: true},
+		"show.act.change":     {args: func() any { return &ShowActChange{} }, run: showActChange, screen: true},
+		"show.act.remove":     {args: func() any { return &ShowPart{} }, run: showPartRemove, screen: true},
+		"show.undo":           {args: func() any { return &ShowExpect{} }, run: showUndo, screen: true},
+		"show.save":           {args: func() any { return &ShowSave{} }, run: showSave, screen: true, library: true},
+		"show.restore":        {args: func() any { return &ShowID{} }, run: showRestore, library: true},
+		"show.delete":         {args: func() any { return &ShowID{} }, run: showDelete, library: true},
+		"show.put_on":         {args: func() any { return &ShowPutOn{} }, run: showPutOn},
+		"rehearse":            {args: func() any { return &Rehearse{} }, run: rehearse, screen: true},
 	}
 	for name, cmd := range calCommands() {
 		commandTable[name] = cmd
@@ -159,6 +176,11 @@ type run struct {
 	// told, if set, is a library change's telling of the listeners, which
 	// is run after the command is recorded, as the house's is.
 	told func()
+	// register, for a library command, registers its undo items and
+	// their marks: once, at its write's marking point (app.ShowChange's
+	// Commit) for a show command, or just after its write otherwise. Its
+	// undo items are in x.undo and x.after before the write is asked for.
+	register func()
 	// calChanged is a calibration command's own report that it changed
 	// the session (calibrate.State.Changed).
 	calChanged bool
@@ -384,6 +406,18 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	if cmd.data && !library {
 		defer u.app.LockData()()
 	}
+	// A schedule command, and the undo of one, holds the data gate from
+	// reading the published schedule, through its file work and its
+	// publication, to the registration of its undo item's mark, and lets
+	// it go before anyone is told (decision 25; schedState for the order
+	// of the locks). A reload needs the gate too, so it comes wholly
+	// before or wholly after.
+	releaseData := func() {}
+	if sched {
+		unlock, once := u.app.LockData(), sync.Once{}
+		releaseData = func() { once.Do(unlock) }
+		defer releaseData()
+	}
 	var out CommandReply
 	var said *ErrorDetail
 	var steps []*undoStep
@@ -418,47 +452,55 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	var err error
 	notify := func() {}
 	if library {
-		// A schedule command holds the schedule's lock from reading the
-		// document, through its write, to the registration of its undo
-		// item's mark: a reload, which takes that lock to read the file
-		// and mark what it changed, comes wholly before (and the command
-		// compares with what it read) or after (and finds the item to
-		// mark). It is let go once the mark is registered, before anyone
-		// is told: a listener of the history takes it. See schedState for
-		// the order of the locks.
+		// Its write is its commit (under the library's lock, at the
+		// deadline); nothing it records can fail after it. A show
+		// command registers its undo items at its write's marking point,
+		// with the shows' locks still held (x.register, passed as
+		// app.ShowChange.Commit), so no other change can fall between
+		// its write and its marks (WP19 review 1, R3).
+		registered, lost := false, false
+		x.register = func() {
+			if registered {
+				return
+			}
+			registered = true
+			prepare()
+			lost = u.marks.commit(x.s, life, marksOff, marksOn) != nil
+		}
 		func() {
-			if sched {
-				u.sched.mu.Lock()
-				defer u.sched.mu.Unlock()
-			}
-			// Its write is its commit (under the library's lock, at the
-			// deadline); nothing it records can fail after it.
-			func() {
-				defer func() {
-					if p := recover(); p != nil {
-						u.log.Error("a library command failed; nothing changed", "command", name, "panic", p)
-						err = errFailed
-					}
-				}()
-				out, said = run(x, args)
+			defer func() {
+				if p := recover(); p != nil {
+					u.log.Error("a library command failed; nothing changed", "command", name, "panic", p)
+					err = errFailed
+				}
 			}()
-			if hook := u.hooks.schedWritten.Load(); sched && hook != nil && said == nil && err == nil {
-				(*hook)()
-			}
-			if said == nil && err == nil {
-				prepare()
-				// The write is made: a session evicted since it began keeps
-				// no step of it (its undo starts again when it comes back),
-				// and the command is still done.
-				if u.marks.commit(x.s, life, marksOff, marksOn) != nil {
-					steps = nil
-					out.Undo, out.UndoStep = nil, nil
-				}
-				if x.told != nil {
-					notify = x.told
-				}
-			}
+			out, said = run(x, args)
 		}()
+		if hook := u.hooks.schedWritten.Load(); sched && hook != nil && said == nil && err == nil {
+			(*hook)()
+		}
+		if said == nil && err == nil {
+			if !registered {
+				x.register() // a looks command: just after its write
+			}
+			out.Undo, out.UndoStep = u.stepsText(steps)
+			if out.IDs == nil {
+				out.IDs = []string{}
+			}
+			// The write is made: a session evicted since it began keeps
+			// no step of it (its undo starts again when it comes back),
+			// and the command is still done.
+			if lost {
+				steps = nil
+				out.Undo, out.UndoStep = nil, nil
+			}
+			if x.told != nil {
+				notify = x.told
+			}
+		}
+		// A schedule command's write, publication and mark are made: the
+		// data gate is let go before anyone is told (decision 25).
+		releaseData()
 	} else {
 		committed := false
 		guard := func() error {
@@ -696,6 +738,22 @@ type hooks struct {
 	// commandsContended is told each time a command finds the command
 	// lock held and waits for it.
 	commandsContended atomic.Pointer[func()]
+	// afterShowWrite and beforeShowUndoWrite are called the moment after
+	// a show command's write returns, and the moment before an undo of a
+	// show change asks for its write: a test makes a reload there, as
+	// another source would (WP19 review 1, R3).
+	afterShowWrite, beforeShowUndoWrite atomic.Pointer[func()]
+	// beforeShowWrite is called as a show command asks for its write,
+	// before any lock: a test changes the show there (WP19 review 2, M2).
+	beforeShowWrite atomic.Pointer[func()]
+	// noKeepAlive, when set, leaves a socket opened after it with no
+	// keep-alive: a test on a manual clock it moves in steps, which would
+	// expire pings whose pongs are still on the network (rigOptions).
+	noKeepAlive atomic.Bool
+	// pinging is told when the keep-alive has armed a ping's deadline and
+	// is about to send it; pinged, when the ping has its answer or none.
+	pinging atomic.Pointer[func()]
+	pinged  atomic.Pointer[func(err error)]
 	// failAfterCommit is called at each stage after the commit, and may
 	// panic there.
 	failAfterCommit atomic.Pointer[func(stage string)]

@@ -61,6 +61,11 @@ func (u *ui) mine(s *session) Mine {
 		m.Undo, m.UndoStep = v.text, v.step
 		m.Conflict = u.conflict(v, house)
 	}
+	if d := s.draftOf(); d != nil {
+		if st := d.load(); st != nil {
+			m.Show = u.draftTopic(s, d, st)
+		}
+	}
 	if t := s.try.Load(); t.has() {
 		m.TryOn = u.tryOnTopic(s, t, house, func(st *tryState) string { return tryVersion(st, houseV, dimmersV, gen) })
 	}
