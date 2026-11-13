@@ -61,12 +61,17 @@ describe('the controls kit', () => {
     // read can stop the page's timers (paused) while a gesture is sent, or advance them (runFor).
     await ctx.clock.install();
     const link = await socketSwitch(ctx);
-    // what is scrolling: each target from its scroll until the browser says that scroll ended (a fling's too)
+    // what is scrolling: each target from its scroll until the browser says that scroll ended (a fling's too).
+    // A target taken out of the document before its scrollend never hears it (the event goes to a detached
+    // node, which no listener here hears), so one no longer in the document is not counted (review 10).
     await ctx.addInitScript(() => {
       const moving = new Set();
       addEventListener('scroll', (e) => moving.add(e.target), true);
       addEventListener('scrollend', (e) => moving.delete(e.target), true);
-      window.__scrolling = () => moving.size;
+      window.__scrolling = () => {
+        for (const t of moving) if (t !== document && !t.isConnected) moving.delete(t);
+        return moving.size;
+      };
     });
     const page = await ctx.newPage();
     const seen = watch(page);
