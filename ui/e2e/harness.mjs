@@ -22,6 +22,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { launch, webkit } from './launch.mjs';
+import { leases } from './leases.mjs';
 
 export { webkit };
 
@@ -99,28 +100,10 @@ function ephemeralLow() {
   }
 }
 
-/** Where a test process claims a block of fake ports, one file per block holding its pid, so two never pick the same one. */
-const CLAIMS = join(tmpdir(), 'glowstack-e2e-ports');
-
-/** claim takes block b for this process, or says it is another live process's. */
-function claim(b) {
-  mkdirSync(CLAIMS, { recursive: true });
-  const f = join(CLAIMS, String(b));
-  try {
-    writeFileSync(f, String(process.pid), { flag: 'wx' });
-    return true;
-  } catch {
-    const pid = Number(readFileSync(f, 'utf8'));
-    try {
-      if (pid) process.kill(pid, 0);
-      return false; // its process is alive
-    } catch {
-      rmSync(f, { force: true }); // left by a process that is gone
-      return claim(b);
-    }
-  }
-}
-const unclaim = (b) => rmSync(join(CLAIMS, String(b)), { force: true });
+/** This process's leases on blocks of fake ports (leases.mjs), so two test processes never pick the same block. */
+const blockLeases = leases();
+const claim = (b) => blockLeases.claim(b);
+const unclaim = (b) => blockLeases.release(b);
 
 /**
  * freeBlock claims n consecutive loopback ports free for TCP and UDP, as
@@ -196,6 +179,7 @@ export async function startGlowstack(site = SITE, opts = {}) {
   let base = null;
   let fakeLog = '';
   let fakeFlags = [];
+  let onExit = null;
   if (fakes) {
     base = await freeBlock(64);
     const flagsFile = join(site, 'fake', 'fakewled.flags');
@@ -204,7 +188,9 @@ export async function startGlowstack(site = SITE, opts = {}) {
     fake = spawn(fakeBinary(), ['--from-config', join(site, 'config'), '--base-port', String(base), '--stats', '0', ...flags], { stdio: ['ignore', 'ignore', 'pipe'] });
     fake.stderr.on('data', (chunk) => (fakeLog += chunk));
     const b = base;
-    process.once('exit', () => { fake.kill('SIGKILL'); release(b, 64); });
+    // At exit (a test that never stopped it): stop removes this once it has cleaned up.
+    onExit = () => { fake.kill('SIGKILL'); release(b, 64); };
+    process.once('exit', onExit);
     out = ['--loopback', String(base)];
   }
   const child = spawn(bin ?? binary(tmp), [
@@ -238,6 +224,7 @@ export async function startGlowstack(site = SITE, opts = {}) {
       await done;
     }
     if (base !== null) release(base, 64);
+    if (onExit) process.off('exit', onExit);
     process.off('exit', orphan);
     rmSync(tmp, { recursive: true, force: true });
   };

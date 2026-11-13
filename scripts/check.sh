@@ -93,7 +93,7 @@ run 'front end: dependency limit' node ui/tools/deps.ts
 run 'front end: type check' npm --prefix ui run --silent typecheck
 run 'front end: style rules' node ui/tools/style.ts
 run 'front end: unit tests' npm --prefix ui run --silent test
-run "the sweep's own tests, and the end-to-end step's" node --test ui/e2e/sweep/*.test.mjs ui/e2e/select/*.test.mjs
+run "the sweep's own tests, and the end-to-end step's" node --test ui/e2e/sweep/*.test.mjs ui/e2e/select/*.test.mjs ui/e2e/unit/*.test.mjs
 run 'front end: build' npm --prefix ui run --silent build -- --logLevel warn
 run 'front end: first-load budget' node ui/tools/first-load.ts
 run 'go vet' go vet ./...
