@@ -401,6 +401,12 @@ describe('the controls kit', () => {
       await page.waitForFunction(() => document.querySelector('dialog[open] [data-gate]')?.hasAttribute('data-stale'));
       const lost = await title();
       if (lost.title !== lost.step) problems.push(`at ${width} px: the sheet's title while the link is lost: ${lost.title}, not --step-t1 (${lost.step})`);
+      // The sheet says so itself, above its backdrop (the deleted shells case); /kit has no bar of its own.
+      const sheetBar = page.locator('dialog[open] [role="status"][data-shell]');
+      const said = (await sheetBar.count()) === 1 ? await sheetBar.innerText() : `${await sheetBar.count()} bars`;
+      if (!(await sheetBar.isVisible()) || !/^Reconnecting to Glowstack…\s+(This is how the house looked at \d{1,2}:\d\d [ap]m\.\s+)?Nothing can be changed from this phone until it is back\.$/.test(said)) problems.push(`at ${width} px: the sheet's bar while the link is lost: ${JSON.stringify(said)}${(await sheetBar.isVisible()) ? '' : ', not shown'}`);
+      const outside = await page.evaluate(() => [...document.querySelectorAll('[role="status"][data-shell]')].filter((e) => !e.closest('dialog') && e.textContent).length);
+      if (outside) problems.push(`at ${width} px: /kit draws ${outside} reconnecting bar(s) outside the sheet`);
       link.up();
       await page.evaluate(() => dispatchEvent(new Event('online'))); // try now rather than at the end of the wait
       await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true' && !document.querySelector('dialog[open] [data-gate][data-stale]'));
@@ -641,6 +647,10 @@ describe('the controls kit', () => {
       const colors = page.getByRole('radiogroup', { name: 'Color' }).first();
       const tops = await colors.locator('xpath=..').locator('button').evaluateAll((bs) => new Set(bs.map((b) => Math.round(b.getBoundingClientRect().top))).size);
       if (tops !== 1) problems.push(`the swatches on ${tops} lines at 390 px`);
+      // The W is drawn on a swatch whose color uses the white LED, and on no other (Swatches, Settings.tsx).
+      const ws = await colors.getByRole('radio').evaluateAll((rs) => rs.map((r) => [r.getAttribute('aria-label'), /\bW\b/.test(r.textContent)]));
+      if (!ws.some(([n]) => / with the white LED$/.test(n))) problems.push(`no swatch with the white LED to read: ${JSON.stringify(ws)}`);
+      for (const [n, w] of ws) if (w !== / with the white LED$/.test(n)) problems.push(`the swatch "${n}" ${w ? 'draws' : 'does not draw'} the W`);
       // Three buttons on one line at 390 px take their widths from their words, none with its words
       // nearer than 12 px to its edge (the deleted case, by the same names), each with at least 12 px
       // inside its ends (Button.module.css's promise, as computed).
@@ -677,6 +687,13 @@ describe('the controls kit', () => {
       if (!/^4\.5 meters/.test(await slider.getAttribute('aria-valuetext'))) problems.push(`Enter did not apply: ${await slider.getAttribute('aria-valuetext')}`);
       if (!(await focused())?.startsWith('Type it in meters')) problems.push(`focus after Enter: ${await focused()}`);
       await trigger.click();
+      // Out of range, Apply is off and says why, by the same line as its field (the deleted M2 case).
+      await field.fill('99');
+      const apply = field.locator('xpath=ancestor::form').getByRole('button', { name: 'Apply' });
+      await page.waitForFunction((e) => e.disabled || e.getAttribute('aria-disabled') === 'true', await apply.elementHandle());
+      const line = await field.getAttribute('aria-describedby');
+      if (!line || (await apply.getAttribute('aria-describedby')) !== line) problems.push(`out of range, Apply is described by ${await apply.getAttribute('aria-describedby')}, its field by ${line}: not the same line`);
+      else if (!/Between 50 cm and 20 m/.test(await page.locator(`[id="${line}"]`).innerText())) problems.push(`out of range, the line says ${JSON.stringify(await page.locator(`[id="${line}"]`).innerText())}`);
       await field.fill('9');
       await page.keyboard.press('Escape');
       await field.waitFor({ state: 'detached' });
