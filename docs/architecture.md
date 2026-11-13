@@ -880,8 +880,13 @@ Numbered by slice, so slices built side by side never collide.
   13. A control with no name, a button or a link, is reported. Rows:
       `unnamed`, `unnamedLink`.
   14. A Tab stop with no visible ring is reported in every setting at
-      every width, and only at 130% when only 130% loses it. Rows:
-      `ring`, `ring130`.
+      every width, and only at 130% when only 130% loses it. A ring is
+      visible only when its color has alpha and reaches 3 to 1 against
+      what is behind it, so a transparent ring, or one the color of the
+      page, is none; a ring drawn as a box shadow is one; the browser's
+      own ring (outline-style auto) is one while its color has alpha.
+      Rows: `ring`, `ringClear`, `ringUnseen`, `ringAutoClear`,
+      `ringShadow`, `ring130`.
   15. Under reduced motion, a running animation of anything outside
       `[data-light]`, a canvas included, is reported, at every screen
       measured under reduced motion. Rows: `moving`, `movingCanvas`,

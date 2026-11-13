@@ -46,7 +46,7 @@ const skip = pw ? false : 'PLAYWRIGHT is not set';
 const ALONE = new Set([
   'sideways', 'overlappedLow', 'overlappedFine', 'stickyTop', 'cleanBottomBar', 'layeredOver', 'delayed', 'empty',
   'untitled', 'misheaded', 'deadLink', 'ungated', 'noWayOn', 'wayOn', 'wayOnHidden', 'wayOnWords',
-  'ring', 'targetBelow', 'cleanGallery',
+  'ring', 'ringClear', 'ringUnseen', 'ringAutoClear', 'ringShadow', 'targetBelow', 'cleanGallery',
   'reflowed', 'reflowedOnMeasure', // their MutationObserver watches the whole document
   'runtime', // shares an id with delayed
   'clamp', // the lines it hides keep their text boxes below it, over the next box

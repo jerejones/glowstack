@@ -324,7 +324,7 @@ export async function measureLoad(browser, base, route, w, { settings = SETTINGS
     const stops = [];
     for (let i = 0; i < T.tabStops; i++) {
       await page.keyboard.press('Tab');
-      const f = await page.evaluate(focusState);
+      const f = await page.evaluate(focusState, T);
       if (!f) break;
       if (stops.length && f.el === stops[0].el && f.text === stops[0].text) break; // wrapped around
       stops.push(f);

@@ -88,7 +88,7 @@ test('the phone widths need the phone target, and the sweep covers measure.js\'s
 
 test('the in-page checks take every number from THRESHOLDS', () => {
   const src = readFileSync(new URL('./inspect.mjs', import.meta.url), 'utf8');
-  const body = src.slice(src.indexOf('export function inspect'), src.indexOf('export function focusState'));
+  const body = src.slice(src.indexOf('export function inspect'), src.indexOf('export async function focusState'));
   // The numbers a check may write itself: 0, 1, 2 (counting, halves of a
   // box, a regular expression's groups), a radix, rounding, the WCAG luminance formula's constants and
   // the color channels.

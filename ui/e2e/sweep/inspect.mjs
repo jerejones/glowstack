@@ -87,6 +87,8 @@ export const THRESHOLDS = Object.freeze({
   shadowReach: 64, //        px a box shadow is taken to reach beyond its box, when deciding what paints under words
   exactSlack: 1, //          channel steps a backdrop's pixels may differ from its styles by (rounding), when judging from styles
   checkRounds: 3, //         rounds of pictures before a text's pixels count as inconsistent and its screen incomplete
+  focusContrast: 3, //       to 1: a focus ring against what is behind it (the design's 3 to 1 for what is not text)
+  focusMinWidth: 1, //       px; a thinner outline is no ring
   // where across a text's box to look for something painted behind it
   behindPoints: Object.freeze([Object.freeze([0.5, 0.5]), Object.freeze([0.1, 0.5]), Object.freeze([0.9, 0.5])]),
 });
@@ -717,16 +719,73 @@ export async function ready(T) {
   }
 }
 
-/** focusState runs in the page after each Tab: what has focus, and whether it shows (measure.js's rule). */
-export function focusState() {
+/**
+ * focusState runs in the page after each Tab: what has focus, and whether
+ * it shows. measure.js counts any outline style with a width, or any box
+ * shadow, as shown; that took a transparent ring for a ring (review 4,
+ * finding 5). Here an indicator shows only when it can be seen: an outline
+ * (not none or hidden) of at least T.focusMinWidth, or a box shadow with spread, blur
+ * or offset, whose color has alpha and, laid over what is behind it,
+ * reaches T.focusContrast against that. Behind a ring outside the element
+ * (a positive offset, or an outer shadow) is its parent's background, made
+ * opaque from the ancestors' fills over the page's; behind one inside it
+ * (a negative offset, an inset shadow) is the element's own. A picture
+ * behind (a canvas, an image, a gradient) is not read; its fill is. A
+ * transition of the ring, outline or shadow, is waited for, so the ring is
+ * read as it settles, never part way. An outline whose style is auto is
+ * the browser's own ring, which it paints by its own rule (two tones at a
+ * desk; on a phone, the platform's orange, under 3 to 1 on white): it shows
+ * when its color has alpha. The app draws no such ring; base.css's is solid.
+ */
+export async function focusState(T) {
   const e = document.activeElement;
   if (!e || e === document.body) return null;
+  await Promise.all(e.getAnimations().filter((a) => /^(?:outline|box-shadow|all)/.test(a.transitionProperty ?? '')).map((a) => a.finished.catch(() => {})));
   const cs = getComputedStyle(e);
-  const shown = (cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) > 0) || (cs.boxShadow && cs.boxShadow !== 'none');
+  const parse = (c) => {
+    const m = /rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)/.exec(c ?? '');
+    return m ? { r: +m[1], g: +m[2], b: +m[3], a: m[4] === undefined ? 1 : +m[4] } : null;
+  };
+  const over = (top, under) => ({ r: top.r * top.a + under.r * (1 - top.a), g: top.g * top.a + under.g * (1 - top.a), b: top.b * top.a + under.b * (1 - top.a), a: 1 });
+  const lum = (c) => {
+    const f = (v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+  };
+  const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+  const behind = (el) => {
+    const layers = [];
+    for (let x = el; x; x = x.parentElement) {
+      const c = parse(getComputedStyle(x).backgroundColor);
+      if (c && c.a > 0) layers.push(c);
+      if (c?.a === 1) break;
+    }
+    let out = parse(getComputedStyle(document.documentElement).backgroundColor);
+    if (!out || out.a < 1) out = over(out ?? { r: 0, g: 0, b: 0, a: 0 }, { r: 255, g: 255, b: 255, a: 1 }); // a page with no fill is drawn on white
+    for (const c of layers.reverse()) out = over(c, out);
+    return out;
+  };
+  const seen = (color, inside) => {
+    const c = parse(color);
+    if (!c || c.a === 0) return false;
+    const bg = behind(inside ? e : e.parentElement ?? e);
+    return ratio(over(c, bg), bg) >= T.focusContrast;
+  };
+  // outline-style auto is the browser's own ring, drawn as the browser draws it (two tones at a desk, the
+  // platform's color on a phone): shown when its color has alpha, not held to a contrast it does not paint by.
+  const auto = cs.outlineStyle === 'auto' && (parse(cs.outlineColor)?.a ?? 0) > 0;
+  const outline = auto || (!['none', 'hidden'].includes(cs.outlineStyle) && parseFloat(cs.outlineWidth) >= T.focusMinWidth && seen(cs.outlineColor, parseFloat(cs.outlineOffset) < 0));
+  // Each shadow of the list, as Chrome computes it: its color first, then its lengths, then inset.
+  const shadows = cs.boxShadow && cs.boxShadow !== 'none' ? cs.boxShadow.split(/,(?![^(]*\))/) : [];
+  const shadow = shadows.some((sh) => {
+    const color = /rgba?\([^)]*\)/.exec(sh)?.[0];
+    const lengths = (sh.replace(/rgba?\([^)]*\)/, '').match(/-?[\d.]+px/g) ?? []).map(parseFloat);
+    const [x = 0, y = 0, blur = 0, spread = 0] = lengths;
+    return (spread > 0 || blur > 0 || x !== 0 || y !== 0) && seen(color, /\binset\b/.test(sh));
+  });
   const cls = typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\s+/).slice(0, 2).join('.') : '';
   const text = (e.getAttribute('aria-label') || e.innerText || e.getAttribute('title') || '').replace(/\s+/g, ' ').trim().slice(0, 50);
   // box: the planted row it is in, on a board of rows (sweep-planted.test.mjs), else null
-  return { el: e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + cls, text, box: e.closest('[data-plant]')?.getAttribute('data-plant') ?? null, shown: !!shown };
+  return { el: e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + cls, text, box: e.closest('[data-plant]')?.getAttribute('data-plant') ?? null, shown: outline || shadow };
 }
 
 /**

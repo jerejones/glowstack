@@ -354,6 +354,11 @@ export const PLANTS = {
   wayOnWords: { needs: ['/way-on'], expect: { noWayOn: EVERYWHERE }, html: '<a class="c" href="/way-on">Elsewhere</a>' },
   unnamedLink: { expect: { unnamed: EVERYWHERE }, html: '<a class="c" href="#x"><svg width="20" height="20"><circle cx="10" cy="10" r="8" fill="currentColor"/></svg></a>' }, // r1
   ring: { expect: { noFocusRing: EVERYWHERE }, html: '<a class="c" href="#x" style="outline: none">No ring</a>' }, // r1
+  // Review 4, finding 5: a ring the sweep took for one, transparent, or the color of what is behind it.
+  ringClear: { expect: { noFocusRing: EVERYWHERE }, html: '<style>.rc:focus-visible { outline-color: transparent; }</style><a class="c rc" href="#x">A clear ring</a>' },
+  ringUnseen: { expect: { noFocusRing: EVERYWHERE }, html: '<style>.ru:focus-visible { outline-color: #101010; }</style><a class="c ru" href="#x">A ring the page\'s color</a>' },
+  ringAutoClear: { expect: { noFocusRing: EVERYWHERE }, html: '<style>.ra:focus-visible { outline: auto 2px transparent; }</style><a class="c ra" href="#x">The browser\'s ring, clear</a>' },
+  ringShadow: { expect: {}, html: '<style>.rs:focus-visible { outline: none; box-shadow: 0 0 0 3px #fc6; }</style><a class="c rs" href="#x">A ring drawn as a shadow</a>' },
   ring130: { expect: { noFocusRing: AT_130 }, html: '<style>html[style*="130%"] .r130:focus-visible { outline: none; }</style><a class="c r130" href="#x">A ring at 100% only</a>' }, // r1, S2
 
   // Motion, colors, fonts, errors.
