@@ -2149,11 +2149,11 @@ Numbered by slice, so slices built side by side never collide.
   one function, `finish`: release (after the end is sent), cancel, and a
   lapse (a pointer let go anywhere without the control ending it, its
   capture lost or a release outside; the window blurring; the control
-  turning inert, the link closed; unmount), the pointer and the blur heard
-  by `watchEnds` a turn after the control's own handlers. It clears the
+  turning inert, the link closed; unmount), heard by `watchEnds`: a
+  pointer let go a turn after the control's own handlers, a pointer the
+  system cancelled and the window blurring at once (P6.2). It clears the
   local value and, unless the gesture ended by being sent, tells the
-  sender `'cancel'`: `phone/settings/lookSender.ts` (what `useLookEdit`
-  sends, pure) then forgets its memory of what the gesture last sent and
+  sender `'cancel'`: `api/sender.ts`, the one sender (P6.2), then forgets its memory of what the gesture last sent and
   retires every step of it not yet sent: the one its pacer holds back and
   the one waiting behind the command in flight (`newest`'s `retire`; an
   end the person let go of, pushed back by later steps, waits again in
@@ -2792,14 +2792,18 @@ Numbered by slice, so slices built side by side never collide.
   house's gray outline).
 - **P4a.2. A dragged value** (`api/live.ts`, `app/useLive.ts`). The
   thumb's value is shown while it is down and until the store's version
-  holds the last change sent; at most one change is in flight, the
-  newest waiting (plan 3.2, "Order"), each pressed at its own moment. One
-  drag is one undo group; a key's step is its own. A refusal or no answer
-  drops the local value at once and says why under the control. A drag
-  cut short (the control stops being live mid-drag: the link lost) ends
-  at once: nothing more is sent, a value waiting behind one in flight is
-  dropped, the server's value shows, and other hands' tags are no longer
-  held back for it (`live.cancel`; WP4 review 1, M3). The
+  holds the last change sent. Since decision 27 the sending is the one
+  sender's (P6.2): steps paced, at most one change in flight with the
+  newest waiting (plan 3.2, "Order"), each pressed at its own moment, an
+  end let go of always sent, and the gesture's endings delivered by its
+  owner (`useHeldValue`). One drag is one undo group; a key's step is its
+  own. A refusal or no answer drops the local value once nothing is left
+  to send, and says why under the control. A drag cut short (the link
+  lost, a system cancel, the window blurred, the card gone) ends at once:
+  nothing more of it is sent, a step waiting behind one in flight is
+  retired, the server's value shows, and other hands' tags are no longer
+  held back for it (`touching` counts a thumb while its gesture lasts;
+  WP4 review 1, M3). The
   delivered figure is not shown as a number: the bolt says the power
   limit holds the look back, and its spoken value adds what the house
   shows, a sample up to half a second old.
@@ -3059,6 +3063,32 @@ Numbered by slice, so slices built side by side never collide.
   in the night palette's bright words, announced, until the next change
   takes. The column takes the middle, up to the mockup's 420 px, and less
   only where the screen has not the room (S3).
+- **P6.2. One owner and one queue for every gesture that changes the
+  house** (decision 27; WP6 review 3). A control reports move, end and
+  cancel to the gesture's owner (`kit/gesture.ts` through
+  `kit/useHeldValue.ts`) and nothing else; the owner gives the one sender
+  (`api/sender.ts`, `createSender` over `newest`, which only it makes) a
+  step, the end or `'cancel'`, whatever command it carries: `look.change`
+  from a look's settings screens, Adjust and Eyes up (`useLookEdit`), and
+  `look.change`, `dimmer.set` and `tryon.change` from Tonight's cards and
+  dimmers and the try-on's brightness (`useLive`). Every ending but a
+  release reaches the sender in the same task as its event: a system
+  cancel (the range's rule, the pointer-drag rule's cancel, which the
+  dial, the wheel and the bands hand on as `onChangeCancel`), a
+  `pointercancel` or a window blur heard by `watchEnds`, the link lost
+  or the control inert (Undo's question), the control gone. Only a
+  pointer's release waits a turn for the control's own end handler. A
+  stepper's press-and-repeat stops on the same endings and needs a fresh
+  press to go on (`pressRepeat.ts`, the blur through `watchEnds`). The
+  sender's comment holds the specification, every ending by every state
+  of the queue, one unit case a cell (`sender.test.ts`). The source check
+  holds the path (`tools/style.ts`, `senderProblems`): nothing under
+  `src/` calls `act`, `press`, `pressAct` or `send` except inside
+  `createSender`'s or `useLive`'s arguments, or as a plain press listed
+  in `PLAIN_PRESSES` with why it is not a gesture; `newest` is made only
+  by the sender; and a component that takes an end (`onChangeEnd`, or an
+  `onChange` with a parameter named `end`) takes `onChangeCancel` and
+  passes it on, as every element given an end is given a cancel.
 - **P6.1. The first load** is watched, not a limit (decision 23). The
   squeezes this package once made for the old 200 kB number (the
   fallback screens and the icon family split off, setting titles in
