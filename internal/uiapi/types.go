@@ -951,8 +951,9 @@ type HouseLook struct {
 	// Travels are every saved travel it moves along: its own (or its
 	// place's), and, for a show, each its cues name. A travel saved,
 	// restored or deleted changes it at once ("Used by", "on the house
-	// now").
-	Travels []string `json:"travels"`
+	// now"). Absent when none (optional on the wire, so older fixtures
+	// type-check).
+	Travels []string `json:"travels,omitempty"`
 	// Brightness is the brightness it asks for, 0 to 1.
 	Brightness float64 `json:"brightness"`
 	// Its delivered brightness, through the power limit, is in the power
@@ -1142,8 +1143,8 @@ type LibraryLook struct {
 	// Travel is the travel it names, "" for the place's own.
 	Travel string `json:"travel"`
 	// Travels are every travel it names: its own, and, for a show, each
-	// its cues name ("Used by" on Travel paths).
-	Travels []string `json:"travels"`
+	// its cues name ("Used by" on Travel paths). Absent when none.
+	Travels []string `json:"travels,omitempty"`
 	// Thumb is the thumbnail's URL relative to the API, with its version:
 	// it changes when the look does.
 	Thumb string `json:"thumb"`

@@ -908,7 +908,7 @@ export interface HouseLook {
   pattern: string;
   place: Where;
   travel: string;
-  travels: string[] | null;
+  travels?: string[];
   brightness: number;
   settings: Record<string, unknown> | null;
   until: string | null;
@@ -961,7 +961,7 @@ export interface LibraryLook {
   source: 'config' | 'saved';
   shadows?: boolean;
   travel: string;
-  travels: string[] | null;
+  travels?: string[];
   thumb: string;
   line: string;
   tags: string[] | null;
