@@ -25,7 +25,7 @@
 // its brightness and its place; the cells are hidden from assistive
 // technology.
 
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { loadSprite, restColors, thumbKey, type RGB, type ThumbOf } from '../api/thumbs.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { percent } from '../app/tonight.ts';
@@ -123,13 +123,23 @@ function ResultPic({ cell, colors }: { cell: ResultCell; colors: RGB[] }) {
   );
 }
 
+/** The whole name of a cut column name, shown above it while it has the keyboard or the pointer (Stack's tip). */
+export interface NameTip {
+  name: string;
+  /** Where its column's name is, on the screen: its center and its top. */
+  x: number;
+  y: number;
+}
+
 /**
  * FitName is a place's name over its column: whole when it fits in two
- * lines, else cut to what does, with "…", the whole name on hover (the
- * column's title). It is cut here, not by an overflow, so nothing is
- * hidden under its box (standing difference 3: two lines, then cut).
+ * lines, else cut to what does, with "…" (never inside a word). A cut name
+ * is a stop of the keyboard: assistive technology reads it whole, and on
+ * focus or under the pointer the stack shows it whole above it (tip;
+ * review 1, S1). It is cut here, not by an overflow, so nothing is hidden
+ * under its box (standing difference 3: two lines, then cut).
  */
-function FitName({ name }: { name: string }) {
+function FitName({ name, tipId, onTip }: { name: string; tipId: string; onTip: (t: NameTip | null) => void }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [shown, setShown] = useState(name);
   useLayoutEffect(() => {
@@ -166,9 +176,28 @@ function FitName({ name }: { name: string }) {
     if (el.parentElement) ro.observe(el.parentElement);
     return () => ro.disconnect();
   }, [name]);
+  const cut = shown !== name;
+  const show = (e: { currentTarget: Element }) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    onTip({ name, x: r.left + r.width / 2, y: r.top });
+  };
+  // One element whether cut or whole, so what measures it (the observer above) keeps it.
   return (
-    <span ref={ref} className={cx(text.m, styles.colWords)}>
-      {shown}
+    <span
+      ref={ref}
+      className={cx(text.m, styles.colWords, cut && styles.cut)}
+      {...(cut
+        ? { tabIndex: 0, 'aria-describedby': tipId, 'data-cut': name, onFocus: show, onBlur: () => onTip(null), onPointerEnter: show, onPointerLeave: () => onTip(null) }
+        : {})}
+    >
+      {cut ? (
+        <>
+          <span aria-hidden="true">{shown}</span>
+          <span className={styles.hide}>{name}</span>
+        </>
+      ) : (
+        shown
+      )}
     </span>
   );
 }
@@ -187,6 +216,9 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot }
   const { cols, zones, rows, result, key, trying } = model;
   const dimmers = useTopic('dimmers');
   const [edges, setEdges] = useState({ before: 0, after: 0, below: false });
+  // A cut place name's whole name, while it has the keyboard or the pointer (FitName).
+  const tipId = useId();
+  const [tip, setTip] = useState<NameTip | null>(null);
   // The key wraps to a line of its own under the title when it does not fit beside it; Dimmers stays on the first line.
   const titleRef = useRef<HTMLElement>(null);
   const [wrapKey, setWrapKey] = useState(false);
@@ -266,7 +298,10 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot }
     // A window scrolled by the browser itself (a wheel, a trackpad, a scrollbar) takes the others with it.
     const scrolled = (e: Event) => {
       const w = e.target as HTMLElement;
-      if (w.hasAttribute?.('data-win') && w.scrollLeft !== at.current) scrollTo(w.scrollLeft);
+      if (w.hasAttribute?.('data-win') && w.scrollLeft !== at.current) {
+        setTip(null); // the name it was over moved
+        scrollTo(w.scrollLeft);
+      }
     };
     f.addEventListener('scroll', scrolled, true);
     return () => {
@@ -363,7 +398,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot }
         onPointerLeave={() => hover(null)}
         data-stack-frame
       >
-        {/* The zones' names, then the places' names, over their columns: the rows say their places in words, so the names are a picture to assistive technology; the pills beside them are buttons for everyone. */}
+        {/* The zones' names, then the places' names, over their columns, read by everyone (a cut one whole); the pills beside them are buttons. */}
         <div className={styles.line}>
           <div className={styles.names} />
           <div className={styles.pill}>
@@ -373,7 +408,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot }
               </Button>
             )}
           </div>
-          <div className={styles.win} data-win data-stack-scroller aria-hidden="true">
+          <div className={styles.win} data-win data-stack-scroller>
             <div className={cx(styles.cols, styles.head)}>
               {zones.map((z) => (
                 <div key={z.id} className={cx(text.cap, styles.zone)} style={vars({ '--gc': `${gridCol(z.from)} / span ${z.span}` })}>
@@ -381,8 +416,8 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot }
                 </div>
               ))}
               {cols.map((c, ci) => (
-                <div key={c.key} className={cx(styles.colName, hot === ci && styles.hot)} style={vars({ '--gc': String(gridCol(ci)) })} data-col={c.place} onPointerEnter={() => hover(ci)} title={c.name}>
-                  <FitName name={c.name} />
+                <div key={c.key} className={cx(styles.colName, hot === ci && styles.hot)} style={vars({ '--gc': String(gridCol(ci)) })} data-col={c.place} onPointerEnter={() => hover(ci)}>
+                  <FitName name={c.name} tipId={tipId} onTip={setTip} />
                 </div>
               ))}
             </div>
@@ -461,6 +496,11 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot }
         {edges.after > 0 && <div className={cx(styles.fade, styles.fadeAfter)} aria-hidden="true" />}
         {edges.below && <div className={styles.below} aria-hidden="true" />}
       </div>
+      {tip && (
+        <div role="tooltip" id={tipId} className={cx(text.m, styles.tip)} style={vars({ '--tx': `${tip.x}px`, '--ty': `${tip.y}px` })} data-name-tip>
+          {tip.name}
+        </div>
+      )}
     </section>
   );
 });

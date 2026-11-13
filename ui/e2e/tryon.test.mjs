@@ -886,6 +886,33 @@ describe('the try-on', { concurrency: 16 }, () => {
         assert.ok(g.result.bottom <= h, `${at}: the result row is in view`);
         assert.ok(g.list.bottom <= g.foot.top + 1, `${at}: the Looks list ends above its footer`);
       }
+      // Review 1, S1: at 900 and 1024 px a cut place name is a stop of the keyboard, read whole by assistive
+      // technology and shown whole above it on focus; names stand at least 8 px apart.
+      for (const w of [900, 1024]) {
+        await page.setViewportSize({ width: w, height: 768 });
+        await page.waitForFunction((width) => document.documentElement.clientWidth === width, w);
+        const gaps = await page.evaluate(() => {
+          const ink = (e) => { const r = document.createRange(); r.selectNodeContents(e); const q = [...r.getClientRects()]; return [Math.min(...q.map((x) => x.left)), Math.max(...q.map((x) => x.right))]; };
+          const ws = [...document.querySelectorAll('[data-stack] [data-col] > span')].map((e) => ink(e.querySelector('[aria-hidden]') ?? e));
+          return ws.slice(1).map((b, i) => b[0] - ws[i][1]);
+        });
+        assert.ok(Math.min(...gaps) >= 8, `${w} px: names ${Math.min(...gaps)} px apart`);
+        await page.locator('[data-stack] header').evaluate((e) => { e.tabIndex = -1; e.focus(); e.removeAttribute('tabindex'); });
+        for (let i = 0; i < 40 && !(await page.evaluate(() => document.activeElement?.hasAttribute('data-cut'))); i++) await page.keyboard.press('Tab');
+        const whole = await page.evaluate(() => document.activeElement?.getAttribute('data-cut'));
+        assert.ok(whole, `${w} px: a cut name took the keyboard`);
+        const cutName = page.locator(`[data-stack] [data-cut="${whole}"]`);
+        assert.ok(/…$/.test(await cutName.locator('[aria-hidden]').innerText()), 'drawn cut');
+        assert.equal(await page.getByRole('tooltip').innerText(), whole, `${w} px: the whole name above it, on focus`);
+        assert.ok(await page.getByRole('tooltip').isVisible());
+        assert.equal(await cutName.evaluate((e) => e.textContent.replace(e.querySelector('[aria-hidden]').textContent, '')), whole, 'its words for assistive technology are the whole name');
+        assert.equal(await cutName.getAttribute('aria-describedby'), await page.getByRole('tooltip').getAttribute('id'));
+        await page.keyboard.press('Shift+Tab');
+        await page.getByRole('tooltip').waitFor({ state: 'detached' });
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForFunction(() => document.documentElement.clientWidth === 1440);
+
       // "N more" moves the columns one zone along (nextZoneStart is stack.test.ts's).
       const scrolled = () => page.locator('[data-stack-scroller]').evaluate((e) => e.scrollLeft);
       await page.getByRole('button', { name: /more places? to the right/ }).click();

@@ -226,7 +226,7 @@
   white-space: nowrap;
 }
 
-/* A place's name: two lines, then cut (FitName), the whole name on hover. At least 8 px between names (standing difference 3). */
+/* A place's name: two lines, then cut (FitName), the whole name in a tip on focus and hover. At least 8 px between names: 4 px each side and the 3 px gap (standing difference 3). */
 .colName {
   grid-row: 2;
   position: relative;
@@ -243,7 +243,44 @@
   width: 100%;
   text-align: center;
   color: var(--t1);
-  overflow-wrap: anywhere;
+  overflow-wrap: normal; /* a word too long for the column is cut with "…" (FitName), never broken */
+}
+
+/* A cut name: a stop of the keyboard, its whole name in the tip above it. */
+.cut {
+  border-radius: var(--radius-6);
+  cursor: default;
+}
+
+.cut:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+/* The whole name, for assistive technology; the cut one is drawn. */
+.hide {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A cut name's whole name, above it (fixed, so no window clips it). */
+.tip {
+  position: fixed;
+  z-index: 10;
+  left: var(--tx);
+  top: var(--ty);
+  transform: translate(-50%, calc(-100% - var(--space-6)));
+  max-width: 280px;
+  padding: var(--space-6) var(--space-10);
+  border-radius: var(--radius-10);
+  background: var(--s3);
+  box-shadow: inset 0 0 0 1px var(--line2);
+  color: var(--t1);
+  pointer-events: none;
 }
 
 /* FitName's measure: a copy of the name, laid out as it is and never seen. */
