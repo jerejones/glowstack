@@ -31,7 +31,7 @@ import { writeFileSync } from 'node:fs';
 import { listRoutes } from '../tools/routes.ts';
 import { busy, chrome, playwright, startGlowstack } from './harness.mjs';
 import { appExpect } from './sweep/app.mjs';
-import { named } from '../tools/chunks.ts';
+import { named, threeHome } from '../tools/chunks.ts';
 import { NO_BOOT, filterRoutes, findings, markdown, report, sweep } from './sweep/sweep.mjs';
 
 const pw = playwright();
@@ -71,18 +71,20 @@ test('every route passes the sweep at every width and setting', { skip, timeout:
   console.log(text);
   assert.equal(findings(result).length, 0, '\n' + text);
   // three.js comes only with the house (the deleted shells case): no load of the show editor's page, at any
-  // width, requests the house's chunk. Which chunk holds three.js is tools/chunks.ts's (in every check:
-  // three.js in the house's chunk and in no other, the deleted case's markers read in each built chunk);
-  // here only the names of the scripts each load requested are read, never their bodies, so what this
-  // reads is what the route's record holds (review 9, finding 7). Each load's scripts are its own
-  // (measureLoad). At a desk the editor's own chunk must be among them: the record is of the editor.
+  // width, requests a script the build's inventory places three.js in. The inventory is tools/chunks.ts's,
+  // run in every check: it reads every script the build emitted, at any depth and with any script extension,
+  // fails on one it cannot classify, and holds that a script bearing three.js (the deleted case's markers) is
+  // at threeHome and nowhere else (review 10, finding 3). Here each requested script's path from the mount
+  // is put to threeHome; no body is read, so what this reads is what the route's record holds (review 9,
+  // finding 7). Each load's scripts are its own (measureLoad). At a desk the editor's own chunk must be among
+  // them: the record is of the editor.
   const editor = result.loads.filter((l) => /^\/v2\/shows\/[^/?]+$/.test(l.route));
   if (routes.some((r) => /^\/v2\/shows\//.test(r))) assert.ok(editor.length, 'the sweep loaded the show editor');
-  const file = (path) => path.split('/').pop().split('?')[0];
+  const fromMount = (path) => path.split('?')[0].replace(/^\/v2\//, '');
   const three = [];
   for (const l of editor) {
-    if (l.width >= 900 && !l.scripts.some((s) => named(file(s), 'ShowEditor'))) three.push(`${l.route} at ${l.width} px: no ShowEditor chunk among ${l.scripts.length} scripts`);
-    for (const s of l.scripts) if (named(file(s), 'house')) three.push(`${l.route} at ${l.width} px: ${s}, the house's chunk, which alone holds three.js`);
+    if (l.width >= 900 && !l.scripts.some((s) => named(fromMount(s).split('/').pop(), 'ShowEditor'))) three.push(`${l.route} at ${l.width} px: no ShowEditor chunk among ${l.scripts.length} scripts`);
+    for (const s of l.scripts) if (threeHome(fromMount(s))) three.push(`${l.route} at ${l.width} px: ${s}, where the build's inventory places three.js`);
   }
   assert.deepEqual(three, [], 'no three.js on the show editor\'s page');
   // The phone's one navigation landmark named Tabs, on Tonight as each fresh load at a phone's width first drew

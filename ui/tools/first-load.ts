@@ -25,7 +25,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { chunkProblems, readChunks } from './chunks.ts';
+import { chunkProblems, readChunks, readScripts, scriptProblems } from './chunks.ts';
 
 /** The budget, in gzipped bytes: a loose alarm, see above. */
 export const BUDGET = 300_000;
@@ -97,7 +97,7 @@ function main(index: string): number {
   const over = total > BUDGET;
   if (over) console.error(line + ': over budget. Load more of it with lazy() or import().');
   else console.log(line);
-  const chunks = chunkProblems(readChunks(index), html);
+  const chunks = [...scriptProblems(readScripts(index)), ...chunkProblems(readChunks(index), html)];
   if (chunks.length) console.error('chunks:\n  ' + chunks.join('\n  '));
   else console.log('chunks: the desktop, the show editor, the Workshop, /kit and the house load only when used; three.js only in the house\'s chunk');
   return over || chunks.length ? 1 : 0;

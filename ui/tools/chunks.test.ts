@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chunkProblems, closure, imports } from './chunks.ts';
+import { scriptProblems, threeHome, chunkProblems, closure, imports } from './chunks.ts';
 
 const html = `<script type="module" crossorigin src="./assets/index-a1.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/Screens-b2.js">
@@ -66,4 +66,18 @@ test('a later module with no chunk of its own was built into another', () => {
   const b = good();
   b.delete('KitPage-f6.js');
   assert.match(chunkProblems(b, html).join('\n'), /no chunk of its own for KitPage/);
+});
+
+// Review 10, finding 3: the inventory reads every script the build emitted, at any depth and with any
+// script extension, and fails closed on one it cannot classify.
+test('a script outside the chunks\' place, or three.js anywhere but the house\'s chunk, at any depth', () => {
+  const three = 'class X { isWebGLRenderer = true }';
+  const ok = new Map([['assets/index-a1.js', 'x'], ['assets/house-g7.js', three]]);
+  assert.deepEqual(scriptProblems(ok), []);
+  assert.match(scriptProblems(new Map([...ok, ['assets/vendor/three-b2.js', three]])).join('\n'), /assets\/vendor\/three-b2\.js: a script where the chunk check cannot classify it[\s\S]*assets\/vendor\/three-b2\.js holds three\.js/);
+  assert.match(scriptProblems(new Map([...ok, ['assets/three-b2.mjs', three]])).join('\n'), /assets\/three-b2\.mjs: a script where the chunk check cannot classify it/);
+  assert.match(scriptProblems(new Map([...ok, ['sw.js', 'x']])).join('\n'), /sw\.js: a script where the chunk check cannot classify it/);
+  assert.match(scriptProblems(new Map([['assets/index-a1.js', three]])).join('\n'), /no house chunk/);
+  assert.equal(threeHome('assets/house-g7.js'), true);
+  assert.equal(threeHome('assets/vendor/house-g7.js'), false);
 });

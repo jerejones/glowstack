@@ -82,9 +82,44 @@ export function chunkProblems(chunks: Map<string, string>, html: string): string
   return problems;
 }
 
-/** readChunks reads a build's chunks: every .js file in its assets folder, by file name. */
+/** SCRIPT is a file a browser could run, by its extension: what the inventory reads, wherever it is. */
+const SCRIPT = /\.(m?js|cjs)$/;
+
+/** chunkPath is where the build puts its chunks, the one place a script is classified: assets/<name>-<hash>.js, no deeper. */
+export const chunkPath = (path: string) => /^assets\/[^/]+\.js$/.test(path);
+
+/**
+ * threeHome is the one place the inventory allows three.js: the house's own chunk. scriptProblems holds that
+ * every emitted script bearing three.js is there, so a request for a path threeHome does not accept bears none
+ * (the sweep refuses a request it accepts on a page without the house).
+ */
+export const threeHome = (path: string) => chunkPath(path) && named(basename(path), 'house');
+
+/**
+ * readScripts is the build's inventory of scripts: every file with a script extension anywhere in the build's
+ * folder (index.html's), at any depth, by its path from that folder (review 10, finding 3: a nested chunk was
+ * not read).
+ */
+export function readScripts(index: string): Map<string, string> {
+  const dir = join(index, '..');
+  const files = readdirSync(dir, { recursive: true }).map(String).filter((f) => SCRIPT.test(f)).sort();
+  return new Map(files.map((f) => [f.split('\\').join('/'), readFileSync(join(dir, f), 'utf8')]));
+}
+
+/**
+ * scriptProblems fails closed on the inventory: a script anywhere but a chunk's place (chunkPath) is one the
+ * chunk check, and the selection, cannot classify; and a script bearing three.js anywhere but its home
+ * (threeHome), or no home at all, is a problem.
+ */
+export function scriptProblems(scripts: Map<string, string>): string[] {
+  const problems: string[] = [];
+  for (const path of scripts.keys()) if (!chunkPath(path)) problems.push(`${path}: a script where the chunk check cannot classify it (only assets/<name>-<hash>.js)`);
+  for (const [path, js] of scripts) if (THREE.test(js) && !threeHome(path)) problems.push(`${path} holds three.js: three.js is to come only in the house's own chunk`);
+  if (![...scripts.keys()].some(threeHome)) problems.push('no house chunk: three.js has no home');
+  return problems;
+}
+
+/** readChunks reads a build's chunks: the inventory's scripts in the chunks' place, by file name. */
 export function readChunks(index: string): Map<string, string> {
-  const dir = join(index, '..', 'assets');
-  const files = readdirSync(dir, { recursive: true }).filter((f) => f.endsWith('.js') && !f.includes('/'));
-  return new Map(files.map((f) => [f, readFileSync(join(dir, f), 'utf8')]));
+  return new Map([...readScripts(index)].filter(([path]) => chunkPath(path)).map(([path, js]) => [basename(path), js]));
 }
