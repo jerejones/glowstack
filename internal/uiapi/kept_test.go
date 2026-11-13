@@ -7,14 +7,19 @@ package uiapi
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/journal"
+	"github.com/jerejones/glowstack/internal/schedule"
 	"github.com/jerejones/glowstack/internal/storage"
 )
 
@@ -222,4 +227,188 @@ func answered(a answer) error {
 		return fmt.Errorf("%d %s", a.status, a.raw)
 	}
 	return nil
+}
+
+// keptFiles are the files the app keeps in the data folder (the build's
+// decision 25), and calibration's anchors.yaml, written the same way.
+var keptFiles = []string{config.SavedPresetsFileName, config.PlacesFileName, config.TravelsFileName, config.SavedShowsFileName,
+	descriptionsFile, libraryFile, schedule.File, config.AnchorsFileName}
+
+// watchedStore is the data folder's store with each read, write, stage and
+// replace of a kept file told to see, on the goroutine that makes it,
+// before it is made: the real file boundary, whoever calls it.
+type watchedStore struct {
+	storage.Store
+	see func(op, name string)
+}
+
+func (w *watchedStore) look(op, name string) {
+	if slices.Contains(keptFiles, name) {
+		w.see(op, name)
+	}
+}
+
+func (w *watchedStore) Read(name string) ([]byte, error) {
+	w.look("read", name)
+	return w.Store.Read(name)
+}
+
+func (w *watchedStore) Write(name string, data []byte) error {
+	w.look("write", name)
+	return w.Store.Write(name, data)
+}
+
+func (w *watchedStore) Replace(name string, data, want []byte, present bool, last func() error) (error, error) {
+	w.look("replace", name)
+	return w.Store.(storage.Replacer).Replace(name, data, want, present, last)
+}
+
+func (w *watchedStore) Stage(name string, data []byte) (storage.Staged, error) {
+	w.look("stage", name)
+	return w.Store.(storage.Stager).Stage(name, data)
+}
+
+// No file the app keeps is read, written, staged or replaced while the
+// dimmers', the stack's, the previews', the app's config (a.mu) or the
+// schedule's publication lock is held, and each is touched with the data
+// gate held, both its mutexes (the build's decision 25). One case for each
+// caller that reaches a kept file by its own code: each kind of command's
+// write and its undo's, the old API's library write, a data config write
+// (calibration's), a reload, and a places write (which reads no other
+// kept file). The mount's reads, under the gate before anything is
+// served, are before the watch starts.
+//
+// The rig is quiet: no frame loop, no runner, no hub loop and no service
+// run, and nothing here changes the house, so the app's savers have
+// nothing to write. A lock held at a file is then the writer's own: the
+// test's screen's socket takes none of these. The store is watched at its
+// real read, write, stage and replace; inside the replace, after staging
+// and after the rename; and the config loader at its one read function.
+// (Plants: the publication lock taken around the schedule's real read;
+// the stack's lock taken around a replace; a write with one of the gate's
+// two mutexes.)
+func TestNoKeptFileIsTouchedUnderAHouseOrPublicationLock(t *testing.T) {
+	now := time.Date(2026, 11, 11, 12, 0, 0, 0, siteZone(t))
+	var rig atomic.Pointer[schedRig]
+	var mu sync.Mutex
+	var seen []string
+	see := func(op, name string) {
+		s := rig.Load()
+		if s == nil {
+			return // the mount's reads, before the watch starts
+		}
+		at := op + " " + name
+		mu.Lock()
+		seen = append(seen, at)
+		mu.Unlock()
+		switch {
+		case s.a.HouseHeld():
+			t.Errorf("%s: a house lock is held", at)
+		case s.a.ConfigHeld():
+			t.Errorf("%s: the app's config lock is held", at)
+		case !s.a.DataHeld():
+			t.Errorf("%s: the data gate is not held", at)
+		}
+		if !s.u.sched.mu.TryLock() {
+			t.Errorf("%s: the schedule's publication lock is held", at)
+		} else {
+			s.u.sched.mu.Unlock()
+		}
+	}
+	store := func(st storage.Store) storage.Store { return &watchedStore{Store: st, see: see} }
+	s := newSchedRig(t, now, docOf(&fictionalSite, timed("t1", "aurora-drift", "porch", "18:00", "1 h")), rigOptions{quiet: true, store: store})
+	inData := func(p string) (string, bool) {
+		name := filepath.Base(p)
+		return name, filepath.Dir(p) == filepath.Clean(s.data) && slices.Contains(keptFiles, name)
+	}
+	staged := func(p string) {
+		if name, ok := inData(p); ok {
+			see("staged", name)
+		}
+	}
+	renamed := func(p string) error {
+		if name, ok := inData(p); ok {
+			see("renamed", name)
+		}
+		return nil
+	}
+	reading := func(p string) {
+		if name, ok := inData(p); ok {
+			see("load", name)
+		}
+	}
+	storage.Replacing.Store(&staged)
+	storage.Renamed.Store(&renamed)
+	config.Reading.Store(&reading)
+	t.Cleanup(func() {
+		storage.Replacing.Store(nil)
+		storage.Renamed.Store(nil)
+		config.Reading.Store(nil)
+	})
+	a := s.screen("Phone")
+	a.do("show.open", "", a.replacing(map[string]any{"show": "evening"})).must(t)
+	a.do("show.set", "", a.on(map[string]any{"speed": 2.0})).must(t)
+	rig.Store(s)
+	took := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		out := seen
+		seen = nil
+		return out
+	}
+	written := func(file string) []string { return []string{"replace " + file, "staged " + file, "renamed " + file} }
+	undo := func() { a.do("undo", "", nil).must(t) }
+	for _, c := range []struct {
+		name string
+		do   func()
+		want []string
+		not  []string
+	}{
+		{"looks.describe", func() { a.do("looks.describe", "", map[string]any{"look": "glitter", "line": "Sparkles"}).must(t) }, written(descriptionsFile), nil},
+		{"looks.rename", func() { a.do("looks.rename", "", map[string]any{"look": "glitter", "name": "Sparkles"}).must(t) },
+			append(written(config.SavedPresetsFileName), "stage "+libraryFile), nil},
+		{"the library's undo", undo, written(config.SavedPresetsFileName), nil},
+		{"show.save", func() { a.do("show.save", "", map[string]any{"expect": a.expect()}).must(t) }, written(config.SavedShowsFileName), nil},
+		{"a show's undo", undo, written(config.SavedShowsFileName), nil},
+		{"place.rename", func() { a.do("place.rename", "", map[string]any{"place": "yard", "name": "Back garden"}).must(t) },
+			written(config.PlacesFileName), []string{"read " + schedule.File, "read " + descriptionsFile}},
+		{"places' undo", undo, written(config.PlacesFileName), nil},
+		{"travel.rename", func() { a.do("travel.rename", "", map[string]any{"travel": "front-sweep", "name": "Sweep"}).must(t) },
+			written(config.TravelsFileName), nil},
+		{"travels' undo", undo, written(config.TravelsFileName), nil},
+		{"schedule.switch", func() {
+			a.do("schedule.switch", "", map[string]any{"timed": "t1", "on": false, "expect": s.timedLook("t1").Rev}).must(t)
+		}, written(schedule.File), nil},
+		{"the schedule's undo", undo, written(schedule.File), nil},
+		{"the old API's library write", func() {
+			if _, _, err := s.a.SavePreset(journal.API, config.Preset{ID: "old-api", Effect: "solid", Params: map[string]any{"color": "#00ff00"}}); err != nil {
+				t.Fatal(err)
+			}
+		}, []string{"read " + config.SavedPresetsFileName, "replace " + config.SavedPresetsFileName, "load " + config.SavedPresetsFileName}, nil},
+		{"a data config write (calibration's)", func() {
+			data, err := os.ReadFile(s.dataFile(config.AnchorsFileName)) // the test's own read
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.a.WriteDataConfig(config.AnchorsFileName, data); err != nil {
+				t.Fatal(err)
+			}
+		}, []string{"read " + config.AnchorsFileName, "write " + config.AnchorsFileName, "load " + config.AnchorsFileName}, nil},
+		{"a reload", func() { s.reload() }, []string{"load " + config.PlacesFileName, "load " + config.SavedShowsFileName,
+			"read " + descriptionsFile, "read " + schedule.File}, nil},
+	} {
+		took()
+		c.do()
+		got := took()
+		for _, w := range c.want {
+			if !slices.Contains(got, w) {
+				t.Errorf("%s: the files were %v, without %s", c.name, got, w)
+			}
+		}
+		for _, n := range c.not {
+			if slices.Contains(got, n) {
+				t.Errorf("%s: the files were %v, with %s", c.name, got, n)
+			}
+		}
+	}
 }

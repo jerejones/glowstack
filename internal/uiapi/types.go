@@ -61,6 +61,13 @@ var Wire = []any{
 	LooksDuplicate{},
 	LookID{},
 	LooksFavorite{},
+	ScheduleSave{},
+	ScheduleSwitch{},
+	ScheduleRemove{},
+	ScheduleLocate{},
+	ScheduleCheck{},
+	ScheduleCheckReply{},
+	ScheduleNight{},
 	Light{},
 	WatchMessage{},
 	AckMessage{},
@@ -647,7 +654,8 @@ type Topics struct {
 // decision E5.1), and a state message's topics then hold it beside
 // Topics' own.
 type WorkshopTopics struct {
-	Health *Health `json:"health,omitempty"`
+	Health   *Health        `json:"health,omitempty"`
+	Schedule *ScheduleTopic `json:"schedule,omitempty"`
 }
 
 // Health is the health topic (slice E5): what needs the owner, each
@@ -865,6 +873,9 @@ type Source struct {
 	// Screen is set for a screen that is still known: its public name
 	// (SessionReply.Screen), so a screen can tell its own changes.
 	Screen string `json:"screen,omitempty"`
+	// Timed, for the schedule, is the timed look that made the change
+	// (TimedLook.ID): which run put a look on, and which ended it.
+	Timed string `json:"timed,omitempty"`
 }
 
 // House is the house topic: the looks on the house, top first.
@@ -2049,6 +2060,210 @@ type CalPhoto struct {
 	Zone   string   `json:"zone,omitempty"`
 	Bright *float64 `json:"bright,omitempty"`
 	Off    bool     `json:"off,omitempty"`
+}
+
+// The schedule (slice E8): looks that start themselves. A timed look is
+// a saved look on a place from a start (a time of day, or sunset with an
+// offset) to an end (a time of day, or a length), on days of the week. At
+// its start Glowstack puts the look on, on top, for its length, as a
+// person would, through the same command path, recorded as the
+// schedule's ({kind: "schedule", label: "Schedule", timed: its id}); it
+// comes off at its end like any look put on for a time, recorded as the
+// schedule's too. A start Glowstack was not running for, or did not reach
+// within its minute, is missed and never made up. Nothing here predicts
+// light: a run says what the schedule puts on and when, and whether the
+// look it put on is on (the house topic says what is lit).
+
+// ScheduleTopic is the schedule topic, under the name "schedule" in a
+// state message's topics, sent only to screens that watch it.
+type ScheduleTopic struct {
+	// Location is where the house is; null when nobody has said, and then
+	// a sunset start waits ("Set where the house is"). LocationFrom says
+	// whose it is: "here" (schedule.locate, kept in the data folder) or
+	// "config" (glowstack.yaml).
+	Location     *SiteLocation `json:"location"`
+	LocationFrom string        `json:"location_from" ts:"'here' | 'config' | ''"`
+	// TimeZone is the zone every time of day is read in: the location's,
+	// or the server's own ("Local" when it has no name).
+	TimeZone string `json:"time_zone"`
+	// Problem, when set, is why schedule.json does not load: nothing in
+	// it runs and nothing is written over it until it is fixed.
+	Problem *ErrorDetail `json:"problem"`
+	// Timed are the timed looks, in the order they were added.
+	Timed []TimedLook `json:"timed"`
+	// Night is the noon-to-noon day it is now: its runs and its sunset.
+	// GET schedule/night?date= gives another.
+	Night ScheduleNight `json:"night"`
+	// RecordFrom is how far back the history goes (it keeps a week, at
+	// most 5,000 changes): a past night before it reads "unknown".
+	RecordFrom *time.Time `json:"record_from"`
+}
+
+// SiteLocation is where the house is: degrees north and east, and its
+// IANA time zone ("" for the server's own).
+type SiteLocation struct {
+	Latitude  float64 `json:"latitude"`
+	Longitude float64 `json:"longitude"`
+	TimeZone  string  `json:"time_zone,omitempty"`
+}
+
+// TimedLook is one timed look as the schedule holds it.
+type TimedLook struct {
+	ID string `json:"id"`
+	// Rev is its version: schedule.save, switch and remove name it as
+	// expect (the build's decision 19).
+	Rev string `json:"rev"`
+	TimedLookDraft
+	// On is whether it is switched on.
+	On bool `json:"on"`
+	// Armed is when it was saved or last switched on: a start before it
+	// neither runs nor is missed.
+	Armed time.Time `json:"armed"`
+	// LookName and PlaceName are what a person reads.
+	LookName  string `json:"look_name"`
+	PlaceName string `json:"place_name"`
+	// Text is the sentence with a start: "Put Aurora on Porch at sunset
+	// until 11:00 pm".
+	Text string `json:"text"`
+	// Problem, when set, is why it can't run at all now: its look is not
+	// in the library, its place is gone, or a sunset start with no
+	// location. Its runs then fail at their start and read missed.
+	Problem string `json:"problem,omitempty"`
+	// Next is its next run that runs ("First runs Fri at 5:32 pm"), null
+	// when switched off or none in a year.
+	Next *TimedRun `json:"next"`
+}
+
+// TimedLookDraft is a timed look as a person sets it.
+type TimedLookDraft struct {
+	// Look is a saved look's id; Place a place, group or zone, or
+	// Everything.
+	Look  string `json:"look"`
+	Place string `json:"place"`
+	// Start is a time of day ("18:30") or minutes from sunset (-120 to
+	// 120, in steps of 5).
+	Start TimedStart `json:"start"`
+	// End is a time of day ("23:00") or a length under 24 hours ("3 h").
+	// A time of day is the next time the clock reads it after the start,
+	// except that a sunset start not before its end, in the noon-to-noon
+	// day, does not run that day.
+	End TimedEnd `json:"end"`
+	// Days are the days of the week its start falls on: "mon" … "sun".
+	Days []string `json:"days"`
+	// Brightness is the look's brightness, 0 to 1; null for its own.
+	Brightness *float64 `json:"brightness"`
+}
+
+// TimedStart is a start: a time of day or sunset with an offset.
+type TimedStart struct {
+	At     string `json:"at,omitempty"`
+	Sunset *int   `json:"sunset,omitempty"`
+}
+
+// TimedEnd is an end: a time of day or a length.
+type TimedEnd struct {
+	At  string `json:"at,omitempty"`
+	For string `json:"for,omitempty"`
+}
+
+// ScheduleNight is one noon-to-noon day of the schedule: from noon on
+// Date to noon the next day (23 or 25 hours on a clock change), its
+// sunset, and every run whose start falls in it.
+type ScheduleNight struct {
+	Date   string     `json:"date"`
+	From   time.Time  `json:"from"`
+	To     time.Time  `json:"to"`
+	Sunset *time.Time `json:"sunset"`
+	Runs   []TimedRun `json:"runs"`
+}
+
+// TimedRun is one run of a timed look.
+type TimedRun struct {
+	Timed string `json:"timed"`
+	// Date is the calendar date its start falls on.
+	Date string `json:"date"`
+	// Start and End are null when they can't be worked out (no location,
+	// no sunset).
+	Start *time.Time `json:"start"`
+	End   *time.Time `json:"end"`
+	// Status: upcoming; on (the look it put on is on the house: Look,
+	// whose house entry says whether it shows); off (it was on and came
+	// off: Off says when, by whom and how); missed (its start passed and
+	// it did not go on: Why); does_not_run (that day it can't: Why);
+	// waiting (a sunset start with no location); switched_off; unknown (a
+	// past start the history no longer reaches).
+	Status string    `json:"status" ts:"'upcoming' | 'on' | 'off' | 'missed' | 'does_not_run' | 'waiting' | 'switched_off' | 'unknown'"`
+	Look   string    `json:"look,omitempty"`
+	Off    *TimedOff `json:"off,omitempty"`
+	Why    string    `json:"why,omitempty"`
+}
+
+// TimedOff is how the look a run put on came off.
+type TimedOff struct {
+	At time.Time `json:"at"`
+	By Source    `json:"by"`
+	// What is the history's: "expire" (its end, by the schedule or a
+	// timer), "take_off", "take_off_all", "drop", "reinstate".
+	What string `json:"what"`
+	Text string `json:"text"`
+}
+
+// ScheduleSave is schedule.save: a new timed look (no Timed), or Timed
+// changed to Draft. Saving changes nothing on the house: a look a run
+// already put on stays until the end it started with. A change is armed
+// from the moment it is saved. A screen changing one names the Rev it
+// showed as Expect, and is refused "changed" if it has moved.
+type ScheduleSave struct {
+	Timed  string         `json:"timed,omitempty"`
+	Expect string         `json:"expect,omitempty"`
+	Draft  TimedLookDraft `json:"draft"`
+	// On is the switch for a new one (on when null); a change keeps it.
+	On *bool `json:"on,omitempty"`
+}
+
+// ScheduleSwitch is schedule.switch: switch a timed look on or off. Off
+// takes nothing off the house; on arms it from now.
+type ScheduleSwitch struct {
+	Timed  string `json:"timed"`
+	On     bool   `json:"on"`
+	Expect string `json:"expect,omitempty"`
+}
+
+// ScheduleRemove is schedule.remove. It takes nothing off the house.
+type ScheduleRemove struct {
+	Timed  string `json:"timed"`
+	Expect string `json:"expect,omitempty"`
+}
+
+// ScheduleLocate is schedule.locate: where the house is, kept in the data
+// folder; null forgets it (glowstack.yaml's, if any, is then used).
+type ScheduleLocate struct {
+	Location *SiteLocation `json:"location"`
+}
+
+// ScheduleCheck is POST schedule/check: a draft read before it is saved,
+// changing nothing. Timed names the timed look it would change.
+type ScheduleCheck struct {
+	Timed string         `json:"timed,omitempty"`
+	Draft TimedLookDraft `json:"draft"`
+}
+
+// ScheduleCheckReply is what Save is told first: what is wrong with the
+// draft, its sentence, when it first runs, and the stretches of the next
+// year on which it does not run ("From Apr 27 to Aug 24 sunset is not
+// before 8:00 pm, so it does not run then").
+type ScheduleCheckReply struct {
+	Problems []string    `json:"problems"`
+	Text     string      `json:"text"`
+	First    *TimedRun   `json:"first"`
+	Skips    []TimedSkip `json:"skips"`
+}
+
+// TimedSkip is a stretch of days a timed look does not run.
+type TimedSkip struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+	Why  string `json:"why"`
 }
 
 // ShowDraft is a screen's draft show (slice E9a): a show being made or

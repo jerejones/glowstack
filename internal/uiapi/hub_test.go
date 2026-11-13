@@ -28,7 +28,7 @@ func TestChangeIsPublishedWithItsEffect(t *testing.T) {
 		{journal.PutOn, topicHouse}, {journal.Expire, topicHouse}, {journal.Reinstate, topicHouse},
 		{journal.Dimmer, topicDimmers}, {journal.SaveLook, topicLooks}, {journal.UnpinLook, topicLooks},
 		{journal.Travel, topicServer},
-		{journal.Calibrate, topicCalibration}, {journal.SaveShow, topicLooks}, {journal.DeleteShow, topicLooks},
+		{journal.Calibrate, topicCalibration}, {journal.Timed, topicSchedule}, {journal.SaveShow, topicLooks}, {journal.DeleteShow, topicLooks},
 	} {
 		st := sent{topics: map[string]uint64{}}
 		h.message(&st, knownTopics, 1, &firstInfo{"x", "s1"})

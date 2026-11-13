@@ -45,7 +45,8 @@ type undoStep struct {
 }
 
 // stepKind is what a step changed: the house (looks and dimmers), the
-// library (lib or show items), or the places overlay (value items). A
+// library (lib or show items), the places overlay and the travels (value
+// items), or the schedule (timed items). A
 // step holds one kind only (groupClash): each is undone by its own path,
 // and only the house's runs inside the house transaction, so no undo
 // writes a file with the house's locks held (the build's decision 25).
@@ -55,6 +56,7 @@ const (
 	stepOfHouse stepKind = iota
 	stepOfLibrary
 	stepOfPlaces
+	stepOfSchedule
 )
 
 // kindOf is the kind of step an item makes.
@@ -64,6 +66,8 @@ func kindOf(it undoItem) stepKind {
 		return stepOfPlaces
 	case it.lib != nil || it.show != nil:
 		return stepOfLibrary
+	case it.timed != nil:
+		return stepOfSchedule
 	}
 	return stepOfHouse
 }
@@ -91,6 +95,8 @@ type undoItem struct {
 	value *valueItem
 	// lib is a change to the library (library.go).
 	lib *libItem
+	// timed is a change to the schedule (schedule.go).
+	timed *timedItem
 	// show is a change to a show kept in the app (showlib.go).
 	show *showItem
 
@@ -120,6 +126,9 @@ func (i undoItem) key() string {
 	}
 	if i.lib != nil {
 		return "library/" + i.lib.id
+	}
+	if i.timed != nil {
+		return "schedule/" + i.timed.key
 	}
 	if i.show != nil {
 		return "show/" + i.show.id
@@ -430,6 +439,9 @@ func (u *ui) itemText(it undoItem) string {
 	}
 	if it.lib != nil {
 		return libText(it.lib)
+	}
+	if it.timed != nil {
+		return it.timed.text
 	}
 	if it.show != nil {
 		return showText(it.show)

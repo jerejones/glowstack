@@ -66,6 +66,9 @@ type command struct {
 	// places overlay (place.*, controller.mark_off): their steps are
 	// places steps, which never share a group with any other kind.
 	places bool
+	// sched is set for the schedule's commands (schedule.go), which write
+	// schedule.json: kept commands whose steps are schedule steps.
+	sched bool
 	// direct, set instead of run, is a command on the calibration session
 	// (calibration.go): it writes anchors.yaml and reloads itself, taking
 	// the data gate there, so it runs outside the house transaction as a
@@ -129,6 +132,9 @@ func init() {
 		"rehearse":            {args: func() any { return &Rehearse{} }, run: rehearse, screen: true},
 	}
 	for name, cmd := range calCommands() {
+		commandTable[name] = cmd
+	}
+	for name, cmd := range schedCommands() {
 		commandTable[name] = cmd
 	}
 }
@@ -200,6 +206,10 @@ type run struct {
 	// calChanged is a calibration command's own report that it changed
 	// the session (calibrate.State.Changed).
 	calChanged bool
+	// check, if set, is checked at the commit with the deadline, the
+	// house's locks held: a run of a timed look refuses there if the
+	// schedule changed under it (schedule.go).
+	check func() error
 }
 
 // errTooLate is a guard's refusal: the deadline passed before the change.
@@ -392,10 +402,12 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	// writes, publishes and registers its marks, all under the gate, and
 	// takes no house lock. A calibration command writes its own file
 	// outside the house too, taking the gate there.
-	run, gated, kind := cmd.run, cmd.kept, stepOfHouse
+	run, gated, kind := cmd.run, cmd.kept || cmd.sched, stepOfHouse
 	switch {
 	case cmd.places:
 		kind = stepOfPlaces
+	case cmd.sched:
+		kind = stepOfSchedule
 	case cmd.kept:
 		kind = stepOfLibrary
 	}
@@ -406,8 +418,11 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	if name == "undo" {
 		if step := x.s.lastStep(); step != nil && step.kind != stepOfHouse {
 			run, gated, outside, kind = libraryUndo, true, true, step.kind
-			if step.kind == stepOfPlaces {
+			switch step.kind {
+			case stepOfPlaces:
 				run = placesUndo
+			case stepOfSchedule:
+				run = scheduleUndo
 			}
 		}
 	}
@@ -528,6 +543,11 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 			if err := x.guard(); err != nil {
 				return err
 			}
+			if x.check != nil {
+				if err := x.check(); err != nil {
+					return err
+				}
+			}
 			if err := u.marks.commit(x.s, life, marksOff, marksOn); err != nil {
 				return err
 			}
@@ -570,6 +590,12 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		return nil, said
 	case errors.Is(err, errTooLate):
 		return nil, &errLateAtChange
+	case errors.As(err, new(*timedRefusal)):
+		var tr *timedRefusal
+		errors.As(err, &tr)
+		return nil, &ErrorDetail{Code: tr.code, Text: tr.text}
+	case errors.Is(err, errScheduleMoved):
+		return nil, &ErrorDetail{Code: "moved", Text: "The schedule changed while that went on, so it wasn't done."}
 	case errors.Is(err, errSessionEnded):
 		return nil, &errNoSession
 	case errors.Is(err, errFailed):
@@ -722,6 +748,13 @@ type hooks struct {
 	// (for a places command, just before its write): a test holds a
 	// command there, as a slow server would.
 	admitted, committing atomic.Pointer[func(command string)]
+	// schedWriting is told when a schedule command is about to write,
+	// before it reads what it compares the file with: a test lands a
+	// reload there.
+	schedWriting atomic.Pointer[func()]
+	// schedReading is told when schedule.json is about to be read (at a
+	// reload): a test holds the read there.
+	schedReading atomic.Pointer[func()]
 	// detached is told of each session whose socket has ended, once the
 	// session is let go of it.
 	detached atomic.Pointer[func(session string)]
