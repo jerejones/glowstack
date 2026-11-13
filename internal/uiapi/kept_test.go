@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/jerejones/glowstack/internal/app"
+	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/schedule"
@@ -179,18 +180,41 @@ func TestAKeptWriteHeldOnTheDiskHoldsUpNoFrame(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			r := newRig(t, rigOptions{manual: true})
+			// Quiet: no frame loop, no service, no worker, so a probe that
+			// has to wait for a lock waits for the writer's.
+			r := newRig(t, rigOptions{quiet: true})
 			sc := r.screen("")
 			if c.prep != nil {
 				c.prep(sc)
 			}
-			parked, release := make(chan struct{}), make(chan struct{})
-			var once sync.Once
+			// A probe that finds a lock held says which, at once.
+			waited := make(chan string, 16)
+			signal := func(lock string) {
+				select {
+				case waited <- lock:
+				default:
+				}
+			}
+			r.a.OnContended(func(lock string) { signal("the app's " + lock + " lock") })
+			stackWait, previewWait, schedWait := func() { signal("the stack's lock") }, func() { signal("the previews' lock") }, func() { signal("the schedule's lock") }
+			r.a.Stack.Contended.Store(&stackWait)
+			r.a.Preview.Contended.Store(&previewWait)
+			r.uiOf().sched.contended.Store(&schedWait)
+			t.Cleanup(func() {
+				r.a.OnContended(nil)
+				r.a.Stack.Contended.Store(nil)
+				r.a.Preview.Contended.Store(nil)
+				r.uiOf().sched.contended.Store(nil)
+			})
+			parked, freed := make(chan struct{}), make(chan struct{})
+			var arrive, free sync.Once
+			release := func() { free.Do(func() { close(freed) }) }
+			t.Cleanup(release) // the writer is let go however the test ends
 			hold := func(path string) {
 				if strings.HasPrefix(path, r.data) && filepath.Base(path) == c.file {
-					once.Do(func() {
+					arrive.Do(func() {
 						close(parked)
-						<-release
+						<-freed
 					})
 				}
 			}
@@ -205,18 +229,40 @@ func TestAKeptWriteHeldOnTheDiskHoldsUpNoFrame(t *testing.T) {
 			}
 			done := make(chan error, 1)
 			go func() { done <- c.write(r, sc) }()
-			<-parked
-			r.frame()
-			r.a.Journal.Record(journal.Entry{By: journal.API, What: journal.Place, Text: "noted"})
-			notify, err := r.a.Change(nil, func(h *app.House) error {
-				_, err := h.SetDimmer(journal.API, "", 0.5)
-				return err
-			})
-			if err != nil {
-				t.Fatal(err)
+			select {
+			case <-parked:
+			case err := <-done:
+				t.Fatalf("the write finished without reaching the disk: %v", err)
 			}
-			notify()
-			close(release)
+			probed := make(chan error, 1)
+			go func() {
+				now := r.a.Clock.Now()
+				if err := r.a.RenderFrame(clock.Frame{Seq: 1, Time: now, T: clock.Seconds(now), Dt: 0.025}); err != nil {
+					probed <- err
+					return
+				}
+				r.a.Journal.Record(journal.Entry{By: journal.API, What: journal.Place, Text: "noted"})
+				notify, err := r.a.Change(nil, func(h *app.House) error {
+					_, err := h.SetDimmer(journal.API, "", 0.5)
+					return err
+				})
+				if err == nil {
+					notify()
+				}
+				probed <- err
+			}()
+			select {
+			case err := <-probed:
+				if err != nil {
+					t.Fatal(err)
+				}
+			case lock := <-waited:
+				release()
+				<-probed
+				<-done
+				t.Fatalf("%s: with the write on the disk, a frame, the history or a house change waited for %s", c.name, lock)
+			}
+			release()
 			if err := <-done; err != nil {
 				t.Fatalf("the write: %v", err)
 			}

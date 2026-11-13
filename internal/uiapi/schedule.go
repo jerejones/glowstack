@@ -101,6 +101,9 @@ const schedWake = 30 * time.Second
 //     refused at its commit if it moved.
 type schedState struct {
 	mu sync.Mutex
+	// contended, when set (tests), is told each time a caller finds mu
+	// held and waits for it (lock).
+	contended atomic.Pointer[func()]
 	// doc is schedule.json as published; read its bytes (nil: no file),
 	// for the replace's comparison; err why it does not load.
 	doc  schedule.Doc
@@ -146,7 +149,7 @@ type schedView struct {
 // published is the schedule as published now: memory only.
 func (u *ui) published() schedView {
 	st := &u.sched
-	st.mu.Lock()
+	st.lock()
 	defer st.mu.Unlock()
 	return schedView{doc: st.doc.Clone(), read: st.read, err: st.err, site: st.site, from: st.siteFrom, gen: st.gen.Load()}
 }
@@ -163,6 +166,17 @@ func (st *schedState) publish(doc schedule.Doc, read []byte, err error, site sch
 type runNote struct {
 	start time.Time
 	said  string
+}
+
+// lock takes mu, telling contended first when it must wait.
+func (st *schedState) lock() {
+	if st.mu.TryLock() {
+		return
+	}
+	if f := st.contended.Load(); f != nil {
+		(*f)()
+	}
+	st.mu.Lock()
 }
 
 // runKey names one run of a timed look.
@@ -199,7 +213,7 @@ func (u *ui) loadSchedule(h app.Held, reload bool) {
 	}
 	site, from := u.siteOf(doc)
 	st := &u.sched
-	st.mu.Lock()
+	st.lock()
 	defer st.mu.Unlock()
 	was, wasErr, wasKey := st.doc, st.err, st.siteKey
 	st.publish(doc, read, err, site, from)
@@ -270,7 +284,7 @@ func (u *ui) startSchedule() {
 	// runs on the recording goroutine (the frame loop's, for an expiry): it
 	// waits on mu, memory only.
 	u.app.Journal.OnRecord(func(e journal.Entry) {
-		st.mu.Lock()
+		st.lock()
 		hit := false
 		for _, id := range e.IDs {
 			hit = hit || st.timedLooks[id]
@@ -357,7 +371,7 @@ func (u *ui) schedTick(now time.Time) {
 	st := &u.sched
 	st.tick.Lock()
 	defer st.tick.Unlock()
-	st.mu.Lock()
+	st.lock()
 	since := st.since
 	if now.After(st.since) {
 		st.since = now
@@ -418,7 +432,7 @@ func (u *ui) schedTick(now time.Time) {
 		}
 	}
 	if len(gone) > 0 {
-		st.mu.Lock()
+		st.lock()
 		for _, id := range gone {
 			delete(st.timedLooks, id)
 		}
@@ -498,7 +512,7 @@ func (u *ui) fire(d dueRun) {
 	// loop's history listener takes this lock).
 	missed := false
 	st := &u.sched
-	st.mu.Lock()
+	st.lock()
 	switch {
 	case refused == nil:
 		st.fired[key] = runNote{d.run.Start, id}
@@ -734,7 +748,7 @@ func (x *run) schedChange(next schedule.Doc, items []timedItem, text string, ids
 	// overlaps marked in the same hold; then this command's own item is
 	// registered (x.register), with the gate still held (Keep).
 	publish := func() {
-		st.mu.Lock()
+		st.lock()
 		st.publish(next, data, nil, site, from)
 		st.gen.Add(1)
 		u.marks.touched(touch{by: x.by, what: "schedule", words: lowerFirst(text)}, things)
@@ -1177,7 +1191,7 @@ func (u *ui) night(d schedule.Date, doc schedule.Doc, site schedule.Site, now ti
 		}
 	}
 	st := &u.sched
-	st.mu.Lock()
+	st.lock()
 	missed := make(map[string]string, len(st.missed))
 	for k, v := range st.missed {
 		missed[k] = v.said

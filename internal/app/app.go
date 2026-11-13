@@ -145,6 +145,8 @@ type App struct {
 	showsWatch atomic.Pointer[func(ShowsChange)]
 	// presetsContended is told when a caller waits for presetMu (OnContended).
 	presetsContended atomic.Pointer[func()]
+	// configContended is told when a reader waits for mu (OnContended).
+	configContended atomic.Pointer[func()]
 
 	previewID atomic.Uint64
 
@@ -330,7 +332,7 @@ func (a *App) RenderFrame(f clock.Frame) error {
 	start := time.Now()
 	// Take this frame's view; a concurrent Reload swaps in a new one for
 	// the next frame and never touches these.
-	a.mu.RLock()
+	a.rlockConfig()
 	gen, eng, comp, buf, frames, stage := a.gen, a.Engine, a.Compositor, a.buf, a.frames, a.stage
 	cfg, lay, mappings, palettes := a.Config, a.Layout, a.Mappings, a.Palettes
 	a.mu.RUnlock()

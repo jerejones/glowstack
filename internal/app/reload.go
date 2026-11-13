@@ -37,7 +37,7 @@ type View struct {
 // engine. It's safe to call from any goroutine, but not from an OnFrame
 // observer (which already runs inside a frame).
 func (a *App) Current() View {
-	a.mu.RLock()
+	a.rlockConfig()
 	defer a.mu.RUnlock()
 	return View{Config: a.Config, Layout: a.Layout, Mappings: a.Mappings, Palettes: a.Palettes, Engine: a.Engine, Gen: a.gen}
 }
