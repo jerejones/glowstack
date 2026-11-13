@@ -71,13 +71,19 @@ describe('the house', { concurrency: 1 }, () => {
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
+    // Every script file the page fetched, by name (a chunk is its name, a dash and a hash).
+    const scripts = [];
+    page.on('request', (r) => { if (r.url().endsWith('.js')) scripts.push(r.url().split('/').pop()); });
     await page.goto(`${server.url}/v2/${path}`);
     await page.waitForFunction(() => {
       const d = window.glowstack.house();
       return d && d.state !== 'loading';
     }, null, { timeout: 30_000 });
-    return { ctx, page, errors };
+    return { ctx, page, errors, scripts };
   }
+
+  /** loaded says whether a chunk of this name was fetched (the deleted shells case's has). */
+  const loaded = (scripts, name) => scripts.some((f) => f.startsWith(name + '-'));
 
   const diag = (page, fn, arg) => page.evaluate(([src, a]) => new Function('d', 'a', `return (${src})(d, a)`)(window.glowstack.house(), a), [fn.toString(), arg]);
   const stats = (page) => diag(page, (d) => d.stats());
@@ -90,7 +96,7 @@ describe('the house', { concurrency: 1 }, () => {
   // Every strip's state and the key's words are states.test.ts's and the server's health
   // (internal/uiapi's TestHealthWhenAControllerStopsAnswering); the states as drawn are this case's.
   test('the lit house at a desk: drawn in the default GL mode, its renderer named; the canvas\'s name, a key, Reset view; the states told apart in grayscale', { skip }, async () => {
-    const { ctx, page, errors } = await open(lit, DESK);
+    const { ctx, page, errors, scripts } = await open(lit, DESK);
     try {
       const d = await diag(page, (d) => ({ state: d.state, why: d.why, scene: d.scene() }));
       assert.equal(d.state, 'drawn', `the house is not drawn: ${d.why}`);
@@ -165,6 +171,10 @@ describe('the house', { concurrency: 1 }, () => {
       assert.ok(f.unanswered.spread >= f.not_wired.spread + 1.5, `the outline: spread ${f.unanswered.spread} against ${f.not_wired.spread}`);
       console.error(`house: in grayscale, ${Object.entries(f).map(([k, v]) => `${k}: ${v.marks} marks, top ${v.top}, ${v.thin} px thick, ${v.bars.length} ticks, spread ${v.spread}`).join('; ')}`);
       assert.deepEqual(errors, []);
+      // The studio loads the desktop and not the show editor, which loads only when used (the deleted
+      // shells case; tools/chunks.ts holds that each is a chunk outside the first load, not when it is fetched).
+      assert.equal(loaded(scripts, 'DesktopShell'), true, 'the studio loads the desktop');
+      assert.equal(loaded(scripts, 'ShowEditor'), false, `the studio does not load the show editor: ${scripts.join(', ')}`);
     } finally {
       await ctx.close();
     }
@@ -386,7 +396,7 @@ describe('the house', { concurrency: 1 }, () => {
   // drawing.test.ts's); a picture that is not changing is drawn again after its WebGL context is lost
   // and restored (review 1, M1); and widened to a desk, the buffer is still its size.
   test('the quiet house on a phone: a dark first load, taps and a hold, reduced motion handed on, a lost context drawn again, and a desk\'s width', { skip }, async () => {
-    const { ctx, page } = await open(quiet, PHONE);
+    const { ctx, page, scripts } = await open(quiet, PHONE);
     const opts = PHONE;
     try {
       await settled(page);
@@ -464,6 +474,8 @@ describe('the house', { concurrency: 1 }, () => {
       }, r0, { timeout: 10_000 });
       const after = await surfaces(page);
       assert.ok(after.roofs >= before.roofs * 0.9 && after.walls >= before.walls * 0.9, `after the restore: ${JSON.stringify(after)}, before ${JSON.stringify(before)}`);
+      // The phone never loads the desktop (the deleted shells case), read before the page is widened to a desk's.
+      assert.equal(loaded(scripts, 'DesktopShell'), false, `the phone loads the desktop: ${scripts.join(', ')}`);
       // At a desk's width (the desktop's own stage: a new canvas, a new renderer) the drawing buffer is
       // the size it is shown at.
       await page.setViewportSize(DESK.viewport);
