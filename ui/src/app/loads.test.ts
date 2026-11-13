@@ -370,6 +370,43 @@ test('houseLoadProblems: a load started for anything but the key\'s gen and boot
   red('async function load(token: Token, h: House)', 'async function load(token: { gen: number; boot: string | undefined }, h: House)');
 });
 
+/**
+ * frameCheckProblems reads HouseStage.tsx's tree (review 9, finding 12): a frame reaches the renderer
+ * through one h.setFrame call, in drawFrame, whose body is exactly: const v = viewRef.current; the
+ * frame refused unless accepts(v, gen); then setFrame with the check () => viewRef.current === v. The
+ * renderer asks that check when it writes the colors (drawing.test.ts, pacer.test.ts), so a frame held
+ * back under reduced motion is dropped once a newer load's view is shown; those tests hold that it is
+ * asked, this holds what HouseStage hands it. Formatting aside (spaces closed up).
+ */
+export function frameCheckProblems(t: Tree): string[] {
+  const K = SyntaxKind;
+  const flat = (n: Node) => textOf(t, n).replace(/\s+/g, ' ').trim();
+  const calls = t.all.filter((n) => n.kind === K.CallExpression && unwrap(field(n, 'expression'))?.kind === K.PropertyAccessExpression && idText(field(unwrap(field(n, 'expression')), 'name')) === 'setFrame');
+  if (calls.length !== 1) return [`${calls.length} setFrame calls in HouseStage.tsx, not one`];
+  const fn = ancestors(calls[0]!).find((n) => n.kind === K.ArrowFunction || n.kind === K.FunctionDeclaration || n.kind === K.FunctionExpression);
+  const decl = fn && up(fn);
+  if (!fn || decl?.kind !== K.VariableDeclaration || idText(field(decl, 'name')) !== 'drawFrame') return ['setFrame is not called in drawFrame'];
+  const body = list(field(fn, 'body'), 'statements').map(flat);
+  const want = ['const v = viewRef.current;', 'if (!accepts(v, gen)) return false;', 'h.setFrame(rgb, ranges, () => viewRef.current === v);', 'return true;'];
+  return JSON.stringify(body) === JSON.stringify(want) ? [] : [`drawFrame is not the view's check handed to setFrame: ${JSON.stringify(body)}`];
+}
+
+test('HouseStage hands the renderer, with each frame, the check that its view is still the one shown', () => {
+  assert.deepEqual(frameCheckProblems(parseTree('src/app/HouseStage.tsx', HOUSE_STAGE)), []);
+});
+
+test('frameCheckProblems: a frame handed with any other check, or none, is caught', () => {
+  const red = (from: string, to: string) => {
+    assert.ok(HOUSE_STAGE.includes(from), from);
+    assert.ok(frameCheckProblems(parseTree('src/app/HouseStage.tsx', HOUSE_STAGE.replace(from, to))).length >= 1, `${from} → ${to}: passed`);
+  };
+  red('h.setFrame(rgb, ranges, () => viewRef.current === v);', 'h.setFrame(rgb, ranges, () => true);'); // review 9's
+  red('h.setFrame(rgb, ranges, () => viewRef.current === v);', 'h.setFrame(rgb, ranges, () => viewRef.current !== null);');
+  red('h.setFrame(rgb, ranges, () => viewRef.current === v);', 'h.setFrame(rgb, ranges, () => viewRef.current === viewRef.current);');
+  red('    const v = viewRef.current;\n    if (!accepts(v, gen)) return false;', '    const v = viewRef.current;');
+  red('    const v = viewRef.current;\n', '    let v = viewRef.current;\n    v = null as never;\n');
+});
+
 // The token's type holds it too: a write to a field is a type error, and start freezes it.
 test('a load token is read only, at its type and as made', () => {
   const t = parseTree('src/app/loads.ts', readFileSync(join(import.meta.dirname, 'loads.ts'), 'utf8'));
