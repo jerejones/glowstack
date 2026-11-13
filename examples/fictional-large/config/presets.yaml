@@ -72,6 +72,10 @@ presets:
     name: "Meadow crawl"
     effect: bands
     params: { bands: [{ color: "#3cff00", width: 20 px }, { color: "#ff5a00", width: 3 px }], speed: 1 px/8s }
+  - id: orchard-ember
+    name: "Orchard ember"
+    effect: gradient
+    params: { palette: [[0, "#401000"], [0.5, "#ff6a00"], [1, "#ffd27a"]], span: 5 m, speed: 0.03 m/s }
 
 composites:
   - id: firefly-glitter

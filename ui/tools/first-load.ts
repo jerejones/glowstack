@@ -2,13 +2,15 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The first-load budget (plan 3.4, "Lazy loading"): the phone's first load,
-// everything the built index.html makes the browser fetch before the page
-// runs, must stay under 300 kB gzipped. The number is a loose alarm for a
-// large accidental jump, not a measured target: the app is served on the
-// house's own network, and what keeps the first load small is the chunk
-// check below, which fails on the mistake itself (a screen that should
-// load later pulled into the first load). That is the entry script, the
+// The first-load size (plan 3.4, "Lazy loading"; decision 23): the phone's
+// first load, everything the built index.html makes the browser fetch
+// before the page runs, gzipped, printed on every run. It is a number to
+// watch, not a limit: past 300 kB the tool says it is worth a look for
+// duplicated or eagerly loaded code, and still passes (the owner: "only as
+// a trigger that we may want to look at code duplication or efficiency").
+// What fails is the chunk check below, on the mistake itself (a desktop
+// screen, the show editor or three.js pulled into the phone's first load).
+// That is the entry script, the
 // modules Vite lists to preload with it (its static imports), the
 // stylesheets, and the fonts those stylesheets give for Latin text: every
 // @font-face whose unicode-range takes "A", counted at its size on disk
@@ -27,8 +29,25 @@ import { dirname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { chunkProblems, readChunks, readScripts, scriptProblems } from './chunks.ts';
 
-/** The budget, in gzipped bytes: a loose alarm, see above. */
-export const BUDGET = 300_000;
+/** Past this many gzipped bytes the first load is worth a look (decision 23); it never fails the check. */
+export const WATCH = 300_000;
+
+/** NOTE starts the line said past WATCH; check.sh carries it into its last line. */
+export const NOTE = 'first load: past 300 kB';
+
+/**
+ * verdict is what the tool says and how it exits: the size on every run;
+ * past WATCH, a line that it is worth a look (and still 0); and 1 only
+ * for a chunk problem, each listed.
+ */
+export function verdict(total: number, files: number, fonts: number, chunks: readonly string[]): { out: string[]; err: string[]; code: number } {
+  const kb = (n: number) => (n / 1000).toFixed(1) + ' kB';
+  const out = [`first load: ${kb(total)} gzipped (index.html, ${files} file${files === 1 ? '' : 's'} and ${fonts} font${fonts === 1 ? '' : 's'})`];
+  if (total > WATCH) out.push(`${NOTE}: worth a look for duplicated or eagerly loaded code (lazy() or import())`);
+  if (chunks.length) return { out, err: ['chunks:\n  ' + chunks.join('\n  ')], code: 1 };
+  out.push("chunks: the desktop, the show editor, the Workshop, /kit and the house load only when used; three.js only in the house's chunk");
+  return { out, err: [], code: 0 };
+}
 
 /** firstLoadFiles lists the scripts and stylesheets index.html loads up front. */
 export function firstLoadFiles(html: string): string[] {
@@ -92,15 +111,11 @@ function main(index: string): number {
       fonts++;
     }
   }
-  const kb = (n: number) => (n / 1000).toFixed(1) + ' kB';
-  const line = `first load: ${kb(total)} gzipped of ${kb(BUDGET)} (index.html, ${files.length} file${files.length === 1 ? '' : 's'} and ${fonts} font${fonts === 1 ? '' : 's'})`;
-  const over = total > BUDGET;
-  if (over) console.error(line + ': over budget. Load more of it with lazy() or import().');
-  else console.log(line);
   const chunks = [...scriptProblems(readScripts(index)), ...chunkProblems(readChunks(index), html)];
-  if (chunks.length) console.error('chunks:\n  ' + chunks.join('\n  '));
-  else console.log('chunks: the desktop, the show editor, the Workshop, /kit and the house load only when used; three.js only in the house\'s chunk');
-  return over || chunks.length ? 1 : 0;
+  const v = verdict(total, files.length, fonts, chunks);
+  for (const l of v.out) console.log(l);
+  for (const l of v.err) console.error(l);
+  return v.code;
 }
 
 if (import.meta.main) {

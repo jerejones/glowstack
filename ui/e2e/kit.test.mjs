@@ -29,6 +29,7 @@ import { join } from 'node:path';
 import { ROOT, chrome, playwright, socketSwitch, startGlowstack, touchActions, watch } from './harness.mjs';
 import { THRESHOLDS, focusState } from './sweep/inspect.mjs';
 import { moreOf } from '../src/kit/chipRow.ts';
+import { sections } from '../src/kit/settings.ts';
 
 /** Every touch path's events as Chrome sent them to a slider's grip: rangeGesture.ts's input. */
 const TRACES = join(ROOT, 'ui/src/kit/touchTraces.json');
@@ -108,7 +109,8 @@ describe('the controls kit', () => {
    * or behind a brace in a string is held by what it does (reviews 1 to 4 each found a spelling the
    * stylesheet reads in tools/kitcss.test.ts did not see; those are a lint now, for what no loaded
    * page shows). At the width the page is at now:
-   *   - touch-action (F6.11): every range's grip pan-y, and nothing else on the page but auto;
+   *   - touch-action (F6.11): every range's grip and every drag surface (the wheel, the dial, a band
+   *     strip and its handles) pan-y, and nothing else on the page but auto;
    *   - a range's and a switch's ring 3 px outside the part drawn: the outline's offset plus the
    *     range's padding at its ends, or the switch track's inset (their focus demos, and a range or
    *     a switch with keyboard focus when there is one, as the deleted kit cases pressed them);
@@ -127,11 +129,13 @@ describe('the controls kit', () => {
     const problems = [];
     const touch = await touchActions(page);
     const ranges = await page.locator('input[type="range"]').count();
+    const drags = await page.locator('[data-drag]').count();
     const grips = touch.filter((t) => t === "a range's grip: pan-y").length;
-    if (grips !== ranges || touch.length !== ranges) {
+    const surfaces = touch.filter((t) => t === 'a drag surface: pan-y').length;
+    if (grips !== ranges || surfaces !== drags || touch.length !== ranges + drags) {
       const counts = {};
       for (const t of touch) counts[t] = (counts[t] ?? 0) + 1;
-      problems.push(`touch-action: ${ranges} ranges, and the cascade gave ${JSON.stringify(counts)} (wanted only "a range's grip: pan-y", once for each)`);
+      problems.push(`touch-action: ${ranges} ranges and ${drags} drag surfaces, and the cascade gave ${JSON.stringify(counts)} (wanted only "a range's grip: pan-y" and "a drag surface: pan-y", once for each)`);
     }
     problems.push(...(await page.evaluate((liveSwitch) => {
       const out = [];
@@ -680,7 +684,7 @@ describe('the controls kit', () => {
     const problems = [];
     const width = await page.evaluate(() => innerWidth);
     const slider = page.getByRole('slider', { name: 'Palette repeats every' });
-    const trigger = page.getByRole('button', { name: 'Type it in meters' });
+    const trigger = page.getByRole('button', { name: 'Type it in meters' }).first(); // the kinds' own: the generated settings below have more
     await trigger.click();
     // By its label, not its role: a field drawn hidden has no role to find, and is read as not shown.
     const field = page.locator('input[aria-label="Palette repeats every, in meters"]');
@@ -1192,6 +1196,280 @@ describe('the controls kit', () => {
    *     the value and reports it, and on the strip commits "Let go at N%." (review 9 finding 11).
    * Each read follows the event it reads, settled: a range reports in the event. Leaves the link up.
    */
+  /**
+   * settingKinds reads what only a browser shows of WP5's kinds of setting on /kit, at the width the
+   * page is at (390 px), each the rendered read of a rule held below the browser:
+   *   - the generated screen draws a control for each row its pattern's schema gives (catalog.test.ts
+   *     holds every pattern's rows; this is SettingsColumn drawing Chase's);
+   *   - the wheel, the palette list and its stars, the dial, a band handle and See-through by the
+   *     keyboard alone (their wiring; the steps are their components');
+   *   - Seed (gesture.ts, review 3's M2): a number it cannot take, then Tab, shows the kit's seed again
+   *     and reports nothing; a good one is reported;
+   *   - a release-only setting (Bursts) whose drag lost its pointer capture and was released outside,
+   *     and one whose drag was cut by the link (gesture.ts's lapse, review 3's M3 and M1): each shows
+   *     the kit's value again and reports nothing; the next key is reported;
+   *   - a band: a click with a 3 px tremble on the chosen band opens its color and reorders nothing
+   *     (arbiter.ts, review 2's R2), a drag past its neighbor's middle reorders (the strip's layout);
+   *   - a finger moving up from the dial scrolls and turns nothing; one moving sideways turns it
+   *     (arbiter.ts and the drag surface's pan-y, review 1's M2);
+   *   - warm white's strip takes most of its row, its percentage at the row's end, at 100% and 130%
+   *     text (review 1's S1); the palette names end before their stars at 130% (review 2's S2).
+   * Returns the problems found.
+   */
+  async function settingKinds(page, link, send) {
+    const problems = [];
+    await listen(page);
+    const center = async (loc) => {
+      await loc.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+      await presented(page);
+      const b = await loc.boundingBox();
+      return [b.x + b.width / 2, b.y + b.height / 2];
+    };
+
+    // The generated screen: a control for each row of Chase.
+    const site = await (await fetch(gs.url + '/api/ui/v1/site')).json();
+    const chase = site.patterns.find((p) => p.id === 'chase');
+    const want = sections(chase.name, chase.settings ?? [], site.common_settings ?? []).flatMap((x) => x.rows.map((r) => r.key)).sort();
+    const gen = page.locator('[data-generated]');
+    await page.locator('[data-generated][data-pattern="chase"]').waitFor();
+    const keys = await gen.locator('[data-setting]').evaluateAll((els) => els.map((e) => [e.getAttribute('data-setting'), !!e.querySelector('button, input, [role="slider"]')]));
+    const drawn = keys.map(([k]) => k).sort();
+    if (JSON.stringify(drawn) !== JSON.stringify(want)) problems.push(`the generated screen draws ${JSON.stringify(drawn)} for Chase, not its rows ${JSON.stringify(want)}`);
+    for (const [k, control] of keys) if (!control) problems.push(`the generated screen's ${k} has nothing to press`);
+
+    // By the keyboard alone.
+    const color = page.locator('section[aria-labelledby="kit-color"]');
+    const wheel = color.getByRole('slider', { name: 'Color wheel' }).first();
+    const rows = color.getByRole('radiogroup', { name: 'Palette', exact: true });
+    const star = color.getByRole('button', { name: 'Favorite: Autumn' }).first();
+    const dial = page.getByRole('slider', { name: 'Direction', exact: true });
+    const bands = page.locator('section[aria-labelledby="kit-bands"]');
+    const right = bands.getByRole('slider', { name: 'Right edge of band 1' }).first();
+    const see = page.locator('section[aria-labelledby="kit-see-through"]');
+    const keyed = await paused(page, async () => {
+      const got = {};
+      await wheel.focus();
+      got.wheelAt = await wheel.getAttribute('aria-valuetext');
+      for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowRight');
+      got.around = await wheel.getAttribute('aria-valuetext');
+      for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowDown');
+      got.inward = await wheel.getAttribute('aria-valuetext');
+      await rows.getByRole('radio', { name: 'Rainbow' }).focus();
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Space');
+      got.palette = await rows.getByRole('radio', { name: 'Autumn' }).getAttribute('aria-checked');
+      await star.focus();
+      await page.keyboard.press('Enter');
+      got.star = await star.getAttribute('aria-pressed');
+      await dial.focus();
+      await page.keyboard.press('ArrowRight');
+      got.dial = await dial.getAttribute('aria-valuenow');
+      await bands.getByRole('button', { name: /^Orange/ }).first().focus();
+      await page.keyboard.press('Enter');
+      await right.focus();
+      await page.keyboard.press('ArrowRight');
+      got.edge = await right.getAttribute('aria-valuenow');
+      await see.getByRole('radio', { name: /^Mixes with it/ }).first().focus();
+      await page.keyboard.press('ArrowUp');
+      await page.keyboard.press('Space');
+      await committed(page);
+      got.written = (await see.getByText(/^Writes blend/).first().innerText()).trim();
+      got.says = await color.getByText('Orange, a little pale + 10% warm white').count();
+      return got;
+    }, { live: true });
+    const wantKeys = { wheelAt: 'Red', around: 'Orange', inward: 'Orange, a little pale', palette: 'true', star: 'true', dial: '41', edge: '25', written: 'Writes blend replace, opacity 1', says: 1 };
+    for (const [k, v] of Object.entries(wantKeys)) if (keyed[k] !== v) problems.push(`by the keyboard: ${k} is ${JSON.stringify(keyed[k])}, not ${JSON.stringify(v)}`);
+
+    // Seed: a number it cannot take, then Tab: the kit's seed again, nothing reported; a good one is.
+    // the kinds' Seed (the Rows section's "Seed" is a plain field, which holds no value of its own)
+    const seed = page.locator('section[aria-labelledby="kit-kinds"]').getByRole('textbox', { name: 'Seed' });
+    await seed.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    const seedWas = await seed.inputValue();
+    const seeded = await paused(page, async () => {
+      const heard = await heardSoFar(page);
+      await seed.fill('70000');
+      await page.keyboard.press('Tab');
+      await committed(page);
+      const bad = { shown: await seed.inputValue(), heard: (await heardSoFar(page)) - heard };
+      await seed.fill('123');
+      await page.keyboard.press('Tab');
+      await committed(page);
+      return { bad, good: { shown: await seed.inputValue(), heard: (await heardSoFar(page)) - heard } };
+    }, { live: true });
+    if (seeded.bad.shown !== seedWas || seeded.bad.heard !== 0) problems.push(`Seed: 70000 typed, then Tab, shows ${JSON.stringify(seeded.bad.shown)} and reported ${seeded.bad.heard} times, not ${JSON.stringify(seedWas)} and none`);
+    if (seeded.good.shown !== '123' || seeded.good.heard < 1) problems.push(`Seed: 123 typed, then Tab, shows ${JSON.stringify(seeded.good.shown)} and reported ${seeded.good.heard} times`);
+
+    // Bursts, which goes only on release: its drag ended by a lost capture, then by the link.
+    await gen.getByRole('button', { name: /^Pattern/ }).click();
+    await page.locator('dialog[open]').getByRole('radio', { name: 'Burst', exact: true }).click();
+    await page.locator('[data-generated][data-pattern="burst"]').waitFor();
+    if (await page.locator('dialog[open]').count()) await page.keyboard.press('Escape');
+    const bursts = gen.getByRole('slider', { name: 'Bursts', exact: true });
+    const [bx, by] = await center(bursts);
+    const bw = (await bursts.boundingBox()).width;
+    const was = await bursts.getAttribute('aria-valuetext');
+    // Each gesture is pressed and read with the page's clock stopped and the link live (paused), so a test
+    // process held up cannot let the link's deadline end it; the turn after a release in which the gesture
+    // lapses (gesture.ts, watchEnds) is run by hand. The link's loss, on the second route, is its own step.
+    const read = async (heard) => {
+      await page.clock.runFor(1); // the turn after the release, in which the gesture lapses
+      await committed(page);
+      return { shown: await bursts.getAttribute('aria-valuetext'), heard: (await heardSoFar(page)) - heard };
+    };
+    for (const route of ['its capture lost, released outside', 'the link lost, released once it is back']) {
+      const heard = await heardSoFar(page);
+      const press = async () => {
+        await page.mouse.move(bx - bw * 0.3, by);
+        await page.mouse.down();
+        await page.mouse.move(bx + bw * 0.3, by, { steps: 5 });
+        return bursts.getAttribute('aria-valuetext');
+      };
+      let moved, after;
+      if (route.startsWith('its capture')) {
+        after = await paused(page, async () => {
+          moved = await press();
+          await page.evaluate(() => { for (const e of document.querySelectorAll('*')) if (e.hasPointerCapture?.(1)) e.releasePointerCapture(1); });
+          await page.mouse.move(5, 5, { steps: 3 });
+          await page.mouse.up();
+          return read(heard);
+        }, { live: true });
+      } else {
+        moved = await paused(page, press, { live: true });
+        await linkLost(page, link); // the route itself: the link goes while the drag is held
+        await linkBack(page, link);
+        after = await paused(page, async () => {
+          await page.mouse.move(bx + bw * 0.35, by);
+          await page.mouse.up();
+          return read(heard);
+        }, { live: true });
+      }
+      if (moved === was) problems.push(`Bursts, ${route}: the drag never moved it from ${was}`);
+      if (after.shown !== was || after.heard !== 0) problems.push(`Bursts, ${route}: shows ${JSON.stringify(after.shown)} and reported ${after.heard} times, not the kit's ${JSON.stringify(was)} and none`);
+    }
+    const next = await paused(page, async () => {
+      const heard = await heardSoFar(page);
+      await bursts.focus();
+      await page.keyboard.press('ArrowRight');
+      await committed(page);
+      return { shown: await bursts.getAttribute('aria-valuetext'), heard: (await heardSoFar(page)) - heard };
+    }, { live: true });
+    if (next.heard !== 1 || next.shown === was) problems.push(`Bursts: the key after shows ${JSON.stringify(next.shown)} and was reported ${next.heard} times, not once`);
+    await gen.getByRole('button', { name: /^Pattern/ }).click();
+    await page.locator('dialog[open]').getByRole('radio', { name: 'Chase', exact: true }).click();
+    await page.locator('[data-generated][data-pattern="chase"]').waitFor();
+    if (await page.locator('dialog[open]').count()) await page.keyboard.press('Escape');
+
+    // A band: a click with a tremble opens its color and reorders nothing; a drag past its neighbor reorders.
+    const order = () => bands.locator('[data-band]').first().evaluate((e) => [...e.parentElement.querySelectorAll('[data-band]')].map((b) => getComputedStyle(b).backgroundColor).join());
+    const band = (i) => bands.locator(`[data-band="${i}"]`).first();
+    const before = await order();
+    const [x0, y0] = await center(band(0));
+    const opened = page.locator('dialog[open]');
+    const tremble = await paused(page, async () => {
+      await page.mouse.move(x0, y0);
+      await page.mouse.down();
+      await page.mouse.move(x0 + 3, y0);
+      await page.mouse.up();
+      await committed(page);
+      return { open: (await opened.count()) === 1, order: await order() };
+    }, { live: true });
+    if (!tremble.open) problems.push('a click with a 3 px tremble on the chosen band did not open its color');
+    if (tremble.order !== before) problems.push('a click on a band reordered the bands');
+    if (tremble.open) {
+      // The color it opened waits for the link like the bands it edits (review 2's S1): with the link
+      // lost, its swatches are disabled and say why, and a press on one reaches nothing.
+      await linkLost(page, link);
+      const green = opened.getByRole('radio', { name: 'Green' });
+      const lost = await green.evaluate((e) => {
+        const ids = [e, ...e.querySelectorAll('*'), e.closest('[aria-describedby]')].flatMap((x) => (x?.getAttribute('aria-describedby') ?? '').split(' ')).filter(Boolean);
+        return { disabled: e.matches(':disabled, [aria-disabled="true"], [data-disabled]'), why: ids.map((id) => document.getElementById(id)?.textContent.trim()).filter(Boolean).join(' ') };
+      });
+      const heardThen = await heardSoFar(page);
+      await green.click({ force: true }).catch(() => {});
+      await committed(page);
+      if (!lost.disabled) problems.push("with the link lost, the band's color dialog's Green is not disabled");
+      if (!lost.why) problems.push("with the link lost, the band's color dialog's Green says no reason");
+      if ((await heardSoFar(page)) !== heardThen) problems.push(`with the link lost, a press on the band's color dialog's Green was reported`);
+      await linkBack(page, link);
+      await page.keyboard.press('Escape');
+    }
+    await opened.waitFor({ state: 'detached' }).catch(() => problems.push('the band\'s color did not close on Escape'));
+    const b0 = await band(0).boundingBox();
+    const b1 = await band(1).boundingBox();
+    const dragged = await paused(page, async () => {
+      await page.mouse.move(b0.x + b0.width / 2, b0.y + b0.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(b1.x + b1.width / 2 + b0.width / 2 + 4, b0.y + b0.height / 2, { steps: 8 });
+      await page.mouse.up();
+      await committed(page);
+      return order();
+    }, { live: true });
+    if (dragged === before) problems.push('a drag of band 1 past its neighbor\'s middle reordered nothing');
+
+    // The dial by a finger: up scrolls and turns nothing; sideways turns it.
+    const [dx, dy] = await center(dial);
+    const up = await paused(page, async () => {
+      const turned = await dial.getAttribute('aria-valuenow');
+      const heard = await heardSoFar(page);
+      const top = await page.evaluate(() => scrollY);
+      await send('touchStart', dx, dy + 40);
+      for (let i = 1; i <= 6; i++) await send('touchMove', dx + i, dy + 40 - i * 16);
+      await send('touchEnd');
+      await presented(page);
+      return { scrolled: (await page.evaluate(() => scrollY)) !== top, turned: (await dial.getAttribute('aria-valuenow')) !== turned, heard: (await heardSoFar(page)) - heard, at: await dial.getAttribute('aria-valuenow') };
+    }, { live: true });
+    if (!up.scrolled) problems.push('a finger moving up from the dial did not scroll the page');
+    if (up.turned || up.heard) problems.push(`a finger moving up from the dial turned it to ${up.at}`);
+    const [sx, sy] = await center(dial);
+    const sideways = await paused(page, async () => {
+      const heard = await heardSoFar(page);
+      await send('touchStart', sx - 40, sy - 30);
+      for (let i = 1; i <= 6; i++) await send('touchMove', sx - 40 + i * 14, sy - 30);
+      await send('touchEnd');
+      await committed(page);
+      return (await heardSoFar(page)) - heard;
+    }, { live: true });
+    if (!sideways) problems.push('a finger moving sideways on the dial did not turn it');
+
+    // Warm white's strip, and the palette names beside their stars, as laid out.
+    const warm = color.getByRole('slider', { name: 'Warm white' }).first();
+    for (const scale of [1, 1.3]) {
+      await page.evaluate((s) => { document.documentElement.style.fontSize = s === 1 ? '' : `${s * 100}%`; }, scale);
+      await warm.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+      await presented(page);
+      const fit = await warm.evaluate((input) => {
+        // its block: the one under the "Warm white" heading; its percentage: the strip's number, at the end
+        let block = input.parentElement;
+        while (block && ![...block.querySelectorAll('h3')].some((h) => h.textContent.trim() === 'Warm white')) block = block.parentElement;
+        const pct = [...block.querySelectorAll('[aria-hidden="true"]')].find((e) => /\d%$/.test(e.textContent.trim()));
+        const r = block.getBoundingClientRect();
+        return { strip: input.parentElement.getBoundingClientRect().width, row: r.width, pctEnd: pct?.getBoundingClientRect().right ?? 0, rowEnd: r.right };
+      });
+      if (fit.strip < fit.row * 0.55) problems.push(`at ${scale * 100}% text, warm white's strip is ${Math.round(fit.strip)} px of its ${Math.round(fit.row)} px row`);
+      if (fit.pctEnd < fit.rowEnd - 40) problems.push(`at ${scale * 100}% text, warm white's percentage ends ${Math.round(fit.rowEnd - fit.pctEnd)} px before its row's end`);
+      if (scale === 1) continue;
+      await rows.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+      await presented(page);
+      problems.push(...(await color.evaluate((sec) => {
+        const out = [];
+        const stars = [...sec.querySelectorAll('button[aria-label^="Favorite: "]')];
+        for (const r of sec.querySelectorAll('[role=radiogroup][aria-label="Palette"] [role=radio]')) {
+          const name = r.lastElementChild;
+          const label = name.textContent.trim();
+          const st = stars.find((x) => x.getAttribute('aria-label') === `Favorite: ${label}`);
+          if (!st) continue;
+          const range = document.createRange();
+          range.selectNodeContents(name);
+          const words = [...range.getClientRects()].reduce((m, x) => Math.max(m, x.right), 0);
+          if (words > st.getBoundingClientRect().left - 4) out.push(`at 130% text, the palette "${label}": its words end at ${Math.round(words)}, its star begins at ${Math.round(st.getBoundingClientRect().left)}`);
+        }
+        return out;
+      })));
+    }
+    await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+    return problems;
+  }
+
   async function cutDrag(page, link, name, send) {
     const problems = [];
     const width = await page.evaluate(() => innerWidth);
@@ -1442,6 +1720,8 @@ describe('the controls kit', () => {
       problems.push(...(await lostEditors(page, link)));
       // A hold and a drag, each under way when the link is lost (the deleted M5 and M6 cases).
       problems.push(...(await cutHold(page, link, send)), ...(await cutDrag(page, link, 'Brightness of Plum dusk', send)), ...(await cutDrag(page, link, 'Speed', send)));
+      // WP5's kinds of setting: what only a browser shows of them (settingKinds says what, and what holds each rule).
+      problems.push(...(await settingKinds(page, link, send)));
       // A tap on a stepper's button reaches the consumer once, with the permit its press took (pressRepeat.ts
       // holds the rule; the sheet's stepper is tapped in reduced, above).
       problems.push(...(await tapOnce(page, page.getByRole('group', { name: 'Band width', exact: true }), 'at 390 px: the page')));

@@ -862,6 +862,17 @@ type HouseLook struct {
 	// topic.
 	// Settings are the settings it sets itself, over its look's.
 	Settings map[string]any `json:"settings"`
+	// Values are the settings it plays with: its saved look's, with its
+	// own (Settings) over them. A setting not here plays at its pattern's
+	// default (the site document's schema). A screen that edits a look's
+	// settings reads them here.
+	Values map[string]any `json:"values"`
+	// Pitch is the meters a light of it takes, as the renderer turns a
+	// length in lights ("12 px") into meters for it: the pitch of the run
+	// that has most of its lights (the engine's areaPitch). A screen says
+	// and writes lights with this and nothing else. 0 when it cannot be
+	// inspected.
+	Pitch float64 `json:"pitch"`
 	// Until is when it takes itself off; null if it stays on.
 	Until *time.Time `json:"until"`
 	// Owner is who it belongs to: "api", "cli", "calibration", or

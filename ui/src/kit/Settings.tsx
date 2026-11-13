@@ -35,6 +35,7 @@ import { Choice } from './Choice.tsx';
 import { Icon, TRAVELS, type IconName } from './Icon.tsx';
 import { Slider } from './Slider.tsx';
 import { TextField } from './TextField.tsx';
+import { useHeldValue } from './useHeldValue.ts';
 import { defined, demoAttrs, Guarded, Reasoned, useGated, type Demo, type Gated, type GuardProps, type Report } from './control.tsx';
 import { inUnits, readLength, readWhole, seedOf, spoken, stepLimits, typedDecimal, UNIT_WORD, UNITS, type Unit } from './units.ts';
 import type { RGB } from './BrightnessStrip.tsx';
@@ -314,32 +315,41 @@ export function Stepper({ label, value, min = 1, max = Infinity, words, minReaso
   );
 }
 
-export function Seed({ value, onChange, ...gate }: Gated & { value: number; onChange?: (seed: number) => void }) {
+/**
+ * Seed: the number and Shuffle. What is typed is a gesture, held by
+ * useHeldValue like every setting's (WP5 review 3, M2): the field shows the
+ * typed number while the field is being typed in, and the server's value
+ * otherwise. Each valid number is a step (`onChange(n, false)`); leaving the
+ * field ends it, sending the last valid number (`true`), or abandoning it
+ * when what is left is not a number (`'cancel'`, which reaches the consumer
+ * even while the control is inert, since it sends nothing). Shuffle is a
+ * gesture of one press. A refusal or the link closing returns the field to
+ * the server's value when the typing ends.
+ */
+export function Seed({ value, onChange, onCancel, ...gate }: Gated & { value: number; onChange?: (seed: number, end?: boolean) => void; onCancel?: (seed: number) => void }) {
   const { isDisabled, reason, report, guard } = useGated(gate);
-  const [typed, setTyped] = useState(String(value));
-  useEffect(() => setTyped(String(value)), [value]);
-  const n = Number(typed);
-  const error = /^\d{1,5}$/.test(typed.trim()) && n <= 65535 ? null : 'Use a number up to 65535';
+  const valid = (t: string) => seedOf(t) !== null;
+  const held = useHeldValue<string>(String(value), {
+    pointer: false,
+    inert: isDisabled,
+    send: (t, phase) => {
+      // The ended gesture's own cancel sends nothing, so it reaches the sender inert too (review 3, M2).
+      if (phase === 'cancel') onCancel?.(seedOf(t) ?? value);
+      else {
+        const v = seedOf(t);
+        if (v !== null) report(onChange)(v, phase);
+      }
+    },
+  });
+  const typed = held.value;
+  const error = held.active && !valid(typed) ? 'Use a number up to 65535' : null;
   // One line says why both are disabled, and describes both.
   return (
     <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
       {() => (
-        <div className={cx(styles.seed)}>
-          <TextField
-            label="Seed"
-            showLabel
-            numeric
-            value={typed}
-            error={error}
-            disabled={reason}
-            reasonElsewhere
-            onChange={(t) => {
-              setTyped(t);
-              const v = seedOf(t);
-              if (v !== null) report(onChange)(v);
-            }}
-          />
-          <Button size="md" icon="shuffle" block disabled={reason} reasonElsewhere onPress={() => report(onChange)(Math.floor(Math.random() * 65536))}>
+        <div className={cx(styles.seed)} onBlur={() => held.active && (valid(held.value) ? held.end() : held.cancel())}>
+          <TextField label="Seed" showLabel numeric value={typed} error={error} disabled={reason} reasonElsewhere onChange={(t) => held.move(t)} />
+          <Button size="md" icon="shuffle" block disabled={reason} reasonElsewhere onPress={() => report(onChange)(Math.floor(Math.random() * 65536), true)}>
             Shuffle
           </Button>
         </div>
@@ -349,7 +359,8 @@ export function Seed({ value, onChange, ...gate }: Gated & { value: number; onCh
 }
 
 /** `demo` (/kit only) draws a state on the slider. */
-export function Length({ label, meters, min, max, perMeter, unit, onUnit, onChange, demo, ...gate }: Gated & { label: string; meters: number; min: number; max: number; perMeter: number; unit: Unit; onUnit?: (u: Unit) => void; onChange?: (m: number) => void; demo?: Demo | undefined }) {
+/** `onChangeEnd` is once at the end of each change: a drag let go, a key's step, a typed length applied. */
+export function Length({ label, meters, min, max, perMeter, unit, onUnit, onChange, onChangeEnd, demo, ...gate }: Gated & { label: string; meters: number; min: number; max: number; perMeter: number; unit: Unit; onUnit?: (u: Unit) => void; onChange?: (m: number) => void; onChangeEnd?: ((m: number) => void) | undefined; demo?: Demo | undefined }) {
   const { isDisabled, reason, why, report, guard } = useGated(gate);
   const [typing, setTyping] = useState(false);
   const trigger = useReturnFocus(typing);
@@ -361,7 +372,7 @@ export function Length({ label, meters, min, max, perMeter, unit, onUnit, onChan
     <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
       {() => (
         <div className={cx(styles.length)}>
-          <Slider label={label} valueText={`${all.m} · ${all.ft} · ${all.lights}`} spoken={spoken(meters, perMeter, unit)} value={meters} min={min} max={max} step={0.1} onChange={report(onChange)} demo={demo} {...shared} />
+          <Slider label={label} valueText={`${all.m} · ${all.ft} · ${all.lights}`} spoken={spoken(meters, perMeter, unit)} value={meters} min={min} max={max} step={0.1} onChange={report(onChange)} onChangeEnd={report(onChangeEnd)} demo={demo} {...shared} />
           {typing ? (
             <NumberEditor
               label={`${label}, in ${UNIT_WORD[unit]}`}
@@ -372,6 +383,7 @@ export function Length({ label, meters, min, max, perMeter, unit, onUnit, onChan
               read={(t) => readLength(t, unit, perMeter, min, max)}
               onApply={report((m: number) => {
                 onChange?.(m);
+                onChangeEnd?.(m);
                 setTyping(false);
               })}
               onCancel={() => setTyping(false)}

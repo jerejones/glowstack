@@ -250,8 +250,13 @@ test('lint: every touch-action a stylesheet declares is one of four, and a range
   }
   assert.deepEqual(declared.sort(), [
     'src/app/HouseStage.module.css .canvas: none', // the house's own pan, pinch and pick (house.ts)
+    // the drag surfaces (usePointerDrag.ts, data-drag): up and down scroll, sideways drags, as a range's grip
+    'src/kit/Bands.module.css .handle: pan-y',
+    'src/kit/Bands.module.css .strip: pan-y',
     'src/kit/BrightnessStrip.module.css .grip: pan-y',
+    'src/kit/Dial.module.css .dial: pan-y',
     'src/kit/Slider.module.css .grip: pan-y',
+    'src/kit/Wheel.module.css .disc: pan-y',
     'src/phone/Tonight.module.css .swipe: pan-y', // a card's sideways swipe takes it off; up and down scroll the page
     'src/phone/TryOn.module.css .hold: none', // held to see the house without the try-on: a hold, not a scroll
   ]);

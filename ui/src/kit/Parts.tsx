@@ -7,7 +7,8 @@
 //   AddRow        a dashed row that adds one more of something ("Add a
 //                 band", "Try another look with it")
 //   Skeleton      the gray shape a control takes while it loads: loading
-//                 keeps the shape (chip, pill, row, line, tile, strip)
+//                 keeps the shape (chip, pill, row, line, tile, strip, the
+//                 wheel's disc, the dial)
 //   Tile          a number with its name, which opens its detail (Health):
 //                 last known while reconnecting, "?" and a red line when
 //                 it cannot be read
@@ -36,7 +37,7 @@ export function AddRow({ children, onPress, demo, ...gate }: Gated & { children:
   );
 }
 
-export type SkeletonShape = 'chip' | 'pill' | 'row' | 'line' | 'tile' | 'strip' | 'choice';
+export type SkeletonShape = 'chip' | 'pill' | 'row' | 'line' | 'tile' | 'strip' | 'choice' | 'disc' | 'dial';
 
 /** Skeleton draws one shape in gray. A group of them is one loading thing: give the group its words ("Loading"). */
 export function Skeleton({ shape, width }: { shape: SkeletonShape; width?: number }) {

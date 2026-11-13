@@ -12,6 +12,7 @@ import (
 
 	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/fakewled"
+	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/stack"
 )
 
@@ -291,5 +292,27 @@ func shown(t *testing.T, d *fakewled.Device, what string, ok func([]byte) bool) 
 		case <-deadline:
 			t.Fatalf("%s: never shown", what)
 		}
+	}
+}
+
+// A look's values are what it plays with: its saved look's settings, with
+// its own over them, so a screen editing its settings can show them.
+func TestHouseLookValues(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	l := stack.Layer{Preset: "slow-crawl", Params: map[string]any{"speed": "0 m/s"}}
+	l.SetPlace([]string{"porch"}, nil)
+	if _, err := r.a.Stack.Push(journal.API, l); err != nil {
+		t.Fatal(err)
+	}
+	h := r.uiOf().house()
+	if len(h.Looks) != 1 {
+		t.Fatalf("%d looks", len(h.Looks))
+	}
+	got := h.Looks[0]
+	if got.Pattern != "bands" || got.Values["speed"] != "0 m/s" || got.Values["bands"] == nil {
+		t.Errorf("values %+v of %s", got.Values, got.Pattern)
+	}
+	if _, ok := got.Settings["bands"]; ok {
+		t.Error("its own settings took its saved look's")
 	}
 }

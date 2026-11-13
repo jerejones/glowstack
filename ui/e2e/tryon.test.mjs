@@ -800,6 +800,147 @@ describe('the try-on', { concurrency: 16 }, () => {
     }
   });
 
+  // WP5's settings screens of a look that is on, on a phone, once: the screens wire what unit tests hold
+  // (kit/gesture.ts, phone/settings/lookSender.ts and visit.ts, kit/settings.ts, kit/seeThrough.ts) and
+  // what /kit's reads show of each control (kit.test.mjs, settingKinds), to the house: the site document
+  // refused and Try again (review 1, S2); the house's value shown, a key's step sent, a change from
+  // elsewhere shown, a refusal said at its control with the house's value (review 2, R1); Color's swatch on
+  // its own screen; lights at the renderer's pitch (review 1, M6); See-through's row following a blend
+  // changed elsewhere (review 1, M5); and the whole visit one step of the phone's Undo (review 1, M3).
+  y2.test("a look's settings on a phone: from the house, to the house, and the visit one undo", { skip }, async () => {
+    const api = async (method, path, body) => {
+      const r = await fetch(gs.url + path, { method, headers: { 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
+      if (!r.ok) throw new Error(`${method} ${path}: ${await r.text()}`);
+      return r.status === 204 ? {} : r.json();
+    };
+    const { id } = await api('POST', '/api/v1/layers', { effect: 'solid', target: 'porch', params: { color: '#ff0000', brightness: 0.5 } });
+    const params = async () => (await layers()).find((l) => l.id === id).params;
+    const { ctx, page } = await phone();
+    // The page's clock, running as real time does, so the abandoned drag below is read with it stopped (paused).
+    await ctx.clock.install();
+    const seen = watch(page);
+    const refuse = (r) => r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'busy', text: 'Another change to this look is still being made.' } }) });
+    try {
+      // The site document refused: the screen says so, and comes with Try again.
+      await page.route('**/api/ui/v1/site*', (r) => r.fulfill({ status: 503, body: 'down' }));
+      await page.goto(`${gs.url}/v2/look/${id}/more`);
+      await page.getByText("The house's settings could not be read").waitFor();
+      await page.unroute('**/api/ui/v1/site*');
+      await page.getByRole('button', { name: 'Try again' }).click();
+      const bright = page.getByRole('slider', { name: 'Brightness', exact: true });
+      await bright.waitFor();
+      await live(page);
+      const says = () => bright.getAttribute('aria-valuetext');
+      assert.match(await says(), /^50 percent/, "the house's brightness");
+      // A key's step goes to the house; then Color's swatch, on its own screen.
+      await bright.focus();
+      await page.keyboard.press('ArrowRight');
+      await until(async () => (await params()).brightness === 0.51, 'brightness 51% on the house');
+      await page.getByRole('button', { name: /^Color/ }).click();
+      await page.locator('main h1', { hasText: 'Color' }).waitFor();
+      await page.getByRole('radio', { name: 'Green' }).click();
+      await until(async () => (await params()).color === '#00ff40', 'green on the house');
+      // The visit is one step: on Tonight, the phone's Undo takes back both.
+      await page.getByRole('button', { name: 'Close' }).click();
+      await page.locator('main h1', { hasText: 'More settings' }).waitFor();
+      await page.goto(`${gs.url}/v2/`);
+      const undone = page.waitForResponse((r) => r.url().includes('/do/undo'));
+      await page.getByRole('button', { name: /^Undo: / }).click();
+      await (await undone).finished(); // its answer read before the screen moves on, so the request is not cut off
+      await until(async () => {
+        const p = await params();
+        return p.color === '#ff0000' && p.brightness === 0.5;
+      }, 'one undo restores the color and the brightness');
+
+      // A second visit: a change from elsewhere shows; a refusal is said at its control, which shows the house's value.
+      await page.goto(`${gs.url}/v2/look/${id}/more`);
+      await bright.waitFor();
+      await live(page);
+      await api('PATCH', `/api/v1/layers/${id}`, { params: { brightness: 0.4 } });
+      await until(async () => /^40 percent/.test(await says()), 'a change from elsewhere shows');
+      await page.route('**/do/look.change', refuse);
+      await bright.focus();
+      await page.keyboard.press('ArrowRight');
+      await page.getByText('Another change to this look is still being made.').waitFor();
+      await until(async () => /^40 percent/.test(await says()), "refused: the house's value shows");
+      await page.unroute('**/do/look.change');
+      // A drag abandoned while its next step waits behind the command in flight (review 4, M1): its first
+      // step's reply is held; the pacer hands the next to the queue; the window blurs. The strip shows
+      // the house's value, and when the held reply comes nothing more is sent (lookSender.test.ts holds
+      // the rule, with the real queue; this is the screen wiring it).
+      const posts = [];
+      const post = (r) => r.method() === 'POST' && r.url().includes('/do/look.change') && posts.push(JSON.parse(r.postData() ?? '{}').settings);
+      page.on('request', post);
+      let answer;
+      const held = new Promise((ok) => (answer = ok));
+      await page.route('**/do/look.change', async (r) => {
+        await held;
+        await r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'busy', text: 'Held, then refused.' } }) });
+      });
+      await bright.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+      const b = await bright.boundingBox();
+      const y = b.y + b.height / 2;
+      await paused(page, async () => {
+        await page.mouse.move(b.x + b.width * 0.25, y);
+        await page.mouse.down();
+        await page.mouse.move(b.x + b.width * 0.75, y, { steps: 3 });
+        await page.clock.runFor(100); // the pacer hands the last step on: it waits behind the first
+        await page.evaluate(() => dispatchEvent(new Event('blur')));
+        await page.clock.runFor(1); // the blur is judged a turn later: the gesture lapses
+        await until(async () => /^40 percent/.test(await says()), "the abandoned drag shows the house's value");
+        await page.mouse.up();
+        assert.equal(posts.length, 1, 'only the first step was sent');
+        answer();
+        await page.getByText('Held, then refused.').waitFor();
+      }, { live: true });
+      page.off('request', post);
+      await page.unroute('**/do/look.change');
+      assert.equal(posts.length, 1, `nothing sent after the held reply: ${JSON.stringify(posts)}`);
+      assert.equal((await params()).brightness, 0.4, 'and the house keeps its value');
+      // 60 lights typed on Porch, of mixed pitches, is what the renderer reads as 60: 0.625 m at its 96 a meter.
+      const offset = page.locator('[data-setting="offset"]');
+      await offset.getByRole('radio', { name: /lights$/ }).click();
+      await offset.getByRole('button', { name: 'Type it in lights' }).click();
+      await page.keyboard.press('ControlOrMeta+a');
+      await page.keyboard.type('60');
+      await page.keyboard.press('Enter');
+      await until(async () => (await params()).offset !== undefined, 'the offset is written');
+      const written = (await params()).offset;
+      const m = /^([\d.]+) (m|px)/.exec(written);
+      const meters = m && (m[2] === 'px' ? Number(m[1]) / 96 : Number(m[1]));
+      assert.ok(m && Math.abs(meters - 60 / 96) < 1e-3, `60 lights wrote ${written}, not 0.625 m`);
+      // See-through follows a blend changed elsewhere.
+      await page.getByRole('button', { name: /^See-through/ }).click();
+      await page.locator('main h1', { hasText: 'See-through' }).waitFor();
+      await api('PATCH', `/api/v1/layers/${id}`, { params: { blend: 'add', opacity: 0.7 } });
+      await page.getByRole('radio', { name: /^Adds its light/, checked: true }).waitFor();
+      // A look whose palette is its own stops (review 4, N1): its row shows its strip and a plain name, the
+      // palette list offers the named ones, and a named one chosen, then Undo, gives back the exact stops
+      // (settings.test.ts holds the read).
+      const OWN = [[0, '#401000'], [0.5, '#ff6a00'], [1, '#ffd27a']];
+      const own = (await api('POST', '/api/v1/layers', { effect: 'gradient', target: 'porch', params: { palette: OWN, span: '5 m' } })).id;
+      const palette = async () => (await layers()).find((l) => l.id === own).params.palette;
+      await page.goto(`${gs.url}/v2/look/${own}/more`);
+      const row = page.getByRole('button', { name: /^Palette/ });
+      await row.waitFor();
+      await live(page);
+      assert.match(await row.innerText(), /This look's own colors/, 'the row names the look\'s own palette');
+      await row.click();
+      await page.getByRole('radio', { name: "This look's own colors", checked: true }).waitFor();
+      await page.getByRole('radio', { name: 'Ember', exact: true }).click();
+      await until(async () => (await palette()) === 'ember' || (await palette()) === 'Ember', 'Ember on the house');
+      await page.goto(`${gs.url}/v2/`);
+      const back = page.waitForResponse((r) => r.url().includes('/do/undo'));
+      await page.getByRole('button', { name: /^Undo: / }).click();
+      await (await back).finished();
+      await until(async () => JSON.stringify(await palette()) === JSON.stringify(OWN), `Undo gives back the exact stops (now ${JSON.stringify(await palette())})`);
+      // the two answers staged above, each reported once as an error and once as a response
+      assert.deepEqual(seen.errors.filter((e) => !/^(http 409: .*\/do\/look\.change|http 503: .*\/api\/ui\/v1\/site|console: Failed to load resource: the server responded with a status of (409 \(Conflict\)|503 \(Service Unavailable\)))$/.test(e)), []);
+    } finally {
+      await ctx.close();
+    }
+  });
+
   // The reply to Put on lost (Checking…, then the truth, and Try again with the same id, once) is
   // putting.test.ts's ("no answer: Checking…"): going straight to "did not go on", and Try again
   // with a new id, are each red there.
