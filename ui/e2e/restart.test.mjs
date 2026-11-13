@@ -71,6 +71,26 @@ async function reach(page, press, url, { needsLive = true } = {}) {
 }
 const tonight = (u) => u.pathname.endsWith('/v2/');
 
+/**
+ * wayBack moves the page, in the same document (as Forward would), to path, a screen with one way on
+ * (Message: a page that is not there, or a desk job on the phone), and holds what the deleted shells
+ * cases read there: the heading, the words in main (the rule's are page.test.ts's; this is Message
+ * rendering them), and that pressing the way back leads to the mount, whose heading is home. The router moves in the press
+ * itself (React Aria's RouterProvider), so where the page is after the click is settled. A way back
+ * that leads nowhere fails here, after the page is put back at the mount for what follows.
+ */
+async function wayBack(page, path, heading, line, way, home) {
+  await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, path);
+  await page.locator('main h1').filter({ hasText: heading }).waitFor();
+  const words = await page.locator('main').innerText();
+  await page.getByRole('link', { name: way, exact: true }).click();
+  const at = await page.evaluate(() => location.pathname);
+  if (!at.endsWith('/v2/')) await page.evaluate(() => { history.pushState(null, '', '/v2/'); dispatchEvent(new PopStateEvent('popstate')); });
+  await page.locator('main h1').filter({ hasText: home }).waitFor();
+  assert.match(words, line, `${path}: the words in main`);
+  assert.ok(at.endsWith('/v2/'), `${path}: "${way}" pressed, and the page is at ${at}, not the mount`);
+}
+
 /** colored counts the pixels of the house's picture that are not gray: lit light, as a person sees it. */
 async function colored(page) {
   const png = (await page.locator('canvas[role="img"]').screenshot()).toString('base64');
@@ -178,6 +198,8 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     assert.deepEqual([Math.round(lb.width), Math.round(lb.height), Math.round(lb.x + lb.width)], [156, 36, 1420], 'the last button is 156 px, at the right edge');
     await page.goBack();
     await page.waitForURL((u) => u.pathname.endsWith('/v2/'));
+    // A page that is not there, at a desk: its words in main, and its way back works (the deleted not-found case).
+    await wayBack(page, 'nope/at/all', 'There’s no page here', /no page at “\/nope\/at\/all”/, 'Go to the studio', 'Studio');
     // and at the deleted case's widths: the mark alone at 900 and 1279 px, the name from 1280.
     for (const [width, word] of [[1280, true], [1279, false], [900, false]]) {
       await page.setViewportSize({ width, height: 900 });
@@ -187,6 +209,9 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     }
     await page.setViewportSize(VIEWPORTS[0].viewport);
     await page.locator('[data-shell="phone"]').first().waitFor();
+    // On the phone: a place that is not there, and a desk job (the deleted not-found and desk-job cases).
+    await wayBack(page, 'place/no-such-place', 'There’s no such place', /“no-such-place” isn’t a place on this house/, 'Go to Tonight', 'Tonight');
+    await wayBack(page, 'shows/1', 'Show editor', /This is done at a desk\./, 'Back to Tonight', 'Tonight');
     await undo.waitFor();
     assert.equal(await connBar.innerText(), '', 'the reconnecting bar says nothing while connected');
 
