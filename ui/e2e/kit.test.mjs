@@ -9,7 +9,10 @@
 // touch on a slider as Chrome orders its events (review 2, M1), the
 // wiring the unit tests cannot see (a key's step heard as a whole change,
 // a number editor taking focus, its keyboard, Enter and Escape, focus
-// given back, a chip row's arrow pressed), the swatches on one line, and
+// given back, at 390 and 1440 px; the stepper's typed number; a question
+// dismissed with Escape; a chip row's arrow pressed), each disabled
+// control's reason in its words, rendered and in the accessibility tree,
+// the swatches on one line, and
 // what the kit's stylesheets promise of a computed value (computed and
 // states, below: touch-action, ring offsets, the disabled fill, chosen and
 // focused, edges and tracks at 3 to 1, a row of buttons, the pointer's and
@@ -583,12 +586,60 @@ describe('the controls kit', () => {
     document.head.append(st);
   }, on);
 
+  /** The palette length's words at each value the editors below apply (units.test.ts holds the rule; this is Length's wiring of it). */
+  const PALETTE = { '4.5': '4.5 meters, 15 feet, 270 lights', 6: '6 meters, 20 feet, 360 lights' };
+
   /**
    * focusedName is what has focus, by its accessible name: aria-label, else its words. Read after a
    * press or a key: React commits a discrete event's update and runs its effects (the editors'
    * autofocus and useReturnFocus) before the press returns, so the value is settled.
    */
   const focusedName = (page) => page.evaluate(() => { const e = document.activeElement; return !e || e === document.body ? 'the page' : e.getAttribute('aria-label') ?? e.textContent; });
+
+  /**
+   * lengthEditor types a length in meters, as the deleted M2 case did at 390 and at 1440: the field
+   * shown and taking focus, the decimal keyboard, Enter applying `value` (the slider then says its
+   * words in full, PALETTE), focus back on the opener, out of range Apply off and described by its
+   * field's line, which says the range, and Escape leaving with nothing applied and focus back. What
+   * it reads is units.test.ts's; this is NumberEditor's and Length's wiring, at the width the page
+   * is at. Returns the problems found, each with the width.
+   */
+  async function lengthEditor(page, value) {
+    const problems = [];
+    const width = await page.evaluate(() => innerWidth);
+    const slider = page.getByRole('slider', { name: 'Palette repeats every' });
+    const trigger = page.getByRole('button', { name: 'Type it in meters' });
+    await trigger.click();
+    // By its label, not its role: a field drawn hidden has no role to find, and is read as not shown.
+    const field = page.locator('input[aria-label="Palette repeats every, in meters"]');
+    await field.waitFor({ state: 'attached' });
+    const took = await focusedName(page);
+    if (!(await field.isVisible()) || took !== 'Palette repeats every, in meters') {
+      problems.push(`at ${width} px: the length's editor ${(await field.isVisible()) ? 'is shown' : 'is not shown'}, and focus is on ${JSON.stringify(took)}, not its field`);
+      return problems; // nothing below can be typed
+    }
+    if ((await field.getAttribute('inputmode')) !== 'decimal') problems.push(`at ${width} px: meters open the ${await field.getAttribute('inputmode')} keyboard`);
+    await field.fill(value);
+    await page.keyboard.press('Enter');
+    await field.waitFor({ state: 'detached' });
+    const said = await slider.getAttribute('aria-valuetext');
+    if (said !== PALETTE[value]) problems.push(`at ${width} px: Enter on ${value}: the slider says ${JSON.stringify(said)}, not "${PALETTE[value]}"`);
+    if (!(await focusedName(page))?.startsWith('Type it in meters')) problems.push(`at ${width} px: focus after Enter: ${await focusedName(page)}`);
+    await trigger.click();
+    // Out of range, Apply is off and says why, by the same line as its field (the deleted M2 case).
+    await field.fill('99');
+    const apply = field.locator('xpath=ancestor::form').getByRole('button', { name: 'Apply' });
+    await page.waitForFunction((e) => e.disabled || e.getAttribute('aria-disabled') === 'true', await apply.elementHandle());
+    const line = await field.getAttribute('aria-describedby');
+    if (!line || (await apply.getAttribute('aria-describedby')) !== line) problems.push(`at ${width} px: out of range, Apply is described by ${await apply.getAttribute('aria-describedby')}, its field by ${line}: not the same line`);
+    else if (!/Between 50 cm and 20 m/.test(await page.locator(`[id="${line}"]`).innerText())) problems.push(`at ${width} px: out of range, the line says ${JSON.stringify(await page.locator(`[id="${line}"]`).innerText())}`);
+    await field.fill('9');
+    await page.keyboard.press('Escape');
+    await field.waitFor({ state: 'detached' });
+    if ((await slider.getAttribute('aria-valuetext')) !== PALETTE[value]) problems.push(`at ${width} px: Escape applied: ${await slider.getAttribute('aria-valuetext')}`);
+    if (!(await focusedName(page))?.startsWith('Type it in meters')) problems.push(`at ${width} px: focus after Escape: ${await focusedName(page)}`);
+    return problems;
+  }
 
   /**
    * stepperEditor types a number into the Band width stepper, as the deleted S1 case did at 390: its
@@ -777,38 +828,9 @@ describe('the controls kit', () => {
         for (const b of three) if (b.inset < 12) problems.push(`"${b.n}": its words ${b.inset} px from its edge`);
         for (const b of three) if (b.pad < 12) problems.push(`"${b.n}": ${b.pad} px inside its ends, not 12`);
       }
-      // A number editor's wiring (Settings.tsx): it takes focus, opens the keyboard for its unit, Enter
-      // applies and Escape leaves, and focus goes back to what opened it. What it reads is units.test.ts's.
-      const slider = page.getByRole('slider', { name: 'Palette repeats every' });
-      const trigger = page.getByRole('button', { name: 'Type it in meters' });
-      const focused = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent);
-      await trigger.click();
-      const field = page.getByRole('textbox', { name: 'Palette repeats every, in meters' });
-      await field.waitFor();
-      if ((await focused()) !== 'Palette repeats every, in meters') problems.push(`the editor did not take focus: ${await focused()}`);
-      if ((await field.getAttribute('inputmode')) !== 'decimal') problems.push(`meters open the ${await field.getAttribute('inputmode')} keyboard`);
-      await field.fill('4.5');
-      await page.keyboard.press('Enter');
-      await field.waitFor({ state: 'detached' });
-      if (!/^4\.5 meters/.test(await slider.getAttribute('aria-valuetext'))) problems.push(`Enter did not apply: ${await slider.getAttribute('aria-valuetext')}`);
-      if (!(await focused())?.startsWith('Type it in meters')) problems.push(`focus after Enter: ${await focused()}`);
-      await trigger.click();
-      // Out of range, Apply is off and says why, by the same line as its field (the deleted M2 case).
-      await field.fill('99');
-      const apply = field.locator('xpath=ancestor::form').getByRole('button', { name: 'Apply' });
-      await page.waitForFunction((e) => e.disabled || e.getAttribute('aria-disabled') === 'true', await apply.elementHandle());
-      const line = await field.getAttribute('aria-describedby');
-      if (!line || (await apply.getAttribute('aria-describedby')) !== line) problems.push(`out of range, Apply is described by ${await apply.getAttribute('aria-describedby')}, its field by ${line}: not the same line`);
-      else if (!/Between 50 cm and 20 m/.test(await page.locator(`[id="${line}"]`).innerText())) problems.push(`out of range, the line says ${JSON.stringify(await page.locator(`[id="${line}"]`).innerText())}`);
-      await field.fill('9');
-      await page.keyboard.press('Escape');
-      await field.waitFor({ state: 'detached' });
-      if (!/^4\.5 meters/.test(await slider.getAttribute('aria-valuetext'))) problems.push('Escape applied');
-      if (!(await focused())?.startsWith('Type it in meters')) problems.push(`focus after Escape: ${await focused()}`);
-      // The stepper's typed number at 390 px (the deleted S1 case): focus into its field, and back.
-      problems.push(...(await stepperEditor(page)));
-      // Each stepper limit's reason in its words, as rendered (the deleted kinds-of-setting and S1 cases, at 390).
-      problems.push(...(await limitWords(page)));
+      // A number editor's wiring at 390 px, the length's and the stepper's (the deleted M2 and S1 cases),
+      // and each stepper limit's reason in words (the deleted kinds-of-setting and S1 cases).
+      problems.push(...(await lengthEditor(page, '4.5')), ...(await stepperEditor(page)), ...(await limitWords(page)));
       // A stepper's button pressed steps once, with the permit its press took (pressRepeat.ts holds the rule).
       const band = page.getByRole('group', { name: 'Band width', exact: true });
       const was = await band.getByRole('button', { name: /Type a number/ }).getAttribute('aria-label');
@@ -819,8 +841,9 @@ describe('the controls kit', () => {
       // A chip row wider than its room shows its arrows at a desk's width: pressing one moves the row on (chipRow.ts says how far).
       await page.setViewportSize({ width: 1440, height: 900 });
       problems.push(...(await liveRanges(page)));
-      // Every disabled control's reason as the accessibility tree reports it (the deleted M3 case, at 1440).
-      problems.push(...(await reasons(page)));
+      // The length's editor at a desk's width too (the deleted M2 case ran at 390 and 1440), and every
+      // disabled control's reason as the accessibility tree reports it (the deleted M3 case, at 1440).
+      problems.push(...(await lengthEditor(page, '6')), ...(await reasons(page)));
       // Both kinds of range speak their value as words at each end, as the deleted S5 case pressed them
       // at a desk (the words are units.test.ts's; this is each component's wiring of them).
       const says = (name) => page.getByRole('slider', { name, exact: true }).first().getAttribute('aria-valuetext');
