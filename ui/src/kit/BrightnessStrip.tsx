@@ -24,13 +24,13 @@ import { Icon } from './Icon.tsx';
 import type { RangeProps } from './Slider.tsx';
 import { useRangeInput } from './rangeInput.ts';
 import { demoAttrs, Reasoned, useGated } from './control.tsx';
-import { fraction } from './range.ts';
-import { cssColor } from '../styles/color.ts';
+import { fraction, spokenPercent } from './range.ts';
 import { vars } from '../styles/vars.ts';
 import styles from './BrightnessStrip.module.css';
 import { cx } from '../styles/cx.ts';
 
-export type RGB = readonly [number, number, number];
+export type { RGB } from './Ribbon.tsx';
+import { lookGradient, type RGB } from './Ribbon.tsx';
 
 export interface BrightnessStripProps extends RangeProps {
   /** The spoken name: "Brightness of Hearth glow". */
@@ -46,20 +46,11 @@ export interface BrightnessStripProps extends RangeProps {
   noSun?: boolean;
 }
 
-/** lookGradient is the strip's paint for a look's colors, built from data with cssColor(). */
-export function lookGradient(colors: readonly RGB[]): string {
-  if (colors.length === 1) {
-    const c = cssColor(...(colors[0] as RGB));
-    return `linear-gradient(${c}, ${c})`;
-  }
-  return `linear-gradient(90deg, ${colors.map((c) => cssColor(...c)).join(', ')})`;
-}
-
 export function BrightnessStrip({ label, value, min = 0, max = 100, step = 1, colors, size = 'card', heading, limited = false, noSun = false, onChange, onChangeEnd, demo, ...gate }: BrightnessStripProps) {
   const { isDisabled, reason, report, guard } = useGated(gate);
   const { inputRef, gripProps, dragging } = useRangeInput({ min, max, step, report, disabled: isDisabled, onChange, onChangeEnd });
   const pct = Math.round(value);
-  const spoken = limited ? `${pct} percent, held back by the power supply` : `${pct} percent`;
+  const spoken = spokenPercent(pct, limited);
   const number = (
     <span className={cx(styles.pct)} aria-hidden="true">
       {limited && <Icon name="bolt" size={18} className={cx(styles.bolt)} />}

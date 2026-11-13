@@ -214,6 +214,7 @@ func checkShape(t *testing.T, s *Site) {
 // TestSiteFictional is the site with none of the new fields: a flat plan,
 // no cameras, no controller positions, no strip conditions.
 func TestSiteFictional(t *testing.T) {
+	t.Parallel()
 	s := siteOf(t, newSiteApp(t, "fictional"))
 	checkShape(t, s)
 	if s.Gen != 0 || s.Lights != 1084 || len(s.Strips) != 5 || len(s.Controllers) != 2 || s.Everything != "everything" {
@@ -273,6 +274,7 @@ func TestSiteFictional(t *testing.T) {
 // TestSiteLargeColumns checks the columns where places nest, overlap and
 // span zones.
 func TestSiteLargeColumns(t *testing.T) {
+	t.Parallel()
 	s := siteOf(t, newSiteApp(t, "fictional-large"))
 	checkShape(t, s)
 	for zone, want := range map[string][]string{
@@ -311,6 +313,7 @@ func TestSiteLargeColumns(t *testing.T) {
 // TestSiteLargeLadders checks ladders where places nest, overlap and span
 // zones.
 func TestSiteLargeLadders(t *testing.T) {
+	t.Parallel()
 	s := siteOf(t, newSiteApp(t, "fictional-large"))
 	for strip, want := range map[string][]string{
 		// Nested three deep, then a place that overlaps them.
@@ -346,6 +349,7 @@ func TestSiteLargeLadders(t *testing.T) {
 }
 
 func TestSiteLargeConditionsAndScene(t *testing.T) {
+	t.Parallel()
 	s := siteOf(t, newSiteApp(t, "fictional-large"))
 	counts := map[string]int{}
 	for _, st := range s.Strips {
@@ -386,6 +390,7 @@ func TestSiteLargeConditionsAndScene(t *testing.T) {
 }
 
 func TestCondition(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{"": "working", "working": "working", "inop": "not_wired",
 		"repair": "repair", "replace": "replace", "planned": "not_wired"} {
 		if got := condition(in); got != want {
@@ -395,6 +400,7 @@ func TestCondition(t *testing.T) {
 }
 
 func TestSiteEndpoint(t *testing.T) {
+	t.Parallel()
 	a := newSiteApp(t, "fictional")
 	srv := serve(t, a, Options{Files: built})
 	res, body := get(t, srv.URL+"/api/ui/v1/site")
@@ -436,6 +442,7 @@ func TestSiteEndpoint(t *testing.T) {
 // TestSiteIsJSONOfTheTypes checks that what is sent decodes into the
 // types, field for field: nothing is sent that the types do not name.
 func TestSiteIsJSONOfTheTypes(t *testing.T) {
+	t.Parallel()
 	for _, site := range []string{"fictional", "fictional-large"} {
 		s := siteOf(t, newSiteApp(t, site))
 		b, err := json.Marshal(s)
@@ -461,6 +468,7 @@ func TestSiteIsJSONOfTheTypes(t *testing.T) {
 // never a column or a rung, and the geometry still puts its lights on the
 // whole strip.
 func TestPlacePartOfAStrip(t *testing.T) {
+	t.Parallel()
 	a := newSiteApp(t, "fictional-large")
 	s := siteOf(t, a)
 	stretch := s.strip(t, "west-fence-stretch")
@@ -535,6 +543,7 @@ func TestPlacePartOfAStrip(t *testing.T) {
 // door and a window whole, and part of the eave. It is a place, but no
 // rung (a rung's lights are whole strips) and no column.
 func TestPlaceWithWholeStripsAndPartOfAnother(t *testing.T) {
+	t.Parallel()
 	s := siteOf(t, newSiteApp(t, "fictional-large"))
 	face := placeByID(s, "shed-south-face")
 	eave := slices.IndexFunc(s.Strips, func(st Strip) bool { return st.ID == "shed-eave-south" })
@@ -595,6 +604,7 @@ func fictionalWith(t *testing.T, areas, zones string) *Site {
 // TestStripsInNoZone: strips outside every zone still have columns, in
 // the house's list, and ladders.
 func TestStripsInNoZone(t *testing.T) {
+	t.Parallel()
 	houseColumns := func(s *Site) []string {
 		var out []string
 		for _, c := range s.Columns {
@@ -619,6 +629,7 @@ func TestStripsInNoZone(t *testing.T) {
 // TestUnassignedController: a config's stand-in for strips no controller
 // feeds is marked, and named without its prefix.
 func TestUnassignedController(t *testing.T) {
+	t.Parallel()
 	cfg := t.TempDir()
 	if err := os.CopyFS(cfg, os.DirFS("../../examples/fictional/config")); err != nil {
 		t.Fatal(err)
@@ -660,6 +671,7 @@ func TestUnassignedController(t *testing.T) {
 // the east fence and is smaller than the fences' column, but the ladder
 // goes through the column and leaves it out.
 func TestLadderGoesThroughItsColumn(t *testing.T) {
+	t.Parallel()
 	s := fictionalWith(t, `  - id: tower-only
     include: [tower]
   - id: tower-and-east
@@ -685,6 +697,7 @@ func TestLadderGoesThroughItsColumn(t *testing.T) {
 // TestZoneInsideAZone: a zone that holds the strip's zone is a rung of its
 // ladder, between the zone and everything.
 func TestZoneInsideAZone(t *testing.T) {
+	t.Parallel()
 	s := fictionalWith(t, `  - id: grounds
     include: [{ area: yard }, { area: porch }]`, `[{ id: front, area: everything }, { id: porch, area: porch }, { id: grounds, area: grounds }]`)
 	porch := s.strip(t, "porch")

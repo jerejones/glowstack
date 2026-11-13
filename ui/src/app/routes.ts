@@ -69,7 +69,9 @@ export const ROUTES: readonly Route[] = [
   { name: 'tonight', path: '', title: 'Tonight', deskTitle: 'Studio', phone: 'tab', desk: 'studio', tab: 'tonight', phoneShape: 'tonight', deskShape: 'studio' },
   { name: 'place', path: 'place/:place', title: 'A place', phone: 'sheet', parent: '', desk: 'studio', tab: 'tonight', params: { place: 'place' }, phoneShape: 'list', deskShape: 'studio' },
   { name: 'looks', path: 'looks', title: 'Looks', phone: 'tab', desk: 'studio', tab: 'looks', query: ['for'], phoneShape: 'looks', deskShape: 'studio' },
-  { name: 'try', path: 'try', title: 'Trying on', phone: 'task', parent: 'looks', desk: 'studio', query: ['look', 'on'], phoneShape: 'task', deskShape: 'studio' },
+  { name: 'try', path: 'try', title: 'Not on the house yet', deskTitle: 'Trying on', phone: 'task', parent: 'looks', desk: 'studio', query: ['look', 'pattern', 'on', 'swap'], phoneShape: 'task', deskShape: 'studio' },
+  { name: 'try-time', path: 'try/time', title: 'For how long', phone: 'sheet', parent: 'try', desk: 'studio', phoneShape: 'list', deskShape: 'studio' },
+  { name: 'try-place', path: 'try/place', title: 'Choose a place', phone: 'task', parent: 'try', desk: 'studio', phoneShape: 'list', deskShape: 'studio' },
   { name: 'look', path: 'look/:look', title: 'Adjust', phone: 'task', parent: '', desk: 'studio', params: { look: 'id' }, phoneShape: 'task', deskShape: 'studio' },
   { name: 'look-more', path: 'look/:look/more', title: 'More settings', phone: 'task', parent: 'look/:look', desk: 'studio', params: { look: 'id' }, phoneShape: 'list', deskShape: 'studio' },
   { name: 'eyes-up', path: 'look/:look/eyes-up', title: 'Eyes up', phone: 'task', parent: 'look/:look', desk: 'studio', params: { look: 'id' }, phoneShape: 'task', deskShape: 'studio' },
@@ -173,7 +175,7 @@ export type Shell = 'phone' | 'desktop';
 /** heading is the page's name in a shell. */
 export function heading(m: Match, shell: Shell): string {
   if (m.route.name === 'view') {
-    const view = viewName(m.params['view'] ?? '');
+    const view = viewName(m.params.view ?? '');
     if (view) return `The ${view} view`;
   }
   return (shell === 'desktop' && m.route.deskTitle) || m.route.title;

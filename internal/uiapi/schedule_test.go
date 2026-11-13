@@ -599,8 +599,8 @@ func TestALateRunIsMissed(t *testing.T) {
 			s.u.clock.skew.Add(commandMaxAge.Milliseconds() + 100)
 		}
 	}
-	committing.Store(&late)
-	defer committing.Store(nil)
+	s.u.hooks.committing.Store(&late)
+	defer s.u.hooks.committing.Store(nil)
 	s.tick(start)
 	if on := s.timedOn(); len(on) != 0 {
 		t.Fatalf("on late: %+v", on)

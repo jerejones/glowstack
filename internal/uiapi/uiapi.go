@@ -59,9 +59,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/uiapi/claim"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/http"
 	"path"
 	"regexp"
@@ -112,10 +114,12 @@ func Mount(opts Options) httpserver.Mount {
 			log:      cmp.Or(a.Log, slog.Default()),
 			sessions: newSessions(time.Now),
 		}
+		u.commandTable = maps.Clone(commandTable)
+		u.timers = clock.TimersOf(a.Clock)
 		u.feed = newFeed(a)
 		u.cal = calibrate.For(a)
 		u.memory = sessionMemory{u.sessions}
-		u.clock = serverClock{start: time.Now(), skew: new(atomic.Int64)}
+		u.clock = serverClock{start: time.Now(), skew: new(atomic.Int64), frozen: new(atomic.Int64)}
 		// A sample also measures what each look did to each light, which
 		// house reads (E3c.3).
 		u.power = newPowerSampler(a, func() { u.hub.mark(topicPower, topicHouse) })
@@ -125,6 +129,7 @@ func Mount(opts Options) httpserver.Mount {
 		// Before the hub, which builds the library topic at once.
 		u.loadLibrary()
 		u.hub = newHub(u.buildTopic, func() uint64 { return a.Current().Gen }, u.sessions.source)
+		u.hub.timers = u.timers
 		u.hub.reread = u.power.request
 		u.hub.everySecond = u.health.sample
 		u.power.request()
@@ -168,7 +173,13 @@ func Mount(opts Options) httpserver.Mount {
 var mountHook func(*app.App, *ui)
 
 type ui struct {
-	app      *app.App
+	app *app.App
+	// commandTable is the commands this ui runs (commandTable, the
+	// package's, copied: a test may replace one on its own ui).
+	commandTable map[string]command
+	hooks        hooks
+	// timers are the app clock's: the system's, but for tests.
+	timers   clock.Timers
 	files    fs.FS
 	practice bool
 	boot     string

@@ -95,6 +95,7 @@ func tags(t *testing.T, body string) (base, api string) {
 }
 
 func TestPagePaths(t *testing.T) {
+	t.Parallel()
 	srv := serve(t, newApp(t), Options{Files: built})
 	for _, c := range []struct{ path, base string }{
 		{"/v2/", "./"},
@@ -138,6 +139,7 @@ func TestPagePaths(t *testing.T) {
 }
 
 func TestPageFiles(t *testing.T) {
+	t.Parallel()
 	srv := serve(t, newApp(t), Options{Files: built})
 
 	res, body := get(t, srv.URL+"/v2/assets/index-abc.js")
@@ -174,6 +176,7 @@ func TestPageFiles(t *testing.T) {
 }
 
 func TestNotBuilt(t *testing.T) {
+	t.Parallel()
 	srv := serve(t, newApp(t), Options{Files: fstest.MapFS{}})
 	for _, p := range []string{"/v2/", "/v2/look/3"} {
 		res, body := get(t, srv.URL+p)
@@ -186,6 +189,7 @@ func TestNotBuilt(t *testing.T) {
 // TestEmbedded checks the real embed: the page if the front end was built,
 // how to build it if not. Either way go build worked without it.
 func TestEmbedded(t *testing.T) {
+	t.Parallel()
 	srv := serve(t, newApp(t), Options{})
 	res, body := get(t, srv.URL+"/v2/workshop/health")
 	switch res.StatusCode {
@@ -201,6 +205,7 @@ func TestEmbedded(t *testing.T) {
 }
 
 func TestServer(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	srv := serve(t, a, Options{Files: built, Practice: true})
 	read := func() ServerInfo {
@@ -243,6 +248,7 @@ func TestServer(t *testing.T) {
 }
 
 func TestAPINotFound(t *testing.T) {
+	t.Parallel()
 	srv := serve(t, newApp(t), Options{Files: built})
 	for _, p := range []string{"/api/ui/v1/", "/api/ui/v1/nothing"} {
 		res, body := get(t, srv.URL+p)
@@ -260,6 +266,7 @@ func TestAPINotFound(t *testing.T) {
 // that strips it, and follows every URL the page names the way a browser
 // would: they all stay under /prefix/.
 func TestBehindProxy(t *testing.T) {
+	t.Parallel()
 	srv := serve(t, newApp(t), Options{Files: built})
 	target, _ := url.Parse(srv.URL)
 	proxy := httptest.NewServer(http.StripPrefix("/prefix", httputil.NewSingleHostReverseProxy(target)))
@@ -293,6 +300,7 @@ func TestBehindProxy(t *testing.T) {
 }
 
 func TestServerMethod(t *testing.T) {
+	t.Parallel()
 	srv := serve(t, newApp(t), Options{Files: built})
 	res, err := http.Post(srv.URL+"/api/ui/v1/server", "application/json", strings.NewReader("{}"))
 	if err != nil {
@@ -309,6 +317,7 @@ func TestServerMethod(t *testing.T) {
 }
 
 func TestBaseFor(t *testing.T) {
+	t.Parallel()
 	for rel, want := range map[string]string{"": "./", "looks": "./", "a/": "../", "a/b": "../", "a/b/c": "../../"} {
 		if got := baseFor(rel); got != want {
 			t.Errorf("baseFor(%q) = %q, want %q", rel, got, want)
@@ -317,6 +326,7 @@ func TestBaseFor(t *testing.T) {
 }
 
 func TestRewriteNeedsBothTags(t *testing.T) {
+	t.Parallel()
 	for _, html := range []string{
 		`<base href="./">`,
 		`<meta name="glowstack-api" content="x">`,

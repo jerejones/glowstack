@@ -26,10 +26,13 @@ type Real struct{}
 // Now implements Source.
 func (Real) Now() time.Time { return time.Now() }
 
-// Manual is a Source that only moves when told to.
+// Manual is a Source that only moves when told to. Its timers (Timers)
+// fire as it is moved.
 type Manual struct {
-	mu sync.Mutex
-	t  time.Time
+	mu     sync.Mutex
+	t      time.Time
+	timers []*manualTimer
+	cond   *sync.Cond
 }
 
 // NewManual returns a Manual source at t.
@@ -47,6 +50,7 @@ func (m *Manual) Set(t time.Time) {
 	m.mu.Lock()
 	m.t = t
 	m.mu.Unlock()
+	m.fire()
 }
 
 // Advance moves the clock forward by d.
@@ -54,6 +58,7 @@ func (m *Manual) Advance(d time.Duration) {
 	m.mu.Lock()
 	m.t = m.t.Add(d)
 	m.mu.Unlock()
+	m.fire()
 }
 
 // Preview is a Source derived from a base source that can be paused,

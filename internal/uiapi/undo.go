@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/jerejones/glowstack/internal/app"
@@ -539,10 +538,6 @@ func undoRun(x *run, a any) (CommandReply, *ErrorDetail) {
 	return out, nil
 }
 
-// putBackByPosition, set only by a test, brings back R14: each look put
-// back by its position at the take-off, not by its key.
-var putBackByPosition atomic.Bool
-
 // undoLook applies one look's inverses to the look as it is: a put-on
 // takes it off; a take-off puts it back with the values as they were
 // before the step (or, when it is on again, sets those values); a change
@@ -561,7 +556,7 @@ func (x *run) undoLook(it undoItem, apply func(id, failed string, do func() erro
 	case it.off != nil && !live:
 		back := it.restored(it.off.Layer) // with its key
 		place := it.off.Place
-		if putBackByPosition.Load() {
+		if x.u.hooks.putBackByPosition.Load() {
 			back.Key = stack.Key{}
 		}
 		return apply(it.look, fmt.Sprintf("%s could not be put back on %s", x.u.app.LookName(back), x.u.app.PlaceName(back)),

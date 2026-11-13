@@ -71,6 +71,7 @@ func (r *agreeRig) put(t *testing.T, target, color string, extra map[string]any)
 // below half a percent still lets the porch light, and an output at its
 // limit darkens its own strips only.
 func TestPowerIsReadFromWhatIsSent(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name  string
 		edits []configEdit
@@ -110,6 +111,7 @@ func TestPowerIsReadFromWhatIsSent(t *testing.T) {
 // and the fix names the level it restores; after it, the record says
 // whether the porch is lit, as the fakes show.
 func TestTheRaiseIsReadAtItsLevels(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name       string
 		brightness float64

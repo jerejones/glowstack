@@ -31,6 +31,8 @@ export default defineConfig(({ command }) => ({
     chunkSizeWarningLimit: 700,
   },
   server: {
-    proxy: { '/api/': process.env.GLOWSTACK_URL ?? 'http://127.0.0.1:8080' },
+    // ws: the socket goes through too. The Host header is passed unchanged,
+    // as uiapi asks of any proxy.
+    proxy: { '/api/': { target: process.env.GLOWSTACK_URL ?? 'http://127.0.0.1:8080', ws: true } },
   },
 }));

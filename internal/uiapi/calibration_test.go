@@ -6,14 +6,15 @@ package uiapi
 
 import (
 	"encoding/json"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/jerejones/glowstack/internal/calibrate"
+	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/config"
 )
 
@@ -29,16 +30,25 @@ func lit(f []byte, i int) [4]byte {
 
 // A session is idle until started: aiming lights nothing. Started with
 // every dimmer at 0%, it lights its own strip and nothing else, outside
-// the dimmers; stopped, the house is dark again. Nothing but frames ever
-// reaches a controller (no power command). The topic is sent only to a
-// screen that watches it.
+// the dimmers; stopped, the house is dark again. The topic is sent only
+// to a screen that watches it. (That no command sends a controller
+// anything but frames is by construction: the one request Glowstack makes
+// of a controller is the health monitor's GET, held by output/health's
+// tests and TestHealthWhenAControllerStopsAnswering's.)
 func TestCalibrationIsIdleUntilStartedAndLightsOnlyItsStrip(t *testing.T) {
-	r := newRig(t, rigOptions{fakes: true, live: true})
+	t.Parallel()
+	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+	r := newRig(t, rigOptions{manual: true, clock: clk, live: true})
+	// drawn is what the controllers are sent a moment on.
+	drawn := func() map[string][]byte {
+		clk.Advance(time.Second)
+		return r.frame()
+	}
 	r.push("everything", "#ff8000")
 	sc := r.screen("")
 	sc.do("dimmer.set", "", map[string]any{"zone": "", "level": 0}).must(t)
 	// The topic goes only to a screen that watches it.
-	h := mounted[r.a].hub
+	h := uiFor(r.a).hub
 	if b := h.message(&sent{topics: map[string]uint64{}}, allTopics, 1, &firstInfo{"x", "s"}); strings.Contains(string(b), `"calibration":{`) {
 		t.Errorf("the calibration topic went to a screen that didn't ask for it")
 	}
@@ -56,7 +66,6 @@ func TestCalibrationIsIdleUntilStartedAndLightsOnlyItsStrip(t *testing.T) {
 	}
 	sc.c.until(5*time.Second, "the calibration topic", func() bool { _, ok := session(); return ok })
 
-	shed := r.fakes["shed"]
 	reply := sc.do("cal.aim", "", map[string]any{"target": eaveMid}).must(t)
 	if !strings.Contains(reply.Text, "Aimed") {
 		t.Errorf("aim said %q", reply.Text)
@@ -66,21 +75,23 @@ func TestCalibrationIsIdleUntilStartedAndLightsOnlyItsStrip(t *testing.T) {
 		t.Fatalf("aimed: lighting %v, layers %v, target %v", st.Lighting, st.Layers, st.Target)
 	}
 	mid := st.Cursors[0].Index
-	time.Sleep(150 * time.Millisecond) // a few frames
-	if f, _ := shed.Frame(); lit(f, mid) != ([4]byte{}) {
+	if f := drawn()["shed"]; lit(f, mid) != ([4]byte{}) {
 		t.Fatalf("aimed and idle, yet shed:%d = %v", mid, lit(f, mid))
 	}
 
 	sc.do("cal.start", "", nil).must(t)
-	shown(t, shed, "the white light at 0%", func(f []byte) bool { return lit(f, mid) == [4]byte{255, 255, 255, 0} })
-	f, _ := shed.Frame()
+	now := drawn()
+	f := now["shed"]
+	if lit(f, mid) != ([4]byte{255, 255, 255, 0}) {
+		t.Fatalf("started: shed:%d = %v, want the white light at 0%%", mid, lit(f, mid))
+	}
 	if lit(f, mid+1) != ([4]byte{0, 255, 0, 0}) || lit(f, mid-1) != ([4]byte{255, 0, 0, 0}) {
 		t.Errorf("ruler beside the mark: %v %v", lit(f, mid-1), lit(f, mid+1))
 	}
 	if lit(f, 550) != ([4]byte{}) {
 		t.Errorf("the tower (not being measured) shows %v at 0%%", lit(f, 550))
 	}
-	if y, _ := r.fakes["yard"].Frame(); len(y) > 0 && strings.Trim(string(y), "\x00") != "" {
+	if y := now["yard"]; len(y) > 0 && strings.Trim(string(y), "\x00") != "" {
 		t.Errorf("the yard lit while the shed was calibrated")
 	}
 	sc.c.until(5*time.Second, "lighting in the topic", func() bool { s, _ := session(); return s.Lighting && s.StopsAt != nil })
@@ -93,16 +104,11 @@ func TestCalibrationIsIdleUntilStartedAndLightsOnlyItsStrip(t *testing.T) {
 	}
 
 	sc.do("cal.stop", "", nil).must(t)
-	shown(t, shed, "dark again", func(f []byte) bool { return lit(f, mid) == [4]byte{} })
+	if f := drawn()["shed"]; lit(f, mid) != ([4]byte{}) {
+		t.Errorf("stopped, yet shed:%d = %v", mid, lit(f, mid))
+	}
 	if st := r.cal().State(); st.Lighting || len(st.Layers) != 0 || st.Target == nil {
 		t.Errorf("stopped: %+v", st)
-	}
-	for name, d := range r.fakes {
-		for _, q := range d.Requests() {
-			if q.Method != http.MethodGet || q.PowerOff() {
-				t.Errorf("%s was sent %s %s %s", name, q.Method, q.Path, q.Body)
-			}
-		}
 	}
 }
 
@@ -113,6 +119,7 @@ func (r *rig) cal() *calibrate.Manager { return calibrate.For(r.a) }
 // made it. The old API (glowctl cal) sees the same session. In practice
 // mode nothing is saved.
 func TestCalibrationStepsAreTheSessions(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{live: true})
 	file := filepath.Join(r.a.Config.DataDir, config.AnchorsFileName)
 	before, _ := os.ReadFile(file)
@@ -160,5 +167,39 @@ func TestCalibrationStepsAreTheSessions(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(pfile); string(got) != string(pbefore) {
 		t.Errorf("practice mode saved:\n%s", got)
+	}
+}
+
+// A calibration command tells its listeners itself, so the hub can
+// publish its change before the command returns. Its reply is still
+// done, at a version that holds the change, never "couldn't confirm it":
+// the version before the change is read before the command runs. Here
+// cal.start publishes before it returns, every time. It is sent with no
+// session, so no screen's own topic is published after it either.
+func TestACalibrationPublishedBeforeItReturnsIsConfirmed(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{manual: true, clock: clock.NewManual(time.Unix(1_790_000_000, 0)), live: true})
+	u := r.uiOf()
+	cmd := u.commandTable["cal.start"]
+	start := cmd.direct
+	var pub atomic.Uint64
+	cmd.direct = func(x *run, args any) (CommandReply, *ErrorDetail) {
+		out, said := start(x, args)
+		u.hub.mark(topicCalibration)
+		pub.Store(u.hub.update())
+		return out, said
+	}
+	u.commandTable["cal.start"] = cmd // before any request reads the table
+	before := u.hub.version()
+	reply := r.send("cal.start", CommandRequest{ID: "c1"}, map[string]any{"target": eaveMid}).must(t)
+	published := pub.Load()
+	if published <= before {
+		t.Fatalf("the calibration was not published as it ran: version %d, %d before", published, before)
+	}
+	if reply.V < published {
+		t.Errorf("the reply's version is %d, before the calibration was published at %d", reply.V, published)
+	}
+	if !r.cal().State().Lighting {
+		t.Error("the calibration did not start")
 	}
 }

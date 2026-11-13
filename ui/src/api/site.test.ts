@@ -1,0 +1,124 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The site document and the renderer's files (site.ts), with the server
+// played by the test: which request answers which caller, across a
+// reload (a new generation) and a restart (a new boot, generations from 0
+// again). What house.test.mjs's walk saw as a late answer drawn on the
+// wrong generation, the rule here; the walk keeps one reload and one
+// restart for the picture's wiring.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type { Site } from './types.gen.ts';
+
+(globalThis as Record<string, unknown>).document = { baseURI: 'http://h/v2/', querySelector: () => null };
+
+/** Each request the page makes, answered when the test says. */
+const asked: { url: string; answer: (status: number, body?: unknown) => void }[] = [];
+(globalThis as Record<string, unknown>).fetch = (url: string) =>
+  new Promise((ok) => {
+    asked.push({
+      url: String(url).replace(/^.*\/api\/ui\/v1\//, ''),
+      answer: (status, body) => ok({ status, ok: status >= 200 && status < 300, json: async () => body, arrayBuffer: async () => body }),
+    });
+  });
+
+const { GenChanged, loadGeometry, loadSite } = await import('./site.ts');
+
+/** refused waits for p to fail, and checks how: an error class, or words in its message. */
+async function refused(p: Promise<unknown>, how: (new (...a: never[]) => Error) | RegExp, msg = '') {
+  const err = await p.then(() => null, (e: unknown) => e);
+  assert.ok(err instanceof Error, `${msg}: it failed`);
+  if (how instanceof RegExp) assert.match(err.message, how, msg);
+  else assert.ok(err instanceof how, `${msg}: ${err.name}`);
+}
+const tick = () => new Promise<void>((ok) => setImmediate(ok));
+const site = (gen: number, geometry = 'g1') => ({ gen, geometry_version: geometry, scene: { kind: 'none' } }) as unknown as Site;
+const last = () => asked.at(-1)!;
+
+test('the site document: one request per generation and boot, shared while it is on its way; another generation or boot asks again, and an old answer never answers it', async () => {
+  const a = loadSite(0, 'B1');
+  assert.equal(asked.length, 1);
+  assert.equal(last().url, 'site?gen=0');
+  assert.equal(loadSite(0, 'B1'), a, 'the same generation and boot: the same request');
+  assert.equal(loadSite(), a, 'a caller naming neither takes the newest');
+  // a reload: generation 1, while the first is still on its way
+  const b = loadSite(1, 'B1');
+  assert.notEqual(b, a);
+  assert.equal(asked.length, 2);
+  assert.equal(last().url, 'site?gen=1');
+  // a restart: generation 0 again, a new boot; the first request (gen 0, boot B1) does not answer it
+  const c = loadSite(0, 'B2');
+  assert.notEqual(c, a);
+  assert.equal(asked.length, 3);
+  asked[0]!.answer(200, site(0));
+  asked[2]!.answer(200, site(0));
+  asked[1]!.answer(409);
+  assert.equal((await a).gen, 0);
+  await refused(b, GenChanged, 'a 409 is a reload past the generation asked for');
+  assert.equal(await c, await loadSite(0, 'B2'), 'answered, it is shared');
+  assert.equal(asked.length, 3);
+});
+
+test('a restart with no reload between: the same generation 0, another boot, asks again', async () => {
+  const a = loadSite(0, 'B4');
+  const n = asked.length;
+  const b = loadSite(0, 'B5');
+  assert.notEqual(b, a, 'another boot at the same generation: another request');
+  assert.equal(asked.length, n + 1);
+  asked[n - 1]!.answer(200, site(0));
+  last().answer(200, { ...site(0), version: 'after the restart' });
+  assert.equal(((await b) as unknown as { version: string }).version, 'after the restart', 'the old boot\'s answer does not answer it');
+  await a;
+});
+
+test('a site request that failed is forgotten: the next caller asks again', async () => {
+  const a = loadSite(5, 'B3');
+  const n = asked.length;
+  last().answer(503);
+  await refused(a, /503/);
+  const b = loadSite(5, 'B3');
+  assert.equal(asked.length, n + 1, 'asked again');
+  last().answer(200, site(5));
+  assert.equal((await b).gen, 5);
+});
+
+test('the light table: kept by its version; the same version at another generation shares the request, and if the server refused that one as reloaded past, asks again at its own', async () => {
+  const one = loadGeometry(site(1, 'v1'));
+  assert.equal(last().url, 'geometry?gen=1');
+  const n = asked.length;
+  assert.equal(loadGeometry(site(1, 'v1')), one, 'the same generation: the same request');
+  // a reload that moved nothing: version v1 at generation 2, while gen 1's request is on its way
+  const two = loadGeometry(site(2, 'v1'));
+  assert.equal(asked.length, n, 'it waits on the request already made');
+  asked[n - 1]!.answer(409); // the server had reloaded past generation 1
+  await refused(one, GenChanged);
+  await tick();
+  assert.equal(asked.length, n + 1, 'the caller at generation 2 asks again');
+  assert.equal(last().url, 'geometry?gen=2');
+  last().answer(200, 'bytes at 2');
+  assert.equal(await two, 'bytes at 2');
+  // the same version at a newer generation, the request answered: kept, nothing fetched
+  assert.equal(await loadGeometry(site(3, 'v1')), 'bytes at 2');
+  assert.equal(asked.length, n + 1);
+});
+
+test('the light table: a failure other than a reload is the caller\'s, and forgotten; only the newest version is kept', async () => {
+  const a = loadGeometry(site(4, 'v2'));
+  const n = asked.length;
+  const b = loadGeometry(site(5, 'v2'));
+  last().answer(500);
+  await refused(a, /500/);
+  await refused(b, /500/, 'not a reload: no asking again for it');
+  const c = loadGeometry(site(5, 'v2'));
+  assert.equal(asked.length, n + 1, 'forgotten: asked again');
+  last().answer(200, 'v2 bytes');
+  assert.equal(await c, 'v2 bytes');
+  loadGeometry(site(6, 'v3'));
+  last().answer(200, 'v3 bytes');
+  const m = asked.length;
+  void loadGeometry(site(6, 'v2'));
+  assert.equal(asked.length, m + 1, 'v2 was dropped when v3 came: asked again');
+  last().answer(200, 'v2 again');
+});

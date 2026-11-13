@@ -1,0 +1,252 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Tonight, the phone's home screen: what is the house wearing?
+//
+// The house has its space to itself, with the key one line beneath it.
+// Then what is on, read top down as a short paragraph: each look a card
+// (its name, where it is, the time it has left and its brightness), the
+// cards joined by the words "on top of". Beyond three looks the newest two
+// stay whole and the rest fold to one line each, under "on top of N more";
+// nothing is cut off and a long place wraps. With nothing on, the screen
+// says the house is dark and offers the favorites. The favorites (or, with
+// none, the first looks) sit at the end in thumb reach; tapping one starts
+// a try-on, which changes no lights. Undo stays until the next change.
+//
+// Everything here is read from the topics (house, dimmers, looks, server)
+// and follows them live, whoever made the change. While the topics have
+// not come, the screen is its own shape in gray.
+
+import { Suspense, useEffect, useState } from 'react';
+import { later } from './later.ts';
+import { useLink } from '../api/connection.ts';
+import { useUndo } from '../api/client.ts';
+import type { HouseLook, LibraryLook } from '../api/types.gen.ts';
+import { useTopic } from '../api/useTopic.ts';
+import { HouseStage } from '../app/HouseStage.tsx';
+import { Link } from '../app/Link.tsx';
+import { Heading } from '../app/Screens.tsx';
+import { Shape } from '../app/Shape.tsx';
+import { LookRibbon, LookThumb } from '../app/Thumb.tsx';
+import { placeLine } from '../app/placeLine.ts';
+import { Card } from '../kit/Card.tsx';
+import { Icon } from '../kit/Icon.tsx';
+import type { ThumbOf } from '../api/thumbs.ts';
+import { pathTo } from '../app/routes.ts';
+import { clock, WORDS } from '../words.ts';
+import { useSite } from './useSite.ts';
+import { favoritesRow, onTheHouse, percent, stack, timeLeft } from './tonight.ts';
+import { vars } from '../styles/vars.ts';
+import styles from './Tonight.module.css';
+import text from '../styles/type.module.css';
+import { cx } from '../styles/cx.ts';
+
+// The dialog Undo asks with loads only when it is needed: Tonight is the first load.
+// Undo is drawn only once there is something to undo, so it loads then: Tonight is the first load.
+const UndoButton = later(() => import('./UndoButton.tsx').then((m) => m.UndoButton), () => null);
+
+/** useNow is the time of day, again every 15 s: enough for "9 min left". */
+function useNow(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 15_000);
+    return () => clearInterval(t);
+  }, []);
+  return now;
+}
+
+/** thumbFor is the picture of a look on the house: its saved look's thumbnail when it has one. */
+export function thumbFor(l: Pick<HouseLook, 'look'>, library: readonly LibraryLook[] | null | undefined): ThumbOf | null {
+  const saved = l.look ? library?.find((x) => x.id === l.look) : undefined;
+  if (saved) return { url: saved.thumb };
+  return l.look ? { look: l.look } : null;
+}
+
+/** The look's brightness as a still picture: its dots, lit up to the level. P4a makes it the strip a thumb drags. */
+function Level({ of, value, off }: { of: ThumbOf | null; value: number; off: boolean }) {
+  return (
+    <span className={cx(styles.level)} aria-hidden="true">
+      <Icon name="sun" size={18} className={cx(styles.sun)} />
+      <span className={cx(styles.trough)}>
+        <span className={cx(styles.fill)} style={vars({ '--at': String(Math.max(0, Math.min(1, value))) })}>
+          <LookRibbon of={of} width={400} height={20} round off={off} />
+        </span>
+      </span>
+    </span>
+  );
+}
+
+function LookCard({ look, of, place, now, stale }: { look: HouseLook; of: ThumbOf | null; place: string; now: number; stale: boolean }) {
+  const left = timeLeft(look.until, now, clock);
+  return (
+    <Card className={cx(styles.card)}>
+      <p className={cx(styles.title)}>
+        <span className={cx(text.h, styles.name)}>{look.name}</span> <span className={cx(text.b, styles.on)}>on {place}</span>
+        {left && (
+          <>
+            {' '}
+            <span className={cx(text.m, styles.left)}>{left}</span>
+          </>
+        )}
+      </p>
+      <p className={cx(styles.bright)}>
+        <Level of={of} value={look.brightness} off={stale} />
+        <span className={cx(text.h, styles.pct)}>
+          <span className={cx(styles.hide)}>Brightness </span>
+          {percent(look.brightness)}
+        </span>
+      </p>
+    </Card>
+  );
+}
+
+function LookLine({ look, of, place, now, stale }: { look: HouseLook; of: ThumbOf | null; place: string; now: number; stale: boolean }) {
+  const left = timeLeft(look.until, now, clock);
+  return (
+    <div className={cx(styles.line)}>
+      <LookRibbon of={of} width={28} height={20} round={false} off={stale} />
+      <p className={cx(text.b, styles.lineWords)}>
+        <span className={cx(styles.lineName)}>{look.name}</span> on {place}
+        {left && ` · ${left}`}
+      </p>
+      <span className={cx(text.b, styles.linePct)}>
+        <span className={cx(styles.hide)}>Brightness </span>
+        {percent(look.brightness)}
+      </span>
+    </div>
+  );
+}
+
+/** Over is the words between two cards: the stack's order, said in place (stack). */
+function Over({ words }: { words: string }) {
+  return <p className={cx(text.m, styles.over)}>{words}</p>;
+}
+
+/**
+ * The dimmers' level, beside the heading: the whole house's, amber when a
+ * dimmer is at 0%. It opens nothing yet: the dimmers sheet is P4b's, so
+ * until then it is words, not a button that leads to an unbuilt screen.
+ */
+function DimmersLevel() {
+  const dimmers = useTopic('dimmers');
+  const house = dimmers?.house.level ?? 1;
+  const anyOff = house === 0 || (dimmers?.zones ?? []).some((z) => z.level === 0);
+  return (
+    <p className={cx(text.m, styles.dimmers)} data-warn={anyOff || undefined}>
+      <Icon name="sun" size={18} />
+      {WORDS.dimmersPill(percent(house))}
+    </p>
+  );
+}
+
+function Favorites({ looks, onHouse }: { looks: readonly LibraryLook[] | null | undefined; onHouse: boolean }) {
+  const row = favoritesRow(looks);
+  const tryOn = (l: LibraryLook) => pathTo('try', {}, { look: l.id });
+  if (!onHouse) {
+    // Nothing on: the favorites large, then every look.
+    return (
+      <section className={cx(styles.dark)} aria-labelledby="tonight-favs">
+        <h2 id="tonight-favs" className={cx(text.cap, styles.cap)}>
+          {row.title}
+        </h2>
+        <ul className={cx(styles.tiles)}>
+          {row.looks.slice(0, 3).map((l) => (
+            <li key={l.id}>
+              <Link to={tryOn(l)} className={cx(styles.tile)}>
+                <span className={cx(styles.tileThumb)}>
+                  <LookThumb of={{ url: l.thumb }} />
+                </span>
+                <span className={cx(text.b, styles.tileName)}>{l.name}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+        <Link to={pathTo('looks')} className={cx(text.b, styles.seeAll)}>
+          <Icon name="looks" size={22} />
+          {WORDS.seeAllLooks}
+        </Link>
+      </section>
+    );
+  }
+  return (
+    <section className={cx(styles.favs)} aria-label={row.title}>
+      <div className={styles.favRow} role="group" aria-label={row.title}>
+        <Link to={pathTo('looks')} className={cx(text.m, styles.fv, styles.fvAll)}>
+          <Icon name="plus" size={18} />
+          {WORDS.putOnChip}
+        </Link>
+        {row.looks.map((l) => (
+          <Link key={l.id} to={tryOn(l)} className={cx(text.m, styles.fv)} aria-label={WORDS.tryOnLook(l.name)}>
+            <LookRibbon of={{ url: l.thumb }} width={32} height={32} />
+            {l.name}
+          </Link>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+export function Tonight() {
+  const undo = useUndo();
+  const house = useTopic('house');
+  const library = useTopic('looks');
+  const link = useLink();
+  const site = useSite();
+  const now = useNow();
+  const stale = link.kind === 'lost';
+  const looks = house?.looks ?? null;
+  const places = site?.places ?? null;
+  const where = (l: HouseLook) => placeLine(l.place, { places });
+
+  let body;
+  if (!house) {
+    body = <Shape kind="tonight" picture={<></>} />;
+  } else if (!looks || looks.length === 0) {
+    body = (
+      <div className={cx(styles.empty)}>
+        <h2 className={cx(text.d2, styles.darkTitle)}>{WORDS.houseDark}</h2>
+        <p className={cx(text.b, styles.darkLine)}>{WORDS.nothingOn}</p>
+      </div>
+    );
+  } else {
+    body = (
+      <section className={cx(styles.stack)} aria-labelledby="tonight-on">
+        <div className={cx(styles.between)}>
+          <h2 id="tonight-on" className={cx(text.cap, styles.cap)}>
+            {onTheHouse(looks.length)}
+          </h2>
+          <DimmersLevel />
+        </div>
+        <ol className={cx(styles.cards)} aria-label={WORDS.topFirst}>
+          {stack(looks).map(({ look: l, kind, over }) => (
+            <li key={l.id} data-look={l.id}>
+              {over && <Over words={over} />}
+              {kind === 'card' ? (
+                <LookCard look={l} of={thumbFor(l, library?.looks)} place={where(l)} now={now} stale={stale} />
+              ) : (
+                <LookLine look={l} of={thumbFor(l, library?.looks)} place={where(l)} now={now} stale={stale} />
+              )}
+            </li>
+          ))}
+        </ol>
+      </section>
+    );
+  }
+
+  return (
+    <div className={cx(styles.screen)}>
+      <header className={cx(styles.head)}>
+        <Heading className={text.d1}>{WORDS.tonight}</Heading>
+        {undo.text || undo.restarted ? (
+          <Suspense fallback={null}>
+            <UndoButton />
+          </Suspense>
+        ) : null}
+      </header>
+      <HouseStage shell="phone" />
+      {body}
+      {house && <Favorites looks={library?.looks} onHouse={(looks?.length ?? 0) > 0} />}
+    </div>
+  );
+}

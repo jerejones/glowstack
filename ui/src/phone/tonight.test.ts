@@ -1,0 +1,60 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { favoritesRow, fold, onTheHouse, percent, timeLeft, stack } from './tonight.ts';
+import type { LibraryLook } from '../api/types.gen.ts';
+
+test('up to three looks are full cards; beyond that the newest two, and the rest fold', () => {
+  for (const n of [0, 1, 2, 3]) assert.deepEqual(fold(Array.from({ length: n }, (_, i) => i)), { full: Array.from({ length: n }, (_, i) => i), folded: [] });
+  assert.deepEqual(fold([1, 2, 3, 4, 5]), { full: [1, 2], folded: [3, 4, 5] });
+  assert.equal(fold(Array.from({ length: 12 }, (_, i) => i)).folded.length, 10);
+});
+
+test('the stack as drawn: full cards joined by "on top of", the folded lines under "on top of N more"', () => {
+  const words = (n: number) => stack(Array.from({ length: n }, (_, i) => i)).map((x) => `${x.kind}${x.over ? ` (${x.over})` : ''}`);
+  assert.deepEqual(words(1), ['card']);
+  assert.deepEqual(words(2), ['card', 'card (on top of)']);
+  assert.deepEqual(words(3), ['card', 'card (on top of)', 'card (on top of)']);
+  assert.deepEqual(words(5), ['card', 'card (on top of)', 'line (on top of 3 more)', 'line', 'line']);
+  assert.deepEqual(words(0), []);
+});
+
+test('the time a look has left', () => {
+  const now = Date.parse('2026-11-10T20:00:00Z');
+  const at = (ms: number) => new Date(now + ms).toISOString();
+  const clock = () => '9:00 am';
+  assert.equal(timeLeft(null, now, clock), null);
+  assert.equal(timeLeft(at(20_000), now, clock), 'ending now');
+  assert.equal(timeLeft(at(9 * 60_000 - 1000), now, clock), '9 min left');
+  assert.equal(timeLeft(at(60 * 60_000), now, clock), '1 h left');
+  assert.equal(timeLeft(at(80 * 60_000), now, clock), '1 h 20 min left');
+  assert.equal(timeLeft(at(13 * 3600_000), now, clock), 'ends at 9:00 am');
+});
+
+test('the heading counts the looks once some fold', () => {
+  assert.equal(onTheHouse(3), 'On the house');
+  assert.equal(onTheHouse(5), 'On the house · 5 looks');
+});
+
+test('percent', () => {
+  assert.equal(percent(1), '100%');
+  assert.equal(percent(0.604), '60%');
+  assert.equal(percent(2), '100%');
+});
+
+const look = (id: string, favorite: boolean): LibraryLook => ({
+  id, name: id, pattern: 'solid', favorite, source: 'config', travel: 'flow', thumb: '1',
+  line: '', tags: [], main: [], travel_kind: 'flow', moves: false, see_through: { mode: 'off', amount: 1, gaps: false }, described: false,
+});
+
+test('the favorites row: the favorites, or the first six looks with "Choose favorites"', () => {
+  assert.deepEqual(favoritesRow([look('a', false), look('b', true)]), { title: 'Favorites', looks: [look('b', true)], choose: false });
+  const none = favoritesRow(Array.from({ length: 9 }, (_, i) => look(String(i), false)));
+  assert.equal(none.title, 'Looks');
+  assert.equal(none.looks.length, 6);
+  assert.ok(none.choose);
+  assert.deepEqual(favoritesRow(null), { title: 'Looks', looks: [], choose: true });
+});

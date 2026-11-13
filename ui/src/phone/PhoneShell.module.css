@@ -34,6 +34,8 @@
 .main {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 /* A task screen's down arrow, at its top left: an icon button, 44 px, a gray disc. */

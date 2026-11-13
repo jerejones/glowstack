@@ -36,9 +36,6 @@ func TestTheRunnerAgainstAModel(t *testing.T) {
 		timed("e", "ember-drift", "yard", "sunset", "3 min"),
 	}
 	seqs, steps := 40, 40
-	if raceDetector {
-		seqs, steps = 8, 25 // fewer sequences, each shorter
-	}
 	for seq := range seqs {
 		t.Run(fmt.Sprint(seq), func(t *testing.T) {
 			rng := rand.New(rand.NewPCG(uint64(seq), 7))

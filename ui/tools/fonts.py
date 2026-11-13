@@ -21,8 +21,15 @@ into ui/third_party/fonts/:
   - Both license texts, as released.
 
 and writes ui/src/styles/fonts.css, the @font-face rules with each
-file's unicode-range. Nothing is fetched at run time: the page loads only
-these files, from the host that serves it.
+file's unicode-range, and ui/third_party/fonts/coverage.json, each
+shipped file's SHA-256 and the code points its cmap holds, which
+tools/fonts.test.ts checks against the files and fonts.css. Nothing is
+fetched at run time: the page loads only these files, from the host that
+serves it.
+
+    python3 ui/tools/fonts.py --coverage
+
+writes coverage.json alone, from the files as they are, fetching nothing.
 
 Needs fontTools with brotli (pip install fonttools brotli). It is a tool
 for whoever updates the fonts, not a dependency of the build. Run it from
@@ -31,6 +38,7 @@ any directory; it finds the repo from its own path.
 
 import hashlib
 import io
+import json
 import os
 import sys
 import urllib.request
@@ -128,7 +136,25 @@ def make_subset(data, points, path):
     return set(TTFont(path).getBestCmap())
 
 
+def write_coverage():
+    """write_coverage records each shipped font file's SHA-256 and the code points its cmap holds."""
+    files = {}
+    for name in sorted(os.listdir(OUT)):
+        if not name.endswith('.woff2'):
+            continue
+        path = os.path.join(OUT, name)
+        with open(path, 'rb') as f:
+            digest = hashlib.sha256(f.read()).hexdigest()
+        files[name] = {'sha256': digest, 'codepoints': ranges_of(set(TTFont(path).getBestCmap()))}
+    with open(os.path.join(OUT, 'coverage.json'), 'w') as f:
+        json.dump({'generated': 'ui/tools/fonts.py', 'files': files}, f, indent=1)
+        f.write('\n')
+
+
 def main():
+    if sys.argv[1:] == ['--coverage']:
+        write_coverage()
+        return
     os.makedirs(OUT, exist_ok=True)
     os.makedirs(os.path.dirname(CSS), exist_ok=True)
     inter = fetch(INTER)
@@ -179,6 +205,7 @@ def main():
             ' * never local(), so every screen draws the same letters. */\n\n'
             + '\n\n'.join(rules) + '\n'
         )
+    write_coverage()
     for name in sorted(os.listdir(OUT)):
         print(f'{os.path.getsize(os.path.join(OUT, name)):>8}  {name}')
 

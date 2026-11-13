@@ -14,6 +14,7 @@
 package journal
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -188,6 +189,7 @@ type Journal struct {
 	mu       sync.Mutex
 	now      func() time.Time
 	entries  []Entry // oldest first
+	max      int     // the most entries kept; 0 is MaxEntries
 	next     uint64
 	store    storage.Store
 	saver    *storage.Saver
@@ -299,9 +301,25 @@ func (j *Journal) tell(fn func(Entry), e Entry) {
 	fn(e)
 }
 
+// SetMaxEntries is a setup seam for tests, which use it to hold a smaller
+// history full: from now on the history keeps at most n entries
+// (MaxEntries until it is called), dropping the oldest past it at once.
+// The trimmed history is saved with the next Record, not by this call.
+// n must be positive: zero or less panics (there is no unbounded history,
+// and no call to restore MaxEntries; SetMaxEntries(MaxEntries) does).
+func (j *Journal) SetMaxEntries(n int) {
+	if n < 1 {
+		panic(fmt.Sprintf("journal: SetMaxEntries(%d): the bound must be positive", n))
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.max = n
+	j.trim()
+}
+
 // trim drops entries past the bounds. Called with mu held.
 func (j *Journal) trim() {
-	cut := max(0, len(j.entries)-MaxEntries)
+	cut := max(0, len(j.entries)-cmp.Or(j.max, MaxEntries))
 	oldest := j.now().Add(-MaxAge)
 	for cut < len(j.entries) && j.entries[cut].At.Before(oldest) {
 		cut++
@@ -399,6 +417,16 @@ func (j *Journal) Flush() error {
 		return nil
 	}
 	return j.saver.Flush()
+}
+
+// Settle waits until no save of the history's is armed or running (see
+// storage.Saver.Settle: the callbacks' work is done, though their
+// goroutines may not have exited yet). Tests call it after Flush to read
+// a settled state.
+func (j *Journal) Settle() {
+	if j.saver != nil {
+		j.saver.Settle()
+	}
 }
 
 // Close writes pending changes.

@@ -169,6 +169,7 @@ func (r *rig) history() []journal.Entry { return r.a.Journal.Entries() }
 // repeat of its id with its first reply. Its reply's v is one the hub
 // has published, and it says what Undo would take back.
 func TestACommandTakesEffectOnce(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("Hall phone")
 	req := sc.req("c1")
@@ -201,6 +202,7 @@ func TestACommandTakesEffectOnce(t *testing.T) {
 // a new one opens; released, it is refused and changes nothing. The same
 // id sent again under the new epoch, with a new stamp, takes effect once.
 func TestAHeldCommandIsRefusedAndCanBeTriedAgain(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
 	held := sc.req("put-1") // pressed now; not delivered yet
@@ -230,18 +232,19 @@ func TestAHeldCommandIsRefusedAndCanBeTriedAgain(t *testing.T) {
 // gate (as a slow server would) until the deadline passes, it changes
 // nothing, says so, and is not remembered.
 func TestACommandPastItsDeadlineChangesNothing(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
 	u := r.uiOf()
 	entered, release := make(chan struct{}), make(chan struct{})
 	hold := func(string) { entered <- struct{}{}; <-release }
-	admitted.Store(&hold)
-	defer admitted.Store(nil)
+	r.uiOf().hooks.admitted.Store(&hold)
+	defer r.uiOf().hooks.admitted.Store(nil)
 	req := sc.req("late-1")
 	done := make(chan answer)
 	go func() { done <- r.send("dimmer.set", req, map[string]any{"zone": "", "level": 0.2}) }()
 	<-entered
-	admitted.Store(nil)
+	r.uiOf().hooks.admitted.Store(nil)
 	u.clock.skew.Add(commandMaxAge.Milliseconds() + 100)
 	close(release)
 	(<-done).refused(t, "stale")
@@ -256,8 +259,44 @@ func TestACommandPastItsDeadlineChangesNothing(t *testing.T) {
 	}
 }
 
+// F3b.10's figures, not the constant's: a command reaching the hub more
+// than 4 s after the pong it was stamped with is refused as stale, and
+// one within 4 s is done. (The other tests move the clock by
+// commandMaxAge itself, so a deadline changed in the code would move
+// them with it; ui/e2e's commands test was the only one that held 4 s.)
+// The server's clock stands still throughout, so the only time that
+// passes is what the test adds: a stalled scheduler moves nothing.
+func TestTheHubsDeadlineIsFourSecondsFromThePong(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	sc := r.screen("")
+	u := r.uiOf()
+	u.clock.freeze()
+	defer u.clock.thaw()
+	at := func(ms int64, name string, level float64) answer {
+		t.Helper()
+		req := sc.req(name)
+		u.clock.skew.Add(ms)
+		defer u.clock.skew.Add(-ms)
+		return r.send("dimmer.set", req, map[string]any{"zone": "porch", "level": level})
+	}
+	at(4001, "late-4s", 0.3).refused(t, "stale")
+	if r.level("porch") != 1 {
+		t.Fatalf("a command 4.001 s after its pong changed the porch to %v", r.level("porch"))
+	}
+	at(4100, "later-4s", 0.3).refused(t, "stale")
+	at(4000, "at-4s", 0.3).must(t)
+	if r.level("porch") != 0.3 {
+		t.Fatalf("a command 4 s after its pong: the porch at %v", r.level("porch"))
+	}
+	at(3900, "in-time-4s", 0.4).must(t)
+	if r.level("porch") != 0.4 {
+		t.Fatalf("a command 3.9 s after its pong: the porch at %v", r.level("porch"))
+	}
+}
+
 // Every way a command can be refused before it runs.
 func TestCommandRefusals(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
 	fields := map[string]any{"zone": "porch", "level": 0.5}
@@ -290,6 +329,7 @@ func TestCommandRefusals(t *testing.T) {
 // glowctl; it has no undo, its id is still remembered, and it reaches
 // every screen like any change.
 func TestACommandWithoutASession(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	watcher := r.screen("")
 	a := r.send("dimmer.set", CommandRequest{ID: "script-1"}, map[string]any{"zone": "porch", "level": 0.5}, "User-Agent", "glowctl/1").must(t)
@@ -317,6 +357,7 @@ func TestACommandWithoutASession(t *testing.T) {
 // Values set out of order end at the newest: a command with a lower seq
 // than one already applied to the same dimmer is answered and skipped.
 func TestOutOfOrderValuesEndAtTheNewest(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
 	older := sc.req("a") // pressed first, arrives second
@@ -340,6 +381,7 @@ func TestOutOfOrderValuesEndAtTheNewest(t *testing.T) {
 // Two requests with one id at once: one runs, the other waits for the
 // command lock and gets its reply; the change is made once.
 func TestOneIDRunsOnce(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
 	req := sc.req("same")

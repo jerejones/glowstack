@@ -16,6 +16,7 @@ import (
 // library or from a layer's base in state.json, for a value of every kind
 // of setting (render.ParamType), and different when a value differs.
 func TestALookIsTheSameThroughYAMLAndJSON(t *testing.T) {
+	t.Parallel()
 	yaml := `schema: 1
 presets:
   - id: every-kind

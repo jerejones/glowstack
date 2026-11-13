@@ -1,0 +1,502 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The phone's one chain to the fake controllers (C1; slices P3a, P3b, F3b,
+// F4a, F1a), on the small site: two phones behind a proxy under /prefix. One loads at a deep
+// path, its session says it is a phone, and the page's events reach its
+// link; the other moves by its tabs without a reload, and tries a look on,
+// changing every part of the sentence through its own control (one change
+// refused, and shown so), while nothing reaches the fakes, the house or the
+// first phone. Put on puts on exactly the sentence shown, the fakes show it,
+// the first phone follows, and Undo takes it back. Every request of both
+// stays under the prefix. The rules behind each step are unit and Go tests'
+// (putting.test.ts, router, shell.test.ts, pageEvents.test.ts,
+// internal/uiapi); this holds that the page wires them, once.
+import { after, before, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
+import { ROOT, VIEWPORTS, chrome, glowctlBin, ownServers, planAborted, planBlobs, playwright, prefixed, startGlowstack, touchActions, watch } from './harness.mjs';
+
+// Its tests share the browser, each with a server of its own: they run side by side.
+describe('the try-on', { concurrency: 16 }, () => {
+  const pw = playwright();
+  const skip = pw ? false : 'PLAYWRIGHT is not set';
+
+  // C1 runs on the small site (examples/fictional): nothing in the chain needs size. Warm white (solid
+  // #ff9a40) on the shed's eave: a working strip on a controller the fakes start.
+  const SMALL = join(ROOT, 'examples/fictional');
+  const LOOK = 'warm-white';
+  const PLACE = 'shed-eave';
+  // The amber line's try-on, on the large site: Quiet blue on the shed's ridge.
+  const DARK_LOOK = 'quiet-blue';
+  const DARK_ON = 'shed-ridge';
+
+  // Each test has a server of its own: C1 the small site's, with fake controllers and a proxy under
+  // /prefix (gs.px); the amber line the large site's, whose list of dimmers is the longest. gs is the
+  // server of the test running now.
+  const c1 = ownServers(async () => prefixed(await startGlowstack(SMALL, { fakes: true })));
+  const y2 = ownServers(() => startGlowstack());
+  const gs = new Proxy({}, { get: (_, key) => { try { return c1.gs[key]; } catch { return y2.gs[key]; } } });
+  let browser, site, small;
+  const ctl = (...args) => execFileSync(glowctlBin(), ['--server', gs.url, ...args], { stdio: ['ignore', 'ignore', 'inherit'] });
+  const layers = async () => (await (await fetch(gs.url + '/api/v1/layers')).json()).layers;
+
+  before(async () => {
+    if (skip) return;
+    browser = await chrome(pw);
+    // each site's document, the same on every server of that site
+    const [one, two] = await Promise.all([startGlowstack(), startGlowstack(SMALL)]);
+    [site, small] = await Promise.all([one, two].map(async (s) => (await fetch(s.url + '/api/ui/v1/site')).json()));
+    await Promise.all([one.stop(), two.stop()]);
+  });
+  after(async () => {
+    await browser?.close();
+  });
+
+  /** ridge is the color the fake shows at the middle of the shed's eave. */
+  async function ridge() {
+    const strip = small.strips.find((s) => s.id === PLACE);
+    const c = small.controllers[strip.controller];
+    const res = await fetch(`http://127.0.0.1:${gs.fakeBase + strip.controller}/frame`);
+    const ch = Number(res.headers.get('X-Channels')) || 3;
+    const b = new Uint8Array(await res.arrayBuffer());
+    const o = (Math.floor((strip.first + strip.last) / 2) - c.first) * ch;
+    return [b[o] ?? 0, b[o + 1] ?? 0, b[o + 2] ?? 0];
+  }
+  // Warm by hue, not by level: the power limit may hold the lights back.
+  const warm = ([r, g, b]) => r > 30 && r > 2.5 * b && g > b;
+  const until = async (fn, what, ms = 15_000) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      if (await fn()) return;
+      await new Promise((ok) => setTimeout(ok, 200));
+    }
+    assert.fail(`timed out: ${what}`);
+  };
+
+  async function phone() {
+    const ctx = await browser.newContext(VIEWPORTS[0]);
+    const plans = await planBlobs(ctx); // the plan drawing's blobs, whose abort is allowed
+    const page = await ctx.newPage();
+    return { ctx, page, plans };
+  }
+  const live = (page) => page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true', null, { timeout: 20_000 });
+
+  /** livePage: the gate open and a stamp a command could carry, as the page's clock stands. */
+  const livePage = () => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true' && window.glowstack?.stamp?.() !== null;
+
+  /**
+   * paused runs fn with the page's clock stopped (Playwright's, installed on C1's phone before it loads, running
+   * as real time does otherwise), then lets it run again (in finally): no timer of the page fires inside fn,
+   * however long this process is held up. pauseAt needs a time ahead of the page's: it stops the clock, moves
+   * every timer already overdue to that time and services each once (it does not replay missed intervals),
+   * then pauses there, so the page's time first moves on by up to 1 s; a time that has gone past meanwhile is
+   * refused with the clock already stopped, and read again. With live, fn starts only on a page that can act:
+   * this phone's socket runs through the prefix proxy in this process, so while the process is held up and the
+   * clock runs, no pong arrives (after 3000 ms without evidence the gate shuts, after 1500 ms of Checking the
+   * link is Lost); a page not able to act is let run until it is, then stopped again. A staged answer inside fn
+   * (a refusal, an abort, a held reply) therefore comes before the command's 5 s confirm timer, which does not
+   * run (review 10, finding 2).
+   */
+  async function paused(page, fn, { live = false } = {}) {
+    for (;;) {
+      for (;;) {
+        const now = await page.evaluate(() => Date.now());
+        try {
+          await page.clock.pauseAt(now + 1000);
+          break;
+        } catch (err) {
+          if (!/to the past/.test(String(err))) throw err;
+        }
+      }
+      if (!live || (await page.evaluate(livePage))) break;
+      await page.clock.resume();
+      await page.waitForFunction(livePage);
+    }
+    try {
+      return await fn();
+    } finally {
+      await page.clock.resume();
+    }
+  }
+  /** notices is what the screen's own notices say (role alert, outside the sentence's parts). */
+  const notices = (page) => page.evaluate(() => [...document.querySelectorAll('[role="alert"]')].filter((e) => !e.closest('[data-sentence]')).map((e) => e.textContent.trim()).join(' | '));
+
+  /**
+   * reach presses until the page is at the route matching url: a condition,
+   * not a moment. On a loaded machine the gate can go to Checking between
+   * the wait for live and the press, and the press is dropped, as it should
+   * be; a person would press again, and so does this.
+   */
+  async function reach(page, press, url) {
+    await until(async () => {
+      if (url.test(new URL(page.url()).pathname)) return true;
+      await live(page);
+      await press().catch(() => {});
+      return await page.waitForURL(url, { timeout: 2_000 }).then(() => true, () => false);
+    }, `the page reaches ${url}`, 30_000);
+  }
+
+  /** shown is the sentence as the screen shows it; held, the server's try-on as the page's store holds it, in the same terms. */
+  const shown = (page) => page.evaluate(() => {
+    const at = (p) => document.querySelector(`[data-part="${p}"]`);
+    return { look: at('look')?.getAttribute('data-look') ?? null, place: at('place')?.getAttribute('data-place') ?? null, time: at('time')?.getAttribute('data-time') ?? null, bright: Number(at('bright')?.getAttribute('data-value')) };
+  });
+  const held = (page) => page.evaluate(() => {
+    const l = window.glowstack.mine()?.tryon?.looks?.[0];
+    if (!l) return null;
+    const s = /^\s*(\d+)\s*(h|m|min|s)?/.exec(l.lifetime?.for ?? '');
+    const secs = s ? Number(s[1]) * (s[2] === 'h' ? 3600 : s[2]?.startsWith('m') ? 60 : 1) : 0;
+    return { look: l.look, place: (l.place.targets ?? []).map((t) => t.id).join(','), time: !l.lifetime || (!l.lifetime.for && !l.lifetime.until) ? 'off' : secs === 600 ? '10m' : secs === 3600 ? '1h' : '', bright: Math.round(l.brightness * 100) };
+  });
+  /** applied is the look Put on put on the house, in the same terms. */
+  const applied = async (before) => {
+    const l = (await layers()).find((x) => !before.includes(x.id));
+    const secs = Number(/(\d+)/.exec(l?.lifetime?.for ?? '')?.[1] ?? 0);
+    return l && { look: l.preset, place: (l.targets ?? [l.target]).join(','), time: !l.lifetime ? 'off' : secs === 600 ? '10m' : secs === 3600 ? '1h' : '', bright: Math.round((l.params?.brightness ?? 1) * 100) };
+  };
+  /** changes counts the try-on changes that left the page. */
+  const changes = (page) => {
+    if (!page.changes) {
+      page.changes = { n: 0 };
+      page.on('request', (r) => { if (/\/do\/tryon\.change$/.test(r.url())) page.changes.n++; });
+    }
+    return page.changes;
+  };
+  /** until it has sent a change: press (again, as a person would, if a moment of Checking dropped it). */
+  const sends = async (page, press, what) => {
+    const n = changes(page).n;
+    await until(async () => {
+      if (page.changes.n > n) return true;
+      await live(page);
+      await press().catch(() => {});
+      await page.evaluate(() => 0);
+      return page.changes.n > n;
+    }, what, 30_000);
+  };
+
+  c1.test('two phones under a prefix: a try-on built part by part reaches nothing; Put on reaches the fakes and the other phone; Undo takes it back', { skip }, async () => {
+    const base = gs.px.url + '/prefix/v2/';
+    const { ctx, page, plans } = await phone();
+    await ctx.clock.install(); // this phone's clock, so a read can stop it (paused)
+    const other = await phone();
+    const seen = watch(page);
+    const otherSeen = watch(other.page);
+    try {
+      // The other phone loads at a deep path behind the proxy (a sheet over Tonight), and asks for a phone's session.
+      const place = small.places.find((p) => p.id === 'porch') ?? small.places[1];
+      const session = other.page.waitForRequest((r) => r.url().endsWith('/api/ui/v1/sessions'));
+      await other.page.goto(`${base}place/${encodeURIComponent(place.id)}`, { waitUntil: 'load' });
+      assert.equal(JSON.parse((await session).postData()).device, 'phone', 'the session says the shell the page shows');
+      await other.page.locator('dialog[open] h2').filter({ hasText: place.name }).waitFor();
+      // The screen stays under it: the sheet's parent, Tonight (the deleted shells case; routes.test.ts holds which screen).
+      assert.deepEqual(await other.page.locator('main h1').allInnerTexts(), ['Tonight'], 'Tonight stays under the place\'s sheet');
+      // main.tsx hands the page's events to the link: pageshow makes it unsure until the hub answers again.
+      const woke = await other.page.evaluate(async () => {
+        while (window.glowstack.stamp() === null) await new Promise((ok) => setTimeout(ok, 20));
+        dispatchEvent(new Event('pageshow'));
+        return window.glowstack.stamp();
+      });
+      assert.equal(woke, null, 'pageshow woke the link');
+      await other.page.waitForFunction(() => window.glowstack.stamp() !== null);
+      // The sheet has focus on its title; Escape closes its route, and with no opener focus goes to the screen's heading.
+      assert.equal(await other.page.evaluate(() => document.activeElement?.closest('dialog[open]') && document.activeElement.tagName), 'H2', 'focus on the sheet\'s title');
+      await other.page.keyboard.press('Tab');
+      assert.equal(await other.page.evaluate(() => document.activeElement?.closest('dialog[open]') && document.activeElement.getAttribute('aria-label')), 'Close', 'Tab goes from the sheet\'s title to its Close');
+      await other.page.keyboard.press('Escape');
+      await other.page.waitForURL(base);
+      await other.page.waitForFunction(() => document.activeElement?.hasAttribute('data-heading') && document.activeElement.textContent === 'Tonight');
+      await live(other.page);
+      const before = await ridge();
+      const stackBefore = (await layers()).map((l) => l.id).sort();
+      assert.ok(!warm(before));
+
+      // This phone moves by its tabs: no reload, the title and aria-current follow, focus on the new heading, Back and Forward.
+      await page.goto(base, { waitUntil: 'load' });
+      await live(page);
+      await page.evaluate(() => (window.__stayed = true));
+      const tabs = page.getByRole('navigation', { name: 'Tabs' });
+      // The tab bar as the mockup places it: at the bottom of the window, 80 px tall, each tab 96 by 50.
+      const bar = await tabs.boundingBox();
+      assert.ok(Math.abs(bar.y + bar.height - 844) < 1 && Math.abs(bar.height - 80) < 1, `the tab bar is 80 px at the bottom (${bar.y} + ${bar.height})`);
+      const tab = await tabs.getByRole('link', { name: 'Tonight' }).boundingBox();
+      assert.deepEqual([Math.round(tab.width), Math.round(tab.height), Math.round(tab.y)], [96, 50, 771], 'tabs as the mockup places them');
+      assert.deepEqual(await tabs.getByRole('link').allInnerTexts(), ['Tonight', 'Looks'], 'the tab bar: Tonight and Looks');
+      assert.equal(await page.getByRole('main').count(), 1, 'one main');
+      assert.equal(await page.getByRole('banner').count(), 0, 'no top bar on the phone');
+      await reach(page, () => tabs.getByRole('link', { name: 'Looks', exact: true }).click({ timeout: 2_000 }), /\/prefix\/v2\/looks$/);
+      assert.equal(await page.title(), 'Looks · Glowstack');
+      assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Looks', 'focus is on the new heading');
+      assert.equal(await tabs.getByRole('link', { name: 'Looks', exact: true }).getAttribute('aria-current'), 'page');
+      await page.goBack();
+      await page.waitForURL(base);
+      assert.equal(await page.title(), 'Tonight · Glowstack');
+      assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Tonight');
+      // Tonight's tab is current on Tonight, and Looks' is not (the deleted case read Tonight's: its path is the mount's, '').
+      assert.deepEqual([await tabs.getByRole('link', { name: 'Tonight', exact: true }).getAttribute('aria-current'), await tabs.getByRole('link', { name: 'Looks', exact: true }).getAttribute('aria-current')], ['page', null], 'on Tonight, Tonight\'s tab is the current one');
+      await page.goForward();
+      await page.waitForURL(base + 'looks');
+      assert.equal(await page.evaluate(() => window.__stayed), true, 'no reload');
+
+      // A try-on of Candy stripes, then every part changed through its own control.
+      await live(page);
+      await page.getByRole('link', { name: 'Try on Candy stripes' }).click();
+      await page.getByText('Not on the house yet').waitFor();
+      // The try-on's touches as the cascade gave them (kit.test.mjs reads the kit's; tools/kitcss.test.ts says why each):
+      // the house's canvas and the hold button take every touch, the brightness strip's grip drags sideways.
+      await page.locator('canvas').waitFor({ state: 'attached' });
+      assert.deepEqual(await touchActions(page), ['<button> "Hold to see what\'s on now": none', "a range's grip: pan-y", "the house's canvas: none"], 'touch-action on the try-on, as computed');
+      assert.equal(await page.getByRole('navigation').count(), 0, 'a task screen has the column to itself');
+      // the place, from the list of places: a strip first, then the list reopened on it opens the place
+      // that holds it, not Everything, and shows it chosen (PlacePicker); then the shed's eave
+      await reach(page, () => page.getByRole('button', { name: /^Everything/ }).first().click({ timeout: 2_000 }), /\/try\/place$/);
+      await live(page);
+      await page.getByRole('button', { name: /^Show the strips of Shed$/ }).click();
+      await sends(page, () => page.getByRole('button', { name: /^Tower/ }).click({ timeout: 2_000 }), 'a strip was sent');
+      await reach(page, () => page.getByRole('button', { name: 'Close' }).first().click({ timeout: 2_000 }), /\/try$/);
+      await reach(page, () => page.getByRole('button', { name: /^Tower/ }).first().click({ timeout: 2_000 }), /\/try\/place$/);
+      const chosenStrip = page.locator('[aria-pressed="true"]').filter({ hasText: 'Tower' });
+      await chosenStrip.waitFor();
+      assert.notEqual(await page.locator('ul[aria-label^="The strips of"]').getAttribute('aria-label'), 'The strips of Everything', 'the nearest place opens, not Everything');
+      assert.ok(await chosenStrip.isVisible(), 'the chosen strip is on screen');
+      await sends(page, () => page.getByRole('button', { name: /^Shed eave/ }).click({ timeout: 2_000 }), 'the place was sent');
+      await reach(page, () => page.getByRole('button', { name: 'Close' }).first().click({ timeout: 2_000 }), /\/try$/);
+      // the time, refused once: the refusal is shown and the sentence is the server's; then taken
+      const refuse = (route) => route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'stale', text: 'That change came too late, so nothing changed.', fix: 'Try again.' } }) });
+      await page.route(/\/do\/tryon\.change$/, refuse, { times: 1 });
+      const time = () => page.getByRole('button', { name: /until I take it off/ });
+      await reach(page, () => time().click({ timeout: 2_000 }), /\/try\/time$/);
+      await paused(page, async () => {
+        await sends(page, () => page.getByRole('radio', { name: /^10 minutes/ }).or(page.getByRole('button', { name: /^10 minutes/ })).first().click({ timeout: 2_000 }), 'the time was sent');
+        await page.locator('[data-sentence] [role="alert"]').filter({ hasText: 'came too late' }).waitFor();
+      }, { live: true });
+      await until(async () => JSON.stringify(await shown(page)) === JSON.stringify(await held(page)), 'the refused sentence is the server\'s');
+      assert.equal((await shown(page)).time, 'off');
+      if (!/\/try\/time$/.test(page.url())) await reach(page, () => time().click({ timeout: 2_000 }), /\/try\/time$/);
+      await sends(page, () => page.getByRole('radio', { name: /^10 minutes/ }).or(page.getByRole('button', { name: /^10 minutes/ })).first().click({ timeout: 2_000 }), 'the time was sent again');
+      if (!/\/try$/.test(page.url())) await reach(page, () => page.getByRole('button', { name: 'Close' }).first().click({ timeout: 2_000 }), /\/try$/);
+      // the look, from its token (a new look starts at its own brightness): Looks, and another
+      await reach(page, () => page.getByRole('button', { name: /^Candy stripes/ }).click({ timeout: 2_000 }), /\/looks$/);
+      await reach(page, () => page.getByRole('link', { name: /^Try on Warm white/ }).click({ timeout: 2_000 }), /\/try$/);
+      await until(async () => (await held(page))?.look === LOOK && (await shown(page)).look === LOOK, 'the look was changed');
+      // the brightness, last, by its key: refused once (it has its own path, useBrightness, not changeTryOn's):
+      // the refusal is shown and the strip is the server's value again; then a step down taken
+      const slider = page.getByRole('slider', { name: /^Brightness of/ });
+      const alert = page.locator('[data-sentence] [role="alert"]').filter({ hasText: 'came too late' });
+      assert.equal(await alert.count(), 0, 'no refusal shown before the brightness is changed');
+      const brightWas = (await held(page)).bright;
+      await page.route(/\/do\/tryon\.change$/, refuse, { times: 1 });
+      await paused(page, async () => {
+        await sends(page, async () => { await slider.focus(); await page.keyboard.press('ArrowLeft'); }, 'the brightness was sent, to be refused');
+        await alert.waitFor();
+        await page.waitForFunction((was) => Number(document.querySelector('[data-part="bright"]')?.getAttribute('data-value')) === was, brightWas); // the strip, the server's again
+      }, { live: true });
+      assert.equal((await held(page)).bright, brightWas, 'the refused brightness changed nothing');
+      // Then a step down taken, its answer held a moment: while it is unanswered, Put on waits (the deleted
+      // sentence case: putOnHeld's rule is putting.test.ts's, this is TryOn handing it the edits).
+      let answerChange;
+      const changeAnswered = new Promise((ok) => (answerChange = ok));
+      await page.route(/\/do\/tryon\.change$/, async (r) => { await changeAnswered; await r.continue(); }, { times: 1 });
+      const putOnWaits = await paused(page, async () => {
+        await sends(page, async () => { await slider.focus(); await page.keyboard.press('ArrowLeft'); }, 'the brightness was sent');
+        const waits = await page.getByRole('button', { name: 'Put on the house', exact: true }).isDisabled();
+        answerChange();
+        return waits;
+      }, { live: true });
+      assert.equal(putOnWaits, true, 'Put on waits while a change to the sentence is unanswered');
+
+      // This screen only: the fakes, the house and the other screen are as they were.
+      await new Promise((ok) => setTimeout(ok, 1500));
+      assert.ok(!warm(await ridge()), `the eave shows ${await ridge()} while only trying on`);
+      assert.deepEqual((await layers()).map((l) => l.id).sort(), stackBefore);
+      assert.equal(await other.page.locator('text=Trying on').count(), 0);
+
+      // Put on puts on the sentence shown, every part.
+      await until(async () => JSON.stringify(await shown(page)) === JSON.stringify(await held(page)), 'the sentence is the server\'s');
+      const atPress = await shown(page);
+      assert.deepEqual({ ...atPress, bright: atPress.bright < 100 }, { look: LOOK, place: `run:${PLACE}`, time: '10m', bright: true }, 'every part was changed');
+      // Put on refused once (the deleted sentence case): the server's words are shown, the page stays on the
+      // try-on, and every part can be changed again (refusedText and the settle are putting.test.ts's; this is
+      // TryOn drawing Put on's refusal). Then the real Put on below.
+      await page.route(/\/do\/tryon\.put_on$/, refuse, { times: 1 });
+      // Settled once Put on is no longer putting (the press commits "Putting on…" before it returns, and the answer
+      // ends it), or once the page has left the try-on: either ends the wait, so a wrong turn is named below.
+      const afterRefusal = await paused(page, async () => {
+        await page.getByRole('button', { name: 'Put on the house', exact: true }).click();
+        await page.waitForFunction(() => { const b = [...document.querySelectorAll('button')].map((x) => x.textContent.trim()); return !/\/try$/.test(location.pathname) || (b.includes('Put on the house') && !b.some((t) => /^(Putting on|Checking)/.test(t))); });
+        return { notice: await notices(page), at: new URL(page.url()).pathname, free: await page.evaluate(() => ['look', 'place', 'time', 'bright'].map((p) => { const at = document.querySelector(`[data-part="${p}"]`); const c = at?.closest('button') ?? at?.querySelector('input'); return !!c && !c.disabled && c.getAttribute('aria-disabled') !== 'true'; })) };
+      }, { live: true });
+      assert.match(afterRefusal.at, /\/try$/, 'Put on refused: still on the try-on');
+      assert.match(afterRefusal.notice, /That change came too late, so nothing changed\./, 'Put on refused: the server\'s words');
+      assert.deepEqual(afterRefusal.free, [true, true, true, true], 'Put on refused: every part can be changed again');
+      // Put on whose request never arrives (the deleted case's "never arrived"; review 9, finding 8): with the page's
+      // clock stopped it is Checking and says it could not confirm; let run, a ping answered after the press finds
+      // the try-on still here, and it says it did not go on, with Try again (TryOn's checking and notOn notices;
+      // which comes when is putting.test.ts's). The real Put on below is that Try again.
+      await page.route(/\/do\/tryon\.put_on$/, (r) => r.abort('failed'), { times: 1 });
+      const checking = await paused(page, async () => {
+        await page.getByRole('button', { name: 'Put on the house', exact: true }).click();
+        await page.waitForFunction(() => !/\/try$/.test(location.pathname) || [...document.querySelectorAll('button')].some((b) => /^Checking/.test(b.textContent.trim())));
+        return { notice: await notices(page), at: await page.evaluate(() => location.pathname) };
+      }, { live: true });
+      await page.waitForFunction(() => !/\/try$/.test(location.pathname) || [...document.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Try again'));
+      const notOn = { notice: await notices(page), at: await page.evaluate(() => location.pathname) };
+      assert.match(checking.notice, /We couldn't confirm Warm white went on\. Checking… Your try-on is still here\./, `Put on unanswered: the checking notice (at ${checking.at})`);
+      assert.match(notOn.notice, /Warm white did not go on\. Your try-on is still here\. Try again puts it on once\./, `Put on unanswered: the did-not-go-on notice (at ${notOn.at})`);
+      // From the press until its answer, every part's control is off (the deleted sentence cases, for each
+      // part: each control is wired to the lock, lockedFor's rule is putting.test.ts's). The answer is held
+      // until the four are read, then let go.
+      let answer;
+      const answered = new Promise((ok) => (answer = ok));
+      await page.route(/\/do\/tryon\.put_on$/, async (r) => { await answered; await r.continue(); }, { times: 1 });
+      const frozen = await paused(page, async () => {
+        await page.getByRole('button', { name: 'Try again', exact: true }).click();
+        await page.getByRole('button', { name: /^Putting on/ }).waitFor();
+        const read = await page.evaluate(() => ['look', 'place', 'time', 'bright'].map((p) => {
+          const at = document.querySelector(`[data-part="${p}"]`);
+          const c = at?.closest('button') ?? at?.querySelector('input');
+          return [p, !!c && (c.disabled || c.getAttribute('aria-disabled') === 'true')];
+        }));
+        answer();
+        return read;
+      }, { live: true });
+      assert.deepEqual(frozen, [['look', true], ['place', true], ['time', true], ['bright', true]], 'every part is off from the press of Put on until its answer');
+      await page.waitForURL(base, { timeout: 15_000 });
+      await until(async () => warm(await ridge()), 'the eave turns warm white on the fake');
+      assert.deepEqual(await applied(stackBefore), atPress, 'what went on is the sentence shown at the press');
+      // The other phone follows; Undo says what it takes back.
+      await other.page.getByText('Warm white on Shed eave').waitFor({ timeout: 10_000 });
+      // A task screen not built yet (a look's own: its placeholder), moved to in the same document:
+      // the column to itself, one Close, and Close leads back.
+      const id = (await layers()).find((l) => !stackBefore.includes(l.id)).id;
+      await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, 'look/' + encodeURIComponent(id));
+      await page.locator('main h1').filter({ hasText: 'Adjust' }).waitFor();
+      assert.equal(await page.getByRole('navigation').count(), 0, 'a task screen has the column to itself');
+      assert.equal(await page.getByRole('button', { name: 'Close' }).count(), 1, 'a task screen has one Close');
+      await page.getByRole('button', { name: 'Close' }).click();
+      await page.waitForURL(base);
+      const undo = page.getByRole('button', { name: /^Undo: Take Warm white off Shed eave/ });
+      await undo.waitFor();
+      // Undo's answers, drawn in its line (UndoButton's error; the words are undoing.ts's; review 9, finding 10):
+      // a "changed" refusal says "That changed."; an undo whose request never arrives says it could not be
+      // confirmed. Each read once Undo is no longer busy (its answer and its line are one commit). Then the real one.
+      const undoLine = async () => {
+        await page.waitForFunction(() => { const b = [...document.querySelectorAll('button')].find((x) => /^Undo: /.test(x.getAttribute('aria-label') ?? x.textContent.trim())); return !!b && !b.hasAttribute('data-pending'); });
+        const id = await undo.getAttribute('aria-describedby');
+        return id ? page.locator(`[id="${id}"]`).innerText() : '';
+      };
+      await page.route(/\/do\/undo$/, (r) => r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'changed', text: 'That changed.' } }) }), { times: 1 });
+      // Each from the press to its line with the page's clock stopped: the staged answer comes before the
+      // command's 5 s confirm timer however long this process takes to give it (review 10, finding 2).
+      const changedLine = await paused(page, async () => { await undo.click(); return undoLine(); }, { live: true });
+      await page.route(/\/do\/undo$/, (r) => r.abort('failed'), { times: 1 });
+      const lostLine = await paused(page, async () => { await undo.click(); return undoLine(); }, { live: true });
+      assert.equal(changedLine, 'That changed.', 'Undo refused as changed: its line');
+      assert.equal(lostLine, "We couldn't confirm the undo. Check what is on before you undo again.", 'Undo unanswered: its line');
+      await undo.click();
+      await until(async () => (await layers()).length === stackBefore.length, 'the look is taken off');
+      await until(async () => !warm(await ridge()), 'the eave is no longer lit');
+      for (const [who, w, drawn] of [['this phone', seen, plans], ['the other phone', otherSeen, other.plans]]) {
+        // (a blob: or data: URL is the page's own, made from what it fetched: the plan drawing's picture)
+        assert.deepEqual(w.requests.filter((u) => !u.startsWith(gs.px.url + '/prefix/') && !/^(blob|data):/.test(u)), [], `${who}: every request stays under the prefix`);
+        // (the plan drawing's blob, by its URL (planBlobs): HouseStage's svgImage revokes it once decoded,
+        // and Chrome reports that request aborted when the revoke comes before its own bookkeeping; restart.test.mjs saw it)
+        assert.ok(drawn.size > 0, `${who}: the page drew its plan from a blob, whose abort alone is allowed`);
+        assert.deepEqual(w.errors.filter((e) => !/http 409: .*\/do\/(tryon\.change|tryon\.put_on|undo)$|status of 409 \(Conflict\)|^failed: \S+\/do\/(tryon\.put_on|undo) net::ERR_FAILED$|^console: Failed to load resource: net::ERR_FAILED$/.test(e) && !planAborted(e, drawn)), [], `${who}: no error but the refusal`);
+      }
+    } finally {
+      await ctx.close();
+      await other.ctx.close();
+    }
+  });
+
+  // From a dark house (the amber line's words, Also on, the raise, then Put on): the words are
+  // tryon.test.ts's ("dimmers at 0% that hide the try-on, and the raise"), what the raise sends is
+  // putting.test.ts's, what the server says is on those zones internal/uiapi's; Put on reaching the
+  // fakes is the lit house's case above. Each planted defect was red there.
+
+  y2.test('on a dark house, the amber line and its raise fit the phone at 320, 390 and 430 px and 130% text, for one dimmer, two, and every one', { skip }, async () => {
+    ctl('rm', '--all');
+    try {
+      // One dimmer (the shed's), two (and the whole house's), and every one, the whole house's too: a try-on on the whole house.
+      const cases = [
+        { name: 'one', dark: [site.zones.find((z) => z.id === 'shed')?.id ?? site.zones[0].id], master: false, on: DARK_ON },
+        { name: 'two', dark: [site.zones.find((z) => z.id === 'shed')?.id ?? site.zones[0].id], master: true, on: DARK_ON },
+        { name: 'every', dark: site.zones.map((z) => z.id), master: true, on: site.everything },
+      ];
+      for (const c of cases) {
+        ctl('bri', c.master ? '0' : '1');
+        for (const z of site.zones) ctl('bri', z.id, c.dark.includes(z.id) ? '0' : '1');
+        const count = c.dark.length + (c.master ? 1 : 0);
+        // One load a case; the width and the text size are changed in place, as the sweep's edges are.
+        const ctx = await browser.newContext({ viewport: { width: 320, height: 844 }, hasTouch: true, isMobile: true });
+        try {
+          const page = await ctx.newPage();
+          await page.goto(`${gs.url}/v2/try?look=${DARK_LOOK}&on=${encodeURIComponent(c.on)}`, { waitUntil: 'load' });
+          await live(page);
+          const raise = page.locator('[data-dark] button');
+          await raise.waitFor();
+          // One dimmer: the amber line's words and the raise's, as drawn (the deleted case; darkLine and
+          // raiseWords are tryon.test.ts's, this is TryOn drawing them), and nothing about what will light.
+          if (c.name === 'one') {
+            const words = await page.locator('[data-dark] p').innerText();
+            assert.match(words, /^Shed is at 0% now, so this won't show\./, 'the amber line, for the shed');
+            assert.doesNotMatch(words, /also lights/i, 'nothing says what will light');
+            assert.match(await raise.innerText(), /^Raise Shed to \d+%$/, 'the raise names the shed and its level');
+            assert.equal(await page.getByRole('button', { name: /^Raise Shed to \d+%$/ }).count(), 1, 'the raise, by its accessible name');
+            assert.equal(await page.getByText(/also lights/i).count(), 0, 'nothing on the page says what will light');
+          }
+          for (const width of [320, 390, 430]) {
+            for (const text of [1, 1.3]) {
+              await page.setViewportSize({ width, height: 844 });
+              await page.evaluate((s) => { document.documentElement.style.fontSize = s === 1 ? '' : `${s * 100}%`; }, text);
+              await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+              const at = `${c.name} at ${width} px, ${text * 100}%`;
+              if (count > 1) assert.equal(await page.locator('[data-dark] li').count(), count, `${at}: each dimmer named under the raise`);
+              const g = await page.evaluate(() => {
+                const box = (e) => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
+                const dark = document.querySelector('[data-dark]');
+                return {
+                  // The phone's width as it is seen, not innerWidth, which grows with an overflow.
+                  width: Math.min(document.documentElement.clientWidth, window.visualViewport?.width ?? Infinity),
+                  dark: box(dark),
+                  words: box(dark.querySelector('p')),
+                  button: box(dark.querySelector('button')),
+                  list: dark.querySelector('ul') ? box(dark.querySelector('ul')) : null,
+                  scroll: document.documentElement.scrollWidth,
+                };
+              });
+              for (const [k, b] of Object.entries({ dark: g.dark, words: g.words, button: g.button, ...(g.list ? { list: g.list } : {}) })) {
+                assert.ok(b.left >= 0 && b.right <= g.width + 0.5, `${at}: the ${k} is inside the phone's ${g.width} px (${Math.round(b.left)} to ${Math.round(b.right)})`);
+              }
+              assert.ok(g.scroll <= g.width + 0.5, `${at}: nothing goes sideways (${g.scroll} px of ${g.width})`);
+              assert.ok(g.button.top >= g.words.bottom - 0.5, `${at}: the raise is below its words, not over them`);
+              if (g.list) assert.ok(g.list.top >= g.button.bottom - 0.5, `${at}: what it sets is below the raise`);
+            }
+          }
+          // One dimmer: the raise pressed, the amber line goes once the house shows the dimmer raised (the deleted
+          // case; the next case sets the dimmers again, and the end puts them all back).
+          if (c.name === 'one') {
+            await raise.click();
+            try {
+              await page.waitForFunction(() => !document.querySelector('[data-dark]'));
+            } catch (err) {
+              assert.fail(`the raise pressed, and the amber line still says ${JSON.stringify(await page.locator('[data-dark]').innerText().catch(() => ''))} (${String(err).split('\n')[0]})`);
+            }
+          }
+        } finally {
+          await ctx.close();
+        }
+      }
+    } finally {
+      ctl('bri', '1');
+      for (const z of site.zones) ctl('bri', z.id, '1');
+    }
+  });
+
+  // The reply to Put on lost (Checking…, then the truth, and Try again with the same id, once) is
+  // putting.test.ts's ("no answer: Checking…"): going straight to "did not go on", and Try again
+  // with a new id, are each red there.
+});

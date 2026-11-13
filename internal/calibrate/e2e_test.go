@@ -80,6 +80,7 @@ func copyDir(t *testing.T, src string) string {
 // fakes on loopback and only `shed` selected for output, and checks the
 // pixels the fakes receive.
 func TestEndToEndWithFakes(t *testing.T) {
+	t.Parallel()
 	shed := startFake(t, "shed", 604, "rgbw")
 	yard := startFake(t, "yard", 480, "rgb")
 	cfgDir := copyDir(t, "../../examples/fictional/config")

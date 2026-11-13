@@ -2,9 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The sweep's own test table (docs/architecture.md, F4c.2): one page per
-// row, the row's HTML alone on a clean page, and every check the row must
-// trip with the exact widths and settings it must be found at. A row
+// The sweep's own test table (docs/architecture.md, F4c.2): each row's
+// HTML (on a clean page, or in a box of its own on a board of rows), and
+// every check the row must trip with the exact widths and settings it must
+// be found at. A row
 // with no checks must report nothing anywhere. sweep-planted.test.mjs
 // runs it; guarantees.test.mjs checks that every guarantee in the docs
 // names rows that exist here, and that every row is named.
@@ -61,17 +62,17 @@ export const STYLE = `
  * fills with icons, disabled words on a quieter surface, a spinner that
  * turns, buttons whose fills change with a transition and a chip whose
  * color pulses under its words, at sizes in rem, so every setting lays it
- * out again. On the GPU, with other pages measured in the same browser,
- * this is where the sweep read stale tiles before C3
+ * out again. Rasterized on the GPU, with other pages measured in the same
+ * browser, this is where the sweep read stale tiles before C3
  * (docs/architecture.md, C3.1).
  */
 const GALLERY = (() => {
   const icon = '<svg class="g-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19.5V5M5.5 11.5L12 5l6.5 6.5"/></svg>';
   const state = (cap, cls, words, spin) => `<div class="g-state"><p class="g-cap">${cap}</p><button class="g-b ${cls}">${spin ? '<i class="g-spin" aria-hidden="true"></i>' : icon}<span>${words}</span></button></div>`;
   const kinds = [['Main button', 'One per screen', 'g-warm', 'Put on the house'], ['Cool button', 'This screen only', 'g-cool', 'Try it here'], ['Amber button', 'It needs you', 'g-amber', 'Raise the dimmers'], ['Gray button', 'Filled, not the main one', 'g-gray', 'Save as a look']];
-  const section = (n) => kinds.map(([name, note, cls, words]) => `<section class="g-sec"><h3 class="g-name">${name} ${n}</h3><p class="g-note">${note}</p><div class="g-row">${
+  const section = (n) => kinds.map(([name, note, cls, words], k) => `<section class="g-sec"><h3 class="g-name">${name} ${n}</h3><p class="g-note">${note}</p><div class="g-row">${
     state('Resting', cls, words) + state('Pointer over it', cls + ' g-over', words) + state('Pressed', cls + ' g-press', words) + state('Loading', cls, 'Working…', true)
-  }<div class="g-state"><p class="g-cap">Disabled</p><button class="g-b g-dis" disabled>${icon}<span>${words}</span></button><p class="g-why">Nothing is on here</p></div><p class="g-live">Live now</p></div></section>`).join('');
+  }<div class="g-state"><p class="g-cap">Disabled</p><button class="g-b g-dis" disabled aria-describedby="g-why-${n}-${k}">${icon}<span>${words}</span></button><p class="g-why" id="g-why-${n}-${k}">Nothing is on here</p></div><p class="g-live">Live now</p></div></section>`).join('');
   return `<style>
     .g-sec { border-top: 1px solid #333; padding: 1rem 0; }
     .g-name { margin: 0; font-size: 1rem; color: #f4eee6; }
@@ -101,9 +102,96 @@ const SHRINK_AT_320 = '<style>@media (max-width: 320px) { body { min-width: 1000
 /**
  * The rows. expect maps each check to the screen labels it must be found
  * at, exactly; errors and restFonts are found per load (LOADS). A row with
- * bare: true is its HTML alone, without the clean page around it.
+ * bare: true is its HTML alone, without the clean page around it. Every
+ * page is inside a gate that is open (data-gate on its body), as the
+ * app's screens are, but a row with ungated: true. The sweep is told
+ * (plantExpect) that each page's title is "Planted", its heading the
+ * clean page's (not checked on a bare row), and that no link may leave it
+ * but to the paths a row needs (needs), which it must link to.
  */
+export const plantExpect = (plants) => (route) => {
+  const needs = plants[route.slice(1)]?.needs ?? [];
+  return {
+    title: 'Planted',
+    heading: plants[route.slice(1)]?.bare ? null : 'A clean page',
+    link: (path) => needs.includes(path),
+    needs: needs.map((path) => ({ path, words: 'On' })),
+  };
+};
+/**
+ * scroller is a row 160 px wide that scrolls sideways, dark, in a white
+ * box: light words first, a gap of `gap` px, then words in `color`; with
+ * `end` the row is scrolled to its end, so the first words are the ones
+ * out of view. With a gap of 200 the second words lie wholly past the
+ * row's edge (still inside the window); with 100 they straddle it.
+ */
+const scroller = (color, gap, end) =>
+  `<div class="w"><div class="${end ? 'sc end' : 'sc'}" style="width: 160px; overflow-x: auto; white-space: nowrap; background: #101010; scrollbar-width: none"><span>First</span><i style="display: inline-block; width: ${gap}px"></i><span style="color: ${color}">Words</span></div></div>` +
+  (end ? '<script>for (const r of document.querySelectorAll(".sc.end")) r.scrollLeft = r.scrollWidth;</script>' : '');
+
+/**
+ * clipped puts words in `color` at `at` px into a box `width` px wide
+ * with the given style, starting 20 px into the window, in a white box
+ * 80 px tall, so whatever of the words is painted is read on white. LOW
+ * is gray on white (2.3 to 1); FINE is near black. With a box that does
+ * not clip (overflow visible), one that clips but is scaled twice (120 px
+ * across, its clip ends at 260 px in the window), or one whose clip is
+ * grown 100 px by overflow-clip-margin (160 px across, it ends at 280 px),
+ * words past the box's own edge are painted all the same: they are
+ * measured. Past the scaled or the grown clip, none of them is: they are
+ * not. Everything stays inside the narrowest window (320 px).
+ */
+const LOW = '#aaa', FINE = '#222';
+const clipped = (color, at, style, width = 160) =>
+  `<div class="w" style="height: 80px"><div style="width: ${width}px; height: 30px; white-space: nowrap; ${style}"><span style="display: inline-block; margin-left: ${at}px; color: ${color}">Low words</span></div></div>`;
+const VISIBLE = 'overflow: visible';
+const SCALED = 'overflow: hidden; transform: scale(2); transform-origin: top left';
+const MARGIN = 'overflow: clip; overflow-clip-margin: 100px';
+/**
+ * overlapped is words in `color` on white, alone on the page, crossed by
+ * fixed strips one pixel across (a #ccc column over their left edge and
+ * a row through their middle): the words are measured, the strips with
+ * what is behind them.
+ */
+const overlapped = (color) =>
+  `<p class="w" style="margin: 0; font-size: 20px; color: ${color}">Words crossed by a strip</p><i style="position: fixed; left: 20px; top: 0; width: 1px; height: 60px; background: #ccc"></i><i style="position: fixed; left: 0; top: 33px; width: 100%; height: 1px; background: #ccc"></i>`;
+
 export const PLANTS = {
+  // Text in a row that scrolls sideways (a chip row), inside a white box so a
+  // reading of a part that does not show would read white: wholly clipped
+  // away by the row it is not on screen (not measured, no finding, not a
+  // pass either); scrolled into view, or half inside, it is measured on the
+  // part that shows.
+  scrollerHidden: { // dark words wholly outside the row's clip, inside the window: not measured
+    expect: {}, html: scroller('#333', 200, false),
+  },
+  scrollerShown: { // the same words scrolled into view: a finding
+    expect: { contrast: EVERYWHERE }, html: scroller('#333', 200, true),
+  },
+  scrollerHalf: { // dark words half inside the row: measured on the half that shows, a finding
+    expect: { contrast: EVERYWHERE }, html: scroller('#333', 100, false),
+  },
+  scrollerFine: { // light words in each of the three places: no finding; read whole, the hidden parts would read white
+    expect: {}, html: scroller('#f0f0f0', 200, false) + scroller('#f0f0f0', 200, true) + scroller('#f0f0f0', 100, false),
+  },
+  // Words painted, by geometry the browser reports, are measured: past a
+  // box that does not clip, in a clipping box scaled twice, inside a clip
+  // grown by its margin, or crossed by an element one pixel across. Each
+  // has a low-contrast row (a finding) and a fine one (none); only words
+  // none of which is painted are skipped.
+  paintedVisibleLow: { expect: { contrast: EVERYWHERE }, html: clipped(LOW, 180, VISIBLE) },
+  paintedVisibleFine: { expect: {}, html: clipped(FINE, 180, VISIBLE) },
+  paintedScaledLow: { expect: { contrast: EVERYWHERE }, html: clipped(LOW, 70, SCALED, 120) },
+  paintedScaledFine: { expect: {}, html: clipped(FINE, 70, SCALED, 120) },
+  paintedMarginLow: { expect: { contrast: EVERYWHERE }, html: clipped(LOW, 180, MARGIN) },
+  paintedMarginFine: { expect: {}, html: clipped(FINE, 180, MARGIN) },
+  overlappedLow: { expect: { contrast: EVERYWHERE }, bare: true, html: overlapped(LOW) },
+  overlappedFine: { expect: {}, bare: true, html: overlapped(FINE) },
+  // None of the words painted: past the scaled clip (at 280 px), and past
+  // the grown one (at 300 px); low contrast, and no finding.
+  unpaintedScaled: { expect: {}, html: clipped(LOW, 130, SCALED, 120) },
+  unpaintedMargin: { expect: {}, html: clipped(LOW, 280, MARGIN) },
+
   // Sound pages: nothing to report anywhere.
   clean: { expect: {} },
   cleanCanvas: { // r2, M1: black words over a white canvas, in a black box; styles alone say 1 to 1
@@ -136,6 +224,14 @@ export const PLANTS = {
   repainted: { // C3: words on a backdrop a script repaints every frame, always dark; nothing is held still, so it is read as it was when pictured, and reads well (C3.2)
     expect: {},
     html: '<p id="paint" style="color: #f0f0f0">Words on a backdrop that never holds still</p><script>let n = 0; (function step() { document.getElementById("paint").style.background = `rgb(0 0 ${n++ % 64})`; requestAnimationFrame(step); })()</script>',
+  },
+  reflowed: { // light words on dark, a row on a backdrop only its pixels decide that reflows while the sweep reads it, between the picture of the words shown and the one after (as the house's key grows when the try-on's frames arrive): a light block comes in where they were and they move on. Read where they now are, it reads well
+    expect: {},
+    html: '<div id="row" style="display: flex; gap: 6px; background: linear-gradient(#111, #161616); padding: 8px"><p style="margin: 0; color: #ddd">Words that move on as they are read</p></div><script>let hides = 0; new MutationObserver(() => { if (!document.getElementById("sweep-hide") || ++hides !== 2) return; const b = document.createElement("span"); b.style.cssText = "flex: none; width: 30%; height: 1.2em; background: #c8c8c8"; document.getElementById("row").prepend(b); }).observe(document.head, { childList: true })</script>',
+  },
+  reflowedOnMeasure: { // the same row, reflowing the moment the sweep has measured where its words are, before anything else is asked of the page
+    expect: {},
+    html: '<div id="row2" style="display: flex; gap: 6px; background: linear-gradient(#111, #161616); padding: 8px"><p style="margin: 0; color: #ddd">Words that move on once measured</p></div><script>new MutationObserver((_, o) => { if (!document.getElementById("sweep-still")) return; o.disconnect(); const b = document.createElement("span"); b.style.cssText = "flex: none; width: 30%; height: 1.2em; background: #c8c8c8"; document.getElementById("row2").prepend(b); }).observe(document.head, { childList: true })</script>',
   },
   midTransition: { // C3 reviews 1 and 2, M1: white words on a backdrop a transition is taking from white to black over ten minutes; at every screen it is still light, and it is read from the pixels as it stands, the transition left running (C3.2; every other state is ui/e2e/sweep-motion.test.mjs)
     expect: { contrast: EVERYWHERE, motion: REDUCED },
@@ -237,8 +333,32 @@ export const PLANTS = {
     html: '<style>@media (max-width: 899px) { .t30 { min-width: 0; min-height: 0; width: 30px; height: 30px; } }</style><button class="c t30">x</button>',
   },
   unnamed: { expect: { unnamed: EVERYWHERE }, html: '<button class="c"><svg width="20" height="20"><circle cx="10" cy="10" r="8" fill="currentColor"/></svg></button>' }, // r1
+  // The app's frame (F4c.2, 20 to 24): every control measured the whole page down, disabled ones
+  // too; a disabled control says why; the page's title, heading and links; the gate.
+  targetDisabled: { expect: { targets: EVERYWHERE }, html: '<button class="c" disabled aria-describedby="why-d" style="min-width: 0; min-height: 0; width: 20px; height: 20px">x</button><p id="why-d">Nothing to do here</p>' },
+  targetBelow: { expect: { targets: EVERYWHERE }, html: '<div style="height: 3000px"></div><button class="c" style="min-width: 0; min-height: 0; width: 20px; height: 20px">y</button>' },
+  undescribed: { expect: { undescribed: EVERYWHERE }, html: '<button class="c" disabled>Off</button>' },
+  undescribedGroup: { expect: { undescribed: EVERYWHERE }, html: '<div role="radiogroup" aria-label="Where" aria-disabled="true"><span>Porch</span></div>' },
+  undescribedEmpty: { expect: { undescribed: EVERYWHERE }, html: '<button class="c" aria-disabled="true" aria-describedby="why-e">Off</button><p id="why-e"></p>' },
+  cleanDisabled: { // described, or busy: nothing
+    expect: {},
+    html: '<button class="c" disabled aria-describedby="why-c">Off</button><p id="why-c">Nothing is on here</p><button class="c" disabled data-pending>Putting on…</button>',
+  },
+  untitled: { expect: { title: EVERYWHERE }, html: '<script>document.title = "Another page"</script>' },
+  misheaded: { expect: { heading: EVERYWHERE }, html: '<script>document.querySelector("main h1").textContent = "Another heading"</script>' },
+  deadLink: { expect: { deadLinks: EVERYWHERE }, html: '<a class="c" href="/not-built">Not built</a>' },
+  ungated: { ungated: true, expect: { outsideGate: EVERYWHERE } },
+  noWayOn: { needs: ['/way-on'], expect: { noWayOn: EVERYWHERE } },
+  wayOn: { needs: ['/way-on'], expect: {}, html: '<a class="c" href="/way-on">On</a>' },
+  wayOnHidden: { needs: ['/way-on'], expect: { noWayOn: EVERYWHERE }, html: '<a class="c" href="/way-on" style="display: none">On</a>' },
+  wayOnWords: { needs: ['/way-on'], expect: { noWayOn: EVERYWHERE }, html: '<a class="c" href="/way-on">Elsewhere</a>' },
   unnamedLink: { expect: { unnamed: EVERYWHERE }, html: '<a class="c" href="#x"><svg width="20" height="20"><circle cx="10" cy="10" r="8" fill="currentColor"/></svg></a>' }, // r1
   ring: { expect: { noFocusRing: EVERYWHERE }, html: '<a class="c" href="#x" style="outline: none">No ring</a>' }, // r1
+  // Review 4, finding 5: a ring the sweep took for one, transparent, or the color of what is behind it.
+  ringClear: { expect: { noFocusRing: EVERYWHERE }, html: '<style>.rc:focus-visible { outline-color: transparent; }</style><a class="c rc" href="#x">A clear ring</a>' },
+  ringUnseen: { expect: { noFocusRing: EVERYWHERE }, html: '<style>.ru:focus-visible { outline-color: #101010; }</style><a class="c ru" href="#x">A ring the page\'s color</a>' },
+  ringAutoClear: { expect: { noFocusRing: EVERYWHERE }, html: '<style>.ra:focus-visible { outline: auto 2px transparent; }</style><a class="c ra" href="#x">The browser\'s ring, clear</a>' },
+  ringShadow: { expect: {}, html: '<style>.rs:focus-visible { outline: none; box-shadow: 0 0 0 3px #fc6; }</style><a class="c rs" href="#x">A ring drawn as a shadow</a>' },
   ring130: { expect: { noFocusRing: AT_130 }, html: '<style>html[style*="130%"] .r130:focus-visible { outline: none; }</style><a class="c r130" href="#x">A ring at 100% only</a>' }, // r1, S2
 
   // Motion, colors, fonts, errors.

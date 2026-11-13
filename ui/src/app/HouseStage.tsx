@@ -37,12 +37,13 @@ import type { KeyEntry } from '../house/states.ts';
 import { TOLERANCE_DESK, TOLERANCE_PHONE } from '../house/pick.ts';
 import { WORDS } from '../words.ts';
 import { setHouseDiag, type FrameNote } from './houseDiag.ts';
-import { accepts, createLoads, type Outcome, type Token, type View, type Why } from './loads.ts';
+import { accepts, createLoads, fromKey, loadKey, WHY_WORDS, type Outcome, type Token, type View, type Why } from './loads.ts';
 import type { Shell } from './routes.ts';
 import { HouseOutline } from './Shape.tsx';
 import styles from './HouseStage.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
+import { onReducedMotion, reducedMotion } from '../styles/motion.ts';
 
 /** What the renderer is: still being made, ready, or not to be had (and why). */
 type Renderer = { kind: 'pending' } | { kind: 'ready'; house: House } | { kind: 'none'; why: Why };
@@ -53,10 +54,7 @@ interface Ready {
   scene: SceneInput['kind'];
 }
 
-const WHY: Record<Why, string> = { webgl: WORDS.needsWebGL, positions: WORDS.noPositions, failed: WORDS.houseFailed };
-
 const FPS = 20;
-const reducedQuery = () => matchMedia('(prefers-reduced-motion: reduce)');
 
 function siteInfo(s: Site): SiteInfo {
   return {
@@ -87,20 +85,6 @@ async function sceneInput(site: Site): Promise<SceneInput> {
   const plan = site.scene.plans?.[0];
   if (!plan) return { kind: 'none' };
   return { kind: 'plan', image: await svgImage(await bytes), viewBox: plan.view_box, scale: plan.scale, z: plan.z };
-}
-
-/** probeIn reads one light's color from a frame, by its global id, or null when the frame does not hold it. */
-function probeIn(rgb: Uint8Array, ranges: readonly (readonly [number, number])[], pixel: number | null): [number, number, number] | null {
-  if (pixel === null) return null;
-  let at = 0;
-  for (const [lo, hi] of ranges) {
-    if (pixel >= lo && pixel <= hi) {
-      const o = (at + pixel - lo) * 3;
-      return [rgb[o] ?? 0, rgb[o + 1] ?? 0, rgb[o + 2] ?? 0];
-    }
-    at += hi - lo + 1;
-  }
-  return null;
 }
 
 /** The mark beside each word of the key: the shape the house draws for it. */
@@ -152,7 +136,12 @@ function Fallback({ why, site }: { why: string; site: Site | null }) {
   );
 }
 
-export function HouseStage({ shell }: { shell: Shell }) {
+/**
+ * HouseStage draws the house on a screen. show "mine" draws this screen's
+ * own feed (its try-on) in the renderer's tried-on form; "house" (the
+ * default) draws what is on the house.
+ */
+export function HouseStage({ shell, show = 'house', className }: { shell: Shell; show?: 'mine' | 'house'; className?: string | undefined }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const houseRef = useRef<House | null>(null);
   const sceneKind = useRef<'model' | 'plan' | 'none' | null>(null);
@@ -207,9 +196,14 @@ export function HouseStage({ shell }: { shell: Shell }) {
   // A restarted server starts its generations again at 0, and its config
   // may have changed at the same number: its boot says it is another.
   const boot = useTopic('server')?.boot;
+  // What the site is loaded for: a new generation, or the same under a new boot, is a new key (loads.ts).
+  const loadFor = loadKey(gen, boot);
   const linkState: LinkState = link.kind === 'open' ? 'live' : link.kind === 'lost' ? 'lost' : 'frozen';
   const linkRef = useRef(linkState);
   linkRef.current = linkState;
+  const showRef = useRef(show);
+  showRef.current = show;
+  const feedOff = useRef<(() => void) | null>(null);
 
   // Make the renderer once the page has drawn, and give it frames.
   useEffect(() => {
@@ -220,23 +214,19 @@ export function HouseStage({ shell }: { shell: Shell }) {
     const offs: (() => void)[] = [];
     const log: FrameNote[] = [];
     const picks: { strip: number | null; pixel: number; hold: boolean }[] = [];
-    let probe: number | null = null;
     setHouseDiag({
       get state() {
         return onScreen.current.kind;
       },
       get why() {
         const v = onScreen.current;
-        return v.kind === 'fallback' ? WHY[v.why] : null;
+        return v.kind === 'fallback' ? WHY_WORDS[v.why] : null;
       },
       stats: () => house?.stats() ?? null,
       looks: () => house?.looks() ?? [],
       key: () => house?.key() ?? [],
       frames: () => log.slice(),
       picks: () => picks.slice(),
-      probe: (i) => {
-        probe = i;
-      },
       scene: () => sceneKind.current,
       colorAt: (i) => house?.colorAt(i) ?? null,
       project: (pts) => house?.project(pts) ?? [],
@@ -253,9 +243,9 @@ export function HouseStage({ shell }: { shell: Shell }) {
       }
       if (!alive) return;
       try {
-        house = mod.createHouse(canvas, { tolerance: shell === 'phone' ? TOLERANCE_PHONE : TOLERANCE_DESK, reducedMotion: reducedQuery().matches });
+        house = mod.createHouse(canvas, { tolerance: shell === 'phone' ? TOLERANCE_PHONE : TOLERANCE_DESK, reducedMotion: reducedMotion() });
       } catch (err) {
-        if (alive) setRenderer({ kind: 'none', why: err instanceof mod.WebGLUnavailable ? 'webgl' : 'failed' });
+        if (alive) setRenderer({ kind: 'none', why: mod.whyNoHouse(err) });
         return;
       }
       const h = house;
@@ -268,17 +258,22 @@ export function HouseStage({ shell }: { shell: Shell }) {
           if (picks.length > 32) picks.shift();
         }),
       );
-      offs.push(
-        feed.want(FPS, (frame, watching) => {
+      const off = feed.want(
+        FPS,
+        (frame, watching) => {
           if (!drawFrame(h, frame.rgb, watching.ranges ?? [], watching.gen)) return;
-          log.push({ seq: frame.seq, time: frame.time, probe: probeIn(frame.rgb, watching.ranges ?? [], probe) });
+          log.push({ seq: frame.seq, time: frame.time });
           if (log.length > 128) log.shift();
-        }),
+        },
+        showRef.current,
       );
-      const rm = reducedQuery();
-      const onMotion = () => h.setReducedMotion(rm.matches);
-      rm.addEventListener('change', onMotion);
-      offs.push(() => rm.removeEventListener('change', onMotion));
+      feedOff.current = off;
+      h.setMode(showRef.current === 'mine' ? 'tryOn' : 'live');
+      offs.push(() => {
+        feedOff.current = null;
+        off();
+      });
+      offs.push(onReducedMotion((on) => h.setReducedMotion(on)));
       const ro = new ResizeObserver(() => h.resize());
       ro.observe(canvas);
       offs.push(() => ro.disconnect());
@@ -302,6 +297,7 @@ export function HouseStage({ shell }: { shell: Shell }) {
   // restart starts a newer load, and so makes this one's outcomes old.
   useEffect(() => {
     const L = loads.current!;
+    const { gen, boot } = fromKey(loadFor);
     if (renderer.kind === 'pending') return;
     if (renderer.kind === 'none') {
       // No picture to be had: the places, as far as they can be fetched, and why.
@@ -316,7 +312,7 @@ export function HouseStage({ shell }: { shell: Shell }) {
     if (boot === undefined) return;
     const token: Token = L.start(gen, boot);
     void load(token, renderer.house).then((o) => L.deliver(token, o));
-  }, [renderer, gen, boot]);
+  }, [renderer, loadFor]);
 
   /**
    * load fetches what the site at token's generation and boot needs and
@@ -361,6 +357,12 @@ export function HouseStage({ shell }: { shell: Shell }) {
     houseRef.current?.setStrips(strips?.strips ?? null);
   }, [strips, renderer]);
 
+  // The try-on's own frames, or (held) the house's.
+  useEffect(() => {
+    if (feedOff.current) feed.show(feedOff.current, show);
+    houseRef.current?.setMode(show === 'mine' ? 'tryOn' : 'live');
+  }, [show, renderer]);
+
   // Checking freezes the picture; Lost freezes it and turns it gray. Live
   // again, it draws the newest frame at once.
   useEffect(() => {
@@ -375,8 +377,8 @@ export function HouseStage({ shell }: { shell: Shell }) {
   const label = [WORDS.houseLabel, link.kind === 'lost' && link.since !== null ? WORDS.houseAsOf(link.since) : '', WORDS.houseKeys].filter(Boolean).join(' ');
 
   return (
-    <section className={styles.house} data-shell={shell} data-house={view.kind} data-link={linkState} aria-label={WORDS.house}>
-      {view.kind === 'fallback' && <Fallback why={WHY[view.why]} site={view.site} />}
+    <section className={cx(styles.house, className)} data-show={show} data-shell={shell} data-house={view.kind} data-link={linkState} aria-label={WORDS.house}>
+      {view.kind === 'fallback' && <Fallback why={WHY_WORDS[view.why]} site={view.site} />}
       {/* The stage stays in the page under the list, so the renderer keeps
           its canvas and draws there again once a later site loads. */}
       <div className={styles.stage} hidden={view.kind === 'fallback'}>

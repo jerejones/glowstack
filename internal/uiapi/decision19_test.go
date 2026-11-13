@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jerejones/glowstack/internal/clock"
 )
 
 // Decision 19: tryon.put_on and dimmer.raise (tryon) name the version of
@@ -29,6 +31,7 @@ func (sc *screen) shown(t *testing.T) string {
 }
 
 func TestPutOnNamesTheTryOnItShowed(t *testing.T) {
+	t.Parallel()
 	porch := map[string]any{"targets": []string{"porch"}, "except": []string{}}
 	for _, c := range []struct {
 		name   string
@@ -71,6 +74,7 @@ func TestPutOnNamesTheTryOnItShowed(t *testing.T) {
 // an edit, followed by a Put on naming the version from before it, is
 // refused, so what the screen never saw doesn't go on.
 func TestPutOnWithTheVersionShown(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
 	sc.do("tryon.start", "", map[string]any{"look": "warm-white"}).must(t)
@@ -96,6 +100,7 @@ func TestPutOnWithTheVersionShown(t *testing.T) {
 // A look the try-on changes leaving the house changes the try-on's
 // version too: a Put on named before it is refused.
 func TestALookLeavingTheHouseChangesTheTryOnsVersion(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	id := r.push("porch", "#ff0000")
 	sc, other := r.screen(""), r.screen("")
@@ -113,6 +118,7 @@ func TestALookLeavingTheHouseChangesTheTryOnsVersion(t *testing.T) {
 // mine.undo_step names the step Undo would take back, and a library
 // step's undo naming another is refused as changed (decision 19).
 func TestLibraryUndoNamesTheStepItShowed(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
 	first := sc.do("looks.favorite", "", map[string]any{"look": "glitter", "favorite": true}).must(t)
@@ -137,6 +143,7 @@ func TestLibraryUndoNamesTheStepItShowed(t *testing.T) {
 // reads, landing between the shown state and the Put on, is refused; a
 // change it doesn't read may or may not be, and is never wrong.
 func TestTheVersionCoversWhatPutOnReads(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name   string
 		only   bool
@@ -204,6 +211,7 @@ func TestTheVersionCoversWhatPutOnReads(t *testing.T) {
 // version (an old entry point's own work, with no event): the try-on that
 // edits that look reads it, so its version changes too.
 func TestAReloadThatChangesTheEditedLookChangesTheVersion(t *testing.T) {
+	t.Parallel()
 	cfg := t.TempDir()
 	copyTree(t, "../../examples/fictional/config", cfg)
 	r := newRig(t, rigOptions{config: cfg})
@@ -228,6 +236,7 @@ func TestAReloadThatChangesTheEditedLookChangesTheVersion(t *testing.T) {
 // dimmers and the config. A change to any of them, landing between the
 // shown state and the press, is refused, for both commands.
 func TestTheVersionCoversEverythingPutOnAndRaiseRead(t *testing.T) {
+	t.Parallel()
 	for _, change := range []struct {
 		name string
 		do   func(r *rig, sc *screen, item string)
@@ -272,6 +281,26 @@ func TestTheVersionCoversEverythingPutOnAndRaiseRead(t *testing.T) {
 	}
 }
 
+// changeWaits is told when change, started while a command holds the
+// house, next waits for the lock it needs: a reload and a look put on
+// through /api/v1 the stack's, a try-on change the command lock, a dimmer
+// set through /api/v1 the dimmers'. Only that caller is told of: the hub
+// and the sockets take the same locks.
+func changeWaits(r *rig, change string) (waits <-chan struct{}, stop func()) {
+	switch change {
+	case "a reload":
+		return contendedIn("app.(*App).Reload", func(fn func()) { r.a.Stack.Contended.Store(&fn) }), func() { r.a.Stack.Contended.Store(nil) }
+	case "the try-on":
+		// Only commands take the command lock, and the one held has it.
+		return contended(func(fn func()) { r.uiOf().hooks.commandsContended.Store(&fn) }), func() { r.uiOf().hooks.commandsContended.Store(nil) }
+	case "the house":
+		return contendedIn("stack.(*Stack).Push", func(fn func()) { r.a.Stack.Contended.Store(&fn) }), func() { r.a.Stack.Contended.Store(nil) }
+	default: // a dimmer
+		return contendedIn("app.(*App).SetDimmers", func(fn func()) { r.a.OnContended(func(lock string) { onlyIf(lock == "dimmers", fn) }) }),
+			func() { r.a.OnContended(nil) }
+	}
+}
+
 // WP1 review 8 (R12c). A change to any of the four things the version
 // covers can't land between a Put on's (or a try-on Raise's) comparison
 // and its commit: the command holds, from the first to the last, what
@@ -281,12 +310,13 @@ func TestTheVersionCoversEverythingPutOnAndRaiseRead(t *testing.T) {
 // transaction, after its comparison: it waits, the command commits on
 // what it compared, and the change follows.
 func TestNothingTheVersionCoversLandsBetweenCompareAndCommit(t *testing.T) {
+	t.Parallel()
 	for _, change := range []string{"a reload", "the try-on", "the house", "a dimmer"} {
 		for _, cmd := range []string{"tryon.put_on", "dimmer.raise"} {
 			t.Run(change+" during "+cmd, func(t *testing.T) {
 				cfg := t.TempDir()
 				copyTree(t, "../../examples/fictional/config", cfg)
-				r := newRig(t, rigOptions{config: cfg})
+				r := newRig(t, rigOptions{config: cfg, manual: true, clock: clock.NewManual(time.Unix(1_790_000_000, 0))})
 				sc := r.screen("")
 				r.screen("").do("dimmer.set", "", map[string]any{"zone": "porch", "level": 0}).must(t)
 				start := sc.do("tryon.start", "", map[string]any{"pattern": "solid", "settings": map[string]any{"color": "#ff0000"},
@@ -313,6 +343,7 @@ func TestNothingTheVersionCoversLandsBetweenCompareAndCommit(t *testing.T) {
 						return
 					}
 					held = true
+					waits, stop := changeWaits(r, change)
 					go func() {
 						defer close(landed)
 						switch change {
@@ -328,7 +359,8 @@ func TestNothingTheVersionCoversLandsBetweenCompareAndCommit(t *testing.T) {
 							r.do("PUT", r.url+"/api/v1/brightness", map[string]any{"master": 0.6}, nil)
 						}
 					}()
-					time.Sleep(150 * time.Millisecond) // the change waits
+					<-waits // the change waits for a lock this command holds
+					stop()
 					// Nothing it covers changed while the command is in (the
 					// stack's and the dimmers' locks are this command's: the
 					// history's order says those, below).
@@ -336,13 +368,13 @@ func TestNothingTheVersionCoversLandsBetweenCompareAndCommit(t *testing.T) {
 						t.Errorf("%s landed inside %s", change, cmd)
 					}
 				}
-				committing.Store(&hold)
+				r.uiOf().hooks.committing.Store(&hold)
 				fields := map[string]any{"expect": v}
 				if cmd == "dimmer.raise" {
 					fields["tryon"] = true
 				}
 				a := sc.do(cmd, "", fields)
-				committing.Store(nil)
+				r.uiOf().hooks.committing.Store(nil)
 				<-landed
 				a.must(t)
 				// The change came wholly after: the command succeeded on the
