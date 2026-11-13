@@ -113,10 +113,7 @@ async function colored(page) {
 test('a try-on kept across screens; the server stopped and started again', { skip }, async () => {
   let gs = await startGlowstack(SMALL);
   const first = gs;
-  // A touch laptop: touch, a desk's screen, the phone's window to start. Narrowed it is the phone by its width,
-  // widened the desk, whatever the window's height (decision 6, app/shell.ts: a phone's screen keeps the phone
-  // shell at any width, which tryon.test.mjs's C1 reads; a mobile context's screen is its window, so not one).
-  const ctx = await browser.newContext({ viewport: VIEWPORTS[0].viewport, hasTouch: true, screen: { width: 1440, height: 900 } });
+  const ctx = await browser.newContext(VIEWPORTS[0]);
   const link = await socketSwitch(ctx); // what the page sends on its socket
   const plans = await planBlobs(ctx); // the plan drawing's blobs, whose abort is allowed below
   try {
@@ -263,7 +260,11 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     // The bar stays in view on a screen scrolled down (its ancestors leave sticky to work), in each
     // shell: the desktop's chain of ancestors is its own (an overflow planted there was red only there).
     for (const width of [390, 1440]) {
-      await page.setViewportSize({ width, height: 500 });
+      if (width < 900) await page.setViewportSize({ width, height: 500 });
+      // Widened, a touch laptop's window on its 1440 x 900 screen. Playwright makes a resized window's screen the
+      // window, and a touch screen 500 px high is a phone's at any width (decision 6, app/shell.ts; tryon.test.mjs's
+      // C1 reads that), so the screen is set with the window here.
+      else await (await ctx.newCDPSession(page)).send('Emulation.setDeviceMetricsOverride', { width, height: 500, deviceScaleFactor: 0, mobile: false, screenWidth: 1440, screenHeight: 900 });
       await page.locator(`[data-shell="${width < 900 ? 'phone' : 'desktop'}"]`).first().waitFor();
       if (width < 900) {
         // Taller than the window, so nothing but the favorites' own room is between them and the last card.
