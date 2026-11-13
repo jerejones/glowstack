@@ -13,7 +13,8 @@
 //                   nothing. A file that does not parse is taken whole.
 //   css:PATH        a CSS module's rules that need none of its own classes
 //                   (an element, an attribute, :root, @font-face): "scoped"
-//                   when there is none, else the whole file
+//                   when there is none and it brings in no file, else the
+//                   whole file with every file it brings in (css.mjs)
 //   go:NAME         the Go program cmd/NAME: every file of every package of
 //                   this module it is built from (its embedded page aside:
 //                   the pages' own inputs hold that), go.mod, go.sum, the
@@ -23,9 +24,10 @@
 //                   folder (there or not), the environment it can read,
 //                   the files the config imports, config files of the
 //                   tools Vite runs, node's version
-//   select:code     the selector's own code: every file of ui/e2e/select
-//                   but its tests, so a change to how inputs are recorded
-//                   is a change to every record
+//   select:code     the selector's own code: every file under
+//                   ui/e2e/select but its tests, and the files outside it
+//                   that it imports (SELECT_SHARED), so a change to how
+//                   inputs are recorded is a change to every record
 //   node:env        what node is started with that the run did not set:
 //                   NODE_OPTIONS as inherited and every other NODE_*
 //                   variable (nodeEnvDigest)
@@ -38,12 +40,13 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { ROOT, UI, functions, langOf, parseScript, vite } from './frontend.mjs';
+import { cssDigest } from './css.mjs';
 
 const sha = (x) => createHash('sha256').update(x).digest('hex').slice(0, 20);
 
 /** fileDigest is a file's digest, a folder's (every file under it, by path), or "absent". */
-export function fileDigest(path) {
-  const abs = join(ROOT, path);
+export function fileDigest(path, root = ROOT) {
+  const abs = join(root, path);
   let st;
   try {
     st = statSync(abs);
@@ -85,234 +88,7 @@ export async function topDigest(path) {
   }
 }
 
-/**
- * unscoped lists a CSS module's rules that need none of its own classes,
- * and anything it cannot read, so the whole file is the input then:
- *
- *   - a style rule with a branch of its comma list that names no class of
- *     the module's own. CSS Modules' scoping is followed: a class is the
- *     module's own in local mode (the default), outside every parenthesis
- *     but :local(…)'s. :global(…) is global inside; a bare :global makes
- *     the rest of its branch global, until a bare :local. A class inside
- *     :not(…), :is(…), :has(…) or [attr] does not count. A nested rule is
- *     its parent's when its branch has no & or an & at its top level in
- *     local mode;
- *   - every at-rule but the ones that only wrap rules (@media, @supports,
- *     @container, @layer with a block), and @keyframes with a name of its
- *     own (one written :global(…) is not);
- *   - anything outside this grammar: a selector with an escape, a
- *     namespace, a character it does not know; a string or a comment left
- *     open; braces that do not match. Unknown syntax widens what is taken,
- *     never narrows it.
- */
-export function unscoped(css) {
-  const out = [];
-  let text;
-  try {
-    text = stripComments(css);
-  } catch {
-    return ['(unreadable: a comment left open)'];
-  }
-  // scope: whether the enclosing rule is scoped (true), unscoped (false), or none (null)
-  const block = (i, scope, depth) => {
-    let head = '';
-    while (i < text.length) {
-      const ch = text[i];
-      if (ch === '"' || ch === "'") {
-        const j = closeString(text, i);
-        if (j < 0) throw new Error('a string left open');
-        head += text.slice(i, j + 1);
-        i = j + 1;
-        continue;
-      }
-      if (ch === ';') { // a declaration, or an at-rule with no block (@import)
-        const h = head.trim();
-        if (h.startsWith('@')) out.push(h);
-        head = '';
-        i++;
-        continue;
-      }
-      if (ch === '}') {
-        if (!depth) throw new Error('a } with no {');
-        return i + 1;
-      }
-      if (ch === '{') {
-        const h = head.trim();
-        head = '';
-        if (h.startsWith('@')) {
-          const name = /^@([\w-]+)/.exec(h)?.[1] ?? '';
-          if (/^(-\w+-)?keyframes$/.test(name) && /^@[\w-]+\s+-?[_a-zA-Z][\w-]*$/.test(h)) { i = skip(i + 1); continue; }
-          if (!['media', 'supports', 'container', 'layer'].includes(name)) { out.push(h); i = skip(i + 1); continue; }
-          i = block(i + 1, scope, depth + 1);
-          continue;
-        }
-        const scoped = scope !== false && splitTop(h).every((b) => {
-          const s = scanSelector(b);
-          if (!s.ok) return false;
-          if (s.local) return true;
-          if (scope === null) return false;
-          // nested: its parent's unless it has an & only where it does not scope
-          return s.amp || !s.anyAmp;
-        });
-        if (!scoped) out.push(h);
-        i = block(i + 1, scoped, depth + 1);
-        continue;
-      }
-      head += ch;
-      i++;
-    }
-    if (depth) throw new Error('a { left open');
-    if (head.trim()) throw new Error('text after the last rule');
-    return i;
-  };
-  const skip = (i) => {
-    for (let depth = 1; depth; i++) {
-      if (i >= text.length) throw new Error('a { left open');
-      if (text[i] === '"' || text[i] === "'") { i = closeString(text, i); if (i < 0) throw new Error('a string left open'); continue; }
-      if (text[i] === '{') depth++;
-      else if (text[i] === '}') depth--;
-    }
-    return i;
-  };
-  try {
-    block(0, null, 0);
-  } catch (e) {
-    out.push(`(unreadable: ${e.message})`);
-  }
-  return out;
-}
-
-/** stripComments drops CSS comments, leaving strings as they are; it throws on one left open. */
-function stripComments(css) {
-  let out = '';
-  for (let i = 0; i < css.length;) {
-    const ch = css[i];
-    if (ch === '"' || ch === "'") {
-      const j = closeString(css, i);
-      if (j < 0) return out + css.slice(i); // block() reports it
-      out += css.slice(i, j + 1);
-      i = j + 1;
-    } else if (ch === '/' && css[i + 1] === '*') {
-      const j = css.indexOf('*/', i + 2);
-      if (j < 0) throw new Error('a comment left open');
-      out += ' ';
-      i = j + 2;
-    } else {
-      out += ch;
-      i++;
-    }
-  }
-  return out;
-}
-
-/** closeString is where the string opened at i closes, or -1. A backslash escapes the next character. */
-function closeString(text, i) {
-  const q = text[i];
-  for (let j = i + 1; j < text.length; j++) {
-    if (text[j] === '\\') j++;
-    else if (text[j] === q) return j;
-    else if (text[j] === '\n') return -1;
-  }
-  return -1;
-}
-
-/** close is where the bracket opened at i closes (strings skipped), or -1. */
-function close(sel, i) {
-  const stack = [];
-  for (let j = i; j < sel.length; j++) {
-    const ch = sel[j];
-    if (ch === '"' || ch === "'") { j = closeString(sel, j); if (j < 0) return -1; continue; }
-    if (ch === '(' || ch === '[') stack.push(ch === '(' ? ')' : ']');
-    else if (ch === ')' || ch === ']') {
-      if (stack.pop() !== ch) return -1;
-      if (!stack.length) return j;
-    }
-  }
-  return -1;
-}
-
-const IDENT = /-?(?:[_a-zA-Z]|[^\x00-\x7f])[-\w]*|--[-\w]*/y;
-const ident = (s, i) => { IDENT.lastIndex = i; const m = IDENT.exec(s); return m ? m[0] : null; };
-
-/**
- * scanSelector reads one branch of a selector list as CSS Modules scopes it:
- * ok is false for anything outside the grammar unscoped accepts; local, a
- * class of the module's own (see unscoped); amp, an & where it scopes (top
- * level, local mode); anyAmp, an & anywhere.
- */
-export function scanSelector(sel) {
-  const bad = { ok: false, local: false, amp: false, anyAmp: sel.includes('&') };
-  let mode = 'local';
-  let local = false, amp = false;
-  for (let i = 0; i < sel.length;) {
-    const ch = sel[i];
-    if (/[\s>+~*]/.test(ch)) { i++; continue; }
-    if (ch === '&') { if (mode === 'local') amp = true; i++; continue; }
-    if (ch === '.' || ch === '#') {
-      const name = ident(sel, i + 1);
-      if (!name) return bad;
-      if (ch === '.' && mode === 'local') local = true;
-      i += 1 + name.length;
-      continue;
-    }
-    if (ch === '[') {
-      const j = close(sel, i);
-      if (j < 0) return bad;
-      i = j + 1;
-      continue;
-    }
-    if (ch === ':') {
-      const colons = sel[i + 1] === ':' ? 2 : 1;
-      const name = ident(sel, i + colons);
-      if (!name) return bad;
-      i += colons + name.length;
-      const pseudo = colons === 1 ? name.toLowerCase() : '::' + name;
-      if (sel[i] === '(') {
-        const j = close(sel, i);
-        if (j < 0) return bad;
-        const inner = sel.slice(i + 1, j);
-        if (pseudo === 'local') {
-          const branches = splitTop(inner).map(scanSelector);
-          if (branches.some((b) => !b.ok)) return bad;
-          if (mode === 'local' && branches.length && branches.every((b) => b.local)) local = true;
-        } else if (pseudo === 'global') {
-          if (!splitTop(inner).every((b) => scanSelector(b).ok)) return bad;
-        }
-        // any other: what is inside does not scope the rule
-        i = j + 1;
-        continue;
-      }
-      if (pseudo === 'global') mode = 'global';
-      else if (pseudo === 'local') mode = 'local';
-      continue;
-    }
-    const type = ident(sel, i);
-    if (type) { i += type.length; continue; }
-    return bad;
-  }
-  return { ok: true, local, amp, anyAmp: sel.includes('&') };
-}
-
-/** splitTop splits a selector list at its top-level commas. */
-function splitTop(sel) {
-  const out = [];
-  let depth = 0, cur = '';
-  for (const ch of sel) {
-    if (ch === '(' || ch === '[') depth++;
-    if (ch === ')' || ch === ']') depth--;
-    if (ch === ',' && !depth) { out.push(cur); cur = ''; } else cur += ch;
-  }
-  out.push(cur);
-  return out.map((s) => s.trim()).filter(Boolean);
-}
-
-/** cssDigest is a CSS module's "scoped" digest, or its whole one when a rule needs none of its classes. */
-export function cssDigest(path) {
-  const abs = join(ROOT, path);
-  if (!existsSync(abs)) return 'absent';
-  const text = readFileSync(abs, 'utf8');
-  return unscoped(text).length ? 'whole:' + sha(text) : 'scoped';
-}
+export { cssDigest, unscoped, scanSelector } from './css.mjs';
 
 /** The mode the app is built in (scripts/check.sh: vite build, no --mode). */
 export const BUILD_MODE = 'production';
@@ -414,14 +190,17 @@ export async function buildDigestOf(env, ui = UI, root = ROOT) {
 }
 
 let selectMemo;
-/** selectDigest is the selector's own code: every file in ui/e2e/select but its tests, by name. */
+/** selectDigest is the selector's own code: every file under ui/e2e/select but its tests, by name, and SELECT_SHARED. */
 export function selectDigest() {
   selectMemo ??= selectDigestOf(join(ROOT, 'ui/e2e/select'));
   return selectMemo;
 }
 
-/** selectDigestOf is selectDigest of the selector in dir (tests give their own). */
-export const selectDigestOf = (dir) => sha(listing(dir, (n) => !n.endsWith('.test.mjs'), false, 'select'));
+/** The files outside ui/e2e/select its code imports (select.test.mjs holds the list to its imports). */
+export const SELECT_SHARED = ['ui/tools/coverage.mjs', 'ui/tools/css.ts'];
+
+/** selectDigestOf is selectDigest of the selector in dir, its folders too (tests give their own). */
+export const selectDigestOf = (dir, root = ROOT) => sha(listing(dir, (n) => !n.endsWith('.test.mjs'), true, 'select') + SELECT_SHARED.map((f) => `${f}\0${fileDigest(f, root)}\n`).join(''));
 
 /**
  * Node options that load code, or a file, at start. With one of them inherited

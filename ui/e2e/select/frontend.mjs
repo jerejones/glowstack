@@ -25,13 +25,17 @@
 //   used     a CSS module some element carried a class of: any change.
 //   present  a CSS module that was loaded and whose classes nothing
 //            carried: only a rule that needs none of its classes can
-//            matter (scoped, digest.mjs).
+//            matter (scoped, css.mjs), unless it brings in a file
+//            (composes … from, @import, @value … from): then all of it,
+//            and what it brings in.
 //   files    plain stylesheets, fonts, the public files and index.html
-//            the page fetched: any change.
+//            the page fetched, and every file a used module or a plain
+//            stylesheet brings in (cssClosure): any change.
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
+import { cssClosure } from './css.mjs';
 
 export const ROOT = resolve(import.meta.dirname, '../../..');
 export const UI = join(ROOT, 'ui');
@@ -349,6 +353,13 @@ export async function pageInputs(page, sources) {
       if (langOf(r)) out.loaded.add(r);
       else out.files.add(r);
     }
+  }
+  // What a stylesheet composes or imports is inlined into it, so it is not in the graph: every
+  // file a used module or a plain stylesheet brings in is an input too; one not followed, the app.
+  for (const f of [...out.used, ...[...out.files].filter((x) => /\.css$/.test(x))]) {
+    const deps = cssClosure(f);
+    if (deps === null) { out.whole = true; return out; }
+    for (const d of deps) out.files.add(d);
   }
   if (app) for (const f of BUILD_CONFIG) out.files.add(f);
   out.build = app;

@@ -90,15 +90,78 @@ test('a CSS module rule needs one of its classes unless it names none outside pa
     ['@keyframes :global(spin) { from { opacity: 0; } }', '@keyframes :global(spin)'],
     ['#a { color: red; }', '#a'],
     // outside the grammar: the whole file
-    ['.a\\:b { color: red; }', '.a\\:b'],
+    ['.a\\:b { color: red; }', '(unreadable: an escape (\\) is outside the accepted grammar)'],
     ['ns|a { color: red; }', 'ns|a'],
     ['.a { color: red; ', '(unreadable: a { left open)'],
     ['.a { color: red; } }', '(unreadable: a } with no {)'],
     ['.a { content: "x; }', '(unreadable: a string left open)'],
     ['.a { color: red; } /* open', '(unreadable: a comment left open)'],
     ['@layer base;', '@layer base'],
+    ['.a { b: c(; }', '(unreadable: a ; inside parentheses or brackets)'],
+    ['color: red;', '(unreadable: "color: red" is not a rule or a declaration)'],
   ];
   for (const [css, rule] of not) assert.ok(unscoped(css).includes(rule), `${css}: ${JSON.stringify(unscoped(css))}`);
+});
+
+// Review 2, finding 1: composes: shared from "./ReviewShared.module.css" in HouseStage's .house
+// brought in a module with :global(body) { min-width: 5000px }, and HouseStage still read as
+// scoped: Vite inlines what a module composes, so the bundle's graph has no entry for it. A
+// stylesheet that brings in a file is taken whole, with every file it brings in.
+test('a stylesheet that brings in a file is taken whole, with what it brings in, however deep', async () => {
+  const { cssClosure, cssDeps, cssDigest } = await import('./css.mjs');
+  assert.deepEqual(cssDeps('.a { composes: b c from "./x.module.css"; }'), ['./x.module.css']);
+  assert.deepEqual(cssDeps(".a { compose-with: b from './x.module.css'; }"), ['./x.module.css']);
+  assert.deepEqual(cssDeps('@import "./a.css";\n@import url(./b.css) screen;\n@import url("./c.css");\n@value w, h from "./d.module.css";'), ['./a.css', './b.css', './c.css', './d.module.css']);
+  assert.deepEqual(cssDeps('.a { composes: b c; } .d { composes: e from global; } @media (x) { .f { color: red; } }'), [], 'its own classes, or global ones: nothing brought in');
+  for (const css of ['.a { composes: b from x.css; }', '.a { composes: b from "./x.css" extra; }', '@import x.css;', '@value a from b;', '.a { composes: b, c; }']) {
+    assert.ok(unscoped(css).some((u) => u.startsWith('(unreadable')), `${css}: ${JSON.stringify(unscoped(css))}`);
+  }
+  const root = mkdtempSync(join(tmpdir(), 'select-css-'));
+  const put = (f, text) => { mkdirSync(join(root, f, '..'), { recursive: true }); writeFileSync(join(root, f), text); };
+  try {
+    put('ui/src/app/House.module.css', '.house { display: flex; }\n');
+    put('ui/src/app/Shared.module.css', '.shared { min-width: 0; }\n:global(body) { min-width: 5000px; }\n');
+    assert.equal(cssDigest('ui/src/app/House.module.css', root), 'scoped');
+    put('ui/src/app/House.module.css', '.house {\n  composes: shared from "./Shared.module.css";\n  display: flex;\n}\n');
+    const whole = cssDigest('ui/src/app/House.module.css', root);
+    assert.match(whole, /^whole:/, 'the reviewer\'s plant: no longer scoped');
+    put('ui/src/app/Shared.module.css', '.shared { min-width: 0; }\n:global(body) { min-width: 4000px; }\n');
+    assert.notEqual(cssDigest('ui/src/app/House.module.css', root), whole, 'a change in what it composes');
+    put('ui/src/app/Shared.module.css', '.shared { composes: deeper from "../styles/Deep.module.css"; }\n');
+    put('ui/src/styles/Deep.module.css', '.deeper { color: red; }\n');
+    assert.deepEqual(cssClosure('ui/src/app/House.module.css', root), ['ui/src/app/Shared.module.css', 'ui/src/styles/Deep.module.css']);
+    const deep = cssDigest('ui/src/app/House.module.css', root);
+    put('ui/src/styles/Deep.module.css', ':global(body) { min-width: 5000px; }\n');
+    assert.notEqual(cssDigest('ui/src/app/House.module.css', root), deep, 'what it composes composes, a level down');
+    put('ui/src/app/Shared.module.css', '.shared { composes: x from "pkg/x.css"; }\n');
+    assert.equal(cssClosure('ui/src/app/House.module.css', root), null, 'a package\'s file is not followed');
+    assert.match(cssDigest('ui/src/app/House.module.css', root), /^unreadable:/, 'so it matches no later run');
+    put('ui/src/app/Shared.module.css', '.shared { composes: x from "./Missing.module.css"; }\n');
+    assert.equal(cssClosure('ui/src/app/House.module.css', root), null, 'nor one not there');
+    put('ui/src/app/Shared.module.css', '.shared { composes: house from "./House.module.css"; }\n');
+    assert.deepEqual(cssClosure('ui/src/app/House.module.css', root), ['ui/src/app/Shared.module.css'], 'a cycle ends');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+  // a page that carries a class of a module that composes from another: that other is an input too
+  const { pageInputs, ROOT } = await import('./frontend.mjs');
+  const tmp = join(ROOT, 'ui/src/app/.select-test-compose');
+  mkdirSync(tmp, { recursive: true });
+  try {
+    writeFileSync(join(tmp, 'a.module.css'), '.a { composes: b from "./b.module.css"; }\n');
+    writeFileSync(join(tmp, 'b.module.css'), '.b { color: red; }\n');
+    const at = (f) => join(tmp, f);
+    const graph = { chunks: { 'assets/c.js': { modules: [at('a.module.css')], css: [] } }, imports: {}, assets: {} };
+    const rel = (f) => 'ui/src/app/.select-test-compose/' + f;
+    const sources = { build: { graph, classes: { [rel('a.module.css')]: ['_a_1', '_b_2'] } }, publicFiles: new Set(), ran: async () => new Map() };
+    const u = await pageInputs({ complete: true, scripts: {}, requests: ['/v2/assets/c.js'], classes: ['_a_1'] }, sources);
+    assert.deepEqual([...u.used], [rel('a.module.css')]);
+    assert.ok(u.files.has(rel('b.module.css')), JSON.stringify([...u.files]));
+    writeFileSync(join(tmp, 'a.module.css'), '.a { composes: b from "pkg/b.css"; }\n');
+    assert.equal((await pageInputs({ complete: true, scripts: {}, requests: ['/v2/assets/c.js'], classes: ['_a_1'] }, sources)).whole, true, 'one not followed: the whole app');
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 });
 
 test('the environment a script reads is named; any form not recognized reads all of it', async () => {
@@ -449,9 +512,61 @@ test("every record holds the selector's own code, and a change to it is a change
     rmSync(join(scratch, 'new.mjs'));
     writeFileSync(join(scratch, 'select.test.mjs'), 'changed');
     assert.equal(selectDigestOf(scratch), a, 'its tests are not how inputs are recorded');
+    // review 2: only the folder's own files were listed; a folder in it is listed too
+    mkdirSync(join(scratch, 'more'));
+    writeFileSync(join(scratch, 'more', 'helper.mjs'), 'x');
+    const sub = selectDigestOf(scratch);
+    assert.notEqual(sub, a, 'a new file in a folder of the selector');
+    writeFileSync(join(scratch, 'more', 'helper.mjs'), 'y');
+    assert.notEqual(selectDigestOf(scratch), sub, 'a change to it');
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
+});
+
+// select:code is the folder and SELECT_SHARED: every file the selector's code imports from
+// outside the folder is listed there, and nothing listed is not imported. An import the test
+// cannot read (a computed import(), a require, createRequire's) is a failure, but these, each a
+// package fixed by the lockfile or Playwright's own, whose version is tool:playwright:
+const COMPUTED_IMPORTS = {
+  'ui/e2e/select/frontend.mjs': ['vite(): Vite, resolved from the front end\'s dependencies'],
+  'ui/e2e/select/digest.mjs': ["toolDigest('chrome'): Playwright, at $PLAYWRIGHT", "toolDigest('webkit'): the same"],
+};
+test("select:code holds every file the selector's code imports", async () => {
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const { dirname, relative, resolve } = await import('node:path');
+  const { ROOT, parseScript } = await import('./frontend.mjs');
+  const { SELECT_SHARED } = await import('./digest.mjs');
+  const dir = join(ROOT, 'ui/e2e/select');
+  const todo = readdirSync(dir, { recursive: true }).map(String).filter((f) => /\.(m?js|ts)$/.test(f) && !f.endsWith('.test.mjs')).map((f) => join(dir, f));
+  const outside = new Set();
+  const seen = new Set();
+  while (todo.length) {
+    const f = todo.pop();
+    if (seen.has(f)) continue;
+    seen.add(f);
+    const ast = await parseScript(readFileSync(f, 'utf8'), f.endsWith('.ts') ? 'ts' : 'js');
+    const specs = [];
+    const walk = (n) => {
+      if (!n || typeof n !== 'object') return;
+      if (Array.isArray(n)) return n.forEach(walk);
+      if ((n.type === 'ImportDeclaration' || n.type === 'ExportAllDeclaration' || n.type === 'ExportNamedDeclaration') && n.source) specs.push(n.source.value);
+      if (n.type === 'ImportExpression') specs.push(n.source.type === 'Literal' ? n.source.value : null);
+      if (n.type === 'CallExpression' && n.callee.type === 'Identifier' && n.callee.name === 'require') specs.push(null);
+      if (n.type === 'CallExpression' && n.callee.type === 'CallExpression' && n.callee.callee.type === 'Identifier' && n.callee.callee.name === 'createRequire') specs.push(null);
+      for (const k in n) if (k !== 'type') walk(n[k]);
+    };
+    walk(ast);
+    const computed = specs.filter((sp) => sp === null).length;
+    assert.equal(computed, COMPUTED_IMPORTS[relative(ROOT, f)]?.length ?? 0, `${relative(ROOT, f)}: an import not written as a string, not in COMPUTED_IMPORTS`);
+    for (const sp of specs.filter((x) => x !== null)) {
+      if (!/^\.\.?\//.test(sp)) continue; // node: or a package (the lockfile)
+      const abs = resolve(dirname(f), sp);
+      if (!abs.startsWith(dir + '/')) outside.add(relative(ROOT, abs));
+      todo.push(abs);
+    }
+  }
+  assert.deepEqual([...outside].sort(), [...SELECT_SHARED].sort());
 });
 
 // Review 1, finding 4: a preload in an inherited NODE_OPTIONS made gl fail,
