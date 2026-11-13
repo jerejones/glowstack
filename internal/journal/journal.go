@@ -289,10 +289,16 @@ func (j *Journal) tell(fn func(Entry), e Entry) {
 	fn(e)
 }
 
-// SetMaxEntries keeps at most n entries from now on (MaxEntries until it
-// is called), dropping the oldest past it. Tests use it to hold a smaller
-// history full.
+// SetMaxEntries is a setup seam for tests, which use it to hold a smaller
+// history full: from now on the history keeps at most n entries
+// (MaxEntries until it is called), dropping the oldest past it at once.
+// The trimmed history is saved with the next Record, not by this call.
+// n must be positive: zero or less panics (there is no unbounded history,
+// and no call to restore MaxEntries; SetMaxEntries(MaxEntries) does).
 func (j *Journal) SetMaxEntries(n int) {
+	if n < 1 {
+		panic(fmt.Sprintf("journal: SetMaxEntries(%d): the bound must be positive", n))
+	}
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	j.max = n
