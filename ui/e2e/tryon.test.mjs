@@ -17,7 +17,7 @@ import { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { ROOT, VIEWPORTS, chrome, glowctlBin, ownServers, playwright, prefixed, startGlowstack, watch } from './harness.mjs';
+import { ROOT, VIEWPORTS, chrome, glowctlBin, ownServers, playwright, prefixed, startGlowstack, touchActions, watch } from './harness.mjs';
 
 // Its tests share the browser, each with a server of its own: they run side by side.
 describe('the try-on', { concurrency: 16 }, () => {
@@ -193,6 +193,10 @@ describe('the try-on', { concurrency: 16 }, () => {
       await live(page);
       await page.getByRole('link', { name: 'Try on Candy stripes' }).click();
       await page.getByText('Not on the house yet').waitFor();
+      // The try-on's touches as the cascade gave them (kit.test.mjs reads the kit's; tools/kitcss.test.ts says why each):
+      // the house's canvas and the hold button take every touch, the brightness strip's grip drags sideways.
+      await page.locator('canvas').waitFor({ state: 'attached' });
+      assert.deepEqual(await touchActions(page), ['<button> "Hold to see what\'s on now": none', "a range's grip: pan-y", "the house's canvas: none"], 'touch-action on the try-on, as computed');
       assert.equal(await page.getByRole('navigation').count(), 0, 'a task screen has the column to itself');
       // the place, from the list of places: a strip first, then the list reopened on it opens the place
       // that holds it, not Everything, and shows it chosen (PlacePicker); then the shed's eave

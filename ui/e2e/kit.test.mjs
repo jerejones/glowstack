@@ -9,12 +9,14 @@
 // touch on a slider as Chrome orders its events (review 2, M1), the
 // wiring the unit tests cannot see (a key's step heard as a whole change,
 // a number editor taking focus, its keyboard, Enter and Escape, focus
-// given back, a chip row's arrow pressed), and the swatches on one line.
+// given back, a chip row's arrow pressed), the swatches on one line, and
+// what the kit's stylesheets promise of a computed value (computed, below:
+// touch-action, ring offsets, the disabled fill).
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ROOT, chrome, playwright, startGlowstack, watch } from './harness.mjs';
+import { ROOT, chrome, playwright, startGlowstack, touchActions, watch } from './harness.mjs';
 
 /** Every touch path's events as Chrome sent them to a slider's grip: rangeGesture.ts's input. */
 const TRACES = join(ROOT, 'ui/src/kit/touchTraces.json');
@@ -75,6 +77,82 @@ describe('the controls kit', () => {
     }
   }
 
+  /**
+   * computed holds what the kit's stylesheets promise of a value as the browser's cascade applied
+   * it (getComputedStyle), so a declaration repeated, nested in @media or @supports, in a later rule
+   * or behind a brace in a string is held by what it does (reviews 1 to 3 each found a spelling the
+   * stylesheet reads in tools/kitcss.test.ts did not see; those are a lint now, for what no loaded
+   * page shows). At the width the page is at now:
+   *   - touch-action (F6.11): every range's grip pan-y, and nothing else on the page but auto;
+   *   - a range's and a switch's ring 3 px outside the part drawn: the outline's offset plus the
+   *     range's padding at its ends, or the switch track's inset (their focus demos, and a range
+   *     with keyboard focus when there is one);
+   *   - a disabled token and a disabled chip are the disabled fill (a chosen chip its own), with no
+   *     ring, border or shadow (S3, S8).
+   * Returns the problems found, each with the width.
+   */
+  async function computed(page) {
+    const problems = [];
+    const touch = await touchActions(page);
+    const ranges = await page.locator('input[type="range"]').count();
+    const grips = touch.filter((t) => t === "a range's grip: pan-y").length;
+    if (grips !== ranges || touch.length !== ranges) {
+      const counts = {};
+      for (const t of touch) counts[t] = (counts[t] ?? 0) + 1;
+      problems.push(`touch-action: ${ranges} ranges, and the cascade gave ${JSON.stringify(counts)} (wanted only "a range's grip: pan-y", once for each)`);
+    }
+    problems.push(...(await page.evaluate(() => {
+      const out = [];
+      const cs = (e, p) => getComputedStyle(e, p);
+      const px = (v) => parseFloat(v);
+      const name = (e) => e.getAttribute('aria-label') || (e.getAttribute('aria-labelledby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent.trim()).filter(Boolean).join(' ') || e.labels?.[0]?.textContent.trim() || e.textContent.trim().slice(0, 30);
+      const ring = (e, inside, what) => {
+        const s = cs(e);
+        if (s.outlineStyle !== 'solid') out.push(`${what}: no ring (outline-style ${s.outlineStyle})`);
+        const off = px(s.outlineOffset) + inside;
+        if (!(Math.abs(off - 3) < 0.01)) out.push(`${what}: its ring is ${off} px outside the part drawn, not 3`);
+      };
+      const focused = document.activeElement?.matches('input[type="range"]:focus-visible') ? [document.activeElement] : [];
+      const ranges = [...document.querySelectorAll('input[type="range"][data-demo="focus"]'), ...focused];
+      if (ranges.length < 2) out.push(`only ${ranges.length} focused ranges to read`);
+      for (const r of ranges) {
+        const s = cs(r);
+        if (s.paddingLeft !== s.paddingRight) out.push(`the range "${name(r)}": padded ${s.paddingLeft} and ${s.paddingRight} at its ends`);
+        ring(r, px(s.paddingLeft), `the range "${name(r)}"`);
+      }
+      const switches = [...document.querySelectorAll('[role="switch"][data-demo="focus"]')];
+      if (!switches.length) out.push('no focused switch to read');
+      for (const sw of switches) ring(sw, px(cs(sw, '::before').left), `the switch "${name(sw)}"`);
+      // The disabled fill as this element's parent resolves it.
+      const fill = (e, token) => {
+        const probe = document.createElement('div');
+        probe.style.background = `var(${token})`;
+        e.parentElement.append(probe);
+        const v = cs(probe).backgroundColor;
+        probe.remove();
+        return v;
+      };
+      const flat = (e, token, what) => {
+        const s = cs(e);
+        if (s.backgroundColor !== fill(e, token)) out.push(`${what}: filled ${s.backgroundColor}, not ${token} (${fill(e, token)})`);
+        if (s.outlineStyle !== 'none') out.push(`${what}: a ring (outline ${s.outlineStyle})`);
+        if (s.boxShadow !== 'none') out.push(`${what}: a shadow (${s.boxShadow})`);
+        for (const side of ['Top', 'Right', 'Bottom', 'Left']) {
+          if (s[`border${side}Style`] !== 'none' && px(s[`border${side}Width`]) > 0 && s[`border${side}Color`] !== 'rgba(0, 0, 0, 0)') out.push(`${what}: an edge (${side.toLowerCase()} border ${s[`border${side}Color`]})`);
+        }
+      };
+      // A CSS module's class is _name_hash_line in the build.
+      const tokens = [...document.querySelectorAll('button[data-disabled]')].filter((b) => b.querySelector(':scope > [class*="_tokenWords_"]'));
+      const chips = [...document.querySelectorAll('[data-disabled]')].filter((e) => /(^|\s)_chip_/.test(e.className));
+      if (!tokens.length || chips.length < 2) out.push(`${tokens.length} disabled tokens and ${chips.length} disabled chips to read`);
+      for (const t of tokens) flat(t, '--dis-fill', `the disabled token "${name(t)}"`);
+      for (const c of chips) flat(c, c.hasAttribute('data-selected') ? '--dis-chosen-fill' : '--dis-fill', `the disabled chip "${name(c)}"`);
+      return out;
+    })));
+    const width = await page.evaluate(() => innerWidth);
+    return problems.map((p) => `at ${width} px: ${p}`);
+  }
+
   const GESTURES = [
     // [name, path, what must happen: 'scroll' or 'drag']
     ['vertical', [[0, -20], [0, -60], [1, -100], [1, -140]], 'scroll'],
@@ -105,11 +183,11 @@ describe('the controls kit', () => {
       await range.focus();
       await page.keyboard.press('ArrowLeft');
       await page.getByText('Let go at 79%.').waitFor(); // the change event: a key's step is a whole change
+      const problems = await computed(page); // with the range's keyboard focus on
       const fixture = JSON.parse(readFileSync(TRACES, 'utf8'));
       const cdp = await page.context().newCDPSession(page);
       const send = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
       const paths = record ? GESTURES : GESTURES.filter(([name]) => name.startsWith('slow start'));
-      const problems = [];
       const traces = {};
       for (const [name, path, want] of paths) {
         await range.focus();
@@ -175,6 +253,7 @@ describe('the controls kit', () => {
       await page.waitForFunction((was) => [...document.querySelectorAll('[aria-label$="Type a number"]')].some((b) => b.getAttribute('aria-label') !== was && b.closest('[aria-label="Band width"]')), was);
       // A chip row wider than its room shows its arrows at a desk's width: pressing one moves the row on (chipRow.ts says how far).
       await page.setViewportSize({ width: 1440, height: 900 });
+      problems.push(...(await computed(page)));
       const more = page.getByRole('button', { name: 'More filters', exact: true });
       await more.scrollIntoViewIfNeeded();
       const row = await more.evaluateHandle((b) => b.closest('div:has(> [role=group])').querySelector(':scope > [role=group]'));
@@ -194,7 +273,7 @@ describe('the controls kit', () => {
 
   // Held below the browser now (each case's defect planted, red in the case and in its holder; the
   // seventh pass's report has the table):
-  //   - a slider's keys and its ring (the ring 3 px outside the painted part: tools/kitcss.test.ts);
+  //   - a slider's keys (its ring, 3 px outside the painted part, is read computed above);
   //   - the kinds of setting: six travels, one choice each (tools/kitcss.test.ts), a stepper's
   //     limits and their words (units.test.ts, stepLimits; that the words describe the control is the
   //     sweep's undescribed), a length typed in feet (units.test.ts, readLength);

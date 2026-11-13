@@ -1859,18 +1859,24 @@ Numbered by slice, so slices built side by side never collide.
     another element, spread or used elsewhere, and a control the rule
     cannot read.
   - **A scroll never changes a value.** The browser decides a scroll from
-    the touch-action around a part: only a range's grip declares one
-    (`pan-y`), and nothing else in the kit may (`tools/kitcss.test.ts`);
-    an inline style cannot set it (`tools/style.ts`). No script takes a
+    the touch-action around a part: a range's grip is `pan-y`, and every
+    other part of the kit pans and pinches as the page does (`auto`, or
+    `manipulation`, which React Aria gives a pressable element at run
+    time). The browser holds it: `kit.test.mjs` reads every element's
+    computed `touch-action` on `/kit` at 390 and 1440 px, and C1
+    (`tryon.test.mjs`) the try-on's canvas, hold button and strip
+    (`harness.mjs`, `touchActions`); the same read holds the range's and
+    the switch's ring offsets and the disabled token and chip. What
+    `tools/kitcss.test.ts` reads of the source is a lint for pages no
+    case loads: every `touch-action` declared anywhere in the tree is one
+    of four. An inline style cannot set it (`tools/style.ts`). No script takes a
     scroll from the browser: a touch listener is passive, but where
     `HOLDS_TOUCH` says why (the stepper's claimed hold), and a wheel is
-    never listened to. Both are read as the browser reads them: every
-    `touch-action` declared anywhere, not each rule's first, with every
-    stylesheet held to a grammar with no `all`, no `!important`, no
-    escape and no property twice in a rule (`grammarProblems`), every
-    reader of a stylesheet reading the one tree `tools/css.ts` makes, so
-    none can disagree with another about where a string or a rule ends;
-    and every `addEventListener` as a call on TypeScript's tree, its
+    never listened to. Every stylesheet is held to a grammar with no
+    `all`, no `!important`, no escape and no property twice in a rule
+    (`grammarProblems`), every reader of a stylesheet reading the one
+    tree `tools/css.ts` makes, so none can disagree with another about
+    where a string or a rule ends; and every `addEventListener` as a call on TypeScript's tree, its
     options written in with `passive` once (`sourceProblems`). The rules
     that govern an API (timers, listeners, every place a URL is used) find
     it by its name, and `accessProblems` holds all of `ui/src` to that: a

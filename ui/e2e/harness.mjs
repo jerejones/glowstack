@@ -431,6 +431,34 @@ export function restFonts(requests) {
   return requests.filter((u) => /-rest-[\w-]+\.woff2$/.test(u));
 }
 
+/**
+ * touchActions is what the cascade made of touch-action on the page as
+ * it is now, read from the browser (getComputedStyle), not from the
+ * stylesheets: a declaration repeated, nested in an at-rule, in a later
+ * rule or spelled any other way is held by what it does, and so is a
+ * style a library adds at run time. It lists every element whose
+ * touch-action lets a touch do less than the page's own pan and pinch,
+ * and every range's grip (the element around an <input type="range">,
+ * rangeInput.ts's gripProps) whatever its value, each as what it is,
+ * sorted. The page's own pan and pinch are auto, and manipulation (pan-x
+ * pan-y pinch-zoom), which React Aria's usePress gives every pressable
+ * element in a style it adds to the page: only double-tap zoom is off.
+ * tools/kitcss.test.ts says what each listed one must be, and why.
+ */
+export function touchActions(page) {
+  return page.evaluate(() => {
+    const out = [];
+    for (const el of document.querySelectorAll('*')) {
+      const v = getComputedStyle(el).touchAction;
+      const grip = [...el.children].some((c) => c.matches('input[type="range"]'));
+      if ((v === 'auto' || v === 'manipulation') && !grip) continue;
+      const words = (el.getAttribute('aria-label') ?? el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 40);
+      out.push(`${grip ? "a range's grip" : el.localName === 'canvas' ? "the house's canvas" : `<${el.localName}> "${words}"`}: ${v}`);
+    }
+    return out.sort();
+  });
+}
+
 /** watch records a page's requests and every error it reports. */
 export function watch(page) {
   const requests = [];

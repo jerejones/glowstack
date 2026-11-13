@@ -5,13 +5,20 @@
 // What the controls kit's stylesheets promise, read from them as written
 // (rules(), tools/style.ts): properties of a component's CSS and of the
 // tokens, which kit.test.mjs and shells.test.mjs used to measure in a
-// browser. What each cannot see is said beside it; the sweep still walks
-// every Tab stop and measures every target in every route at every width.
+// browser. A reading of the source does not work out which declaration
+// the cascade applies (a later rule, a nested at-rule, a style a library
+// adds at run time), so where a value is what matters and a page the
+// suite already loads shows it, the browser holds it: touch-action, the
+// range's and the switch's ring, the disabled token and chip are read
+// computed in kit.test.mjs and tryon.test.mjs. Each test here named
+// "lint" is a reading of the source only, with the limit just said; what
+// else each cannot see is said beside it. The sweep still walks every Tab
+// stop and measures every target in every route at every width.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { grammarProblems, rules, type Rule } from './style.ts';
+import { rules, type Rule } from './style.ts';
 import { readCss, walk } from './css.ts';
 import { field, idText, jsxElements, jsxProp, jsxString, jsxTrue, list, parseTree, returnKeys, spreadKeys, str, SyntaxKind, tagName, topConst, topFunction, unwrap, up, type Node, type Tree } from './ast.ts';
 import { parseColor, resolve, rootTokens } from './tokens.ts';
@@ -184,20 +191,12 @@ test('every Tab stop shows the warm ring: base.css draws it, and only an element
   }
 });
 
-// S3, S8: a disabled token is a flat fill with no ring; a menu line's ring
-// sits 3 px outside it.
-test('a disabled token is a flat fill with no ring; so is a disabled chip; a menu line\'s ring is 3 px outside it', () => {
-  const token = ruleSets('src/kit/Settings.module.css').filter((x) => selectors(x).includes('.token[data-disabled]'));
-  assert.equal(token.length, 1);
-  for (const r of token) {
-    assert.equal(decl(r, 'background'), 'var(--dis-fill)');
-    assert.equal(decl(r, 'border-color'), 'transparent', 'its outline goes');
-    assert.ok(!r.decls.some((d) => d.prop.startsWith('outline') || d.prop === 'box-shadow'), 'no ring');
-  }
-  for (const r of ruleSets('src/kit/Chip.module.css').filter((x) => selectors(x).includes('.chip[data-disabled]'))) {
-    assert.equal(decl(r, 'background'), 'var(--dis-fill)');
-    assert.ok(!r.decls.some((d) => /^(?:border(?!-radius)|outline)/.test(d.prop)), 'no edge of its own');
-  }
+// S3, S8: a disabled token and a disabled chip are a flat fill with no
+// ring, and a range's and a switch's ring is 3 px outside the part drawn:
+// held as computed on /kit, at 390 and 1440 px (kit.test.mjs, computed).
+// What /kit does not show without opening a menu is a lint here: a menu
+// line's ring sits 3 px outside it, as its rule is written.
+test('lint: a menu line\'s ring is 3 px outside it', () => {
   const item = ruleSets('src/kit/Overlays.module.css').find((r) => r.selector.includes('.item[data-focus-visible]'));
   assert.equal(decl(item as Rule, 'outline-offset'), 'var(--focus-offset)');
   assert.equal(px('var(--focus-offset)'), 3);
@@ -263,23 +262,32 @@ test('every opaque edge, outline and track names a token held at 3 to 1', () => 
 });
 
 // A scroll is the browser's choice, from the touch-action around a part
-// (F6.11): so which parts declare one is fixed here. A range's grip
-// (rangeInput.ts, gripProps) is pan-y: up and down scroll, sideways drags;
-// nothing else in the kit declares one, so every other control part is the
-// browser's default and scrolls as the page does. Outside the kit, the
+// (F6.11). A range's grip (rangeInput.ts, gripProps) is pan-y: up and down
+// scroll, sideways drags. Every other control part pans and pinches as the
+// page does: auto, or manipulation, which React Aria's usePress gives every
+// pressable element in a style it adds at run time. Outside the kit, the
 // house's canvas and the try-on's hold button take every touch, each for
-// its reason. Every declaration of touch-action is listed, not each rule's
-// first, so a second one in a rule, a later rule, a nested rule or an
-// at-rule's rule overriding a grip shows here; and the grammar every
-// stylesheet is held to has no all, no !important and no escape, which
-// could reset or hide one (grammarProblems).
-test('every control part\'s touch-action: a range\'s grip is pan-y, and nothing else in the kit declares one', () => {
+// its reason (the canvas's none is also set by three.js's OrbitControls,
+// house.ts, once the house draws).
+//
+// What holds this is the browser: kit.test.mjs reads every element's
+// computed touch-action on /kit at 390 and 1440 px, and tryon.test.mjs's
+// C1 reads the try-on's (harness.mjs, touchActions), so whatever the
+// cascade or a script makes of it is what is held. Reviews 1 to 3 each
+// beat the reading of the source that stood here (a second declaration, a
+// brace in a string, a declaration nested in @media or @supports).
+//
+// What is left here is a lint, for the pages no browser case loads: every
+// declaration of touch-action in any stylesheet, wherever it sits in the
+// tree (css.ts's walk), is one of the four below, and an element with a
+// range's pointer handling is a .grip. It does not work out which rule
+// wins, and is not extended to.
+test('lint: every touch-action a stylesheet declares is one of four, and a range\'s grip is a .grip', () => {
   const declared: string[] = [];
   for (const [f, css] of sheets) {
-    assert.deepEqual(grammarProblems(f, css), [], 'every stylesheet within the grammar read here');
-    for (const r of ruleSets(f)) {
-      for (const d of r.decls) if (d.prop === 'touch-action') declared.push(`${f} ${[...r.within, r.selector].join(' ')}: ${d.value}`);
-    }
+    walk(readCss(css, f), (it, within) => {
+      if (it.kind === 'decl' && it.name.toLowerCase() === 'touch-action') declared.push(`${f} ${within.join(' ')}: ${it.value}`);
+    });
   }
   assert.deepEqual(declared.sort(), [
     'src/app/HouseStage.module.css .canvas: none', // the house's own pan, pinch and pick (house.ts)
@@ -354,24 +362,6 @@ export function sheetOrder(t: Tree): boolean {
   const gate = gates[0]!.parent;
   return bar.end <= gate.pos && titles[0]!.pos >= gate.pos && titles[0]!.end <= gate.end;
 }
-
-// A ring follows the drawn part, 3 px outside it (kit's slider and switch cases read it computed): a
-// native range is inset from its row by its padding (--p) at each end, so its ring's offset is
-// --focus-offset less --p; the switch's track is inset 6 px from its box, so its ring's is less 6 px.
-test('a range\'s and a switch\'s ring is 3 px outside the part drawn, not the box', () => {
-  const calc = (r: Rule) => /^calc\(var\(--focus-offset\) - (.+)\)$/.exec(decl(r, 'outline-offset') ?? '')?.[1];
-  for (const [f, cls] of [['src/kit/Slider.module.css', '.range'], ['src/kit/BrightnessStrip.module.css', '.strip']] as const) {
-    const range = ruleSets(f).find((r) => selectors(r).includes(cls) && decl(r, 'padding'));
-    assert.equal(decl(range as Rule, 'padding'), '0 var(--p)', `${f}: the range is inset by --p at its ends`);
-    const ring = ruleSets(f).find((r) => selectors(r).includes(`${cls}:focus-visible`));
-    assert.equal(calc(ring as Rule), 'var(--p)', `${f}: its ring is 3 px outside the painted part`);
-  }
-  const f = 'src/kit/Switch.module.css';
-  const track = ruleSets(f).find((r) => selectors(r).includes('.switch::before'));
-  const ring = ruleSets(f).find((r) => selectors(r).includes('.switch[data-focus-visible]'));
-  assert.equal(calc(ring as Rule), decl(track as Rule, 'inset'), 'the switch\'s ring is 3 px outside its track');
-  assert.equal(px('var(--focus-offset)'), 3);
-});
 
 // What a switch and a slider are to assistive technology (kit's switch and slider cases): a <button>
 // with role="switch" saying whether it is on; a native range. Pressing them is React Aria's and the
