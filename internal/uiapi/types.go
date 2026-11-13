@@ -1309,6 +1309,10 @@ type PongMessage struct {
 	Type string `json:"type" ts:"'pong'"`
 	N    uint64 `json:"n"`
 	At   int64  `json:"at"`
+	// Wall is the server's time of day when it answered, in Unix ms: the
+	// screen counts "9 min left" and "ending now" on the server's clock, not
+	// its own (WP7 review 2, N2). Never used for a command's freshness.
+	Wall int64 `json:"wall"`
 }
 
 // Freshness is a command's stamp (as "fresh"): the newest pong the screen

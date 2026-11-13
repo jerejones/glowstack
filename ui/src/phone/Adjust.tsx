@@ -49,6 +49,7 @@ import { Swatches, TravelTiles } from '../kit/Settings.tsx';
 import { errorFor, SettingRow } from '../kit/SettingsColumn.tsx';
 import { read, rowFor, sections, type Row } from '../kit/settings.ts';
 import { rowOf, rowWords } from '../kit/seeThrough.ts';
+import { onServerClock, serverNow } from '../api/serverClock.ts';
 import { WORDS } from './tryWords.ts';
 import { ChoiceList } from '../kit/ChoiceList.tsx';
 import { TIMES } from './tryon.ts';
@@ -451,10 +452,14 @@ const clock = (ms: number) => clockFormat.format(ms).toLowerCase();
 
 /** useNow is the time, again each 20 seconds: for "9 min left". */
 function useNow(): number {
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => serverNow());
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 20000);
-    return () => clearInterval(t);
+    const t = setInterval(() => setNow(serverNow()), 20000);
+    const off = onServerClock(() => setNow(serverNow()));
+    return () => {
+      clearInterval(t);
+      off();
+    };
   }, []);
   return now;
 }

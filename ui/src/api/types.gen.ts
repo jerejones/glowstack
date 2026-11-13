@@ -85,6 +85,7 @@ export interface PongMessage {
   type: 'pong';
   n: number;
   at: number;
+  wall: number;
 }
 
 export interface Freshness {

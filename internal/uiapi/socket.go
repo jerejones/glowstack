@@ -84,14 +84,14 @@ type conn struct {
 }
 
 // pong answers the newest ping and keeps it on the socket's record.
-func (c *conn) pong(n uint64, at int64) []byte {
+func (c *conn) pong(n uint64, at, wall int64) []byte {
 	c.pongMu.Lock()
 	c.pongs = append(c.pongs, PongMessage{Type: "pong", N: n, At: at})
 	if len(c.pongs) > keepPongs {
 		c.pongs = slices.Clone(c.pongs[len(c.pongs)-keepPongs:])
 	}
 	c.pongMu.Unlock()
-	return []byte(`{"type":"pong","n":` + strconv.FormatUint(n, 10) + `,"at":` + strconv.FormatInt(at, 10) + `}`)
+	return []byte(`{"type":"pong","n":` + strconv.FormatUint(n, 10) + `,"at":` + strconv.FormatInt(at, 10) + `,"wall":` + strconv.FormatInt(wall, 10) + `}`)
 }
 
 // sentPong reports whether this socket answered ping n with a pong at at.
@@ -451,7 +451,7 @@ func (c *conn) write(ctx context.Context) error {
 		// (sent above) and ahead of frames (decision F3b.8).
 		if n := c.pinged.Load(); n > c.answered {
 			c.answered = n
-			if err := send(websocket.MessageText, c.pong(n, u.clock.ms())); err != nil {
+			if err := send(websocket.MessageText, c.pong(n, u.clock.ms(), u.app.Clock.Now().UnixMilli())); err != nil {
 				return err
 			}
 			continue

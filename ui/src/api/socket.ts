@@ -30,6 +30,7 @@
 //     refuses one outside its deadline (F3b.10).
 
 import { apiURL } from './base.ts';
+import { noteServerWall } from './serverClock.ts';
 import { frameSeq, parseFrame, type Frame } from './frames.ts';
 import type { Store } from './store.ts';
 import type { FrameWatch, Freshness, PongMessage, SessionReply, StateMessage, Topics, WatchingMessage } from './types.gen.ts';
@@ -414,6 +415,7 @@ export function connect(o: ConnectOptions): Connection {
         }
       } else if (msg.type === 'pong') {
         pong(lv, msg as PongMessage);
+        noteServerWall((msg as PongMessage).wall, wall());
       } else if (msg.type === 'watching') {
         o.onWatching?.(msg as WatchingMessage);
       }

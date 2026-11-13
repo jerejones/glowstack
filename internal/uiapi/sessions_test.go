@@ -232,7 +232,7 @@ const testNow int64 = 100_000
 func stampOn(c *conn, now int64) Freshness {
 	n := pongN.Add(1)
 	at := max(1, now-150)
-	c.pong(n, at)
+	c.pong(n, at, 0)
 	return Freshness{N: n, At: at, Ago: 100}
 }
 
@@ -252,7 +252,7 @@ func TestLateCommandIsRefused(t *testing.T) {
 	c := &conn{}
 	epoch, _ := tb.attach(s, c)
 	now := testNow
-	pong := func(n uint64, at int64) (uint64, int64) { c.pong(n, at); return n, at }
+	pong := func(n uint64, at int64) (uint64, int64) { c.pong(n, at, 0); return n, at }
 	for _, k := range []struct {
 		name  string
 		f     func() Freshness
@@ -295,7 +295,7 @@ func TestLateCommandIsRefused(t *testing.T) {
 	}
 	c2 := s.conn
 	late := Freshness{N: 1, At: now - 10_000, Ago: 100}
-	c2.pong(1, now-10_000)
+	c2.pong(1, now-10_000, 0)
 	if _, _, refused := tb.admit(s, epoch2, "late", late, now); refused == nil {
 		t.Fatal("a late command was admitted")
 	}

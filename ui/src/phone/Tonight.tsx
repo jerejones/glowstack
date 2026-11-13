@@ -41,6 +41,7 @@ import type { ThumbOf } from '../api/thumbs.ts';
 import { pathTo } from '../app/routes.ts';
 import { storedTryFirst } from '../app/deviceStore.ts';
 import { clock, WORDS } from '../words.ts';
+import { onServerClock, serverNow } from '../api/serverClock.ts';
 import { useSite } from './useSite.ts';
 import { cardForm, favoritesRow, onTheHouse, percent, stack, timeLeft } from './tonight.ts';
 import { down, inert as swipeInert, lift, move, type Swipe } from './swipe.ts';
@@ -67,12 +68,16 @@ export const InCard = createContext(false);
 /** outward is what a link inside the dashboard card adds: it opens Glowstack in its own window. */
 export const outward = { target: '_blank', rel: 'noopener' } as const;
 
-/** useNow is the time of day, again every 15 s: enough for "9 min left". */
+/** useNow is the server's time of day (api/serverClock.ts), again every 15 s and when the estimate moves: enough for "9 min left". */
 export function useNow(): number {
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => serverNow());
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 15_000);
-    return () => clearInterval(t);
+    const t = setInterval(() => setNow(serverNow()), 15_000);
+    const off = onServerClock(() => setNow(serverNow()));
+    return () => {
+      clearInterval(t);
+      off();
+    };
   }, []);
   return now;
 }
