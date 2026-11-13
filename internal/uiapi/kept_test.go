@@ -696,3 +696,42 @@ func TestADurabilityProblemIsSaid(t *testing.T) {
 		t.Errorf("the old API's save: %v", res.Warnings)
 	}
 }
+
+// library.json's own durability problems are said, as the other files'
+// are (K1 review 2, S2): written before the saved file, in the reply; put
+// back after the saved file was refused, as put back (logged), not as a
+// refusal of its own: the file is known, and the next write goes on.
+//
+// Not parallel: it sets the storage package's hooks.
+func TestLibraryJSONsDurabilityIsSaid(t *testing.T) {
+	fail := func(p string) error {
+		if filepath.Base(p) == libraryFile {
+			return errors.New("sync directory: companion injection")
+		}
+		return nil
+	}
+	storage.Renamed.Store(&fail)
+	t.Cleanup(func() { storage.Renamed.Store(nil) })
+	t.Run("written first", func(t *testing.T) {
+		r := newRig(t, rigOptions{quiet: true})
+		a := r.screen("").do("looks.rename", "", map[string]any{"look": "glitter", "name": "Sparkles"}).must(t)
+		if !strings.Contains(a.Text, "power cut") {
+			t.Fatalf("the companion's durability problem was dropped: %q", a.Text)
+		}
+	})
+	t.Run("put back", func(t *testing.T) {
+		r := newRig(t, rigOptions{quiet: true})
+		saved := filepath.Join(r.data, config.SavedPresetsFileName)
+		edit := func(p string) {
+			if p == saved {
+				writeFile(t, saved, "schema: 1\n")
+			}
+		}
+		storage.Replacing.Store(&edit)
+		defer storage.Replacing.Store(nil)
+		r.screen("").do("looks.rename", "", map[string]any{"look": "glitter", "name": "Sparkles"}).refused(t, "library_changed")
+		if doc := r.uiOf().lib.now(); doc.err != nil {
+			t.Fatalf("put back, but published as not known: %v", doc.err)
+		}
+	})
+}

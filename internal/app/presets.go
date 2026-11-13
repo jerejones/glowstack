@@ -450,8 +450,21 @@ func (h Held) SetSavedLook(by journal.By, c LibraryChange) (told func(), note st
 	comp := c.Companion
 	// What must hold whenever the saved file does goes first, at the
 	// deadline, compared with what was read; a refusal refuses the change.
+	var notes []string
+	// sayAfter keeps what could not be done once a file was in place: said
+	// in the reply with the change, and logged once the gate is let go.
+	sayAfter := func(name string, after error) {
+		if after == nil {
+			return
+		}
+		problem := strings.ReplaceAll(after.Error(), "\n", "; ")
+		notes = append(notes, problem)
+		h.Later(func() { a.Log.Warn(name+" was replaced, but not all of it was kept safe", "problem", problem) })
+	}
 	if comp != nil && comp.Before {
-		if _, err := h.Keep(comp.Name, comp.Read, comp.Data, c.Guard, func() { comp.Published(comp.Data, nil) }, nil); err != nil {
+		after, err := h.Keep(comp.Name, comp.Read, comp.Data, c.Guard, func() { comp.Published(comp.Data, nil) }, nil)
+		sayAfter(comp.Name, after)
+		if err != nil {
 			if errors.Is(err, ErrKeptChanged) {
 				return nil, "", fmt.Errorf("%w: %s changed on disk since Glowstack read it, so it wasn't written over: reload the config to read it, then try again", ErrLibraryChanged, comp.Name)
 			}
@@ -464,9 +477,17 @@ func (h Held) SetSavedLook(by journal.By, c LibraryChange) (told func(), note st
 		if comp == nil || !comp.Before {
 			return
 		}
-		if _, err := h.Keep(comp.Name, comp.Data, comp.Back, nil, func() { comp.Published(comp.Back, nil) }, nil); err != nil {
+		back, err := h.Keep(comp.Name, comp.Data, comp.Back, nil, func() { comp.Published(comp.Back, nil) }, nil)
+		switch {
+		case err != nil:
 			comp.Published(nil, fmt.Errorf("%s couldn't be put back after a look wasn't saved: %w", comp.Name, err))
-			a.Log.Warn("putting back what goes with a look not saved", "file", comp.Name, "err", err)
+			h.Later(func() { a.Log.Warn("putting back what goes with a look not saved", "file", comp.Name, "err", err) })
+		case back != nil:
+			// Put back, and so as it was; not known to survive a power cut.
+			problem := strings.ReplaceAll(back.Error(), "\n", "; ")
+			h.Later(func() {
+				a.Log.Warn(comp.Name+" was put back after a look wasn't saved, but not all of it was kept safe", "problem", problem)
+			})
 		}
 	}
 	publish := func() {
@@ -498,11 +519,7 @@ func (h Held) SetSavedLook(by journal.By, c LibraryChange) (told func(), note st
 		return nil, "", err
 	}
 	// The change is made. What follows is said, never a refusal.
-	var notes []string
-	if problem != nil {
-		notes = append(notes, strings.ReplaceAll(problem.Error(), "\n", "; "))
-		a.Log.Warn("saved a look, but not all of it was kept safe", "file", config.SavedPresetsFileName, "problem", problem)
-	}
+	sayAfter(config.SavedPresetsFileName, problem)
 	// What must lose something only once the saved file has goes after it,
 	// compared with what was read like the rest.
 	if comp != nil && !comp.Before {
@@ -511,10 +528,9 @@ func (h Held) SetSavedLook(by journal.By, c LibraryChange) (told func(), note st
 		case err != nil:
 			comp.Published(nil, fmt.Errorf("%s wasn't written with the look: %w", comp.Name, err))
 			notes = append(notes, comp.Name+" wasn't changed with it ("+err.Error()+")")
-			a.Log.Warn("saved a look, but not what goes with it", "file", comp.Name, "err", err)
-		case after != nil:
-			notes = append(notes, strings.ReplaceAll(after.Error(), "\n", "; "))
-			a.Log.Warn("saved a look, but not all of what goes with it was kept safe", "file", comp.Name, "problem", after)
+			h.Later(func() { a.Log.Warn("saved a look, but not what goes with it", "file", comp.Name, "err", err) })
+		default:
+			sayAfter(comp.Name, after)
 		}
 	}
 	return func() {
