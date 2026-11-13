@@ -9,6 +9,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { field, idText, keyName, list, parseTree, SyntaxKind, unwrap, up, type Tree } from '../../tools/ast.ts';
 import { join } from 'node:path';
 import { followMotion, frameAt, type ThumbWorld } from './thumbMotion.ts';
 
@@ -159,9 +160,57 @@ test('with no follow given, a thumbnail follows the page\'s reduced-motion setti
   }
 });
 
+/**
+ * thumbCallProblems: Thumb.tsx calls the followMotion it imports from
+ * thumbMotion.ts once, and uses that name nowhere else, with a world
+ * written in whose keys, however written, are only those Thumb gives
+ * (draw, animate, shown): never follow, so the page's own setting is
+ * followed. A spread, a computed key, or a world not written in is
+ * unreadable, so a problem.
+ */
+export function thumbCallProblems(t: Tree): string[] {
+  const out: string[] = [];
+  const refs = t.all.filter((n) => n.kind === SyntaxKind.Identifier && idText(n) === 'followMotion' && t.importOf(n)?.from === './thumbMotion.ts' && t.decl(n)?.kind === SyntaxKind.ImportSpecifier && n.parent?.kind !== SyntaxKind.ImportSpecifier);
+  const others = t.all.filter((n) => n.kind === SyntaxKind.Identifier && idText(n) === 'followMotion' && !refs.includes(n) && n.parent?.kind !== SyntaxKind.ImportSpecifier);
+  for (const n of others) out.push(`line ${t.line(n)}: followMotion here is not the one imported from ./thumbMotion.ts`);
+  const calls = refs.filter((n) => up(n)?.kind === SyntaxKind.CallExpression && unwrap(field(up(n)!, 'expression')) === n);
+  for (const n of refs) if (!calls.includes(n)) out.push(`line ${t.line(n)}: followMotion used other than called`);
+  if (calls.length !== 1) out.push(`${calls.length} calls of followMotion, not one`);
+  for (const c of calls) {
+    const args = list(up(c), 'arguments');
+    const world = unwrap(args[2]);
+    if (args.length !== 3 || world?.kind !== SyntaxKind.ObjectLiteralExpression) { out.push(`line ${t.line(c)}: the world is not an object written in`); continue; }
+    for (const p of list(world, 'properties')) {
+      const key = p.kind === SyntaxKind.SpreadAssignment ? null : keyName(field(p, 'name'));
+      if (key === null) out.push(`line ${t.line(p)}: a key this rule cannot read`);
+      else if (!['draw', 'animate', 'shown'].includes(key)) out.push(`line ${t.line(p)}: ${key}: Thumb gives only draw, animate and shown; a follow of its own would not follow the page's setting`);
+    }
+  }
+  return out;
+}
+
 test('Thumb gives followMotion no follow of its own: the page\'s setting is followed, whatever the thumbnail', () => {
-  const src = readFileSync(join(import.meta.dirname, 'Thumb.tsx'), 'utf8');
-  const calls = [...src.matchAll(/followMotion\(([\s\S]*?)\n {4}\}\);/g)];
-  assert.equal(calls.length, 1, 'one call');
-  assert.ok(!/\bfollow\s*[:,}]/.test(calls[0]![1] ?? ''), `no follow given: ${calls[0]![1]}`);
+  assert.deepEqual(thumbCallProblems(parseTree('src/app/Thumb.tsx', readFileSync(join(import.meta.dirname, 'Thumb.tsx'), 'utf8'))), []);
+});
+
+// Review 1, finding 6: a quoted 'follow': key passed where the unquoted one was caught.
+test('thumbCallProblems: a follow of Thumb\'s own is caught however its key is written', () => {
+  const call = (world: string, extra = '') => parseTree('src/app/Thumb.tsx', `import { followMotion } from './thumbMotion.ts';\n${extra}const motion = followMotion(sprite, still, ${world});`);
+  const ok = '{\n  draw,\n  animate,\n  shown: () => visible,\n}';
+  assert.deepEqual(thumbCallProblems(call(ok)), []);
+  for (const world of [
+    "{ draw, animate, shown, 'follow': (fn) => { fn(false); return () => {}; } }", // the reviewer's
+    '{ draw, animate, shown, follow: (fn) => { fn(false); return () => {}; } }',
+    '{ draw, animate, shown, "follow": f }',
+    '{ draw, animate, shown, [`follow`]: f }',
+    "{ draw, animate, shown, ['follow']: f }",
+    '{ draw, animate, shown, follow }',
+    '{ draw, animate, shown, follow(fn) { fn(false); return () => {}; } }',
+    '{ draw, animate, shown, ...extra }',
+    "{ draw, animate, shown, ['fol' + 'low']: f }",
+    'world',
+  ]) assert.ok(thumbCallProblems(call(world)).length >= 1, world);
+  assert.ok(thumbCallProblems(call(ok, 'const fm = followMotion;\nfm(sprite, still, { follow: f });\n')).length >= 1, 'an alias of it');
+  assert.ok(thumbCallProblems(parseTree('src/app/Thumb.tsx', `import { followMotion as fm } from './thumbMotion.ts';\nconst followMotion = (a, b, c) => fm(a, b, { ...c, follow: f });\nfollowMotion(sprite, still, ${ok});`)).length >= 1, 'a local of that name');
+  assert.ok(thumbCallProblems(call(ok, `followMotion(sprite, still, ${ok});\n`)).length >= 1, 'two calls');
 });
