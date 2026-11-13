@@ -47,6 +47,7 @@ import { useEdits } from './edits.ts';
 import { WORDS } from './tryWords.ts';
 import { CONDITION_WORDS, chosenPlace, parentOfChosen, placeRows, placeSub, type PlaceRow } from './places.ts';
 import { useSite } from './useSite.ts';
+import { LOOK_GONE, lookIsOn } from '../app/page.ts';
 import styles from './PlacePicker.module.css';
 import tryStyles from './TryOn.module.css';
 import text from '../styles/type.module.css';
@@ -58,8 +59,6 @@ const STRIP_WORDS = { working: null, not_wired: CONDITION_WORDS.not_wired, repai
 export type PickerForm = 'try' | 'look' | 'tonight';
 
 const SAY = {
-  lookIsOn: (name: string) => `${name} is on`,
-  noLook: 'That look is no longer on',
   noLookWhy: 'It ended or was taken off. Tonight shows what is on now.',
   unconfirmed: "We couldn't confirm it moved. The house shows where it is now.",
 };
@@ -122,7 +121,7 @@ export function PlacePicker({ form = 'try', look: lookId }: { form?: PickerForm;
       });
     }
   };
-  const heading: string = form === 'tonight' ? WORDS.places : form === 'look' ? (onHouse ? SAY.lookIsOn(onHouse.name) : WORDS.choosePlace) : look ? WORDS.putLookOn(look.name) : WORDS.choosePlace;
+  const heading: string = form === 'tonight' ? WORDS.places : form === 'look' ? (onHouse ? lookIsOn(onHouse.name) : WORDS.choosePlace) : look ? WORDS.putLookOn(look.name) : WORDS.choosePlace;
 
   const row = (id: string, name: string, sub: string, depth: number, extra?: { r: PlaceRow }) => {
     const on = id === chosen;
@@ -204,7 +203,7 @@ export function PlacePicker({ form = 'try', look: lookId }: { form?: PickerForm;
         <p className={cx(text.b, styles.none)}>{WORDS.nothingTriedOn}</p>
       ) : form === 'look' && !onHouse ? (
         <div className={styles.none}>
-          <p className={cx(text.h)}>{SAY.noLook}</p>
+          <p className={cx(text.h)}>{LOOK_GONE}</p>
           <p className={cx(text.b, styles.sub)}>{SAY.noLookWhy}</p>
         </div>
       ) : (

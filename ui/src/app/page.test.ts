@@ -64,7 +64,7 @@ test('every path in the plan\'s table has its own name in each shell, and the do
     ['look/1/eyes-up', 'Eyes up', 'Eyes up'],
     ['dimmers', 'Dimmers', 'Dimmers'],
     ['why/look/1', 'Why is it dark?', 'Why is it dark?'],
-    ['why/strip/porch-rail', 'Why is it dark?', 'Why is it dark?'],
+    ['why/strip/porch-rail', 'Why is Porch rail dark?', 'Why is Porch rail dark?'], // named by its strip, as a place is (WP4)
     // WP4's (the deleted shells case's rows): one light, the list of places, a look's list of places.
     ['light/40', 'A light', 'A light'],
     ['places', 'Places', 'Places'],
@@ -91,4 +91,25 @@ test('every path in the plan\'s table has its own name in each shell, and the do
     }
   }
   assert.deepEqual(got, []);
+});
+
+// WP4's pages are named by what they are about, as a place is (the sweep holds each screen's drawn
+// heading and title to these): one light by its strip and its number along it, a strip's light path by
+// the strip, a look's light path and its list of places by the look (the house topic's looks), and a
+// look's light path once it is gone by that.
+test('a light, a light path and a look\'s list of places are named by what they are about', () => {
+  const site = { places: SITE.places, strips: [{ id: 'porch-rail', name: 'Porch rail', first: 40, last: 49 }, { id: 'arch', name: 'Arch', first: 50, last: 59, reversed: true }] };
+  const looks = [{ id: '7', name: 'Hearth glow' }];
+  const name = (path: string, l: typeof looks | null = looks) => pageTitle(pageOf(match(path.split('/')), path, site, 'phone', l));
+  assert.equal(name('light/40'), 'Porch rail · light 1');
+  assert.equal(name('light/49'), 'Porch rail · light 10');
+  assert.equal(name('light/50'), 'Arch · light 10', 'a reversed strip counts from its last light');
+  assert.equal(name('why/strip/porch-rail'), 'Why is Porch rail dark?');
+  assert.equal(name('why/look/7'), 'Why is Hearth glow dark?');
+  assert.equal(name('look/7/place'), 'Hearth glow is on');
+  assert.equal(name('why/look/8'), 'That look is no longer on');
+  // Before the looks are known, the route's own name.
+  assert.equal(name('why/look/7', null), 'Why is it dark?');
+  assert.equal(name('look/7/place', null), 'Change where it is');
+  assert.equal(pageTitle(pageOf(match(['light', '40']), 'light/40', null, 'phone')), 'A light', 'before the site');
 });

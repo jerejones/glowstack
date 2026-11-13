@@ -136,6 +136,12 @@
   color: var(--on-chosen);
 }
 
+/* The ring is inset (a row is the column's width), so on the chosen row's light fill it is drawn in the
+ * page's own color, which stands out from that fill as --focus does from the page. */
+.chosen[data-focus-visible] {
+  outline-color: var(--bg);
+}
+
 .check {
   flex: none;
   width: 24px;

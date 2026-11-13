@@ -52,6 +52,7 @@ import { placeLine } from './why.ts';
 import { thumbFor } from './Tonight.tsx';
 import { UndoButton } from './UndoButton.tsx';
 import { useSite } from './useSite.ts';
+import { lightTitle as lightName } from '../app/page.ts';
 import styles from './Place.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
@@ -73,7 +74,6 @@ const SAY = {
   lightOf: (n: number) => `1 to ${n.toLocaleString('en-US')}`,
   showLight: 'Show this light',
   noSuchLight: (n: number) => `This strip's lights are numbered 1 to ${n.toLocaleString('en-US')}.`,
-  lightTitle: (strip: string, n: number) => `${strip} · light ${n.toLocaleString('en-US')}`,
   details: 'Details',
   strip: 'Strip',
   place: 'Place',
@@ -161,7 +161,7 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
   const lightTitle = (() => {
     if (!site || typeof light !== 'object' || light === null || light.strip < 0) return null;
     const s = site.strips?.[light.strip];
-    return s ? SAY.lightTitle(s.name, light.number) : null;
+    return s ? lightName(s.name, light.number) : null;
   })();
   useTitle(typeof light === 'string' ? SAY.noLightTitle : lightTitle);
 
@@ -205,7 +205,7 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
   const isStrip = !placeDoc && strip !== null && (strip.place === place || strip.id === place);
   const spans: [number, number][] = lightInfo ? [[lightInfo.pixel, lightInfo.pixel]] : (placeDoc?.spans ?? (strip && isStrip ? [[strip.first, strip.last]] : [])).map(([a, b]) => [a, b]);
   const name = nameOf(site, place);
-  const title = lightInfo && lightStrip ? SAY.lightTitle(lightStrip.name, lightInfo.number) : name;
+  const title = lightInfo && lightStrip ? lightName(lightStrip.name, lightInfo.number) : name;
   const zoneName = (id: string) => site.zones?.find((z) => z.id === id)?.name ?? null;
   const zoneOfPlace = placeDoc?.zone ?? (isStrip ? strip?.zone : undefined);
   const isZone = site.zones?.some((z) => z.place === place) ?? false;
@@ -269,6 +269,7 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
       {strip && rung >= 0 && !lightInfo && (
         <div className={cx(styles.ladder)}>
           <Ladder
+            showChosen
             label={SAY.ladder}
             rungs={(strip.ladder ?? []).map((r) => ({ id: r.place, label: r.name }))}
             value={(strip.ladder ?? [])[rung]?.place ?? place}

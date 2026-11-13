@@ -32,15 +32,17 @@ const KIT = { heading: 'Every control, in every state', links: /^workshop$/ };
  * appExpect says, for a route ("/v2/looks?for=porch") at a width, what
  * its screen should show: its title, the heading shown, which links may
  * leave it, and which it must have: a screen that is not there, or a desk
- * job on the phone, leads back to the mount. site is the server's site document; mount, where the page is.
+ * job on the phone, leads back to the mount. site is the server's site document; mount, where the page is;
+ * looks, the looks on the house ({ id, name }: tools/routes.ts's sources), by which a look's light path and
+ * list of places are named.
  */
-export function appExpect(site, mount = '/v2/') {
+export function appExpect(site, mount = '/v2/', looks = null) {
   return (route, width) => {
     const url = new URL(route, 'http://h');
     const parts = segments(url.href, 'http://h' + mount) ?? [];
     const m = match(parts, url.search.replace(/^\?/, ''));
     const shell = chooseShell(width, null);
-    const page = pageOf(m, parts.join('/'), site, shell);
+    const page = pageOf(m, parts.join('/'), site, shell, looks);
     const kit = m?.route.name === 'kit';
     const message = page.kind !== 'page' ? notFound(page, shell) : shell === 'phone' && m?.route.phone === 'deskJob' ? deskJob(page.heading) : null;
     return {

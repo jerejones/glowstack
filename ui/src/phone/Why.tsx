@@ -37,6 +37,7 @@ import { IconButton } from '../kit/IconButton.tsx';
 import { WORDS } from '../words.ts';
 import { CHECKING, useClaim } from './claim.ts';
 import { flowTo } from './why.ts';
+import { LOOK_GONE, whyTitle } from '../app/page.ts';
 import { useSite } from './useSite.ts';
 import styles from './Why.module.css';
 import text from '../styles/type.module.css';
@@ -52,10 +53,8 @@ const ICONS: Record<WhyStep['step'], IconName> = {
 };
 
 const SAY = {
-  title: (name: string) => `Why is ${name} dark?`,
   fine: 'Fine',
   notApplicable: "Doesn't apply",
-  gone: 'That look is no longer on',
   goneWhy: 'It ended or was taken off, so there is nothing to explain. Tonight shows what is on now.',
   failed: "The light path couldn't be read. It will be read again when the house changes.",
   unconfirmed: "We couldn't confirm the dimmer went up. The path shows what is set now.",
@@ -141,7 +140,7 @@ export function WhyScreen({ look, strip }: { look?: string | undefined; strip?: 
       alive = false;
     };
   }, [fonts, got.kind]);
-  useTitle(got.kind === 'ok' ? SAY.title(got.why.name) : got.kind === 'gone' ? SAY.gone : null);
+  useTitle(got.kind === 'ok' ? whyTitle(got.why.name) : got.kind === 'gone' ? LOOK_GONE : null);
   const close = (
     <div className={cx(styles.top)}>
       <IconButton icon="down" label={WORDS.close} filled onPress={() => closeTo('')} />
@@ -152,7 +151,7 @@ export function WhyScreen({ look, strip }: { look?: string | undefined; strip?: 
       <div className={cx(styles.screen)}>
         {close}
         <div className={cx(styles.body)}>
-          <Heading className={cx(text.d2, styles.title)}>{got.kind === 'gone' ? SAY.gone : WORDS.whyTitle}</Heading>
+          <Heading className={cx(text.d2, styles.title)}>{got.kind === 'gone' ? LOOK_GONE : WORDS.whyTitle}</Heading>
           <p className={cx(text.b, styles.sub)}>{got.kind === 'gone' ? SAY.goneWhy : SAY.failed}</p>
           {got.kind === 'gone' && (
             <Link to="" className={cx(text.b, styles.back)}>
@@ -187,7 +186,7 @@ export function WhyScreen({ look, strip }: { look?: string | undefined; strip?: 
         </div>
       ) : (
         <div className={cx(styles.body)} aria-busy={fonts ? undefined : true}>
-          <Heading className={cx(text.d2, styles.title)}>{SAY.title(w.name)}</Heading>
+          <Heading className={cx(text.d2, styles.title)}>{whyTitle(w.name)}</Heading>
           <p className={cx(text.b, styles.sub)} data-claim={w.shows} data-version={w.version}>
             {w.says}
           </p>

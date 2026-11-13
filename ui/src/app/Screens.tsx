@@ -17,6 +17,7 @@ import type { Location } from './router.ts';
 import { deskJob, notFound, pageOf, type Message as MessageWords, type Page } from './page.ts';
 import { documentTitle, match, type Shape as Kind, type Shell } from './routes.ts';
 import { Shape } from './Shape.tsx';
+import { useTopic } from '../api/useTopic.ts';
 import styles from './Screens.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
@@ -37,7 +38,9 @@ export function usePage(loc: Location, shell: Shell): Page {
       live = false;
     };
   }, [wantSite, site]);
-  return pageOf(m, loc.parts.join('/'), site, shell);
+  // A look's light path and list of places are named by the look, from the house topic.
+  const looks = useTopic('house')?.looks ?? null;
+  return pageOf(m, loc.parts.join('/'), site, shell, looks);
 }
 
 // Focus moves to the new screen's heading when the screen changes, never
