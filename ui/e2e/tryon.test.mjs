@@ -886,6 +886,17 @@ describe('the try-on', { concurrency: 16 }, () => {
         assert.ok(g.result.bottom <= h, `${at}: the result row is in view`);
         assert.ok(g.list.bottom <= g.foot.top + 1, `${at}: the Looks list ends above its footer`);
       }
+      // Review 1, S2: "Skip to the screen" puts the keyboard on the studio's heading, which shows while it has it.
+      await page.locator('body').evaluate((e) => { e.tabIndex = -1; e.focus(); e.removeAttribute('tabindex'); });
+      await page.keyboard.press('Tab');
+      await page.getByRole('link', { name: 'Skip to the screen' }).waitFor();
+      await page.keyboard.press('Enter');
+      const h = await page.evaluate(() => { const e = document.activeElement; const r = e.getBoundingClientRect(); return { tag: e.tagName, text: e.textContent, x: r.x, y: r.y, w: r.width, h: r.height }; });
+      assert.equal(h.tag, 'H1', 'the heading has the keyboard');
+      assert.ok(h.w > 40 && h.h > 16 && h.x >= 0 && h.y >= 0 && h.x + h.w <= 1440 && h.y + h.h <= 900, `the heading is shown where the keyboard is: ${JSON.stringify(h)}`);
+      await blur();
+      assert.ok(await page.locator('h1').evaluate((e) => e.getBoundingClientRect().width <= 1), 'and is not drawn otherwise');
+
       // Review 1, S1: at 900 and 1024 px a cut place name is a stop of the keyboard, read whole by assistive
       // technology and shown whole above it on focus; names stand at least 8 px apart.
       for (const w of [900, 1024]) {

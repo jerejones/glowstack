@@ -31,6 +31,23 @@
   white-space: nowrap;
 }
 
+/* Where navigation and "Skip to the screen" put the keyboard: the heading, shown over the studio's top left
+ * while it has focus, as the skip link is shown (review 1, S2); the studio draws no title otherwise. */
+.hide:focus {
+  left: var(--space-12);
+  top: var(--space-12);
+  z-index: 20;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  padding: var(--space-6) var(--space-16);
+  border-radius: var(--radius-pill);
+  background: var(--s3);
+  color: var(--t1);
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
 /* The house never gets less than 240 px; the panels beside it take the band's height. */
 .upper {
   position: relative;
