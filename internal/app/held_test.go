@@ -208,10 +208,12 @@ func stacks() []string {
 // The profile is cumulative: setting runtime.MemProfileRate to 1 records
 // every allocation from then on, but what was made before was sampled at
 // the old rate and stays in it, a few of its allocations recorded and
-// most not, and so with their frees. So a reading counts a free only if
-// the object was made under rate 1: what a span replaces must be made
-// again under it before the first reading, the history's entries
-// included (TestLongDragHoldsItsMemory keeps a short history for that).
+// most not, and so with their frees. So a reading counts the free of
+// every object made under rate 1, but of an object made before only if
+// its allocation happened to be sampled: what a span replaces must be
+// made again under rate 1 before the first reading, the history's
+// entries included (TestLongDragHoldsItsMemory keeps a short history for
+// that), or most of its frees go unseen.
 func ownHeap() (objects, bytes int64) {
 	var p []runtime.MemProfileRecord
 	n, _ := runtime.MemProfile(nil, true)
