@@ -131,10 +131,15 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     const undo = page.getByRole('button', { name: /^Undo: Take Warm white off Porch/ });
     await undo.waitFor();
 
-    // Try another on, leave it for Tonight: the cool bar keeps it, and brings it back.
+    // Try another on, leave it for Tonight: the cool bar keeps it, and brings it back. A new
+    // document: first this one's house is drawn, its geometry and scene in hand, or the load
+    // would cut those requests off and they would read as the page's own errors (K1).
+    await page.waitForFunction(() => window.glowstack.house()?.state === 'drawn', null, { timeout: 30_000 });
     await page.goto(gs.url + '/v2/try?look=candy-stripes&on=shed', { waitUntil: 'load' });
     await page.getByRole('button', { name: /^Shed/ }).waitFor();
     await page.getByRole('button', { name: 'Leave, and drop the try-on' }).waitFor();
+    // Back to the first document: this one's house drawn first, for the same reason.
+    await page.waitForFunction(() => window.glowstack.house()?.state === 'drawn', null, { timeout: 30_000 });
     await page.goBack(); // to Tonight, keeping the try-on
     const bar = page.getByRole('link', { name: /^Trying on Candy stripes/ });
     await bar.waitFor();
