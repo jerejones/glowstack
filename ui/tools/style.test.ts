@@ -374,6 +374,34 @@ test('a native range says its value in words: aria-valuetext names the control\'
   tsFails('<input type="range" aria-valuetext="50" />', /says its value in words/);
 });
 
+// Review 3, findings 6 and 7. What holds a request or a navigation that leaves the mount is the browser
+// (C1 in tryon.test.mjs, every request under the prefix and every route reached there) and the unit
+// tests of apiURL and the router: each plant of one was red there. The URL rule is a lint for paths
+// those do not run. Its receivers are read from the tree, so ?. and a line break change nothing; the
+// URL-bearing globals are governed (accessProblems), so holding one is reported; ping is a
+// setAttribute sink. Not chased: aliases of a local's method, spreads and shorthands into an object.
+test('review 3: a receiver is what the tree says, the URL globals are governed, and a local named location is not the API', () => {
+  for (const [src, why] of [
+    ['globalThis?.location.replace(url);', /built from pieces/],
+    ['window\n  .location.replace(url);', /built from pieces/],
+    ['window?.history.pushState(null, "", url);', /built from pieces/],
+    ["el.setAttribute('ping', url);", /built from pieces/],
+    ['open(url);', /built from pieces/],
+  ] as const) tsFails(src, why);
+  const held = ['const openPage = window.open; openPage(url);', "const h = history; h.pushState(null, '', url);", 'const U = URL; new U(url, document.baseURI);', 'const { pushState } = history;'];
+  for (const src of held) assert.ok(accessProblems('src/a.tsx', parseTree('src/a.tsx', src)).length >= 1, src);
+  // a name the file binds is its own, and a member of an ordinary object is not the global's
+  const own = [
+    "const info = { location: 'porch' }; const room = info.location;",
+    "function f(location: string) { return location.length; }",
+    "const [open, setOpen] = useState(false); const x = <Sheet isOpen={open} />; const d = <dialog open />;",
+    'const u = URL.createObjectURL(blob); history.back(); const s = history.state;',
+    'const p = props.history; const l = row.location;',
+  ];
+  for (const src of own) assert.deepEqual(accessProblems('src/a.tsx', parseTree('src/a.tsx', src)), [], src);
+  tsPasses("const location = { replace: (x: string) => x }; location.replace(url);");
+});
+
 // Review 3, finding 7: a member named location on an ordinary object was reported as the API. The
 // global's names are the global's: unbound in the file, or a member of a global object.
 test('review 3: a name the file binds, or a member of an ordinary object, is not the global API', () => {

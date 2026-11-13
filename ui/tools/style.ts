@@ -574,7 +574,7 @@ export function tsProblems(file: string, source: string, tree: Tree = parseTree(
  * a rule reads (accessProblems): timers (the kit's motion), listeners (the
  * touch rule), and every place a URL is used (the URL rule).
  */
-export const GOVERNED = new Set(['setTimeout', 'setInterval', 'addEventListener', 'fetch', 'sendBeacon', 'importScripts', 'WebSocket', 'EventSource', 'Worker', 'SharedWorker', 'Request', 'location']);
+export const GOVERNED = new Set(['setTimeout', 'setInterval', 'addEventListener', 'fetch', 'sendBeacon', 'importScripts', 'WebSocket', 'EventSource', 'Worker', 'SharedWorker', 'Request', 'location', 'URL', 'history', 'open']);
 /**
  * Of GOVERNED, the methods the rules read on any receiver, by the member's
  * name: the touch rule's addEventListener (on any element), the kit's
@@ -585,14 +585,16 @@ export const GOVERNED = new Set(['setTimeout', 'setInterval', 'addEventListener'
  * named as the global, which is held.
  */
 const ON_ANY = new Set(['setTimeout', 'setInterval', 'addEventListener']);
-/** Of GOVERNED, those that may be the object of a member: location.href. */
-const MEMBER_OBJECT = new Set(['location']);
+/** Of GOVERNED, those that may be the object of a member: location.href, history.state, URL.createObjectURL. */
+const MEMBER_OBJECT = new Set(['location', 'history', 'URL']);
+/** Of GOVERNED, those a string may not name ('setTimeout' in window): the others are also ordinary words ('open'). */
+const NOT_IN_STRINGS = new Set(['URL', 'history', 'open']);
 
 /** Handler properties no code may name at all: a touch listener is added with addEventListener, whose options the touch rule reads. */
 const NEVER_NAMED = /^ontouch(?:start|move)$/i;
 
 /** The global objects, whose members no code reaches by a computed key or destructures. */
-const GLOBAL_OBJECTS = new Set(['window', 'globalThis', 'self', 'document', 'navigator', 'location']);
+const GLOBAL_OBJECTS = new Set(['window', 'globalThis', 'self', 'document', 'navigator', 'location', 'history']);
 
 /**
  * Governed names used other than as accessProblems accepts, by file and
@@ -689,7 +691,7 @@ export function accessProblems(file: string, t: Tree): string[] {
       const p = n.parent;
       if (p && (p.kind === K.ImportDeclaration || p.kind === K.ExportDeclaration || p.kind === K.ExternalModuleReference)) continue;
       if (p?.kind === K.ElementAccessExpression) continue; // reported above
-      if ((GOVERNED.has(text) || NEVER_NAMED.test(text) || text === 'eval') && !listed(text)) at(n, `'${text}': a governed API named in a string; use it by name, as the rules read it`);
+      if (((GOVERNED.has(text) && !NOT_IN_STRINGS.has(text)) || NEVER_NAMED.test(text) || text === 'eval') && !listed(text)) at(n, `'${text}': a governed API named in a string; use it by name, as the rules read it`);
       continue;
     }
     if (n.kind !== K.Identifier) continue;
@@ -705,7 +707,7 @@ export function accessProblems(file: string, t: Tree): string[] {
     const member = p?.kind === K.PropertyAccessExpression && field(p, 'name') === n;
     // the global's: the name unbound here, or a member of a global object (window.location), not a local's
     if (!ON_ANY.has(name) && (member ? !isGlobalObject(field(p, 'expression')) : !!t.decl(n))) continue;
-    // location as the object of a member (location.href, location.assign(…)): the URL rule reads those
+    // location, history or URL as the object of a member (location.href, history.pushState(…)): the URL rule reads those
     if (MEMBER_OBJECT.has(name) && p?.kind === K.PropertyAccessExpression && field(p, 'expression') === n) continue;
     // the expression: the name alone, or the member x.name
     const e: Node = member ? p : n;
@@ -762,9 +764,13 @@ export function establishes(text: string): boolean {
 
 /** Calls that use a URL, by function name and which argument (sourceProblems); assign, replace and open only on location or window, pushState and replaceState only on history. */
 const URL_CALLS = new Map<string, number>([['fetch', 0], ['sendBeacon', 0], ['importScripts', 0], ['assign', 0], ['replace', 0], ['open', 0], ['pushState', 2], ['replaceState', 2]]);
-const ON_LOCATION = /^(?:(?:window|globalThis|self|document)\.)?location$/;
-const ON_HISTORY = /^(?:(?:window|globalThis|self)\.)?history$/;
-const URL_ON = new Map<string, RegExp>([['assign', ON_LOCATION], ['replace', ON_LOCATION], ['open', /^(?:window|globalThis|self)$/], ['pushState', ON_HISTORY], ['replaceState', ON_HISTORY]]);
+/** The receivers, as chains of names from a global the file does not bind (globalPath): location's, history's, the window's. */
+const ON_LOCATION = new Set(['location', 'window.location', 'globalThis.location', 'self.location', 'document.location']);
+const ON_HISTORY = new Set(['history', 'window.history', 'globalThis.history', 'self.history']);
+const ON_WINDOW = new Set(['window', 'globalThis', 'self']);
+const URL_ON = new Map<string, Set<string>>([['assign', ON_LOCATION], ['replace', ON_LOCATION], ['open', ON_WINDOW], ['pushState', ON_HISTORY], ['replaceState', ON_HISTORY]]);
+/** setAttribute's URL attributes, as an element's own (lower case). */
+const URL_SET_ATTRS = new Set(['href', 'src', 'action', 'formaction', 'poster', 'srcset', 'xlink:href', 'ping']);
 const URL_NEWS = new Set(['URL', 'WebSocket', 'EventSource', 'Worker', 'SharedWorker', 'Request']);
 const URL_ATTRS = new Set(['href', 'src', 'action', 'formAction', 'poster', 'srcSet', 'xlinkHref', 'ping']);
 const URL_PROPS = new Set(['href', 'src', 'action', 'formAction', 'poster', 'srcset', 'ping', 'location']);
@@ -774,7 +780,14 @@ const URL_PROPS = new Set(['href', 'src', 'action', 'formAction', 'poster', 'src
  * what it is bound to, not how it is spelled.
  *
  * URLs. Every URL the page uses is relative, so it works wherever the page
- * is mounted, behind any proxy (uiapi sets <base>, F1a). Every string and
+ * is mounted, behind any proxy (uiapi sets <base>, F1a). This is a lint.
+ * What holds a request or navigation that leaves the mount is C1 in
+ * tryon.test.mjs (every request under the proxy's prefix, every route
+ * reached there) and the unit tests of apiURL and the router: plants of
+ * each kind were red there (review 3, finding 6), and one built inside a
+ * BUILT_URLS file was red there and green here. This reads the paths those
+ * do not run, and is not extended to follow aliases of a local's method,
+ * spreads or shorthands into an object. Every string and
  * template piece written in the code is held to nonRelative: no path from
  * the host's root, no //host or \\host, no scheme://, no special scheme,
  * whatever the whitespace around it. And where a URL is used (fetch, new
@@ -847,6 +860,19 @@ export function sourceProblems(file: string, t: Tree): string[] {
     return x ? [x] : [];
   };
   const literalText = (x: Node): string | null => (x.kind === K.TemplateHead || x.kind === K.TemplateMiddle || x.kind === K.TemplateTail ? (x as unknown as { text: string }).text : str(x));
+  /**
+   * globalPath is an expression as a chain of member names from a global
+   * this file does not bind ("window.location"), read from the tree, so
+   * ?. and a line break between them change nothing; null for anything else.
+   */
+  const globalPath = (e: Node | undefined): string | null => {
+    const x = unwrap(e);
+    if (x?.kind === K.Identifier) return t.decl(x) ? null : idText(x);
+    if (x?.kind !== K.PropertyAccessExpression) return null;
+    const head = globalPath(field(x, 'expression'));
+    const name = idText(field(x, 'name'));
+    return head === null || name === null ? null : `${head}.${name}`;
+  };
   let builtHere = false;
   const sink = (n: Node, e: Node | undefined, what: string) => {
     const ps = pieces(e);
@@ -871,13 +897,15 @@ export function sourceProblems(file: string, t: Tree): string[] {
       const args = list(n, 'arguments');
       const on = name === null ? undefined : URL_ON.get(name);
       const argAt = name === null ? undefined : URL_CALLS.get(name);
-      if (name !== null && argAt !== undefined && (!on || (member && on.test(textOf(t, unwrap(field(callee, 'expression'))!))))) {
+      // a call on its receiver (location.replace), or window's open called by its name alone
+      const onIt = !on || (member ? on.has(globalPath(field(callee, 'expression')) ?? '') : on === ON_WINDOW && globalPath(callee) === 'open');
+      if (name !== null && argAt !== undefined && onIt) {
         if (name === 'importScripts') for (const a of args) sink(n, a, 'importScripts()');
         else sink(n, args[argAt], `${name}()`);
       }
-      if (name === 'setAttribute' && ['href', 'src', 'action', 'formaction', 'poster', 'srcset', 'xlink:href'].includes((str(args[0]) ?? '').toLowerCase())) sink(n, args[1], `setAttribute('${str(args[0])}')`);
+      if (name === 'setAttribute' && URL_SET_ATTRS.has((str(args[0]) ?? '').toLowerCase())) sink(n, args[1], `setAttribute('${str(args[0])}')`);
       // Object.assign(el, { href: … }): each URL property of an object written in
-      if (name === 'assign' && member && textOf(t, unwrap(field(callee, 'expression'))!) === 'Object') {
+      if (name === 'assign' && member && globalPath(field(callee, 'expression')) === 'Object') {
         for (const o of args.slice(1).map(unwrap)) {
           if (o?.kind !== K.ObjectLiteralExpression) continue;
           for (const prop of list(o, 'properties')) if (prop.kind === K.PropertyAssignment && URL_PROPS.has(keyName(field(prop, 'name')) ?? '')) sink(prop, field(prop, 'initializer'), `Object.assign's ${keyName(field(prop, 'name'))}`);
@@ -893,7 +921,7 @@ export function sourceProblems(file: string, t: Tree): string[] {
       const left = unwrap(field(n, 'left'));
       const prop = idText(left) ?? (left?.kind === K.PropertyAccessExpression ? idText(field(left, 'name')) : null);
       // every member of location written navigates (location.pathname = …, location.search = …)
-      const ofLocation = left?.kind === K.PropertyAccessExpression && ON_LOCATION.test(textOf(t, unwrap(field(left, 'expression'))!));
+      const ofLocation = left?.kind === K.PropertyAccessExpression && ON_LOCATION.has(globalPath(field(left, 'expression')) ?? '');
       if (prop && (URL_PROPS.has(prop) || ofLocation)) sink(n, field(n, 'right'), `${ofLocation ? 'location.' : ''}${prop} =`);
     }
     if (n.kind === K.JsxAttribute) {

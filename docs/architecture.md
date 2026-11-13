@@ -3880,7 +3880,18 @@ map and `/api/v1/` unchanged.
   to the API relative to the mount. The client resolves every URL against
   those (`ui/src/api/base.ts`), so the page works at a deep path and
   behind a proxy under any prefix. The router pins `<base>` to the
-  absolute mount at boot (F4a.2).
+  absolute mount at boot (F4a.2). What holds it: C1 (`tryon.test.mjs`)
+  runs two phones behind a proxy under `/prefix` and checks that every
+  request stays under it and every route is reached there; the unit tests
+  of `apiURL` and the router hold the same on their paths;
+  `TestBehindProxy` holds the server's `<base>` and meta tags. A request
+  or navigation planted to leave the prefix (the API base built from `/`,
+  the router's push to `/v2/…`, a URL resolved against the origin) was red
+  in C1 and in a unit test each time, and green in the sweep, which runs
+  unprefixed. The URL rule in `tools/style.ts` is a lint for the paths
+  those do not run: it reads URLs at their sinks, and does not see a URL
+  built wrongly inside a file `BUILT_URLS` lists, an alias of a local's
+  method, or a spread or shorthand into an object.
 - **Routes and shells.** Every screen and sheet has a path
   (`ui/src/app/routes.ts`; the table is in `design.md`, "The
   interface"). Below 900 px the phone shell, from 900 px the desktop
