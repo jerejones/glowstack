@@ -150,6 +150,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       await other.page.goto(`${base}place/${encodeURIComponent(place.id)}`, { waitUntil: 'load' });
       assert.equal(JSON.parse((await session).postData()).device, 'phone', 'the session says the shell the page shows');
       await other.page.locator('dialog[open] h2').filter({ hasText: place.name }).waitFor();
+      // The screen stays under it: the sheet's parent, Tonight (the deleted shells case; routes.test.ts holds which screen).
+      assert.deepEqual(await other.page.locator('main h1').allInnerTexts(), ['Tonight'], 'Tonight stays under the place\'s sheet');
       // main.tsx hands the page's events to the link: pageshow makes it unsure until the hub answers again.
       const woke = await other.page.evaluate(async () => {
         while (window.glowstack.stamp() === null) await new Promise((ok) => setTimeout(ok, 20));
