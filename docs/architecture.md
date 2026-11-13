@@ -261,12 +261,26 @@ list, numbered in the order they were made.
     E2b.1), so a show starts when pushed, scrubs in the
     preview and holds its last frame (or loops). Each cue's effect gets
     `T` and `LayerT` counted from the cue's start, so motion starts at
-    phase zero when a cue comes in.
+    phase zero when a cue comes in. A show's time is never below zero: a
+    change of rate made just after the start leaves travel a hair below
+    zero at age 0, which a frame's age (from Unix-epoch seconds) can
+    round to (`TestAShowsTimeIsNeverNegative`).
 66. **Per-cue mappings and targets** go through `render.Def.Extra`: the
     engine solves each mapping once per layer build (inline ones through
     the same cache as the `mapping` param) and masks each target area
     over the layer's geometry. A pixel outside a cue's mapping (NaN u) or
-    target is left to the cues below rather than painted black.
+    target is left to the cues below rather than painted black. A show
+    inside a show gets the layer's geometry too, which holds every inner
+    show's mappings and masks (`Show` merges each show's `Extra` into the
+    one around it), with each of the cue's pixels' place in it
+    (`render.Context.At`; `Index` is ranked anew for the cue's own
+    pattern), so an inner cue's place and mapping resolve as an outer
+    cue's do (`TestACueInsideAShowInsideAShowDraws`). There is no depth
+    limit in drawing: shows nest as deep as the config and the app's shows
+    nest them, and a show inside itself is refused at load and at save.
+    Only the pictures stop: a show's thumbnail and a cue's own light read
+    the show and four levels of shows inside it, and leave anything deeper
+    out of the picture.
 67. **Angular mapping** (`kind: angular`) joins the spatial kinds in
     `layout.SolveSpatial`: u is the bearing around `center` scaled to
     `lap` meters per turn, stretch the circumference per lap at the
@@ -3874,7 +3888,8 @@ layer owns.
   an id cut to leave room for the number, and is refused with the reason
   past that; a step is clamped to the marks there are (R5).
 - **E9a.2. The rehearsal clock.** A `clock.Preview` of the house's clock
-  per draft, paused at 0:00 when opened. The draft's layer was made at
+  per draft, paused at 0:00 when opened (paused first, then its origin
+  read, so the draft's age is exactly 0). The draft's layer was made at
   the clock's origin, so the show's time is the show clock of its age.
   A change of a speed (the show's own, or a cue's) is anchored at the
   rehearsal clock's time, as the try-on's are at its clock
