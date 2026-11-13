@@ -202,7 +202,9 @@ func (h Held) writeSaved(by journal.By, id string, f *config.PresetsFile, old []
 			// with the reload's warnings, and logged.
 			problem := strings.ReplaceAll(after.Error(), "\n", "; ")
 			res.Warnings = append(res.Warnings, config.SavedPresetsFileName+" was saved, but "+problem+", so it may not survive a power cut")
-			h.Later(func() { a.Log.Warn(config.SavedPresetsFileName+" was replaced, but not all of it was kept safe", "problem", problem) })
+			h.Later(func() {
+				a.Log.Warn(config.SavedPresetsFileName+" was replaced, but not all of it was kept safe", "problem", problem)
+			})
 		}
 		return res, nil
 	}
