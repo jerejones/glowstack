@@ -562,3 +562,43 @@ func TestALibraryShowWhoseCueNamesTheDefaultUsesIt(t *testing.T) {
 		}
 	}
 }
+
+// A show inside a show follows its saved path too: Night plays Evening,
+// whose comets travel front-sweep. Saving front-sweep asks about Night
+// on the house, changes the shed at once, and restoring it puts the
+// shed's light back.
+func TestAShowInsideAShowFollowsItsSavedPath(t *testing.T) {
+	t.Parallel()
+	cfgDir := t.TempDir()
+	copyTree(t, "../../examples/fictional/config", cfgDir)
+	f, err := os.OpenFile(cfgDir+"/presets.yaml", os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString("  - id: night\n    name: Night\n    cues:\n      - { name: inner, effect: evening }\n"); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+	r := newRig(t, rigOptions{manual: true, clock: clk, config: cfgDir})
+	r.clear()
+	sc := r.screen("Hall phone")
+	r.pushLook("everything", "night", nil)
+	clk.Advance(10 * time.Second)
+	f0 := r.frame()
+	sweep := r.site().travel(t, "front-sweep")
+	moved := sweep.Def
+	moved["origin"] = "gate-w"
+	save := map[string]any{"travel": "front-sweep", "def": moved, "version": sweep.Version}
+	if a := sc.do("travel.save", "s1", save); a.status == 200 || !strings.Contains(a.err.Text, "Night is on the house now") {
+		t.Errorf("the question with Night on: %d %s", a.status, a.raw)
+	}
+	sc.yes("travel.save", "s2", save).must(t)
+	if f := r.frame(); sameLight(f["shed"], f0["shed"]) {
+		t.Error("the show inside a show did not follow the saved travel")
+	}
+	sc.yes("travel.restore", "s3", map[string]any{"travel": "front-sweep", "version": r.site().travel(t, "front-sweep").Version}).must(t)
+	if f := r.frame(); !sameLight(f["shed"], f0["shed"]) {
+		t.Error("restored, the show inside a show did not go back")
+	}
+}
