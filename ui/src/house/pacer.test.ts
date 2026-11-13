@@ -145,3 +145,42 @@ test('drop forgets the held frame and its timer: a commit, the link no longer li
   assert.equal(r.pacer.frame(r.frame(3), true), 'drawn');
   assert.deepEqual(r.drawn, [[1], [3]]);
 });
+
+// Review 1, finding 10: A drawn, B held under reduced motion, reduced motion
+// turned off and C drawn at once; then B's timer drew B over C (A, C, B), so
+// old colors flashed for a frame.
+test('a frame drawn at once drops what is held: an older frame is never drawn after a newer one', () => {
+  const r = rig();
+  r.pacer.frame(r.frame(1), true);
+  assert.equal(r.pacer.frame(r.frame(2), true), 'held');
+  assert.equal(r.pacer.frame(r.frame(3), false), 'drawn');
+  assert.equal(r.pacer.held(), null);
+  assert.equal(r.timers.length, 0, 'its timer cleared');
+  r.run(SLOW_MS * 2);
+  assert.deepEqual(r.drawn, [[1], [3]]);
+
+  // reduced motion still on, but the newer frame's time come (the timer late): the held one goes
+  const s = rig();
+  s.pacer.frame(s.frame(1), true);
+  s.pacer.frame(s.frame(2), true);
+  s.timers.length = 0; // the held frame's timer has not fired yet when its time comes
+  s.run(SLOW_MS);
+  assert.equal(s.pacer.frame(s.frame(3), true), 'drawn');
+  assert.deepEqual(s.drawn, [[1], [3]]);
+  assert.equal(s.pacer.held(), null);
+
+  // the newer frame may not be drawn (its picture gone): the older, held for the same picture, is not drawn after it either
+  const u = rig();
+  u.pacer.frame(u.frame(1), true);
+  u.pacer.frame(u.frame(2), true);
+  u.pacer.frame(u.frame(3, () => false), false);
+  u.run(SLOW_MS * 2);
+  assert.deepEqual(u.drawn, [[1]]);
+
+  // and held again after: paced from the last frame drawn, as before
+  r.pacer.frame(r.frame(4), true);
+  assert.deepEqual(r.drawn, [[1], [3], [4]]);
+  assert.equal(r.pacer.frame(r.frame(5), true), 'held');
+  r.run(SLOW_MS);
+  assert.deepEqual(r.drawn, [[1], [3], [4], [5]]);
+});

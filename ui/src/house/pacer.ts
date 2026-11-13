@@ -6,7 +6,9 @@
 // drawn as it comes. Under reduced motion the picture redraws slowly: at
 // most one frame every SLOW_MS, always the newest. A frame that comes too
 // soon is held back (a copy: the caller reuses its buffer) and drawn when
-// its time comes, replacing any frame held before it; whether it may
+// its time comes, replacing any frame held before it. A frame drawn at
+// once (reduced motion turned off, or its time already come) drops what
+// is held: it is newer, and the older must not be drawn after it. Whether it may
 // still be drawn is asked then, not when it came (still: the picture it
 // was taken for is the one on screen). A new site committed drops what is
 // held: it was taken for the site before.
@@ -49,6 +51,11 @@ export function createPacer<F>(draw: (f: F) => boolean, keep: (f: F) => F, clock
   const drawn = (f: F) => {
     if (draw(f)) last = clock.now();
   };
+  const drop = () => {
+    held = null;
+    if (timer !== null) clock.clearTimeout(timer);
+    timer = null;
+  };
   return {
     frame(f, reduced) {
       if (reduced) {
@@ -65,14 +72,12 @@ export function createPacer<F>(draw: (f: F) => boolean, keep: (f: F) => F, clock
           return was ? 'replaced' : 'held';
         }
       }
+      // A frame drawn now is newer than any held: the held one must never follow it.
+      drop();
       drawn(f);
       return 'drawn';
     },
-    drop() {
-      held = null;
-      if (timer !== null) clock.clearTimeout(timer);
-      timer = null;
-    },
+    drop,
     held: () => held,
   };
 }
