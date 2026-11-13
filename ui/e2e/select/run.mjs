@@ -90,8 +90,13 @@
 //     environment inside node_modules: only the repo's own scripts' reads
 //     are read;
 //   - a build plugin's own reads (code in node_modules), beyond the
-//     lockfile, the tools' variables, its config hooks' reads, and what
-//     Vite's resolveConfig for a build returns (buildenv.mjs); and
+//     lockfile, the tools' variables, the environment its config hooks
+//     read, and what Vite's resolveConfig for a build returns
+//     (buildenv.mjs). Reading stops at the last config hook: what a
+//     plugin's configResolved hook, or any later hook (transformIndexHtml,
+//     transform, generateBundle, …), reads of the environment or of files
+//     is not recorded (review 4: a configResolved that read a variable
+//     into the page's title built two pages with one digest); and
 //     a file Vite's config reads with fs rather than imports;
 //   - a font a @font-face names by url(), until a page fetches it (no
 //     other url() is in the stylesheets' grammar, tools/css.ts);

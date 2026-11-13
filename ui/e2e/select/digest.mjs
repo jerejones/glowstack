@@ -36,7 +36,7 @@
 //   tool:NAME       node, chrome, playwright: the version; webkit: whether
 //                   and which is installed
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -164,9 +164,23 @@ export async function buildDigestOf(env, ui = UI, root = ROOT) {
   return buildDigestFrom(vite, env, ui, root);
 }
 
-/** viteRead is what Vite reads for the build (buildenv.mjs), read in a node process started with exactly env. */
+/**
+ * viteRead is what Vite reads for the build (buildenv.mjs), read in a node
+ * process started with exactly env. Its result comes on file descriptor 3;
+ * the process exits once it has written it. One that ends without a
+ * result, or with one that is not JSON, throws, naming the config (the
+ * caller makes that a digest no later run matches).
+ */
 export function viteRead(env, ui = UI) {
-  return JSON.parse(execFileSync(process.execPath, [join(import.meta.dirname, 'buildenv.mjs'), ui, BUILD_MODE], { env: { ...env }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }));
+  const config = join(ui, 'vite.config.ts');
+  const r = spawnSync(process.execPath, [join(import.meta.dirname, 'buildenv.mjs'), ui, BUILD_MODE], { env: { ...env }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe', 'pipe'] });
+  const said = () => (r.error?.message ?? `${r.signal ?? 'exit ' + r.status}${r.stderr ? ': ' + r.stderr.trim().split('\n').slice(0, 3).join(' / ') : ''}`);
+  if (r.error || r.status !== 0 || !r.output[3]) throw new Error(`reading the build config ${config} gave no result (${said()})`);
+  try {
+    return JSON.parse(r.output[3]);
+  } catch (e) {
+    throw new Error(`reading the build config ${config} gave a result that is not JSON (${e.message})`);
+  }
 }
 
 /** buildDigestFrom is buildDigestOf with Vite's part (viteRead's) in hand: the rest is read here. */

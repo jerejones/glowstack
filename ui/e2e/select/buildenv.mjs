@@ -17,7 +17,8 @@
 // a config that branches on it is evaluated on the build's branch (review
 // 3, finding 3: loadConfigFromFile alone evaluated the other one).
 //
-// Prints { root, envDir, prefixes, dependencies, env, nodeEnv, userNodeEnv,
+// Prints, on file descriptor 3 (so a plugin's own output cannot spoil it),
+// { root, envDir, prefixes, dependencies, env, nodeEnv, userNodeEnv,
 // configReads, configListed }: env is the resolved config's env, the
 // variables the page is given after Vite's dotenv expansion (VITE_TITLE=
 // ${BUILD_KIND} is there with BUILD_KIND's value); nodeEnv the NODE_ENV the
@@ -26,7 +27,12 @@
 // config hooks ran, however it was asked (a name, loadEnv); configListed,
 // whether the environment was listed then (all of it counts). Vite's own
 // loadEnv, which lists the environment for the prefixes, runs after those
-// hooks and is not counted: its result is env.
+// hooks and is not counted: its result is env. Once the result is written
+// it exits: a plugin that leaves a handle open (an interval set in its
+// configResolved) would otherwise keep it alive for ever (review 4,
+// finding 8). A process that ends without writing it is a failure the
+// caller names (viteRead).
+import { createWriteStream } from 'node:fs';
 import { join } from 'node:path';
 import { vite } from './frontend.mjs';
 
@@ -54,7 +60,8 @@ try {
   process.env = real;
 }
 if (recording) throw new Error('the last config hook did not run');
-process.stdout.write(JSON.stringify({
+const result = createWriteStream(null, { fd: 3 });
+result.end(JSON.stringify({
   root: cfg.root,
   envDir: cfg.envDir === false ? null : cfg.envDir,
   prefixes: [cfg.envPrefix ?? 'VITE_'].flat(), // the resolved config keeps the user's value; VITE_ is Vite's default
@@ -64,4 +71,4 @@ process.stdout.write(JSON.stringify({
   userNodeEnv: process.env.VITE_USER_NODE_ENV ?? null,
   configReads: [...names].sort(),
   configListed: listed,
-}));
+}), () => process.exit(0));

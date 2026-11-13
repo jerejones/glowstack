@@ -601,6 +601,30 @@ test('the build fingerprint is of the build vite build makes: NODE_ENV unset, a 
   }
 });
 
+test('the config read ends once it has answered, and one that gives no answer is named and matches nothing', async () => {
+  // Review 4, finding 8: a plugin's configResolved that leaves an interval open kept the child alive for ever.
+  const repo = mkdtempSync(join(tmpdir(), 'select-hang-'));
+  const ui = join(repo, 'ui');
+  mkdirSync(ui, { recursive: true });
+  const config = (body) => writeFileSync(join(ui, 'vite.config.ts'), body);
+  const env = { PATH: process.env.PATH };
+  try {
+    // An open handle, and output of its own on stdout: the answer still comes, and the child ends.
+    config("export default { logLevel: 'silent', plugins: [{ name: 'p', configResolved() { console.log('{not json'); setInterval(() => {}, 1000); } }] };\n");
+    const read = viteRead(env, ui);
+    assert.deepEqual(read.prefixes, ['VITE_']);
+    assert.match(await buildDigestOf(env, ui, repo), /^[0-9a-f]{20}$/);
+    // A plugin that ends the process before the answer: named, and a digest no later run matches.
+    config("export default { plugins: [{ name: 'p', configResolved() { process.exit(0); } }] };\n");
+    assert.throws(() => viteRead(env, ui), new RegExp('reading the build config ' + join(ui, 'vite.config.ts').replace(/[.]/g, '\\.') + ' gave no result'));
+    const a = await buildDigestOf(env, ui, repo);
+    assert.match(a, /^unreadable:reading the build config/);
+    assert.notEqual(await buildDigestOf(env, ui, repo), a, 'never the same twice');
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
 test("the shipped build is checked to be this tree's when nothing runs, and built again only for a state not checked", async () => {
   const root = mkdtempSync(join(tmpdir(), 'select-shipped-'));
   const now = new Map([['build:app', 'b1'], ['file:ui/src', 's1']]);
