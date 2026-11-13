@@ -20,7 +20,6 @@ import (
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/stack"
-	"github.com/jerejones/glowstack/internal/storage"
 )
 
 // Shows made, changed and kept in the app (slice E9b; decision E9b.1 in
@@ -314,27 +313,25 @@ type ShowChange struct {
 // above). First everything that reads, waits or can fail: the shows in
 // effect after the change built and checked (a show that contains another
 // keeps building, a show can't go inside itself, its areas exist), the
-// file encoded. Then one atomic replace of shows.saved.yaml (storage
-// Replacer, as places.yaml is written: decision 16), whose last steps are
-// Guard, the comparison with the file as Glowstack read it, and the
-// rename. Then, with nothing left that can fail, the registry and the
-// published config are changed and the watch told, under the shows' lock.
+// file encoded. Then one Keep of shows.saved.yaml (kept.go; decision 16),
+// whose last steps are Guard, the comparison with the file as Glowstack
+// read it, and the rename. Then, with nothing left that can fail, the
+// registry and the published config are changed, the watch told and
+// Commit called, under the shows' lock. The data gate is held (h) by the
+// command throughout.
 //
 // On success it returns told, which the caller runs once it has recorded
 // the change as made: it records the change in the history.
-func (a *App) SetSavedShow(by journal.By, c ShowChange) (told func(), err error) {
+func (h Held) SetSavedShow(by journal.By, c ShowChange) (told func(), err error) {
+	a := h.a
 	if a.opts.DataDir == "" {
 		return nil, ErrNoDataDir
 	}
 	if !presetID.MatchString(c.ID) {
 		return nil, fmt.Errorf("%w: id %q: use letters, digits, '.', '_' and '-'", ErrBadShow, c.ID)
 	}
-	// The data lock a places write takes too (LockData), so the config
-	// this publishes has every other change in it; then the shows'.
-	a.lockPresets()
-	defer a.presetMu.Unlock()
-	a.reloadMu.Lock()
-	defer a.reloadMu.Unlock()
+	// The data gate is held (h), so the config this publishes has every
+	// other change in it; then the shows' registry's lock.
 	a.showMu.Lock()
 	defer a.showMu.Unlock()
 	cur := a.Current()
@@ -420,48 +417,40 @@ func (a *App) SetSavedShow(by journal.By, c ShowChange) (told func(), err error)
 	if _, err := config.DecodeShowsFile(data); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrBadShow, err) // what would be written wouldn't read back
 	}
-	r, ok := a.Store.(storage.Replacer)
-	if !ok {
-		return nil, errors.New("the data folder can't replace a file safely")
-	}
 	read := cur.Config.SavedShowsRead
-	var refused error
-	last := func() error {
-		if c.Guard != nil {
-			refused = c.Guard()
-		}
-		return refused
-	}
 	a.saveStep("staged")
-	after, err := r.Replace(config.SavedShowsFileName, data, read, read != nil, last)
+	// Replaced, then, with nothing left that can fail: the registry and
+	// the published config changed, the watch told, Commit called.
+	publish := func() {
+		a.saveStep("renamed")
+		changed := a.registerShows(defs, order)
+		a.mu.Lock()
+		a.Config = next.WithSavedShows(file, data)
+		a.mu.Unlock()
+		if !slices.Contains(changed, c.ID) {
+			changed = append(changed, c.ID) // a name or its acts: a change all the same
+		}
+		a.showsChanged(ShowsChange{By: by, IDs: changed})
+	}
+	commit := func() {
+		if c.Commit != nil {
+			if now.Show != nil {
+				n := *now.Show
+				n.ID, n.Pos, n.Saved = c.ID, config.Pos{}, false
+				now.Show = &n
+			}
+			c.Commit(was, now)
+		}
+	}
+	after, err := h.Keep(config.SavedShowsFileName, read, data, c.Guard, publish, commit)
 	switch {
-	case refused != nil:
-		return nil, refused
-	case errors.Is(err, storage.ErrChanged):
+	case errors.Is(err, ErrKeptChanged):
 		return nil, fmt.Errorf("%w, so it wasn't written over: reload the config to read it, then try again", ErrShowsChanged)
 	case err != nil:
 		return nil, err
 	}
-	// Replaced: the change is made. Nothing from here fails it.
-	a.saveStep("renamed")
 	if after != nil {
 		a.Log.Warn(config.SavedShowsFileName+" was replaced, but not all of it was kept safe", "problem", strings.ReplaceAll(after.Error(), "\n", "; "))
-	}
-	changed := a.registerShows(defs, order)
-	a.mu.Lock()
-	a.Config = next.WithSavedShows(file, data)
-	a.mu.Unlock()
-	if !slices.Contains(changed, c.ID) {
-		changed = append(changed, c.ID) // a name or its acts: a change all the same
-	}
-	a.showsChanged(ShowsChange{By: by, IDs: changed})
-	if c.Commit != nil {
-		if now.Show != nil {
-			n := *now.Show
-			n.ID, n.Pos, n.Saved = c.ID, config.Pos{}, false
-			now.Show = &n
-		}
-		c.Commit(was, now)
 	}
 	a.saveStep("published")
 	return func() {

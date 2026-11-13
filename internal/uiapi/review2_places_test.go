@@ -66,8 +66,7 @@ func TestARefusedUndoLeavesTheOwnersEdit(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("Hall phone")
-	sc.r.send("place.rename", sc.reqGroup("r1", "mixed"), map[string]any{"place": "shed", "name": "Barn"}).must(t)
-	sc.r.send("quick_light", sc.reqGroup("q1", "mixed"), map[string]any{"place": "shed", "color": "white"}).must(t)
+	sc.do("place.rename", "r1", map[string]any{"place": "shed", "name": "Barn"}).must(t)
 	u := r.uiOf()
 	edit := "schema: 1\nnames: [the owner is typing\n"
 	hold := func(string) {

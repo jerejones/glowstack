@@ -138,8 +138,9 @@ type App struct {
 	mu             sync.RWMutex
 	gen            uint64 // increases on every reload
 	presetWarnings []string
-	reloadMu       sync.Mutex // one Reload at a time
-	presetMu       sync.Mutex // serializes data config writes/rollback with Reload
+	// reloadMu and presetMu are the data gate (LockData, kept.go).
+	reloadMu       sync.Mutex
+	presetMu       sync.Mutex
 	showMu         sync.Mutex // the shows in effect: registered and written (shows.go)
 	showsWatch     atomic.Pointer[func(ShowsChange)]
 	// presetsContended is told when a caller waits for presetMu (OnContended).
@@ -158,6 +159,11 @@ type App struct {
 	obsMu     sync.RWMutex
 	observers []func(clock.Frame, *render.Buffer)
 	onReload  []func()
+	// onReloadHeld are told of a reload with the data gate held.
+	onReloadHeld []func(Held)
+	// libraryWatch is told of each change of presets.saved.yaml with the
+	// data gate held (WatchLibrary).
+	libraryWatch atomic.Pointer[func(SavedLooksChange)]
 	// placesWatch is told of each change of the places overlay with the
 	// data lock held (WatchPlaces).
 	placesWatch atomic.Pointer[func(PlacesChange)]

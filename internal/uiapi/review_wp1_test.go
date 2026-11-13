@@ -75,10 +75,11 @@ func TestLateLibraryAndTryOnChangesAreRefused(t *testing.T) {
 	late := func() { u.clock.skew.Add(commandMaxAge.Milliseconds() + 100) }
 	back := func() { u.clock.skew.Store(0) }
 
-	// A rename reads presets.saved.yaml twice before it writes: the
-	// command's own look at the entry, and the write's, under the
-	// library's lock (the reload after the write reads it a third time).
-	for n := 1; n <= 2; n++ {
+	// A rename reads nothing from the disk before it writes: it decides
+	// from the library as last published, under the data gate (the
+	// build's decision 25). Its write's comparison is its one read of
+	// presets.saved.yaml, after the command's own checks.
+	for n := 1; n <= 1; n++ {
 		store.arm(config.SavedPresetsFileName, n, late)
 		a := sc.do("looks.rename", "", map[string]any{"look": "glitter", "name": "Late name"})
 		back()

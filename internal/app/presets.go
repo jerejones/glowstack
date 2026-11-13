@@ -60,9 +60,9 @@ func (a *App) SavePreset(by journal.By, p config.Preset, options ...PresetOption
 	if !presetID.MatchString(p.ID) {
 		return false, nil, fmt.Errorf("%w: id %q: use letters, digits, '.', '_' and '-'", ErrBadPreset, p.ID)
 	}
-	a.lockPresets()
-	defer a.presetMu.Unlock()
-	f, old, err := a.readSaved()
+	h, unlock := a.LockData()
+	defer unlock()
+	f, old, err := h.readSaved()
 	if err != nil {
 		return false, nil, err
 	}
@@ -91,7 +91,7 @@ func (a *App) SavePreset(by journal.By, p config.Preset, options ...PresetOption
 	if opt.Library {
 		preserve = []string{p.ID}
 	}
-	res, err = a.writeSaved(by, f, old, preserve...)
+	res, err = h.writeSaved(by, p.ID, f, old, preserve...)
 	if err == nil {
 		a.recordLibrary(by, journal.SaveLook, p.ID, p.Name)
 	}
@@ -104,9 +104,9 @@ func (a *App) SavePreset(by journal.By, p config.Preset, options ...PresetOption
 // ReloadResult.Dropped). With Library set, the ID is hidden even if configured,
 // and running looks keep their expanded specification.
 func (a *App) DeletePreset(by journal.By, id string, options ...PresetOptions) (*ReloadResult, error) {
-	a.lockPresets()
-	defer a.presetMu.Unlock()
-	f, old, err := a.readSaved()
+	h, unlock := a.LockData()
+	defer unlock()
+	f, old, err := h.readSaved()
 	if err != nil {
 		return nil, err
 	}
@@ -122,7 +122,7 @@ func (a *App) DeletePreset(by journal.By, id string, options ...PresetOptions) (
 			f.Hidden = append(f.Hidden, id)
 		}
 		delete(f.Pins, id)
-		return a.recordDelete(by, id, f, old, id)
+		return h.recordDelete(by, id, f, old, id)
 	}
 	if i < 0 {
 		if _, ok := a.Current().Config.Preset(id); ok {
@@ -131,30 +131,33 @@ func (a *App) DeletePreset(by journal.By, id string, options ...PresetOptions) (
 		return nil, fmt.Errorf("%w %q", ErrNoSavedPreset, id)
 	}
 	f.Presets = slices.Delete(f.Presets, i, i+1)
-	return a.recordDelete(by, id, f, old)
+	return h.recordDelete(by, id, f, old)
 }
 
 // recordDelete writes f and records the deletion of preset id if the
 // write and reload worked.
-func (a *App) recordDelete(by journal.By, id string, f *config.PresetsFile, old []byte, preserve ...string) (*ReloadResult, error) {
+func (h Held) recordDelete(by journal.By, id string, f *config.PresetsFile, old []byte, preserve ...string) (*ReloadResult, error) {
+	a := h.a
 	name := ""
 	if p, ok := a.Current().Config.Preset(id); ok {
 		name = p.Name
 	}
-	res, err := a.writeSaved(by, f, old, preserve...)
+	res, err := h.writeSaved(by, id, f, old, preserve...)
 	if err == nil {
 		a.recordLibrary(by, journal.DeleteLook, id, name)
 	}
 	return res, err
 }
 
-// readSaved reads presets.saved.yaml. old is its content, nil if there's
-// no file yet.
-func (a *App) readSaved() (f *config.PresetsFile, old []byte, err error) {
-	if a.opts.DataDir == "" {
+// readSaved reads presets.saved.yaml from the disk, for the old entry
+// points, which take a hand edit made since the last reload into their
+// write and reload it with it, as they always have. old is its content,
+// nil if there's no file yet.
+func (h Held) readSaved() (f *config.PresetsFile, old []byte, err error) {
+	if h.a.opts.DataDir == "" {
 		return nil, nil, ErrNoDataDir
 	}
-	old, err = a.Store.Read(config.SavedPresetsFileName)
+	old, err = h.Read(config.SavedPresetsFileName)
 	if errors.Is(err, fs.ErrNotExist) {
 		return &config.PresetsFile{Schema: 1}, nil, nil
 	}
@@ -167,23 +170,52 @@ func (a *App) readSaved() (f *config.PresetsFile, old []byte, err error) {
 	return f, old, nil
 }
 
-// writeSaved writes f and reloads, putting old back if the reload fails.
-func (a *App) writeSaved(by journal.By, f *config.PresetsFile, old []byte, preserve ...string) (*ReloadResult, error) {
+// writeSaved writes f, if the file is still old, and reloads, putting old
+// back if the reload fails: the old entry points' write of the library
+// (/api/v1, glowctl, the WLED devices). It marks the screens' undo items
+// on look id as a change by another hand (WatchLibrary), and the reload
+// marks every item on a look, as every reload does.
+func (h Held) writeSaved(by journal.By, id string, f *config.PresetsFile, old []byte, preserve ...string) (*ReloadResult, error) {
+	a := h.a
 	data, err := config.EncodePresetsFile(f)
 	if err != nil {
 		return nil, err
 	}
-	return a.writeConfig(by, config.SavedPresetsFileName, data, old, preserve...)
+	r, ok := a.Store.(storage.Replacer)
+	if !ok {
+		return h.writeConfig(by, config.SavedPresetsFileName, data, old, preserve...)
+	}
+	// Compared with what was just read, up to the rename (decision 16).
+	if _, err := r.Replace(config.SavedPresetsFileName, data, old, old != nil, nil); err != nil {
+		if errors.Is(err, storage.ErrChanged) {
+			return nil, fmt.Errorf("%s changed on disk while it was being saved, so it wasn't written over; try again", config.SavedPresetsFileName)
+		}
+		return nil, err
+	}
+	a.libraryChanged(SavedLooksChange{By: by, IDs: []string{id}})
+	res, err := h.reload(by, preserve)
+	if err == nil {
+		return res, nil
+	}
+	back := old
+	if back == nil {
+		back = []byte("schema: 1\n")
+	}
+	if _, werr := r.Replace(config.SavedPresetsFileName, back, data, true, nil); werr != nil {
+		a.Log.Error("restoring "+config.SavedPresetsFileName, "err", werr)
+		return nil, fmt.Errorf("reload failed: %v; restoring %s: %w", err, config.SavedPresetsFileName, werr)
+	}
+	return nil, err
 }
 
 // PinPreset stores a shared library preference without changing a preset.
 func (a *App) PinPreset(by journal.By, id string, pinned bool) (*ReloadResult, error) {
-	a.lockPresets()
-	defer a.presetMu.Unlock()
+	h, unlock := a.LockData()
+	defer unlock()
 	if _, ok := a.Current().Config.Preset(id); !ok {
 		return nil, fmt.Errorf("%w %q", ErrNoSavedPreset, id)
 	}
-	f, old, err := a.readSaved()
+	f, old, err := h.readSaved()
 	if err != nil {
 		return nil, err
 	}
@@ -191,7 +223,7 @@ func (a *App) PinPreset(by journal.By, id string, pinned bool) (*ReloadResult, e
 		f.Pins = map[string]bool{}
 	}
 	f.Pins[id] = pinned
-	res, err := a.writeSaved(by, f, old)
+	res, err := h.writeSaved(by, id, f, old)
 	if err == nil {
 		name := ""
 		if p, ok := res.Config.Preset(id); ok {
@@ -214,11 +246,19 @@ type SavedLook struct {
 	Pinned bool
 }
 
-// SavedLookOf reads what presets.saved.yaml holds for id.
+// SavedLookOf is what presets.saved.yaml holds for id, as it was last
+// read or written (the published config): it reads no file and never
+// waits on one.
 func (a *App) SavedLookOf(id string) (SavedLook, error) {
-	a.lockPresets()
-	defer a.presetMu.Unlock()
-	f, _, err := a.readSaved()
+	if a.opts.DataDir == "" {
+		return SavedLook{}, ErrNoDataDir
+	}
+	return savedLookIn(a.Current().Config, id)
+}
+
+// savedLookIn is what cfg's presets.saved.yaml holds for id.
+func savedLookIn(cfg *config.Config, id string) (SavedLook, error) {
+	f, err := cfg.SavedFile()
 	if err != nil {
 		return SavedLook{}, err
 	}
@@ -250,12 +290,46 @@ type LibraryChange struct {
 	// of a look restored) after. They are staged with it, and a stop
 	// between the renames leaves each as safe as it can be.
 	Before, After map[string][]byte
+	// Commit, if set, is called once the change is made, published and
+	// the watch told, with the data gate still held, with the entry the
+	// write replaced (was) and the one it left (now), was read under the
+	// gate: the command builds its undo item from them and registers it
+	// there, so no change can come between the write and its item or its
+	// marks (the build's decisions 18 and 25). It must not fail.
+	Commit func(was, now SavedLook)
+}
+
+// SavedLooksChange is a change of presets.saved.yaml the watch is told of:
+// a write, with the looks whose entry it changed, or a reload (Reload),
+// whatever it changed: a reload is a source, and nothing compares what it
+// read (the build's decision 18).
+type SavedLooksChange struct {
+	By     journal.By
+	IDs    []string
+	Reload bool
+}
+
+// WatchLibrary sets fn to be told of every change of presets.saved.yaml,
+// with the data gate held, at the one point each passes, before anyone
+// else can change it: a new UI library command's write (its undo
+// included) once it is published, an old entry point's write (/api/v1,
+// glowctl, the WLED devices), and every reload. It is the equivalent of
+// stack.Stack.Watch, for undo's marks. fn must be quick.
+func (a *App) WatchLibrary(fn func(SavedLooksChange)) {
+	a.libraryWatch.Store(&fn)
+}
+
+func (a *App) libraryChanged(c SavedLooksChange) {
+	if fn := a.libraryWatch.Load(); fn != nil {
+		(*fn)(c)
+	}
 }
 
 // SetSavedLook makes one change to the library (LibraryChange): it is the
 // one change the new UI's library commands make, and their undo. A saved
 // version set or taken away, a pin set or cleared; a config look hidden
-// by an older delete is shown again when a version is saved.
+// by an older delete is shown again when a version is saved. The data
+// gate is held (h), by the command, from its first read to its last mark.
 //
 // It changes the library and nothing else (decision 17). Every look on the
 // house, in the previews and in a try-on owns the look it was given
@@ -264,20 +338,23 @@ type LibraryChange struct {
 // compositor and every pattern's state are left as they are. A look put
 // on from now on is given the new version.
 //
-// First everything that reads a file, waits or can fail: the saved file
-// read and the new version checked under the library's lock, the new
-// library made (config.WithSaved), the files staged beside the old ones
-// (written, synced, closed). Then Guard, checked by the commit just
-// before one rename puts presets.saved.yaml in place, the moment the
-// change is made; then the Also files; then the new library put in use
-// in memory. A refusal, a failed check or a failed write leave nothing
-// behind. A rename that is in place but reports an error (storage.Landed)
-// is a change made, and is published.
+// The library it changes is presets.saved.yaml as Glowstack last read or
+// wrote it (the published config), never the disk read again: a hand edit
+// made since is not taken in, and the write refuses rather than write
+// over it (decision 16). First everything that can fail: the new version
+// checked, the new library made (config.WithSaved), the files that go
+// with it staged beside the old ones. Then Guard, and the files that go
+// before; then one Keep of presets.saved.yaml (the deadline, the
+// comparison with what was read, the rename); then the files that go
+// after, the new library published in memory, the watch told and Commit
+// called, with the gate still held. A refusal, a failed check or a
+// failed write leave nothing behind.
 //
 // On success it returns told, which the caller runs once it has recorded
 // the change as made (decision F5a.11): it records the change in the
 // history, which tells the listeners.
-func (a *App) SetSavedLook(by journal.By, c LibraryChange) (told func(), err error) {
+func (h Held) SetSavedLook(by journal.By, c LibraryChange) (told func(), err error) {
+	a := h.a
 	if a.libraryBlocked != nil {
 		return nil, a.libraryBlocked
 	}
@@ -285,13 +362,20 @@ func (a *App) SetSavedLook(by journal.By, c LibraryChange) (told func(), err err
 	if !presetID.MatchString(id) {
 		return nil, fmt.Errorf("%w: id %q: use letters, digits, '.', '_' and '-'", ErrBadPreset, id)
 	}
-	a.lockPresets()
-	defer a.presetMu.Unlock()
-	f, _, err := a.readSaved()
+	if a.opts.DataDir == "" {
+		return nil, ErrNoDataDir
+	}
+	v := a.Current()
+	read := v.Config.SavedPresetsRead
+	f, err := v.Config.SavedFile()
 	if err != nil {
 		return nil, err
 	}
-	v := a.Current()
+	// What this replaces, read here, under the gate the write holds.
+	was, err := savedLookIn(v.Config, id)
+	if err != nil {
+		return nil, err
+	}
 	i := slices.IndexFunc(f.Presets, func(q config.Preset) bool { return q.ID == id })
 	if s.Preset != nil {
 		p := *s.Preset
@@ -325,15 +409,8 @@ func (a *App) SetSavedLook(by journal.By, c LibraryChange) (told func(), err err
 	if err != nil {
 		return nil, err
 	}
-	a.reloadMu.Lock()
-	defer a.reloadMu.Unlock()
-	next := v.Config.WithSaved(saved)
+	next := v.Config.WithSaved(saved, data)
 	warnings := a.checkPresets(View{Config: next, Layout: v.Layout, Mappings: v.Mappings, Palettes: v.Palettes, Engine: v.Engine})
-	staged, err := storage.Stage(a.Store, config.SavedPresetsFileName, data)
-	if err != nil {
-		return nil, err
-	}
-	defer staged.Discard()
 	stage := func(files map[string][]byte) ([]storage.Staged, error) {
 		var out []storage.Staged
 		for _, name := range slices.Sorted(maps.Keys(files)) {
@@ -354,11 +431,11 @@ func (a *App) SetSavedLook(by journal.By, c LibraryChange) (told func(), err err
 	}
 	// And what puts them back as they are, should the change be refused at
 	// its own rename after they are in place.
-	was := map[string][]byte{}
+	prior := map[string][]byte{}
 	for name := range c.Before {
-		was[name], _ = a.Store.Read(name) // none reads back as empty
+		prior[name], _ = h.Read(name) // none reads back as empty
 	}
-	undoBefore, err := stage(was)
+	undoBefore, err := stage(prior)
 	for _, st := range undoBefore {
 		defer st.Discard()
 	}
@@ -392,35 +469,50 @@ func (a *App) SetSavedLook(by journal.By, c LibraryChange) (told func(), err err
 			}
 		}
 	}
-	// The guard is checked by the commit, just before the rename.
-	var refused error
-	guard := func() error {
-		if c.Guard != nil {
-			refused = c.Guard()
+	publish := func() {
+		a.saveStep("renamed")
+		for _, st := range after {
+			if err := st.Commit(nil); err != nil {
+				a.Log.Warn("saved a look, but not what goes with it", "err", err)
+			}
 		}
-		return refused
+		a.mu.Lock()
+		a.Config, a.presetWarnings = next, warnings
+		a.mu.Unlock()
 	}
-	if err := staged.Commit(guard); err != nil {
-		if refused != nil || !storage.Landed(a.Store, config.SavedPresetsFileName, data, err) {
-			putBack()
-			return nil, err
+	commit := func() {
+		a.libraryChanged(SavedLooksChange{By: by, IDs: []string{id}})
+		if c.Commit != nil {
+			now := s
+			if now.Preset != nil {
+				p := *now.Preset
+				p.ID, p.Pos, p.Saved = id, config.Pos{}, false
+				now.Preset = &p
+			}
+			c.Commit(was, now)
 		}
-		a.Log.Warn("saved a look, but the write reported an error", "file", config.SavedPresetsFileName, "err", err)
+		a.saveStep("published")
 	}
-	a.saveStep("renamed")
-	for _, st := range after {
-		if err := st.Commit(nil); err != nil {
-			a.Log.Warn("saved a look, but not what goes with it", "err", err)
-		}
+	problem, err := h.Keep(config.SavedPresetsFileName, read, data, c.Guard, publish, commit)
+	switch {
+	case errors.Is(err, ErrKeptChanged):
+		putBack()
+		return nil, fmt.Errorf("%w: %s changed on disk since Glowstack read it, so it wasn't written over: reload the config to read it, then try again", ErrLibraryChanged, config.SavedPresetsFileName)
+	case err != nil:
+		putBack()
+		return nil, err
 	}
-	a.mu.Lock()
-	a.Config, a.presetWarnings = next, warnings
-	a.mu.Unlock()
-	a.saveStep("published")
+	if problem != nil {
+		a.Log.Warn("saved a look, but not all of it was kept safe", "file", config.SavedPresetsFileName, "problem", problem)
+	}
 	return func() {
 		a.Journal.Record(journal.Entry{By: by, What: c.What, IDs: []string{id}, Text: c.Text})
 	}, nil
 }
+
+// ErrLibraryChanged: presets.saved.yaml changed on disk since Glowstack
+// read it, so a library command didn't write over it.
+var ErrLibraryChanged = errors.New("the library changed on disk")
 
 func (a *App) saveStep(step string) {
 	if hook := a.SaveStep.Load(); hook != nil {

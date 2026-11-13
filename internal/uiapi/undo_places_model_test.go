@@ -480,16 +480,13 @@ func (w *pWorld) run(seq []pop, grouped bool) (string, []string) {
 	}
 	r.shownMu.Unlock()
 	// The base overlay, written as a command writes it.
-	unlock := r.a.LockData()
-	notify, err := r.a.Change(nil, func(h *app.House) error {
-		h.SetPlaces(w.base(), nil, journal.API, "reset", nil, nil, "")
-		return nil
-	})
+	h, unlock := r.a.LockData()
+	_, told, err := h.SetPlaces(app.PlacesWrite{Places: w.base(), By: journal.API, Text: "reset"})
 	unlock()
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	notify()
+	told()
 	start := w.read()
 	var made, cfg []string
 	for _, g := range start["order:group"].([]string) {

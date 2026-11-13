@@ -127,8 +127,17 @@ func Mount(opts Options) httpserver.Mount {
 		u.health = newHealthModel(a)
 		a.WatchPlaces(u.watchPlaces)
 		a.WatchShows(u.watchShows)
-		// Before the hub, which builds the library topic at once.
-		u.loadLibrary()
+		a.WatchLibrary(u.watchLibrary)
+		// The UI's own kept files, read under the data gate, as every read
+		// of one is (the build's decision 25); before the hub, which builds
+		// the library topic at once. A reload reads the descriptions again.
+		func() {
+			h, unlock := a.LockData()
+			defer unlock()
+			u.loadLibrary(h)
+			u.described.load(h)
+		}()
+		a.OnReloadHeld(u.described.load)
 		u.hub = newHub(u.buildTopic, func() uint64 { return a.Current().Gen }, u.sessions.source)
 		u.hub.timers = u.timers
 		u.hub.reread = u.power.request

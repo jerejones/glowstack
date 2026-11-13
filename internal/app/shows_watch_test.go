@@ -18,7 +18,8 @@ import (
 // changes the registered shows (registerShows) or puts in place a config
 // with other saved shows (WithSavedShows) also tells the watch
 // (showsChanged), and SetSavedShow calls the command's Check before it
-// writes and its Commit after it tells the watch, with its locks held.
+// writes (Keep) and its Commit after it tells the watch, with its locks
+// held.
 func TestNoShowsWriterBypassesTheWatch(t *testing.T) {
 	fset := token.NewFileSet()
 	files, err := filepath.Glob("*.go")
@@ -70,7 +71,7 @@ func TestNoShowsWriterBypassesTheWatch(t *testing.T) {
 				t.Errorf("%s: %s changes the shows without telling the watch (showsChanged)", f, fn.Name.Name)
 			}
 			if fn.Name.Name == "SetSavedShow" {
-				if c := has("c.Check"); c < 0 || c > has("Replace") {
+				if c := has("c.Check"); c < 0 || c > has("Keep") {
 					t.Errorf("SetSavedShow doesn't call the command's Check before its write")
 				}
 				if c := has("c.Commit"); c < 0 || c < tell {

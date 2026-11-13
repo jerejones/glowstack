@@ -55,17 +55,21 @@ type command struct {
 	// screen is set for commands that need a session: undo, and the ones
 	// about this screen's own try-on.
 	screen bool
-	// data is set for commands that may write the places overlay
-	// (place.*, controller.mark_off, and undo, which may take one back).
-	data bool
-	// library is set for the library's commands, which write a file and
-	// reload, so they run outside the house transaction (library.go).
-	library bool
+	// kept is set for commands that write a file the app keeps (the
+	// library, shows, places, descriptions): they run outside the house
+	// transaction, with the data gate held (app.LockData) from their first
+	// read to their last mark, and do no house work (the build's decision
+	// 25). The undo of a step of theirs runs the same way.
+	kept bool
+	// places is set for the commands whose undo items are values of the
+	// places overlay (place.*, controller.mark_off): their steps are
+	// places steps, which never share a group with any other kind.
+	places bool
 	// direct, set instead of run, is a command on the calibration session
-	// (calibration.go): it writes anchors.yaml and reloads itself, so it
-	// runs outside the house transaction as a library command does, and
-	// checks the deadline itself (x.guard) just before it changes anything
-	// and at its write.
+	// (calibration.go): it writes anchors.yaml and reloads itself, taking
+	// the data gate there, so it runs outside the house transaction as a
+	// library command does, and checks the deadline itself (x.guard) just
+	// before it changes anything and at its write.
 	direct func(x *run, args any) (CommandReply, *ErrorDetail)
 }
 
@@ -80,26 +84,26 @@ func init() {
 		"quick_light":         {args: func() any { return &QuickLight{} }, run: quickLight},
 		"dimmer.set":          {args: func() any { return &DimmerSet{} }, run: dimmerSet},
 		"dimmer.raise":        {args: func() any { return &DimmerRaise{} }, run: dimmerRaise},
-		"undo":                {args: func() any { return &Undo{} }, run: undoRun, screen: true, data: true},
+		"undo":                {args: func() any { return &Undo{} }, run: undoRun, screen: true},
 		"conflict.settle":     {args: func() any { return &ConflictSettle{} }, run: conflictSettle, screen: true},
-		"looks.describe":      {args: func() any { return &LooksDescribe{} }, run: lookDescribe},
+		"looks.describe":      {args: func() any { return &LooksDescribe{} }, run: lookDescribe, kept: true},
 		"tryon.start":         {args: func() any { return &TryOnLookSet{} }, run: tryOnStart, screen: true},
 		"tryon.add":           {args: func() any { return &TryOnLookSet{} }, run: tryOnAdd, screen: true},
 		"tryon.change":        {args: func() any { return &TryOnChange{} }, run: tryOnChange, screen: true},
 		"tryon.drop":          {args: func() any { return &TryOnItem{} }, run: tryOnDrop, screen: true},
 		"tryon.clear":         {args: func() any { return &struct{}{} }, run: tryOnClear, screen: true},
 		"tryon.put_on":        {args: func() any { return &TryOnPutOn{} }, run: tryOnPutOn, screen: true},
-		"looks.save":          {args: func() any { return &LooksSave{} }, run: looksSave, library: true},
-		"looks.rename":        {args: func() any { return &LooksRename{} }, run: looksRename, library: true},
-		"looks.duplicate":     {args: func() any { return &LooksDuplicate{} }, run: looksDuplicate, library: true},
-		"looks.delete":        {args: func() any { return &LookID{} }, run: looksDelete, library: true},
-		"looks.favorite":      {args: func() any { return &LooksFavorite{} }, run: looksFavorite, library: true},
-		"looks.restore":       {args: func() any { return &LookID{} }, run: looksRestore, library: true},
-		"place.rename":        {args: func() any { return &PlaceRename{} }, run: placeRename, data: true},
-		"place.move":          {args: func() any { return &PlaceMove{} }, run: placeMove, data: true},
-		"place.group":         {args: func() any { return &PlaceGroupSet{} }, run: placeGroup, data: true},
-		"place.ungroup":       {args: func() any { return &PlaceUngroup{} }, run: placeUngroup, data: true},
-		"controller.mark_off": {args: func() any { return &ControllerMarkOff{} }, run: controllerMarkOff, data: true},
+		"looks.save":          {args: func() any { return &LooksSave{} }, run: looksSave, kept: true},
+		"looks.rename":        {args: func() any { return &LooksRename{} }, run: looksRename, kept: true},
+		"looks.duplicate":     {args: func() any { return &LooksDuplicate{} }, run: looksDuplicate, kept: true},
+		"looks.delete":        {args: func() any { return &LookID{} }, run: looksDelete, kept: true},
+		"looks.favorite":      {args: func() any { return &LooksFavorite{} }, run: looksFavorite, kept: true},
+		"looks.restore":       {args: func() any { return &LookID{} }, run: looksRestore, kept: true},
+		"place.rename":        {args: func() any { return &PlaceRename{} }, run: placeRename, kept: true, places: true},
+		"place.move":          {args: func() any { return &PlaceMove{} }, run: placeMove, kept: true, places: true},
+		"place.group":         {args: func() any { return &PlaceGroupSet{} }, run: placeGroup, kept: true, places: true},
+		"place.ungroup":       {args: func() any { return &PlaceUngroup{} }, run: placeUngroup, kept: true, places: true},
+		"controller.mark_off": {args: func() any { return &ControllerMarkOff{} }, run: controllerMarkOff, kept: true, places: true},
 		"show.open":           {args: func() any { return &ShowOpen{} }, run: showOpen, screen: true},
 		"show.close":          {args: func() any { return &ShowClose{} }, run: showClose, screen: true},
 		"show.set":            {args: func() any { return &ShowSet{} }, run: showSet, screen: true},
@@ -111,9 +115,9 @@ func init() {
 		"show.act.change":     {args: func() any { return &ShowActChange{} }, run: showActChange, screen: true},
 		"show.act.remove":     {args: func() any { return &ShowPart{} }, run: showPartRemove, screen: true},
 		"show.undo":           {args: func() any { return &ShowExpect{} }, run: showUndo, screen: true},
-		"show.save":           {args: func() any { return &ShowSave{} }, run: showSave, screen: true, library: true},
-		"show.restore":        {args: func() any { return &ShowID{} }, run: showRestore, library: true},
-		"show.delete":         {args: func() any { return &ShowID{} }, run: showDelete, library: true},
+		"show.save":           {args: func() any { return &ShowSave{} }, run: showSave, screen: true, kept: true},
+		"show.restore":        {args: func() any { return &ShowID{} }, run: showRestore, kept: true},
+		"show.delete":         {args: func() any { return &ShowID{} }, run: showDelete, kept: true},
 		"show.put_on":         {args: func() any { return &ShowPutOn{} }, run: showPutOn},
 		"rehearse":            {args: func() any { return &Rehearse{} }, run: rehearse, screen: true},
 	}
@@ -135,8 +139,11 @@ type run struct {
 	// mine is the screen as this command found it, for telling its own
 	// changes from another's.
 	mine journal.By
-	// h is the house transaction the command reads and changes.
+	// h is the house transaction the command reads and changes; nil for a
+	// command outside it.
 	h *app.House
+	// held is the data gate, for a command that writes a kept file.
+	held app.Held
 	// set are the values it set, recorded with its seq after the commit.
 	set []string
 	// undo is what takes back each change it made, in the order made.
@@ -146,15 +153,10 @@ type run struct {
 	after func([]*undoStep) []*undoStep
 	// noUndo is set by a command whose changes are not to be undone.
 	noUndo bool
-	// write, when set, saves what the command changes outside the house
-	// (a file in the data folder). It runs inside the transaction, last,
-	// so nothing after the commit can fail (F5a); it returns what puts the
-	// file back, which runs if the commit is then refused, so a command
-	// refused late saves nothing.
-	write func() (undo func(), err error)
 	// places, when set, is the places overlay this command leaves (E7,
 	// and E5's marks, which it holds), with its sentence and the ids it
-	// names: written at the commit, as one file, or not at all.
+	// names: written once the command has run (keepPlaces), as one file,
+	// or not at all.
 	places     *config.Places
 	placesText string
 	placesIDs  []string
@@ -162,6 +164,8 @@ type run struct {
 	// for the watch (touches).
 	placesThings []string
 	placesSaid   []string
+	// placesNote is what could not be done once places.yaml was replaced.
+	placesNote string
 	// then, if set, is run once the command is done, before the hub
 	// publishes: what follows from it that is not state (the try-ons'
 	// drawers started or stopped). It must not fail the command.
@@ -169,10 +173,10 @@ type run struct {
 	// told, if set, is a library change's telling of the listeners, which
 	// is run after the command is recorded, as the house's is.
 	told func()
-	// register, for a library command, registers its undo items and
-	// their marks: once, at its write's marking point (app.ShowChange's
-	// Commit) for a show command, or just after its write otherwise. Its
-	// undo items are in x.undo and x.after before the write is asked for.
+	// register, for a command outside the house, registers its undo items
+	// and their marks: once, at its write's marking point (the Commit of
+	// app.ShowChange, app.LibraryChange or app.PlacesWrite), with the data
+	// gate held, or just after it ran when it wrote nothing.
 	register func()
 	// calChanged is a calibration command's own report that it changed
 	// the session (calibrate.State.Changed).
@@ -363,40 +367,59 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		life = l
 	}
 
-	// A library command, or the undo of one, writes the library and
-	// reloads: not inside the house transaction. Its own guard is checked
-	// just before each write.
-	run, library := cmd.run, cmd.library
+	// A command that writes a kept file, or the undo of a step of one,
+	// runs outside the house transaction, with the data gate held (the
+	// build's decision 25): it reads what was last published, decides,
+	// writes, publishes and registers its marks, all under the gate, and
+	// takes no house lock. A calibration command writes its own file
+	// outside the house too, taking the gate there.
+	run, gated, kind := cmd.run, cmd.kept, stepOfHouse
+	switch {
+	case cmd.places:
+		kind = stepOfPlaces
+	case cmd.kept:
+		kind = stepOfLibrary
+	}
+	outside := gated
 	if cmd.direct != nil {
-		run, library = cmd.direct, true // a calibration command
+		run, outside = cmd.direct, true // a calibration command
 	}
 	if name == "undo" {
-		if step := x.s.lastStep(); step != nil && step.library {
-			run, library = libraryUndo, true
+		if step := x.s.lastStep(); step != nil && step.kind != stepOfHouse {
+			run, gated, outside, kind = libraryUndo, true, true, step.kind
+			if step.kind == stepOfPlaces {
+				run = placesUndo
+			}
 		}
 	}
-	if library {
+	if outside && kind != stepOfPlaces {
 		x.group = ""
 		if name == "looks.save" && x.s == nil && args.(*LooksSave).Item != "" {
 			return nil, &ErrorDetail{Code: "needs_session", Text: "A try-on is one screen's own, so saving one of its looks needs that screen's session."}
 		}
 	}
+	// The gate is let go of once the command's change and its marks are
+	// made, before the history and the screens are told.
+	unlockData := func() {}
+	if gated {
+		held, unlock := u.app.LockData()
+		x.held = held
+		done := false
+		unlockData = func() {
+			if !done {
+				done = true
+				unlock()
+			}
+		}
+		defer unlockData()
+	}
 
 	// 2 and 3. Change the house as one, committed at the deadline or not
 	// at all. What is recorded afterwards is prepared inside, before the
-	// commit: a failure there changes nothing. A command that may write
-	// the places overlay holds off reloads and other data writes; the
-	// overlay it leaves is written at the commit, in one replace that is
-	// the commit's last step (decision E7.2). An undo of a library step
-	// writes the library itself, under the library's own lock: it holds
-	// off nothing here.
-	if cmd.data && !library {
-		defer u.app.LockData()()
-	}
+	// commit: a failure there changes nothing.
 	var out CommandReply
 	var said *ErrorDetail
 	var steps []*undoStep
-	var unwrite func()
 	// The marks the new undo list lets go of and adds, registered at the
 	// commit with the house's locks held, never for a command that is
 	// not committed (S10).
@@ -426,13 +449,12 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	v0 := u.hub.version()
 	var err error
 	notify := func() {}
-	if library {
-		// Its write is its commit (under the library's lock, at the
-		// deadline); nothing it records can fail after it. A show
-		// command registers its undo items at its write's marking point,
-		// with the shows' locks still held (x.register, passed as
-		// app.ShowChange.Commit), so no other change can fall between
-		// its write and its marks (WP19 review 1, R3).
+	if outside {
+		// Its write is its commit (under the data gate, at the deadline);
+		// nothing it records can fail after it. It registers its undo
+		// items at its write's marking point, with the gate still held
+		// (x.register, passed as the write's Commit), so no other change
+		// can fall between its write and its marks (WP19 review 1, R3).
 		registered, lost := false, false
 		x.register = func() {
 			if registered {
@@ -445,15 +467,23 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		func() {
 			defer func() {
 				if p := recover(); p != nil {
-					u.log.Error("a library command failed; nothing changed", "command", name, "panic", p)
+					u.log.Error("a command failed; nothing changed", "command", name, "panic", p)
 					err = errFailed
 				}
 			}()
 			out, said = run(x, args)
+			if said == nil && kind == stepOfPlaces {
+				if said = x.groupClash(kind); said == nil && x.places != nil {
+					if hold := u.hooks.committing.Load(); hold != nil {
+						(*hold)(name)
+					}
+					said = u.keepPlaces(x)
+				}
+			}
 		}()
 		if said == nil && err == nil {
 			if !registered {
-				x.register() // a looks command: just after its write
+				x.register() // it wrote nothing: just after it ran
 			}
 			out.Undo, out.UndoStep = u.stepsText(steps)
 			if out.IDs == nil {
@@ -491,31 +521,18 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 			}()
 			x.h = h
 			out, said = run(x, args)
+			if said == nil {
+				said = x.groupClash(kind)
+			}
 			if said != nil {
 				return errRefused
-			}
-			if x.places != nil {
-				h.SetPlaces(*x.places, x.guard, x.by, x.placesText, x.placesIDs, x.placesThings, joinAnd(x.placesSaid))
 			}
 			if hold := u.hooks.committing.Load(); hold != nil {
 				(*hold)(name)
 			}
 			prepare()
-			if x.write != nil {
-				// Last in the transaction: a file outside the house (a
-				// description); put back if the commit is then refused.
-				back, err := x.write()
-				if err != nil {
-					said = &ErrorDetail{Code: "not_saved", Text: "That couldn't be saved (" + err.Error() + "), so nothing changed."}
-					return errRefused
-				}
-				unwrite = back
-			}
 			return nil
 		})
-		if err != nil && unwrite != nil {
-			unwrite() // refused at the commit: the file is put back
-		}
 		switch {
 		case err != nil && committed: // the stack refused after the guard: never so far
 			_ = u.marks.commit(x.s, life, marksOn, marksOff)
@@ -525,13 +542,12 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 			}
 		}
 	}
+	unlockData()
 	switch {
 	case said != nil:
 		return nil, said
 	case errors.Is(err, errTooLate):
 		return nil, &errLateAtChange
-	case isPlacesErr(err):
-		return nil, notSaved(err)
 	case errors.Is(err, errSessionEnded):
 		return nil, &errNoSession
 	case errors.Is(err, errFailed):
@@ -550,15 +566,15 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		}
 		x.s.steps = steps
 	}
-	if x.h != nil && x.h.PlacesNote() != "" { // x.h is nil for a library or calibration command
+	if x.placesNote != "" {
 		// Committed all the same: the reply says what is not yet safe.
-		out.Text += ". It was saved, but " + x.h.PlacesNote() + ", so it may not survive a power cut"
+		out.Text += ". It was saved, but " + x.placesNote + ", so it may not survive a power cut"
 	}
 	out.V = v0
 	kept, _ := json.Marshal(out)
 	// A library command changed the library; a try-on command, only what is
 	// this screen's own (its mine topic, published with the rest).
-	changed := library && x.told != nil // a library command that wrote
+	changed := outside && x.told != nil // a command outside the house that wrote
 	if cmd.direct != nil {
 		changed = x.calChanged // a calibration command says itself
 	}
@@ -680,8 +696,9 @@ type hooks struct {
 	// arrivedAt is told each command's arrival as soon as it is read.
 	arrivedAt atomic.Pointer[func(ms int64)]
 	// admitted and committing are told of each command after the gate
-	// let it through, and inside its transaction just before the commit:
-	// a test holds a command there, as a slow server would.
+	// let it through, and inside its transaction just before the commit
+	// (for a places command, just before its write): a test holds a
+	// command there, as a slow server would.
 	admitted, committing atomic.Pointer[func(command string)]
 	// detached is told of each session whose socket has ended, once the
 	// session is let go of it.
@@ -694,9 +711,6 @@ type hooks struct {
 	// show change asks for its write: a test makes a reload there, as
 	// another source would (WP19 review 1, R3).
 	afterShowWrite, beforeShowUndoWrite atomic.Pointer[func()]
-	// beforeShowWrite is called as a show command asks for its write,
-	// before any lock: a test changes the show there (WP19 review 2, M2).
-	beforeShowWrite atomic.Pointer[func()]
 	// noKeepAlive, when set, leaves a socket opened after it with no
 	// keep-alive: a test on a manual clock it moves in steps, which would
 	// expire pings whose pongs are still on the network (rigOptions).
@@ -717,10 +731,36 @@ type hooks struct {
 	putBackByPosition atomic.Bool
 }
 
-// isPlacesErr reports whether a change was refused at the overlay's write.
-func isPlacesErr(err error) bool {
-	return errors.Is(err, app.ErrPlacesChanged) || errors.Is(err, app.ErrPlacesUnreadable) ||
-		errors.Is(err, app.ErrPlacesShadow) || errors.Is(err, app.ErrPlacesWrite)
+// keepPlaces writes the overlay a command leaves (places.yaml) and puts it
+// in use, under the data gate the command holds, at its deadline or not
+// at all; its undo items are registered at the write's marking point.
+func (u *ui) keepPlaces(x *run) *ErrorDetail {
+	note, told, err := x.held.SetPlaces(app.PlacesWrite{Places: *x.places, Last: x.guard, By: x.by, Text: x.placesText,
+		IDs: x.placesIDs, Things: x.placesThings, Words: joinAnd(x.placesSaid), Commit: x.register})
+	if err != nil {
+		return notSaved(err)
+	}
+	x.placesNote, x.told = note, told
+	return nil
+}
+
+// groupClash refuses a command whose changes would join a step of another
+// kind through its group: a step is all house changes, all library or
+// show changes, or all places values, because each kind is undone by its
+// own path (a places step under the data gate, outside the house
+// transaction), so no undo does file work with the house's locks held.
+// No screen sends such a group; this is said, never done quietly.
+func (x *run) groupClash(kind stepKind) *ErrorDetail {
+	if x.s == nil || x.group == "" || len(x.undo) == 0 {
+		return nil
+	}
+	for _, st := range x.s.steps {
+		if st.group == x.group && st.kind != kind {
+			return &ErrorDetail{Code: "bad_request", Text: "Changes to places can't be undone in one step with changes to the lights, so this wasn't done.",
+				Fix: "Send it with a group of its own."}
+		}
+	}
+	return nil
 }
 
 // notSaved is the refusal for an overlay write that was not made.

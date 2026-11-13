@@ -71,15 +71,15 @@ func TestPlacesFileWithAKeyTwiceIsRefused(t *testing.T) {
 // commit. Here the data folder can't be opened for its sync (as the
 // review's chmod did): the command is refused before anything is
 // replaced, and the file, the app and the house agree; once the folder is
-// readable again the same command is done. The same for an undo that
-// takes back a name and a look together.
+// readable again the same command is done. The same for an undo of a
+// name (a places step: it never holds a look, K1).
 func TestAFailureBeforeTheRenameChangesNothing(t *testing.T) {
 	// Not parallel: it sets the storage package's hooks, which every
 	// test's writes would reach.
 	r := newRig(t, rigOptions{})
 	sc := r.screen("Hall phone")
-	sc.r.send("place.rename", sc.reqGroup("r1", "mixed"), map[string]any{"place": "yard", "name": "Garden"}).must(t)
-	on := sc.r.send("quick_light", sc.reqGroup("q1", "mixed"), map[string]any{"place": "yard", "color": "white"}).must(t).IDs[0]
+	on := sc.do("quick_light", "q1", map[string]any{"place": "yard", "color": "white"}).must(t).IDs[0]
+	sc.do("place.rename", "r1", map[string]any{"place": "yard", "name": "Garden"}).must(t)
 	unreadable := func(string) { os.Chmod(r.data, 0o300) }
 	t.Cleanup(func() { os.Chmod(r.data, 0o755) })
 	for _, c := range []struct {
@@ -105,15 +105,15 @@ func TestAFailureBeforeTheRenameChangesNothing(t *testing.T) {
 		}
 	}
 	sc.do("undo", "u2", nil).must(t)
-	if _, still := r.a.Stack.Get(on); still || r.site().place(t, "yard").Name == "Garden" {
-		t.Errorf("the undo did not take both back")
+	if _, still := r.a.Stack.Get(on); !still || r.site().place(t, "yard").Name == "Garden" {
+		t.Errorf("the undo did not take back the name, and only it")
 	}
 }
 
 // M2: after the rename nothing fails the command. If the folder's sync
 // then fails, the change stands, the reply says it is not yet safe from a
 // power cut, and the file, the app and the house agree: for a command and
-// for an undo that takes back a name and a look together.
+// for an undo of it.
 func TestAFailureAfterTheRenameIsNotARefusal(t *testing.T) {
 	// Not parallel: it sets the storage package's hooks, which every
 	// test's writes would reach.
@@ -122,11 +122,11 @@ func TestAFailureAfterTheRenameIsNotARefusal(t *testing.T) {
 	fail := func(string) error { return errors.New("sync directory: injected") }
 	storage.Renamed.Store(&fail)
 	t.Cleanup(func() { storage.Renamed.Store(nil) })
-	rep := sc.r.send("place.rename", sc.reqGroup("r1", "mixed"), map[string]any{"place": "yard", "name": "Garden"}).must(t)
+	on := sc.do("quick_light", "q1", map[string]any{"place": "yard", "color": "white"}).must(t).IDs[0]
+	rep := sc.do("place.rename", "r1", map[string]any{"place": "yard", "name": "Garden"}).must(t)
 	if !strings.Contains(rep.Text, "power cut") {
 		t.Errorf("the reply doesn't say the change may not be safe: %q", rep.Text)
 	}
-	on := sc.r.send("quick_light", sc.reqGroup("q1", "mixed"), map[string]any{"place": "yard", "color": "white"}).must(t).IDs[0]
 	agree := func(when string) {
 		t.Helper()
 		if got := readFile(t, r.placesFile()); got != string(r.a.Current().Config.PlacesRead) {
@@ -136,8 +136,8 @@ func TestAFailureAfterTheRenameIsNotARefusal(t *testing.T) {
 	agree("after the rename")
 	sc.do("undo", "u1", nil).must(t)
 	agree("after the undo")
-	if _, still := r.a.Stack.Get(on); still || r.site().place(t, "yard").Renamed {
-		t.Errorf("the undo did not take both back")
+	if _, still := r.a.Stack.Get(on); !still || r.site().place(t, "yard").Renamed {
+		t.Errorf("the undo did not take back the name, and only it")
 	}
 	sc.do("place.rename", "r2", map[string]any{"place": "shed", "name": "Barn"}).must(t)
 }
@@ -214,8 +214,8 @@ func TestKeysThatDecodeToOneNameAreRefused(t *testing.T) {
 			sc := r.screen("Hall phone")
 			// An undo step from before the file is installed: undo must
 			// refuse to write it too.
-			sc.r.send("place.rename", sc.reqGroup("r0", "mixed"), map[string]any{"place": "porch", "name": "Veranda"}).must(t)
-			on := sc.r.send("quick_light", sc.reqGroup("q0", "mixed"), map[string]any{"place": "porch", "color": "white"}).must(t).IDs[0]
+			on := sc.do("quick_light", "q0", map[string]any{"place": "porch", "color": "white"}).must(t).IDs[0]
+			sc.do("place.rename", "r0", map[string]any{"place": "porch", "name": "Veranda"}).must(t)
 			if err := os.WriteFile(r.placesFile(), []byte(text), 0o644); err != nil {
 				t.Fatal(err)
 			}

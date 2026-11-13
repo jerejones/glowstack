@@ -42,6 +42,16 @@ func (a *App) Current() View {
 	return View{Config: a.Config, Layout: a.Layout, Mappings: a.Mappings, Palettes: a.Palettes, Engine: a.Engine, Gen: a.gen}
 }
 
+// OnReloadHeld registers fn to run after each successful reload, with the
+// data gate still held (h), before the OnReload listeners: a kept file of
+// another package is read there, where every read of one is made. fn must
+// not take the gate again.
+func (a *App) OnReloadHeld(fn func(h Held)) {
+	a.obsMu.Lock()
+	a.onReloadHeld = append(a.onReloadHeld, fn)
+	a.obsMu.Unlock()
+}
+
 // OnReload registers fn to run after each successful Reload, on the
 // goroutine that called Reload.
 func (a *App) OnReload(fn func()) {
@@ -83,21 +93,19 @@ type ReloadResult struct {
 // sink are told through Rebuilder (the default output.Pipeline implements
 // it), on the frame loop before the next frame is processed.
 func (a *App) Reload() (*ReloadResult, error) {
-	// Data config writes include their reload and any rollback. A competing
-	// reload must never publish a file that has not committed yet.
-	a.lockPresets()
-	defer a.presetMu.Unlock()
-	return a.reload()
+	// Under the data gate (kept.go): data config writes include their
+	// reload and any rollback, and a competing reload must never publish a
+	// file that has not committed yet.
+	h, unlock := a.LockData()
+	defer unlock()
+	return h.reload(journal.Reload, nil)
 }
 
-// reload is called with presetMu held, including by writeConfig.
-func (a *App) reload() (*ReloadResult, error) { return a.reloadPreserving(journal.Reload, nil) }
-
-// reloadPreserving reloads; by is who its changes to the stacks are
-// recorded as: the reload's own, or whoever saved or deleted a preset.
-func (a *App) reloadPreserving(by journal.By, preserve []string) (*ReloadResult, error) {
-	a.reloadMu.Lock()
-	defer a.reloadMu.Unlock()
+// reload reloads, with the data gate held; by is who its changes to the
+// stacks are recorded as: the reload's own, or whoever saved or deleted a
+// preset.
+func (h Held) reload(by journal.By, preserve []string) (*ReloadResult, error) {
+	a := h.a
 	p, err := a.prepareReload(nil)
 	if err != nil {
 		return nil, err
@@ -118,8 +126,8 @@ type preparedReload struct {
 }
 
 // prepareReload does everything of a reload that reads files or can fail,
-// with the data folder's files in over read from there instead. reloadMu
-// is held, until publish.
+// with the data folder's files in over read from there instead. The data
+// gate is held, until publish; no house lock is.
 func (a *App) prepareReload(over map[string][]byte) (*preparedReload, error) {
 	cfg, err := config.LoadOver(a.opts.ConfigDir, a.opts.DataDir, over)
 	if err != nil {
@@ -256,6 +264,7 @@ func (p *preparedReload) swap(by journal.By) *ReloadResult {
 	// compares (decision 18; WP12 review 8). The watch takes only the
 	// marks' lock.
 	a.placesChanged(PlacesChange{By: by, Reload: true})
+	a.libraryChanged(SavedLooksChange{By: by, Reload: true})
 	return res
 }
 
@@ -312,8 +321,12 @@ func (p *preparedReload) settle(by journal.By, old View, res *ReloadResult, f fo
 	a.Log.Info("config reloaded", "pixels", len(lay.Pixels), "dropped", len(res.Dropped), "warnings", len(res.Warnings))
 
 	a.obsMu.RLock()
+	held := append([]func(Held){}, a.onReloadHeld...)
 	fns := append([]func(){}, a.onReload...)
 	a.obsMu.RUnlock()
+	for _, fn := range held {
+		fn(Held{a})
+	}
 	for _, fn := range fns {
 		fn()
 	}

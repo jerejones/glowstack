@@ -14,7 +14,6 @@ import (
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/layout"
 	"github.com/jerejones/glowstack/internal/names"
-	"github.com/jerejones/glowstack/internal/storage"
 )
 
 // Places kept by the app (slice E7): the overlay in the data folder's
@@ -41,127 +40,95 @@ var (
 	ErrPlacesShadow = errors.New("that id is the config's")
 )
 
-// LockData holds off reloads and every other write to the data folder's
-// config files until the returned function is called. A command that may
-// write places.yaml takes it before its house change, in the order a
-// reload takes its locks (data, reload, then the dimmers and the stack).
-func (a *App) LockData() (unlock func()) {
-	a.lockPresets()
-	a.reloadMu.Lock()
-	return func() {
-		a.reloadMu.Unlock()
-		a.presetMu.Unlock()
-	}
-}
-
 // ErrPlacesWrite: places.yaml could not be written; nothing changed.
 var ErrPlacesWrite = errors.New("places.yaml couldn't be written")
 
-// pendingPlaces is the overlay a change leaves, written at its commit.
-type pendingPlaces struct {
-	p    config.Places
-	last func() error
-	by   journal.By
-	text string
-	ids  []string
-	// things and words are what the writer changed, for the watch.
-	things []string
-	words  string
-	// note is what the replace could not do after it was made (keep the
-	// previous file, sync the folder), or "".
-	note string
+// PlacesWrite is one write of the overlay (slice E7: names, order,
+// groups, and E5's marks): the overlay as it is to be, and its change for
+// the history and the watch.
+type PlacesWrite struct {
+	Places config.Places
+	// Last is the command's last check before the rename (its deadline);
+	// nil for none. A refusal is returned as it is.
+	Last func() error
+	// By, Text and IDs are its change for the history.
+	By   journal.By
+	Text string
+	IDs  []string
+	// Things and Words are what the writer says it changed, for the watch
+	// (WatchPlaces), which the app does not read.
+	Things []string
+	Words  string
+	// Commit, if set, is called once the overlay is published and the
+	// watch told, with the gate still held: the command registers its undo
+	// items there. It must not fail.
+	Commit func()
 }
 
-// PlacesNote is, after a change that wrote places.yaml, what could not be
-// done once it was replaced ("" for nothing): the change stands, and its
-// reply says this beside it.
-func (h *House) PlacesNote() string {
-	if h.places == nil {
-		return ""
-	}
-	return h.places.note
-}
-
-// SetPlaces makes p the overlay this change leaves (slice E7: names,
-// order, groups, and E5's marks). It is written at the commit, as its
-// last step: one replace of places.yaml (storage.Replacer). Everything
-// that can fail comes before its rename: the new file and the previous
-// generation written, the folder opened, last (the command's deadline),
-// and, last of all, the comparison with what Glowstack read. If any of
-// them refuses, the whole change is refused and nothing, the file
-// included, changes. The rename is the commit; nothing after it fails the
-// change (what could not be done then is PlacesNote). Once it is written the overlay is
-// the config's at once, with a new generation so every screen reads the
-// site again; nothing in it changes a light, so the layout is not solved
-// again. by, text and ids are its change for the history; things and
-// words are what the writer says it changed, for the watch (WatchPlaces),
-// which the app does not read. Call it with LockData held.
-func (h *House) SetPlaces(p config.Places, last func() error, by journal.By, text string, ids, things []string, words string) {
-	h.places = &pendingPlaces{p: p.Clone(), last: last, by: by, text: text, ids: ids, things: things, words: words}
-}
-
-// errLast wraps the refusal of a write's last check, to tell it apart.
-type errLast struct{ err error }
-
-func (e errLast) Error() string { return e.err.Error() }
-func (e errLast) Unwrap() error { return e.err }
-
-// writePlaces is the commit's replace of places.yaml.
-func (a *App) writePlaces(w *pendingPlaces) error {
+// SetPlaces writes places.yaml and puts the overlay in use, under the data
+// gate and no house lock (the build's decision 25). First everything that
+// can fail: the file must load (one that doesn't is never written over),
+// no group may take an id the config defines, the overlay is encoded.
+// Then one Keep: the deadline, the comparison with what Glowstack read,
+// the rename. Once it is written the overlay is the config's at once,
+// with a new generation so every screen reads the site again; nothing in
+// it changes a light, so the layout is not solved again. The new config
+// is published holding the stack's lock for the pointer swap only, as a
+// reload's is, so a change to the house reads one overlay throughout.
+//
+// note is what could not be done once the file was in place ("" for
+// nothing): the change stands, and its reply says this beside it. told,
+// run once the change is recorded as made, records it in the history and
+// tells the reload listeners.
+func (h Held) SetPlaces(w PlacesWrite) (note string, told func(), err error) {
+	a := h.a
 	if a.opts.DataDir == "" {
-		return fmt.Errorf("%w: no data folder: keeping places needs --data", ErrPlacesWrite)
+		return "", nil, fmt.Errorf("%w: no data folder: keeping places needs --data", ErrPlacesWrite)
 	}
 	cur := a.Current()
 	if cur.Config.PlacesErr != nil {
-		return fmt.Errorf("%w (%v), so it wasn't written over: fix it, then reload", ErrPlacesUnreadable, cur.Config.PlacesErr)
+		return "", nil, fmt.Errorf("%w (%v), so it wasn't written over: fix it, then reload", ErrPlacesUnreadable, cur.Config.PlacesErr)
 	}
-	for _, g := range w.p.Groups {
+	for _, g := range w.Places.Groups {
 		if _, ok := cur.Layout.Area(g.ID); ok {
-			return fmt.Errorf("%w: %s is a place in the config files", ErrPlacesShadow, g.ID)
+			return "", nil, fmt.Errorf("%w: %s is a place in the config files", ErrPlacesShadow, g.ID)
 		}
 	}
-	data, err := config.EncodePlacesFile(w.p)
+	p := w.Places.Clone()
+	data, err := config.EncodePlacesFile(p)
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrPlacesWrite, err)
-	}
-	r, ok := a.Store.(storage.Replacer)
-	if !ok {
-		return fmt.Errorf("%w: the data folder can't replace a file safely", ErrPlacesWrite)
-	}
-	last := func() error {
-		if w.last == nil {
-			return nil
-		}
-		if err := w.last(); err != nil {
-			return errLast{err}
-		}
-		return nil
-	}
-	was := cur.Config.PlacesRead
-	after, err := r.Replace(config.PlacesFileName, data, was, was != nil, last)
-	var late errLast
-	switch {
-	case errors.As(err, &late):
-		return late.err // the command's own refusal, as its guard says it
-	case errors.Is(err, storage.ErrChanged):
-		return fmt.Errorf("%w, so it wasn't written over: reload the config to read it, then try again", ErrPlacesChanged)
-	case err != nil:
-		return fmt.Errorf("%w: %v", ErrPlacesWrite, err)
-	}
-	// Replaced: the commit. Nothing from here fails the change; what the
-	// replace could not do after it is reported (WP12 review 3, M2).
-	if after != nil {
-		w.note = strings.ReplaceAll(after.Error(), "\n", "; ")
-		a.Log.Warn("places.yaml was replaced, but not all of it was kept safe", "problem", after)
+		return "", nil, fmt.Errorf("%w: %v", ErrPlacesWrite, err)
 	}
 	next := *cur.Config
-	next.Places, next.PlacesRead = w.p.Clone(), data
-	a.mu.Lock()
-	a.Config = &next
-	a.gen++
-	a.mu.Unlock()
-	a.placesChanged(PlacesChange{By: w.by, Things: w.things, Words: w.words})
-	return nil
+	next.Places, next.PlacesRead = p, data
+	publish := func() {
+		held := a.Stack.Begin()
+		defer held.Abort()
+		a.mu.Lock()
+		a.Config = &next
+		a.gen++
+		a.mu.Unlock()
+	}
+	commit := func() {
+		a.placesChanged(PlacesChange{By: w.By, Things: w.Things, Words: w.Words})
+		if w.Commit != nil {
+			w.Commit()
+		}
+	}
+	after, err := h.Keep(config.PlacesFileName, cur.Config.PlacesRead, data, w.Last, publish, commit)
+	switch {
+	case errors.Is(err, ErrKeptChanged):
+		return "", nil, fmt.Errorf("%w, so it wasn't written over: reload the config to read it, then try again", ErrPlacesChanged)
+	case err != nil:
+		return "", nil, err
+	}
+	// Replaced: the change is made. Nothing from here fails it; what the
+	// replace could not do after it is reported (WP12 review 3, M2).
+	if after != nil {
+		note = strings.ReplaceAll(after.Error(), "\n", "; ")
+		a.Log.Warn("places.yaml was replaced, but not all of it was kept safe", "problem", after)
+	}
+	return note, func() { a.placesWritten(w) }, nil
 }
 
 // PlacesChange is a change of the places the watch is told of: a
@@ -182,8 +149,7 @@ type PlacesChange struct {
 // WatchPlaces sets fn to be told of every change of what places are, how
 // they are named and grouped and in what order, with the data lock held,
 // at the one point each passes, before anyone else can change it: a
-// command's write of the overlay at its commit (inside the house's
-// change) and every reload. It is the equivalent of stack.Stack.Watch and
+// command's write of the overlay, once it is published, and every reload. It is the equivalent of stack.Stack.Watch and
 // WatchDimmers, for undo's marks. fn must be quick.
 func (a *App) WatchPlaces(fn func(PlacesChange)) {
 	a.placesWatch.Store(&fn)
@@ -200,8 +166,8 @@ func (a *App) placesChanged(c PlacesChange) {
 
 // placesWritten tells the history and the reload listeners, once the
 // change is committed.
-func (a *App) placesWritten(w *pendingPlaces) {
-	a.Journal.Record(journal.Entry{By: w.by, What: journal.Place, IDs: w.ids, Text: w.text})
+func (a *App) placesWritten(w PlacesWrite) {
+	a.Journal.Record(journal.Entry{By: w.By, What: journal.Place, IDs: w.IDs, Text: w.Text})
 	a.obsMu.RLock()
 	fns := append([]func(){}, a.onReload...)
 	a.obsMu.RUnlock()
