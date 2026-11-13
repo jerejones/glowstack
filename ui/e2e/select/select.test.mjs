@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildDigestOf, goEnvNames, jsEnvNames, shEnvNames, topLevel, unscoped } from './digest.mjs';
+import { buildDigestOf, digest, goEnvNames, jsEnvNames, shEnvNames, topLevel, unscoped } from './digest.mjs';
 import { decode, functions, lineStarts, Sources } from './frontend.mjs';
 import { executed, union } from './pages.mjs';
 import { checkShipped, line, merged, passed, plan, SWEEP } from './run.mjs';
@@ -330,5 +330,31 @@ test("the shipped build is checked to be this tree's when nothing runs, and buil
     assert.equal(builds, 4);
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// Review 1: a comment in frontend.mjs selected nothing. The selector's code is in every record.
+test("every record holds the selector's own code, and a change to it is a change", async () => {
+  const { inputsOf } = await import('./run.mjs');
+  const inputs = await inputsOf({ nodes: [], pages: [] }, [], { bins: new Map(), sources: null });
+  assert.ok(inputs.includes('select:code'), JSON.stringify(inputs));
+  const before = await digest('select:code');
+  assert.match(before, /^[0-9a-f]{20}$/);
+  const { selectDigestOf } = await import('./digest.mjs');
+  const scratch = mkdtempSync(join(tmpdir(), 'select-code-'));
+  try {
+    for (const f of ['digest.mjs', 'frontend.mjs', 'run.mjs', 'select.test.mjs']) writeFileSync(join(scratch, f), f);
+    const a = selectDigestOf(scratch);
+    writeFileSync(join(scratch, 'frontend.mjs'), 'frontend.mjs // a comment');
+    assert.notEqual(selectDigestOf(scratch), a, 'a comment in frontend.mjs');
+    writeFileSync(join(scratch, 'frontend.mjs'), 'frontend.mjs');
+    assert.equal(selectDigestOf(scratch), a);
+    writeFileSync(join(scratch, 'new.mjs'), '');
+    assert.notEqual(selectDigestOf(scratch), a, 'a new file of the selector');
+    rmSync(join(scratch, 'new.mjs'));
+    writeFileSync(join(scratch, 'select.test.mjs'), 'changed');
+    assert.equal(selectDigestOf(scratch), a, 'its tests are not how inputs are recorded');
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
   }
 });

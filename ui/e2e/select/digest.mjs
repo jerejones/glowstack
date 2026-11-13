@@ -23,6 +23,9 @@
 //                   folder (there or not), the environment it can read,
 //                   the files the config imports, config files of the
 //                   tools Vite runs, node's version
+//   select:code     the selector's own code: every file of ui/e2e/select
+//                   but its tests, so a change to how inputs are recorded
+//                   is a change to every record
 //   env:NAME        an environment variable's value
 //   tool:NAME       node, chrome, playwright: the version; webkit: whether
 //                   and which is installed
@@ -407,6 +410,16 @@ export async function buildDigestOf(env, ui = UI, root = ROOT) {
   }
 }
 
+let selectMemo;
+/** selectDigest is the selector's own code: every file in ui/e2e/select but its tests, by name. */
+export function selectDigest() {
+  selectMemo ??= selectDigestOf(join(ROOT, 'ui/e2e/select'));
+  return selectMemo;
+}
+
+/** selectDigestOf is selectDigest of the selector in dir (tests give their own). */
+export const selectDigestOf = (dir) => sha(listing(dir, (n) => !n.endsWith('.test.mjs'), false, 'select'));
+
 /** The Go programs a browser test starts. */
 export const GO_PROGRAMS = ['glowstack', 'glowctl', 'fakewled'];
 
@@ -526,6 +539,7 @@ export async function digest(input, env = process.env) {
   if (kind === 'go') return goDigest(name);
   if (kind === 'env') return envDigest(name, env);
   if (kind === 'build') return buildDigest(env);
+  if (kind === 'select') return selectDigest();
   if (kind === 'tool') return toolDigest(name, env);
   throw new Error('no kind of input ' + input);
 }

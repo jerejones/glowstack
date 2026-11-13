@@ -32,7 +32,9 @@
 //     ran, CSS modules whose classes were on the page, stylesheets, fonts
 //     and public files fetched), and the build's own configuration;
 //   - the environment variables its scripts and programs read, node's,
-//     Chrome's and Playwright's versions.
+//     Chrome's and Playwright's versions;
+//   - the selector's own code (select:code), so a change to how inputs
+//     are recorded runs everything again.
 //
 // A file is skipped when one of its recorded passes has every input's
 // digest the same now. Anything else runs: no pass recorded, an input
@@ -61,6 +63,8 @@ import { GO_PROGRAMS, RUN_ENV, digest, fileDigest, goInputs, jsEnvNames, shEnvNa
 export const JOBS = 3;
 /** Recorded passes kept per file or route: enough to go back and forth between a few branches. */
 const KEEP = 8;
+/** What every record holds, whatever its file used. */
+export const BASE = ['select:code', 'tool:node'];
 /** The sweep: recorded per route. */
 export const SWEEP = 'ui/e2e/sweep.test.mjs';
 /** Variables the run sets to choose what runs: not inputs of a result. */
@@ -237,7 +241,7 @@ const firstUrl = (page) => page.urls.find((u) => u && u !== '/') ?? null;
  * to count (all of the file's, or one route's).
  */
 export async function inputsOf(trace, pages, { bins, sources, skipEnv = new Set() }) {
-  const inputs = new Set(['tool:node']);
+  const inputs = new Set(BASE);
   const scripts = new Set();
   const go = new Set();
   for (const n of trace.nodes) {
