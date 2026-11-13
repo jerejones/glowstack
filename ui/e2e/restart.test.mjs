@@ -16,11 +16,14 @@
 // way a shell draws a page is the sweep's). After the restart the house is in color again
 // without a reload, nothing that changes the lights is sent, Undo reads
 // "Nothing to undo" with the restart's line, and the try-on says it was
-// lost.
+// lost. The reconnecting bar says nothing while connected, says in full
+// how the house looked and why while lost, and gives the server's own
+// words when it comes back serving as many screens as it can (the deleted
+// socket case's sixteen others); the page reports no error of its own.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { ROOT, VIEWPORTS, chrome, playwright, socketSwitch, startGlowstack } from './harness.mjs';
+import { ROOT, VIEWPORTS, chrome, playwright, socketSwitch, startGlowstack, watch } from './harness.mjs';
 
 // On the small site (examples/fictional): the house must draw (its plan does), and nothing else needs size.
 const SMALL = join(ROOT, 'examples/fictional');
@@ -91,6 +94,9 @@ test('a try-on kept across screens; the server stopped and started again', { ski
   const link = await socketSwitch(ctx); // what the page sends on its socket
   try {
     const page = await ctx.newPage();
+    const seen = watch(page); // the page's own errors, read at the end
+    // The reconnecting bar (ConnectionBar: the phone's column has one, a sheet another).
+    const connBar = page.locator('[role="status"][data-shell]').first();
     const sent = [];
     page.on('request', (r) => { if (r.method() !== 'GET') sent.push(new URL(r.url()).pathname); });
     // Put one look on, so Undo has a step.
@@ -181,10 +187,13 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     await page.setViewportSize(VIEWPORTS[0].viewport);
     await page.locator('[data-shell="phone"]').first().waitFor();
     await undo.waitFor();
+    assert.equal(await connBar.innerText(), '', 'the reconnecting bar says nothing while connected');
 
     // Stopped: the house grays, the bar says so, and Undo cannot be used.
     await gs.kill();
     await page.getByText('Reconnecting to Glowstack…', { exact: false }).first().waitFor({ timeout: 15_000 });
+    // In full: when the house was as shown (this page has had it), and the phone's words for why.
+    assert.match(await connBar.innerText(), /^Reconnecting to Glowstack…\s+This is how the house looked at \d{1,2}:\d\d [ap]m\.\s+Nothing can be changed from this phone until it is back\.$/, 'the bar while the server is gone');
     await page.waitForSelector('[data-house][data-link="lost"]');
     assert.equal(await undo.isDisabled(), true, 'Undo is off while the server is gone');
     // and says why: the gate's reason, linked to it
@@ -244,14 +253,43 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     // Started again: the restart's lines.
     const said = link.sent.length;
     const posted = sent.length;
+    // It comes back serving as many screens as it can (the deleted socket case): the page's tries
+    // are held off while sixteen other screens take every place, then let through. The bar says so
+    // in the server's words; one screen leaves, and this one gets in on its next try.
+    await link.down();
     gs = await startGlowstack(SMALL, { data: first.data, addr: new URL(first.url).host });
-    await live(page, 40_000);
+    const others = [];
+    try {
+      for (let i = 0; i < 16; i++) {
+        const s = await (await fetch(gs.url + '/api/ui/v1/sessions', { method: 'POST', body: JSON.stringify({ device: 'desktop', name: '' }) })).json();
+        const ws = new WebSocket(gs.url.replace('http', 'ws') + '/api/ui/v1/ws?session=' + s.session);
+        await new Promise((ok, fail) => { ws.onmessage = ok; ws.onerror = fail; });
+        others.push(ws);
+      }
+      link.up();
+      await page.evaluate(() => dispatchEvent(new Event('online'))); // try now rather than at the end of the wait
+      // The refusal arrives as the gate's reason under Undo (LightsGate), the same words.
+      await page.waitForFunction(() => {
+        const b = [...document.querySelectorAll('button')].find((x) => /^Undo/.test(x.getAttribute('aria-label') ?? x.textContent));
+        const id = b?.getAttribute('aria-describedby');
+        return !!id && /already open on 16 screens/.test(document.getElementById(id)?.textContent ?? '');
+      }, null, { timeout: 15_000 });
+      assert.match(await connBar.innerText(), /^Reconnecting to Glowstack…\s+This is how the house looked at \d{1,2}:\d\d [ap]m\.\s+Glowstack is already open on 16 screens, the most it serves at once\. Close it on another screen; this one keeps trying\.$/, 'the bar at the server\'s limit of screens');
+      assert.equal(await page.locator('[data-gate]').first().getAttribute('data-live'), 'false', 'controls stay off');
+      others.pop().close();
+      await page.evaluate(() => dispatchEvent(new Event('online'))); // and again, now that a place is free
+      await live(page, 40_000);
+    } finally {
+      for (const ws of others) ws.close();
+    }
     // In color again, drawn again, without a reload, and nothing stale.
     await page.waitForFunction((n) => {
       const s = window.glowstack.house()?.stats();
       return document.querySelector('canvas[role="img"]') === window.__lostCanvas && !!s && s.renders > n.renders && s.framesApplied > n.applied;
     }, whenLost, { timeout: 30_000 });
     await page.waitForFunction(() => !document.querySelector('[data-stale]'));
+    // The bar reads the same link as the stale mark, in the same render: gone with it.
+    assert.equal(await connBar.innerText(), '', 'the reconnecting bar is gone once the link is back');
     assert.equal(await page.evaluate(() => window.__sameDocument), true, 'no reload');
     const nothing = page.getByRole('button', { name: /^Nothing to undo/ });
     await nothing.waitFor({ timeout: 10_000 });
@@ -265,6 +303,13 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     // On the way back the page asked for its session, said what it watches and pinged; nothing that changes the lights.
     assert.deepEqual(sent.slice(posted).filter((u) => !u.endsWith('/api/ui/v1/sessions')), [], 'nothing posted');
     assert.deepEqual([...new Set(link.sent.slice(said).map((m) => m.type))].filter((t) => !['watch', 'ack', 'ping'].includes(t)), [], 'nothing on the socket either');
+    // The page's own errors (the deleted socket case's): none but its socket's, the requests the
+    // stopped server refused (thumbnails, the session, the icon), each an ordinary network failure,
+    // and the plan drawing's own blob: HouseStage's svgImage revokes it once the image is decoded,
+    // and Chrome reports that request aborted when the revoke comes before its own bookkeeping.
+    const refused = (e) => / net::ERR_CONNECTION_REFUSED$/.test(e) || e === 'console: Failed to load resource: net::ERR_CONNECTION_REFUSED';
+    const revoked = (e) => /^failed: blob:\S+ net::ERR_ABORTED$/.test(e);
+    assert.deepEqual(seen.errors.filter((e) => !refused(e) && !revoked(e) && !/websocket|ws\?session/i.test(e)), [], 'no error of the page\'s own');
   } finally {
     await ctx.close();
     await gs.stop();
