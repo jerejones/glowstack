@@ -771,10 +771,11 @@ type Power struct {
 	// known.
 	Controllers []ControllerPower `json:"controllers"`
 	// Measured names the measurement the claims about light rest on: the
-	// newest sample's house version and how many samples of that version
-	// the window holds. It changes whenever a sample adds to what is
-	// known, and stays once the window holds only that version, so the
-	// topic is not sent again while nothing changes. Left out before any
+	// newest sample's house version and the evidence of the samples drawn
+	// at it (claim.Window.Evidence, a digest of their distinct contents).
+	// It changes whenever the measured evidence changes, at most once a
+	// sample, and not while the house shows the same thing, so the topic
+	// is not sent again for nothing (WP4 review 3, R1). Left out before any
 	// sample.
 	Measured string `json:"measured,omitempty"`
 }

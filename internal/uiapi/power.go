@@ -5,7 +5,6 @@
 package uiapi
 
 import (
-	"fmt"
 	"github.com/jerejones/glowstack/internal/uiapi/claim"
 	"math"
 	"slices"
@@ -178,7 +177,7 @@ func (u *ui) powerTopic() Power {
 	// changes whenever a sample adds to what is known, and only then.
 	win := u.measured.Window(v.Gen)
 	if m := win.Newest(); m != nil {
-		out.Measured = fmt.Sprintf("%s/%d", m.Version(), len(win.At(m.Version())))
+		out.Measured = m.Version().String() + "/" + win.Evidence(m.Version())
 	}
 	figs := u.power.figures(v, u.gens.get(u.app).site)
 	if figs == nil {

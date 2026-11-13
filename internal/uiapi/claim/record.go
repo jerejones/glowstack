@@ -6,7 +6,12 @@ package claim
 
 import (
 	"bytes"
+	"encoding/binary"
+	"hash/fnv"
+	"maps"
+	"math"
 	"slices"
+	"strconv"
 	"sync"
 
 	"github.com/jerejones/glowstack/internal/app"
@@ -206,6 +211,8 @@ type Sample struct {
 	// is the lights where removing it changes what is sent, lit or not (a
 	// look that darkens a light changes it).
 	lit, changed map[int16][]uint64
+	// digest is content(): what it measured, for Window.Evidence.
+	digest uint64
 }
 
 // measure reads a snapshot light by light. It is the off-loop half of a
@@ -300,7 +307,89 @@ func (s *Snap) measure() *Sample {
 		}
 		m.hider[p] = r.hider
 	}
+	m.digest = m.content()
 	return m
+}
+
+// content is a digest of what the sample measured: everything a claim
+// reads of it (the looks by id and revision, each light's entries and
+// colors, what was lit before and after the dimmers, what the power limit
+// made black, and each look's lit and changed lights), and nothing of
+// which frame it was. Two samples of a house that shows the same thing
+// have the same content.
+func (m *Sample) content() uint64 {
+	h := fnv.New64a()
+	var b [8]byte
+	u64 := func(v uint64) { binary.LittleEndian.PutUint64(b[:], v); h.Write(b[:]) }
+	bools := func(xs []bool) {
+		u64(uint64(len(xs)))
+		for _, x := range xs {
+			if x {
+				h.Write([]byte{1})
+			} else {
+				h.Write([]byte{0})
+			}
+		}
+	}
+	u64(uint64(len(m.stack)))
+	for _, r := range m.stack {
+		h.Write([]byte(r.id))
+		u64(r.rev)
+		bools([]bool{r.removing})
+	}
+	for _, x := range m.start {
+		u64(uint64(uint32(x)))
+	}
+	for k := range m.look {
+		u64(uint64(uint16(m.look[k]))<<32 | uint64(m.flag[k]))
+		c := m.cols[k]
+		u64(uint64(math.Float32bits(c.R))<<32 | uint64(math.Float32bits(c.G)))
+		u64(uint64(math.Float32bits(c.B))<<32 | uint64(math.Float32bits(c.W)))
+		u64(uint64(math.Float32bits(c.A)))
+	}
+	for _, x := range m.hider {
+		u64(uint64(uint16(x)))
+	}
+	bools(m.powerDark)
+	bools(m.litPre)
+	bools(m.litPost)
+	for _, sets := range []map[int16][]uint64{m.lit, m.changed} {
+		keys := slices.Sorted(maps.Keys(sets))
+		u64(uint64(len(keys)))
+		for _, k := range keys {
+			u64(uint64(uint16(k)))
+			for _, w := range sets[k] {
+				u64(w)
+			}
+		}
+	}
+	return h.Sum64()
+}
+
+// Evidence names what the samples of the house at version ver measured
+// (decision 20; WP4 review 3, R1): the distinct contents of those samples.
+// It changes whenever a sample adds something the window did not hold, or
+// the last sample of something leaves the window, and never otherwise: a
+// house that shows the same thing keeps it, however many samples are taken.
+// "" when no sample was drawn at ver.
+func (w Window) Evidence(ver app.HouseVersion) string {
+	use := w.At(ver)
+	if len(use) == 0 {
+		return ""
+	}
+	ds := make([]uint64, 0, len(use))
+	for _, m := range use {
+		ds = append(ds, m.digest)
+	}
+	slices.Sort(ds)
+	ds = slices.Compact(ds)
+	h := fnv.New64a()
+	var b [8]byte
+	for _, d := range ds {
+		binary.LittleEndian.PutUint64(b[:], d)
+		h.Write(b[:])
+	}
+	return strconv.FormatUint(h.Sum64(), 36)
 }
 
 // lightRead is one light read at a gain: whether what it would be sent is
