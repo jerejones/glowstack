@@ -144,10 +144,10 @@ func (a *App) showDefs(cfg *config.Config) (map[string]*render.Def, []string, co
 // registerShows makes the registry's shows those of defs (in order):
 // a show whose version changed is replaced in place, keeping its WLED
 // id; a new one is registered with the next free id; one that is gone is
-// removed. It returns the ids whose version changed. The shows' lock is
-// held.
-func (a *App) registerShows(defs map[string]*render.Def, order []string) []string {
-	var changed []string
+// removed. It returns the ids whose version changed, and what it could
+// not do, for its caller to log once no lock but the gate is held. The
+// shows' lock is held.
+func (a *App) registerShows(defs map[string]*render.Def, order []string) (changed []string, problems []func()) {
 	for _, d := range a.Effects.All() {
 		if d.Version == "" {
 			continue
@@ -162,7 +162,7 @@ func (a *App) registerShows(defs map[string]*render.Def, order []string) []strin
 		old, ok := a.Effects.Get(id)
 		switch {
 		case ok && old.Version == "":
-			a.Log.Warn("a show has the id of another pattern, so it isn't used", "show", id)
+			problems = append(problems, func() { a.Log.Warn("a show has the id of another pattern, so it isn't used", "show", id) })
 		case ok && old.Version == d.Version:
 		case ok:
 			d.WLED = nil
@@ -170,21 +170,21 @@ func (a *App) registerShows(defs map[string]*render.Def, order []string) []strin
 				effects.BindWLEDAt(d, old.WLED.FX) // it keeps its WLED id
 			}
 			if err := a.Effects.Replace(d); err != nil {
-				a.Log.Warn("a show couldn't be put in place", "show", id, "err", err)
+				problems = append(problems, func() { a.Log.Warn("a show couldn't be put in place", "show", id, "err", err) })
 				continue
 			}
 			changed = append(changed, id)
 		default:
 			effects.BindWLED(a.Effects, d)
 			if err := a.Effects.Register(d); err != nil {
-				a.Log.Warn("a show couldn't be registered", "show", id, "err", err)
+				problems = append(problems, func() { a.Log.Warn("a show couldn't be registered", "show", id, "err", err) })
 				continue
 			}
 			changed = append(changed, id)
 		}
 	}
 	slices.Sort(changed)
-	return changed
+	return changed, problems
 }
 
 // syncShows registers the shows in effect as cfg has them, at a reload:
@@ -192,13 +192,17 @@ func (a *App) registerShows(defs map[string]*render.Def, order []string) []strin
 // of every show whose version changed. reloadMu is held.
 func (a *App) syncShows(by journal.By, cfg *config.Config) {
 	a.showMu.Lock()
-	defer a.showMu.Unlock()
 	defs, order, errs := a.showDefs(cfg)
+	changed, problems := a.registerShows(defs, order)
+	a.showsChanged(ShowsChange{By: by, IDs: changed, Reload: true})
+	a.showMu.Unlock()
+	// Said with no lock held but the gate.
 	for _, e := range errs {
 		a.Log.Warn("a show can't be played, so it is left out", "err", e)
 	}
-	changed := a.registerShows(defs, order)
-	a.showsChanged(ShowsChange{By: by, IDs: changed, Reload: true})
+	for _, fn := range problems {
+		fn()
+	}
 }
 
 // SavedShowEntry is one show's entry in shows.saved.yaml: its version
@@ -420,10 +424,13 @@ func (h Held) SetSavedShow(by journal.By, c ShowChange) (told func(), err error)
 	read := cur.Config.SavedShowsRead
 	a.saveStep("staged")
 	// Replaced, then, with nothing left that can fail: the registry and
-	// the published config changed, the watch told, Commit called.
+	// the published config changed, the watch told, Commit called. What
+	// the registry couldn't do is logged once the gate is let go.
+	var problems []func()
 	publish := func() {
 		a.saveStep("renamed")
-		changed := a.registerShows(defs, order)
+		var changed []string
+		changed, problems = a.registerShows(defs, order)
 		a.mu.Lock()
 		a.Config = next.WithSavedShows(file, data)
 		a.mu.Unlock()
@@ -449,9 +456,14 @@ func (h Held) SetSavedShow(by journal.By, c ShowChange) (told func(), err error)
 	case err != nil:
 		return nil, err
 	}
-	if after != nil {
-		a.Log.Warn(config.SavedShowsFileName+" was replaced, but not all of it was kept safe", "problem", strings.ReplaceAll(after.Error(), "\n", "; "))
-	}
+	h.Later(func() {
+		for _, fn := range problems {
+			fn()
+		}
+		if after != nil {
+			a.Log.Warn(config.SavedShowsFileName+" was replaced, but not all of it was kept safe", "problem", strings.ReplaceAll(after.Error(), "\n", "; "))
+		}
+	})
 	a.saveStep("published")
 	return func() {
 		a.Journal.Record(journal.Entry{By: by, What: c.What, IDs: []string{c.ID}, Text: c.Text})

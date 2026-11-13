@@ -94,7 +94,7 @@ func (a *App) SavePreset(by journal.By, p config.Preset, options ...PresetOption
 	}
 	res, err = h.writeSaved(by, p.ID, f, old, preserve...)
 	if err == nil {
-		a.recordLibrary(by, journal.SaveLook, p.ID, p.Name)
+		h.Later(func() { a.recordLibrary(by, journal.SaveLook, p.ID, p.Name) })
 	}
 	return i < 0, res, err
 }
@@ -145,7 +145,7 @@ func (h Held) recordDelete(by journal.By, id string, f *config.PresetsFile, old 
 	}
 	res, err := h.writeSaved(by, id, f, old, preserve...)
 	if err == nil {
-		a.recordLibrary(by, journal.DeleteLook, id, name)
+		h.Later(func() { a.recordLibrary(by, journal.DeleteLook, id, name) })
 	}
 	return res, err
 }
@@ -187,7 +187,8 @@ func (h Held) writeSaved(by journal.By, id string, f *config.PresetsFile, old []
 		return h.writeConfig(by, config.SavedPresetsFileName, data, old, preserve...)
 	}
 	// Compared with what was just read, up to the rename (decision 16).
-	if _, err := r.Replace(config.SavedPresetsFileName, data, old, old != nil, nil); err != nil {
+	after, err := r.Replace(config.SavedPresetsFileName, data, old, old != nil, nil)
+	if err != nil {
 		if errors.Is(err, storage.ErrChanged) {
 			return nil, fmt.Errorf("%s changed on disk while it was being saved, so it wasn't written over; try again", config.SavedPresetsFileName)
 		}
@@ -196,6 +197,13 @@ func (h Held) writeSaved(by journal.By, id string, f *config.PresetsFile, old []
 	a.libraryChanged(SavedLooksChange{By: by, IDs: []string{id}})
 	res, err := h.reload(by, preserve)
 	if err == nil {
+		if after != nil {
+			// Saved; what could not be done once it was in place is said
+			// with the reload's warnings, and logged.
+			problem := strings.ReplaceAll(after.Error(), "\n", "; ")
+			res.Warnings = append(res.Warnings, config.SavedPresetsFileName+" was saved, but "+problem+", so it may not survive a power cut")
+			h.Later(func() { a.Log.Warn(config.SavedPresetsFileName+" was replaced, but not all of it was kept safe", "problem", problem) })
+		}
 		return res, nil
 	}
 	back := old
@@ -203,7 +211,7 @@ func (h Held) writeSaved(by journal.By, id string, f *config.PresetsFile, old []
 		back = []byte("schema: 1\n")
 	}
 	if _, werr := r.Replace(config.SavedPresetsFileName, back, data, true, nil); werr != nil {
-		a.Log.Error("restoring "+config.SavedPresetsFileName, "err", werr)
+		h.Later(func() { a.Log.Error("restoring "+config.SavedPresetsFileName, "err", werr) })
 		return nil, fmt.Errorf("reload failed: %v; restoring %s: %w", err, config.SavedPresetsFileName, werr)
 	}
 	return nil, err
@@ -234,7 +242,7 @@ func (a *App) PinPreset(by journal.By, id string, pinned bool) (*ReloadResult, e
 		if !pinned {
 			what = journal.UnpinLook
 		}
-		a.recordLibrary(by, what, id, name)
+		h.Later(func() { a.recordLibrary(by, what, id, name) })
 	}
 	return res, err
 }

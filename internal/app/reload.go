@@ -110,7 +110,7 @@ func (h Held) reload(by journal.By, preserve []string) (*ReloadResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	return p.publish(by, preserve), nil
+	return p.publish(h, by, preserve), nil
 }
 
 // preparedReload is a reload whose new config, layout, mappings and
@@ -151,7 +151,7 @@ func (a *App) prepareReload(over map[string][]byte) (*preparedReload, error) {
 }
 
 // publish puts a prepared reload in use. It reads no file and cannot fail.
-func (p *preparedReload) publish(by journal.By, preserve []string) *ReloadResult {
+func (p *preparedReload) publish(h Held, by journal.By, preserve []string) *ReloadResult {
 	a := p.a
 	// Freeze only looks affected by a library edit, using the old engine.
 	// All config validation above has succeeded; a failed reload leaves stacks alone.
@@ -168,7 +168,7 @@ func (p *preparedReload) publish(by journal.By, preserve []string) *ReloadResult
 	// plays its own copy, so this changes nothing that is on.
 	a.syncShows(by, p.cfg)
 	res := p.swap(by)
-	p.settle(by, old, res, p.follow(old.Config))
+	p.settle(h, by, old, res, p.follow(old.Config))
 	return res
 }
 
@@ -271,7 +271,7 @@ func (p *preparedReload) swap(by journal.By) *ReloadResult {
 // settle does what follows a swap from old: the looks' anchors, the
 // looks the new config can't show, fades, the frame rate, and the
 // listeners.
-func (p *preparedReload) settle(by journal.By, old View, res *ReloadResult, f followed) {
+func (p *preparedReload) settle(h Held, by journal.By, old View, res *ReloadResult, f followed) {
 	a := p.a
 	cfg, lay, ms, eng, pw := p.cfg, p.lay, p.ms, p.eng, p.pw
 	// A look that shows a saved look this reload changed takes the new
@@ -315,21 +315,24 @@ func (p *preparedReload) settle(by journal.By, old View, res *ReloadResult, f fo
 		res.Warnings = append(res.Warnings, e.Error())
 	}
 	res.Warnings = append(res.Warnings, pw...)
-	for _, d := range res.Dropped {
-		a.Log.Warn("reload dropped a layer", "detail", d)
-	}
-	a.Log.Info("config reloaded", "pixels", len(lay.Pixels), "dropped", len(res.Dropped), "warnings", len(res.Warnings))
-
 	a.obsMu.RLock()
 	held := append([]func(Held){}, a.onReloadHeld...)
 	fns := append([]func(){}, a.onReload...)
 	a.obsMu.RUnlock()
 	for _, fn := range held {
-		fn(Held{a})
+		fn(h)
 	}
-	for _, fn := range fns {
-		fn()
-	}
+	// Told once the gate is let go: the log and the listeners.
+	dropped, pixels, warnings := slices.Clone(res.Dropped), len(lay.Pixels), len(res.Warnings)
+	h.Later(func() {
+		for _, d := range dropped {
+			a.Log.Warn("reload dropped a layer", "detail", d)
+		}
+		a.Log.Info("config reloaded", "pixels", pixels, "dropped", len(dropped), "warnings", warnings)
+		for _, fn := range fns {
+			fn()
+		}
+	})
 }
 
 // rebuildOutputs tells a custom stage and the sink about a new layout. It

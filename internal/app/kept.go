@@ -37,13 +37,23 @@ import (
 // the file (decision 16: the deadline, the comparison with what was last
 // read, the rename), publishes the new value in memory and registers the
 // marks and the undo item; let go of the gate; then tell the history and
-// the screens. A reload is the same without the decision and the undo
-// item, so it comes wholly before or wholly after a write and its marks.
+// the screens (Held.Later, or the command's own telling). A reload is the
+// same without the decision and the undo item, so it comes wholly before
+// or wholly after a write and its marks.
+//
+// Under the house's locks and under any publication lock there is no file
+// work, no log call and no telling (the history, the hub, a listener):
+// only memory work. The gate itself may wait on a disk or a log; nothing
+// on the way to the lights takes it.
 
 // Held is proof that the data gate is held. Only LockData makes one; a
 // function that reads or writes a kept file takes one, so a caller
 // without the gate cannot call it.
-type Held struct{ a *App }
+type Held struct {
+	a *App
+	// later is what is to be told once the gate is let go (Later).
+	later *[]func()
+}
 
 // LockData takes the data gate: it holds off every reload and every other
 // write of a kept file until the returned function is called. Never call
@@ -51,10 +61,29 @@ type Held struct{ a *App }
 func (a *App) LockData() (Held, func()) {
 	a.lockPresets()
 	a.reloadMu.Lock()
-	return Held{a}, func() {
+	h := Held{a: a, later: new([]func())}
+	return h, func() {
+		later := *h.later
+		*h.later = nil
 		a.reloadMu.Unlock()
 		a.presetMu.Unlock()
+		for _, fn := range later {
+			fn()
+		}
 	}
+}
+
+// Later has fn run once the gate is let go, on the goroutine that held
+// it, after everything Later was given before it: what a writer or a
+// reload tells (the history, the listeners, its log lines), so nothing is
+// told with the gate held. A Held not made by LockData (a test's) runs fn
+// at once.
+func (h Held) Later(fn func()) {
+	if h.later == nil {
+		fn()
+		return
+	}
+	*h.later = append(*h.later, fn)
 }
 
 // Read reads a kept file in the data folder.
@@ -73,9 +102,10 @@ var ErrKeptChanged = storage.ErrChanged
 // last is returned as last gave it; a file changed on disk since it was
 // read is ErrKeptChanged; either way nothing is written. Then, with
 // nothing left that can fail, publish (the new value in memory: a pointer
-// swap under a publication lock, no I/O) and commit (the marks of other
-// screens' items and this command's own undo item, which must not fail;
-// nil for none), both with the gate still held. after is what could not
+// swap under a publication lock) and commit (the marks of other screens'
+// items and this command's own undo item, which must not fail; nil for
+// none), both with the gate still held and both memory work only: no
+// file, no log, no telling, which go after Keep or to Later. after is what could not
 // be done once the file was in place (keeping the previous generation,
 // syncing the folder), for the caller to say beside the change.
 func (h Held) Keep(name string, read, data []byte, last func() error, publish, commit func()) (after, err error) {

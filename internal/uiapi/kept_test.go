@@ -587,3 +587,66 @@ func TestLibraryJSONIsAKeptFile(t *testing.T) {
 		}
 	})
 }
+
+// Nothing is told with the data gate held (K1 review 1, S3): a reload's
+// listeners, and the history's record of a reload, of an old API's save
+// and of a command that writes a kept file, each run once the gate is let
+// go. The rig is quiet, so the gate is held only by the writer.
+func TestNothingIsToldWithTheGateHeld(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{quiet: true})
+	sc := r.screen("")
+	var mu sync.Mutex
+	var told []string
+	note := func(what string) {
+		mu.Lock()
+		defer mu.Unlock()
+		told = append(told, what)
+		if r.a.DataHeld() {
+			t.Errorf("%s was told with the data gate held", what)
+		}
+	}
+	r.a.OnReload(func() { note("a reload's listener") })
+	r.a.Journal.OnRecord(func(e journal.Entry) { note("the history's " + string(e.What)) })
+	if _, err := r.a.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := r.a.SavePreset(journal.API, config.Preset{ID: "old-api", Effect: "solid", Params: map[string]any{"color": "#00ff00"}}); err != nil {
+		t.Fatal(err)
+	}
+	sc.do("looks.rename", "", map[string]any{"look": "glitter", "name": "Sparkles"}).must(t)
+	sc.do("place.rename", "", map[string]any{"place": "yard", "name": "Garden"}).must(t)
+	mu.Lock()
+	defer mu.Unlock()
+	for _, want := range []string{"a reload's listener", "the history's " + string(journal.SaveLook), "the history's " + string(journal.Place)} {
+		if !slices.Contains(told, want) {
+			t.Errorf("never told: %s (told %v)", want, told)
+		}
+	}
+}
+
+// A problem once a kept file is in place (the folder not synced) is said,
+// not dropped, and the change stands (K1 review 1, S4): in the reply of a
+// describe, and in an old API save's warnings.
+//
+// Not parallel: it sets the storage package's hooks.
+func TestADurabilityProblemIsSaid(t *testing.T) {
+	r := newRig(t, rigOptions{quiet: true})
+	sc := r.screen("")
+	fail := func(string) error { return errors.New("sync directory: injected") }
+	storage.Renamed.Store(&fail)
+	t.Cleanup(func() { storage.Renamed.Store(nil) })
+	if rep := sc.do("looks.describe", "", map[string]any{"look": "glitter", "line": "Sparkles"}).must(t); !strings.Contains(rep.Text, "power cut") {
+		t.Errorf("describe: %q", rep.Text)
+	}
+	res, err := func() (*app.ReloadResult, error) {
+		_, res, err := r.a.SavePreset(journal.API, config.Preset{ID: "old-api", Effect: "solid", Params: map[string]any{"color": "#00ff00"}})
+		return res, err
+	}()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(res.Warnings, func(w string) bool { return strings.Contains(w, "power cut") }) {
+		t.Errorf("the old API's save: %v", res.Warnings)
+	}
+}
