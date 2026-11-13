@@ -177,9 +177,10 @@ type run struct {
 	// for the watch (touches).
 	placesThings []string
 	placesSaid   []string
-	// placesNote is what could not be done once places.yaml or
-	// mappings.saved.yaml was replaced.
-	placesNote string
+	// savedNote is what could not be done once a kept file the command
+	// wrote was replaced (keeping the previous file, syncing the folder):
+	// the change stands, and the reply says so.
+	savedNote string
 	// kept are the changes beyond the house (a try-on) that a command
 	// outside the house transaction makes with its write, at its marking
 	// point, or not at all (stage).
@@ -614,9 +615,9 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		}
 		x.s.steps = steps
 	}
-	if x.placesNote != "" {
+	if x.savedNote != "" {
 		// Committed all the same: the reply says what is not yet safe.
-		out.Text += ". It was saved, but " + x.placesNote + ", so it may not survive a power cut"
+		out.Text += ". It was saved, but " + x.savedNote + ", so it may not survive a power cut"
 	}
 	out.V = v0
 	kept, _ := json.Marshal(out)
@@ -815,7 +816,7 @@ func (u *ui) keepPlaces(x *run) *ErrorDetail {
 	if err != nil {
 		return notSaved(err)
 	}
-	x.placesNote, x.told = note, told
+	x.savedNote, x.told = note, told
 	return nil
 }
 

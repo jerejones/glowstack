@@ -415,3 +415,43 @@ func TestNoKeptFileIsTouchedUnderAHouseOrPublicationLock(t *testing.T) {
 		}
 	}
 }
+
+// A descriptions file that a reload read and that does not load (not
+// JSON, or another schema) is kept as it is: describing a look is refused,
+// saying to fix it and reload, and writes nothing; once it is fixed and
+// reloaded, a describe works and keeps what the owner wrote (K1 review 1,
+// M2). A missing file is an empty one (TestLooksDescribe).
+func TestADescriptionsFileThatDoesNotLoadIsNeverWrittenOver(t *testing.T) {
+	t.Parallel()
+	for name, text := range map[string]string{
+		"not JSON":       "{\"schema\": 1, \"looks\": {\"glitter\": {\"line\": \"Owner typing",
+		"another schema": "{\"schema\": 2, \"looks\": {\"glitter\": {\"line\": \"Owner's\"}}}\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, rigOptions{quiet: true})
+			sc := r.screen("")
+			path := filepath.Join(r.data, descriptionsFile)
+			writeFile(t, path, text)
+			if _, err := r.a.Reload(); err != nil {
+				t.Fatal(err)
+			}
+			a := sc.do("looks.describe", "", map[string]any{"look": "warm-white", "line": "Soft"})
+			a.refused(t, "descriptions_unreadable")
+			if !strings.Contains(a.err.Fix, "reload") {
+				t.Errorf("the refusal doesn't say what to do: %+v", a.err)
+			}
+			if got := readFile(t, path); got != text {
+				t.Fatalf("written over:\n%s", got)
+			}
+			fixed := "{\"schema\": 1, \"looks\": {\"glitter\": {\"line\": \"Owner's\"}}}\n"
+			writeFile(t, path, fixed)
+			if _, err := r.a.Reload(); err != nil {
+				t.Fatal(err)
+			}
+			sc.do("looks.describe", "", map[string]any{"look": "warm-white", "line": "Soft"}).must(t)
+			if got := readFile(t, path); !strings.Contains(got, "Owner's") || !strings.Contains(got, "Soft") {
+				t.Fatalf("after the fix: %s", got)
+			}
+		})
+	}
+}
