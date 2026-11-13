@@ -13,8 +13,10 @@
 //              It refuses to start while anything would narrow it
 //              (NARROWING, NODE_OPTIONS whatever it holds, FILE…),
 //              naming it; and it fails unless every test of every file
-//              ran, but for the skips ALLOWED_SKIPS lists, and the sweep
-//              measured every route the server lists (account)
+//              ran, but for the skips ALLOWED_SKIPS lists (of a test or
+//              a suite), and the sweep measured every route the server
+//              lists (account). "Ran" is what node reported: it is not
+//              proof that a test reached its assertions
 //   --plan     say what would run and why, and run nothing
 //   --jobs N   test files run at once, longest first (by each one's last
 //              pass); default JOBS, or GLOWSTACK_E2E_JOBS
@@ -536,12 +538,16 @@ export const ALLOWED_SKIPS = new Map([
  * exited 0, reported at least one test that ran (not a suite, not the
  * entry node writes for a file in which no test ran, not a skip or a
  * todo), or skipped for a reason ALLOWED_SKIPS lists (mount.test.mjs's
- * one test, with no WebKit), and none that failed. A line is the file's
+ * one test, with no WebKit), and none that failed. A skip or a todo is
+ * read before the event's kind, since node reports a skipped suite as one
+ * event and none for the tests in it. "Ran" is what node reported: not
+ * proof that a test's body reached its assertions. A line is the file's
  * whose lane wrote it (lanes adds queued), not node's file, which is
  * where test() was called (a helper's file, for a test a helper defines). Every other file queued is a problem: never
  * started, reported nothing, no test of it ran, or exited non-zero with no
- * failure reported. With full (a forced full run), a skip not on
- * ALLOWED_SKIPS and a todo are problems too. The sweep reports the routes
+ * failure reported. With full (a forced full run), a skip of a test or
+ * a suite whose reason is not on ALLOWED_SKIPS, and any todo, are problems
+ * too. The sweep reports the routes
  * the server listed, those it chose and those it measured (sweep.test.mjs);
  * it must have measured every route it chose, the traced pages (traced: the
  * routes its pages were on, when given) must cover them, with full they
@@ -558,16 +564,17 @@ export function account(lines, files, { launched = null, full = false, chosen = 
     r.events++;
     if (e.type === 'test:diagnostic') { r.notes.push(e.message); continue; }
     if (e.type !== 'test:pass' && e.type !== 'test:fail') continue;
+    // Skips and todos first, of a suite as of a test: a skipped suite's tests are never reported.
     if (e.todo) { r.todo++; continue; }
     if (e.type === 'test:fail') { r.failed++; continue; }
-    if (e.kind !== 'test') continue; // a suite: what ran is its tests
-    if (e.nesting === 0 && typeof e.name === 'string' && resolve(ROOT, e.name) === e.file) continue; // the file's own entry: no test ran
     if (e.skip) {
-      const why = e.skip === true ? 'skipped' : String(e.skip);
-      r.skips.push(`${e.name}: ${why}`);
-      if (ALLOWED_SKIPS.has(why)) r.allowed++;
+      const skip = { kind: e.kind, name: String(e.name), why: e.skip === true ? 'skipped' : String(e.skip) };
+      r.skips.push(skip);
+      if (ALLOWED_SKIPS.has(skip.why)) r.allowed++;
       continue;
     }
+    if (e.kind !== 'test') continue; // a suite that ran: what ran is its tests
+    if (e.nesting === 0 && typeof e.name === 'string' && resolve(ROOT, e.name) === e.file) continue; // the file's own entry: no test ran
     r.ran++;
   }
   const passed = [];
@@ -577,10 +584,10 @@ export function account(lines, files, { launched = null, full = false, chosen = 
     const run = launched?.get(f);
     if (launched && !run) mine.push('was never started');
     else if (!r.events) mine.push('reported nothing');
-    else if (!r.ran && !r.allowed && !r.failed) mine.push(`no test of it ran${r.skips.length ? ` (skipped: ${r.skips.join('; ')})` : ''}`);
+    else if (!r.ran && !r.allowed && !r.failed) mine.push(`no test of it ran${r.skips.length ? ` (skipped: ${r.skips.map(said).join('; ')})` : ''}`);
     if (run && (run.signal || run.code !== 0) && !r.failed) mine.push(`exited ${run.signal ?? run.code} with no failure reported`);
     if (full) {
-      for (const s of r.skips) if (!ALLOWED_SKIPS.has(s.slice(s.indexOf(': ') + 2))) mine.push(`skipped ${s}, which a full run does not allow (ALLOWED_SKIPS)`);
+      for (const s of r.skips) if (!ALLOWED_SKIPS.has(s.why)) mine.push(`skipped ${said(s)}, which a full run does not allow (ALLOWED_SKIPS)`);
       if (r.todo) mine.push(`has ${r.todo} todo test(s), which a full run does not allow`);
     }
     if (f === SWEEP && r.ran) mine.push(...sweepProblems(r.notes, { full, chosen, traced }));
@@ -589,6 +596,9 @@ export function account(lines, files, { launched = null, full = false, chosen = 
   }
   return { passed, problems };
 }
+
+/** said formats a skip ({ kind, name, why }) for printing only; account decides on its fields. */
+const said = (s) => `${s.kind === 'suite' ? 'the suite ' : ''}${s.name}: ${s.why}`;
 
 /** sweepProblems checks the sweep's own report of its routes (see account). */
 function sweepProblems(notes, { full, chosen, traced }) {

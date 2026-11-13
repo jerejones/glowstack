@@ -1011,7 +1011,8 @@ test('a file passes only if its tests ran: the real lanes and reporter, on scrat
     const ran = write('ran.test.mjs', "test('runs', () => {});");
     const filtered = write('filtered.test.mjs', "test('would fail', () => { throw new Error('ran'); });");
     const skipped = write('skipped.test.mjs', "describe('a suite', () => { test('s', { skip: 'not here' }, () => {}); });");
-    const webkit = write('webkit.test.mjs', "test('runs', () => {});\ntest('in WebKit', (t) => { t.skip('Playwright has no WebKit installed'); });");
+    // Review 5, finding 5: a colon in the test's name broke the allowed reason, read back from the printed form.
+    const webkit = write('webkit.test.mjs', "test('runs', () => {});\ntest('WebKit: smoke', (t) => { t.skip('Playwright has no WebKit installed'); });");
     const empty = write('empty.test.mjs', '');
     const todo = write('todo.test.mjs', "test('runs', () => {});\ntest('later', { todo: true }, () => {});");
     const fails = write('fails.test.mjs', "test('fails', () => { throw new Error('no'); });");
@@ -1020,7 +1021,9 @@ test('a file passes only if its tests ran: the real lanes and reporter, on scrat
     writeFileSync(join(dir, 'helper.mjs'), "import { test } from 'node:test';\nexport const define = (name) => test(name, () => {});\n");
     const helped = write('helped.test.mjs', "import { define } from './helper.mjs';\ndefine('defined by a helper');");
     const onlyWebkit = write('onlywebkit.test.mjs', "test('in WebKit', (t) => { t.skip('Playwright has no WebKit installed'); });");
-    const files = [ran, filtered, skipped, webkit, empty, todo, fails, partly, helped, onlyWebkit];
+    // Review 5, finding 1: a skipped suite beside a test that ran; node reports the suite's skip and none of its tests.
+    const suiteSkip = write('suiteskip.test.mjs', "test('real', () => {});\ndescribe('required suite', { skip: 'not today' }, () => {\n  test('must run', () => { throw new Error('body executed'); });\n});");
+    const files = [ran, filtered, skipped, webkit, empty, todo, fails, partly, helped, onlyWebkit, suiteSkip];
     const results = join(dir, 'results.jsonl');
     const base = { PATH: process.env.PATH, HOME: process.env.HOME };
     // The filter reaches the test process the way an inherited NODE_OPTIONS would; account holds whatever the refusal misses.
@@ -1030,17 +1033,19 @@ test('a file passes only if its tests ran: the real lanes and reporter, on scrat
     assert.equal(launched.size, files.length);
     const lines = readFileSync(results, 'utf8');
     const open = account(lines, files, { launched });
-    assert.deepEqual(open.passed.sort(), [ran, webkit, todo, partly, helped, onlyWebkit].sort(), 'a helper-defined test is its lane\'s file\'s; an allowed skip stands for a test');
+    assert.deepEqual(open.passed.sort(), [ran, webkit, todo, partly, helped, onlyWebkit, suiteSkip].sort(), 'a helper-defined test is its lane\'s file\'s; an allowed skip stands for a test');
     const said = (a, f) => a.problems.filter((p) => p.startsWith(f.replace(/\.test\.mjs$/, '') + ':'));
     assert.match(said(open, filtered).join(), /no test of it ran/, 'every test filtered out');
     assert.match(said(open, skipped).join(), /no test of it ran \(skipped: s: not here\)/);
     assert.match(said(open, empty).join(), /no test of it ran/);
     assert.deepEqual(said(open, fails), [], 'a failure is a failure, not a problem of accounting');
-    assert.equal(passed(lines, files).length, 6, 'passed is the same reading');
+    assert.equal(passed(lines, files).length, 7, 'passed is the same reading');
     const full = account(lines, files, { launched, full: true });
     assert.deepEqual(full.passed.sort(), [ran, webkit, helped, onlyWebkit].sort(), 'a full run allows the WebKit skip, not a todo');
     assert.match(said(full, todo).join(), /todo/);
     assert.match(said(full, partly).join(), /skipped not here: no Mesa EGL vendor file, which a full run does not allow/);
+    assert.deepEqual(said(full, suiteSkip), [`${suiteSkip.replace(/\.test\.mjs$/, '')}: skipped the suite required suite: not today, which a full run does not allow (ALLOWED_SKIPS)`]);
+    assert.ok(!lines.includes('must run'), 'the skipped suite\'s test never ran');
     assert.ok(ALLOWED_SKIPS.has('Playwright has no WebKit installed'));
     // A file queued but never started, as when no lane took the queue.
     const unstarted = account(lines, files, { launched: new Map([...launched].filter(([f]) => f !== ran)) });
