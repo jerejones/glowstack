@@ -492,6 +492,13 @@ describe('the house', { concurrency: 1 }, () => {
       // the size it is shown at.
       await page.setViewportSize(DESK.viewport);
       await page.locator('[data-shell="desktop"]').first().waitFor();
+      // The light tapped above is a phone's screen the desk does not have yet: at a desk it says so, with the way
+      // back to the studio (review 1 of WP8, S4), which is followed here to the desktop's stage.
+      assert.match(new URL(page.url()).pathname, /\/v2\/light\//);
+      await page.getByText('This view is not built at the desk yet.').waitFor();
+      assert.equal(await page.locator('canvas').count(), 0, 'no studio under a view the desk does not have');
+      await page.getByRole('link', { name: 'Back to the studio' }).click();
+      await page.waitForFunction(() => location.pathname === '/v2/');
       await page.waitForFunction(() => { const c = document.querySelector('canvas[role="img"]'); return c && window.glowstack.house()?.state === 'drawn' && c.clientWidth > 600 && c.width === Math.round(c.clientWidth * devicePixelRatio); }, null, { timeout: 10_000 });
       await settled(page);
       const wide = await surfaces(page);
