@@ -42,6 +42,7 @@ import (
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/asynclog"
 	"github.com/jerejones/glowstack/internal/calibrate"
+	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/ctl"
 	"github.com/jerejones/glowstack/internal/effects"
@@ -81,13 +82,20 @@ func main() {
 
 	// The log is written by one goroutine of its own, behind a bounded
 	// queue: a stalled stderr can't stop a frame, whoever logs (lines that
-	// don't fit are counted and the count said). Flushed at every exit.
-	logs := asynclog.New(slog.NewTextHandler(os.Stderr, nil), 4096)
+	// don't fit are counted and the count said). The line that explains a
+	// failed run is kept aside and written last; shutting the log down
+	// waits a bounded time on stderr (internal/asynclog).
+	logs := asynclog.New(slog.NewTextHandler(os.Stderr, nil), 4096, os.Stderr)
 	log := slog.New(logs)
 	exit := func(code int) {
-		logs.Close()
+		logs.Shutdown(clock.Real{})
 		os.Exit(code)
 	}
+	defer func() {
+		if logs.Recovered(recover(), clock.Real{}) {
+			os.Exit(2)
+		}
+	}()
 	var out *wire.Outputs
 	opts := app.Options{ConfigDir: *configDir, DataDir: *dataDir, FPS: *fps, Log: log}
 	opts.Effects = func(r *render.Registry) error {
@@ -135,7 +143,7 @@ func main() {
 			fmt.Fprintln(os.Stderr, err)
 			exit(1)
 		}
-		logs.Close()
+		logs.Shutdown(clock.Real{})
 		return
 	}
 
@@ -153,11 +161,11 @@ func main() {
 	}()
 	log.Info("running", "fps", a.Ticker.FPS())
 	if err := a.Run(ctx); err != nil {
-		log.Error("stopped", "err", err)
+		logs.Last("stopped", "err", err)
 		exit(1)
 	}
 	log.Info("stopped", "late_frames", a.Ticker.Late())
-	logs.Close()
+	logs.Shutdown(clock.Real{})
 }
 
 const anchorsUsage = `usage: glowstack anchors [--config DIR] [--data DIR] accept RUN

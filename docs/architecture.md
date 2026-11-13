@@ -4518,10 +4518,16 @@ frame loop takes first: a slow disk stopped the lights' frames.
   and restore.
 - **K1.7. The log never waits.** `cmd/glowstack` logs through
   `internal/asynclog`: a bounded queue (4,096 lines) and one writer
-  goroutine in front of the text handler on stderr. A caller never waits
-  for the output; a line that doesn't fit while the output is stalled is
-  dropped and counted, and the count is logged once it writes again. It
-  is flushed at shutdown and before every exit. So a log line on the frame
+  goroutine in front of the text handler on stderr. An ordinary line never
+  makes its caller wait for stderr or its lock; one that doesn't fit is
+  dropped and counted, and the count is logged once the writer writes
+  again. A line's values are rendered on the caller, so it says what was
+  true when it was logged. The line that explains a failed run
+  (`Handler.Last`, and a panic recovered at `main`'s boundary) is kept
+  aside, never dropped, and written last. Shutdown waits at most
+  `ShutdownBound` (2 s) for stderr, then tries the last line straight to
+  stderr for at most `DirectBound` (250 ms), and the program exits. A
+  killed process loses what is still queued. So a log line on the frame
   loop (an output `Rebuild`) or under a lock can't stop a frame, whoever
   writes one. Tests that read the log keep their own handlers.
 - **Tests.** `TestNoKeptFileIsTouchedUnderAHouseOrPublicationLock`
