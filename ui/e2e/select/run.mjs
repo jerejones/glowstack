@@ -11,12 +11,21 @@
 //   --all      run every file and every route, whatever passed before
 //              (also GLOWSTACK_E2E_ALL=1): the run before a branch lands.
 //              It refuses to start while anything would narrow it
-//              (NARROWING, node's test filters, FILE…), naming it
+//              (NARROWING, NODE_OPTIONS whatever it holds, FILE…),
+//              naming it; and it fails unless every test of every file
+//              ran, but for the skips ALLOWED_SKIPS lists, and the sweep
+//              measured every route the server lists (account)
 //   --plan     say what would run and why, and run nothing
 //   --jobs N   test files run at once, longest first (by each one's last
 //              pass); default JOBS, or GLOWSTACK_E2E_JOBS
 //   --summary  also write the last line to FILE (check.sh's last line)
 //   FILE…      only these test files (default: ui/e2e/*.test.mjs)
+//
+// Anything else on the command line, a value missing or malformed, or a
+// FILE that is not a test file in ui/e2e, is refused (parseArgs). Any run
+// fails when a file it queued was never started, reported nothing, or had
+// no test that ran (only the entry node writes for a file whose every
+// test was filtered out, or only skips), whatever the exit codes say.
 //
 // How a pass is recorded. Every file runs under a trace (trace.mjs for
 // its Node processes, pages.mjs for its pages). When a file passes, the
@@ -506,17 +515,86 @@ export async function checkShipped({ root, digests, build, shipped = () => fileD
   return out;
 }
 
-/** results reads the reporter's lines: the files with a test that passed and none that failed. */
-export function passed(lines, files) {
-  const pass = new Set();
-  const fail = new Set();
-  for (const line of lines.split('\n').filter(Boolean)) {
-    const e = JSON.parse(line);
+/**
+ * Skips a forced full run accepts, each with why. A test that skips itself
+ * for any other reason, or a todo, makes a forced full run fail: the
+ * landing run must show that every test ran.
+ */
+export const ALLOWED_SKIPS = new Map([
+  ['Playwright has no WebKit installed', 'WebKit is optional (scripts/check.sh says when it is not installed); only mount.test.mjs\'s WebKit smoke test needs it'],
+]);
+
+/**
+ * account reads the reporter's lines (results.mjs) for the files queued,
+ * and says which passed and what the run cannot show. A file passed only
+ * if it was started (launched: file → { code, signal }, when given),
+ * exited 0, reported at least one test that ran (not a suite, not the
+ * entry node writes for a file in which no test ran, not a skip or a
+ * todo) and none that failed. Every other file queued is a problem: never
+ * started, reported nothing, no test of it ran, or exited non-zero with no
+ * failure reported. With full (a forced full run), a skip not on
+ * ALLOWED_SKIPS and a todo are problems too. The sweep reports the routes
+ * the server listed, those it chose and those it measured (sweep.test.mjs);
+ * it must have measured every route it chose, the traced pages (traced: the
+ * routes its pages were on, when given) must cover them, with full they
+ * must be every route listed, and with chosen (the routes the plan chose)
+ * exactly those. Returns { passed: [file], problems: [text] }.
+ */
+export function account(lines, files, { launched = null, full = false, chosen = null, traced = null } = {}) {
+  const per = new Map(files.map((f) => [f, { events: 0, ran: 0, failed: 0, skips: [], todo: 0, notes: [] }]));
+  for (const text of lines.split('\n').filter(Boolean)) {
+    const e = JSON.parse(text);
     const f = e.file && relative(ROOT, e.file);
-    if (!f || (e.type !== 'test:pass' && e.type !== 'test:fail')) continue;
-    (e.type === 'test:pass' ? pass : fail).add(f);
+    const r = f && per.get(f);
+    if (!r) continue;
+    r.events++;
+    if (e.type === 'test:diagnostic') { r.notes.push(e.message); continue; }
+    if (e.type !== 'test:pass' && e.type !== 'test:fail') continue;
+    if (e.todo) { r.todo++; continue; }
+    if (e.type === 'test:fail') { r.failed++; continue; }
+    if (e.kind !== 'test') continue; // a suite: what ran is its tests
+    if (e.nesting === 0 && typeof e.name === 'string' && resolve(ROOT, e.name) === e.file) continue; // the file's own entry: no test ran
+    if (e.skip) { r.skips.push(`${e.name}: ${e.skip === true ? 'skipped' : e.skip}`); continue; }
+    r.ran++;
   }
-  return files.filter((f) => pass.has(f) && !fail.has(f));
+  const passed = [];
+  const problems = [];
+  for (const [f, r] of per) {
+    const mine = [];
+    const run = launched?.get(f);
+    if (launched && !run) mine.push('was never started');
+    else if (!r.events) mine.push('reported nothing');
+    else if (!r.ran && !r.failed) mine.push(`no test of it ran${r.skips.length ? ` (skipped: ${r.skips.join('; ')})` : ''}`);
+    if (run && (run.signal || run.code !== 0) && !r.failed) mine.push(`exited ${run.signal ?? run.code} with no failure reported`);
+    if (full) {
+      for (const s of r.skips) if (!ALLOWED_SKIPS.has(s.slice(s.indexOf(': ') + 2))) mine.push(`skipped ${s}, which a full run does not allow (ALLOWED_SKIPS)`);
+      if (r.todo) mine.push(`has ${r.todo} todo test(s), which a full run does not allow`);
+    }
+    if (f === SWEEP && r.ran) mine.push(...sweepProblems(r.notes, { full, chosen, traced }));
+    for (const m of mine) problems.push(`${short(f)}: ${m}`);
+    if (!mine.length && r.ran && !r.failed) passed.push(f);
+  }
+  return { passed, problems };
+}
+
+/** sweepProblems checks the sweep's own report of its routes (see account). */
+function sweepProblems(notes, { full, chosen, traced }) {
+  const reports = notes.filter((n) => n.startsWith('glowstack: sweep '));
+  if (reports.length !== 1) return [`reported its routes ${reports.length} times, not once`];
+  const { listed, routes, measured } = JSON.parse(reports[0].slice('glowstack: sweep '.length));
+  const out = [];
+  const missing = (want, have) => want.filter((r) => !have.includes(r));
+  if (!listed.length) out.push('the server listed no route');
+  if (missing(routes, measured).length) out.push(`measured no screen of ${missing(routes, measured).join(', ')}`);
+  if (traced && missing(routes, traced).length) out.push(`no traced page was on ${missing(routes, traced).join(', ')}`);
+  if (full && missing(listed, routes).length) out.push(`a full run swept ${routes.length} of the ${listed.length} routes listed (not ${missing(listed, routes).join(', ')})`);
+  if (chosen && (missing(chosen, routes).length || missing(routes, chosen).length)) out.push(`swept ${routes.join(', ')}, not the routes chosen (${chosen.join(', ')})`);
+  return out;
+}
+
+/** passed lists the files with a test that ran and passed and none that failed (account, without a launch record). */
+export function passed(lines, files) {
+  return account(lines, files).passed;
 }
 
 /**
@@ -539,11 +617,15 @@ export function fingerprint() {
  * lanes runs files jobs at a time, in the order given (node --test sorts
  * the files it is handed, so it would start the longest last): each file
  * in a node --test of its own, its output printed whole when it ends, its
- * results appended to results. Resolves to the worst exit code (128 for a
- * signal).
+ * results appended to results. Resolves to { worst, launched }: the worst
+ * exit code (128 for a signal) and, for each file started, its { code,
+ * signal }. jobs must be a whole number of at least 1, and the queue must
+ * be empty when the lanes finish; either else throws.
  */
-export async function lanes(files, jobs, envOf, results) {
+export async function lanes(files, jobs, envOf, results, print = (b) => process.stdout.write(b)) {
+  if (!Number.isInteger(jobs) || jobs < 1) throw new Error(`lanes: jobs must be a whole number of at least 1, not ${jobs}`);
   const queue = [...files];
+  const launched = new Map();
   let worst = 0;
   const one = (f, i) => new Promise((ok) => {
     const out = join(results + `.${i}`);
@@ -555,17 +637,19 @@ export async function lanes(files, jobs, envOf, results) {
     child.stdout.on('data', (c) => chunks.push(c));
     child.stderr.on('data', (c) => chunks.push(c));
     child.on('close', (c, sig) => {
-      process.stdout.write(Buffer.concat(chunks));
+      print(Buffer.concat(chunks));
       try { writeFileSync(results, existsSync(out) ? readFileSync(out) : '', { flag: 'a' }); } catch {}
+      launched.set(f, { code: c, signal: sig });
       worst = Math.max(worst, sig ? 128 : c ?? 128);
       ok();
     });
   });
   let n = 0;
-  await Promise.all(Array.from({ length: Math.max(1, Math.min(jobs, files.length)) }, async () => {
+  await Promise.all(Array.from({ length: Math.min(jobs, files.length) }, async () => {
     while (queue.length) await one(queue.shift(), n++);
   }));
-  return worst;
+  if (queue.length || launched.size !== new Set(files).size) throw new Error(`lanes: ${queue.length} files left in the queue, ${launched.size} of ${files.length} started`);
+  return { worst, launched };
 }
 
 /** timer notes how long each phase took. */
@@ -591,14 +675,36 @@ function buildBins(dir) {
   return bins;
 }
 
-function args(argv) {
-  const a = { all: process.env.GLOWSTACK_E2E_ALL === '1', plan: false, jobs: Number(process.env.GLOWSTACK_E2E_JOBS) || JOBS, summary: null, files: [] };
+/** A count of test files at once: a whole number of at least 1, written plainly. */
+const jobsOf = (text, where) => {
+  if (typeof text !== 'string' || !/^[1-9][0-9]*$/.test(text)) throw new Error(`run.mjs: ${where} must be a whole number of at least 1, not ${text === undefined ? 'missing' : JSON.stringify(text)}`);
+  return Number(text);
+};
+
+/**
+ * parseArgs reads the command line (see the top of this file) and the
+ * variables that stand for it. Anything it does not recognize, a value
+ * missing or malformed, or a file that is not a test file here, throws:
+ * a run must never quietly do less than it was asked.
+ */
+export function parseArgs(argv, env = process.env) {
+  const a = { all: env.GLOWSTACK_E2E_ALL === '1', plan: false, jobs: env.GLOWSTACK_E2E_JOBS === undefined ? JOBS : jobsOf(env.GLOWSTACK_E2E_JOBS, 'GLOWSTACK_E2E_JOBS'), summary: null, files: [] };
+  if (env.GLOWSTACK_E2E_ALL !== undefined && env.GLOWSTACK_E2E_ALL !== '1') throw new Error(`run.mjs: GLOWSTACK_E2E_ALL is ${JSON.stringify(env.GLOWSTACK_E2E_ALL)}; it is 1 or unset`);
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === '--all') a.all = true;
-    else if (argv[i] === '--plan') a.plan = true;
-    else if (argv[i] === '--jobs') a.jobs = Number(argv[++i]);
-    else if (argv[i] === '--summary') a.summary = argv[++i];
-    else a.files.push(relative(ROOT, resolve(argv[i])));
+    const x = argv[i];
+    if (x === '--all') a.all = true;
+    else if (x === '--plan') a.plan = true;
+    else if (x === '--jobs') a.jobs = jobsOf(argv[++i], '--jobs');
+    else if (x === '--summary') {
+      const f = argv[++i];
+      if (f === undefined || f === '' || f.startsWith('-')) throw new Error(`run.mjs: --summary needs a file, not ${f === undefined ? 'nothing' : JSON.stringify(f)}`);
+      a.summary = f;
+    } else if (x.startsWith('-')) throw new Error(`run.mjs: ${JSON.stringify(x)} is not an option it takes (--all, --plan, --jobs N, --summary FILE)`);
+    else {
+      const f = relative(ROOT, resolve(x));
+      if (!/^ui\/e2e\/[^/]+\.test\.mjs$/.test(f) || !existsSync(join(ROOT, f))) throw new Error(`run.mjs: ${JSON.stringify(x)} is not a test file in ui/e2e`);
+      a.files.push(f);
+    }
   }
   return a;
 }
@@ -610,20 +716,22 @@ function args(argv) {
  * inner loop was left in the shell. Each is something a test file or the
  * sweep honors (grep their process.env reads to check the list):
  * SWEEP_ROUTES (sweep.test.mjs, sweep/cli.mjs), PLANTS_ONLY
- * (sweep-planted.test.mjs), GLOWSTACK_RECORD_TOUCH (kit.test.mjs records
- * Chrome's touch events instead of comparing them), and node's own test
- * filters in NODE_OPTIONS. The test files named on the command line are
- * the run's other filter.
+ * (sweep-planted.test.mjs) and GLOWSTACK_RECORD_TOUCH (kit.test.mjs
+ * records Chrome's touch events instead of comparing them). NODE_OPTIONS
+ * is refused whatever it holds: node accepts its test filters there in
+ * more spellings than are worth parsing (quoted, with underscores), and a
+ * landing run needs no inherited node options (the runner adds its own
+ * trace to the test processes' copy). The test files named on the command
+ * line are the run's other filter. What is refused here is what can be
+ * seen before the run; account, after it, holds whatever got past: a file
+ * passes only if its tests ran.
  */
-export const NARROWING = ['SWEEP_ROUTES', 'PLANTS_ONLY', 'GLOWSTACK_RECORD_TOUCH'];
-const NODE_TEST_FILTER = /(^|\s)(--test-name-pattern|--test-skip-pattern|--test-only|--test-shard)(=|\s|$)/;
+export const NARROWING = ['SWEEP_ROUTES', 'PLANTS_ONLY', 'GLOWSTACK_RECORD_TOUCH', 'NODE_OPTIONS'];
 
 /** fullRunProblems lists, for a forced full run, each setting that would narrow it (empty: none). */
 export function fullRunProblems(env, files) {
   const out = [];
-  for (const k of NARROWING) if (env[k] !== undefined) out.push(`${k} is set (${JSON.stringify(env[k])}): it narrows what runs`);
-  const m = NODE_TEST_FILTER.exec(env.NODE_OPTIONS ?? '');
-  if (m) out.push(`NODE_OPTIONS holds ${m[2]}: node runs only some tests`);
+  for (const k of NARROWING) if (env[k] !== undefined) out.push(`${k} is set (${JSON.stringify(env[k])}): ${k === 'NODE_OPTIONS' ? 'a full run takes no inherited node options (they can hold test filters)' : 'it narrows what runs'}`);
   if (files.length) out.push(`test files are named (${files.join(', ')}): a full run is every file`);
   return out;
 }
@@ -642,7 +750,7 @@ export function line(p, { all, ran = true }) {
 }
 
 async function main() {
-  const a = args(process.argv.slice(2));
+  const a = parseArgs(process.argv.slice(2));
   if (!process.env.PLAYWRIGHT) throw new Error('run.mjs: set PLAYWRIGHT (see scripts/check.sh)');
   if (process.env.GLOWSTACK_JS_COVERAGE) throw new Error('run.mjs: GLOWSTACK_JS_COVERAGE is set; a coverage run is measured with node --test directly, and records nothing');
   const files = a.files.length ? a.files : readdirSync(join(ROOT, 'ui/e2e')).filter((f) => f.endsWith('.test.mjs')).sort().map((f) => 'ui/e2e/' + f);
@@ -701,14 +809,18 @@ async function main() {
     // What runs gives up its passes of this state first: only its own new pass stands for it again.
     await revokeAttempt(root, p, digests);
     const results = join(work, 'results.jsonl');
-    const code = await lanes(p.run, a.jobs, (f) => ({ ...env, ...(f === SWEEP ? {} : { SWEEP_ROUTES: undefined }) }), results);
+    const { worst: code, launched } = await lanes(p.run, a.jobs, (f) => ({ ...env, ...(f === SWEEP ? {} : { SWEEP_ROUTES: undefined }) }), results);
     clock('tests');
     if (interrupted || code > 1) {
       done(`end-to-end: did not finish (exit ${code}); nothing recorded`);
       process.exitCode = code || 1;
       return;
     }
-    const ok = passed(existsSync(results) ? readFileSync(results, 'utf8') : '', p.run);
+    const { byFile, broken } = traces(trace);
+    // A file passed only if its tests ran (account); the sweep, only if it measured the routes it had to.
+    const traced = (byFile.get(SWEEP)?.pages ?? []).map(firstUrl).filter((r) => r !== null);
+    const chosen = p.routes && p.run.includes(SWEEP) && !a.all ? p.routes.run : null;
+    const { passed: ok, problems } = account(existsSync(results) ? readFileSync(results, 'utf8') : '', p.run, { launched, full: a.all, chosen, traced });
     if (process.env.GLOWSTACK_E2E_KEEP_RESULTS) writeFileSync(process.env.GLOWSTACK_E2E_KEEP_RESULTS, readFileSync(results));
     if (process.env.GLOWSTACK_E2E_KEEP_TRACE) execFileSync('cp', ['-r', trace, process.env.GLOWSTACK_E2E_KEEP_TRACE]);
     if (fingerprint() !== before) {
@@ -716,7 +828,6 @@ async function main() {
       process.exitCode = code;
       return;
     }
-    const { byFile, broken } = traces(trace);
     const sources = new Sources(build);
     const recDigests = new Digests(START_ENV); // fresh: the tree may have changed while the tests ran, and a record is of now (the environment is as started)
     let recorded = 0;
@@ -775,6 +886,12 @@ async function main() {
     const failed = p.run.filter((f) => !ok.includes(f));
     if (failed.length) console.log(`end-to-end: failed: ${failed.map(short).join(', ')}`);
     console.log(`end-to-end: recorded ${recorded} passes in ${root}`);
+    if (problems.length || failed.length) {
+      // Whatever the exit codes: a run that cannot show its tests ran has not passed.
+      done(`end-to-end: FAILED: ${failed.length} of ${p.run.length} files did not pass${problems.length ? `; the run cannot show that every test ran:\n  ${problems.join('\n  ')}` : ''}`);
+      process.exitCode = code || 1;
+      return;
+    }
     done(line(p, { all: a.all }));
     process.exitCode = code;
   } finally {

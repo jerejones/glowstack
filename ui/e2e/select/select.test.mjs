@@ -12,11 +12,11 @@ import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { buildDigestFrom, buildDigestOf, digest, goEnvNames, jsEnvNames, shEnvNames, topLevel, unscoped, viteRead } from './digest.mjs';
 import { decode, functions, lineStarts, Sources } from './frontend.mjs';
 import { executed, union } from './pages.mjs';
-import { checkShipped, Digests, fullRunProblems, IO, keep, line, merged, passed, passes, plan, revoke, revokeAttempt, sameGeneration, SWEEP } from './run.mjs';
+import { account, ALLOWED_SKIPS, checkShipped, Digests, fullRunProblems, IO, keep, lanes, line, merged, parseArgs, passed, passes, plan, revoke, revokeAttempt, sameGeneration, SWEEP } from './run.mjs';
 
 const top = (text) => topLevel(text, 'tsx');
 
@@ -321,7 +321,7 @@ test('a stretch that ran counts against the source function it maps into, not th
 
 test('a file passes when a test of it passed and none failed', () => {
   const root = join(import.meta.dirname, '../../..');
-  const ev = (type, f) => JSON.stringify({ type, file: join(root, f) });
+  const ev = (type, f) => JSON.stringify({ type, file: join(root, f), name: 'a test', nesting: 0, kind: 'test', skip: false, todo: false });
   const lines = [ev('test:pass', 'ui/e2e/a.test.mjs'), ev('test:pass', 'ui/e2e/b.test.mjs'), ev('test:fail', 'ui/e2e/b.test.mjs'), ev('test:fail', 'ui/e2e/c.test.mjs')].join('\n');
   assert.deepEqual(passed(lines, ['ui/e2e/a.test.mjs', 'ui/e2e/b.test.mjs', 'ui/e2e/c.test.mjs', 'ui/e2e/d.test.mjs']), ['ui/e2e/a.test.mjs']);
 });
@@ -919,17 +919,19 @@ test('a record is digested in the environment the plan read, whatever a build se
 
 test('a forced full run refuses whatever would narrow it, naming it', () => {
   // Review 3, finding 1: GLOWSTACK_E2E_ALL=1 with an inherited SWEEP_ROUTES swept one route and said it swept all.
-  const plain = { PATH: '/usr/bin', NODE_OPTIONS: '--max-old-space-size=4096', SWEEP_OUT: '/x/sweep', SWEEP_VERIFY_STYLES: '1', GLOWSTACK_GL: 'software' };
+  const plain = { PATH: '/usr/bin', SWEEP_OUT: '/x/sweep', SWEEP_VERIFY_STYLES: '1', GLOWSTACK_GL: 'software' };
   assert.deepEqual(fullRunProblems(plain, []), [], 'what changes no choice of tests is not a filter');
   const narrows = [
     [{ SWEEP_ROUTES: 'kit' }, /SWEEP_ROUTES/],
     [{ SWEEP_ROUTES: '' }, /SWEEP_ROUTES/],
     [{ PLANTS_ONLY: 'faded' }, /PLANTS_ONLY/],
     [{ GLOWSTACK_RECORD_TOUCH: '1' }, /GLOWSTACK_RECORD_TOUCH/],
-    [{ NODE_OPTIONS: '--test-name-pattern=touch' }, /--test-name-pattern/],
-    [{ NODE_OPTIONS: '--no-warnings --test-skip-pattern sweep' }, /--test-skip-pattern/],
-    [{ NODE_OPTIONS: '--test-only' }, /--test-only/],
-    [{ NODE_OPTIONS: '--test-shard=1/3' }, /--test-shard/],
+    // Review 4, finding 1: node takes its filters quoted and with underscores; NODE_OPTIONS is refused whatever it holds.
+    [{ NODE_OPTIONS: '--test-name-pattern=touch' }, /NODE_OPTIONS/],
+    [{ NODE_OPTIONS: '"--test-name-pattern=NO_MATCH"' }, /NODE_OPTIONS/],
+    [{ NODE_OPTIONS: '--test_name_pattern=NO_MATCH' }, /NODE_OPTIONS/],
+    [{ NODE_OPTIONS: '--max-old-space-size=4096' }, /NODE_OPTIONS/],
+    [{ NODE_OPTIONS: '' }, /NODE_OPTIONS/],
   ];
   for (const [env, named] of narrows) {
     const p = fullRunProblems({ ...plain, ...env }, []);
@@ -937,6 +939,116 @@ test('a forced full run refuses whatever would narrow it, naming it', () => {
     assert.match(p[0], named);
   }
   assert.match(fullRunProblems(plain, ['ui/e2e/kit.test.mjs'])[0], /kit\.test\.mjs/, 'files named on the command line');
+});
+
+test('the runner refuses an argument it does not recognize, or a value missing or malformed', () => {
+  // Review 4, finding 2: --jobs bad, or --jobs with no value, became NaN and started no lane.
+  const env = {};
+  assert.equal(parseArgs([], env).jobs, 3);
+  assert.equal(parseArgs(['--jobs', '2'], env).jobs, 2);
+  assert.deepEqual(parseArgs(['ui/e2e/kit.test.mjs', '--plan', '--summary', '/x/s'], env), { all: false, plan: true, jobs: 3, summary: '/x/s', files: ['ui/e2e/kit.test.mjs'] });
+  const refused = [
+    [['--jobs', 'bad'], {}, /--jobs must be a whole number[\s\S]*"bad"/],
+    [['--jobs'], {}, /--jobs must be a whole number[\s\S]*missing/],
+    [['--jobs', '0'], {}, /--jobs/],
+    [['--jobs', '-1'], {}, /--jobs/],
+    [['--jobs', '1.5'], {}, /--jobs/],
+    [['--jobs', ' 2'], {}, /--jobs/],
+    [['--jobs=2'], {}, /not an option/],
+    [['--summary'], {}, /--summary needs a file/],
+    [['--summary', '--plan'], {}, /--summary needs a file/],
+    [['--al'], {}, /"--al" is not an option/],
+    [['ui/e2e/nope.test.mjs'], {}, /not a test file/],
+    [['ui/e2e/harness.mjs'], {}, /not a test file/],
+    [[], { GLOWSTACK_E2E_JOBS: 'bad' }, /GLOWSTACK_E2E_JOBS/],
+    [[], { GLOWSTACK_E2E_JOBS: '' }, /GLOWSTACK_E2E_JOBS/],
+    [[], { GLOWSTACK_E2E_ALL: 'yes' }, /GLOWSTACK_E2E_ALL/],
+  ];
+  for (const [argv, e, why] of refused) assert.throws(() => parseArgs(argv, e), why, JSON.stringify([argv, e]));
+  // The real entry point, as a plan: it stops before planning.
+  const r = spawnSync(process.execPath, [join(import.meta.dirname, 'run.mjs'), '--plan', '--jobs', 'bad'], {
+    env: { PATH: process.env.PATH, HOME: process.env.HOME, PLAYWRIGHT: '/nonexistent', GLOWSTACK_E2E_CACHE: join(tmpdir(), 'glowstack-e2e-never-made') },
+    encoding: 'utf8',
+  });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /--jobs must be a whole number/);
+  assert.equal(r.stdout, '', 'nothing planned or run');
+});
+
+test('a file passes only if its tests ran: the real lanes and reporter, on scratch test files', async () => {
+  // Review 4, findings 1 and 2: a file whose every test was filtered out passed, and a queue no lane took said all ran.
+  const repo = join(import.meta.dirname, '../../..');
+  const dir = mkdtempSync(join(tmpdir(), 'select-lanes-'));
+  try {
+    const write = (name, body) => {
+      writeFileSync(join(dir, name), "import { test, describe } from 'node:test';\n" + body);
+      return relative(repo, join(dir, name));
+    };
+    const ran = write('ran.test.mjs', "test('runs', () => {});");
+    const filtered = write('filtered.test.mjs', "test('would fail', () => { throw new Error('ran'); });");
+    const skipped = write('skipped.test.mjs', "describe('a suite', () => { test('s', { skip: 'not here' }, () => {}); });");
+    const webkit = write('webkit.test.mjs', "test('runs', () => {});\ntest('in WebKit', (t) => { t.skip('Playwright has no WebKit installed'); });");
+    const empty = write('empty.test.mjs', '');
+    const todo = write('todo.test.mjs', "test('runs', () => {});\ntest('later', { todo: true }, () => {});");
+    const fails = write('fails.test.mjs', "test('fails', () => { throw new Error('no'); });");
+    const partly = write('partly.test.mjs', "test('runs', () => {});\ntest('not here', (t) => { t.skip('no Mesa EGL vendor file'); });");
+    const files = [ran, filtered, skipped, webkit, empty, todo, fails, partly];
+    const results = join(dir, 'results.jsonl');
+    const base = { PATH: process.env.PATH, HOME: process.env.HOME };
+    // The filter reaches the test process the way an inherited NODE_OPTIONS would; account holds whatever the refusal misses.
+    const envOf = (f) => (f === filtered ? { ...base, NODE_OPTIONS: '--test_name_pattern=NO_MATCH' } : { ...base });
+    const { worst, launched } = await lanes(files, 3, envOf, results, () => {});
+    assert.equal(worst, 1, 'only the failing file exits non-zero');
+    assert.equal(launched.size, files.length);
+    const lines = readFileSync(results, 'utf8');
+    const open = account(lines, files, { launched });
+    assert.deepEqual(open.passed.sort(), [ran, webkit, todo, partly].sort());
+    const said = (a, f) => a.problems.filter((p) => p.startsWith(f.replace(/\.test\.mjs$/, '') + ':'));
+    assert.match(said(open, filtered).join(), /no test of it ran/, 'every test filtered out');
+    assert.match(said(open, skipped).join(), /no test of it ran \(skipped: s: not here\)/);
+    assert.match(said(open, empty).join(), /no test of it ran/);
+    assert.deepEqual(said(open, fails), [], 'a failure is a failure, not a problem of accounting');
+    assert.equal(passed(lines, files).length, 4, 'passed is the same reading');
+    const full = account(lines, files, { launched, full: true });
+    assert.deepEqual(full.passed.sort(), [ran, webkit].sort(), 'a full run allows the WebKit skip, not a todo');
+    assert.match(said(full, todo).join(), /todo/);
+    assert.match(said(full, partly).join(), /skipped not here: no Mesa EGL vendor file, which a full run does not allow/);
+    assert.ok(ALLOWED_SKIPS.has('Playwright has no WebKit installed'));
+    // A file queued but never started, as when no lane took the queue.
+    const unstarted = account(lines, files, { launched: new Map([...launched].filter(([f]) => f !== ran)) });
+    assert.match(said(unstarted, ran).join(), /never started/);
+    assert.ok(!unstarted.passed.includes(ran));
+    // A file that exited non-zero without reporting a failure did not pass.
+    const crashed = account(lines, files, { launched: new Map([...launched, [ran, { code: 7, signal: null }]]) });
+    assert.match(said(crashed, ran).join(), /exited 7 with no failure reported/);
+    // And the lanes themselves refuse a count of jobs that starts none.
+    for (const jobs of [NaN, 0, -1, 1.5, '2']) await assert.rejects(lanes([ran], jobs, envOf, results, () => {}), /jobs must be a whole number/, String(jobs));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the sweep passes only if it measured every route it had to, and a full run every route listed', () => {
+  const repo = join(import.meta.dirname, '../../..');
+  const file = join(repo, SWEEP);
+  const lines = (report, extra = []) => [
+    JSON.stringify({ type: 'test:pass', file, name: 'every route', nesting: 0, kind: 'test', skip: false, todo: false }),
+    ...(report ? [JSON.stringify({ type: 'test:diagnostic', file, message: 'glowstack: sweep ' + JSON.stringify(report) })] : []),
+    ...extra,
+  ].join('\n');
+  const listed = ['/v2/', '/v2/kit', '/v2/looks'];
+  const all = { listed, routes: listed, measured: listed };
+  const ok = (l, o) => account(l, [SWEEP], o);
+  assert.deepEqual(ok(lines(all), { full: true, traced: listed }).problems, []);
+  assert.match(ok(lines(null), {}).problems.join(), /reported its routes 0 times/);
+  assert.match(ok(lines({ ...all, measured: ['/v2/'] }), {}).problems.join(), /measured no screen of \/v2\/kit, \/v2\/looks/);
+  assert.match(ok(lines(all), { traced: ['/v2/', '/v2/kit'] }).problems.join(), /no traced page was on \/v2\/looks/);
+  const one = { listed, routes: ['/v2/kit'], measured: ['/v2/kit'] };
+  assert.deepEqual(ok(lines(one), { chosen: ['/v2/kit'] }).problems, [], 'a plan that chose one route');
+  assert.match(ok(lines(one), { full: true }).problems.join(), /a full run swept 1 of the 3 routes listed/);
+  assert.match(ok(lines(one), { chosen: ['/v2/kit', '/v2/looks'] }).problems.join(), /not the routes chosen/);
+  assert.match(ok(lines({ listed: [], routes: [], measured: [] }), {}).problems.join(), /listed no route/);
+  assert.equal(ok(lines(one), { full: true }).passed.length, 0);
 });
 
 test('a forced full run with SWEEP_ROUTES set stops before anything runs, saying why', () => {

@@ -48,7 +48,7 @@ after(async () => {
   await Promise.all(all.map((s) => s.stop()));
 });
 
-test('every route passes the sweep at every width and setting', { skip, timeout: 15 * 60_000 }, async () => {
+test('every route passes the sweep at every width and setting', { skip, timeout: 15 * 60_000 }, async (t) => {
   // The lister reads this server's documents as they are: the look on with the longest name, and the owner tools hidden.
   const listed = await listRoutes(gs.url);
   for (const r of ['/v2/look/busy-01', '/v2/?tools=off', '/v2/device?tools=off']) assert.ok(listed.includes(r), `routes.sh lists ${r}`);
@@ -61,6 +61,9 @@ test('every route passes the sweep at every width and setting', { skip, timeout:
     writeFileSync(process.env.SWEEP_OUT + '.json', JSON.stringify(result, null, 2));
   }
   assert.ok(result.loads.some((l) => l.screens.length), 'the sweep measured no screen');
+  // For the runner (run.mjs, account): the routes the server listed, those chosen and those measured.
+  const measured = [...new Set(result.loads.filter((l) => l.screens.length).map((l) => l.route))];
+  t.diagnostic('glowstack: sweep ' + JSON.stringify({ listed, routes, measured }));
   const text = report(result);
   console.log(text);
   assert.equal(findings(result).length, 0, '\n' + text);
