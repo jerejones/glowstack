@@ -11,7 +11,9 @@
 // surfaces with no frame, its drawing buffer its size, Tonight's links),
 // taps where house.project() puts strips, reduced motion handed to the
 // renderer as it changes, the picture drawn again after a lost context,
-// and the buffer still its size at a desk's width. Fresh loads where the
+// the buffer still its size at a desk's width, and back on the phone,
+// Tonight with twelve looks put on from elsewhere, then five, two and
+// none (the deleted Tonight cases; folds). Fresh loads where the
 // load is the point: no WebGL (the list instead), the flat plan of
 // examples/fictional, and the list given way to the picture after a
 // reload (review 1, M3). What the renderer does with its frames, its
@@ -25,11 +27,12 @@ import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { ROOT, SITE_FPS, chrome, glowctlBin, playwright, startGlowstack } from './harness.mjs';
+import { ROOT, SITE_FPS, busy, chrome, glowctlBin, playwright, startGlowstack } from './harness.mjs';
 import { BUILT } from './sweep/app.mjs';
 
-// Its tests share the browser and two servers (one lit, one quiet); only
-// the last changes one (it reloads the quiet one). They run one at a time: several read the canvas's pixels, and pages pictured at
+// Its tests share the browser and two servers (one lit, one quiet). Only
+// the quiet phone's folds changes the quiet house, and puts it back as it
+// was (nothing on); the last test reloads the quiet one. They run one at a time: several read the canvas's pixels, and pages pictured at
 // once in one browser showed stale tiles when pages were rasterized on
 // the GPU (docs/architecture.md, C3.1; they no longer are, C2.6, and
 // whether they may now run side by side is untested).
@@ -47,7 +50,8 @@ describe('the house', { concurrency: 1 }, () => {
   before(async () => {
     if (skip) return;
     // lit: fake controllers (three never answer) and a moving look on the shed.
-    // quiet: nothing on, no output: nothing ever changes.
+    // quiet: nothing on, no output: nothing changes but in the quiet phone's last block (folds), which
+    // puts busy.sh's twelve looks on, takes them off and waits until nothing is on again.
     [lit, quiet] = await Promise.all([startGlowstack(undefined, { fps: SITE_FPS, fakes: true }), startGlowstack(undefined, { fps: SITE_FPS })]);
     glowctl(lit.url, 'push', 'shed', 'northern-veil');
     browser = await chrome(pw);
@@ -465,10 +469,83 @@ describe('the house', { concurrency: 1 }, () => {
       await settled(page);
       const wide = await surfaces(page);
       assert.ok(wide.roofs > 500, `at a desk's width: ${JSON.stringify(wide)}`);
+      // Back on the phone: Tonight with twelve looks on, then five, two and none (the deleted Tonight cases).
+      await page.setViewportSize(opts.viewport);
+      await page.locator('[data-shell="phone"]').first().waitFor();
+      await folds(page);
     } finally {
       await ctx.close();
     }
   });
+
+  /**
+   * folds is the deleted Tonight cases (524a3515:ui/e2e/tonight.test.mjs:52-96; review 6, finding 3),
+   * on the quiet phone's page at 390 x 844 as they were: busy.sh's twelve looks put on from elsewhere,
+   * then taken off to five, two and none. At each, the cards Tonight draws, its heading, the "on top of"
+   * lines and the gap of at least 16 px between the last card and the favorites (standing difference
+   * 2), with nothing wider than the screen; a 40-character name and a long place wrap, not cut; a look
+   * put on for ten minutes says so, and a change made from elsewhere shows. Each read is of a layout
+   * that held still for a frame. It ends as it started: nothing on (the server's own stack, read).
+   */
+  async function folds(page) {
+    const layers = async () => (await (await fetch(quiet.url + '/api/v1/layers')).json()).layers;
+    assert.deepEqual(await layers(), [], 'the quiet house has nothing on before');
+    const layout = (n) => page.waitForFunction(async (k) => {
+      const read = () => {
+        const looks = [...document.querySelectorAll('main [data-look]')];
+        const favs = document.querySelector('main section[aria-label="Favorites"] [role="group"], main section[aria-label="Looks"] [role="group"]');
+        const last = looks.at(-1)?.getBoundingClientRect();
+        return {
+          cards: looks.length,
+          gap: last && favs ? favs.getBoundingClientRect().top - last.bottom : null,
+          wide: document.documentElement.scrollWidth > innerWidth,
+          over: [...document.querySelectorAll('main ol p')].map((p) => p.textContent).filter((t) => t?.startsWith('on top of')),
+          heading: document.querySelector('#tonight-on')?.textContent ?? null,
+          dark: document.querySelector('main h2')?.textContent === 'The house is dark',
+          text: document.querySelector('main')?.textContent ?? '',
+        };
+      };
+      const was = JSON.stringify(read());
+      if (JSON.parse(was).cards !== k) return null;
+      await new Promise((ok) => requestAnimationFrame(ok));
+      return JSON.stringify(read()) === was ? JSON.parse(was) : null;
+    }, n, { timeout: 15_000 }).then((h) => h.jsonValue());
+    const gapOk = (l, at) => assert.ok(l.gap !== null && l.gap >= 16, `${at}: the last card ends ${l.gap} px above the favorites, not 16 or more`);
+    try {
+      busy(quiet.url);
+      let l = await layout(12);
+      assert.equal(l.heading, 'On the house · 12 looks');
+      assert.deepEqual(l.over, ['on top of', 'on top of 10 more'], 'twelve: the newest two whole, ten folded');
+      gapOk(l, 'twelve looks');
+      assert.equal(l.wide, false, 'twelve looks: no sideways scroll');
+      assert.match(l.text, /Lanterns drifting past the far cart gate on Everything/, 'the 40-character name, whole');
+      assert.match(l.text, /Hearth glow on Shed and Porch steps/, 'a place of two, whole');
+      glowctl(quiet.url, 'rm', 'busy-01', 'busy-02', 'busy-03', 'busy-04', 'busy-05', 'busy-06', 'busy-07');
+      l = await layout(5);
+      assert.deepEqual(l.over, ['on top of', 'on top of 3 more'], 'five: three folded');
+      gapOk(l, 'five looks');
+      glowctl(quiet.url, 'rm', 'busy-08', 'busy-09', 'busy-10');
+      l = await layout(2);
+      assert.deepEqual(l.over, ['on top of'], 'two: none folded');
+      assert.equal(l.heading, 'On the house');
+      gapOk(l, 'two looks');
+      glowctl(quiet.url, 'rm', 'busy-11', 'busy-12');
+      l = await layout(0);
+      assert.equal(l.dark, true, 'none: "The house is dark"');
+      assert.equal(l.wide, false, 'none: no sideways scroll');
+      glowctl(quiet.url, 'push', '--id', 'e2e-one', 'porch', 'hearth-glow', 'for=10m');
+      l = await layout(1);
+      assert.match(l.text, /Hearth glow on Porch\s*(9|10|11) min left/, 'a look on for ten minutes says so');
+      glowctl(quiet.url, 'edit', 'e2e-one', 'brightness=0.4');
+      await page.waitForFunction(() => document.querySelector('main [data-look="e2e-one"]')?.textContent?.includes('40%'), null, { timeout: 15_000 });
+    } finally {
+      glowctl(quiet.url, 'rm', '--all');
+    }
+    // As it was: nothing on, on the page and on the server, the fades over.
+    await layout(0);
+    await page.waitForFunction(async (api) => (await (await fetch(api)).json()).layers.length === 0, quiet.url + '/api/v1/layers', { timeout: 15_000, polling: 'raf' });
+    assert.deepEqual(await layers(), [], 'the quiet house has nothing on after');
+  }
 
   test('the list of places shown when the picture failed to load gives way to the picture after a reload (review 1, M3)', { skip }, async () => {
     // The quiet server, last: the reload changes its generation.
