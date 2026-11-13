@@ -46,7 +46,8 @@
 // before a dependency was found does not stand for one after. Anything else runs: no pass recorded, an input
 // changed, a page whose use could not be read (that counts the whole
 // app). Only a pass is recorded: a failure, or a run that did not finish,
-// records nothing. The sweep (sweep.test.mjs) is recorded per route: a
+// records nothing, and the passes of the state it ran in were revoked
+// before it ran (revoke), so it runs again while everything is as it was. The sweep (sweep.test.mjs) is recorded per route: a
 // route is swept again when the sweep's own inputs changed, or that
 // route's pages' did; the rest run under SWEEP_ROUTES.
 import { spawn } from 'node:child_process';
@@ -169,6 +170,28 @@ export function keep(dir, record, io = IO) {
 }
 
 /**
+ * revoke marks every pass in a slot that matches now as revoked, before its
+ * file (or route) runs again: a run that fails, is interrupted, dies, or
+ * passes without a record then leaves no pass of this state, and an
+ * unchanged retry cannot pass by an older one. Only a new pass of the
+ * state stands for it again. A revoked pass still counts toward what its
+ * generation reached (closure); it is never taken as unchanged.
+ */
+export async function revoke(dir, digests, io = IO) {
+  for (const { f } of entries(dir, '.json', io)) {
+    let r;
+    try { r = JSON.parse(io.readFileSync(f, 'utf8')); } catch { continue; }
+    if (r.revoked || (await digests.changed(r))) continue;
+    const tmp = `${f}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify({ ...r, revoked: true }));
+    renameSync(tmp, f);
+  }
+}
+
+/** Why a file runs when its only matching pass was revoked. */
+const REVOKED = 'it failed, or did not finish, when last run with every input as it is now';
+
+/**
  * The inputs that make a record's generation: its test file and the
  * selector's code. Records of the same generation must agree on what the
  * file can reach; a changed test file, or a changed selector, starts
@@ -245,13 +268,15 @@ async function unchanged(digests, records, self) {
   }
   const required = closure(gen);
   let why = null;
+  let revoked = null;
   for (const r of gen) {
     if (!covers(r, required)) { why ??= 'a pass holding fewer inputs than another of its generation (superseded)'; continue; }
     const c = await digests.changed(r);
+    if (!c && r.revoked) { revoked = REVOKED; continue; }
     if (!c) return { pass: r, why: null };
     why ??= c + ' changed';
   }
-  return { pass: null, why };
+  return { pass: null, why: revoked ?? why };
 }
 
 /**
@@ -571,6 +596,11 @@ async function main() {
     delete env.GLOWSTACK_E2E_FILE;
     if (p.routes && p.run.includes(SWEEP)) env.SWEEP_ROUTES = p.routes.run.join(',');
     // (lanes hands SWEEP_ROUTES to the sweep only)
+    // What runs gives up its passes of this state first: only its own new pass stands for it again.
+    for (const f of p.run) {
+      await revoke(join(root, slot('files', f)), digests);
+      if (f === SWEEP && p.routes) for (const r of p.routes.run) await revoke(join(root, slot('routes', r)), digests);
+    }
     const results = join(work, 'results.jsonl');
     const code = await lanes(p.run, a.jobs, (f) => ({ ...env, ...(f === SWEEP ? {} : { SWEEP_ROUTES: undefined }) }), results);
     clock('tests');

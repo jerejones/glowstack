@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { buildDigestOf, digest, goEnvNames, jsEnvNames, shEnvNames, topLevel, unscoped } from './digest.mjs';
 import { decode, functions, lineStarts, Sources } from './frontend.mjs';
 import { executed, union } from './pages.mjs';
-import { checkShipped, Digests, IO, keep, line, merged, passed, passes, plan, sameGeneration, SWEEP } from './run.mjs';
+import { checkShipped, Digests, IO, keep, line, merged, passed, passes, plan, revoke, sameGeneration, SWEEP } from './run.mjs';
 
 const top = (text) => topLevel(text, 'tsx');
 
@@ -471,5 +471,62 @@ test("a slot's listing leaves out what another run prunes between its steps", ()
     assert.throws(() => passes(dir, broken), /denied/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Review 1, finding 4: a forced run of gl failed and recorded nothing; the
+// next plan, with everything the same, skipped gl on its older pass.
+test('a run that fails or does not finish leaves no pass of its state to fall back to', async () => {
+  const f = fixture();
+  const file = 'ui/e2e/gl.test.mjs';
+  const dir = join(f.root, 'files', file.replace(/[^\w.-]+/g, '_') + '-' + require8(file));
+  const run = async () => plan([file], { all: false, digests: f.digests, root: f.root });
+  try {
+    f.now.set('file:' + file, 'g1').set('file:ui/e2e/launch.mjs', 'L1');
+    const pass = { key: 'p1', inputs: { ...f.gen(file), 'file:ui/e2e/launch.mjs': 'L1' } };
+    f.put('files', file, pass);
+    assert.deepEqual((await run()).skip, [file]);
+    // the forced run: its passes of this state revoked before it runs, then it fails (nothing recorded)
+    await revoke(dir, f.digests);
+    const p = await run();
+    assert.deepEqual(p.run, [file], 'the unchanged retry runs');
+    assert.match(p.why[file], /failed, or did not finish/);
+    // the state moves on and comes back: still the failure stands
+    f.now.set('file:ui/e2e/launch.mjs', 'L2');
+    assert.deepEqual((await run()).run, [file]);
+    f.now.set('file:ui/e2e/launch.mjs', 'L1');
+    assert.deepEqual((await run()).run, [file], 'back where it failed');
+    // a pass of another state is untouched by it
+    f.now.set('file:ui/e2e/launch.mjs', 'L0');
+    f.put('files', file, { key: 'p0', inputs: { ...f.gen(file), 'file:ui/e2e/launch.mjs': 'L0' } });
+    await revoke(join(dir), { ...f.digests, changed: async (r) => (r.key === 'p0' ? 'x' : null) }); // revoking at L1 again
+    assert.deepEqual((await run()).skip, [file], 'the pass at L0 stands');
+    // two passes match: both go
+    f.put('files', file, { key: 'p0b', inputs: { ...f.gen(file), 'file:ui/e2e/launch.mjs': 'L0', 'top:ui/e2e/x.mjs': 'x' } });
+    await revoke(dir, f.digests);
+    assert.deepEqual((await run()).run, [file], 'every matching pass revoked');
+    // only a new pass of the state stands for it again
+    f.put('files', file, { key: 'p0b', inputs: { ...f.gen(file), 'file:ui/e2e/launch.mjs': 'L0', 'top:ui/e2e/x.mjs': 'x' } });
+    assert.deepEqual((await run()).skip, [file]);
+    // a revoked pass still counts toward what its generation reached
+    await revoke(dir, f.digests);
+    f.put('files', file, { key: 'narrow', inputs: { ...f.gen(file), 'file:ui/e2e/launch.mjs': 'L0' } });
+    assert.match((await run()).why[file] ?? '', /superseded|failed/, 'a narrower pass after a revoked wider one');
+
+    // the sweep: a route revoked runs; the sweep's own pass revoked runs the whole of it
+    f.now.set('file:' + SWEEP, 's1');
+    f.put('files', SWEEP, { key: 'sw', inputs: { ...f.gen(SWEEP) }, routes: ['/v2/a', '/v2/b'] });
+    for (const r of ['/v2/a', '/v2/b']) f.put('routes', r, { key: 'r' + r.slice(-1), sweep: 'sw', inputs: { ...f.gen(SWEEP), ['file:' + r]: '1' } });
+    f.now.set('file:/v2/a', '1').set('file:/v2/b', '1');
+    const sweep = async () => plan([SWEEP], { all: false, digests: f.digests, root: f.root });
+    assert.deepEqual((await sweep()).skip, [SWEEP]);
+    await revoke(join(f.root, 'routes', '_v2_a-' + require8('/v2/a')), f.digests);
+    assert.deepEqual((await sweep()).routes.run, ['/v2/a']);
+    await revoke(join(f.root, 'files', SWEEP.replace(/[^\w.-]+/g, '_') + '-' + require8(SWEEP)), f.digests);
+    const whole = await sweep();
+    assert.equal(whole.routes, null, 'the whole sweep');
+    assert.match(whole.why[SWEEP], /failed, or did not finish/);
+  } finally {
+    f.done();
   }
 });
