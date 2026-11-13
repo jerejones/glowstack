@@ -489,13 +489,19 @@ describe('the house', { concurrency: 1 }, () => {
    */
   async function folds(page) {
     const layers = async () => (await (await fetch(quiet.url + '/api/v1/layers')).json()).layers;
+    // Nothing lit in the picture: every strip drawn off (stripLook, from the frames shown).
+    const dark = () => page.waitForFunction(() => window.glowstack.house().looks().every((l) => l.state !== 'lit'), null, { timeout: 15_000, polling: 'raf' });
     assert.deepEqual(await layers(), [], 'the quiet house has nothing on before');
-    const layout = (n) => page.waitForFunction(async (k) => {
-      const read = () => {
+    await dark();
+    // The screen with n cards, read once it has held still for a frame: each poll is a frame
+    // (polling raf), and the read is taken when it equals the one before.
+    const layout = async (n) => {
+      await page.evaluate(() => { window.__foldsWas = null; });
+      const h = await page.waitForFunction((k) => {
         const looks = [...document.querySelectorAll('main [data-look]')];
         const favs = document.querySelector('main section[aria-label="Favorites"] [role="group"], main section[aria-label="Looks"] [role="group"]');
         const last = looks.at(-1)?.getBoundingClientRect();
-        return {
+        const now = {
           cards: looks.length,
           gap: last && favs ? favs.getBoundingClientRect().top - last.bottom : null,
           wide: document.documentElement.scrollWidth > innerWidth,
@@ -504,12 +510,13 @@ describe('the house', { concurrency: 1 }, () => {
           dark: document.querySelector('main h2')?.textContent === 'The house is dark',
           text: document.querySelector('main')?.textContent ?? '',
         };
-      };
-      const was = JSON.stringify(read());
-      if (JSON.parse(was).cards !== k) return null;
-      await new Promise((ok) => requestAnimationFrame(ok));
-      return JSON.stringify(read()) === was ? JSON.parse(was) : null;
-    }, n, { timeout: 15_000 }).then((h) => h.jsonValue());
+        const key = JSON.stringify(now);
+        const held = window.__foldsWas === key;
+        window.__foldsWas = key;
+        return now.cards === k && held ? now : null;
+      }, n, { timeout: 15_000, polling: 'raf' });
+      return h.jsonValue();
+    };
     const gapOk = (l, at) => assert.ok(l.gap !== null && l.gap >= 16, `${at}: the last card ends ${l.gap} px above the favorites, not 16 or more`);
     try {
       busy(quiet.url);
@@ -541,10 +548,11 @@ describe('the house', { concurrency: 1 }, () => {
     } finally {
       glowctl(quiet.url, 'rm', '--all');
     }
-    // As it was: nothing on, on the page and on the server, the fades over.
-    await layout(0);
-    await page.waitForFunction(async (api) => (await (await fetch(api)).json()).layers.length === 0, quiet.url + '/api/v1/layers', { timeout: 15_000, polling: 'raf' });
+    // As it was: nothing on the server (a layer taken off leaves its list at once, internal/stack's
+    // Remove), no card on the page, and nothing lit in the picture once the fades are over.
     assert.deepEqual(await layers(), [], 'the quiet house has nothing on after');
+    await layout(0);
+    await dark();
   }
 
   test('the list of places shown when the picture failed to load gives way to the picture after a reload (review 1, M3)', { skip }, async () => {
