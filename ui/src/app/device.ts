@@ -48,9 +48,9 @@ export function parse(raw: string | null): DeviceSettings {
   }
   const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
   return {
-    tools: typeof o['tools'] === 'boolean' ? o['tools'] : DEFAULTS.tools,
-    name: typeof o['name'] === 'string' ? o['name'].slice(0, MAX_NAME) : DEFAULTS.name,
-    tryFirst: typeof o['tryFirst'] === 'boolean' ? o['tryFirst'] : DEFAULTS.tryFirst,
+    tools: typeof o.tools === 'boolean' ? o.tools : DEFAULTS.tools,
+    name: typeof o.name === 'string' ? o.name.slice(0, MAX_NAME) : DEFAULTS.name,
+    tryFirst: typeof o.tryFirst === 'boolean' ? o.tryFirst : DEFAULTS.tryFirst,
   };
 }
 
@@ -131,7 +131,7 @@ export async function renameScreen(name: string): Promise<boolean> {
     const res = await fetch(apiURL(pageAPIBase(document), 'sessions'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ device: document.documentElement.dataset['shell'] ?? 'phone', name: n, resume: session, rename: true }),
+      body: JSON.stringify({ device: document.documentElement.dataset.shell ?? 'phone', name: n, resume: session, rename: true }),
     });
     if (!res.ok) return false;
     const reply = (await res.json()) as { session?: string; resumed?: boolean };

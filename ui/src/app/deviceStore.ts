@@ -21,13 +21,13 @@ export function stored(): Record<string, unknown> {
 
 /** storedName is the name this screen was given on This phone, or "". */
 export function storedName(): string {
-  const n = stored()['name'];
+  const n = stored().name;
   return typeof n === 'string' ? n.slice(0, 40) : '';
 }
 
 /** storedTryFirst is whether this phone tries changes on screen first. */
 export function storedTryFirst(): boolean {
-  return stored()['tryFirst'] === true;
+  return stored().tryFirst === true;
 }
 
 /** keepTools keeps ?tools=off (or on) from the address the app was opened at as this device's setting (main.tsx, once). */
