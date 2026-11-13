@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { firstLoadFiles, gzipSize, inRange, latinFonts } from './first-load.ts';
+import { firstLoadFiles, gzipSize, inRange, latinFonts, NOTE, verdict, WATCH } from './first-load.ts';
 
 test('counts the entry, its preloads and stylesheets, once each', () => {
   const html = `<!doctype html><head>
@@ -49,4 +49,19 @@ test('inRange reads unicode-range', () => {
   assert.equal(inRange('U+0100-024F, u+0020-007e', 0x41), true);
   assert.equal(inRange('U+00??', 0x41), true);
   assert.equal(inRange('U+01??', 0x41), false);
+});
+
+// Decision 23: the size is watched, not a limit. Past WATCH the tool says so and passes; only a
+// chunk in the wrong place fails.
+test('the size is printed and never fails; past 300 kB it is worth a look; a chunk problem fails', () => {
+  const under = verdict(WATCH, 14, 3, []);
+  assert.equal(under.code, 0);
+  assert.equal(under.out[0], 'first load: 300.0 kB gzipped (index.html, 14 files and 3 fonts)');
+  assert.ok(!under.out.some((l) => l.startsWith(NOTE)), 'at 300 kB, no note');
+  const past = verdict(WATCH + 1, 14, 3, []);
+  assert.equal(past.code, 0, 'past 300 kB still passes');
+  assert.ok(past.out.some((l) => l.startsWith(NOTE + ': worth a look')), 'and says it is worth a look');
+  const chunk = verdict(100_000, 1, 1, ['the show editor is in the first load']);
+  assert.equal(chunk.code, 1, 'a chunk problem fails at any size');
+  assert.match(chunk.err.join('\n'), /the show editor is in the first load/);
 });

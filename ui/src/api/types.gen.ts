@@ -29,6 +29,7 @@ export interface Site {
   common_settings: Setting[] | null;
   palettes: Palette[] | null;
   cameras: Camera[] | null;
+  nodes: SiteNode[] | null;
   scene: Scene;
   geometry_version: string;
 }
@@ -210,6 +211,34 @@ export interface PlaceUngroup {
 export interface ControllerMarkOff {
   controller: string;
   off: boolean;
+}
+
+export interface TravelSave {
+  travel?: string;
+  name?: string;
+  def: Record<string, unknown> | null;
+  version?: string;
+  item?: string;
+}
+
+export interface TravelRename {
+  travel: string;
+  name: string;
+}
+
+export interface TravelID {
+  travel: string;
+  version?: string;
+}
+
+export interface TravelDuplicate {
+  travel: string;
+  name?: string;
+}
+
+export interface TravelMove {
+  travel: string;
+  before: string;
 }
 
 export interface TryOnLookSet {
@@ -409,6 +438,14 @@ export interface Travel {
   id: string;
   name: string;
   kind: 'flow' | 'local' | 'index' | 'axis' | 'radial' | 'route' | 'plan' | 'angular';
+  source: 'builtin' | 'config' | 'saved';
+  changed_here?: boolean;
+  renamed?: boolean;
+  path: boolean;
+  version: string;
+  def: Record<string, unknown> | null;
+  handle: TravelHandle;
+  fallback?: TravelFallback;
 }
 
 export interface Pattern {
@@ -449,6 +486,11 @@ export interface Camera {
   to?: number[];
   direction?: number[];
   fov: number;
+}
+
+export interface SiteNode {
+  id: string;
+  at: Point | null;
 }
 
 export interface Scene {
@@ -586,6 +628,28 @@ export interface Point {
   x: number;
   y: number;
   z: number;
+}
+
+export interface TravelHandle {
+  kind: 'path' | 'arrow' | 'pin' | 'around' | 'route' | 'none';
+  start?: TravelPoint;
+  points?: TravelPoint[];
+  closed?: boolean;
+  lap?: number;
+  direction?: Point;
+  heading?: number;
+  upright?: boolean;
+  horizontal?: boolean;
+  angle?: number;
+  forward: string;
+  backward: string;
+  near?: TravelLight;
+  far?: TravelLight;
+}
+
+export interface TravelFallback {
+  kind: 'flow' | 'local' | 'index' | 'axis' | 'radial' | 'route' | 'plan' | 'angular';
+  problem: string;
 }
 
 export interface WLEDEffect {
@@ -834,6 +898,17 @@ export interface Done {
   saved: boolean;
 }
 
+export interface TravelPoint {
+  node?: string;
+  at: Point | null;
+}
+
+export interface TravelLight {
+  light: number;
+  at: Point | null;
+  distance: number;
+}
+
 export interface HouseLook {
   id: string;
   name: string;
@@ -841,8 +916,11 @@ export interface HouseLook {
   pattern: string;
   place: Where;
   travel: string;
+  travels?: string[];
   brightness: number;
   settings: Record<string, unknown> | null;
+  values: Record<string, unknown> | null;
+  pitch: number;
   until: string | null;
   owner: string;
   device?: string;
@@ -893,6 +971,7 @@ export interface LibraryLook {
   source: 'config' | 'saved';
   shadows?: boolean;
   travel: string;
+  travels?: string[];
   thumb: string;
   line: string;
   tags: string[] | null;

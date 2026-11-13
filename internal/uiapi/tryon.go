@@ -232,10 +232,24 @@ func (u *ui) view(t *tryOn, house []stack.Layer) *tryState {
 }
 
 // stage puts next in place of the try-on at the command's commit, or not
-// at all.
+// at all: the house transaction's (House.Also), or, for a command outside
+// it, its write's (run.kept).
 func (x *run) stage(t *tryOn, next *tryState) {
 	next.version = t.versions.Add(1)
+	if x.h == nil {
+		x.kept = append(x.kept, func() { t.state.Store(next) })
+		return
+	}
 	x.h.Also(func() { t.state.Store(next) })
+}
+
+// house is the looks on the house as the command finds them: in its
+// house transaction, or, for a command outside it, as they are now.
+func (x *run) house() []stack.Layer {
+	if x.h == nil {
+		return x.u.app.Stack.List()
+	}
+	return x.h.Stack.List()
 }
 
 // errTryOnChanged refuses a command that named a version of the try-on

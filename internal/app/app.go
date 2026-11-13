@@ -139,10 +139,10 @@ type App struct {
 	gen            uint64 // increases on every reload
 	presetWarnings []string
 	// reloadMu and presetMu are the data gate (LockData, kept.go).
-	reloadMu       sync.Mutex
-	presetMu       sync.Mutex
-	showMu         sync.Mutex // the shows in effect: registered and written (shows.go)
-	showsWatch     atomic.Pointer[func(ShowsChange)]
+	reloadMu   sync.Mutex
+	presetMu   sync.Mutex
+	showMu     sync.Mutex // the shows in effect: registered and written (shows.go)
+	showsWatch atomic.Pointer[func(ShowsChange)]
 	// presetsContended is told when a caller waits for presetMu (OnContended).
 	presetsContended atomic.Pointer[func()]
 
@@ -353,7 +353,7 @@ func (a *App) RenderFrame(f clock.Frame) error {
 	// this one frame.
 	sampled := a.sampleNext.Swap(false)
 	comp.DrawCovered = sampled
-	a.layers = outputPath(f, eng, a.active, a.layers, comp, buf, stage, frames, func() {
+	a.layers = outputPath(f, eng, mappings, a.active, a.layers, comp, buf, stage, frames, func() {
 		comp.DrawCovered = false
 		a.observed = Observed{View: View{Config: cfg, Layout: lay, Mappings: mappings, Palettes: palettes, Engine: eng, Gen: gen},
 			Compositor: comp, Active: a.active, Sampled: sampled, Seq: f.Seq, Version: ver}

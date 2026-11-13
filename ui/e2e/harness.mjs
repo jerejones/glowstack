@@ -447,7 +447,9 @@ export function restFonts(requests) {
  * style a library adds at run time. It lists every element whose
  * touch-action lets a touch do less than the page's own pan and pinch,
  * and every range's grip (the element around an <input type="range">,
- * rangeInput.ts's gripProps) whatever its value, each as what it is,
+ * rangeInput.ts's gripProps) and every drag surface (data-drag: the
+ * wheel, the dial, a band strip and its handles, usePointerDrag.ts)
+ * whatever its value, each as what it is,
  * sorted. The page's own pan and pinch are auto, and manipulation (pan-x
  * pan-y pinch-zoom), which React Aria's usePress gives every pressable
  * element in a style it adds to the page: only double-tap zoom is off.
@@ -459,9 +461,10 @@ export function touchActions(page) {
     for (const el of document.querySelectorAll('*')) {
       const v = getComputedStyle(el).touchAction;
       const grip = [...el.children].some((c) => c.matches('input[type="range"]'));
-      if ((v === 'auto' || v === 'manipulation') && !grip) continue;
+      const drag = el.hasAttribute('data-drag');
+      if ((v === 'auto' || v === 'manipulation') && !grip && !drag) continue;
       const words = (el.getAttribute('aria-label') ?? el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 40);
-      out.push(`${grip ? "a range's grip" : el.localName === 'canvas' ? "the house's canvas" : `<${el.localName}> "${words}"`}: ${v}`);
+      out.push(`${grip ? "a range's grip" : drag ? 'a drag surface' : el.localName === 'canvas' ? "the house's canvas" : `<${el.localName}> "${words}"`}: ${v}`);
     }
     return out.sort();
   });

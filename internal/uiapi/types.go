@@ -47,6 +47,11 @@ var Wire = []any{
 	PlaceGroupSet{},
 	PlaceUngroup{},
 	ControllerMarkOff{},
+	TravelSave{},
+	TravelRename{},
+	TravelID{},
+	TravelDuplicate{},
+	TravelMove{},
 	TryOnLookSet{},
 	TryOnChange{},
 	TryOnItem{},
@@ -145,7 +150,10 @@ type Site struct {
 	// Cameras are the views of the house the config names; empty when it
 	// names none, and the house frames its lights itself.
 	Cameras []Camera `json:"cameras"`
-	Scene   Scene    `json:"scene"`
+	// Nodes are the layout's nodes, which a path's start and a pin snap
+	// to (TravelHandle).
+	Nodes []SiteNode `json:"nodes"`
+	Scene Scene      `json:"scene"`
 	// GeometryVersion names the geometry's content apart from its
 	// generation field: when it is the same after a reload, the lights
 	// did not move and a client may keep the geometry it has.
@@ -313,13 +321,128 @@ type Point struct {
 	Z float64 `json:"z"`
 }
 
-// Travel is a way a pattern moves across the house.
+// Travel is a way a pattern moves across the house: one of the config's
+// (mappings.yaml), one made in the app (mappings.saved.yaml, slice E4), or
+// a built-in. The site document lists them in the order given in the app,
+// then the config's; a travel deleted here is not listed.
 type Travel struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	// Kind is how it is made: flow, local, index, axis, radial, route,
-	// plan or angular (config.Kind…).
+	// plan or angular (config.Kind…), as its definition says (see
+	// Fallback for one that doesn't fit the house).
 	Kind string `json:"kind" ts:"'flow' | 'local' | 'index' | 'axis' | 'radial' | 'route' | 'plan' | 'angular'"`
+	// Source is where it comes from: "builtin" (local, index and plan),
+	// "config" (mappings.yaml) or "saved" (made in the app). Only a saved
+	// one can be deleted; a config one changed here can be restored.
+	Source string `json:"source" ts:"'builtin' | 'config' | 'saved'"`
+	// ChangedHere is set on a config travel whose definition was changed
+	// in the app ("Changed here", with "Restore original").
+	ChangedHere bool `json:"changed_here,omitempty"`
+	// Renamed is set when its name was given in the app.
+	Renamed bool `json:"renamed,omitempty"`
+	// Path is set on a travel that is a path a look can be put on and
+	// that can be saved: not local, index or plan ("each strip by itself"
+	// and the wiring's and the plan's own orders are not paths).
+	Path bool `json:"path"`
+	// Version names its definition as it is now: travel.save, .restore
+	// and .delete carry the one the screen showed (decision 19).
+	Version string `json:"version"`
+	// Def is its definition, as a mappings.yaml entry's fields without the
+	// id: what travel.save takes, with the handles' values put in.
+	Def map[string]any `json:"def"`
+	// Handle is what the studio draws and drags for it on the house, from
+	// its definition (Def), so a travel that fell back can be redrawn.
+	Handle TravelHandle `json:"handle"`
+	// Fallback is set on a travel kept by the app whose definition no
+	// longer fits the house (a node it names was removed by hand): what it
+	// is used as meanwhile, and why. Kind, Path, Def and Handle are still
+	// its definition's, which travel.save repairs under the same id.
+	Fallback *TravelFallback `json:"fallback,omitempty"`
+}
+
+// TravelFallback is what a travel that doesn't fit the house is used as.
+type TravelFallback struct {
+	// Kind is the kind in use: the config's own travel of that id
+	// ("Changed here" that no longer fits), else "local", each strip by
+	// itself.
+	Kind string `json:"kind" ts:"'flow' | 'local' | 'index' | 'axis' | 'radial' | 'route' | 'plan' | 'angular'"`
+	// Problem says why, in words: "unknown node \"gate-x\"".
+	Problem string `json:"problem"`
+}
+
+// TravelHandle is what the studio's handle for a travel needs (slice D6
+// draws it): by kind, the points to draw and drag, the travel's two
+// directions in words, and the lights at its two ends. Positions are in
+// meters, Z up; a point whose position is not known is null.
+type TravelHandle struct {
+	// Kind is the handle: "path" (a flow: the path along the strips and
+	// its start pin), "arrow" (axis: an arrow across the property with a
+	// turn handle), "pin" (radial: a pin and rings out from it), "around"
+	// (angular: a center pin and a curved arrow), "route" (strips clicked
+	// in order) or "none" (local, index and plan).
+	Kind string `json:"kind" ts:"'path' | 'arrow' | 'pin' | 'around' | 'route' | 'none'"`
+	// Start is a path's start (a flow's origin node), a pin's point
+	// (radial) or the middle a travel goes around (angular).
+	Start *TravelPoint `json:"start,omitempty"`
+	// Points are a route's points, in order.
+	Points []TravelPoint `json:"points,omitempty"`
+	// Closed is set on a route whose last point joins its first.
+	Closed bool `json:"closed,omitempty"`
+	// Lap is the meters of pattern one lap carries: a route's lap (its
+	// length when it gives none) or an angular travel's lap; 0 for none.
+	Lap float64 `json:"lap,omitempty"`
+	// Direction is an arrow's direction, a unit vector.
+	Direction *Point `json:"direction,omitempty"`
+	// Heading is an arrow's direction across the ground, in degrees
+	// counter-clockwise from +x seen from above (as mappings.yaml's
+	// angle); null when it points straight up or down.
+	Heading *float64 `json:"heading,omitempty"`
+	// Upright is set on an arrow that points more up or down than across:
+	// it has little or no length on the ground (D6 settles its start
+	// mark).
+	Upright bool `json:"upright,omitempty"`
+	// Horizontal is set on a pin whose distances ignore height.
+	Horizontal bool `json:"horizontal,omitempty"`
+	// Angle is where an angular travel's lap starts, in degrees
+	// counter-clockwise from +x seen from above.
+	Angle float64 `json:"angle,omitempty"`
+	// Forward and Backward say the travel's two directions: a pattern
+	// moving forward (a positive speed) goes the first way. "Away from the
+	// start", "Toward the start"; "Down", "Up".
+	Forward  string `json:"forward"`
+	Backward string `json:"backward"`
+	// Near and Far are the lights the travel reaches first and last (the
+	// smallest and the largest distance along it; a tie goes to the first
+	// light in the house's order); absent for local, index and plan and
+	// when it reaches no light.
+	Near *TravelLight `json:"near,omitempty"`
+	Far  *TravelLight `json:"far,omitempty"`
+}
+
+// TravelPoint is a point a handle draws: a node of the layout, or a
+// point given in meters.
+type TravelPoint struct {
+	// Node is the layout node it is at, or "" for a point given in meters.
+	Node string `json:"node,omitempty"`
+	// At is where it is; null when its position is not known.
+	At *Point `json:"at"`
+}
+
+// TravelLight is a light at one end of a travel: its global id, where it
+// is (null when not known) and its distance along the travel in meters.
+type TravelLight struct {
+	Light    int32   `json:"light"`
+	At       *Point  `json:"at"`
+	Distance float64 `json:"distance"`
+}
+
+// SiteNode is a point of the layout a path can start at or a pin can be put
+// on: where strips meet, end or are joined.
+type SiteNode struct {
+	ID string `json:"id"`
+	// At is where it is; null when its position is not known.
+	At *Point `json:"at"`
 }
 
 // Pattern is a raw pattern and the settings it takes.
@@ -842,12 +965,29 @@ type HouseLook struct {
 	Place   Where  `json:"place"`
 	// Travel is the travel its pattern moves along.
 	Travel string `json:"travel"`
+	// Travels are every saved travel it moves along: its own (or its
+	// place's), and, for a show, each its cues name. A travel saved,
+	// restored or deleted changes it at once ("Used by", "on the house
+	// now"). Absent when none (optional on the wire, so older fixtures
+	// type-check).
+	Travels []string `json:"travels,omitempty"`
 	// Brightness is the brightness it asks for, 0 to 1.
 	Brightness float64 `json:"brightness"`
 	// Its delivered brightness, through the power limit, is in the power
 	// topic.
 	// Settings are the settings it sets itself, over its look's.
 	Settings map[string]any `json:"settings"`
+	// Values are the settings it plays with: its saved look's, with its
+	// own (Settings) over them. A setting not here plays at its pattern's
+	// default (the site document's schema). A screen that edits a look's
+	// settings reads them here.
+	Values map[string]any `json:"values"`
+	// Pitch is the meters a light of it takes, as the renderer turns a
+	// length in lights ("12 px") into meters for it: the pitch of the run
+	// that has most of its lights (the engine's areaPitch). A screen says
+	// and writes lights with this and nothing else. 0 when it cannot be
+	// inspected.
+	Pitch float64 `json:"pitch"`
 	// Until is when it takes itself off; null if it stays on.
 	Until *time.Time `json:"until"`
 	// Owner is who it belongs to: "api", "cli", "calibration", or
@@ -1066,6 +1206,9 @@ type LibraryLook struct {
 	Shadows bool `json:"shadows,omitempty"`
 	// Travel is the travel it names, "" for the place's own.
 	Travel string `json:"travel"`
+	// Travels are every travel it names: its own, and, for a show, each
+	// its cues name ("Used by" on Travel paths). Absent when none.
+	Travels []string `json:"travels,omitempty"`
 	// Thumb is the thumbnail's URL relative to the API, with its version:
 	// it changes when the look does.
 	Thumb string `json:"thumb"`
@@ -1348,6 +1491,55 @@ type PlaceGroupSet struct {
 // that is on keeps the places it is on.
 type PlaceUngroup struct {
 	Group string `json:"place"`
+}
+
+// TravelSave is travel.save (slice E4): with no travel, a new travel
+// named Name, made from Def; with one, that travel's definition becomes
+// Def (a config travel is then "Changed here"). Def takes a mappings.yaml
+// entry's fields (Travel.Def). A change names the Version the screen
+// showed, and is refused "changed" when the travel is no longer that.
+// When looks use the travel it asks first (needs_confirm), naming them;
+// confirmed, each look that is on follows the new path at once. Item, when
+// set, is a look of this screen's try-on that carries this travel unsaved
+// (an inline mapping): it is made to travel along the saved one, in the
+// same change.
+type TravelSave struct {
+	Travel  string         `json:"travel,omitempty"`
+	Name    string         `json:"name,omitempty"`
+	Def     map[string]any `json:"def"`
+	Version string         `json:"version,omitempty"`
+	Item    string         `json:"item,omitempty"`
+}
+
+// TravelRename is travel.rename: the travel takes Name, 1 to 40
+// characters and no other travel's; with no name, its config name again.
+// No look changes.
+type TravelRename struct {
+	Travel string `json:"travel"`
+	Name   string `json:"name"`
+}
+
+// TravelID is travel.delete (a travel made here; the looks on it then
+// travel each strip by itself) and travel.restore (a config travel
+// changed here goes back to the config's). Version is the one the screen
+// showed. When looks use it, it asks first (needs_confirm), naming them.
+type TravelID struct {
+	Travel  string `json:"travel"`
+	Version string `json:"version,omitempty"`
+}
+
+// TravelDuplicate is travel.duplicate: a new travel made here with the
+// travel's definition, named Name or "<name> 2". No look uses it.
+type TravelDuplicate struct {
+	Travel string `json:"travel"`
+	Name   string `json:"name,omitempty"`
+}
+
+// TravelMove is travel.move: the travel goes before Before, or last when
+// Before is empty, in the order the lists show. No look changes.
+type TravelMove struct {
+	Travel string `json:"travel"`
+	Before string `json:"before"`
 }
 
 // ControllerMarkOff is controller.mark_off: a note that the controller is

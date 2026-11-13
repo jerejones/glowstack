@@ -438,6 +438,7 @@ export const KIT_TIMERS: Record<string, string> = {
   'src/kit/pressRepeat.ts:HOLD_MS': "a stepper's hold, the design's 450 ms: when a held press claims the touch, not motion drawn",
   'src/kit/pressRepeat.ts:REPEAT_MS': "a stepper's repeat, the design's 80 ms: how fast a held press steps, not motion drawn",
   'src/kit/Settings.tsx:ms': "the page's clock handed to createPressRepeat: the delays are pressRepeat.ts's, checked there",
+  'src/kit/useHeldValue.ts:0': "a pointer let go is judged after the control's own handlers have run (the next task): an order of events, not motion drawn",
 };
 
 /** The one file that asks for reduced motion (styles/motion.ts): what reads it follows it as it changes. */
@@ -453,6 +454,9 @@ export const MOTION_FILE = 'src/styles/motion.ts';
 export const LAYOUT_READS: Record<string, string> = {
   'src/house/house.ts': 'it reads its canvas at each draw and pick; HouseStage observes the canvas and calls resize()',
   'src/kit/rangeInput.ts': 'it reads the track at the pointer event it handles',
+  'src/kit/Bands.tsx': 'it reads the strip at the pointer event it handles',
+  'src/kit/Dial.tsx': 'it reads the dial at the pointer event it handles',
+  'src/kit/Wheel.tsx': 'it reads the disc at the pointer event it handles',
 };
 const LAYOUT_READ = /\.(?:getBoundingClientRect|getClientRects)\(|\.(?:client|offset|scroll)(?:Width|Height)\b|\bfontSize\b/;
 
@@ -1044,6 +1048,9 @@ export function sourceProblems(file: string, t: Tree): string[] {
  */
 export const STAYS_LIVE: Record<string, string> = {
   'NumberEditor.onCancel': 'Cancel stays usable while the editor waits (data-stays-live): it leaves the editor and changes nothing',
+  'Seed.onCancel': "tells the sender a typed seed's gesture ended unsent: it sends nothing, and must reach the sender after the link closes (WP5 review 3, M2)",
+  'BandRows.onOpen': "a band row's header (data-stays-live) opens or closes the row: it changes no light",
+  'PaletteList.onFavorite': 'a palette\'s star (data-stays-live) is kept on the device: it changes no light',
 };
 
 /**

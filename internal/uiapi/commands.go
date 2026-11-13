@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -104,6 +105,12 @@ func init() {
 		"place.group":         {args: func() any { return &PlaceGroupSet{} }, run: placeGroup, kept: true, places: true},
 		"place.ungroup":       {args: func() any { return &PlaceUngroup{} }, run: placeUngroup, kept: true, places: true},
 		"controller.mark_off": {args: func() any { return &ControllerMarkOff{} }, run: controllerMarkOff, kept: true, places: true},
+		"travel.save":         {args: func() any { return &TravelSave{} }, run: travelSave, kept: true, places: true},
+		"travel.rename":       {args: func() any { return &TravelRename{} }, run: travelRename, kept: true, places: true},
+		"travel.delete":       {args: func() any { return &TravelID{} }, run: travelDelete, kept: true, places: true},
+		"travel.restore":      {args: func() any { return &TravelID{} }, run: travelRestore, kept: true, places: true},
+		"travel.duplicate":    {args: func() any { return &TravelDuplicate{} }, run: travelDuplicate, kept: true, places: true},
+		"travel.move":         {args: func() any { return &TravelMove{} }, run: travelMove, kept: true, places: true},
 		"show.open":           {args: func() any { return &ShowOpen{} }, run: showOpen, screen: true},
 		"show.close":          {args: func() any { return &ShowClose{} }, run: showClose, screen: true},
 		"show.set":            {args: func() any { return &ShowSet{} }, run: showSet, screen: true},
@@ -164,8 +171,20 @@ type run struct {
 	// for the watch (touches).
 	placesThings []string
 	placesSaid   []string
-	// placesNote is what could not be done once places.yaml was replaced.
+	// placesNote is what could not be done once places.yaml or
+	// mappings.saved.yaml was replaced.
 	placesNote string
+	// kept are the changes beyond the house (a try-on) that a command
+	// outside the house transaction makes with its write, at its marking
+	// point, or not at all (stage).
+	kept []func()
+	// travels, when set, is the travels file this command leaves (E4),
+	// with its sentence and the ids it names: written at the commit, as
+	// one file, or not at all. Its things and words for the watch are
+	// placesThings and placesSaid, the data folder's one watch.
+	travels     *config.Travels
+	travelsText string
+	travelsIDs  []string
 	// then, if set, is run once the command is done, before the hub
 	// publishes: what follows from it that is not state (the try-ons'
 	// drawers started or stopped). It must not fail the command.
@@ -473,7 +492,7 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 			}()
 			out, said = run(x, args)
 			if said == nil && kind == stepOfPlaces {
-				if said = x.groupClash(kind); said == nil && x.places != nil {
+				if said = x.groupClash(kind); said == nil && (x.places != nil || x.travels != nil) {
 					if hold := u.hooks.committing.Load(); hold != nil {
 						(*hold)(name)
 					}
@@ -483,6 +502,9 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		}()
 		if said == nil && err == nil {
 			if !registered {
+				for _, fn := range x.kept {
+					fn()
+				}
 				x.register() // it wrote nothing: just after it ran
 			}
 			out.Undo, out.UndoStep = u.stepsText(steps)
@@ -731,12 +753,32 @@ type hooks struct {
 	putBackByPosition atomic.Bool
 }
 
-// keepPlaces writes the overlay a command leaves (places.yaml) and puts it
-// in use, under the data gate the command holds, at its deadline or not
-// at all; its undo items are registered at the write's marking point.
+// keepPlaces writes the file a places or travel command leaves
+// (places.yaml or mappings.saved.yaml, never both: two renames can't be
+// one change) and puts it in use, under the data gate the command holds,
+// at its deadline or not at all. At the write's marking point, once it is
+// published, what goes with it beyond the house is made (x.kept, a
+// try-on's look that now names a travel) and its undo items registered.
 func (u *ui) keepPlaces(x *run) *ErrorDetail {
-	note, told, err := x.held.SetPlaces(app.PlacesWrite{Places: *x.places, Last: x.guard, By: x.by, Text: x.placesText,
-		IDs: x.placesIDs, Things: x.placesThings, Words: joinAnd(x.placesSaid), Commit: x.register})
+	commit := func() {
+		for _, fn := range x.kept {
+			fn()
+		}
+		x.register()
+	}
+	var note string
+	var told func()
+	var err error
+	switch {
+	case x.places != nil && x.travels != nil:
+		err = fmt.Errorf("%w: a change writes places.yaml or mappings.saved.yaml, not both", app.ErrTravelsWrite)
+	case x.places != nil:
+		note, told, err = x.held.SetPlaces(app.PlacesWrite{Places: *x.places, Last: x.guard, By: x.by, Text: x.placesText,
+			IDs: x.placesIDs, Things: x.placesThings, Words: joinAnd(x.placesSaid), Commit: commit})
+	default:
+		note, told, err = x.held.SetTravels(app.TravelsWrite{Travels: *x.travels, Last: x.guard, By: x.by, Text: cmpOr(x.travelsText, x.placesText),
+			IDs: x.travelsIDs, Things: x.placesThings, Words: joinAnd(x.placesSaid), Commit: commit})
+	}
 	if err != nil {
 		return notSaved(err)
 	}
@@ -776,6 +818,12 @@ func notSaved(err error) *ErrorDetail {
 		e.Code, e.Fix = "places_unreadable", "Fix places.yaml in the data folder, then reload the config."
 	case errors.Is(err, app.ErrPlacesShadow):
 		e.Code = "id_taken"
+	case errors.Is(err, app.ErrTravelsChanged):
+		e.Code, e.Fix = "travels_changed", "Reload the config to read mappings.saved.yaml again, then try again."
+	case errors.Is(err, app.ErrTravelsUnreadable):
+		e.Code, e.Fix = "travels_unreadable", "Fix mappings.saved.yaml in the data folder, then reload the config."
+	case errors.Is(err, app.ErrTravelFit):
+		e.Code = "doesnt_fit"
 	}
 	return e
 }

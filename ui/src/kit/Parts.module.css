@@ -103,6 +103,20 @@
   border-radius: var(--radius-pill);
 }
 
+/* The wheel's disc while its code loads, the same size, so nothing moves when it arrives. */
+.sk_disc {
+  width: min(var(--w, 264px), 100%);
+  aspect-ratio: 1;
+  margin-inline: auto;
+  border-radius: var(--radius-pill);
+}
+
+.sk_dial {
+  width: var(--w, 168px);
+  aspect-ratio: 1;
+  border-radius: var(--radius-pill);
+}
+
 /* A tile: a number with its name (d-states's Tile). It opens its detail. */
 .tile {
   display: flex;

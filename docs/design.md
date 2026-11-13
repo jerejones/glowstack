@@ -85,6 +85,8 @@ hand-edited ones:
 |---|---|---|
 | `anchors.yaml` | Measured anchors from calibration; overrides `layout.yaml` | Calibration |
 | `presets.saved.yaml` | Presets saved through the API or HA; adds to `presets.yaml` | Saved from HA |
+| `places.yaml` | Places' names, order and groups, kept by the app | A place renamed, moved or grouped |
+| `mappings.saved.yaml` | Travels made, changed, named, ordered and deleted in the app; over `mappings.yaml` | A travel saved in the app |
 | `state.json` | The current stack | Every change (debounced) |
 | `brightness.json` | Master and zone brightness, so a restart doesn't jump to full | Every change (debounced) |
 | `dimmers.json` | Who last set the whole-house and each zone's brightness, and when | Every change (debounced) |
@@ -656,6 +658,56 @@ overwritten (the command is refused), and a reload reads it. An edit
 saved in the instant between that comparison and the replace can be
 lost, so edit the file with Glowstack stopped, or expect a refusal on its
 next write; the file each write replaced is kept as `places.yaml.prev`.
+
+#### Travels kept by the app
+
+A mapping is a "travel" in the interface. Travels made or changed in the
+app are kept in the data folder's `mappings.saved.yaml`, written by the
+`travel.*` commands (slice E4), and read over `mappings.yaml`, which is
+never written:
+
+```yaml
+schema: 1
+travels:                    # each takes a mappings.yaml entry's fields
+  - { id: falling, kind: axis, direction: [0, 0, -1] }   # made here
+  - { id: front-sweep, origin: gate-w }                   # a config travel changed here
+names: { falling: Falling from the tower, east-west: Across the yard }
+order: [falling, front-sweep]   # an id not listed keeps the config's order
+deleted: [old-spiral]           # made here and deleted
+```
+
+- **A look that is on follows its saved path.** Saving a travel, restoring
+  a config travel to its original or deleting one changes every look that
+  moves along it at once, on the house and inside a show (a cue that
+  names it), with its pattern carrying on; a screen's try-on follows too,
+  its pattern starting again. Nothing is
+  reloaded and no other look changes. So the command asks first when a
+  look uses the travel, naming every one, and says which are on the house
+  now.
+- **Deleted** is only for a travel made here. Its id stays in `deleted`: a
+  look that names it travels each strip by itself (a `local` mapping of
+  that id), is never dropped, and no new travel takes the id. A config
+  travel has no Delete; changed here, it has Restore original.
+- **The config stands on its own.** A zone's or a segment's travel, and
+  the default, name `mappings.yaml`'s travels. A saved travel that no
+  longer fits the layout (a node it names was removed) is used as the
+  config's travel of that id, or else as each strip by itself, with a
+  warning; it never stops the config loading.
+- **The file is yours too**, and is guarded as `places.yaml` is: one that
+  doesn't load is logged, the config's travels are used, and it is not
+  written until you fix it; an edit on disk at Glowstack's final
+  comparison is never overwritten (the command is refused); the file each
+  write replaced is kept as `mappings.saved.yaml.prev`.
+- **What the studio's handles need** comes with each travel in the site
+  document (`Travel.Handle`): a path's start node, an arrow's direction
+  (with its heading across the ground, and whether it points more up or
+  down than across), a pin, a middle and its lap, a route's points; the
+  two directions in words ("Away from the start" and "Toward the start",
+  "Down" and "Up"); the lights it reaches first and last, a tie going
+  to the light that comes first in the house's order. A saved travel that
+  no longer fits keeps its own definition and handle, says what it is
+  used as meanwhile and why (`Travel.Fallback`), and is repaired by saving
+  it again under its own id.
 
 ### Mappings
 
@@ -2241,8 +2293,86 @@ one control, used wherever that kind appears.
   folds away. A sheet slides up. Under reduced motion none of these move:
   the card simply changes or goes.
 
-The color wheel, the angle dial, the bands strip and the palette list are
-built with the screens that first use them.
+### Every kind of setting
+
+A look's settings are drawn from its pattern's schema (the site
+document's `patterns[].settings` and `common_settings`): one control per
+kind, in one column, the look's own settings under its name, a part's
+under the part's name ("Gradient", "Act 1 · Dusk"), and the ones every
+look has under "Every look". The setting names are the design's words
+(`ui/src/kit/labels.ts`: "Fades in over", "Sparkles", "White LED"),
+else the setting's own name made readable.
+
+| Kind | Control |
+|---|---|
+| `color` | A row with the color's dot and name, opening **Color** |
+| `colors`, a `list` of `{color, width}` | A row with the colors' strip, opening **Bands** (a list of colors is the same screen with no widths) |
+| any other `list` | A row opening the list's parts, each with its own settings, with Remove and "Add one more" |
+| `palette` | A row with the palette's strip and name, opening the palette list |
+| `mapping` | "Travel": a row opening the site's travels |
+| `blend` and `opacity` | One row, **See-through**, opening the See-through list (a part of a pattern has its own) |
+| `brightness` | The brightness strip |
+| `length` | A slider and all three units |
+| `speed` | The signed slider, "Backward", "Stopped", "Forward" |
+| `duration`, `rate`, `density`, `fraction`, `number`, `int` | A slider with the unit in words ("2 seconds", "6 per meter, each second", "15%") |
+| `angle` | The dial, with what 0° points at |
+| `bool` | A switch with the word beside it |
+| `enum` | Segments up to four; more than four is a row opening the list |
+| `seed` | The number and Shuffle |
+
+A row that opens a list, a color or the bands opens it as a screen of its
+own (`look/{id}/setting?name=…`), titled with the setting's name and
+closed with the down arrow, so a list never scrolls inside a screen that
+scrolls. A value this screen cannot read is said as it is, with "Use the
+look's own", which removes the look's own value.
+
+- **Color** is the color in words with its W, the swatches (Red, Orange,
+  Yellow, Green, Blue, Purple, Warm white), the wheel, and **Warm white**,
+  an amount of the white LED, as its own strip. The wheel is made of dots:
+  around is the hue, from red at the top going clockwise; toward the
+  middle is paler; it has no brightness. It is one stop for the keyboard:
+  left and right go around, up goes out and down goes in. On a phone a tap
+  picks the color under it and a finger that starts sideways drags it; a
+  finger that starts up or down scrolls the screen and changes nothing.
+  The dial and the band handles take a touch the same way. Choosing a
+  swatch keeps the warm white; Warm white is the white LED alone. 0% warm
+  white leaves the white LED to the look's White LED setting.
+- **Naming a color.** A color matching a swatch's red, green and blue is
+  called by the swatch ("Red"). Otherwise: no light is "Dark"; equal
+  red, green and blue is "White" ("Gray" when dim); else the hue's name
+  (red, orange, amber, yellow, lime, green, teal, cyan, sky blue, blue,
+  purple, magenta, pink), then how strong it is: 80% and over is the name
+  alone, 45% to 80% is "Orange, a little pale", 12% to 45% "Pale orange",
+  under 12% "White"; a color under 35% of full value is "Dark …". The
+  white LED is said after: "Red + 10% warm white"; the white LED alone is
+  "Warm white", or "60% warm white". The wheel is spoken by the same name.
+- **Bands.** One repeat as a strip, its length in all three units, pinned
+  while the rows scroll. Only the chosen band has its two handles; a
+  handle moves the edge between two bands (one grows, its neighbor
+  shrinks, never below one light), and is a slider for the keyboard. The
+  rows below do everything by pressing: the stepper (this band only, so
+  the repeat changes), Change color, Move left and Move right (they wrap),
+  Remove (not the last band) and "Add a band" (after the open one, like
+  it; else after the last, 6 lights, in its color; 12 is the most).
+- **The palette list** puts favorites first, the chosen one filled. The
+  star beside each row is this device's.
+- **The dial** turns to a finger on it; the arrows step one degree;
+  tapping the number types it.
+- **See-through** is the five rows (Off, Mixes with it, Adds its light,
+  Keeps the brighter, Tints it) and, for all but Off, the slider "This
+  look", 5% to 100%. Off writes `replace` at full strength; Mixes with it
+  from Off sets 50%; the other three keep 100%; changing among the four
+  keeps the amount. The row chosen is the person's while the list is open.
+- **More settings** edits a look that is on: changes go to the house as
+  they are made, and the whole visit, the screens it opens included, is
+  one step for Undo. A control shows what the house has, except while the
+  person is moving it: when they let go, or the move is cancelled or
+  refused, it shows the house again, and a change made elsewhere shows as
+  it comes. A slider's range stays put while it is dragged. A
+  setting that decides when random things happen (a sparkle's fade, how
+  often a firework bursts) goes to the house when the finger lifts. A
+  length in lights is in the look's own lights, as the renderer counts
+  them.
 
 ### Lost connection
 

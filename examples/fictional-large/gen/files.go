@@ -460,6 +460,45 @@ func fakeFlags(s *site) []byte {
 // reads the site as before. It also marks the east fence's controller as
 // switched off on purpose (slice E5): it answers and lights nothing, so it
 // reads as idle, noted "expected to be off".
+// travelsYAML is mappings.saved.yaml as Glowstack itself writes it: the
+// travels kept by the app (slice E4). One of each sort the app keeps: a
+// path made here, an arrow straight down (no length on the ground: the
+// studio's start mark for it is D6's rule), a config travel changed here,
+// a config travel renamed, an order given, and a travel deleted here
+// whose id now travels each strip by itself. The made path's name is 40
+// characters, the longest a travel takes.
+func travelsYAML() []byte {
+	travel := func(id, fields string) config.SavedTravel {
+		var f map[string]any
+		if err := yaml.Unmarshal([]byte(fields), &f); err != nil {
+			panic(err)
+		}
+		st, err := config.ParseTravel(id, f)
+		if err != nil {
+			panic(fmt.Sprintf("travel %s: %v", id, err))
+		}
+		return st
+	}
+	b, err := config.EncodeTravelsFile(config.Travels{
+		Saved: []config.SavedTravel{
+			travel("falling", `{ kind: axis, direction: [0, 0, -1] }`),
+			travel("from-the-cart-gate", `{ origin: fence-post-20, loops: meet, unreached: dark }`),
+			travel("yard-sweep", `{ origin: tower-leg-sw-foot, warp: linear, loops: meet, unreached: local }`),
+		},
+		Names: map[string]string{
+			"falling":            "Falling from the tower top to the ground",
+			"from-the-cart-gate": "From the cart gate",
+			"west-to-east":       "Across the yard",
+		},
+		Order:   []string{"from-the-cart-gate", "falling", "yard-sweep"},
+		Deleted: []string{"old-spiral"},
+	})
+	if err != nil {
+		panic(err)
+	}
+	return append([]byte(generated), b...)
+}
+
 func placesYAML() []byte {
 	b, err := config.EncodePlacesFile(config.Places{
 		Names:       map[string]string{"group:way-in": "Way in"},

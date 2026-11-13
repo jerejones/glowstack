@@ -113,10 +113,14 @@ func (u *ui) houseDetail() (House, []lookPath) {
 		hl := HouseLook{
 			ID: l.ID, Name: u.app.LookName(shown), Look: shown.Preset, Pattern: f.pattern,
 			Owner: l.Owner, Started: l.Created, Settings: l.Params, Brightness: f.brightness,
-			Place: f.where, Travel: f.travel,
+			Place: f.where, Travel: f.travel, Travels: u.layerTravels(v, l),
 		}
 		if hl.Settings == nil {
 			hl.Settings = map[string]any{}
+		}
+		hl.Values = f.values
+		if hl.Values == nil {
+			hl.Values = map[string]any{}
 		}
 		if zone, ok := strings.CutPrefix(l.Owner, stack.OwnerWLEDPrefix); ok {
 			hl.Device, _, _ = strings.Cut(zone, "/")
@@ -136,8 +140,11 @@ func (u *ui) houseDetail() (House, []lookPath) {
 		if err != nil {
 			L = nil
 		}
+		if L != nil {
+			hl.Pitch = L.Pitch
+		}
 		named, kind := travelOf(v, L, &l)
-		hl.About = about(L, hl.Name, named, kind, describedAs(v.Config, saved, l.Preset, hl.Pattern)...)
+		hl.About = about(L, hl.Name, travelWord(v.Config, named), kind, describedAs(v.Config, saved, l.Preset, hl.Pattern)...)
 		cover = append(cover, coverLook{id: l.ID, name: hl.Name, lights: pix})
 		h.Looks = append(h.Looks, hl)
 	}
@@ -203,6 +210,8 @@ type facts struct {
 	pattern    string
 	brightness float64
 	travel     string
+	// values are the settings it plays with: its saved look's, with its own over them.
+	values map[string]any
 }
 
 // lookFacts reads a look's facts on the view v, naming its places as the
@@ -217,7 +226,7 @@ func (u *ui) lookFacts(v app.View, site *Site, l stack.Layer) facts {
 		}
 		return out
 	}
-	f := facts{pattern: l.Effect, brightness: 1,
+	f := facts{pattern: l.Effect, brightness: 1, values: l.Params,
 		where: Where{Targets: ref(l.Areas()), Except: ref(l.Except), Spans: [][2]int32{}, Name: u.app.PlaceName(l)}}
 	if pix, err := v.Engine.Pixels(&l); err == nil {
 		for _, r := range frames.Ranges(pix) {
@@ -227,6 +236,9 @@ func (u *ui) lookFacts(v app.View, site *Site, l stack.Layer) facts {
 	}
 	if effect, params, err := v.Engine.Expand(&l); err == nil {
 		f.pattern = effect
+		if params != nil {
+			f.values = params
+		}
 		common, _ := render.SplitParams(params)
 		if c, err := render.ResolveCommon(common, render.Env{Pitch: 1, Palettes: v.Palettes}); err == nil {
 			f.brightness = float64(c.Brightness)
@@ -323,7 +335,7 @@ func (u *ui) library() Library {
 		if p, ok := cfg.Preset(l.Preset); ok {
 			effect = p.Effect
 		}
-		return about(L, name, named, kind, describedAs(cfg, saved, l.Preset, effect)...)
+		return about(L, name, travelWord(cfg, named), kind, describedAs(cfg, saved, l.Preset, effect)...)
 	}
 	list := preset.New(cfg.Presets).List()
 	out := Library{Looks: make([]LibraryLook, 0, len(list)+len(cfg.Shows)+len(cfg.SavedShows.Shows)), Shows: u.libraryShows(cfg)}
@@ -341,6 +353,7 @@ func (u *ui) library() Library {
 		if m, ok := p.Params[render.ParamMapping].(string); ok {
 			l.Travel = m
 		}
+		l.Travels = u.libraryTravels(v, p.ID, "")
 		def, _ := json.Marshal(struct {
 			E string
 			P map[string]any
@@ -355,7 +368,7 @@ func (u *ui) library() Library {
 		}
 		def, _ := json.Marshal(s)
 		l := LibraryLook{ID: s.ID, Name: cmpOr(s.Name, names.Humanize(s.ID)), Pattern: s.ID, Show: true, Source: api.SourceConfig,
-			Thumb: "looks/" + url.PathEscape(s.ID) + "/thumb.png?v=" + version(def)}
+			Thumb: "looks/" + url.PathEscape(s.ID) + "/thumb.png?v=" + version(def), Travels: u.libraryTravels(v, "", s.ID)}
 		l.About = describeLook(stack.Layer{Effect: s.ID}, l.Name)
 		out.Looks = append(out.Looks, l)
 	}

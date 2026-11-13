@@ -117,14 +117,13 @@ func (d *descriptions) set(h app.Held, id string, to *config.Describe, last func
 
 // about describes one look. l is the look as the engine resolves it (its
 // pattern, settings and common settings; nil when it does not resolve),
-// name its name, travel the travel it names ("" for its place's own) and
+// name its name, travel the name of the travel it names ("" for its
+// place's own, travelWord) and
 // kind the kind of the travel it moves along. given are the descriptions
 // set for it, most binding first.
 func about(l *render.Layer, name, travel, kind string, given ...*config.Describe) About {
 	look := lookdesc.Look{Name: name, TravelKind: kind}
-	if travel != "" {
-		look.Travel = names.Humanize(travel)
-	}
+	look.Travel = travel
 	if l != nil {
 		look.Def, look.Values, look.Common = l.Def, l.Params, l.Common
 	} else {
@@ -170,6 +169,15 @@ func about(l *render.Layer, name, travel, kind string, given ...*config.Describe
 		}
 	}
 	return out
+}
+
+// travelWord is the travel id as a sentence names it: the name given it
+// here, else its id in words; "" for none.
+func travelWord(cfg *config.Config, id string) string {
+	if id == "" {
+		return ""
+	}
+	return travelName(cfg, id)
 }
 
 // travelOf is the travel a look names and the kind of the travel it moves
