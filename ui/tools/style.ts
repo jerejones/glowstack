@@ -745,8 +745,8 @@ const ON_LOCATION = /^(?:(?:window|globalThis|self|document)\.)?location$/;
 const ON_HISTORY = /^(?:(?:window|globalThis|self)\.)?history$/;
 const URL_ON = new Map<string, RegExp>([['assign', ON_LOCATION], ['replace', ON_LOCATION], ['open', /^(?:window|globalThis|self)$/], ['pushState', ON_HISTORY], ['replaceState', ON_HISTORY]]);
 const URL_NEWS = new Set(['URL', 'WebSocket', 'EventSource', 'Worker', 'SharedWorker', 'Request']);
-const URL_ATTRS = new Set(['href', 'src', 'action', 'formAction', 'poster', 'srcSet', 'xlinkHref']);
-const URL_PROPS = new Set(['href', 'src', 'action', 'formAction', 'poster', 'srcset', 'location']);
+const URL_ATTRS = new Set(['href', 'src', 'action', 'formAction', 'poster', 'srcSet', 'xlinkHref', 'ping']);
+const URL_PROPS = new Set(['href', 'src', 'action', 'formAction', 'poster', 'srcset', 'ping', 'location']);
 
 /**
  * sourceProblems: the rules read from a file's tree (ast.ts), so a name is
@@ -759,8 +759,9 @@ const URL_PROPS = new Set(['href', 'src', 'action', 'formAction', 'poster', 'src
  * whatever the whitespace around it. And where a URL is used (fetch, new
  * URL, Request, a socket, an event source, a worker, sendBeacon,
  * importScripts, location's assign and replace, window.open, history's
- * pushState and replaceState, an href, src or action set, assigned,
- * written in JSX or in Object.assign's object), the URL is one of: a
+ * pushState and replaceState, any member of location written, an href,
+ * src, action, srcset, poster or ping set, assigned, written in JSX or in
+ * Object.assign's object, an <object>'s data), the URL is one of: a
  * string written whole that is relative there (where a lone slash is the
  * host's root, not a separator); text and pieces whose leading text makes
  * it relative whatever follows (establishes: './', 'api/', not '' and not
@@ -856,12 +857,15 @@ export function sourceProblems(file: string, t: Tree): string[] {
     if (n.kind === K.BinaryExpression && field(n, 'operatorToken')?.kind === K.EqualsToken) {
       const left = unwrap(field(n, 'left'));
       const prop = idText(left) ?? (left?.kind === K.PropertyAccessExpression ? idText(field(left, 'name')) : null);
-      if (prop && URL_PROPS.has(prop)) sink(n, field(n, 'right'), `${prop} =`);
+      // every member of location written navigates (location.pathname = …, location.search = …)
+      const ofLocation = left?.kind === K.PropertyAccessExpression && ON_LOCATION.test(textOf(t, unwrap(field(left, 'expression'))!));
+      if (prop && (URL_PROPS.has(prop) || ofLocation)) sink(n, field(n, 'right'), `${ofLocation ? 'location.' : ''}${prop} =`);
     }
     if (n.kind === K.JsxAttribute) {
       const name = idText(field(n, 'name'));
       const init = field(n, 'initializer');
-      if (name && URL_ATTRS.has(name) && init) sink(n, init.kind === K.JsxExpression ? field(init, 'expression') : init, `${name}=`);
+      const tag = n.parent?.parent ? textOf(t, field(n.parent.parent, 'tagName') ?? n) : '';
+      if (name && (URL_ATTRS.has(name) || (name === 'data' && tag === 'object')) && init) sink(n, init.kind === K.JsxExpression ? field(init, 'expression') : init, `${name}=`);
     }
   }
 

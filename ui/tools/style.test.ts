@@ -410,6 +410,12 @@ test('every URL the page writes is relative: none from the host\'s root, none of
     ['<a href={`/${p}`}>x</a>', /from the host's root/],
     ["el.setAttribute('HREF', to);", /built from pieces/],
     ["form.action = to;", /built from pieces/],
+    // found checking this fix with forms not written for: these four were not sinks
+    ['a.ping = url;', /built from pieces/],
+    ['<a ping={u}>x</a>', /built from pieces/],
+    ['<object data={u} />', /built from pieces/],
+    ['window.location.search = q;', /built from pieces/],
+    ["location.pathname = '/';", /from the host's root/],
   ] as const) tsFails(src, why);
   for (const src of ["fetch('api/' + path);", 'fetch(`./${path}`);', 'fetch(`site?gen=${g}`);', "fetch('?q=' + q);", "Object.assign(target, extra);", "Object.assign(el.dataset, { kind });", "s.replace('/', '-');", "parts.join('/');", "text.split('/');", "location.replace('./');"]) tsPasses(src);
   assert.match(tsProblems('src/api/site.ts', 'const x = 1;').join(''), /BUILT_URLS lists src\/api\/site.ts, but it builds no URL/, 'the list stays true');
