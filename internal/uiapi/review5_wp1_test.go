@@ -115,7 +115,7 @@ func TestALooksSettingsKeepTheirIdentityAcrossARestart(t *testing.T) {
 	}
 	var l struct{ ID string }
 	r.do("POST", r.url+"/api/v1/layers", map[string]any{"target": "porch", "preset": "every-kind"}, &l)
-	if err := r.a.Stack.Save(r.a.Store); err != nil {
+	if err := r.a.SaveState(); err != nil {
 		t.Fatal(err)
 	}
 	r.stop()
