@@ -17,6 +17,11 @@
 // A mouse sets the value under it on press and drags at once. A gesture
 // that starts while the slider is disabled is refused, and one under way
 // when it becomes disabled is over, its pending value dropped.
+//
+// A pointercancel after the slider owns the touch (a system gesture, the
+// browser's own interruption) abandons the drag (WP6 review 2, M1): it is
+// answered with 'cancel', never with 'end', so nothing it reached is
+// committed; the control's owner of the value cancels it.
 
 export type Pointer = 'mouse' | 'touch' | 'pen' | string;
 
@@ -42,7 +47,9 @@ export type RangeEffect =
   /** onChange, with the value under the pointer. */
   | { do: 'change'; value: number }
   /** onChangeEnd, once, with the last value. */
-  | { do: 'end'; value: number };
+  | { do: 'end'; value: number }
+  /** onChangeCancel: the drag was abandoned; what it reported is not committed (WP6 review 2, M1). */
+  | { do: 'cancel' };
 
 export interface RangeState {
   /** The pointer whose gesture this slider owns: null when none, or it was refused or cancelled. */
@@ -131,16 +138,16 @@ export function rangeStep(s: RangeState, e: RangeEvent, valueAt: (x: number) => 
     }
     case 'cancel': {
       // Before the browser declined it, a cancel is the browser taking the touch for its scroll:
-      // nothing was reported, so nothing is undone. After (a system gesture), the drag ends as it stands.
+      // nothing was reported, so nothing is undone. After (a system gesture, the browser's own
+      // interruption), the drag is abandoned: 'cancel', never an end (WP6 review 2, M1).
       const t = touch;
       touch = null;
       if (owner !== e.id) break;
-      if (e.pointer === 'mouse' || t?.decided === 'slider') {
-        if (dragging || t) end();
-        break;
-      }
-      last = null;
+      const reported = e.pointer === 'mouse' || t?.decided === 'slider';
       if (dragging) out.push({ do: 'dragging', on: false });
+      if (reported && last !== null) out.push({ do: 'cancel' });
+      owner = null;
+      last = null;
       dragging = false;
       break;
     }

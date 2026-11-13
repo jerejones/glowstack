@@ -36,7 +36,9 @@
 // under it on press and drags at once.
 //
 // onChange is called on every movement of a drag; onChangeEnd once, when
-// it ends, with the last value. A gesture belongs to an enabled slider
+// it ends, with the last value; onChangeCancel instead when a system
+// gesture takes the touch after the slider owned it, with nothing committed
+// (WP6 review 2, M1). The cancel needs no permit: it only abandons. A gesture belongs to an enabled slider
 // (F6 review 3, M6): one that starts while the slider is disabled (F6.1's
 // gate included) is refused, and one under way when the slider becomes
 // disabled is cancelled there, with its pending value dropped. Nothing it
@@ -61,6 +63,8 @@ export interface RangeInputOptions {
   disabled: boolean;
   onChange?: ((value: number) => void) | undefined;
   onChangeEnd?: ((value: number) => void) | undefined;
+  /** The drag was abandoned: what it reported is not committed. */
+  onChangeCancel?: (() => void) | undefined;
 }
 
 /**
@@ -68,11 +72,11 @@ export interface RangeInputOptions {
  * slider's becoming disabled to the rule (rangeGesture.ts), and does what
  * it answers.
  */
-export function useRangeInput({ min, max, step, report, disabled, onChange, onChangeEnd }: RangeInputOptions) {
+export function useRangeInput({ min, max, step, report, disabled, onChange, onChangeEnd, onChangeCancel }: RangeInputOptions) {
   const inputRef = useRef<HTMLInputElement>(null);
   const gripRef = useRef<HTMLSpanElement>(null);
-  const opts = useRef({ min, max, step, change: report(onChange), end: report(onChangeEnd) });
-  opts.current = { min, max, step, change: report(onChange), end: report(onChangeEnd) };
+  const opts = useRef({ min, max, step, change: report(onChange), end: report(onChangeEnd), cancel: onChangeCancel });
+  opts.current = { min, max, step, change: report(onChange), end: report(onChangeEnd), cancel: onChangeCancel };
   const state = useRef(IDLE);
   const [dragging, setDragging] = useState(false);
   const off = useRef(disabled);
@@ -95,7 +99,8 @@ export function useRangeInput({ min, max, step, report, disabled, onChange, onCh
       else if (f.do === 'prevent') e?.preventDefault();
       else if (f.do === 'dragging') setDragging(f.on);
       else if (f.do === 'change') opts.current.change(f.value);
-      else opts.current.end(f.value);
+      else if (f.do === 'end') opts.current.end(f.value);
+      else opts.current.cancel?.();
     }
   };
   const latest = useRef(dispatch);

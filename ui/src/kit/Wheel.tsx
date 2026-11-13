@@ -127,6 +127,8 @@ export function Wheel({ value, onChange, onChangeEnd, size = 264, demo, ...gate 
       set(at(p), true);
     },
     onTap: (p) => set(at(p), true),
+    // Abandoned: nothing is committed here; the gesture's owner (useHeldValue) cancels what it held.
+    onCancel: () => setDragging(false),
   });
 
   const key = (e: KeyboardEvent) => {

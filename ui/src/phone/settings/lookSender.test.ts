@@ -11,6 +11,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newest, type Newest, type Outcome, type Pressed } from '../../api/commands.ts';
 import { createLookSender, type Values } from './lookSender.ts';
+import { createGesture, type Phase } from '../../kit/gesture.ts';
+import { IDLE as RANGE_IDLE, rangeStep, type RangeEvent } from '../../kit/rangeGesture.ts';
 
 /** clock is a pacing clock the test moves on by hand. */
 function clock() {
@@ -42,7 +44,7 @@ function clock() {
 function make() {
   const c = clock();
   const sent: [string, Values][] = [];
-  const s = createLookSender((key) => Object.assign((v: Values) => void sent.push([key, v]), { retire() {} }) as Newest<Values>, c.pace);
+  const s = createLookSender((key) => Object.assign((v: Values) => void sent.push([key, v]), { retire() {}, ended() {} }) as Newest<Values>, c.pace);
   return { s, sent, advance: c.advance, waiting: c.waiting };
 }
 
@@ -165,4 +167,109 @@ test('leaving retires the steps not yet sent, in the pacer and in the queue; an 
   await answer();
   await answer();
   assert.deepEqual(fired, [{ speed: 1 }, { color: '#00ff40' }, { color: '#0080ff' }]);
+});
+
+// The table in lookSender.ts, the cells that differ in code and are not held above.
+
+test('a release at a new value replaces the step waiting behind the command in flight', async () => {
+  const { s, fired, answer, advance } = queued();
+  s.set({ brightness: 0.2 }, false); // in flight
+  advance(40);
+  s.set({ brightness: 0.5 }, false); // waits
+  s.set({ brightness: 0.9 }, true); // the end, in its place
+  await answer();
+  assert.deepEqual(fired, [{ brightness: 0.2 }, { brightness: 0.9 }]);
+});
+
+test('a release repeating the step in flight sends nothing more', async () => {
+  const { s, fired, answer } = queued();
+  s.set({ brightness: 0.2 }, false); // in flight
+  s.set({ brightness: 0.2 }, true); // released there
+  await answer();
+  assert.deepEqual(fired, [{ brightness: 0.2 }]);
+});
+
+// Review 2, M2, the reviewer's sequence: a step in flight, the next waiting, the release at the waiting value,
+// leaving at once, then the reply. The released value is sent, once.
+test('a release repeating the step waiting in the queue is that step made the end: it survives leaving (review 2, M2)', async () => {
+  const { s, fired, answer, advance } = queued();
+  s.set({ brightness: 0.2 }, false); // in flight
+  advance(40);
+  s.set({ brightness: 0.8 }, false); // handed to the queue: waits
+  s.set({ brightness: 0.8 }, true); // released there: nothing held by the pacer
+  s.leave();
+  await answer();
+  await answer();
+  assert.deepEqual(fired, [{ brightness: 0.2 }, { brightness: 0.8 }]);
+});
+
+test('that end survives a later gesture abandoned before the reply', async () => {
+  const { s, fired, answer, advance } = queued();
+  s.set({ brightness: 0.2 }, false);
+  advance(40);
+  s.set({ brightness: 0.8 }, false);
+  s.set({ brightness: 0.8 }, true); // the end, waiting
+  advance(40);
+  s.set({ brightness: 0.4 }, false); // a later gesture's step, waiting in front of it
+  s.set({ brightness: 0.4 }, 'cancel'); // abandoned
+  await answer();
+  await answer();
+  assert.deepEqual(fired, [{ brightness: 0.2 }, { brightness: 0.8 }]);
+});
+
+/**
+ * drive feeds a range's events through its rule (rangeGesture.ts) to a control's gesture (gesture.ts), as
+ * rangeInput.ts and useHeldValue do: change is a step, end the end, cancel the abandonment.
+ */
+function drive(events: RangeEvent[], send: (v: number, phase: Phase) => void, release: boolean) {
+  const g = createGesture<number>(() => ({ send, release }));
+  let st = RANGE_IDLE;
+  for (const e of events) {
+    const [next, effects] = rangeStep(st, e, (x) => x);
+    st = next;
+    for (const f of effects) {
+      if (f.do === 'change') g.move(f.value);
+      else if (f.do === 'end') g.end(f.value);
+      else if (f.do === 'cancel') g.cancel();
+    }
+  }
+}
+const touch = (rest: RangeEvent[]): RangeEvent[] => [{ type: 'down', id: 1, pointer: 'touch', button: 0, x: 1, disabled: false }, { type: 'touchmove' }, ...rest];
+
+// Review 2, M1: a touch the system cancels after the slider owned it is abandoned all the way to the queue.
+test('a system cancel after the slider owned the touch sends nothing more: a paced setting\'s waiting step is retired (review 2, M1)', async () => {
+  const { s, fired, answer, advance } = queued();
+  const g = createGesture<number>(() => ({ send: (v, p) => s.set({ speed: v }, p), release: false }));
+  let st = RANGE_IDLE;
+  const step = (e: RangeEvent) => {
+    const [next, effects] = rangeStep(st, e, (x) => x);
+    st = next;
+    for (const f of effects) {
+      if (f.do === 'change') g.move(f.value);
+      else if (f.do === 'end') g.end(f.value);
+      else if (f.do === 'cancel') g.cancel();
+    }
+  };
+  for (const e of touch([{ type: 'move', id: 1, pointer: 'touch', x: 1 }])) step(e); // decided: the slider's; 1 in flight
+  advance(40);
+  step({ type: 'move', id: 1, pointer: 'touch', x: 2 }); // 2: waits behind it
+  step({ type: 'cancel', id: 1, pointer: 'touch' }); // the system takes the touch
+  await answer();
+  await answer();
+  assert.deepEqual(fired, [{ speed: 1 }], 'only the step sent before the cancel; the waiting one is retired, and no end');
+});
+
+test('a system cancel on a release-only setting sends nothing at all (review 2, M1)', () => {
+  const sent: [number, Phase][] = [];
+  drive(touch([{ type: 'move', id: 1, pointer: 'touch', x: 2 }, { type: 'move', id: 1, pointer: 'touch', x: 3 }, { type: 'cancel', id: 1, pointer: 'touch' }]), (v, p) => sent.push([v, p]), true);
+  assert.deepEqual(sent.filter(([, p]) => p !== 'cancel'), [], 'no step and no end reach the sender');
+});
+
+test('an ordinary release still commits, and a scroll taken before the slider owned the touch reports nothing', () => {
+  const released: [number, Phase][] = [];
+  drive(touch([{ type: 'move', id: 1, pointer: 'touch', x: 2 }, { type: 'up', id: 1, pointer: 'touch', x: 3 }]), (v, p) => released.push([v, p]), true);
+  assert.deepEqual(released, [[3, true]]);
+  const scrolled: [number, Phase][] = [];
+  drive(touch([{ type: 'cancel', id: 1, pointer: 'touch' }]), (v, p) => scrolled.push([v, p]), true);
+  assert.deepEqual(scrolled, []);
 });

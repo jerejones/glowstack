@@ -265,6 +265,7 @@ function Brightness({ d, look }: { d: LookScreen; look: HouseLook }) {
         changesLights
         onChange={h.move}
         onChangeEnd={(v) => h.end(v)}
+        onChangeCancel={h.cancel}
         aside={
           <Button tone="pill" size="sm" icon="sun" label={SAY.eyesUpLabel(look.name)} onPress={() => navigate(pathTo('eyes-up', { look: look.id }))}>
             {SAY.eyesUp}

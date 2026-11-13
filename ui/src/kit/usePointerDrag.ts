@@ -31,8 +31,10 @@ export interface PointerDragOptions {
   /** The drag began (a mouse moved past its slack; a finger the browser declined), with where the pointer went down. */
   onStart?: (p: Point, from: Point) => void;
   onMove?: (p: Point) => void;
-  /** The drag ended where it stands (let go, or a system gesture took it). */
+  /** The drag ended: let go where it stands. */
   onEnd?: (p: Point) => void;
+  /** The drag was abandoned (a system gesture took the pointer): nothing it reached is committed. */
+  onCancel?: () => void;
   /** A finger lifted without moving. */
   onTap?: (p: Point) => void;
 }
@@ -60,6 +62,7 @@ export function usePointerDrag(o: PointerDragOptions) {
     else if (a === 'move') c.onMove?.(p);
     else if (a === 'end') c.onEnd?.(p);
     else if (a === 'tap') c.onTap?.(p);
+    else if (a === 'cancel') c.onCancel?.();
   };
   const feed = (e: Event, p: Point, target?: Element, id?: number) => {
     const [next, a] = step(state.current, e);

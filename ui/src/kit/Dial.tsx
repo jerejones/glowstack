@@ -85,6 +85,8 @@ export function Dial({ label, value, onChange, onChangeEnd, zero, demo, ...gate 
       report(onChange)(a);
       report(onChangeEnd)(a);
     },
+    // Abandoned: nothing is committed here; the gesture's owner (useHeldValue) cancels what it held.
+    onCancel: () => setDragging(false),
   });
 
   const key = (e: KeyboardEvent) => {

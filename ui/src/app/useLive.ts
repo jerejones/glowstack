@@ -38,6 +38,8 @@ export interface LiveControl {
   error: string | null;
   set(value: number): void;
   end(value: number): void;
+  /** The drag was abandoned (a system gesture took the touch): nothing more is sent, and the server's value shows (WP6 review 2, M1). */
+  cancel(): void;
 }
 
 /**
@@ -84,6 +86,10 @@ export function useLive(server: number, press: (value: number, group: string) =>
     end(v) {
       if (live.dragging()) hold(-1);
       live.end(v);
+    },
+    cancel() {
+      if (live.dragging()) hold(-1);
+      live.cancel();
     },
   };
 }

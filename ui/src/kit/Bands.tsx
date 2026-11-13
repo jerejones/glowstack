@@ -138,6 +138,10 @@ export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, onC
       if (!d || !d.moved) return; // it never left its place: nothing to write
       report(onChange)(...placed(d, p.x), true);
     },
+    // Abandoned: nothing is written; the gesture's owner (useHeldValue) cancels what it held.
+    onCancel: () => {
+      start.current = null;
+    },
   });
   /**
    * placed gives the bands with the dragged one moved by how far the pointer
@@ -174,6 +178,9 @@ export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, onC
       const d = start.current;
       start.current = null;
       if (d) report(onChange)(moveEdge(d.bands, d.i, side, Math.round((p.x - d.x) / perLight())), d.i, true);
+    },
+    onCancel: () => {
+      start.current = null;
     },
   });
   const left = usePointerDrag(handle('left'));

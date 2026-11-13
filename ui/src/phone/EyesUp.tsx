@@ -190,9 +190,13 @@ function Dimmer({ d, look, asking }: { d: LookScreen; look: HouseLook; asking: b
       else grip.current = null;
     },
     onPointerCancel: (e: PointerEvent<HTMLDivElement>) => {
-      // The system took the touch: what was shown is sent as the end, so the house matches the screen.
-      if (live) move(e, true);
-      else grip.current = null;
+      // The system took the touch: the drag is abandoned, never committed (WP6 review 2, M1). The grip is
+      // cleared and both values are cancelled: nothing more is sent, and the house's values show.
+      const g = grip.current;
+      if (!g || e.pointerId !== g.pointer) return;
+      grip.current = null;
+      hb.cancel();
+      hr.cancel();
     },
   };
 

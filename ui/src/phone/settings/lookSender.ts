@@ -21,6 +21,37 @@
 //     pacer or waiting behind the command in flight (review 4, M1). An
 //     end the person let go of still goes; a command already sent is not
 //     undone; abandoning sends nothing.
+//
+// How a gesture ends, by what is in the queue (WP6 review 2). Every ending
+// but a release reaches this sender as 'cancel' (kit/gesture.ts: cancel
+// and lapse; a system cancel on a range is a cancel, never an end,
+// kit/rangeGesture.ts and arbiter.ts), or as leave():
+//
+//   ending                   nothing waiting       a step held by the     a step waiting behind
+//                            (none in flight, or   pacer                  one in flight (newest)
+//                            the last in flight)
+//   ----------------------   -------------------   --------------------   ------------------------
+//   release, a new value     sent at once          the held step is       the end replaces the
+//                                                  dropped; the end is    waiting step: sent when
+//                                                  sent at once           the reply comes
+//   release repeating the    nothing more: it      the held step goes     the waiting step is
+//   last step                was sent, or is in    now, as the end        marked the end (ended):
+//                            flight                                       sent when the reply
+//                                                                         comes, never twice, and
+//                                                                         it survives leaving and
+//                                                                         a later gesture's cancel
+//                                                                         (M2)
+//   'cancel': a system       nothing sent          the held step is       the waiting step is
+//   cancel (M1), the link                          dropped; nothing is    retired; nothing is sent
+//   lost, the window                               sent                   (an earlier end waiting
+//   blurred, the control                                                  behind it still goes)
+//   gone, Undo's question
+//   opening (inert)
+//   leave(): the screen      nothing sent; one     the held step is       the waiting step is
+//   goes                     in flight finishes    dropped                retired; a waiting end
+//                                                                         still goes
+//
+// A command in flight is never undone, by any ending.
 
 import { paced, type Paced, type PacedOptions } from '../../api/paced.ts';
 import type { Newest } from '../../api/commands.ts';
@@ -71,8 +102,14 @@ export function createLookSender(open: (key: string) => Newest<Values>, pace: Pa
         given.delete(key);
         ending = true;
         try {
-          if (repeat) s.paced.flush();
-          else s.paced(values, true);
+          if (repeat) {
+            // The release repeats the last step: sent once, as the end. Held by the pacer, it goes now,
+            // as an end; already handed to the queue and waiting there, it is marked the end there,
+            // so leaving or a later gesture's cancel does not retire it (review 2, M2); in flight or
+            // sent, it is done.
+            s.paced.flush();
+            s.queue.ended();
+          } else s.paced(values, true);
         } finally {
           ending = false;
         }

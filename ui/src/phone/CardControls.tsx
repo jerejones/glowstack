@@ -74,6 +74,7 @@ export function CardStrip({ look, of }: { look: HouseLook; of: ThumbOf | null })
         reasonElsewhere
         onChange={live.set}
         onChangeEnd={live.end}
+        onChangeCancel={live.cancel}
       />
       {live.error && (
         <p className={cx(text.m, styles.error)} role="alert">
