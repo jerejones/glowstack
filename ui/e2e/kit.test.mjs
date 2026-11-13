@@ -310,6 +310,11 @@ describe('the controls kit', () => {
     await page.keyboard.press('Enter');
     const menu = page.getByRole('menu', { name: 'More for Hearth glow' });
     await menu.waitFor();
+    // An action that cannot be done now is disabled and says why, in its line (the deleted keyboard case:
+    // menu.test.ts holds the line menuOf gives; this is Menu rendering it).
+    const off = page.getByRole('menuitem', { name: /Take off/ });
+    const offSays = await off.innerText();
+    if ((await off.getAttribute('aria-disabled')) !== 'true' || !/Nothing is on here/.test(offSays)) problems.push(`the menu's "Take off": aria-disabled ${await off.getAttribute('aria-disabled')}, and it says ${JSON.stringify(offSays)}, not disabled with "Nothing is on here"`);
     const item = page.getByRole('menuitem', { name: /Move to the top/ });
     await page.keyboard.press('ArrowDown');
     await when(item, (e) => e === document.activeElement && e.hasAttribute('data-focus-visible'));
