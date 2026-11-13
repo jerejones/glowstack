@@ -46,6 +46,8 @@ const PALETTES: Palette[] = [
   { id: 'ember', name: 'Ember', stops: [{ at: 0, color: led(48, 0, 0) }, { at: 0.5, color: led(255, 48, 0) }, { at: 1, color: led(255, 176, 64) }] },
   { id: 'lagoon', name: 'Lagoon', stops: [{ at: 0, color: led(0, 48, 64) }, { at: 0.5, color: led(0, 192, 160) }, { at: 1, color: led(160, 255, 224) }] },
   { id: 'dusk', name: 'Dusk', stops: [{ at: 0, color: led(32, 0, 64) }, { at: 0.4, color: led(160, 32, 96) }, { at: 0.8, color: led(255, 128, 48) }] },
+  // A long name: it wraps beside its strip and ends before its star.
+  { id: 'tide', name: 'Slow tide under a violet evening sky', stops: [{ at: 0, color: led(0, 32, 96) }, { at: 0.5, color: led(96, 0, 160) }, { at: 1, color: led(255, 96, 160) }] },
 ];
 
 const FIVE: Band[] = [
