@@ -126,8 +126,7 @@
 }
 
 /* Chosen: a fill with a check. */
-.chosen,
-.chosen[data-hovered] {
+.chosen {
   background: var(--t1);
   color: var(--on-chosen);
 }
@@ -140,6 +139,28 @@
  * page's own color, which stands out from that fill as --focus does from the page. */
 .chosen[data-focus-visible] {
   outline-color: var(--bg);
+}
+
+/* The chosen row's own states, as the kit's chosen chips have them (WP4 review 3, S2): pressed (Space with
+ * the pointer away too) keeps a chosen fill, one step darker, so its words and its --bg ring stay
+ * readable; under the pointer, one step lighter; disabled (the link lost), the disabled chosen fill with
+ * its words still readable. Each after the row's own states, which they replace. */
+.chosen[data-hovered] {
+  background: var(--chosen-hover);
+}
+
+.chosen[data-pressed] {
+  background: var(--chosen-press);
+  color: var(--on-chosen);
+}
+
+.chosen[data-disabled] {
+  background: var(--dis-chosen-fill);
+  color: var(--dis-chosen-text);
+}
+
+.chosen[data-disabled] .rowSub {
+  color: var(--dis-chosen-text);
 }
 
 .check {

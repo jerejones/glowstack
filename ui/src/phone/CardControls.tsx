@@ -2,9 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The controls on a card on Tonight (slice P4a), loaded after the first
-// paint (the first load is Tonight's still picture of each card: plan
-// 3.4, "Lazy loading"):
+// The controls on a card on Tonight (slice P4a), in Tonight's first load:
+// a card draws with them, and its menu opens at once (decision 23; WP4
+// review 3, N1, which found no duplication in what they bring):
 //
 //   CardStrip  the look's brightness, the largest control on the screen.
 //              A drag sends as it moves (one change in flight, the newest

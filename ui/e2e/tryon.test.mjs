@@ -556,7 +556,39 @@ describe('the try-on', { concurrency: 16 }, () => {
     const zone = small.zones.find((z) => z.place === 'everything' || z.id === 'front');
     const ctx = await browser.newContext(VIEWPORTS[0]);
     const link = await socketSwitch(ctx);
+    // Every command the page asks for, in the page, as it asks: "nothing was sent" is read after the page's
+    // own turns (turns), never after a wait for time.
+    await ctx.addInitScript(() => {
+      window.__asked = [];
+      const f = window.fetch;
+      window.fetch = function (input, ...rest) {
+        const u = new URL(typeof input === 'string' ? input : input.url, location.href);
+        if (/\/do\/[\w.]+$/.test(u.pathname)) window.__asked.push(u.pathname.split('/').pop());
+        return f.call(this, input, ...rest);
+      };
+    });
     const page = await ctx.newPage();
+    /** turns lets the page run what its events queued (two task turns and a frame), then says what it asked for. */
+    const turns = () => page.evaluate(async () => {
+      for (let i = 0; i < 2; i++) await new Promise((ok) => { const c = new MessageChannel(); c.port1.onmessage = () => ok(); c.port2.postMessage(0); });
+      await new Promise((ok) => requestAnimationFrame(() => ok()));
+      return window.__asked.slice();
+    });
+    const lost = async () => {
+      await link.down();
+      await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'false');
+    };
+    const relink = async () => {
+      link.up();
+      await page.evaluate(() => dispatchEvent(new Event('online')));
+      await live(page);
+    };
+    /** contrast reads two computed colors' WCAG ratio, in the page. */
+    const contrast = (a, b) => page.evaluate(([a, b]) => {
+      const lum = (c) => c.match(/[\d.]+/g).slice(0, 3).map(Number).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+      const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+      return (x + 0.05) / (y + 0.05);
+    }, [a, b]);
     const sent = [];
     page.on('request', (r) => {
       const m = /\/api\/ui\/v1\/do\/([\w.]+)$/.exec(new URL(r.url()).pathname);
@@ -601,6 +633,20 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.getByRole('button', { name: /^Undo: / }).click();
       await until(async () => (await on()).some((l) => l.id === id), 'Undo puts it back');
       await until(async () => warm(await eave()), 'the fake shows it again');
+
+      // M2 (review 3, S3): a swipe begun live, in flight when the link drops, released once it is back, takes
+      // nothing off (swipe.ts holds the rule; this is the card's gesture wired to it).
+      const t2 = await card.getByText('Solid', { exact: true }).first().boundingBox();
+      const c2 = await card.boundingBox();
+      const y2 = t2.y + t2.height / 2;
+      await drag(c2.x + c2.width - 90, y2, c2.x + c2.width - 150, y2, { hold: true });
+      await lost();
+      await relink();
+      const asked = (await turns()).length;
+      for (let k = 1; k <= 4; k++) await touch('touchMove', c2.x + c2.width - 150 - k * 50, y2);
+      await touch('touchEnd');
+      assert.deepEqual((await turns()).slice(asked).filter((c) => c === 'look.take_off'), [], 'a swipe cut by a lost link took the look off');
+      assert.ok((await on()).some((l) => l.id === id), 'the look is still on');
 
       // S2: the whole house changed from the command line: the Dimmers pill says who.
       ctl4('bri', '0.8');
@@ -652,12 +698,46 @@ describe('the try-on', { concurrency: 16 }, () => {
       // lit at all: the look's level, dragged above, times the dimmer as the fix set it
       await until(async () => (await eave()).some((c) => c > 0), 'the fake lights');
 
-      // R1 and P5: the list of places leads to a place; each look's line there is the server's claim over exactly
-      // its lights, before and after a setting changes; the place's line is the server's.
+      // S2 (review 3): the card's menu, "Change where it is": the chosen row (the look's place), with the
+      // keyboard's focus, pressed by Space with the pointer away, keeps a readable name and a visible ring;
+      // with the link lost (disabled) its name stays readable. Read as computed.
       await page.getByRole('button', { name: 'Close' }).first().click();
       await page.waitForURL(g.url + '/v2/');
+      await card.getByRole('button', { name: 'More for Solid' }).click();
+      await page.getByRole('menuitem', { name: /^Change where it is/ }).click();
+      await page.waitForURL(new RegExp(`/v2/look/${id}/place$`));
+      const chosen = page.locator('button[aria-pressed="true"]').first();
+      await chosen.waitFor();
+      await page.mouse.move(0, 0);
+      await chosen.focus();
+      await page.keyboard.press('Shift'); // the keyboard's focus: focus-visible
+      await page.keyboard.down(' ');
+      await page.waitForFunction((e) => e.hasAttribute('data-pressed') && e.hasAttribute('data-focus-visible'), await chosen.elementHandle());
+      // Each color read once the row's transitions have ended (a transition's middle is no state).
+      const pressed = await chosen.evaluate(async (e) => { await Promise.all(e.getAnimations({ subtree: true }).map((a) => a.finished)); const s = getComputedStyle(e); return { bg: s.backgroundColor, name: getComputedStyle(e.querySelector('[class*="name"]')).color, ring: s.outlineColor, style: s.outlineStyle, width: parseFloat(s.outlineWidth) }; });
+      const n3 = (await turns()).length;
+      await page.keyboard.up(' ');
+      assert.deepEqual((await turns()).slice(n3), [], 'Space on the chosen place sends nothing');
+      assert.ok(pressed.style === 'solid' && pressed.width >= 2 && (await contrast(pressed.ring, pressed.bg)) >= 3, `chosen and pressed, the ring: ${JSON.stringify(pressed)}`);
+      assert.ok((await contrast(pressed.name, pressed.bg)) >= 4.5, `chosen and pressed, the name: ${JSON.stringify(pressed)}`);
+      await lost();
+      await page.waitForFunction((e) => e.hasAttribute('data-disabled'), await chosen.elementHandle());
+      const off = await chosen.evaluate(async (e) => { await Promise.all(e.getAnimations({ subtree: true }).map((a) => a.finished)); const s = getComputedStyle(e); return { bg: s.backgroundColor, name: getComputedStyle(e.querySelector('[class*="name"]')).color }; });
+      assert.ok((await contrast(off.name, off.bg)) >= 4.5, `chosen with the link lost, the name: ${JSON.stringify(off)}`);
+      await relink();
+      await page.getByRole('button', { name: 'Close' }).first().click();
+      await page.waitForURL(g.url + '/v2/');
+
+      // R1 and P5: the list of places leads to a place; each look's line there is the server's claim over exactly
+      // its lights, before and after a setting changes; the place's line is the server's.
       await page.getByRole('button', { name: 'Places', exact: true }).click();
-      await page.getByRole('button', { name: /^Shed\b/ }).first().click();
+      // The list by keyboard (review 3, S3): filtered, Tab to the row, Enter.
+      await page.getByRole('textbox', { name: 'Search places' }).focus();
+      await page.keyboard.type('Shed');
+      const rowName = () => page.evaluate(() => document.activeElement?.querySelector('[class*="name"]')?.textContent ?? null);
+      for (let k = 0; k < 8 && (await rowName()) !== 'Shed'; k++) await page.keyboard.press('Tab');
+      assert.equal(await rowName(), 'Shed', 'Tab reaches the row the filter leaves');
+      await page.keyboard.press('Enter');
       await page.waitForURL(/\/v2\/place\/shed$/);
       const here = page.locator(`li[data-look="${id}"] [data-claim]`);
       const shows = async (text) => {
@@ -672,15 +752,44 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.getByText(black.says, { exact: true }).waitFor();
       ctl4('edit', id, 'color="#ff9a40"');
       await shows('Shows here.');
-      // Close is Back to the screen that opened it (router.ts, closeTo): the list, then Tonight.
+      // Take off here (review 3, S3), on part of the shed: its command names the look and this place, and the
+      // look stays on the rest.
+      const northName = small.places.find((p) => p.id === 'shed-north').name;
+      await page.evaluate((p) => { history.pushState({ glowstack: { idx: (history.state?.glowstack?.idx ?? 0) + 1, scroll: 0 } }, '', p); dispatchEvent(new PopStateEvent('popstate')); }, 'place/shed-north');
+      const n4 = sent.length;
+      await page.getByRole('button', { name: `Take Solid off ${northName}` }).click();
+      await until(async () => sent.slice(n4).some((c) => c.name === 'look.take_off'), 'Take off here was sent');
+      assert.deepEqual(sent.slice(n4).filter((c) => c.name === 'look.take_off').map((c) => [c.body.look, c.body.place]), [[id, 'shed-north']], 'Take off here names the look and this place');
+      await until(async () => (probe.get('house')?.looks ?? []).find((l) => l.id === id)?.place?.except?.some((x) => x.id === 'shed-north'), 'the look stays on the rest of the shed');
+      // Close is Back to the screen that opened it (router.ts, closeTo): the shed, the list, then Tonight.
+      await page.getByRole('button', { name: 'Close' }).first().click();
+      await page.waitForURL(/\/v2\/place\/shed$/);
       await page.getByRole('button', { name: 'Close' }).first().click();
       await page.waitForURL(g.url + '/v2/places');
       await page.getByRole('button', { name: 'Close' }).first().click();
       await page.waitForURL(g.url + '/v2/');
 
-      // S1: a look that has gone: its light path leads back to Tonight by a 44 px target.
-      ctl4('rm', id);
-      await until(async () => !(await on()).some((l) => l.id === id), 'the look is off');
+      // R1 (review 3): a page left on the light path asks again when the measurement changes, the house not:
+      // a breathing look, its samples each new, read by the page after the power topic's measured moves.
+      const breath = /pushed layer (\S+):/.exec(ctl4('push', 'yard', 'breathe', 'color="#4060ff"', 'period="20 s"', 'min=0', 'max=1', 'fade_in=0', 'fade_out=0'))?.[1];
+      const reads = [];
+      page.on('request', (r) => { if (r.url().includes(`/why?look=${breath}`)) reads.push(r.url()); });
+      await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, `why/look/${breath}`);
+      const first = await measured(`look=${breath}`);
+      await until(async () => (await says.count()) === 1 && (await says.getAttribute('data-version')) === first.version, 'the path is drawn');
+      const [vAt, mAt, rAt] = [version(), probe.get('power')?.measured, reads.length];
+      await until(async () => probe.get('power')?.measured !== mAt, 'a sample measures something new');
+      assert.equal(version(), vAt, 'the house did not change');
+      await until(async () => reads.length > rAt, 'the page asks the light path again when the measurement changes');
+      ctl4('rm', breath);
+      await page.getByRole('button', { name: 'Close' }).first().click();
+      await page.waitForURL(g.url + '/v2/');
+
+      // S1: a look that has gone: its light path leads back to Tonight by a 44 px target. It goes by its card's
+      // menu (review 3, S3): Take off, the look's id gone from the house.
+      await card.getByRole('button', { name: 'More for Solid' }).click();
+      await page.getByRole('menuitem', { name: /^Take off/ }).click();
+      await until(async () => !(await on()).some((l) => l.id === id), 'the menu\'s Take off takes the look off');
       await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, `why/look/${id}`);
       const back = page.getByRole('link', { name: 'Go to Tonight' });
       await back.waitFor();
