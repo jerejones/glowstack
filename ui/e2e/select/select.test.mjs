@@ -146,6 +146,19 @@ test('a stylesheet that brings in a file is taken whole, with what it brings in,
     assert.match(cssDigest('ui/src/app/House.module.css', root), /^unreadable:/);
     put('ui/src/app/Shared.module.css', '.shared { composes: house from "./House.module.css"; }\n');
     assert.deepEqual(cssClosure('ui/src/app/House.module.css', root), ['ui/src/app/Shared.module.css'], 'a cycle ends');
+    // Review 3, finding 2: ICSS's :import brought in b.module.css, and the importer's digest stayed
+    // whole:… (its own bytes) while b's global rule changed. A form not followed is unfollowed: the
+    // importer's digest, taken before b changed, matches nothing after; so do url() and image-set().
+    put('ui/src/app/B.module.css', '.b { color: red; }\n:global(body) { min-width: 1000px; }\n');
+    for (const importer of [':import("./B.module.css") { b: b; }\n.a { composes: b; }\n', ':export { b: b; }\n.a { color: red; }\n', '.a { background: url(./b.svg); }\n', '.a { background: image-set("./b.png" 1x); }\n']) {
+      put('ui/src/app/A.module.css', importer);
+      assert.equal(cssDeps(importer), null, `${importer}: what it brings in is not known`);
+      assert.equal(cssClosure('ui/src/app/A.module.css', root), null, importer);
+      const recorded = cssDigest('ui/src/app/A.module.css', root);
+      assert.match(recorded, /^unreadable:/, importer);
+      put('ui/src/app/B.module.css', '.b { color: red; }\n:global(body) { min-width: 2000px; }\n');
+      assert.notEqual(cssDigest('ui/src/app/A.module.css', root), recorded, `${importer}: an edit to the file it brings in`);
+    }
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

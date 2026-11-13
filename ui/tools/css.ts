@@ -24,6 +24,21 @@
 // others throw on a sheet with one, so a stylesheet they cannot read is a
 // failure, never a part silently skipped.
 //
+// A stylesheet brings in another file only in the forms the end-to-end
+// selector follows (ui/e2e/select/css.mjs), so a change to the file it
+// brings in is seen:
+//
+//   - @import "x.css" or @import url(x.css);
+//   - @value a from "x.css";
+//   - composes: a from "x.css" (compose-with too);
+//   - url(…) as @font-face's src (a font the page fetches, recorded so).
+//
+// Every other form that can bring in a file is a problem here, with why,
+// and is not used in this project: ICSS's :import("x.css") and :export
+// blocks, and url(), image-set() and the like in any other declaration
+// (Vite inlines a small asset into the CSS, so no page ever fetches it).
+// A data: URL or a #fragment brings in nothing and is allowed.
+//
 // It does not know what a property means; the readers built on it do.
 
 /** A declaration: name: value, inside a block. name as written (a custom property's case is its own). */
@@ -98,14 +113,22 @@ export function parseCss(css: string): Sheet {
     if (segAt < 0 && /\S/.test(ch)) segAt = i;
     seg += ch;
   };
-  const end = (i: number) => {
+  // where the statement end() reads began, for a problem it finds
+  let segStart = 0;
+  const end = (i: number): string | undefined => {
     const text = seg.trim();
     const at = segAt;
+    segStart = at < 0 ? i : at;
     seg = '';
     segAt = -1;
     if (!text) return;
     const items = stack.at(-1)!.items;
     const m = stack.length > 1 ? DECL.exec(text) : null;
+    if (m) {
+      const font = m[1]!.toLowerCase() === 'src' && /^@font-face$/i.test((stack.at(-1) as CssBlock).prelude);
+      const brings = !font && bringsIn(m[2]!);
+      if (brings) return brings;
+    }
     if (m) items.push({ kind: 'decl', name: m[1]!, value: m[2]!.trim(), at, line: lineOf(at), endLine: lineOf(i) });
     else items.push({ kind: 'statement', text, at, line: lineOf(at), endLine: lineOf(i) });
   };
@@ -152,6 +175,7 @@ export function parseCss(css: string): Sheet {
     if (c === '{') {
       const prelude = seg.trim().replace(/\s+/g, ' ');
       const at = segAt < 0 ? i : segAt;
+      if (/^:(?:import|export)\b/i.test(prelude)) return fail(at, `${prelude.slice(0, 40)}: ICSS's :import and :export bring in or hand out names by a form the selector does not follow, and nothing here uses them; use composes: … from "…" or @value … from "…"`);
       seg = '';
       segAt = -1;
       const block: CssBlock = { kind: 'block', prelude, at, line: lineOf(at), items: [] };
@@ -159,10 +183,11 @@ export function parseCss(css: string): Sheet {
       stack.push(block);
       continue;
     }
-    if (c === ';') { end(i); continue; }
+    if (c === ';') { const p = end(i); if (p) return fail(segStart, p); continue; }
     if (c === '}') {
       if (stack.length === 1) return fail(i, 'a } with no {');
-      end(i);
+      const p = end(i);
+      if (p) return fail(segStart, p);
       stack.pop();
       continue;
     }
@@ -170,8 +195,22 @@ export function parseCss(css: string): Sheet {
   }
   if (parens.length) return fail(css.length, `a ${parens.at(-1) === ')' ? '(' : '['} left open`);
   if (stack.length > 1) return fail(css.length, 'a { left open');
-  end(css.length);
+  const p = end(css.length);
+  if (p) return fail(segStart, p);
   return { items: top, problems };
+}
+
+/** The functions that can name a file in a declaration's value. */
+const FILE_FUNCTION = /(?:^|[^\w-])((?:-webkit-)?image-set|url|src|image|cross-fade)\(\s*(['"]?)([^'")\s]*)/gi;
+
+/** bringsIn says why a declaration's value may bring in a file, or nothing when it cannot (see the top of this file). */
+function bringsIn(value: string): string | undefined {
+  for (const m of value.matchAll(FILE_FUNCTION)) {
+    const name = m[1]!.toLowerCase();
+    if (name === 'url' && /^(?:data:|#)/i.test(m[3]!)) continue;
+    return `${name}(…) brings in a file the selector does not follow (Vite may inline it, and no page then fetches it), and nothing here uses one outside @font-face's src; draw it in markup, or ask for a followed form`;
+  }
+  return undefined;
 }
 
 /** readCss is parseCss's tree, or a throw naming the first problem: for a reader that must not read part of a sheet. */

@@ -25,7 +25,10 @@ const sha = (x) => createHash('sha256').update(x).digest('hex').slice(0, 20);
  *   composes: a b from "x.css";  (compose-with too)
  *
  * composes of the module's own classes, or `from global`, brings in
- * nothing. Any other way of writing composes, @import or @value (a name
+ * nothing. The other forms that can bring in a file (ICSS's :import and
+ * :export, url() and image-set() outside @font-face's src) are outside
+ * css.ts's grammar, so a sheet holding one is one it cannot read (below).
+ * Any other way of writing composes, @import or @value (a name
  * not in quotes, an @value alias, a from that is not the last word, a
  * from with no space before its string) is unreadable, and so is a sheet
  * css.ts cannot read: then what it brings in is not known (unfollowed),

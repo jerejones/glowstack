@@ -259,7 +259,8 @@ test('review 2, S5: a data: URL only in a mask', () => {
   fails(`background-image: url("data:image/svg+xml,%3Csvg fill=%27red%27/%3E");`, /data: URL/);
   fails(`background: url(data:image/svg+xml,%23f00) no-repeat;`, /data: URL/);
   passes(`mask-image: url("data:image/svg+xml,%3Csvg fill=%27%23000%27/%3E");`);
-  passes(`background-image: url(./chevron.svg);`);
+  // a file by url() is outside the grammar now (tools/css.ts: no page fetches what Vite inlines)
+  assert.match(grammarProblems('a.css', `.a { background-image: url(./chevron.svg); }`).join('\n'), /brings in a file/);
 });
 
 // Review 3 of F1b, S1: copy about colors is copy; a named color is refused where a string becomes paint.
@@ -660,10 +661,40 @@ test('grammarProblems: a stylesheet stays in the grammar its readers accept', ()
   for (const [css, why] of bad) assert.match(grammarProblems('a.css', css).join('\n'), why, css);
 });
 
+// Review 3, finding 2: ICSS's :import("./b.module.css") brought in a file the selector did not follow.
+// Every form that can bring in a file but the followed ones is outside the grammar (tools/css.ts).
+test('a stylesheet brings in a file only in a followed form; every other form is a grammar problem, saying why', () => {
+  const ok = [
+    '@import "./a.css";',
+    '@import url(./a.css) layer(x);',
+    '@value a from "./a.module.css";',
+    '.a { composes: b from "./b.module.css"; }',
+    "@font-face { font-family: X; src: url('./x.woff2') format('woff2'); }",
+    '.a { mask-image: url("data:image/svg+xml,%3Csvg/%3E"); }',
+    '.a { filter: url(#blur); }',
+  ];
+  for (const css of ok) assert.deepEqual(grammarProblems('a.css', css), [], css);
+  const bad: [string, RegExp][] = [
+    [':import("./b.module.css") { b: b; }\n.a { composes: b; }', /ICSS's :import and :export/],
+    [':export { accent: red; }', /ICSS's :import and :export/],
+    ['.a { background: url(./x.svg); }', /url\(…\) brings in a file/],
+    ['.a { background: url("./x.svg") no-repeat; }', /url\(…\) brings in a file/],
+    ['.a { background-image: image-set("./x.png" 1x, "./x2.png" 2x); }', /image-set\(…\) brings in a file/],
+    ['.a { background-image: -webkit-image-set(url(./x.png) 1x); }', /brings in a file/],
+    ['.a { --icon: url(./x.svg); }', /url\(…\) brings in a file/],
+    ['.a { @media (min-width: 1px) { cursor: url(./c.png), auto; } }', /url\(…\) brings in a file/],
+    ['@font-face { font-family: X; font-display: url(./x.woff2); }', /url\(…\) brings in a file/],
+  ];
+  for (const [css, why] of bad) {
+    assert.match(grammarProblems('a.css', css).join('\n'), why, css);
+    assert.throws(() => rules(css), why, css);
+  }
+});
+
 // Review 2, finding 7: the grammar check skipped a quoted } that rules() took as the end of the
 // rule, so a later touch-action: none was read by neither. Every reader now reads css.ts's tree.
 test('every CSS reader reads one tree: a string, a url or a comment holding a brace or ; ends nothing', () => {
-  for (const css of ['.grip { content: "}"; touch-action: none; }', ".grip { --label: '}'; touch-action: none; }", '.grip { content: ";"; touch-action: none; }', '.grip { content: "{"; touch-action: none; }', '.grip { background: url(a;b}c); touch-action: none; }', '.grip { /* } */ touch-action: none; }', '.grip { content: "/*"; touch-action: none; }']) {
+  for (const css of ['.grip { content: "}"; touch-action: none; }', ".grip { --label: '}'; touch-action: none; }", '.grip { content: ";"; touch-action: none; }', '.grip { content: "{"; touch-action: none; }', '.grip { background: url(data:a;b}c); touch-action: none; }', '.grip { /* } */ touch-action: none; }', '.grip { content: "/*"; touch-action: none; }']) {
     assert.deepEqual(grammarProblems('a.css', css), [], css);
     const r = rules(css);
     assert.equal(r.length, 1, css);

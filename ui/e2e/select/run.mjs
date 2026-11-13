@@ -84,7 +84,8 @@
 //     lockfile, the tools' variables, its config hooks' reads, and what
 //     Vite's resolveConfig for a build returns (buildenv.mjs); and
 //     a file Vite's config reads with fs rather than imports;
-//   - an asset a scoped CSS rule names by url(), until a page fetches it;
+//   - a font a @font-face names by url(), until a page fetches it (no
+//     other url() is in the stylesheets' grammar, tools/css.ts);
 //   - concurrent runs: of two at the same state, the last record written
 //     stands.
 import { spawn } from 'node:child_process';
