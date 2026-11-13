@@ -386,9 +386,9 @@ describe('the controls kit', () => {
    * styles case read them; with card, the card's pulse with motion and under reduced motion (the
    * deleted M4 case, at a desk); and under reduced motion the sheet's slide 0 s and its title --t1,
    * then --step-t1 with the link lost (the deleted shells cases, on a phone), the link cut and given
-   * back. Returns the problems found, each with the width.
+   * back; with tap, a tap on the sheet's stepper (tapOnce). Returns the problems found, each with the width.
    */
-  async function reduced(page, link, { card = false } = {}) {
+  async function reduced(page, link, { card = false, tap = false } = {}) {
     const problems = [];
     const width = await page.evaluate(() => innerWidth);
     const when = async (loc, test) => page.waitForFunction(test, await loc.elementHandle({ timeout: 5000 }));
@@ -424,6 +424,8 @@ describe('the controls kit', () => {
       await panel.waitFor();
       const slide = await panel.evaluate((e) => getComputedStyle(e).transitionDuration);
       if (slide !== '0s') problems.push(`at ${width} px: under reduced motion the sheet slides for ${slide}`);
+      // With tap, a tap on the sheet's own stepper reaches the consumer once (the deleted M7 case, in a sheet).
+      if (tap) problems.push(...(await tapOnce(page, page.getByRole('group', { name: 'Band width, in the sheet', exact: true }), `at ${width} px: the sheet`)));
       // The sheet's title as the link goes and comes back: --t1, then --step-t1 (each as the root resolves it).
       const title = () => page.evaluate(() => {
         const as = (v) => { const p = document.createElement('span'); p.style.color = v; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c; };
@@ -701,6 +703,38 @@ describe('the controls kit', () => {
   }
 
   /**
+   * tapOnce taps a stepper's "One more" with a real touch (CDP touch events, as the deleted M7 case
+   * did) and counts what reached the page's consumer: /kit wraps each handler it gives a control in
+   * heard, which dispatches 'kit-heard' (KitPage.tsx). One tap is one report, and the number one
+   * more (the deleted case's "a tap steps once", counted, in the page and in the sheet): a report
+   * made twice with the same value shows one more but is two. Read once the number has changed: the
+   * press reports and React commits in the one event, so the count is settled then. Returns the problems.
+   */
+  async function tapOnce(page, group, where) {
+    await page.evaluate(() => {
+      if (window.__heard !== undefined) return;
+      window.__heard = 0;
+      document.addEventListener('kit-heard', () => { window.__heard++; });
+    });
+    const more = group.getByRole('button', { name: /^One more/ });
+    const number = group.getByRole('button', { name: /Type a number$/ });
+    await more.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    await presented(page);
+    const was = await number.getAttribute('aria-label');
+    const before = await page.evaluate(() => window.__heard);
+    const b = await more.boundingBox();
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x + b.width / 2, y: b.y + b.height / 2 }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cdp.detach();
+    await page.waitForFunction(([e, was]) => e.getAttribute('aria-label') !== was, [await number.elementHandle(), was]);
+    const heard = (await page.evaluate(() => window.__heard)) - before;
+    const now = await number.getAttribute('aria-label');
+    const once = `${Number(/^(\d+)/.exec(was)?.[1]) + 1} lights. Type a number`;
+    return heard === 1 && now === once ? [] : [`${where}: a tap on "One more" at "${was}" reached the consumer ${heard} times, and the number says "${now}": not once, and "${once}"`];
+  }
+
+  /**
    * limitWords reads, as rendered, why each stepper limit is off (the deleted kinds-of-setting and S1
    * cases, at 390): the least's "One less" disabled and its group described by "A band is at least 1
    * light", the most's "One more" disabled and its group by "12 bands is the most". Returns the problems.
@@ -798,7 +832,7 @@ describe('the controls kit', () => {
       if (palette !== '3 meters, 10 feet, 180 lights') problems.push(`the Palette slider says ${JSON.stringify(palette)}, not "3 meters, 10 feet, 180 lights"`);
       // What the deleted cases read at 390 px too: each slider's live ring, the type scale, and the
       // motion tokens and the sheet under reduced motion.
-      problems.push(...(await liveRanges(page)), ...(await typeScale(page)), ...(await reduced(page, link)));
+      problems.push(...(await liveRanges(page)), ...(await typeScale(page)), ...(await reduced(page, link, { tap: true })));
       const fixture = JSON.parse(readFileSync(TRACES, 'utf8'));
       const cdp = await page.context().newCDPSession(page);
       const send = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
@@ -895,15 +929,9 @@ describe('the controls kit', () => {
       // A number editor's wiring at 390 px, the length's and the stepper's (the deleted M2 and S1 cases),
       // and each stepper limit's reason in words (the deleted kinds-of-setting and S1 cases).
       problems.push(...(await lengthEditor(page, '4.5')), ...(await stepperEditor(page)), ...(await limitWords(page)));
-      // A stepper's button pressed steps once, with the permit its press took (pressRepeat.ts holds the rule).
-      const band = page.getByRole('group', { name: 'Band width', exact: true });
-      const was = await band.getByRole('button', { name: /Type a number/ }).getAttribute('aria-label');
-      await band.getByRole('button', { name: /^One more/ }).click();
-      await page.waitForFunction((was) => [...document.querySelectorAll('[aria-label$="Type a number"]')].some((b) => b.getAttribute('aria-label') !== was && b.closest('[aria-label="Band width"]')), was);
-      // Once: one light more, not two (the deleted M7 case counted one report for a tap).
-      const once = `${Number(/^(\d+)/.exec(was)?.[1]) + 1} lights. Type a number`;
-      const now = await band.getByRole('button', { name: /Type a number/ }).getAttribute('aria-label');
-      if (now !== once) problems.push(`"One more" pressed once on "${was}": "${now}", not "${once}"`);
+      // A tap on a stepper's button reaches the consumer once, with the permit its press took (pressRepeat.ts
+      // holds the rule; the sheet's stepper is tapped in reduced, above).
+      problems.push(...(await tapOnce(page, page.getByRole('group', { name: 'Band width', exact: true }), 'at 390 px: the page')));
       // Every Tab stop on the page, here and at 1440 px (the deleted whole-page walk's two widths).
       const walks = [await everyStop(page)];
       // A chip row wider than its room shows its arrows at a desk's width: pressing one moves the row on (chipRow.ts says how far).
