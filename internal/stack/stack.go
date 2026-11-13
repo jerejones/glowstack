@@ -22,6 +22,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jerejones/glowstack/internal/clock"
@@ -195,8 +196,26 @@ type entry struct {
 	fromFade  float32 // fade level when removal started
 }
 
+// lock locks the stack, telling Contended first when it must wait.
+func (s *Stack) lock() {
+	if s.mu.TryLock() {
+		return
+	}
+	if f := s.Contended.Load(); f != nil {
+		(*f)()
+	}
+	s.mu.Lock()
+}
+
 // Stack is the layer stack. It's safe for concurrent use.
 type Stack struct {
+	// Contended, when set (tests), is told each time a caller finds the
+	// stack locked (a transaction, another writer) and waits for it. It
+	// runs on the caller's goroutine, which may hold other locks (the
+	// app's dimmers), so it must only take note: never block, use the
+	// stack, or panic.
+	Contended atomic.Pointer[func()]
+
 	mu       sync.Mutex
 	clock    clock.Source
 	fades    Fades
@@ -248,7 +267,7 @@ type Stack struct {
 // a change of speed keeps the pattern where it is as drawn. Lifetimes and
 // fades still run on the stack's own clock.
 func (s *Stack) SetDrawnClock(c clock.Source) {
-	s.mu.Lock()
+	s.lock()
 	s.drawn = c
 	s.mu.Unlock()
 }
@@ -269,14 +288,14 @@ func New(src clock.Source, fades Fades) *Stack {
 // OnChange registers fn to run (without the lock held) after every change
 // that should be persisted.
 func (s *Stack) OnChange(fn func()) {
-	s.mu.Lock()
+	s.lock()
 	s.onChange = append(s.onChange, fn)
 	s.mu.Unlock()
 }
 
 // Version increases on every change, including fades finishing.
 func (s *Stack) Version() uint64 {
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 	return s.version
 }
@@ -286,7 +305,7 @@ func (s *Stack) Version() uint64 {
 // version but are not events. fn may run on the frame loop (a lifetime
 // ending), so it must be quick.
 func (s *Stack) OnEvent(fn func(Event)) {
-	s.mu.Lock()
+	s.lock()
 	s.onEvent = append(s.onEvent, fn)
 	s.mu.Unlock()
 }
@@ -312,7 +331,7 @@ func (s *Stack) changed(ev *Event) {
 	for _, fn := range evs {
 		s.tell(func() { fn(*ev) })
 	}
-	s.mu.Lock()
+	s.lock()
 }
 
 func (s *Stack) event(by journal.By, what journal.What, now time.Time, layers ...Layer) *Event {
@@ -337,7 +356,7 @@ func placeIn(entries []*entry, i int) Place {
 // PlaceOf returns where the live layer id is, and false if it isn't on
 // the stack.
 func (s *Stack) PlaceOf(id string) (Place, bool) {
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 	i := s.find(id)
 	if i < 0 {
@@ -416,7 +435,7 @@ func (s *Stack) one(fn func(*Tx) error) error {
 
 // Clear removes every layer (each fading out).
 func (s *Stack) Clear(by journal.By) {
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 	now := s.clock.Now()
 	ev := s.event(by, journal.TakeOffAll, now)
@@ -439,7 +458,7 @@ func (s *Stack) Clear(by journal.By) {
 // A config reload uses it to drop layers whose area, effect, preset or
 // mapping no longer exists.
 func (s *Stack) Prune(by journal.By, check func(*Layer) error) (warnings []string) {
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 	ev := s.event(by, journal.Drop, s.clock.Now())
 	places := make([]Place, len(s.entries))
@@ -472,7 +491,7 @@ func (s *Stack) Prune(by journal.By, check func(*Layer) error) (warnings []strin
 // whether it changed the layer's anchors. Nobody made the change, so no
 // event is sent and who changed the layer last stays; it is saved.
 func (s *Stack) Rebase(fn func(l *Layer, now time.Time) bool) {
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 	now := s.drawnNow(s.clock.Now())
 	changed := false
@@ -495,7 +514,7 @@ func (s *Stack) Rebase(fn func(l *Layer, now time.Time) bool) {
 // SetFades changes the default fade durations for layers that don't set
 // their own. Layers already on the stack keep theirs until edited.
 func (s *Stack) SetFades(f Fades) {
-	s.mu.Lock()
+	s.lock()
 	s.fades = f
 	s.mu.Unlock()
 }
@@ -507,7 +526,7 @@ func (s *Stack) remove(e *entry, now time.Time) {
 
 // Get returns a live layer.
 func (s *Stack) Get(id string) (Layer, bool) {
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 	if i := s.find(id); i >= 0 {
 		return s.entries[i].Layer, true
@@ -517,7 +536,7 @@ func (s *Stack) Get(id string) (Layer, bool) {
 
 // List returns the live layers, top first.
 func (s *Stack) List() []Layer {
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 	var out []Layer
 	for _, e := range slices.Backward(s.entries) {
@@ -530,7 +549,7 @@ func (s *Stack) List() []Layer {
 
 // Len is the number of live layers.
 func (s *Stack) Len() int {
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 	n := 0
 	for _, e := range s.entries {
@@ -562,7 +581,7 @@ func (s *Stack) Frame(now time.Time, dst []Active) []Active {
 // FrameVersion is Frame, and the stack's version the active layers are
 // of: read with them, under the one lock.
 func (s *Stack) FrameVersion(now time.Time, dst []Active) ([]Active, uint64) {
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 	changed := false
 	var expired *Event
@@ -796,7 +815,7 @@ func (sl savedLayer) layer() Layer {
 // Marshal returns the live stack as state.json. Layers fading out are left
 // out: they're already gone as far as anyone is concerned.
 func (s *Stack) Marshal() ([]byte, error) {
-	s.mu.Lock()
+	s.lock()
 	st := state{Schema: SchemaVersion, Layers: []savedLayer{}}
 	for _, e := range s.entries {
 		if e.removedAt.IsZero() && !e.Ephemeral {
@@ -823,7 +842,7 @@ func (s *Stack) Restore(data []byte) (warnings []string, err error) {
 	if st.Schema != SchemaVersion {
 		return nil, fmt.Errorf("state: schema %d, want %d", st.Schema, SchemaVersion)
 	}
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 	now := s.clock.Now()
 	s.entries = s.entries[:0]
@@ -883,7 +902,7 @@ func (s *Stack) Restore(data []byte) (warnings []string, err error) {
 // bottom first, exactly as they are: ids, seeds, times, order and their own
 // copies of the parameters. Reinstate puts a snapshot back.
 func (s *Stack) Snapshot() []Layer {
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 	out := []Layer{}
 	for _, e := range s.entries {
@@ -912,7 +931,7 @@ func (s *Stack) Snapshot() []Layer {
 // changed it last. The event lists those layers, and the ones it takes off
 // with their places.
 func (s *Stack) Reinstate(by journal.By, layers []Layer) (warnings []string) {
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 	now := s.clock.Now()
 	live := map[string]*entry{}
@@ -1032,7 +1051,7 @@ func (s *Stack) Load(st storage.Store) (warnings []string, err error) {
 // FreezePreset keeps the rendered specification of existing looks when their
 // saved preset is edited/deleted. IDs, timing, fades and seeds stay intact.
 func (s *Stack) FreezePreset(by journal.By, id, name string, expand func(*Layer) (string, map[string]any, error)) {
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 	ev := s.event(by, journal.Change, s.clock.Now())
 	changed := false

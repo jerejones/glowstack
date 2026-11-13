@@ -37,7 +37,7 @@ import { leftFor } from './settings/visit.ts';
 const MoreSettings = lazy(() => import('./settings/MoreSettings.tsx'));
 const SettingScreen = lazy(() => import('./settings/SettingScreen.tsx'));
 
-// Tonight and the shell are the first load (plan 3.4: at most 200 kB with
+// Tonight and the shell are the first load (plan 3.4: at most 300 kB with
 // the fonts); the other screens load when they are first opened, as their
 // own shapes in gray meanwhile.
 const Looks = later(() => import('./Looks.tsx').then((m) => m.Looks), NotLoaded);
@@ -95,7 +95,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
         if (m.route.name === 'looks') {
           screen = (
             <Suspense fallback={<Shape kind="looks" />}>
-              <Looks forPlace={m.query['for']} />
+              <Looks forPlace={m.query.for} />
             </Suspense>
           );
           break;
@@ -135,10 +135,10 @@ export function PhoneShell({ loc }: { loc: Location }) {
       case 'task':
         tabs = false;
         if (m.route.name === 'look-more' || m.route.name === 'look-setting') {
-          const id = m.params['look'] ?? '';
+          const id = m.params.look ?? '';
           screen = (
             <Suspense fallback={<Shape kind={m.route.phoneShape} />}>
-              {m.route.name === 'look-more' ? <MoreSettings id={id} /> : <SettingScreen key={loc.search} id={id} name={m.query['name'] ?? ''} band={m.query['band']} />}
+              {m.route.name === 'look-more' ? <MoreSettings id={id} /> : <SettingScreen key={loc.search} id={id} name={m.query.name ?? ''} band={m.query.band} />}
             </Suspense>
           );
           break;

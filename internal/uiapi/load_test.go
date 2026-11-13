@@ -27,6 +27,7 @@ import (
 //
 // docs/architecture.md (F3b.5) records what it measured.
 func TestLoadPerScreen(t *testing.T) {
+	t.Parallel()
 	bin := os.Getenv("GLOWSTACK_LOAD_BIN")
 	if bin == "" {
 		t.Skip("GLOWSTACK_LOAD_BIN is not set")

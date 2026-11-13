@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/jerejones/glowstack/internal/app"
+	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/layout"
@@ -85,6 +86,9 @@ const flashFor = 400 * time.Millisecond
 type Manager struct {
 	app *app.App
 	now func() time.Time
+	// timers are the clock's (the app's; a test's after SetClock): the
+	// flash's end and the keep ticker run on them.
+	timers clock.Timers
 
 	mu       sync.Mutex
 	lighting bool
@@ -145,17 +149,20 @@ func For(a *app.App) *Manager {
 // New returns a calibration manager for a. The calibration effect must
 // be registered in the App's effects (see Register). Use For to share one.
 func New(a *app.App) *Manager {
-	m := &Manager{app: a, now: time.Now}
+	m := &Manager{app: a, now: a.Clock.Now, timers: clock.TimersOf(a.Clock)}
 	m.view = a.Current()
 	a.OnReload(func() { m.reloaded.Store(true); m.changed() })
 	return m
 }
 
-// SetClock replaces the session's clock (tests).
-func (m *Manager) SetClock(now func() time.Time) {
+// SetClock replaces the session's clock and its timers (tests), for what
+// is timed from then on. A timer already armed (a flash's end) stays on
+// the clock it was armed on, and so does the ticker of a Run already
+// started: set it before the session's timed work starts.
+func (m *Manager) SetClock(c clock.Source) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.now = now
+	m.now, m.timers = c.Now, clock.TimersOf(c)
 }
 
 // OnChange calls fn after anything the session reports may have changed.

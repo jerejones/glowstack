@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CONFIRM_MS, NOT_SENT, SEQ_KEY, applied, createCommands, newest, randomID, type Outcome } from './commands.ts';
+import { NOT_SENT, SEQ_KEY, applied, createCommands, newest, randomID, type Outcome } from './commands.ts';
 import type { Freshness } from './types.gen.ts';
 
 interface Post {
@@ -94,7 +94,7 @@ test('a refusal is the server\'s words', async () => {
 test('no answer in 5 s is unconfirmed, and nothing is sent again', async () => {
   const r = rig();
   const sent = r.cmds.send('dimmer.set', { zone: 'porch', level: 0.4 });
-  assert.equal(r.timer(0).ms, CONFIRM_MS);
+  assert.equal(r.timer(0).ms, 5000, 'the contract: no answer in 5 s (docs/architecture.md, F5a)');
   r.fire();
   assert.deepEqual(await sent.outcome, { kind: 'unconfirmed' });
   assert.ok(r.post(0).aborted);

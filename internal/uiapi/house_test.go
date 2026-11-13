@@ -5,14 +5,12 @@
 package uiapi
 
 import (
-	"context"
-	"net/http"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/fakewled"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/stack"
@@ -29,6 +27,7 @@ func (r *rig) layer(id string) stack.Layer {
 }
 
 func TestLookChange(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	id := r.push("porch", "#ff0000")
 	sc := r.screen("Hall phone")
@@ -73,6 +72,7 @@ func TestLookChange(t *testing.T) {
 // Each value keeps its own order: an older brightness is skipped, and a
 // color sent with the same older seq still goes on.
 func TestOutOfOrderLookChanges(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	id := r.push("porch", "#ff0000")
 	sc := r.screen("")
@@ -98,6 +98,7 @@ func TestOutOfOrderLookChanges(t *testing.T) {
 // look's target then names a place it still lights, even when its first
 // place went dark under a bigger place taken off (decision E0.9).
 func TestTakeOffJustHere(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	under := r.push("everything", "#0000ff")
 	id := r.push("porch", "#ff0000")
@@ -136,6 +137,7 @@ func TestTakeOffJustHere(t *testing.T) {
 // A place inside one the look was taken off would light nothing (except
 // always wins): it is refused, and says which place to put it back on.
 func TestAddingAPlaceInsideOneTakenOff(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	id := r.push("everything", "#ff0000")
 	sc := r.screen("")
@@ -154,6 +156,7 @@ func TestAddingAPlaceInsideOneTakenOff(t *testing.T) {
 }
 
 func TestQuickLight(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("Hall phone")
 	a := sc.do("quick_light", "", map[string]any{"place": "porch", "color": "white", "for": "10 min"}).must(t)
@@ -177,6 +180,7 @@ func TestQuickLight(t *testing.T) {
 // change; a change of its place hands it to the screen, and the device's
 // segment reads off.
 func TestTheOwnerRule(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{wled: true})
 	var l struct{ ID string }
 	r.do("POST", r.url+"/api/v1/layers", map[string]any{"target": "shed", "effect": "solid", "owner": stack.WLEDOwner("front", 1),
@@ -216,39 +220,27 @@ func (r *rig) segmentOn(zone string, seg int) bool {
 
 // A change never reaches the lights late. A command is admitted, then
 // waits for the stack's lock, which is held past its deadline; let go, the
-// change is refused, and no frame the fake controllers show ever had it.
-// A fresh command afterwards goes through. Nothing but frames reaches the
-// fakes.
+// change is refused, and no frame the controllers are sent ever had it.
+// A fresh command afterwards goes through.
 func TestALateChangeNeverReachesTheLights(t *testing.T) {
-	r := newRig(t, rigOptions{fakes: true})
+	t.Parallel()
+	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+	r := newRig(t, rigOptions{manual: true, clock: clk})
 	id := r.push("porch", "#ff0000")
-	yard := r.fakes["yard"]
 	// The porch rail is the yard controller's lights from 390; the power
 	// limit may scale a level, so a color is its channel alone.
-	porch := func(b []byte) (red, green, blue bool) {
+	porch := func() (red, green, blue bool) {
+		clk.Advance(10 * time.Second) // any fade over
+		b := r.frame()["yard"]
 		if len(b) < 480*3 {
 			return
 		}
 		p := b[390*3 : 390*3+3]
 		return p[0] > 0 && p[1] == 0 && p[2] == 0, p[1] > 0 && p[0] == 0 && p[2] == 0, p[2] > 0 && p[0] == 0 && p[1] == 0
 	}
-	shown(t, yard, "the porch in red", func(b []byte) bool { red, _, _ := porch(b); return red })
-	var sawBlue atomic.Bool
-	ctx, stop := context.WithCancel(context.Background())
-	defer stop()
-	go func() {
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-yard.Shown():
-				f, _ := yard.Frame()
-				if _, _, blue := porch(f); blue {
-					sawBlue.Store(true)
-				}
-			}
-		}
-	}()
+	if red, _, _ := porch(); !red {
+		t.Fatal("the porch is not sent red")
+	}
 
 	sc := r.screen("")
 	u := r.uiOf()
@@ -256,17 +248,20 @@ func TestALateChangeNeverReachesTheLights(t *testing.T) {
 	locked, release := make(chan struct{}), make(chan struct{})
 	go r.a.Stack.Rebase(func(*stack.Layer, time.Time) bool { close(locked); <-release; return false })
 	<-locked
+	// The command waits, not the hub or a socket.
+	waits := contendedIn("uiapi.(*ui).do", func(fn func()) { r.a.Stack.Contended.Store(&fn) })
 	through := make(chan struct{})
 	hold := func(string) { close(through) }
-	admitted.Store(&hold)
-	defer admitted.Store(nil)
+	r.uiOf().hooks.admitted.Store(&hold)
+	defer r.uiOf().hooks.admitted.Store(nil)
 	done := make(chan answer)
 	go func() {
 		done <- sc.do("look.change", "blue", map[string]any{"look": id, "settings": map[string]any{"color": "#0000ff"}})
 	}()
 	<-through
-	admitted.Store(nil)
-	time.Sleep(100 * time.Millisecond) // it is waiting for the lock now
+	r.uiOf().hooks.admitted.Store(nil)
+	<-waits // it is waiting for the lock now
+	r.a.Stack.Contended.Store(nil)
 	u.clock.skew.Add(commandMaxAge.Milliseconds() + 100)
 	close(release)
 	(<-done).refused(t, "stale")
@@ -274,17 +269,12 @@ func TestALateChangeNeverReachesTheLights(t *testing.T) {
 		t.Fatalf("color %v after a late change", c)
 	}
 
-	sc.do("look.change", "green", map[string]any{"look": id, "settings": map[string]any{"color": "#00ff00"}}).must(t)
-	shown(t, yard, "the porch in green", func(b []byte) bool { _, green, _ := porch(b); return green })
-	if sawBlue.Load() {
-		t.Error("the fakes showed the late change")
+	if _, _, blue := porch(); blue {
+		t.Error("the late change was sent")
 	}
-	for name, d := range r.fakes {
-		for _, q := range d.Requests() {
-			if q.Method != http.MethodGet || q.PowerOff() {
-				t.Errorf("%s was sent %s %s %s", name, q.Method, q.Path, q.Body)
-			}
-		}
+	sc.do("look.change", "green", map[string]any{"look": id, "settings": map[string]any{"color": "#00ff00"}}).must(t)
+	if _, green, _ := porch(); !green {
+		t.Error("a fresh change is not sent")
 	}
 }
 

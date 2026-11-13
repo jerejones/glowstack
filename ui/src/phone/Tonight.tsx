@@ -36,7 +36,7 @@ import type { ThumbOf } from '../api/thumbs.ts';
 import { pathTo } from '../app/routes.ts';
 import { clock, WORDS } from '../words.ts';
 import { useSite } from './useSite.ts';
-import { favoritesRow, fold, onTheHouse, percent, timeLeft } from './tonight.ts';
+import { favoritesRow, onTheHouse, percent, stack, timeLeft } from './tonight.ts';
 import { vars } from '../styles/vars.ts';
 import styles from './Tonight.module.css';
 import text from '../styles/type.module.css';
@@ -118,9 +118,9 @@ function LookLine({ look, of, place, now, stale }: { look: HouseLook; of: ThumbO
   );
 }
 
-/** Over is the words between two cards: the stack's order, said in place. */
-function Over({ more }: { more?: number }) {
-  return <p className={cx(text.m, styles.over)}>{more ? `on top of ${more} more` : 'on top of'}</p>;
+/** Over is the words between two cards: the stack's order, said in place (stack). */
+function Over({ words }: { words: string }) {
+  return <p className={cx(text.m, styles.over)}>{words}</p>;
 }
 
 /**
@@ -210,7 +210,6 @@ export function Tonight() {
       </div>
     );
   } else {
-    const { full, folded } = fold(looks);
     body = (
       <section className={cx(styles.stack)} aria-labelledby="tonight-on">
         <div className={cx(styles.between)}>
@@ -220,16 +219,14 @@ export function Tonight() {
           <DimmersLevel />
         </div>
         <ol className={cx(styles.cards)} aria-label={WORDS.topFirst}>
-          {full.map((l, i) => (
+          {stack(looks).map(({ look: l, kind, over }) => (
             <li key={l.id} data-look={l.id}>
-              {i > 0 && <Over />}
-              <LookCard look={l} of={thumbFor(l, library?.looks)} place={where(l)} now={now} stale={stale} />
-            </li>
-          ))}
-          {folded.map((l, i) => (
-            <li key={l.id} data-look={l.id}>
-              {i === 0 && <Over more={folded.length} />}
-              <LookLine look={l} of={thumbFor(l, library?.looks)} place={where(l)} now={now} stale={stale} />
+              {over && <Over words={over} />}
+              {kind === 'card' ? (
+                <LookCard look={l} of={thumbFor(l, library?.looks)} place={where(l)} now={now} stale={stale} />
+              ) : (
+                <LookLine look={l} of={thumbFor(l, library?.looks)} place={where(l)} now={now} stale={stale} />
+              )}
             </li>
           ))}
         </ol>

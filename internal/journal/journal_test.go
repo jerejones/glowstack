@@ -7,6 +7,7 @@ package journal
 import (
 	"encoding/json"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -57,6 +58,33 @@ func TestBounds(t *testing.T) {
 	j.Record(Entry{By: Timer, What: Expire})
 	if es := j.Entries(); len(es) != 1 || es[0].What != Expire {
 		t.Errorf("after a week: %+v", es)
+	}
+}
+
+// TestSetMaxEntries: a smaller bound trims the history at once and holds
+// from then on; a bound that is not positive panics.
+func TestSetMaxEntries(t *testing.T) {
+	j, _ := newTest(nil)
+	for i := range 5 {
+		j.Record(Entry{By: API, What: Change, Text: strconv.Itoa(i)})
+	}
+	j.SetMaxEntries(3)
+	if es := j.Entries(); len(es) != 3 || es[0].Seq != 3 {
+		t.Fatalf("after SetMaxEntries(3): %+v", es)
+	}
+	j.Record(Entry{By: API, What: Change})
+	if es := j.Entries(); len(es) != 3 || es[0].Seq != 4 {
+		t.Errorf("a record past the bound: %+v", es)
+	}
+	for _, n := range []int{0, -1} {
+		func() {
+			defer func() {
+				if p, _ := recover().(string); !strings.Contains(p, "must be positive") {
+					t.Errorf("SetMaxEntries(%d) did not panic for its bound: %v", n, p)
+				}
+			}()
+			j.SetMaxEntries(n)
+		}()
 	}
 }
 

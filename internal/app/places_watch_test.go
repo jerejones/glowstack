@@ -24,6 +24,7 @@ import (
 // said it changed, and every reload, as a reload, whatever it changed
 // (nothing included; WP12 review 8).
 func TestEveryPlacesChangeIsWatched(t *testing.T) {
+	t.Parallel()
 	a := newFramer(t, clock.NewManual(levelsT0))
 	var seen []string
 	a.WatchPlaces(func(c PlacesChange) {
@@ -68,6 +69,7 @@ func TestEveryPlacesChangeIsWatched(t *testing.T) {
 // (Config.WithSaved), read and published under the data lock a places
 // write also takes, and replaces no file through a Replacer.
 func TestNoPlacesWriterBypassesTheWatch(t *testing.T) {
+	t.Parallel()
 	fset := token.NewFileSet()
 	files, err := filepath.Glob("*.go")
 	if err != nil {

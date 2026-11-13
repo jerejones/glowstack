@@ -57,6 +57,7 @@ var lower = stack.Layer{ID: "1", Target: "everything", Effect: "gradient", Seed:
 	Params: map[string]any{"span": "2 m", "speed": "0.3 m/s", "fade_in": "0s"}}
 
 func TestTakingALookOffOnePlaceShowsWhatIsUnderneath(t *testing.T) {
+	t.Parallel()
 	c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))
 	a := newFramer(t, c)
 	if _, err := a.Stack.Push(journal.API, lower); err != nil {
@@ -131,6 +132,7 @@ func TestTakingALookOffOnePlaceShowsWhatIsUnderneath(t *testing.T) {
 
 // A change of place alone is journaled as what it did.
 func TestChangeOfPlaceIsSaidAsSuch(t *testing.T) {
+	t.Parallel()
 	c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))
 	a := newFramer(t, c)
 	l := stack.Layer{Effect: "solid"}

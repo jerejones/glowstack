@@ -20,6 +20,7 @@ import { store } from './api/store.ts';
 import { App, bootShell } from './app/App.tsx';
 import { startRouter } from './app/router.ts';
 import { houseDiag } from './app/houseDiag.ts';
+import { followPage } from './app/pageEvents.ts';
 
 startRouter(document);
 
@@ -43,19 +44,9 @@ const connection = connect({
   onWatching: (w) => feed.watching(w),
 });
 feed.attach((w) => connection.watch(w));
-// Hidden, the screen asks for no frames (0 a second); shown, again.
-feed.setHidden(document.visibilityState === 'hidden');
-// The page was stopped or hidden, and is running again: what it knows is
-// unproven until it hears the server (docs/architecture.md, "The socket",
-// section 8). Wi-Fi that comes back: try again now, not at the end of the
-// current wait.
-document.addEventListener('visibilitychange', () => {
-  feed.setHidden(document.visibilityState === 'hidden');
-  if (document.visibilityState === 'visible') connection.wake();
-});
-window.addEventListener('pageshow', () => connection.wake());
-document.addEventListener('resume', () => connection.wake());
-window.addEventListener('online', () => connection.nudge());
+// The page's own events: hidden or shown (the frames), stopped and running
+// again (the link wakes), online (it tries again now): app/pageEvents.ts.
+followPage({ doc: document, win: window }, connection, feed);
 
 // The screen's commands (api/commands.ts): each stamped at its press and
 // sent once. The screens that change the lights come in later slices.

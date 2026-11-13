@@ -18,7 +18,7 @@ import (
 // with preset saves and other reloads, so no reload can publish a
 // provisional file. The hand-edited config folder is never changed.
 func (a *App) WriteDataConfig(name string, data []byte) (*ReloadResult, error) {
-	a.presetMu.Lock()
+	a.lockPresets()
 	defer a.presetMu.Unlock()
 	old, err := a.Store.Read(name)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {

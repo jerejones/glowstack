@@ -179,7 +179,7 @@ export function SettingRow({ row, values, schema, perMeter, palettes, travels, r
     case 'switch':
       return <Switch label={row.label} on={v.kind === 'bool' && v.value} onChange={(on) => set(on, true)} {...g} />;
     case 'seed':
-      return <Seed value={v.kind === 'number' ? v.value : 0} onChange={(n, phase) => set(n, phase ?? true)} {...g} />;
+      return <Seed value={v.kind === 'number' ? v.value : 0} onChange={(n, end) => set(n, end ?? true)} onCancel={(n) => set(n, 'cancel')} {...g} />;
     case 'angle':
       return <AngleRow row={row} v={v} set={set} zero={zero} g={g} />;
     case 'brightness':

@@ -32,7 +32,7 @@ test('a frame message', () => {
 });
 
 /** A stand-in for the server: sessions it knows, sockets it opened, timers. */
-function rig(opts: { boot?: string; known?: string[]; hang?: () => boolean } = {}) {
+function rig(opts: { boot?: string; known?: string[]; hang?: () => boolean; pageClocks?: boolean } = {}) {
   const boot = opts.boot ?? 'B1';
   const known = new Set(opts.known ?? []);
   const posts: Record<string, unknown>[] = [];
@@ -51,8 +51,8 @@ function rig(opts: { boot?: string; known?: string[]; hang?: () => boolean } = {
     device: 'phone',
     name: '',
     storage: { getItem: (k) => stored.get(k) ?? null, setItem: (k, v) => void stored.set(k, v) },
-    mono: () => t,
-    wall: () => t + wallOffset,
+    // pageClocks: none given, so the socket reads the page's own (performance.now, Date.now), which the test sets
+    ...(opts.pageClocks ? {} : { mono: () => t, wall: () => t + wallOffset }),
     fetch: async (url, init) => {
       assert.equal(url, 'https://h/p/api/ui/v1/sessions');
       const body = JSON.parse(init.body) as { resume?: string };
@@ -116,6 +116,7 @@ function rig(opts: { boot?: string; known?: string[]; hang?: () => boolean } = {
   return {
     store, conn, posts, sockets, timers, stored, settle, retry, watchdog, limit, run, answer, up,
     now: () => t,
+    wallNow: () => t + wallOffset,
     tick: (ms: number) => { t += ms; },
     jump: (ms: number) => { wallOffset += ms; },
   };
@@ -258,10 +259,12 @@ test('the link dies on a running page: the gate shuts within 3.25 s, Lost 1.5 s 
   r.up(s);
   r.run(2000, () => (r.answer(s), false));
   // Dead from now: nothing more is answered.
+  // The contract's figures (docs/architecture.md, "The socket"), not the constants: a constant changed
+  // would move the test with it.
   const shut = r.run(10_000, () => r.store.getSnapshot().status.kind !== 'open');
-  assert.ok(shut <= GATE_MS + WATCHDOG_MS, `live for ${shut} ms after the link died`);
+  assert.ok(shut <= 3250, `live for ${shut} ms after the link died`);
   const lost = r.run(10_000, () => r.store.getSnapshot().status.kind === 'lost');
-  assert.ok(lost <= CHECKING_MS + WATCHDOG_MS, `Lost ${lost} ms after Checking began`);
+  assert.ok(lost <= 1500, `Lost ${lost} ms after Checking began`);
 });
 
 test('a resume onto a dead link, with pongs to older pings buffered: the gate never opens', async () => {
@@ -317,7 +320,7 @@ test('a healthy 8 s pause: Checking, then open after one round trip, never Lost'
   const s = r.sockets[0]!;
   r.up(s);
   r.tick(8000);
-  r.watchdog().fn(); // the first check after the pause is late: an uncertainty
+  r.watchdog().fn(); // the first check after the pause: the evidence is 8 s old, and a ping goes
   assert.equal(r.store.getSnapshot().status.kind, 'checking');
   assert.equal(r.conn.stamp(), null);
   r.tick(40);
@@ -339,7 +342,8 @@ test('timers late on every tick: no false loss on a healthy link; a dead one is 
       if (!dead) r.answer(s);
       if (r.store.getSnapshot().status.kind === 'lost') { lostAt = i * 1500; break; }
     }
-    if (dead) assert.ok(lostAt > 0 && lostAt <= 3000, `dead: Lost after ${lostAt} ms`);
+    // dead: shut once the evidence is 3 s old, Lost 1.5 s later, each seen at the next late check
+    if (dead) assert.ok(lostAt > 0 && lostAt <= GATE_MS + CHECKING_MS + 1500, `dead: Lost after ${lostAt} ms`);
     else assert.equal(lostAt, 0, 'healthy: never Lost');
   }
 });
@@ -428,6 +432,34 @@ test('the wall clock set forward: an uncertainty; stamp null until a new ping is
   const sent = s.pings.at(-1)!;
   r.tick(100);
   assert.deepEqual(r.conn.stamp(), { n: sent.n, at: 1_000_000 + sent.at + 40, ago: 140 }, 'ago runs from the ping, on the monotonic clock');
+});
+
+test('with no clocks given, durations are performance.now\'s and the time of day Date.now\'s: the wall set back a minute, a dead link still shuts within 3.25 s; set forward, an uncertainty', async () => {
+  const [perfNow, dateNow] = [performance.now, Date.now];
+  try {
+    for (const way of ['back', 'forward']) {
+      const r = rig({ pageClocks: true });
+      performance.now = () => r.now();
+      Date.now = () => r.wallNow();
+      await r.settle();
+      const s = r.sockets[0]!;
+      r.up(s);
+      r.tick(100);
+      if (way === 'back') {
+        r.jump(-60_000);
+        const shut = r.run(10_000, () => r.store.getSnapshot().status.kind !== 'open');
+        assert.ok(shut <= GATE_MS + WATCHDOG_MS, `live for ${shut} ms`);
+      } else {
+        r.jump(2800);
+        assert.equal(r.conn.stamp(), null, 'a forward jump of the wall is an uncertainty');
+        r.tick(40);
+        r.answer(s);
+        assert.ok(r.conn.stamp(), 'and an answer opens it');
+      }
+    }
+  } finally {
+    [performance.now, Date.now] = [perfNow, dateNow];
+  }
 });
 
 test('stamp: the newest counted pong and the ping\'s age; null from GATE_MS on', async () => {
@@ -536,4 +568,81 @@ test('nudge tries again at once while lost, and does nothing while open', async 
   await r.settle();
   assert.equal(r.sockets.length, 2);
   assert.equal(r.posts.at(-1)!.resume, 'S1');
+});
+
+// A busy device, not a sleeping one (the late check is no uncertainty):
+// the monotonic clock ran through every late check, so the evidence's age
+// is exact, and only its age shuts the gate.
+
+test('a busy page, its checks 1.2 s late on a healthy link: the gate stays open and every press between them is stamped', async () => {
+  const r = rig();
+  await r.settle();
+  const s = r.sockets[0]!;
+  r.up(s);
+  for (let i = 0; i < 10; i++) {
+    r.tick(1200);
+    assert.ok(r.conn.stamp(), `a press as the stall ends, before the late check has run, ${i}`);
+    r.watchdog().fn(); // late, and it pings
+    r.tick(20);
+    r.answer(s);
+    r.tick(600);
+    assert.equal(r.store.getSnapshot().status.kind, 'open', `check ${i}`);
+    assert.ok(r.conn.stamp(), `a press between late checks, ${i}`);
+  }
+});
+
+test('a busy page on a link that died: a press is refused the moment the evidence is 3 s old, with no check between', async () => {
+  const r = rig();
+  await r.settle();
+  const s = r.sockets[0]!;
+  r.up(s);
+  const sent = s.pings.at(-1)!.at;
+  r.tick(GATE_MS - 100 - (r.now() - sent));
+  assert.ok(r.conn.stamp(), 'young evidence, no check run');
+  r.tick(200);
+  assert.equal(r.conn.stamp(), null, 'old evidence, still no check run');
+});
+
+test('a stall with the monotonic clock running: a pong to a ping sent before it counts with its true age', async () => {
+  const r = rig();
+  await r.settle();
+  const s = r.sockets[0]!;
+  r.up(s);
+  r.run(PING_MS); // a ping goes out
+  const before = s.pings.at(-1)!;
+  r.tick(2000); // the page stalls 2 s, the pong waits in the queue
+  s.onmessage!({ data: JSON.stringify({ type: 'pong', n: before.n, at: 1 }) });
+  assert.ok(r.conn.stamp(), 'its ping was sent 2 s ago: under 3 s, live');
+  r.tick(1100);
+  assert.equal(r.conn.stamp(), null, 'and 3.1 s after it was sent, not');
+  // with a stall long enough, the same pong never opens it
+  const q = rig();
+  await q.settle();
+  const t = q.sockets[0]!;
+  q.up(t);
+  q.run(PING_MS);
+  const old = t.pings.at(-1)!;
+  q.tick(GATE_MS + 500); // dead meanwhile; the pong was already on its way
+  q.watchdog().fn();
+  t.onmessage!({ data: JSON.stringify({ type: 'pong', n: old.n, at: 1 }) });
+  assert.notEqual(q.store.getSnapshot().status.kind, 'open');
+  assert.equal(q.conn.stamp(), null);
+});
+
+test('a sleep the monotonic clock did not count, and no resume: the tripwire raises the floor, and pongs from before it never count', async () => {
+  const r = rig();
+  await r.settle();
+  const s = r.sockets[0]!;
+  r.up(s);
+  r.run(PING_MS);
+  const before = s.pings.at(-1)!;
+  // asleep a minute: the wall clock ran, the monotonic clock barely moved, nothing told the page
+  r.jump(60_000);
+  r.tick(10);
+  r.watchdog().fn();
+  assert.equal(r.store.getSnapshot().status.kind, 'checking', 'an uncertainty');
+  s.onmessage!({ data: JSON.stringify({ type: 'pong', n: before.n, at: 1 }) });
+  assert.equal(r.conn.stamp(), null, 'a pong to a ping from before the sleep, young by the stopped clock, proves nothing');
+  r.answer(s);
+  assert.ok(r.conn.stamp(), 'the ping sent at the tripwire, answered, does');
 });

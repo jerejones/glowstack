@@ -209,11 +209,11 @@ func (u *ui) doHandler(w http.ResponseWriter, r *http.Request) {
 	// that one value is what a command with no session is judged from, to
 	// the final guard at the write (F5a.3).
 	arrived := u.clock.ms()
-	if hold := arrivedAt.Load(); hold != nil {
+	if hold := u.hooks.arrivedAt.Load(); hold != nil {
 		(*hold)(arrived)
 	}
 	name := r.PathValue("command")
-	cmd, ok := commandTable[name]
+	cmd, ok := u.commandTable[name]
 	if !ok {
 		writeError(w, http.StatusNotFound, ErrorDetail{Code: "not_found", Text: "There is no command " + name + "."})
 		return
@@ -255,7 +255,7 @@ func (u *ui) doHandler(w http.ResponseWriter, r *http.Request) {
 
 // do is the command transaction (decision F5a.11).
 func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest string, anon journal.By, arrived int64) ([]byte, *ErrorDetail) {
-	u.commands.Lock()
+	u.lockCommands()
 	defer u.commands.Unlock()
 
 	// 1. Admit: the boot first, then the id, then the gate.
@@ -323,7 +323,7 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	} else {
 		x.by, x.deadline = anon, now+commandMaxAge.Milliseconds()
 	}
-	if hold := admitted.Load(); hold != nil {
+	if hold := u.hooks.admitted.Load(); hold != nil {
 		(*hold)(name)
 	}
 	// The session's state, read once (marks.go): a session evicted since
@@ -398,6 +398,11 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 			out.IDs = []string{}
 		}
 	}
+	// The version before the change: read before the command runs, since
+	// a command's listeners can have the hub publish its change before the
+	// command returns (a calibration command tells them itself), and a
+	// version read after it would already hold the change.
+	v0 := u.hub.version()
 	var err error
 	notify := func() {}
 	if library {
@@ -452,7 +457,7 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 			if x.places != nil {
 				h.SetPlaces(*x.places, x.guard, x.by, x.placesText, x.placesIDs, x.placesThings, joinAnd(x.placesSaid))
 			}
-			if hold := committing.Load(); hold != nil {
+			if hold := u.hooks.committing.Load(); hold != nil {
 				(*hold)(name)
 			}
 			prepare()
@@ -509,7 +514,6 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		// Committed all the same: the reply says what is not yet safe.
 		out.Text += ". It was saved, but " + x.h.PlacesNote() + ", so it may not survive a power cut"
 	}
-	v0 := u.hub.version() // the version before the change is published
 	out.V = v0
 	kept, _ := json.Marshal(out)
 	// A library command changed the library; a try-on command, only what is
@@ -582,7 +586,7 @@ var errFailed = errors.New("the command failed")
 
 // afterCommit runs one stage after a command's change was made, so that a
 // failure in it is logged and does not stop the stages after it: the
-// command is done, and its id must be recorded as done. failAfterCommit
+// command is done, and its id must be recorded as done. hooks.failAfterCommit
 // (tests) fails a stage on purpose.
 func (u *ui) afterCommit(stage string, fn func()) (ok bool) {
 	defer func() {
@@ -591,16 +595,12 @@ func (u *ui) afterCommit(stage string, fn func()) (ok bool) {
 			ok = false
 		}
 	}()
-	if fail := failAfterCommit.Load(); fail != nil {
+	if fail := u.hooks.failAfterCommit.Load(); fail != nil {
 		(*fail)(stage)
 	}
 	fn()
 	return true
 }
-
-// failAfterCommit, when set (tests), is called at each stage after the
-// commit, and may panic there.
-var failAfterCommit atomic.Pointer[func(stage string)]
 
 // idSeq is the seq a screen's command id begins with, or 0.
 func idSeq(id string) uint64 {
@@ -618,14 +618,48 @@ func idSeq(id string) uint64 {
 // errRefused stops a house transaction whose command refused.
 var errRefused = errors.New("refused")
 
-// arrivedAt, when set (tests), is told each command's arrival as soon as
-// it is read.
-var arrivedAt atomic.Pointer[func(ms int64)]
+// lockCommands takes the command lock, telling hooks.commandsContended
+// first when it must wait.
+func (u *ui) lockCommands() {
+	if u.commands.TryLock() {
+		return
+	}
+	if f := u.hooks.commandsContended.Load(); f != nil {
+		(*f)()
+	}
+	u.commands.Lock()
+}
 
-// admitted and committing, when set (tests), are told of each command
-// after the gate let it through, and inside its transaction just before
-// the commit: a test holds a command there, as a slow server would.
-var admitted, committing atomic.Pointer[func(command string)]
+// hooks are a ui's test hooks: set only by tests, each on its own ui, so
+// tests that set them can run side by side. admitted, committing and
+// failAfterCommit run inside a command and may hold it there, as a slow
+// server would; the others only take note, and must not block or call
+// back into the ui (commandsContended runs before its caller waits for
+// the command lock, and detached as a socket ends).
+type hooks struct {
+	// arrivedAt is told each command's arrival as soon as it is read.
+	arrivedAt atomic.Pointer[func(ms int64)]
+	// admitted and committing are told of each command after the gate
+	// let it through, and inside its transaction just before the commit:
+	// a test holds a command there, as a slow server would.
+	admitted, committing atomic.Pointer[func(command string)]
+	// detached is told of each session whose socket has ended, once the
+	// session is let go of it.
+	detached atomic.Pointer[func(session string)]
+	// commandsContended is told each time a command finds the command
+	// lock held and waits for it.
+	commandsContended atomic.Pointer[func()]
+	// failAfterCommit is called at each stage after the commit, and may
+	// panic there.
+	failAfterCommit atomic.Pointer[func(stage string)]
+	// drawn is told of each try-on frame after it is drawn and before it
+	// is published; published, after, whether it was.
+	drawn     atomic.Pointer[func()]
+	published atomic.Pointer[func(ok bool)]
+	// putBackByPosition brings back R14: each look put back by its
+	// position at the take-off, not by its key.
+	putBackByPosition atomic.Bool
+}
 
 // isPlacesErr reports whether a change was refused at the overlay's write.
 func isPlacesErr(err error) bool {

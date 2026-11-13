@@ -55,8 +55,8 @@ export interface PaletteListProps extends Gated {
   demo?: { id: string; state: Demo } | undefined;
 }
 
-export function PaletteList({ label, palettes, value, favorites, onChange, onFavorite, demo, ...gate }: PaletteListProps) {
-  const { isDisabled, reason, report, guard } = useGated(gate);
+export function PaletteList({ label, palettes, value, favorites, onChange, onFavorite, demo, disabled, ...gate }: PaletteListProps) {
+  const { isDisabled, reason, report, guard } = useGated({ disabled, ...gate });
   const list = ordered(palettes, favorites);
   const chosen = list.find((p) => isPalette(p, value))?.id ?? '';
   return (
@@ -96,7 +96,7 @@ export function PaletteList({ label, palettes, value, favorites, onChange, onFav
                   icon="star"
                   label={`Favorite: ${p.name}`}
                   on={favorites.has(p.id)}
-                  disabled={gate.disabled ?? null}
+                  disabled={disabled ?? null}
                   reasonElsewhere
                   onPress={() => onFavorite?.(p.id, !favorites.has(p.id))}
                 />
