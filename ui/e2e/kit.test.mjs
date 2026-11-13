@@ -684,6 +684,103 @@ describe('the controls kit', () => {
   }
 
   /**
+   * lengthUnits types the length in its other units, as the deleted kinds-of-setting and M2 cases did
+   * at 390: in feet, 20 typed and applied offers "20 ft" and "6.1 m" (Length handing readLength the
+   * unit chosen); in lights, the field opens the numeric keyboard (Length handing typedDecimal the
+   * unit), and Escape leaves it. The rules are units.test.ts's; this is Length's wiring of them. It
+   * leaves the length typed in meters again. Returns the problems found.
+   */
+  async function lengthUnits(page) {
+    const problems = [];
+    const units = page.getByRole('radiogroup', { name: 'Palette repeats every, typed in', exact: true });
+    // The live length's, not a specimen's: by its slider, which stays while the editor takes the units' place.
+    const length = page.getByRole('slider', { name: 'Palette repeats every', exact: true }).locator("xpath=ancestor::div[contains(@class, 'length')][1]");
+    const unit = async (name) => {
+      const r = units.getByRole('radio', { name });
+      await r.click();
+      if ((await r.getAttribute('aria-checked')) !== 'true') problems.push(`the length's unit ${name} pressed, and not chosen`);
+    };
+    await unit(/ ft$/);
+    await length.getByRole('button', { name: 'Type it in feet' }).click();
+    const feet = length.getByRole('textbox', { name: 'Palette repeats every, in feet' });
+    await feet.fill('20');
+    await feet.press('Enter');
+    await feet.waitFor({ state: 'detached' });
+    const offered = await units.getByRole('radio').evaluateAll((rs) => rs.map((r) => r.textContent.trim()));
+    for (const want of ['20 ft', '6.1 m']) if (!offered.includes(want)) problems.push(`20 typed in feet: the length offers ${JSON.stringify(offered)}, not "${want}"`);
+    await unit(/ lights$/);
+    await length.getByRole('button', { name: 'Type it in lights' }).click();
+    const lights = length.getByRole('textbox', { name: 'Palette repeats every, in lights' });
+    const keyboard = await lights.getAttribute('inputmode');
+    if (keyboard !== 'numeric') problems.push(`lights open the ${keyboard} keyboard, not the numeric one`);
+    await lights.press('Escape');
+    await lights.waitFor({ state: 'detached' });
+    await unit(/ m$/);
+    return problems;
+  }
+
+  /**
+   * lostEditors replays the deleted M5 case at 390: a length typed in meters and a number typed in the
+   * stepper, each editor open when the link is lost. While lost, each Apply is off and says the gate's
+   * reason, Enter in each field applies nothing, and each keeps its typed number; when the link is
+   * back, still nothing was applied and each field still holds it (a refused number is neither applied
+   * later nor thrown away); Cancel and Escape then leave with the values as they were. NumberEditor
+   * keeps its own text (Settings.tsx); gestures.test.ts holds the guard's refusal. The link's loss and
+   * the controls going off are one render (LightsGate), so each read once the page is stale is settled;
+   * once the gate is live again, two frames let React's effects of that render run. It leaves both
+   * editors closed and the link up. Returns the problems found.
+   */
+  async function lostEditors(page, link) {
+    const problems = [];
+    const frames = () => page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+    const slider = page.getByRole('slider', { name: 'Palette repeats every', exact: true });
+    const band = page.getByRole('group', { name: 'Band width', exact: true });
+    const length = slider.locator("xpath=ancestor::div[contains(@class, 'length')][1]");
+    const was = { length: await slider.getAttribute('aria-valuetext'), band: await band.getByRole('button', { name: /Type a number$/ }).getAttribute('aria-label') };
+    await length.getByRole('button', { name: 'Type it in meters' }).click();
+    const meters = length.getByRole('textbox', { name: 'Palette repeats every, in meters' });
+    await meters.fill('5');
+    await band.getByRole('button', { name: /Type a number$/ }).click();
+    const typed = page.getByRole('textbox', { name: 'Band width, typed', exact: true }).first(); // the live one: a specimen below draws one open
+    const pending = was.band.startsWith('24 ') ? '7' : '24';
+    await typed.fill(pending);
+    const kept = async (when) => {
+      if ((await slider.getAttribute('aria-valuetext')) !== was.length) problems.push(`${when}: the length says ${await slider.getAttribute('aria-valuetext')}, not ${was.length}`);
+      if ((await meters.count()) !== 1 || (await meters.inputValue()) !== '5') problems.push(`${when}: the length's field ${(await meters.count()) ? `holds ${JSON.stringify(await meters.inputValue())}` : 'is gone'}, not the 5 typed`);
+      if ((await typed.count()) !== 1 || (await typed.inputValue()) !== pending) problems.push(`${when}: the stepper's field ${(await typed.count()) ? `holds ${JSON.stringify(await typed.inputValue())}` : 'is gone'}, not the ${pending} typed`);
+    };
+    await link.down();
+    try {
+      await page.waitForFunction(() => document.querySelector('[data-gate]')?.hasAttribute('data-stale'));
+      for (const [field, what] of [[meters, 'the length'], [typed, 'the stepper']]) {
+        const apply = field.locator('xpath=ancestor::form').getByRole('button', { name: 'Apply' });
+        const line = await apply.getAttribute('aria-describedby');
+        const says = line ? await page.locator(`[id="${line}"]`).innerText() : '';
+        if (!(await apply.isDisabled()) || !/Reconnecting to Glowstack/.test(says)) problems.push(`with the link lost, ${what}'s Apply is ${(await apply.isDisabled()) ? 'off' : 'on'}, and says ${JSON.stringify(says)}`);
+        if (await field.count()) await field.press('Enter');
+      }
+      await kept('Enter pressed in each field with the link lost');
+    } finally {
+      link.up();
+    }
+    await page.evaluate(() => dispatchEvent(new Event('online'))); // try now rather than at the end of the wait
+    await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true' && !document.querySelector('[data-gate][data-stale]'));
+    await frames();
+    await kept('the link back');
+    if (await meters.count()) {
+      await meters.locator('xpath=ancestor::form').getByRole('button', { name: 'Cancel' }).click();
+      await meters.waitFor({ state: 'detached' });
+    }
+    if ((await page.getByRole('textbox', { name: 'Band width, typed', exact: true }).count()) > 1) {
+      await typed.press('Escape');
+      await band.waitFor();
+    }
+    const now = { length: await slider.getAttribute('aria-valuetext'), band: await band.getByRole('button', { name: /Type a number$/ }).getAttribute('aria-label') };
+    if (JSON.stringify(now) !== JSON.stringify(was)) problems.push(`left by Cancel and Escape: ${JSON.stringify(now)}, not ${JSON.stringify(was)}`);
+    return problems;
+  }
+
+  /**
    * stepperEditor types a number into the Band width stepper, as the deleted S1 case did at 390: its
    * number pressed opens the typed field with focus in it (NumberEditor's autofocus), 24 and Enter
    * apply it, and focus is back on the number button, now "24 lights" (Stepper's useReturnFocus).
@@ -931,9 +1028,11 @@ describe('the controls kit', () => {
         for (const b of three) if (b.inset < 12) problems.push(`"${b.n}": its words ${b.inset} px from its edge`);
         for (const b of three) if (b.pad < 12) problems.push(`"${b.n}": ${b.pad} px inside its ends, not 12`);
       }
-      // A number editor's wiring at 390 px, the length's and the stepper's (the deleted M2 and S1 cases),
+      // A number editor's wiring at 390 px, the length's in each unit and the stepper's (the deleted M2, S1 and kinds-of-setting cases),
       // and each stepper limit's reason in words (the deleted kinds-of-setting and S1 cases).
-      problems.push(...(await lengthEditor(page, '4.5')), ...(await stepperEditor(page)), ...(await limitWords(page)));
+      problems.push(...(await lengthEditor(page, '4.5')), ...(await lengthUnits(page)), ...(await stepperEditor(page)), ...(await limitWords(page)));
+      // Both editors open when the link is lost (the deleted M5 case, at 390).
+      problems.push(...(await lostEditors(page, link)));
       // A tap on a stepper's button reaches the consumer once, with the permit its press took (pressRepeat.ts
       // holds the rule; the sheet's stepper is tapped in reduced, above).
       problems.push(...(await tapOnce(page, page.getByRole('group', { name: 'Band width', exact: true }), 'at 390 px: the page')));
