@@ -238,8 +238,17 @@ describe('the try-on', { concurrency: 16 }, () => {
       await reach(page, () => page.getByRole('button', { name: /^Candy stripes/ }).click({ timeout: 2_000 }), /\/looks$/);
       await reach(page, () => page.getByRole('link', { name: /^Try on Warm white/ }).click({ timeout: 2_000 }), /\/try$/);
       await until(async () => (await held(page))?.look === LOOK && (await shown(page)).look === LOOK, 'the look was changed');
-      // the brightness, a step down by its key, last
+      // the brightness, last, by its key: refused once (it has its own path, useBrightness, not changeTryOn's):
+      // the refusal is shown and the strip is the server's value again; then a step down taken
       const slider = page.getByRole('slider', { name: /^Brightness of/ });
+      const alert = page.locator('[data-sentence] [role="alert"]').filter({ hasText: 'came too late' });
+      assert.equal(await alert.count(), 0, 'no refusal shown before the brightness is changed');
+      const brightWas = (await held(page)).bright;
+      await page.route(/\/do\/tryon\.change$/, refuse, { times: 1 });
+      await sends(page, async () => { await slider.focus(); await page.keyboard.press('ArrowLeft'); }, 'the brightness was sent, to be refused');
+      await alert.waitFor();
+      await page.waitForFunction((was) => Number(document.querySelector('[data-part="bright"]')?.getAttribute('data-value')) === was, brightWas); // the strip, the server's again
+      assert.equal((await held(page)).bright, brightWas, 'the refused brightness changed nothing');
       await sends(page, async () => { await slider.focus(); await page.keyboard.press('ArrowLeft'); }, 'the brightness was sent');
 
       // This screen only: the fakes, the house and the other screen are as they were.
