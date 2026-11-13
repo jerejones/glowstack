@@ -9,29 +9,21 @@
 //     screens, from the first until the screen leaves them, shares one
 //     group (plan 3.2, "Undo groups"; visit.ts).
 //   - One command in flight per setting, the newest waiting (commands.ts's
-//     newest), and no more than 30 a second while a control is dragged
-//     (paced.ts); the end of a gesture is sent at once, and a value held
-//     when the screen goes is sent as it goes, never later.
+//     newest); pacing, ends, abandoned gestures and leaving are
+//     lookSender.ts's, tested there.
 //   - It holds no copy of the house's values: `values` is the house's. A
 //     control shows its own gesture's value only while that gesture is in
-//     progress (kit/useHeldValue.ts; review 2). A refused or unconfirmed
-//     change leaves a line saying why at the control that made it.
-//   - An end that repeats the value its gesture just gave is not sent
-//     again (a second copy could land after an undo); the memory of it
-//     lasts until that end, so the same value pressed later is sent.
-//
-// Settings sent together (See-through's blend and opacity) are one value.
+//     progress (kit/gesture.ts). A refused or unconfirmed change leaves a
+//     line saying why at the control that made it.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { newest, type Outcome } from '../../api/commands.ts';
-import type { Phase } from '../../kit/useHeldValue.ts';
+import type { Phase } from '../../kit/gesture.ts';
 import { visitGroup } from './visit.ts';
-import { commands } from '../../api/client.ts';
-import { paced, type Paced } from '../../api/paced.ts';
+import { press } from '../../api/client.ts';
 import type { HouseLook } from '../../api/types.gen.ts';
 import { useTopic } from '../../api/useTopic.ts';
-
-type Values = Record<string, unknown>;
+import { createLookSender, type LookSender, type Values } from './lookSender.ts';
 
 
 export interface LookEdit {
@@ -56,18 +48,10 @@ export function useLookEdit(id: string): LookEdit {
   // One undo step for the whole visit to this look's settings, across its screens (visit.ts).
   const group = useMemo(() => visitGroup(id), [id]);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const senders = useRef(new Map<string, Paced<Values>>());
-  // The value the gesture in progress last gave each sender, to know an end that repeats it.
-  const given = useRef(new Map<string, string>());
+  const sender = useRef<LookSender | null>(null);
 
-  useEffect(() => {
-    const all = senders.current;
-    // Leaving with a gesture's value held: it goes now, never later (review 1, M7).
-    return () => {
-      for (const s of all.values()) s.flush();
-      all.clear();
-    };
-  }, []);
+  // Leaving: the steps of a gesture not yet sent are retired; an end let go of still goes (lookSender.ts).
+  useEffect(() => () => sender.current?.leave(), []);
 
   const done = (key: string, out: Outcome) => {
     setErrors((e) => {
@@ -79,39 +63,15 @@ export function useLookEdit(id: string): LookEdit {
     });
   };
 
-  const set = (values: Values, end: Phase) => {
-    const key = Object.keys(values).sort().join('+');
-    if (end === 'cancel') {
-      // The gesture is over and sends nothing more: forget what it last
-      // sent, and drop any value still held back (review 3, M1).
-      given.current.delete(key);
-      senders.current.get(key)?.stop();
-      return;
-    }
-    const c = commands();
-    if (!c || !look) return;
-    let send = senders.current.get(key);
-    if (!send) {
-      const one = newest(
-        (vals: Values) => c.press('look.change', { look: id, settings: vals }, { group }),
+  const set = (values: Values, phase: Phase) => {
+    if (!look && phase !== 'cancel') return;
+    sender.current ??= createLookSender((key) =>
+      newest(
+        (vals: Values) => press('look.change', { look: id, settings: vals }, { group }),
         (_vals, out) => done(key, out),
-      );
-      send = paced(one);
-      senders.current.set(key, send);
-    }
-    const json = JSON.stringify(values);
-    if (end) {
-      // The end of a gesture goes at once, in place of any value held back
-      // (paced.ts); an end that repeats what the gesture just gave goes only
-      // if it is still held. Either way the gesture is over.
-      const repeat = given.current.get(key) === json;
-      given.current.delete(key);
-      if (repeat) send.flush();
-      else send(values, true);
-      return;
-    }
-    given.current.set(key, json);
-    send(values, false);
+      ),
+    );
+    sender.current.set(values, phase);
   };
 
   return { look, values: look?.values ?? {}, errors, set };

@@ -21,6 +21,7 @@ import (
 // marks every places item of both, as "the config was reloaded", and
 // leaves the look's item alone. Each screen's undo then asks.
 func TestAReloadMarksEveryPlacesItem(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	r.a.Stack.SetFades(stack.Fades{})
 	a, b := r.screen("A"), r.screen("B")
@@ -80,6 +81,7 @@ func TestAReloadMarksEveryPlacesItem(t *testing.T) {
 // What a reload marks: a place's, a group's, an order's or a controller
 // mark's item, whoever's; never a look's or a dimmer's.
 func TestAReloadMarksOnlyPlacesThings(t *testing.T) {
+	t.Parallel()
 	m := &marks{all: map[*itemMark]bool{}}
 	add := func(things ...string) *itemMark {
 		mk := &itemMark{owner: journal.Reload, things: things}
@@ -107,6 +109,7 @@ func TestAReloadMarksOnlyPlacesThings(t *testing.T) {
 // they were; confirmed, it is done. The group keeps one place of its two,
 // or none and is no longer shown.
 func TestReloadThatChangesAGroupMarksIt(t *testing.T) {
+	t.Parallel()
 	for _, gone := range []bool{false, true} {
 		cfg := t.TempDir()
 		copyTree(t, "../../examples/fictional-large/config", cfg)
@@ -162,6 +165,7 @@ func TestReloadThatChangesAGroupMarksIt(t *testing.T) {
 // It starts on a group made here and adds one; a name that is no place is
 // still refused.
 func TestATryOnTakesAGroupAsItsPlaces(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("A")
 	gid := sc.do("place.group", "", map[string]any{"name": "Entrance", "places": []string{"shed", "porch"}}).must(t).IDs[0]

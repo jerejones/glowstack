@@ -35,7 +35,8 @@ test('More settings leaves out what Adjust shows, and is named by what it holds'
   assert.equal(moreWords([]), null);
 });
 
-const T = (id: string, kind: Travel['kind']): Travel => ({ id, name: id, kind });
+// Only what travelTiles reads; the travels engine's other fields do not decide a tile.
+const T = (id: string, kind: Travel['kind']): Travel => ({ id, name: id, kind }) as Travel;
 
 test('the six travels: the look\'s own, else the house\'s default, else the first of the kind; none when the house has none', () => {
   const travels = [T('yard-sweep', 'flow'), T('fence-run', 'flow'), T('each-strip', 'local'), T('west-to-east', 'axis'), T('flat-plan', 'plan'), T('from-the-tower', 'radial')];

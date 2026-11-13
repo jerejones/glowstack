@@ -132,8 +132,9 @@ export function concretePaths(src: Sources): string[] {
           const v = queryValue(route, k, src);
           return v === undefined ? [] : [[k, v]];
         });
-        // Only with every key filled that is not optional: a try-on names both a look and a place.
-        if (pairs.length === route.query.filter((k) => !INSTEAD.has(k) && !route.optional?.includes(k)).length) {
+        // Only with every key filled: a try-on names both a look and a place. Never with none: an empty
+        // query is the path itself (a place's ?strip= is left out, INSTEAD), and no page is ever at "path?".
+        if (pairs.length > 0 && pairs.length === route.query.filter((k) => !INSTEAD.has(k) && !route.optional?.includes(k)).length) {
           out.push(path + '?' + new URLSearchParams(pairs).toString());
           // A try-on on the whole house too: on a dark house, its amber line names every dimmer.
           const all = src.everything;

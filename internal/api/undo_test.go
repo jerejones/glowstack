@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"sync"
 	"testing"
 	"time"
 
@@ -154,6 +155,27 @@ func shows(t *testing.T, d *fakewled.Device, what string, ok func([]byte) bool) 
 	}
 }
 
+// lastSent is a sink that keeps the last frame it was given for each
+// controller, and passes it on.
+type lastSent struct {
+	output.Sink
+	mu   sync.Mutex
+	last map[string][]byte
+}
+
+func (s *lastSent) Send(f *output.Frame) error {
+	s.mu.Lock()
+	s.last[f.ID] = append(s.last[f.ID][:0], f.Data...)
+	s.mu.Unlock()
+	return s.Sink.Send(f)
+}
+
+func (s *lastSent) frame(id string) []byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return bytes.Clone(s.last[id])
+}
+
 // Undo is a restore of a look stack, never a power command: against fake
 // controllers, an apply and its undo send frames and nothing else, the
 // lights go back to exactly what they showed, and no controller is ever
@@ -163,10 +185,12 @@ func TestUndoNeverSendsAPowerCommand(t *testing.T) {
 	shed, shedAddr := served(t, ctx, fakewled.Config{Name: "shed", Pixels: 604, Channels: "rgbw"})
 	yard, yardAddr := served(t, ctx, fakewled.Config{Name: "yard", Pixels: 480, Channels: "rgb"})
 	mc := clock.NewManual(t0)
+	sent := &lastSent{last: map[string][]byte{}}
 	a, err := app.New(app.Options{
 		ConfigDir: copyDir(t, exampleDir+"/config"), Clock: mc, Log: slog.New(slog.DiscardHandler),
 		NewSink: func(a *app.App) (output.Sink, error) {
-			return ddp.New([]ddp.Target{{ID: "shed", Addr: shedAddr}, {ID: "yard", Addr: yardAddr}}, ddp.Options{}), nil
+			sent.Sink = ddp.New([]ddp.Target{{ID: "shed", Addr: shedAddr}, {ID: "yard", Addr: yardAddr}}, ddp.Options{})
+			return sent, nil
 		},
 	})
 	if err != nil {
@@ -208,12 +232,18 @@ func TestUndoNeverSendsAPowerCommand(t *testing.T) {
 	// Two looks on the lights.
 	f.push("porch", "#ff0000", nil)
 	f.push("shed", "#00ff00", nil)
-	// The power limiter eases its scale over a few frames: let it settle.
+	// The power limiter eases its scale over a few frames: let it settle,
+	// and wait for each controller to show the last frame it was sent (the
+	// sink sends the newest it has, so it is never passed over).
 	settle := func() {
+		t.Helper()
 		for range 40 {
 			frame()
 		}
-		time.Sleep(50 * time.Millisecond) // the last packets reach the fakes
+		for _, d := range []*fakewled.Device{shed, yard} {
+			last := sent.frame(d.Config().Name)
+			shows(t, d, "the last frame sent", func(b []byte) bool { return bytes.Equal(b, last) })
+		}
 	}
 	settle()
 	yardBefore := append([]byte(nil), shows(t, yard, "the porch in red", red)...)

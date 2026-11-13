@@ -40,6 +40,10 @@ import (
 //	                     and what the config orders and the list does not
 //	                     shows as the config has it then (review 7).
 //	mark/<controller>    the "expected to be off" mark
+//	travel/<id>          a travel's definition kept here (travel.go):
+//	                     its fields, none, or deleted
+//	tname/<id>           the name given a travel here, "" for none
+//	order/travel         the travels' order, whole
 //
 // A reload marks every one of these items of every screen, whatever it
 // changed (watchPlaces).
@@ -51,6 +55,9 @@ import (
 //	                        group:<id>/name, group:<id>/places
 //	order:zone, order:group, order:place/<zones>   each order
 //	mark:<controller>       a mark
+//	travel:<id>             a travel's existence; travel:<id>/* all of it,
+//	                        travel:<id>/def, travel:<id>/name
+//	order:travel            the travels' order
 //
 // Making or deleting a group touches group:<id>, all of it and the
 // groups' order, so it marks every item on that id: a group deleted and
@@ -148,6 +155,9 @@ func (x *run) overlay() config.Places {
 // valueOf is a value as this command finds it now.
 func (x *run) valueOf(key string) any {
 	kind, id, _ := strings.Cut(key, "/")
+	if isTravelKey(key) {
+		return x.travelValue(kind, id)
+	}
 	switch kind {
 	case "mark":
 		return slices.Contains(x.overlay().ExpectedOff, id)
@@ -199,6 +209,10 @@ func (x *run) listedAfter(key, kind string, order []string) []string {
 func (x *run) setValueOf(key string, v any) {
 	defer x.touches(key, x.valueOf(key), v)
 	kind, id, _ := strings.Cut(key, "/")
+	if isTravelKey(key) {
+		x.setTravelValue(kind, id, v)
+		return
+	}
 	p := x.overlay().Clone()
 	switch kind {
 	case "mark":
@@ -297,6 +311,9 @@ func (x *run) recordValue(key string, before, after any, text string) {
 // overwrite.
 func (x *run) footprint(key string, before, after any) []string {
 	kind, id, _ := strings.Cut(key, "/")
+	if isTravelKey(key) {
+		return travelThings(kind, id, before, after)
+	}
 	switch kind {
 	case "name":
 		return []string{"name:" + id, "group:" + id + "/name"}
@@ -336,6 +353,10 @@ func (u *ui) orderThing(s *Site, kind, place string) string {
 // always has places, so none is the only empty one). It only skips an
 // inverse that is already as it was; it never judges a conflict.
 func sameValue(a, b any) bool {
+	if x, ok := a.(travelDef); ok {
+		y, ok := b.(travelDef)
+		return ok && x.Gone == y.Gone && x.version() == y.version()
+	}
 	if x, ok := a.([]string); ok {
 		if y, ok := b.([]string); ok && len(x) == 0 && len(y) == 0 {
 			return true
@@ -379,6 +400,11 @@ func (x *run) touches(key string, before, after any) {
 	kind, id, _ := strings.Cut(key, "/")
 	var things []string
 	var said string
+	switch {
+	case isTravelKey(key):
+		things, said = travelThings(kind, id, before, after), x.travelSaid(kind, id, before, after)
+		kind = ""
+	}
 	switch kind {
 	case "name":
 		things, said = []string{"name:" + id, "group:" + id + "/name"}, "renamed "+x.u.app.PlaceWord(id)

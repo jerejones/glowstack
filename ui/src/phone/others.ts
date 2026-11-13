@@ -52,3 +52,17 @@ export function live(all: readonly Mark[], now: number): Map<string, Mark> {
   for (const m of all) if (now - m.at < TAG_MS) out.set(`${m.kind}:${m.id}`, m);
   return out;
 }
+
+/**
+ * held is the mark a card or a row shows as its tag: the newest (mark) when
+ * no control on the screen is being dragged; while one is, the one shown
+ * before (was) stays and a new one waits, so nothing moves under the thumb.
+ */
+export function held(was: Mark | null, mark: Mark | null, touching: boolean): Mark | null {
+  return touching ? was : mark;
+}
+
+/** tagOf is the words of the tag for the mark shown, or none once its minute is up. */
+export function tagOf(shown: Mark | null, now: number): string | null {
+  return shown && now - shown.at < TAG_MS ? shown.label : null;
+}

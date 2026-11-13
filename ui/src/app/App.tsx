@@ -8,49 +8,22 @@
 // window is wide enough or ?shell=desktop asks for it, while the screen
 // shows the desktop's own shape in gray.
 
-import { loadIcons } from '../kit/Icon.tsx';
 import { lazy, Suspense, useLayoutEffect, useSyncExternalStore } from 'react';
 import { RouterProvider } from 'react-aria-components';
 import { PhoneShell } from '../phone/PhoneShell.tsx';
 import { hrefFor, navigate, useLocation, type Location } from './router.ts';
 import { match, type Shell } from './routes.ts';
 import { GateRegion, LightsGate } from './LightsGate.tsx';
-import { pageKey, pageTitle, usePage, useScreenChange } from './Screens.tsx';
+import { pageKey, pageTitle, Placeholder, usePage, useScreenChange } from './Screens.tsx';
 import { Shape } from './Shape.tsx';
-import { chooseShell, DESKTOP_MIN, DESKTOP_QUERY, readOverride, type Override } from './shell.ts';
+import { chooseShell, DESKTOP_MIN, DESKTOP_QUERY, keepOverride } from './shell.ts';
 import styles from './App.module.css';
 
-// Each asks for the rest of the icon family too, and waits for nothing but itself (kit/Icon.tsx, loadIcons).
-const withIcons = <M,>(load: Promise<M>): Promise<M> => {
-  void loadIcons().catch(() => undefined);
-  return load;
-};
-const DesktopShell = lazy(() => withIcons(import('../studio/DesktopShell.tsx')));
-const KitPage = lazy(() => withIcons(import('../kit/KitPage.tsx')));
-// The dashboard card's placeholder: the fallback screens load apart from the first load (app/Pages.tsx).
-const Placeholder = lazy(() => withIcons(import('./Pages.tsx')).then((m) => ({ default: m.Placeholder })));
+const DesktopShell = lazy(() => import('../studio/DesktopShell.tsx'));
+const KitPage = lazy(() => import('../kit/KitPage.tsx'));
 
-const OVERRIDE_KEY = 'glowstack.shell';
-
-/**
- * readShellOverride takes ?shell= from the address the app was opened at
- * and keeps it for the tab's session, so it survives moving around and a
- * reload. Storage that refuses is not an error: the override then lasts
- * until the page is reloaded.
- */
-function readShellOverride(): Override {
-  const asked = readOverride(location.search);
-  try {
-    if (asked === null) sessionStorage.removeItem(OVERRIDE_KEY);
-    else if (asked) sessionStorage.setItem(OVERRIDE_KEY, asked);
-    const kept = sessionStorage.getItem(OVERRIDE_KEY);
-    return kept === 'phone' || kept === 'desktop' ? kept : null;
-  } catch {
-    return asked ?? null;
-  }
-}
-
-const override = readShellOverride();
+// ?shell= is kept for the tab's session (app/shell.ts, keepOverride).
+const override = keepOverride(location.search, () => sessionStorage);
 const wide = matchMedia(DESKTOP_QUERY);
 
 /** bootShell is the shell the page starts in, ?shell= included: what the session says this screen is. */
@@ -97,9 +70,7 @@ function Bare({ loc }: { loc: Location }) {
   return (
     <GateRegion>
       <main className={styles.card}>
-        <Suspense fallback={<Shape kind="card" />}>
-          <Placeholder title={pageTitle(page)} shape="card" shell="phone" />
-        </Suspense>
+        <Placeholder title={pageTitle(page)} shape="card" shell="phone" />
       </main>
     </GateRegion>
   );

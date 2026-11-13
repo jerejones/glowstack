@@ -23,15 +23,13 @@ import (
 // A light counts as left transparent where the look, alone on the house
 // with blend over at full opacity, did not set it by itself (the
 // compositor's Sole).
+//
+// The fictional site's catalog: the large site's is the same and its own
+// shows, whose answers are each a branch of Show's (effects'
+// TestAShowLeavesGapsUnlessItsCuesCoverIt holds every one of them).
 func TestGapsAnswerIsWhatTheEngineDraws(t *testing.T) {
-	// Both sites without the race detector; under it (the full check) the
-	// fictional site alone, whose catalog is the same: the large site adds
-	// its own shows and more lights, which the full run covers.
-	sites := []string{"fictional", "fictional-large"}
-	if raceDetector {
-		sites = sites[:1]
-	}
-	for _, site := range sites {
+	t.Parallel()
+	for _, site := range []string{"fictional"} {
 		t.Run(site, func(t *testing.T) {
 			a := newSiteApp(t, site)
 			v := a.Current()

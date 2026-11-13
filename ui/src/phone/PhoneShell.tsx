@@ -19,7 +19,7 @@ import { Button } from 'react-aria-components';
 import { ConnectionBar, GateRegion } from '../app/LightsGate.tsx';
 import { closeTo, type Location } from '../app/router.ts';
 import { heading, parentPath, ROUTES, type Match } from '../app/routes.ts';
-import { pageKey, pageTitle, usePage, useScreenChange } from '../app/Screens.tsx';
+import { DeskJob, NotFound, pageKey, pageTitle, Placeholder, usePage, useScreenChange } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
 import { LazyHouse as HouseStage } from './LazyHouse.tsx';
 import type { Shape as Kind } from '../app/routes.ts';
@@ -31,13 +31,14 @@ import { TabBar } from './TabBar.tsx';
 import { Tonight } from './Tonight.tsx';
 import { TryOnBar } from './TryOnBar.tsx';
 import { cx } from '../styles/cx.ts';
+import { lazy } from 'react';
+import { leftFor } from './settings/visit.ts';
 
-// The screens a route falls back on (a placeholder, a desk job, not found): never on Tonight's first paint.
-const Placeholder = later(() => import('../app/Pages.tsx').then((m) => m.Placeholder), () => null);
-const DeskJob = later(() => import('../app/Pages.tsx').then((m) => m.DeskJob), NotLoaded);
-const NotFound = later(() => import('../app/Pages.tsx').then((m) => m.NotFound), NotLoaded);
+// The settings screens of a look that is on (WP5), lazy: none is in the first load.
+const MoreSettings = lazy(() => import('./settings/MoreSettings.tsx'));
+const SettingScreen = lazy(() => import('./settings/SettingScreen.tsx'));
 
-// Tonight and the shell are the first load (plan 3.4: at most 200 kB with
+// Tonight and the shell are the first load (plan 3.4: at most 300 kB with
 // the fonts); the other screens load when they are first opened, as their
 // own shapes in gray meanwhile.
 const Looks = later(() => import('./Looks.tsx').then((m) => m.Looks), NotLoaded);
@@ -51,11 +52,9 @@ const Dimmers = later(() => import('./Dimmers.tsx').then((m) => m.Dimmers), NotL
 const Adjust = later(() => import('./Adjust.tsx').then((m) => m.Adjust), NotLoaded);
 const StaysOnRows = later(() => import('./Adjust.tsx').then((m) => m.StaysOnRows), NotLoaded);
 const EyesUp = later(() => import('./EyesUp.tsx').then((m) => m.EyesUp), NotLoaded);
-// The settings screens of a look that is on (WP5).
-const MoreSettings = later(() => import('./settings/MoreSettings.tsx').then((m) => m.default), NotLoaded);
-const SettingScreen = later(() => import('./settings/SettingScreen.tsx').then((m) => m.default), NotLoaded);
 // A sheet's frame loads after the first paint too; if it cannot, the screen under it stays and Back still works.
 const Sheet = later(() => import('../kit/Sheet.tsx').then((m) => m.Sheet), () => null);
+
 
 /** parentMatch is the route a sheet sits over, with the sheet's parameters. */
 /** The live picture of the house, on the screens whose shape has it: Tonight, and Tonight under its sheets. */
@@ -81,13 +80,9 @@ export function PhoneShell({ loc }: { loc: Location }) {
   useEffect(() => preload(), []);
   const page = usePage(loc, 'phone');
   useScreenChange(pageKey(page, loc), pageTitle(page), loc);
-  // A visit to a look's settings ends when the screen leaves them (one undo step each). The visit's
-  // module comes with those screens, not in the first load; told after it has loaded, it is told in
-  // order, before any later screen of a look can ask it for a group.
+  // A visit to a look's settings ends when the screen leaves them (one undo step each).
   const where = loc.parts.join('/');
-  useEffect(() => {
-    void import('./settings/visit.ts').then((m) => m.leftFor(where));
-  }, [where]);
+  useEffect(() => leftFor(where), [where]);
 
   let screen;
   let sheet = null;
@@ -110,16 +105,16 @@ export function PhoneShell({ loc }: { loc: Location }) {
         if (m.route.name === 'looks') {
           screen = (
             <Suspense fallback={<Shape kind="looks" />}>
-              <Looks forPlace={m.query['for']} />
+              <Looks forPlace={m.query.for} />
             </Suspense>
           );
           break;
         }
         if (m.route.name === 'place' || m.route.name === 'light') {
-          const pixel = m.route.name === 'light' ? Number(m.params['pixel']) : null;
+          const pixel = m.route.name === 'light' ? Number(m.params.pixel) : null;
           screen = (
             <Suspense fallback={<Shape kind="list" />}>
-              {pixel !== null ? <PlaceScreen pixel={Number.isInteger(pixel) && pixel >= 0 ? pixel : -1} /> : <PlaceScreen place={m.params['place'] ?? ''} strip={m.query['strip']} />}
+              {pixel !== null ? <PlaceScreen pixel={Number.isInteger(pixel) && pixel >= 0 ? pixel : -1} /> : <PlaceScreen place={m.params.place ?? ''} strip={m.query.strip} />}
             </Suspense>
           );
           break;
@@ -202,10 +197,10 @@ export function PhoneShell({ loc }: { loc: Location }) {
           break;
         }
         if (m.route.name === 'look-more' || m.route.name === 'look-setting') {
-          const id = m.params['look'] ?? '';
+          const id = m.params.look ?? '';
           screen = (
             <Suspense fallback={<Shape kind={m.route.phoneShape} />}>
-              {m.route.name === 'look-more' ? <MoreSettings id={id} /> : <SettingScreen key={loc.search} id={id} name={m.query['name'] ?? ''} band={m.query['band']} />}
+              {m.route.name === 'look-more' ? <MoreSettings id={id} /> : <SettingScreen key={loc.search} id={id} name={m.query.name ?? ''} band={m.query.band} />}
             </Suspense>
           );
           break;
@@ -221,7 +216,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
         if (m.route.name === 'why-look' || m.route.name === 'why-strip') {
           screen = (
             <Suspense fallback={<Shape kind="picture" />}>
-              <WhyScreen key={loc.path} look={m.params['look']} strip={m.params['strip']} />
+              <WhyScreen key={loc.path} look={m.params.look} strip={m.params.strip} />
             </Suspense>
           );
           break;
@@ -230,7 +225,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
           const form = m.route.name === 'try-place' ? 'try' : m.route.name === 'house-places' ? 'tonight' : 'look';
           screen = (
             <Suspense fallback={<Shape kind="list" />}>
-              <PlacePicker form={form} look={m.params['look']} />
+              <PlacePicker form={form} look={m.params.look} />
             </Suspense>
           );
           break;
@@ -259,7 +254,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
       <ConnectionBar shell="phone" />
       <GateRegion>
         <main id="main" className={styles.main}>
-          <Suspense fallback={<Shape kind={page.kind === 'page' ? page.match.route.phoneShape : 'list'} />}>{screen}</Suspense>
+          {screen}
         </main>
       </GateRegion>
       {tabs && <TryOnBar />}

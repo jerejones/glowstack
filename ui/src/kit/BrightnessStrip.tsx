@@ -25,7 +25,7 @@ import { Icon } from './Icon.tsx';
 import type { RangeProps } from './Slider.tsx';
 import { useRangeInput } from './rangeInput.ts';
 import { demoAttrs, Reasoned, useGated } from './control.tsx';
-import { fraction } from './range.ts';
+import { fraction, spokenPercent } from './range.ts';
 import { vars } from '../styles/vars.ts';
 import styles from './BrightnessStrip.module.css';
 import { cx } from '../styles/cx.ts';
@@ -57,7 +57,7 @@ export function BrightnessStrip({ label, value, min = 0, max = 100, step = 1, co
   const { isDisabled, reason, report, guard } = useGated(gate);
   const { inputRef, gripProps, dragging } = useRangeInput({ min, max, step, report, disabled: isDisabled, onChange, onChangeEnd });
   const pct = Math.round(value);
-  const spoken = limited ? `${pct} percent, held back by the power supply${shows ? `: ${shows}` : ''}` : `${pct} percent`;
+  const spoken = spokenPercent(pct, limited, shows);
   const number = (
     <span className={cx(styles.pct)} aria-hidden="true">
       {limited && <Icon name="bolt" size={18} className={cx(styles.bolt)} />}

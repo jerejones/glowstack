@@ -1,0 +1,57 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// What each of Glowstack's screens should say it is, for the sweep's
+// title, heading and link checks (sweep.mjs, judgePage): from the app's
+// own route table and page rule (ui/src/app/routes.ts, page.ts) and the
+// shell each width gets (shell.ts), with the site's names for the routes
+// that name a place.
+import { segments } from '../../src/app/paths.ts';
+import { deskJob, notFound, pageOf, pageTitle } from '../../src/app/page.ts';
+import { documentTitle, match } from '../../src/app/routes.ts';
+import { chooseShell } from '../../src/app/shell.ts';
+
+/**
+ * BUILT is every screen a link may lead to: Tonight, Looks, a try-on and
+ * the studio, all at the mount ('', 'looks', 'try'); and WP4's: the list
+ * of places, a place, one light, the light path for a look or a strip,
+ * and a look's list of places. A link to any other path leads to a screen
+ * not built yet. Grow it as screens are built.
+ */
+export const BUILT = /^(|looks|try|places|(place|light|why\/look|why\/strip)\/[^/]+|look\/[^/]+\/place)$/;
+
+/**
+ * /kit is the controls kit, not a screen: its heading is its own ("Every
+ * control, in every state"), and its tab bar's demo leads to the Workshop
+ * as the real one does. Its title is the route's, as every page's is.
+ */
+const KIT = { heading: 'Every control, in every state', links: /^workshop$/ };
+
+/**
+ * appExpect says, for a route ("/v2/looks?for=porch") at a width, what
+ * its screen should show: its title, the heading shown, which links may
+ * leave it, and which it must have: a screen that is not there, or a desk
+ * job on the phone, leads back to the mount. site is the server's site document; mount, where the page is;
+ * looks, the looks on the house ({ id, name }: tools/routes.ts's sources), by which a look's light path and
+ * list of places are named.
+ */
+export function appExpect(site, mount = '/v2/', looks = null) {
+  return (route, width) => {
+    const url = new URL(route, 'http://h');
+    const parts = segments(url.href, 'http://h' + mount) ?? [];
+    const m = match(parts, url.search.replace(/^\?/, ''));
+    const shell = chooseShell(width, null);
+    const page = pageOf(m, parts.join('/'), site, shell, looks);
+    const kit = m?.route.name === 'kit';
+    const message = page.kind !== 'page' ? notFound(page, shell) : shell === 'phone' && m?.route.phone === 'deskJob' ? deskJob(page.heading) : null;
+    return {
+      title: documentTitle(pageTitle(page)),
+      heading: kit ? KIT.heading : message ? message.title : page.heading,
+      needs: message ? [{ path: mount + message.to, words: message.action }] : [],
+      // Counted on each fresh load as first drawn (sweep.mjs, landmarks): the navigation landmarks, and those named Tabs.
+      count: [{ role: 'navigation' }, { role: 'navigation', name: 'Tabs' }],
+      link: (path) => path.startsWith(mount) && (BUILT.test(path.slice(mount.length)) || (kit && KIT.links.test(path.slice(mount.length)))),
+    };
+  };
+}

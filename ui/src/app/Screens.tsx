@@ -3,29 +3,28 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // What both shells share about a route: which page a location is, its
-// heading, focus and the title when it changes. The three screens every
-// route can fall back on (a placeholder, "a desk job", "not found") are in
-// app/Pages.tsx, which the phone loads after its first paint.
+// heading, focus and the title when it changes, and the three screens
+// every route can fall back on: a placeholder for a screen not built
+// yet, "a desk job" and "not found".
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { loadSite } from '../api/site.ts';
 import type { Site } from '../api/types.gen.ts';
 import { WORDS } from '../words.ts';
-import { check, needsSite } from './check.ts';
+import { needsSite } from './check.ts';
 import { Link } from './Link.tsx';
 import type { Location } from './router.ts';
-import { documentTitle, heading, match, screenKey, type Match, type Param, type Shape as Kind, type Shell } from './routes.ts';
+import { deskJob, notFound, pageOf, type Message as MessageWords, type Page } from './page.ts';
+import { documentTitle, match, type Shape as Kind, type Shell } from './routes.ts';
 import { Shape } from './Shape.tsx';
+import { useTopic } from '../api/useTopic.ts';
 import styles from './Screens.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 
-export type Page =
-  | { kind: 'page'; match: Match; heading: string }
-  | { kind: 'missing'; match: Match; param: Param; id: string }
-  | { kind: 'unknown'; path: string };
+export { pageKey, pageTitle, type Page } from './page.ts';
 
-/** usePage says which page a location is, looking up the ids it names. */
+/** usePage says which page a location is, looking up the ids it names (pageOf). */
 export function usePage(loc: Location, shell: Shell): Page {
   const m = useMemo(() => match(loc.parts, loc.search), [loc.parts, loc.search]);
   const wantSite = m !== null && needsSite(m);
@@ -39,23 +38,9 @@ export function usePage(loc: Location, shell: Shell): Page {
       live = false;
     };
   }, [wantSite, site]);
-
-  if (m === null) return { kind: 'unknown', path: loc.parts.join('/') };
-  const c = check(m, site);
-  if (!c.ok) return { kind: 'missing', match: m, param: c.param, id: c.id };
-  const name = m.route.name === 'place' && c.names['place'] ? c.names['place'] : heading(m, shell);
-  return { kind: 'page', match: m, heading: name };
-}
-
-/** pageKey names the screen a page shows (a sheet's is its parent's). */
-export function pageKey(page: Page, loc: Location): string {
-  return page.kind === 'page' ? screenKey(page.match, loc.path) : 'not-found:' + loc.path;
-}
-
-/** pageTitle is the page's name for the document title. */
-export function pageTitle(page: Page): string {
-  if (page.kind === 'page') return page.heading;
-  return 'Not found';
+  // A look's light path and list of places are named by the look, from the house topic.
+  const looks = useTopic('house')?.looks ?? null;
+  return pageOf(m, loc.parts.join('/'), site, shell, looks);
 }
 
 // Focus moves to the new screen's heading when the screen changes, never
@@ -116,4 +101,46 @@ export function Heading({ className, children }: { className: string | undefined
       {children}
     </h1>
   );
+}
+
+const titleStyle = (shell: Shell) => (shell === 'phone' ? text.d1 : text.d2);
+
+/**
+ * Placeholder is a screen a later slice builds: its name, one line, and its
+ * shape in gray, with the live picture of the house in it where given.
+ */
+export function Placeholder({ title, shape, shell, lead, picture }: { title: string; shape: Kind; shell: Shell; lead?: ReactNode; picture?: ReactNode }) {
+  return (
+    <div className={styles.screen} data-shell={shell}>
+      <header className={styles.head}>
+        {lead}
+        <Heading className={titleStyle(shell)}>{title}</Heading>
+        <p className={text.m}>{WORDS.notBuilt}</p>
+      </header>
+      <Shape kind={shape} picture={picture} />
+    </div>
+  );
+}
+
+/** Message is one screen with a name, a line and one way on: "a desk job" and "not found". */
+export function Message({ title, line, to, action, shell }: MessageWords & { shell: Shell }) {
+  return (
+    <div className={cx(styles.screen, styles.message)} data-shell={shell}>
+      <Heading className={text.d1}>{title}</Heading>
+      <p className={cx(text.b, styles.line)}>{line}</p>
+      <Link to={to} className={cx(text.b, styles.action)}>
+        {action}
+      </Link>
+    </div>
+  );
+}
+
+/** DeskJob is a page the phone does not do: its name, that it is done at a desk, and the way back (page.ts, deskJob). */
+export function DeskJob({ title }: { title: string }) {
+  return <Message {...deskJob(title)} shell="phone" />;
+}
+
+/** NotFound is a page that is not there: what is missing, and the way back (page.ts, notFound). */
+export function NotFound({ page, shell }: { page: Exclude<Page, { kind: 'page' }>; shell: Shell }) {
+  return <Message {...notFound(page, shell)} shell={shell} />;
 }

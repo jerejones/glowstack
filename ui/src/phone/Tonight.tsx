@@ -32,15 +32,19 @@ import { Shape } from '../app/Shape.tsx';
 import { LookRibbon, LookThumb } from '../app/Thumb.tsx';
 import { placeLine } from '../app/placeLine.ts';
 import { Button } from '../kit/Button.tsx';
-import { Card, collapseMs } from '../kit/Card.tsx';
-import { useGated } from '../kit/control.tsx';
+import { Card } from '../kit/Card.tsx';
+import { collapseMs } from '../styles/motion.ts';
+import { Guarded, useGated } from '../kit/control.tsx';
 import { IconButton } from '../kit/IconButton.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import type { ThumbOf } from '../api/thumbs.ts';
 import { pathTo } from '../app/routes.ts';
 import { clock, WORDS } from '../words.ts';
 import { useSite } from './useSite.ts';
-import { cardForm, favoritesRow, fold, onTheHouse, percent, timeLeft } from './tonight.ts';
+import { cardForm, favoritesRow, onTheHouse, percent, stack, timeLeft } from './tonight.ts';
+import { down, inert as swipeInert, lift, move, type Swipe } from './swipe.ts';
+import { CardMenu, CardStrip } from './CardControls.tsx';
+import { tapped } from './place.ts';
 import { tagText } from './others.ts';
 import { useMark } from './useOthers.ts';
 import { vars } from '../styles/vars.ts';
@@ -48,11 +52,6 @@ import styles from './Tonight.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 
-// The dialog Undo asks with loads only when it is needed: Tonight is the first load.
-// A card's strip and menu load after the first paint; meanwhile the card shows its still picture.
-// If their code cannot be fetched, the card keeps its still picture and its "more" button stays off.
-const CardStrip = later(() => import('./CardControls.tsx').then((m) => m.CardStrip), ({ look, of }: { look: HouseLook; of: ThumbOf | null }) => <Level of={of} value={look.brightness} off />);
-const CardMenu = later(() => import('./CardControls.tsx').then((m) => m.CardMenu), ({ look }: { look: HouseLook; onTakeOff: () => void }) => <MoreLoading name={look.name} />);
 // Undo is drawn only once there is something to undo, so it loads then: Tonight is the first load.
 const UndoButton = later(() => import('./UndoButton.tsx').then((m) => m.UndoButton), () => null);
 
@@ -73,30 +72,6 @@ export function thumbFor(l: Pick<HouseLook, 'look'>, library: readonly LibraryLo
   return l.look ? { look: l.look } : null;
 }
 
-/** The look's brightness as a still picture: its dots, lit up to the level. The card's strip (CardControls) takes its place once loaded. */
-function Level({ of, value, off }: { of: ThumbOf | null; value: number; off: boolean }) {
-  return (
-    <p className={cx(styles.bright)}>
-      <span className={cx(styles.level)} aria-hidden="true">
-        <Icon name="sun" size={18} className={cx(styles.sun)} />
-        <span className={cx(styles.trough)}>
-          <span className={cx(styles.fill)} style={vars({ '--at': String(Math.max(0, Math.min(1, value))) })}>
-            <LookRibbon of={of} width={400} height={20} round off={off} />
-          </span>
-        </span>
-      </span>
-      <span className={cx(text.h, styles.pct)} role="img" aria-label={`Brightness ${percent(value)}`}>
-        {percent(value)}
-      </span>
-    </p>
-  );
-}
-
-/** The card's "more" button while its menu loads: the same button, not yet working. */
-function MoreLoading({ name }: { name: string }) {
-  return <IconButton icon="more" label={`More for ${name}`} filled disabled="Loading…" />;
-}
-
 /** What a card needs from Tonight to act on its look. */
 interface Acts {
   takeOff: (id: string) => void;
@@ -104,91 +79,69 @@ interface Acts {
   errors: ReadonlyMap<string, string>;
 }
 
-/** The swipe that takes a look off: leftward, from anywhere on the card but its controls and the screen's left edge (Safari's Back). */
 /**
- * useSwipe is the swipe that takes a look off, as the kit's controls are
- * gestures (F6.11, F6.12; WP4 review 1, M1 and M2):
+ * Swipeable is a card (or a line) a swipe to the left takes off, as the
+ * kit's controls are gestures (F6.11, F6.12; WP4 review 1, M1 and M2; the
+ * rule is swipe.ts's):
  *
  * - One touch is one thing, decided once. A touch that starts on a part
  *   that owns its own touches (the card's brightness strip, its buttons
  *   and links: `[data-own-touch]`) is never a swipe; one that starts on
  *   the rest of the card is a swipe only once it has gone left, and is
  *   given up for good as soon as it goes up or down (a scroll).
- * - It needs a permit from its own gesture (useGated): a touch that starts
- *   while the link is not live gets none, and losing the link voids the
- *   permit of a swipe under way and cancels it; lifting the finger after
- *   the link is back takes nothing off.
+ * - It needs a permit from its own gesture (useGated, placed on the
+ *   Guarded around the card): a touch that starts while the link is not
+ *   live gets none, and losing the link voids the permit of a swipe under
+ *   way and cancels it; lifting the finger after the link is back takes
+ *   nothing off. The controls inside keep their own gates and clicks
+ *   (data-stays-live).
  */
-function useSwipe(onAway: () => void) {
+function Swipeable({ name, onAway, pulse, children }: { name: string; onAway: () => void; pulse: boolean; children: ReactNode }) {
   const [dx, setDx] = useState(0);
-  const start = useRef<{ id: number; x: number; y: number; on: boolean } | null>(null);
-  // The kit's guard (F6): the swipe's right to take the look off is its
-  // gesture's, decided when the finger goes down and judged at the lift
-  // (report); inert is the kit's one test of whether it may act.
+  const at = useRef<Swipe>(null);
   const { inert, report, guard } = useGated({ changesLights: true });
   // Inert while a swipe is under way: it is over, and nothing comes of it.
   useEffect(() => {
-    if (!inert) return;
-    start.current = null;
-    setDx(0);
+    at.current = swipeInert(at.current, inert);
+    if (inert) setDx(0);
   }, [inert]);
-  const handlers = {
-    onPointerDownCapture: guard.onPointerDownCapture,
-    onPointerDown: (e: PointerEvent<HTMLElement>) => {
-      start.current = null;
-      if (e.pointerType === 'mouse' || e.clientX < EDGE_PX || inert) return;
-      if ((e.target as Element).closest('[data-own-touch], button, a, input, [role="button"], [role="slider"]')) return;
-      start.current = { id: e.pointerId, x: e.clientX, y: e.clientY, on: false };
-    },
-    onPointerMove: (e: PointerEvent<HTMLElement>) => {
-      const s = start.current;
-      if (!s || s.id !== e.pointerId) return;
-      const x = e.clientX - s.x;
-      if (!s.on) {
-        if (Math.abs(e.clientY - s.y) > 10) {
-          start.current = null; // a scroll
-          return;
-        }
-        if (x > -12) return;
-        s.on = true;
-        e.currentTarget.setPointerCapture(e.pointerId);
-      }
-      setDx(Math.min(0, x));
-    },
-    onPointerUp: (e: PointerEvent<HTMLElement>) => {
-      const s = start.current;
-      start.current = null;
-      if (!s?.on || s.id !== e.pointerId) return;
-      const w = e.currentTarget.getBoundingClientRect().width;
-      setDx(0);
-      if (e.clientX - s.x < -w * SWIPE_SHARE) report(onAway)();
-    },
-    onPointerCancel: () => {
-      start.current = null;
-      setDx(0);
-    },
-  };
-  return { dx, handlers };
-}
-
-/** How far a card is swiped before it is taken off: a share of its width. */
-const SWIPE_SHARE = 0.4;
-/** A touch this close to the screen's left edge is the browser's Back, not a swipe. */
-const EDGE_PX = 24;
-
-function Swipeable({ name, onAway, pulse, children }: { name: string; onAway: () => void; pulse: boolean; children: ReactNode }) {
-  const { dx, handlers } = useSwipe(onAway);
   return (
-    <div className={cx(styles.swipe)} data-swiping={dx < 0 || undefined} data-pulse={pulse || undefined} {...handlers}>
-      {dx < 0 && (
-        <span className={cx(text.m, styles.swipeOff)} aria-hidden="true">
-          Take off {name}
-        </span>
-      )}
-      <div className={cx(styles.swipeBody)} style={vars({ '--dx': `${dx}px` })}>
-        {children}
+    <Guarded guard={guard}>
+      <div
+        className={cx(styles.swipe)}
+        data-swiping={dx < 0 || undefined}
+        data-pulse={pulse || undefined}
+        onPointerDown={(e: PointerEvent<HTMLElement>) => {
+          const owned = !!(e.target as Element).closest('[data-own-touch], button, a, input, [role="button"], [role="slider"]');
+          at.current = down({ id: e.pointerId, x: e.clientX, y: e.clientY, mouse: e.pointerType === 'mouse', owned, inert });
+        }}
+        onPointerMove={(e: PointerEvent<HTMLElement>) => {
+          const m = move(at.current, e.pointerId, e.clientX, e.clientY);
+          at.current = m.swipe;
+          if (m.began) e.currentTarget.setPointerCapture(e.pointerId);
+          if (m.swipe?.on) setDx(m.dx);
+        }}
+        onPointerUp={(e: PointerEvent<HTMLElement>) => {
+          const away = lift(at.current, e.pointerId, e.clientX, e.currentTarget.getBoundingClientRect().width);
+          at.current = null;
+          setDx(0);
+          if (away) report(onAway)();
+        }}
+        onPointerCancel={() => {
+          at.current = null;
+          setDx(0);
+        }}
+      >
+        {dx < 0 && (
+          <span className={cx(text.m, styles.swipeOff)} aria-hidden="true">
+            Take off {name}
+          </span>
+        )}
+        <div className={cx(styles.swipeBody)} style={vars({ '--dx': `${dx}px` })}>
+          {children}
+        </div>
       </div>
-    </div>
+    </Guarded>
   );
 }
 
@@ -219,10 +172,8 @@ function LookCard({ look, of, place, now, stale, acts, leaving }: { look: HouseL
               </>
             )}
           </p>
-          <span className={cx(styles.own)} data-own-touch>
-            <Suspense fallback={<MoreLoading name={look.name} />}>
-              <CardMenu look={look} onTakeOff={takeOff} />
-            </Suspense>
+          <span className={cx(styles.own)} data-own-touch data-stays-live>
+            <CardMenu look={look} onTakeOff={takeOff} />
             <ToAdjust look={look} />
           </span>
         </div>
@@ -232,16 +183,14 @@ function LookCard({ look, of, place, now, stale, acts, leaving }: { look: HouseL
           </p>
         )}
         {form.kind === 'amber' && (
-          <Link to={pathTo('why-look', { look: look.id })} className={cx(text.b, styles.amber)}>
+          <Link to={pathTo('why-look', { look: look.id })} className={cx(text.b, styles.amber)} data-stays-live>
             <Icon name="alert" size={18} />
             {WORDS.notShowing(form.text)}
           </Link>
         )}
         {/* The strip owns every touch that starts on it: a brightness drag is never a swipe. */}
-        <div className={cx(styles.own)} data-own-touch>
-          <Suspense fallback={<Level of={of} value={look.brightness} off={stale} />}>
-            <CardStrip look={look} of={of} />
-          </Suspense>
+        <div className={cx(styles.own)} data-own-touch data-stays-live>
+          <CardStrip look={look} of={of} />
         </div>
         {error && (
           <p className={cx(text.m, styles.error)} role="alert">
@@ -287,7 +236,7 @@ function LookLine({ look, of, place, now, stale, acts, leaving }: { look: HouseL
           )}
         </p>
         {form.kind === 'unwired' || form.kind === 'amber' ? (
-          <Link to={pathTo('why-look', { look: look.id })} className={cx(text.b, styles.lineAct)} aria-label={WORDS.whyDark(look.name)}>
+          <Link to={pathTo('why-look', { look: look.id })} className={cx(text.b, styles.lineAct)} aria-label={WORDS.whyDark(look.name)} data-stays-live>
             {WORDS.why}
           </Link>
         ) : form.kind === 'hidden' ? (
@@ -299,10 +248,8 @@ function LookLine({ look, of, place, now, stale, acts, leaving }: { look: HouseL
             {percent(look.brightness)}
           </span>
         )}
-        <span className={cx(styles.own)} data-own-touch>
-          <Suspense fallback={<MoreLoading name={look.name} />}>
-            <CardMenu look={look} onTakeOff={takeOff} />
-          </Suspense>
+        <span className={cx(styles.own)} data-own-touch data-stays-live>
+          <CardMenu look={look} onTakeOff={takeOff} />
           <ToAdjust look={look} />
         </span>
       </div>
@@ -315,9 +262,9 @@ function LookLine({ look, of, place, now, stale, acts, leaving }: { look: HouseL
   );
 }
 
-/** Over is the words between two cards: the stack's order, said in place. */
-function Over({ more }: { more?: number }) {
-  return <p className={cx(text.m, styles.over)}>{more ? `on top of ${more} more` : 'on top of'}</p>;
+/** Over is the words between two cards: the stack's order, said in place (stack). */
+function Over({ words }: { words: string }) {
+  return <p className={cx(text.m, styles.over)}>{words}</p>;
 }
 
 /**
@@ -473,7 +420,6 @@ export function Tonight() {
       </div>
     );
   } else {
-    const { full, folded } = fold(withLeaving(looks, leaving));
     const acts: Acts = { takeOff, errors };
     const one = (l: HouseLook, line: boolean) => {
       const props = { look: l, of: thumbFor(l, library?.looks), place: where(l), now, stale, acts, leaving: leaving.has(l.id) };
@@ -489,16 +435,10 @@ export function Tonight() {
           <DimmersButton />
         </div>
         <ol className={cx(styles.cards)} aria-label={WORDS.topFirst}>
-          {full.map((l, i) => (
+          {stack(withLeaving(looks, leaving)).map(({ look: l, kind, over }) => (
             <li key={l.id} data-look={l.id}>
-              {i > 0 && <Over />}
-              {one(l, false)}
-            </li>
-          ))}
-          {folded.map((l, i) => (
-            <li key={l.id} data-look={l.id}>
-              {i === 0 && <Over more={folded.length} />}
-              {one(l, true)}
+              {over && <Over words={over} />}
+              {one(l, kind === 'line')}
             </li>
           ))}
         </ol>
@@ -523,12 +463,9 @@ export function Tonight() {
             navigate(pathTo('light', { pixel: String(e.pixel) }));
             return;
           }
-          // The ladder's rule loads with the place's screen, which this opens.
           if (!site) return;
-          void import('./place.ts').then(({ tapped }) => {
-            const t = tapped(site.strips ?? [], e.strip, { strip: null, place: null });
-            if (t) navigate(pathTo('place', { place: t.place }, { strip: t.strip }));
-          });
+          const t = tapped(site.strips ?? [], e.strip, { strip: null, place: null });
+          if (t) navigate(pathTo('place', { place: t.place }, { strip: t.strip }));
         }}
         end={
           <Button tone="quiet" size="sm" icon="places" onPress={() => navigate(pathTo('house-places'))}>

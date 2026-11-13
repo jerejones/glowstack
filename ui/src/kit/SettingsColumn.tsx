@@ -37,7 +37,7 @@ import { Slider } from './Slider.tsx';
 import { Switch } from './Switch.tsx';
 import { paletteColors, isPalette } from './PaletteList.tsx';
 import { readBands, fromColors } from './bands.ts';
-import { lengthScale, read, releaseOnly, scale, sections, speedScale, steady, type Row, type Section } from './settings.ts';
+import { lengthScale, OWN_PALETTE, read, releaseOnly, scale, sections, speedScale, steady, type Row, type Section } from './settings.ts';
 import { rowOf, rowWords, type Reading } from './seeThrough.ts';
 import { writeAngle, writeDensity, writeDuration, writeLength, writeRate, writeSpeed } from './quantity.ts';
 import { onScreen, parseLed, type RGB, DARK } from './ledColor.ts';
@@ -145,6 +145,8 @@ export function SettingRow({ row, values, schema, perMeter, palettes, travels, r
       return <ListRow name={row.label} picture={picture} value={words} onPress={open} {...g} />;
     }
     case 'palette': {
+      // The look's own palette, as its stops: its strip, and a plain name (review 4, N1).
+      if (v.kind === 'stops') return <ListRow name={row.label} picture={<Ribbon colors={paletteColors({ stops: v.stops })} width={56} height={28} round />} value={OWN_PALETTE} onPress={open} {...g} />;
       const name = v.kind === 'text' ? v.value : '';
       const p = palettes.find((x) => isPalette(x, name));
       return <ListRow name={row.label} picture={p && <Ribbon colors={paletteColors(p)} width={56} height={28} round />} value={p?.name ?? name} onPress={open} {...g} />;
@@ -179,7 +181,7 @@ export function SettingRow({ row, values, schema, perMeter, palettes, travels, r
     case 'switch':
       return <Switch label={row.label} on={v.kind === 'bool' && v.value} onChange={(on) => set(on, true)} {...g} />;
     case 'seed':
-      return <Seed value={v.kind === 'number' ? v.value : 0} onChange={(n, phase) => set(n, phase ?? true)} {...g} />;
+      return <Seed value={v.kind === 'number' ? v.value : 0} onChange={(n, end) => set(n, end ?? true)} onCancel={(n) => set(n, 'cancel')} {...g} />;
     case 'angle':
       return <AngleRow row={row} v={v} set={set} zero={zero} g={g} />;
     case 'brightness':

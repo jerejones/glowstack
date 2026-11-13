@@ -12,13 +12,12 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/jerejones/glowstack/internal/calibrate"
+	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/config"
-	"github.com/jerejones/glowstack/internal/fakewled"
 )
 
 // dithered compares two frames' bytes allowing the output's temporal
@@ -41,17 +40,6 @@ func dithered(a, b []byte, w int) bool {
 	return true
 }
 
-// settle waits for two more frames on d (or a second without one, when
-// nothing changed), so what it shows follows the last step.
-func settle(d *fakewled.Device) {
-	for range 2 {
-		select {
-		case <-d.Shown():
-		case <-time.After(time.Second):
-		}
-	}
-}
-
 // A calibration lights only its own target, at every moment (decisions
 // E6.4, E6.11): a whole session (the old API before it and beside it, a
 // screen taking over, every kind of step, the end of a strip, a gap, a
@@ -70,6 +58,7 @@ func settle(d *fakewled.Device) {
 // API's whole-controller targets (decision E6.13). After a stop or the
 // lease, no light at all may differ from the looks alone.
 func TestACalibrationLightsOnlyItsTarget(t *testing.T) {
+	t.Parallel()
 	bands := map[string]any{"kind": "bands", "controller": "shed"}
 	dead := map[string]any{"kind": "dead", "controller": "shed", "indices": []int{10, 30}}
 	end := map[string]any{"kind": "end", "run": "shed-eave", "end": "last"}
@@ -165,15 +154,15 @@ func TestACalibrationLightsOnlyItsTarget(t *testing.T) {
 	}
 }
 
-// walker is TestACalibrationLightsOnlyItsTarget's rig: the fakes, the
-// looks alone, a screen, and the session's clock.
+// walker is TestACalibrationLightsOnlyItsTarget's rig: no frame loop, the
+// test draws a frame after each step; the looks alone, a screen, and the
+// clock the app and the session share.
 type walker struct {
 	t      *testing.T
 	r      *rig
 	sc     *screen
+	clock  *clock.Manual
 	base   map[string][]byte
-	mu     sync.Mutex
-	now    time.Time
 	was    calibrate.State
 	beyond map[string]int // the old API's mark past a strip, by controller
 }
@@ -198,9 +187,7 @@ func (w *walker) refused(name string, fields map[string]any, code string) {
 }
 
 func (w *walker) advance(d time.Duration) {
-	w.mu.Lock()
-	w.now = w.now.Add(d)
-	w.mu.Unlock()
+	w.clock.Advance(d)
 	if err := w.r.cal().Keep(); err != nil {
 		w.t.Fatal(err)
 	}
@@ -209,33 +196,20 @@ func (w *walker) advance(d time.Duration) {
 func (w *walker) expire() { w.advance(calibrate.Lease + time.Second) }
 
 func newWalker(t *testing.T) *walker {
-	r := newRig(t, rigOptions{fakes: true, live: true})
-	w := &walker{t: t, r: r, now: time.Now()}
+	c := clock.NewManual(time.Unix(1_790_000_000, 0))
+	r := newRig(t, rigOptions{manual: true, clock: c, live: true})
+	w := &walker{t: t, r: r, clock: c}
 	// The house's look, at once (no fade), dim enough that the power
 	// limit holds nothing back.
 	if code := r.do("POST", r.url+"/api/v1/layers", map[string]any{"target": "everything", "effect": "solid",
 		"params": map[string]any{"color": "#800000", "fade_in": "0s"}}, nil); code/100 != 2 {
 		t.Fatalf("push: %d", code)
 	}
-	shed, yard := r.fakes["shed"], r.fakes["yard"]
-	shown(t, shed, "the look", func(f []byte) bool { return len(f) >= 604*4 && f[0] > 0 })
-	shown(t, yard, "the look", func(f []byte) bool { return len(f) >= 480*3 && f[0] > 0 })
-	// The looks alone, once their fade in is over: the same frame twice.
-	steady := func(d *fakewled.Device, w int) []byte {
-		prev, _ := d.Frame()
-		for range 200 {
-			settle(d)
-			f, _ := d.Frame()
-			if dithered(f, prev, w) {
-				return f
-			}
-			prev = f
-		}
-		t.Fatal("the look never settled")
-		return nil
+	w.base = r.frame()
+	if len(w.base["shed"]) != 604*4 || len(w.base["yard"]) != 480*3 || w.base["shed"][0] == 0 {
+		t.Fatalf("the look isn't sent: %d and %d bytes", len(w.base["shed"]), len(w.base["yard"]))
 	}
-	w.base = map[string][]byte{"shed": steady(shed, 4), "yard": steady(yard, 3)}
-	r.cal().SetClock(func() time.Time { w.mu.Lock(); defer w.mu.Unlock(); return w.now })
+	r.cal().SetClock(c)
 	w.sc = r.screen("Phone")
 	w.was = r.cal().State()
 	return w
@@ -258,17 +232,15 @@ func on(st calibrate.State) []string {
 	return runs
 }
 
-// step does one step, lets a second pass (a flash is over by then), and
-// checks every light of the fakes against the looks alone.
+// step does one step, lets a second pass (a flash is over by then),
+// draws a frame and checks every light it sends against the looks alone.
 func (w *walker) step(what string, do func(*walker), exempt string) {
 	t := w.t
 	t.Helper()
 	do(w)
 	st := w.r.cal().State()
 	w.advance(time.Second)
-	shed, yard := w.r.fakes["shed"], w.r.fakes["yard"]
-	settle(shed)
-	settle(yard)
+	sent := w.r.frame()
 	l := w.r.a.Current().Layout
 	allowed := map[string]map[int]bool{"shed": {}, "yard": {}}
 	switch exempt {
@@ -291,10 +263,8 @@ func (w *walker) step(what string, do func(*walker), exempt string) {
 		w.was = st
 		return
 	}
-	width := map[string]int{"shed": 4, "yard": 3}
-	for name, dev := range map[string]*fakewled.Device{"shed": shed, "yard": yard} {
-		f, _ := dev.Frame()
-		wd := width[name]
+	for name, wd := range map[string]int{"shed": 4, "yard": 3} {
+		f := sent[name]
 		for i := 0; i*wd+wd <= len(f) && i*wd+wd <= len(w.base[name]); i++ {
 			if !allowed[name][i] && !dithered(f[i*wd:i*wd+wd], w.base[name][i*wd:i*wd+wd], wd) {
 				t.Errorf("%s: %s:%d shows %v, the looks alone give %v", what, name, i, f[i*wd:i*wd+wd], w.base[name][i*wd:i*wd+wd])
@@ -305,11 +275,12 @@ func (w *walker) step(what string, do func(*walker), exempt string) {
 	w.was = st
 }
 
-// final checks that at the end both fakes show the looks alone.
+// final checks that at the end every controller is sent the looks alone.
 func (w *walker) final() {
+	sent := w.r.frame()
 	for name, wd := range map[string]int{"shed": 4, "yard": 3} {
-		if f, _ := w.r.fakes[name].Frame(); !dithered(f, w.base[name], wd) {
-			w.t.Errorf("after the end %s doesn't show its looks alone", name)
+		if !dithered(sent[name], w.base[name], wd) {
+			w.t.Errorf("after the end %s isn't sent its looks alone", name)
 		}
 	}
 }
@@ -319,6 +290,7 @@ func (w *walker) final() {
 // corner, a light out, the config's figure again and Undo of a step the
 // old API saved included.
 func TestPracticeWritesNothing(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{}) // practice
 	file := filepath.Join(r.a.Config.DataDir, config.AnchorsFileName)
 	// A real step first, by the old API, which practice mode doesn't
@@ -382,6 +354,7 @@ func TestPracticeWritesNothing(t *testing.T) {
 // then made late before its write (F5a's transaction and deadline), is
 // refused as stale, with the session and the saved data as they were.
 func TestALateCalibrationCommandChangesNothing(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{live: true})
 	u := r.uiOf()
 	file := filepath.Join(r.a.Config.DataDir, config.AnchorsFileName)
@@ -389,8 +362,7 @@ func TestALateCalibrationCommandChangesNothing(t *testing.T) {
 	sc.do("cal.start", "", map[string]any{"target": eaveMid}).must(t)
 	sc.do("cal.confirm", "", nil).must(t) // a step to undo
 	sc.do("cal.aim", "", map[string]any{"target": eaveMid}).must(t)
-	now := time.Now()
-	r.cal().SetClock(func() time.Time { return now })
+	r.cal().SetClock(clock.NewManual(time.Now()))
 	state := func() string {
 		b, _ := json.Marshal(r.cal().State())
 		f, _ := os.ReadFile(file)
@@ -420,9 +392,9 @@ func TestALateCalibrationCommandChangesNothing(t *testing.T) {
 		{"cal.photo", map[string]any{"scope": "everything"}},
 	} {
 		before := state()
-		admitted.Store(&late)
+		r.uiOf().hooks.admitted.Store(&late)
 		a := sc.do(c.name, "", c.fields)
-		admitted.Store(nil)
+		r.uiOf().hooks.admitted.Store(nil)
 		u.clock.skew.Add(-commandMaxAge.Milliseconds() - 100)
 		a.refused(t, "stale")
 		if got := state(); got != before {
@@ -441,6 +413,7 @@ func TestALateCalibrationCommandChangesNothing(t *testing.T) {
 // is on, a nudge of 0 or past its bound, wall photo mode as it is, and a
 // start of the session already lit (decision E6.12).
 func TestACommandThatChangesNothingKeepsNothingLit(t *testing.T) {
+	t.Parallel()
 	sw := map[string]any{"kind": "anchor", "run": "shed-eave", "node": "shed-sw"}
 	for _, c := range []struct {
 		name   string
@@ -465,9 +438,8 @@ func TestACommandThatChangesNothingKeepsNothingLit(t *testing.T) {
 		t.Run(fmt.Sprintf("%s %v late %v", c.name, c.fields, c.late), func(t *testing.T) {
 			r := newRig(t, rigOptions{fakes: true, live: true})
 			u := r.uiOf()
-			var mu sync.Mutex
-			now := time.Now()
-			r.cal().SetClock(func() time.Time { mu.Lock(); defer mu.Unlock(); return now })
+			calClock := clock.NewManual(time.Now())
+			r.cal().SetClock(calClock)
 			a, b := r.screen("Phone"), r.screen("Laptop")
 			a.do("cal.start", "", map[string]any{"target": eaveMid}).must(t)
 			for _, s := range c.setup {
@@ -486,14 +458,12 @@ func TestACommandThatChangesNothingKeepsNothingLit(t *testing.T) {
 				fields = map[string]any{"light": st.Cursors[st.Side].Light}
 			}
 			deadline := *r.cal().State().StopsAt
-			mu.Lock()
-			now = now.Add(9 * time.Minute)
-			mu.Unlock()
+			calClock.Advance(9 * time.Minute)
 			if c.late {
 				late := func(string) { u.clock.skew.Add(commandMaxAge.Milliseconds() + 100) }
-				admitted.Store(&late)
+				r.uiOf().hooks.admitted.Store(&late)
 				ans := b.do(c.name, "", fields)
-				admitted.Store(nil)
+				r.uiOf().hooks.admitted.Store(nil)
 				u.clock.skew.Add(-commandMaxAge.Milliseconds() - 100)
 				ans.refused(t, "stale")
 			} else {
@@ -502,9 +472,7 @@ func TestACommandThatChangesNothingKeepsNothingLit(t *testing.T) {
 			if got := *r.cal().State().StopsAt; !got.Equal(deadline) {
 				t.Errorf("stops at %v, was %v", got, deadline)
 			}
-			mu.Lock()
-			now = deadline
-			mu.Unlock()
+			calClock.Set(deadline)
 			if err := r.cal().Keep(); err != nil {
 				t.Fatal(err)
 			}

@@ -89,6 +89,7 @@ func withoutGen(s *Site) string {
 // names and segments, and the lights do not change. Undo and "Use the
 // config's name" each put the document back exactly as it was.
 func TestARenamedPlaceShowsEverywhere(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{wled: true})
 	id := r.push("yard", "#ff0000")
 	before := r.site()
@@ -180,6 +181,7 @@ func TestARenamedPlaceShowsEverywhere(t *testing.T) {
 // it, and the sentence names it. Changing or deleting it changes no
 // lights: a look that is on keeps its places. The three refusals.
 func TestGroups(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("Hall phone")
 	sc.do("place.group", "g0", map[string]any{"name": "Entrance", "places": []string{"shed"}}).refused(t, "too_few")
@@ -238,6 +240,7 @@ func TestGroups(t *testing.T) {
 // group from the config: listed with its columns, renamed, never changed
 // or deleted here.
 func TestAGroupFromTheConfig(t *testing.T) {
+	t.Parallel()
 	s := fictionalWith(t, `  - id: out-back
     include: [{ area: yard }, { area: porch }]`, `[{ id: front, area: everything }]`)
 	var g *Group
@@ -260,6 +263,7 @@ func TestAGroupFromTheConfig(t *testing.T) {
 // among groups. It is the columns', the places' and the dimmers' order.
 // A place cannot move among another kind.
 func TestPlacesMove(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("Hall phone")
 	sc.do("place.move", "m1", map[string]any{"place": "porch", "before": "everything"}).must(t)
@@ -294,6 +298,7 @@ func TestPlacesMove(t *testing.T) {
 // what the document promises, and an id that can't be a column is left to
 // the rule.
 func TestOverlayColumns(t *testing.T) {
+	t.Parallel()
 	cfg := t.TempDir()
 	if err := os.CopyFS(cfg, os.DirFS("../../examples/fictional/config")); err != nil {
 		t.Fatal(err)
@@ -323,6 +328,7 @@ func TestOverlayColumns(t *testing.T) {
 // A config with no overlay loads unchanged: examples/fictional has none,
 // and its document is the same with an empty places.yaml.
 func TestNoOverlayLoadsUnchanged(t *testing.T) {
+	t.Parallel()
 	load := func(empty bool) *app.App {
 		data := t.TempDir()
 		copyTree(t, "../../examples/fictional/data", data)
@@ -357,6 +363,7 @@ func TestNoOverlayLoadsUnchanged(t *testing.T) {
 // The large site's overlay (generated): a group made in the app, listed
 // and usable as a place.
 func TestLargeSiteOverlay(t *testing.T) {
+	t.Parallel()
 	data := t.TempDir()
 	copyTree(t, "../../examples/fictional-large/data", data)
 	a, err := app.New(app.Options{ConfigDir: "../../examples/fictional-large/config", DataDir: data, Log: slog.New(slog.DiscardHandler)})

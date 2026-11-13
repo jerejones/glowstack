@@ -41,6 +41,7 @@ import { lights as lightsWords, line, meters, feet } from './units.ts';
 import { defined, demoAttrs, Guarded, Reasoned, useGated, type Demo, type Gated } from './control.tsx';
 import { cssColor } from '../styles/color.ts';
 import { vars } from '../styles/vars.ts';
+import { reducedMotion } from '../styles/motion.ts';
 import styles from './Bands.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
@@ -194,7 +195,7 @@ export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, onC
   return (
     <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
       {(describedBy) => (
-        <div ref={box} className={cx(styles.strip, isDisabled && styles.off)} {...demoAttrs(demo)}>
+        <div ref={box} className={cx(styles.strip, isDisabled && styles.off)} data-drag {...demoAttrs(demo)}>
           <div
             ref={strip.ref}
             className={styles.bands}
@@ -228,6 +229,7 @@ export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, onC
                   role="slider"
                   tabIndex={isDisabled ? -1 : 0}
                   className={cx(styles.handle, styles[reach], isDisabled && styles.away)}
+                  data-drag
                   {...(isDisabled ? { 'aria-hidden': true, 'aria-disabled': true } : {})}
                   style={vars({ '--at': at })}
                   aria-label={`${side === 'left' ? 'Left' : 'Right'} edge of band ${h + 1}`}
@@ -269,7 +271,7 @@ interface RowsProps extends Gated {
 
 /** The list in words, left to right: one row per band, one open. */
 export function BandRows({ bands, open, widths = true, perMeter, onOpen, onChange, onRecolor, recolorOpens, ...gate }: RowsProps) {
-  const { report, guard } = useGated(gate);
+  const { reason, report, guard } = useGated(gate);
   const n = bands.length;
   const noun = widths ? 'band' : 'color';
   const rows = useRef<(HTMLDivElement | null)[]>([]);
@@ -282,7 +284,7 @@ export function BandRows({ bands, open, widths = true, perMeter, onOpen, onChang
     if (open === shown.current) return;
     shown.current = open;
     if (open === null) return;
-    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const still = reducedMotion();
     rows.current[open]?.scrollIntoView?.({ block: 'nearest', behavior: still ? 'auto' : 'smooth' });
   }, [open]);
   return (
@@ -309,20 +311,20 @@ export function BandRows({ bands, open, widths = true, perMeter, onOpen, onChang
               <div className={styles.body}>
                 {widths && (
                   <>
-                    <Stepper label={`Width of band ${i + 1}`} value={b.width} words={lightsWords} minReason={WORDS.oneLeast} onChange={(v) => report(onChange)(setWidth(bands, i, v), i)} {...gate} />
+                    <Stepper label={`Width of band ${i + 1}`} value={b.width} words={lightsWords} minReason={WORDS.oneLeast} onChange={(v) => report(onChange)(setWidth(bands, i, v), i)} disabled={reason} />
                     <p className={cx(text.b, styles.also)}>
                       {meters(b.width / perMeter)} · {feet(b.width / perMeter)}
                     </p>
                   </>
                 )}
                 <ButtonRow>
-                  <Button size="md" tone="gray" opens={recolorOpens} onPress={() => onRecolor?.(i)} {...defined(gate)}>
+                  <Button size="md" tone="gray" opens={recolorOpens} onPress={() => report(onRecolor)(i)} disabled={reason}>
                     <span className={styles.withDot}>
                       <ColorDot color={b.color} size={20} />
                       Change color
                     </span>
                   </Button>
-                  <Button size="md" tone="quiet" disabled={n <= 1 ? WORDS.needsOne : null} changesLights={gate.changesLights} onPress={() => {
+                  <Button size="md" tone="quiet" disabled={n <= 1 ? WORDS.needsOne : reason} onPress={() => {
                     const r = remove(bands, i);
                     report(onChange)(r.bands, r.open);
                   }}>
@@ -333,13 +335,13 @@ export function BandRows({ bands, open, widths = true, perMeter, onOpen, onChang
                   <Button size="md" icon="left" label={`Move ${name} left`} onPress={() => {
                     const r = move(bands, i, -1);
                     report(onChange)(r.bands, r.at);
-                  }} {...defined(gate)}>
+                  }} disabled={reason}>
                     Move left
                   </Button>
                   <Button size="md" trail="right" label={`Move ${name} right`} onPress={() => {
                     const r = move(bands, i, 1);
                     report(onChange)(r.bands, r.at);
-                  }} {...defined(gate)}>
+                  }} disabled={reason}>
                     Move right
                   </Button>
                 </ButtonRow>
@@ -349,8 +351,7 @@ export function BandRows({ bands, open, widths = true, perMeter, onOpen, onChang
         );
       })}
       <AddRow
-        disabled={n >= MOST_BANDS ? (widths ? WORDS.most : `${MOST_BANDS} colors is the most`) : (gate.disabled ?? null)}
-        changesLights={gate.changesLights}
+        disabled={n >= MOST_BANDS ? (widths ? WORDS.most : `${MOST_BANDS} colors is the most`) : reason}
         onPress={() => {
           const r = add(bands, open);
           report(onChange)(r.bands, r.at);

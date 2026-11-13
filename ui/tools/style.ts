@@ -37,6 +37,11 @@
 //         points at another token, never a value; a text or meaning token
 //         is redefined only as another of them, which is opaque;
 //       - a data: URL is allowed only in a mask, whose colors never show.
+//  4. Reduced motion stills every transition and animation a stylesheet
+//     draws: a duration names a --dur-… token (0s under reduced motion,
+//     which tokens.test.ts holds), or the stylesheet sets that selector's
+//     animation or transition to none under prefers-reduced-motion
+//     (motionProblems).
 //
 // TypeScript has one way to set an inline style, `style={vars({ '--x': v })}`
 // (src/styles/vars.ts), which sets custom properties only; a stylesheet
@@ -60,7 +65,9 @@
 // web manifest's colors are the page background, --bg.
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseColor, resolve, rootTokens, stripComments } from './tokens.ts';
+import { parseColor, resolve, rootTokens } from './tokens.ts';
+import { parseCss, readCss, walk, type CssDecl, type CssItem } from './css.ts';
+import { field, idText, keyName, list, parseTree, parseTrees, str, SyntaxKind, textOf, unwrap, up, type Node, type Tree } from './ast.ts';
 
 export const TOKENS_FILE = 'src/styles/tokens.css';
 
@@ -118,28 +125,124 @@ export interface Decl {
   source: string;
 }
 
-/** declarations lists a stylesheet's declarations. Selectors and at-rule preludes are not declarations. */
+/**
+ * declarations lists a stylesheet's declarations, wherever they are (a
+ * rule, a nested rule, an at-rule's block). Selectors and at-rule preludes
+ * are not declarations. It reads css.ts's tree, and throws on a sheet that
+ * tree cannot read (grammarProblems reports it).
+ */
 export function declarations(css: string): Decl[] {
   const raw = css.split('\n');
-  const text = stripComments(css);
   const out: Decl[] = [];
-  let start = 0;
-  for (let i = 0; i <= text.length; i++) {
-    const c = text[i];
-    if (c !== ';' && c !== '{' && c !== '}' && i !== text.length) continue;
-    const seg = text.slice(start, i);
-    if (c !== '{') {
-      const m = /^\s*([-\w]+)\s*:\s*([\s\S]*?)\s*$/.exec(seg);
-      if (m?.[1] && m[2] !== undefined) {
-        const lead = seg.length - seg.trimStart().length;
-        const line = text.slice(0, start + lead).split('\n').length;
-        const end = text.slice(0, i).split('\n').length;
-        out.push({ prop: m[1].toLowerCase(), value: m[2], line, source: raw.slice(line - 1, end).join('\n') });
+  walk(readCss(css), (it) => { if (it.kind === 'decl') out.push(asDecl(it, raw)); });
+  return out;
+}
+
+/** asDecl is a tree's declaration as the rules here read one: its property in lower case, and its lines' text. */
+function asDecl(d: CssDecl, raw: string[]): Decl {
+  return { prop: d.name.toLowerCase(), value: d.value, line: d.line, source: raw.slice(d.line - 1, d.endLine).join('\n') };
+}
+
+/** A style rule: its selector, the at-rules it sits in (outermost first, as written), and its declarations. */
+export interface Rule {
+  selector: string;
+  within: string[];
+  decls: Decl[];
+}
+
+/**
+ * rules lists a stylesheet's style rules, nested ones too, each with its
+ * own declarations. At-rules are not rules; @keyframes' steps are left
+ * out. It reads css.ts's tree, and throws on a sheet that tree cannot read.
+ */
+export function rules(css: string): Rule[] {
+  const raw = css.split('\n');
+  const out: Rule[] = [];
+  walk(readCss(css), (it, within) => {
+    if (it.kind !== 'block' || it.prelude.startsWith('@')) return;
+    const at = within.filter((w) => w.startsWith('@'));
+    if (at.some((a) => /^@(?:-webkit-)?keyframes\b/i.test(a))) return;
+    out.push({ selector: it.prelude, within: at, decls: it.items.filter((x): x is CssDecl => x.kind === 'decl').map((d) => asDecl(d, raw)) });
+  });
+  return out;
+}
+
+/**
+ * grammarProblems holds a stylesheet to the grammar its readers accept,
+ * so nothing they cannot read carries a declaration the browser applies.
+ * The readers all read css.ts's tree, so they agree with this check on
+ * where every string, rule and declaration ends. A problem: anything
+ * css.ts does not read (an escape, a string, comment, bracket or brace
+ * left open or unmatched, a brace or ; inside parentheses); a block with
+ * no prelude; a block written as a property's value (--x: { … }, or
+ * name: { … }); at the top, anything but a rule or an at-rule; inside a
+ * block, a statement that is not a declaration (name: value); and in a
+ * declaration, no value, !important, the all shorthand (it resets every
+ * property, touch-action among them), or a property declared twice in one
+ * block (the browser takes the last; a reader of the first would be wrong).
+ */
+export function grammarProblems(file: string, css: string): string[] {
+  const sheet = parseCss(css);
+  const out = sheet.problems.map((p) => `${file}:${p.line}: ${p.text}`);
+  const at = (line: number, text: string) => out.push(`${file}:${line}: ${text}`);
+  const check = (items: readonly CssItem[], inBlock: boolean) => {
+    const props = new Set<string>();
+    for (const it of items) {
+      if (it.kind === 'block') {
+        if (!it.prelude) at(it.line, 'a block with no selector or at-rule before it');
+        else if (/^--[\w-]+\s*:/.test(it.prelude) || /^-?[a-zA-Z][\w-]*\s*:$/.test(it.prelude)) at(it.line, `"${it.prelude}": a block as a property's value is outside the accepted grammar`);
+        check(it.items, true);
+        continue;
+      }
+      if (it.kind === 'statement') {
+        if (!inBlock) { if (!it.text.startsWith('@')) at(it.line, `"${it.text.slice(0, 40)}": outside any rule`); }
+        else at(it.line, `"${it.text.slice(0, 40)}": not a declaration (name: value)`);
+        continue;
+      }
+      const prop = it.name.toLowerCase();
+      if (!it.value) at(it.line, `${prop}: no value`);
+      if (/!\s*important/i.test(it.value)) at(it.line, `${prop}: !important is outside the accepted grammar; order the rules instead`);
+      if (prop === 'all') at(it.line, 'all: it resets every property (touch-action among them); set each one');
+      if (props.has(prop)) at(it.line, `${prop} declared twice in one rule: the browser takes the last; declare it once`);
+      props.add(prop);
+    }
+  };
+  check(sheet.items, false);
+  return out;
+}
+
+/** REDUCED is the at-rule a stylesheet stills its own motion in. */
+const REDUCED = /^@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)$/;
+
+/**
+ * motionProblems: every transition and animation is still under reduced
+ * motion. Its durations name a motion token (--dur-…, which tokens.css sets
+ * to 0s under reduced motion; tokens.test.ts holds that), or are 0; a
+ * duration written as a value is allowed only where the same stylesheet,
+ * under @media (prefers-reduced-motion: reduce), sets that selector's
+ * animation or transition to none (a spinner that turns).
+ */
+export function motionProblems(file: string, css: string): string[] {
+  const problems: string[] = [];
+  const all = rules(css);
+  const stilled = (selector: string, kind: string) =>
+    all.some((r) => r.selector === selector && r.within.some((w) => REDUCED.test(w)) &&
+      r.decls.some((d) => (d.prop === kind && /^none$/i.test(d.value)) || (d.prop === `${kind}-duration` && /^0m?s$/.test(d.value))));
+  for (const r of all) {
+    if (r.within.some((w) => REDUCED.test(w))) continue;
+    for (const d of r.decls) {
+      const kind = /^(transition|animation)(?:-duration)?$/.exec(d.prop)?.[1];
+      if (!kind) continue;
+      for (const [, name] of d.value.matchAll(/var\(\s*(--[\w-]+)/g)) {
+        if (name && !/^--(?:dur|ease)-/.test(name)) problems.push(`${file}:${d.line}: ${d.prop}: var(${name}): a duration is a motion token (--dur-…), which reduced motion sets to 0s`);
+      }
+      const literal = [...d.value.replace(/var\([^)]*\)/g, ' ').matchAll(/(?<![\w.-])(\d*\.?\d+)(ms|s)\b/gi)].find((m) => Number(m[1]) !== 0);
+      if (literal && !stilled(r.selector, kind)) {
+        problems.push(`${file}:${d.line}: ${d.prop}: ${literal[0]}: a duration written as a value still moves under reduced motion; name a --dur-… token, or set ${kind}: none for ${r.selector} under @media (prefers-reduced-motion: reduce)`);
       }
     }
-    start = i + 1;
   }
-  return out;
+  return problems;
 }
 
 const marked = (source: string) => /(?:\/\*|\/\/|\{\/\*)\s*not text:\s*\S/i.test(source);
@@ -268,14 +371,139 @@ export function hexColor(str: string): boolean {
   return CSS_VALUE.test(s) && new RegExp(`(?:^|\\s)${hex}`, 'i').test(s);
 }
 
-/** tsProblems checks a TypeScript file: no color written as a value, and no inline style but custom properties through vars(). */
-export function tsProblems(file: string, source: string): string[] {
+/** closeOf is the index just past the bracket that closes the one at open. */
+function closeOf(code: string, open: number): number {
+  const pairs: Record<string, string> = { '(': ')', '{': '}', '[': ']' };
+  const stack: string[] = [];
+  for (let i = open; i < code.length; i++) {
+    const c = code[i] as string;
+    if (c === '"' || c === "'" || c === '`') {
+      const q = c;
+      for (i++; i < code.length && code[i] !== q; i++) if (code[i] === '\\') i++;
+      continue;
+    }
+    if (pairs[c]) stack.push(pairs[c] as string);
+    else if (c === stack.at(-1)) {
+      stack.pop();
+      if (!stack.length) return i + 1;
+    }
+  }
+  return code.length;
+}
+
+/** tagEnd is the index just past the '>' that ends the JSX opening tag starting at at ('<'), braces skipped. */
+function tagEnd(code: string, at: number): number {
+  for (let i = at + 1; i < code.length; i++) {
+    const c = code[i];
+    if (c === '{') i = closeOf(code, i) - 1;
+    else if (c === '"' || c === "'") i = code.indexOf(c, i + 1);
+    else if (c === '>') return i + 1;
+  }
+  return code.length;
+}
+
+/**
+ * Files whose touch listener may cancel the browser's scroll, and why
+ * (tsProblems). Every other touch listener is passive.
+ */
+export const HOLDS_TOUCH: Record<string, string> = {
+  'src/kit/Settings.tsx': "the stepper's hold: once a hold is claimed, the touch is the hold's until it lifts (F6, M8)",
+};
+
+/**
+ * Files that build a URL from pieces where a URL is used (fetch, new URL,
+ * a socket, an href or src), and why each is relative to the mount
+ * (sourceProblems). A URL written whole is checked wherever it is written.
+ */
+export const BUILT_URLS: Record<string, string> = {
+  'src/api/base.ts': "apiURL: every API path resolved against the page's <base> (the mount), its leading slashes stripped",
+  'src/api/site.ts': 'fetches apiURL(base(), …) only',
+  'src/api/thumbs.ts': "fetches a thumbnail's URL that apiURL made",
+  'src/api/socket.ts': "the socket's URL is apiURL(base, 'ws'), its scheme changed to ws or wss; fetch and the socket are handed in for tests",
+  'src/api/commands.ts': 'fetch is handed in for tests; the URL is apiURL',
+  'src/app/router.ts': "the mount is new URL('./', the page's base URI); the router reads location.href and writes the base's href from the mount",
+  'src/app/paths.ts': 'paths are resolved against the mount, their leading slashes stripped',
+  'src/app/Link.tsx': "an href from paths.ts (hrefFor), under the mount",
+  'src/kit/KitPage.tsx': "/kit's demo link: an href from paths.ts",
+  'src/studio/DesktopShell.tsx': "the skip link's #id and the desk's links from paths.ts",
+  'src/app/HouseStage.tsx': "a scene picture's object URL (blob:), made from what the site's fetch returned",
+  'src/phone/Place.tsx': "one light's details: fetches apiURL(pageAPIBase(document), …) only",
+  'src/phone/claim.ts': "the light path's claim: fetches apiURL(pageAPIBase(document), …) only",
+};
+
+/**
+ * The kit's timers whose delay is not a motion token's, and why reduced
+ * motion need not change it (sourceProblems), by file and the delay as
+ * written. Any other kit timer waits a call of styles/motion.ts.
+ */
+export const KIT_TIMERS: Record<string, string> = {
+  'src/kit/pressRepeat.ts:HOLD_MS': "a stepper's hold, the design's 450 ms: when a held press claims the touch, not motion drawn",
+  'src/kit/pressRepeat.ts:REPEAT_MS': "a stepper's repeat, the design's 80 ms: how fast a held press steps, not motion drawn",
+  'src/kit/Settings.tsx:ms': "the page's clock handed to createPressRepeat: the delays are pressRepeat.ts's, checked there",
+  'src/kit/useHeldValue.ts:0': "a pointer let go is judged after the control's own handlers have run (the next task): an order of events, not motion drawn",
+};
+
+/** The one file that asks for reduced motion (styles/motion.ts): what reads it follows it as it changes. */
+export const MOTION_FILE = 'src/styles/motion.ts';
+
+/**
+ * Files that read layout (a box's size, the root's font size) without a
+ * ResizeObserver of their own, and why each still follows the text size
+ * and the width as they change: a screen measured with a setting changed
+ * in place is then the screen loaded under it (the sweep loads each route
+ * once per width, and changes the text size and reduced motion in place).
+ */
+export const LAYOUT_READS: Record<string, string> = {
+  'src/house/house.ts': 'it reads its canvas at each draw and pick; HouseStage observes the canvas and calls resize()',
+  'src/kit/rangeInput.ts': 'it reads the track at the pointer event it handles',
+  'src/kit/Bands.tsx': 'it reads the strip at the pointer event it handles',
+  'src/kit/Dial.tsx': 'it reads the dial at the pointer event it handles',
+  'src/kit/Wheel.tsx': 'it reads the disc at the pointer event it handles',
+  'src/phone/Tonight.tsx': "a card's swipe reads the card's width at the lift it handles",
+};
+const LAYOUT_READ = /\.(?:getBoundingClientRect|getClientRects)\(|\.(?:client|offset|scroll)(?:Width|Height)\b|\bfontSize\b/;
+
+/** tsProblems checks a TypeScript file: no color written as a value, and no inline style but custom properties through vars(). tree: the file read (parseTree), when the caller has it. */
+export function tsProblems(file: string, source: string, tree: Tree = parseTree(file, source)): string[] {
   const problems: string[] = [];
   const code = source.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' ')).replace(/(^|[^:])\/\/.*$/gm, '$1');
   const lines = source.split('\n');
   const lineOf = (index: number) => code.slice(0, index).split('\n').length;
   const at = (index: number, text: string) => problems.push(`${file}:${lineOf(index)}: ${text}`);
   const isColorFile = file === COLOR_FILE;
+  // URLs, touch listeners and the kit's timers: read from the tree (sourceProblems), which every
+  // governed API is reached through by its name alone (accessProblems).
+  problems.push(...accessProblems(file, tree), ...sourceProblems(file, tree));
+
+  // A wheel never changes a value: nothing here listens to one, and no control is one a wheel
+  // steps (a number input, React Aria's NumberField). The native range ignores it.
+  for (const m of code.matchAll(/\bonWheel\b|['"]wheel['"]|\bNumberField\b|\buseScrollWheel\b|type\s*[=:]\s*['"]number['"]/g)) {
+    at(m.index, `${m[0]}: a wheel would change a value here; a scroll never changes one (F6.11)`);
+  }
+  // A chunk loads only when used (tools/chunks.ts reads the build): an import() is what a function
+  // returns (lazy(() => import(…)), later(…)) or awaits, never a statement run as the module loads.
+  for (const m of code.matchAll(/\bimport\(/g)) {
+    const before = code.slice(0, m.index).trimEnd();
+    if (/\btypeof$/.test(before)) continue; // a type
+    if (!/(?:=>|\bawait)$/.test(before)) at(m.index, 'import(): load a chunk only when used, from a function: lazy(() => import(…)), or await import(…) inside one');
+  }
+  // A native range says its value as a person would (kit S5): aria-valuetext is the control's spoken
+  // words (units.ts: spoken, spokenSpeed, spokenPercent), never left to the bare number.
+  for (const m of code.matchAll(/<input\b/g)) {
+    const tag = code.slice(m.index, tagEnd(code, m.index));
+    if (!/\btype="range"/.test(tag)) continue;
+    const words = /\baria-valuetext=\{([^}]*)\}/.exec(tag)?.[1];
+    if (!words || !/\bspoken\b/.test(words)) at(m.index, 'a native range says its value in words: aria-valuetext={spoken…}, from the control\'s spoken words (units.ts, range.ts)');
+  }
+  // Reduced motion is asked in one place, whose only answers follow it as it changes.
+  if (file !== MOTION_FILE) {
+    for (const m of code.matchAll(/prefers-reduced-motion/g)) at(m.index, `reads reduced motion itself; use ${MOTION_FILE} (onReducedMotion), which follows it as it changes`);
+  }
+  // A file that reads layout follows it as it changes: a ResizeObserver, or a reason in LAYOUT_READS.
+  const layout = LAYOUT_READ.exec(code);
+  if (layout && !/\bResizeObserver\b/.test(code) && !(file in LAYOUT_READS) && !/\.test\.tsx?$/.test(file)) {
+    at(layout.index, `reads layout (${layout[0].replace(/[.(]/g, '')}) with no ResizeObserver: read it where it changes, or say in LAYOUT_READS (tools/style.ts) why it follows the text size and the width`);
+  }
 
   // colors written as values: in strings, and as 0xrrggbb numbers
   for (const m of code.matchAll(/(['"`])((?:\\.|(?!\1)[^\n])*)\1/g)) {
@@ -348,6 +576,840 @@ export function tsProblems(file: string, source: string): string[] {
   return problems;
 }
 
+/**
+ * The APIs the rules below govern, which code may reach only in the forms
+ * a rule reads (accessProblems): timers (the kit's motion), listeners (the
+ * touch rule), and every place a URL is used (the URL rule).
+ */
+export const GOVERNED = new Set(['setTimeout', 'setInterval', 'addEventListener', 'fetch', 'sendBeacon', 'importScripts', 'WebSocket', 'EventSource', 'Worker', 'SharedWorker', 'Request', 'location', 'URL', 'history', 'open']);
+/**
+ * Of GOVERNED, the methods the rules read on any receiver, by the member's
+ * name: the touch rule's addEventListener (on any element), the kit's
+ * timers (a clock handed in). The rest are the global's: reached from the
+ * global scope or a global object only, so a name a file binds itself, or
+ * a member of an ordinary object ({ location: 'porch' }.location), is not
+ * one (review 3, finding 7). The real one reaches a local only by being
+ * named as the global, which is held.
+ */
+const ON_ANY = new Set(['setTimeout', 'setInterval', 'addEventListener']);
+/** Of GOVERNED, those that may be the object of a member: location.href, history.state, URL.createObjectURL. */
+const MEMBER_OBJECT = new Set(['location', 'history', 'URL']);
+/** Of GOVERNED, those a string may not name ('setTimeout' in window): the others are also ordinary words ('open'). */
+const NOT_IN_STRINGS = new Set(['URL', 'history', 'open']);
+
+/** Handler properties no code may name at all: a touch listener is added with addEventListener, whose options the touch rule reads. */
+const NEVER_NAMED = /^ontouch(?:start|move)$/i;
+
+/** The global objects, whose members no code reaches by a computed key or destructures. */
+const GLOBAL_OBJECTS = new Set(['window', 'globalThis', 'self', 'document', 'navigator', 'location', 'history']);
+
+/**
+ * Governed names used other than as accessProblems accepts, by file and
+ * name, and why. Each is a stand-in handed in for tests: the default is
+ * the API called in a function of the file's own.
+ */
+export const ROUNDABOUT: Record<string, string> = {
+  'src/api/commands.ts:setTimeout': "o.setTimeout, a stand-in tests hand in, taken as the clock; the default calls setTimeout(fn, ms) (not the kit's: no motion)",
+  'src/api/socket.ts:setTimeout': "o.setTimeout, a stand-in tests hand in, taken as the clock; the default calls setTimeout(fn, ms) (not the kit's: no motion)",
+};
+
+/** inType says whether a node is part of a type (a type annotation, an interface, a type alias, typeof in a type), which never runs. */
+function inType(n: Node): boolean {
+  for (let p: Node | undefined = n.parent; p; p = p.parent) {
+    if ((p.kind >= SyntaxKind.FirstTypeNode && p.kind <= SyntaxKind.LastTypeNode) || p.kind === SyntaxKind.InterfaceDeclaration || p.kind === SyntaxKind.TypeAliasDeclaration || p.kind === SyntaxKind.HeritageClause) return true;
+  }
+  return false;
+}
+
+/**
+ * accessProblems: the rules that govern an API (GOVERNED) find every use
+ * of it by its name, so no code reaches it any other way. Accepted, and
+ * nothing else:
+ *
+ *   - a member reached by name, x.name; never x['name'] (a string written
+ *     as a key that a name could write), and no global object (window,
+ *     globalThis, self, document, navigator, location) reached by any
+ *     computed key, or destructured;
+ *   - a governed name only as the function called (name(…), x.name(…),
+ *     new name(…), new x.name(…), with or without ?.), tested for being
+ *     there (x.name ? … : …, x.name && …, !x.name, typeof, a comparison,
+ *     if), the name a declaration gives (a local, a parameter, an object's
+ *     or class's member, an import), or in a type; location also as the
+ *     object of a member (location.href) or assigned (location = …).
+ *     Never held, passed, returned, spread, destructured or written as a
+ *     shorthand ({ fetch }); never a string ('setTimeout' in window).
+ *     setTimeout, setInterval and addEventListener count on any receiver
+ *     (ON_ANY); every other governed name counts only as the global's: the
+ *     name unbound in the file, or a member of a global object, so a name
+ *     the file binds or an ordinary object's member is its own;
+ *   - ontouchstart and ontouchmove not named at all, in any form;
+ *   - no eval, no Function constructor: code from a string is read by no
+ *     rule.
+ *
+ * A use outside these is a problem, but in ROUNDABOUT, by file and name,
+ * with why.
+ */
+export function accessProblems(file: string, t: Tree): string[] {
+  const out: string[] = [];
+  const at = (n: Node, text: string) => out.push(`${file}:${t.line(n)}: ${text}`);
+  const K = SyntaxKind;
+  const used = new Set<string>();
+  const listed = (name: string) => { const k = `${file}:${name}`; if (ROUNDABOUT[k] === undefined) return false; used.add(k); return true; };
+  const isGlobalObject = (e: Node | undefined): boolean => {
+    const x = unwrap(e);
+    if (!x) return false;
+    if (x.kind === K.Identifier) return GLOBAL_OBJECTS.has(idText(x) ?? '') && !t.decl(x);
+    if (x.kind === K.PropertyAccessExpression) return GLOBAL_OBJECTS.has(idText(field(x, 'name')) ?? '') && isGlobalObject(field(x, 'expression'));
+    return false;
+  };
+  /** tested: an expression whose value is only asked about, never used. */
+  const tested = (e: Node): boolean => {
+    const p = up(e);
+    if (!p) return false;
+    const op = p.kind === K.BinaryExpression ? field(p, 'operatorToken')?.kind : undefined;
+    if (op === K.AmpersandAmpersandToken && unwrap(field(p, 'left')) === e) return true;
+    if (op !== undefined && [K.EqualsEqualsEqualsToken, K.ExclamationEqualsEqualsToken, K.EqualsEqualsToken, K.ExclamationEqualsToken].includes(op)) return true;
+    if (p.kind === K.ConditionalExpression && unwrap(field(p, 'condition')) === e) return true;
+    if (p.kind === K.PrefixUnaryExpression && (p as unknown as { operator: number }).operator === K.ExclamationToken) return true;
+    if (p.kind === K.TypeOfExpression) return true;
+    return p.kind === K.IfStatement && unwrap(field(p, 'expression')) === e;
+  };
+  const called = (e: Node): boolean => {
+    const p = up(e);
+    return (p?.kind === K.CallExpression || p?.kind === K.NewExpression) && unwrap(field(p, 'expression')) === e;
+  };
+  for (const n of t.all) {
+    if (inType(n)) continue;
+    // x['name']: a name written as a string
+    if (n.kind === K.ElementAccessExpression) {
+      const key = unwrap(field(n, 'argumentExpression'));
+      const k = str(key);
+      if (k !== null && /^[A-Za-z_$][\w$]*$/.test(k)) at(n, `[${textOf(t, key!)}]: write .${k}, so the rules that read a member by its name see it`);
+      else if (isGlobalObject(field(n, 'expression'))) at(n, `${textOf(t, n)}: a global object's member reached by a computed key; name it (${textOf(t, field(n, 'expression')!)}.name)`);
+      continue;
+    }
+    // const { x } = window
+    if ((n.kind === K.ObjectBindingPattern || n.kind === K.ArrayBindingPattern) && n.parent?.kind === K.VariableDeclaration && isGlobalObject(field(n.parent, 'initializer'))) {
+      at(n, `a global object destructured: name each member where it is used (${textOf(t, unwrap(field(n.parent, 'initializer'))!)}.name)`);
+      continue;
+    }
+    if (n.kind === K.StringLiteral || n.kind === K.NoSubstitutionTemplateLiteral) {
+      const text = (n as unknown as { text: string }).text;
+      const p = n.parent;
+      if (p && (p.kind === K.ImportDeclaration || p.kind === K.ExportDeclaration || p.kind === K.ExternalModuleReference)) continue;
+      if (p?.kind === K.ElementAccessExpression) continue; // reported above
+      if (((GOVERNED.has(text) && !NOT_IN_STRINGS.has(text)) || NEVER_NAMED.test(text) || text === 'eval') && !listed(text)) at(n, `'${text}': a governed API named in a string; use it by name, as the rules read it`);
+      continue;
+    }
+    if (n.kind !== K.Identifier) continue;
+    const name = idText(n) ?? '';
+    const p = n.parent;
+    if (NEVER_NAMED.test(name)) { at(n, `${name}: listen with addEventListener and { passive: true }, which the touch rule reads; no code names ${name}`); continue; }
+    if (name === 'eval' || (name === 'Function' && !t.decl(n) && p && (p.kind === K.NewExpression || p.kind === K.CallExpression) && unwrap(field(p, 'expression')) === n)) { at(n, `${name}: code from a string, which no rule reads`); continue; }
+    if (!GOVERNED.has(name)) continue;
+    // the name a declaration gives
+    if (p && field(p, 'name') === n && [K.VariableDeclaration, K.Parameter, K.FunctionDeclaration, K.PropertyAssignment, K.MethodDeclaration, K.PropertyDeclaration, K.GetAccessor, K.SetAccessor, K.ImportSpecifier, K.ImportClause, K.NamespaceImport, K.ClassDeclaration].includes(p.kind)) continue;
+    if (p?.kind === K.ImportSpecifier || p?.kind === K.ExportSpecifier) continue;
+    if (p?.kind === K.JsxAttribute) continue; // <dialog open>: an attribute's name, not a reference
+    const member = p?.kind === K.PropertyAccessExpression && field(p, 'name') === n;
+    // the global's: the name unbound here, or a member of a global object (window.location), not a local's
+    if (!ON_ANY.has(name) && (member ? !isGlobalObject(field(p, 'expression')) : !!t.decl(n))) continue;
+    // location, history or URL as the object of a member (location.href, history.pushState(…)): the URL rule reads those
+    if (MEMBER_OBJECT.has(name) && p?.kind === K.PropertyAccessExpression && field(p, 'expression') === n) continue;
+    // the expression: the name alone, or the member x.name
+    const e: Node = member ? p : n;
+    if (called(e) || tested(e)) continue;
+    if (MEMBER_OBJECT.has(name)) {
+      const a = up(e);
+      if (a?.kind === K.BinaryExpression && field(a, 'operatorToken')?.kind === K.EqualsToken && unwrap(field(a, 'left')) === e) continue; // location = …: a URL sink
+      if (a?.kind === K.PropertyAccessExpression && unwrap(field(a, 'expression')) === e) continue; // window.location.href
+    }
+    if (listed(name)) continue;
+    at(n, `${textOf(t, e)}: ${name} used other than called or tested (held, passed, spread or destructured); call it where it is used, so the rules that govern it read it, or say in ROUNDABOUT (tools/style.ts) why not`);
+  }
+  // the list stays true: an entry for this file is one of its uses
+  for (const k of Object.keys(ROUNDABOUT)) if (k.startsWith(file + ':') && !used.has(k)) out.push(`${file}:1: ROUNDABOUT lists ${k}, but nothing here uses it other than as the rules read it: take it off the list`);
+  return out;
+}
+
+/** What a URL written whole may not be: from the host's root, or of a host (after the trimming a browser does). */
+export function nonRelative(url: string): boolean {
+  const u = url.replace(/^[\u0000- ]+|[\u0000- ]+$/g, '').replace(/[\t\n\r]/g, '');
+  if (u === '/' || u === '\\') return false; // a lone slash: a separator, not a URL
+  if (/^[\\/]/.test(u)) return true; // /path, //host, \\host
+  if (/^[a-z][a-z\d+.-]*:[\\/]{2}/i.test(u)) return true; // scheme://host
+  if (/^[a-z][a-z\d+.-]*:$/i.test(u)) return false; // a scheme alone (u.protocol = 'wss:'): no address
+  return /^(?:https?|wss?|ftp|file|javascript|vbscript):/i.test(u); // a special scheme, with or without slashes
+}
+
+/** A string's methods, whose argument a lone slash may be: a separator, never a URL. */
+const STRING_METHODS = new Set(['split', 'join', 'indexOf', 'lastIndexOf', 'startsWith', 'endsWith', 'includes', 'replace', 'replaceAll', 'at', 'concat']);
+
+/** trimURL is a URL as a browser reads it: leading and trailing C0 controls and spaces gone, tabs and newlines inside gone. */
+const trimURL = (url: string) => url.replace(/^[\u0000- ]+|[\u0000- ]+$/g, '').replace(/[\t\n\r]/g, '');
+
+/** rootAtSink: what a URL written whole may not be where it is used: nonRelative, and also a lone slash, the host's root. */
+export function rootAtSink(url: string): boolean {
+  const u = trimURL(url);
+  return nonRelative(url) || u === '/' || u === '\\';
+}
+
+/**
+ * establishes says whether the text a built URL starts with makes it
+ * relative whatever follows: not empty, not from the root, not a scheme,
+ * and not letters that the next piece could make a scheme ('http' + …).
+ * Its first character is not a letter, or its first run of a scheme's
+ * characters ends in one that cannot follow a scheme's name ('api/').
+ */
+export function establishes(text: string): boolean {
+  const u = trimURL(text);
+  if (!u || /^[\\/]/.test(u)) return false;
+  if (!/^[a-z]/i.test(u)) return true;
+  const m = /^[a-z][a-z\d+.-]*/i.exec(u)![0];
+  return u.length > m.length && u[m.length] !== ':';
+}
+
+/** Calls that use a URL, by function name and which argument (sourceProblems); assign, replace and open only on location or window, pushState and replaceState only on history. */
+const URL_CALLS = new Map<string, number>([['fetch', 0], ['sendBeacon', 0], ['importScripts', 0], ['assign', 0], ['replace', 0], ['open', 0], ['pushState', 2], ['replaceState', 2]]);
+/** The receivers, as chains of names from a global the file does not bind (globalPath): location's, history's, the window's. */
+const ON_LOCATION = new Set(['location', 'window.location', 'globalThis.location', 'self.location', 'document.location']);
+const ON_HISTORY = new Set(['history', 'window.history', 'globalThis.history', 'self.history']);
+const ON_WINDOW = new Set(['window', 'globalThis', 'self']);
+const URL_ON = new Map<string, Set<string>>([['assign', ON_LOCATION], ['replace', ON_LOCATION], ['open', ON_WINDOW], ['pushState', ON_HISTORY], ['replaceState', ON_HISTORY]]);
+/** setAttribute's URL attributes, as an element's own (lower case). */
+const URL_SET_ATTRS = new Set(['href', 'src', 'action', 'formaction', 'poster', 'srcset', 'xlink:href', 'ping']);
+const URL_NEWS = new Set(['URL', 'WebSocket', 'EventSource', 'Worker', 'SharedWorker', 'Request']);
+const URL_ATTRS = new Set(['href', 'src', 'action', 'formAction', 'poster', 'srcSet', 'xlinkHref', 'ping']);
+const URL_PROPS = new Set(['href', 'src', 'action', 'formAction', 'poster', 'srcset', 'ping', 'location']);
+
+/**
+ * sourceProblems: the rules read from a file's tree (ast.ts), so a name is
+ * what it is bound to, not how it is spelled.
+ *
+ * URLs. Every URL the page uses is relative, so it works wherever the page
+ * is mounted, behind any proxy (uiapi sets <base>, F1a). This is a lint.
+ * What holds a request or navigation that leaves the mount is C1 in
+ * tryon.test.mjs (every request under the proxy's prefix, every route
+ * reached there) and the unit tests of apiURL and the router: plants of
+ * each kind were red there (review 3, finding 6), and one built inside a
+ * BUILT_URLS file was red there and green here. This reads the paths those
+ * do not run, and is not extended to follow aliases of a local's method,
+ * spreads or shorthands into an object. Every string and
+ * template piece written in the code is held to nonRelative: no path from
+ * the host's root, no //host or \\host, no scheme://, no special scheme,
+ * whatever the whitespace around it. And where a URL is used (fetch, new
+ * URL, Request, a socket, an event source, a worker, sendBeacon,
+ * importScripts, location's assign and replace, window.open, history's
+ * pushState and replaceState, any member of location written, an href,
+ * src, action, srcset, poster or ping set, assigned, written in JSX or in
+ * Object.assign's object, an <object>'s data), the URL is one of: a
+ * string written whole that is relative there (where a lone slash is the
+ * host's root, not a separator); text and pieces whose leading text makes
+ * it relative whatever follows (establishes: './', 'api/', not '' and not
+ * 'http'); or, built from anything else, only in a file BUILT_URLS lists
+ * with why. accessProblems holds every other way of reaching these to
+ * their names, so this list of sinks is the only way to use a URL.
+ *
+ * Touch listeners. Every addEventListener is a call this rule reads: its
+ * event a string written in, and for touchstart and touchmove, options an
+ * object written in with passive: true once (a spread, a shorthand, a key
+ * computed from a name, or passive twice is unreadable, so a problem), but
+ * in a file HOLDS_TOUCH lists, which must hold a touch (a touchmove with
+ * passive: false) and hear its end and cancel. addEventListener used any
+ * other way (taken, bound, renamed), and an ontouchstart or ontouchmove
+ * set, are problems.
+ *
+ * Kit timers (kit M4). In ui/src/kit, every call of setTimeout or
+ * setInterval (as a name, or a method of anything: a clock handed in)
+ * waits a call of a function imported from styles/motion.ts, which follows
+ * reduced motion; or a const bound to one; or a parameter of a function
+ * named in the file, every call of which passes such a delay; or a delay
+ * KIT_TIMERS lists. A number, a name bound to one, a function handed on
+ * (so its calls cannot be followed): problems.
+ */
+export function sourceProblems(file: string, t: Tree): string[] {
+  const out: string[] = [];
+  const at = (n: Node, text: string) => out.push(`${file}:${t.line(n)}: ${text}`);
+  const K = SyntaxKind;
+
+  // URLs written whole
+  for (const n of t.all) {
+    let text: string | null = null;
+    if (n.kind === K.StringLiteral || n.kind === K.NoSubstitutionTemplateLiteral || n.kind === K.TemplateHead) text = (n as unknown as { text: string }).text;
+    if (text === null) continue;
+    const p = n.parent;
+    if (p && (p.kind === K.ImportDeclaration || p.kind === K.ExportDeclaration || p.kind === K.ExternalModuleReference || p.kind === K.LiteralType)) continue; // a module's name, or a type
+    if (p?.kind === K.CallExpression && field(p, 'expression')?.kind === K.ImportKeyword) continue; // import('…')
+    if (nonRelative(text)) at(n, `${text.trim()}: a URL from the host's root or of a host; write it relative (the page's <base> is the mount)`);
+    // A lone slash is a separator only where it plainly is one: an argument of a string's method
+    // (split('/'), join('/'), endsWith('/')), a piece after the first of + or +=, or compared.
+    // Anywhere else (a const, an argument, the first piece) it can become the host's root.
+    else if (/^[\\/]$/.test(trimURL(text)) && n.kind !== K.TemplateHead) {
+      const q = up(n);
+      const op = q?.kind === K.BinaryExpression ? field(q, 'operatorToken')?.kind : undefined;
+      const callee = q?.kind === K.CallExpression ? unwrap(field(q, 'expression')) : undefined;
+      const separator =
+        (callee?.kind === K.PropertyAccessExpression && STRING_METHODS.has(idText(field(callee, 'name')) ?? '') && list(q, 'arguments').some((a) => unwrap(a) === n)) ||
+        ((op === K.PlusToken || op === K.PlusEqualsToken) && unwrap(field(q!, 'right')) === n) ||
+        (op !== undefined && [K.EqualsEqualsEqualsToken, K.ExclamationEqualsEqualsToken].includes(op)) ||
+        q?.kind === K.CaseClause;
+      if (!separator) at(n, `'${text}': a lone slash where it is not plainly a separator (a string's method, a later piece of +, a comparison) can become the host's root; write the URL relative`);
+    } else if (n.kind === K.TemplateHead && /^[\\/]$/.test(trimURL(text))) at(n, `\`${text}\${…}\`: a URL from the host's root; write it relative`);
+  }
+  // URLs where they are used: every sink (URL_CALLS, URL_NEWS, an href, src or action set, assigned
+  // or written, in JSX too), each URL there one of: a string written whole and relative; text and
+  // pieces whose leading text establishes it relative (establishes); or built from anything else,
+  // only in a file BUILT_URLS lists with why. accessProblems makes this list the only way to reach them.
+  const pieces = (e: Node | undefined): Node[] => {
+    const x = unwrap(e);
+    if (x?.kind === K.BinaryExpression && field(x, 'operatorToken')?.kind === K.PlusToken) return [...pieces(field(x, 'left')), ...pieces(field(x, 'right'))];
+    if (x?.kind === K.TemplateExpression) return [field(x, 'head')!, ...list(x, 'templateSpans').flatMap((sp) => [field(sp, 'expression')!, field(sp, 'literal')!])];
+    return x ? [x] : [];
+  };
+  const literalText = (x: Node): string | null => (x.kind === K.TemplateHead || x.kind === K.TemplateMiddle || x.kind === K.TemplateTail ? (x as unknown as { text: string }).text : str(x));
+  /**
+   * globalPath is an expression as a chain of member names from a global
+   * this file does not bind ("window.location"), read from the tree, so
+   * ?. and a line break between them change nothing; null for anything else.
+   */
+  const globalPath = (e: Node | undefined): string | null => {
+    const x = unwrap(e);
+    if (x?.kind === K.Identifier) return t.decl(x) ? null : idText(x);
+    if (x?.kind !== K.PropertyAccessExpression) return null;
+    const head = globalPath(field(x, 'expression'));
+    const name = idText(field(x, 'name'));
+    return head === null || name === null ? null : `${head}.${name}`;
+  };
+  let builtHere = false;
+  const sink = (n: Node, e: Node | undefined, what: string) => {
+    const ps = pieces(e);
+    if (!ps.length) return;
+    let lead = '';
+    let k = 0;
+    for (; k < ps.length; k++) { const text = literalText(ps[k]!); if (text === null) break; lead += text; }
+    if (k === ps.length) { // written whole
+      if (rootAtSink(lead)) at(n, `${what}: "${lead.trim()}" is from the host's root or of a host; write it relative (the page's <base> is the mount)`);
+      return;
+    }
+    if (lead && rootAtSink(lead.replace(/[\\/]+$/, '') || lead)) { at(n, `${what}: it starts "${lead.trim()}", from the host's root or of a host; write it relative`); return; }
+    if (establishes(lead)) return;
+    builtHere = true;
+    if (BUILT_URLS[file] === undefined) at(n, `${what}: a URL built from pieces${lead ? ` whose start ("${lead}") does not make it relative` : ''}; build it with apiURL or paths.ts, relative to the mount, and say in BUILT_URLS (tools/style.ts) why it is relative`);
+  };
+  for (const n of t.all) {
+    if (n.kind === K.CallExpression) {
+      const callee = unwrap(field(n, 'expression'));
+      const member = callee?.kind === K.PropertyAccessExpression;
+      const name = idText(callee) ?? (member ? idText(field(callee, 'name')) : null);
+      const args = list(n, 'arguments');
+      const on = name === null ? undefined : URL_ON.get(name);
+      const argAt = name === null ? undefined : URL_CALLS.get(name);
+      // a call on its receiver (location.replace), or window's open called by its name alone
+      const onIt = !on || (member ? on.has(globalPath(field(callee, 'expression')) ?? '') : on === ON_WINDOW && globalPath(callee) === 'open');
+      if (name !== null && argAt !== undefined && onIt) {
+        if (name === 'importScripts') for (const a of args) sink(n, a, 'importScripts()');
+        else sink(n, args[argAt], `${name}()`);
+      }
+      if (name === 'setAttribute' && URL_SET_ATTRS.has((str(args[0]) ?? '').toLowerCase())) sink(n, args[1], `setAttribute('${str(args[0])}')`);
+      // Object.assign(el, { href: … }): each URL property of an object written in
+      if (name === 'assign' && member && globalPath(field(callee, 'expression')) === 'Object') {
+        for (const o of args.slice(1).map(unwrap)) {
+          if (o?.kind !== K.ObjectLiteralExpression) continue;
+          for (const prop of list(o, 'properties')) if (prop.kind === K.PropertyAssignment && URL_PROPS.has(keyName(field(prop, 'name')) ?? '')) sink(prop, field(prop, 'initializer'), `Object.assign's ${keyName(field(prop, 'name'))}`);
+        }
+      }
+    }
+    if (n.kind === K.NewExpression) {
+      const c = unwrap(field(n, 'expression'));
+      const name = idText(c) ?? (c?.kind === K.PropertyAccessExpression ? idText(field(c, 'name')) : null);
+      if (name && URL_NEWS.has(name)) sink(n, list(n, 'arguments')[0], `new ${name}()`);
+    }
+    if (n.kind === K.BinaryExpression && field(n, 'operatorToken')?.kind === K.EqualsToken) {
+      const left = unwrap(field(n, 'left'));
+      const prop = idText(left) ?? (left?.kind === K.PropertyAccessExpression ? idText(field(left, 'name')) : null);
+      // every member of location written navigates (location.pathname = …, location.search = …)
+      const ofLocation = left?.kind === K.PropertyAccessExpression && ON_LOCATION.has(globalPath(field(left, 'expression')) ?? '');
+      if (prop && (URL_PROPS.has(prop) || ofLocation)) sink(n, field(n, 'right'), `${ofLocation ? 'location.' : ''}${prop} =`);
+    }
+    if (n.kind === K.JsxAttribute) {
+      const name = idText(field(n, 'name'));
+      const init = field(n, 'initializer');
+      const tag = n.parent?.parent ? textOf(t, field(n.parent.parent, 'tagName') ?? n) : '';
+      if (name && (URL_ATTRS.has(name) || (name === 'data' && tag === 'object')) && init) sink(n, init.kind === K.JsxExpression ? field(init, 'expression') : init, `${name}=`);
+    }
+  }
+
+  if (BUILT_URLS[file] !== undefined && !builtHere) out.push(`${file}:1: BUILT_URLS lists ${file}, but it builds no URL where one is used: take it off the list`);
+
+  // Touch listeners
+  const heard = new Map<string, { passive: boolean | null }[]>();
+  for (const n of t.all) {
+    const isAddName = (n.kind === K.Identifier && (n as unknown as { text: string }).text === 'addEventListener') || (str(n) === 'addEventListener' && n.parent?.kind === K.ElementAccessExpression);
+    if (!isAddName) continue;
+    // the window's, called by its name alone (a free name: nothing here declares it)
+    const bare = n.kind === K.Identifier && !t.decl(n) && up(n)?.kind === K.CallExpression && unwrap(field(up(n)!, 'expression')) === n;
+    const access = bare ? n : n.parent;
+    const accessed = bare || (access && ((access.kind === K.PropertyAccessExpression && field(access, 'name') === n) || (access.kind === K.ElementAccessExpression && field(access, 'argumentExpression') === n)));
+    const call = accessed && access ? up(access) : undefined;
+    if (!accessed || !access || call?.kind !== K.CallExpression || unwrap(field(call, 'expression')) !== access) {
+      if (n.parent?.kind === K.MethodSignature || n.parent?.kind === K.PropertySignature) continue; // a type's member
+      at(n, 'addEventListener used other than called on its target: call it, so the touch rule can read it');
+      continue;
+    }
+    const [ev, , opts] = list(call, 'arguments');
+    const kind = str(ev);
+    if (kind === null) { at(call, 'addEventListener: name the event in quotes, so the touch rule can read it'); continue; }
+    let passive: boolean | null = null;
+    let readable = true;
+    const o = unwrap(opts);
+    if (o?.kind === K.ObjectLiteralExpression) {
+      let seen = 0;
+      for (const prop of list(o, 'properties')) {
+        if (prop.kind !== K.PropertyAssignment) { readable = false; continue; }
+        const key = keyName(field(prop, 'name'));
+        if (key === null) { readable = false; continue; }
+        if (key !== 'passive') continue;
+        seen++;
+        const v = unwrap(field(prop, 'initializer'));
+        passive = v?.kind === K.TrueKeyword ? true : v?.kind === K.FalseKeyword ? false : null;
+        if (passive === null) readable = false;
+      }
+      if (seen > 1) readable = false;
+    } else if (o !== undefined) readable = false;
+    heard.set(kind, [...(heard.get(kind) ?? []), { passive: readable ? passive : null }]);
+    if (!/^touch(start|move)$/.test(kind)) continue;
+    if (!readable) at(call, `addEventListener('${kind}'): its options are not an object written in with passive once as true or false; write { passive: true }`);
+    else if (passive !== true && HOLDS_TOUCH[file] === undefined) at(call, `addEventListener('${kind}'): pass { passive: true }, so no script can take a scroll from the browser, or say in HOLDS_TOUCH (tools/style.ts) why this one may`);
+  }
+  for (const n of t.all) {
+    if (n.kind === K.PropertyAccessExpression && /^ontouch(start|move)$/.test(idText(field(n, 'name')) ?? '') && up(n)?.kind === K.BinaryExpression && field(up(n)!, 'left') === n) at(n, `${idText(field(n, 'name'))} =: listen with addEventListener and { passive: true }`);
+  }
+  if (HOLDS_TOUCH[file] !== undefined) {
+    if (!(heard.get('touchmove') ?? []).some((h) => h.passive === false)) out.push(`${file}:1: HOLDS_TOUCH lists ${file}, but it holds no touch: no touchmove listener with { passive: false }`);
+    for (const end of ['touchend', 'touchcancel']) if (!heard.has(end)) out.push(`${file}:1: ${file} holds a touch and never hears its ${end}: the hold would outlive the finger`);
+  }
+
+  // Kit timers
+  if (file.startsWith('src/kit/')) {
+    const motion = (id: Node | undefined) => {
+      const imp = id && t.importOf(id);
+      return !!imp && /(^|\/)styles\/motion\.ts$/.test(imp.from);
+    };
+    const listed = (e: Node) => KIT_TIMERS[`${file}:${textOf(t, e)}`] !== undefined;
+    const fine = (e: Node | undefined, seen: Set<Node>): boolean => {
+      const x = unwrap(e);
+      if (!x || seen.has(x)) return false;
+      seen.add(x);
+      if (listed(x)) return true;
+      if (x.kind === K.CallExpression) {
+        const c = unwrap(field(x, 'expression'));
+        if (c?.kind === K.Identifier) return motion(c);
+        if (c?.kind === K.PropertyAccessExpression) { const base = unwrap(field(c, 'expression')); return base?.kind === K.Identifier && t.importOf(base)?.name === '*' && motion(base); }
+        return false;
+      }
+      if (x.kind !== K.Identifier) return false;
+      const d = t.decl(x);
+      if (!d) return false;
+      if (d.kind === K.VariableDeclaration) {
+        const list0 = d.parent;
+        if (!list0 || ((list0 as unknown as { flags: number }).flags & 2) === 0) return false; // const only (NodeFlags.Const)
+        return fine(field(d, 'initializer'), seen);
+      }
+      if (d.kind === K.Parameter) {
+        // the caller's delay: the function named in this file, each call of it passing a fine one
+        const fn = d.parent;
+        const index = list(fn, 'parameters').indexOf(d);
+        const fnName = fn?.kind === K.FunctionDeclaration ? field(fn, 'name') : up(fn!)?.kind === K.VariableDeclaration && field(up(fn!)!, 'initializer') && unwrap(field(up(fn!)!, 'initializer')) === fn ? field(up(fn!)!, 'name') : undefined;
+        if (!fnName || fnName.kind !== K.Identifier || index < 0) return false;
+        const decl = fn?.kind === K.FunctionDeclaration ? fn : up(fn!);
+        const uses = t.all.filter((u) => u.kind === K.Identifier && u !== fnName && t.decl(u) === decl);
+        if (!uses.length) return false;
+        for (const u of uses) {
+          const call = up(u);
+          if (call?.kind !== K.CallExpression || unwrap(field(call, 'expression')) !== u) return false; // handed on: its calls are not followed
+          if (!fine(list(call, 'arguments')[index], seen)) return false;
+        }
+        return true;
+      }
+      return false;
+    };
+    for (const n of t.all) {
+      if (n.kind !== K.CallExpression) continue;
+      const c = unwrap(field(n, 'expression'));
+      const name = idText(c) ?? (c?.kind === K.PropertyAccessExpression ? idText(field(c, 'name')) : null);
+      if (name !== 'setTimeout' && name !== 'setInterval') continue;
+      const delay = list(n, 'arguments')[1];
+      if (!fine(delay, new Set())) at(n, `${name}(…, ${delay ? textOf(t, delay) : 'no delay'}): a kit timer waits a call of styles/motion.ts (collapseMs()), which follows reduced motion, or a const bound to one, or says in KIT_TIMERS (tools/style.ts) why not`);
+    }
+  }
+  return out;
+}
+
+/**
+ * Callbacks a control may run while it is inert, by component, and why
+ * (guardProblems): a way out that changes no light.
+ */
+export const STAYS_LIVE: Record<string, string> = {
+  'NumberEditor.onCancel': 'Cancel stays usable while the editor waits (data-stays-live): it leaves the editor and changes nothing',
+  'Seed.onCancel': "tells the sender a typed seed's gesture ended unsent: it sends nothing, and must reach the sender after the link closes (WP5 review 3, M2)",
+  'BandRows.onOpen': "a band row's header (data-stays-live) opens or closes the row: it changes no light",
+  'PaletteList.onFavorite': 'a palette\'s star (data-stays-live) is kept on the device: it changes no light',
+};
+
+/**
+ * Controls in kit components that take no guard (useGated), by component
+ * and element, and why each changes no light whatever its state
+ * (guardProblems). Anything else that draws a control in ui/src/kit is a
+ * problem until it is listed here or takes a guard.
+ */
+export const UNGUARDED: Record<string, string> = {
+  'ChipRow.div': "the row's onScroll only measures where the fades go",
+  'ConfirmDialog.ModalOverlay': 'Escape and a press outside only close it; its answers are Buttons, each with its own guard',
+  'Sheet.dialog': "its cancel and close events (Escape, a phone's Back) only close the sheet",
+  'Waiting.form': "/kit's demo of a form: its submit counts what reached the page, behind its Button's own guard",
+  'Guarded.span': "the guard itself: what it spreads is the guard's capture handlers (control.tsx), which hold the control inside it",
+  'Reasoned.span': "the guard itself, with the reason's words: what it spreads is the guard's capture handlers (control.tsx)",
+};
+
+/**
+ * Kit components that draw a control with no guard of their own, because
+ * whoever draws them puts them inside a guard, and why. Each is drawn
+ * only inside a Reasoned or Guarded that carries a guard, in a component
+ * that calls useGated (kitControlProblems).
+ */
+export const PARTS: Record<string, string> = {
+  Rungs: "the Ladder's rungs: the Ladder draws them inside its Guarded",
+};
+
+/** Components of react-aria-components that draw no control of their own: containers, overlays and words. */
+export const ARIA_PASSIVE = new Set(['Dialog', 'DialogTrigger', 'Heading', 'Modal', 'ModalOverlay', 'Popover', 'OverlayArrow', 'Tooltip', 'TooltipTrigger', 'MenuTrigger', 'Menu', 'Group', 'Label', 'Text', 'ToggleButtonGroup', 'RouterProvider', 'I18nProvider']);
+
+/** The native elements that are controls whatever their attributes. */
+const NATIVE_CONTROLS = new Set(['button', 'input', 'select', 'textarea']);
+
+/** A top-level declaration: a function, or a const, let or class, by name, and its node. */
+interface Top { name: string; kind: 'function' | 'const' | 'let' | 'class'; node: Node }
+
+/** topLevel lists a file's top-level declarations. */
+function topLevel(t: Tree): Top[] {
+  const out: Top[] = [];
+  for (const st of list(t.sf, 'statements')) {
+    if (st.kind === SyntaxKind.FunctionDeclaration || st.kind === SyntaxKind.ClassDeclaration) {
+      const name = idText(field(st, 'name'));
+      if (name) out.push({ name, kind: st.kind === SyntaxKind.FunctionDeclaration ? 'function' : 'class', node: st });
+    } else if (st.kind === SyntaxKind.VariableStatement) {
+      const dl = field(st, 'declarationList');
+      const kind = ((dl as unknown as { flags: number }).flags & 2) ? 'const' : 'let';
+      for (const d of list(dl, 'declarations')) {
+        const name = idText(field(d, 'name'));
+        if (name) out.push({ name, kind, node: d });
+      }
+    }
+  }
+  return out;
+}
+
+/** within lists the nodes inside a node, in order (a node's range holds its children's). */
+function within(t: Tree, n: Node): Node[] {
+  return t.all.filter((x) => x !== n && x.pos >= n.pos && x.end <= n.end && x.end > x.pos);
+}
+const ancestorsOf = (n: Node) => { const out: Node[] = []; for (let p = n.parent; p; p = p.parent) out.push(p); return out; };
+
+/** isHook says whether a call's callee is the kit's own hook of that name: imported from its module, this file's own, or free (nothing here declares it). */
+function isHook(t: Tree, call: Node | undefined, name: string, module: RegExp): boolean {
+  if (call?.kind !== SyntaxKind.CallExpression) return false;
+  const c = unwrap(field(call, 'expression'));
+  if (c?.kind !== SyntaxKind.Identifier) return false;
+  // a name other than the hook's can be it only imported under another name (asked of the tree's text first: binding is the cost)
+  if (idText(c) !== name && !new RegExp(`\\b${name}\\s+as\\b`).test(t.text)) return false;
+  const imp = t.importOf(c);
+  if (imp) return imp.name === name && module.test(imp.from);
+  const d = t.decl(c);
+  if (!d) return idText(c) === name;
+  return d.kind === SyntaxKind.FunctionDeclaration && idText(field(d, 'name')) === name && d.parent === t.sf;
+}
+const isGateCall = (t: Tree, n: Node | undefined) => isHook(t, unwrap(n), 'useGated', /(^|\/)control(\.tsx)?$/);
+
+/** kitComponents names every top-level function, const and class in source: drawn elsewhere, each is checked where it is defined. */
+export function kitComponents(source: string, t: Tree = parseTree('x.tsx', source)): Set<string> {
+  return new Set(topLevel(t).map((d) => d.name));
+}
+
+/** gatedComponents names the components in source that call useGated: each holds its own guard, wherever it is drawn. */
+export function gatedComponents(source: string, t: Tree = parseTree('x.tsx', source)): Set<string> {
+  return new Set(topLevel(t).filter((d) => d.kind === 'function' && within(t, d.node).some((n) => isGateCall(t, n))).map((d) => d.name));
+}
+
+/**
+ * guardProblems: every kit control reports through its guard (F6, the
+ * "wiring gap" no walk could see), and nothing in ui/src/kit draws a
+ * control any other way. It reads TypeScript's tree (ast.ts), each name
+ * bound to its declaration, and fails closed: a form it does not
+ * recognize is a problem until it is given a guard or listed.
+ *
+ * useGated is the kit's (imported from control.tsx, control.tsx's own, or
+ * named and declared nowhere here); a local binding of that name is not.
+ * A control is a JSX element that is a native button, input, select or
+ * textarea, a component of react-aria-components that draws one (any but
+ * ARIA_PASSIVE, under whatever name it is imported), any element with an
+ * on… attribute, type="range", or a spread of attributes (what it spreads
+ * is not read). Each must be one of:
+ *  - one of the kit's own gated components (gated: those that call
+ *    useGated, in any kit file), which hold their own guard;
+ *  - in a component with no guard, one of the kit's own components (own:
+ *    every top-level name in a kit file), checked where it is defined;
+ *  - inside a Reasoned or Guarded that carries guard={…}, in a component
+ *    that calls useGated, or built in a const of the component that is
+ *    drawn inside one;
+ *  - listed in UNGUARDED by its component and element, with why it
+ *    changes no light;
+ *  - in a part listed in PARTS, which is itself drawn only inside a
+ *    placed guard in a component that calls useGated.
+ * A listed component that takes a guard, or draws no control, is a
+ * problem too, so the lists stay true.
+ * In each component that calls useGated (a function declaration):
+ *  - its props are destructured, and each callback (on…) is taken by its
+ *    own name, never renamed; the rest of its props goes only to useGated;
+ *  - each use of a callback is one of these, and nothing else: a test of
+ *    it being there (the left of &&, the condition of ?:, the operand of
+ *    !, typeof or a comparison, an if's condition; not || or ??, which
+ *    hand it on); an argument of a report; the function called, inside a
+ *    function a report is handed (report(() => onChange(x))); or a value
+ *    of the object handed to useRangeInput with the report beside it. A report is useGated's:
+ *    the report its result is destructured into, or gate.report on a
+ *    gate bound to it, or the first parameter of the step handed to
+ *    usePressRepeat with a gate's take. A callback that may run while
+ *    the control is inert is in STAYS_LIVE, with its reason;
+ *  - each guard useGated gives (or what is left of it after taking a
+ *    handler out by destructuring) is placed as guard={…} on a Reasoned or
+ *    Guarded, and used nowhere else.
+ * React Aria's own refusal and the guard's capture handlers then hold
+ * every way an event reaches the control; gestures.test.ts holds the
+ * guard's rule.
+ */
+export function guardProblems(file: string, source: string, gated?: ReadonlySet<string>, own?: ReadonlySet<string>, tree?: Tree): string[] {
+  const t = tree ?? parseTree(file, source);
+  gated ??= gatedComponents(source, t);
+  own ??= kitComponents(source, t);
+  const K = SyntaxKind;
+  const problems: string[] = [];
+  const at = (n: Node, text: string) => problems.push(`${file}:${t.line(n)}: ${text}`);
+  const kit = /(^|\/)src\/kit\//.test(file) && file.endsWith('.tsx');
+  // what each name imported from react-aria-components is there (Button as AriaButton: AriaButton is Button)
+  const aria = new Map<string, string>();
+  for (const st of list(t.sf, 'statements')) {
+    if (st.kind !== K.ImportDeclaration || str(field(st, 'moduleSpecifier')) !== 'react-aria-components') continue;
+    const clause = field(st, 'importClause');
+    if (!clause || (clause as unknown as { isTypeOnly?: boolean }).isTypeOnly) continue;
+    for (const spec of list(field(clause, 'namedBindings'), 'elements')) {
+      if ((spec as unknown as { isTypeOnly?: boolean }).isTypeOnly) continue;
+      const local = idText(field(spec, 'name')) ?? '';
+      aria.set(local, idText(field(spec, 'propertyName')) ?? local);
+    }
+  }
+  const tagOf = (el: Node) => textOf(t, field(el, 'tagName')!);
+  const attrsOf = (el: Node) => list(field(el, 'attributes'), 'properties');
+  const attrName = (a: Node) => (a.kind === K.JsxAttribute ? textOf(t, field(a, 'name')!) : null);
+  const isControl = (el: Node) => {
+    const tag = tagOf(el);
+    if (NATIVE_CONTROLS.has(tag) || (aria.has(tag) && !ARIA_PASSIVE.has(aria.get(tag) ?? ''))) return true;
+    return attrsOf(el).some((a) => (a.kind === K.JsxSpreadAttribute && mayHandle(field(a, 'expression'))) || /^on[A-Z]/.test(attrName(a) ?? '') || (attrName(a) === 'type' && str(field(a, 'initializer')) === 'range'));
+  };
+  /** mayHandle: whether spread attributes can carry a handler. Read where written: an object (on… keys), a choice of two, defined(…) of one; demoAttrs(…) gives data attributes only. Anything else may. */
+  const mayHandle = (e: Node | undefined): boolean => {
+    const x = unwrap(e);
+    if (!x) return true;
+    if (x.kind === K.ObjectLiteralExpression) {
+      return list(x, 'properties').some((prop) => {
+        if (prop.kind === K.SpreadAssignment) return mayHandle(field(prop, 'expression'));
+        const key = keyName(field(prop, 'name'));
+        return key === null || /^on[A-Z]/.test(key);
+      });
+    }
+    if (x.kind === K.ConditionalExpression) return mayHandle(field(x, 'whenTrue')) || mayHandle(field(x, 'whenFalse'));
+    if (isHook(t, x, 'defined', /(^|\/)control(\.tsx)?$/)) return mayHandle(list(x, 'arguments')[0]);
+    if (isHook(t, x, 'demoAttrs', /(^|\/)control(\.tsx)?$/)) return false;
+    return true;
+  };
+  const elements = (n: Node) => within(t, n).filter((x) => x.kind === K.JsxOpeningElement || x.kind === K.JsxSelfClosingElement);
+  /** guardedAround: the Reasoned or Guarded with guard={…} an element sits in, if any. */
+  const guardedAround = (n: Node) => ancestorsOf(n).some((a) => a.kind === K.JsxElement && /^(Reasoned|Guarded)$/.test(tagOf(field(a, 'openingElement')!)) && attrsOf(field(a, 'openingElement')!).some((x) => attrName(x) === 'guard'));
+  const refsTo = (decl: Node, inside: Node) => within(t, inside).filter((x) => x.kind === K.Identifier && t.decl(x) === decl && x !== field(decl, 'name'));
+  const listedUsed = new Set<string>();
+  const tops = topLevel(t);
+  for (const d of tops) {
+    const name = d.name;
+    const usesGate = within(t, d.node).some((n) => isGateCall(t, n));
+    if (usesGate && d.kind !== 'function') {
+      at(d.node, `${name}: a control that calls useGated is a function declaration, so this rule can read it`);
+      continue;
+    }
+    if (usesGate) {
+      const fn = d.node;
+      // the callbacks it takes: on… names in its destructured props, each by its own name
+      const props = list(fn, 'parameters')[0];
+      const pattern = field(props, 'name');
+      const callbacks: Node[] = [];
+      if (pattern?.kind !== K.ObjectBindingPattern) at(props ?? fn, `${name}: a control's props are destructured ({ onChange, … }: Props), so this rule can follow each callback`);
+      for (const el of list(pattern, 'elements')) {
+        const local = field(el, 'name');
+        if (field(el, 'dotDotDotToken')) {
+          // the rest of the props goes only to useGated
+          for (const r of refsTo(el, fn)) {
+            const p = up(r);
+            const toGate = ancestorsOf(r).some((a) => isGateCall(t, a)) && p?.kind !== K.CallExpression || isGateCall(t, p);
+            if (!toGate) at(r, `${name}: the rest of its props (${textOf(t, r)}) goes elsewhere than useGated: take each callback by name, so this rule can follow it`);
+          }
+          continue;
+        }
+        const key = keyName(field(el, 'propertyName')) ?? idText(local);
+        if (!key || !/^on[A-Z]/.test(key)) continue;
+        if (field(el, 'propertyName') && idText(local) !== key) { at(el, `${name}: ${key} is renamed to ${local ? textOf(t, local) : '?'}: take a callback by its own name, so this rule can follow it`); continue; }
+        callbacks.push(el);
+      }
+      // the gates: what each useGated call's result is bound to
+      const reports = new Set<Node>();
+      const takes = new Set<Node>();
+      const gateObjs = new Set<Node>();
+      const gates: { call: Node; guard: Node | null; obj: Node | null }[] = [];
+      for (const n of within(t, fn)) {
+        if (!isGateCall(t, n)) continue;
+        const v = up(n);
+        if (v?.kind !== K.VariableDeclaration || unwrap(field(v, 'initializer')) !== n) { at(n, `${name}: useGated's result is not bound by a const, so this rule cannot follow its guard and report`); continue; }
+        const bind = field(v, 'name');
+        if (bind?.kind === K.Identifier) { gateObjs.add(v); gates.push({ call: n, guard: null, obj: v }); continue; }
+        let guard: Node | null = null;
+        for (const el of list(bind, 'elements')) {
+          if (field(el, 'dotDotDotToken')) { at(el, `${name}: the rest of useGated's result is not followed: take guard and report by name`); continue; }
+          const key = keyName(field(el, 'propertyName')) ?? idText(field(el, 'name'));
+          if (key === 'report') reports.add(el);
+          if (key === 'take') takes.add(el);
+          if (key === 'guard') guard = el;
+        }
+        gates.push({ call: n, guard, obj: null });
+      }
+      const gateProp = (e: Node | undefined, prop: string) => {
+        const x = unwrap(e);
+        if (x?.kind !== K.PropertyAccessExpression || idText(field(x, 'name')) !== prop) return null;
+        const base = unwrap(field(x, 'expression'));
+        const dd = base && base.kind === K.Identifier ? t.decl(base) : null;
+        return dd && gateObjs.has(dd) ? dd : null;
+      };
+      const isReport = (callee: Node | undefined): boolean => {
+        const c = unwrap(callee);
+        if (!c) return false;
+        if (gateProp(c, 'report')) return true;
+        if (c.kind !== K.Identifier) return false;
+        const dd = t.decl(c);
+        if (!dd) return false;
+        if (reports.has(dd)) return true;
+        // the step handed to usePressRepeat with a gate's take: its first parameter is that take's report
+        if (dd.kind !== K.Parameter) return false;
+        const step = dd.parent;
+        if (list(step, 'parameters')[0] !== dd || (step?.kind !== K.ArrowFunction && step?.kind !== K.FunctionExpression)) return false;
+        const call = up(step);
+        if (call?.kind !== K.CallExpression || unwrap(list(call, 'arguments')[0]) !== step || !isHook(t, call, 'usePressRepeat', /(^|\/)Settings(\.tsx)?$/)) return false;
+        const take = unwrap(list(call, 'arguments')[2]);
+        return !!(take && (gateProp(take, 'take') || (take.kind === K.Identifier && takes.has(t.decl(take)!))));
+      };
+      for (const cbEl of callbacks) {
+        const cb = idText(field(cbEl, 'name')) ?? '';
+        if (STAYS_LIVE[`${name}.${cb}`]) continue;
+        for (const r of refsTo(cbEl, fn)) {
+          const p = up(r);
+          const op = p?.kind === K.BinaryExpression ? field(p, 'operatorToken')?.kind : undefined;
+          // a test of it being there: the value is asked about, never handed on (|| and ?? hand on their left)
+          const tested =
+            (op === K.AmpersandAmpersandToken && unwrap(field(p!, 'left')) === r) ||
+            (op !== undefined && [K.EqualsEqualsEqualsToken, K.ExclamationEqualsEqualsToken, K.EqualsEqualsToken, K.ExclamationEqualsToken].includes(op)) ||
+            (p?.kind === K.ConditionalExpression && unwrap(field(p, 'condition')) === r) ||
+            (p?.kind === K.PrefixUnaryExpression && (p as unknown as { operator: number }).operator === K.ExclamationToken) ||
+            p?.kind === K.TypeOfExpression ||
+            (p?.kind === K.IfStatement && unwrap(field(p, 'expression')) === r);
+          if (tested) continue;
+          if (p?.kind === K.CallExpression && isReport(field(p, 'expression')) && list(p, 'arguments').some((x) => unwrap(x) === r)) continue;
+          // called, inside a function a report is handed (report(() => onChange(x)))
+          const calledHere = p?.kind === K.CallExpression && unwrap(field(p, 'expression')) === r;
+          const wrapped = calledHere && ancestorsOf(r).some((a) => (a.kind === K.ArrowFunction || a.kind === K.FunctionExpression) && up(a)?.kind === K.CallExpression && isReport(field(up(a)!, 'expression')) && list(up(a)!, 'arguments').some((x) => unwrap(x) === a));
+          if (wrapped) continue;
+          // a value of the object handed to useRangeInput beside the report
+          const obj = p?.kind === K.ShorthandPropertyAssignment || p?.kind === K.PropertyAssignment ? up(p) : undefined;
+          const ri = obj?.kind === K.ObjectLiteralExpression ? up(obj) : undefined;
+          if (ri && isHook(t, ri, 'useRangeInput', /(^|\/)rangeInput(\.ts)?$/) && unwrap(list(ri, 'arguments')[0]) === obj) {
+            const rep = list(obj, 'properties').find((x) => keyName(field(x, 'name')) === 'report');
+            const v = rep?.kind === K.ShorthandPropertyAssignment ? field(rep, 'name') : field(rep, 'initializer');
+            if (v && (isReport(v) || gateProp(v, 'report'))) continue;
+          }
+          at(r, `${name}: ${cb} reaches the caller without the guard: pass it through report(${cb}) (useGated), so an inert control reports nothing`);
+        }
+      }
+      // each guard placed on a Reasoned or Guarded, and nowhere else
+      for (const g of gates) {
+        const uses: Node[] = [];
+        if (g.guard) uses.push(...refsTo(g.guard, fn));
+        if (g.obj) uses.push(...within(t, fn).filter((x) => x.kind === K.PropertyAccessExpression && gateProp(x, 'guard') === g.obj));
+        let placed = false;
+        const label = g.obj ? `${idText(field(g.obj, 'name'))}.guard` : 'guard';
+        for (let k = 0; k < uses.length; k++) {
+          const u = uses[k]!;
+          const p = up(u);
+          if (p?.kind === K.JsxExpression && p.parent?.kind === K.JsxAttribute && attrName(p.parent) === 'guard') {
+            const el = p.parent.parent?.parent;
+            const tag = el ? tagOf(el) : '';
+            if (tag === 'Reasoned' || tag === 'Guarded') placed = true;
+            else at(u, `${name}: the guard is handed to <${tag}>: place it on a Reasoned or Guarded only, so this rule can see what it holds`);
+            continue;
+          }
+          if (p?.kind === K.JsxSpreadAttribute) { at(u, `${name}: the guard is spread onto an element: place it on a Reasoned or Guarded (guard={…})`); continue; }
+          // what is left of a guard after a handler is taken out of it: const { onClickCapture: _c, ...rest } = guard;
+          if (p?.kind === K.VariableDeclaration && field(p, 'name')?.kind === K.ObjectBindingPattern) {
+            const rest = list(field(p, 'name'), 'elements').find((x) => field(x, 'dotDotDotToken'));
+            if (rest) { uses.push(...refsTo(rest, fn)); continue; }
+          }
+          at(u, `${name}: the guard is used other than placed (guard={…} on a Reasoned or Guarded), so this rule cannot see what it holds`);
+        }
+        if (!placed) at(g.call, `${name}: the guard useGated gives is not placed: put it on the Reasoned or Guarded around the control (guard={${label}})`);
+      }
+    }
+    if (!usesGate && !kit) continue;
+    // every control: one of the kit's own gated components, inside a placed guard, or in a listed component
+    for (const el of elements(d.node)) {
+      const tag = tagOf(el);
+      if (tag === 'Reasoned' || tag === 'Guarded') continue;
+      if (!isControl(el)) continue;
+      if (!aria.has(tag) && gated.has(tag)) continue; // the kit's own gated control: its guard is inside it
+      const part = !aria.has(tag) && !NATIVE_CONTROLS.has(tag) && PARTS[tag] !== undefined;
+      if (!part && !usesGate && !aria.has(tag) && !NATIVE_CONTROLS.has(tag) && own.has(tag)) continue; // the kit's own component: checked where it is defined
+      if (!usesGate) {
+        if (part) {
+          at(el, `${name}: <${tag}> is drawn with no guard: it has none of its own (PARTS), so draw it inside a Reasoned or Guarded with guard={…} in a component that calls useGated`);
+          continue;
+        }
+        if (UNGUARDED[`${name}.${tag}`] !== undefined || PARTS[name] !== undefined) {
+          listedUsed.add(PARTS[name] !== undefined ? name : `${name}.${tag}`);
+          continue;
+        }
+        at(el, `${name}: <${tag}> is a control with no guard: give ${name} useGated and put the control inside its guard, or list ${name}.${tag} in UNGUARDED (tools/style.ts) with why it changes no light`);
+        continue;
+      }
+      if (guardedAround(el)) continue;
+      // built in a const of the component's (const strip = (…) => <…>) that is drawn inside a guarded element
+      const holder = ancestorsOf(el).find((a) => a.kind === K.VariableDeclaration && ancestorsOf(a).includes(d.node));
+      if (holder && refsTo(holder, d.node).some((u) => guardedAround(u))) continue;
+      at(el, `${name}: <${tag}> acts outside the guard: put it inside the Reasoned or Guarded that carries guard={…}`);
+    }
+  }
+  // the lists stay true: a listed component defined here draws a control of its own and takes no guard
+  for (const listed of [...Object.keys(UNGUARDED), ...Object.keys(PARTS)]) {
+    const component = listed.split('.')[0] ?? '';
+    const d = tops.find((x) => x.name === component);
+    if (!kit || !d) continue;
+    if (gated.has(component) || within(t, d.node).some((n) => isGateCall(t, n))) at(d.node, `${listed} is listed in UNGUARDED or PARTS but ${component} calls useGated: take it off the list`);
+    else if (!listedUsed.has(listed)) at(d.node, `${listed} is listed in UNGUARDED or PARTS but draws no such control: take it off the list`);
+  }
+  return problems;
+}
+
 /** pageProblems checks that the page's theme color and the manifest's colors are --bg. */
 export function pageProblems(html: string, manifest: string | null, tokens: Map<string, string>): string[] {
   const bg = tokens.get('--bg');
@@ -355,8 +1417,13 @@ export function pageProblems(html: string, manifest: string | null, tokens: Map<
   const theme = /<meta\s+name="theme-color"\s+content="([^"]+)"/.exec(html)?.[1];
   if (theme !== undefined && theme !== bg) problems.push(`index.html: theme-color ${theme} is not --bg (${bg})`);
   if (/\sstyle=|<style\b/i.test(html)) problems.push('index.html: no inline style; style the page from src/styles');
+  // Every URL relative, so the page and its manifest work wherever they are mounted (F1a).
+  for (const m of html.matchAll(/\s(?:href|src|content)="(\/[^"]*|https?:\/\/[^"]*)"/g)) problems.push(`index.html: ${m[1]} is from the host's root or of a host; write it relative`);
   if (manifest !== null) {
-    const m = JSON.parse(manifest) as { background_color?: string; theme_color?: string };
+    const m = JSON.parse(manifest) as { background_color?: string; theme_color?: string; start_url?: string; scope?: string; icons?: { src?: string }[] };
+    for (const u of [m.start_url, m.scope, ...(m.icons ?? []).map((i) => i.src)]) {
+      if (u !== undefined && /^(\/|[a-z]+:)/i.test(u)) problems.push(`public/manifest.webmanifest: ${u} is from the host's root or of a host; write it relative`);
+    }
     for (const k of ['background_color', 'theme_color'] as const) {
       if (m[k] !== bg) problems.push(`public/manifest.webmanifest: ${k} ${m[k]} is not --bg (${bg})`);
     }
@@ -378,7 +1445,20 @@ function main(ui: string): number {
     if (f.endsWith('.css')) continue;
     for (const m of text.matchAll(/(['"`])(--[\w-]+)\1/g)) if (m[2]) fromTS.add(m[2]);
   }
-  for (const [f, text] of texts) problems.push(...(f.endsWith('.css') ? cssProblems(f, text, tokens, fromTS) : tsProblems(f, text)));
+  // the kit's own gated controls, in every kit file: each holds its own guard wherever it is drawn
+  // every script read at once (ast.ts: one round trip to TypeScript's process)
+  const scripts = [...texts].filter(([f]) => !f.endsWith('.css'));
+  const trees = new Map(parseTrees(scripts).map((t) => [t.file, t]));
+  const kitFiles = scripts.filter(([f]) => f.startsWith('src/kit/') && f.endsWith('.tsx'));
+  const gated = new Set(kitFiles.flatMap(([f, t]) => [...gatedComponents(t, trees.get(f))]));
+  const own = new Set(kitFiles.flatMap(([f, t]) => [...kitComponents(t, trees.get(f))]));
+  for (const [f, text] of texts) {
+    if (!f.endsWith('.css')) { problems.push(...tsProblems(f, text, trees.get(f)), ...guardProblems(f, text, gated, own, trees.get(f))); continue; }
+    problems.push(...grammarProblems(f, text));
+    // a sheet css.ts cannot read is not read further: its readers would throw
+    if (!parseCss(text).problems.length) problems.push(...cssProblems(f, text, tokens, fromTS), ...motionProblems(f, text));
+  }
+  problems.push(...grammarProblems(TOKENS_FILE, readFileSync(join(ui, TOKENS_FILE), 'utf8')));
   let manifest: string | null = null;
   try {
     manifest = readFileSync(join(ui, 'public/manifest.webmanifest'), 'utf8');

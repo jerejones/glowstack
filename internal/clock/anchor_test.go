@@ -124,7 +124,8 @@ func tails(a Anchor, r, age float64, lap uint64) (up, down float64) {
 // zero with a tremble, reversing, sign flipping every change, fast): at
 // every change the travel, the tails and a shell's size are what they were
 // just before; between changes the tails change no faster than a turn; and
-// the anchor is no bigger at the end than after a minute.
+// the anchor is no bigger at the end than after a minute, its track's
+// array included.
 func TestAnchorHoldsUpOverTensOfThousandsOfChanges(t *testing.T) {
 	const base = 1.7e9
 	const every = 1.0 / 120
@@ -145,7 +146,7 @@ func TestAnchorHoldsUpOverTensOfThousandsOfChanges(t *testing.T) {
 	}
 	var a Anchor
 	r, age := 0.3, 3.0
-	size, tracked := 0, 0
+	size, tracked, held := 0, 0, 0
 	for i := range 360 * 120 {
 		age += every
 		now := finger(i, age)
@@ -173,6 +174,7 @@ func TestAnchorHoldsUpOverTensOfThousandsOfChanges(t *testing.T) {
 			size = jsonSize(a)
 		}
 		tracked = max(tracked, len(a.Track))
+		held = max(held, cap(a.Track))
 	}
 	if end := jsonSize(a); end > size+24 {
 		t.Errorf("the anchor grew: %d bytes saved after a minute, %d at the end", size, end)
@@ -182,7 +184,13 @@ func TestAnchorHoldsUpOverTensOfThousandsOfChanges(t *testing.T) {
 	if tracked > 2*900+4 {
 		t.Errorf("%d track points", tracked)
 	}
-	t.Logf("%d changes; %d bytes saved; at most %d track points", 360*120, jsonSize(a), tracked)
+	// Each change copies the track (it is shared by the layer's copies)
+	// and adds a point: the array holds at most what an append grows a
+	// copy of that many to.
+	if held > 2*(2*900+4) {
+		t.Errorf("a track array of %d points", held)
+	}
+	t.Logf("%d changes; %d bytes saved; at most %d track points, in at most %d", 360*120, jsonSize(a), tracked, held)
 }
 
 func jsonSize(a Anchor) int {

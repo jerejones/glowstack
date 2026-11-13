@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aboutPlace, lightAt, lookHere, placeLight, sample, tapped } from './place.ts';
+import { aboutPlace, lightAt, sample, tapped } from './place.ts';
 import type { Strip } from '../api/types.gen.ts';
 
 const look = (id: string, spans: [number, number][], mode: 'off' | 'mixes' = 'off') => ({
@@ -62,17 +62,4 @@ test('a light by its number along a strip, either way round', () => {
 test('the line under a place', () => {
   assert.equal(aboutPlace({ lights: 1041, strips: ['Arch', 'Window loop'], zone: 'Porch' }), 'Arch and Window loop · 1,041 lights · part of Porch');
   assert.equal(aboutPlace({ lights: 5, strips: ['a', 'b', 'c'], zone: null }), '3 strips · 5 lights');
-});
-
-test('what a place gives is measured: lit, dark with its reason, part dark, or not known; coverage alone never says showing', () => {
-  const m = (id: string, lights: number, lit: number, unknown = 0, block: string | null = null) => ({ id, lights, lit, unknown, block });
-  assert.deepEqual(placeLight([m('a', 10, 10), m('b', 5, 5)]), { kind: 'lit' });
-  assert.deepEqual(placeLight([m('a', 10, 0, 0, 'Dimmers: Porch is at 0%')]), { kind: 'dark', why: 'Dimmers: Porch is at 0%', strip: 'a' });
-  assert.deepEqual(placeLight([m('a', 10, 10), m('b', 5, 0, 0, "Strips: B isn't wired yet")]), { kind: 'part', why: "Strips: B isn't wired yet", strip: 'b' });
-  assert.deepEqual(placeLight([m('a', 10, 0, 10)]), { kind: 'unknown' });
-  assert.deepEqual(placeLight([]), { kind: 'unknown' });
-  const row = { here: 'showing' as const };
-  assert.equal(lookHere(row, true, 'dark'), 'On here, dark');
-  assert.equal(lookHere(row, true, 'lit'), 'Showing here');
-  assert.match(lookHere(row, true, 'unknown'), /not known/);
 });

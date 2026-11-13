@@ -14,6 +14,7 @@ import { execFile } from 'node:child_process';
 import http from 'node:http';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { listRoutes } from '../../tools/routes.ts';
 
 const ROOT = join(import.meta.dirname, '../../..');
 
@@ -42,6 +43,7 @@ test('routes.sh lists every screen on a site whose presets have no names, odd id
   try {
     const { stdout } = await routes(s.url);
     const paths = stdout.trim().split('\n');
+    assert.deepEqual(paths, await listRoutes(s.url), 'the lister\'s paths, one per line');
     assert.ok(paths.includes('/v2/place/porch%2Frail'));
     assert.ok(paths.includes('/v2/why/strip/porch-rail-%C3%A4'));
     assert.ok(paths.includes('/v2/look/not-on'));

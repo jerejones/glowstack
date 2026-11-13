@@ -42,18 +42,14 @@ import { Icon, type IconName } from './Icon.tsx';
 import { Guarded, useGated, type Gated } from './control.tsx';
 import styles from './Overlays.module.css';
 import { cx } from '../styles/cx.ts';
+import { menuOf, type MenuAction as MenuWords } from './menu.ts';
 
-export interface MenuAction {
-  id: string;
-  label: string;
-  says?: string | undefined;
+export interface MenuAction extends MenuWords {
   icon?: IconName | undefined;
-  /** Why it cannot be done now; the action is then left out of the arrows' path. */
-  disabled?: string | undefined;
 }
 
 export function Menu({ label, title, actions, onAction, trigger = 'more', ...gate }: Gated & { label: string; title?: string; actions: readonly MenuAction[]; onAction: (id: string) => void; trigger?: IconName }) {
-  const disabled = actions.filter((a) => a.disabled).map((a) => a.id);
+  const m = menuOf(actions);
   // An action goes through the menu's guard: it needs the permit of the press or key that chose it (control.tsx).
   const { report, guard } = useGated(gate);
   return (
@@ -63,13 +59,13 @@ export function Menu({ label, title, actions, onAction, trigger = 'more', ...gat
       <Popover className={cx(styles.popover)} placement="bottom end" offset={6}>
         <GateRegion>
           {title && <p className={cx(styles.menuTitle)}>{title}</p>}
-          <AriaMenu className={cx(styles.menu)} aria-label={label} disabledKeys={disabled} onAction={(k) => report(onAction)(String(k))}>
-            {actions.map((a) => (
+          <AriaMenu className={cx(styles.menu)} aria-label={label} {...m.menu} onAction={(k) => report(onAction)(String(k))}>
+            {m.items.map(({ action: a, line }) => (
               <MenuItem key={a.id} id={a.id} className={cx(styles.item)} textValue={a.label}>
                 {a.icon && <Icon name={a.icon} size={18} className={cx(styles.itemIcon)} />}
                 <span className={cx(styles.itemWords)}>
                   <span className={cx(styles.itemName)}>{a.label}</span>
-                  {(a.disabled ?? a.says) && <span className={cx(styles.itemSays)}>{a.disabled ?? a.says}</span>}
+                  {line && <span className={cx(styles.itemSays)}>{line}</span>}
                 </span>
               </MenuItem>
             ))}

@@ -13,8 +13,6 @@ export interface FrameNote {
   seq: number;
   /** The frame's time, Unix seconds (the server's clock). */
   time: number;
-  /** The probed light's color in this frame (probe()), or null. */
-  probe: [number, number, number] | null;
 }
 
 export interface HouseDiag {
@@ -31,8 +29,6 @@ export interface HouseDiag {
   /** What is drawn behind the lights: the scene model, a plan laid flat, or nothing yet. */
   scene(): 'model' | 'plan' | 'none' | null;
   colorAt(pixel: number): [number, number, number] | null;
-  /** probe notes one light's color in every frame from now on (null: none). */
-  probe(pixel: number | null): void;
   /** Where lights are on the canvas, in CSS pixels from its top left. */
   project(points: readonly [number, number, number][]): { x: number; y: number; visible: boolean }[];
   pick(x: number, y: number): { strip: number | null; pixel: number } | null;

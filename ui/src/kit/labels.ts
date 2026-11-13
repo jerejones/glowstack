@@ -72,9 +72,3 @@ export function labelFor(name: string): string {
   return LABELS[last] ?? humanize(last);
 }
 
-
-/** settingTitle names a setting's own screen: the setting's name in words, or Color for a band's color. */
-export function settingTitle(name: string, band: string | undefined): string {
-  if (band !== undefined) return 'Color';
-  return labelFor(name);
-}

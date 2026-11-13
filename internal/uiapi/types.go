@@ -47,6 +47,11 @@ var Wire = []any{
 	PlaceGroupSet{},
 	PlaceUngroup{},
 	ControllerMarkOff{},
+	TravelSave{},
+	TravelRename{},
+	TravelID{},
+	TravelDuplicate{},
+	TravelMove{},
 	TryOnLookSet{},
 	TryOnChange{},
 	TryOnItem{},
@@ -146,7 +151,10 @@ type Site struct {
 	// Cameras are the views of the house the config names; empty when it
 	// names none, and the house frames its lights itself.
 	Cameras []Camera `json:"cameras"`
-	Scene   Scene    `json:"scene"`
+	// Nodes are the layout's nodes, which a path's start and a pin snap
+	// to (TravelHandle).
+	Nodes []SiteNode `json:"nodes"`
+	Scene Scene      `json:"scene"`
 	// GeometryVersion names the geometry's content apart from its
 	// generation field: when it is the same after a reload, the lights
 	// did not move and a client may keep the geometry it has.
@@ -314,13 +322,128 @@ type Point struct {
 	Z float64 `json:"z"`
 }
 
-// Travel is a way a pattern moves across the house.
+// Travel is a way a pattern moves across the house: one of the config's
+// (mappings.yaml), one made in the app (mappings.saved.yaml, slice E4), or
+// a built-in. The site document lists them in the order given in the app,
+// then the config's; a travel deleted here is not listed.
 type Travel struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	// Kind is how it is made: flow, local, index, axis, radial, route,
-	// plan or angular (config.Kind…).
+	// plan or angular (config.Kind…), as its definition says (see
+	// Fallback for one that doesn't fit the house).
 	Kind string `json:"kind" ts:"'flow' | 'local' | 'index' | 'axis' | 'radial' | 'route' | 'plan' | 'angular'"`
+	// Source is where it comes from: "builtin" (local, index and plan),
+	// "config" (mappings.yaml) or "saved" (made in the app). Only a saved
+	// one can be deleted; a config one changed here can be restored.
+	Source string `json:"source" ts:"'builtin' | 'config' | 'saved'"`
+	// ChangedHere is set on a config travel whose definition was changed
+	// in the app ("Changed here", with "Restore original").
+	ChangedHere bool `json:"changed_here,omitempty"`
+	// Renamed is set when its name was given in the app.
+	Renamed bool `json:"renamed,omitempty"`
+	// Path is set on a travel that is a path a look can be put on and
+	// that can be saved: not local, index or plan ("each strip by itself"
+	// and the wiring's and the plan's own orders are not paths).
+	Path bool `json:"path"`
+	// Version names its definition as it is now: travel.save, .restore
+	// and .delete carry the one the screen showed (decision 19).
+	Version string `json:"version"`
+	// Def is its definition, as a mappings.yaml entry's fields without the
+	// id: what travel.save takes, with the handles' values put in.
+	Def map[string]any `json:"def"`
+	// Handle is what the studio draws and drags for it on the house, from
+	// its definition (Def), so a travel that fell back can be redrawn.
+	Handle TravelHandle `json:"handle"`
+	// Fallback is set on a travel kept by the app whose definition no
+	// longer fits the house (a node it names was removed by hand): what it
+	// is used as meanwhile, and why. Kind, Path, Def and Handle are still
+	// its definition's, which travel.save repairs under the same id.
+	Fallback *TravelFallback `json:"fallback,omitempty"`
+}
+
+// TravelFallback is what a travel that doesn't fit the house is used as.
+type TravelFallback struct {
+	// Kind is the kind in use: the config's own travel of that id
+	// ("Changed here" that no longer fits), else "local", each strip by
+	// itself.
+	Kind string `json:"kind" ts:"'flow' | 'local' | 'index' | 'axis' | 'radial' | 'route' | 'plan' | 'angular'"`
+	// Problem says why, in words: "unknown node \"gate-x\"".
+	Problem string `json:"problem"`
+}
+
+// TravelHandle is what the studio's handle for a travel needs (slice D6
+// draws it): by kind, the points to draw and drag, the travel's two
+// directions in words, and the lights at its two ends. Positions are in
+// meters, Z up; a point whose position is not known is null.
+type TravelHandle struct {
+	// Kind is the handle: "path" (a flow: the path along the strips and
+	// its start pin), "arrow" (axis: an arrow across the property with a
+	// turn handle), "pin" (radial: a pin and rings out from it), "around"
+	// (angular: a center pin and a curved arrow), "route" (strips clicked
+	// in order) or "none" (local, index and plan).
+	Kind string `json:"kind" ts:"'path' | 'arrow' | 'pin' | 'around' | 'route' | 'none'"`
+	// Start is a path's start (a flow's origin node), a pin's point
+	// (radial) or the middle a travel goes around (angular).
+	Start *TravelPoint `json:"start,omitempty"`
+	// Points are a route's points, in order.
+	Points []TravelPoint `json:"points,omitempty"`
+	// Closed is set on a route whose last point joins its first.
+	Closed bool `json:"closed,omitempty"`
+	// Lap is the meters of pattern one lap carries: a route's lap (its
+	// length when it gives none) or an angular travel's lap; 0 for none.
+	Lap float64 `json:"lap,omitempty"`
+	// Direction is an arrow's direction, a unit vector.
+	Direction *Point `json:"direction,omitempty"`
+	// Heading is an arrow's direction across the ground, in degrees
+	// counter-clockwise from +x seen from above (as mappings.yaml's
+	// angle); null when it points straight up or down.
+	Heading *float64 `json:"heading,omitempty"`
+	// Upright is set on an arrow that points more up or down than across:
+	// it has little or no length on the ground (D6 settles its start
+	// mark).
+	Upright bool `json:"upright,omitempty"`
+	// Horizontal is set on a pin whose distances ignore height.
+	Horizontal bool `json:"horizontal,omitempty"`
+	// Angle is where an angular travel's lap starts, in degrees
+	// counter-clockwise from +x seen from above.
+	Angle float64 `json:"angle,omitempty"`
+	// Forward and Backward say the travel's two directions: a pattern
+	// moving forward (a positive speed) goes the first way. "Away from the
+	// start", "Toward the start"; "Down", "Up".
+	Forward  string `json:"forward"`
+	Backward string `json:"backward"`
+	// Near and Far are the lights the travel reaches first and last (the
+	// smallest and the largest distance along it; a tie goes to the first
+	// light in the house's order); absent for local, index and plan and
+	// when it reaches no light.
+	Near *TravelLight `json:"near,omitempty"`
+	Far  *TravelLight `json:"far,omitempty"`
+}
+
+// TravelPoint is a point a handle draws: a node of the layout, or a
+// point given in meters.
+type TravelPoint struct {
+	// Node is the layout node it is at, or "" for a point given in meters.
+	Node string `json:"node,omitempty"`
+	// At is where it is; null when its position is not known.
+	At *Point `json:"at"`
+}
+
+// TravelLight is a light at one end of a travel: its global id, where it
+// is (null when not known) and its distance along the travel in meters.
+type TravelLight struct {
+	Light    int32   `json:"light"`
+	At       *Point  `json:"at"`
+	Distance float64 `json:"distance"`
+}
+
+// SiteNode is a point of the layout a path can start at or a pin can be put
+// on: where strips meet, end or are joined.
+type SiteNode struct {
+	ID string `json:"id"`
+	// At is where it is; null when its position is not known.
+	At *Point `json:"at"`
 }
 
 // Pattern is a raw pattern and the settings it takes.
@@ -747,6 +870,11 @@ type Source struct {
 // House is the house topic: the looks on the house, top first.
 type House struct {
 	Looks []HouseLook `json:"looks"`
+	// Version is the house's version now (app.HouseVersion): it changes
+	// with every change to the looks or the dimmers, and only then. A
+	// screen showing a claim (GET /why) asks again when it or the power
+	// topic's Measured changes (decision 20).
+	Version string `json:"version"`
 }
 
 // Power is the power topic: what the power limit lets through, from one
@@ -765,6 +893,14 @@ type Power struct {
 	// document's controller order (stand-ins left out); null when not
 	// known.
 	Controllers []ControllerPower `json:"controllers"`
+	// Measured names the measurement the claims about light rest on: the
+	// newest sample's house version and the evidence of the samples drawn
+	// at it (claim.Window.Evidence, a digest of their distinct contents).
+	// It changes whenever the measured evidence changes, at most once a
+	// sample, and not while the house shows the same thing, so the topic
+	// is not sent again for nothing (WP4 review 3, R1). Left out before any
+	// sample.
+	Measured string `json:"measured,omitempty"`
 }
 
 // LookPower is one look's figures.
@@ -843,6 +979,12 @@ type HouseLook struct {
 	Place   Where  `json:"place"`
 	// Travel is the travel its pattern moves along.
 	Travel string `json:"travel"`
+	// Travels are every saved travel it moves along: its own (or its
+	// place's), and, for a show, each its cues name. A travel saved,
+	// restored or deleted changes it at once ("Used by", "on the house
+	// now"). Absent when none (optional on the wire, so older fixtures
+	// type-check).
+	Travels []string `json:"travels,omitempty"`
 	// Brightness is the brightness it asks for, 0 to 1.
 	Brightness float64 `json:"brightness"`
 	// Its delivered brightness, through the power limit, is in the power
@@ -1025,6 +1167,42 @@ type ZoneDimmer struct {
 // Library is the looks topic: the saved looks and shows.
 type Library struct {
 	Looks []LibraryLook `json:"looks"`
+	// Shows are the shows in effect (slice E9b): the config's, each in its
+	// version changed here where it was, then the ones made here. A show
+	// is a pattern, so a look of its own or a raw pattern plays it. Left
+	// out when there are none.
+	Shows []LibraryShow `json:"shows,omitempty"`
+}
+
+// LibraryShow is one show in the library.
+type LibraryShow struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Source is "config" for a show from presets.yaml (no Delete; once
+	// changed here, Shadows and show.restore) or "saved" for one made here.
+	Source string `json:"source" ts:"'config' | 'saved'"`
+	// Shadows is "Changed here": the app's version of a config show.
+	// OriginalChanged says the original in presets.yaml changed since.
+	Shadows         bool `json:"shadows,omitempty"`
+	OriginalChanged bool `json:"original_changed,omitempty"`
+	// Version names what the show draws, with every show it contains:
+	// show.put_on names the version the screen showed (decision 19).
+	Version string `json:"version"`
+	// Length is in seconds (0 for a show that never ends); Loop and Hold
+	// are what it does at its end.
+	Length float64 `json:"length"`
+	Loop   bool    `json:"loop"`
+	Hold   bool    `json:"hold"`
+	Acts   int     `json:"acts"`
+	Cues   int     `json:"cues"`
+	// Contains are the shows it plays as cues, at any depth; In, the shows
+	// it is a cue of. A show can't go inside one that it contains, or
+	// inside itself.
+	Contains []string `json:"contains"`
+	In       []string `json:"in"`
+	// Problem, when set, says why the show can't be played (it doesn't
+	// build as it is): it can't be put on.
+	Problem string `json:"problem,omitempty"`
 }
 
 // LibraryLook is one look in the library.
@@ -1042,6 +1220,9 @@ type LibraryLook struct {
 	Shadows bool `json:"shadows,omitempty"`
 	// Travel is the travel it names, "" for the place's own.
 	Travel string `json:"travel"`
+	// Travels are every travel it names: its own, and, for a show, each
+	// its cues name ("Used by" on Travel paths). Absent when none.
+	Travels []string `json:"travels,omitempty"`
 	// Thumb is the thumbnail's URL relative to the API, with its version:
 	// it changes when the look does.
 	Thumb string `json:"thumb"`
@@ -1326,6 +1507,55 @@ type PlaceUngroup struct {
 	Group string `json:"place"`
 }
 
+// TravelSave is travel.save (slice E4): with no travel, a new travel
+// named Name, made from Def; with one, that travel's definition becomes
+// Def (a config travel is then "Changed here"). Def takes a mappings.yaml
+// entry's fields (Travel.Def). A change names the Version the screen
+// showed, and is refused "changed" when the travel is no longer that.
+// When looks use the travel it asks first (needs_confirm), naming them;
+// confirmed, each look that is on follows the new path at once. Item, when
+// set, is a look of this screen's try-on that carries this travel unsaved
+// (an inline mapping): it is made to travel along the saved one, in the
+// same change.
+type TravelSave struct {
+	Travel  string         `json:"travel,omitempty"`
+	Name    string         `json:"name,omitempty"`
+	Def     map[string]any `json:"def"`
+	Version string         `json:"version,omitempty"`
+	Item    string         `json:"item,omitempty"`
+}
+
+// TravelRename is travel.rename: the travel takes Name, 1 to 40
+// characters and no other travel's; with no name, its config name again.
+// No look changes.
+type TravelRename struct {
+	Travel string `json:"travel"`
+	Name   string `json:"name"`
+}
+
+// TravelID is travel.delete (a travel made here; the looks on it then
+// travel each strip by itself) and travel.restore (a config travel
+// changed here goes back to the config's). Version is the one the screen
+// showed. When looks use it, it asks first (needs_confirm), naming them.
+type TravelID struct {
+	Travel  string `json:"travel"`
+	Version string `json:"version,omitempty"`
+}
+
+// TravelDuplicate is travel.duplicate: a new travel made here with the
+// travel's definition, named Name or "<name> 2". No look uses it.
+type TravelDuplicate struct {
+	Travel string `json:"travel"`
+	Name   string `json:"name,omitempty"`
+}
+
+// TravelMove is travel.move: the travel goes before Before, or last when
+// Before is empty, in the order the lists show. No look changes.
+type TravelMove struct {
+	Travel string `json:"travel"`
+	Before string `json:"before"`
+}
+
 // ControllerMarkOff is controller.mark_off: a note that the controller is
 // switched off on purpose (Off), or no longer. It switches nothing. It is
 // offered only where it changes the answer (ControllerHealth.CanMark).
@@ -1475,6 +1705,9 @@ type LooksFavorite struct {
 type Mine struct {
 	// TryOn is this screen's try-on; null when it has none.
 	TryOn *TryOn `json:"tryon"`
+	// Show is this screen's draft show, with its rehearsal; null when it
+	// has none (slice E9a).
+	Show *ShowDraft `json:"show"`
 	// Undo is what this screen's Undo would take back now, as its button
 	// says it; null when there is nothing.
 	Undo *string `json:"undo"`
@@ -1598,17 +1831,36 @@ type AckMessage struct {
 	Frame uint32 `json:"frame"`
 }
 
-// Why is GET /why?look=ID or ?strip=ID: the light path (slice E3c). The
-// same six steps every time, in this order: the look, the dimmers, power,
-// controllers, strips and the house. Each is checked over every light of
-// the look (or the strip), whether or not a step above it stopped them.
+// Why is GET /why?look=ID, ?strip=ID, ?place=ID or ?light=PIXEL: the
+// light path (slice E3c). The same six steps every time, in this order:
+// the look, the dimmers, power, controllers, strips and the house. Each is
+// checked over every light of the look (or the strip, the place, the one
+// light), whether or not a step above it stopped them.
+//
+// Every claim in it about light is the record's at Version, the house
+// version it read (decision 20): measured, or not known with its reason.
+// It is an answer for that version only. A screen asks again whenever the
+// house topic's version or measured changes, and says nothing of light
+// from an answer for another version.
 type Why struct {
 	// Gen is the site generation the strips are named in.
 	Gen uint64 `json:"gen"`
-	// Kind is what was asked about, "look" or "strip"; ID and Name name it.
-	Kind string `json:"kind" ts:"'look' | 'strip'"`
+	// Version is the house version the answer is for (House.Version).
+	Version string `json:"version"`
+	// Kind is what was asked about; ID and Name name it. A place is its
+	// lights exactly (part of a strip included), a light one light.
+	Kind string `json:"kind" ts:"'look' | 'strip' | 'place' | 'light'"`
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	// Shows is what its lights did, as measured: "all" lit, "part",
+	// "none", or "unknown" while nothing of it is known lit and some is
+	// not known. Says is the path's opening line, from the same claim.
+	Shows string `json:"shows" ts:"'all' | 'part' | 'none' | 'unknown'"`
+	Says  string `json:"says"`
+	// Looks are, for a strip, a place or a light, the looks on the house
+	// that have lights there, top first, each with its own claim over
+	// exactly those lights. Empty for a look.
+	Looks []WhyLook `json:"looks"`
 	// Lights are its lights; Lit is how many of them show, through every
 	// step, as measured from the composition (E3c.3). Unknown is how many
 	// are neither known to show nor known to be dark: on a controller that
@@ -1628,6 +1880,21 @@ type Why struct {
 	// UnknownStrips are the strips on which none of its lights is known
 	// to show and what some show is not known, in the same order.
 	UnknownStrips []string `json:"unknown_strips"`
+}
+
+// WhyLook is one look's claim over the lights asked about (Why.Looks).
+type WhyLook struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Lights is how many of its lights are there; Lit how many of those
+	// the record has lit, Unknown how many are not known.
+	Lights  int `json:"lights"`
+	Lit     int `json:"lit"`
+	Unknown int `json:"unknown"`
+	// Shows is Why.Shows for its lights there; Text says it ("Shows
+	// here.", "Dark here.", "Checking… …").
+	Shows string `json:"shows" ts:"'all' | 'part' | 'none' | 'unknown'"`
+	Text  string `json:"text"`
 }
 
 // WhyStep is one step of the light path.
@@ -1796,4 +2063,254 @@ type CalPhoto struct {
 	Zone   string   `json:"zone,omitempty"`
 	Bright *float64 `json:"bright,omitempty"`
 	Off    bool     `json:"off,omitempty"`
+}
+
+// ShowDraft is a screen's draft show (slice E9a): a show being made or
+// changed, rehearsed in this screen's own frames and nowhere else, until
+// show.save keeps it in the library. Times are seconds of the show.
+type ShowDraft struct {
+	// Draft names this draft for as long as it is open: every command
+	// that changes, rehearses or closes it names it (draft), and is
+	// refused as "changed" when this screen's draft is another one
+	// (decision 19). It does not change as the draft is edited.
+	Draft string `json:"draft"`
+	// Version changes with every change to the draft; show.save and
+	// show.undo name the version the screen showed (decision 19).
+	Version string `json:"version"`
+	// Show is the id of the saved show it was opened from, "" for a new
+	// one; Source is that show's ("config", "saved" or "new").
+	Show   string `json:"show"`
+	Source string `json:"source" ts:"'config' | 'saved' | 'new'"`
+	Name   string `json:"name"`
+	// Changed says it differs from the show it was opened from (a new
+	// show always has). Gone says that show is no longer in the library;
+	// Moved, that it was saved by someone else since it was opened here.
+	Changed bool `json:"changed"`
+	Gone    bool `json:"gone,omitempty"`
+	Moved   bool `json:"moved,omitempty"`
+	// Length is the show's length as it plays (the end of its last timed
+	// cue when LengthSet is 0; 0 for a show that never ends).
+	Length    float64 `json:"length"`
+	LengthSet float64 `json:"length_set"`
+	Loop      bool    `json:"loop"`
+	Hold      bool    `json:"hold"`
+	// Speed is the show's own speed (1 is as written).
+	Speed float64           `json:"speed"`
+	Acts  []ShowDraftAct    `json:"acts"`
+	Cues  []ShowDraftCue    `json:"cues"`
+	Undo  *string           `json:"undo"` // what show.undo would take back; null for nothing
+	Clock RehearsalClock    `json:"clock"`
+	Saved *ShowSavedInfo    `json:"saved"`
+	Draws *ShowDraftProblem `json:"problem"`
+}
+
+// ShowSavedInfo is the show the draft was opened from, as the library
+// has it now: what show.put_on would put on.
+type ShowSavedInfo struct {
+	Version string `json:"version"`
+	Name    string `json:"name"`
+}
+
+// ShowDraftProblem is why the draft can't be drawn as it is.
+type ShowDraftProblem struct {
+	Text string `json:"text"`
+}
+
+// ShowDraftAct is one act: a named span of the show's time. End is when it
+// ends as drawn (the next act's start, or the show's end, when For is 0).
+type ShowDraftAct struct {
+	Key  string  `json:"key"`
+	Name string  `json:"name"`
+	At   float64 `json:"at"`
+	For  float64 `json:"for"`
+	End  float64 `json:"end"`
+}
+
+// ShowDraftCue is one cue, bottom first. Key is the cue's for good: a cue
+// moved, renamed or changed keeps it. Place is the area it plays on ("" for
+// the show's whole place); End is when it ends as it plays (For 0 runs to
+// the show's end). Light is its own light, for the timeline: colors from
+// its pattern's picture, left to right.
+type ShowDraftCue struct {
+	Key       string         `json:"key"`
+	Name      string         `json:"name"`
+	Pattern   string         `json:"pattern"`
+	IsShow    bool           `json:"is_show"`
+	At        float64        `json:"at"`
+	For       float64        `json:"for"`
+	End       float64        `json:"end"`
+	FadeIn    float64        `json:"fade_in"`
+	FadeOut   float64        `json:"fade_out"`
+	Place     string         `json:"place"`
+	PlaceName string         `json:"place_name"`
+	Travel    string         `json:"travel"`
+	Blend     string         `json:"blend"`
+	Opacity   float64        `json:"opacity"`
+	Reverse   bool           `json:"reverse"`
+	Settings  map[string]any `json:"settings"`
+	Light     []string       `json:"light"`
+}
+
+// RehearsalClock is the draft's rehearsal clock, private to the screen.
+// At is the show's time when the server read it, at Since; while Playing,
+// the show's time goes on at Rate seconds a second (Speed, the clock's
+// own, times the show's speed), wraps at Length when Loop (the clock's) or
+// the show loops, and stops at Length when the show holds. Rehearsing
+// never changes anything on the house.
+type RehearsalClock struct {
+	Playing bool      `json:"playing"`
+	At      float64   `json:"at"`
+	Since   time.Time `json:"since"`
+	Rate    float64   `json:"rate"`
+	Speed   float64   `json:"speed"`
+	Loop    bool      `json:"loop"`
+	// TooMany is set when Glowstack is already drawing as many screens'
+	// own frames as it can: this screen gets the house's until one stops.
+	TooMany string `json:"too_many,omitempty"`
+}
+
+// ShowOpen is show.open: this screen's draft becomes a copy of the saved
+// show Show, to change and rehearse, or a new show with no cues when Show
+// is "" (named Name). A draft already open is replaced. Nothing reaches
+// the house.
+type ShowOpen struct {
+	// Replace is the draft the screen showed open (ShowDraft.Draft), if
+	// any: a draft with changes not kept is replaced only when named.
+	Replace string `json:"replace,omitempty"`
+	Show    string `json:"show,omitempty"`
+	Name    string `json:"name,omitempty"`
+}
+
+// ShowClose is show.close: the draft the screen showed is put away,
+// changes not kept and all.
+type ShowClose struct {
+	Draft string `json:"draft"`
+}
+
+// ShowSet is show.set: the draft's own settings. Only the fields given
+// change, each obeying Seq. Length 0 is the end of the last timed cue.
+type ShowSet struct {
+	Draft  string   `json:"draft"` // the draft the screen showed (ShowDraft.Draft)
+	Name   *string  `json:"name,omitempty"`
+	Length *float64 `json:"length,omitempty"`
+	Loop   *bool    `json:"loop,omitempty"`
+	Hold   *bool    `json:"hold,omitempty"`
+	Speed  *float64 `json:"speed,omitempty"`
+}
+
+// ShowCueAdd is show.cue.add: a new cue, from a saved look (its pattern and
+// settings) or a pattern, under the cue Before (on top when ""). Place is
+// an area ("" for the show's whole place); Settings are merged over the
+// look's. The reply's Item is the new cue's key.
+type ShowCueAdd struct {
+	Draft    string         `json:"draft"` // the draft the screen showed (ShowDraft.Draft)
+	Look     string         `json:"look,omitempty"`
+	Pattern  string         `json:"pattern,omitempty"`
+	Name     string         `json:"name,omitempty"`
+	At       float64        `json:"at"`
+	For      float64        `json:"for,omitempty"`
+	FadeIn   float64        `json:"fade_in,omitempty"`
+	FadeOut  float64        `json:"fade_out,omitempty"`
+	Place    string         `json:"place,omitempty"`
+	Settings map[string]any `json:"settings,omitempty"`
+	Before   string         `json:"before,omitempty"`
+}
+
+// ShowCueChange is show.cue.change: change one cue. Only the fields given
+// change, each obeying Seq on its own; a setting set to null goes back to
+// the pattern's own.
+type ShowCueChange struct {
+	Draft    string         `json:"draft"` // the draft the screen showed (ShowDraft.Draft)
+	Cue      string         `json:"cue"`
+	Name     *string        `json:"name,omitempty"`
+	At       *float64       `json:"at,omitempty"`
+	For      *float64       `json:"for,omitempty"`
+	FadeIn   *float64       `json:"fade_in,omitempty"`
+	FadeOut  *float64       `json:"fade_out,omitempty"`
+	Place    *string        `json:"place,omitempty"`
+	Travel   *string        `json:"travel,omitempty"`
+	Blend    *string        `json:"blend,omitempty"`
+	Opacity  *float64       `json:"opacity,omitempty"`
+	Reverse  *bool          `json:"reverse,omitempty"`
+	Settings map[string]any `json:"settings,omitempty"`
+}
+
+// ShowCueMove is show.cue.move: the cue goes under Before (on top when "").
+type ShowCueMove struct {
+	Draft  string `json:"draft"` // the draft the screen showed (ShowDraft.Draft)
+	Cue    string `json:"cue"`
+	Before string `json:"before,omitempty"`
+}
+
+// ShowPart is show.cue.remove (Cue) and show.act.remove (Act).
+type ShowPart struct {
+	Draft string `json:"draft"` // the draft the screen showed (ShowDraft.Draft)
+	Cue   string `json:"cue,omitempty"`
+	Act   string `json:"act,omitempty"`
+}
+
+// ShowActAdd is show.act.add: a new act. For 0 runs to the next act.
+type ShowActAdd struct {
+	Draft string  `json:"draft"` // the draft the screen showed (ShowDraft.Draft)
+	Name  string  `json:"name"`
+	At    float64 `json:"at"`
+	For   float64 `json:"for,omitempty"`
+}
+
+// ShowActChange is show.act.change. Only the fields given change.
+type ShowActChange struct {
+	Draft string   `json:"draft"` // the draft the screen showed (ShowDraft.Draft)
+	Act   string   `json:"act"`
+	Name  *string  `json:"name,omitempty"`
+	At    *float64 `json:"at,omitempty"`
+	For   *float64 `json:"for,omitempty"`
+}
+
+// ShowExpect is show.undo: take back the draft's newest change. Expect is
+// the draft's version the screen showed (ShowDraft.Version), which must
+// be given; another is refused as "changed" (decision 19).
+type ShowExpect struct {
+	Expect string `json:"expect"`
+}
+
+// ShowSave is show.save: keep the draft in the library. Expect is the
+// draft's version the screen showed (decision 19). With Name it is kept as
+// a new show of that name; without, over the show it was opened from (a
+// config show is then "Changed here"); a new draft needs a Name. It never
+// changes the lights: a show that is on keeps playing as it was given.
+type ShowSave struct {
+	Expect string `json:"expect"`
+	Name   string `json:"name,omitempty"`
+}
+
+// ShowID is show.restore (a config show changed here gets its original
+// back) and show.delete (a show made here leaves the library). Neither
+// changes what is on.
+type ShowID struct {
+	Show string `json:"show"`
+}
+
+// ShowPutOn is show.put_on: put the saved show Show on the house, on top,
+// on Place (Everything when none is given). Expect is the show's version
+// the screen showed (LibraryShow.Version, or the draft's Saved.Version);
+// another is refused as "changed" (decision 19).
+type ShowPutOn struct {
+	Show   string    `json:"show"`
+	Expect string    `json:"expect"`
+	Place  *PlaceSet `json:"place,omitempty"`
+}
+
+// Rehearse is rehearse: this screen's rehearsal clock. Only the fields
+// given change. Play plays or pauses; At seeks to that second of the show;
+// Step moves by acts (+1 to the next act's start, -1 to this act's start
+// or, near it, the one before; by cue starts when there are no acts);
+// Loop loops the rehearsal; Speed is the clock's own speed. It changes
+// nothing but this screen's own frames.
+type Rehearse struct {
+	Draft string   `json:"draft"` // the draft the screen showed (ShowDraft.Draft)
+	Play  *bool    `json:"play,omitempty"`
+	At    *float64 `json:"at,omitempty"`
+	Step  int      `json:"step,omitempty"`
+	Loop  *bool    `json:"loop,omitempty"`
+	Speed *float64 `json:"speed,omitempty"`
 }

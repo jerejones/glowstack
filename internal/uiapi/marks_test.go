@@ -5,9 +5,9 @@
 package uiapi
 
 import (
+	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 )
 
 // registered is how many marks the watches look at.
@@ -35,6 +35,7 @@ func (u *ui) held() int {
 // S10. A command refused at its commit leaves no mark registered, and one
 // done leaves exactly its items' marks.
 func TestAnAbortedCommandLeavesNoMarks(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	u := r.uiOf()
 	a := r.screen("A")
@@ -43,14 +44,14 @@ func TestAnAbortedCommandLeavesNoMarks(t *testing.T) {
 		t.Fatalf("one item: %d marks registered, %d held", u.registered(), u.held())
 	}
 	skew := func(string) { u.clock.skew.Add(commandMaxAge.Milliseconds() + 100) }
-	committing.Store(&skew)
+	r.uiOf().hooks.committing.Store(&skew)
 	for range 5 {
 		a.do("quick_light", "", map[string]any{"place": "porch", "color": "white"}).refused(t, "stale")
 		req := a.req("")
 		req.Group = "G"
 		r.send("quick_light", req, map[string]any{"place": "yard", "color": "white"}).refused(t, "stale")
 	}
-	committing.Store(nil)
+	r.uiOf().hooks.committing.Store(nil)
 	if u.registered() != 1 || u.held() != 1 {
 		t.Errorf("after refused commands: %d marks registered, %d held", u.registered(), u.held())
 	}
@@ -59,6 +60,7 @@ func TestAnAbortedCommandLeavesNoMarks(t *testing.T) {
 // S10. An evicted session's marks go with it, and so do the marks of a
 // step past the last 20.
 func TestMarksGoWithTheirItems(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	u := r.uiOf()
 	a, b := r.screen("A"), r.screen("B")
@@ -70,21 +72,9 @@ func TestMarksGoWithTheirItems(t *testing.T) {
 	if got := u.registered(); got != maxSteps+1 || u.held() != maxSteps+1 {
 		t.Fatalf("20 steps of A's and one of B's: %d marks registered, %d held", got, u.held())
 	}
+	gone := detachedFrom(u, b.session.Session)
 	b.c.ws.CloseNow()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		u.sessions.mu.Lock()
-		s := u.sessions.byID[b.session.Session]
-		closed := s == nil || s.conn == nil
-		u.sessions.mu.Unlock()
-		if closed {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("B's socket did not close")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	<-gone // the server has let go of the socket
 	for range maxSessions {
 		r.session(SessionRequest{Device: "phone"})
 	}
@@ -96,26 +86,27 @@ func TestMarksGoWithTheirItems(t *testing.T) {
 	}
 }
 
+// detachedFrom is told when the server has let go of session id's socket.
+func detachedFrom(u *ui, id string) <-chan struct{} {
+	got := make(chan struct{})
+	var once sync.Once
+	fn := func(s string) {
+		if s == id {
+			once.Do(func() { close(got) })
+		}
+	}
+	u.hooks.detached.Store(&fn)
+	return got
+}
+
 // evict closes the screen's socket and makes enough sessions that its
 // own is evicted.
 func evict(t *testing.T, r *rig, sc *screen) {
 	t.Helper()
 	u := r.uiOf()
+	gone := detachedFrom(u, sc.session.Session)
 	sc.c.ws.CloseNow()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		u.sessions.mu.Lock()
-		s := u.sessions.byID[sc.session.Session]
-		closed := s == nil || s.conn == nil
-		u.sessions.mu.Unlock()
-		if closed {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the socket did not close")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	<-gone // the server has let go of the socket
 	for range maxSessions {
 		r.session(SessionRequest{Device: "phone"})
 	}
@@ -130,15 +121,17 @@ func evict(t *testing.T, r *rig, sc *screen) {
 // or after that, before its commit (the mirror). Either way the command
 // is refused as no_session (decision 11) and changes nothing.
 func TestAnEvictionDuringACommandLeavesNoMarks(t *testing.T) {
+	t.Parallel()
 	for _, at := range []struct {
 		name string
-		hook *atomic.Pointer[func(string)]
-	}{{"after admission", &admitted}, {"before the commit", &committing}} {
+		hook func(*hooks) *atomic.Pointer[func(string)]
+	}{{"after admission", func(h *hooks) *atomic.Pointer[func(string)] { return &h.admitted }},
+		{"before the commit", func(h *hooks) *atomic.Pointer[func(string)] { return &h.committing }}} {
 		r := newRig(t, rigOptions{})
 		u := r.uiOf()
 		a := r.screen("A")
 		a.do("quick_light", "", map[string]any{"place": "porch", "color": "white"}).must(t)
-		reached, release := holdAt(t, at.hook)
+		reached, release := holdAt(t, at.hook(&u.hooks))
 		done := make(chan answer)
 		req := a.req("")
 		go func() { done <- r.send("quick_light", req, map[string]any{"place": "yard", "color": "white"}) }()

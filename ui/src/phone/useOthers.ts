@@ -12,7 +12,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { store } from '../api/store.ts';
 import { useTouching } from '../app/touching.ts';
-import { live, marks, TAG_MS, type Mark } from './others.ts';
+import { held, live, marks, tagOf, TAG_MS, type Mark } from './others.ts';
 
 let kept: Mark[] = [];
 const watchers = new Set<() => void>();
@@ -53,7 +53,7 @@ export function useMark(kind: Mark['kind'], id: string): Marked {
   const [shown, setShown] = useState<Mark | null>(null);
   // A new tag waits while a control is dragged; the old one stays meanwhile.
   useEffect(() => {
-    if (!touching) setShown(mark);
+    setShown((was) => held(was, mark, touching));
   }, [mark, touching]);
   // Wake for the end of the pulse and of the minute.
   useEffect(() => {
@@ -64,7 +64,7 @@ export function useMark(kind: Mark['kind'], id: string): Marked {
   }, [mark]);
   const t = Date.now();
   return {
-    tag: shown && t - shown.at < TAG_MS ? shown.label : null,
+    tag: tagOf(shown, t),
     pulse: mark !== null && t - mark.at < PULSE_MS,
   };
 }

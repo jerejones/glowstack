@@ -6,6 +6,7 @@ package layout
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 
@@ -55,7 +56,15 @@ type Mappings struct {
 	Warnings config.Errors
 	byID     map[string]*Mapping
 	order    []string
+	// fallback is, for a travel kept by the app that doesn't solve and is
+	// used as something else (savedFallback), why, by id.
+	fallback map[string]string
 }
+
+// Fallback is why the travel id is used as something other than its
+// definition (a travel kept by the app that no longer fits the layout),
+// or "" when it is used as defined.
+func (m *Mappings) Fallback(id string) string { return m.fallback[id] }
 
 // Get returns the mapping with the given id.
 func (m *Mappings) Get(id string) (*Mapping, bool) {
@@ -89,6 +98,11 @@ func SolveMappings(l *Layout, cfg *config.Config) (*Mappings, error) {
 		m, warn, err := SolveFlow(l, &cfg.Flows[i])
 		ms.Warnings = append(ms.Warnings, warn...)
 		if err != nil {
+			if fb, ok := savedFallback(l, cfg, cfg.Flows[i].ID, err, &ms.Warnings); ok {
+				ms.fellBack(cfg.Flows[i].ID, err)
+				add(fb)
+				continue
+			}
 			errs = append(errs, asErrors(err, cfg.Flows[i].Pos)...)
 			continue
 		}
@@ -97,6 +111,11 @@ func SolveMappings(l *Layout, cfg *config.Config) (*Mappings, error) {
 	for i := range cfg.Mappings {
 		m, err := SolveSpatial(l, &cfg.Mappings[i])
 		if err != nil {
+			if fb, ok := savedFallback(l, cfg, cfg.Mappings[i].ID, err, &ms.Warnings); ok {
+				ms.fellBack(cfg.Mappings[i].ID, err)
+				add(fb)
+				continue
+			}
 			errs = append(errs, asErrors(err, cfg.Mappings[i].Pos)...)
 			continue
 		}
@@ -106,6 +125,69 @@ func SolveMappings(l *Layout, cfg *config.Config) (*Mappings, error) {
 		return nil, errs
 	}
 	return ms, nil
+}
+
+// savedFallback is what a travel kept by the app (mappings.saved.yaml)
+// that no longer solves on this layout (a hand edit removed a node it
+// names) is used as instead, with a warning: the config's own travel of
+// that id, else each strip by itself. The app's file never stops the
+// config from loading. ok is false for a travel of the config files.
+func savedFallback(l *Layout, cfg *config.Config, id string, err error, warn *config.Errors) (*Mapping, bool) {
+	if !cfg.TravelSaved(id) {
+		return nil, false
+	}
+	pos := config.Pos{File: config.TravelsFileName}
+	if f, m, _, ok := cfg.TravelOriginal(id); ok {
+		var fb *Mapping
+		var ferr error
+		if f != nil {
+			g := *f
+			fb, _, ferr = SolveFlow(l, &g)
+		} else {
+			g := *m
+			fb, ferr = SolveSpatial(l, &g)
+		}
+		if ferr == nil {
+			*warn = append(*warn, config.Errorf(pos, "travel %s as saved here doesn't fit the layout (%v), so the config's is used", id, err))
+			return fb, true
+		}
+	}
+	fb, ferr := SolveSpatial(l, &config.Mapping{ID: id, Kind: config.KindLocal})
+	if ferr != nil {
+		return nil, false
+	}
+	*warn = append(*warn, config.Errorf(pos, "travel %s as saved here doesn't fit the layout (%v), so looks on it travel each strip by itself", id, err))
+	return fb, true
+}
+
+// fellBack notes that travel id is used as its fallback, because of err.
+func (m *Mappings) fellBack(id string, err error) {
+	if m.fallback == nil {
+		m.fallback = map[string]string{}
+	}
+	msg := err.Error()
+	if e, ok := err.(*config.Error); ok {
+		msg = e.Msg
+	} else if es, ok := err.(config.Errors); ok && len(es) > 0 {
+		msg = es[0].Msg
+	}
+	m.fallback[id] = msg
+}
+
+// Replace is m with the mappings in set in place of, or added to, its
+// own, and every other mapping the same *Mapping it was: a layer whose
+// mapping is not in set keeps its geometry (engine), one whose mapping
+// is rebuilds. m is not changed.
+func (m *Mappings) Replace(set map[string]*Mapping) *Mappings {
+	out := &Mappings{Default: m.Default, Warnings: m.Warnings, byID: maps.Clone(m.byID), order: slices.Clone(m.order), fallback: maps.Clone(m.fallback)}
+	for _, id := range slices.Sorted(maps.Keys(set)) {
+		delete(out.fallback, id) // solved as defined
+		if _, ok := out.byID[id]; !ok {
+			out.order = append(out.order, id)
+		}
+		out.byID[id] = set[id]
+	}
+	return out
 }
 
 func asErrors(err error, pos config.Pos) config.Errors {
@@ -389,6 +471,14 @@ func (l *Layout) point(p *config.PointRef) (v vec, hasZ bool, err error) {
 		return v, false, config.Errorf(p.Pos, "node %q has no position (no drawn run passes it)", p.Node)
 	}
 	return vec{n.X, n.Y, n.Z}, true, nil
+}
+
+// Point is where a point reference is, in meters: a node's position, or
+// the point given. hasZ is false for an explicit [x, y] point. It is an
+// error for an unknown node or one with no position.
+func (l *Layout) Point(p *config.PointRef) (x, y, z float64, hasZ bool, err error) {
+	v, hasZ, err := l.point(p)
+	return v[0], v[1], v[2], hasZ, err
 }
 
 // Describe summarises the mapping for logs.

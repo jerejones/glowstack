@@ -261,12 +261,26 @@ list, numbered in the order they were made.
     E2b.1), so a show starts when pushed, scrubs in the
     preview and holds its last frame (or loops). Each cue's effect gets
     `T` and `LayerT` counted from the cue's start, so motion starts at
-    phase zero when a cue comes in.
+    phase zero when a cue comes in. A show's time is never below zero: a
+    change of rate made just after the start leaves travel a hair below
+    zero at age 0, which a frame's age (from Unix-epoch seconds) can
+    round to (`TestAShowsTimeIsNeverNegative`).
 66. **Per-cue mappings and targets** go through `render.Def.Extra`: the
     engine solves each mapping once per layer build (inline ones through
     the same cache as the `mapping` param) and masks each target area
     over the layer's geometry. A pixel outside a cue's mapping (NaN u) or
-    target is left to the cues below rather than painted black.
+    target is left to the cues below rather than painted black. A show
+    inside a show gets the layer's geometry too, which holds every inner
+    show's mappings and masks (`Show` merges each show's `Extra` into the
+    one around it), with each of the cue's pixels' place in it
+    (`render.Context.At`; `Index` is ranked anew for the cue's own
+    pattern), so an inner cue's place and mapping resolve as an outer
+    cue's do (`TestACueInsideAShowInsideAShowDraws`). There is no depth
+    limit in drawing: shows nest as deep as the config and the app's shows
+    nest them, and a show inside itself is refused at load and at save.
+    Only the pictures stop: a show's thumbnail and a cue's own light read
+    the show and four levels of shows inside it, and leave anything deeper
+    out of the picture.
 67. **Angular mapping** (`kind: angular`) joins the spatial kinds in
     `layout.SolveSpatial`: u is the bearing around `center` scaled to
     `lap` meters per turn, stretch the circumference per lap at the
@@ -381,7 +395,7 @@ list, numbered in the order they were made.
     dropped by the reload and listed in the reply. Preset ids are letters,
     digits, `.`, `_` and `-`. Composites in the file are kept, but the API
     doesn't save them, and composites added to the file take a restart
-    (the effect registry doesn't reload).
+    (composites aren't registered again at a reload; shows are: E9b.3).
 
 ### Calibration
 
@@ -479,12 +493,19 @@ Numbered by slice, so slices built side by side never collide.
 - **F1a.3. No `@types/node`.** The dev dependencies are fixed at six, so the
   few Node APIs the tests, tools and Vite config use are declared in
   `ui/types/node.d.ts`. Add to it when a test needs another.
-- **F1a.4. The first-load budget** is everything the built `index.html` makes
+- **F1a.4. The first-load size** is everything the built `index.html` makes
   the browser fetch before the page runs (the page, its module script,
-  the modules Vite preloads with it and its stylesheets), gzipped: at
-  most 200 kB. Code behind `import()` does not count. Since F1b it also
-  counts every font file those stylesheets give for Latin text, at its
-  size on disk.
+  the modules Vite preloads with it and its stylesheets), gzipped, with
+  every font file those stylesheets give for Latin text at its size on
+  disk. Code behind `import()` does not count. It is a number to watch,
+  not a limit (decision 23, the owner: "only as a trigger that we may
+  want to look at code duplication or efficiency"): `ui/tools/first-load.ts`
+  prints it on every run, and past 300 kB adds a line that it is worth a
+  look for duplicated or eagerly loaded code, which `check.sh` carries
+  into its last line; the size alone never fails. The check that fails is
+  `ui/tools/chunks.ts`, run in the same step, on the mistake itself: the
+  desktop, the show editor, the Workshop, /kit and the house load only
+  when used, and three.js only in the house's chunk.
 - **F1a.5. End-to-end tests and `dev.sh` never write to `examples/`.** Each
   copies the site's data folder into a temporary directory and deletes
   it afterwards. They pick free ports at start, so several runs can
@@ -792,10 +813,18 @@ Numbered by slice, so slices built side by side never collide.
   without reduced motion; at the edges 320, 899, 900, 1279, 1280 and
   1920, at 100% and 130%; and loaded under 130% and reduced motion from
   the start, at 390 and 1440. Its test table is
-  `ui/e2e/sweep/plants.mjs`: each row is a page with one thing planted
-  (or nothing), and the exact screens, by width and setting, where each
-  check must report it. `ui/e2e/sweep-planted.test.mjs` fails if a check
-  is reported anywhere else, or missing from any listed screen, and
+  `ui/e2e/sweep/plants.mjs`: each row is one thing planted (or nothing),
+  and the exact screens, by width and setting, where each check must
+  report it. `ui/e2e/sweep-planted.test.mjs` fails if a check is reported
+  anywhere else, or missing from any listed screen. A row found
+  everywhere whose defect stays in its own subtree is measured in a box
+  of its own on one tall board, at 390 and 1440 in all four settings,
+  each finding attributed to its box, nothing allowed outside a box; a
+  row whose findings depend on the screen goes through every width,
+  setting, edge and load from the start, alone on its page; a row about
+  the page as a whole is alone at one screen. Each row's verdict agreed
+  with the one-page-per-row test it replaced, and the sideways and faded
+  checks taken out turned the same rows red in both. And
   `ui/e2e/sweep/guarantees.test.mjs` fails if a sentence below names a
   row that does not exist or a row is named by no sentence. Each
   sentence below holds wherever its rows say, and nowhere is more
@@ -829,14 +858,25 @@ Numbered by slice, so slices built side by side never collide.
      text's own or a block's around inline words (how much it hides is not
      judged). Rows: `clipPath`, `clipPathAncestor`.
   5. Text something is drawn over as the page loads is reported: a bar
-     at the top of the window, a panel, another text. Rows: `stickyTop`,
-     `covered`, `overlap`.
+     at the top of the window, a panel, another text. Something is drawn
+     over words only where it hides them: other words' glyphs, or an
+     element that paints solid there (an opaque background color, or
+     gradients whose every stop is opaque) or blurs what is behind it
+     (a backdrop filter), with nothing up to the root making it
+     see-through. A transparent box over words is no cover. Rows:
+     `stickyTop`, `covered`, `overlap`, `clearOverTop`.
   6. Sibling texts that overlap are reported. Rows: `overlap`.
-     A fixed or sticky bar drawn above words removes from their reading
-     exactly the region it covers; what it does not cover is still read,
-     so a narrow element over low-contrast words leaves them reported,
-     and words whose foot runs under a tab bar are read from the rest
-     (WP4 review 1, M6). Rows: `narrowOver`, `cleanFootUnderBar`.
+     What is drawn above words removes from their reading exactly the
+     region where it hides them (item 5's test), in both dimensions; what
+     it does not hide is still read. So a narrow element over low-contrast
+     words leaves them reported, words whose foot runs under a tab bar
+     are read from the rest (WP4 review 1, M6), and a transparent or
+     partly transparent footer over low-contrast words leaves them read
+     and reported; an opaque one over all of them leaves nothing read
+     (review 2, R3). Paint that cannot be told (an image, a color not
+     parsed, a sized background) hides nothing, so the words are kept.
+     Rows: `narrowOver`, `cleanFootUnderBar`, `footerClear`,
+     `footerHalfClear`, `footerOverFoot`, `footerOverAll`.
   7. Text under 4.5 to 1, or 3 to 1 when large, is reported, judged
      against the pixels painted under its words with every text hidden,
      whatever painted them: a solid color, a color set by a script, a
@@ -871,8 +911,23 @@ Numbered by slice, so slices built side by side never collide.
   13. A control with no name, a button or a link, is reported. Rows:
       `unnamed`, `unnamedLink`.
   14. A Tab stop with no visible ring is reported in every setting at
-      every width, and only at 130% when only 130% loses it. Rows:
-      `ring`, `ring130`.
+      every width, and only at 130% when only 130% loses it, among the
+      first 60 Tab stops of a route (`THRESHOLDS.tabStops`, as
+      `measure.js` walks them): a stop after the sixtieth is not read.
+      `/kit` has about 180, and its whole walk is `kit.test.mjs`'s, at
+      390 and 1440 px, by the same reading of a ring. A ring is
+      visible only when its color has alpha and reaches 3 to 1 against
+      what is behind it, so a transparent ring, or one the color of the
+      page, is none; a ring drawn as a box shadow is one; the browser's
+      own ring (outline-style auto) is one while its color has alpha.
+      Rows: `ring`, `ringClear`, `ringUnseen`, `ringAutoClear`,
+      `ringShadow`, `ring130`. Its limits: an auto ring is held by its
+      alpha alone, so an author's auto ring in the page's own color
+      passes; what is behind a ring is a flat fill, the parent's (a ring
+      outside) or the element's own (a ring inside), so a ring that
+      straddles the element's edge, one over a sibling, an image or a
+      gradient is not read as drawn; and the read waits out a transition
+      of the ring itself, not one of the fill behind it.
   15. Under reduced motion, a running animation of anything outside
       `[data-light]`, a canvas included, is reported, at every screen
       measured under reduced motion. Rows: `moving`, `movingCanvas`,
@@ -913,12 +968,15 @@ Numbered by slice, so slices built side by side never collide.
       element) is `ui/e2e/sweep-motion.test.mjs`'s, which also checks that
       every animation on the page is the same before and after. A
       backdrop a script repaints every frame is read as it was pictured;
+      words that move while they are read (the page reflows), from the
+      moment they are measured to the last picture, are read again where
+      they then are;
       words wholly under a layer that takes no pointer events show in no
       picture, read well, and make the screen incomplete; and the
       gallery, with its transitions, spinners and pulsing chip, is read
       clean. On the GPU every page is measured in a browser of its own.
-      Rows: `midAnimation`, `midTransition`, `repainted`, `layeredOver`,
-      `cleanGallery`.
+      Rows: `midAnimation`, `midTransition`, `repainted`, `reflowed`,
+      `reflowedOnMeasure`, `layeredOver`, `cleanGallery`.
   19. Text none of whose words is painted is not on screen, and is
       treated exactly as text scrolled out of the window: not measured,
       not a finding, and not counted as a passed reading. A fragment of
@@ -949,6 +1007,34 @@ Numbered by slice, so slices built side by side never collide.
       `paintedVisibleFine`, `paintedScaledLow`, `paintedScaledFine`,
       `paintedMarginLow`, `paintedMarginFine`, `overlappedLow`,
       `overlappedFine`, `unpaintedScaled`, `unpaintedMargin`.
+  20. Every control is measured for size the whole page down, not only
+      in the window, and a disabled one too: a control is as large
+      whether or not it is enabled. Stricter than `measure.js`, which
+      measures the enabled controls in the window. Rows: `targetDisabled`,
+      `targetBelow`.
+  21. A disabled control, anywhere on the page, says why: its
+      `aria-describedby` names elements with words in them. A disabled
+      group (`aria-disabled`) and a visually hidden native input count; a
+      control waiting for what it asked (`data-pending`, `aria-busy`) is
+      busy, not disabled for a reason. It cannot tell a wrong reason from
+      the right one. Rows: `undescribed`, `undescribedGroup`,
+      `undescribedEmpty`, `cleanDisabled`.
+  22. The document's title is the one the route should have, exactly,
+      and so is the heading shown (an open sheet's, else the screen's
+      first `h1`), where the caller names one: the sweep is told what
+      each screen should say by `expect` (for the app, `ui/e2e/sweep/app.mjs`,
+      from the app's own route table and page rule), and refuses to run
+      without it. Rows: `untitled`, `misheaded`.
+  23. Every link that leaves the page (a link to a place in the page is
+      not) goes where the caller allows: for the app, only to the screens
+      built so far. A screen that must lead on shows the link it needs,
+      saying what it should: for the app, a screen that is not there, and
+      a desk job on the phone, lead back to the mount in their shell's
+      words. Rows: `deadLink`, `noWayOn`, `wayOn`, `wayOnHidden`,
+      `wayOnWords`.
+  24. The screen (`main`) and an open sheet's heading are inside the
+      gate (`[data-gate]`); that the gate opens is the readiness wait's
+      (guarantee 17). Rows: `ungated`.
 
   Not in the table, so not guaranteed: a text color the browser gives in
   a form nothing here reads is reported as such (no color has been found
@@ -966,26 +1052,36 @@ Numbered by slice, so slices built side by side never collide.
   `cleanGallery`, C3's report). `cleanGallery` turns red without the
   browsers of their own only on the GPU, where the stale tiles are.
 - **F4c.3. How the sweep runs, and what it costs.** Each route is loaded
-  once per width in a fresh context, left 2.5 s as `measure.js` does,
-  then measured in each of the four settings in place (the root font
+  once per width in a fresh context, and measured once it says it is
+  ready (`inspect.mjs`, `atRest`: fonts loaded, the gate live, the house
+  drawn on a frame of the server's with nothing pending), not after
+  `measure.js`'s fixed 2.5 s (changed in the UI tests' second pass, after
+  a run with each way gave the same findings and the same facts on all
+  1,020 screens); then measured in each of the four settings in place (the root font
   size, and reduced motion through the browser's emulation, which media
   queries and `matchMedia` listeners both see). The same load is then
   resized to the edges near its width (320 from 390, 899 from 768, 900
   and 1279 from 1024, 1280 and 1920 from 1440), which needs no new wait;
   the shell does not change across any of those resizes. A screen that
-  reads reduced motion or the text size only as it starts is caught by
-  the two extra loads made under 130% and reduced motion from the start.
-  The focus walk runs in every setting at every width: the first, at
+  reads reduced motion or the text size only as it starts would be caught
+  by two extra loads under 130% and reduced motion from the start (the
+  planted rows prove the sweep can); Glowstack's screens cannot be one:
+  they ask for reduced motion only through `ui/src/styles/motion.ts`,
+  whose answers follow it as it changes, and read layout only where they
+  follow it, both held by `ui/tools/style.ts`. So the sweep of Glowstack's
+  routes makes no such loads (since the UI tests' second pass; before,
+  all 68 were measured and each equalled its in-place twin).
+  The focus walk runs in every setting at every width, over a route's
+  first 60 Tab stops: the first, at
   100% with motion, is `measure.js`'s own (its count is the Tab stops
   reported); each later one starts from the top of the page or of the
   open modal sheet, and every scroll is put back after it. Eight pages
   are measured at once (half the machine's threads, 2 to 8;
-  `SWEEP_JOBS`), on the GPU each in a browser of its own (C3.1): the
-  sweep is given one browser and starts the others through the launch
-  helper in the same mode, checks that each names the same renderer, and
-  closes them after. In software mode, which has no GPU raster and whose
-  browsers are not multiplied, they share the one browser. Each page has
-  its own context, closed before the next starts.
+  `SWEEP_JOBS`), two to a browser (C2.6, C3.1): the sweep is given one
+  browser and starts the others through the launch helper in the same
+  mode, checks that each names the same renderer, and closes them after.
+  In software mode, which is CPU-bound, they share the one browser. Each
+  page has its own context, closed before the next starts.
   Every screen is screenshotted three times for its contrast (sentence
   18), and twice more for each further round of the check it needs. On the 31 paths
   of F4c's tip (930 screens) it took about 97 s on Chromium alone, about
@@ -1069,9 +1165,10 @@ Numbered by slice, so slices built side by side never collide.
     consistency check (sentence 18) catches a picture that lags behind
     the words, but not a compositor that keeps the same wrong tile under
     them while they come and go. That was
-    seen only with several pages measured at once in one browser, which
-    the sweep no longer does (C3.1); a browser given to the sweep from
-    elsewhere is not checked for other pages.
+    seen only with several pages measured at once in one browser
+    rasterizing on the GPU, which the sweep's browsers no longer do
+    (C2.6, C3.1); a browser given to the sweep from elsewhere is not
+    checked for other pages.
   - **A layer drawn over the words that takes no pointer events:** the
     test for something drawn over text hit-tests, so such a layer is not
     seen as a cover. Where it hides the words wholly they show in no
@@ -1093,7 +1190,7 @@ Numbered by slice, so slices built side by side never collide.
     attributes and text, not read from the accessibility tree; any
     outline or box shadow counts as a focus ring.
   - **WebKit and real devices.** Chromium only.
-- **C2.1. Every browser starts through one helper, on the GPU.**
+- **C2.1. Every browser starts through one helper, with WebGL on the GPU.**
   `ui/e2e/launch.mjs` starts Chromium for the end-to-end harness, the
   sweep, `scripts/shots.sh`, `scripts/keyboard-check.js` and
   `ui/tools/icons.mjs`, and is the only file that names Chrome's GL
@@ -1147,11 +1244,34 @@ Numbered by slice, so slices built side by side never collide.
   taken in the default mode.
 - **C2.5. Browsers may run side by side.** One tool holds one browser
   and opens a fresh context per page, at most eight at once (F4c.3); the
-  sweep, on the GPU, holds up to eight browsers with one page each
-  instead (C3.1); the
+  sweep, on the GPU, holds up to four browsers with two pages each
+  instead (C2.6, C3.1); the
   end-to-end files each start their own. Nothing serializes sweeps
   across checkouts: on the GPU two at once finish together in about the
   time of one, for about a quarter more CPU than two alone (C2.2).
+- **C2.6. On the GPU, WebGL only: the page is drawn on the CPU.** In gpu
+  mode the launch helper turns GPU rasterization and GPU compositing off:
+  the house's WebGL draws on the card, the rest of the page is
+  rasterized and composited on the CPU, and each launch's line says so
+  (`gpu (gl-egl), pages drawn on the CPU`). The card's memory was the
+  reason. Several work packages run their checks at once on one machine,
+  and three full end-to-end runs at once exhausted the NVIDIA driver's
+  memory and froze the desktop on it. GPU raster held every page's tiles
+  and every screenshot's buffers on the card. Measured per browser
+  (its GPU process): `/kit` at 1440 px held 128 MiB, and holds 11; full-page
+  screenshots of it 310, now 11; the house at 390 px 29, now 15; eight
+  pages in eight browsers 1,159, now 88. A full run, every file at once,
+  rose 3.1 GB over the desktop's own and now rises about 1 GB (the
+  sweep's pages two to a browser, C3.1), for about as much CPU.
+  The sweep's facts are the same as on GPU raster, fact for fact on all
+  952 screens and 136 loads. `SWEEP_VERIFY_STYLES=1` finds one
+  disagreement it did not on GPU raster: a cool button pressed on
+  `/kit`, whose wash (`--screen-press`, 6% over the surface) the CPU
+  blends one step darker in green and blue than the styles compute
+  (pixels 10.03 to 1, styles 9.98; the check allows 0.05). The normal
+  sweep judges that text from its styles, the lower of the two. Sets of
+  shots record where their pages were rasterized, and two sets that
+  differ in it are not compared (C2.4).
 - **C3.1. The sweep's pixels: one page per browser, and a consistency
   check.**
   On the GPU, F4c's sweep reported low contrast on honest screens, a
@@ -1189,7 +1309,12 @@ Numbered by slice, so slices built side by side never collide.
   consistency check (F4c.2, sentence 18), so a picture that lags or
   keeps an older state is reported incomplete, not read; a fault that
   repeats the same wrong tile in every picture passes the check, and the
-  separate browsers are what keeps that one away. The check uses the
+  separate browsers kept that one away. Over a backdrop that moves
+  (the house behind a try-on) every picture differs from the next, so
+  opaque words are also judged by the pixels of their own color: they
+  came and went only if the picture of them shown has more of it than
+  either hidden one. A picture that lagged behind the hide on a busy GPU
+  passed on differences alone and read the words as their own backdrop. The check uses the
   words themselves, shown and hidden, since C3.2 allows no other change.
   The GL flags and the
   backend are C2's and unchanged. In software mode, which has no GPU
@@ -1197,6 +1322,18 @@ Numbered by slice, so slices built side by side never collide.
   the check is the same in both modes. Not changed here: `shots.sh` still takes several
   pages at once in one browser, and its pictures may show the same stale
   tiles on the GPU.
+
+  Since C2.6 no browser the launch helper starts rasterizes on the GPU,
+  so the condition the fault was seen under is gone, and the sweep's
+  pages share browsers again, two to a browser (`PAGES_PER_BROWSER`, for
+  speed: one browser's compositor is one thread). The evidence for
+  sharing, on CPU raster: three runs of the full sweep with every page in
+  one browser and `SWEEP_VERIFY_STYLES=1` (every text read from its
+  pixels), each the same, fact for fact on all 952 screens and 136 loads,
+  as the same run with a browser per page; and the normal sweep shared,
+  the same as before C2.6 with a browser per page on GPU raster. A
+  browser started otherwise that rasterizes on the GPU still gets a
+  browser per page (`lanes`).
 - **C3.2. The sweep never changes what a page is showing in order to
   measure it.** Hiding the words to read what is behind them is the one
   change allowed, and it starts, ends, pauses, resumes or restarts no
@@ -1320,9 +1457,13 @@ Numbered by slice, so slices built side by side never collide.
   from when the ping was sent on the client's monotonic clock; the gate
   is open only while that ping was sent less than 3 s ago, and is checked
   again at every press. Any uncertainty (a new socket, a resume, the page
-  shown, a late check, or the wall clock running more than 2 s ahead of
-  the monotonic clock) shuts the gate and raises a floor below which no
-  pong counts. A backward clock jump is no uncertainty: the evidence
+  shown, or the wall clock running more than 2 s ahead of the monotonic
+  clock) shuts the gate and raises a floor below which no pong counts. A
+  check that runs late is no uncertainty (changed in the UI tests' second
+  pass): the monotonic clock ran meanwhile, so the evidence's age is exact
+  and the 3 s rule alone shuts the gate when it grows old; a busy device
+  keeps its presses. A sleep the monotonic clock did not count is the
+  tripwire's. A backward clock jump is no uncertainty: the evidence
   stays valid until it is 3 s old on the monotonic clock. A person sees Checking (controls off, at
   most 1.5 s) or Lost (the house grays, the bar says it is
   reconnecting). The timing model and its bounds are "The socket",
@@ -1732,81 +1873,75 @@ Numbered by slice, so slices built side by side never collide.
     length has no loading form: its screen shows the loading shape until
     the number is known). Composite controls get wide cells.
 
-- **F6.11. Two properties of the whole kit, held by walking it** (F6
-  reviews 4 to 7). Five test files share `ui/e2e/kitwalk.mjs` and run
-  side by side.
+- **F6.11. Two properties of the whole kit, held below the browser.**
+  The kit's two properties were held by walking `/kit` in a browser (four
+  files and `ui/e2e/kitwalk.mjs`, F6 reviews 4 to 7). The walks are gone;
+  each defect they caught, and each the reviews found, is held where it
+  is decided, and was red there and in a walk when planted (the sixth
+  pass of the UI tests' report has the runs):
 
-  **What they walk.** They find the controls from the page, with the
-  sweep's own selector for a control. They reach every state an opener
-  opens: an element with `aria-haspopup` or `data-opens`, such as the
-  sheet, the question, the menu, and a typed number's editor. A control
-  or a state added to `/kit` is walked without anyone listing it. Each
-  part is touched at each of its hit regions: its middle (the words),
-  inside its edge (the padding) and its icon. A kind of part is its role
-  or tag, its first class, whether it submits, opens or waits, and
-  whether it is enabled; the first of each kind gets every gesture at
-  every region, the rest the basic ones at their middle.
-
-  **What they watch.** Observation is outside the guard: `/kit`'s own
-  handlers (`heard()` in `KitPage.tsx` dispatches `kit-heard`) and every
-  committed value on the page.
-
-  **The two properties:**
-  - **A scroll never changes a value**
-    (`kit-walk-scroll-a`, `-b` and `-states`). At 390 px a real touch
-    begins on every part, on the page and in every opened state. The
-    gestures: straight, a slow start, held then panned, sideways first,
-    diagonal, and a sideways swipe along a row that scrolls sideways (a
-    chip row). A straight one, and the swipe along a row, scrolls and
-    changes nothing (inside a state that locks scrolling, it changes
-    nothing). Every other touch is a scroll or an adjustment, never both.
-    At 1440 px a mouse wheel turns over every control, on the page and
-    in every opened state.
-  - **A disabled control reports nothing, ever**
-    (`kit-walk-disabled-desk`, `-phone`, mouse and keys at 1440 px,
-    touch and keys at 390 px):
-    - **Which controls must be inert** is settled before the cut: every
-      part inside `data-gated` (the lights gate) or `data-pends` (`/kit`'s
-      form that waits, which the walks make wait with `kit-pending` as
-      they cut the link) and not inside `data-stays-live`. One still
-      enabled fails. So does any part that looks unavailable (natively
-      disabled, `aria-disabled`, `data-pending`, read-only) while its
-      guard is not `data-inert`: the kit's one predicate (F6.12) decides
-      both. A stepper's minus at its least has an inert guard of its own.
-    - **Every disabled part**, on the page and in every opened state (an
-      editor holding a valid number), at each hit region: pressed with
-      the link restored while held and released in place; tapped with the
-      link restored at once, past React Aria's delayed click; pressed,
-      the link restored, Shift pressed on it, released in place (another
-      gesture between); dragged with the link restored while held; keyed
-      and typed at, where it takes focus.
-    - **A typed number's field**, which stays live while its Apply waits
-      for the link: typed in and Entered, Enter held across the link's
-      return, and Enter then Shift after it. Nothing applies.
-    - **A part at its own limit** (a stepper's bound): pressed and held,
-      a sibling steps by keyboard and clears the limit, the held pointer
-      moves off and back, and is released. Nothing reports after the
-      sibling's step.
-    - **A refused Apply's delayed click** (React Aria's fallback): in
-      each typed-number editor, an invalid number, Apply tapped, the
-      number made valid, and at once another press held on Apply (the
-      right button; the left), then a script's click while it is held.
-      Nothing applies. Every disabled part also gets the script's click
-      while another button is held on it after the link is back.
-    - **An enabled gated part cut while held**, at each hit region:
-      released moved, released in place, and released in place after a
-      Shift on it; and a key's lifetime, Space or Enter held across the
-      cut and let go after the link is back. Nothing reports after the
-      cut.
-
-  **What they do not walk.** A natively disabled control takes no focus,
-  so its keys are walked only as a key held across the cut. Pens, real
-  iPhones and states opened from inside an opened state (none on `/kit`)
-  are not walked.
-
-  **The walks catch each defect the reviews found.** Each of M1, M5, M6,
-  M7, M8, M9, M11, M12 and M13 put back turns a walk red (the slice's report
-  has the runs).
+  - **A disabled control reports nothing, ever.** Whether a gesture may
+    act is `ui/src/kit/gestures.ts`'s rule, with no DOM and no React;
+    `gestures.test.ts` drives it through every sequence the walks pressed
+    (React Aria's delayed click, a press begun enabled and cut while
+    held, a key held across the cut, a part at its own limit, a permit's
+    age). Why a control is disabled is `reasonOff`'s (`gestures.test.ts`);
+    that a control which changes the lights is told the link is lost is
+    `restart.test.mjs`'s (Undo off while the server is gone). That every
+    control in `ui/src/kit` is wired through its guard is
+    `tools/style.ts`'s `guardProblems`, which fails closed: a control is
+    one of the kit's own gated components, sits inside a placed guard in
+    a component that calls `useGated`, or is listed with why it changes no
+    light (`UNGUARDED`, by component and element; `PARTS`, drawn only
+    inside a guard). It reads TypeScript's own tree with each name bound
+    by TypeScript's checker (`tools/ast.ts`), so a report is the one
+    `useGated` gives, not anything named `report`, and `useGated` is the
+    kit's. A callback is used only in the listed ways (a test of it being
+    there, never `||` or `??`, which hand it on; an argument of that
+    report; called inside a function the report is handed; beside the
+    report in `useRangeInput`'s object): anything else is a problem, as
+    are a callback renamed, props not destructured, a guard handed to
+    another element, spread or used elsewhere, and a control the rule
+    cannot read.
+  - **A scroll never changes a value.** The browser decides a scroll from
+    the touch-action around a part: a range's grip is `pan-y`, and every
+    other part of the kit pans and pinches as the page does (`auto`, or
+    `manipulation`, which React Aria gives a pressable element at run
+    time). The browser holds it: `kit.test.mjs` reads every element's
+    computed `touch-action` on `/kit` at 390 and 1440 px, and C1
+    (`tryon.test.mjs`) the try-on's canvas, hold button and strip
+    (`harness.mjs`, `touchActions`); the same reads hold, as computed, the
+    rings of a range (the demos, and three sliders with keyboard focus at
+    both widths), a switch (its demo, and the live one off and on) and a
+    menu line, the disabled token and chip, chosen and focused, edges and
+    tracks at 3 to 1, a row of buttons, the pointer's and the keyboard's
+    states against their demos, the type scale at 100% and 130% at both
+    widths, the motion tokens and the sheet with and without reduced
+    motion at both widths, the card's pulse, and the ranges' spoken
+    words at each end; and
+    it walks every Tab stop on `/kit` at both widths, each ring read by
+    the sweep's `focusState` and held solid or another drawn style, at
+    least 2 px (the sweep reads only a route's first 60). What
+    `tools/kitcss.test.ts` reads of the source is a lint for pages no
+    case loads: every `touch-action` declared anywhere in the tree is one
+    of four. An inline style cannot set it (`tools/style.ts`). No script takes a
+    scroll from the browser: a touch listener is passive, but where
+    `HOLDS_TOUCH` says why (the stepper's claimed hold), and a wheel is
+    never listened to. Every stylesheet is held to a grammar with no
+    `all`, no `!important`, no escape and no property twice in a rule
+    (`grammarProblems`), every reader of a stylesheet reading the one
+    tree `tools/css.ts` makes, so none can disagree with another about
+    where a string or a rule ends; and every `addEventListener` as a call on TypeScript's tree, its
+    options written in with `passive` once (`sourceProblems`). The rules
+    that govern an API (timers, listeners, every place a URL is used) find
+    it by its name, and `accessProblems` holds all of `ui/src` to that: a
+    member reached by name, never `x['name']`; a governed API only called,
+    tested, declared or in a type, never held, passed, spread or
+    destructured; `ontouchstart` and `ontouchmove` never named; no `eval`.
+    Each exception is in `ROUNDABOUT` with why. A gesture the browser cancels clicks nothing
+    (`gestures.test.ts`). One real touch case stays in the browser:
+    `kit.test.mjs`'s scroll or drag on a slider, which also guards the
+    recorded traces the slider's unit tests replay.
 
   **The harness.** The harness's `socketSwitch` closes both ends of a cut
   socket, the server's first, passing close codes on. Before, the
@@ -1897,10 +2032,13 @@ Numbered by slice, so slices built side by side never collide.
   the pattern's defaults, in plain units (`kit/quantity.ts`, a port of
   `internal/units`, which keeps the form a value came in: lights stay
   lights, a flow or physical mark is kept). `kit/SettingsColumn.tsx`
-  draws the rows. `settings.test.ts` and `e2e/settings.test.mjs` walk the
-  catalog: every setting of every pattern is covered by exactly one row,
-  every saved look's every value reads, and `/kit` draws a control for
-  each row of every pattern of the running site.
+  draws the rows. `settings.test.ts` and `catalog.test.ts` walk the
+  catalog (the large fictional site's, as the server gives it, kept in
+  `kit/testdata/catalog.json`, which `internal/uiapi`'s
+  `TestCatalogFixtureIsCurrent` holds current): every setting of every
+  pattern is covered by exactly one row, and every saved look's every
+  value reads. `kit.test.mjs` reads `/kit` drawing a control for each row
+  of one pattern (Chase).
 - **WP5.2. A row that opens something opens a screen with an address.**
   `look/{id}/setting?name=…` (`&band=N` for a band's color) is Color,
   Bands, the palette list, a long choice, the travels, See-through or a
@@ -1959,7 +2097,13 @@ Numbered by slice, so slices built side by side never collide.
   (`glowstack.palettes.favorites`); it changes no light and stays live
   while the link is lost. A settings screen whose site document cannot be
   read says so with Try again, and reads it again when the config's
-  generation moves past it (review 1, S2).
+  generation moves past it (review 1, S2). A palette written as its own
+  stops (`[[0, "#401000"], …]`, as `internal/palette` takes it) reads as
+  the look's own: its row shows its strip and "This look's own colors",
+  and the palette list shows it first, chosen, above the named palettes.
+  Nothing rewrites the stops unless a named palette is chosen; Undo then
+  gives them back exactly (review 4, N1). An editor for stops is not
+  built.
 - **WP5.8. Lights are the renderer's.** `house`'s `HouseLook.pitch` is
   the meters a light of the look takes as the renderer resolves a length
   in lights (`render.Layer.Pitch`: the pitch of the run holding most of
@@ -1994,18 +2138,40 @@ Numbered by slice, so slices built side by side never collide.
   (review 1, M4).
 
 - **WP5.11. A control shows the server's value, except during its own
-  gesture** (review 2). `kit/heldValue.ts` is the rule and
-  `kit/useHeldValue.ts` the hook every setting control takes its value
-  from (the rows of the generated screen, Color, a band's color, Bands,
-  See-through): `move` shows the gesture's value, and its end (sent),
-  its cancellation, or the link closing shows the server's value again at
-  once. No local value outlives its gesture, so a cancelled or refused
-  gesture snaps back and a change from elsewhere always shows unless a
-  gesture is in progress on that very control. A slider's step is its
-  held scale's, so every value the server can have is one it can show.
-  `e2e/settings-held.test.mjs` walks each kind on the live screens: a
-  gesture ended by each route, a change from elsewhere during and after,
-  what is shown against the server.
+  gesture; the gesture's end, by any route, clears everything it held**
+  (reviews 2 and 3). `kit/gesture.ts` owns a control's gesture, pure and
+  unit-tested route by route; `kit/heldValue.ts` is its rule of what is
+  shown; `kit/useHeldValue.ts` is the hook every setting control takes it
+  through, and only connects the routes the page gives: the rows of the
+  generated screen (slider, length, speed, angle, brightness), Seed,
+  Color, a band's color, Bands and See-through. With `send` it sends each
+  step (not for a release-only setting) and the end. Every route ends in
+  one function, `finish`: release (after the end is sent), cancel, and a
+  lapse (a pointer let go anywhere without the control ending it, its
+  capture lost or a release outside; the window blurring; the control
+  turning inert, the link closed; unmount), the pointer and the blur heard
+  by `watchEnds` a turn after the control's own handlers. It clears the
+  local value and, unless the gesture ended by being sent, tells the
+  sender `'cancel'`: `phone/settings/lookSender.ts` (what `useLookEdit`
+  sends, pure) then forgets its memory of what the gesture last sent and
+  retires every step of it not yet sent: the one its pacer holds back and
+  the one waiting behind the command in flight (`newest`'s `retire`; an
+  end the person let go of, pushed back by later steps, waits again in
+  its place). Leaving the screen retires the same way; a command already
+  sent is not undone, and abandoning sends nothing (review 4, M1). A
+  pointer's gesture cancelled
+  sends nothing more, even an end it delivers late; the next pointer or
+  key down starts a new one. A typed field's (Seed's) next change is
+  taken at once, typed, pasted or dictated. A refusal arrives after its
+  gesture has ended, so there is nothing left to clear. Controls that
+  hold no value of their own (a choice, a switch, a palette row, a
+  travel) need no hook: they show the server's value and a press is a
+  gesture of one step. `usePointerDrag` drops a gesture whose pointer
+  capture is lost, and measures a drag from where the pointer went down.
+  What only a browser shows of it is read on `/kit` (`kit.test.mjs`,
+  `settingKinds`: Seed, and a release-only row ended by a lost capture and
+  by the link) and, wired to the house, in `tryon.test.mjs`'s settings
+  case.
 - **WP5.12. A mouse click is a click.** `arbiter.ts`: a mouse press
   starts a drag only once it has moved more than `SLACK` (4 px); a release
   before that is a tap. A band's drag carries its own middle by how far
@@ -2038,8 +2204,8 @@ Numbered by slice, so slices built side by side never collide.
   reply is `stale`. `TestALateChangeNeverReachesTheLights` holds the
   stack's lock past a command's deadline with fake controllers on
   loopback: the change is refused and no frame ever shows it;
-  `ui/e2e/commands.test.mjs` holds a page's request past its deadline on
-  a silenced link. A guarded change also returns the layer as it was and
+  `TestTheHubsDeadlineIsFourSecondsFromThePong` holds the 4 s itself, a
+  command refused 4.1 s after its pong and done 3.9 s after. A guarded change also returns the layer as it was and
   its place (`stack.Was`), read in the same step, which is what its
   inverse needs.
 - **F5a.3. Without a session.** A call with no session (a script,
@@ -2292,7 +2458,7 @@ Numbered by slice, so slices built side by side never collide.
   refused (`gone`) until it is dropped. Lifetimes are kept beside the
   looks, not on them, so a look that would end while tried is still
   drawn. Its looks are drawn on the try-on's own clock (a
-  `clock.Preview` following the house, which E9a's rehearsal will move),
+  `clock.Preview` following the house; a draft show has a clock of its own, E9a.2),
   and a speed change made in a try-on is anchored at that clock's time,
   as `stack.SetDrawnClock` does for a stack (E2b's report). `tryon.start`,
   `add`, `change`, `drop` and `clear` never touch the house stack (its
@@ -2486,12 +2652,11 @@ Numbered by slice, so slices built side by side never collide.
   pinned over the cards: on a short screen they sit above the tabs (the
   screen fills the column), on a long one after the last card, which ends
   at least 16 px above them at every count (standing difference 2;
-  `ui/e2e/tonight.test.mjs` measures it). With no favorites the row is
+  `restart.test.mjs` reads it as drawn, on a screen too short for the favorites to be pushed down). With no favorites the row is
   "Looks" and the first six (plan 3.7; "Choose favorites" comes with
   managing looks, P9a).
-- **P1.4. A card's brightness is a still picture until its controls
-  load** (P4a.1): the look's dots at rest, lit to its level, and the
-  number. Nothing links to Adjust (a placeholder until P6a).
+- **P1.4. A card's brightness is its strip from the first paint**
+  (P4a.1). Nothing links to Adjust (a placeholder until P6a).
 - **P2.1. Thumbnails are drawn from the sprite** (`api/thumbs.ts`,
   `app/Thumb.tsx`): a tile is a grid of dots, each row the strip one
   frame later, so the pattern's movement reads as it travels; one
@@ -2616,17 +2781,15 @@ Numbered by slice, so slices built side by side never collide.
     and that the house holds exactly that or nothing new, read from the
     server.
 
-- **P4a.1. A card's controls load after the first paint**
-  (`phone/CardControls.tsx`, lazy). Tonight's first load draws each card
-  with its still picture (P1.4) and a "more" button that is disabled
-  ("Loading…") for that moment; the strip and the menu replace them in
-  place, the same size. The house's frame (`phone/LazyHouse.tsx`) and the
-  sheet's frame load the same way, each through WP3's `phone/later.ts`
-  (preloaded once the page is idle; a load that fails leaves its
-  stand-in: a card its still picture, the house its gray outline, a
-  screen "couldn't be loaded"), so a restart's first state that brings a
-  card whose controls were never loaded cannot take the screen down.
-  About 1 kB of the 200 kB first load was left at WP4's tip.
+- **P4a.1. A card's controls are in Tonight's first load**
+  (`phone/CardControls.tsx`): the strip and the menu draw with the card,
+  never a still picture swapped for them a moment later. They were loaded
+  after the first paint while the first load was held under 200 kB;
+  decision 23 made the size watched, not a limit, and they came back
+  (251.3 kB at WP4's tip after `main`'s merge of 2026-11-13). The house's
+  frame (`phone/LazyHouse.tsx`) stays out of the first load, as three.js
+  must, through WP3's `phone/later.ts` (a load that fails leaves the
+  house's gray outline).
 - **P4a.2. A dragged value** (`api/live.ts`, `app/useLive.ts`). The
   thumb's value is shown while it is down and until the store's version
   holds the last change sent; at most one change is in flight, the
@@ -2658,7 +2821,9 @@ Numbered by slice, so slices built side by side never collide.
   from its own gesture through the kit's `useGated`: none for a touch that
   starts while the link is not live, and losing the link voids a swipe
   under way, so lifting after the link is back takes nothing off
-  (`ui/e2e/cards-gestures.test.mjs`). The card collapses at
+  (`phone/swipe.ts`, unit-tested; the touch-action the browser computes
+  and one drag and one swipe on a card are `tryon.test.mjs`'s WP4 case).
+  The card collapses at
   once and stays collapsed until the house no longer has the look; a
   refusal brings it back with the words at the card. "Change where it
   is" opens the list of places in its second form (`/look/{id}/place`);
@@ -2704,22 +2869,29 @@ Numbered by slice, so slices built side by side never collide.
   scrolling row. A place reached from the list shows the ladder of the
   first of its strips that has it as a rung; a place made of part of a
   strip has none.
-- **P5.3. What is on here** (`phone/place.ts`, `sample`) is worked out
-  from the looks' exact lights (`spans`) and see-through, top first: a
-  look shows where no look above that is not see-through reaches;
-  "Underneath, hidden for now" when nothing of it shows. That is
-  coverage, which says only which looks are on the place. Whether the
-  place gives light is measured (WP4 review 1, M5; decision 20): the
-  screen reads WP2's light path for each of its strips (`GET /why?strip=`,
-  lit and unknown from what is sent, and the first step that stops it)
-  and adds them up (`place.ts`, `placeLight`). Dark: its looks read "On
-  here, dark", never "Showing", and the place says "Dark here: {the first
-  blocking step}" with "Why is this dark?" on that strip's path. Part
-  dark: "Part of this place is dark: …" and the same link. Not known yet
-  (no frame since the change): said as such, and read again a second
-  later, a few times. A strip with a blocking step and nothing lit is
-  dark though its lights cannot be measured (one not wired). Each look that
-  shows has "Take off here" (`look.take_off` with the place), which cuts
+- **P5.3. What is on here** is the server's, with its kind (WP4 review 2,
+  R1; decision 20). Which looks are on the place, top first, and whether
+  looks above cover one, is worked out from their exact lights (`spans`)
+  and see-through (`phone/place.ts`, `sample`): that is structure, and
+  says nothing of light. What each look gives there is its own claim over
+  exactly the place's lights (part of a strip included; for one light,
+  that light): `GET /why?place=` or `?light=` (`internal/uiapi/why.go`,
+  `whySelIn`) answers with each look's record of those lights alone
+  (`claim.LookRecord.Sub`, `claim.LookHere`: "Shows here.", "Shows on 12
+  of its 40 lights here.", "Dark here.", "Hidden here under the looks
+  above.", or "Checking…" and why it is not known), never the place's
+  count standing in for a look. The place's own line is the server's
+  summary (`claim.Summary`: lit, part lit, not lit, or not known, with the
+  first step that stops the light), with "Why is this dark?" (or "Why is
+  this not known?") on a dark strip's path. The screen asks again
+  whenever the house topic's `version` (every change to the looks or the
+  dimmers) or the power topic's `measured` (each sample that adds to what
+  is known; the house is never resent for a sample) changes,
+  or a strip's state does, and shows an answer only while it is for the
+  house as it is now (`phone/claim.ts`); between a change and its answer
+  every row says "Checking…". Nothing is worked out on the phone and
+  nothing is kept from before a change. Each look not wholly covered
+  there has "Take off here" (`look.take_off` with the place), which cuts
   at once, as the engine does for part of a place, while taking a look
   off entirely fades: this package keeps the engine's behavior (E0
   review 1, S1). A refusal (a look put back inside a place it was taken
@@ -2747,27 +2919,35 @@ Numbered by slice, so slices built side by side never collide.
   checking). The key line keeps the key centered while both ends fit; a
   key too wide for the line (the large site's six states) takes its own.
 - **P8.1. The light path** (`phone/Why.tsx`) is read from `GET /why`
-  once the first state is in, and again whenever a look, a dimmer or a
-  strip changes (not on every power sample), so after its fix it turns
-  warm without a reload. The warm line runs to the first step that
-  blocks and flows once (`--dur-path`); below, the path is dashed. A
+  as P5.3's claims are (`phone/claim.ts`): again whenever the house
+  topic's `version` or the power topic's `measured` changes, and shown only while it is for
+  the house as it is now (WP4 review 2, R2). So after its fix it says
+  "Checking…" until a measurement of the house after the fix arrives,
+  then what that measurement says, without a reload. Its opening line is
+  the server's (`Why.says`, from the same claim as the steps), never
+  inferred from the absence of a blocking step. The warm line flows only
+  on a measured answer, to the first step that blocks (to the house, when
+  nothing is lit and no step is to blame), once (`--dur-path`); below,
+  and while not known, the path is dashed. A
   blocking step's fix sends exactly the `dimmer.set` of each dimmer it
   shows (`WhyFix.raises`; decision 19, item 4), in one undo step, or is
   words with no button. The last step ("The house") reports what came of
   the others and is not drawn amber. Opened from a card's amber line or
   "Why?", and from a place's screen ("Why is this dark?") when it is dark
   or part dark as measured (P5.3). A look that has gone says so and leads
-  to Tonight.
+  to Tonight, with a 44 px target (review 2, S1).
 - **P8.2. What the sweep reads, as these screens needed it**
   (`ui/e2e/sweep/inspect.mjs`, `sweep.mjs`; C3's check unchanged). A
   text's fragments are cut to what its ancestors' overflow leaves on
   screen (WP3's `shownOf`, which this package first did its own way and
-  now uses), and a fixed or sticky bar pinned to the window, drawn above
-  the words,
-  removes exactly the region it covers, in both dimensions (words
-  scrolling under the tab bar; after WP4 review 1, M6, an element over
-  one pixel no longer drops the whole fragment); a piece a bar leaves 3 px
-  or less of is not read,
+  now uses), and whatever is drawn above the words removes exactly the
+  region where it hides them, in both dimensions: only where it paints
+  solid or blurs (F4c.2 items 5 and 6; words scrolling under the tab bar;
+  after WP4 review 1, M6, an element over one pixel no longer drops the
+  whole fragment; after review 2, R3, a transparent footer hides nothing.
+  The text's own cover test, `coverOf`, which `main` took from the first
+  element hit, uses the same rule); a piece a cover leaves 3 px
+  or less across, or under 40% of its line's height, is not read,
   and a fragment keeps C3's mark that the window cuts it. `settle` also
   waits for the fonts a new text size asks for, and `ready` waits while
   anything says `aria-busy="true"` (the light path until its answer and
@@ -3199,9 +3379,8 @@ Decisions here are numbered by the slice that made them.
   frame rate on a chase, a firework and both as cues of a looping show
   (`app.TestFingerForMinutes`: each change, and every frame against the
   one before), and review 2's slow swings (`app.TestSlowSwings`). Since
-  nothing depends on a drag's length, these drags last seconds;
-  `GLOWSTACK_DRAG_SMOKE=1` runs them at the minutes they were first
-  written with, as a soak.
+  nothing depends on a drag's length, these drags last seconds, and run
+  on the cases that reach the code.
 - **E2b.7. In step, and not.** Looks never re-anchored stay in step on
   absolute time, as before. A look on several places is one layer and
   stays one pattern. Two layers whose speeds changed separately (two WLED
@@ -3289,16 +3468,26 @@ large site (about 28,000 lights) that cost 16 ms a frame during a drag.
   the same frames cost 24 to 32 ms dragged. One change costs 0.03 to
   0.06 ms (0.17 ms for a show's cue), on the goroutine that makes it.
   These are CPU costs, but on a shared machine the medians still move by
-  up to about 1 ms between one `-count 5` and the next. `app.TestDragSmoke`
-  (`GLOWSTACK_DRAG_SMOKE=1`) runs the real frame loop for 5 s per
-  condition and logs late frames with the load average; it is
-  informational, since wall-clock time on a shared machine follows the
-  load. `app.TestLongDragHoldsItsMemory` (fictional site) and
-  `app.TestLargeDragHoldsItsMemory` (large site, after every act of its
-  120-second show has played) check that a drag of thousands of changes
-  leaves no more live objects than a few dozen (so one kept per change or
-  per frame fails, however small) and no more bytes than four minutes
-  allowed, in proportion (the four minutes with `GLOWSTACK_DRAG_SMOKE=1`).
+  up to about 1 ms between one `-count 5` and the next.
+  `app.TestLongDragHoldsItsMemory` (fictional site, once its show has
+  played and the history is full) checks that a drag of 240 changes and
+  80 frames leaves what the App reaches through its fields (bytes, and
+  slices' and maps' entries), the goroutines Glowstack started, and the
+  live objects Glowstack's code allocated (by allocation site, from the
+  memory profile) as they were. It never reads the process's heap as a
+  whole: the runtime's own caches (an OS thread's `m`, goroutines' `g`s,
+  sudogs) grow to a high-water mark under load and are never freed,
+  which moved a settled reading by 13 kB in a span that held nothing
+  more. Each reading is deterministic, so its bounds are set by the
+  smallest leak it must see. The structures a drag passes through are
+  held one by one as well: the stack's entries
+  (`stack.TestALongDragKeepsTheStackItsSize`), the engine's render
+  layers and places (`engine.TestALongDragKeepsTheEngineItsSize`), the
+  history's capacity (`journal.TestAFullHistoryKeepsItsSize`), an
+  anchor's track (`clock.TestAnchorHoldsUpOverTensOfThousandsOfChanges`)
+  and, on the ui's side, a session's records, its undo and its marks'
+  footprints, the hub's changes and the socket's pongs
+  (`uiapi.TestALongDragHoldsNothingPerChange`).
 
 ### Delivered brightness (slice E3b)
 
@@ -4118,6 +4307,238 @@ it (`internal/uiapi/place_commands.go`; the document's side is
     unmarked), and `TestReloadThatChangesAGroupMarksIt` is review 8's
     case.
 
+### Travels kept by the app (slice E4)
+
+`mappings.saved.yaml` in the data folder (`config.Travels`;
+`docs/design.md`, "Travels kept by the app"), the commands that write it
+(`internal/uiapi/travel.go`) and its write (`internal/app/travels.go`).
+
+- **E4.1. Over mappings.yaml, merged once the config stands on its own.**
+  `config.LoadOver` validates the config files first, then reads the
+  saved file (`DecodeTravelsFile`: one document, schema 1, no unknown
+  field, each travel's fields through the same decoder and checks as
+  `mappings.yaml`, ids unique and not built-in or deleted) and merges it
+  into `Flows` and `Mappings` (`mergeTravels`): a config travel changed
+  here takes its place, one made here is added, a deleted id the config
+  does not define is a `local` mapping of that id. A file that does not
+  load is a warning (`TravelsErr`), never a failed start; it is not used
+  and not written. `layout.SolveMappings` falls back, with a warning, for
+  a saved travel that no longer solves (the config's own of that id, else
+  `local`), so the data folder never stops a start or a reload
+  (`TestSavedTravelsGoOverTheConfigs`). `Mappings.Fallback` keeps why;
+  the site document's travel keeps its definition's kind, `def` and
+  handle and adds `fallback` (the kind in use and the problem in words),
+  and `travel.save` repairs it under its own id, which clears it
+  (`TestATravelThatFellBackIsRepairedUnderItsID`).
+- **E4.2. A look that is on follows its saved path** (M4's finding). A
+  travel command stages the file it leaves (`House.SetTravels`), written
+  at the commit as `places.yaml` is (E7.2, decision 16 in the records:
+  one replace, the final comparison, a `.prev`). Before the replace, the
+  travels whose definition the new file changes are solved
+  (`solveChanged`); after it, `layout.Mappings.Replace` gives a set with
+  those in place and every other mapping the same `*Mapping`, and
+  `engine.Engine.SetMappings` puts it in the engine in use, with a new
+  generation. `Engine.Resolve` resolves again each cached layer resolved
+  with another set: its effect instance is kept, and its geometry when
+  its mapping (and its show's cue mappings, by identity in `shape`) did
+  not change. A frame resolves with one set (`ResolveWith`, given the set
+  the frame loop's view was taken with, the same lock as its generation),
+  so a save landing mid-frame never draws two paths of one travel in one
+  frame (`TestAFrameUsesOneSetOfMappings`, review 1's forced
+  interleaving). So a look on the house and in `App.Preview` (the same
+  engine), and a cue of a show that names the travel, are drawn along
+  the new path from the next frame, with their patterns carrying on. A
+  screen's try-on feed and the old live map's preview make a new engine
+  at a new generation, so their stateful patterns start again on any
+  travel write, a rename included; left for D6 to keep or to judge
+  (review 1, N1). No reload, no other look changes
+  (`TestALookThatIsOnFollowsItsSavedPath`: a config travel saved and
+  restored under a show on the house, a travel made here saved, deleted
+  and undone under a gradient, read from the frames sent). The show code
+  is not touched: a cue names its mapping by id through `Def.Extra`.
+- **E4.3. Deleting keeps the id.** A travel made here and deleted stays
+  in `deleted`; its id is then `local`, so a look that names it (on the
+  house, in the library, in a show) travels each strip by itself and is
+  never dropped, and `newTravelID` never gives it again. Undoing the
+  making of a travel deletes it the same way.
+- **E4.4. Undo and marks as for places** (E7.7, decision 18). The values
+  are `travel/<id>` (the fields kept here, none, or deleted), `tname/<id>`
+  and `order/travel`; their things are `travel:<id>` (existence),
+  `travel:<id>/def`, `travel:<id>/name` and `order:travel`, and a reload
+  marks them as it marks a place's. A travel command never joins an undo
+  group (`run.discrete`), so no step holds a travel and a place, whose
+  files are written apart; `App.Change` refuses a change that stages
+  both.
+- **E4.5. Asks first, names the version** (decision 19). `travel.save`,
+  `.restore` and `.delete` carry the version of the travel the screen
+  showed (`Travel.Version`, `config.TravelVersion` of its fields), refused
+  `changed` when it moved; a screen must send it. When a look uses the
+  travel (`travelUses`), they answer `needs_confirm`, naming every look
+  and which are on the house now. Which travels a look draws with has one
+  answer, the renderer's: `engine.Engine.Travels` reports what the same
+  build chose (its own mapping, or its segment's, zone's or the global
+  default when it names none, `""` included; each mapping its show's cues
+  name; an inline one left out), and the question, the topics' `travels`
+  and the library all read it; the library leaves out only a default a
+  look reaches by its place (review 2, M2;
+  `TestTheQuestionCountsALookOnItsPlacesDefault`). A look on the house counts from what it
+  holds itself (its own copy, decision 17), named as the house names it;
+  a library entry stands for it only while it is exactly what the house
+  shows, so a deleted or since-changed library entry never hides the
+  copy that will change (review 1, M1;
+  `TestTheQuestionCountsALookOnTheHouseByItsOwnCopy`). Rename, move and duplicate change
+  no look and do not ask. `travel.save` with `item` makes a try-on look
+  that carries the travel unsaved (an inline mapping of the same fields)
+  travel along the saved one, at the same commit.
+- **E4.6. The handles' needs** are in the site document
+  (`Travel.Handle`, `Site.Nodes`), computed from the merged definition and
+  the solve (`travelHandle`); slice D6 draws them. Compass words are not
+  given: the config has no north, so an arrow across the ground reads
+  "The way the arrow points" and gives its heading in degrees.
+
+### Shows drafted, rehearsed and saved (slices E9a, E9b)
+
+A screen's draft show and its rehearsal clock (`internal/uiapi/show.go`,
+`rehearse.go`), shows kept in the app (`showlib.go`,
+`internal/app/shows.go`, `config/shows.go`), and the copy of a show each
+layer owns.
+
+- **E9a.1. A draft is one screen's, drawn in its own frames.** `show.open`
+  gives a session a draft: a copy of a saved show, or a new one. The
+  `show.*` commands change it (`set`, `cue.add`, `cue.change`,
+  `cue.move`, `cue.remove`, `act.add`, `act.change`, `act.remove`,
+  `undo`, `close`); `rehearse` moves its clock. A draft is an immutable
+  `draftState` replaced whole and staged with `House.Also`, so a draft
+  command is a house transaction that changes nothing on the house: its
+  deadline is checked at its commit and a refusal leaves nothing
+  (`TestEveryShowCommandIsRefusedWhenLate`,
+  `TestEveryShowCommandLeavesTheHouseAlone`). While a draft is open the
+  screen's own frames (`tryDraw`, flagged as its own, and paused when the
+  rehearsal is) are the draft by itself, never the try-on and never the
+  house; it counts toward the eight screens drawn at once. A draft is
+  never registered: its layer owns a copy of it (E9b.2), which the
+  engine plays. It is not a step of the screen's undo: it keeps up to 50
+  earlier drafts for `show.undo`, which names the version shown
+  (decision 19). Every version of every draft, and every cue's and act's
+  key (`c3`, `a7`), comes from a counter for the whole start of the
+  server that only goes up, so none is given twice, to another draft or
+  another screen's (WP19 review 1, R1;
+  `TestR1ADraftsVersionsAndKeysAreNeverReused`). A draft also has a life
+  (`ShowDraft.Draft`), from its `show.open` to its close or the open that
+  replaces it, from the same kind of counter. Every command that changes,
+  rehearses or closes a draft (`show.set`, the cue and act commands,
+  `rehearse`, `show.close`) names the life it was pressed on, and one
+  guard (`draftFor`), inside the command's transaction, refuses it as
+  `changed` when the screen's draft is another one; edits in a row on one
+  draft name the same life and never refuse each other. `show.save` and
+  `show.undo` name a version, which no other draft has. `show.open`
+  replacing a draft with changes not kept must name it (`replace`). So a
+  press made on a draft since closed or replaced is refused, never
+  applied to the draft there is now, and never closes or replaces one
+  with unsaved work (WP19 review 2, M1;
+  `TestM1ACommandForAReplacedDraftChangesNothing`). Order is the draft's
+  list, and an undo puts back the whole earlier draft, so a cue comes
+  back where it was. Only its own screen changes a draft, so nothing else
+  can move a cue. Nothing in a command's path loops without a bound: a
+  new cue's name is the first free of `base`, `base-2` … `base-999`, over
+  an id cut to leave room for the number, and is refused with the reason
+  past that; a step is clamped to the marks there are (R5).
+- **E9a.2. The rehearsal clock.** A `clock.Preview` of the house's clock
+  per draft, paused at 0:00 when opened (paused first, then its origin
+  read, so the draft's age is exactly 0). The draft's layer was made at
+  the clock's origin, so the show's time is the show clock of its age.
+  A change of a speed (the show's own, or a cue's) is anchored at the
+  rehearsal clock's time, as the try-on's are at its clock
+  (`stack.SetDrawnClock`'s rule): `TestARehearsalSeeksAcrossASpeedChange`
+  seeks back across a turn and a change 0.3 s after it, then forward, and
+  draws the same frame. A seek is to a moment of the show: the clock is
+  set on the line the show's time follows since its latest change of
+  speed (before that line, the look is drawn as it is now, with no turn,
+  as `clock.Slack` says). The rehearsal's loop decides what is drawn,
+  both ways, whatever the show's own setting: the drawn layer's `loop`
+  is the clock's, so the clock never says one thing and draws another. A
+  draft opens looping as its show does, and `show.set loop` sets the
+  rehearsal's too, until `rehearse loop` says otherwise (R4,
+  `TestR4TheRehearsalsLoopDecides`). Turning it off stays where it was. Nothing on the house runs on this
+  clock: a look on the house ends on the house's clock alone
+  (`TestATwoCueShowIsMadeChangedAndRehearsedHere` moves the rehearsal
+  two hours on beside a look with an hour left).
+- **E9a.3. Step by act.** `rehearse {step: n}` goes to the next act's
+  start, or this act's (the one before within a second of its start); a
+  show with no acts steps by its cues' starts. Never past the end.
+- **E9a.4. A cue's own light** is six colors of its pattern's thumbnail
+  picture (`api.Strips.StripLight`), cached; a show inside the show, the
+  first color of each of its cues. It is in the mine topic beside the
+  cue.
+- **E9b.1. Kept in a file of its own.** `shows.saved.yaml` in the data
+  folder, loaded strictly as `places.yaml` is (E7.1) and written as it is
+  (E7.2, decision 16): one replace, whose last steps are the command's
+  deadline, the comparison with the file as read, and the rename, with
+  the previous generation kept. A config show changed here is the app's
+  version in its place, with the original's hash kept in the same file,
+  so "Changed here" and "the original changed" are known; it has
+  `show.restore` and no delete. A show can't be deleted while another
+  contains it, and can't go inside one that contains it. Each write is
+  one undo item whose footprint is `show:<id>`. The marking point is
+  `app.WatchShows`, with the shows' lock held. A screen's write or undo
+  marks the items on the shows it changed. A reload is a source: every
+  reload marks every item on a show, whatever it changed, comparing
+  nothing (R2; as E7 ended doing for places). A command's own items are
+  registered at that point, inside `SetSavedShow`, before its locks are
+  let go (`ShowChange.Commit`, the command's `register`, as F5a's
+  `marks.commit` does at the house's commit), and an undo judges its
+  marks there too, before it writes (`ShowChange.Check`), so no other
+  change can fall between a write and its marks or a judgment and its
+  write (R3; `TestR3TheWriteAndItsMarksAreOne`, with a reload made at
+  each moment). The undo item itself is built only from what the write
+  hands `Commit`: the entry it replaced and the one it left, both read
+  under its lock, the hash kept of a config show's original worked out
+  there too; restore's and delete's rules are judged by `Check` on the
+  config as the write finds it. Nothing read before the lock goes into an
+  inverse or decides whether a change may be made (WP19 review 2, M2;
+  `TestM2ASavesInverseIsWhatItsWriteReplaced`, with a reload made as the
+  save asks for its write). Saving as a new show is its own intent
+  (`ShowChange.Create`): the write chooses the id under that same lock,
+  the one the name makes if no show, pattern or look has it, else the
+  next free one, and hands back the id written, so it never replaces a
+  show, even one a reload brought in after the press (WP19 review 3, M1;
+  `TestM1SavingAsNewNeverReplacesAShow`). Saving over the show a draft
+  was opened from stays a replacement. `TestNoShowsWriterBypassesTheWatch` and
+  `TestEveryShowWriteRegistersAtTheMarkingPoint` fail if a writer
+  bypasses either. So undo asks exactly when someone else changed the
+  show since, or a reload happened
+  (`TestShowUndoAsksIffSomeoneElseChangedTheShow`).
+- **E9b.2. A layer owns its show** (decision 17, for shows).
+  `stack.Layer.Show` is a copy of the show the layer plays, its pattern's
+  or its look's, and of every show inside it, with its version
+  (`effects.ShowVersion`); `stack.Stack.Pin` (`app.PinShow`) gives it
+  when the layer is given its look or pattern, and it is saved beside the
+  layer in `state.json` (as `show`; older programs ignore it). The engine
+  plays the registered show while its version is the copy's and one
+  built from the copy (`effects.BuildShows`, cached by version)
+  otherwise, including when the show is no longer registered. So saving,
+  restoring or deleting a show, a reload after a hand edit, and a restart
+  never change what is on; `show.put_on` (naming the version shown) and
+  any other put-on give the show as it is now. A layer restored from a
+  `state.json` written before this is given the show as it is at start.
+- **E9b.3. Registered without a restart.** The effects registry is safe
+  to change while running (`Replace`, `Remove`). The shows in effect
+  (`Config.ShowsInEffect`: the config's, in the app's version where
+  changed here, then the ones made here) are registered at start, at
+  every reload (a reload now also registers shows added to
+  `presets.yaml` by hand, with no restart), and at once by a save. A show
+  replaced keeps its WLED fx id; a new one takes the next free one; one
+  that doesn't build is left out with a warning (a config show that
+  doesn't build still fails the start, as before).
+- **E9b.4. Sixteen WLED ids.** `nextFX` returns −1 when 240 to 255 are
+  taken; a Def bound to a negative id now has no binding (it was bound
+  to −1, so the 18th failed as "WLED fx −1 already bound").
+  `TestAConfigWithTwentyShowsLoads`.
+- **Cost.** One rehearsal frame of the thirty-act show on the large site,
+  at a moment where its cues overlap: 12.07 ms/op, 80 allocs/op (median
+  of 5, `go test -bench RehearsalFrame -count 5 ./internal/uiapi`), beside
+  the house's own frame at 10.48 ms/op on the same run.
+
 ## Live map
 
 `internal/mapview`, at `/map/`. The routes are listed in its package doc.
@@ -4187,7 +4608,18 @@ map and `/api/v1/` unchanged.
   to the API relative to the mount. The client resolves every URL against
   those (`ui/src/api/base.ts`), so the page works at a deep path and
   behind a proxy under any prefix. The router pins `<base>` to the
-  absolute mount at boot (F4a.2).
+  absolute mount at boot (F4a.2). What holds it: C1 (`tryon.test.mjs`)
+  runs two phones behind a proxy under `/prefix` and checks that every
+  request stays under it and every route is reached there; the unit tests
+  of `apiURL` and the router hold the same on their paths;
+  `TestBehindProxy` holds the server's `<base>` and meta tags. A request
+  or navigation planted to leave the prefix (the API base built from `/`,
+  the router's push to `/v2/…`, a URL resolved against the origin) was red
+  in C1 and in a unit test each time, and green in the sweep, which runs
+  unprefixed. The URL rule in `tools/style.ts` is a lint for the paths
+  those do not run: it reads URLs at their sinks, and does not see a URL
+  built wrongly inside a file `BUILT_URLS` lists, an alias of a local's
+  method, or a spread or shorthand into an object.
 - **Routes and shells.** Every screen and sheet has a path
   (`ui/src/app/routes.ts`; the table is in `design.md`, "The
   interface"). Below 900 px the phone shell, from 900 px the desktop
@@ -4242,14 +4674,55 @@ map and `/api/v1/` unchanged.
   type for the same JSON (a union of strings, a tuple).
 - **Checks.** `scripts/check.sh` runs everything: license headers, the
   front end's dependency limit, type check, style rules, unit tests (`node --test` on
-  `ui/{src,tools}/**/*.test.ts`), build and first-load budget, `go vet`,
+  `ui/{src,tools}/**/*.test.ts`), build, first-load size (watched) and chunk check, `go vet`,
   `go test -race`, the compatibility test (always uncached: it builds both
   binaries itself, so Go's test cache can't see a change), the live
   map's Node tests and the end-to-end tests
   (`ui/e2e/*.test.mjs`, Playwright from `$PLAYWRIGHT`), which include the
   sweep (F4c.1 to F4c.3; what it guarantees is F4c.2); their browsers
-  draw on the GPU, and one test in software (C2.1, C2.3). Its last line says
-  what it skipped and what is not installed. `scripts/check-each.sh BASE`
+  draw on the GPU, and one test in software (C2.1, C2.3). The end-to-end
+  step (`ui/e2e/select/run.mjs`) runs what it can tell a change reaches:
+  each browser file, and each route of the sweep, is skipped while every
+  input it recorded when it last passed is as it was. Where it cannot
+  tell, it runs. It is not complete: `run.mjs`'s header lists what it
+  cannot see, and what backs it. **A full run
+  (`GLOWSTACK_E2E_ALL=1`) is made once when a branch lands**, so a gap in
+  the selection delays a failure until then; it does not let one through.
+  Its inputs are recorded when
+  it passes: the files its processes loaded, read or ran, the Go programs
+  it started (as their sources), the app's sources its pages ran or
+  loaded (V8's coverage, mapped through a twin build's source maps), the
+  CSS modules whose classes were on its pages (a module with a global
+  rule, one outside the grammar read, or one that brings in a file by
+  `composes`, `@import` or `@value`, whole, with what it brings in), what
+  the build reads unnamed (env files there or not, the mode, the page's
+  variables as Vite's own resolveConfig for a build gives them, in a
+  process started with the step's starting environment, the environment
+  its tools read, what the config imports), the environment its code
+  reads (any form not recognized reads all of it; it is handed whole to a
+  program only as the options of a call that starts one, known by what
+  its callee is bound to: child_process's import, or the Playwright
+  package `launch.mjs` binds), node's options as inherited
+  (only plainly written options known to load nothing are cacheable),
+  the selector's own code, and node's,
+  Chrome's and Playwright's versions. A pass counts only if it holds
+  every input any pass of its test file has held; a file's passes of
+  the state it runs in are revoked before it runs, so a failure or an
+  unfinished run leaves none to fall back to; and when nothing runs, the
+  shipped build is checked to be this tree's. The record is kept in the
+  repository's git folder, never committed.
+  `GLOWSTACK_E2E_ALL=1` runs everything: required once before a branch
+  lands, and it refuses to start while anything would narrow it
+  (`SWEEP_ROUTES`, `PLANTS_ONLY`, `GLOWSTACK_RECORD_TOUCH`, node's test
+  filters in `NODE_OPTIONS`, test files named), naming it, and fails
+  unless every queued file started, exited 0 and reported a test that
+  ran, with no skipped suite, no todo, and no skipped test but the one
+  `ALLOWED_SKIPS` names by its file, kind, nesting, name and reason
+  (`mount.test.mjs`'s WebKit test). That a test ran is what node reported; it is
+  not proof that the test reached its assertions. `run.mjs --plan` says what would run and why;
+  `ui/e2e/select/holes.mjs` checks the records against a coverage of each
+  file. The last line says what ran, what was skipped as unchanged, what
+  else it skipped and what is not installed. `scripts/check-each.sh BASE`
   runs it on every commit after BASE, each in a clean checkout.
 - **Review tools.** `scripts/routes.sh URL` prints every screen's path
   for a running instance (F4c.4); `scripts/shots.sh BASE..TIP OUT`
@@ -4407,9 +4880,11 @@ and as a tripwire that can only close the gate.
 
 *The protocol.* The client sends `{"type":"ping","n"}`, `n` counting up
 from 1 on each socket, every 0.5 s and at once on: a new socket, a
-resume (`pageshow`, `resume`), the page shown again, a late timer check
-(more than 1 s since the last), or the tripwire (the wall clock running
-2 s further than the monotonic clock between two checks). The hub answers
+resume (`pageshow`, `resume`), the page shown again, or the tripwire
+(the wall clock running 2 s further than the monotonic clock between two
+checks). A late timer check pings as the timed ping does, and is no
+uncertainty: the monotonic clock ran through it, so the evidence's age
+stays exact. The hub answers
 `{"type":"pong","n","at"}`, `at` being its monotonic clock in ms since it
 started, after any state that was pending and ahead of frames, and keeps
 the pongs it sent on that socket. Each of those events except the timed
@@ -4435,7 +4910,7 @@ uncertainty while Checking does not restart the 1.5 s.
 |---|---|---|---|---|---|---|
 | Evidence age: since the newest counted ping was sent | Client monotonic, from the moment the ping was sent | Not measured; resuming is an uncertainty, so the old evidence no longer counts | Exact at every press; the drawn gate closes up to D late | Unaffected. Only a wall clock running more than 2 s ahead of the monotonic clock trips the tripwire (an uncertainty); a backward jump changes nothing, and the evidence stays valid until it is 3 s old on the monotonic clock | Starts with no evidence (Checking) | Live at most **3 s** after the last ping that was answered was sent, **3.25 s** with the 0.25 s check: so a link that dies while the page runs shows live for at most 3.25 s |
 | Checking, until a counted pong | Client monotonic | – | Lost at the first check 1.5 s after Checking began | Unaffected | Checking from the start | At most 1.5 s, then Lost: the bar is up 4.75 s after a link dies on a running page, plus however late the page's timers run (measured 5.03 to 5.09 s with the machine's load average at 53) |
-| Floor | A ping number, not a time | A resume raises it: pongs to pings sent before the stop, still buffered, never count, so a page resumed onto a dead link opens no control at all | A late check raises it | The tripwire raises it | Set at the first ping | – |
+| Floor | A ping number, not a time | A resume raises it: pongs to pings sent before the stop, still buffered, never count, so a page resumed onto a dead link opens no control at all | A late check does not: a pong to a ping sent before it counts with its true age, on a clock that ran | The tripwire raises it | Set at the first ping | – |
 | `at` in a pong | Hub monotonic, ms since it started; the client only echoes it | Unaffected | Unaffected | Unaffected | The hub's record of pongs is per socket | – |
 | A command's stamp `{n, at, ago}` | The newest counted pong (`n`, `at`), and `ago`, client ms from sending that ping to the press | `stamp()` is null while Checking or Lost | Evaluated at the press | Unaffected | A pong from an older socket is not on the current socket's record | The hub refuses, on its own clock, unless `(n, at)` is a pong it sent on the session's current socket, `0 ≤ ago < 3000`, and `now − at ≤ 4000`. The deadline `at + 4000` is checked again at the moment a change is made (F5a). A press comes after its pong was answered, so `now − at` is never less than the time from the press, whatever the client's clocks did |
 | Asking for a session | A 5 s timer (`setTimeout`) | – | A late timer gives up later; nothing is sent meanwhile | Unaffected | – | A try fails within 5 s plus D |

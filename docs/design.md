@@ -85,6 +85,8 @@ hand-edited ones:
 |---|---|---|
 | `anchors.yaml` | Measured anchors from calibration; overrides `layout.yaml` | Calibration |
 | `presets.saved.yaml` | Presets saved through the API or HA; adds to `presets.yaml` | Saved from HA |
+| `places.yaml` | Places' names, order and groups, kept by the app | A place renamed, moved or grouped |
+| `mappings.saved.yaml` | Travels made, changed, named, ordered and deleted in the app; over `mappings.yaml` | A travel saved in the app |
 | `state.json` | The current stack | Every change (debounced) |
 | `brightness.json` | Master and zone brightness, so a restart doesn't jump to full | Every change (debounced) |
 | `dimmers.json` | Who last set the whole-house and each zone's brightness, and when | Every change (debounced) |
@@ -657,6 +659,56 @@ saved in the instant between that comparison and the replace can be
 lost, so edit the file with Glowstack stopped, or expect a refusal on its
 next write; the file each write replaced is kept as `places.yaml.prev`.
 
+#### Travels kept by the app
+
+A mapping is a "travel" in the interface. Travels made or changed in the
+app are kept in the data folder's `mappings.saved.yaml`, written by the
+`travel.*` commands (slice E4), and read over `mappings.yaml`, which is
+never written:
+
+```yaml
+schema: 1
+travels:                    # each takes a mappings.yaml entry's fields
+  - { id: falling, kind: axis, direction: [0, 0, -1] }   # made here
+  - { id: front-sweep, origin: gate-w }                   # a config travel changed here
+names: { falling: Falling from the tower, east-west: Across the yard }
+order: [falling, front-sweep]   # an id not listed keeps the config's order
+deleted: [old-spiral]           # made here and deleted
+```
+
+- **A look that is on follows its saved path.** Saving a travel, restoring
+  a config travel to its original or deleting one changes every look that
+  moves along it at once, on the house and inside a show (a cue that
+  names it), with its pattern carrying on; a screen's try-on follows too,
+  its pattern starting again. Nothing is
+  reloaded and no other look changes. So the command asks first when a
+  look uses the travel, naming every one, and says which are on the house
+  now.
+- **Deleted** is only for a travel made here. Its id stays in `deleted`: a
+  look that names it travels each strip by itself (a `local` mapping of
+  that id), is never dropped, and no new travel takes the id. A config
+  travel has no Delete; changed here, it has Restore original.
+- **The config stands on its own.** A zone's or a segment's travel, and
+  the default, name `mappings.yaml`'s travels. A saved travel that no
+  longer fits the layout (a node it names was removed) is used as the
+  config's travel of that id, or else as each strip by itself, with a
+  warning; it never stops the config loading.
+- **The file is yours too**, and is guarded as `places.yaml` is: one that
+  doesn't load is logged, the config's travels are used, and it is not
+  written until you fix it; an edit on disk at Glowstack's final
+  comparison is never overwritten (the command is refused); the file each
+  write replaced is kept as `mappings.saved.yaml.prev`.
+- **What the studio's handles need** comes with each travel in the site
+  document (`Travel.Handle`): a path's start node, an arrow's direction
+  (with its heading across the ground, and whether it points more up or
+  down than across), a pin, a middle and its lap, a route's points; the
+  two directions in words ("Away from the start" and "Toward the start",
+  "Down" and "Up"); the lights it reaches first and last, a tie going
+  to the light that comes first in the house's order. A saved travel that
+  no longer fits keeps its own definition and handle, says what it is
+  used as meanwhile and why (`Travel.Fallback`), and is repaired by saving
+  it again under its own id.
+
 ### Mappings
 
 A mapping gives every pixel in its domain one or more coordinates. Coordinates
@@ -1090,11 +1142,30 @@ shows:
   applies to the cue that uses the route.
 - **Nesting.** A show may be a cue in another show (an act in an evening),
   and its parameters get two prefixes. Shows may be listed in any order;
-  a cycle is a load error. Shows live in `presets.yaml` only and, like
-  composites, take a restart to add.
+  a cycle is a load error.
+- **Acts, hold and speed** (optional). `acts:` names spans of the show's
+  time (`{ name, at, for }`; `for` unset runs to the next act or the
+  end), for the show editor's ruler and its "step by act"; they draw
+  nothing. `hold: false` lets a show that doesn't loop end at its end (its
+  cues go out, the background is left) instead of holding its last frame.
+  `speed:` is the show's own playback speed (its `rate`, 1 by default).
+- **Made in the app.** Shows made or changed in the app are kept in the
+  data folder's `shows.saved.yaml`, which the old program never reads; a
+  show there with the id of one in `presets.yaml` is the app's version of
+  it ("Changed here", with the original's hash beside it), and
+  `presets.yaml` is never written. The shows are registered at start, at
+  every reload and at once when one is saved: no restart. A file that
+  doesn't load is a warning (the config's shows still play) and is not
+  written over until it is fixed.
+- **What is on keeps playing.** A look that plays a show owns a copy of
+  it and of every show inside it, kept beside it in `state.json`: saving,
+  changing, restoring or deleting the show, a reload after a hand edit or
+  a restart never changes a show that is on. Putting it on again does.
 - **WLED.** Shows get fx ids from 240 up, after the composites, with
   the same automatic slider bindings, so HA can pick a show as an
-  effect on a zone.
+  effect on a zone. There are sixteen: a show or composite past the
+  sixteenth loads with no WLED binding. A show changed in the app keeps
+  its id; a new one takes the next free one.
 
 ### Sub-pixel motion
 

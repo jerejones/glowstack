@@ -9,7 +9,7 @@
 // glowstack.yaml (optional settings), controllers.yaml, layout.yaml,
 // areas.yaml, mappings.yaml, palettes.yaml and presets.yaml. The data folder
 // is written by Glowstack: anchors.yaml (measured anchors that override
-// layout.yaml) and presets.saved.yaml. Every file carries `schema: 1`.
+// layout.yaml), presets.saved.yaml, places.yaml and mappings.saved.yaml. Every file carries `schema: 1`.
 //
 // Load checks everything that can be checked per file and across files by
 // id (controllers, areas, mappings). Graph checks (nodes, anchors, overlaps)
@@ -64,10 +64,18 @@ type Config struct {
 	// ones hide or shadow them (WithSaved).
 	ownPresets    []Preset
 	ownComposites []Composite
-	Presets       []Preset         // presets.yaml then presets.saved.yaml (Saved set)
-	Composites    []Composite      // presets.yaml then presets.saved.yaml
-	Shows         []Show           // presets.yaml
-	Anchors       []AnchorOverride // anchors.yaml from the data dir
+	Presets       []Preset    // presets.yaml then presets.saved.yaml (Saved set)
+	Composites    []Composite // presets.yaml then presets.saved.yaml
+	Shows         []Show      // presets.yaml
+	// SavedShows is the data folder's shows.saved.yaml (slice E9b): shows
+	// made or changed in the app. SavedShowsRead is its bytes as Load read
+	// them (nil: there was no file), so a write can tell that it changed on
+	// disk since; SavedShowsErr is why it does not load, and the app then
+	// won't write over it. ShowsInEffect puts the two lists together.
+	SavedShows     ShowsFile
+	SavedShowsRead []byte
+	SavedShowsErr  error
+	Anchors        []AnchorOverride // anchors.yaml from the data dir
 	// The rest of anchors.yaml. Load has already applied them to Layout
 	// (see measured.go); they're kept so calibration can rewrite the file.
 	Ends         []EndOverride
@@ -83,6 +91,18 @@ type Config struct {
 	// file is never written over, and the config loads all the same.
 	PlacesRead []byte
 	PlacesErr  error
+	// Travels is mappings.saved.yaml from the data dir (slice E4): the
+	// travels kept by the app, already merged into Flows and Mappings.
+	// TravelsRead is its bytes as read (nil: no file), TravelsErr why it
+	// does not load (then it is not used and never written over).
+	Travels     Travels
+	TravelsRead []byte
+	TravelsErr  error
+	// own are the config folder's travels, before the saved ones (checked
+	// and with their defaults), and ownFields each one's fields as written.
+	ownFlows    []Flow
+	ownMappings []Mapping
+	ownFields   map[string]map[string]any
 	// Warnings are problems that don't stop the config loading, e.g.
 	// anchors measured when a run had a different length. The layout
 	// solver passes them on in Layout.Warnings.
@@ -153,6 +173,7 @@ func LoadOver(dir, dataDir string, over map[string][]byte) (*Config, error) {
 	c.Anchors = anchors.Anchors
 	c.Ends, c.Gaps, c.MeasuredDead = anchors.Ends, anchors.Gaps, anchors.Dead
 	c.loadPlaces()
+	c.loadSavedShows()
 	if err := c.resolve(); err != nil {
 		return nil, err
 	}
@@ -162,6 +183,9 @@ func LoadOver(dir, dataDir string, over map[string][]byte) (*Config, error) {
 	if err := c.Validate(); err != nil {
 		return nil, err
 	}
+	// The app's travels go over the config's once the config stands on
+	// its own: the config files never depend on the data folder's.
+	c.loadTravels(over)
 	return c, nil
 }
 

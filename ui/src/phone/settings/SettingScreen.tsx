@@ -23,9 +23,7 @@ import { DARK } from '../../kit/ledColor.ts';
 import { HeldValue, type Phase } from '../../kit/useHeldValue.ts';
 import { useState } from 'react';
 import { navigate } from '../../app/router.ts';
-import { pathTo } from '../../app/routes.ts';
-import { settingTitle } from '../../kit/labels.ts';
-import { useTitle } from '../../app/Screens.tsx';
+import { pathTo, settingTitle } from '../../app/routes.ts';
 import { Bands } from '../../kit/Bands.tsx';
 import { ChoiceList } from '../../kit/ChoiceList.tsx';
 import { ColorEditor, onScreenColor } from '../../kit/ColorEditor.tsx';
@@ -45,8 +43,6 @@ import { cx } from '../../styles/cx.ts';
 export default function SettingScreen({ id, name, band }: { id: string; name: string; band?: string | undefined }) {
   const d = useLookScreen(id);
   const [favorites, setFavorites] = useState(loadFavorites);
-  // The route table names it plainly; the screen says the design's word, in the document's title too.
-  useTitle(d.look === null ? null : settingTitle(name, band));
   if (d.look === null) return <Gone />;
   const more = pathTo('look-more', { look: id });
   const bandAt = band === undefined ? null : Number(band);
@@ -119,6 +115,7 @@ export default function SettingScreen({ id, name, band }: { id: string; name: st
           label={row.label}
           palettes={d.site.palettes ?? []}
           value={v.kind === 'text' ? v.value : ''}
+          own={v.kind === 'stops' ? v.stops : undefined}
           favorites={favorites}
           onChange={(p) => set(p, true)}
           onFavorite={(p, on) => {

@@ -23,6 +23,7 @@ import (
 // the file at load and at reload, naming the line; commands then write
 // nothing, and the owner's bytes stay.
 func TestPlacesFileWithAKeyTwiceIsRefused(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"the file":        "schema: 1\nnames: {yard: Garden}\nnames: {shed: Barn}\n",
 		"names":           "schema: 1\nnames:\n  yard: Garden\n  yard: Courtyard\n",
@@ -73,6 +74,8 @@ func TestPlacesFileWithAKeyTwiceIsRefused(t *testing.T) {
 // readable again the same command is done. The same for an undo that
 // takes back a name and a look together.
 func TestAFailureBeforeTheRenameChangesNothing(t *testing.T) {
+	// Not parallel: it sets the storage package's hooks, which every
+	// test's writes would reach.
 	r := newRig(t, rigOptions{})
 	sc := r.screen("Hall phone")
 	sc.r.send("place.rename", sc.reqGroup("r1", "mixed"), map[string]any{"place": "yard", "name": "Garden"}).must(t)
@@ -112,6 +115,8 @@ func TestAFailureBeforeTheRenameChangesNothing(t *testing.T) {
 // power cut, and the file, the app and the house agree: for a command and
 // for an undo that takes back a name and a look together.
 func TestAFailureAfterTheRenameIsNotARefusal(t *testing.T) {
+	// Not parallel: it sets the storage package's hooks, which every
+	// test's writes would reach.
 	r := newRig(t, rigOptions{})
 	sc := r.screen("Hall phone")
 	fail := func(string) error { return errors.New("sync directory: injected") }
@@ -141,9 +146,7 @@ func TestAFailureAfterTheRenameIsNotARefusal(t *testing.T) {
 // screen left it. Another screen moved it: undo asks first, and refused
 // leaves it where they put it; confirmed, it goes.
 func TestUndoingAGroupsMakingAsksIfItWasMoved(t *testing.T) {
-	if raceShorter > 0 {
-		t.Skip("under -race, its sequence runs as the named case r3 M3 (TestUndoOfPlacesCounterexamples)")
-	}
+	t.Parallel()
 	r := newRig(t, rigOptions{site: "fictional-large"})
 	a, b := r.screen("A"), r.screen("B")
 	first := a.do("place.group", "a1", map[string]any{"name": "First choice", "places": []string{"porch-rail", "tower"}}).must(t).IDs[0]
@@ -171,6 +174,7 @@ func TestUndoingAGroupsMakingAsksIfItWasMoved(t *testing.T) {
 // Decision 16: each write keeps the file it replaced as places.yaml.prev,
 // one generation; the first write, with no file before, keeps none.
 func TestAWriteKeepsThePreviousFile(t *testing.T) {
+	t.Parallel()
 	data := t.TempDir()
 	copyTree(t, "../../examples/fictional/data", data)
 	r := newRig(t, rigOptions{data: data})
@@ -198,6 +202,7 @@ func TestAWriteKeepsThePreviousFile(t *testing.T) {
 // differently): refused at load and at reload with both lines, and the
 // owner's file is never written, by a command or by an undo.
 func TestKeysThatDecodeToOneNameAreRefused(t *testing.T) {
+	t.Parallel()
 	for name, text := range map[string]string{
 		"plain, binary":  "schema: 1\nnames:\n  yard: Garden\n  !!binary eWFyZA==: Courtyard\n",
 		"binary, plain":  "schema: 1\nnames:\n  !!binary eWFyZA==: Courtyard\n  yard: Garden\n",
@@ -248,9 +253,7 @@ func TestKeysThatDecodeToOneNameAreRefused(t *testing.T) {
 // refused, leaves C's group; confirmed, it goes. The same in a grouped
 // step.
 func TestUndoingAMakingSparesAGroupMadeAgain(t *testing.T) {
-	if raceShorter > 0 {
-		t.Skip("under -race, its sequence runs as the named case r4 M2 (TestUndoOfPlacesCounterexamples)")
-	}
+	t.Parallel()
 	for _, grouped := range []bool{false, true} {
 		r := newRig(t, rigOptions{site: "fictional-large"})
 		a, b, c := r.screen("A"), r.screen("B"), r.screen("C")

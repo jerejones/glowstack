@@ -6,7 +6,6 @@ package calibrate
 
 import (
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -36,7 +35,8 @@ import (
 //     is what would be worked out from the view now (the walk, the places
 //     along each strip it holds, and the config's own figures, by value
 //     against a fresh load, nil only when that load fails).
-//   - excluded: not session state: the app handle, the clock function,
+//   - excluded: not session state: the app handle, the clock function and
+//     its timers,
 //     the locks, the listeners, the run loop's flag, and the per-call
 //     bookkeeping each call resets (checked, wrote, keep).
 //
@@ -48,11 +48,12 @@ var fieldPolicy = map[string]string{
 	"steps": "value", "done": "value", "doneN": "value", "reloaded": "value",
 	"view":  "view",
 	"cache": "cache",
-	"app":   "excluded", "now": "excluded", "mu": "excluded", "lmu": "excluded", "listeners": "excluded",
+	"app":   "excluded", "now": "excluded", "timers": "excluded", "mu": "excluded", "lmu": "excluded", "listeners": "excluded",
 	"running": "excluded", "checked": "excluded", "wrote": "excluded", "keep": "excluded",
 }
 
 func TestEveryFieldIsClassified(t *testing.T) {
+	t.Parallel()
 	typ := reflect.TypeFor[Manager]()
 	for i := range typ.NumField() {
 		if _, ok := fieldPolicy[typ.Field(i).Name]; !ok {
@@ -253,9 +254,10 @@ func (f *fixture) audit() []string {
 // the whole session; a stale cache, or a view that is not the app's, is
 // found by the audit.
 func TestTheAuditSeesEveryRetainedField(t *testing.T) {
+	t.Parallel()
 	setup := func() *fixture {
 		f := newFixture(t, exampleDir+"/data", nil)
-		f.m.SetClock(f.clock.Now)
+		f.m.SetClock(f.clock)
 		op := f.m.As(screenA)
 		f.ok(op.Start(&eaveMid))
 		f.ok(op.Confirm(ConfirmOptions{})) // a saved step
@@ -357,11 +359,16 @@ type auditCall struct {
 // End is the old API's own and is never refused or late: it runs on time
 // only, and must leave nothing lit.
 //
-// Under the race detector it runs the reduced matrix (see matrix): every
-// call once, in one state (call i in state i mod 22), all three ways, and
-// every state with at least two calls; it leaves out the other 21 states
-// for each call. The full 22 × 47 × 3 runs without the race detector.
+// The cases are not the whole 22 × 47 × 3 product. Every rule above is
+// enforced in one place, Op.run (save, restore, the checks), so what a
+// case adds is a path through a call that changes something the save
+// must have copied. The cases are the product's paths: each one below
+// reaches statements of this package that no other case here reaches
+// (chosen from the whole product by coverage, which reached nothing the
+// cases do not), and every call is made at least once, refused at its
+// first check.
 func TestTheWholeSessionAroundEveryCall(t *testing.T) {
+	t.Parallel()
 	sw := Target{Kind: KindAnchor, Run: "shed-eave", Node: "shed-sw"}
 	end := Target{Kind: KindEnd, Run: "shed-eave", End: EndLast}
 	calls := []auditCall{
@@ -540,7 +547,7 @@ func TestTheWholeSessionAroundEveryCall(t *testing.T) {
 	)
 	build := func(t *testing.T, st state) *fixture {
 		f := newFixture(t, exampleDir+"/data", nil)
-		f.m.SetClock(f.clock.Now)
+		f.m.SetClock(f.clock)
 		st.setup(f)
 		f.clock.Advance(time.Minute)
 		// What the minute ended (a flash) is the tick's: it runs now, so
@@ -570,65 +577,190 @@ func TestTheWholeSessionAroundEveryCall(t *testing.T) {
 		}
 		return b.String()
 	}
+	type auditCase struct {
+		state, call string
+		md          mode
+	}
+	cases := []auditCase{
+		{"a dead range, the old API's", "aim at an end from a corner", lateFirst},
+		{"a dead range, the old API's", "aim if idle", onTime},
+		{"a dead range, the old API's", "back", onTime},
+		{"a dead range, the old API's", "old confirm", onTime},
+		{"a dead range, the old API's", "old forget", onTime},
+		{"a dead range, the old API's", "old next", lateFirst},
+		{"a dead range, the old API's", "old nudge", lateFirst},
+		{"a dead range, the old API's", "old previous", onTime},
+		{"a dead range, the old API's", "old select bands", lateFirst},
+		{"a dead range, the old API's", "old set", onTime},
+		{"a dead range, the old API's", "old side", onTime},
+		{"a dead range, the old API's", "old start", lateFirst},
+		{"a dead range, the old API's", "old start an end", lateFirst},
+		{"a dead range, the old API's", "pass", lateFirst},
+		{"a dead range, the old API's", "pass, a straight strip", onTime},
+		{"a dead range, the old API's", "stop", onTime},
+		{"a dead range, the old API's", "stop", lateFirst},
+		{"a dead range, the old API's", "undo, confirmed", onTime},
+		{"a gap", "back", onTime},
+		{"a gap", "confirm", onTime},
+		{"a gap", "confirm a length", onTime},
+		{"a gap", "confirm between the lights", onTime},
+		{"a gap", "dark", lateFirst},
+		{"a gap", "keep going", onTime},
+		{"a gap", "keep going", lateFirst},
+		{"a gap", "out", onTime},
+		{"a gap", "photo", onTime},
+		{"a gap", "photo off", onTime},
+		{"a gap", "set light", onTime},
+		{"a gap", "skip", onTime},
+		{"a gap", "skip", lateFirst},
+		{"a gap", "works", onTime},
+		{"a light out", "confirm a length", lateFirst},
+		{"a light out", "nudge side 1", onTime},
+		{"a light out", "out", onTime},
+		{"a light out", "set light", onTime},
+		{"a light out", "undo, confirmed", lateFirst},
+		{"a link, the old API's", "dark", lateSecond},
+		{"a link, the old API's", "old confirm and next", onTime},
+		{"a link, the old API's", "old forget", onTime},
+		{"a link, the old API's", "skip", onTime},
+		{"an end past its strip, the old API's", "old confirm and next", lateSecond},
+		{"an end past its strip, the old API's", "restore", onTime},
+		{"a pass, its last corner next (the save)", "confirm a length", lateSecond},
+		{"a pass, its last corner next (the save)", "skip", onTime},
+		{"a pass kept through the lease", "aim at an end from a corner", onTime},
+		{"a pass kept through the lease", "aim at its target", onTime},
+		{"a pass kept through the lease", "back", onTime},
+		{"a pass kept through the lease", "back", lateFirst},
+		{"a pass kept through the lease", "confirm a length", lateFirst},
+		{"a pass kept through the lease", "dark", onTime},
+		{"a pass kept through the lease", "old forget", onTime},
+		{"a pass kept through the lease", "old previous", onTime},
+		{"a pass kept through the lease", "old select bands", onTime},
+		{"a pass kept through the lease", "old start an end", onTime},
+		{"a pass kept through the lease", "pass", onTime},
+		{"a pass kept through the lease", "pass, a straight strip", onTime},
+		{"a pass kept through the lease", "restore a gap", onTime},
+		{"a pass kept through the lease", "skip", onTime},
+		{"a pass kept through the lease", "skip", lateFirst},
+		{"a pass kept through the lease", "stop", onTime},
+		{"a reload waiting", "old forget", onTime},
+		{"at its bound", "confirm a length", onTime},
+		{"idle, aimed", "confirm a length", onTime},
+		{"idle, nothing", "confirm a length", onTime},
+		{"idle, nothing", "dark", onTime},
+		{"idle, nothing", "old forget", onTime},
+		{"idle, nothing", "out", onTime},
+		{"idle, nothing", "photo as it is", onTime},
+		{"idle, nothing", "skip", onTime},
+		{"its target removed by a reload, waiting", "old side", onTime},
+		{"its target removed by a reload, waiting", "restore a gap", onTime},
+		{"lighting a corner, a step saved", "old forget", onTime},
+		{"photo mode on a strip", "photo brighter", lateFirst},
+		{"photo mode on a strip", "photo off", onTime},
+		{"photo mode on a strip", "photo off", lateFirst},
+		{"photo mode started while idle", "old forget", onTime},
+		{"practice", "confirm a length", onTime},
+		{"practice", "confirm a length", lateFirst},
+		{"practice", "old select bands", onTime},
+		{"practice", "out", onTime},
+		{"practice", "undo, confirmed", onTime},
+		{"stopped", "skip", onTime},
+		{"the band view, the old API's", "old confirm and next", onTime},
+		{"the band view, the old API's", "old forget", onTime},
+		{"the band view, the old API's", "old nudge", onTime},
+		{"the whole undo history", "aim at an end from a corner", onTime},
+		{"the whole undo history", "undo, confirmed", onTime},
+		{"undo in conflict", "undo, confirmed", onTime},
+		// Calls whose paths the cases above reach through other calls:
+		// each entry point is still made once.
+		{"lighting a corner, a step saved", "aim", lateFirst},
+		{"lighting a corner, a step saved", "nudge", lateFirst},
+		{"lighting a corner, a step saved", "nudge by 0", lateFirst},
+		{"lighting a corner, a step saved", "nudge past the bound", lateFirst},
+		{"lighting a corner, a step saved", "old select", lateFirst},
+		{"lighting a corner, a step saved", "photo, the strip", lateFirst},
+		{"lighting a corner, a step saved", "set the light it is on", lateFirst},
+		{"lighting a corner, a step saved", "side 0", lateFirst},
+		{"lighting a corner, a step saved", "side 1", lateFirst},
+		{"lighting a corner, a step saved", "start", lateFirst},
+		{"lighting a corner, a step saved", "start elsewhere", lateFirst},
+		{"lighting a corner, a step saved", "undo", lateFirst},
+	}
+	byName := map[string]auditCall{}
+	for _, c := range calls {
+		byName[c.name] = c
+	}
+	run := map[string][]auditCase{}
+	for _, k := range cases {
+		if _, ok := byName[k.call]; !ok {
+			t.Fatalf("no call %q", k.call)
+		}
+		if _, ok := states[k.state]; !ok {
+			t.Fatalf("no state %q", k.state)
+		}
+		run[k.state] = append(run[k.state], k)
+	}
+	for _, c := range calls {
+		if !slices.ContainsFunc(cases, func(k auditCase) bool { return k.call == c.name }) {
+			t.Errorf("the call %q is never made", c.name)
+		}
+	}
 	var runs atomic.Int64
-	run := matrix(slices.Sorted(maps.Keys(states)), len(calls))
 	for name, st := range states {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel() // each state's fixtures are its own
-			for _, ci := range run[name] {
-				c := calls[ci]
-				for _, md := range []mode{onTime, lateFirst, lateSecond} {
-					f := build(t, st)
-					before, savedFile, savedStack := f.whole(), file(f), stack(f)
-					if st.reload != nil {
-						// What the session is once it has caught up, and nothing
-						// else: a twin that only reads.
-						g := build(t, st)
-						g.m.State()
-						before, savedFile, savedStack = g.whole(), file(g), stack(g)
-					}
-					call := Call{By: screenB.By, Practice: st.practice}
-					if c.legacy {
-						call = api
-					}
-					checks := 0
-					switch md {
-					case lateFirst:
-						call.Check = func() error { checks++; return errLate }
-					case lateSecond:
-						call.Check = func() error {
-							checks++
-							if checks > 1 {
-								return errLate
-							}
-							return nil
+			for _, k := range run[name] {
+				c, md := byName[k.call], k.md
+				f := build(t, st)
+				before, savedFile, savedStack := f.whole(), file(f), stack(f)
+				if st.reload != nil {
+					// What the session is once it has caught up, and nothing
+					// else: a twin that only reads.
+					g := build(t, st)
+					g.m.State()
+					before, savedFile, savedStack = g.whole(), file(g), stack(g)
+				}
+				call := Call{By: screenB.By, Practice: st.practice}
+				if c.legacy {
+					call = api
+				}
+				checks := 0
+				switch md {
+				case lateFirst:
+					call.Check = func() error { checks++; return errLate }
+				case lateSecond:
+					call.Check = func() error {
+						checks++
+						if checks > 1 {
+							return errLate
 						}
+						return nil
 					}
-					res, err := c.do(f, f.m.As(call))
-					runs.Add(1)
-					what := fmt.Sprintf("%s: %s (mode %d, err %v)", name, c.name, md, err)
-					wroteFile := file(f) != savedFile
-					// Every call meets its deadline at least once, and a call any
-					// of whose checks failed is refused.
-					failed := md == lateFirst && checks > 0 || md == lateSecond && checks > 1
-					switch {
-					case err == nil && failed:
-						t.Errorf("%s: answered though a deadline check failed", what)
-					case err == nil && md != onTime && checks == 0:
-						t.Errorf("%s: answered without checking its deadline", what)
+				}
+				res, err := c.do(f, f.m.As(call))
+				runs.Add(1)
+				what := fmt.Sprintf("%s: %s (mode %d, err %v)", name, c.name, md, err)
+				wroteFile := file(f) != savedFile
+				// Every call meets its deadline at least once, and a call any
+				// of whose checks failed is refused.
+				failed := md == lateFirst && checks > 0 || md == lateSecond && checks > 1
+				switch {
+				case err == nil && failed:
+					t.Errorf("%s: answered though a deadline check failed", what)
+				case err == nil && md != onTime && checks == 0:
+					t.Errorf("%s: answered without checking its deadline", what)
+				}
+				unchanged := err != nil || !res.Changed
+				if unchanged {
+					if got := f.whole(); got != before {
+						t.Errorf("%s: the session changed:\n%s", what, diff(before, got))
 					}
-					unchanged := err != nil || !res.Changed
-					if unchanged {
-						if got := f.whole(); got != before {
-							t.Errorf("%s: the session changed:\n%s", what, diff(before, got))
-						}
-						if wroteFile || stack(f) != savedStack {
-							t.Errorf("%s: the file or the stack changed\n%s", what, diff(savedFile+"\n"+strings.ReplaceAll(savedStack, "stack.Layer{", "\nstack.Layer{"), file(f)+"\n"+strings.ReplaceAll(stack(f), "stack.Layer{", "\nstack.Layer{")))
-						}
+					if wroteFile || stack(f) != savedStack {
+						t.Errorf("%s: the file or the stack changed\n%s", what, diff(savedFile+"\n"+strings.ReplaceAll(savedStack, "stack.Layer{", "\nstack.Layer{"), file(f)+"\n"+strings.ReplaceAll(stack(f), "stack.Layer{", "\nstack.Layer{")))
 					}
-					if bad := f.audit(); len(bad) > 0 {
-						t.Errorf("%s: %v", what, bad)
-					}
+				}
+				if bad := f.audit(); len(bad) > 0 {
+					t.Errorf("%s: %v", what, bad)
 				}
 			}
 		})
@@ -644,28 +776,7 @@ func TestTheWholeSessionAroundEveryCall(t *testing.T) {
 			t.Errorf("%s: end: %v", name, bad)
 		}
 	}
-	t.Cleanup(func() { t.Logf("%d states × %d calls × 3 ways = %d calls", len(states), len(calls), runs.Load()) })
-}
-
-// matrix is the (state, call) pairs a call × state matrix runs, by the
-// states' names in order and the calls' indices. Without the race
-// detector, every call in every state. Under it, a reduced matrix that
-// still makes every call once and puts every state to use at least once
-// (with at least as many calls as states): call i runs only in state
-// i mod (number of states). What it leaves out is every other pairing of
-// a call with a state; the full matrix runs in every check without the
-// race detector, which is where it finds what it finds, and the race
-// detector still sees every call and every state's code.
-func matrix(states []string, calls int) map[string][]int {
-	out := map[string][]int{}
-	for si, name := range states {
-		for ci := range calls {
-			if !underRace || ci%len(states) == si {
-				out[name] = append(out[name], ci)
-			}
-		}
-	}
-	return out
+	t.Cleanup(func() { t.Logf("%d calls in %d states", runs.Load(), len(states)) })
 }
 
 // diff is the lines of b that differ from a.
@@ -691,4 +802,47 @@ func diff(a, b string) string {
 		}
 	}
 	return strings.Join(out, "\n")
+}
+
+// A refusal puts back what the call changed in place, not only what it
+// replaced: the walk's skips, the strips left and the practiced points
+// (maps), the cursors and a pass's corners and order (slices). save
+// copies each, so changes made to the live session after it never reach
+// what restore puts back. The audit's calls never skip twice before a
+// refusal, so this is where an alias of the walk's maps shows.
+func TestARestoreUndoesChangesMadeInPlace(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, exampleDir+"/data", nil)
+	f.m.SetClock(f.clock)
+	op := f.m.As(screenA)
+	f.ok(op.Start(nil))
+	f.ok(op.Pass("shed-eave"))
+	f.ok(op.Confirm(ConfirmOptions{}))
+	m := f.m
+	m.mu.Lock()
+	m.walk.skip(eaveMid)
+	m.walk.practiced(eaveMid)
+	m.walk.leave("fence-west")
+	ready := m.plan != nil && len(m.plan.cursors) > 0 && m.pass != nil && len(m.pass.corners) > 0 && len(m.pass.order) > 0
+	m.mu.Unlock()
+	if !ready {
+		t.Fatal("the session has no cursor, pass corner or confirmation to change")
+	}
+	before := f.whole()
+
+	m.mu.Lock()
+	saved := m.save()
+	m.walk.skip(eaveMid)
+	m.walk.skip(gate)
+	m.walk.practiced(gate)
+	m.walk.leave("shed-eave")
+	m.plan.cursors[0].Index++
+	m.pass.corners[0].light++
+	m.pass.order[0]++
+	m.restore(saved)
+	m.mu.Unlock()
+
+	if got := f.whole(); got != before {
+		t.Errorf("restore left changes made in place:\n%s", diff(before, got))
+	}
 }

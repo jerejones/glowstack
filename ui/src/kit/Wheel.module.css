@@ -41,7 +41,6 @@
   height: var(--hit-phone);
   translate: -50% -50%;
   border-radius: var(--radius-pill);
-  outline: none;
   cursor: grab;
 }
 
