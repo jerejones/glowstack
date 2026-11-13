@@ -306,7 +306,8 @@ func presetsYAML(o options) []byte {
 		}
 	}
 	t.f("")
-	t.f("# Each act is a show, and the whole show plays its acts as cues.")
+	t.f("# The night market's acts are shows, which it plays as cues; the")
+	t.f("# almanac's acts are spans of its own cues.")
 	t.f("shows:")
 	for _, sh := range shows() {
 		t.f("  - id: %s", sh.id)
@@ -314,6 +315,12 @@ func presetsYAML(o options) []byte {
 		t.f("    length: %s", sh.length)
 		if d, ok := describes[sh.id]; ok && !o.bare {
 			t.f("    describe: %s", d)
+		}
+		if len(sh.acts) > 0 && !o.bare {
+			t.f("    acts:")
+			for _, a := range sh.acts {
+				t.f("      - { name: %s, at: %s, for: %s }", q(a.name), a.at, a.dur)
+			}
 		}
 		t.f("    cues:")
 		for _, c := range sh.cues {

@@ -189,9 +189,9 @@ func describedAs(cfg *config.Config, saved map[string]config.Describe, look, pat
 	if p, ok := cfg.Preset(look); ok && look != "" {
 		out = append(out, p.Describe)
 	}
-	for i := range cfg.Shows {
-		if cfg.Shows[i].ID == pattern {
-			out = append(out, cfg.Shows[i].Describe)
+	for _, s := range cfg.ShowsInEffect() { // the app's version, where changed here
+		if s.ID == pattern {
+			out = append(out, s.Describe)
 		}
 	}
 	return out
@@ -327,7 +327,7 @@ func (u *ui) library() Library {
 		return about(L, name, named, kind, describedAs(cfg, saved, l.Preset, effect)...)
 	}
 	list := preset.New(cfg.Presets).List()
-	out := Library{Looks: make([]LibraryLook, 0, len(list)+len(cfg.Shows))}
+	out := Library{Looks: make([]LibraryLook, 0, len(list)+len(cfg.Shows)+len(cfg.SavedShows.Shows)), Shows: u.libraryShows(cfg)}
 	for _, p := range list {
 		l := LibraryLook{ID: p.ID, Name: cmpOr(p.Name, names.Humanize(p.ID)), Pattern: p.Effect, Show: shows[p.Effect],
 			Favorite: cfg.PresetPins[p.ID], Source: api.SourceConfig}
@@ -350,7 +350,7 @@ func (u *ui) library() Library {
 		l.About = describeLook(stack.Layer{Preset: p.ID}, l.Name)
 		out.Looks = append(out.Looks, l)
 	}
-	for _, s := range cfg.Shows {
+	for _, s := range cfg.ShowsInEffect() { // saved here too (E9b)
 		if slices.ContainsFunc(list, func(p config.Preset) bool { return p.ID == s.ID }) {
 			continue
 		}
