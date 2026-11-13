@@ -178,8 +178,14 @@ test('a try-on kept across screens; the server stopped and started again', { ski
       // (navigate replaces the entry) and draws the shell again at this width. The press commits before it returns.
       const tabs = page.getByRole('navigation', { name: 'Tabs' });
       assert.equal(await tabs.count(), 1, `${width} px: one navigation named Tabs`);
+      // Where the page is in its history: the entries, and this entry's place (a push after a Back replaces the
+      // forward entry, so the count alone can stay the same; the router numbers each entry it makes).
+      const entry = () => page.evaluate(() => [history.length, history.state?.glowstack?.idx]);
+      const entries = await entry();
       await tabs.getByRole('link', { name: 'Tonight', exact: true }).click();
       assert.equal(await tabs.count(), 1, `${width} px: one navigation named Tabs, drawn again at this width`);
+      // A tap on the current tab adds no entry to the history (the deleted shells case; router.ts replaces it).
+      assert.deepEqual(await entry(), entries, `${width} px: the current tab tapped, and the history moved on ([entries, this entry's place])`);
     }
 
     // The window widened to a desk's once, and back: the desktop's screens are fetched while the server answers.
