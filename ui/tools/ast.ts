@@ -207,3 +207,101 @@ export function ancestors(n: Node): Node[] {
 export function isFunction(n: Node | undefined): boolean {
   return !!n && (n.kind === SyntaxKind.ArrowFunction || n.kind === SyntaxKind.FunctionExpression || n.kind === SyntaxKind.FunctionDeclaration || n.kind === SyntaxKind.MethodDeclaration || n.kind === SyntaxKind.GetAccessor || n.kind === SyntaxKind.SetAccessor || n.kind === SyntaxKind.Constructor);
 }
+
+/** jsxElements lists the JSX elements (opening and self-closing tags) inside a node, or in the whole file. */
+export function jsxElements(t: Tree, inside?: Node): Node[] {
+  return t.all.filter((x) => (x.kind === SyntaxKind.JsxOpeningElement || x.kind === SyntaxKind.JsxSelfClosingElement) && (!inside || (x.pos >= inside.pos && x.end <= inside.end)));
+}
+
+/** tagName is a JSX element's tag as written (button, Icon, kit.Ring). */
+export const tagName = (t: Tree, el: Node): string => textOf(t, field(el, 'tagName')!);
+
+/** spreadKeys: the keys a spread of attributes may set, read where written (an object, a choice of two, defined(…) of one); null when it is not read. */
+export function spreadKeys(t: Tree, e: Node | undefined): Set<string> | null {
+  const x = unwrap(e);
+  if (!x) return null;
+  if (x.kind === SyntaxKind.ObjectLiteralExpression) {
+    const out = new Set<string>();
+    for (const prop of list(x, 'properties')) {
+      if (prop.kind === SyntaxKind.SpreadAssignment) {
+        const inner = spreadKeys(t, field(prop, 'expression'));
+        if (!inner) return null;
+        for (const k of inner) out.add(k);
+        continue;
+      }
+      const key = keyName(field(prop, 'name'));
+      if (key === null) return null;
+      out.add(key);
+    }
+    return out;
+  }
+  if (x.kind === SyntaxKind.ConditionalExpression) {
+    const a = spreadKeys(t, field(x, 'whenTrue'));
+    const b = spreadKeys(t, field(x, 'whenFalse'));
+    return a && b ? new Set([...a, ...b]) : null;
+  }
+  if (x.kind === SyntaxKind.CallExpression && idText(field(x, 'expression')) === 'defined' && t.importOf(unwrap(field(x, 'expression'))!)?.name === 'defined') return spreadKeys(t, list(x, 'arguments')[0]);
+  return null;
+}
+
+/**
+ * jsxProp is what an element's prop finally is, as React reads it (the
+ * last attribute or spread that sets it wins): missing; bare (written with
+ * no value: true); a value (the string's or the expression's node); or
+ * unknown, when it is set twice or a spread that may set it comes after.
+ */
+export type Prop = { is: 'missing' } | { is: 'bare' } | { is: 'value'; node: Node } | { is: 'unknown'; why: string };
+export function jsxProp(t: Tree, el: Node, name: string, known: (spread: Node) => Set<string> | null = () => null): Prop {
+  let out: Prop = { is: 'missing' };
+  let set = 0;
+  for (const a of list(field(el, 'attributes'), 'properties')) {
+    if (a.kind === SyntaxKind.JsxSpreadAttribute) {
+      const keys = spreadKeys(t, field(a, 'expression')) ?? known(field(a, 'expression')!);
+      if (!keys) out = { is: 'unknown', why: `a spread it cannot read (${textOf(t, a)})` };
+      else if (keys.has(name)) out = { is: 'unknown', why: `set in a spread (${textOf(t, a)})` };
+      continue;
+    }
+    if (textOf(t, field(a, 'name')!) !== name) continue;
+    set++;
+    const init = field(a, 'initializer');
+    if (!init) out = { is: 'bare' };
+    else if (init.kind === SyntaxKind.JsxExpression) out = field(init, 'expression') ? { is: 'value', node: field(init, 'expression')! } : { is: 'unknown', why: 'an empty {}' };
+    else out = { is: 'value', node: init };
+  }
+  return set > 1 ? { is: 'unknown', why: `${name} written ${set} times` } : out;
+}
+
+/** jsxTrue says whether a prop is surely true (bare, or {true}); jsxString is its string, if it is one written in. */
+export const jsxTrue = (p: Prop): boolean => p.is === 'bare' || (p.is === 'value' && unwrap(p.node)?.kind === SyntaxKind.TrueKeyword);
+export const jsxString = (p: Prop): string | null => (p.is === 'value' ? str(p.node) : null);
+
+/** topFunction is a file's top-level function declaration of that name. */
+export function topFunction(t: Tree, name: string): Node | undefined {
+  return list(t.sf, 'statements').find((s) => s.kind === SyntaxKind.FunctionDeclaration && idText(field(s, 'name')) === name);
+}
+
+/** topConst is a file's top-level const of that name: its declaration. */
+export function topConst(t: Tree, name: string): Node | undefined {
+  for (const s of list(t.sf, 'statements')) {
+    if (s.kind !== SyntaxKind.VariableStatement) continue;
+    for (const d of list(field(s, 'declarationList'), 'declarations')) if (idText(field(d, 'name')) === name) return d;
+  }
+  return undefined;
+}
+
+/** returnKeys: the keys of every object a function declaration returns, read where written; null when one is not read. */
+export function returnKeys(t: Tree, fn: Node | undefined): Set<string> | null {
+  if (!fn) return null;
+  const out = new Set<string>();
+  const returns = t.all.filter((x) => x.kind === SyntaxKind.ReturnStatement && x.pos >= fn.pos && x.end <= fn.end);
+  if (!returns.length) return null;
+  for (const r of returns) {
+    let inner: Node | undefined = r.parent;
+    while (inner && inner !== fn && inner.kind !== SyntaxKind.FunctionDeclaration && inner.kind !== SyntaxKind.FunctionExpression && inner.kind !== SyntaxKind.ArrowFunction) inner = inner.parent;
+    if (inner !== fn) continue; // a nested function's
+    const keys = spreadKeys(t, field(r, 'expression'));
+    if (!keys) return null;
+    for (const k of keys) out.add(k);
+  }
+  return out;
+}

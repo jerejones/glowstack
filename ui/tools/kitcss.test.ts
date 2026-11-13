@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { grammarProblems, rules, type Rule } from './style.ts';
+import { field, idText, jsxElements, jsxProp, jsxString, jsxTrue, list, parseTree, returnKeys, spreadKeys, str, SyntaxKind, tagName, topConst, topFunction, unwrap, up, type Node, type Tree } from './ast.ts';
 import { parseColor, resolve, rootTokens } from './tokens.ts';
 
 const UI = join(import.meta.dirname, '..');
@@ -32,6 +33,38 @@ const selectors = (r: Rule) => r.selector.split(',').map((s) => s.trim());
  * takes the last, so a read of either would be a guess: that throws
  * (grammarProblems, tools/style.ts, holds every stylesheet to once).
  */
+/** tree: a source file of the kit read as TypeScript reads it (ast.ts). */
+const tree = (f: string): Tree => parseTree(f, read(f));
+/**
+ * known: the keys of the kit's own spreads of attributes, read where they
+ * are written: demoAttrs(…)'s return (control.tsx) and a range's gripProps
+ * (rangeInput.ts). Any other spread is not read, so a prop after it is unknown.
+ */
+const control = tree('src/kit/control.tsx');
+const DEMO_KEYS = returnKeys(control, topFunction(control, 'demoAttrs'));
+const range = tree('src/kit/rangeInput.ts');
+const GRIP_KEYS = (() => {
+  const d = range.all.find((n) => n.kind === SyntaxKind.VariableDeclaration && idText(field(n, 'name')) === 'gripProps');
+  return d ? spreadKeys(range, field(d, 'initializer')) : null;
+})();
+const known = (t: Tree) => (e: Node): Set<string> | null => {
+  const x = unwrap(e);
+  if (x?.kind === SyntaxKind.CallExpression && t.importOf(unwrap(field(x, 'expression'))!)?.name === 'demoAttrs') return DEMO_KEYS;
+  // gripProps as useRangeInput's result is destructured: const { gripProps } = useRangeInput(…)
+  const d = x?.kind === SyntaxKind.Identifier ? t.decl(x) : null;
+  const v = d?.kind === SyntaxKind.BindingElement ? d.parent?.parent : undefined;
+  if (idText(x) === 'gripProps' && v?.kind === SyntaxKind.VariableDeclaration && t.importOf(unwrap(field(unwrap(field(v, 'initializer')), 'expression')) ?? v)?.name === 'useRangeInput') return GRIP_KEYS;
+  return null;
+};
+
+/** boundTo says whether an expression is a name bound to the component's own destructured prop of that name. */
+const boundTo = (t: Tree, fn: Node, e: Node | undefined, prop: string) => {
+  const x = unwrap(e);
+  if (x?.kind !== SyntaxKind.Identifier) return false;
+  const d = t.decl(x);
+  return d?.kind === SyntaxKind.BindingElement && idText(field(d, 'name')) === prop && d.parent === field(list(fn, 'parameters')[0], 'name');
+};
+
 const decl = (r: Rule, prop: string) => {
   const all = r.decls.filter((d) => d.prop === prop);
   if (all.length > 1) throw new Error(`${r.selector}: ${prop} declared ${all.length} times`);
@@ -100,8 +133,21 @@ test('chosen is a fill and focus a ring, in the chips and the segments, and a ch
     const both = list.filter((r) => selectors(r).some((s) => s.includes('[data-selected]') && /data-focus-visible|data-demo='focus'/.test(s)));
     assert.deepEqual(both.map((r) => r.selector), [], `${f}: nothing draws chosen-and-focused otherwise`);
   }
-  assert.match(read('src/kit/Chip.tsx'), /chosen\s*&&\s*<Icon\s+name="check"/, 'a chosen chip has the check');
+  assert.equal(chipCheck(tree('src/kit/Chip.tsx')), true, 'a chosen chip has the check');
 });
+
+/** chipCheck: the Chip draws the check icon exactly when chosen: <Icon name="check"> behind chosen && …, chosen the Chip's own prop. */
+export function chipCheck(t: Tree): boolean {
+  const fn = topFunction(t, 'Chip');
+  if (!fn) return false;
+  const checks = jsxElements(t, fn).filter((el) => tagName(t, el) === 'Icon' && jsxString(jsxProp(t, el, 'name')) === 'check');
+  if (checks.length !== 1) return false;
+  let at = up(checks[0]!.kind === SyntaxKind.JsxSelfClosingElement ? checks[0]! : checks[0]!.parent);
+  const and = at?.kind === SyntaxKind.BinaryExpression && field(at, 'operatorToken')?.kind === SyntaxKind.AmpersandAmpersandToken ? at : undefined;
+  if (!and || !boundTo(t, fn, field(and, 'left'), 'chosen')) return false;
+  at = up(and);
+  return at?.kind === SyntaxKind.JsxExpression; // drawn as it is, not tested further
+}
 
 // Every Tab stop shows the warm ring: the page's own :focus-visible draws
 // it, and an element that takes it away says where focus shows instead.
@@ -241,11 +287,28 @@ test('every control part\'s touch-action: a range\'s grip is pan-y, and nothing 
     'src/phone/TryOn.module.css .hold: none', // held to see the house without the try-on: a hold, not a scroll
   ]);
   // every element given a range's pointer handling (gripProps) is a .grip, whose pan-y is above
-  const tsx = readdirSync(join(UI, 'src'), { recursive: true }).map((f) => 'src/' + f.replaceAll('\\', '/')).filter((f) => f.endsWith('.tsx'));
-  const spread = tsx.flatMap((f) => [...read(f).matchAll(/<(\w+)([^<>]*?)\{\.\.\.gripProps\}/g)].map((m) => `${f}: <${m[1]}${m[2]}`));
-  assert.equal(spread.length, 2, spread.join('\n'));
-  for (const g of spread) assert.match(g, /className=\{cx\(styles\.grip\)\}\s*$/, `${g}: a range's grip is a .grip`);
+  const tsx = readdirSync(join(UI, 'src'), { recursive: true }).map((f) => 'src/' + f.replaceAll('\\', '/')).filter((f) => f.endsWith('.tsx') && read(f).includes('gripProps'));
+  const grips: string[] = [];
+  for (const f of tsx) {
+    const t = tree(f);
+    for (const el of jsxElements(t)) {
+      if (!list(field(el, 'attributes'), 'properties').some((a) => a.kind === SyntaxKind.JsxSpreadAttribute && idText(field(a, 'expression')) === 'gripProps')) continue;
+      grips.push(`${f}: <${tagName(t, el)}>`);
+      assert.equal(gripClass(t, el), true, `${f}: <${tagName(t, el)}>: a range's grip is a .grip, as its last word`);
+    }
+  }
+  assert.equal(grips.length, 2, grips.join('\n'));
 });
+
+/** gripClass: an element's className is, finally, cx(styles.grip) alone. */
+export function gripClass(t: Tree, el: Node): boolean {
+  const c = jsxProp(t, el, 'className', known(t));
+  if (c.is !== 'value') return false;
+  const x = unwrap(c.node);
+  if (x?.kind !== SyntaxKind.CallExpression || idText(field(x, 'expression')) !== 'cx') return false;
+  const args = list(x, 'arguments');
+  return args.length === 1 && unwrap(args[0])?.kind === SyntaxKind.PropertyAccessExpression && idText(field(unwrap(args[0]), 'expression')) === 'styles' && idText(field(unwrap(args[0]), 'name')) === 'grip';
+}
 
 // Tonight (slice P1, standing difference 2): the favorites sit at least 16 px below the last card.
 // The gap is the favorites' own top padding, pushed down by margin-top: auto, never pulled up.
@@ -274,10 +337,22 @@ test('a sheet draws its connection bar and its gate inside the dialog, and the s
   assert.equal(decl(stale, 'color'), 'var(--t1)');
   // the title takes its color from the gate around it: nothing between sets one of its own
   for (const r of ruleSets('src/kit/Sheet.module.css').filter((x) => selectors(x).some((s) => /^\.title\b/.test(s)))) assert.equal(decl(r, 'color'), undefined, `${r.selector} sets no color`);
-  const sheet = read('src/kit/Sheet.tsx');
-  const dialog = sheet.slice(sheet.indexOf('<dialog'), sheet.indexOf('</dialog>'));
-  assert.match(dialog, /<ConnectionBar\b[\s\S]*<GateRegion>[\s\S]*<h2\b[\s\S]*<\/GateRegion>/, 'the bar, then the gate around the title, inside the dialog');
+  assert.equal(sheetOrder(tree('src/kit/Sheet.tsx')), true, 'the bar, then the gate around the title, inside the dialog');
 });
+
+/** sheetOrder: the sheet's one <dialog> holds a ConnectionBar, then a GateRegion holding its <h2>. */
+export function sheetOrder(t: Tree): boolean {
+  const dialogs = jsxElements(t).filter((el) => tagName(t, el) === 'dialog' && el.kind === SyntaxKind.JsxOpeningElement);
+  if (dialogs.length !== 1) return false;
+  const dialog = dialogs[0]!.parent; // the JsxElement
+  const inside = jsxElements(t, dialog);
+  const bar = inside.find((el) => tagName(t, el) === 'ConnectionBar');
+  const gates = inside.filter((el) => tagName(t, el) === 'GateRegion' && el.kind === SyntaxKind.JsxOpeningElement);
+  const titles = inside.filter((el) => tagName(t, el) === 'h2');
+  if (!bar || gates.length !== 1 || titles.length !== 1) return false;
+  const gate = gates[0]!.parent;
+  return bar.end <= gate.pos && titles[0]!.pos >= gate.pos && titles[0]!.end <= gate.end;
+}
 
 // A ring follows the drawn part, 3 px outside it (kit's slider and switch cases read it computed): a
 // native range is inset from its row by its padding (--p) at each end, so its ring's offset is
@@ -301,9 +376,25 @@ test('a range\'s and a switch\'s ring is 3 px outside the part drawn, not the bo
 // with role="switch" saying whether it is on; a native range. Pressing them is React Aria's and the
 // browser's; the words a range says are units.test.ts's, and every range says some (tools/style.ts).
 test('a switch is a button with role="switch" and aria-checked from its state; a slider is a native range', () => {
-  assert.match(read('src/kit/Switch.tsx'), /render=\{\(props\) => <button \{\.\.\.props\} role="switch" aria-checked=\{on\} \/>\}/);
-  for (const f of ['src/kit/Slider.tsx', 'src/kit/BrightnessStrip.tsx']) assert.match(read(f), /<input[^>]*\btype="range"/, f);
+  assert.equal(switchRole(tree('src/kit/Switch.tsx')), true, 'the switch draws <button role="switch" aria-checked={on}>, its last words');
+  for (const f of ['src/kit/Slider.tsx', 'src/kit/BrightnessStrip.tsx']) {
+    const t = tree(f);
+    const inputs = jsxElements(t).filter((el) => tagName(t, el) === 'input');
+    assert.equal(inputs.length, 1, f);
+    assert.equal(jsxString(jsxProp(t, inputs[0]!, 'type', known(t))), 'range', `${f}: a native range`);
+  }
 });
+
+/** switchRole: Switch draws one <button> whose role is, finally, "switch" and aria-checked its own on. */
+export function switchRole(t: Tree): boolean {
+  const fn = topFunction(t, 'Switch');
+  if (!fn) return false;
+  const buttons = jsxElements(t, fn).filter((el) => tagName(t, el) === 'button');
+  return buttons.length === 1 && jsxString(jsxProp(t, buttons[0]!, 'role', known(t))) === 'switch' && (() => {
+    const c = jsxProp(t, buttons[0]!, 'aria-checked', known(t));
+    return c.is === 'value' && boundTo(t, fn, c.node, 'on');
+  })();
+}
 
 // The bare elements' and the type scale's styles do not depend on the width (styles.test.mjs reads
 // them at one width): base.css, the type styles, the tokens and the font faces ask only for reduced
@@ -318,18 +409,46 @@ test('the page\'s own styles and the type scale ask nothing of the width', () =>
 // travels and the swatches are one choice each (React Aria's ToggleButtonGroup with one selection
 // is a radio group: pressing and arrowing it are the library's), and a travel is always chosen.
 test('six travels, each with its word; travels and swatches are one choice each', () => {
-  const icon = read('src/kit/Icon.tsx');
-  const travels = /export const TRAVELS[^=]*=\s*\[([\s\S]*?)\];/.exec(icon)?.[1] ?? '';
-  const each = [...travels.matchAll(/\{\s*icon:\s*'(travel-[\w-]+)',\s*word:\s*'([^']+)'\s*\}/g)];
+  const each = travels(tree('src/kit/Icon.tsx'));
+  assert.ok(each, 'TRAVELS is an array of { icon, word } written in, nothing else');
   assert.equal(each.length, 6, 'six travels');
-  assert.equal(new Set(each.map((m) => m[1])).size, 6, 'six pictograms');
-  assert.equal(travels.replace(/\{[^}]*\}/g, '').replace(/[\s,]/g, ''), '', 'nothing in TRAVELS but the six');
-  const settings = read('src/kit/Settings.tsx');
-  for (const name of ['TravelTiles', 'Swatches']) {
-    const body = new RegExp(`export function ${name}\\b[\\s\\S]*?\\n}\\n`).exec(settings)?.[0] ?? '';
-    const groups = [...body.matchAll(/<ToggleButtonGroup\b[\s\S]*?\n\s*>\n/g)].map((m) => m[0]); // its props, to the line that closes the tag
-    assert.equal(groups.length, 1, `${name}: one group`);
-    assert.match(groups[0] ?? '', /selectionMode="single"/, `${name}: one choice`);
-    if (name === 'TravelTiles') assert.match(groups[0] ?? '', /\bdisallowEmptySelection\b/, 'a travel is always chosen');
-  }
+  assert.equal(new Set(each.map((x) => x.icon)).size, 6, 'six pictograms');
+  for (const x of each) assert.match(x.icon, /^travel-[\w-]+$/);
+  const settings = tree('src/kit/Settings.tsx');
+  assert.deepEqual(choiceProblems(settings, 'TravelTiles', true), []);
+  assert.deepEqual(choiceProblems(settings, 'Swatches', false), []);
 });
+
+/** travels reads TRAVELS: an array written in of { icon, word } objects with string values and nothing else, or null. */
+export function travels(t: Tree): { icon: string; word: string }[] | null {
+  const d = topConst(t, 'TRAVELS');
+  const arr = unwrap(field(d, 'initializer'));
+  if (arr?.kind !== SyntaxKind.ArrayLiteralExpression) return null;
+  const out: { icon: string; word: string }[] = [];
+  for (const el of list(arr, 'elements')) {
+    const o = unwrap(el);
+    if (o?.kind !== SyntaxKind.ObjectLiteralExpression) return null;
+    const props = list(o, 'properties');
+    const val = (k: string) => { const p = props.filter((x) => x.kind === SyntaxKind.PropertyAssignment && (idText(field(x, 'name')) ?? str(field(x, 'name'))) === k); return p.length === 1 ? str(field(p[0], 'initializer')) : null; };
+    const icon = val('icon'), word = val('word');
+    if (props.length !== 2 || icon === null || word === null) return null;
+    out.push({ icon, word });
+  }
+  return out;
+}
+
+/** choiceProblems: the component draws one ToggleButtonGroup whose selectionMode is, finally, "single", and (always) whose disallowEmptySelection is surely true. */
+export function choiceProblems(t: Tree, component: string, always: boolean): string[] {
+  const fn = topFunction(t, component);
+  if (!fn) return [`${component}: not a function declaration here`];
+  const groups = jsxElements(t, fn).filter((el) => tagName(t, el) === 'ToggleButtonGroup' && t.importOf(field(el, 'tagName')!)?.from === 'react-aria-components');
+  if (groups.length !== 1) return [`${component}: ${groups.length} groups, not one`];
+  const out: string[] = [];
+  const mode = jsxProp(t, groups[0]!, 'selectionMode');
+  if (jsxString(mode) !== 'single') out.push(`${component}: selectionMode is ${mode.is === 'value' ? 'not "single"' : mode.is === 'unknown' ? mode.why : mode.is}`);
+  if (always) {
+    const empty = jsxProp(t, groups[0]!, 'disallowEmptySelection');
+    if (!jsxTrue(empty)) out.push(`${component}: disallowEmptySelection is not surely true (${empty.is === 'unknown' ? empty.why : empty.is === 'value' ? 'a value' : empty.is})`);
+  }
+  return out;
+}
