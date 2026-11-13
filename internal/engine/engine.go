@@ -99,6 +99,14 @@ type shape struct {
 	reverse bool
 	offset  float64
 	extra   map[string]*layout.Mapping
+	// travels are the ids of the named mappings the layer draws with (its
+	// own, or its place's default, then its show's cues', in order, each
+	// once; an inline one is no named travel), and fell is the default's
+	// id when its own is the default and no cue names it too ("" when it
+	// names one, is inline, or a cue names the default).
+	// Set by every build, a check's included (Travels).
+	travels []string
+	fell    string
 }
 
 // same reports whether s and o build the same geometry. Mappings are
@@ -242,6 +250,19 @@ func (e *Engine) reanchor(old *Engine, was stack.Layer, l *stack.Layer, now time
 	l.Phase = render.Reanchor(a.Def, a.Params, b.Params, now.Sub(l.Created).Seconds())
 }
 
+// Travels are the travels a layer draws with, by id, as the renderer
+// chooses them (the same build): its own mapping, or, when it names none
+// (missing, or ""), its segment's, zone's or the global default; then each
+// mapping its show's cues name, a show inside it included. An inline
+// mapping is no named travel and is left out. fell is the default's id
+// when its own is the default, "" otherwise, so a reader that has no
+// place in mind (the library) can leave it out. It may be called from any
+// goroutine.
+func (e *Engine) Travels(l *stack.Layer) (travels []string, fell string, err error) {
+	_, sh, err := e.build(l, nil, false, e.mappings.Load())
+	return sh.travels, sh.fell, err
+}
+
 // Inspect resolves a layer's effect, params and common params, without
 // geometry or an effect instance, for reporting them (the WLED devices
 // read slider positions back from it). It may be called from any
@@ -365,9 +386,21 @@ func (e *Engine) build(l *stack.Layer, prev *cached, full bool, ms *layout.Mappi
 	if err != nil {
 		return nil, shape{}, err
 	}
+	fell := common.Inline == nil && common.Mapping == ""
 	m, err := e.mapping(l, &common, ms)
 	if err != nil {
 		return nil, shape{}, err
+	}
+	var travels []string
+	used := func(c render.Common) {
+		if c.Inline == nil && !slices.Contains(travels, c.Mapping) {
+			travels = append(travels, c.Mapping)
+		}
+	}
+	used(common)
+	defaulted := ""
+	if fell {
+		defaulted = common.Mapping
 	}
 	values, err := render.Resolve(def.Params, effectRaw, env)
 	if err != nil {
@@ -388,9 +421,13 @@ func (e *Engine) build(l *stack.Layer, prev *cached, full bool, ms *layout.Mappi
 	if def.Extra != nil {
 		extraMaps, extraAreas = map[string]*layout.Mapping{}, map[string][]int32{}
 		for _, em := range def.Extra.Mappings {
-			xm, err := e.extraMapping(em.Raw, env, ms)
+			xc, xm, err := e.extraMapping(em.Raw, env, ms)
 			if err != nil {
 				return nil, shape{}, fmt.Errorf("effect %s: mapping %s: %w", def.ID, em.Key, err)
+			}
+			used(xc)
+			if xc.Inline == nil && xc.Mapping == defaulted {
+				defaulted = "" // a cue names it too: the look uses it wherever it is
 			}
 			extraMaps[em.Key] = xm
 		}
@@ -403,10 +440,10 @@ func (e *Engine) build(l *stack.Layer, prev *cached, full bool, ms *layout.Mappi
 		}
 	}
 	if !full {
-		return L, shape{}, nil
+		return L, shape{travels: travels, fell: defaulted}, nil
 	}
 	sh := shape{mapping: m, pixels: where.pixels, coords: def.CoordsOf(values),
-		reverse: common.Reverse, offset: common.Offset, extra: extraMaps}
+		reverse: common.Reverse, offset: common.Offset, extra: extraMaps, travels: travels, fell: defaulted}
 	var was *render.Layer
 	if prev != nil && prev.layer != nil && prev.layer.Def == def {
 		was = prev.layer
@@ -563,17 +600,19 @@ func placeKey(targets, except []string) string {
 
 // extraMapping resolves a Def.Extra mapping value: a mapping id or an
 // inline mapping object.
-func (e *Engine) extraMapping(raw any, env render.Env, ms *layout.Mappings) (*layout.Mapping, error) {
+// It returns the value resolved too, which names the travel.
+func (e *Engine) extraMapping(raw any, env render.Env, ms *layout.Mappings) (render.Common, *layout.Mapping, error) {
 	v, err := render.Resolve([]render.Param{{Name: render.ParamMapping, Type: render.TMapping, Default: ""}},
 		map[string]any{render.ParamMapping: raw}, env)
 	if err != nil {
-		return nil, err
+		return render.Common{}, nil, err
 	}
 	c := render.Common{Mapping: v.Mapping(render.ParamMapping), Inline: v.InlineMapping(render.ParamMapping)}
 	if c.Inline == nil && c.Mapping == "" {
-		return nil, fmt.Errorf("empty mapping")
+		return c, nil, fmt.Errorf("empty mapping")
 	}
-	return e.mapping(nil, &c, ms)
+	m, err := e.mapping(nil, &c, ms)
+	return c, m, err
 }
 
 // mapping finds a layer's mapping: an inline one, a named one or the

@@ -341,48 +341,40 @@ func travelEnds(l *layout.Layout, mp *layout.Mapping) (near, far *TravelLight) {
 	return light(lo), light(hi)
 }
 
-// showTravels are the travels a pattern's cues name, when it is a show
-// (a show inside it included), by id; nil for any other pattern.
-func (u *ui) showTravels(effect string) []string {
+// isShow reports whether a pattern is a show.
+func (u *ui) isShow(effect string) bool {
 	d, ok := u.app.Effects.Get(effect)
-	if !ok || d.Extra == nil {
-		return nil
-	}
-	var out []string
-	for _, em := range d.Extra.Mappings {
-		if id, ok := em.Raw.(string); ok && id != "" && !slices.Contains(out, id) {
-			out = append(out, id)
-		}
-	}
-	return out
+	return ok && d.Extra != nil
 }
 
-// lookTravels are the travels a look with these settings and pattern
-// names: its own (by id), and its show's cues'. own is the travel it
-// moves along when it names none (its place's, for a look on the house),
-// or "".
-func (u *ui) lookTravels(effect string, params map[string]any, own string) []string {
-	out := []string{}
-	if id, ok := params[render.ParamMapping].(string); ok && id != "" {
-		out = append(out, id)
-	} else if params[render.ParamMapping] == nil && own != "" {
-		out = append(out, own)
-	}
-	for _, id := range u.showTravels(effect) {
-		if !slices.Contains(out, id) {
-			out = append(out, id)
-		}
-	}
-	return out
-}
-
-// layerTravels are the travels a look on the house moves along.
+// layerTravels are the travels a look on the house draws with, as the
+// renderer chooses them (engine.Engine.Travels): its own or its place's
+// default, and its show's cues'.
 func (u *ui) layerTravels(v app.View, l stack.Layer) []string {
-	effect, params, err := v.Engine.Expand(&l)
-	if err != nil {
+	travels, _, err := v.Engine.Travels(&l)
+	if err != nil || travels == nil {
 		return []string{}
 	}
-	return u.lookTravels(effect, params, v.Engine.Mapping(&l))
+	return travels
+}
+
+// libraryTravels are the travels a look of the library (a saved look, or a
+// show by its pattern) names: what the renderer would draw it with on
+// everything, less the default it falls to, since a look not on the house
+// has no place of its own.
+func (u *ui) libraryTravels(v app.View, preset, effect string) []string {
+	l := stack.Layer{Preset: preset, Effect: effect, Target: layout.AreaAll}
+	travels, fell, err := v.Engine.Travels(&l)
+	out := []string{}
+	if err != nil {
+		return out
+	}
+	for _, id := range travels {
+		if id != fell {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 // travelUse is one look that moves along a travel.
@@ -415,21 +407,21 @@ func (u *ui) travelUses(id string, layers []stack.Layer) []travelUse {
 		switch {
 		case shown.Preset != "":
 			livePreset[shown.Preset] = true
-		case l.Preset == "" && u.showTravels(effect) != nil && slices.ContainsFunc(cfg.Shows, func(s config.Show) bool { return s.ID == effect }):
+		case l.Preset == "" && slices.ContainsFunc(cfg.Shows, func(s config.Show) bool { return s.ID == effect }):
 			liveShow[effect] = true
 		default:
-			out = append(out, travelUse{name: u.app.LookName(shown), show: u.showTravels(effect) != nil, on: true})
+			out = append(out, travelUse{name: u.app.LookName(shown), show: u.isShow(effect), on: true})
 		}
 	}
 	var lib []travelUse
 	for _, p := range cfg.Presets {
 		// A copy on the house is what the library holds: its travels are the same.
-		if livePreset[p.ID] || slices.Contains(u.lookTravels(p.Effect, p.Params, ""), id) {
-			lib = append(lib, travelUse{name: cmpOr(p.Name, names.Humanize(p.ID)), show: u.showTravels(p.Effect) != nil, on: livePreset[p.ID]})
+		if livePreset[p.ID] || slices.Contains(u.libraryTravels(v, p.ID, ""), id) {
+			lib = append(lib, travelUse{name: cmpOr(p.Name, names.Humanize(p.ID)), show: u.isShow(p.Effect), on: livePreset[p.ID]})
 		}
 	}
 	for _, s := range cfg.Shows {
-		if slices.Contains(u.showTravels(s.ID), id) {
+		if liveShow[s.ID] || slices.Contains(u.libraryTravels(v, "", s.ID), id) {
 			lib = append(lib, travelUse{name: cmpOr(s.Name, names.Humanize(s.ID)), show: true, on: liveShow[s.ID]})
 		}
 	}

@@ -39,6 +39,21 @@ func (s *Site) hasTravel(id string) bool {
 	return false
 }
 
+// sameLight reports whether two frames sent to a controller show the
+// same light: every channel within one step, the most the fictional
+// site's temporal dithering moves a channel from one frame to the next.
+func sameLight(a, b []byte) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if d := int(a[i]) - int(b[i]); d > 1 || d < -1 {
+			return false
+		}
+	}
+	return true
+}
+
 // yes sends a command from this screen with the person's yes to its
 // question (confirm).
 func (sc *screen) yes(name, id string, fields map[string]any) answer {
@@ -150,10 +165,10 @@ func TestALookThatIsOnFollowsItsSavedPath(t *testing.T) {
 	}
 	sc.yes("travel.save", "s2", save).must(t)
 	f1 := r.frame()
-	if bytes.Equal(f1["shed"], f0["shed"]) {
+	if sameLight(f1["shed"], f0["shed"]) {
 		t.Error("the show's cue on the saved travel did not follow it")
 	}
-	if !bytes.Equal(f1["yard"], f0["yard"]) {
+	if !sameLight(f1["yard"], f0["yard"]) {
 		t.Error("a look on another travel changed when front-sweep was saved")
 	}
 	if !r.site().travel(t, "front-sweep").ChangedHere {
@@ -161,7 +176,7 @@ func TestALookThatIsOnFollowsItsSavedPath(t *testing.T) {
 	}
 	// Restored: back exactly as it was.
 	sc.yes("travel.restore", "s3", map[string]any{"travel": "front-sweep", "version": r.site().travel(t, "front-sweep").Version}).must(t)
-	if f := r.frame(); !bytes.Equal(f["shed"], f0["shed"]) {
+	if f := r.frame(); !sameLight(f["shed"], f0["shed"]) {
 		t.Error("restored to its original, the show's cue did not go back")
 	}
 
@@ -170,15 +185,15 @@ func TestALookThatIsOnFollowsItsSavedPath(t *testing.T) {
 	drift := r.site().travel(t, made)
 	sc.yes("travel.save", "s4", map[string]any{"travel": made, "def": map[string]any{"kind": "radial", "center": "gate-w"}, "version": drift.Version}).must(t)
 	g1 := r.frame()
-	if bytes.Equal(g1["yard"], f0["yard"]) {
+	if sameLight(g1["yard"], f0["yard"]) {
 		t.Error("a look on a travel made here did not follow its save")
 	}
 	sc.yes("travel.delete", "s5", map[string]any{"travel": made, "version": r.site().travel(t, made).Version}).must(t)
-	if g := r.frame(); bytes.Equal(g["yard"], g1["yard"]) {
+	if g := r.frame(); sameLight(g["yard"], g1["yard"]) {
 		t.Error("a look on a deleted travel did not change to each strip by itself")
 	}
 	sc.do("undo", "s6", nil).must(t)
-	if g := r.frame(); !bytes.Equal(g["yard"], g1["yard"]) {
+	if g := r.frame(); !sameLight(g["yard"], g1["yard"]) {
 		t.Error("undoing the delete did not bring the path back")
 	}
 }
@@ -484,5 +499,66 @@ func TestTravelDuplicateAndMove(t *testing.T) {
 	}
 	if mp, _ := r.a.Current().Mappings.Get(copyID); mp == nil || mp.Kind != config.KindLocal {
 		t.Errorf("the undone copy's id: %+v", mp)
+	}
+}
+
+// A look on the house that names no travel ("mapping": "", or none)
+// draws with its place's default, and the question about that travel
+// counts it, as the renderer chooses it (engine.Engine.Travels, one
+// answer for both; WP11 review 2, M2): saving the default asks first,
+// names the look and a show on the same place that reaches it only by
+// its default, and nothing on the house changes until the person says
+// yes.
+func TestTheQuestionCountsALookOnItsPlacesDefault(t *testing.T) {
+	t.Parallel()
+	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+	r := newRig(t, rigOptions{manual: true, clock: clk})
+	r.clear()
+	sc := r.screen("Hall phone")
+	// The show under the gradient (its first cue paints the whole place).
+	r.pushLook("shed-north", "evening", nil)
+	id := r.pushLook("shed-north", "gradient", map[string]any{"mapping": "", "span": "3 m"})
+	l, _ := r.a.Stack.Get(id)
+	def := r.a.Engine.Mapping(&l)
+	clk.Advance(time.Second)
+	before := r.frame()
+	tr := r.site().travel(t, def)
+	moved := map[string]any{"travel": def, "version": tr.Version, "def": map[string]any{"kind": "axis", "direction": []any{0, 1, 0}}}
+	ask := sc.do("travel.save", "s1", moved)
+	if ask.status == 200 {
+		t.Fatalf("saving %s, the default under a look on the house, did not ask: %s", def, ask.raw)
+	}
+	if !strings.Contains(ask.err.Text, "Gradient") || !strings.Contains(ask.err.Text, "Evening (a show)") || !strings.Contains(ask.err.Text, "on the house now") {
+		t.Errorf("the question: %s", ask.err.Text)
+	}
+	if now := r.frame(); !sameLight(now["shed"], before["shed"]) {
+		t.Error("the lights changed before the person said yes")
+	}
+	sc.yes("travel.save", "s2", moved).must(t)
+	if now := r.frame(); sameLight(now["shed"], before["shed"]) {
+		t.Error("confirmed, the look on the default did not follow it")
+	}
+}
+
+// A show in the library whose cue names the very travel that is also the
+// default is a use of it wherever it goes on (the library leaves out only
+// a default a look reaches by its place): Evening's comets travel
+// front-sweep, the fictional site's default, and Evening is not on.
+func TestALibraryShowWhoseCueNamesTheDefaultUsesIt(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{})
+	r.clear()
+	sc := r.screen("Hall phone")
+	tr := r.site().travel(t, "front-sweep")
+	moved := tr.Def
+	moved["origin"] = "gate-w"
+	a := sc.do("travel.save", "s", map[string]any{"travel": "front-sweep", "def": moved, "version": tr.Version})
+	if a.status == 200 || !strings.Contains(a.err.Text, "Evening (a show)") || strings.Contains(a.err.Text, "on the house now") {
+		t.Errorf("saving front-sweep with Evening in the library: %d %s", a.status, a.raw)
+	}
+	for _, l := range r.uiOf().library().Looks {
+		if l.ID == "evening" && !slices.Contains(l.Travels, "front-sweep") {
+			t.Errorf("the library's Evening travels %v", l.Travels)
+		}
 	}
 }

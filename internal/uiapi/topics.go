@@ -341,7 +341,7 @@ func (u *ui) library() Library {
 		if m, ok := p.Params[render.ParamMapping].(string); ok {
 			l.Travel = m
 		}
-		l.Travels = u.lookTravels(p.Effect, p.Params, "")
+		l.Travels = u.libraryTravels(v, p.ID, "")
 		def, _ := json.Marshal(struct {
 			E string
 			P map[string]any
@@ -356,7 +356,7 @@ func (u *ui) library() Library {
 		}
 		def, _ := json.Marshal(s)
 		l := LibraryLook{ID: s.ID, Name: cmpOr(s.Name, names.Humanize(s.ID)), Pattern: s.ID, Show: true, Source: api.SourceConfig,
-			Thumb: "looks/" + url.PathEscape(s.ID) + "/thumb.png?v=" + version(def), Travels: u.lookTravels(s.ID, nil, "")}
+			Thumb: "looks/" + url.PathEscape(s.ID) + "/thumb.png?v=" + version(def), Travels: u.libraryTravels(v, "", s.ID)}
 		l.About = describeLook(stack.Layer{Effect: s.ID}, l.Name)
 		out.Looks = append(out.Looks, l)
 	}

@@ -3904,7 +3904,14 @@ it (`internal/uiapi/place_commands.go`; the document's side is
   showed (`Travel.Version`, `config.TravelVersion` of its fields), refused
   `changed` when it moved; a screen must send it. When a look uses the
   travel (`travelUses`), they answer `needs_confirm`, naming every look
-  and which are on the house now. A look on the house counts from what it
+  and which are on the house now. Which travels a look draws with has one
+  answer, the renderer's: `engine.Engine.Travels` reports what the same
+  build chose (its own mapping, or its segment's, zone's or the global
+  default when it names none, `""` included; each mapping its show's cues
+  name; an inline one left out), and the question, the topics' `travels`
+  and the library all read it; the library leaves out only a default a
+  look reaches by its place (review 2, M2;
+  `TestTheQuestionCountsALookOnItsPlacesDefault`). A look on the house counts from what it
   holds itself (its own copy, decision 17), named as the house names it;
   a library entry stands for it only while it is exactly what the house
   shows, so a deleted or since-changed library entry never hides the
