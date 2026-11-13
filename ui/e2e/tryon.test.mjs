@@ -852,7 +852,11 @@ describe('the try-on', { concurrency: 16 }, () => {
       await until(async () => (await params()).brightness === 0.51, 'brightness 51% on the house');
       await page.getByRole('button', { name: 'Any color: the wheel' }).click();
       await page.locator('main h1', { hasText: 'Color' }).waitFor();
-      await answered(() => page.getByRole('radio', { name: 'Green' }).click());
+      const sent = page.waitForResponse((r) => r.request().method() === 'POST' && /\/do\//.test(r.url()));
+      await page.getByRole('radio', { name: 'Green' }).click();
+      const color = await sent;
+      await color.finished();
+      assert.match(color.url(), /\/do\/tryon\.change$/, 'a try-on\'s color is sent to the try-on');
       await until(async () => (await params()).color === '#00ff40', 'green on the house');
       // The visit is one step: on Tonight, the phone's Undo takes back both.
       await page.getByRole('button', { name: 'Close' }).click();
@@ -1035,7 +1039,11 @@ describe('the try-on', { concurrency: 16 }, () => {
       const solid = (await api('POST', '/api/v1/layers', { effect: 'solid', target: 'porch', params: { color: '#ff0000' } })).id;
       await page.goto(`${gs.url}/v2/look/${solid}`);
       await onAdjust(solid);
-      await answered(() => page.getByRole('radio', { name: 'Green' }).click());
+      const sent = page.waitForResponse((r) => r.request().method() === 'POST' && /\/do\//.test(r.url()));
+      await page.getByRole('radio', { name: 'Green' }).click();
+      const color = await sent;
+      await color.finished();
+      assert.match(color.url(), /\/do\/tryon\.change$/, 'a try-on\'s color is sent to the try-on');
       await api('PATCH', `/api/v1/layers/${solid}`, { params: { color: '#0000ff' } });
       await page.getByText(/^Changed on/).waitFor();
       const shownVersion = await page.evaluate(() => window.glowstack.mine()?.conflict?.version);
@@ -1165,8 +1173,11 @@ describe('the try-on', { concurrency: 16 }, () => {
       await reach(page, () => page.locator('[data-part="time"]').click({ timeout: 2_000 }), /\/try\/time$/);
       await page.getByRole('radio', { name: '10 minutes' }).waitFor();
       await page.evaluate(() => window.glowstack.send('tryon.clear', {}));
-      await page.locator('dialog[open]').getByText('Nothing is being tried on').waitFor();
+      await page.waitForFunction(() => window.glowstack.mine() && !window.glowstack.mine().tryon);
+      // Read once the store has no try-on (React has drawn that state by the next frame).
+      await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
       assert.ok(await page.locator('main h1').count(), 'the screen under the sheet is still drawn');
+      assert.match(await page.locator('dialog[open]').innerText(), /Nothing is being tried on/, 'the sheet says nothing is tried on');
       assert.deepEqual(seen.errors.filter((e) => /Minified React error|pageerror/.test(e)), [], 'no error took the app down');
       await page.keyboard.press('Escape');
 
@@ -1178,7 +1189,11 @@ describe('the try-on', { concurrency: 16 }, () => {
       await reach(page, () => page.getByRole('button', { name: /^Signal amber's settings/ }).click({ timeout: 2_000 }), /\/try\/more$/);
       await page.getByText('Trying on · this screen only').waitFor();
       await reach(page, () => page.getByRole('button', { name: /^Color\b/ }).first().click({ timeout: 2_000 }), /\/try\/setting$/);
-      await answered(() => page.getByRole('radio', { name: 'Green' }).click());
+      const sent = page.waitForResponse((r) => r.request().method() === 'POST' && /\/do\//.test(r.url()));
+      await page.getByRole('radio', { name: 'Green' }).click();
+      const color = await sent;
+      await color.finished();
+      assert.match(color.url(), /\/do\/tryon\.change$/, 'a try-on\'s color is sent to the try-on');
       await page.waitForFunction(() => window.glowstack.mine()?.tryon?.looks?.[0]?.values?.color === '#00ff40');
       assert.deepEqual((await layers()).map((l) => l.id).sort(), houseBefore, 'a try-on\'s setting reaches nothing on the house');
       await page.keyboard.press('Escape');
