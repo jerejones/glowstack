@@ -136,8 +136,10 @@ const buildMemo = new WeakMap();
  * .env.local, .env.MODE and .env.MODE.local; any such name counts); the
  * variables the page is given, as Vite loads and expands them (loadEnv,
  * so a ${NAME} in an env file counts with NAME's value), and the NODE_ENV
- * an env file sets; the variables the build's tools read (BUILD_ENV) and
- * every name the config's own files read; each file the config imports,
+ * an env file sets; the variables the build's tools read (BUILD_ENV),
+ * every name the config's own files read, and every name evaluating the
+ * config asked for however it asked (all of them, if it listed the
+ * environment, as loadEnv(mode, dir, '') does); each file the config imports,
  * as Vite reports them; every file at ui/'s top level; the tools' config
  * files (TOOL_CONFIG) in ui/src, ui/, the repo's top and each folder above
  * it; and node's version. Vite's part is read by buildenv.mjs in a process
@@ -173,8 +175,10 @@ export async function buildDigestOf(env, ui = UI, root = ROOT) {
       if (text !== null) for (const n of await jsEnvNames(text, langOf(d) ?? 'js')) names.add(n);
     }
     if (names.has('*') || names.has('?')) throw new Error('the config reads the environment by a name not written out');
+    // and what evaluating it read, however (buildenv.mjs): a name, or all of it when it listed it
+    for (const n of vite.configReads) names.add(n);
     for (const [k, val] of Object.entries(env).sort()) {
-      if (BUILD_ENV.test(k) || names.has(k) || vite.prefixes.some((p) => k.startsWith(p))) h.update(`env ${k}=${val}\n`);
+      if (vite.configListed ? !RUN_ENV.has(k) : BUILD_ENV.test(k) || names.has(k) || vite.prefixes.some((p) => k.startsWith(p))) h.update(`env ${k}=${val}\n`);
     }
     h.update(listing(UI, () => true, false, name(UI)));
     h.update(listing(join(UI, 'src'), (n) => TOOL_CONFIG.test(n), true, name(join(UI, 'src'))));

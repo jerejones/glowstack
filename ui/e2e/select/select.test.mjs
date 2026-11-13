@@ -499,6 +499,18 @@ test('what a build reads without being named changes build:app: env files there 
       else process.env.NODE_ENV = was;
     }
     assert.notEqual(await buildDigestOf({ ...frozen, NODE_ENV: 'production' }, ui, repo), plain, 'the NODE_ENV handed in does');
+    // Found checking this pass's fix with a form not written for: Vite's own documented way of reading
+    // the environment in a config, loadEnv(mode, dir, ''), names no variable in the config's text.
+    // What evaluating the config reads is recorded as it runs.
+    const { symlinkSync } = await import('node:fs');
+    const { UI: realUI } = await import('./frontend.mjs');
+    symlinkSync(join(realUI, 'node_modules'), join(ui, 'node_modules'));
+    writeFileSync(join(ui, 'vite.config.ts'), "import { loadEnv } from 'vite';\nexport default ({ mode }) => { const env = loadEnv(mode, import.meta.dirname, ''); return { define: { X: JSON.stringify(env.SECRET) } }; };\n");
+    const all = await of({ ...env, SECRET: 'a' });
+    assert.match(all, /^[0-9a-f]{20}$/);
+    assert.notEqual(await of({ ...env, SECRET: 'b' }), all, 'a variable the config reads through loadEnv');
+    writeFileSync(join(ui, 'vite.config.ts'), "const k = ['GLOW', 'NAME'].join('_');\nexport default ({ mode }) => ({ define: { X: JSON.stringify(globalThis.process.env[k]) } });\n");
+    assert.match(await of(), /^unreadable:/, 'a computed name, read in the text: unreadable');
     writeFileSync(join(ui, 'vite.config.ts'), 'const env = process.env;\nexport default { define: { X: env.MY_URL } };\n');
     const unsure = await of();
     assert.match(unsure, /^unreadable:/, 'a config reading the environment in a form not recognized');
@@ -778,6 +790,7 @@ test('a run that fails or does not finish leaves no pass of its state to fall ba
  */
 const RUN_SIDE = {
   'ui/e2e/select/digest.mjs': 'digests the environment it is handed (run.mjs)',
+  'ui/e2e/select/buildenv.mjs': "digest.mjs's child: records what Vite's config reads of the environment it is started with",
   'ui/e2e/select/run.mjs': 'the step itself, not a test process',
   'ui/e2e/select/trace.mjs': 'the trace: compares what a process hands a child with its own environment, to tell what it chose to start',
   'ui/e2e/select/holes.mjs': 'the coverage check, run by hand',
