@@ -137,9 +137,12 @@ test('a try-on kept across screens; the server stopped and started again', { ski
       }
     });
     assert.deepEqual(await column(), { width: 390, left: 0 }, '390 px: the column is the window');
-    await page.setViewportSize({ width: 899, height: VIEWPORTS[0].viewport.height });
-    await page.locator('[data-shell="phone"]').first().waitFor();
-    assert.deepEqual(await column(), { width: 480, left: Math.round((899 - 480) / 2) }, '899 px: the column is 480 px, centered');
+    // and at the deleted case's widths: 320, 768 and 899 px.
+    for (const width of [320, 768, 899]) {
+      await page.setViewportSize({ width, height: VIEWPORTS[0].viewport.height });
+      await page.locator('[data-shell="phone"]').first().waitFor();
+      assert.deepEqual(await column(), { width: Math.min(width, 480), left: Math.round((width - Math.min(width, 480)) / 2) }, `${width} px: the column is at most 480 px, centered`);
+    }
 
     // The window widened to a desk's once, and back: the desktop's screens are fetched while the server answers.
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -152,7 +155,7 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     await page.locator('main h1').filter({ hasText: 'Workshop' }).waitFor();
     assert.equal(await page.getByRole('banner').count(), 1);
     assert.equal(await page.getByRole('navigation', { name: 'Tabs' }).count(), 0);
-    // The brand's name shows from 1280 px (the deleted shells case): 1440 here, 1279 below.
+    // The brand's name shows from 1280 px (the deleted shells case): 1440 here, 1280, 1279 and 900 below.
     const brand = page.getByRole('banner').getByText('Glowstack', { exact: true });
     assert.ok((await brand.count()) === 1 && (await brand.isVisible()), '1440 px: the brand\'s name shows');
     await page.evaluate(() => { document.activeElement?.blur(); window.getSelection()?.removeAllRanges(); });
@@ -168,9 +171,13 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     assert.deepEqual([Math.round(lb.width), Math.round(lb.height), Math.round(lb.x + lb.width)], [156, 36, 1420], 'the last button is 156 px, at the right edge');
     await page.goBack();
     await page.waitForURL((u) => u.pathname.endsWith('/v2/'));
-    await page.setViewportSize({ width: 1279, height: 900 });
-    await page.getByRole('banner').waitFor();
-    assert.ok((await brand.count()) === 1 && !(await brand.isVisible()), '1279 px: the mark alone, no name');
+    // and at the deleted case's widths: the mark alone at 900 and 1279 px, the name from 1280.
+    for (const [width, word] of [[1280, true], [1279, false], [900, false]]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.locator('[data-shell="desktop"]').first().waitFor();
+      await page.getByRole('banner').waitFor();
+      assert.ok((await brand.count()) === 1 && (await brand.isVisible()) === word, `${width} px: ${word ? 'the brand\'s name shows' : 'the mark alone, no name'}`);
+    }
     await page.setViewportSize(VIEWPORTS[0].viewport);
     await page.locator('[data-shell="phone"]').first().waitFor();
     await undo.waitFor();
