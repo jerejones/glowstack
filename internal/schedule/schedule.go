@@ -73,6 +73,10 @@ type Doc struct {
 	Schema   int       `json:"schema"`
 	Location *Location `json:"location,omitempty"`
 	Entries  []Entry   `json:"entries"`
+	// OrderMark is the largest order key ever given, so a removed timed
+	// look's key is never given to another while an undo may bring it
+	// back (as a look's order key, the build's decision 18, addendum).
+	OrderMark int64 `json:"order_mark,omitempty"`
 }
 
 // Location is where the house is: its latitude and longitude in degrees
@@ -286,6 +290,9 @@ func Decode(data []byte) (Doc, error) {
 	if d.Schema != SchemaVersion {
 		return Doc{}, fmt.Errorf("%s: schema %d, want %d", File, d.Schema, SchemaVersion)
 	}
+	if d.OrderMark < 0 {
+		return Doc{}, fmt.Errorf("%s: order_mark is a key, 0 or more", File)
+	}
 	if d.Location != nil {
 		if err := d.Location.Check(); err != nil {
 			return Doc{}, fmt.Errorf("%s: location: %w", File, err)
@@ -328,7 +335,7 @@ func Encode(d Doc) []byte {
 
 // Clone is a copy of d that shares nothing that can change.
 func (d Doc) Clone() Doc {
-	out := Doc{Schema: d.Schema, Entries: make([]Entry, len(d.Entries))}
+	out := Doc{Schema: d.Schema, Entries: make([]Entry, len(d.Entries)), OrderMark: d.OrderMark}
 	if d.Location != nil {
 		l := *d.Location
 		out.Location = &l
@@ -353,13 +360,15 @@ func (e Entry) Clone() Entry {
 	return e
 }
 
-// NextOrder is a key larger than any timed look's.
-func (d Doc) NextOrder() int64 {
-	var n int64
+// NextOrder gives a key never given before (larger than any timed
+// look's and than OrderMark) and keeps it as the mark.
+func (d *Doc) NextOrder() int64 {
+	n := d.OrderMark
 	for _, e := range d.Entries {
 		n = max(n, e.Order)
 	}
-	return n + 1
+	d.OrderMark = n + 1
+	return d.OrderMark
 }
 
 // Insert puts e in the schedule at its order key.

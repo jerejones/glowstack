@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -23,7 +24,10 @@ import (
 // clock is the test's, the runner's timers are that clock's (so it ticks
 // only as the test moves the clock, and a tick of its own and the test's
 // are one after the other), and each frame, which is where a look's
-// lifetime ends, is drawn by the test. Nothing waits on the wall clock.
+// lifetime ends, is drawn by the test. The commands' clock (their
+// deadlines) is held still, and moves only by a test's skew, so a test
+// held by the machine is never a command refused as late. Nothing waits
+// on the wall clock.
 
 // fictionalSite is the fictional site's location, made up for the large
 // example site and these tests: it describes no real installation.
@@ -90,6 +94,7 @@ func newSchedRig(t *testing.T, at time.Time, doc *schedule.Doc, o rigOptions) *s
 	mc := clock.NewManual(at)
 	o.clock, o.manual = mc, true
 	r := newRig(t, o)
+	r.uiOf().clock.freeze()
 	return &schedRig{rig: r, u: r.uiOf(), mc: mc, z: siteZone(t)}
 }
 
@@ -646,7 +651,7 @@ func TestAReloadComesWhollyBeforeOrAfterACommand(t *testing.T) {
 	a := s.screen("Phone")
 	rev := s.timedLook("t1").Rev
 	s.handEdit(docOf(&fictionalSite, timed("t1", "glitter", "yard", "20:00", "2 h")))
-	waited := false
+	var waited atomic.Bool
 	land := func() {
 		// The reload, at the moment the command is about to write: it
 		// lands now if the schedule's lock lets it, and waits otherwise.
@@ -655,12 +660,12 @@ func TestAReloadComesWhollyBeforeOrAfterACommand(t *testing.T) {
 			s.u.loadSchedule(true)
 			return
 		}
-		waited = true
+		waited.Store(true)
 	}
 	s.u.hooks.schedWriting.Store(&land)
 	a.do("schedule.switch", "", map[string]any{"timed": "t1", "on": false, "expect": rev}).refused(t, "schedule_changed")
 	s.u.hooks.schedWriting.Store(nil)
-	if !waited {
+	if !waited.Load() {
 		t.Error("the reload landed inside the command")
 	}
 	s.reload()
@@ -883,5 +888,138 @@ func TestTheScheduleIsWrittenAtOnePoint(t *testing.T) {
 	}
 	if n != 1 {
 		t.Errorf("%d writes of the schedule, want 1", n)
+	}
+}
+
+// A reload cannot fall between a schedule command's write and the
+// registration of its undo item's mark: one that tries then waits for
+// the mark, and then marks it, so Undo of a newly added timed look asks
+// instead of deleting what the reload read (review 2, M1). (Plant: the
+// schedule's lock let go before the mark is registered.)
+func TestAReloadCannotFallBetweenAWriteAndItsMark(t *testing.T) {
+	now := time.Date(2026, 11, 11, 12, 0, 0, 0, siteZone(t))
+	s := newSchedRig(t, now, docOf(&fictionalSite), rigOptions{})
+	a := s.screen("Phone")
+	reloaded := make(chan error, 1)
+	var waited atomic.Bool
+	land := func() {
+		// The new entry, changed by hand, and a reload at once: after the
+		// write, before the command's mark is registered.
+		d := s.file()
+		d.Entries[0].Look = "glitter"
+		s.handEdit(&d)
+		if s.u.sched.mu.TryLock() {
+			s.u.sched.mu.Unlock()
+			_, err := s.a.Reload()
+			reloaded <- err
+			return
+		}
+		waited.Store(true)
+		go func() { _, err := s.a.Reload(); reloaded <- err }()
+	}
+	s.u.hooks.schedWritten.Store(&land)
+	a.do("schedule.save", "", map[string]any{"draft": draftOf(timed("", "aurora-drift", "porch", "18:00", "1 h"))}).must(t)
+	s.u.hooks.schedWritten.Store(nil)
+	if err := <-reloaded; err != nil {
+		t.Fatal(err)
+	}
+	if !waited.Load() {
+		t.Error("the reload ran between the write and the mark")
+	}
+	a.do("undo", "", nil).refused(t, "needs_confirm")
+	if d := s.file(); len(d.Entries) != 1 || d.Entries[0].Look != "glitter" {
+		t.Fatalf("the reloaded change: %+v", d.Entries)
+	}
+}
+
+// A start goes on only while it is in its minute by the clock at its
+// commit: one that waited behind a slow write past its minute is missed,
+// and says so, and nothing goes on (review 2, M2). Handed to fire past its
+// minute, the same. (Plant: the minute checked only when the tick woke.)
+func TestAStartThatWaitedPastItsMinuteIsMissed(t *testing.T) {
+	z := siteZone(t)
+	start := time.Date(2026, 11, 11, 18, 0, 0, 0, z)
+	s := newSchedRig(t, start.Add(-time.Hour), docOf(&fictionalSite, timed("t1", "aurora-drift", "porch", "18:00", "1 h")), rigOptions{})
+	a := s.screen("Phone")
+	// A schedule write holds the command lock (here at its admission, as
+	// a slow disk would hold it at its sync) while the tick at 18:00 finds
+	// the start due and waits for the lock; the clock then moves to 18:02.
+	saving, release := make(chan struct{}), make(chan struct{})
+	hold := func(command string) {
+		if command == "schedule.save" {
+			close(saving)
+			<-release
+		}
+	}
+	s.u.hooks.admitted.Store(&hold)
+	waiting := make(chan struct{}, 1)
+	contended := func() {
+		select {
+		case waiting <- struct{}{}:
+		default:
+		}
+	}
+	saved := make(chan answer, 1)
+	go func() {
+		saved <- a.do("schedule.save", "", map[string]any{"draft": draftOf(timed("", "glitter", "yard", "20:00", "1 h"))})
+	}()
+	<-saving
+	s.u.hooks.commandsContended.Store(&contended)
+	ticked := make(chan struct{})
+	s.mc.Set(start)
+	go func() { s.u.schedTick(start); close(ticked) }()
+	<-waiting // the start, due, waits for the command lock
+	s.u.hooks.commandsContended.Store(nil)
+	s.mc.Set(start.Add(2 * time.Minute))
+	close(release)
+	(<-saved).must(t)
+	<-ticked
+	s.u.hooks.admitted.Store(nil)
+	if on := s.timedOn(); len(on) != 0 {
+		t.Fatalf("on at %v, past its minute: %+v", s.mc.Now(), on)
+	}
+	if r := s.runs("2026-11-11")["t1"]; len(r) != 1 || r[0].Status != "missed" || r[0].Why != "Glowstack couldn't put it on until 6:02 pm, past its minute" {
+		t.Fatalf("%+v", r)
+	}
+	// Past its minute while its own transaction waited, at the commit.
+	e := s.file().Entries[0]
+	next, _ := e.RunOn(schedule.DateOf(start).AddDays(1), schedule.Site{Zone: z, Where: &fictionalSite})
+	late := func(command string) {
+		if command == "schedule.fire" {
+			s.mc.Set(next.Start.Add(2 * time.Minute))
+		}
+	}
+	s.u.hooks.committing.Store(&late)
+	s.tick(next.Start)
+	s.u.hooks.committing.Store(nil)
+	if on := s.timedOn(); len(on) != 0 {
+		t.Fatalf("on past its minute, at the commit: %+v", on)
+	}
+	// Handed straight to fire, past its minute.
+	start = next.Start
+	r, _ := e.RunOn(schedule.DateOf(start).AddDays(1), schedule.Site{Zone: z, Where: &fictionalSite})
+	s.mc.Set(r.Start.Add(2 * time.Minute))
+	s.u.fire(dueRun{entry: e, run: r})
+	if on := s.timedOn(); len(on) != 0 {
+		t.Fatalf("on past its minute: %+v", on)
+	}
+}
+
+// A new timed look never takes a removed one's order key, so Undo can
+// bring the removed one back at its own (review 2, S1). (Plant: keys from
+// the timed looks present only.)
+func TestAnOrderKeyIsNeverGivenTwice(t *testing.T) {
+	now := time.Date(2026, 11, 11, 12, 0, 0, 0, siteZone(t))
+	s := newSchedRig(t, now, docOf(&fictionalSite, timed("a", "aurora-drift", "porch", "18:00", "1 h"), timed("b", "glitter", "yard", "18:00", "1 h")), rigOptions{})
+	a, b := s.screen("A"), s.screen("B")
+	a.do("schedule.remove", "", map[string]any{"timed": "b", "expect": s.timedLook("b").Rev}).must(t)
+	b.do("schedule.save", "", map[string]any{"draft": draftOf(timed("", "aurora-drift", "yard", "20:00", "1 h"))}).must(t)
+	a.do("undo", "", nil).must(t)
+	var ids []string
+	for _, e := range s.file().Entries {
+		ids = append(ids, e.ID)
+	}
+	if !slices.Equal(ids, []string{"a", "b", "t2"}) {
+		t.Fatalf("the schedule's order: %v", ids)
 	}
 }

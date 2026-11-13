@@ -355,7 +355,7 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	// A library command, or the undo of one, writes the library and
 	// reloads: not inside the house transaction. Its own guard is checked
 	// just before each write.
-	run, library := cmd.run, cmd.library || cmd.sched
+	run, library, sched := cmd.run, cmd.library || cmd.sched, cmd.sched
 	if cmd.direct != nil {
 		run, library = cmd.direct, true // a calibration command
 	}
@@ -363,7 +363,7 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		if step := x.s.lastStep(); step != nil && step.library {
 			run, library = libraryUndo, true
 		} else if step != nil && step.schedule {
-			run, library = scheduleUndo, true
+			run, library, sched = scheduleUndo, true, true
 		}
 	}
 	if library {
@@ -418,30 +418,47 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	var err error
 	notify := func() {}
 	if library {
-		// Its write is its commit (under the library's lock, at the
-		// deadline); nothing it records can fail after it.
+		// A schedule command holds the schedule's lock from reading the
+		// document, through its write, to the registration of its undo
+		// item's mark: a reload, which takes that lock to read the file
+		// and mark what it changed, comes wholly before (and the command
+		// compares with what it read) or after (and finds the item to
+		// mark). It is let go once the mark is registered, before anyone
+		// is told: a listener of the history takes it. See schedState for
+		// the order of the locks.
 		func() {
-			defer func() {
-				if p := recover(); p != nil {
-					u.log.Error("a library command failed; nothing changed", "command", name, "panic", p)
-					err = errFailed
-				}
+			if sched {
+				u.sched.mu.Lock()
+				defer u.sched.mu.Unlock()
+			}
+			// Its write is its commit (under the library's lock, at the
+			// deadline); nothing it records can fail after it.
+			func() {
+				defer func() {
+					if p := recover(); p != nil {
+						u.log.Error("a library command failed; nothing changed", "command", name, "panic", p)
+						err = errFailed
+					}
+				}()
+				out, said = run(x, args)
 			}()
-			out, said = run(x, args)
+			if hook := u.hooks.schedWritten.Load(); sched && hook != nil && said == nil && err == nil {
+				(*hook)()
+			}
+			if said == nil && err == nil {
+				prepare()
+				// The write is made: a session evicted since it began keeps
+				// no step of it (its undo starts again when it comes back),
+				// and the command is still done.
+				if u.marks.commit(x.s, life, marksOff, marksOn) != nil {
+					steps = nil
+					out.Undo, out.UndoStep = nil, nil
+				}
+				if x.told != nil {
+					notify = x.told
+				}
+			}
 		}()
-		if said == nil && err == nil {
-			prepare()
-			// The write is made: a session evicted since it began keeps
-			// no step of it (its undo starts again when it comes back),
-			// and the command is still done.
-			if u.marks.commit(x.s, life, marksOff, marksOn) != nil {
-				steps = nil
-				out.Undo, out.UndoStep = nil, nil
-			}
-			if x.told != nil {
-				notify = x.told
-			}
-		}
 	} else {
 		committed := false
 		guard := func() error {
@@ -507,6 +524,10 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		return nil, said
 	case errors.Is(err, errTooLate):
 		return nil, &errLateAtChange
+	case errors.As(err, new(*lateRun)):
+		var late *lateRun
+		errors.As(err, &late)
+		return nil, &ErrorDetail{Code: "late", Text: late.text}
 	case errors.Is(err, errScheduleMoved):
 		return nil, &ErrorDetail{Code: "moved", Text: "The schedule changed while that went on, so it wasn't done."}
 	case isPlacesErr(err):
@@ -666,6 +687,9 @@ type hooks struct {
 	// before it reads what it compares the file with: a test lands a
 	// reload there.
 	schedWriting atomic.Pointer[func()]
+	// schedWritten is told when a schedule command has written, before
+	// its undo item's mark is registered: a test lands a reload there.
+	schedWritten atomic.Pointer[func()]
 	// detached is told of each session whose socket has ended, once the
 	// session is let go of it.
 	detached atomic.Pointer[func(session string)]

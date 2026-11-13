@@ -326,7 +326,17 @@ func TestCheckAndDecode(t *testing.T) {
 	third.ID, third.Order = "t3", 3
 	d.Insert(third)
 	d.Insert(second)
-	if got := []string{d.Entries[0].ID, d.Entries[1].ID, d.Entries[2].ID}; !slices.Equal(got, []string{"t1", "t2", "t3"}) || d.NextOrder() != 4 {
-		t.Errorf("insert: %v, next %d", got, d.NextOrder())
+	if got := []string{d.Entries[0].ID, d.Entries[1].ID, d.Entries[2].ID}; !slices.Equal(got, []string{"t1", "t2", "t3"}) {
+		t.Errorf("insert: %v", got)
+	}
+	// A key is never given twice: not after the last is removed, nor
+	// after the file is written and read again.
+	if n := d.NextOrder(); n != 4 {
+		t.Errorf("next %d, want 4", n)
+	}
+	d.Entries = d.Entries[:2]
+	back, err = Decode(Encode(d))
+	if n := back.NextOrder(); err != nil || n != 5 {
+		t.Errorf("after the last was removed: next %d (%v), want 5", n, err)
 	}
 }

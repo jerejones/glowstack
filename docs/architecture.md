@@ -4089,7 +4089,8 @@ first. With neither, a sunset start waits and says why.
   manual clock). A tick puts on each run whose start fell after the latest
   moment ticked and no later than now, if it is no more than a minute
   late; one later than that (the clock set forward, the machine asleep) is
-  missed. The first tick of a run of Glowstack counts from its start, so
+  missed. The minute is checked again at the run's commit, by the clock
+  then (E8.9). The first tick of a run of Glowstack counts from its start, so
   a start while it was down is missed and nothing lights after a restart
   until the next start; a look a run put on before the restart comes back
   with `state.json` and ends at its own end. A clock set back puts nothing
@@ -4133,23 +4134,30 @@ first. With neither, a sunset start waits and says why.
   written. Each timed look keeps an order key (`order`), which the file
   lists them by and which decides, of two starting in one minute, which
   goes on top; undo brings one back at its own key, so collisions win as
-  before. Deleting a saved look does not remove the timed looks that name
+  before. A key is never given twice: the file keeps the largest given
+  (`order_mark`), raised at every write to cover the keys it replaces. Deleting a saved look does not remove the timed looks that name
   it: each then reads that its look is not in the library, and its starts
   are missed with that reason.
 - **E8.9. One lock and one generation for what decides a start.** The
   document (timed looks, where the house is) and the config's location
-  and zone are covered by the schedule's lock and a generation number. A
-  schedule command, undo included, holds the lock from reading the
-  document to its write; a reload takes it to read `schedule.json` again,
-  compares the timed looks and the effective location by value, marks
-  every screen's undo items on what changed (decision 18), and moves the
-  generation. A due start is worked out again under the command lock from
-  the document and location as they are then, goes on only if it is the
-  same run (start and end), and is refused at its commit, with the
-  house's locks held, if the generation moved; it is then worked out once
-  more. So a reload never lands between a command's reading and its write,
-  never goes unasked about by an undo, and a start never goes on with
-  timing that has changed.
+  and zone are covered by the schedule's lock and a generation number. The
+  command path holds the lock for a schedule command, undo included, from
+  reading the document, through its write, to the registration of its
+  undo item's mark, and lets it go before anyone is told. A reload takes
+  the lock to read `schedule.json` again, compares the timed looks and the
+  effective location by value, marks every screen's undo items on what
+  changed (decision 18), and moves the generation. So a reload comes
+  wholly before a command (which then compares with the file it read and
+  refuses a hand edit) or wholly after it (and finds its item to mark). A
+  due start is worked out again under the command lock from the document
+  and location as they are then and goes on only if it is the same run
+  (start and end); at its commit, with the house's locks held, it is
+  refused if the generation moved (it is then worked out once more), and
+  if by the app's clock then its minute or its end has passed (it is then
+  missed, and says so). Waiting never renews a start. The order of the
+  locks is the command lock, the house's (dimmers', then the stack's), the
+  schedule's, then the marks'; nothing holding the schedule's lock takes
+  an earlier one (`schedState`).
 
 ### The socket
 

@@ -73,12 +73,20 @@ const schedWake = 30 * time.Second
 // mu covers everything that decides what a start puts on and when: the
 // document (its timed looks and where the house is) and the generation
 // gen, which goes up whenever any of it, or the config's location or
-// zone, changes. A schedule command holds mu from reading the document to
-// its write, so a reload, which takes mu to read the file again, comes
-// wholly before or after it; a due start works its run out again under mu
-// and is refused at its commit if gen moved meanwhile (decision E8.9). mu
-// is taken after the command lock and the house's locks, never before
-// them.
+// zone, changes (decision E8.9). The command path holds mu for a schedule
+// command from reading the document, through its write, to the
+// registration of its undo item's mark, so a reload, which takes mu to
+// read the file again and mark what it changed, comes wholly before or
+// after; a due start works its run out again under mu and is refused at
+// its commit if gen moved meanwhile.
+//
+// The order of the locks: the command lock, then the house's (the
+// dimmers', then the stack's), then mu, then markMu. mu is taken after
+// the house's locks by a run's commit guard and by a reload that a
+// places write starts, and nothing done while holding mu takes the
+// command lock or the house's locks: the tick looks at the stack only
+// after letting mu go. Under mu only the app's config (its read lock, for
+// a moment), the marks and the data folder are read or written.
 type schedState struct {
 	mu sync.Mutex
 	// doc is schedule.json as last read or written; read its bytes (nil:
@@ -349,12 +357,27 @@ func (u *ui) schedTick(now time.Time) {
 		}
 		moved = moved || schedule.NightOf(since, site.Zone).Date != schedule.NightOf(now, site.Zone).Date
 	}
-	// What a week-old run came to is let go, and the looks no longer on.
+	// What a week-old run came to is let go.
 	for _, m := range []map[string]runNote{st.fired, st.missed} {
 		maps.DeleteFunc(m, func(_ string, n runNote) bool { return n.start.Before(now.Add(-journal.MaxAge)) })
 	}
-	maps.DeleteFunc(st.timedLooks, func(id string, _ bool) bool { _, live := u.app.Stack.Get(id); return !live })
+	looks := slices.Collect(maps.Keys(st.timedLooks))
 	st.mu.Unlock()
+	// And the looks no longer on: the stack is read without mu (the order
+	// of the locks, schedState).
+	var gone []string
+	for _, id := range looks {
+		if _, live := u.app.Stack.Get(id); !live {
+			gone = append(gone, id)
+		}
+	}
+	if len(gone) > 0 {
+		st.mu.Lock()
+		for _, id := range gone {
+			delete(st.timedLooks, id)
+		}
+		st.mu.Unlock()
+	}
 	// The schedule's order is its keys': stable on the start.
 	slices.SortStableFunc(due, func(a, b dueRun) int { return a.run.Start.Compare(b.run.Start) })
 	for _, d := range due {
@@ -444,7 +467,14 @@ func schedFire(x *run, a any) (CommandReply, *ErrorDetail) {
 	if bad := u.timedProblem(e); bad != "" {
 		return CommandReply{}, &ErrorDetail{Code: "cannot_run", Text: bad}
 	}
+	// At the commit: the run still in its minute, and before its end, by
+	// the clock then (a start that waited behind a slow write, or was
+	// tried again, is not made new by waiting), and the schedule not
+	// changed under it.
 	x.check = func() error {
+		if late := lateFor(r, u.app.Clock.Now(), site.Zone); late != "" {
+			return &lateRun{late}
+		}
 		st.mu.Lock()
 		defer st.mu.Unlock()
 		if st.gen != gen {
@@ -464,6 +494,20 @@ func schedFire(x *run, a any) (CommandReply, *ErrorDetail) {
 	}
 	return CommandReply{IDs: []string{put.ID}, Text: u.app.StackText(x.by, journal.PutOn, put)}, nil
 }
+
+// lateFor is why run r can no longer go on at now: its minute has passed
+// ("" while it may).
+func lateFor(r schedule.Run, now time.Time, z *time.Location) string {
+	if now.Sub(r.Start) > schedGrace || !now.Before(r.End) {
+		return "Glowstack couldn't put it on until " + schedule.Words(now.In(z)) + ", past its minute"
+	}
+	return ""
+}
+
+// lateRun refuses a run at its commit, past its minute.
+type lateRun struct{ text string }
+
+func (e *lateRun) Error() string { return e.text }
 
 // timedProblem is why a timed look can't go on now: its look is not in
 // the library, or its place is gone; "" when it can.
@@ -576,14 +620,6 @@ func (u *ui) timedText(e schedule.Entry) string {
 	return fmt.Sprintf("Put %s on %s %s %s", u.app.LookName(stack.Layer{Preset: e.Look}), u.app.PlaceWord(e.Place), e.StartWords(), e.EndWords())
 }
 
-// lockSchedule takes the schedule's lock for a command, from reading the
-// document to its write, and returns what lets it go: a reload or a start
-// comes wholly before or after the command (schedState).
-func (x *run) lockSchedule() func() {
-	x.u.sched.mu.Lock()
-	return x.u.sched.mu.Unlock
-}
-
 // errNotValid is the code of a change refused because the schedule it
 // would leave does not load.
 const errNotValid = "not_valid"
@@ -594,7 +630,7 @@ const errNotValid = "not_valid"
 // for schedule.json). The whole document it would leave is first read as
 // the loader reads it: a change that would leave a file Glowstack can't
 // load is refused, and nothing is written. Called with the command lock
-// and the schedule's lock held (lockSchedule).
+// and the schedule's lock held (do takes it for a schedule command).
 func (x *run) schedChange(next schedule.Doc, items []timedItem, text string, ids []string) *ErrorDetail {
 	u := x.u
 	st := &u.sched
@@ -607,6 +643,12 @@ func (x *run) schedChange(next schedule.Doc, items []timedItem, text string, ids
 	r, ok := u.app.Store.(storage.Replacer)
 	if !ok {
 		return &ErrorDetail{Code: "no_data", Text: "Glowstack was started without a data folder, so a schedule can't be kept.", Fix: "Start it with --data."}
+	}
+	// The keys of the timed looks it replaces stay given, so one this
+	// change removes is never given to another while an undo may bring it
+	// back.
+	for _, e := range append(slices.Clone(st.doc.Entries), next.Entries...) {
+		next.OrderMark = max(next.OrderMark, e.Order)
 	}
 	data := schedule.Encode(next)
 	if _, err := schedule.Decode(data); err != nil {
@@ -644,7 +686,7 @@ func (x *run) schedChange(next schedule.Doc, items []timedItem, text string, ids
 }
 
 // current is the schedule as it is now, a copy, or why it can't be
-// changed. Called with the schedule's lock held (lockSchedule).
+// changed. Called with the schedule's lock held (do takes it for a schedule command).
 func (x *run) current() (schedule.Doc, *ErrorDetail) {
 	st := &x.u.sched
 	if st.err != nil {
@@ -673,7 +715,6 @@ func entryValue(e schedule.Entry, ok bool) any {
 
 // scheduleSave is schedule.save.
 func scheduleSave(x *run, a any) (CommandReply, *ErrorDetail) {
-	defer x.lockSchedule()()
 	c := a.(*ScheduleSave)
 	doc, bad := x.current()
 	if bad != nil {
@@ -753,7 +794,6 @@ func (u *ui) dayWords(t, now time.Time, z *time.Location) string {
 
 // scheduleSwitch is schedule.switch.
 func scheduleSwitch(x *run, a any) (CommandReply, *ErrorDetail) {
-	defer x.lockSchedule()()
 	c := a.(*ScheduleSwitch)
 	doc, bad := x.current()
 	if bad != nil {
@@ -796,7 +836,6 @@ func onOff(on bool) string {
 
 // scheduleRemove is schedule.remove.
 func scheduleRemove(x *run, a any) (CommandReply, *ErrorDetail) {
-	defer x.lockSchedule()()
 	c := a.(*ScheduleRemove)
 	doc, bad := x.current()
 	if bad != nil {
@@ -820,7 +859,6 @@ func scheduleRemove(x *run, a any) (CommandReply, *ErrorDetail) {
 
 // scheduleLocate is schedule.locate.
 func scheduleLocate(x *run, a any) (CommandReply, *ErrorDetail) {
-	defer x.lockSchedule()()
 	c := a.(*ScheduleLocate)
 	doc, bad := x.current()
 	if bad != nil {
@@ -857,9 +895,9 @@ func scheduleLocate(x *run, a any) (CommandReply, *ErrorDetail) {
 // item's mark, decision 18). A timed look brought back switched on is
 // armed from now: a start while it was off or gone is not missed.
 func scheduleUndo(x *run, a any) (CommandReply, *ErrorDetail) {
-	// Held from reading the marks to the write: a reload's marking comes
-	// wholly before (and is asked about) or after.
-	defer x.lockSchedule()()
+	// The command path holds the schedule's lock from here to the
+	// registration of the marks (do): a reload's marking comes wholly
+	// before (and is asked about) or after.
 	x.noUndo = true
 	step := x.s.lastStep()
 	switch want := a.(*Undo).Step; {
