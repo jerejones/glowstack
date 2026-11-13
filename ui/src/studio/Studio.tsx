@@ -25,7 +25,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { act } from '../api/client.ts';
 import { useMine } from '../api/mine.ts';
-import type { LibraryLook, Site } from '../api/types.gen.ts';
+import type { LibraryLook } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { pressUndo } from '../app/UndoButton.tsx';
 import { clearEdits, useEdits } from '../app/edits.ts';
@@ -47,7 +47,7 @@ import { litCount, litWords } from './lit.ts';
 import { LOOK_DRAG, LooksPanel } from './LooksPanel.tsx';
 import { Panel } from './Panel.tsx';
 import { Stack } from './Stack.tsx';
-import { columnOfStrip, model as stackModel } from './stack.ts';
+import { columnOfStrip, model as stackModel, placeFor } from './stack.ts';
 import { studio, useStudio } from './state.ts';
 import { useKeys } from './useKeys.ts';
 import type { Subject } from './useTryEdit.ts';
@@ -59,13 +59,6 @@ import { cx } from '../styles/cx.ts';
 /** The routes that choose a look's row: its settings open in the panel. */
 const ROW_ROUTES = new Set(['look', 'look-more', 'look-setting', 'eyes-up']);
 
-/** placeFor is where a look dropped on a strip goes: the smallest named place that holds all of the strip. */
-function placeFor(site: Site, strip: number | null): string | null {
-  if (strip === null) return null;
-  const s = site.strips?.[strip];
-  if (!s) return null;
-  return s.ladder?.find((r) => !r.strip)?.place ?? s.place ?? null;
-}
 
 export default function Studio({ match, title }: { match: Match; title: string }) {
   const mine = useMine();

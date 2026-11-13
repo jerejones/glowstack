@@ -17,7 +17,8 @@ import { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { ROOT, VIEWPORTS, chrome, glowctlBin, ownServers, planAborted, planBlobs, playwright, prefixed, startGlowstack, touchActions, watch } from './harness.mjs';
+import { ROOT, VIEWPORTS, busy, chrome, glowctlBin, ownServers, planAborted, planBlobs, playwright, prefixed, startGlowstack, touchActions, watch } from './harness.mjs';
+import { chooseShell, DESKTOP_MIN } from '../src/app/shell.ts';
 
 // Its tests share the browser, each with a server of its own: they run side by side.
 describe('the try-on', { concurrency: 16 }, () => {
@@ -38,7 +39,13 @@ describe('the try-on', { concurrency: 16 }, () => {
   // server of the test running now.
   const c1 = ownServers(async () => prefixed(await startGlowstack(SMALL, { fakes: true })));
   const y2 = ownServers(() => startGlowstack());
-  const gs = new Proxy({}, { get: (_, key) => { try { return c1.gs[key]; } catch { return y2.gs[key]; } } });
+  // The studio's (WP8): the large site with its twelve standard looks on, no output (nothing here reaches the fakes; C1 holds that chain).
+  const d1 = ownServers(async () => {
+    const g = await startGlowstack();
+    busy(g.url);
+    return g;
+  });
+  const gs = new Proxy({}, { get: (_, key) => { try { return c1.gs[key]; } catch { try { return y2.gs[key]; } catch { return d1.gs[key]; } } } });
   let browser, site, small;
   const ctl = (...args) => execFileSync(glowctlBin(), ['--server', gs.url, ...args], { stdio: ['ignore', 'ignore', 'inherit'] });
   const layers = async () => (await (await fetch(gs.url + '/api/v1/layers')).json()).layers;
@@ -406,6 +413,16 @@ describe('the try-on', { concurrency: 16 }, () => {
         assert.ok(drawn.size > 0, `${who}: the page drew its plan from a blob, whose abort alone is allowed`);
         assert.deepEqual(w.errors.filter((e) => !/http 409: .*\/do\/(tryon\.change|tryon\.put_on|undo)$|status of 409 \(Conflict\)|^failed: \S+\/do\/(tryon\.put_on|undo) net::ERR_FAILED$|^console: Failed to load resource: net::ERR_FAILED$/.test(e) && !planAborted(e, drawn)), [], `${who}: no error but the refusal`);
       }
+      // A phone turned sideways keeps the phone shell (decision 6; chooseShell is shell.test.ts's): the
+      // browser's own answers (a finger, the screen's shorter side, a window now 932 px wide) and the shell
+      // the page then draws.
+      await other.page.setViewportSize({ width: 932, height: 430 });
+      await other.page.waitForFunction((min) => matchMedia(`(min-width: ${min}px)`).matches, DESKTOP_MIN);
+      const sideways = await other.page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => ok({
+        touch: matchMedia('(pointer: coarse)').matches, shortSide: Math.min(screen.width, screen.height), shell: document.documentElement.dataset.shell,
+      }))));
+      assert.deepEqual(sideways, { touch: true, shortSide: 390, shell: 'phone' }, 'a phone on its side');
+      assert.equal(chooseShell(932, null, { touch: sideways.touch, shortSide: sideways.shortSide }), 'phone', 'the rule, on what the browser says');
     } finally {
       await ctx.close();
       await other.ctx.close();
@@ -447,6 +464,20 @@ describe('the try-on', { concurrency: 16 }, () => {
             assert.match(await raise.innerText(), /^Raise Shed to \d+%$/, 'the raise names the shed and its level');
             assert.equal(await page.getByRole('button', { name: /^Raise Shed to \d+%$/ }).count(), 1, 'the raise, by its accessible name');
             assert.equal(await page.getByText(/also lights/i).count(), 0, 'nothing on the page says what will light');
+            // The studio's settings panel draws the same line and raise from the same words (studio/Panel.tsx; WP8):
+            // a desk, from the same link.
+            const desk = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+            try {
+              const d = await desk.newPage();
+              await d.goto(`${gs.url}/v2/try?look=${DARK_LOOK}&on=${encodeURIComponent(c.on)}`, { waitUntil: 'load' });
+              const deskRaise = d.locator('[data-panel="settings"] [data-dark] button');
+              await deskRaise.waitFor();
+              assert.match(await d.locator('[data-panel="settings"] [data-dark] p').innerText(), /^Shed is at 0% now, so this won't show\./, 'the studio\'s amber line');
+              assert.match(await deskRaise.innerText(), /^Raise Shed to \d+%$/, 'the studio\'s raise names the shed and its level');
+              assert.equal(await d.getByText(/also lights/i).count(), 0, 'nothing in the studio says what will light');
+            } finally {
+              await desk.close();
+            }
           }
           for (const width of [320, 390, 430]) {
             for (const text of [1, 1.3]) {
@@ -493,6 +524,165 @@ describe('the try-on', { concurrency: 16 }, () => {
     } finally {
       ctl('bri', '1');
       for (const z of site.zones) ctl('bri', z.id, '1');
+    }
+  });
+
+  // The studio at a desk (WP8: D1a, D1b, D2), on the large site with its twelve looks, one page. The rules are
+  // unit tests' (studio/stack.test.ts for the stack's columns, rows, cells and result; keys.test.ts for the key
+  // table and where the keyboard is; editQueue.test.ts for edits tried on first; lit.test.ts; shell.test.ts);
+  // the server's are Go's (TestATryOnSaysItsValues, TestPutOnInOrderAndOneUndo). This holds that the studio
+  // lays itself out to the window and wires them: what only a browser works out (sizes, focus, a drag's drop on
+  // the canvas) and each rule's one rendered read.
+  d1.test('the studio at a desk: laid out to the window at 1440 and 1024 px; click a look, Enter, Ctrl Z; an edit in its row; Space held; a field keeps its keys; a look dropped on the house', { skip }, async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    try {
+      const page = await ctx.newPage();
+      const sent = [];
+      page.on('request', (r) => { const m = /\/api\/ui\/v1\/do\/([^?]+)$/.exec(r.url()); if (m) sent.push(m[1]); });
+      const seen = watch(page);
+      await page.goto(`${gs.url}/v2/`, { waitUntil: 'load' });
+      await live(page);
+      await page.waitForSelector('[data-stack] [data-row-name]');
+      const mine = () => page.evaluate(() => window.glowstack.mine());
+      const waiting = async () => ((await mine())?.tryon?.looks?.length ?? 0) > 0;
+      const blur = () => page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+
+      // Laid out to the window, at each width: a row per look and every column (the model's, drawn), the house
+      // at least 240 px, nothing past the window, the result row in view, the Looks list ending above its footer.
+      const columns = site.zones.reduce((n, z) => n + (z.columns?.length ?? 0), 0) + site.columns.filter((c) => !site.zones.some((z) => z.columns.some((x) => x.place === c.place))).length;
+      for (const [w, h] of [[1440, 900], [1024, 768]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForFunction((width) => document.documentElement.clientWidth === width, w);
+        const g = await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => {
+          const box = (s) => { const e = document.querySelector(s); const r = e?.getBoundingClientRect(); return r ? { top: r.top, bottom: r.bottom, height: r.height } : null; };
+          ok({
+            rows: document.querySelectorAll('[data-stack] [data-row-name]').length,
+            cols: document.querySelectorAll('[data-stack] [data-col]').length,
+            house: box('[data-house]'), result: box('[data-stack] [data-result]'),
+            list: box('[data-panel="looks"] ul'), foot: (() => { const f = document.querySelector('[data-panel="looks"]')?.lastElementChild?.getBoundingClientRect(); return f ? { top: f.top } : null; })(),
+            scrolls: document.scrollingElement.scrollHeight > innerHeight + 1 || document.scrollingElement.scrollWidth > innerWidth + 1,
+          });
+        })));
+        const at = `${w}×${h}`;
+        assert.equal(g.rows, (await layers()).length, `${at}: a row for each look`);
+        assert.equal(g.cols, columns, `${at}: every column`);
+        assert.ok(g.house.height >= 240, `${at}: the house is ${g.house.height} px tall`);
+        assert.equal(g.scrolls, false, `${at}: the page does not scroll`);
+        assert.ok(g.result.bottom <= h, `${at}: the result row is in view`);
+        assert.ok(g.list.bottom <= g.foot.top + 1, `${at}: the Looks list ends above its footer`);
+      }
+      // "N more" moves the columns one zone along (nextZoneStart is stack.test.ts's).
+      const scrolled = () => page.locator('[data-stack-scroller]').evaluate((e) => e.scrollLeft);
+      await page.getByRole('button', { name: /more places? to the right/ }).click();
+      await page.waitForFunction(() => document.querySelector('[data-stack-scroller]').scrollLeft > 0);
+      assert.ok((await scrolled()) > 0);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForFunction(() => document.documentElement.clientWidth === 1440);
+
+      // E1 and E10: click a look; the keyboard goes to Put on (Studio.tsx, WP8.5), so the hold chip has no Space
+      // cap and Put on shows Enter (keys.ts's holdHint and enterHint); the stack shows the try-on and "After you
+      // put it on"; nothing on the house changed. Enter puts it on, on top; Ctrl Z takes it back.
+      const before = (await layers()).map((l) => l.id);
+      await page.locator('[data-look="quiet-blue"] button').click();
+      await page.waitForFunction(() => document.activeElement?.closest('[data-put-on]') !== null);
+      assert.equal(await page.locator('[data-hold] [data-cap="space"]').count(), 0, 'no Space cap while the keyboard is on Put on');
+      assert.equal(await page.locator('[data-put-on] [data-cap="enter"]').count(), 1, 'Put on shows Enter');
+      assert.ok(await page.locator('[data-stack]').getByText('Trying on · this screen only').isVisible(), 'the try-on under its own heading');
+      assert.ok(await page.locator('[data-stack]').getByText('After you put it on').isVisible(), 'the result row renamed');
+      assert.deepEqual((await layers()).map((l) => l.id), before, 'a try-on changes nothing on the house');
+      await page.keyboard.press('Enter');
+      await until(async () => (await layers()).length === before.length + 1, 'Enter put it on');
+      assert.equal((await layers())[0].preset, 'quiet-blue', 'on top');
+      await page.waitForFunction(() => !document.querySelector('[data-panel="settings"]'));
+      await blur();
+      await page.waitForFunction(() => window.glowstack.mine()?.undo);
+      await page.keyboard.press('Control+z');
+      await until(async () => JSON.stringify((await layers()).map((l) => l.id)) === JSON.stringify(before), 'Ctrl Z took it back');
+
+      // Space held on the house shows what is on now; release, or focus moving, ends it (keys.ts, rule 4).
+      await page.locator('[data-look="quiet-blue"] button').click();
+      await page.waitForFunction(() => document.activeElement?.closest('[data-put-on]') !== null);
+      const shows = () => page.locator('[data-house]').first().getAttribute('data-show');
+      assert.equal(await shows(), 'mine', 'the try-on');
+      await page.locator('[data-house] canvas').focus();
+      assert.equal(await page.locator('[data-hold] [data-cap="space"]').count(), 1, 'the Space cap, with the keyboard on the house');
+      await page.keyboard.down(' ');
+      await page.waitForFunction(() => document.querySelector('[data-house]').getAttribute('data-show') === 'house');
+      await page.keyboard.up(' ');
+      await page.waitForFunction(() => document.querySelector('[data-house]').getAttribute('data-show') === 'mine');
+      await page.keyboard.down(' ');
+      await page.waitForFunction(() => document.querySelector('[data-house]').getAttribute('data-show') === 'house');
+      await page.keyboard.press('Tab');
+      await page.waitForFunction(() => document.querySelector('[data-house]').getAttribute('data-show') === 'mine');
+      await page.keyboard.up(' ');
+
+      // A field of the settings panel keeps its keys (rule 1, whereOf on a real field): typing, Space, Delete and
+      // Ctrl Z there send nothing to the house; one Escape closes the field; with two things waiting, the next
+      // Escape drops both.
+      const typeIt = page.locator('[data-panel="settings"]').getByRole('button', { name: /Type it in/ }).first();
+      await typeIt.scrollIntoViewIfNeeded();
+      await typeIt.click();
+      const field = page.locator('[data-panel="settings"] input[inputmode], [data-panel="settings"] input[type=text]').first();
+      await field.waitFor();
+      await field.focus();
+      const count = sent.length;
+      for (const k of ['Delete', 'Backspace', 'ArrowLeft', 'Space', 'Control+z', '1', 'Backspace']) await page.keyboard.press(k);
+      assert.deepEqual(sent.slice(count).filter((c) => c === 'undo' || c === 'tryon.put_on' || c === 'tryon.clear'), [], 'nothing went to the house from the field');
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('[data-panel="settings"] input[inputmode], [data-panel="settings"] input[type=text]'));
+      assert.equal(await waiting(), true, 'one Escape closed the field and kept the try-on');
+      const stack = await layers();
+      await page.evaluate((id) => window.glowstack.send('tryon.add', { edit: id, settings: { brightness: 0.5 } }), stack[0].id);
+      await page.waitForFunction(() => window.glowstack.mine()?.tryon?.looks?.length === 2);
+      await blur();
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !window.glowstack.mine()?.tryon);
+      assert.deepEqual((await layers()).map((l) => [l.id, l.params?.brightness]), stack.map((l) => [l.id, l.params?.brightness]), 'the house never changed');
+
+      // E5: a look that is on, changed from its row: the edit is tried on and shown in its row (stack.ts's edit in
+      // place); Enter puts it on without changing its order (the server's: TestPutOnInOrderAndOneUndo); Ctrl Z.
+      const second = stack[1];
+      await page.locator(`[data-row-name="${second.id}"] button`).click();
+      await page.waitForSelector(`[data-panel="settings"][data-subject="${second.id}"]`);
+      assert.match(new URL(page.url()).pathname, new RegExp(`/look/${second.id}$`));
+      assert.equal(await waiting(), false, 'choosing a row starts nothing');
+      const strip = page.locator('[data-panel="settings"] input[type=range]').first();
+      await strip.focus();
+      await page.keyboard.press(Number(await strip.inputValue()) > 10 ? 'ArrowLeft' : 'ArrowRight');
+      await page.waitForFunction((id) => window.glowstack.mine()?.tryon?.looks?.[0]?.edit === id, second.id);
+      await page.locator(`[data-row-name="${second.id}"]`).getByText('This screen only · Enter puts it on the house · Esc drops it').waitFor();
+      assert.deepEqual((await layers()).map((l) => [l.id, l.params?.brightness]), stack.map((l) => [l.id, l.params?.brightness]), 'nothing on the house yet');
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() => !window.glowstack.mine()?.tryon);
+      const after = await layers();
+      assert.deepEqual(after.map((l) => l.id), stack.map((l) => l.id), 'it kept its place');
+      assert.notEqual(after[1].params?.brightness, stack[1].params?.brightness, 'its brightness changed');
+      await blur();
+      await page.keyboard.press('Control+z');
+      await until(async () => (await layers())[1].params?.brightness === stack[1].params?.brightness, 'Ctrl Z took the edit back');
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !/\/look\//.test(location.pathname));
+
+      // A look dropped on the house is tried on at the place of the strip it was dropped on (placeFor is
+      // stack.test.ts's; the pick is the renderer's, which only the browser has).
+      await page.waitForFunction(() => window.glowstack.house()?.state === 'drawn');
+      const box = await page.locator('[data-house] canvas').boundingBox();
+      const target = await page.evaluate(([w, h]) => {
+        for (let y = 8; y < h; y += 6) for (let x = 8; x < w; x += 6) {
+          const p = window.glowstack.house().pick(x, y);
+          if (p && p.strip !== null) return { x, y, strip: p.strip };
+        }
+        return null;
+      }, [box.width, box.height]);
+      assert.ok(target, 'a strip on screen');
+      const s = site.strips[target.strip];
+      const want = s.ladder.find((r) => !r.strip)?.place ?? s.place;
+      await page.locator('[data-look="quiet-blue"]').dragTo(page.locator('[data-house] canvas'), { targetPosition: { x: target.x, y: target.y } });
+      await page.waitForFunction((p) => window.glowstack.mine()?.tryon?.looks?.[0]?.place?.targets?.[0]?.id === p, want);
+      await page.evaluate(() => window.glowstack.send('tryon.clear', {}));
+      assert.deepEqual(seen.errors, [], 'no error on the page');
+    } finally {
+      await ctx.close();
     }
   });
 

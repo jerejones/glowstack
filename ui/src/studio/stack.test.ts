@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { HouseLook, Site, TryOn, TryOnLook } from '../api/types.gen.ts';
-import { cellsOf, columnOfStrip, columnsOf, minutesLeft, model, nextZoneStart, pillCounts, sheerOf } from './stack.ts';
+import { cellsOf, columnOfStrip, columnsOf, minutesLeft, model, nextZoneStart, pillCounts, placeFor, sheerOf } from './stack.ts';
 
 // A small fictional site: two zones (shed, porch), five strips, one place
 // (gate) across both zones, one strip in no zone, and one strip not wired.
@@ -127,4 +127,16 @@ test('minutes left, the strip’s column, and the pills', () => {
   assert.equal(nextZoneStart([0, 200, 400], 400, 'before'), 200);
   assert.equal(nextZoneStart([0, 200, 400], 250, 'before'), 200);
   assert.equal(nextZoneStart([0, 200, 400], 0, 'before'), 0);
+});
+
+test('a look dropped on a strip goes on the smallest named place that holds the strip', () => {
+  const rung = (place: string, strip = false) => ({ place, name: place, also: null, lights: 1, ...(strip ? { strip: true } : {}) });
+  const strips = [
+    { ...site.strips?.[0], ladder: [rung('run:eave', true), rung('eave'), rung('shed'), rung('everything')] },
+    { ...site.strips?.[1], ladder: null },
+  ] as NonNullable<Site['strips']>;
+  assert.equal(placeFor({ strips }, 0), 'eave', 'the first rung that is not the strip itself');
+  assert.equal(placeFor({ strips }, 1), 'ridge', 'no ladder: the strip\'s own place');
+  assert.equal(placeFor({ strips }, null), null, 'dropped on no strip');
+  assert.equal(placeFor({ strips }, 9), null, 'no such strip');
 });

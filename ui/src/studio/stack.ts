@@ -359,3 +359,15 @@ export function nextZoneStart(zoneLefts: readonly number[], from: number, side: 
   const back = zoneLefts.filter((l) => l < from - 1);
   return back.length ? (back[back.length - 1] as number) : 0;
 }
+
+/**
+ * placeFor is where a look dropped on a strip goes: the smallest named
+ * place that holds all of the strip (the first rung of its ladder that is
+ * not the strip itself), else the strip's own place; null for no strip.
+ */
+export function placeFor(site: Pick<Site, 'strips'>, strip: number | null): string | null {
+  if (strip === null) return null;
+  const s = site.strips?.[strip];
+  if (!s) return null;
+  return s.ladder?.find((r) => !r.strip)?.place ?? s.place ?? null;
+}
