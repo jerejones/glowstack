@@ -575,6 +575,18 @@ export function tsProblems(file: string, source: string, tree: Tree = parseTree(
  * touch rule), and every place a URL is used (the URL rule).
  */
 export const GOVERNED = new Set(['setTimeout', 'setInterval', 'addEventListener', 'fetch', 'sendBeacon', 'importScripts', 'WebSocket', 'EventSource', 'Worker', 'SharedWorker', 'Request', 'location']);
+/**
+ * Of GOVERNED, the methods the rules read on any receiver, by the member's
+ * name: the touch rule's addEventListener (on any element), the kit's
+ * timers (a clock handed in). The rest are the global's: reached from the
+ * global scope or a global object only, so a name a file binds itself, or
+ * a member of an ordinary object ({ location: 'porch' }.location), is not
+ * one (review 3, finding 7). The real one reaches a local only by being
+ * named as the global, which is held.
+ */
+const ON_ANY = new Set(['setTimeout', 'setInterval', 'addEventListener']);
+/** Of GOVERNED, those that may be the object of a member: location.href. */
+const MEMBER_OBJECT = new Set(['location']);
 
 /** Handler properties no code may name at all: a touch listener is added with addEventListener, whose options the touch rule reads. */
 const NEVER_NAMED = /^ontouch(?:start|move)$/i;
@@ -588,9 +600,7 @@ const GLOBAL_OBJECTS = new Set(['window', 'globalThis', 'self', 'document', 'nav
  * the API called in a function of the file's own.
  */
 export const ROUNDABOUT: Record<string, string> = {
-  'src/api/commands.ts:fetch': 'o.fetch, a stand-in tests hand in, taken as the fetch; the default calls fetch(url, init), and the file is in BUILT_URLS',
   'src/api/commands.ts:setTimeout': "o.setTimeout, a stand-in tests hand in, taken as the clock; the default calls setTimeout(fn, ms) (not the kit's: no motion)",
-  'src/api/socket.ts:fetch': 'o.fetch, a stand-in tests hand in, taken as the fetch; the default calls fetch(url, init), and the file is in BUILT_URLS',
   'src/api/socket.ts:setTimeout': "o.setTimeout, a stand-in tests hand in, taken as the clock; the default calls setTimeout(fn, ms) (not the kit's: no motion)",
 };
 
@@ -618,7 +628,11 @@ function inType(n: Node): boolean {
  *     or class's member, an import), or in a type; location also as the
  *     object of a member (location.href) or assigned (location = …).
  *     Never held, passed, returned, spread, destructured or written as a
- *     shorthand ({ fetch }); never a string ('setTimeout' in window);
+ *     shorthand ({ fetch }); never a string ('setTimeout' in window).
+ *     setTimeout, setInterval and addEventListener count on any receiver
+ *     (ON_ANY); every other governed name counts only as the global's: the
+ *     name unbound in the file, or a member of a global object, so a name
+ *     the file binds or an ordinary object's member is its own;
  *   - ontouchstart and ontouchmove not named at all, in any form;
  *   - no eval, no Function constructor: code from a string is read by no
  *     rule.
@@ -687,12 +701,16 @@ export function accessProblems(file: string, t: Tree): string[] {
     // the name a declaration gives
     if (p && field(p, 'name') === n && [K.VariableDeclaration, K.Parameter, K.FunctionDeclaration, K.PropertyAssignment, K.MethodDeclaration, K.PropertyDeclaration, K.GetAccessor, K.SetAccessor, K.ImportSpecifier, K.ImportClause, K.NamespaceImport, K.ClassDeclaration].includes(p.kind)) continue;
     if (p?.kind === K.ImportSpecifier || p?.kind === K.ExportSpecifier) continue;
+    if (p?.kind === K.JsxAttribute) continue; // <dialog open>: an attribute's name, not a reference
+    const member = p?.kind === K.PropertyAccessExpression && field(p, 'name') === n;
+    // the global's: the name unbound here, or a member of a global object (window.location), not a local's
+    if (!ON_ANY.has(name) && (member ? !isGlobalObject(field(p, 'expression')) : !!t.decl(n))) continue;
     // location as the object of a member (location.href, location.assign(…)): the URL rule reads those
-    if (name === 'location' && p?.kind === K.PropertyAccessExpression && field(p, 'expression') === n) continue;
+    if (MEMBER_OBJECT.has(name) && p?.kind === K.PropertyAccessExpression && field(p, 'expression') === n) continue;
     // the expression: the name alone, or the member x.name
-    const e: Node = p?.kind === K.PropertyAccessExpression && field(p, 'name') === n ? p : n;
+    const e: Node = member ? p : n;
     if (called(e) || tested(e)) continue;
-    if (name === 'location') {
+    if (MEMBER_OBJECT.has(name)) {
       const a = up(e);
       if (a?.kind === K.BinaryExpression && field(a, 'operatorToken')?.kind === K.EqualsToken && unwrap(field(a, 'left')) === e) continue; // location = …: a URL sink
       if (a?.kind === K.PropertyAccessExpression && unwrap(field(a, 'expression')) === e) continue; // window.location.href

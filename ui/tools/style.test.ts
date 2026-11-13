@@ -374,6 +374,18 @@ test('a native range says its value in words: aria-valuetext names the control\'
   tsFails('<input type="range" aria-valuetext="50" />', /says its value in words/);
 });
 
+// Review 3, finding 7: a member named location on an ordinary object was reported as the API. The
+// global's names are the global's: unbound in the file, or a member of a global object.
+test('review 3: a name the file binds, or a member of an ordinary object, is not the global API', () => {
+  const own = [
+    "const info = { location: 'porch' }; const room = info.location;",
+    "function f(location: string) { return location.length; }",
+    'const p = props.fetch; const l = row.location; const w = o.WebSocket;',
+  ];
+  for (const src of own) assert.deepEqual(accessProblems('src/a.tsx', parseTree('src/a.tsx', src)), [], src);
+  for (const src of ['const l = window.location;', 'const f = fetch;', 'const g = globalThis.fetch;', 'const add = el.addEventListener;', 'const t = clock.setTimeout;']) assert.ok(accessProblems('src/a.tsx', parseTree('src/a.tsx', src)).length >= 1, src);
+});
+
 test('every URL the page writes is relative: none from the host\'s root, none of a host', () => {
   assert.deepEqual(tsProblems('src/api/site.ts', "const r = await fetch(apiURL(base, 'site'));"), [], 'built where BUILT_URLS says why');
   tsFails("const r = await fetch(apiURL(base, 'site'));", /a URL built from pieces/);
