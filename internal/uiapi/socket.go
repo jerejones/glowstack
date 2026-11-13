@@ -181,7 +181,10 @@ func (u *ui) socket(w http.ResponseWriter, r *http.Request) {
 	u.hub.mark(topicPresence)
 	u.hub.markMine(s)
 	u.hub.update() // so the first message has this screen in presence, and its own topic
-	go c.keepAlive(ctx, cancel)
+	if !u.hooks.noKeepAlive.Load() {
+		// Armed here, before the first message, so it is there by then.
+		go c.keepAlive(ctx, cancel, u.timers.Every(pingEvery))
+	}
 	err = c.write(ctx)
 	switch {
 	case ctx.Err() != nil || errors.Is(err, context.Canceled):
@@ -329,8 +332,7 @@ func (c *conn) read(ctx context.Context, cancel context.CancelFunc) {
 
 // keepAlive pings the client now and then, and ends the socket when it
 // stops answering: a phone that left the Wi-Fi without a close.
-func (c *conn) keepAlive(ctx context.Context, cancel context.CancelFunc) {
-	t := c.ui.timers.Every(pingEvery)
+func (c *conn) keepAlive(ctx context.Context, cancel context.CancelFunc, t clock.Every) {
 	defer t.Stop()
 	for {
 		select {

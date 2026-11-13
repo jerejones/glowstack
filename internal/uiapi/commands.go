@@ -694,6 +694,10 @@ type hooks struct {
 	// show change asks for its write: a test makes a reload there, as
 	// another source would (WP19 review 1, R3).
 	afterShowWrite, beforeShowUndoWrite atomic.Pointer[func()]
+	// noKeepAlive, when set, leaves a socket opened after it with no
+	// keep-alive: a test on a manual clock it moves in steps, which would
+	// expire pings whose pongs are still on the network (rigOptions).
+	noKeepAlive atomic.Bool
 	// failAfterCommit is called at each stage after the commit, and may
 	// panic there.
 	failAfterCommit atomic.Pointer[func(stage string)]
