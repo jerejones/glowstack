@@ -7,6 +7,7 @@ package uiapi
 import (
 	"errors"
 	"fmt"
+	"github.com/jerejones/glowstack/internal/schedule"
 	"math"
 	"strings"
 	"time"
@@ -249,9 +250,17 @@ func (x *run) refused(err error) *ErrorDetail {
 
 // until is when a look with lifetime lt takes itself off: zero for never.
 func (x *run) until(lt *LifetimeSet) (time.Time, *ErrorDetail) {
+	given := 0
+	for _, set := range []bool{lt.For != "", lt.Until != nil, lt.At != ""} {
+		if set {
+			given++
+		}
+	}
 	switch {
-	case lt.For != "" && lt.Until != nil:
+	case given > 1:
 		return time.Time{}, &ErrorDetail{Code: "bad_request", Text: "Give how long or until when, not both."}
+	case lt.At != "":
+		return x.u.nextAt(lt.At, x.u.app.Clock.Now())
 	case lt.Until != nil:
 		return *lt.Until, nil
 	case lt.For != "":
@@ -263,6 +272,45 @@ func (x *run) until(lt *LifetimeSet) (time.Time, *ErrorDetail) {
 		return x.u.app.Clock.Now().Add(time.Duration(d)), nil
 	}
 	return time.Time{}, nil
+}
+
+// settled is lifetime lt as it is kept: a time of day (At) worked out now,
+// on the server's clock, as the moment it means (Until), so what the screen
+// is shown is the moment the server chose.
+func (x *run) settled(lt LifetimeSet) (LifetimeSet, *ErrorDetail) {
+	if lt.At == "" {
+		if _, bad := x.until(&lt); bad != nil {
+			return lt, bad
+		}
+		return lt, nil
+	}
+	at, bad := x.until(&lt)
+	if bad != nil {
+		return lt, bad
+	}
+	return LifetimeSet{Until: &at}, nil
+}
+
+// nextAt is the next moment after now when the site's clock reads at
+// ("23:30"): later today, or tomorrow once that time has come, in the
+// schedule's zone (the site's), by the schedule's own rule for a clock
+// change (schedule.Wall: a repeated time is its first reading, a skipped
+// one the moment the clock jumps over it).
+func (u *ui) nextAt(at string, now time.Time) (time.Time, *ErrorDetail) {
+	c, err := schedule.ParseClock(at)
+	if err != nil {
+		return time.Time{}, &ErrorDetail{Code: "bad_request", Text: "Until when? " + err.Error() + "."}
+	}
+	zone := u.published().site.Zone
+	if zone == nil {
+		zone = time.Local
+	}
+	day := schedule.DateOf(now.In(zone))
+	t := schedule.Wall(day, c, zone)
+	if !t.After(now) {
+		t = schedule.Wall(day.AddDays(1), c, zone)
+	}
+	return t, nil
 }
 
 // checkPlace refuses a new place for a look that would light nothing where

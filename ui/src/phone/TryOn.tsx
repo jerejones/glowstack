@@ -64,7 +64,7 @@ import { WORDS } from './tryWords.ts';
 import { clearEdits, partOf, putOnHeld, refuse, track, useEdits } from './edits.ts';
 import { addTryOn, changeTryOn, dropTryOn, leave as leaveTryOn, lockedFor, raise, useLock } from './lock.ts';
 import { forget, putOn, refusedText, usePutting, useShownTryOn } from './putting.ts';
-import { alsoLine, clockValue, conditionLine, darkLine, overLine, raiseList, raiseWords, TIMES, timeKey, timeWords, tryOnName, UNTIL_KEY, untilTime, unlit } from './tryon.ts';
+import { alsoLine, clockValue, conditionLine, darkLine, overLine, raiseList, raiseWords, TIMES, timeKey, timeSheet, timeWords, tryOnName, UNTIL_KEY, atOf, unlit } from './tryon.ts';
 import { useSite } from './useSite.ts';
 import styles from './TryOn.module.css';
 import text from '../styles/type.module.css';
@@ -123,23 +123,28 @@ function useSeed(query: Record<string, string>): { error: string | null; startin
  * field and the button that sets it.
  */
 export function TimeRows({ item }: { item?: string | undefined }) {
-  const looks = useShownTryOn()?.looks ?? [];
-  const look = looks.find((l) => l.item === item) ?? looks[0] ?? null;
+  // Every hook first: the try-on can go while the sheet is open (a restart, another tab), and the
+  // sheet then draws its other state, never a different number of hooks (WP7 review 1, R2).
+  const shown = useShownTryOn();
+  const lost = useLostTryOn();
   const lock = useLock();
   const [at, setAt] = useState<string | null>(null);
-  const field = useRef<HTMLInputElement>(null);
-  if (!look) return <p className={cx(text.b, styles.sheetBody)}>{WORDS.nothingTriedOn}</p>;
-  const shownAt = at ?? clockValue(look.lifetime);
-  const chosen = timeKey(look.lifetime) ?? (look.lifetime?.until ? UNTIL_KEY : '');
   const [why, setWhy] = useState<string | null>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const sheet = timeSheet(shown?.looks, item, lost.name);
+  if (sheet.kind === 'lost') return <p className={cx(text.b, styles.sheetBody)} role="status">{WORDS.tryOnLostNamed(sheet.name)}</p>;
+  if (sheet.kind === 'none') return <p className={cx(text.b, styles.sheetBody)}>{WORDS.nothingTriedOn}</p>;
+  const { look, chosen } = sheet;
+  const shownAt = at ?? clockValue(look.lifetime);
   const setUntil = () => {
-    const l = untilTime(shownAt, new Date());
-    if (!l) {
+    const hhmm = atOf(shownAt);
+    if (!hhmm) {
       setWhy(WORDS.chooseATime);
       return;
     }
     setWhy(null);
-    if (changeTryOn(partOf('time', look.item), { item: look.item, lifetime: l })) closeTo(pathTo('try'));
+    // The time the person chose, as they chose it: the server says which moment that is.
+    if (changeTryOn(partOf('time', look.item), { item: look.item, lifetime: { at: hhmm } })) closeTo(pathTo('try'));
   };
   return (
     <div className={styles.sheetBody}>
@@ -165,7 +170,21 @@ export function TimeRows({ item }: { item?: string | undefined }) {
           setUntil();
         }}
       >
-        <TextField label={WORDS.untilTimeField} showLabel type="time" value={shownAt} inputRef={field} error={why} changesLights disabled={lock} reasonElsewhere onChange={(v) => { setAt(v); setWhy(null); }} />
+        <TextField
+          label={WORDS.untilTimeField}
+          showLabel
+          type="time"
+          value={shownAt}
+          inputRef={field}
+          error={why}
+          changesLights
+          disabled={lock}
+          reasonElsewhere
+          onChange={(v) => {
+            setAt(v);
+            setWhy(null);
+          }}
+        />
         <Button tone="gray" size="md" block submit changesLights disabled={lock} reasonElsewhere>
           {WORDS.untilThen}
         </Button>

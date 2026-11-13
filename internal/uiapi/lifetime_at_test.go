@@ -1,0 +1,62 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package uiapi
+
+import (
+	"testing"
+	"time"
+)
+
+// "Until a time" (WP7 review 1, R1): the screen sends the time of day the
+// person chose, and the server works out its next reading on its own
+// clock, in the site's zone, and keeps that moment, which the try-on then
+// shows and Put on puts on. A phone whose date is wrong therefore cannot
+// leave a look on for years. One case per path: later today, a time that
+// has come (tomorrow), the very minute (tomorrow: not later), across the
+// spring clock change (the moment the clock jumps over 02:30), a time that
+// is not one (refused), and the moment carried onto the house at Put on.
+func TestUntilATimeIsTheServersNextReading(t *testing.T) {
+	z := siteZone(t)
+	s := newSchedRig(t, time.Date(2026, 3, 28, 20, 15, 0, 0, z), docOf(&fictionalSite), rigOptions{})
+	a := s.screen("A")
+	start := a.do("tryon.start", "", map[string]any{"look": "warm-white", "lifetime": map[string]any{"at": "23:30"}}).must(t)
+	until := func(v uint64, what string) time.Time {
+		m := a.mineAt(v, what, func(m *Mine) bool {
+			return m.TryOn != nil && len(m.TryOn.Looks) == 1 && m.TryOn.Looks[0].Lifetime != nil && m.TryOn.Looks[0].Lifetime.Until != nil
+		})
+		lt := m.TryOn.Looks[0].Lifetime
+		if lt.At != "" || lt.For != "" {
+			t.Fatalf("%s: kept as %+v, want the moment alone", what, lt)
+		}
+		return *lt.Until
+	}
+	cases := []struct {
+		at   string
+		want time.Time
+	}{
+		{"23:30", time.Date(2026, 3, 28, 23, 30, 0, 0, z)},
+		{"07:05", time.Date(2026, 3, 29, 7, 5, 0, 0, z)},
+		{"20:15", time.Date(2026, 3, 29, 20, 15, 0, 0, z)},
+		{"02:30", time.Date(2026, 3, 29, 3, 0, 0, 0, z)}, // 2:00 CET becomes 3:00 CEST: 02:30 is never read
+	}
+	v := start.V
+	for i, c := range cases {
+		if i > 0 {
+			v = a.do("tryon.change", "", map[string]any{"item": start.Item, "lifetime": map[string]any{"at": c.at}}).must(t).V
+		}
+		if got := until(v, "until "+c.at); !got.Equal(c.want) {
+			t.Errorf("until %s: %v, want %v", c.at, got.In(z), c.want)
+		}
+	}
+	a.do("tryon.change", "", map[string]any{"item": start.Item, "lifetime": map[string]any{"at": "25:00"}}).refused(t, "bad_request")
+	a.do("tryon.change", "", map[string]any{"item": start.Item, "lifetime": map[string]any{"at": "23:30", "for": "1h"}}).refused(t, "bad_request")
+
+	// Put on carries the moment the try-on showed onto the house.
+	a.do("tryon.put_on", "", map[string]any{"expect": a.shown(t)}).must(t)
+	on := s.a.Stack.List()
+	if len(on) != 1 || !on[0].Lifetime.Until.Equal(cases[len(cases)-1].want) {
+		t.Fatalf("on the house: %+v", on)
+	}
+}

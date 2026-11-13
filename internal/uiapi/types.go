@@ -1464,10 +1464,17 @@ type PlaceSet struct {
 }
 
 // LifetimeSet is when a look takes itself off: For from now ("10 min",
-// "1 h"), or at Until, or, with neither, never.
+// "1 h"), or at Until, or At, or, with none, never.
+//
+// At is a time of day as the person chose it ("23:30"): the server takes it
+// as the next moment its own clock, in the site's zone (the schedule's), reads
+// that time, and keeps it as Until, which is what it then shows. A screen
+// sends At, never a moment of its own reckoning, so a phone whose date or
+// zone is wrong cannot set a deadline years away.
 type LifetimeSet struct {
 	For   string     `json:"for,omitempty"`
 	Until *time.Time `json:"until,omitempty"`
+	At    string     `json:"at,omitempty"`
 }
 
 // LookTakeOff is look.take_off: take a look off, everywhere, or only off

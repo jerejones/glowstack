@@ -8,7 +8,7 @@
 import type { LifetimeSet, LookRef, RaisedDimmer, Strip } from '../api/types.gen.ts';
 import { joinNames } from '../app/placeLine.ts';
 
-/** The three lengths the time sheet offers; its fourth row is a time of day (untilTime). */
+/** The three lengths the time sheet offers; its fourth row is a time of day (atOf). */
 export const TIMES: readonly { key: string; label: string; lifetime: LifetimeSet | null }[] = [
   { key: '10m', label: '10 minutes', lifetime: { for: '10m' } },
   { key: '1h', label: '1 hour', lifetime: { for: '1h' } },
@@ -38,20 +38,35 @@ export function timeKey(l: LifetimeSet | null | undefined): string | null {
 export const UNTIL_KEY = 'at';
 
 /**
- * untilTime is the next moment the clock reads hh:mm, as the lifetime the
- * server takes: later today, or tomorrow when that time has passed (or is
- * now). Null for something that is not a time of day.
+ * atOf is a time of day as the time sheet sends it ("23:30"), or null for
+ * something that is not one. The phone sends only the time the person
+ * chose; the server works out its next reading on its own clock, in the
+ * site's zone, and the try-on then shows that moment (WP7 review 1, R1).
  */
-export function untilTime(hhmm: string, now: Date): LifetimeSet | null {
+export function atOf(hhmm: string): string | null {
   const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm.trim());
   if (!m) return null;
   const h = Number(m[1]);
   const min = Number(m[2]);
   if (h > 23 || min > 59) return null;
-  const at = new Date(now);
-  at.setHours(h, min, 0, 0);
-  if (at.getTime() <= now.getTime()) at.setDate(at.getDate() + 1);
-  return { until: at.toISOString() };
+  return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+}
+
+/** What the time sheet shows: the sentence it sets, or why there is none (the try-on lost, or nothing tried on). */
+export type TimeSheet<L> = { kind: 'look'; look: L; chosen: string } | { kind: 'lost'; name: string } | { kind: 'none' };
+
+/**
+ * timeSheet is the time sheet's state, from the sentences shown, the item
+ * the sheet was opened for (the first without one) and the name of a
+ * try-on lost with the session: the sentence and which row is chosen; or,
+ * with no sentence, that the try-on was lost (and which), or that nothing
+ * is tried on.
+ */
+export function timeSheet<L extends { item: string; lifetime: LifetimeSet | null }>(looks: readonly L[] | null | undefined, item: string | undefined, lost: string | null): TimeSheet<L> {
+  const all = looks ?? [];
+  const look = all.find((l) => l.item === item) ?? all[0];
+  if (look) return { kind: 'look', look, chosen: timeKey(look.lifetime) ?? (look.lifetime?.until ? UNTIL_KEY : '') };
+  return lost ? { kind: 'lost', name: lost } : { kind: 'none' };
 }
 
 /** clockValue is a lifetime's time of day as a time field holds it ("23:30"), or "" for none. */

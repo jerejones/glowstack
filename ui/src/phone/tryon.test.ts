@@ -88,19 +88,31 @@ test('the time token\'s other branches: a time of day it cannot read, another le
   assert.equal(seconds('2 min'), 120);
 });
 
-test('until a time: the next moment the clock reads it, today or tomorrow', async () => {
-  const { untilTime, clockValue, tryOnName } = await import('./tryon.ts');
-  const now = new Date(2026, 10, 11, 20, 15, 0);
-  const later = untilTime('23:30', now);
-  assert.equal(new Date(later?.until ?? '').getDate(), 11);
-  assert.equal(clockValue(later), '23:30');
-  const passed = untilTime('07:05', now);
-  assert.equal(new Date(passed?.until ?? '').getDate(), 12);
-  assert.equal(clockValue(passed), '07:05');
-  assert.equal(new Date(untilTime('20:15', now)?.until ?? '').getDate(), 12, 'now is not later');
-  assert.equal(untilTime('25:00', now), null);
-  assert.equal(untilTime('', now), null);
+test('until a time: the sheet sends the time of day chosen, never a moment of the phone\'s reckoning', async () => {
+  const { atOf, clockValue, tryOnName } = await import('./tryon.ts');
+  assert.equal(atOf('23:30'), '23:30');
+  assert.equal(atOf('7:05'), '07:05');
+  assert.equal(atOf('25:00'), null);
+  assert.equal(atOf('12:61'), null);
+  assert.equal(atOf(''), null);
+  // What the field shows is the moment the server chose, read back as a time of day.
+  const at = new Date(2026, 10, 11, 23, 30);
+  assert.equal(clockValue({ until: at.toISOString() }), '23:30');
+  assert.equal(clockValue({ for: '10m' }), '');
   assert.equal(tryOnName([{ name: 'A' }]), 'A');
   assert.equal(tryOnName([{ name: 'A' }, { name: 'B' }]), 'A and B');
   assert.equal(tryOnName([{ name: 'A' }, { name: 'B' }, { name: 'C' }]), 'A and 2 more');
+});
+
+test('the time sheet: its sentence and the chosen row, or the try-on lost, or nothing tried on', async () => {
+  const { timeSheet } = await import('./tryon.ts');
+  const a = { item: 'a', lifetime: null };
+  const b = { item: 'b', lifetime: { for: '10m' } };
+  const c = { item: 'c', lifetime: { until: '2026-11-11T22:30:00Z' } };
+  assert.deepEqual(timeSheet([a, b, c], 'b', null), { kind: 'look', look: b, chosen: '10m' });
+  assert.deepEqual(timeSheet([a, b, c], undefined, null), { kind: 'look', look: a, chosen: 'off' });
+  assert.deepEqual(timeSheet([a, b, c], 'c', null), { kind: 'look', look: c, chosen: 'at' });
+  assert.deepEqual(timeSheet([a], 'gone', null), { kind: 'look', look: a, chosen: 'off' }, 'an item no longer there: the first');
+  assert.deepEqual(timeSheet([], undefined, 'Signal amber'), { kind: 'lost', name: 'Signal amber' });
+  assert.deepEqual(timeSheet(null, 'a', null), { kind: 'none' });
 });

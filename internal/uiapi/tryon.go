@@ -339,10 +339,10 @@ func (x *run) tryOnAdd(c *TryOnLookSet, start bool) (CommandReply, *ErrorDetail)
 		it.set["settings/"+k] = true
 	}
 	if c.Lifetime != nil {
-		if _, bad := x.until(c.Lifetime); bad != nil {
+		life, bad := x.settled(*c.Lifetime)
+		if bad != nil {
 			return CommandReply{}, bad
 		}
-		life := *c.Lifetime
 		it.life = &life
 	}
 	if c.Edit != "" {
@@ -468,9 +468,11 @@ func tryOnChange(x *run, a any) (CommandReply, *ErrorDetail) {
 		}
 	}
 	if life {
-		if _, bad := x.until(c.Lifetime); bad != nil {
+		lt, bad := x.settled(*c.Lifetime)
+		if bad != nil {
 			return CommandReply{}, bad
 		}
+		c.Lifetime = &lt // kept as the moment the server chose
 	}
 	eng := u.app.Current().Engine
 	l, err := u.changed(t, cur, func(l *stack.Layer) {

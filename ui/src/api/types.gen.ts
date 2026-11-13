@@ -627,6 +627,7 @@ export interface PlaceSet {
 export interface LifetimeSet {
   for?: string;
   until?: string;
+  at?: string;
 }
 
 export interface WhyLook {
