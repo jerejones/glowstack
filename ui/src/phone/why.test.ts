@@ -1,0 +1,39 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// What the light path and a place draw of the server's claim (why.ts; WP4
+// review 2, R1 and R2). That the words are the server's at each version is
+// claim.ts's (claim.test.ts) and the server's (internal/uiapi, the claims);
+// that the screens draw them is tryon.test.mjs's WP4 case.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { flowTo, placeLine } from './why.ts';
+import type { Why } from '../api/types.gen.ts';
+
+const why = (over: Partial<Why>): Why =>
+  ({ gen: 1, version: '1.2.3', kind: 'place', id: 'porch', name: 'Porch', shows: 'all', says: 'It isn\'t dark: all of its lights are lit.', looks: [], lights: 10, lit: 10, unknown: 0, first: -1, steps: [], dark_strips: [], unknown_strips: [], ...over }) as Why;
+
+test('R2: the warm line flows only on a measured answer: through every step when all is lit, to the step that stops it, never while not known', () => {
+  assert.equal(flowTo({ shows: 'all', first: -1 }, 6), -1, 'lit: all of it');
+  assert.equal(flowTo({ shows: 'none', first: 1 }, 6), 1, 'stopped at the dimmers');
+  assert.equal(flowTo({ shows: 'part', first: 4 }, 6), 4);
+  assert.equal(flowTo({ shows: 'none', first: -1 }, 6), 5, 'dark, no step to blame: to the house, no further');
+  // The answer after a fix, before a measurement of it: no step blocks, and still nothing is drawn lit.
+  assert.equal(flowTo({ shows: 'unknown', first: -1 }, 6), 0);
+  assert.equal(flowTo({ shows: 'unknown', first: 4 }, 6), 0);
+});
+
+test('R1: a place\'s line is the server\'s sentence, never worked out here, with the light path of a dark strip or of one not known', () => {
+  assert.deepEqual(placeLine({ kind: 'checking' }), { kind: 'checking' });
+  assert.deepEqual(placeLine({ kind: 'failed' }), { kind: 'checking' });
+  assert.deepEqual(placeLine({ kind: 'ok', why: why({}) }), { kind: 'none' }, 'all lit: no line');
+  const dark = why({ shows: 'none', says: 'None of its lights is lit. The light stops at one step: Dimmers: Porch is at 0%.', dark_strips: ['porch-rail'] });
+  assert.deepEqual(placeLine({ kind: 'ok', why: dark }), { kind: 'dark', says: dark.says, version: '1.2.3', why: { strip: 'porch-rail', asks: 'dark' } });
+  const part = why({ shows: 'part', says: '30 of its 40 lights are lit, 10 not known. The light stops at one step: Strips: Steps isn\'t wired yet.', unknown_strips: ['steps'] });
+  assert.deepEqual(placeLine({ kind: 'ok', why: part }), { kind: 'part', says: part.says, version: '1.2.3', why: { strip: 'steps', asks: 'dark' } });
+  // Not known: said as not known, with the path that says why, never called dark.
+  const unknown = why({ shows: 'unknown', says: 'What it shows is not known: the strip isn\'t working (above).', unknown_strips: ['steps'] });
+  assert.deepEqual(placeLine({ kind: 'ok', why: unknown }), { kind: 'unknown', says: unknown.says, version: '1.2.3', why: { strip: 'steps', asks: 'unknown' } });
+});

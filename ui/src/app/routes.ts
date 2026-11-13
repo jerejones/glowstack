@@ -76,12 +76,15 @@ const VIEW_NAMES: Readonly<Record<string, string>> = {
 
 export const ROUTES: readonly Route[] = [
   { name: 'tonight', path: '', title: 'Tonight', deskTitle: 'Studio', phone: 'tab', desk: 'studio', tab: 'tonight', phoneShape: 'tonight', deskShape: 'studio' },
-  { name: 'place', path: 'place/:place', title: 'A place', phone: 'sheet', parent: '', desk: 'studio', tab: 'tonight', params: { place: 'place' }, phoneShape: 'list', deskShape: 'studio' },
+  { name: 'place', path: 'place/:place', title: 'A place', phone: 'screen', parent: '', desk: 'studio', tab: 'tonight', params: { place: 'place' }, query: ['strip'], phoneShape: 'list', deskShape: 'studio' },
+  { name: 'light', path: 'light/:pixel', title: 'A light', phone: 'screen', parent: '', desk: 'studio', tab: 'tonight', params: { pixel: 'id' }, phoneShape: 'list', deskShape: 'studio' },
+  { name: 'house-places', path: 'places', title: 'Places', phone: 'task', parent: '', desk: 'studio', phoneShape: 'list', deskShape: 'studio' },
   { name: 'looks', path: 'looks', title: 'Looks', phone: 'tab', desk: 'studio', tab: 'looks', query: ['for'], phoneShape: 'looks', deskShape: 'studio' },
   { name: 'try', path: 'try', title: 'Not on the house yet', deskTitle: 'Trying on', phone: 'task', parent: 'looks', desk: 'studio', query: ['look', 'pattern', 'on', 'swap'], phoneShape: 'task', deskShape: 'studio' },
   { name: 'try-time', path: 'try/time', title: 'For how long', phone: 'sheet', parent: 'try', desk: 'studio', phoneShape: 'list', deskShape: 'studio' },
   { name: 'try-place', path: 'try/place', title: 'Choose a place', phone: 'task', parent: 'try', desk: 'studio', phoneShape: 'list', deskShape: 'studio' },
   { name: 'look', path: 'look/:look', title: 'Adjust', phone: 'task', parent: '', desk: 'studio', params: { look: 'id' }, phoneShape: 'task', deskShape: 'studio' },
+  { name: 'look-place', path: 'look/:look/place', title: 'Change where it is', phone: 'task', parent: '', desk: 'studio', params: { look: 'id' }, phoneShape: 'list', deskShape: 'studio' },
   { name: 'look-more', path: 'look/:look/more', title: 'More settings', phone: 'task', parent: 'look/:look', desk: 'studio', params: { look: 'id' }, phoneShape: 'list', deskShape: 'studio' },
   { name: 'look-setting', path: 'look/:look/setting', title: 'A setting', phone: 'task', parent: 'look/:look/more', desk: 'studio', params: { look: 'id' }, query: ['name', 'band'], optional: ['band'], phoneShape: 'list', deskShape: 'studio' },
   { name: 'eyes-up', path: 'look/:look/eyes-up', title: 'Eyes up', phone: 'task', parent: 'look/:look', desk: 'studio', params: { look: 'id' }, phoneShape: 'task', deskShape: 'studio' },
@@ -177,6 +180,9 @@ export function parentPath(m: Match): string | null {
 export function screenKey(m: Match | null, path: string): string {
   if (m === null) return 'not-found:' + path;
   if (m.route.phone === 'sheet') return parentPath(m) ?? '';
+  // A place and a light are one screen while it widens or moves to
+  // another strip or light: the keyboard stays where it is (on the ladder).
+  if (m.route.name === 'place' || m.route.name === 'light') return 'place';
   return fill(m.route.path, m.params);
 }
 

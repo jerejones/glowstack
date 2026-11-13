@@ -32,7 +32,8 @@ import { GenChanged, loadGeometry, loadScene, loadSite } from '../api/site.ts';
 import { store } from '../api/store.ts';
 import type { Site } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
-import type { House, LinkState, Picked, Prepared, SceneInput, SiteInfo } from '../house/house.ts';
+import type { House, LinkState, PickEvent, Picked, Prepared, SceneInput, SiteInfo } from '../house/house.ts';
+import type { Geometry } from '../house/geometry.ts';
 import type { KeyEntry } from '../house/states.ts';
 import { TOLERANCE_DESK, TOLERANCE_PHONE } from '../house/pick.ts';
 import { WORDS } from '../words.ts';
@@ -136,32 +137,10 @@ function Fallback({ why, site }: { why: string; site: Site | null }) {
   );
 }
 
-/** What a screen may ask of the picture besides drawing it. */
+/** What a screen may ask of the picture besides drawing it (the studio's drop). */
 export interface StageAPI {
   /** The strip and light at a point in the window, or null. */
   pickAt(clientX: number, clientY: number): Picked | null;
-}
-
-export interface HouseStageProps {
-  shell: Shell;
-  show?: 'mine' | 'house';
-  className?: string | undefined;
-  /** A place lit as the pointer is over it elsewhere (the stack's column), or null. */
-  highlight?: string | null;
-  /** Told the strip under the pointer, or null. */
-  onHoverStrip?: (strip: number | null) => void;
-  /** Given what the screen may ask of the picture, once it can answer (null when it no longer can). */
-  onReady?: (api: StageAPI | null) => void;
-  /** Told each frame drawn with the site it was drawn on, at most twice a second (the studio counts what is lit). */
-  onFrame?: ((rgb: Uint8Array, ranges: readonly (readonly [number, number])[], site: Site) => void) | undefined;
-  /** More words at the key's end. */
-  keyExtra?: ReactNode;
-  /** The studio's: the picture fills its box, and from 1280 px the key sits over its top right corner (d-studio). */
-  fill?: boolean;
-  /** The key stays on its line under the picture at every width (a try-on, whose label and chip are on the picture). */
-  keyBelow?: boolean;
-  /** At the key line's start, before Reset view (the studio's hold chip). */
-  keyStart?: ReactNode;
 }
 
 /**
@@ -169,7 +148,37 @@ export interface HouseStageProps {
  * own feed (its try-on) in the renderer's tried-on form; "house" (the
  * default) draws what is on the house.
  */
-export function HouseStage({ shell, show = 'house', className, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart }: HouseStageProps) {
+export interface HouseStageProps {
+  shell: Shell;
+  show?: 'mine' | 'house';
+  className?: string | undefined;
+  /** A tap (or a press and hold) on a light of the house. */
+  onPick?: ((e: PickEvent) => void) | undefined;
+  /** What is chosen: a place's id, or exact lights (inclusive ranges of global ids). */
+  chosen?: string | readonly (readonly [number, number])[] | null | undefined;
+  /** At the right end of the key line: Tonight's "Places". */
+  end?: ReactNode;
+  /** Whether the key line is drawn under the picture (Why is it dark? has none: p-why). */
+  keyLine?: boolean;
+  /** The studio's (WP8): a place lit as the pointer is over it elsewhere (the stack's column), or null. */
+  highlight?: string | null;
+  /** Told the strip under the pointer, or null. */
+  onHoverStrip?: (strip: number | null) => void;
+  /** Given what the screen may ask of the picture, once it can answer (null when it no longer can). */
+  onReady?: (api: StageAPI | null) => void;
+  /** Told each frame drawn with the site it was drawn on, at most twice a second (the studio counts what is lit). */
+  onFrame?: ((rgb: Uint8Array, ranges: readonly (readonly [number, number])[], site: Site) => void) | undefined;
+  /** More words at the key's end, before `end`. */
+  keyExtra?: ReactNode;
+  /** The picture fills its box, and from 1280 px the key sits over its top right corner (d-studio). */
+  fill?: boolean;
+  /** The key stays on its line under the picture at every width (a try-on, whose label and chip are on the picture). */
+  keyBelow?: boolean;
+  /** At the key line's start, before Reset view (the studio's hold chip). */
+  keyStart?: ReactNode;
+}
+
+export function HouseStage({ shell, show = 'house', className, onPick, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart }: HouseStageProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const houseRef = useRef<House | null>(null);
   const sceneKind = useRef<'model' | 'plan' | 'none' | null>(null);
@@ -229,15 +238,17 @@ export function HouseStage({ shell, show = 'house', className, highlight = null,
   const linkState: LinkState = link.kind === 'open' ? 'live' : link.kind === 'lost' ? 'lost' : 'frozen';
   const linkRef = useRef(linkState);
   linkRef.current = linkState;
-  const showRef = useRef(show);
-  showRef.current = show;
-  const feedOff = useRef<(() => void) | null>(null);
+  const pickRef = useRef(onPick);
+  pickRef.current = onPick;
   const hoverRef = useRef(onHoverStrip);
   hoverRef.current = onHoverStrip;
   const readyRef = useRef(onReady);
   readyRef.current = onReady;
   const frameRef = useRef(onFrame);
   frameRef.current = onFrame;
+  const showRef = useRef(show);
+  showRef.current = show;
+  const feedOff = useRef<(() => void) | null>(null);
 
   // Make the renderer once the page has drawn, and give it frames.
   useEffect(() => {
@@ -299,6 +310,7 @@ export function HouseStage({ shell, show = 'house', className, highlight = null,
       offs.push(
         h.on('pick', (e) => {
           picks.push({ strip: e.strip, pixel: e.pixel, hold: e.hold });
+          pickRef.current?.(e);
           if (picks.length > 32) picks.shift();
         }),
       );
@@ -413,6 +425,20 @@ export function HouseStage({ shell, show = 'house', className, highlight = null,
     houseRef.current?.setHighlight(highlight);
   }, [highlight, renderer, view]);
 
+  // What is chosen: a place, or exact lights. Kept by value, so a new array with the same ranges draws nothing new.
+  const chosenKey = chosen === null ? '' : typeof chosen === 'string' ? chosen : JSON.stringify(chosen);
+  useEffect(() => {
+    const h = houseRef.current;
+    if (!h || view.kind !== 'drawn') return;
+    if (chosen === null || typeof chosen === 'string') {
+      h.setChosenSpans(null);
+      h.setChosen(chosen);
+    } else {
+      h.setChosen(null);
+      h.setChosenSpans(chosen);
+    }
+  }, [chosenKey, renderer, view]);
+
   // The try-on's own frames, or (held) the house's.
   useEffect(() => {
     if (feedOff.current) feed.show(feedOff.current, show);
@@ -445,7 +471,8 @@ export function HouseStage({ shell, show = 'house', className, highlight = null,
           </div>
         )}
       </div>
-      {drawn && (
+      {/* The key line holds its place while the house loads, so the screen under it does not jump when it draws. */}
+      {keyLine && (drawn || view.kind === 'loading' || (end && view.kind === 'fallback')) && (
         <div className={styles.keyline}>
           <div className={styles.start}>
             {keyStart}
@@ -455,7 +482,7 @@ export function HouseStage({ shell, show = 'house', className, highlight = null,
               </Button>
             )}
           </div>
-          <ul className={styles.key} aria-label={WORDS.key}>
+          <ul className={styles.key} aria-label={WORDS.key} hidden={!drawn}>
             {key.map((k) => (
               <li key={k} className={cx(text.m, styles.entry)}>
                 <KeyMark entry={k} />
@@ -465,6 +492,7 @@ export function HouseStage({ shell, show = 'house', className, highlight = null,
           </ul>
           <div className={styles.end}>
             {keyExtra}
+            {end}
           </div>
         </div>
       )}

@@ -176,9 +176,13 @@ export interface LooksDescribe {
 
 export interface Why {
   gen: number;
-  kind: 'look' | 'strip';
+  version: string;
+  kind: 'look' | 'strip' | 'place' | 'light';
   id: string;
   name: string;
+  shows: 'all' | 'part' | 'none' | 'unknown';
+  says: string;
+  looks: WhyLook[] | null;
   lights: number;
   lit: number;
   unknown: number;
@@ -293,6 +297,23 @@ export interface LookID {
 export interface LooksFavorite {
   look: string;
   favorite: boolean;
+}
+
+export interface Light {
+  gen: number;
+  pixel: number;
+  strip: number;
+  strip_id: string;
+  number: number;
+  of: number;
+  place: string;
+  zone: string;
+  controller: string;
+  output: number;
+  index: number;
+  output_light: number;
+  position: 'measured' | 'estimated' | 'none';
+  dead: boolean;
 }
 
 export interface WatchMessage {
@@ -553,6 +574,16 @@ export interface LifetimeSet {
   until?: string;
 }
 
+export interface WhyLook {
+  id: string;
+  name: string;
+  lights: number;
+  lit: number;
+  unknown: number;
+  shows: 'all' | 'part' | 'none' | 'unknown';
+  text: string;
+}
+
 export interface WhyStep {
   step: 'look' | 'dimmers' | 'power' | 'controllers' | 'strips' | 'house';
   status: 'fine' | 'blocking' | 'not_applicable';
@@ -680,6 +711,7 @@ export interface Plan {
 
 export interface House {
   looks: HouseLook[] | null;
+  version: string;
 }
 
 export interface Strips {
@@ -705,6 +737,7 @@ export interface Presence {
 export interface Power {
   looks: LookPower[] | null;
   controllers: ControllerPower[] | null;
+  measured?: string;
 }
 
 export interface Mine {
@@ -780,6 +813,7 @@ export interface WhyFix {
   look?: string;
   also?: string;
   also_looks: LookRef[] | null;
+  raises?: RaisedDimmer[];
   version?: string;
 }
 

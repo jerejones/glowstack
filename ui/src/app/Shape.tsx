@@ -191,3 +191,12 @@ export function Shape({ kind, picture }: { kind: Kind; picture?: ReactNode }) {
     </div>
   );
 }
+
+/** HouseLoading is the house's place while its picture's code loads: the gray outline, at the height the picture takes. */
+export function HouseLoading({ desk = false }: { desk?: boolean }) {
+  return (
+    <div className={cx(styles.houseLoading, desk && styles.houseDesk)} role="img" aria-label="Drawing the house…">
+      <HouseOutline className={styles.house} />
+    </div>
+  );
+}

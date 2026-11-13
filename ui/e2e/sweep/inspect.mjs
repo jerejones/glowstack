@@ -89,6 +89,9 @@ export const THRESHOLDS = Object.freeze({
   checkRounds: 3, //         rounds of pictures before a text's pixels count as inconsistent and its screen incomplete
   focusContrast: 3, //       to 1: a focus ring against what is behind it (the design's 3 to 1 for what is not text)
   focusMinWidth: 1, //       px; a thinner outline is no ring
+  solidAlpha: 0.999, //      a background's alpha at or over this is opaque: it hides words under it (WP4 review 2, R3)
+  sliverPx: 3, //            px; a piece of words a cover leaves this narrow or narrower is not read
+  sliverLine: 0.4, //        and one under this share of its line's height (the tops of glyphs above a bar) is not read
   // where across a text's box to look for something painted behind it
   behindPoints: Object.freeze([Object.freeze([0.5, 0.5]), Object.freeze([0.1, 0.5]), Object.freeze([0.9, 0.5])]),
 });
@@ -207,8 +210,7 @@ export function inspect({ minTarget, viewport, T }) {
       range.selectNodeContents(n);
       for (const q of range.getClientRects()) {
         const s = shownOf(e, q);
-        // A sliver of two pixels or less at a clip's edge is not words on screen (T.clipMinBox, as overlap and cover take it).
-        if (s && s.width > T.clipMinBox && s.height > T.clipMinBox && s.bottom > 0 && s.right > 0 && s.top < innerHeight && s.left < innerWidth) return true;
+        if (s && s.bottom > 0 && s.right > 0 && s.top < innerHeight && s.left < innerWidth) return true;
       }
     }
     return false;
@@ -356,14 +358,85 @@ export function inspect({ minTarget, viewport, T }) {
   // ancestor nor inside it is the cover.
   const modal = [...document.querySelectorAll('dialog')].find((d) => d.matches(':modal'));
   const underModal = (e) => !!modal && !modal.contains(e);
+  // hides: whether an element hides what is under it, inside its box. Only
+  // paint known to cover counts (WP4 review 2, R3): an opaque background
+  // color, or a background of gradients whose every stop is opaque and
+  // which fills the box; or a backdrop filter, which blurs what is behind
+  // it so its words are not drawn as words there. And nothing from it up
+  // to the root makes it see-through (opacity, an opacity filter, a blend
+  // mode, hidden). A transparent or partly transparent box hides nothing:
+  // the words show through it, and are read. Paint that cannot be told
+  // (an image, a color not parsed, a sized background) hides nothing, so
+  // the words are kept. Each element that hides is marked data-sweep-solid
+  // for markTexts, which leaves out exactly the regions they cover.
+  const solidColor = (str) => {
+    const c = resolve(str);
+    return !!c && c.a >= T.solidAlpha;
+  };
+  const solidImage = (cs) => {
+    const img = cs.backgroundImage;
+    if (img === 'none' || /url\(|image-set\(|element\(|cross-fade\(|paint\(/.test(img)) return false;
+    if (!/^(auto|auto auto|100% 100%)$/.test(cs.backgroundSize)) return false;
+    const stops = img.match(/(?:rgba?|color|oklch|oklab|lab|lch|hsla?|hwb)\([^()]*(?:\([^()]*\)[^()]*)*\)/g);
+    return !!stops && stops.every(solidColor);
+  };
+  const seeThrough = (n) => {
+    for (let p = n; p && p.nodeType === 1; p = p.parentElement) {
+      const cs = getComputedStyle(p);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) < 1 || /opacity\(/.test(cs.filter) || cs.mixBlendMode !== 'normal') return true;
+    }
+    return false;
+  };
+  const hides = (n) => {
+    const cs = getComputedStyle(n);
+    const paints = solidColor(cs.backgroundColor) || solidImage(cs) || (cs.backdropFilter && cs.backdropFilter !== 'none');
+    return paints && !seeThrough(n);
+  };
+  for (const n of document.querySelectorAll('[data-sweep-solid]')) n.removeAttribute('data-sweep-solid');
+  for (const n of document.querySelectorAll('body *')) if (hides(n)) n.setAttribute('data-sweep-solid', '');
+  // coverAt: what is drawn over e's words at a point and hides them there:
+  // an element above the words in the hit order, or one of its ancestors
+  // below the words' own, whose box holds the point and which hides; or
+  // other words whose own glyphs are at the point (words over words).
+  const glyphsAt = (n, x, y) => [...n.childNodes].some((t) => {
+    if (t.nodeType !== 3 || !t.textContent.trim()) return false;
+    const range = document.createRange();
+    range.selectNodeContents(t);
+    return [...range.getClientRects()].some((q) => x >= q.left && x < q.right && y >= q.top && y < q.bottom);
+  });
+  const coverAt = (e, x, y) => {
+    for (const hit of document.elementsFromPoint(x, y)) {
+      if (hit === e || e.contains(hit) || hit.contains(e)) return null; // the words come first
+      if (glyphsAt(hit, x, y)) return hit;
+      for (let n = hit; n && !n.contains(e); n = n.parentElement) {
+        if (!n.hasAttribute('data-sweep-solid')) continue;
+        const q = n.getBoundingClientRect();
+        if (x >= q.left && x < q.right && y >= q.top && y < q.bottom) return hit;
+      }
+    }
+    return null;
+  };
+  // coverOf samples the words' own lines (their text nodes' rectangles),
+  // not the element's box, which may run far past them; the box when it
+  // has no lines of its own.
   const coverOf = (e) => {
-    // Only the part of its box its overflow clips leave painted: what lies past a scroller's edge is not on screen to be covered.
-    const r = shownOf(e, e.getBoundingClientRect());
-    // A sliver a pixel or two tall or wide at a scroller's edge is not words to cover (the threshold overlap uses).
-    if (!r || r.width <= T.clipMinBox || r.height <= T.clipMinBox) return null;
-    for (const [x, y] of T.behindPoints) {
-      const top = document.elementFromPoint(r.left + r.width * x, r.top + r.height * y);
-      if (top && !e.contains(top) && !top.contains(e)) return top;
+    const lines = [];
+    for (const t of e.childNodes) {
+      if (t.nodeType !== 3 || !t.textContent.trim()) continue;
+      const range = document.createRange();
+      range.selectNodeContents(t);
+      lines.push(...range.getClientRects());
+    }
+    if (!lines.length) lines.push(e.getBoundingClientRect());
+    for (const q of lines) {
+      // Only the part of a line its overflow clips leave painted: what lies past a scroller's edge is not on
+      // screen to be covered (a panel or the stack's rows scrolled beside other things; WP8).
+      const r = shownOf(e, q);
+      if (!r || (r.width <= T.clipMinBox && r.width < q.width) || (r.height <= T.clipMinBox && r.height < q.height)) continue;
+      for (const [x, y] of T.behindPoints) {
+        const top = coverAt(e, r.left + r.width * x, r.top + r.height * y);
+        if (top) return top;
+      }
     }
     return null;
   };
@@ -552,8 +625,10 @@ export function inspect({ minTarget, viewport, T }) {
     // something drawn over it, keeps its style estimate instead.
     if (!fgAll) { out.unreadColor.push({ ...describe(e), color: cs.color.slice(0, 80) }); continue; }
     // Every text is hidden for the screenshot, so one text's words are never
-    // taken for what is behind another's; only the uncovered ones are read.
-    const read = !underModal(e) && !coverOf(e);
+    // taken for what is behind another's. What is drawn over the words is
+    // left out where it hides them, and only there (markTexts); the rest of
+    // the words is read.
+    const read = !underModal(e);
     // read, but its backdrop one color its styles give: no picture is needed (exactBackdrop)
     // and its verdict the same with the backdrop a rounding step nearer the words (T.exactSlack)
     const near = bg && fg ? { r: bg.r + Math.sign(fg.r - bg.r) * T.exactSlack, g: bg.g + Math.sign(fg.g - bg.g) * T.exactSlack, b: bg.b + Math.sign(fg.b - bg.b) * T.exactSlack, a: 1 } : null;
@@ -676,7 +751,8 @@ export function inspect({ minTarget, viewport, T }) {
  * ready runs in the page before a load is first measured: it resolves when
  * the page shows something (a visible text or control) and its structure
  * (how many elements, texts and controls) has not changed for
- * T.readyStableMs, or after T.readyCapMs with { ready: false } and why. A
+ * T.readyStableMs, and nothing on it says it is still loading
+ * (aria-busy="true"), or after T.readyCapMs with { ready: false } and why. A
  * page that never settles is measured anyway and the screen is reported
  * incomplete, never passed as clean.
  */
@@ -720,8 +796,9 @@ export async function ready(T) {
     await new Promise((ok) => requestAnimationFrame(() => ok()));
     const now = performance.now();
     const s = shape();
-    const key = s.all + '/' + s.texts + '/' + s.controls;
-    if (key !== last) { last = key; since = now; }
+    const busy = document.querySelector('[aria-busy="true"]') !== null;
+    const key = s.all + '/' + s.texts + '/' + s.controls + (busy ? '/busy' : '');
+    if (key !== last || busy) { last = key; since = now; }
     if ((s.texts || s.controls) && now - since >= T.readyStableMs) return { ready: true, ms: Math.round(now - start) };
     if (now - start >= T.readyCapMs) {
       return { ready: false, why: s.texts || s.controls ? `still changing after ${T.readyCapMs} ms` : `nothing shown after ${T.readyCapMs} ms` };
@@ -839,9 +916,10 @@ export async function focusState(T) {
  * the screen is reported incomplete (C3.2). With every result it returns
  * where the words were as they were measured (places). Mode 'again'
  * measures the marked texts once more, as they stand now, keeping their
- * marks; mode 'places' only says where their words are now.
+ * marks; mode 'places' only says where their words are now. T is
+ * THRESHOLDS (its sliver numbers), passed in, as the page has no import.
  */
-export function markTexts(mode) {
+export function markTexts({ mode, T } = {}) {
   // placesNow: where each marked text's words are, as the rectangles of its
   // own text nodes to the half pixel; words an animation carries (on them or
   // a box around them) move all the time and are read as they were pictured
@@ -999,6 +1077,52 @@ export function markTexts(mode) {
     l = Math.max(0, l); t = Math.max(0, t); r = Math.min(vv.width, r); b = Math.min(vv.height, b);
     return r > l && b > t ? { x: l, y: t, width: r - l, height: b - t, cut } : null;
   };
+  // What is drawn over the words hides them only where it paints solid
+  // or blurs (inspect's hides, which marks such elements data-sweep-solid):
+  // exactly the region of a fragment that such an element covers, drawn
+  // above the words, is left out, in both dimensions, and whatever of the
+  // fragment it does not cover is still read (WP4 review 1, M6: an element
+  // over one pixel of the words leaves the rest to be measured). A
+  // transparent or partly transparent box, a bar's included, leaves out
+  // nothing (review 2, R3). A fragment wholly covered is not read; the
+  // occluded check says whether that is a finding.
+  const covers = [...document.querySelectorAll('[data-sweep-solid]')].map((n) => ({ n, r: n.getBoundingClientRect() }));
+  // above says whether a cover is drawn above the words where it meets them.
+  const above = (n, e, cx, cy) => {
+    for (const hit of document.elementsFromPoint(cx + vv.offsetLeft, cy + vv.offsetTop)) {
+      if (n.contains(hit)) return true;
+      if (hit === e || e.contains(hit) || hit.contains(e)) return false;
+    }
+    return false;
+  };
+  // minus is a rectangle less another: up to four pieces (above, below, left, right).
+  const minus = (f, c) => {
+    const out = [];
+    if (c.y0 > f.y) out.push({ ...f, height: c.y0 - f.y });
+    if (c.y1 < f.y + f.height) out.push({ ...f, y: c.y1, height: f.y + f.height - c.y1 });
+    const top = Math.max(f.y, c.y0), bottom = Math.min(f.y + f.height, c.y1);
+    if (c.x0 > f.x) out.push({ ...f, y: top, height: bottom - top, width: c.x0 - f.x });
+    if (c.x1 < f.x + f.width) out.push({ ...f, x: c.x1, y: top, height: bottom - top, width: f.x + f.width - c.x1 });
+    return out;
+  };
+  const outside = (f, e) => {
+    let pieces = [f];
+    for (const { n, r } of covers) {
+      if (n.contains(e) || e.contains(n) || r.width === 0 || r.height === 0) continue;
+      const c = { x0: Math.floor(r.left - vv.offsetLeft), x1: Math.ceil(r.right - vv.offsetLeft), y0: Math.floor(r.top - vv.offsetTop), y1: Math.ceil(r.bottom - vv.offsetTop) };
+      pieces = pieces.flatMap((p) => {
+        const ox0 = Math.max(p.x, c.x0), ox1 = Math.min(p.x + p.width, c.x1), oy0 = Math.max(p.y, c.y0), oy1 = Math.min(p.y + p.height, c.y1);
+        if (ox1 <= ox0 || oy1 <= oy0) return [p];
+        if (!above(n, e, (ox0 + ox1) / 2, (oy0 + oy1) / 2)) return [p];
+        return minus(p, c);
+      });
+    }
+    // A sliver left beside a cover shows too little of the words to read
+    // them by: a piece is read only when it is more than 3 px across and
+    // holds at least 40% of the line's height (the tops of the glyphs above
+    // a tab bar are not the words).
+    return pieces.filter((p) => p === f || (p.width > T.sliverPx && p.height > T.sliverPx && p.height >= f.height * T.sliverLine));
+  };
   const rects = {};
   for (const e of document.querySelectorAll('[data-sweep-behind]')) {
     const frags = [];
@@ -1007,11 +1131,10 @@ export function markTexts(mode) {
       const range = document.createRange();
       range.selectNodeContents(n);
       for (const q of range.getClientRects()) {
-        // Only the part its ancestors' overflow leaves on screen is read.
+        // Only the part its ancestors' overflow leaves on screen is read (shownOf), less what covers it (outside).
         const shown = shownOf(e, q);
-        // A sliver of two pixels or less at a clip's edge is not read: it is not on screen (inspect's painted, THRESHOLDS.clipMinBox).
-        const f = shown && shown.width > 2 && shown.height > 2 && inward(shown);
-        if (f) frags.push(f);
+        const f = shown && inward(shown);
+        if (f) frags.push(...outside(f, e));
       }
     }
     rects[e.getAttribute('data-sweep-behind')] = frags.length ? frags : null;

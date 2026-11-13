@@ -26,7 +26,7 @@ export function HoldChip({ cap = false, onHold, demo, ...gate }: Gated & { cap?:
     <Reasoned reason={reason} disabled={isDisabled} guard={guard}>
       {(describedBy) => (
         <AriaButton
-          className={cx(text.m, styles.chip)}
+          className={cx(text.m, styles.hold)}
           isDisabled={isDisabled}
           data-hold
           {...(describedBy ? { 'aria-describedby': describedBy } : {})}

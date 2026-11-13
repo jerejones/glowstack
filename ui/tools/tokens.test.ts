@@ -129,6 +129,8 @@ test('pointer-over and pressed keep their words at 4.5 to 1', () => {
   for (const s of ['--bg', '--s1', '--s2']) atLeast(4.5, '--real', s, '--real-bg');
   // the outline of a pill that needs you, on the surfaces a pill sits on
   for (const s of ['--bg', '--s1', '--s2']) atLeast(3, '--warn-line', s);
+  // the light path's warm line and its nodes (Why.module.css), an edge that carries meaning: where the light flows
+  for (const s of SURFACES) atLeast(3, '--lit', s);
 });
 
 test('the control heights and icon sizes F1b.7 left to the kit', () => {

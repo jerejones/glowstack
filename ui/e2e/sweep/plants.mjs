@@ -148,6 +148,15 @@ const VISIBLE = 'overflow: visible';
 const SCALED = 'overflow: hidden; transform: scale(2); transform-origin: top left';
 const MARGIN = 'overflow: clip; overflow-clip-margin: 100px';
 /**
+ * footer is low-contrast words (#ddd on white, 24 px tall) fixed 60 px
+ * above the window's bottom on a black page that scrolls further, under a
+ * fixed footer to the bottom in `fill`, `height` px tall: 72 covers their
+ * lower half, 94 all of them.
+ */
+const footer = (fill, height) =>
+  `<body style="margin: 0; height: 3000px; background: #000"><p style="position: fixed; left: 0; bottom: 60px; margin: 0; font: 20px/24px sans-serif; color: #ddd; background: linear-gradient(#fff, #fff)">Visible low contrast words</p><i style="position: fixed; left: 0; right: 0; bottom: 0; height: ${height}px; background: ${fill}"></i></body>`;
+
+/**
  * overlapped is words in `color` on white, alone on the page, crossed by
  * fixed strips one pixel across (a #ccc column over their left edge and
  * a row through their middle): the words are measured, the strips with
@@ -297,6 +306,28 @@ export const PLANTS = {
   scrolledAboveCrossed: {
     expect: { overlap: EVERYWHERE, occluded: EVERYWHERE },
     html: '<div><div style="height: 40px; overflow-y: auto; scrollbar-width: none"><p style="margin: 0">First line</p><p style="margin: 0">Second line</p><p style="margin: 0">Third line</p></div><p style="margin: -1.2em 0 0">Words over the panel</p></div>',
+  },
+  narrowOver: { // WP4 review 1, M6: a fixed element one pixel wide over the start of low-contrast words; the words beside it are read, and fail
+    bare: true, expect: { contrast: EVERYWHERE },
+    html: '<body style="margin: 0; background: #000"><p style="margin: 0; font: 20px sans-serif; color: #ddd; background: linear-gradient(#fff, #fff)">Visible low contrast words</p><i id="narrow" style="position: fixed; left: 0; top: 0; width: 1px; height: 30px; background: #000"></i><script>const r = document.querySelector("p").getBoundingClientRect(); const n = document.getElementById("narrow"); n.style.left = r.left + "px"; n.style.top = r.top - 2 + "px"; n.style.height = r.height + 4 + "px";</script></body>',
+  },
+  cleanFootUnderBar: { // WP4 review 1, M6: dark words on white whose foot runs under a full-width bar at the bottom; what the bar covers is not read as their backdrop, the rest reads well
+    expect: {},
+    html: '<div style="height: 3000px"></div><p style="position: fixed; left: 0; right: 0; bottom: 50px; margin: 0; padding: 0 8px; font-size: 20px; line-height: 24px; background: #fff; color: #000">Dark words on white, their foot under a bar</p><div style="position: fixed; left: 0; right: 0; bottom: 0; height: 60px; background: #000"></div>',
+  },
+  // WP4 review 2, R3: what is drawn over words hides them only where it is opaque. Low-contrast words
+  // near the window's foot on a page that scrolls further, under a fixed footer over them: transparent and
+  // half transparent footers hide nothing (the words are read, and fail); an opaque one over their lower
+  // half leaves the upper half read (and failing); one over all of them leaves nothing read, and no
+  // finding (a bar low on a page that scrolls is taken for words scrolling under it). A transparent box
+  // over words at the top of a page as it loads is no occlusion.
+  footerClear: { bare: true, expect: { contrast: EVERYWHERE }, html: footer('transparent', 94) },
+  footerHalfClear: { bare: true, expect: { contrast: EVERYWHERE }, html: footer('rgba(0, 0, 0, 0.3)', 94) },
+  footerOverFoot: { bare: true, expect: { contrast: EVERYWHERE }, html: footer('#000', 72) },
+  footerOverAll: { bare: true, expect: {}, html: footer('#000', 94) },
+  clearOverTop: {
+    expect: {},
+    html: '<p style="margin: 0">Words a clear box lies over</p><i style="position: fixed; left: 0; right: 0; top: 0; height: 80px; background: transparent"></i>',
   },
   overlap: { expect: { overlap: EVERYWHERE, occluded: EVERYWHERE }, html: '<div><p style="margin: 0">First words here</p><p style="margin: -1.2em 0 0">Second words here</p></div>' }, // r1
 

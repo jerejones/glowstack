@@ -5,7 +5,7 @@
 /* A chip on the picture of the house (ui.css .chip.o): the page's dark
  * fill under it (opaque, so its words read the same over any light), the
  * control's edge around it. */
-.chip {
+.hold {
   display: inline-flex;
   align-items: center;
   gap: var(--space-8);
@@ -21,23 +21,23 @@
   transition: background-color var(--dur-step);
 }
 
-.chip[data-hovered],
-.chip[data-demo='hover'] {
+.hold[data-hovered],
+.hold[data-demo='hover'] {
   background: var(--s3);
 }
 
-.chip[data-pressed],
-.chip[data-demo='pressed'] {
+.hold[data-pressed],
+.hold[data-demo='pressed'] {
   background: var(--s2);
 }
 
-.chip[data-focus-visible],
-.chip[data-demo='focus'] {
+.hold[data-focus-visible],
+.hold[data-demo='focus'] {
   outline: var(--focus-width) solid var(--focus);
   outline-offset: var(--focus-offset);
 }
 
-.chip[data-disabled] {
+.hold[data-disabled] {
   background: var(--dis-fill);
   color: var(--dis-text);
   box-shadow: inset 0 0 0 1px var(--dis-edge);

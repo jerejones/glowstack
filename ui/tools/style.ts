@@ -427,6 +427,8 @@ export const BUILT_URLS: Record<string, string> = {
   'src/kit/KitPage.tsx': "/kit's demo link: an href from paths.ts",
   'src/studio/DesktopShell.tsx': "the skip link's #id and the desk's links from paths.ts",
   'src/app/HouseStage.tsx': "a scene picture's object URL (blob:), made from what the site's fetch returned",
+  'src/phone/Place.tsx': "one light's details: fetches apiURL(pageAPIBase(document), …) only",
+  'src/phone/claim.ts': "the light path's claim: fetches apiURL(pageAPIBase(document), …) only",
 };
 
 /**
@@ -457,6 +459,7 @@ export const LAYOUT_READS: Record<string, string> = {
   'src/kit/Bands.tsx': 'it reads the strip at the pointer event it handles',
   'src/kit/Dial.tsx': 'it reads the dial at the pointer event it handles',
   'src/kit/Wheel.tsx': 'it reads the disc at the pointer event it handles',
+  'src/phone/Tonight.tsx': "a card's swipe reads the card's width at the lift it handles",
 };
 const LAYOUT_READ = /\.(?:getBoundingClientRect|getClientRects)\(|\.(?:client|offset|scroll)(?:Width|Height)\b|\bfontSize\b/;
 

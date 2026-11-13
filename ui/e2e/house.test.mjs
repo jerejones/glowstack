@@ -414,36 +414,45 @@ describe('the house', { concurrency: 1 }, () => {
       const links = await page.$$eval('a[href]', (as) => [...new Set(as.filter((a) => !a.hash).map((a) => new URL(a.href).pathname))]);
       assert.ok(links.length > 0);
       for (const href of links) assert.ok(href.startsWith('/v2/') && BUILT.test(href.slice(4)), `a link to ${href}`);
-      const canvas = page.locator('canvas[role="img"]');
-      const box = await canvas.boundingBox();
       // Strips whose middle is on screen and nearer the tap than any other
       // strip's light, so a tap there can mean only that strip. The whole
       // large site is fitted into 390 px, so strips sit close together.
       const CLEAR = 8;
-      const { screen, clearance } = await onScreen(page);
-      const candidates = [];
-      for (const [i, s] of site.strips.entries()) {
-        if (clearance(i) < CLEAR) continue;
-        const p = screen[mid(s)];
-        candidates.push({ i, x: p.x, y: p.y });
-      }
+      const clear = async () => {
+        const { screen, clearance } = await onScreen(page);
+        const out = [];
+        for (const [i, s] of site.strips.entries()) {
+          if (clearance(i) < CLEAR) continue;
+          const p = screen[mid(s)];
+          out.push({ i, x: p.x, y: p.y });
+        }
+        return { box: await page.locator('canvas[role="img"]').boundingBox(), candidates: out };
+      };
       // Which light is nearest, the front one winning, and a tap against a hold are pick.test.ts's;
       // a tap reaching that pick where project() puts a strip is one path for every strip. Two,
-      // far apart, so the pick cannot be a constant.
-      assert.ok(candidates.length >= 2, `only ${candidates.length} strips stand clear at 390 px`);
-      const ten = [candidates[0], candidates.at(-1)];
-      for (const c of ten) {
-        await page.touchscreen.tap(box.x + c.x, box.y + c.y);
-        const last = await page.waitForFunction((n) => {
-          const p = window.glowstack.house().picks();
-          return p.length === n ? p.at(-1) : null;
-        }, ten.indexOf(c) + 1);
-        const got = await last.jsonValue();
-        assert.equal(got.strip, c.i, `tapped ${site.strips[c.i].id}, picked ${site.strips[got.strip]?.id}`);
-        assert.equal(got.hold, false);
-      }
+      // far apart, so the pick cannot be a constant. On Tonight a tap opens the tapped strip's place
+      // (WP4's P5; place.ts's tapped is the rule): the first tap is read by where it leads.
+      const tonight = await clear();
+      assert.ok(tonight.candidates.length >= 2, `only ${tonight.candidates.length} strips stand clear at 390 px`);
+      const a = tonight.candidates[0];
+      await page.touchscreen.tap(tonight.box.x + a.x, tonight.box.y + a.y);
+      await page.waitForURL((u) => u.pathname.startsWith('/v2/place/') && u.searchParams.get('strip') === site.strips[a.i].id);
+      // On the place's screen a tap chooses another place on the same screen, so its house (and the picks it
+      // counts) stays: the other strip by a tap there, then the first by a hold.
+      await page.waitForFunction(() => window.glowstack?.house()?.state === 'drawn');
+      const there = await clear();
+      const b = there.candidates.find((c) => c.i === tonight.candidates.at(-1).i) ?? there.candidates.at(-1);
+      await page.touchscreen.tap(there.box.x + b.x, there.box.y + b.y);
+      const last = await page.waitForFunction(() => {
+        const p = window.glowstack.house()?.picks() ?? [];
+        return p.length === 1 ? p.at(-1) : null;
+      });
+      const got = await last.jsonValue();
+      assert.equal(got.strip, b.i, `tapped ${site.strips[b.i].id}, picked ${site.strips[got.strip]?.id}`);
+      assert.equal(got.hold, false);
       // Press and hold: the same, on that exact light.
-      const c = ten[0];
+      const c = there.candidates.find((x) => x.i === a.i) ?? there.candidates[0];
+      const box = there.box;
       await page.mouse.move(box.x + c.x, box.y + c.y);
       await page.mouse.down();
       await page.waitForFunction(() => window.glowstack.house().picks().at(-1)?.hold === true, null, { timeout: 5000 });
@@ -490,6 +499,9 @@ describe('the house', { concurrency: 1 }, () => {
       // Back on the phone: Tonight with twelve looks on, then five, two and none (the deleted Tonight cases).
       await page.setViewportSize(opts.viewport);
       await page.locator('[data-shell="phone"]').first().waitFor();
+      // The hold above opened that light's screen (WP4's P5.5): back to Tonight, in the same document.
+      await page.evaluate(() => { history.pushState(null, '', new URL('.', document.baseURI).pathname); dispatchEvent(new PopStateEvent('popstate')); });
+      await page.locator('main h1').filter({ hasText: 'Tonight' }).waitFor();
       await folds(page);
     } finally {
       await ctx.close();

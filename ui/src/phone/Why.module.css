@@ -1,0 +1,149 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* Why is it dark? (p-why): the house, the question, then the six steps of
+ * the light path joined by a line: warm down to the break, dashed below. */
+.screen {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  padding-bottom: var(--space-24);
+}
+
+.top {
+  display: flex;
+  padding: var(--space-12) var(--space-16) 0;
+}
+
+.body {
+  padding: var(--space-8) var(--space-20) 0;
+}
+
+.title {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.sub {
+  margin: var(--space-4) 0 var(--space-16);
+  color: var(--t2);
+}
+
+/* A thumb's target (review 2, S1): the shared 44 px, the words centered in it. */
+.back {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--hit-phone);
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+}
+
+.path {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  position: relative;
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: var(--space-16);
+  padding-bottom: var(--space-16);
+}
+
+/* The line to the next step: dashed where the light does not reach. */
+.step:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  left: 21px;
+  top: 44px;
+  bottom: 0;
+  border-left: 2px dashed var(--line2); /* not text: the light path below the break */
+}
+
+/* Above the break the light flows down it, once. */
+.lit:not(:last-child)::before {
+  border-left: 2px solid var(--lit);
+  transform-origin: top;
+  animation: flow var(--dur-path) var(--ease-out) both;
+}
+
+@keyframes flow {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+.node {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--bg);
+  border: 2px solid var(--line2); /* not text: a step's ring */
+  color: var(--t1);
+}
+
+.lit .node {
+  border-color: var(--lit);
+}
+
+/* The step that blocks the light: amber, filled. */
+.blocking .node {
+  background: var(--warn);
+  border-color: var(--warn);
+  color: var(--on-warn);
+}
+
+.words {
+  min-width: 0;
+  padding-top: var(--space-8);
+}
+
+.head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-12);
+}
+
+.stepTitle {
+  margin: 0;
+  color: var(--t1);
+  overflow-wrap: anywhere;
+}
+
+.blocking .stepTitle {
+  color: var(--warn);
+}
+
+.fine,
+.na {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  color: var(--t2);
+}
+
+.text {
+  margin: var(--space-4) 0 0;
+  color: var(--t2);
+  overflow-wrap: anywhere;
+}
+
+.fix {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-8);
+  margin-top: var(--space-12);
+}
+
+.also {
+  margin: 0;
+  color: var(--t2);
+}

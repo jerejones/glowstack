@@ -158,6 +158,7 @@ func (u *ui) houseDetail() (House, []lookPath) {
 		names[c.id] = c.name
 	}
 	path := u.pathNow(g)
+	h.Version = path.ver.String()
 	paths := make([]lookPath, len(h.Looks))
 	for i := range h.Looks {
 		hl, c := &h.Looks[i], cover[i]

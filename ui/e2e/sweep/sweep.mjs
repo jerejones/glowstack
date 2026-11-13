@@ -112,12 +112,19 @@ export function label(width, setting) {
   return parts.join(' · ');
 }
 
-/** settle waits for two frames and any finite animation (a transition the new setting started), at most a second. */
+/**
+ * settle waits for two frames, any font face the new setting asked for (a
+ * larger text size can fetch one, and the words reflow when it arrives),
+ * and any finite animation (a transition the new setting started), at most
+ * a second.
+ */
 async function settle(page) {
   await page.evaluate(() => Promise.race([
     new Promise((ok) => setTimeout(ok, 1000)),
     (async () => {
       await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+      await document.fonts.ready;
+      await new Promise((ok) => requestAnimationFrame(() => ok()));
       const finite = document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity);
       await Promise.all(finite.map((a) => a.finished.catch(() => {})));
     })(),
@@ -166,7 +173,7 @@ export async function judgeContrast(page, texts) {
     return { low, inconsistent };
   }
   try {
-    const marked = await page.evaluate(markTexts);
+    const marked = await page.evaluate(markTexts, { T });
     if (marked.moving || marked.shrunk || !marked.any) {
       await page.evaluate(showTexts);
       for (const t of texts) byStyle(t, 'styles');
@@ -174,7 +181,7 @@ export async function judgeContrast(page, texts) {
     }
     const items = texts.map((t, id) => ({ t, id, rect: pictured(t) ? marked.rects[id] : null })).filter((x) => x.rect);
     let places = marked.places; // in the same look as the rects
-    const placesNow = async () => (await page.evaluate(markTexts, 'places')).places;
+    const placesNow = async () => (await page.evaluate(markTexts, { mode: 'places' })).places;
     const seen = new Map();
     // The window as the browser draws it, the caret as it is (hiding it costs a frame, and no
     // text is drawn here anyway), encoded for speed: a PNG either way, the same pixels.
@@ -225,7 +232,7 @@ export async function judgeContrast(page, texts) {
         pending = left;
         before = after;
         if (moved.size) {
-          const again = await page.evaluate(markTexts, 'again');
+          const again = await page.evaluate(markTexts, { mode: 'again', T });
           if (!again.rects) break; // moving or shrunk now: those left are incomplete
           for (const x of pending) if (moved.has(x.id)) x.rect = again.rects[x.id];
           pending = pending.filter((x) => x.rect);

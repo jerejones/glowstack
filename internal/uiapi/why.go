@@ -24,13 +24,34 @@ func (u *ui) why(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	look, strip := q.Get("look"), q.Get("strip")
+	look, strip, place, light := q.Get("look"), q.Get("strip"), q.Get("place"), q.Get("light")
+	asked := 0
+	for _, x := range []string{look, strip, place, light} {
+		if x != "" {
+			asked++
+		}
+	}
 	var out Why
 	var ok bool
 	switch {
-	case look != "" && strip != "":
-		writeError(w, http.StatusBadRequest, ErrorDetail{Code: "bad_request", Text: "Ask why a look is dark or why a strip is, not both."})
+	case asked > 1:
+		writeError(w, http.StatusBadRequest, ErrorDetail{Code: "bad_request", Text: "Ask about one look, strip, place or light at a time."})
 		return
+	case place != "":
+		out, ok = u.whyPlace(g, place)
+		if !ok {
+			writeError(w, http.StatusNotFound, ErrorDetail{Code: "not_found", Text: "There is no place " + strconv.Quote(place) + "."})
+			return
+		}
+	case light != "":
+		p, err := strconv.Atoi(light)
+		if err == nil {
+			out, ok = u.whyLight(g, p)
+		}
+		if !ok {
+			writeError(w, http.StatusNotFound, ErrorDetail{Code: "not_found", Text: "There is no light " + strconv.Quote(light) + "."})
+			return
+		}
 	case look != "":
 		out, ok = u.whyLook(g, look)
 		if !ok {
@@ -44,7 +65,7 @@ func (u *ui) why(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	default:
-		writeError(w, http.StatusBadRequest, ErrorDetail{Code: "bad_request", Text: "Say which look (look=) or strip (strip=) to ask about."})
+		writeError(w, http.StatusBadRequest, ErrorDetail{Code: "bad_request", Text: "Say which look (look=), strip (strip=), place (place=) or light (light=) to ask about."})
 		return
 	}
 	b, _ := json.Marshal(out)
@@ -92,11 +113,12 @@ func (u *ui) whyLookIn(g *genData, h House, paths []lookPath, id string) (Why, b
 	}
 	// The lights it lit, dark and not known: the record's claim.
 	lit := path.lit(lp)
-	out := Why{Gen: g.view.Gen, Kind: "look", ID: hl.ID, Name: hl.Name, Lights: len(lp.lights), Lit: lit.Lit()}
+	out := Why{Gen: g.view.Gen, Version: path.ver.String(), Kind: "look", ID: hl.ID, Name: hl.Name, Lights: len(lp.lights), Lit: lit.Lit(), Looks: []WhyLook{}}
 	out.Steps = path.steps(res, lp.lights, lit, step, hl.ID, hl.Name, lp.brightness, lp.lights)
 	out.First = firstBlocking(out.Steps)
 	out.DarkStrips, out.UnknownStrips = path.stripsOf(lp.lights, lit)
 	out.Unknown = lit.NotKnown()
+	out.Shows, out.Says = claim.Kind(lit), claim.Summary(lit, blockingSteps(out.Steps), firstTitle(out), true)
 	return out, true
 }
 
@@ -116,10 +138,50 @@ func (u *ui) whyStrip(g *genData, id string) (Why, bool) {
 // houseDetail read it.
 func (u *ui) whyStripIn(g *genData, h House, paths []lookPath, si int) (Why, bool) {
 	st := g.site.Strips[si]
-	var in pathInput
+	var lights []int32
 	for p := st.First; p <= st.Last; p++ {
-		in.lights = append(in.lights, p)
+		lights = append(lights, p)
 	}
+	return u.whySelIn(g, h, paths, "strip", st.ID, st.Name, lights), true
+}
+
+// whyPlace is the light path of a place: its lights exactly, as the site
+// document's spans list them (part of a strip included).
+func (u *ui) whyPlace(g *genData, id string) (Why, bool) {
+	pi := slices.IndexFunc(g.site.Places, func(p Place) bool { return p.ID == id })
+	if pi < 0 {
+		return Why{}, false
+	}
+	pl := g.site.Places[pi]
+	var lights []int32
+	for _, sp := range pl.Spans {
+		for p := sp[0]; p <= sp[1]; p++ {
+			lights = append(lights, p)
+		}
+	}
+	slices.Sort(lights)
+	lights = slices.Compact(lights)
+	h, paths := u.houseDetail()
+	return u.whySelIn(g, h, paths, "place", pl.ID, pl.Name, lights), true
+}
+
+// whyLight is the light path of one light, by its global id: a light on
+// a strip.
+func (u *ui) whyLight(g *genData, p int) (Why, bool) {
+	si := slices.IndexFunc(g.site.Strips, func(s Strip) bool { return int32(p) >= s.First && int32(p) <= s.Last })
+	if si < 0 {
+		return Why{}, false
+	}
+	h, paths := u.houseDetail()
+	return u.whySelIn(g, h, paths, "light", strconv.Itoa(p), "Light "+strconv.Itoa(p), []int32{int32(p)}), true
+}
+
+// whySelIn is the light path of some lights (sorted global ids), named
+// kind, id and name: on each light, the topmost look that has it is the
+// one asked about there.
+func (u *ui) whySelIn(g *genData, h House, paths []lookPath, kind, id, name string, lights []int32) Why {
+	var in pathInput
+	in.lights = lights
 	in.at = make([]uint8, len(in.lights))
 	// Each light is read from the record (claim/record.go): it is lit when
 	// some sample of the house at this version drew it lit;
@@ -187,7 +249,7 @@ func (u *ui) whyStripIn(g *genData, h House, paths []lookPath, si int) (Why, boo
 	if len(on) > 0 {
 		// "shows" only on the record of lit lights, and only for one look:
 		// otherwise where they are (review 5 of WP2, M3).
-		step.Text = claim.LooksOn(on, st.Name, lit)
+		step.Text = claim.LooksOn(on, name, lit)
 	}
 	switch _, cause := topCause(res, stepLook); {
 	case step.Lights == 0:
@@ -195,11 +257,11 @@ func (u *ui) whyStripIn(g *genData, h House, paths []lookPath, si int) (Why, boo
 		step.Status, step.Cause = "blocking", cause
 		step.Title = "No look covers this"
 		if len(on) == 0 {
-			step.Text = "Nothing is on " + st.Name + "."
+			step.Text = "Nothing is on " + name + "."
 		} else {
 			step.Text += " Nothing is on the rest of it."
 		}
-		step.Fix = &WhyFix{Text: "Choose a look for " + st.Name + ".", AlsoLooks: []LookRef{}}
+		step.Fix = &WhyFix{Text: "Choose a look for " + name + ".", AlsoLooks: []LookRef{}}
 	default:
 		// The topmost look nothing hid on the dark lights sends no light
 		// there.
@@ -217,14 +279,14 @@ func (u *ui) whyStripIn(g *genData, h House, paths []lookPath, si int) (Why, boo
 			}
 			break
 		}
-		// Over the look's lights on this strip, and those alone.
+		// Over the look's lights there, and those alone.
 		lp := paths[dark]
-		sel := lp.rec.Within(st.First, st.Last)
+		sel := lp.rec.Among(lights)
 		step.Title = "The look: " + lp.name + " " + lp.noLightOn(sel)
-		step.Text = lp.name + " is on top of " + st.Name + ". " + claim.NoLight(lp.rec.Contribution(sel))
+		step.Text = lp.name + " is on top of " + name + ". " + claim.NoLight(lp.rec.Contribution(sel))
 		step.Fix = &WhyFix{Text: noLightFix(lp), AlsoLooks: []LookRef{}}
 	}
-	out := Why{Gen: g.view.Gen, Kind: "strip", ID: st.ID, Name: st.Name, Lights: len(in.lights), Lit: lit.Lit()}
+	out := Why{Gen: g.view.Gen, Version: path.ver.String(), Kind: kind, ID: id, Name: name, Lights: len(in.lights), Lit: lit.Lit()}
 	lookID, lookName, bright := "", "", -1.0
 	var raise []int32
 	if main >= 0 {
@@ -234,7 +296,46 @@ func (u *ui) whyStripIn(g *genData, h House, paths []lookPath, si int) (Why, boo
 	out.First = firstBlocking(out.Steps)
 	out.DarkStrips, out.UnknownStrips = path.stripsOf(in.lights, lit)
 	out.Unknown = lit.NotKnown()
-	return out, true
+	out.Shows, out.Says = claim.Kind(lit), claim.Summary(lit, blockingSteps(out.Steps), firstTitle(out), false)
+	// Each look there, top first, with its own claim over exactly its
+	// lights there: the record's for those lights, never the place's.
+	out.Looks = []WhyLook{}
+	for i, lp := range paths {
+		sel := lp.rec.Among(lights)
+		if len(sel) == 0 {
+			continue
+		}
+		rec := lp.rec.Sub(sel)
+		mine := claim.Measured(rec, path.ver, path.reasonOf)
+		covered := 0
+		for k := range sel {
+			if rec.At(k) == atCovered {
+				covered++
+			}
+		}
+		out.Looks = append(out.Looks, WhyLook{ID: h.Looks[i].ID, Name: h.Looks[i].Name, Lights: len(sel), Lit: mine.Lit(), Unknown: mine.NotKnown(),
+			Shows: claim.Kind(mine), Text: claim.LookHere(mine, covered)})
+	}
+	return out
+}
+
+// firstTitle is the title of the first step that stops any light, or "".
+func firstTitle(w Why) string {
+	if w.First < 0 || w.First >= len(w.Steps) {
+		return ""
+	}
+	return w.Steps[w.First].Title
+}
+
+// blockingSteps is how many steps stop any light, the house left out.
+func blockingSteps(steps []WhyStep) int {
+	n := 0
+	for _, s := range steps {
+		if s.Status == "blocking" && s.Step != stepHouse {
+			n++
+		}
+	}
+	return n
 }
 
 // firstBlocking is the index of the first step that stops any light,

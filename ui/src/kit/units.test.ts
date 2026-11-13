@@ -49,6 +49,8 @@ test('lengths and speeds as a person would say them', () => {
   assert.equal(spokenPercent(0), '0 percent');
   assert.equal(spokenPercent(100, true), '100 percent, held back by the power supply');
   assert.equal(spokenPercent(60, false), '60 percent');
+  assert.equal(spokenPercent(60, true, 'shows 48%'), '60 percent, held back by the power supply: shows 48%');
+  assert.equal(spokenPercent(60, false, 'shows 48%'), '60 percent', 'what it shows is said only while held back');
 });
 
 test('a typed seed: a whole number from 0 to 65535, in up to five digits; anything else is none yet', () => {

@@ -20,13 +20,12 @@ import { closeTo, type Location } from '../app/router.ts';
 import { heading, parentPath, ROUTES, type Match } from '../app/routes.ts';
 import { DeskJob, NotFound, pageKey, pageTitle, Placeholder, usePage, useScreenChange } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
-import { HouseStage } from '../app/HouseStage.tsx';
+import { LazyHouse as HouseStage } from './LazyHouse.tsx';
 import type { Shape as Kind } from '../app/routes.ts';
 import { Icon } from '../kit/Icon.tsx';
 import { WORDS } from '../words.ts';
 import styles from './PhoneShell.module.css';
 import text from '../styles/type.module.css';
-import { Sheet } from '../kit/Sheet.tsx';
 import { TabBar } from './TabBar.tsx';
 import { Tonight } from './Tonight.tsx';
 import { TryOnBar } from './TryOnBar.tsx';
@@ -45,6 +44,11 @@ const Looks = later(() => import('./Looks.tsx').then((m) => m.Looks), NotLoaded)
 const TryOnScreen = later(() => import('./TryOn.tsx').then((m) => m.TryOnScreen), NotLoaded);
 const TimeRows = later(() => import('./TryOn.tsx').then((m) => m.TimeRows), NotLoaded);
 const PlacePicker = later(() => import('./PlacePicker.tsx').then((m) => m.PlacePicker), NotLoaded);
+const PlaceScreen = later(() => import('./Place.tsx').then((m) => m.PlaceScreen), NotLoaded);
+const WhyScreen = later(() => import('./Why.tsx').then((m) => m.WhyScreen), NotLoaded);
+const Dimmers = later(() => import('./Dimmers.tsx').then((m) => m.Dimmers), NotLoaded);
+// A sheet's frame loads after the first paint too; if it cannot, the screen under it stays and Back still works.
+const Sheet = later(() => import('../kit/Sheet.tsx').then((m) => m.Sheet), () => null);
 
 
 /** parentMatch is the route a sheet sits over, with the sheet's parameters. */
@@ -95,6 +99,15 @@ export function PhoneShell({ loc }: { loc: Location }) {
           );
           break;
         }
+        if (m.route.name === 'place' || m.route.name === 'light') {
+          const pixel = m.route.name === 'light' ? Number(m.params.pixel) : null;
+          screen = (
+            <Suspense fallback={<Shape kind="list" />}>
+              {pixel !== null ? <PlaceScreen pixel={Number.isInteger(pixel) && pixel >= 0 ? pixel : -1} /> : <PlaceScreen place={m.params.place ?? ''} strip={m.query.strip} />}
+            </Suspense>
+          );
+          break;
+        }
         screen = <Placeholder title={page.heading} shape={m.route.phoneShape} shell="phone" picture={pictureFor(m.route.phoneShape)} />;
         break;
       case 'sheet': {
@@ -108,11 +121,13 @@ export function PhoneShell({ loc }: { loc: Location }) {
             </Suspense>
           );
           sheet = (
-            <Sheet title={page.heading} onClose={close}>
-              <Suspense fallback={<Shape kind="list" />}>
-                <TimeRows />
-              </Suspense>
-            </Sheet>
+            <Suspense fallback={null}>
+              <Sheet title={page.heading} onClose={close}>
+                <Suspense fallback={<Shape kind="list" />}>
+                  <TimeRows />
+                </Suspense>
+              </Sheet>
+            </Suspense>
           );
           break;
         }
@@ -120,10 +135,20 @@ export function PhoneShell({ loc }: { loc: Location }) {
           <Placeholder title={heading(under, 'phone')} shape={under.route.phoneShape} shell="phone" picture={pictureFor(under.route.phoneShape)} />
         );
         sheet = (
-          <Sheet title={page.heading} onClose={close}>
-            <p className={cx(text.m, styles.sheetLine)}>{WORDS.notBuilt}</p>
-            <Shape kind={m.route.phoneShape} />
-          </Sheet>
+          <Suspense fallback={null}>
+            <Sheet title={page.heading} onClose={close}>
+              {m.route.name === 'dimmers' ? (
+                <Suspense fallback={<Shape kind="list" />}>
+                  <Dimmers />
+                </Suspense>
+              ) : (
+                <>
+                  <p className={cx(text.m, styles.sheetLine)}>{WORDS.notBuilt}</p>
+                  <Shape kind={m.route.phoneShape} />
+                </>
+              )}
+            </Sheet>
+          </Suspense>
         );
         break;
       }
@@ -146,10 +171,19 @@ export function PhoneShell({ loc }: { loc: Location }) {
           );
           break;
         }
-        if (m.route.name === 'try-place') {
+        if (m.route.name === 'why-look' || m.route.name === 'why-strip') {
+          screen = (
+            <Suspense fallback={<Shape kind="picture" />}>
+              <WhyScreen key={loc.path} look={m.params.look} strip={m.params.strip} />
+            </Suspense>
+          );
+          break;
+        }
+        if (m.route.name === 'try-place' || m.route.name === 'house-places' || m.route.name === 'look-place') {
+          const form = m.route.name === 'try-place' ? 'try' : m.route.name === 'house-places' ? 'tonight' : 'look';
           screen = (
             <Suspense fallback={<Shape kind="list" />}>
-              <PlacePicker />
+              <PlacePicker form={form} look={m.params.look} />
             </Suspense>
           );
           break;

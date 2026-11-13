@@ -220,6 +220,30 @@ export function Panel({ subject, site, tryon, onHouse, context, onDiscard, onClo
       )}
 
       <div className={styles.scroll}>
+        {/* The amber line, from P3a: why it won't show, then the raise, which says what it sets. First in the scroll, so a long one scrolls with the settings instead of squeezing them out. */}
+        {dark.length > 0 && (waiting || subject.kind !== 'house') && (
+          <div className={styles.dark} data-dark>
+            <p className={cx(text.m, styles.darkWords)}>
+              <Icon name="dimmer" size={18} className={styles.darkIcon} />
+              <span>
+                {darkLine(dark)} {alsoLine(dark, tryon?.also)}
+              </span>
+            </p>
+            <Button
+              tone="warn"
+              size="sm"
+              block
+              busy={edits.busy('raise')}
+              error={edits.error('raise')}
+              changesLights
+              disabled={edits.busy('raise') ? null : lock}
+              {...(raiseList(dark).length > 0 ? { label: `${raiseWords(dark)}: ${raiseList(dark).join(', ')}` } : {})}
+              onPress={() => raise(dark)}
+            >
+              {raiseWords(dark)}
+            </Button>
+          </div>
+        )}
         {body ?? (
           <>
             {cannot && <p className={cx(text.m, styles.line, styles.cannot)}>{cannot}</p>}
@@ -282,30 +306,6 @@ export function Panel({ subject, site, tryon, onHouse, context, onDiscard, onClo
               <Notice tone="bad" live>
                 {WORDS.restartedPending}
               </Notice>
-            )}
-            {/* The amber line, from P3a: why it won't show, then the raise, which says what it sets. */}
-            {dark.length > 0 && (
-              <div className={styles.dark} data-dark>
-                <p className={cx(text.m, styles.darkWords)}>
-                  <Icon name="dimmer" size={18} className={styles.darkIcon} />
-                  <span>
-                    {darkLine(dark)} {alsoLine(dark, tryon?.also)}
-                  </span>
-                </p>
-                <Button
-                  tone="warn"
-                  size="sm"
-                  block
-                  busy={edits.busy('raise')}
-                  error={edits.error('raise')}
-                  changesLights
-                  disabled={edits.busy('raise') ? null : lock}
-                  {...(raiseList(dark).length > 0 ? { label: `${raiseWords(dark)}: ${raiseList(dark).join(', ')}` } : {})}
-                  onPress={() => raise(dark)}
-                >
-                  {raiseWords(dark)}
-                </Button>
-              </div>
             )}
             <div className={styles.buttons}>
               <span className={styles.discard}>

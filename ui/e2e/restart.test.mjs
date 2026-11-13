@@ -113,7 +113,9 @@ async function colored(page) {
 test('a try-on kept across screens; the server stopped and started again', { skip }, async () => {
   let gs = await startGlowstack(SMALL);
   const first = gs;
-  const ctx = await browser.newContext(VIEWPORTS[0]);
+  // A touch device with a tablet's screen, so widened to a desk's width it is the desk (decision 6, app/shell.ts:
+  // a phone's screen keeps the phone shell at any width, which tryon.test.mjs's C1 reads).
+  const ctx = await browser.newContext({ ...VIEWPORTS[0], screen: { width: 1440, height: 900 } });
   const link = await socketSwitch(ctx); // what the page sends on its socket
   const plans = await planBlobs(ctx); // the plan drawing's blobs, whose abort is allowed below
   try {
@@ -271,7 +273,13 @@ test('a try-on kept across screens; the server stopped and started again', { ski
       await page.evaluate(() => window.scrollTo(0, 400));
       assert.ok(await page.evaluate(() => scrollY > 0), `${width} px: the screen scrolled`);
       const top = await page.getByRole('status').filter({ hasText: 'Reconnecting' }).first().boundingBox();
-      assert.ok(top.y >= 0 && top.y < 20, `${width} px: the bar is at the top of the window after scrolling (${top.y})`);
+      if (width < 900) assert.ok(top.y >= 0 && top.y < 20, `${width} px: the bar is at the top of the window after scrolling (${top.y})`);
+      else {
+        // The desk is laid out to the window (D1a, WP8): the bar sits under the top bar, both in view, the window's
+        // short 500 px scrolling the page only by what it lacks of the studio's 520.
+        const bar = await page.locator('header').first().boundingBox();
+        assert.ok(bar.y + bar.height > 0 && top.y >= bar.y + bar.height - 1 && top.y + top.height <= 500, `${width} px: the bar is under the top bar, in view (${top.y}; the top bar ends at ${bar.y + bar.height})`);
+      }
       await page.evaluate(() => window.scrollTo(0, 0));
     }
     await page.setViewportSize(VIEWPORTS[0].viewport);
