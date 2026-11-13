@@ -5,6 +5,9 @@
 package app
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -198,13 +201,56 @@ func (a *App) syncShows(by journal.By, cfg *config.Config) {
 	a.showsChanged(ShowsChange{By: by, IDs: changed, Reload: true})
 }
 
+// SavedShowEntry is one show's entry in shows.saved.yaml: its version
+// there (nil for none) and the hash kept of its original, for a config
+// show changed here ("" for none).
+type SavedShowEntry struct {
+	Show     *config.Show
+	Original string
+}
+
+// entryOf is show id's entry in cfg's shows.saved.yaml, as a copy.
+func entryOf(cfg *config.Config, id string) SavedShowEntry {
+	var e SavedShowEntry
+	if s, ok := cfg.SavedShow(id); ok {
+		c := *s
+		c.Pos, c.Saved = config.Pos{}, false
+		c.Cues, c.Acts = slices.Clone(c.Cues), slices.Clone(c.Acts)
+		e.Show = &c
+	}
+	e.Original = cfg.SavedShows.Originals[id]
+	return e
+}
+
+// ShowHash names a show as written (its name and acts included): the
+// hash kept of a config show's original when it is first changed here.
+func ShowHash(s config.Show) string {
+	s.Pos, s.Saved = config.Pos{}, false
+	s.Cues = slices.Clone(s.Cues)
+	for i := range s.Cues {
+		s.Cues[i].Pos = config.Pos{}
+	}
+	s.Acts = slices.Clone(s.Acts)
+	for i := range s.Acts {
+		s.Acts[i].Pos = config.Pos{}
+	}
+	b, _ := json.Marshal(s)
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
 // ShowChange is one change to the shows kept in the app that SetSavedShow
 // makes: show ID's entry in shows.saved.yaml becomes Show (nil takes it
-// out: a show made here deleted, or a config show's original restored),
-// with Original kept beside it ("" for none).
+// out: a show made here deleted, or a config show's original restored).
+// The original's hash kept beside it is worked out under the shows'
+// lock: kept as it is when the show was already changed here, the config
+// original's when it is changed here for the first time, none when the
+// entry is taken out; with Exact, it is Original as given (an undo puts
+// back an entry exactly as it was).
 type ShowChange struct {
 	ID       string
 	Show     *config.Show
+	Exact    bool
 	Original string
 	// What and Text are the history's entry for it.
 	What journal.What
@@ -212,17 +258,20 @@ type ShowChange struct {
 	// Guard, if set, is the last check before the change is made (a
 	// command's deadline). A refusal makes nothing.
 	Guard func() error
-	// Check, if set, is called first, with the shows' locks held: an undo
-	// judges its marks there, where every change of the shows marks them,
-	// so none can come between the judgment and the write. A refusal
-	// makes nothing.
-	Check func() error
+	// Check, if set, is called first, with the shows' locks held and the
+	// config as it is there: whether the change may be made at all (a
+	// restore's or a delete's rule, an undo's marks), judged where every
+	// change of the shows passes, so none can come between the judgment
+	// and the write. A refusal makes nothing.
+	Check func(cur *config.Config) error
 	// Commit, if set, is called once the change is made and the watch
-	// told, with the shows' locks still held: the command registers its
-	// undo items there, at the marking point, so no change can come
-	// between the write and its items' marks (the build's decision 18;
-	// WP19 review 1, R3). It must not fail.
-	Commit func()
+	// told, with the shows' locks still held, with the entry the write
+	// replaced (was) and the one it left (now), both read under those
+	// locks: the command builds its undo item from them, and registers it
+	// there, at the marking point, so no change can come between the write
+	// and its item or its marks (the build's decision 18; WP19 reviews 1
+	// and 2). It must not fail.
+	Commit func(was, now SavedShowEntry)
 }
 
 // SetSavedShow makes one change to the shows kept in the app: the one
@@ -256,12 +305,24 @@ func (a *App) SetSavedShow(by journal.By, c ShowChange) (told func(), err error)
 	defer a.reloadMu.Unlock()
 	a.showMu.Lock()
 	defer a.showMu.Unlock()
+	cur := a.Current()
 	if c.Check != nil {
-		if err := c.Check(); err != nil {
+		if err := c.Check(cur.Config); err != nil {
 			return nil, err
 		}
 	}
-	cur := a.Current()
+	// What this replaces, read here, under the lock the write holds.
+	was := entryOf(cur.Config, c.ID)
+	now := SavedShowEntry{Show: c.Show, Original: c.Original}
+	if !c.Exact {
+		now.Original = ""
+		if c.Show != nil {
+			now.Original = was.Original
+			if orig, fromConfig := cur.Config.ConfigShow(c.ID); fromConfig && was.Show == nil {
+				now.Original = ShowHash(*orig) // "Changed here" from now on
+			}
+		}
+	}
 	if cur.Config.SavedShowsErr != nil {
 		return nil, fmt.Errorf("%w (%v), so it wasn't written over: fix it, then reload", ErrShowsUnreadable, cur.Config.SavedShowsErr)
 	}
@@ -283,11 +344,11 @@ func (a *App) SetSavedShow(by journal.By, c ShowChange) (told func(), err error)
 	} else if i >= 0 {
 		file.Shows = slices.Delete(file.Shows, i, i+1)
 	}
-	if c.Original != "" {
+	if now.Original != "" {
 		if file.Originals == nil {
 			file.Originals = map[string]string{}
 		}
-		file.Originals[c.ID] = c.Original
+		file.Originals[c.ID] = now.Original
 	} else {
 		delete(file.Originals, c.ID)
 	}
@@ -321,7 +382,7 @@ func (a *App) SetSavedShow(by journal.By, c ShowChange) (told func(), err error)
 	if !ok {
 		return nil, errors.New("the data folder can't replace a file safely")
 	}
-	was := cur.Config.SavedShowsRead
+	read := cur.Config.SavedShowsRead
 	var refused error
 	last := func() error {
 		if c.Guard != nil {
@@ -330,7 +391,7 @@ func (a *App) SetSavedShow(by journal.By, c ShowChange) (told func(), err error)
 		return refused
 	}
 	a.saveStep("staged")
-	after, err := r.Replace(config.SavedShowsFileName, data, was, was != nil, last)
+	after, err := r.Replace(config.SavedShowsFileName, data, read, read != nil, last)
 	switch {
 	case refused != nil:
 		return nil, refused
@@ -353,7 +414,12 @@ func (a *App) SetSavedShow(by journal.By, c ShowChange) (told func(), err error)
 	}
 	a.showsChanged(ShowsChange{By: by, IDs: changed})
 	if c.Commit != nil {
-		c.Commit()
+		if now.Show != nil {
+			n := *now.Show
+			n.ID, n.Pos, n.Saved = c.ID, config.Pos{}, false
+			now.Show = &n
+		}
+		c.Commit(was, now)
 	}
 	a.saveStep("published")
 	return func() {

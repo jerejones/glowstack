@@ -101,7 +101,7 @@ func init() {
 		"place.ungroup":       {args: func() any { return &PlaceUngroup{} }, run: placeUngroup, data: true},
 		"controller.mark_off": {args: func() any { return &ControllerMarkOff{} }, run: controllerMarkOff, data: true},
 		"show.open":           {args: func() any { return &ShowOpen{} }, run: showOpen, screen: true},
-		"show.close":          {args: func() any { return &struct{}{} }, run: showClose, screen: true},
+		"show.close":          {args: func() any { return &ShowClose{} }, run: showClose, screen: true},
 		"show.set":            {args: func() any { return &ShowSet{} }, run: showSet, screen: true},
 		"show.cue.add":        {args: func() any { return &ShowCueAdd{} }, run: showCueAdd, screen: true},
 		"show.cue.change":     {args: func() any { return &ShowCueChange{} }, run: showCueChange, screen: true},
@@ -694,6 +694,9 @@ type hooks struct {
 	// show change asks for its write: a test makes a reload there, as
 	// another source would (WP19 review 1, R3).
 	afterShowWrite, beforeShowUndoWrite atomic.Pointer[func()]
+	// beforeShowWrite is called as a show command asks for its write,
+	// before any lock: a test changes the show there (WP19 review 2, M2).
+	beforeShowWrite atomic.Pointer[func()]
 	// noKeepAlive, when set, leaves a socket opened after it with no
 	// keep-alive: a test on a manual clock it moves in steps, which would
 	// expire pings whose pongs are still on the network (rigOptions).

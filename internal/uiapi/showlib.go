@@ -5,9 +5,6 @@
 package uiapi
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -61,49 +58,53 @@ type showItem struct {
 	before, after showEntry
 }
 
-// showEntryOf is show id's entry now.
-func showEntryOf(cfg *config.Config, id string) showEntry {
-	var e showEntry
-	if s, ok := cfg.SavedShow(id); ok {
-		c := cloneShow(*s)
-		c.Pos, c.Saved = config.Pos{}, false
-		e.show = &c
-	}
-	e.orig = cfg.SavedShows.Originals[id]
-	return e
-}
+// entryFrom is a show's entry as the write read it, under its lock.
+func entryFrom(e app.SavedShowEntry) showEntry { return showEntry{show: e.Show, orig: e.Original} }
 
-// showHash names a show as written (its acts and name included), for the
-// original kept of a config show changed here.
-func showHash(s config.Show) string {
-	s.Pos, s.Saved = config.Pos{}, false
-	s.Cues = slices.Clone(s.Cues)
-	for i := range s.Cues {
-		s.Cues[i].Pos = config.Pos{}
-	}
-	s.Acts = slices.Clone(s.Acts)
-	for i := range s.Acts {
-		s.Acts[i].Pos = config.Pos{}
-	}
-	b, _ := json.Marshal(s)
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
-}
+// showHash names a show as written (app.ShowHash).
+func showHash(s config.Show) string { return app.ShowHash(s) }
+
+// refusedAt is a show change's Check refusing, with what the person reads.
+type refusedAt struct{ detail *ErrorDetail }
+
+func (r refusedAt) Error() string { return r.detail.Text }
 
 // showName is how a show is called.
 func showName(s config.Show) string { return cmpOr(s.Name, names.Humanize(s.ID)) }
 
-// setShow makes show id's entry e, at the deadline or not at all, and
-// records its inverse.
-func (x *run) setShow(id, name string, before, e showEntry, what journal.What, text string) *ErrorDetail {
-	// The item goes in first: the write registers it at its marking
-	// point, before its locks are let go (x.register).
+// setShow makes show id's entry show (nil: none), at the deadline or not
+// at all, and records its inverse. The inverse is what the write itself
+// replaced, read under the write's lock and handed back to Commit, which
+// builds the undo item from it alone and registers it there (WP19 review
+// 2, M2): nothing read before the lock goes into it. check, if set, says
+// whether the change may be made, judged on the config as the write
+// finds it.
+func (x *run) setShow(id, name string, show *config.Show, check func(*config.Config) *ErrorDetail, what journal.What, text string) *ErrorDetail {
+	if hook := x.u.hooks.beforeShowWrite.Load(); hook != nil {
+		(*hook)()
+	}
+	var checked func(*config.Config) error
+	if check != nil {
+		checked = func(cur *config.Config) error {
+			if bad := check(cur); bad != nil {
+				return refusedAt{bad}
+			}
+			return nil
+		}
+	}
 	n := len(x.undo)
-	x.undo = append(x.undo, undoItem{show: &showItem{id: id, name: name, before: before, after: e}})
-	told, err := x.u.app.SetSavedShow(x.by, app.ShowChange{ID: id, Show: e.show, Original: e.orig, What: what, Text: text,
-		Guard: x.guard, Commit: x.register})
+	told, err := x.u.app.SetSavedShow(x.by, app.ShowChange{ID: id, Show: show, What: what, Text: text,
+		Guard: x.guard, Check: checked,
+		Commit: func(was, now app.SavedShowEntry) {
+			x.undo = append(x.undo, undoItem{show: &showItem{id: id, name: name, before: entryFrom(was), after: entryFrom(now)}})
+			x.register()
+		}})
 	if err != nil {
 		x.undo = x.undo[:n]
+		var r refusedAt
+		if errors.As(err, &r) {
+			return r.detail
+		}
 		return showRefusal(err)
 	}
 	if hook := x.u.hooks.afterShowWrite.Load(); hook != nil {
@@ -200,14 +201,11 @@ func showSave(x *run, a any) (CommandReply, *ErrorDetail) {
 		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "A new show needs a name to be kept."}
 	}
 	spec.ID = id
-	before := showEntryOf(cfg, id)
-	next := showEntry{show: &spec, orig: before.orig}
-	if orig, fromConfig := cfg.ConfigShow(id); fromConfig && before.show == nil {
-		next.orig = showHash(*orig) // "Changed here" from now on
-	}
 	kept := u.showKept(id)
 	text := fmt.Sprintf("%s saved %s", x.by.Name(), showName(spec))
-	if bad := x.setShow(id, showName(spec), before, next, journal.SaveShow, text); bad != nil {
+	// The original's hash, for a config show changed here for the first
+	// time, is worked out by the write, under its lock.
+	if bad := x.setShow(id, showName(spec), &spec, nil, journal.SaveShow, text); bad != nil {
 		return CommandReply{}, bad
 	}
 	// The draft is now that show's, as saved. Nothing after the write can
@@ -245,22 +243,45 @@ func (x *run) showLib(id string) (*config.Config, config.Show, *ErrorDetail) {
 	return cfg, s, nil
 }
 
+// showWords are show id's name and, for a config show, its original's,
+// as the library has them now: for the sentences only. Whether the
+// change may be made is judged by the write, under its lock.
+func (x *run) showWords(id string) (name, original string) {
+	cfg := x.u.app.Current().Config
+	name, original = names.Humanize(id), names.Humanize(id)
+	if s, ok := showsByID(cfg.ShowsInEffect())[id]; ok {
+		name = showName(s)
+	}
+	if o, ok := cfg.ConfigShow(id); ok {
+		original = showName(*o)
+	}
+	return name, original
+}
+
+// noShow refuses a change to a show the library doesn't have.
+func noShow(id string) *ErrorDetail {
+	return &ErrorDetail{Code: "not_found", Text: "There is no show " + id + " in the library."}
+}
+
 // showRestore is show.restore: a config show changed here gets its
 // original back. What is on keeps playing as it was given.
 func showRestore(x *run, a any) (CommandReply, *ErrorDetail) {
 	c := a.(*ShowID)
-	cfg, s, bad := x.showLib(c.Show)
-	if bad != nil {
-		return CommandReply{}, bad
-	}
-	orig, fromConfig := cfg.ConfigShow(c.Show)
-	before := showEntryOf(cfg, c.Show)
-	if !fromConfig || before.show == nil {
-		return CommandReply{}, &ErrorDetail{Code: "not_changed", Text: showName(s) + " hasn't been changed here, so there is no original to restore."}
+	name, original := x.showWords(c.Show)
+	check := func(cur *config.Config) *ErrorDetail {
+		if _, ok := showsByID(cur.ShowsInEffect())[c.Show]; !ok {
+			return noShow(c.Show)
+		}
+		_, fromConfig := cur.ConfigShow(c.Show)
+		_, changed := cur.SavedShow(c.Show)
+		if !fromConfig || !changed {
+			return &ErrorDetail{Code: "not_changed", Text: name + " hasn't been changed here, so there is no original to restore."}
+		}
+		return nil
 	}
 	kept := x.u.showKept(c.Show)
-	text := fmt.Sprintf("%s restored the original %s", x.by.Name(), showName(*orig))
-	if bad := x.setShow(c.Show, showName(s), before, showEntry{}, journal.SaveShow, text); bad != nil {
+	text := fmt.Sprintf("%s restored the original %s", x.by.Name(), original)
+	if bad := x.setShow(c.Show, name, nil, check, journal.SaveShow, text); bad != nil {
 		return CommandReply{}, bad
 	}
 	return CommandReply{IDs: []string{c.Show}, Look: c.Show, Kept: kept, Text: text + keptText(kept)}, nil
@@ -268,24 +289,27 @@ func showRestore(x *run, a any) (CommandReply, *ErrorDetail) {
 
 // showDelete is show.delete: a show made here leaves the library. One
 // from the config files can't be deleted here; one inside another show
-// can't be either. What is on keeps playing as it was given.
+// can't be either (the write refuses it). What is on keeps playing as it
+// was given.
 func showDelete(x *run, a any) (CommandReply, *ErrorDetail) {
 	c := a.(*ShowID)
-	cfg, s, bad := x.showLib(c.Show)
-	if bad != nil {
-		return CommandReply{}, bad
-	}
-	name := showName(s)
-	if _, fromConfig := cfg.ConfigShow(c.Show); fromConfig {
-		e := &ErrorDetail{Code: "config_show", Text: name + " comes from the config files, so it can't be deleted here."}
-		if showEntryOf(cfg, c.Show).show != nil {
-			e.Fix = "Restore the original to undo the changes made here."
+	name, _ := x.showWords(c.Show)
+	check := func(cur *config.Config) *ErrorDetail {
+		if _, ok := showsByID(cur.ShowsInEffect())[c.Show]; !ok {
+			return noShow(c.Show)
 		}
-		return CommandReply{}, e
+		if _, fromConfig := cur.ConfigShow(c.Show); fromConfig {
+			e := &ErrorDetail{Code: "config_show", Text: name + " comes from the config files, so it can't be deleted here."}
+			if _, changed := cur.SavedShow(c.Show); changed {
+				e.Fix = "Restore the original to undo the changes made here."
+			}
+			return e
+		}
+		return nil
 	}
 	kept := x.u.showKept(c.Show)
 	text := fmt.Sprintf("%s deleted %s", x.by.Name(), name)
-	if bad := x.setShow(c.Show, name, showEntryOf(cfg, c.Show), showEntry{}, journal.DeleteShow, text); bad != nil {
+	if bad := x.setShow(c.Show, name, nil, check, journal.DeleteShow, text); bad != nil {
 		return CommandReply{}, bad
 	}
 	return CommandReply{IDs: []string{c.Show}, Look: c.Show, Kept: kept, Text: text + keptText(kept)}, nil
@@ -343,7 +367,7 @@ func showUndoStep(x *run, step *undoStep, text string) (CommandReply, *ErrorDeta
 	// Its marks are judged inside the write, with the shows' locks held,
 	// where every change of the shows marks them (WP19 review 1, R3).
 	var ask *ErrorDetail
-	check := func() error {
+	check := func(*config.Config) error {
 		if by := setBy(step); len(by) > 0 && !x.confirm {
 			var said []string
 			for _, t := range by {
@@ -357,8 +381,11 @@ func showUndoStep(x *run, step *undoStep, text string) (CommandReply, *ErrorDeta
 		return nil
 	}
 	x.after = func(st []*undoStep) []*undoStep { return st[:len(st)-1] }
-	told, err := x.u.app.SetSavedShow(x.by, app.ShowChange{ID: it.id, Show: it.before.show, Original: it.before.orig,
-		What: journal.SaveShow, Text: undone, Guard: x.guard, Check: check, Commit: x.register})
+	// The entry exactly as it was before the step (Exact), and no new
+	// item: the step is consumed (x.after).
+	told, err := x.u.app.SetSavedShow(x.by, app.ShowChange{ID: it.id, Show: it.before.show, Exact: true, Original: it.before.orig,
+		What: journal.SaveShow, Text: undone, Guard: x.guard, Check: check,
+		Commit: func(app.SavedShowEntry, app.SavedShowEntry) { x.register() }})
 	switch {
 	case ask != nil:
 		x.after = nil
