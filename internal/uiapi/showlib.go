@@ -79,9 +79,6 @@ func showName(s config.Show) string { return cmpOr(s.Name, names.Humanize(s.ID))
 // whether the change may be made, judged on the config as the write
 // finds it.
 func (x *run) setShow(id, name string, create bool, show *config.Show, check func(*config.Config) *ErrorDetail, what journal.What, text string) (string, *ErrorDetail) {
-	if hook := x.u.hooks.beforeShowWrite.Load(); hook != nil {
-		(*hook)()
-	}
 	var checked func(*config.Config) error
 	if check != nil {
 		checked = func(cur *config.Config) error {
@@ -93,7 +90,7 @@ func (x *run) setShow(id, name string, create bool, show *config.Show, check fun
 	}
 	n := len(x.undo)
 	written := id
-	told, err := x.u.app.SetSavedShow(x.by, app.ShowChange{ID: id, Create: create, Show: show, What: what, Text: text,
+	told, err := x.held.SetSavedShow(x.by, app.ShowChange{ID: id, Create: create, Show: show, What: what, Text: text,
 		Guard: x.guard, Check: checked,
 		Commit: func(was, now app.SavedShowEntry) {
 			written = now.ID // a new show's id, as the write chose it
@@ -378,7 +375,7 @@ func showUndoStep(x *run, step *undoStep, text string) (CommandReply, *ErrorDeta
 	x.after = func(st []*undoStep) []*undoStep { return st[:len(st)-1] }
 	// The entry exactly as it was before the step (Exact), and no new
 	// item: the step is consumed (x.after).
-	told, err := x.u.app.SetSavedShow(x.by, app.ShowChange{ID: it.id, Show: it.before.show, Exact: true, Original: it.before.orig,
+	told, err := x.held.SetSavedShow(x.by, app.ShowChange{ID: it.id, Show: it.before.show, Exact: true, Original: it.before.orig,
 		What: journal.SaveShow, Text: undone, Guard: x.guard, Check: check,
 		Commit: func(app.SavedShowEntry, app.SavedShowEntry) { x.register() }})
 	switch {
@@ -418,7 +415,7 @@ func (u *ui) watchShows(c app.ShowsChange) {
 	if c.Reload {
 		// A reload is a source: every item on a show is marked, whatever
 		// it changed, compared with nothing (WP19 review 1, R2).
-		u.marks.reloadedShows(touch{by: c.By, what: "reloaded"})
+		u.marks.reloadedThings(touch{by: c.By, what: "reloaded"}, "show:")
 		return
 	}
 	things := make([]string, 0, len(c.IDs))

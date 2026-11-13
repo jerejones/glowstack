@@ -19,6 +19,7 @@
 import { availableParallelism } from 'node:os';
 import { launch } from '../launch.mjs';
 import { atRest, checkBehind, focusState, hideTexts, inspect, markTexts, ready, showTexts, THRESHOLDS as T } from './inspect.mjs';
+import { goto } from '../navigate.mjs';
 
 /**
  * The widths, as plan 3.5 names them, each a fresh load. The phone widths
@@ -353,7 +354,7 @@ export async function measureLoad(browser, base, route, w, { settings = SETTINGS
     return stops;
   };
   try {
-    await page.goto(base + route, { waitUntil: 'load', timeout: 20_000 });
+    await goto(page, base + route, { waitUntil: 'load', timeout: 20_000 });
     // Until the page says it is ready (atRest: its fonts, its first state and
     // a ping answered, its house drawn, no animation under way), then until
     // its structure holds still, within a bound: a screen measured before it

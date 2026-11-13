@@ -37,9 +37,19 @@ type View struct {
 // engine. It's safe to call from any goroutine, but not from an OnFrame
 // observer (which already runs inside a frame).
 func (a *App) Current() View {
-	a.mu.RLock()
+	a.rlockConfig()
 	defer a.mu.RUnlock()
 	return View{Config: a.Config, Layout: a.Layout, Mappings: a.Mappings, Palettes: a.Palettes, Engine: a.Engine, Gen: a.gen}
+}
+
+// OnReloadHeld registers fn to run after each successful reload, with the
+// data gate still held (h), before the OnReload listeners: a kept file of
+// another package is read there, where every read of one is made. fn must
+// not take the gate again.
+func (a *App) OnReloadHeld(fn func(h Held)) {
+	a.obsMu.Lock()
+	a.onReloadHeld = append(a.onReloadHeld, fn)
+	a.obsMu.Unlock()
 }
 
 // OnReload registers fn to run after each successful Reload, on the
@@ -83,26 +93,24 @@ type ReloadResult struct {
 // sink are told through Rebuilder (the default output.Pipeline implements
 // it), on the frame loop before the next frame is processed.
 func (a *App) Reload() (*ReloadResult, error) {
-	// Data config writes include their reload and any rollback. A competing
-	// reload must never publish a file that has not committed yet.
-	a.lockPresets()
-	defer a.presetMu.Unlock()
-	return a.reload()
+	// Under the data gate (kept.go): data config writes include their
+	// reload and any rollback, and a competing reload must never publish a
+	// file that has not committed yet.
+	h, unlock := a.LockData()
+	defer unlock()
+	return h.reload(journal.Reload, nil)
 }
 
-// reload is called with presetMu held, including by writeConfig.
-func (a *App) reload() (*ReloadResult, error) { return a.reloadPreserving(journal.Reload, nil) }
-
-// reloadPreserving reloads; by is who its changes to the stacks are
-// recorded as: the reload's own, or whoever saved or deleted a preset.
-func (a *App) reloadPreserving(by journal.By, preserve []string) (*ReloadResult, error) {
-	a.reloadMu.Lock()
-	defer a.reloadMu.Unlock()
+// reload reloads, with the data gate held; by is who its changes to the
+// stacks are recorded as: the reload's own, or whoever saved or deleted a
+// preset.
+func (h Held) reload(by journal.By, preserve []string) (*ReloadResult, error) {
+	a := h.a
 	p, err := a.prepareReload(nil)
 	if err != nil {
 		return nil, err
 	}
-	return p.publish(by, preserve), nil
+	return p.publish(h, by, preserve), nil
 }
 
 // preparedReload is a reload whose new config, layout, mappings and
@@ -118,8 +126,8 @@ type preparedReload struct {
 }
 
 // prepareReload does everything of a reload that reads files or can fail,
-// with the data folder's files in over read from there instead. reloadMu
-// is held, until publish.
+// with the data folder's files in over read from there instead. The data
+// gate is held, until publish; no house lock is.
 func (a *App) prepareReload(over map[string][]byte) (*preparedReload, error) {
 	cfg, err := config.LoadOver(a.opts.ConfigDir, a.opts.DataDir, over)
 	if err != nil {
@@ -143,7 +151,7 @@ func (a *App) prepareReload(over map[string][]byte) (*preparedReload, error) {
 }
 
 // publish puts a prepared reload in use. It reads no file and cannot fail.
-func (p *preparedReload) publish(by journal.By, preserve []string) *ReloadResult {
+func (p *preparedReload) publish(h Held, by journal.By, preserve []string) *ReloadResult {
 	a := p.a
 	// Freeze only looks affected by a library edit, using the old engine.
 	// All config validation above has succeeded; a failed reload leaves stacks alone.
@@ -160,7 +168,7 @@ func (p *preparedReload) publish(by journal.By, preserve []string) *ReloadResult
 	// plays its own copy, so this changes nothing that is on.
 	a.syncShows(by, p.cfg)
 	res := p.swap(by)
-	p.settle(by, old, res, p.follow(old.Config))
+	p.settle(h, by, old, res, p.follow(old.Config))
 	return res
 }
 
@@ -256,13 +264,14 @@ func (p *preparedReload) swap(by journal.By) *ReloadResult {
 	// compares (decision 18; WP12 review 8). The watch takes only the
 	// marks' lock.
 	a.placesChanged(PlacesChange{By: by, Reload: true})
+	a.libraryChanged(SavedLooksChange{By: by, Reload: true})
 	return res
 }
 
 // settle does what follows a swap from old: the looks' anchors, the
 // looks the new config can't show, fades, the frame rate, and the
 // listeners.
-func (p *preparedReload) settle(by journal.By, old View, res *ReloadResult, f followed) {
+func (p *preparedReload) settle(h Held, by journal.By, old View, res *ReloadResult, f followed) {
 	a := p.a
 	cfg, lay, ms, eng, pw := p.cfg, p.lay, p.ms, p.eng, p.pw
 	// A look that shows a saved look this reload changed takes the new
@@ -306,17 +315,24 @@ func (p *preparedReload) settle(by journal.By, old View, res *ReloadResult, f fo
 		res.Warnings = append(res.Warnings, e.Error())
 	}
 	res.Warnings = append(res.Warnings, pw...)
-	for _, d := range res.Dropped {
-		a.Log.Warn("reload dropped a layer", "detail", d)
-	}
-	a.Log.Info("config reloaded", "pixels", len(lay.Pixels), "dropped", len(res.Dropped), "warnings", len(res.Warnings))
-
 	a.obsMu.RLock()
+	held := append([]func(Held){}, a.onReloadHeld...)
 	fns := append([]func(){}, a.onReload...)
 	a.obsMu.RUnlock()
-	for _, fn := range fns {
-		fn()
+	for _, fn := range held {
+		fn(h)
 	}
+	// Told once the gate is let go: the log and the listeners.
+	dropped, pixels, warnings := slices.Clone(res.Dropped), len(lay.Pixels), len(res.Warnings)
+	h.Later(func() {
+		for _, d := range dropped {
+			a.Log.Warn("reload dropped a layer", "detail", d)
+		}
+		a.Log.Info("config reloaded", "pixels", pixels, "dropped", len(dropped), "warnings", warnings)
+		for _, fn := range fns {
+			fn()
+		}
+	})
 }
 
 // rebuildOutputs tells a custom stage and the sink about a new layout. It

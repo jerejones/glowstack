@@ -166,7 +166,7 @@ func before(list []string, a, b string) bool {
 // list and the columns, and after a restart.
 func TestOrderInOneZoneKeepsAnother(t *testing.T) {
 	t.Parallel()
-	r := newRig(t, rigOptions{site: "fictional-large"})
+	r := newRig(t, rigOptions{manual: true, site: "fictional-large"})
 	sc := r.screen("Hall phone")
 	sc.do("place.move", "m1", map[string]any{"place": "porch-steps", "before": "porch-rail"}).must(t)
 	sc.do("place.move", "m2", map[string]any{"place": "awning-east", "before": "awning-west"}).must(t)
@@ -184,7 +184,7 @@ func TestOrderInOneZoneKeepsAnother(t *testing.T) {
 	}
 	check(r, "after both moves")
 	r.stop()
-	check(newRig(t, rigOptions{site: "fictional-large", data: r.data}), "after a restart")
+	check(newRig(t, rigOptions{manual: true, site: "fictional-large", data: r.data}), "after a restart")
 }
 
 // M4: undo takes back only its own order. A moves the zones, B a zone's
@@ -192,7 +192,7 @@ func TestOrderInOneZoneKeepsAnother(t *testing.T) {
 // zones' places.
 func TestUndoTakesBackOnlyItsOwnOrder(t *testing.T) {
 	t.Parallel()
-	r := newRig(t, rigOptions{site: "fictional-large"})
+	r := newRig(t, rigOptions{manual: true, site: "fictional-large"})
 	a, b := r.screen("A"), r.screen("B")
 	a.do("place.move", "a1", map[string]any{"place": "awning", "before": "shed"}).must(t)
 	b.do("place.move", "b1", map[string]any{"place": "porch-steps", "before": "porch-rail"}).must(t)
@@ -226,12 +226,16 @@ func TestUndoTakesBackOnlyItsOwnOrder(t *testing.T) {
 
 // M5: an undo whose places can't be saved changes nothing: not the house,
 // not the history, not the undo step. With the file put back, it works.
+// A step is places only (K1): a change to the lights can't join a places
+// step through its group, and is refused saying so, so a places undo
+// never touches the house.
 func TestAFailedUndoChangesNothing(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("Hall phone")
+	on := sc.do("quick_light", "q0", map[string]any{"place": "shed", "color": "white"}).must(t)
 	sc.r.send("place.rename", sc.reqGroup("r1", "mixed"), map[string]any{"place": "shed", "name": "Barn"}).must(t)
-	on := sc.r.send("quick_light", sc.reqGroup("q1", "mixed"), map[string]any{"place": "shed", "color": "white"}).must(t)
+	sc.r.send("quick_light", sc.reqGroup("q1", "mixed"), map[string]any{"place": "shed", "color": "white"}).refused(t, "bad_request")
 	stack, history := r.a.Stack.List(), len(r.history())
 	saved := readFile(t, r.placesFile())
 	if err := os.Remove(r.placesFile()); err != nil {
@@ -256,8 +260,8 @@ func TestAFailedUndoChangesNothing(t *testing.T) {
 	os.Remove(r.placesFile())
 	os.WriteFile(r.placesFile(), []byte(saved), 0o644)
 	sc.do("undo", "u2", nil).must(t)
-	if _, still := r.a.Stack.Get(on.IDs[0]); still || r.site().place(t, "shed").Name == "Barn" {
-		t.Errorf("the undo did not take both back")
+	if _, still := r.a.Stack.Get(on.IDs[0]); !still || r.site().place(t, "shed").Name == "Barn" {
+		t.Errorf("the undo did not take back the rename, and only it")
 	}
 }
 

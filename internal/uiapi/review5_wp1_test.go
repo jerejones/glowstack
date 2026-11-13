@@ -177,7 +177,10 @@ func TestAnUnreadableStateBlocksTheLibrary(t *testing.T) {
 				t.Fatal("the library's commands are allowed over a state file nobody could read")
 			}
 			red := config.Preset{Effect: "solid", Params: map[string]any{"color": "#ff0000"}}
-			if _, err := a.SetSavedLook(journal.API, app.LibraryChange{ID: "warm-white", Look: app.SavedLook{Preset: &red}}); err == nil {
+			h, unlock := a.LockData()
+			_, _, err = h.SetSavedLook(journal.API, app.LibraryChange{ID: "warm-white", Look: app.SavedLook{Preset: &red}})
+			unlock()
+			if err == nil {
 				t.Fatal("a save was accepted")
 			}
 			_ = os.Chmod(state, 0o644)

@@ -25,8 +25,9 @@ import (
 // The commands travel.save, .rename, .delete, .restore, .duplicate and
 // .move change the data folder's mappings.saved.yaml, staged as values
 // (values.go: travel/<id>, tname/<id>, order/travel), each an undo item
-// with its footprint, and written at the house transaction's commit as
-// one replace (app.House.SetTravels). Saving, restoring or deleting a
+// with its footprint, and written as one replace under the data gate,
+// outside the house transaction (app.Held.SetTravels; the build's
+// decision 25). Saving, restoring or deleting a
 // travel changes every look that moves along it at once, a look on the
 // house and a look inside a show included: the engine is given the new
 // solve in place of the old. So a command that would change a look that
@@ -396,6 +397,9 @@ type travelUse struct {
 func (u *ui) travelUses(id string, layers []stack.Layer) []travelUse {
 	v := u.app.Current()
 	cfg := v.Config
+	// Every show in effect: the config's, each in the app's version where
+	// it was changed here, and those made here (shows.saved.yaml).
+	shows := cfg.ShowsInEffect()
 	var out []travelUse
 	livePreset, liveShow := map[string]bool{}, map[string]bool{}
 	for _, l := range layers {
@@ -407,7 +411,7 @@ func (u *ui) travelUses(id string, layers []stack.Layer) []travelUse {
 		switch {
 		case shown.Preset != "":
 			livePreset[shown.Preset] = true
-		case l.Preset == "" && slices.ContainsFunc(cfg.Shows, func(s config.Show) bool { return s.ID == effect }):
+		case l.Preset == "" && slices.ContainsFunc(shows, func(s config.Show) bool { return s.ID == effect }):
 			liveShow[effect] = true
 		default:
 			out = append(out, travelUse{name: u.app.LookName(shown), show: u.isShow(effect), on: true})
@@ -420,7 +424,7 @@ func (u *ui) travelUses(id string, layers []stack.Layer) []travelUse {
 			lib = append(lib, travelUse{name: cmpOr(p.Name, names.Humanize(p.ID)), show: u.isShow(p.Effect), on: livePreset[p.ID]})
 		}
 	}
-	for _, s := range cfg.Shows {
+	for _, s := range shows {
 		if liveShow[s.ID] || slices.Contains(u.libraryTravels(v, "", s.ID), id) {
 			lib = append(lib, travelUse{name: cmpOr(s.Name, names.Humanize(s.ID)), show: true, on: liveShow[s.ID]})
 		}
@@ -433,7 +437,7 @@ func (u *ui) travelUses(id string, layers []stack.Layer) []travelUse {
 // now and will change at once; nil when no look uses it or the person
 // already said yes. after says what happens to them.
 func (x *run) askFirst(id, verb, after string) *ErrorDetail {
-	uses := x.u.travelUses(id, x.h.Stack.List())
+	uses := x.u.travelUses(id, x.house())
 	if len(uses) == 0 || x.confirm {
 		return nil
 	}
@@ -656,7 +660,7 @@ func (x *run) tryOnTravel(item, id string, st config.SavedTravel) *ErrorDetail {
 	if !t.has() {
 		return &errNoTryOn
 	}
-	cur := x.u.synced(t, t.load(), x.h.Stack.List())
+	cur := x.u.synced(t, t.load(), x.house())
 	i := cur.find(item)
 	if i < 0 {
 		return &errNoItem

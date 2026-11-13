@@ -191,6 +191,15 @@ func TestR1ADraftsVersionsAndKeysAreNeverReused(t *testing.T) {
 // handEditShows changes shows.saved.yaml on disk with fn and reloads.
 func handEditShows(t *testing.T, r *rig, fn func(*config.ShowsFile)) {
 	t.Helper()
+	editShows(t, r, fn)
+	if _, err := r.a.Reload(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// editShows changes shows.saved.yaml by hand, without a reload.
+func editShows(t *testing.T, r *rig, fn func(*config.ShowsFile)) {
+	t.Helper()
 	path := r.dataFile(config.SavedShowsFileName)
 	f, err := config.DecodeShowsFile(readOr(path))
 	if err != nil {
@@ -202,9 +211,6 @@ func handEditShows(t *testing.T, r *rig, fn func(*config.ShowsFile)) {
 		t.Fatal(err)
 	}
 	writeFile(t, path, string(b))
-	if _, err := r.a.Reload(); err != nil {
-		t.Fatal(err)
-	}
 }
 
 // R2: a reload is a source. It marks every retained undo item on a show,
@@ -244,13 +250,18 @@ func TestR3TheWriteAndItsMarksAreOne(t *testing.T) {
 			sc.do("show.set", "", sc.on(map[string]any{"speed": 2.0})).must(t)
 		}, func(sc *screen) map[string]any { return map[string]any{"expect": sc.expect()} }},
 	}
+	// A hand edit, and a reload of it, at the moment the command is
+	// inside its data gate: the reload can only wait for the gate, and
+	// comes wholly after the command (the build's decision 25).
+	var wait func()
 	touch := func(r *rig) func() {
 		return func() {
-			handEditShows(t, r, func(f *config.ShowsFile) {
+			editShows(t, r, func(f *config.ShowsFile) {
 				if len(f.Shows) > 0 {
 					f.Shows[len(f.Shows)-1].Name = "Changed by hand"
 				}
 			})
+			wait = reloadWaiting(t, r)
 		}
 	}
 	for _, s := range steps {
@@ -262,6 +273,7 @@ func TestR3TheWriteAndItsMarksAreOne(t *testing.T) {
 			r.uiOf().hooks.afterShowWrite.Store(&hook)
 			sc.do(s.name, "", s.fields(sc)).must(t)
 			r.uiOf().hooks.afterShowWrite.Store(nil)
+			wait()
 			sc.do("undo", "", nil).refused(t, "needs_confirm")
 		})
 		t.Run(s.name+", undone, a reload just before the undo's write", func(t *testing.T) {
@@ -271,7 +283,12 @@ func TestR3TheWriteAndItsMarksAreOne(t *testing.T) {
 			sc.do(s.name, "", s.fields(sc)).must(t)
 			hook := touch(r)
 			r.uiOf().hooks.beforeShowUndoWrite.Store(&hook)
-			defer r.uiOf().hooks.beforeShowUndoWrite.Store(nil)
+			// The hand edit is on disk at the undo's final comparison:
+			// refused, the file left alone (decision 16).
+			sc.do("undo", "", nil).refused(t, "cannot_undo")
+			r.uiOf().hooks.beforeShowUndoWrite.Store(nil)
+			wait()
+			// The reload came after it, and marked the step.
 			sc.do("undo", "", nil).refused(t, "needs_confirm")
 		})
 	}

@@ -11,7 +11,6 @@ import (
 	"io"
 	"io/fs"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -164,7 +163,7 @@ func (c *Config) loadPlaces() {
 	if c.DataDir == "" {
 		return
 	}
-	data, err := os.ReadFile(filepath.Join(c.DataDir, PlacesFileName))
+	data, err := readFile(filepath.Join(c.DataDir, PlacesFileName))
 	if errors.Is(err, fs.ErrNotExist) {
 		return
 	}

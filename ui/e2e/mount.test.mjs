@@ -9,7 +9,7 @@
 // starts nothing and is skipped.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { VIEWPORTS, playwright, proxy, startGlowstack, watch, webkit } from './harness.mjs';
+import { VIEWPORTS, playwright, proxy, startGlowstack, watch, webkit, goto } from './harness.mjs';
 
 const pw = playwright();
 const skip = pw ? false : 'PLAYWRIGHT is not set';
@@ -41,7 +41,7 @@ async function check(browser, ctxOptions, c) {
   try {
     const page = await ctx.newPage();
     const seen = watch(page);
-    await page.goto(c.page, { waitUntil: 'load' });
+    await goto(page, c.page, { waitUntil: 'load' });
     // A screen's heading is drawn, and the app is connected: its session
     // and socket are up, so the gate is live (api/socket.ts).
     await page.locator('main h1').first().waitFor({ timeout: 10_000 });

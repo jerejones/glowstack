@@ -56,7 +56,7 @@ func TestASavedShowIsOnAtOnceAndWhatIsOnKeepsIt(t *testing.T) {
 	a, sink := start()
 	save := func(a *App, s *config.Show) {
 		t.Helper()
-		told, err := a.SetSavedShow(journal.API, ShowChange{ID: "porch-glow", Show: s, What: journal.SaveShow, Text: "saved"})
+		told, err := setSavedShow(a, journal.API, ShowChange{ID: "porch-glow", Show: s, What: journal.SaveShow, Text: "saved"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -108,7 +108,7 @@ func TestASavedShowIsOnAtOnceAndWhatIsOnKeepsIt(t *testing.T) {
 		t.Fatalf("after a restart: %v, want what was on (red)", got)
 	}
 	// Taken out of the library, it still plays as it was.
-	told, err := a.SetSavedShow(journal.API, ShowChange{ID: "porch-glow", What: journal.DeleteShow, Text: "deleted"})
+	told, err := setSavedShow(a, journal.API, ShowChange{ID: "porch-glow", What: journal.DeleteShow, Text: "deleted"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +157,7 @@ func TestTheSavedShowsFile(t *testing.T) {
 	defer a.Close()
 	path := filepath.Join(data, config.SavedShowsFileName)
 	put := func(s *config.Show) error {
-		_, err := a.SetSavedShow(journal.API, ShowChange{ID: "porch-glow", Show: s, What: journal.SaveShow})
+		_, err := setSavedShow(a, journal.API, ShowChange{ID: "porch-glow", Show: s, What: journal.SaveShow})
 		return err
 	}
 	if err := put(porchShow("#ff0000")); err != nil {
@@ -253,4 +253,12 @@ func TestAConfigWithTwentyShowsLoads(t *testing.T) {
 	if first.WLED == nil || last.WLED != nil {
 		t.Errorf("the first new show is bound to %+v and the last to %+v; want the first bound, the last not", first.WLED, last.WLED)
 	}
+}
+
+// setSavedShow is SetSavedShow with the data gate taken for it, as a
+// command takes it.
+func setSavedShow(a *App, by journal.By, c ShowChange) (func(), error) {
+	h, unlock := a.LockData()
+	defer unlock()
+	return h.SetSavedShow(by, c)
 }

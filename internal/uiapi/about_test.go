@@ -188,7 +188,10 @@ func TestLooksDescribe(t *testing.T) {
 		t.Errorf("%s: %q, %v", descriptionsFile, b, err)
 	}
 	var fresh descriptions
-	if d := fresh.all(r.a.Store)["warm-white"]; d.Line != line {
+	h, unlock := r.a.LockData()
+	fresh.load(h)
+	unlock()
+	if d := fresh.all()["warm-white"]; d.Line != line {
 		t.Errorf("read again: %+v", d)
 	}
 	// Refusals.

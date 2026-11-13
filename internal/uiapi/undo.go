@@ -40,11 +40,36 @@ type undoStep struct {
 	id    string // stable while the step lives, never reused within a boot (decision 19)
 	group string
 	items []undoItem
-	// library is set on a step of library changes (lib or show items
-	// only).
-	library bool
-	// schedule is set on a step of schedule changes (timed items only).
-	schedule bool
+	// kind is what the step changed, and so how it is undone.
+	kind stepKind
+}
+
+// stepKind is what a step changed: the house (looks and dimmers), the
+// library (lib or show items), the places overlay and the travels (value
+// items), or the schedule (timed items). A
+// step holds one kind only (groupClash): each is undone by its own path,
+// and only the house's runs inside the house transaction, so no undo
+// writes a file with the house's locks held (the build's decision 25).
+type stepKind int
+
+const (
+	stepOfHouse stepKind = iota
+	stepOfLibrary
+	stepOfPlaces
+	stepOfSchedule
+)
+
+// kindOf is the kind of step an item makes.
+func kindOf(it undoItem) stepKind {
+	switch {
+	case it.value != nil:
+		return stepOfPlaces
+	case it.lib != nil || it.show != nil:
+		return stepOfLibrary
+	case it.timed != nil:
+		return stepOfSchedule
+	}
+	return stepOfHouse
 }
 
 // undoItem is one thing a step changed: a look, or a dimmer (dimmer set).
@@ -336,8 +361,7 @@ func (u *ui) addStep(owner journal.By, s *session, steps []*undoStep, group stri
 			return steps
 		}
 	}
-	step := &undoStep{id: strconv.FormatUint(u.stepIDs.Add(1), 10), group: group, items: items, library: items[0].lib != nil || items[0].show != nil,
-		schedule: items[0].timed != nil}
+	step := &undoStep{id: strconv.FormatUint(u.stepIDs.Add(1), 10), group: group, items: items, kind: kindOf(items[0])}
 	for n := range items {
 		m.mark(owner, s, &items[n])
 	}
@@ -354,7 +378,7 @@ func (u *ui) addStep(owner journal.By, s *session, steps []*undoStep, group stri
 func cloneSteps(steps []*undoStep) []*undoStep {
 	out := make([]*undoStep, len(steps))
 	for i, st := range steps {
-		c := &undoStep{id: st.id, group: st.group, items: slices.Clone(st.items), library: st.library, schedule: st.schedule}
+		c := &undoStep{id: st.id, group: st.group, items: slices.Clone(st.items), kind: st.kind}
 		for j := range c.items {
 			it := &c.items[j]
 			it.fields = maps.Clone(it.fields)
@@ -493,29 +517,8 @@ func undoRun(x *run, a any) (CommandReply, *ErrorDetail) {
 		ids = append(ids, id)
 		return nil
 	}
-	// A places value can't be put back while places.yaml doesn't load
-	// (the app runs without it): the whole undo is refused, lights
-	// included, until the owner fixes the file.
-	if err := x.u.app.Current().Config.PlacesErr; err != nil && slices.ContainsFunc(step.items, func(it undoItem) bool { return it.value != nil && !isTravelKey(it.value.key) }) {
-		return CommandReply{}, notSaved(fmt.Errorf("%w (%v), so nothing was taken back", app.ErrPlacesUnreadable, err))
-	}
-	// So with a travel and mappings.saved.yaml.
-	if err := x.u.app.Current().Config.TravelsErr; err != nil && slices.ContainsFunc(step.items, func(it undoItem) bool { return it.value != nil && isTravelKey(it.value.key) }) {
-		return CommandReply{}, notSaved(fmt.Errorf("%w (%v), so nothing was taken back", app.ErrTravelsUnreadable, err))
-	}
-	// Orders go back last, once the groups and names are.
-	var positions []*valueItem
 	for _, it := range step.items {
 		var err error
-		if v := it.value; v != nil {
-			if strings.HasPrefix(v.key, "order/") {
-				positions = append(positions, v)
-			} else if !sameValue(x.valueOf(v.key), v.before) {
-				x.setValueOf(v.key, v.before)
-				ids = append(ids, valueID(v))
-			}
-			continue
-		}
 		if d := it.dimmer; d != nil {
 			if h.Level(d.zone) != d.before {
 				err = apply(d.zone, "", func() error { _, err := h.SetDimmer(x.by, d.zone, d.before); return err })
@@ -527,14 +530,6 @@ func undoRun(x *run, a any) (CommandReply, *ErrorDetail) {
 			return CommandReply{}, &errLateAtChange
 		}
 	}
-	for _, v := range positions {
-		if !sameValue(x.valueOf(v.key), v.before) {
-			x.setValueOf(v.key, v.before)
-			ids = append(ids, valueID(v))
-		}
-	}
-	x.placesText = x.by.Name() + " undid: " + lowerFirst(text)
-	x.travelsText = x.placesText
 	if len(ids) == 0 && len(couldNot) > 0 {
 		return CommandReply{}, &ErrorDetail{Code: "cannot_undo", Text: "None of that could be taken back, so nothing changed: " + joinAnd(couldNot) + "."}
 	}
@@ -550,6 +545,70 @@ func undoRun(x *run, a any) (CommandReply, *ErrorDetail) {
 		out.Text += ". Some of it could not be taken back: " + joinAnd(rest)
 	}
 	return out, nil
+}
+
+// placesUndo takes back a step of places values (values.go), outside the
+// house transaction, with the data gate held from the judgment to the
+// marks (the build's decision 25): it asks first if any item of the step
+// is marked (every change of the places, a reload included, marks under
+// the same gate, so the answer cannot go stale before the write);
+// confirmed, or not asked, it puts back each value not already as it was,
+// orders last, and the command writes places.yaml once (keepPlaces). The
+// step is consumed either way.
+func placesUndo(x *run, a any) (CommandReply, *ErrorDetail) {
+	x.noUndo = true
+	step := x.s.lastStep()
+	switch want := a.(*Undo).Step; {
+	case want == "":
+		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "Undo must say which step it means (step: the undo_step this screen was showing)."}
+	case step.id != want:
+		return CommandReply{}, &ErrorDetail{Code: "changed", Text: "What Undo would take back changed before your press arrived, so nothing was undone.",
+			Fix: "Check what Undo says now."}
+	}
+	text := x.u.stepText(step)
+	if by := setBy(step); len(by) > 0 && !x.confirm {
+		var said []string
+		for _, t := range by {
+			said = append(said, x.u.sayTouch(t))
+		}
+		return CommandReply{}, &ErrorDetail{Code: "needs_confirm",
+			Text: "Since your change, " + joinAnd(uniq(said)) + ". Undo puts back what you changed as it was before.",
+			Fix:  text + " anyway?"}
+	}
+	// A places value can't be put back while places.yaml doesn't load
+	// (the app runs without it): the undo is refused until the owner
+	// fixes the file. So with a travel and mappings.saved.yaml.
+	if err := x.u.app.Current().Config.PlacesErr; err != nil && slices.ContainsFunc(step.items, func(it undoItem) bool { return !isTravelKey(it.value.key) }) {
+		return CommandReply{}, notSaved(fmt.Errorf("%w (%v), so nothing was taken back", app.ErrPlacesUnreadable, err))
+	}
+	if err := x.u.app.Current().Config.TravelsErr; err != nil && slices.ContainsFunc(step.items, func(it undoItem) bool { return isTravelKey(it.value.key) }) {
+		return CommandReply{}, notSaved(fmt.Errorf("%w (%v), so nothing was taken back", app.ErrTravelsUnreadable, err))
+	}
+	var ids []string
+	// Orders go back last, once the groups and names are.
+	var positions []*valueItem
+	for _, it := range step.items {
+		v := it.value
+		if strings.HasPrefix(v.key, "order/") {
+			positions = append(positions, v)
+		} else if !sameValue(x.valueOf(v.key), v.before) {
+			x.setValueOf(v.key, v.before)
+			ids = append(ids, valueID(v))
+		}
+	}
+	for _, v := range positions {
+		if !sameValue(x.valueOf(v.key), v.before) {
+			x.setValueOf(v.key, v.before)
+			ids = append(ids, valueID(v))
+		}
+	}
+	x.after = func(st []*undoStep) []*undoStep { return st[:len(st)-1] }
+	x.placesText = x.by.Name() + " undid: " + lowerFirst(text)
+	x.travelsText = x.placesText
+	if len(ids) == 0 {
+		return CommandReply{IDs: ids, Text: "That was already as it was before, so there was nothing to take back"}, nil
+	}
+	return CommandReply{IDs: ids, Text: x.placesText}, nil
 }
 
 // undoLook applies one look's inverses to the look as it is: a put-on

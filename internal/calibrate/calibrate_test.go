@@ -696,7 +696,9 @@ func TestConfirmRollsBackIfReloadFailsAfterValidation(t *testing.T) {
 	f.ok(f.m.Nudge(-1, 1))
 	entered, resume := make(chan struct{}), make(chan struct{})
 	var once sync.Once
-	f.app.OnReload(func() { once.Do(func() { close(entered); <-resume }) })
+	// Held inside the reload, with the data gate held (a reload's
+	// listeners run once it is let go; OnReloadHeld runs before).
+	f.app.OnReloadHeld(func(app.Held) { once.Do(func() { close(entered); <-resume }) })
 	reloaded := make(chan error, 1)
 	go func() { _, err := f.app.Reload(); reloaded <- err }()
 	<-entered
