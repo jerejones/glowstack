@@ -162,6 +162,10 @@ type run struct {
 	// calChanged is a calibration command's own report that it changed
 	// the session (calibrate.State.Changed).
 	calChanged bool
+	// check, if set, is checked at the commit with the deadline, the
+	// house's locks held: a run of a timed look refuses there if the
+	// schedule changed under it (schedule.go).
+	check func() error
 }
 
 // errTooLate is a guard's refusal: the deadline passed before the change.
@@ -444,6 +448,11 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 			if err := x.guard(); err != nil {
 				return err
 			}
+			if x.check != nil {
+				if err := x.check(); err != nil {
+					return err
+				}
+			}
 			if err := u.marks.commit(x.s, life, marksOff, marksOn); err != nil {
 				return err
 			}
@@ -498,6 +507,8 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		return nil, said
 	case errors.Is(err, errTooLate):
 		return nil, &errLateAtChange
+	case errors.Is(err, errScheduleMoved):
+		return nil, &ErrorDetail{Code: "moved", Text: "The schedule changed while that went on, so it wasn't done."}
 	case isPlacesErr(err):
 		return nil, notSaved(err)
 	case errors.Is(err, errSessionEnded):
@@ -651,6 +662,10 @@ type hooks struct {
 	// let it through, and inside its transaction just before the commit:
 	// a test holds a command there, as a slow server would.
 	admitted, committing atomic.Pointer[func(command string)]
+	// schedWriting is told when a schedule command is about to write,
+	// before it reads what it compares the file with: a test lands a
+	// reload there.
+	schedWriting atomic.Pointer[func()]
 	// detached is told of each session whose socket has ended, once the
 	// session is let go of it.
 	detached atomic.Pointer[func(session string)]

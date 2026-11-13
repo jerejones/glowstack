@@ -4097,17 +4097,23 @@ first. With neither, a sunset start waits and says why.
   in one tick go on in order of start, then of the schedule's order, each
   its own command. A command from elsewhere in the same second is applied
   in the order it arrives; nothing waits for the schedule, and a WLED
-  device editing a look it has does not move it.
-- **E8.7. Statuses come from the history.** A run's status in the topic
-  (upcoming, on, off, missed, does_not_run, waiting, switched_off,
-  unknown) is read from the history: the schedule's put-on for that timed
-  look within the run's minute, then whether that look is on (the `house`
-  topic says whether it shows; no second coverage calculation) or the
-  change that took it off, by whom and when. Why a start was missed is
-  kept for the run of Glowstack it happened in; a start before this run
-  began reads "Glowstack was not running at …". The history keeps a week
-  (at most 5,000 changes), which is how far back a past night can be
-  shown; beyond it a run reads `unknown`.
+  device editing a look it has does not move it. The runner sleeps on
+  the app clock's timers, so a test's manual clock drives it; one tick at
+  a time.
+- **E8.7. What ran is read from the record; what is to come is worked
+  out.** A run's put-on in the history carries the run's own start and
+  end (`journal.Entry.Run`, from `stack.Timed`), so a night lists each run
+  that went on as it went on, whatever has happened to its timed look
+  since (changed, removed, a restart), with whether the look it put on is
+  on (the `house` topic says whether it shows; no second coverage
+  calculation) or the change that took it off, by whom and when. Runs
+  that did not go on, and those to come, are worked out from the timed
+  looks as they are now: upcoming, missed, does_not_run, waiting,
+  switched_off, unknown. Why a start was missed is kept for the run of
+  Glowstack it happened in (and let go a week later); for a start before
+  this run began, it says it did not go on and that why was not kept. The
+  history keeps a week (at most 5,000 changes), which is how far back a
+  past night can be shown; beyond it a run reads `unknown`.
 - **E8.8. The schedule's commands change only `schedule.json`.**
   `schedule.save`, `schedule.switch`, `schedule.remove` and
   `schedule.locate` run outside the house transaction, as the library's
@@ -4120,9 +4126,30 @@ first. With neither, a sunset start waits and says why.
   source has changed it since, puts back only the fields the step changed,
   and arms a timed look it brings back on from that moment. A screen's
   change to a timed look names the `rev` it showed (decision 19). The
-  history records each (`what: "timed"`). Deleting a saved look does not
-  remove the timed looks that name it: each then reads that its look is
-  not in the library, and its starts are missed with that reason.
+  history records each (`what: "timed"`). Before any write, by a command
+  or an undo, the whole document it would leave is read as the loader
+  reads it: one that would not load (an undo putting back a start equal to
+  another screen's new end, a 201st timed look) is refused and nothing is
+  written. Each timed look keeps an order key (`order`), which the file
+  lists them by and which decides, of two starting in one minute, which
+  goes on top; undo brings one back at its own key, so collisions win as
+  before. Deleting a saved look does not remove the timed looks that name
+  it: each then reads that its look is not in the library, and its starts
+  are missed with that reason.
+- **E8.9. One lock and one generation for what decides a start.** The
+  document (timed looks, where the house is) and the config's location
+  and zone are covered by the schedule's lock and a generation number. A
+  schedule command, undo included, holds the lock from reading the
+  document to its write; a reload takes it to read `schedule.json` again,
+  compares the timed looks and the effective location by value, marks
+  every screen's undo items on what changed (decision 18), and moves the
+  generation. A due start is worked out again under the command lock from
+  the document and location as they are then, goes on only if it is the
+  same run (start and end), and is refused at its commit, with the
+  house's locks held, if the generation moved; it is then worked out once
+  more. So a reload never lands between a command's reading and its write,
+  never goes unasked about by an undo, and a start never goes on with
+  timing that has changed.
 
 ### The socket
 
@@ -4255,7 +4282,7 @@ controller the config has, in one of four states, never dark because it
 stopped answering; the needs-you cards; frames; power; strips by
 condition. It changes about once a second.
 
-**7d. The Workshop's `schedule` topic** (E8.1 to E8.8). Sent only to a
+**7d. The Workshop's `schedule` topic** (E8.1 to E8.9). Sent only to a
 socket whose watch names it; its type is `WorkshopTopics.schedule`: where
 the house is and whose that is, the zone times are read in, the timed
 looks with their `rev`, sentence, next run and any problem, tonight's

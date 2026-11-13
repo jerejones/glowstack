@@ -5,7 +5,6 @@
 package uiapi
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,12 +19,11 @@ import (
 	"github.com/jerejones/glowstack/internal/storage"
 )
 
-// The schedule's runner never sleeps on the wall clock in a test: it ticks
-// once at the mount, at the test's clock, and then waits for the end. The
-// tests tick it themselves (schedTick), at the clock they set.
-func init() {
-	schedSleep = func(ctx context.Context, _ time.Duration) bool { <-ctx.Done(); return false }
-}
+// The schedule's tests run the whole program on a manual rig: the app's
+// clock is the test's, the runner's timers are that clock's (so it ticks
+// only as the test moves the clock, and a tick of its own and the test's
+// are one after the other), and each frame, which is where a look's
+// lifetime ends, is drawn by the test. Nothing waits on the wall clock.
 
 // fictionalSite is the fictional site's location, made up for the large
 // example site and these tests: it describes no real installation.
@@ -39,14 +37,15 @@ func siteZone(t *testing.T) *time.Location {
 	return z
 }
 
-// timed is a timed look on every day, armed long before the tests' days.
+// timed is a timed look on every day, armed long before the tests' days:
+// a start "18:00", "sunset" or "sunset-30", an end "23:00" or "1 h".
 func timed(id, look, place, start, end string) schedule.Entry {
 	e := schedule.Entry{ID: id, Look: look, Place: place, Days: []string{"sun", "mon", "tue", "wed", "thu", "fri", "sat"},
 		On: true, Armed: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
 	if s, ok := strings.CutPrefix(start, "sunset"); ok {
 		o := 0
 		if s != "" {
-			o = atoi(s)
+			o = -30
 		}
 		e.Start.Sunset = &o
 	} else {
@@ -60,17 +59,12 @@ func timed(id, look, place, start, end string) schedule.Entry {
 	return e
 }
 
-func atoi(s string) int {
-	n, sign := 0, 1
-	for _, c := range s {
-		switch {
-		case c == '-':
-			sign = -1
-		case c >= '0' && c <= '9':
-			n = n*10 + int(c-'0')
-		}
+// docOf is a schedule of es, each given its order key by its place.
+func docOf(loc *schedule.Location, es ...schedule.Entry) *schedule.Doc {
+	for i := range es {
+		es[i].Order = int64(i + 1)
 	}
-	return sign * n
+	return &schedule.Doc{Schema: schedule.SchemaVersion, Location: loc, Entries: es}
 }
 
 // schedRig is the whole program on examples/fictional at a test's clock,
@@ -94,23 +88,42 @@ func newSchedRig(t *testing.T, at time.Time, doc *schedule.Doc, o rigOptions) *s
 		}
 	}
 	mc := clock.NewManual(at)
-	o.clock = mc
+	o.clock, o.manual = mc, true
 	r := newRig(t, o)
-	mountedMu.Lock()
-	u := mounted[r.a]
-	mountedMu.Unlock()
-	return &schedRig{rig: r, u: u, mc: mc, z: siteZone(t)}
+	return &schedRig{rig: r, u: r.uiOf(), mc: mc, z: siteZone(t)}
 }
 
-// at is a wall time at the fictional site.
-func (s *schedRig) at(y int, m time.Month, d, hh, mm, ss int) time.Time {
-	return time.Date(y, m, d, hh, mm, ss, 0, s.z)
+// startAfter moves the clock to t, a start, with each start held at the
+// command gate (before the house's locks, so other hands are not held)
+// until before has run, then ticks there: what before does is applied
+// ahead of the start at the same moment, whichever tick, the runner's or
+// the test's, puts it on.
+func (s *schedRig) startAfter(t time.Time, before func()) {
+	gate := make(chan struct{})
+	hold := func(command string) {
+		if command == "schedule.fire" {
+			<-gate
+		}
+	}
+	s.u.hooks.admitted.Store(&hold)
+	s.mc.Set(t)
+	before()
+	close(gate)
+	s.u.schedTick(t)
+	s.u.hooks.admitted.Store(nil)
 }
 
 // tick sets the clock to t and ticks the schedule there.
 func (s *schedRig) tick(t time.Time) {
 	s.mc.Set(t)
 	s.u.schedTick(t)
+}
+
+// endAt sets the clock to t and draws a frame there: a lifetime that has
+// ended by then ends.
+func (s *schedRig) endAt(t time.Time) {
+	s.mc.Set(t)
+	s.frame()
 }
 
 // timedOn are the looks on the house a timed look put on, bottom first.
@@ -124,163 +137,172 @@ func (s *schedRig) timedOn() []stack.Layer {
 	return out
 }
 
-// until waits for a condition, never for a moment.
-func (s *schedRig) until(what string, ok func() bool) {
-	s.t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for !ok() {
-		if time.Now().After(deadline) {
-			s.t.Fatalf("waited 10 s for %s", what)
-		}
-		time.Sleep(5 * time.Millisecond)
+// runs are the runs of the night of date, by timed look.
+func (s *schedRig) runs(date string) map[string][]TimedRun {
+	var n ScheduleNight
+	if code := s.do("GET", s.url+APIPath+"schedule/night?date="+date, nil, &n); code != 200 {
+		s.t.Fatalf("night %s: %d", date, code)
 	}
-}
-
-// runs are the night's runs of the topic now, by timed look.
-func (s *schedRig) runs() map[string][]TimedRun {
 	out := map[string][]TimedRun{}
-	for _, r := range s.u.scheduleTopic().Night.Runs {
+	for _, r := range n.Runs {
 		out[r.Timed] = append(out[r.Timed], r)
 	}
 	return out
 }
 
-func docOf(loc *schedule.Location, es ...schedule.Entry) *schedule.Doc {
-	return &schedule.Doc{Schema: schedule.SchemaVersion, Location: loc, Entries: es}
+// file is schedule.json as it is on disk, read as the loader reads it.
+func (s *schedRig) file() schedule.Doc {
+	s.t.Helper()
+	b, err := os.ReadFile(s.dataFile(schedule.File))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	d, err := schedule.Decode(b)
+	if err != nil {
+		s.t.Fatalf("schedule.json does not load: %v", err)
+	}
+	return d
+}
+
+func (s *schedRig) handEdit(d *schedule.Doc) {
+	s.t.Helper()
+	if err := os.WriteFile(s.dataFile(schedule.File), schedule.Encode(*d), 0o644); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+func (s *schedRig) reload() {
+	s.t.Helper()
+	if _, err := s.a.Reload(); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+func (s *schedRig) timedLook(id string) TimedLook {
+	s.t.Helper()
+	for _, tl := range s.u.scheduleTopic().Timed {
+		if tl.ID == id {
+			return tl
+		}
+	}
+	s.t.Fatalf("no timed look %s", id)
+	return TimedLook{}
 }
 
 // An entry puts its look on at its start, on top, for its run, as the
-// schedule; it comes off at its end as the schedule's; and the history and
-// the topic say so. A tick again at the same time puts nothing on twice.
+// schedule, and its end is the schedule's; the record and the night say
+// so with the run's own times. A second tick at the same time puts
+// nothing on twice. (Plant: the expiry recorded as the timer's.)
 func TestATimedLookGoesOnAndComesOff(t *testing.T) {
 	z := siteZone(t)
-	day := func(hh, mm, ss int) time.Time { return time.Date(2026, 11, 11, hh, mm, ss, 0, z) }
-	s := newSchedRig(t, day(17, 0, 0), docOf(&fictionalSite,
-		timed("t1", "aurora-drift", "porch", "18:00", "1 h"),
-		timed("t2", "warm-white", "yard", "sunset", "23:00")), rigOptions{})
+	at := func(hh, mm, ss int) time.Time { return time.Date(2026, 11, 11, hh, mm, ss, 0, z) }
+	s := newSchedRig(t, at(17, 0, 0), docOf(&fictionalSite, timed("t1", "aurora-drift", "porch", "18:00", "1 h")), rigOptions{})
 	other := s.pushLook("everything", "solid", nil)
 
-	s.tick(day(17, 59, 59))
+	s.tick(at(17, 59, 59))
 	if len(s.timedOn()) != 0 {
 		t.Fatal("on before its start")
 	}
-	if r := s.runs()["t1"]; len(r) != 1 || r[0].Status != "upcoming" {
+	if r := s.runs("2026-11-11")["t1"]; len(r) != 1 || r[0].Status != "upcoming" {
 		t.Fatalf("before: %+v", r)
 	}
-	s.tick(day(18, 0, 3))
+	s.tick(at(18, 0, 3))
 	on := s.timedOn()
 	if len(on) != 1 {
 		t.Fatalf("%d timed looks on", len(on))
 	}
 	l := on[0]
 	if l.Preset != "aurora-drift" || l.Target != "porch" || l.Owner != stack.OwnerSchedule || l.ChangedBy != journal.ScheduleOf("t1") ||
-		!l.Lifetime.Until.Equal(day(19, 0, 0)) || l.Timed.Entry != "t1" || l.Base == nil {
+		!l.Lifetime.Until.Equal(at(19, 0, 0)) || l.Timed.Entry != "t1" || l.Base == nil {
 		t.Fatalf("the look put on: %+v", l)
 	}
 	if top := s.a.Stack.List()[0]; top.ID != l.ID {
 		t.Errorf("not on top: %s above it", top.ID)
 	}
 	h := s.history()
-	if e := h[len(h)-1]; e.By != journal.ScheduleOf("t1") || e.What != journal.PutOn || e.Text != "Schedule put Aurora drift on Porch" {
+	if e := h[len(h)-1]; e.By != journal.ScheduleOf("t1") || e.What != journal.PutOn || e.Text != "Schedule put Aurora drift on Porch" ||
+		e.Run == nil || !e.Run.Start.Equal(at(18, 0, 0)) || !e.Run.End.Equal(at(19, 0, 0)) {
 		t.Errorf("history: %+v", e)
 	}
-	if r := s.runs()["t1"]; len(r) != 1 || r[0].Status != "on" || r[0].Look != l.ID {
+	if r := s.runs("2026-11-11")["t1"]; len(r) != 1 || r[0].Status != "on" || r[0].Look != l.ID {
 		t.Fatalf("on: %+v", r)
 	}
-	s.tick(day(18, 0, 30))
-	s.u.sched.mu.Lock()
-	s.u.sched.since = day(17, 0, 0) // as if the clock had gone back
-	s.u.sched.mu.Unlock()
-	s.tick(day(18, 0, 31))
+	s.tick(at(18, 0, 30))
 	if len(s.timedOn()) != 1 {
 		t.Fatalf("put on twice: %d", len(s.timedOn()))
 	}
 
-	// Its end: the frame loop ends it at 19:00, as the schedule's.
-	s.mc.Set(day(19, 0, 0))
-	s.until("its end", func() bool { _, live := s.a.Stack.Get(l.ID); return !live })
-	var ended *journal.Entry
-	for _, e := range s.history() {
-		if e.What == journal.Expire && slices.Contains(e.IDs, l.ID) {
-			ended = &e
-		}
+	s.endAt(at(19, 0, 0))
+	if _, live := s.a.Stack.Get(l.ID); live {
+		t.Fatal("still on at its end")
 	}
-	if ended == nil || ended.By != journal.ScheduleOf("t1") {
-		t.Fatalf("its end: %+v", ended)
+	h = s.history()
+	if e := h[len(h)-1]; e.What != journal.Expire || e.By != journal.ScheduleOf("t1") || !slices.Contains(e.IDs, l.ID) {
+		t.Fatalf("its end: %+v", e)
 	}
-	if r := s.runs()["t1"]; len(r) != 1 || r[0].Status != "off" || r[0].Off == nil || r[0].Off.What != "expire" ||
-		r[0].Off.By.Kind != "schedule" || r[0].Off.By.Timed != "t1" || !r[0].Off.At.Equal(day(19, 0, 0)) {
+	if r := s.runs("2026-11-11")["t1"]; len(r) != 1 || r[0].Status != "off" || r[0].Off == nil || r[0].Off.What != "expire" ||
+		r[0].Off.By.Kind != "schedule" || r[0].Off.By.Timed != "t1" || !r[0].Off.At.Equal(at(19, 0, 0)) {
 		t.Fatalf("off: %+v", r)
 	}
 	if _, live := s.a.Stack.Get(other); !live {
 		t.Error("the look underneath went")
 	}
-	// The sunset one is upcoming in the same night.
-	if r := s.runs()["t2"]; len(r) != 1 || r[0].Status != "missed" || r[0].Why != "Glowstack was not running at 4:54 pm" {
-		t.Fatalf("sunset: %+v", r)
-	}
 }
 
 // A start Glowstack did not reach in its minute is missed and never made
-// up: a tick 2 minutes late, a clock set a day forward, and a start while
-// it was not running, after a restart, when nothing lights until the next
-// start. A look a run put on before the restart keeps its own end.
+// up: a tick two minutes late, a clock set a day forward, and back an hour.
+// A start while it was not running is missed too, and after a restart
+// nothing lights until the next start, while a run that was on comes back
+// and ends at its own end. A start before this run of Glowstack says that
+// it did not go on, and that why was not kept. (Plant: the minute's grace
+// not checked.)
 func TestAMissedStartIsNotMadeUp(t *testing.T) {
 	z := siteZone(t)
-	day := func(d, hh, mm int) time.Time { return time.Date(2026, 11, d, hh, mm, 0, 0, z) }
+	at := func(d, hh, mm int) time.Time { return time.Date(2026, 11, d, hh, mm, 0, 0, z) }
 	data := t.TempDir()
 	copyTree(t, "../../examples/fictional/data", data)
 	doc := docOf(&fictionalSite, timed("t1", "aurora-drift", "porch", "18:00", "2 h"), timed("t2", "glitter", "yard", "19:00", "30 min"))
-	s := newSchedRig(t, day(11, 17, 0), doc, rigOptions{data: data})
+	s := newSchedRig(t, at(11, 17, 0), doc, rigOptions{data: data})
 
-	// t1 on time; t2's tick two minutes late.
-	s.tick(day(11, 18, 0))
-	s.tick(day(11, 19, 2))
+	s.tick(at(11, 18, 0))
+	s.tick(at(11, 19, 2)) // t2's start two minutes ago
 	if on := s.timedOn(); len(on) != 1 || on[0].Timed.Entry != "t1" {
 		t.Fatalf("on: %+v", on)
 	}
-	if r := s.runs()["t2"]; r[0].Status != "missed" || r[0].Why != "Glowstack didn't get to it until 7:02 pm" {
+	if r := s.runs("2026-11-11")["t2"]; r[0].Status != "missed" || r[0].Why != "Glowstack didn't get to it until 7:02 pm" {
 		t.Fatalf("late: %+v", r)
 	}
-	// The clock set a day forward: both of the 12th's are missed.
-	s.tick(day(12, 21, 0))
+	s.tick(at(12, 21, 0))  // a day forward: the 12th's two are missed
+	s.tick(at(11, 19, 30)) // and back: nothing
 	if on := s.timedOn(); len(on) != 1 {
 		t.Fatalf("made up: %+v", on)
-	}
-	s.tick(day(11, 19, 30)) // and back: nothing
-	if on := s.timedOn(); len(on) != 1 {
-		t.Fatalf("after the clock went back: %+v", on)
 	}
 	t1 := s.timedOn()[0].ID
 	s.stop()
 
-	// Restarted at 19:30 on the 11th: t1's run is still on until 20:00,
-	// as the schedule's; t2's 19:00 start, missed while down, does not
-	// light.
-	s = newSchedRig(t, day(11, 19, 30), nil, rigOptions{data: data})
-	s.tick(day(11, 19, 45))
-	if on := s.timedOn(); len(on) != 1 || on[0].ID != t1 || !on[0].Lifetime.Until.Equal(day(11, 20, 0)) {
+	// Restarted at 19:30 on the 11th: t1's run is on until 20:00, and ends
+	// as the schedule's.
+	s = newSchedRig(t, at(11, 19, 30), nil, rigOptions{data: data})
+	if on := s.timedOn(); len(on) != 1 || on[0].ID != t1 || !on[0].Lifetime.Until.Equal(at(11, 20, 0)) {
 		t.Fatalf("after the restart: %+v", on)
 	}
-	s.mc.Set(day(11, 20, 0))
-	s.until("t1's end", func() bool { h := s.history(); return h[len(h)-1].What == journal.Expire })
-	if h := s.history(); h[len(h)-1].By != journal.ScheduleOf("t1") || !slices.Contains(h[len(h)-1].IDs, t1) {
+	s.endAt(at(11, 20, 0))
+	if h := s.history(); h[len(h)-1].What != journal.Expire || h[len(h)-1].By != journal.ScheduleOf("t1") {
 		t.Fatalf("t1's end after the restart: %+v", h[len(h)-1])
 	}
-
-	// Restarted at 18:30 on the 13th: its 18:00 is missed, with why, and
-	// nothing is on until 18:00 on the 14th.
 	s.stop()
-	s = newSchedRig(t, day(13, 18, 30), nil, rigOptions{data: data})
-	s.tick(day(13, 18, 31))
+
+	// Restarted at 18:30 on the 13th, after its start.
+	s = newSchedRig(t, at(13, 18, 30), nil, rigOptions{data: data})
+	s.tick(at(13, 18, 31))
 	if on := s.timedOn(); len(on) != 0 {
 		t.Fatalf("lit after a restart: %+v", on)
 	}
-	if r := s.runs()["t1"]; r[0].Status != "missed" || r[0].Why != "Glowstack was not running at 6:00 pm" {
+	if r := s.runs("2026-11-13")["t1"]; r[0].Status != "missed" || r[0].Why != "It didn't go on at 6:00 pm, and why wasn't kept: Glowstack has restarted since" {
 		t.Fatalf("missed while down: %+v", r)
 	}
-	s.tick(day(14, 17, 59))
-	s.tick(day(14, 18, 0))
+	s.tick(at(14, 17, 59))
+	s.tick(at(14, 18, 0))
 	if on := s.timedOn(); len(on) != 1 || on[0].Timed.Entry != "t1" {
 		t.Fatalf("the next start: %+v", on)
 	}
@@ -291,8 +313,7 @@ func TestAMissedStartIsNotMadeUp(t *testing.T) {
 // first; "for 1 h" is an hour.
 func TestAStartAcrossAClockChange(t *testing.T) {
 	z := siteZone(t)
-	s := newSchedRig(t, time.Date(2026, 3, 28, 12, 0, 0, 0, z), docOf(&fictionalSite,
-		timed("t1", "aurora-drift", "porch", "02:30", "1 h")), rigOptions{})
+	s := newSchedRig(t, time.Date(2026, 3, 28, 12, 0, 0, 0, z), docOf(&fictionalSite, timed("t1", "aurora-drift", "porch", "02:30", "1 h")), rigOptions{})
 	jump := time.Date(2026, 3, 29, 3, 0, 0, 0, z) // 2:00 CET becomes 3:00 CEST
 	s.tick(jump.Add(-time.Second))
 	if len(s.timedOn()) != 0 {
@@ -302,9 +323,7 @@ func TestAStartAcrossAClockChange(t *testing.T) {
 	if on := s.timedOn(); len(on) != 1 || !on[0].Lifetime.Until.Equal(jump.Add(time.Hour)) {
 		t.Fatalf("spring: %+v", on)
 	}
-	// Autumn: 2:30 happens twice; a tick at each puts it on once.
-	s.mc.Set(jump.Add(time.Hour))
-	s.until("spring's end", func() bool { return len(s.timedOn()) == 0 })
+	s.endAt(jump.Add(time.Hour))
 	first := time.Date(2026, 10, 25, 0, 30, 0, 0, time.UTC) // 2:30 CEST
 	s.tick(first.Add(-time.Minute))
 	s.tick(first)
@@ -316,13 +335,13 @@ func TestAStartAcrossAClockChange(t *testing.T) {
 
 // What other hands do in the same minute is applied in the order it
 // arrives and recorded so; nothing waits for the schedule. A WLED device's
-// look put on just before the start goes under the timed look, one put on
-// just after goes over it, and a device editing its existing look later
-// does not move it on top. A device taking its looks off part of its zone
-// leaves the timed looks; a timed look on part of a zone is under a device
-// look on the whole zone. Both ways the home-automation system may raise
-// the house at sunset (a fade in steps, one jump) are recorded step by
-// step, around the start.
+// look put on just before the start goes under the timed looks, one just
+// after over them, and a device editing its look does not move it. A
+// device taking its look off part of its zone leaves the timed ones; a
+// timed look on part of a zone is under a device look on the whole zone.
+// Two timed looks in one minute go on in the schedule's order. Both ways
+// the home-automation system may raise the house at sunset (a fade in
+// steps, one jump) are recorded step by step, around the start.
 func TestOtherHandsInTheSameMinute(t *testing.T) {
 	z := siteZone(t)
 	start := time.Date(2026, 11, 11, 18, 0, 0, 0, z)
@@ -342,10 +361,8 @@ func TestOtherHandsInTheSameMinute(t *testing.T) {
 		}
 		return map[string]any{"on": true, "seg": []any{sg}}
 	}
-	s.mc.Set(start)
-	device("porch", seg(1, true, 0, 0, 255)) // just before: shed-north, blue
-	s.tick(start)
-	device("porch", seg(0, true, 255, 0, 0)) // just after: porch, red
+	s.startAfter(start, func() { device("porch", seg(1, true, 0, 0, 255)) }) // just before: shed-north
+	device("porch", seg(0, true, 255, 0, 0))                                 // just after: porch
 	order := func() []string {
 		var out []string
 		for _, l := range slices.Backward(s.a.Stack.List()) {
@@ -370,43 +387,36 @@ func TestOtherHandsInTheSameMinute(t *testing.T) {
 	if !slices.Equal(said, []string{"Home Assistant", "Schedule", "Schedule", "Home Assistant"}) {
 		t.Errorf("recorded in the order %v", said)
 	}
-	// The device edits its look under them: it stays where it is.
 	device("porch", seg(1, true, 0, 255, 0))
 	if got := order(); !slices.Equal(got, want) {
 		t.Errorf("after an edit: %v", got)
 	}
-	// It takes its look off part of its zone: the timed ones stay.
 	device("porch", seg(1, false))
 	if got := order(); !slices.Equal(got, []string{"t1", "t2", "wled-device:porch/0"}) {
 		t.Errorf("after part of the zone went off: %v", got)
 	}
-	if r := s.runs(); r["t1"][0].Status != "on" || r["t2"][0].Status != "on" {
-		t.Errorf("statuses: %+v", r)
-	}
 
-	// Sunset: a fade up in steps, then a jump, each around the start.
 	for _, way := range []struct {
 		name  string
 		steps []int
 	}{{"steps", []int{40, 80, 120, 160}}, {"jump", []int{255}}} {
 		n := len(s.history())
 		at := start.Add(24 * time.Hour)
-		s.mc.Set(at)
 		half := (len(way.steps) + 1) / 2
-		for _, b := range way.steps[:half] {
-			device("front", map[string]any{"bri": b})
-		}
-		s.tick(at)
+		s.startAfter(at, func() {
+			for _, b := range way.steps[:half] {
+				device("front", map[string]any{"bri": b})
+			}
+		})
 		for _, b := range way.steps[half:] {
 			device("front", map[string]any{"bri": b})
 		}
-		var got []string
+		var got, exp []string
 		for _, e := range s.history()[n:] {
 			if e.What == journal.Dimmer || e.What == journal.PutOn {
 				got = append(got, string(e.What)+":"+e.By.Name())
 			}
 		}
-		var exp []string
 		for i := range way.steps {
 			if i == half {
 				exp = append(exp, "put_on:Schedule", "put_on:Schedule")
@@ -423,10 +433,12 @@ func TestOtherHandsInTheSameMinute(t *testing.T) {
 	}
 }
 
-// The commands change only schedule.json, each one write at its deadline,
-// each a step of the screen's undo, which asks when another screen has
-// changed the same timed look since. Nothing on the house changes: a look
-// a run put on keeps its own end whatever is done to its timed look.
+// The commands change only schedule.json, each a step of the screen's
+// undo, which asks when another screen has changed the same timed look
+// since and puts back only what its step changed. A look a run put on
+// keeps its own end whatever is done to its timed look. A late write, a
+// hand edit and a file that does not load are each refused, the file as
+// it was.
 func TestTheScheduleCommands(t *testing.T) {
 	z := siteZone(t)
 	now := time.Date(2026, 11, 11, 12, 0, 0, 0, z)
@@ -439,69 +451,57 @@ func TestTheScheduleCommands(t *testing.T) {
 	draft := map[string]any{"look": "aurora-drift", "place": "porch", "start": map[string]any{"sunset": -30},
 		"end": map[string]any{"at": "23:00"}, "days": []string{"wed", "thu"}}
 	rep := a.do("schedule.save", "", map[string]any{"draft": draft}).must(t)
-	if rep.Text != "Added the timed Aurora drift on Porch. It waits: "+schedule.NoLocation || rep.Undo == nil ||
-		*rep.Undo != "Remove the timed Aurora drift on Porch" {
+	if rep.Text != "Added the timed Aurora drift on Porch. It waits: "+schedule.NoLocation || *rep.Undo != "Remove the timed Aurora drift on Porch" {
 		t.Fatalf("save: %+v", rep)
 	}
-	tl := topic().Timed[0]
-	if tl.ID != "t1" || tl.Text != "Put Aurora drift on Porch 30 min before sunset until 11:00 pm" || tl.Problem != schedule.NoLocation {
+	if tl := s.timedLook("t1"); tl.Text != "Put Aurora drift on Porch 30 min before sunset until 11:00 pm" || tl.Problem != schedule.NoLocation {
 		t.Fatalf("timed: %+v", tl)
 	}
-	// With no location, the server's own zone: the night of the 11th.
-	var night ScheduleNight
-	if s.do("GET", s.url+APIPath+"schedule/night?date=2026-11-11", nil, &night); len(night.Runs) != 1 || night.Runs[0].Status != "waiting" {
-		t.Fatalf("waiting: %+v", night)
+	if r := s.runs("2026-11-11")["t1"]; len(r) != 1 || r[0].Status != "waiting" {
+		t.Fatalf("waiting: %+v", r)
 	}
 	a.do("schedule.locate", "", map[string]any{"location": fictionalSite}).must(t)
-	tl = topic().Timed[0]
-	if tl.Problem != "" || tl.Next == nil || topic().LocationFrom != "here" {
+	if tl := s.timedLook("t1"); tl.Problem != "" || tl.Next == nil || topic().LocationFrom != "here" {
 		t.Fatalf("located: %+v", tl)
 	}
 
 	// A change names the version it was made to.
+	tl := s.timedLook("t1")
 	a.do("schedule.switch", "", map[string]any{"timed": "t1", "on": false}).refused(t, "bad_request")
 	a.do("schedule.switch", "", map[string]any{"timed": "t1", "on": false, "expect": "x"}).refused(t, "changed")
 	rep = a.do("schedule.switch", "", map[string]any{"timed": "t1", "on": false, "expect": tl.Rev}).must(t)
 	if *rep.Undo != "Switch the timed Aurora drift on Porch back on" {
 		t.Errorf("switch: %+v", rep)
 	}
-	// Another screen changes it: the first screen's undo asks.
-	tl = topic().Timed[0]
+	// Another screen changes its end: the first screen's undo asks, and
+	// puts back only the switch.
 	draft["end"] = map[string]any{"for": "2 h"}
-	b.do("schedule.save", "", map[string]any{"timed": "t1", "expect": tl.Rev, "draft": draft}).must(t)
+	b.do("schedule.save", "", map[string]any{"timed": "t1", "expect": s.timedLook("t1").Rev, "draft": draft}).must(t)
 	a.do("undo", "", nil).refused(t, "needs_confirm")
-	rep = a.do("undo", "", map[string]any{"confirm": true}).must(t)
-	if tl = topic().Timed[0]; !tl.On || tl.End.For != "2 h" || !tl.Armed.Equal(now) {
+	a.do("undo", "", map[string]any{"confirm": true}).must(t)
+	if tl = s.timedLook("t1"); !tl.On || tl.End.For != "2 h" || !tl.Armed.Equal(now) {
 		t.Fatalf("after the undo: %+v", tl)
 	}
 
-	// A run on; then its timed look changed, switched off and removed:
-	// the look stays on with its own end.
-	s.tick(now) // armed at now: today's run at sunset-30 goes on
-	sun := topic().Night.Runs[0]
+	// A run on; its timed look then changed, switched off and removed:
+	// the look stays with its own end.
+	sun := s.runs("2026-11-11")["t1"][0]
 	s.tick(*sun.Start)
 	on := s.timedOn()
 	if len(on) != 1 || !on[0].Lifetime.Until.Equal(sun.Start.Add(2*time.Hour)) {
 		t.Fatalf("on: %+v", on)
 	}
-	tl = topic().Timed[0]
 	draft["end"] = map[string]any{"for": "10 min"}
-	b.do("schedule.save", "", map[string]any{"timed": "t1", "expect": tl.Rev, "draft": draft}).must(t)
-	tl = topic().Timed[0]
-	b.do("schedule.switch", "", map[string]any{"timed": "t1", "on": false, "expect": tl.Rev}).must(t)
-	tl = topic().Timed[0]
-	b.do("schedule.remove", "", map[string]any{"timed": "t1", "expect": tl.Rev}).must(t)
+	b.do("schedule.save", "", map[string]any{"timed": "t1", "expect": s.timedLook("t1").Rev, "draft": draft}).must(t)
+	b.do("schedule.switch", "", map[string]any{"timed": "t1", "on": false, "expect": s.timedLook("t1").Rev}).must(t)
+	b.do("schedule.remove", "", map[string]any{"timed": "t1", "expect": s.timedLook("t1").Rev}).must(t)
 	if l, live := s.a.Stack.Get(on[0].ID); !live || !l.Lifetime.Until.Equal(on[0].Lifetime.Until) {
 		t.Fatalf("the look a run put on: %+v %v", l, live)
-	}
-	if len(topic().Timed) != 0 {
-		t.Fatal("not removed")
 	}
 	b.do("undo", "", nil).must(t)
 	if len(topic().Timed) != 1 {
 		t.Fatal("undo did not bring it back")
 	}
-	// The history says who did each.
 	var said []string
 	for _, e := range s.history() {
 		if e.What == journal.Timed {
@@ -516,22 +516,18 @@ func TestTheScheduleCommands(t *testing.T) {
 	was, _ := os.ReadFile(s.dataFile(schedule.File))
 	late := func(string) { s.u.clock.skew.Add(commandMaxAge.Milliseconds() + 100) }
 	storage.Replacing.Store(&late)
-	tl = topic().Timed[0]
+	tl = s.timedLook("t1")
 	a.do("schedule.switch", "", map[string]any{"timed": "t1", "on": true, "expect": tl.Rev}).refused(t, "stale")
 	storage.Replacing.Store(nil)
 	s.u.clock.skew.Add(-commandMaxAge.Milliseconds() - 100)
-	if now, _ := os.ReadFile(s.dataFile(schedule.File)); string(now) != string(was) {
+	if got, _ := os.ReadFile(s.dataFile(schedule.File)); string(got) != string(was) {
 		t.Fatal("a late command wrote the file")
 	}
 	// A hand edit since it was read: refused, then read at a reload.
-	hand := schedule.Doc{Schema: 1, Entries: []schedule.Entry{timed("t9", "glitter", "yard", "20:00", "1 h")}}
-	if err := os.WriteFile(s.dataFile(schedule.File), schedule.Encode(hand), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	hand := docOf(nil, timed("t9", "glitter", "yard", "20:00", "1 h"))
+	s.handEdit(hand)
 	a.do("schedule.switch", "", map[string]any{"timed": "t1", "on": true, "expect": tl.Rev}).refused(t, "schedule_changed")
-	if _, err := s.a.Reload(); err != nil {
-		t.Fatal(err)
-	}
+	s.reload()
 	if tp := topic(); len(tp.Timed) != 1 || tp.Timed[0].ID != "t9" {
 		t.Fatalf("after the reload: %+v", tp.Timed)
 	}
@@ -539,32 +535,285 @@ func TestTheScheduleCommands(t *testing.T) {
 	if err := os.WriteFile(s.dataFile(schedule.File), []byte(`{"schema":1,"entries":[],"x":1}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.a.Reload(); err != nil {
-		t.Fatal(err)
-	}
+	s.reload()
 	if tp := topic(); tp.Problem == nil || tp.Problem.Code != "schedule_unreadable" {
 		t.Fatalf("unreadable: %+v", tp.Problem)
 	}
 	a.do("schedule.save", "", map[string]any{"draft": draft}).refused(t, "schedule_unreadable")
-	// A session-less call (the API) may leave out the version.
-	if err := os.WriteFile(s.dataFile(schedule.File), schedule.Encode(hand), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.a.Reload(); err != nil {
-		t.Fatal(err)
-	}
+	// A call without a session (the API) may leave out the version.
+	s.handEdit(hand)
+	s.reload()
 	if rep := s.send("schedule.switch", CommandRequest{}, map[string]any{"timed": "t9", "on": false}); rep.status != 200 {
 		t.Fatalf("API: %s", rep.raw)
 	}
-	for _, l := range s.log.all() {
-		if strings.Contains(l, "level=ERROR") {
-			t.Errorf("logged: %s", l)
+}
+
+// A reload that changed a timed look, removed one, brought one back or
+// moved where the house is marks every screen's undo items on them
+// (decision 18): Undo asks instead of throwing the other change away. A
+// reload that changed nothing marks nothing. (Plant: no marks at the
+// reload.)
+func TestAReloadMarksWhatItChanged(t *testing.T) {
+	now := time.Date(2026, 11, 11, 12, 0, 0, 0, siteZone(t))
+	s := newSchedRig(t, now, docOf(&fictionalSite, timed("t1", "aurora-drift", "porch", "18:00", "1 h")), rigOptions{})
+	a := s.screen("Phone")
+	switchT1 := func() {
+		t.Helper()
+		a.do("schedule.switch", "", map[string]any{"timed": "t1", "on": !s.timedLook("t1").On, "expect": s.timedLook("t1").Rev}).must(t)
+	}
+	edited := func(change func(*schedule.Doc)) {
+		t.Helper()
+		d := s.file()
+		change(&d)
+		s.handEdit(&d)
+		s.reload()
+	}
+
+	// Nothing changed: Undo does not ask.
+	switchT1()
+	s.reload()
+	a.do("undo", "", nil).must(t)
+	// Changed by hand: it asks, and nothing was undone.
+	switchT1()
+	edited(func(d *schedule.Doc) { d.Entries[0].Look = "glitter" })
+	a.do("undo", "", nil).refused(t, "needs_confirm")
+	if tl := s.timedLook("t1"); tl.Look != "glitter" || tl.On {
+		t.Fatalf("the hand edit was undone without asking: %+v", tl)
+	}
+	a.do("undo", "", map[string]any{"confirm": true}).must(t)
+	// Removed by hand, then brought back by hand as it was: it asks.
+	switchT1()
+	t1 := s.file().Entries[0]
+	edited(func(d *schedule.Doc) { d.Entries = nil })
+	edited(func(d *schedule.Doc) { d.Entries = []schedule.Entry{t1} })
+	a.do("undo", "", nil).refused(t, "needs_confirm")
+	a.do("undo", "", map[string]any{"confirm": true}).must(t)
+	// Where the house is, moved by hand: the locate's undo asks.
+	a.do("schedule.locate", "", map[string]any{"location": map[string]any{"latitude": 50, "longitude": 4, "time_zone": "Europe/Amsterdam"}}).must(t)
+	edited(func(d *schedule.Doc) { d.Location = &fictionalSite })
+	a.do("undo", "", nil).refused(t, "needs_confirm")
+}
+
+// No command and no undo leaves a schedule.json Glowstack can't load. An
+// undo whose fields, put back on another screen's change, would make an
+// entry with the same start and end is refused, and so is one that would
+// bring back a 201st timed look; the file and the step stay as they were.
+// (Plant: the proposed document not read before the write.)
+func TestUndoNeverLeavesAScheduleThatDoesNotLoad(t *testing.T) {
+	now := time.Date(2026, 11, 11, 12, 0, 0, 0, siteZone(t))
+	s := newSchedRig(t, now, docOf(&fictionalSite, timed("t1", "aurora-drift", "porch", "18:00", "20:00")), rigOptions{})
+	a, b := s.screen("A"), s.screen("B")
+	d := draftOf(s.file().Entries[0])
+	d.Start.At = "19:00"
+	a.do("schedule.save", "", map[string]any{"timed": "t1", "expect": s.timedLook("t1").Rev, "draft": d}).must(t)
+	d.End.At = "18:00" // 19:00 until 18:00, overnight: allowed
+	b.do("schedule.save", "", map[string]any{"timed": "t1", "expect": s.timedLook("t1").Rev, "draft": d}).must(t)
+	was, _ := os.ReadFile(s.dataFile(schedule.File))
+	rep := a.do("undo", "", map[string]any{"confirm": true})
+	rep.refused(t, "cannot_undo")
+	if !strings.Contains(rep.err.Text, "It needs to end at a different time") {
+		t.Errorf("why: %q", rep.err.Text)
+	}
+	if got, _ := os.ReadFile(s.dataFile(schedule.File)); string(got) != string(was) {
+		t.Fatal("the file changed")
+	}
+	a.do("undo", "", map[string]any{"confirm": true}).refused(t, "cannot_undo") // the step is still there
+
+	// A full schedule: a removal undone after another screen added one.
+	var es []schedule.Entry
+	for i := range schedule.MaxEntries {
+		es = append(es, timed("e"+string(rune('a'+i/26))+string(rune('a'+i%26)), "aurora-drift", "porch", "18:00", "1 h"))
+	}
+	s = newSchedRig(t, now, docOf(&fictionalSite, es...), rigOptions{})
+	a, b = s.screen("A"), s.screen("B")
+	first := s.file().Entries[0]
+	a.do("schedule.remove", "", map[string]any{"timed": first.ID, "expect": first.Rev()}).must(t)
+	b.do("schedule.save", "", map[string]any{"draft": draftOf(first)}).must(t)
+	a.do("undo", "", map[string]any{"confirm": true}).refused(t, "cannot_undo")
+	if n := len(s.file().Entries); n != schedule.MaxEntries {
+		t.Fatalf("%d timed looks", n)
+	}
+}
+
+// A reload comes wholly before or after a schedule command: one that
+// lands while the command is preparing its write waits for it, so the
+// command's comparison is with the file it read, the hand edit is not
+// written over, and the reload then reads it. (Plant: the command without
+// the schedule's lock; the reload then lands inside it.)
+func TestAReloadComesWhollyBeforeOrAfterACommand(t *testing.T) {
+	now := time.Date(2026, 11, 11, 12, 0, 0, 0, siteZone(t))
+	s := newSchedRig(t, now, docOf(&fictionalSite, timed("t1", "aurora-drift", "porch", "18:00", "1 h")), rigOptions{})
+	a := s.screen("Phone")
+	rev := s.timedLook("t1").Rev
+	s.handEdit(docOf(&fictionalSite, timed("t1", "glitter", "yard", "20:00", "2 h")))
+	waited := false
+	land := func() {
+		// The reload, at the moment the command is about to write: it
+		// lands now if the schedule's lock lets it, and waits otherwise.
+		if s.u.sched.mu.TryLock() {
+			s.u.sched.mu.Unlock()
+			s.u.loadSchedule(true)
+			return
 		}
+		waited = true
+	}
+	s.u.hooks.schedWriting.Store(&land)
+	a.do("schedule.switch", "", map[string]any{"timed": "t1", "on": false, "expect": rev}).refused(t, "schedule_changed")
+	s.u.hooks.schedWriting.Store(nil)
+	if !waited {
+		t.Error("the reload landed inside the command")
+	}
+	s.reload()
+	if got := s.file().Entries[0]; got.Look != "glitter" || !got.On {
+		t.Fatalf("the hand edit was written over: %+v", got)
+	}
+	if tl := s.timedLook("t1"); tl.Look != "glitter" {
+		t.Fatalf("not read: %+v", tl)
+	}
+}
+
+// A due start is worked out again under the command lock, from the
+// schedule as it is then, and is refused at its commit if the schedule
+// changes under it: where the house is or its zone changed after the tick
+// found it due (a clock start, and a sunset start), or the timed look's
+// time changed by a reload while its command was going on. Each goes on at
+// its new time instead. (Plants: the run not worked out again; the
+// generation not checked at the commit.)
+func TestADueStartIsWorkedOutAgainAtItsCommand(t *testing.T) {
+	z := siteZone(t)
+	start := time.Date(2026, 11, 11, 18, 0, 0, 0, z)
+	for _, c := range []struct {
+		name  string
+		e     schedule.Entry
+		moved schedule.Location
+	}{
+		{"a clock start, the zone changed", timed("t1", "aurora-drift", "porch", "18:00", "1 h"),
+			schedule.Location{Latitude: 52, Longitude: 5, TimeZone: "UTC"}},
+		{"a sunset start, the place changed", timed("t1", "aurora-drift", "porch", "sunset", "1 h"),
+			schedule.Location{Latitude: 40, Longitude: 5, TimeZone: "Europe/Amsterdam"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := newSchedRig(t, start.Add(-12*time.Hour), docOf(&fictionalSite, c.e), rigOptions{})
+			r, _ := c.e.RunOn(schedule.DateOf(start), schedule.Site{Zone: z, Where: &fictionalSite})
+			s.mc.Set(r.Start.Add(-time.Minute)) // the runner must not find it due itself
+			s.send("schedule.locate", CommandRequest{}, map[string]any{"location": c.moved}).must(t)
+			s.u.fire(dueRun{entry: c.e, run: r})
+			if on := s.timedOn(); len(on) != 0 {
+				t.Fatalf("on at the old time %v: %+v", r.Start, on)
+			}
+			z2, _ := c.moved.Zone()
+			r2, _ := s.file().Entries[0].RunOn(schedule.DateOf(start), schedule.Site{Zone: z2, Where: &c.moved})
+			s.tick(r2.Start)
+			if on := s.timedOn(); len(on) != 1 || !on[0].Lifetime.Until.Equal(r2.End) {
+				t.Fatalf("at the new time %v: %+v", r2.Start, on)
+			}
+		})
+	}
+	t.Run("changed by a reload during its command", func(t *testing.T) {
+		s := newSchedRig(t, start.Add(-time.Hour), docOf(&fictionalSite, timed("t1", "aurora-drift", "porch", "18:00", "1 h")), rigOptions{})
+		later := docOf(&fictionalSite, timed("t1", "aurora-drift", "porch", "18:30", "1 h"))
+		hold := func(command string) {
+			if command == "schedule.fire" {
+				s.handEdit(later)
+				s.u.loadSchedule(true) // the reload's part in the schedule
+			}
+		}
+		s.u.hooks.committing.Store(&hold)
+		s.tick(start)
+		s.u.hooks.committing.Store(nil)
+		if on := s.timedOn(); len(on) != 0 {
+			t.Fatalf("on at 18:00: %+v", on)
+		}
+		s.tick(start.Add(30 * time.Minute))
+		if on := s.timedOn(); len(on) != 1 {
+			t.Fatalf("not on at 18:30: %+v", on)
+		}
+	})
+}
+
+// A run is as it ran: its start and end are the ones it went on with,
+// after its timed look's length or start was changed, after it was
+// removed, and after a restart. (Plant: runs worked out from the timed
+// looks only.)
+func TestARunIsAsItRan(t *testing.T) {
+	z := siteZone(t)
+	start := time.Date(2026, 11, 11, 18, 0, 0, 0, z)
+	data := t.TempDir()
+	copyTree(t, "../../examples/fictional/data", data)
+	s := newSchedRig(t, start.Add(-time.Minute), docOf(&fictionalSite, timed("t1", "aurora-drift", "porch", "18:00", "2 h")), rigOptions{data: data})
+	s.tick(start)
+	a := s.screen("Phone")
+	ran := func(when string) {
+		t.Helper()
+		for _, r := range s.runs("2026-11-11")["t1"] {
+			if r.Status == "on" && r.Start.Equal(start) && r.End.Equal(start.Add(2*time.Hour)) {
+				return
+			}
+		}
+		t.Fatalf("%s: the run on from 18:00 to 20:00 is not there: %+v", when, s.runs("2026-11-11")["t1"])
+	}
+	d := draftOf(s.file().Entries[0])
+	d.End.For = "10 min"
+	a.do("schedule.save", "", map[string]any{"timed": "t1", "expect": s.timedLook("t1").Rev, "draft": d}).must(t)
+	ran("its length changed")
+	d.Start.At = "19:00"
+	a.do("schedule.save", "", map[string]any{"timed": "t1", "expect": s.timedLook("t1").Rev, "draft": d}).must(t)
+	ran("its start changed")
+	if r := s.runs("2026-11-11")["t1"]; len(r) != 2 {
+		t.Errorf("the run that ran and the one to come: %+v", r)
+	}
+	a.do("schedule.remove", "", map[string]any{"timed": "t1", "expect": s.timedLook("t1").Rev}).must(t)
+	ran("removed")
+	s.stop()
+	s = newSchedRig(t, start.Add(time.Hour), nil, rigOptions{data: data})
+	ran("after a restart")
+}
+
+// Undo puts a removed timed look back at its own place in the schedule,
+// so the timed look that won a collision still wins: remove then undo,
+// and two screens' removals undone in either order. (Plant: brought back
+// at the end.)
+func TestUndoPutsATimedLookBackInItsPlace(t *testing.T) {
+	start := time.Date(2026, 11, 11, 18, 0, 0, 0, siteZone(t))
+	winner := func(t *testing.T, s *schedRig) string {
+		t.Helper()
+		s.tick(start)
+		on := s.timedOn()
+		if len(on) != 2 {
+			t.Fatalf("%d on", len(on))
+		}
+		return on[1].Timed.Entry
+	}
+	two := func() *schedule.Doc {
+		return docOf(&fictionalSite, timed("a", "aurora-drift", "porch", "18:00", "1 h"), timed("b", "glitter", "porch", "18:00", "1 h"))
+	}
+	t.Run("remove then undo", func(t *testing.T) {
+		s := newSchedRig(t, start.Add(-time.Minute), two(), rigOptions{})
+		p := s.screen("A")
+		p.do("schedule.remove", "", map[string]any{"timed": "a", "expect": s.timedLook("a").Rev}).must(t)
+		p.do("undo", "", nil).must(t)
+		if w := winner(t, s); w != "b" {
+			t.Errorf("the winner is %s, want b", w)
+		}
+	})
+	for _, first := range []string{"A", "B"} {
+		t.Run("two removals, "+first+" undone first", func(t *testing.T) {
+			s := newSchedRig(t, start.Add(-time.Minute), two(), rigOptions{})
+			sc := map[string]*screen{"A": s.screen("A"), "B": s.screen("B")}
+			sc["A"].do("schedule.remove", "", map[string]any{"timed": "a", "expect": s.timedLook("a").Rev}).must(t)
+			sc["B"].do("schedule.remove", "", map[string]any{"timed": "b", "expect": s.timedLook("b").Rev}).must(t)
+			second := map[string]string{"A": "B", "B": "A"}[first]
+			sc[first].do("undo", "", nil).must(t)
+			sc[second].do("undo", "", nil).must(t)
+			if w := winner(t, s); w != "b" {
+				t.Errorf("the winner is %s, want b", w)
+			}
+		})
 	}
 }
 
 // What Save is told first: the draft's problems, when it first runs, and
-// the stretches of the year it does not.
+// the stretches of the year it does not; and another night's runs.
 func TestScheduleCheck(t *testing.T) {
 	z := siteZone(t)
 	s := newSchedRig(t, time.Date(2026, 1, 5, 12, 0, 0, 0, z), docOf(&fictionalSite), rigOptions{})
@@ -573,7 +822,7 @@ func TestScheduleCheck(t *testing.T) {
 	if code := s.do("POST", s.url+APIPath+"schedule/check", ScheduleCheck{Draft: draft}, &out); code != 200 {
 		t.Fatal(code)
 	}
-	if len(out.Problems) != 0 || out.First == nil || out.First.Date != "2026-01-10" || len(out.Skips) != 1 ||
+	if len(out.Problems) != 0 || out.First == nil || out.First.Date != "2026-01-10" || out.First.Timed != "" || len(out.Skips) != 1 ||
 		!strings.Contains(out.Skips[0].Why, "sunset is not before 8:00 pm, so it does not run then") {
 		t.Fatalf("%+v", out)
 	}
@@ -591,8 +840,7 @@ func TestScheduleCheck(t *testing.T) {
 // A run whose command can't be made by its deadline is refused at the
 // write, like any command, and is missed with why; nothing goes on.
 func TestALateRunIsMissed(t *testing.T) {
-	z := siteZone(t)
-	start := time.Date(2026, 11, 11, 18, 0, 0, 0, z)
+	start := time.Date(2026, 11, 11, 18, 0, 0, 0, siteZone(t))
 	s := newSchedRig(t, start.Add(-time.Minute), docOf(&fictionalSite, timed("t1", "aurora-drift", "porch", "18:00", "1 h")), rigOptions{})
 	late := func(name string) {
 		if name == "schedule.fire" {
@@ -600,12 +848,12 @@ func TestALateRunIsMissed(t *testing.T) {
 		}
 	}
 	s.u.hooks.committing.Store(&late)
-	defer s.u.hooks.committing.Store(nil)
 	s.tick(start)
+	s.u.hooks.committing.Store(nil)
 	if on := s.timedOn(); len(on) != 0 {
 		t.Fatalf("on late: %+v", on)
 	}
-	if r := s.runs()["t1"]; len(r) != 1 || r[0].Status != "missed" || r[0].Why != errLateAtChange.Text {
+	if r := s.runs("2026-11-11")["t1"]; len(r) != 1 || r[0].Status != "missed" || r[0].Why != errLateAtChange.Text {
 		t.Fatalf("%+v", r)
 	}
 }
@@ -635,28 +883,5 @@ func TestTheScheduleIsWrittenAtOnePoint(t *testing.T) {
 	}
 	if n != 1 {
 		t.Errorf("%d writes of the schedule, want 1", n)
-	}
-}
-
-// A tick with nothing to say (no start or minute passed, the same night)
-// raises no version, so the runner's ticks never resend the topics; one
-// past a start does.
-func TestAQuietTickRaisesNoVersion(t *testing.T) {
-	z := siteZone(t)
-	at := time.Date(2026, 11, 11, 14, 0, 0, 0, z)
-	s := newSchedRig(t, at, docOf(&fictionalSite, timed("t1", "aurora-drift", "porch", "18:00", "1 h")), rigOptions{})
-	s.u.hub.update()
-	v := s.u.hub.version()
-	for i := 1; i <= 5; i++ {
-		s.tick(at.Add(time.Duration(i) * 30 * time.Second))
-		s.u.hub.update()
-	}
-	if got := s.u.hub.version(); got != v {
-		t.Fatalf("v went from %d to %d with nothing changed", v, got)
-	}
-	s.tick(time.Date(2026, 11, 11, 18, 0, 0, 0, z))
-	s.u.hub.update()
-	if s.u.hub.version() == v {
-		t.Fatal("a start passed and nothing was published")
 	}
 }

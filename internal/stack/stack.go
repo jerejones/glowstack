@@ -121,8 +121,9 @@ type Layer struct {
 
 // Timed is a timed look's mark on the layer it put on (Layer.Timed).
 type Timed struct {
-	Entry string    `json:"entry"`
-	Ends  time.Time `json:"ends"`
+	Entry  string    `json:"entry"`
+	Starts time.Time `json:"starts"`
+	Ends   time.Time `json:"ends"`
 }
 
 // endedBy is who a layer's lifetime ending at t is recorded as: the

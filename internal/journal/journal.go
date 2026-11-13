@@ -161,6 +161,16 @@ type Entry struct {
 	IDs []string `json:"ids,omitempty"`
 	// Text is the change as a sentence: "Command line put Solid on Porch".
 	Text string `json:"text"`
+	// Run, on a timed look's put-on, is the run it put on: its start and
+	// end as the schedule worked them out then, which a later change to
+	// the timed look does not change.
+	Run *Run `json:"run,omitempty"`
+}
+
+// Run is a timed look's run (Entry.Run).
+type Run struct {
+	Start time.Time `json:"start"`
+	End   time.Time `json:"end"`
 }
 
 // Bounds of the history.
@@ -268,6 +278,10 @@ func (j *Journal) Record(e Entry) Entry {
 		e.At = j.now()
 	}
 	e.IDs = slices.Clone(e.IDs)
+	if e.Run != nil {
+		r := *e.Run
+		e.Run = &r
+	}
 	e.Seq = j.next
 	j.next++
 	if e.By.Step != "" {
