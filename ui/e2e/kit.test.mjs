@@ -57,6 +57,9 @@ describe('the controls kit', () => {
    */
   async function open(options) {
     const ctx = await browser.newContext(options);
+    // The page's clock: Playwright's, installed before the page loads and running as real time does, so a
+    // read can stop the page's timers (paused) while a gesture is sent, or advance them (runFor).
+    await ctx.clock.install();
     const link = await socketSwitch(ctx);
     // what is scrolling: each target from its scroll until the browser says that scroll ended (a fling's too)
     await ctx.addInitScript(() => {
@@ -407,6 +410,27 @@ describe('the controls kit', () => {
     });
     const cards = page.getByRole('region', { name: 'Cards: a pulse, and taken off' });
     const theCard = cards.getByRole('group', { name: 'Hearth glow on Porch' });
+    // The card taken off says "Taken off." once collapseMs() has passed on the page's clock (the deleted M4
+    // case's bounds, on a controlled clock: review 9): with motion not before the collapse token's 200 ms and
+    // at it; under reduced motion at once. Put back after.
+    const takeOff = (collapse) => paused(page, async () => {
+      const out = [];
+      const shown = async () => (await cards.getByText('Taken off.').count()) > 0;
+      await cards.getByRole('button', { name: 'Take off', exact: true }).click();
+      if (collapse > 0) {
+        await page.clock.runFor(collapse - 1);
+        await committed(page);
+        if (await shown()) out.push(`at ${width} px: the card says "Taken off." ${collapse - 1} ms after Take off, before its ${collapse} ms`);
+      }
+      await page.clock.runFor(collapse > 0 ? 1 : 0);
+      await committed(page);
+      if (!(await shown())) out.push(`at ${width} px: the card does not say "Taken off." ${collapse} ms after Take off${collapse ? '' : ', under reduced motion'}`);
+      const putBack = cards.getByRole('button', { name: 'Put it back', exact: true });
+      if (await putBack.count()) await putBack.click();
+      await page.clock.runFor(collapse);
+      await committed(page);
+      return out;
+    });
     const pulse = async () => {
       await cards.getByRole('button', { name: 'Someone else changed it' }).click();
       await when(theCard, (e) => getComputedStyle(e).animationName !== 'none');
@@ -419,6 +443,7 @@ describe('the controls kit', () => {
       if (card) {
         const was = await pulse();
         if (was !== '0.6s') problems.push(`at ${width} px: with motion the card pulses for ${was}, not 0.6s`);
+        problems.push(...(await takeOff(200)));
       }
       await page.emulateMedia({ reducedMotion: 'reduce' });
       const still0 = await motion();
@@ -426,6 +451,7 @@ describe('the controls kit', () => {
       if (card) {
         const was = await pulse();
         if (was !== '0s') problems.push(`at ${width} px: under reduced motion the card pulses for ${was}`);
+        problems.push(...(await takeOff(0)));
       }
       await page.getByRole('button', { name: 'Open a sheet' }).click();
       const panel = page.locator('dialog[open] > div');
@@ -433,7 +459,16 @@ describe('the controls kit', () => {
       const slide = await panel.evaluate((e) => getComputedStyle(e).transitionDuration);
       if (slide !== '0s') problems.push(`at ${width} px: under reduced motion the sheet slides for ${slide}`);
       // With tap, a tap on the sheet's own stepper reaches the consumer once (the deleted M7 case, in a sheet).
-      if (tap) problems.push(...(await tapOnce(page, page.getByRole('group', { name: 'Band width, in the sheet', exact: true }), `at ${width} px: the sheet`)));
+      if (tap) {
+        problems.push(...(await tapOnce(page, page.getByRole('group', { name: 'Band width, in the sheet', exact: true }), `at ${width} px: the sheet`)));
+        // The sheet's own stepper and sliders, in the sheet's scroller (the deleted M1, M7 and M8 cases ran there too).
+        const send = await toucher(page);
+        const sheetPanel = await page.evaluateHandle(() => document.querySelector('dialog[open] > div'));
+        problems.push(...(await stepperGestures(page, send, page.getByRole('group', { name: 'Band width, in the sheet', exact: true }), sheetPanel, `at ${width} px: the sheet`)));
+        problems.push(...(await rangeScrolls(page, send, page.locator('dialog[open]'), ['Speed', 'Brightness of Hearth glow, in the sheet'], sheetPanel, `at ${width} px: the sheet`)));
+        await sheetPanel.dispose();
+        await send.detach();
+      }
       // The sheet's title as the link goes and comes back: --t1, then --step-t1 (each as the root resolves it).
       const title = () => page.evaluate(() => {
         const as = (v) => { const p = document.createElement('span'); p.style.color = v; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c; };
@@ -695,13 +730,14 @@ describe('the controls kit', () => {
    */
   async function lengthUnits(page) {
     const problems = [];
+    const width = await page.evaluate(() => innerWidth);
     const units = page.getByRole('radiogroup', { name: 'Palette repeats every, typed in', exact: true });
     // The live length's, not a specimen's: by its slider, which stays while the editor takes the units' place.
     const length = page.getByRole('slider', { name: 'Palette repeats every', exact: true }).locator("xpath=ancestor::div[contains(@class, 'length')][1]");
     const unit = async (name) => {
       const r = units.getByRole('radio', { name });
       await r.click();
-      if ((await r.getAttribute('aria-checked')) !== 'true') problems.push(`the length's unit ${name} pressed, and not chosen`);
+      if ((await r.getAttribute('aria-checked')) !== 'true') problems.push(`at ${width} px: the length's unit ${name} pressed, and not chosen`);
     };
     await unit(/ ft$/);
     await length.getByRole('button', { name: 'Type it in feet' }).click();
@@ -710,12 +746,12 @@ describe('the controls kit', () => {
     await feet.press('Enter');
     await feet.waitFor({ state: 'detached' });
     const offered = await units.getByRole('radio').evaluateAll((rs) => rs.map((r) => r.textContent.trim()));
-    for (const want of ['20 ft', '6.1 m']) if (!offered.includes(want)) problems.push(`20 typed in feet: the length offers ${JSON.stringify(offered)}, not "${want}"`);
+    for (const want of ['20 ft', '6.1 m']) if (!offered.includes(want)) problems.push(`at ${width} px: 20 typed in feet: the length offers ${JSON.stringify(offered)}, not "${want}"`);
     await unit(/ lights$/);
     await length.getByRole('button', { name: 'Type it in lights' }).click();
     const lights = length.getByRole('textbox', { name: 'Palette repeats every, in lights' });
     const keyboard = await lights.getAttribute('inputmode');
-    if (keyboard !== 'numeric') problems.push(`lights open the ${keyboard} keyboard, not the numeric one`);
+    if (keyboard !== 'numeric') problems.push(`at ${width} px: lights open the ${keyboard} keyboard, not the numeric one`);
     await lights.press('Escape');
     await lights.waitFor({ state: 'detached' });
     await unit(/ m$/);
@@ -736,6 +772,7 @@ describe('the controls kit', () => {
    */
   async function lostEditors(page, link) {
     const problems = [];
+    const width = await page.evaluate(() => innerWidth);
     const frames = () => page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
     const slider = page.getByRole('slider', { name: 'Palette repeats every', exact: true });
     const band = page.getByRole('group', { name: 'Band width', exact: true });
@@ -749,9 +786,9 @@ describe('the controls kit', () => {
     const pending = was.band.startsWith('24 ') ? '7' : '24';
     await typed.fill(pending);
     const kept = async (when) => {
-      if ((await slider.getAttribute('aria-valuetext')) !== was.length) problems.push(`${when}: the length says ${await slider.getAttribute('aria-valuetext')}, not ${was.length}`);
-      if ((await meters.count()) !== 1 || (await meters.inputValue()) !== '5') problems.push(`${when}: the length's field ${(await meters.count()) ? `holds ${JSON.stringify(await meters.inputValue())}` : 'is gone'}, not the 5 typed`);
-      if ((await typed.count()) !== 1 || (await typed.inputValue()) !== pending) problems.push(`${when}: the stepper's field ${(await typed.count()) ? `holds ${JSON.stringify(await typed.inputValue())}` : 'is gone'}, not the ${pending} typed`);
+      if ((await slider.getAttribute('aria-valuetext')) !== was.length) problems.push(`at ${width} px: ${when}: the length says ${await slider.getAttribute('aria-valuetext')}, not ${was.length}`);
+      if ((await meters.count()) !== 1 || (await meters.inputValue()) !== '5') problems.push(`at ${width} px: ${when}: the length's field ${(await meters.count()) ? `holds ${JSON.stringify(await meters.inputValue())}` : 'is gone'}, not the 5 typed`);
+      if ((await typed.count()) !== 1 || (await typed.inputValue()) !== pending) problems.push(`at ${width} px: ${when}: the stepper's field ${(await typed.count()) ? `holds ${JSON.stringify(await typed.inputValue())}` : 'is gone'}, not the ${pending} typed`);
     };
     await link.down();
     try {
@@ -760,7 +797,7 @@ describe('the controls kit', () => {
         const apply = field.locator('xpath=ancestor::form').getByRole('button', { name: 'Apply' });
         const line = await apply.getAttribute('aria-describedby');
         const says = line ? await page.locator(`[id="${line}"]`).innerText() : '';
-        if (!(await apply.isDisabled()) || !/Reconnecting to Glowstack/.test(says)) problems.push(`with the link lost, ${what}'s Apply is ${(await apply.isDisabled()) ? 'off' : 'on'}, and says ${JSON.stringify(says)}`);
+        if (!(await apply.isDisabled()) || !/Reconnecting to Glowstack/.test(says)) problems.push(`at ${width} px: with the link lost, ${what}'s Apply is ${(await apply.isDisabled()) ? 'off' : 'on'}, and says ${JSON.stringify(says)}`);
         if (await field.count()) await field.press('Enter');
       }
       await kept('Enter pressed in each field with the link lost');
@@ -776,7 +813,7 @@ describe('the controls kit', () => {
       const apply = field.locator('xpath=ancestor::form').getByRole('button', { name: 'Apply' });
       const line = await apply.getAttribute('aria-describedby');
       const says = line ? await page.locator(`[id="${line}"]`).innerText() : '';
-      if ((await apply.isDisabled()) || /Reconnecting|Lost touch/.test(says)) problems.push(`the link back, ${what}'s Apply is ${(await apply.isDisabled()) ? 'off' : 'on'}${says ? `, and says ${JSON.stringify(says)}` : ''}`);
+      if ((await apply.isDisabled()) || /Reconnecting|Lost touch/.test(says)) problems.push(`at ${width} px: the link back, ${what}'s Apply is ${(await apply.isDisabled()) ? 'off' : 'on'}${says ? `, and says ${JSON.stringify(says)}` : ''}`);
     }
     if (await meters.count()) {
       await meters.locator('xpath=ancestor::form').getByRole('button', { name: 'Cancel' }).click();
@@ -787,7 +824,7 @@ describe('the controls kit', () => {
       await band.waitFor();
     }
     const now = { length: await slider.getAttribute('aria-valuetext'), band: await band.getByRole('button', { name: /Type a number$/ }).getAttribute('aria-label') };
-    if (JSON.stringify(now) !== JSON.stringify(was)) problems.push(`left by Cancel and Escape: ${JSON.stringify(now)}, not ${JSON.stringify(was)}`);
+    if (JSON.stringify(now) !== JSON.stringify(was)) problems.push(`at ${width} px: left by Cancel and Escape: ${JSON.stringify(now)}, not ${JSON.stringify(was)}`);
     return problems;
   }
 
@@ -831,12 +868,53 @@ describe('the controls kit', () => {
   const heardSoFar = (page) => page.evaluate(() => window.__heard);
 
   /**
+   * paused runs fn with the page's clock stopped, then lets it run again: no timer of the page fires, and no
+   * time passes as the page sees it, however long this process takes between two commands (review 9,
+   * finding 6: a tap sent as two commands became a hold when the test was held up for 450 ms between them).
+   * pauseAt needs a time ahead of the page's, so the clock first runs on 1 s at most, the timers due in it
+   * firing in order: less than the socket's checks allow (a ping every 500 ms, Checking after 1500 ms
+   * unanswered). Inside fn, page.clock.runFor(ms) advances the page's time by exactly ms.
+   */
+  async function paused(page, fn) {
+    const now = await page.evaluate(() => Date.now());
+    await page.clock.pauseAt(now + 1000);
+    try {
+      return await fn();
+    } finally {
+      await page.clock.resume();
+    }
+  }
+
+  /**
+   * committed waits until React has committed what the page's events and timers asked of it: two of the
+   * page's own task turns, after React's scheduler task (a MessageChannel message, which the clock does not
+   * hold). Not a wait for time: it ends as soon as the page has run what was already queued.
+   */
+  const committed = (page) => page.evaluate(async () => {
+    for (let i = 0; i < 2; i++) await new Promise((ok) => { const c = new MessageChannel(); c.port1.onmessage = () => ok(); c.port2.postMessage(0); });
+  });
+
+  /** toucher sends CDP touch events to the page: send(type, x, y); send.detach() when done. */
+  async function toucher(page) {
+    const cdp = await page.context().newCDPSession(page);
+    const send = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+    send.detach = () => cdp.detach();
+    return send;
+  }
+
+  /** The number a stepper shows (its number button's words). */
+  const shownNumber = async (group) => Number(/^(\d+)/.exec((await group.getByRole('button', { name: /Type a number$/ }).getAttribute('aria-label')) ?? '')?.[1]);
+
+  /**
    * tapOnce taps a stepper's "One more" with a real touch (CDP touch events, as the deleted M7 case
    * did) and counts what reached the page's consumer: /kit wraps each handler it gives a control in
    * heard, which dispatches 'kit-heard' (KitPage.tsx). One tap is one report, and the number one
    * more (the deleted case's "a tap steps once", counted, in the page and in the sheet): a report
-   * made twice with the same value shows one more but is two. Read once the number has changed: the
-   * press reports and React commits in the one event, so the count is settled then. Returns the problems.
+   * made twice with the same value shows one more but is two. The touch's start and end are sent with
+   * the page's clock stopped (paused), so the tap is a tap however slow this process is. Read once a
+   * report has arrived or the number has changed (either ends the wait, so a report that changes
+   * nothing is named, review 9 finding 5): the press reports and React commits in the one event, so
+   * the count is settled then. A later, delayed report is not looked for. Returns the problems.
    */
   async function tapOnce(page, group, where) {
     await listen(page);
@@ -845,17 +923,220 @@ describe('the controls kit', () => {
     await more.evaluate((e) => e.scrollIntoView({ block: 'center' }));
     await presented(page);
     const was = await number.getAttribute('aria-label');
-    const before = await page.evaluate(() => window.__heard);
+    const before = await heardSoFar(page);
     const b = await more.boundingBox();
-    const cdp = await page.context().newCDPSession(page);
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x + b.width / 2, y: b.y + b.height / 2 }] });
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await cdp.detach();
-    await page.waitForFunction(([e, was]) => e.getAttribute('aria-label') !== was, [await number.elementHandle(), was]);
-    const heard = (await page.evaluate(() => window.__heard)) - before;
-    const now = await number.getAttribute('aria-label');
+    const send = await toucher(page);
+    await paused(page, async () => {
+      await send('touchStart', b.x + b.width / 2, b.y + b.height / 2);
+      await send('touchEnd');
+    });
+    await send.detach();
+    const read = async () => ({ heard: (await heardSoFar(page)) - before, now: await number.getAttribute('aria-label') });
+    try {
+      await page.waitForFunction(([e, was, before]) => window.__heard > before || e.getAttribute('aria-label') !== was, [await number.elementHandle(), was, before]);
+    } catch (err) {
+      const r = await read();
+      return [`${where}: a tap on "One more" at "${was}": nothing came of it (${r.heard} reports, the number "${r.now}"; ${String(err).split('\n')[0]})`];
+    }
+    const { heard, now } = await read();
     const once = `${Number(/^(\d+)/.exec(was)?.[1]) + 1} lights. Type a number`;
     return heard === 1 && now === once ? [] : [`${where}: a tap on "One more" at "${was}" reached the consumer ${heard} times, and the number says "${now}": not once, and "${once}"`];
+  }
+
+  /**
+   * stepperGestures holds what the deleted M7 and M8 cases held of each of a stepper's two buttons, in
+   * the scroller it is in (the page, or a sheet's panel): a vertical swipe begun on the button scrolls
+   * and steps nothing, and reaches no consumer; a finger held on it steps three times or more (the rule's
+   * 450 and 80 ms are pressRepeat.test.ts's; here 730 ms of the page's clock), and a pan after that is
+   * the hold's, so nothing scrolls (the touchmove listener each button carries, Settings.tsx). Each
+   * gesture is sent with the page's clock stopped, so no hold can start inside a swipe however slow
+   * this process is, and the hold's time is exactly what runFor gives it. Returns the problems.
+   */
+  async function stepperGestures(page, send, group, scroller, where) {
+    const problems = [];
+    const top = () => scroller.evaluate((s) => s.scrollTop);
+    const down = () => scroller.evaluate((s) => (s.scrollHeight - s.clientHeight - s.scrollTop >= s.scrollTop ? 1 : -1));
+    for (const which of ['One less', 'One more']) {
+      const button = group.getByRole('button', { name: new RegExp(`^${which}`) });
+      const place = async () => {
+        await button.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+        await presented(page);
+        const b = await button.boundingBox();
+        return { x: b.x + b.width / 2, y: b.y + b.height / 2, dir: await down(), top: await top(), n: await shownNumber(group), heard: await heardSoFar(page) };
+      };
+      // A swipe.
+      let at = await place();
+      await paused(page, async () => {
+        await send('touchStart', at.x, at.y);
+        for (const dy of [-20, -60, -100, -140]) await send('touchMove', at.x, at.y + at.dir * dy);
+        await send('touchEnd');
+      });
+      await presented(page);
+      if ((await top()) === at.top) problems.push(`${where}: a swipe begun on "${which}" did not scroll`);
+      if ((await shownNumber(group)) !== at.n) problems.push(`${where}: a swipe begun on "${which}" stepped: ${at.n} to ${await shownNumber(group)}`);
+      const heard = (await heardSoFar(page)) - at.heard;
+      if (heard) problems.push(`${where}: a swipe begun on "${which}": ${heard} reports reached the consumer`);
+      // A hold, then a pan.
+      at = await place();
+      const held = await paused(page, async () => {
+        await send('touchStart', at.x, at.y);
+        await page.clock.runFor(450 + 3 * 80 + 40);
+        await committed(page);
+        const n = await shownNumber(group);
+        for (const dy of [-20, -60, -100, -140]) await send('touchMove', at.x, at.y + at.dir * dy);
+        await send('touchEnd');
+        return n;
+      });
+      await presented(page);
+      const steps = which === 'One more' ? held - at.n : at.n - held;
+      if (steps < 3) problems.push(`${where}: a finger held on "${which}" for 730 ms of the page's clock: ${at.n} to ${held}, not three steps or more`);
+      if ((await top()) !== at.top) problems.push(`${where}: a finger held on "${which}", then panned: it scrolled`);
+    }
+    return problems;
+  }
+
+  /**
+   * rangeScrolls sends the slow-start-then-up path (the kept case's, Chrome's own order) to each named
+   * slider in a scroller, as the deleted M1 case did to the sheet's two: the scroller scrolls, the value
+   * stays, and no report reaches the consumer. Sent with the page's clock stopped. Returns the problems.
+   */
+  async function rangeScrolls(page, send, within, names, scroller, where) {
+    const problems = [];
+    for (const name of names) {
+      const range = within.getByRole('slider', { name, exact: true });
+      await range.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+      await presented(page);
+      const b = await range.boundingBox();
+      const x = b.x + b.width * 0.6;
+      const y = b.y + b.height / 2;
+      const was = { value: await range.inputValue(), top: await scroller.evaluate((s) => s.scrollTop), heard: await heardSoFar(page) };
+      const dir = await scroller.evaluate((s) => (s.scrollHeight - s.clientHeight - s.scrollTop >= s.scrollTop ? 1 : -1));
+      await paused(page, async () => {
+        await send('touchStart', x, y);
+        for (const [dx, dy] of [[1, 0], [2, 0], [3, -1], [4, -1], [5, -2], [6, -2], [6, -40], [6, -90], [6, -140]]) await send('touchMove', x + dx, y + dir * dy);
+        await send('touchEnd');
+      });
+      await presented(page);
+      if ((await scroller.evaluate((s) => s.scrollTop)) === was.top) problems.push(`${where}: a slow start then up on "${name}" did not scroll`);
+      if ((await range.inputValue()) !== was.value) problems.push(`${where}: a slow start then up on "${name}" moved it: ${was.value} to ${await range.inputValue()}`);
+      const heard = (await heardSoFar(page)) - was.heard;
+      if (heard) problems.push(`${where}: a slow start then up on "${name}": ${heard} reports reached the consumer`);
+    }
+    return problems;
+  }
+
+  /**
+   * cutHold holds the deleted M5 case's held stepper on the page's clock (390): a finger held on "One more"
+   * steps; the link is lost while it is held, and in a further second of the page's clock nothing more is
+   * stepped; the link comes back with the finger still down, and in another second nothing starts again;
+   * the finger lifts, and still nothing. usePressRepeat stops its machine when the control goes off, and
+   * the press's permit is void from then (gestures.ts): either is enough, the read holds that the page shows
+   * neither defeated. Leaves the link up. Returns the problems.
+   */
+  async function cutHold(page, link, send) {
+    const problems = [];
+    const group = page.getByRole('group', { name: 'Band width', exact: true });
+    const more = group.getByRole('button', { name: /^One more/ });
+    await more.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    await presented(page);
+    const b = await more.boundingBox();
+    const x = b.x + b.width / 2;
+    const y = b.y + b.height / 2;
+    const start = await shownNumber(group);
+    const seen = {};
+    try {
+      await paused(page, async () => {
+        await send('touchStart', x, y);
+        await page.clock.runFor(450 + 2 * 80 + 40);
+        await committed(page);
+        await link.down();
+        await page.waitForFunction(() => document.querySelector('[data-gate]')?.hasAttribute('data-stale'));
+        await committed(page);
+        seen.cut = await shownNumber(group);
+        await page.clock.runFor(1000);
+        await committed(page);
+        seen.lost = await shownNumber(group);
+      });
+    } finally {
+      link.up();
+    }
+    await page.evaluate(() => dispatchEvent(new Event('online')));
+    await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true' && !document.querySelector('[data-gate][data-stale]'));
+    await paused(page, async () => {
+      await page.clock.runFor(1000);
+      await committed(page);
+      seen.back = await shownNumber(group);
+      await send('touchEnd');
+      await page.clock.runFor(200);
+      await committed(page);
+      seen.lifted = await shownNumber(group);
+    });
+    if (!(seen.cut >= start + 2)) problems.push(`a finger held on "One more": ${start} to ${seen.cut} before the link was lost, not two steps or more`);
+    for (const [when, n] of [['in the second after the link was lost', seen.lost], ['in the second after it came back', seen.back], ['when the finger lifted', seen.lifted]]) {
+      if (n !== seen.cut) problems.push(`the hold cut by the link: ${seen.cut} to ${n} ${when}`);
+    }
+    return problems;
+  }
+
+  /**
+   * cutDrag holds the deleted M6 case on the strip "Brightness of Plum dusk" with the mouse (390): a drag
+   * under way when the link is lost moves nothing after, and its release commits nothing; a press begun
+   * while the link is lost, released after it is back, changes and commits nothing; then a fresh press
+   * and release sets the value and commits it ("Let go at N%.", review 9 finding 11: the mouse's release
+   * is rangeInput's onPointerUp, a path the key's step does not take). Each read follows the event it
+   * reads, settled (the strip reports in the event). Leaves the link up. Returns the problems.
+   */
+  async function cutDrag(page, link) {
+    const problems = [];
+    const range = page.getByRole('slider', { name: 'Brightness of Plum dusk', exact: true });
+    const letGo = () => page.getByText(/Let go at|Each strip reports/).first().innerText();
+    await range.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    await presented(page);
+    const b = await range.boundingBox();
+    const at = (f) => [b.x + b.width * f, b.y + b.height / 2];
+    const lost = async () => {
+      await link.down();
+      await page.waitForFunction(() => document.querySelector('[data-gate]')?.hasAttribute('data-stale'));
+    };
+    const back = async () => {
+      link.up();
+      await page.evaluate(() => dispatchEvent(new Event('online')));
+      await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true' && !document.querySelector('[data-gate][data-stale]'));
+    };
+    // A drag under way when the link goes.
+    await page.mouse.move(...at(0.3));
+    await page.mouse.down();
+    await page.mouse.move(...at(0.4));
+    const said = await letGo();
+    try {
+      await lost();
+      const cut = await range.inputValue();
+      await page.mouse.move(...at(0.7));
+      if ((await range.inputValue()) !== cut) problems.push(`a drag under way when the link was lost moved on: ${cut} to ${await range.inputValue()}`);
+      await page.mouse.up();
+      if ((await letGo()) !== said) problems.push(`a drag cut by the link committed: ${JSON.stringify(await letGo())}`);
+      // A press begun while the link is lost, released once it is back.
+      const was = await range.inputValue();
+      await page.mouse.move(...at(0.2));
+      await page.mouse.down();
+      await back();
+      await page.mouse.move(...at(0.25));
+      await page.mouse.up();
+      if ((await range.inputValue()) !== was) problems.push(`a press begun while the link was lost changed the strip: ${was} to ${await range.inputValue()}`);
+      if ((await letGo()) !== said) problems.push(`a press begun while the link was lost committed: ${JSON.stringify(await letGo())}`);
+    } finally {
+      await page.mouse.up();
+      if (await page.evaluate(() => !!document.querySelector('[data-gate][data-stale]'))) await back();
+    }
+    // A fresh press and release.
+    const before = await range.inputValue();
+    await page.mouse.move(...at(0.8));
+    await page.mouse.down();
+    await page.mouse.up();
+    const after = await range.inputValue();
+    if (after === before) problems.push(`a fresh press at 80% left the strip at ${before}`);
+    if ((await letGo()) !== `Let go at ${after}%.`) problems.push(`a fresh press and release at ${after}% committed ${JSON.stringify(await letGo())}, not "Let go at ${after}%."`);
+    return problems;
   }
 
   /**
@@ -983,9 +1264,11 @@ describe('the controls kit', () => {
             e.parentElement.addEventListener(type, (ev) => window.__trace.push(type.startsWith('touch') ? [type] : [type, ev.pointerType, ev.pointerId, ev.button, type === 'pointercancel' ? 0 : Math.round((ev.clientX - x0) * 10) / 10]), { passive: true, signal: window.__traceStop.signal });
           }
         }, x);
-        await send('touchStart', x, y);
-        for (const [dx, dy] of path) await send('touchMove', x + dx, y + dy);
-        await send('touchEnd');
+        await paused(page, async () => {
+          await send('touchStart', x, y);
+          for (const [dx, dy] of path) await send('touchMove', x + dx, y + dy);
+          await send('touchEnd');
+        });
         await presented(page); // the browser's scroll, drawn
         const events = await page.evaluate(() => { window.__traceStop.abort(); return window.__trace; });
         traces[name] = { want, events };
@@ -999,51 +1282,9 @@ describe('the controls kit', () => {
         const recorded = fixture.traces[name];
         if (!record && shape(events) !== shape(recorded.events)) problems.push(`${name}: Chrome ${browser.version()} sent ${shape(events)}; touchTraces.json (Chrome ${fixture.chrome}) has ${shape(recorded.events)}: record it again (GLOWSTACK_RECORD_TOUCH=1)`);
       }
-      // A vertical swipe begun on each of a stepper's buttons scrolls the page and steps nothing (the
-      // deleted M7 case, in the page): the stepper's touchmove listener is not passive, and prevents the
-      // pan only once a hold is claimed (Settings.tsx; when it is claimed is pressRepeat.test.ts's).
-      const stepper = page.getByRole('group', { name: 'Band width', exact: true });
-      for (const which of ['One less', 'One more']) {
-        const button = stepper.getByRole('button', { name: new RegExp(`^${which}`) });
-        await button.evaluate((e) => e.scrollIntoView({ block: 'center' }));
-        await presented(page);
-        const number = await stepper.getByRole('button', { name: /Type a number$/ }).getAttribute('aria-label');
-        const top = await page.evaluate(() => scrollY);
-        const heardBefore = await heardSoFar(page);
-        const dir = await page.evaluate(() => (document.scrollingElement.scrollHeight - innerHeight - scrollY >= scrollY ? 1 : -1));
-        const b = await button.boundingBox();
-        const x = b.x + b.width / 2;
-        const y = b.y + b.height / 2;
-        await send('touchStart', x, y);
-        for (const dy of [-20, -60, -100, -140]) await send('touchMove', x, y + dir * dy);
-        await send('touchEnd');
-        await presented(page);
-        if ((await page.evaluate(() => scrollY)) === top) problems.push(`a swipe begun on "${which}" did not scroll the page`);
-        const after = await stepper.getByRole('button', { name: /Type a number$/ }).getAttribute('aria-label');
-        if (after !== number) problems.push(`a swipe begun on "${which}" stepped: ${number} to ${after}`);
-        const heard = (await heardSoFar(page)) - heardBefore;
-        if (heard) problems.push(`a swipe begun on "${which}": ${heard} reports reached the consumer`);
-      }
-      // A finger held still on "One more" repeats (the rule's 450 and 80 ms are pressRepeat.test.ts's): read once
-      // three steps are shown. Then a pan is the hold's (the deleted M8 case): the stepper's touchmove listener
-      // prevents it once the hold is claimed, so the page does not scroll.
-      {
-        const more = stepper.getByRole('button', { name: /^One more/ });
-        await more.evaluate((e) => e.scrollIntoView({ block: 'center' }));
-        await presented(page);
-        const was = Number(/^(\d+)/.exec(await stepper.getByRole('button', { name: /Type a number$/ }).getAttribute('aria-label'))?.[1]);
-        const top = await page.evaluate(() => scrollY);
-        const dir = await page.evaluate(() => (document.scrollingElement.scrollHeight - innerHeight - scrollY >= scrollY ? 1 : -1));
-        const b = await more.boundingBox();
-        const x = b.x + b.width / 2;
-        const y = b.y + b.height / 2;
-        await send('touchStart', x, y);
-        await page.waitForFunction(([g, w]) => Number(/^(\d+)/.exec(g.querySelector('[aria-label$="Type a number"]')?.getAttribute('aria-label') ?? '')?.[1]) >= w + 3, [await stepper.elementHandle(), was]);
-        for (const dy of [-20, -60, -100, -140]) await send('touchMove', x, y + dir * dy);
-        await send('touchEnd');
-        await presented(page);
-        if ((await page.evaluate(() => scrollY)) !== top) problems.push('a finger held on "One more", then panned: the page scrolled');
-      }
+      // Each of a stepper's buttons, in the page: a swipe scrolls and steps nothing; a hold steps, and a pan after it
+      // is the hold's (the deleted M7 and M8 cases; the sheet's in reduced, above).
+      problems.push(...(await stepperGestures(page, send, page.getByRole('group', { name: 'Band width', exact: true }), await page.evaluateHandle(() => document.scrollingElement), 'at 390 px: the page')));
       // Travels: six, one chosen, and a press chooses Ripple (the deleted kinds-of-setting case; the
       // rule's source is tools/kitcss.test.ts's, this is TravelTiles drawing every one and its selection wired).
       const travels = page.getByRole('radiogroup', { name: 'Travels' }).first();
@@ -1083,6 +1324,8 @@ describe('the controls kit', () => {
       problems.push(...(await lengthEditor(page, '4.5')), ...(await lengthUnits(page)), ...(await stepperEditor(page)), ...(await limitWords(page)));
       // Both editors open when the link is lost (the deleted M5 case, at 390).
       problems.push(...(await lostEditors(page, link)));
+      // A hold and a drag, each under way when the link is lost (the deleted M5 and M6 cases).
+      problems.push(...(await cutHold(page, link, send)), ...(await cutDrag(page, link)));
       // A tap on a stepper's button reaches the consumer once, with the permit its press took (pressRepeat.ts
       // holds the rule; the sheet's stepper is tapped in reduced, above).
       problems.push(...(await tapOnce(page, page.getByRole('group', { name: 'Band width', exact: true }), 'at 390 px: the page')));
@@ -1093,7 +1336,7 @@ describe('the controls kit', () => {
       problems.push(...(await liveRanges(page)));
       // The length's editor at a desk's width too (the deleted M2 case ran at 390 and 1440), and every
       // disabled control's reason as the accessibility tree reports it (the deleted M3 case, at 1440).
-      problems.push(...(await lengthEditor(page, '6')), ...(await reasons(page)));
+      problems.push(...(await lengthEditor(page, '6')), ...(await lengthUnits(page)), ...(await lostEditors(page, link)), ...(await reasons(page)));
       // Both kinds of range speak their value as words at each end, as the deleted S5 case pressed them
       // at a desk (the words are units.test.ts's; this is each component's wiring of them).
       const says = (name) => page.getByRole('slider', { name, exact: true }).first().getAttribute('aria-valuetext');
