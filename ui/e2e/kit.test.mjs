@@ -252,11 +252,9 @@ describe('the controls kit', () => {
    *   - M4, the pointer and the keyboard draw what /kit draws with demo: a gray button pointed at,
    *     then pressed, then focused from the keyboard, against its demo cells; a chip pressed;
    *   - S8, a menu line's ring 3 px outside it: a menu opened from the keyboard, a line arrowed to;
-   *   - at 130% root size every type style scales: each specimen 1.3 times its size and line;
-   *   - reduced motion: every motion token 0 s at the root (the press scale 1), and the card's
-   *     animation and the sheet's transition 0 s as computed (still() off for these);
-   *   - a sheet is inside the gate: its title is --t1 while the link is up and steps down to
-   *     --step-t1 while it is lost (the deleted shells sheet case), the link cut and given back.
+   *   - the type scale at 100% and 130% (typeScale);
+   *   - motion with and without reduced motion, the card's pulse, and the sheet's slide and title
+   *     with the link up and lost (reduced, with card).
    * Returns the problems found.
    */
   async function states(page, link) {
@@ -305,56 +303,95 @@ describe('the controls kit', () => {
     if (line.style !== 'solid' || line.offset !== 3) problems.push(`a menu line with focus: ring ${line.style}, ${line.offset} px outside it, not solid and 3`);
     await page.keyboard.press('Escape');
     await menu.waitFor({ state: 'detached' });
-    // At 130% root size every type style scales (the deleted styles case): each specimen's size and
-    // line, as computed, 1.3 times its own at 100% (what each is at 100% is styles.test.mjs's).
-    const types = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-type]')].map((e) => { const st = getComputedStyle(e); return [e.dataset.type, [parseFloat(st.fontSize), parseFloat(st.lineHeight)]]; })));
-    const at100 = await types();
-    await page.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
-    const at130 = await types();
-    await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
-    if (Object.keys(at100).length < 6) problems.push(`only ${Object.keys(at100).length} type specimens to read`);
+    problems.push(...(await typeScale(page)));
+    problems.push(...(await reduced(page, link, { card: true })));
+    return problems;
+  }
+
+  /** The six type styles' size and line in px at the browser's 16 px root (the deleted styles case's SIZES). */
+  const SIZES = { d1: [30, 34], d2: [22, 28], h: [17, 22], b: [15, 20], m: [13, 18], cap: [12, 16] };
+
+  /**
+   * typeScale holds every type specimen on /kit at 100% and at 130% root size to its style's size
+   * and line times the scale, as computed, and the page's readout following the size (the deleted
+   * styles case, which read it at both widths). Returns the problems found, each with the width.
+   */
+  async function typeScale(page) {
+    const problems = [];
+    const width = await page.evaluate(() => innerWidth);
     const tenth = (n) => Math.round(n * 10) / 10;
-    for (const [name, [size, line]] of Object.entries(at100)) {
-      const [s13, l13] = at130[name] ?? [];
-      if (tenth(s13) !== tenth(size * 1.3) || tenth(l13) !== tenth(line * 1.3)) problems.push(`the type style ${name} at 130%: ${s13}/${l13} px, not 1.3 times ${size}/${line}`);
+    try {
+      for (const scale of [1, 1.3]) {
+        await page.evaluate((s) => { document.documentElement.style.fontSize = s === 1 ? '' : `${s * 100}%`; }, scale);
+        await page.getByText(`d1, display: ${tenth(30 * scale)} px`).waitFor(); // the readout follows the size
+        const got = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-type]')].map((e) => { const st = getComputedStyle(e); return [e.dataset.type, [parseFloat(st.fontSize), parseFloat(st.lineHeight)]]; })));
+        for (const [name, [size, line]] of Object.entries(SIZES)) {
+          const [s, l] = got[name] ?? [];
+          if (tenth(s) !== tenth(size * scale) || tenth(l) !== tenth(line * scale)) problems.push(`at ${width} px: the type style ${name} at ${scale * 100}%: ${s}/${l} px, not ${tenth(size * scale)}/${tenth(line * scale)}`);
+        }
+      }
+    } finally {
+      await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+      await page.getByText('d1, display: 30 px').waitFor();
     }
-    // Reduced motion: the motion tokens as the root computes them (the deleted styles case), and the
-    // card's pulse and the sheet's slide take no time, as computed.
-    await still(page, false);
+    return problems;
+  }
+
+  /**
+   * reduced reads motion as the root and the kit compute it, with still() off (what is read is the
+   * motion's own time): the root's motion tokens with motion and under reduced motion, as the deleted
+   * styles case read them; with card, the card's pulse with motion and under reduced motion (the
+   * deleted M4 case, at a desk); and under reduced motion the sheet's slide 0 s and its title --t1,
+   * then --step-t1 with the link lost (the deleted shells cases, on a phone), the link cut and given
+   * back. Returns the problems found, each with the width.
+   */
+  async function reduced(page, link, { card = false } = {}) {
+    const problems = [];
+    const width = await page.evaluate(() => innerWidth);
+    const when = async (loc, test) => page.waitForFunction(test, await loc.elementHandle({ timeout: 5000 }));
     const motion = () => page.evaluate(() => {
       const st = getComputedStyle(document.documentElement);
       const ms = (v) => (v.endsWith('ms') ? parseFloat(v) : parseFloat(v) * 1000); // the minifier writes 240ms as .24s
-      return { durations: Object.fromEntries(['--dur-sheet', '--dur-pulse', '--dur-collapse', '--dur-step', '--dur-path'].map((k) => [k, ms(st.getPropertyValue(k).trim())])), press: parseFloat(st.getPropertyValue('--press-scale')) };
+      return [...['--dur-sheet', '--dur-pulse', '--dur-collapse', '--dur-step', '--dur-path'].map((k) => ms(st.getPropertyValue(k).trim())), parseFloat(st.getPropertyValue('--press-scale'))];
     });
-    const moving = await motion();
-    if (Object.values(moving.durations).some((d) => !(d > 0)) || !(moving.press < 1)) problems.push(`with motion, the motion tokens are ${JSON.stringify(moving)}: each duration above 0, the press below 1`);
-    await page.emulateMedia({ reducedMotion: 'reduce' });
-    try {
-      const reduced = await motion();
-      if (Object.values(reduced.durations).some((d) => d !== 0) || reduced.press !== 1) problems.push(`under reduced motion the motion tokens are ${JSON.stringify(reduced)}: every duration 0, the press 1`);
-      const cards = page.getByRole('region', { name: 'Cards: a pulse, and taken off' });
+    const cards = page.getByRole('region', { name: 'Cards: a pulse, and taken off' });
+    const theCard = cards.getByRole('group', { name: 'Hearth glow on Porch' });
+    const pulse = async () => {
       await cards.getByRole('button', { name: 'Someone else changed it' }).click();
-      const card = cards.getByRole('group', { name: 'Hearth glow on Porch' });
-      await when(card, (e) => getComputedStyle(e).animationName !== 'none');
-      const pulse = await card.evaluate((e) => getComputedStyle(e).animationDuration);
-      if (pulse !== '0s') problems.push(`under reduced motion the card pulses for ${pulse}`);
-      const sheetOpener = page.getByRole('button', { name: 'Open a sheet' });
-      await sheetOpener.click();
+      await when(theCard, (e) => getComputedStyle(e).animationName !== 'none');
+      return theCard.evaluate((e) => getComputedStyle(e).animationDuration);
+    };
+    await still(page, false);
+    try {
+      const moving = await motion();
+      if (JSON.stringify(moving) !== JSON.stringify([240, 600, 200, 80, 500, 0.98])) problems.push(`at ${width} px: with motion, the motion tokens (sheet, pulse, collapse, step, path, press) are ${moving.join(', ')}, not 240, 600, 200, 80, 500, 0.98`);
+      if (card) {
+        const was = await pulse();
+        if (was !== '0.6s') problems.push(`at ${width} px: with motion the card pulses for ${was}, not 0.6s`);
+      }
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      const still0 = await motion();
+      if (JSON.stringify(still0) !== JSON.stringify([0, 0, 0, 0, 0, 1])) problems.push(`at ${width} px: under reduced motion the motion tokens are ${still0.join(', ')}: every duration 0, the press 1`);
+      if (card) {
+        const was = await pulse();
+        if (was !== '0s') problems.push(`at ${width} px: under reduced motion the card pulses for ${was}`);
+      }
+      await page.getByRole('button', { name: 'Open a sheet' }).click();
       const panel = page.locator('dialog[open] > div');
       await panel.waitFor();
       const slide = await panel.evaluate((e) => getComputedStyle(e).transitionDuration);
-      if (slide !== '0s') problems.push(`under reduced motion the sheet slides for ${slide}`);
+      if (slide !== '0s') problems.push(`at ${width} px: under reduced motion the sheet slides for ${slide}`);
       // The sheet's title as the link goes and comes back: --t1, then --step-t1 (each as the root resolves it).
       const title = () => page.evaluate(() => {
         const as = (v) => { const p = document.createElement('span'); p.style.color = v; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c; };
         return { title: getComputedStyle(document.querySelector('dialog[open] h2')).color, t1: as('var(--t1)'), step: as('var(--step-t1)') };
       });
       const up = await title();
-      if (up.title !== up.t1) problems.push(`the sheet's title while the link is up: ${up.title}, not --t1 (${up.t1})`);
+      if (up.title !== up.t1) problems.push(`at ${width} px: the sheet's title while the link is up: ${up.title}, not --t1 (${up.t1})`);
       await link.down();
       await page.waitForFunction(() => document.querySelector('dialog[open] [data-gate]')?.hasAttribute('data-stale'));
       const lost = await title();
-      if (lost.title !== lost.step) problems.push(`the sheet's title while the link is lost: ${lost.title}, not --step-t1 (${lost.step})`);
+      if (lost.title !== lost.step) problems.push(`at ${width} px: the sheet's title while the link is lost: ${lost.title}, not --step-t1 (${lost.step})`);
       link.up();
       await page.evaluate(() => dispatchEvent(new Event('online'))); // try now rather than at the end of the wait
       await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true' && !document.querySelector('dialog[open] [data-gate][data-stale]'));
@@ -363,6 +400,27 @@ describe('the controls kit', () => {
     } finally {
       await page.emulateMedia({ reducedMotion: 'no-preference' });
       await still(page, true);
+    }
+    return problems;
+  }
+
+  /**
+   * liveRanges focuses each of the three sliders the deleted slider case pressed from the keyboard
+   * (focus, Shift+Tab, Tab) and holds its ring solid, 3 px outside the painted part (the outline's
+   * offset plus the range's padding at its ends), at the width the page is at: the case read all three
+   * at both widths. Returns the problems found, each with the width.
+   */
+  async function liveRanges(page) {
+    const problems = [];
+    const width = await page.evaluate(() => innerWidth);
+    for (const name of ['Speed', 'Brightness of Plum dusk', 'Brightness of Hearth glow']) {
+      const el = page.getByRole('slider', { name, exact: true }).first();
+      await el.focus();
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press('Tab');
+      await page.waitForFunction((e) => e === document.activeElement && e.matches(':focus-visible'), await el.elementHandle());
+      const ring = await el.evaluate((e) => { const st = getComputedStyle(e); return { style: st.outlineStyle, off: parseFloat(st.outlineOffset) + parseFloat(st.paddingLeft) }; });
+      if (ring.style !== 'solid' || !(Math.abs(ring.off - 3) < 0.01)) problems.push(`at ${width} px: the slider "${name}" with keyboard focus: ring ${ring.style}, ${ring.off} px outside the painted part, not solid and 3`);
     }
     return problems;
   }
@@ -498,6 +556,12 @@ describe('the controls kit', () => {
       // The range speaks its value as words (S5): the strip's, held back by the power supply (the words are units.test.ts's).
       const spoken = await range.getAttribute('aria-valuetext');
       if (spoken !== '79 percent, held back by the power supply') problems.push(`the strip says ${JSON.stringify(spoken)}`);
+      // The Palette slider's words before the editor below changes it (the deleted S5 case).
+      const palette = await page.getByRole('slider', { name: 'Palette repeats every', exact: true }).first().getAttribute('aria-valuetext');
+      if (palette !== '3 meters, 10 feet, 180 lights') problems.push(`the Palette slider says ${JSON.stringify(palette)}, not "3 meters, 10 feet, 180 lights"`);
+      // What the deleted cases read at 390 px too: each slider's live ring, the type scale, and the
+      // motion tokens and the sheet under reduced motion.
+      problems.push(...(await liveRanges(page)), ...(await typeScale(page)), ...(await reduced(page, link)));
       const fixture = JSON.parse(readFileSync(TRACES, 'utf8'));
       const cdp = await page.context().newCDPSession(page);
       const send = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
@@ -589,6 +653,24 @@ describe('the controls kit', () => {
       const walks = [await everyStop(page)];
       // A chip row wider than its room shows its arrows at a desk's width: pressing one moves the row on (chipRow.ts says how far).
       await page.setViewportSize({ width: 1440, height: 900 });
+      problems.push(...(await liveRanges(page)));
+      // Both kinds of range speak their value as words at each end, as the deleted S5 case pressed them
+      // at a desk (the words are units.test.ts's; this is each component's wiring of them).
+      const says = (name) => page.getByRole('slider', { name, exact: true }).first().getAttribute('aria-valuetext');
+      const words = [];
+      await page.getByRole('slider', { name: 'Brightness of Plum dusk', exact: true }).focus();
+      await page.keyboard.press('Home');
+      words.push(['Brightness of Plum dusk', 'Home', await says('Brightness of Plum dusk'), '0 percent']);
+      await page.keyboard.press('End');
+      words.push(['Brightness of Plum dusk', 'End', await says('Brightness of Plum dusk'), '100 percent, held back by the power supply']);
+      await page.getByRole('slider', { name: 'Speed', exact: true }).first().focus();
+      await page.keyboard.press('Home');
+      words.push(['Speed', 'Home', await says('Speed'), '2 meters a second, toward the gate']);
+      await page.keyboard.press('End');
+      words.push(['Speed', 'End', await says('Speed'), '2 meters a second, toward the shed']);
+      for (let i = 0; i < 20; i++) await page.keyboard.press('ArrowLeft');
+      words.push(['Speed', 'End, then 20 steps left', await says('Speed'), 'Stopped']);
+      for (const [name, keys, got, want] of words) if (got !== want) problems.push(`at 1440 px: the slider "${name}" after ${keys} says ${JSON.stringify(got)}, not "${want}"`);
       // The live switch with the keyboard's focus, as the deleted switch case focused it: its ring is
       // read with the demos' (review 4, finding 3: a rule for the live state alone was read by nothing).
       const sw = page.getByRole('switch', { name: 'Bounces at the ends' }).first();

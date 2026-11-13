@@ -1882,10 +1882,14 @@ Numbered by slice, so slices built side by side never collide.
     computed `touch-action` on `/kit` at 390 and 1440 px, and C1
     (`tryon.test.mjs`) the try-on's canvas, hold button and strip
     (`harness.mjs`, `touchActions`); the same reads hold, as computed, the
-    rings of a range, a switch (its demo and the live one) and a menu
-    line, the disabled token and chip, chosen and focused, edges and
+    rings of a range (the demos, and three sliders with keyboard focus at
+    both widths), a switch (its demo, and the live one off and on) and a
+    menu line, the disabled token and chip, chosen and focused, edges and
     tracks at 3 to 1, a row of buttons, the pointer's and the keyboard's
-    states against their demos, and reduced motion's card and sheet; and
+    states against their demos, the type scale at 100% and 130% at both
+    widths, the motion tokens and the sheet with and without reduced
+    motion at both widths, the card's pulse, and the ranges' spoken
+    words at each end; and
     it walks every Tab stop on `/kit` at both widths, each ring read by
     the sweep's `focusState` and held solid or another drawn style, at
     least 2 px (the sweep reads only a route's first 60). What
