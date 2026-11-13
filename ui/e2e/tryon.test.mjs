@@ -191,6 +191,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.waitForURL(base);
       assert.equal(await page.title(), 'Tonight · Glowstack');
       assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Tonight');
+      // Tonight's tab is current on Tonight, and Looks' is not (the deleted case read Tonight's: its path is the mount's, '').
+      assert.deepEqual([await tabs.getByRole('link', { name: 'Tonight', exact: true }).getAttribute('aria-current'), await tabs.getByRole('link', { name: 'Looks', exact: true }).getAttribute('aria-current')], ['page', null], 'on Tonight, Tonight\'s tab is the current one');
       await page.goForward();
       await page.waitForURL(base + 'looks');
       assert.equal(await page.evaluate(() => window.__stayed), true, 'no reload');
