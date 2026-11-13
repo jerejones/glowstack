@@ -288,8 +288,9 @@ function scrolls() {
  * (atRest). With boot, the page is
  * loaded under that one setting from the start and measured in it alone.
  * It returns { route, width, boot?, screens: [{ width, setting, …inspect,
- * noFocusRing }], errors, restFonts, scripts, tabStops, failed? }; scripts
- * is every script the load requested (paths from base); tabStops is the
+ * noFocusRing }], errors, restFonts, scripts, navigation, tabStops, failed? };
+ * scripts is every script the load requested (paths from base); navigation
+ * the names of the navigation landmarks as the page was first drawn; tabStops is the
  * first walk's, at 100% with motion, as measure.js counts them.
  */
 export async function measureLoad(browser, base, route, w, { settings = SETTINGS, edges = true, boot = null, expect }) {
@@ -350,6 +351,9 @@ export async function measureLoad(browser, base, route, w, { settings = SETTINGS
     // has rendered is incomplete, never clean.
     const rested = await page.waitForFunction(atRest, null, { timeout: T.readyCapMs }).then(() => true, () => false);
     const shown = rested ? await page.evaluate(ready, T) : { ready: false, why: `not at rest after ${T.readyCapMs} ms (fonts, the first state, the house or an animation)` };
+    // The navigation landmarks by name, as the page was first drawn at this load's width (before any setting
+    // or edge changes it): for the caller's checks (sweep.test.mjs: the phone's one named Tabs).
+    entry.navigation = await page.getByRole('navigation').evaluateAll((ns) => ns.map((n) => n.getAttribute('aria-label') ?? (n.getAttribute('aria-labelledby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent.trim() ?? '').join(' ').trim()));
     const measure = async (width, minTarget, setting) => {
       await page.emulateMedia({ reducedMotion: setting.motion });
       await page.evaluate((s) => { document.documentElement.style.fontSize = s === 1 ? '' : `${s * 100}%`; }, setting.text);

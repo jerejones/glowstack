@@ -9,7 +9,8 @@
 // 1279, 1280, 1920), through measure.js's checks and the sweep's own
 // (ui/e2e/sweep/inspect.mjs). Any finding fails it, and the failure is the
 // report: each finding once, with the widths and settings it was seen at.
-// And from what each load requested: no three.js on the show editor's page.
+// And from what each load requested and first drew: no three.js on the show editor's page, and the phone's
+// one navigation named Tabs on Tonight at each phone width it loads.
 //
 //   SWEEP_ROUTES=look/*,looks   only these routes (scripts/routes.sh's paths,
 //                               exact or a prefix ending in *), for the inner loop
@@ -84,4 +85,10 @@ test('every route passes the sweep at every width and setting', { skip, timeout:
     for (const s of l.scripts) if (named(file(s), 'house')) three.push(`${l.route} at ${l.width} px: ${s}, the house's chunk, which alone holds three.js`);
   }
   assert.deepEqual(three, [], 'no three.js on the show editor\'s page');
+  // The phone's one navigation landmark named Tabs, on Tonight as each fresh load at a phone's width first drew
+  // it (the deleted shells case loaded at each width; review 9, finding 1). The sweep loads at 390 and 768; 320
+  // and 899 are its edges, reached by resizing a load, so a fresh mount there is not read (the ledger says so).
+  const tonight = result.loads.filter((l) => l.route === '/v2/' && l.width < 900 && !l.boot);
+  if (routes.includes('/v2/')) assert.deepEqual(tonight.map((l) => l.width).sort((a, b) => a - b), [390, 768], 'Tonight loaded fresh at 390 and 768');
+  for (const l of tonight) assert.equal(l.navigation?.filter((n) => n === 'Tabs').length, 1, `Tonight loaded at ${l.width} px: navigation ${JSON.stringify(l.navigation)}, not one named Tabs`);
 });
