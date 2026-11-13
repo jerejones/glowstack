@@ -1103,9 +1103,13 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.unroute('**/api/ui/v1/site*');
       await page.getByRole('button', { name: 'Try again' }).click();
       await page.getByText('Right is forward').waitFor();
+      // The page's own fetch of the site document (Adjust asks for it whether or not the look is on) is
+      // answered before the next full load, which would otherwise cut it off.
+      const siteRead = page.waitForResponse((r) => /\/api\/ui\/v1\/site(\?|$)/.test(r.url()));
       await page.goto(`${gs.url}/v2/look/no-such-look/time`);
       await page.locator('main h1', { hasText: 'That look is no longer on' }).waitFor();
       assert.equal(await page.locator('dialog[open]').count(), 0, 'no sheet over a look not on');
+      await (await siteRead).finished();
       await page.goto(`${gs.url}/v2/look/${solid}`);
       await onAdjust(solid);
       await page.getByRole('button', { name: /^More for/ }).click();
