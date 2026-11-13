@@ -200,11 +200,15 @@ func travelHandle(cfg *config.Config, l *layout.Layout, id string, mp *layout.Ma
 			m = &cfg.Mappings[i]
 		}
 	}
+	if f == nil && m == nil {
+		// A built-in (local, index, plan): its kind is the solve's.
+		m = &config.Mapping{ID: id, Kind: mp.Kind}
+	}
 	switch {
 	case f != nil:
 		h.Kind, h.Forward, h.Backward = "path", "Away from the start", "Toward the start"
 		h.Start = travelPoint(l, &config.PointRef{Node: f.Origin})
-	case m == nil || m.Kind == config.KindLocal:
+	case m.Kind == config.KindLocal:
 		h.Forward, h.Backward = "Along each strip", "Back along each strip"
 		return h
 	case m.Kind == config.KindIndex:

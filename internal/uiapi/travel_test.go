@@ -319,8 +319,13 @@ func TestTravelHandles(t *testing.T) {
 	if walk.Kind != "route" || len(walk.Points) != 2 || walk.Points[0].Node != "shed-se" || walk.Points[1].At == nil || walk.Closed || walk.Lap <= 0 {
 		t.Errorf("a route's handle: %+v", walk)
 	}
-	if h := s.travel(t, "porch-local").Handle; h.Kind != "none" || h.Forward != "Along each strip" {
-		t.Errorf("each strip by itself: %+v", h)
+	// The built-ins and a config travel of each strip by itself, each by
+	// its own kind (review 1, S3).
+	for id, want := range map[string]string{"local": "Along each strip", "porch-local": "Along each strip",
+		"index": "In wiring order", "plan": "Across the plan"} {
+		if h := s.travel(t, id).Handle; h.Kind != "none" || h.Forward != want {
+			t.Errorf("%s: %+v, want %q", id, h, want)
+		}
 	}
 	if len(s.Nodes) == 0 {
 		t.Error("the document has no nodes for a pin to snap to")
