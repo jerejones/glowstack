@@ -16,9 +16,8 @@
 #   unit tests, the sweep's own tests (its thresholds against measure.js's),
 #   build, the first-load budget (300 kB gzipped, a loose alarm for a large
 #   accidental jump) and the chunk check (what loads only when used), go
-#   vet, go test -race
-#   (python-wled included), the long speed and parameter drags without
-#   -race, the compatibility test against v1-ui-final (always uncached),
+#   vet, go test -race (python-wled included), the compatibility test
+#   against v1-ui-final (always uncached),
 #   the old page's Node tests, and the end-to-end tests, which include the
 #   sweep (ui/e2e/sweep.test.mjs: every route scripts/routes.sh lists, at
 #   four widths, two text sizes, with and without reduced motion) and the
