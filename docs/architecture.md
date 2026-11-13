@@ -1851,9 +1851,13 @@ Numbered by slice, so slices built side by side never collide.
     inside a guard). It reads TypeScript's own tree with each name bound
     by TypeScript's checker (`tools/ast.ts`), so a report is the one
     `useGated` gives, not anything named `report`, and `useGated` is the
-    kit's. A callback renamed, used other than through that report,
-    props not destructured, a guard handed to another element, spread or
-    used elsewhere, and a control the rule cannot read are problems.
+    kit's. A callback is used only in the listed ways (a test of it being
+    there, never `||` or `??`, which hand it on; an argument of that
+    report; called inside a function the report is handed; beside the
+    report in `useRangeInput`'s object): anything else is a problem, as
+    are a callback renamed, props not destructured, a guard handed to
+    another element, spread or used elsewhere, and a control the rule
+    cannot read.
   - **A scroll never changes a value.** The browser decides a scroll from
     the touch-action around a part: only a range's grip declares one
     (`pan-y`), and nothing else in the kit may (`tools/kitcss.test.ts`);
@@ -1863,9 +1867,17 @@ Numbered by slice, so slices built side by side never collide.
     never listened to. Both are read as the browser reads them: every
     `touch-action` declared anywhere, not each rule's first, with every
     stylesheet held to a grammar with no `all`, no `!important`, no
-    escape and no property twice in a rule (`grammarProblems`); and
-    every `addEventListener` as a call on TypeScript's tree, its options
-    written in with `passive` once (`sourceProblems`). A gesture the browser cancels clicks nothing
+    escape and no property twice in a rule (`grammarProblems`), every
+    reader of a stylesheet reading the one tree `tools/css.ts` makes, so
+    none can disagree with another about where a string or a rule ends;
+    and every `addEventListener` as a call on TypeScript's tree, its
+    options written in with `passive` once (`sourceProblems`). The rules
+    that govern an API (timers, listeners, every place a URL is used) find
+    it by its name, and `accessProblems` holds all of `ui/src` to that: a
+    member reached by name, never `x['name']`; a governed API only called,
+    tested, declared or in a type, never held, passed, spread or
+    destructured; `ontouchstart` and `ontouchmove` never named; no `eval`.
+    Each exception is in `ROUNDABOUT` with why. A gesture the browser cancels clicks nothing
     (`gestures.test.ts`). One real touch case stays in the browser:
     `kit.test.mjs`'s scroll or drag on a slider, which also guards the
     recorded traces the slider's unit tests replay.
@@ -3924,25 +3936,35 @@ map and `/api/v1/` unchanged.
   (`ui/e2e/*.test.mjs`, Playwright from `$PLAYWRIGHT`), which include the
   sweep (F4c.1 to F4c.3; what it guarantees is F4c.2); their browsers
   draw on the GPU, and one test in software (C2.1, C2.3). The end-to-end
-  step (`ui/e2e/select/run.mjs`) runs only what a change can reach: each
-  browser file, and each route of the sweep, is skipped while every input
-  it used when it last passed is as it was. Its inputs are recorded when
+  step (`ui/e2e/select/run.mjs`) runs what it can tell a change reaches:
+  each browser file, and each route of the sweep, is skipped while every
+  input it recorded when it last passed is as it was. Where it cannot
+  tell, it runs. It is not complete: `run.mjs`'s header lists what it
+  cannot see, and what backs it. **A full run
+  (`GLOWSTACK_E2E_ALL=1`) is made once when a branch lands**, so a gap in
+  the selection delays a failure until then; it does not let one through.
+  Its inputs are recorded when
   it passes: the files its processes loaded, read or ran, the Go programs
   it started (as their sources), the app's sources its pages ran or
   loaded (V8's coverage, mapped through a twin build's source maps), the
   CSS modules whose classes were on its pages (a module with a global
-  rule, or one outside the grammar read, whole), what the build reads
-  unnamed (env files there or not, the mode, the environment it can
-  read, what the config imports), the environment its code reads (any
-  form not recognized reads all of it), node's options as inherited (a
-  preload matches nothing later), the selector's own code, and node's,
+  rule, one outside the grammar read, or one that brings in a file by
+  `composes`, `@import` or `@value`, whole, with what it brings in), what
+  the build reads unnamed (env files there or not, the mode, the page's
+  variables as Vite loads and expands them, in a process started with
+  the step's starting environment, the environment its tools read, what
+  the config imports), the environment its code reads (any form not
+  recognized reads all of it; it is handed whole to a program only as
+  the options of a call that starts one), node's options as inherited
+  (only plainly written options known to load nothing are cacheable),
+  the selector's own code, and node's,
   Chrome's and Playwright's versions. A pass counts only if it holds
   every input any pass of its test file has held; a file's passes of
   the state it runs in are revoked before it runs, so a failure or an
   unfinished run leaves none to fall back to; and when nothing runs, the
   shipped build is checked to be this tree's. The record is kept in the
   repository's git folder, never committed.
-  `GLOWSTACK_E2E_ALL=1` runs everything, for the run before a branch
+  `GLOWSTACK_E2E_ALL=1` runs everything: required once before a branch
   lands; `run.mjs --plan` says what would run and why;
   `ui/e2e/select/holes.mjs` checks the records against a coverage of each
   file. The last line says what ran, what was skipped as unchanged, what

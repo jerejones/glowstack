@@ -55,9 +55,30 @@
 //
 // What backs the selection up: a full run (GLOWSTACK_E2E_ALL=1) is made
 // once when a branch lands. A gap in the selection delays a failure until
-// then; it does not let one through. The selection is not complete (the
-// selector's report lists what it cannot see), so the landing run is
-// required, not optional.
+// then; it does not let one through. The selection is not complete, so
+// the landing run is required, not optional. Where an ordinary edit could
+// slip past it, it widens: an input it cannot read is one no later run
+// matches. What it cannot see, which only the landing run stands behind:
+//
+//   - outside the repository: the GPU driver, system fonts, the kernel,
+//     TMPDIR, the clock; the Go toolchain beyond go env's fields; Chrome's
+//     and Playwright's binaries beyond their versions;
+//   - a browser's own reads of the environment it is handed (it has this
+//     process's), and what a program does with an environment handed to
+//     it (a Go program's or shell script's reads are read; nothing more);
+//   - reach never taken: code reached only by a path no recorded run took
+//     (an import() computed, a file read by a path built at run time); the
+//     closure grows only from what was seen, over a slot's newest 8 passes;
+//   - files a program reads by itself (a shell script's or a Go program's
+//     reads not handed to it; the example sites are recorded whole);
+//   - Go's environment, read lexically (os.Getenv and LookupEnv of a
+//     literal; a computed name counts the project's prefixes; os.Environ
+//     is not seen); shell scripts' lower-case variables, taken as their own;
+//   - a build plugin's own reads (code in node_modules), beyond the
+//     lockfile, the tools' variables, and what Vite's loadEnv returns;
+//   - an asset a scoped CSS rule names by url(), until a page fetches it;
+//   - concurrent runs: of two at the same state, the last record written
+//     stands.
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';

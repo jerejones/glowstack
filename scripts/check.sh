@@ -23,11 +23,13 @@
 #   four widths, two text sizes, with and without reduced motion) and the
 #   tests of scripts/routes.sh and scripts/shots.sh.
 #
-# The end-to-end tests run only where something changed
-# (ui/e2e/select/run.mjs): each file, and each route of the sweep, is
-# skipped while everything it used when it last passed is as it was. The
-# last line says what ran and what was skipped. Before a branch lands, run
-# them all:
+# The end-to-end tests run only where the selection can tell something
+# changed (ui/e2e/select/run.mjs): each file, and each route of the sweep,
+# is skipped while everything it recorded when it last passed is as it
+# was, and runs where the selection cannot tell. The last line says what
+# ran and what was skipped. The selection is not complete (run.mjs says
+# what backs it), so once, when a branch lands, run them all; a gap in the
+# selection delays a failure until then, it does not let one through:
 #
 #   GLOWSTACK_E2E_ALL=1 scripts/check.sh
 #
