@@ -43,7 +43,7 @@ export interface Tree {
   importOf(id: Node): { from: string; name: string } | null;
 }
 
-let session: { api: API; fs: ReturnType<typeof createVirtualFileSystem>; n: number; live: string[] } | null = null;
+let session: { api: API; fs: ReturnType<typeof createVirtualFileSystem>; n: number; live: string[]; unbound: (() => void)[] } | null = null;
 const PROJECT = '/v/tsconfig.json';
 
 function open() {
@@ -51,10 +51,21 @@ function open() {
   const fs = createVirtualFileSystem({
     [PROJECT]: JSON.stringify({ compilerOptions: { jsx: 'preserve', noLib: true, types: [], allowJs: true, noEmit: true, module: 'esnext', target: 'esnext' }, include: ['**/*'] }),
   });
-  const api = new API({ cwd: '/v', fs });
-  api.updateSnapshot({ openProjects: [PROJECT] });
+  // One thread (GOMAXPROCS, read by the Go process it starts from this one's environment): a
+  // source read checks nothing in parallel, and a Go process's idle threads spin on a busy
+  // machine. Beside the other unit tests, 64 threads cost about 5.8 CPU-s more.
+  const was = process.env['GOMAXPROCS'];
+  process.env['GOMAXPROCS'] = '1';
+  let api: API;
+  try {
+    api = new API({ cwd: '/v', fs });
+    api.updateSnapshot({ openProjects: [PROJECT] });
+  } finally {
+    if (was === undefined) delete process.env['GOMAXPROCS'];
+    else process.env['GOMAXPROCS'] = was;
+  }
   // Its process ends with this one: it stops when its pipe closes.
-  session = { api, fs, n: 0, live: [] };
+  session = { api, fs, n: 0, live: [], unbound: [] };
   return session;
 }
 
@@ -74,6 +85,8 @@ export function parseTrees(files: readonly (readonly [string, string])[]): Tree[
     return `/v/f${s.n++}${ext}`;
   });
   files.forEach(([, text], k) => s.fs.writeFile!(paths[k]!, text));
+  // The trees read last leave the project now: what they have not bound yet is bound first.
+  for (const b of s.unbound.splice(0)) b();
   const gone = s.live;
   for (const p of gone) s.fs.removeFile!(p);
   s.live = paths;
@@ -89,21 +102,28 @@ export function parseTrees(files: readonly (readonly [string, string])[]): Tree[
       n.forEachChild(visit);
     };
     visit(sf);
-    const byIndex = new Map<number, Node>();
-    for (const n of all) byIndex.set((n as unknown as { index: number }).index, n);
-    const ids = all.filter((n) => n.kind === SyntaxKind.Identifier);
-    const symbols = ids.length ? project.checker.getSymbolAtLocation(ids) : [];
-    const decls = new Map<Node, Node | null>();
-    const here = (sf as unknown as { path: string }).path;
-    const local = (sym: { declarations: readonly { index: number; path: string }[] } | undefined): Node | null => {
-      const d = sym?.declarations?.[0];
-      return d && d.path === here ? (byIndex.get(d.index) ?? null) : null;
+    // Names are bound the first time a rule asks, all of the file's in one request: most files
+    // are never asked, and binding is most of the cost.
+    let decls: Map<Node, Node | null> | null = null;
+    const bind = () => {
+      const byIndex = new Map<number, Node>();
+      for (const n of all) byIndex.set((n as unknown as { index: number }).index, n);
+      const ids = all.filter((n) => n.kind === SyntaxKind.Identifier);
+      const symbols = ids.length ? project.checker.getSymbolAtLocation(ids) : [];
+      const out = new Map<Node, Node | null>();
+      const here = (sf as unknown as { path: string }).path;
+      const local = (sym: { declarations: readonly { index: number; path: string }[] } | undefined): Node | null => {
+        const d = sym?.declarations?.[0];
+        return d && d.path === here ? (byIndex.get(d.index) ?? null) : null;
+      };
+      ids.forEach((id, i) => {
+        const p = id.parent;
+        if (p?.kind === SyntaxKind.ShorthandPropertyAssignment) out.set(id, local(project.checker.getShorthandAssignmentValueSymbol(p) as never));
+        else out.set(id, local(symbols[i] as never));
+      });
+      return out;
     };
-    ids.forEach((id, i) => {
-      const p = id.parent;
-      if (p?.kind === SyntaxKind.ShorthandPropertyAssignment) decls.set(id, local(project.checker.getShorthandAssignmentValueSymbol(p) as never));
-      else decls.set(id, local(symbols[i] as never));
-    });
+    s.unbound.push(() => { decls ??= bind(); });
     const starts = [0];
     for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10) starts.push(i + 1);
     const lineAt = (pos: number) => {
@@ -121,7 +141,7 @@ export function parseTrees(files: readonly (readonly [string, string])[]): Tree[
       sf,
       all,
       line: (n) => lineAt(n.getStart(sf)),
-      decl: (id) => decls.get(id) ?? null,
+      decl: (id) => (decls ??= bind()).get(id) ?? null,
       importOf(id) {
         const d = tree.decl(id);
         if (!d) return null;

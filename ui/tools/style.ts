@@ -896,6 +896,8 @@ function isHook(t: Tree, call: Node | undefined, name: string, module: RegExp): 
   if (call?.kind !== SyntaxKind.CallExpression) return false;
   const c = unwrap(field(call, 'expression'));
   if (c?.kind !== SyntaxKind.Identifier) return false;
+  // a name other than the hook's can be it only imported under another name (asked of the tree's text first: binding is the cost)
+  if (idText(c) !== name && !new RegExp(`\\b${name}\\s+as\\b`).test(t.text)) return false;
   const imp = t.importOf(c);
   if (imp) return imp.name === name && module.test(imp.from);
   const d = t.decl(c);
