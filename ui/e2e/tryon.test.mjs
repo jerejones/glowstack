@@ -706,6 +706,15 @@ describe('the try-on', { concurrency: 16 }, () => {
     // The page's clock, running as real time does, so the abandoned drag below is read with it stopped (paused).
     await ctx.clock.install();
     const seen = watch(page);
+    // answered(press) presses, then waits for the page's own look.change to be answered and its body read. The
+    // house has the value as soon as the server commits, before the page has read the reply, so a full page
+    // load made once the house shows it can cut that request off (net::ERR_ABORTED): every press here that a
+    // goto follows waits for its own reply first, as Undo's do.
+    const answered = async (press) => {
+      const reply = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/do/look.change'));
+      await press();
+      await (await reply).finished();
+    };
     const refuse = (r) => r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'busy', text: 'Another change to this look is still being made.' } }) });
     try {
       // The site document refused: the screen says so, and comes with Try again.
@@ -721,11 +730,11 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.match(await says(), /^50 percent/, "the house's brightness");
       // A key's step goes to the house; then Color's swatch, on its own screen.
       await bright.focus();
-      await page.keyboard.press('ArrowRight');
+      await answered(() => page.keyboard.press('ArrowRight'));
       await until(async () => (await params()).brightness === 0.51, 'brightness 51% on the house');
       await page.getByRole('button', { name: /^Color/ }).click();
       await page.locator('main h1', { hasText: 'Color' }).waitFor();
-      await page.getByRole('radio', { name: 'Green' }).click();
+      await answered(() => page.getByRole('radio', { name: 'Green' }).click());
       await until(async () => (await params()).color === '#00ff40', 'green on the house');
       // The visit is one step: on Tonight, the phone's Undo takes back both.
       await page.getByRole('button', { name: 'Close' }).click();
@@ -790,7 +799,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await offset.getByRole('button', { name: 'Type it in lights' }).click();
       await page.keyboard.press('ControlOrMeta+a');
       await page.keyboard.type('60');
-      await page.keyboard.press('Enter');
+      await answered(() => page.keyboard.press('Enter'));
       await until(async () => (await params()).offset !== undefined, 'the offset is written');
       const written = (await params()).offset;
       const m = /^([\d.]+) (m|px)/.exec(written);
@@ -814,7 +823,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.match(await row.innerText(), /This look's own colors/, 'the row names the look\'s own palette');
       await row.click();
       await page.getByRole('radio', { name: "This look's own colors", checked: true }).waitFor();
-      await page.getByRole('radio', { name: 'Ember', exact: true }).click();
+      await answered(() => page.getByRole('radio', { name: 'Ember', exact: true }).click());
       await until(async () => (await palette()) === 'ember' || (await palette()) === 'Ember', 'Ember on the house');
       await page.goto(`${gs.url}/v2/`);
       const back = page.waitForResponse((r) => r.url().includes('/do/undo'));

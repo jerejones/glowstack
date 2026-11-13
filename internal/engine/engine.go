@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jerejones/glowstack/internal/clock"
@@ -35,9 +36,13 @@ import (
 // Engine resolves layers. Resolve is called from the frame loop only;
 // Check may be called from any goroutine.
 type Engine struct {
-	cfg      *config.Config
-	layout   *layout.Layout
-	mappings *layout.Mappings
+	cfg    *config.Config
+	layout *layout.Layout
+	// mappings are the solved travels. A travel saved, restored or
+	// deleted in the app swaps in a new set (SetMappings), and every layer
+	// resolved with another set is resolved again, so a look that is on
+	// follows its saved path (slice E4).
+	mappings atomic.Pointer[layout.Mappings]
 	effects  *render.Registry
 	palettes *palette.Registry
 	pitch    map[string]float64 // per area
@@ -81,8 +86,10 @@ type Engine struct {
 type cached struct {
 	revision uint64
 	updated  time.Time
-	layer    *render.Layer
-	shape    shape // what layer.Geometry was built from
+	// ms is the set of mappings it was resolved with.
+	ms    *layout.Mappings
+	layer *render.Layer
+	shape shape // what layer.Geometry was built from
 }
 
 // shape is everything a layer's geometry is built from on one engine
@@ -99,6 +106,14 @@ type shape struct {
 	reverse bool
 	offset  float64
 	extra   map[string]*layout.Mapping
+	// travels are the ids of the named mappings the layer draws with (its
+	// own, or its place's default, then its show's cues', in order, each
+	// once; an inline one is no named travel), and fell is the default's
+	// id when its own is the default and no cue names it too ("" when it
+	// names one, is inline, or a cue names the default).
+	// Set by every build, a check's included (Travels).
+	travels []string
+	fell    string
 }
 
 // same reports whether s and o build the same geometry. Mappings are
@@ -123,19 +138,28 @@ func samePixels(a, b []int32) bool {
 
 // New returns an engine.
 func New(cfg *config.Config, l *layout.Layout, ms *layout.Mappings, effects *render.Registry, palettes *palette.Registry) *Engine {
-	e := &Engine{cfg: cfg, layout: l, mappings: ms, effects: effects, palettes: palettes,
+	e := &Engine{cfg: cfg, layout: l, effects: effects, palettes: palettes,
 		pitch: map[string]float64{}, cache: map[string]*cached{}, seen: map[string]bool{},
 		inline: map[string]*layout.Mapping{}, places: map[string]*place{}}
+	e.mappings.Store(ms)
 	for _, a := range l.Areas {
 		e.pitch[a.ID] = e.areaPitch(a.Pixels)
 	}
 	return e
 }
 
+// SetMappings puts ms in use in place of the mappings the engine has: a
+// travel saved, restored or deleted in the app (layout.Mappings.Replace,
+// which keeps the other mappings as they were). Every layer is resolved
+// again at its next frame, keeping its pattern's state, and its geometry
+// when its mapping is one that did not change. It may be called from any
+// goroutine.
+func (e *Engine) SetMappings(ms *layout.Mappings) { e.mappings.Store(ms) }
+
 // Check validates a stack layer: its area, effect or preset, params and
 // mapping. Install it as stack.Stack.Validate.
 func (e *Engine) Check(l *stack.Layer) error {
-	resolved, _, err := e.build(l, nil, false)
+	resolved, _, err := e.build(l, nil, false, e.mappings.Load())
 	if err != nil {
 		return err
 	}
@@ -150,23 +174,32 @@ func (e *Engine) Check(l *stack.Layer) error {
 }
 
 // Resolve turns the stack's active layers (top first) into render layers,
-// appending them to dst.
+// appending them to dst, with the mappings the engine has now.
 func (e *Engine) Resolve(active []stack.Active, dst []*render.Layer) []*render.Layer {
+	return e.ResolveWith(e.mappings.Load(), active, dst)
+}
+
+// ResolveWith is Resolve with ms, one set of mappings, for every layer of
+// the frame: each layer's own mapping, its place's default and a show's
+// cue mappings all come from it, so a travel saved while a frame is drawn
+// never puts its old and its new path in one frame (WP11 review 1, S1).
+// The frame loop passes the set its view was taken with.
+func (e *Engine) ResolveWith(ms *layout.Mappings, active []stack.Active, dst []*render.Layer) []*render.Layer {
 	clear(e.seen)
 	for i := range active {
 		a := &active[i]
 		e.seen[a.ID] = true
 		c := e.cache[a.ID]
-		if c == nil || c.revision != a.Revision || !c.updated.Equal(a.Updated) {
-			L, sh, err := e.build(&a.Layer, c, true)
+		if c == nil || c.revision != a.Revision || !c.updated.Equal(a.Updated) || c.ms != ms {
+			L, sh, err := e.build(&a.Layer, c, true, ms)
 			if err != nil {
 				if e.OnError != nil && (c == nil || c.layer != nil) {
 					e.OnError(a.ID, err)
 				}
-				e.cache[a.ID] = &cached{revision: a.Revision, updated: a.Updated}
+				e.cache[a.ID] = &cached{revision: a.Revision, updated: a.Updated, ms: ms}
 				continue
 			}
-			c = &cached{revision: a.Revision, updated: a.Updated, layer: L, shape: sh}
+			c = &cached{revision: a.Revision, updated: a.Updated, ms: ms, layer: L, shape: sh}
 			e.cache[a.ID] = c
 		}
 		if c.layer == nil {
@@ -208,11 +241,11 @@ func (e *Engine) ReanchorFrom(old *Engine, l *stack.Layer, now time.Time) bool {
 // reanchor resolves was with old and l with e and moves l's anchors from
 // was's.
 func (e *Engine) reanchor(old *Engine, was stack.Layer, l *stack.Layer, now time.Time) {
-	a, _, err := old.build(&was, nil, false)
+	a, _, err := old.build(&was, nil, false, old.mappings.Load())
 	if err != nil {
 		return
 	}
-	b, _, err := e.build(l, nil, false)
+	b, _, err := e.build(l, nil, false, e.mappings.Load())
 	if err != nil {
 		return
 	}
@@ -224,12 +257,25 @@ func (e *Engine) reanchor(old *Engine, was stack.Layer, l *stack.Layer, now time
 	l.Phase = render.Reanchor(a.Def, a.Params, b.Params, now.Sub(l.Created).Seconds())
 }
 
+// Travels are the travels a layer draws with, by id, as the renderer
+// chooses them (the same build): its own mapping, or, when it names none
+// (missing, or ""), its segment's, zone's or the global default; then each
+// mapping its show's cues name, a show inside it included. An inline
+// mapping is no named travel and is left out. fell is the default's id
+// when its own is the default, "" otherwise, so a reader that has no
+// place in mind (the library) can leave it out. It may be called from any
+// goroutine.
+func (e *Engine) Travels(l *stack.Layer) (travels []string, fell string, err error) {
+	_, sh, err := e.build(l, nil, false, e.mappings.Load())
+	return sh.travels, sh.fell, err
+}
+
 // Inspect resolves a layer's effect, params and common params, without
 // geometry or an effect instance, for reporting them (the WLED devices
 // read slider positions back from it). It may be called from any
 // goroutine.
 func (e *Engine) Inspect(l *stack.Layer) (*render.Layer, error) {
-	L, _, err := e.build(l, nil, false)
+	L, _, err := e.build(l, nil, false, e.mappings.Load())
 	return L, err
 }
 
@@ -267,7 +313,10 @@ func (e *Engine) Expand(l *stack.Layer) (effect string, params map[string]any, e
 
 // Mapping returns the id of the mapping a layer uses when it doesn't name
 // one: its WLED segment's, then its zone's, then the global default.
-func (e *Engine) Mapping(l *stack.Layer) string {
+func (e *Engine) Mapping(l *stack.Layer) string { return e.defaultMapping(l, e.mappings.Load()) }
+
+// defaultMapping is Mapping with the set ms.
+func (e *Engine) defaultMapping(l *stack.Layer, ms *layout.Mappings) string {
 	zone, seg := e.ownerSegment(l.Owner)
 	if zone == nil {
 		zone, seg = e.zoneFor(l.Target)
@@ -278,7 +327,7 @@ func (e *Engine) Mapping(l *stack.Layer) string {
 	if zone != nil && zone.Mapping != "" {
 		return zone.Mapping
 	}
-	return e.mappings.Default
+	return ms.Default
 }
 
 // ownerSegment finds the zone and segment of a "wled-device:<zone>/<n>"
@@ -325,7 +374,7 @@ func (e *Engine) zoneFor(area string) (*config.Zone, *config.Segment) {
 // (the layer as last resolved) and the same effect, the effect instance
 // is kept, and so is the geometry when the shape is the same. Without
 // full, it only validates: no geometry and no effect instance.
-func (e *Engine) build(l *stack.Layer, prev *cached, full bool) (*render.Layer, shape, error) {
+func (e *Engine) build(l *stack.Layer, prev *cached, full bool, ms *layout.Mappings) (*render.Layer, shape, error) {
 	where, err := e.place(l)
 	if err != nil {
 		return nil, shape{}, err
@@ -344,9 +393,21 @@ func (e *Engine) build(l *stack.Layer, prev *cached, full bool) (*render.Layer, 
 	if err != nil {
 		return nil, shape{}, err
 	}
-	m, err := e.mapping(l, &common)
+	fell := common.Inline == nil && common.Mapping == ""
+	m, err := e.mapping(l, &common, ms)
 	if err != nil {
 		return nil, shape{}, err
+	}
+	var travels []string
+	used := func(c render.Common) {
+		if c.Inline == nil && !slices.Contains(travels, c.Mapping) {
+			travels = append(travels, c.Mapping)
+		}
+	}
+	used(common)
+	defaulted := ""
+	if fell {
+		defaulted = common.Mapping
 	}
 	values, err := render.Resolve(def.Params, effectRaw, env)
 	if err != nil {
@@ -367,9 +428,13 @@ func (e *Engine) build(l *stack.Layer, prev *cached, full bool) (*render.Layer, 
 	if def.Extra != nil {
 		extraMaps, extraAreas = map[string]*layout.Mapping{}, map[string][]int32{}
 		for _, em := range def.Extra.Mappings {
-			xm, err := e.extraMapping(em.Raw, env)
+			xc, xm, err := e.extraMapping(em.Raw, env, ms)
 			if err != nil {
 				return nil, shape{}, fmt.Errorf("effect %s: mapping %s: %w", def.ID, em.Key, err)
+			}
+			used(xc)
+			if xc.Inline == nil && xc.Mapping == defaulted {
+				defaulted = "" // a cue names it too: the look uses it wherever it is
 			}
 			extraMaps[em.Key] = xm
 		}
@@ -382,10 +447,10 @@ func (e *Engine) build(l *stack.Layer, prev *cached, full bool) (*render.Layer, 
 		}
 	}
 	if !full {
-		return L, shape{}, nil
+		return L, shape{travels: travels, fell: defaulted}, nil
 	}
 	sh := shape{mapping: m, pixels: where.pixels, coords: def.CoordsOf(values),
-		reverse: common.Reverse, offset: common.Offset, extra: extraMaps}
+		reverse: common.Reverse, offset: common.Offset, extra: extraMaps, travels: travels, fell: defaulted}
 	var was *render.Layer
 	if prev != nil && prev.layer != nil && prev.layer.Def == def {
 		was = prev.layer
@@ -586,31 +651,33 @@ func placeKey(targets, except []string) string {
 
 // extraMapping resolves a Def.Extra mapping value: a mapping id or an
 // inline mapping object.
-func (e *Engine) extraMapping(raw any, env render.Env) (*layout.Mapping, error) {
+// It returns the value resolved too, which names the travel.
+func (e *Engine) extraMapping(raw any, env render.Env, ms *layout.Mappings) (render.Common, *layout.Mapping, error) {
 	v, err := render.Resolve([]render.Param{{Name: render.ParamMapping, Type: render.TMapping, Default: ""}},
 		map[string]any{render.ParamMapping: raw}, env)
 	if err != nil {
-		return nil, err
+		return render.Common{}, nil, err
 	}
 	c := render.Common{Mapping: v.Mapping(render.ParamMapping), Inline: v.InlineMapping(render.ParamMapping)}
 	if c.Inline == nil && c.Mapping == "" {
-		return nil, fmt.Errorf("empty mapping")
+		return c, nil, fmt.Errorf("empty mapping")
 	}
-	return e.mapping(nil, &c)
+	m, err := e.mapping(nil, &c, ms)
+	return c, m, err
 }
 
 // mapping finds a layer's mapping: an inline one, a named one or the
 // default (setting common.Mapping to the default's id).
-func (e *Engine) mapping(l *stack.Layer, common *render.Common) (*layout.Mapping, error) {
+func (e *Engine) mapping(l *stack.Layer, common *render.Common, ms *layout.Mappings) (*layout.Mapping, error) {
 	if common.Inline != nil {
 		return e.Inline(common.Inline)
 	}
 	if common.Mapping == "" {
-		common.Mapping = e.Mapping(l)
+		common.Mapping = e.defaultMapping(l, ms)
 	}
-	m, ok := e.mappings.Get(common.Mapping)
+	m, ok := ms.Get(common.Mapping)
 	if !ok {
-		return nil, fmt.Errorf("no mapping %q (mappings: %s)", common.Mapping, strings.Join(e.mappings.IDs(), ", "))
+		return nil, fmt.Errorf("no mapping %q (mappings: %s)", common.Mapping, strings.Join(ms.IDs(), ", "))
 	}
 	return m, nil
 }
@@ -654,7 +721,7 @@ func (e *Engine) CheckMapping(c render.Common) error {
 	if c.Inline == nil && c.Mapping == "" {
 		return nil
 	}
-	_, err := e.mapping(nil, &c)
+	_, err := e.mapping(nil, &c, e.mappings.Load())
 	return err
 }
 

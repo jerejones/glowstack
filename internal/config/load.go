@@ -9,7 +9,7 @@
 // glowstack.yaml (optional settings), controllers.yaml, layout.yaml,
 // areas.yaml, mappings.yaml, palettes.yaml and presets.yaml. The data folder
 // is written by Glowstack: anchors.yaml (measured anchors that override
-// layout.yaml) and presets.saved.yaml. Every file carries `schema: 1`.
+// layout.yaml), presets.saved.yaml, places.yaml and mappings.saved.yaml. Every file carries `schema: 1`.
 //
 // Load checks everything that can be checked per file and across files by
 // id (controllers, areas, mappings). Graph checks (nodes, anchors, overlaps)
@@ -91,6 +91,18 @@ type Config struct {
 	// file is never written over, and the config loads all the same.
 	PlacesRead []byte
 	PlacesErr  error
+	// Travels is mappings.saved.yaml from the data dir (slice E4): the
+	// travels kept by the app, already merged into Flows and Mappings.
+	// TravelsRead is its bytes as read (nil: no file), TravelsErr why it
+	// does not load (then it is not used and never written over).
+	Travels     Travels
+	TravelsRead []byte
+	TravelsErr  error
+	// own are the config folder's travels, before the saved ones (checked
+	// and with their defaults), and ownFields each one's fields as written.
+	ownFlows    []Flow
+	ownMappings []Mapping
+	ownFields   map[string]map[string]any
 	// Warnings are problems that don't stop the config loading, e.g.
 	// anchors measured when a run had a different length. The layout
 	// solver passes them on in Layout.Warnings.
@@ -171,6 +183,9 @@ func LoadOver(dir, dataDir string, over map[string][]byte) (*Config, error) {
 	if err := c.Validate(); err != nil {
 		return nil, err
 	}
+	// The app's travels go over the config's once the config stands on
+	// its own: the config files never depend on the data folder's.
+	c.loadTravels(over)
 	return c, nil
 }
 

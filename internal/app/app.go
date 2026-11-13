@@ -347,7 +347,7 @@ func (a *App) RenderFrame(f clock.Frame) error {
 	// this one frame.
 	sampled := a.sampleNext.Swap(false)
 	comp.DrawCovered = sampled
-	a.layers = outputPath(f, eng, a.active, a.layers, comp, buf, stage, frames, func() {
+	a.layers = outputPath(f, eng, mappings, a.active, a.layers, comp, buf, stage, frames, func() {
 		comp.DrawCovered = false
 		a.observed = Observed{View: View{Config: cfg, Layout: lay, Mappings: mappings, Palettes: palettes, Engine: eng, Gen: gen},
 			Compositor: comp, Active: a.active, Sampled: sampled, Seq: f.Seq, Version: ver}
