@@ -165,12 +165,51 @@ func TestHouseNotResentWhileNothingChanges(t *testing.T) {
 	r.pushLook("porch", "sparkle", nil)
 	u.hub.update()
 	v := u.hub.version()
+	frames := r.a.Stats().Frames
 	for n := 1; n <= 8; n++ {
 		u.hub.mark(rereadTopics(2 * n)...)
 		u.hub.mark(topicHouse)
 		u.hub.update()
 	}
+	// Nothing changed means no frame either: a frame drawn meanwhile can land a
+	// power sample, which changes health and the house's measure, and rightly
+	// moves v (TestARereadPublishesASampleThatLanded). Before 704879f1 the real
+	// frame loop ran here, and that is how this test failed under load.
+	if f := r.a.Stats().Frames; f != frames {
+		t.Fatalf("%d frames were drawn: not nothing changed", f-frames)
+	}
 	if got := u.hub.version(); got != v {
 		t.Errorf("v went from %d to %d with nothing changed", v, got)
+	}
+}
+
+// The other side of TestHouseNotResentWhileNothingChanges, and its failure
+// under load before it ran on the manual rig (review 1 of WP8, N1): a power
+// sample that lands after the topics were read is a change, and the
+// reread publishes it: health's power drawn, the power topic, and v.
+func TestARereadPublishesASampleThatLanded(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{manual: true, clock: clock.NewManual(time.Unix(1_790_000_000, 0))})
+	u := r.uiOf()
+	r.pushLook("everything", "solid", map[string]any{"color": "#ff0000"})
+	r.pushLook("porch", "sparkle", nil)
+	u.hub.update()
+	v := u.hub.version()
+	health := u.healthTopic()
+	u.power.request()
+	r.frame()
+	r.frame()
+	r.frame()
+	for n := 1; n <= 8; n++ {
+		u.hub.mark(rereadTopics(2 * n)...)
+		u.hub.mark(topicHouse)
+		u.hub.update()
+	}
+	if got := u.hub.version(); got == v {
+		t.Errorf("v stayed %d with a sample landed", v)
+	}
+	was, now := health.Controllers[0].Power, u.healthTopic().Controllers[0].Power
+	if was == nil || now == nil || was.DrawnMA == now.DrawnMA {
+		t.Errorf("health's power drawn: %+v, then %+v; want it to follow the sample", was, now)
 	}
 }
