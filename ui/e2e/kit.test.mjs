@@ -1308,30 +1308,41 @@ describe('the controls kit', () => {
     const [bx, by] = await center(bursts);
     const bw = (await bursts.boundingBox()).width;
     const was = await bursts.getAttribute('aria-valuetext');
+    // Each gesture is pressed and read with the page's clock stopped and the link live (paused), so a test
+    // process held up cannot let the link's deadline end it; the turn after a release in which the gesture
+    // lapses (gesture.ts, watchEnds) is run by hand. The link's loss, on the second route, is its own step.
+    const read = async (heard) => {
+      await page.clock.runFor(1); // the turn after the release, in which the gesture lapses
+      await committed(page);
+      return { shown: await bursts.getAttribute('aria-valuetext'), heard: (await heardSoFar(page)) - heard };
+    };
     for (const route of ['its capture lost, released outside', 'the link lost, released once it is back']) {
       const heard = await heardSoFar(page);
-      await page.mouse.move(bx - bw * 0.3, by);
-      await page.mouse.down();
-      await page.mouse.move(bx + bw * 0.3, by, { steps: 5 });
-      const moved = await bursts.getAttribute('aria-valuetext');
+      const press = async () => {
+        await page.mouse.move(bx - bw * 0.3, by);
+        await page.mouse.down();
+        await page.mouse.move(bx + bw * 0.3, by, { steps: 5 });
+        return bursts.getAttribute('aria-valuetext');
+      };
+      let moved, after;
       if (route.startsWith('its capture')) {
-        await page.evaluate(() => { for (const e of document.querySelectorAll('*')) if (e.hasPointerCapture?.(1)) e.releasePointerCapture(1); });
-        await page.mouse.move(5, 5, { steps: 3 });
-        await page.mouse.up();
+        after = await paused(page, async () => {
+          moved = await press();
+          await page.evaluate(() => { for (const e of document.querySelectorAll('*')) if (e.hasPointerCapture?.(1)) e.releasePointerCapture(1); });
+          await page.mouse.move(5, 5, { steps: 3 });
+          await page.mouse.up();
+          return read(heard);
+        }, { live: true });
       } else {
-        await linkLost(page, link);
+        moved = await paused(page, press, { live: true });
+        await linkLost(page, link); // the route itself: the link goes while the drag is held
         await linkBack(page, link);
-        await page.mouse.move(bx + bw * 0.35, by);
-        await page.mouse.up();
+        after = await paused(page, async () => {
+          await page.mouse.move(bx + bw * 0.35, by);
+          await page.mouse.up();
+          return read(heard);
+        }, { live: true });
       }
-      // the gesture lapses a turn after the release (gesture.ts, watchEnds): wait for the kit's value, then read
-      await bursts.evaluate((e, was) => new Promise((ok) => {
-        const done = () => e.getAttribute('aria-valuetext') === was && ok();
-        new MutationObserver(done).observe(e, { attributes: true });
-        done();
-        setTimeout(ok, 2000);
-      }), was);
-      const after = { shown: await bursts.getAttribute('aria-valuetext'), heard: (await heardSoFar(page)) - heard };
       if (moved === was) problems.push(`Bursts, ${route}: the drag never moved it from ${was}`);
       if (after.shown !== was || after.heard !== 0) problems.push(`Bursts, ${route}: shows ${JSON.stringify(after.shown)} and reported ${after.heard} times, not the kit's ${JSON.stringify(was)} and none`);
     }
@@ -1353,42 +1364,72 @@ describe('the controls kit', () => {
     const band = (i) => bands.locator(`[data-band="${i}"]`).first();
     const before = await order();
     const [x0, y0] = await center(band(0));
-    await page.mouse.move(x0, y0);
-    await page.mouse.down();
-    await page.mouse.move(x0 + 3, y0);
-    await page.mouse.up();
     const opened = page.locator('dialog[open]');
-    if (await opened.waitFor({ timeout: 2000 }).then(() => true, () => false)) await page.keyboard.press('Escape');
-    else problems.push('a click with a 3 px tremble on the chosen band did not open its color');
+    const tremble = await paused(page, async () => {
+      await page.mouse.move(x0, y0);
+      await page.mouse.down();
+      await page.mouse.move(x0 + 3, y0);
+      await page.mouse.up();
+      await committed(page);
+      return { open: (await opened.count()) === 1, order: await order() };
+    }, { live: true });
+    if (!tremble.open) problems.push('a click with a 3 px tremble on the chosen band did not open its color');
+    if (tremble.order !== before) problems.push('a click on a band reordered the bands');
+    if (tremble.open) {
+      // The color it opened waits for the link like the bands it edits (review 2's S1): with the link
+      // lost, its swatches are disabled and say why, and a press on one reaches nothing.
+      await linkLost(page, link);
+      const green = opened.getByRole('radio', { name: 'Green' });
+      const lost = await green.evaluate((e) => {
+        const ids = [e, ...e.querySelectorAll('*'), e.closest('[aria-describedby]')].flatMap((x) => (x?.getAttribute('aria-describedby') ?? '').split(' ')).filter(Boolean);
+        return { disabled: e.matches(':disabled, [aria-disabled="true"], [data-disabled]'), why: ids.map((id) => document.getElementById(id)?.textContent.trim()).filter(Boolean).join(' ') };
+      });
+      const heardThen = await heardSoFar(page);
+      await green.click({ force: true }).catch(() => {});
+      await committed(page);
+      if (!lost.disabled) problems.push("with the link lost, the band's color dialog's Green is not disabled");
+      if (!lost.why) problems.push("with the link lost, the band's color dialog's Green says no reason");
+      if ((await heardSoFar(page)) !== heardThen) problems.push(`with the link lost, a press on the band's color dialog's Green was reported`);
+      await linkBack(page, link);
+      await page.keyboard.press('Escape');
+    }
     await opened.waitFor({ state: 'detached' }).catch(() => problems.push('the band\'s color did not close on Escape'));
-    if ((await order()) !== before) problems.push('a click on a band reordered the bands');
     const b0 = await band(0).boundingBox();
     const b1 = await band(1).boundingBox();
-    await page.mouse.move(b0.x + b0.width / 2, b0.y + b0.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(b1.x + b1.width / 2 + b0.width / 2 + 4, b0.y + b0.height / 2, { steps: 8 });
-    await page.mouse.up();
-    await committed(page);
-    if ((await order()) === before) problems.push('a drag of band 1 past its neighbor\'s middle reordered nothing');
+    const dragged = await paused(page, async () => {
+      await page.mouse.move(b0.x + b0.width / 2, b0.y + b0.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(b1.x + b1.width / 2 + b0.width / 2 + 4, b0.y + b0.height / 2, { steps: 8 });
+      await page.mouse.up();
+      await committed(page);
+      return order();
+    }, { live: true });
+    if (dragged === before) problems.push('a drag of band 1 past its neighbor\'s middle reordered nothing');
 
     // The dial by a finger: up scrolls and turns nothing; sideways turns it.
     const [dx, dy] = await center(dial);
-    const turned = await dial.getAttribute('aria-valuenow');
-    let heard = await heardSoFar(page);
-    const top = await page.evaluate(() => scrollY);
-    await send('touchStart', dx, dy + 40);
-    for (let i = 1; i <= 6; i++) await send('touchMove', dx + i, dy + 40 - i * 16);
-    await send('touchEnd');
-    await presented(page);
-    if ((await page.evaluate(() => scrollY)) === top) problems.push('a finger moving up from the dial did not scroll the page');
-    if ((await dial.getAttribute('aria-valuenow')) !== turned || (await heardSoFar(page)) !== heard) problems.push(`a finger moving up from the dial turned it to ${await dial.getAttribute('aria-valuenow')}`);
+    const up = await paused(page, async () => {
+      const turned = await dial.getAttribute('aria-valuenow');
+      const heard = await heardSoFar(page);
+      const top = await page.evaluate(() => scrollY);
+      await send('touchStart', dx, dy + 40);
+      for (let i = 1; i <= 6; i++) await send('touchMove', dx + i, dy + 40 - i * 16);
+      await send('touchEnd');
+      await presented(page);
+      return { scrolled: (await page.evaluate(() => scrollY)) !== top, turned: (await dial.getAttribute('aria-valuenow')) !== turned, heard: (await heardSoFar(page)) - heard, at: await dial.getAttribute('aria-valuenow') };
+    }, { live: true });
+    if (!up.scrolled) problems.push('a finger moving up from the dial did not scroll the page');
+    if (up.turned || up.heard) problems.push(`a finger moving up from the dial turned it to ${up.at}`);
     const [sx, sy] = await center(dial);
-    heard = await heardSoFar(page);
-    await send('touchStart', sx - 40, sy - 30);
-    for (let i = 1; i <= 6; i++) await send('touchMove', sx - 40 + i * 14, sy - 30);
-    await send('touchEnd');
-    await committed(page);
-    if ((await heardSoFar(page)) === heard) problems.push('a finger moving sideways on the dial did not turn it');
+    const sideways = await paused(page, async () => {
+      const heard = await heardSoFar(page);
+      await send('touchStart', sx - 40, sy - 30);
+      for (let i = 1; i <= 6; i++) await send('touchMove', sx - 40 + i * 14, sy - 30);
+      await send('touchEnd');
+      await committed(page);
+      return (await heardSoFar(page)) - heard;
+    }, { live: true });
+    if (!sideways) problems.push('a finger moving sideways on the dial did not turn it');
 
     // Warm white's strip, and the palette names beside their stars, as laid out.
     const warm = color.getByRole('slider', { name: 'Warm white' }).first();
