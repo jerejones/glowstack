@@ -399,3 +399,31 @@ func TestTheQuestionCountsALookOnTheHouseByItsOwnCopy(t *testing.T) {
 		t.Errorf("Drift's question with Glow deleted from the library: %s", q.Text)
 	}
 }
+
+// A saved travel that no longer fits the house (a node it names was
+// removed by hand) is used as each strip by itself, says so and why, and
+// keeps its own definition, kind and handle, so it is repaired under its
+// own id: the looks that name it follow the repair (WP11 review 1, S2).
+func TestATravelThatFellBackIsRepairedUnderItsID(t *testing.T) {
+	t.Parallel()
+	data := t.TempDir()
+	copyTree(t, "../../examples/fictional/data", data)
+	saved := "schema: 1\ntravels:\n  - { id: lost, kind: radial, center: missing-node }\n"
+	if err := os.WriteFile(data+"/"+config.TravelsFileName, []byte(saved), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := newRig(t, rigOptions{data: data})
+	tr := r.site().travel(t, "lost")
+	if tr.Kind != "radial" || !tr.Path || tr.Handle.Kind != "pin" || tr.Handle.Near != nil || tr.Fallback == nil ||
+		tr.Fallback.Kind != "local" || !strings.Contains(tr.Fallback.Problem, "missing-node") {
+		t.Errorf("a travel that fell back: %+v, fallback %+v", tr, tr.Fallback)
+	}
+	sc := r.screen("Hall phone")
+	sc.do("travel.save", "s", map[string]any{"travel": "lost", "version": tr.Version, "def": map[string]any{"kind": "radial", "center": "shed-se"}}).must(t)
+	if now := r.site().travel(t, "lost"); now.Fallback != nil || now.Handle.Near == nil {
+		t.Errorf("repaired, it still falls back: %+v", now.Fallback)
+	}
+	if mp, _ := r.a.Current().Mappings.Get("lost"); mp.Kind != config.KindRadial {
+		t.Errorf("repaired, it is drawn as %s", mp.Kind)
+	}
+}

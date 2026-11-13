@@ -56,7 +56,15 @@ type Mappings struct {
 	Warnings config.Errors
 	byID     map[string]*Mapping
 	order    []string
+	// fallback is, for a travel kept by the app that doesn't solve and is
+	// used as something else (savedFallback), why, by id.
+	fallback map[string]string
 }
+
+// Fallback is why the travel id is used as something other than its
+// definition (a travel kept by the app that no longer fits the layout),
+// or "" when it is used as defined.
+func (m *Mappings) Fallback(id string) string { return m.fallback[id] }
 
 // Get returns the mapping with the given id.
 func (m *Mappings) Get(id string) (*Mapping, bool) {
@@ -91,6 +99,7 @@ func SolveMappings(l *Layout, cfg *config.Config) (*Mappings, error) {
 		ms.Warnings = append(ms.Warnings, warn...)
 		if err != nil {
 			if fb, ok := savedFallback(l, cfg, cfg.Flows[i].ID, err, &ms.Warnings); ok {
+				ms.fellBack(cfg.Flows[i].ID, err)
 				add(fb)
 				continue
 			}
@@ -103,6 +112,7 @@ func SolveMappings(l *Layout, cfg *config.Config) (*Mappings, error) {
 		m, err := SolveSpatial(l, &cfg.Mappings[i])
 		if err != nil {
 			if fb, ok := savedFallback(l, cfg, cfg.Mappings[i].ID, err, &ms.Warnings); ok {
+				ms.fellBack(cfg.Mappings[i].ID, err)
 				add(fb)
 				continue
 			}
@@ -150,13 +160,28 @@ func savedFallback(l *Layout, cfg *config.Config, id string, err error, warn *co
 	return fb, true
 }
 
+// fellBack notes that travel id is used as its fallback, because of err.
+func (m *Mappings) fellBack(id string, err error) {
+	if m.fallback == nil {
+		m.fallback = map[string]string{}
+	}
+	msg := err.Error()
+	if e, ok := err.(*config.Error); ok {
+		msg = e.Msg
+	} else if es, ok := err.(config.Errors); ok && len(es) > 0 {
+		msg = es[0].Msg
+	}
+	m.fallback[id] = msg
+}
+
 // Replace is m with the mappings in set in place of, or added to, its
 // own, and every other mapping the same *Mapping it was: a layer whose
 // mapping is not in set keeps its geometry (engine), one whose mapping
 // is rebuilds. m is not changed.
 func (m *Mappings) Replace(set map[string]*Mapping) *Mappings {
-	out := &Mappings{Default: m.Default, Warnings: m.Warnings, byID: maps.Clone(m.byID), order: slices.Clone(m.order)}
+	out := &Mappings{Default: m.Default, Warnings: m.Warnings, byID: maps.Clone(m.byID), order: slices.Clone(m.order), fallback: maps.Clone(m.fallback)}
 	for _, id := range slices.Sorted(maps.Keys(set)) {
+		delete(out.fallback, id) // solved as defined
 		if _, ok := out.byID[id]; !ok {
 			out.order = append(out.order, id)
 		}

@@ -121,10 +121,16 @@ func buildTravels(v app.View) ([]Travel, []SiteNode) {
 			continue
 		}
 		fields := cfg.TravelFields(id)
-		t := Travel{ID: id, Name: travelName(cfg, id), Kind: mp.Kind, Source: travelSource(cfg, id),
-			Renamed: cfg.Travels.Names[id] != "", Path: isPath(mp.Kind), Version: config.TravelVersion(fields), Def: fields}
+		kind := defKind(cfg, id, mp)
+		t := Travel{ID: id, Name: travelName(cfg, id), Kind: kind, Source: travelSource(cfg, id),
+			Renamed: cfg.Travels.Names[id] != "", Path: isPath(kind), Version: config.TravelVersion(fields), Def: fields}
 		t.ChangedHere = t.Source == "config" && cfg.TravelSaved(id)
 		t.Handle = travelHandle(cfg, l, id, mp)
+		if problem := v.Mappings.Fallback(id); problem != "" {
+			t.Fallback = &TravelFallback{Kind: mp.Kind, Problem: problem}
+			// Its ends are the fallback's, not the definition's: none.
+			t.Handle.Near, t.Handle.Far = nil, nil
+		}
 		out = append(out, t)
 	}
 	nodes := []SiteNode{}
@@ -132,6 +138,29 @@ func buildTravels(v app.View) ([]Travel, []SiteNode) {
 		nodes = append(nodes, SiteNode{ID: n.ID, At: nodeAt(n)})
 	}
 	return out, nodes
+}
+
+// defKind is the kind travel id's definition has (mp's, for a built-in).
+func defKind(cfg *config.Config, id string, mp *layout.Mapping) string {
+	if slices.ContainsFunc(cfg.Flows, func(f config.Flow) bool { return f.ID == id }) {
+		return config.KindFlow
+	}
+	for _, m := range cfg.Mappings {
+		if m.ID == id {
+			return m.Kind
+		}
+	}
+	return mp.Kind
+}
+
+// notAPath refuses changing or copying a travel that isn't a path, in
+// words for where it comes from.
+func notAPath(t Travel, verb string) *ErrorDetail {
+	if t.Source == "builtin" {
+		return &ErrorDetail{Code: "not_a_path", Text: t.Name + " is built in, so it isn't " + verb + ".", Fix: "Save a new travel instead."}
+	}
+	return &ErrorDetail{Code: "not_a_path", Text: t.Name + " travels each strip by itself or in a fixed order, not along a path, so it isn't " + verb + " here.",
+		Fix: "Save a new travel instead."}
 }
 
 // nodeAt is where a node is, or nil.
@@ -582,7 +611,7 @@ func travelSave(x *run, a any) (CommandReply, *ErrorDetail) {
 		return CommandReply{}, bad
 	}
 	if !t.Path {
-		return CommandReply{}, &ErrorDetail{Code: "not_a_path", Text: t.Name + " is built in, so it isn't changed.", Fix: "Save a new travel instead."}
+		return CommandReply{}, notAPath(t, "changed")
 	}
 	if bad := x.checkVersion(t, c.Version); bad != nil {
 		return CommandReply{}, bad
@@ -756,7 +785,7 @@ func travelDuplicate(x *run, a any) (CommandReply, *ErrorDetail) {
 		return CommandReply{}, bad
 	}
 	if !t.Path {
-		return CommandReply{}, &ErrorDetail{Code: "not_a_path", Text: t.Name + " isn't a path, so it isn't copied."}
+		return CommandReply{}, notAPath(t, "copied")
 	}
 	name := strings.TrimSpace(c.Name)
 	if name == "" {

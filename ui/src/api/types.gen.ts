@@ -445,6 +445,7 @@ export interface Travel {
   version: string;
   def: Record<string, unknown> | null;
   handle: TravelHandle;
+  fallback?: TravelFallback;
 }
 
 export interface Pattern {
@@ -644,6 +645,11 @@ export interface TravelHandle {
   backward: string;
   near?: TravelLight;
   far?: TravelLight;
+}
+
+export interface TravelFallback {
+  kind: 'flow' | 'local' | 'index' | 'axis' | 'radial' | 'route' | 'plan' | 'angular';
+  problem: string;
 }
 
 export interface WLEDEffect {

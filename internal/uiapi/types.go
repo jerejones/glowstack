@@ -329,7 +329,8 @@ type Travel struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	// Kind is how it is made: flow, local, index, axis, radial, route,
-	// plan or angular (config.Kind…).
+	// plan or angular (config.Kind…), as its definition says (see
+	// Fallback for one that doesn't fit the house).
 	Kind string `json:"kind" ts:"'flow' | 'local' | 'index' | 'axis' | 'radial' | 'route' | 'plan' | 'angular'"`
 	// Source is where it comes from: "builtin" (local, index and plan),
 	// "config" (mappings.yaml) or "saved" (made in the app). Only a saved
@@ -350,8 +351,24 @@ type Travel struct {
 	// Def is its definition, as a mappings.yaml entry's fields without the
 	// id: what travel.save takes, with the handles' values put in.
 	Def map[string]any `json:"def"`
-	// Handle is what the studio draws and drags for it on the house.
+	// Handle is what the studio draws and drags for it on the house, from
+	// its definition (Def), so a travel that fell back can be redrawn.
 	Handle TravelHandle `json:"handle"`
+	// Fallback is set on a travel kept by the app whose definition no
+	// longer fits the house (a node it names was removed by hand): what it
+	// is used as meanwhile, and why. Kind, Path, Def and Handle are still
+	// its definition's, which travel.save repairs under the same id.
+	Fallback *TravelFallback `json:"fallback,omitempty"`
+}
+
+// TravelFallback is what a travel that doesn't fit the house is used as.
+type TravelFallback struct {
+	// Kind is the kind in use: the config's own travel of that id
+	// ("Changed here" that no longer fits), else "local", each strip by
+	// itself.
+	Kind string `json:"kind" ts:"'flow' | 'local' | 'index' | 'axis' | 'radial' | 'route' | 'plan' | 'angular'"`
+	// Problem says why, in words: "unknown node \"gate-x\"".
+	Problem string `json:"problem"`
 }
 
 // TravelHandle is what the studio's handle for a travel needs (slice D6
