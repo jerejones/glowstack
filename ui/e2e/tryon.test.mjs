@@ -159,6 +159,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       await other.page.waitForFunction(() => window.glowstack.stamp() !== null);
       // The sheet has focus on its title; Escape closes its route, and with no opener focus goes to the screen's heading.
       assert.equal(await other.page.evaluate(() => document.activeElement?.closest('dialog[open]') && document.activeElement.tagName), 'H2', 'focus on the sheet\'s title');
+      await other.page.keyboard.press('Tab');
+      assert.equal(await other.page.evaluate(() => document.activeElement?.closest('dialog[open]') && document.activeElement.getAttribute('aria-label')), 'Close', 'Tab goes from the sheet\'s title to its Close');
       await other.page.keyboard.press('Escape');
       await other.page.waitForURL(base);
       await other.page.waitForFunction(() => document.activeElement?.hasAttribute('data-heading') && document.activeElement.textContent === 'Tonight');
@@ -177,6 +179,9 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.ok(Math.abs(bar.y + bar.height - 844) < 1 && Math.abs(bar.height - 80) < 1, `the tab bar is 80 px at the bottom (${bar.y} + ${bar.height})`);
       const tab = await tabs.getByRole('link', { name: 'Tonight' }).boundingBox();
       assert.deepEqual([Math.round(tab.width), Math.round(tab.height), Math.round(tab.y)], [96, 50, 771], 'tabs as the mockup places them');
+      assert.deepEqual(await tabs.getByRole('link').allInnerTexts(), ['Tonight', 'Looks'], 'the tab bar: Tonight and Looks');
+      assert.equal(await page.getByRole('main').count(), 1, 'one main');
+      assert.equal(await page.getByRole('banner').count(), 0, 'no top bar on the phone');
       await reach(page, () => tabs.getByRole('link', { name: 'Looks', exact: true }).click({ timeout: 2_000 }), /\/prefix\/v2\/looks$/);
       assert.equal(await page.title(), 'Looks · Glowstack');
       assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Looks', 'focus is on the new heading');
@@ -248,6 +253,15 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.deepEqual(await applied(stackBefore), atPress, 'what went on is the sentence shown at the press');
       // The other phone follows; Undo says what it takes back.
       await other.page.getByText('Warm white on Shed eave').waitFor({ timeout: 10_000 });
+      // A task screen not built yet (a look's own: its placeholder), moved to in the same document:
+      // the column to itself, one Close, and Close leads back.
+      const id = (await layers()).find((l) => !stackBefore.includes(l.id)).id;
+      await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, 'look/' + encodeURIComponent(id));
+      await page.locator('main h1').filter({ hasText: 'Adjust' }).waitFor();
+      assert.equal(await page.getByRole('navigation').count(), 0, 'a task screen has the column to itself');
+      assert.equal(await page.getByRole('button', { name: 'Close' }).count(), 1, 'a task screen has one Close');
+      await page.getByRole('button', { name: 'Close' }).click();
+      await page.waitForURL(base);
       const undo = page.getByRole('button', { name: /^Undo: Take Warm white off Shed eave/ });
       await undo.waitFor();
       await undo.click();
@@ -256,7 +270,9 @@ describe('the try-on', { concurrency: 16 }, () => {
       for (const [who, w] of [['this phone', seen], ['the other phone', otherSeen]]) {
         // (a blob: or data: URL is the page's own, made from what it fetched: the plan drawing's picture)
         assert.deepEqual(w.requests.filter((u) => !u.startsWith(gs.px.url + '/prefix/') && !/^(blob|data):/.test(u)), [], `${who}: every request stays under the prefix`);
-        assert.deepEqual(w.errors.filter((e) => !/http 409: .*tryon\.change$|status of 409 \(Conflict\)/.test(e)), [], `${who}: no error but the refusal`);
+        // (the plan drawing's blob: HouseStage's svgImage revokes it once decoded, and Chrome reports
+        // that request aborted when the revoke comes before its own bookkeeping; restart.test.mjs saw it)
+        assert.deepEqual(w.errors.filter((e) => !/http 409: .*tryon\.change$|status of 409 \(Conflict\)/.test(e) && !/^failed: blob:\S+ net::ERR_ABORTED$/.test(e)), [], `${who}: no error but the refusal`);
       }
     } finally {
       await ctx.close();
