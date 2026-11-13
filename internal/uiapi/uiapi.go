@@ -119,7 +119,7 @@ func Mount(opts Options) httpserver.Mount {
 		u.feed = newFeed(a)
 		u.cal = calibrate.For(a)
 		u.memory = sessionMemory{u.sessions}
-		u.clock = serverClock{start: time.Now(), skew: new(atomic.Int64)}
+		u.clock = serverClock{start: time.Now(), skew: new(atomic.Int64), frozen: new(atomic.Int64)}
 		// A sample also measures what each look did to each light, which
 		// house reads (E3c.3).
 		u.power = newPowerSampler(a, func() { u.hub.mark(topicPower, topicHouse) })

@@ -105,19 +105,31 @@ func (c *conn) sentPong(n uint64, at int64) bool {
 // clock since the server started. It is never a time of day, so no
 // adjustment of the wall clock moves it (docs/architecture.md, "The
 // socket", section 8). It starts at 1, so a zero stamp is never valid.
-// Tests move it on with skew, so a deadline can pass without waiting.
+// Tests move it on with skew, so a deadline can pass without waiting,
+// and can hold it still with frozen, so a boundary is not raced by the
+// scheduler.
 type serverClock struct {
-	start time.Time
-	skew  *atomic.Int64 // ms added; nil for none
+	start  time.Time
+	skew   *atomic.Int64 // ms added; nil for none
+	frozen *atomic.Int64 // when above 0, the ms it stands at (before skew); nil for never
 }
 
 func (c serverClock) ms() int64 {
 	ms := time.Since(c.start).Milliseconds() + 1
+	if c.frozen != nil {
+		if f := c.frozen.Load(); f > 0 {
+			ms = f
+		}
+	}
 	if c.skew != nil {
 		ms += c.skew.Load()
 	}
 	return ms
 }
+
+// freeze holds the clock at the ms it reads now (tests); thaw lets it run.
+func (c serverClock) freeze() { c.frozen.Store(c.ms() - c.skew.Load()) }
+func (c serverClock) thaw()   { c.frozen.Store(0) }
 
 // sessionsHandler is POST /sessions.
 func (u *ui) sessionsHandler(w http.ResponseWriter, r *http.Request) {
