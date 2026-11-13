@@ -3877,10 +3877,21 @@ layer owns.
   (decision 19). Every version of every draft, and every cue's and act's
   key (`c3`, `a7`), comes from a counter for the whole start of the
   server that only goes up, so none is given twice, to another draft or
-  another screen's: a save, an undo or a change pressed on a draft since
-  replaced (by `show.open`, or a close and an open) is refused, never
-  applied to the draft there is now (WP19 review 1, R1;
-  `TestR1ADraftsVersionsAndKeysAreNeverReused`). Order is the draft's
+  another screen's (WP19 review 1, R1;
+  `TestR1ADraftsVersionsAndKeysAreNeverReused`). A draft also has a life
+  (`ShowDraft.Draft`), from its `show.open` to its close or the open that
+  replaces it, from the same kind of counter. Every command that changes,
+  rehearses or closes a draft (`show.set`, the cue and act commands,
+  `rehearse`, `show.close`) names the life it was pressed on, and one
+  guard (`draftFor`), inside the command's transaction, refuses it as
+  `changed` when the screen's draft is another one; edits in a row on one
+  draft name the same life and never refuse each other. `show.save` and
+  `show.undo` name a version, which no other draft has. `show.open`
+  replacing a draft with changes not kept must name it (`replace`). So a
+  press made on a draft since closed or replaced is refused, never
+  applied to the draft there is now, and never closes or replaces one
+  with unsaved work (WP19 review 2, M1;
+  `TestM1ACommandForAReplacedDraftChangesNothing`). Order is the draft's
   list, and an undo puts back the whole earlier draft, so a cue comes
   back where it was. Only its own screen changes a draft, so nothing else
   can move a cue. Nothing in a command's path loops without a bound: a
@@ -3934,7 +3945,14 @@ layer owns.
   marks there too, before it writes (`ShowChange.Check`), so no other
   change can fall between a write and its marks or a judgment and its
   write (R3; `TestR3TheWriteAndItsMarksAreOne`, with a reload made at
-  each moment). `TestNoShowsWriterBypassesTheWatch` and
+  each moment). The undo item itself is built only from what the write
+  hands `Commit`: the entry it replaced and the one it left, both read
+  under its lock, the hash kept of a config show's original worked out
+  there too; restore's and delete's rules are judged by `Check` on the
+  config as the write finds it. Nothing read before the lock goes into an
+  inverse or decides whether a change may be made (WP19 review 2, M2;
+  `TestM2ASavesInverseIsWhatItsWriteReplaced`, with a reload made as the
+  save asks for its write). `TestNoShowsWriterBypassesTheWatch` and
   `TestEveryShowWriteRegistersAtTheMarkingPoint` fail if a writer
   bypasses either. So undo asks exactly when someone else changed the
   show since, or a reload happened
