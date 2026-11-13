@@ -328,9 +328,11 @@ func showOpen(x *run, a any) (CommandReply, *ErrorDetail) {
 	c := a.(*ShowOpen)
 	u := x.u
 	cfg := u.app.Current().Config
+	// Paused first, then the origin read: the draft's age is exactly 0
+	// when it opens (a clock read before the pause has moved on by it).
 	d := &showDraft{clock: clock.NewPreview(u.app.Clock)}
-	d.origin = d.clock.Now()
 	d.clock.Pause()
+	d.origin = d.clock.Now()
 	st := &draftState{source: "new"}
 	if c.Show != "" {
 		all := showsByID(cfg.ShowsInEffect())

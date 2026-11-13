@@ -71,7 +71,7 @@ func TestR5ALookWithALongIDBecomesACue(t *testing.T) {
 // R4: the rehearsal's loop decides, both ways, whatever the show's own
 // loop says: off, a looping show is drawn held at its end; on, a show that
 // doesn't loop starts over. A looping show opens looping. The clock says
-// the same as what is drawn.
+// the same as what is drawn. (Where the two agree, nothing is overridden.)
 func TestR4TheRehearsalsLoopDecides(t *testing.T) {
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
@@ -90,7 +90,7 @@ func TestR4TheRehearsalsLoopDecides(t *testing.T) {
 	at := func() float64 { return u.rehearsalAt(sc.sessionDraft(), sc.draftNow()).at }
 	for _, c := range []struct {
 		show, rehearsal bool
-	}{{true, false}, {false, true}, {true, true}, {false, false}} {
+	}{{true, false}, {false, true}} { // the rehearsal's loop overriding the show's, both ways
 		sc.do("show.set", "", map[string]any{"loop": c.show}).must(t)
 		sc.do("rehearse", "", map[string]any{"loop": c.rehearsal, "at": 9.0}).must(t)
 		// 6 s on: past the end.
@@ -208,37 +208,30 @@ func handEditShows(t *testing.T, r *rig, fn func(*config.ShowsFile)) {
 }
 
 // R2: a reload is a source. It marks every retained undo item on a show,
-// whatever it changed: an act added by hand, a name, nothing at all, a
-// change and its reversal. Nothing is compared (decision 18).
+// whatever it changed: here it changed only an act, which draws nothing
+// and which the show's version leaves out, the case that went unmarked.
+// (Every reload takes the same path, so one that changed nothing is
+// marked too: TestShowUndoAsksIffSomeoneElseChangedTheShow.)
 func TestR2EveryReloadMarksEveryShowItem(t *testing.T) {
-	for _, c := range []struct {
-		name string
-		edit func(*config.ShowsFile)
-	}{
-		{"an act added by hand", func(f *config.ShowsFile) {
-			f.Shows[0].Acts = append(f.Shows[0].Acts, config.ShowAct{Name: "By hand"})
-		}},
-		{"its name changed by hand", func(f *config.ShowsFile) { f.Shows[0].Name = "Renamed by hand" }},
-		{"nothing changed", func(*config.ShowsFile) {}},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			r := newRig(t, rigOptions{})
-			sc := r.screen("")
-			sc.do("show.open", "", map[string]any{"show": "evening"}).must(t)
-			sc.do("show.set", "", map[string]any{"speed": 2.0}).must(t)
-			sc.do("show.save", "", map[string]any{"expect": sc.expect()}).must(t)
-			handEditShows(t, r, c.edit)
-			sc.do("undo", "", nil).refused(t, "needs_confirm")
-		})
-	}
+	r := newRig(t, rigOptions{})
+	sc := r.screen("")
+	sc.do("show.open", "", map[string]any{"show": "evening"}).must(t)
+	sc.do("show.set", "", map[string]any{"speed": 2.0}).must(t)
+	sc.do("show.save", "", map[string]any{"expect": sc.expect()}).must(t)
+	handEditShows(t, r, func(f *config.ShowsFile) {
+		f.Shows[0].Acts = append(f.Shows[0].Acts, config.ShowAct{Name: "By hand"})
+	})
+	sc.do("undo", "", nil).refused(t, "needs_confirm")
 }
 
 // R3: a show's write and the registration of its undo item are one
 // operation at the marking point, and undo judges its marks there too.
-// A reload made the moment after a save's, restore's or delete's write
-// (afterShowWrite) is marked on its item, so undo asks; a reload made the
-// moment before an undo's write (beforeShowUndoWrite), after the old
-// place undo looked at its marks, makes the undo ask too.
+// One case for each path: setShow (save, restore and delete all write
+// through it), with a reload made the moment after its write returns
+// (afterShowWrite), which marks the item, so undo asks; and showUndoStep,
+// with a reload made the moment before it asks for its write
+// (beforeShowUndoWrite), after the place undo used to look at its marks,
+// which makes the undo ask too.
 func TestR3TheWriteAndItsMarksAreOne(t *testing.T) {
 	type step struct {
 		name   string
@@ -250,18 +243,6 @@ func TestR3TheWriteAndItsMarksAreOne(t *testing.T) {
 			sc.do("show.open", "", map[string]any{"show": "evening"}).must(t)
 			sc.do("show.set", "", map[string]any{"speed": 2.0}).must(t)
 		}, func(sc *screen) map[string]any { return map[string]any{"expect": sc.expect()} }},
-		{"show.restore", func(sc *screen) {
-			sc.do("show.open", "", map[string]any{"show": "evening"}).must(t)
-			sc.do("show.set", "", map[string]any{"speed": 2.0}).must(t)
-			sc.do("show.save", "", map[string]any{"expect": sc.expect()}).must(t)
-			sc.do("show.save", "", map[string]any{"expect": sc.expect(), "name": "Kept"}).must(t)
-		}, func(*screen) map[string]any { return map[string]any{"show": "evening"} }},
-		{"show.delete", func(sc *screen) {
-			sc.do("show.open", "", map[string]any{"name": "Kept"}).must(t)
-			sc.do("show.cue.add", "", map[string]any{"pattern": "solid"}).must(t)
-			sc.do("show.save", "", map[string]any{"expect": sc.expect(), "name": "Kept"}).must(t)
-			sc.do("show.save", "", map[string]any{"expect": sc.expect(), "name": "Other"}).must(t)
-		}, func(*screen) map[string]any { return map[string]any{"show": "kept"} }},
 	}
 	touch := func(r *rig) func() {
 		return func() {

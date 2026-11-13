@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/color"
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/render"
@@ -142,5 +143,31 @@ func TestShowVersionsAndBuilding(t *testing.T) {
 	loop := config.Show{ID: "inner", Cues: []config.ShowCue{{Effect: "outer"}}}
 	if _, _, errs := BuildShows(get, []config.Show{outer, loop}); len(errs) == 0 {
 		t.Error("a show inside itself was built")
+	}
+}
+
+// A show's time is never negative. A change of its speed made just after
+// it starts leaves an anchor whose travel is a hair below zero at age 0,
+// and a frame's age, worked out from Unix-epoch seconds, can round to
+// exactly 0: the show must still be at its start, with a cue that starts
+// at 0 drawn, not before its start with every cue off.
+func TestAShowsTimeIsNeverNegative(t *testing.T) {
+	s := newStrip(10, 0.1, 1)
+	d, err := Show("start", "Start", ShowSpec{Length: 10, Cues: []Cue{
+		{Name: "blue", Effect: Solid(), At: 0, Opacity: 1, Params: map[string]any{"color": "#0000ff"}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := resolve(t, d, map[string]any{"rate": 2.0}, s.pitch)
+	// As the rate was moved from 1 to 2 at age 1.5e-7.
+	v.SetAnchors(clock.Anchors{"rate": {Offset: -1.5e-7, Change: -1, Last: 1.5e-7, Dir: 1, From: 1, Turned: 1.5e-7}})
+	if tr := v.Travel("rate", 0, 0); tr >= 0 {
+		t.Fatalf("the setup draws nothing: travel at 0 is %v", tr)
+	}
+	out := make([]color.Color, len(s.pixels))
+	d.New().Render(s.showCtx(v, 0), out)
+	if !near(out[3], lin("#0000ff"), 1e-5) {
+		t.Errorf("at age 0 after a speed change: %+v, want the first cue (blue)", out[3])
 	}
 }

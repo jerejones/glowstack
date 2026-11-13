@@ -383,7 +383,10 @@ func showClock(v *render.Values, timing []cueTiming, age float64) (t, length flo
 		length = math.Inf(1)
 	}
 	age = math.Max(0, age)
-	t = v.Travel("rate", age, age)
+	// Never before its start: a change of speed made just after the start
+	// leaves travel a hair below zero at age 0, and a frame's age, worked
+	// out from Unix-epoch seconds, can round to exactly 0.
+	t = math.Max(0, v.Travel("rate", age, age))
 	switch {
 	case v.Bool("loop") && !math.IsInf(length, 1):
 		lap = int64(math.Floor(t / length))
