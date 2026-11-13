@@ -22,6 +22,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROOT, chrome, playwright, socketSwitch, startGlowstack, touchActions, watch } from './harness.mjs';
 import { THRESHOLDS, focusState } from './sweep/inspect.mjs';
+import { moreOf } from '../src/kit/chipRow.ts';
 
 /** Every touch path's events as Chrome sent them to a slider's grip: rangeGesture.ts's input. */
 const TRACES = join(ROOT, 'ui/src/kit/touchTraces.json');
@@ -439,59 +440,89 @@ describe('the controls kit', () => {
    * ring"): an outline, of a style that is not none or hidden, at least 2 px wide, that shows by the
    * sweep's own focusState (inspect.mjs: one definition of a ring that can be seen). The sweep walks
    * only the first THRESHOLDS.tabStops (60) stops of a route, and /kit has about 185, so this is
-   * /kit's whole walk (review 5, finding 2). Each stop is known by its element. The walk ends when
-   * focus comes back to the page itself or to the first stop, every stop visited once; one that
-   * comes back to a later stop, or a walk that has not ended after BOUND presses, fails, saying so
-   * (the bound is far above the page's count, a failure and not where the walk stops). still() is
-   * on, and focusState waits out any transition of the ring, so each ring is read settled. It
-   * leaves focus on the page itself and every scroll as it found it. Returns { stops, end: how the
-   * walk ended, problems }.
+   * /kit's whole walk (review 5, finding 2). Each stop is known by its element.
+   *
+   * Its start and end are its own: a span before everything on the page, focused (not a stop), and a
+   * sentinel after everything, a Tab stop. The walk ends only when the sentinel has focus, with no
+   * control after it in the document. Focus falling to the page, which is what removing the focused
+   * element does, fails ("fell to the page"), and so does coming back to a stop already visited, or
+   * not reaching the end in BOUND presses (far above the page's count: a failure, never where the
+   * walk stops). The caller's count floor is a second defense.
+   *
+   * Settled reads (review 6, finding 4). The page changes what can be tabbed to in one way while it
+   * is walked: a chip row (ChipRow) shows an arrow at each end that has more, from its measured
+   * scroll position (moreOf: from its scroll events and its ResizeObserver), and focusing a chip
+   * scrolls its row. Before a stop is read, every chip row's arrows must agree with moreOf of the
+   * row as it now measures, whatever has yet to tell React; the walk waits, frame by frame, until
+   * they do, and fails if they do not within ROW_FRAMES. still() is on, and focusState waits out any
+   * transition of the ring. It leaves focus on the page itself and every scroll as it found it.
+   * Returns { stops, end: how the walk ended, problems }.
    */
   async function everyStop(page) {
     const BOUND = 2000;
+    const ROW_FRAMES = 120;
     const problems = [];
     // Every scroll position, put back after the walk (as the sweep's walk does): focus scrolls what it reaches.
     const before = await page.evaluateHandle(() => [document.scrollingElement, ...document.querySelectorAll('body *')].filter((e) => e && (e.scrollTop || e.scrollLeft)).map((e) => [e, e.scrollTop, e.scrollLeft]));
-    const width = await page.evaluate(() => {
+    const setup = await page.evaluate((more) => {
       document.activeElement?.blur();
       window.__walked = new Map();
-      // Each scroller's position when its last scroll event came: one whose position differs has
-      // moved (focus scrolls what it reaches) and not yet been told, which the browser does a frame later.
-      const pos = (e) => `${e.scrollLeft},${e.scrollTop}`;
-      const told = new Map([...document.querySelectorAll('body *')].filter((e) => e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight).map((e) => [e, pos(e)]));
-      window.__walkHeard = (ev) => { if (told.has(ev.target)) told.set(ev.target, pos(ev.target)); };
-      addEventListener('scroll', window.__walkHeard, true);
-      window.__walkUntold = () => [...told].some(([e, at]) => pos(e) !== at);
+      // ChipRow's own measure (chipRow.ts), and each row's arrows against it: a row is ChipRow's
+      // scroller (role group, in its wrap), its arrows the wrap's "Earlier …" and "More …" buttons.
+      const moreOf = new Function(`return (${more})`)();
+      const rows = () => [...document.querySelectorAll('[role="group"]')].filter((r) => /(^|\s)_row_/.test(r.className) && /(^|\s)_rowWrap_/.test(r.parentElement?.className ?? ''));
+      window.__walkRowsOff = () => {
+        const off = [];
+        for (const r of rows()) {
+          const want = moreOf({ at: r.scrollLeft, shown: r.clientWidth, whole: r.scrollWidth });
+          const label = (r.getAttribute('aria-label') ?? '').toLowerCase();
+          const has = (w) => [...r.parentElement.querySelectorAll('[aria-label]')].some((b) => b.getAttribute('aria-label') === `${w} ${label}`);
+          if (has('Earlier') !== want.left || has('More') !== want.right) off.push(`"${label}" at ${r.scrollLeft} of ${r.scrollWidth - r.clientWidth}: arrows ${has('Earlier') ? 'earlier' : '-'}/${has('More') ? 'more' : '-'}, measured ${want.left ? 'earlier' : '-'}/${want.right ? 'more' : '-'}`);
+        }
+        return off;
+      };
       const a = document.createElement('span'); // the start: nothing before it on the page
       a.tabIndex = -1;
       a.id = 'kit-walk-start';
       document.body.prepend(a);
+      const z = document.createElement('span'); // the end: after everything; fixed, so focusing it scrolls nothing
+      z.tabIndex = 0;
+      z.id = 'kit-walk-end';
+      z.style.cssText = 'position: fixed; left: 0; top: 0; width: 1px; height: 1px;';
+      document.body.append(z);
       a.focus({ preventScroll: true });
-      return innerWidth;
-    });
+      return { width: innerWidth, rows: rows().length };
+    }, moreOf.toString());
+    const { width } = setup;
+    if (!setup.rows) problems.push('no chip row found to wait on (ChipRow\'s scroller, role group in its wrap)');
     let stops = 0, last = null, end = '';
+    const after = () => (last ? `stop ${stops}, ${last.el} "${last.text}"` : 'no stop');
     for (let i = 0; ; i++) {
-      if (i === BOUND) { problems.push(`the Tab walk did not end after ${BOUND} presses (${stops} stops)`); break; }
+      if (i === BOUND) { problems.push(`the Tab walk did not reach its end after ${BOUND} presses (${stops} stops)`); end = 'did not end'; break; }
       await page.keyboard.press('Tab');
-      const at = await page.evaluate(async () => {
-        // Settled first: a scroller this Tab moved has heard its scroll event, and the frame after it
-        // has come, so what that event changes is drawn (a chip row's arrows come and go with its
-        // scroll, ChipRow's onScroll; the only scroll listener in ui/src). Read before that, focus
-        // could be on an arrow about to go: without this the walk at 1440 px sometimes lost focus
-        // there, or ended at the page after 85 stops.
-        if (window.__walkUntold()) {
-          await new Promise((done) => { const t = () => (window.__walkUntold() ? requestAnimationFrame(t) : done()); requestAnimationFrame(t); });
+      const at = await page.evaluate(async (frames) => {
+        // Settled first: every chip row's arrows agree with its position as it measures now.
+        for (let k = 0; window.__walkRowsOff().length; k++) {
+          if (k === frames) return { off: window.__walkRowsOff() };
           await new Promise((done) => requestAnimationFrame(done));
         }
         const e = document.activeElement;
-        if (!e || e === document.body || e === document.documentElement) return { end: 'the page' };
-        if (window.__walked.has(e)) return { end: window.__walked.get(e) === 0 ? 'the first stop' : `stop ${window.__walked.get(e) + 1}`, again: window.__walked.get(e) };
+        if (e?.id === 'kit-walk-end') {
+          const later = [...document.querySelectorAll('a[href], button, input, select, textarea, [tabindex], [contenteditable]')]
+            .filter((x) => x !== e && e.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING && x.tabIndex >= 0 && !x.disabled && x.getClientRects().length);
+          return { end: true, later: later.map((x) => `${x.tagName.toLowerCase()} "${(x.getAttribute('aria-label') ?? x.textContent ?? '').trim().slice(0, 40)}"`) };
+        }
+        if (!e || e === document.body || e === document.documentElement) return { fell: true };
+        if (window.__walked.has(e)) return { again: window.__walked.get(e) + 1 };
         window.__walked.set(e, window.__walked.size);
         return null;
-      });
+      }, ROW_FRAMES);
+      if (at?.off) { problems.push(`after ${after()}: a chip row's arrows did not agree with its scroll position within ${ROW_FRAMES} frames: ${at.off.join('; ')}`); end = 'waited on a chip row'; break; }
+      if (at?.fell) { problems.push(`after ${after()}: focus fell to the page before the walk's end (the focused element was removed, or gave focus up)`); end = 'fell to the page'; break; }
+      if (at?.again) { problems.push(`after ${after()}: the Tab walk came back to stop ${at.again} before its end`); end = `came back to stop ${at.again}`; break; }
       if (at?.end) {
-        if (at.again > 0) problems.push(`the Tab walk came back to ${at.end} of ${stops}, not to the first stop or the page`);
-        end = `came back to ${at.end} after ${last ? `${last.el} "${last.text}"` : 'no stop'}`;
+        if (at.later.length) problems.push(`the walk's end has ${at.later.length} control(s) after it: ${at.later.join(', ')}`);
+        end = `reached its end after ${after()}`;
         break;
       }
       stops++;
@@ -502,10 +533,9 @@ describe('the controls kit', () => {
     await page.evaluate((list) => {
       document.activeElement?.blur();
       document.getElementById('kit-walk-start')?.remove();
-      removeEventListener('scroll', window.__walkHeard, true);
+      document.getElementById('kit-walk-end')?.remove();
       delete window.__walked;
-      delete window.__walkHeard;
-      delete window.__walkUntold;
+      delete window.__walkRowsOff;
       for (const e of [document.scrollingElement, ...document.querySelectorAll('body *')]) if (e) { e.scrollTop = 0; e.scrollLeft = 0; }
       for (const [e, top, left] of list) { e.scrollTop = top; e.scrollLeft = left; }
     }, before);
@@ -709,7 +739,8 @@ describe('the controls kit', () => {
         problems.push('the chip row\'s arrow moved nothing');
       }
       walks.push(await everyStop(page));
-      // 179 stops at 390 px and 185 at 1440 when this was written: a page that loses controls, or a walk that ends early, is short.
+      // 179 stops at 390 px and 185 at 1440 when this was written: a page that loses controls is short. A walk
+      // that ends early fails in everyStop (its end is a sentinel); the floor is a second defense.
       for (const [w, at] of [[walks[0], 390], [walks[1], 1440]]) if (w.stops < 170) problems.push(`at ${at} px: the Tab walk visited ${w.stops} stops, not the 170 or more /kit has (it ${w.end})`);
       for (const w of walks) problems.push(...w.problems);
       if (record) writeFileSync(TRACES, JSON.stringify({ chrome: browser.version(), recorded: 'kit.test.mjs with GLOWSTACK_RECORD_TOUCH=1: CDP touch events on the page\'s "Brightness of Plum dusk" at 390 px; each event as it reached the grip', traces }, null, 1) + '\n');
