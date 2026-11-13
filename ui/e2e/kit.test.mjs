@@ -816,6 +816,28 @@ describe('the controls kit', () => {
         const recorded = fixture.traces[name];
         if (!record && shape(events) !== shape(recorded.events)) problems.push(`${name}: Chrome ${browser.version()} sent ${shape(events)}; touchTraces.json (Chrome ${fixture.chrome}) has ${shape(recorded.events)}: record it again (GLOWSTACK_RECORD_TOUCH=1)`);
       }
+      // A vertical swipe begun on each of a stepper's buttons scrolls the page and steps nothing (the
+      // deleted M7 case, in the page): the stepper's touchmove listener is not passive, and prevents the
+      // pan only once a hold is claimed (Settings.tsx; when it is claimed is pressRepeat.test.ts's).
+      const stepper = page.getByRole('group', { name: 'Band width', exact: true });
+      for (const which of ['One less', 'One more']) {
+        const button = stepper.getByRole('button', { name: new RegExp(`^${which}`) });
+        await button.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+        await presented(page);
+        const number = await stepper.getByRole('button', { name: /Type a number$/ }).getAttribute('aria-label');
+        const top = await page.evaluate(() => scrollY);
+        const dir = await page.evaluate(() => (document.scrollingElement.scrollHeight - innerHeight - scrollY >= scrollY ? 1 : -1));
+        const b = await button.boundingBox();
+        const x = b.x + b.width / 2;
+        const y = b.y + b.height / 2;
+        await send('touchStart', x, y);
+        for (const dy of [-20, -60, -100, -140]) await send('touchMove', x, y + dir * dy);
+        await send('touchEnd');
+        await presented(page);
+        if ((await page.evaluate(() => scrollY)) === top) problems.push(`a swipe begun on "${which}" did not scroll the page`);
+        const after = await stepper.getByRole('button', { name: /Type a number$/ }).getAttribute('aria-label');
+        if (after !== number) problems.push(`a swipe begun on "${which}" stepped: ${number} to ${after}`);
+      }
       // Travels: six, one chosen, and a press chooses Ripple (the deleted kinds-of-setting case; the
       // rule's source is tools/kitcss.test.ts's, this is TravelTiles drawing every one and its selection wired).
       const travels = page.getByRole('radiogroup', { name: 'Travels' }).first();
