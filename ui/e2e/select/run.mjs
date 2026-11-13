@@ -48,7 +48,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSy
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { BUILD_CONFIG, ROOT, Sources, WHOLE_APP, pageInputs, twin } from './frontend.mjs';
-import { GO_PROGRAMS, RUN_ENV, digest, goInputs, jsEnvNames, shEnvNames } from './digest.mjs';
+import { GO_PROGRAMS, RUN_ENV, digest, fileDigest, goInputs, jsEnvNames, shEnvNames } from './digest.mjs';
 
 /**
  * Test files run at once by default. Measured on one change to a kit
@@ -261,14 +261,15 @@ export async function inputsOf(trace, pages, { bins, sources, skipEnv = new Set(
     const gi = goInputs(p);
     for (const e of gi.env) env.add(e);
     if (gi.anyEnv) env.add('*');
-    if (p === 'glowstack') for (const f of BUILD_CONFIG) inputs.add('file:' + f);
+    if (p === 'glowstack') { for (const f of BUILD_CONFIG) inputs.add('file:' + f); inputs.add('build:app'); }
   }
   for (const e of env) if (!RUN_ENV.has(e) && !skipEnv.has(e)) inputs.add('env:' + e);
   if (pages.length || [...scripts].some((s) => s === 'ui/e2e/launch.mjs')) { inputs.add('tool:chrome'); inputs.add('tool:playwright'); }
   for (const page of pages) {
     for (const t of page.tools ?? []) inputs.add('tool:' + t);
     const u = await pageInputs(page, sources);
-    if (u.whole) { for (const f of WHOLE_APP) inputs.add('file:' + f); continue; }
+    if (u.whole) { for (const f of WHOLE_APP) inputs.add('file:' + f); inputs.add('build:app'); continue; }
+    if (u.build) inputs.add('build:app');
     for (const f of [...u.ran, ...u.used, ...u.files]) inputs.add('file:' + f);
     for (const f of u.loaded) inputs.add('top:' + f);
     for (const f of u.present) inputs.add('css:' + f);
@@ -279,6 +280,36 @@ export async function inputsOf(trace, pages, { bins, sources, skipEnv = new Set(
     if (m && inputs.has('file:' + m[2])) inputs.delete(i);
   }
   return [...inputs];
+}
+
+/** What the shipped build is built from, as far as a build can read: its key in the store's builds/. */
+const BUILT_FROM = ['ui/src', 'ui/public', 'ui/third_party', ...BUILD_CONFIG];
+
+/**
+ * checkShipped makes sure the shipped build is this tree's, whether or not
+ * anything runs: a skipped file's pass is of the page as this tree builds
+ * it. The store keeps, for each state of what the build reads (BUILT_FROM
+ * and build:app), the digest of the shipped build a twin build matched.
+ * When it has this state's, and the shipped build is that, nothing is
+ * built; otherwise build (twin) builds it again and throws if the shipped
+ * build differs, and the match is kept. Returns the twin's result, or null
+ * when none was built.
+ */
+export async function checkShipped({ root, digests, build, shipped = () => fileDigest('internal/uiapi/static/app') }) {
+  const parts = [`build:app ${await digests.get('build:app')}`];
+  for (const f of BUILT_FROM) parts.push(`${f} ${await digests.get('file:' + f)}`);
+  const stamp = join(root, 'builds', sha(parts.join('\n')) + '.json');
+  const now = shipped();
+  let was = null;
+  try { was = JSON.parse(readFileSync(stamp, 'utf8')).shipped; } catch {}
+  if (was === now) return null;
+  const out = await build();
+  if (shipped() !== now) throw new Error('the shipped build changed while it was checked');
+  mkdirSync(join(root, 'builds'), { recursive: true });
+  const tmp = `${stamp}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify({ shipped: now }));
+  renameSync(tmp, stamp);
+  return out;
 }
 
 /** results reads the reporter's lines: the files with a test that passed and none that failed. */
@@ -406,7 +437,17 @@ async function main() {
     console.log(text);
     if (a.summary) writeFileSync(a.summary, text + '\n');
   };
-  if (a.plan || !p.run.length) return done(line(p, { all: a.all, ran: !a.plan }));
+  if (a.plan) return done(line(p, { all: a.all, ran: false }));
+  if (!p.run.length) {
+    // Nothing runs, but every pass skipped is of the page as this tree builds it.
+    const work = mkdtempSync(join(tmpdir(), 'glowstack-e2e-'));
+    try {
+      if (await checkShipped({ root, digests, build: () => twin(join(work, 'twin')) })) console.log('end-to-end: the shipped build is this tree\'s (built again to check)');
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+    return done(line(p, { all: a.all }));
+  }
 
   const work = mkdtempSync(join(tmpdir(), 'glowstack-e2e-'));
   let interrupted = false;
@@ -418,6 +459,7 @@ async function main() {
     const before = fingerprint();
     // The page as shipped is this tree's (twin throws otherwise), and the programs embed it.
     const build = await twin(join(work, 'twin'));
+    await checkShipped({ root, digests, build: async () => build });
     clock('twin build');
     const bins = buildBins(join(work, 'bin'));
     clock('Go programs');

@@ -38,14 +38,19 @@ export const UI = join(ROOT, 'ui');
 /** Where the shipped build is (vite.config.ts's outDir). */
 export const SHIPPED = join(ROOT, 'internal/uiapi/static/app');
 
-/** The build's own configuration: every page of the app depends on these. */
+/**
+ * The build's own configuration: every page of the app depends on these,
+ * and on build:app (digest.mjs), which holds what the build reads without
+ * being named: env files, the mode, the environment, what the config
+ * imports, the tools' own config files.
+ */
 export const BUILD_CONFIG = ['ui/vite.config.ts', 'ui/tsconfig.json', 'ui/package.json', 'ui/package-lock.json', 'ui/index.html'];
 
 /** The whole app, for a page whose use could not be read (WebKit, a popup, a failed take). */
 export const WHOLE_APP = ['ui/src', 'ui/public', 'ui/third_party', ...BUILD_CONFIG];
 
 /** vite, from the front end's own dependencies. */
-async function vite() {
+export async function vite() {
   const req = createRequire(join(UI, 'package.json'));
   return import(pathToFileURL(req.resolve('vite')).href);
 }
@@ -340,5 +345,6 @@ export async function pageInputs(page, sources) {
     }
   }
   if (app) for (const f of BUILD_CONFIG) out.files.add(f);
+  out.build = app;
   return out;
 }

@@ -12,10 +12,10 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { goEnvNames, jsEnvNames, shEnvNames, topLevel, unscoped } from './digest.mjs';
+import { buildDigestOf, goEnvNames, jsEnvNames, shEnvNames, topLevel, unscoped } from './digest.mjs';
 import { decode, functions, lineStarts, Sources } from './frontend.mjs';
 import { executed, union } from './pages.mjs';
-import { line, merged, passed, plan, SWEEP } from './run.mjs';
+import { checkShipped, line, merged, passed, plan, SWEEP } from './run.mjs';
 
 const top = (text) => topLevel(text, 'tsx');
 
@@ -259,4 +259,76 @@ test('what a file that ran imports counts as ran, however deep; what it only loa
   assert.deepEqual([...u.ran].sort(), ['ui/src/a.tsx', 'ui/src/b.ts', 'ui/src/c.ts']);
   assert.deepEqual([...u.loaded], ['ui/src/d.tsx']);
   assert.deepEqual([...u.present], ['ui/src/a.module.css']);
+  assert.equal(u.build, true, 'a page of the app depends on what its build reads unnamed');
+});
+
+// Review 1, finding 2: a new ui/.env.production (NODE_ENV=development) changed
+// the bundle and selected nothing. What the build reads unnamed is build:app.
+test('what a build reads without being named changes build:app: env files there or not, the environment, what the config imports', async () => {
+  const repo = mkdtempSync(join(tmpdir(), 'select-build-'));
+  const ui = join(repo, 'ui');
+  mkdirSync(join(ui, 'src'), { recursive: true });
+  writeFileSync(join(ui, 'helper.ts'), 'export const x = 1;\n');
+  writeFileSync(join(ui, 'vite.config.ts'), "import { x } from './helper.ts';\nexport default { define: { X: JSON.stringify(x + (process.env.MY_URL ?? '')) } };\n");
+  const env = { PATH: '/usr/bin' };
+  const of = (e = env) => buildDigestOf(e, ui, repo);
+  try {
+    const base = await of();
+    assert.match(base, /^[0-9a-f]{20}$/);
+    assert.equal(await of(), base, 'the same tree, the same digest');
+    assert.equal(await of({ ...env, UNRELATED: '1' }), base, 'a variable no build reads');
+    const differ = [];
+    const put = async (name, text, why) => {
+      writeFileSync(join(ui, name), text);
+      differ.push([why, await of()]);
+      rmSync(join(ui, name));
+    };
+    await put('.env.production', 'NODE_ENV=development\n', '.env.production appearing');
+    await put('.env', 'VITE_A=1\n', '.env appearing');
+    await put('.env.local', 'VITE_A=1\n', '.env.local appearing');
+    await put('.env.production.local', 'VITE_A=1\n', '.env.production.local appearing');
+    await put('.env.staging', 'VITE_A=1\n', 'another .env file appearing');
+    await put('postcss.config.js', 'export default {};\n', 'a PostCSS config appearing');
+    await put('.browserslistrc', 'defaults\n', 'a Browserslist config appearing');
+    mkdirSync(join(ui, 'src', 'deep'));
+    writeFileSync(join(ui, 'src', 'deep', 'tsconfig.json'), '{}');
+    differ.push(['a tsconfig.json deep in src', await of()]);
+    rmSync(join(ui, 'src', 'deep'), { recursive: true });
+    writeFileSync(join(repo, 'package.json'), '{}');
+    differ.push(['a package.json above ui', await of()]);
+    rmSync(join(repo, 'package.json'));
+    writeFileSync(join(ui, 'helper.ts'), 'export const x = 2;\n');
+    differ.push(['a file the config imports', await of()]);
+    writeFileSync(join(ui, 'helper.ts'), 'export const x = 1;\n');
+    differ.push(['NODE_ENV', await of({ ...env, NODE_ENV: 'development' })]);
+    differ.push(['a VITE_ variable', await of({ ...env, VITE_FLAG: '1' })]);
+    differ.push(['a variable the config reads', await of({ ...env, MY_URL: 'x' })]);
+    for (const [why, d] of differ) assert.notEqual(d, base, why);
+    assert.equal(await of(), base, 'everything put back');
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test("the shipped build is checked to be this tree's when nothing runs, and built again only for a state not checked", async () => {
+  const root = mkdtempSync(join(tmpdir(), 'select-shipped-'));
+  const now = new Map([['build:app', 'b1'], ['file:ui/src', 's1']]);
+  const digests = { get: async (i) => now.get(i) ?? 'x' };
+  let shipped = 'app1', builds = 0;
+  const check = (fail = false) => checkShipped({ root, digests, shipped: () => shipped, build: async () => { builds++; if (fail) throw new Error('not this tree\'s build'); return 'twin'; } });
+  try {
+    assert.equal(await check(), 'twin', 'a state never checked is built');
+    assert.equal(await check(), null, 'then not again');
+    assert.equal(builds, 1);
+    now.set('build:app', 'b2');
+    await assert.rejects(check(true), /not this tree/, 'a .env file changed and the shipped build not rebuilt: the twin differs, and that fails');
+    assert.equal(await check(), 'twin', 'still checked after a failure');
+    now.set('build:app', 'b1');
+    assert.equal(await check(), null, 'a state checked before');
+    shipped = 'app2';
+    await assert.rejects(check(true), /not this tree/, 'the shipped build changed under a state checked before');
+    assert.equal(builds, 4);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

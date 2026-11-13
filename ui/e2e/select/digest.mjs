@@ -18,6 +18,11 @@
 //                   this module it is built from (its embedded page aside:
 //                   the pages' own inputs hold that), go.mod, go.sum, the
 //                   toolchain, and the environment its code reads
+//   build:app       what the app's build reads without being named
+//                   (buildDigest): the mode, every env file in its env
+//                   folder (there or not), the environment it can read,
+//                   the files the config imports, config files of the
+//                   tools Vite runs, node's version
 //   env:NAME        an environment variable's value
 //   tool:NAME       node, chrome, playwright: the version; webkit: whether
 //                   and which is installed
@@ -25,8 +30,8 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join, sep } from 'node:path';
-import { ROOT, functions, langOf } from './frontend.mjs';
+import { join, resolve, sep } from 'node:path';
+import { ROOT, UI, functions, langOf, vite } from './frontend.mjs';
 
 const sha = (x) => createHash('sha256').update(x).digest('hex').slice(0, 20);
 
@@ -303,6 +308,102 @@ export function cssDigest(path) {
   return unscoped(text).length ? 'whole:' + sha(text) : 'scoped';
 }
 
+/** The mode the app is built in (scripts/check.sh: vite build, no --mode). */
+export const BUILD_MODE = 'production';
+
+/**
+ * Config files the tools a build runs find for themselves, by name, in a
+ * folder or a folder above (PostCSS, Browserslist, TypeScript's for each
+ * file, Babel). Taken wherever they could be, there or not: one added
+ * later changes the digest.
+ */
+const TOOL_CONFIG = /^(\.?postcssrc.*|postcss\.config\..*|\.browserslistrc|browserslist|package\.json|tsconfig.*\.json|jsconfig.*\.json|\.babelrc.*|babel\.config\..*|\.env.*)$/;
+
+/** The environment a build can read: Vite's prefix (VITE_ unless the config says), and the tools' own. */
+const BUILD_ENV = /^(NODE_ENV|VITE_.*|BROWSERSLIST.*|POSTCSS.*|ESBUILD.*|ROLLUP.*|ROLLDOWN.*|BABEL.*|TS_NODE.*|DEBUG)$/;
+
+/** listing is a folder's files whose names pass keep, each with its digest; a folder not there lists nothing. */
+function listing(dir, keep, recursive = false) {
+  let names;
+  try {
+    names = readdirSync(dir, { recursive }).map(String).sort();
+  } catch {
+    return `${dir}: absent\n`;
+  }
+  let out = '';
+  for (const n of names) {
+    if (n.split(sep).includes('node_modules') || !keep(n.split(sep).pop())) continue;
+    let d;
+    try {
+      const st = statSync(join(dir, n));
+      if (!st.isFile()) continue;
+      d = sha(readFileSync(join(dir, n)));
+    } catch {
+      d = 'gone';
+    }
+    out += `${dir}/${n}\0${d}\n`;
+  }
+  return out;
+}
+
+const buildMemo = new WeakMap();
+/**
+ * buildDigest stands for what the app's build reads that no page records:
+ * the mode; every file of the env folder named .env* (Vite reads .env,
+ * .env.local, .env.MODE and .env.MODE.local; any such name counts); the
+ * variables the build can read (BUILD_ENV, the config's env prefix, and
+ * every name the config's own files read); each file the config imports,
+ * as Vite reports them; every file at ui/'s top level; the tools' config
+ * files (TOOL_CONFIG) in ui/src, ui/, the repo's top and each folder above
+ * it; and node's version. Anything it cannot read makes it a digest no
+ * later run matches.
+ */
+export function buildDigest(env = process.env) {
+  if (!buildMemo.has(env)) buildMemo.set(env, buildDigestOf(env));
+  return buildMemo.get(env);
+}
+
+/** buildDigestOf is buildDigest for a front end in ui under a repo at root (tests give their own). */
+export async function buildDigestOf(env, ui = UI, root = ROOT) {
+  const UI = ui, ROOT = root;
+  {
+    const h = createHash('sha256').update(`mode ${BUILD_MODE}\nnode ${process.version}\n`);
+    try {
+      const v = await vite();
+      const configFile = join(UI, 'vite.config.ts');
+      const loaded = await v.loadConfigFromFile({ command: 'build', mode: BUILD_MODE, isSsrBuild: false, isPreview: false }, configFile, UI, 'silent');
+      if (!loaded) throw new Error('no config');
+      const cfg = loaded.config;
+      const root = resolve(UI, cfg.root ?? '.');
+      if (root !== UI) h.update('root ' + root + '\n');
+      const envDir = cfg.envDir === false ? null : resolve(root, cfg.envDir ?? '.');
+      h.update('envDir ' + envDir + '\n');
+      if (envDir) h.update(listing(envDir, (n) => n.startsWith('.env')));
+      const prefixes = [cfg.envPrefix ?? 'VITE_'].flat();
+      const names = new Set();
+      for (const d of [...loaded.dependencies].sort()) {
+        let text;
+        try { text = readFileSync(d, 'utf8'); } catch { text = null; }
+        h.update(`dep ${d}\0${text === null ? 'absent' : sha(text)}\n`);
+        if (text !== null) for (const n of jsEnvNames(text)) names.add(n);
+      }
+      if (names.has('*') || names.has('?')) throw new Error('the config reads the environment by a name not written out');
+      for (const [k, val] of Object.entries(env).sort()) {
+        if (BUILD_ENV.test(k) || names.has(k) || prefixes.some((p) => k.startsWith(p))) h.update(`env ${k}=${val}\n`);
+      }
+      h.update(listing(UI, () => true));
+      h.update(listing(join(UI, 'src'), (n) => TOOL_CONFIG.test(n), true));
+      for (let dir = ROOT; ; dir = resolve(dir, '..')) {
+        h.update(listing(dir, (n) => TOOL_CONFIG.test(n)));
+        if (resolve(dir, '..') === dir) break;
+      }
+    } catch (e) {
+      return 'unreadable:' + e.message + ':' + process.pid + ':' + performance.now();
+    }
+    return h.digest('hex').slice(0, 20);
+  }
+}
+
 /** The Go programs a browser test starts. */
 export const GO_PROGRAMS = ['glowstack', 'glowctl', 'fakewled'];
 
@@ -421,6 +522,7 @@ export async function digest(input, env = process.env) {
   if (kind === 'css') return cssDigest(name);
   if (kind === 'go') return goDigest(name);
   if (kind === 'env') return envDigest(name, env);
+  if (kind === 'build') return buildDigest(env);
   if (kind === 'tool') return toolDigest(name, env);
   throw new Error('no kind of input ' + input);
 }
