@@ -227,6 +227,18 @@ func (s *Stack) lock() {
 	s.mu.Lock()
 }
 
+// Locked reports whether anyone holds the stack's lock at this moment.
+// It is for tests that check a path holds no house lock where it must
+// not (the build's decision 25); it takes the lock for an instant if it
+// is free.
+func (s *Stack) Locked() bool {
+	if s.mu.TryLock() {
+		s.mu.Unlock()
+		return false
+	}
+	return true
+}
+
 // Stack is the layer stack. It's safe for concurrent use.
 type Stack struct {
 	// Contended, when set (tests), is told each time a caller finds the

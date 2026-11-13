@@ -12,8 +12,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/config"
+	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/render"
 )
 
@@ -601,4 +603,41 @@ func TestAShowInsideAShowFollowsItsSavedPath(t *testing.T) {
 	if f := r.frame(); !sameLight(f["shed"], f0["shed"]) {
 		t.Error("restored, the show inside a show did not go back")
 	}
+}
+
+// A show saved in the app, not in the config files, is a use of the
+// travels its cues name like any other show (WP11's report left it
+// untested): Dusk, a copy of Evening kept in shows.saved.yaml, travels
+// front-sweep. In the library only, the question names it; on the house,
+// it names it and says it will change at once.
+func TestAShowSavedHereUsesItsTravels(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{})
+	r.clear()
+	sc := r.screen("Hall phone")
+	evening, ok := r.a.Current().Config.ConfigShow("evening")
+	if !ok {
+		t.Fatal("no show evening")
+	}
+	dusk := *evening
+	dusk.ID, dusk.Name = "dusk", "Dusk"
+	h, unlock := r.a.LockData()
+	_, err := h.SetSavedShow(journal.API, app.ShowChange{ID: "dusk", Show: &dusk, What: journal.SaveShow})
+	unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask := func(when string, on bool) {
+		t.Helper()
+		tr := r.site().travel(t, "front-sweep")
+		moved := tr.Def
+		moved["origin"] = "gate-w"
+		a := sc.do("travel.save", "", map[string]any{"travel": "front-sweep", "def": moved, "version": tr.Version})
+		if a.status == 200 || !strings.Contains(a.err.Text, "Dusk (a show)") || on != strings.Contains(a.err.Text, "Dusk is on the house now") {
+			t.Errorf("%s: %d %s", when, a.status, a.raw)
+		}
+	}
+	ask("in the library", false)
+	r.pushLook("everything", "dusk", nil)
+	ask("on the house", true)
 }

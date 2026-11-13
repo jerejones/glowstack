@@ -11,9 +11,9 @@ import (
 )
 
 // Files the app keeps (the build's decision 25): presets.saved.yaml,
-// places.yaml, shows.saved.yaml, descriptions.json and library.json, each
-// changed by commands and each also the owner's to edit by hand and have
-// read by a reload.
+// places.yaml, mappings.saved.yaml, shows.saved.yaml, descriptions.json
+// and library.json, each changed by commands and each also the owner's
+// to edit by hand and have read by a reload.
 //
 // One lock, the data gate (LockData), serializes every writer and every
 // reload of every one of them. Every read, write, sync and rename of such

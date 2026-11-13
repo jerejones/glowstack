@@ -6,10 +6,15 @@ package uiapi
 
 import (
 	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
+	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
+	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/storage"
 )
 
@@ -119,4 +124,102 @@ func (d *delayedReads) Replace(name string, data, want []byte, present bool, las
 		late()
 	}
 	return replaceIn(d.Store, name, data, want, present, last)
+}
+
+// The build's decision 25, as the frame loop, the history and the house
+// meet it: for each writer of a file the app keeps, the write is held
+// just after its rename (where a folder's sync could stall), and while it
+// is held a frame is drawn and sent, a history record is made (its
+// listeners run, as on a recording goroutine), and another hand changes
+// the house (both house locks); each returns. Then the write goes on. A
+// writer that held a house lock across its file work would stop the
+// first or the third. (A reload is held at its read of places.yaml.)
+//
+// Not parallel: it sets the storage and config packages' hooks.
+func TestAKeptWriteHeldOnTheDiskHoldsUpNoFrame(t *testing.T) {
+	cases := []struct {
+		name, file string
+		prep       func(sc *screen)
+		write      func(r *rig, sc *screen) error
+	}{
+		{"looks.describe", descriptionsFile, nil, func(r *rig, sc *screen) error {
+			return answered(sc.r.send("looks.describe", sc.req(""), map[string]any{"look": "glitter", "line": "Sparkles"}))
+		}},
+		{"looks.rename", config.SavedPresetsFileName, nil, func(r *rig, sc *screen) error {
+			return answered(sc.r.send("looks.rename", sc.req(""), map[string]any{"look": "glitter", "name": "Sparkles"}))
+		}},
+		{"show.save", config.SavedShowsFileName, func(sc *screen) {
+			sc.do("show.open", "", sc.replacing(map[string]any{"show": "evening"})).must(sc.r.t)
+			sc.do("show.set", "", sc.on(map[string]any{"speed": 2.0})).must(sc.r.t)
+		}, func(r *rig, sc *screen) error {
+			return answered(sc.r.send("show.save", sc.req(""), map[string]any{"expect": sc.expect()}))
+		}},
+		{"place.rename", config.PlacesFileName, nil, func(r *rig, sc *screen) error {
+			return answered(sc.r.send("place.rename", sc.req(""), map[string]any{"place": "yard", "name": "Garden"}))
+		}},
+		{"travel.rename", config.TravelsFileName, nil, func(r *rig, sc *screen) error {
+			return answered(sc.r.send("travel.rename", sc.req(""), map[string]any{"travel": "front-sweep", "name": "Sweep"}))
+		}},
+		{"the old API's save", config.SavedPresetsFileName, nil, func(r *rig, sc *screen) error {
+			_, _, err := r.a.SavePreset(journal.API, config.Preset{ID: "old-api", Effect: "solid", Params: map[string]any{"color": "#00ff00"}})
+			return err
+		}},
+		{"reload", config.PlacesFileName, nil, func(r *rig, sc *screen) error {
+			_, err := r.a.Reload()
+			return err
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRig(t, rigOptions{manual: true})
+			sc := r.screen("")
+			if c.prep != nil {
+				c.prep(sc)
+			}
+			parked, release := make(chan struct{}), make(chan struct{})
+			var once sync.Once
+			hold := func(path string) {
+				if strings.HasPrefix(path, r.data) && filepath.Base(path) == c.file {
+					once.Do(func() {
+						close(parked)
+						<-release
+					})
+				}
+			}
+			if c.name == "reload" {
+				reading := hold
+				config.Reading.Store(&reading)
+				defer config.Reading.Store(nil)
+			} else {
+				renamed := func(path string) error { hold(path); return nil }
+				storage.Renamed.Store(&renamed)
+				defer storage.Renamed.Store(nil)
+			}
+			done := make(chan error, 1)
+			go func() { done <- c.write(r, sc) }()
+			<-parked
+			r.frame()
+			r.a.Journal.Record(journal.Entry{By: journal.API, What: journal.Place, Text: "noted"})
+			notify, err := r.a.Change(nil, func(h *app.House) error {
+				_, err := h.SetDimmer(journal.API, "", 0.5)
+				return err
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			notify()
+			close(release)
+			if err := <-done; err != nil {
+				t.Fatalf("the write: %v", err)
+			}
+		})
+	}
+}
+
+// answered is a command's answer as an error: nil when it was done.
+func answered(a answer) error {
+	if a.status != 200 {
+		return fmt.Errorf("%d %s", a.status, a.raw)
+	}
+	return nil
 }

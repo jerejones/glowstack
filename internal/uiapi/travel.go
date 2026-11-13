@@ -397,6 +397,9 @@ type travelUse struct {
 func (u *ui) travelUses(id string, layers []stack.Layer) []travelUse {
 	v := u.app.Current()
 	cfg := v.Config
+	// Every show in effect: the config's, each in the app's version where
+	// it was changed here, and those made here (shows.saved.yaml).
+	shows := cfg.ShowsInEffect()
 	var out []travelUse
 	livePreset, liveShow := map[string]bool{}, map[string]bool{}
 	for _, l := range layers {
@@ -408,7 +411,7 @@ func (u *ui) travelUses(id string, layers []stack.Layer) []travelUse {
 		switch {
 		case shown.Preset != "":
 			livePreset[shown.Preset] = true
-		case l.Preset == "" && slices.ContainsFunc(cfg.Shows, func(s config.Show) bool { return s.ID == effect }):
+		case l.Preset == "" && slices.ContainsFunc(shows, func(s config.Show) bool { return s.ID == effect }):
 			liveShow[effect] = true
 		default:
 			out = append(out, travelUse{name: u.app.LookName(shown), show: u.isShow(effect), on: true})
@@ -421,7 +424,7 @@ func (u *ui) travelUses(id string, layers []stack.Layer) []travelUse {
 			lib = append(lib, travelUse{name: cmpOr(p.Name, names.Humanize(p.ID)), show: u.isShow(p.Effect), on: livePreset[p.ID]})
 		}
 	}
-	for _, s := range cfg.Shows {
+	for _, s := range shows {
 		if liveShow[s.ID] || slices.Contains(u.libraryTravels(v, "", s.ID), id) {
 			lib = append(lib, travelUse{name: cmpOr(s.Name, names.Humanize(s.ID)), show: true, on: liveShow[s.ID]})
 		}
