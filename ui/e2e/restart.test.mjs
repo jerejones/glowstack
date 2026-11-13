@@ -26,7 +26,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { ROOT, VIEWPORTS, chrome, planAborted, planBlobs, playwright, socketSwitch, startGlowstack, watch } from './harness.mjs';
+import { ROOT, VIEWPORTS, chrome, planAborted, planBlobs, playwright, socketSwitch, startGlowstack, watch, goto, leave } from './harness.mjs';
 
 // On the small site (examples/fictional): the house must draw (its plan does), and nothing else needs size.
 const SMALL = join(ROOT, 'examples/fictional');
@@ -124,28 +124,23 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     const sent = [];
     page.on('request', (r) => { if (r.method() !== 'GET') sent.push(new URL(r.url()).pathname); });
     // Put one look on, so Undo has a step.
-    await page.goto(gs.url + '/v2/try?look=warm-white&on=porch', { waitUntil: 'load' });
+    await goto(page, gs.url + '/v2/try?look=warm-white&on=porch', { waitUntil: 'load' });
     await live(page);
     await page.getByRole('button', { name: /^Porch/ }).waitFor();
     await reach(page, () => page.getByRole('button', { name: /^Put on (the house|\(practice\))$/ }).click({ timeout: 2_000 }), tonight);
     const undo = page.getByRole('button', { name: /^Undo: Take Warm white off Porch/ });
     await undo.waitFor();
 
-    // Try another on, leave it for Tonight: the cool bar keeps it, and brings it back. A new
-    // document: first this one's house is drawn, its geometry and scene in hand, or the load
-    // would cut those requests off and they would read as the page's own errors (K1).
-    await page.waitForFunction(() => window.glowstack.house()?.state === 'drawn', null, { timeout: 30_000 });
-    await page.goto(gs.url + '/v2/try?look=candy-stripes&on=shed', { waitUntil: 'load' });
+    // Try another on, leave it for Tonight: the cool bar keeps it, and brings it back.
+    await goto(page, gs.url + '/v2/try?look=candy-stripes&on=shed', { waitUntil: 'load' });
     await page.getByRole('button', { name: /^Shed/ }).waitFor();
     await page.getByRole('button', { name: 'Leave, and drop the try-on' }).waitFor();
-    // Back to the first document: this one's house drawn first, for the same reason.
-    await page.waitForFunction(() => window.glowstack.house()?.state === 'drawn', null, { timeout: 30_000 });
-    await page.goBack(); // to Tonight, keeping the try-on
+    await leave(page, () => page.goBack()); // to Tonight, keeping the try-on
     const bar = page.getByRole('link', { name: /^Trying on Candy stripes/ });
     await bar.waitFor();
     await reach(page, () => bar.click({ timeout: 2_000 }), /\/try$/);
     await page.getByRole('button', { name: /^Candy stripes/ }).waitFor();
-    await page.goBack();
+    await leave(page, () => page.goBack());
     await page.waitForURL((u) => u.pathname.endsWith('/v2/'));
     await undo.waitFor();
     await page.waitForFunction(() => window.glowstack.house()?.state === 'drawn' && window.glowstack.house().stats().framesApplied > 0, null, { timeout: 30_000 });
@@ -218,7 +213,7 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     assert.equal(await last.count(), 1, 'the last button leads home from a Workshop page');
     const lb = await last.boundingBox();
     assert.deepEqual([Math.round(lb.width), Math.round(lb.height), Math.round(lb.x + lb.width)], [156, 36, 1420], 'the last button is 156 px, at the right edge');
-    await page.goBack();
+    await leave(page, () => page.goBack());
     await page.waitForURL((u) => u.pathname.endsWith('/v2/'));
     // A page that is not there, at a desk: its words in main, and its way back works (the deleted not-found case).
     await wayBack(page, 'nope/at/all', 'There’s no page here', /no page at “\/nope\/at\/all”/, 'Go to the studio', 'Studio');

@@ -10,7 +10,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { listRoutes } from '../tools/routes.ts';
-import { busy, chrome, glowctlBin, playwright, startGlowstack } from './harness.mjs';
+import { busy, chrome, glowctlBin, playwright, startGlowstack, goto } from './harness.mjs';
 import { appExpect } from './sweep/app.mjs';
 import { NO_BOOT, findings, report, sweep } from './sweep/sweep.mjs';
 
@@ -42,7 +42,7 @@ test('on a dark house, the try-on routes pass the sweep, the amber line with eve
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
     try {
       const page = await ctx.newPage();
-      await page.goto(gs.url + all, { waitUntil: 'load' });
+      await goto(page, gs.url + all, { waitUntil: 'load' });
       await page.locator('[data-dark] li').nth(site.zones.length).waitFor({ timeout: 20_000 });
       assert.equal(await page.locator('[data-dark] li').count(), site.zones.length + 1, 'every dimmer is named under the raise');
     } finally {

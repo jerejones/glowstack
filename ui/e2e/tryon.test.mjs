@@ -17,7 +17,7 @@ import { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { ROOT, VIEWPORTS, chrome, glowctlBin, ownServers, planAborted, planBlobs, playwright, prefixed, socketSwitch, startGlowstack, touchActions, watch } from './harness.mjs';
+import { ROOT, VIEWPORTS, chrome, glowctlBin, ownServers, planAborted, planBlobs, playwright, prefixed, socketSwitch, startGlowstack, touchActions, watch, goto, leave } from './harness.mjs';
 
 /**
  * topics opens one socket to a server as a screen of its own and keeps the newest copy of every topic:
@@ -212,7 +212,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // The other phone loads at a deep path behind the proxy (a sheet over Tonight: the Dimmers sheet; a
       // place is a screen of its own, WP4's P5.1, read in the WP4 case below), and asks for a phone's session.
       const session = other.page.waitForRequest((r) => r.url().endsWith('/api/ui/v1/sessions'));
-      await other.page.goto(`${base}dimmers`, { waitUntil: 'load' });
+      await goto(other.page, `${base}dimmers`, { waitUntil: 'load' });
       assert.equal(JSON.parse((await session).postData()).device, 'phone', 'the session says the shell the page shows');
       await other.page.locator('dialog[open] h2').filter({ hasText: 'Dimmers' }).waitFor();
       // The screen stays under it: the sheet's parent, Tonight (the deleted shells case; routes.test.ts holds which screen).
@@ -238,7 +238,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.ok(!warm(before));
 
       // This phone moves by its tabs: no reload, the title and aria-current follow, focus on the new heading, Back and Forward.
-      await page.goto(base, { waitUntil: 'load' });
+      await goto(page, base, { waitUntil: 'load' });
       await live(page);
       await page.evaluate(() => (window.__stayed = true));
       const tabs = page.getByRole('navigation', { name: 'Tabs' });
@@ -254,13 +254,13 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.equal(await page.title(), 'Looks · Glowstack');
       assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Looks', 'focus is on the new heading');
       assert.equal(await tabs.getByRole('link', { name: 'Looks', exact: true }).getAttribute('aria-current'), 'page');
-      await page.goBack();
+      await leave(page, () => page.goBack());
       await page.waitForURL(base);
       assert.equal(await page.title(), 'Tonight · Glowstack');
       assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Tonight');
       // Tonight's tab is current on Tonight, and Looks' is not (the deleted case read Tonight's: its path is the mount's, '').
       assert.deepEqual([await tabs.getByRole('link', { name: 'Tonight', exact: true }).getAttribute('aria-current'), await tabs.getByRole('link', { name: 'Looks', exact: true }).getAttribute('aria-current')], ['page', null], 'on Tonight, Tonight\'s tab is the current one');
-      await page.goForward();
+      await leave(page, () => page.goForward());
       await page.waitForURL(base + 'looks');
       assert.equal(await page.evaluate(() => window.__stayed), true, 'no reload');
 
@@ -458,7 +458,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         const ctx = await browser.newContext({ viewport: { width: 320, height: 844 }, hasTouch: true, isMobile: true });
         try {
           const page = await ctx.newPage();
-          await page.goto(`${gs.url}/v2/try?look=${DARK_LOOK}&on=${encodeURIComponent(c.on)}`, { waitUntil: 'load' });
+          await goto(page, `${gs.url}/v2/try?look=${DARK_LOOK}&on=${encodeURIComponent(c.on)}`, { waitUntil: 'load' });
           await live(page);
           const raise = page.locator('[data-dark] button');
           await raise.waitFor();
@@ -602,7 +602,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       if (!hold) await touch('touchEnd');
     };
     try {
-      await page.goto(g.url + '/v2/', { waitUntil: 'load' });
+      await goto(page, g.url + '/v2/', { waitUntil: 'load' });
       await live(page);
       const card = page.locator(`li[data-look="${id}"]`);
       const strip = card.getByRole('slider', { name: /^Brightness of / });
@@ -832,7 +832,7 @@ describe('the try-on', { concurrency: 16 }, () => {
     try {
       // The site document refused: the screen says so, and comes with Try again.
       await page.route('**/api/ui/v1/site*', (r) => r.fulfill({ status: 503, body: 'down' }));
-      await page.goto(`${gs.url}/v2/look/${id}/more`);
+      await goto(page, `${gs.url}/v2/look/${id}/more`);
       await page.getByText("The house's settings could not be read").waitFor();
       await page.unroute('**/api/ui/v1/site*');
       await page.getByRole('button', { name: 'Try again' }).click();
@@ -852,7 +852,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // The visit is one step: on Tonight, the phone's Undo takes back both.
       await page.getByRole('button', { name: 'Close' }).click();
       await page.locator('main h1', { hasText: 'More settings' }).waitFor();
-      await page.goto(`${gs.url}/v2/`);
+      await goto(page, `${gs.url}/v2/`);
       const undone = page.waitForResponse((r) => r.url().includes('/do/undo'));
       await page.getByRole('button', { name: /^Undo: / }).click();
       await (await undone).finished(); // its answer read before the screen moves on, so the request is not cut off
@@ -862,7 +862,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       }, 'one undo restores the color and the brightness');
 
       // A second visit: a change from elsewhere shows; a refusal is said at its control, which shows the house's value.
-      await page.goto(`${gs.url}/v2/look/${id}/more`);
+      await goto(page, `${gs.url}/v2/look/${id}/more`);
       await bright.waitFor();
       await live(page);
       await api('PATCH', `/api/v1/layers/${id}`, { params: { brightness: 0.4 } });
@@ -929,7 +929,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       const OWN = [[0, '#401000'], [0.5, '#ff6a00'], [1, '#ffd27a']];
       const own = (await api('POST', '/api/v1/layers', { effect: 'gradient', target: 'porch', params: { palette: OWN, span: '5 m' } })).id;
       const palette = async () => (await layers()).find((l) => l.id === own).params.palette;
-      await page.goto(`${gs.url}/v2/look/${own}/more`);
+      await goto(page, `${gs.url}/v2/look/${own}/more`);
       const row = page.getByRole('button', { name: /^Palette/ });
       await row.waitFor();
       await live(page);
@@ -938,7 +938,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.getByRole('radio', { name: "This look's own colors", checked: true }).waitFor();
       await answered(() => page.getByRole('radio', { name: 'Ember', exact: true }).click());
       await until(async () => (await palette()) === 'ember' || (await palette()) === 'Ember', 'Ember on the house');
-      await page.goto(`${gs.url}/v2/`);
+      await goto(page, `${gs.url}/v2/`);
       const back = page.waitForResponse((r) => r.url().includes('/do/undo'));
       await page.getByRole('button', { name: /^Undo: / }).click();
       await (await back).finished();
