@@ -361,13 +361,14 @@ type travelUse struct {
 
 // travelUses are the looks that move along travel id, the library's
 // first (each look, then each show), then the looks on the house that
-// are no saved look; each saying whether it is on the house now.
-func (u *ui) travelUses(id string) []travelUse {
+// are no saved look; each saying whether it is on the house now. house
+// is the looks on the house (inside a command, its transaction's).
+func (u *ui) travelUses(id string, layers []stack.Layer) []travelUse {
 	v := u.app.Current()
 	cfg := v.Config
 	onPreset, onEffect := map[string]bool{}, map[string]bool{}
 	var house []travelUse
-	for _, l := range u.app.Stack.List() {
+	for _, l := range layers {
 		if !slices.Contains(u.layerTravels(v, l), id) {
 			continue
 		}
@@ -402,7 +403,7 @@ func (u *ui) travelUses(id string) []travelUse {
 // now and will change at once; nil when no look uses it or the person
 // already said yes. after says what happens to them.
 func (x *run) askFirst(id, verb, after string) *ErrorDetail {
-	uses := x.u.travelUses(id)
+	uses := x.u.travelUses(id, x.h.Stack.List())
 	if len(uses) == 0 || x.confirm {
 		return nil
 	}

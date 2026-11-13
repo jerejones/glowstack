@@ -1,0 +1,350 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package uiapi
+
+import (
+	"bytes"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jerejones/glowstack/internal/clock"
+	"github.com/jerejones/glowstack/internal/config"
+	"github.com/jerejones/glowstack/internal/render"
+)
+
+// travel is the site document's travel id, or a failure.
+func (s *Site) travel(t *testing.T, id string) Travel {
+	t.Helper()
+	for _, tr := range s.Travels {
+		if tr.ID == id {
+			return tr
+		}
+	}
+	t.Fatalf("no travel %s", id)
+	return Travel{}
+}
+
+// hasTravel reports whether the site document lists travel id.
+func (s *Site) hasTravel(id string) bool {
+	for _, tr := range s.Travels {
+		if tr.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// yes sends a command from this screen with the person's yes to its
+// question (confirm).
+func (sc *screen) yes(name, id string, fields map[string]any) answer {
+	sc.r.t.Helper()
+	req := sc.req(id)
+	req.Confirm = true
+	return sc.r.send(name, req, fields)
+}
+
+// A travel of each kind is made, changed, renamed and deleted through
+// commands, and what was saved survives a restart: the definition, the
+// name, and a deletion (the id then travels each strip by itself, so a
+// look that names it is not dropped).
+func TestATravelOfEachKindSurvivesARestart(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{})
+	sc := r.screen("Hall phone")
+	kinds := []struct {
+		name      string
+		made, now map[string]any
+	}{
+		{"Roof wave", map[string]any{"origin": "gate-w"}, map[string]any{"origin": "shed-se", "unreached": "dark"}},
+		{"Sweep north", map[string]any{"kind": "axis", "angle": "90 deg"}, map[string]any{"kind": "axis", "direction": []any{0, 0, -1}}},
+		{"Ripple", map[string]any{"kind": "radial", "center": "gate-w"}, map[string]any{"kind": "radial", "center": "shed-se", "horizontal": true}},
+		{"Around", map[string]any{"kind": "angular", "center": []any{5, 5}, "lap": "20 m"}, map[string]any{"kind": "angular", "center": "gate-w", "lap": "30 m"}},
+		{"Route", map[string]any{"kind": "route", "points": []any{"shed-se", "gate-w"}, "closed": false}, map[string]any{"kind": "route", "points": []any{"gate-w", "shed-se", "tower-top"}}},
+	}
+	ids := map[string]string{}
+	for i, k := range kinds {
+		rep := sc.do("travel.save", "m"+k.name, map[string]any{"name": k.name, "def": k.made}).must(t)
+		id := rep.IDs[0]
+		ids[k.name] = id
+		tr := r.site().travel(t, id)
+		if tr.Name != k.name || tr.Source != "saved" || !tr.Path || tr.Version != config.TravelVersion(k.made) {
+			t.Errorf("%s made: %+v", k.name, tr)
+		}
+		// Changed, naming the version shown; renamed.
+		sc.do("travel.save", "c"+k.name, map[string]any{"travel": id, "def": k.now, "version": tr.Version}).must(t)
+		sc.do("travel.rename", "r"+k.name, map[string]any{"travel": id, "name": k.name + " " + string(rune('A'+i))}).must(t)
+	}
+	// One is deleted; a look on it stays on.
+	gone := ids["Ripple"]
+	look := r.pushLook("yard", "gradient", map[string]any{"mapping": gone})
+	sc.yes("travel.delete", "d", map[string]any{"travel": gone, "version": r.site().travel(t, gone).Version}).must(t)
+	r.stop()
+
+	r2 := newRig(t, rigOptions{data: r.data})
+	s := r2.site()
+	for i, k := range kinds {
+		id := ids[k.name]
+		if id == gone {
+			if s.hasTravel(id) {
+				t.Errorf("deleted %s is listed after a restart", id)
+			}
+			continue
+		}
+		tr := s.travel(t, id)
+		if tr.Name != k.name+" "+string(rune('A'+i)) || tr.Version != config.TravelVersion(k.now) || tr.Source != "saved" {
+			t.Errorf("%s after a restart: %+v", k.name, tr)
+		}
+	}
+	if mp, ok := r2.a.Current().Mappings.Get(gone); !ok || mp.Kind != config.KindLocal {
+		t.Errorf("the deleted travel's id after a restart: %+v", mp)
+	}
+	if _, on := r2.a.Stack.Get(look); !on {
+		t.Error("a look on a deleted travel was dropped at the restart")
+	}
+	// No new travel takes a deleted travel's id.
+	sc2 := r2.screen("Hall phone")
+	if rep := sc2.do("travel.save", "again", map[string]any{"name": "Ripple", "def": map[string]any{"kind": "radial", "center": "gate-w"}}).must(t); rep.IDs[0] == gone {
+		t.Errorf("a new travel took the deleted id %s", gone)
+	}
+}
+
+// A look that is on follows its saved path (M4's finding): saving a
+// travel, restoring it to its original and deleting it change every look
+// that uses it at once, a cue of a show on the house included, and
+// nothing else; undo brings the path back.
+func TestALookThatIsOnFollowsItsSavedPath(t *testing.T) {
+	t.Parallel()
+	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+	r := newRig(t, rigOptions{manual: true, clock: clk})
+	r.clear()
+	sc := r.screen("Hall phone")
+	// The show Evening's comets travel front-sweep (a config travel) on
+	// the shed from 3 s to 23 s; a gradient on the yard travels a travel
+	// made here.
+	r.pushLook("everything", "evening", nil)
+	made := sc.do("travel.save", "m", map[string]any{"name": "Drift", "def": map[string]any{"kind": "radial", "center": "shed-se"}}).must(t).IDs[0]
+	r.pushLook("yard", "gradient", map[string]any{"mapping": made, "span": "3 m"})
+	clk.Advance(10 * time.Second)
+	f0 := r.frame()
+
+	// Saving the config travel asks first, naming the show and that it is
+	// on; confirmed, the shed changes at once and the yard does not.
+	sweep := r.site().travel(t, "front-sweep")
+	moved := sweep.Def
+	moved["origin"] = "gate-w"
+	save := map[string]any{"travel": "front-sweep", "def": moved, "version": sweep.Version}
+	ask := sc.do("travel.save", "s1", save)
+	ask.refused(t, "needs_confirm")
+	if !strings.Contains(ask.err.Text, "Evening (a show)") || !strings.Contains(ask.err.Text, "Evening is on the house now, and will change at once.") {
+		t.Errorf("the question: %+v", ask.err)
+	}
+	sc.yes("travel.save", "s2", save).must(t)
+	f1 := r.frame()
+	if bytes.Equal(f1["shed"], f0["shed"]) {
+		t.Error("the show's cue on the saved travel did not follow it")
+	}
+	if !r.site().travel(t, "front-sweep").ChangedHere {
+		t.Error("a config travel saved here is not Changed here")
+	}
+	// Restored: back exactly as it was.
+	sc.yes("travel.restore", "s3", map[string]any{"travel": "front-sweep", "version": r.site().travel(t, "front-sweep").Version}).must(t)
+	if f := r.frame(); !bytes.Equal(f["shed"], f0["shed"]) {
+		t.Error("restored to its original, the show's cue did not go back")
+	}
+
+	// The travel made here, changed and then deleted: the gradient on it
+	// follows each time; undo brings the deleted path back.
+	drift := r.site().travel(t, made)
+	sc.yes("travel.save", "s4", map[string]any{"travel": made, "def": map[string]any{"kind": "radial", "center": "gate-w"}, "version": drift.Version}).must(t)
+	g1 := r.frame()
+	if bytes.Equal(g1["yard"], f0["yard"]) {
+		t.Error("a look on a travel made here did not follow its save")
+	}
+	sc.yes("travel.delete", "s5", map[string]any{"travel": made, "version": r.site().travel(t, made).Version}).must(t)
+	if g := r.frame(); bytes.Equal(g["yard"], g1["yard"]) {
+		t.Error("a look on a deleted travel did not change to each strip by itself")
+	}
+	sc.do("undo", "s6", nil).must(t)
+	if g := r.frame(); !bytes.Equal(g["yard"], g1["yard"]) {
+		t.Error("undoing the delete did not bring the path back")
+	}
+}
+
+// A change to a travel names the version the screen showed (decision
+// 19); one in use asks first, saying they will travel each strip by
+// itself when deleted; a config travel has no Delete; a built-in, "each
+// strip by itself", is not a path.
+func TestTravelRefusals(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{})
+	sc := r.screen("Hall phone")
+	id := sc.do("travel.save", "m", map[string]any{"name": "Drift", "def": map[string]any{"kind": "radial", "center": "shed-se"}}).must(t).IDs[0]
+	v := r.site().travel(t, id).Version
+	sc.do("travel.save", "a", map[string]any{"travel": id, "def": map[string]any{"kind": "radial", "center": "gate-w"}}).refused(t, "bad_request")
+	sc.do("travel.save", "b", map[string]any{"travel": id, "def": map[string]any{"kind": "radial", "center": "gate-w"}, "version": "old"}).refused(t, "changed")
+	sc.do("travel.save", "c", map[string]any{"name": "drift", "def": map[string]any{"kind": "axis", "angle": "0 deg"}}).refused(t, "name_taken")
+	sc.do("travel.save", "d", map[string]any{"name": "Wiring", "def": map[string]any{"kind": "index"}}).refused(t, "not_a_path")
+	sc.do("travel.save", "e", map[string]any{"name": "Nowhere", "def": map[string]any{"origin": "no-such-node"}}).refused(t, "doesnt_fit")
+	sc.do("travel.save", "f", map[string]any{"name": "Odd", "def": map[string]any{"kind": "axis", "angel": "0 deg"}}).refused(t, "bad_travel")
+	sc.do("travel.delete", "g", map[string]any{"travel": "front-sweep", "version": r.site().travel(t, "front-sweep").Version}).refused(t, "from_config")
+	sc.do("travel.restore", "h", map[string]any{"travel": "front-sweep", "version": r.site().travel(t, "front-sweep").Version}).refused(t, "not_changed")
+	r.pushLook("yard", "gradient", map[string]any{"mapping": id})
+	ask := sc.do("travel.delete", "i", map[string]any{"travel": id, "version": v})
+	ask.refused(t, "needs_confirm")
+	if !strings.Contains(ask.err.Text, "1 look travel along Drift") || !strings.Contains(ask.err.Text, "They will travel each strip by itself.") {
+		t.Errorf("the question: %+v", ask.err)
+	}
+	// The API and the command line may leave the version out.
+	if a := r.send("travel.rename", CommandRequest{}, map[string]any{"travel": id, "name": "Slow drift"}); a.status != 200 {
+		t.Errorf("rename without a session: %s", a.raw)
+	}
+}
+
+// Undo asks if another screen changed the travel since (decision 18): a
+// travel's definition and name are things its items cover, and making
+// one is undone by deleting it.
+func TestTravelUndoAsksWhenAnotherChangedIt(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{})
+	a, b := r.screen("Hall phone"), r.screen("Kitchen tablet")
+	id := a.do("travel.save", "m", map[string]any{"name": "Drift", "def": map[string]any{"kind": "radial", "center": "shed-se"}}).must(t).IDs[0]
+	b.do("travel.rename", "r", map[string]any{"travel": id, "name": "Slow drift"}).must(t)
+	a.do("undo", "u1", nil).refused(t, "needs_confirm")
+	rep := a.yes("undo", "u2", nil).must(t)
+	if r.site().hasTravel(id) {
+		t.Errorf("undoing the making left the travel: %+v", rep)
+	}
+	if mp, ok := r.a.Current().Mappings.Get(id); !ok || mp.Kind != config.KindLocal {
+		t.Errorf("an undone travel's id: %+v", mp)
+	}
+}
+
+// mappings.saved.yaml is written as places.yaml is (decision 16): a hand
+// edit on disk at the write refuses the command and leaves the file; one
+// that does not load is never written; each write keeps the one before.
+func TestTravelsFileIsTheOwners(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{})
+	sc := r.screen("Hall phone")
+	sc.do("travel.save", "m", map[string]any{"name": "Drift", "def": map[string]any{"kind": "radial", "center": "shed-se"}}).must(t)
+	first, _ := os.ReadFile(r.dataFile(config.TravelsFileName))
+	sc.do("travel.save", "n", map[string]any{"name": "Sweep", "def": map[string]any{"kind": "axis", "angle": "0 deg"}}).must(t)
+	if prev, _ := os.ReadFile(r.dataFile(config.TravelsFileName + ".prev")); !bytes.Equal(prev, first) {
+		t.Errorf("the file before is not kept as .prev:\n%s", prev)
+	}
+	edited := []byte("schema: 1\nnames: { drift: By hand }\n")
+	if err := os.WriteFile(r.dataFile(config.TravelsFileName), edited, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sc.do("travel.rename", "o", map[string]any{"travel": "sweep", "name": "Wide sweep"}).refused(t, "travels_changed")
+	if now, _ := os.ReadFile(r.dataFile(config.TravelsFileName)); !bytes.Equal(now, edited) {
+		t.Error("a hand edit was written over")
+	}
+	broken := []byte("schema: 1\ntravels: [ { id: x, kind: nonsense } ]\n")
+	if err := os.WriteFile(r.dataFile(config.TravelsFileName), broken, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.a.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	if r.site().hasTravel("drift") || !r.site().hasTravel("front-sweep") {
+		t.Error("with the file not loading, the config's travels alone are not the ones used")
+	}
+	sc.do("travel.save", "p", map[string]any{"name": "Another", "def": map[string]any{"kind": "axis", "angle": "0 deg"}}).refused(t, "travels_unreadable")
+	if now, _ := os.ReadFile(r.dataFile(config.TravelsFileName)); !bytes.Equal(now, broken) {
+		t.Error("a file that doesn't load was written over")
+	}
+}
+
+// A try-on may carry a travel not saved (an inline mapping in its
+// settings); saving it with the item makes that look travel along the
+// saved one, in the same change, and no look on the house changes.
+func TestATryOnCarriesAnUnsavedTravel(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{})
+	sc := r.screen("Hall phone")
+	def := map[string]any{"kind": "axis", "angle": "45 deg"}
+	start := sc.do("tryon.start", "t", map[string]any{"pattern": "gradient", "place": map[string]any{"targets": []string{"yard"}, "except": []string{}},
+		"settings": map[string]any{"mapping": def}}).must(t)
+	house := r.a.Stack.Version()
+	rep := sc.do("travel.save", "s", map[string]any{"name": "Diagonal", "def": def, "item": start.Item}).must(t)
+	st := r.uiOf().sessions.get(sc.session.Session).try.Load().load()
+	if got := st.items[0].layer.Params[render.ParamMapping]; got != rep.IDs[0] {
+		t.Errorf("the try-on's look travels %v, want the saved %s", got, rep.IDs[0])
+	}
+	if r.a.Stack.Version() != house {
+		t.Error("saving a try-on's travel changed the house")
+	}
+	sc.do("travel.save", "x", map[string]any{"name": "Other", "def": map[string]any{"kind": "axis", "angle": "10 deg"}, "item": start.Item}).refused(t, "bad_request")
+}
+
+// What the handles need, by kind: the start of a path, an arrow's
+// direction (one pointing straight down is upright, with no heading, and
+// reads Down and Up), a pin, a middle and a route's points, with each
+// travel's two directions in words and the lights at its two ends.
+func TestTravelHandles(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{})
+	sc := r.screen("Hall phone")
+	down := sc.do("travel.save", "d", map[string]any{"name": "Falling", "def": map[string]any{"kind": "axis", "direction": []any{0, 0, -1}}}).must(t).IDs[0]
+	route := sc.do("travel.save", "r", map[string]any{"name": "Walk", "def": map[string]any{"kind": "route", "points": []any{"shed-se", []any{0, 0}}, "closed": false}}).must(t).IDs[0]
+	s := r.site()
+	flow := s.travel(t, "front-sweep").Handle
+	if flow.Kind != "path" || flow.Start == nil || flow.Start.Node != "shed-se" || flow.Start.At == nil || flow.Forward != "Away from the start" {
+		t.Errorf("a flow's handle: %+v", flow)
+	}
+	arrow := s.travel(t, "east-west").Handle
+	if arrow.Kind != "arrow" || arrow.Heading == nil || *arrow.Heading != 0 || arrow.Upright || arrow.Forward != "The way the arrow points" ||
+		arrow.Near == nil || arrow.Far == nil || arrow.Near.Distance >= arrow.Far.Distance {
+		t.Errorf("an arrow's handle: %+v", arrow)
+	}
+	fall := s.travel(t, down).Handle
+	if fall.Kind != "arrow" || !fall.Upright || fall.Heading != nil || fall.Forward != "Down" || fall.Backward != "Up" {
+		t.Errorf("an arrow straight down: %+v", fall)
+	}
+	// Every light ties for nearest on a flat plan: the first in the
+	// house's order is the one named.
+	if fall.Near == nil || fall.Near.Light != 0 {
+		t.Errorf("a tie for nearest: %+v", fall.Near)
+	}
+	pin := s.travel(t, "around-gate").Handle
+	if pin.Kind != "pin" || pin.Start == nil || pin.Start.Node != "gate-w" || pin.Forward != "Out from the pin" {
+		t.Errorf("a pin's handle: %+v", pin)
+	}
+	walk := s.travel(t, route).Handle
+	if walk.Kind != "route" || len(walk.Points) != 2 || walk.Points[0].Node != "shed-se" || walk.Points[1].At == nil || walk.Closed || walk.Lap <= 0 {
+		t.Errorf("a route's handle: %+v", walk)
+	}
+	if h := s.travel(t, "porch-local").Handle; h.Kind != "none" || h.Forward != "Along each strip" {
+		t.Errorf("each strip by itself: %+v", h)
+	}
+	if len(s.Nodes) == 0 {
+		t.Error("the document has no nodes for a pin to snap to")
+	}
+}
+
+// examples/fictional has no mappings.saved.yaml (section 3.7): its
+// travels are the config's and the built-ins, none changed here, in the
+// config's order, and no look names a travel it does not have.
+func TestTravelsWithNoSavedFile(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{})
+	if _, err := os.Stat(r.dataFile(config.TravelsFileName)); !os.IsNotExist(err) {
+		t.Fatalf("examples/fictional has a %s", config.TravelsFileName)
+	}
+	var got []string
+	for _, tr := range r.site().Travels {
+		got = append(got, tr.ID+":"+tr.Source)
+		if tr.ChangedHere || tr.Renamed {
+			t.Errorf("%s with no saved file: %+v", tr.ID, tr)
+		}
+	}
+	want := "local:builtin index:builtin plan:builtin front-sweep:config from-gate:config porch-local:config east-west:config around-gate:config wled-order:config"
+	if strings.Join(got, " ") != want {
+		t.Errorf("travels %s", strings.Join(got, " "))
+	}
+}
