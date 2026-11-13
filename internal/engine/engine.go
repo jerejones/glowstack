@@ -25,6 +25,7 @@ import (
 
 	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/config"
+	"github.com/jerejones/glowstack/internal/effects"
 	"github.com/jerejones/glowstack/internal/layout"
 	"github.com/jerejones/glowstack/internal/palette"
 	"github.com/jerejones/glowstack/internal/render"
@@ -57,6 +58,12 @@ type Engine struct {
 	// OnError is told about layers that fail to resolve at render time
 	// (which validation should have prevented). They're skipped.
 	OnError func(id string, err error)
+
+	// Copies are shows built from layers' own copies (stack.Layer.Show)
+	// whose registered show has moved on, by version. Check (any
+	// goroutine) and Resolve share them.
+	copyMu sync.Mutex
+	copies map[string]*render.Def
 
 	// Catalog, if set, is the library as it is now, which a layer that
 	// doesn't own its look yet (one being put on, before the stack gives it
@@ -327,9 +334,9 @@ func (e *Engine) build(l *stack.Layer, prev *cached, full bool) (*render.Layer, 
 	if err != nil {
 		return nil, shape{}, err
 	}
-	def, ok := e.effects.Get(effectID)
-	if !ok {
-		return nil, shape{}, fmt.Errorf("no effect %q", effectID)
+	def, err := e.def(l, effectID, prev)
+	if err != nil {
+		return nil, shape{}, err
 	}
 	env := render.Env{Pitch: where.pitch, Palettes: e.palettes}
 	commonRaw, effectRaw := render.SplitParams(raw)
@@ -401,6 +408,50 @@ func (e *Engine) build(l *stack.Layer, prev *cached, full bool) (*render.Layer, 
 		}
 	}
 	return L, sh, nil
+}
+
+// MaxCopies is how many shows built from layers' own copies an engine
+// keeps. Past it the cache starts again; layers already built keep theirs.
+const MaxCopies = 32
+
+// def is the Def a layer plays: the registered effect, unless the layer
+// owns a copy of a show (stack.Layer.Show) whose version the registered
+// show no longer has, or that is not registered (deleted, or a screen's
+// draft): then the show built from its copy, the same Def for the same
+// version.
+func (e *Engine) def(l *stack.Layer, effectID string, prev *cached) (*render.Def, error) {
+	def, ok := e.effects.Get(effectID)
+	c := l.Show
+	if c == nil || c.Effect != effectID || ok && def.Version == c.Version {
+		if !ok {
+			return nil, fmt.Errorf("no effect %q", effectID)
+		}
+		return def, nil
+	}
+	if prev != nil && prev.layer != nil && prev.layer.Def.ID == effectID && prev.layer.Def.Version == c.Version {
+		return prev.layer.Def, nil // the one it already plays
+	}
+	e.copyMu.Lock()
+	defer e.copyMu.Unlock()
+	if d, ok := e.copies[c.Version]; ok && d.ID == effectID {
+		return d, nil
+	}
+	defs, _, errs := effects.BuildShows(e.effects.Get, c.Shows)
+	d, ok := defs[effectID]
+	if !ok {
+		if len(errs) > 0 {
+			return nil, fmt.Errorf("show %s as this look has it: %w", effectID, errs.Err())
+		}
+		return nil, fmt.Errorf("show %s as this look has it isn't there", effectID)
+	}
+	if d.Version != c.Version {
+		return nil, fmt.Errorf("show %s as this look has it doesn't match its version", effectID)
+	}
+	if e.copies == nil || len(e.copies) >= MaxCopies {
+		e.copies = map[string]*render.Def{}
+	}
+	e.copies[c.Version] = d
+	return d, nil
 }
 
 // place is a layer's place resolved: its pixels (global ids, sorted,

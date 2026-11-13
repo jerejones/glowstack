@@ -86,27 +86,35 @@ type cue struct {
 type show struct {
 	id, name, length string
 	cues             []cue
+	// acts are the show's named spans (slice E9a), written unless bare.
+	acts []act
 }
 
-// shows are a three-act show and a thirty-act one. Config has no acts
-// yet, so the night market's acts are shows of their own that the whole
-// show plays as cues (a show inside a show), and the almanac's are spans
-// of cues named by act. The almanac stays one show because Glowstack gives
-// each show and composite one of only sixteen custom WLED effect ids.
+// act is one act of a show: a name for a span of its time.
+type act struct{ name, at, dur string }
+
+// shows are a three-act show and a thirty-act one. The night market's
+// acts are shows of their own that the whole show plays as cues (a show
+// inside a show), and named as acts too; the almanac's are its acts, each
+// a span of four or five cues named by act. The almanac stays one show:
+// thirty shows would take more than WLED's sixteen custom effect ids,
+// which only the first sixteen get.
 func shows() []show {
 	var out []show
+	marketActs := []string{"Lanterns up", "The stalls open", "Closing bells"}
 	add := func(prefix, title string, n int, actLen int, name func(int) string, body func(int) []cue) {
-		var acts []cue
+		var cues []cue
+		var acts []act
 		for i := 1; i <= n; i++ {
 			id := fmt.Sprintf("%s-act-%d", prefix, i)
-			out = append(out, show{id, name(i), fmt.Sprintf("%d s", actLen), body(i)})
-			acts = append(acts, cue{name: fmt.Sprintf("act-%d", i), effect: id,
+			out = append(out, show{id: id, name: name(i), length: fmt.Sprintf("%d s", actLen), cues: body(i)})
+			cues = append(cues, cue{name: fmt.Sprintf("act-%d", i), effect: id,
 				at: fmt.Sprintf("%d s", (i-1)*actLen), dur: fmt.Sprintf("%d s", actLen)})
+			acts = append(acts, act{marketActs[i-1], fmt.Sprintf("%d s", (i-1)*actLen), fmt.Sprintf("%d s", actLen)})
 		}
-		out = append(out, show{prefix, title, fmt.Sprintf("%d s", n*actLen), acts})
+		out = append(out, show{id: prefix, name: title, length: fmt.Sprintf("%d s", n*actLen), cues: cues, acts: acts})
 	}
 
-	marketActs := []string{"Lanterns up", "The stalls open", "Closing bells"}
 	add("night-market", "Night market", 3, 40,
 		func(i int) string { return "Night market, act " + fmt.Sprint(i) + ": " + marketActs[i-1] },
 		func(i int) []cue {
@@ -136,7 +144,11 @@ func shows() []show {
 	grounds := []string{"#200800", "#201400", "#082008", "#001820", "#080820", "#180820", "#200814", "#141414"}
 	const acts, actLen = 30, 12
 	var almanac []cue
+	var almanacActs []act
+	months := []string{"Frost", "Thaw", "Rain", "Bloom", "Midsummer", "Leaf fall"}
 	for i := 1; i <= acts; i++ {
+		almanacActs = append(almanacActs, act{fmt.Sprintf("%s %d", months[(i-1)/5], (i-1)%5+1),
+			fmt.Sprintf("%d s", (i-1)*actLen), fmt.Sprintf("%d s", actLen)})
 		t := targets[i%len(targets)]
 		c1, c2 := grounds[i%len(grounds)], colors[(i+3)%len(colors)]
 		at := func(s int) string { return fmt.Sprintf("%d s", (i-1)*actLen+s) }
@@ -151,7 +163,7 @@ func shows() []show {
 			almanac = append(almanac, cue{p + "every-lantern-flashes-at-once", "solid", at(9), "1.5 s", "", `{ color: "#fff4d6" }`})
 		}
 	}
-	out = append(out, show{"almanac", "Almanac", fmt.Sprintf("%d s", acts*actLen), almanac})
+	out = append(out, show{id: "almanac", name: "Almanac", length: fmt.Sprintf("%d s", acts*actLen), cues: almanac, acts: almanacActs})
 	return out
 }
 

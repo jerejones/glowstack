@@ -39,6 +39,7 @@ package render
 import (
 	"fmt"
 	"slices"
+	"sync"
 
 	"github.com/jerejones/glowstack/internal/color"
 	"github.com/jerejones/glowstack/internal/config"
@@ -75,6 +76,11 @@ type Def struct {
 	Params   []Param
 	Stateful bool
 	WLED     *WLED // optional WLED fx binding
+	// Version, for a show, names what it was built from: the show and
+	// every show it contains (effects.ShowVersion). A layer that owns a
+	// copy of a show (stack.Layer.Show) plays this Def only while its
+	// copy's version is this one.
+	Version string
 	// New returns the Effect for one layer.
 	New func() Effect
 	// CoordsFor optionally refines Coords from a layer's parameters, for
@@ -218,9 +224,22 @@ type Context struct {
 	Count   int       // size of the layer's full target
 
 	// Geometry is the layer's full geometry, for effects that read
-	// Def.Extra mappings and masks: Geometry.Extra[key].U[Index[i]] is
+	// Def.Extra mappings and masks: Geometry.Extra[key].U[At[i]] is
 	// pixel i's coordinate in that mapping. Only set when the Def has Extra.
 	Geometry *Geometry
+	// At is each pixel's place in Geometry; nil means Index, which it is
+	// for a layer's own effect. A show sets it for a show inside it, whose
+	// pixels are a cue's, ranked anew in Index, but whose places and
+	// mappings are still the layer's geometry's.
+	At []int32
+}
+
+// GeometryAt is pixel i's place in c.Geometry.
+func (c *Context) GeometryAt(i int) int32 {
+	if c.At != nil {
+		return c.At[i]
+	}
+	return c.Index[i]
 }
 
 // Len returns the number of pixels to render.
@@ -341,8 +360,12 @@ func SplitParams(raw map[string]any) (common, effect map[string]any) {
 	return common, effect
 }
 
-// Registry holds effect definitions.
+// Registry holds effect definitions. It is safe for use from any
+// goroutine: a show saved in the app is registered, replaced or removed
+// while the frame loop and the API read it (slice E9b). A Def, once
+// registered, is never changed; Replace puts a new one in its place.
 type Registry struct {
+	mu   sync.RWMutex
 	defs []*Def
 	byID map[string]*Def
 }
@@ -352,11 +375,24 @@ func NewRegistry() *Registry { return &Registry{byID: map[string]*Def{}} }
 
 // Register adds an effect after checking its definition.
 func (r *Registry) Register(d *Def) error {
-	if d.ID == "" || d.New == nil {
-		return fmt.Errorf("effect %q: needs an id and New", d.ID)
-	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if _, dup := r.byID[d.ID]; dup {
 		return fmt.Errorf("effect %q registered twice", d.ID)
+	}
+	if err := r.check(d, ""); err != nil {
+		return err
+	}
+	r.defs = append(r.defs, d)
+	r.byID[d.ID] = d
+	return nil
+}
+
+// check checks d's definition and its WLED binding (an fx id another
+// effect than except holds is refused; a negative one is no binding).
+func (r *Registry) check(d *Def, except string) error {
+	if d.ID == "" || d.New == nil {
+		return fmt.Errorf("effect %q: needs an id and New", d.ID)
 	}
 	if err := checkSchema(d.Params, true); err != nil {
 		return fmt.Errorf("effect %q: %w", d.ID, err)
@@ -366,17 +402,46 @@ func (r *Registry) Register(d *Def) error {
 			return fmt.Errorf("effect %q: parameter %q is a common layer parameter", d.ID, p.Name)
 		}
 	}
+	if d.WLED != nil && d.WLED.FX < 0 {
+		d.WLED = nil // out of ids: no binding, as nextFX's callers mean
+	}
 	if d.WLED != nil {
-		if other, ok := r.ByWLED(d.WLED.FX); ok {
+		if other, ok := r.byWLED(d.WLED.FX); ok && other.ID != except {
 			return fmt.Errorf("effect %q: WLED fx %d already bound to %q", d.ID, d.WLED.FX, other.ID)
 		}
 	}
 	if d.Name == "" {
 		d.Name = d.ID
 	}
-	r.defs = append(r.defs, d)
+	return nil
+}
+
+// Replace puts d in place of the effect with its id, which must be
+// registered, in the same place in the order. Layers already built keep
+// the Def they were built with.
+func (r *Registry) Replace(d *Def) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	i := slices.IndexFunc(r.defs, func(x *Def) bool { return x.ID == d.ID })
+	if i < 0 {
+		return fmt.Errorf("effect %q isn't registered", d.ID)
+	}
+	if err := r.check(d, d.ID); err != nil {
+		return err
+	}
+	r.defs = slices.Clone(r.defs)
+	r.defs[i] = d
 	r.byID[d.ID] = d
 	return nil
+}
+
+// Remove takes the effect id out, if it is there. Layers already built
+// keep the Def they were built with.
+func (r *Registry) Remove(id string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.defs = slices.DeleteFunc(slices.Clone(r.defs), func(x *Def) bool { return x.ID == id })
+	delete(r.byID, id)
 }
 
 // MustRegister is Register that panics, for init-time registration.
@@ -388,12 +453,20 @@ func (r *Registry) MustRegister(d *Def) {
 
 // Get returns the effect with the given id.
 func (r *Registry) Get(id string) (*Def, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	d, ok := r.byID[id]
 	return d, ok
 }
 
 // ByWLED returns the effect bound to a WLED fx id.
 func (r *Registry) ByWLED(fx int) (*Def, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.byWLED(fx)
+}
+
+func (r *Registry) byWLED(fx int) (*Def, bool) {
 	for _, d := range r.defs {
 		if d.WLED != nil && d.WLED.FX == fx {
 			return d, true
@@ -404,6 +477,8 @@ func (r *Registry) ByWLED(fx int) (*Def, bool) {
 
 // All lists the effects that aren't Internal, in registration order.
 func (r *Registry) All() []*Def {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	return slices.DeleteFunc(slices.Clone(r.defs), func(d *Def) bool { return d.Internal })
 }
 

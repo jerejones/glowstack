@@ -67,7 +67,10 @@ func TestEveryPlacesChangeIsWatched(t *testing.T) {
 // not a writer of places: a library save (SetSavedLook), which puts in
 // place the current config with only its library changed
 // (Config.WithSaved), read and published under the data lock a places
-// write also takes, and replaces no file through a Replacer.
+// write also takes, and replaces no file through a Replacer; and a show
+// save (SetSavedShow) the same way (Config.WithSavedShows), which
+// replaces shows.saved.yaml, not places.yaml. The effects registry's
+// Replace puts no config in place.
 func TestNoPlacesWriterBypassesTheWatch(t *testing.T) {
 	t.Parallel()
 	fset := token.NewFileSet()
@@ -89,7 +92,7 @@ func TestNoPlacesWriterBypassesTheWatch(t *testing.T) {
 			if !ok || fn.Body == nil || fn.Name.Name == "New" {
 				continue
 			}
-			writes, replaces, tells, library := false, false, false, false
+			writes, replaces, tells, library, shows := false, false, false, false, false
 			ast.Inspect(fn.Body, func(n ast.Node) bool {
 				switch n := n.(type) {
 				case *ast.AssignStmt:
@@ -102,17 +105,22 @@ func TestNoPlacesWriterBypassesTheWatch(t *testing.T) {
 					if sel, ok := n.Fun.(*ast.SelectorExpr); ok {
 						switch sel.Sel.Name {
 						case "Replace":
+							if x, ok := sel.X.(*ast.SelectorExpr); ok && x.Sel.Name == "Effects" {
+								break // the registry's
+							}
 							writes, replaces = true, true
 						case "placesChanged":
 							tells = true
 						case "WithSaved":
 							library = true
+						case "WithSavedShows":
+							library, shows = true, true
 						}
 					}
 				}
 				return true
 			})
-			if writes && library && !replaces {
+			if writes && library && (!replaces || shows) {
 				continue // the library's own: its places are the current config's
 			}
 			if writes {

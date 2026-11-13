@@ -630,6 +630,7 @@ export interface Dimmers {
 
 export interface Library {
   looks: LibraryLook[] | null;
+  shows?: LibraryShow[];
 }
 
 export interface Presence {
@@ -644,6 +645,7 @@ export interface Power {
 
 export interface Mine {
   tryon: TryOn | null;
+  show: ShowDraft | null;
   undo: string | null;
   undo_step: string | null;
   conflict: Conflict | null;
@@ -904,6 +906,23 @@ export interface LibraryLook {
   original_changed?: boolean;
 }
 
+export interface LibraryShow {
+  id: string;
+  name: string;
+  source: 'config' | 'saved';
+  shadows?: boolean;
+  original_changed?: boolean;
+  version: string;
+  length: number;
+  loop: boolean;
+  hold: boolean;
+  acts: number;
+  cues: number;
+  contains: string[] | null;
+  in: string[] | null;
+  problem?: string;
+}
+
 export interface ScreenInfo {
   screen: string;
   label: string;
@@ -934,6 +953,28 @@ export interface TryOn {
   also: LookRef[] | null;
   over: LookRef[] | null;
   too_many?: string;
+}
+
+export interface ShowDraft {
+  draft: string;
+  version: string;
+  show: string;
+  source: 'config' | 'saved' | 'new';
+  name: string;
+  changed: boolean;
+  gone?: boolean;
+  moved?: boolean;
+  length: number;
+  length_set: number;
+  loop: boolean;
+  hold: boolean;
+  speed: number;
+  acts: ShowDraftAct[] | null;
+  cues: ShowDraftCue[] | null;
+  undo: string | null;
+  clock: RehearsalClock;
+  saved: ShowSavedInfo | null;
+  problem: ShowDraftProblem | null;
 }
 
 export interface Conflict {
@@ -1086,6 +1127,53 @@ export interface TryOnLook {
   brightness: number;
   lifetime: LifetimeSet | null;
   gone?: boolean;
+}
+
+export interface ShowDraftAct {
+  key: string;
+  name: string;
+  at: number;
+  for: number;
+  end: number;
+}
+
+export interface ShowDraftCue {
+  key: string;
+  name: string;
+  pattern: string;
+  is_show: boolean;
+  at: number;
+  for: number;
+  end: number;
+  fade_in: number;
+  fade_out: number;
+  place: string;
+  place_name: string;
+  travel: string;
+  blend: string;
+  opacity: number;
+  reverse: boolean;
+  settings: Record<string, unknown> | null;
+  light: string[] | null;
+}
+
+export interface RehearsalClock {
+  playing: boolean;
+  at: number;
+  since: string;
+  rate: number;
+  speed: number;
+  loop: boolean;
+  too_many?: string;
+}
+
+export interface ShowSavedInfo {
+  version: string;
+  name: string;
+}
+
+export interface ShowDraftProblem {
+  text: string;
 }
 
 export interface OutputDraw {

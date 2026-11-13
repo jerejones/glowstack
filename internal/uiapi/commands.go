@@ -100,6 +100,22 @@ func init() {
 		"place.group":         {args: func() any { return &PlaceGroupSet{} }, run: placeGroup, data: true},
 		"place.ungroup":       {args: func() any { return &PlaceUngroup{} }, run: placeUngroup, data: true},
 		"controller.mark_off": {args: func() any { return &ControllerMarkOff{} }, run: controllerMarkOff, data: true},
+		"show.open":           {args: func() any { return &ShowOpen{} }, run: showOpen, screen: true},
+		"show.close":          {args: func() any { return &ShowClose{} }, run: showClose, screen: true},
+		"show.set":            {args: func() any { return &ShowSet{} }, run: showSet, screen: true},
+		"show.cue.add":        {args: func() any { return &ShowCueAdd{} }, run: showCueAdd, screen: true},
+		"show.cue.change":     {args: func() any { return &ShowCueChange{} }, run: showCueChange, screen: true},
+		"show.cue.move":       {args: func() any { return &ShowCueMove{} }, run: showCueMove, screen: true},
+		"show.cue.remove":     {args: func() any { return &ShowPart{} }, run: showPartRemove, screen: true},
+		"show.act.add":        {args: func() any { return &ShowActAdd{} }, run: showActAdd, screen: true},
+		"show.act.change":     {args: func() any { return &ShowActChange{} }, run: showActChange, screen: true},
+		"show.act.remove":     {args: func() any { return &ShowPart{} }, run: showPartRemove, screen: true},
+		"show.undo":           {args: func() any { return &ShowExpect{} }, run: showUndo, screen: true},
+		"show.save":           {args: func() any { return &ShowSave{} }, run: showSave, screen: true, library: true},
+		"show.restore":        {args: func() any { return &ShowID{} }, run: showRestore, library: true},
+		"show.delete":         {args: func() any { return &ShowID{} }, run: showDelete, library: true},
+		"show.put_on":         {args: func() any { return &ShowPutOn{} }, run: showPutOn},
+		"rehearse":            {args: func() any { return &Rehearse{} }, run: rehearse, screen: true},
 	}
 	for name, cmd := range calCommands() {
 		commandTable[name] = cmd
@@ -153,6 +169,11 @@ type run struct {
 	// told, if set, is a library change's telling of the listeners, which
 	// is run after the command is recorded, as the house's is.
 	told func()
+	// register, for a library command, registers its undo items and
+	// their marks: once, at its write's marking point (app.ShowChange's
+	// Commit) for a show command, or just after its write otherwise. Its
+	// undo items are in x.undo and x.after before the write is asked for.
+	register func()
 	// calChanged is a calibration command's own report that it changed
 	// the session (calibrate.State.Changed).
 	calChanged bool
@@ -407,7 +428,20 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	notify := func() {}
 	if library {
 		// Its write is its commit (under the library's lock, at the
-		// deadline); nothing it records can fail after it.
+		// deadline); nothing it records can fail after it. A show
+		// command registers its undo items at its write's marking point,
+		// with the shows' locks still held (x.register, passed as
+		// app.ShowChange.Commit), so no other change can fall between
+		// its write and its marks (WP19 review 1, R3).
+		registered, lost := false, false
+		x.register = func() {
+			if registered {
+				return
+			}
+			registered = true
+			prepare()
+			lost = u.marks.commit(x.s, life, marksOff, marksOn) != nil
+		}
 		func() {
 			defer func() {
 				if p := recover(); p != nil {
@@ -418,11 +452,17 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 			out, said = run(x, args)
 		}()
 		if said == nil && err == nil {
-			prepare()
+			if !registered {
+				x.register() // a looks command: just after its write
+			}
+			out.Undo, out.UndoStep = u.stepsText(steps)
+			if out.IDs == nil {
+				out.IDs = []string{}
+			}
 			// The write is made: a session evicted since it began keeps
 			// no step of it (its undo starts again when it comes back),
 			// and the command is still done.
-			if u.marks.commit(x.s, life, marksOff, marksOn) != nil {
+			if lost {
 				steps = nil
 				out.Undo, out.UndoStep = nil, nil
 			}
@@ -649,6 +689,22 @@ type hooks struct {
 	// commandsContended is told each time a command finds the command
 	// lock held and waits for it.
 	commandsContended atomic.Pointer[func()]
+	// afterShowWrite and beforeShowUndoWrite are called the moment after
+	// a show command's write returns, and the moment before an undo of a
+	// show change asks for its write: a test makes a reload there, as
+	// another source would (WP19 review 1, R3).
+	afterShowWrite, beforeShowUndoWrite atomic.Pointer[func()]
+	// beforeShowWrite is called as a show command asks for its write,
+	// before any lock: a test changes the show there (WP19 review 2, M2).
+	beforeShowWrite atomic.Pointer[func()]
+	// noKeepAlive, when set, leaves a socket opened after it with no
+	// keep-alive: a test on a manual clock it moves in steps, which would
+	// expire pings whose pongs are still on the network (rigOptions).
+	noKeepAlive atomic.Bool
+	// pinging is told when the keep-alive has armed a ping's deadline and
+	// is about to send it; pinged, when the ping has its answer or none.
+	pinging atomic.Pointer[func()]
+	pinged  atomic.Pointer[func(err error)]
 	// failAfterCommit is called at each stage after the commit, and may
 	// panic there.
 	failAfterCommit atomic.Pointer[func(stage string)]
